@@ -6,11 +6,14 @@ import type { ComputerKind } from './listen-policy.js';
 import { DEFAULT_LISTENERS } from './listen-policy.js';
 import { SLACK_PAUSE_FOREVER, SLACK_CONNECT_PREFIX as CONNECT_PREFIX, type SlackAction, type SlackLink, type SlackMention } from './model.js';
 import { CLAIM, ClaimMsg, FriendFrame, KEYS, KeysMsg, type Me, type MentionRef, PREFS, PrefsMsg, TAKE, TakeMsg, type TeamApp, mentionId } from './protocol.js';
-import { SlackRoster } from './roster.js';
+import { STARTED as STARTED_EVENT, SlackRoster } from './roster.js';
 import { SlackSocket, type SocketLike, type SocketState } from './socket.js';
 import { SlackError, SlackWeb } from './web.js';
-import { type Outcome, alreadyStarted, placeFor, startHere, threadKey, verify } from './work.js';
+import { type Outcome, type WorkPorts, esc, projectFor, startHere, threadHome, threadKey, verify } from './work.js';
 import { plainText, withoutMention } from './brief.js';
+import { FactoryMentions, type FactorySlackHere } from './factory-mentions.js';
+import { type PlaceToken, claimOf, factoryOfToken, factoryToken, moveAskOf, moveButton, withButtons } from './move.js';
+import { type RunOn, type ThreadPlace, type Where, type WhereComputer, type WhereFactory, lastFactory, whereMention } from './where.js';
 
 /**
  * The Slack bot on this computer (docs/slack.md). One Slack app per team, made from Beluga's
@@ -60,7 +63,7 @@ export interface SlackDeps {
   /** The biggest image your agent takes, in bytes. */
   readonly maxImageBytes?: number;
   /** Send the mention `msg` into the chat its thread has. → false: that chat is gone. */
-  readonly follow: (chat: string, text: string, msg: SlackMsg) => boolean;
+  readonly follow: (chat: string, text: string, msg: SlackMsg, ask: string) => boolean;
   readonly chatLink: (chat: string) => string | undefined;
   readonly computer: () => string;
   readonly kind: () => ComputerKind;
@@ -70,7 +73,20 @@ export interface SlackDeps {
   /** How often your mailbox in Slack is looked at (mentions that waited for you). */
   readonly mailboxMs?: number;
   readonly log?: (line: string) => void;
+  /** The factories you're a member of (where.ts; none: you're in none). */
+  readonly factories?: () => readonly WhereFactory[];
+  /** Your computers, and which are on now (where.ts; none known: only this one, on). */
+  readonly computers?: () => readonly WhereComputer[];
+  /** Hand a mention to a factory you're in, as Slack ids only, over the door (`factory.slack.take`). */
+  readonly handOff?: (factory: string, m: MentionRef) => Promise<void>;
+  /** This Beluga is a factory: its members' mentions run here (factory-mentions.ts). */
+  readonly factoryHere?: FactorySlackHere;
+  /** Run `fn` after `ms` (tests: at once). */
+  readonly later?: (fn: () => void, ms: number) => void;
 }
+
+/** How long an Ask Me waits for a click before it runs by itself. */
+export const ASK_WAIT_MS = 10 * 60_000;
 
 const Event = z
   .object({
@@ -151,8 +167,33 @@ export class SlackService {
   /** Permissions the app lacks that Beluga's manifest asks for now. */
   private missing: readonly string[] = [];
 
+  /** On a factory: its members' mentions (factory-mentions.ts). */
+  readonly factory?: FactoryMentions;
+
   constructor(private readonly deps: SlackDeps) {
     this.saved = loadSlack(deps.file);
+    if (deps.factoryHere) {
+      this.factory = new FactoryMentions({
+        here: deps.factoryHere,
+        web: () => this.web,
+        app: () => this.saved.app ?? undefined,
+        roster: () => this.roster,
+        known: () => this.saved.members,
+        learn: (user, peer) => this.save({ ...this.saved, members: { ...this.saved.members, [user]: peer } }),
+        work: (msg) => this.workPorts(msg),
+        seenBefore: (key) => this.seenBefore(key),
+        unsee: (key) => void this.seen.delete(key),
+        done: (m, o) => void this.after(m, o),
+        now: () => this.now,
+        later: (fn, ms) => this.later(fn, ms),
+        log: (line) => this.log(line),
+      });
+    }
+  }
+
+  private later(fn: () => void, ms: number): void {
+    if (this.deps.later) return this.deps.later(fn, ms);
+    setTimeout(fn, ms).unref?.();
   }
 
   private get now(): number {
@@ -209,13 +250,37 @@ export class SlackService {
 
   /** Where mentions go: channel id → project, and the project for the rest. */
   setProjects(channels: Readonly<Record<string, string>>, defaultProject: string | null): void {
-    this.adoptPrefs({ at: this.now, channels: { ...channels }, defaultProject, pausedUntil: this.saved.pausedUntil }, true);
+    this.adoptPrefs({ at: this.now, channels: { ...channels }, defaultProject, pausedUntil: this.saved.pausedUntil, runOn: this.saved.runOn }, true);
   }
 
   /** Pause Slack on all your computers until `until` (ms), or turn it back on (null). */
   pause(until: number | null): void {
     const pausedUntil = until !== null && until > this.now ? until : null;
-    this.adoptPrefs({ at: this.now, channels: this.saved.channels, defaultProject: this.saved.defaultProject, pausedUntil }, true);
+    this.adoptPrefs({ at: this.now, channels: this.saved.channels, defaultProject: this.saved.defaultProject, pausedUntil, runOn: this.saved.runOn }, true);
+  }
+
+  /** Run Mentions On: your computers, a factory you're in, or ask each time. Your other computers follow. */
+  setRunOn(runOn: RunOn): void {
+    if (typeof runOn === 'object' && this.deps.factories && !this.deps.factories().some((f) => f.id === runOn.factory)) throw new Error('You aren’t a member of that factory');
+    this.adoptPrefs({ at: this.now, channels: this.saved.channels, defaultProject: this.saved.defaultProject, pausedUntil: this.saved.pausedUntil, runOn: typeof runOn === 'object' ? { factory: runOn.factory } : runOn }, true);
+  }
+
+  /** On a factory: whether the team's app is here, for its page. */
+  factorySlackView(): { connected: boolean; team?: string } {
+    const app = this.saved.app;
+    return app ? { connected: true, team: app.teamName.slice(0, 120) } : { connected: false };
+  }
+
+  /** The team's app as kept here, only to connect a factory you're an admin of (Connect Slack on its page). */
+  teamTokens(): { readonly botToken: string; readonly appToken: string } | undefined {
+    const app = this.saved.app;
+    return app ? { botToken: app.botToken, appToken: app.appToken } : undefined;
+  }
+
+  /** On a factory: a mention a member's Beluga handed over (`asker`: the member the door says asks). */
+  factoryTake(m: MentionRef, asker: string | undefined): Promise<string> {
+    if (!this.factory) return Promise.reject(new Error('This computer isn’t a factory'));
+    return this.factory.handOff(m, asker);
   }
 
   /** The channels Beluga is in, for the page's channel → project list. */
@@ -332,7 +397,7 @@ export class SlackService {
         this.offer = { ...this.offer, mentions: [...this.offer.mentions, frame.m].slice(-5) };
         return;
       }
-      void this.take(frame.m, from).catch((e) => this.log(`mention: ${String(e)}`));
+      void this.take(frame.m, from, frame.moved).catch((e) => this.log(`mention: ${String(e)}`));
     }
     else if (frame.k === 'stale') void this.restale(from, frame.m).catch((e) => this.log(`stale: ${String(e)}`));
     else if (frame.k === 'rekey') void this.rekey(from, frame.app, frame.me).catch((e) => this.log(`rekey: ${String(e)}`));
@@ -360,7 +425,7 @@ export class SlackService {
       if (p.success) this.adoptPrefs(p.data, false);
     } else if (channel === TAKE) {
       const t = TakeMsg.safeParse(payload);
-      if (t.success) void this.runHere(t.data.m).catch((e) => this.log(`take: ${String(e)}`));
+      if (t.success) void this.runHere(t.data.m, t.data.moved).catch((e) => this.log(`take: ${String(e)}`));
     } else if (channel === CLAIM) {
       const c = ClaimMsg.safeParse(payload);
       if (c.success) this.mark(`m:${c.data.id}`);
@@ -376,7 +441,7 @@ export class SlackService {
     const net = this.deps.net();
     if (!net) return;
     if (this.saved.appAt) net.sendOwn(KEYS, { at: this.saved.appAt, app: this.saved.app, me: this.saved.me }, address);
-    if (this.saved.prefsAt) net.sendOwn(PREFS, { at: this.saved.prefsAt, channels: this.saved.channels, defaultProject: this.saved.defaultProject, pausedUntil: this.saved.pausedUntil }, address);
+    if (this.saved.prefsAt) net.sendOwn(PREFS, { at: this.saved.prefsAt, channels: this.saved.channels, defaultProject: this.saved.defaultProject, pausedUntil: this.saved.pausedUntil, runOn: this.saved.runOn }, address);
   }
 
   /** The network came up: what waited in your mailbox can start. */
@@ -408,6 +473,12 @@ export class SlackService {
     this.publish();
   }
 
+  /** Say something in a thread by where it is (a chat's end summary: the chat may be gone by now). */
+  async postIn(where: { readonly channel: string; readonly thread: string }, text: string): Promise<void> {
+    if (!this.web) return;
+    await this.web.post(where.channel, text, { thread: where.thread }).catch((e) => this.log(`report: ${String(e)}`));
+  }
+
   /** Say something in the thread a chat was started from (unless its replies are off). */
   async report(chat: string, text: string): Promise<void> {
     const where = this.threadOf(chat);
@@ -433,17 +504,48 @@ export class SlackService {
   }
 
   /** A listener's part: to whose Beluga the mention goes. */
-  private async route(m: MentionRef): Promise<void> {
+  private async route(m: MentionRef, moved?: true): Promise<void> {
     const roster = this.roster;
     const net = this.deps.net();
     if (!roster) return;
     const peer = await roster.peerOf(m.user);
     if (!peer) return this.greet(m);
-    if (net && peer === net.peerId) return this.take(m);
-    if (net?.isFriend(peer) && net.send(peer, { k: 'mention', m })) return;
-    // Not reachable from here now: it waits in their mailbox in Slack.
+    if (net && peer === net.peerId) return this.take(m, undefined, moved);
+    if (net?.isFriend(peer) && net.send(peer, { k: 'mention', m, ...(moved ? { moved } : {}) })) return;
+    // Not reachable from here now: it waits in their mailbox in Slack. On a factory, a member's waits only a while (factory-mentions.ts).
     const link = await this.web?.permalink(m.channel, m.ts);
     await roster.wait(m, link);
+    await this.factory?.heardOffline(m, peer);
+  }
+
+  /**
+   * A click on one of the bot's buttons (move.ts): run the author's mention on the other side. Only
+   * its author's click counts. The claim is marked moving there first, so only that place starts it.
+   */
+  onAction(payload: unknown): void {
+    const app = this.saved.app;
+    const ask = app ? moveAskOf(payload, app.team) : undefined;
+    if (!ask) return;
+    void this.move(ask.m, ask.to, ask.clicked).catch((e) => this.log(`move: ${String(e)}`));
+  }
+
+  private async move(m: MentionRef, to: PlaceToken, clicked: { readonly channel: string; readonly ts: string } | undefined): Promise<void> {
+    const web = this.web;
+    const app = this.saved.app;
+    if (!web || !app) return;
+    const thread = await web.replies(m.channel, m.thread ?? m.ts);
+    if (thread.find((x) => x.ts === m.ts)?.user !== m.user) return;
+    const fid = factoryOfToken(to);
+    const where = fid ? (this.deps.factoryHere?.id === fid ? this.deps.factoryHere.name() : (this.deps.factories?.().find((f) => f.id === fid)?.name ?? 'the factory')) : 'your computer';
+    const metadata = { event_type: STARTED_EVENT, event_payload: { ts: m.ts, moving: to } };
+    const text = `Moving to ${esc(where)}…`;
+    if (clicked) await web.update(clicked.channel, clicked.ts, text, { metadata });
+    else await web.post(m.channel, text, { thread: m.thread ?? m.ts, metadata });
+    if (fid && this.factory && this.deps.factoryHere?.id === fid) {
+      await this.factory.moved(m);
+      return;
+    }
+    await this.route(m, true);
   }
 
   /** Someone not linked yet: a Connect link only they see. */
@@ -529,11 +631,11 @@ export class SlackService {
   }
 
   /** A mention for your account: picked a computer of yours for it, and started there. `from`: the friend that passed it on. */
-  private async take(m: MentionRef, from?: string): Promise<void> {
+  private async take(m: MentionRef, from?: string, moved?: true): Promise<void> {
     const { app, me } = this.saved;
     const net = this.deps.net();
     if (!app || !me || !this.web || m.team !== app.team) return;
-    if (this.seen.has(`m:${mentionId(m)}`)) return;
+    if (!moved && this.seen.has(`m:${mentionId(m)}`)) return;
     let v: Awaited<ReturnType<typeof verify>>;
     try {
       v = await verify(this.web, m, me, app.botUser, this.now);
@@ -546,11 +648,83 @@ export class SlackService {
       throw e;
     }
     if (!v) return this.log(`a mention that isn’t ${me.name}’s was passed here (ignored)`);
-    const ask = plainText(withoutMention(v.message.text, app.botUser));
-    const place = placeFor(ask, m.channel, this.saved, this.deps.projects(), Boolean(this.deps.chat));
-    const to = net?.pick(place && place !== 'chat' ? place.project : undefined);
-    if (net && to && to !== net.address && net.sendOwn(TAKE, { m }, to) > 0) return;
+    const claim = claimOf(v.thread, m, app.botUser);
+    // A click moved it: it goes there, whatever the words or the setting say.
+    const moving = claim.kind === 'moving' ? factoryOfToken(claim.to) : undefined;
+    if (moving) return this.handOff(moving, m, claim.kind === 'moving' ? claim.msg.ts : undefined);
+    const home = threadHome(v, app.botUser, me.user);
+    const where = claim.kind === 'moving' ? undefined : this.whereOf(plainText(withoutMention(v.message.text, app.botUser)), home);
+    if (where?.place.to === 'factory') return this.paused() ? this.refusePaused(m) : this.handOff(where.place.factory.id, m);
+    if (where?.place.to === 'ask') return this.askWhere(m, where.place.factory);
+    if (where?.place.to === 'wait') return this.waitFor(m, where);
+    const ask = where?.ask ?? plainText(withoutMention(v.message.text, app.botUser));
+    // A later mention goes to the computer that has the thread's chat; a new one to the one with the likeliest project (or the one it names).
+    const named = where?.place.to === 'mine' ? where.place.computer : undefined;
+    const take = { m, ...(claim.kind === 'moving' ? { moved: true as const } : {}) };
+    if (net && named && named !== net.address && net.sendOwn(TAKE, take, named) > 0) return;
+    if (net && home && !factoryOfToken(home) && home !== net.address && net.sendOwn(TAKE, take, home) > 0) return;
+    const to = home === net?.address ? home : net?.pick(projectFor(ask, m.channel, this.saved, this.deps.projects()));
+    if (net && to && to !== net.address && net.sendOwn(TAKE, take, to) > 0) return;
+    await this.runHere(m, take.moved);
+  }
+
+  /** Where a mention of yours runs (where.ts): its words, its thread, your setting, your computers. */
+  private whereOf(ask: string, home: string | undefined): Where {
+    const net = this.deps.net();
+    const fid = factoryOfToken(home);
+    const thread: ThreadPlace | undefined = fid ? { factory: fid } : home ? 'mine' : undefined;
+    const computers = this.deps.computers?.() ?? [{ address: net?.address ?? 'here', name: this.deps.computer(), on: true }];
+    return whereMention({ ask, setting: this.saved.runOn, computers, factories: this.deps.factories?.() ?? [], thread });
+  }
+
+  /** Hand your mention to a factory: no chat here, nothing kept, and your other computers leave it. */
+  private async handOff(factory: string, m: MentionRef, movedBy?: string): Promise<void> {
+    if (!this.deps.handOff) return this.log('a mention for a factory, but this Beluga can’t reach factories');
+    const id = mentionId(m);
+    const key = movedBy ? `mv:${id}:${movedBy}` : `m:${id}`;
+    if (this.seenBefore(key)) return;
+    if (!movedBy) this.deps.net()?.sendOwn(CLAIM, { id });
+    try {
+      await this.deps.handOff(factory, m);
+    } catch (e) {
+      this.seen.delete(key);
+      const name = this.deps.factories?.().find((f) => f.id === factory)?.name ?? 'the factory';
+      await this.web?.postEphemeral(m.channel, m.user, `${esc(name)} can’t be reached now, so this didn’t start. Mention me again in a minute, or say “on my computer”.`, m.thread ? { thread: m.thread } : {}).catch(() => undefined);
+      throw e;
+    }
+  }
+
+  /** Ask Me: only you see two buttons; no click in 10 minutes and it runs on your computers (one is on: this one). */
+  private async askWhere(m: MentionRef, factory: WhereFactory): Promise<void> {
+    const id = mentionId(m);
+    if (this.seenBefore(`ask:${id}`)) return;
+    const text = `Where should this run? No answer in 10 minutes and it runs on your computer.`;
+    const buttons = [moveButton(m, factoryToken(factory.id), `Run on ${factory.name}`), moveButton(m, 'mine', 'Run on my computer')];
+    await this.web?.postEphemeral(m.channel, m.user, text, { ...(m.thread ? { thread: m.thread } : {}), blocks: withButtons(text, buttons) });
+    this.later(() => void this.askTimedOut(m).catch((e) => this.log(`ask: ${String(e)}`)), ASK_WAIT_MS);
+  }
+
+  private async askTimedOut(m: MentionRef): Promise<void> {
+    const { app } = this.saved;
+    if (!app || !this.web) return;
+    const thread = await this.web.replies(m.channel, m.thread ?? m.ts);
+    // A click started it, or moved it.
+    if (claimOf(thread, m, app.botUser).kind !== 'none') return;
+    await this.web.post(m.channel, 'No answer in 10 minutes: running it on your computer.', { thread: m.thread ?? m.ts, metadata: { event_type: STARTED_EVENT, event_payload: { ts: m.ts, moving: 'mine' } } });
     await this.runHere(m);
+  }
+
+  /** It names a computer of yours that is off: it waits for it (your mailbox), and a factory is offered. */
+  private async waitFor(m: MentionRef, where: Where): Promise<void> {
+    if (where.place.to !== 'wait') return;
+    const id = mentionId(m);
+    if (this.seenBefore(`wait:${id}`)) return;
+    const offer = where.place.offer;
+    const text = `That computer is off, so this waits for it.${offer ? ` Or run it on ${esc(offer.name)} now.` : ''}`;
+    const blocks = offer ? { blocks: withButtons(text, [moveButton(m, factoryToken(offer.id), `Run on ${offer.name}`, true)]) } : {};
+    await this.web?.postEphemeral(m.channel, m.user, text, { ...(m.thread ? { thread: m.thread } : {}), ...blocks }).catch(() => undefined);
+    const link = await this.web?.permalink(m.channel, m.ts).catch(() => undefined);
+    await this.roster?.wait(m, link);
   }
 
   /** A linked teammate's tokens stopped working: send them the app again, when the mention really is theirs. */
@@ -578,27 +752,33 @@ export class SlackService {
   }
 
   /** Start a mention on this computer (it was picked). */
-  private async runHere(m: MentionRef): Promise<void> {
+  private async runHere(m: MentionRef, moved?: true): Promise<void> {
     const { app, me } = this.saved;
     if (!app || !me || !this.web) return;
     const id = mentionId(m);
-    if (this.seenBefore(`m:${id}`)) return;
-    this.deps.net()?.sendOwn(CLAIM, { id });
+    if (!moved && this.seenBefore(`m:${id}`)) return;
+    if (!moved) this.deps.net()?.sendOwn(CLAIM, { id });
     let v: Awaited<ReturnType<typeof verify>>;
     try {
       v = await verify(this.web, m, me, app.botUser, this.now);
     } catch (e) {
       // Slack didn't answer: it may come again (the mailbox, a retry).
-      this.seen.delete(`m:${id}`);
+      if (!moved) this.seen.delete(`m:${id}`);
       throw e;
     }
-    if (!v || alreadyStarted(v, m, app.botUser)) return;
+    if (!v) return;
+    const claim = claimOf(v.thread, m, app.botUser);
+    if (claim.kind === 'started' || (claim.kind === 'moving' && claim.to !== 'mine')) return;
+    // A move here starts once per click (its claim message).
+    if (claim.kind === 'moving' && this.seenBefore(`mv:${id}:${claim.msg.ts}`)) return;
     if (this.paused()) return this.refusePaused(m);
-    const web = this.web;
     const msg: SlackMsg = { channel: m.channel, ts: m.ts };
     void this.reactions.set(msg, 'heard');
+    // Your factory, offered on the reply: its button moves the work there.
+    const factory = lastFactory(this.deps.factories?.() ?? []);
     const outcome = await startHere(
       {
+        ...this.workPorts(msg),
         web: this.web,
         app,
         me,
@@ -607,22 +787,39 @@ export class SlackService {
         defaultProject: this.saved.defaultProject,
         start: (project, brief, ask, where) => this.deps.start(project, brief, ask, msg, where),
         ...(this.deps.chat ? { chat: (brief: string, ask: string, where: string) => this.deps.chat!(brief, ask, msg, where) } : {}),
-        follow: (chat, text) => this.deps.follow(chat, text, msg),
-        threadChat: (key) => this.saved.threads[key],
-        remember: (key, chat, last) => this.save({ ...this.saved, threads: withThread(this.saved.threads, key, chat, this.now, last) }),
-        ...(this.deps.saveImage ? { files: { download: (url: string, max: number) => web.download(url, max), saveImage: this.deps.saveImage, maxImageBytes: this.deps.maxImageBytes ?? 3_800_000 } } : {}),
-        chatLink: this.deps.chatLink,
         computer: this.deps.computer(),
-        names: (u) => this.userName(u),
-        channelName: (c) => this.channelName(c),
+        ...(this.deps.net()?.address ? { address: this.deps.net()!.address } : {}),
+        ...(claim.kind === 'moving' ? { claimed: claim.msg } : {}),
+        strip: (ask) => this.whereOf(ask, undefined).ask,
+        ...(factory ? { buttons: () => [moveButton(m, factoryToken(factory.id), `Run on ${factory.name} instead`)] } : {}),
       },
       m,
       v,
     );
+    await this.after(m, outcome);
+  }
+
+  /** What every start shares, here or on a factory: follow-ups, the thread's chat, files, names. */
+  private workPorts(msg: SlackMsg): Pick<WorkPorts, 'follow' | 'threadChat' | 'remember' | 'files' | 'chatLink' | 'names' | 'channelName'> {
+    const web = this.web;
+    return {
+      follow: (chat, text, ask) => this.deps.follow(chat, text, msg, ask),
+      threadChat: (key) => this.saved.threads[key],
+      remember: (key, chat, last) => this.save({ ...this.saved, threads: withThread(this.saved.threads, key, chat, this.now, last) }),
+      ...(this.deps.saveImage && web ? { files: { download: (url: string, max: number) => web.download(url, max), saveImage: this.deps.saveImage, maxImageBytes: this.deps.maxImageBytes ?? 3_800_000 } } : {}),
+      chatLink: this.deps.chatLink,
+      names: (u) => this.userName(u),
+      channelName: (c) => this.channelName(c),
+    };
+  }
+
+  /** A mention's outcome: its reaction, its "Which project?" thread, and its row on the page. */
+  private async after(m: MentionRef, outcome: Outcome): Promise<void> {
+    const msg: SlackMsg = { channel: m.channel, ts: m.ts };
     // A run can end before this line (a quick answer): its done stays.
     if (!this.reactions.state(msg) || this.reactions.state(msg) === 'heard') void this.reactions.set(msg, PROGRESS[outcome.state]);
     this.askedWhich(threadKey(m), msg, outcome.state);
-    const link = await this.web.permalink(m.channel, m.ts);
+    const link = await this.web?.permalink(m.channel, m.ts).catch(() => undefined);
     this.mention(m, link?.startsWith('https://') ? { ...outcome, link } : outcome);
     this.checkScopes();
   }
@@ -709,7 +906,7 @@ export class SlackService {
   private adoptPrefs(p: z.infer<typeof PrefsMsg>, tell: boolean): void {
     if (!tell && p.at <= this.saved.prefsAt) return;
     // A computer with an older Beluga sends no pause: it stays as it was.
-    this.save({ ...this.saved, channels: p.channels, defaultProject: p.defaultProject, prefsAt: p.at, ...(p.pausedUntil !== undefined ? { pausedUntil: p.pausedUntil } : {}) });
+    this.save({ ...this.saved, channels: p.channels, defaultProject: p.defaultProject, prefsAt: p.at, ...(p.pausedUntil !== undefined ? { pausedUntil: p.pausedUntil } : {}), ...(p.runOn !== undefined ? { runOn: p.runOn } : {}) });
     if (tell) this.deps.net()?.sendOwn(PREFS, p);
     this.publish();
   }
@@ -740,6 +937,7 @@ export class SlackService {
         this.socket = new SlackSocket({
           open: () => appWeb.connectionsOpen(),
           onEvent: (p) => this.onEvent(p),
+          onAction: (p) => this.onAction(p),
           onState: (s, info) => this.socketState(s, info),
           wanted: () => DEFAULT_LISTENERS,
           kind: this.deps.kind,
@@ -774,6 +972,7 @@ export class SlackService {
         ...(this.offer && this.offer.expires >= this.now ? { offer: { team: this.offer.app.teamName, me: this.offer.me.name, from: this.offer.fromName } } : {}),
         ...(app && this.missing.length ? { update: { missing: this.missing, appUrl: this.appId ? `https://api.slack.com/apps/${this.appId}/app-manifest` : 'https://api.slack.com/apps' } } : {}),
         ...(app ? { chats: Object.fromEntries(Object.values(this.saved.threads).map((t) => [t.chat, !t.quiet])) } : {}),
+        ...(this.saved.runOn !== 'mine' ? { runOn: this.saved.runOn } : {}),
       },
     });
   }

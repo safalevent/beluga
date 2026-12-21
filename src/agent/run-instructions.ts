@@ -1,7 +1,7 @@
 import os from 'node:os';
 import type { AgentRef } from '../protocol.js';
 import { buildGraphAppend } from './graph-prompt.js';
-import { type ShellSetup, buildAskOnlyAppend, buildChatSendAppend, buildChatVarsAppend, buildCommitAppend, buildKeepAppend, buildScratchAppend, buildShellAppend, buildShippedAppend, buildSystemAppend, buildThreadsAppend, loginShellSetup } from './prompt.js';
+import { type ShellSetup, buildAskOnlyAppend, buildChatSendAppend, buildChatVarsAppend, buildCommitAppend, buildKeepAppend, buildLeanSystemAppend, buildScratchAppend, buildShellAppend, buildShippedAppend, buildSystemAppend, buildThreadsAppend, loginShellSetup } from './prompt.js';
 import { buildForkedAppend } from './fork-prompt.js';
 import { buildLeanAppend, buildTurnAppend } from './lean-prompt.js';
 import { buildSharesAppend } from './share-tools.js';
@@ -36,17 +36,19 @@ export function runInstructions(input: AgentRunInput, ownerName: string, agent?:
   const askOnly = place?.askOnly;
   const syncMain = askOnly ? place?.syncMain : undefined;
   const worktree = Boolean(input.env?.KLAUD_WORKTREE);
+  // A lean run on a local endpoint (lean-run.ts): no graphs or views, no threads, the short room brief.
+  const lean = Boolean(input.lean);
   return (
-    buildSystemAppend(ownerName, agent) +
-    buildGraphAppend(Boolean(input.terminal)) +
-    buildViewAppend(Boolean(input.terminal)) +
+    (lean ? buildLeanSystemAppend(ownerName, agent, Boolean(input.board)) : buildSystemAppend(ownerName, agent)) +
+    (lean ? '' : buildGraphAppend(Boolean(input.terminal))) +
+    (lean ? '' : buildViewAppend(Boolean(input.terminal))) +
     (input.writingBrief ?? '') +
     (input.chatLink ? buildChatLinkAppend(input.chatLink) : '') +
-    (input.chatTools && !input.askChats && !input.chatTools.readsOnly ? buildChatSendAppend({ selfControl: Boolean(input.chatTools.merge) }) : '') +
+    (input.chatTools && !lean && !input.askChats && !input.chatTools.readsOnly ? buildChatSendAppend({ selfControl: Boolean(input.chatTools.merge) }) : '') +
     (input.taskBrief ?? '') +
     (input.planBrief ?? '') +
     (input.macBrief ?? '') +
-    (input.threadTools && !input.planBrief ? buildThreadsAppend({ worktree: worktree && !askOnly, readOnly: Boolean(askOnly?.stays) }) : '') +
+    (input.threadTools && !input.planBrief && !lean ? buildThreadsAppend({ worktree: worktree && !askOnly, readOnly: Boolean(askOnly?.stays), moves: Boolean(input.continueInWorktree) }) : '') +
     (input.orchestrateBrief ?? '') +
     (input.sharedBrief ?? '') +
     (input.phoneBrief ?? '') +

@@ -18,6 +18,10 @@ const Saved = z.object({
   /** Mentions start nothing on your computers until then (ms; SLACK_PAUSE_FOREVER: until you turn it back on). */
   pausedUntil: z.number().int().nonnegative().nullable().default(null),
   prefsAt: z.number().int().nonnegative().default(0),
+  /** Run Mentions On (BLG-1540): your computers (the default), a factory, or ask each time. Follows you like the rest of your settings. */
+  /** On a factory: each member's Slack account (Slack user → peer id), learned only from mentions their own Beluga handed over. */
+  members: z.record(z.string(), z.string()).default({}),
+  runOn: z.union([z.literal('mine'), z.literal('ask'), z.object({ factory: z.string().min(1).max(200) })]).default('mine'),
   /** Thread → the chat a mention there started (`<channel>:<thread ts>` → `ws:<id>`), for follow-ups and replies. */
   /** `quiet`: its chat's replies to Slack were turned off (the reactions go on). `last`: the newest mention sent to it (its ts). */
   threads: z.record(z.string(), z.object({ chat: z.string(), at: z.number(), quiet: z.boolean().optional(), last: z.string().optional() })).default({}),

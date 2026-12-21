@@ -159,7 +159,7 @@ function RenameSheet({ id, name, visible, onClose }: { readonly id: string; read
           placeholderTextColor={color.text3}
           style={{ color: color.text, fontSize: 17, padding: 12, borderRadius: 14, backgroundColor: color.sunken, ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as object) : {}) }}
         />
-        <T v="caption">Your Macs, PCs and this phone all show the new name.</T>
+        <T v="caption">Your computers and this phone all show the new name.</T>
         <Button label={busy ? 'Renaming…' : 'Rename'} Icon={Pencil} disabled={busy || !next} onPress={() => void save()} />
       </View>
     </Sheet>

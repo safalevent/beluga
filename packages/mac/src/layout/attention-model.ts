@@ -1,5 +1,5 @@
 import { type AppState, type LogItem, isRunning } from '../../../../src/core/store.js';
-import { type Plan, planPrs, planTitle } from '../../../../src/core/plans/model.js';
+import { type Plan, planPrs, planTitle, stuckLine } from '../../../../src/core/plans/model.js';
 import { isLivePlan, isPlanOwned, planConversations, planOwnerOf, planShelf } from '../../../../src/core/plans/owner.js';
 import { type Sentinel, sentinelChannels, sentinelOfChannel } from '../../../../src/core/sentinel/model.js';
 import { heldNews } from '../../../../src/core/threads/family.js';
@@ -230,10 +230,8 @@ function stuckOf(state: Source, plan: Plan): { readonly tip: string; readonly ta
     const issue = state.board.issues.find((i) => (issueId !== undefined && i.id === issueId) || (i.plan?.id === plan.id && i.plan.task === task));
     return { tip: `${issue?.key ?? 'A task'} stopped twice: ${w.reason}`, task, ...(issue?.worktrees?.[0] ? { ws: issue.worktrees[0] } : {}) };
   }
-  const given = Object.entries(plan.rescue ?? {}).find(([, r]) => r.yours);
-  if (!given) return undefined;
-  const title = plan.body?.milestones.find((m) => m.id === given[0])?.title;
-  return { tip: title ? `Stuck on “${title}”` : 'Stuck: Beluga couldn’t move it on' };
+  const line = stuckLine(plan);
+  return line ? { tip: `${line.text}: ${line.todo}` } : undefined;
 }
 
 /** A plan that is done or closed: nothing in it works or waits on you any more. */
@@ -552,7 +550,9 @@ function categoryEntry(state: CategorySource, e: UnreadEntry): CategoryEntry {
   const channels = e.kind === 'plan' ? e.channels : [e.channel];
   // Its threads' runs count as its work; one that stopped is in its signal, until you saw it.
   const held = e.kind === 'workspace' ? heldIn(state, e.ws.id).map((id) => ({ ...runIndexOf(state)(`ws:${id}`), stopped: false })) : [];
-  const log = [...channels.map((c) => runIndexOf(state)(c)), ...held];
+  // A plan's row never says a bare "Stopped" (BLG-1598): its retired checkers and merged tasks' worktrees
+  // end their last run as stopped, and what really stops it is said as Stuck (stuckOf), with why.
+  const log = [...channels.map((c) => (e.kind === 'plan' ? { ...runIndexOf(state)(c), stopped: false } : runIndexOf(state)(c))), ...held];
   // What Remind Me Later keeps quiet stays quiet on its row (a worktree's signal is quiet already).
   const signal = category === 'snoozed' && record?.snoozed && e.signal.remindAt === undefined ? laterSignal(e.signal, record.snoozed.until) : e.signal;
   const bold = signal.unread > 0 || (category === 'active' && record?.backAt !== undefined);

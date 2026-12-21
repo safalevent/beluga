@@ -1,8 +1,11 @@
 import { demoUpdate, oneYouNow } from '../machines/demo-scene.js';
+import { slackOf } from '../core/slack/launch.js';
 import { oneYouHere } from '../machines/one-you-phone.js';
 import { EnvSend, attachEnvSend } from '../machines/env-send.js';
 import { EnvSync } from '../machines/env-sync.js';
 import { Forwarder, attachForwarder, serveTunnels } from '../machines/forward.js';
+import { pruneSsh } from '../machines/ssh-access.js';
+import { modelsHere, startModelsHere } from '../machines/models-here.js';
 import { mkdtempSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -20,7 +23,7 @@ import { listScratch } from '../workspaces/scratch.js';
 import { isSentPath } from '../shared/scratch-dir.js';
 import { assistantOf } from '../core/assistant/registry.js';
 import { ASSISTANT_CHANNEL, isAssistant, THIS_COMPUTER } from '../shared/assistant.js';
-import { DeviceBook } from './devices.js';
+import { DeviceBook, deviceId } from './devices.js';
 import { CompanionHost } from './host.js';
 import { idleWhenWatched, macIdleMs } from './push.js';
 import { attachCompanion, detachCompanion } from './registry.js';
@@ -31,6 +34,27 @@ import { OwnWork, attachOwnWork } from '../machines/own-work.js';
 import { WHERE_EVERY_MS, writeWhere } from '../machines/where.js';
 import { hex } from './device-crypto.js';
 import { demoMachines } from '../machines/demo.js';
+import { attachFactoryHost, attachMemberPolicy, factoryExtensionOf } from '../factory/host.js';
+import { boardOf } from '../core/board/registry.js';
+import { lazyPort } from '../factory/port.js';
+import { runnerPorts } from '../shared/factory-models.js';
+import { FactoryHere, factoryHost, isFactory } from '../factory/service.js';
+import { lockedNow } from '../factory/lock.js';
+import type { RelayRoute } from './relay.js';
+import { dialTailnet } from './dial.js';
+import type { NoiseSocket } from 'hyperdht';
+import { nodeOpenLan } from '../machines/tailnet-dial.js';
+import { TaskHere } from '../factory/task-here.js';
+import { watchFactoryNews } from '../factory/follow.js';
+import { watchPickUps } from '../factory/pick-up.js';
+import { pickUpHere } from '../factory/pick-up-here.js';
+import { ShortLived } from '../factory/run-there.js';
+import { sendAndRunThere } from '../factory/run-there-here.js';
+import { localCaller } from '../machines/continue-on-agent.js';
+import { readyThere } from '../machines/continue-there.js';
+import { execHere } from '../machines/exec.js';
+import { worktreeMover } from '../core/worktree-move.js';
+import { LocalTaskLinks } from '../factory/task-link.js';
 import { collectInfo, realInfoDeps } from '../machines/info.js';
 import { settingUpOf } from '../machines/setup.js';
 import type { SetupAsk } from '../machines/setup-model.js';
@@ -281,7 +305,12 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
       .then(() => (on ? sw.set(true) : undefined))
       .catch((err: unknown) => opts.log?.(`network: ${err instanceof Error ? err.message : String(err)}`));
   };
-  const machines = new Machines({
+  // This computer is a factory (BLG-1522): its members' apps come in by their own rosters.
+  let factory: FactoryHere | undefined;
+  // Routes for the factory's tailnet door that came before the factory was made (BLG-1582).
+  const doorRoutes: RelayRoute[] = [];
+  let factoriesUp = new Set<string>();
+  const machines: Machines = new Machines({
     dir,
     identity: you.identity,
     devices,
@@ -322,6 +351,28 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
     // Be Me While My Devices Sleep: a synced setting, so every device of yours agrees (BLG-1440).
     setStandby: (ids) => opts.session.setPrefs({ standbyComputers: [...ids] }),
     keyChanged: ({ joined }) => restartNetwork(joined),
+    // A member's models link opens only the factory's own local runners' ports (BLG-1626).
+    ...(!opts.demo && isFactory(dir) ? { factory: { ...lazyPort(() => factory), modelPorts: () => new Set(runnerPorts(factoryExtensionOf(opts.session)?.runnerList?.() ?? []).map((p) => p.port)) } } : {}),
+    youName: () => opts.store.getState().self?.name || macName(),
+    // The factories you're in, as each last showed itself (their knocks and requests for NeedsYou, BLG-1569).
+    onFactories: (factories) => {
+      opts.store.dispatch({ type: 'factories', factories });
+      // Their own local models on this Mac, on by default (BLG-1626).
+      if (!opts.demo) {
+        try {
+          void modelsHere(opts.session).syncFactories();
+        } catch (err) {
+          opts.log?.(`models-here: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
+      // A factory you're in came back within reach: take what waits for you there, and leave what waits for others (BLG-1561).
+      const up = factories.filter((f) => f.online && !factoriesUp.has(f.id));
+      factoriesUp = new Set(factories.filter((f) => f.online).map((f) => f.id));
+      if (up.length && mesh) {
+        void mesh.checkMail();
+        void mesh.mailDms();
+      }
+    },
     onWorktree: (machineId, workspaceId) => void envSend?.offer(machineId, workspaceId).catch((err: unknown) => opts.log?.(`env-send: couldn't offer env files: ${err instanceof Error ? err.message : String(err)}`)),
     ...(opts.log ? { log: opts.log } : {}),
   });
@@ -353,6 +404,18 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
   });
   if (!opts.demo) forwarder.start();
   attachForwarder(opts.session, forwarder);
+  // A computer forgotten: its Host block and host keys leave ~/.ssh/beluga (BLG-1531).
+  if (!opts.demo) {
+    const prune = (): void => {
+      try {
+        pruneSsh({ home: os.homedir(), belugaDir: belugaHome(), platform: process.platform }, (id) => machines.book.get(id) !== undefined);
+      } catch (err) {
+        opts.log?.(`ssh: couldn't update ~/.ssh/beluga: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    };
+    machines.onComputers(prune);
+    prune();
+  }
   const outputs = new OutputCache(opts.session, opts.store, () => host?.refreshViews());
   host = new CompanionHost({
     identity: you.identity,
@@ -388,9 +451,10 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
     watching: (channels, linked) => outputs.watch(channels, linked),
     idleMs: idleWhenWatched(() => opts.session.attention.screens),
     ...(opts.terminals ? { terminals: opts.terminals } : {}),
-    // The relay through Cloudflare, unless Remote access is set to direct only (or the network only),
-    // or it's the demo (nothing leaves the computer).
-    relay: opts.demo || ['p2p', 'none'].includes(opts.store.getState().prefs.tunnel) ? 'off' : 'cloudflared',
+    // The relay through Cloudflare, unless it's the demo (nothing leaves the computer), and only
+    // while Remote access isn't direct only (or the network only): read live, a change needs no restart (#891).
+    relay: opts.demo ? 'off' : 'cloudflared',
+    relayAllowed: () => !['p2p', 'none'].includes(opts.store.getState().prefs.tunnel),
     // The LAN way: phones on the same network dial this Mac's private addresses (a phone's hotspot,
     // where hyperdht won't). Not in the demo: nothing leaves the computer.
     lan: !opts.demo,
@@ -398,6 +462,14 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
     machines,
     // Every computer of yours hears what friends say: one of them tells your phones (BLG-850, BLG-1486).
     tellsFriends: () => mesh?.duties.holds(PHONES_DUTY) ?? true,
+    // A factory locked to its company's Tailscale (BLG-1582): nothing outside the tailnet comes in.
+    ...(!opts.demo && isFactory(dir)
+      ? {
+          // Before the factory is made, the lock as the device says it (closed unless it says none).
+          outsideClosed: () => factory?.door.locked ?? lockedNow(path.join(dir, 'factory')),
+          door: { add: (route: RelayRoute) => (factory ? factory.door.add(route) : doorRoutes.push(route)) },
+        }
+      : {}),
   });
   // Your friends network here (BLG-1486): your account's list of computers rides every sync with your other
   // devices, a forget here reaches the network, and one computer of yours tells your phones what friends say.
@@ -411,6 +483,15 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
         machines.net = mesh;
         if (!mesh) return;
         mesh.duties.offer(PHONES_DUTY);
+        // Friends who are members of a factory with you: mail for them waits there too (BLG-1561).
+        mesh.setMailRoutes(() => machines.factoryMailRoutes());
+        // And members who can't connect directly link through it (BLG-1562).
+        mesh.setRelayHosts(() => machines.factoryRelays());
+        // A locked factory's relay is dialed at its tailnet door (BLG-1586).
+        mesh.setTailnetDial((address, target, keyPair) => dialTailnet(address, nodeOpenLan, keyPair, target) as unknown as Promise<NoiseSocket>);
+        // Friends who aren't members get passes to your box at a factory's drop, when you turned it on (BLG-1565).
+        mesh.setDropHosts(() => machines.factoryDropHosts());
+        mesh.onTakeBack = (list) => void machines.sendTakeBack(list);
         offOwn = startOwnWork(opts.session, opts.store, mesh, hex(machines.keys.device.publicKey));
         machines.syncAll();
         host?.machinesChanged();
@@ -444,16 +525,126 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
   whereTimer?.unref();
   attachCompanion(opts.session, host);
   attachMachines(opts.session, machines);
+  // Computers' models used here listen again, on the same ports when free (BLG-1532). Only now: they need
+  // your computers attached, and a problem here logs, never stops the daemon.
+  if (!opts.demo) startModelsHere(opts.session, belugaHome(), opts.log);
+  if (!opts.demo && isFactory(dir)) {
+    queueMicrotask(() => {
+      for (const r of doorRoutes.splice(0)) factory?.door.add(r);
+    });
+    const session = opts.session;
+    factory = new FactoryHere({
+      home: dir,
+      // Who made a sentinel here, for who may follow it (BLG-1539).
+      sentinelOwner: (id) => {
+        const by = sentinelOf(session)?.get(id)?.askedBy;
+        return by?.kind === 'member' ? by.id : undefined;
+      },
+      // run_there (BLG-1538): a member's worktree landed as a short-lived one of theirs, run, removed.
+      runThere: {
+        ready: (project) => readyThere(localCaller(session), 'this factory', project, (ms) => new Promise((r) => setTimeout(r, ms))),
+        land: (token, projectId, from) => (session.workspaces ? worktreeMover(opts.store, session.workspaces).landIn(token, projectId, from) : Promise.reject(new Error('This factory has no worktrees'))),
+        pathOf: (id) => opts.store.getState().projects.flatMap((p) => p.workspaces).find((w) => w.id === id)?.path,
+        exec: (cwd, command, timeoutSec) => execHere({ command, cwd, ...(timeoutSec ? { timeoutSec } : {}) }, { store: opts.store }),
+        remove: async (id) => {
+          if (!(await session.workspaces?.remove(id, { quiet: true }))) throw new Error('not removed yet');
+        },
+        shortLived: new ShortLived(path.join(dir, 'factory', 'run-there.json')),
+      },
+      about: () => machines.factoryAbout(),
+      node: () => host!.dhtNode(),
+      version: installedVersion(),
+      cutOff: (device) => {
+        machines.closeLinks(device, 4010, 'You are no longer a member of this factory');
+        host?.closeDevice(device, 'You are no longer a member of this factory');
+      },
+      // Invites answer through the relay too, for a joiner whose network blocks the direct way (BLG-1570).
+      relay: { add: (route) => host?.reach.server.add(route), remove: (key) => host?.reach.server.remove(key) },
+      state: () => opts.store.getState(),
+      // Claiming a board task assigns it on the factory's own board (BLG-1569).
+      board: () => {
+        const board = boardOf(opts.session)?.board;
+        return board
+          ? {
+              assign: (issueId, to) => void board.update(issueId, { assignee: to ? { kind: 'person', ...to } : null }, { kind: 'person', id: to?.id ?? '', name: to?.name ?? macName() }),
+              // A task done on a member's Mac moves as it does there (BLG-1537).
+              setStatus: (issueId, status) => void board.update(issueId, { status }, { kind: 'person', id: '', name: macName() }),
+            }
+          : undefined;
+      },
+      ...(opts.log ? { log: opts.log } : {}),
+      // Their sign-ins, GitHub token and queued work go at once (BLG-1542).
+      onRemoved: (peer) => void factoryExtensionOf(opts.session)?.memberRemoved?.(peer).catch((err: unknown) => opts.log?.(`factory: forgetting a member: ${String(err)}`)),
+    });
+  }
+  // run_there (BLG-1538): this worktree sent to a factory you're in, its command run there.
+  const runThereFromHere = (fid: string, factoryName: string, wsId: string, command: string, o: { readonly keep?: boolean; readonly timeoutSec?: number }): Promise<unknown> => {
+    const record = machines.factories().find((r) => r.cert.device === fid);
+    if (!record) return Promise.reject(new Error('You aren’t in that factory any more.'));
+    const remote = { call: (method: string, ...args: unknown[]) => machines.callFactory(deviceId(record.cert), method, args) };
+    return sendAndRunThere({ local: localCaller(opts.session), remote, place: `${opts.store.getState().self?.name || 'A member'}’s ${macName()}`, factoryName }, fid, wsId, command, o);
+  };
+  // Do It on My Mac (BLG-1537): a factory's task done here, its state reported back as it moves.
+  const taskHere = opts.demo
+    ? undefined
+    : new TaskHere({
+        store: opts.store,
+        links: new LocalTaskLinks(path.join(dir, 'factory', 'task-links.json')),
+        callFactory: (fid, args) => {
+          const record = machines.factories().find((r) => r.cert.device === fid);
+          return record ? machines.callFactory(deviceId(record.cert), 'factory.task.doHere', args) : Promise.reject(new Error('You aren’t in that factory any more.'));
+        },
+        startWorktree: (projectId, prompt, name) => opts.session.workspaces?.startWorktree(projectId, prompt, (p, rule, project) => opts.session.nameTask(p, rule, project), { name }) ?? Promise.resolve(undefined),
+        place: () => `${opts.store.getState().self?.name || 'A member'}’s ${macName()}`,
+      });
+  const offTaskHere = taskHere?.watch();
+  let offSentinelNews: (() => void) | undefined;
+  // The factories' sentinels you hear of (BLG-1539): each new result a notification here and on the phone.
+  const offFactoryNews = opts.demo ? undefined : watchFactoryNews(opts.store, (n, f) => opts.session.notifier.notify({ kind: n.ok ? 'done' : 'problems', tag: 'sentinel', title: `${f}: ${n.title}`, body: n.body, key: `factory-news:${n.id}` }));
+  // Ready to pick up (BLG-1617): your work a factory ran while you were away, a card here and on the phone.
+  const offPickUps = opts.demo
+    ? undefined
+    : watchPickUps(opts.store, (p, f, need) => {
+        if (opts.store.getState().dismissedNeeds?.includes(need)) return;
+        opts.session.notifier.notify({ kind: 'needsYou', tag: 'ran', title: 'Ready to pick up', body: `“${p.title}” ran on ${f.name} while you were away. Bring it here to continue yourself.`, need, key: need });
+      });
+  const pickUp = pickUpHere({
+    local: localCaller(opts.session),
+    factory: (fid) => ({
+      call: (method, ...args) => {
+        const record = machines.factories().find((r) => r.cert.device === fid);
+        return record ? machines.callFactory(deviceId(record.cert), method, args) : Promise.reject(new Error('You aren’t in that factory any more.'));
+      },
+    }),
+    here: macName,
+    open: (id) => {
+      opts.session.workspaces?.ensureLoaded(id);
+      void opts.session.showOnScreens({ type: 'navigate', view: { kind: 'workspace', id, tab: 'chat' } });
+    },
+    notify: (e) => opts.session.notifier.notify(e),
+    refresh: () => void machines.refreshFactories().catch(() => undefined),
+  });
+  if (!opts.demo) attachFactoryHost(opts.session, factoryHost(factory, machines, { ...(taskHere ? { taskHere } : {}), pickUp, runThere: runThereFromHere, checkMail: async () => mesh?.checkMail(), teamSlack: () => slackOf(opts.session)?.teamTokens() }));
+  if (factory) attachMemberPolicy(opts.session, factory.policy);
   void host
     .start()
     .then(() => {
       machines.start();
+      void factory?.start().catch((err: unknown) => opts.log?.(`factory: its invites couldn't listen: ${String(err)}`));
+      void factory?.sweepRunThere().catch((err: unknown) => opts.log?.(`factory: couldn't sweep run_there worktrees: ${String(err)}`));
+      // A sentinel's run here reaches its owner and followers (BLG-1539).
+      const ran = factory;
+      if (ran) offSentinelNews = sentinelOf(opts.session)?.onRunEnd((sen, run) => ran.sentinelRan({ id: sen.id, name: sen.name, ...(sen.askedBy?.kind === 'member' ? { askedBy: sen.askedBy.id } : {}) }, run, Date.now()));
       void sayWhere().catch((err: unknown) => opts.log?.(`machines: couldn't say where this computer is dialed: ${String(err)}`));
     })
     .catch((err: unknown) => opts.log?.(`companion: could not start: ${String(err)}`));
   // A phone on this Mac's USB: set up by itself, or what to switch on said in Settings › Phone (BLG-190).
   if (!opts.demo) host.watchCable();
   return async () => {
+    offTaskHere?.();
+    offSentinelNews?.();
+    offFactoryNews?.();
+    offPickUps?.();
     clearInterval(whereTimer);
     offNetwork();
     offOwn();
@@ -463,6 +654,7 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
     forwarder.stop();
     detachCompanion(opts.session);
     detachMachines(opts.session);
+    await factory?.stop();
     await machines.stop();
     await host?.stop();
     host = undefined;

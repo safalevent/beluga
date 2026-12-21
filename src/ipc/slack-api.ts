@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { RunMentionsOn } from '../shared/factory.js';
 
 /**
  * The Slack bot (docs/slack.md; see api.ts): connect this Beluga to a team's Slack app, open a
@@ -27,4 +28,6 @@ export const SLACK_API = {
   'slack.channels': { args: z.tuple([]) },
   // A chat started from Slack (`ws:<id>`): its replies to the thread on (true) or off. Its reactions go on either way.
   'slack.setReplies': { args: z.tuple([z.string().regex(/^ws:[\w-]{1,200}$/), z.boolean()]) },
+  // Where a mention of you runs (BLG-1521): your own computers, a factory, or ask each time.
+  'slack.setRunMentionsOn': { args: z.tuple([RunMentionsOn]) },
 } as const;

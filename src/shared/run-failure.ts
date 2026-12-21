@@ -29,6 +29,11 @@ export interface RunFailure {
   readonly envSignIn?: string;
   /** Stopped in the middle of a tool call: why (the user's Stop, a time limit, unknown). */
   readonly midStep?: string;
+  /**
+   * The computer it ran on, by name, when that isn't the one reading it (a factory's: "build-box").
+   * Unset: the reader's own computer ("this Mac", "this PC").
+   */
+  readonly on?: string;
 }
 
 /** A turn cut off in the middle of a tool call, as a failed card's words (one line, the reason, how to go on). */
@@ -66,12 +71,13 @@ export function resetWords(at: number, now = Date.now()): string {
 /** The card's headline: "Claude hit your usage limit · resets at 15:00". */
 export function failureTitle(f: RunFailure, now = Date.now()): string {
   const who = WHO[f.runtime ?? 'claude'] ?? WHO.claude!;
-  if (f.envSignIn && (f.kind === 'signed_out' || f.kind === 'api')) return `${who.app} couldn’t sign in for this run: ${THIS_COMPUTER} signs it in with ${f.envSignIn}, which friends’ runs never get`;
+  const where = f.on ?? THIS_COMPUTER;
+  if (f.envSignIn && (f.kind === 'signed_out' || f.kind === 'api')) return `${who.app} couldn’t sign in for this run: ${where} signs it in with ${f.envSignIn}, which friends’ runs never get`;
   switch (f.kind) {
     case 'usage_limit':
       return `You hit your ${who.agent} plan usage limit${f.resetsAt ? ` · resets at ${resetWords(f.resetsAt, now)}` : ''}`;
     case 'signed_out':
-      return EXPIRED.test(f.detail) ? `${who.app}’s sign-in on ${THIS_COMPUTER} expired` : `${who.app} isn’t signed in on ${THIS_COMPUTER}`;
+      return EXPIRED.test(f.detail) ? `${who.app}’s sign-in on ${where} expired` : `${who.app} isn’t signed in on ${where}`;
     case 'crash':
       return `${who.app} stopped unexpectedly${f.exitCode !== undefined ? ` (exit ${f.exitCode})` : ''}`;
     case 'network':
@@ -81,6 +87,12 @@ export function failureTitle(f: RunFailure, now = Date.now()): string {
     case 'stopped':
       return f.midStep ? `Stopped in the middle of a step (${f.midStep.charAt(0).toLowerCase()}${f.midStep.slice(1)}). Say “continue” to pick it up.` : 'Stopped by you';
   }
+}
+
+/** A failed card's words, said as having run on `computer` (a factory's name); any other text as it is. */
+export function ranOn(text: string, computer: string): string {
+  const f = decodeFailure(text);
+  return f && !f.on ? encodeFailure({ ...f, on: computer }) : text;
 }
 
 /** A failure as a failed card's words: a readable line (for anyone), then the facts. */

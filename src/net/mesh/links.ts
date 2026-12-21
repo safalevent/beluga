@@ -74,6 +74,8 @@ export interface Endpoint {
   readonly address: string;
   /** This side is on the account's old address (the door), not its own computer's. */
   readonly door: boolean;
+  /** A factory locked to its company's Tailscale (BLG-1586): its tailnet door (`name:port`), dialed instead of the DHT. */
+  readonly tailnet?: string;
 }
 
 export const endpointKey = (e: Endpoint): string => `${e.door ? 'd' : 'n'}:${e.address}`;
@@ -113,12 +115,22 @@ export interface LinkManagerOptions {
   readonly blocked?: (peerId: string) => boolean;
   /** People to ask for a tunnel to someone, best first. */
   readonly relaysFor?: (peerId: string) => readonly string[];
+  /** Tunnels relayed at once (tunnel.ts's defaults otherwise). */
+  readonly tunnelLimits?: TunnelOptions['limits'];
+  /**
+   * A tunnel to an address of someone's this side has no link to goes on their best link (a factory's
+   * relay, BLG-1562: it knows members' computers, not their account's old address; the far end's own
+   * handshake still decides whether it is theirs).
+   */
+  readonly relayToAnyLink?: boolean;
   readonly onLink: (link: MeshLink) => void;
   /** A link went; `last`: it was the last one to that person. */
   readonly onUnlink: (peerId: string, link: MeshLink, last: boolean) => void;
   readonly onMessage: (link: MeshLink, msg: LinkMessage) => void;
   /** Are you pulling a chat file from this person now (see MeshLink)? */
   readonly wantsFiles?: (peerId: string) => boolean;
+  /** Dial an endpoint's tailnet door (key first, then the same Noise handshake): an opened stream, or a rejection. */
+  readonly openTailnet?: (address: string, target: Buffer, keyPair: KeyPair) => Promise<NoiseSocket>;
 }
 
 interface DialState {
@@ -149,8 +161,11 @@ export class LinkManager {
   private closed = false;
   private readonly myAddress: string;
   private readonly doorAddress: string | undefined;
+  /** The DHT node links go over (swapped by `renew` after a wake or a network change, BLG-1594). */
+  private node: DHT;
 
   constructor(private readonly opts: LinkManagerOptions) {
+    this.node = opts.node;
     this.myAddress = opts.keyPair.publicKey.toString('hex');
     this.doorAddress = opts.doorKeyPair?.publicKey.toString('hex');
     this.tunnels = new Tunnels({
@@ -162,10 +177,11 @@ export class LinkManager {
       maxBytes: opts.maxBytes,
       timeoutMs: opts.timing.dialTimeoutMs,
       linkByKey: (key) => this.byKey(key),
-      linkTo: (peerId, address) => this.linkTo(peerId, address),
+      linkTo: (peerId, address) => this.linkTo(peerId, address) ?? (opts.relayToAnyLink ? this.get(peerId) : undefined),
       linkOf: (peerId) => this.get(peerId),
       whoIs: (address, door) => opts.contacts.byAddress(address, door),
       adopt: (socket, peerId, outgoing, endpoint) => this.adopt(socket, peerId, outgoing, 'relay', endpoint),
+      ...(opts.tunnelLimits ? { limits: opts.tunnelLimits } : {}),
     });
   }
 
@@ -234,6 +250,11 @@ export class LinkManager {
     return undefined;
   }
 
+  /** Someone is wanted, and nobody at all is linked (net-watch.ts). */
+  get isolated(): boolean {
+    return !this.closed && this.dials.size > 0 && this.linked().length === 0;
+  }
+
   linked(): MeshLink[] {
     return [...this.links.values()].filter((l) => l.isOpen);
   }
@@ -276,6 +297,52 @@ export class LinkManager {
     }
   }
 
+  /** Redial everyone not linked now, from the first backoff step (the Mac woke, or its network changed). */
+  redialAll(): void {
+    if (this.closed) return;
+    for (const st of this.dials.values()) {
+      clearTimeout(st.timer);
+      st.timer = undefined;
+      st.attempt = 0;
+    }
+    this.refresh();
+  }
+
+  /**
+   * Go on over a fresh DHT node (BLG-1594): the old one kept a network that's gone. Its links go
+   * (they ran over its socket), this Mac listens again on the new one (and at the door if it kept it),
+   * and everyone is dialed from the first backoff step. Returns once listening.
+   */
+  async renew(node: DHT): Promise<void> {
+    if (this.closed) return;
+    const door = this.doorServer !== undefined;
+    const old = [this.server, this.doorServer];
+    this.server = undefined;
+    this.doorServer = undefined;
+    this.node = node;
+    for (const link of [...this.links.values(), ...this.retiring.keys(), ...this.leaving]) link.terminate();
+    for (const socket of this.unproven) socket.terminate();
+    this.unproven.clear();
+    for (const st of this.dials.values()) {
+      clearTimeout(st.timer);
+      st.timer = undefined;
+      st.attempt = 0;
+    }
+    await Promise.all(old.map((s) => s?.close().catch(() => undefined)));
+    if (this.closed) return;
+    const server = this.serve(false);
+    this.server = server;
+    await server.listen(this.opts.keyPair);
+    if (door && this.opts.doorKeyPair) {
+      const doorServer = this.serve(true);
+      this.doorServer = doorServer;
+      await doorServer.listen(this.opts.doorKeyPair).catch(() => {
+        if (this.doorServer === doorServer) this.doorServer = undefined;
+      });
+    }
+    this.refresh();
+  }
+
   /** Try someone again now (e.g. they just sent a message our way). */
   poke(peerId: string): void {
     for (const st of this.dials.values()) {
@@ -305,8 +372,8 @@ export class LinkManager {
   }
 
   private serve(door: boolean): Server {
-    const { node, contacts, blocked } = this.opts;
-    return node.createServer(
+    const { contacts, blocked } = this.opts;
+    return this.node.createServer(
       {
         firewall: (remote: Buffer) => {
           const peer = contacts.byAddress(remote.toString('hex'), door);
@@ -398,13 +465,42 @@ export class LinkManager {
     return [...first, ...rest];
   }
 
+  /** A stream that came in another way (a factory's tailnet door, BLG-1586): the same check as the DHT server's firewall, then the same door. */
+  accept(stream: NoiseSocket): boolean {
+    const address = stream.remotePublicKey?.toString('hex') ?? '';
+    const peer = this.opts.contacts.byAddress(address, false);
+    const refused = this.closed || (peer ? this.opts.blocked?.(peer) === true : !this.opts.contacts.prove || this.unproven.size >= MAX_UNPROVEN);
+    if (refused) {
+      stream.destroy();
+      return false;
+    }
+    this.incoming(stream, false);
+    return true;
+  }
+
+  /** Over a tailnet door: the stream is already open; it is adopted when it is the endpoint's own key. */
+  private async dialTailnet(st: DialState, tailnet: string, keyPair: KeyPair): Promise<boolean> {
+    let stream: NoiseSocket;
+    try {
+      stream = await this.opts.openTailnet!(tailnet, Buffer.from(st.endpoint.address, 'hex'), keyPair);
+    } catch {
+      return false;
+    }
+    const socket = fromStream(stream, { maxBytes: this.opts.maxBytes, open: true });
+    socket.on('error', () => undefined);
+    const ok = !this.closed && stream.remotePublicKey?.toString('hex') === st.endpoint.address && this.adopt(socket, st.peerId, true, 'direct', st.endpoint);
+    if (!ok) socket.terminate();
+    return ok;
+  }
+
   private dialDirect(st: DialState): Promise<boolean> {
     const { endpoint, peerId } = st;
     const keyPair = endpoint.door ? this.opts.doorKeyPair : this.opts.keyPair;
     if (!keyPair || this.closed) return Promise.resolve(false);
+    if (endpoint.tailnet && this.opts.openTailnet) return this.dialTailnet(st, endpoint.tailnet, keyPair);
     let stream: NoiseSocket;
     try {
-      stream = this.opts.node.connect(Buffer.from(endpoint.address, 'hex'), { keyPair });
+      stream = this.node.connect(Buffer.from(endpoint.address, 'hex'), { keyPair });
     } catch {
       return Promise.resolve(false);
     }

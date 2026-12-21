@@ -22,12 +22,16 @@ import { useWsBusy } from '../lib/ws-busy.js';
 import { planToShipOf, shipsBranch, unfinishedPlanOf } from './plan-hold.js';
 import { usePlanShip } from '../plans/use-plan-ship.js';
 import s from './BranchControl.module.css';
+import { useOwnerWhy } from '../factory/item/use-factory-item.js';
 
 const PILL_ICON: Record<BranchTone, IconName> = { merged: 'merge', ok: 'check', error: 'alert', warn: 'alert', wait: 'clock', info: 'branch', muted: 'branch' };
 
 export type BranchFold = 'none' | 'pill' | 'all';
 
 const STEP_ICON: Partial<Record<BranchStep['id'], IconName>> = { merge_pr: 'merge', merge: 'merge', merge_push: 'up', land: 'merge', land_on: 'merge', land_off: 'branch', checkin_pending: 'commit', finish: 'check', merge_auto: 'clock', cancel_auto: 'x', update_branch: 'refresh', mark_ready: 'check', open_pr: 'pr', continue_after_merge: 'branch', archive: 'archive', delete: 'x', commit: 'commit', pr: 'pr', pr_draft: 'pr', pr_original: 'pr', pr_own: 'pr', push: 'up', push_main: 'up', plastic_review: 'pr', update_main: 'download', rerun_checks: 'refresh' };
+
+/** The steps that put a worktree's branch into another (on a factory: its owner's to take). */
+const MERGES: ReadonlySet<string> = new Set(['merge', 'merge_push', 'merge_pr', 'merge_auto', 'merge_admin', 'land', 'push_main']);
 
 const STEP_SHORT: Partial<Record<BranchStep['id'], string>> = { finish: 'Finish', pr: 'Create PR', open_pr: 'Open PR', pr_draft: 'Draft PR', pr_original: 'Create PR', pr_own: 'Own PR', pr_claude: 'Create PR', pr_custom: 'Create PR', merge_pr: 'Merge', merge: 'Merge', merge_push: 'Merge', land: 'Land', land_on: 'Straight', land_off: 'Stay', merge_auto: 'Auto-merge', merge_admin: 'Merge', cancel_auto: 'Cancel', update_branch: 'Update', mark_ready: 'Ready', review_claude: 'Review', fix_checks: 'Fix Checks', investigate_deploy: 'Fix Deploy', resolve_pr: 'Resolve Conflicts', merge_claude: 'Resolve Conflicts', push: 'Push', push_main: 'Push', plastic_review: 'Review', update_main: 'Update', rerun_checks: 'Re-run' };
 
@@ -106,6 +110,11 @@ export function BranchControl({ wsId, branch: plain, fold = 'none', deployFailed
   // This worktree's, not the component's: it's the same one when you switch to another worktree.
   const busy = useWsBusy(wsId);
   const [main] = branch.steps;
+  // On a factory (BLG-1572): Merge and Archive only for its owner, whom they let in, or an admin; shown disabled, with why.
+  const mergeRule = useOwnerWhy('merge');
+  const archiveRule = useOwnerWhy('archive');
+  const ownerWhy = (id: string | undefined): string | undefined => (id === undefined ? undefined : MERGES.has(id) ? mergeRule.why : id === 'archive' || id === 'delete' ? archiveRule.why : undefined);
+  const mainWhy = ownerWhy(main?.id);
   // Its agent is working (a step it was asked for, or anything else): the main button waits for it,
   // so a second click never starts the same work again. Open PR stays: it only looks.
   const agentWorking = useApp((st) => activityOf(st.log, `ws:${wsId}`).running);
@@ -123,7 +132,7 @@ export function BranchControl({ wsId, branch: plain, fold = 'none', deployFailed
   const button = useRef<HTMLButtonElement>(null);
   useMorphButton(button, main?.id, wsId);
   // A step that can't be taken back runs only when held (lib/hold-confirm.ts): a quick click does nothing.
-  const held = holdsToRun(main?.id) && !busy && !locked && !planShips;
+  const held = holdsToRun(main?.id) && !busy && !locked && !planShips && !mainWhy;
   const hold = useHoldToConfirm(held, () => {
     if (main) run(main);
   });
@@ -288,7 +297,8 @@ export function BranchControl({ wsId, branch: plain, fold = 'none', deployFailed
       const pin = pinOf(step);
       const submenu = afterDeployMenu(step);
       const label = afterDeploy === step.id ? `${labelOf(step).replace(/…$/, '')} After Deploy` : labelOf(step);
-      return { label, hint: step.claude ? `Agent · ${step.hint}` : step.hint, icon: iconOf(step), ...(step.danger ? { danger: true } : {}), ...(pin && !submenu ? { pin } : {}), ...(submenu ? { submenu } : {}), separate: i === 0 && methods.length > 0, onSelect: () => (submenu ? undefined : requestAnimationFrame(() => run(step))) };
+      const why = ownerWhy(step.id);
+      return { label, hint: why ?? (step.claude ? `Agent · ${step.hint}` : step.hint), icon: iconOf(step), ...(why ? { disabled: true } : {}), ...(step.danger ? { danger: true } : {}), ...(pin && !submenu ? { pin } : {}), ...(submenu ? { submenu } : {}), separate: i === 0 && methods.length > 0, onSelect: () => (submenu ? undefined : requestAnimationFrame(() => run(step))) };
     }),
     ...whenDone,
   ];
@@ -343,8 +353,8 @@ export function BranchControl({ wsId, branch: plain, fold = 'none', deployFailed
 
   return (
     <span className={s.wrap} role="group" aria-label={`Branch: ${branch.label}`}>
-      <Tip label={`${held ? 'Press and hold · ' : ''}${hidePill ? `${branch.detail} · ` : ''}${fold === 'all' ? `${labelOf(main)}: ` : ''}${main.claude ? `Agent · ${main.hint}` : main.hint}`}>
-        <Button ref={button} size="large" variant={variant} icon={iconOf(main)} aria-label={fold === 'all' ? labelOf(main) : undefined} className={cx(s.main, items.length > 0 && s.mainSplit, red && s.mainError, !red && branch.tone === 'merged' && s.mainMerged, held && s.hold, hold.holding && s.holding, hold.nudged && s.nudged)} disabled={busy} data-branch-step={main.id} data-tool-ws={wsId} data-hold={held ? (hold.holding ? 'filling' : 'ready') : undefined} aria-description={held ? 'Press and hold' : undefined} {...(held ? hold.bind : {})} onClick={held ? undefined : () => run(main)}>
+      <Tip label={mainWhy ?? `${held ? 'Press and hold · ' : ''}${hidePill ? `${branch.detail} · ` : ''}${fold === 'all' ? `${labelOf(main)}: ` : ''}${main.claude ? `Agent · ${main.hint}` : main.hint}`}>
+        <Button ref={button} size="large" variant={variant} icon={iconOf(main)} aria-label={fold === 'all' ? labelOf(main) : undefined} className={cx(s.main, items.length > 0 && s.mainSplit, red && s.mainError, !red && branch.tone === 'merged' && s.mainMerged, held && s.hold, hold.holding && s.holding, hold.nudged && s.nudged)} disabled={busy || Boolean(mainWhy)} data-owner-why={mainWhy} data-branch-step={main.id} data-tool-ws={wsId} data-hold={held ? (hold.holding ? 'filling' : 'ready') : undefined} aria-description={held ? 'Press and hold' : undefined} {...(held ? hold.bind : {})} onClick={held ? undefined : () => run(main)}>
           <span className={s.swap}>{words}</span>
         </Button>
       </Tip>

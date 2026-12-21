@@ -1,3 +1,5 @@
+import { chatProjectsOf, ownerChatOf } from '../ui/workspace-models.js';
+import { phoneFactories } from './factory-views.js';
 import path from 'node:path';
 import { splitStarters } from '../shared/starters.js';
 import { STILLS_DIR, STILL_SCHEME } from '../shared/preview/ref.js';
@@ -695,7 +697,31 @@ function summaryOf(state: DomainState, conv: Conversation, waiting: ReadonlySet<
     ...notOnPrOf(state, conv.channel),
     ...sharedOf(state, conv.channel),
     ...askedOf(state, conv.channel),
+    ...worksInOf(state, conv.channel),
   };
+}
+
+/** 1.76: the projects a chat works in (its worktrees'), for its chips. */
+function worksInOf(state: DomainState, channel: string): Pick<ConvSummary, 'worksIn'> {
+  const chat = channel.startsWith('ws:') ? state.projects.flatMap((p) => p.workspaces).find((w) => w.id === channel.slice(3)) : undefined;
+  const names = chat?.kind === 'chat' ? chatProjectsOf(state.projects, chat).map((p) => clip(p.name, 200)) : [];
+  return names.length ? { worksIn: names.slice(0, 20) } : {};
+}
+
+/**
+ * 1.76: each worktree a chat works in, in its own project as the Mac lists it: the chat's summary (its
+ * topic, so it opens the chat) under the worktree's name and project.
+ */
+function worktreeRows(state: DomainState, summaries: ReadonlyMap<string, ConvSummary>, ctx?: ViewContext): Array<{ readonly projectId: string; readonly project: string; readonly row: ConvSummary }> {
+  return state.projects.flatMap((p) =>
+    p.workspaces.flatMap((w) => {
+      const chat = w.kind === 'worktree' && !w.archived ? ownerChatOf(state.projects, w) : undefined;
+      const of = chat ? summaries.get(`conv:ws:${chat.id}`) : undefined;
+      if (!chat || !of) return [];
+      const { worksIn: _w, ...rest } = of;
+      return [{ projectId: p.id, project: p.name, row: { ...rest, title: clip(w.name, 300), project: clip(p.name, 200), projectId: clip(p.id, 200), ...iconOf(ctx, p.id), worktreeOf: clip(of.title, 300), ...notOnPrOf(state, `ws:${w.id}`) } }];
+    }),
+  );
 }
 
 /** 1.69: who asked for this work, when another device of yours did (BLG-1340): it's watch-only here until Take Over Here. */
@@ -820,6 +846,13 @@ export function workView(state: DomainState, ctx?: ViewContext): WorkView {
     entry.conversations.push({ ...s, ...threadRowOf(state, c.channel), ...triageFields(state, c.channel, s) });
     byProject.set(key, entry);
   }
+  // A chat's worktrees, each in its own project (it opens the chat), as the Mac's sidebar lists them.
+  const listed = new Map([...byProject.values()].flatMap((p) => p.conversations.map((c) => [c.topic, c] as const)));
+  for (const w of worktreeRows(state, listed, ctx)) {
+    const entry = byProject.get(w.projectId) ?? { id: clip(w.projectId, 200), name: clip(w.project, 200), conversations: [], ...iconOf(ctx, w.projectId) };
+    entry.conversations.push(w.row);
+    byProject.set(w.projectId, entry);
+  }
   // Every project of yours, even one with nothing in it yet (one just added on a server): the Ask
   // sheet starts the first worktree there. Not Chats, which is no project (BLG-675).
   for (const p of state.projects) {
@@ -835,6 +868,8 @@ export function workView(state: DomainState, ctx?: ViewContext): WorkView {
       .slice(0, 200),
     ...(state.prefs.chatCategories ? { categories: true as const } : {}),
     ...(inboxNewChats ? { inboxNewChats } : {}),
+    // 1.74 (BLG-1543): the factories you're in; none, and Work looks as before.
+    ...(state.factories?.length ? { factories: phoneFactories(state.factories) } : {}),
   };
 }
 

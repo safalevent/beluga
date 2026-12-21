@@ -35,6 +35,7 @@ describe('a setup command’s steps (BLG-1457)', () => {
     expect(progressLine(startProgress('make', 0), 5_000)).toBe('Running · 5s');
   });
 
+  // Markers go in only where the setup runs in a POSIX shell (setupScript); these run /bin/sh.
   it.skipIf(process.platform === 'win32')('runs in sh as written, and its markers say each step as it starts', async () => {
     const script = instrumentSetup(singleUnits(['echo one', 'echo two', 'echo three']));
     const out = await sh(script);

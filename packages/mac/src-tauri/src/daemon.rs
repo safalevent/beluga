@@ -478,7 +478,7 @@ const NODE_NAME: &str = if cfg!(target_os = "linux") {
 };
 
 /// The Node binary and Beluga's bundled entry inside the app, when they're there.
-fn bundled(app: &AppHandle) -> Option<(PathBuf, PathBuf)> {
+pub(crate) fn bundled(app: &AppHandle) -> Option<(PathBuf, PathBuf)> {
     let resources = app.path().resource_dir().ok()?;
     let script = resources.join("daemon").join("dist").join("cli.js");
     let node = std::env::current_exe()

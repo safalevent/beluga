@@ -9,13 +9,14 @@ import { catchUpForMerge } from './merge-catch-up.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { onPlastic } from '../core/branch-state.js';
 import { systemOpen } from '../core/os-open.js';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { findProjects, isMainCheckout, isPlasticProject } from './discovery.js';
 import * as g from './git.js';
+import { type FolderMove, type MoveSteps, moveFolder, moveTmpOf, settleMove } from './folder-move.js';
 import { moveGitOut, setUpSideGit } from './side-git.js';
 import { mergedPrAtHead, prFromCommits } from './pr.js';
 import * as sync from './sync.js';
@@ -40,7 +41,7 @@ import { addDay, dayKey } from './usage-days.js';
 import type { AgentRef } from '../protocol.js';
 import type { AskedFrom } from '../shared/chat-work.js';
 import type { AskedBy } from '../shared/asked-by.js';
-import { type AfterDeploy, type DeleteLoss, type DeletePlan, type MergeWait, type Project, type ProjectGroup, type PullHead, type ProjectSync, type ProjectsConfig, type RenameResult, type Workspace, type WorkspaceRecord, type WorkspaceUsage, inMainFolder } from './types.js';
+import { type AfterDeploy, type DeleteLoss, type DeletePlan, type MergeWait, type Project, type ProjectGroup, type PullHead, type ProjectSync, type ProjectsConfig, type RenameResult, type ScratchEntry, type ScratchInfo, type Workspace, type WorkspaceRecord, type WorkspaceUsage, inMainFolder } from './types.js';
 import { type ForkOf, configOf, ghHosts, originRepo, remoteUrlIn } from './github.js';
 import { publicOrigin } from '../shared/repo-key.js';
 import { type PlasticPlace, changesetBranch } from './history-plastic.js';
@@ -338,6 +339,7 @@ export class WorkspaceManager {
     // Chat titles saved with an image's link in them (#687) get readable ones, once.
     this.records = repairChatTitles(store, this.records);
     this.config = store.loadConfig();
+    this.settleMoving();
     g.setSideGits(this.config.gitDirs ?? {});
     setKeptPaths(this.config.movedTo ?? {});
     this.weights = new RepoWeights(path.join(store.home, 'repo-weights.json'), (root) => this.worktreesBase(root));
@@ -392,6 +394,76 @@ export class WorkspaceManager {
   }
 
   // ---------------------------------------------------------------- projects
+
+  /** Mark a project scratch (an agent made it for work that fit no project, `info`), or not (undefined): kept, it's like any other. */
+  setScratch(root: string, info: ScratchInfo | undefined): void {
+    const others = (this.config.scratch ?? []).filter((r) => r.root !== root);
+    this.config = { ...this.config, scratch: info ? [...others, { root, ...info }] : others };
+    this.store.saveConfig(this.config);
+    this.projects = this.projects.map((p) => {
+      if (p.root !== root) return p;
+      const { scratch: _was, ...rest } = p;
+      return info ? { ...rest, scratch: info } : rest;
+    });
+  }
+
+  /**
+   * Move a project's main folder to `to` (a kept scratch project going to your projects folder):
+   * git is told where its worktrees are again (`worktree repair`), and every record of it follows.
+   * Its worktrees' own folders stay where they are. → whether git found its worktrees again.
+   */
+  async moveProjectFolder(root: string, to: string, steps: Omit<MoveSteps, 'mark'> = {}): Promise<boolean> {
+    if (existsSync(to) || existsSync(moveTmpOf(to))) throw new WorkspaceError(`${to} is already there`);
+    const worktrees = this.records.filter((r) => r.projectRoot === root && r.kind === 'worktree' && !r.archived && existsSync(r.path)).map((r) => r.path);
+    mkdirSync(path.dirname(to), { recursive: true });
+    // Another disk: copied next to it first, and the original goes only once its new place is saved.
+    const move = moveFolder(root, to, { ...steps, mark: (moving) => this.markMoving(moving) });
+    const moved = real(to);
+    // Where it is now is saved first: the folder has moved, so a repair that fails (or a quit) must not leave the project pointing at nothing.
+    // Kept: listed where it is now (an archived one was taken off the list), never hidden at its old place.
+    this.config = { ...this.config, projects: [...new Set([...this.config.projects.filter((r) => r !== root), moved])], hidden: this.config.hidden.filter((r) => r !== root), scratch: (this.config.scratch ?? []).filter((r) => r.root !== root) };
+    this.store.saveConfig(this.config);
+    this.records = this.records.map((r) => (r.projectRoot === root ? { ...r, projectRoot: moved, ...(r.path === root ? { path: moved } : {}) } : r));
+    this.store.saveRecords(this.records);
+    move.done();
+    const repaired = worktrees.length ? await g.git(moved, ['worktree', 'repair', ...worktrees]).then(() => true, () => false) : true;
+    await this.refresh();
+    return repaired;
+  }
+
+  /** Save (or clear) the mark of a cross-disk move under way: a quit meanwhile is settled on the next start. */
+  private markMoving(moving: FolderMove | undefined): void {
+    const { moving: _was, ...rest } = this.config;
+    this.config = moving ? { ...rest, moving } : rest;
+    this.store.saveConfig(this.config);
+  }
+
+  /** A cross-disk move a quit cut short: finished when its new place was saved, else undone (folder-move.ts settleMove). */
+  private settleMoving(): void {
+    const moving = this.config.moving;
+    if (!moving) return;
+    const listed = this.config.projects.some((r) => r === moving.to || (existsSync(moving.to) && r === real(moving.to)));
+    try {
+      settleMove(moving, listed);
+    } catch {
+      // Left as it is: the next start tries again.
+      return;
+    }
+    this.markMoving(undefined);
+  }
+
+  /** The scratch projects there are (kept ones are none). */
+  get scratchProjects(): readonly ScratchEntry[] {
+    return this.config.scratch ?? [];
+  }
+
+  /** What a scratch project's record says, by its root. */
+  private scratchOf(root: string): ScratchInfo | undefined {
+    const e = this.config.scratch?.find((r) => r.root === root);
+    if (!e) return undefined;
+    const { root: _r, ...info } = e;
+    return info;
+  }
 
   addProject(dir: string): string {
     const root = path.resolve(dir);
@@ -722,6 +794,12 @@ export class WorkspaceManager {
     this.addProject(root);
   }
 
+  /** Forget a hidden project's folder (a scratch project deleted after it was archived). */
+  forgetHidden(root: string): void {
+    this.config = { ...this.config, hidden: this.config.hidden.filter((h) => h !== root) };
+    this.store.saveConfig(this.config);
+  }
+
   hideProject(id: string): void {
     const project = this.projects.find((p) => p.id === id);
     if (!project) return;
@@ -870,15 +948,7 @@ export class WorkspaceManager {
       (r) => !this.config.hidden.includes(r) && !this.config.removed?.includes(r) && existsSync(r),
     );
     const hosts = ghHosts(); // hosts.yml once per listing, not once per project
-    const loaded0 = await Promise.all(roots.map((root) => this.loadProject(root, hosts)));
-    // Archived or restored while this read (a restore no longer waits for a full refresh, B22-59): as it is now, never put back.
-    const read = loaded0.map((p) => ({
-      ...p,
-      workspaces: p.workspaces.map((w) => {
-        const now = this.records.find((r) => r.id === w.id);
-        return now && Boolean(now.archived) !== Boolean(w.archived) ? { ...w, ...now, ...(now.archived ? { status: undefined } : {}) } : w;
-      }),
-    }));
+    const read = (await Promise.all(roots.map((root) => this.loadedNow(root, hosts)))).map((take) => take());
     // Projects added while this ran (it read the config before them) stay until the next scan finds them.
     const scanned = new Set(roots);
     const loaded = [...read, ...this.projects.filter((p) => p.root && !scanned.has(p.root) && this.wanted(p.root))];
@@ -897,9 +967,27 @@ export class WorkspaceManager {
     const workspaces = this.records
       .filter((r) => r.projectRoot === '')
       // A chat started in a project's main folder is questions only, like any run there.
-      .map((r): Workspace => ({ ...r, projectId: CHATS_PROJECT, external: false, ...(roots.has(real(r.path)) || r.thread?.readOnly ? { askOnly: true } : {}) }))
+      .map((r): Workspace => ({ ...r, projectId: CHATS_PROJECT, external: false, ...((roots.has(real(r.path)) && !this.worksInWorktrees(r)) || r.thread?.readOnly ? { askOnly: true } : {}) }))
       .sort(order);
     return { id: CHATS_PROJECT, name: 'Chats', root: '', base: '', workspaces };
+  }
+
+  /**
+   * A project read for a full listing, taken when every project is read. A record saved after this one
+   * was read and before the slowest one is (a thread's result, an agent picked) is taken as it is then,
+   * never put back as it was: a lost thread result left its parent waiting with nothing to wake it.
+   */
+  private async loadedNow(root: string, hosts: ReturnType<typeof ghHosts>): Promise<() => Project> {
+    const project = await this.loadProject(root, hosts);
+    const seen = new Map(this.records.map((r) => [r.id, r]));
+    return () => {
+      const changed = project.workspaces.some((w) => {
+        const now = this.records.find((r) => r.id === w.id);
+        return now !== undefined && now !== seen.get(w.id);
+      });
+      if (!changed) return project;
+      return { ...project, workspaces: project.workspaces.map((w) => withRecord(w, this.records.find((r) => r.id === w.id), seen.get(w.id))) };
+    };
   }
 
   private async loadProject(root: string, hosts = ghHosts()): Promise<Project> {
@@ -933,7 +1021,7 @@ export class WorkspaceManager {
         if (rec.kind === 'chat') {
           const at = rec.turn ? this.turns.placeOf(root, rec.id) : undefined;
           const holds = at === 'holding';
-          workspaces.push({ ...rec, ...(rec.turn ? { branch: rec.turn.branch, base: rec.turn.base } : {}), projectId: id, external: false, ...(at !== undefined ? { turnAt: at } : {}), ...((real(rec.path) === real(root) && !holds) || rec.thread?.readOnly ? { askOnly: true } : {}) });
+          workspaces.push({ ...rec, ...(rec.turn ? { branch: rec.turn.branch, base: rec.turn.base } : {}), projectId: id, external: false, ...(at !== undefined ? { turnAt: at } : {}), ...((real(rec.path) === real(root) && !holds && !this.worksInWorktrees(rec)) || rec.thread?.readOnly ? { askOnly: true } : {}) });
         }
         // Restored while this read (its folder is in git's list already): listed once.
         else if (rec.archived && rec.kind === 'worktree' && !workspaces.some((w) => w.id === rec.id)) workspaces.push({ ...rec, projectId: id, external: false, ...this.chatFolderOf(rec.path) });
@@ -963,7 +1051,7 @@ export class WorkspaceManager {
       const shown = origin ? publicOrigin(origin) : undefined;
       // A Plastic workspace: how main stands with Plastic, as cm last said, and what's to check in now.
       const plastic: PlasticLine | undefined = isPlasticWorkspace(root) && line && !syncInfo?.upstream ? { ...this.plasticState.get(root), toCheckIn: await toCheckIn(root, line.branch).catch(() => 0) } : undefined;
-      return { id, name, root, base, workspaces: withStatus.map(current).sort(order), scripts: resolveScripts(root, this.config.scripts?.[root]), github: Boolean(originRepo(root, hosts)), ...(cnbRepoOf(root) ? { cnb: true } : {}), ...(azureRepoOf(root) ? { azure: true } : {}), ...(shown ? { origin: shown } : {}), ...(syncInfo ? { sync: syncInfo } : {}), ...(fork ? { fork } : {}), ...(plastic ? { plastic } : {}), ...(g.isSideGitRoot(root) ? { gitOutside: true as const } : {}) };
+      return { id, name, root, base, workspaces: withStatus.map(current).sort(order), scripts: resolveScripts(root, this.config.scripts?.[root]), github: Boolean(originRepo(root, hosts)), ...(cnbRepoOf(root) ? { cnb: true } : {}), ...(azureRepoOf(root) ? { azure: true } : {}), ...(shown ? { origin: shown } : {}), ...(syncInfo ? { sync: syncInfo } : {}), ...(fork ? { fork } : {}), ...(plastic ? { plastic } : {}), ...(g.isSideGitRoot(root) ? { gitOutside: true as const } : {}), ...(this.scratchOf(root) ? { scratch: this.scratchOf(root)! } : {}) };
     } catch (err) {
       return { id, name, root, base: 'HEAD', workspaces: [], error: err instanceof Error ? err.message : String(err) };
     }
@@ -1712,41 +1800,39 @@ export class WorkspaceManager {
   }
 
   /**
-   * Turn a chat in a project's main folder into a worktree, in place: a new branch from the latest
-   * origin (or `opts.base`) and its own folder, while the conversation keeps its id, its history
-   * and Claude's session. Returns the folder it ran in until now (its session is filed there).
+   * Give a chat a worktree to work in (it stays a chat): a new worktree of `opts.project` (unset: the
+   * chat's own project), made like any other (branch from the latest origin or `opts.base`), linked
+   * both ways. The first one (none live yet) becomes its primary, its agent's working folder, and gets
+   * the chat's Scratch. A thread's chat gets none: it has its own way (core/threads).
    */
-  async chatToWorktree(id: string, name: string, opts: { base?: string } = {}): Promise<{ ws: Workspace; was: string }> {
-    const source = this.require(id);
-    if (source.kind !== 'chat' || !source.projectRoot) throw new WorkspaceError('Only a chat in a project can become a worktree');
-    const project = this.projectOf(source);
-    if (project.plastic?.native) {
-      // A Plastic task made the normal way; the chat's record then becomes it, so its id, history and session stay.
-      const made = await this.createPlasticTask(project, name, plasticBase(opts.base === project.base ? undefined : opts.base));
-      const { id: madeId, createdAt: _made, ...task } = this.records.find((r) => r.id === made.id)!;
-      this.records = this.records.filter((r) => r.id !== madeId);
-      this.patchRecord(id, task);
-      const status = this.taskStatuses.get(madeId);
-      if (status) this.taskStatuses.set(id, status);
-      this.taskStatuses.delete(madeId);
-      const left = this.envNotCopied.get(madeId);
-      if (left) this.envNotCopied.set(id, left);
-      this.envNotCopied.delete(madeId);
-      await this.refresh();
-      return { ws: this.require(id), was: source.path };
-    }
-    const s = slug(name);
-    const dir = this.freeDir(project, s);
-    const from = opts.base ?? project.base;
-    const branch = await this.freeBranch(project.root, `${this.prefixFor(project.root)}${s}`);
-    const copiedAt = Date.now();
-    const made = await this.makeWorktree(project, { dir, add: ['-b', branch, dir, from], newBranch: branch, from, source: project.root });
-    const copy = made.kind;
-    await g.excludeProjectDir(dir);
-    if (copy !== 'cached') await copyEnvFiles(project.root, dir);
-    this.patchRecord(id, { name: s, path: dir, kind: 'worktree', branch, base: from, envSnapshot: await envSnapshot(dir), ...copiedFields(made, copiedAt) });
+  async attachWorktree(chatId: string, name: string, opts: { base?: string; project?: string } = {}): Promise<{ wt: Workspace; primary: boolean }> {
+    const chat = this.require(chatId);
+    if (chat.kind !== 'chat' || chat.thread) throw new WorkspaceError('Only a chat can work in a worktree');
+    const project = opts.project ? this.projects.find((p) => (p.id === opts.project || p.name === opts.project) && p.root) : chat.projectRoot ? this.projectOf(chat) : undefined;
+    if (!project) throw new WorkspaceError(opts.project ? 'Project not found' : 'Say which project this chat works in');
+    const primary = !this.primaryOf(chat);
+    const made = await this.createWorktree(project.id, name, opts.base === project.base ? undefined : opts.base);
+    // Its Scratch comes along to its first working folder (links in its old messages open there too); the old one stays.
+    if (primary) await copyScratch(chat.path, made.path).catch(() => false);
+    this.patchRecord(made.id, { chat: chatId });
+    this.patchRecord(chatId, { worktrees: [...(chat.worktrees ?? []), made.id] });
     await this.refresh();
-    return { ws: this.require(id), was: source.path };
+    return { wt: this.require(made.id), primary };
+  }
+
+  /** A chat in a main folder that works in worktrees of its own: then it is no questions-only chat (its agent works there). */
+  private worksInWorktrees(rec: WorkspaceRecord): boolean {
+    return Boolean(rec.worktrees?.some((id) => this.records.some((r) => r.id === id && r.chat === rec.id && !r.archived)));
+  }
+
+  /** A chat's worktrees that are still there (not archived), its primary first. */
+  liveWorktreesOf(chat: { readonly worktrees?: readonly string[] }): Workspace[] {
+    return (chat.worktrees ?? []).map((id) => this.find(id)).filter((w): w is Workspace => Boolean(w && w.kind === 'worktree' && !w.archived && !w.pending));
+  }
+
+  /** A chat's primary worktree: its agent's working folder. */
+  primaryOf(chat: { readonly worktrees?: readonly string[] }): Workspace | undefined {
+    return this.liveWorktreesOf(chat)[0];
   }
 
   /**
@@ -2412,6 +2498,18 @@ export class WorkspaceManager {
   }
 
   /** After a quiet switch, the agent it came from (BLG-592); undefined once its recent conversation went along. */
+  /** Mark a workspace as brought in from another app (its conversation's key, BLG-1597): the same conversation opens it again, and its delete never touches the app's copy. */
+  markImported(id: string, key: string): void {
+    this.require(id);
+    this.patchRecord(id, { importedSession: key });
+  }
+
+  /** Its first run branches `sessionId` (a Claude Code conversation brought in, BLG-1597): the original goes on untouched. */
+  forkSessionFrom(id: string, sessionId: string): void {
+    this.require(id);
+    this.patchRecord(id, { sessionId: undefined, forkFromSession: sessionId, sessionRuntime: undefined });
+  }
+
   setCarry(id: string, from: string | undefined): void {
     this.require(id);
     this.patchRecord(id, { carryFrom: from });
@@ -2471,6 +2569,12 @@ export class WorkspaceManager {
 
   markHandedOff(id: string, to: string): void {
     this.patchRecord(id, { handedTo: to });
+  }
+
+  /** A chat that came from another computer (BLG-1616): where from, and who its agent takes over from. */
+  markContinuedFrom(id: string, from: string, carryFrom: string): void {
+    this.require(id);
+    this.patchRecord(id, { continuedFrom: from, carryFrom });
   }
 
   /** Continued on another computer of yours (BLG-808): said on it, in the Archive. */
@@ -2969,8 +3073,13 @@ export class WorkspaceManager {
   }
 
   /** `runtime`: the one that made `sessionId` (unset: Claude). */
-  rememberSession(id: string, sessionId: string, runtime?: string): void {
-    this.patchRecord(id, { sessionId, forkFromSession: undefined, sessionRuntime: runtime && runtime !== 'claude' ? runtime : undefined });
+  rememberSession(id: string, sessionId: string, runtime?: string, dir?: string): void {
+    this.patchRecord(id, { sessionId, forkFromSession: undefined, sessionRuntime: runtime && runtime !== 'claude' ? runtime : undefined, ...(dir ? { sessionDir: dir } : {}) });
+  }
+
+  /** The folder a conversation's session is filed under now (after Beluga carried it there). */
+  sessionMovedTo(id: string, dir: string): void {
+    this.patchRecord(id, { sessionDir: dir });
   }
 
   // ------------------------------------------ local changes that came along (carried.ts, B2-57)
@@ -3454,7 +3563,7 @@ export class WorkspaceManager {
     const workspaces: Workspace[] = [{ ...main, branch: on, base, projectId: id, external: false, askOnly: true }];
     for (const rec of records) {
       // Chats in the main folder are questions only, as in any project: work happens in tasks.
-      if (rec.kind === 'chat') workspaces.push({ ...rec, projectId: id, external: false, ...(real(rec.path) === real(root) || rec.thread?.readOnly ? { askOnly: true } : {}) });
+      if (rec.kind === 'chat') workspaces.push({ ...rec, projectId: id, external: false, ...((real(rec.path) === real(root) && !this.worksInWorktrees(rec)) || rec.thread?.readOnly ? { askOnly: true } : {}) });
       else if (rec.kind === 'worktree') {
         const status = rec.archived ? undefined : this.taskStatuses.get(rec.id);
         workspaces.push({ ...rec, projectId: id, external: false, ...(status ? { status } : {}) });
@@ -4657,6 +4766,24 @@ const names = (ws: readonly Pick<Workspace, 'name'>[]): string => ws.slice(0, 3)
 function stripLive(ws: Workspace): WorkspaceRecord {
   const { projectId: _p, external: _e, status: _s, askOnly: _a, turnAt: _t, inChat: _c, ...record } = ws;
   return record;
+}
+
+/** A listed workspace with its record as saved now, when that changed since `seen`: what git read (branch, status) stays. */
+function withRecord(ws: Workspace, now: WorkspaceRecord | undefined, seen: WorkspaceRecord | undefined): Workspace {
+  if (!now || now === seen) return ws;
+  const { projectId, external, status, askOnly, turnAt, inChat } = ws;
+  const branch = ws.kind === 'chat' ? (now.turn?.branch ?? now.branch) : (ws.branch ?? now.branch);
+  return {
+    ...now,
+    projectId,
+    external,
+    ...(branch ? { branch } : {}),
+    base: now.turn?.base ?? now.base ?? ws.base,
+    ...(status ? { status } : {}),
+    ...(askOnly ? { askOnly } : {}),
+    ...(turnAt !== undefined ? { turnAt } : {}),
+    ...(inChat ? { inChat } : {}),
+  };
 }
 
 /** Delete what is in a folder, and the folder, but not the folders in `keep` (their real paths) nor the way down to them. */

@@ -9,7 +9,7 @@ import type { ReadyPlatform } from './ready-model.js';
  * computer); browser-safe, so the app and the phone say the same.
  */
 
-export const SETUP_ITEMS = ['gh', 'claude'] as const;
+export const SETUP_ITEMS = ['gh', 'claude', 'desktop'] as const;
 export type SetupItem = (typeof SETUP_ITEMS)[number];
 
 /** How an item is there now: not installed, installed and signed out, or ready. */
@@ -55,6 +55,8 @@ export type SetupRun = z.infer<typeof SetupRun>;
 /** What your app asks of a computer's Set Up: start one, how one is going, paste Claude's code, or stop. */
 export const SetupAsk = z.object({
   start: z.literal(true).optional(),
+  /** Start Set Up for a desktop (BLG-1534): Xvnc and a desktop session, the system's own way. Only when asked. */
+  desktop: z.literal(true).optional(),
   id: z.string().uuid().optional(),
   paste: z.string().trim().min(1).max(2000).optional(),
   stop: z.literal(true).optional(),
@@ -64,12 +66,16 @@ export type SetupAsk = z.infer<typeof SetupAsk>;
 const WORDS: Readonly<Record<SetupItem, { readonly name: string; readonly short: string }>> = {
   gh: { name: 'gh', short: 'gh' },
   claude: { name: 'Claude Code', short: 'Claude' },
+  desktop: { name: 'a desktop', short: 'the desktop' },
 };
 
-/** The steps for what isn't ready: every install first, then each sign-in. */
-export function setupSteps(states: Readonly<Record<SetupItem, ItemState>>): SetupStep[] {
+/** Items that are installed but never signed in. */
+const NO_SIGN_IN: ReadonlySet<SetupItem> = new Set(['desktop']);
+
+/** The steps for what isn't ready: every install first, then each sign-in. An item not given isn't asked about (the desktop, unless asked for). */
+export function setupSteps(states: Readonly<Partial<Record<SetupItem, ItemState>>>): SetupStep[] {
   const installs = SETUP_ITEMS.filter((i) => states[i] === 'missing').map((item): SetupStep => ({ id: `${item}.install`, item, kind: 'install', label: `Install ${WORDS[item].name}`, state: 'todo' }));
-  const signIns = SETUP_ITEMS.filter((i) => states[i] !== 'ready').map((item): SetupStep => ({ id: `${item}.signIn`, item, kind: 'signIn', label: `Sign ${WORDS[item].short} in`, state: 'todo' }));
+  const signIns = SETUP_ITEMS.filter((i) => states[i] !== undefined && states[i] !== 'ready' && !NO_SIGN_IN.has(i)).map((item): SetupStep => ({ id: `${item}.signIn`, item, kind: 'signIn', label: `Sign ${WORDS[item].short} in`, state: 'todo' }));
   return [...installs, ...signIns];
 }
 
@@ -94,6 +100,30 @@ export interface SetupSystem {
   readonly platform: ReadyPlatform;
   readonly brew: boolean;
   readonly winget: boolean;
+  /** Linux: its package manager, and whether Beluga runs as root there (no sudo then). */
+  readonly linuxPackages?: 'apt' | 'dnf' | 'zypper' | 'pacman';
+  readonly root?: boolean;
+}
+
+/** A desktop's packages, per Linux package manager: TigerVNC's Xvnc and vncpasswd, Xfce, and D-Bus for its session. */
+const DESKTOP_PACKAGES: Readonly<Record<NonNullable<SetupSystem['linuxPackages']>, readonly string[]>> = {
+  apt: ['install', '-y', '--no-install-recommends', 'tigervnc-standalone-server', 'tigervnc-tools', 'xfce4', 'xfce4-terminal', 'dbus-x11'],
+  dnf: ['install', '-y', 'tigervnc-server', 'xfce4-session', 'xfwm4', 'xfdesktop', 'xfce4-panel', 'xfce4-terminal', 'dbus-x11'],
+  zypper: ['--non-interactive', 'install', 'xorg-x11-Xvnc', 'tigervnc', 'xfce4-session', 'xfwm4', 'xfdesktop', 'xfce4-panel', 'xfce4-terminal', 'dbus-1-x11'],
+  pacman: ['-S', '--noconfirm', '--needed', 'tigervnc', 'xfce4', 'dbus'],
+};
+const PM_FILE: Readonly<Record<NonNullable<SetupSystem['linuxPackages']>, string>> = { apt: 'apt-get', dnf: 'dnf', zypper: 'zypper', pacman: 'pacman' };
+
+/** The desktop's packages with the system's own package manager: as root, or through sudo that doesn't ask (-n). */
+function desktopWay(sys: SetupSystem, computer: string): InstallWay {
+  const words = 'a desktop (TigerVNC and Xfce)';
+  if (sys.platform !== 'linux') return { words, why: `${computer} has its own screen: Start Desktop is for Linux computers` };
+  if (!sys.linuxPackages) return { words, why: `Beluga doesn’t know ${computer}’s package manager: install TigerVNC (Xvnc, vncpasswd) and Xfce there, then Start Desktop` };
+  const file = PM_FILE[sys.linuxPackages];
+  const args = DESKTOP_PACKAGES[sys.linuxPackages];
+  const sudo = sys.root ? '' : 'sudo -n ';
+  const update = sys.linuxPackages === 'apt' ? `${sudo}apt-get update -q\n` : '';
+  return { words: `${words} with ${file}`, command: { sh: `set -e\n${update}${sudo}env DEBIAN_FRONTEND=noninteractive ${file} ${args.join(' ')}` } };
 }
 
 /** A program with its arguments (no shell), or a POSIX script run in a login shell. */
@@ -129,6 +159,7 @@ const CLAUDE_INSTALL = 'curl -fsSL https://claude.ai/install.sh | bash';
 
 /** The way to install `item` on `sys`: its package manager when it has one that fits, else a user-level download. */
 export function installWay(item: SetupItem, sys: SetupSystem, computer: string): InstallWay {
+  if (item === 'desktop') return desktopWay(sys, computer);
   if (sys.platform === 'windows') {
     if (!sys.winget) return { words: `${WORDS[item].name} with winget`, why: `${computer} has no winget: install App Installer from the Microsoft Store there, then Set Up again` };
     return { words: `${WORDS[item].name} with winget`, command: winget(item === 'gh' ? 'GitHub.cli' : 'Anthropic.ClaudeCode') };

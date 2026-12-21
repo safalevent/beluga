@@ -37,6 +37,8 @@ import { closeFocused, pickBeside, stepFocus, toggleFull } from '../layout/split
 import { isSlackConnectLink } from '@beluga/core/slack/model.js';
 import { openSettings } from './native-routes.js';
 import { toast } from './beluga.js';
+import { openFactoryJoin } from '../factory/join/join-sheet.js';
+import { INVITE_LINK_RE } from '@beluga/shared/factory.js';
 
 /** A pane's key or menu item with no chats side by side. */
 const noSplitWords = (): string => `No chats side by side here. Open one beside this chat first${shortcutKeys('split-open') ? ` (${shortcutKeys('split-open')})` : ''}.`;
@@ -185,6 +187,11 @@ export function useNative(client: SocketClient, ui: UiStore, actions: Actions, o
         // A Connect link the Slack bot sent you: links you to your team's app, then shows Settings › Slack.
         if (isSlackConnectLink(url)) {
           if (handled.has(url)) return;
+        // beluga://factory#…: an invite to a factory (BLG-1527) opens Join a Factory with it filled in.
+        if (INVITE_LINK_RE.test(url)) {
+          handled.add(url);
+          return openFactoryJoin({ accept: url });
+        }
           handled.add(url);
           openSettings(ui, 'slack');
           client.api.slack.connectLink(url).then(

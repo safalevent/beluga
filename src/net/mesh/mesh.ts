@@ -2,7 +2,7 @@
 import { EventEmitter } from 'node:events';
 import path from 'node:path';
 import type DHT from 'hyperdht';
-import type { BootstrapNode } from 'hyperdht';
+import type { BootstrapNode, KeyPair, NoiseSocket } from 'hyperdht';
 import type { Identity } from '../crypto.js';
 import { AvatarBook } from './avatars.js';
 import { type Dm, DmBook, type DmChange } from './dms.js';
@@ -19,6 +19,7 @@ import { type FriendAsk, FriendAsks } from './friend-asks.js';
 import { WaitingAsks } from './waiting-asks.js';
 import { checkMessage, parseExtras, wireNote } from './extras.js';
 import { FriendBook, type FriendRecord } from './friends.js';
+import { NetWatch, type NetWatchOptions } from './net-watch.js';
 import { MoveBeacon } from './move-beacon.js';
 import { olderChatIds } from './older-chats.js';
 import { type MoveNotice, planMove, signMove } from './moves.js';
@@ -26,7 +27,11 @@ import { MAX_TEXT, type ReadMessage } from './groups/engine.js';
 import { GroupHub } from './groups/hub.js';
 import { InvitationBook, type InvitationRecord, newInvitation, parseTicket } from './invitations.js';
 import { type MeshKeys, meshKeys, proveOwnership } from './keys.js';
-import { type MailChannel, Mailbox, type MailboxOptions } from './mailbox.js';
+import { type MailChannel, type MailRoute, Mailbox, type MailboxOptions } from './mailbox.js';
+import { DropClient, type DropHost } from './drop-client.js';
+import { type TakeBack, makeTakeBack } from './drop-pass.js';
+import { MailFiles, type MailedFile, isMailedFile, isPiece } from './mail-files.js';
+import { type MessageSocket, fromStream } from '../transport.js';
 import { CLOSE, type MeshLink } from './link.js';
 import { type Contacts, DEFAULT_TIMING, type Endpoint, LinkManager, type LinkManagerOptions, type Timing } from './links.js';
 import { AccountSync } from './account-sync.js';
@@ -40,7 +45,7 @@ import { ONLINE, current, loadPresence, savePresence, shown } from './presence.j
 import { ACTIVITY_STORE, AUTO_AWAY, ActivitySync, IDLE_AWAY_MS, USED_SHARE_MS, idleStep } from './idle-away.js';
 import { type Entry, NameSchema, type Profile } from './schemas.js';
 import { type ChatExtras, type ChatFile, type FriendView, type GroupView, type InvitationView, type MessageView, type NetworkSummary, type OlderChatView, type Presence, dmConversation, groupConversation } from './views.js';
-import { type LinkMessage, PROTO } from './wire.js';
+import { LinkMessage, PROTO } from './wire.js';
 import { isLate } from '../patient-timer.js';
 import { blackbox } from '../../core/blackbox/recorder.js';
 import { type BudgetOptions, InboundBudget } from './inbound-budget.js';
@@ -88,6 +93,10 @@ export interface MeshOptions {
   readonly app?: string;
   /** Where frames wait for a friend you're never online with at the same time (mailbox.ts); none: only links. */
   readonly mailbox?: MailboxOptions;
+  /** Factories you're a member of that carry tunnels between their members (BLG-1562), asked each time. */
+  readonly relayHosts?: () => readonly RelayHost[];
+  /** More ways to a mailbox (the factories you're a member of, BLG-1561), asked each time. */
+  readonly mailRoutes?: () => readonly MailRoute[];
   /** How much of this Mac's time each person's frames may take (inbound-budget.ts; tests tune it). */
   readonly inbound?: BudgetOptions;
   /**
@@ -98,7 +107,15 @@ export interface MeshOptions {
   readonly device?: { readonly seed: Uint8Array; readonly dev?: string; readonly app?: boolean };
   /** False: this computer doesn't offer to keep the account's old address open until the core says (an older Beluga of yours may still hold it, BLG-1486). */
   readonly door?: boolean;
+  /**
+   * Linking up again after a wake or a network change (net-watch.ts, BLG-1594): its timings, or false
+   * to leave it off (tests that don't test it).
+   */
+  readonly watch?: false | Partial<Pick<NetWatchOptions, 'tickMs' | 'checkAfterMs' | 'stuckMs' | 'maxStuckMs' | 'fingerprint'>>;
 }
+
+/** The watch's timings: look every 5 s; a redial gets 45 s before the node is renewed; cut off for 3 min renews, then up to every 30 min. */
+const WATCH = { tickMs: 5_000, checkAfterMs: 45_000, stuckMs: 3 * 60_000, maxStuckMs: 30 * 60_000 } as const;
 
 /** What using an invitation got you. */
 export type Accepted = { readonly kind: 'friend'; readonly peerId: string; readonly name: string } | { readonly kind: 'group'; readonly groupId: string; readonly name: string; readonly status: 'joined' | 'waiting' };
@@ -171,6 +188,21 @@ const MAX_FRAME = 2 * 1024 * 1024;
 const AVATAR_ASK_AGAIN_MS = 30_000;
 /** How long a friend request sent over the network lasts (its invitation's link). */
 const ASK_TTL_MS = 24 * 60 * 60_000;
+/** A factory you're a member of, as a relay for links to its other members (BLG-1562). */
+export interface RelayHost {
+  /** Its relay's address on the network. */
+  readonly address: string;
+  readonly name: string;
+  /** Its members' peer ids. */
+  readonly members: readonly string[];
+  /** Locked to its company's Tailscale (BLG-1586): its tailnet door, dialed instead of the DHT. */
+  readonly tailnet?: string;
+}
+
+/** How a relay host is known among your contacts: never a person's id (those are 32 characters of base64url, never this prefix). */
+const relayIdOf = (address: string): string => `relay~${address.slice(0, 26)}`;
+const isRelayId = (id: string): boolean => id.startsWith('relay~');
+
 /** How long leaving waits for the mailbox before it goes anyway. */
 const LEAVING_MS = 4_000;
 const HISTORY_PAGE = 50;
@@ -227,7 +259,19 @@ export class Mesh extends EventEmitter<MeshEvents> {
   private byAddress = new Map<string, string>();
   private ticker: NodeJS.Timeout | undefined;
   private lastTick = Date.now();
-  private readonly mailbox: Mailbox | undefined;
+  private readonly mailbox: Mailbox;
+  private mailRoutes: (() => readonly MailRoute[]) | undefined;
+  private relayHosts: () => readonly RelayHost[] = () => [];
+  /** Passes to members' boxes at factories' drops, given and kept (BLG-1565). */
+  private readonly drops: DropClient;
+  /** Files by mail, put together as their pieces come (BLG-1565). */
+  private readonly mailFiles: MailFiles;
+  /** Where a mailed message's files are read from and kept (the chat's file store). */
+  private filesForMail: { read(sha: string): Promise<Buffer | undefined>; keep(from: string, sha: string, bytes: Buffer): void } | undefined;
+  /** Passes you took back: the factory's daemon hands the list to the drop. */
+  onTakeBack: ((list: TakeBack) => void) | undefined;
+  /** Your direct messages already left in a friend's mailbox (each is mailed once). */
+  private readonly dmsMailed = new Set<string>();
   private mailCheckedAt = 0;
   /** What to mail before this Mac leaves the network (each outbox: everything still waiting). */
   private readonly leavingHooks = new Set<() => Promise<unknown>>();
@@ -235,6 +279,11 @@ export class Mesh extends EventEmitter<MeshEvents> {
   private closed = false;
   /** Old identities of yours telling their friends where you went (BLG-1477). */
   private readonly beacons: MoveBeacon[] = [];
+  /** A fresh DHT node like the first (net-watch.ts renews it, BLG-1594). */
+  private makeNode: (() => DHT) | undefined;
+  /** Notices wakes, network changes and being cut off (BLG-1594). */
+  private watch: NetWatch | undefined;
+  private renewing: Promise<void> | undefined;
   /** The moves this identity announces over its own links too, and who hasn't taken each yet. */
   private readonly told: Array<{ readonly notice: MoveNotice; readonly waiting: Set<string>; readonly done: (peerId: string) => void }> = [];
   /** Each person's share of this Mac's time for what their Mac sends (BLG-942). */
@@ -270,7 +319,7 @@ export class Mesh extends EventEmitter<MeshEvents> {
   private constructor(
     private readonly opts: MeshOptions,
     private readonly keys: MeshKeys,
-    private readonly node: DHT,
+    private node: DHT,
     private readonly NoiseStream: LinkManagerOptions['NoiseStream'],
     private readonly deviceKeys: { readonly publicKey: Buffer; readonly secretKey: Buffer },
     private readonly box: ReturnType<typeof deviceBox>,
@@ -375,13 +424,15 @@ export class Mesh extends EventEmitter<MeshEvents> {
       onNo: (peerId) => this.emit('friendNo', peerId),
       onSent: (peerId, expiresAt) => this.emit('friendAskSent', { peerId, expiresAt }),
     }, new WaitingAsks(this.file('friend-asks-waiting.json')));
+    if (opts.relayHosts) this.relayHosts = opts.relayHosts;
+    // The factories you're in are on this list too (BLG-1562), as relays only: dialed, never anyone's friend.
     const contacts: Contacts = {
-      byAddress: (address, door) => this.whoIsAt(address, door),
+      byAddress: (address, door) => (door ? undefined : this.relayAt(address)?.id) ?? this.whoIsAt(address, door),
       prove: (address, list) => this.proveComputer(address, list),
       doorOf: (peerId) => (peerId === this.peerId ? undefined : this.allowed.get(peerId)?.card.address),
-      endpointsOf: (peerId) => this.endpointsOf(peerId),
-      wanted: () => this.wantedIds(),
-      allows: (peerId) => this.allowed.has(peerId) || (peerId === this.peerId && this.devices.siblings().length > 0 && !this.devices.revoked),
+      endpointsOf: (peerId) => (isRelayId(peerId) ? this.relays().filter((r) => r.id === peerId).map((r) => ({ address: r.address, door: false, ...(r.tailnet ? { tailnet: r.tailnet } : {}) })) : this.endpointsOf(peerId)),
+      wanted: () => [...this.wantedIds(), ...this.relays().map((r) => r.id)],
+      allows: (peerId) => (isRelayId(peerId) ? this.relays().some((r) => r.id === peerId) : this.allowed.has(peerId) || (peerId === this.peerId && this.devices.siblings().length > 0 && !this.devices.revoked)),
     };
     this.links = new LinkManager({
       node,
@@ -394,12 +445,16 @@ export class Mesh extends EventEmitter<MeshEvents> {
       relay: opts.relay ?? true,
       ...(opts.blocked ? { blocked: opts.blocked } : {}),
       relaysFor: (peerId) => this.relaysFor(peerId),
+      openTailnet: (address, target, keyPair) => (this.tailnetDial ? this.tailnetDial(address, target, keyPair) : Promise.reject(new Error('no tailnet way here'))),
       onLink: (link) => {
         this.logLink(link, 'opened');
+        if (isRelayId(link.peerId)) return this.relayUp(link);
         this.linkUp(link);
+        this.givePasses(link);
       },
       onUnlink: (peerId, link, last) => {
-        this.logLink(link, `closed (${link.closedBecause ?? 'let go'}) after ${Math.round((Date.now() - link.openedAt) / 1000)} s`);
+        if (isRelayId(peerId)) return;
+        this.logLink(link, `closed (${link.closedBecause ?? 'let go'}${link.failure ? `, ${link.failure}` : ''}) after ${Math.round((Date.now() - link.openedAt) / 1000)} s`);
         if (peerId === this.peerId) return this.siblingDown(link);
         if (!last) return;
         for (const kind of REPLY_KINDS) this.lastHeard.delete(`${kind}:${peerId}`);
@@ -410,7 +465,8 @@ export class Mesh extends EventEmitter<MeshEvents> {
       },
       // In turn, within each person's share of the thread: a busy friend's Beluga can't hold up yours.
       // A call's frames go at once: a ring stuck behind a teammate's board backlog never rang (BLG-950).
-      onMessage: (link, msg) => (msg.t === 'call' ? this.inbound.urgent(link.peerId, () => this.onMessage(link, msg)) : this.inbound.take(link.peerId, () => this.onMessage(link, msg))),
+      // A factory relay takes and sends tunnel frames only (links.ts hands those to tunnel.ts first).
+      onMessage: (link, msg) => (isRelayId(link.peerId) ? undefined : msg.t === 'call' ? this.inbound.urgent(link.peerId, () => this.onMessage(link, msg)) : this.inbound.take(link.peerId, () => this.onMessage(link, msg))),
       wantsFiles: (peerId) => this.filesFrom(peerId),
     });
     this.pairing = new PairingHost({
@@ -430,16 +486,33 @@ export class Mesh extends EventEmitter<MeshEvents> {
       },
       onChange: () => this.emit('change'),
     });
-    this.mailbox = opts.mailbox?.url
-      ? new Mailbox(keys, opts.mailbox, {
-          cardOf: (peerId) => this.friends.get(peerId)?.card,
-          deliver: (from, t, p) => {
-            if (!this.friends.has(from)) return;
-            if (t === 'gw') this.emit('gateway', from, p);
-            else this.emit(t, from, p);
-          },
-        })
-      : undefined;
+    this.mailRoutes = opts.mailRoutes;
+    this.drops = new DropClient({
+      identity: keys.identity,
+      deviceAddress: () => this.deviceAddress,
+      file: this.file('drop-passes.json'),
+      givenFile: this.file('drop-given.json'),
+      dial: (address) => this.dialDrop(address),
+      isFriend: (peerId) => this.friends.has(peerId),
+      note: (line) => blackbox.record('log', line),
+    });
+    this.mailFiles = new MailFiles(
+      (from, sha, bytes) => this.filesForMail?.keep(from, sha, bytes),
+      (line) => blackbox.record('log', `mail: ${line}`),
+    );
+    this.mailbox = new Mailbox(keys, opts.mailbox, {
+      cardOf: (peerId) => this.friends.get(peerId)?.card,
+      deliver: (from, t, p) => {
+        if (!this.friends.has(from)) return;
+        if (t === 'dm') this.mailedDm(from, p);
+        else if (t === 'gw') this.emit('gateway', from, p);
+        else this.emit(t, from, p);
+      },
+      routes: () => [...(this.mailRoutes?.() ?? []), ...this.drops.routes()],
+      note: (line) => blackbox.record('log', line),
+    });
+    // Leaving: your messages nobody took yet go to friends' mailboxes too.
+    this.leavingHooks.add(() => this.mailDms(true));
     this.rebuildContacts();
   }
 
@@ -451,8 +524,9 @@ export class Mesh extends EventEmitter<MeshEvents> {
     const device = await deviceKeyPair(seed);
     // Native networking code loads only when the network is turned on (as in p2p.ts).
     const [DHTClass, NoiseStream] = await Promise.all([import('hyperdht').then((m) => m.default), import('@hyperswarm/secret-stream').then((m) => m.default)]);
-    const node = new DHTClass({ keyPair: device, ...(opts.bootstrap ? { bootstrap: opts.bootstrap } : {}), ...(opts.host ? { host: opts.host } : {}) });
-    const mesh = new Mesh(opts, keys, node, NoiseStream, device, deviceBox(seed));
+    const makeNode = (): DHT => new DHTClass({ keyPair: device, ...(opts.bootstrap ? { bootstrap: opts.bootstrap } : {}), ...(opts.host ? { host: opts.host } : {}) });
+    const mesh = new Mesh(opts, keys, makeNode(), NoiseStream, device, deviceBox(seed));
+    mesh.makeNode = makeNode;
     try {
       mesh.devices.ensureSelf();
       mesh.rebuildContacts();
@@ -470,10 +544,11 @@ export class Mesh extends EventEmitter<MeshEvents> {
     if (!mesh.devices.revoked && opts.door !== false) mesh.duties.offer(DOOR);
     mesh.ticker = setInterval(() => mesh.tick(), mesh.timing.syncMs);
     mesh.ticker.unref();
+    if (opts.watch !== false) mesh.startWatch(opts.watch ?? {});
     mesh.scheduleUntil();
     mesh.links.refresh();
     // What friends left while this Mac was off.
-    if (mesh.mailbox) setTimeout(() => void mesh.checkMail(), 1_000).unref();
+    if (mesh.mailbox.active) setTimeout(() => void mesh.checkMail(), 1_000).unref();
     return mesh;
   }
 
@@ -564,7 +639,7 @@ export class Mesh extends EventEmitter<MeshEvents> {
   summary(): NetworkSummary {
     return {
       enabled: true,
-      self: { peerId: this.peerId, name: this.myName, presence: current(this.presence), appearOffline: current(this.presence).state === 'offline', ...(this.avatars.mine ? { avatar: this.avatars.mine } : {}) },
+      self: { peerId: this.peerId, name: this.myName, presence: current(this.presence), appearOffline: current(this.presence).state === 'offline', ...(this.avatars.mine ? { avatar: this.avatars.mine } : {}), ...(this.watch?.state ? { reach: this.watch.state } : {}) },
       friends: this.friendViews(),
       groups: this.groupViews(),
       invitations: this.invitations.all().map(invitationView),
@@ -616,6 +691,9 @@ export class Mesh extends EventEmitter<MeshEvents> {
 
   removeFriend(peerId: string): void {
     if (!this.friends.remove(peerId)) throw new Error('Not a friend');
+    // Passes you gave them are taken back (BLG-1565).
+    this.drops.forget(peerId);
+    this.announceTakeBack();
     this.dms.forget(peerId);
     this.dmReacts.forget(peerId);
     this.account.changed('friends', [peerId]);
@@ -909,12 +987,17 @@ export class Mesh extends EventEmitter<MeshEvents> {
 
   /** A frame nobody took goes to the friend's mailbox after this long (undefined: there's no mailbox). */
   get mailAfterMs(): number | undefined {
-    return this.mailbox?.afterMs;
+    return this.mailbox.active ? this.mailbox.afterMs : undefined;
+  }
+
+  /** Ways to a mailbox beside the HTTP one (the factories you're a member of): asked each time mail goes or is taken. */
+  setMailRoutes(routes: (() => readonly MailRoute[]) | undefined): void {
+    this.mailRoutes = routes;
   }
 
   /** Leave a frame in a friend's mailbox (mailbox.ts); false when there's none or it didn't take it. */
   mail(peerId: string, t: MailChannel, payload: unknown): Promise<boolean> {
-    if (!this.mailbox || !this.friends.has(peerId) || this.closed) return Promise.resolve(false);
+    if (!this.friends.has(peerId) || this.closed || !this.mailbox.reaches(peerId)) return Promise.resolve(false);
     return this.mailbox.post(peerId, t, payload);
   }
 
@@ -930,7 +1013,7 @@ export class Mesh extends EventEmitter<MeshEvents> {
    * Their acknowledgements are in your mailbox when you're back, and clear your outbox then.
    */
   async leaving(timeoutMs = LEAVING_MS): Promise<void> {
-    if (!this.mailbox || this.closed || !this.leavingHooks.size) return;
+    if (!this.mailbox.active || this.closed || !this.leavingHooks.size) return;
     let timer: NodeJS.Timeout | undefined;
     await Promise.race([Promise.allSettled([...this.leavingHooks].map((fn) => fn())), new Promise((r) => (timer = setTimeout(r, timeoutMs)))]);
     clearTimeout(timer);
@@ -938,9 +1021,134 @@ export class Mesh extends EventEmitter<MeshEvents> {
 
   /** Take what friends left in your mailbox now; how many frames it handed on. */
   checkMail(): Promise<number> {
-    if (!this.mailbox || this.closed) return Promise.resolve(0);
+    if (!this.mailbox.active || this.closed) return Promise.resolve(0);
     this.mailCheckedAt = Date.now();
     return this.mailbox.check();
+  }
+
+  /**
+   * Your direct messages a friend hasn't taken go to their mailbox (BLG-1561): those older than the
+   * mailbox's wait, or every one (`all`, when this Mac is leaving). Each goes once; their receipt
+   * comes back by link or by mail, and takes it off your outbox.
+   */
+  async mailDms(all = false): Promise<number> {
+    if (!this.mailbox.active || this.closed) return 0;
+    const now = Date.now();
+    let mailed = 0;
+    for (const f of this.friends.all()) {
+      if (this.isLinked(f.peerId) || !this.mailbox.reaches(f.peerId)) continue;
+      for (const dm of this.dms.waiting(f.peerId)) {
+        if (this.dmsMailed.has(dm.id) || (!all && now - dm.ts < this.mailbox.afterMs)) continue;
+        this.dmsMailed.add(dm.id);
+        const files = await this.mailFilesOf(f.peerId, dm.x?.files ?? []);
+        const frame = this.dmFrame(dm);
+        if (await this.mailbox.post(f.peerId, 'dm', files.length ? { m: frame, files } : frame)) mailed++;
+        else this.dmsMailed.delete(dm.id);
+      }
+    }
+    return mailed;
+  }
+
+  /**
+   * The files a message carries, put in their mailbox piece by piece first (BLG-1565). One that's too
+   * big, or that their full box refused, isn't named: it comes over the link once you're both online.
+   */
+  private async mailFilesOf(to: string, files: readonly { readonly sha: string }[]): Promise<MailedFile[]> {
+    if (!this.filesForMail || !files.length) return [];
+    const out: MailedFile[] = [];
+    for (const f of files.slice(0, 10)) {
+      const bytes = await this.filesForMail.read(f.sha).catch(() => undefined);
+      if (!bytes) continue;
+      const put = await this.mailbox.postFile(to, bytes);
+      if (put.ok) out.push(put.file);
+      else blackbox.record('log', `mail: a file stays for the link (${put.why})`);
+    }
+    return out;
+  }
+
+  /** Where mailed messages' files are read from and kept (the chat's file store). */
+  setMailFiles(files: { read(sha: string): Promise<Buffer | undefined>; keep(from: string, sha: string, bytes: Buffer): void } | undefined): void {
+    this.filesForMail = files;
+  }
+
+  /** Factories whose drop keeps your mail for outside friends (BLG-1565): friends get passes on their links. */
+  setDropHosts(hosts: () => readonly DropHost[]): void {
+    this.drops.setHosts(hosts);
+    if (!this.closed) for (const link of this.links.linked()) this.givePasses(link);
+  }
+
+  /** The passes given to you now (tests). */
+  dropPasses(): ReturnType<DropClient['passes']> {
+    return this.drops.passes();
+  }
+
+  /** A friend's computer is linked: passes to your boxes they don't have yet (or that end soon), and boxes turned off. */
+  private givePasses(link: MeshLink): void {
+    if (link.peerId === this.peerId || isRelayId(link.peerId) || !this.friends.has(link.peerId)) return;
+    for (const frame of this.drops.passesFor(link.peerId, link.address)) link.send(frame as LinkMessage);
+    this.announceTakeBack();
+  }
+
+  private takeBackSaid = { version: 0, at: 0 };
+
+  /** The passes you took back go to your factories when the list grew, and again hourly (one that didn't reach them goes then). */
+  private announceTakeBack(now = Date.now()): void {
+    const { version } = this.drops;
+    if (version === this.takeBackSaid.version && now - this.takeBackSaid.at < 3_600_000) return;
+    const ids = [...this.drops.takenBack];
+    this.takeBackSaid = { version, at: now };
+    if (ids.length) this.onTakeBack?.(makeTakeBack(this.keys.identity, ids));
+  }
+
+  /** A link of your own to a factory's drop, with this computer's own key. */
+  private dialDrop(address: string): Promise<MessageSocket> {
+    if (this.closed) return Promise.reject(new Error('Off the network'));
+    const stream = this.node.connect(Buffer.from(address, 'hex'), { keyPair: this.deviceKeys as never });
+    const socket = fromStream(stream, { maxBytes: MAX_FRAME });
+    socket.on('error', () => undefined);
+    return new Promise((resolve, reject) => {
+      socket.once('open', () => resolve(socket));
+      socket.once('close', () => reject(new Error('The drop couldn’t be reached')));
+    });
+  }
+
+  /** A direct message, or its receipt, that came by mail: taken as if over the link (one copy of each, BLG-1561). */
+  private mailedDm(from: string, raw: unknown): void {
+    if (isPiece(raw)) return this.mailFiles.piece(from, raw);
+    const wrapped = raw as { m?: unknown; files?: unknown } | undefined;
+    const p = wrapped && typeof wrapped === 'object' && 'm' in wrapped ? wrapped.m : raw;
+    if (p !== raw && Array.isArray(wrapped?.files)) for (const f of wrapped.files.slice(0, 10)) if (isMailedFile(f)) this.mailFiles.file(from, f);
+    const msg = LinkMessage.safeParse(p);
+    if (!msg.success) return;
+    if (msg.data.t === 'dm_ack') return void this.dmDelivered(from, msg.data.id);
+    if (msg.data.t !== 'dm') return;
+    if (!this.takeDm(from, msg.data)) return;
+    const ack: LinkMessage = { t: 'dm_ack', id: msg.data.id };
+    if (this.sendAll(from, ack) === 0) void this.mailbox.post(from, 'dm', ack);
+  }
+
+  /** A friend's direct message (by link or by mail): kept once, and shown. */
+  private takeDm(from: string, msg: Extract<LinkMessage, { t: 'dm' }>): boolean {
+    const x = parseExtras(msg.x);
+    if (!msg.text.trim() && !x?.files?.length && !x?.ask) return false;
+    const text = x && msg.text === wireNote(x) ? '' : msg.text;
+    const dm = { id: msg.id, from, to: this.peerId, text, ts: msg.ts, ...(x ? { x } : {}), ...(msg.sig ? { sig: msg.sig } : {}) };
+    if (this.dms.receive(dm)) {
+      this.dmChanged(from, [dm.id]);
+      this.emit('message', this.dmViewOf(from, dm));
+      this.emit('change');
+    }
+    return true;
+  }
+
+  private dmDelivered(from: string, id: string): void {
+    const dm = this.dms.delivered(from, id);
+    if (dm) {
+      this.dmsMailed.delete(id);
+      this.dmChanged(from, [dm.id]);
+      this.emit('message', this.dmViewOf(from, dm));
+      this.emit('change');
+    }
   }
 
   /** Hand a team boards frame to a friend's link; false when they're not linked now. */
@@ -1075,6 +1283,8 @@ export class Mesh extends EventEmitter<MeshEvents> {
     if (this.closed) return;
     await this.leaving();
     this.closed = true;
+    // A renewal under way stops by itself: every part it touches is closed below.
+    this.watch?.stop();
     this.duties.close();
     this.inbound.stop();
     clearInterval(this.ticker);
@@ -1085,6 +1295,43 @@ export class Mesh extends EventEmitter<MeshEvents> {
     // Give close frames a moment to leave, then drop the node.
     await new Promise((r) => setTimeout(r, 30));
     await this.node.destroy({ force: true }).catch(() => undefined);
+  }
+
+  /**
+   * Go on over a fresh DHT node (BLG-1594): after a wake or a network change the old one can keep a
+   * network that's gone and fail every connection. Links, the door, invitations and move beacons
+   * listen again on the new one; nothing else stops (agents, chats and outboxes carry on).
+   */
+  async renewNode(): Promise<void> {
+    if (this.closed || !this.makeNode) return;
+    this.renewing ??= (async () => {
+      const old = this.node;
+      const node = this.makeNode!();
+      this.node = node;
+      try {
+        await this.links.renew(node);
+        if (!this.closed) await this.pairing.renew(node, this.invitations.all());
+        if (!this.closed) await Promise.all(this.beacons.map((b) => b.renew(node)));
+      } finally {
+        await old.destroy({ force: true }).catch(() => undefined);
+      }
+    })().finally(() => {
+      this.renewing = undefined;
+    });
+    return this.renewing;
+  }
+
+  private startWatch(timing: Partial<Pick<NetWatchOptions, 'tickMs' | 'checkAfterMs' | 'stuckMs' | 'maxStuckMs' | 'fingerprint'>>): void {
+    this.watch = new NetWatch({
+      ...WATCH,
+      ...timing,
+      isolated: () => this.links.isolated,
+      kick: () => this.links.redialAll(),
+      renew: () => this.renewNode(),
+      onReach: () => this.emit('change'),
+      log: (line) => blackbox.record('log', line),
+    });
+    this.watch.start();
   }
 
   // ---- inside
@@ -1543,8 +1790,48 @@ export class Mesh extends EventEmitter<MeshEvents> {
     this.emit('change');
   }
 
-  /** Tunnel candidates for someone: people who share a group with them first. */
+  /** Tunnel candidates for someone: a factory you're both members of first, then people who share a group with them. */
   private relaysFor(peerId: string): string[] {
+    const factories = this.relays()
+      .filter((r) => r.members.includes(peerId))
+      .map((r) => r.id);
+    return [...factories, ...this.groupRelaysFor(peerId)];
+  }
+
+  /** The factories you're in that relay (BLG-1562): one each, by address, with someone other than you in it. */
+  private relays(): Array<RelayHost & { readonly id: string }> {
+    const seen = new Map<string, RelayHost & { readonly id: string }>();
+    for (const r of this.relayHosts()) {
+      if (!/^[0-9a-f]{64}$/.test(r.address) || r.address === this.deviceAddress || !r.members.some((m) => m !== this.peerId)) continue;
+      seen.set(r.address, { ...r, id: relayIdOf(r.address) });
+    }
+    return [...seen.values()];
+  }
+
+  private relayAt(address: string): (RelayHost & { readonly id: string }) | undefined {
+    return this.relays().find((r) => r.address === address);
+  }
+
+  /** Factories you're in that relay between members: asked each time links are refreshed. */
+  /** How a factory's tailnet door is dialed from this computer (BLG-1586; set by the daemon, which has TCP and the dialer). */
+  setTailnetDial(dial: (address: string, target: Buffer, keyPair: KeyPair) => Promise<NoiseSocket>): void {
+    this.tailnetDial = dial;
+  }
+  private tailnetDial?: (address: string, target: Buffer, keyPair: KeyPair) => Promise<NoiseSocket>;
+
+  setRelayHosts(hosts: () => readonly RelayHost[]): void {
+    this.relayHosts = hosts;
+    if (!this.closed) this.links.refresh();
+  }
+
+  /** A link to a factory's relay is up: it hears your account's list of computers (how it knows you're a member), nothing else. */
+  private relayUp(link: MeshLink): void {
+    const list = this.devices.mine();
+    if (list) link.send({ t: 'devs', l: list });
+  }
+
+  /** People who share a group with someone. */
+  private groupRelaysFor(peerId: string): string[] {
     return this.groups
       .list()
       .filter((g) => g.isMember(peerId))
@@ -1633,7 +1920,9 @@ export class Mesh extends EventEmitter<MeshEvents> {
   /** A link opening or closing, in the blackbox (BLG-1491): a friend going on and off can be read back later. */
   private logLink(link: MeshLink, what: string): void {
     const who = link.peerId === this.peerId ? 'another computer of yours' : this.nameFor(link.peerId);
-    const how = `${link.via}${link.door ? ', at your old address' : ''}, ${link.outgoing ? 'dialed from here' : 'dialed by them'}`;
+    // Which way it went (BLG-1604): a link that dies over Tailscale and not over the LAN says so here.
+    const route = link.route ? ` over ${link.route === 'this computer' ? 'this computer' : `the ${link.route}`}` : '';
+    const how = `${link.via}${route}${link.door ? ', at your old address' : ''}, ${link.outgoing ? 'dialed from here' : 'dialed by them'}`;
     blackbox.record('log', `link to ${who} ${what} (${how})`);
   }
 
@@ -1748,6 +2037,8 @@ export class Mesh extends EventEmitter<MeshEvents> {
         return;
       case 'acct':
         return;
+      case 'drop_pass':
+        return this.drops.take(from, msg.p);
       case 'hello':
         if (Math.floor(msg.proto) !== PROTO) {
           // Said on their card rather than looking offline (they redial, and are told the same).
@@ -1796,16 +2087,7 @@ export class Mesh extends EventEmitter<MeshEvents> {
         if (this.takePresence(from, msg.presence, msg.pat)) this.emit('change');
         return;
       case 'dm': {
-        if (!this.friends.has(from)) return;
-        const x = parseExtras(msg.x);
-        if (!msg.text.trim() && !x?.files?.length && !x?.ask) return;
-        const text = x && msg.text === wireNote(x) ? '' : msg.text;
-        const dm = { id: msg.id, from, to: this.peerId, text, ts: msg.ts, ...(x ? { x } : {}), ...(msg.sig ? { sig: msg.sig } : {}) };
-        if (this.dms.receive(dm)) {
-          this.dmChanged(from, [dm.id]);
-          this.emit('message', this.dmViewOf(from, dm));
-          this.emit('change');
-        }
+        if (!this.friends.has(from) || !this.takeDm(from, msg)) return;
         link.send({ t: 'dm_ack', id: msg.id });
         return;
       }
@@ -1909,15 +2191,8 @@ export class Mesh extends EventEmitter<MeshEvents> {
         }
         return;
       }
-      case 'dm_ack': {
-        const dm = this.dms.delivered(from, msg.id);
-        if (dm) {
-          this.dmChanged(from, [dm.id]);
-          this.emit('message', this.dmViewOf(from, dm));
-          this.emit('change');
-        }
-        return;
-      }
+      case 'dm_ack':
+        return this.dmDelivered(from, msg.id);
       default:
     }
   }
@@ -1969,7 +2244,8 @@ export class Mesh extends EventEmitter<MeshEvents> {
     // A tick much later than planned: the Mac slept. Friends may have left mail meanwhile.
     const woke = isLate(now - this.lastTick, this.timing.syncMs);
     this.lastTick = now;
-    if (this.mailbox && (woke || (now - this.mailCheckedAt >= this.mailbox.checkMs && this.friends.all().some((f) => !this.isLinked(f.peerId))))) void this.checkMail();
+    if (this.mailbox.active && (woke || (now - this.mailCheckedAt >= this.mailbox.checkMs && this.friends.all().some((f) => !this.isLinked(f.peerId))))) void this.checkMail();
+    if (this.mailbox.active) void this.mailDms();
     this.groups.tick();
     this.duties.tick();
     this.account.tick();
@@ -1979,6 +2255,9 @@ export class Mesh extends EventEmitter<MeshEvents> {
       this.emit('message', this.dmViewOf(dm.to, dm));
     }
     this.noteSlowLinks(now);
+    this.mailFiles.sweep(now);
+    for (const link of this.links.linked()) this.givePasses(link);
+    this.announceTakeBack(now);
     this.resendWaiting(now);
     this.links.refresh();
   }

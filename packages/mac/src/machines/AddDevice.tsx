@@ -10,6 +10,8 @@ import { everyWhileShown } from '../lib/window-active.js';
 import { addingHere } from './adding-here.js';
 import { ShowCode } from './AddDeviceCode.js';
 import { AddOverSsh } from './AddDeviceSsh.js';
+import { JoinFactory } from '../factory/join/JoinFactory.js';
+import { SetUpFactory } from '../factory/join/SetUpFactory.js';
 import s from '../dialogs/settings.module.css';
 import c from './machines.module.css';
 
@@ -28,6 +30,9 @@ export type AddStage =
   | { readonly at: 'show' }
   | { readonly at: 'ssh' }
   | { readonly at: 'server' }
+  /** A factory (BLG-1527): join one with its link or code, or set one up. */
+  | { readonly at: 'factory-join' }
+  | { readonly at: 'factory-setup' }
   /** Found nearby: pick the pictures it shows out of three sets. */
   | { readonly at: 'pick'; readonly offer: ComputerOffer }
   /** Its code typed here, this app's code typed there, or over SSH: check its pictures. */
@@ -65,6 +70,10 @@ export function AddDevice({ onAdded, onClose }: { readonly onAdded: (name: strin
       return <AddOverSsh onOffer={(offer) => setStage({ at: 'check', offer, ssh: true })} onBack={() => setStage({ at: 'guide' })} />;
     case 'server':
       return <ServerHelp onBack={() => setStage({ at: 'guide' })} />;
+    case 'factory-join':
+      return <JoinFactory onDone={onClose} onBack={() => setStage({ at: 'guide' })} />;
+    case 'factory-setup':
+      return <SetUpFactory onBack={() => setStage({ at: 'guide' })} />;
     case 'finishing':
       return (
         <div className={c.add}>
@@ -171,6 +180,8 @@ function Guide({ said, onClose, onStage, onProblem }: { readonly said?: string; 
           items={[
             { label: 'Add Over SSH…', icon: 'terminal', onSelect: () => onStage({ at: 'ssh' }) },
             { label: 'A Server Without the App…', icon: 'server', onSelect: () => onStage({ at: 'server' }) },
+            { label: 'Join a Factory…', icon: 'factory', separate: true, onSelect: () => onStage({ at: 'factory-join' }) },
+            { label: 'Set Up a Factory…', icon: 'factory', onSelect: () => onStage({ at: 'factory-setup' }) },
           ]}
         >
           <IconButton icon="more" label="More ways to add a computer" />

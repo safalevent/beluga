@@ -242,6 +242,54 @@ tools:
 Errors are said in plain words, and nothing installs without your say. The next worktree in that
 project starts at once.
 
+## Use Its Models Here
+
+A computer with a local model server (Ollama) can share its models with this Mac.
+
+1. Open the computer's **•••** menu.
+2. Turn on **Use Its Models Here**.
+
+While it is on, the computer's models appear in this Mac's model picker, named after the
+computer. Turn it off to remove them. While it is on, **Copy Models Address** and **Copy Models Key**
+give you the address and key for your own scripts and tools. For the models themselves, see
+[Local models](local-models.md). A factory has the same switch. See [Factories](factory.md).
+
+## Desktop
+
+A Linux computer can show its full desktop in Beluga. A Mac or a Windows PC has its own screen,
+so it has no **Start Desktop**.
+
+1. Open the Linux computer's page, and click **Start Desktop**. Beluga starts a desktop there and
+   shows it in the page. The picture fits the pane.
+2. Pick **View Only** to watch, or **Control** to work in it.
+3. Use **Full Screen** for the whole window, or **Stop Desktop** to end it.
+
+When someone asks to take control, the person in control sees the request for five seconds. Then
+control passes to them. A desktop stops by itself after two hours with nobody using it.
+
+Start Desktop needs TigerVNC and an XFCE desktop on the Linux computer. Beluga can install them.
+A factory has the same desktop. See [Factories](factory.md#desktop).
+
+## SSH
+
+Every computer you drive can be reached with `ssh` from any terminal or editor, as
+`<name>.beluga`. The name is the computer's name in lower case, with dashes:
+
+```bash
+ssh build-box.beluga
+```
+
+Beluga uses your own ssh: your keys and your agent. It never asks for or keeps a password. No
+port is opened on the computer. The connection goes through Beluga.
+
+Beluga keeps its own files in one folder: `~/.ssh/beluga` on a Mac or Linux, and
+`%USERPROFILE%\.ssh\beluga` on Windows. There is one config file in it, with one block for each
+computer, and a list of the computers' keys. Your own `~/.ssh/config` gets one `Include` line at
+its top, after you say yes once. Every other line of it stays as it was.
+
+To open a computer's folder in an editor, see [Open in Editor](#files) above. A factory is
+reached the same way. See [Factories](factory.md#ssh).
+
 ## .env files
 
 ### Your devices with the app

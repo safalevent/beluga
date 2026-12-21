@@ -6,7 +6,6 @@ import { autoContinueFor, limitResumeAt } from '../../shared/auto-continue.js';
 import { limitStops } from '../auto-continue.js';
 import { LOCAL_RUNTIME } from '../../shared/local-endpoints.js';
 import { decodeFailure } from '../../shared/run-failure.js';
-import { foldedIn } from '../../shared/claude-notices.js';
 import type { Effort } from '../../shared/settings-schema.js';
 import { type RunsFor, subscribedModels } from '../../shared/subscriptions.js';
 import { type ThreadRecord, type ThreadState } from '../../shared/threads.js';
@@ -15,7 +14,7 @@ import type { DeleteLoss, Project, Workspace } from '../../workspaces/types.js';
 import { familyIds } from './family.js';
 import { type Action, type Store, isRunning } from '../store.js';
 import { ThreadDelivery, type ParentPlace } from './delivery.js';
-import { type ThreadLive, type ThreadNode, capSummary, deriveThreadState, isDescendant, isReportable, stopOrder, subtree, threadAsks, threadEndOf, threadLimitProblem, threadMessagePrompt, threadTaskPrompt } from './model.js';
+import { type ThreadLive, type ThreadNode, capSummary, deriveThreadState, isDescendant, isReportable, requestEnd, settleStale, stopOrder, subtree, threadAsks, threadEndOf, threadLimitProblem, threadMessagePrompt, threadTaskPrompt } from './model.js';
 
 /**
  * Child threads: what the thread tools do, with limits, scope and harness choice enforced here.
@@ -206,6 +205,8 @@ export class ThreadService {
     const agent = input.agent ? this.resolveAgent({ channel: parent, project: where.projectId }, input.agent.runtime, input.agent.model, input.agent.effort) : undefined;
     this.checkLimits(from.root, from.depth + 1);
     const requestId = randomUUID();
+    // On its way from now: the record that owes it is saved before its first message goes.
+    this.sent.add(requestId);
     const thread: ThreadRecord = {
       parent,
       parentTitle: from.title,
@@ -226,6 +227,7 @@ export class ThreadService {
       child = where.kind === 'read' ? await this.deps.newChat(where.projectId, title, { ...(where.dir ? { dir: where.dir } : {}), ...(given ? {} : { titleFrom: input.task }), thread }) : await this.deps.newWorktree(where.projectId, title, { ...(input.base ? { base: input.base } : {}), ...(agent ? { agent } : {}), thread });
     } finally {
       this.reserved.set(from.root, (this.reserved.get(from.root) ?? 1) - 1);
+      if (!child) this.sent.delete(requestId);
     }
     if (!child) throw new Error(where.kind === 'read' ? 'Beluga could not make the chat. Try again.' : `Beluga could not make the worktree. Check that ${input.base ? `base "${input.base}"` : 'the project'} is correct, then try again.`);
     // A person's Stop landed while the chat was being made: the chat stays, with no work in it.
@@ -322,6 +324,7 @@ export class ThreadService {
 
   private async status(caller: string, input: { readonly id?: string; readonly waitSec?: number }): Promise<string> {
     const target = input.id ? this.need(caller, input.id) : undefined;
+    this.settleStale();
     let waited: 'ended' | 'timeout' | undefined;
     if (input.waitSec) waited = await this.waitFor(input.waitSec * 1000, () => (input.id ? this.waitOver(this.node(input.id)) : this.anyWaitOver(caller)));
     const claimed = new Set<string>();
@@ -556,6 +559,7 @@ export class ThreadService {
 
   private onAction(action: Action): void {
     if (action.type === 'agent_event') this.settle(action);
+    if (action.type === 'agent_event' && isFinal(action.event)) this.settleStale();
     this.delivery.onAction(action);
     // agentThreads turned on: the results held while it was off go to their parents, in one wake each.
     if (action.type === 'prefs' && action.prefs.agentThreads) this.delivery.recover();
@@ -571,9 +575,10 @@ export class ThreadService {
     if (!end) return;
     const id = action.channel.slice(WS.length);
     const thread = this.deps.find(id)?.thread;
-    // Messages read mid-turn end with this turn: their owed entries settle now, with its answer.
+    // Messages read mid-turn end with this turn: their owed entries settle now, with its answer. So does
+    // any other owed request whose card here ended already: nothing comes for it any more.
     const log = this.deps.store.getState().log;
-    const ending = new Set([action.requestId, ...(thread?.owed ?? []).filter((r) => log.some((l) => l.type === 'agent' && l.requestId === r && l.channel === action.channel && foldedIn(l.status, l.text)))]);
+    const ending = new Set([action.requestId, ...(thread?.owed ?? []).filter((r) => requestEnd(log, action.channel!, r) !== undefined)]);
     for (const r of ending) this.sent.delete(r);
     if (!thread) return;
     // A thread waiting on the limit still owes its parent a result, whatever turn ends there next.
@@ -599,6 +604,25 @@ export class ThreadService {
     if (isReportable(next)) this.delivery.resultSaved(next.parent);
   }
 
+  /**
+   * Owed turns that no run works on and no request carries any more (a final event that never came, a
+   * restart's leftovers): settled now, so the record, thread_status and the screens agree. Else the
+   * daemon says interrupted while the Mac, which can't see what is on its way, says Queued for good.
+   */
+  private settleStale(): void {
+    const owing = this.nodes().filter((n) => n.thread.owed.length);
+    if (!owing.length) return;
+    const live = this.liveMap();
+    const log = this.deps.store.getState().log;
+    const now = Date.now();
+    for (const n of owing) {
+      if (live.has(n.channel)) continue;
+      const next = settleStale(n.thread, (id) => requestEnd(log, n.channel, id), now);
+      this.deps.setThread(n.id, next);
+      if (isReportable(next)) this.delivery.resultSaved(next.parent);
+    }
+  }
+
   /** When a turn that stopped on your usage limit is sent on by the auto-continue: only with a known reset and the auto-continue on for that chat. */
   private limitResume(channel: string, text: string, stoppedAt: number): number | undefined {
     const failure = decodeFailure(text);
@@ -621,3 +645,5 @@ export class ThreadService {
     }
   }
 }
+
+const isFinal = (event: string): boolean => event === 'done' || event === 'error' || event === 'denied';

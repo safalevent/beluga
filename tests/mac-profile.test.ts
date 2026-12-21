@@ -63,15 +63,15 @@ describe('your own name (BLG-1469)', () => {
   const state = (network?: string, room?: string) => ({ network: { self: network ? { name: network } : undefined }, self: room ? { name: room } : undefined }) as unknown as Parameters<typeof ownNameOf>[0];
 
   it('is the one you chose, never the room’s unique-making one', () => {
-    expect(ownNameOf(state('Bran', 'Bran-2'))).toBe('Bran');
-    expect(ownNameOf(state(undefined, 'Bran'))).toBe('Bran');
+    expect(ownNameOf(state('Theo', 'Theo-2'))).toBe('Theo');
+    expect(ownNameOf(state(undefined, 'Theo'))).toBe('Theo');
     expect(ownNameOf(state())).toBe('');
   });
 
   it('saves only a name you typed', () => {
-    expect(nameToSave(undefined, 'Bran')).toBeUndefined();
-    expect(nameToSave(' Bran ', 'Bran')).toBeUndefined();
-    expect(nameToSave('   ', 'Bran')).toBeUndefined();
-    expect(nameToSave('Baran O', 'Bran')).toBe('Baran O');
+    expect(nameToSave(undefined, 'Theo')).toBeUndefined();
+    expect(nameToSave(' Theo ', 'Theo')).toBeUndefined();
+    expect(nameToSave('   ', 'Theo')).toBeUndefined();
+    expect(nameToSave('Baran O', 'Theo')).toBe('Baran O');
   });
 });

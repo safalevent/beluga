@@ -3,6 +3,7 @@ import type { MergeResult } from '../../workspaces/git.js';
 import { branchHead, writeTaskPatch } from '../../workspaces/plastic-tasks.js';
 import type { Session } from '../session.js';
 import { BRANCH_CHANGED, type SentinelGitHub } from './runner.js';
+import { YOUR_COMPUTER } from '../../shared/assistant.js';
 
 /**
  * The merge gate on a Plastic task (docs/sentinel.md §5): the sentinel's port, with a Plastic code
@@ -79,7 +80,7 @@ export function plasticPort(deps: PlasticPortDeps): SentinelGitHub {
       // Plastic can't pin a merge to a changeset: the head is read once more right before it.
       if (csOf(await deps.head(t)) !== head) return BRANCH_CHANGED;
       const res = await deps.merge(where.workspaceId!);
-      return !res ? 'it couldn’t merge (Beluga said why on your Mac)' : res.ok ? true : res.reason === 'conflict' ? `it conflicts with ${t.into} (${res.files.slice(0, 3).join(', ')})` : `it couldn’t merge (${res.reason})`;
+      return !res ? `it couldn’t merge (Beluga said why on ${YOUR_COMPUTER})` : res.ok ? true : res.reason === 'conflict' ? `it conflicts with ${t.into} (${res.files.slice(0, 3).join(', ')})` : `it couldn’t merge (${res.reason})`;
     },
   };
 }

@@ -104,6 +104,11 @@ export class TailscaleReach {
     throw new Error(`Tailscale isn’t installed here. ${INSTALL_TAILSCALE}`);
   }
 
+  /** Run the tailscale program with these arguments (the factory's lock asks whois and status, BLG-1582). */
+  ask(args: readonly string[]): Promise<{ code: number; out: string; err: string }> {
+    return this.tailscale(args);
+  }
+
   /** Who this machine is on the tailnet. */
   async self(): Promise<TailscaleSelf> {
     const status = await this.tailscale(['status', '--json']);

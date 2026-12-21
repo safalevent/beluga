@@ -25,6 +25,7 @@
     "dev": "tsx src/cli.ts daemon --keep-alive demo",
     "postinstall": "node scripts/patch-hyperdht.mjs",
     "typecheck": "tsc --noEmit",
+    "check:wording": "node scripts/check-computer-wording.mjs",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage"
   },

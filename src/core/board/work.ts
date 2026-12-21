@@ -1,4 +1,5 @@
 import { actingVia } from '../acting-agent.js';
+import { SCRATCH_NOTE_BY, scratchNote } from '../../workspaces/scratch-projects.js';
 import type { BoardTools, TaskDefinition } from '../../agent/types.js';
 import { type DraftContext, type TaskDraft, firstLineTitle } from '../../agent/task-drafter.js';
 import { personMentions } from '../person-mentions.js';
@@ -907,15 +908,26 @@ export class BoardWork {
     // Otherwise no task yet: with a task per worktree on, its Claude decides whether the work is one (ownTaskPrompt, BLG-683).
   }
 
+  /** Scratch projects whose note was written again once their first work was there. */
+  private readonly redescribed = new Set<string>();
+
   /**
    * A project's first worktree here, and no one has written what it's about (BLG-298): your Claude
    * takes a quick look at its folder in the background and writes it. Never over one someone
    * wrote or cleared (a teammate's arriving meanwhile wins), and tried once per project per run.
    */
   async describeOnce(projectId: string): Promise<void> {
+    const project = this.deps.store.getState().projects.find((p) => p.id === projectId && p.root);
+    // A scratch project an agent just made: what it's for, from the task, until its first work is there (describeScratch).
+    if (project?.scratch?.purpose && !this.board.state().projects[projectId]?.context) {
+      try {
+        this.board.setContext(projectId, scratchNote(project.scratch.purpose), SCRATCH_NOTE_BY);
+      } catch {
+        return;
+      }
+    }
     const describe = this.deps.describeProject;
     if (!describe || this.described.has(projectId) || this.board.state().projects[projectId]?.context) return;
-    const project = this.deps.store.getState().projects.find((p) => p.id === projectId && p.root);
     if (!project) return;
     this.described.add(projectId);
     const text = await describe(project.root, project.name).catch(() => undefined);
@@ -926,6 +938,38 @@ export class BoardWork {
       return; // The project went meanwhile.
     }
     this.deps.toast?.(`${this.agent()} wrote what ${project.name} is about: Tasks › ⋯ › About This Project`);
+  }
+
+  /**
+   * A scratch project's note says only what it's for (describeOnce) until its first work is there: the
+   * first time one of its worktrees has changes, your agent looks at it and writes the note again.
+   * Never over a note someone else wrote meanwhile.
+   */
+  private describeScratch(): void {
+    const describe = this.deps.describeProject;
+    if (!describe) return;
+    for (const project of this.deps.store.getState().projects) {
+      const note = this.board.state().projects[project.id]?.context;
+      if (!project.scratch || note?.by !== SCRATCH_NOTE_BY || this.redescribed.has(project.id)) continue;
+      if (!project.workspaces.some((w) => w.kind === 'worktree' && ((w.status?.changed ?? 0) > 0 || (w.status?.ahead ?? 0) > 0))) continue;
+      this.redescribed.add(project.id);
+      void describe(project.root, project.name)
+        .then((text) => {
+          if (text && this.board.state().projects[project.id]?.context?.by === SCRATCH_NOTE_BY) this.board.setContext(project.id, text, agentLabel(defaultAgentOf(this.deps.store.getState().self), this.deps.selfName(), false));
+        })
+        .catch(() => undefined);
+    }
+  }
+
+  /** A project's folder moved (a kept scratch project): its note goes to its new id. */
+  projectMoved(from: string, to: string): void {
+    const note = this.board.state().projects[from]?.context;
+    if (!note?.text) return;
+    try {
+      this.board.setContext(to, note.text, note.by);
+    } catch {
+      // The project went meanwhile.
+    }
   }
 
   private onAction(action: Action): void {
@@ -939,6 +983,7 @@ export class BoardWork {
         return;
       case 'projects':
         this.renamed();
+        this.describeScratch();
         if (!this.heldWoken) this.wakeHeld();
         return;
       case 'agent_event': {

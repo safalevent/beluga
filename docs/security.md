@@ -114,6 +114,7 @@ On Codex an agent's run at Full trust has the row "Your own run". Below Full tru
 - **Remote Full trust gives that to a hosted service.** It has your full power on this Mac, with no card. It can reach Beluga's own token, and anyone who runs that service gets it. With that token, it is no longer held by the rules on this page. It takes an explicit choice for one code (`--allow-remote-full`, or a second confirmation on the Mac), and a confirmation on the sign-in page that shows this warning. A full code made for this computer gets 403 through a route and makes no grant. You get a notice when such a grant is made, and the agent list marks it. Limits, suspension and the refused operations stay.
 - **A hosted agent's service holds the access.** Whoever runs that service, or steals from it, can do what you gave it. The sign-in page says so. Limits, suspension and the audit log bound the damage. They do not prevent it.
 - **Cloudflare carries the traffic of a public address** and can see it. Tailscale Serve stays on your tailnet.
+- **On a factory, an agent acts as the person it runs for.** Each of its factory tools shows a card first. The factory then checks each call with the same member check as that person's own (`src/factory/access.ts`), so a tool can never do more than they could. Who is in a factory, its sign-ins, keys and GitHub, its limits and upkeep, its Slack, a knock's answer and the name on your commits stay a person's, and no tool reaches them.
 
 **What each level allows.** A person answers `ask`. `ask-once` is the same, with no Always. `ask-project` is the same, and its Always holds for that one project until Beluga quits. Everything also needs the project or chat to be in the grant. The table is the same on every route, but `ask-project` is `ask-once` on a remote grant, and for a chat with no project.
 
@@ -436,3 +437,171 @@ notice signed by both keys (`net/mesh/moves.ts`, how it travels in `docs/network
 - The old identity is never deleted: it stays parked in `~/.beluga/moved/<peer id>/` (0700), with its
   key (0600). A parked id counts as one of your own ids (`core/team/own-ids.ts`), never as a teammate.
 
+
+## Factory
+
+A factory is one always-on computer that a team works on together. Read [Factories](factory.md)
+first. This section says how it protects what it holds.
+
+**Its identity.** A factory has its own key, made on the factory when it is set up. It is never
+a member's account or device. Set-up refuses a Beluga that is someone's own computer, with their
+account on it. The factory's key, and the names and roles of its members, are kept in its own
+folder on the factory.
+
+**Invites.** An invite is a link (`beluga://factory#…`) with 128 random bits, or a 12-character
+code. Both work once, for one person, and for 24 hours. The factory keeps each invite's token and code
+in its own folder, readable only by its user, until the invite is used or expires. The joiner's
+own device must sign the connection, so a copied invite is not enough by itself. An admin can
+make a new invite at any time.
+
+**Member rosters.** The factory keeps a member book: each member's account, its role, and the
+member's device list. Each device list is signed by that member's own key. A device joins only if
+it is on a live member's current signed list. Removing a member cuts off all of that member's
+devices at once. The last admin can't be removed, can't leave, and can't be made a member.
+
+**The access check.** Every call a member makes reaches the factory's own daemon, and the daemon
+checks it there, not only in the member's app. Admin-only calls need the admin role. For a chat,
+worktree, plan, sentinel or task, the daemon checks Open, Claimed or Private. Only the owner,
+the people the owner lets in, or an admin may act on a Claimed or Private item. The access book
+is kept in the factory's folder, readable only by its user. A member's screen never gets another
+member's Private item.
+
+**Sign-in stores.** A member's own Claude, Codex or OpenCode sign-in on the factory is kept in its
+own folder there. Beluga never shows it again, and never puts it in a prompt, a log or the phone.
+Only the owner's work runs on that sign-in. The factory's book of who owns what holds peer ids and
+nothing else. A key the admin adds for the factory is kept on the factory and is never shown again.
+Every run on a factory runs as one Linux user. So a run could read a sign-in kept in another
+folder there. This is why a factory is for people who work together.
+
+**Slack tokens.** When an admin connects the team's Slack app, the app's tokens go to the factory,
+which keeps them in its own `slack.json`, readable only by its user. A Slack mention is handed to
+the factory as Slack ids only, never its text. The factory reads the text from Slack itself.
+
+**Variables.** A project's variables are kept in a file on the factory, readable only by its user.
+A value goes only to that file. It is never in the history, a log, the checklist or an answer. The
+screens show only the names.
+
+**What never goes there.** A member's account key or device key. A member's `.ssh`, `.aws` or
+`~/.beluga` folder, or anything in them, as a variable or a file. The factory's backup holds the
+factory's own state only: its name and key, its members, who owns what, its queue, and its
+settings. Sign-ins, GitHub tokens, invites and agent account keys are never in a backup.
+
+## The device lock (BLG-1581, BLG-1582, BLG-1583)
+
+A factory can be locked to its company's Tailscale. The steps to set it up are in
+[Factories](factory.md#lock-it-to-your-companys-tailscale). This section says how the lock works.
+
+**Where it lives.** The lock is one small file the device's administrator writes:
+`/etc/beluga/factory-lock.json` on Linux, `/Library/Application Support/Beluga/factory-lock.json`
+on macOS, and `ProgramData\Beluga\factory-lock.json` on Windows. The daemon and every agent run as
+the factory's ordinary user, so none of them can change it. The daemon obeys the file only when root
+owns it and its folder, and nobody else can write either (on Windows: only Administrators and
+SYSTEM). A file the daemon's own user could write is ignored, and the factory reports it loudly.
+
+**It can't silently go away.** The daemon keeps a note of the last lock it obeyed. When the file is
+then missing or can't be read, the factory stays locked and says why. Only `sudo beluga factory
+unlock` at the device lifts it. That command writes an explicit "unlocked" record, never a missing file.
+A trusted file that can't be read, with no lock to remember, closes the factory to everyone.
+
+**Nothing in Beluga can change it.** There is no API method for the lock. Any method whose name
+starts with `factory.lock` or `factory.unlock` is refused for every caller: a member, an admin, a
+driving app, a phone and an outside agent. An agent's tool gate refuses every write under the
+lock's folder, even where the file system would allow it. Reading the lock is fine. Backups don't
+carry the lock: a restored factory is locked only by the command on its own device.
+
+**The command.** `lock` and `unlock` need administrator rights and the device's own console. On
+Linux, Beluga asks systemd-logind which login session the command runs in: a remote session, or no
+session (the daemon's service, a Beluga terminal, an agent's shell), is refused. Without logind, only
+a real console terminal (`/dev/tty1`, `/dev/console`) is accepted. On macOS, a login from another
+host in `who` is refused. On Windows, only the Console session is accepted. A process under an ssh
+server is refused on every system.
+
+**While locked: three checks on every connection.**
+
+1. *The way in.* The factory stops listening on the public network: its key's firewall on the
+   network refuses everyone, and there is no relay, tunnel or public browser access. It listens on
+   one port (7643) bound to its Tailscale address only. Inside, the same end-to-end handshake and
+   device certificate run as before, so Tailscale never replaces Beluga's own check.
+2. *Who Tailscale says it is.* For each connection, the factory asks Tailscale on the device
+   (`tailscale whois`) who the address belongs to, before it reads a byte. It lets in only a person's
+   own device (not tagged, not shared in from another tailnet) whose key has not expired and whose
+   login is at one of the lock's domains. An answer is kept for 30 seconds only.
+3. *That it is this member.* A member's Tailscale login is recorded when they join. Later links must
+   come from that same login. A member's certificate used from another login is refused and noted. A
+   member who joined before the lock has their login recorded at their first link over the tailnet,
+   and the admins get a notice.
+
+**Gone from the company.** Every few minutes the factory reads the logins Tailscale knows. A member
+whose login is gone is refused at once, and removed with the full cleanup after the lock's grace
+(0 hours by default). When Tailscale isn't running on the factory, nobody gets in, the health line
+says so, and nothing falls back to the public way.
+
+**The rest of the device.** `beluga factory lock check` lists what still listens beyond the tailnet
+and changes nothing. `sudo beluga factory lock harden` applies only the firewall part (ufw on
+Ubuntu: allow in on `tailscale0`, allow Tailscale's own UDP port, deny everything else coming in)
+after it shows the commands and asks. It never edits the ssh server's or a model server's settings.
+
+**Who is the root of the lock.** Whoever holds the device's administrator password. Keep it with
+the people who own the company's Tailscale.
+
+## A factory's mailbox and its drop (BLG-1561, BLG-1562, BLG-1565)
+
+A factory keeps sealed mail for its members (`src/factory/mailbox.ts`), relays links between them
+(`src/factory/relay.ts`), and, when its admins allow it, keeps mail between a member and their
+friends who are not members in a separate process, the drop (`src/factory/drop/`).
+
+**What protects the mail.** Every mail is sealed to its receiver's box key and signed by its
+sender. The factory and the drop store sealed text only. Files go in pieces sealed with a key of
+their own, which travels inside the sealed message; the receiver checks the whole file's hash.
+Folder and file names are hashes, so no name holds a sender's id or address. Logs say how much,
+never who.
+
+**The drop is apart from the factory.**
+- It has its own key and address, never the factory's. The factory's address stays known to members.
+- It has its own folder and nothing else. On Linux with systemd it runs as a transient unit
+  (`SANDBOX` in `src/factory/drop/supervisor.ts`): no new privileges and no capabilities, its own
+  users, a read-only system, no home but its folder (node and Beluga's code read-only), a private
+  /tmp and no devices, IPv4 and IPv6 only and never this computer's own services, the
+  `@system-service` system calls, and caps on memory, tasks, files and CPU. When systemd can't make
+  that sandbox and the drop never started, it falls back to a plain process. On macOS, Windows, or
+  Linux without systemd it is a plain process in its folder, with that folder as its home, only
+  Beluga's loader flags (never `--inspect` or `--require`), and no environment but `PATH`. The
+  factory's view says which (`FactoryView.drop.isolation`).
+- What it tells the daemon is checked for shape, line by line, with a cap on a line's size.
+- It speaks no API method and no door protocol: hello with a pass, put, take, done.
+- The daemon gives it members' public keys, switches, take-back lists and limits, and moves a
+  member's own mail. The drop never calls the daemon.
+
+**The door.** A link gets 5 s for one first frame of fixed shape, at most 4 KB. The pass's
+signature is checked before anything in it is used, and only its one canonical base64 spelling is
+taken (so a pass can't be spelled anew to dodge a take-back). A bad or missing pass closes the
+link; three bad tries shut the address out for 10 minutes. Links are capped per address (4), in all
+(256), and before a pass (32 at once, since keys cost nothing to make). With a pass, a link takes
+2 MB a second at most, two requests at a time, and closes after a minute of silence; the drop takes
+8 MB a second in all. A pass works only on a link whose Noise key is the address the pass names,
+so a copied pass works for nobody else.
+
+**Taking passes back.** A member's Beluga keeps what it gave and took back on disk, takes the old
+pass back when it gives a new one, and says its list to each factory it's in when it grows and
+hourly. The factory keeps every signed list of a member's (one per computer) until the passes in
+it have surely ended, keeps them when the member is removed, and refuses a list dated in the
+future. A settings file that doesn't read leaves the drop off.
+
+**The rule** (`dropRule` in `src/net/mesh/drop-pass.ts`): one end is always the member. A friend with
+a member's pass puts mail for that member and takes what that member left for them. Mail for
+another outsider or for another member is refused, whatever passes are held. A pass ends after 30
+days, and a member's signed take-back list stops it at once.
+
+| Who | Can | Can't |
+| --- | --- | --- |
+| A friend with a pass | Put messages for that member and take that member's messages to them, within their share of the box (a quarter by default). See the drop's address. | Reach the factory's own address, other members, other friends' mail, or the API. Read anyone's mail. Send work requests (gateway, share, team frames are not mailed to a box, and dropped if found there). |
+| A stranger who learned the address | Open a link and send one small first frame, until three bad tries shut them out. | Store anything, or learn whose box is there. |
+| A member | Turn their own box on and off, give and take back passes, take their mail (over their own link to the factory). See their own box's use. | See other members' boxes or their friends. Read anyone else's mail. |
+| An admin | Turn the drop on and off for everyone, give it a new address (cuts every outside friend off). See one total for all mail. | Read mail, or see per-member counts or friends' names on the screens. The factory's files on disk still show box sizes to anyone with the factory's login. |
+| A compromised drop (sandboxed) | Read and delete sealed mail in its folder, see which addresses connect. | Open the mail, reach the factory's files, sign-ins, tokens or projects, reach this computer's own services, or call the daemon. |
+| A compromised drop (plain process) | The same, and everything the factory's own login can read: it runs as the same user. | Open the mail. The weaker isolation is why the view says so, and why Linux with systemd is the setup to use. |
+
+**The factory as a relay.** It admits a computer only when its account's signed device list
+belongs to a member now, carries tunnels between two members (ciphertext only: the two ends run
+their own Noise handshake inside), and drops any other frame. It learns who links to whom, and how
+much.

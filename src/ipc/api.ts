@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { RunsWith } from '../shared/factory.js';
 import { EDITABLE_PROMPT_IDS } from '../shared/editable-prompts.js';
 import { COPY_KINDS, COPY_MODES } from '../shared/worktree-copy.js';
 import { PlanDone } from '../shared/plan-done.js';
@@ -19,6 +20,7 @@ import { NETWORK_API } from './network-api.js';
 import { ACCOUNT_API } from './account-api.js';
 import { STRIPE_API } from './stripe-api.js';
 import { SLACK_API } from './slack-api.js';
+import { FACTORY_API } from './factory-api.js';
 import { REVENUECAT_API } from './revenuecat-api.js';
 import { TRIAGE_API } from './triage-api.js';
 import { SUPPORT_API } from './support-api.js';
@@ -58,7 +60,7 @@ import { TERMINAL_IMPORT_API } from './terminal-import-api.js';
 import { AGENT_TERM_API } from './agent-term-api.js';
 import { HANDOFF_MODES } from '../shared/agent-handoff.js';
 import { FETCH_EVERY_MAX, FETCH_EVERY_MIN } from '../shared/background-fetch.js';
-import { AUTOPILOT_WAIT_MAX } from '../shared/autopilot-wait.js';
+import { AUTOPILOT_WAIT_MAX, STAND_IN_NOTE_MAX } from '../shared/autopilot-wait.js';
 import { PlanDefaultsPatch } from '../shared/plan-defaults.js';
 import { INBOX_NEW_CHATS } from '../shared/inbox-order.js';
 import { WRITING_STYLES } from '../shared/writing-style.js';
@@ -129,6 +131,7 @@ export const PrefsPatch = z
     defaultAgent: AgentRef.nullable().optional(),
     projectAgents: z.record(z.string().min(1).max(80), AgentRef),
     autoSetup: bool,
+    claudeFromPath: bool,
     branchPrefix: z.string().regex(BRANCH_PREFIX_RE, 'Use letters, digits and . _ - / only'),
     // How pull request titles are written (null: no rule), and a project's own rules by project name (BLG-1033).
     prTitleRule: z.string().trim().max(PR_TITLE_RULE_MAX).nullable().optional(),
@@ -150,7 +153,7 @@ export const PrefsPatch = z
     heavyWork: HeavyWork,
     chatLimit: z.number().int().min(0).max(CHAT_LIMIT_MAX),
     agentThreads: bool,
-    threadOffer: z.enum(['ask', 'move']),
+    moveToWorktree: z.enum(['auto', 'ask']),
     threadLimits: ThreadLimitsSchema,
     chatCategories: bool,
     yourMacInChats: bool,
@@ -168,6 +171,8 @@ export const PrefsPatch = z
     autoUpdateMain: bool,
     // Minutes Autopilot waits for your answer; 0: until you answer (BLG-998).
     autopilotWait: z.number().int().min(0).max(AUTOPILOT_WAIT_MAX),
+    // Your instructions for Full Autopilot's stand-in; null: none.
+    standInNote: z.string().max(STAND_IN_NOTE_MAX).nullable(),
     // How you plan (BLG-1366), whole; null: back to the built-in defaults.
     planDefaults: PlanDefaultsPatch.nullable().optional(),
     scratchFolder: bool,
@@ -384,13 +389,13 @@ export const API = {
   // `titleFrom`: the first message its title was cut from, so a small model's title may take its place (prefs.generateChatTitles; left out: the title stays).
   'workspaces.newChat': args(id, z.string().max(200), opt(path.nullable()), opt(z.object({ titleFrom: opt(str) }))),
   // `terminal`: you see it as its agent's terminal, so that opens on the message (BLG-553).
-  'workspaces.startChat': args(id, str, opt(path.nullable()), opt(z.object({ terminal: opt(bool), plan: opt(bool), agent: opt(AgentRef), starters: StarterPicks, ...OwnPick }))),
+  'workspaces.startChat': args(id, str, opt(path.nullable()), opt(z.object({ terminal: opt(bool), plan: opt(bool), tasks: opt(bool), agent: opt(AgentRef), starters: StarterPicks, runsWith: opt(RunsWith), ...OwnPick }))),
   // → the new worktree's id. `plan`: its Claude plans first. `tasks`: Plan with Tasks, its conversation is a
   // draft plan's home, written from the first message. `quiet`: started from the phone, the Mac's window stays put.
   // `id`: the id it gets, chosen by the screen that shows it as being made already (BLG-942; taken only when free).
   // `land`: Straight to main, its work lands on its base in the main folder each time its agent's turn ends (no PR).
   // `pending`: a Plastic task in pending changes mode or not (unset: the project's default; docs/plastic.md, Pending changes).
-  'workspaces.startWorktree': args(id, str, opt(z.object({ base: opt(z.string().min(1).max(250)), name: opt(z.string().max(200)), plan: opt(bool), tasks: opt(bool), quiet: opt(bool), agent: opt(AgentRef), terminal: opt(bool), id: opt(WorktreeId), vars: opt(EnvRows), land: opt(bool), pending: opt(bool), copy: opt(CopyKindArg), starters: StarterPicks, ...OwnPick }))),
+  'workspaces.startWorktree': args(id, str, opt(z.object({ base: opt(z.string().min(1).max(250)), name: opt(z.string().max(200)), plan: opt(bool), tasks: opt(bool), quiet: opt(bool), agent: opt(AgentRef), terminal: opt(bool), id: opt(WorktreeId), vars: opt(EnvRows), land: opt(bool), pending: opt(bool), copy: opt(CopyKindArg), starters: StarterPicks, runsWith: opt(RunsWith), ...OwnPick }))),
   // What a new worktree can start from: → { base: the default, branches: default first, then newest }.
   'workspaces.branches': args(id),
   /** Take Over Here (BLG-1340): work another device of yours asked for becomes this computer's own. */
@@ -400,16 +405,18 @@ export const API = {
   'workspaces.editPrompt': args(id, id, str, z.enum(['here', 'fork'])),
   // Carry a conversation (an ask chat in a main folder, or any chat) into a new worktree and go on there → the new workspace's id.
   // `agent` (BLG-506): who goes on there; unset: the conversation's own. One that can't resume the conversation starts fresh, handed it.
-  'workspaces.continueInWorktree': args(id, opt(z.object({ task: opt(str), base: opt(z.string().min(1).max(250)), name: opt(z.string().max(200)), agent: opt(AgentRef) }).strict())),
+  'workspaces.continueInWorktree': args(id, opt(z.object({ task: opt(str), base: opt(z.string().min(1).max(250)), name: opt(z.string().max(200)), agent: opt(AgentRef), project: opt(z.string().min(1).max(200)) }).strict())),
   // Continue On another computer (BLG-808), as your app runs it (src/machines/move.ts). Here: its branch,
   // changes not committed (asked about), whether its agent is at work, its project → WorktreeCheck.
   'workspaces.moveCheck': args(id),
   // Packed to go: its branch pushed (or bundled), its conversation; changes not committed only with commit → { token, chunks }.
-  'workspaces.movePack': args(id, z.object({ commit: opt(bool), to: z.string().min(1).max(80) }).strict()),
+  // snapshot (BLG-1538, run_there): a copy to run a command on, while its agent works on; nothing here is archived.
+  'workspaces.movePack': args(id, z.object({ commit: opt(bool), to: z.string().min(1).max(80), snapshot: opt(bool) }).strict()),
   'workspaces.moveChunk': args(z.string().uuid(), z.number().int().min(0).max(200)),
   // There: one piece coming in, then landed as a worktree on its branch in that project → its id (the .env ask follows).
   'workspaces.moveReceive': args(z.string().uuid(), z.number().int().min(0).max(200), z.number().int().min(1).max(201), z.string().max(2 * 1024 * 1024)),
-  'workspaces.moveLand': args(z.string().uuid(), id, z.string().min(1).max(80)),
+  // On a factory (BLG-1536): Private if the mover picked it, and what it runs with there.
+  'workspaces.moveLand': args(z.string().uuid(), id, z.string().min(1).max(80), opt(z.object({ access: opt(z.enum(['open', 'private'])), runsWith: opt(RunsWith) }).strict())),
   // Here: the new one runs there, this one is archived (saying where it went). There: a landed one whose move didn't finish, archived again.
   'workspaces.moveDone': args(id, z.string().min(1).max(80)),
   'workspaces.moveUndo': args(id),
@@ -487,9 +494,15 @@ export const API = {
   'workspaces.otherActivity': args(id),
   'workspaces.worktreeInfo': args(id),
   'workspaces.showConversation': args(id, z.string().min(1).max(100)),
-  // Claude Code conversations from outside Beluga in a project's folder (or `path`), and going on with one in a new worktree (BLG-321).
-  'workspaces.outsideConversations': args(id, opt(path)),
-  'workspaces.importOutside': args(id, path, z.string().regex(/^[\w-]{1,100}$/), opt(z.string().max(120))),
+  // Conversations from outside Beluga in a project's folder (or `path`): Claude Code's (BLG-321), Codex's or Gemini CLI's (BLG-1597), and going on with one in a new worktree.
+  'workspaces.outsideConversations': args(id, opt(path), opt(z.enum(['claude', 'codex', 'gemini']))),
+  'workspaces.importOutside': args(id, path, z.string().regex(/^[\w-]{1,100}$/), opt(z.string().max(120)), opt(z.enum(['claude', 'codex', 'gemini']))),
+  // An export file from claude.ai, ChatGPT or Gemini (a zip, its folder, or its JSON; BLG-1597) → { app, conversations }.
+  'workspaces.exportConversations': args(path),
+  // Bring one conversation into a new chat of a project ('chats': a chat of its own): from Claude Code, Codex or Gemini CLI in `path` (else the project's folder), or from the export file `path` → the chat's id.
+  'workspaces.importChat': args(id, z.enum(['claude', 'codex', 'gemini', 'export']), opt(path), z.string().regex(/^[\w-]{1,100}$/), opt(z.string().max(120))),
+  // Bring every conversation of a source into a project at once, each as a chat (BLG-1597): `path` is the folder looked in, or the export file → { brought, already, failed }.
+  'workspaces.importAll': args(id, z.enum(['claude', 'codex', 'gemini', 'export']), opt(path)),
   'workspaces.removeOther': args(id, opt(bool)),
   'workspaces.staleOthers': args(id, opt(z.enum(['conductor', 'claude', 'other']))),
   'workspaces.cleanUpOthers': args(id, z.array(id).max(500)),
@@ -605,7 +618,7 @@ export const API = {
   // Local and bring-your-own endpoints (BLG-449): → each with its URL and models, never its key (hasKey).
   'env.endpoints': args(),
   // Add (no id) or change one; key unset keeps it, '' removes it → its id.
-  'env.saveEndpoint': args(z.object({ id: opt(z.string().max(20)), label: z.string().min(1).max(40), baseUrl: z.string().min(1).max(500), key: opt(z.string().max(4000)), models: opt(z.array(z.string().max(40)).max(20)), format: opt(z.enum(['anthropic', 'openai'])) })),
+  'env.saveEndpoint': args(z.object({ id: opt(z.string().max(20)), label: z.string().min(1).max(40), baseUrl: z.string().min(1).max(500), key: opt(z.string().max(4000)), models: opt(z.array(z.string().max(40)).max(20)), format: opt(z.enum(['anthropic', 'openai'])), tools: opt(z.enum(['lean', 'full'])) })),
   'env.removeEndpoint': args(z.string().max(20)),
   // Look at every endpoint again now → the list, with which answer.
   'env.checkEndpoints': args(),
@@ -638,6 +651,10 @@ export const API = {
   'projects.plasticBranches': args(path),
   /** A Plastic project's worked-on branch: new tasks start from it and merge into it (null: the main folder's branch). */
   'projects.setWorkedOn': args(id, z.string().min(1).max(250).nullish()),
+  /** Keep a scratch project an agent made (work that fit no project): from now on a project like any other. */
+  'projects.keep': args(id),
+  /** A kept project's private GitHub repository, its main pushed (gh repo create --private): asked first, it's outward-facing. → its address. */
+  'projects.publishPrivate': args(id),
   /** A Plastic project's new tasks keep their work as pending changes in the main folder, or get their own branch (docs/plastic.md, Pending changes). */
   'projects.setPendingChanges': args(id, bool),
   // A project's git origin (none: it has none), for matching it on, or cloning it to, one of your computers (BLG-788).
@@ -696,6 +713,8 @@ export const API = {
   ...STRIPE_API,
   // ---- the Slack bot: a team's app, Connect links, where mentions go (slack-api.ts)
   ...SLACK_API,
+  // ---- factories: one always-on computer a team works on together (factory-api.ts)
+  ...FACTORY_API,
   // ---- earnings from RevenueCat, per project, added to Stripe's (revenuecat-api.ts)
   ...REVENUECAT_API,
   // ---- supporting Beluga: the star and coffee asks merges bring (support-api.ts)

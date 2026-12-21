@@ -15,6 +15,7 @@ import type { SyncAction } from './sync-store.js';
 import type { KnownFolder } from './known.js';
 import { ShareLedger } from './ledger.js';
 import { OwnSync } from './own.js';
+import { THIS_COMPUTER } from '../../shared/assistant.js';
 
 /** A folder you share, as it's saved so it's shared again after a restart. */
 export interface SavedShare {
@@ -242,7 +243,7 @@ export class FolderSync {
   private checkRoot(root: string, key: string): void {
     if (!path.isAbsolute(root)) throw new Error('Pick a folder');
     if (root === path.parse(root).root || root === path.resolve(home())) throw new Error('Pick a folder of its own, not your whole home or disk');
-    if (isNeverSent(root) || isSecretPath(root)) throw new Error('That folder is private to this Mac');
+    if (isNeverSent(root) || isSecretPath(root)) throw new Error(`That folder is private to ${THIS_COMPUTER}`);
     for (const l of this.links.values()) if (l.key !== key && inOrSame(path.resolve(l.record.localRoot), root)) throw new Error(`${l.record.label} is already synced there`);
     for (const c of this.deps.shares.configs) if (c.sync && inOrSame(path.resolve(c.root), root)) throw new Error('That folder is one you share to sync');
   }
@@ -293,7 +294,7 @@ export class FolderSync {
     let sent = 0;
     for (const src of sources) {
       const abs = path.resolve(src);
-      if (isNeverSent(abs) || isSecretPath(abs)) throw new Error(`${path.basename(abs)} is private to this Mac`);
+      if (isNeverSent(abs) || isSecretPath(abs)) throw new Error(`${path.basename(abs)} is private to ${THIS_COMPUTER}`);
       const top = into ? `${into}/${path.basename(abs)}` : path.basename(abs);
       if (!safeRel(top)) throw new Error(`${path.basename(abs)} can’t be synced`);
       if (!statSync(abs).isDirectory()) {

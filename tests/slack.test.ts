@@ -7,7 +7,9 @@ import type { FriendFrame } from '../src/core/slack/protocol.js';
 import { LINK } from '../src/core/slack/roster.js';
 import { Reactions, missingScopes } from '../src/core/slack/reactions.js';
 import { BOT_SCOPES } from '../src/core/slack/manifest.js';
-import { SLACK_ANSWER_MAX, SlackTurns, answerOf, endReply, shipLine } from '../src/core/slack/report.js';
+import { SLACK_ANSWER_MAX, SlackTurns, answerOf, asksForReply, chatTranscript, endReply, shipLine } from '../src/core/slack/report.js';
+import { slackRootOf } from '../src/core/slack/launch.js';
+import type { Workspace } from '../src/workspaces/types.js';
 import type { LogItem } from '../src/core/store.js';
 import { type SlackNet, SlackService, parseConnectLink } from '../src/core/slack/service.js';
 import type { SocketLike } from '../src/core/slack/socket.js';
@@ -288,19 +290,45 @@ describe('recent mentions', () => {
 describe('the reply when a run ends', () => {
   const log = (prompt: string): LogItem[] => [{ id: 'a', type: 'agent', channel: 'ws:1', requestId: 'r1', prompt, text: 'Roberto wrote it.' } as unknown as LogItem];
 
-  it('answers in Slack only for a turn asked from Slack, on the message it answers', () => {
+  it('knows the first ask from later ones, and which later ones asked for a reply', () => {
     const turns = new SlackTurns(10);
     const first = { channel: 'C1', ts: '1.0' };
     const later = { channel: 'C1', ts: '2.0' };
     turns.started('ws:1', first);
     expect(turns.current('ws:1')).toBe(first);
-    expect(turns.ended('ws:1', 'r1')).toBe(first); // the brief's run
+    expect(turns.ended('ws:1', 'r1')).toEqual({ msg: first, first: true, wantsReply: true }); // the brief's run
     expect(turns.current('ws:1')).toBeUndefined();
     expect(turns.ended('ws:1', 'r2')).toBeUndefined(); // asked in Beluga
-    turns.asked('ws:1', 'r3', later);
-    expect(turns.ended('ws:1', 'r3')).toBe(later); // a follow-up from Slack
+    turns.asked('ws:1', 'r3', later, false);
+    expect(turns.ended('ws:1', 'r3')).toEqual({ msg: later, first: false, wantsReply: false }); // a follow-up from Slack
     expect(turns.ended('ws:1', 'r3')).toBeUndefined();
+    turns.wait('ws:1', first);
+    expect(turns.current('ws:1')).toBe(first);
+    expect(turns.takeWaiting('ws:1')).toBe(first);
+    expect(turns.isWaiting()).toBe(false);
     expect(answerOf(log('x'), 'ws:1', 'r1', '')).toBe('Roberto wrote it.');
+  });
+
+  it('copies a chat and its threads for the summary, asks and answers in order', () => {
+    const card = (channel: string, prompt: string, text: string) => ({ id: prompt, type: 'agent', channel, requestId: prompt, prompt, text }) as unknown as LogItem;
+    const log = [card('ws:chat', 'fix the login', 'Started a thread.'), card('ws:other', 'unrelated', 'no'), card('ws:t1', 'Fix it', 'Fixed auth.ts.')];
+    expect(chatTranscript(log, new Set(['ws:chat', 'ws:t1']))).toBe('You: fix the login\n\nClaude: Started a thread.\n\nYou: Fix it\n\nClaude: Fixed auth.ts.');
+  });
+
+  it('hears a later mention ask for its answer in the thread', () => {
+    expect(asksForReply('fix the flaky test and let me know')).toBe(true);
+    expect(asksForReply('reply here when it is merged')).toBe(true);
+    expect(asksForReply('report back with the numbers')).toBe(true);
+    expect(asksForReply('also bump the version')).toBe(false);
+  });
+
+  it('finds the Slack chat above a thread or a chat worktree', () => {
+    const ws = (id: string, extra: object = {}): Workspace => ({ id, external: false, ...extra }) as unknown as Workspace;
+    const all = [ws('chat'), ws('t1', { thread: { parent: 'ws:chat' } }), ws('t2', { thread: { parent: 'ws:t1' } }), ws('wt', { chat: 'chat' }), ws('alone')];
+    const slack = (c: string): boolean => c === 'ws:chat';
+    expect(slackRootOf(all, 'ws:t2', slack)).toBe('ws:chat');
+    expect(slackRootOf(all, 'ws:wt', slack)).toBe('ws:chat');
+    expect(slackRootOf(all, 'ws:alone', slack)).toBeUndefined();
   });
 
   it('says when its pull request opens or merges', () => {
@@ -313,7 +341,7 @@ describe('the reply when a run ends', () => {
   it('posts the answer as mrkdwn and cuts a long one with the link', () => {
     expect(endReply('done', '**Why** see [PR](https://x.dev/1) <now>', 'beluga://c')).toBe('*Why* see <https://x.dev/1|PR> &lt;now&gt;');
     expect(endReply('error', 'x', 'beluga://c')).toBe('Stopped with an error. <beluga://c|Open in Beluga> to see why.');
-    const long = endReply('done', `${'word '.repeat(700)}`, 'beluga://c');
+    const long = endReply('done', `${'word '.repeat(300)}`, 'beluga://c');
     expect(long.length).toBeLessThan(SLACK_ANSWER_MAX + 80);
     expect(long.endsWith('<beluga://c|Open in Beluga> for the rest.')).toBe(true);
   });

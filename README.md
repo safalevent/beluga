@@ -8,9 +8,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/beluga-labs/beluga/releases/latest"><img src="https://img.shields.io/github/v/release/beluga-labs/beluga?label=Download%20for%20Mac&logo=apple&color=0a84ff&style=for-the-badge" alt="Download Beluga for Mac"></a>
-  <a href="https://github.com/beluga-labs/beluga/releases/latest"><img src="https://img.shields.io/github/v/release/beluga-labs/beluga?label=Download%20for%20Linux&logo=linux&logoColor=white&color=e8a33d&style=for-the-badge" alt="Download Beluga for Linux"></a>
-  <a href="https://github.com/beluga-labs/beluga/releases/latest"><img src="https://img.shields.io/github/v/release/beluga-labs/beluga?label=Download%20for%20Windows&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI%2BPHBhdGggZmlsbD0id2hpdGUiIGQ9Ik0wIDMuNCA5LjggMnY5LjRIMHptMTEgLTEuNkwyNCAwdjExLjNIMTF6TTAgMTIuNmg5LjhWMjJMMCAyMC42em0xMSAwaDEzVjI0bC0xMy0xLjh6Ii8%2BPC9zdmc%2B&color=4f9de0&style=for-the-badge" alt="Download Beluga for Windows"></a>
+  <a href="https://github.com/beluga-labs/beluga/releases/latest"><img src="https://img.shields.io/github/v/release/beluga-labs/beluga?display_name=release&label=Download%20for%20Mac&logo=apple&color=0a84ff&style=for-the-badge" alt="Download Beluga for Mac"></a>
+  <a href="https://github.com/beluga-labs/beluga/releases/latest"><img src="https://img.shields.io/github/v/release/beluga-labs/beluga?display_name=release&label=Download%20for%20Linux&logo=linux&logoColor=white&color=e8a33d&style=for-the-badge" alt="Download Beluga for Linux"></a>
+  <a href="https://github.com/beluga-labs/beluga/releases/latest"><img src="https://img.shields.io/github/v/release/beluga-labs/beluga?display_name=release&label=Download%20for%20Windows&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI%2BPHBhdGggZmlsbD0id2hpdGUiIGQ9Ik0wIDMuNCA5LjggMnY5LjRIMHptMTEgLTEuNkwyNCAwdjExLjNIMTF6TTAgMTIuNmg5LjhWMjJMMCAyMC42em0xMSAwaDEzVjI0bC0xMy0xLjh6Ii8%2BPC9zdmc%2B&color=4f9de0&style=for-the-badge" alt="Download Beluga for Windows"></a>
 </p>
 <p align="center">
   <sub>macOS 13+ (Apple Silicon) · Linux x64 (AppImage, .deb, .rpm) · Windows 10+ x64 · updates itself</sub>
@@ -28,17 +28,18 @@
 
 ## Install
 
-1. **[Download Beluga](https://github.com/beluga-labs/beluga/releases/latest)** for your computer.
-2. Open it:
-   - **Mac:** open the `.dmg` and drag Beluga into Applications. Or, with [Homebrew](https://brew.sh) on an Apple silicon Mac: `brew install --cask beluga-labs/beluga/beluga`. The first time you open it, macOS blocks it because Beluga isn't notarized by Apple yet: click **Done**, then go to **System Settings › Privacy & Security** and click **Open Anyway**.
-     If macOS says Beluga **"is damaged"** (older downloads), run this once in Terminal and open it again:
-     ```sh
-     xattr -dr com.apple.quarantine /Applications/Beluga.app
-     ```
-   - **Windows:** run `Beluga_…_x64-setup.exe`. If Windows says it protected your PC, click **More info › Run anyway** (the installer isn't signed yet). Install [Git for Windows](https://git-scm.com/download/win) too; Claude Code needs it.
-   - **Linux:** make the `.AppImage` executable and open it (it updates itself), or install the `.deb` / `.rpm`.
-3. Sign in to [Claude Code](https://claude.com/claude-code) (`claude`, then `/login`) if you haven't. Beluga brings everything else.
-4. To work with friends: **Friends › Turn On**, then **Add a Friend** and send them the code.
+1. **[Download Beluga](https://github.com/beluga-labs/beluga/releases/latest)** and open it.
+2. Connect your coding agent.
+3. To work with friends: **Friends › Turn On**, then **Add a Friend**.
+
+<details>
+<summary>Trouble opening it?</summary>
+
+- **Mac:** Beluga isn't notarized yet. Go to **System Settings › Privacy & Security** and click **Open Anyway**. If it says **"is damaged"**, run `xattr -dr com.apple.quarantine /Applications/Beluga.app` once. Homebrew works too: `brew install --cask beluga-labs/beluga/beluga`.
+- **Windows:** click **More info › Run anyway**, and install [Git for Windows](https://git-scm.com/download/win).
+- **Linux:** make the `.AppImage` executable, or install the `.deb` / `.rpm`.
+
+</details>
 
 ---
 

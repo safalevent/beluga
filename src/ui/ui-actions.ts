@@ -155,6 +155,10 @@ export function runUiActionWith(c: UiActionContext, action: UiAction): void {
           void w.open(ws.id);
           typeInto(`/fork ${ws.name}-2`);
           return;
+        case 'move_project':
+          void w.open(ws.id);
+          typeInto('/move-to-project');
+          return;
         case 'finder':
           void w.openInFinder(ws.id);
           return;

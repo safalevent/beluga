@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import type { PresenceState } from '@beluga/net/mesh/views.js';
 import type { SocketClient } from '@beluga/ipc/socket-client.js';
 import { inApp } from '../lib/boot.js';
-import { IDLE_REPORT_MS, findInvitation, presenceFor, selfLine } from './net-model.js';
+import { IDLE_REPORT_MS, findInvitation, presenceFor, selfShown } from './net-model.js';
 import { openNet } from './net-sheets.js';
 import { t } from '../i18n/index.js';
 
@@ -45,7 +45,8 @@ export function useTrayPresence(client: SocketClient): void {
     let last = '';
     const update = (): void => {
       const self = client.store.getState().network.self;
-      const presence = self ? { state: self.presence.state, line: t(selfLine(self.presence)) } : null;
+      // The chosen status stays ticked; the line says when this Mac reaches nobody (BLG-1594).
+      const presence = self ? { state: self.presence.state, line: t(selfShown(self).line) } : null;
       const key = JSON.stringify(presence);
       if (key === last) return;
       last = key;

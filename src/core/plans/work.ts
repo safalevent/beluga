@@ -1,6 +1,7 @@
 import { type PlanChoices, type PlanDefaults, planStartWith } from '../../shared/plan-defaults.js';
 import type { ChatChain, PlanTools } from '../../agent/types.js';
 import type { AgentRef } from '../../protocol.js';
+import { chosenAgent } from '../settings.js';
 import { agentName } from '../../shared/agent-label.js';
 import type { RuntimeChoice } from '../../shared/agent-runtimes.js';
 import type { Workspace } from '../../workspaces/types.js';
@@ -15,7 +16,7 @@ import { coherenceWarnings, warningsText } from './coherence.js';
 import { DraftReviewer } from './draft-review.js';
 import { dropEpics, syncEpics } from './epics.js';
 import type { BodyInput, PlanOp, TaskInput } from './edit.js';
-import { type Autonomy, type Plan, type PlanKeepSide, type PlanMainKeepSide, type PlanRole, type TestsAt, activeDecisions, allTasks, autonomyOf, checkerOf, filedUnder, findMilestone, planAutonomy, planForHome, planTaskOfIssue, planTitle, plansOfHome, reviewerOf, roleAgent } from './model.js';
+import { type Autonomy, type Plan, type PlanKeepSide, type PlanMainKeepSide, type PlanRole, type TestsAt, activeDecisions, allTasks, autonomyOf, checkerOf, filedUnder, findMilestone, planAutonomy, planForHome, planTaskOfIssue, planTitle, plansOfHome, reviewerOf, milestoneAgent, roleAgent } from './model.js';
 import { PlanMover } from './move-work.js';
 import { PlanCarry, landCarried } from './carry.js';
 import { answersTo, issueForWorkspace } from '../board/model.js';
@@ -75,6 +76,8 @@ export interface PlansWorkDeps {
    * another runtime gets the recent conversation with the next message (a quiet switch, BLG-592).
    */
   readonly followAgent?: (channel: string, agent: AgentRef | undefined) => void;
+  /** Milestones built on another computer or a factory (BLG-1559; see remote-milestone.ts). */
+  readonly away?: PilotDeps['away'];
   /**
    * A new git project for a plan's work (BLG-37), when you or the planning agent ask for one: made from
    * `name` (a folder name) and added to your projects → its project id. None: it can't be made here.
@@ -184,6 +187,7 @@ export class PlansWork {
       system: (channel, text) => deps.store.dispatch({ type: 'system', channel, text, level: 'info' }),
       ...(deps.combine ? { combine: deps.combine } : deps.controller ? { combine: (projectId, key, branches, into) => deps.controller!.manager.combineBase(projectId, key, branches, into) } : {}),
       ...(git ? { git } : {}),
+      ...(deps.away ? { away: deps.away } : {}),
       ...(deps.controller ? { allowFixup: (channel, dir) => deps.controller!.allowFixup?.(channel, dir) } : {}),
       // Each milestone's check: a conversation of its own in the project (folded into the plan), archived once it passed.
       ...(deps.controller
@@ -390,10 +394,20 @@ export class PlansWork {
     // The chat's project is where its tasks run unless they say otherwise; a chat in none leaves it to each task.
     const project = this.deps.store.getState().projects.find((p) => p.id === ws.projectId && p.root);
     // Picked in the mode menu (BLG-982): another agent builds it; the one in this chat plans it, as it is.
-    const builder = this.deps.store.getState().buildWith[channel];
-    if (builder) this.deps.store.dispatch({ type: 'build_with', channel });
-    const planner = builder ? this.deps.board.myClaude(channel).agent : undefined;
-    return this.plans.create(this.withDefaults({ ...(project ? { projectId: project.id } : {}), home: channel, ...(autonomy ? { autonomy } : {}), ...(builder ? { agent: builder } : {}), ...(planner ? { planner } : {}) }), this.me());
+    const st = this.deps.store.getState();
+    const buildWith = st.buildWith[channel];
+    if (buildWith) this.deps.store.dispatch({ type: 'build_with', channel });
+    // A chat on another agent or model than your default: that one plans it, and builds and checks it
+    // unless the chat picked a builder (BLG-1593). On your default, every part stays on your default.
+    const mine = this.deps.board.myClaude(channel).agent;
+    const picked = mine ? chatPick(mine, ws.model, chosenAgent(st.prefs, project?.name), st.prefs.model) : undefined;
+    const planner = buildWith ? (picked ?? mine) : picked;
+    const builder = buildWith ?? picked;
+    const checker = buildWith ? undefined : picked;
+    return this.plans.create(
+      this.withDefaults({ ...(project ? { projectId: project.id } : {}), home: channel, ...(autonomy ? { autonomy } : {}), ...(builder ? { agent: builder } : {}), ...(planner ? { planner } : {}), ...(checker ? { checker } : {}) }),
+      this.me(),
+    );
   }
 
   /** A new plan's settings: what it was given, else how you plan (Settings › Plans, BLG-1366), so a plan made anywhere starts the same way. */
@@ -556,12 +570,33 @@ export class PlansWork {
     return busy ? `${who} works what starts next; the ${busy === 1 ? 'milestone' : `${busy} milestones`} already at work keep${busy === 1 ? 's' : ''} ${busy === 1 ? 'its' : 'their'} agent (to switch ${busy === 1 ? 'it' : 'one'} now, pick an agent in its conversation)` : `${who} works this plan’s milestones and tasks`;
   }
 
+  /** For plan_get (BLG-1559): the names runs_on takes, when milestones can run elsewhere. */
+  private runsOnNames(): string {
+    const names = this.deps.away?.places.names() ?? [];
+    return names.length > 2 ? `\n\nA milestone's runs_on can be: ${names.join(', ')}.` : '';
+  }
+
+  /**
+   * One milestone's own builder (BLG-1558): its worktree starts on `agent`; null: back to the plan's
+   * builder. One already at work keeps the agent it opened with. → in words.
+   */
+  setMilestoneAgent(id: string, milestone: string, agent: AgentRef | null): string {
+    const before = this.plans.open(id);
+    const plan = this.plans.setMilestoneAgent(id, milestone, agent ?? undefined, this.me());
+    const now = milestoneAgent(plan, milestone);
+    const who = now ? agentName(now, { model: true }) : 'your default agent';
+    const name = `“${(plan.body ?? plan.draft)?.milestones.find((m) => m.id === milestone)?.title ?? milestone}”`;
+    const busy = Boolean(before.runs[milestone]?.agent && !before.runs[milestone]?.passedAt);
+    return busy ? `${who} builds ${name} when it starts again; the agent at work on it now keeps going (to switch it now, pick an agent in its conversation)` : `${who} builds ${name}`;
+  }
+
   /**
    * Who plays a part of the plan (BLG-982): the builder is setWorkAgent; the planner moves the plan's
    * own conversation to its agent (null: back to the builder's); the checker takes the checks and
    * draft reviews that start from now on. → in words.
    */
-  setRoleAgent(id: string, role: PlanRole, agent: AgentRef | null): string {
+  setRoleAgent(id: string, role: PlanRole, agent: AgentRef | null, milestone?: string): string {
+    if (role === 'builder' && milestone) return this.setMilestoneAgent(id, milestone, agent);
     if (role === 'builder') return this.setWorkAgent(id, agent);
     const before = this.plans.open(id);
     const was = roleAgent(before, role);
@@ -948,7 +983,7 @@ export class PlansWork {
       return (plan.body ? `Proposed (${sizeWords(plan.draft)}): the user reviews the changes and applies them.` : `Saved the draft (${sizeWords(plan.draft)}). The user reviews it and clicks Approve; nothing is on the board until then.`) + warn(plan.draft);
     };
     return {
-      get: () => describePlan(this.pilot.view(plans.need(planId)), Date.now(), this.projects()),
+      get: () => describePlan(this.pilot.view(plans.need(planId)), Date.now(), this.projects()) + this.runsOnNames(),
       write: (body: BodyInput) => after(() => plans.writeDraft(planId, { ...body, milestones: body.milestones.map((m) => ({ ...m, tasks: (m.tasks ?? []).map((t) => this.adopt(t, planId)) })) }, by())),
       update: (ops: readonly PlanOp[], reason?: string) =>
         after(() =>
@@ -1020,4 +1055,15 @@ export class PlansWork {
         : {}),
     };
   }
+}
+
+/**
+ * The agent a chat runs on, with its own model, when that isn't your default (agent and model):
+ * what a plan made from the chat keeps for its parts. Undefined: the chat is on your default.
+ */
+export function chatPick(agent: AgentRef, chatModel: string | undefined, yours: AgentRef, yourModel: string | undefined): AgentRef | undefined {
+  const model = chatModel ?? agent.model ?? (agent.runtime === yours.runtime ? (yours.model ?? yourModel) : undefined);
+  const theirs = yours.model ?? yourModel;
+  if (agent.runtime === yours.runtime && agent.label === yours.label && (model ?? '') === (theirs ?? '')) return undefined;
+  return { runtime: agent.runtime, label: agent.label, ...(model ? { model } : {}) };
 }

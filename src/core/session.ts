@@ -22,6 +22,7 @@ import { observeRuntime } from '../telemetry/hook.js';
 import { sideCalls } from '../agent/side-calls.js';
 import type { ChatAnswerRequest } from './chat/claude-prompt.js';
 import { localRuntime } from '../agent/runtime/local.js';
+import { withLocalModels } from '../agent/runtime/local-any.js';
 import { subscribedRuntime } from '../agent/runtime/subscribed.js';
 import type { Subscriptions } from './subscriptions.js';
 import { LOCAL_RUNTIME } from '../shared/local-endpoints.js';
@@ -143,6 +144,8 @@ export interface SessionOptions {
   readonly desktopNotify?: (n: import('./notify.js').DesktopNote) => void;
   /** Show it on one of your devices' screens instead (work it asked for, BLG-1341); false: that device isn't linked. */
   readonly deviceNotify?: (device: string, n: import('./notify.js').DesktopNote) => boolean;
+  /** On a factory: tell its admins' apps that something waits for a member who's away (BLG-1569); false: none heard. */
+  readonly adminsNotify?: (by: import('../shared/asked-by.js').AskedBy, n: import('./notify.js').DesktopNote) => boolean;
   /** Open a URL or file with the system (injected in tests). */
   readonly open?: (target: string) => void;
   /** Open a web page on the screen in use (its `openExternal` capability), else with the system: an MCP sign-in's page. */
@@ -357,7 +360,8 @@ export class Session {
   /** A runtime of this Beluga, each conversation on its own subscription of that provider (agent/runtime/subscribed.ts). */
   private runtimeOf(id?: RuntimeId): AgentRuntime | undefined {
     const rt = this.opts.runtime?.runtimes(id);
-    return rt && subscribedRuntime(rt, this.subscriptions);
+    // Codex and OpenCode can run on a local endpoint too (BLG-1533).
+    return rt && subscribedRuntime(withLocalModels(rt, (v) => this.local.resolve(v)), this.subscriptions);
   }
 
   /** Your default agent's backend, sending each turn whose place picked another runtime to that one's (agent/runtime/router.ts). */
@@ -1082,6 +1086,11 @@ export class Session {
   /** Name a chat from its recent content with a separate side call. */
   async titleChat(content: string, channel?: string): Promise<string | undefined> {
     return routeSideCall(this.sideRoute({ channel }), (on) => on.titleChat?.(content), undefined);
+  }
+
+  /** A short summary of a chat for its Slack thread (undefined without an agent to ask, or when the model couldn't). */
+  async slackSummary(content: string, channel?: string): Promise<string | undefined> {
+    return routeSideCall(this.sideRoute({ ...(channel ? { channel } : {}) }), (on) => on.slackSummary?.(content), undefined);
   }
 
   /** What a project's setup should be after it failed in a worktree (undefined without an agent to ask). */

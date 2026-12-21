@@ -29,6 +29,11 @@ folder (it runs the bundled Node with the engine's CLI) and adds that folder to 
 `beluga pair --computer` works in a new terminal. The uninstaller takes both away again. A user
 PATH too long for the installer to read whole is left as it is (`windows/installer-hooks.nsh`).
 
+`beluga stop` closes the app too, on every system (#891). Before, the app reconnected and started
+the engine again. The daemon's goodbye says why (`STOPPED_REASON` in `src/ipc/protocol.ts`), and the
+app quits only on that reason. *Start Beluga when I sign in* is off until you turn it on, on Windows
+too. An install where an older build turned it on keeps it.
+
 Mac only: desktop widgets, Focus, the macOS permission steps in the welcome, the Dock badge,
 sleeping only after the outbox is mailed (BLG-277), and notification sounds played from files
 (on Linux and Windows the window plays them).
@@ -36,6 +41,21 @@ sleeping only after the outbox is mailed (BLG-277), and notification sounds play
 Shortcuts that use ⌃ on a Mac have their own keys elsewhere: Toggle Sidebar is Ctrl+B,
 Approve / Decline / Always Allow are Alt+Shift+Y / N / A, Move Project is Alt+Shift+↑/↓, and
 Archive has no key (it's in the menu and ⌘K).
+
+## Factories
+
+A member can use a factory from any of the three systems: join it, claim work, knock, run work on
+it. A factory itself runs on Linux or macOS. Windows can't be a factory. The full guide is in
+[Factories](factory.md).
+
+| | macOS | Windows | Linux |
+|---|---|---|---|
+| Join a factory and work there | Yes | Yes | Yes |
+| SSH config folder for your computers | `~/.ssh/beluga` | `%USERPROFILE%\.ssh\beluga` | `~/.ssh/beluga` |
+| Start Desktop | For a factory that runs Linux | For a factory that runs Linux | For a factory that runs Linux |
+| Be a factory | Yes, as a launchd service | No | Yes, as a systemd user service |
+
+For a factory on Ubuntu, see [What the factory needs on Ubuntu](factory.md#what-the-factory-needs-on-ubuntu).
 
 ## Where the platform code lives
 

@@ -1,3 +1,4 @@
+import { LOCAL_AGENT_PREFIX } from '../shared/local-endpoints.js';
 import { namingFor } from '../shared/naming.js';
 import { extraWhy } from '../shared/copy-choice.js';
 import { existsSync } from 'node:fs';
@@ -174,7 +175,9 @@ export function withRuntimeStatus(runtimes: readonly RuntimeChoice[], found: Rea
   return runtimes.map((r) => {
     const st = found.find((f) => f.id === r.id);
     if (!st) return r;
-    const models = st.models.length ? st.models : r.models;
+    // What it says it has, and the local endpoints' rows the list gave it (BLG-1533: Codex, OpenCode).
+    const locals = (r.models ?? []).filter((m) => m.value.startsWith(LOCAL_AGENT_PREFIX));
+    const models = st.models.length ? [...st.models.filter((m) => !m.value.startsWith(LOCAL_AGENT_PREFIX)), ...locals] : r.models;
     if (st.state === 'ready') return { id: r.id, label: r.label, available: true, ...(models ? { models } : {}), state: 'ready' };
     return { id: r.id, label: r.label, available: false, why: [st.state === 'missing' ? `${r.label} isn't installed on ${THIS_COMPUTER}` : `${r.label} isn't signed in`, st.fix].filter(Boolean).join(': '), state: st.state, ...(st.fix ? { fix: st.fix } : {}) };
   });

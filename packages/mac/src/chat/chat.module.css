@@ -321,7 +321,14 @@
   align-items: center;
   gap: 7px;
 }
+/* A long title gives way and ellipsizes; the clock, step count, Watch and icons keep their one line. */
+.subHead > :not(.subTitle) {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
 .subTitle {
+  flex: 0 1 auto;
+  min-width: 0;
   color: var(--text);
   font-weight: 500;
   overflow: hidden;

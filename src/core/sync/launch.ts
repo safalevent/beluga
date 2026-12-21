@@ -6,6 +6,7 @@ import { type Store, peerName } from '../store.js';
 import { knownFolders } from './known.js';
 import { LocalFiles } from '../local-files.js';
 import { FolderSync } from './service.js';
+import { THIS_COMPUTER, upFirst } from '../../shared/assistant.js';
 
 export interface SyncSessionParts {
   readonly store: Store;
@@ -32,7 +33,7 @@ export function createFolderSync(parts: SyncSessionParts): { sync: FolderSync; l
     send: parts.send,
     shares: parts.shares,
     selfId: parts.selfId,
-    selfName: () => store.getState().self?.name ?? 'This Mac',
+    selfName: () => store.getState().self?.name ?? upFirst(THIS_COMPUTER),
     nameOf: (id) => peerName(store.getState(), id),
     folders: () => knownFolders(store.getState(), parts.selfId()),
     computerName,

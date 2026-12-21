@@ -253,7 +253,7 @@ class Store {
         new BareTransport(async () => {
           const p = await secure.get<Pairing>('pairing');
           const s = await secure.get<DeviceSecret>('device-secret');
-          return p && s ? { pairing: { cert: p.cert, address: c.address, macName: c.name, ...(p.me ? { me: p.me } : {}), ...(c.relays[0] ? { relay: c.relays[0] } : {}) }, secret: s } : undefined;
+          return p && s ? { pairing: { cert: p.cert, address: c.address, macName: c.name, ...(p.me ? { me: p.me } : {}), ...(c.relays[0] ? { relay: c.relays[0] } : {}), ...(c.tailnet ? { tailnet: c.tailnet } : {}) }, secret: s } : undefined;
         }, () => computerWords(c.platform).word),
       hello: (c) => ({ t: 'hello', v: { ...COMPANION_PROTO }, app: APP, platform: PLATFORM, topics: work.topics(c.id) }),
       load: () => kv.get<KeptComputers>('computers'),

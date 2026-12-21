@@ -1,4 +1,4 @@
-import { continueOn } from '@beluga/machines/move.js';
+import { type ContinueOnInput, continueOn } from '@beluga/machines/move.js';
 import { MoveAsk } from '@beluga/machines/move-plan.js';
 import type { Workspace } from '@beluga/workspaces/types.js';
 import type { ActionItem } from '../components/SpecMenu.js';
@@ -7,9 +7,13 @@ import { useActions } from '../lib/actions.js';
 import { attemptStep } from '../lib/step-attempt.js';
 import { openSheet } from '../lib/sheets.js';
 import { type MoveTarget, useMoveTargets } from './move-targets.js';
+import { continueOnInput, continueRows, factoryOf } from './move-targets-model.js';
 import { onMachine } from './pane-model.js';
 import { noteStarted } from './started.js';
 import { placeMark } from './MachineMark.js';
+import { useOwnerWhy } from '../factory/item/use-factory-item.js';
+import { useFactories } from '../factory/join/factories.js';
+import { keepPick, readPick } from '../factory/item/runs-with-pick.js';
 
 /**
  * Continue On ▸ in a worktree's ••• (BLG-808): your other computers (This Mac from a computer's
@@ -22,23 +26,24 @@ export function useContinueOn(ws: Workspace | undefined): ActionItem | undefined
   const { home } = useBeluga();
   const actions = useActions();
   const where = useMoveTargets();
+  // On a factory: only its owner, whom they let in, or an admin moves it away (BLG-1572), shown disabled with why.
+  const moveRule = useOwnerWhy('move');
+  const factories = useFactories();
+  // A worktree anywhere; a chat on a factory (BLG-1616 moves it, BLG-1617 brings it here), or to one you're in.
+  const toFactory = where.targets.some((t) => factoryOf(t, factories));
   // A pending changes or Straight to P task has no branch of its own: its pending files go along as a shelve (docs/plastic.md › Sharing).
-  if (!ws || where.none || ws.kind !== 'worktree' || !(ws.branch || (ws.plasticTask && ws.base)) || ws.archived) return undefined;
+  const movable = ws?.kind === 'worktree' ? Boolean(ws.branch || (ws.plasticTask && ws.base)) : ws?.kind === 'chat' && (moveRule.onFactory || toFactory);
+  if (!ws || where.none || !movable || ws.archived) return undefined;
 
   // The worktree shows busy while it moves; a failure opens the step-failed alert (the Mac draws no toasts), the new page is the success.
-  const go = (target: MoveTarget, opts: { readonly wait?: boolean; readonly commit?: boolean }): Promise<void> =>
+  const go = (target: MoveTarget, opts: { readonly wait?: boolean; readonly commit?: boolean; readonly arrive?: ContinueOnInput['arrive'] }): Promise<void> =>
     attemptStep(home, ws.id, { id: 'continue_on', label: `Continue on ${target.place.name}` }, async () => {
       try {
         const to = await where.clientFor(target);
         const made = await continueOn({
-          from: where.fromClient,
-          to,
-          workspaceId: ws.id,
-          fromPlace: where.from,
-          toPlace: target.place,
-          projectThere: (project) => where.projectOn(target, to, project, () => undefined),
+          ...continueOnInput(where, target, to, ws.id, (project) => where.projectOn(target, to, project, () => undefined), opts),
           hereAs: await where.hereAs(),
-          ...opts,
+          ...(opts.commit ? { commit: true } : {}),
         });
         if (target.machine) noteStarted(target.machine.id, `ws:${made}`);
         const page = { kind: 'workspace' as const, id: made, tab: 'chat' as const };
@@ -53,10 +58,31 @@ export function useContinueOn(ws: Workspace | undefined): ActionItem | undefined
 
   return {
     label: 'Continue On',
-    hint: 'Its branch, changes and conversation go along',
+    hint: moveRule.why ?? 'Its branch, changes and conversation go along',
     separate: true,
-    disabled: !where.targets.length,
-    submenu: where.targets.map((t) => ({ label: t.place.name, mark: placeMark(t.machine), onSelect: () => void go(t, {}) })),
+    disabled: !where.targets.length || Boolean(moveRule.why),
+    submenu: continueRows(where.targets, factories, readPick).map((row): ActionItem => {
+      const mark = placeMark(row.target.machine);
+      if (!row.choices || !row.access) return { label: row.label, mark, onSelect: () => void go(row.target, {}) };
+      const access = row.access;
+      const factory = factoryOf(row.target, factories);
+      // Step 3 (docs/factory.md): what it runs with there; the pick is kept as your default on that factory.
+      return {
+        label: row.label,
+        mark,
+        ...(row.hint ? { hint: row.hint } : {}),
+        submenu: row.choices.map((c) => ({
+          label: c.label,
+          ...(c.why ? { hint: c.why, disabled: true } : {}),
+          checked: c.picked,
+          onSelect: () => {
+            if (factory) keepPick(factory.id, c.key);
+            void go(row.target, { arrive: { access, runsWith: c.runsWith } });
+          },
+        })),
+        onSelect: () => undefined,
+      };
+    }),
     onSelect: () => undefined,
   };
 }

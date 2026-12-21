@@ -36,6 +36,9 @@ import { NETWORK_HANDLERS } from './network-handlers.js';
 import { ACCOUNT_HANDLERS } from './account-handlers.js';
 import { STRIPE_HANDLERS } from './stripe-handlers.js';
 import { SLACK_HANDLERS } from './slack-handlers.js';
+import { FACTORY_HANDLERS } from './factory-handlers.js';
+import { keepRunsWith, memberPolicyOf } from '../factory/host.js';
+import { noteTurnBy } from '../factory/turns.js';
 import { REVENUECAT_HANDLERS } from './revenuecat-handlers.js';
 import { SUPPORT_HANDLERS } from './support-handlers.js';
 import { TELEMETRY_HANDLERS } from './telemetry-handlers.js';
@@ -82,6 +85,8 @@ import { finishWorktree } from '../core/worktree-finish.js';
 import { readLocalImage } from '../core/local-image.js';
 import { waitingNeeds } from '../companion/needs-you.js';
 import { saveDismissedNeeds, withDismissed } from '../core/dismissed-needs.js';
+import { TeamEnv } from '../core/team/env-share.js';
+import { teamOf } from '../core/team/launch.js';
 
 /**
  * What each API method does (see api.ts for the list and its arguments). Runs in the core:
@@ -95,6 +100,8 @@ export type Handlers = { readonly [M in Method]: Handler<M> };
 const ctl = (s: Session): WorkspaceController | undefined => s.workspaces;
 /** The model and effort a new chat or worktree was given on its page (unset: Settings'). */
 const ownPick = (opts: { model?: string; effort?: OwnPick['effort'] } | undefined): OwnPick => ({ ...(opts?.model ? { model: opts.model } : {}), ...(opts?.effort ? { effort: opts.effort } : {}) });
+/** On a factory: what new work runs with there, kept as soon as it's made, before its first run reads it. */
+const keptFirst = (s: Session, runsWith: unknown): Pick<OwnPick, 'made'> => (runsWith === undefined ? {} : { made: (id: string) => keepRunsWith(s, id, runsWith) });
 /** Continue On's part here (BLG-808): it needs the workspaces. */
 const moverIn = (s: Session): WorktreeMover => {
   const c = ctl(s);
@@ -120,6 +127,8 @@ export const HANDLERS = {
   // Your prompts count for your stats here, where you typed them (core/stats/counter.ts).
   'session.submit': (s, raw, opts) => {
     maybeStatsOf(s)?.prompt(opts?.channel, raw);
+    // On a factory: whose message starts the next turn here (BLG-1571: only the owner's switches its settings).
+    noteTurnBy(s, opts?.channel);
     // What you sent yourself: its run uses Claude in Chrome as usual (core/by-hand.ts).
     return byYourHand(raw, () => s.submit(raw, opts));
   },
@@ -191,6 +200,8 @@ export const HANDLERS = {
     const ids = withDismissed(s.store.getState().dismissedNeeds, needId, live);
     s.store.dispatch({ type: 'needs_dismissed', ids });
     saveDismissedNeeds(ids);
+    // A team env offer dismissed is Not Now: its keys aren't offered again (BLG-1363).
+    if (needId.startsWith('team-env-offer:')) return teamOf(s)?.part(TeamEnv).dismissed(needId).then(() => undefined);
   },
   'people.forget': (s, peerId) => s.people.forget(peerId),
 
@@ -263,7 +274,7 @@ export const HANDLERS = {
   'workspaces.refresh': (s) => ctl(s)?.refresh(),
   'workspaces.newWorktree': async (s, projectId, name, opts) => (await ctl(s)?.newWorktree(projectId, name, { ...(opts?.base ? { base: opts.base } : {}), ...(opts?.agent ? { agent: opts.agent } : {}), ...(opts?.copy ? { copy: opts.copy } : {}) }))?.id,
   'workspaces.newChat': async (s, projectId, title, dir, opts) => (await ctl(s)?.newChat(projectId, title, dir ?? undefined, opts?.titleFrom ? { titleFrom: opts.titleFrom } : {}))?.id,
-  'workspaces.startChat': (s, projectId, text, dir, opts) => (maybeStatsOf(s)?.prompt(`new-chat:${projectId}`, text), byYourHand(text, () => ctl(s)?.startChat(projectId, text, dir ?? undefined, { ...(opts?.terminal ? { terminal: true } : {}), ...(opts?.plan ? { plan: true } : {}), ...(opts?.agent ? { agent: opts.agent } : {}), ...(opts?.starters ? { starters: opts.starters } : {}), ...ownPick(opts) }).then(() => undefined))),
+  'workspaces.startChat': (s, projectId, text, dir, opts) => (maybeStatsOf(s)?.prompt(`new-chat:${projectId}`, text), byYourHand(text, () => ctl(s)?.startChat(projectId, text, dir ?? undefined, { ...(opts?.terminal ? { terminal: true } : {}), ...(opts?.plan ? { plan: true } : {}), ...(opts?.tasks ? { tasks: true } : {}), ...(opts?.agent ? { agent: opts.agent } : {}), ...(opts?.starters ? { starters: opts.starters } : {}), ...ownPick(opts), ...keptFirst(s, opts?.runsWith) }))),
   // Keys pasted into its first message (BLG-965) are its own variables before it starts, so its first run has them.
   'workspaces.startWorktree': async (s, projectId, text, opts) => {
     const vars = opts?.vars?.filter((v) => v.key) ?? [];
@@ -271,7 +282,7 @@ export const HANDLERS = {
     // Why it couldn't be made goes back to the screen that asked (the Mac draws no toasts).
     let why: string | undefined;
     try {
-      const id = (maybeStatsOf(s)?.prompt(`new-worktree:${projectId}`, text, opts?.agent?.runtime), await byYourHand(text, () => ctl(s)?.startWorktree(projectId, text, (prompt, rule, project) => s.nameTask(prompt, rule, project), { ...(opts?.base ? { base: opts.base } : {}), ...(opts?.name ? { name: opts.name } : {}), ...(opts?.plan ? { plan: true } : {}), ...(opts?.tasks ? { tasks: true } : {}), ...(opts?.quiet ? { quiet: true } : {}), ...(opts?.agent ? { agent: opts.agent } : {}), ...(opts?.terminal ? { terminal: true } : {}), ...(opts?.id ? { id: opts.id } : {}), ...(opts?.land ? { land: true } : {}), ...(opts?.pending !== undefined ? { pending: opts.pending } : {}), ...(opts?.copy ? { copy: opts.copy } : {}), ...(opts?.starters ? { starters: opts.starters } : {}), ...ownPick(opts), nameLater: true, failed: (w) => (why = w) })))?.id;
+      const id = (maybeStatsOf(s)?.prompt(`new-worktree:${projectId}`, text, opts?.agent?.runtime), await byYourHand(text, () => ctl(s)?.startWorktree(projectId, text, (prompt, rule, project) => s.nameTask(prompt, rule, project), { ...(opts?.base ? { base: opts.base } : {}), ...(opts?.name ? { name: opts.name } : {}), ...(opts?.plan ? { plan: true } : {}), ...(opts?.tasks ? { tasks: true } : {}), ...(opts?.quiet ? { quiet: true } : {}), ...(opts?.agent ? { agent: opts.agent } : {}), ...(opts?.terminal ? { terminal: true } : {}), ...(opts?.id ? { id: opts.id } : {}), ...(opts?.land ? { land: true } : {}), ...(opts?.pending !== undefined ? { pending: opts.pending } : {}), ...(opts?.copy ? { copy: opts.copy } : {}), ...(opts?.starters ? { starters: opts.starters } : {}), ...ownPick(opts), ...keptFirst(s, opts?.runsWith), nameLater: true, failed: (w) => (why = w) })))?.id;
       if (!id && why) throw new Error(why);
       if (id && preset && opts?.id === id) s.env.listInExample(id, vars);
       else if (id && vars.length) s.env.keepPasted({ workspaceId: id }, vars);
@@ -289,12 +300,18 @@ export const HANDLERS = {
   'workspaces.editPrompt': (s, id, line, text, mode) => ctl(s)?.editPrompt(id, line, text, mode),
   'workspaces.continueInWorktree': async (s, id, opts) =>
     // Claude starts there once whatever runs in the conversation now has finished (its session is complete then).
-    (await ctl(s)?.continueInWorktree(id, (prompt, rule, project) => s.nameTask(prompt, rule, project), { ...(opts?.task ? { task: opts.task } : {}), ...(opts?.base ? { base: opts.base } : {}), ...(opts?.name ? { name: opts.name } : {}), ...(opts?.agent ? { agent: opts.agent } : {}), after: s.host.idle(`ws:${id}`) }))?.id,
+    (await ctl(s)?.continueInWorktree(id, (prompt, rule, project) => s.nameTask(prompt, rule, project), { ...(opts?.task ? { task: opts.task } : {}), ...(opts?.base ? { base: opts.base } : {}), ...(opts?.name ? { name: opts.name } : {}), ...(opts?.agent ? { agent: opts.agent } : {}), ...(opts?.project ? { project: opts.project } : {}), after: s.host.idle(`ws:${id}`) }))?.id,
   'workspaces.moveCheck': (s, id) => moverIn(s).check(id),
   'workspaces.movePack': (s, id, opts) => moverIn(s).packOut(id, opts),
   'workspaces.moveChunk': (s, token, n) => moverIn(s).chunk(token, n),
   'workspaces.moveReceive': (s, token, n, total, data) => moverIn(s).receive(token, n, total, data),
-  'workspaces.moveLand': (s, token, projectId, from) => moverIn(s).landIn(token, projectId, from),
+  'workspaces.moveLand': async (s, token, projectId, from, opts) => {
+    const id = await moverIn(s).landIn(token, projectId, from);
+    // Arrived on a factory: what it runs with there, and Private when the mover picked it (BLG-1536).
+    keepRunsWith(s, id, opts?.runsWith);
+    if (opts?.access === 'private') memberPolicyOf(s)?.arrived?.(id, 'private');
+    return id;
+  },
   'workspaces.moveDone': (s, id, to) => moverIn(s).done(id, to),
   'workspaces.moveUndo': (s, id) => moverIn(s).undo(id),
   'workspaces.archive': (s, id, force, opts) => (refuseKeeping(opts?.children), ctl(s)?.archive(id, force, { quiet: opts?.quiet })),
@@ -345,8 +362,11 @@ export const HANDLERS = {
   'workspaces.otherActivity': (s, projectId) => ctl(s)?.others.activity(projectId) ?? {},
   'workspaces.worktreeInfo': (s, id) => ctl(s)?.others.info(id),
   'workspaces.showConversation': (s, id, sessionId) => ctl(s)?.showConversation(id, sessionId) ?? false,
-  'workspaces.outsideConversations': (s, projectId, dir) => ctl(s)?.outsideConversations(projectId, dir) ?? { dir: dir ?? '', conversations: [] },
-  'workspaces.importOutside': (s, projectId, dir, sessionId, name) => ctl(s)?.importOutside(projectId, dir, sessionId, name),
+  'workspaces.outsideConversations': (s, projectId, dir, source) => ctl(s)?.outsideConversations(projectId, dir, source) ?? { dir: dir ?? '', conversations: [] },
+  'workspaces.importOutside': (s, projectId, dir, sessionId, name, source) => ctl(s)?.importOutside(projectId, dir, sessionId, name, source),
+  'workspaces.exportConversations': (s, file) => ctl(s)?.exportConversations(file) ?? Promise.reject(new Error('Workspaces aren’t ready yet')),
+  'workspaces.importAll': (s, projectId, source, where) => ctl(s)?.importAll(projectId, source, where) ?? { brought: 0, already: 0, failed: 0 },
+  'workspaces.importChat': (s, projectId, source, where, conversationId, name) => ctl(s)?.importChat(projectId, source, where, conversationId, name),
   'workspaces.removeOther': (s, id, force) => ctl(s)?.removeOther(id, force ?? false) ?? false,
   'workspaces.staleOthers': (s, projectId, source) => ctl(s)?.others.stale(projectId, source) ?? [],
   'workspaces.cleanUpOthers': (s, projectId, ids) => ctl(s)?.others.cleanUp(projectId, ids),
@@ -532,6 +552,8 @@ export const HANDLERS = {
     if (!c) throw new Error('No projects here');
     return c.manager.plasticBranchesAt(expandHome(dir));
   },
+  'projects.keep': (s, projectId) => ctl(s)?.keepProject(projectId),
+  'projects.publishPrivate': (s, projectId) => ctl(s)?.publishPrivate(projectId),
   'projects.setWorkedOn': async (s, projectId, branch) => {
     const c = ctl(s);
     if (!c) throw new Error('No such project');
@@ -711,6 +733,7 @@ export const HANDLERS = {
   ...ACCOUNT_HANDLERS,
   ...STRIPE_HANDLERS,
   ...SLACK_HANDLERS,
+  ...FACTORY_HANDLERS,
   ...REVENUECAT_HANDLERS,
   ...SUPPORT_HANDLERS,
   ...TELEMETRY_HANDLERS,

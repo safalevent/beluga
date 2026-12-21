@@ -19,7 +19,7 @@ import { AUTO_MODEL } from '../agent/runtime/copilot/status.js';
 import { createAntigravityRuntime } from '../agent/runtime/antigravity/index.js';
 import { ScriptedAgy } from '../agent/runtime/antigravity/scripted.js';
 import { findConversation } from '../agent/runtime/claude/claude-sessions.js';
-import { otherTools } from '../agent/other-tools.js';
+import { otherToolsFor } from '../agent/other-tools.js';
 import { copyNative, pasteText } from '../core/clipboard.js';
 import { DEFAULT_LINK } from '../core/project-invites.js';
 import { type SessionOptions, Session } from '../core/session.js';
@@ -62,6 +62,8 @@ import { identitiesAtStart } from '../machines/identity-load.js';
 import { hardwareMarkHere, startUnlessCopied } from '../machines/copy-check.js';
 import { closePreviews } from '../preview/off.js';
 import { Store, initialState, prefsFrom } from '../core/store.js';
+import { attachFactoryExtension, attachFactoryHost } from '../factory/host.js';
+import { demoFactoryHost } from '../machines/demo-scene.js';
 import { createDemoFolders, createDemoWorkspaces, seedDemoContext, seedDemoOneYou, seedDemoTeamPlan, startDemoFriend, startDemoGuest } from '../demo.js';
 import { type Identity, deriveKeys, generateIdentity, generateSecret } from '../net/crypto.js';
 import { type GuestAccess, type GuestGate, type Hub, startHub } from '../net/hub.js';
@@ -73,9 +75,9 @@ import { WorkspaceManager } from '../workspaces/manager.js';
 import { belugaHome } from '../workspaces/store.js';
 import { belugaEnv } from '../core/beluga-env.js';
 import { loadDismissedNeeds } from '../core/dismissed-needs.js';
-import { claudeCodeReady } from '../agent/claude-code.js';
 import { updateClaudeCode } from '../agent/claude-code-updates.js';
 import { claudeCodeWorks } from '../agent/runtime/claude/probe.js';
+import { followClaudeFromPath } from '../agent/claude-code-path.js';
 
 /**
  * Everything Beluga is apart from its screens: your identity, the room (hosted or joined),
@@ -277,7 +279,7 @@ async function publish(config: Config, room: Room, session: Session, isClosing: 
 }
 
 /** What only a screen (or the process showing it) can do for the core. */
-export type CoreHooks = Pick<SessionOptions, 'copy' | 'desktopNotify' | 'deviceNotify' | 'zoom' | 'raise' | 'open' | 'openPage' | 'drawPreview' | 'shutdown'>;
+export type CoreHooks = Pick<SessionOptions, 'copy' | 'desktopNotify' | 'deviceNotify' | 'adminsNotify' | 'zoom' | 'raise' | 'open' | 'openPage' | 'drawPreview' | 'shutdown'>;
 
 export interface Core {
   readonly config: Config;
@@ -301,8 +303,6 @@ export async function buildCore(input: Config, hooks: CoreHooks, opts: { readonl
   let config = input;
   const demo = config.mode === 'demo' ? createDemoFolders() : undefined;
   if (demo) config = { ...config, tunnel: 'none', policyChosen: true, shares: [{ name: 'landing', root: demo.mine, writable: true }] };
-  // The Mac app's first launch: fetch Claude Code now, so it's usually there before the first message (BLG-384).
-  if (!demo && config.agent && !belugaEnv('CLAUDE_PATH')) void claudeCodeReady().catch(() => {});
   // Your own key, kept between runs: friends recognize you, and the trust they gave you comes back.
   // Rooms sign as your account on every computer of yours (BLG-846: its copy of the account's key, never a key of its own);
   // a sign-in or a copy's choice swaps identity.json while Beluga runs: the parts that follow it read `you`.
@@ -319,6 +319,16 @@ export async function buildCore(input: Config, hooks: CoreHooks, opts: { readonl
   const store = new Store(initialState(room.room, config.policy, { ...prefsFrom(saved), theme: config.theme, mouse: config.mouse, tunnel: config.tunnel, selfApproval: config.selfApproval }));
   if (room.invite) store.dispatch({ type: 'invite', invite: room.invite });
   store.dispatch({ type: 'needs_dismissed', ids: loadDismissedNeeds() });
+  // Claude Code: yours from PATH when Settings › Advanced says so and it checks out (#891), else the
+  // managed one, fetched now so it's usually there before the first message (BLG-384).
+  let saidFromPath: ((text: string) => void) | undefined;
+  if (!demo && config.agent && !belugaEnv('CLAUDE_PATH')) {
+    const fromPath = followClaudeFromPath(() => store.getState().prefs.claudeFromPath, {
+      works: (bin) => claudeCodeWorks(bin),
+      said: (outcome) => ('why' in outcome ? (console.warn(`claude code from PATH: ${outcome.why}`), saidFromPath?.(outcome.why)) : console.warn(`claude code from PATH: ${outcome.bin}`)),
+    });
+    store.subscribe(() => fromPath.changed());
+  }
 
   const client = new PeerClient({
     url: room.url,
@@ -417,7 +427,7 @@ export async function buildCore(input: Config, hooks: CoreHooks, opts: { readonl
     ...(demo ? {} : { commandTimesFile: path.join(belugaHome(), 'command-times.json') }),
     // The demo keeps its synced folders to itself (its folders are made fresh each run).
     ...(demo ? { filesHome: demo.home } : { syncDir: path.join(belugaHome(), 'sync') }),
-    ...(readsClaude ? { findConversation, otherTools } : {}),
+    ...(readsClaude ? { findConversation, otherTools: otherToolsFor(Boolean(demo)) } : {}),
     ...(roomControl ? { room: roomControl } : {}),
   });
 
@@ -450,11 +460,21 @@ export async function buildCore(input: Config, hooks: CoreHooks, opts: { readonl
   let stopThreads = (): void => undefined;
   let stopCompanion = async (): Promise<void> => undefined;
   let stopExternal = async (): Promise<void> => undefined;
+  // Claude Code from PATH that didn't check out: the screen that turned it on hears why.
+  saidFromPath = (text) => session.toast(text, 'warn');
   let stopAwake = (): void => undefined;
   const start = (): void => {
     session.start();
     // The computer doesn't sleep while an agent works, unless Settings says so (core/awake-while-working.ts); never in the demo.
     if (!demo) stopAwake = keepAwakeWhileWorking(store);
+    // The demo's factory (BLG-1521): in none until factory.join with the code Theo sent.
+    if (demo) {
+      const workspaces = () => store.getState().projects.flatMap((p) => p.workspaces);
+      const host = demoFactoryHost(Date.now, (name) => workspaces().find((w) => w.name === name)?.id, (factories) => store.dispatch({ type: 'factories', factories }));
+      attachFactoryHost(session, host);
+      // Work started with a Runs With joins the demo factory's queue (BLG-1544).
+      attachFactoryExtension(session, { handles: () => false, call: () => undefined, view: (v) => v, keepRunsWith: (key, runsWith) => host.started(key, runsWith, workspaces().find((w) => w.id === key)?.name ?? '') }, 'demo-queue');
+    }
     // Signed out (BLG-1345): the switch exists but starts off; signing in turns it on.
     const startNetwork = (): void => {
       // Every computer of yours runs it with the account's key (BLG-1486); an older Beluga of yours that still holds the lease keeps the account's old address.

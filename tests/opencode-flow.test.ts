@@ -245,6 +245,13 @@ describe('a run on OpenCode', () => {
     expect(fork.sessions[0]).not.toBe(first.sessions[0]);
   });
 
+  it('a conversation it can’t open again (a chat that moved) goes on as a handoff, once', async () => {
+    const oc = new ScriptedOpenCode();
+    await backend(oc).run(input('two', { place: place({ resume: 'gone-session', handoff: () => 'HANDOFF: so far' }) }));
+    const sent = oc.sent('session/prompt')[0]?.prompt as Array<{ text?: string }>;
+    expect(sent[0]?.text?.startsWith('HANDOFF: so far')).toBe(true);
+  });
+
   it('sends OpenCode’s own commands as they are, and expands a Claude Code custom command for it', async () => {
     const home = mkdtempSync(path.join(os.tmpdir(), 'beluga-home-'));
     const commands = path.join(home, 'commands');

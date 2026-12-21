@@ -38,6 +38,26 @@ export async function openGroupChat(page: Page): Promise<void> {
   await page.getByRole('navigation', { name: 'Sidebar' }).locator('[data-room-chat]').click();
 }
 
+/**
+ * A worktree with no chat (the New Worktree page): from the project's ••• menu in the sidebar. Only
+ * chats are started from a project's row; a chat's agent gets its worktrees itself.
+ */
+export async function newWorktreeNoChat(page: Page, project: string): Promise<void> {
+  await showChats(page);
+  const sidebar = page.getByRole('navigation', { name: 'Sidebar' });
+  // The sidebar may draw again meanwhile (a new row arriving), which closes the menu: open it again.
+  await expect(async () => {
+    if (!(await page.getByRole('menuitem', { name: /New worktree \(no chat\)/ }).isVisible())) {
+      // The project's own row (one with worktrees folds open; a chat that works in it wears its name as a chip too).
+      const rows = sidebar.getByRole('button', { name: project, exact: true });
+      const folding = rows.and(page.locator('[aria-expanded]'));
+      await ((await folding.count()) ? folding : rows).first().hover();
+      await sidebar.getByRole('button', { name: `More for ${project}`, exact: true }).first().click();
+    }
+    await page.getByRole('menuitem', { name: /New worktree \(no chat\)/ }).click({ timeout: 3000 });
+  }).toPass({ timeout: 30_000 });
+}
+
 /** A person's row in the sidebar: "bob", or "bob Add bob as a friend" while you aren't friends yet. */
 export const personRow = (page: Page, name: string): Locator =>
   page.getByRole('navigation', { name: 'Sidebar' }).getByRole('button', { name: new RegExp(`^${name}(?: Add ${name} as a friend)?$`) });

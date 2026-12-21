@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { API, type Method } from '../ipc/api.js';
+import { FactoryView, QueueItem } from '../shared/factory.js';
 import { ChatMessageView, DataListView, DocumentView, FilePageView, FolderView, FoundView, MergeCheckView, MergeView, SignedLinkView, SubAgentDetailView, TerminalView, TerminalsView, TranscriptView, TurnView, VoiceMacView } from './protocol.js';
 
 /**
@@ -146,6 +147,17 @@ export const PhoneCalls = {
   'git.askClaude': entry('git.askClaude', z.string().optional()),
   'gateway.ask': entry('gateway.ask', done),
   'gateway.decide': entry('gateway.decide', done),
+  // Factories (BLG-1521): the phone reads them and answers what waits on you.
+  'factory.list': entry('factory.list', z.array(FactoryView)),
+  'factory.queue.list': entry('factory.queue.list', z.array(QueueItem)),
+  'factory.knock.answer': entry('factory.knock.answer', done),
+  'factory.requests.approve': entry('factory.requests.approve', done),
+  'factory.requests.decline': entry('factory.requests.decline', done),
+  // 1.74 (BLG-1543): Unattended on your own item there, and Take Over › Continue Here With… (moving it to a computer stays on the computer).
+  'factory.unattended.set': entry('factory.unattended.set', done),
+  'factory.takeOver': entry('factory.takeOver', done),
+  // BLG-1617: Continue Here on a Ready to pick up card (the move runs on your computer, in the background).
+  'factory.pickUp': entry('factory.pickUp', done),
   'gateway.answer': entry('gateway.answer', done),
   'gateway.image': entry('gateway.image', z.string()),
   'board.comment': entry('board.comment', done),
@@ -166,7 +178,7 @@ export const PhoneCalls = {
   'plans.resumeTask': entry('plans.resumeTask', z.string()),
   // Ask Claude again about a plan's merge conflict, from its Needs You card.
   'plans.retryConflicts': entry('plans.retryConflicts', done),
-  // 1.74 (B22-90): keep a side of a Plastic plan's final merge's binary files, from its Needs You card.
+  // 1.77 (B22-90): keep a side of a Plastic plan's final merge's binary files, from its Needs You card.
   'plans.mergeLocal': entry('plans.mergeLocal', done),
   'companion.older': entry('companion.older', OlderResult),
   'companion.ask': entry('companion.ask', AskResult),

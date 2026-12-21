@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { either, tool, toolSuite } from './tool-kit.js';
+import { type ToolDef, either, tool, toolSuite } from './tool-kit.js';
 import { z } from 'zod';
 import { DEFAULT_LABELS } from '../core/board/labels.js';
 import type { BoardTools } from './types.js';
@@ -216,4 +216,35 @@ export const CHECK_TOOLS: ReadonlySet<string> = new Set(['task_get', 'task_list'
 export function createBoardTools(board: BoardTools, opts: { readonly checkOnly?: boolean } = {}) {
   const defs = createBoardToolDefs(board);
   return toolSuite({ name: 'beluga_board', version: '0.1.0', tools: opts.checkOnly ? defs.filter((t) => CHECK_TOOLS.has(t.name)) : defs });
+}
+
+/**
+ * The board in a lean run on a local endpoint (agent/lean-run.ts, BLG-1628): the tools a member needs to
+ * pick up and work a task (read, claim, note, settle its criteria, prove, open one), each with a short
+ * description and only its everyday fields. A local model reads every token of every tool on each message.
+ */
+const LEAN_BOARD: Readonly<Record<string, { readonly description: string; readonly fields?: readonly string[] }>> = {
+  task_get: { description: 'A task in full: status, who it’s for, its brief and recent activity. No key: this conversation’s task.' },
+  task_list: { description: 'Tasks, one per line (key · status · priority · title). scope: open (default), mine, all.', fields: ['scope', 'query'] },
+  task_update: { description: 'Change a task: status, priority, title, or assign ("me" claims it). in_review only after task_brief_edit settled its acceptance criteria; done only when the user says it shipped.', fields: ['key', 'title', 'status', 'priority', 'assign'] },
+  task_brief_edit: { description: 'Write one section of a task’s brief (goal, context, acceptance, decisions, questions, handoff). acceptance: one "- [ ]" line each; "- [x]" ticks one; else add "— not done: why".', fields: ['key', 'section', 'content', 'mode'] },
+  task_note: { description: 'Leave a short note on a task: what you did, found or tried.', fields: ['key', 'text'] },
+  task_attach_proof: { description: 'Attach proof to a task: a screenshot or file (path), a page (url) or a result (body, kind text).', fields: ['key', 'kind', 'title', 'path', 'url', 'body'] },
+  task_create: { description: 'Create a task (a sub-task with parent) on this task’s board: a title, its goal in your own words, acceptance criteria as a "- [ ]" checklist.', fields: ['title', 'goal', 'acceptance', 'parent', 'priority'] },
+};
+
+/** The lean board's tool names, as the agent calls them. */
+export const LEAN_BOARD_TOOL_NAMES: readonly string[] = Object.keys(LEAN_BOARD).map((n) => `mcp__beluga_board__${n}`);
+
+const pick = (shape: z.ZodRawShape, fields: readonly string[] | undefined): z.ZodRawShape => (fields ? Object.fromEntries(Object.entries(shape).filter(([k]) => fields.includes(k))) : shape);
+
+export function createLeanBoardTools(board: BoardTools, opts: { readonly checkOnly?: boolean } = {}) {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- a suite mixes tools of every input shape
+  const all: ReadonlyArray<ToolDef<any>> = createBoardToolDefs(board);
+  const defs = all.flatMap((t) => {
+    const lean = LEAN_BOARD[t.name];
+    if (!lean || (opts.checkOnly && !CHECK_TOOLS.has(t.name))) return [];
+    return [{ ...t, description: lean.description, inputSchema: pick(t.inputSchema, lean.fields) }];
+  });
+  return toolSuite({ name: 'beluga_board', version: '0.1.0', tools: defs });
 }

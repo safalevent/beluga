@@ -22,7 +22,7 @@ const row = (id: string, label: string, separate?: boolean): AppMenuRow => (sepa
 
 const FILE: readonly AppMenuRow[] = [
   row('new-chat', 'New Chat'),
-  row('new-worktree', 'New Worktree…'),
+  row('new-worktree', 'New Worktree (No Chat)…'),
   row('add-project', 'Add Project…'),
   row('share-folder', 'Share a Folder…', true),
   row('invite', 'Invite…'),

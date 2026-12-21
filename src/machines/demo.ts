@@ -1,4 +1,5 @@
 import type { DomainState } from '../core/store.js';
+import type { FactoryItem, FactoryView } from '../shared/factory.js';
 import type { AppUpdateProgress } from './app-update.js';
 import type { MachineInfo } from './info.js';
 import type { MachineView } from './machines.js';
@@ -214,4 +215,75 @@ export function demoMachines(state: Pick<DomainState, 'projects'> & Partial<Pick
   if (!scene) return all;
   // The build-box went offline: what you send it waits here (machines/outbox.ts).
   return [...(scene.offline ? all.map((m) => (m.id === DEMO_BUILD_BOX ? { ...m, status: 'offline' as const, lastSeen: now - 2 * 60_000 } : m)) : all), demoPeer(now), scene.pcOlder ? pcUpdating(demoPc(now), now, scene.pcUpdateAt) : demoPc(now, pcWork(state))];
+}
+
+// ---- the demo's factory (BLG-1521): build-box as a factory a team works on together.
+
+/** The demo factory's id (its public key) and the invite that joins it. */
+export const DEMO_FACTORY_ID = `${DEMO_BUILD_BOX}${'0'.repeat(48)}`;
+export const DEMO_FACTORY_CODE = 'BUILDBOX2468';
+export const DEMO_FACTORY_LINK = `beluga://factory#${DEMO_FACTORY_ID}.demo-build-box-invite`;
+/** The demo factory's members: you (an admin), Theo (who set it up) and Mia. */
+export const DEMO_FACTORY_PEOPLE = { you: 'de30a1c0ffee1000', theo: 'de30a1c0ffee1001', mia: 'de30a1c0ffee1002', zoe: 'de30a1c0ffee1003' } as const;
+
+/**
+ * build-box as a factory you joined, as you see it (an admin, so its join requests show). Its chats and
+ * worktrees are the demo's own (build-box's pages are drawn from this demo), found by name with
+ * `workspaceOf`; without it (tests), stand-in ids.
+ */
+export function demoFactory(now = Date.now(), workspaceOf: (name: string) => string | undefined = () => undefined): FactoryView {
+  const { you, theo, mia, zoe } = DEMO_FACTORY_PEOPLE;
+  const open = (owner: string): FactoryItem['owned'] => ({ owner, access: 'open', letIn: [] });
+  const ws = (name: string, standIn: string): string => workspaceOf(name) ?? standIn;
+  const claimed = ws('add-auth', 'wt-fac70000-0002');
+  const items: FactoryItem[] = [
+    { item: { kind: 'chat', id: ws('How do deploys work?', 'factory-chat-kayra') }, title: 'How do deploys work?', project: 'bob-api', owned: open(you), running: false },
+    { item: { kind: 'worktree', id: ws('webhook-retries', 'wt-fac70000-0001') }, title: 'webhook-retries', project: 'bob-api', owned: open(theo), running: true },
+    { item: { kind: 'worktree', id: ws('new-hero', 'wt-fac70000-0004') }, title: 'new-hero', project: 'landing', owned: open(mia), running: false },
+    { item: { kind: 'worktree', id: claimed }, title: 'add-auth', project: 'bob-api', owned: { owner: theo, access: 'claimed', letIn: [] }, running: true },
+    { item: { kind: 'worktree', id: 'wt-fac70000-0003' }, title: 'pricing-experiment', project: 'landing', owned: { owner: mia, access: 'private', letIn: [you] }, running: false },
+    {
+      item: { kind: 'plan', id: 'factory-plan-launch' },
+      title: 'Card checkout for launch',
+      project: 'bob-api',
+      owned: open(theo),
+      running: true,
+      tasks: [
+        { key: 'BLG-901', title: 'Stripe webhooks retry with backoff', claimedBy: theo },
+        { key: 'BLG-902', title: 'Receipt emails after checkout' },
+      ],
+    },
+    { item: { kind: 'sentinel', id: 'factory-sentinel-nightly' }, title: 'Nightly build and tests', project: 'bob-api', owned: open(you), running: false },
+  ];
+  const mine = { kind: 'mine', agent: 'claude' } as const;
+  return {
+    id: DEMO_FACTORY_ID,
+    name: 'build-box',
+    kind: 'Ubuntu 24.04',
+    icon: 'server',
+    online: true,
+    version: '0.6.2',
+    you: { peerId: you, role: 'admin', signIns: ['claude'] },
+    members: [
+      { peerId: you, name: 'Ada', role: 'admin', online: true, running: 0, queued: 1 },
+      { peerId: theo, name: 'Theo', role: 'admin', online: true, running: 2, queued: 1 },
+      { peerId: mia, name: 'Mia', role: 'member', online: false, running: 0, queued: 1 },
+    ],
+    items,
+    requests: [{ peerId: zoe, name: 'Zoe', at: now - 20 * 60_000 }],
+    knocks: [{ item: { kind: 'worktree', id: claimed }, from: mia, at: now - 5 * 60_000 }],
+    runners: [
+      { id: 'runner-claude', kind: 'subscription', agent: 'claude', label: 'build-box’s Claude Max', signedIn: true, account: 'o•••@example.com' },
+      { id: 'runner-qwen', kind: 'local', endpoint: 'http://127.0.0.1:11434', model: 'qwen3-coder:30b', label: 'Qwen3 Coder on build-box' },
+    ],
+    queue: [
+      { id: 'q-1', what: 'Stripe webhooks retry with backoff', owner: theo, runsWith: { kind: 'factory', id: 'runner-claude' }, state: 'running', position: 0, at: now - 40 * 60_000 },
+      { id: 'q-2', what: 'npm test in add-auth', owner: theo, runsWith: mine, state: 'queued', position: 1, at: now - 12 * 60_000 },
+      { id: 'q-3', what: 'Nightly build and tests', owner: you, runsWith: { kind: 'local', endpoint: 'http://127.0.0.1:11434', model: 'qwen3-coder:30b' }, state: 'queued', position: 2, at: now - 8 * 60_000 },
+      { id: 'q-4', what: 'new-hero preview build', owner: mia, runsWith: { kind: 'mine', agent: 'codex' }, state: 'queued', position: 3, at: now - 3 * 60_000 },
+    ],
+    limits: { running: 4, perMember: 2 },
+    load: wave(now, 0.46, 0.71, 60_000, 0.5),
+    slack: { connected: false },
+  };
 }

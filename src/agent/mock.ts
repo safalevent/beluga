@@ -1073,6 +1073,11 @@ export function createMockBackend(bridge: RoomBridge, pace = 1): AgentBackend {
       await sleep(700 * pace, req.signal ?? new AbortController().signal);
       return JSON.stringify({ approve: true, allow: true, answers: {}, why: 'It keeps to the goal you set and is what your agent recommended.' });
     },
+    slackSummary: async (content) => {
+      await new Promise((r) => setTimeout(r, 400 * pace));
+      const latest = content.split('\n\n').filter((part) => part.startsWith('Claude: ')).at(-1);
+      return latest ? latest.replace(/^Claude: /, '').slice(0, 400) : undefined;
+    },
     titleChat: async (content) => {
       await new Promise((r) => setTimeout(r, 400 * pace));
       const latest = content.split('\n\n').filter((part) => part.startsWith('User: ')).at(-1);
@@ -1145,15 +1150,16 @@ export function createMockBackend(bridge: RoomBridge, pace = 1): AgentBackend {
     // The demo's agent orchestrating tasks: "start tasks in landing: Set up button; Windows buttons" opens and starts each (task_start).
     const tasks = /^start tasks(?: in ([\w-]+))?: (.+)$/im.exec(input.prompt);
     if (tasks && input.board) return mockStartTasks(input, input.board, tasks[2]!, pace, tasks[1]);
-    // A main folder is questions only: a change request goes to a thread, or without the thread tools to a new worktree, as real Claude is told to.
-    if (input.place?.askOnly && !input.place.askOnly.stays && input.threadTools && WANTS_CHANGE.test(input.prompt)) return mockStartThreads(input, input.threadTools, `${input.prompt.trim().split('\n')[0]!.slice(0, 40).replace(/[=;:]/g, ' ')}=claude:${input.prompt.trim().replace(/;/g, ',')}`, pace);
-    if (input.place?.askOnly && WANTS_CHANGE.test(input.prompt)) {
+    // A main folder, or a chat with no project, changes no project: the chat moves itself into a worktree first, as real Claude is told to.
+    // A chat already working in a worktree (autoEdit) makes the change there.
+    if ((input.place?.askOnly || (input.place?.movesFor && !input.place.autoEdit)) && WANTS_CHANGE.test(input.prompt)) {
       if (!input.continueInWorktree) return "This is the project's main folder, which is read-only. Ask the owner to continue in a new worktree.";
       await sleep(300 * pace, input.signal);
-      input.onEvent('tool', 'continue_in_worktree');
-      const told = await input.continueInWorktree(input.prompt.trim());
-      // As real Claude reads the tool's answer: you may have picked a thread on the offer (core/thread-offer.ts).
-      return told.startsWith('The user chose a thread') ? 'Started a thread for this. It works in a new worktree and reports back here.' : 'Moving this to a new worktree; I’ll continue there.';
+      input.onEvent('tool', 'work_in_project');
+      // A chat with no project names the project when the request does ("… in landing").
+      const project = input.place.movesFor?.map((root) => root.split(/[\\/]/).at(-1)!).find((name) => new RegExp(`\\b${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(input.prompt));
+      const told = await input.continueInWorktree(input.prompt.trim(), project ? { project } : {});
+      return /^(The user chose not|There is no|Couldn)/.test(told) ? 'I’ll leave the files as they are for now.' : 'Getting a worktree for this; I’ll go on there.';
     }
     // A child told to keep working (a run with thread tools): it works until someone stops it.
     if (input.threadTools && /\bkeep working$/i.test(input.prompt.trim())) await sleep(3_600_000, input.signal);

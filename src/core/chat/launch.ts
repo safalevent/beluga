@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { agentLabel } from '../../shared/agent-label.js';
 import type { AgentRef } from '../../protocol.js';
@@ -57,6 +58,14 @@ export interface ChatHost {
 export function startChat(opts: { mesh: Mesh; store: Store; session?: Session; dir: string; loadMain?: () => string | undefined; clearMain?: () => void }): Chat {
   const { mesh, store, session } = opts;
   const files = new ChatFiles({ mesh, dir: path.join(opts.dir, 'chat-files'), onState: (patch) => store.dispatch({ type: 'net_files', files: patch }) });
+  // A message that goes to a mailbox carries its files in sealed pieces, and one that comes from one leaves them here (BLG-1565).
+  mesh.setMailFiles({
+    read: async (sha) => {
+      const where = files.store.pathOf(sha);
+      return where ? readFile(where) : undefined;
+    },
+    keep: (_from, sha, bytes) => void files.store.addData(`file-${sha.slice(0, 12)}`, bytes).catch(() => undefined),
+  });
   const nameOf = (peerId: string): string => (peerId === mesh.peerId ? (mesh.summary().self?.name ?? 'you') : mesh.nameFor(peerId));
   const claude = new ChatClaude({
     mesh,

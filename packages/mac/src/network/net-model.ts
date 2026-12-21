@@ -1,5 +1,5 @@
 import { shortVersion } from '../../../../src/net/mesh/features.js';
-import type { FriendOfferView, FriendView, GroupView, InvitationView, MemberView, MessageView, NetworkState, PersonView, Presence, PresenceState } from '../../../../src/net/mesh/views.js';
+import type { FriendOfferView, FriendView, GroupView, InvitationView, MemberView, MessageView, NetReach, NetworkSelf, NetworkState, PersonView, Presence, PresenceState } from '../../../../src/net/mesh/views.js';
 
 /**
  * What the Mac app's friends, groups and status screens say and decide, as plain functions
@@ -59,6 +59,18 @@ export function belugaLine(p: Pick<PersonView, 'beluga' | 'update'>): string {
   if (p.update === 'them') return `${version ?? 'An older version'} · they need to update to reach you`;
   if (p.update === 'you') return `${version ?? 'A newer version'} · update yours to reach them`;
   return version && version !== 'unknown' ? version : 'An older version (it doesn’t say)';
+}
+
+/** This Mac can't reach anyone now (BLG-1594), in words: it shows in place of your status. */
+export const REACH_LINE: Record<NetReach, string> = { reconnecting: 'Reconnecting…', unreachable: 'Not connected · retrying' };
+
+/**
+ * What your sidebar shows for you: your status, or, while this Mac reaches nobody (after a wake or a
+ * network change), that it's reconnecting, so it never reads Online while friends can't reach you.
+ */
+export function selfShown(self: Pick<NetworkSelf, 'presence' | 'reach'>, now = Date.now()): { readonly state: PresenceState; readonly line: string } {
+  if (self.reach) return { state: self.reach === 'reconnecting' ? 'away' : 'offline', line: REACH_LINE[self.reach] };
+  return { state: self.presence.state, line: selfLine(self.presence, now) };
 }
 
 /** Your status in words, as your sidebar and the menu bar say it ("Do Not Disturb until 3:30 PM"). */

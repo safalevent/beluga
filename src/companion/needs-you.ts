@@ -7,10 +7,11 @@ import { teamEnvDetail, teamEnvWords, teamOfferWords, teamShareDetail, teamShare
 import type { PendingQuestion } from '../core/collab-store.js';
 import type { TaskView as GwTask } from '../core/gateway/model.js';
 import { parseDecisionQid } from '../core/plans/decisions.js';
-import { type Plan, planMainMerge, planTitle, reviewState, tasksWithoutProject } from '../core/plans/model.js';
+import { type Plan, planMainMerge, planTitle, reviewState, stuckLine, tasksWithoutProject } from '../core/plans/model.js';
 import { firstLine, sentinelById } from '../core/sentinel/model.js';
 import { type PlanView as PlanProgress, planView } from '../core/plans/progress.js';
 import { type NeedsYou, Topic } from './protocol.js';
+import { factoryNeeds } from '../factory/needs.js';
 import { questionSteps } from './question-steps.js';
 import { plainLine, stripCode } from './strip.js';
 import { agentLabel } from '../shared/agent-label.js';
@@ -65,14 +66,14 @@ function approvalItem(state: DomainState, a: Approval): NeedsYou {
     kind: a.kind === 'chain' ? 'decision' : a.kind === 'request' ? 'request' : 'approval',
     title: clip(a.title, 500),
     // What saying yes means comes first, in plain words; then exactly what it would touch.
-    ...(a.detail || a.why ? { detail: clip([a.why, a.detail ? plainLine(a.detail, 64_000) : undefined, a.transfer && a.transfer.tier !== 'ask' ? 'Over 2 GB: confirm it on your Mac, where you type its size.' : undefined].filter(Boolean).join('\n'), 64_000) } : {}),
+    ...(a.detail || a.why ? { detail: clip([a.why, a.detail ? plainLine(a.detail, 64_000) : undefined, a.transfer && a.transfer.tier !== 'ask' ? 'Over 2 GB: confirm it on your computer, where you type its size.' : undefined].filter(Boolean).join('\n'), 64_000) } : {}),
     from,
     ...(topic ? { topic } : {}),
     ...(a.askedAt !== undefined ? { askedAt: a.askedAt } : {}),
     ...(a.timeoutMs !== undefined ? { timeoutMs: a.timeoutMs } : {}),
     actions: a.transfer ? transferActions(a, a.transfer) : [
-      { label: a.kind === 'chain' ? 'Continue' : a.once ? 'Allow once' : 'Approve', tone: 'main', method: 'host.answerApproval', args: ['yes', a.id] },
-      { label: a.kind === 'chain' ? 'Stop' : 'Decline', tone: 'danger', method: 'host.answerApproval', args: ['no', a.id] },
+      { label: a.words ? clip(a.words.yes, 40) : a.kind === 'chain' ? 'Continue' : a.once ? 'Allow once' : 'Approve', tone: 'main', method: 'host.answerApproval', args: ['yes', a.id] },
+      { label: a.words ? clip(a.words.no, 40) : a.kind === 'chain' ? 'Stop' : 'Decline', tone: a.words ? 'plain' : 'danger', method: 'host.answerApproval', args: ['no', a.id] },
       // The Mac's Always (B2-137), in the phone's words; a .env card keeps its Always for the project on the Mac.
       ...alwaysChoices({ ...a, ...(a.project ? { project: clip(a.project, 60) } : {}) })
         .filter((c) => a.kind !== 'secret' || c.answer === 'always')
@@ -221,11 +222,12 @@ function stuckItems(plan: Plan, progress: PlanProgress, at: Pick<NeedsYou, 'topi
     .map(([unitId, r]): NeedsYou => ({
       id: `plan:${plan.id}:rescue:${unitId}`,
       kind: 'stuck',
-      title: clip(`Stuck${titles.has(unitId) ? ` on “${titles.get(unitId)}”` : ''}`, 500),
-      detail: clip(r.tried.length ? `Beluga tried: ${r.tried.join('; ')}` : 'Beluga couldn’t move it on by itself', 64_000),
+      title: clip(stuckLine({ body: progress.body, rescue: { [unitId]: r } })?.text ?? 'Stuck', 500),
+      detail: clip(`${r.tried.length ? `Beluga tried: ${r.tried.join('; ')}` : 'Beluga couldn’t move it on by itself'}. ${stuckLine({ body: progress.body, rescue: { [unitId]: r } })?.todo ?? ''}`.trim(), 64_000),
       ...at,
       askedAt: r.at,
-      actions: [],
+      // Nobody checks it: Check Again is the way on, from the phone too.
+      actions: r.kind === 'checking' && titles.has(unitId) ? [{ label: 'Check Again', tone: 'main', method: 'plans.recheck', args: [plan.id, unitId] }] : [],
     }));
   // A merge conflict Claude couldn't fix (a milestone into the plan's branch, or main into it for its PR): ask it again.
   const merging = Object.entries(plan.merging ?? {}).filter(([, m]) => m.conflict?.stuck);
@@ -288,7 +290,7 @@ function gateItems(plan: Plan, progress: PlanProgress, title: string, at: Pick<N
         id: `plan:${plan.id}:projects:${plan.draftRev}`,
         kind: 'decision',
         title: clip(`${unplaced.length === 1 ? 'A task' : `${unplaced.length} tasks`} of “${title}” ${unplaced.length === 1 ? 'has' : 'have'} no project to run in`, 500),
-        detail: clip(`${unplaced.map((t) => `- ${plainLine(t.title, 200)}`).join('\n')}\nPick a project for ${unplaced.length === 1 ? 'it' : 'each'} on your Mac, or tell the plan’s agent where ${unplaced.length === 1 ? 'it goes' : 'they go'}. Then you can approve the plan.`, 64_000),
+        detail: clip(`${unplaced.map((t) => `- ${plainLine(t.title, 200)}`).join('\n')}\nPick a project for ${unplaced.length === 1 ? 'it' : 'each'} on your computer, or tell the plan’s agent where ${unplaced.length === 1 ? 'it goes' : 'they go'}. Then you can approve the plan.`, 64_000),
         ...at,
         askedAt: plan.updatedAt,
         actions: [{ label: 'Discard', tone: 'danger', method: 'plans.discard', args: [plan.id] }],
@@ -736,6 +738,7 @@ export function waitingNeeds(state: DomainState): NeedsYou[] {
     ...sentinelItems(state),
     ...dialogueItems(state),
     ...mainStuckItems(state),
+    ...factoryNeeds(state.factories),
   ];
 }
 

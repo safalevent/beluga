@@ -3,7 +3,7 @@ import { THREAD_LIMITS_WHERE, THREAD_LIMIT_ROWS, type ThreadEnd, type ThreadLimi
 import { THIS_COMPUTER } from '../../shared/assistant.js';
 import { questionAt } from '../../shared/question-group.js';
 import { foldedIn } from '../../shared/claude-notices.js';
-import { type DomainState, type LogItem, busyChannels } from '../store.js';
+import { type DomainState, type LogItem, busyChannels, isRunning } from '../store.js';
 
 /** The rules of one thread tree: pure, no I/O (core/threads/service.ts acts on them). */
 
@@ -56,6 +56,39 @@ export function deriveThreadState(thread: ThreadRecord, live?: ThreadLive): Thre
   if (thread.limit) return 'waiting_limit';
   if (thread.outcome) return thread.outcome.state;
   return thread.stopped ? 'stopped' : 'queued';
+}
+
+/** How a request's card in a thread's chat ended. */
+export interface RequestEnd {
+  readonly at: number;
+  readonly status: string;
+  readonly text: string;
+}
+
+/** The end of request `id`'s card in `channel`: undefined while it runs or waits, or when it has no card yet (on its way). */
+export function requestEnd(log: readonly LogItem[], channel: string, id: string): RequestEnd | undefined {
+  const card = log.find((l) => l.type === 'agent' && l.requestId === id && l.channel === channel);
+  if (card?.type !== 'agent' || isRunning(card.status)) return undefined;
+  return { at: card.endTs ?? card.ts, status: card.status, text: card.text };
+}
+
+export const STALE_SUMMARY = 'This turn ended, but Beluga did not get its answer. Use thread_message to continue it.';
+
+/**
+ * A thread owes turns that nothing runs or carries any more: they settle now, so the record says what
+ * the daemon and the screens show. A turn whose card ended by the recorded outcome is covered by it
+ * (a message read mid-turn, a final event settled already). Otherwise the newest end is the outcome,
+ * and a request with no card at all was lost: interrupted. Either way the parent hears it.
+ */
+export function settleStale(thread: ThreadRecord, endOf: (id: string) => RequestEnd | undefined, now: number): ThreadRecord {
+  const last = thread.outcome?.at ?? -Infinity;
+  const ends = thread.owed.map(endOf);
+  const uncovered = ends.filter((e) => !e || e.at > last);
+  if (!uncovered.length) return { ...thread, owed: [] };
+  const known = uncovered.every((e): e is RequestEnd => e !== undefined) ? uncovered.reduce((a, b) => (b.at > a.at ? b : a)) : undefined;
+  const end = known ? threadEndOf(known.status, known.text) : undefined;
+  const delivered = Boolean(thread.stopped);
+  return { ...thread, owed: [], outcome: end && known ? { state: end.state, summary: end.summary, at: known.at, delivered } : { state: 'interrupted', summary: STALE_SUMMARY, at: now, delivered } };
 }
 
 export function childrenOf(nodes: readonly ThreadNode[], channel: string): ThreadNode[] {

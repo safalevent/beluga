@@ -22,7 +22,7 @@ import { color } from '../../lib/theme';
 const KIND: Record<StartKind, { Icon: typeof GitBranch; tone: Tone; title: string; doing: (w: ComputerWords) => string }> = {
   worktree: { Icon: GitBranch, tone: 'mint', title: 'New worktree', doing: (w) => `Making the worktree on ${w.your}` },
   plan: { Icon: Workflow, tone: 'butter', title: 'Advanced plan', doing: (w) => `${w.Your} is setting up the plan` },
-  question: { Icon: MessageCircleQuestion, tone: 'sky', title: 'Question', doing: (w) => `Opening the conversation on ${w.your}` },
+  question: { Icon: MessageCircleQuestion, tone: 'sky', title: 'Chat', doing: (w) => `Opening the chat on ${w.your}` },
   friend: { Icon: Sparkles, tone: 'lavender', title: 'Ask a friend', doing: () => 'Sending it to their agent' },
 };
 

@@ -4,6 +4,8 @@
  * side from a file new on the other. Pure: no files are touched here.
  */
 
+import { THIS_COMPUTER, upFirst } from '../../shared/assistant.js';
+
 /** A file or folder as one side has it. */
 export interface Stat {
   readonly dir: boolean;
@@ -140,7 +142,7 @@ export function conflictName(p: string, who: string, at: Date, computer?: string
   const pad = (n: number): string => String(n).padStart(2, '0');
   const stamp = `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())} ${pad(at.getHours())}.${pad(at.getMinutes())}`;
   const clean = (s: string): string => s.replace(/[\\/:*?"<>|]/g, '').slice(0, 40);
-  const owner = clean(who) || 'This Mac';
+  const owner = clean(who) || upFirst(THIS_COMPUTER);
   const on = computer && clean(computer) ? ` on ${clean(computer)}` : '';
   return `${dir}${stem} (${owner}'s conflict${on} ${stamp})${ext}`;
 }

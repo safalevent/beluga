@@ -2,7 +2,7 @@ import type { LinkTarget } from './links.js';
 import { type AppState, type LogItem, type ReviewState, type SharedTab, type WorkspaceTab, newShares } from '../core/store.js';
 import type { TrustLevel } from '../core/settings.js';
 import { branchState, notOnPr, notOnPrLabel } from '../core/branch-state.js';
-import { extraWhy, startsFrom } from '../shared/copy-choice.js';
+import { extraWhy } from '../shared/copy-choice.js';
 import { describePr } from '../shared/format.js';
 import { COMPUTER, type ComputerKind, FILE_MANAGER } from '../shared/assistant.js';
 import { formatBytes } from '../shared/format.js';
@@ -30,6 +30,7 @@ export interface Zone {
 export type WorkspaceAction =
   | 'merge'
   | 'fork'
+  | 'move_project'
   | 'commit'
   | 'finder'
   | 'archive'
@@ -192,6 +193,24 @@ function activity(last: LogItem, run: Extract<LogItem, { type: 'agent' }> | unde
   };
 }
 
+/** The chat a worktree works for (core: chat.worktrees / worktree.chat), while that chat is there. */
+export function ownerChatOf(projects: readonly Project[], ws: Pick<Workspace, 'chat'>): Workspace | undefined {
+  const chat = ws.chat ? findWorkspace(projects, ws.chat) : undefined;
+  return chat && !chat.archived && chat.kind === 'chat' ? chat : undefined;
+}
+
+/** A chat's worktrees that are still there, its working folder (primary) first. */
+export function chatWorktreesOf(projects: readonly Project[], chat: Pick<Workspace, 'id' | 'worktrees'>): Workspace[] {
+  return (chat.worktrees ?? []).map((id) => findWorkspace(projects, id)).filter((w): w is Workspace => Boolean(w && !w.archived && w.chat === chat.id));
+}
+
+/** The projects a chat works in (one per project, in the order its worktrees came), for its chips. */
+export function chatProjectsOf(projects: readonly Project[], chat: Pick<Workspace, 'id' | 'worktrees'>): Array<{ readonly id: string; readonly name: string }> {
+  const seen = new Map<string, string>();
+  for (const w of chatWorktreesOf(projects, chat)) if (!seen.has(w.projectId)) seen.set(w.projectId, projects.find((p) => p.id === w.projectId)?.name ?? w.projectId);
+  return [...seen].map(([id, name]) => ({ id, name }));
+}
+
 export function findWorkspace(projects: readonly Project[], id: string): Workspace | undefined {
   for (const p of projects) {
     const ws = p.workspaces.find((w) => w.id === id);
@@ -351,9 +370,9 @@ export function projectsModel(state: AppState, toggled: ReadonlySet<string>, fra
         ...(busy ? [{ text: ` ${SPINNER[frame % SPINNER.length]}`, color: theme.claude }] : worktrees && !open ? [{ text: ` ${worktrees}`, color: theme.muted }] : []),
       ],
       [
-        { label: `+${BRANCH}`, color: theme.info, action: { type: 'new_worktree', projectId: p.id }, hint: `New worktree in ${p.name} ${startsFrom(p)}` },
-        { label: '+◇', color: theme.claude, action: { type: 'new_chat', projectId: p.id }, hint: `New agent chat in ${p.name}'s main folder` },
-        { label: '⋯', color: theme.muted, action: { type: 'project_menu', id: p.id }, hint: `More for ${p.name}: groups, hide, ${FILE_MANAGER}` },
+        // A chat is how work starts: its agent gets a worktree itself. A worktree with no chat is in ⋯.
+        { label: '+◇', color: theme.claude, action: { type: 'new_chat', projectId: p.id }, hint: `New agent chat in ${p.name}: it gets a worktree when it changes files` },
+        { label: '⋯', color: theme.muted, action: { type: 'project_menu', id: p.id }, hint: `More for ${p.name}: a worktree with no chat, groups, hide, ${FILE_MANAGER}` },
       ],
       { type: 'toggle_project', id: p.id },
       open ? `Collapse ${p.name}` : `Expand ${p.name}`,
@@ -538,7 +557,7 @@ export function overviewModel(state: AppState, frame: number, width: number, now
   ]);
   if (!all.length) {
     lines.push([]);
-    lines.push(plain(`Nothing in progress. Use +${BRANCH} on a project to start a worktree, or + new under CHATS.`, { color: theme.muted }));
+    lines.push(plain(`Nothing in progress. Use +◇ on a project to start a chat (it gets a worktree when it changes files), or + new under CHATS.`, { color: theme.muted }));
     return { lines, zones };
   }
   const nameW = Math.min(Math.max(...all.map((w) => w.name.length)) + 2, 30, Math.floor(width * 0.4));
@@ -661,6 +680,8 @@ export function workspaceButtons(state: AppState, ws: Workspace): WorkspaceButto
           : []),
         ...(state.context[`ws:${ws.id}`] ? ([noCompact ? { label: 'Compact', action: 'compact', hint: noCompact, disabled: true } : { label: 'Compact', action: 'compact', hint: 'Shrink the conversation so your agent has room to keep going' }] as WorkspaceButton[]) : []),
         ...(ws.kind !== 'chat' && !ws.askOnly ? ([{ label: 'Fork', action: 'fork', hint: fallbackFor(runtime, 'fork') ?? 'Copy this workspace and its conversation into a new worktree' }] as WorkspaceButton[]) : []),
+        // A chat gets worktrees itself when it needs to change a project; this is the way to give it one yourself.
+        ...(ws.kind === 'chat' && !ws.thread ? ([{ label: 'Work in a Project', action: 'move_project', hint: 'Give this chat a new worktree of a project; it keeps the conversation' }] as WorkspaceButton[]) : []),
         { label: FILE_MANAGER, action: 'finder', hint: `Open this folder in ${FILE_MANAGER}` },
         ...(ws.kind !== 'main' ? ([{ label: 'Archive', action: 'archive', hint: 'Put it away; keeps the branch and conversation' }] as WorkspaceButton[]) : []),
         sharedButton(state, ws.id),

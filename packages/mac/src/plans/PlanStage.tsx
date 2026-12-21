@@ -1,5 +1,6 @@
 import { shortBranch } from '@beluga/shared/branch-label.js';
 import { planTarget } from '@beluga/shared/plan-done.js';
+import { useRunAllOnItem } from './MilestoneRunsOn.js';
 import { type ReactElement, Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { AUTONOMIES, AUTONOMY_INFO, type Autonomy, FULL_AUTOPILOT_INFO, type Plan, type PlanRole, TESTS_AT, TESTS_AT_INFO, filedUnder, planMainMerge, planPlaces, planProjects, planPrs, planSubscriptionProject, reviewState, shownBody, startsByItself } from '@beluga/core/plans/model.js';
 import { type PlanView, tidyOffer } from '@beluga/core/plans/progress.js';
@@ -391,6 +392,11 @@ function Stage({ view, prefs, picked, setPicked, readOnly, back, chat, decide, t
   const teamItems = usePlanTeamItems(plan.id, planPlaces(plan));
   // Move To ▸ another computer of yours (BLG-806): Pause and Move To while something runs in it.
   const moveTo = useMoveTo(plan, view, step);
+  // Every milestone not started yet built there (BLG-1559); the plan stays here.
+  const runAllOn = useRunAllOnItem(plan, (where) => {
+    const ids = (plan.draft ?? plan.body)?.milestones.filter((m) => !plan.runs[m.id]?.agent && !plan.runs[m.id]?.away && !plan.runs[m.id]?.passedAt).map((m) => m.id) ?? [];
+    if (ids.length) void act(() => api.edit(plan.id, ids.map((id) => ({ op: 'update_milestone' as const, id, runsOn: where }))));
+  });
   // Who plans, builds and checks it (BLG-982), from the header's Agents: from now on; milestones at work keep theirs (the toast says so).
   const roleAgent = (role: PlanRole, agent: AgentRef | null): void =>
     void act(() => api.setRoleAgent(plan.id, role, agent)).then((said) => {
@@ -434,6 +440,7 @@ function Stage({ view, prefs, picked, setPicked, readOnly, back, chat, decide, t
     ...(plan.status === 'active' ? [taskChatsItem(plan.id, uiPrefs)] : []),
     ...teamItems,
     ...(moveTo ? [moveTo] : []),
+    ...(runAllOn && !readOnly ? [runAllOn] : []),
     { label: 'Copy as Markdown', separate: true, onSelect: () => void copyText(markdownOf(view)) },
     { label: 'Planning Style…', onSelect: () => openSheet({ kind: 'plan_style' }) },
     // How it runs and when its tests run, in one sheet (plans/PlanSettingsSheet.tsx).

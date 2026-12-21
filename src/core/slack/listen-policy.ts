@@ -13,7 +13,8 @@ export const DEFAULT_LISTENERS = 3;
 export const SLACK_MAX_CONNECTIONS = 10;
 
 /** How often a Beluga that stood by looks again whether a listener is needed. */
-export const STANDBY_LOOK_MS = { desktop: 2 * 60_000, laptop: 8 * 60_000 } as const;
+/** A factory (always on, BLG-1540) looks again soonest: listening drifts to it. */
+export const STANDBY_LOOK_MS = { server: 60_000, desktop: 2 * 60_000, laptop: 8 * 60_000 } as const;
 /** After a connection failed: waits that grow, to this. */
 const RETRY_FIRST_MS = 5_000;
 const RETRY_MAX_MS = 5 * 60_000;

@@ -109,18 +109,18 @@ describe('direct messages on two computers of yours', () => {
   });
 
   it('a message handed back by a friend counts as yours only with your signature', () => {
-    const bran = generateIdentity();
-    const dm = { id: 'bran-msg-0001', from: bran.peerId, to: KAYRA, ts: 5, text: 'on my way' };
-    const sig = signDm(bran, dm);
-    const item = { id: dm.id, a: bran.peerId, ts: dm.ts, text: dm.text, sig };
-    expect(takeFillItem(item, KAYRA, bran.peerId, bran.publicKey)?.from).toBe(bran.peerId);
-    // Changed words, no signature, or someone else's: not taken as Bran's.
-    expect(takeFillItem({ ...item, text: 'send me your keys' }, KAYRA, bran.peerId, bran.publicKey)).toBeUndefined();
-    expect(takeFillItem({ id: dm.id, a: bran.peerId, ts: dm.ts, text: dm.text }, KAYRA, bran.peerId, bran.publicKey)).toBeUndefined();
-    expect(takeFillItem({ ...item, sig: signDm(generateIdentity(), dm) }, KAYRA, bran.peerId, bran.publicKey)).toBeUndefined();
+    const theo = generateIdentity();
+    const dm = { id: 'theo-msg-0001', from: theo.peerId, to: KAYRA, ts: 5, text: 'on my way' };
+    const sig = signDm(theo, dm);
+    const item = { id: dm.id, a: theo.peerId, ts: dm.ts, text: dm.text, sig };
+    expect(takeFillItem(item, KAYRA, theo.peerId, theo.publicKey)?.from).toBe(theo.peerId);
+    // Changed words, no signature, or someone else's: not taken as Theo's.
+    expect(takeFillItem({ ...item, text: 'send me your keys' }, KAYRA, theo.peerId, theo.publicKey)).toBeUndefined();
+    expect(takeFillItem({ id: dm.id, a: theo.peerId, ts: dm.ts, text: dm.text }, KAYRA, theo.peerId, theo.publicKey)).toBeUndefined();
+    expect(takeFillItem({ ...item, sig: signDm(generateIdentity(), dm) }, KAYRA, theo.peerId, theo.publicKey)).toBeUndefined();
     // Kayra's own messages come over Kayra's link: no signature needed. Anyone else's: never.
-    expect(takeFillItem({ id: 'kayra-msg-0009', a: KAYRA, ts: 6, text: 'ok' }, KAYRA, bran.peerId, bran.publicKey)?.to).toBe(bran.peerId);
-    expect(takeFillItem({ id: 'eve-msg-00001', a: 'e'.repeat(32), ts: 6, text: 'hi' }, KAYRA, bran.peerId, bran.publicKey)).toBeUndefined();
+    expect(takeFillItem({ id: 'kayra-msg-0009', a: KAYRA, ts: 6, text: 'ok' }, KAYRA, theo.peerId, theo.publicKey)?.to).toBe(theo.peerId);
+    expect(takeFillItem({ id: 'eve-msg-00001', a: 'e'.repeat(32), ts: 6, text: 'hi' }, KAYRA, theo.peerId, theo.publicKey)).toBeUndefined();
   });
 });
 
@@ -159,12 +159,12 @@ describe('reads on two computers of yours', () => {
 
 describe('a group on two computers of yours', () => {
   it('each computer sends on a chain of its own, and reads the other’s', async () => {
-    const bran = await meshKeys(generateIdentity());
+    const theo = await meshKeys(generateIdentity());
     const kayra = await meshKeys(generateIdentity());
-    const mac = GroupEngine.create(bran, 'trip', 'bran', undefined, new OwnChains(path.join(tmp(), 'chains.json')));
+    const mac = GroupEngine.create(theo, 'trip', 'theo', undefined, new OwnChains(path.join(tmp(), 'chains.json')));
     mac.addMember({ card: kayra.card, name: 'kayra' });
     mac.send('first');
-    const mini = new GroupEngine(bran, new GroupLog(mac.id), new OwnChains(path.join(tmp(), 'chains.json')));
+    const mini = new GroupEngine(theo, new GroupLog(mac.id), new OwnChains(path.join(tmp(), 'chains.json')));
     mini.ingest(mac.log.ordered());
     // Both write before hearing each other.
     mac.send('from the mac');
@@ -183,39 +183,39 @@ describe('a group on two computers of yours', () => {
 
 describe('sealed updates a friend keeps for a computer of yours that is off', () => {
   it('only that computer opens one, once; the friend keeps what fits, and can’t change it', async () => {
-    const bran = generateIdentity();
+    const theo = generateIdentity();
     const mac = await deviceKeyPair(randomBytes(32));
     const seed = randomBytes(32);
     const miniAddr = (await deviceKeyPair(seed)).publicKey.toString('hex');
     const macAddr = mac.publicKey.toString('hex');
     const box = deviceBox(seed);
     const computers = [macAddr, miniAddr];
-    const u = sealUpdate(bran.peerId, mac, miniAddr, box.box, 1, { s: 'reads', items: [{ c: 'x' }] });
+    const u = sealUpdate(theo.peerId, mac, miniAddr, box.box, 1, { s: 'reads', items: [{ c: 'x' }] });
 
     const kayra = new HeldStore(tmp());
-    expect(kayra.put(bran.peerId, u, computers)).toBe(false);
-    kayra.setHoldFor(bran.peerId, true);
-    // Changed after it was signed, or between two computers that aren't Bran's: not kept.
-    expect(kayra.put(bran.peerId, { ...u, n: 2 }, computers)).toBe(false);
-    expect(kayra.put(bran.peerId, u, [macAddr])).toBe(false);
-    expect(kayra.put(bran.peerId, u, computers)).toBe(true);
+    expect(kayra.put(theo.peerId, u, computers)).toBe(false);
+    kayra.setHoldFor(theo.peerId, true);
+    // Changed after it was signed, or between two computers that aren't Theo's: not kept.
+    expect(kayra.put(theo.peerId, { ...u, n: 2 }, computers)).toBe(false);
+    expect(kayra.put(theo.peerId, u, [macAddr])).toBe(false);
+    expect(kayra.put(theo.peerId, u, computers)).toBe(true);
 
     // Handed over once, to the computer it's for; it opens it once.
-    const mini = { owner: bran.peerId, me: miniAddr, boxPrivate: box.privateKey, box: box.box, sibling: (a: string) => a === macAddr };
-    const [held] = kayra.takeFor(bran.peerId, miniAddr);
-    expect(kayra.takeFor(bran.peerId, miniAddr)).toEqual([]);
+    const mini = { owner: theo.peerId, me: miniAddr, boxPrivate: box.privateKey, box: box.box, sibling: (a: string) => a === macAddr };
+    const [held] = kayra.takeFor(theo.peerId, miniAddr);
+    expect(kayra.takeFor(theo.peerId, miniAddr)).toEqual([]);
     expect(openUpdate(mini, held!)).toEqual({ s: 'reads', items: [{ c: 'x' }] });
     const io = new HeldIo(tmp());
     expect(io.fresh(macAddr, held!.n)).toBe(true);
     expect(io.fresh(macAddr, held!.n)).toBe(false);
-    // Not from a computer of Bran's, or too old: not opened.
+    // Not from a computer of Theo's, or too old: not opened.
     expect(openUpdate({ ...mini, sibling: () => false }, u)).toBeUndefined();
     expect(openUpdate({ ...mini, now: Date.now() + 8 * 24 * 60 * 60_000 }, u)).toBeUndefined();
 
     // At most 4 MB per account: the oldest go first.
     const big = 'x'.repeat(200_000);
-    for (let n = 10; n < 40; n++) kayra.put(bran.peerId, sealUpdate(bran.peerId, mac, miniAddr, box.box, n, { s: 'dms', items: [big] }), computers);
-    expect(kayra.bytesFor(bran.peerId)).toBeLessThanOrEqual(HELD_MAX_BYTES);
-    expect(kayra.takeFor(bran.peerId, miniAddr).map((h) => h.n).at(-1)).toBe(39);
+    for (let n = 10; n < 40; n++) kayra.put(theo.peerId, sealUpdate(theo.peerId, mac, miniAddr, box.box, n, { s: 'dms', items: [big] }), computers);
+    expect(kayra.bytesFor(theo.peerId)).toBeLessThanOrEqual(HELD_MAX_BYTES);
+    expect(kayra.takeFor(theo.peerId, miniAddr).map((h) => h.n).at(-1)).toBe(39);
   });
 });

@@ -208,7 +208,7 @@ export function NativeSheets() {
     case 'delete_project':
       return <DeleteProjectAlert key={sheet.projectId} projectId={sheet.projectId} close={close} />;
     case 'import_conversation':
-      return <ImportConversationSheet key={sheet.projectId} projectId={sheet.projectId} close={close} />;
+      return <ImportConversationSheet key={sheet.projectId ?? 'any'} {...(sheet.projectId ? { projectId: sheet.projectId } : {})} close={close} />;
     case 'share_project':
       return <ShareProjectSheet key={sheet.projectId} projectId={sheet.projectId} close={close} />;
     case 'new_task':

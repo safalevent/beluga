@@ -17,7 +17,7 @@ export { type SidebarMode, sidebarModeOf } from './sidebar-mode.js';
 export type PlaceMark = 'needs' | 'problem' | 'live';
 
 const CHAT_VIEWS: ReadonlySet<View['kind']> = new Set<View['kind']>(['assistant', 'draft', 'draft_worktree', 'workspace', 'shared', 'room', 'conversation']);
-const WORK_VIEWS: ReadonlySet<View['kind']> = new Set<View['kind']>(['tasks', 'task', 'issues', 'gh_issue', 'pulls', 'actions', 'gh_run', 'plans', 'plan', 'team_plan']);
+const WORK_VIEWS: ReadonlySet<View['kind']> = new Set<View['kind']>(['tasks', 'task', 'issues', 'gh_issue', 'pulls', 'actions', 'gh_run', 'plans', 'plan', 'team_plan', 'queue']);
 
 /**
  * The sidebar's mode once a page opens: Work for Work's lists and pages, Sentinel for Sentinel's, Files

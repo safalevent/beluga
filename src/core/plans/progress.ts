@@ -96,6 +96,8 @@ export interface MilestoneView {
    * tasks (wrapping one up, about to start the next), when no task card says so.
    */
   readonly agentNow?: TaskPulse;
+  /** Its checker at work right now, while it's being checked (BLG-1598: "being checked" says whether anyone is). */
+  readonly checkerNow?: TaskPulse;
   /** Tasks its task agents proposed that aren't in the plan yet and are still open (B2-127): open work, so it isn't checked yet. */
   readonly proposed?: readonly Issue[];
 }
@@ -423,8 +425,9 @@ export function planView(plan: Plan, board: BoardState, live: Live = NOBODY_LIVE
     else if (run.checkAsked !== undefined) state = 'checking';
     else state = 'gate';
     const agentNow = agent && state !== 'passed' ? agentPulse(live, agent) : undefined;
+    const checkerNow = state === 'checking' && run.checker ? agentPulse(live, { worktree: run.checker, at: run.checkAsked ?? 0 } as MilestoneAgent) : undefined;
     const held = proposed.length && state === 'running' ? { proposed } : {};
-    return { milestone: m, index, state, tasks, finished: done, total: counted.length + (held.proposed?.length ?? 0), autonomy, run, dependsOn: milestoneDeps(body, m), ...(merging ? { merging } : {}), ...(agent ? { agent } : {}), ...(agentNow ? { agentNow } : {}), ...held };
+    return { milestone: m, index, state, tasks, finished: done, total: counted.length + (held.proposed?.length ?? 0), autonomy, run, dependsOn: milestoneDeps(body, m), ...(merging ? { merging } : {}), ...(agent ? { agent } : {}), ...(agentNow ? { agentNow } : {}), ...(checkerNow ? { checkerNow } : {}), ...held };
   });
 
   const open = milestones.filter((m) => openIds.has(m.milestone.id));

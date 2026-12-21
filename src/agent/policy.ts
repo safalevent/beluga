@@ -11,6 +11,8 @@ import { PLASTIC_MAIN_REASON, SYNC_MAIN_REASON, type SyncScope } from './sync-ma
 
 /** Tools that run a shell command in `input.command`: Claude Code's PowerShell tool (CLAUDE_CODE_USE_POWERSHELL_TOOL, Windows) is judged as Bash is. */
 const SHELL_TOOLS: ReadonlySet<string> = new Set(['Bash', 'PowerShell']);
+/** An admin's agent's changes to a factory (agent/factory-admin-tools.ts). */
+const FACTORY_ADMIN_CHANGES: ReadonlySet<string> = new Set(['factory_install', 'factory_add_project', 'factory_sign_in', 'factory_set_variable', 'factory_set_limits', 'factory_invite'].map((n) => `mcp__beluga__${n}`));
 
 /** Read-only tools and the input field that names their target path. */
 const READ_TOOLS: Readonly<Record<string, string>> = {
@@ -35,8 +37,8 @@ const ALWAYS_OK = new Set([
   'ToolSearch',
   // A skill only loads its instructions; every tool it then uses is gated as usual.
   'Skill',
-  // continue_in_worktree is only offered in main folders, and decides who must confirm itself.
-  ...['send_chat', 'list_peers', 'list_peer_files', 'read_peer_file', 'write_report', 'continue_in_worktree'].map((n) => `mcp__beluga__${n}`),
+  // work_in_project is only offered in chats, and decides who must confirm itself.
+  ...['send_chat', 'list_peers', 'list_peer_files', 'read_peer_file', 'write_report', 'work_in_project'].map((n) => `mcp__beluga__${n}`),
   // set_project_setup: only your own worktree runs have it, and what it sets asks you before it first runs by itself.
   'mcp__beluga__set_project_setup',
   // set_checkin_message: only a Plastic task's own runs have it; it only keeps a message on the task (B22-111).
@@ -204,6 +206,11 @@ export interface PolicyContext {
    * Read; other files in Beluga's folder stay secret (BLG-1248).
    */
   readonly pastes?: ReadonlySet<string>;
+  /**
+   * A chat with no project: the main folders of your projects. It changes none of them: it moves
+   * itself a worktree of one first (work_in_project).
+   */
+  readonly movesFor?: readonly string[];
 }
 
 /**
@@ -736,6 +743,7 @@ function decideToolPlain(toolName: string, input: Record<string, unknown>, ctx: 
   const dotenv = ctx.dotenv === true && touchesDotenv(toolName, input, ctx, opened);
   if (ctx.plasticTask && SHELL_TOOLS.has(toolName) && typeof input.command === 'string' && (runsTaskCm(input.command, ctx.plasticTask === 'pending', ctx.cwd) || opensCmWindow(input.command) || unpairedMeta(input.command, ctx.cwd) !== undefined)) return 'deny';
   if (ctx.askOnly && changesMain(toolName, input, ctx)) return 'deny';
+  if (writesInProject(toolName, input, ctx)) return 'deny';
   // Claude Code's own plan, in its plan folder: no project's file, so it never needs anyone's yes (#607).
   if (planFileOf(toolName, input, ctx)) return 'allow';
   // Your own Claude on one credential file: you're asked, once (a main folder's run changes nothing, there too).
@@ -755,6 +763,18 @@ function decideToolPlain(toolName: string, input: Record<string, unknown>, ctx: 
   }
   // A direct message to a friend goes out in your name: your own run sends it, anyone else's asks you.
   if (toolName === 'mcp__beluga__message_person') return ctx.yourRun ? 'allow' : 'ask';
+  // What your factories did (BLG-1541): your own runs read it; nobody else's run does.
+  if (toolName === 'mcp__beluga__factory_queue' || toolName === 'mcp__beluga__factory_item_ending') return ctx.yourRun ? 'allow' : 'deny';
+  // Setting up a factory you're an admin of (BLG-1557): your own runs only; a change asks you as your agent's changes do. The factory checks your role again.
+  if (toolName === 'mcp__beluga__factory_setup_status') return ctx.yourRun ? 'allow' : 'deny';
+  if (FACTORY_ADMIN_CHANGES.has(toolName)) return ctx.yourRun ? 'ask' : 'deny';
+  // Moving this chat to another computer (BLG-1536): only your own run does it; nobody else's moves your work.
+  if (toolName === 'mcp__beluga__continue_on') return ctx.yourRun ? 'allow' : 'deny';
+  // run_there (BLG-1538): a copy of your worktree runs one command on your factory, as you; your own run only, never a secret.
+  if (toolName === 'mcp__beluga__run_there') return !ctx.yourRun || (typeof input.command === 'string' && mentionsSecret(input.command)) ? 'deny' : 'allow';
+  // Switching this chat's model or Runs With by saying so (BLG-1571): your own run, and the tools check the turn's owner again.
+  if (toolName === 'mcp__beluga__run_options') return 'allow';
+  if (toolName === 'mcp__beluga__set_model' || toolName === 'mcp__beluga__set_runs_with') return ctx.yourRun ? 'allow' : 'deny';
   // Commands on a friend's computer: their Beluga decides; secrets are refused on both ends.
   if (toolName === 'mcp__beluga__run_on_peer' || toolName === 'mcp__beluga__run_on') return typeof input.command === 'string' && mentionsSecret(input.command) ? 'deny' : 'ask';
   if (SHELL_TOOLS.has(toolName)) return typeof input.command === 'string' && mentionsSecret(input.command) && !dotenv ? 'deny' : 'ask';
@@ -860,6 +880,22 @@ function changesMain(toolName: string, input: Record<string, unknown>, ctx: Poli
   return false;
 }
 
+/** A chat with no project writing a file in one of your projects' main folders (see movesFor). */
+function writesInProject(toolName: string, input: Record<string, unknown>, ctx: PolicyContext): boolean {
+  if (!ctx.movesFor?.length) return false;
+  const field = WRITE_TOOLS[toolName];
+  const raw = field ? input[field] : toolName === 'mcp__beluga__get_peer_file' && typeof input.save_to === 'string' ? expandHome(input.save_to) : undefined;
+  if (raw === undefined) return false;
+  const target = resolveTarget(ctx.cwd, raw);
+  return ctx.movesFor.some((root) => within(root, target));
+}
+
+/** Why a chat with no project can't change a project, and what to do instead. */
+export const MOVE_REASON =
+  "Beluga blocked this: a project's main folder is never changed directly. " +
+  'Call mcp__beluga__work_in_project with the task and `project` (its name) first: this chat gets a new worktree of that project, ' +
+  'with the whole conversation, and you make the change there in your next turn. Use `new_project: true` when the work clearly fits no project; leave both out when you are not sure: Beluga asks the user.';
+
 /** A file tool on a credential file: the file is the cause, never the folder it is in. */
 export const DENY_REASON =
   'Beluga blocked this: it would open, change or send a credential file, and no request may do that. ' +
@@ -902,8 +938,8 @@ export const ASK_ONLY_REASON =
   "Don't try another way to change it here. " +
   // The runs differ in their tools, and a refusal must not name one as there when it is not: hence the conditions.
   'If you are a read-only thread, start nothing: say in your report what change is necessary, and end your turn. The chat that started you gets the report. If you are not: ' +
-  'If you have mcp__beluga_threads__thread_start, start a thread for the change, with `project` and where=worktree. This chat stays open. ' +
-  'If you do not have mcp__beluga_threads__thread_start, or the user wants this conversation itself to move, call mcp__beluga__continue_in_worktree with the task. ' +
+  'If you have mcp__beluga__work_in_project, call it with the task: this chat gets a new worktree and you make the change there. ' +
+  'Start a thread (mcp__beluga_threads__thread_start) instead only for work that should run in parallel to this chat. ' +
   'If you have neither tool, tell the user what change is necessary and ask them to continue in a new worktree.';
 
 /** A write outside the folders this request may change (not a credential file): say so, and what to do (BLG-348). */
@@ -948,6 +984,7 @@ export function denyReason(toolName: string, input: Record<string, unknown>, ctx
   const paired = ctx.plasticTask && SHELL_TOOLS.has(toolName) && typeof input.command === 'string' ? unpairedMeta(input.command, ctx.cwd) : undefined;
   if (paired) return `Beluga blocked this: in a Unity project an asset's .meta file goes with it, or teammates get a stale GUID. Run \`${paired}\` instead.`;
   if (ctx.askOnly && changesMain(toolName, input, ctx)) return ctx.syncMain ? (ctx.syncMain.native ? PLASTIC_MAIN_REASON : SYNC_MAIN_REASON) : ASK_ONLY_REASON;
+  if (writesInProject(toolName, input, ctx)) return MOVE_REASON;
   if (ctx.guest && toolName.startsWith('mcp__beluga__')) return GUEST_TOOL_REASON;
   const named = secretNameIn(commandOf(toolName, input, ctx.cwd) ?? '');
   if (named) return secretCommandReason(named);

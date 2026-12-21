@@ -95,9 +95,11 @@ New Claude models (a new Opus) come with a newer Claude Code, and Beluga keeps i
 - A minute after it starts, then every six hours, Beluga asks npm for the newest Claude Code package in the line the build pinned (`0.3.x` for a build pinned to `0.3.301`). Another line waits for a Beluga update, since the build's Agent SDK may not speak to it.
 - A newer one is downloaded next to the pinned one and checked against npm's sha512 integrity, the same check as the pinned download.
 - It's then started once with the build's own SDK, asking for its models, with no message sent. Only one that answers is used. One that doesn't is noted in `~/.beluga/claude-code/skipped.json` and never tried again.
-- From then on each new run, the Terminal view and sign-in use it (`~/.beluga/claude-code/current.json` names it), and the model picker asks it for its models again. A run already going finishes on the one it started with. The pinned Claude Code always stays on disk as the fallback.
+- From then on each new run, the Terminal view and sign-in use it (`~/.beluga/claude-code/current.json` names it), and the model picker asks it for its models again. A run already going finishes on the one it started with. Only that one stays on disk (#891): the pinned one is removed, and downloaded again only if the newer one goes missing. A copy that couldn't be removed (Windows keeps a running .exe) goes at the next check.
 
 Setting `BELUGA_CLAUDE_CODE_UPDATES=off`, or running your own Claude Code with `BELUGA_CLAUDE_PATH`, turns this off.
+
+**Your own Claude Code from PATH (#891).** Settings › Advanced › *Use Claude Code from PATH* runs the `claude` you installed instead of Beluga's copy (`src/agent/claude-code-path.ts`). It's off until you turn it on, and it stays on this computer (not synced). Beluga first starts it once with its own SDK, the same check as above. Only one that answers is used. Beluga's copies are then removed, and nothing is downloaded or updated beside it. If it isn't found or doesn't answer, Beluga's own copy runs and a message says why. On Windows only `claude.exe` counts: npm's `claude.cmd` can't be started directly.
 
 ## Your other computers
 

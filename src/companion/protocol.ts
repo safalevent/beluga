@@ -9,7 +9,7 @@ import { z } from 'zod';
  * ignores what it doesn't know. A breaking change bumps the major, and the Mac keeps answering the
  * previous major for a release.
  */
-export const COMPANION_PROTO = { major: 1, minor: 74 } as const;
+export const COMPANION_PROTO = { major: 1, minor: 77 } as const;
 
 /**
  * What came in which minor, for a phone talking to an older Mac: it subscribes to a topic (and
@@ -189,10 +189,17 @@ export const COMPANION_PROTO = { major: 1, minor: 74 } as const;
  * 1.72 (BLG-1442): `machines.look` from the phone: rename one of your computers, or pick its icon, from
  * its section in Work. An older Mac refuses the method, and the phone offers no Rename.
  * 1.73 (B2-169): `TaskSummary.inPlan`: a task a plan made says In Plan. An older Mac leaves it out; an older phone drops it.
- * 1.74 (B22-90): `plans.mergeLocal` from a Needs You card: a Plastic plan's final merge keeps a side of its binary files.
+ * 1.74 (BLG-1543): `WorkView.factories`: the factories you're in, under Work (members, items, queue, Runs With),
+ * their knocks, join requests, news, parked questions and health as Needs You items, and `factory.takeOver`
+ * (Continue Here With…) and `factory.unattended.set` from the phone. An older Mac sends no factory; an older phone drops it.
+ * 1.75 (BLG-1589): `FactoryRunsWithView.group` and `.why`: Runs With in the model selector's account groups (Claude · Mine,
+ * Claude · build-box’s Claude Max, On build-box), one that can't run greyed with why. An older Mac sends neither; an older phone drops them.
+ * 1.76: `ConvSummary.worksIn` and `.worktreeOf`: a chat that works in worktrees, and each of them in its project. An older
+ * phone drops them: it lists the chat as before.
+ * 1.77 (B22-90): `plans.mergeLocal` from a Needs You card: a Plastic plan's final merge keeps a side of its binary files.
  * An older Mac never makes that card.
  */
-export const SINCE = { tasks: 4, openOnMac: 4, icon: 4, merge: 4, draftTask: 4, viewFetch: 4, assistant: 5, askModes: 5, files: 7, terminal: 7, branchSteps: 8, subAgent: 10, gone: 11, worktreePhotos: 12, keepAwake: 13, awayBeat: 13, macChats: 14, voice: 16, control: 17, video: 18, proof: 19, sentinel: 21, dashboard: 22, sentinelChat: 23, severalTasks: 24, documents: 25, widgets: 26, forget: 27, dismiss: 27, editPrompt: 28, docRefs: 29, keptData: 29, chatEdits: 30, agentPicker: 32, providers: 33, dialogues: 34, workAgents: 35, terminalView: 36, reactions: 41, cancelSteer: 43, triage: 44, draftReview: 45, threads: 47, threadAgents: 47, seen: 48, computers: 49, externalAgents: 50, chatLinks: 51, chatOrigin: 52, queuedOrigin: 53, telemetry: 54, sharedMark: 55, chatSchedules: 57, autopilot: 58, planRoles: 58, chatPlans: 65, oneYou: 69, setup: 70, outboxAdd: 71, rename: 72 } as const;
+export const SINCE = { tasks: 4, openOnMac: 4, icon: 4, merge: 4, draftTask: 4, viewFetch: 4, assistant: 5, askModes: 5, files: 7, terminal: 7, branchSteps: 8, subAgent: 10, gone: 11, worktreePhotos: 12, keepAwake: 13, awayBeat: 13, macChats: 14, voice: 16, control: 17, video: 18, proof: 19, sentinel: 21, dashboard: 22, sentinelChat: 23, severalTasks: 24, documents: 25, widgets: 26, forget: 27, dismiss: 27, editPrompt: 28, docRefs: 29, keptData: 29, chatEdits: 30, agentPicker: 32, providers: 33, dialogues: 34, workAgents: 35, terminalView: 36, reactions: 41, cancelSteer: 43, triage: 44, draftReview: 45, threads: 47, threadAgents: 47, seen: 48, computers: 49, externalAgents: 50, chatLinks: 51, chatOrigin: 52, queuedOrigin: 53, telemetry: 54, sharedMark: 55, chatSchedules: 57, autopilot: 58, planRoles: 58, chatPlans: 65, oneYou: 69, setup: 70, outboxAdd: 71, rename: 72, factories: 74 } as const;
 
 /** One frame's biggest payload, and a file piece. */
 export const MAX_COMPANION_FRAME = 1024 * 1024;
@@ -625,6 +632,10 @@ export const ConvSummary = z.object({
    * its questions and approvals go to that device, until Take Over Here (`workspaces.takeOver`).
    */
   askedBy: z.string().max(64).optional(),
+  /** 1.76: a chat that works in worktrees: the projects they are in, for its chips. */
+  worksIn: z.array(z.string().max(200)).max(20).optional(),
+  /** 1.76: a worktree a chat works in, listed in its project: that chat's title. Its topic is the chat's, so it opens the chat. */
+  worktreeOf: z.string().max(300).optional(),
 });
 export type ConvSummary = z.infer<typeof ConvSummary>;
 
@@ -678,12 +689,82 @@ export const HomeView = z.object({
 });
 export type HomeView = z.infer<typeof HomeView>;
 
+/**
+ * 1.74 (BLG-1543): a factory you're in, as your phone shows it under Work. Names, never peer ids or
+ * paths; others' Private items are never in it; no admin settings (the phone has none: coverage `mac`).
+ */
+const FactoryRunsWithView = z.object({
+  /** "My Claude", "Team Claude", "qwen3 on build-box". */
+  label: z.string().max(120),
+  /** The RunsWith the factory takes (src/shared/factory.ts), as it is. */
+  value: z.object({ kind: z.enum(['mine', 'factory', 'local']) }).passthrough(),
+  /** 1.75: the model selector's group it sits in ("Claude · Mine", "On build-box"). */
+  group: z.string().max(120).optional(),
+  /** 1.75: why it can't run there now (greyed with this). */
+  why: z.string().max(200).optional(),
+});
+export type FactoryRunsWithView = z.infer<typeof FactoryRunsWithView>;
+export const FactoryItemView = z.object({
+  kind: z.enum(['chat', 'worktree', 'plan', 'sentinel', 'task']),
+  id,
+  title: z.string().max(200),
+  project: z.string().max(200).optional(),
+  /** Whose it is, by name; `mine`: yours. */
+  owner: z.string().max(120),
+  mine: z.boolean(),
+  access: z.enum(['open', 'claimed', 'private']),
+  /** Someone else's Claimed item you weren't let in to: you watch it, and Knock on the Mac. */
+  readOnly: z.boolean(),
+  running: z.boolean(),
+  unattended: z.boolean().optional(),
+  /** How its last unattended run ended, until someone takes it over. */
+  ended: z.object({ state: z.enum(['done', 'stuck', 'waiting', 'failed']), why: z.string().max(400).optional(), pr: z.string().max(400).optional() }).optional(),
+});
+export type FactoryItemView = z.infer<typeof FactoryItemView>;
+export const FactoryQueueView = z.object({
+  id: z.string().max(64),
+  what: z.string().max(400),
+  owner: z.string().max(120),
+  mine: z.boolean(),
+  /** `waiting` is Waiting for you (a parked question). */
+  state: z.enum(['queued', 'running', 'done', 'failed', 'stuck', 'waiting']),
+  position: z.number().int().min(0),
+  at: ts,
+  why: z.string().max(400).optional(),
+  /** What it runs with, in words. */
+  runsWith: z.string().max(120),
+  unattended: z.boolean().optional(),
+  pr: z.string().max(400).optional(),
+});
+export type FactoryQueueView = z.infer<typeof FactoryQueueView>;
+export const PhoneFactoryView = z.object({
+  id: z.string().regex(/^[0-9a-f]{64}$/),
+  name: z.string().max(80),
+  /** What kind of computer ("Ubuntu 24.04"), and its icon as kept there. */
+  kind: z.string().max(80),
+  icon: z.string().max(40),
+  online: z.boolean(),
+  admin: z.boolean(),
+  members: z.array(z.object({ name: z.string().max(120), online: z.boolean(), admin: z.boolean(), you: z.boolean().optional() })).max(100),
+  items: z.array(FactoryItemView).max(200),
+  queue: z.array(FactoryQueueView).max(100),
+  /** New Task › Runs on it › Runs With: your own sign-ins there, its runners, its local models. */
+  runsWith: z.array(FactoryRunsWithView).max(16),
+  /** Admins: its health in one line, when it isn't fine. */
+  health: z.object({ level: z.enum(['ok', 'warn', 'bad']), line: z.string().max(400) }).optional(),
+  /** The device lock in one line, read-only (BLG-1583); left out: not locked. */
+  lock: z.string().max(400).optional(),
+});
+export type PhoneFactoryView = z.infer<typeof PhoneFactoryView>;
+
 export const WorkView = z.object({
   projects: z.array(z.object({ id, name: z.string().max(200), conversations: z.array(ConvSummary).max(200), /** 1.3: its icon's checksum (companion.icon). */ icon: z.string().regex(/^[0-9a-f]{16,64}$/).optional() })).max(200),
   /** 1.44: `chatCategories` is on: the phone sorts by `ConvSummary.category`. */
   categories: z.literal(true).optional(),
   /** 1.67: new chats go to the Inbox's bottom: the phone lists the smallest `ConvSummary.inboxAt` first (shared/inbox-order.ts). Left out: newest first. */
   inboxNewChats: z.literal('bottom').optional(),
+  /** 1.74 (BLG-1543): the factories you're in. Left out: none (a Beluga in no factory looks as before). */
+  factories: z.array(PhoneFactoryView).max(8).optional(),
 });
 export type WorkView = z.infer<typeof WorkView>;
 
@@ -1648,6 +1729,10 @@ export const PhoneComputer = z.object({
   relays: z.array(RelayUrl).max(4),
   /** When your Mac last heard from it. */
   lastSeen: ts.optional(),
+  /** BLG-1570: a factory you're in (your team's), not a computer of yours. Additive: an older phone lists it as a computer. */
+  factory: z.literal(true).optional(),
+  /** BLG-1586: a factory locked to its company's Tailscale: its tailnet door (`name:port`), the only way the phone dials it. */
+  tailnet: z.string().regex(/^[A-Za-z0-9.-]{1,253}:\d{1,5}$/).optional(),
   /**
    * BLG-796: older phones reach your friends here while your Mac is away. Since BLG-1486 every computer
    * of yours with the app runs your friends network; this names the one that tells your phones.

@@ -484,6 +484,11 @@ which one worked (`src/companion/dial.ts`):
   Every tunnel's public URL is checked each minute and right after a wake (the clock jumped); two
   misses while Cloudflare itself answers kill it, and a fresh one (a new name, a new record) opens
   30 s later. Offline isn't counted. Rooms' fallback relays come back the same way.
+- **The tunnel only runs while something uses it (#891).** The relay server and the LAN way run
+  with the node, but cloudflared starts (and on first use downloads) only while a phone is paired,
+  a pairing, join or invite is open, or another computer of yours or a factory may dial in. The app
+  alone opens no tunnel. Remote access set to direct only or network only closes it at once, with no
+  restart. A tunnel that fails to start waits longer each time: 30 s, 1 min, 2 min, up to 10 min.
 - **The LAN way (1.68).** hyperdht tries the Mac's LAN address only when both share a public IP.
   On an iPhone's Personal Hotspot they don't: the phone uses cellular itself, the Mac sits behind
   the phone's tether NAT, and the carrier often gives tethered traffic another public IP. The

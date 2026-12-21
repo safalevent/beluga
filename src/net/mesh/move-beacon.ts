@@ -81,6 +81,12 @@ export class MoveBeacon {
     this.links.refresh();
   }
 
+  /** Go on over a fresh DHT node (BLG-1594). */
+  async renew(node: DHT): Promise<void> {
+    if (this.stopped || !this.left.size) return;
+    await this.links.renew(node);
+  }
+
   async stop(): Promise<void> {
     if (this.stopped) return;
     this.stopped = true;

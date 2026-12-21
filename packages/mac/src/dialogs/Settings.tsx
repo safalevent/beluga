@@ -14,6 +14,7 @@ import { EFFORT_INFO, agentEntries, modelInfo, myModel, myRuntime, setMyAgent } 
 import { HIDEABLE_BUTTONS, TUNNEL_LABELS, TUNNEL_ORDER } from '@beluga/ui/settings-menus.js';
 import { Icon } from '../components/Icon.js';
 import { Avatar, Button, Dot, cx } from '../components/ui.js';
+import { openSheet } from '../lib/sheets.js';
 import { runtimeMark } from '@beluga/shared/agent-marks.js';
 import type { RuntimeState } from '@beluga/shared/agent-runtimes.js';
 import { CopyCommand, LOCAL_MODELS_ID, useAgents } from '../onboarding/AgentsStep.js';
@@ -52,10 +53,12 @@ import { NotificationSettings } from './NotificationSettings.js';
 import { VoiceSettings } from './VoiceSettings.js';
 import { KeyboardSettings } from './KeyboardSettings.js';
 import { ExperimentalSettings } from './ExperimentalSettings.js';
+import { ClaudeCodePathSettings } from './ClaudeCodePathSettings.js';
 import { WebAccessSettings } from './WebAccessSettings.js';
 import { Group, Row, Select, Switch } from './settings-controls.js';
 import { LOCALES, type LanguagePref, languagePref, setLanguage } from '../i18n/index.js';
 import { PANES } from './settings-index.js';
+import { DeviceLockSettings, useDeviceLockOffered } from '../factory/device/DeviceLock.js';
 import { SettingsSearchField, SettingsSearchResults, useSettingsSearch } from './SettingsSearch.js';
 import { MaintainerChip } from './SupportSheets.js';
 import s from './settings.module.css';
@@ -211,6 +214,13 @@ function General() {
               { value: 'deny', label: 'Keep it private' },
             ]}
           />
+        </Row>
+      </Group>
+      <Group title="Other AI apps">
+        <Row label="Import conversations" detail="Bring in chats from Claude Code, Codex, Gemini CLI, claude.ai, ChatGPT and Gemini. Each one becomes a chat here.">
+          <Button size="small" icon="download" onClick={() => openSheet({ kind: 'import_conversation' })}>
+            Import…
+          </Button>
         </Row>
       </Group>
       {/* A browser runs the build its server serves: the server's Beluga updates, not the page. */}
@@ -948,6 +958,7 @@ const BODY: Record<SettingsPane, () => ReactNode> = {
   external: ExternalAgentsSettings,
   slack: SlackSettings,
   computers: MachinesSettings,
+  factory: DeviceLockSettings,
   voice: VoiceSettings,
   keyboard: KeyboardSettings,
   advanced: Advanced,
@@ -958,6 +969,7 @@ const BODY: Record<SettingsPane, () => ReactNode> = {
 function Advanced() {
   return (
     <>
+      <ClaudeCodePathSettings />
       <WebAccessSettings />
     </>
   );
@@ -978,7 +990,9 @@ export function Settings() {
  */
 function SettingsWindow({ pane }: { pane: SettingsPane }) {
   const { ui } = useBeluga();
-  const panes = useMemo(() => (webServed() ? PANES.filter((p) => !APP_ONLY.has(p.id)) : PANES), []);
+  // Factory › Device Lock (BLG-1585): only in the app on a factory's own computer.
+  const deviceLock = useDeviceLockOffered();
+  const panes = useMemo(() => PANES.filter((p) => !(webServed() && APP_ONLY.has(p.id)) && (p.id !== 'factory' || deviceLock)), [deviceLock]);
   const scroll = useRef<HTMLDivElement>(null);
   const search = useSettingsSearch(panes, pane, (id) => ui.patch({ settings: id }), scroll);
   const Body = BODY[pane];

@@ -1,4 +1,5 @@
 import { type ReactNode, createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { FactoryInviteCard } from '../factory/join/FactoryInviteCard.js';
 import type { LogItem, ShellItem } from '@beluga/core/store.js';
 import { HIDDEN_STEPS, isRunning } from '@beluga/ui/format.js';
 import { formatDuration } from '@beluga/shared/text.js';
@@ -62,6 +63,7 @@ import { shortcutKeys } from '../lib/shortcuts.js';
 import { revealTerminal } from '../lib/panel.js';
 import { claimShell } from '../lib/ws-shells.js';
 import { globalShellId, globalShellNumber, isGlobalShell } from '@beluga/shared/terminal-keys.js';
+import { useFactoryModelMark, useOwnerWhy } from '../factory/item/use-factory-item.js';
 
 type AgentItem = Extract<LogItem, { type: 'agent' }>;
 type ChatItem = Extract<LogItem, { type: 'chat' }>;
@@ -298,6 +300,7 @@ export const ChatRow = memo(function ChatRow({ item, continued, ends = true, min
                 <SentStarters starters={starters} />
               </div>
             ) : null}
+            {text ? <FactoryInviteCard text={text} /> : null}
             <ImageGrid images={images} />
             {reactions.chips}
             {steer ? <SteerWaiting steer={steer} channel={item.channel} /> : null}
@@ -418,6 +421,7 @@ function FromChatCard({ origin, text }: { origin: ChatOrigin; text: string }) {
 
 function TurnHead({ item, part, mine }: { item: AgentItem; part: TurnPart; mine: boolean }) {
   const prefs = usePrefs();
+  const factoryMark = useFactoryModelMark(item.agent);
   const steps = useDisclosure(`${item.channel}/${item.id}`);
   const running = isRunning(item.status) && item.status !== 'queued';
   const folded = item.status === 'done' && Boolean(item.text) && prefs.doneSteps === 'fold' && !steps.shown;
@@ -426,7 +430,7 @@ function TurnHead({ item, part, mine }: { item: AgentItem; part: TurnPart; mine:
   return (
     <div className={cx(s.message, s.agent, s.turnHead)} data-turn={item.status} data-turn-part="head">
       <div className={s.gutter}>
-        <Avatar name={agentName(item.agent)} id={item.owner} claude agent={item.agent} size={26} />
+        <Avatar name={agentName(item.agent)} id={item.owner} claude agent={item.agent} mark={factoryMark} size={26} />
       </div>
       <div className={s.body}>
         <div className={s.meta}>
@@ -521,6 +525,7 @@ function TurnCard({
   answering: TaskRunMark | undefined;
 }) {
   // A steered message's card waiting for Claude's next step (or for its step to stop) isn't a turn at work: a note.
+  const factoryMark = useFactoryModelMark(item.agent);
   const waitingNote = item.text === READS_AFTER_STEP || item.text === STOPPING_FOR;
   const running = isRunning(item.status) && item.status !== 'queued' && !waitingNote;
   const st = statusOf(item);
@@ -531,7 +536,9 @@ function TurnCard({
   const actions = useActions();
   const menu = useMenuContext();
   // Your own Claude, working now: it can be stopped from its card.
-  const stoppable = mine && running && item.status !== 'awaiting_approval';
+  // On a factory, Stop shows on every running turn; only its owner, whom they let in, or an admin may press it (BLG-1572).
+  const stopRule = useOwnerWhy('stop');
+  const stoppable = (mine || stopRule.onFactory) && running && item.status !== 'awaiting_approval';
   const stop = (): void => stopClaude({ client, ui, actions }, item.channel);
   // Once it has answered, its steps fold away (Settings › Chat); Show Steps opens them again.
   const prefs = usePrefs();
@@ -569,7 +576,7 @@ function TurnCard({
   const [stepIsNow, setStepIsNow] = useState(false);
   const folded = answered && prefs.doneSteps === 'fold' && !steps.shown;
   const lead: ActionItem[] = stoppable
-    ? [{ label: `Stop ${agentName(item.agent)}`, icon: 'stop', ...(shortcutKeys('conv-stop') ? { keys: shortcutKeys('conv-stop') } : {}), onSelect: stop }]
+    ? [{ label: `Stop ${agentName(item.agent)}`, icon: 'stop', ...(stopRule.why ? { disabled: true, hint: stopRule.why } : {}), ...(shortcutKeys('conv-stop') ? { keys: shortcutKeys('conv-stop') } : {}), onSelect: stop }]
     : answered && hasSteps && prefs.doneSteps === 'fold'
       ? [{ label: steps.shown ? 'Hide Steps' : 'Show Steps', icon: 'rows', onSelect: () => steps.setShown(!steps.shown) }]
       : [];
@@ -577,7 +584,7 @@ function TurnCard({
     <ActionsContext items={() => messageItems({ ...menu, text: item.text, lead })}>
       <div className={cx(s.message, s.agent)} data-turn={item.status} data-turn-part={part ? 'tail' : undefined}>
         <div className={s.gutter}>
-          <Avatar name={agentName(item.agent)} id={item.owner} claude agent={item.agent} size={26} />
+          <Avatar name={agentName(item.agent)} id={item.owner} claude agent={item.agent} mark={factoryMark} size={26} />
         </div>
         <div className={s.body}>
           <div className={s.meta}>
@@ -602,7 +609,7 @@ function TurnCard({
               </span>
             ) : stoppable ? (
               <span className={s.hoverActions}>
-                <Button size="small" variant="quiet" icon="stop" onClick={stop} title={`Stop ${agentName(item.agent)} here${shortcutKeys('conv-stop') ? ` (${shortcutKeys('conv-stop')})` : ''}`}>
+                <Button size="small" variant="quiet" icon="stop" onClick={stop} disabled={Boolean(stopRule.why)} title={stopRule.why ?? `Stop ${agentName(item.agent)} here${shortcutKeys('conv-stop') ? ` (${shortcutKeys('conv-stop')})` : ''}`}>
                   Stop
                 </Button>
               </span>
@@ -645,8 +652,8 @@ function TurnCard({
             // Sending it now, editing or moving it: the queue above the box.
             <div className={s.idle}>Starts when the current task finishes.</div>
           ) : null}
-          {/* Sign In runs Claude Code's own login: only for a Claude run (Codex says how to sign in on its card). */}
-          {limited && failure?.kind === 'signed_out' && (failure.runtime ?? 'claude') === 'claude' ? (
+          {/* Sign In runs Claude Code's own login here: only for a Claude run of this computer (Codex says how to sign in on its card; a factory's run names the factory, signed in there). */}
+          {limited && failure?.kind === 'signed_out' && !failure.on && (failure.runtime ?? 'claude') === 'claude' ? (
             <div className={s.limitActions}>
               <ActionsDropdown items={signInChoices(signIn, (url) => void openExternal(url))} align="start">
                 <Button size="small" icon="person" title="Sign in to Claude Code again; then the run picks up where it stopped">
@@ -654,7 +661,7 @@ function TurnCard({
                 </Button>
               </ActionsDropdown>
             </div>
-          ) : limited && failure?.kind === 'signed_out' && (failure.runtime === 'opencode' || failure.runtime === 'copilot' || failure.runtime === 'antigravity') ? (
+          ) : limited && failure?.kind === 'signed_out' && !failure.on && (failure.runtime === 'opencode' || failure.runtime === 'copilot' || failure.runtime === 'antigravity') ? (
             // OpenCode's model provider said no (a key expired, none set up), Copilot's GitHub sign-in did, or Antigravity's Google one: sign in in Terminal (`opencode auth login`, `copilot login`, `agy`), then Continue.
             <div className={s.limitActions}>
               <Button size="small" icon="person" onClick={() => void client.api.workbench.agentSignIn(failure.runtime!).catch((err: unknown) => toast(client, err instanceof Error ? err.message : String(err), 'error'))} title={failure.runtime === 'copilot' ? 'Sign in to GitHub in Terminal (copilot login), then Continue' : failure.runtime === 'antigravity' ? 'Sign in to Google in Terminal (agy), then Continue' : 'Add or renew a model provider in Terminal (opencode auth login), then Continue'}>

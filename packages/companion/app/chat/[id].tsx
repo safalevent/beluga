@@ -452,14 +452,14 @@ function Bubble({ m, first, last, group, pics, me, chips }: { m: ChatMessageView
             {m.from}
           </T>
         ) : null}
-        {files.map((f) => (
-          <Thumb key={f.ref} o={f} group={pics} w={f.kind === 'image' ? 220 : 200} h={f.kind === 'image' ? 170 : 92} style={{ borderRadius: 18 }} />
-        ))}
+        {/* Files alone stand as their cards; with words, both go in one bubble (files on top) so they read as one. */}
+        {!m.text
+          ? files.map((f) => <Thumb key={f.ref} o={f} group={pics} w={f.kind === 'image' ? 220 : 200} h={f.kind === 'image' ? 170 : 92} style={{ borderRadius: 18 }} />)
+          : null}
         {m.text ? (
           <View
             style={{
-              paddingVertical: 9,
-              paddingHorizontal: 13,
+              ...(files.length ? { padding: 4, gap: 4 } : { paddingVertical: 9, paddingHorizontal: 13 }),
               borderRadius: 19,
               borderBottomRightRadius: mine ? (last ? 5 : 8) : 19,
               borderBottomLeftRadius: mine ? 19 : last ? 5 : 8,
@@ -467,7 +467,10 @@ function Bubble({ m, first, last, group, pics, me, chips }: { m: ChatMessageView
               ...(mine ? {} : { borderWidth: RNStyleSheet.hairlineWidth, borderColor: color.hairlineStrong }),
             }}
           >
-            <T v="body" c={color.text} style={{ fontSize: 15.5 }}>
+            {files.map((f) => (
+              <Thumb key={f.ref} o={f} group={pics} w={f.kind === 'image' ? 220 : 200} h={f.kind === 'image' ? 170 : 92} style={{ borderRadius: 15 }} />
+            ))}
+            <T v="body" c={color.text} style={{ fontSize: 15.5, ...(files.length ? { maxWidth: 220, paddingHorizontal: 9, paddingTop: 2, paddingBottom: 4 } : {}) }}>
               {/* Task keys as chips in your own messages only: a friend's key may be on their board (BLG-109). */}
               {mine ? <TaskWords text={m.text} /> : m.text}
             </T>

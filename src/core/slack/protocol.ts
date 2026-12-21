@@ -40,7 +40,8 @@ export const FriendFrame = z.discriminatedUnion('k', [
   z.object({ k: z.literal('welcome'), code: Code, app: TeamApp, me: Me }),
   z.object({ k: z.literal('refused'), code: Code, why: z.string().max(300) }),
   /** A mention for this Beluga's person, passed on by a listener. */
-  z.object({ k: z.literal('mention'), m: MentionRef }),
+  /** `moved`: its author clicked to move it to this Beluga (the claim in Slack says so; read again past the seen guard). */
+  z.object({ k: z.literal('mention'), m: MentionRef, moved: z.literal(true).optional() }),
   /** The tokens this Beluga has stopped working (new ones were made): the listener that passed `m` on is asked for the app again. */
   z.object({ k: z.literal('stale'), m: MentionRef }),
   /** The answer: the team's app now (taken only when asked for, and only for the same workspace). */
@@ -55,6 +56,6 @@ export const CLAIM = 'slack.claim';
 
 /** The app and you, to your other computers (`app` none: disconnected). `at` orders them. */
 export const KeysMsg = z.object({ at: z.number().int().nonnegative(), app: TeamApp.nullable(), me: Me.nullable() });
-export const PrefsMsg = z.object({ at: z.number().int().nonnegative(), channels: z.record(SlackId, z.string().min(1).max(200)), defaultProject: z.string().max(200).nullable(), pausedUntil: z.number().int().nonnegative().nullable().optional() });
-export const TakeMsg = z.object({ m: MentionRef });
+export const PrefsMsg = z.object({ at: z.number().int().nonnegative(), channels: z.record(SlackId, z.string().min(1).max(200)), defaultProject: z.string().max(200).nullable(), pausedUntil: z.number().int().nonnegative().nullable().optional(), runOn: z.union([z.literal('mine'), z.literal('ask'), z.object({ factory: z.string().min(1).max(200) })]).optional() });
+export const TakeMsg = z.object({ m: MentionRef, moved: z.literal(true).optional() });
 export const ClaimMsg = z.object({ id: z.string().max(80) });

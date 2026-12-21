@@ -68,6 +68,18 @@ export interface RemoteSource {
   readonly at?: number;
 }
 
+/**
+ * Each computer's source: its snapshot as last kept, live while its screen is open. `machines` holds
+ * your computers and the factories you're in (runs-on-model.ts withFactories): a member's factory is
+ * never one of their computers, and without it here the work they start there shows nowhere.
+ */
+export function sourcesOf(machines: readonly MachineView[], kept: ReadonlyMap<string, { readonly snapshot: RemoteSnapshot; readonly at: number }>, live: (id: string) => boolean): RemoteSource[] {
+  return machines.map((machine) => {
+    const k = kept.get(machine.id);
+    return { machine, live: live(machine.id), ...(k ? { snapshot: k.snapshot, at: k.at } : {}) };
+  });
+}
+
 const LIMIT = 200;
 
 const GIT_TONES: ReadonlySet<string> = new Set(['warn', 'info', 'error']);
