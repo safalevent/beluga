@@ -43,6 +43,8 @@ import { onMachine } from '../machines/pane-model.js';
 import { useMoveTo } from './move-to.js';
 import { PlanAgentsButton } from './AgentRoles.js';
 import { BinaryPicks } from '../dialogs/native/WorkConfirm.js';
+import { planWayOutItems } from './plan-way-out.js';
+import { planRequestCount } from '@beluga/core/triage/facts.js';
 
 const PlanCanvas = lazy(() => import('./PlanCanvas.js'));
 
@@ -216,6 +218,8 @@ function Stage({ view, prefs, picked, setPicked, readOnly, back, chat, decide, t
   const showChat = useCallback((open: boolean) => (show ? show(open) : open ? decide?.() : undefined), [show, decide]);
   const { api, act, openList, openWorktree } = usePlanActions();
   const { client } = useBeluga();
+  // What it asks of you, paused or not: Clear Requests is offered while there's any (BLG-75).
+  const requests = useApp((st) => planRequestCount(st, plan.id));
   const startWith = useStartWith(planSubscriptionProject(plan));
   const mine = useMyAgent();
   // The plan's conversation (its chat, the head Claude's last turn) loads with the page, the chat shown or not.
@@ -413,7 +417,8 @@ function Stage({ view, prefs, picked, setPicked, readOnly, back, chat, decide, t
   const own: ActionItem[] = readOnly
     ? [...links, { label: 'Copy as Markdown', onSelect: () => void copyText(markdownOf(view)) }]
     : [
-    ...(plan.body && plan.status === 'active' ? [{ label: plan.paused ? 'Resume' : 'Pause', onSelect: () => void act(() => api.setPaused(plan.id, !plan.paused)) }] : []),
+    // Pause, Clear Requests, Archive (BLG-75): ways out short of Delete.
+    ...planWayOutItems(plan, requests, { api, act }),
     // Many at once warns (BLG-1366): it can use your limits fast and slow or freeze this computer.
     { label: 'Run at Once', submenu: parallelOptions(plan.maxParallel).map(({ value, label }) => ({ label, ...(parallelWarning(Number(value)) ? { hint: 'A lot at once: may slow or freeze this computer' } : {}), checked: plan.maxParallel === Number(value), onSelect: () => void act(() => api.setParallel(plan.id, Number(value)), parallelWarning(Number(value))) })), onSelect: () => undefined },
     { label: 'When to Run Tests', submenu: TESTS_AT.map((t) => ({ label: TESTS_AT_INFO[t].label, hint: TESTS_AT_INFO[t].hint, checked: plan.testsAt === t, onSelect: () => void act(() => api.setTestsAt(plan.id, t), t === 'end' ? 'From now on, milestone checks skip the test suites; they all run once, in the final step' : 'From now on, each milestone’s check runs the full suites once, on its combined work') })), onSelect: () => undefined },
@@ -446,7 +451,7 @@ function Stage({ view, prefs, picked, setPicked, readOnly, back, chat, decide, t
     // How it runs and when its tests run, in one sheet (plans/PlanSettingsSheet.tsx).
     ...(plan.status !== 'done' ? [{ label: 'Plan Settings…', onSelect: () => openSheet({ kind: 'plan_settings', planId: plan.id }) }] : []),
     ...(plan.draft ? [{ label: plan.body ? 'Discard Changes' : 'Discard Draft', danger: true, separate: true, onSelect: () => openSheet({ kind: 'confirm', title: plan.body ? 'Discard the proposed changes?' : 'Discard this draft?', message: plan.body ? 'The plan stays as you approved it.' : 'Nothing was put on the board, so nothing else changes.', confirm: 'Discard', destructive: true, run: () => void act(() => api.discard(plan.id)) }) }] : []),
-    ...(plan.body ? [{ label: 'Delete Plan…', danger: true, separate: !plan.draft, onSelect: () => openSheet({ kind: 'confirm', title: `Delete “${titleOf(plan)}”?`, message: 'Its tasks stay on the board; only the plan goes.', confirm: 'Delete', destructive: true, run: () => void act(() => api.remove(plan.id)).then(() => openList(filedUnder(plan))) }) }] : []),
+    ...(plan.body ? [{ label: 'Delete Plan…', danger: true, separate: !plan.draft, hint: 'Archive it instead to keep it', onSelect: () => openSheet({ kind: 'confirm', title: `Delete “${titleOf(plan)}”?`, message: 'Its tasks stay on the board; only the plan goes.', confirm: 'Delete', destructive: true, run: () => void act(() => api.remove(plan.id)).then(() => openList(filedUnder(plan))) }) }] : []),
   ];
   const more = tab ? [...tab.menu, ...own.map((item, i) => (i === 0 && tab.menu.length ? { ...item, separate: true } : item))] : own;
 

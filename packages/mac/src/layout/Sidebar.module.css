@@ -415,6 +415,37 @@
 .hintRow {
   color: var(--text-3);
 }
+/* "Start a new chat" at a chat list's end: a button, quieter and a little shorter than a chat. */
+.newChatRow {
+  width: 100%;
+  height: calc(var(--row) - 4px);
+  margin-top: 2px;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 0.88rem;
+  text-align: left;
+  color: var(--text-3);
+  cursor: default;
+  transition:
+    color var(--dur-fast),
+    background-color var(--dur-fast);
+}
+.newChatRow .rowIcon {
+  color: var(--text-3);
+  transition: color var(--dur-fast);
+}
+.newChatRow:hover,
+.newChatRow:focus-visible {
+  color: var(--accent);
+}
+.newChatRow:hover .rowIcon,
+.newChatRow:focus-visible .rowIcon {
+  color: var(--accent);
+}
+.newChatRow:focus-visible {
+  outline: none;
+}
 .hintRow .rowIcon {
   color: var(--text-3);
 }

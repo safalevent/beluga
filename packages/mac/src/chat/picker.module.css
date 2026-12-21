@@ -93,6 +93,28 @@
 .scroll {
   flex: 1 1 auto;
 }
+/* On a factory: a list under each account. The lists share the height and scroll, so Thinking stays below;
+   in a very short window the accounts scroll as a whole rather than draw over it. */
+.accounts {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.accounts > .section {
+  flex: none;
+}
+.accounts > .section:has(.scroll) {
+  flex: 1 1 auto;
+  min-height: min(140px, 22vh);
+}
+/* Over .popover:has(.subs) .scrollTall too: the account holds the floor, not its list. */
+.popover .accounts .scroll.scrollTall {
+  min-height: 0;
+}
 /* A searchable list keeps its height as matches come and go (the popover doesn't jump). */
 .scrollTall {
   min-height: min(250px, 38vh);

@@ -2,7 +2,7 @@ import { type DomainState, type LogItem, isRunning } from '../store.js';
 import { autoContinueFor, limitResumeAt } from '../../shared/auto-continue.js';
 import { decodeFailure } from '../../shared/run-failure.js';
 import { planById } from '../plans/model.js';
-import { planConversations } from '../plans/owner.js';
+import { isLivePlan, isQuietPlan, planConversations } from '../plans/owner.js';
 import { type HolderSource, heldIn } from '../threads/holder.js';
 import { chatsWithThreadsWorking } from '../threads/model.js';
 import { type ChatTriage, type HandSource, type TriageFacts, type TriageSource, handRaisedOf, triageKey } from './model.js';
@@ -44,6 +44,8 @@ export function channelsOf(state: HolderSource, key: string): readonly string[] 
 
 export function handSourceOf(state: FactSource, key: string): HandSource {
   const channels = channelsOf(state, key);
+  // A paused or archived plan never needs you (BLG-75): what it asked waits, quietly, until you resume or restore it.
+  if (key.startsWith('plan:') && quietPlan(state, key.slice(5))) return { openIds: [], planStuck: false };
   const runs = channels.map((c) => [c, runsOf(state.log).get(c)] as const);
   // A usage-limit stop that Beluga continues by itself doesn't need you; one it won't continue does.
   const failed = runs.flatMap(([c, r]) => [...(r?.failedAt !== undefined ? [r.failedAt] : []), ...(r?.limit && autoContinueFor(state.prefs, c, r.limit.resumeAt).kind !== 'scheduled' ? [r.limit.at] : [])]);
@@ -54,6 +56,9 @@ export function handSourceOf(state: FactSource, key: string): HandSource {
     ...(failed.length ? { failedAt: Math.max(...failed) } : {}),
   };
 }
+
+/** The approvals and questions open in the conversations a record stands for (a plan's: all of them), approvals first. */
+export const openAsks = (state: Pick<FactSource, 'projects' | 'plans' | 'board' | 'prefs' | 'sentinel' | 'approvals' | 'questions'>, key: string): readonly ThreadAsk[] => asksIn(state, channelsOf(state, key));
 
 /**
  * What the threads under a chat (`ws:<id>`) wait for you on, oldest first: the asks that raise its
@@ -102,6 +107,29 @@ export function laterUntil(state: FactSource & TriageSource & { readonly triage?
 
 /** The last thing the log holds of a conversation. */
 export const lastLogAt = (log: readonly LogItem[], channel: string): number | undefined => runsOf(log).get(channel)?.lastAt;
+
+/**
+ * How many things a plan asks of you (BLG-75), paused or not: open approvals and questions in its
+ * conversations, tasks that stopped and wait for you, milestones Beluga gave up on. What Clear Requests clears.
+ */
+export function planRequestCount(state: Pick<FactSource, 'projects' | 'plans' | 'board' | 'prefs' | 'sentinel' | 'approvals' | 'questions'>, planId: string): number {
+  const plan = planById(state.plans, planId);
+  if (!plan) return 0;
+  const stalled = Object.values(plan.watch ?? {}).filter((w) => w.needsYou).length;
+  const given = Object.values(plan.rescue ?? {}).filter((r) => r.yours).length;
+  return openAsks(state, `plan:${planId}`).length + stalled + given;
+}
+
+/** The conversations of every paused or archived plan (BLG-75): what they ask waits there, quietly. */
+export function quietPlanChannels(state: HolderSource): ReadonlySet<string> {
+  // Only plans still live here: a closed or moved plan's chat goes on as a chat of its own (it may hold a new plan).
+  return new Set(state.plans.plans.filter((p) => isLivePlan(p) && !p.movedTo && isQuietPlan(p)).flatMap((p) => channelsOf(state, `plan:${p.id}`)));
+}
+
+function quietPlan(state: Pick<DomainState, 'plans'>, planId: string): boolean {
+  const plan = planById(state.plans, planId);
+  return plan !== undefined && isQuietPlan(plan);
+}
 
 /** A plan gave up by itself: a task stopped again after Beluga woke it, or a milestone is past every rescue step. */
 function planStuck(state: Pick<DomainState, 'plans'>, planId: string): boolean {

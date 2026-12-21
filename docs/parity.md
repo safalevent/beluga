@@ -906,7 +906,10 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `plans.fixReview` | ✓ Fix on the findings line and the plan page's main button, when verifying found something (BLG-772); the phone's card too |
 | `plans.edit` | ✓ editing a plan's outline (rename, criteria, move, remove, what waits on what; a task's project, by name or id: Runs In ▸ and Pick a Project, BLG-1183) |
 | `plans.setAutonomy` | ✓ Step by Step · Check-ins · Autopilot on a plan's page (a milestone's own from its menu), and a plan's ⋯ › Plan Settings… › How it runs (what changes is said before Save); the phone plan page's autonomy chip (1.5) |
-| `plans.setPaused` | ✓ Pause / Resume on a plan's page |
+| `plans.setPaused` | ✓ Pause / Resume in a plan's ••• and its sidebar row's menu; a paused plan never shows as needing you |
+| `plans.clearRequests` | ✓ Clear Requests in a plan's ••• and its sidebar row's menu, while it asks something of you · external agents: `plans_clear_requests`, a person is asked each time (BLG-75) |
+| `plans.archive` | ✓ Archive Plan in a plan's ••• and its sidebar row's menu: off the sidebar, the Inbox and search, paused; external agents: `plan_archive` (BLG-75) |
+| `plans.restore` | ✓ Restore Plan in an archived plan's ••• (Plans lists it last, as Archived) · external agents: `plan_restore` (BLG-75) |
 | `plans.close` | ✓ Close Plan… in the ••• of a chat's Plan tab, after a confirm (the `chatPlans` pref; refused with it off); the chat's agent closes it with `plan_close` when you ask; the phone can call it (1.65) · external agents: `plans_close` |
 | `plans.ofHome` | ✓ Earlier Plans in the ••• of a chat's Plan tab, and under New Plan (each opens read-only); a chat's plans, newest first, closed and done ones too; the phone's plan band counts the earlier ones (`ConvView.plan.earlier`, 1.65) |
 | `plans.setParallel` | ✓ a plan's ⋯ › Run at Once ▸ (up to 32; above 8 it warns that it may slow or freeze the computer, BLG-1366), and ⋯ › Plan Settings… › At once |

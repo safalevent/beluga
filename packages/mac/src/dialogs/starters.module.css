@@ -148,7 +148,33 @@
   color: var(--text-3);
   font-size: 0.86rem;
 }
+/* A quiet row the size of a section's header: opens the menu of projects not listed yet. */
 .another {
   display: flex;
-  padding: 0 2px;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 34px;
+  padding: 0 12px;
+  border: 1px dashed var(--hairline-strong);
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text-3);
+  text-align: left;
+}
+.another:hover:not(:disabled),
+.another[data-state='open'] {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.another:hover:not(:disabled) .mark,
+.another[data-state='open'] .mark {
+  color: var(--text);
+}
+.another:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+.another:disabled {
+  opacity: 0.5;
 }

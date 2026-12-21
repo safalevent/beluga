@@ -1,20 +1,19 @@
 import { useMemo, useState } from 'react';
 import type { ChatCategory } from '@beluga/core/triage/model.js';
-import { Icon } from '../components/Icon.js';
 import { IconButton, cx } from '../components/ui.js';
 import type { ActionItem } from '../components/SpecMenu.js';
 import { useActions } from '../lib/actions.js';
 import { useApp, useBeluga } from '../lib/beluga.js';
 import { useClock } from '../lib/window-active.js';
 import { usePrefs } from '../lib/prefs.js';
-import { CATEGORY_ORDER, CATEGORY_TITLES, type CategoryEntry, SETTLED_PAGE, categoriesOf, inboxOffersNewChat, statusWords, visibleRows } from './attention-model.js';
+import { CATEGORY_ORDER, CATEGORY_TITLES, type CategoryEntry, SETTLED_PAGE, categoriesOf, statusWords, visibleRows } from './attention-model.js';
 import { type EntryList, EntryRow, useEntryList } from './EntryRow.js';
 import { openEntry } from './entry-open.js';
 import { RowTriageTools, triageItems } from './row-triage-actions.js';
 import { ChatsMenu } from './ChatsMenu.js';
 import { useFilterView } from './ChatFilter.js';
 import { RequestsNav, useRequestsShown, useRequestsWaiting } from '../gateway/RequestsNav.js';
-import { Row, Section } from './sidebar-parts.js';
+import { NewChatRow, Row, Section } from './sidebar-parts.js';
 import s from './Sidebar.module.css';
 import m from './signal.module.css';
 
@@ -66,8 +65,9 @@ export function CategorySections() {
             <Section id={c === 'active' ? 'inbox' : c} title={CATEGORY_TITLES[c]} count={count} keep={[before?.keep ? before.row : null, ...open.map(row)]} action={inbox ? <><ChatsMenu /><IconButton size="small" icon="plus" label="New chat (not tied to a project)" onClick={newChat} /></> : undefined}>
               {before?.row}
               {limited.map(row)}
-              {inbox && !filter.on && inboxOffersNewChat(shown.map((x) => x.e)) ? <Row className={s.hintRow} icon={<Icon name="plus" size={13} />} label="Talk to your agent about anything" onClick={newChat} /> : null}
               {limited.length < shown.length ? <Row className={s.hintRow} label="Show more" onClick={() => setSettledShown(settledShown + SETTLED_PAGE)} /> : null}
+              {/* The header's "+" shows only on hover: this one is always there, also in an empty Inbox. */}
+              {inbox ? <NewChatRow onClick={newChat} /> : null}
             </Section>
           </div>
         );

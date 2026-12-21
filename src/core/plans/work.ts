@@ -15,7 +15,7 @@ import { ApplyError, applyDraft, planBoard, unplaced } from './apply.js';
 import { coherenceWarnings, warningsText } from './coherence.js';
 import { DraftReviewer } from './draft-review.js';
 import { dropEpics, syncEpics } from './epics.js';
-import type { BodyInput, PlanOp, TaskInput } from './edit.js';
+import { type BodyInput, type PlanOp, PlanError, type TaskInput } from './edit.js';
 import { type Autonomy, type Plan, type PlanKeepSide, type PlanMainKeepSide, type PlanRole, type TestsAt, activeDecisions, allTasks, autonomyOf, checkerOf, filedUnder, findMilestone, planAutonomy, planForHome, planTaskOfIssue, planTitle, plansOfHome, reviewerOf, milestoneAgent, roleAgent } from './model.js';
 import { PlanMover } from './move-work.js';
 import { PlanCarry, landCarried } from './carry.js';
@@ -23,11 +23,12 @@ import { answersTo, issueForWorkspace } from '../board/model.js';
 import { type PilotDeps, PlanPilot } from './pilot.js';
 import { type MilestoneView, liveFrom } from './progress.js';
 import { type PlanGit, planGitOf } from './plan-git.js';
-import { type Plans, UNTITLED } from './plans.js';
+import { ARCHIVED, type Plans, UNTITLED } from './plans.js';
 import { type AlongPlace, type PlanProject, WRITE_CHAT_PLAN_PROMPT, chatPlanBrief, checkFailedPrompt, checkerBrief, describePlan, earlierPlansText, headBrief, milestoneNote, planningBrief, proposedPrompt, reviewerBrief, sizeWords, workerNote } from './prompt.js';
 import { THIS_COMPUTER } from '../../shared/assistant.js';
 import { currentAsker } from '../client-context.js';
 import { NO_PROJECT, folderNameFor, isProjectless } from './own-folder.js';
+import { openAsks } from '../triage/facts.js';
 
 /**
  * Plans at work: making a plan (its own conversation, in a project's main folder where Claude only
@@ -85,6 +86,10 @@ export interface PlansWorkDeps {
   readonly newProject?: (name: string) => Promise<string>;
   /** Whether a runtime can be given Beluga's tools (a chat whose agent can't isn't offered a plan of its own). None: every one can. */
   readonly takesTools?: (runtime: string) => boolean;
+  /** Clear Requests (BLG-75): decline an approval waiting in one of the plan's conversations. */
+  readonly declineApproval?: (id: string) => void;
+  /** Clear Requests (BLG-75): take a question off without an answer (your agent carries on without it). */
+  readonly dismissQuestion?: (qid: string) => void;
 }
 
 /** One plan of a chat, as its list shows it (plans.ofHome). `current`: the chat's plan now (planForHome). */
@@ -422,8 +427,9 @@ export class PlansWork {
   }
 
   private approveNow(id: string, by: Actor): Plan {
-    // Closed: refused before anything reaches the board.
+    // Closed or archived (BLG-75): refused before anything reaches the board.
     const plan = this.plans.open(id);
+    if (plan.archivedAt) throw new PlanError(ARCHIVED);
     // Before a board is picked (or made) for it: each task has its repo.
     const missing = unplaced(plan.draft);
     if (missing) throw new Error(missing);
@@ -538,6 +544,36 @@ export class PlansWork {
     const plan = this.plans.setPaused(id, paused, this.me());
     this.pilot.schedule();
     return plan;
+  }
+
+  /** Archive (BLG-75): off the lists, paused, never asking for you. */
+  archive(id: string): Plan {
+    const plan = this.plans.archive(id, this.me());
+    this.pilot.schedule();
+    return plan;
+  }
+
+  /** Restore an archived plan: back on the lists, running again if archiving paused it. */
+  restore(id: string): Plan {
+    const plan = this.plans.restore(id, this.me());
+    this.pilot.schedule();
+    return plan;
+  }
+
+  /**
+   * Clear Requests (BLG-75): every approval in the plan's conversations declined, every question taken
+   * off unanswered, and what it gave up on cleared, so it no longer needs you → how many asks went.
+   */
+  clearRequests(id: string): { readonly plan: Plan; readonly cleared: number } {
+    this.plans.need(id);
+    const asks = openAsks(this.deps.store.getState(), `plan:${id}`);
+    for (const ask of asks) {
+      if (ask.kind === 'approval') this.deps.declineApproval?.(ask.id);
+      else this.deps.dismissQuestion?.(ask.id);
+    }
+    const plan = this.plans.clearRequests(id, this.me());
+    this.pilot.schedule();
+    return { plan, cleared: asks.length };
   }
 
   setParallel(id: string, n: number): Plan {

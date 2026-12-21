@@ -65,7 +65,14 @@ export const PLANS_API = {
   'plans.edit': { args: z.tuple([id, z.array(PlanOpSchema).min(1).max(40)]) },
   // The plan's autonomy, or one milestone's.
   'plans.setAutonomy': { args: z.tuple([id, autonomy, ref.optional()]) },
+  // Pause stops the plan (nothing starts, nobody is woken) and it no longer needs you; Resume goes on from where it was.
   'plans.setPaused': { args: z.tuple([id, z.boolean()]) },
+  // Clear Requests (BLG-75): every approval and question in the plan's conversations declined or taken off, and
+  // what it gave up on cleared, so it no longer needs you → { plan, cleared: how many asks went }.
+  'plans.clearRequests': { args: z.tuple([id]) },
+  // Archive (BLG-75): off the sidebar, the Inbox and search, paused, never asking for you; Restore brings it back → the plan.
+  'plans.archive': { args: z.tuple([id]) },
+  'plans.restore': { args: z.tuple([id]) },
   // Close a plan: kept, read-only; its chat can open a new one (chatPlans).
   'plans.close': { args: z.tuple([id]) },
   // Every plan of a chat (its channel), closed and done ones too, newest first.
