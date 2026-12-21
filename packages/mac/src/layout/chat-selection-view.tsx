@@ -179,7 +179,7 @@ export function SidebarChatSelection({ children }: { children: ReactNode }) {
     }));
     // Chats side by side (BLG-1498): the picked ones, each in a pane, live (as many as fit).
     const together: ActionItem[] = count >= 2 ? [{ label: `Open ${pickedWords(kinds, true)} Side by Side`, icon: 'splitView', disabled: busy, onSelect: () => {
-      openSideBySide(actions, picked.map((ws) => ({ kind: 'workspace', id: ws.id, tab: 'chat' })));
+      openSideBySide(client, actions, picked.map((ws) => ({ kind: 'workspace', id: ws.id, tab: 'chat' })));
       store.clear();
     } }] : [];
     const rest = [...regenerate, ...triageItems, ...bulk];

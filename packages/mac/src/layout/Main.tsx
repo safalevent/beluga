@@ -167,7 +167,12 @@ function Page() {
  */
 function MainBody() {
   const split = useSplitShowing();
-  return <div className={s.mainBody}>{split ? <SplitView body={Page} /> : <Page />}</div>;
+  // One tree either way: the chat on screen stays drawn as a chat opens beside it, or closes.
+  return (
+    <div className={s.mainBody}>
+      <SplitView body={Page} solo={!split} />
+    </div>
+  );
 }
 
 /**

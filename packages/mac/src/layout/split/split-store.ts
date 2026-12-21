@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import type { View } from '@beluga/core/store.js';
 import { NO_SPLIT, type SplitState, groupToSave, isSplit, savedSplit } from './split-model.js';
 
 /**
@@ -50,6 +51,28 @@ export const subscribeSplit = (l: () => void): (() => void) => {
 /** A new pane's id (its React key). */
 export const newPaneId = (): string => `pane-${++nextId}`;
 
+/**
+ * The chat on screen alone is drawn as a pane too (SplitView.tsx), with this id: opening a chat
+ * beside it gives its pane this id, and the pane left when the split ends passes its id back. So
+ * that chat stays drawn (its list, its scroll, its images) as the split comes and goes.
+ */
+let soloId = newPaneId();
+
+export const soloPaneId = (): string => soloId;
+
+/** The pane `id` is the chat left on screen as the split ends. */
+export const keepAsSolo = (id: string | undefined): void => {
+  if (id) soloId = id;
+};
+
+/** `split`, its pane holding the chat on screen (`onScreen` says which) given the solo pane's id. */
+export function carrySolo(split: SplitState, onScreen: (view: View) => boolean): SplitState {
+  if (split.panes.some((p) => p.id === soloId)) return split;
+  const at = split.panes.findIndex((p) => onScreen(p.view));
+  if (at < 0) return split;
+  return { ...split, panes: split.panes.map((p, i) => (i === at ? { ...p, id: soloId } : p)) };
+}
+
 export function useSplit<T>(pick: (s: SplitState) => T): T {
   return useSyncExternalStore(subscribeSplit, () => pick(state));
 }
@@ -63,20 +86,30 @@ const leaving = new Set<string>();
 const motionListeners = new Set<() => void>();
 let motionVersion = 0;
 
+function moved(): void {
+  motionVersion++;
+  for (const l of [...motionListeners]) l();
+}
+
 /** The pane `id` was opened just now: it grows in. */
-export const markEntering = (id: string): void => void entering.add(id);
+export function markEntering(id: string): void {
+  if (entering.has(id)) return;
+  entering.add(id);
+  moved();
+}
 
 /** Whether the pane `id` grows in (read as it's first drawn; `doneEntering` once it has). */
 export const isEntering = (id: string): boolean => entering.has(id);
 
-export const doneEntering = (id: string): void => void entering.delete(id);
+export function doneEntering(id: string): void {
+  if (entering.delete(id)) moved();
+}
 
 export function markLeaving(id: string, on: boolean): void {
   if (on === leaving.has(id)) return;
   if (on) leaving.add(id);
   else leaving.delete(id);
-  motionVersion++;
-  for (const l of [...motionListeners]) l();
+  moved();
 }
 
 const subscribeMotion = (l: () => void): (() => void) => {
@@ -89,3 +122,11 @@ export function useLeaving(id: string): boolean {
   useSyncExternalStore(subscribeMotion, () => motionVersion);
   return leaving.has(id);
 }
+
+/** A pane is growing in or shrinking away now: the others hold their chats at their new widths meanwhile. */
+export function useSplitMoving(): boolean {
+  return useSyncExternalStore(subscribeMotion, () => entering.size > 0 || leaving.size > 0);
+}
+
+/** Whether the pane `id` is on its way out (read in a draw that `useSplitMoving` keeps current). */
+export const isLeaving = (id: string): boolean => leaving.has(id);

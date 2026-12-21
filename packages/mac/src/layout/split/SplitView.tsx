@@ -17,7 +17,7 @@ import { SignalMark } from '../signal-marks.js';
 import { workspaceSignal } from '../attention-model.js';
 import { type Pane, distinctHues, moveDivider, normalSizes } from './split-model.js';
 import { closePaneById, evenPanes, focusPane, toggleFull } from './split-actions.js';
-import { doneEntering, getSplit, isEntering, setSplit, useLeaving, useSplit } from './split-store.js';
+import { doneEntering, getSplit, isEntering, isLeaving, setSplit, soloPaneId, useLeaving, useSplit, useSplitMoving } from './split-store.js';
 import { type PaneClient, paneClient } from './pane-client.js';
 import { PaneContext } from './pane-context.js';
 import s from './split.module.css';
@@ -33,11 +33,20 @@ const ENTER_MS = 620;
  * sidebar's highlight follow it); a click anywhere in another pane gives it the focus.
  * `body`: what a pane draws for its chat (the center's own route, seen through the pane).
  */
-export function SplitView({ body }: { body: ComponentType }) {
-  const panes = useSplit((st) => st.panes);
-  const focus = useSplit((st) => st.focus);
+export function SplitView({ body, solo = false }: { body: ComponentType; solo?: boolean }) {
+  const splitPanes = useSplit((st) => st.panes);
+  const windowView = useApp((st) => st.view);
+  const soloId = soloPaneId();
+  // Alone, the chat on screen is one pane with no header (the window's own page): opening a chat
+  // beside it keeps that pane (split-store.ts carrySolo), so it isn't drawn again from nothing.
+  const soloPanes = useMemo(() => [{ id: soloId, view: windowView }], [soloId, windowView]);
+  const panes = solo ? soloPanes : splitPanes;
+  const splitFocus = useSplit((st) => st.focus);
+  const focus = solo ? 0 : splitFocus;
   const sizes = useSplit((st) => st.sizes);
-  const full = useSplit((st) => st.full);
+  const splitFull = useSplit((st) => st.full);
+  const full = !solo && splitFull;
+  const moving = useSplitMoving();
   const prefs = usePrefs();
   const row = useRef<HTMLDivElement>(null);
   const [rowWidth, setRowWidth] = useState(0);
@@ -50,7 +59,11 @@ export function SplitView({ body }: { body: ComponentType }) {
     watch.observe(el);
     return () => watch.disconnect();
   }, []);
-  const shares = normalSizes(sizes, panes.length);
+  const shares = solo ? [1] : normalSizes(sizes, panes.length);
+  // Where each pane ends up once the one going away has gone (a pane coming in already has its share).
+  const going = moving ? panes.map((p) => isLeaving(p.id)) : [];
+  const staying = shares.reduce((sum, x, i) => (going[i] ? sum : sum + x), 0) || 1;
+  const settled = shares.map((x, i) => (going[i] ? 0 : x / staying));
   // Each pane's faint tint: its project's colour, moved a little from a pane's of the same colour.
   const hues = useApp((st) => distinctHues(panes.map((p) => hueOf(st, prefs.rowColors, p.view))), sameItems);
 
@@ -66,13 +79,14 @@ export function SplitView({ body }: { body: ComponentType }) {
     <div
       ref={row}
       className={s.split}
-      data-split={panes.length}
+      data-split={solo ? undefined : panes.length}
+      data-solo={solo ? '' : undefined}
       data-split-full={full ? '' : undefined}
       data-tint={prefs.splitTint ? '' : undefined}
       data-dim={prefs.splitDim}
       data-head={prefs.splitHeader}
-      role="group"
-      aria-label="Chats side by side"
+      role={solo ? undefined : 'group'}
+      aria-label={solo ? undefined : 'Chats side by side'}
     >
       {panes.map((pane, i) => (
         <Fragment key={pane.id}>
@@ -91,11 +105,11 @@ export function SplitView({ body }: { body: ComponentType }) {
               }}
             />
           ) : null}
-          <SplitPane pane={pane} focused={i === focus} share={shares[i] ?? 1 / panes.length} width={rowWidth * (shares[i] ?? 0)} hue={hues[i]} first={i === 0} last={i === panes.length - 1} full={full} body={body} />
+          <SplitPane pane={pane} solo={solo} moving={moving} focused={i === focus} share={shares[i] ?? 1 / panes.length} width={rowWidth * (settled[i] ?? 0)} hue={solo ? undefined : hues[i]} first={i === 0} last={i === panes.length - 1} full={full} body={body} />
         </Fragment>
       ))}
       {/* Under the toolbar, over the pane it's about: a line in that chat's colour, gliding as the focus moves. */}
-      {full ? null : <FocusRail shares={shares} focus={focus} width={rowWidth} hue={hues[focus]} />}
+      {full || solo ? null : <FocusRail shares={shares} focus={focus} width={rowWidth} hue={hues[focus]} />}
     </div>
   );
 }
@@ -125,6 +139,10 @@ function hueOf(st: AppState, colors: RowColors, view: View): number | undefined 
 
 interface PaneProps {
   readonly pane: Pane;
+  /** The chat alone on screen: no header, the window's own state; the same pane once one opens beside it. */
+  readonly solo: boolean;
+  /** Another pane is growing in or shrinking away: this one holds its chat at its settled width meanwhile. */
+  readonly moving: boolean;
   readonly focused: boolean;
   readonly share: number;
   /** Its width when settled, in pixels (a pane growing in keeps its chat this wide meanwhile). */
@@ -139,7 +157,7 @@ interface PaneProps {
 /** Where a pane is in coming in: from nothing, growing, settled. */
 type Arrival = 'start' | 'grow' | 'done';
 
-function SplitPane({ pane, focused, share, width, hue, first, last, full, body: Body }: PaneProps) {
+function SplitPane({ pane, solo, moving, focused, share, width, hue, first, last, full, body: Body }: PaneProps) {
   const { client: home, ui: windowUi } = useBeluga();
   const lens = useRef<PaneClient | undefined>(undefined);
   // Going somewhere from inside the pane (a link, a chat sent from a new one) is the window's, from this pane.
@@ -153,7 +171,7 @@ function SplitPane({ pane, focused, share, width, hue, first, last, full, body: 
     return () => it.dispose();
   }, []);
   // Its whole conversation, as opening it does (a pane kept from last time was never opened).
-  const wsId = pane.view.kind === 'workspace' ? pane.view.id : undefined;
+  const wsId = !solo && pane.view.kind === 'workspace' ? pane.view.id : undefined;
   useEffect(() => {
     if (wsId) void home.api.workspaces.load(wsId).catch(() => undefined);
   }, [home, wsId]);
@@ -167,7 +185,9 @@ function SplitPane({ pane, focused, share, width, hue, first, last, full, body: 
   const take = (): void => {
     if (!focused && !leaving) focusPane(home, pane.id);
   };
-  const held = arrival !== 'done' ? width : heldWidth;
+  // Its chat is laid out once at its new width, not again every frame the panes move (a long chat's
+  // lines wrapping anew each frame is what made opening and closing stutter).
+  const held = arrival !== 'done' ? width : (heldWidth ?? (moving && !solo && width > 0 ? width : undefined));
   const style = {
     flexGrow: arrival === 'start' || leaving ? 0.0001 : share,
     ...(hue !== undefined ? { '--pane-h': String(hue) } : {}),
@@ -178,24 +198,24 @@ function SplitPane({ pane, focused, share, width, hue, first, last, full, body: 
       ref={el}
       className={cx(s.pane, focused && s.focused, arrival === 'start' && s.entering, held !== undefined && s.held, leaving && s.leaving)}
       style={style}
-      data-chat-pane={pane.id}
-      data-pane-focus={focused ? 'true' : 'false'}
+      data-chat-pane={solo ? undefined : pane.id}
+      data-pane-focus={solo ? undefined : focused ? 'true' : 'false'}
       data-tinted={hue !== undefined ? '' : undefined}
-      aria-label={focused ? 'Focused chat' : 'Chat'}
-      onPointerDownCapture={take}
+      aria-label={solo ? undefined : focused ? 'Focused chat' : 'Chat'}
+      onPointerDownCapture={solo ? undefined : take}
       // Typing in it, or tabbing into it, takes it too.
-      onKeyDownCapture={take}
-      onKeyUpCapture={(e) => (e.key === 'Tab' ? take() : undefined)}
+      onKeyDownCapture={solo ? undefined : take}
+      onKeyUpCapture={solo ? undefined : (e) => (e.key === 'Tab' ? take() : undefined)}
     >
       <div className={s.inner}>
-        <PaneHeader pane={pane} focused={focused} first={first} last={last} full={full} />
-        <PaneContext.Provider value={context}>
-          <SplitPaneProvider client={lens.current.client} ui={ui}>
+        {solo ? null : <PaneHeader pane={pane} focused={focused} first={first} last={last} full={full} />}
+        <PaneContext.Provider value={solo ? undefined : context}>
+          <SplitPaneProvider client={lens.current.client} ui={ui} through={solo}>
             <div className={s.body}>
               <Body />
             </div>
             {/* Its menus act on its chat: drawn here, with its state (the window's sheets stay the window's). */}
-            <MenuSheet />
+            {solo ? null : <MenuSheet />}
           </SplitPaneProvider>
         </PaneContext.Provider>
       </div>
@@ -217,6 +237,11 @@ function useArrival(id: string): Arrival {
     });
     return () => cancelAnimationFrame(frame);
   }, [arrival]);
+  // Never growing in (Reduce Motion): it isn't coming in at all; gone before it settled: neither.
+  useEffect(() => {
+    if (arrival === 'done') doneEntering(id);
+  }, [arrival, id]);
+  useEffect(() => () => doneEntering(id), [id]);
   useEffect(() => {
     if (arrival !== 'grow') return;
     const t = setTimeout(() => {

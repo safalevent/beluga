@@ -156,9 +156,10 @@ export function MachineProvider({ machine, client, ui, children }: { machine: st
  * One of the chats side by side (BLG-1498): the views inside draw with the pane's client (this
  * Mac's, its page the pane's chat) and the pane's own UI state (its message box, its menus).
  */
-export function SplitPaneProvider({ client, ui, children }: { client: SocketClient; ui: UiStore; children: ReactNode }) {
+export function SplitPaneProvider({ client, ui, through, children }: { client: SocketClient; ui: UiStore; through?: boolean; children: ReactNode }) {
   const outer = useBeluga();
-  const value = useMemo(() => ({ client, ui, home: outer.home }), [client, ui, outer.home]);
+  // `through`: the chat alone on screen, drawn as a pane (SplitView.tsx), is the window's own.
+  const value = useMemo(() => (through ? outer : { client, ui, home: outer.home }), [through, outer, client, ui]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 
