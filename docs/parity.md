@@ -14,10 +14,10 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `/room` | `session.submit` → `runCommand` | typed in the composer · Sidebar › Channels › Group chat and ⌘K › In this room › Group chat, while someone else is in the room (alone it goes Home: the room's chat is no place of its own, BLG-871) |
 | `/new` | `session.submit` → `runCommand` | typed in the composer · Sidebar project ••• › New worktree (no chat)… · File › New Worktree (No Chat)… (⌘⇧N) · ⌘K › New worktree (no chat) in … (a chat's agent makes its own worktrees: work_in_project) |
 | `/chat` | `session.submit` → `runCommand` | typed in the composer · Sidebar project + · File › New Chat (⌘N: in a project, a new chat on its main folder; elsewhere a chat of its own) · ⌘K › New chat in … |
-| `/review` | `session.submit` → `runCommand` | typed in the composer · the right panel's Changes tab (⌥⌘1; a diff opens in full with ⌘↩) |
+| `/review` | `session.submit` → `runCommand` | typed in the composer · the right panel's Changes tab (⌥⌘2; a diff opens in full with ⌘↩) |
 | `/pr` | `session.submit` → `runCommand` | typed in the composer · Toolbar PR · ⌘K |
 | `/run` | `session.submit` → `runCommand` | typed in the composer · Toolbar Run (shows the terminal, keeps the keyboard in the message box) · the panel's Terminal tab ▶ · person sheet “Run a command…” |
-| `/terminal` | `session.submit` → `runCommand` | typed in the composer · the right panel's Terminal tab (⌥⌘3) or the drawer under the chat (⌘J, Settings › Terminal picks which) · Go › Terminal (⌘6) |
+| `/terminal` | `session.submit` → `runCommand` | typed in the composer · the right panel's Terminal tab (⌥⌘5) or the drawer under the chat (⌘J, Settings › Terminal picks which) · Go › Terminal (⌘6) |
 | `/setup` | `session.submit` → `runCommand` | typed in the composer · the panel terminal's Commands… |
 | `/handoff` | `session.submit` → `runCommand` | typed in the composer · Toolbar ⋯ › Share… › Send a Copy… · ⌘K “Send Someone a Copy…” (Hand off lives in Share, BLG-967) |
 | `/model` | `session.submit` → `runCommand` | typed in the composer (`/model codex:gpt-5` picks another agent: a live conversation is handed off) · Composer agent picker (runtimes as groups, BLG-446) |
@@ -978,7 +978,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `git.syncForkWithClaude` | ✓ “Your fork and the original conflict” › Let Your Agent Handle It: a worktree where your agent merges the original in and opens a PR into the fork |
 | `git.github` | ✓ the GitHub row on a project's home: GitHub ↗, Private/Public, people, open PRs, stars (through gh, cached an hour; Connect GitHub when gh isn't set up) |
 | `git.githubRepo` | ✓ Open on GitHub in a project's right-click and ⋯ menus |
-| `git.log` | ✓ History: a project home's latest commits, the History page (Show All) and the panel's History tab (⌥⌘5), as a graph. A Plastic-mode project or task: its changesets (`cm find changeset`), newest first, a merge drawn from its source changeset (`cm find merge`) and labels as pills (`cm find label`); a path keeps those that touched it (`cm history`), page after page |
+| `git.log` | ✓ History: a project home's latest commits, the History page (Show All) and the panel's History tab (⌥⌘6), as a graph. A Plastic-mode project or task: its changesets (`cm find changeset`), newest first, a merge drawn from its source changeset (`cm find merge`) and labels as pills (`cm find label`); a path keeps those that touched it (`cm history`), page after page |
 | `git.commit` | ✓ a commit in History: message, author, date, parents, files with +/− and their diffs. A Plastic changeset: `cm diff cs:N` and `cm patch cs:N`, binaries not shown |
 | `git.mergePreview` | ✓ the toolbar's Merge into main: where it goes, the commits and files, and checks (conflicts, uncommitted work, the main folder's branch) before you confirm. A Plastic-mode task: `cm merge` without `--merge`, and both branches named when the main folder moved |
 | `git.agentReview` | ✓ a Plastic-mode task's Merge sheet: the agent's ship-or-hold line on its branch when you ask for it (Beluga writes the change to a patch file; the agent reads it with no shell), kept until the branch gets a new changeset. Git's Merge sheet has none. The phone: not yet |

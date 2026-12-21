@@ -142,19 +142,19 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
                 "Toggle Sidebar",
                 Some("Ctrl+CmdOrCtrl+S"),
             )?,
-            // The right panel (Xcode's inspector keys: ⌥⌘0 shows and hides it, ⌥⌘1…4 pick a tab).
+            // The right panel (Xcode's inspector keys: ⌥⌘0 shows and hides it, ⌥⌘1…8 pick a tab: Scratch, Changes, Files, Info first).
             &item(
                 app,
                 "toggle-inspector",
                 "Toggle Panel",
                 Some("Alt+CmdOrCtrl+0"),
             )?,
-            &item(app, "panel-changes", "Changes", Some("Alt+CmdOrCtrl+1"))?,
-            &item(app, "panel-files", "Files", Some("Alt+CmdOrCtrl+2"))?,
-            &item(app, "panel-terminal", "Terminal", Some("Alt+CmdOrCtrl+3"))?,
+            &item(app, "panel-scratch", "Scratch", Some("Alt+CmdOrCtrl+1"))?,
+            &item(app, "panel-changes", "Changes", Some("Alt+CmdOrCtrl+2"))?,
+            &item(app, "panel-files", "Files", Some("Alt+CmdOrCtrl+3"))?,
             &item(app, "panel-info", "Info", Some("Alt+CmdOrCtrl+4"))?,
-            &item(app, "panel-history", "History", Some("Alt+CmdOrCtrl+5"))?,
-            &item(app, "panel-scratch", "Scratch", Some("Alt+CmdOrCtrl+6"))?,
+            &item(app, "panel-terminal", "Terminal", Some("Alt+CmdOrCtrl+5"))?,
+            &item(app, "panel-history", "History", Some("Alt+CmdOrCtrl+6"))?,
             &item(
                 app,
                 "panel-background",

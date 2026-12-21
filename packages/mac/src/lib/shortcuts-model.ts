@@ -83,7 +83,8 @@ export interface ShortcutDef {
 
 const def = (id: string, label: string, section: ShortcutSection, keys: readonly string[], more: Partial<Omit<ShortcutDef, 'id' | 'label' | 'section' | 'keys'>> = {}): ShortcutDef => ({ id, label, section, keys, scope: 'app', menu: id, ...more });
 
-const PANEL = ['changes', 'files', 'terminal', 'info', 'history', 'scratch', 'background', 'phone'] as const;
+// In ⌥⌘1…8 order (PANEL_TABS in panel-model.ts).
+const PANEL = ['scratch', 'changes', 'files', 'info', 'terminal', 'history', 'background', 'phone'] as const;
 const PANEL_NAMES: Record<(typeof PANEL)[number], string> = { changes: 'Changes', files: 'Files', terminal: 'Terminal', info: 'Info', history: 'History', scratch: 'Scratch', background: 'Background', phone: 'Phone' };
 
 /** The talk shortcut (Settings › Voice) shows and clashes here too; it's kept in its own setting. */
