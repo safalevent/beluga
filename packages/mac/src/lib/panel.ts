@@ -94,9 +94,6 @@ export function filesWsOf(state: PanelState): string | undefined {
 /** The worktree a file or diff in full belongs to where you are: yours, a project's main folder, or a friend's shared with you (BLG-1064). */
 export const focusWsOf = (state: PanelState): string | undefined => filesWsOf(state) ?? (state.view.kind === 'shared' ? state.view.id : undefined);
 
-/** Uncommitted files or commits ahead of its base. */
-export const hasChanges = (ws: Workspace | undefined): boolean => (ws?.status?.changed ?? 0) + (ws?.status?.ahead ?? 0) > 0;
-
 export const tabsOf = (state: PanelState): PanelTab[] => panelTabsFor(state.view, workspaceOf(state)?.kind, runtime.phone, state.view.kind === 'workspace' && runtime.planChat === state.view.id, isAskChat(state), Boolean(runtime.desktop)).filter((t) => t !== 'scratch' || getPrefs().scratchTab);
 
 /** Your Mac's chat on screen is an Ask chat (BLG-63): it has a Sources tab. */
@@ -152,7 +149,7 @@ export const recentTabs = (view: View, prefs: UiPrefs = getPrefs()): readonly Do
 export function groupTab(state: PanelState, group: readonly PanelTab[], prefs?: UiPrefs): PanelTab | undefined;
 export function groupTab(state: PanelState, group: readonly DockTab[], prefs?: UiPrefs): DockTab | undefined;
 export function groupTab(state: PanelState, group: readonly DockTab[], prefs: UiPrefs = getPrefs()): DockTab | undefined {
-  return shownIn(group, recentTabs(state.view, prefs), tabsOf(state), hasChanges(workspaceOf(state)));
+  return shownIn(group, recentTabs(state.view, prefs), tabsOf(state));
 }
 
 /** The dock's group this tab is in, while its dock is on screen. */
@@ -162,7 +159,7 @@ const groupOf = (tab: DockTab): readonly DockTab[] | undefined => runtime.groups
 function planLeads(view: View, prefs: UiPrefs): boolean {
   if (view.kind !== 'workspace' || runtime.planChat !== view.id || inCenter('plan') || runtime.docked.includes('plan')) return false;
   const group = groupOf('plan') ?? startGroups(SLOTS, prefs.panelLayout).top;
-  return shownIn(group, recentTabs(view, prefs), SLOTS, false) === 'plan';
+  return shownIn(group, recentTabs(view, prefs), SLOTS) === 'plan';
 }
 
 /** The groups under the panel's top one (the terminal's dock) are open here: the Plan tab has a choice of its own. */
