@@ -21,6 +21,13 @@ describe('the window title areas', () => {
     expect(offenders).toEqual([]);
   });
 
+  // A bare region drags only from the element itself: the title's rows cover most of a bar, so
+  // only a thin strip above them moved the window, and a bare child turns "deep" off for what's in it.
+  it.each(['Toolbar.tsx', 'Sidebar.tsx', path.join('split', 'SplitView.tsx')])('drags the window from all of the bar in %s', (file) => {
+    const regions = readFileSync(path.join(SRC, 'layout', file), 'utf8').match(/data-tauri-drag-region\S*/g);
+    expect(regions?.map((r) => r.replace(/>$/, ''))).toEqual(['data-tauri-drag-region="deep"']);
+  });
+
   // A menu opened by a plain (main-thread) command stays open inside WebView2's handler for the
   // page's call; after that the page's calls stop arriving, so the window's buttons and drag die.
   it('opens the app menu from an async command', () => {

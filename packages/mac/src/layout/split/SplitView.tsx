@@ -275,12 +275,12 @@ function PaneHeader({ pane, focused, first, last, full }: { pane: Pane; focused:
       // A middle click closes it, as a browser's tab.
       onAuxClick={(e) => (e.button === 1 ? close(e) : undefined)}
       title={title.where ? `${title.where} › ${title.name}` : title.name}
-      data-tauri-drag-region
+      data-tauri-drag-region="deep"
     >
       <span className={s.mark} aria-hidden>
         {title.mark}
       </span>
-      <span className={s.name} data-tauri-drag-region>
+      <span className={s.name}>
         {title.name}
       </span>
       {title.signal ? (
