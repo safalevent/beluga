@@ -16,9 +16,10 @@ interface ToolAction { readonly id: string; readonly label: string; readonly hin
 interface Toolbar {
   pickPrimary: (state: AppState, ws: Workspace, all: readonly ToolAction[]) => ToolAction | undefined;
   shortOf: (a: ToolAction) => string;
-  toolbarActions: (state: AppState, ws: Workspace) => { readonly primary?: ToolAction; readonly branch?: BranchState };
+  toolbarActions: (state: AppState, ws: Workspace) => { readonly primary?: ToolAction; readonly branch?: BranchState; readonly more: readonly (readonly ToolAction[])[] };
+  rowActions: (state: AppState, ws: Workspace) => readonly ToolAction[];
 }
-const { pickPrimary, shortOf, toolbarActions } = (await import(MODULE)) as Toolbar;
+const { pickPrimary, shortOf, toolbarActions, rowActions } = (await import(MODULE)) as Toolbar;
 
 const ws = (over: Partial<Workspace> = {}): Workspace => ({ id: 'w1', projectRoot: '/p', projectId: 'p1', name: 'fix-ci', path: '/wt/w1', kind: 'worktree', createdAt: 1, branch: 'beluga/fix-ci', base: 'origin/main', external: false, status: { changed: 0, ahead: 2, behind: 0 }, ...over });
 const pr = (over: Partial<PullRequest> = {}): PullRequest => ({ number: 366, url: 'https://github.com/o/r/pull/366', state: 'OPEN', title: 't', draft: false, checks: 'passing', ...over });
@@ -76,5 +77,21 @@ describe('pickPrimary: a PR’s next step', () => {
     // Pushed: the PR is ready to merge again.
     const pushed = ws({ status: { changed: 0, ahead: 11, behind: 0 } });
     expect(toolbarActions(stateWith(pushed, pr({ number: 398 })), pushed).branch?.steps[0]).toMatchObject({ id: 'merge_pr', label: 'Squash and Merge' });
+  });
+});
+
+describe('rowActions: the right-click menu keeps Archive and Delete (B22-122)', () => {
+  const merged = ws({ status: { changed: 0, ahead: 0, behind: 0 } });
+  const st = stateWith(merged, pr({ state: 'MERGED' }));
+  const ids = (list: readonly ToolAction[]) => list.map((a) => a.action);
+
+  it('a merged worktree: the branch control has them, ⋯ leaves them out, the row menu keeps them', () => {
+    expect(toolbarActions(st, merged).more.flat().some((a) => a.action === 'archive')).toBe(false);
+    expect(ids(rowActions(st, merged))).toEqual(expect.arrayContaining(['archive', 'delete']));
+  });
+
+  it('top bar buttons you hid still show on the row menu', () => {
+    const hidden = { ...st, prefs: { ...st.prefs, hiddenButtons: ['archive', 'delete'] } };
+    expect(ids(rowActions(hidden, merged))).toEqual(expect.arrayContaining(['archive', 'delete']));
   });
 });

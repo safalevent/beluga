@@ -11,7 +11,7 @@ import { openSheet } from '../lib/sheets.js';
 import { type ActionItem, ActionsDropdown } from '../components/SpecMenu.js';
 import { type BulkActionId, type ClickHow, type PickedKinds, type PickedTriage, bulkMessage, bulkTriage, chatBulkActions, chatCount, chatJoins, chatSelectionStore, joinValue, pickedWords, retainVisibleChats, visibleChatIds } from './chat-selection.js';
 import { laterTimes } from './row-triage-actions.js';
-import { toolbarActions } from './toolbar-actions.js';
+import { rowActions } from './toolbar-actions.js';
 import s from './Sidebar.module.css';
 
 interface SidebarSelection {
@@ -45,8 +45,7 @@ const kindsOf = (list: readonly Workspace[]): PickedKinds => ({ chats: list.filt
 
 /** Whether the row's own menu has this action, and it is on. */
 function offers(state: AppState, ws: Workspace, action: BulkActionId): boolean {
-  const menu = toolbarActions(state, ws);
-  return [...(menu.primary ? [menu.primary] : []), ...menu.icons, ...menu.more.flat()].some((item) => item.action === action && !item.disabled);
+  return rowActions(state, ws).some((item) => item.action === action && !item.disabled);
 }
 
 /** One selection for chats and worktrees, in any section of the sidebar. It stays in this window. */

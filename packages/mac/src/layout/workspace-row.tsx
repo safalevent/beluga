@@ -18,7 +18,7 @@ import { secondLine } from './second-line.js';
 import { DotMark, LaterMark, ScheduledMark, SignalMark, nameClass, signalClass } from './signal-marks.js';
 import { chatSchedules } from '@beluga/core/sentinel/model.js';
 import { scheduleMark } from '../chat/schedule-model.js';
-import { inSections, isPrStep, toolbarActions } from './toolbar-actions.js';
+import { inSections, isPrStep, rowActions } from './toolbar-actions.js';
 import { askBeforeWork } from '../lib/work-confirm.js';
 import { chatLinkItems } from '../lib/chat-links.js';
 import { slackRepliesItems } from '../lib/slack-replies.js';
@@ -47,9 +47,8 @@ import o from './other-worktrees.module.css';
  * (the shortcuts show for the workspace you're in, where they work).
  */
 export function workspaceItems(state: AppState, ws: Workspace, run: ReturnType<typeof useActions>['run'], client: ReturnType<typeof useBeluga>['client'], rename?: () => void, regenerate?: { readonly run: () => void; readonly pending: boolean }, color?: ActionItem): ActionItem[] {
-  const { primary, icons, more } = toolbarActions(state, ws);
   const here = state.view.kind === 'workspace' && state.view.id === ws.id;
-  const sections = inSections([...(primary ? [primary] : []), ...icons, ...more.flat()]);
+  const sections = inSections(rowActions(state, ws));
   return [
     { label: 'Open', icon: 'chevronRight', onSelect: () => run({ type: 'open_ws', id: ws.id }) },
     // Beside the chat on screen (BLG-1498); ⌥-click on the row does the same.
