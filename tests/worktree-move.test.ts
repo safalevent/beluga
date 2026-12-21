@@ -53,6 +53,16 @@ function computer(name: string) {
         return add({ name: wsName, branch, path: dir, ...extra });
       },
       markContinuedOn: (id: string, to: string) => patch(id, { continuedOn: to }),
+      // A chat's own worktree (BLG-1616), and a chat made here.
+      primaryOf: (chat: { worktrees?: readonly string[] }) => (chat.worktrees ?? []).map((id) => workspaces.find((w) => w.id === id)).find((w) => w && !w.archived),
+      createChat: async (_p: string, title: string) => {
+        const dir = mkdtempSync(path.join(tmpdir(), 'move-chat-'));
+        dirs.push(dir);
+        return add({ name: title, branch: '', path: dir, kind: 'chat' });
+      },
+      markContinuedFrom: (id: string, from: string, carryFrom: string) => patch(id, { continuedFrom: from, carryFrom }),
+      setAgent: () => undefined,
+      setModel: () => undefined,
       // As the real one: what came along stays out of the commit.
       commitAll: async (id: string, message: string, opts: { orAsBeluga?: boolean }) => {
         const w = workspaces.find((x) => x.id === id)!;
@@ -62,7 +72,7 @@ function computer(name: string) {
     // Archiving takes its folder away (its branch stays), as the real one does.
     archive: async (id: string) => {
       const w = workspaces.find((x) => x.id === id)!;
-      git(root, 'worktree', 'remove', '--force', w.path);
+      if (w.kind === 'worktree') git(root, 'worktree', 'remove', '--force', w.path);
       patch(id, { archived: true });
       return true;
     },
@@ -94,7 +104,16 @@ function computer(name: string) {
       return fn.apply(m, parsed);
     },
   };
-  return { root, store, workspaces, histories, caller, worktree, session };
+  /** A chat (BLG-1616: a Slack mention's on a factory), working in `tree` when given, and what was said in it. */
+  const chat = (title: string, tree?: Workspace): Workspace => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'move-chat-'));
+    dirs.push(dir);
+    const c = add({ name: title, branch: '', path: dir, kind: 'chat', ...(tree ? { worktrees: [tree.id] } : {}) });
+    if (tree) patch(tree.id, { chat: c.id });
+    histories.set(c.id, [{ id: 'c1', type: 'chat', channel: `ws:${c.id}`, from: 'p-me', name: 'Kay', text: 'fix the login', ts: 1, byAgent: false }]);
+    return c;
+  };
+  return { root, store, workspaces, histories, caller, worktree, chat, session };
 }
 
 const go = (a: ReturnType<typeof computer>, b: ReturnType<typeof computer>, id: string, extra: Partial<Parameters<typeof continueOn>[0]> = {}) =>
@@ -113,6 +132,30 @@ describe('Continue On another computer (BLG-808)', () => {
     expect(said.filter((l) => l.type === 'chat').map((l) => (l as { text: string }).text)).toEqual(['write the lexer', 'Lexer done.']);
     expect(said.every((l) => l.channel === `ws:${made}`)).toBe(true);
     expect(a.workspaces.find((w) => w.id === ws.id)).toMatchObject({ archived: true, continuedOn: 'build-box' });
+  });
+
+  it('moves a chat with its own worktree: the chat’s conversation, the worktree’s branch; both archived there (BLG-1616)', async () => {
+    const a = computer('box');
+    const b = computer('mac');
+    const tree = a.worktree('login');
+    const c = a.chat('fix the login', tree);
+    const made = await go(a, b, c.id);
+    const here = b.workspaces.find((w) => w.id === made)!;
+    expect(here).toMatchObject({ kind: 'worktree', branch: 'beluga/login', continuedFrom: 'This Mac' });
+    const said = (b.histories.get(made) as LogItem[]).filter((l) => l.type === 'chat').map((l) => (l as { text: string }).text);
+    expect(said).toEqual(['fix the login']);
+    expect(a.workspaces.find((w) => w.id === c.id)).toMatchObject({ archived: true, continuedOn: 'build-box' });
+    expect(a.workspaces.find((w) => w.id === tree.id)).toMatchObject({ archived: true });
+  });
+
+  it('moves a chat with no worktree as a chat, with no project asked for there (BLG-1616)', async () => {
+    const a = computer('box');
+    const b = computer('mac');
+    const c = a.chat('what does login do');
+    const made = await go(a, b, c.id, { projectThere: async () => Promise.reject(new Error('no project for a chat')) });
+    expect(b.workspaces.find((w) => w.id === made)).toMatchObject({ kind: 'chat', continuedFrom: 'This Mac', carryFrom: 'your agent on This Mac' });
+    expect((b.histories.get(made) as LogItem[]).some((l) => l.type === 'chat')).toBe(true);
+    expect(a.workspaces.find((w) => w.id === c.id)).toMatchObject({ archived: true });
   });
 
   it('carries changes not committed and its scratch folder there, without committing them, and back again (BLG-1413)', async () => {

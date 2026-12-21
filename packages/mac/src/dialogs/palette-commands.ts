@@ -85,6 +85,8 @@ export function paletteCommands(ctx: Ctx): PaletteCommand[] {
           cmd('model', 'model', 'Choose the Model…', 'spark', () => ui.openMenu({ kind: 'model', ...(channel === 'room' ? {} : { channel }) }), 'For this conversation'),
         ]
       : []),
+    // Claude Code sessions outside Beluga (a terminal, another app). Chats show their own as a live strip; this reaches the rest (main folders, unknown folders).
+    { id: 'activity:open', label: 'Go to Activity', icon: 'pulse' as const, hint: 'Claude Code sessions running outside Beluga (a terminal, another app), live', keywords: ['activity', 'claude code', 'sessions', 'agents', 'terminal', 'outside', 'running'], run: () => ctx.actions.run({ type: 'view', view: { kind: 'claude_code' } }) },
     ...(state.board.enabled
       ? [
           { id: 'tasks:new', label: 'New Task…', icon: 'task' as const, hint: 'Plan a piece of work', keywords: ['task', 'issue', 'todo', 'ticket'], run: () => openSheet({ kind: 'new_task' }) },

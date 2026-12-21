@@ -47,7 +47,7 @@ describe('only the account key goes online', () => {
     deviceSet(dir, { v: 1, roster: { owner: account.peerId } });
     const warned: string[] = [];
     const store = new Store(initialState('room'));
-    const sw = networkSwitch({ session: {}, store, identity: generateIdentity(), name: 'Bran-m', dir, demo: false, warn: (t) => warned.push(t) }, {});
+    const sw = networkSwitch({ session: {}, store, identity: generateIdentity(), name: 'Theo-m', dir, demo: false, warn: (t) => warned.push(t) }, {});
     await expect(sw.set(true)).rejects.toThrow();
     // Off on purpose, said where you turn it on (BLG-1486), not as a warning at every start.
     expect(warned).toEqual([]);
@@ -66,33 +66,33 @@ describe('a network change on either side', () => {
 
   it('keeps one friend, by the same id and name, and every message arrives', async () => {
     const kayra = await net.add('Kayra');
-    const bran = await net.add('Bran');
-    await befriend(kayra, bran);
-    const id = bran.identity.peerId;
+    const theo = await net.add('Theo');
+    await befriend(kayra, theo);
+    const id = theo.identity.peerId;
     kayra.mesh.sendDm(id, 'before');
-    await settle(() => bran.mesh.dmHistory(kayra.identity.peerId).some((m) => m.text === 'before'));
+    await settle(() => theo.mesh.dmHistory(kayra.identity.peerId).some((m) => m.text === 'before'));
 
-    // Bran's network goes away (hotspot to mobile data): a new node, new sockets, the same identity.
-    await bran.stop();
+    // Theo's network goes away (hotspot to mobile data): a new node, new sockets, the same identity.
+    await theo.stop();
     kayra.mesh.sendDm(id, 'while away');
-    await bran.start();
-    await settle(() => kayra.friend(id)?.online && bran.mesh.dmHistory(kayra.identity.peerId).some((m) => m.text === 'while away'));
+    await theo.start();
+    await settle(() => kayra.friend(id)?.online && theo.mesh.dmHistory(kayra.identity.peerId).some((m) => m.text === 'while away'));
 
     // Then Kayra's.
     await kayra.stop();
     await kayra.start();
-    await settle(() => kayra.friend(id)?.online && bran.friend(kayra.identity.peerId)?.online);
+    await settle(() => kayra.friend(id)?.online && theo.friend(kayra.identity.peerId)?.online);
     kayra.mesh.sendDm(id, 'after');
-    bran.mesh.sendDm(kayra.identity.peerId, 'back at you');
-    await settle(() => bran.mesh.dmHistory(kayra.identity.peerId).some((m) => m.text === 'after'));
+    theo.mesh.sendDm(kayra.identity.peerId, 'back at you');
+    await settle(() => theo.mesh.dmHistory(kayra.identity.peerId).some((m) => m.text === 'after'));
     await settle(() => kayra.mesh.dmHistory(id).some((m) => m.text === 'back at you'));
 
-    // Still one Bran, by the same id: no second identity, no name of anyone's making.
-    const brans = kayra.mesh.summary().friends.filter((f) => f.name.toLowerCase().startsWith('bran'));
+    // Still one Theo, by the same id: no second identity, no name of anyone's making.
+    const brans = kayra.mesh.summary().friends.filter((f) => f.name.toLowerCase().startsWith('theo'));
     expect(brans.map((f) => f.peerId)).toEqual([id]);
     // The name he sets wins, after the change too.
-    bran.mesh.rename('Bran Orhan');
-    await settle(() => kayra.friend(id)?.name === 'Bran Orhan');
+    theo.mesh.rename('Theo Orhan');
+    await settle(() => kayra.friend(id)?.name === 'Theo Orhan');
     expect(kayra.mesh.dmHistory(id).map((m) => m.text)).toEqual(['before', 'while away', 'after', 'back at you']);
   }, 120_000);
 });

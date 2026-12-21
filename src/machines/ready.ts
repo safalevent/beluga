@@ -88,6 +88,11 @@ export interface ReadyDeps {
   readonly cm?: CmRunner;
   /** A project's tasks leave the art out (a code-only Plastic project). */
   readonly setCopy?: (projectId: string, mode: 'lean') => void;
+  /**
+   * On a factory: the GitHub token for a clone the member `asker` started (theirs, else the factory's:
+   * factory/git-owner.ts cloneGitEnv), with git's helper; undefined: gh's sign-in here, as before.
+   */
+  readonly cloneEnv?: (asker: string | undefined) => Readonly<Record<string, string>> | undefined;
 }
 
 /** The folder name for a Plastic repository: "Cloud Repositories/My Game@team@unity" → "My-Game". */
@@ -106,20 +111,26 @@ export class Readying {
   private readonly runs = new Map<string, ReadyRun>();
   /** A run's work in flight (one at a time per run). */
   private readonly busy = new Set<string>();
+  /** On a factory: the member who asked for each run (their GitHub token clones it). */
+  private readonly askers = new Map<string, string>();
 
   constructor(private readonly deps: ReadyDeps) {}
 
   /** Get the project at `origin` (a git address, or a Plastic project's identity with its branch) ready here → the run, to follow with status(). */
-  start(origin: string, name?: string, plastic?: PlasticReady): ReadyRun {
+  start(origin: string, name?: string, plastic?: PlasticReady, asker?: string): ReadyRun {
     const rep = repOfIdentity(origin);
+    // A member on a factory (BLG-1576): a git address only, under the name the factory picks from it.
+    if (asker !== undefined && rep !== undefined) throw new Error('On a factory a member gets a project ready from its git address (https or ssh).');
+    if (asker !== undefined) name = undefined;
     if (rep === undefined && !cloneableOrigin(origin)) throw new Error('That isn’t a git address Beluga can clone');
     if (rep !== undefined && plastic && !shareableBranch(plastic.branch)) throw new Error(branchWithSpace(plastic.branch));
     // Already getting it ready: the same run.
     const going = [...this.runs.values()].find((r) => sameRepo(r.origin, origin) && (r.state === 'running' || r.state === 'asking'));
     if (going) return going;
     const project = name?.trim() || (rep !== undefined ? repFolder(rep) : repoName(origin)) || 'project';
-    const run: ReadyRun = { id: randomUUID(), computer: this.deps.name(), project, origin, ...(rep !== undefined ? { plastic: { branch: plastic?.branch ?? '/main', ...(plastic?.codeOnly ? { codeOnly: true } : {}) } } : {}), state: 'running', steps: firstSteps(project, rep !== undefined) };
+    const run: ReadyRun = { id: randomUUID(), computer: this.deps.name(), project, origin, ...(asker !== undefined ? { askedBy: asker } : {}), ...(rep !== undefined ? { plastic: { branch: plastic?.branch ?? '/main', ...(plastic?.codeOnly ? { codeOnly: true } : {}) } } : {}), state: 'running', steps: firstSteps(project, rep !== undefined) };
     this.set(run);
+    if (asker) this.askers.set(run.id, asker);
     this.go(run.id, () => this.prepare(run.id));
     return run;
   }
@@ -149,7 +160,11 @@ export class Readying {
   private set(run: ReadyRun): void {
     this.runs.delete(run.id);
     this.runs.set(run.id, run);
-    while (this.runs.size > KEEP_RUNS) this.runs.delete(this.runs.keys().next().value!);
+    while (this.runs.size > KEEP_RUNS) {
+      const oldest = this.runs.keys().next().value!;
+      this.runs.delete(oldest);
+      this.askers.delete(oldest);
+    }
   }
 
   private step(id: string, step: StepId, patch: Parameters<typeof withStep>[2]): ReadyRun {
@@ -188,10 +203,12 @@ export class Readying {
     this.step(id, 'clone', { state: 'active', detail: target.replace(this.deps.home, '~') });
     const gh = await this.deps.gh().catch(() => 'missing' as const);
     const slug = githubSlug(run.origin);
-    const command = slug && gh === 'signed_in' ? `gh repo clone ${q(slug)} ${q(target)}` : `GIT_TERMINAL_PROMPT=0 git clone ${q(run.origin)} ${q(target)}`;
-    const cloned = await this.deps.sh(command, { cwd: folder, timeoutMs: CLONE_MS });
+    // A member's own token (or the factory's) answers through the helper: never in the URL, so never in .git/config.
+    const owned = slug ? this.deps.cloneEnv?.(this.askers.get(id)) : undefined;
+    const command = slug && gh === 'signed_in' && !owned ? `gh repo clone ${q(slug)} ${q(target)}` : `GIT_TERMINAL_PROMPT=0 git clone ${q(run.origin)} ${q(target)}`;
+    const cloned = await this.deps.sh(command, { cwd: folder, timeoutMs: CLONE_MS, ...(owned ? { env: owned } : {}) });
     if (cloned.code !== 0) {
-      const trouble = cloneTrouble(cloned.out, run.computer, gh);
+      const trouble = owned ? ownedCloneTrouble(cloned.out, run.computer) : cloneTrouble(cloned.out, run.computer, gh);
       return this.fail(id, 'clone', trouble.words, trouble.fix);
     }
     const added = await this.deps.addProject(target);
@@ -515,6 +532,20 @@ const sessions = new WeakMap<Session, Readying>();
 /** This session's readiness runs (made on first use). */
 export function readyingOf(s: Session, name: () => string = () => os.hostname()): Readying {
   let r = sessions.get(s);
-  if (!r) sessions.set(s, (r = new Readying(realReadyDeps(s, name))));
+  if (!r) sessions.set(s, (r = new Readying({ ...realReadyDeps(s, name), cloneEnv: (asker) => cloneEnvs.get(s)?.(asker) })));
   return r;
+}
+
+const cloneEnvs = new WeakMap<object, (asker: string | undefined) => Readonly<Record<string, string>> | undefined>();
+
+/** On a factory (BLG-1568): clones of GitHub projects use the asking member's token, else the factory's (factory/git-owner.ts cloneGitEnv). */
+export const attachCloneEnv = (session: object, env: ((asker: string | undefined) => Readonly<Record<string, string>> | undefined) | undefined): void =>
+  void (env ? cloneEnvs.set(session, env) : cloneEnvs.delete(session));
+
+/** A clone with a member's token (or the factory's) that failed: neither can read it, said so with what to do. */
+function ownedCloneTrouble(out: string, computer: string): { readonly words: string; readonly fix?: { readonly words: string } } {
+  if (/could not read username|authentication failed|terminal prompts disabled|403|denied to|repository not found|not found/i.test(out)) {
+    return { words: `Neither your GitHub sign-in on ${computer} nor the factory’s own can read that repository. Sign in to GitHub there with an account that can, or ask an admin to give the factory’s own access.`, fix: { words: 'Sign In to GitHub There' } };
+  }
+  return cloneTrouble(out, computer, 'signed_in');
 }

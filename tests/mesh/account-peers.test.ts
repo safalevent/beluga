@@ -3,7 +3,7 @@ import { dmConversation } from '../../src/net/mesh/views.js';
 import { type Crowd, type Person, befriend, crowd, settle, texts } from './helpers.js';
 
 /**
- * Every computer a full peer (BLG-1483): Bran's MacBook and Mac mini keep the same messages, reads,
+ * Every computer a full peer (BLG-1483): Theo's MacBook and Mac mini keep the same messages, reads,
  * status, name and groups, catch up after time apart, fill a gap from a friend's copy when they were
  * never on together, and reach each other through a friend's Mac when there's no direct route.
  */
@@ -22,62 +22,62 @@ const linkedToOwn = (p: Person): boolean => p.mesh.ownDevices().some((d) => !d.s
 describe('your computers keep the same network (BLG-1483)', () => {
   it('messages, edits, reactions, reads, who you are and groups; after time apart; and from a friend', async () => {
     const kayra = await net.add('kayra');
-    const bran = await net.add('bran');
-    await befriend(kayra, bran);
-    const mini = await net.addDevice(bran, 'bran-mini');
+    const theo = await net.add('theo');
+    await befriend(kayra, theo);
+    const mini = await net.addDevice(theo, 'theo-mini');
     const K = kayra.identity.peerId;
-    const B = bran.identity.peerId;
+    const B = theo.identity.peerId;
     await settle(() => mini.mesh.isFriend(K) && linkedToOwn(mini));
     await settle(() => kayra.mesh.linkedDevices(B).length === 2);
 
-    // Both ways: Kayra's message is on both; Bran's answer from the MacBook is his on the mini too, delivered.
-    const hi = kayra.mesh.sendDm(B, 'hi bran');
-    const reply = bran.mesh.sendDm(K, 'hi kayra');
+    // Both ways: Kayra's message is on both; Theo's answer from the MacBook is his on the mini too, delivered.
+    const hi = kayra.mesh.sendDm(B, 'hi theo');
+    const reply = theo.mesh.sendDm(K, 'hi kayra');
     await settle(() => has(mini, K, hi.id) && mini.mesh.dmHistory(K).find((m) => m.id === reply.id)?.mine);
     await settle(() => mini.mesh.dmHistory(K).find((m) => m.id === reply.id)?.status === 'delivered');
 
     // An edit on the MacBook; a reaction and a read on the mini: on both, once.
-    bran.mesh.editMessage(dmConversation(K), reply.id, 'hi kayra!');
+    theo.mesh.editMessage(dmConversation(K), reply.id, 'hi kayra!');
     mini.mesh.react(dmConversation(K), hi.id, '👍', true);
     mini.mesh.markRead(dmConversation(K));
     await settle(() => mini.mesh.dmHistory(K).find((m) => m.id === reply.id)?.text === 'hi kayra!');
-    await settle(() => bran.mesh.dmHistory(K).find((m) => m.id === hi.id)?.reactions?.[0]?.emoji === '👍');
-    await settle(() => bran.friend(K)?.unread === 0);
+    await settle(() => theo.mesh.dmHistory(K).find((m) => m.id === hi.id)?.reactions?.[0]?.emoji === '👍');
+    await settle(() => theo.friend(K)?.unread === 0);
     await settle(() => kayra.mesh.dmHistory(B).find((m) => m.id === hi.id)?.reactions?.length);
     expect(mini.mesh.dmHistory(K).filter((m) => m.id === hi.id)).toHaveLength(1);
     expect(kayra.mesh.dmHistory(B).filter((m) => m.id === reply.id)).toHaveLength(1);
 
     // Who you are is the account's: a status set on one, a name on the other, and Kayra sees the same.
-    bran.mesh.setPresence({ state: 'away', note: 'lunch' });
-    mini.mesh.rename('Bran S');
-    await settle(() => mini.mesh.getPresence().state === 'away' && bran.mesh.summary().self?.name === 'Bran S');
-    await settle(() => kayra.friend(B)?.name === 'Bran S' && kayra.friend(B)?.presence.state === 'away');
+    theo.mesh.setPresence({ state: 'away', note: 'lunch' });
+    mini.mesh.rename('Theo S');
+    await settle(() => mini.mesh.getPresence().state === 'away' && theo.mesh.summary().self?.name === 'Theo S');
+    await settle(() => kayra.friend(B)?.name === 'Theo S' && kayra.friend(B)?.presence.state === 'away');
 
     // A group made on the MacBook is on the mini too, and both write in it.
-    const group = bran.mesh.createGroup('trip', [K]);
+    const group = theo.mesh.createGroup('trip', [K]);
     await settle(() => mini.group(group.id));
     mini.mesh.sendGroup(group.id, 'from the mini');
-    bran.mesh.sendGroup(group.id, 'from the macbook');
-    await settle(() => [kayra, bran, mini].every((p) => ['from the mini', 'from the macbook'].every((t) => texts(p, group.id).includes(t))));
+    theo.mesh.sendGroup(group.id, 'from the macbook');
+    await settle(() => [kayra, theo, mini].every((p) => ['from the mini', 'from the macbook'].every((t) => texts(p, group.id).includes(t))));
 
     // Apart: the mini sleeps while the MacBook talks and reads; it wakes up and catches up.
     await mini.stop();
     const asked = kayra.mesh.sendDm(B, 'are you there?');
-    await settle(() => has(bran, K, asked.id));
-    const answer = bran.mesh.sendDm(K, 'yes');
-    bran.mesh.markRead(dmConversation(K));
+    await settle(() => has(theo, K, asked.id));
+    const answer = theo.mesh.sendDm(K, 'yes');
+    theo.mesh.markRead(dmConversation(K));
     await mini.start();
     await settle(() => has(mini, K, asked.id) && has(mini, K, answer.id));
     await settle(() => mini.friend(K)?.unread === 0);
 
     // Never on together: the mini sleeps while Kayra and the MacBook talk, the MacBook sleeps before the
-    // mini wakes. Kayra's copy fills the gap: Kayra's message, and Bran's own answer (his signature on it).
+    // mini wakes. Kayra's copy fills the gap: Kayra's message, and Theo's own answer (his signature on it).
     await mini.stop();
     const late = kayra.mesh.sendDm(B, 'call me');
-    await settle(() => has(bran, K, late.id));
-    const ok = bran.mesh.sendDm(K, 'ok, at 6');
+    await settle(() => has(theo, K, late.id));
+    const ok = theo.mesh.sendDm(K, 'ok, at 6');
     await settle(() => has(kayra, B, ok.id));
-    await bran.stop();
+    await theo.stop();
     await mini.start();
     await settle(() => has(mini, K, late.id) && mini.mesh.dmHistory(K).find((m) => m.id === ok.id)?.mine);
   }, 120_000);

@@ -22,6 +22,7 @@ import {
   totalUnread,
   unreadSince,
   keepsFollowing,
+  selfShown,
 } from '../packages/mac/src/network/net-model.js';
 
 /** The Mac app's friends, groups and status screens: what they say and decide (packages/mac/src/network/net-model.ts). */
@@ -283,5 +284,13 @@ describe('chat tabs', () => {
     expect(closeTab(['group:launch', 'dm:bob', 'group:design'], 'dm:bob')).toEqual({ open: ['group:launch', 'group:design'], next: 'group:design' });
     expect(closeTab(['group:launch', 'dm:bob'], 'dm:bob')).toEqual({ open: ['group:launch'], next: 'group:launch' });
     expect(closeTab(['dm:bob'], 'dm:bob')).toEqual({ open: [], next: undefined });
+  });
+});
+
+describe('selfShown', () => {
+  it('never reads Online while this Mac reaches nobody (BLG-1594)', () => {
+    expect(selfShown({ presence: { state: 'online' } })).toEqual({ state: 'online', line: 'Online' });
+    expect(selfShown({ presence: { state: 'online' }, reach: 'reconnecting' })).toEqual({ state: 'away', line: 'Reconnecting…' });
+    expect(selfShown({ presence: { state: 'dnd' }, reach: 'unreachable' })).toEqual({ state: 'offline', line: 'Not connected · retrying' });
   });
 });

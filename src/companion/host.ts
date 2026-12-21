@@ -26,6 +26,7 @@ import type { TerminalManager } from '../terminal/pty-host.js';
 import { TermRelay, isWorkspaceTerminal, keysOf, nextShellKey, terminalView, workspaceOf } from './terminals.js';
 import { findByName, listFolder, readPage } from './worktree-files.js';
 import { Reach, type RelayTunnel } from './reach.js';
+import type { RelayRoute } from './relay.js';
 import { Awake, awakeFor } from './awake.js';
 import { computersKey, namedPhones, setPhoneRecord } from '../machines/phones.js';
 import { detectNotices } from '../core/notify.js';
@@ -66,6 +67,9 @@ import { type Delivery, NO_PUSH, type Nudge, type Pusher, atMac, deliver, newMes
 import { type ConvOutput, type ViewContext, channelOf, chatMessages, convTopic, convTurns, needsYou, phoneChannel, sentinelDone, viewOf } from './views.js';
 import { macChatTarget, THE_COMPUTER, THIS_COMPUTER, upFirst, YOUR_COMPUTER } from '../shared/assistant.js';
 import { kindHereNow } from '../machines/kind.js';
+import type { PhoneMember } from '../machines/machines.js';
+import { stateForMember } from '../factory/access.js';
+import { runAsAsker } from '../core/client-context.js';
 
 /**
  * Your Mac's side of the phone link (docs/companion.md, "The link"). Its own DHT node listens at
@@ -131,8 +135,14 @@ export interface CompanionHostOptions {
   readonly dht?: { readonly bootstrap?: readonly BootstrapNode[]; readonly host?: string; /** Tests: turn away every direct connection (as a network with client isolation does). */ readonly refuseDirect?: boolean };
   /** The relay's tunnel (reach.ts): 'cloudflared' (the daemon's), a function (tests), or 'off' (the default). */
   readonly relay?: RelayTunnel;
+  /** Whether the relay's tunnel may open now (Settings › Remote access: not direct only or network only). Unset: yes. */
+  readonly relayAllowed?: () => boolean;
   /** The LAN way (reach.ts, 1.68): a TCP port phones on the same network dial, named in the DHT record. Off by default; tests name loopback. */
   readonly lan?: boolean | (() => readonly string[]);
+  /** A factory's device lock (BLG-1582): true while nothing outside the tailnet may come in (DHT, relay, LAN all refuse). */
+  readonly outsideClosed?: () => boolean;
+  /** The factory's tailnet door: the companion key answers there too, behind the same firewall. */
+  readonly door?: { add(route: RelayRoute): void };
   /** Keeps the Mac awake while a phone is paired and Settings says so (awake.ts); tests pass their own. */
   readonly awake?: Awake;
   readonly coalesceMs?: number;
@@ -168,11 +178,15 @@ export interface MachinesPort {
   admit(linkHex: string): DeviceCert | undefined;
   /** Keep the node running (a computer pairing, a join, devices to keep in step). */
   wanted(): boolean;
+  /** Something of yours may dial in through the relay (another computer, a pairing, a join, a factory's members). Unset: as `wanted`. */
+  relayWanted?(): boolean;
   /** A computer pairing's temporary keys (they get a relay record too). */
   keyPairs(): readonly KeyPair[];
   accept(stream: NoiseSocket, cert: DeviceCert, overRelay: boolean): void;
   /** A phone of your set with this link key, paired on another device of yours (BLG-809): it comes in as a phone. */
   phone?(linkHex: string): DeviceCert | undefined;
+  /** On a factory (BLG-1570): a member's phone, as whom its calls run and what it may do and see. */
+  member?(cert: DeviceCert): PhoneMember | undefined;
   /** The phones of your set (the relay record names them too). */
   phones?(): readonly DeviceCert[];
   /** Your computers as phones dial them (the `computers` frame), and when they change. */
@@ -237,6 +251,8 @@ class PhoneLink implements PhoneLinkHandle {
   adbCode?: { code: string; at: number };
   /** The computers list it was last told (computersKey), so it hears it again only when it changes. */
   computersSent?: string;
+  /** A factory member's phone (BLG-1570): its calls run as them, with their limits, and it sees what they may. */
+  readonly member?: PhoneMember;
   private reqId = 0;
   private readonly reqs = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }>();
   private tunId = 0;
@@ -253,6 +269,7 @@ class PhoneLink implements PhoneLinkHandle {
     private readonly host: CompanionHost,
   ) {
     this.clientId = `phone:${deviceId(device.cert)}`;
+    this.member = host.memberOf(device.cert);
     this.terms = host.termRelay(this);
     socket.on('message', (text) => {
       this.heard = Date.now();
@@ -496,7 +513,7 @@ class PhoneLink implements PhoneLinkHandle {
   }
 
   private sendView(topic: Topic, st: TopicState): void {
-    const data = this.host.render(topic);
+    const data = this.host.render(topic, this);
     if (data === undefined) return;
     const json = JSON.stringify(data);
     const hash = createHash('sha256').update(json).digest('base64');
@@ -545,6 +562,8 @@ export class CompanionHost {
       tunnel: opts.relay ?? 'off',
       ...(opts.lan ? { lan: opts.lan } : {}),
       ...(opts.log ? { log: opts.log } : {}),
+      // The tunnel only while something dials through it (#891): no cloudflared on a fresh install.
+      wanted: () => this.relayWanted(),
       // The relay's URL goes in the pairing link (its QR redraws) and in each welcome.
       onChange: () => this.publish(),
       // The companion key's record names the phones still paired (a removed one learns it's removed).
@@ -938,6 +957,12 @@ export class CompanionHost {
   /** A call from a phone: only what the allowlist says it may, then exactly as a screen's call. */
   async phoneCall(link: PhoneLink, method: string, args: readonly unknown[]): Promise<CallOutcome> {
     if (!phoneMay(method)) return { ok: false, error: `${method} is only on ${YOUR_COMPUTER}` };
+    // A factory member's phone (BLG-1570): the phone's limits, then the member's, and it runs as them.
+    if (link.member) {
+      const refused = link.member.refuses(method, args);
+      if (refused) return { ok: false, error: refused };
+      return runAsAsker(link.member.asker, () => this.opts.call(link.clientId, method, args));
+    }
     // A conversation asked from the phone: tell it when its answer is done.
     if (method === 'session.submit') {
       const channel = (args[1] as { channel?: unknown } | null | undefined)?.channel;
@@ -961,8 +986,19 @@ export class CompanionHost {
     };
   }
 
-  render(topic: Topic): unknown {
-    const state = this.state();
+  /** A factory member's phone, when `cert` is one (BLG-1570). */
+  memberOf(cert: DeviceCert): PhoneMember | undefined {
+    return this.opts.machines?.member?.(cert);
+  }
+
+  /** Close a device's phone links at once (a factory member removed, or their phone forgotten). */
+  closeDevice(device: string, reason = 'This phone may no longer come in'): void {
+    for (const link of [...this.links]) if (link.device.cert.device === device) link.close(4010, reason);
+  }
+
+  render(topic: Topic, link?: PhoneLink): unknown {
+    // A factory member's phone sees what they may: never another member's private items.
+    const state = link?.member ? stateForMember(this.state(), link.member.hidden()) : this.state();
     let data = viewOf(state, this.ctx, topic);
     // A view must fit in a frame: a long conversation sends fewer turns (the rest: companion.older).
     let size = data === undefined ? 0 : Buffer.byteLength(JSON.stringify(data));
@@ -1079,6 +1115,8 @@ export class CompanionHost {
     this.changeTimer = setTimeout(() => {
       this.changeTimer = undefined;
       if (this.stopped) return;
+      // Remote access may have changed (Settings): the tunnel follows without a restart.
+      this.reach.refresh();
       for (const link of this.links) for (const t of link.topics.keys()) link.schedule(t);
       void this.notice();
     }, Math.min(100, this.coalesceMs));
@@ -1276,6 +1314,8 @@ export class CompanionHost {
     const wanted = this.wanted();
     if (wanted) {
       await this.ensureNode().catch((err: unknown) => this.logLine(`could not start: ${String(err)}`));
+      // A phone or pairing that just came opens the tunnel, the last one that went closes it.
+      this.reach.refresh();
       // A pairing that just opened gets its relay record too.
       void this.reach.publish();
     } else if (this.node) {
@@ -1290,6 +1330,16 @@ export class CompanionHost {
 
   private wanted(): boolean {
     return this.opts.devices.size > 0 || this.pairing.isOpen || Boolean(this.opts.machines?.wanted());
+  }
+
+  /**
+   * The relay's tunnel is used (#891): a phone, a pairing, or something of your set that may dial in.
+   * The app alone, with nothing paired, keeps its node (BLG-1349) but opens no tunnel.
+   */
+  private relayWanted(): boolean {
+    if (this.opts.relayAllowed && !this.opts.relayAllowed()) return false;
+    const machines = this.opts.machines;
+    return this.opts.devices.size > 0 || this.pairing.isOpen || Boolean(machines && (machines.relayWanted ? machines.relayWanted() : machines.wanted()));
   }
 
   /** Your device set changed (a computer pairing opened, a computer joined): run or stop the node, publish again. */
@@ -1335,12 +1385,19 @@ export class CompanionHost {
       // and the apps and computers of your set (BLG-774), each by its role: a phone never passes as one.
       // and the phones of your set, paired on another device of yours (BLG-809), as phones.
       const firewall = (remote: Buffer): boolean => !this.phoneByLink(remote.toString('hex')) && !this.opts.machines?.admit(remote.toString('hex'));
-      const server = node.createServer({ firewall: this.opts.dht?.refuseDirect ? () => true : firewall }, (stream: NoiseSocket) => this.accept(stream));
+      // Locked to the tailnet (BLG-1582): every outside way turns everyone away, whatever else says.
+      const closed = (): boolean => this.opts.outsideClosed?.() ?? false;
+      const outside = (remote: Buffer): boolean => closed() || firewall(remote);
+      const server = node.createServer({ firewall: this.opts.dht?.refuseDirect ? () => true : outside }, (stream: NoiseSocket) => this.accept(stream));
       await server.listen(keyPair);
+      // The tailnet door answers at the companion key too: its own checks first, then the same firewall.
+      this.opts.door?.add({ keyPair, firewall, accept: (stream) => this.accept(stream) });
       // The same, through the relay: the companion key answers there behind the same firewall.
-      this.reach.server.add({ keyPair, firewall, accept: (stream) => this.accept(stream, true) });
-      await this.reach.start().catch((err: unknown) => this.logLine(`no relay: ${String(err)}`));
-      this.reach.publishOn(node, () => [keyPair, ...this.pairing.keyPairs(), ...(this.opts.machines?.keyPairs() ?? [])]);
+      this.reach.server.add({ keyPair, firewall: outside, accept: (stream) => this.accept(stream, true) });
+      if (!closed()) {
+        await this.reach.start().catch((err: unknown) => this.logLine(`no relay: ${String(err)}`));
+        this.reach.publishOn(node, () => [keyPair, ...this.pairing.keyPairs(), ...(this.opts.machines?.keyPairs() ?? [])]);
+      } else this.logLine('locked to the tailnet: no relay, no tunnel and no record on the network');
       this.server = server;
       return node;
     })()

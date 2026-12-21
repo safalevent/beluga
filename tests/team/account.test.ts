@@ -279,7 +279,7 @@ describe('team-ups on every computer of yours (BLG-1484)', () => {
     const link = (id: string, peerId: string) => ({ id, peerId, repo: API, label: 'acme/api', theirProject: 'api', since: 1, rev: 1 });
     writeFileSync(path.join(dirA, 'teams.json'), JSON.stringify({ v: 2, links: [link('tl_fri111111', FRIEND), link('tl_old222222', old.peerId)], gone: [], offers: [], devices: {}, pins: {} }));
     const line = (peerId: string, name: string) => ({ peerId, name, since: 1, on: true, at: 1 });
-    writeFileSync(path.join(dirA, 'team-roster.json'), JSON.stringify({ v: 2, rosters: { [API]: [line(YOU, 'Kay'), line(FRIEND, 'Ata'), line(old.peerId, 'Bran')] } }));
+    writeFileSync(path.join(dirA, 'team-roster.json'), JSON.stringify({ v: 2, rosters: { [API]: [line(YOU, 'Kay'), line(FRIEND, 'Ata'), line(old.peerId, 'Theo')] } }));
     const home = new Home();
     const a = new Computer('a'.repeat(64), home);
     const b = new Computer('b'.repeat(64), home);

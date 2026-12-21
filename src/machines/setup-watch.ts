@@ -31,8 +31,8 @@ export class SetupWatch {
   constructor(private readonly deps: SetupWatchDeps) {}
 
   /** Set Up on computer `id` (or the one going on there). */
-  async start(id: string): Promise<SetupRun> {
-    const run = await this.deps.ask(id, { start: true });
+  async start(id: string, what?: { readonly desktop?: boolean }): Promise<SetupRun> {
+    const run = await this.deps.ask(id, what?.desktop ? { desktop: true } : { start: true });
     this.keep(id, run);
     this.follow(id);
     return run;

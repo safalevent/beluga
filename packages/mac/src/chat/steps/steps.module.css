@@ -633,9 +633,11 @@ button.head:focus-visible {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  flex-shrink: 0;
   margin-left: auto;
   padding: 0 7px;
   height: 18px;
+  white-space: nowrap;
   border-radius: 9px;
   color: var(--text-3);
   font-size: 0.8rem;

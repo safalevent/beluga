@@ -1,6 +1,6 @@
 import type { AppState } from '@beluga/core/store.js';
 import type { Workspace } from '@beluga/workspaces/types.js';
-import { findWorkspace, stateOf } from '@beluga/ui/workspace-models.js';
+import { chatProjectsOf, findWorkspace, ownerChatOf, stateOf } from '@beluga/ui/workspace-models.js';
 import { type SharedWithPerson, sharedWithWords, worktreeSharedWith } from '@beluga/ui/worktree-share.js';
 import { notOnPr, notOnPrLabel } from '@beluga/core/branch-state.js';
 import { heldIn, rowHolders } from '@beluga/core/threads/holder.js';
@@ -132,7 +132,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({ ws, indent, fold, extra
   const asked = useAskedHere(ws);
   // Only what the row shows: another conversation streaming doesn't draw it again (KLD-48).
   const twoLines = Boolean(extras || tall);
-  const { selected, threads, st, signal, line, where, archiving, gap, scheduled } = useApp(
+  const { selected, threads, st, signal, line, where, archiving, gap, scheduled, owner, worksIn } = useApp(
     (state) => ({
       selected: state.view.kind === 'workspace' && (state.view.id === ws.id || (rowHolders(state).get(state.view.id) === ws.id && !(fold?.open && fold.shows?.includes(state.view.id)))),
       threads: heldIn(state, ws.id).filter((id) => findWorkspace(state.projects, id)?.thread).length,
@@ -146,6 +146,9 @@ export const WorkspaceRow = memo(function WorkspaceRow({ ws, indent, fold, extra
       gap: ws.kind === 'worktree' && !ws.archived ? notOnPr(state.prs[ws.id], ws) : undefined,
       // Woken by a sentinel on a schedule (BLG-401): how many, and whether all are off (or ran their one time).
       scheduled: state.selfId ? scheduleMark(chatSchedules(state.sentinel, `${state.selfId}/ws:${ws.id}`)) : undefined,
+      // A worktree a chat works in: that chat (its row opens it). A chat that works in worktrees: their projects.
+      owner: ownerChatOf(state.projects, ws)?.name,
+      worksIn: ws.kind === 'chat' ? chatProjectsOf(state.projects, ws).map((p) => p.name) : [],
     }),
     sameDeep,
   );
@@ -227,16 +230,31 @@ export const WorkspaceRow = memo(function WorkspaceRow({ ws, indent, fold, extra
         }}
         label={row.label(
           <>
-            <ExtrasName name={ws.name} extras={extras} className={cx(ws.external && s.external, nameClass(signal))} />
-            {where ? <span className={o.where}>{where.folder}</span> : null}
+            {worksIn.length ? (
+              // The name gives way, never its projects' chips.
+              <span className={s.withChips}>
+                <ExtrasName name={ws.name} extras={extras} className={cx(s.chipName, ws.external && s.external, nameClass(signal))} />
+                {worksIn.map((name) => (
+                  <span key={name} className={s.projectChip} data-works-in={name}>
+                    {name}
+                  </span>
+                ))}
+              </span>
+            ) : (
+              <>
+                <ExtrasName name={ws.name} extras={extras} className={cx(ws.external && s.external, nameClass(signal))} />
+                {where ? <span className={o.where}>{where.folder}</span> : null}
+              </>
+            )}
           </>,
         )}
         second={second}
-        detail={`${extras ? `${extras.where} › ` : ''}${archiving ? `${ws.name}: ${ARCHIVING[archiving]}` : `${ws.name}: ${signal.tip || st.label}${fold ? ` · ${fold.summary}` : ''}${threads ? ` · ${threads} thread${threads === 1 ? '' : 's'}` : ''}${where ? `\n${where.path}` : ''}`}`}
+        detail={`${extras ? `${extras.where} › ` : ''}${owner ? `Worktree of the chat “${owner}”. ` : ''}${archiving ? `${ws.name}: ${ARCHIVING[archiving]}` : `${ws.name}: ${signal.tip || st.label}${fold ? ` · ${fold.summary}` : ''}${threads ? ` · ${threads} thread${threads === 1 ? '' : 's'}` : ''}${where ? `\n${where.path}` : ''}`}`}
         onClick={(event) => {
           if (row.pick(event)) return;
           if (extras) extras.open();
-          else actions.run({ type: 'open_ws', id: ws.id });
+          // A worktree a chat works in has no conversation of its own: its row opens the chat.
+          else actions.run({ type: 'open_ws', id: ws.chat && owner ? ws.chat : ws.id });
         }}
         trailing={
           archiving ? (
@@ -288,8 +306,10 @@ export const WorkspaceRow = memo(function WorkspaceRow({ ws, indent, fold, extra
 
 /** What it waits on, and (in a row of two lines) what was last said or done there. */
 function signalAndLine(state: AppState, ws: Workspace, twoLines: boolean): { readonly signal: Signal; readonly line: string } {
-  const signal = workspaceSignal(state, ws);
-  return { signal, line: twoLines ? secondLine(state, `ws:${ws.id}`, signal.need) : '' };
+  // A worktree a chat works in shows that chat's agent: it works, asks and answers there.
+  const conv = ownerChatOf(state.projects, ws) ?? ws;
+  const signal = workspaceSignal(state, conv);
+  return { signal, line: twoLines ? secondLine(state, `ws:${conv.id}`, signal.need) : '' };
 }
 
 /** A row's kind icon, with a small green dot at its corner when it's shared with someone (who, on hover). */

@@ -43,7 +43,7 @@ export const STATE_ROWS: readonly MethodRow[] = [
   { name: 'plan_set_parallel', method: 'plans.setParallel', params: ['plan', 'count'], scope: plan, description: 'How many of a plan\'s tasks run at once.' },
   { name: 'plan_set_tests_at', method: 'plans.setTestsAt', params: ['plan', 'when'], scope: plan, description: 'When a plan\'s long test suites run.' },
   { name: 'plan_set_work_agent', method: 'plans.setWorkAgent', params: ['plan', 'agent'], scope: plan, description: 'Who works a plan from here on.' },
-  { name: 'plan_set_role_agent', method: 'plans.setRoleAgent', params: ['plan', 'role', 'agent'], scope: plan, description: 'Who plans, builds or checks a plan from here on (role: planner, builder or checker).' },
+  { name: 'plan_set_role_agent', method: 'plans.setRoleAgent', params: ['plan', 'role', 'agent', 'milestone'], scope: plan, description: 'Who plans, builds or checks a plan from here on (role: planner, builder or checker). With a milestone (builder only): that milestone\'s own builder; agent null: back to the plan\'s.' },
   { name: 'plan_tidy_up', method: 'plans.tidyUp', params: ['plan', 'on'], scope: plan, takes: ofPlan, description: 'Turn a plan\'s tidying up on or off.' },
   { name: 'plan_pass', method: 'plans.pass', params: ['plan', 'milestone', 'keep'], scope: { on: 'plan_not_its_own', arg: 'plan' }, takes: ofPlan, description: 'Pass a milestone, so the next one opens (keep: on Plastic, a side, task or plan, for each file that is not text its merge stopped at). A person is asked each time. Refused on a plan that this agent changed: a checker stays separate.' },
   { name: 'plan_recheck', method: 'plans.recheck', params: ['plan', 'milestone'], scope: plan, description: 'Ask the plan\'s agent to check a milestone again.' },

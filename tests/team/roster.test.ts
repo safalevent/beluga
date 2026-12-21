@@ -61,7 +61,7 @@ describe('my own former ids (BLG-1478)', () => {
 
       const line = (peerId: string, name: string) => ({ peerId, name, since: 1, on: true, at: 1 });
       const rosters = new TeamRosters(dir);
-      rosters.put('pa', line(before.peerId, 'Bran'));
+      rosters.put('pa', line(before.peerId, 'Theo'));
       rosters.put('pa', line(kay, 'Kayra'));
       expect(rosters.members('pa', mine).map((m) => m.name)).toEqual(['Kayra']);
       expect(rosters.merge('pa', [line('p'.repeat(32), 'Old me')], mine)).toEqual([]);

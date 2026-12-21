@@ -55,15 +55,16 @@ export default function Chats() {
   // Every chat with what you just did to it applied, so a swipe moves its row at once.
   const all = useMemo(() => projects.flatMap((p) => p.conversations).map((c) => ({ ...c, category: movedCategory(c, moves) })), [projects, moves]);
   const q = query.trim().toLowerCase();
-  const inProject = (c: ConvSummary) => !project || c.projectId === project || projectOf(c) === project;
+  // A chat's worktree (1.76) shows under its project, as on the Mac; elsewhere its chat's row stands for it.
+  const inProject = (c: ConvSummary) => (!project ? !c.worktreeOf : c.projectId === project || projectOf(c) === project);
   const of = (k: CategoryKey) => all.filter((c) => (c.category ?? 'active') === k && inProject(c));
   const counts = { active: of('active').length, working: of('working').length, snoozed: of('snoozed').length, settled: of('settled').length };
-  const found = q ? all.filter((c) => matches(c, q)).sort((a, b) => (b.lastAt ?? 0) - (a.lastAt ?? 0)) : undefined;
+  const found = q ? all.filter((c) => !c.worktreeOf && matches(c, q)).sort((a, b) => (b.lastAt ?? 0) - (a.lastAt ?? 0)) : undefined;
 
   const row = (c: ConvSummary, i: number, depth: number, opts: { project?: boolean; mac?: boolean } = {}) => {
     const swipe = !opts.mac && sorted && c.category ? SWIPES[c.category] : {};
     return (
-      <View key={c.topic}>
+      <View key={c.worktreeOf ? `${c.topic}/${c.title}` : c.topic}>
         {i ? <Hairline style={{ marginLeft: 58 + depth * CHILD_INDENT }} /> : null}
         <SwipeRow left={swipe.left} right={swipe.right} onLeft={() => swipe.left && act(c, swipe.left)} onRight={() => swipe.right && act(c, swipe.right)}>
           <View style={{ paddingLeft: depth * CHILD_INDENT, backgroundColor: elevation.card.surface }}>
@@ -122,7 +123,7 @@ export default function Chats() {
               {startable.map((p, i) => (
                 <View key={p.id}>
                   {i ? <Hairline style={{ marginLeft: 58 }} /> : null}
-                  <Press onPress={() => router.push({ pathname: '/ask', params: { text: '', to: `project:${p.id}`, how: 'worktree' } })} accessibilityLabel={`Start a chat in ${p.name}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10, paddingHorizontal: 14, minHeight: 52 }}>
+                  <Press onPress={() => router.push({ pathname: '/ask', params: { text: '', to: `project:${p.id}`, how: 'question' } })} accessibilityLabel={`Start a chat in ${p.name}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10, paddingHorizontal: 14, minHeight: 52 }}>
                     <ProjectMark name={p.name} icon={p.icon} size={30} />
                     <T v="body" style={{ flex: 1, fontWeight: '500' }} numberOfLines={1}>
                       {p.name}
@@ -296,7 +297,7 @@ function SearchField({ value, onChange }: { readonly value: string; readonly onC
 function ChatRow({ c, showProject = false, mac = false, onLongPress }: { readonly c: ConvSummary; readonly showProject?: boolean; readonly mac?: boolean; readonly onLongPress?: (() => void) | undefined }) {
   const st = statusIcon(c.needsYou ? 'waiting' : c.status);
   const working = c.status === 'working';
-  const sub = [...triageWords(c), c.notOnPr ? notOnPrWords(c.notOnPr) : undefined, showProject ? c.project : undefined, c.needsYou ? 'Needs you' : undefined, c.fresh ? `${c.fresh} new ${c.fresh === 1 ? 'output' : 'outputs'}` : undefined].filter(Boolean).join(' · ');
+  const sub = [...triageWords(c), c.notOnPr ? notOnPrWords(c.notOnPr) : undefined, c.worktreeOf ? `Worktree of “${c.worktreeOf}”` : undefined, c.worksIn?.length ? `In ${c.worksIn.join(', ')}` : showProject ? c.project : undefined, c.needsYou ? 'Needs you' : undefined, c.fresh ? `${c.fresh} new ${c.fresh === 1 ? 'output' : 'outputs'}` : undefined].filter(Boolean).join(' · ');
   const line = sub || c.last || (mac ? 'Nothing asked yet' : '');
   const signal = c.notOnPr ? <NotOnPrChip gap={c.notOnPr} /> : c.agents ? <AgentDots count={c.agents} /> : c.unread ? <View accessibilityLabel={`${c.unread} unread`} style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: color.info }} /> : null;
   const swiped = useSwiped();

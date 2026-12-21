@@ -150,7 +150,7 @@ export interface WorkspaceRecord {
   readonly carried?: Carried;
   /** Carried files set aside while a Plastic task's merge is solved and checked in (bringParentIn, B2-147), each with its hash in the folder once set aside ('' : none there): they wait in its carried pack and come back after (layCarriedBack), unless the folder's file changed meanwhile. */
   readonly carriedAside?: Readonly<Record<string, string>>;
-  /** Brought in from a Claude Code conversation that ran outside Beluga (its session id, BLG-321). */
+  /** Brought in from a conversation outside Beluga: Claude Code's or Codex's session id (BLG-321), else "gemini-cli:<id>" or "<app>:<id>" for an export's (BLG-1597). */
   readonly importedSession?: string;
   /** Hashes of env files copied into this worktree at creation, to detect changes later. */
   readonly envSnapshot?: Readonly<Record<string, string>>;
@@ -182,6 +182,16 @@ export interface WorkspaceRecord {
   readonly continuedOn?: string;
   /** Continued here from another computer of yours (its name). */
   readonly continuedFrom?: string;
+  /**
+   * A chat: the worktrees it works in (their ids, in the order they were added). The first that
+   * isn't archived is its primary: its agent's working folder; the others are extra folders it may
+   * edit. A chat stays a chat: each worktree has its own branch, pull request and merge.
+   */
+  readonly worktrees?: readonly string[];
+  /** A worktree a chat works in (its id): no conversation of its own; its agent is that chat's. */
+  readonly chat?: string;
+  /** The folder this conversation's agent session last ran in: Beluga carries the session when its working folder changes. */
+  readonly sessionDir?: string;
   /** Another agent started this chat through the thread tools (core/threads). Its harness stays in `agent`. */
   readonly thread?: ThreadRecord;
   /** Archived because this chat (its id) was: restoring that chat restores it too. Unset: archived on its own. */
@@ -371,6 +381,8 @@ export interface Project {
   readonly base: string;
   readonly workspaces: readonly Workspace[];
   readonly error?: string;
+  /** A scratch project an agent made for work that fit no project (in Beluga's scratch folder): kept, it's a project like any other. */
+  readonly scratch?: ScratchInfo;
   /** Setup and run commands that apply to this project. */
   readonly scripts?: ResolvedScripts;
   /** The default branch (main or master) against its remote, and fetching it (see sync.ts). */
@@ -405,6 +417,19 @@ export interface ProjectGroup {
   readonly projects: readonly string[];
 }
 
+/** A scratch project (workspaces/scratch-projects.ts): what it's for, when it was made, when it was archived (unused). */
+export interface ScratchInfo {
+  readonly purpose?: string;
+  readonly at: number;
+  readonly archivedAt?: number;
+  /** When Beluga last said it has work that isn't elsewhere, and what that work was then (scratchSweep says it again only when it changed). */
+  readonly told?: { readonly at: number; readonly work: string };
+}
+
+export interface ScratchEntry extends ScratchInfo {
+  readonly root: string;
+}
+
 export interface ProjectsConfig {
   /** Parent folders scanned for git projects. */
   readonly roots: readonly string[];
@@ -432,4 +457,8 @@ export interface ProjectsConfig {
   readonly gitDirs?: Readonly<Record<string, string>>;
   /** Projects moved onto a Dev Drive: the path each keeps (a link there) → where its files are now (manager.ts setKeptPaths). */
   readonly movedTo?: Readonly<Record<string, string>>;
+  /** Scratch projects: made by an agent for work that fit no project, until you keep them. */
+  readonly scratch?: readonly ScratchEntry[];
+  /** A project folder moving to another disk (Keep This Project): finished or undone on the next start (folder-move.ts). */
+  readonly moving?: { readonly from: string; readonly to: string; readonly tmp: string };
 }

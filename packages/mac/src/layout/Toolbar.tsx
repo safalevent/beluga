@@ -4,7 +4,7 @@ import { planForHome } from '@beluga/core/plans/model.js';
 import { ASSISTANT_TITLE, THIS_COMPUTER } from '@beluga/shared/assistant.js';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { agentOfWorktree, agentTitle, isAgentWorktree } from '../claude-code/subagents-model.js';
-import { activityOf, findWorkspace, stateOf } from '@beluga/ui/workspace-models.js';
+import { activityOf, chatWorktreesOf, findWorkspace, stateOf } from '@beluga/ui/workspace-models.js';
 import { describePr } from '@beluga/shared/format.js';
 import { Icon } from '../components/Icon.js';
 import { useContinueOn } from '../machines/continue-on.js';
@@ -37,7 +37,6 @@ import { navBack, navForward, useNavAbility } from '../lib/nav.js';
 import { panelFits } from '../lib/panel-model.js';
 import { mod } from '../lib/system.js';
 import { NotificationBell } from './NotificationCenter.js';
-import { ContinueButton } from '../chat/AskBanner.js';
 import { useConversationHeader } from '../network/ConversationHeader.js';
 import { ContextNote } from '../chat/ContextMeter.js';
 import { PeopleHere } from './PeopleHere.js';
@@ -198,6 +197,8 @@ function toolbarPick(full: AppState) {
     ws,
     sub: ws && agent ? agentOfWorktree(full.claudeCode.sessions, ws) : undefined,
     made: ws && !agent ? { st: stateOf(full, ws, 0), tools: toolbarActions(full, ws), live: Boolean(act?.running || act?.awaiting) } : undefined,
+    // A chat's worktrees: each with its own branch, pull request and merge.
+    worktrees: ws?.kind === 'chat' ? chatWorktreesOf(full.projects, ws).map((w) => ({ ws: w, project: full.projects.find((p) => p.id === w.projectId)?.name ?? '', branch: toolbarActions(full, w).branch })) : [],
     projects: full.projects,
     prs: full.prs,
     plans: full.plans,
@@ -214,9 +215,9 @@ function toolbarPick(full: AppState) {
 
 /** The slices the same objects, and what was worked out from them the same plain data. */
 function sameToolbar(a: ReturnType<typeof toolbarPick>, b: ReturnType<typeof toolbarPick>): boolean {
-  const { sub: sa, made: ma, ...ra } = a;
-  const { sub: sb, made: mb, ...rb } = b;
-  return sameFields(ra, rb) && sameDeep(sa, sb) && sameDeep(ma, mb);
+  const { sub: sa, made: ma, worktrees: wa, ...ra } = a;
+  const { sub: sb, made: mb, worktrees: wb, ...rb } = b;
+  return sameFields(ra, rb) && sameDeep(sa, sb) && sameDeep(ma, mb) && sameDeep(wa, wb);
 }
 
 export function Toolbar() {
@@ -320,7 +321,7 @@ export function Toolbar() {
                 <span className={s.ellipsis}>{ws.branch}</span>
               </span>
             ) : ws.kind === 'chat' ? (
-              <span className={s.meta}>{ws.turn ? (ws.turnAt === 'holding' ? `Has the main folder · ${ws.turn.branch}` : 'Waiting for the main folder') : ws.askOnly ? (planForHome(state.plans, `ws:${ws.id}`) ? 'The plan’s conversation · main folder' : 'Questions only · main folder') : 'Agent chat'}</span>
+              <span className={s.meta}>{ws.turn ? (ws.turnAt === 'holding' ? `Has the main folder · ${ws.turn.branch}` : 'Waiting for the main folder') : ws.askOnly ? (planForHome(state.plans, `ws:${ws.id}`) ? 'The plan’s conversation · main folder' : 'Main folder') : 'Agent chat'}</span>
             ) : null}
             {pr && !branch ? (
               <span className={cx(s.meta, s.metaPr, pr.state === 'MERGED' && s.metaMerged)} title={describePr(pr)} data-pr-state={pr.state}>
@@ -336,12 +337,18 @@ export function Toolbar() {
             {/* Friends you shared it with over the network, each with how they're doing; nothing while it's only yours. */}
             <PeopleHere wsId={ws.id} />
             {plainBranch ? <BranchControl wsId={ws.id} branch={plainBranch} fold={fold} deployFailed={deployFailed} deployLive={deploy ? deployLive(deploy) : false} {...(ws.afterDeploy ? { afterDeploy: ws.afterDeploy.then } : {})} /> : null}
-            {/* A main folder is questions only: what it needs next is a worktree to work in. */}
-            {ws.askOnly && !ws.turn && !planForHome(state.plans, `ws:${ws.id}`) ? (
-              <span className={s.primaryWrap}>
-                <ContinueButton wsId={ws.id} className={s.primary} />
-              </span>
-            ) : primary ? (
+            {/* A chat's worktrees: each its project's name and its branch control (pull request, merge, archive). */}
+            {state.worktrees.map((w) =>
+              w.branch ? (
+                <span key={w.ws.id} className={s.worktreeOfChat} data-worktree={w.ws.id} title={`${w.project}: worktree ${w.ws.name} (${w.ws.branch ?? w.ws.base ?? ''})`}>
+                  <span className={s.worktreeProject}>{w.project}</span>
+                  {/* Several: the pill folds to its icon, so the chat's title keeps its room. */}
+                  <BranchPill wsId={w.ws.id} branch={w.branch} fold={state.worktrees.length > 1 ? 'all' : 'none'} />
+                  <BranchControl wsId={w.ws.id} branch={w.branch} fold="all" />
+                </span>
+              ) : null,
+            )}
+            {primary ? (
               <Tip label={fold === 'all' ? `${primary.label}: ${primary.hint}` : primary.hint} keys={primary.keys}>
                 <span className={s.primaryWrap}>
                   <Button size="large" variant={primary.action === 'merge' ? 'merge' : 'primary'} icon={primary.icon} aria-label={fold === 'all' ? primary.label : undefined} className={cx(s.primary, primary.tone === 'error' && s.primaryError)} aria-disabled={primary.disabled} data-tool={primary.action} data-tool-ws={ws.id} onClick={() => run(primary)}>
@@ -466,6 +473,8 @@ export function Toolbar() {
   }
 
   if (view.kind === 'plans') return <Shell headerRef={headerRef} title={<span className={s.name}>Plans</span>} />;
+
+  if (view.kind === 'queue') return <Shell headerRef={headerRef} title={<span className={s.name}>Queue</span>} subtitle={<span className={s.meta}>What runs and waits on your factory</span>} />;
 
   if (view.kind === 'issues') return <Shell headerRef={headerRef} title={<span className={s.name}>Issues</span>} subtitle={<span className={s.meta}>From GitHub · your agent investigates, fixes, or writes them up as tasks</span>} />;
 

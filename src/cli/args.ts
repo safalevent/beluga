@@ -25,6 +25,11 @@ export const COMMANDS = {
   project: { usage: ['beluga project add <folder or git URL> [--into <folder>]', 'beluga project list', 'beluga project remove <name>'], summary: 'add a project (a git URL is cloned first), list them, or remove one', options: { into: { type: 'string' } } },
   pair: { usage: ['beluga pair', 'beluga pair --computer [--json]'], summary: 'pair a phone: scan the QR code or type the code, then confirm (--computer: let your Beluga app add this computer)', options: { computer: { type: 'boolean' }, json: { type: 'boolean' } } },
   computers: { usage: ['beluga computers', 'beluga computers add <link or code>', 'beluga computers forget <name>', 'beluga computers make-mine', 'beluga computers start-fresh'], summary: 'your devices: who may drive this computer, the computers you drive; add one, or forget one everywhere. A copied Beluga: make it one of your devices, or start fresh', options: {} },
+  factory: {
+    usage: ['beluga factory setup [--name <name>] [--json]', 'beluga factory status', 'beluga factory invite', 'beluga factory members', 'beluga factory remove <name>', 'beluga factory role <name> admin|member', 'beluga factory backup <file>', 'beluga factory restore <file> [--replace]', 'sudo beluga factory lock --tailscale --domain <company.com> [--tailnet <name>]', 'beluga factory lock status', 'beluga factory lock check', 'sudo beluga factory lock harden', 'sudo beluga factory unlock'],
+    summary: 'make this computer a factory: its own person that your team joins and works on together; invite people, list or remove members, change roles, back it up and restore it',
+    options: { name: { type: 'string' }, json: { type: 'boolean' }, replace: { type: 'boolean' }, tailscale: { type: 'boolean' }, domain: { type: 'string' }, tailnet: { type: 'string' }, grace: { type: 'string' }, yes: { type: 'boolean' } },
+  },
   account: {
     usage: ['beluga account [list]', 'beluga account save <file> [--passphrase]', 'beluga account sign-in <name>', 'beluga account sign-in --file <file>', 'beluga account sign-out', 'beluga account switch <name>'],
     summary: 'your account on this computer: save it to a file (--passphrase: asked for, never typed on the line), sign in with one kept here or a file, sign out, switch',
@@ -49,6 +54,7 @@ export const COMMANDS = {
   daemon: { usage: ['beluga daemon [--keep-alive] [demo]'], summary: "run Beluga's engine for the Beluga app", options: {}, internal: true, passThrough: true },
   mcp: { usage: ['beluga mcp <command>'], summary: "external agents' server: pair, list, stop and revoke them (beluga mcp --help)", options: {}, passThrough: true, ownHelp: true },
   chat: { usage: ['beluga chat <command>'], summary: 'start and follow chats from a script (beluga chat --help)', options: {}, passThrough: true, ownHelp: true },
+  'ssh-proxy': { usage: ['beluga ssh-proxy <computer>.beluga'], summary: 'what ssh runs to reach one of your computers through Beluga (~/.ssh/beluga/config)', options: {}, internal: true, passThrough: true },
   'mcp-serve': { usage: ['beluga mcp-serve <suite>'], summary: "one suite of Beluga's tools over stdio, for a run", options: {}, internal: true, passThrough: true },
 } as const satisfies Record<string, CommandSpec>;
 

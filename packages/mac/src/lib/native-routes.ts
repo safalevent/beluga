@@ -67,6 +67,9 @@ export function routeTyped(ctx: RouteContext, text: string): boolean {
     case 'fork':
       if (wsId) openSheet({ kind: 'fork', wsId });
       return true;
+    case 'move-to-project':
+      if (wsId) openSheet({ kind: 'continue_worktree', wsId });
+      return true;
     case 'name':
       openSettings(ui, 'general', 'settings-name');
       return true;

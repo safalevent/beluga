@@ -4,7 +4,8 @@ import type { Duplex } from 'node:stream';
 import type DHT from 'hyperdht';
 import type { KeyPair, NoiseSocket } from 'hyperdht';
 import { type DeviceKeys, hex, isDriven, kindOf, roleOf } from '../companion/device-crypto.js';
-import { DialError, type OpenRelay, dialMac } from '../companion/dial.js';
+import { DialError, type NoiseStream, type OpenLan, type OpenRelay, dialMac, dialTailnet } from '../companion/dial.js';
+import { nodeOpenLan, tailnetProblem } from './tailnet-dial.js';
 import { type DeviceBook, deviceId } from '../companion/devices.js';
 import type { DeviceCert, DeviceReach, PhoneComputer } from '../companion/protocol.js';
 import type { RelayRoute } from '../companion/relay.js';
@@ -21,7 +22,12 @@ import { readJson } from '../net/mesh/files.js';
 import { FileCopies } from './copies.js';
 import { MachineDoor } from './door.js';
 import { MachineOutbox, OUTBOX_FILE } from './outbox.js';
-import { isTunnelsHello } from './forward.js';
+import { isTunnelsHello, serveMemberModels } from './forward.js';
+import { factoryRoute, isMailHello, mailOverLink } from '../factory/mailbox.js';
+import type { DropHost } from '../net/mesh/drop-client.js';
+import type { TakeBack } from '../net/mesh/drop-pass.js';
+import type { MailRoute } from '../net/mesh/mailbox.js';
+import type { RelayHost } from '../net/mesh/mesh.js';
 import type { MachineIcon } from '../shared/settings-schema.js';
 import { type ComputerUpdater, type Skew, type UpdateAnswer, type UpdateMode, leftBehind, skewOf, skewWords } from './versions.js';
 import { type MachineInfo, MachineSync } from './info.js';
@@ -35,6 +41,7 @@ import { Nearby, type NearbyOptions, type NearbyView, newNearbyId, pictureChoice
 import { identityPem, saveIdentity } from '../net/crypto.js';
 import { rmSync } from 'node:fs';
 import { STANDBY_IDENTITY } from './identity-load.js';
+import { type FactorySetUp, setUpFactoryOverSsh } from './ssh-factory.js';
 import { type SshPairing, listSshHosts, openSshPairing } from './ssh-pair.js';
 import type { SettingsSync, SettingsSyncView } from './sync.js';
 import type { EnvSync } from './env-sync.js';
@@ -42,6 +49,11 @@ import type { RunOnDevice } from './run-on.js';
 import { THIS_COMPUTER } from '../shared/assistant.js';
 import { introKeyPair, standbyIdentity } from './identity-load.js';
 import type { AskedBy } from '../shared/asked-by.js';
+import type { FactoryPort } from '../factory/port.js';
+import { type JoinResult, joinFactory, parseJoinTicket } from '../factory/invites.js';
+import { meshKeys } from '../net/mesh/keys.js';
+import type { FactoryView } from '../shared/factory.js';
+import { callOverLink } from '../factory/member-link.js';
 
 /**
  * Your devices in the daemon (BLG-774): this install's device key, your device set, the computers
@@ -129,6 +141,13 @@ interface Live {
   readonly info?: MachineInfo;
 }
 
+/** A factory member's phone, as the companion host runs it (BLG-1570). */
+export interface PhoneMember {
+  readonly asker: AskedBy;
+  readonly refuses: (method: string, args: readonly unknown[]) => string | undefined;
+  readonly hidden: () => ReadonlySet<string>;
+}
+
 export interface MachinesOptions {
   /** ~/.beluga: device-key.json, device-set.json and machines.json live here. */
   readonly dir: string;
@@ -149,6 +168,10 @@ export interface MachinesOptions {
   readonly onChange?: () => void;
   readonly keys?: DeviceKeys;
   readonly openRelay?: OpenRelay;
+  /** Opens TCP sockets (a locked factory's tailnet door, BLG-1582); tests stand it in. */
+  readonly openLan?: OpenLan;
+  /** Whether this computer is on a tailnet now (tests stand it in). */
+  readonly onTailnet?: () => Promise<boolean>;
   readonly ttlMs?: number;
   /** Tests: never dial hyperdht (the relay only), as a network that can't would. */
   readonly refuseDirect?: boolean;
@@ -206,6 +229,15 @@ export interface MachinesOptions {
    * or stops to follow (BLG-1486).
    */
   readonly keyChanged?: (how: { readonly joined: boolean }) => void;
+  /**
+   * This computer is a factory (BLG-1522): its members' apps come in too, each by their own device
+   * roster, and drive it as members. Never their account: no settings, secrets or stand-in here.
+   */
+  readonly factory?: FactoryPort;
+  /** The factories you're in changed, as each last showed itself to you (BLG-1569). */
+  readonly onFactories?: (views: readonly FactoryView[]) => void;
+  /** Your name on a factory you join (your profile's); unset: this computer's name. */
+  readonly youName?: () => string;
   readonly log?: (line: string) => void;
 }
 
@@ -345,7 +377,11 @@ export class Machines {
     // What changed while this install was off reaches the others now.
     if (this.book.all().length) this.syncAll();
     // The app asks its computers what they have free, now and every 30 s.
-    this.poller = setInterval(() => void this.poll(), this.opts.pollMs ?? POLL_MS);
+    this.poller = setInterval(() => {
+      void this.poll();
+      // The factories you're in: what waits there for you (BLG-1569).
+      if (this.factories().length) void this.refreshFactories().catch(() => undefined);
+    }, this.opts.pollMs ?? POLL_MS);
     this.poller.unref();
     void this.poll();
   }
@@ -375,7 +411,14 @@ export class Machines {
    * sync), a computer (to sync), or a new device of yours introducing itself (BLG-1335).
    */
   admit(linkHex: string): DeviceCert | undefined {
-    return this.set.admit(linkHex, ['app', 'peer', 'computer']) ?? this.introCert(linkHex);
+    return this.set.admit(linkHex, ['app', 'peer', 'computer']) ?? this.introCert(linkHex) ?? this.opts.factory?.admit(linkHex)?.cert;
+  }
+
+  /** A factory's member coming in with an app of theirs (BLG-1522): never one of this install's own devices. */
+  private memberOf(cert: DeviceCert): ReturnType<FactoryPort['admit']> {
+    if (!this.opts.factory || cert.owner === this.set.owner().peerId) return undefined;
+    const admitted = this.opts.factory.admit(cert.link);
+    return admitted && admitted.cert.device === cert.device ? admitted : undefined;
   }
 
   /**
@@ -391,7 +434,24 @@ export class Machines {
 
   /** A phone of your set coming in on the companion address (BLG-809): it gets the phone's door and limits, never an app's. */
   phone(linkHex: string): DeviceCert | undefined {
-    return this.set.admit(linkHex, ['phone']);
+    return this.set.admit(linkHex, ['phone']) ?? this.opts.factory?.phone?.(linkHex)?.cert;
+  }
+
+  /**
+   * On a factory (BLG-1570): a member's phone, as whom its calls run and what it may do and see.
+   * Undefined: a phone of this install's own set (or not on a factory).
+   */
+  member(cert: DeviceCert): PhoneMember | undefined {
+    const f = this.opts.factory;
+    if (!f?.phone || cert.owner === this.set.owner().peerId) return undefined;
+    const admitted = f.phone(cert.link);
+    if (!admitted || admitted.cert.device !== cert.device) return undefined;
+    const { peerId, name } = admitted.member;
+    return {
+      asker: { kind: 'member', id: peerId, name },
+      refuses: (method, args) => (f.refuses ? f.refuses(peerId, method, args) : 'This factory isn’t ready yet.'),
+      hidden: () => f.hidden?.(peerId) ?? new Set<string>(),
+    };
   }
 
   /** The phones of your set that still hold (a computer names them in its relay record). */
@@ -416,7 +476,10 @@ export class Machines {
     // An older phone reaches your friends on the computer named alwaysOn while this one is away: the one that tells phones what friends say.
     const at = this.phoneFriendsOn();
     const views = new Map(this.list().map((m) => [m.id, m]));
-    return phoneComputers(this.computers(), {
+    // The factories you're in too (BLG-1570), so your phone reaches them with this Mac off.
+    const factories = new Set(this.factories().map((r) => deviceId(r.cert)));
+    return phoneComputers([...this.computers(), ...this.factories()], {
+      factories,
       ...(at ? { alwaysOn: at } : {}),
       standsIn: this.computers().map((r) => deviceId(r.cert)).filter((id) => this.standsIn(id)),
       words: (id) => {
@@ -448,7 +511,16 @@ export class Machines {
    * dials it there first: BLG-1349).
    */
   wanted(): boolean {
-    return this.pairing.isOpen || this.invite.info() !== undefined || this.joining !== undefined || this.book.all().length > 0 || this.set.devices().some((c) => roleOf(c) !== 'phone' && c.device !== this.set.self()?.device) || this.appHere();
+    return this.relayWanted() || this.appHere();
+  }
+
+  /**
+   * Something of your set may dial in through the relay: all of `wanted` but the app alone (#891).
+   * A fresh install with nothing paired keeps its node, but opens no Cloudflare tunnel.
+   */
+  relayWanted(): boolean {
+    // A factory always listens for its members' apps (BLG-1522).
+    return this.opts.factory !== undefined || this.pairing.isOpen || this.invite.info() !== undefined || this.joining !== undefined || this.book.all().length > 0 || this.set.devices().some((c) => roleOf(c) !== 'phone' && c.device !== this.set.self()?.device);
   }
 
   /**
@@ -496,6 +568,7 @@ export class Machines {
     const timer = setTimeout(() => socket.terminate(), SYNC_TIMEOUT_MS);
     timer.unref();
     socket.once('close', () => clearTimeout(timer));
+    if (this.memberOf(cert)) return this.acceptMember(socket, cert, timer);
     socket.once('message', async (text) => {
       const frame = parseSync(text);
       if (this.intros.has(cert)) {
@@ -581,6 +654,48 @@ export class Machines {
     this.opts.adopt(socket, text, { kind: 'device', id: deviceId(cert), name: cert.name });
   }
 
+  /**
+   * A member's app on a factory (BLG-1522): its roster (a devset frame) is kept for the firewall and
+   * answered with nothing of this computer's own set; a hello drives the factory as that member.
+   */
+  private acceptMember(socket: MessageSocket, cert: DeviceCert, timer: NodeJS.Timeout): void {
+    socket.once('message', (text) => {
+      clearTimeout(timer);
+      const member = this.memberOf(cert);
+      if (!member) return socket.close(4010, 'You are no longer a member of this factory');
+      // A member's mail for another member, or their own mail taken (BLG-1561): a link of its own.
+      if (isMailHello(text)) {
+        if (!this.opts.factory!.mail) return socket.close(4001, 'No mail here');
+        this.track(cert.device, socket);
+        return this.opts.factory!.mail(socket, member.member.peerId, text);
+      }
+      // The factory's local models on the member's Mac (BLG-1626): only its own runners' ports open.
+      if (isTunnelsHello(text)) {
+        const ports = this.opts.factory!.modelPorts;
+        if (!ports) return socket.close(4001, 'No models here');
+        this.track(cert.device, socket);
+        return void serveMemberModels(socket, () => ports(), this.opts.log ? { log: this.opts.log } : {});
+      }
+      const frame = parseSync(text);
+      if (frame) {
+        this.opts.factory!.takeRoster(member.member.peerId, frame.roster, frame.forgotten);
+        if (!this.memberOf(cert)) return socket.close(4010, 'This device was forgotten');
+        socket.send(JSON.stringify({ t: 'devset', forgotten: [] } satisfies MachineSync));
+        return socket.close(1000);
+      }
+      const hello = parseClientFrame(text);
+      if (hello?.t !== 'hello') return socket.close(4001, 'Expected the device set or a hello');
+      if (hello.ipc !== IPC_VERSION) {
+        const older = hello.ipc > IPC_VERSION;
+        socket.send(encodeFrame({ t: 'bye', reason: older ? `${this.opts.name()} runs an older Beluga (${this.opts.version}) than your app: an admin runs \`beluga update\` there.` : `${this.opts.name()} runs a newer Beluga (${this.opts.version}) than your app: update your app to drive it.`, update: older ? 'computer' : 'app' }));
+        return socket.close(4004, 'Another protocol');
+      }
+      if (!this.opts.adopt) return socket.close(1013, 'Beluga is starting');
+      this.track(cert.device, socket);
+      this.opts.adopt(socket, text, { kind: 'member', id: member.member.peerId, name: member.member.name });
+    });
+  }
+
   /** Keep a link under its device key while it's open (a forget closes it at once). */
   private track(device: string, socket: MessageSocket): void {
     const set = this.links.get(device) ?? new Set<MessageSocket>();
@@ -614,6 +729,7 @@ export class Machines {
 
   /** A fresh end-to-end link to a device of yours (direct, LAN or relay, whichever opens first); `keyPair`: another than this install's link key. */
   async openLink(r: MachineRecord, keyPair: KeyPair = this.keys.link as KeyPair): Promise<MessageSocket> {
+    if (r.kind === 'factory' && r.tailnet) return this.openTailnetLink(r, r.tailnet, keyPair);
     const node = this.opts.refuseDirect ? undefined : await this.opts.node();
     const dialed = await dialMac({
       ...(node ? { node } : {}),
@@ -627,6 +743,20 @@ export class Machines {
     });
     if (dialed.relay && !r.relays.includes(dialed.relay)) this.book.update(deviceId(r.cert), { relays: [dialed.relay, ...r.relays].slice(0, 4) });
     const socket = fromStream(dialed.stream as unknown as Duplex, { maxBytes: MAX_LINK_BYTES, open: true, compress: true });
+    socket.on('error', () => undefined);
+    this.track(r.cert.device, socket);
+    return socket;
+  }
+
+  /** A factory locked to its company's Tailscale: only its tailnet door; off the tailnet, say to turn Tailscale on. */
+  private async openTailnetLink(r: MachineRecord, tailnet: string, keyPair: KeyPair): Promise<MessageSocket> {
+    let stream: NoiseStream;
+    try {
+      stream = await dialTailnet(tailnet, this.opts.openLan ?? nodeOpenLan, keyPair, Buffer.from(r.address, 'hex'));
+    } catch (err) {
+      throw new Error(await tailnetProblem(r.name, err, this.opts.onTailnet));
+    }
+    const socket = fromStream(stream as unknown as Duplex, { maxBytes: MAX_LINK_BYTES, open: true, compress: true });
     socket.on('error', () => undefined);
     this.track(r.cert.device, socket);
     return socket;
@@ -872,6 +1002,14 @@ export class Machines {
     return { ...offer, ...(there ? { sshChecked: true } : {}) };
   }
 
+  /**
+   * Set Up a Factory over SSH (BLG-1566): Beluga installed on `host` when it isn't, `beluga factory
+   * setup` run there, and the admin's invite back (Join as Admin joins it as any factory invite).
+   */
+  sshFactorySetup(host: string, name?: string): Promise<FactorySetUp> {
+    return setUpFactoryOverSsh(host, name, { ssh: this.opts.ssh ?? 'ssh', step: (t) => this.opts.log?.(`machines: ${t}`) });
+  }
+
   /** This install as Run New Work On reads it (run-on.ts): your app or one of your computers, its id, the computers it knows. */
   runOnDevice(): RunOnDevice {
     const self = this.set.self();
@@ -890,7 +1028,162 @@ export class Machines {
 
   private computers(): MachineRecord[] {
     const self = this.set.self()?.device;
-    return this.book.all().filter((r) => isDriven(r.cert) && this.set.holds(r.cert) && r.cert.device !== self);
+    return this.book.all().filter((r) => r.kind !== 'factory' && isDriven(r.cert) && this.set.holds(r.cert) && r.cert.device !== self);
+  }
+
+  /** The factories this app is a member of (BLG-1522). */
+  factories(): MachineRecord[] {
+    return this.book.all().filter((r) => r.kind === 'factory' && this.set.holds(r.cert));
+  }
+
+  /**
+   * Join a factory with its invite (BLG-1522): this app's account proves its card on the invite's
+   * connection and hands the factory its device roster (with this app in it), so the factory's
+   * firewall lets this app in. Kept in the book as a factory: the door opens it as a computer.
+   */
+  async joinFactory(typed: string): Promise<JoinResult> {
+    const signer = this.set.signer();
+    if (!signer) throw new Error('Join a factory from a Mac or PC of yours with the app.');
+    this.set.appCert(this.opts.name(), this.platform);
+    const keys = await meshKeys(signer);
+    const node = this.opts.refuseDirect ? undefined : await this.opts.node();
+    const roster = this.set.roster();
+    const result = await joinFactory({
+      ...(node ? { node } : {}),
+      keys,
+      name: this.youName(),
+      ...(roster ? { roster } : {}),
+      typed,
+      openRelay: this.opts.openRelay ?? nodeOpenRelay,
+      ...(this.opts.openLan ? { openLan: this.opts.openLan } : {}),
+      ...(this.opts.onTailnet ? { onTailnet: this.opts.onTailnet } : {}),
+      ...(this.opts.refuseDirect ? { refuseDirect: true } : {}),
+      ...(this.opts.staggerMs !== undefined ? { staggerMs: this.opts.staggerMs } : {}),
+    });
+    if (result.kind === 'joined') {
+      const f = result.factory;
+      // An invite from a locked factory names its tailnet door: the app dials only there (BLG-1582).
+      const ticket = parseJoinTicket(typed);
+      const tailnet = ticket?.via === 'link' ? ticket.tailnet : undefined;
+      this.book.add({ cert: f.cert, address: f.address, relays: f.relays, name: f.name, pairedAt: Date.now(), kind: 'factory', role: result.role, ...(tailnet ? { tailnet } : {}) });
+      this.opts.onChange?.();
+      await this.refreshFactories().catch(() => undefined);
+    }
+    return result;
+  }
+
+  private ownCert?: DeviceCert;
+
+  /**
+   * On a factory: who it is to a joiner (BLG-1522), with a computer certificate its own identity signs
+   * for its own keys. It never holds a member's account, so this install signs it.
+   */
+  factoryAbout(): { readonly id: string; readonly name: string; readonly cert: DeviceCert; readonly address: string; readonly relays: string[] } {
+    const name = this.opts.name().slice(0, 64) || 'Factory';
+    if (!this.ownCert || this.ownCert.name !== name) {
+      const { keys } = this;
+      this.ownCert = this.set.issue({ device: hex(keys.device.publicKey), link: hex(keys.link.publicKey), box: hex(keys.box.publicKey), name, platform: this.platform, role: 'computer' });
+    }
+    const relay = this.opts.relayUrl();
+    return { id: this.ownCert.device, name, cert: this.ownCert, address: this.opts.address(), relays: relay ? [relay] : [] };
+  }
+
+  private readonly factoryViews = new Map<string, FactoryView>();
+
+  /** One call on a factory you're in, as you (a link of its own, closed after). */
+  async callFactory(id: string, method: string, args: readonly unknown[]): Promise<unknown> {
+    const r = this.book.get(id);
+    if (!r || r.kind !== 'factory') throw new Error('You aren’t in that factory');
+    return callOverLink(await this.openLink(r), this.opts.version, method, args);
+  }
+
+  /**
+   * The factories you're in, as ways to friends' mailboxes (BLG-1561): mail for a friend who is a
+   * member of one with you goes there, over a link of its own; your own mail is taken from each.
+   */
+  factoryMailRoutes(): MailRoute[] {
+    return this.factories().flatMap((r) => {
+      const id = deviceId(r.cert);
+      const members = (): string[] => (this.factoryViews.get(id)?.members ?? []).map((m) => m.peerId);
+      const open = async (): Promise<MessageSocket> => {
+        const record = this.book.get(id);
+        if (!record || record.kind !== 'factory') throw new Error('You aren’t in that factory');
+        return this.openLink(record);
+      };
+      // And your box at its drop, for friends who aren't members (BLG-1565), while it's on.
+      return [factoryRoute({ members, open }), factoryRoute({ members, open, drop: () => this.factoryViews.get(id)?.drop?.mine === true })];
+    });
+  }
+
+  /** The factories whose drop keeps your mail for outside friends (BLG-1565): friends get passes to it. */
+  factoryDropHosts(): DropHost[] {
+    return this.factoryViewList().flatMap((v) => (v.drop?.address ? [{ drop: v.drop.address, on: v.drop.on && v.drop.mine, members: v.members.map((m) => m.peerId) }] : []));
+  }
+
+  /** Passes you took back: each factory you're in hands the list to its drop. */
+  async sendTakeBack(list: TakeBack): Promise<void> {
+    await Promise.all(
+      this.factories().map(async (r) => {
+        try {
+          await mailOverLink(await this.openLink(r), '', list.member, { list }, 20_000, 'takeback');
+        } catch {
+          // The factory couldn't be reached: the passes end by themselves, and the list goes with the next one.
+        }
+      }),
+    );
+  }
+
+  /** The factories you're in that relay links between their members (BLG-1562), as they last showed themselves. */
+  factoryRelays(): RelayHost[] {
+    // Locked to its company's Tailscale (BLG-1586): its relay answers only at its tailnet door.
+    return this.factoryViewList().flatMap((v) => (v.relay ? [{ address: v.relay, name: v.name, members: v.members.map((m) => m.peerId), ...(v.lock && v.lock.state !== 'none' && v.lock.address ? { tailnet: v.lock.address } : {}) }] : []));
+  }
+
+  /** Each factory you're in as it shows itself to you now (one that doesn't answer keeps its last view, offline). */
+  async refreshFactories(): Promise<readonly FactoryView[]> {
+    const records = this.factories();
+    await Promise.all(
+      records.map(async (r) => {
+        const id = deviceId(r.cert);
+        try {
+          const list = (await this.callFactory(id, 'factory.list', [])) as readonly FactoryView[];
+          const view = list.find((v) => v.id === r.cert.device);
+          if (view) this.factoryViews.set(id, view);
+          // Locked to its company's Tailscale (BLG-1582): from now on the app dials only its tailnet door.
+          const tailnet = view?.lock && view.lock.state !== 'none' ? (view.lock.address ?? r.tailnet) : undefined;
+          this.book.update(id, { lastSeen: Date.now(), ...(view ? { name: view.name.slice(0, 64), version: view.version, tailnet } : {}) });
+        } catch (err) {
+          const last = this.factoryViews.get(id);
+          if (last) this.factoryViews.set(id, { ...last, online: false });
+          this.opts.log?.(`factory: couldn't reach ${r.name}: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }),
+    );
+    const live = new Set(records.map((r) => deviceId(r.cert)));
+    for (const id of [...this.factoryViews.keys()]) if (!live.has(id)) this.factoryViews.delete(id);
+    const views = this.factoryViewList();
+    this.opts.onFactories?.(views);
+    return views;
+  }
+
+  /** The views kept of the factories you're in. */
+  factoryViewList(): FactoryView[] {
+    return this.factories().flatMap((r) => this.factoryViews.get(deviceId(r.cert)) ?? []);
+  }
+
+  /** Your name as a factory shows it: this account's, else this computer's. */
+  private youName(): string {
+    return this.opts.youName?.() ?? this.opts.name();
+  }
+
+  /** Leave a factory here: it's gone from this app (the factory forgets the member when an admin removes them). */
+  forgetFactory(id: string): void {
+    const r = this.book.get(id);
+    if (!r || r.kind !== 'factory') throw new Error('You aren’t in that factory');
+    this.book.drop(new Set([r.cert.device]));
+    this.factoryViews.delete(id);
+    this.opts.onFactories?.(this.factoryViewList());
+    this.opts.onChange?.();
   }
 
   /** Ask every computer what it has free (and swap sets on the way); one that doesn't answer is offline. */
@@ -1135,6 +1428,7 @@ export class Machines {
 
   /** Dial one device of yours, swap device sets, merge its answer; `info`: ask a computer what it has free too. */
   async syncWith(r: MachineRecord, info = false): Promise<boolean> {
+    if (r.kind === 'factory') return this.syncFactory(r);
     // It doesn't know this install yet: the first sync introduces it, with your identity's key.
     const intro = r.introduce ? this.intro() : undefined;
     const socket = await this.openLink(r, intro?.pair);
@@ -1160,6 +1454,18 @@ export class Machines {
       await this.takeEnv(r.cert, answer);
     }
     if (answer.info?.screen) await this.promote(deviceId(r.cert));
+    return true;
+  }
+
+  /** A factory hears only this account's device roster and forgets (BLG-1522): never settings, secrets or keys. */
+  private async syncFactory(r: MachineRecord): Promise<boolean> {
+    const socket = await this.openLink(r);
+    const frame = this.set.syncFrame();
+    const answer = await exchange(socket, JSON.stringify({ t: 'devset', ...(frame.roster ? { roster: frame.roster } : {}), forgotten: frame.forgotten } satisfies MachineSync));
+    if (!answer) return false;
+    this.book.update(deviceId(r.cert), { lastSeen: Date.now() });
+    // What waits there for you (knocks, requests) comes with its view.
+    void this.refreshFactories().catch(() => undefined);
     return true;
   }
 
@@ -1241,6 +1547,8 @@ export class Machines {
    */
   allowStandIn(id: string, allow: boolean): MachineView {
     const r = this.book.get(id);
+    // A factory is its own person (BLG-1522): it never takes your account's key.
+    if (r?.kind === 'factory') throw new Error('A factory never holds your account: it stays its own person on the network');
     if (!r || !this.drives(r) || kindOf(r.cert) !== 'computer') throw new Error('Only a computer of yours without the app can be one of your computers on the network');
     if (!this.opts.setStandby) throw new Error('This Beluga can’t change that');
     const others = this.standbys().filter((x) => x !== id);

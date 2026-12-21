@@ -1,7 +1,7 @@
 import { planInto, planTarget } from '../../../../src/shared/plan-done.js';
 import type { BoardState } from '../../../../src/core/board/model.js';
 import type { Actor } from '../../../../src/core/board/model.js';
-import { AUTONOMY_INFO, type Autonomy, type Plan, type PlanBody, type PlanEvent, type PlanPr, type PlansState, allTasks, diffBodies, milestoneDeps, planPlaces, planProjects, planPrs, planTitle, reviewState, shownBody, startsByItself, tasksWithoutProject } from '../../../../src/core/plans/model.js';
+import { AUTONOMY_INFO, type Autonomy, type Plan, type PlanBody, type PlanEvent, type PlanPr, type PlansState, allTasks, diffBodies, milestoneDeps, planPlaces, planProjects, planPrs, planTitle, reviewState, shownBody, startsByItself, stuckLine, tasksWithoutProject } from '../../../../src/core/plans/model.js';
 import { type MilestoneState, type MilestoneView, type NextStep, type PlanView, type TaskState, type TaskView, agentNowWords } from '../../../../src/core/plans/progress.js';
 import { pulseWords } from '../../../../src/core/plans/watchdog.js';
 import { taskTimes } from '../../../../src/core/plans/times.js';
@@ -310,6 +310,9 @@ export function headline(view: PlanView, doneIn?: (project: string) => PlanDone,
     const merging = mergingLine(view);
     if (merging) return merging;
   }
+  // Beluga climbed its whole rescue ladder (BLG-1598): what it's stuck on, and what to click, never "checking" over nothing.
+  const stuck = next.kind !== 'answer' && next.kind !== 'done' ? stuckLine(plan) : undefined;
+  if (stuck) return { who: 'you', text: `${stuck.text}: ${stuck.todo}` };
   switch (next.kind) {
     case 'approve':
     case 'review_changes':

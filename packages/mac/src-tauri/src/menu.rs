@@ -62,7 +62,7 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
             &item(
                 app,
                 "new-worktree",
-                "New Worktree…",
+                "New Worktree (No Chat)…",
                 Some("CmdOrCtrl+Shift+N"),
             )?,
             &item(app, "add-project", "Add Project…", Some("CmdOrCtrl+O"))?,

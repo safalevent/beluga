@@ -11,8 +11,8 @@ export interface AlwaysChoice {
  * other rows, the Inspector and the phone offer the same. None for a chain, a secret asked once, or
  * any other `once` card but your agent's Chrome in a project.
  */
-export function alwaysChoices(a: Pick<Approval, 'kind' | 'once' | 'project'>): AlwaysChoice[] {
-  if (a.kind === 'chain') return [];
+export function alwaysChoices(a: Pick<Approval, 'kind' | 'once' | 'project' | 'words'>): AlwaysChoice[] {
+  if (a.kind === 'chain' || a.words) return [];
   const forProject = a.project ? [{ answer: 'project' as const, label: `Always for ${a.project}` }] : [];
   // A .env file: Always for its project, or in every project.
   if (a.kind === 'secret') return a.once ? [] : [...forProject, { answer: 'always', label: 'Always' }];

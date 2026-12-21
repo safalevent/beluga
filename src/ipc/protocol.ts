@@ -99,6 +99,12 @@ export type DaemonFrame =
   // `update` (BLG-775): which side to update when a computer and your app speak different versions.
   | { readonly t: 'bye'; readonly reason: string; readonly update?: 'computer' | 'app' };
 
+/**
+ * The `bye` reason when Beluga was stopped on purpose (`beluga stop`, a gated daemon_stop): the
+ * app quits too instead of reconnecting, which started the daemon again (#891).
+ */
+export const STOPPED_REASON = 'Beluga was stopped';
+
 /** A touch as the mirror draws it (src/companion/phone-control.ts PhoneTouch). */
 export interface PhoneTouchData {
   readonly op: 'tap' | 'long_press' | 'swipe' | 'type' | 'key' | 'scroll' | 'open';

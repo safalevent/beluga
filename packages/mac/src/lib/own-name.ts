@@ -2,7 +2,7 @@ import type { AppState } from '@beluga/core/store.js';
 
 /**
  * Your name, from one place for every screen (BLG-1469): the one you chose, as friends on the
- * network see it. The room's name for you comes second only: a room makes names unique ("Bran-2"
+ * network see it. The room's name for you comes second only: a room makes names unique ("Theo-2"
  * while an old connection of yours is still there), and that must never become your own.
  */
 export function ownNameOf(state: Pick<AppState, 'network' | 'self'>): string {

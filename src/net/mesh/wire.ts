@@ -95,6 +95,8 @@ export const LinkMessage = z.discriminatedUnion('t', [
   z.object({ t: z.literal('share'), p: z.unknown() }),
   /** Team boards (core/team): friends on the same GitHub repo; a frame it checks itself, between friends only. */
   z.object({ t: z.literal('team'), p: z.unknown() }),
+  /** A pass to a member's box at a factory's drop, or that it is off (drop-client.ts, BLG-1565); between friends only. Older Macs ignore it. */
+  z.object({ t: z.literal('drop_pass'), p: z.unknown() }),
   /** Calls in a conversation (core/calls, BLG-706): ringing, who's in, and WebRTC setup; a frame it checks itself, between people in that conversation. */
   z.object({ t: z.literal('call'), p: z.unknown() }),
   /** The leaderboard (core/leaderboard, BLG-904): a friend's day sums; a frame it checks itself, between friends only. Older Macs ignore it. */

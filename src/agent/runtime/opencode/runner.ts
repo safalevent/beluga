@@ -130,7 +130,7 @@ export function createOpenCodeBackend(opts: OpenCodeBackendOptions): AgentBacken
       const autoEdit = !readOnly && (place?.autoEdit ?? opts.autoEdit);
       const fixup = place?.fixup;
       const syncMain = askOnly ? place?.syncMain : undefined;
-      const policy = { cwd, roots: [cwd, ...extraDirs, ...(fixup ? [fixup] : [])], autoEdit, scope: input.scope, outsideAsks: input.outsideEdits === 'ask', guest: input.guest, boardAsks: input.boardAsks, dotenv: Boolean(input.canUseSecret) && !input.guest, yourRun: isYourRun(input), ...(input.pastes ? { pastes: input.pastes } : {}), askOnly: Boolean(askOnly), ...(syncMain ? { syncMain: syncProbes(cwd, syncMain) } : {}), ...(place?.plasticTask ? { plasticTask: place.plasticTask.pending ? ('pending' as const) : true } : {}), ...(fixup ? { fixup } : {}), ...(place?.alsoEdit?.length ? { alsoEdit: place.alsoEdit } : {}) };
+      const policy = { cwd, roots: [cwd, ...extraDirs, ...(fixup ? [fixup] : [])], autoEdit, scope: input.scope, outsideAsks: input.outsideEdits === 'ask', guest: input.guest, boardAsks: input.boardAsks, dotenv: Boolean(input.canUseSecret) && !input.guest, yourRun: isYourRun(input), ...(input.pastes ? { pastes: input.pastes } : {}), askOnly: Boolean(askOnly), ...(syncMain ? { syncMain: syncProbes(cwd, syncMain) } : {}), ...(place?.plasticTask ? { plasticTask: place.plasticTask.pending ? ('pending' as const) : true } : {}), ...(fixup ? { fixup } : {}), ...(place?.alsoEdit?.length ? { alsoEdit: place.alsoEdit } : {}), ...(place?.movesFor?.length ? { movesFor: place.movesFor } : {}) };
       const remember = (id: string): void => (place ? place.onSession(id) : void (sessionId = id));
       const shelf = new ViewShelf();
 
@@ -226,6 +226,8 @@ export function createOpenCodeBackend(opts: OpenCodeBackendOptions): AgentBacken
           if (opened && !forked) opened = { ...opened, sessionId: resume };
           if (!opened) input.onEvent('progress', 'Started a new OpenCode conversation (the last one couldn’t be opened)');
         }
+        // A conversation it couldn't open again (OpenCode files them per project: a chat that moved) goes on as a handoff, never silently fresh.
+        let lost = Boolean(resume && !forked && !opened && place?.handoff);
         opened ??= await rpc.request<SessionResponse>('session/new', { cwd, mcpServers: servers });
         sid = opened.sessionId!;
         options = opened.configOptions ?? [];
@@ -377,7 +379,11 @@ export function createOpenCodeBackend(opts: OpenCodeBackendOptions): AgentBacken
           if (/^\/compact(\s|$)/.test(prompt.trim())) return compact(sink);
           const mapped = await mapOpenCodeSlash(prompt, cwd, claudeHome(), commands);
           const said = noted(mapped.notes, sink);
-          const text = mapped.prompt.startsWith('/') ? mapped.prompt : built(mapped.prompt);
+          const asked = mapped.prompt.startsWith('/') ? mapped.prompt : built(mapped.prompt);
+          // The handoff goes once, with the first message.
+          const note = lost && !asked.startsWith('/') ? place!.handoff!() : '';
+          const text = note ? `${note}\n\n${asked}` : asked;
+          if (!asked.startsWith('/')) lost = false;
           return said(answerOf(await runTurn(sink, promptBlocks(text, prompt, Boolean(link.init.agentCapabilities?.promptCapabilities?.image))), sink));
         };
 

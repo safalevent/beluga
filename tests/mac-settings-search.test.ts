@@ -162,9 +162,10 @@ const PANE_SOURCES: Record<string, string> = {
   external: read('dialogs/ExternalAgentsSettings.tsx'),
   slack: read('dialogs/SlackSettings.tsx'),
   computers: read('dialogs/MachinesSettings.tsx'),
+  factory: read('factory/device/DeviceLock.tsx'),
   voice: read('dialogs/VoiceSettings.tsx'),
   keyboard: read('dialogs/KeyboardSettings.tsx'),
-  advanced: [read('dialogs/WebAccessSettings.tsx')].join('\n'),
+  advanced: [read('dialogs/ClaudeCodePathSettings.tsx'), read('dialogs/WebAccessSettings.tsx')].join('\n'),
   // Its rows are made from shared/experiments.ts, and so are their entries.
   experimental: [read('dialogs/ExperimentalSettings.tsx'), ...EXPERIMENTS.map((id) => `'${EXPERIMENT_INFO[id].title}'`)].join('\n'),
   about: [s('About'), fn(read('dialogs/UpdateSettings.tsx'), 'UpdateAboutRow'), read('dialogs/ReportProblemRow.tsx')].join('\n'),

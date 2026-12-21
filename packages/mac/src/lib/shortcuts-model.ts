@@ -94,7 +94,7 @@ const MAC_SHORTCUTS: readonly ShortcutDef[] = [
   def('settings', 'Settings…', 'General', ['Cmd+,']),
   def('help-keys', 'Keyboard Shortcuts', 'General', ['Cmd+/']),
   def('new-chat', 'New Chat', 'General', ['Cmd+N']),
-  def('new-worktree', 'New Worktree…', 'General', ['Shift+Cmd+N']),
+  def('new-worktree', 'New Worktree (No Chat)…', 'General', ['Shift+Cmd+N']),
   def('add-project', 'Add Project…', 'General', ['Cmd+O']),
   def('invite', 'Invite…', 'General', ['Shift+Cmd+I']),
   def('find', 'Search Conversations', 'General', ['Shift+Cmd+F']),

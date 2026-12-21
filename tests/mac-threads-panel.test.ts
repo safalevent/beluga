@@ -89,6 +89,13 @@ describe('a thread’s mark and state', () => {
     const asking = { log: [{ type: 'agent', channel: 'ws:x', status: 'started', steps: [], subagents: [], text: '' }], approvals: [], questions: [{ channel: 'ws:x' }] } as never;
     expect(threadStateOf(asking, ws('x', { thread: thread('ws:top', 1) }))).toBe('needs_you');
   });
+
+  it('BLG-1619: an owed turn whose card ended is not Queued, and the parent stops waiting on it', () => {
+    const kid = ws('kid', { thread: thread('ws:top', 1, { owed: ['r'], outcome: done() }) });
+    const ended = { ...source([ws('top'), kid]), log: [{ type: 'agent', requestId: 'r', channel: 'ws:kid', status: 'done', ts: 1, endTs: 2, steps: [], subagents: [], text: 'ok' }] } as never;
+    expect(threadStateOf(ended, kid)).toBe('done');
+    expect(awaitedIn(ended, 'ws:top')).toEqual([]);
+  });
 });
 
 describe('a chat waiting on its threads', () => {

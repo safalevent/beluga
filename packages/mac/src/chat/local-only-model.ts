@@ -1,5 +1,6 @@
 // Relative paths (not @beluga/…) so the unit tests at the repo root can load this model too.
 import type { CommitInfo } from '../../../../src/workspaces/history.js';
+import { thisComputer } from '../lib/os-words.js';
 
 /**
  * A worktree chat's "only on this Mac" line (BLG-1392): its work was merged into main here, but
@@ -48,5 +49,5 @@ export function localOnlyIndex(rows: readonly PlacedRow[], until: number): numbe
   return at < 0 ? rows.length : at + 1;
 }
 
-/** "Merged into main on this Mac only: not pushed to origin/main yet". */
-export const localOnlyText = (u: LocalOnly): string => `Merged into ${u.branch} on this Mac only: not pushed to ${u.upstream} yet`;
+/** "Merged into main on ${thisComputer()} only: not pushed to origin/main yet". */
+export const localOnlyText = (u: LocalOnly): string => `Merged into ${u.branch} on ${thisComputer()} only: not pushed to ${u.upstream} yet`;

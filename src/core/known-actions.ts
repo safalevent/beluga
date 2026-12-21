@@ -14,6 +14,7 @@ const KNOWN = {
   approval_remove: true,
   archiving: true,
   askers: true,
+  factories: true,
   assistant_chats: true,
   attention: true,
   autopilot: true,

@@ -270,3 +270,16 @@
     scrollbar-width: none;
   }
 }
+
+/* A worktree a chat works in: its project's name beside its branch control. */
+.worktreeOfChat {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.worktreeProject {
+  color: var(--text-3);
+  font-size: 0.85em;
+  white-space: nowrap;
+}

@@ -9,7 +9,7 @@ import type { AskedBy } from '../../shared/asked-by.js';
 import { JsonFile, readJson, writeJson } from '../../net/mesh/files.js';
 import { type Actor, renamedActors } from '../board/model.js';
 import type { Store } from '../store.js';
-import { type BodyInput, type PlanOp, PlanError, applyOps, normalizeBody } from './edit.js';
+import { type BodyInput, type PlanOp, PlanError, applyOps, builderOf, normalizeBody } from './edit.js';
 import { fromLegacy, withLegacy } from './legacy.js';
 import {
   AUTONOMIES,
@@ -29,6 +29,8 @@ import {
   type PlanRescue,
   type Plan,
   type PlanBody,
+  type PlanMilestone,
+  type MilestoneAway,
   type PlanEvent,
   type PlanEventKind,
   type PlanMainMerge,
@@ -363,6 +365,23 @@ export class Plans {
     return this.change(plan, { agent: agent ? { runtime: agent.runtime, label: agent.label, ...(agent.model ? { model: agent.model } : {}) } : undefined }, [event(by, 'note', text, this.now())]);
   }
 
+  /**
+   * One milestone's own builder (BLG-1558): the agent and model its worktree starts on from now on;
+   * undefined: back to the plan's builder. A milestone already at work keeps the agent it opened with.
+   */
+  setMilestoneAgent(id: string, milestone: string, agent: AgentRef | undefined, by: Actor): Plan {
+    const plan = this.need(id);
+    const found = (plan.body ?? plan.draft)?.milestones.find((m) => m.id === milestone);
+    if (!found) throw new PlanError(`There's no milestone “${milestone}” in this plan`);
+    const was = found.agent;
+    if (was?.runtime === agent?.runtime && was?.model === agent?.model && was?.label === agent?.label) return plan;
+    const own = agent ? builderOf(agent) : undefined;
+    const withAgent = ({ agent: _was, ...m }: PlanMilestone): PlanMilestone => (own ? { ...m, agent: own } : m);
+    const patchBody = (b: PlanBody | undefined): PlanBody | undefined => (b ? { ...b, milestones: b.milestones.map((m) => (m.id === milestone ? withAgent(m) : m)) } : b);
+    const text = own ? `gave ${milestoneName(plan, milestone)} to ${agentName(own, { model: true })} from here on` : `gave ${milestoneName(plan, milestone)} back to the plan’s builder`;
+    return this.change(plan, { body: patchBody(plan.body), draft: patchBody(plan.draft) }, [event(by, 'note', text, this.now())]);
+  }
+
   /** The head Claude was asked to check a milestone (a new round of checking). */
   checkAsked(id: string, milestone: string): Plan {
     const plan = this.need(id);
@@ -427,6 +446,13 @@ export class Plans {
     const plan = this.need(id);
     const { agent: _was, ...rest } = plan.runs[milestone] ?? {};
     return this.change(plan, { runs: { ...plan.runs, [milestone]: agent ? { ...rest, agent } : rest } }, []);
+  }
+
+  /** A milestone built on another computer (BLG-1559): where it is; undefined: here again. */
+  setAway(id: string, milestone: string, away: MilestoneAway | undefined): Plan {
+    const plan = this.need(id);
+    const { away: _was, ...rest } = plan.runs[milestone] ?? {};
+    return this.change(plan, { runs: { ...plan.runs, [milestone]: away ? { ...rest, away } : rest } }, []);
   }
 
   /** Beluga's rescue of a stalled plan (undefined: it's moving again). */

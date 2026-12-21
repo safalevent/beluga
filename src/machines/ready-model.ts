@@ -326,6 +326,8 @@ export interface ReadyRun {
   readonly computer: string;
   readonly project: string;
   readonly origin: string;
+  /** On a factory: the member who asked for it (BLG-1576); their GitHub token clones it. */
+  readonly askedBy?: string;
   /** A Plastic project's (origin "plastic:<rep>"): the branch to put the workspace on, and whether it leaves the art out. */
   readonly plastic?: PlasticReady;
   readonly state: 'running' | 'asking' | 'done' | 'failed';

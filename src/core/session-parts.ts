@@ -31,7 +31,7 @@ import { GuestShell } from './guest-shell.js';
 import { SharedDiff } from './shared-diff.js';
 import { EnvVars } from './env-vars.js';
 import { LocalEndpoints } from './local-endpoints.js';
-import { LOCAL_RUNTIME, localModels, localWhy } from '../shared/local-endpoints.js';
+import { LOCAL_AGENTS, LOCAL_RUNTIME, localAgentModels, localModels, localWhy, namedLocal } from '../shared/local-endpoints.js';
 import { useViewEnv } from './views/sources.js';
 import { boardOf } from './board/registry.js';
 import { sentinelOf } from './sentinel/registry.js';
@@ -85,7 +85,10 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
     runtimeChoices((id) => {
       if (id === (opts.runtime?.agent ?? 'claude')) return session.backend ? {} : undefined;
       if (id === LOCAL_RUNTIME) return opts.runtime?.runtimes('claude') && !localWhy(local.choices()) ? { models: localModels(local.choices()) } : undefined;
-      return opts.runtime?.runtimes(id) || opts.alsoRuntimes?.some((r) => r.id === id) ? {} : undefined;
+      if (!(opts.runtime?.runtimes(id) || opts.alsoRuntimes?.some((r) => r.id === id))) return undefined;
+      // Codex and OpenCode list the local endpoints' models too (BLG-1533), kept beside their own (withRuntimeStatus).
+      const locals = LOCAL_AGENTS.includes(id) ? localAgentModels(local.choices()) : [];
+      return locals.length ? { models: locals } : {};
     }, opts.runtime?.extra?.());
   // Listed again with what each runtime last said about itself (BLG-507: a local endpoint answering never wipes Codex's sign-in state and models).
   const local = new LocalEndpoints({ endpoints: () => env.endpoints(), onChange: () => (workbench ? workbench.runtimesChanged() : opts.store.dispatch({ type: 'runtimes', runtimes: listRuntimes() })) });
@@ -123,6 +126,7 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
       toast: (text, level) => session.toast(text, level),
       // Work another device asked for rings there (BLG-1341), and its notices say where it runs.
       ...(opts.deviceNotify ? { toDevice: opts.deviceNotify, hereName: computerName } : {}),
+      ...(opts.adminsNotify ? { toAdmins: opts.adminsNotify } : {}),
     });
     if (opts.workspaces) {
       workspaces = new WorkspaceController({
@@ -134,8 +138,11 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
         defaultRuntime: () => opts.runtime?.agent ?? 'claude',
         defaultAgent: (project) => session.agentFor(project),
         toast: (text, level) => session.toast(text, level),
+        // A kept scratch project moved: its notes on the board go with it.
+        onProjectMoved: (from, to) => boardOf(session)?.projectMoved(from, to),
         intend: (intent) => session.intend(intent),
         askClaude: (prompt, channel, o) => (o?.terminal ? session.startInTerminal(prompt, channel, o.shown) : session.askOwnClaude(prompt, channel, false, o?.echo ?? true, o?.shown)),
+        noticeClaude: (prompt, channel, line) => void session.noticeToOwnClaude(prompt, channel, line),
         showAsk: (prompt, channel) => session.showAsk(prompt, channel),
         beforeRun: (channel, requestId, prompt, step) => session.host.beforeRuns.start(channel, requestId, prompt, step),
         planHere: (channel) => void needPlans(session).here(channel),
@@ -268,7 +275,8 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
       ...(opts.openPage ? { openPage: opts.openPage } : opts.open ? { openPage: async (url: string) => opts.open?.(url) } : {}),
       ...(opts.drawPreview ? { drawPreview: opts.drawPreview } : {}),
       runsAs: (channel, agent) => subscriptions.runsAs(channel, agent),
-      agentRef: (channel) => (channel ? workspaces?.agentOf(channel, session.agentRef) : undefined) ?? session.agentRef,
+      // A local model is said by where it lives and its name ("Lucebox · Qwen3.8 Flash Next"), never as Claude.
+      agentRef: (channel) => namedLocal((channel ? workspaces?.agentOf(channel, session.agentRef) : undefined) ?? session.agentRef, local.choices()),
       // A room ask that names one of your agents (BLG-520): the ones your card lists, and whether each runs here.
       agents: () => opts.client.currentProfile.agents ?? [],
       runsAgent: (agent) => session.runsAgent(agent),
@@ -307,7 +315,6 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
       threads: (channel) => threadsOf(session)?.forRun(channel),
       ...selfControlParts(session, workspaces),
       settleAfterRun: (channel, by) => needTriage(session).settleAfterRun(channel, by),
-      threadChoice: (way) => session.setPrefs(way === 'thread' ? { agentThreads: true } : { threadOffer: 'move' }),
       appContext: (channel) => appContextsOf(session).take(channel),
       // "Your Mac"'s chats, and your own asks in friends' chats (BLG-207): both work in its folder.
       assistant: (channel, from) => assistantOf(session)?.forRun(channel, from) ?? assistantOf(session)?.forChat(channel, from),

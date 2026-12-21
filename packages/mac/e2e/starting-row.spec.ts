@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { expect, test, type Page } from './fixtures.js';
+import { newWorktreeNoChat } from './helpers.js';
 
 /**
  * Work starting on another computer (BLG-1435): going elsewhere leaves a "Being made on build-box"
@@ -27,8 +28,7 @@ test('work starting on another computer keeps a sidebar row, and a failed start 
   const daemon = await holdToFail(page, 'workspaces.startWorktree');
   const sidebar = page.getByRole('navigation', { name: 'Sidebar' });
   await page.goto('/');
-  await sidebar.getByText('bob-api', { exact: true }).first().click();
-  await expect(page.getByRole('heading', { level: 1, name: 'bob-api' })).toBeVisible();
+  await newWorktreeNoChat(page, 'bob-api');
   await page.getByRole('button', { name: /^Runs on / }).click();
   await page.getByRole('menu', { name: 'Runs on' }).getByRole('menuitem', { name: /^build-box/ }).click();
   await page.getByRole('textbox', { name: 'Worktree name' }).fill('rate-limits');

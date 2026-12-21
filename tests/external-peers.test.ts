@@ -33,7 +33,7 @@ const SECRET_ENV = '/work/.env';
 describe('the registry of tools', () => {
   it('a tool is never both, and chat-only tools are never exposed', () => {
     expect((EXTERNAL_TOOLS as readonly string[]).filter((n) => n in NOT_EXPOSED)).toEqual([]);
-    for (const name of ['send_chat', 'continue_in_worktree', 'end_dialogue', 'show', 'task_define', 'sentinel_stop', 'sentinel_measure', 'read_earlier']) expect(NOT_EXPOSED[name]).toBe('chat_only');
+    for (const name of ['send_chat', 'work_in_project', 'end_dialogue', 'show', 'task_define', 'sentinel_stop', 'sentinel_measure', 'read_earlier']) expect(NOT_EXPOSED[name]).toBe('chat_only');
     expect(NOT_EXPOSED.plan_gate).toBe('checker_only');
   });
 });

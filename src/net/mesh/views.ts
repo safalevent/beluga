@@ -216,7 +216,12 @@ export interface NetworkSelf {
   readonly appearOffline: boolean;
   /** Your profile picture's checksum, if you set one. */
   readonly avatar?: string;
+  /** Nobody can be reached from this Mac now (BLG-1594): it's linking up again, or it's cut off. Absent while fine. */
+  readonly reach?: NetReach;
 }
+
+/** How this Mac is doing on the network (net-watch.ts): reconnecting after a wake or a network change, or nobody reachable for a while. */
+export type NetReach = 'reconnecting' | 'unreachable';
 
 /** Everything about the network except the messages (they're kept per conversation). */
 export interface NetworkSummary {

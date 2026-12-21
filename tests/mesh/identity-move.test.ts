@@ -24,14 +24,14 @@ const keysOf = () => meshKeys(generateIdentity());
 describe('identity moves (BLG-1477)', () => {
   it('takes a move only when the old key signed it and the new key agreed', async () => {
     const [old, next, stranger] = await Promise.all([keysOf(), keysOf(), keysOf()]);
-    const good = signMove(old, next, 'Bran', 1_000);
+    const good = signMove(old, next, 'Theo', 1_000);
     expect(checkMove(good)).toBeUndefined();
     // To an id the old key didn't sign.
     expect(checkMove({ ...good, to: stranger.card })).toBeDefined();
     // Signed by someone else's key in the old one's name.
-    expect(checkMove({ ...good, sig: signMove(stranger, next, 'Bran', 1_000).sig })).toBeDefined();
+    expect(checkMove({ ...good, sig: signMove(stranger, next, 'Theo', 1_000).sig })).toBeDefined();
     // Onto an id whose key never agreed.
-    const forced = signMove(old, stranger, 'Bran', 1_000);
+    const forced = signMove(old, stranger, 'Theo', 1_000);
     expect(checkMove({ ...forced, agree: good.agree })).toBeDefined();
   });
 
@@ -39,7 +39,7 @@ describe('identity moves (BLG-1477)', () => {
     const [me, old, next] = await Promise.all([keysOf(), keysOf(), keysOf()]);
     const dir = tmp();
     const friends = new FriendBook(path.join(dir, 'friends.json'));
-    friends.add(old.card, 'Bran');
+    friends.add(old.card, 'Theo');
     const dms = new DmBook(dir);
     dms.receive({ id: 'from-old-00001', from: old.card.peerId, to: me.card.peerId, text: 'hi from November', ts: 1 });
     dms.compose(me.card.peerId, old.card.peerId, 'still there?');
@@ -50,7 +50,7 @@ describe('identity moves (BLG-1477)', () => {
     dms.movePeer(old.card.peerId, next.card.peerId);
 
     const again = new FriendBook(path.join(dir, 'friends.json'));
-    expect(again.all().map((f) => [f.peerId, f.name])).toEqual([[next.card.peerId, 'Bran']]);
+    expect(again.all().map((f) => [f.peerId, f.name])).toEqual([[next.card.peerId, 'Theo']]);
     const history = new DmBook(dir).history(next.card.peerId);
     expect(history.map((m) => m.text)).toEqual(['hi from November', 'still there?', 'new Mac']);
     expect(history.every((m) => m.from === next.card.peerId || m.to === next.card.peerId)).toBe(true);
@@ -64,15 +64,15 @@ describe('identity moves (BLG-1477)', () => {
     const dms = new DmBook(dir);
     dms.receive({ id: 'from-old-00001', from: old.card.peerId, to: me.card.peerId, text: '865 messages ago', ts: 1 });
     // Removed the old id, then added the new one.
-    friends.add(next.card, 'Bran');
-    const notice = signMove(old, next, 'Bran', 1_000);
+    friends.add(next.card, 'Theo');
+    const notice = signMove(old, next, 'Theo', 1_000);
     const keyOf = (id: string): string | undefined => friends.get(id)?.publicKey;
 
     expect(planMove(notice, next.card.peerId, me.card.peerId, keyOf).act).toBe('fold');
     // Over someone else's link, or onto an id that isn't the friend's key: refused.
     expect(planMove(notice, stranger.card.peerId, me.card.peerId, keyOf).act).toBe('refuse');
-    expect(planMove(signMove(old, stranger, 'Bran', 1_000), stranger.card.peerId, me.card.peerId, keyOf).act).toBe('refuse');
-    expect(planMove({ ...notice, sig: signMove(stranger, next, 'Bran', 1_000).sig }, next.card.peerId, me.card.peerId, keyOf).act).toBe('refuse');
+    expect(planMove(signMove(old, stranger, 'Theo', 1_000), stranger.card.peerId, me.card.peerId, keyOf).act).toBe('refuse');
+    expect(planMove({ ...notice, sig: signMove(stranger, next, 'Theo', 1_000).sig }, next.card.peerId, me.card.peerId, keyOf).act).toBe('refuse');
 
     dms.movePeer(old.card.peerId, next.card.peerId);
     expect(new DmBook(dir).history(next.card.peerId).map((m) => [m.text, m.from])).toEqual([['865 messages ago', next.card.peerId]]);
@@ -84,7 +84,7 @@ describe('identity moves (BLG-1477)', () => {
     const dir = tmp();
     saveIdentity(path.join(dir, 'identity.json'), mini.identity);
     new FriendBook(path.join(dir, 'friends.json')).add(kayra.card, 'Kayra');
-    new DmBook(dir).receive({ id: 'kayra-msg-0001', from: kayra.card.peerId, to: mini.card.peerId, text: 'hello Bran', ts: 1 });
+    new DmBook(dir).receive({ id: 'kayra-msg-0001', from: kayra.card.peerId, to: mini.card.peerId, text: 'hello Theo', ts: 1 });
 
     expect(parkIdentity(dir, account.card.peerId)?.peerId).toBe(mini.card.peerId);
     // The join then puts the account's files in place.
@@ -95,7 +95,7 @@ describe('identity moves (BLG-1477)', () => {
     const pending = takeInMoves(dir, account.card.peerId);
     expect(pending.map((p) => [p.identity.peerId, p.friends.map((f) => f.peerId)])).toEqual([[mini.card.peerId, [kayra.card.peerId]]]);
     expect(new FriendBook(path.join(dir, 'friends.json')).has(kayra.card.peerId)).toBe(true);
-    expect(new DmBook(dir).history(kayra.card.peerId).map((m) => [m.text, m.to])).toEqual([['hello Bran', account.card.peerId]]);
+    expect(new DmBook(dir).history(kayra.card.peerId).map((m) => [m.text, m.to])).toEqual([['hello Theo', account.card.peerId]]);
 
     // Once Kayra's Mac took it, nothing is left to say; the parked identity stays.
     pending[0]!.delivered(kayra.card.peerId);

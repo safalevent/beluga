@@ -90,7 +90,7 @@ export function createGatewayToolDefs(bridge: RoomBridge) {
     ),
     tool(
       'message_person',
-      "Send a friend a direct message: it lands in your user's chat with them in Beluga, marked as written by you, their Claude. Use it when the user asks you to tell, message or update someone (\"message @bran about…\"); the room chat (send_chat) and your answer reach only the people in this room. Only a friend on the Beluga network can get one. Nothing runs on their side: to have their Claude do something, use ask_person.",
+      "Send a friend a direct message: it lands in your user's chat with them in Beluga, marked as written by you, their Claude. Use it when the user asks you to tell, message or update someone (\"message @theo about…\"); the room chat (send_chat) and your answer reach only the people in this room. Only a friend on the Beluga network can get one. Nothing runs on their side: to have their Claude do something, use ask_person.",
       {
         person: z.string().min(1).max(80).describe('Their name (from who_can)'),
         text: z.string().min(1).max(7000).describe('The message, complete and self-contained: they see only this'),

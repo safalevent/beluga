@@ -5,6 +5,7 @@ import type { Identity } from '../crypto.js';
 import { readLines, safeName, writeLines } from './files.js';
 import { type Card, signText, verifyCard, verifyText } from './keys.js';
 import { CardSchema, NameSchema } from './schemas.js';
+import { THIS_COMPUTER } from '../../shared/assistant.js';
 
 /**
  * Identity moves (BLG-1477). A computer with friends of its own joins another account: its identity
@@ -97,7 +98,7 @@ export function planMove(raw: unknown, via: string, self: string, friendKey: (pe
   if (why) return { act: 'refuse', why };
   const notice = raw as MoveNotice;
   const { from, to } = notice;
-  if (to.peerId === self || from.peerId === self) return { act: 'refuse', why: 'a move about this Mac' };
+  if (to.peerId === self || from.peerId === self) return { act: 'refuse', why: `a move about ${THIS_COMPUTER}` };
   const oldKey = friendKey(from.peerId);
   if (oldKey !== undefined && oldKey !== from.publicKey) return { act: 'refuse', why: 'the old id is a friend with another key' };
   if (via === from.peerId) {

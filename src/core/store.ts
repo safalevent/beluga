@@ -334,6 +334,8 @@ export interface Approval {
   readonly channel?: string;
   /** A 'transfer': the file, its size and tier, where it lands and the disk after. */
   readonly transfer?: TransferAsk;
+  /** The buttons' own words, for a yes or no that isn't a permission (Send / No for a Slack summary). No Always is offered. */
+  readonly words?: { readonly yes: string; readonly no: string };
 }
 
 export interface Location {
@@ -435,6 +437,8 @@ export interface Prefs {
   /** Per-project defaults over `defaultAgent`, by project name. */
   readonly projectAgents?: Readonly<Record<string, AgentRef>>;
   readonly autoSetup: boolean;
+  /** Run the Claude Code on PATH, once it checks out, instead of the managed download (agent/claude-code-path.ts, #891). */
+  readonly claudeFromPath: boolean;
   /** What new worktrees' branches start with (`beluga/`; empty: none). */
   readonly branchPrefix: string;
   /** How pull request titles are written, for projects without a rule of their own (shared/naming.ts). */
@@ -470,8 +474,8 @@ export interface Prefs {
   readonly chatLimit: number;
   /** Your agents may start child threads (core/threads): off means your runs have no thread tools. */
   readonly agentThreads: boolean;
-  /** With threads off: 'ask' offers a thread the next time a main folder's chat needs a change; 'move' moves the chat as before (core/thread-offer.ts). */
-  readonly threadOffer: import('./thread-offer.js').ThreadOffer;
+  /** A chat that needs to change files moves itself into a worktree: 'auto' at once, 'ask' asks you first (core/move-question.ts). */
+  readonly moveToWorktree: 'auto' | 'ask';
   /** How far those threads go (see shared/threads.ts). */
   readonly threadLimits: ThreadLimits;
   /** Sort chats into Inbox, Working, Later and Settled (core/triage). Off: nothing settles, and triage.json only keeps Remind Me Later. */
@@ -498,6 +502,8 @@ export interface Prefs {
   readonly branchPins: BranchPins;
   /** Minutes work on Autopilot waits for your answer before your agent carries on without it; 0: until you answer (BLG-998). */
   readonly autopilotWait: number;
+  /** Your own instructions for Full Autopilot's stand-in (core/autopilot): what it favours when it answers for you. Unset: none. */
+  readonly standInNote?: string;
   /** How you plan (BLG-1366): what every new plan starts from (shared/plan-defaults.ts planDefaultsOf). Unset: the built-in defaults. */
   readonly planDefaults?: import('../shared/plan-defaults.js').PlanDefaults;
   /** Claude keeps screenshots and scratch output in the workspace's git-ignored `.beluga/scratch/` folder (watched live in the Mac app). */
@@ -631,6 +637,9 @@ export type View =
   | { readonly kind: 'dashboard'; readonly id?: string }
   /** The Sentinel chat (docs/sentinel.md §12), one of its conversations (none: the first), docked beside Sentinel's page, or beside a sentinel's own page (`about`, its id) when you asked from there. */
   | { readonly kind: 'sentinel_chat'; readonly chat?: string; readonly about?: string }
+  /** A factory's page (BLG-1528, Mac app): its Chats, Plans, Sentinels, Queue, Files and People (`tab`; none: Chats). */
+  /** Work › Queue (BLG-1588): what runs and waits on a factory you're in (none: the first). */
+  | { readonly kind: 'queue'; readonly factory?: string }
   /**
    * A page on one of your computers (BLG-784, Mac app): the app draws `view` itself, with that
    * computer's state and calls (its screen over /machine/<id>). Only this window's screen has it;
@@ -987,6 +996,7 @@ export const DEFAULT_PREFS: Prefs = {
   notify: NotifySchema.parse({}),
   startMode: 'act',
   autoSetup: true,
+  claudeFromPath: false,
   branchPrefix: BRANCH_PREFIX_DEFAULT,
   generateChatTitles: false,
   contextMeter: true,
@@ -1003,7 +1013,7 @@ export const DEFAULT_PREFS: Prefs = {
   heavyWork: HEAVY_WORK_DEFAULT,
   chatLimit: CHAT_LIMIT_DEFAULT,
   agentThreads: false,
-  threadOffer: 'ask',
+  moveToWorktree: 'auto',
   threadLimits: THREAD_LIMITS_DEFAULT,
   chatCategories: false,
   yourMacInChats: false,
@@ -1578,6 +1588,7 @@ export function reduceDomain(state: DomainState, action: Action): DomainState {
     }
     case 'notice_add':
     case 'askers':
+    case 'factories':
     case 'notice_read':
     case 'notice_unread':
     case 'notice_clear':

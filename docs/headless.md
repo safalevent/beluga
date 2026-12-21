@@ -5,6 +5,10 @@ Your projects, worktrees and agents live there; you use them from your phone, or
 Beluga app in any browser. The README has [the short version](../README.md#run-it-on-a-server);
 this is the rest.
 
+If your team works on this server together, make it a factory: one always-on computer that every
+member adds to their Beluga, with its own queue and its own sign-ins. Run `beluga factory setup`
+here to start. [Factories](factory.md) explains how it works, and what to share with the team.
+
 ## What it needs
 
 - **Linux or macOS**, x64 or arm64. On Linux, glibc 2.28 or later: Ubuntu 20.04, Debian 10,

@@ -10,6 +10,7 @@ import type { PlanUsage, UsageUpdate } from './usage.js';
 import type { Effort } from '../shared/settings-schema.js';
 import type { StepRecord } from '../shared/steps.js';
 import type { ArgsRuntime } from '../shared/agent-args.js';
+import type { LocalTarget } from './runtime/local.js';
 
 /** How far a request may reach on the owner's computer. */
 export type AccessScope = 'folder' | 'full';
@@ -85,6 +86,18 @@ export interface AgentRunInput {
    * not a project's: Claude Code signs in with them, and they are never held back for its shell (sign-in-env.ts).
    */
   readonly signsInFromEnv?: boolean;
+  /**
+   * The endpoint a local-model run goes to, given whole (a factory's local runner: factory/local-run.ts)
+   * rather than named by a model value of this computer's own endpoints. Unset: the model value says.
+   */
+  readonly localTarget?: LocalTarget;
+  /**
+   * A run on a local endpoint, lean (agent/lean-run.ts): Beluga's room tools cut to the chat and reports,
+   * no views, and the short instructions that go with them. Unset: everything.
+   */
+  readonly lean?: boolean;
+  /** Claude Code's built-in tools this run leaves out (the SDK's `disallowedTools`): a lean run's. */
+  readonly leaveOutTools?: readonly string[];
   /** Your own runs: your own MCP servers from Claude Code (agent/owner-mcp.ts); never a friend's or a guest's. */
   readonly ownerMcp?: boolean;
   /**
@@ -163,10 +176,11 @@ export interface AgentRunInput {
   /** Called once Claude Code's process for this run is up: whether it still lives, and a way to end it for sure. */
   readonly onProcess?: (proc: RunProcess) => void;
   /**
-   * In a project's main folder (ask-only): carry this conversation into a new worktree and do
-   * `task` there (Claude's continue_in_worktree tool). Resolves with what to tell Claude.
+   * A chat gets a new worktree to work in and does `task` there (Claude's work_in_project tool):
+   * in `project` (unset: the chat's own, else Beluga asks), or in a new scratch project (`newProject`: Beluga names and sets it up).
+   * Resolves with what to tell Claude.
    */
-  readonly continueInWorktree?: (task: string) => Promise<string>;
+  readonly continueInWorktree?: (task: string, where?: { readonly project?: string; readonly newProject?: boolean }) => Promise<string>;
   /** Your own runs in a worktree: the project's setup, and Claude's tool to correct it. */
   readonly setup?: SetupTools;
   /** A friend's task: the extra tools its owner allowed (the screen, device info). */
@@ -610,6 +624,13 @@ export interface AgentPlace {
   /** A project's main folder: questions only, nothing may change (see policy.ts). */
   /** `stays`: a read-only thread (core/threads) stays read-only: it cannot move itself into a worktree. */
   readonly askOnly?: { readonly project: string; readonly stays?: boolean };
+  /**
+   * The conversation so far, as a handoff for an agent that can't open its session again (a runtime
+   * whose load failed, or that can't load at all): put before the prompt, so nothing is lost silently.
+   */
+  readonly handoff?: () => string;
+  /** A chat with no project: your projects' main folders, which it never changes (it moves into a worktree first; see policy.ts). */
+  readonly movesFor?: readonly string[];
   /** With askOnly, for one run: Claude brings the default branch up to date (git syncing only; see sync-main.ts). */
   readonly syncMain?: { readonly branch: string; readonly upstream: string; readonly plastic?: boolean; readonly native?: boolean };
   /** With askOnly: a hidden worktree Claude may edit to fix a conflict there (see policy.ts). */
@@ -745,6 +766,8 @@ export interface AgentBackend {
   titlePlan?(goal: string): Promise<string | undefined>;
   /** A title from recent chat content. The call does not use the chat session. */
   titleChat?(content: string): Promise<string | undefined>;
+  /** What a Slack thread hears when its chat's owner clicks Send: a short summary of the chat (a small model, agent/slack-summary.ts). */
+  slackSummary?(content: string): Promise<string | undefined>;
   /** Answer in a friends' chat from its history (one turn, no tools; core/chat/claude.ts). */
   answerChat?(req: ChatAnswerRequest): Promise<string>;
   /** A side question about a conversation (/btw): a fork of its session, no tools, nothing kept (agent/btw.ts). */
@@ -834,6 +857,16 @@ export interface RoomBridge {
   sendFile(peerName: string, path: string, note?: string): Promise<string>;
   /** Tasks between Claudes (the Beluga app only; see agent/gateway-tools.ts). */
   readonly gateway?: import('./gateway-tools.js').GatewayBridge;
+  /** What your factories did (BLG-1541; see agent/factory-tools.ts). */
+  readonly factory?: import('./factory-tools.js').FactoryReadBridge;
+  /** Setting up the factories you are an admin of (BLG-1557; see agent/factory-admin-tools.ts). */
+  readonly factoryAdmin?: import('./factory-admin-tools.js').FactoryAdminBridge;
+  /** Moving this chat to another computer of your user's, or a factory (BLG-1536: continue_on). */
+  readonly places?: import('./continue-on-tools.js').PlacesBridge;
+  /** Switching this chat's model, or on a factory what it runs with, by saying so (BLG-1571). */
+  readonly settings?: import('./run-settings-tools.js').RunSettingsBridge;
+  /** On a factory: this chat's owner, and the member whose message started this turn. */
+  readonly factoryTurn?: () => { readonly owner: string; readonly turnBy: string | undefined } | undefined;
   /** The same tools bound to one conversation (a run's: chat, asks and their answers go there). */
   inChannel?(channel: string): RoomBridge;
 }

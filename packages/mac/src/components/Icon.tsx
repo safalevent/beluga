@@ -21,6 +21,8 @@ const PATHS = {
   diff: 'M5 3v6 M2 6h6 M8.5 12.5h5.5 M11 2.5l-2 11',
   terminal: 'M2.5 3.5h11v9h-11z M4.5 6.5l2 1.5-2 1.5 M8 10h3',
   plus: 'M8 3.5v9 M3.5 8h9',
+  /** A factory: a sawtooth roof and a chimney (a computer a team works on together). */
+  factory: 'M2.5 13.5V7.5L6 9.5V7.5l3.5 2V3.5h3v10z M2.5 13.5h11 M5 11.5h1 M8 11.5h1',
   more: 'M4 8h.01 M8 8h.01 M12 8h.01',
   chevronRight: 'M6 4l4 4-4 4',
   arrowRight: 'M2.5 8h11 M9.5 4l4 4-4 4',

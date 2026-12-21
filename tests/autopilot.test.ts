@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { ClaudeAnswer, ClaudeQuestion } from '../src/protocol.js';
 import { AutopilotStandIn } from '../src/core/autopilot/stand-in.js';
-import { autopilotIn, jsonOf, readApproval, readPlan, readQuestion, standsInFor } from '../src/core/autopilot/model.js';
+import { STAND_IN_SYSTEM, autopilotIn, jsonOf, readApproval, readPlan, readQuestion, standInSystem, standsInFor } from '../src/core/autopilot/model.js';
+import { standInNoteOf } from '../src/shared/autopilot-wait.js';
 import type { Plan } from '../src/core/plans/model.js';
 import { type Approval, Store, initialState } from '../src/core/store.js';
 import { createMockBackend } from '../src/agent/mock.js';
@@ -239,5 +240,22 @@ describe('reading the stand-in', () => {
     expect(standsInFor(a({ asker: 'Cursor' }), 'me')).toBe(false);
     expect(readApproval('{}', a({})).answer).toBe('no');
     expect(readApproval('{}', a({ kind: 'chain' })).answer).toBe('yes');
+  });
+});
+
+describe('your instructions for the stand-in', () => {
+  it('leaves the prompt as it was without any, and puts yours after the rules', () => {
+    expect(standInSystem(undefined)).toBe(STAND_IN_SYSTEM);
+    expect(standInSystem('   ')).toBe(STAND_IN_SYSTEM);
+    const told = standInSystem('Prefer small changes');
+    expect(told.startsWith(STAND_IN_SYSTEM)).toBe(true);
+    expect(told).toContain('Prefer small changes');
+  });
+
+  it('reads a saved note: trimmed, cut to fit, empty as none', () => {
+    expect(standInNoteOf('  hi  ')).toBe('hi');
+    expect(standInNoteOf('')).toBeUndefined();
+    expect(standInNoteOf(42)).toBeUndefined();
+    expect(standInNoteOf('x'.repeat(3_000))).toHaveLength(2_000);
   });
 });

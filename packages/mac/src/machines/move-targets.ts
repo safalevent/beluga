@@ -4,7 +4,9 @@ import type { MovePlace } from '@beluga/machines/move-plan.js';
 import { sameRepo } from '@beluga/shared/repo-key.js';
 import { useBeluga } from '../lib/beluga.js';
 import { thisComputer, upFirst } from '../lib/os-words.js';
-import { switchPlaces } from './runs-on-model.js';
+import { useMemo } from 'react';
+import { useFactories } from '../factory/join/factories.js';
+import { type HeldTarget, type MoveTarget, movePlaces } from './move-targets-model.js';
 import { clientOf, plasticReady, projectReadyOn, reachNow } from './start-there.js';
 import { useMachines } from './use-machines.js';
 
@@ -14,19 +16,7 @@ import { useMachines } from './use-machines.js';
  * work's project there (by origin, else name), getting it ready on a computer that lacks it.
  */
 
-export interface MoveTarget {
-  readonly place: MovePlace;
-  /** The computer (none: This Mac). */
-  readonly machine?: MachineView;
-  /** It doesn't answer now: a started worktree's Send wakes it first (BLG-1431). */
-  readonly asleep?: boolean;
-}
-
-/** A computer of yours shown but not pickable, and why (BLG-1431: on another version). */
-export interface HeldTarget {
-  readonly machine: MachineView;
-  readonly why: string;
-}
+export type { HeldTarget, MoveTarget } from './move-targets-model.js';
 
 export interface MoveTargets {
   /** No computer is paired: there's nowhere to move to. */
@@ -66,18 +56,18 @@ export async function projectHere(home: SocketClient, project: { readonly name: 
 export function useMoveTargets(): MoveTargets {
   const { home, client, machine, ui } = useBeluga();
   const machines = useMachines(home);
+  const factories = useFactories();
   const hereName = upFirst(thisComputer());
-  const from: MovePlace = machine ? { id: machine, name: machines.find((m) => m.id === machine)?.name ?? 'that computer' } : { name: hereName };
-  const places = switchPlaces(machines, machine);
-  const at = (m: MachineView, asleep = false): MoveTarget => ({ place: { id: m.id, name: m.name }, machine: m, ...(asleep ? { asleep } : {}) });
-  const targets: MoveTarget[] = [...(machine ? [{ place: { name: hereName } }] : []), ...places.filter((p) => !p.held && !p.asleep).map((p) => at(p.machine))];
+  // Your computers and the factories you're in: a member's factory isn't one of their computers.
+  const p = useMemo(() => movePlaces(machines, factories, machine, hereName), [machines, factories, machine, hereName]);
+  const at = (m: MachineView): MoveTarget => ({ place: { id: m.id, name: m.name }, machine: m });
   return {
-    none: !machines.length,
-    from,
+    none: p.none,
+    from: p.from,
     fromClient: client,
-    targets,
-    asleep: places.filter((p) => !p.held && p.asleep).map((p) => at(p.machine, true)),
-    held: places.flatMap((p) => (p.held ? [{ machine: p.machine, why: p.held }] : [])),
+    targets: p.targets,
+    asleep: p.asleep,
+    held: p.held,
     reach: async (t, runtime) => (t.machine && t.asleep ? at(await reachNow(home, t.machine, runtime)) : t),
     hereAs: async () => ((await home.call('machines.here').catch(() => null)) as { name?: string } | null)?.name,
     clientFor: async (t) => (t.machine ? clientOf(t.machine, { home, windowUi: ui.windowStore }) : home),

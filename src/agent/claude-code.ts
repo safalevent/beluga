@@ -50,12 +50,22 @@ const CLAUDE_EXE = process.platform === 'win32' ? 'claude.exe' : 'claude';
 
 export const claudeCodeBinary = (pin: ClaudeCodePin, home = belugaHome()): string => path.join(claudeCodeDir(home), pin.version, CLAUDE_EXE);
 
+/** Your own Claude Code from PATH, when Settings › Advanced uses it and it checked out (claude-code-path.ts, #891). */
+let fromPath: string | undefined;
+
+export function useClaudeCodeFromPath(bin: string | undefined): void {
+  fromPath = bin;
+}
+
+export const claudeCodeFromPath = (): string | undefined => fromPath;
+
 /**
- * The path to hand the SDK (`pathToClaudeCodeExecutable`), known at once: the downloaded one in a
+ * The path to hand the SDK (`pathToClaudeCodeExecutable`), known at once: PATH's when it's used, the downloaded one in a
  * build that pinned it (which `claudeCodeReady` makes sure is there), else undefined: the SDK finds
  * its own.
  */
 export function claudeCodePath(): string | undefined {
+  if (fromPath) return fromPath;
   const pin = claudeCodePin();
   return pin ? claudeCodeBinary(currentClaudeCode(pin) ?? pin) : undefined;
 }
@@ -194,7 +204,7 @@ const watchers = new Set<(p: ClaudeCodeProgress) => void>();
  */
 export function claudeCodeReady(onProgress?: (p: ClaudeCodeProgress) => void): Promise<void> {
   const pin = claudeCodePin();
-  if (!pin || existsSync(claudeCodeBinary(pin)) || currentClaudeCode(pin)) return Promise.resolve();
+  if (fromPath || !pin || existsSync(claudeCodeBinary(pin)) || currentClaudeCode(pin)) return Promise.resolve();
   if (onProgress) watchers.add(onProgress);
   pending ??= installClaudeCode(pin, { onProgress: (p) => watchers.forEach((w) => w(p)) })
     .then(() => undefined)

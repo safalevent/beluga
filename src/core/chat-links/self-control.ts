@@ -56,6 +56,12 @@ function ownWorktree(deps: SelfControlDeps, here: string, ref: string | undefine
   const id = ref ? workspaceIdOf(deps, state, all, ref) : here.startsWith(WS) ? here.slice(WS.length) : undefined;
   const ws = id ? all.find((w) => w.id === id) : undefined;
   if (!ws) throw new Error(ref ? `There is no worktree of yours called "${ref}". list_chats finds them.` : 'This chat is not a worktree. Say which worktree to merge (ref).');
+  // A chat that works in worktrees (work_in_project): its only open one, or say which.
+  if (!ref && ws.kind === 'chat' && ws.worktrees?.length) {
+    const open = ws.worktrees.map((id) => all.find((w) => w.id === id)).filter((w): w is Workspace => Boolean(w && w.kind === 'worktree' && !w.archived));
+    if (open.length === 1) return open[0]!;
+    if (open.length > 1) throw new Error(`This chat works in ${open.length} worktrees: ${open.map((w) => `"${w.name}"`).join(', ')}. Say which to merge (ref).`);
+  }
   if (ws.kind !== 'worktree') throw new Error(`"${ws.name}" is not a worktree, so there is nothing to merge.`);
   if (ws.archived) throw new Error(`"${ws.name}" is archived. Restore it first.`);
   return ws;

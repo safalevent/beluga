@@ -230,11 +230,11 @@ function Question({ channel, planInChat }: { channel?: string; planInChat: boole
   );
 }
 
-/** The icon for each of Beluga's own choices (core/thread-offer.ts): a new agent, or this chat moving. */
-const CHOICE_ICONS: Readonly<Record<string, 'bot' | 'branch'>> = { 'Start a thread': 'bot', 'Move this chat': 'branch' };
+/** The icon for each of Beluga's own choices (core/move-question.ts): a worktree for this chat, or a new project. */
+const CHOICE_ICONS: Readonly<Record<string, 'branch' | 'plus'>> = { 'Work there': 'branch', 'New project': 'plus' };
 
 /**
- * A question Beluga asks itself, not an agent (core/thread-offer.ts): its own card, with Beluga's
+ * A question Beluga asks itself, not an agent (core/move-question.ts): its own card, with Beluga's
  * name in a tinted header, the choices as rows with icons (the first is the one we suggest), and
  * Not now. No "type your own answer": it is a choice of Beluga's, not a conversation.
  */
@@ -251,7 +251,8 @@ function BelugaChoice({ qid, question }: { qid: string; question: { readonly que
       </div>
       <div className={`${s.question} selectable`}>{question.question}</div>
       <div className={s.options}>
-        {question.options.map((o, i) => (
+        {/* Not now is in the header already. */}
+        {question.options.filter((o) => o.label !== 'Not now').map((o, i) => (
           <button key={o.label} type="button" className={cx(s.option, i === 0 && s.optionFirst)} onClick={() => actions.run({ type: 'answer', qid, pick: 'option', label: o.label, question: question.question })}>
             <Icon name={CHOICE_ICONS[o.label] ?? 'chevronRight'} size={14} className={s.choiceIcon} />
             <span className={s.optionText}>

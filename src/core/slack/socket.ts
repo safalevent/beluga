@@ -37,6 +37,8 @@ export interface SlackSocketDeps {
   readonly open: () => Promise<string>;
   /** An `events_api` payload, already acknowledged. */
   readonly onEvent: (payload: unknown) => void;
+  /** An `interactive` payload (a click on one of the bot's buttons), already acknowledged. */
+  readonly onAction?: (payload: unknown) => void;
   readonly onState: (state: SocketState, info: { readonly listeners?: number; readonly error?: string }) => void;
   /** Listeners the team keeps. */
   readonly wanted: () => number;
@@ -142,6 +144,7 @@ export class SlackSocket {
       return;
     }
     if (m.type === 'events_api' && m.payload !== undefined) this.deps.onEvent(m.payload);
+    if (m.type === 'interactive' && m.payload !== undefined) this.deps.onAction?.(m.payload);
   }
 
   /** Too many listeners: close this one and look again later. */

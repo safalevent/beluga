@@ -212,6 +212,8 @@ export class Sentinels {
   private closed = false;
   /** Listening for changes your other computers should hear of (BLG-1499, account-sync.ts). */
   private readonly changeWatchers = new Set<(c: SentinelChange) => void>();
+  /** Told each run's end (BLG-1539: a factory tells the sentinel's owner and followers). */
+  private readonly endWatchers = new Set<(s: Sentinel, run: Run) => void>();
   /** A change taken from another computer of yours is being applied (it isn't said back as this one's). */
   private fromSibling = false;
   /** Events that came while a run went and another waited: the history's note of them, by sentinel. */
@@ -1308,6 +1310,7 @@ export class Sentinels {
 
   /** The run's end, told: failures (and pausing) as problems, a finished run where the sentinel says. */
   private tell(s: Sentinel, run: Run, paused: boolean): void {
+    for (const w of this.endWatchers) w(s, run);
     const where = s.notify;
     const channel = run.channel ? { channel: run.channel } : {};
     if (paused) {
@@ -1476,6 +1479,12 @@ export class Sentinels {
   private changed(c: SentinelChange): void {
     const change: SentinelChange = { ...c, ...(this.fromSibling ? { remote: true } : {}) };
     for (const w of this.changeWatchers) w(change);
+  }
+
+  /** Each run's end, as it's told (BLG-1539). → stop. */
+  onRunEnd(fn: (s: Sentinel, run: Run) => void): () => void {
+    this.endWatchers.add(fn);
+    return () => void this.endWatchers.delete(fn);
   }
 
   /** Changes for your other computers (BLG-1499): made here, or taken from one of them (`remote`). → stop. */

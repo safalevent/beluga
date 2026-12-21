@@ -8,6 +8,7 @@ import { type EnvKeys, NO_ENV_KEYS } from '../shared/env-vars.js';
 import type { ShellChoice } from '../shared/shells.js';
 import type { TermVisual } from '../shared/term-visuals.js';
 import type { AskedBy } from '../shared/asked-by.js';
+import type { FactoryView } from '../shared/factory.js';
 import type { SetupProgress } from '../shared/setup-progress.js';
 
 /** Something that happened while you were looking elsewhere (the inbox). */
@@ -216,6 +217,8 @@ export interface WorkState {
    * this computer rings for it after all.
    */
   readonly askers: Readonly<Record<string, boolean>>;
+  /** The factories this app is a member of, each as it last showed itself to you (BLG-1569). */
+  readonly factories: readonly FactoryView[];
   readonly models: readonly ModelChoice[];
   /** The agent picker's runtimes (BLG-446): which run on this Mac, and why the others don't. */
   readonly runtimes: readonly RuntimeChoice[];
@@ -262,6 +265,8 @@ export type WorkAction =
   | { type: 'notice_read'; channel?: string; id?: number }
   /** Which askers are around (BLG-1341, src/machines/asker-presence.ts). */
   | { type: 'askers'; askers: Readonly<Record<string, boolean>> }
+  /** The factories you're in, as each last showed itself (BLG-1569). */
+  | { type: 'factories'; factories: readonly FactoryView[] }
   /** Mark one notice unread again. */
   | { type: 'notice_unread'; id: number }
   /** Clear one notice, or all of them. */
@@ -302,6 +307,7 @@ export const FALLBACK_MODELS: readonly ModelChoice[] = [
 export const initialWork: WorkState = {
   inbox: [],
   askers: {},
+  factories: [],
   models: FALLBACK_MODELS,
   runtimes: runtimeChoices((id) => (id === 'claude' ? {} : undefined)),
   subscriptionState: {},
@@ -339,6 +345,8 @@ export function reduceWork(state: WorkState, action: WorkAction): WorkState {
     }
     case 'askers':
       return { ...state, askers: action.askers };
+    case 'factories':
+      return { ...state, factories: action.factories };
     case 'notice_read':
       return {
         ...state,

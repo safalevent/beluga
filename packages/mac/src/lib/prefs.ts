@@ -73,6 +73,8 @@ export interface UiPrefs {
   readonly openSentinels: readonly string[];
   /** The sidebar's Unread section: conversations that finished or need you, at the top (only while there are some). */
   readonly unreadSection: boolean;
+  /** Your factory chats and worktrees also in Chats and Projects (BLG-1629): off, they're only under Factories. */
+  readonly factoryWorkWithMine: boolean;
   /** Rows in Inbox, Working, Later and Settled: one line (the second in the tooltip), or two lines with what happened last (BLG-1361). */
   readonly categoryRows: 'one' | 'two';
   /** The sidebar's chat filter (layout/chat-filter.ts): on this Mac only. */
@@ -229,6 +231,7 @@ export const DEFAULT_PREFS: UiPrefs = {
   openProjects: [],
   openSentinels: [],
   unreadSection: true,
+  factoryWorkWithMine: false,
   categoryRows: 'one',
   chatFilter: NO_FILTER,
   sendWith: 'enter',

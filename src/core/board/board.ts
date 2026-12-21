@@ -66,6 +66,7 @@ import {
   renamedActors,
   worktreeOf,
 } from './model.js';
+import { THIS_COMPUTER } from '../../shared/assistant.js';
 
 /**
  * The board: tasks per project, kept in ~/.beluga/board.json (readable only by you) and mirrored
@@ -1054,7 +1055,7 @@ export class Board {
       if (!shipsWith(issue, workspaceId) || !isOpen(issue.status) || issue.mergedHeld) continue;
       if (unpushed) {
         const move = issue.status !== 'in_review';
-        const why = `merged into main on this Mac, not pushed: it goes Done once ${unpushed.upstream} has it`;
+        const why = `merged into main on ${THIS_COMPUTER}, not pushed: it goes Done once ${unpushed.upstream} has it`;
         const notes = [
           ...(issue.unpushed ? [] : [this.entry(beluga, 'worktree', 'its worktree was merged into main')]),
           this.entry(beluga, 'status', move ? `${why}: ${statusText(STATUS_INFO[issue.status].label, STATUS_INFO.in_review.label)}` : why),
