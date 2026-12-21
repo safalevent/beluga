@@ -272,15 +272,21 @@ describe('a chat with no project', () => {
     expect(said(kay.state, `ws:${chat.id}`).some((t) => t === 'Working in app · branch readme-line')).toBe(true);
   });
 
-  it('a second worktree keeps the same agent and folder: it is an extra folder to change', { timeout: 20_000 }, async () => {
+  it('a second worktree keeps the same agent and folder: it is an extra folder to change; each follows When done', { timeout: 20_000 }, async () => {
     const dir = repo();
     const kay = await solo(dir, async () => 'Answered.');
+    // When done: Straight to main for every project, and this one back on its branch from the second worktree.
+    kay.session.setPrefs({ whenDone: 'land' });
     await kay.session.workspaces!.startChat(CHATS_PROJECT, 'Two changes in app');
     await waitFor(() => kay.runs.length === 1, 4000);
     const chat = kay.workspaces.list.flatMap((p) => p.workspaces).find((w) => w.kind === 'chat')!;
     const first = await kay.session.workspaces!.continueInWorktree(chat.id, async () => 'first', { task: 'One', project: 'app' });
+    expect(kay.workspaces.find(first!.id)).toMatchObject({ landOnBase: true, branch: undefined });
+    expect(said(kay.state, `ws:${chat.id}`).some((t) => t.startsWith('Working in app · straight to main.'))).toBe(true);
     await waitFor(() => kay.runs.length === 2, 4000);
+    kay.workspaces.setWhenDone(projectOf(kay.workspaces).id, 'branch');
     const second = await kay.session.workspaces!.continueInWorktree(chat.id, async () => 'second', { task: 'Two', project: 'app' });
+    expect(kay.workspaces.find(second!.id)?.landOnBase).toBeUndefined();
     await waitFor(() => kay.runs.length === 3, 4000);
     expect(kay.runs[2]!.place).toMatchObject({ cwd: first!.path, alsoEdit: [second!.path] });
     // Its first worktree archived: the next one is its working folder.

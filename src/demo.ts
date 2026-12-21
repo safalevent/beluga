@@ -341,6 +341,16 @@ export async function createDemoWorkspaces(): Promise<WorkspaceManager> {
       const fromSlack = await mgr.createWorktree(api.id, 'fix-invoice-totals');
       mgr.setFromSlack(fromSlack.id, '#payments');
     }
+    // BELUGA_DEMO_SCENE=threads (BLG-1688): add-auth started two threads, each saving to its own Scratch.
+    if (belugaEnv('DEMO_SCENE') === 'threads') {
+      writeTree(auth.path, { '.beluga/scratch/plan.md': '# Auth plan\n\n1. Session middleware\n2. Protect payments\n', '.beluga/scratch/routes.json': '{ "protected": ["/payments", "/refunds"] }\n' });
+      const parent = `ws:${auth.id}`;
+      const thread = (task: string, at: number) => ({ parent, parentTitle: 'add-auth', root: parent, depth: 1, task, startedAt: Date.now() - at, owed: [] });
+      const tests = await mgr.createWorktree(api.id, 'auth-tests', undefined, { thread: thread('Write tests for requireUser', 300_000) });
+      writeTree(tests.path, { '.beluga/scratch/test-run.txt': ' ✓ requireUser rejects no session\n ✓ requireUser lets a session through\n\n Tests  2 passed (2)\n', '.beluga/scratch/coverage.json': '{ "src/auth.ts": 100 }\n' });
+      const login = await mgr.createWorktree(api.id, 'login-page', undefined, { thread: thread('Build the login page', 120_000) });
+      writeTree(login.path, { '.beluga/scratch/01-login.png': demoScreenshot(), '.beluga/scratch/02-error-state.png': demoScreenshot() });
+    }
     // Worktrees Claude Code sub-agents leave behind (listed after the project's own worktrees).
     for (const id of ['a3f9c1e07b2d', 'a8b24d6e91c0']) gitIn(api.root, 'worktree', 'add', '-q', '-b', `agent-${id}`, path.join(api.root, '.claude', 'worktrees', `agent-${id}`));
   }

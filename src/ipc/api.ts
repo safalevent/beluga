@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { RunsWith } from '../shared/factory.js';
 import { EDITABLE_PROMPT_IDS } from '../shared/editable-prompts.js';
 import { COPY_KINDS, COPY_MODES } from '../shared/worktree-copy.js';
+import { WHEN_DONE_PICKS } from '../shared/when-done.js';
 import { PlanDone } from '../shared/plan-done.js';
 import { AgentRef, ClaudeAnswer, GuestCan, WsRole } from '../protocol.js';
 import { EmojiSchema } from '../shared/reactions.js';
@@ -154,6 +155,7 @@ export const PrefsPatch = z
     chatLimit: z.number().int().min(0).max(CHAT_LIMIT_MAX),
     agentThreads: bool,
     moveToWorktree: z.enum(['auto', 'ask']),
+    whenDone: z.enum(WHEN_DONE_PICKS),
     threadLimits: ThreadLimitsSchema,
     chatCategories: bool,
     yourMacInChats: bool,
@@ -663,6 +665,8 @@ export const API = {
   'projects.copyChoice': args(id),
   /** How they're made from now on: yours, or the team's in beluga.json (`team`). Automatic clears it. */
   'projects.setCopy': args(id, z.enum(COPY_MODES), opt(bool)),
+  /** Where the project's new worktrees' work goes when no pick comes with one (shared/when-done.ts); null: Settings' When done. */
+  'projects.setWhenDone': args(id, z.enum(WHEN_DONE_PICKS).nullish()),
   /** A Plastic project's tasks: Plastic workspaces (no git), or git worktrees with git kept in Beluga's folder. */
   'projects.setTasksUse': args(id, z.enum(['plastic', 'git'])),
   /** Windows Settings › Disks & volumes, where a Dev Drive is made (BLG-1062). → whether it opened (Windows only). */

@@ -37,6 +37,7 @@ import { prepareMath, splitInlineMath } from '@beluga/shared/render/math.js';
 import { MathTex } from '../components/markdown/MathTex.js';
 import { Diagram } from '../components/markdown/Diagram.js';
 import { hastText } from '../components/markdown/hast-text.js';
+import { cellWrap } from '../components/markdown/table-cell.js';
 import { GITHUB_REHYPE, TO_HTML } from '../components/markdown/md-pipeline.js';
 import { RichBlock, useRichFence } from '../components/blocks/RichBlock.js';
 import { loadHighlighter } from '../lib/highlight.js';
@@ -401,6 +402,9 @@ export const Markdown = memo(function Markdown({ text, paths = false, localImage
       return <MessageFence code={code} lang={lang} localImages={localImages} />;
     },
     pre: ({ children }) => <>{children}</>,
+    // A cell wraps between words only; prose keeps a readable width, a very long token may break (table-cell.ts).
+    th: ({ node, ...props }) => <th {...props} data-wrap={cellWrap(hastText(node))} />,
+    td: ({ node, ...props }) => <td {...props} data-wrap={cellWrap(hastText(node))} />,
     // A plain table (the kind Claude Code prints) sorts, searches and charts like a view; one with links stays as written.
     table: ({ node, children }) => (
       <MarkdownTable

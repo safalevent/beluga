@@ -183,6 +183,7 @@ function setup(opts: { readonly repo?: GitHubRepo | null; readonly ghReady?: boo
       listeners.push(l);
       return () => undefined;
     },
+    landsByDefault: () => false,
     newWorktree: async (projectId: string, name: string, o: { quiet?: boolean } = {}) => {
       const w = ws(`w${++n}`, projectId, name);
       newOpts.push(o);

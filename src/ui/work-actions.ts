@@ -184,6 +184,10 @@ export function runWorkOption(ctx: MenuContext, menu: MenuKind, id: string, inde
       setPrefs({ autoSetup: !prefs.autoSetup });
       reopen();
       return true;
+    case 'w-when-done':
+      setPrefs({ whenDone: prefs.whenDone === 'land' ? 'branch' : 'land' });
+      reopen();
+      return true;
     case 'w-friend':
       void api.session.setFriendWorktrees(prefs.friendWorktrees === 'ask' ? 'off' : 'ask');
       reopen();

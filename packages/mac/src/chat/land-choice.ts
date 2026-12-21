@@ -1,15 +1,26 @@
-/**
- * Straight to main, per project (BLG-973): what you picked last in the new-worktree box's "When done",
- * so a project you only make small changes in starts that way next time. Only the projects you
- * turned it on for are kept (in localStorage); off is the default.
- */
-const KEY = 'beluga.landOnBase';
-/** Bounded: the most recent projects it's on for. */
-const MAX = 100;
+import { useEffect } from 'react';
+import { type WhenDonePick, whenDoneOf } from '@beluga/shared/when-done.js';
+import { useApi, useApp } from '../lib/beluga.js';
 
-function read(): string[] {
+/**
+ * When done, per project (BLG-973): kept by the daemon as the project's own default
+ * (`projects.setWhenDone`, Project Settings), so a chat's worktree and a board task follow it too.
+ * A pick in the new-worktree box's "When done" is that same value: picking the global one clears it.
+ *
+ * Before that, the pick was kept here in localStorage (the projects it was on for). That list is
+ * moved into the daemon once, then dropped.
+ */
+const OLD_KEY = 'beluga.landOnBase';
+
+/** Remember a pick in the new-worktree box as the project's When done default (no change: nothing sent). */
+export function rememberLand(api: ReturnType<typeof useApi>, project: { readonly id: string; readonly scripts?: { readonly whenDone?: WhenDonePick } }, global: WhenDonePick | undefined, pick: WhenDonePick): void {
+  if (whenDoneOf(project.scripts?.whenDone, global) === pick) return;
+  void api.projects.setWhenDone(project.id, pick === whenDoneOf(undefined, global) ? null : pick).catch(() => undefined);
+}
+
+function oldList(): string[] {
   try {
-    const raw = typeof localStorage === 'undefined' ? null : localStorage.getItem(KEY);
+    const raw = typeof localStorage === 'undefined' ? null : localStorage.getItem(OLD_KEY);
     const list = raw ? (JSON.parse(raw) as unknown) : [];
     return Array.isArray(list) ? list.filter((x): x is string => typeof x === 'string') : [];
   } catch {
@@ -17,15 +28,20 @@ function read(): string[] {
   }
 }
 
-/** Whether new worktrees in this project go straight to main (your last pick there). */
-export const landChoice = (projectId: string): boolean => read().includes(projectId);
-
-export function rememberLand(projectId: string, on: boolean): void {
-  const rest = read().filter((id) => id !== projectId);
-  const next = on ? [projectId, ...rest].slice(0, MAX) : rest;
-  try {
-    localStorage.setItem(KEY, JSON.stringify(next));
-  } catch {
-    // Not kept: the box still shows what you picked for this one.
-  }
+/** Once: the projects this window had Straight to main on for become that project's default, unless one is set already. */
+export function useMoveLandChoices(): void {
+  const api = useApi();
+  const projects = useApp((st) => st.projects);
+  const ready = projects.length > 0;
+  useEffect(() => {
+    if (!ready) return;
+    const ids = oldList();
+    if (!ids.length) return;
+    for (const p of projects) if (ids.includes(p.id) && !p.scripts?.whenDone) void api.projects.setWhenDone(p.id, 'land').catch(() => undefined);
+    try {
+      localStorage.removeItem(OLD_KEY);
+    } catch {
+      // Tried again next start.
+    }
+  }, [ready]);
 }

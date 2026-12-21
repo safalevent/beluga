@@ -1,4 +1,5 @@
 import { shortBranch } from '../shared/branch-label.js';
+import { WHEN_DONE_DEFAULT, type WhenDonePick } from '../shared/when-done.js';
 import type { AgentEventKind, AgentRef, ChatOrigin, FsEntry, MessageVia, PeerInfo } from '../protocol.js';
 import { agentName } from '../shared/agent-label.js';
 import { TASK_RUN_ID, type TaskRunMark, cleanTaskRunMark } from '../shared/task-run-notice.js';
@@ -476,6 +477,8 @@ export interface Prefs {
   readonly agentThreads: boolean;
   /** A chat that needs to change files moves itself into a worktree: 'auto' at once, 'ask' asks you first (core/move-question.ts). */
   readonly moveToWorktree: 'auto' | 'ask';
+  /** Where new worktrees' work goes when no pick comes with one and their project has none (shared/when-done.ts). */
+  readonly whenDone: WhenDonePick;
   /** How far those threads go (see shared/threads.ts). */
   readonly threadLimits: ThreadLimits;
   /** Sort chats into Inbox, Working, Later and Settled (core/triage). Off: nothing settles, and triage.json only keeps Remind Me Later. */
@@ -1014,6 +1017,7 @@ export const DEFAULT_PREFS: Prefs = {
   chatLimit: CHAT_LIMIT_DEFAULT,
   agentThreads: false,
   moveToWorktree: 'auto',
+  whenDone: WHEN_DONE_DEFAULT,
   threadLimits: THREAD_LIMITS_DEFAULT,
   chatCategories: false,
   yourMacInChats: false,

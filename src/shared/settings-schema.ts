@@ -16,6 +16,7 @@ import { INBOX_NEW_CHATS, INBOX_NEW_CHATS_DEFAULT } from './inbox-order.js';
 import { WRITING_STYLE_DEFAULT, WRITING_STYLES } from './writing-style.js';
 import { PlanDefaultsSchema } from './plan-defaults.js';
 import { StarterListSetting } from './starters.js';
+import { WHEN_DONE_DEFAULT, WHEN_DONE_PICKS } from './when-done.js';
 /** How long one check's name may be, and how many a project may have not counted (core/ci/deploy.ts). */
 export const UNCOUNTED_CHECK_MAX = 300;
 export const UNCOUNTED_CHECKS_MAX = 50;
@@ -206,6 +207,8 @@ export const Settings = z.object({
   agentThreads: z.boolean().default(false),
   /** A chat that needs to change files moves itself into a worktree: at once, or after asking you (core/move-question.ts). */
   moveToWorktree: z.enum(['auto', 'ask']).catch('auto'),
+  /** Where new worktrees' work goes when no pick comes with one, for projects without their own (shared/when-done.ts). */
+  whenDone: z.enum(WHEN_DONE_PICKS).catch(WHEN_DONE_DEFAULT),
   /** How far those threads go (shared/threads.ts). */
   threadLimits: ThreadLimitsSchema.catch(THREAD_LIMITS_DEFAULT),
   /** Sort chats into Inbox, Working, Later and Settled (core/triage). Off: nothing settles, and triage.json only keeps Remind Me Later. */
