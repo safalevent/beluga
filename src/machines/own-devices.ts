@@ -3,6 +3,7 @@ import { type AskThereOptions, askThere } from './device-ask.js';
 import type { ShellReply } from '../core/gateway/serve.js';
 import { IPC_VERSION, encodeFrame, parseDaemonFrame } from '../ipc/protocol.js';
 import type { MessageSocket } from '../net/transport.js';
+import { mayHaveRun, safeToRepeat } from '../ipc/repeat-safe.js';
 import type { MachineRecord } from './book.js';
 import { LINK_TOKEN } from './door.js';
 import type { MachineView } from './machines.js';
@@ -121,7 +122,7 @@ class LinkClient {
   private welcomed = false;
   private seq = 0;
   private ended?: string;
-  private readonly waiting = new Map<string, { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }>();
+  private readonly waiting = new Map<string, { method: string; resolve: (v: unknown) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }>();
   private onWelcome?: { resolve: () => void; reject: (e: Error) => void };
 
   constructor(
@@ -129,7 +130,7 @@ class LinkClient {
     private readonly name: string,
   ) {
     socket.on('message', (text: string) => this.frame(text));
-    socket.once('close', () => this.fail(this.ended ?? `The link to ${name} dropped before it answered`));
+    socket.once('close', () => this.fail(this.ended));
   }
 
   hello(version: string, timeoutMs: number): Promise<void> {
@@ -153,7 +154,7 @@ class LinkClient {
         reject(new Error(`${this.name} didn't answer in time`));
       }, timeoutMs);
       timer.unref();
-      this.waiting.set(id, { resolve, reject, timer });
+      this.waiting.set(id, { method, resolve, reject, timer });
       this.socket.send(encodeFrame({ t: 'call', id, method, args: [...args] }));
     });
   }
@@ -193,11 +194,13 @@ class LinkClient {
     else waiting.reject(new Error(frame.error ?? 'It failed'));
   }
 
-  private fail(why: string): void {
-    this.onWelcome?.reject(new Error(why));
+  /** It ended: with the device's own words, or a drop (a call that changes something may have run, BLG-1724). */
+  private fail(said?: string): void {
+    const dropped = `The link to ${this.name} dropped before it answered`;
+    this.onWelcome?.reject(new Error(said ?? dropped));
     for (const [id, w] of this.waiting) {
       clearTimeout(w.timer);
-      w.reject(new Error(why));
+      w.reject(new Error(said ?? (safeToRepeat(w.method) ? dropped : mayHaveRun(this.name))));
       this.waiting.delete(id);
     }
   }

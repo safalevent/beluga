@@ -51,7 +51,7 @@ export default function Starting() {
   const k = KIND[s?.start?.kind ?? 'question'];
   const waiting = s?.state === 'waiting';
   // Left in your Mac's outbox for a computer that's away (BLG-1432).
-  const away = s?.on ? (store.computerName(s.on) ?? 'your computer') : undefined;
+  const away = s?.on ? (store.computerName(s.on) ?? 'that computer') : undefined;
   const parked = waiting && s?.parked !== undefined;
   return (
     <Screen>

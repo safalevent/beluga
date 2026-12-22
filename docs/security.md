@@ -323,6 +323,11 @@ kept as tightly as who may open a terminal on it.
   are written readable only by you. Values never reach an ask or the phone. Keys, certificates,
   `.ssh`, `.aws`, `~/.beluga` and links pointing at them never go, whatever you choose; a file
   dropped on a chat there is checked the same way.
+- **A factory gets .env files only with a yes for that factory.** A factory may ask a member's app
+  about a worktree (`offerEnv`, `src/factory/env-waits.ts`). The member's daemon decides, never the
+  factory or the screen: it asks with names only, and says every member there can read the files. An
+  Always for your own computers does not count. The factory takes the files only for a worktree that
+  is the member's own work, never the project's folder, and keeps them out of git first.
 - **Teammates' env is asked for by name, key by key** (BLG-1071, `src/core/team/env-share.ts`).
   On a teamed project, each Mac tells its teammates which env files it has and their keys, never
   a value. A Mac that lacks keys the team has offers to ask one teammate for those, and asks only
@@ -359,7 +364,9 @@ kept as tightly as who may open a terminal on it.
   two Macs can send a value back and forth. Only Use Theirs takes an older value, because you chose it.
 - **Ports go only where you said.** Your app may open a stream to any port on a computer it drives
   (it could run anything there anyway); a computer reaches only the ports of this Mac you shared
-  with it, until you Unshare.
+  with it, until you Unshare. A factory opens to a member only its local models' ports and the
+  servers of that member's own work (or work they were let in to). It looks at who holds the port
+  each time, connects only to that server's own address, and ends the stream when access ends.
 - **What stays on your Mac.** A computer's last state and the pieces of files you read are cached
   under `~/.beluga/cache` (capped, never beside your keys), so an offline computer stays readable.
   `.env` files and keys are never cached.
@@ -473,6 +480,28 @@ nothing else. A key the admin adds for the factory is kept on the factory and is
 Every run on a factory runs as one Linux user. So a run could read a sign-in kept in another
 folder there. This is why a factory is for people who work together.
 
+**What a factory's agent can ask of your computer.** The request comes over the link your app keeps to
+the factory, and your computer decides it (`src/machines/factory-asks.ts`), as if the factory were
+hostile. It answers only for a chat you wrote in from that computer (`src/machines/factory-chats.ts`,
+its own record). It follows links before it decides, and checks the file again once it is open. Keys,
+sign-ins, `.env` files, `.git` and Beluga's folder are refused without an ask. Every command asks. The check
+of a command judges its words only: a program you allow is not in a sandbox, and it can read what you
+can. A hostile factory can still do two things in a chat you wrote in: read what your computer sends without
+asking, and show you a card.
+
+**Your own tools for a factory's agent.** A call of one of your MCP servers' tools runs in a Claude Code
+session on your computer (`src/agent/runtime/claude/own-tools.ts`), so tokens never cross the link.
+The session has no built-in tools and reaches no model: its API address is a loopback server of
+Beluga's, at an address nobody can guess, which reads only the tool list from the request. Each call
+has a card with its exact input. An Always is kept only for a tool that its server calls read-only, and
+that is the server's word; it ends when the server's settings change. An input that gives the path of a key, a sign-in or a `.env` file is refused
+without an ask. Beluga's own MCP server is never offered. In Chrome, one Allow gives the message's agent
+your signed-in browser for an hour at most, on http and https pages, without the tools that read a
+page's cookies, network log or files. That Allow covers pictures of the pages too, and the card says so.
+Your computer checks each picture's kind by its bytes, limits its size, and counts it in what one message
+may take. Nothing in a picture is left out: it shows what the page shows. A web page or a message that a tool returns may hold instructions:
+the agent is told that it is data.
+
 **Slack tokens.** When an admin connects the team's Slack app, the app's tokens go to the factory,
 which keeps them in its own `slack.json`, readable only by its user. A Slack mention is handed to
 the factory as Slack ids only, never its text. The factory reads the text from Slack itself.
@@ -500,7 +529,7 @@ SYSTEM). A file the daemon's own user could write is ignored, and the factory re
 
 **It can't silently go away.** The daemon keeps a note of the last lock it obeyed. When the file is
 then missing or can't be read, the factory stays locked and says why. Only `sudo beluga factory
-unlock` at the device lifts it. That command writes an explicit "unlocked" record, never a missing file.
+unlock` on the device lifts it. That command writes an explicit "unlocked" record, never a missing file.
 A trusted file that can't be read, with no lock to remember, closes the factory to everyone.
 
 **Nothing in Beluga can change it.** There is no API method for the lock. Any method whose name
@@ -509,12 +538,13 @@ driving app, a phone and an outside agent. An agent's tool gate refuses every wr
 lock's folder, even where the file system would allow it. Reading the lock is fine. Backups don't
 carry the lock: a restored factory is locked only by the command on its own device.
 
-**The command.** `lock` and `unlock` need administrator rights and the device's own console. On
-Linux, Beluga asks systemd-logind which login session the command runs in: a remote session, or no
-session (the daemon's service, a Beluga terminal, an agent's shell), is refused. Without logind, only
-a real console terminal (`/dev/tty1`, `/dev/console`) is accepted. On macOS, a login from another
-host in `who` is refused. On Windows, only the Console session is accepted. A process under an ssh
-server is refused on every system.
+**The command.** `lock`, `unlock` and `harden` need the device's administrator rights, from any
+terminal on it, ssh included. Someone with `sudo` could write the lock's file by hand, so a rule about
+where they sit would add nothing. An agent can't run them, even with `sudo`: its tool gate refuses the
+command, and the command refuses an agent's shell. The app's Device Lock page works only on the
+device's own screen, because the system's administrator prompt works only there. Before it locks,
+Beluga reads the tailnet's access rules on the device (`tailscale debug netmap`). It refuses when they
+let nobody reach port 7643, because then nobody could get in.
 
 **While locked: three checks on every connection.**
 

@@ -31,7 +31,8 @@ async function where(client: SocketClient): Promise<There | undefined> {
   const { currentMachines } = await import('../machines/use-machines.js');
   const view = currentMachines().find((m) => m.id === on.id);
   const sshHost = view?.ssh ?? (await belugaHost(on.home, on.id));
-  return { ...on, name: view?.name ?? 'your computer', ...(sshHost ? { sshHost } : {}) };
+  const { placeNameOf } = await import('../machines/places.js');
+  return { ...on, name: view?.name ?? placeNameOf(on.id) ?? 'that computer', ...(sshHost ? { sshHost } : {}) };
 }
 
 /**

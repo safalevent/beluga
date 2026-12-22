@@ -159,7 +159,7 @@ export const Health = z.object({ level: z.enum(['ok', 'warn', 'bad']), line: z.s
 export type Health = z.infer<typeof Health>;
 
 /** Tools Beluga installs on a factory, by id only (BLG-1557, factory/install.ts). */
-export const FACTORY_TOOLS = ['git', 'gh', 'node', 'python', 'docker', 'sshd', 'claude', 'codex', 'opencode'] as const;
+export const FACTORY_TOOLS = ['git', 'gh', 'node', 'python', 'docker', 'sshd', 'claude', 'codex', 'opencode', 'desktop'] as const;
 export const FactoryTool = z.enum(FACTORY_TOOLS);
 export type FactoryTool = z.infer<typeof FactoryTool>;
 
@@ -207,11 +207,85 @@ export const Runner = z.discriminatedUnion('kind', [
     })
     .strict(),
   z.object({ id: z.string().min(1).max(64), kind: z.literal('key'), agent: FactoryAgent, label: z.string().min(1).max(120) }).strict(),
-  z.object({ id: z.string().min(1).max(64), kind: z.literal('local'), endpoint: z.string().url().max(400), model: z.string().min(1).max(200), label: z.string().min(1).max(120) }).strict(),
+  // `found`: the factory found it by itself on its loopback (BLG-1642), no admin added it.
+  // `instead`: its server runs this other model now, and would answer with it (BLG-1729): this one can't run.
+  // `lucebox`: through a Lucebox's gateway (BLG-1731). `stopped`: Lucebox's reason that no model runs there now.
+  // `cloud`: 'model' runs in the cloud itself; 'openai' runs there, but Codex's and OpenCode's requests may go to the cloud.
+  z.object({ id: z.string().min(1).max(64), kind: z.literal('local'), endpoint: z.string().url().max(400), model: z.string().min(1).max(200), label: z.string().min(1).max(120), found: z.boolean().optional(), instead: z.string().min(1).max(200).optional(), lucebox: z.boolean().optional(), stopped: z.string().min(1).max(300).optional(), cloud: z.enum(['model', 'openai']).optional() }).strict(),
   // The factory's own GitHub sign-in (BLG-1568): for clones and for work whose owner has none there.
   z.object({ id: z.literal('github'), kind: z.literal('github'), label: z.string().min(1).max(120) }).strict(),
 ]);
 export type Runner = z.infer<typeof Runner>;
+
+/** Why a local model of the factory can't run now (undefined: it can), for its greyed row and a refused message. */
+export function notRunningWhy(r: Extract<Runner, { kind: 'local' }>, factory: string): string | undefined {
+  if (r.instead) return `Not running on ${factory} now: ${r.instead} is`;
+  if (r.stopped) return `Can’t run on ${factory} now. Lucebox: ${r.stopped}`;
+  if (r.cloud === 'model') return 'Runs in the cloud, not on this Lucebox. Work here uses only the models that run on it';
+  return undefined;
+}
+
+/** A local model that can run now. */
+export const runsNow = (r: Runner): r is Extract<Runner, { kind: 'local' }> => r.kind === 'local' && !notRunningWhy(r, '');
+
+/** What a pickable model says about the cloud before it's picked (undefined: its work never goes there). */
+export const cloudNote = (r: Extract<Runner, { kind: 'local' }>): string | undefined => (r.cloud === 'openai' ? 'Cloud with Codex or OpenCode only. Claude Code’s work stays on this Lucebox' : undefined);
+
+/**
+ * A model server the factory found on its own loopback (BLG-1642): Ollama, or an OpenAI-compatible
+ * one. Never its key: only whether one is saved. `needsKey`: it answered 401 or 403 (with the saved
+ * key too, when there is one). `named`: an admin named its port. `lucebox`: a Lucebox's gateway
+ * (BLG-1731), with its `panel`; `why`: its reason that it lists no model now. `engine`: a Lucebox's
+ * engine, which work reaches only through that gateway once it has a key.
+ */
+export const ModelServer = z
+  .object({
+    port: z.number().int().min(1).max(65535),
+    kind: z.enum(['ollama', 'openai']),
+    models: z.array(z.string().min(1).max(200)).max(50),
+    needsKey: z.boolean(),
+    hasKey: z.boolean(),
+    named: z.boolean().optional(),
+    lucebox: z.boolean().optional(),
+    panel: z.string().url().max(300).optional(),
+    why: z.string().max(300).optional(),
+    engine: z.boolean().optional(),
+  })
+  .strict();
+export type ModelServer = z.infer<typeof ModelServer>;
+
+/**
+ * Whose account a sign-in on a factory goes to (BLG-1646): `mine` is the member's own (their own
+ * folder there); `factory` is the factory's own, which everyone's work on it may run as: only an
+ * admin signs it in, and only after confirming it in their own app.
+ */
+export const SignInTarget = z.enum(['mine', 'factory']);
+export type SignInTarget = z.infer<typeof SignInTarget>;
+
+/** One account on a factory as a member's screens show it: its name, never a token. */
+export const AccountSide = z
+  .object({
+    /** "Your Claude", "The factory’s Claude". */
+    label: z.string().min(1).max(120),
+    /** As its provider's CLI last said; unset: not asked yet. */
+    signedIn: z.boolean().optional(),
+    /** The account, masked ("k•••@example.com"); unset: its CLI didn't say. */
+    account: z.string().max(80).optional(),
+  })
+  .strict();
+export type AccountSide = z.infer<typeof AccountSide>;
+
+/** For one agent, the two accounts a run on the factory may use: yours there, and the factory's own. */
+export const AgentAccounts = z
+  .object({
+    agent: FactoryAgent,
+    /** Unset: you have no sign-in of your own for it there. */
+    mine: AccountSide.optional(),
+    /** Unset: the factory has none of its own for it. */
+    factory: AccountSide.optional(),
+  })
+  .strict();
+export type AgentAccounts = z.infer<typeof AgentAccounts>;
 
 /** What an admin adds as a runner: a sign-in to start, a key (kept on the factory, never shown again), or a local model. */
 export const RunnerAdd = z.discriminatedUnion('kind', [
@@ -220,6 +294,8 @@ export const RunnerAdd = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('local'), endpoint: z.string().url().max(400), model: z.string().min(1).max(200) }).strict(),
   // The factory's own GitHub sign-in: gh's device sign-in, its link and code to the admin's app (BLG-1568).
   z.object({ kind: z.literal('github') }).strict(),
+  // A model server on the factory's loopback (BLG-1642): a port to look at, and its key ('' removes it), kept there as a secret.
+  z.object({ kind: z.literal('server'), port: z.number().int().min(1).max(65535), key: z.string().trim().max(400).optional() }).strict(),
 ]);
 export type RunnerAdd = z.infer<typeof RunnerAdd>;
 
@@ -246,6 +322,10 @@ export const FactoryItem = z
     title: z.string().min(1).max(200),
     project: z.string().min(1).max(200).optional(),
     owned: Owned,
+    /** A worktree a chat works in: that chat's id. It has no conversation of its own. An older factory leaves it out. */
+    chat: z.string().min(1).max(200).optional(),
+    /** What it was picked to run with (BLG-1729). Unset: its owner's default there. An older factory leaves it out. */
+    runsWith: RunsWith.optional(),
     /** Running now (a chat's or worktree's agent, a sentinel's run). */
     running: z.boolean(),
     /** A plan's tasks a member may claim. */
@@ -256,6 +336,8 @@ export const FactoryItem = z
     draftPr: z.boolean().optional(),
     /** How its last unattended run ended, until someone takes it over (BLG-1541). */
     ended: z.object({ state: z.enum(['done', 'stuck', 'waiting', 'failed']), why: z.string().max(400).optional(), pr: z.string().url().max(400).optional() }).strict().optional(),
+    /** Kept on the factory (BLG-1669): its owner asked to, or removing it would lose work (why). Remove takes it away. */
+    kept: z.object({ why: z.string().max(200) }).strict().optional(),
   })
   .strict();
 export type FactoryItem = z.infer<typeof FactoryItem>;
@@ -369,7 +451,7 @@ export type RunMentionsOn = z.infer<typeof RunMentionsOn>;
 export const FACTORY_KINDS = ['linux', 'mac', 'windows'] as const;
 
 /**
- * The device lock as every member sees it (BLG-1581): read-only. It is set only at the device by
+ * The device lock as every member sees it (BLG-1581): read-only. It is set only on the device by
  * its administrator; no method changes it. `closed`: its lock file can't be read, nobody gets in.
  */
 export const FactoryLock = z
@@ -395,14 +477,14 @@ export type FactoryLock = z.infer<typeof FactoryLock>;
  */
 export function lockLine(lock: FactoryLock | undefined, date: (ms: number) => string = (ms) => new Date(ms).toISOString().slice(0, 10)): string | undefined {
   if (!lock || lock.state === 'none') return undefined;
-  if (lock.state === 'closed') return 'Locked shut: the lock on the device can’t be read. Only its administrator can fix it, at the device.';
+  if (lock.state === 'closed') return 'Locked shut: the lock on the device can’t be read. Only the device’s administrator can fix it.';
   const who = (lock.domains ?? []).join(', ') || 'the company';
-  return `Only through ${who}’s Tailscale.${lock.since !== undefined ? ` Set on the device on ${date(lock.since)}.` : ''} To change it, use the device itself.`;
+  return `Only through ${who}’s Tailscale.${lock.since !== undefined ? ` Set on the device on ${date(lock.since)}.` : ''} Only the device’s administrator can change it.`;
 }
 
 /** Any method about the lock: none exists, and none may ever be callable by anyone (BLG-1581). */
 export const isLockMethod = (method: string): boolean => /^factory\.(?:lock|unlock)(?:\.|$|[A-Z])/.test(method);
-export const LOCK_REFUSED = 'The factory’s lock is set only at the device itself, by its administrator (`sudo beluga factory lock`). Nothing in Beluga can change it.';
+export const LOCK_REFUSED = 'The factory’s lock is set only by the device’s administrator, in a terminal there (`sudo beluga factory lock`). Nothing in Beluga can change it.';
 
 /** A factory as one member's screens see it. `requests` is only filled for admins. */
 export const FactoryView = z
@@ -413,6 +495,8 @@ export const FactoryView = z
     kind: z.string().min(1).max(80),
     icon: z.string().min(1).max(40),
     online: z.boolean(),
+    /** Offline because its link dropped and your Beluga is linking again (BLG-1677): the app says Reconnecting. */
+    reconnecting: z.boolean().optional(),
     version: z.string().max(40),
     you: z
       .object({
@@ -421,6 +505,8 @@ export const FactoryView = z
         role: Role,
         /** Your own sign-ins there (agents you signed in to on the factory). */
         signIns: z.array(FactoryAgent),
+        /** BLG-1646: per agent, your account there and the factory's own, with their names. An older daemon leaves it out. */
+        accounts: z.array(AgentAccounts).max(3).optional(),
       })
       .strict(),
     members: z.array(Member),
@@ -435,6 +521,8 @@ export const FactoryView = z
     /** Results of the factory's sentinels you hear of (BLG-1539), newest first. */
     news: z.array(FactoryNews).max(50).optional(),
     runners: z.array(Runner),
+    /** Admins (BLG-1642): the model servers it found on its loopback, and which need a key. */
+    modelServers: z.array(ModelServer).max(30).optional(),
     queue: z.array(QueueItem),
     limits: QueueLimits,
     /** Load per core now (0 = idle, 1 = every core busy). */
@@ -478,6 +566,16 @@ export interface FactoryState {
 /** Whether this Beluga is in at least one factory: the one check every factory screen and feature asks. */
 export const inFactory = (state: FactoryState | undefined): boolean => (state?.factories?.length ?? 0) > 0;
 
+/**
+ * Who you are on this factory (BLG-1636): its own id for you, as its view says. Every Mine and owner
+ * check on factory data reads this, never this app's own network id (a member's Mac and their
+ * identity there can differ). An older factory that leaves it out: nobody is you there.
+ */
+export const meOn = (f: Pick<FactoryView, 'you'>): string | undefined => f.you.peerId;
+
+/** Whether an item's owner is you on this factory. */
+export const isMineOn = (f: Pick<FactoryView, 'you'>, owner: string | undefined): boolean => owner !== undefined && owner === meOn(f);
+
 /** The factory's members' roles you may change: only an admin, and never the last admin's own. */
 export function mayChangeRole(view: Pick<FactoryView, 'you' | 'members'>, target: string, to: Role): boolean {
   if (view.you.role !== 'admin') return false;
@@ -495,6 +593,21 @@ export interface OwnedLike {
 
 /** May `peer` see an item (private: only its owner and whom they let in). */
 export const maySee = (item: OwnedLike, peer: string): boolean => item.access !== 'private' || item.owner === peer || item.letIn.includes(peer);
+
+/**
+ * Whether you see an item on this factory (BLG-1639): the factory's own rule (service.ts items): an
+ * admin sees everything, a member what isn't Private to someone else. An older factory without your id: only what's not Private.
+ */
+export const seesOn = (f: Pick<FactoryView, 'you'>, item: OwnedLike): boolean => f.you.role === 'admin' || maySee(item, meOn(f) ?? '');
+
+const RUNS_WITH_AGENT = { claude: 'Claude', codex: 'Codex', opencode: 'OpenCode' } as const;
+
+/** What a piece of work runs with, in words: its owner's sign-in, a local model there, or one of the factory's runners. */
+export function runsWithWords(r: RunsWith, f: Pick<FactoryView, 'name' | 'runners'>): string {
+  if (r.kind === 'mine') return `Its owner’s ${RUNS_WITH_AGENT[r.agent]}`;
+  if (r.kind === 'local') return `${r.model} on ${f.name}`;
+  return f.runners.find((x) => x.id === r.id)?.label ?? 'The factory’s own';
+}
 
 /** May `peer` work on an item (claimed or private: only its owner and whom they let in; the rest Knock). */
 export const mayWork = (item: OwnedLike, peer: string): boolean => item.access === 'open' || item.owner === peer || item.letIn.includes(peer);

@@ -58,6 +58,8 @@ export interface KitOptions {
   readonly chatPlans?: boolean;
   /** Real repositories in place of the made-up ones: worktrees are made in them. */
   readonly manager?: WorkspaceManager;
+  /** Held (or failed) before a worktree is made: a slow checkout, a full disk. */
+  readonly making?: (projectId: string) => Promise<void>;
   /** Where plans.json is kept (default: memory only). */
   readonly dir?: string;
 }
@@ -74,9 +76,12 @@ export function setup(opts: KitOptions = {}) {
   const worktreeListeners = new Set<(e: WorktreeEvent) => void>();
   const controller = {
     onWorktree: (l: (e: WorktreeEvent) => void) => (worktreeListeners.add(l), () => void worktreeListeners.delete(l)),
-    newWorktree: async (projectId: string, name: string, at: { base?: string } = {}) => {
+    newWorktree: async (projectId: string, name: string, at: { base?: string; id?: string } = {}) => {
       made.push({ projectId, name, ...(at.base ? { base: at.base } : {}) });
-      const w = (await opts.manager?.createWorktree(projectId, name, at.base)) ?? ws(`w${++n}`, projectId, name, 'worktree');
+      // Its row shows while it's made, as the real one's does: a change the plans hear of.
+      store.dispatch({ type: 'projects', projects: [...store.getState().projects] });
+      await opts.making?.(projectId);
+      const w = (await opts.manager?.createWorktree(projectId, name, at.base, at.id ? { id: at.id } : {})) ?? ws(at.id ?? `w${++n}`, projectId, name, 'worktree');
       add(w);
       return w;
     },
@@ -88,14 +93,14 @@ export function setup(opts: KitOptions = {}) {
     renameChat: async () => undefined,
     allowFixup: (channel: string, dir?: string) => void (dir ? fixing.set(channel, dir) : fixing.delete(channel)),
     archive: async () => true, retire: async () => true,
-    manager: { setAgent: () => undefined, find: (id: string) => store.getState().projects.flatMap((p) => p.workspaces).find((w) => w.id === id) },
+    manager: { setAgent: () => undefined, newWorktreeId: () => `w${++n}`, find: (id: string) => store.getState().projects.flatMap((p) => p.workspaces).find((w) => w.id === id) },
   } as unknown as WorkspaceController;
   const asked: Array<{ prompt: string; channel: string }> = [];
   const folders: string[] = [];
   const board = new Board({ store, dir: null, projectName: (id) => store.getState().projects.find((p) => p.id === id)?.name });
   const boardWork = new BoardWork({ store, board, controller, selfId: () => 'p-me', selfName: () => 'Kay', askClaude: () => undefined });
   const plans = new Plans({ store, dir: opts.dir ?? null, saveDelayMs: 0 });
-  const work = new PlansWork({ store, plans, board: boardWork, controller, askClaude: (prompt, channel) => void asked.push({ prompt, channel }), intend: () => undefined, delayMs: 0, git: opts.git ?? (opts.manager ? planGitOf({ manager: opts.manager, archive: async () => true } as unknown as WorkspaceController) : null), ...(opts.workers ? { workers: opts.workers } : {}), ...(opts.combine ? { combine: opts.combine } : {}),
+  const make = (): PlansWork => new PlansWork({ store, plans, board: boardWork, controller, askClaude: (prompt, channel) => void asked.push({ prompt, channel }), intend: () => undefined, delayMs: 0, git: opts.git ?? (opts.manager ? planGitOf({ manager: opts.manager, archive: async () => true } as unknown as WorkspaceController) : null), ...(opts.workers ? { workers: opts.workers } : {}), ...(opts.combine ? { combine: opts.combine } : {}),
     // What launch.ts does: a new git project from the name, added to your projects.
     newProject: async (name) => {
       folders.push(name);
@@ -103,7 +108,8 @@ export function setup(opts: KitOptions = {}) {
       return `own-${name}`;
     },
   });
-  return { store, plans, work, worktreeEvent: (e: WorktreeEvent) => worktreeListeners.forEach((l) => l(e)), newChat: controller.newChat as (projectId: string, title: string) => Promise<Workspace>, made, asked, folders, fixing, boardWork, board, add };
+  const work = make();
+  return { store, plans, work, /** Another of it over the same plans and board: Beluga started again (stop the first one's pilot). */ restarted: make, worktreeEvent: (e: WorktreeEvent) => worktreeListeners.forEach((l) => l(e)), newChat: controller.newChat as (projectId: string, title: string) => Promise<Workspace>, made, asked, folders, fixing, boardWork, board, add };
 }
 
 export const BODY = (projects: { api?: string; web?: string } = {}): BodyInput => ({

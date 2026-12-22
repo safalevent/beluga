@@ -6,7 +6,7 @@ import { runInstructions } from '../../run-instructions.js';
 import { runToolSuites } from '../../run-tools.js';
 import { sideCalls } from '../../side-calls.js';
 import { syncProbes } from '../../sync-main.js';
-import { gateTool } from '../../tool-gate.js';
+import { gateTool, turnOverVeto } from '../../tool-gate.js';
 import { ToolHost } from '../../tool-host.js';
 import type { AgentBackend, AgentRunInput, FollowUp, LiveStatus, RoomBridge, Steer } from '../../types.js';
 import { ViewShelf } from '../../view-tools.js';
@@ -139,6 +139,8 @@ export function createCopilotBackend(opts: CopilotBackendOptions): AgentBackend 
           if (update.sessionUpdate === 'available_commands_update') commands = new Set(update.availableCommands.map((c) => c.name));
           if (update.sessionUpdate === 'config_option_update') options = update.configOptions;
           events.handle(update);
+          // A tool call came back: the turn may be over now.
+          if (input.turnOver?.() && update.sessionUpdate === 'tool_call_update' && (update.status === 'completed' || update.status === 'failed')) endIfOver();
         });
         rpc.onRequest(async (method, params) => {
           if (method !== 'session/request_permission') throw new Error(`${method} isn’t supported in Beluga`);
@@ -161,6 +163,8 @@ export function createCopilotBackend(opts: CopilotBackendOptions): AgentBackend 
           if (belugaToolOf(call.tool, suites)) return undefined;
           const calls = copilotCalls(call.tool, call.raw, cwd, suites);
           if (calls.every((c) => WRITES.has(c.name) && ownNote(c.input.file_path))) return undefined;
+          const late = calls.map((c) => turnOverVeto(c.name, c.input, input, policy)).find(Boolean);
+          if (late) return late;
           if ((planning || readOnly) && calls.some((c) => WRITES.has(c.name))) return planning ? 'Planning only looks: nothing changes until you approve the plan.' : 'This conversation only looks: nothing may change here.';
           for (const c of calls) {
             if (PATHED.has(c.name) && !c.input.file_path) return 'Copilot didn’t say which file, so Beluga turned it down.';
@@ -250,6 +254,15 @@ export function createCopilotBackend(opts: CopilotBackendOptions): AgentBackend 
         // Messages that came in while a turn worked (Send now): a turn of their own after it.
         const pending: FollowUp[] = [];
         let interrupting: string | undefined;
+        /** The chat got its worktree (AgentRunInput.turnOver): end the turn as a normal end, with that line. */
+        let over = false;
+        const endIfOver = (): void => {
+          const line = input.turnOver?.();
+          if (!line || over || !active || interrupting !== undefined) return;
+          over = true;
+          interrupting = line;
+          void cancelTurn();
+        };
         const status = (): LiveStatus => {
           const tool = [...events.tools.values()].sort((a, b) => a.since - b.since)[0];
           return { ...(tool ? { tool } : {}), lastEventAt: events.lastEventAt, between: !active, ...(events.thinking ? { thinking: true } : {}), alive: link.proc.alive() };
@@ -315,7 +328,7 @@ export function createCopilotBackend(opts: CopilotBackendOptions): AgentBackend 
         // Plan mode, Copilot's own: the plan comes to you, and once you approve it the session goes
         // back to its agent mode and does the work.
         let askedToDefine = false;
-        for (let round = 0; planning && input.askUser && round < PLAN_ROUNDS; round++) {
+        for (let round = 0; planning && !over && input.askUser && round < PLAN_ROUNDS; round++) {
           if (input.planTask?.needsDefinition() && !askedToDefine) {
             askedToDefine = true;
             answer = answerOf(await runTurn(original, [{ type: 'text', text: DEFINE_NOTE }]), original);

@@ -67,7 +67,7 @@ describe('settleRun', () => {
 describe('loading a saved conversation', () => {
   function controller(saved: LogItem[]) {
     const store = new Store(initialState('room', 'auto'));
-    const manager = { find: (id: string) => ({ id }), loadHistory: () => saved, list: [] };
+    const manager = { find: (id: string) => ({ id }), loadHistory: () => saved, setOwnsHandmade: () => undefined, arrangement: () => ({ projects: [], groups: [], order: [] }), list: [] };
     const ctl = new WorkspaceController({ manager: manager as never, store, shares: new ShareService([]), selfId: () => ME, toast: () => undefined, intend: () => undefined, askClaude: () => undefined });
     return { store, ctl };
   }

@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import { RunsWith } from '../shared/factory.js';
+import { Bring } from '../shared/bring.js';
+import { PlaceMentions } from '../shared/place-mentions.js';
 import { EDITABLE_PROMPT_IDS } from '../shared/editable-prompts.js';
 import { COPY_KINDS, COPY_MODES } from '../shared/worktree-copy.js';
 import { WHEN_DONE_PICKS } from '../shared/when-done.js';
@@ -223,7 +225,7 @@ const TermSize = z.object({ cols: z.number().int().min(1).max(1000), rows: z.num
 export const API = {
   // ---- the room, chat and your preferences
   // `terminal`: the conversation is seen as its agent's terminal and hasn't had a turn yet: that opens on the message (BLG-553).
-  'session.submit': args(str, opt(z.object({ channel: opt(channel), urgent: opt(bool), id: opt(id), terminal: opt(bool) }))),
+  'session.submit': args(str, opt(z.object({ channel: opt(channel), urgent: opt(bool), id: opt(id), terminal: opt(bool), bring: opt(Bring), places: opt(PlaceMentions) }))),
   'session.copyInvite': args(),
   'session.copyLastAnswer': args(),
   'session.copyText': args(str, z.string().max(500)),
@@ -285,6 +287,8 @@ export const API = {
   'threads.stop': args(id),
   // A person's Stop All Running on a chat's threads: its own turn goes on → { stopped: how many }.
   'threads.stopAll': args(id),
+  // A thread another computer of yours started here (BLG-1683): how its chat's latest turn stands → { running, end?: { at, status, text }, gone? }.
+  'threads.turn': args(id),
   'host.cancelQueued': args(id),
   'host.reorderQueued': args(id, z.number().int().min(0).max(100)),
 
@@ -391,13 +395,13 @@ export const API = {
   // `titleFrom`: the first message its title was cut from, so a small model's title may take its place (prefs.generateChatTitles; left out: the title stays).
   'workspaces.newChat': args(id, z.string().max(200), opt(path.nullable()), opt(z.object({ titleFrom: opt(str) }))),
   // `terminal`: you see it as its agent's terminal, so that opens on the message (BLG-553).
-  'workspaces.startChat': args(id, str, opt(path.nullable()), opt(z.object({ terminal: opt(bool), plan: opt(bool), tasks: opt(bool), agent: opt(AgentRef), starters: StarterPicks, runsWith: opt(RunsWith), ...OwnPick }))),
+  'workspaces.startChat': args(id, str, opt(path.nullable()), opt(z.object({ terminal: opt(bool), plan: opt(bool), tasks: opt(bool), agent: opt(AgentRef), vars: opt(EnvRows), starters: StarterPicks, runsWith: opt(RunsWith), bring: opt(Bring), places: opt(PlaceMentions), ...OwnPick }))),
   // → the new worktree's id. `plan`: its Claude plans first. `tasks`: Plan with Tasks, its conversation is a
   // draft plan's home, written from the first message. `quiet`: started from the phone, the Mac's window stays put.
   // `id`: the id it gets, chosen by the screen that shows it as being made already (BLG-942; taken only when free).
   // `land`: Straight to main, its work lands on its base in the main folder each time its agent's turn ends (no PR).
   // `pending`: a Plastic task in pending changes mode or not (unset: the project's default; docs/plastic.md, Pending changes).
-  'workspaces.startWorktree': args(id, str, opt(z.object({ base: opt(z.string().min(1).max(250)), name: opt(z.string().max(200)), plan: opt(bool), tasks: opt(bool), quiet: opt(bool), agent: opt(AgentRef), terminal: opt(bool), id: opt(WorktreeId), vars: opt(EnvRows), land: opt(bool), pending: opt(bool), copy: opt(CopyKindArg), starters: StarterPicks, runsWith: opt(RunsWith), ...OwnPick }))),
+  'workspaces.startWorktree': args(id, str, opt(z.object({ base: opt(z.string().min(1).max(250)), name: opt(z.string().max(200)), plan: opt(bool), tasks: opt(bool), quiet: opt(bool), agent: opt(AgentRef), terminal: opt(bool), id: opt(WorktreeId), vars: opt(EnvRows), land: opt(bool), pending: opt(bool), copy: opt(CopyKindArg), starters: StarterPicks, runsWith: opt(RunsWith), bring: opt(Bring), places: opt(PlaceMentions), ...OwnPick }))),
   // What a new worktree can start from: → { base: the default, branches: default first, then newest }.
   'workspaces.branches': args(id),
   /** Take Over Here (BLG-1340): work another device of yours asked for becomes this computer's own. */
@@ -418,7 +422,8 @@ export const API = {
   // There: one piece coming in, then landed as a worktree on its branch in that project → its id (the .env ask follows).
   'workspaces.moveReceive': args(z.string().uuid(), z.number().int().min(0).max(200), z.number().int().min(1).max(201), z.string().max(2 * 1024 * 1024)),
   // On a factory (BLG-1536): Private if the mover picked it, and what it runs with there.
-  'workspaces.moveLand': args(z.string().uuid(), id, z.string().min(1).max(80), opt(z.object({ access: opt(z.enum(['open', 'private'])), runsWith: opt(RunsWith) }).strict())),
+  // threads (BLG-1694): the threads that landed before it, by their ids there → here: linked to it again.
+  'workspaces.moveLand': args(z.string().uuid(), id, z.string().min(1).max(80), opt(z.object({ access: opt(z.enum(['open', 'private'])), runsWith: opt(RunsWith), threads: opt(z.record(z.string().min(1).max(100), id)) }).strict())),
   // Here: the new one runs there, this one is archived (saying where it went). There: a landed one whose move didn't finish, archived again.
   'workspaces.moveDone': args(id, z.string().min(1).max(80)),
   'workspaces.moveUndo': args(id),
@@ -436,6 +441,12 @@ export const API = {
   'workspaces.leavePreview': args(id),
   // Throw away a worktree's dependencies, builds and caches → bytes freed.
   'workspaces.freeSpace': args(id),
+  // Keep a worktree (on) or stop keeping it: Beluga never puts a kept one away by itself.
+  'workspaces.setStay': args(id, z.boolean()),
+  // Folders where Beluga keeps worktrees and chats that nothing knows any more → LostFolder[] (their sizes are measured: it can take a while).
+  'workspaces.lostFolders': args(),
+  // Remove these, those of them still lost and not in use → how many went.
+  'workspaces.removeLostFolders': args(z.array(z.string().min(1).max(4096)).max(200)),
   /** A code-only worktree gets the folders it left out (BLG-1063). */
   'workspaces.fillIn': args(id),
   /** Turns in the main folder (BLG-1068): this task gets the main folder now (whoever has it parks their work). → whether it did. */

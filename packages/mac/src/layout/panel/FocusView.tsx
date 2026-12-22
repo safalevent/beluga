@@ -4,7 +4,7 @@ import { shareNameOf } from '@beluga/shared/share-names.js';
 import { Icon } from '../../components/Icon.js';
 import { Kbd } from '../../components/ui.js';
 import { useApp } from '../../lib/beluga.js';
-import { type FocusKind, closeFocus, filesWsOf, usePanelRuntime } from '../../lib/panel.js';
+import { type FocusKind, closeFocus, filesWsOf, focusBelongs, usePanelRuntime } from '../../lib/panel.js';
 import { ChatView } from '../../views/ChatView.js';
 import { ConvoCenter } from '../../agent-term/ConvoCenter.js';
 import s from './panel.module.css';
@@ -86,8 +86,9 @@ function FocusView({ kind, wsId, owner }: { kind: FocusKind; wsId: string; owner
 export function WorkspaceCenter() {
   const view = useApp((st) => st.view);
   const wsId = view.kind === 'workspace' ? view.id : undefined;
-  const focus = usePanelRuntime((r) => (wsId && r.focus?.wsId === wsId ? r.focus.kind : undefined));
-  return focus && wsId ? <FocusView kind={focus} wsId={wsId} /> : wsId ? <ConvoCenter wsId={wsId} /> : <ChatView />;
+  const focus = usePanelRuntime((r) => r.focus);
+  const here = useApp((st) => Boolean(focus && focusBelongs(st, focus.wsId)));
+  return focus && here && wsId ? <FocusView kind={focus.kind} wsId={focus.wsId} /> : wsId ? <ConvoCenter wsId={wsId} /> : <ChatView />;
 }
 
 /**

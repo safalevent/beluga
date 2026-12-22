@@ -76,3 +76,41 @@ test('picks from the @ and / lists are chips with an icon for their kind', async
   await page.emulateMedia({ colorScheme: 'dark' });
   await page.screenshot({ path: shots('04-sent-dark.png'), clip });
 });
+
+test('@ offers your factories and computers; one picked with the keyboard is a chip, then a pill', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.goto('/');
+  await expect(page.getByRole('navigation', { name: 'Sidebar' })).toBeVisible();
+  // Join the demo's factory, build-box.
+  await page.keyboard.press('ControlOrMeta+,');
+  await page.getByRole('button', { name: 'Your Computers' }).click();
+  await page.getByRole('button', { name: 'Add a Computer…' }).click();
+  await page.getByRole('button', { name: 'More ways to add a computer' }).click();
+  await page.getByRole('menuitem', { name: 'Join a Factory…' }).click();
+  await page.getByLabel('The factory’s link or code').fill('BUILDBOX2468');
+  await page.getByRole('button', { name: 'Join', exact: true }).click();
+  await page.getByRole('button', { name: 'Done' }).click();
+  await page.keyboard.press('Escape');
+
+  await page.getByRole('navigation', { name: 'Sidebar' }).getByRole('button', { name: 'New chat (not tied to a project)' }).click();
+  const box = page.locator('main textarea:not(.xterm-helper-textarea)').last();
+  const list = page.getByRole('listbox', { name: 'Suggestions' });
+  await box.fill('ask @');
+  await expect(list.getByText('Places', { exact: true })).toBeVisible();
+  await list.getByText('Places', { exact: true }).scrollIntoViewIfNeeded();
+  await page.screenshot({ path: shots('04-places-list.png') });
+  await box.fill('ask @build');
+  const option = list.getByRole('option', { name: /Factory · online/ });
+  await expect(option).toBeVisible();
+  // The arrows go to it, Return picks it.
+  for (let i = 0; i < 12 && (await option.getAttribute('aria-selected')) !== 'true'; i++) await box.press('ArrowDown');
+  await box.press('Enter');
+  await expect(box).toHaveValue(/^ask @(factory:)?build-box $/);
+  const chip = page.getByTestId('mention-highlighter').locator('[data-kind="place"][data-mention-chip]');
+  await expect(chip).toHaveText('build-box');
+  await box.pressSequentially('to run the tests');
+  await page.screenshot({ path: shots('05-place-chip.png') });
+  await box.press('Enter');
+  await expect(page.getByRole('button', { name: 'Place build-box' })).toBeVisible({ timeout: 30_000 });
+  await page.screenshot({ path: shots('06-place-pill.png') });
+});

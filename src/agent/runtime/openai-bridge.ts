@@ -8,6 +8,9 @@
  * The endpoint's key stays in the daemon: Claude Code gets only this bridge's own token, made
  * fresh each time the daemon starts, and the bridge refuses any request without it. Each endpoint
  * has a route of its own (an unguessable path), so a run's requests go to its endpoint only.
+ *
+ * An endpoint that speaks Anthropic's format but whose key must stay here (a Lucebox's gateway on a
+ * factory, BLG-1731) has a route too (…/a): nothing is translated, the key is put on.
  */
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs';
@@ -15,12 +18,22 @@ import http from 'node:http';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { openaiUrl } from '../../shared/local-endpoints.js';
+import { errorReason } from '../../shared/lucebox.js';
 import { StreamTranslator, anthropicError, fromOpenAIResponse, roughTokens, sseLines, toOpenAIRequest, upstreamMessage } from './openai-format.js';
 
 /** Where a route goes. */
 export interface BridgeTarget {
   readonly baseUrl: string;
   readonly key?: string;
+  readonly model?: string;
+  /** What the run is told when the endpoint refuses a request: its own reason, or more. Unset: its reason. */
+  readonly refused?: (status: number, reason: string) => Promise<Refusal>;
+}
+
+/** A refusal as the run gets it: its status (a 4xx isn't tried again) and its words. */
+export interface Refusal {
+  readonly status: number;
+  readonly reason: string;
 }
 
 /** What Claude Code is given for a route: its base URL and the token it sends. */
@@ -36,7 +49,7 @@ export class OpenAIBridge {
   private server: http.Server | undefined;
   private port: Promise<number> | undefined;
   private readonly token = randomBytes(24).toString('hex');
-  /** Route id → target, and target → route id (one route per endpoint and key). */
+  /** Route id → target, and target → route id (one route per endpoint and key, and per model where a refusal names it). */
   private readonly routes = new Map<string, BridgeTarget>();
   private readonly ids = new Map<string, string>();
 
@@ -45,7 +58,8 @@ export class OpenAIBridge {
   /** The base URL and token for a run on `target`; starts the bridge the first time. */
   async route(target: BridgeTarget): Promise<BridgeRoute> {
     const port = await this.listen();
-    const at = `${target.baseUrl}\n${target.key ?? ''}`;
+    // What a refusal says depends on the run's model, so each has its own.
+    const at = `${target.baseUrl}\n${target.key ?? ''}${target.refused ? `\n${target.model ?? ''}` : ''}`;
     let id = this.ids.get(at);
     if (!id) {
       id = randomBytes(12).toString('hex');
@@ -78,22 +92,30 @@ export class OpenAIBridge {
     return this.port;
   }
 
-  /** An OpenAI-format request as it is, to `url`, its answer streamed back as it comes. */
-  private async passThrough(req: http.IncomingMessage, res: http.ServerResponse, url: string, key: string | undefined, fail: (status: number, message: string) => void): Promise<void> {
+  /** A request as it is, to `url`, its answer streamed back as it comes. `anthropic`: its headers go along, and a refusal comes back in Anthropic's shape. */
+  private async passThrough(req: http.IncomingMessage, res: http.ServerResponse, url: string, to: BridgeTarget, fail: (status: number, message: string) => void, anthropic = false): Promise<void> {
+    const { key } = to;
     const abort = new AbortController();
     res.on('close', () => abort.abort());
     let up: Response;
     try {
       const body = req.method === 'GET' || req.method === 'HEAD' ? undefined : await readBody(req);
+      if (anthropic && body) dump(body);
       up = await (this.deps.fetch ?? fetch)(url, {
         method: req.method ?? 'GET',
-        headers: { ...(req.headers['content-type'] ? { 'content-type': req.headers['content-type'] } : {}), ...(req.headers.accept ? { accept: req.headers.accept } : {}), ...(key ? { authorization: `Bearer ${key}` } : {}) },
+        headers: { ...(req.headers['content-type'] ? { 'content-type': req.headers['content-type'] } : {}), ...(req.headers.accept ? { accept: req.headers.accept } : {}), ...(anthropic ? anthropicHeaders(req) : {}), ...(key ? { authorization: `Bearer ${key}` } : {}) },
         ...(body !== undefined ? { body } : {}),
         signal: abort.signal,
       });
     } catch (err) {
       if (abort.signal.aborted) return void res.end();
       return fail(502, `The endpoint didn't answer: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    if (!up.ok && (anthropic || to.refused)) {
+      const text = await up.text().catch(() => '');
+      const reason = reasonIn(text) ?? `The endpoint answered ${up.status}`;
+      const said = await to.refused?.(up.status, reason).catch(() => undefined);
+      return fail(said?.status ?? up.status, said?.reason ?? reason);
     }
     res.writeHead(up.status, { 'content-type': up.headers.get('content-type') ?? 'application/json', ...(/event-stream/.test(up.headers.get('content-type') ?? '') ? { 'cache-control': 'no-cache' } : {}) });
     try {
@@ -123,7 +145,15 @@ export class OpenAIBridge {
       const to = this.routes.get(through[1]!);
       if (!this.authorized(req)) return fail(401, 'Not this bridge’s token');
       if (!to || through[2]!.split('/').includes('..')) return fail(404, 'No such route');
-      return this.passThrough(req, res, openaiUrl(to.baseUrl, through[2]!.replace(/^v1\//, '')) + (through[3] ?? ''), to.key, fail);
+      return this.passThrough(req, res, openaiUrl(to.baseUrl, through[2]!.replace(/^v1\//, '')) + (through[3] ?? ''), to, fail);
+    }
+    // Claude Code to an endpoint that speaks its format, with the endpoint's key put on here (BLG-1731).
+    const direct = /^\/r\/([0-9a-f]{24})\/a(\/v1\/messages(?:\/count_tokens)?)(\?.*)?$/.exec(req.url ?? '');
+    if (direct) {
+      const to = this.routes.get(direct[1]!);
+      if (!this.authorized(req)) return fail(401, 'Not this bridge’s token');
+      if (!to || req.method !== 'POST') return fail(404, 'No such route');
+      return this.passThrough(req, res, `${to.baseUrl.replace(/\/+$/, '')}${direct[2]!}${direct[3] ?? ''}`, to, fail, true);
     }
     const m = /^\/r\/([0-9a-f]{24})(\/v1\/messages(?:\/count_tokens)?)(?:\?.*)?$/.exec(req.url ?? '');
     const target = m ? this.routes.get(m[1]!) : undefined;
@@ -188,6 +218,19 @@ export class OpenAIBridge {
       if (abort.signal.aborted) return void res.end();
       res.end(`event: error\ndata: ${JSON.stringify(anthropicError(502, `The OpenAI-format endpoint stopped mid-answer: ${err instanceof Error ? err.message : String(err)}`))}\n\n`);
     }
+  }
+}
+
+/** Claude Code's own headers for the Messages API (its version and betas), never its token. */
+function anthropicHeaders(req: http.IncomingMessage): Record<string, string> {
+  return Object.fromEntries(['anthropic-version', 'anthropic-beta'].flatMap((h) => (typeof req.headers[h] === 'string' ? [[h, req.headers[h]]] : [])));
+}
+
+function reasonIn(text: string): string | undefined {
+  try {
+    return errorReason(JSON.parse(text));
+  } catch {
+    return undefined;
   }
 }
 

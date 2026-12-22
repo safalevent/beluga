@@ -3,8 +3,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { DomainState } from '../src/core/store.js';
-import { AccessBook, NOT_HERE, NOT_YOURS, actionForMember, memberRefuses, stateForMember } from '../src/factory/access.js';
+import { AccessBook, NOT_HERE, NOT_YOURS, actionForMember, memberRefuses, messageHidden, stateForMember } from '../src/factory/access.js';
 import { MEMBER_REFUSED } from '../src/factory/member-coverage.js';
+import { NOT_A_SHARED_FOLDER } from '../src/factory/file-access.js';
 import type { FactoryView } from '../src/shared/factory.js';
 import { useFactoryNet } from './factory-net.js';
 import { waitFor } from './helpers.js';
@@ -58,6 +59,34 @@ describe('who may do what on a factory', () => {
     expect(() => b.set(state, BOB, false, { kind: 'chat', id: WA }, 'open')).toThrow(/owner/);
   });
 
+  it('a chat’s own id (chat-…) is checked as a worktree’s is (BLG-1653)', () => {
+    const CHAT = 'chat-1a2b3c4d';
+    const state = stateWith(ws(CHAT, ALICE, 'Alice’s notes'));
+    const b = book();
+    b.set(state, ALICE, false, { kind: 'chat', id: CHAT }, 'claimed');
+    expect(check(state, b, BOB, 'session.submit', [`let me in`, { channel: `ws:${CHAT}` }])).toBe(NOT_YOURS);
+    expect(check(state, b, BOB, 'workspaces.remove', [CHAT])).toBe(NOT_YOURS);
+    expect(check(state, b, ALICE, 'session.submit', ['mine', { channel: `ws:${CHAT}` }])).toBeUndefined();
+    b.set(state, ALICE, false, { kind: 'chat', id: CHAT }, 'private');
+    expect(check(state, b, BOB, 'workspaces.archive', [CHAT])).toBe(NOT_HERE);
+  });
+
+  it('a member’s phone reads and sends in a chat as their Mac app does (BLG-1685)', () => {
+    const state = stateWith(ws(WA, ALICE, 'Alice’s chat'), ws(WB, BOB, 'Bob’s chat'));
+    const b = book();
+    const send = (id: string) => [{ target: { topic: `conv:ws:${id}` }, text: 'run the tests' }];
+    // Open: any member sends and reads more; a new chat in a project names no item.
+    expect(check(state, b, BOB, 'companion.ask', send(WA))).toBeUndefined();
+    expect(check(state, b, BOB, 'companion.older', [`conv:ws:${WA}`, 40])).toBeUndefined();
+    expect(check(state, b, BOB, 'companion.ask', [{ target: { project: 'p1' }, text: 'hi' }])).toBeUndefined();
+    // Claimed: only its owner (and whom they let in) sends; private: not even seen.
+    b.set(state, ALICE, false, { kind: 'chat', id: WA }, 'claimed');
+    expect(check(state, b, BOB, 'companion.ask', send(WA))).toBe(NOT_YOURS);
+    expect(check(state, b, ALICE, 'companion.ask', send(WA))).toBeUndefined();
+    b.set(state, ALICE, false, { kind: 'chat', id: WA }, 'private');
+    expect(check(state, b, BOB, 'companion.older', [`conv:ws:${WA}`, 40])).toBe(NOT_HERE);
+  });
+
   it('a private item is in no other member’s snapshot or actions, nor can they reach it', () => {
     const state = stateWith(ws(WA, ALICE, 'Alice’s chat'), ws(WB, BOB, 'Bob’s chat'));
     const b = book();
@@ -70,11 +99,28 @@ describe('who may do what on a factory', () => {
     expect(seen.projects[0]!.workspaces.map((w) => w.id)).toEqual([WB]);
     expect((seen as unknown as { plans: { plans: unknown[] } }).plans.plans).toEqual([]);
     expect(JSON.stringify(seen)).not.toContain(WA);
+    // Everything else in the state too, whatever it's called: keyed by it, about it, or only a mention.
+    const secret = { ...ws(WA, ALICE, 'Secret deal'), kind: 'worktree', path: '/srv/wt/secret' };
+    const full = {
+      ...stateWith(secret as never, { ...ws(WB, BOB, 'Bob’s chat'), path: '/srv/wt/secret-two' } as never),
+      disk: { [WA]: 1, [WB]: 2 },
+      prs: { [WA]: { title: 'Secret PR' } },
+      log: [{ id: '1', channel: `ws:${WA}`, text: 'Secret line' }, { id: '2', channel: 'room', text: `see /srv/wt/secret/a.ts and ws:${WA}` }],
+      claudeCode: { sessions: [{ id: 's', cwd: '/srv/wt/secret', title: 'Secret session' }] },
+      board: { issues: [{ id: 'i1', title: 'A task', worktrees: [WA, WB] }] },
+      somethingNew: [{ workspaceId: WA, note: 'Secret note' }],
+    } as unknown as DomainState;
+    const theirs = stateForMember(full, hidden) as unknown as Record<string, unknown>;
+    expect(JSON.stringify(theirs)).not.toMatch(/Secret|wt\/secret(?!-two)|wt-aaaaaaaa-aaa/);
+    expect(theirs).toMatchObject({ disk: { [WB]: 2 }, prs: {}, log: [{ id: '2', text: 'see private/a.ts and ws:private' }], board: { issues: [{ id: 'i1', worktrees: [WB] }] } });
+    expect((theirs.projects as Array<{ workspaces: unknown[] }>)[0]!.workspaces).toEqual([full.projects[0]!.workspaces[1]]);
+    expect(messageHidden(full, 'Archived Secret deal', hidden)).toBe(true);
+    expect(messageHidden(full, 'Archived something else', hidden)).toBe(false);
     // Actions: the projects without it; any other action naming it doesn't go.
-    const projects = actionForMember({ type: 'projects', projects: state.projects } as never, hidden);
+    const projects = actionForMember(state, { type: 'projects', projects: state.projects } as never, hidden);
     expect(JSON.stringify(projects)).not.toContain(WA);
-    expect(actionForMember({ type: 'system', text: `done in ws:${WA}`, id: 'x', ts: 1 } as never, hidden)).toBeUndefined();
-    expect(actionForMember({ type: 'system', text: 'elsewhere', id: 'y', ts: 1 } as never, hidden)).toBeDefined();
+    expect(actionForMember(state, { type: 'system', text: `done in ws:${WA}`, id: 'x', ts: 1 } as never, hidden)).toBeUndefined();
+    expect(actionForMember(state, { type: 'system', text: 'elsewhere', id: 'y', ts: 1 } as never, hidden)).toBeDefined();
     // Not even reading or posting.
     expect(check(state, b, BOB, 'session.submit', [`ws:${WA}`, 'hi'])).toBe(NOT_HERE);
     expect(check(state, b, BOB, 'inbox.read', [`ws:${WA}`])).toBe(NOT_HERE);
@@ -107,6 +153,46 @@ describe('who may do what on a factory', () => {
 });
 
 const net = useFactoryNet();
+
+describe('a chat’s worktree has its chat’s owner and access', () => {
+  const JOB = 'chat-aaaaaaaa';
+  const TREE = 'wt-cccccccc-ccc';
+  const job = { ...ws(JOB, ALICE, 'Secret job') };
+  const tree = { id: TREE, name: 'secret-tree', kind: 'worktree', chat: JOB, path: '/tmp/secret-tree' };
+  const setUp = (chat: object | undefined = job) => {
+    const state = stateWith(...([chat, tree].filter(Boolean) as ReturnType<typeof ws>[]));
+    const b = book();
+    b.find = (id) => state.projects.flatMap((p) => p.workspaces).find((w) => w.id === id);
+    return { state, b, wt: state.projects[0]!.workspaces.find((w) => w.id === TREE)! };
+  };
+
+  it('is the member’s who started the chat, not the factory’s', () => {
+    const { state, b, wt } = setUp();
+    expect(b.owned(wt)).toMatchObject({ owner: ALICE, access: 'open' });
+    expect(check(state, b, ALICE, 'workspaces.archive', [TREE])).toBeUndefined();
+    expect(check(state, b, BOB, 'workspaces.archive', [TREE])).toBe(NOT_YOURS);
+  });
+
+  it('a private chat hides its worktree too: from the state, from calls and from files', () => {
+    const { state, b } = setUp();
+    b.set(state, ALICE, false, { kind: 'chat', id: JOB }, 'private');
+    const hidden = b.hiddenFrom(state, BOB);
+    expect([...hidden].sort()).toEqual([JOB, TREE].sort());
+    expect(JSON.stringify(stateForMember(state, hidden))).not.toMatch(/secret|chat-aaaaaaaa/i);
+    expect(check(state, b, BOB, 'workspaces.open', [TREE])).toBe(NOT_HERE);
+    expect(b.hiddenFrom(state, ALICE).size).toBe(0);
+  });
+
+  it('stays private when the chat is archived or deleted, and a change on the worktree is the chat’s', () => {
+    const { state, b, wt } = setUp();
+    b.set(state, ALICE, false, { kind: 'worktree', id: TREE }, 'private');
+    expect(b.owned(job as never).access).toBe('private');
+    b.find = () => ({ ...job, archived: true }) as never;
+    expect(b.owned(wt).access).toBe('private');
+    b.find = () => undefined;
+    expect(b.owned({ ...wt, askedBy: { kind: 'member', id: ALICE, name: 'Alice' } })).toMatchObject({ owner: ALICE, access: 'private' });
+  });
+});
 
 describe('a factory on a test network', () => {
   it('one account’s open chat shows live in the other’s app, with the first as owner; a private one doesn’t', async () => {
@@ -141,4 +227,29 @@ describe('a factory on a test network', () => {
     expect(((await screenB.call('factory.list')) as FactoryView[])[0]!.items).toEqual([]);
     await expect(screenB.call('factory.knock', fid, { kind: 'chat', id: WA })).rejects.toThrow(/isn’t on this factory/);
   }, 120_000);
+});
+
+describe('files a member may see on a factory (BLG-1664)', () => {
+  const at = (id: string, owner: string, name: string, folder: string) => ({ ...ws(id, owner, name), kind: 'worktree', path: folder });
+  const state = {
+    projects: [{ id: 'p1', name: 'app', root: '/srv/projects/app', workspaces: [at(WA, ALICE, 'alice-private', '/srv/wt/alice'), at(WB, BOB, 'bob-open', '/srv/wt/bob')] }],
+  } as unknown as DomainState;
+  const b = book();
+  b.set(state, ALICE, false, { kind: 'worktree', id: WA }, 'private');
+
+  it('can’t list or read a folder of someone else’s Private item; its owner and an admin can', () => {
+    expect(check(state, b, BOB, 'files.listLocal', ['/srv/wt/alice'])).toBe(NOT_HERE);
+    expect(check(state, b, BOB, 'files.listLocal', ['/srv/wt/alice/src'])).toBe(NOT_HERE);
+    expect(check(state, b, BOB, 'files.read', ['/srv/wt/alice/.env'])).toBe(NOT_HERE);
+    expect(check(state, b, ALICE, 'files.listLocal', ['/srv/wt/alice/src'])).toBeUndefined();
+    expect(check(state, b, CAROL, 'files.listLocal', ['/srv/wt/alice'], true)).toBeUndefined();
+  });
+
+  it('lists Open items and the factory’s projects, never the rest of its disk', () => {
+    expect(check(state, b, ALICE, 'files.listLocal', ['/srv/wt/bob'])).toBeUndefined();
+    expect(check(state, b, BOB, 'files.listLocal', ['/srv/projects/app'])).toBeUndefined();
+    expect(check(state, b, BOB, 'files.listLocal', ['/etc'])).toBe(NOT_A_SHARED_FOLDER);
+    expect(check(state, b, BOB, 'files.searchNames', [{ root: '/home/factory' }])).toBe(NOT_A_SHARED_FOLDER);
+    expect(check(state, b, BOB, 'files.listLocal', ['/srv/wt/../wt/alice'])).toBe(NOT_HERE);
+  });
 });

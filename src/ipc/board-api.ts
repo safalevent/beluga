@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { AgentRef } from '../protocol.js';
+import { RunsWith } from '../shared/factory.js';
 import { LABEL_COLORS, LABEL_ICONS } from '../core/board/labels.js';
 import { BRIEF_SECTIONS, ISSUE_STATUSES, MAX_PROJECT_CONTEXT, MAX_STAGES, MAX_STAGE_NAME, PRIORITIES, SYNC_PROVIDERS, personOf } from '../core/board/model.js';
 
@@ -92,8 +93,11 @@ export const BOARD_API = {
   // task's next start; a worktree already working it keeps its agent → what happened, in words.
   'board.setAgent': { args: z.tuple([ref, AgentRef.nullish()]) },
   // Start a worktree for a task (and open it); with claude, your agent starts on it there → the workspace id.
+  // `place` (BLG-1666): a computer's or factory's name or id, or `here`; `runsWith`: on a factory, what it runs with (none: your default there).
   // `agent`: this start only, instead of the task's own agent (or your default). `note`: your own words for its agent, after the brief (the new-worktree box).
-  'board.start': { args: z.tuple([ref, z.object({ claude: z.boolean().optional(), base: z.string().min(1).max(200).optional(), agent: AgentRef.optional(), mode: z.enum(['plan', 'tasks']).optional(), land: z.boolean().optional(), pending: z.boolean().optional(), note: z.string().max(100_000).optional(), starters: z.array(z.string().max(40)).max(40).optional() }).optional()]) },
+  'board.start': { args: z.tuple([ref, z.object({ claude: z.boolean().optional(), base: z.string().min(1).max(200).optional(), agent: AgentRef.optional(), mode: z.enum(['plan', 'tasks']).optional(), land: z.boolean().optional(), pending: z.boolean().optional(), note: z.string().max(100_000).optional(), starters: z.array(z.string().max(40)).max(40).optional(), place: z.string().min(1).max(200).optional(), runsWith: RunsWith.optional() }).optional()]) },
+  // Move To (BLG-1666): the task's worktree goes to a place (a computer's or factory's name or id, or `here`) and back → where it is now, in words. On a factory it runs with the third argument (none: your default there).
+  'board.moveTo': { args: z.tuple([ref, z.string().min(1).max(200), RunsWith.optional()]) },
   // The Archive: one finished task (and its finished sub-tasks), or every Done one (in a project); back out; deleted for good.
   'board.archive': { args: z.tuple([ref]) },
   'board.archiveDone': { args: z.tuple([projectId.optional()]) },

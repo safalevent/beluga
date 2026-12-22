@@ -39,11 +39,18 @@ export interface Waiter {
   readonly place?: number;
 }
 
-/** Who goes next: one an admin placed first (by place); else the member running the least, their oldest first; ties to the oldest item. */
-export function nextUp(waiting: readonly Waiter[], runningBy: Readonly<Record<string, number>>): string | undefined {
+/**
+ * Who goes next: one an admin placed first (by place); else the member running the least; among
+ * those, the one whose last turn was longest ago (`lastTurn`, so turns go round even one at a time,
+ * BLG-1671); then their oldest item.
+ */
+export function nextUp(waiting: readonly Waiter[], runningBy: Readonly<Record<string, number>>, lastTurn: Readonly<Record<string, number>> = {}): string | undefined {
   const placed = (w: Waiter): number => w.place ?? Number.POSITIVE_INFINITY;
-  return [...waiting].sort((a, b) => placed(a) - placed(b) || (runningBy[a.owner] ?? 0) - (runningBy[b.owner] ?? 0) || a.at - b.at || a.key.localeCompare(b.key))[0]?.key;
+  const turn = (w: Waiter): number => lastTurn[w.owner] ?? Number.NEGATIVE_INFINITY;
+  return [...waiting].sort((a, b) => placed(a) - placed(b) || (runningBy[a.owner] ?? 0) - (runningBy[b.owner] ?? 0) || cmp(turn(a), turn(b)) || a.at - b.at || a.key.localeCompare(b.key))[0]?.key;
 }
+
+const cmp = (a: number, b: number): number => (a === b ? 0 : a < b ? -1 : 1);
 
 /** Readings kept to decide on (a minute at one every five seconds). */
 const WINDOW = 12;
@@ -111,6 +118,9 @@ export class FactoryQueue {
   /** Where kept items were in line before a restart: they keep their place when they come back. */
   private readonly before = new Map<string, Waiter>();
   private readonly running = new Map<string, { readonly key: string; readonly owner: string; readonly at: number; readonly endpoint?: string }>();
+  /** When each owner's last run started (a counter: turns go round, BLG-1671). */
+  private lastTurn: Readonly<Record<string, number>> = {};
+  private turns = 0;
   /** What ended in the last day, newest last. */
   private ended: Ran[] = [];
   /** An admin's ceiling for each member (undefined: none). */
@@ -124,6 +134,17 @@ export class FactoryQueue {
   private slots = 0;
   /** Parts of the queue on hold (health.ts: a full disk, a model server down, a sign-in out), by holdKey: why. */
   private readonly holds = new Map<string, string>();
+  private readonly changeListeners = new Set<() => void>();
+
+  /** Hear each change to who runs and waits (members' counts and places in line, BLG-1641). */
+  onChange(listener: () => void): () => void {
+    this.changeListeners.add(listener);
+    return () => void this.changeListeners.delete(listener);
+  }
+
+  private changed(): void {
+    for (const l of [...this.changeListeners]) l();
+  }
 
   /** The factory's name, as its members read it. */
   get name(): string {
@@ -176,7 +197,7 @@ export class FactoryQueue {
     // Among those that could start now and still ask (a conversation that stopped asking left the line).
     const now = this.now;
     const candidates = [...this.waiting.values()].filter((w) => w.key === key || (now - (this.asked.get(w.key) ?? 0) <= ASKED_MS && !this.endpointFull(w.key) && !this.heldFor(w.key)));
-    const first = nextUp(candidates, this.runningBy());
+    const first = nextUp(candidates, this.runningBy(), this.lastTurn);
     if (first !== key) return { go: false, why: 'Waiting: others waited longer, or run less now', limit: all.limit, running: runningNow };
     return { go: true };
   }
@@ -190,11 +211,13 @@ export class FactoryQueue {
     const slot = `${++this.slots}`;
     const ran = { key, owner: w?.owner ?? this.deps.ownerOf?.(key) ?? key, at: this.now };
     this.running.set(slot, { ...ran, ...(endpoint ? { endpoint } : {}) });
+    this.lastTurn = { ...this.lastTurn, [ran.owner]: ++this.turns };
     this.save();
     return () => {
       if (!this.running.delete(slot)) return;
       const now = this.now;
       this.ended = [...this.ended.filter((r) => now - (r.ended ?? r.at) < DAY_MS), { ...ran, ended: now }].slice(-200);
+      this.changed();
     };
   }
 
@@ -309,13 +332,16 @@ export class FactoryQueue {
   /** Who waits, in the order they'll go. */
   line(): Waiter[] {
     const runningBy = this.runningBy();
+    const lastTurn = { ...this.lastTurn };
+    let turns = this.turns;
     const left = [...this.waiting.values()];
     const out: Waiter[] = [];
     while (left.length) {
-      const key = nextUp(left, runningBy)!;
+      const key = nextUp(left, runningBy, lastTurn)!;
       const w = left.splice(left.findIndex((x) => x.key === key), 1)[0]!;
       out.push(w);
       runningBy[w.owner] = (runningBy[w.owner] ?? 0) + 1;
+      lastTurn[w.owner] = ++turns;
     }
     return out;
   }
@@ -380,6 +406,7 @@ export class FactoryQueue {
   }
 
   private save(): void {
+    this.changed();
     if (!this.file) return;
     const strip = ({ holding: _h, ...g }: Gate): Omit<Gate, 'holding'> => g;
     const body = { waiting: [...this.before.values(), ...this.waiting.values()], ...(this.perMember !== undefined ? { perMember: this.perMember } : {}), computer: strip(this.computer), endpoints: Object.fromEntries([...this.endpoints].map(([u, g]) => [u, strip(g)])) };

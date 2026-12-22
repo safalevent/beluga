@@ -118,7 +118,7 @@ async function runMove(home: SocketClient, windowUi: UiStore, machine: MachineVi
   step(`Reaching ${machine.name}…`);
   try {
     const from = await clientOf(machine, { home, windowUi });
-    const made = await continueOn({
+    await continueOn({
       from,
       to: home,
       workspaceId: move.wsId,
@@ -127,8 +127,14 @@ async function runMove(home: SocketClient, windowUi: UiStore, machine: MachineVi
       projectThere: (project) => projectHere(home, project),
       wait: true,
       onStep: step,
+      // Its strip opens it here (above), before the one there is archived and its page gone.
+      onLanded: async (made) => {
+        await home.call('workspaces.load', made).catch(() => undefined);
+        putMove(key, { ...move, phase: 'done', made });
+      },
     });
-    putMove(key, { ...move, phase: 'done', made });
+    // Not on its page now: nothing opened it, and nothing should later.
+    putMove(key, undefined);
     toast(home, `${move.wsName} now runs on ${here}, with its branch, changes and conversation`, 'success');
   } catch (err) {
     const why = err instanceof Error ? err.message : String(err);

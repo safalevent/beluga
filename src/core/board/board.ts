@@ -25,6 +25,7 @@ import {
   type CarriedFile,
   ISSUE_STATUSES,
   type Issue,
+  type IssueRunsOn,
   type IssueGitHub,
   type IssueLink,
   type IssuePlan,
@@ -624,6 +625,11 @@ export class Board {
     return this.change(issue, { agent: agent ? { runtime: agent.runtime, label: agent.label, ...(agent.model ? { model: agent.model } : {}) } : undefined }, [this.entry(by, 'note', text)]);
   }
 
+  /** Where its work runs now (BLG-1666): a computer or factory, or here again (undefined); `text` goes on its activity. */
+  setRunsOn(ref: string, runsOn: IssueRunsOn | undefined, by: Actor, text?: string): Issue {
+    return this.change(this.need(ref), { runsOn }, text ? [this.entry(by, 'worktree', text)] : [], Boolean(text));
+  }
+
   /** Drop a card in a column, between two others (the board): its stage (a stage id of its board's pipeline, or a status) and its place. */
   move(ref: string, column: string, between: { readonly before?: string; readonly after?: string }, by: Actor): Issue {
     let issue = this.need(ref);
@@ -937,7 +943,8 @@ export class Board {
       }
       // Merged into Plan: its work is in the plan's branch, so its worktree going away is expected.
       // Merged here and waiting for the push (BLG-1391): nothing to ask, it goes Done once main is pushed.
-      const ask = gone && isOpen(issue.status) && issue.status !== 'in_plan' && !issue.unpushed;
+      // Its work went to another computer or a factory (BLG-1666): the worktree here going is the move.
+      const ask = gone && isOpen(issue.status) && issue.status !== 'in_plan' && !issue.unpushed && !issue.runsOn;
       this.change(issue, { worktreeGone: ask || undefined, worktrees }, [note]);
     }
   }

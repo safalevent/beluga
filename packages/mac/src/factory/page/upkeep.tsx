@@ -5,6 +5,7 @@ import { Sheet } from '../../dialogs/native/parts.js';
 import { LockNote } from './lock.js';
 import { MailboxAdmin } from './mailbox-admin.js';
 import { useFactoryCall } from './use-factory-call.js';
+import { FactorySaidLine } from './said.js';
 import s from '../../dialogs/settings.module.css';
 import p from './page.module.css';
 
@@ -72,6 +73,7 @@ export function UpkeepSheet({ factory, close }: { readonly factory: FactoryView;
       }
     >
       <div className={p.stack}>
+        <FactorySaidLine factory={factory.id} />
         <LockNote factory={factory} />
         <span className={p.sectionTitle}>Clean up finished work</span>
         <div className={p.presets} role="radiogroup" aria-label="Clean up finished work">

@@ -5,7 +5,8 @@ import { caretAfter, mentionDir, peopleSuggestions, suggest, suggestAt, type Sug
 import { shareNameOf } from '@beluga/shared/share-names.js';
 import { cx } from '../components/ui.js';
 import { useActions } from '../lib/actions.js';
-import { useApi, useApp, useBeluga } from '../lib/beluga.js';
+import { useApi, useApp, useBeluga, useMachine } from '../lib/beluga.js';
+import { offeredPlaces, usePlaceTags } from '../machines/use-place-tags.js';
 import { sameDeep } from '../lib/stable.js';
 import { handleInvite } from '../lib/invite-command.js';
 import { MAX_LISTED, SuggestionBody, sectionOf } from './Suggestions.js';
@@ -43,6 +44,8 @@ export function useBoxSuggestions({
   const actions = useActions();
   // Only what the suggestions read, so a streamed step elsewhere doesn't draw the box again.
   const state = useApp((st) => ({ selfId: st.selfId, peers: st.peers, dirCache: st.dirCache, projects: st.projects, network: { friends: st.network.friends } }), (a, b) => sameDeep(a, b, 2));
+  const machine = useMachine();
+  const placeTags = usePlaceTags();
   const [selected, setSelected] = useState(0);
   const [hidden, setHidden] = useState(false);
   const share = filesOf ? shareNameOf(filesOf) : undefined;
@@ -73,10 +76,11 @@ export function useBoxSuggestions({
             workspaces: workspaceMentions(state.projects),
             friends: state.network.friends,
             projects: state.projects.filter((p) => p.root),
+            places: offeredPlaces(placeTags, machine),
             ...(share ? { entries: (dir: string) => state.dirCache[`${state.selfId}:${share}/${dir}`] } : {}),
             ...(skills.length ? { skills } : {}),
           })),
-    [text, caret, hidden, people, state.peers, state.selfId, state.dirCache, state.projects, state.network.friends, share, skills],
+    [text, caret, hidden, people, state.peers, state.selfId, state.dirCache, state.projects, state.network.friends, share, skills, placeTags, machine],
   );
   const listed = Math.min(suggestions.length, MAX_LISTED);
   const pick = Math.min(selected, Math.max(0, listed - 1));

@@ -5,6 +5,7 @@
  * while you have none of your own there. A run asks `resolve` for the endpoint a model value names.
  */
 import { type EndpointChoice, type EndpointFormat, type EndpointTools, type EndpointView, OLLAMA_ID, OLLAMA_URL, openaiUrl, parseLocalAgentModel, parseLocalModel } from '../shared/local-endpoints.js';
+import { type LuceModel, cloudOn, luceLimits, luceModels } from '../shared/lucebox.js';
 import type { Endpoint } from './env-vars.js';
 
 /** What a run on an endpoint needs: where, the key (if any) and the model's own name. */
@@ -16,6 +17,9 @@ export interface ResolvedEndpoint {
   readonly model: string;
   readonly format?: EndpointFormat;
   readonly tools?: EndpointTools;
+  /** The model's limits, where its server says them (a Lucebox: shared/lucebox.ts). */
+  readonly context?: number;
+  readonly output?: number;
 }
 
 export interface LocalEndpointsDeps {
@@ -39,6 +43,8 @@ interface Seen {
   readonly found: readonly string[];
   /** It speaks OpenAI's format too (BLG-1533). */
   readonly openai?: boolean;
+  /** A Lucebox's models, as its list describes them (BLG-1731). */
+  readonly luce?: readonly LuceModel[];
 }
 
 export class LocalEndpoints {
@@ -72,7 +78,7 @@ export class LocalEndpoints {
     return this.all().flatMap((e) => {
       const seen = this.seenOf(e);
       if (e.builtIn && !seen?.reachable) return [];
-      return [{ id: e.id, label: e.label, models: e.models, ...(seen ? { reachable: seen.reachable, found: seen.found } : {}), ...(e.builtIn ? { builtIn: true } : {}), ...(e.format === 'openai' || seen?.openai ? { openai: true } : {}) }];
+      return [{ id: e.id, label: e.label, models: e.models, ...(seen ? { reachable: seen.reachable, found: seen.found } : {}), ...(e.builtIn ? { builtIn: true } : {}), ...(e.format === 'openai' || seen?.openai ? { openai: true } : {}), ...(cloudOn(seen?.luce ?? []) ? { cloud: true } : {}) }];
     });
   }
 
@@ -81,7 +87,8 @@ export class LocalEndpoints {
     const parsed = parseLocalModel(value) ?? parseLocalAgentModel(value);
     const e = parsed && this.all().find((x) => x.id === parsed.id);
     if (!parsed || !e) return undefined;
-    return { id: e.id, label: e.label, baseUrl: e.baseUrl, ...(e.key ? { key: e.key } : {}), model: parsed.model, ...(e.format === 'openai' ? { format: e.format } : {}), ...(e.tools === 'full' ? { tools: e.tools } : {}) };
+    const limits = luceLimits(this.seenOf(e)?.luce?.find((m) => m.id === parsed.model));
+    return { id: e.id, label: e.label, baseUrl: e.baseUrl, ...limits, ...(e.key ? { key: e.key } : {}), model: parsed.model, ...(e.format === 'openai' ? { format: e.format } : {}), ...(e.tools === 'full' ? { tools: e.tools } : {}) };
   }
 
   /** Look now and every 30 seconds. */
@@ -116,10 +123,12 @@ export class LocalEndpoints {
     const fit = (names: readonly string[]): string[] => [...new Set(names)].filter((m) => m && e.id.length + 1 + m.length <= MAX_VALUE).slice(0, 40);
     const v1 = await this.get(e.format === 'openai' ? openaiUrl(e.baseUrl, 'models') : `${e.baseUrl}/v1/models`, e.key);
     if (!v1) return { reachable: false, found: [] };
-    const listed = namesIn(v1.body);
+    const luce = luceModels(v1.body);
+    // A Lucebox's cloud models aren't for Claude Code (shared/lucebox.ts), so they aren't offered.
+    const listed = luce ? luce.filter((m) => !m.cloud).map((m) => m.id) : namesIn(v1.body);
     // OpenAI's list says `object: "list"` (Ollama's does); Anthropic's doesn't.
     const openai = e.format === 'openai' || (Boolean(v1.body) && (v1.body as { object?: unknown }).object === 'list');
-    if (listed.length || e.format === 'openai') return { reachable: true, found: fit(listed), ...(openai ? { openai } : {}) };
+    if (listed.length || e.format === 'openai') return { reachable: true, found: fit(listed), ...(openai ? { openai } : {}), ...(luce ? { luce } : {}) };
     // Ollama's own list, for an Ollama that doesn't list on /v1/models.
     const tags = await this.get(`${e.baseUrl}/api/tags`, e.key);
     return { reachable: true, found: fit(tags ? namesIn(tags.body) : []), ...(openai ? { openai } : {}) };

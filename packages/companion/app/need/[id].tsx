@@ -41,7 +41,7 @@ export default function Need() {
   };
   const act = (tone: 'main' | 'danger' | 'plain') => {
     if (!n) return;
-    answer(n, tone);
+    answer(n, tone, true);
     close();
   };
   const always = n ? plainOf(n) : undefined;

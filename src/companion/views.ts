@@ -7,6 +7,9 @@ import { SCRATCH_DIR } from '../shared/scratch-dir.js';
 import { dialogueHeader } from '../core/dialogues/view.js';
 import { agentPicker, pickedAgent } from '../shared/agent-picker.js';
 import { phoneModels } from '../shared/model-search.js';
+import { takenNames } from '../core/taken-names.js';
+import { placeTags } from '../shared/place-mentions.js';
+import { type Place, elsewhere } from '../shared/places.js';
 import { roomAgentTags } from '../shared/agent-tags.js';
 import { type Approval, type DomainState, type LogItem, type SubAgent, isRunning } from '../core/store.js';
 import { agentLabel, agentName } from '../shared/agent-label.js';
@@ -178,6 +181,8 @@ export interface ViewContext {
   readonly statsDays?: () => StatsSnapshot['days'] | undefined;
   /** One you on every device (BLG-1352): this Mac's copy state, account and waiting messages, as Home shows them. */
   readonly oneYou?: () => OneYouHere;
+  /** Every place work can run (Machines.places): what "@" offers in a message box. */
+  readonly places?: () => readonly Place[];
 }
 
 /** What Home's one-you parts are made of (companion/launch.ts reads them off the session). */
@@ -964,6 +969,7 @@ export function convView(state: DomainState, ctx: ViewContext, topic: Topic): Co
     ...waitingOf(state, channel),
     ...pickerOf(state, channel, conv?.mine ?? false),
     ...tagsOf(state, channel),
+    ...(conv?.mine ? placesOf(state, ctx) : {}),
     ...terminalOf(state, channel),
     ...(reactableChannel(channel) ? { quick: quickRow(state) } : {}),
     ...schedulesOf(state, channel),
@@ -997,6 +1003,12 @@ function tagsOf(state: DomainState, channel: string): Pick<ConvView, 'tags'> {
   if (channel !== 'room') return {};
   const tags = roomAgentTags(state.peers, state.selfId, state.runtimes).slice(0, 40);
   return tags.length ? { tags: tags.map((t) => ({ tag: clip(t.tag, 80), hint: clip(t.hint, 200), agent: agentRefView(t.agent) })) } : {};
+}
+
+/** The factories you're in and your computers, for "@" in your own conversation. */
+function placesOf(state: DomainState, ctx: ViewContext): Pick<ConvView, 'places'> {
+  const tags = placeTags(elsewhere(ctx.places?.() ?? []), takenNames({ selfId: state.selfId, projects: state.projects, peers: state.peers, friends: state.network.friends })).slice(0, 40);
+  return tags.length ? { places: tags.map(({ tag, place }) => ({ tag: clip(`@${tag}`, 130), hint: `${place.kind === 'factory' ? 'Factory' : 'Computer'}, ${place.online ? 'online' : 'offline'}`, kind: place.kind === 'factory' ? 'factory' : 'computer' })) } : {};
 }
 
 /** Your own worktree or chat: its agent picker, as the Mac's composer shows it (efforts stay the Mac's). */
@@ -1401,6 +1413,8 @@ export function taskPageView(state: DomainState, id: string, ctx?: ViewContext):
       ...(a.kind === 'comment' ? { comment: true } : {}),
     })),
     ...(worktree ? { worktree: clip(worktree, 200) } : {}),
+    // Where it runs (BLG-1666): another computer or a factory, by name (no ids or paths).
+    ...(i.runsOn ? { runsOn: { name: clip(i.runsOn.name, 200), ...(i.runsOn.model ? { model: clip(i.runsOn.model, 200) } : {}), ...(i.runsOn.state === 'moving' ? { moving: true } : {}) } } : {}),
     ...(i.pr ? { pr: { number: i.pr.number, state: i.pr.state, title: clip(plainLine(i.pr.title, 300), 300), checks: i.pr.checks } } : {}),
     // On a board's own pipeline: each status's first stage, by its name (the phone moves by status).
     moves: MOVES.filter((s) => s !== i.status).map((s) => ({ status: s, label: clip(stageOf({ status: s }, stagesOf(state.board, boardOf(i))).name, 40) })),

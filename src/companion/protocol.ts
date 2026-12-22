@@ -9,7 +9,7 @@ import { z } from 'zod';
  * ignores what it doesn't know. A breaking change bumps the major, and the Mac keeps answering the
  * previous major for a release.
  */
-export const COMPANION_PROTO = { major: 1, minor: 78 } as const;
+export const COMPANION_PROTO = { major: 1, minor: 81 } as const;
 
 /**
  * What came in which minor, for a phone talking to an older Mac: it subscribes to a topic (and
@@ -196,10 +196,14 @@ export const COMPANION_PROTO = { major: 1, minor: 78 } as const;
  * Claude · build-box’s Claude Max, On build-box), one that can't run greyed with why. An older Mac sends neither; an older phone drops them.
  * 1.76: `ConvSummary.worksIn` and `.worktreeOf`: a chat that works in worktrees, and each of them in its project. An older
  * phone drops them: it lists the chat as before.
- * 1.77 (B22-90): `plans.mergeLocal` from a Needs You card: a Plastic plan's final merge keeps a side of its binary files.
- * An older Mac never makes that card.
- * 1.78: `BranchView.threads` counts the worktrees a chat works in, which go with it, and says how many they are
+ * 1.77 (BLG-1705): `ConvView.places`: the factories you're in and your computers, as "@" names them in the message box.
+ * An older Mac sends none; an older phone drops them.
+ * 1.78: `FactoryItemView.chat` and `.worktreeOf`: a worktree on a factory that a chat works in opens that chat. An older
+ * phone drops them.
+ * 1.80: `BranchView.threads` counts the worktrees a chat works in, which go with it, and says how many they are
  * (`worktrees`). An older phone calls them threads.
+ * 1.81 (B22-90): `plans.mergeLocal` from a Needs You card: a Plastic plan's final merge keeps a side of its binary files.
+ * An older Mac never makes that card.
  */
 export const SINCE = { tasks: 4, openOnMac: 4, icon: 4, merge: 4, draftTask: 4, viewFetch: 4, assistant: 5, askModes: 5, files: 7, terminal: 7, branchSteps: 8, subAgent: 10, gone: 11, worktreePhotos: 12, keepAwake: 13, awayBeat: 13, macChats: 14, voice: 16, control: 17, video: 18, proof: 19, sentinel: 21, dashboard: 22, sentinelChat: 23, severalTasks: 24, documents: 25, widgets: 26, forget: 27, dismiss: 27, editPrompt: 28, docRefs: 29, keptData: 29, chatEdits: 30, agentPicker: 32, providers: 33, dialogues: 34, workAgents: 35, terminalView: 36, reactions: 41, cancelSteer: 43, triage: 44, draftReview: 45, threads: 47, threadAgents: 47, seen: 48, computers: 49, externalAgents: 50, chatLinks: 51, chatOrigin: 52, queuedOrigin: 53, telemetry: 54, sharedMark: 55, chatSchedules: 57, autopilot: 58, planRoles: 58, chatPlans: 65, oneYou: 69, setup: 70, outboxAdd: 71, rename: 72, factories: 74 } as const;
 
@@ -397,6 +401,8 @@ export const NeedsYou = z.object({
   group: z.object({ of: z.number().int().min(2), steps: z.array(NeedStep).min(1).max(5) }).optional(),
   /** 1.70 (BLG-1408): a page to open on this phone (a sign-in for one of your computers), and the code to give it. An older phone shows the detail, which says both. */
   link: z.object({ url: z.string().url().max(2000), label: z.string().max(40), code: z.string().max(40).optional() }).optional(),
+  /** 1.79 (BLG-1703): the detail is exactly what a yes lets happen: a yes is given where all of it shows. */
+  readFirst: z.boolean().optional(),
 });
 export type NeedsYou = z.infer<typeof NeedsYou>;
 
@@ -718,6 +724,9 @@ export const FactoryItemView = z.object({
   /** Someone else's Claimed item you weren't let in to: you watch it, and Knock on the Mac. */
   readOnly: z.boolean(),
   running: z.boolean(),
+  /** 1.78: a worktree a chat works in: that chat's id, which it opens, and its title. */
+  chat: id.optional(),
+  worktreeOf: z.string().max(200).optional(),
   unattended: z.boolean().optional(),
   /** How its last unattended run ended, until someone takes it over. */
   ended: z.object({ state: z.enum(['done', 'stuck', 'waiting', 'failed']), why: z.string().max(400).optional(), pr: z.string().max(400).optional() }).optional(),
@@ -752,7 +761,7 @@ export const PhoneFactoryView = z.object({
   queue: z.array(FactoryQueueView).max(100),
   /** New Task › Runs on it › Runs With: your own sign-ins there, its runners, its local models. */
   runsWith: z.array(FactoryRunsWithView).max(16),
-  /** Admins: its health in one line, when it isn't fine. */
+  /** Its health in one line (BLG-1639: every member, well or not; older Macs: admins, only when it isn't fine). */
   health: z.object({ level: z.enum(['ok', 'warn', 'bad']), line: z.string().max(400) }).optional(),
   /** The device lock in one line, read-only (BLG-1583); left out: not locked. */
   lock: z.string().max(400).optional(),
@@ -805,7 +814,7 @@ export type BranchStepView = z.infer<typeof BranchStepView>;
 
 /** 1.6: where a worktree's branch stands, as the Mac's toolbar shows it (core/branch-state.ts), and its next step in words. */
 /** How many threads a step would touch, and how many of them work now (for the question's words). */
-export const ThreadCountView = z.object({ count: z.number().int().min(0), running: z.number().int().min(0), /** 1.78: how many of `count` are worktrees the chat works in, not threads. */ worktrees: z.number().int().min(0).optional() });
+export const ThreadCountView = z.object({ count: z.number().int().min(0), running: z.number().int().min(0), /** 1.80: how many of `count` are worktrees the chat works in, not threads. */ worktrees: z.number().int().min(0).optional() });
 export type ThreadCountView = z.infer<typeof ThreadCountView>;
 
 export const BranchView = z.object({
@@ -940,6 +949,8 @@ export const ConvView = z.object({
    * agent by name with its mark ("@codex" yours, "@bob:codex" bob's). An older Mac leaves it out.
    */
   tags: z.array(z.object({ tag: z.string().max(80), hint: z.string().max(200), agent: AgentRefView })).max(40).optional(),
+  /** 1.77: the places "@" can name in your own conversation (shared/place-mentions.ts): the tag, and what it is in words. */
+  places: z.array(z.object({ tag: z.string().max(130), hint: z.string().max(200), kind: z.enum(['factory', 'computer']) })).max(40).optional(),
   /** 1.36: the agent's own terminal on the Mac drives this conversation (its agent's name): messages wait for Take Over. */
   terminal: z.object({ label: z.string().max(80) }).optional(),
   /** 1.41 (BLG-702): your quick reactions, for a reactable turn's long-press (the room's or a workspace's chat). */
@@ -1133,6 +1144,8 @@ export const TaskPageView = TaskSummary.extend({
    */
   agent: AgentRefView.optional(),
   agents: AgentPickerView.optional(),
+  /** BLG-1666: its work runs on another computer or a factory (its name, the model, moving now); none: here. An older Mac leaves it out. */
+  runsOn: z.object({ name: z.string().max(200), model: z.string().max(200).optional(), moving: z.boolean().optional() }).optional(),
 });
 export type TaskPageView = z.infer<typeof TaskPageView>;
 

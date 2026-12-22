@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { expect, test, type Page } from './fixtures.js';
@@ -73,12 +73,13 @@ test('lists every worktree with who made it and whether it’s done; filters nar
   await expect(row(page, 'add-auth')).toBeVisible();
   await expect(row(page, 'add-auth')).toContainText('Beluga');
   // Sub-agent worktrees: Claude's, with who started them (or that nothing says).
-  await page.getByRole('tab', { name: /^Sub-agents/ }).click();
+  await page.getByRole('button', { name: 'More for worktrees' }).click();
+  await page.getByRole('menuitem', { name: /^Show Only Sub-agents/ }).click();
   await expect(grid(page).getByRole('row').filter({ hasText: 'Sub-agent' }).first()).toBeVisible();
   await expect(row(page, 'add-auth')).toHaveCount(0);
   await page.getByRole('tab', { name: /^All/ }).click();
   // What can be cleared comes in as each is looked at.
-  await expect(row(page, 'webhook-retries').getByRole('cell').nth(5)).toContainText(/\d+(\.\d+)? (KB|MB)/, { timeout: 20_000 });
+  await expect(row(page, 'webhook-retries').getByRole('cell').nth(6)).toContainText(/\d+(\.\d+)? (KB|MB)/, { timeout: 20_000 });
   await shot(page, 'worktrees-page');
 });
 
@@ -95,6 +96,32 @@ test('Remove Build Files clears dependencies and keeps the worktree', async ({ p
   await expect.poll(() => existsSync(path.join(dir, 'node_modules')), { timeout: 15_000 }).toBe(false);
   expect(existsSync(path.join(dir, 'package.json'))).toBe(true);
   await expect(row(page, 'webhook-retries')).toBeVisible();
+});
+
+test('Keep holds one back from cleanup, and leftover folders go only after asking', async ({ page }) => {
+  // A folder an old, deleted worktree left: no git in it, not changed for days.
+  const lost = path.join(path.dirname(await folderOf(page, 'add-auth')), 'left-behind');
+  mkdirSync(lost, { recursive: true });
+  writeFileSync(path.join(lost, 'a.txt'), 'x');
+  utimesSync(lost, new Date(Date.now() - 3 * 86_400_000), new Date(Date.now() - 3 * 86_400_000));
+  await sidebar(page).getByRole('button', { name: 'Worktrees' }).click();
+  await row(page, 'add-auth').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: /^Keep/ }).click();
+  await page.getByRole('tab', { name: /^Kept 1/ }).click();
+  await expect(row(page, 'add-auth')).toBeVisible();
+  const line = page.locator('[data-lost-folders]');
+  await expect(line).toContainText('1 leftover folder', { timeout: 20_000 });
+  await line.getByRole('button', { name: 'Remove…' }).click();
+  const alert = page.getByRole('alertdialog', { name: /Remove 1 leftover folder\?/ });
+  await expect(alert).toContainText('left-behind');
+  await shot(page, 'worktrees-leftovers');
+  await alert.getByRole('button', { name: 'Remove' }).click();
+  await expect(line).toHaveCount(0, { timeout: 15_000 });
+  expect(existsSync(lost)).toBe(false);
+  // Back as it was, for the tests after this one.
+  await row(page, 'add-auth').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: /^Stop Keeping/ }).click();
+  await expect(page.getByRole('tab', { name: /^Kept 0/ })).toBeVisible();
 });
 
 test('archiving several at once keeps everything of theirs, and they leave the list', async ({ page }) => {

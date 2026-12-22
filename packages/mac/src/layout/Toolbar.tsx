@@ -4,7 +4,7 @@ import { planForHome } from '@beluga/core/plans/model.js';
 import { ASSISTANT_TITLE, THIS_COMPUTER } from '@beluga/shared/assistant.js';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { agentOfWorktree, agentTitle, isAgentWorktree } from '../claude-code/subagents-model.js';
-import { activityOf, chatWorktreesOf, findWorkspace, stateOf } from '@beluga/ui/workspace-models.js';
+import { activityOf, chatWorktreesOf, findWorkspace, severalWorktreesOf, stateOf } from '@beluga/ui/workspace-models.js';
 import { describePr } from '@beluga/shared/format.js';
 import { Icon } from '../components/Icon.js';
 import { useContinueOn } from '../machines/continue-on.js';
@@ -26,7 +26,7 @@ import { deployLive } from '@beluga/core/ci/deploy.js';
 import { isPlanAction, runPlanAction } from '../lib/plan-task.js';
 import { askBeforeWork } from '../lib/work-confirm.js';
 import { getPrefs, setPrefs, usePrefs } from '../lib/prefs.js';
-import { togglePanel } from '../lib/panel.js';
+import { filesWsOf, showWorktree, togglePanel, usePanelRuntime } from '../lib/panel.js';
 import { besideable } from './split/split-model.js';
 import { pickBeside, toggleFull } from './split/split-actions.js';
 import { useSplitShowing } from './split/split-sync.js';
@@ -57,6 +57,9 @@ const TITLE_MIN = 210;
 const RIGHT_FIXED = 3 * 30 + 16;
 /** Back and forward, before the title. */
 const NAV_W = 2 * 30;
+/** The least a chat's title keeps beside its worktrees' controls, and one control (its pill, step and menu) without its name. */
+const CHAT_TITLE_MIN = 170;
+const WORKTREE_W = 150;
 const FOLDS: BranchFold[] = ['none', 'pill', 'all'];
 
 const TITLES: Partial<Record<string, string>> = { overview: 'Overview', search: 'Search', usage: 'Usage', terminal: 'Terminal', files: 'Files', draft: 'New chat', draft_worktree: 'New worktree', claude_code: 'Activity', requests: 'Requests', tasks: 'Tasks', worktrees: 'Worktrees' };
@@ -192,13 +195,14 @@ function toolbarPick(full: AppState) {
   const ws = view.kind === 'workspace' ? findWorkspace(full.projects, view.id) : undefined;
   const agent = ws ? isAgentWorktree(ws) : false;
   const act = ws && !agent ? activityOf(full.log, `ws:${ws.id}`) : undefined;
+  const several = ws?.kind === 'chat' ? severalWorktreesOf(full.projects, ws) : [];
   return {
     view,
     ws,
     sub: ws && agent ? agentOfWorktree(full.claudeCode.sessions, ws) : undefined,
     made: ws && !agent ? { st: stateOf(full, ws, 0), tools: toolbarActions(full, ws), live: Boolean(act?.running || act?.awaiting) } : undefined,
     // A chat's worktrees: each with its own branch, pull request and merge.
-    worktrees: ws?.kind === 'chat' ? chatWorktreesOf(full.projects, ws).map((w) => ({ ws: w, project: full.projects.find((p) => p.id === w.projectId)?.name ?? '', branch: toolbarActions(full, w).branch })) : [],
+    worktrees: ws?.kind === 'chat' ? chatWorktreesOf(full.projects, ws).map((w) => ({ ws: w, project: full.projects.find((p) => p.id === w.projectId)?.name ?? '', name: several.find((x) => x.ws.id === w.id)?.name, branch: toolbarActions(full, w).branch })) : [],
     projects: full.projects,
     prs: full.prs,
     plans: full.plans,
@@ -228,6 +232,8 @@ export function Toolbar() {
   const state = useApp(toolbarPick, sameToolbar);
   // Drawn again when a preference it reads changes (the Chat · Terminal · Both switch follows Settings › Terminal).
   const termView = usePrefs().termView;
+  usePanelRuntime((r) => r.picked);
+  const shownId = useApp(filesWsOf);
   const view = state.view;
   // Continue On ▸ another computer of yours (BLG-808).
   const continueItem = useContinueOn(view.kind === 'workspace' ? state.ws : undefined);
@@ -283,6 +289,9 @@ export function Toolbar() {
       if (isPlanAction(a.action)) return runPlanAction(client.store.getState(), ws.id, a.action, actions.run);
       actions.run({ type: 'ws', id: ws.id, action: a.action });
     };
+    // A chat's several worktrees, when they don't all fit: the one its Changes and Files show, instead of cutting the last ones off.
+    const allFit = CHAT_TITLE_MIN + NAV_W + RIGHT_FIXED + switchW + 34 + state.worktrees.reduce((sum, w) => sum + (w.name ?? w.project).length * 6 + WORKTREE_W, 0) <= width;
+    const worktrees = allFit || state.worktrees.length < 2 ? state.worktrees : state.worktrees.filter((w) => w.ws.id === shownId);
     const pr = state.prs[ws.id];
     // Where the branch stands (Merged, Conflicts, its PR) is said once, by the branch pill beside the
     // name: the subtitle keeps to what Claude is doing, or what needs you.
@@ -338,13 +347,24 @@ export function Toolbar() {
             <PeopleHere wsId={ws.id} />
             {plainBranch ? <BranchControl wsId={ws.id} branch={plainBranch} fold={fold} deployFailed={deployFailed} deployLive={deploy ? deployLive(deploy) : false} {...(ws.afterDeploy ? { afterDeploy: ws.afterDeploy.then } : {})} /> : null}
             {/* A chat's worktrees: each its project's name and its branch control (pull request, merge, archive). */}
-            {state.worktrees.map((w) =>
-              w.branch ? (
+            {worktrees.map((w) =>
+              w.branch || w.name ? (
                 <span key={w.ws.id} className={s.worktreeOfChat} data-worktree={w.ws.id} title={`${w.project}: worktree ${w.ws.name} (${w.ws.branch ?? w.ws.base ?? ''})`}>
-                  <span className={s.worktreeProject}>{w.project}</span>
+                  {/* Several: its name shows its changes and files in the panel. */}
+                  {w.name ? (
+                    <button type="button" className={cx(s.worktreeProject, s.worktreePick)} aria-label={`Show the changes in ${w.name}`} onClick={() => showWorktree(client.store.getState(), w.ws.id, 'changes')}>
+                      {w.name}
+                    </button>
+                  ) : (
+                    <span className={s.worktreeProject}>{w.project}</span>
+                  )}
                   {/* Several: the pill folds to its icon, so the chat's title keeps its room. */}
-                  <BranchPill wsId={w.ws.id} branch={w.branch} fold={state.worktrees.length > 1 ? 'all' : 'none'} />
-                  <BranchControl wsId={w.ws.id} branch={w.branch} fold="all" />
+                  {w.branch ? (
+                    <>
+                      <BranchPill wsId={w.ws.id} branch={w.branch} fold={w.name ? 'all' : 'none'} />
+                      <BranchControl wsId={w.ws.id} branch={w.branch} fold="all" />
+                    </>
+                  ) : null}
                 </span>
               ) : null,
             )}

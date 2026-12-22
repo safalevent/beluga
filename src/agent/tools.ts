@@ -7,7 +7,9 @@ import { createFactoryAdminToolDefs } from './factory-admin-tools.js';
 import { createFactoryToolDefs } from './factory-tools.js';
 import { createGatewayToolDefs } from './gateway-tools.js';
 import { continueOnToolDef, runThereToolDef } from './continue-on-tools.js';
+import { runOnPlaceToolDef } from './run-on-place-tools.js';
 import { createRunSettingsToolDefs } from './run-settings-tools.js';
+import { userComputerToolDef } from './user-computer-tool.js';
 
 type ToolResult = { content: Array<{ type: 'text'; text: string }>; isError?: boolean };
 
@@ -139,7 +141,7 @@ export function workInProjectToolDef(work: (task: string, where?: { readonly pro
     'work_in_project',
     'Get a new worktree of a project for this chat, before you change any file of that project. Beluga makes it (its own branch, from the latest origin). This chat keeps its conversation; the first worktree becomes your working folder, later ones are extra folders you may change. Call it again for a second worktree (another project, or a separate change). ' +
       'Set `project` when you are certain which project: the request names it, tags it with @, or the conversation is plainly about it; then the user is not asked. When the work clearly fits no project, set `new_project: true`: Beluga makes and sets up a new project by itself (name, git, README, .gitignore), with no question. Leave both out only when it is truly unclear (between projects, or between a project and a new one): Beluga asks the user. ' +
-      'After this call, end your turn with one short line: you go on there in your next turn.',
+      'Beluga ends your turn after this call and starts the next one there: do the work then. Two worktrees for one request: make both calls side by side, or the second in your next turn.',
     {
       task: z.string().min(1).max(8000).describe('The change to make, as a complete instruction (it starts the work in the worktree)'),
       project: z.string().min(1).max(200).optional().describe('The project to work in (its name). Leave it out when you are not sure.'),
@@ -186,5 +188,6 @@ export function setCheckinMessageToolDef(set: (text: string) => string) {
 
 /** The Beluga tools for one run: the room's, plus work_in_project in a chat, plus set_project_setup in a worktree, plus end_dialogue in a dialogue's turn. */
 export function createRoomTools(bridge: RoomBridge, move?: (task: string, where?: { readonly project?: string; readonly newProject?: boolean }) => Promise<string>, setup?: SetupTools, dialogue?: DialogueTurnTools, yourRun = false) {
-  return toolSuite({ name: 'beluga', version: '0.1.0', tools: [...createRoomToolDefs(bridge), ...createGatewayToolDefs(bridge), ...createFactoryToolDefs(bridge), ...(bridge.factoryAdmin?.admins().length ? createFactoryAdminToolDefs(bridge) : []), ...(bridge.places ? [continueOnToolDef(bridge.places)] : []), ...(bridge.places?.runThere ? [runThereToolDef(bridge.places)] : []), ...(bridge.settings ? createRunSettingsToolDefs(bridge.settings, () => ({ yourRun, ...(bridge.factoryTurn?.() ? { factory: bridge.factoryTurn()! } : {}) })) : []), ...(move ? [workInProjectToolDef(move)] : []), ...(setup ? [setProjectSetupToolDef(setup)] : []), ...(setup?.status ? [setupStatusToolDef((w) => setup.status!(w))] : []), ...(setup?.checkinMessage ? [setCheckinMessageToolDef((t) => setup.checkinMessage!(t))] : []), ...(dialogue ? [endDialogueToolDef(dialogue)] : [])] });
+  const userComputer = bridge.userComputer?.();
+  return toolSuite({ name: 'beluga', version: '0.1.0', tools: [...createRoomToolDefs(bridge), ...createGatewayToolDefs(bridge), ...createFactoryToolDefs(bridge), ...(bridge.factoryAdmin?.admins().length ? createFactoryAdminToolDefs(bridge) : []), ...(bridge.places ? [continueOnToolDef(bridge.places)] : []), ...(bridge.places?.runThere ? [runThereToolDef(bridge.places)] : []), ...(bridge.places?.runOnPlace ? [runOnPlaceToolDef(bridge.places)] : []), ...(bridge.settings ? createRunSettingsToolDefs(bridge.settings, () => ({ yourRun, ...(bridge.factoryTurn?.() ? { factory: bridge.factoryTurn()! } : {}) })) : []), ...(userComputer ? [userComputerToolDef(userComputer)] : []), ...(move ? [workInProjectToolDef(move)] : []), ...(setup ? [setProjectSetupToolDef(setup)] : []), ...(setup?.status ? [setupStatusToolDef((w) => setup.status!(w))] : []), ...(setup?.checkinMessage ? [setCheckinMessageToolDef((t) => setup.checkinMessage!(t))] : []), ...(dialogue ? [endDialogueToolDef(dialogue)] : [])] });
 }

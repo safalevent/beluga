@@ -7,7 +7,7 @@ import type { ChatTools } from './types.js';
  * Other chats as tools (server `beluga_chats`): a run finds a chat and reads it a page at a time,
  * with no copy of its transcript in the prompt, or sends it a message; and it settles its own chat when
  * you ask. Only your own runs have them, and some of those only read (ChatTools.readsOnly; core/agent-host.ts).
- * A run you asked for also merges a worktree and turns Full Autopilot on or off (core/chat-links/self-control.ts).
+ * A run you asked for also merges a worktree, turns Full Autopilot on or off, and archives, restores and deletes your chats (core/chat-links/self-control.ts).
  * core/chat-links/access.ts decides each read and send, and guard.ts limits sends.
  */
 
@@ -99,7 +99,38 @@ export function createChatTools(chats: ChatTools, opts: { readonly readOnly?: bo
   return reads ? { ...suite, ...(opts.readOnly ? { alwaysLoad: true } : {}), tools: suite.tools.filter((t) => READS.has(t.name)) } : suite;
 }
 
-/** What your own runs do that a person does in the app (ChatTools.merge, ChatTools.autopilot): only when the run has them. */
+const PUT_AWAY_REF = z.string().min(1).max(400).describe('The chat or worktree: a ref or link from list_chats, or a worktree id or name');
+const STOP = z.boolean().optional().describe('true: also when an agent still works there. It stops. Only when the user wants that');
+
+/** Archive, restore and delete any chat of yours (core/chat-links/put-away.ts): only when the run has them. */
+function putAwayTools({ archive, restore, remove }: ChatTools) {
+  if (!archive || !restore || !remove) return [];
+  return [
+    tool(
+      'archive_chat',
+      'Archive any chat or worktree of the user on this computer, as the app\'s Archive does, with the threads under it. It does not matter what started it: the board, a plan, a thread or the user. Its branch, chat and uncommitted work are kept, and restore_chat brings it back. Never remove a worktree folder by hand, and do not ask the user to. It cannot archive the chat that you are in. Use it when the user asks, or when your own work there is done and merged.',
+      { ref: PUT_AWAY_REF, stop: STOP },
+      (a) => guarded(() => archive(a.ref, { ...(a.stop ? { stop: true } : {}) })),
+      { annotations: CHANGES_OWN_CHAT },
+    ),
+    tool(
+      'restore_chat',
+      'Bring an archived chat or worktree of the user back, as the app\'s Restore does, with the threads that were archived with it.',
+      { ref: PUT_AWAY_REF },
+      (a) => guarded(() => restore(a.ref)),
+      { annotations: CHANGES_OWN_CHAT },
+    ),
+    tool(
+      'delete_chat',
+      'Delete any chat or worktree of the user on this computer for good, as the app\'s Delete does: its chat, folder and branch go, with the threads under it. Only when the user asks for a delete: to clean up, use archive_chat. Work that a delete would lose (uncommitted files, commits on no remote) refuses it.',
+      { ref: PUT_AWAY_REF, stop: STOP, discard: z.boolean().optional().describe('true: delete also when that loses work. Only when the user said so') },
+      (a) => guarded(() => remove(a.ref, { ...(a.stop ? { stop: true } : {}), ...(a.discard ? { discard: true } : {}) })),
+      { annotations: CHANGES_OWN_CHAT },
+    ),
+  ];
+}
+
+/** What your own runs do that a person does in the app: only when the run has them. */
 function selfControlTools(chats: ChatTools) {
   const { merge, autopilot } = chats;
   return [
@@ -131,5 +162,6 @@ function selfControlTools(chats: ChatTools) {
           ),
         ]
       : []),
+    ...putAwayTools(chats),
   ];
 }

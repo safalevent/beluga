@@ -22,7 +22,7 @@ import s from './plan-ask.module.css';
  * images pasted or dropped in as in any message box. A parent chat asks for its thread's question
  * with it too (threads/ThreadAsks.tsx): `lead` says whose it is, above the question.
  */
-export function PlanAsk({ q, lead, className = s.card }: { q: PendingQuestion; lead?: ReactNode; className?: string }) {
+export function PlanAsk({ q, lead, button, className = s.card }: { q: PendingQuestion; lead?: ReactNode; button?: ReactNode; className?: string }) {
   const actions = useActions();
   const { client, ui } = useBeluga();
   const api = useApi();
@@ -87,6 +87,7 @@ export function PlanAsk({ q, lead, className = s.card }: { q: PendingQuestion; l
         <Icon name={decision ? 'hand' : 'claude'} size={13} className={a.claude} />
         <span className={a.title}>{current.header || (decision ? 'Your call' : 'Your agent asks')}</span>
         <QuestionHeadActions q={q} at={at} />
+        {button}
       </div>
       <div className={cx(a.question, s.question, 'selectable')}>
         <Markdown text={current.question} />

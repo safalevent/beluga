@@ -29,10 +29,10 @@ export const canShowFile = (f: Pick<Change, 'state'>): boolean => f.state !== 'd
 /** The name of the "as itself" look: formatted Markdown is a preview, anything else the file. */
 export const fileLookLabel = (path: string): string => (hasRenderedLook(path) ? 'Preview' : 'File');
 
-/** Where a changed file is, for the workspace (or the one shared with you) on screen. */
-export function changeLocation(state: Pick<AppState, 'view' | 'selfId' | 'shared'>, path: string): Location | undefined {
+/** Where a changed file is, for the workspace (or the one shared with you) on screen. `wsId`: whose changes they are, when a chat's worktree. */
+export function changeLocation(state: Pick<AppState, 'view' | 'selfId' | 'shared'>, path: string, wsId?: string): Location | undefined {
   const view = state.view;
-  if (view.kind === 'workspace') return { owner: state.selfId, share: shareNameOf(view.id), path };
+  if (view.kind === 'workspace') return { owner: state.selfId, share: shareNameOf(wsId ?? view.id), path };
   if (view.kind === 'shared') {
     const w = state.shared.find((x) => x.id === view.id && x.owner === view.owner);
     return w ? { owner: w.owner, share: w.share, path } : undefined;
@@ -41,11 +41,11 @@ export function changeLocation(state: Pick<AppState, 'view' | 'selfId' | 'shared
 }
 
 /** Where a changed file is, kept the same object while nothing about it changes. */
-export function useChangeLocation(path: string | undefined): Location | undefined {
+export function useChangeLocation(path: string | undefined, wsId?: string): Location | undefined {
   const view = useApp((st) => st.view);
   const selfId = useApp((st) => st.selfId);
   const shared = useApp((st) => st.shared);
-  return useMemo(() => (path ? changeLocation({ view, selfId, shared }, path) : undefined), [view, selfId, shared, path]);
+  return useMemo(() => (path ? changeLocation({ view, selfId, shared }, path, wsId) : undefined), [view, selfId, shared, path, wsId]);
 }
 
 interface Text {

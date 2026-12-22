@@ -12,6 +12,10 @@ export const machinesOf = (session: object): Machines | undefined => all.get(ses
 /** The daemon's door for screens (daemon/server.ts): where an app driving this computer is adopted. */
 export interface ScreenDoor {
   adoptMachine(socket: import('../net/transport.js').MessageSocket, hello: string, device?: import('../shared/asked-by.js').AskedBy): void;
+  /** A factory's member's apps linked now that send .env files, the one used last first. */
+  envApps(peer: string): readonly string[];
+  /** Ask one of them about a worktree's .env files; `wait`: how the ask to its person went. */
+  askEnvApp(client: string, workspaceId: string, wait: boolean, timeoutMs: number): Promise<unknown>;
 }
 const doors = new WeakMap<object, ScreenDoor>();
 export const attachScreenDoor = (session: object, door: ScreenDoor): void => void doors.set(session, door);

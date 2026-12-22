@@ -3,10 +3,10 @@ import { continueHere } from '@beluga/machines/continue-there.js';
 import type { WorktreeCheck } from '@beluga/core/worktree-move.js';
 import { type FactoryView, type PickUp, pickUpNeedId } from '@beluga/shared/factory.js';
 import { Button } from '../../components/ui.js';
-import { useActions } from '../../lib/actions.js';
-import { toast, useBeluga } from '../../lib/beluga.js';
+import { toast, useBeluga, useMachine } from '../../lib/beluga.js';
 import { thisComputer, upFirst } from '../../lib/os-words.js';
 import { seenAgo } from '../../machines/model.js';
+import { landing } from '../../machines/move-targets.js';
 import c from '../../machines/machines.module.css';
 
 /**
@@ -38,7 +38,7 @@ const bringing = (n: number): string => `bringing the branch, ${n ? `${n} change
 
 export function PickUpStrip({ factory, pickUp }: { readonly factory: FactoryView; readonly pickUp: PickUp }) {
   const { client, home } = useBeluga();
-  const actions = useActions();
+  const machine = useMachine();
   const [moving, setMoving] = useState<string | undefined>();
   const here = upFirst(thisComputer());
   const id = pickUp.item.id;
@@ -46,16 +46,17 @@ export function PickUpStrip({ factory, pickUp }: { readonly factory: FactoryView
   const notNow = (): void => void home.call('needs.dismiss', pickUpNeedId(factory.id, pickUp)).catch(() => undefined);
   const go = async (): Promise<void> => {
     setMoving(pickUp.running ? 'waiting for this turn to end' : 'getting ready');
+    const land = landing(home, { client: home }, { id, ...(machine ? { machine } : {}) });
     try {
       // The factory's own daemon is this pane's client: the move goes from it to this computer.
       const check = (await client.call('workspaces.moveCheck', id)) as WorktreeCheck;
       const sub = check.chat ? 'bringing the conversation' : bringing(changedCount(check.dirty));
       setMoving(sub);
       // The same pull as the card's Continue Here and Slack's Move to my computer (BLG-1616).
-      const made = await continueHere({ local: home, remote: client, workspaceId: id, thereName: factory.name, hereName: here });
+      await continueHere({ local: home, remote: client, workspaceId: id, thereName: factory.name, hereName: here, onLanded: land.onLanded });
       toast(home, `${pickUp.title} continues on ${here}, with its branch, changes and conversation`, 'success');
-      actions.run({ type: 'view', view: { kind: 'workspace', id: made, tab: 'chat' } });
     } catch (err) {
+      land.back();
       setMoving(undefined);
       toast(home, `Couldn’t bring ${pickUp.title} here: ${err instanceof Error ? err.message : String(err)}. It stays on ${factory.name} as it was.`, 'error');
     }

@@ -2,6 +2,7 @@ import type { FsEntry } from '../../../../src/protocol.js';
 import { chatMentionsIn } from '../../../../src/shared/chat-ref.js';
 import { friendMention } from '../../../../src/ui/suggest.js';
 import type { AgentMark } from '../../../../src/shared/agent-marks.js';
+import type { PlaceTag, TaggedPlace } from '../../../../src/shared/place-mentions.js';
 import { type TaskMention, taskByKey } from '../../../../src/shared/task-refs.js';
 
 /**
@@ -11,7 +12,7 @@ import { type TaskMention, taskByKey } from '../../../../src/shared/task-refs.js
  */
 
 /** 'image' only marks "[image N]" in the message box (an image waiting to be sent), 'worktree' a pasted "worktree:wt-…" (BLG-878), 'key' a `$NAME` this chat keeps (BLG-965), 'command' a / command or skill picked at the start (BLG-1187), 'time' the words that say when a schedule sends. */
-export type MentionKind = 'friend' | 'claude' | 'project' | 'workspace' | 'folder' | 'file' | 'task' | 'chat' | 'image' | 'worktree' | 'key' | 'command' | 'time';
+export type MentionKind = 'friend' | 'claude' | 'project' | 'workspace' | 'folder' | 'file' | 'task' | 'chat' | 'image' | 'worktree' | 'key' | 'command' | 'time' | 'place';
 
 export interface MentionRef {
   readonly kind: MentionKind;
@@ -23,6 +24,8 @@ export interface MentionRef {
   readonly path?: string;
   /** An agent named by its own tag ("@codex", "@bob:codex", BLG-520): its mark, drawn for its icon. */
   readonly mark?: AgentMark;
+  /** A factory or a computer ("@lucebox"): what its mark is drawn from. */
+  readonly place?: Pick<TaggedPlace, 'id' | 'kind' | 'platform' | 'factoryId'>;
 }
 
 /** What mentions can name here. */
@@ -39,6 +42,14 @@ export interface MentionWorld {
   readonly tasks?: readonly TaskMention[];
   /** Each agent the group chat can name by its tag ("@codex", "@bob:codex"), with its mark. */
   readonly agents?: ReadonlyArray<{ readonly tag: string; readonly mark: AgentMark }>;
+  /** The factories you're in and your computers ("@lucebox"), in your own words only. */
+  readonly places?: readonly PlaceTag[];
+}
+
+/** The projects "@" offers: the ones where the chat runs, and in a factory's chat this computer's too (Beluga gets one ready there when you mention it). */
+export function taggableProjects<P extends { readonly name: string; readonly root: string }>(there: readonly P[], home: readonly P[]): P[] {
+  const has = new Set(there.map((p) => lower(p.name)));
+  return [...there, ...home.filter((p) => !has.has(lower(p.name)))].filter((p) => p.root);
 }
 
 /** "@" then a name or a path; it ends at a space (trailing punctuation isn't part of it). */
@@ -80,6 +91,8 @@ export function resolveMention(token: string, world: MentionWorld): MentionRef |
   if (ws) return { kind: 'workspace', label: token, id: ws.id };
   const project = world.projects.find((p) => lower(p.name) === t);
   if (project) return { kind: 'project', label: project.name, id: project.id };
+  const at = world.places?.find((p) => lower(p.tag) === t)?.place;
+  if (at) return { kind: 'place', label: at.name, id: at.id, place: { id: at.id, kind: at.kind, platform: at.platform, ...(at.factoryId ? { factoryId: at.factoryId } : {}) } };
   const task = world.tasks ? taskByKey(token, world.tasks) : undefined;
   if (task) return { kind: 'task', label: task.key, id: task.key };
   return pathRef(token, world);

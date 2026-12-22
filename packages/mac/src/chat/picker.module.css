@@ -11,6 +11,10 @@
   font-weight: 500;
   white-space: nowrap;
 }
+/* Its words give way (ModelPicker marks it only when it has some); its icons never spill over the next chip. */
+.chip[data-shrink] {
+  min-width: 66px;
+}
 .chip svg {
   flex: none;
 }
@@ -27,6 +31,9 @@
 @container composer (max-width: 360px) {
   .chipText {
     display: none;
+  }
+  .chip[data-shrink] {
+    min-width: 0;
   }
 }
 .chip:hover,

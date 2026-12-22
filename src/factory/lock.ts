@@ -6,7 +6,7 @@ import type { FactoryLock } from '../shared/factory.js';
 
 /**
  * The device lock (BLG-1581): one small policy file that says how this factory may be reached.
- * Only the device's administrator writes it (`sudo beluga factory lock` at its console,
+ * Only the device's administrator writes it (`sudo beluga factory lock` in a terminal there,
  * src/cli/factory-lock.ts). Beluga only reads it: there is no API method, admin action or agent
  * tool for it. Whoever holds the device's administrator password is the root of this lock.
  *
@@ -61,6 +61,8 @@ export function lockDir(platform: LockPlatform | NodeJS.Platform, env: NodeJS.Pr
   return '/etc/beluga';
 }
 export const LOCK_FILE_NAME = 'factory-lock.json';
+/** The port a locked factory's tailnet door listens on, on the Tailscale address only. */
+export const TAILNET_PORT = 7643;
 export const lockFile = (platform: LockPlatform | NodeJS.Platform, env: NodeJS.ProcessEnv = process.env): string =>
   (platform === 'win32' ? path.win32 : path.posix).join(lockDir(platform, env), LOCK_FILE_NAME);
 
@@ -122,7 +124,7 @@ export function hostLockPlace(platform: NodeJS.Platform = process.platform, env:
 /** The note of the last lock obeyed, in the factory's own folder (agents' tool gates refuse it already). */
 const Obeyed = z.object({ v: z.literal(1), policy: LockPolicy, at: z.number().int().nonnegative() }).strict();
 
-export const UNLOCK_LINE = 'Only the device’s administrator can remove it: `sudo beluga factory unlock` at the device itself.';
+export const UNLOCK_LINE = 'Only the device’s administrator can remove it: `sudo beluga factory unlock` in a terminal on the device (ssh works).';
 
 export interface LockWatchOptions {
   readonly place: LockPlace;
@@ -280,19 +282,22 @@ export function inLockDir(p: string, platform: NodeJS.Platform = process.platfor
 
 // ---------------------------------------------------------------- the agent side
 
-export const LOCK_WRITE_REFUSED = 'Beluga blocked this: that is the factory’s lock, which only the device’s administrator changes, at the device. Reading it is fine.';
+export const LOCK_WRITE_REFUSED = 'Beluga blocked this: that is the factory’s lock, which only the device’s administrator changes, with sudo in their own terminal. Reading it is fine.';
 const WRITE_TOOLS: Readonly<Record<string, string>> = { Write: 'file_path', Edit: 'file_path', MultiEdit: 'file_path', NotebookEdit: 'notebook_path' };
 const SHELLS = new Set(['Bash', 'PowerShell']);
+/** Running the command that changes the lock (`status` and `check` only read), however beluga is named or elevated. */
+const CHANGES_LOCK = /(?:^|[;&|(\n]|\b(?:sudo|doas|pkexec|exec|env)\b[^;&|\n]*?)\s*["']?[^\s"';&|]*beluga[^\s;&|]*["')]*\s+factory\s+(?:unlock\b|lock\b(?!\s+(?:status|check)\b))/;
 /** A command that could change files: redirections and the usual writers. */
 const WRITES = /(^|[^<2&])>|\b(?:tee|rm|rmdir|mv|cp|ln|chmod|chown|chgrp|chattr|setfacl|icacls|takeown|touch|mkdir|truncate|dd|install|rsync|sed\s+-[a-z]*i|perl\s+-[a-z]*i|sudo|doas|pkexec|su|beluga\s+factory\s+(?:lock|unlock)|Set-Content|Add-Content|Out-File|Remove-Item|Move-Item|Copy-Item|New-Item|Set-Acl)\b/i;
 
 /**
- * Whether an agent's tool call would change the lock's folder (refused for everyone, whoever
+ * Whether an agent's tool call would change the lock's folder, or run the command that does (refused for everyone, whoever
  * approves, even where the file system would allow it). Reads go through.
  */
 export function lockWriteVeto(toolName: string, input: Record<string, unknown>, cwd: string, platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env): string | undefined {
   if (SHELLS.has(toolName)) {
     const command = typeof input.command === 'string' ? input.command : '';
+    if (CHANGES_LOCK.test(command)) return LOCK_WRITE_REFUSED;
     const dir = lockDir(platform, env);
     const names = [dir, dir.replace(/ /g, '\\ '), LOCK_FILE_NAME].some((n) => command.toLowerCase().includes(n.toLowerCase()));
     return names && WRITES.test(command) ? LOCK_WRITE_REFUSED : undefined;

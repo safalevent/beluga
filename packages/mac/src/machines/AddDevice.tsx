@@ -10,6 +10,7 @@ import { everyWhileShown } from '../lib/window-active.js';
 import { addingHere } from './adding-here.js';
 import { ShowCode } from './AddDeviceCode.js';
 import { AddOverSsh } from './AddDeviceSsh.js';
+import { kindOfCode } from '@beluga/shared/codes.js';
 import { JoinFactory } from '../factory/join/JoinFactory.js';
 import { SetUpFactory } from '../factory/join/SetUpFactory.js';
 import s from '../dialogs/settings.module.css';
@@ -31,7 +32,7 @@ export type AddStage =
   | { readonly at: 'ssh' }
   | { readonly at: 'server' }
   /** A factory (BLG-1527): join one with its link or code, or set one up. */
-  | { readonly at: 'factory-join' }
+  | { readonly at: 'factory-join'; readonly accept?: string }
   | { readonly at: 'factory-setup' }
   /** Found nearby: pick the pictures it shows out of three sets. */
   | { readonly at: 'pick'; readonly offer: ComputerOffer }
@@ -71,7 +72,7 @@ export function AddDevice({ onAdded, onClose }: { readonly onAdded: (name: strin
     case 'server':
       return <ServerHelp onBack={() => setStage({ at: 'guide' })} />;
     case 'factory-join':
-      return <JoinFactory onDone={onClose} onBack={() => setStage({ at: 'guide' })} />;
+      return <JoinFactory {...(stage.accept ? { accept: stage.accept } : {})} onDone={onClose} onBack={() => setStage({ at: 'guide' })} />;
     case 'factory-setup':
       return <SetUpFactory onBack={() => setStage({ at: 'guide' })} />;
     case 'finishing':
@@ -164,9 +165,17 @@ function Guide({ said, onClose, onStage, onProblem }: { readonly said?: string; 
       },
     );
   };
+  // A factory's invite pasted here is for Join a Factory (BLG-1652): it opens there, filled in.
+  const kind = kindOfCode(typed).kind;
+  const toFactory = (): void => onStage({ at: 'factory-join', accept: typed.trim() });
   const typedCode = (): void => {
     const what = typed.trim();
+    if (kind === 'factory') return toFactory();
     if (what) add('code', what, 'code');
+  };
+  const change = (value: string): void => {
+    if (kindOfCode(value).kind === 'factory') return onStage({ at: 'factory-join', accept: value.trim() });
+    setTyped(value);
   };
   const enter = (e: KeyboardEvent<HTMLInputElement>): void => {
     if (e.key === 'Enter') typedCode();
@@ -216,11 +225,19 @@ function Guide({ said, onClose, onStage, onProblem }: { readonly said?: string; 
         <div className={c.kind}>Looking for your other devices on this network…</div>
       )}
       <div className={c.addRow}>
-        <input className={`${s.text} ${c.codeInput}`} aria-label="The code your other device shows" placeholder="K7QM-4XPA-R2TD" value={typed} disabled={busy !== undefined} onChange={(e) => setTyped(e.target.value)} onKeyDown={enter} />
+        <input className={`${s.text} ${c.codeInput}`} aria-label="The code your other device shows" placeholder="K7QM-4XPA-R2TD" value={typed} disabled={busy !== undefined} onChange={(e) => change(e.target.value)} onKeyDown={enter} />
         <Button variant="primary" disabled={busy !== undefined || !typed.trim()} onClick={typedCode}>
           {busy === 'code' ? 'Looking…' : 'Add'}
         </Button>
       </div>
+      {kind === 'either' ? (
+        <div className={c.kind}>
+          A factory’s invite code?{' '}
+          <button type="button" className={c.textLink} onClick={toFactory}>
+            Join a Factory With It
+          </button>
+        </div>
+      ) : null}
       {said ? (
         <div className={c.joinHint} role="alert">
           {said}

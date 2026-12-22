@@ -2,7 +2,7 @@ import { expect, test, type Page } from './fixtures.js';
 
 /**
  * The model selector picks the account on a factory (BLG-1589), against the demo's factory scene:
- * Claude's models under Mine and build-box's, Codex greyed with why and Sign In…, the local models
+ * Claude's models under Mine and build-box's, Codex greyed with why and Accounts…, the local models
  * under On build-box; a pick sets model and account in one go, the chip shows a small account mark,
  * and no Runs With chip exists.
  */
@@ -42,7 +42,7 @@ test('on a factory, the model selector lists models by account, light and dark',
     await page.screenshot({ path: shot(`01-claude-accounts-${scheme}`) });
     await page.getByRole('tab', { name: 'Codex' }).click();
     await expect(page.locator('[data-account="mine:codex"][data-account-off]')).toContainText('Not signed in on build-box');
-    await expect(page.locator('[data-account="mine:codex"]').getByRole('button', { name: 'Sign In…' })).toBeVisible();
+    await expect(page.locator('[data-account="mine:codex"]').getByRole('button', { name: 'Accounts…' })).toBeVisible();
     await page.screenshot({ path: shot(`02-codex-greyed-${scheme}`) });
     await page.getByRole('tab', { name: 'On build-box' }).click();
     await expect(page.locator('[data-factory-local]')).toContainText('qwen3-coder:30b');
@@ -50,11 +50,12 @@ test('on a factory, the model selector lists models by account, light and dark',
     await page.keyboard.press('Escape');
   }
 
-  // A pick under build-box's account sets both: the chip carries the factory's mark.
+  // A pick under build-box's account sets both: the chip carries the factory's mark and names the account (BLG-1647).
   await chip.click();
   await page.locator('[data-account="factory:runner-claude"]').getByRole('radio').first().click();
   await page.keyboard.press('Escape');
   await expect(page.locator('[data-account-mark="factory"]').first()).toBeVisible();
+  await expect(page.locator('[data-account-mark="factory"]').first()).toContainText('build-box’s · o•••@example.com');
   // A local model: the chip says it.
   await chip.click();
   await page.getByRole('tab', { name: 'On build-box' }).click();

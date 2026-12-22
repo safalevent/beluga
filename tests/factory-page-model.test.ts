@@ -20,7 +20,9 @@ describe('the factory page (BLG-1528)', () => {
   it('says what work runs with, and which limits preset is on', () => {
     expect(runsWithWords(view.queue[0]!.runsWith, view.runners, 'Theo’s', 'build-box')).toBe('build-box’s Claude Max');
     expect(runsWithWords(view.queue[3]!.runsWith, view.runners, 'Mia’s', 'build-box')).toBe('Mia’s own Codex');
-    expect(presetOf(view.limits)).toBe('balanced');
+    expect(presetOf({ ...view.limits, mode: 'pinned' })).toBe('balanced');
+    // The factory finds the number: the same numbers are no one's pick.
+    expect(presetOf({ ...view.limits, mode: 'auto' })).toBeUndefined();
     expect(presetOf({ running: 5, perMember: 2 })).toBeUndefined();
   });
 

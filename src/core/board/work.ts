@@ -20,6 +20,8 @@ import { agentLabel, agentName } from '../../shared/agent-label.js';
 import { type AgentRef, defaultAgentOf } from '../../protocol.js';
 import { chosenAgent } from '../settings.js';
 import { criteria } from './criteria.js';
+import type { RunsWith } from '../../shared/factory.js';
+import { type TaskPlace, type TaskPlaceDeps, type TaskPlaces, moveTask, needPlace, needRunsWith, startAway } from './task-places.js';
 import { inSet, labelsFor } from './labels.js';
 import { aboutPrompt, alongPrompt, briefPrompt, boardNote, definePrompt, describeIssue, describeList, friendNote, gitHubLine, ownTaskPrompt, reposPrompt } from './prompt.js';
 import { type Actor, type Assignee, BRIEF_SECTIONS, type ExternalActor, type BriefSection, type Issue, STATUS_INFO, blocking, boardName, boardOf, childrenOf, filterIssues, isArchived, isFinished, isOpen, isOwnBoard, isStartable, issueForWorkspace, openBlockers, reposOf, titleFromName, worktreeDoing, worktreeOf } from './model.js';
@@ -75,6 +77,12 @@ export interface BoardWorkDeps {
   readonly startedFrom?: (worktree: string, from: AskedFrom) => string | undefined;
   /** Make a conversation a draft plan's home (Advanced Planning); throws when no plan can be made there. */
   readonly planHere?: (channel: string) => void;
+  /** Your computers and the factories you're in, for a task started or moved there (BLG-1666). */
+  readonly places?: TaskPlaces;
+  /** On a factory: why the member whose message started this conversation's turn may not move the task (its owner or an admin may), or undefined. */
+  readonly refusesMove?: (channel: string, issue: Issue) => string | undefined;
+  /** How long task_move_to waits for a move before it answers that Beluga tells the chat when it's done (tests). */
+  readonly moveGraceMs?: number;
 }
 
 /** How a started task's agent takes its brief: Plan First (plan mode), or Advanced Planning (a draft plan of milestones and tasks). */
@@ -85,6 +93,8 @@ const SWEEP_FIRST_MS = 30_000;
 const SWEEP_MS = 10 * 60_000;
 
 const WS = 'ws:';
+/** A tool call answers with a move that ends this soon; a longer one is told in the chat. */
+const MOVE_GRACE_MS = 15_000;
 
 export class BoardWork {
   readonly board: Board;
@@ -516,7 +526,7 @@ export class BoardWork {
    * with `claude`, your Claude starts on the task there with its brief. → the workspace's id.
    * The worktree runs `opts.agent`, else the task's own agent, else your default (BLG-497).
    */
-  async start(ref: string, opts: { /** Who started it from another screen: an external agent, with its own label. */ readonly by?: Actor; readonly claude?: boolean; readonly base?: string; readonly quiet?: boolean; readonly agent?: AgentRef; /** What your Claude is told instead of working the task through (it implies `claude`), and the line the conversation shows for it. */ readonly prompt?: (issue: Issue, ws: Workspace) => string; readonly shown?: string; /** With `claude`: Plan First or Advanced Planning, set in the worktree before its agent gets the brief. */ readonly mode?: StartMode; /** A Plastic task: its work as pending changes in the main folder (true), or on its own branch (false). Unset: the project's default. */ readonly pending?: boolean; /** Straight to main (true) or its own branch (false): where its work goes each time its agent finishes. Unset: the project's When done default. */ readonly land?: boolean; /** With `claude`: your own words for its agent, after the brief. */ readonly note?: string; /** The start that set the task preparing (B2-155): it may go on. */ readonly preparing?: boolean; /** The starter prompts the box left on, by id (unset: the project's that are on; BLG-1510). */ readonly starters?: readonly string[] } = {}): Promise<string> {
+  async start(ref: string, opts: { /** Who started it from another screen: an external agent, with its own label. */ readonly by?: Actor; readonly claude?: boolean; readonly base?: string; readonly quiet?: boolean; readonly agent?: AgentRef; /** What your Claude is told instead of working the task through (it implies `claude`), and the line the conversation shows for it. */ readonly prompt?: (issue: Issue, ws: Workspace) => string; readonly shown?: string; /** With `claude`: Plan First or Advanced Planning, set in the worktree before its agent gets the brief. */ readonly mode?: StartMode; /** A Plastic task: its work as pending changes in the main folder (true), or on its own branch (false). Unset: the project's default. */ readonly pending?: boolean; /** Straight to main (true) or its own branch (false): where its work goes each time its agent finishes. Unset: the project's When done default. */ readonly land?: boolean; /** With `claude`: your own words for its agent, after the brief. */ readonly note?: string; /** The start that set the task preparing (B2-155): it may go on. */ readonly preparing?: boolean; /** The starter prompts the box left on, by id (unset: the project's that are on; BLG-1510). */ readonly starters?: readonly string[]; /** Where it runs (BLG-1666): a place's name or id, or `here` (none: here). */ readonly place?: string; /** On a factory: what it runs with (none: your default there). */ readonly runsWith?: RunsWith } = {}): Promise<string> {
     const controller = this.deps.controller;
     if (!controller) throw new Error('Worktrees need a project folder');
     // Claude still writing it: its worktree is named after, and Claude starts with, the real words.
@@ -529,6 +539,9 @@ export class BoardWork {
     const doing = worktreeDoing(issue, (id) => this.workspaces().some((w) => w.id === id && !w.archived));
     const live = doing ? this.workspaces().find((w) => w.id === doing) : undefined;
     if (live) throw new Error(`${issue.key} is already being worked on in ${live.name}: open it there`);
+    if (issue.runsOn) throw new Error(`${issue.key} is already being worked on on ${issue.runsOn.name}: open it there, or Move To here first`);
+    const place = opts.place ? needPlace(this.needPlaces(), opts.place) : 'here';
+    if (place !== 'here') return this.startOn(issue, place, opts);
     // An external start making its worktree (B2-155) holds the task as a worktree would.
     if (issue.starting?.state === 'preparing' && !opts.preparing) throw new Error(`${issue.key} is being started already: its worktree is being made`);
     // The project's task name rule, else `{key} {title}` (on Plastic, `{key}`).
@@ -570,6 +583,86 @@ export class BoardWork {
     if (opts.prompt) this.deps.askClaude(withStarters(opts.prompt(this.board.need(issue.id), ws), starters), `${WS}${ws.id}`, opts.shown);
     else if (opts.claude) this.deps.askClaude(withStarters(withNote(startPrompt(this.board.need(issue.id), along.map((w) => this.repoName(w.projectId) ?? w.name), mode), opts.note), starters), `${WS}${ws.id}`);
     return ws.id;
+  }
+
+  private needPlaces(): TaskPlaces {
+    if (!this.deps.places) throw new Error('Starting a task on another computer or a factory needs the Beluga app');
+    return this.deps.places;
+  }
+
+  private placeDeps(by?: Actor): TaskPlaceDeps {
+    return { board: this.board, places: this.needPlaces(), by: by ?? this.me(), me: this.me(), now: () => Date.now() };
+  }
+
+  /** A task started on another computer or a factory (BLG-1666): its brief, your note and starters go as its first message there. */
+  private async startOn(issue: Issue, place: TaskPlace, opts: { readonly by?: Actor; readonly agent?: AgentRef; readonly note?: string; readonly starters?: readonly string[]; readonly runsWith?: RunsWith }): Promise<string> {
+    const project = this.deps.controller?.manager?.list?.find((p) => p.id === issue.projectId);
+    const rule = namingFor(this.deps.store.getState().prefs, project).taskName?.value;
+    const name = slugify(taskNameText(rule, issue, Boolean(project && onPlastic(project)))).slice(0, 48) || issue.key.toLowerCase();
+    const starters = pickStarters(this.deps.store.getState().prefs.starters, { project: project?.name }, opts.starters);
+    const prompt = withStarters(withNote(startPrompt(issue), opts.note), starters);
+    const agent = opts.agent ?? issue.agent;
+    return startAway(this.placeDeps(opts.by), issue, place, { project: issue.projectId, name, prompt, ...(agent ? { agent } : {}), ...(opts.runsWith ? { runsWith: opts.runsWith } : {}) });
+  }
+
+  /** The task's agent (else your default) running `model`. */
+  private withModel(issue: Issue, model: string): AgentRef {
+    const agent = issue.agent ?? chosenAgent(this.deps.store.getState().prefs);
+    return { ...agent, model };
+  }
+
+  /** task_start on a place (BLG-1666) → what its agent is told. */
+  private async startOnFor(issue: Issue, place: TaskPlace, model: string | undefined, by: Actor): Promise<string> {
+    const worktree = await this.startOn(issue, place, { by, ...(model ? { agent: this.withModel(issue, model) } : {}) });
+    const on = this.board.need(issue.id).runsOn;
+    const runs = on?.model ? ` with ${on.model}` : '';
+    return `Started ${issue.key} on ${place.name}${runs}: its agent is working it from its brief there now, in its worktree ${worktree}. Name the task in your answer: \`task:${issue.key}\`. Its page says where it runs; Move To brings it here.`;
+  }
+
+  /**
+   * Move To (BLG-1666): the task's worktree goes to `place` (a place's name or id, or `here`) and
+   * the task keeps where it runs now. → where it is now, in words.
+   */
+  async moveTo(ref: string, place: string, opts: { readonly by?: Actor; readonly runsWith?: RunsWith } = {}): Promise<string> {
+    const { by } = opts;
+    const issue = this.board.need(ref);
+    if (issue.runsOn?.state === 'moving') throw new Error(`${issue.key} is moving already: wait until it is there`);
+    const to = needPlace(this.needPlaces(), place);
+    const doing = worktreeDoing(issue, (id) => this.workspaces().some((w) => w.id === id && !w.archived));
+    const here = doing && this.workspaces().some((w) => w.id === doing) ? doing : undefined;
+    const link = (id: string): void => {
+      const ws = this.workspaces().find((w) => w.id === id);
+      this.board.linkWorktree(issue.id, id, { ...(ws?.branch ? { branch: ws.branch } : {}), ...(ws?.name ? { name: ws.name } : {}) }, by ?? this.me());
+    };
+    return moveTask(this.placeDeps(by), issue, to, here, link, opts.runsWith);
+  }
+
+  /**
+   * task_move_to: Move To for your own agent. The move waits for the turn at work in that worktree, so
+   * one that takes long (always, for the worktree this conversation is in) goes on after the answer,
+   * and Beluga says in this conversation how it ended.
+   */
+  private async moveToFor(channel: string, issue: Issue, place: string, runsWith: string | undefined, by: Actor): Promise<string> {
+    const refused = this.deps.refusesMove?.(channel, issue);
+    if (refused) throw new Error(refused);
+    const to = needPlace(this.needPlaces(), place);
+    if (runsWith && to === 'here') throw new Error('runs_with is only for a factory. Leave it out to bring the task here.');
+    const picked = runsWith && to !== 'here' ? needRunsWith(this.needPlaces(), to, runsWith) : undefined;
+    const move = this.moveTo(issue.id, to === 'here' ? 'here' : to.id, { by, ...(picked ? { runsWith: picked } : {}) });
+    const own = channel === `${WS}${worktreeOf(issue)}` && !issue.runsOn;
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<undefined>((r) => (timer = setTimeout(() => r(undefined), own ? 0 : (this.deps.moveGraceMs ?? MOVE_GRACE_MS))));
+    const done = await Promise.race([move, late]).finally(() => clearTimeout(timer));
+    if (done !== undefined) return `${done}. Name the task in your answer: \`task:${issue.key}\`.`;
+    const say = (text: string, level: 'info' | 'warn'): void => void this.deps.store.dispatch({ type: 'system', text, channel, level });
+    void move.then(
+      (where) => say(`${where}.`, 'info'),
+      (err: unknown) => say(`Couldn’t move ${issue.key}: ${err instanceof Error ? err.message : String(err)}. Its work stays where it was.`, 'warn'),
+    );
+    const where = to === 'here' ? 'here' : `to ${to.name}`;
+    return own
+      ? `${issue.key} moves ${where} when this turn ends, with this worktree’s branch, changes not committed and conversation. Finish your reply now; the conversation goes on there.`
+      : `${issue.key} is on its way ${where}: a turn at work there ends first. Beluga says in this chat when it is done; don’t wait for it or call this again.`;
   }
 
   /**
@@ -659,7 +752,7 @@ export class BoardWork {
    * all are your Claude's). Nobody is asked anything: the caller sends the brief. → the workspace.
    * `agent`: the agent it runs (a plan's own, BLG-497); none: your default.
    */
-  async startShared(refs: readonly string[], name: string, opts: { readonly base?: string; readonly quiet?: boolean; readonly agent?: AgentRef } = {}): Promise<Workspace> {
+  async startShared(refs: readonly string[], name: string, opts: { readonly base?: string; readonly quiet?: boolean; readonly agent?: AgentRef; /** The id it gets (newWorktreeId). */ readonly id?: string; /** false: linked only, its tasks stay where they are on the board. */ readonly begin?: boolean; /** Tried before under this name: one left half recorded is taken. */ readonly resume?: boolean } = {}): Promise<Workspace> {
     const controller = this.deps.controller;
     if (!controller) throw new Error('Worktrees need a project folder');
     if (!refs.length) throw new Error('No tasks to start');
@@ -673,7 +766,7 @@ export class BoardWork {
     let ws: Workspace | undefined;
     let why: string | undefined;
     try {
-      ws = await controller.newWorktree(first.projectId, slug, { ...(opts.base ? { base: opts.base } : {}), ...(opts.quiet ? { quiet: true } : {}), ...(opts.agent ? { agent: opts.agent } : {}), failed: (w) => (why = w) });
+      ws = await controller.newWorktree(first.projectId, slug, { ...(opts.id ? { id: opts.id } : {}), ...(opts.resume ? { resume: true } : {}), ...(opts.base ? { base: opts.base } : {}), ...(opts.quiet ? { quiet: true } : {}), ...(opts.agent ? { agent: opts.agent } : {}), failed: (w) => (why = w) });
     } finally {
       const at = this.expecting.indexOf(ticket);
       if (at >= 0) this.expecting.splice(at, 1);
@@ -681,9 +774,16 @@ export class BoardWork {
     if (!ws) throw new Error(cantCreate(why));
     this.noteAgentStarted(ws.id);
     for (const issue of issues) this.linkShared(issue.id, ws);
+    if (opts.begin === false) return ws;
     const now = this.board.need(first.id);
     if (now.status === 'backlog' || now.status === 'todo') this.board.update(first.id, { status: 'in_progress' }, this.me());
     return ws;
+  }
+
+  /** An id for a worktree about to be made (startShared's `id`). */
+  newWorktreeId(): string {
+    if (!this.deps.controller) throw new Error('Worktrees need a project folder');
+    return this.deps.controller.manager.newWorktreeId();
   }
 
   /** One more task for a worktree that does several (a milestone's Claude): linked, the others kept. */
@@ -1323,12 +1423,14 @@ export class BoardWork {
         const whose = input.assign ? `, for ${forWhom(issue)}` : '';
         return `Created ${issue.key}: ${issue.title} (${issue.status}${issue.private ? ', private: only the user sees it' : ''}${whose}${issue.due ? `, due ${issue.due}` : ''})${where}${leftOut(boardOf(issue), input.labels)}`;
       },
-      start: async (key) => {
+      start: async (key, o) => {
         // Starting work runs an agent on this Mac: your own runs, and a friend's on their repo's board
         // (BLG-1172: their trust decides, a Trusted friend's start asks you), and an outside agent's.
         if (home && this.deps.store.getState().prefs.friendWorktrees === 'off') onlyHome('starting work here is turned off (Friends may start work here): ask the owner to Start it');
         const issue = pick(key);
-        const wsId = await this.start(issue.id, { claude: true, by: by() });
+        const away = o?.place && o.place.trim().toLowerCase() !== 'here' ? needPlace(this.needPlaces(), o.place) : 'here';
+        if (away !== 'here') return this.startOnFor(issue, away, o?.model, by());
+        const wsId = await this.start(issue.id, { claude: true, by: by(), ...(o?.model ? { agent: this.withModel(issue, o.model) } : {}) });
         const started = this.workspaces().find((w) => w.id === wsId);
         const repos = reposOf(state(), boardOf(issue));
         const inRepo = repos.length > 1 || issue.projectId !== wsProject() ? ` in ${named(issue.projectId)}` : '';
@@ -1385,10 +1487,11 @@ export class BoardWork {
         const next = board.addProof(pick(key).id, proof, by());
         return `Attached “${proof.title}” to ${next.key}`;
       },
-      // Archiving and deleting tasks: your own runs, as the board's menu does. Never a friend's or an external agent's.
+      // Archiving, deleting and moving tasks to another place: your own runs, as the board's menu does. Never a friend's or an external agent's.
       ...(home || external
         ? {}
         : {
+            moveTo: (key: string, place: string, runsWith?: string) => this.moveToFor(channel, pick(key), place, runsWith, by()),
             archive: (key: string) => `${board.archive(pick(key).id, by()).key} is in the Archive`,
             remove: (key: string) => {
               const issue = pick(key);

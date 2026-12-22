@@ -41,6 +41,8 @@ export function createThreadToolDefs(threads: ThreadTools) {
         base: z.string().min(1).max(200).optional().describe('The branch that a new worktree starts from. The default is the base of the project'),
         plan: z.boolean().optional().describe('true: the child plans first. If this chat is in plan mode, its children must also be in plan mode'),
         key: z.string().min(1).max(120).optional().describe('A request key. A second call from this chat with the same key returns the same thread and starts no second run'),
+        place: z.string().min(1).max(200).optional().describe('Where the thread runs: "here" (default), or one of the person\'s computers or factories by name. An unknown or offline place is refused with the list of places'),
+        model: z.string().min(1).max(200).optional().describe('The model the thread runs. On a factory, one of its local models (like Qwen) or a model of an agent signed in there. A model that is not there is refused with the list'),
       },
       (a) => guarded(() => threads.start({ ...a, ...(a.agent ? { agent: a.agent } : {}) })),
       CHANGES_ONLY_CHATS,

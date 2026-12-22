@@ -32,6 +32,8 @@ export interface ChatTriage {
   readonly mergedHere?: true;
   /** A friend's chat: it may be away while they're offline, so a load doesn't take it for deleted. */
   readonly shared?: true;
+  /** You muted its asks (BLG-76): no card above the box and quiet everywhere, until you unmute it. Nothing else ends it. */
+  readonly muted?: { readonly at: number };
 }
 
 export interface TriageFacts {
@@ -63,6 +65,8 @@ export type TriageEvent =
   | { readonly kind: 'agent_text'; readonly at: number }
   | { readonly kind: 'auto_settle'; readonly on: boolean }
   | { readonly kind: 'merged_here' }
+  | { readonly kind: 'mute'; readonly at: number }
+  | { readonly kind: 'unmute' }
   | { readonly kind: 'system' };
 
 export type TriageSource = Pick<DomainState, 'projects' | 'shared' | 'plans' | 'board' | 'sentinel' | 'prefs'>;
@@ -153,6 +157,10 @@ export function applyTriage(record: ChatTriage | undefined, event: TriageEvent):
       return event.on ? without(was, 'autoSettle') : { ...was, autoSettle: false };
     case 'merged_here':
       return { ...was, mergedHere: true };
+    case 'mute':
+      return { ...was, muted: { at: event.at } };
+    case 'unmute':
+      return without(was, 'muted');
     case 'system':
       return was;
   }

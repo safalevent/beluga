@@ -25,7 +25,8 @@ export interface ShellOutcome {
   readonly ms: number;
 }
 
-export type ShellRunner = (command: string, cwd: string, timeoutMs: number) => Promise<ShellOutcome>;
+/** `signal`: ends it early, with everything it started. */
+export type ShellRunner = (command: string, cwd: string, timeoutMs: number, signal?: AbortSignal) => Promise<ShellOutcome>;
 
 /** "42s", "2m05s". */
 const formatDuration = (ms: number): string => {
@@ -95,7 +96,7 @@ export function peerShell(command: string, platform: NodeJS.Platform = process.p
  * Run a command in a non-interactive shell: no input (stdin is closed), output capped (tail
  * kept), the whole process group killed when it runs out of time.
  */
-export const runShell: ShellRunner = (command, cwd, timeoutMs) =>
+export const runShell: ShellRunner = (command, cwd, timeoutMs, signal) =>
   new Promise((resolve) => {
     const started = Date.now();
     const { file: shell, args } = peerShell(command);
@@ -123,8 +124,11 @@ export const runShell: ShellRunner = (command, cwd, timeoutMs) =>
       kill();
     }, timeoutMs);
     timer.unref?.();
+    if (signal?.aborted) kill();
+    signal?.addEventListener('abort', kill, { once: true });
     const finish = (exitCode: number | undefined, extra = ''): void => {
       clearTimeout(timer);
+      signal?.removeEventListener('abort', kill);
       resolve({ ...(exitCode === undefined ? {} : { exitCode }), output: out + extra, truncated, timedOut, ms: Date.now() - started });
     };
     child.on('error', (err) => finish(undefined, `${out ? '\n' : ''}${err.message}`));

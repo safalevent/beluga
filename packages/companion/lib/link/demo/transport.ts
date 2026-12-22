@@ -27,7 +27,7 @@ import { demoRows } from './render-demo';
 import type { ViewQuery } from '../../render';
 import { DEMO_IMAGES } from './images.generated';
 import { DemoShell, demoAttach, demoFind, demoFolder, demoRead } from './worktree';
-import { demoFactoryNeeds, demoPhoneFactory } from './factory';
+import { DEMO_FACTORY_CHAT, DEMO_FACTORY_ID, demoFactoryNeeds, demoPhoneFactory } from './factory';
 import { makeSentinels, runOf, sentinelNeeds, sentinelOf, sentinelPage, sentinelsView } from './sentinel';
 import { dashboardSentinels, dashboardView, widgetsView } from './dashboard';
 import { questionSteps } from '../../../../../src/companion/question-steps';
@@ -64,6 +64,7 @@ export class DemoTransport implements Transport {
   private demoParakeet: number | undefined;
   /** Which line of DEMO_SPOKEN the next phrase spoken to the demo Mac writes down as. */
   private demoSpoken = 0;
+  private joinAsks = 0;
   private readonly frames = new Emitter<[MacFrame]>();
   private readonly phases = new Emitter<[LinkPhase, string?]>();
   private open_ = false;
@@ -451,6 +452,16 @@ export class DemoTransport implements Transport {
       case 'factory.unattended.set':
       case 'factory.takeOver':
         return ok();
+      // ---- Join a Factory on the phone (BLG-1682): an invite that waits for the admin twice, then you're in;
+      // Start Something There opens your chat on build-box.
+      case 'factory.join': {
+        const code = str(0).replace(/[\s-]/g, '').toUpperCase();
+        if (code !== 'BUILDBOX2468' && code !== 'BUILDBOXWAIT') return ok({ ok: false, error: 'That code doesn’t open a factory. Check it with whoever sent it.' });
+        if (code === 'BUILDBOXWAIT' && ++this.joinAsks < 3) return ok({ ok: false, error: 'You asked to join build-box. An admin there lets you in; then join again with the same link.' });
+        return ok({ ok: true, factory: { id: DEMO_FACTORY_ID, name: 'build-box', online: true, models: ['Claude, on build-box’s Claude Max', 'qwen3-coder:30b, a local model'], account: 'Work you start there runs with your own sign-in there (Claude).', ready: true } });
+      }
+      case 'factory.startChat':
+        return ok({ topic: `ws:${DEMO_FACTORY_CHAT}` });
       // ---- what needs you (the calls views.ts puts on the buttons)
       case 'needs.dismiss':
         this.resolve(this.world.needs.find((n) => n.id === str(0)));

@@ -18,6 +18,8 @@ import { WorkspaceManager } from '../src/workspaces/manager.js';
 import { WorkspaceStore } from '../src/workspaces/store.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
 import { waitFor } from './helpers.js';
+import { taskPlacesWith } from '../src/machines/task-places.js';
+import { threadFamilyView } from '../packages/mac/src/threads/threads-model.js';
 import { STEERED_IN } from '../src/shared/claude-notices.js';
 
 const ME = 'me';
@@ -862,3 +864,105 @@ describe('a read-only chat, on the real manager', () => {
     expect(mgr.find(made.id)?.askOnly).toBeFalsy();
   });
 });
+
+describe('thread_start on a place (BLG-1667)', () => {
+  const FACTORY = 'f'.repeat(16) + '-key';
+  const QWEN = { kind: 'local' as const, id: 'r1', endpoint: 'http://127.0.0.1:8080/v1', model: 'qwen3-coder', label: 'Qwen' };
+  const placesWith = (online = true) => {
+    const calls: Array<[string, unknown[]]> = [];
+    // The factory's chat: at work until the test ends its turn.
+    const there = { running: true, end: undefined as undefined | { at: number; status: string; text: string } };
+    const remote = {
+      call: async (method: string, ...args: unknown[]) => {
+        calls.push([method, args]);
+        if (method === 'machines.ready.start') return { id: 'r', state: 'done', projectId: 'app-there' };
+        if (method === 'workspaces.startWorktree') return 'there-1';
+        if (method === 'threads.turn') return { running: there.running, ...(there.end ? { end: there.end } : {}) };
+        if (method === 'host.stopRun') return { stopped: true, returned: [] };
+        throw new Error(method);
+      },
+    };
+    const places = taskPlacesWith({
+      places: () => [{ id: FACTORY.slice(0, 16), kind: 'factory', name: 'lucebox', platform: 'linux', online, factoryId: FACTORY }],
+      factories: () => [{ id: FACTORY, name: 'lucebox', online, you: { signIns: [] }, runners: [QWEN] } as never],
+      link: (_id, work) => work(remote),
+      local: { call: async () => undefined },
+      project: async () => ({ name: 'app', origin: 'git@github.com:me/app.git' }),
+      hereName: () => 'Kay’s Mac',
+      sleep: async () => undefined,
+    });
+    return { places, calls, there };
+  };
+
+  it('starts the thread on the fake factory with its local model, and thread_status lists it there', async () => {
+    const { places, calls } = placesWith();
+    const t = setup({ places });
+    const answer = await t.tools().start({ task: 'Run the slow tests', title: 'Slow tests', place: 'lucebox', model: 'qwen3-coder' });
+    expect(answer).toContain('Started the thread on lucebox with qwen3-coder, in its worktree there-1 there');
+    const [, [project, prompt, opts]] = calls.find(([m]) => m === 'workspaces.startWorktree')!;
+    expect(project).toBe('app-there');
+    expect(prompt).toContain('Run the slow tests');
+    expect(opts).toMatchObject({ name: 'Slow tests', agent: { model: 'qwen3-coder' }, runsWith: { kind: 'local', model: 'qwen3-coder', endpoint: QWEN.endpoint } });
+    // Nothing started here.
+    expect(t.made).toEqual([]);
+    expect(t.asks).toEqual([]);
+    const id = /id here is "([^"]+)"/.exec(answer)![1]!;
+    expect(JSON.parse(await t.tools().status({})).elsewhere).toEqual([`- "${id}" on lucebox: "Slow tests" (qwen3-coder), running, worktree there-1 there`]);
+  });
+
+  it('an unknown place, an unknown model or an offline place is a clear error listing what there is', async () => {
+    const t = setup({ places: placesWith().places });
+    await expect(t.tools().start({ task: 'x', place: 'mars' })).rejects.toThrow('There is no place called mars. Places: here, lucebox.');
+    await expect(t.tools().start({ task: 'x', place: 'lucebox', model: 'gpt-9' })).rejects.toThrow(/lucebox has no model called gpt-9\. Models there: qwen3-coder/);
+    const off = setup({ places: placesWith(false).places });
+    await expect(off.tools().start({ task: 'x', place: 'lucebox' })).rejects.toThrow(/lucebox is offline now\. Places: here, lucebox/);
+    expect(t.made).toEqual([]);
+  });
+
+  it('delivers its last answer to the parent chat when its turn ends there (BLG-1683)', async () => {
+    const { places, there } = placesWith();
+    const woke: Array<{ channel: string; prompt: string; line: string }> = [];
+    const t = setup({ places, wake: (channel, prompt, line) => void woke.push({ channel, prompt, line }) });
+    await t.tools().start({ task: 'Run the slow tests', title: 'Slow tests', place: 'lucebox' });
+    await t.service.away.check();
+    expect(woke).toEqual([]);
+    there.running = false;
+    there.end = { at: 5, status: 'done', text: 'All 12 slow tests pass.' };
+    await t.service.away.check();
+    expect(woke).toHaveLength(1);
+    expect(woke[0]!.channel).toBe('ws:root');
+    expect(woke[0]!.prompt).toContain('All 12 slow tests pass.');
+    expect(woke[0]!.line).toContain('Slow tests (on lucebox) (done)');
+    // Once only.
+    await t.service.away.check();
+    expect(woke).toHaveLength(1);
+    expect(t.store.getState().awayThreads[0]).toMatchObject({ state: 'done', outcome: { delivered: true } });
+  });
+
+  it('the parent’s Threads panel lists it with its place and state, and Stop reaches it there (BLG-1683)', async () => {
+    const { places, calls } = placesWith();
+    const t = setup({ places });
+    await t.tools().start({ task: 'Run the slow tests', title: 'Slow tests', place: 'lucebox' });
+    const view = threadFamilyView(t.store.getState(), t.chats.get('root')!, []);
+    expect(view!.rows).toEqual([expect.objectContaining({ kind: 'thread', title: 'Slow tests · lucebox', state: 'running', away: expect.objectContaining({ placeName: 'lucebox', worktree: 'there-1' }) })]);
+    expect(view!.stoppable).toEqual([view!.rows[0]!.id]);
+    expect(await t.tools().stop({ id: view!.rows[0]!.id })).toContain('Stopped "Slow tests" on lucebox');
+    expect(calls.at(-1)).toEqual(['host.stopRun', ['ws:there-1']]);
+  });
+
+  it('threads on other places survive a restart of this daemon, and are followed again (BLG-1683)', async () => {
+    const { places, there } = placesWith();
+    const awayFile = path.join(mkdtempSync(path.join(os.tmpdir(), 'away-threads-')), 'away-threads.json');
+    const first = setup({ places, awayFile });
+    await first.tools().start({ task: 'Run the slow tests', title: 'Slow tests', place: 'lucebox' });
+    first.service.stop();
+    const woke: string[] = [];
+    const again = setup({ places, awayFile, wake: (_c, prompt) => void woke.push(prompt) });
+    expect(again.store.getState().awayThreads).toEqual([expect.objectContaining({ title: 'Slow tests', state: 'running', worktree: 'there-1' })]);
+    there.running = false;
+    there.end = { at: 9, status: 'done', text: 'Done after the restart.' };
+    await again.service.away.check();
+    expect(woke.join()).toContain('Done after the restart.');
+  });
+});
+

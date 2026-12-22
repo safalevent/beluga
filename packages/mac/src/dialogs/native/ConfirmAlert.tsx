@@ -99,8 +99,8 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
   const pickArchive = usePick({ kind: 'confirm', action: 'archive', id: menu.id });
   const ws = useApp((st) => findWorkspace(st.projects, menu.id));
   const env = useApp((st) => st.envChanges[menu.id] ?? NO_ENV);
-  // Variables set for this worktree alone (BLG-924): carried to the project unless you untick it.
-  const ownVars = useApp((st) => st.envKeys.worktrees?.[menu.id] ?? NO_KEYS);
+  // Variables set for this worktree alone (BLG-924): carried to the project unless you untick it (a chat in Chats has none to carry to).
+  const ownVars = useApp((st) => (st.projects.find((p) => p.id === ws?.projectId)?.root ? st.envKeys.worktrees?.[menu.id] : undefined) ?? NO_KEYS);
   // The same for each worktree that goes with it: what a dialog of its own would ask.
   const others = useApp(
     (st) =>

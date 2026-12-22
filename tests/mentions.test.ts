@@ -31,6 +31,12 @@ describe('parseInput', () => {
     expect(parseInput('@claude:zed hi', 'me', peers)).toMatchObject({ targets: [], unknown: ['zed'] });
   });
 
+  it('a place at the start is part of the words, nobody to ask', () => {
+    const opts = { place: (t: string) => t === 'lucebox' };
+    expect(parseInput('@lucebox run the tests', 'me', peers, opts)).toEqual({ kind: 'chat', text: '@lucebox run the tests' });
+    expect(parseInput('@claude @lucebox run the tests', 'me', peers, opts)).toMatchObject({ kind: 'agent', targets: ['me'], prompt: '@lucebox run the tests', unknown: [] });
+  });
+
   it('treats a bare mention as chat', () => {
     expect(parseInput('@claude', 'me', peers)).toEqual({ kind: 'chat', text: '@claude' });
   });

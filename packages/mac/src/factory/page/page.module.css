@@ -122,6 +122,8 @@
 }
 .stack {
   display: grid;
+  /* One column no wider than the sheet (BLG-1672): a long invite link scrolls in its own box, not the sheet sideways. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
 }
 .line {
@@ -151,7 +153,7 @@
 }
 .slider {
   display: grid;
-  grid-template-columns: 150px 1fr 28px;
+  grid-template-columns: 150px 1fr 48px;
   align-items: center;
   gap: 10px;
 }
@@ -178,4 +180,19 @@
   background: var(--surface-2, rgba(127, 127, 127, 0.08));
   color: var(--text-2, inherit);
   font-size: 12.5px;
+}
+
+/* What the factory answered (said.tsx): a solid line, red-tinted for a refusal. */
+.said {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 6px 6px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  background: var(--surface-2, rgba(127, 127, 127, 0.1));
+}
+.said[data-factory-said='error'] {
+  color: var(--error);
+  background: color-mix(in srgb, var(--error) 10%, transparent);
 }

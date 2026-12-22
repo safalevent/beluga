@@ -63,6 +63,8 @@ const SHELL_TARGET = /(?:>>?|\btee\s+(?:-a\s+)?)\s*(["']?)(\/[^\s"';|&]+)\1/g;
 const TEMP = ['/tmp', '/private/tmp', '/var/folders', '/dev/null', '/dev/stdout', '/dev/stderr'];
 /** Tools that send something out of the factory. */
 const SENDS = new Set(['mcp__beluga__send_file', 'mcp__beluga__message_person', 'mcp__beluga__get_peer_file', 'mcp__beluga__run_on', 'mcp__beluga__run_on_peer', 'mcp__beluga_chats__merge_worktree']);
+/** Tools that put other work on the factory away: nobody is there to say which. */
+const PUTS_AWAY = new Set(['archive_chat', 'delete_chat'].map((n) => `mcp__beluga_chats__${n}`));
 
 const pushRefusal = (args: string, defaults: readonly string[]): string | undefined => {
   const words = args.trim().split(/\s+/).filter(Boolean);
@@ -89,6 +91,7 @@ export function unattendedVeto(toolName: string, input: Record<string, unknown>,
     return insideFolder(path.resolve(place.worktree), target) ? undefined : refuse(`a change outside this worktree (${target})`);
   }
   if (SENDS.has(toolName)) return refuse('sending something out of the factory');
+  if (PUTS_AWAY.has(toolName)) return refuse('archiving or deleting a chat');
   if (toolName !== 'Bash' && toolName !== 'PowerShell') return undefined;
   const command = typeof input.command === 'string' ? input.command : '';
   if (MERGE.test(command)) return refuse('a merge');

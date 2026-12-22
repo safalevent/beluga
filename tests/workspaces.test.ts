@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { findProjects } from '../src/workspaces/discovery.js';
+import { parseDiff } from '../src/shared/diff-lines.js';
 import { parseWorktreeList } from '../src/workspaces/git.js';
 import { WorkspaceManager, slug } from '../src/workspaces/manager.js';
 import { WorkspaceStore } from '../src/workspaces/store.js';
@@ -75,6 +76,29 @@ describe('projects', () => {
 });
 
 describe('worktree lifecycle', () => {
+  it('shows a new file git does not track yet with its lines', async () => {
+    const ws = await mgr.createWorktree(repos()[0]!.id, 'New files');
+    writeFileSync(path.join(ws.path, 'new.txt'), 'one\ntwo\nlast');
+    writeFileSync(path.join(ws.path, 'é [1].txt'), 'hello\n');
+    writeFileSync(path.join(ws.path, 'empty.txt'), '');
+    writeFileSync(path.join(ws.path, 'data.bin'), Buffer.from([1, 0, 10, 10]));
+
+    const { files } = await mgr.review(ws.id);
+    expect(Object.fromEntries(files.map((f) => [f.path, [f.state, f.added]]))).toEqual({
+      'new.txt': ['untracked', 3],
+      'é [1].txt': ['untracked', 1],
+      'empty.txt': ['untracked', 0],
+      'data.bin': ['untracked', 0],
+    });
+    const added = parseDiff(await mgr.fileDiff(ws.id, 'new.txt')).filter((l) => l.kind === 'add');
+    expect(added.map((l) => [l.new, l.text])).toEqual([[1, 'one'], [2, 'two'], [3, 'last']]);
+    expect(await mgr.fileDiff(ws.id, 'é [1].txt')).toContain('+hello');
+    expect(await mgr.fileDiff(ws.id, 'empty.txt')).toContain('new file');
+    // Tracked and the same as its base, or gone since it was listed: no lines, not all of them.
+    expect(await mgr.fileDiff(ws.id, 'README.md')).toBe('');
+    expect(await mgr.fileDiff(ws.id, 'gone.txt')).toBe('');
+  });
+
   it('creates a worktree from origin, tracks status, reviews and merges it', async () => {
     const ws = await mgr.createWorktree(repos()[0]!.id, 'Fix Auth!');
     expect(ws).toMatchObject({ name: 'fix-auth', branch: 'beluga/fix-auth', base: 'origin/main', kind: 'worktree', external: false });

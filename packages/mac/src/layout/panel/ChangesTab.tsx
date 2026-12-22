@@ -2,7 +2,7 @@ import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react'
 import type { Review } from '@beluga/workspaces/git.js';
 import { parseDiff } from '@beluga/shared/diff-lines.js';
 import { extraWhy } from '@beluga/shared/copy-choice.js';
-import { findWorkspace } from '@beluga/ui/workspace-models.js';
+import { findWorkspace, nameAmongWorktrees } from '@beluga/ui/workspace-models.js';
 import { Icon } from '../../components/Icon.js';
 import { ActionsContext, ActionsDropdown } from '../../components/SpecMenu.js';
 import { Button, Empty, IconButton, Segmented, Tip, cx, greyed } from '../../components/ui.js';
@@ -125,6 +125,8 @@ function Actions({ wsId }: { wsId: string }) {
   const pr = useApp((st) => st.prs[wsId]);
   // A project kept on Plastic has no pull requests: Create PR stays, greyed, and says why. Its branch control merges or asks for a Plastic review.
   const noPr = useApp((st) => extraWhy(ws && st.projects.find((x) => x.id === ws.projectId), 'pr'));
+  // Its chat works in others too: Commit says which one it is for.
+  const among = useApp((st) => ws && nameAmongWorktrees(st.projects, ws));
   if (!ws) return null;
   const changed = ws.status?.changed ?? 0;
   const ahead = ws.status?.ahead ?? 0;
@@ -135,7 +137,7 @@ function Actions({ wsId }: { wsId: string }) {
     <div className={s.actions}>
       {/* A pending changes task checks nothing in from its own folder: its branch control has Check In… from the main folder. */}
       {worktree && changed && !ws.plasticTask?.pendingMode ? (
-        <Tip label={`${ws.plasticTask ? 'Check in' : 'Commit'} ${changed} changed file${changed === 1 ? '' : 's'}`} keys={shortcutKeys('ws-commit')}>
+        <Tip label={`${ws.plasticTask ? 'Check in' : 'Commit'} ${changed} changed file${changed === 1 ? '' : 's'}${among ? ` in ${among}` : ''}`} keys={shortcutKeys('ws-commit')}>
           <Button size="small" variant="primary" icon="check" onClick={() => run('commit')}>
             {ws.plasticTask ? 'Check In' : 'Commit'}
           </Button>
@@ -213,7 +215,7 @@ function FileDiff({ wsId, path, onClose }: { wsId: string; path: string; onClose
   const { client } = useBeluga();
   const prefs = usePrefs();
   const review = useApp((st) => st.review);
-  const at = useChangeLocation(path);
+  const at = useChangeLocation(path, wsId);
   const file = review?.data?.files[review.selected];
   const current = file?.path === path ? review?.diff : undefined;
   // Keep showing the last diff of this file while it reloads.
@@ -334,7 +336,7 @@ export function ChangesTab({ wsId }: { wsId: string }) {
   // Changed files shown as themselves: the one under the pointer, and the next one after a pick, are read ahead (BLG-791).
   const asFiles = prefs.changeLook === 'file';
   const ahead = (path: string | undefined): void => {
-    const where = asFiles && path ? changeLocation(client.store.getState(), path) : undefined;
+    const where = asFiles && path ? changeLocation(client.store.getState(), path, wsId) : undefined;
     if (where) readAhead(api, where);
   };
   const show = (i: number): void => {
@@ -405,7 +407,7 @@ export function ChangesTab({ wsId }: { wsId: string }) {
           {...aheadOnHover(api, () => {
             // Shown as its diff: the diff is worked out ahead instead (BLG-853).
             if (!asFiles && !onlyAsFile(f.path) && !on) readDiffAhead(api, wsId, f.path, i, data);
-            return asFiles && canShowFile(f) ? changeLocation(client.store.getState(), f.path) : undefined;
+            return asFiles && canShowFile(f) ? changeLocation(client.store.getState(), f.path, wsId) : undefined;
           })}
           onClick={() => show(i)} onDoubleClick={() => (show(i), openFocus('diff', wsId))}>
           <span className={cx(d.letter, st.tone)}>{st.letter}</span>

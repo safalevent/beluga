@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { placeTags, placesTagged } from '../src/shared/place-mentions.js';
 import type { PeerInfo } from '../src/protocol.js';
 import { caretAfter, openTarget, peopleSuggestions, suggest, suggestAt } from '../src/ui/suggest.js';
 import { COMMANDS } from '../src/core/commands.js';
@@ -171,5 +172,24 @@ describe('an @ typed in the middle of the words', () => {
     expect(at('hi @cl', undefined)).toEqual(suggest('hi @cl', ctx));
     expect(at('hi @cl', 6)).toEqual(suggest('hi @cl', ctx));
     expect(at('/fo', 3)).toEqual(suggest('/fo', ctx));
+  });
+});
+
+describe('places after "@" (the factories you’re in and your computers)', () => {
+  const place = (id: string, kind: 'factory' | 'computer', name: string, online = true) => ({ id, kind, name, platform: 'linux' as const, online, ...(kind === 'factory' ? { factoryId: `${id}-key` } : {}) });
+  const all = [place('m1', 'computer', 'Mac mini'), place('f1', 'factory', 'lucebox'), place('f2', 'factory', 'api', false)];
+  const rows = (typed: string) => suggest(typed, { peers: [], selfId: 'me', places: placeTags(all, ['api']) }).filter((x) => x.kind === 'place');
+
+  it('lists each with its state, and puts the kind in front of a name a project has', () => {
+    expect(rows('ask @').map((x) => [x.label, x.hint])).toEqual([['@Macmini', 'Computer · online'], ['@lucebox', 'Factory · online'], ['@factory:api', 'Factory · offline']]);
+    expect(rows('ask @mini')[0]?.value).toBe('ask @Macmini ');
+    expect(rows('ask @ap').map((x) => x.label)).toEqual(['@factory:api']);
+  });
+
+  it('the words mean the same places when the message is sent', () => {
+    const named = (text: string) => placesTagged(text, all, ['api']).map((t) => t.place.id);
+    expect(named('@lucebox run the tests, then @macmini.')).toEqual(['m1', 'f1']);
+    expect(named('fix @api with @factory:api')).toEqual(['f2']);
+    expect(named('fix @api, a@lucebox, @lucebox/src, `@lucebox`')).toEqual([]);
   });
 });

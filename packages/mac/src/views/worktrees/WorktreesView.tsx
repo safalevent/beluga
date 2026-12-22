@@ -11,7 +11,11 @@ import { batchCalls } from '../../lib/thread-family.js';
 import { type Batch, BatchAlert } from './BatchAlerts.js';
 import { ArchivedItem, WorktreeItem } from './WorktreeItem.js';
 import { forgetRebuildable, useRebuildable } from './use-rebuildable.js';
-import { FILTERS, type WorktreeFilter, type WorktreeRow, archivedRows, filterRows, totals, worktreeRows } from './worktrees-model.js';
+import { useMachine } from '../../lib/beluga.js';
+import { LostFolders } from './LostFolders.js';
+import { usePlaceMenu, useWhose } from './use-place.js';
+import { factsIn } from './worktree-facts.js';
+import { FILTERS, MADE_FILTERS, type WorktreeFilter, type WorktreeRow, archivedRows, filterRows, putAwayLately, totals, worktreeRows } from './worktrees-model.js';
 import s from './worktrees.module.css';
 
 const errorText = (err: unknown): string => (err instanceof Error ? err.message : String(err));
@@ -24,7 +28,9 @@ const BUILD_FILES = 'node_modules, build output and caches: Remove Build Files d
  * and every one you archived: who made it, what's in it that isn't in main, what it takes on
  * disk and how much of that is build files. Tick the ones you're done with, then archive them
  * (everything of yours is kept), delete them for good or remove their build files (they stay);
- * under Archived, restore them or delete them for good. Everything you do with worktrees is here.
+ * under Archived, restore them or delete them for good. Everything you do with worktrees is here,
+ * for this computer, your other computers and your factories: the place menu draws this same page
+ * with that place's own screen.
  */
 export function WorktreesView({ projectId }: { projectId?: string | undefined }) {
   const api = useApi();
@@ -35,22 +41,34 @@ export function WorktreesView({ projectId }: { projectId?: string | undefined })
   const prs = useApp((st) => st.prs);
   const claudeCode = useApp((st) => st.claudeCode);
   const archiving = useApp((st) => st.archiving);
-  const live = useMemo(() => worktreeRows({ projects, disk, prs, claudeCode, archiving }), [projects, disk, prs, claudeCode, archiving]);
+  // What each is doing (its chat's runs and questions): looked at again when any of it changes.
+  const doing = useApp((st) => [st.log, st.questions, st.approvals, st.unread, st.conflicts, st.triage] as const, (a, b) => a.every((x, i) => x === b[i]));
+  const live = useMemo(() => {
+    const now = Date.now();
+    return worktreeRows({ projects, disk, prs, claudeCode, archiving }, now, factsIn(client.store.getState(), now));
+  }, [projects, disk, prs, claudeCode, archiving, doing, client]);
   const put = useMemo(() => archivedRows({ projects, disk, prs, claudeCode, archiving }), [projects, disk, prs, claudeCode, archiving]);
   const rows = useMemo(() => [...live, ...put], [live, put]);
   const [filter, setFilter] = useState<WorktreeFilter>('all');
   const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
   const [batch, setBatch] = useState<{ kind: Batch; rows: readonly WorktreeRow[] } | undefined>();
   const [running, setRunning] = useState(false);
+  const machine = useMachine();
+  const place = usePlaceMenu();
+  const whose = useWhose();
+  const mayAct = (r: WorktreeRow): boolean => whose?.(r.ws).mayAct ?? true;
+  // A factory answers only about those you may act on.
   const plans = useRebuildable(
     api,
-    live.map((r) => ({ id: r.ws.id, size: r.size })),
+    live.filter(mayAct).map((r) => ({ id: r.ws.id, size: r.size })),
   );
   const rebuildable = useMemo(() => Object.fromEntries([...plans].map(([id, p]) => [id, p.dropBytes])), [plans]);
   const project = projects.find((p) => p.id === projectId);
   const archivedView = filter === 'archived';
   const shown = filterRows(rows, filter, projectId);
   const sum = totals(filterRows(live, archivedView ? 'all' : filter, projectId), rebuildable);
+  const waiting = live.filter((r) => mayAct(r) && rebuildable[r.ws.id] === undefined && filterRows([r], archivedView ? 'all' : filter, projectId).length).length;
+  const ready = filterRows(live, 'ready', projectId).length;
   const picked = shown.filter((r) => ticked.has(r.ws.id));
   const pickedSum = totals(picked, rebuildable);
 
@@ -60,8 +78,9 @@ export function WorktreesView({ projectId }: { projectId?: string | undefined })
   useEffect(() => setTicked((t) => new Set([...t].filter((id) => shown.some((r) => r.ws.id === id)))), [rows, filter, projectId]);
 
   const tick = (id: string, on: boolean): void => setTicked((t) => (on ? new Set([...t, id]) : new Set([...t].filter((x) => x !== id))));
-  const allShown = shown.length > 0 && shown.every((r) => ticked.has(r.ws.id));
-  const tickAll = (on: boolean): void => setTicked(on ? new Set([...ticked, ...shown.filter((r) => !r.archiving).map((r) => r.ws.id)]) : new Set([...ticked].filter((id) => !shown.some((r) => r.ws.id === id))));
+  const tickable = shown.filter(mayAct);
+  const allShown = tickable.length > 0 && tickable.every((r) => ticked.has(r.ws.id));
+  const tickAll = (on: boolean): void => setTicked(on ? new Set([...ticked, ...tickable.filter((r) => !r.archiving).map((r) => r.ws.id)]) : new Set([...ticked].filter((id) => !shown.some((r) => r.ws.id === id))));
 
   /**
    * Archiving and deleting: all asked at once, so every row leaves its list now (Beluga does the
@@ -99,6 +118,7 @@ export function WorktreesView({ projectId }: { projectId?: string | undefined })
     // Restoring loses nothing: no question first.
     restore: (list: readonly WorktreeRow[]) => void run('restore', list.filter((r) => r.archived?.restorable)),
     remove: (list: readonly WorktreeRow[]) => setBatch({ kind: 'delete', rows: list }),
+    keep: (r: WorktreeRow, on: boolean) => void api.workspaces.setStay(r.ws.id, on).catch((err: unknown) => toast(client, `${r.ws.name}: ${errorText(err)}`, 'error')),
   };
   const projectItems: ActionItem[] = [
     { label: 'All Projects', checked: !projectId, onSelect: () => actions.run({ type: 'view', view: { kind: 'worktrees' } }) },
@@ -106,15 +126,31 @@ export function WorktreesView({ projectId }: { projectId?: string | undefined })
   ];
   // Worktrees made outside Beluga that can go without losing anything: the Clean Up sheet, per project.
   const outsideIn = projects.filter((p) => p.root && (!projectId || p.id === projectId) && outsideOf(p).length);
+  const lately = putAwayLately(filterRows(put, 'archived', projectId), Date.now()).length;
+  const madeOnly = MADE_FILTERS.find((f) => f.id === filter);
   const moreItems: ActionItem[] = [
+    ...MADE_FILTERS.map((f) => ({ label: `Show Only ${f.label}`, hint: `${filterRows(rows, f.id, projectId).length} · ${f.hint}`, checked: f.id === filter, onSelect: () => setFilter(f.id === filter ? 'all' : f.id) })),
     ...(outsideIn.length === 1
-      ? [{ label: 'Clean Up Worktrees Made Outside Beluga…', hint: 'Those already merged or with nothing new; branches kept', onSelect: () => openSheet({ kind: 'clean_up_worktrees', projectId: outsideIn[0]!.id }) }]
+      ? [{ label: 'Clean Up Worktrees Made Outside Beluga…', separate: true, hint: 'Those already merged or with nothing new; branches kept', onSelect: () => openSheet({ kind: 'clean_up_worktrees', projectId: outsideIn[0]!.id }) }]
       : outsideIn.length
-        ? [{ label: 'Clean Up Worktrees Made Outside Beluga', onSelect: () => undefined, submenu: outsideIn.map((p) => ({ label: `${p.name}…`, onSelect: () => openSheet({ kind: 'clean_up_worktrees', projectId: p.id }) })) }]
+        ? [{ label: 'Clean Up Worktrees Made Outside Beluga', separate: true, onSelect: () => undefined, submenu: outsideIn.map((p) => ({ label: `${p.name}…`, onSelect: () => openSheet({ kind: 'clean_up_worktrees', projectId: p.id }) })) }]
         : []),
   ];
 
-  if (!rows.length) return <Empty icon="branch" title="No worktrees" detail="Worktrees made by Beluga, by Claude Code’s sub-agents or by other tools show up here, with the space they take." />;
+  const placeButton = place ? (
+    <ActionsDropdown items={place.items}>
+      <Button size="small" variant="plain" icon={machine ? 'server' : 'desktop'} data-worktrees-place={machine ?? 'here'}>
+        {place.name} <Icon name="chevronDown" size={10} />
+      </Button>
+    </ActionsDropdown>
+  ) : null;
+  if (!rows.length)
+    return (
+      <>
+        <Empty icon="branch" title={machine && place ? `No worktrees on ${place.name}` : 'No worktrees'} detail="Worktrees made by Beluga, by Claude Code’s sub-agents or by other tools show up here, with the space they take." {...(placeButton ? { action: placeButton } : {})} />
+        <LostFolders key={machine ?? 'here'} />
+      </>
+    );
   return (
     <div className={s.page}>
       <header className={s.head}>
@@ -127,22 +163,37 @@ export function WorktreesView({ projectId }: { projectId?: string | undefined })
               <>
                 {sum.count} {sum.count === 1 ? 'worktree' : 'worktrees'} · {formatBytes(sum.bytes)}
                 {sum.rebuildable ? ` · ${formatBytes(sum.rebuildable)} is build files` : ''}
-                {sum.measured < sum.count ? <span className={s.pending}> · looking at {sum.count - sum.measured} more…</span> : null}
+                {ready ? ` · ${ready} ready to clean up` : ''}
+                {waiting ? <span className={s.pending}> · looking at {waiting} more…</span> : null}
               </>
             )}
           </p>
+          {lately && !archivedView ? (
+            <p className={s.summary} data-put-away={lately}>
+              Beluga archived {lately} here this week{' '}
+              <Button size="small" variant="quiet" onClick={() => setFilter('archived')}>
+                Show
+              </Button>
+            </p>
+          ) : null}
         </div>
         <div className={s.tools}>
-          <Segmented size="small" label="Show" value={filter} onChange={setFilter} options={FILTERS.map((f) => ({ value: f.id, label: `${f.label} ${filterRows(rows, f.id, projectId).length}`, hint: f.hint }))} />
+          {placeButton}
           <ActionsDropdown items={projectItems}>
             <Button size="small" variant="plain">
               {project?.name ?? 'All Projects'} <Icon name="chevronDown" size={10} />
             </Button>
           </ActionsDropdown>
-          {moreItems.length ? (
-            <ActionsDropdown items={moreItems} align="end">
-              <IconButton size="small" icon="more" label="More for worktrees" />
-            </ActionsDropdown>
+          <ActionsDropdown items={moreItems} align="end">
+            <IconButton size="small" icon="more" label="More for worktrees" />
+          </ActionsDropdown>
+        </div>
+        <div className={s.filters}>
+          <Segmented size="small" label="Show" value={filter} onChange={setFilter} options={FILTERS.map((f) => ({ value: f.id, label: `${f.label} ${filterRows(rows, f.id, projectId).length}`, hint: f.hint }))} />
+          {madeOnly ? (
+            <Button size="small" variant="quiet" icon="x" onClick={() => setFilter('all')} title="Show all of them">
+              {madeOnly.label}
+            </Button>
           ) : null}
         </div>
       </header>
@@ -152,7 +203,7 @@ export function WorktreesView({ projectId }: { projectId?: string | undefined })
             <input type="checkbox" aria-label="Select all shown" checked={allShown} onChange={(e) => tickAll(e.target.checked)} />
           </span>
           <span role="columnheader">Worktree</span>
-          <span role="columnheader">Made by</span>
+          <span role="columnheader">{whose ? 'Whose' : 'Made by'}</span>
           {archivedView ? (
             <>
               <span role="columnheader" className={s.num}>
@@ -168,6 +219,9 @@ export function WorktreesView({ projectId }: { projectId?: string | undefined })
               <span role="columnheader" title="What's in it that isn't in main: uncommitted files and commits">
                 Not in main
               </span>
+              <span role="columnheader" className={s.num} title="When its agent last worked or you last wrote">
+                Last active
+              </span>
               <span role="columnheader" className={s.num}>
                 Size
               </span>
@@ -179,11 +233,12 @@ export function WorktreesView({ projectId }: { projectId?: string | undefined })
           )}
         </div>
         {shown.length ? (
-          shown.map((r) => (r.archived ? <ArchivedItem key={r.ws.id} row={r} ticked={ticked.has(r.ws.id)} onTick={(on) => tick(r.ws.id, on)} act={act} busy={running} /> : <WorktreeItem key={r.ws.id} row={r} plan={plans.get(r.ws.id)} ticked={ticked.has(r.ws.id)} onTick={(on) => tick(r.ws.id, on)} act={act} />))
+          shown.map((r) => (r.archived ? <ArchivedItem key={r.ws.id} row={r} ticked={ticked.has(r.ws.id)} onTick={(on) => tick(r.ws.id, on)} act={act} busy={running} whose={whose?.(r.ws)} /> : <WorktreeItem key={r.ws.id} row={r} plan={plans.get(r.ws.id)} ticked={ticked.has(r.ws.id)} onTick={(on) => tick(r.ws.id, on)} act={act} whose={whose?.(r.ws)} />))
         ) : (
-          <p className={s.none}>Nothing here: {FILTERS.find((f) => f.id === filter)?.hint.toLowerCase()}.</p>
+          <p className={s.none}>Nothing here: {[...FILTERS, ...MADE_FILTERS].find((f) => f.id === filter)?.hint.toLowerCase()}.</p>
         )}
       </div>
+      <LostFolders key={machine ?? 'here'} />
       {picked.length ? (
         <footer className={s.bar} role="toolbar" aria-label="Selected worktrees">
           {archivedView ? (

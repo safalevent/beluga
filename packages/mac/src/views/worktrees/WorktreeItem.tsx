@@ -12,6 +12,10 @@ import { useActions } from '../../lib/actions.js';
 import { useApp } from '../../lib/beluga.js';
 import { outsideLocation } from '../../layout/outside-model.js';
 import { agoText } from '../project/home-model.js';
+import { useMachine } from '../../lib/beluga.js';
+import { KEPT_ASKED } from '@beluga/workspaces/put-away.js';
+import { REASON } from '../usage/usage-model.js';
+import type { Whose } from './use-place.js';
 import { type MadeBy, type WorktreeRow, archivedText } from './worktrees-model.js';
 import s from './worktrees.module.css';
 import { revealLabel } from '../../lib/os-words.js';
@@ -25,6 +29,7 @@ export interface ItemActions {
   readonly free: (rows: readonly WorktreeRow[]) => void;
   readonly restore: (rows: readonly WorktreeRow[]) => void;
   readonly remove: (rows: readonly WorktreeRow[]) => void;
+  readonly keep: (row: WorktreeRow, on: boolean) => void;
 }
 
 /** Who made it, as a small tinted tag: Beluga's own, a sub-agent's (Claude's colour), or another tool's. */
@@ -44,6 +49,13 @@ function MadeByTag({ by }: { by: MadeBy }) {
   );
 }
 
+/** On a factory: whose it is there. */
+const WhoseTag = ({ whose }: { whose: Whose }) => (
+  <span className={s.whose} title={whose.mayAct ? undefined : `Only ${whose.name} or an admin can archive or delete it`}>
+    {whose.name}
+  </span>
+);
+
 /** The project it's in, by its icon (its name on hover). */
 function ProjectMark({ row }: { row: WorktreeRow }) {
   return (
@@ -58,7 +70,14 @@ function ProjectMark({ row }: { row: WorktreeRow }) {
 /** What's in it that isn't in main, as icons and numbers (the words on hover); done: why it's done. */
 function Left({ row }: { row: WorktreeRow }) {
   const left = row.left;
-  if (row.work.done && !left?.files) {
+  const pull = row.pr ? (
+    <Tip label={`Pull request #${row.pr} is open`}>
+      <span className={s.count} aria-label={`Pull request #${row.pr} is open`}>
+        <Icon name="pr" size={11} />#{row.pr}
+      </span>
+    </Tip>
+  ) : null;
+  if (row.work.done && !left?.files && !pull) {
     return (
       <span className={cx(s.work, s.done)} title={row.work.label}>
         <Icon name="check" size={11} /> {row.work.label}
@@ -68,6 +87,7 @@ function Left({ row }: { row: WorktreeRow }) {
   if (!left) return <span className={cx(s.work, s.pending)}>{row.work.label}</span>;
   return (
     <span className={s.work}>
+      {pull}
       {left.files ? (
         <Tip label={plural(left.files, unsavedWord(row.ws.plasticTask))}>
           <span className={s.count} aria-label={plural(left.files, unsavedWord(row.ws.plasticTask))}>
@@ -113,53 +133,63 @@ function NameCell({ row }: { row: WorktreeRow }) {
               {plan}
             </span>
           ) : null}
-          {[w.branch, where?.folder].filter(Boolean).join(' · ') || w.path}
+          {w.archived && w.putAway ? `Archived by Beluga: ${w.putAway.why} · ` : null}
+          {[w.branch, where?.folder, row.facts?.chat ? `in “${row.facts.chat.name}”` : undefined].filter(Boolean).join(' · ') || w.path}
         </span>
+        {row.kept ? <span className={s.sub}>{row.kept === KEPT_ASKED ? 'Kept' : `Kept: ${row.kept}`}</span> : row.ready && !row.work.done ? <span className={s.sub}>{`Ready: ${REASON[row.ready].toLowerCase()}`}</span> : null}
       </span>
     </span>
   );
 }
 
 /** One worktree: tick it, open it (click), or right-click for what can be done with it. */
-export function WorktreeItem({ row, plan, ticked, onTick, act }: { row: WorktreeRow; plan: ArchivePreview | undefined; ticked: boolean; onTick: (on: boolean) => void; act: ItemActions }) {
+export function WorktreeItem({ row, plan, ticked, onTick, act, whose }: { row: WorktreeRow; plan: ArchivePreview | undefined; ticked: boolean; onTick: (on: boolean) => void; act: ItemActions; whose?: Whose | undefined }) {
   const actions = useActions();
+  const machine = useMachine();
+  const mayAct = whose?.mayAct ?? true;
   const w = row.ws;
+  const kept = row.kept === KEPT_ASKED;
   const open = (): void => actions.run({ type: 'open_ws', id: w.id });
   const parent = row.madeBy.kind === 'agent' ? row.madeBy.parentId : undefined;
   const items: ActionItem[] = [
     { label: 'Open', icon: 'forward', onSelect: open },
     ...(parent ? [{ label: 'Open the Conversation That Started It', icon: 'chat' as const, onSelect: () => actions.run({ type: 'open_ws', id: parent }) }] : []),
-    { label: revealLabel(), icon: 'folder', onSelect: () => actions.run({ type: 'ws', id: w.id, action: 'finder' }) },
-    { label: 'Remove Build Files…', icon: 'archive', separate: true, disabled: !plan?.dropBytes, hint: plan && !plan.dropBytes ? 'None to remove' : 'node_modules, builds and caches; your work stays', onSelect: () => act.free([row]) },
-    { label: 'Archive…', icon: 'archive', hint: 'Keeps your work; restore it any time', onSelect: () => act.archive([row]) },
-    { label: 'Delete Permanently…', icon: 'x', danger: true, separate: true, disabled: Boolean(row.archiving), hint: row.madeBy.kind === 'beluga' ? 'The folder, its branch and the conversation' : 'The folder and the conversation; its branch stays', onSelect: () => act.remove([row]) },
+    // Its folder is on that computer: nothing here can show it.
+    ...(machine ? [] : [{ label: revealLabel(), icon: 'folder' as const, onSelect: () => actions.run({ type: 'ws', id: w.id, action: 'finder' }) }]),
+    { label: 'Remove Build Files…', icon: 'archive', separate: true, disabled: !mayAct || !plan?.dropBytes, hint: plan && !plan.dropBytes ? 'None to remove' : 'node_modules, builds and caches; your work stays', onSelect: () => act.free([row]) },
+    kept ? { label: 'Stop Keeping', icon: 'pin', separate: true, disabled: !mayAct, hint: 'Cleanup may archive it again', onSelect: () => act.keep(row, false) } : { label: 'Keep', icon: 'pin', separate: true, disabled: !mayAct, hint: 'Cleanup leaves it alone', onSelect: () => act.keep(row, true) },
+    { label: 'Archive…', icon: 'archive', disabled: !mayAct, hint: mayAct ? 'Keeps your work; restore it any time' : `Only ${whose?.name ?? 'its owner'} or an admin can`, onSelect: () => act.archive([row]) },
+    { label: 'Delete Permanently…', icon: 'x', danger: true, separate: true, disabled: !mayAct || Boolean(row.archiving), hint: row.madeBy.kind === 'beluga' ? 'The folder, its branch and the conversation' : 'The folder and the conversation; its branch stays', onSelect: () => act.remove([row]) },
   ];
   const onKey = (e: KeyboardEvent): void => {
     if (e.target !== e.currentTarget) return;
     if (e.key === 'Enter') open();
     if (e.key === ' ') {
       e.preventDefault();
-      onTick(!ticked);
+      if (mayAct) onTick(!ticked);
     }
   };
   return (
     <ActionsContext items={items}>
       <div role="row" tabIndex={0} aria-label={w.name} aria-selected={ticked} className={cx(s.row, ticked && s.ticked, row.archiving && s.busy)} onClick={open} onKeyDown={onKey} data-worktree={w.id}>
         <span role="cell" className={s.tick} onClick={stop}>
-          <input type="checkbox" aria-label={`Select ${w.name}`} checked={ticked} disabled={Boolean(row.archiving)} onChange={(e) => onTick(e.target.checked)} />
+          <input type="checkbox" aria-label={`Select ${w.name}`} checked={ticked} disabled={!mayAct || Boolean(row.archiving)} onChange={(e) => onTick(e.target.checked)} />
         </span>
         <NameCell row={row} />
         <span role="cell" className={s.madeByCell}>
-          <MadeByTag by={row.madeBy} />
+          {whose ? <WhoseTag whose={whose} /> : <MadeByTag by={row.madeBy} />}
         </span>
         <span role="cell">
           <Left row={row} />
+        </span>
+        <span role="cell" className={s.size} title={row.facts ? new Date(row.facts.lastActive).toLocaleString() : undefined}>
+          {row.facts?.mood === 'working' ? <span className={s.phase}>Working</span> : row.facts?.mood === 'needs' ? <span className={s.needs}>Needs you</span> : row.facts?.lastActive ? agoText(row.facts.lastActive) : '–'}
         </span>
         <span role="cell" className={s.size}>
           {row.size !== undefined ? formatBytes(row.size) : '–'}
         </span>
         <span role="cell" className={s.size} title={plan?.drop.map((d) => `${d.path} (${d.what}): ${formatBytes(d.bytes)}`).join('\n') || undefined}>
-          {row.archiving ? <span className={s.phase}>{ARCHIVING[row.archiving]}</span> : plan ? (plan.dropBytes ? formatBytes(plan.dropBytes) : 'None') : <span className={s.pending}>…</span>}
+          {row.archiving ? <span className={s.phase}>{ARCHIVING[row.archiving]}</span> : plan ? (plan.dropBytes ? formatBytes(plan.dropBytes) : 'None') : <span className={s.pending}>{mayAct ? '…' : '–'}</span>}
         </span>
         <span role="cell" className={s.more} onClick={stop}>
           <ActionsDropdown items={items}>
@@ -172,31 +202,33 @@ export function WorktreeItem({ row, plan, ticked, onTick, act }: { row: Worktree
 }
 
 /** One archived worktree: whether it can come back (Restore, right there) and what deleting it would lose. */
-export function ArchivedItem({ row, ticked, onTick, act, busy }: { row: WorktreeRow; ticked: boolean; onTick: (on: boolean) => void; act: ItemActions; busy: boolean }) {
+export function ArchivedItem({ row, ticked, onTick, act, busy: working, whose }: { row: WorktreeRow; ticked: boolean; onTick: (on: boolean) => void; act: ItemActions; busy: boolean; whose?: Whose | undefined }) {
   const w = row.ws;
+  const mayAct = whose?.mayAct ?? true;
+  const busy = working || !mayAct;
   const a = row.archived!;
   const text = archivedText(row, formatBytes);
   const items: ActionItem[] = [
-    { label: 'Restore', icon: 'refresh', disabled: !a.restorable, hint: text.restore, onSelect: () => act.restore([row]) },
-    { label: 'Delete Permanently…', icon: 'x', danger: true, separate: true, hint: text.remove, onSelect: () => act.remove([row]) },
+    { label: 'Restore', icon: 'refresh', disabled: !mayAct || !a.restorable, hint: text.restore, onSelect: () => act.restore([row]) },
+    { label: 'Delete Permanently…', icon: 'x', danger: true, separate: true, disabled: !mayAct, hint: text.remove, onSelect: () => act.remove([row]) },
   ];
   const onKey = (e: KeyboardEvent): void => {
     if (e.target !== e.currentTarget) return;
-    if (e.key === 'Enter' && a.restorable) act.restore([row]);
+    if (e.key === 'Enter' && a.restorable && mayAct) act.restore([row]);
     if (e.key === ' ') {
       e.preventDefault();
-      onTick(!ticked);
+      if (mayAct) onTick(!ticked);
     }
   };
   return (
     <ActionsContext items={items}>
       <div role="row" tabIndex={0} aria-label={w.name} aria-selected={ticked} className={cx(s.row, s.archivedRow, ticked && s.ticked)} onKeyDown={onKey} data-worktree={w.id}>
         <span role="cell" className={s.tick}>
-          <input type="checkbox" aria-label={`Select ${w.name}`} checked={ticked} onChange={(e) => onTick(e.target.checked)} />
+          <input type="checkbox" aria-label={`Select ${w.name}`} checked={ticked} disabled={!mayAct} onChange={(e) => onTick(e.target.checked)} />
         </span>
         <NameCell row={row} />
         <span role="cell" className={s.madeByCell}>
-          <MadeByTag by={row.madeBy} />
+          {whose ? <WhoseTag whose={whose} /> : <MadeByTag by={row.madeBy} />}
         </span>
         <span role="cell" className={s.size} title={a.at ? new Date(a.at).toLocaleString() : undefined}>
           {a.at ? agoText(a.at) : '–'}

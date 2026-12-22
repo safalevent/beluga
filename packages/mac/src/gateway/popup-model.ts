@@ -2,11 +2,10 @@ import type { Approval, DomainState } from '../../../../src/core/store.js';
 import { CAP_INFO } from '../../../../src/core/gateway/access.js';
 import { type TaskView, oneLine, requestGist } from '../../../../src/core/gateway/model.js';
 import { placeName, planOfChannel } from '../../../../src/core/notify.js';
-import { mutedByLater } from '../../../../src/core/triage/facts.js';
 import { isDecisionQid } from '../../../../src/core/plans/decisions.js';
 import { planTitle } from '../../../../src/core/plans/model.js';
 import { planView } from '../../../../src/core/plans/progress.js';
-import { quietPlanChannels } from '../../../../src/core/triage/facts.js';
+import { mutedByLater, mutedChat, quietPlanChannels } from '../../../../src/core/triage/facts.js';
 import type { RequestAction } from './request-actions.js';
 
 /**
@@ -227,8 +226,11 @@ export function popupNeeds(state: NeedState, opts: { readonly quiet: boolean; re
  */
 export function unseenNeeds(state: NeedState & LaterState, opts: Parameters<typeof popupNeeds>[1], seen: Set<string>): PopupNeed[] {
   const waiting = new Set(popupNeeds(state, { quiet: opts.quiet }).map((n) => n.approval));
-  // A chat in Later counts as showing it: no card, and none when its time ends (BLG-74).
-  const muted = (channel: string | undefined, plan?: string): boolean => mutedByLater(state, plan ? `plan:${plan}` : (channel ?? ''));
+  // A chat in Later (BLG-74) or muted (BLG-76) counts as showing it: no card, and none when its time ends or you unmute it.
+  const muted = (channel: string | undefined, plan?: string): boolean => {
+    const place = plan ? `plan:${plan}` : (channel ?? '');
+    return mutedByLater(state, place) || mutedChat(state, place);
+  };
   const notShowing = popupNeeds(state, { ...opts, showing: (channel, plan) => Boolean(opts.showing?.(channel, plan)) || muted(channel, plan) });
   const offScreen = new Set(notShowing.map((n) => n.approval));
   for (const id of waiting) if (!offScreen.has(id)) seen.add(id);

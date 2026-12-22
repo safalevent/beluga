@@ -1,7 +1,9 @@
 import type { AppState } from '@beluga/core/store.js';
 import { familyHolds } from '@beluga/core/threads/family.js';
-import { activityOf } from '@beluga/ui/workspace-models.js';
+import { activityOf, ownerChatOf } from '@beluga/ui/workspace-models.js';
 import { worktreeOrigin } from '@beluga/workspaces/origin.js';
+import { type ReadyReason, readyWhy } from '@beluga/workspaces/put-away.js';
+import { formatBytes } from '@beluga/shared/format.js';
 import type { Project, Workspace } from '@beluga/workspaces/types.js';
 import { tokensOf } from '@beluga/workspaces/usage-days.js';
 
@@ -29,8 +31,9 @@ export interface WsRow {
 export interface AgentLeftovers {
   readonly count: number;
   readonly disk: number;
-  /** How many have no uncommitted work (only those are cleaned up). */
+  /** How many have no uncommitted work (only those are cleaned up), and their bytes. */
   readonly clean: number;
+  readonly cleanDisk: number;
 }
 
 export interface ProjectRow {
@@ -45,7 +48,7 @@ export interface ProjectRow {
   readonly agents?: AgentLeftovers;
 }
 
-export type CleanupReason = 'merged' | 'nothing_new' | 'idle' | 'agents';
+export type CleanupReason = ReadyReason | 'agents';
 
 /** Something safe to put away for its space: a worktree, or a project's sub-agent leftovers. */
 export interface Cleanup {
@@ -59,9 +62,6 @@ export interface Cleanup {
 }
 
 const DAY = 86_400_000;
-/** A clean worktree nobody touched for this long is worth putting away. */
-export const IDLE_AFTER = 14 * DAY;
-
 /** When something last happened in a workspace (Claude, a message, or its creation). */
 export function lastActiveOf(state: AppState, ws: Workspace): number {
   return Math.max(activityOf(state.log, `ws:${ws.id}`).lastTs ?? 0, ws.usage?.lastAt ?? 0, ws.createdAt ?? 0);
@@ -94,7 +94,9 @@ function wsRow(state: AppState, project: Project, ws: Workspace): WsRow {
 function agentsOf(state: AppState, p: Project): AgentLeftovers | undefined {
   const list = p.workspaces.filter(isAgent);
   if (!list.length) return undefined;
-  return { count: list.length, disk: list.reduce((n, w) => n + (state.disk[w.id] ?? 0), 0), clean: list.filter((w) => w.status?.changed === 0).length };
+  const clean = list.filter((w) => w.status?.changed === 0);
+  const bytes = (ws: readonly Workspace[]): number => ws.reduce((n, w) => n + (state.disk[w.id] ?? 0), 0);
+  return { count: list.length, disk: bytes(list), clean: clean.length, cleanDisk: bytes(clean) };
 }
 
 const byKey: Record<SortKey, (a: { disk?: number; tokens: number; lastActive: number }, b: { disk?: number; tokens: number; lastActive: number }) => number> = {
@@ -126,22 +128,48 @@ export function projectRows(state: AppState, sort: SortKey): ProjectRow[] {
 }
 
 /**
- * Worktrees you can put away without losing anything (no uncommitted changes): merged, with
- * nothing on their branch, or idle for two weeks; and sub-agent leftovers. Biggest first.
+ * Worktrees you can put away without losing anything (workspaces/put-away.ts), and sub-agent
+ * leftovers. Biggest first.
  */
 export function cleanups(state: AppState, rows: readonly ProjectRow[], now: number): Cleanup[] {
   const out: Cleanup[] = [];
   for (const pr of rows) {
     for (const r of pr.rows) {
-      const st = r.ws.status;
       // A thread of it at work, or one that needs you: its archive would stop it.
-      if (!r.archivable || !st || st.changed > 0 || familyHolds(state, r.ws.id)) continue;
-      const reason: CleanupReason | undefined = state.prs[r.ws.id]?.state === 'MERGED' ? 'merged' : st.ahead === 0 && now - r.lastActive > DAY ? 'nothing_new' : now - r.lastActive > IDLE_AFTER ? 'idle' : undefined;
+      if (!r.archivable) continue;
+      const pull = state.prs[r.ws.id]?.state;
+      const chat = ownerChatOf(state.projects, r.ws);
+      const busy = [r.ws, ...(chat ? [chat] : [])].some((w) => familyHolds(state, w.id) || activityOf(state.log, `ws:${w.id}`).running);
+      const lastAt = Math.max(r.lastActive, chat ? lastActiveOf(state, chat) : 0);
+      const reason = readyWhy({ lastAt, busy, prOpen: pull === 'OPEN', merged: pull === 'MERGED', keepAsked: Boolean(r.ws.kept || r.ws.stay), status: r.ws.status }, now);
       if (reason) out.push({ key: r.ws.id, reason, project: pr.project, slot: pr.slot, disk: r.disk ?? 0, ws: r.ws });
     }
-    if (pr.agents?.clean) out.push({ key: `agents:${pr.project.id}`, reason: 'agents', project: pr.project, slot: pr.slot, disk: pr.agents.disk, agents: pr.agents });
+    if (pr.agents?.clean) out.push({ key: `agents:${pr.project.id}`, reason: 'agents', project: pr.project, slot: pr.slot, disk: pr.agents.cleanDisk, agents: pr.agents });
   }
   return out.sort((a, b) => b.disk - a.disk);
+}
+
+/** What a cleanup did. */
+export interface Cleaned {
+  readonly archived: number;
+  readonly removed: number;
+  /** Sub-agent worktrees that stayed (uncommitted work, or their folder couldn't go). */
+  readonly kept: number;
+  readonly bytes: number;
+}
+
+const s = (n: number): string => (n === 1 ? '' : 's');
+
+/** A cleanup's result in words, a sentence per thing; undefined when it did nothing (an error says why then). */
+export function cleanedText(c: Cleaned): { readonly title: string; readonly detail: readonly string[] } | undefined {
+  if (!c.archived && !c.removed && !c.kept) return undefined;
+  const detail = [
+    ...(c.archived ? [`Archived ${c.archived} worktree${s(c.archived)}.`] : []),
+    ...(c.removed ? [`Removed ${c.removed} sub-agent worktree${s(c.removed)}.`] : []),
+    ...(c.kept ? [`Kept ${c.kept} sub-agent worktree${s(c.kept)}.`] : []),
+  ];
+  const title = !c.archived && !c.removed ? 'Nothing was removed' : c.bytes ? `Freed about ${formatBytes(c.bytes)}` : 'Cleaned up';
+  return { title, detail };
 }
 
 // ---------------------------------------------------------------- formatting

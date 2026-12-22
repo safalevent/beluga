@@ -13,4 +13,6 @@ export const TRIAGE_HANDLERS = {
   'triage.snooze': (s, channel, until) => needTriage(s).snooze(channel, until),
   'triage.wake': (s, channel) => needTriage(s).wake(channel),
   'triage.setAutoSettle': (s, channel, on) => needTriage(s).setAutoSettle(channel, on),
+  'triage.mute': (s, channel) => needTriage(s).mute(channel),
+  'triage.unmute': (s, channel) => needTriage(s).unmute(channel),
 } satisfies TriageHandlers;

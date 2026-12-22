@@ -42,7 +42,7 @@ export interface ChatMatch {
 /** A conversation or a message on one of your computers (BLG-785): which computer, and its page there. */
 export interface RemoteMatch {
   readonly machine: { readonly id: string; readonly name: string };
-  /** Its worktree there. */
+  /** The conversation there it opens: for a worktree a chat works in, that chat. */
   readonly id: string;
   readonly label: string;
   readonly detail: string;
@@ -85,7 +85,7 @@ export const searchesMessages = (query: string): boolean => wordsOf(query).some(
  */
 export function sidebarResults(query: string, chats: readonly ChatMatch[], search: Pick<AppState['search'], 'query' | 'hits'>, remote: { readonly chats: readonly RemoteMatch[]; readonly messages: readonly RemoteMatch[] } = { chats: [], messages: [] }): SidebarResult[] {
   const hits = searchesMessages(query) && search.query === query ? search.hits.slice(0, MAX_MESSAGES).map((hit, index) => ({ hit, index })) : [];
-  const tagged = (m: RemoteMatch, i: number): SidebarResult => ({ type: 'remote', key: `${m.machine.id}:${m.id}:${m.hit ? `${m.hit.ts}:${i}` : 'chat'}`, match: m });
+  const tagged = (m: RemoteMatch, i: number): SidebarResult => ({ type: 'remote', key: `${m.machine.id}:${m.id}:${m.hit ? `${m.hit.ts}:${i}` : `chat:${m.label}`}`, match: m });
   return [
     ...chats.map((chat): SidebarResult => ({ type: 'chat', key: chat.key, chat })),
     // Your computers' conversations after this Mac's, each tagged; their messages after this Mac's too.
@@ -98,14 +98,14 @@ export function sidebarResults(query: string, chats: readonly ChatMatch[], searc
 }
 
 /** Your computers' worktrees and chats with every word in their name or project (by computer, best names first). */
-export function matchRemoteChats(query: string, sources: ReadonlyArray<{ readonly machine: { readonly id: string; readonly name: string }; readonly snapshot?: { readonly projects: ReadonlyArray<{ readonly name: string; readonly workspaces: ReadonlyArray<{ readonly id: string; readonly name: string; readonly kind: string }> }> } }>): RemoteMatch[] {
+export function matchRemoteChats(query: string, sources: ReadonlyArray<{ readonly machine: { readonly id: string; readonly name: string }; readonly snapshot?: { readonly projects: ReadonlyArray<{ readonly name: string; readonly workspaces: ReadonlyArray<{ readonly id: string; readonly name: string; readonly kind: string; readonly chat?: string }> }> } }>): RemoteMatch[] {
   const words = wordsOf(query);
   if (!words.length) return [];
   return sources.flatMap((src) =>
     (src.snapshot?.projects ?? []).flatMap((p) =>
       p.workspaces
         .filter((w) => w.kind !== 'main' && words.every((word) => w.name.toLowerCase().includes(word) || p.name.toLowerCase().includes(word)))
-        .map((w) => ({ machine: { id: src.machine.id, name: src.machine.name }, id: w.id, label: w.name, detail: `${p.name} · ${src.machine.name}` })),
+        .map((w) => ({ machine: { id: src.machine.id, name: src.machine.name }, id: w.chat ?? w.id, label: w.name, detail: `${p.name} · ${src.machine.name}` })),
     ),
   );
 }

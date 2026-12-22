@@ -13,11 +13,14 @@ import type { BoardPort } from '../src/factory/access.js';
 import type { OpenRelay } from '../src/companion/dial.js';
 import type { RelayTunnel } from '../src/companion/reach.js';
 import { lazyPort } from '../src/factory/port.js';
-import { attachFactoryHost, attachMemberPolicy } from '../src/factory/host.js';
+import { memberPortsOf } from '../src/factory/member-ports.js';
+import { attachFactoryHost, attachMemberPolicy, factoryChanged } from '../src/factory/host.js';
 import { FactoryHere, factoryHost, writeFactoryFile } from '../src/factory/service.js';
 import { SocketClient } from '../src/ipc/socket-client.js';
+import type { AskPort } from '../src/machines/factory-asks.js';
 import { Machines } from '../src/machines/machines.js';
 import { attachMachines } from '../src/machines/registry.js';
+import { AskerPresence } from '../src/machines/asker-presence.js';
 import { generateIdentity } from '../src/net/crypto.js';
 import { TerminalManager } from '../src/terminal/pty-host.js';
 
@@ -43,7 +46,7 @@ export function useFactoryNet() {
     for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
   });
 
-  async function install(name: string, opts: { factory?: boolean; board?: BoardPort; relay?: RelayTunnel; refuseDirect?: boolean; openRelay?: OpenRelay } = {}) {
+  async function install(name: string, opts: { factory?: boolean; board?: BoardPort; relay?: RelayTunnel; refuseDirect?: boolean; openRelay?: OpenRelay; asks?: AskPort } = {}) {
     const dir = mkdtempSync(path.join(os.tmpdir(), 'beluga-factory-net-'));
     dirs.push(dir);
     const identity = generateIdentity();
@@ -76,7 +79,8 @@ export function useFactoryNet() {
       staggerMs: 0,
       ...(opts.refuseDirect ? { refuseDirect: true } : {}),
       ...(opts.openRelay ? { openRelay: opts.openRelay } : {}),
-      ...(opts.factory ? { factory: lazyPort(() => factory) } : {}),
+      ...(opts.asks ? { factoryAsks: () => opts.asks! } : {}),
+      ...(opts.factory ? { factory: { ...lazyPort(() => factory), memberPort: (peer: string, port: number) => memberPortsOf(session as never).reach(peer, port) } } : {}),
     });
     attachMachines(session, machines);
     server.routeMachines((id, ws, hello) => machines.door.open(id, ws, hello));
@@ -110,15 +114,20 @@ export function useFactoryNet() {
         relay: { add: (r) => host.reach.server.add(r), remove: (k) => host.reach.server.remove(k) },
       });
       attachMemberPolicy(session, factory.policy);
+      factory.members.onChange(() => factoryChanged(session));
     }
     attachFactoryHost(session, factoryHost(factory, machines));
     const port = await server.listen();
+    // Members linked now are online in the factory's view (as daemon/main.ts wires it).
+    const askers = new AskerPresence({ store });
+    server.clients.onChange(() => askers.linkedNow(server.clients.list().flatMap((c) => (c.kind === 'machine' && c.device ? [c.device.id] : []))));
     let stopped = false;
     /** This computer goes off. */
     const stop = async (): Promise<void> => {
       if (stopped) return;
       stopped = true;
       await factory?.stop();
+      askers.stop();
       await machines.stop();
       await server.close();
       await host.stop();

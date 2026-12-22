@@ -14,6 +14,7 @@ import type { StepRecord } from '../src/shared/steps.js';
  * - a prompt `P` is answered `echo: P`, after one shell step running `echo P`;
  * - a prompt starting with `ask` runs a command that needs your approval: declined, the step
  *   fails and the answer is `denied: P`;
+ * - a prompt starting with `stay` runs its step, and then works on until it is stopped;
  * - a prompt starting with `wait` keeps working (a shell step that never ends) until interrupted.
  *
  * The prompt the agent sees is Beluga's built prompt; the script reads its last line as `P`.
@@ -244,6 +245,16 @@ export const SCENARIOS: readonly Scenario[] = [
       const guest = backendOf(make).run(runInput('hello', { guest: true }));
       if (rt.capabilities.canGateEveryTool) await expect(guest).resolves.toBe('echo: hello');
       else await expect(guest).rejects.toThrow(/guests/);
+    },
+  },
+  {
+    name: 'ends the turn as a normal end once Beluga says it is over, and its conversation goes on after',
+    run: async (make) => {
+      const at = place();
+      const input = runInput('stay here', { place: at, turnOver: () => 'The work goes on elsewhere.' });
+      expect(await backendOf(make).run(input)).not.toContain('echo:');
+      expect(input.steps.filter((s) => s.kind === 'tool').at(-1)).toMatchObject({ tool: 'Bash', status: 'done' });
+      if (make().capabilities.canResume) expect(await backendOf(make).run(runInput('two', { place: place({ resume: at.sessions[0]! }) }))).toBe('echo: two');
     },
   },
   {

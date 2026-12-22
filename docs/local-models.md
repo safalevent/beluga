@@ -57,19 +57,88 @@ slowly.
 
 ### A factory's local models
 
-A factory you're in offers its own local models on your Mac by itself, on by default. Each local
-model an admin added (**factory.runners.add**, kind `local`) whose endpoint is on the factory's own
-loopback (`http://127.0.0.1:<port>/…`, `localhost` or `[::1]`) becomes one endpoint here per port,
-named after the factory (*lucebox's models*). Its path stays (`/v1`), its models are the runners'
-models, and its format is **OpenAI**: Claude Code goes through the translator, and Codex and
-OpenCode list it in their **Local models** group. It works for any OpenAI-compatible server, such
-as llama.cpp, vLLM or Ollama, on any port.
+A factory finds its own model servers. You don't add them. When it starts, and every few minutes
+after that, it looks on its own computer for:
 
-The factory opens a member's stream only to the ports of its own local runners, checked at each
-request (`serveMemberModels` in `src/machines/forward.ts`). A member can't reach any other port on
-the factory, and a runner removed there closes at once. The port here asks for its own key, as
-above. To stop, open **Settings › Your Computers** › the factory › **Its Models on This Mac**, and
-turn off **Use Its Models Here**. It stays off until you turn it on again.
+- Ollama on port 11434.
+- An OpenAI-compatible server (llama.cpp, vLLM, LM Studio and others) on port 8000, 8080, 8081,
+  1234 or 5000.
+- Any other port an admin names.
+
+Each model a server has becomes one of the factory's local models. Its name is the factory and the
+model, written to read easily: `qwen3.8-flash-next` on Lucebox shows as *Lucebox · Qwen3.8 Flash
+Next*. Work on the factory can run on it, and the model selector on the factory lists it under
+**On Lucebox**.
+
+To see what the factory found, an admin opens the factory's page (**Settings › Your Computers** ›
+the factory), and clicks **Add…** beside **Add a Local Model**. **Model servers found on Lucebox**
+lists each port, what kind of server it is and how many models it has.
+
+**A server with one model at a time.** Some servers (llama.cpp, Lucebox) run one model, and answer
+with it whatever name a request has. The factory looks at what the server runs before each message.
+A model you saved that does not run now stays in the list, greyed, with the model that runs in its
+place. A chat that uses it gets that answer too, not a reply from the other model. Pick the model
+that runs in the chat's model selector: the chat goes on with it, with its conversation. When the
+saved model runs again, you can use it again at once.
+
+**A server that needs a key.** A server that refuses Beluga without a key shows *Needs a key*. To
+use it:
+
+1. On the factory's page, click **Add…** beside **Add a Local Model**.
+2. Type the key into the key field of that port.
+3. Click **Save Key**.
+
+The factory looks again at once, and the server's models appear. The key is kept on the factory, as
+a secret beside your projects' variables there. Nobody sees it again: not other admins, not members,
+not the chat. A key the server refuses shows *Its key was refused*. Save the correct key the same
+way. To remove a key, click the **×** on that port.
+
+**Another port.** Type the port into **Another port** and click **Look There**. The factory looks
+there from now on, after restarts too. Click the **×** on the port to stop.
+
+### A factory on a Lucebox
+
+A Lucebox runs its models under its own manager. Its gateway listens on port 8081, in front of the
+engine on port 8080. The gateway shares the GPU between the models and the image model, and asks for
+a key. A factory recognises a Lucebox by itself, from how the gateway refuses a request with no key.
+
+Until you save the key, the factory uses the engine on port 8080, as on any other computer. To
+connect it, an admin does this once:
+
+1. Open the factory's page. Beside **Connect Its Lucebox**, click **Connect…**.
+2. Click **Open Lucebox Panel**. The panel is on port 7744 of the Lucebox. Some networks don't reach
+   that port, Tailscale included. Then run `ssh -N -L 7744:127.0.0.1:7744 you@your-lucebox` and open
+   `http://localhost:7744/#apps`.
+3. In the panel, open **Advanced options › Private API** and copy the API key. Only an owner of the
+   Lucebox sees the key.
+4. Paste it into the key field of port 8081, and click **Save Key**. A key that the Lucebox refuses
+   is not saved.
+
+From then on:
+
+- **Only the gateway.** The models come from the gateway, one row each. A chat that used a model on
+  port 8080 goes on through the gateway, with its conversation. While the gateway is down, work waits
+  and says so. It does not go back to port 8080. To disconnect, click the **×** on port 8081.
+- **Only what runs now.** People start, stop and change models in the Lucebox panel, never in
+  Beluga. When a model stops, the chat gets the reason from the Lucebox and the models that run. Pick
+  one of them to go on.
+- **Its own limits.** Claude Code gets the model's context window, and an output of at most a quarter
+  of it (32,768 tokens at most), as the Lucebox gives to the agents it starts. A different output
+  limit set in the panel is not read.
+- **The cloud.** With Cloud help or Lucebox Mix on, the list also has cloud models. They are greyed
+  and say why. Claude Code's work stays on the Lucebox. Work of Codex and OpenCode may go to the
+  cloud, and the model's row says so.
+- **The key** stays on the factory. Claude Code gets a token of Beluga's bridge, never the key.
+
+**On your Mac.** A factory you're in offers its models on your Mac too, on by default. Pick one under
+**Local model** in the agent box, the same as any model: *Lucebox · Qwen3.8 Flash Next*. Your
+requests go to the factory over Beluga's own link. No port is opened on the factory, and you don't
+need a VPN. A server that needs a key works on your Mac too: the factory adds its key to each of
+your requests, and the key never comes to your Mac. While the factory is offline, its models stay
+in the picker, greyed.
+
+To stop, open **Settings › Your Computers** › the factory › **Its Models on This Mac**, and turn off
+**Use Its Models Here**. It stays off until you turn it on again.
 
 ## Codex and OpenCode on a local model
 
@@ -123,9 +192,13 @@ So a run on an endpoint is **Lean** by default. Each endpoint has a **Tools** se
 | | Lean (default) | Full |
 | --- | --- | --- |
 | Claude Code's own tools | Bash, Read, Edit, Write, Agent, WebFetch, Skill and the other core tools | All of them |
-| Beluga's tools | `send_chat`, `list_peers`, `send_file`, `write_report` (and `work_in_project` or `end_dialogue` where a run needs them); a compact task board: `task_get`, `task_list`, `task_update`, `task_note`, `task_brief_edit`, `task_attach_proof`, `task_create` | All of them |
-| Left out | Your phone, your Mac, Claude in Chrome, your own MCP servers and connectors, sentinels and dashboards, the board's admin tools (`task_define`, `task_start`, `board_create`, `task_relate`, `task_archive`, `task_delete`) and its long task brief, threads, other chats, call notes, shared folders, previews and views; Claude Code's agent-team, scheduling and worktree tools, and WebSearch (only Anthropic's server runs it) | Nothing |
+| Beluga's tools | `send_chat`, `list_peers`, `send_file`, `write_report` (and `work_in_project`, `end_dialogue` or, on a factory, `user_computer` where a run needs them; `user_computer` also searches and calls the member's own MCP tools, so none of their definitions is in the prompt); a compact task board: `task_get`, `task_list`, `task_update`, `task_note`, `task_brief_edit`, `task_attach_proof`, `task_create` | All of them |
+| Left out | Your phone and your Mac on a factory (on your Mac they stay), Claude in Chrome, your own MCP servers and connectors, sentinels and dashboards, the board's admin tools (`task_define`, `task_start`, `board_create`, `task_relate`, `task_move_to`, `task_archive`, `task_delete`) and its long task brief, threads, other chats, call notes, shared folders, previews and views; Claude Code's agent-team, scheduling and worktree tools, and WebSearch (only Anthropic's server runs it) | Nothing |
 | Beluga's instructions | Short: who it is, its few tools, the safety rules, the worktree's rules | All of them, graphs and views too |
+
+Lean also depends on where the run is. On your Mac, a Lean run keeps your Mac's tools, and your
+phone's tools when a phone is paired, because both are there. On a factory, they are left out: a
+factory has no Mac, phone or screen of yours. The compact board is in Lean in both places.
 
 With Lean, the same first message is about 11,000 tokens instead of about 63,000 (estimated from
 the factory's count and the sizes of the parts that are left out). Choose **Full** for a fast,
@@ -158,8 +231,18 @@ tokens. Beluga keeps the start of the prompt the same from one message to the ne
   conversation's first message, so it changed the first bytes of every new conversation. Runs on an
   endpoint set `CLAUDE_CODE_ATTRIBUTION_HEADER=0`, and the translator drops the block if it still
   comes. Only Anthropic's API reads it.
+- Claude Code names the chat's folder and its memory's path near the start of the system prompt, and
+  many models read the tools after it. So a new chat reused almost nothing: on a Lucebox, 777 of
+  about 14,340 tokens, and the first answer waited 30 to 46 seconds. Runs on an endpoint use Claude
+  Code's `excludeDynamicSections`, which moves these to the first message. Beluga sends the chat's
+  own address with the first message too. A new chat then reuses the system prompt and the tools.
+  This does not apply to a run in the agent's terminal.
 - The translator writes the system prompt, the tools and the earlier messages the same way each time.
   Only the new turn is new.
+
+Each message you send is one request to the model. Claude Code makes no extra calls to it for
+titles or checks, and Beluga names worktrees and drafts tasks with your default agent. Two messages
+in a row send the same prompt up to the new message, so the second costs only its new part.
 
 To see what an endpoint got, start Beluga with `BELUGA_BRIDGE_DUMP=<folder>`. Then the translator
 saves each request it sends there (only you can read the files). Compare two requests of one

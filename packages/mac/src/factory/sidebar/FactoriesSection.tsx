@@ -2,51 +2,62 @@ import { useMemo, useState } from 'react';
 import { Icon } from '../../components/Icon.js';
 import { ActionsContext, ActionsDropdown, type ActionItem } from '../../components/SpecMenu.js';
 import { IconButton, cx } from '../../components/ui.js';
-import { Row, Section } from '../../layout/sidebar-parts.js';
+import { NewChatRow, Row, Section } from '../../layout/sidebar-parts.js';
 import side from '../../layout/Sidebar.module.css';
 import pg from '../../layout/project-groups.module.css';
-import { useApp, useBeluga } from '../../lib/beluga.js';
+import { pickRunsOn } from '../../chat/RunsOn.js';
+import { useActions } from '../../lib/actions.js';
+import { useBeluga } from '../../lib/beluga.js';
 import { setPrefs, usePrefs } from '../../lib/prefs.js';
 import { factoryMachineId } from '../../machines/runs-on-model.js';
-import { RemoteWorkRow } from '../../machines/RemoteRows.js';
+import { RemoteTree } from '../../machines/RemoteTree.js';
+import { rowKey } from '../../machines/remote-nesting.js';
 import { PresenceDot } from '../../network/Avatars.js';
 import { factoryLine, roleWord } from '../join/factory-words.js';
 import { InviteSheet } from '../page/InviteSheet.js';
-import { youIn } from '../page/page-model.js';
+import { openFactoryJoin } from '../join/join-sheet.js';
+import { meOn } from '@beluga/shared/factory.js';
 import { openFactorySettings } from '../settings/open-settings.js';
-import { FACTORIES_SECTION, type FactoryGroup, type FactoryRow, factoryFoldKey, factoryGroupsOf, othersOpen, othersOpenKey, presenceLine, toggled } from './factory-groups.js';
+import { FACTORIES_SECTION, type FactoryGroup, factoryFoldKey, factoryGroupsOf, othersOpen, othersOpenKey, presenceLine, toggled } from './factory-groups.js';
+import type { FactoryMark } from './sidebar-model.js';
 import { useSidebarWork } from './use-sidebar-work.js';
 
 /**
  * The sidebar's Factories section (BLG-1629): one group per factory you're in, between Projects and
  * your friends. A group is the factory's work: yours (Mine), then other members' (Others', folded
- * until you open it). Invite and Settings are behind its •••. Nothing while you're in no factory.
+ * until you open it). Invite and Settings are behind its •••. The section's + joins one; in no factory, a quiet Join row (BLG-1638).
  */
 export function FactoriesSection() {
   const { factories, factorySources, marks } = useSidebarWork();
   const groups = useMemo(() => factoryGroupsOf(factories, factorySources, marks, factoryMachineId), [factories, factorySources, marks]);
-  if (!groups.length) return null;
+  const join = <IconButton size="small" icon="plus" label="Join a Factory" onClick={() => openFactoryJoin()} />;
   return (
-    <Section id={FACTORIES_SECTION} title="Factories">
+    <Section id={FACTORIES_SECTION} title="Factories" action={join}>
       <div role="group" aria-label="Factories">
         {groups.map((g) => (
-          <FactoryGroupView key={g.factory.id} group={g} />
+          <FactoryGroupView key={g.factory.id} group={g} marks={marks} />
         ))}
+        {groups.length ? null : <Row className={side.hintRow} icon={<Icon name="factory" size={13} />} label="Join a Factory…" detail="A computer your team works on together. Open an invite link, or join with one here." onClick={() => openFactoryJoin()} data-factory-join />}
       </div>
     </Section>
   );
 }
 
-function FactoryGroupView({ group }: { readonly group: FactoryGroup }) {
+function FactoryGroupView({ group, marks }: { readonly group: FactoryGroup; readonly marks: ReadonlyMap<string, FactoryMark> }) {
   const { factory, mine, others } = group;
   const { ui } = useBeluga();
+  const actions = useActions();
   const { folded } = usePrefs();
-  const self = useApp((st) => st.network.self?.peerId);
   const [inviting, setInviting] = useState(false);
   const shut = folded.includes(factoryFoldKey(factory.id));
   const othersShown = othersOpen(folded, factory.id);
-  const presence = presenceLine(factory, youIn(factory, self));
+  const presence = presenceLine(factory, meOn(factory));
   const toggle = (key: string): void => setPrefs({ folded: toggled(folded, key) });
+  // A new chat with Runs on set to the factory, as its page's New Chat does.
+  const newChat = (): void => {
+    pickRunsOn(undefined, factoryMachineId(factory));
+    actions.run({ type: 'new_chat', projectId: 'chats' });
+  };
   const menu: ActionItem[] = [
     ...(factory.you.role === 'admin' ? [{ label: 'Invite People…', icon: 'plus' as const, onSelect: () => setInviting(true) }] : []),
     { label: `${factory.name} Settings…`, icon: 'gear', onSelect: () => openFactorySettings(ui, factory.id) },
@@ -77,7 +88,8 @@ function FactoryGroupView({ group }: { readonly group: FactoryGroup }) {
                   <IconButton size="small" icon="more" label={`More for ${factory.name}`} onClick={(e) => e.stopPropagation()} />
                 </ActionsDropdown>
               </span>
-              <span data-factory-presence title={presence}>
+              {/* side.status: a grid cell centred on the row's line, as other rows' trailing dots (an inline span sat on the text's baseline). */}
+              <span className={side.status} data-factory-presence title={presence}>
                 <PresenceDot state={factory.online ? 'online' : 'offline'} size={7} label={presence} />
               </span>
             </>
@@ -86,10 +98,11 @@ function FactoryGroupView({ group }: { readonly group: FactoryGroup }) {
       </ActionsContext>
       {shut ? null : (
         <>
-          {mine.map((r) => (
-            <Line key={r.item.id} row={r} indent={1} />
+          {mine.map((n) => (
+            <RemoteTree key={rowKey(n.row)} node={n} indent={1} marks={marks} />
           ))}
-          {mine.length ? null : <Row className={side.hintRow} indent={1} icon={<Icon name="chat" size={13} />} label="Nothing of yours here yet" detail={`Pick ${factory.name} under Runs on to start work there.`} data-factory-mine-empty />}
+          {/* Always there, also with nothing of yours yet: the way in. */}
+          <NewChatRow indent={1} label="Start a chat here" title={factory.online ? `Start a chat on ${factory.name}` : `${factory.name} is offline`} disabled={!factory.online} onClick={newChat} />
           {others.length ? (
             <Row
               indent={1}
@@ -102,15 +115,10 @@ function FactoryGroupView({ group }: { readonly group: FactoryGroup }) {
               onClick={() => toggle(othersOpenKey(factory.id))}
             />
           ) : null}
-          {others.length && othersShown ? others.map((r) => <Line key={r.item.id} row={r} indent={2} />) : null}
+          {others.length && othersShown ? others.map((n) => <RemoteTree key={rowKey(n.row)} node={n} indent={2} marks={marks} />) : null}
         </>
       )}
       {inviting ? <InviteSheet factory={factory} close={() => setInviting(false)} /> : null}
     </div>
   );
-}
-
-function Line({ row, indent }: { readonly row: FactoryRow; readonly indent: number }) {
-  const { mark, ...t } = row;
-  return <RemoteWorkRow t={t} indent={indent} mark={mark} />;
 }

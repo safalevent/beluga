@@ -7,6 +7,7 @@ import { appUpdateWords } from '@beluga/machines/app-update.js';
 import type { KeepRunningView } from '@beluga/machines/keep-running.js';
 import { type CopyView, copyWords } from '@beluga/machines/copy-words.js';
 import type { MachineIcon } from '@beluga/shared/settings-schema.js';
+import type { FactoryAlways } from '@beluga/shared/computer-ask.js';
 import type { EnvSendAlways } from '@beluga/shared/env-send.js';
 import { Icon, type IconName } from '../components/Icon.js';
 import { ActionsDropdown, type ActionItem } from '../components/SpecMenu.js';
@@ -21,6 +22,7 @@ import { keepFactoryPane, useFactoryPane } from '../factory/settings/open-settin
 import { MachineMark } from '../machines/MachineMark.js';
 import { onMachine, pageOfChannel } from '../machines/pane-model.js';
 import { useActions } from '../lib/actions.js';
+import { usePlaceMachines } from '../machines/places.js';
 import { ICON_CHOICES, healthOf, kindLine, loadLine, runOnOptions } from '../machines/model.js';
 import { SetUpSteps, useSetUp } from '../machines/SetUp.js';
 import { sshRows, useSshStatus } from '../machines/ssh-menu.js';
@@ -66,6 +68,8 @@ export function MachinesSettings() {
 function ComputersSettings() {
   const { client } = useBeluga();
   const runOn = useApp((st) => st.prefs.runOn);
+  // The place model (BLG-1637): your computers and the factories you're in; a factory can be the default.
+  const places = usePlaceMachines();
   const othersRunHere = useApp((st) => st.prefs.othersRunHere !== false);
   const sameEnv = useApp((st) => st.prefs.sameEnvOnDevices !== false);
   const [machines, setMachines] = useState<readonly MachineView[] | undefined>();
@@ -96,7 +100,7 @@ function ComputersSettings() {
     <>
       <Group title="Where new work runs">
         <Row label="Run New Work On" detail={placement?.why ?? 'Worktrees, runs, plans and sentinels you start from now on.'}>
-          <Select label="Run New Work On" value={runOn === 'best' || machines?.some((m) => m.id === runOn) ? runOn : 'here'} onChange={(v) => void client.api.session.setPrefs({ runOn: v })} options={runOnOptions(here, machines ?? [])} />
+          <Select label="Run New Work On" value={runOn === 'best' || places.some((m) => m.id === runOn) ? runOn : 'here'} onChange={(v) => void client.api.session.setPrefs({ runOn: v })} options={runOnOptions(here, places)} />
         </Row>
         {machines?.some((m) => m.peer) ? (
           <Row label="Let My Other Devices Run Work Here" detail={othersRunHere ? `Your other Macs and PCs can start worktrees, runs and chats on ${here}.` : `Your other devices can’t start work on ${here}; their Runs on says why.`}>
@@ -118,6 +122,7 @@ function ComputersSettings() {
       </Group>
       <FactoriesGroup />
       <EnvSentAlways />
+      <FactoryAlwaysRows />
       {machines?.length ? <YourSettings sync={sync} onClear={() => void client.call('machines.settingsSync.clear').then(refresh, () => undefined)} /> : null}
     </>
   );
@@ -195,8 +200,29 @@ function EnvSentAlways() {
   return (
     <Group title="Env files sent without asking">
       {always.map((a) => (
-        <Row key={a.root} label={a.name} detail="Its .env files go to your computers when a worktree there lacks them.">
-          <Button size="small" variant="quiet" onClick={() => void client.call('machines.env.forget', a.root).then((list) => setAlways(list as readonly EnvSendAlways[]), () => undefined)}>
+        <Row key={`${a.root} ${a.factory?.id ?? ''}`} label={a.name} detail={a.factory ? `Its .env files go to your worktrees on ${a.factory.name}, where every member can read them.` : 'Its .env files go to your computers when a worktree there lacks them.'}>
+          <Button size="small" variant="quiet" onClick={() => void client.call('machines.env.forget', a.root, ...(a.factory ? [a.factory.id] : [])).then((list) => setAlways(list as readonly EnvSendAlways[]), () => undefined)}>
+            Ask Again
+          </Button>
+        </Row>
+      ))}
+    </Group>
+  );
+}
+
+/** What agents on your factories take of this computer without asking (BLG-1701): Ask Again takes it back. */
+function FactoryAlwaysRows() {
+  const { client } = useBeluga();
+  const [always, setAlways] = useState<readonly FactoryAlways[]>([]);
+  useEffect(() => {
+    void client.call('machines.factoryAsks.always').then((list) => setAlways(list as readonly FactoryAlways[]), () => undefined);
+  }, [client]);
+  if (!always.length) return null;
+  return (
+    <Group title="What factories take without asking">
+      {always.map((a) => (
+        <Row key={a.id} label={a.project} detail={a.tool ? `${a.factoryName} uses ${a.tool.split('__').slice(2).join('__')}, which only reads.` : a.command ? `${a.factoryName} runs exactly: ${a.command}` : `${a.factoryName} reads its files that hold no secrets.`}>
+          <Button size="small" variant="quiet" onClick={() => void client.call('machines.factoryAsks.forget', a.id).then((list) => setAlways(list as readonly FactoryAlways[]), () => undefined)}>
             Ask Again
           </Button>
         </Row>

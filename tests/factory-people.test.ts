@@ -34,8 +34,8 @@ describe('knocks and join requests as NeedsYou', () => {
     await screenB.call('factory.knock', fid, { kind: 'chat', id: WA });
 
     // Alice's own Beluga learns it from the factory, and her NeedsYou has it.
-    await alice.machines.refreshFactories();
-    const need = needsYou(alice.store.getState()).find((n) => n.id.startsWith('factory-knock:'));
+    // Pushed on her link (BLG-1640): no ask.
+    const need = await waitFor(() => needsYou(alice.store.getState()).find((n) => n.id.startsWith('factory-knock:')), 10_000);
     expect(need).toMatchObject({ kind: 'request', title: 'Bob knocks on Fix the login', actions: [{ label: 'Allow', tone: 'main' }, { label: 'Not Now', tone: 'danger' }] });
     // Bob's app has nothing to answer.
     await bob.machines.refreshFactories();
@@ -55,8 +55,7 @@ describe('knocks and join requests as NeedsYou', () => {
     expect(await carol.machines.joinFactory(request.link)).toEqual({ kind: 'waiting', name: 'build-box' });
     expect(carol.machines.factories()).toEqual([]);
 
-    await alice.machines.refreshFactories();
-    const need = needsYou(alice.store.getState()).find((n) => n.id.startsWith('factory-join:'));
+    const need = await waitFor(() => needsYou(alice.store.getState()).find((n) => n.id.startsWith('factory-join:')), 10_000);
     expect(need).toMatchObject({ title: 'Carol asks to join build-box', actions: [{ label: 'Approve', method: 'factory.requests.approve' }, { label: 'Decline', method: 'factory.requests.decline' }] });
     await factoryCall(alice.session, need!.actions[0]!.method as never, need!.actions[0]!.args);
     expect(box.factory!.members.get(carol.identity.peerId)?.role).toBe('member');
@@ -100,8 +99,7 @@ describe('questions go to the owner’s devices', () => {
     expect(box.factory!.waiting()).toEqual([]);
     // Away past the set time (her id left `askers`): Bob, an admin, sees it.
     box.store.dispatch({ type: 'askers', askers: {} });
-    await bob.machines.refreshFactories();
-    expect(needsYou(bob.store.getState()).find((n) => n.id.startsWith('factory-waits:'))).toMatchObject({ title: 'Waits for Alice: Run npm test?' });
+    expect(await waitFor(() => needsYou(bob.store.getState()).find((n) => n.id.startsWith('factory-waits:')), 10_000)).toMatchObject({ title: 'Waits for Alice: Run npm test?' });
   }, 120_000);
 });
 

@@ -5,6 +5,7 @@ import { lstat, readdir } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { GIT_IN_ENGLISH, gitEnv } from './git.js';
+import { pastHalfMade } from './half-made.js';
 import { tarCommand } from '../shared/tar.js';
 
 /**
@@ -38,7 +39,7 @@ export function run(cmd: string, args: readonly string[], opts: { cwd: string; e
   });
 }
 
-export const git = (cwd: string, args: readonly string[], env?: Partial<NodeJS.ProcessEnv>, timeoutMs?: number): Promise<string> => run('git', args, { cwd, ...(env ? { env } : {}), ...(timeoutMs ? { timeoutMs } : {}) });
+export const git = (cwd: string, args: readonly string[], env?: Partial<NodeJS.ProcessEnv>, timeoutMs?: number): Promise<string> => pastHalfMade(args, (a) => run('git', a, { cwd, ...(env ? { env } : {}), ...(timeoutMs ? { timeoutMs } : {}) }));
 /** Paths given to git as they are (a "[" or "*" in a name is just a character). */
 export const gitLiteral = (cwd: string, args: readonly string[]): Promise<string> => git(cwd, ['--literal-pathspecs', ...args]);
 export const tryGit = (cwd: string, args: readonly string[]): Promise<string | undefined> => git(cwd, args).then((s) => s.trim(), () => undefined);

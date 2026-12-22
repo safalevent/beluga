@@ -20,7 +20,7 @@ export const ACCESS_HINT: Readonly<Record<Access, string>> = {
 export interface AccessSide {
   readonly factory: Pick<FactoryView, 'you' | 'members'>;
   readonly item: Pick<FactoryItem, 'owned'>;
-  /** Your peer id on the factory (`youIn`: the factory's own `you.peerId`, never this app's network id). */
+  /** Your peer id on the factory (`meOn`: the factory's own `you.peerId`, never this app's network id). */
   readonly you: string | undefined;
 }
 
@@ -54,30 +54,4 @@ export interface AccessMenuItem {
 /** The menu's three rows: a checkmark on the one it is now; picking another calls `set`. */
 export function accessMenu(now: Access, set: (access: Access) => void): AccessMenuItem[] {
   return ACCESS_ORDER.map((a) => ({ label: ACCESS_LABEL[a], hint: ACCESS_HINT[a], checked: a === now, onSelect: () => (a === now ? undefined : set(a)) }));
-}
-
-/**
- * A choice made here, shown at once (BLG-1630): the factory's own view comes back only on the next
- * refresh, a link and a full `factory.list` away (up to 30 s and more), so the control doesn't wait
- * for it. `pending` until the factory answers the call; then kept until its view agrees, or `until`.
- */
-export interface AccessChoice {
-  readonly access: Access;
-  readonly pending: boolean;
-  readonly until: number;
-}
-
-/** How long a confirmed choice outlives a view that still says otherwise (someone else changed it meanwhile). */
-export const CHOICE_HOLD_MS = 90_000;
-
-/** What the control shows: your choice while it waits or the view hasn't caught up, else the factory's view. */
-export function shownAccess(view: Access, choice: AccessChoice | undefined, now: number): { readonly access: Access; readonly pending: boolean } {
-  if (!choice || choice.access === view || (!choice.pending && now > choice.until)) return { access: view, pending: false };
-  return { access: choice.access, pending: choice.pending };
-}
-
-/** The access the factory answered `factory.access.set` with (an older factory answers nothing to go by). */
-export function answeredAccess(result: unknown): Access | undefined {
-  const a = (result as { access?: unknown } | null | undefined)?.access;
-  return a === 'open' || a === 'claimed' || a === 'private' ? a : undefined;
 }

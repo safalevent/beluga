@@ -30,6 +30,16 @@ export function AccessMark({ mark }: { readonly mark: Pick<FactoryMark, 'access'
   );
 }
 
+/** Kept on the factory (BLG-1669): one icon, the words and where to Remove it in its tooltip; not kept: nothing. */
+export function KeptMark({ mark }: { readonly mark: Pick<FactoryMark, 'kept' | 'factoryName'> }) {
+  if (!mark.kept) return null;
+  return (
+    <span className={c.rowTag} title={`${mark.kept}. Remove it on ${mark.factoryName}’s page.`} aria-label={mark.kept} data-kept>
+      <Icon name="pin" size={12} />
+    </span>
+  );
+}
+
 /** The row's start for someone else's item: their avatar. Yours keeps the row's own icon. */
 export function OwnerLead({ mark }: { readonly mark: FactoryMark }) {
   if (mark.person === ME) return null;

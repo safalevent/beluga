@@ -102,7 +102,7 @@ function setup(opts: { sentinel?: (channel: string) => { inRun: boolean; access?
   const h = new AgentHost({
     store,
     ...(opts.restore ? { restoreChat } : {}),
-    ...(opts.selfControl ? { selfControl: () => ({ merge: async () => 'Merged', autopilot: () => 'On' }) } : {}),
+    ...(opts.selfControl ? { selfControl: () => ({ merge: async () => 'Merged', autopilot: () => 'On', archive: async () => 'Archived', restore: async () => 'Restored', remove: async () => 'Deleted' }) } : {}),
     ...(triage ? { settleAfterRun: (channel, ids) => triage.settleAfterRun(channel, ids) } : {}),
     selfId: () => ME,
     send: send as never,
@@ -402,12 +402,12 @@ describe('a run that only looks, with nobody there, lists and reads chats and se
     }
   });
 
-  it('merge_worktree and set_autopilot: your own run has them, a sentinel run never', async () => {
+  it('merge_worktree, set_autopilot and putting chats away: your own run has them, a sentinel run never', async () => {
     for (const [sentinel, has] of [[undefined, true], [{ inRun: true, access: 'ship' }, false]] as const) {
       const t = setup({ selfControl: true, sentinel: (channel) => (channel === SOURCE ? sentinel : undefined) });
       await t.working(SOURCE);
       const names = chatToolNames(t);
-      expect([names.includes('merge_worktree'), names.includes('set_autopilot')]).toEqual([has, has]);
+      for (const name of ['merge_worktree', 'set_autopilot', 'archive_chat', 'restore_chat', 'delete_chat']) expect(names.includes(name), name).toBe(has);
       await t.end(SOURCE);
     }
   });

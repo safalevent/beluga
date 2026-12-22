@@ -59,14 +59,25 @@ test('every factory screen, light and dark', async ({ page }) => {
   await page.keyboard.press('Escape');
   for (const name of ['bob-api', 'landing']) await sidebar(page).getByRole('button', { name: `Show what's in ${name}`, exact: true }).first().click();
 
-  // Someone else's Claimed chat, then your own made Private.
-  await sidebar(page).getByRole('button', { name: 'add-auth, Theo’s, on build-box' }).click();
+  // Someone else's Claimed chat, then your own made Private: each from the factory's group under
+  // Factories (its rows name no project; the copies under your projects end ", in bob-api", BLG-1680).
+  const group = sidebar(page).locator('[data-factory-group]');
+  await expect(sidebar(page).getByRole('button', { name: 'add-auth, Theo’s, on build-box, in bob-api', exact: true })).toBeVisible();
+  await group.locator('[data-factory-others]').click();
+  await group.getByRole('button', { name: 'add-auth, Theo’s, on build-box', exact: true }).click();
   await expect(page.getByRole('status', { name: 'Theo is working on this' })).toBeVisible({ timeout: 20_000 });
   await snap(page, '03-claimed-chat');
-  await sidebar(page).getByRole('button', { name: 'How do deploys work?, yours, on build-box' }).click();
+  await group.getByRole('button', { name: 'How do deploys work?, yours, on build-box', exact: true }).click();
   const own = page.locator('[data-factory-owner]');
   await expect(own).toBeVisible({ timeout: 20_000 });
-  await own.getByRole('radio', { name: 'Private' }).or(own.getByRole('tab', { name: 'Private' })).click();
+  // One button with its access; its menu has the three (BLG-1630). The strip draws again as the view refreshes.
+  const priv = page.getByRole('menuitem', { name: /^Private/ }).or(page.getByRole('menuitemcheckbox', { name: /^Private/ }));
+  await expect(async () => {
+    if (!(await priv.isVisible())) await own.getByRole('button', { name: /^Who may work on it: Open/ }).click();
+    await expect(priv).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 20_000 });
+  await priv.click();
+  await expect(own.getByRole('button', { name: /^Who may work on it: Private/ })).toBeVisible({ timeout: 20_000 });
   await snap(page, '04-private-chat');
 
   // A waiting item: Work › Queue.
@@ -91,6 +102,8 @@ test('every factory screen, light and dark', async ({ page }) => {
   const pane = page.locator('[data-factory-settings]');
   await pane.getByRole('button', { name: /^More for Ada/ }).click();
   await page.getByRole('menuitem', { name: 'Make Member' }).click();
-  await expect(pane.getByRole('button', { name: 'Invite People…' })).toBeDisabled();
+  // A member: no Invite People… (admins invite, BLG-1639), and Models to read.
+  await expect(pane.getByRole('button', { name: 'Invite People…' })).toHaveCount(0);
+  await expect(pane.getByText('Models', { exact: true })).toBeVisible();
   await snap(page, '11-settings-member');
 });

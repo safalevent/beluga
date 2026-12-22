@@ -68,6 +68,7 @@ export const PHONE: Record<Method, Side> = {
   'host.stopRun': 'phone',
   // Stop one child thread: like Stop, phone-sized.
   'threads.stop': 'phone',
+  'threads.turn': 'mac',
   'threads.stopAll': 'phone',
   'host.cancelQueued': 'phone',
   'host.reorderQueued': 'mac',
@@ -160,6 +161,9 @@ export const PHONE: Record<Method, Side> = {
   'workspaces.deleteLoss': 'mac',
   'workspaces.leavePreview': 'mac',
   'workspaces.freeSpace': 'mac',
+  'workspaces.setStay': 'mac',
+  'workspaces.lostFolders': 'mac',
+  'workspaces.removeLostFolders': 'mac',
   'workspaces.fillIn': 'mac',
   'workspaces.takeTurn': 'mac',
   'workspaces.giveTurnBack': 'mac',
@@ -407,7 +411,7 @@ export const PHONE: Record<Method, Side> = {
   'slack.setRunMentionsOn': 'mac',
   // Factories (BLG-1521): the phone reads them and answers what waits on you (a knock, a join request); the rest is the Mac's.
   'factory.list': 'phone',
-  'factory.join': 'mac',
+  'factory.join': 'phone',
   'factory.leave': 'mac',
   'factory.invite': 'mac',
   'factory.requests.approve': 'phone',
@@ -453,6 +457,7 @@ export const PHONE: Record<Method, Side> = {
   'factory.follow': 'mac',
   'factory.unfollow': 'mac',
   'factory.slack.connect': 'mac',
+  'factory.startChat': 'phone',
   'factory.slack.disconnect': 'mac',
   'factory.slack.take': 'mac',
   'revenuecat.connect': 'mac',
@@ -576,6 +581,7 @@ export const PHONE: Record<Method, Side> = {
   'board.remove': 'mac',
   // Start a task in a new worktree (with Claude on it), as the Mac's Start does.
   'board.start': 'phone',
+  'board.moveTo': 'mac',
   // Who works a task from its next start (BLG-498): a pick from a list, as the Mac's task page has it.
   'board.setAgent': 'phone',
   'board.settleGone': 'mac',
@@ -680,6 +686,9 @@ export const PHONE: Record<Method, Side> = {
   'triage.snooze': 'phone',
   'triage.wake': 'phone',
   'triage.setAutoSettle': 'phone',
+  // The card above the box is the Mac's (BLG-76): the phone shows its asks in Needs You.
+  'triage.mute': 'mac',
+  'triage.unmute': 'mac',
   // Team boards: answering an offer is the phone's (a NeedsYou card); leaving a team is the Mac's.
   'team.answer': 'phone',
   'team.leave': 'mac',
@@ -811,6 +820,9 @@ export const PHONE: Record<Method, Side> = {
   'machines.ready.start': 'mac',
   'machines.ready.status': 'mac',
   'machines.ready.install': 'mac',
+  'machines.bring.next': 'mac',
+  'machines.bring.put': 'mac',
+  'machines.bring.mine': 'mac',
   // Set Up a computer from the phone (BLG-1408): start it, the code Claude's page shows, stop; how it goes comes in Needs You.
   'machines.setup.start': 'phone',
   'machines.setup.status': 'phone',
@@ -825,6 +837,7 @@ export const PHONE: Record<Method, Side> = {
   'machines.upload.put': 'mac',
   'machines.download.piece': 'mac',
   'machines.exec': 'mac',
+  'machines.runThere': 'mac',
   'machines.ask': 'mac',
   'machines.ask.wait': 'mac',
   'machines.ask.stop': 'mac',
@@ -842,6 +855,9 @@ export const PHONE: Record<Method, Side> = {
   'machines.env.decide': 'mac',
   'machines.env.always': 'mac',
   'machines.env.forget': 'mac',
+  'machines.typed': 'mac',
+  'machines.factoryAsks.always': 'mac',
+  'machines.factoryAsks.forget': 'mac',
   'machines.secrets': 'mac',
   'machines.settingsSync': 'mac',
   'machines.settingsSync.clear': 'mac',

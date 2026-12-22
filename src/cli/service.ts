@@ -3,18 +3,31 @@ import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node
 import os from 'node:os';
 import path from 'node:path';
 import { belugaEnv } from '../core/beluga-env.js';
+import { belugaChannel } from '../core/channel.js';
 import { belugaHome } from '../core/home.js';
 import { runningDaemon } from '../daemon/files.js';
 import { homebrewInstall } from './homebrew.js';
 import { type Exit, type Io, errorText } from './io.js';
 import { tilde } from './paths.js';
 
-/** launchd's name for it, after the Mac app's identifier. */
-export const LAUNCHD_LABEL = 'io.github.kayraucklnc.beluga.server';
-export const SYSTEMD_UNIT = 'beluga.service';
+const PRE = belugaChannel() === 'pre';
+/** launchd's name for it, after the Mac app's identifier; Beluga Pre's own (BLG-1649). */
+export const LAUNCHD_LABEL = PRE ? 'io.github.kayraucklnc.beluga.server.pre' : 'io.github.kayraucklnc.beluga.server';
+export const SYSTEMD_UNIT = PRE ? 'beluga-pre.service' : 'beluga.service';
 
 /** Run a program; resolves with what it printed and its exit code (127: it isn't there). */
 export type Exec = (cmd: string, args: readonly string[]) => Promise<{ readonly code: number; readonly out: string }>;
+
+/** Run a program with these extra variables (a user bus for `systemctl --user`). */
+export const execWith =
+  (extra: Readonly<Record<string, string>>): Exec =>
+  (cmd, args) =>
+    new Promise((resolve) => {
+      execFile(cmd, [...args], { timeout: 30_000, env: { ...process.env, ...extra } }, (err, stdout, stderr) => {
+        const code = err ? (typeof (err as NodeJS.ErrnoException).code === 'number' ? Number((err as NodeJS.ErrnoException).code) : (err as NodeJS.ErrnoException).code === 'ENOENT' ? 127 : 1) : 0;
+        resolve({ code, out: `${stdout}${stderr}`.trim() });
+      });
+    });
 
 export const exec: Exec = (cmd, args) =>
   new Promise((resolve) => {
@@ -26,7 +39,10 @@ export const exec: Exec = (cmd, args) =>
 
 export interface ServiceEnv {
   readonly platform: NodeJS.Platform;
+  /** The user's own home, from the user database: never $HOME, which `sudo` may leave as another user's (BLG-1650). */
   readonly home: string;
+  /** Linux: the user's runtime folder, where systemd's user bus is (/run/user/<uid>). */
+  readonly runtimeDir?: string;
   readonly uid: number;
   readonly user: string;
   /** The command that runs Beluga: the server install's launcher, else this Node and this cli.js. */
@@ -36,21 +52,37 @@ export interface ServiceEnv {
   readonly exec: Exec;
 }
 
+/**
+ * What `systemctl --user` needs and `sudo -iu <user>` doesn't set (BLG-1650): the runtime folder and
+ * its bus. Variables already set win.
+ */
+export function userBusEnv(uid: number, now: NodeJS.ProcessEnv = process.env): Record<string, string> {
+  const runtime = now.XDG_RUNTIME_DIR || `/run/user/${uid}`;
+  return { XDG_RUNTIME_DIR: runtime, DBUS_SESSION_BUS_ADDRESS: now.DBUS_SESSION_BUS_ADDRESS || `unix:path=${runtime}/bus` };
+}
+
 export function serviceEnv(): ServiceEnv {
   const root = belugaEnv('SERVER_ROOT');
   const home = belugaEnv('HOME');
+  const uid = process.getuid?.() ?? 0;
+  const linux = process.platform === 'linux';
+  const bus = linux ? userBusEnv(uid) : undefined;
   return {
     platform: process.platform,
-    home: os.homedir(),
-    uid: process.getuid?.() ?? 0,
+    home: os.userInfo().homedir || os.homedir(),
+    ...(bus ? { runtimeDir: bus.XDG_RUNTIME_DIR } : {}),
+    uid,
     user: os.userInfo().username,
     // From Homebrew: through opt/, so the service still starts after `brew upgrade` drops this keg.
     command: root ? [path.join(homebrewInstall(root)?.stableRoot ?? root, 'bin', 'beluga')] : [process.execPath, ...process.execArgv, realpathSync(process.argv[1]!)],
     // BELUGA_SERVICE: the daemon says in daemon.json that the service runs it, so the Mac app joins it and leaves it running (BLG-1329).
-    env: { PATH: process.env.PATH ?? '/usr/local/bin:/usr/bin:/bin', ...(home ? { BELUGA_HOME: home } : {}), BELUGA_SERVICE: '1' },
-    exec,
+    env: { PATH: process.env.PATH ?? '/usr/local/bin:/usr/bin:/bin', ...(home ? { BELUGA_HOME: home } : {}), ...(PRE ? { BELUGA_CHANNEL: 'pre' } : {}), BELUGA_SERVICE: '1' },
+    exec: bus ? execWith(bus) : exec,
   };
 }
+
+/** Where root puts the system unit that runs Beluga as the service user (BLG-1650), when that user has no systemd of its own. */
+export const SYSTEM_UNIT_PATH = `/etc/systemd/system/${SYSTEMD_UNIT}`;
 
 const unitPath = (e: ServiceEnv): string => path.join(e.home, '.config', 'systemd', 'user', SYSTEMD_UNIT);
 const plistPath = (e: ServiceEnv): string => path.join(e.home, 'Library', 'LaunchAgents', `${LAUNCHD_LABEL}.plist`);
@@ -75,11 +107,20 @@ export function systemdUnit(e: ServiceEnv): string {
     // `beluga stop` ends it cleanly and it stays stopped; a crash starts it again.
     'Restart=on-failure',
     'RestartSec=5',
+    // Stopping it ends Beluga only: an update it started (install.sh) goes on and starts it again (BLG-1651).
+    'KillMode=process',
     '',
     '[Install]',
     'WantedBy=default.target',
     '',
   ].join('\n');
+}
+
+/** The system unit: the same as the user unit, run by the system's systemd as `user` (root's fallback, BLG-1650). */
+export function systemUnit(e: ServiceEnv, user: { readonly name: string; readonly home: string }): string {
+  return systemdUnit(e)
+    .replace('[Service]\n', `[Service]\nUser=${user.name}\nWorkingDirectory=${user.home}\nEnvironment=${sdQuote(`HOME=${user.home}`)}\n`)
+    .replace('WantedBy=default.target', 'WantedBy=multi-user.target');
 }
 
 /** The launchd agent: the same, at login on a Mac. */
@@ -154,11 +195,27 @@ async function linger(e: ServiceEnv, io: Io): Promise<void> {
   io.out(`For it to start at boot and keep running after you log out, systemd needs lingering on for you:\n  sudo loginctl enable-linger ${e.user}\nUntil then it runs while you're logged in.\n`);
 }
 
+/** How long systemd takes to start a user's manager after lingering goes on. */
+export const USER_BUS_WAIT_MS = 10_000;
+
+/**
+ * Whether this user has a systemd user session. Under `sudo -iu <user>` there is none until lingering
+ * is on (no /run/user/<uid>): it tries to turn lingering on once, then waits for the bus (BLG-1650).
+ */
+export async function userSession(e: ServiceEnv, waitMs = USER_BUS_WAIT_MS): Promise<{ readonly code: number; readonly out: string }> {
+  const probe = await e.exec('systemctl', ['--user', 'show-environment']);
+  if (probe.code === 0 || probe.code === 127 || !e.runtimeDir || existsSync(path.join(e.runtimeDir, 'bus'))) return probe;
+  if ((await e.exec('loginctl', ['enable-linger', e.user])).code !== 0) return probe;
+  const bus = path.join(e.runtimeDir, 'bus');
+  for (let waited = 0; waited < waitMs && !existsSync(bus); waited += 250) await new Promise((r) => setTimeout(r, 250));
+  return e.exec('systemctl', ['--user', 'show-environment']);
+}
+
 /** `beluga service install`. */
 export async function installService(e: ServiceEnv, io: Io): Promise<Exit> {
   if (e.platform !== 'linux' && e.platform !== 'darwin') return unsupported(e, io);
   if (e.platform === 'linux') {
-    const probe = await e.exec('systemctl', ['--user', 'show-environment']);
+    const probe = await userSession(e);
     if (probe.code !== 0) {
       io.err(`This computer has no systemd user session to keep Beluga in (${probe.code === 127 ? 'no systemctl' : probe.out.split('\n')[0] || 'systemctl --user failed'}).\nRun \`beluga up\` instead: it keeps running until the computer restarts. In a container, run \`beluga up --foreground\` as its command.\n`);
       return 1;

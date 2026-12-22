@@ -2,6 +2,7 @@ import { accessSync, constants, mkdirSync, readFileSync, renameSync, writeFileSy
 import path from 'node:path';
 import { belugaHome } from '../../../core/home.js';
 import type { ShellSetup } from '../../prompt.js';
+import { LIVE_VARS } from './live-vars.js';
 import { HELD_RESTORE, SHELL_RESTORE } from './sign-in-env.js';
 
 /**
@@ -17,9 +18,10 @@ import { HELD_RESTORE, SHELL_RESTORE } from './sign-in-env.js';
  * printed the escape as text). The prompt covers those habits instead (prompt.ts).
  *
  * It also gives a command the sign-in variables a run's own variables held back from Claude Code
- * itself (sign-in-env.ts, BLG-1027), in zsh and bash alike.
+ * itself (sign-in-env.ts, BLG-1027), and what you changed in your variables since the run started
+ * (live-vars.ts, BLG-1737), in zsh and bash alike.
  */
-export const ZSH_COMPAT = `if [ -n "$ZSH_VERSION" ]; then setopt NO_NOMATCH NO_BAD_PATTERN NO_EQUALS; fi\n${SHELL_RESTORE}`;
+export const ZSH_COMPAT = `if [ -n "$ZSH_VERSION" ]; then setopt NO_NOMATCH NO_BAD_PATTERN NO_EQUALS; fi\n${SHELL_RESTORE}if [ -n "$${LIVE_VARS}" ] && [ -f "$${LIVE_VARS}" ]; then . "$${LIVE_VARS}"; fi\n`;
 
 export const ZSH_COMPAT_FILE = 'zsh-compat.sh';
 

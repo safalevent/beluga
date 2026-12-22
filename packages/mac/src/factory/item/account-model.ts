@@ -1,4 +1,4 @@
-import { AGENTS, type FactoryAgent, type FactoryView, type RunsWith } from '../../../../../src/shared/factory.js';
+import { AGENTS, type AccountSide, type AgentAccounts, type FactoryAgent, type FactoryView, type RunsWith, cloudNote, notRunningWhy } from '../../../../../src/shared/factory.js';
 import { keyOf } from './runs-with-model.js';
 
 /**
@@ -18,6 +18,8 @@ export interface AccountGroup {
   readonly runsWith: RunsWith;
   /** Why it can't run (greyed with this). */
   readonly why?: string;
+  /** What to know before picking it: it may send work to the cloud (a Lucebox, BLG-1731). */
+  readonly note?: string;
   /** What fixes it: your sign-in there. */
   readonly signIn?: boolean;
 }
@@ -33,7 +35,8 @@ export function accountGroups(view: Pick<FactoryView, 'name' | 'you' | 'runners'
   const own = view.runners.flatMap((r): AccountGroup[] => {
     if ((r.kind !== 'subscription' && r.kind !== 'key') || r.agent !== agent) return [];
     const runsWith: RunsWith = { kind: 'factory', id: r.id };
-    return [{ key: keyOf(runsWith), account: 'factory', label: r.label, runsWith }];
+    const out = r.kind === 'subscription' && r.signedIn === false;
+    return [{ key: keyOf(runsWith), account: 'factory', label: r.label, runsWith, ...(out ? { why: `Not signed in on ${view.name}` } : {}) }];
   });
   return [
     { key: keyOf(mine), account: 'mine', label: 'Mine', runsWith: mine, ...(signedIn ? {} : { why: `Not signed in on ${view.name}`, signIn: true }) },
@@ -46,7 +49,9 @@ export function localRows(view: Pick<FactoryView, 'name' | 'runners'>): AccountG
   return view.runners.flatMap((r): AccountGroup[] => {
     if (r.kind !== 'local') return [];
     const runsWith: RunsWith = { kind: 'local', endpoint: r.endpoint, model: r.model };
-    return [{ key: keyOf(runsWith), account: 'local', label: r.model, runsWith }];
+    const why = notRunningWhy(r, view.name);
+    const note = cloudNote(r);
+    return [{ key: keyOf(runsWith), account: 'local', label: r.model, runsWith, ...(why ? { why } : {}), ...(note ? { note } : {}) }];
   });
 }
 
@@ -64,10 +69,46 @@ export function rowOfRunsWith(view: Pick<FactoryView, 'name' | 'you' | 'runners'
   return runner && (runner.kind === 'subscription' || runner.kind === 'key') ? { agent: runner.agent, key: keyOf(runsWith) } : undefined;
 }
 
-/** The chip's account mark: yours (your avatar) or the factory's (its mark), and its words for the tooltip. */
-export function accountWords(view: Pick<FactoryView, 'name' | 'runners'>, runsWith: RunsWith | undefined): { readonly mine: boolean; readonly words: string } | undefined {
+/**
+ * Per agent, your account there and the factory's own (BLG-1647), as the Accounts section lists
+ * them. An older factory doesn't send them: read from your sign-ins and its main runners.
+ */
+export function accountsOf(view: Pick<FactoryView, 'you' | 'runners'>): AgentAccounts[] {
+  if (view.you.accounts) return view.you.accounts;
+  return (['claude', 'codex'] as const).map((agent): AgentAccounts => {
+    const main = view.runners.find((r) => r.kind === 'subscription' && r.id === `${agent}:main`);
+    const factory: AccountSide | undefined =
+      main?.kind === 'subscription' ? { label: `The factory’s ${AGENT_WORDS[agent]}`, ...(main.signedIn !== undefined ? { signedIn: main.signedIn } : {}), ...(main.account ? { account: main.account } : {}) } : undefined;
+    return { agent, ...(view.you.signIns.includes(agent) ? { mine: { label: `Your ${AGENT_WORDS[agent]}` } } : {}), ...(factory ? { factory } : {}) };
+  });
+}
+
+/** One account's line: whose, and as whom it's signed in ("Signed in as k•••@example.com"). */
+export function accountLine(side: AccountSide | undefined): string {
+  if (!side || side.signedIn === false) return 'Not signed in';
+  return side.account ? `Signed in as ${side.account}` : 'Signed in';
+}
+
+/** The account a run with `runsWith` uses, by its name when the factory said it; undefined: not one of its accounts. */
+function accountOf(view: Pick<FactoryView, 'you' | 'runners'>, runsWith: RunsWith): AccountSide | undefined {
+  if (runsWith.kind === 'local') return undefined;
+  if (runsWith.kind === 'mine') return accountsOf(view).find((a) => a.agent === runsWith.agent)?.mine;
+  const [agent, id] = runsWith.id.split(':');
+  if (id === 'main') return accountsOf(view).find((a) => a.agent === agent)?.factory;
+  const runner = view.runners.find((r) => r.id === runsWith.id);
+  return runner?.kind === 'subscription' ? { label: runner.label, ...(runner.account ? { account: runner.account } : {}) } : undefined;
+}
+
+/**
+ * The chip's account (BLG-1647): yours (your avatar) or the factory's (its mark); `name` is what the
+ * chip says ("Yours · a•••@example.com", "build-box’s · k•••@example.com"), `words` its tooltip.
+ */
+export function accountWords(view: Pick<FactoryView, 'name' | 'you' | 'runners'>, runsWith: RunsWith | undefined): { readonly mine: boolean; readonly name: string; readonly words: string } | undefined {
   if (!runsWith) return undefined;
-  if (runsWith.kind === 'mine') return { mine: true, words: `Your own ${AGENT_WORDS[runsWith.agent]} on ${view.name}` };
-  if (runsWith.kind === 'local') return { mine: false, words: `${runsWith.model} on ${view.name}` };
-  return { mine: false, words: view.runners.find((r) => r.id === runsWith.id)?.label ?? `${view.name}’s own` };
+  if (runsWith.kind === 'local') return { mine: false, name: `${view.name}’s`, words: `${runsWith.model} on ${view.name}: no account` };
+  const side = accountOf(view, runsWith);
+  const as = side?.account ? ` · ${side.account}` : '';
+  if (runsWith.kind === 'mine') return { mine: true, name: `Yours${as}`, words: `Your own ${AGENT_WORDS[runsWith.agent]} account on ${view.name}${as ? `: ${side!.account}` : ''}` };
+  const label = side?.label ?? view.runners.find((r) => r.id === runsWith.id)?.label ?? `${view.name}’s own`;
+  return { mine: false, name: `${view.name}’s${as}`, words: `${label}, the factory’s own account${as ? `: ${side!.account}` : ''}` };
 }

@@ -1,7 +1,7 @@
 {
   "name": "@beluga/mac",
   "private": true,
-  "version": "3.14.159",
+  "version": "3.15.0",
   "description": "Beluga for macOS: the same Beluga as the terminal UI, as a native app.",
   "type": "module",
   "scripts": {
@@ -14,6 +14,7 @@
     "widgets": "node ../../scripts/build-widgets.mjs",
     "dmg": "node scripts/make-dmg.mjs",
     "release": "node ../../scripts/release-mac.mjs",
+    "build:pre": "node ../../scripts/build-pre.mjs",
     "shots": "node scripts/shots.mjs",
     "e2e": "node ../../scripts/e2e-lock.mjs playwright test",
     "sidecar": "node ../../scripts/build-sidecar.mjs"

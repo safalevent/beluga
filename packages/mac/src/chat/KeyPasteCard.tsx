@@ -68,6 +68,8 @@ export function useKeyPaste({ target, box, agent, text, setText, input, resend, 
   const [offer, setOffer] = useState<Offer>();
   const [folding, setFolding] = useState(false);
   const [saving, setSaving] = useState(false);
+  // Why the last Keep didn't work, said on the card until you change it, try again or it closes.
+  const [failed, setFailed] = useState<string>();
   const [ghost, setGhost] = useState<Ghost>();
   const [entering, setEntering] = useState<readonly string[]>(NO_NAMES);
   const [panelOpen, setPanelOpen] = useState(false);
@@ -86,6 +88,7 @@ export function useKeyPaste({ target, box, agent, text, setText, input, resend, 
     setFolding(false);
     setHeldRows(heldList(box));
   }, [box]);
+  useEffect(() => setFailed(undefined), [offer]);
   // Send was pressed while the paste was looked at, and it held no key: it goes now (after this render, with the box as it is).
   useEffect(() => {
     if (checking || (offer && !offer.done) || !sendAfter.current) return;
@@ -175,6 +178,7 @@ export function useKeyPaste({ target, box, agent, text, setText, input, resend, 
       return swap();
     }
     setSaving(true);
+    setFailed(undefined);
     const where = offer.target.kind === 'chat' ? { workspaceId: offer.target.workspaceId } : offer.target.kind === 'project' ? { projectId: offer.target.projectId } : {};
     api.env
       .keepPasted(where, rows)
@@ -183,7 +187,7 @@ export function useKeyPaste({ target, box, agent, text, setText, input, resend, 
           swap();
           if (r?.example) toast(client, `Listed ${rows.map((k) => k.key).join(', ')} in ${r.example} (no value), so it ships with this work`, 'info');
         },
-        (err: unknown) => toast(client, `Couldn’t keep the key: ${errorText(err)}`, 'error'),
+        (err: unknown) => setFailed(errorText(err)),
       )
       .finally(() => setSaving(false));
   };
@@ -279,6 +283,7 @@ export function useKeyPaste({ target, box, agent, text, setText, input, resend, 
         offer={offer}
         agent={agent}
         saving={saving}
+        failed={failed}
         onRename={rename}
         onKeep={keep}
         onClose={close}

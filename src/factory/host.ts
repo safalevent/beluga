@@ -1,3 +1,4 @@
+import type { Socket } from 'node:net';
 import type { Method } from '../ipc/api.js';
 import { FACTORY_NOT_READY, type FactoryView, type Runner, RunsWith } from '../shared/factory.js';
 
@@ -13,6 +14,8 @@ export interface FactoryHost {
   readonly list: () => readonly FactoryView[];
   /** Any other factory method, with its checked arguments. */
   readonly call: (method: Exclude<FactoryMethod, 'factory.list'>, args: readonly unknown[]) => unknown;
+  /** Every `factory.update` step is its own (the demo's): no build files read or sent from this computer (BLG-1651). */
+  readonly ownsUpdate?: boolean;
 }
 
 const hosts = new WeakMap<object, FactoryHost>();
@@ -35,6 +38,8 @@ export interface FactoryExtension {
   readonly runnerList?: () => readonly Runner[];
   /** What an item runs with from its next run. */
   readonly setRunsWith?: (workspaceId: string, runsWith: RunsWith | undefined) => void;
+  /** A member's tunnel to a runner port: through the key-adding proxy when it needs a key (BLG-1643). */
+  readonly memberModelConnect?: (port: number) => Socket;
 }
 
 const parts = new WeakMap<object, ReadonlyMap<string, FactoryExtension>>();
@@ -63,11 +68,30 @@ function extensionOf(session: object): FactoryExtension | undefined {
     ownerOf: (channel) => all.find((e) => e.ownerOf)?.ownerOf?.(channel),
     runnerList: () => all.find((e) => e.runnerList)?.runnerList?.() ?? [],
     setRunsWith: (workspaceId, runsWith) => all.find((e) => e.setRunsWith)?.setRunsWith?.(workspaceId, runsWith),
+    ...(all.some((e) => e.memberModelConnect) ? { memberModelConnect: (port: number) => all.find((e) => e.memberModelConnect)!.memberModelConnect!(port) } : {}),
     memberRemoved: async (peer) => void (await Promise.all(all.map((e) => e.memberRemoved?.(peer)))),
   };
 }
 
 export const attachFactoryHost = (session: object, host: FactoryHost): void => void hosts.set(session, host);
+
+const changeListeners = new WeakMap<object, Set<() => void>>();
+
+/** Hear each factory method that ran here (the feed to members' links looks again, BLG-1640). */
+export function onFactoryChanged(session: object, listener: () => void): () => void {
+  const set = changeListeners.get(session) ?? new Set<() => void>();
+  changeListeners.set(session, set);
+  set.add(listener);
+  return () => void set.delete(listener);
+}
+
+/** A factory method ran here: what members see may have changed. */
+export function factoryChanged(session: object): void {
+  for (const l of [...(changeListeners.get(session) ?? [])]) l();
+}
+
+/** Whether the host answers every `factory.update` step itself (the demo's). */
+export const hostOwnsUpdate = (session: object): boolean => hosts.get(session)?.ownsUpdate === true;
 
 /**
  * The host's own views, before any extension adds to them. Extension code (its `view` and anything
@@ -111,6 +135,10 @@ export interface MemberPolicy {
   readonly refuses: (peer: string, method: string, args: readonly unknown[]) => string | undefined;
   /** The workspace and plan ids `peer` may not see. */
   readonly hidden: (peer: string) => ReadonlySet<string>;
+  /** Whose work a worktree is: the member whose .env files it may get (undefined: nobody's). */
+  readonly workOwner?: (workspaceId: string) => string | undefined;
+  /** The member's own work, or work they are let in to: whose dev servers open on their computer (BLG-1702). */
+  readonly worksIn?: (peer: string, workspaceId: string) => boolean;
   /** The factory's admins (told what waits for a member who's away). */
   readonly admins: () => readonly string[];
   /** Work a member moved here (BLG-1536): made Private when they picked it (it's theirs already). */

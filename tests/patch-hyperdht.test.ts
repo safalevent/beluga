@@ -1,10 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { describe, expect, it } from 'vitest';
-import { MARKER, patchConnect } from '../scripts/patch-hyperdht.mjs';
+import { MARKER, patchConnect, patchNat } from '../scripts/patch-hyperdht.mjs';
 
 const require = createRequire(import.meta.url);
 const connectJs = require.resolve('hyperdht/lib/connect.js');
+const natJs = require.resolve('hyperdht/lib/nat.js');
 
 /** The patch's helper, run on its own with a fake list of our local addresses. */
 function sharesLan(mine: readonly string[], theirs: readonly string[]): boolean {
@@ -44,5 +45,29 @@ describe('hyperdht hotspot patch', () => {
     expect(sharesLan(['169.254.3.1'], ['169.254.3.9'])).toBe(false);
     expect(sharesLan(['10.0.0.2'], ['8.8.8.8'])).toBe(false);
     expect(sharesLan(['10.0.0.2'], [])).toBe(false);
+  });
+});
+
+describe('hyperdht same-network patch (BLG-1724)', () => {
+  /** What a node's NAT view tells the other side once it saw one of its addresses. */
+  const addressesOf = (firewalled: boolean): unknown => {
+    const Nat = require('hyperdht/lib/nat.js') as new (dht: unknown, session: unknown, socket: unknown) => { addresses: unknown; add(addr: object, from: object): void };
+    const nat = new Nat({ firewalled }, {}, {});
+    nat.add({ host: '192.168.1.5', port: 4000 }, { host: '10.0.0.1', port: 1 });
+    return nat.addresses;
+  };
+
+  it('a node without a firewall says its address, so the other side can punch it and keeps the stream', () => {
+    expect(addressesOf(false)).toMatchObject([{ host: '192.168.1.5', port: 4000 }]);
+    // A firewalled one still waits until it is sure.
+    expect(addressesOf(true)).toBeNull();
+  });
+
+  it('finds its place in upstream, and applies once', () => {
+    const installed = readFileSync(natJs, 'utf8');
+    expect(patchNat(installed)).toBe(installed);
+    const upstream = installed.replace(' || this.firewall === FIREWALL.OPEN', '');
+    expect(patchNat(upstream)).toBe(installed);
+    expect(patchNat('something else')).toBeUndefined();
   });
 });

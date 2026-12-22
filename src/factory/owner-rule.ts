@@ -13,7 +13,7 @@ import { type MemberSide, memberMay } from './member-coverage.js';
 /** Beyond the member table: what only an admin does. */
 export const ADMIN_TOO: ReadonlySet<string> = new Set(['session.setPrefs', 'people.setTrust']);
 /** The calls that only post to an item: any member may, on an open one. */
-export const POSTS: ReadonlySet<string> = new Set(['session.submit', 'host.sendNext', 'session.btw', 'session.react']);
+export const POSTS: ReadonlySet<string> = new Set(['session.submit', 'host.sendNext', 'session.btw', 'session.react', 'companion.ask']);
 
 export const sideOf = (method: string): MemberSide => (ADMIN_TOO.has(method) ? 'admin' : memberMay(method));
 

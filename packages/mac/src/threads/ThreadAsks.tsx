@@ -3,7 +3,8 @@ import type { PendingQuestion } from '@beluga/core/collab-store.js';
 import { type ThreadAsk, threadAsksOf } from '@beluga/core/triage/facts.js';
 import { span } from '@beluga/shared/clock.js';
 import { answerTyped } from '@beluga/ui/collab-actions.js';
-import { Approvals } from '../chat/Attention.js';
+import { AskGate } from '../chat/AskGate.js';
+import { ApprovalCard } from '../chat/Attention.js';
 import { Markdown } from '../chat/Markdown.js';
 import { Icon } from '../components/Icon.js';
 import { Button, cx } from '../components/ui.js';
@@ -24,23 +25,25 @@ const MINUTE = 60_000;
  * In a chat, above its box: what the threads under it wait for you on (core/triage/facts.ts ›
  * threadAsksOf), one card each, oldest first. Each card says which thread asks and answers it right
  * here, through the same calls as the thread's own chat. The card goes once the thread has its answer.
+ * The chat muted, or the card off in Settings: a chip in their place (chat/AskGate.tsx).
  */
 export function ThreadAsks({ wsId }: { wsId: string }) {
   const asks = useApp((st) => threadAsksOf(st, wsId), sameDeep);
   if (!asks.length) return null;
   return (
     <div className={a.stack} data-testid="thread-asks">
-      {asks.map((ask) => (
-        <ThreadAskCard key={ask.id} ask={ask} />
-      ))}
+      <AskGate channel={`ws:${wsId}`} waiting={asks.length} from="in threads">
+        {(button) => asks.map((ask) => <ThreadAskCard key={ask.id} ask={ask} button={button} />)}
+      </AskGate>
     </div>
   );
 }
 
-function ThreadAskCard({ ask }: { ask: ThreadAsk }) {
+function ThreadAskCard({ ask, button }: { ask: ThreadAsk; button: ReactNode }) {
   const q = useApp((st) => (ask.kind === 'approval' ? undefined : st.questions.find((x) => x.qid === ask.id)));
-  const lead = <From ask={ask} />;
-  if (ask.kind === 'approval') return <Approvals only={ask.id} lead={lead} />;
+  const approval = useApp((st) => (ask.kind === 'approval' ? st.approvals.find((x) => x.id === ask.id) : undefined));
+  const lead = <From ask={ask} button={button} />;
+  if (ask.kind === 'approval') return approval ? <ApprovalCard approvals={[approval]} lead={lead} /> : null;
   if (!q) return null;
   if (q.question.kind === 'plan') return <ThreadPlan q={q} lead={lead} />;
   return <PlanAsk q={q} lead={lead} className={cx(a.urgent, s.card)} />;
@@ -50,7 +53,7 @@ function ThreadAskCard({ ask }: { ask: ThreadAsk }) {
  * The card's first line: a thread needs you, which one, how long it waits, and the way to it. A
  * worktree made by hand in the chat's folder is the chat's too (core/threads/holder.ts): it says worktree.
  */
-function From({ ask }: { ask: ThreadAsk }) {
+function From({ ask, button }: { ask: ThreadAsk; button: ReactNode }) {
   const actions = useActions();
   const place = useApp((st) => {
     const ws = st.projects.flatMap((x) => x.workspaces).find((w) => `ws:${w.id}` === ask.channel);
@@ -71,6 +74,7 @@ function From({ ask }: { ask: ThreadAsk }) {
         {place.thread ? 'Open thread' : 'Open worktree'}
         <Icon name="chevronRight" size={10} />
       </button>
+      {button}
     </div>
   );
 }

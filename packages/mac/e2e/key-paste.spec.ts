@@ -117,8 +117,7 @@ test('a pasted key becomes $NAME: kept for this chat, never in the message', asy
   await expect(page.locator('[data-key-chip="OPENAI_KEY"]')).toBeVisible();
 
   // Merging asks whether the project keeps it.
-  await toolbar(page).getByRole('button', { name: 'More for this workspace' }).click();
-  await page.getByRole('menuitem', { name: /Merge Locally…/ }).click();
+  await toolbar(page).getByRole('button', { name: /^Merge into main/ }).click();
   const panel = page.getByRole('dialog', { name: /^Merge/ });
   await expect(panel.locator('[data-merge-vars]')).toContainText('Keep OPENAI_KEY for bob-api');
   await expect(panel.locator('[data-merge-vars]').getByRole('checkbox')).toBeChecked();

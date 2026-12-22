@@ -6,7 +6,8 @@
 //   beluga/web/           the Beluga UI built for a browser (packages/mac's dist)
 //   beluga/VERSION
 // into <out>/beluga-server-<os>-<arch>.tar.gz, with scripts/install.sh beside it.
-// Usage: node scripts/build-server.mjs [--os linux|darwin] [--arch x64|arm64] [--out server-out] [--no-web]
+// Usage: node scripts/build-server.mjs [--os linux|darwin] [--arch x64|arm64] [--out server-out] [--no-web] [--channel pre]
+// --channel pre: Beluga Pre (BLG-1649), its own home (~/.beluga-pre), links and service: beluga/CHANNEL says so.
 import { execFileSync } from 'node:child_process';
 import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
@@ -17,6 +18,8 @@ const flag = (name, fallback) => (process.argv.includes(name) ? process.argv[pro
 const platform = flag('--os', process.platform);
 const arch = flag('--arch', process.arch);
 const out = path.resolve(flag('--out', path.join(root, 'server-out')));
+const channel = flag('--channel', 'stable');
+if (!['stable', 'pre'].includes(channel)) throw new Error(`The channel is stable or pre, not ${channel}`);
 if (!['linux', 'darwin'].includes(platform)) throw new Error(`The server bundle is for Linux and macOS, not ${platform}`);
 if (!['x64', 'arm64'].includes(arch)) throw new Error(`The server bundle is for x64 and arm64, not ${arch}`);
 const run = (cmd, args, opts = {}) => execFileSync(cmd, args, { stdio: 'inherit', ...opts });
@@ -40,10 +43,11 @@ copyFileSync(path.join(root, 'scripts/server-launcher.sh'), launcher);
 chmodSync(launcher, 0o755);
 const version = JSON.parse(readFileSync(path.join(top, 'daemon', 'package.json'), 'utf8')).version;
 writeFileSync(path.join(top, 'VERSION'), `${version}\n`);
+if (channel === 'pre') writeFileSync(path.join(top, 'CHANNEL'), 'pre\n');
 
 // 4. The tarball, and the script that installs it.
 mkdirSync(out, { recursive: true });
-const tarball = path.join(out, `beluga-server-${platform}-${arch}.tar.gz`);
+const tarball = path.join(out, `beluga-server${channel === 'pre' ? '-pre' : ''}-${platform}-${arch}.tar.gz`);
 rmSync(tarball, { force: true });
 // No macOS metadata in it (GNU tar on the server would warn about each file's extended attributes,
 // com.apple.provenance among them, which COPYFILE_DISABLE alone leaves in).
@@ -52,4 +56,4 @@ run('tar', [...noMacMetadata, '-czf', tarball, '-C', stage, 'beluga'], { env: { 
 copyFileSync(path.join(root, 'scripts/install.sh'), path.join(out, 'install.sh'));
 rmSync(stage, { recursive: true, force: true });
 if (!existsSync(tarball)) throw new Error('No tarball was made');
-console.log(`\nBeluga ${version} for ${platform}-${arch}: ${path.relative(process.cwd(), tarball)}`);
+console.log(`\nBeluga${channel === 'pre' ? ' Pre' : ''} ${version} for ${platform}-${arch}: ${path.relative(process.cwd(), tarball)}`);

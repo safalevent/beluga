@@ -25,7 +25,9 @@ import { askAboutTask } from '../network/chat-model.js';
 import { draftIn } from '../network/NetComposer.js';
 import { IssueMark } from '../issues/task-bits.js';
 import { useStartWithIn } from '../components/agent-options.js';
-import { type StartMode, canPlanTasks, startModes } from './use-task-start.js';
+import { type StartMode, canPlanTasks, startModes, startOptsOn } from './use-task-start.js';
+import { usePlaces } from '../machines/places.js';
+import { moveTargets, startPlace } from './task-place-model.js';
 import { useMyAgent } from '../lib/agent-words.js';
 import { agentName } from '@beluga/shared/agent-label.js';
 import type { AgentRef } from '@beluga/protocol.js';
@@ -309,7 +311,16 @@ export function useIssueMenu(): (issue: Issue) => ActionItem[] {
   /** Its own agent, else its plan's (BLG-497); none: yours. */
   const ownAgent = (issue: Issue): AgentRef | undefined => issue.agent ?? (issue.plan ? plans.find((p) => p.id === issue.plan!.id)?.agent : undefined);
   const plansOn = useApp((s) => s.plans.enabled);
-  const startIt = (issue: Issue, agent: AgentRef | undefined, mode?: StartMode): void => void act(() => api.start(issue.id, { claude: true, ...(agent ? { agent } : {}), ...(mode ? { mode } : {}) }));
+  // Start runs it where Run New Work On says (BLG-1666), with your Runs With pick on a factory.
+  const places = usePlaces();
+  const runOn = useApp((s) => s.prefs.runOn);
+  const startIt = (issue: Issue, agent: AgentRef | undefined, mode?: StartMode): void => void act(() => api.start(issue.id, { claude: true, ...(agent ? { agent } : {}), ...(mode ? { mode } : {}), ...startOptsOn(startPlace(runOn, places)) }));
+  /** Move To ▸ (BLG-1666): its worktree to This Mac, a computer or a factory, with Continue On's move. */
+  const moveToMenu = (issue: Issue, hasWorktreeHere: boolean): ActionItem[] => {
+    const to = moveTargets(issue, hasWorktreeHere, places);
+    if (!to.length) return [];
+    return [{ label: 'Move To', icon: 'arrowRight', submenu: to.map((p) => ({ label: p.name, icon: p.kind === 'factory' ? ('factory' as const) : ('laptop' as const), onSelect: () => void act(() => api.moveTo(issue.id, p.id === 'here' ? 'here' : p.id), `Moving ${issue.key} to ${p.name}`) })), onSelect: () => undefined }];
+  };
   /** Start with ▸ (BLG-506): every agent and model, this start only; "your agent" over its own is yours by name. */
   const startWithMenu = (issue: Issue): ActionItem => {
     const own = ownAgent(issue);
@@ -383,6 +394,7 @@ export function useIssueMenu(): (issue: Issue) => ActionItem[] {
               { label: 'Start Worktree Only', icon: 'branch' as const, hint: 'Without the agent', disabled: Boolean(issue.drafting), onSelect: () => void act(() => api.start(issue.id, {})) },
             ]
           : []),
+      ...moveToMenu(issue, Boolean(worktree)),
       // Finished (or canceled) work starts again only deliberately: back to Ready, then Start.
       ...(startable ? [] : [{ label: 'Reopen the Task', icon: 'refresh' as const, onSelect: () => void act(() => api.update(issue.id, { status: 'todo' }), `Reopened ${issue.key}`) }]),
       ...askIn(issue),

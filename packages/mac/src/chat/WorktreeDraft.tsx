@@ -77,8 +77,8 @@ const hearThen = (f: () => void): (() => void) => (thenHeard.add(f), () => void 
 /** What a new worktree page says it makes: a pending changes task works in the main folder, with no branch or folder of its own. */
 export function useDraftWords(projectId: string | undefined): { readonly subtitle: string; readonly detail: string } {
   const project = useApp((st) => st.projects.find((p) => p.id === projectId));
-  const global = useApp((st) => st.prefs.whenDone);
   const land = useSyncExternalStore(hearThen, () => (projectId ? thenPicks.get(projectId) : undefined));
+  const global = useApp((st) => st.prefs.whenDone);
   if (project && thenOf(land, project, global) === 'pending')
     return {
       subtitle: `No branch or folder of its own: your agent works in ${project.name}’s main folder, on your pending changes`,
@@ -127,7 +127,6 @@ export const thenTip = (plastic = false): string =>
 export function WorktreeDraft({ projectId, choice, onChange }: { projectId: string; choice: WorktreeChoice; onChange: (c: WorktreeChoice) => void }) {
   const api = useApi();
   const project = useApp((st) => st.projects.find((p) => p.id === projectId));
-  const global = useApp((st) => st.prefs.whenDone);
   // The project's own app icon or logo; none: no icon at all.
   const icon = useProjectIcon(projectId);
   const [branches, setBranches] = useState<{ base: string; branches: readonly string[] }>();
@@ -149,7 +148,8 @@ export function WorktreeDraft({ projectId, choice, onChange }: { projectId: stri
   const base = choice.base ?? liveBaseChoice(projectId, branches?.branches) ?? fallback ?? '';
   const options = branches?.branches.length ? branches.branches : base ? [base] : [];
   // A pending changes task works in the main folder as it is: no branch to start from, nothing copied.
-  const inMain = thenOf(choice.land, project, global) === 'pending';
+  const whenDone = useApp((st) => st.prefs.whenDone);
+  const inMain = thenOf(choice.land, project, whenDone) === 'pending';
   return (
     <div className={s.draft} role="group" aria-label="New worktree">
       <span className={s.project}>

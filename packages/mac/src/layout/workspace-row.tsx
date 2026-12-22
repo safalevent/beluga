@@ -85,15 +85,19 @@ export function workspaceItems(state: AppState, ws: Workspace, run: ReturnType<t
 /** Chats, and worktrees of yours (a sub-agent's is Claude's): a worktree's branch takes the new name too. */
 const renamable = (ws: Workspace): boolean => ws.kind === 'chat' || (ws.kind === 'worktree' && !isAgentWorktree(ws));
 
-/** Rename it, then say what happened to its branch when it isn't what you'd expect. */
-function renameWorkspace(client: ReturnType<typeof useBeluga>['client'], ws: Workspace, name: string): void {
+/** Rename it, then say what happened to its branch when it isn't what you'd expect. `settled`: the name it was saved as, or nothing when it failed. */
+function renameWorkspace(client: ReturnType<typeof useBeluga>['client'], ws: Workspace, name: string, settled: (saved?: string) => void): void {
   const what = ws.kind === 'worktree' ? 'worktree' : 'chat';
   client.api.workspaces.rename(ws.id, name).then(
     (done) => {
+      settled(done?.name ?? name);
       if (done?.branchKept === 'pushed') toast(client, `Renamed. The branch stays ${done.branch}: it’s pushed already, and its pull request follows that name.`, 'info');
       if (done?.branchKept === 'plastic') toast(client, `Renamed. The branch stays ${done.branch} in Plastic.`, 'info');
     },
-    (err: unknown) => sayFailed(`Couldn’t rename the ${what}`, err),
+    (err: unknown) => {
+      settled();
+      sayFailed(`Couldn’t rename the ${what}`, err);
+    },
   );
 }
 
@@ -238,7 +242,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({ ws, indent, fold, extra
             {worksIn.length ? (
               // The name gives way, never its projects' chips.
               <span className={s.withChips}>
-                <ExtrasName name={ws.name} extras={extras} className={cx(s.chipName, ws.external && s.external, nameClass(signal))} />
+                <ExtrasName name={row.name} extras={extras} className={cx(s.chipName, ws.external && s.external, nameClass(signal))} />
                 {worksIn.map((name) => (
                   <span key={name} className={s.projectChip} data-works-in={name}>
                     {name}
@@ -247,7 +251,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({ ws, indent, fold, extra
               </span>
             ) : (
               <>
-                <ExtrasName name={ws.name} extras={extras} className={cx(ws.external && s.external, nameClass(signal))} />
+                <ExtrasName name={row.name} extras={extras} className={cx(ws.external && s.external, nameClass(signal))} />
                 {where ? <span className={o.where}>{where.folder}</span> : null}
               </>
             )}
@@ -258,8 +262,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({ ws, indent, fold, extra
         onClick={(event) => {
           if (row.pick(event)) return;
           if (extras) extras.open();
-          // A worktree a chat works in has no conversation of its own: its row opens the chat.
-          else actions.run({ type: 'open_ws', id: ws.chat && owner ? ws.chat : ws.id });
+          else actions.run({ type: 'open_ws', id: ws.id });
         }}
         trailing={
           archiving ? (
@@ -339,6 +342,8 @@ export interface WorkspaceRowActions {
   readonly className: string | undefined;
   /** Its right-click menu: the picked rows' shared actions when it's one of them. */
   readonly items: () => readonly ActionItem[];
+  /** Its name to draw: the one you just typed while it's being saved, else its own. */
+  readonly name: string;
   /** Its name, or the field that edits it while you rename it. */
   readonly label: (name: ReactNode) => ReactNode;
   /** A click on its row: true when Shift+click or Cmd+click picked it, so it doesn't open. */
@@ -354,10 +359,15 @@ export function useWorkspaceRowActions(ws: Workspace | undefined): WorkspaceRowA
   const actions = useActions();
   const { client } = useBeluga();
   const [renaming, setRenaming] = useState(false);
+  // The name you just typed, shown until the daemon's own comes (`from`: the one it replaces).
+  const [typed, setTyped] = useState<{ readonly from: string; readonly name: string }>();
+  const current = ws?.name;
+  useEffect(() => setTyped((t) => (t && t.from !== current ? undefined : t)), [current]);
   const [regenerating, setRegenerating] = useState(false);
   const selection = useChatSelection();
   const color = useWorkspaceColor(ws);
   if (!ws) return undefined;
+  const shownName = typed?.from === ws.name ? typed.name : ws.name;
   const canPick = pickable(ws);
   const inSelection = canPick && Boolean(selection?.ids.includes(ws.id));
   const regenerateTitle = async (): Promise<void> => {
@@ -378,14 +388,19 @@ export function useWorkspaceRowActions(ws: Workspace | undefined): WorkspaceRowA
     props: canPick ? { 'data-chat-id': ws.id, ...(inSelection ? { 'data-chat-selected': true as const } : {}), 'aria-pressed': inSelection } : {},
     className: inSelection ? s.chatSelected : undefined,
     items: () => (inSelection && selection ? selection.items() : workspaceItems(client.store.getState(), ws, actions.run, client, () => setRenaming(true), { run: () => void regenerateTitle(), pending: regenerating }, color.item)),
+    name: shownName,
     label: (name) =>
       renaming ? (
         <WorkspaceNameField
-          initial={ws.name}
+          initial={shownName}
           kind={ws.kind === 'worktree' ? 'worktree' : 'chat'}
           onDone={(next) => {
             setRenaming(false);
-            if (next !== undefined && next !== ws.name) renameWorkspace(client, ws, next);
+            if (next === undefined || next === shownName) return;
+            // A worktree typed as feature/login is called login.
+            const saving = { from: ws.name, name: ws.kind === 'worktree' ? next.slice(next.lastIndexOf('/') + 1) || next : next };
+            setTyped(saving);
+            renameWorkspace(client, ws, next, (saved) => setTyped((t) => (t !== saving ? t : saved && saved !== ws.name ? { ...saving, name: saved } : undefined)));
           }}
         />
       ) : (

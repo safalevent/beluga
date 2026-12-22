@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { MachineView } from '../src/machines/machines.js';
-import { BEST, HERE, REMEMBERED_PICKS, chatStartArgs, factoryMachineId, holdReason, reachFirst, rememberPick, runsOnName, runsOnRows, startingPick, switchPlaces, whyNot, withFactories } from '../packages/mac/src/machines/runs-on-model.js';
+import { buildPlaces, placeMachines } from '../src/shared/places.js';
+import { runOnHere } from '../src/machines/run-on.js';
+import { runOnOptions } from '../packages/mac/src/machines/model.js';
+import { BEST, HERE, REMEMBERED_PICKS, chatStartArgs, factoryMachineId, holdReason, reachFirst, rememberPick, runsOnName, runsOnRows, startingPick, switchPlaces, whyNot } from '../packages/mac/src/machines/runs-on-model.js';
 import { routeWork } from '../src/machines/route.js';
 import type { RunsOnFactory } from '../packages/mac/src/machines/runs-on-model.js';
 
@@ -169,10 +172,13 @@ describe('switchPlaces (BLG-1431)', () => {
   });
 });
 
+/** Your computers and factories as the place model lists them elsewhere (BLG-1637). */
+const placesOut = (own: readonly MachineView[], factories: readonly RunsOnFactory[]): MachineView[] => placeMachines(buildPlaces({ name: 'This Mac', platform: 'macos' }, own, factories), own);
+
 describe('a factory member with no computer of their own (BLG-1530)', () => {
   // machines.list leaves factories out: a member's factory is never one of their computers.
   const factory = { id: 'f'.repeat(64), name: 'build-box', kind: 'Ubuntu 24.04', members: [], queue: [], online: true, limits: { running: 4, queued: 20 } } as unknown as RunsOnFactory;
-  const machines = withFactories([], [factory]);
+  const machines = placesOut([], [factory]);
 
   it('lists This Mac and the factory, so the Runs on chip shows', () => {
     expect(machines.map((m) => m.id)).toEqual([factoryMachineId(factory)]);
@@ -196,13 +202,21 @@ describe('a factory member with no computer of their own (BLG-1530)', () => {
     const route = routeWork({ runsOn: factoryMachineId(factory), machines, hereName: 'This Mac', runtime: 'claude', factories: [factory] });
     expect(route).toMatchObject({ where: 'computer', machine: { id: factoryMachineId(factory), name: 'build-box' } });
     const off = { ...factory, online: false };
-    const offMachines = withFactories([], [off]);
+    const offMachines = placesOut([], [off]);
     expect(runsOnRows(offMachines, 'claude', 'This Mac', NOW, [off])[1]).toMatchObject({ disabled: true, line: 'Ubuntu 24.04 · offline' });
     expect(routeWork({ runsOn: factoryMachineId(off), machines: offMachines, hereName: 'This Mac', runtime: 'claude', factories: [off] }).where).toBe('here');
   });
 
   it('adds nothing for a factory that is already one of your computers', () => {
     const own = computer({ id: factoryMachineId(factory), name: 'build-box' });
-    expect(withFactories([own], [factory])).toEqual([own]);
+    expect(placesOut([own], [factory])).toEqual([own]);
+  });
+
+  it('can be Run New Work On: Settings offers it, this app keeps it, and new work goes there', () => {
+    expect(runOnOptions('This Mac', machines).map((o) => o.label)).toEqual(['This Mac', 'Best Available', 'build-box']);
+    const id = factoryMachineId(factory);
+    expect(runOnHere(id, { role: 'app', id: 'mac0000000000000', computers: machines.map((m) => m.id) })).toBe(id);
+    const route = routeWork({ runsOn: startingPick(undefined, id, machines), machines, hereName: 'This Mac', runtime: 'claude', factories: [factory] });
+    expect(route).toMatchObject({ where: 'computer', machine: { id } });
   });
 });

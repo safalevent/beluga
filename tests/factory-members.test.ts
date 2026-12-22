@@ -208,11 +208,12 @@ describe('a factory on a test network', () => {
     expect(screenB.store.getDomain().room).toBe("build-box's room");
     box.store.dispatch({ type: 'system', text: 'on the factory', id: 'f1', ts: 1 });
     await waitFor(() => screenA.store.getDomain().log.some((l) => l.id === 'f1') && screenB.store.getDomain().log.some((l) => l.id === 'f1'), 10_000);
-    expect(box.server.clients.list().map((c) => c.kind)).toEqual(['machine', 'machine']);
+    // Each app's screen, and each member daemon's one factory link (BLG-1640).
+    expect(box.server.clients.list().map((c) => c.kind)).toEqual(['machine', 'machine', 'machine', 'machine']);
 
     // Removing Bob cuts his app off at once, and the firewall refuses it from then on.
     box.factory!.members.remove(alice.identity.peerId, bob.identity.peerId);
-    await waitFor(() => box.server.clients.size === 1, 10_000);
+    await waitFor(() => box.server.clients.size === 2, 10_000);
     expect(box.machines.admit(bob.machines.set.self()!.link)).toBeUndefined();
     expect(box.machines.admit(alice.machines.set.self()!.link)?.owner).toBe(alice.identity.peerId);
   }, 120_000);

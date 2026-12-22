@@ -3,7 +3,8 @@ import type { MachineView } from '@beluga/machines/machines.js';
 import type { MovePlace } from '@beluga/machines/move-plan.js';
 import type { FactoryView, RunsWith } from '@beluga/shared/factory.js';
 import { chosenChoice, runsWithChoices } from '../factory/item/runs-with-model.js';
-import { switchPlaces, withFactories } from './runs-on-model.js';
+import { switchPlaces } from './runs-on-model.js';
+import { buildPlaces, placeMachines } from '@beluga/shared/places.js';
 
 /** Where work can move to (move-targets.ts): a place, and its computer (none: This Mac). */
 export interface MoveTarget {
@@ -37,7 +38,7 @@ export interface MovePlaces {
  * left out: nothing wakes it.
  */
 export function movePlaces(own: readonly MachineView[], factories: readonly Pick<FactoryView, 'id' | 'name' | 'online'>[], machine: string | undefined, hereName: string): MovePlaces {
-  const machines = withFactories(own, factories);
+  const machines = placeMachines(buildPlaces({ name: hereName, platform: 'macos' }, own, factories), own);
   const isFactory = (m: MachineView): boolean => factories.some((f) => f.id.startsWith(m.id));
   const from: MovePlace = machine ? { id: machine, name: machines.find((m) => m.id === machine)?.name ?? 'that computer' } : { name: hereName };
   const places = switchPlaces(machines, machine);

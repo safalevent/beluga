@@ -93,6 +93,8 @@ export const NotifySettings = z.object({
   popup: z.boolean().default(true),
   /** A chat in Later (Remind Me Later) stays quiet till its time, also when your agent asks you there: no notification, no pop-up, no phone push (BLG-74). */
   muteLater: z.boolean().default(true),
+  /** The card above the message box with what your agent asks there (a question, a plan, an approval). Off: a small chip takes its place, and opens it (BLG-76). */
+  askCard: z.boolean().default(true),
   /** Desktop notifications only while no Beluga window is in front. */
   onlyAway: z.boolean().default(false),
   /** Do Not Disturb: no desktop notifications (the inbox still fills). Ends at `until` (ms), or when you turn it off. */

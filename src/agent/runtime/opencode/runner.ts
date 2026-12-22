@@ -11,7 +11,7 @@ import { runInstructions } from '../../run-instructions.js';
 import { runToolSuites } from '../../run-tools.js';
 import { sideCalls } from '../../side-calls.js';
 import { syncProbes } from '../../sync-main.js';
-import { gateTool } from '../../tool-gate.js';
+import { gateTool, turnOverVeto } from '../../tool-gate.js';
 import { ToolHost, type StdioServerConfig } from '../../tool-host.js';
 import type { AgentBackend, AgentRunInput, FollowUp, LiveStatus, RoomBridge, Steer } from '../../types.js';
 import { ViewShelf } from '../../view-tools.js';
@@ -192,6 +192,8 @@ export function createOpenCodeBackend(opts: OpenCodeBackendOptions): AgentBacken
           // A turn OpenCode started by itself and streams: a prompt joins it, so it ends as a turn here.
           if (waiting && !active && WORK.has(update.sessionUpdate)) startWake();
           events.handle(update);
+          // A tool call came back: the turn may be over now.
+          if (input.turnOver?.() && update.sessionUpdate === 'tool_call_update' && (update.status === 'completed' || update.status === 'failed')) endIfOver();
         });
         // Every tool call OpenCode makes: Beluga's gate decides (and you, when it asks), once each.
         rpc.onRequest(async (method, params) => {
@@ -208,8 +210,11 @@ export function createOpenCodeBackend(opts: OpenCodeBackendOptions): AgentBacken
           if (OWN_CHECKS.has(call.tool)) return undefined;
           // Beluga's own tools are judged where they run (the tool host's gate), not twice.
           if (belugaTool(call.tool, suites)) return undefined;
+          const asked = belugaCalls(call.tool, call.raw, cwd, suites);
+          const late = asked.map((c) => turnOverVeto(c.name, c.input, input, policy)).find(Boolean);
+          if (late) return late;
           if ((planning || readOnly) && EDITS.has(call.tool)) return planning ? 'Planning only looks: nothing changes until you approve the plan.' : 'This conversation only looks: nothing may change here.';
-          for (const c of belugaCalls(call.tool, call.raw, cwd, suites)) {
+          for (const c of asked) {
             if (PATHED.has(c.name) && !c.input.file_path) return 'OpenCode didn’t say which file, so Beluga turned it down.';
             const denied = await gateTool(c.name, c.input, input, policy);
             if (denied) return denied;
@@ -323,6 +328,15 @@ export function createOpenCodeBackend(opts: OpenCodeBackendOptions): AgentBacken
         // Messages that came in while a turn worked (Send now): a turn of their own after it.
         const pending: FollowUp[] = [];
         let interrupting: string | undefined;
+        /** The chat got its worktree (AgentRunInput.turnOver): end the turn as a normal end, with that line. */
+        let over = false;
+        const endIfOver = (): void => {
+          const line = input.turnOver?.();
+          if (!line || over || !active || interrupting !== undefined) return;
+          over = true;
+          interrupting = line;
+          void cancelTurn();
+        };
         const status = (): LiveStatus => {
           const tool = [...events.tools.values()].sort((a, b) => a.since - b.since)[0];
           return { ...(tool ? { tool } : {}), lastEventAt: events.lastEventAt, between: !active, ...(events.thinking ? { thinking: true } : {}), alive: link.proc.alive() };
@@ -393,7 +407,7 @@ export function createOpenCodeBackend(opts: OpenCodeBackendOptions): AgentBacken
         // Plan mode, OpenCode's own (its plan agent edits nothing): the plan comes to you, and once
         // you approve it the session goes back to build and does the work.
         let askedToDefine = false;
-        for (let round = 0; planning && input.askUser && round < PLAN_ROUNDS; round++) {
+        for (let round = 0; planning && !over && input.askUser && round < PLAN_ROUNDS; round++) {
           if (input.planTask?.needsDefinition() && !askedToDefine) {
             askedToDefine = true;
             answer = answerOf(await runTurn(original, [{ type: 'text', text: DEFINE_NOTE }]), original);
@@ -451,7 +465,7 @@ export function createOpenCodeBackend(opts: OpenCodeBackendOptions): AgentBacken
               waking = undefined;
               continue;
             }
-            if (!owed.length) break;
+            if (over || !owed.length) break;
             waiting = true;
             if (!offered) {
               offered = true;

@@ -1,4 +1,6 @@
+import type { ClipboardEvent } from 'react';
 import { useSyncExternalStore } from 'react';
+import { kindOfCode } from '@beluga/shared/codes.js';
 
 /**
  * The Join a Factory sheet (BLG-1527), opened from anywhere: a beluga://factory#… link, a friend's
@@ -32,3 +34,16 @@ const subscribe = (l: () => void): (() => void) => {
 };
 
 export const useFactoryJoin = (): FactoryJoinAsk | undefined => useSyncExternalStore(subscribe, () => current);
+
+/**
+ * A factory's invite pasted into any box (BLG-1652): Join a Factory opens with it filled in, instead
+ * of the invite landing in a message. Only a paste that is the whole invite, and surely a factory's.
+ * True when it opened.
+ */
+export function joinOnPaste(e: ClipboardEvent): boolean {
+  const text = e.clipboardData?.getData('text/plain')?.trim() ?? '';
+  if (!text || text.length > 2000 || kindOfCode(text).kind !== 'factory') return false;
+  e.preventDefault();
+  openFactoryJoin({ accept: text });
+  return true;
+}

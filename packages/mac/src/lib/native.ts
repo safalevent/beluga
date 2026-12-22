@@ -129,7 +129,7 @@ export function runMenuItem(id: string, client: SocketClient, ui: UiStore, actio
       // ⌘J: the terminal, where you keep it (the drawer under the chat or the right panel).
       return byMenu('terminal', () => {
         const why = toggleTerminal(state);
-        if (why) client.store.dispatch({ type: 'toast', text: why, level: 'info' });
+        if (why) client.store.dispatch({ type: 'toast', text: why, level: 'warn' });
       });
     case 'toggle-inspector':
       return byMenu('panel', () => togglePanel(state.view));

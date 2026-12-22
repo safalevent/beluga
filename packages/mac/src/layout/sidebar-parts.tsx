@@ -119,13 +119,13 @@ export const Row = forwardRef<HTMLDivElement, RowProps>(function Row({ icon, lab
  * The last line of a chat list: a quiet button that starts a chat, as the section's "+" does (that one
  * shows only on hover). With nothing in the list it is the way in. A real button, not a chat row.
  */
-export function NewChatRow({ onClick }: { onClick: () => void }) {
+export function NewChatRow({ onClick, label = 'Start a new chat', indent = 0, title, disabled }: { onClick: () => void; label?: string; indent?: number; title?: string; disabled?: boolean }) {
   return (
-    <button type="button" className={cx(s.row, s.newChatRow)} style={{ paddingLeft: 8 }} aria-label="Start a new chat" onClick={onClick}>
+    <button type="button" className={cx(s.row, s.newChatRow)} style={{ paddingLeft: 8 + indent * 14 }} aria-label={title ?? label} title={title} disabled={disabled} onClick={onClick}>
       <span className={s.rowIcon}>
         <Icon name="plus" size={13} />
       </span>
-      <span className={s.rowLabel}>Start a new chat</span>
+      <span className={s.rowLabel}>{label}</span>
     </button>
   );
 }

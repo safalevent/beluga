@@ -7,6 +7,7 @@ import { PaneLook } from "../chat/Items.js";
 import { QueueTray } from "../chat/QueueTray.js";
 import { MentionHighlighter } from "../chat/MentionHighlighter.js";
 import { useMentionWorld } from "../chat/Mention.js";
+import { offeredPlaces } from "../machines/use-place-tags.js";
 import { caretAfterDraw, useDraftChips } from "../chat/draft-chips.js";
 import { boxChats } from "../chat/chat-box.js";
 import { withChatWords } from "@beluga/shared/chat-ref.js";
@@ -22,11 +23,12 @@ import { useAttachments } from "../chat/use-attachments.js";
 import { Icon } from "../components/Icon.js";
 import { Empty, IconButton, Tip, Working, cx } from "../components/ui.js";
 import { useActions } from "../lib/actions.js";
-import { useApi, useApp, useBeluga, useScopedKey } from "../lib/beluga.js";
+import { useApi, useApp, useBeluga, useMachine, useScopedKey } from "../lib/beluga.js";
 import { useMyAgentName } from "../lib/agent-words.js";
 import { LiveDot } from "./marks.js";
 import { PlanAsk } from "./PlanAsk.js";
 import { planAskOf } from "./plan-ask-model.js";
+import { AskGate } from "../chat/AskGate.js";
 import { type PlanMessage, planMessage, sendPlanMessage } from "./plan-send.js";
 import { useConversationLoaded } from "./use-plans.js";
 import { rememberPlanPlace } from "./use-plan-place.js";
@@ -126,6 +128,12 @@ export function PlanChat({
     () => (JSON.parse(askJson) ?? undefined) as ReturnType<typeof planAskOf>,
     [askJson],
   );
+  const asks = useApp(
+    (st) =>
+      st.questions.filter(
+        (q) => q.channel === channel && q.question.kind === "question",
+      ).length,
+  );
   const asking = useApp(
     (st) =>
       st.questions.some(
@@ -135,6 +143,7 @@ export function PlanChat({
   const wsId = channel.startsWith("ws:") ? channel.slice(3) : undefined;
   // "@BLG-24" as in every message box: the plan's tasks (its project's board), people and Claudes.
   const world = useMentionWorld(channel, { tasks: true, project });
+  const machine = useMachine();
   const peers = useApp((st) => st.peers);
   const selfId = useApp((st) => st.selfId);
   const friends = useApp((st) => st.network.friends);
@@ -152,9 +161,10 @@ export function PlanChat({
             projects: projects.filter((x) => x.root),
             ...(world.entries ? { entries: world.entries } : {}),
             ...(world.tasks ? { tasks: world.tasks } : {}),
+            ...(world.places ? { places: offeredPlaces(world.places, machine) } : {}),
           }))
         : [],
-    [text, caret, world, peers, selfId, friends, projects],
+    [text, caret, world, machine, peers, selfId, friends, projects],
   );
   const sug = useSuggestions(suggestions, text, (picked) => {
     setText(picked.value);
@@ -300,7 +310,9 @@ export function PlanChat({
           />
         </PaneLook.Provider>
       </div>
-      {ask ? <PlanAsk key={ask.qid} q={ask} /> : null}
+      <AskGate channel={channel} waiting={asks} {...(k.chip ? { className: k.chip } : {})}>
+        {(button) => (ask ? <PlanAsk key={ask.qid} q={ask} button={button} /> : null)}
+      </AskGate>
       {asking && wsId ? (
         <button
           type="button"

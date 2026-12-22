@@ -3,6 +3,7 @@ import type { AgentOrigin } from '../../../../../src/core/claude-code/model.js';
 import type { AppState } from '../../../../../src/core/store.js';
 import type { ArchivePhase } from '../../../../../src/workspaces/archive.js';
 import { worktreeOrigin } from '../../../../../src/workspaces/origin.js';
+import { KEPT_ASKED, type ReadyReason, type ShownFacts, keptWhy, readyWhy } from '../../../../../src/workspaces/put-away.js';
 import type { Project, Workspace } from '../../../../../src/workspaces/types.js';
 
 /**
@@ -30,17 +31,40 @@ export interface WorktreeRow {
   /** Bytes on disk, when measured. */
   readonly size?: number;
   readonly archiving?: ArchivePhase;
+  /** What it is doing now, and when something last happened in it. */
+  readonly facts?: RowFacts;
+  /** Its pull request, while it's open. */
+  readonly pr?: number;
+  /** Worth putting away, and why (workspaces/put-away.ts). */
+  readonly ready?: ReadyReason;
+  /** It stays, and why: someone kept it, or it is old and has work that is only there. */
+  readonly kept?: string;
 }
 
-export type WorktreeFilter = 'all' | 'done' | 'agents' | 'orphaned' | 'outside' | 'archived';
+/** What a row says beside git (worktree-facts.ts reads it from the state). */
+export interface RowFacts {
+  readonly mood: 'working' | 'needs' | 'quiet';
+  readonly lastActive: number;
+  /** The chat that works in it. */
+  readonly chat?: { readonly id: string; readonly name: string };
+}
+
+export type WorktreeFilter = 'all' | 'working' | 'needs' | 'ready' | 'kept' | 'agents' | 'orphaned' | 'outside' | 'archived';
 
 export const FILTERS: ReadonlyArray<{ readonly id: WorktreeFilter; readonly label: string; readonly hint: string }> = [
   { id: 'all', label: 'All', hint: 'Every worktree in your projects' },
-  { id: 'done', label: 'Done', hint: 'Merged, or nothing in them that isn’t in main yet' },
+  { id: 'working', label: 'Working', hint: 'An agent is at work in them' },
+  { id: 'needs', label: 'Needs You', hint: 'They ask you something, or have a problem' },
+  { id: 'ready', label: 'Ready to Clean Up', hint: 'Merged, nothing new on their branch, or quiet for two weeks with nothing that is only there' },
+  { id: 'kept', label: 'Kept', hint: 'Old, but they stay: someone kept them, or they have work that is only there' },
+  { id: 'archived', label: 'Archived', hint: 'Put away: restore them as they were, or delete them for good' },
+];
+
+/** Who made them: behind the page's •••. */
+export const MADE_FILTERS: typeof FILTERS = [
   { id: 'agents', label: 'Sub-agents', hint: 'Worktrees Claude Code’s sub-agents made for themselves' },
   { id: 'orphaned', label: 'Orphaned', hint: 'Sub-agent worktrees whose conversation is gone' },
   { id: 'outside', label: 'Made Outside Beluga', hint: 'By sub-agents, other apps, scripts or by hand' },
-  { id: 'archived', label: 'Archived', hint: 'Put away: restore them as they were, or delete them for good' },
 ];
 
 type State = Pick<AppState, 'projects' | 'disk' | 'prs' | 'claudeCode' | 'archiving'>;
@@ -69,8 +93,10 @@ function work(state: State, ws: Workspace): WorktreeRow['work'] {
   return { done: false, label: ws.plasticTask ? `${plural(ahead, 'changeset')} not in ${ws.base ?? 'its branch'}` : `${plural(ahead, 'commit')} not in main` };
 }
 
+const DOING_NOTHING = (ws: Workspace): RowFacts => ({ mood: 'quiet', lastActive: ws.createdAt });
+
 /** Every live worktree in the projects, biggest first. */
-export function worktreeRows(state: State): WorktreeRow[] {
+export function worktreeRows(state: State, now = Date.now(), factsFor: (ws: Workspace) => RowFacts = DOING_NOTHING): WorktreeRow[] {
   const origins = new Map(state.claudeCode.origins.map((o) => [o.path, o]));
   const rows = state.projects.flatMap((project) =>
     project.workspaces
@@ -79,7 +105,24 @@ export function worktreeRows(state: State): WorktreeRow[] {
         const size = state.disk[ws.id];
         const archiving = state.archiving[ws.id];
         const left = ws.status ? { left: { commits: ws.status.ahead, files: ws.status.changed } } : {};
-        return { ws, project, madeBy: madeBy(state, ws, origins.get(ws.path)), work: work(state, ws), ...left, ...(size !== undefined ? { size } : {}), ...(archiving ? { archiving } : {}) };
+        const pr = state.prs[ws.id];
+        const facts = factsFor(ws);
+        const shown: ShownFacts = { lastAt: facts.lastActive, busy: facts.mood !== 'quiet' || Boolean(ws.pending), prOpen: pr?.state === 'OPEN', merged: pr?.state === 'MERGED', keepAsked: Boolean(ws.kept || ws.stay), status: ws.status };
+        const ready = readyWhy(shown, now);
+        const kept = ws.stay ? KEPT_ASKED : (ws.kept?.why ?? keptWhy(shown, now));
+        return {
+          ws,
+          project,
+          madeBy: madeBy(state, ws, origins.get(ws.path)),
+          work: work(state, ws),
+          facts,
+          ...left,
+          ...(size !== undefined ? { size } : {}),
+          ...(archiving ? { archiving } : {}),
+          ...(pr?.state === 'OPEN' ? { pr: pr.number } : {}),
+          ...(ready ? { ready } : {}),
+          ...(kept ? { kept } : {}),
+        };
       }),
   );
   return rows.sort((a, b) => (b.size ?? -1) - (a.size ?? -1) || a.ws.name.localeCompare(b.ws.name));
@@ -105,6 +148,9 @@ export function archivedRows(state: State): WorktreeRow[] {
   return rows.sort((a, b) => (b.archived?.at ?? b.ws.createdAt) - (a.archived?.at ?? a.ws.createdAt) || a.ws.name.localeCompare(b.ws.name));
 }
 
+/** Those Beluga archived by itself in the last week. */
+export const putAwayLately = (rows: readonly WorktreeRow[], now: number): WorktreeRow[] => rows.filter((r) => r.archived && r.ws.putAway && now - r.ws.putAway.at < 7 * 86_400_000);
+
 /**
  * For an archived worktree: whether it can come back and how, and what deleting it for good
  * loses (its archive holds what was uncommitted, new or ignored of yours; Beluga's own branches go
@@ -126,7 +172,9 @@ export function filterRows(rows: readonly WorktreeRow[], filter: WorktreeFilter,
     if (projectId && r.project.id !== projectId) return false;
     // Archived ones show only under Archived (and only they do).
     if ((filter === 'archived') !== Boolean(r.archived)) return false;
-    if (filter === 'done') return r.work.done;
+    if (filter === 'working' || filter === 'needs') return r.facts?.mood === filter;
+    if (filter === 'ready') return r.ready !== undefined;
+    if (filter === 'kept') return r.kept !== undefined;
     if (filter === 'agents') return r.madeBy.kind === 'agent';
     if (filter === 'orphaned') return r.madeBy.kind === 'agent' && Boolean(r.madeBy.orphan);
     if (filter === 'outside') return r.madeBy.kind !== 'beluga';

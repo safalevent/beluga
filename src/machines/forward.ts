@@ -12,7 +12,8 @@ export type { PortForward, PortShare } from '../shared/forwards.js';
  * The app opens the link with a `tunnels` hello (Machines.accept hands it to serveTunnels on the
  * computer). On it, either side may ask the other to `open` a stream to its own localhost:<port>,
  * and each side decides what it lets be opened: the computer, any port (it's your app, which could
- * run anything there); this Mac, only the ports you shared with that computer. Bytes go as base64
+ * run anything there); a factory, only its local models and the member's own dev servers
+ * (serveMember); this Mac, only the ports you shared with that computer. Bytes go as base64
  * in `data` frames, a little at a time: a sender waits for `ack`s once a window is in flight, so a
  * big bundle never floods the link and HMR's websocket keeps its pace. `listen` asks the computer
  * to take connections on its localhost:<port> for this Mac (a shared port).
@@ -72,6 +73,8 @@ export interface MuxOptions {
   readonly side: 'a' | 'c';
   /** May the other side open a stream to this side's localhost:<port>? */
   readonly mayOpen: (port: number) => boolean;
+  /** A port `mayOpen` refuses, looked at now: a socket to it, or undefined to refuse it (a member's dev server on a factory, BLG-1702). */
+  readonly reach?: (port: number) => Promise<net.Socket | undefined>;
   /** Connect to localhost:<port> here (tests point it elsewhere). */
   readonly connect?: (port: number) => net.Socket;
   /** The other side asked this one to listen (only the computer's side answers it). */
@@ -168,13 +171,41 @@ export class TunnelMux {
     });
   }
 
+  /** A stream whose port is looked at first: its bytes wait in memory until the answer, then go on. */
+  private reachPort(id: string, port: number, reach: NonNullable<MuxOptions['reach']>): void {
+    const [outer, inner] = duplexPair();
+    outer.on('error', () => undefined);
+    this.attach(id, inner, port);
+    void reach(port).then(
+      (sock) => {
+        if (!sock) return void outer.destroy();
+        if (outer.destroyed) return void sock.destroy();
+        sock.setNoDelay(true);
+        sock.on('error', () => undefined);
+        sock.once('connect', () => this.send({ t: 'opened', id }));
+        // Gone without its end (refused, reset, taken back): this side goes too. After its end, what it sent still leaves.
+        sock.once('close', () => sock.readableEnded || outer.destroy());
+        outer.once('close', () => sock.destroySoon());
+        outer.pipe(sock).pipe(outer);
+      },
+      (err: unknown) => {
+        this.opts.log?.(`forward: couldn't look at port ${port}: ${err instanceof Error ? err.message : String(err)}`);
+        outer.destroy();
+      },
+    );
+  }
+
   private onFrame(text: string): void {
     const f = parse(text);
     if (!f) return;
     switch (f.t) {
       case 'open': {
         // The other side's ids start with its letter: never one of ours, never one open.
-        if (f.id.startsWith(this.opts.side) || this.streams.has(f.id) || this.streams.size >= MAX_STREAMS || !this.opts.mayOpen(f.port)) return this.send({ t: 'close', id: f.id, error: `Port ${f.port} isn’t shared` });
+        if (f.id.startsWith(this.opts.side) || this.streams.has(f.id) || this.streams.size >= MAX_STREAMS) return this.send({ t: 'close', id: f.id, error: `Port ${f.port} isn’t shared` });
+        if (!this.opts.mayOpen(f.port)) {
+          if (this.opts.reach) return this.reachPort(f.id, f.port, this.opts.reach);
+          return this.send({ t: 'close', id: f.id, error: `Port ${f.port} isn’t shared` });
+        }
         const sock = (this.opts.connect ?? connectLocal)(f.port);
         this.attach(f.id, sock, f.port);
         sock.once('connect', () => this.send({ t: 'opened', id: f.id }));
@@ -198,7 +229,10 @@ export class TunnelMux {
         const s = this.streams.get(f.id);
         if (!s) return;
         this.streams.delete(f.id);
+        // What still comes from it is dropped: paused for an ack that never comes now, it would stay open for good.
+        s.sock.removeAllListeners('data');
         s.sock.end();
+        s.sock.resume();
         return;
       }
       case 'listen':
@@ -399,16 +433,49 @@ export function serveTunnels(link: MessageSocket, opts: { readonly connect?: (po
   return mux;
 }
 
+/** How often a member's open streams are looked at again (they're no longer let in: they end). */
+const MEMBER_CHECK_MS = 3_000;
+
+export interface MemberLinkOptions {
+  /** The factory's own local runners' loopback ports now (BLG-1626), and how to connect to one. */
+  readonly models: () => ReadonlySet<number>;
+  readonly connect?: (port: number) => net.Socket;
+  /** A dev server of the member's own work (BLG-1702): where it is, and whether they may still have it. */
+  readonly server?: (port: number) => Promise<{ readonly host: string; readonly still: () => boolean } | undefined>;
+  readonly checkMs?: number;
+  readonly log?: (line: string) => void;
+}
+
 /**
- * On a factory (BLG-1626): a member's app opened a tunnels link for the factory's local models.
- * Only the ports `allowed` says now may be opened (its own local runners' loopback ports, read at
- * each open), and the member can't ask it to listen.
+ * On a factory: a member's app opened a tunnels link. It may open only the factory's local models'
+ * ports and the dev servers of the member's own work, both looked at on each open, and it can't ask
+ * the factory to listen. A stream to a dev server ends once the member may no longer work there.
  */
-export function serveMemberModels(link: MessageSocket, allowed: () => ReadonlySet<number>, opts: { readonly connect?: (port: number) => net.Socket; readonly log?: (line: string) => void } = {}): TunnelMux {
+export function serveMember(link: MessageSocket, opts: MemberLinkOptions): TunnelMux {
+  const open = new Map<net.Socket, () => boolean>();
+  const { server } = opts;
+  const timer = setInterval(() => {
+    for (const [sock, still] of open) if (!still()) sock.destroy();
+  }, opts.checkMs ?? MEMBER_CHECK_MS);
+  timer.unref();
+  link.once('close', () => clearInterval(timer));
   return new TunnelMux(link, {
     side: 'c',
-    mayOpen: (port) => allowed().has(port),
+    mayOpen: (port) => opts.models().has(port),
     ...(opts.connect ? { connect: opts.connect } : {}),
+    ...(server
+      ? {
+          reach: async (port: number) => {
+            const at = await server(port);
+            if (!at) return undefined;
+            // Its own address, never `localhost`: something else may hold the port on the other one.
+            const sock = net.connect({ host: at.host, port });
+            open.set(sock, at.still);
+            sock.once('close', () => open.delete(sock));
+            return sock;
+          },
+        }
+      : {}),
     ...(opts.log ? { log: opts.log } : {}),
   });
 }

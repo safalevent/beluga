@@ -15,6 +15,7 @@ import type { SelectEntry } from '../components/Select.js';
 import { cx } from '../components/ui.js';
 import { ModelList } from './ModelList.js';
 import type { FactoryView } from '@beluga/shared/factory.js';
+import { LOCAL_RUNTIME } from '@beluga/shared/local-endpoints.js';
 import { AccountMark, FactoryAccountModels, FactoryLocalModels, LOCAL_RAIL, useFactoryAccount } from '../factory/item/FactoryModels.js';
 import { FactorySheets } from '../factory/page/FactorySheets.js';
 import { myModel, myRuntime, runtimeIn } from './my-agent.js';
@@ -148,7 +149,7 @@ interface Move {
  * conversation yet), kept by its box: there, picking changes that one alone, never Settings (`agents`:
  * another runtime can be picked too; `project`: where it'll be).
  */
-export function ModelPicker({ channel, draft, onDraft, agents = false, project, scope, compact = false, factory }: { channel: string; draft?: DraftPick; onDraft?: (pick: DraftPick) => void; agents?: boolean; project?: string; scope?: string; compact?: boolean; /** On a factory (BLG-1589): models under each account there, and its local models. */ factory?: FactoryView | undefined }) {
+export function ModelPicker({ channel, draft, onDraft, agents = false, project, scope, compact = false, factory, ask }: { /** Nothing is picked and one must be: why, on the chip. */ ask?: string; channel: string; draft?: DraftPick; onDraft?: (pick: DraftPick) => void; agents?: boolean; project?: string; scope?: string; compact?: boolean; /** On a factory (BLG-1589): models under each account there, and its local models. */ factory?: FactoryView | undefined }) {
   const api = useApi();
   // Only what the picker shows (not the whole state): not drawn again on every streamed event (KLD-48).
   const picker = useApp((st) => agentPicker(pickerState(st), channel, myRuntime(st.prefs), draftAgent(draft, myRuntime(st.prefs)), project), samePicker);
@@ -165,7 +166,10 @@ export function ModelPicker({ channel, draft, onDraft, agents = false, project, 
   const account = useFactoryAccount(factory);
   const search = useRef<HTMLInputElement>(null);
   const conversation = picker.conversation;
-  const groups = picker.groups;
+  // One must be picked: nothing looks picked yet.
+  // On a factory, local models are its own (On build-box): this computer's list of them can't run there.
+  const offered = factory ? picker.groups.filter((g) => g.runtime !== LOCAL_RUNTIME) : picker.groups;
+  const groups = ask ? offered.map((g) => ({ ...g, current: false, models: g.models.map((m) => ({ ...m, on: false })) })) : offered;
   const home = groups.find((g) => g.isDefault);
   const model = groups.find((g) => g.current)?.models.find((m) => m.on);
   // Some models take only some effort levels.
@@ -208,16 +212,16 @@ export function ModelPicker({ channel, draft, onDraft, agents = false, project, 
   const shown = groups.find((g) => g.runtime === seen) ?? groups.find((g) => g.current) ?? home ?? groups[0];
   const localShown = factory !== undefined && (seen === LOCAL_RAIL || (seen === undefined && account?.kind === 'local'));
   // The model alone ("Default" says nothing: the agent's mark is enough); effort as its bars. The whole of it is in the tooltip.
-  const words = modelWords(label);
+  const words = ask ? 'Pick an agent' : modelWords(label);
   const level = effort ? EFFORTS.indexOf(effort) : -1;
   return (
     <>
     {signingIn && factory ? <FactorySheets factory={factory} sheet="signIns" close={() => setSigningIn(false)} /> : null}
     <Popover.Root open={open} onOpenChange={(next) => (setOpen(next), !next && (setMove(undefined), setSeen(undefined)))}>
       <Popover.Trigger asChild>
-        <button type="button" className={s.chip} aria-label="Agent, model and effort" title={chip} data-shrink="">
-          {account?.kind === 'local' ? <Icon name="factory" size={12} /> : <Icon name={runtimeMark(picker.runtime)} size={12} />}
-          {factory && account?.kind !== 'local' ? <AccountMark factory={factory} runsWith={account} /> : null}
+        <button type="button" className={s.chip} aria-label="Agent, model and effort" title={ask ?? chip} data-shrink={ask || compact || !words ? undefined : ''}>
+          {ask ? null : account?.kind === 'local' ? <Icon name="factory" size={12} /> : <Icon name={runtimeMark(picker.runtime)} size={12} />}
+          {!ask && factory && account?.kind !== 'local' ? <AccountMark factory={factory} runsWith={account} named={!compact} /> : null}
           {compact || !words ? null : <span className={s.chipText}>{words}</span>}
           {compact || !effort ? null : <EffortBars level={level} />}
           <Icon name="chevronDown" size={9} />
@@ -245,6 +249,7 @@ export function ModelPicker({ channel, draft, onDraft, agents = false, project, 
                 Agent
                 <span className={s.scope}>{conversation ? 'for this conversation' : scope ?? (onDraft ? (agents ? 'for this worktree' : 'for this chat') : 'for new conversations')}</span>
               </div>
+              {ask ? <div className={s.why}>{ask}.</div> : null}
               <div className={s.body}>
                 <div className={s.rail} role="tablist" aria-label="Agents" aria-orientation="vertical">
                   {groups.map((g) => (

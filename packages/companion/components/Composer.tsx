@@ -1,5 +1,5 @@
 import { Image } from 'expo-image';
-import { ArrowUp, ChevronDown, ChevronUp, Clock, ImagePlus, ListPlus, Navigation, Plus, Square, X } from 'lucide-react-native';
+import { ArrowUp, ChevronDown, ChevronUp, Clock, Factory, ImagePlus, Laptop, ListPlus, Navigation, Plus, Square, X } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
 import { Keyboard, Platform, ScrollView, TextInput, View } from 'react-native';
 import Animated, { FadeIn, FadeOut, LinearTransition, useAnimatedStyle, withSpring } from 'react-native-reanimated';
@@ -21,16 +21,18 @@ import type { ConvView } from '../lib/link/protocol';
 
 /** The room's agent tags (BLG-520): "@codex", "@bob:codex", each with its mark. */
 type Tag = NonNullable<ConvView['tags']>[number];
+/** The factories you're in and your computers (1.77): "@lucebox". */
+type PlaceChip = NonNullable<ConvView['places']>[number];
 
-/** As you type "@" in the room: each agent by name with its mark, one tap puts it in the words. */
-function TagChips({ tags, onPick }: { readonly tags: readonly Tag[]; readonly onPick: (tag: string) => void }) {
+/** As you type "@": in the room each agent by name with its mark, and your places; one tap puts it in the words. */
+function TagChips({ tags, onPick }: { readonly tags: readonly (Tag | PlaceChip)[]; readonly onPick: (tag: string) => void }) {
   if (!tags.length) return null;
   return (
     <Animated.View entering={FadeIn.duration(160)} exiting={FadeOut.duration(120)}>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="always" contentContainerStyle={{ gap: 6, paddingHorizontal: 4 }}>
         {tags.map((t) => (
           <Press key={t.tag} onPress={() => (haptic.tap(), onPick(t.tag))} accessibilityLabel={`${t.tag}: ${t.hint}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, height: 32, paddingHorizontal: 12, borderRadius: 16, backgroundColor: tint.peach }}>
-            <AgentMarkIcon mark={agentMark(t.agent)} size={14} color={ink.peach} />
+            {'agent' in t ? <AgentMarkIcon mark={agentMark(t.agent)} size={14} color={ink.peach} /> : t.kind === 'factory' ? <Factory size={14} color={ink.peach} /> : <Laptop size={14} color={ink.peach} />}
             <T v="caption" c={ink.peach} style={{ fontWeight: '700' }}>
               {t.tag}
             </T>
@@ -162,6 +164,7 @@ export function Composer({
   above,
   photos: canAttach,
   tags = [],
+  places = [],
   refill,
   disabledAction,
 }: {
@@ -182,6 +185,8 @@ export function Composer({
   readonly photos?: boolean;
   /** The room's agent tags (BLG-520): offered as chips while "@…" is being typed. */
   readonly tags?: readonly Tag[];
+  /** Your places (1.77): offered the same way. */
+  readonly places?: readonly PlaceChip[];
   /** Words back in the box (a steered message you took back), ahead of what you're writing; a new `key` each time. */
   readonly refill?: { readonly text: string; readonly key: number };
   /** With `disabled`: the one action that lets you write again (Take Over), beside why. */
@@ -269,7 +274,7 @@ export function Composer({
           </T>
         </Animated.View>
       ) : null}
-      <TagChips tags={matchTags(text, tags)} onPick={(tag) => setText((t) => withTag(t, tag))} />
+      <TagChips tags={matchTags<Tag | PlaceChip>(text, [...tags, ...places])} onPick={(tag) => setText((t) => withTag(t, tag))} />
       <Card r={24} style={{ paddingHorizontal: 4, paddingVertical: 4, gap: 2 }}>
         {voiceAvailable() ? (
           <View style={{ paddingHorizontal: 10 }}>

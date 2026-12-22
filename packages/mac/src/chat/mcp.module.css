@@ -32,6 +32,12 @@
     padding: 0 5px;
   }
 }
+/* Sooner while the agent works: Stop, Queue and Steer need the room (composer.module.css). */
+@container composer (max-width: 660px) {
+  :global([data-busy]) > .chip .count {
+    display: none;
+  }
+}
 /* One needs you: a tiny soft amber dot, no ring, no glow. */
 .needs {
   width: 5px;

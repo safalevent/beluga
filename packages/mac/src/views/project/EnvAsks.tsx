@@ -5,7 +5,7 @@ import { EnvKeys } from '../../dialogs/native/ConfirmAlert.js';
 import { Icon } from '../../components/Icon.js';
 import { ActionsDropdown } from '../../components/SpecMenu.js';
 import { Button, IconButton, Tip } from '../../components/ui.js';
-import { useApi, useApp, useBeluga } from '../../lib/beluga.js';
+import { AtHome, toast, useApi, useApp, useBeluga, useMachine } from '../../lib/beluga.js';
 import { openSheet } from '../../lib/sheets.js';
 import { sameDeep } from '../../lib/stable.js';
 import s from './env-asks.module.css';
@@ -26,9 +26,14 @@ function EnvSendRow({ ask }: { ask: EnvSendAsk }) {
   const [busy, setBusy] = useState(false);
   // A factory is the team's (BLG-1536): every member there can read what is sent.
   const factory = useFactories().find((f) => f.id.startsWith(ask.machineId));
+  const shared = Boolean(ask.shared || factory);
+  const place = factory?.name ?? ask.machineName;
   const decide = (choice: EnvSendChoice): void => {
     setBusy(true);
-    void client.call('machines.env.decide', ask.id, choice).finally(() => setBusy(false));
+    void client
+      .call('machines.env.decide', ask.id, choice)
+      .catch((err: unknown) => toast(client, `The env files weren’t sent: ${err instanceof Error ? err.message : String(err)}`, 'error'))
+      .finally(() => setBusy(false));
   };
   return (
     <div className={s.ask} role="status" aria-label={`Send env files to ${ask.machineName}`}>
@@ -39,9 +44,9 @@ function EnvSendRow({ ask }: { ask: EnvSendAsk }) {
           <code key={f}>{f}</code>
         ))}
         for {ask.projectName}
-        <span className={s.detail}> · send {thisComputer()}’s?{factory ? ` Everyone on ${factory.name} can read them.` : ''}</span>
+        <span className={s.detail}> · send {thisComputer()}’s?{shared ? ` Everyone on ${place} can read them.` : ''}</span>
       </span>
-      <Tip label={factory ? `Sent over your encrypted link. On ${factory.name}, everyone in the factory can read what is sent; asked again next time` : 'Sent over your encrypted link and kept only you can read it there; asked again next time'}>
+      <Tip label={shared ? `Sent over your encrypted link. On ${place}, everyone in the factory can read what is sent; asked again next time` : 'Sent over your encrypted link and kept only you can read it there; asked again next time'}>
         <Button size="small" disabled={busy} onClick={() => decide('once')}>
           Send Once
         </Button>
@@ -100,8 +105,43 @@ function EnvAsk({ wsId, changes, name }: { wsId: string; changes: readonly EnvCh
   );
 }
 
+/**
+ * On a page of another computer (a factory's chat): what this computer is asked to send there, for
+ * the worktree on the page or one its chat works in. The ask is this computer's own, never that one's.
+ */
+function MachineEnvSends({ machine, ids }: { machine: string; ids: readonly string[] }) {
+  const sends = useApp((st) => (st.envSends ?? NO_SENDS).filter((a) => a.machineId === machine && a.workspaceIds.some((id) => ids.includes(id))), sameDeep);
+  if (!sends.length) return null;
+  return (
+    <div className={s.strip}>
+      {sends.map((a) => (
+        <EnvSendRow key={a.id} ask={a} />
+      ))}
+    </div>
+  );
+}
+
+function MachineEnvStrip({ workspaceId, machine }: { workspaceId: string; machine: string }) {
+  const ids = useApp((st) => st.projects.flatMap((p) => p.workspaces.filter((w) => w.id === workspaceId || w.chat === workspaceId).map((w) => w.id)), sameDeep);
+  return (
+    <AtHome>
+      <MachineEnvSends machine={machine} ids={ids} />
+    </AtHome>
+  );
+}
+
 /** In a worktree's conversation, under its other strips. */
 export function EnvStrip({ workspaceId }: { workspaceId: string }) {
+  const machine = useMachine();
+  return (
+    <>
+      {machine ? <MachineEnvStrip workspaceId={workspaceId} machine={machine} /> : null}
+      <OwnEnvStrip workspaceId={workspaceId} />
+    </>
+  );
+}
+
+function OwnEnvStrip({ workspaceId }: { workspaceId: string }) {
   const changes = useApp((st) => st.envAsks[workspaceId] ?? NONE);
   const sends = useApp((st) => (st.envSends ?? NO_SENDS).filter((a) => a.workspaceIds.includes(workspaceId)), sameDeep);
   const projectId = useApp((st) => st.projects.find((p) => p.workspaces.some((w) => w.id === workspaceId))?.id);

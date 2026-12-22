@@ -1,5 +1,5 @@
 import type { CallFor } from '../agent/types.js';
-import type { FactoryAgent, PeerId, Runner, RunsWith } from '../shared/factory.js';
+import { type FactoryAgent, type PeerId, type Runner, type RunsWith, type SignInTarget, runsNow } from '../shared/factory.js';
 import { MAIN_SUBSCRIPTION, type SubscriptionRuntime, type SubscriptionSettings, type SubscriptionState, hasSubscriptions, stateKey, subscriptionsFor } from '../shared/subscriptions.js';
 import { type SignInBook, factorySubscriptions, memberSubscriptions, ownerOf } from './sign-ins.js';
 
@@ -15,7 +15,8 @@ import { type SignInBook, factorySubscriptions, memberSubscriptions, ownerOf } f
 
 /** Where it runs, or why it waits. */
 export type Resolved =
-  | { readonly kind: 'subscription'; readonly runtime: SubscriptionRuntime; readonly id: string }
+  /** `whose`: the item owner's own account, or the factory's own (BLG-1646: never mixed up). */
+  | { readonly kind: 'subscription'; readonly runtime: SubscriptionRuntime; readonly id: string; readonly whose: SignInTarget }
   | { readonly kind: 'key'; readonly runner: string; readonly agent: FactoryAgent }
   | { readonly kind: 'local'; readonly endpoint: string; readonly model: string; readonly agent?: FactoryAgent }
   | { readonly kind: 'wait'; readonly why: string };
@@ -73,10 +74,10 @@ function mine(work: RunFor, agent: FactoryAgent, ctx: RunsWithContext): Resolved
     const [runtime, id] = work.picked.split(':') as [string, string];
     const there = runtime === agent && subscriptionsFor(ctx.settings, runtime).some((s) => s.id === id);
     if (runtime === agent && !there) return { kind: 'wait', why: `The ${label} sign-in this work was set to was removed. Sign in again, or run it with the factory’s own or a local model.` };
-    if (there && own.some((s) => s.id === id)) return usable(agent, id, ctx, `your ${label} sign-in`);
+    if (there && own.some((s) => s.id === id)) return usable(agent, id, ctx, `your ${label} sign-in`, 'mine');
   }
   if (!own.length) return { kind: 'wait', why: `You have no ${label} sign-in on this factory. Sign in there, or run it with the factory’s own or a local model.` };
-  const waits = own.map((s) => usable(agent, s.id, ctx, `your ${label} sign-in`));
+  const waits = own.map((s) => usable(agent, s.id, ctx, `your ${label} sign-in`, 'mine'));
   return waits.find((r) => r.kind === 'subscription') ?? waits[0]!;
 }
 
@@ -92,14 +93,15 @@ function factoryRunner(runnerId: string, ctx: RunsWithContext): Resolved {
     if (hasSubscriptions(runtime) && ownerOf(ctx.book, runtime, id).kind === 'member') throw new RunsWithRefused('That sign-in is a member’s now, not the factory’s.');
     return { kind: 'wait', why: `The factory’s ${LABEL[runner.agent]} sign-in was removed. An admin signs it in again, or choose another.` };
   }
-  return usable(runtime, id, ctx, `the factory’s ${LABEL[runner.agent]}`);
+  return usable(runtime, id, ctx, `the factory’s ${LABEL[runner.agent]}`, 'factory');
 }
 
-function usable(runtime: SubscriptionRuntime, id: string, ctx: RunsWithContext, what: string): Resolved {
+function usable(runtime: SubscriptionRuntime, id: string, ctx: RunsWithContext, what: string, whose: SignInTarget): Resolved {
   const state = ctx.kept[stateKey(runtime, id)];
-  if (id !== MAIN_SUBSCRIPTION && state?.signedIn === false) return { kind: 'wait', why: `${cap(what)} is signed out. Sign in again on the factory.` };
+  // The factory's main one too: signed out there, its work waits (it never runs on whatever is left).
+  if (state?.signedIn === false) return { kind: 'wait', why: `${cap(what)} is not signed in. ${whose === 'factory' ? 'An admin signs it in again in Accounts' : 'Sign in again in Accounts'}, or pick another account.` };
   if (state?.limitedUntil !== undefined && state.limitedUntil > ctx.now) return { kind: 'wait', why: `${cap(what)} is at its limit: it resets at ${(ctx.clock ?? hhmm)(state.limitedUntil)}.` };
-  return { kind: 'subscription', runtime, id };
+  return { kind: 'subscription', runtime, id, whose };
 }
 
 const cap = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
@@ -114,7 +116,7 @@ export function defaultRunsWith(peer: PeerId, ctx: Pick<RunsWithContext, 'book' 
   for (const agent of ['claude', 'codex'] as const) if (memberSubscriptions(ctx.book, ctx.settings, agent, peer).length) return { kind: 'mine', agent };
   const agents = ctx.runners.filter((r) => r.kind === 'subscription' || r.kind === 'key');
   const signedIn = agents.find((r) => r.kind === 'key' || ctx.kept?.[r.id]?.signedIn !== false);
-  const own = signedIn ?? ctx.runners.find((r) => r.kind === 'local') ?? agents[0];
+  const own = signedIn ?? ctx.runners.find(runsNow) ?? agents[0];
   return own ? { kind: 'factory', id: own.id } : undefined;
 }
 

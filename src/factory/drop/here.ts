@@ -22,10 +22,24 @@ export function loaderFlags(argv: readonly string[]): string[] {
   const out: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
-    if ((a === '--import' || a === '--loader') && argv[i + 1]) out.push(a, argv[++i]!);
-    else if (/^--(import|loader)=/.test(a) || a === '--no-warnings' || a === '--enable-source-maps') out.push(a);
+    if ((a === '--import' || a === '--loader') && argv[i + 1]) out.push(a, absoluteLoader(argv[++i]!));
+    else if (/^--(import|loader)=/.test(a)) out.push(`${a.slice(0, a.indexOf('=') + 1)}${absoluteLoader(a.slice(a.indexOf('=') + 1))}`);
+    else if (a === '--no-warnings' || a === '--enable-source-maps') out.push(a);
   }
   return out;
+}
+
+/**
+ * A loader named by its package (`--import tsx`, Beluga run from source) found from here: the drop
+ * starts in its own folder, where a bare name finds nothing. A path or URL stays as it is.
+ */
+function absoluteLoader(spec: string): string {
+  if (/^(?:[./]|file:|data:|node:)/.test(spec)) return spec;
+  try {
+    return import.meta.resolve(spec);
+  } catch {
+    return spec;
+  }
 }
 
 /** The folder of the package a file is in (its nearest package.json), or the file's own folder. */

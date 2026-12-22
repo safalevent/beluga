@@ -108,6 +108,12 @@
 }
 
 /* A tab's second view (Changes · History), switched just under the tabs. */
+/* Which worktree of a chat the tab is about (several only). */
+.worktreePick {
+  flex: none;
+  display: flex;
+  padding: 8px 12px 0;
+}
 .views {
   flex: none;
   display: flex;

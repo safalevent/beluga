@@ -1,3 +1,4 @@
+import { inOtherChannel } from '../core/channel.js';
 import { shortBranch } from '../shared/branch-label.js';
 import { cnbRepoOf } from './cnb.js';
 import { azureRepoOf } from './azure.js';
@@ -16,6 +17,8 @@ import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { findProjects, isMainCheckout, isPlasticProject } from './discovery.js';
 import * as g from './git.js';
+import { type LostFolder, type LostWhere, lostFolders, stillLost } from './lost-folders.js';
+import { KEPT_ASKED } from './put-away.js';
 import { type FolderMove, type MoveSteps, moveFolder, moveTmpOf, settleMove } from './folder-move.js';
 import { moveGitOut, setUpSideGit } from './side-git.js';
 import { mergedPrAtHead, prFromCommits } from './pr.js';
@@ -24,7 +27,7 @@ import { type EnvChange, KEY_SEP, type PlasticEnv, applyEnvChanges, copyEnvFiles
 import { WorkspaceStore } from './store.js';
 import { migrateMainConversations, repairChatTitles } from './main-migration.js';
 import { within } from './bounded-run.js';
-import { type LeavePreview, NOTHING_OPEN, closeLeftovers, openIn } from './leftovers.js';
+import { type LeavePreview, NOTHING_OPEN, closeLeftovers, openIn, inUse } from './leftovers.js';
 import { applySnapshot, dropSnapshots, forkRef, snapshot, snapshotBase } from './snapshots.js';
 import { archivedChanges, type ArchiveManifest, type ArchivePhase, type ArchivePreview, archiveWorktree, dropArchive, freeSpace, planArchive, previewOf, readManifest, restoreWorktree, samePath, sweepArchivedLeftovers, sweepPartialArchives } from './archive.js';
 import { worktreeOrigin } from './origin.js';
@@ -85,6 +88,7 @@ import { canClone, cloneEntries } from './clone-tree.js';
 import { makeDevDrive, moveOnto, readVolumes } from './dev-drive.js';
 import { type DevDriveMade, type DevDriveMoved, type DevDrivePlan, planDevDrive } from '../shared/dev-drive.js';
 import { NEEDS_GIT_WORKTREES, SPACE_MARGIN, devDriveHelps, hasDevDrives, pickCopy, plasticCopy } from '../shared/copy-choice.js';
+import { type ChatStart, dropStart, layWork, startOf } from './chat-start.js';
 import { addInstantWorktree } from './instant-worktree.js';
 import { addLeanWorktree, fillIn } from './lean-worktree.js';
 import { Turns } from './turns.js';
@@ -891,7 +895,8 @@ export class WorkspaceManager {
           this.sessionsSwept = true;
           void this.sweepLeftoverSessions().catch(() => undefined);
           void this.unfinished
-            .sweep((dir) => this.records.some((r) => samePath(r.path, dir)), (dir) => this.claimed.has(dir), (dir) => this.dropUnfinished(dir))
+            // A git worktree stays: takeHalfMade picks it up again, and it may hold work.
+            .sweep((dir) => existsSync(path.join(dir, '.git')) || this.records.some((r) => samePath(r.path, dir)), (dir) => this.claimed.has(dir), (dir) => this.dropUnfinished(dir))
             .then((gone) => gone.length && console.log(`[workspaces] removed ${gone.length} task folder${gone.length === 1 ? '' : 's'} a stop left before ${gone.length === 1 ? 'its record was' : 'their records were'} saved:`, gone.join(', ')));
         }
         return projects;
@@ -1004,6 +1009,8 @@ export class WorkspaceManager {
       for (const tree of trees) {
         // Hidden worktrees (combining branches for a task's start) aren't the project's.
         if (real(tree.path).startsWith(bases) || tree.path.startsWith(this.basesDir + path.sep)) continue;
+        // The other channel's worktrees (Beluga beside Beluga Pre) are that app's, not made outside Beluga (BLG-1649).
+        if (inOtherChannel(tree.path) || inOtherChannel(real(tree.path))) continue;
         const isMain = real(tree.path) === real(root);
         const rec = isMain ? records.find((r) => r.kind === 'main') : records.find((r) => r.kind === 'worktree' && real(r.path) === real(tree.path));
         const record: WorkspaceRecord = rec ?? {
@@ -1403,7 +1410,8 @@ export class WorkspaceManager {
   /** `opts.landOnBase`: Straight to main (see WorkspaceRecord.landOnBase). */
   /** `opts.copy`: make this one a full or an instant copy (unset: as the project's setting says, see copyChoice). */
   /** `opts.askedBy`: another of your devices asked for it (BLG-1340). */
-  async createWorktree(projectIdOrRoot: string, name: string, base?: string, opts: { readonly id?: string; readonly agent?: AgentRef; readonly thread?: ThreadRecord; readonly landOnBase?: boolean; readonly pendingMode?: boolean; readonly copy?: CopyKind; readonly askedBy?: AskedBy } = {}): Promise<Workspace> {
+  /** `opts.start`: where it starts instead, with changes not committed (chat-start.ts); it's still compared with `base`. */
+  async createWorktree(projectIdOrRoot: string, name: string, base?: string, opts: { readonly id?: string; readonly agent?: AgentRef; readonly thread?: ThreadRecord; readonly landOnBase?: boolean; readonly pendingMode?: boolean; readonly copy?: CopyKind; readonly askedBy?: AskedBy; readonly start?: ChatStart } = {}): Promise<Workspace> {
     const project = this.projects.find((p) => p.id === projectIdOrRoot || p.root === projectIdOrRoot);
     if (!project) throw new WorkspaceError('Project not found');
     if (project.plastic?.native) return this.createPlasticTask(project, name, { ...opts, ...(base !== undefined ? { base } : {}) });
@@ -1411,17 +1419,60 @@ export class WorkspaceManager {
     const from = base ?? project.base;
     const s = slug(name);
     const dir = this.freeDir(project, s);
+    if (opts.id) this.tried.set(opts.id, dir);
     // Straight to its base (B2-164): no branch of its own, a detached HEAD at the base; each land puts it on the base itself.
     const branch = opts.landOnBase ? undefined : await this.freeBranch(project.root, `${this.prefixFor(project.root)}${s}`);
     const copiedAt = Date.now();
-    const made = await this.makeWorktree(project, { dir, add: branch ? ['-b', branch, dir, from] : ['--detach', dir, from], ...(branch ? { newBranch: branch } : {}), from, source: project.root, ...(opts.copy ? { want: opts.copy } : {}) });
+    const at = opts.start?.tip ?? from;
+    if (opts.start) await g.fetchForBase(project.root, from);
+    const made = await this.makeWorktree(project, { dir, add: branch ? ['-b', branch, dir, at] : ['--detach', dir, at], ...(branch ? { newBranch: branch } : {}), from: at, source: project.root, ...(opts.copy ? { want: opts.copy } : {}) });
+    if (opts.start?.work) {
+      try {
+        await layWork(dir, opts.start.work);
+      } catch (err) {
+        // Never half made: nothing in it is anyone's only copy yet.
+        await g.removeWorktree(project.root, dir, true).catch(() => undefined);
+        if (branch) await g.tryGit(project.root, ['branch', '-D', branch]);
+        throw err;
+      }
+    }
     const copy = made.kind;
     await g.excludeProjectDir(dir);
     if (copy !== 'cached') await copyEnvFiles(project.root, dir);
     const record: WorkspaceRecord = { id: opts.id && !this.records.some((r) => r.id === opts.id) ? opts.id : freshId(), projectRoot: project.root, name: s, path: dir, kind: 'worktree', ...(branch ? { branch } : {}), base: from, createdAt: Date.now(), envSnapshot: await envSnapshot(dir), ...copiedFields(made, copiedAt), ...agentFields(opts.agent), ...(opts.thread ? { thread: opts.thread } : {}), ...(opts.landOnBase ? { landOnBase: true } : {}), ...(opts.askedBy ? { askedBy: opts.askedBy } : {}) };
     this.saveRecord(record);
+    if (opts.id) this.tried.delete(opts.id);
     const status = await g.status(dir, from).catch(() => undefined);
     return this.adopt(project, { ...record, projectId: project.id, external: false, ...(status ? { status } : {}) });
+  }
+
+  /** The folder each worktree being made (or that couldn't be) was to get, by its id. */
+  private readonly tried = new Map<string, string>();
+
+  /**
+   * The worktree an earlier try made when it failed, or Beluga stopped, before keeping its record
+   * (BLG-1715): git lists it, no record has it. It gets the record it missed, under `id`. Only one in Beluga's own
+   * folder with this name, its checkout whole and nothing of its own in it; undefined: none.
+   */
+  async takeHalfMade(projectIdOrRoot: string, name: string, id: string, base?: string): Promise<Workspace | undefined> {
+    const project = this.projects.find((p) => p.id === projectIdOrRoot || p.root === projectIdOrRoot);
+    if (!project || project.plastic?.native) return undefined;
+    const from = base ?? project.base;
+    const s = slug(name);
+    const named = new RegExp(`^${s}(-\\d+)?$`);
+    for (const tree of await g.listWorktrees(project.root)) {
+      const dir = real(tree.path);
+      if (!tree.branch || !named.test(path.basename(dir)) || !this.inOwnFolder(dir) || !existsSync(dir) || (this.claimed.has(dir) && this.tried.get(id) !== dir) || this.records.some((r) => real(r.path) === dir)) continue;
+      const status = await g.status(dir, from).catch(() => undefined);
+      if (!status || status.changed || status.ahead) continue;
+      await g.excludeProjectDir(dir);
+      await copyEnvFiles(project.root, dir);
+      const record: WorkspaceRecord = { id, projectRoot: project.root, name: s, path: dir, kind: 'worktree', branch: tree.branch, base: from, createdAt: Date.now(), envSnapshot: await envSnapshot(dir) };
+      this.saveRecord(record);
+      this.tried.delete(id);
+      return this.adopt(project, { ...record, projectId: project.id, external: false, status });
+    }
+    return undefined;
   }
 
   /**
@@ -1663,6 +1714,11 @@ export class WorkspaceManager {
     return this.adopt(project, { ...record, projectId: project.id, external: false, askOnly: true });
   }
 
+  /** Whether a chat's folder is its own, made by Beluga for it alone (not a folder of yours it reads). */
+  ownsFolder(ws: Pick<Workspace, 'kind' | 'path' | 'projectRoot'>): boolean {
+    return ws.kind === 'chat' && ws.projectRoot === '' && this.isChatScratch(ws.path);
+  }
+
   /** A Claude chat with no project: its own scratch folder for anything Claude makes. */
   async createStandaloneChat(title: string, inDir?: string, thread?: ThreadRecord, askedBy?: AskedBy): Promise<Workspace> {
     const id = `chat-${randomUUID().slice(0, 8)}`;
@@ -1763,6 +1819,8 @@ export class WorkspaceManager {
       ...(made.plasticTask ? { plasticTask: made.plasticTask } : {}),
       // A fork of work another device asked for is that device's too (BLG-1340).
       ...(source.askedBy ? { askedBy: source.askedBy } : {}),
+      // A member's own env files came along: still not the project's.
+      ...(source.envSent ? { envSent: source.envSent } : {}),
       ...(made.copy ? { copy: made.copy, ...(made.copiedAt ? { copiedAt: made.copiedAt } : {}), ...(made.leftOut ? { leftOut: made.leftOut } : {}) } : {}),
       ...forkSessionOf(source, opts.session),
       // A Plastic task has no env files copied in (and git can't list them there).
@@ -1807,19 +1865,22 @@ export class WorkspaceManager {
    * the chat's Scratch. A thread's chat gets none: it has its own way (core/threads).
    */
   /** `opts.landOnBase`: Straight to main (see WorkspaceRecord.landOnBase), the project's When done default when it says so. */
-  async attachWorktree(chatId: string, name: string, opts: { base?: string; project?: string; landOnBase?: boolean } = {}): Promise<{ wt: Workspace; primary: boolean }> {
+  async attachWorktree(chatId: string, name: string, opts: { base?: string; project?: string; landOnBase?: boolean } = {}): Promise<{ wt: Workspace; primary: boolean; start?: ChatStart }> {
     const chat = this.require(chatId);
     if (chat.kind !== 'chat' || chat.thread) throw new WorkspaceError('Only a chat can work in a worktree');
     const project = opts.project ? this.projects.find((p) => (p.id === opts.project || p.name === opts.project) && p.root) : chat.projectRoot ? this.projectOf(chat) : undefined;
     if (!project) throw new WorkspaceError(opts.project ? 'Project not found' : 'Say which project this chat works in');
     const primary = !this.primaryOf(chat);
-    const made = await this.createWorktree(project.id, name, opts.base === project.base ? undefined : opts.base, opts.landOnBase ? { landOnBase: true } : {});
+    // A member's own version of it, brought for this chat: on a branch of its own, so nothing of theirs lands on main by itself.
+    const start = project.plastic?.native || (opts.base && opts.base !== project.base) ? undefined : await startOf(project.root, chatId);
+    const made = await this.createWorktree(project.id, name, opts.base === project.base ? undefined : opts.base, { ...(start ? { start } : opts.landOnBase ? { landOnBase: true } : {}), ...(chat.askedBy ? { askedBy: chat.askedBy } : {}) });
+    if (start) await dropStart(project.root, chatId);
     // Its Scratch comes along to its first working folder (links in its old messages open there too); the old one stays.
     if (primary) await copyScratch(chat.path, made.path).catch(() => false);
     this.patchRecord(made.id, { chat: chatId });
     this.patchRecord(chatId, { worktrees: [...(chat.worktrees ?? []), made.id] });
     await this.refresh();
-    return { wt: this.require(made.id), primary };
+    return { wt: this.require(made.id), primary, ...(start ? { start } : {}) };
   }
 
   /** A chat in a main folder that works in worktrees of its own: then it is no questions-only chat (its agent works there). */
@@ -2246,7 +2307,7 @@ export class WorkspaceManager {
     else if (ws.kind === 'worktree') await copyEnvFiles(ws.projectRoot, ws.path);
     // Active again in OpenCode too, when Beluga archived it there (below, once it's back here).
     const inOpenCode = Boolean(this.records.find((r) => r.id === id)?.inOpenCode);
-    this.patchRecord(id, { archived: false, archive: undefined, branchRemoved: undefined, inOpenCode: inOpenCode ? 'restoring' : undefined, ...(branch !== ws.branch ? { branch } : {}), ...(gone?.newest && baseCs !== undefined ? { plasticTask: { ...ws.plasticTask!, baseCs } } : {}) });
+    this.patchRecord(id, { archived: false, archive: undefined, putAway: undefined, branchRemoved: undefined, inOpenCode: inOpenCode ? 'restoring' : undefined, ...(branch !== ws.branch ? { branch } : {}), ...(gone?.newest && baseCs !== undefined ? { plasticTask: { ...ws.plasticTask!, baseCs } } : {}) });
     // Its own folder's status, not every task's (B22-59); a full refresh in flight (or one that hangs) doesn't hold it back past a few seconds.
     await Promise.race([this.refreshWorkspace(ws.path).catch(() => false), new Promise((r) => setTimeout(r, 3000).unref())]);
     if (inOpenCode) void this.restoreInOpenCode(id);
@@ -2359,12 +2420,12 @@ export class WorkspaceManager {
   /**
    * Remove the worktrees Claude Code sub-agents left behind that have no uncommitted
    * changes. Their branches stay, so nothing committed is lost; anything with
-   * uncommitted work is kept.
+   * uncommitted work is kept. → the ids of the removed ones, and how many stayed.
    */
-  async cleanAgentWorktrees(projectId: string): Promise<{ removed: number; kept: number }> {
+  async cleanAgentWorktrees(projectId: string): Promise<{ removed: readonly string[]; kept: number }> {
     const project = this.list.find((p) => p.id === projectId);
     if (!project) throw new WorkspaceError('That project is gone');
-    let removed = 0;
+    const removed: string[] = [];
     let kept = 0;
     for (const ws of project.workspaces.filter((w) => !w.archived && worktreeOrigin(w) === 'agent')) {
       if (ws.status?.changed !== 0) {
@@ -2373,7 +2434,7 @@ export class WorkspaceManager {
       }
       try {
         await removeWorktreeKeepingBranch(project.root, ws.path, false);
-        removed++;
+        removed.push(ws.id);
       } catch {
         kept++;
       }
@@ -2490,7 +2551,8 @@ export class WorkspaceManager {
   /** Take Over Here (BLG-1340): work another device asked for becomes this computer's own. */
   clearAskedBy(id: string): void {
     this.require(id);
-    this.patchRecord(id, { askedBy: undefined });
+    // A chat's worktrees go with it: they are its work.
+    for (const r of this.records.filter((x) => x.id === id || (x.chat === id && x.askedBy))) this.patchRecord(r.id, { askedBy: undefined });
   }
 
   /** The chat that started this worktree's task (task_start): its channel, kept across restarts. */
@@ -2514,7 +2576,8 @@ export class WorkspaceManager {
 
   setCarry(id: string, from: string | undefined): void {
     this.require(id);
-    this.patchRecord(id, { carryFrom: from });
+    // A switch of agent since a move: the session that came along is not the newest any more.
+    this.patchRecord(id, { carryFrom: from, movedSession: undefined });
   }
 
   /** The chat whose archive took this one along (undefined: it stands on its own again). */
@@ -2577,6 +2640,54 @@ export class WorkspaceManager {
   markContinuedFrom(id: string, from: string, carryFrom: string): void {
     this.require(id);
     this.patchRecord(id, { continuedFrom: from, carryFrom });
+  }
+
+  /** Its agent's session came with it from another computer, filed for `dir` here (BLG-1694). */
+  sessionMovedHere(id: string, session: { readonly id: string; readonly runtime: string }, dir: string, from: string): void {
+    this.rememberSession(id, session.id, session.runtime, dir);
+    this.patchRecord(id, { movedSession: { session: session.id, dir: from } });
+  }
+
+  /** Kept on this factory, and why (BLG-1669); undefined: not kept any more. */
+  markKept(id: string, why: string | undefined): void {
+    this.require(id);
+    this.patchRecord(id, { kept: why ? { why, at: Date.now() } : undefined });
+  }
+
+  /** Keep: Beluga never puts it away by itself. Off takes back a Keep asked any way. */
+  setStay(id: string, on: boolean): void {
+    const ws = this.require(id);
+    if (ws.kind !== 'worktree') throw new WorkspaceError('Only a worktree can be kept');
+    this.patchRecord(id, { stay: on ? { at: Date.now() } : undefined, ...(on || ws.kept?.why !== KEPT_ASKED ? {} : { kept: undefined }) });
+  }
+
+  /** Beluga archived it by itself, and why. */
+  markPutAway(id: string, why: string): void {
+    this.patchRecord(id, { putAway: { why, at: Date.now() } });
+  }
+
+  private get lostWhere(): LostWhere {
+    const listed = this.projects.flatMap((p) => p.workspaces.map((w) => w.path));
+    const making = [...this.claimed].filter((c) => path.isAbsolute(c) && !c.includes('\n'));
+    return { worktrees: this.store.workspacesDir, chats: this.chatsDir, known: [...this.records.map((r) => r.path), ...listed, ...making] };
+  }
+
+  /** Folders of deleted or half-made worktrees and chats that nothing knows any more (lost-folders.ts). */
+  async lostFolders(): Promise<LostFolder[]> {
+    // An unreadable workspaces.json reads as no records: then every folder would look lost.
+    return this.records.length ? lostFolders(this.lostWhere) : [];
+  }
+
+  /** Remove those of `asked` that are still lost and that nothing works in. → how many went. */
+  async removeLostFolders(asked: readonly string[]): Promise<number> {
+    let gone = 0;
+    if (!this.records.length) return gone;
+    for (const dir of await stillLost(this.lostWhere, asked)) {
+      if (await inUse(dir)) continue;
+      await deleteFolderInBackground(dir);
+      gone++;
+    }
+    return gone;
   }
 
   /** Continued on another computer of yours (BLG-808): said on it, in the Archive. */
@@ -2965,7 +3076,8 @@ export class WorkspaceManager {
    * You renamed a workspace. A worktree's branch takes the name too: beluga/<name> (or your prefix)
    * for one Beluga made, the same folder for one of yours (feature/<name>), or exactly what you typed
    * when it has a / in it. A branch already on a remote keeps its name (its pull request follows it),
-   * and the folder stays where it is (sessions and terminals run in it).
+   * and the folder stays where it is (sessions and terminals run in it). The list has the new name when
+   * this ends; the caller scans the projects again (that can take a minute, so nobody waits for it here).
    */
   async renameByUser(id: string, typed: string): Promise<RenameResult> {
     const ws = this.require(id);
@@ -2975,11 +3087,24 @@ export class WorkspaceManager {
     }
     const text = typed.trim();
     if (ws.plasticTask) return this.renamePlasticTask(ws, text.slice(text.lastIndexOf('/') + 1), true);
+    // One at a time: a second rename starts from the branch the first one made.
+    return this.inTaskTurn(id, () => this.renameGitWorktree(id, text));
+  }
+
+  /** A renamed branch in the status shown too, before the next scan reads it. */
+  private showStatusBranch(id: string, branch: string | undefined): void {
+    if (!branch) return;
+    this.projects = this.projects.map((p) => ({ ...p, workspaces: p.workspaces.map((w) => (w.id === id && w.status ? { ...w, status: { ...w.status, branch } } : w)) }));
+  }
+
+  private async renameGitWorktree(id: string, text: string): Promise<RenameResult> {
+    const ws = this.require(id);
     const exact = text.includes('/') ? await this.validBranch(ws.path, text) : undefined;
     const label = exact ? exact.slice(exact.lastIndexOf('/') + 1) : text;
     if (!/[a-z0-9]/i.test(label)) throw new WorkspaceError('A worktree needs a name with a letter or a digit in it');
     const s = slug(label);
-    const old = ws.branch;
+    // Asked of git now: a scan that began before an earlier rename can have put the old branch back in the list.
+    const old = (await g.tryGit(ws.path, ['symbolic-ref', '--quiet', '--short', 'HEAD']))?.trim() || ws.branch;
     const kept = !old ? undefined : (await this.onRemote(ws.path, old)) ? ('pushed' as const) : undefined;
     let branch = old;
     if (old && !kept) {
@@ -2989,7 +3114,7 @@ export class WorkspaceManager {
       if (branch !== old) await g.git(ws.path, ['branch', '-m', old, branch]);
     }
     this.patchRecord(id, { name: s, nameSetByUser: true, ...(branch ? { branch } : {}) });
-    await this.refresh();
+    this.showStatusBranch(id, branch);
     return { name: s, ...(branch ? { branch } : {}), ...(kept ? { branchKept: kept } : {}) };
   }
 
@@ -3063,7 +3188,7 @@ export class WorkspaceManager {
     this.patchRecord(ws.id, { name: s, ...(byUser ? { nameSetByUser: true } : {}), ...(branch ? { branch } : {}) });
     const status = this.taskStatuses.get(ws.id);
     if (status && branch) this.taskStatuses.set(ws.id, { ...status, branch });
-    await this.refresh();
+    this.showStatusBranch(ws.id, branch);
     return { name: s, ...(branch ? { branch } : {}), ...(kept ? { branchKept: 'plastic' as const } : {}) };
   }
 
@@ -3954,7 +4079,7 @@ export class WorkspaceManager {
           ? { kind: 'skipped' as const, message: `The main folder is on ${shortBranch(head.branch)}, not ${shortBranch(into)}, so it stays there` }
           : behind
             ? { kind: 'skipped' as const, message: `The main folder was on cs:${head.changeset}, not the newest changeset of ${into}, so it stays there` }
-            : await followBranch(this.cm, root, into, ws.carried?.files).then(({ kind, message, clash, merged, kept }) => ({ kind, message, ...(clash ? { clash } : {}), ...(merged?.length ? { merged } : {}), ...(kept ? { kept } : {}) }));
+            : await this.followMain(root, into, ws.carried?.files).then(({ kind, message, clash, merged, kept }) => ({ kind, message, ...(clash ? { clash } : {}), ...(merged?.length ? { merged } : {}), ...(kept ? { kept } : {}) }));
     this.setPlastic(this.projectOf(ws).id, await this.askPlasticHead(root));
     await this.refresh();
     return { ok: true, landed: 1, ...(mainFolder ? { mainFolder } : {}) };
@@ -3975,7 +4100,7 @@ export class WorkspaceManager {
     if (head?.branch === into && behind) return { ...result, mainFolder: { kind: 'skipped', message: `The main folder was on cs:${head.changeset}, not the newest changeset of ${into} before this merge${before !== undefined ? ` (cs:${before})` : ''}, so it stays there` } };
     // What came along into the merged task: still private here as it came, the merge's version takes its place.
     const came = this.records.find((r) => r.projectRoot === root && r.branch === branch)?.carried?.files;
-    const { kind, message, clash, merged, kept } = await followBranch(this.cm, root, into, came);
+    const { kind, message, clash, merged, kept } = await this.followMain(root, into, came);
     return { ...result, mainFolder: { kind, message, ...(clash ? { clash } : {}), ...(merged?.length ? { merged } : {}), ...(kept ? { kept } : {}) } };
   }
 
@@ -4133,7 +4258,10 @@ export class WorkspaceManager {
       // Only what its agent wrote is the task's; the owner's own edits and an Update's files meanwhile stay theirs.
       const by = agentChanges(this.require(id).projectRoot, before, after, now.pendingMode ?? {});
       const withOwner = ownerEditsIn(now.pendingMode?.withOwner ?? [], laid, before, after, by);
-      this.patchRecord(id, { plasticTask: { ...now, pendingMode: { laid: attribute(laid, before, after, (rel) => by.mine.has(rel)), ...(withOwner.length ? { withOwner } : {}) } } });
+      const mine = attribute(laid, before, after, (rel) => by.mine.has(rel));
+      // Only a guess (a shell command's time) says these are the task's: Rewind Here never deletes or undoes them.
+      const byShell = [...new Set([...(now.pendingMode?.byShell ?? []), ...by.byShell])].filter((rel) => rel in mine).sort();
+      this.patchRecord(id, { plasticTask: { ...now, pendingMode: { laid: mine, ...(withOwner.length ? { withOwner } : {}), ...(byShell.length ? { byShell } : {}) } } });
       decided = { ...(by.yours.length ? { yours: by.yours } : {}), ...(by.byShell.length ? { byShell: by.byShell } : {}) };
     }
     await this.readTaskStatus(this.require(id), round);
@@ -4240,6 +4368,21 @@ export class WorkspaceManager {
     });
   }
 
+  /**
+   * The main folder follows its branch after a merge on the server. A task working there keeps its
+   * files: one the merge changed too has new content, and without this it would read as the owner's
+   * and be left out of the task's Check In….
+   */
+  followMain(root: string, into: string, came?: readonly CarriedFile[]): ReturnType<typeof followBranch> {
+    if (!this.mainTasks(root).length) return followBranch(this.cm, root, into, came);
+    return this.inMainLine(root, async () => {
+      const before = await mainSnapshot(this.cm, root);
+      const up = await followBranch(this.cm, root, into, came);
+      if (up.merged?.length) this.relayMerged(root, up.merged, before, await mainSnapshot(this.cm, root));
+      return up;
+    });
+  }
+
   /** An update merged these pending files in the main folder (`before` → `after`, mainSnapshot): each task there whose file it was keeps it, with its new content. */
   private relayMerged(root: string, merged: readonly string[], before: Laid, after: Laid): void {
     for (const r of this.records.filter((x) => x.projectRoot === root && x.plasticTask?.pendingMode && !x.archived)) {
@@ -4251,14 +4394,14 @@ export class WorkspaceManager {
 
   /** Rewind Here on a task in the main folder: its own files back to Beluga's copy from that message (rewindMain); the owner's stay as they are. */
   private async rewindMainTask(ws: Workspace, requestId: string): Promise<PendingRewind> {
-    const out: MainRewind = await this.inMainLine(ws.projectRoot, () => rewindMain(this.cm, ws.projectRoot, this.pointOf(ws.id, requestId), this.require(ws.id).plasticTask?.pendingMode?.laid ?? {})).catch((err: unknown) => {
+    const out: MainRewind = await this.inMainLine(ws.projectRoot, () => rewindMain(this.cm, ws.projectRoot, this.pointOf(ws.id, requestId), this.require(ws.id).plasticTask?.pendingMode?.laid ?? {}, [...(ws.plasticTask?.pendingMode?.withOwner ?? []), ...(ws.plasticTask?.pendingMode?.byShell ?? [])])).catch((err: unknown) => {
       throw new WorkspaceError(err instanceof Error ? err.message : String(err));
     });
     if (out.kind !== 'done') return out;
     dropPointsFrom(this.pointsOf(ws.id), folderName(requestId));
     const task = this.require(ws.id).plasticTask!;
     // The turn this message began is over: nothing of it is read again.
-    this.patchRecord(ws.id, { plasticTask: { ...task, pendingMode: { laid: out.task, ...(task.pendingMode?.withOwner ? { withOwner: task.pendingMode.withOwner } : {}) } } });
+    this.patchRecord(ws.id, { plasticTask: { ...task, pendingMode: { laid: out.task, ...(task.pendingMode?.withOwner ? { withOwner: task.pendingMode.withOwner } : {}), ...(task.pendingMode?.byShell ? { byShell: task.pendingMode.byShell } : {}) } } });
     await this.readTaskStatus(this.require(ws.id));
     await this.refresh();
     return { kind: 'done', left: [], ...(out.kept.length ? { kept: out.kept } : {}) };
@@ -4365,7 +4508,8 @@ export class WorkspaceManager {
       const before = this.find(id)?.plasticTask?.pendingMode?.before ?? (await this.beginMainTurn(id, false));
       const task = this.find(id)?.plasticTask?.pendingMode;
       if (!task || !before) return;
-      saveMainPoint(ws.projectRoot, this.pointOf(id, requestId), task.laid, before, this.pendingPointMax);
+      const cs = (await headOf(this.cm, ws.projectRoot).catch(() => undefined))?.changeset;
+      saveMainPoint(ws.projectRoot, this.pointOf(id, requestId), task.laid, before, this.pendingPointMax, cs);
       return keepPoints(this.pointsOf(id), folderName(requestId), POINTS_KEPT);
     }
     // Pending changes mode has no changesets to go back to: the moment between turns is when its folder catches up instead.
@@ -4638,7 +4782,13 @@ export class WorkspaceManager {
   async envChanges(id: string, withKept = false, files?: readonly string[]): Promise<EnvChange[]> {
     const ws = this.require(id);
     if (ws.kind !== 'worktree' || ws.archived || !existsSync(ws.path)) return [];
-    return envChangesAsync(ws.path, ws.projectRoot, ws.envSnapshot, withKept ? {} : ws.envKept, files);
+    const changes = await envChangesAsync(ws.path, ws.projectRoot, ws.envSnapshot, withKept ? {} : ws.envKept, files);
+    return ws.envSent ? changes.filter((c) => !ws.envSent!.includes(c.file)) : changes;
+  }
+
+  /** These env files are this worktree's owner's alone (a factory's member sent them): Beluga never carries them to the main folder. */
+  noteEnvSent(id: string, files: readonly string[]): void {
+    this.patchRecord(id, { envSent: [...new Set([...(this.require(id).envSent ?? []), ...files])].sort() });
   }
 
   /** The checks that run on their own: kept files left out, with the worktree's env files as just listed. */

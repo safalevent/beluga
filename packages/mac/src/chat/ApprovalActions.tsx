@@ -9,6 +9,7 @@ import s from './approval-actions.module.css';
 const TIPS = {
   secretProject: 'Your agent does this in this project without asking. Change it in Settings › Environment.',
   secretAll: 'In every project. Change it in Settings › Environment.',
+  factory: 'Only what the card says, for this factory. Take it back in Settings › Your Computers.',
   chrome: 'Your agent uses Chrome in this project without asking. Change it in Settings › People & access.',
 } as const;
 
@@ -49,7 +50,7 @@ export function ApprovalActions({ approval: a, primary = true }: { approval: App
         {yes}
       </Button>
       {alwaysChoices(a).map((c) => {
-        const tip = a.kind === 'secret' ? (c.answer === 'project' ? TIPS.secretProject : TIPS.secretAll) : asked ? TIPS.chrome : undefined;
+        const tip = a.kind === 'secret' ? (c.answer === 'project' ? TIPS.secretProject : TIPS.secretAll) : a.factory ? TIPS.factory : asked ? TIPS.chrome : undefined;
         const button = (
           <Button key={c.answer} size="small" variant={a.kind === 'secret' && c.answer === 'always' ? 'quiet' : 'plain'} className={s.always} aria-label={c.label} {...(tip ? {} : { title: c.label })} onClick={answer(c.answer)}>
             {c.label}

@@ -65,6 +65,8 @@ function NeedsYou() {
             <Dot tone="warn" />
             {a.title}
           </div>
+          {/* A factory's agent asks (BLG-1701): exactly what for, wherever it can be allowed. */}
+          {a.factory ? <code className={s.needDetail}>{a.detail}</code> : null}
           <div className={s.needActions}>
             <ApprovalActions approval={a} />
           </div>

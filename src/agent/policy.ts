@@ -41,6 +41,8 @@ const ALWAYS_OK = new Set([
   ...['send_chat', 'list_peers', 'list_peer_files', 'read_peer_file', 'write_report', 'work_in_project'].map((n) => `mcp__beluga__${n}`),
   // set_project_setup: only your own worktree runs have it, and what it sets asks you before it first runs by itself.
   'mcp__beluga__set_project_setup',
+  // user_computer: only a member's own run on a factory has it, and that member's computer decides each request (machines/factory-asks.ts).
+  'mcp__beluga__user_computer',
   // set_checkin_message: only a Plastic task's own runs have it; it only keeps a message on the task (B22-111).
   'mcp__beluga__set_checkin_message',
   // end_dialogue: only a chaired dialogue's turn has it (core/dialogues); it only ends that dialogue.
@@ -50,8 +52,8 @@ const ALWAYS_OK = new Set([
   // The task board: your own runs, and a friend's you trust (BLG-701: only its repo's board, and a
   // Trusted friend's changes ask you, see boardAsks); each change is in the task's activity.
   // task_start refuses a friend's run (core/board/work.ts): it starts a worktree on this Mac.
-  // task_archive and task_delete: only your own runs have them (never a friend's, an external agent's or a sentinel run's).
-  ...['task_define', 'task_get', 'task_list', 'task_create', 'task_start', 'board_create', 'task_update', 'task_brief_edit', 'task_note', 'task_relate', 'task_attach_proof', 'task_archive', 'task_delete'].map((n) => `mcp__beluga_board__${n}`),
+  // task_move_to, task_archive and task_delete: only your own runs have them (never a friend's, an external agent's or a sentinel run's).
+  ...['task_define', 'task_get', 'task_list', 'task_create', 'task_start', 'board_create', 'task_update', 'task_brief_edit', 'task_note', 'task_relate', 'task_attach_proof', 'task_move_to', 'task_archive', 'task_delete'].map((n) => `mcp__beluga_board__${n}`),
   // Sentinels (core/sentinel): only your own runs have them; a new one starts paused until it's turned on,
   // and a change to what one can do from a sentinel run pauses it. Deleting one, or its runs, just runs.
   // sentinel_test and sentinel_try_source only read: a database read-only, a file, an address without your
@@ -62,8 +64,8 @@ const ALWAYS_OK = new Set([
   ...['sentinel_measure', 'dashboard_list', 'dashboard_create', 'dashboard_update', 'dashboard_add_tile', 'dashboard_update_tile', 'dashboard_move_tile', 'dashboard_remove_tile', 'metric_list', 'metric_read', 'dashboard_remove'].map((n) => `mcp__beluga_dashboard__${n}`),
   // Other chats (core/chat-links): only your own runs have them. core/chat-links/access.ts decides each read and send,
   // and guard.ts limits sends. A message approves nothing in the chat that reads it. settle_chat only sorts the run's own chat, and you can un-settle it.
-  // merge_worktree and set_autopilot: Beluga controls itself, in runs you asked for only (core/chat-links/self-control.ts).
-  ...['list_chats', 'read_chat', 'search_chats', 'send_to_chat', 'wait_for_chat', 'settle_chat', 'merge_worktree', 'set_autopilot'].map((n) => `mcp__beluga_chats__${n}`),
+  // merge_worktree, set_autopilot, and archive_chat, restore_chat, delete_chat (a delete that would lose work needs discard): Beluga controls itself, in runs you asked for only (core/chat-links/self-control.ts).
+  ...['list_chats', 'read_chat', 'search_chats', 'send_to_chat', 'wait_for_chat', 'settle_chat', 'merge_worktree', 'set_autopilot', 'archive_chat', 'restore_chat', 'delete_chat'].map((n) => `mcp__beluga_chats__${n}`),
   // A plan's tools: only its home conversation has them (core/plans); changes to an approved plan wait for you.
   ...['plan_get', 'plan_write', 'plan_update', 'plan_gate', 'plan_review', 'plan_start_task', 'plan_message_task', 'plan_stop_task', 'plan_pause', 'plan_open', 'plan_close'].map((n) => `mcp__beluga_plan__${n}`),
   // Child threads (core/threads): only your own runs have them, with the flag on. They start, follow, archive
@@ -772,6 +774,8 @@ function decideToolPlain(toolName: string, input: Record<string, unknown>, ctx: 
   if (toolName === 'mcp__beluga__continue_on') return ctx.yourRun ? 'allow' : 'deny';
   // run_there (BLG-1538): a copy of your worktree runs one command on your factory, as you; your own run only, never a secret.
   if (toolName === 'mcp__beluga__run_there') return !ctx.yourRun || (typeof input.command === 'string' && mentionsSecret(input.command)) ? 'deny' : 'allow';
+  // run_on_place (BLG-1668): the same, on any place of your user's; its artifacts never a secret.
+  if (toolName === 'mcp__beluga__run_on_place') return !ctx.yourRun || (typeof input.command === 'string' && mentionsSecret(input.command)) || (Array.isArray(input.artifacts) && input.artifacts.some((a) => typeof a !== 'string' || mentionsSecret(a))) ? 'deny' : 'allow';
   // Switching this chat's model or Runs With by saying so (BLG-1571): your own run, and the tools check the turn's owner again.
   if (toolName === 'mcp__beluga__run_options') return 'allow';
   if (toolName === 'mcp__beluga__set_model' || toolName === 'mcp__beluga__set_runs_with') return ctx.yourRun ? 'allow' : 'deny';
@@ -889,6 +893,15 @@ function writesInProject(toolName: string, input: Record<string, unknown>, ctx: 
   const target = resolveTarget(ctx.cwd, raw);
   return ctx.movesFor.some((root) => within(root, target));
 }
+
+/** True when a call would change something (a write, or a shell command that is not clearly read-only). */
+export const changesSomething = (toolName: string, input: Record<string, unknown>, ctx: PolicyContext): boolean =>
+  changesMain(toolName, input, { ...ctx, syncMain: undefined, fixup: undefined });
+
+/** Why nothing changes any more in a turn whose work_in_project made a worktree. */
+export const TURN_OVER_REASON =
+  'Beluga blocked this: the worktree is ready, and the work goes on there in your next turn, which Beluga starts by itself. ' +
+  'This turn is over: stop now and call no more tools. Do not call mcp__beluga__work_in_project again. Nothing failed, so do not say that it did.';
 
 /** Why a chat with no project can't change a project, and what to do instead. */
 export const MOVE_REASON =

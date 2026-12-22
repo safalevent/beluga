@@ -316,7 +316,8 @@ the project's page) asks with **their names only**:
 - **Send Once**: sent over your end-to-end link and written there for this project's worktrees,
   readable only by you.
 - **Don't Send**: nothing goes.
-- **••• › Always for This Project**: sent without asking from then on.
+- **••• › Always for This Project**: sent without asking from then on, to your own computers. A
+  factory has its own Always (`docs/factory.md`).
 
 **Settings › Your Computers › Env files sent without asking** lists the projects you said always
 for, and **Ask Again** takes it back. Values are never logged, never in an ask, and never on the
@@ -344,6 +345,9 @@ already uses that port, the next free one, and the tab says which.
 The other way round, **Share a Port from This Mac** lets the computer reach a service running here
 (a local database, an emulator): type the port and **Share**. Only the ports you shared are
 reachable from the computer, and **Unshare** closes one at once.
+
+A dev server in your own worktree on a factory opens the same way: see
+[Your dev servers](factory.md#your-dev-servers).
 
 ## Files
 
@@ -386,6 +390,8 @@ used going first). Secrets are never kept or copied. Forgetting a computer clear
   got ready there if needed, the .env is asked about as for any new worktree, and the old one is
   archived once the new one is there (**Continued on …** in its details). Your next message there
   picks up the conversation.
+- **A chat's place chip** works the same way: a pick moves nothing until your next message, and its ✕
+  takes the pick back. **⋯ › Continue On ▸** moves the chat at once.
 - **A plan's ⋯ › Move To ▸** moves it between milestones (**Pause and Move** while something runs in
   it). Its worktrees' changes not committed and scratch files go along as they are, never committed
   for you: each milestone's next agent there finds them in its new worktree (a patch that no longer
@@ -535,7 +541,8 @@ itself, terminals included; nothing to reload.
 - **Your phone** lists the messages that wait, on Home, each with **Cancel**.
 
 A link that drops while you work doesn't freeze anything: the toolbar says **Reconnecting**, and the
-app dials again by itself.
+app dials again by itself. What it was reading is asked again once the link is back. Something you
+did in that moment says **It may have run there**: check before you do it again.
 
 ## Your account
 

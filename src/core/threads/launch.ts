@@ -1,6 +1,9 @@
 import { assistantOf } from '../assistant/registry.js';
 import type { Session } from '../session.js';
+import path from 'node:path';
+import { belugaHome } from '../home.js';
 import { ThreadService } from './service.js';
+import { taskPlaces } from '../../machines/task-places.js';
 
 /** Which service serves a session (the daemon's), so its runs reach the thread tools. */
 const all = new WeakMap<object, ThreadService>();
@@ -67,6 +70,9 @@ export function launchThreads(session: Session, opts: { readonly wakeMs?: number
     terminalDriving: (channel) => session.agentTerms?.driving(channel) ?? false,
     hasMacChat: (channel) => Boolean(assistantOf(session)?.chats().chats.some((c) => c.channel === channel)),
     ...(opts.wakeMs !== undefined ? { wakeMs: opts.wakeMs } : {}),
+    // A thread on one of your computers or a factory (BLG-1667): the board's place path.
+    places: taskPlaces(session),
+    awayFile: path.join(belugaHome(), 'away-threads.json'),
   });
   all.set(session, service);
   // What a restart left: reports still on their way, and turns that no run finishes now.

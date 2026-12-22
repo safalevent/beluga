@@ -4,14 +4,17 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { chmod, lstat, mkdir, open, readFile, realpath } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { type EnvSendAlways, type EnvSendAsk, type EnvSendChoice, MAX_ENV_SEND_BYTES, MAX_ENV_SEND_FILES } from '../shared/env-send.js';
+import { type EnvOffer, type EnvSendAlways, type EnvSendAsk, type EnvSendChoice, MAX_ENV_SEND_BYTES, MAX_ENV_SEND_FILES } from '../shared/env-send.js';
 
 export type { EnvSendAlways, EnvSendAsk, EnvSendChoice } from '../shared/env-send.js';
 import { isEnvFileName, scanEnvFiles } from '../workspaces/env.js';
 import { gitEnv } from '../workspaces/git.js';
 import { type CmRunner, runCm } from '../workspaces/plastic.js';
 import { identityAt } from '../workspaces/plastic-tasks.js';
-import { repoKey } from '../shared/repo-key.js';
+import { projectSentAs, receivedAt, rootCommit } from '../core/sent-projects.js';
+import { SentId } from '../shared/bring.js';
+import { publicOrigin, repoKey } from '../shared/repo-key.js';
+import { keepOutOfGit } from '../workspaces/env-private.js';
 import { THIS_COMPUTER } from '../shared/assistant.js';
 
 /**
@@ -33,7 +36,7 @@ const KEY_NAME = /^(id_[\w-]+|known_hosts|authorized_keys|credentials)$|\.(pem|k
 
 /** Why a project-relative path never leaves this Mac (none: it may, when it's an env file). */
 export function refusedEnvPath(rel: string): string | undefined {
-  if (!rel || path.isAbsolute(rel) || rel.includes('\\') || rel.includes('\0')) return 'not a path inside the project';
+  if (!rel || path.isAbsolute(rel) || rel.includes('\\') || /[\x00-\x1f\x7f]/.test(rel)) return 'not a path inside the project';
   const parts = rel.split('/');
   if (parts.some((p) => p === '' || p === '.' || p === '..')) return 'not a path inside the project';
   if (parts.slice(0, -1).some((d) => REFUSED_DIRS.has(d))) return `keys and credentials stay on ${THIS_COMPUTER}`;
@@ -162,7 +165,8 @@ export async function originOf(root: string, cm: CmRunner = runCm): Promise<stri
 
 /** What a computer says about the project of a worktree just made there: names only. */
 export interface EnvHere {
-  readonly project: { readonly name: string; readonly remote?: string };
+  /** `sent`: it came from a member's own computer, so that computer knows it again with no remote. */
+  readonly project: { readonly name: string; readonly remote?: string; readonly sent?: SentId };
   readonly files: readonly string[];
 }
 
@@ -187,33 +191,82 @@ export interface EnvSendDeps {
   readonly now?: () => number;
   /** A device of yours with the app that keeps the same .env files (BLG-1418): sent with no ask. */
   readonly auto?: (machineId: string) => boolean;
+  /** A factory: its other members can read what is sent, so the ask says so and its Always is its own. Undefined: not a computer known here, so nothing goes. */
+  readonly shared?: (machineId: string) => boolean | undefined;
 }
+
+const NOTHING: EnvOffer = { state: 'none', sent: [], missing: [] };
+/** How many settled offers are kept for a factory that asks how one went. */
+const KEPT_OFFERS = 200;
+/** The most worktrees one call takes (ipc/machine-api.ts machines.env.receive). */
+const RECEIVE_AT_ONCE = 16;
+const MAX_REMOTE = 500;
 
 export class EnvSend {
   private asks: EnvSendAsk[] = [];
+  /** How each worktree's offer went, by computer and worktree. */
+  private readonly settled = new Map<string, EnvOffer>();
+  private readonly waiting = new Map<string, { readonly end: Promise<EnvOffer>; readonly tell: (o: EnvOffer) => void }>();
 
   constructor(private readonly deps: EnvSendDeps) {}
 
   /** A worktree was made on a computer: send, ask, or nothing to do. */
   async offer(machineId: string, workspaceId: string): Promise<'none' | 'asked' | 'sent'> {
+    const { state } = await this.offerNow(machineId, workspaceId);
+    return state === 'done' ? 'sent' : state;
+  }
+
+  /** The same, with the files' names: a factory asks before it starts an agent (factory/env-waits.ts). */
+  async offerNow(machineId: string, workspaceId: string): Promise<EnvOffer> {
+    // What that computer is, before anything it says is waited for.
+    const shared = this.deps.shared ? this.deps.shared(machineId) : false;
+    if (shared === undefined) return NOTHING;
     const here = (await this.deps.call(machineId, 'machines.env.here', [workspaceId])) as EnvHere | undefined;
-    if (!here?.project) return 'none';
-    const local = await this.localProject(here.project);
-    if (!local) return 'none';
+    if (!here?.project || (here.project.remote?.length ?? 0) > MAX_REMOTE) return NOTHING;
+    const local = await this.localProject(here.project, shared);
+    if (!local) return NOTHING;
     const theirs = new Set(here.files);
     const files = (await sendableEnvFiles(local.root)).filter((f) => !theirs.has(f));
-    if (!files.length) return 'none';
-    if (this.deps.auto?.(machineId) || this.always().some((a) => a.root === local.root)) {
-      await this.send(machineId, [workspaceId], local.root, files);
-      return 'sent';
+    if (!files.length) return NOTHING;
+    const always = this.always().some((a) => a.root === local.root && a.factory?.id === (shared ? machineId : undefined));
+    if (always || (!shared && this.deps.auto?.(machineId))) {
+      const sent = await this.send(machineId, [workspaceId], local.root, files);
+      return this.settle(machineId, workspaceId, files, sent);
     }
     const same = this.asks.find((a) => a.machineId === machineId && a.projectId === local.id);
+    // More files than you were shown is another ask: a click on the old one sends nothing.
+    const grew = same && files.some((f) => !same.files.includes(f));
     const ask: EnvSendAsk = same
-      ? { ...same, workspaceIds: [...new Set([...same.workspaceIds, workspaceId])], files: [...new Set([...same.files, ...files])].sort() }
-      : { id: randomUUID(), machineId, machineName: this.deps.machineName(machineId), workspaceIds: [workspaceId], projectId: local.id, projectName: local.name, files, at: (this.deps.now ?? Date.now)() };
+      ? { ...same, ...(grew ? { id: randomUUID() } : {}), workspaceIds: [...new Set([...same.workspaceIds, workspaceId])], files: [...new Set([...same.files, ...files])].sort() }
+      : { id: randomUUID(), machineId, machineName: this.deps.machineName(machineId), workspaceIds: [workspaceId], projectId: local.id, projectName: local.name, files, ...(shared ? { shared: true as const } : {}), at: (this.deps.now ?? Date.now)() };
     this.asks = [...this.asks.filter((a) => a !== same), ask];
+    this.settled.delete(`${machineId} ${workspaceId}`);
     this.deps.publish(this.asks);
-    return 'asked';
+    return { state: 'asked', sent: [], missing: files };
+  }
+
+  /** How a worktree's offer went, once it's answered. */
+  answered(machineId: string, workspaceId: string): Promise<EnvOffer> {
+    const key = `${machineId} ${workspaceId}`;
+    const done = this.settled.get(key);
+    if (done) return Promise.resolve(done);
+    if (!this.asks.some((a) => a.machineId === machineId && a.workspaceIds.includes(workspaceId))) return Promise.resolve(NOTHING);
+    const now = this.waiting.get(key);
+    if (now) return now.end;
+    let tell!: (o: EnvOffer) => void;
+    const end = new Promise<EnvOffer>((resolve) => (tell = resolve));
+    this.waiting.set(key, { end, tell });
+    return end;
+  }
+
+  private settle(machineId: string, workspaceId: string, files: readonly string[], sent: readonly string[]): EnvOffer {
+    const key = `${machineId} ${workspaceId}`;
+    const offer: EnvOffer = { state: 'done', sent, missing: files.filter((f) => !sent.includes(f)) };
+    this.settled.set(key, offer);
+    if (this.settled.size > KEPT_OFFERS) this.settled.delete(this.settled.keys().next().value!);
+    this.waiting.get(key)?.tell(offer);
+    this.waiting.delete(key);
+    return offer;
   }
 
   /** Your answer to an ask → the files sent (none for Don't Send). */
@@ -222,11 +275,23 @@ export class EnvSend {
     if (!ask) throw new Error('That ask was already answered');
     this.asks = this.asks.filter((a) => a !== ask);
     this.deps.publish(this.asks);
-    if (choice === 'never') return { sent: [] };
+    let sent: string[] = [];
+    try {
+      sent = await this.act(ask, choice);
+      return { sent };
+    } finally {
+      // Not sent, whatever the reason: a factory waiting on it goes on, and says which are missing.
+      for (const id of ask.workspaceIds) this.settle(ask.machineId, id, ask.files, sent);
+    }
+  }
+
+  private async act(ask: EnvSendAsk, choice: EnvSendChoice): Promise<string[]> {
+    if (choice === 'never') return [];
     const local = this.deps.projects().find((p) => p.id === ask.projectId);
     if (!local) throw new Error(`${ask.projectName} is no longer a project here`);
-    if (choice === 'always') this.keep([...this.always().filter((a) => a.root !== local.root), { root: local.root, name: local.name, at: (this.deps.now ?? Date.now)() }]);
-    return { sent: await this.send(ask.machineId, ask.workspaceIds, local.root, ask.files) };
+    const factory = ask.shared ? { id: ask.machineId, name: ask.machineName } : undefined;
+    if (choice === 'always') this.keep([...this.always().filter((a) => a.root !== local.root || a.factory?.id !== factory?.id), { root: local.root, name: local.name, at: (this.deps.now ?? Date.now)(), ...(factory ? { factory } : {}) }]);
+    return this.send(ask.machineId, ask.workspaceIds, local.root, ask.files);
   }
 
   list(): readonly EnvSendAsk[] {
@@ -244,8 +309,8 @@ export class EnvSend {
   }
 
   /** Take Always back for a project: asked again next time. */
-  forget(root: string): EnvSendAlways[] {
-    this.keep(this.always().filter((a) => a.root !== root));
+  forget(root: string, factory?: string): EnvSendAlways[] {
+    this.keep(this.always().filter((a) => a.root !== root || a.factory?.id !== factory));
     return this.always();
   }
 
@@ -256,16 +321,29 @@ export class EnvSend {
   private async send(machineId: string, workspaceIds: readonly string[], root: string, files: readonly string[]): Promise<string[]> {
     const payload = await readForSending(root, files);
     if (!payload.length) return [];
-    const res = (await this.deps.call(machineId, 'machines.env.receive', [workspaceIds, payload])) as { written?: string[] } | undefined;
-    const written = res?.written ?? [];
+    const said = new Set<unknown>();
+    for (let i = 0; i < workspaceIds.length; i += RECEIVE_AT_ONCE) {
+      const res = (await this.deps.call(machineId, 'machines.env.receive', [workspaceIds.slice(i, i + RECEIVE_AT_ONCE), payload])) as { written?: unknown } | undefined;
+      for (const f of Array.isArray(res?.written) ? res.written : []) said.add(f);
+    }
+    // Only names that were sent, whatever that computer answers.
+    const written = payload.map((f) => f.path).filter((f) => said.has(f));
     this.deps.log?.(`env-send: ${written.length} env file(s) written on ${this.deps.machineName(machineId)}: ${written.join(', ')}`);
     return written;
   }
 
-  /** This Mac's project for theirs: the same origin, else (neither has one) the same name. */
-  private async localProject(theirs: EnvHere['project']): Promise<LocalProject | undefined> {
+  /** This computer's project for theirs: the one it was sent as, the same origin, else (neither has one) the same name. */
+  private async localProject(theirs: EnvHere['project'], shared: boolean): Promise<LocalProject | undefined> {
     const projects = this.deps.projects();
     const origin = this.deps.origin ?? originOf;
+    if (theirs.sent) {
+      const sent = SentId.safeParse(theirs.sent);
+      const found = sent.success ? await projectSentAs(projects, sent.data, theirs.name) : undefined;
+      // Its folder may hold another project by now: the history must be the one that was sent.
+      const mine = found && (await rootCommit(found.root).catch(() => undefined)) === sent.data?.root ? found : undefined;
+      // Sent by someone else: its name alone says nothing.
+      if (mine || !theirs.remote) return mine;
+    }
     if (theirs.remote) {
       const key = sameRepoKey(theirs.remote);
       const same: LocalProject[] = [];
@@ -279,6 +357,8 @@ export class EnvSend {
       if (!same.length && plastic.length) this.deps.log?.(`env-send: no project here for ${theirs.remote}; Plastic projects here: ${plastic.join(', ')}`);
       return same.find((p) => p.name.toLowerCase() === theirs.name.toLowerCase()) ?? same[0];
     }
+    // On a factory a name says nothing: another member may have a project called that.
+    if (shared) return undefined;
     for (const p of projects) if (p.name.toLowerCase() === theirs.name.toLowerCase() && !(await origin(p.root))) return p;
     return undefined;
   }
@@ -316,4 +396,53 @@ export async function receiveEnv(state: Projects, workspaceIds: readonly string[
   }
   if (!folders.length) throw new Error('That worktree is gone from this computer');
   return { written: await writeSentEnv(folders, files) };
+}
+
+/** What a factory needs to take a member's files: whose a worktree is, and to note them as that member's. */
+export interface MemberEnv {
+  readonly peer: string;
+  readonly ownerOf: (workspaceId: string) => string | undefined;
+  readonly note: (workspaceId: string, files: readonly string[]) => void;
+}
+
+const NOT_YOUR_WORKTREE = 'Env files go only to your own worktree on a factory.';
+
+interface MemberState {
+  readonly projects: readonly { readonly name: string; readonly root: string; readonly workspaces: readonly { readonly id: string; readonly path: string; readonly kind: string; readonly archived?: boolean; readonly external?: boolean; readonly plasticTask?: unknown }[] }[];
+}
+
+/** The member's own worktree `id` here, or why not: never a main folder, a chat's folder or another member's. */
+function ownWorktree(state: MemberState, id: string, member: Pick<MemberEnv, 'peer' | 'ownerOf'>): { readonly project: MemberState['projects'][number]; readonly path: string } {
+  const project = state.projects.find((p) => p.workspaces.some((w) => w.id === id));
+  const ws = project?.workspaces.find((w) => w.id === id);
+  // A Plastic task: its next check-in could take a file Plastic doesn't ignore.
+  if (!project || !ws || ws.kind !== 'worktree' || ws.archived || ws.external || ws.plasticTask || member.ownerOf(id) !== member.peer) throw new Error(NOT_YOUR_WORKTREE);
+  return { project, path: ws.path };
+}
+
+/** On a factory, to a member's app: their worktree's project, and the env files the worktree itself has (names only). */
+export async function envHereFor(state: MemberState, workspaceId: string, member: Pick<MemberEnv, 'peer' | 'ownerOf'>): Promise<EnvHere> {
+  const { project, path: dir } = ownWorktree(state, workspaceId, member);
+  const origin = await originOf(project.root);
+  const remote = origin?.startsWith('plastic:') ? origin : origin && publicOrigin(origin);
+  const sent = receivedAt(project.root)?.project;
+  return { project: { name: project.name, ...(remote ? { remote } : {}), ...(sent ? { sent } : {}) }, files: await scanEnvFiles(dir) };
+}
+
+/**
+ * On a factory: a member's env files, into their own worktrees only. Never the project's folder:
+ * every member's next worktrees are made from it. Each is kept out of git first (one git would still
+ * commit is left out), and noted as sent, so Beluga never puts its keys in the project's folder.
+ */
+export async function receiveEnvFor(state: MemberState, workspaceIds: readonly string[], files: readonly EnvFilePayload[], member: MemberEnv): Promise<{ written: string[] }> {
+  const worktrees = [...new Set(workspaceIds)].map((id) => ({ id, path: ownWorktree(state, id, member).path }));
+  const ok = files.filter((f) => !refusedEnvPath(f.path));
+  const written = new Set<string>();
+  for (const w of worktrees) {
+    const safe = new Set(await keepOutOfGit(w.path, ok.filter((f) => !existsSync(path.join(w.path, f.path))).map((f) => f.path)));
+    if (!safe.size) continue;
+    member.note(w.id, [...safe]);
+    for (const rel of await writeSentEnv([w.path], ok.filter((f) => safe.has(f.path)))) written.add(rel);
+  }
+  return { written: [...written].sort() };
 }

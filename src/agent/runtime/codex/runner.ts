@@ -285,6 +285,8 @@ export function createCodexBackend(opts: CodexBackendOptions): AgentBackend {
             if (method === 'account/rateLimits/updated') reportLimits(bridge, params.rateLimits as CodexRateLimits);
             // A sub-agent's turns are its own (subagents.ts), never the run's.
             if (typeof params.threadId === 'string' && subAgents.lead && params.threadId !== subAgents.lead) return;
+            // A tool call came back: the turn may be over now.
+            if (method === 'item/completed' && input.turnOver?.()) endIfOver();
             if (method === 'turn/started' && active && !active.id) active.id = (params.turn as Turn).id;
             // A turn Codex starts by itself, between Beluga's (its sub-agents done): the request's, as Claude's are.
             else if (method === 'turn/started' && !active && !closed) {
@@ -483,6 +485,15 @@ export function createCodexBackend(opts: CodexBackendOptions): AgentBackend {
         /** Steers Codex hasn't answered yet: one it turns down still gets a turn of its own. */
         const inflight = new Set<Promise<unknown>>();
         let interrupting: string | undefined;
+        /** The chat got its worktree (AgentRunInput.turnOver): end the turn as a normal end, with that line. */
+        let over = false;
+        const endIfOver = (): void => {
+          const line = input.turnOver?.();
+          if (!line || over || !active || interrupting !== undefined) return;
+          over = true;
+          interrupting = line;
+          void interruptTurn();
+        };
         /**
          * Another model picked for the conversation since the run started (the chat's picker): the
          * next turn runs on it (Codex keeps a turn's model for the turns after), effort clamped to it.
@@ -615,6 +626,10 @@ export function createCodexBackend(opts: CodexBackendOptions): AgentBackend {
               continue;
             }
             if (!subAgents.busy) break;
+            if (over) {
+              await stopSubAgents();
+              break;
+            }
             if (until === undefined) {
               until = Date.now() + BACKGROUND_LIMIT_MS;
               input.onFollowUps?.(send);

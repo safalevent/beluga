@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { FactoryView, ItemEnding } from '../shared/factory.js';
+import { type FactoryView, type ItemEnding, isMineOn } from '../shared/factory.js';
 import { tool } from './tool-kit.js';
 
 /**
@@ -40,7 +40,7 @@ export function queueRows(views: readonly FactoryView[], opts: { readonly factor
     const name = (peer: string): string => v.members.find((m) => m.peerId === peer)?.name ?? peer.slice(0, 8);
     const items = v.queue
       .filter((q) => q.state === 'queued' || q.state === 'running' || q.at >= since)
-      .filter((q) => !opts.mine || q.owner === v.you.peerId)
+      .filter((q) => !opts.mine || isMineOn(v, q.owner))
       .map((q) => ({ item: q.id.replace(/^ws:/, ''), what: q.what, owner: name(q.owner), state: q.state === 'waiting' ? 'waiting for you' : q.state, ...(q.why ? { why: q.why } : {}), ...(q.pr ? { pr: q.pr } : {}), ...(q.unattended ? { unattended: true } : {}), at: new Date(q.at).toISOString() }));
     return { factory: v.name, id: v.id, items };
   });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { LEAN_BOARD_TOOL_NAMES } from '../src/agent/board-tools.js';
-import { LEAN_LEFT_OUT_BUILTINS, leanRun } from '../src/agent/lean-run.js';
+import { LEAN_LEFT_OUT_BUILTINS, leanPlaceOf, leanRun } from '../src/agent/lean-run.js';
 import { runInstructions } from '../src/agent/run-instructions.js';
 import { endpointEnv, onEndpoint, usageMeter } from '../src/agent/runtime/local.js';
 import { toOpenAIRequest } from '../src/agent/runtime/openai-format.js';
@@ -72,11 +72,15 @@ describe('fewer tools on a local endpoint (BLG-1628)', () => {
 
   it('a local-endpoint run lists far fewer tools than a run on Claude, and keeps files, commands and search', () => {
     const target = { label: 'Lucebox', baseUrl: 'http://127.0.0.1:8080/v1', model: 'q', format: 'openai' as const };
-    const local = onEndpoint(full, target, () => undefined, usageMeter(), { dir: '/tmp/endpoint-claude', missed: [] });
+    // On a factory (its runner given whole): the leanest set. On this Mac, your Mac's and phone's tools stay too.
+    const local = onEndpoint({ ...full, localTarget: target }, target, () => undefined, usageMeter(), { dir: '/tmp/endpoint-claude', missed: [] });
     const lean = count(local);
     const all = count(full);
-    expect(lean.length).toBeLessThan(all.length / 10);
+    expect(lean.length).toBeLessThan(all.length / 9);
+    expect(count(onEndpoint(full, target, () => undefined, usageMeter(), { dir: '/tmp/endpoint-claude', missed: [] })).length).toBeLessThan(all.length / 2);
     expect(lean).toContain('mcp__beluga__send_chat');
+    // The computer of the member it works for (BLG-1701).
+    expect(lean).toContain('mcp__beluga__user_computer');
     expect(lean).not.toContain('mcp__beluga_phone__phone_tap');
     // The compact board stays (factory work is often a board task); its admin tools don't.
     expect(lean).toEqual(expect.arrayContaining(['get', 'list', 'update', 'note', 'attach_proof', 'create', 'brief_edit'].map((n) => `mcp__beluga_board__task_${n}`)));
@@ -88,6 +92,21 @@ describe('fewer tools on a local endpoint (BLG-1628)', () => {
     // Claude Code's own: its agent-team and scheduling tools go; files, commands and search stay.
     expect(local.leaveOutTools).toEqual(expect.arrayContaining(['Workflow', 'CronCreate', 'SendMessage']));
     for (const core of ['Bash', 'Read', 'Edit', 'Write', 'Grep', 'Glob', 'Agent']) expect(LEAN_LEFT_OUT_BUILTINS).not.toContain(core);
+  });
+
+  it('chooses by place: on this Mac your Mac and phone stay, on a factory they go; the board stays in both', () => {
+    const endpoint = { label: 'Lucebox', baseUrl: 'http://127.0.0.1:8080/v1', model: 'q', format: 'openai' as const };
+    const onMac = count(onEndpoint(full, endpoint, () => undefined, usageMeter(), { dir: '/tmp/endpoint-claude', missed: [] }));
+    // A factory's run comes with its local runner given whole (factory/local-run.ts).
+    const there = onEndpoint({ ...full, localTarget: endpoint }, endpoint, () => undefined, usageMeter(), { dir: '/tmp/endpoint-claude', missed: [] });
+    const onFactory = count(there);
+    expect(onMac).toContain('mcp__beluga_phone__phone_tap');
+    expect(onMac.some((n) => n.startsWith('mcp__beluga_mac__'))).toBe(true);
+    expect(onFactory.filter((n) => n.startsWith('mcp__beluga_phone__') || n.startsWith('mcp__beluga_mac__'))).toEqual([]);
+    expect([there.macTools, there.macBrief, there.phoneTools, there.phoneBrief]).toEqual([undefined, undefined, undefined, undefined]);
+    for (const names of [onMac, onFactory]) expect(names.filter((n) => n.startsWith('mcp__beluga_board__')).sort()).toEqual([...LEAN_BOARD_TOOL_NAMES].sort());
+    expect(leanPlaceOf({})).toBe('mac');
+    expect(leanPlaceOf({ localTarget: endpoint })).toBe('factory');
   });
 
   it('an endpoint set to Full tools gets everything', () => {

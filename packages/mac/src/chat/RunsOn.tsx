@@ -1,7 +1,7 @@
 import * as Dropdown from '@radix-ui/react-dropdown-menu';
 import { type NativeRow, nativeDropdown } from '../lib/native-menu.js';
 import { FitContent } from '../components/SpecMenu.js';
-import { useMemo, useState, useSyncExternalStore } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import type { MachineView } from '@beluga/machines/machines.js';
 import { Icon } from '../components/Icon.js';
 import { Tip, cx } from '../components/ui.js';
@@ -10,8 +10,8 @@ import { useApp, useBeluga, useMachine } from '../lib/beluga.js';
 import { thisComputer, upFirst } from '../lib/os-words.js';
 import { MachineMark, placeMark } from '../machines/MachineMark.js';
 import { HereMark } from '../machines/HereMark.js';
-import { BEST, HERE, type RunsOn, rememberPick, runsOnName, runsOnRows, startingPick, withFactories } from '../machines/runs-on-model.js';
-import { useMachines } from '../machines/use-machines.js';
+import { BEST, HERE, type RunsOn, rememberPick, runsOnName, runsOnRows, startingPick } from '../machines/runs-on-model.js';
+import { usePlaceMachines } from '../machines/places.js';
 import { useFactories } from '../factory/join/factories.js';
 import s from './composer.module.css';
 import r from './runs-on.module.css';
@@ -39,6 +39,9 @@ function read(): Record<string, RunsOn> {
   }
 }
 
+/** Set Runs on for new work in `project` from outside the picker (Join a Factory's Start Something There, BLG-1665). */
+export const pickRunsOn = (project: string | undefined, value: RunsOn): void => pick(projectKey(project), value);
+
 function pick(project: string, value: RunsOn): void {
   picks = rememberPick(picks, project, value);
   try {
@@ -64,10 +67,7 @@ export function runsOnFor(project: string | undefined, runOn: RunsOn, machines: 
 
 /** Your computers and the factories you're in (BLG-1530): a member's factory is never one of their computers. */
 function useRunsOnMachines(): readonly MachineView[] {
-  const { home } = useBeluga();
-  const own = useMachines(home);
-  const factories = useFactories();
-  return useMemo(() => withFactories(own, factories), [own, factories]);
+  return usePlaceMachines();
 }
 
 /** The pick for `project`, and how to change it. */
@@ -80,7 +80,7 @@ export function useRunsOn(project: string | undefined): { readonly value: RunsOn
 }
 
 /** A computer's mark, This Mac's by its kind (BLG-1441), a factory's, or Best Available's gauge. */
-function Mark({ value, machines, size = 12 }: { value: RunsOn; machines: readonly MachineView[]; size?: number }) {
+export function PlaceMark({ value, machines, size = 12 }: { value: RunsOn; machines: readonly MachineView[]; size?: number }) {
   const factories = useFactories();
   if (value !== HERE && value !== BEST && factories.some((f) => f.id.startsWith(value))) return <Icon name="factory" size={size} />;
   const machine = machines.find((x) => x.id === value);
@@ -124,7 +124,7 @@ export function RunsOnPicker({ project, runtime, folder, bare = false }: { proje
     <Dropdown.Root modal={false}>
       <Dropdown.Trigger asChild {...nativeDropdown(nativeRows)}>
         <button type="button" className={cx(s.chip, r.chip, bare && r.bare, why && r.held)} aria-label={`Runs on ${name}${why ? `: ${why}` : ''}`} title={why ? `Nothing starts until it can: ${why}` : undefined} data-runs-on={value}>
-          <Mark value={value} machines={machines} />
+          <PlaceMark value={value} machines={machines} />
           <span className={s.chipLabel}>{name}</span>
           {why ? <span className={r.why}>· {why}</span> : null}
           <Icon name="chevronDown" size={9} />
@@ -137,7 +137,7 @@ export function RunsOnPicker({ project, runtime, folder, bare = false }: { proje
             row.value === firstFactory ? <Dropdown.Label key="factory-head" className={r.head}>Factory</Dropdown.Label> : null,
             <Dropdown.Item key={row.value} className={m.item} disabled={row.disabled} onSelect={() => set(row.value)} data-checked={row.value === value || undefined} aria-label={`${row.label}: ${row.line}`}>
               <span className={m.line}>
-                <span className={r.mark}>{row.factory ? <Icon name="factory" size={13} /> : row.machine ? <MachineMark machine={row.machine} size={13} /> : <Mark value={row.value} machines={machines} size={13} />}</span>
+                <span className={r.mark}>{row.factory ? <Icon name="factory" size={13} /> : row.machine ? <MachineMark machine={row.machine} size={13} /> : <PlaceMark value={row.value} machines={machines} size={13} />}</span>
                 <span className={m.label}>{row.label}</span>
                 {row.value === value ? <Icon name="check" size={12} /> : null}
               </span>
@@ -166,7 +166,7 @@ export function RunsOnLabel({ tip, inBox = false }: { tip?: string; inBox?: bool
   return (
     <Tip label={label}>
       <span className={cx(s.chip, r.chip, r.label)} aria-label={`Runs on ${name}`} data-runs-on={machine ?? HERE}>
-        <Mark value={machine ?? HERE} machines={machines} />
+        <PlaceMark value={machine ?? HERE} machines={machines} />
         <span className={s.chipLabel}>{name}</span>
       </span>
     </Tip>

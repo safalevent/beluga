@@ -6,9 +6,11 @@ import { liveFrom, planView } from '../../../../src/core/plans/progress.js';
 import { planStatus } from '../plans/plans-model.js';
 import type { MachineView } from '../../../../src/machines/machines.js';
 import { sameRepo } from '../../../../src/shared/repo-key.js';
-import { stateOf } from '../../../../src/ui/workspace-models.js';
+import { ownerChatOf, stateOf } from '../../../../src/ui/workspace-models.js';
 import type { Workspace } from '../../../../src/workspaces/types.js';
-import { type Signal, workspaceSignal } from '../layout/attention-model.js';
+import { type CategoryPlace, type Signal, categoryPlaceOf, workspaceSignal } from '../layout/attention-model.js';
+import { type Nesting, nestingElsewhere } from '../layout/nesting.js';
+import { type PlaceWorktrees, placeWorktrees } from '../views/worktrees/worktree-facts.js';
 import { seenAgo } from './model.js';
 
 /**
@@ -32,6 +34,12 @@ export interface RemoteWorkspace {
   readonly signal?: Signal;
   /** Its git state there, when the row shows a dot for it. */
   readonly git?: RemoteGit;
+  /** A worktree a chat works in: that chat. It has no conversation of its own, so its row opens the chat. */
+  readonly chat?: string;
+  /** The chat its row sits under (layout/nesting.ts): the one above, or the one that started its task. */
+  readonly under?: string;
+  /** Its category there and its place in it, for the Inbox. None: a main folder, or a snapshot from an older app. */
+  readonly place?: CategoryPlace;
 }
 
 export interface RemoteProject {
@@ -56,6 +64,8 @@ export interface RemoteSnapshot {
   readonly sentinels: ReadonlyArray<{ readonly id: string; readonly name: string; readonly projectId?: string; readonly paused?: boolean }>;
   readonly tasks: ReadonlyArray<{ readonly id: string; readonly key: string; readonly title: string; readonly status: string; readonly projectId: string }>;
   readonly dashboards: ReadonlyArray<{ readonly id: string; readonly name: string }>;
+  /** Its worktrees in a line, for the Worktrees page's place menu. None: taken by an older app. */
+  readonly worktrees?: PlaceWorktrees;
 }
 
 /** One computer's work: live while its screen is open, else as last seen. */
@@ -70,7 +80,7 @@ export interface RemoteSource {
 
 /**
  * Each computer's source: its snapshot as last kept, live while its screen is open. `machines` holds
- * your computers and the factories you're in (runs-on-model.ts withFactories): a member's factory is
+ * your computers and the factories you're in (the place model, src/shared/places.ts): a member's factory is
  * never one of their computers, and without it here the work they start there shows nowhere.
  */
 export function sourcesOf(machines: readonly MachineView[], kept: ReadonlyMap<string, { readonly snapshot: RemoteSnapshot; readonly at: number }>, live: (id: string) => boolean): RemoteSource[] {
@@ -85,15 +95,20 @@ const LIMIT = 200;
 const GIT_TONES: ReadonlySet<string> = new Set(['warn', 'info', 'error']);
 
 /** A workspace as its row there draws it: what it waits on, and its git dot (as workspace-row.tsx). */
-function rowOf(state: AppState, w: Workspace, now: number): RemoteWorkspace {
+function rowOf(state: AppState, w: Workspace, nesting: Nesting, now: number): RemoteWorkspace {
   const signal = workspaceSignal(state, w, now);
   const st = stateOf(state, w, 0, now);
+  const chat = w.kind === 'worktree' ? ownerChatOf(state.projects, w)?.id : undefined;
+  const under = nesting.under.get(w.id);
   return {
     id: w.id,
     name: w.name,
     kind: w.kind,
     ...(signal.level !== 'idle' || signal.remindAt ? { signal } : {}),
     ...(GIT_TONES.has(st.tone) ? { git: { tone: st.tone as RemoteGit['tone'], label: st.label } } : {}),
+    ...(chat ? { chat } : {}),
+    ...(under ? { under } : {}),
+    ...(w.kind === 'main' ? {} : { place: categoryPlaceOf(state, w, signal) }),
   };
 }
 
@@ -111,24 +126,26 @@ export function tasksOf(issues: readonly BoardIssue[]): RemoteSnapshot['tasks'] 
   return open.slice(Math.max(0, open.length - TASK_LIMIT)).map((i) => ({ id: i.id, key: i.key, title: i.title, status: i.status, projectId: i.projectId }));
 }
 
-/** What the lists need of a computer's state (nothing else is kept). A chat's threads stay off them, as on that computer. */
+/** What the lists need of a computer's state (nothing else is kept). A chat's threads stay off them, as on that computer; the worktrees under a chat's row are there with their chat. */
 export function snapshotOf(state: AppState, now = Date.now()): RemoteSnapshot {
   const holders = rowHolders(state);
+  const nesting = nestingElsewhere(state);
   return {
     projects: state.projects.slice(0, LIMIT).map((p) => ({
       id: p.id,
       name: p.name,
       ...(p.origin ? { origin: p.origin } : {}),
       workspaces: p.workspaces
-        .filter((w) => !w.archived && !holders.has(w.id))
+        .filter((w) => !w.archived && (!holders.has(w.id) || nesting.under.has(w.id)))
         .slice(0, LIMIT)
-        .map((w) => rowOf(state, w, now)),
+        .map((w) => rowOf(state, w, nesting, now)),
     })),
     // Only plans that run there (one moved away is a record there: it's listed where it went, BLG-1447), the newest kept.
     plans: plansHere(state.plans).slice(-LIMIT).map((p) => ({ id: p.id, title: planTitle(p), projectId: filedUnder(p) ?? 'chats', status: planStatus(planView(p, state.board, liveFrom(state))).label, home: p.home })),
     sentinels: state.sentinel.items.slice(0, LIMIT).map((x) => ({ id: x.id, name: x.name, ...(x.projectId ? { projectId: x.projectId } : {}), ...(x.paused ? { paused: true } : {}) })),
     tasks: state.board.enabled ? tasksOf(state.board.issues) : [],
     dashboards: (state.sentinel.dashboards ?? []).slice(0, 50).map((d) => ({ id: d.id, name: d.name })),
+    worktrees: placeWorktrees(state, now),
   };
 }
 

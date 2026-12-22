@@ -1,17 +1,27 @@
+import path from 'node:path';
 import { z } from 'zod';
 import type { AgentRef } from '../protocol.js';
+import type { SentId } from '../shared/bring.js';
 import { commitAll, tryGit } from '../workspaces/git.js';
 import { GUID, changesetGuid, changesetHere } from '../workspaces/plastic-shelve.js';
 import { branchWithSpace, pendingFiles, shareableBranch } from '../workspaces/plastic-tasks.js';
 import type { Workspace } from '../workspaces/types.js';
 import { currentAsker } from './client-context.js';
 import { MoveTransfers } from './move-transfer.js';
-import { ScratchFiles, type ScratchFile, applyWip, landScratch, packScratch, packWip } from './worktree-carry.js';
+import { type AgentDirs, type CargoFile, CargoFiles, type CargoBudget, MovedAttachments, type MovedAttachment, MovedSession, cargoBudget, landAttachments, landFiles, landOwn, landSession, mapStrings, packAttachments, packFolder, packOwn, packSession, relocate, withoutEnvValues } from './move-cargo.js';
+import { attachmentsDir } from './attachments.js';
+import { SCRATCH_DIR } from '../shared/scratch-dir.js';
+import { LOCAL_AGENT_PREFIX, LOCAL_RUNTIME } from '../shared/local-endpoints.js';
+import type { StepRecord } from '../shared/steps.js';
+import type { ThreadRecord } from '../shared/threads.js';
+import { pathVariants } from '../agent/runtime/claude/claude-sessions.js';
+import { type ScratchFile, applyWip, landScratch, packScratch, packWip } from './worktree-carry.js';
 import { type PlanBranches } from './plans/move.js';
 import { dropBranches, sendBranches, takeBranches } from './plans/move-git.js';
 import { liveFrom } from './plans/progress.js';
+import { receivedAt } from './sent-projects.js';
 import type { LogItem, Store } from './store.js';
-import { familyHolds } from './threads/family.js';
+import { familyHolds, familyIds } from './threads/family.js';
 import type { WorkspaceController } from './workspace-controller.js';
 import { CHATS_PROJECT } from '../workspaces/manager.js';
 
@@ -22,10 +32,15 @@ import { CHATS_PROJECT } from '../workspaces/manager.js';
  * saved and handed to its agent with your next message, its .env asked about as for any new one →
  * the old one archived here, only once the new one is there.
  *
+ * A conversation goes whole (BLG-1694): its agent's session (the next message resumes it), the files
+ * of a chat's own folder, the pictures and pastes in its messages, its steps' details, and its
+ * threads, each moved as a conversation of its own before the chat that started it (move.ts). What
+ * can't go is counted, said in the chat, and the old copy is then kept, never swept.
+ *
  * A Plastic task in pending changes mode has no branch of its own: its own pending files go as a
- * shelve on the Plastic server (version 5), with the changeset they were made on (number and GUID),
+ * shelve on the Plastic server (version 6), with the changeset they were made on (number and GUID),
  * and a task in the same mode is made there and the shelve applied in it, then deleted. Nothing is
- * checked in. An older Beluga's version 3 carries the files themselves.
+ * checked in. An older Beluga's versions 3 and 5 carry the files themselves.
  */
 
 export interface WorktreeCheck {
@@ -35,17 +50,33 @@ export interface WorktreeCheck {
   readonly dirty: readonly string[];
   /** Its agent is at work now: it moves once that turn ends. */
   readonly busy: boolean;
-  readonly project: { readonly name: string; readonly origin?: string };
+  /** `sent`: it came here from a member's own computer (core/sent-projects.ts): how that computer knows it again. */
+  readonly project: { readonly name: string; readonly origin?: string; readonly sent?: SentId };
   /** A chat with no worktree (BLG-1616): only its conversation and scratch folder go, as a chat (no project needed there). */
   readonly chat?: true;
+  /** The conversations that go with it (BLG-1694), each moved before it: its threads, and a chat's other worktrees. */
+  readonly with?: readonly string[];
+}
+
+/** Where a conversation was on the computer it left: its words and links are pointed at where it is now. */
+interface MovedFrom {
+  readonly id: string;
+  /** The conversation's own folder, as every way it may be written. */
+  readonly talk: readonly string[];
+  /** Its worktree's folder, when that is another one. */
+  readonly tree?: readonly string[];
+  readonly pastes: string;
+  /** That computer's own id: what its agent did there is this computer's agent's now. */
+  readonly self: string;
 }
 
 export interface WorktreePackage {
   /** 2: it carries changes not committed or scratch files (an older Beluga there refuses it rather than drop them). 3: a pending changes task's, with `pending` (a Beluga that reads only 1 and 2 would make a task on the worked-on branch itself, whose agent checks in there). */
-  /** 4: a chat with no worktree (BLG-1616), `chat` set and its branch ''. 5: a pending changes task's with a shelve instead of the files (one that reads 3 would lay empty files). 6: a Straight to P task's (`pending.straight`; one that reads 5 would make a pending changes task of it). */
-  readonly version: 1 | 2 | 3 | 4 | 5 | 6;
+  /** 4: a chat with no worktree (BLG-1616), `chat` set and its branch ''. 5: a whole conversation (BLG-1694), with any of the fields from `from` on. An older Beluga would drop them. */
+  /** 6: a pending changes task's with a shelve instead of the files (one that reads 3 or 5 would lay empty files). 7: a Straight to P task's (`pending.straight`; one that reads 6 would make a pending changes task of it). */
+  readonly version: 1 | 2 | 3 | 4 | 5 | 6 | 7;
   /** `baseCs`: a Plastic task's, the changeset of its base it began at (for "behind"), and its GUID (another server numbers it another way). */
-  readonly ws: { readonly name: string; readonly branch: string; readonly agent?: AgentRef; readonly model?: string; readonly baseCs?: number; readonly baseGuid?: string };
+  readonly ws: { readonly name: string; readonly branch: string; readonly agent?: AgentRef; readonly model?: string; readonly baseCs?: number; readonly baseGuid?: string; readonly effort?: Workspace['effort']; readonly named?: true };
   readonly history: readonly LogItem[];
   readonly git: PlanBranches;
   readonly project: { readonly name: string; readonly origin?: string };
@@ -62,6 +93,22 @@ export interface WorktreePackage {
   readonly pending?: { readonly cs: number; readonly guid?: string; readonly shelve?: number; readonly straight?: boolean; readonly left?: readonly string[]; readonly files: readonly { readonly path: string; readonly gone: boolean; readonly data?: string }[] };
   /** A chat with no worktree: it lands as a chat. */
   readonly chat?: true;
+  readonly from?: MovedFrom;
+  readonly session?: MovedSession;
+  /** The files of the chat's own folder (its scratch folder is `scratch`). */
+  readonly files?: readonly CargoFile[];
+  /** The scratch folder of a chat that works in a worktree: the worktree's own is `scratch`. */
+  readonly talkScratch?: readonly CargoFile[];
+  /** Beluga's own files in the worktree that git ignores, besides its scratch folder. */
+  readonly own?: readonly CargoFile[];
+  readonly attachments?: readonly MovedAttachment[];
+  readonly steps?: Readonly<Record<string, readonly StepRecord[]>>;
+  /** A thread's record: linked again once the chat that started it lands. */
+  readonly thread?: ThreadRecord;
+  /** It was in the Archive there (a thread that ended), so it lands in the Archive. */
+  readonly archived?: true;
+  /** Files that stayed behind: secrets, links, and what is too big. */
+  readonly filesLeft?: number;
 }
 
 /** A sent shelve the other computer never took is deleted here after this long (it deletes one it took itself). */
@@ -74,18 +121,32 @@ const Branch = z
   .max(250)
   .refine((b) => /^[\w./-]+$/.test(b) || shareableBranch(b));
 
+const Thread = z
+  .object({ parent: z.string().max(200), parentTitle: z.string().max(400), root: z.string().max(200), depth: z.number().int().min(1).max(100), task: z.string(), startedAt: z.number(), owed: z.array(z.string()).max(1_000) })
+  .passthrough();
+
 const Package = z
   .object({
-    version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal(6)]),
-    ws: z.object({ name: z.string().min(1).max(200), branch: z.union([Branch, z.literal('')]), agent: z.unknown().optional(), model: z.string().max(100).optional(), baseCs: z.number().int().min(0).optional(), baseGuid: Guid.optional() }),
+    version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal(6), z.literal(7)]),
+    ws: z.object({ name: z.string().min(1).max(200), branch: z.union([Branch, z.literal('')]), agent: z.unknown().optional(), model: z.string().max(100).optional(), baseCs: z.number().int().min(0).optional(), baseGuid: Guid.optional(), effort: z.string().max(20).nullable().optional(), named: z.literal(true).optional() }),
     history: z.array(z.object({ id: z.string(), channel: z.string(), type: z.string() }).passthrough()).max(50_000),
     git: z.union([z.object({ branches: z.array(Branch).max(1), via: z.literal('origin') }), z.object({ branches: z.array(Branch).max(1), via: z.literal('bundle'), bundle: z.string() })]),
     project: z.object({ name: z.string(), origin: z.string().optional() }),
     wip: z.string().optional(),
-    scratch: ScratchFiles.optional(),
+    scratch: CargoFiles.optional(),
     scratchLeft: z.number().int().min(0).optional(),
     pending: z.object({ cs: z.number().int().min(0), guid: Guid.optional(), shelve: z.number().int().min(1).optional(), straight: z.boolean().optional(), left: z.array(z.string().max(1000)).max(1000).optional(), files: z.array(z.object({ path: z.string().min(1).max(1000), gone: z.boolean(), data: z.string().optional() })).max(100_000) }).optional(),
     chat: z.literal(true).optional(),
+    from: z.object({ id: z.string().min(1).max(100), talk: z.array(z.string().min(2).max(2000)).min(1).max(8), tree: z.array(z.string().min(2).max(2000)).max(8).optional(), pastes: z.string().max(2000), self: z.string().max(200) }).optional(),
+    session: MovedSession.optional(),
+    files: CargoFiles.optional(),
+    talkScratch: CargoFiles.optional(),
+    own: CargoFiles.optional(),
+    attachments: MovedAttachments.optional(),
+    steps: z.record(z.string().max(300), z.array(z.object({ id: z.string() }).passthrough()).max(1_000)).optional(),
+    thread: Thread.optional(),
+    archived: z.literal(true).optional(),
+    filesLeft: z.number().int().min(0).optional(),
   })
   .passthrough()
   // Only a chat goes without a branch.
@@ -95,6 +156,25 @@ const WS = 'ws:';
 /** A Plastic task with no branch of its own (pending changes, Straight to P): its pending work goes as a shelve. */
 const shelved = (ws: Workspace): boolean => Boolean(ws.plasticTask && !ws.branch && ws.base);
 const DIRTY_SHOWN = 8;
+const GOES_ON = { resumes: 'Its agent goes on where it was, with your next message.', replays: 'Its agent here starts fresh: your next message takes this conversation along.' } as const;
+
+/**
+ * Did a local model answer last here? Then its session stays behind and the conversation is replayed:
+ * Claude Code takes a resumed session's model from its transcript, and Anthropic has no such model.
+ * Read from the messages, since a factory's older Beluga kept such a session as Claude's.
+ */
+function ranLocal(history: readonly LogItem[]): boolean {
+  const last = [...history].reverse().find((l) => l.type === 'agent' && l.agent !== undefined);
+  if (last?.type !== 'agent' || !last.agent) return false;
+  return last.agent.runtime === LOCAL_RUNTIME || Boolean(last.agent.model?.startsWith(LOCAL_AGENT_PREFIX));
+}
+
+/** Characters of its steps' details that go along, newest runs first. */
+const STEPS_MAX = 40 * 1024 * 1024;
+/** A chat's own files when it lands as a worktree: beside the work, never in it. */
+const CHAT_FILES = `${SCRATCH_DIR}/chat-files`;
+/** Why the old copy of something that moved is kept (factory/residue.ts keeps what has a reason). */
+const leftWhy = (n: number): string => `${n} file${n === 1 ? '' : 's'} of it could not move`;
 
 export interface WorktreeMoverDeps {
   readonly store: Store;
@@ -102,8 +182,26 @@ export interface WorktreeMoverDeps {
   readonly now?: () => number;
 }
 
+/** The details of a conversation's steps, kept apart from it (core/step-book.ts, through the agent host). */
+export interface StepsPort {
+  stepsToMove(items: readonly LogItem[], max: number): { readonly steps: Readonly<Record<string, readonly StepRecord[]>>; readonly left: number };
+  keepMoved(steps: Readonly<Record<string, readonly StepRecord[]>>): void;
+}
+
+/** What a move reads and writes outside the workspaces. */
+export interface MoverPlaces {
+  readonly steps?: StepsPort;
+  /** Tests: these folders instead of yours. */
+  readonly attachments?: string;
+  readonly agents?: AgentDirs;
+}
+
 export class WorktreeMover {
   private readonly transfers: MoveTransfers;
+  /** Set by whoever has them (handlers.ts): the mover is one per controller. */
+  places: MoverPlaces = {};
+  /** What could not go, by the workspace it stays in: said on it once the move is done. */
+  private readonly stayed = new Map<string, number>();
 
   constructor(private readonly deps: WorktreeMoverDeps) {
     this.transfers = new MoveTransfers(deps.now);
@@ -116,8 +214,10 @@ export class WorktreeMover {
    */
   private need(id: string): { readonly talk: Workspace; readonly tree?: Workspace } {
     const ws = this.deps.controller.manager.find(id);
+    // A thread that ended is in the Archive: its conversation goes with the chat that started it, as a chat.
+    if (ws?.archived && ws.thread) return { talk: ws };
     if (!ws || ws.archived) throw new Error('That worktree isn’t here any more');
-    if (ws.kind === 'chat' && !ws.thread) {
+    if (ws.kind === 'chat') {
       const tree = this.deps.controller.manager.primaryOf(ws);
       return tree ? { talk: ws, tree } : { talk: ws };
     }
@@ -127,7 +227,20 @@ export class WorktreeMover {
     return { talk: ws, tree: ws };
   }
 
+  /** What moves with a conversation, each a move of its own: the threads it started, and a chat's worktrees besides its first. */
+  private goesWith(ws: Workspace): Workspace[] {
+    const all = this.deps.store.getState().projects.flatMap((p) => p.workspaces);
+    const threads = all.filter((w) => w.thread && !w.thread.parentGone && w.thread.parent === `${WS}${ws.id}`);
+    return [...threads, ...(ws.kind === 'chat' && !ws.archived && ws.worktrees?.length ? this.deps.controller.manager.liveWorktreesOf(ws).slice(1) : [])];
+  }
+
   async check(id: string): Promise<WorktreeCheck> {
+    const { talk } = this.need(id);
+    const more = this.goesWith(talk).map((w) => w.id);
+    return { ...(await this.checkOne(id)), ...(more.length ? { with: more } : {}) };
+  }
+
+  private async checkOne(id: string): Promise<WorktreeCheck> {
     const { talk, tree: ws } = this.need(id);
     const busy = this.busy(talk.id) || (ws !== undefined && ws !== talk && this.busy(ws.id));
     if (!ws) return { name: talk.name, dirty: [], busy, project: { name: talk.name }, chat: true };
@@ -144,15 +257,14 @@ export class WorktreeMover {
     const { talk, tree: ws } = this.need(id);
     // A snapshot (run_there) copies it as it is now, its agent still at work; nothing is committed for it.
     if (opts.snapshot && opts.commit) throw new Error('A copy to run a command on is never committed first');
-    if (!opts.snapshot && (await this.check(id)).busy) throw new Error(`Its agent, or a thread of it, is at work: let it finish its turn, then continue it on ${opts.to}`);
+    if (!opts.snapshot && (await this.checkOne(id)).busy) throw new Error(`Its agent, or a thread of it, is at work: let it finish its turn, then continue it on ${opts.to}`);
     if (!ws) {
-      if (opts.snapshot) throw new Error('This chat has no worktree to run a command in');
-      return this.transfers.send(this.chatPackage(talk), 'This chat');
+      return this.transfers.send(await (opts.snapshot ? this.chatCopy(talk) : this.chatPackage(talk)), 'This chat');
     }
     const plastic = ws.plasticTask ? this.deps.controller.manager.cm : undefined;
     if (plastic && !shareableBranch(ws.branch ?? ws.base!)) throw new Error(branchWithSpace(ws.branch ?? ws.base!));
-    const c = await this.check(id);
-    if (shelved(ws)) return this.transfers.send(await this.pendingPackage(ws, c.project, opts.to, talk.id), 'This task');
+    const c = await this.checkOne(id);
+    if (shelved(ws)) return this.transfers.send(await this.pendingPackage(ws, c.project, opts.to, talk), 'This task');
     const message = `Work in progress, before continuing on ${opts.to}`;
     // A Plastic task's can't go as a patch: they are checked in to its branch, and the other computer takes them from the server.
     if (c.dirty.length && plastic && !opts.commit) throw new Error(`It has changes not committed (${c.dirty.join(', ')})`);
@@ -160,54 +272,194 @@ export class WorktreeMover {
     if (c.dirty.length && opts.commit) await (plastic || ws.carried ? this.deps.controller.manager.commitAll(id, message, { orAsBeluga: true }) : commitAll(ws.path, message, { orAsBeluga: true }));
     // After a commit too: files that came along stay uncommitted, and go as they are (a Plastic task's never go as a patch).
     const wip = c.dirty.length && !plastic ? await packWip(ws.path) : undefined;
-    const scratch = packScratch(ws.path);
+    // A copy to run a command on takes the newest scratch files only, and nothing of the conversation's own.
+    const whole = opts.snapshot ? undefined : await this.whole(talk, ws);
+    const scratch = whole ?? packScratch(ws.path);
     const root = this.deps.store.getState().projects.find((p) => p.workspaces.some((w) => w.id === id))?.root ?? ws.projectRoot;
     const git = await sendBranches(root, [ws.branch!], plastic);
     if (!git) throw new Error(`Its branch ${ws.branch} isn’t here`);
     const carries = Boolean(wip || scratch.files.length);
     const pkg: WorktreePackage = {
-      version: carries ? 2 : 1,
-      ws: { name: ws.name, branch: ws.branch!, ...(ws.agent ? { agent: ws.agent } : {}), ...(ws.model ? { model: ws.model } : {}), ...(ws.plasticTask ? await this.baseOf(ws) : {}) },
-      history: this.history(talk.id),
+      version: whole ? 5 : carries ? 2 : 1,
+      ws: { ...this.about(ws, talk), branch: ws.branch!, ...(ws.plasticTask ? await this.baseOf(ws) : {}) },
+      history: whole?.history ?? this.history(talk.id),
       git,
       project: c.project,
       ...(wip ? { wip } : {}),
       ...(scratch.files.length ? { scratch: scratch.files } : {}),
       ...(scratch.left ? { scratchLeft: scratch.left } : {}),
+      ...whole?.more,
     };
     return this.transfers.send(pkg, 'This worktree');
   }
 
-  /** A chat with no worktree: its conversation and its scratch folder (BLG-1616). */
-  private chatPackage(chat: Workspace): WorktreePackage {
-    const scratch = packScratch(chat.path);
+  /** Its name and what it runs on. `talk`: the conversation, whose agent it is. */
+  private about(ws: Workspace, talk: Workspace): Omit<WorktreePackage['ws'], 'branch' | 'baseCs'> {
+    const { agent = ws.agent, model = ws.model, effort = ws.effort } = talk;
+    return { name: ws.name, ...(agent ? { agent } : {}), ...(model ? { model } : {}), ...(effort !== undefined ? { effort } : {}), ...(ws.nameSetByUser ? { named: true } : {}) };
+  }
+
+  /** All of a conversation besides its branch: its words, its scratch folders, and `more` (the version 5 fields). */
+  private async whole(talk: Workspace, tree?: Workspace): Promise<{ readonly history: readonly LogItem[]; readonly files: readonly CargoFile[]; readonly left: number; readonly more: Partial<WorktreePackage> }> {
+    const { manager } = this.deps.controller;
+    const at = tree ?? talk;
+    const apart = tree !== undefined && tree.id !== talk.id;
+    const history = this.history(talk.id);
+    const clean = await withoutEnvValues([...new Set([at.path, ...(manager.ownsFolder?.(talk) ? [talk.path] : [])])]);
+    const budget: CargoBudget = cargoBudget();
+    // The session first: without it the agent only gets a replay. Then what the messages show, then files.
+    const sessionId = talk.sessionId ?? talk.forkFromSession;
+    const session = sessionId && !ranLocal(history) ? await packSession({ id: sessionId, ...(talk.sessionRuntime ? { runtime: talk.sessionRuntime } : {}), dir: talk.sessionDir ?? at.path }, clean, budget, this.places.agents) : undefined;
+    const attachments = packAttachments(history, budget, this.places.attachments);
+    const scratch = this.scratchOf(at.path, budget);
+    const talkScratch = apart ? this.scratchOf(talk.path, budget) : undefined;
+    const files = manager.ownsFolder?.(talk) ? packFolder(talk.path, budget) : undefined;
+    const own = tree && !tree.plasticTask ? await packOwn(tree.path, budget) : undefined;
+    const steps = this.places.steps?.stepsToMove(history, STEPS_MAX);
+    const left = attachments.left + (talkScratch?.left ?? 0) + (files?.left ?? 0) + (own?.left ?? 0);
+    const stays = left + scratch.left;
+    if (stays) this.stayed.set(talk.id, stays);
+    else this.stayed.delete(talk.id);
     return {
-      version: 4,
+      history,
+      files: scratch.files,
+      left: scratch.left,
+      more: {
+        from: { id: talk.id, talk: pathVariants(talk.path), ...(apart ? { tree: pathVariants(tree.path) } : {}), pastes: path.join(this.places.attachments ?? attachmentsDir(), 'pastes'), self: this.deps.store.getState().selfId },
+        ...(session ? { session } : {}),
+        ...(attachments.files.length ? { attachments: attachments.files } : {}),
+        ...(talkScratch?.files.length ? { talkScratch: talkScratch.files } : {}),
+        ...(own?.files.length ? { own: own.files } : {}),
+        ...(files?.files.length ? { files: files.files } : {}),
+        ...(steps && Object.keys(steps.steps).length ? { steps: JSON.parse(clean(JSON.stringify(steps.steps))) as WorktreePackage['steps'] } : {}),
+        ...(talk.thread ? { thread: talk.thread } : {}),
+        ...(talk.archived ? { archived: true as const } : {}),
+        ...(left ? { filesLeft: left } : {}),
+      },
+    };
+  }
+
+  private scratchOf(dir: string, budget: CargoBudget): { readonly files: ScratchFile[]; readonly left: number } {
+    const got = packScratch(dir, budget);
+    budget.files -= got.files.length;
+    budget.bytes -= got.files.reduce((n, f) => n + Math.floor((f.data.length * 3) / 4), 0);
+    return got;
+  }
+
+  /** What did not go, in words for the new chat (none: ''). */
+  private leftWords(pkg: WorktreePackage, from: string): string {
+    const n = (pkg.scratchLeft ?? 0) + (pkg.filesLeft ?? 0);
+    return n ? ` ${n} file${n === 1 ? '' : 's'} (secrets, links or too big) stayed in its archive on ${from}.` : '';
+  }
+
+  /** The conversation's own things put in place for `ws` here → its words, pointed at where they are now. */
+  private landWhole(pkg: WorktreePackage, ws: Workspace, threads: Readonly<Record<string, string>>): { readonly history: readonly LogItem[]; readonly resumes: boolean } {
+    const at = pkg.from;
+    if (!at) return { history: pkg.history, resumes: false };
+    const m = this.deps.controller.manager;
+    const dir = this.places.attachments ?? attachmentsDir();
+    const scratch = path.join(ws.path, SCRATCH_DIR);
+    const apart = at.tree !== undefined;
+    // A chat that worked in a worktree lands as that worktree: its own files go beside the work.
+    const filesAt = apart ? path.join(ws.path, ...CHAT_FILES.split('/')) : ws.path;
+    if (pkg.own) landOwn(ws.path, pkg.own);
+    if (pkg.files) landFiles(filesAt, pkg.files);
+    if (pkg.talkScratch) landFiles(scratch, pkg.talkScratch, false);
+    const names = pkg.attachments ? landAttachments(pkg.attachments, dir) : new Map<string, string>();
+    const session = pkg.session && !ranLocal(pkg.history) && landSession(pkg.session, ws.path, this.places.agents) ? pkg.session : undefined;
+    const wasIn = (at.tree ?? at.talk)[0]!;
+    if (session) m.sessionMovedHere(ws.id, session, ws.path, wasIn);
+    if (pkg.steps) this.places.steps?.keepMoved(pkg.steps);
+    if (pkg.thread) m.setThread(ws.id, { ...pkg.thread, owed: [], parentGone: true });
+    const inScratch = (d: string): string => `${d}${d.includes('\\') ? '\\' : '/'}${SCRATCH_DIR.split('/').join(d.includes('\\') ? '\\' : '/')}`;
+    const move = relocate({
+      folders: [
+        ...(at.tree ?? []).map((d) => [d, ws.path] as const),
+        ...at.talk.map((d) => [inScratch(d), scratch] as const),
+        // A folder of yours it only read stays what it is: it did not move.
+        ...(apart && !pkg.files ? [] : at.talk.map((d) => [d, filesAt] as const)),
+      ],
+      ids: [[at.id, ws.id], ...Object.entries(threads)],
+      attachments: names,
+      self: this.deps.store.getState().selfId,
+      pastes: [at.pastes, path.join(dir, 'pastes')],
+    });
+    const self = this.deps.store.getState().selfId;
+    const mine = (who: unknown): unknown => (at.self && self && who === at.self ? self : who);
+    const history = pkg.history.map((l) => {
+      const item = mapStrings(l, move) as LogItem & { readonly from?: string; readonly owner?: string; readonly requester?: string };
+      return { ...item, ...(item.from !== undefined ? { from: mine(item.from) } : {}), ...(item.owner !== undefined ? { owner: mine(item.owner) } : {}), ...(item.requester !== undefined ? { requester: mine(item.requester) } : {}) } as LogItem;
+    });
+    return { history, resumes: session !== undefined };
+  }
+
+  /** The threads that came before it are its again: only ones that just came from `from`, and that named it. */
+  private adoptThreads(pkg: WorktreePackage, ws: Workspace, threads: Readonly<Record<string, string>>): void {
+    const was = pkg.from && `${WS}${pkg.from.id}`;
+    const now = `${WS}${ws.id}`;
+    for (const id of Object.values(threads)) {
+      const kid = this.deps.controller.manager.find(id);
+      if (!was || !kid?.thread || !kid.continuedFrom) continue;
+      const mine = kid.thread.parent === was && kid.thread.parentGone;
+      if (!mine && kid.thread.root !== was) continue;
+      const { parentGone, ...thread } = kid.thread;
+      this.deps.controller.manager.setThread(id, { ...thread, ...(mine ? { parent: now } : parentGone ? { parentGone } : {}), ...(thread.root === was ? { root: now } : {}) });
+    }
+  }
+
+  /** A chat with no worktree: its conversation and its scratch folder (BLG-1616). */
+  private async chatPackage(chat: Workspace): Promise<WorktreePackage> {
+    const scratch = await this.whole(chat);
+    return {
+      version: 5,
       chat: true,
-      ws: { name: chat.name, branch: '', ...(chat.agent ? { agent: chat.agent } : {}), ...(chat.model ? { model: chat.model } : {}) },
-      history: this.history(chat.id),
+      ws: { ...this.about(chat, chat), branch: '' },
+      history: scratch.history,
       git: { branches: [], via: 'origin' },
       project: { name: chat.name },
       ...(scratch.files.length ? { scratch: scratch.files } : {}),
       ...(scratch.left ? { scratchLeft: scratch.left } : {}),
+      ...scratch.more,
     };
   }
 
-  /** A pending changes task's package: its own pending files (not yours in the main folder, nor what still is as it came, nor a secret) as a shelve. */
-  private async pendingPackage(ws: Workspace, project: WorktreeCheck['project'], to: string, talk: string): Promise<WorktreePackage> {
+  /** A chat with no worktree, to run a command on: its own files and scratch folder, nothing of the conversation. */
+  private chatCopy(chat: Workspace): WorktreePackage {
+    const budget = cargoBudget();
+    const scratch = this.scratchOf(chat.path, budget);
+    // A folder of yours it was opened in stays yours: only a folder Beluga made for it goes.
+    const own = this.deps.controller.manager.ownsFolder?.(chat) ? packFolder(chat.path, budget) : undefined;
+    return {
+      version: 5,
+      chat: true,
+      ws: { ...this.about(chat, chat), branch: '' },
+      history: [],
+      git: { branches: [], via: 'origin' },
+      project: { name: chat.name },
+      from: { id: chat.id, talk: pathVariants(chat.path), pastes: path.join(this.places.attachments ?? attachmentsDir(), 'pastes'), self: this.deps.store.getState().selfId },
+      ...(scratch.files.length ? { scratch: scratch.files } : {}),
+      ...(scratch.left ? { scratchLeft: scratch.left } : {}),
+      ...(own?.files.length ? { files: own.files } : {}),
+      ...(own?.left ? { filesLeft: own.left } : {}),
+    };
+  }
+
+  /** A pending changes task's package: its own pending files (not yours in the main folder, nor what still is as it came, nor a secret) as a shelve, and its whole conversation. */
+  private async pendingPackage(ws: Workspace, project: WorktreeCheck['project'], to: string, talk: Workspace): Promise<WorktreePackage> {
     const m = this.deps.controller.manager;
     const shelved = await m.shelveTask(ws.id, `${ws.name} continued on ${to}`);
     if (shelved.id !== undefined) setTimeout(() => void m.dropShelve(shelved.root, shelved.id!), SHELVE_KEEP_MS).unref?.();
-    // shortcut: scratch files too many or too big to go are lost (its archive here keeps no folder), not counted; say so if that happens.
-    const scratch = packScratch(ws.path);
+    const scratch = await this.whole(talk, ws);
     return {
-      version: ws.landOnBase ? 6 : 5,
-      ws: { name: ws.name, branch: ws.base!, ...(ws.agent ? { agent: ws.agent } : {}), ...(ws.model ? { model: ws.model } : {}) },
-      history: this.history(talk),
+      version: ws.landOnBase ? 7 : 6,
+      ws: { ...this.about(ws, talk), branch: ws.base! },
+      history: scratch.history,
       git: { branches: [], via: 'origin' },
       project,
       pending: { cs: shelved.cs, ...(shelved.guid ? { guid: shelved.guid } : {}), ...(shelved.id !== undefined ? { shelve: shelved.id } : {}), ...(shelved.left.length ? { left: shelved.left } : {}), ...(ws.landOnBase ? { straight: true } : {}), files: shelved.files },
       ...(scratch.files.length ? { scratch: scratch.files } : {}),
+      ...(scratch.left ? { scratchLeft: scratch.left } : {}),
+      ...scratch.more,
     };
   }
 
@@ -224,43 +476,48 @@ export class WorktreeMover {
   /**
    * A worktree here on its branch, in `projectId`: its conversation saved (its agent gets it with
    * your next message), its .env copied from this project's folder as for any new one. → its id.
+   * `threads`: the ones that came before it, by their ids there → here.
    */
-  async landIn(token: string, projectId: string, from: string): Promise<string> {
+  async landIn(token: string, projectId: string, from: string, threads: Readonly<Record<string, string>> = {}): Promise<string> {
     const parsed = Package.safeParse(this.transfers.take(token));
     if (!parsed.success) throw new Error('What came over isn’t a worktree this Beluga can read (update Beluga on both computers)');
     const pkg = parsed.data as unknown as WorktreePackage;
-    if (pkg.chat) return this.landChat(pkg, from);
+    if (pkg.chat) return this.landChat(pkg, from, threads);
     const m = this.deps.controller.manager;
     const project = this.deps.store.getState().projects.find((p) => p.id === projectId && p.root);
     if (!project) throw new Error('That project isn’t here');
     // A Plastic project's branch is on its server: only checked, and the folder made here takes it over. A pending changes task has none.
-    const made = pkg.pending ? [] : await takeBranches(project.root, pkg.git, { force: true, ...(project.plastic?.native ? { cm: m.cm } : {}) });
+    const kept: string[] = [];
+    const made = pkg.pending ? [] : await takeBranches(project.root, pkg.git, { force: true, kept, ...(project.plastic?.native ? { cm: m.cm } : {}) });
     const shelve = pkg.pending?.shelve;
     try {
       // On a factory (BLG-1536): the member who moved it owns it there (their link says who, never the caller).
       const asker = currentAsker();
-      const extra = { continuedFrom: from, carryFrom: `your agent on ${from}`, ...(asker ? { askedBy: asker } : {}), ...(pkg.ws.agent ? { agent: pkg.ws.agent as AgentRef } : {}), ...(pkg.ws.model ? { model: pkg.ws.model } : {}) };
+      const extra = { continuedFrom: from, carryFrom: `your agent on ${from}`, ...(asker ? { askedBy: asker } : {}), ...(pkg.ws.agent ? { agent: pkg.ws.agent as AgentRef } : {}), ...(pkg.ws.model ? { model: pkg.ws.model } : {}), ...(pkg.ws.effort !== undefined ? { effort: pkg.ws.effort } : {}), ...(pkg.ws.named ? { name: pkg.ws.name, nameSetByUser: true } : {}) };
       const sent = pkg.pending ? new Map(pkg.pending.files.map((f) => [f.path, f.data ?? ''])) : undefined;
       // The changesets by GUID first: a replicated server numbers them its own way.
       const ws =
         pkg.pending && sent
           ? await m.takePendingTask(projectId, pkg.ws.name, { base: pkg.ws.branch, cs: await changesetHere(m.cm, project.root, pkg.pending), files: pkg.pending.files.map((f) => ({ path: f.path, gone: f.gone })), ...(shelve !== undefined ? { shelve } : { read: (rel: string) => Buffer.from(sent.get(rel) ?? '', 'base64') }), ...(pkg.pending.straight ? { straight: true } : {}) }, extra)
           : await m.createWorktreeOn(projectId, pkg.ws.name, pkg.ws.branch, extra, pkg.ws.baseCs !== undefined ? { baseCs: await changesetHere(m.cm, project.root, { cs: pkg.ws.baseCs, guid: pkg.ws.baseGuid }) } : {});
+      let landed: ReturnType<WorktreeMover['landWhole']>;
       try {
         if (pkg.wip) await applyWip(ws.path, pkg.wip);
         if (pkg.scratch?.length) landScratch(ws.path, pkg.scratch);
+        landed = this.landWhole(pkg, ws, threads);
       } catch (err) {
         await this.deps.controller.archive(ws.id, true, { quiet: true }).catch(() => undefined);
         throw err;
       }
       const carried = [pkg.wip ? 'its changes not committed' : '', pkg.scratch?.length ? 'its scratch folder' : ''].filter(Boolean).join(' and ');
-      const left = `${pkg.scratchLeft ? ` ${pkg.scratchLeft} scratch file${pkg.scratchLeft === 1 ? '' : 's'} too big to bring stay in its archive on ${from}.` : ''}${pkg.pending?.left?.length ? ` Stayed on ${from}: ${pkg.pending.left.slice(0, 5).join(', ')}${pkg.pending.left.length > 5 ? ` and ${pkg.pending.left.length - 5} more` : ''} (secrets and Beluga’s own files don’t travel).` : ''}`;
+      const stayed = pkg.pending?.left?.length ? ` Stayed on ${from}: ${pkg.pending.left.slice(0, 5).join(', ')}${pkg.pending.left.length > 5 ? ` and ${pkg.pending.left.length - 5} more` : ''} (secrets and Beluga’s own files don’t travel).` : '';
       const channel = `${WS}${ws.id}`;
       const at = (this.deps.now ?? Date.now)();
       m.saveHistory(ws.id, [
-        ...pkg.history.map((l) => ({ ...l, channel }) as LogItem),
-        { id: `continued-${at}`, type: 'system', channel, text: `Continued here from ${from} ${pkg.pending ? `with its pending changes, on ${pkg.ws.branch}` : `on ${pkg.ws.branch}`}${carried ? `, with ${carried}` : ''}. Its agent here starts fresh: your next message takes this conversation along.${left}`, ts: at, level: 'info' } as LogItem,
+        ...landed.history.map((l) => ({ ...l, channel }) as LogItem),
+        { id: `continued-${at}`, type: 'system', channel, text: `Continued here from ${from} ${pkg.pending ? `with its pending changes, on ${pkg.ws.branch}` : `on ${pkg.ws.branch}`}${carried ? `, with ${carried}` : ''}. ${GOES_ON[landed.resumes ? 'resumes' : 'replays']}${this.leftWords(pkg, from)}${stayed}${kept.length ? ` Your own ${pkg.ws.branch} had other work here: it is kept as ${kept.join(', ')}.` : ''}`, ts: at, level: 'info' } as LogItem,
       ]);
+      this.adoptThreads(pkg, ws, threads);
       await this.deps.controller.refresh();
       return ws.id;
     } catch (err) {
@@ -273,39 +530,57 @@ export class WorktreeMover {
   }
 
   /** A chat with no worktree, here as a chat of its own (no project): its conversation and scratch folder. → its id. */
-  private async landChat(pkg: WorktreePackage, from: string): Promise<string> {
+  private async landChat(pkg: WorktreePackage, from: string, threads: Readonly<Record<string, string>>): Promise<string> {
     const m = this.deps.controller.manager;
     const asker = currentAsker();
     const chat = await m.createChat(CHATS_PROJECT, pkg.ws.name, undefined, asker ? { askedBy: asker } : {});
+    let landed: ReturnType<WorktreeMover['landWhole']>;
     try {
       m.markContinuedFrom(chat.id, from, `your agent on ${from}`);
       if (pkg.ws.agent) m.setAgent(chat.id, pkg.ws.agent as AgentRef);
       if (pkg.ws.model) m.setModel(chat.id, pkg.ws.model);
+      if (pkg.ws.effort !== undefined) m.setEffort(chat.id, pkg.ws.effort);
+      if (pkg.ws.named) m.rename(chat.id, pkg.ws.name);
       if (pkg.scratch?.length) landScratch(chat.path, pkg.scratch);
+      landed = this.landWhole(pkg, chat, threads);
     } catch (err) {
       await this.deps.controller.archive(chat.id, true, { quiet: true }).catch(() => undefined);
       throw err;
     }
-    const left = pkg.scratchLeft ? ` ${pkg.scratchLeft} scratch file${pkg.scratchLeft === 1 ? '' : 's'} too big to bring stay in its archive on ${from}.` : '';
     const channel = `${WS}${chat.id}`;
     const at = (this.deps.now ?? Date.now)();
     m.saveHistory(chat.id, [
-      ...pkg.history.map((l) => ({ ...l, channel }) as LogItem),
-      { id: `continued-${at}`, type: 'system', channel, text: `Continued here from ${from}${pkg.scratch?.length ? ', with its scratch folder' : ''}. Its agent here starts fresh: your next message takes this conversation along.${left}`, ts: at, level: 'info' } as LogItem,
+      ...landed.history.map((l) => ({ ...l, channel }) as LogItem),
+      { id: `continued-${at}`, type: 'system', channel, text: `Continued here from ${from}${pkg.scratch?.length ? ', with its scratch folder' : ''}. ${GOES_ON[landed.resumes ? 'resumes' : 'replays']}${this.leftWords(pkg, from)}`, ts: at, level: 'info' } as LogItem,
     ]);
+    this.adoptThreads(pkg, chat, threads);
+    if (pkg.archived) await this.deps.controller.archive(chat.id, true, { quiet: true });
     await this.deps.controller.refresh();
     return chat.id;
   }
 
-  /** The new one is there: this one is archived, saying where it went (its branch stays). A chat's own worktree goes with it. */
+  /**
+   * The new one is there: this one is archived, saying where it went (its branch stays), with what
+   * moved along: a chat's worktrees and the threads under it. One with files that could not go is kept.
+   */
   async done(id: string, to: string): Promise<void> {
-    const ws = this.deps.controller.manager.find(id);
+    const { manager } = this.deps.controller;
+    const ws = manager.find(id);
     if (!ws || ws.archived) return;
-    const tree = ws.kind === 'chat' ? this.deps.controller.manager.primaryOf(ws) : undefined;
-    this.deps.controller.manager.markContinuedOn(id, to);
-    if (tree) this.deps.controller.manager.markContinuedOn(tree.id, to);
+    const all = this.deps.store.getState().projects.flatMap((p) => p.workspaces);
+    const threads = familyIds(all, id).flatMap((x) => manager.find(x) ?? []).filter((w) => w.thread && !w.archived);
+    const treesOf = (w: Workspace): Workspace[] => (w.kind === 'chat' && w.worktrees?.length ? manager.liveWorktreesOf(w) : []);
+    const trees = [ws, ...threads].flatMap(treesOf);
+    for (const w of [ws, ...threads, ...trees]) {
+      manager.markContinuedOn(w.id, to);
+      const stays = this.stayed.get(w.id);
+      this.stayed.delete(w.id);
+      if (!stays) continue;
+      // Its files are in the conversation's folder and in its first worktree's: both stay.
+      for (const x of [w, ...treesOf(w).slice(0, 1)]) manager.markKept(x.id, leftWhy(stays));
+    }
     await this.deps.controller.archive(id, false, { quiet: true });
-    if (tree && !this.deps.controller.manager.find(tree.id)?.archived) await this.deps.controller.archive(tree.id, false, { quiet: true });
+    for (const w of [...threads, ...trees]) if (!manager.find(w.id)?.archived) await this.deps.controller.archive(w.id, false, { quiet: true });
   }
 
   /** A worktree landed here whose move didn't finish: archived again (its branch stays). */
@@ -327,22 +602,30 @@ export class WorktreeMover {
     const channel = `${WS}${id}`;
     const saved = this.deps.controller.manager.loadHistory<LogItem>(id);
     const known = new Set(saved.map((l) => l.id));
-    return [...saved, ...this.deps.store.getState().log.filter((l) => l.channel === channel && !known.has(l.id))];
+    const live = this.deps.store.getState().log.filter((l) => l.channel === channel);
+    // The newest of each: a file saved a moment ago can still say an answer is being written.
+    const now = new Map(live.map((l) => [l.id, l]));
+    return [...saved.map((l) => now.get(l.id) ?? l), ...live.filter((l) => !known.has(l.id))];
   }
 
-  private async project(ws: Workspace): Promise<{ readonly name: string; readonly origin?: string }> {
+  private async project(ws: Workspace): Promise<WorktreeCheck['project']> {
     const p = this.deps.store.getState().projects.find((x) => x.workspaces.some((w) => w.id === ws.id));
     const root = p?.root ?? ws.projectRoot;
     // A Plastic project's identity stands where the origin does.
     const origin = ws.plasticTask ? await this.deps.controller.manager.remoteOf(ws.projectId) : (await tryGit(root, ['remote', 'get-url', 'origin']))?.trim();
-    return { name: p?.name ?? 'project', ...(origin ? { origin } : {}) };
+    const came = origin ? undefined : receivedAt(root);
+    // The address is what its sender said and nobody checked: only they get it back, so it never steers another member's work.
+    const by = currentAsker();
+    const address = origin || (by?.kind === 'member' && by.id === came?.by ? came.origin : undefined);
+    return { name: p?.name ?? 'project', ...(address ? { origin: address } : {}), ...(came ? { sent: came.project } : {}) };
   }
 }
 
 const movers = new WeakMap<WorkspaceController, WorktreeMover>();
 /** The daemon's worktree mover (one per controller: it keeps packages between pieces). */
-export function worktreeMover(store: Store, controller: WorkspaceController): WorktreeMover {
+export function worktreeMover(store: Store, controller: WorkspaceController, places?: MoverPlaces): WorktreeMover {
   let m = movers.get(controller);
   if (!m) movers.set(controller, (m = new WorktreeMover({ store, controller })));
+  if (places) m.places = places;
   return m;
 }

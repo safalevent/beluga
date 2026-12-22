@@ -155,3 +155,6 @@ export async function holdToRun(page: Page, button: Locator): Promise<void> {
   await page.waitForTimeout(900);
   await page.mouse.up();
 }
+
+/** The computer an open page runs on, by its title. Not the sidebar rows' chip, whose tooltip starts with the same words. */
+export const machineTag = (page: Page, name: string) => page.locator(`[data-link][title^="Runs on ${name}"]`);

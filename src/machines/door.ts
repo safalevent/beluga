@@ -1,7 +1,12 @@
 import type { WebSocket } from 'ws';
 import { COMPUTER_CAPS, type ClientFrame, type DaemonFrame, IPC_VERSION, encodeFrame, parseClientFrame, parseDaemonFrame, webUrl } from '../ipc/protocol.js';
+import { dialWhy } from '../companion/dial.js';
 import type { MessageSocket } from '../net/transport.js';
+import type { BringProject } from '../shared/bring.js';
+import type { EnvOffer } from '../shared/env-send.js';
+import type { PlaceMention } from '../shared/place-mentions.js';
 import type { TextRange } from '../shared/text-range.js';
+import { mayHaveRun, safeToRepeat } from '../ipc/repeat-safe.js';
 import type { StateCache } from './cache.js';
 import { FRESH_MS, type FileCache, type RangeAsk, rangeAsk } from './files.js';
 import type { Machines } from './machines.js';
@@ -16,7 +21,8 @@ import { type MachineOutbox, WAITS } from './outbox.js';
  *
  * When the link drops, the screen stays open: the door dials again with backoff, says hello again,
  * hands the screen the fresh state as a snapshot and re-attaches its terminals and attention, so it
- * catches up by itself. Calls made while it's down are answered at once with why, except a message
+ * catches up by itself. A call the drop cut off goes again once it's back when it only reads, else it
+ * says it may have run (BLG-1724). Calls made while it's down are answered at once with why, except a message
  * (outbox.ts WAITS, BLG-1333): it waits in the outbox and sends itself, in order, at the next welcome. A computer that
  * forgot this app, or speaks another protocol, closes the screen with its reason.
  *
@@ -40,6 +46,8 @@ const MAKES_WORKTREE = new Set(['workspaces.startWorktree', 'workspaces.newWorkt
 /** The app daemon's own calls on a link carry this id prefix; their answers never reach the screen. */
 const OWN_CALL = 'door:';
 const OWN_CALL_MS = 30_000;
+/** How long a read cut off by a drop waits for the link to come back. */
+const AGAIN_MS = 30_000;
 
 export interface DoorOptions {
   /** Waits between tries after the link drops (tests make them short). */
@@ -47,6 +55,11 @@ export interface DoorOptions {
   readonly log?: (line: string) => void;
   /** A screen made a worktree on computer `machineId` (BLG-800). */
   readonly onWorktree?: (machineId: string, workspaceId: string) => void;
+  /**
+   * A factory asks for a worktree's .env files before it starts the agent there: what's missing, and
+   * with `wait` how the ask went. Names only; the daemon here decides, never the screen.
+   */
+  readonly offerEnv?: (machineId: string, workspaceId: string, wait: boolean) => Promise<EnvOffer>;
   /** The computers' files your screens read, kept on this Mac (files.ts, BLG-791). */
   readonly files?: FileCache;
   /** Each computer's last state, so a screen draws at once and catches up (cache.ts, BLG-792). */
@@ -54,6 +67,41 @@ export interface DoorOptions {
   /** Messages that wait for a computer that's offline (BLG-1333). */
   readonly outbox?: MachineOutbox;
   readonly now?: () => number;
+  /** The projects here that a message to a factory @mentions (bring-mentioned.ts); undefined: none. */
+  readonly mentioned?: (text: string) => Promise<BringProject[]> | undefined;
+  /** You wrote in a chat on a factory from this computer, or stopped its agent (factory-asks.ts: what its agent may ask here). */
+  /** `made`: the chat's id is the factory's answer to words that start one. */
+  readonly onSaid?: (factory: string, chat: string, words: string, made?: boolean) => void;
+  /** No chat: every agent there. */
+  readonly onStopped?: (factory: string, chat?: string) => void;
+  /** A message with these offers of projects went to factory `machineId` (bring-courier.ts). */
+  readonly offered?: (machineId: string, offers: readonly string[]) => void;
+  /** The places a message to computer `machineId` @mentions, as they are known here (mentioned-places.ts). */
+  readonly places?: (text: string, machineId: string) => PlaceMention[];
+}
+
+/** The calls that send words to an agent → where the words and the options are in their arguments. */
+const SAYS: Readonly<Record<string, readonly [words: number, options: number]>> = { 'session.submit': [0, 1], 'workspaces.startChat': [1, 3], 'workspaces.startWorktree': [1, 2] };
+
+/** The chat a call that started one made there: its answer is the id, or the chat. */
+const madeChat = (value: unknown): string | undefined => {
+  const id = typeof value === 'object' && value !== null ? (value as { id?: unknown }).id : value;
+  return typeof id === 'string' && id ? `ws:${id}` : undefined;
+};
+
+/** The offers of projects a call carries. */
+function offersIn(method: string, args: readonly unknown[]): string[] {
+  const at = SAYS[method];
+  const bring = at && (args[at[1]] as { readonly bring?: unknown } | null | undefined)?.bring;
+  return Array.isArray(bring) ? bring.flatMap((p: { readonly offer?: { readonly id?: unknown } } | null) => (typeof p?.offer?.id === 'string' ? [p.offer.id] : [])) : [];
+}
+
+/** The same call, with the projects its words need there and the places they mention. */
+function withExtras(frame: CallFrame, extras: { readonly bring?: readonly BringProject[]; readonly places?: readonly PlaceMention[] }): CallFrame {
+  const at = SAYS[frame.method]![1];
+  const args = Array.from({ length: Math.max(frame.args.length, at + 1) }, (_, i) => frame.args[i] ?? null);
+  args[at] = { ...(args[at] as object | null), ...extras };
+  return { ...frame, args };
 }
 
 export class MachineDoor {
@@ -148,15 +196,24 @@ class MachineScreen {
   /** Terminals the screen shows → whether it asked for flow control (BLG-963), to attach again the same way. */
   private readonly terms = new Map<string, boolean>();
   private attention?: string;
-  /** Calls sent and not yet answered (failed at once when the link drops), with their method. */
-  private readonly inflight = new Map<string, string>();
+  /** Calls sent and not yet answered. */
+  private readonly inflight = new Map<string, CallFrame>();
+  /** Reads a drop cut off, sent again at the next welcome, or failed when none comes in time. */
+  private again: CallFrame[] = [];
+  /** The same, of this app's own calls: their ids (each keeps its own time limit). */
+  private readonly againOwn = new Set<string>();
+  private againTimer?: NodeJS.Timeout;
   /** files.readRange calls sent, by id: what to keep their answer as. */
   private readonly ranges = new Map<string, RangeAsk>();
   /** The screen's ping ids sent on this link, oldest first (BLG-1467): one link loses no frames, so its pongs come in order, id or not. */
   private readonly pings: string[] = [];
   /** This app's own calls (call()), by id. */
-  private readonly own = new Map<string, { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }>();
+  private readonly own = new Map<string, { frame: CallFrame; resolve: (v: unknown) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }>();
   private ownSeq = 0;
+  /** A message waiting to be sent with its projects: every call after it (a Stop too) goes after it, in order. */
+  private saying?: Promise<void>;
+  /** Words sent to a factory that start a chat there, by call id: whose chat they are is known from the answer. */
+  private readonly starting = new Map<string, string>();
 
   constructor(
     private readonly machines: Machines,
@@ -185,6 +242,10 @@ class MachineScreen {
     this.toScreen(encodeFrame({ t: 'welcome', clientId: `kept:${this.machineId}`, version: kept.version, ipc: IPC_VERSION, snapshot: kept.snapshot, seq: kept.seq, clients: 1 }));
   }
 
+  private get factory(): boolean {
+    return this.machines.book.get(this.machineId)?.kind === 'factory';
+  }
+
   private get name(): string {
     return this.machines.book.get(this.machineId)?.name ?? 'That computer';
   }
@@ -199,11 +260,11 @@ class MachineScreen {
         this.link = socket;
         socket.on('message', (text) => this.fromComputer(text));
         socket.once('close', (code) => this.dropped(socket, code));
-        const hello: ClientFrame = { ...this.hello, token: LINK_TOKEN, caps: this.hello.caps.filter((c) => COMPUTER_CAPS.includes(c)) };
+        const hello: ClientFrame = { ...this.hello, token: LINK_TOKEN, caps: [...this.hello.caps.filter((c) => COMPUTER_CAPS.includes(c)), ...(this.factory && this.opts.offerEnv ? (['offerEnv'] as const) : [])] };
         socket.send(encodeFrame(hello));
       },
       (err: unknown) => {
-        this.opts.log?.(`machines: couldn't reach ${this.name}: ${err instanceof Error ? err.message : String(err)}`);
+        this.opts.log?.(`machines: couldn't reach ${this.name}: ${err instanceof Error ? err.message : String(err)}${dialWhy(err)}`);
         this.retry();
       },
     );
@@ -220,6 +281,7 @@ class MachineScreen {
     else if (frame.t === 'action') this.opts.states?.apply(this.machineId, frame.seq, frame.action);
     if (frame.t === 'welcome') {
       this.attempt = 0;
+      this.sendAgain();
       // What waited for it goes now, in order (BLG-1333).
       queueMicrotask(() => this.sendWaiting());
       if (!this.welcomed) {
@@ -237,6 +299,7 @@ class MachineScreen {
       return;
     }
     if (frame.t === 'result') {
+      this.noteMade(frame.id, frame.ok ? frame.value : undefined);
       const own = this.own.get(frame.id);
       if (own) {
         this.own.delete(frame.id);
@@ -245,19 +308,35 @@ class MachineScreen {
         else own.reject(new Error(frame.error ?? 'It failed'));
         return;
       }
-      const method = this.inflight.get(frame.id);
+      const method = this.inflight.get(frame.id)?.method;
       this.inflight.delete(frame.id);
       const range = this.ranges.get(frame.id);
       this.ranges.delete(frame.id);
       if (range && frame.ok && frame.value) this.opts.files?.put(this.machineId, range, frame.value as TextRange);
-      if (frame.ok && method && MAKES_WORKTREE.has(method) && typeof frame.value === 'string') this.opts.onWorktree?.(this.machineId, frame.value);
+      if (frame.ok && method && MAKES_WORKTREE.has(method) && typeof frame.value === 'string' && !this.factory) this.opts.onWorktree?.(this.machineId, frame.value);
     }
+    if (frame.t === 'cap_call' && frame.cap === 'offerEnv' && this.factory && this.opts.offerEnv) return void this.answerEnv(frame.id, frame.args, this.opts.offerEnv);
     if (frame.t === 'cap_call' && !(COMPUTER_CAPS.includes(frame.cap) && (frame.cap !== 'openExternal' || webUrl(frame.args[0])))) {
       const error = frame.cap === 'openExternal' ? 'Your app opens only web pages (http or https) for a computer' : `Your app doesn’t ${frame.cap} for a computer`;
       this.link?.send(encodeFrame({ t: 'cap_result', id: frame.id, ok: false, error }));
       return;
     }
     this.toScreen(text);
+  }
+
+  private async answerEnv(id: string, args: readonly unknown[], offer: NonNullable<DoorOptions['offerEnv']>): Promise<void> {
+    const link = this.link;
+    const [workspaceId, wait] = args;
+    const answer = async (): Promise<ClientFrame> => {
+      try {
+        if (typeof workspaceId !== 'string' || !workspaceId || workspaceId.length > 200) throw new Error('Not a worktree');
+        return { t: 'cap_result', id, ok: true, value: await offer(this.machineId, workspaceId, wait === true) };
+      } catch (err) {
+        return { t: 'cap_result', id, ok: false, error: (err instanceof Error ? err.message : String(err)).slice(0, 500) };
+      }
+    };
+    const frame = await answer();
+    if (link?.isOpen) link.send(encodeFrame(frame));
   }
 
   private fromScreen(text: string): void {
@@ -267,7 +346,25 @@ class MachineScreen {
       void this.readRange(frame, text, this.opts.files);
       return;
     }
+    if (frame.t === 'call') this.noteStop(frame.method, frame.args);
+    if (frame.t === 'call' && this.say(frame, text)) return;
     this.pass(frame, text);
+  }
+
+  /** Words for an agent there that tag a project here (to a factory: sent with its address, so it can get it) or a place. False: as usual. */
+  private say(frame: CallFrame, text: string): boolean {
+    const at = SAYS[frame.method];
+    const words = at && frame.args[at[0]];
+    const found = this.factory && typeof words === 'string' ? this.opts.mentioned?.(words) : undefined;
+    const places = typeof words === 'string' ? (this.opts.places?.(words, this.machineId) ?? []) : [];
+    if (!found && !places.length && !this.saying) return false;
+    const turn: Promise<void> = Promise.all([found?.catch(() => []), this.saying]).then(([bring]) => {
+      if (this.saying === turn) this.saying = undefined;
+      const next = bring?.length || places.length ? withExtras(frame, { ...(bring?.length ? { bring } : {}), ...(places.length ? { places } : {}) }) : frame;
+      this.pass(next, next === frame ? text : encodeFrame(next));
+    });
+    this.saying = turn;
+    return true;
   }
 
   /**
@@ -309,9 +406,52 @@ class MachineScreen {
     if (frame.t === 'call') {
       // A screen's id can't pass for one of this app's own.
       if (frame.id.startsWith(OWN_CALL)) return this.toScreen(encodeFrame({ t: 'result', id: frame.id, ok: false, error: 'That call id is taken' }));
-      this.inflight.set(frame.id, frame.method);
+      this.inflight.set(frame.id, frame);
+      this.noteSaid(frame.id, frame.method, frame.args);
     }
     link.send(text);
+    if (frame.t === 'call') this.offered(frame.method, frame.args);
+  }
+
+  private offered(method: string, args: readonly unknown[]): void {
+    const offers = offersIn(method, args);
+    if (offers.length) this.opts.offered?.(this.machineId, offers);
+  }
+
+  /** What waited tags projects or places: they're looked at again now, as an offer is good for a short time and a place's state changes. */
+  private async asNow(method: string, args: readonly unknown[]): Promise<readonly unknown[]> {
+    const at = SAYS[method];
+    const words = at && args[at[0]];
+    if (typeof words !== 'string') return args;
+    const bring = this.machines.book.get(this.machineId)?.kind === 'factory' ? await this.opts.mentioned?.(words)?.catch(() => []) : undefined;
+    const places = this.opts.places?.(words, this.machineId) ?? [];
+    if (!bring?.length && !places.length) return args;
+    return withExtras({ t: 'call', id: '', method, args: [...args] } as CallFrame, { ...(bring?.length ? { bring } : {}), ...(places.length ? { places } : {}) }).args;
+  }
+
+  /** Your Stop on a factory, as you press it: it counts here also while the link is down (BLG-1701). */
+  private noteStop(method: string, args: readonly unknown[]): void {
+    if (this.machines.book.get(this.machineId)?.kind !== 'factory') return;
+    if (method === 'host.stopRun' && typeof args[0] === 'string') this.opts.onStopped?.(this.machineId, args[0]);
+    if (method === 'session.stopAgent') this.opts.onStopped?.(this.machineId);
+  }
+
+  /** What you say to a factory's agents from here, as it leaves (BLG-1701). */
+  private noteSaid(id: string, method: string, args: readonly unknown[]): void {
+    if (this.machines.book.get(this.machineId)?.kind !== 'factory') return;
+    const at = SAYS[method];
+    const words = at && args[at[0]];
+    if (typeof words !== 'string') return;
+    if (method !== 'session.submit') return void this.starting.set(id, words);
+    const chat = (args[at![1]] as { channel?: unknown } | null | undefined)?.channel;
+    if (typeof chat === 'string') this.opts.onSaid?.(this.machineId, chat, words);
+  }
+
+  private noteMade(id: string, value: unknown): void {
+    const words = this.starting.get(id);
+    this.starting.delete(id);
+    const chat = words === undefined ? undefined : madeChat(value);
+    if (chat) this.opts.onSaid?.(this.machineId, chat, words!, true);
   }
 
   /** A message while the computer is offline (BLG-1333): it waits, and the screen hears it does. */
@@ -332,7 +472,10 @@ class MachineScreen {
       .flush(this.machineId, async (method, args) => {
         if (!this.live) return 'unreachable';
         try {
-          await this.call(method, args);
+          const now = await this.asNow(method, args);
+          const answer = this.call(method, now);
+          this.offered(method, now);
+          await answer;
           return 'sent';
         } catch {
           return this.live ? 'refused' : 'unreachable';
@@ -357,13 +500,16 @@ class MachineScreen {
         reject(new Error(`${this.name} didn’t answer in time`));
       }, OWN_CALL_MS);
       timer.unref();
-      this.own.set(id, { resolve, reject, timer });
-      link.send(encodeFrame({ t: 'call', id, method, args: [...args] }));
+      const frame: CallFrame = { t: 'call', id, method, args: [...args] };
+      this.own.set(id, { frame, resolve, reject, timer });
+      this.noteSaid(id, method, args);
+      link.send(encodeFrame(frame));
     });
   }
 
-  private failOwn(error: string): void {
+  private failOwn(error: string, which: (own: { readonly frame: CallFrame }) => boolean = () => true): void {
     for (const [id, own] of this.own) {
+      if (!which(own)) continue;
       clearTimeout(own.timer);
       own.reject(new Error(error));
       this.own.delete(id);
@@ -376,12 +522,41 @@ class MachineScreen {
     this.ranges.clear();
     // Pings on the dropped link get no pong: the screen sees them wait, and they can't answer later ones.
     this.pings.length = 0;
-    for (const id of this.inflight.keys()) this.toScreen(encodeFrame({ t: 'result', id, ok: false, error: `The link to ${this.name} dropped before it answered; try again` }));
+    this.starting.clear();
+    const cut = [...this.inflight.values()];
     this.inflight.clear();
-    this.failOwn(`The link to ${this.name} dropped before it answered`);
+    this.failOwn(mayHaveRun(this.name), (own) => !safeToRepeat(own.frame.method));
+    for (const id of this.own.keys()) this.againOwn.add(id);
+    this.again.push(...cut.filter((f) => safeToRepeat(f.method)));
+    for (const f of cut) if (!safeToRepeat(f.method)) this.toScreen(encodeFrame({ t: 'result', id: f.id, ok: false, error: mayHaveRun(this.name) }));
     if (this.closed) return;
+    if (this.again.length && !this.againTimer) {
+      this.againTimer = setTimeout(() => this.dropAgain(), AGAIN_MS);
+      this.againTimer.unref();
+    }
     if (FINAL.has(code)) return this.end(code, code === 4010 ? `${this.name} forgot this app, or this app forgot it` : code === 4004 ? `${this.name} speaks another version of Beluga` : `${this.name} turned this app away`);
     this.retry();
+  }
+
+  /** The reads a drop cut off, on the new link. */
+  private sendAgain(): void {
+    clearTimeout(this.againTimer);
+    this.againTimer = undefined;
+    for (const f of this.again.splice(0)) {
+      this.inflight.set(f.id, f);
+      this.link?.send(encodeFrame(f));
+    }
+    for (const id of this.againOwn) {
+      const own = this.own.get(id);
+      if (own) this.link?.send(encodeFrame(own.frame));
+    }
+    this.againOwn.clear();
+  }
+
+  /** The link didn't come back in time: they did nothing there, so asking again is fine. */
+  private dropAgain(): void {
+    this.againTimer = undefined;
+    for (const f of this.again.splice(0)) this.toScreen(encodeFrame({ t: 'result', id: f.id, ok: false, error: `${this.name} can’t be reached right now; Beluga keeps trying` }));
   }
 
   private retry(): void {
@@ -403,9 +578,16 @@ class MachineScreen {
     if (this.closed) return;
     this.closed = true;
     clearTimeout(this.timer);
+    clearTimeout(this.againTimer);
     this.failOwn(`${this.name} closed`);
-    this.link?.close(1000);
-    this.link = undefined;
+    const link = this.link;
+    const close = (): void => {
+      link?.close(1000);
+      this.link = undefined;
+    };
+    // A message still being put together goes first: the screen closing doesn't lose it.
+    if (this.saying) void this.saying.then(close, close);
+    else close();
     if (code !== undefined && this.ws.readyState === this.ws.OPEN) this.ws.close(code, reason?.slice(0, 120));
     this.gone();
   }

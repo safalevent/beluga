@@ -12,4 +12,7 @@ export const TRIAGE_API = {
   'triage.snooze': { args: z.tuple([channel, z.number().int().positive()]) },
   'triage.wake': { args: z.tuple([channel]) },
   'triage.setAutoSettle': { args: z.tuple([channel, z.boolean()]) },
+  // Mute (BLG-76): its asks leave the card above the box and go quiet everywhere, till unmute. Refused for a conversation with no record (the room, a project's main folder, a sentinel's chat).
+  'triage.mute': { args: z.tuple([channel]) },
+  'triage.unmute': { args: z.tuple([channel]) },
 } as const;

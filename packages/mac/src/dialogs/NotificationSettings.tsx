@@ -55,6 +55,9 @@ export function NotificationSettings() {
         <Row label="See the pop-up" detail="A pretend friend’s request and a pretend decision, in the corner of the screen for a minute. Their buttons do nothing.">
           <Button onClick={previewRequestPopup}>Preview Pop-up</Button>
         </Row>
+        <Row label="Show the card above the message box" detail="What your agent asks in a chat: a question, a plan or an approval. Off: a small chip takes its place, and opens the card when you click it. Mute on a card does this for one chat, and stops its notifications too.">
+          <Switch label="Show the card above the message box" on={n.askCard !== false} onChange={(v) => save({ askCard: v })} />
+        </Row>
         <Row label="Mute chats in Later" detail="A chat you put off with Remind Me Later stays quiet till its time, also when your agent asks you something there: no notification, no pop-up, no phone push. When its time comes it is back in the Inbox, and what it asked is waiting there.">
           <Switch label="Mute chats in Later" on={n.muteLater !== false} onChange={(v) => save({ muteLater: v })} />
         </Row>

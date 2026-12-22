@@ -1,5 +1,6 @@
 import { type RuntimeChoice, runtimeChoices } from '../shared/agent-runtimes.js';
 import type { PromptState } from '../shared/editable-prompts.js';
+import type { AwayThread } from '../shared/threads.js';
 import type { NoticeKind, NoticeTag } from './notify.js';
 import type { ArchivePhase } from '../workspaces/archive.js';
 import type { Settings } from './settings.js';
@@ -219,6 +220,8 @@ export interface WorkState {
   readonly askers: Readonly<Record<string, boolean>>;
   /** The factories this app is a member of, each as it last showed itself to you (BLG-1569). */
   readonly factories: readonly FactoryView[];
+  /** Threads your chats started on other places (BLG-1683): the Threads panel lists them. */
+  readonly awayThreads: readonly AwayThread[];
   readonly models: readonly ModelChoice[];
   /** The agent picker's runtimes (BLG-446): which run on this Mac, and why the others don't. */
   readonly runtimes: readonly RuntimeChoice[];
@@ -267,6 +270,8 @@ export type WorkAction =
   | { type: 'askers'; askers: Readonly<Record<string, boolean>> }
   /** The factories you're in, as each last showed itself (BLG-1569). */
   | { type: 'factories'; factories: readonly FactoryView[] }
+  /** Threads started on other places, as this computer keeps them (BLG-1683). */
+  | { type: 'away_threads'; threads: readonly AwayThread[] }
   /** Mark one notice unread again. */
   | { type: 'notice_unread'; id: number }
   /** Clear one notice, or all of them. */
@@ -308,6 +313,7 @@ export const initialWork: WorkState = {
   inbox: [],
   askers: {},
   factories: [],
+  awayThreads: [],
   models: FALLBACK_MODELS,
   runtimes: runtimeChoices((id) => (id === 'claude' ? {} : undefined)),
   subscriptionState: {},
@@ -347,6 +353,8 @@ export function reduceWork(state: WorkState, action: WorkAction): WorkState {
       return { ...state, askers: action.askers };
     case 'factories':
       return { ...state, factories: action.factories };
+    case 'away_threads':
+      return { ...state, awayThreads: action.threads };
     case 'notice_read':
       return {
         ...state,

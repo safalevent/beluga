@@ -64,7 +64,7 @@ export function DeviceLockSettings() {
     if (offered) void refresh().catch((err: unknown) => setSaid(String(err)));
   }, [offered, refresh]);
 
-  if (!offered) return <Group title="Device Lock">{<Row label="Device Lock" detail="To change it, use Beluga on the device itself." />}</Group>;
+  if (!offered) return <Group title="Device Lock">{<Row label="Device Lock" detail="To change it, use Beluga on the device, or run sudo beluga factory lock in a terminal there." />}</Group>;
   if (!status) return <Group title="Device Lock">{<Row label="Device Lock" detail="Reading the lock…" />}</Group>;
 
   const actions = actionsFor(status, offered);

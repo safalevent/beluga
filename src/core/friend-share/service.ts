@@ -1248,8 +1248,9 @@ export class FriendShares implements FriendSharing {
       if (made && !ctl.manager.list.some((p) => p.workspaces.some((w) => w.branch === made!.branch))) await git(made.root, ['branch', '-D', '--', made.branch]).catch(() => undefined);
       this.forkFailed(m.ws, errorText(err));
     } finally {
-      // Its owner's Mac deletes the shelve of their pending work now: applied here, or it couldn't be.
-      this.courier.send(from, { k: 'fork_taken', share: m.share }, { reliable: true });
+      // Its owner's Beluga deletes the shelve of their pending work now: applied here, or it couldn't be.
+      // Only a Plastic fork has one. An older Beluga never answers this, so a git fork must not wait on it.
+      if ((await this.localProjectOf(rec).catch(() => undefined))?.plastic?.native) this.courier.send(from, { k: 'fork_taken', share: m.share }, { reliable: true });
       this.incoming.delete(m.share);
       await fs.rm(tmp, { recursive: true, force: true });
     }

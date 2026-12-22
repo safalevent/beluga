@@ -285,6 +285,24 @@ describe('driving a computer from the app', () => {
     expect(devices.length).toBeGreaterThan(0);
   }, 120_000);
 
+  it('a read cut off by a drop is asked again once back; a change says it may have run (BLG-1724)', async () => {
+    let ran = 0;
+    let reads = 0;
+    const never = new Promise<never>(() => undefined);
+    const workspaces = { branches: async () => (reads++ === 0 ? never : ['main']), startChat: async () => (ran++, never) };
+    const app = await install('MacBook', { backoffMs: [100, 200] });
+    const mini = await install('mini', { workspaces });
+    const id = await join(app, mini);
+    const screen = await screenOn(app, id);
+    const read = screen.call('workspaces.branches', 'p');
+    const change = screen.call('workspaces.startChat', 'p', 'hi').catch((err: Error) => err.message);
+    await waitFor(() => reads === 1 && ran === 1, 10_000);
+    mini.machines.closeLinks(app.machines.set.self()!.device);
+    expect(await change).toMatch(/may have run there/);
+    expect(await read).toEqual(['main']);
+    expect([reads, ran]).toEqual([2, 1]);
+  }, 120_000);
+
   it('a ping lost to a dropped link never takes the pong of a later one (BLG-1467)', async () => {
     const app = await install('MacBook', { backoffMs: [1_500, 200] });
     const mini = await install('mini');

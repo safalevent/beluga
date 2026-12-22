@@ -435,11 +435,14 @@
   color: var(--text-3);
   transition: color var(--dur-fast);
 }
-.newChatRow:hover,
+.newChatRow:disabled {
+  opacity: 0.5;
+}
+.newChatRow:hover:not(:disabled),
 .newChatRow:focus-visible {
   color: var(--accent);
 }
-.newChatRow:hover .rowIcon,
+.newChatRow:hover:not(:disabled) .rowIcon,
 .newChatRow:focus-visible .rowIcon {
   color: var(--accent);
 }

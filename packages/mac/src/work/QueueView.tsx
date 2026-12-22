@@ -1,7 +1,6 @@
 import { useFactories } from '../factory/join/factories.js';
 import { QueueTab } from '../factory/page/QueueTab.js';
-import { youIn } from '../factory/page/page-model.js';
-import { useApp } from '../lib/beluga.js';
+import { meOn } from '@beluga/shared/factory.js';
 import { Select } from '../dialogs/settings-controls.js';
 import { useActions } from '../lib/actions.js';
 import { WorkFrame } from './WorkNav.js';
@@ -15,8 +14,7 @@ export function QueueView({ factory: id }: { readonly factory?: string | undefin
   const factories = useFactories();
   const actions = useActions();
   const factory = factories.find((f) => f.id === id) ?? factories[0];
-  const self = useApp((st) => st.network.self?.peerId);
-  const you = factory ? youIn(factory, self) : undefined;
+  const you = factory ? meOn(factory) : undefined;
   return (
     <WorkFrame page="queue">
       <div className={p.page} data-factory-queue={factory?.id}>

@@ -4,6 +4,7 @@ import { placeNewWork } from '../../../../src/machines/placement.js';
 import { OTHER_VERSION, statusLine, whyNot } from '../../../../src/machines/words.js';
 import type { NewPick } from '../../../../src/ui/submit.js';
 import type { FactoryView } from '../../../../src/shared/factory.js';
+import { factoryPlaceId } from '../../../../src/shared/places.js';
 import { factoryLine } from '../factory/join/factory-words.js';
 
 // The words themselves are the engine's (the phone's Runs on sheet says the same, BLG-810).
@@ -38,23 +39,8 @@ export interface RunsOnRow {
 /** What Runs on knows of a factory: which computer it is, its name, and its line. */
 export type RunsOnFactory = Pick<FactoryView, 'id' | 'name' | 'kind' | 'members' | 'queue' | 'online' | 'limits'>;
 
-/** The id a factory's computer goes by (its pane dials it): the start of the factory's own key. */
-export const factoryMachineId = (f: Pick<FactoryView, 'id'>): string => f.id.slice(0, 16);
-
-/** A factory you're in as a computer Runs on can name: online as the factory says, nothing else known. */
-export function factoryMachine(f: Pick<FactoryView, 'id' | 'name' | 'online'>): MachineView {
-  return { id: factoryMachineId(f), name: f.name, platform: 'linux', pairedAt: 0, status: f.online ? 'online' : 'offline', skew: 'same' };
-}
-
-/**
- * Your computers and the factories you're in (BLG-1530), for Runs on. machines.list leaves factories
- * out (a member's factory is never one of their computers), so each one not already listed joins
- * here: without this, a member with no computer of their own never sees Runs on, nor the factory in it.
- */
-export function withFactories(machines: readonly MachineView[], factories: readonly Pick<FactoryView, 'id' | 'name' | 'online'>[]): readonly MachineView[] {
-  const extra = factories.filter((f) => !machines.some((m) => f.id.startsWith(m.id))).map(factoryMachine);
-  return extra.length ? [...machines, ...extra] : machines;
-}
+/** The id a factory's computer goes by (its pane dials it): its place id (src/shared/places.ts). */
+export const factoryMachineId = factoryPlaceId;
 
 /** Best Available's line: what it does, and which computer it would pick now and why. */
 export function bestLine(machines: readonly MachineView[], hereName: string, runtime = 'claude', factories: readonly RunsOnFactory[] = []): string {
@@ -171,6 +157,6 @@ export type ChatStart = NewPick & { readonly plan?: boolean };
  * picked: the same call as before, which a computer on an older Beluga takes too.
  */
 export function chatStartArgs(space: string, text: string, pick: ChatStart = {}): [string, string] | [string, string, null, ChatStart] {
-  const opts: ChatStart = { ...(pick.agent ? { agent: pick.agent } : {}), ...(pick.model ? { model: pick.model } : {}), ...(pick.effort ? { effort: pick.effort } : {}), ...(pick.plan ? { plan: true } : {}), ...(pick.tasks ? { tasks: true } : {}), ...(pick.runsWith ? { runsWith: pick.runsWith } : {}) };
+  const opts: ChatStart = { ...(pick.agent ? { agent: pick.agent } : {}), ...(pick.model ? { model: pick.model } : {}), ...(pick.effort ? { effort: pick.effort } : {}), ...(pick.plan ? { plan: true } : {}), ...(pick.tasks ? { tasks: true } : {}), ...(pick.runsWith ? { runsWith: pick.runsWith } : {}), ...(pick.vars?.length ? { vars: pick.vars } : {}) };
   return Object.keys(opts).length ? [space, text, null, opts] : [space, text];
 }

@@ -43,6 +43,12 @@ export function nestingOf(state: NestSource): Nesting {
   return nesting;
 }
 
+/**
+ * The same for another place's list of this state (a computer's or factory's rows in your sidebar):
+ * that place's own categories don't flatten it there.
+ */
+export const nestingElsewhere = (state: NestSource): Nesting => (state.prefs.chatCategories ? work({ ...state, prefs: { ...state.prefs, chatCategories: false } }) : nestingOf(state));
+
 /** Whether a worktree has a row of its own in its project's list: it is under no chat, or a filter hides that chat. */
 export function hasOwnRow(nesting: Nesting, id: string, shows: (channel: string) => boolean = () => true): boolean {
   const chat = nesting.under.get(id);

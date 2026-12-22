@@ -80,6 +80,10 @@ describe('switching agent', () => {
     const fresh = harness({});
     expect(await switchAgent(fresh.deps, 'ws:w1', CODEX)).toBe('switched');
     expect(fresh.started).toEqual([]);
+    // Moved here without its session: the conversation left for its agent goes to the new one.
+    const moved = harness({ carryFrom: 'your agent on build-box' });
+    await switchAgent(moved.deps, 'ws:w1', CODEX, 'quiet');
+    expect(moved.ws().carryFrom).toBe('your agent on build-box');
     // Moved to Codex a moment ago, Codex hasn't run: the session is still Claude's, so going back just resumes it.
     const back = harness({ sessionId: 'claude-session', agent: { runtime: 'codex', label: 'Codex' } });
     expect(await switchAgent(back.deps, 'ws:w1', undefined)).toBe('switched');

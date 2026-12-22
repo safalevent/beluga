@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
@@ -33,7 +34,9 @@ export const MEMBER_SUBSCRIPTIONS_MAX = 2;
 export type SignInOwner = { readonly kind: 'factory' } | { readonly kind: 'member'; readonly peer: string };
 const FACTORY: SignInOwner = { kind: 'factory' };
 
-const Owners = z.record(z.string().regex(/^[a-z]+:sub-[0-9a-f]{8}$/), z.string().regex(/^[A-Za-z0-9_-]{16,128}$/));
+/** A member's peer id as the book keeps it: anything else is never written as a member's. */
+export const MEMBER_PEER = /^[A-Za-z0-9_-]{16,128}$/;
+const Owners = z.record(z.string().regex(/^[a-z]+:sub-[0-9a-f]{8}$/), z.string().regex(MEMBER_PEER));
 /** By stateKey, the member who owns it. */
 export type SignInBook = Readonly<Record<string, PeerId>>;
 
@@ -109,6 +112,52 @@ export function seenByMember(part: SubscriptionsPart, book: SignInBook, peer: st
   return { subscriptions, subscriptionState };
 }
 
+/** Who asks for a sign-in: a member (and whether they're an admin there); `peer` undefined: the factory's own terminal. */
+export interface SignInAsker {
+  readonly peer: string | undefined;
+  readonly admin: boolean;
+}
+
+export const FACTORY_OWN_ADMINS_ONLY = 'Only an admin signs the factory’s own account in or out, from their own app. Sign in to yours instead.';
+export const MINE_FROM_YOUR_APP = 'Sign in to your own agent from your app: on the factory itself, its own sign-in is the main one.';
+
+/** A member's own sign-in: theirs alone, never the factory's main one. Throws otherwise. */
+export function assertMine(book: SignInBook, runtime: string, id: string, peer: string): void {
+  if (id === MAIN_SUBSCRIPTION || !isMine(book, runtime, id, peer)) throw new Error('That sign-in isn’t yours: a member signs in only to their own.');
+}
+
+/** Only an admin's own app writes the factory's own account. Throws otherwise. */
+export function assertFactoryOwnBy(by: SignInAsker): void {
+  if (by.peer === undefined) throw new Error('On the factory itself, sign its own account in with its own command.');
+  if (!by.admin) throw new Error(FACTORY_OWN_ADMINS_ONLY);
+}
+
+const CONFIRM_MS = 2 * 60_000;
+
+/**
+ * The fresh confirm an admin's app gives before the factory's own account is signed in: the first
+ * call answers a confirm, the app asks the admin, and the second call brings it back. One use each,
+ * for the same admin and agent, within two minutes.
+ */
+export class FactoryOwnConfirms {
+  private open: ReadonlyMap<string, { readonly peer: string; readonly agent: string; readonly until: number }> = new Map();
+
+  constructor(private readonly now: () => number = Date.now) {}
+
+  ask(peer: string, agent: string): string {
+    const confirm = randomBytes(16).toString('hex');
+    const fresh = [...this.open].filter(([, c]) => c.until > this.now());
+    this.open = new Map([...fresh, [confirm, { peer, agent, until: this.now() + CONFIRM_MS }]]);
+    return confirm;
+  }
+
+  take(peer: string, agent: string, confirm: string | undefined): boolean {
+    const c = confirm === undefined ? undefined : this.open.get(confirm);
+    if (confirm !== undefined) this.open = new Map([...this.open].filter(([k]) => k !== confirm));
+    return Boolean(c && c.peer === peer && c.agent === agent && c.until > this.now());
+  }
+}
+
 /** The book on disk (`<dir>/sign-ins.json`, only the Linux user may read it): peer ids by stateKey, never a token. */
 export class SignInBookFile {
   private book: SignInBook;
@@ -171,6 +220,8 @@ export class FactorySignIns {
 
   /** A new sign-in of the member's own (its folder made, its sign-in started). Its id. */
   async addFor(peer: string, runtime: string, name: string): Promise<string> {
+    // One the book couldn't read back would turn into the factory's own after a restart.
+    if (!MEMBER_PEER.test(peer)) throw new Error(MINE_FROM_YOUR_APP);
     if (!hasSubscriptions(runtime)) throw new Error('OpenCode has no sign-ins of its own here yet: it runs on the factory’s own setup.');
     if (!mayAddFor(this.book(), this.subs.settings(), runtime, peer)) throw new Error(`You have ${MEMBER_SUBSCRIPTIONS_MAX} sign-ins for this agent on the factory already. Remove one first.`);
     const id = await this.subs.add(runtime, name, FACTORY_SUBSCRIPTIONS_MAX, false);
@@ -187,10 +238,15 @@ export class FactorySignIns {
     this.file.set(withOwner(this.book(), runtime, id, FACTORY));
   }
 
-  /** An admin sets whose one is: a member's, or the factory's own. */
+  /**
+   * An admin gives one of the factory's own to a member. Never the other way (BLG-1646): a member's
+   * sign-in is their personal account, so it never becomes the factory's own; it's removed instead.
+   */
   setOwner(runtime: SubscriptionRuntime, id: string, owner: SignInOwner): void {
     if (!subscriptionsFor(this.subs.settings(), runtime).some((s) => s.id === id)) throw new Error('That subscription isn’t here any more.');
     if (id === MAIN_SUBSCRIPTION && owner.kind === 'member') throw new Error('The factory’s own sign-in stays the factory’s.');
+    const was = ownerOf(this.book(), runtime, id);
+    if (was.kind === 'member' && (owner.kind === 'factory' || owner.peer !== was.peer)) throw new Error('A member’s sign-in is their own account: it never becomes the factory’s or anyone else’s. Remove it instead.');
     this.file.set(withOwner(this.book(), runtime, id, owner));
   }
 }

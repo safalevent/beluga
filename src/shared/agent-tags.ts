@@ -83,7 +83,7 @@ export function roomAgentTags(peers: readonly TagPeer[], selfId: string, mine: r
 }
 
 /** The "@…" being typed at the end of the words, without the @ (undefined: not typing a tag). */
-const typedTag = (text: string): string | undefined => /(?:^|\s)@([\w.:-]*)$/.exec(text)?.[1];
+const typedTag = (text: string): string | undefined => /(?:^|\s)@([\p{L}\p{N}_.:-]*)$/u.exec(text)?.[1];
 
 /**
  * The tags for what's being typed (the phone's chips): "@" lists them all, "@bo" bob's, "@co" your
@@ -93,7 +93,9 @@ export function matchTags<T extends { readonly tag: string }>(text: string, tags
   const typed = typedTag(text);
   if (typed === undefined) return [];
   const want = `@${typed}`.toLowerCase();
-  return tags.filter((t) => t.tag.toLowerCase().startsWith(want) && t.tag.toLowerCase() !== want).slice(0, max);
+  // A place's tag with its kind in front ("@factory:api") is found by its name too.
+  const starts = (tag: string): boolean => tag.startsWith(want) || tag.replace(/^@(?:factory|computer):/, '@').startsWith(want);
+  return tags.filter((t) => starts(t.tag.toLowerCase()) && t.tag.toLowerCase() !== want).slice(0, max);
 }
 
 /** The words with the tag being typed replaced by `tag` (and a space after it). */

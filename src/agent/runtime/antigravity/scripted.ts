@@ -169,6 +169,16 @@ export class ScriptedAgy {
         update(sid, { sessionUpdate: 'usage_update', used, size: 1_048_576 });
         return { stopReason: 'end_turn' };
       }
+      if (/^stay\b/.test(words)) {
+        // A step that comes back, and then it works on until cancelled (a turn Beluga ends itself).
+        const cancelled = new Promise<void>((resolve) => (running = { sessionId: sid, cancel: resolve }));
+        const c = call(`call_${randomUUID().slice(0, 12)}`, 'run_command', 'execute', `echo ${words}`, { CommandLine: `echo ${words}` });
+        update(sid, { sessionUpdate: 'tool_call', ...c, status: 'in_progress' });
+        update(sid, { sessionUpdate: 'tool_call_update', ...c, status: 'completed', rawOutput: { Output: `${words}\n` } });
+        await cancelled;
+        running = undefined;
+        return { stopReason: 'cancelled' };
+      }
       if (/^wait\b/.test(words)) {
         const c = call(`call_${randomUUID().slice(0, 12)}`, 'run_command', 'execute', 'sleep 600', { CommandLine: 'sleep 600' });
         update(sid, { sessionUpdate: 'tool_call', ...c, status: 'in_progress' });

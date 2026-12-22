@@ -227,7 +227,7 @@ export function runCommand(ctx: CommandCtx, id: CommandId): void {
   const state = client.store.getState();
   const st = commandState(state, id);
   if (!st.enabled) {
-    client.store.dispatch({ type: 'toast', text: st.why ?? 'Not available right now', level: 'info' });
+    client.store.dispatch({ type: 'toast', text: st.why ?? 'Not available right now', level: 'warn' });
     return;
   }
   const channel = currentChannel(state);

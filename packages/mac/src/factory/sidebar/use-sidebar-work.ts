@@ -1,13 +1,13 @@
 import { useMemo } from 'react';
 import type { FactoryView } from '@beluga/shared/factory.js';
-import { useApp } from '../../lib/beluga.js';
 import { usePrefs } from '../../lib/prefs.js';
 import { computerTitle } from '../../lib/os-words.js';
 import type { RemoteSource, Tagged } from '../../machines/remote-work.js';
 import { useRemoteSources } from '../../machines/use-remote.js';
 import { useFactories } from '../join/factories.js';
-import { youIn } from '../page/page-model.js';
+import { meOn } from '@beluga/shared/factory.js';
 import { usePlaceFilter } from './place-filter.js';
+import { usePlaces } from '../../machines/places.js';
 import { ownListSources } from './factory-groups.js';
 import { type FactoryMark, HERE, ME, type Named, type PlaceFilter, factoryListItems, factorySource, peopleOf, placeShows } from './sidebar-model.js';
 
@@ -19,6 +19,8 @@ import { type FactoryMark, HERE, ME, type Named, type PlaceFilter, factoryListIt
 export interface SidebarWork {
   /** The sources with only the rows that show: a factory's only with "Show factory work with my own" (BLG-1629). */
   readonly sources: readonly RemoteSource[];
+  /** The same with a factory's chats outside a project always there: one shows under the project it works in. */
+  readonly projectSources: readonly RemoteSource[];
   /** Every factory's source, turned into its rows and unfiltered: the Factories section reads these. */
   readonly factorySources: readonly RemoteSource[];
   /** A factory row's marks, by "computer id/workspace id". */
@@ -37,27 +39,26 @@ export const factoryOn = (factories: readonly Pick<FactoryView, 'id'>[], machine
 export function useSidebarWork(): SidebarWork {
   const raw = useRemoteSources();
   const factories = useFactories();
-  const self = useApp((st) => st.network.self?.peerId);
   const filter = usePlaceFilter();
   const withMine = usePrefs().factoryWorkWithMine;
+  const placeList = usePlaces();
   return useMemo(() => {
     const marks = new Map<string, FactoryMark>();
     const isFactory = (machine: string): boolean => factoryOn(factories, machine) >= 0;
     const turnedAll = raw.map((src) => {
       const factory = factories[factoryOn(factories, src.machine.id)];
-      const turned = factory ? factorySource(src, factory, youIn(factory, self)) : undefined;
+      const turned = factory ? factorySource(src, factory, meOn(factory)) : undefined;
       for (const [id, m] of turned?.marks ?? []) marks.set(`${src.machine.id}/${id}`, m);
       return { src, factory, turned };
     });
     const factorySources = turnedAll.flatMap((x) => (x.turned ? [x.turned.source] : []));
-    const own = new Set(ownListSources(raw, isFactory, withMine));
-    const sources = turnedAll.filter((x) => own.has(x.src)).map(({ src, factory, turned }) => {
-      const source = turned?.source ?? src;
-      const place = factory?.id ?? src.machine.id;
+    const projectSources = turnedAll.map((x) => x.turned?.source ?? x.src).map((source) => {
+      const factory = factories[factoryOn(factories, source.machine.id)];
+      const place = factory?.id ?? source.machine.id;
       if (!source.snapshot) return source;
       const projects = source.snapshot.projects.flatMap((p) => {
         const work = p.workspaces.filter((w) => w.kind !== 'main');
-        const kept = p.workspaces.filter((w) => w.kind === 'main' || placeShows(filter, { place, person: turned?.marks.get(w.id)?.person ?? ME }));
+        const kept = p.workspaces.filter((w) => w.kind === 'main' || placeShows(filter, { place, person: marks.get(`${source.machine.id}/${w.id}`)?.person ?? ME }));
         // A project whose rows all went goes too; one with none to begin with stays as it was.
         if (work.length && kept.every((w) => w.kind === 'main')) return [];
         if (!work.length && !placeShows(filter, { place, person: ME })) return [];
@@ -65,15 +66,13 @@ export function useSidebarWork(): SidebarWork {
       });
       return { ...source, snapshot: { ...source.snapshot, projects } };
     });
-    const places: Named[] = [
-      { id: HERE, label: `This ${computerTitle()}` },
-      ...raw.filter((s) => factoryOn(factories, s.machine.id) < 0).map((s) => ({ id: s.machine.id, label: s.machine.name })),
-      ...(withMine ? factories.map((f) => ({ id: f.id, label: f.name })) : []),
-    ];
+    const sources = ownListSources(projectSources, isFactory, withMine);
+    // The place model (BLG-1637): a factory is picked by its own id, as its rows' marks name it.
+    const places: Named[] = placeList.map((p) => (p.kind === 'here' ? { id: HERE, label: `This ${computerTitle()}` } : { id: p.factoryId ?? p.id, label: p.name }));
     // Off, no factory's rows are in your own lists: no one else to pick either.
-    const people = withMine ? peopleOf(factories, (f) => youIn(f, self)) : peopleOf([], () => undefined);
-    return { sources, factorySources, marks, places, people, factories, filter };
-  }, [raw, factories, self, filter, withMine]);
+    const people = peopleOf(factories, (f) => meOn(f));
+    return { sources, projectSources, factorySources, marks, places, people, factories, filter };
+  }, [raw, factories, filter, withMine, placeList]);
 }
 
 /** Your computers' sources without the factories (Work and Sentinel list a factory's own items instead). */
@@ -90,7 +89,6 @@ export function useComputerSources(): readonly RemoteSource[] {
 export function useFactoryList(kind: 'plan' | 'sentinel'): Array<Tagged<{ readonly id: string; readonly title: string; readonly project?: string; readonly mark: FactoryMark }>> {
   const raw = useRemoteSources();
   const factories = useFactories();
-  const self = useApp((st) => st.network.self?.peerId);
   const filter = usePlaceFilter();
   return useMemo(
     () =>
@@ -98,10 +96,10 @@ export function useFactoryList(kind: 'plan' | 'sentinel'): Array<Tagged<{ readon
         const factory = factories[factoryOn(factories, src.machine.id)];
         if (!factory) return [];
         const offline = !src.live || src.machine.status !== 'online';
-        return factoryListItems(factory, kind, youIn(factory, self))
+        return factoryListItems(factory, kind, meOn(factory))
           .filter((x) => placeShows(filter, x.mark))
           .map((item) => ({ machine: src.machine, item, offline, ...(src.at !== undefined ? { at: src.at } : {}) }));
       }),
-    [raw, factories, self, filter, kind],
+    [raw, factories, filter, kind],
   );
 }

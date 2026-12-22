@@ -132,6 +132,11 @@
   align-items: baseline;
   font-size: 0.94rem;
 }
+.needDetail {
+  font-size: 0.88rem;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
 .needActions {
   display: flex;
   gap: 6px;

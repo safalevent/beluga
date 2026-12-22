@@ -7,9 +7,9 @@ import { sameDeep } from '../../lib/stable.js';
 import { nestingOf } from '../../layout/nesting.js';
 import { Section } from '../../layout/sidebar-parts.js';
 import { WorkspaceWithAgents } from '../../layout/SubAgents.js';
-import type { RemoteWorkspace, Tagged } from '../../machines/remote-work.js';
-import { RemoteWorkRow } from '../../machines/RemoteRows.js';
-import { type FactoryMark, HERE, ME, type Placed, groupRows } from './sidebar-model.js';
+import { type RemoteNode, nestRows, placedRows, rowKey } from '../../machines/remote-nesting.js';
+import { RemoteTree } from '../../machines/RemoteTree.js';
+import { HERE, ME, type Placed, groupRows } from './sidebar-model.js';
 import { useSidebarWork } from './use-sidebar-work.js';
 
 /**
@@ -17,10 +17,10 @@ import { useSidebarWork } from './use-sidebar-work.js';
  * the sidebar's own section headers per place (This Mac, each computer, each factory) or per person.
  */
 
-type GroupRow = Placed & ({ readonly key: string; readonly local: Workspace } | { readonly key: string; readonly remote: Tagged<RemoteWorkspace>; readonly mark?: FactoryMark | undefined });
+type GroupRow = Placed & ({ readonly key: string; readonly local: Workspace } | { readonly key: string; readonly remote: RemoteNode });
 
 export function GroupedWork() {
-  const { sources, marks, places, people, filter } = useSidebarWork();
+  const { sources, projectSources, marks, places, people, filter } = useSidebarWork();
   const local = useApp(
     (st) => {
       const holders = rowHolders(st);
@@ -30,28 +30,22 @@ export function GroupedWork() {
     sameDeep,
   );
   const groups = useMemo(() => {
+    const listed = new Set(placedRows(sources).map(rowKey));
     const rows: GroupRow[] = [
       ...local.map((w) => ({ key: w.id, place: HERE, person: ME, local: w })),
-      ...sources.flatMap((src) =>
-        (src.snapshot?.projects ?? []).flatMap((p) =>
-          p.workspaces
-            .filter((w) => w.kind !== 'main')
-            .map((w) => {
-              const mark = marks.get(`${src.machine.id}/${w.id}`);
-              const remote: Tagged<RemoteWorkspace> = { machine: src.machine, item: w, offline: !src.live || src.machine.status !== 'online', ...(src.at !== undefined ? { at: src.at } : {}) };
-              return { key: `${src.machine.id}/${w.id}`, place: mark?.place ?? src.machine.id, person: mark?.person ?? ME, remote, mark };
-            }),
-        ),
-      ),
+      ...nestRows(placedRows(projectSources), (r) => listed.has(rowKey(r))).map((remote) => {
+        const mark = marks.get(rowKey(remote.row));
+        return { key: rowKey(remote.row), place: mark?.place ?? remote.row.machine.id, person: mark?.person ?? ME, remote };
+      }),
     ];
     return groupRows(rows, filter, { places, people });
-  }, [local, sources, marks, places, people, filter]);
+  }, [local, sources, projectSources, marks, places, people, filter]);
   return (
     <>
       {groups.map((g) => (
         <Section key={g.key} id={`group:${filter.group}:${g.key}`} title={g.label} count={g.rows.length}>
           <div data-group-by={filter.group} data-group-key={g.key}>
-            {g.rows.map((r) => ('local' in r ? <WorkspaceWithAgents key={r.key} ws={r.local} indent={0} /> : <RemoteWorkRow key={r.key} t={r.remote} indent={0} mark={r.mark} />))}
+            {g.rows.map((r) => ('local' in r ? <WorkspaceWithAgents key={r.key} ws={r.local} indent={0} /> : <RemoteTree key={r.key} node={r.remote} indent={0} marks={marks} />))}
           </div>
         </Section>
       ))}

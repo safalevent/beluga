@@ -1,7 +1,7 @@
 import { chatWorktreesOf, findWorkspace, stateOf } from '@beluga/ui/workspace-models.js';
 import { Icon } from '../components/Icon.js';
-import { useActions } from '../lib/actions.js';
-import { useApp } from '../lib/beluga.js';
+import { useApp, useBeluga } from '../lib/beluga.js';
+import { showWorktree } from '../lib/panel.js';
 import { sameDeep } from '../lib/stable.js';
 import { Panel } from './inspector-parts.js';
 import { BranchControl } from './BranchControl.js';
@@ -13,7 +13,7 @@ import s from './Inspector.module.css';
  * branch, where it stands and its next step (the same control as in the chat's header).
  */
 export function WorktreesSection({ id }: { id: string }) {
-  const actions = useActions();
+  const { client } = useBeluga();
   const rows = useApp(
     (st) => {
       const chat = findWorkspace(st.projects, id);
@@ -32,7 +32,7 @@ export function WorktreesSection({ id }: { id: string }) {
         <div key={r.ws.id} className={s.worktreeRow} data-worktree-row={r.ws.id}>
           <div className={s.worktreeHead}>
             <Icon name="branch" size={12} />
-            <button type="button" className={s.worktreeName} title="Show its files" onClick={() => actions.run({ type: 'open_ws', id: r.ws.chat ?? r.ws.id })}>
+            <button type="button" className={s.worktreeName} title="Show its files" onClick={() => showWorktree(client.store.getState(), r.ws.id, 'files')}>
               {r.project} · {(r.ws.branch ?? r.ws.name).split('/').pop()}
             </button>
             {r.primary && rows.length > 1 ? <span className={s.worktreeTag}>Working folder</span> : null}

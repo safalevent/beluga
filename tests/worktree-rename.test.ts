@@ -85,6 +85,19 @@ describe('renaming a worktree (BLG-722)', () => {
     expect(mgr.find(ws.id)).toMatchObject({ name: 'mine', branch: 'beluga/mine' });
   });
 
+  it('renames again while the list still has the branch from before, and two at once in turn', async () => {
+    const ws = await mgr.createWorktree(project().id, 'quick-name');
+    await mgr.renameByUser(ws.id, 'first');
+    // What a scan that read git before the rename leaves behind.
+    const held = mgr as unknown as { projects: typeof mgr.list };
+    held.projects = mgr.list.map((p) => ({ ...p, workspaces: p.workspaces.map((w) => (w.id === ws.id ? { ...w, branch: 'beluga/quick-name' } : w)) }));
+    expect(await mgr.renameByUser(ws.id, 'second')).toEqual({ name: 'second', branch: 'beluga/second' });
+
+    await Promise.all([mgr.renameByUser(ws.id, 'third'), mgr.renameByUser(ws.id, 'fourth')]);
+    expect(mgr.find(ws.id)).toMatchObject({ name: 'fourth', branch: 'beluga/fourth' });
+    expect(headOf(ws.path)).toBe('beluga/fourth');
+  });
+
   it('refuses a name with nothing to make a branch of', async () => {
     const ws = await mgr.createWorktree(project().id, 'quick-name');
     await expect(mgr.renameByUser(ws.id, '!!!')).rejects.toThrow(/letter or a digit/);

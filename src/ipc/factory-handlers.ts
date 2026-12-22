@@ -1,6 +1,9 @@
 import type { Session } from '../core/session.js';
-import { factoriesOf, factoryCall, type FactoryMethod } from '../factory/host.js';
+import { factoriesOf, factoryCall, factoryChanged, type FactoryMethod, hostOwnsUpdate } from '../factory/host.js';
 import type { Args } from './api.js';
+import { fromPhone } from '../core/client-context.js';
+import type { FactoryView } from '../shared/factory.js';
+import { phoneJoined } from '../shared/factory-join.js';
 
 /** What each `factory.*` method does (see factory-api.ts): the host's answer, or that factories aren't ready yet. */
 
@@ -8,12 +11,28 @@ type FactoryHandlers = { readonly [M in FactoryMethod]: (s: Session, ...args: Ar
 
 const via =
   <M extends Exclude<FactoryMethod, 'factory.list'>>(method: M) =>
-  (s: Session, ...args: Args<M>): unknown =>
-    factoryCall(s, method, args);
+  (s: Session, ...args: Args<M>): unknown => {
+    // Whatever it changed (an access, a knock, a member) reaches members' links as the factory's next batch (BLG-1640).
+    const done = (): void => factoryChanged(s);
+    try {
+      const value = factoryCall(s, method, args);
+      if (value instanceof Promise) return value.finally(done);
+      done();
+      return value;
+    } catch (err) {
+      done();
+      throw err;
+    }
+  };
 
 export const FACTORY_HANDLERS = {
   'factory.list': (s) => factoriesOf(s),
-  'factory.join': via('factory.join'),
+  // The phone (BLG-1682) gets only what its Join a Factory shows of the factory it joined.
+  'factory.join': (s, typed) => {
+    const answer = factoryCall(s, 'factory.join', [typed]);
+    if (!fromPhone()) return answer;
+    return Promise.resolve(answer as Promise<{ ok: boolean; factory?: FactoryView; error?: string }>).then((a) => (a.ok && a.factory ? { ok: true, factory: phoneJoined(a.factory) } : a));
+  },
   'factory.leave': via('factory.leave'),
   'factory.invite': via('factory.invite'),
   'factory.requests.approve': via('factory.requests.approve'),
@@ -22,7 +41,16 @@ export const FACTORY_HANDLERS = {
   'factory.members.remove': via('factory.members.remove'),
   'factory.rename': via('factory.rename'),
   'factory.setIcon': via('factory.setIcon'),
-  'factory.update': via('factory.update'),
+  // On this Mac: the server files build:pre made, and sending one; the rest is the factory's (BLG-1651).
+  'factory.update': async (s, fid, step) => {
+    if (hostOwnsUpdate(s)) return factoryCall(s, 'factory.update', [fid, step]);
+    const { sendBuild, sendingTo, serverBuilds } = await import('../factory/update-send.js');
+    const roots = (): string[] => s.store.getState().projects.flatMap((p) => [p.root, ...p.workspaces.map((w) => w.path)]).filter((x): x is string => Boolean(x));
+    if (step?.kind === 'builds') return serverBuilds(roots());
+    if (step?.kind === 'file') return sendBuild(fid, step.path, serverBuilds(roots()), (next) => Promise.resolve(factoryCall(s, 'factory.update', [fid, next])));
+    if (step?.kind === 'status') return sendingTo(fid) ?? factoryCall(s, 'factory.update', [fid, step]);
+    return factoryCall(s, 'factory.update', [fid, step ?? { kind: 'stable' }]);
+  },
   'factory.access.set': via('factory.access.set'),
   'factory.knock': via('factory.knock'),
   'factory.knock.answer': via('factory.knock.answer'),
@@ -58,6 +86,7 @@ export const FACTORY_HANDLERS = {
   'factory.follow': via('factory.follow'),
   'factory.unfollow': via('factory.unfollow'),
   'factory.slack.connect': via('factory.slack.connect'),
+  'factory.startChat': via('factory.startChat'),
   'factory.slack.disconnect': via('factory.slack.disconnect'),
   'factory.slack.take': via('factory.slack.take'),
 } satisfies FactoryHandlers;

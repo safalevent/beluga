@@ -337,6 +337,8 @@ export interface Approval {
   readonly transfer?: TransferAsk;
   /** The buttons' own words, for a yes or no that isn't a permission (Send / No for a Slack summary). No Always is offered. */
   readonly words?: { readonly yes: string; readonly no: string };
+  /** An agent on a factory asks for something of this computer (machines/factory-asks.ts): the factory, and its chat there, whose page shows the card too. */
+  readonly factory?: { readonly id: string; readonly chat: string };
 }
 
 export interface Location {
@@ -1593,6 +1595,7 @@ export function reduceDomain(state: DomainState, action: Action): DomainState {
     case 'notice_add':
     case 'askers':
     case 'factories':
+    case 'away_threads':
     case 'notice_read':
     case 'notice_unread':
     case 'notice_clear':

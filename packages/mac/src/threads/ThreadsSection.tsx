@@ -1,4 +1,5 @@
 import { findWorkspace } from '@beluga/ui/workspace-models.js';
+import { onMachine } from '../machines/pane-model.js';
 import { useMemo } from 'react';
 import { since } from '../claude-code/cc-model.js';
 import { subAgentsUnder } from '../claude-code/subagents-model.js';
@@ -50,6 +51,8 @@ export function ThreadsSection({ id }: { id: string }) {
   const open = (row: ThreadFamilyRow): void => {
     const sub = row.kind === 'agent' ? agents.find((a) => a.agent.id === row.id) : undefined;
     if (sub) openSubAgent(client, actions, sub);
+    // A thread on another place (BLG-1683): its chat there.
+    else if (row.away) actions.run({ type: 'view', view: onMachine(row.away.place, { kind: 'workspace', id: row.away.worktree, tab: 'chat' }) });
     else actions.run({ type: 'open_ws', id: row.id });
   };
   const items: ActionItem[] = [

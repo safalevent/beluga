@@ -7,6 +7,9 @@ import { FactoryQueue } from '../src/factory/queue.js';
 import { FactoryHere } from '../src/factory/service.js';
 import { generateIdentity } from '../src/net/crypto.js';
 import { meshKeys } from '../src/net/mesh/keys.js';
+import { attachFactoryExtension, factoryChanged } from '../src/factory/host.js';
+import { useFactoryNet } from './factory-net.js';
+import { waitFor } from './helpers.js';
 
 /** A factory's People rows: who is linked now, and how much of their work runs and waits. */
 
@@ -46,4 +49,39 @@ describe('members’ presence in the factory’s view', () => {
     q.admit('ws:4');
     expect(q.countsBy()).toEqual({ A: { running: 1, queued: 2 }, B: { running: 1, queued: 0 } });
   });
+});
+
+const net = useFactoryNet();
+
+describe('presence and counts on the factory link (BLG-1641)', () => {
+  it('shows a member who connects online on the other member’s Mac without a refresh, and offline once they go', async () => {
+    const box = await net.install('build-box', { factory: true });
+    const alice = await net.install('Alice');
+    await alice.machines.joinFactory((await box.factory!.invite()).link);
+    const bob = await net.install('Bob');
+    const bobFor = () => alice.store.getState().factories[0]?.members.find((m) => m.peerId === bob.identity.peerId);
+    await bob.machines.joinFactory((await box.factory!.invite()).code);
+    // No ask from Alice: the factory pushes Bob's arrival on her link.
+    await waitFor(() => bobFor()?.online === true, 10_000);
+    await bob.stop();
+    await waitFor(() => bobFor()?.online === false, 10_000);
+  }, 120_000);
+
+  it('sends each member’s running and waiting counts as the factory’s queue has them', async () => {
+    const box = await net.install('build-box', { factory: true });
+    const alice = await net.install('Alice');
+    await alice.machines.joinFactory((await box.factory!.invite()).link);
+    const me = alice.identity.peerId;
+    const q = new FactoryQueue({ name: 'build-box', ownerOf: () => me });
+    q.setLimits({ pinned: 1 });
+    // What factory/runs-here.ts adds to the view, and how it tells the link.
+    attachFactoryExtension(box.session, { handles: () => false, call: () => undefined, view: (v) => ({ ...v, members: v.members.map((m) => ({ ...m, ...(q.countsBy()[m.peerId] ?? { running: 0, queued: 0 }) })) }) });
+    q.onChange(() => factoryChanged(box.session));
+    const mine = () => alice.store.getState().factories[0]?.members.find((m) => m.peerId === me);
+    q.start('ws:1');
+    q.admit('ws:2');
+    q.admit('ws:3');
+    await waitFor(() => mine()?.running === 1 && mine()?.queued === 2, 10_000);
+    expect(mine()).toMatchObject(q.countsBy()[me]!);
+  }, 120_000);
 });

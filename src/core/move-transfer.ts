@@ -10,7 +10,7 @@ import { randomUUID } from 'node:crypto';
 /** A package goes over the link in pieces this big. */
 export const MOVE_CHUNK = 2 * 1024 * 1024;
 /** And at most this big in all. */
-export const MAX_MOVE = 160 * 1024 * 1024;
+export const MAX_MOVE = 400 * 1024 * 1024;
 const KEEP_MS = 15 * 60_000;
 
 export class MoveTransfers {
@@ -34,6 +34,8 @@ export class MoveTransfers {
     const p = this.out.get(token);
     if (!p) throw new Error('That move isn’t ready here any more: move it again');
     if (n === Math.max(1, Math.ceil(p.text.length / MOVE_CHUNK)) - 1) this.out.delete(token);
+    // Still being fetched: a big one over a slow link takes longer than it is kept unasked.
+    else this.out.set(token, { ...p, at: this.now() });
     return p.text.slice(n * MOVE_CHUNK, (n + 1) * MOVE_CHUNK);
   }
 
@@ -43,7 +45,7 @@ export class MoveTransfers {
     const p = this.incoming.get(token) ?? { parts: [], total, at: this.now() };
     if (p.total !== total || n >= total) throw new Error('That piece doesn’t belong to this move');
     p.parts[n] = data;
-    this.incoming.set(token, p);
+    this.incoming.set(token, { ...p, at: this.now() });
   }
 
   /** Every piece is in → the package as it came (parsed; the caller checks it). */

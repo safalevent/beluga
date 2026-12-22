@@ -35,6 +35,12 @@
   align-items: center;
   gap: 10px;
 }
+.filters {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
 .grid {
   max-width: 76rem;
   width: 100%;
@@ -44,7 +50,7 @@
 .headRow,
 .row {
   display: grid;
-  grid-template-columns: 24px minmax(170px, 2.4fr) minmax(104px, 0.9fr) minmax(80px, 0.8fr) 64px 72px 28px;
+  grid-template-columns: 24px minmax(170px, 2.4fr) minmax(104px, 0.9fr) minmax(80px, 0.8fr) 84px 64px 72px 28px;
   align-items: center;
   gap: 0 12px;
   padding: 0 8px;
@@ -200,6 +206,12 @@
 .phase {
   color: var(--claude);
 }
+.needs {
+  color: var(--warn);
+}
+.whose {
+  color: var(--text-2);
+}
 .more {
   display: flex;
   justify-content: flex-end;
@@ -208,6 +220,21 @@
 .row:hover .more,
 .row:focus-within .more {
   opacity: 1;
+}
+.lost {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 76rem;
+  width: 100%;
+  margin: 0 auto;
+  padding: 0 8px 24px;
+  color: var(--text-2);
+}
+.lostList {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  overflow-wrap: anywhere;
 }
 .none {
   padding: 28px 8px;

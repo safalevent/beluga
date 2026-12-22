@@ -525,6 +525,12 @@
   font-size: 0.9em;
   line-height: 1.5;
 }
+/* What a person sent (terminal output, a pasted log): a long block scrolls in its box, so the message stays short. */
+.bubble .codeBlock pre,
+.theirBubble .codeBlock pre {
+  max-height: min(320px, 50vh);
+  overflow-y: auto;
+}
 :global([data-theme='dark']) .shiki :global(.shiki),
 :global([data-theme='dark']) .shiki :global(.shiki span) {
   color: var(--shiki-dark) !important;

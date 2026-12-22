@@ -14,6 +14,10 @@ import type { DeleteLoss, Project, Workspace } from '../../workspaces/types.js';
 import { familyIds } from './family.js';
 import { type Action, type Store, isRunning } from '../store.js';
 import { ThreadDelivery, type ParentPlace } from './delivery.js';
+import type { TaskPlaces } from '../board/task-places.js';
+import { chosenAgent } from '../settings.js';
+import { awayPlace, awayStartedWords, awayStatusLines, startAwayThread } from './away.js';
+import { AwayFollower } from './away-follow.js';
 import { type ThreadLive, type ThreadNode, capSummary, deriveThreadState, isDescendant, isReportable, requestEnd, settleStale, stopOrder, subtree, threadAsks, threadEndOf, threadLimitProblem, threadMessagePrompt, threadTaskPrompt } from './model.js';
 
 /**
@@ -67,6 +71,12 @@ export interface ThreadServiceDeps {
   /** Bring an archived chat back for a message; throws why when it stays archived. */
   readonly restore?: (id: string) => Promise<void>;
   readonly wakeMs?: number;
+  /** Your computers and the factories you're in, for a thread started there (BLG-1667). */
+  readonly places?: TaskPlaces;
+  /** Where threads on other places are kept across restarts (BLG-1683); none: memory only. */
+  readonly awayFile?: string;
+  /** How often a thread on another place is asked how its turn stands. */
+  readonly awayPollMs?: number;
 }
 
 interface Waiter {
@@ -87,7 +97,18 @@ export class ThreadService {
   private readonly offAction: () => void;
   private readonly delivery: ThreadDelivery;
 
+  /** Threads this computer's chats started on other places (BLG-1667, BLG-1683). */
+  readonly away: AwayFollower;
+
   constructor(private readonly deps: ThreadServiceDeps) {
+    this.away = new AwayFollower({
+      store: deps.store,
+      ...(deps.places ? { places: deps.places } : {}),
+      ...(deps.awayFile ? { file: deps.awayFile } : {}),
+      busy: (parent) => this.liveMap().has(parent),
+      wake: deps.wake,
+      ...(deps.awayPollMs !== undefined ? { pollMs: deps.awayPollMs } : {}),
+    });
     this.delivery = new ThreadDelivery({
       selfId: deps.selfId,
       nodes: () => this.nodes(),
@@ -120,7 +141,12 @@ export class ThreadService {
         if (reached()) throw new Error(RUN_STOPPED);
         return this.message(channel, input);
       },
-      stop: (input) => this.stopThreads(channel, input),
+      stop: (input) => {
+        // A thread on another place (BLG-1683): stopped there, if it's this chat's.
+        const away = this.away.find(input.id);
+        if (away) return away.parent === channel ? this.away.stop(away.id, 'agent') : Promise.reject(new Error(`Thread "${input.id}" is not under this chat.`));
+        return this.stopThreads(channel, input);
+      },
       archive: (input) => this.archiveThread(channel, input),
       remove: (input) => this.removeThread(channel, input),
     };
@@ -176,9 +202,12 @@ export class ThreadService {
     }
     this.releaseLimits();
     this.delivery.recover();
+    // Threads on other places go on being followed after a restart (BLG-1683).
+    this.away.start();
   }
 
   stop(): void {
+    this.away.stopTimer();
     this.offAction();
     this.delivery.stop();
     for (const w of [...this.waiters]) w.end();
@@ -198,11 +227,25 @@ export class ThreadService {
     return job;
   }
 
+
   private async startNow(parent: string, input: ThreadStartInput, reached: () => boolean): Promise<string> {
     const from = this.parentOf(parent);
     const plan = this.planFor(parent, input.plan);
     const where = this.resolveWhere(parent, from, input);
-    const agent = input.agent ? this.resolveAgent({ channel: parent, project: where.projectId }, input.agent.runtime, input.agent.model, input.agent.effort) : undefined;
+    // On another computer or a factory (BLG-1667): started there, the way a chat starts there.
+    const there = awayPlace(this.deps.places, input);
+    if (there) {
+      const model = input.model ?? input.agent?.model;
+      const base = input.agent ? { runtime: input.agent.runtime, label: input.agent.runtime } : chosenAgent(this.deps.store.getState().prefs);
+      const agent = input.agent || model ? ({ ...base, ...(model ? { model } : {}) } as AgentRef) : undefined;
+      const title = input.title?.trim() || input.task.replace(/\s+/g, ' ').trim().slice(0, 60);
+      const t = await startAwayThread(this.deps.places!, there, { parent, task: input.task, projectId: where.projectId, title, prompt: threadTaskPrompt(from.title, input.task), ...(agent ? { agent } : {}), readOnly: where.kind === 'read' });
+      this.away.add(t);
+      return awayStartedWords(t);
+    }
+    // `model` alone: your default agent with that model.
+    const asked = input.agent ?? (input.model ? { runtime: chosenAgent(this.deps.store.getState().prefs).runtime } : undefined);
+    const agent = asked ? this.resolveAgent({ channel: parent, project: where.projectId }, asked.runtime, input.model ?? asked.model, asked.effort) : undefined;
     this.checkLimits(from.root, from.depth + 1);
     const requestId = randomUUID();
     // On its way from now: the record that owes it is saved before its first message goes.
@@ -335,6 +378,7 @@ export class ThreadService {
     const live = this.liveMap();
     return JSON.stringify({
       threads: subtree(this.nodes(), caller).map((n) => this.view(n, claimed.has(n.id), live.get(n.channel))),
+      ...(this.away.under(caller).length ? { elsewhere: awayStatusLines(this.away.under(caller)) } : {}),
       agents: this.deps.store.getState().runtimes.filter((r) => r.available).map((r) => ({ runtime: r.id, label: r.label, models: this.modelsOf(r.id, { channel: caller }).filter((m) => !m.why).map((m) => m.value), canSteer: this.deps.canSteer(r.id) })),
       ...(waited ? { waited } : {}),
     });
@@ -506,7 +550,7 @@ export class ThreadService {
     const bare = id.startsWith(WS) ? id.slice(WS.length) : id;
     const nodes = this.nodes();
     const n = nodes.find((x) => x.id === bare);
-    if (!n || !isDescendant(nodes, caller, bare)) throw new Error(`Thread "${id}" is not under this chat. A chat can reach only its own threads. Call thread_status with no id to list them.`);
+    if (!n || !isDescendant(nodes, caller, bare)) throw new Error(`Thread "${id}" is not under this chat. A chat can reach only its own threads. Call thread_status with no id to list them. To archive, restore or delete another chat or worktree of the user, use archive_chat, restore_chat or delete_chat.`);
     return n;
   }
 

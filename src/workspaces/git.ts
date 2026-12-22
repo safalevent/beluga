@@ -5,7 +5,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { dropGitLocalEnv } from '../core/git-env.js';
 import { PROJECT_DIR } from '../shared/scratch-dir.js';
+import { pastHalfMade } from './half-made.js';
 import { limiter } from './limit.js';
+import { countLines } from './line-count.js';
 import { withSshRoutes } from './ssh-routes.js';
 import { type Stashed, stashApply, stashDrop, stashPush } from './sync.js';
 
@@ -94,9 +96,13 @@ const envFor = (cwd: string, env?: Readonly<Record<string, string>>): NodeJS.Pro
 /**
  * Run git in a directory; resolves stdout, rejects with git's own message. `env`: more of git's
  * environment (GIT_INDEX_FILE…). Commands that reach a remote go over SSH where https was found not
- * to work (ssh-routes.ts).
+ * to work (ssh-routes.ts). Run again while another worktree is only half made (half-made.ts).
  */
 export function git(cwd: string, args: readonly string[], timeoutMs = 60_000, env?: Readonly<Record<string, string>>): Promise<string> {
+  return pastHalfMade(args, (a) => gitOnce(cwd, a, timeoutMs, env));
+}
+
+function gitOnce(cwd: string, args: readonly string[], timeoutMs: number, env?: Readonly<Record<string, string>>): Promise<string> {
   return new Promise((resolve, reject) => {
     execFile('git', [...withSshRoutes(args)], { windowsHide: true, cwd, timeout: timeoutMs, maxBuffer: 32 * 1024 * 1024, env: envFor(cwd, env) }, (err, stdout, stderr) => {
       if (err) reject(new GitError((stderr || err.message).trim()));
@@ -705,9 +711,11 @@ export async function review(dir: string, base: string): Promise<Review> {
       const path = p.join('\t').replace(/^.*\{.* => (.*)\}.*$/, '$1');
       return { path, added: Number(a) || 0, removed: Number(r) || 0, state: states.get(path) ?? 'modified' };
     });
-  const untracked = ((await tryGit(dir, ['ls-files', '--others', '--exclude-standard'])) ?? '').split('\n').filter(Boolean);
-  for (const path of untracked) files.push({ path, added: 0, removed: 0, state: 'untracked' });
-  return { base: mergeBase, commits, files };
+  // -z: a name git would quote (non-ASCII, core.quotepath) comes as it is, so its diff can be asked for.
+  const untracked = ((await tryGit(dir, ['ls-files', '--others', '--exclude-standard', '-z'])) ?? '').split('\0').filter(Boolean);
+  const counts = await countLines(dir, untracked);
+  const fresh = untracked.map((path, i): ChangedFile => ({ path, added: counts[i] ?? 0, removed: 0, state: 'untracked' }));
+  return { base: mergeBase, commits, files: [...files, ...fresh] };
 }
 
 /** Unified diff for one file against the merge base (new files shown in full). */
@@ -715,7 +723,20 @@ export async function fileDiff(dir: string, base: string, path: string): Promise
   const mergeBase = (await tryGit(dir, ['merge-base', base, 'HEAD']))?.trim() || base;
   const diff = await git(dir, ['--no-optional-locks', '--literal-pathspecs', 'diff', mergeBase, '--', path]);
   if (diff.trim()) return diff;
-  return (await tryGit(dir, ['--no-optional-locks', '--literal-pathspecs', 'diff', '--no-index', '--', '/dev/null', path])) ?? '';
+  // Only a file git doesn't track is all new: one that is back to what the base has shows no lines.
+  const untracked = await git(dir, ['--literal-pathspecs', 'ls-files', '--others', '--exclude-standard', '-z', '--', path]);
+  return untracked.split('\0').includes(path) && !path.endsWith('/') ? newFileDiff(dir, path) : '';
+}
+
+/** A file git doesn't track, all its lines added. `--no-index` exits with 1 when the two differ, which is the answer here. */
+function newFileDiff(dir: string, path: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    execFile('git', ['--no-optional-locks', 'diff', '--no-index', '--', '/dev/null', path], { windowsHide: true, cwd: dir, timeout: 60_000, maxBuffer: 32 * 1024 * 1024, env: envFor(dir) }, (err, stdout, stderr) => {
+      // git also says 1 when it can't read the file, with nothing on stdout.
+      if (err && (err.code !== 1 || !stdout)) reject(new GitError((stderr || err.message).trim()));
+      else resolve(stdout);
+    });
+  });
 }
 
 /**
