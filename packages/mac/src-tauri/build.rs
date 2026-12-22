@@ -1,5 +1,10 @@
 fn main() {
     println!("cargo:rerun-if-env-changed=BELUGA_CHANNEL");
+    println!("cargo:rerun-if-env-changed=BELUGA_DEV_KEY");
+    println!("cargo:rustc-check-cfg=cfg(beluga_dev)");
+    if std::env::var_os("BELUGA_DEV_KEY").is_some() {
+        println!("cargo:rustc-cfg=beluga_dev");
+    }
     widgets_shim();
     pe_checksum();
     tauri_build::build()

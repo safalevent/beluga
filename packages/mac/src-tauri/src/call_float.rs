@@ -175,7 +175,7 @@ fn ensure<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<bool> {
         return Ok(false);
     }
     let builder = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("call.html".into()))
-        .title("Beluga call")
+        .title(format!("{} call", crate::channel::APP_NAME))
         .inner_size(width_of(app), HEIGHT)
         .resizable(false)
         .minimizable(false)

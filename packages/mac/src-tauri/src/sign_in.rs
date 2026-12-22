@@ -11,7 +11,7 @@ use crate::daemon::beluga_home;
 use crate::updater::BACKGROUND_ARG;
 
 /// The name it's listed under (the Run key's value, the autostart file).
-const NAME: &str = "Beluga";
+const NAME: &str = crate::channel::APP_NAME;
 /// The launchd agent's label, after the app's identifier (the CLI's server agent is `.server`).
 const LAUNCHD_LABEL: &str = "io.github.kayraucklnc.beluga.login";
 
