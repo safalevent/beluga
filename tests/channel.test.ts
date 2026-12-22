@@ -48,10 +48,14 @@ describe('worktrees of the other channel', () => {
     const stable = otherChannelHomes('stable', user);
     expect(inOtherChannel(path.join(user, '.beluga-pre/workspaces/x'), stable)).toBe(true);
     expect(inOtherChannel(path.join(user, '.beluga/workspaces/x'), stable)).toBe(false);
+    expect(inOtherChannel(path.join(user, '.beluga-dev-builds/some-worktree/workspaces/x'), stable)).toBe(true);
     // As git on Windows writes a worktree's path.
     const windows = ['C:\\Users\\k\\.beluga'];
     expect(inOtherChannel('C:/Users/k/.beluga/workspaces/beluga-1/task', windows)).toBe(true);
     expect(inOtherChannel('C:/Users/k/.beluga-pre/workspaces/beluga-1/task', windows)).toBe(false);
+    // Worktrees of a project on another drive.
+    expect(inOtherChannel('E:/.beluga/workspaces/beluga-1/task', windows)).toBe(true);
+    expect(inOtherChannel('E:/.beluga-pre/workspaces/beluga-1/task', windows)).toBe(false);
   });
 });
 

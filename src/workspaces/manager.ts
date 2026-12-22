@@ -1,4 +1,4 @@
-import { inOtherChannel } from '../core/channel.js';
+import { driveWorkspaces, inOtherChannel } from '../core/channel.js';
 import { shortBranch } from '../shared/branch-label.js';
 import { cnbRepoOf } from './cnb.js';
 import { azureRepoOf } from './azure.js';
@@ -1597,7 +1597,7 @@ export class WorkspaceManager {
     // Its real folder's drive: a project moved onto a Dev Drive is still known by its old path (a junction there, BLG-1069).
     const drive = path.win32.parse(path.win32.resolve(physical(root))).root;
     if (!drive || drive.toLowerCase() === path.win32.parse(path.win32.resolve(this.store.workspacesDir)).root.toLowerCase()) return this.store.workspacesDir;
-    const dir = path.win32.join(drive, '.beluga', 'workspaces');
+    const dir = driveWorkspaces(drive);
     try {
       mkdirSync(dir, { recursive: true });
       return dir;
@@ -1612,7 +1612,7 @@ export class WorkspaceManager {
     if (at.startsWith(real(this.store.workspacesDir) + path.sep)) return true;
     if (this.platform !== 'win32') return false;
     const drive = path.win32.parse(at).root;
-    return Boolean(drive) && at.toLowerCase().startsWith(path.win32.join(drive, '.beluga', 'workspaces').toLowerCase() + '\\');
+    return Boolean(drive) && at.toLowerCase().startsWith(driveWorkspaces(drive).toLowerCase() + '\\');
   }
 
   /** A task name no other task of the project shows ("fix-hud", then "fix-hud-2"), as its branch gets (B2-107); `mine`: the task being renamed. */

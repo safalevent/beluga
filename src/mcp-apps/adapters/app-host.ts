@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { type IncomingMessage, type Server, type ServerResponse, createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { belugaChannel } from '../../core/channel.js';
 import { hostName } from '../../daemon/web.js';
 
 /**
@@ -29,8 +30,8 @@ export class McpAppHost {
   private starting?: Promise<number>;
   private readonly pages = new Map<string, Page>();
 
-  /** `wanted`: the port to ask for first (0: any free one). */
-  constructor(private readonly wanted = APP_PORT) {}
+  /** `wanted`: the port to ask for first (0: any free one, as Beluga Pre does: the set one is Beluga's). */
+  constructor(private readonly wanted = belugaChannel() === 'pre' ? 0 : APP_PORT) {}
 
   /** Serve a page with its CSP → its frame URL. */
   async add(html: string, csp: string): Promise<string> {

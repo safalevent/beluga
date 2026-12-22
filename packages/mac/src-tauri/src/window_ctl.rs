@@ -91,7 +91,7 @@ pub fn say_where_it_went<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
         let shown = app
             .notification()
             .builder()
-            .title("Beluga is still running")
+            .title(format!("{} is still running", crate::channel::APP_NAME))
             .body("It's in the system tray, by the clock. Click the whale there to open it again, or right-click it to quit.")
             .show();
         match shown {
