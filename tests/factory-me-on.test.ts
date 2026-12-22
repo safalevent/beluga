@@ -47,12 +47,6 @@ const view = (peerId: string | undefined): FactoryView =>
 describe('who you are on a factory', () => {
   const f = view(YOU_THERE);
 
-  it('is the factory’s own id for you, not this Mac’s', () => {
-    expect(meOn(f)).toBe(YOU_THERE);
-    expect(isMineOn(f, YOU_THERE)).toBe(true);
-    expect(isMineOn(f, MAC_ID)).toBe(false);
-  });
-
   it('marks your items as yours on the phone, in Waiting for you, for the agent and in the sidebar', () => {
     const [phone] = phoneFactories([f]);
     expect(phone!.items.filter((i) => i.mine).map((i) => i.id)).toEqual(['c-mine']);

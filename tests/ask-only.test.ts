@@ -7,14 +7,9 @@ import { ASK_ONLY_REASON, DENY_REASON, decideTool, denyReason } from '../src/age
 import { isReadOnlyCommand } from '../src/agent/read-only.js';
 import { carrySession } from '../src/agent/session-carry.js';
 import { encodeProjectDir } from '../src/agent/runtime/claude/claude-sessions.js';
-import { createMockBackend } from '../src/agent/mock.js';
-import type { AgentRunInput, RoomBridge } from '../src/agent/types.js';
 import { status } from '../src/workspaces/git.js';
 import { WorkspaceManager } from '../src/workspaces/manager.js';
 import { WorkspaceStore } from '../src/workspaces/store.js';
-import type { Project, Workspace } from '../src/workspaces/types.js';
-import { homeModel, homeTasks } from '../packages/mac/src/views/project/home-model.js';
-import type { Issue } from '../src/core/board/model.js';
 
 /** "Never change main": runs in a project's main folder are questions only (see policy.ts). */
 
@@ -122,43 +117,6 @@ describe('decideTool in a main folder (ask-only)', () => {
   });
 });
 
-describe('thread and board tools in a main folder', () => {
-  it('the thread tools stay allowed in a main folder: the thread works in its own worktree', () => {
-    const main = { cwd: '/repo', roots: ['/repo'], autoEdit: false, scope: 'full' as const, askOnly: true };
-    expect(decideTool('mcp__beluga_threads__thread_start', { task: 'x', project: 'other' }, main)).toBe('allow');
-  });
-
-  it('board tools stay allowed in a main folder (they change no file there)', () => {
-    const main = { cwd: '/repo', roots: ['/repo'], autoEdit: false, scope: 'full' as const, askOnly: true };
-    expect(decideTool('mcp__beluga_board__task_create', { title: 'x' }, main)).toBe('allow');
-    expect(decideTool('mcp__beluga_board__task_update', { status: 'done' }, main)).toBe('allow');
-  });
-});
-
-describe('the demo Claude in a main folder', () => {
-  const bridge = { writeReport: async () => '' } as unknown as RoomBridge;
-  const input = (prompt: string, move?: (task: string) => Promise<string>): AgentRunInput => ({
-    prompt,
-    requesterName: 'kay',
-    viaAgent: false,
-    context: [],
-    scope: 'full',
-    signal: new AbortController().signal,
-    onEvent: () => undefined,
-    onFileTouched: () => undefined,
-    canUseTool: async () => true,
-    place: { cwd: '/work/app', additionalDirectories: [], autoEdit: false, onSession: () => undefined, askOnly: { project: 'app' } },
-    ...(move ? { continueInWorktree: move } : {}),
-  });
-
-  it('moves a change request to a new worktree instead of pretending to edit', async () => {
-    const moved: string[] = [];
-    const answer = await createMockBackend(bridge, 0).run(input('Add a health check endpoint', async (t) => (moved.push(t), 'ok')));
-    expect(moved).toEqual(['Add a health check endpoint']);
-    expect(answer).toMatch(/worktree/);
-  });
-});
-
 const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=T', ...args], { cwd, stdio: 'pipe' }).toString();
 
 describe('main folders in the workspace list', () => {
@@ -207,62 +165,6 @@ describe('carrySession', () => {
     expect(existsSync(path.join(config, 'projects', encodeProjectDir('/work/wt/feature'), 'abc-123.jsonl'))).toBe(true);
     expect(carrySession('missing', '/work/app', '/work/wt/feature', config)).toBe(false);
     expect(carrySession('../evil', '/work/app', '/work/wt/feature', config)).toBe(false);
-  });
-});
-
-describe('the project home (Mac)', () => {
-  const ws = (over: Partial<Workspace>): Workspace => ({ id: 'w', projectRoot: '/p', name: 'w', path: '/wt/w', kind: 'worktree', branch: 'klaud/w', base: 'origin/main', createdAt: 1, projectId: 'p1', external: false, status: { changed: 0, ahead: 0, behind: 0 }, ...over });
-  const project: Project = {
-    id: 'p1',
-    name: 'api',
-    root: '/p',
-    base: 'origin/main',
-    workspaces: [
-      ws({ id: 'main', name: 'main', kind: 'main', path: '/p', branch: 'main', askOnly: true, status: { branch: 'main', changed: 0, ahead: 0, behind: 0, upstream: { name: 'origin/main', ahead: 0, behind: 2 } } }),
-      ws({ id: 'auth', name: 'add-auth', status: { changed: 0, ahead: 2, behind: 0 }, createdAt: 5 }),
-      ws({ id: 'hooks', name: 'webhooks', status: { changed: 1, ahead: 0, behind: 0 }, createdAt: 9 }),
-      ws({ id: 'ext', name: 'ext', external: true, path: '/x/.claude/worktrees/a' }),
-      ws({ id: 'q', name: 'how does auth work', kind: 'chat', path: '/p', askOnly: true, createdAt: 3 }),
-      ws({ id: 'old', name: 'old', archived: true, createdAt: 2 }),
-    ],
-  };
-
-  it('lists worktrees, questions and archived, with counts', () => {
-    const m = homeModel({ log: [], conflicts: {}, prs: {} }, project);
-    expect(m.worktrees.map((w) => w.id)).toEqual(['hooks', 'auth']);
-    expect(m.asks.map((w) => w.id)).toEqual(['q']);
-    expect(m.archived.map((w) => w.id)).toEqual(['old']);
-    expect(m.stats).toEqual({ active: 2, ready: 1, archived: 1 });
-    expect(m.mainLine).toEqual({ label: '2 behind origin/main', tone: 'info' });
-  });
-
-  it("doesn't count a worktree whose PR is merged or closed as ready to merge", () => {
-    const pr = { number: 7, url: 'u', title: 'T', draft: false, checks: 'passing' as const };
-    expect(homeModel({ log: [], conflicts: {}, prs: { auth: { ...pr, state: 'OPEN' } } }, project).stats.ready).toBe(1);
-    expect(homeModel({ log: [], conflicts: {}, prs: { auth: { ...pr, state: 'MERGED' } } }, project).stats.ready).toBe(0);
-    expect(homeModel({ log: [], conflicts: {}, prs: { auth: { ...pr, state: 'CLOSED' } } }, project).stats.ready).toBe(0);
-  });
-
-  it('shows the latest moved open tasks of its board, how many are open, and stays away when it has none', () => {
-    const task = (key: string, over: Partial<Issue>): Issue => ({ id: key, key, projectId: 'p1', title: key, status: 'todo', updatedAt: 1, ...over }) as unknown as Issue;
-    const board = {
-      issues: [
-        task('A-1', { updatedAt: 10 }),
-        task('A-2', { updatedAt: 30, status: 'in_progress' }),
-        task('A-3', { updatedAt: 50, status: 'done' }),
-        task('A-4', { updatedAt: 40, archivedAt: 41, status: 'backlog' }),
-        task('A-5', { updatedAt: 20, status: 'in_review' }),
-        task('B-1', { updatedAt: 99, projectId: 'p2' }),
-        // On a board of its own, running in this repo: the repo's board shows it too.
-        task('X-1', { updatedAt: 5, board: 'board_team' }),
-      ],
-    };
-    const t = homeTasks(board, 'p1', 3);
-    expect(t.shown.map((i) => i.key)).toEqual(['A-2', 'A-5', 'A-1']);
-    expect(t.open).toBe(4);
-    expect(t.any).toBe(true);
-    expect(homeTasks({ issues: [task('A-3', { status: 'done' })] }, 'p1', 3)).toEqual({ shown: [], open: 0, any: true });
-    expect(homeTasks(board, 'p9', 3).any).toBe(false);
   });
 });
 

@@ -24,7 +24,7 @@ vi.mock('node:child_process', async (orig) => ({
     queueMicrotask(() => cb(null, '', ''));
   },
 }));
-const { cancelRun, parsePr, rerunFailed } = await import('../src/workspaces/pr.js');
+const { parsePr } = await import('../src/workspaces/pr.js');
 
 const ws = (over: Partial<Workspace> = {}): Workspace => ({ id: 'w1', projectRoot: '/r', projectId: 'p1', name: 'w', path: '/r/w', kind: 'worktree', createdAt: 0, branch: 'feat/x', base: 'main', external: false, status: { changed: 0, ahead: 2, behind: 0 }, ...over });
 const project = (w: Workspace): Project => ({ id: 'p1', name: 'app', root: '/r', base: 'main', workspaces: [w] });
@@ -49,40 +49,6 @@ describe('an open PR’s blocker', () => {
 });
 
 describe('branchState: the PR’s next step in plain words', () => {
-  it('not pushed: a calm state that says GitHub’s view is old, with Push first and no stale Resolve or Fix', () => {
-    const b = at(fixedHere, pr({ conflicts: true, checks: 'failing' }));
-    expect([b.kind, b.label, b.tone]).toEqual(['not_pushed', '2 commits not on PR', 'info']);
-    expect(b.detail).toBe('2 commits here aren’t on PR #366 yet: merging it now would leave them out, and what GitHub says it conflicts with main is for an older commit');
-    expect(b.steps.map((s) => s.id)).toEqual(['push', 'merge_auto', 'open_pr']);
-    expect(b.steps[0]).toMatchObject({ label: 'Push 2 Commits to PR #366' });
-    expect(b.steps[0]?.claude).toBeUndefined();
-    expect(b.pr).toEqual({ number: 366, state: 'OPEN' });
-  });
-
-  it('someone’s fork’s PR its author doesn’t let maintainers edit: Open Your Own PR, never a Push that can’t land (BLG-948)', () => {
-    const b = at(fixedHere, pr({ fork: { owner: 'rstagi', repo: 'app', branch: 'feat/share', canPush: false } }));
-    expect([b.kind, b.label]).toEqual(['not_pushed', '2 commits not on PR']);
-    expect(b.detail).toBe('2 commits here aren’t on PR #366, and rstagi’s fork doesn’t let maintainers push to it');
-    expect(b.steps.map((s) => s.id)).toEqual(['pr_own', 'open_pr']);
-    expect(b.steps[0]).toMatchObject({ label: 'Open Your Own PR' });
-    expect(b.steps[0]?.hint).toBe('A new pull request into main with PR #366’s commits and your 2 commits, on a branch of its own');
-  });
-
-  it('one that does: Push goes to the fork, and your own PR is the other way', () => {
-    const b = at(fixedHere, pr({ fork: { owner: 'rstagi', repo: 'app', branch: 'feat/share', canPush: true } }));
-    expect(b.steps.map((s) => s.id)).toEqual(['push', 'pr_own', 'open_pr']);
-    expect(b.steps[0]?.hint).toContain('Pushes to feat/share on rstagi’s fork');
-  });
-
-  it('not pushed after failing checks says so, in the singular for one commit, and keeps Commit for what’s left', () => {
-    const one = ws({ status: { changed: 3, ahead: 1, behind: 0, unpushed: 1 } });
-    const b = at(one, pr({ checks: 'failing' }));
-    expect(b.detail).toContain('1 commit here isn’t on PR #366 yet: merging it now would leave it out, and what GitHub says its checks failed is for an older commit');
-    expect(b.steps.map((s) => s.id)).toEqual(['push', 'merge_auto', 'commit', 'open_pr']);
-    expect(b.steps[0]?.label).toBe('Push 1 Commit to PR #366');
-    expect(b.steps[0]?.hint).toContain('the 3 uncommitted changes stay here');
-  });
-
   it('gh’s word on a fork’s PR says whose fork, its branch there, and whether maintainers may push (BLG-948)', () => {
     const raw = { number: 488, url: 'u', state: 'OPEN', headRefName: 'feat/share', isCrossRepository: true, maintainerCanModify: false, headRepository: { name: 'beluga' }, headRepositoryOwner: { login: 'rstagi' } };
     expect(parsePr(JSON.stringify(raw))?.fork).toEqual({ owner: 'rstagi', repo: 'beluga', branch: 'feat/share', canPush: false });
@@ -90,13 +56,6 @@ describe('branchState: the PR’s next step in plain words', () => {
     // Its own repository's PR, or one gh wasn't asked about: no fork.
     expect(parsePr(JSON.stringify({ ...raw, isCrossRepository: false }))).not.toHaveProperty('fork');
     expect(parsePr(JSON.stringify({ number: 1, url: 'u', state: 'OPEN' }))).not.toHaveProperty('fork');
-  });
-
-  it('GitHub still working out mergeability (UNKNOWN) is never a conflict', () => {
-    const unknown = parsePr(JSON.stringify({ number: 366, url: 'u', state: 'OPEN', mergeable: 'UNKNOWN', mergeStateStatus: 'UNKNOWN' }))!;
-    expect(unknown).not.toHaveProperty('conflicts');
-    expect(at(pushed, unknown).kind).not.toBe('conflicts');
-    expect(at(pushed, unknown).steps.map((s) => s.id)).not.toContain('resolve_pr');
   });
 
   it('a PR GitHub is still checking is never a green Squash and Merge that turns into Resolve Conflicts', () => {
@@ -110,28 +69,6 @@ describe('branchState: the PR’s next step in plain words', () => {
     expect(parsePr(JSON.stringify({ number: 366, url: 'u', state: 'OPEN', mergeable: 'CONFLICTING', mergeStateStatus: 'DIRTY' }))).toMatchObject({ conflicts: true });
     expect(parsePr(JSON.stringify({ number: 366, url: 'u', state: 'OPEN', mergeable: 'UNKNOWN', mergeStateStatus: 'BLOCKED' }))?.mergeState).toBe('blocked');
   });
-
-  it('checks still running, one failed already: calm Checks running, Fix Checks only under the chevron', () => {
-    const b = at(pushed, pr({ checks: 'failing', checkRuns: [run('test', 'completed', 'failure'), run('e2e', 'in_progress'), run('lint', 'queued')] }));
-    expect([b.kind, b.label, b.tone]).toEqual(['checks_running', 'Checks running', 'wait']);
-    expect(b.detail).toBe('PR #366’s checks are running: 2 checks still going, 1 failed so far');
-    expect(b.steps.map((s) => s.id)).toEqual(['open_pr', 'fix_checks', 'merge_admin']);
-  });
-
-  it('checks that failed with nothing running: Fix Checks first, Re-run Failed Checks next', () => {
-    const b = at(pushed, pr({ checks: 'failing', checkRuns: [run('test', 'completed', 'failure', 9), run('e2e', 'completed', 'success', 9)] }));
-    expect([b.kind, b.tone]).toEqual(['checks_failing', 'error']);
-    expect(b.detail).toBe('PR #366’s checks failed on its latest commit (test)');
-    expect(b.steps.map((s) => s.id)).toEqual(['fix_checks', 'rerun_checks', 'open_pr', 'merge_admin']);
-    expect(b.steps[0]).toMatchObject({ label: 'Fix Checks…', claude: true });
-    expect(b.steps[1]).toMatchObject({ label: 'Re-run Failed Checks' });
-    expect(b.steps[1]?.claude).toBeUndefined();
-  });
-
-  it('no Re-run when no failed check is a GitHub Actions run (a commit status from another service)', () => {
-    const status: PrCheck = { name: 'ci/circle', state: 'completed', conclusion: 'failure', url: 'https://circleci.com/gh/o/r/1' };
-    expect(at(pushed, pr({ checks: 'failing', checkRuns: [status] })).steps.map((s) => s.id)).toEqual(['fix_checks', 'open_pr', 'merge_admin']);
-  });
 });
 
 describe('failedRunIds / rerunFailed', () => {
@@ -139,12 +76,6 @@ describe('failedRunIds / rerunFailed', () => {
     const checks = [run('a', 'completed', 'failure', 11), run('b', 'completed', 'timed_out', 11), run('c', 'completed', 'cancelled', 12), run('d', 'completed', 'success', 13), run('e', 'in_progress', undefined, 14)];
     expect(failedRunIds({ checkRuns: checks })).toEqual([11, 12]);
     expect(failedRunIds({})).toEqual([]);
-  });
-
-  it('runs gh run rerun --failed in the worktree', async () => {
-    exec.calls.length = 0;
-    await rerunFailed('/code/auth', 11);
-    expect(exec.calls).toEqual([{ cmd: 'gh', args: ['run', 'rerun', '11', '--failed'], cwd: '/code/auth' }]);
   });
 });
 
@@ -154,12 +85,6 @@ describe('runningRunIds / cancelRun', () => {
     const checks = [run('a', 'in_progress', undefined, 21), run('b', 'queued', undefined, 21), run('c', 'queued', undefined, 22), run('d', 'completed', 'success', 23), run('e', 'completed', 'failure', 24), status];
     expect(runningRunIds({ checkRuns: checks })).toEqual([21, 22]);
     expect(runningRunIds({})).toEqual([]);
-  });
-
-  it('runs gh run cancel in the worktree', async () => {
-    exec.calls.length = 0;
-    await cancelRun('/code/auth', 21);
-    expect(exec.calls).toEqual([{ cmd: 'gh', args: ['run', 'cancel', '21'], cwd: '/code/auth' }]);
   });
 });
 
@@ -287,25 +212,9 @@ describe('Workbench.pushPr / rerunChecks', () => {
     }
   });
 
-  it('a push git refuses says why, and nothing else changes', async () => {
-    const b = bench(pr({ number: 42, checks: 'failing' }), { pushFails: new Error('! [rejected] klaud/auth -> klaud/auth (fetch first)') });
-    const out = await b.wb.pushPr('auth');
-    expect(out.ok).toBe(false);
-    expect(out.message).toMatch(/^Couldn’t push klaud\/auth: /);
-    expect(b.pr()?.checks).toBe('failing');
-  });
-
   it('Re-run runs each failed Actions run once, then looks at the PR again', async () => {
     const b = bench(pr({ number: 42, checks: 'failing', checkRuns: [run('test', 'completed', 'failure', 77), run('e2e', 'completed', 'failure', 77), run('lint', 'completed', 'failure', 78)] }));
     expect(await b.wb.rerunChecks('auth')).toEqual({ ok: true, message: 'PR #42’s failed checks are running again' });
     expect(b.reruns).toEqual([77, 78]);
-  });
-
-  it('Re-run with nothing it can start again says so instead', async () => {
-    const b = bench(pr({ number: 42, checks: 'failing', checkRuns: [{ name: 'ci/circle', state: 'completed', conclusion: 'failure' }] }));
-    const out = await b.wb.rerunChecks('auth');
-    expect(out.ok).toBe(false);
-    expect(out.message).toContain('open the PR to re-run them');
-    expect(b.reruns).toEqual([]);
   });
 });

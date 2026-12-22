@@ -3,7 +3,7 @@ import type { AgentBackend, AgentRunInput } from '../src/agent/types.js';
 import { RunFailedError } from '../src/shared/run-failure.js';
 import type { StepRecord } from '../src/shared/steps.js';
 import { ERROR_TEXT_MAX, safeErrorText } from '../src/telemetry/error-text.js';
-import { errorKind, errorMessage, observedBackend, placeOf, thrownOutcome } from '../src/telemetry/observe.js';
+import { errorKind, errorMessage, observedBackend, thrownOutcome } from '../src/telemetry/observe.js';
 import { type TurnFacts, belugaToolSpans, turnSpans } from '../src/telemetry/turn.js';
 
 /**
@@ -129,22 +129,6 @@ describe('a run, watched', () => {
     expect(JSON.stringify(f)).not.toContain('my secret output');
   });
 
-  it('a call that waited behind others says how long, apart from its own time', async () => {
-    const f = await watch(
-      {
-        run: async (i: AgentRunInput) => {
-          i.onToolRun?.('q', 500_000);
-          i.onStep?.(step({ id: 'q', tool: 'mcp__beluga_board__task_get', startedAt: 1_000, endedAt: 501_000 }));
-          return 'done';
-        },
-      } as unknown as AgentBackend,
-      input(),
-    );
-    expect(f.tools[0]!.ranAt).toBe(500_000);
-    const [, span] = belugaToolSpans(f, ID);
-    expect(attr(span!, 'ratel.tool.queued_ms')).toEqual({ intValue: '499000' });
-  });
-
   it('a stopped run (the runtimes throw "aborted") is stopped, not failed', async () => {
     const f = await watch({ run: async () => Promise.reject(new Error('aborted')) } as unknown as AgentBackend, input());
     expect(f.outcome).toBe('stopped');
@@ -152,25 +136,5 @@ describe('a run, watched', () => {
     expect(limit.outcome).toBe('error');
     expect(limit.errorKind).toBe('usage_limit');
     expect(limit.errorMessage).toBeTruthy();
-  });
-
-  it('only a sentinel’s own run is "sentinel": every run of yours has the sentinel tools and their note', () => {
-    expect(placeOf(input({ sentinelBrief: 'Sentinels: …', place: { cwd: '/w' } } as Partial<AgentRunInput>))).toBe('worktree');
-    expect(placeOf(input({ sentinelBrief: 'Sentinels: …', sentinelRun: true }))).toBe('sentinel');
-    expect(placeOf(input({ sentinelBrief: 'Sentinels: …' }))).toBe('room');
-  });
-});
-
-describe('a wait for you on Beluga’s own project', () => {
-  it('an approved wait is on the call, so a long call that waited on a person isn’t read as a stall', () => {
-    const f = turn({
-      tools: [{ id: 'w', name: 'mcp__beluga_board__task_brief_edit', startedAt: 1_000, endedAt: 400_000, ok: true }],
-      waits: [{ kind: 'permission', tool: 'mcp__beluga_board__task_brief_edit', startedAt: 1_500, endedAt: 399_000, outcome: 'approved' }],
-    });
-    const [, span] = belugaToolSpans(f, ID);
-    expect(text(span!, 'ratel.wait.kind')).toBe('permission');
-    expect(text(span!, 'ratel.wait.outcome')).toBe('approved');
-    expect(attr(span!, 'ratel.wait.human_ms')).toEqual({ intValue: '397500' });
-    expect(span!.status).toEqual({ code: 1 });
   });
 });

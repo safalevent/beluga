@@ -214,8 +214,8 @@ const EnvRows = z.array(z.object({ key: z.union([z.literal(''), z.string().regex
 
 const WorkspaceTab = z.enum(['chat', 'files', 'review', 'terminal']);
 const Policy = z.enum(['ask', 'auto', 'deny']);
-/** 'project': always, for this project (a .env approval, and your agent's Chrome in a project). */
-const Answer = z.enum(['yes', 'no', 'always', 'project']);
+/** 'project': always, for this project (a .env approval, and your agent's Chrome in a project). 'message': a factory agent's other commands too, for this message. */
+const Answer = z.enum(['yes', 'no', 'always', 'project', 'message']);
 const LinkOptions = z.object({ scope: id, can: GuestCan, knock: bool, singleUse: bool, expiresInMs: z.number().int().min(0) });
 const GuestPatch = z.object({ addProject: opt(id), room: opt(bool), can: opt(GuestCan) });
 /** A project (by id) or a group (by name) in the sidebar's arrangement. */

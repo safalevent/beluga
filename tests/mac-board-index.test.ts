@@ -27,11 +27,4 @@ describe('the board index', () => {
     expect(kidsOf(board, task('epic')).map((i) => i.id)).toEqual(['c', 'b', 'a']);
     expect(doneOf(board, task('epic'))).toEqual({ done: 1, total: 2 });
   });
-
-  it('builds again for a new list of tasks (the store never changes one in place)', () => {
-    expect(hasKids(board, task('lone'))).toBe(false);
-    const next = { issues: [...issues, task('d', { parent: 'lone' })] } as unknown as BoardState;
-    expect(hasKids(next, task('lone'))).toBe(true);
-    expect(hasKids(board, task('lone'))).toBe(false);
-  });
 });

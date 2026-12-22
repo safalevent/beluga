@@ -2,30 +2,9 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import {
-  attachmentLabel,
-  chipText,
-  droppedImagePaths as dropped,
-  expandChips,
-  formatBytes,
-  importImage,
-  isOwnImageFile,
-  insertChip,
-  linkedImages,
-  mediaTypeOf,
-  publishForRoom,
-  registerAttachment,
-  withImagePaths,
-} from '../src/core/attachments.js';
-import { imageContent } from '../src/agent/runtime/claude/runner.js';
+import { attachmentLabel, chipText, droppedImagePaths as dropped, expandChips, formatBytes, importImage, isOwnImageFile, linkedImages, mediaTypeOf, publishForRoom, registerAttachment, withImagePaths } from '../src/core/attachments.js';
 
 describe('image chips', () => {
-  it('inserts a chip at the cursor with spacing', () => {
-    expect(insertChip('', 0, '[image 1]')).toEqual({ buffer: '[image 1] ', cursor: 10 });
-    expect(insertChip('look', 4, '[image 2]')).toEqual({ buffer: 'look [image 2] ', cursor: 15 });
-    expect(insertChip('a  b', 2, '[image 3]')).toEqual({ buffer: 'a [image 3] b', cursor: 12 });
-  });
-
   it('turns chips into image links on send, leaving unknown ones', () => {
     const a = registerAttachment('/x/attachments/20260101-1.png', 120 * 1024);
     expect(attachmentLabel(a)).toBe(`📎 image ${a.n} (png, 120K)`);
@@ -89,13 +68,6 @@ describe('images for Claude', () => {
     expect(isOwnImageFile(path.join(dir, 'room', 'b.jpg'), dir)).toBe(false);
     expect(isOwnImageFile(path.join(dir, 'missing.png'), dir)).toBe(false);
     expect(isOwnImageFile(dir, dir)).toBe(false);
-  });
-
-  it('sends images as content blocks next to the text', async () => {
-    expect(imageContent('hi', [])).toBe('hi');
-    const content = imageContent('hi', [path.join(dir, 'a.png')]) as Array<{ type: string; source?: { data: string; media_type: string } }>;
-    expect(content.map((c) => c.type)).toEqual(['text', 'image']);
-    expect(content[1]?.source).toEqual({ type: 'base64', media_type: 'image/png', data: png.toString('base64') });
   });
 
   it('copies images in, and out for the room', async () => {

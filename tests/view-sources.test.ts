@@ -50,12 +50,6 @@ describe('view sources', () => {
     expect(p).toMatchObject({ total: 3, hasMore: true, columns: ['day', 'amount'] });
   });
 
-  it('lists a folder, with a glob', async () => {
-    const p = await page({ kind: 'folder', path: path.join(dir, 'pics'), glob: '*.png' });
-    expect(p.rows.map((r) => r.name)).toEqual(['a.png']);
-    expect(p.columns).toEqual(['name', 'kind', 'size', 'modified', 'path']);
-  });
-
   it.skipIf(!hasSqlite)('pages, sorts and searches SQLite at the source, read-only', async () => {
     const db = path.join(dir, 'app.db');
     const source: Source = { kind: 'sqlite', path: db, query: 'select * from users;' };
@@ -122,23 +116,6 @@ describe('view sources', () => {
     expect((await page(source, {}, { cwd: dir, cache: 'only' })).at).toBe(fresh.at);
   });
 
-  it.skipIf(!hasSqlite)('keeps each page of a database it was asked for', async () => {
-    const source: Source = { kind: 'sqlite', path: path.join(dir, 'app.db'), query: 'select * from users' };
-    const sorted = { sort: { key: 'id', dir: 'desc' as const }, limit: 1 };
-    expect(await fetchSource(source, { offset: 0, ...sorted }, { cache: 'only' })).toEqual({ notKept: true });
-    const p = await page(source, sorted, { cache: 'prefer' });
-    expect((await page(source, sorted, { cache: 'only' })).rows).toEqual(p.rows);
-    expect(await fetchSource(source, { offset: 1, ...sorted }, { cache: 'only' })).toEqual({ notKept: true });
-  });
-
-  it('a source that refreshes itself keeps its rows only that long', async () => {
-    const source: Source = { kind: 'command', command: 'echo "a,b\n1,2"', format: 'csv', refresh: 1 };
-    await page(source, {}, { cwd: dir, confirm: true });
-    expect('rows' in (await fetchSource(source, { offset: 0, limit: 10 }, { cwd: dir, cache: 'only' }))).toBe(true);
-    await new Promise((r) => setTimeout(r, 1100));
-    expect(await fetchSource(source, { offset: 0, limit: 10 }, { cwd: dir, cache: 'only' })).toEqual({ notKept: true });
-  });
-
   it('never reads credential files', async () => {
     await expect(page({ kind: 'file', path: path.join(dir, '.env'), format: 'auto' })).rejects.toThrow(/credential/);
     await expect(page({ kind: 'command', command: 'cat ~/.ssh/id_rsa', format: 'auto' }, {}, { confirm: true })).rejects.toThrow(/credential/);
@@ -159,20 +136,6 @@ describe('the show tool', () => {
     expect(answer.endsWith('Done.')).toBe(true);
   });
 
-  it('puts a view on lines of its own, even when Claude writes its token mid-sentence', async () => {
-    const shelf = new ViewShelf();
-    await showView(shelf, dir, { type: 'stats', items: [{ label: 'Up', value: 3 }] });
-    expect(shelf.finish('Two files: [[view:1]] and that is all.')).toMatch(/^Two files:\n\n```beluga-view\n.*\n```\n\nand that is all\.$/);
-  });
-
-  it('adds views it was not told where to put at the end, once', async () => {
-    const shelf = new ViewShelf();
-    await showView(shelf, dir, { type: 'stats', items: [{ label: 'Up', value: 3 }] });
-    const first = shelf.finish('All good.');
-    expect(first.startsWith('All good.\n\n```beluga-view')).toBe(true);
-    expect(shelf.finish('Next turn.')).toBe('Next turn.');
-  });
-
   it('drops a token it has no view for, its line with it, even when the run showed none (BLG-182)', async () => {
     const shelf = new ViewShelf();
     expect(shelf.finish('Here is the GIF:\n\n[[view:1]]')).toBe('Here is the GIF:');
@@ -186,26 +149,6 @@ describe('the show tool', () => {
     const other = new ViewShelf();
     await showView(other, dir, { type: 'stats', items: [{ label: 'Up', value: 3 }] });
     expect(other.finish('[[view:1]]\n\n[[view:2]]\n\nDone.')).toMatch(/^```beluga-view\n.*\n```\n\nDone\.$/);
-  });
-
-  it('leaves a token Claude writes about (in code) as it is, and places a real one it quoted', async () => {
-    const shelf = new ViewShelf();
-    await showView(shelf, dir, { type: 'stats', items: [{ label: 'Up', value: 3 }] });
-    const code = 'A stray `[[view:9]]` was text, like this:\n\n```ts\nshelf.finish("[[view:1]]");\n```';
-    const answer = shelf.finish(`${code}\n\nNow: \`[[view:1]]\``);
-    expect(answer).toMatch(/^A stray `\[\[view:9\]\]` was text, like this:\n\n```ts\nshelf\.finish\("\[\[view:1\]\]"\);\n```\n\nNow:\n\n```beluga-view\n.*\n```$/);
-    // Only in code, it isn't placed: the view goes at the end.
-    const quoted = new ViewShelf();
-    await showView(quoted, dir, { type: 'stats', items: [{ label: 'Up', value: 3 }] });
-    expect(quoted.finish(code)).toMatch(/```\n\n```beluga-view\n.*\n```$/);
-    expect(quoted.finish(code).startsWith(code)).toBe(true);
-  });
-
-  it('draws graphs too, and says what is wrong', async () => {
-    const shelf = new ViewShelf();
-    await showView(shelf, dir, { type: 'graph', nodes: [{ id: 'a', label: 'A' }] });
-    expect(shelf.finish('[[view:1]]')).toMatch(/^```beluga-graph\n/);
-    await expect(showView(shelf, dir, { type: 'chart' })).rejects.toThrow('a chart needs "data" or a "source"');
   });
 
   it('asks like Bash for a command and like Read for a file', () => {

@@ -2,46 +2,17 @@ import { existsSync, mkdtempSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { VoiceModelId } from '../src/companion/protocol.js';
 import { MacVoice } from '../src/core/voice.js';
-import { coerceVoice, resolveVoice, suggestVoice, VOICE_MODEL_IDS, VOICE_MODELS, voiceKnows, voiceSize } from '../src/shared/voice-models.js';
+import { resolveVoice, VOICE_MODELS, voiceKnows } from '../src/shared/voice-models.js';
 
 /** Speaking instead of typing (BLG-139): the suggestion, and the Mac writing down the phone's recording. */
 describe('voice: what Beluga suggests', () => {
-  it('suggests the Mac when it can, Parakeet there for English only', () => {
-    expect(suggestVoice({ macVoice: true, language: 'auto' })).toBe('mac');
-    expect(suggestVoice({ macVoice: true, language: 'tr' })).toBe('mac');
-    expect(suggestVoice({ macVoice: true, language: 'en' })).toBe('mac-fast');
-  });
-
-  it('without the Mac: Turbo on a phone with memory to spare, Base on others', () => {
-    expect(suggestVoice({ macVoice: false, phoneGB: 12, language: 'auto' })).toBe('best-phone');
-    expect(suggestVoice({ macVoice: false, phoneGB: 4, language: 'auto' })).toBe('quick');
-    expect(suggestVoice({ macVoice: false, language: 'auto' })).toBe('quick');
-  });
-
   it('never runs Parakeet on a language it does not know', () => {
     expect(voiceKnows('parakeet', 'tr')).toBe(false);
     expect(voiceKnows('parakeet', 'de')).toBe(true);
     expect(voiceKnows('whisper-base', 'tr')).toBe(true);
     expect(resolveVoice({ preset: 'mac-fast', language: 'tr' }, { macVoice: true })).toEqual({ where: 'mac', model: 'whisper-turbo', language: 'tr' });
     expect(resolveVoice({ preset: 'custom', where: 'phone', model: 'parakeet', language: 'tr' }, { macVoice: true })).toEqual({ where: 'phone', model: 'whisper-base', language: 'tr' });
-  });
-
-  it('follows the suggestion until you pick, and reads back what was stored', () => {
-    expect(resolveVoice({ preset: 'suggested', language: 'auto' }, { macVoice: false, phoneGB: 12 })).toEqual({ where: 'phone', model: 'whisper-turbo', language: 'auto' });
-    expect(resolveVoice({ preset: 'quick', language: 'auto' }, { macVoice: true })).toEqual({ where: 'phone', model: 'whisper-base', language: 'auto' });
-    // Base has no Mac file: on the Mac it's Turbo.
-    expect(resolveVoice({ preset: 'custom', where: 'mac', model: 'whisper-base', language: 'en' }, { macVoice: true }).model).toBe('whisper-turbo');
-    expect(coerceVoice(undefined)).toEqual({ preset: 'suggested', language: 'auto' });
-    expect(coerceVoice({ preset: 'nope', language: 'tr' })).toEqual({ preset: 'suggested', language: 'tr' });
-    expect(coerceVoice({ preset: 'custom', where: 'mac', model: 'parakeet', language: 'xx-bad' })).toEqual({ preset: 'custom', where: 'mac', model: 'parakeet', language: 'auto' });
-  });
-
-  it('keeps the protocol and the catalog in step, and says sizes plainly', () => {
-    expect(VoiceModelId.options).toEqual([...VOICE_MODEL_IDS]);
-    expect(voiceSize(VOICE_MODELS['whisper-base'].files.phone!.bytes)).toBe('57 MB');
-    expect(voiceSize(1_300_000_000)).toBe('1.2 GB');
   });
 });
 

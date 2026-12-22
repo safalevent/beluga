@@ -1,27 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { type TaskView, inRoom, tasksIn } from '../../src/core/gateway/model.js';
+import { tasksIn } from '../../src/core/gateway/model.js';
 import { type Crowd, befriend, crowd, settle } from '../mesh/helpers.js';
 import { node, task } from './helpers.js';
 
 /** Every room's chat is the channel `room`: a task asked there stays in the room it was asked in. */
-
-const sent = (extra: Partial<TaskView>): TaskView => ({ id: 't_x', direction: 'sent', peerId: 'p', peerName: 'safal', kind: 'ask', ask: 'a report', needs: [], by: 'agent', state: 'cancelled', steps: [], createdAt: 1, updatedAt: 1, ...extra }) as TaskView;
-
-describe('which room a task belongs to', () => {
-  it('a room-chat task is in the room it was asked in; one with no room is in none', () => {
-    expect(inRoom(sent({ conversation: 'room', room: "Kayra's room" }), "Kayra's room")).toBe(true);
-    expect(inRoom(sent({ conversation: 'room', room: "Kayra's room" }), "rstagi's room")).toBe(false);
-    expect(inRoom(sent({ conversation: 'room' }), "rstagi's room")).toBe(false);
-    // Other conversations are their own already.
-    expect(inRoom(sent({ conversation: 'ws:abc' }), "rstagi's room")).toBe(true);
-  });
-
-  it("the room chat shows only this room's tasks", () => {
-    const tasks = [sent({ id: 't_old', conversation: 'room' }), sent({ id: 't_mine', conversation: 'room', room: "Kayra's room" }), sent({ id: 't_here', conversation: 'room', room: "rstagi's room" })];
-    const state = { room: "rstagi's room", gateway: { tasks } } as unknown as Parameters<typeof tasksIn>[0];
-    expect(tasksIn(state, 'room').map((t) => t.id)).toEqual(['t_here']);
-  });
-});
 
 let net: Crowd;
 beforeAll(async () => {

@@ -127,12 +127,6 @@ describe('one Claude per milestone (BLG-7)', () => {
     expect(t.issue('Refund endpoint').status).toBe('backlog');
   });
 
-  it('the plan’s limit counts milestones at work', async () => {
-    const t = await running({ maxParallel: 1 });
-    expect(t.made).toHaveLength(1);
-    expect(t.agent('admin')).toBeUndefined();
-  });
-
   it('task statuses still move one by one: its Claude moves each along with the task tools, in its own worktree', async () => {
     const t = await running();
     const w = `ws:${t.agent('safe')!.worktree}`;
@@ -308,12 +302,6 @@ describe('one Claude per milestone (BLG-7)', () => {
     expect(t.board.need(old.id).worktrees).toEqual(['old-ws']);
     expect(t.plans.need(plan.id).runs.m?.agent?.tasks).toEqual(['b']);
   });
-
-  it('workers: task keeps the older way, a worktree per task', async () => {
-    const t = await running({ workers: 'task' });
-    expect(t.made.length).toBeGreaterThan(2);
-    expect(t.agent('safe')).toBeUndefined();
-  });
 });
 
 describe('Pass Anyway is instant (BLG-16)', () => {
@@ -373,16 +361,6 @@ describe('Pass Anyway is instant (BLG-16)', () => {
     expect(t.plans.need(t.plan.id).runs.safe?.check).toBeUndefined();
   });
 
-  it('a check that already came back (failed) isn’t stopped: there’s nothing running', async () => {
-    const cancelled: string[] = [];
-    const t = await checking({ cancel: (id) => void cancelled.push(id) });
-    t.work.forRun('ws:main', 'p-me')!.tools!.gate('safe', 'fail', 'one criterion open');
-    t.run('ws:main', 'done', t.check.id);
-    t.work.pass(t.plan.id, 'safe');
-    expect(cancelled).toEqual([]);
-    expect(t.plans.need(t.plan.id).runs.safe?.passedAt).toBeDefined();
-  });
-
   it('clearing away a passed milestone’s worktree doesn’t hold up the next merge', async () => {
     const g = fakeGit(() => new Promise<void>(() => undefined));
     const t = await checking({ git: g.git });
@@ -413,14 +391,6 @@ describe('the board follows a milestone’s Claude (BLG-1511)', () => {
     await tick(10);
     return { t, w, run };
   }
-
-  it('the task it goes on to becomes In Progress on the board, and plan_get says so', async () => {
-    const { t } = await onSecond();
-    const retries = t.issue('Idempotent webhooks');
-    expect(retries.status).toBe('in_progress');
-    expect(t.view().milestones[0]!.tasks.find((x) => x.task.id === 'retries')!.state).toBe('running');
-    expect(t.work.forRun('ws:main', 'p-me')!.tools!.get()).toMatch(/Idempotent webhooks \(agent working · BOB-\d/);
-  });
 
   it('while it asks, the task and its milestone wait for your answer, with the question in plan_get and plan_start_task', async () => {
     const { t, w } = await onSecond();

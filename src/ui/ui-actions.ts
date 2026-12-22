@@ -1,3 +1,4 @@
+import { putAwayIdOf } from '../core/threads/whole-chat.js';
 import type { MutableRefObject } from 'react';
 import type { BelugaClient } from '../ipc/client.js';
 import { globalShellId, globalShellNumber, isGlobalShell, runId, setupId } from '../shared/terminal-keys.js';
@@ -166,10 +167,13 @@ export function runUiActionWith(c: UiActionContext, action: UiAction): void {
           void w.openInFinder(ws.id);
           return;
         case 'archive':
-        case 'delete':
-          void w.prepareRemoval(ws.id);
-          patchUi({ menu: { menu: { kind: 'confirm', action: action.action, id: ws.id }, selected: 0 } });
+        case 'delete': {
+          // A chat's only worktree goes as the whole chat, so nothing is left to put away after it.
+          const id = putAwayIdOf(store.getState().projects, ws.id);
+          void w.prepareRemoval(id);
+          patchUi({ menu: { menu: { kind: 'confirm', action: action.action, id }, selected: 0 } });
           return;
+        }
         case 'restore':
           void w.restore(ws.id);
           return;

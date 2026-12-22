@@ -195,8 +195,8 @@ function Delivery({ request, channel }: { request: string; channel: string }) {
   );
 }
 
-/** A message from a person (or a Claude speaking in the chat). `continued`: same author, shortly after. `steer`: steered in, not read yet; `read`: steered in and read mid-turn. */
-export const ChatRow = memo(function ChatRow({ item, continued, ends = true, mine, steer, read = false }: { item: ChatItem; continued: boolean; ends?: boolean; mine: boolean; steer?: SteeredMessage | undefined; read?: boolean }) {
+/** A message from a person (or a Claude speaking in the chat). `mine`: this computer's own; `yours`: you wrote it (on a factory, another member may have). `continued`: same author, shortly after. `steer`: steered in, not read yet; `read`: steered in and read mid-turn. */
+export const ChatRow = memo(function ChatRow({ item, continued, ends = true, mine, yours = mine, steer, read = false }: { item: ChatItem; continued: boolean; ends?: boolean; mine: boolean; yours?: boolean; steer?: SteeredMessage | undefined; read?: boolean }) {
   countRender(`chat:${item.id}`);
   const prefs = usePrefs();
   // Screenshots and other images sent with the message show as pictures, under its words.
@@ -214,7 +214,8 @@ export const ChatRow = memo(function ChatRow({ item, continued, ends = true, min
   const mentions = useMentionWorld(item.channel, { tasks: mine });
   // The message you just sent flies in from the box (see flight.ts).
   const row = useRef<HTMLDivElement>(null);
-  const own = mine && !item.byAgent;
+  const own = yours && !item.byAgent;
+  const writer = item.by ?? { id: item.from, name: item.name };
   useFlightLanding(row, item.channel, 'chat', starters.length ? text : item.text, own);
   // Sent by a button (no flight from the box): written in instead of popping up (see write-in.ts).
   useWriteIn(row, item.id, item.ts, own && !steer);
@@ -276,18 +277,18 @@ export const ChatRow = memo(function ChatRow({ item, continued, ends = true, min
   if (!item.byAgent)
     return (
       <ActionsContext items={() => messageItems({ ...menu, text, images, openImage: (img) => openLightbox(images, images.indexOf(img), from) })}>
-        <div ref={row} className={cx(s.message, s.theirs, r.reactable, continued && s.continued, steer && s.unread)} data-steer={steer ? 'waiting' : undefined} data-chat={item.id} style={{ ['--person' as string]: personColor(item.from) }}>
+        <div ref={row} className={cx(s.message, s.theirs, r.reactable, continued && s.continued, steer && s.unread)} data-steer={steer ? 'waiting' : undefined} data-chat={item.id} style={{ ['--person' as string]: personColor(writer.id) }}>
           {reactions.button}
           <div className={cx(s.gutter, s.gutterEnd)}>{ends ? (
-              <PersonButton peerId={item.from} name={item.name}>
-                <Avatar name={item.name} id={item.from} size={26} />
+              <PersonButton peerId={writer.id} name={writer.name}>
+                <Avatar name={writer.name} id={writer.id} size={26} />
               </PersonButton>
             ) : null}</div>
           <div className={cx(s.body, s.theirsBody)}>
             {continued ? null : (
               <div className={s.meta}>
-                <PersonButton peerId={item.from} name={item.name}>
-                  <span className={s.author}>{item.name}</span>
+                <PersonButton peerId={writer.id} name={writer.name}>
+                  <span className={s.author}>{writer.name}</span>
                 </PersonButton>
                 {prefs.timestamps ? <span className={s.time}>{time(item.ts)}</span> : null}
               </div>
@@ -295,14 +296,18 @@ export const ChatRow = memo(function ChatRow({ item, continued, ends = true, min
             {item.via ? <div className={cx(s.sentBy, s.sentByTheirs)} data-sent-by={item.via.id}>Sent by {item.via.name}</div> : null}
             {text ? (
               <div className={cx(s.theirBubble, ends && s.theirTail)}>
-                <Folding>
-                  <Markdown text={text} paths={mine} localImages={mine} mentions={mentions} tasks={mine} typed />
-                </Folding>
+                {slack ? (
+                  <SlackBriefCard brief={slack} />
+                ) : (
+                  <Folding>
+                    <Markdown text={text} paths={mine} localImages={mine} mentions={mentions} tasks={mine} typed />
+                  </Folding>
+                )}
                 <SentStarters starters={starters} />
               </div>
             ) : null}
             {text ? <FactoryInviteCard text={text} /> : null}
-            <ImageGrid images={images} />
+            {slack ? null : <ImageGrid images={images} />}
             {reactions.chips}
             {steer ? <SteerWaiting steer={steer} channel={item.channel} /> : null}
           </div>

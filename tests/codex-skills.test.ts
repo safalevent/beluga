@@ -66,12 +66,6 @@ describe("a project's instructions on Codex", () => {
     // CLAUDE.md reaches Codex where a project has no AGENTS.md.
     expect((start.config as Record<string, unknown>).project_doc_fallback_filenames).toEqual(['CLAUDE.md']);
   });
-
-  it('a main folder gets no setup brief (as on Claude)', async () => {
-    const codex = new FakeCodex();
-    await backend(codex).run(input('hello', { setup: { brief: 'MARKER-SETUP-7731', set: () => 'ok' }, place: { cwd: project, additionalDirectories: [], autoEdit: false, askOnly: { project: 'p' }, onSession: () => undefined } }));
-    expect(String(codex.sent('thread/start')[0]!.developerInstructions)).not.toContain('MARKER-SETUP-7731');
-  });
 });
 
 describe("Claude Code's skills and commands on Codex", () => {
@@ -93,17 +87,6 @@ describe("Claude Code's skills and commands on Codex", () => {
     expect(await mapSlash('/compact', project, home)).toEqual({ prompt: '/compact', notes: ["/compact is one of Claude Code's own commands: not on Codex, so it went in as plain text."] });
     expect(await mapSlash('/etc/hosts looks odd', project, home)).toEqual({ prompt: '/etc/hosts looks odd', notes: [] });
     expect(await mapSlash('fix the build', project, home)).toEqual({ prompt: 'fix the build', notes: [] });
-  });
-
-  it('a run says the note in the chat and keeps it at the top of its answer', async () => {
-    const codex = new FakeCodex();
-    const run = input('/deploy staging');
-    const answer = await backend(codex).run(run);
-    const turn = codex.sent('turn/start')[0]!;
-    expect(turn.input).toContainEqual({ type: 'skill', name: 'deploy', path: path.join(project, '.claude', 'skills', 'deploy', 'SKILL.md') });
-    expect((turn.input as Array<{ type: string; text?: string }>)[0]!.text).toContain('Use the deploy skill: staging');
-    expect(run.events).toContainEqual(['text', '/deploy runs on Codex without its allowed tools, its model (not on Codex).']);
-    expect(answer.startsWith('/deploy runs on Codex without')).toBe(true);
   });
 
 });

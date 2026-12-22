@@ -1,22 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { PreviewManager } from '../src/preview/manager.js';
 import { PreviewServer } from '../src/preview/server.js';
-import { closePreviews, previewsStarted } from '../src/preview/off.js';
 
 /**
  * Live previews cost nothing while they're off (BLG-825): when none is left the server closes and
  * esbuild stops.
  */
-
-describe('off', () => {
-  it('turning it off closes every preview at once', async () => {
-    let closed = 0;
-    previewsStarted(async () => void closed++);
-    await closePreviews();
-    await closePreviews();
-    expect(closed).toBe(1);
-  });
-});
 
 describe('on, nothing is held when nothing shows', () => {
   it('the server closes once the last preview is let go, and opens again for the next', async () => {

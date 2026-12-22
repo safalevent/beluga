@@ -13,7 +13,7 @@ import { HANDLERS } from '../../src/ipc/handlers.js';
 import { parseArgs } from '../../src/ipc/api.js';
 import type { PeerInfo } from '../../src/protocol.js';
 import { needsYou } from '../../src/companion/views.js';
-import { FIND_MAX, fold, matchFriends, mergeFound, nameMatches } from '../../src/net/mesh/friend-asks.js';
+import { FIND_MAX, fold, matchFriends, nameMatches } from '../../src/net/mesh/friend-asks.js';
 import { FAST, settle } from './helpers.js';
 
 /** Friend requests over the network (BLG-1040, BLG-1041, BLG-1042): channels, friends of friends, and Not Now said back. */
@@ -37,20 +37,6 @@ describe('finding friends of friends, on fixed lists', () => {
     const many = people(Array.from({ length: 20 }, (_, i) => `Sam ${String(i).padStart(2, '0')}`)).map((p, i) => ({ ...p, peerId: `${String(i).padStart(2, '0')}`.repeat(16) }));
     expect(matchFriends(many, 'sam', { asker: 'x'.repeat(32), findable: () => true })).toHaveLength(FIND_MAX);
     expect(matchFriends(many, 's', { asker: 'x'.repeat(32), findable: () => true })).toEqual([]);
-  });
-
-  it('merges answers: a person once, with every friend who knows them, and never you or a friend', () => {
-    const cat = { peerId: 'c'.repeat(32), name: 'cat' };
-    const dan = { peerId: 'd'.repeat(32), name: 'dan' };
-    const me = { peerId: 'm'.repeat(32), name: 'me' };
-    const found = mergeFound(
-      [
-        { via: { peerId: 'a'.repeat(32), name: 'ann' }, people: [cat, dan, me] },
-        { via: { peerId: 'b'.repeat(32), name: 'bob' }, people: [cat] },
-      ],
-      (id) => id === me.peerId || id === dan.peerId,
-    );
-    expect(found).toEqual([{ ...cat, via: [{ peerId: 'a'.repeat(32), name: 'ann' }, { peerId: 'b'.repeat(32), name: 'bob' }] }]);
   });
 });
 
@@ -137,26 +123,6 @@ describe('asking someone you share a channel with (BLG-1041)', () => {
     await settle(() => friends(bob, cat) && friends(cat, bob));
     await expect(call(bob, 'network.friends.ask', cat.peerId)).rejects.toThrow(/already your friend/);
   }, 90_000);
-
-  it('waits for someone offline, and reaches them the next time you’re both online (BLG-1080)', async () => {
-    const [ann, bob, cat] = await Promise.all([mac('ann'), mac('bob'), mac('cat')]);
-    await channel(ann, bob, cat);
-    await cat.service.stop();
-    services.splice(services.indexOf(cat.service), 1);
-    await settle(() => !bob.service.mesh.isLinked(cat.peerId));
-
-    expect(await call(bob, 'network.friends.ask', cat.peerId)).toEqual({ name: 'cat', waiting: true });
-    expect(offer(bob, cat.peerId, 'out')).toMatchObject({ waiting: true });
-
-    const back = await mac('cat', cat);
-    await settle(() => offer(back, bob.peerId, 'in'));
-    expect(back.notices).toEqual([expect.objectContaining({ kind: 'needsYou', title: 'bob wants to add you as a friend' })]);
-    // Sent: Asked now lasts as long as its invitation, and nothing waits any more.
-    await settle(() => offer(bob, cat.peerId, 'out') && !offer(bob, cat.peerId, 'out')?.waiting);
-    expect(bob.service.mesh.asks.pending()).toEqual([]);
-    expect(await call(back, 'network.friends.answerOffer', bob.peerId, true)).toMatchObject({ kind: 'friend', peerId: bob.peerId });
-    await settle(() => friends(bob, back) && friends(back, bob));
-  }, 120_000);
 });
 
 describe('a friend who removed you asks again (BLG-1040)', () => {

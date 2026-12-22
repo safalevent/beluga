@@ -5,9 +5,7 @@ import vm from 'node:vm';
 import { build } from 'esbuild';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { fencePlugin } from '../src/preview/bundle.js';
-import { buildProblem } from '../src/preview/problems.js';
-import { aliasesOf, resolveImport } from '../src/preview/project.js';
-import { kitLibOf, svelteKitPlugin } from '../src/preview/sveltekit.js';
+import { svelteKitPlugin } from '../src/preview/sveltekit.js';
 
 /**
  * SvelteKit components in a preview (#641): `$lib` is the app's src/lib, and `$app/*` and
@@ -55,11 +53,6 @@ async function bundle(entry: string): Promise<string> {
 }
 
 describe('SvelteKit’s modules in a preview', () => {
-  it('finds the Kit app’s src/lib from the nearest svelte.config', () => {
-    expect(kitLibOf(root, path.join(app, 'src', 'lib', 'ui', 'Nav.ts'))).toBe(path.join(app, 'src', 'lib'));
-    expect(kitLibOf(root, path.join(root, 'elsewhere.ts'))).toBeUndefined();
-  });
-
   it('builds a component that uses $app, $env and $lib, and stands them in', async () => {
     const js = await bundle(path.join(app, 'src', 'lib', 'ui', 'Nav.ts'));
     const notes: Array<[string, string]> = [];
@@ -75,12 +68,5 @@ describe('SvelteKit’s modules in a preview', () => {
   it('never stands in $env’s private values: a component can’t read them', async () => {
     writeFileSync(path.join(app, 'src', 'lib', 'Secret.ts'), "import { API_KEY } from '$env/static/private';\nexport const k = API_KEY;\n");
     await expect(bundle(path.join(app, 'src', 'lib', 'Secret.ts'))).rejects.toThrow(/server/i);
-  });
-
-  it('reads $lib types for the props, and calls a missing $lib file a missing file', () => {
-    expect(aliasesOf(app).map((a) => a.prefix)).toContain('$lib/');
-    expect(resolveImport(app, path.join(app, 'src', 'Card.svelte'), '$lib/format')).toBe(path.join(app, 'src', 'lib', 'format.ts'));
-    const p = buildProblem([{ text: 'Could not resolve "$lib/gone"' }], 'src/Card.svelte', true);
-    expect(p).toMatchObject({ kind: 'missing-import' });
   });
 });

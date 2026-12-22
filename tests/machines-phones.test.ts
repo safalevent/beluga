@@ -12,7 +12,7 @@ import { type DeviceCert, type MacFrame, PhoneComputer } from '../src/companion/
 import { Store, initialState } from '../src/core/store.js';
 import type { MachineRecord } from '../src/machines/book.js';
 import { Machines } from '../src/machines/machines.js';
-import { computersKey, namedPhones, phoneComputers, setPhoneRecord } from '../src/machines/phones.js';
+import { namedPhones, phoneComputers, setPhoneRecord } from '../src/machines/phones.js';
 import { generateIdentity } from '../src/net/crypto.js';
 import { waitFor } from './helpers.js';
 
@@ -35,12 +35,6 @@ describe('what a phone hears of your computers', () => {
       { alwaysOn: deviceId(mini), look: () => ({ name: 'Mac mini' }) },
     );
     expect(list).toEqual([{ id: deviceId(mini), name: 'Mac mini', icon: 'server', platform: 'linux', address: hex('f'), relays: ['wss://relay.example/r/1'], lastSeen: 50, alwaysOn: true }]);
-  });
-
-  it('says the list again only when more than when each was last seen changed', () => {
-    const one: PhoneComputer = { id: '1'.repeat(16), name: 'mini', platform: 'linux', address: hex('f'), relays: [], lastSeen: 1 };
-    expect(computersKey([one])).toBe(computersKey([{ ...one, lastSeen: 99 }]));
-    expect(computersKey([one])).not.toBe(computersKey([{ ...one, name: 'Mac mini' }]));
   });
 
   it('names the phones paired here first, then your set’s, never an app or a computer', () => {

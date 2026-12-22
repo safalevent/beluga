@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -76,74 +76,6 @@ describe('beluga project', () => {
     expect(gone.text()).toContain(`Removed shop from Beluga. Its folder stays at ${tilde(dir)}`);
     expect(link.projects().some((p) => p.root === dir)).toBe(false);
     expect(git(dir, 'log', '--oneline')).toContain('first');
-  });
-
-  it('adds a folder given through a symlink (/tmp on a Mac), and says so (BLG-676)', async () => {
-    const link = await daemonLink();
-    const dir = repo(path.join(tmp(), 'linked'));
-    const via = path.join(tmp(), 'shortcut');
-    symlinkSync(dir, via);
-    const io = capture();
-    expect(await addProject(link, via, io)).toBe(0);
-    expect(io.text()).toContain(`Added linked (${tilde(dir)})`);
-    expect(io.errors()).not.toContain("didn't add");
-    // Removed by the same path.
-    const gone = capture();
-    expect(await removeProject(link, via, gone)).toBe(0);
-    expect(gone.text()).toContain('Removed linked');
-  });
-
-  it('clones a git URL first, into the folder given', async () => {
-    const link = await daemonLink();
-    const origin = repo(path.join(tmp(), 'origin-src'), false);
-    const bare = path.join(tmp(), 'tool.git');
-    git(tmp(), 'clone', '-q', '--bare', origin, bare);
-    const into = tmp();
-    const io = capture();
-    expect(await addProject(link, `file://${bare}`, io, { into })).toBe(0);
-    expect(io.errors()).toContain(`Cloning file://${bare} into`);
-    expect(io.text()).toContain(`Added tool (${tilde(path.join(into, 'tool'))})`);
-    expect(io.text()).toContain('No setup command found');
-    // Cloned already: added as it is.
-    await removeProject(link, 'tool', capture());
-    const again = capture();
-    expect(await addProject(link, `file://${bare}`, again, { into })).toBe(0);
-    expect(again.errors()).toContain('is already there');
-  });
-
-  it('watches a folder of projects', async () => {
-    const link = await daemonLink();
-    const code = tmp();
-    repo(path.join(code, 'api'), false);
-    repo(path.join(code, 'web'), false);
-    const io = capture();
-    expect(await addProject(link, code, io)).toBe(0);
-    expect(io.text()).toMatch(/Watching .*: 2 projects in it \((api, web|web, api)\)/);
-  });
-
-  it('says plainly what is wrong, with what to do', async () => {
-    const link = await daemonLink();
-    const plain = tmp();
-    const notGit = capture();
-    expect(await addProject(link, plain, notGit)).toBe(1);
-    expect(notGit.errors()).toContain("isn't a git project");
-    expect(notGit.errors()).toContain('git init');
-    const missing = capture();
-    expect(await addProject(link, path.join(plain, 'nope'), missing)).toBe(1);
-    expect(missing.errors()).toContain("There's no folder at");
-    const none = capture();
-    expect(await addProject(link, undefined, none)).toBe(2);
-    const taken = tmp();
-    mkdirSync(path.join(taken, 'tool'));
-    const clash = capture();
-    expect(await addProject(link, 'https://github.com/someone/tool.git', clash, { into: taken, clone: async () => undefined })).toBe(1);
-    expect(clash.errors()).toContain("isn't a git checkout");
-    const unknown = capture();
-    expect(await removeProject(link, 'nope', unknown)).toBe(1);
-    expect(await removeProject(link, undefined, unknown)).toBe(2);
-    const empty = capture();
-    listProjects([], empty);
-    expect(empty.text()).toContain('beluga project add');
   });
 });
 

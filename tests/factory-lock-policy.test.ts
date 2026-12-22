@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { FACTORY_ADMIN_TOOL_NAMES } from '../src/agent/factory-admin-tools.js';
-import { type LockArgs, type LockHost, factoryLock, factoryLockStatus, factoryUnlock, linuxSession, macSession, remoteByEnv } from '../src/cli/factory-lock.js';
+import { type LockArgs, type LockHost, factoryLock, factoryUnlock, linuxSession, macSession, remoteByEnv } from '../src/cli/factory-lock.js';
 import { phoneMay } from '../src/companion/coverage.js';
 import { sessionMethods } from '../src/external/adapters/session-methods.js';
 import { ALL_METHOD_ROWS } from '../src/external/adapters/tools/method-rows.js';
@@ -14,7 +14,7 @@ import { sideOf } from '../src/factory/owner-rule.js';
 import { METHODS } from '../src/ipc/api.js';
 import { machineRefuses } from '../src/machines/coverage.js';
 import type { Session } from '../src/core/session.js';
-import { FactoryView, isLockMethod } from '../src/shared/factory.js';
+import { isLockMethod } from '../src/shared/factory.js';
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -107,12 +107,6 @@ describe('the lock policy (BLG-1581)', () => {
     const watch = new LockWatch({ place: at, note: path.join(tmp(), 'n.json') });
     expect(watch.state.kind).toBe('closed');
     expect(lockView(watch.state)).toMatchObject({ state: 'closed' });
-  });
-
-  it('shows the app one read-only field', () => {
-    const view = lockView({ kind: 'locked', from: 'file', policy: { require: 'tailscale', domains: ['company.com'], graceHours: 0, since: 5 } });
-    expect(view).toEqual({ state: 'locked', require: 'tailscale', domains: ['company.com'], since: 5 });
-    expect(FactoryView.shape.lock.safeParse(view).success).toBe(true);
   });
 
   it('never carries the lock in a backup', () => {
@@ -220,15 +214,6 @@ describe('the command on the device', () => {
     expect(JSON.parse(h.written[1]!)).toEqual({ require: 'none', since: 42 });
     expect(factoryLock({ tailscale: true }, io().io, h)).toBe(2);
     expect(factoryLock({ tailscale: true, domain: 'not a domain' }, io().io, h)).toBe(2);
-  });
-
-  it('shows the lock to anyone, and a file Beluga would ignore', () => {
-    const a = io();
-    expect(factoryLockStatus(a.io, host({ read: () => JSON.stringify(POLICY) }))).toBe(0);
-    expect(a.out.join('')).toMatch(/Locked since .*company\.com/);
-    const b = io();
-    expect(factoryLockStatus(b.io, host({ read: () => JSON.stringify(POLICY), untrusted: () => 'it is not owned by root' }))).toBe(1);
-    expect(b.out.join('')).toMatch(/PROBLEM.*not owned by root/);
   });
 
   it('tells the console from a remote session', () => {

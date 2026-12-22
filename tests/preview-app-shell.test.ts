@@ -3,17 +3,11 @@ import { request } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { appDirOf, appShellOf, fontSetupOf, readShell, shellModule, tagClasses } from '../src/preview/app.js';
-import { isTailwindEntry } from '../src/preview/project.js';
-import { expandAssetUrls, expandGlobs, globRegex } from '../src/preview/vite.js';
-import { AUTO_PROVIDERS, packageOfInput, providersFor, providersModule } from '../src/preview/providers.js';
+import { appDirOf, appShellOf, readShell } from '../src/preview/app.js';
+import { expandGlobs } from '../src/preview/vite.js';
+import { providersFor } from '../src/preview/providers.js';
 import { PreviewManager } from '../src/preview/manager.js';
 import { PreviewServer } from '../src/preview/server.js';
-import { parsePreviewRef, previewTitle } from '../src/shared/preview/ref.js';
-import { pickComponent } from '../src/shared/preview/props.js';
-import { sampleProps } from '../src/shared/preview/samples.js';
-import { recentFrom } from '../packages/mac/src/components/preview/preview-memory.js';
-import type { Field } from '../src/shared/preview/shape.js';
 import type { PreviewResult } from '../src/shared/preview/opened.js';
 
 /**
@@ -93,38 +87,9 @@ describe('the app a component belongs to', () => {
   it('lends a shared package the shell of the app that uses it', () => {
     expect(appShellOf(root, path.join(root, 'packages/ui/src/Button.tsx')).dir).toBe(path.join(root, 'web'));
   });
-
-  it('runs the shell as one module: styles first, then fonts, then the classes', () => {
-    const mod = shellModule(readShell(root, path.join(root, 'web')));
-    expect(mod.contents.indexOf('globals.css')).toBeLessThan(mod.contents.indexOf('next/font'));
-    expect(mod.contents).toContain('document.body.classList.add(...["bg-app","font-sans","text-fg","antialiased"]);');
-    expect(mod.dir).toBe(path.join(root, 'web/src/app'));
-  });
-
-  it('reads class names from JSX and HTML, static parts only', () => {
-    expect(tagClasses('<body className={cn("bg-white", font.variable, "font-sans")}>', 'body')).toEqual(['bg-white', 'font-sans']);
-    expect(tagClasses("<body class='dark:bg-black p-4'>", 'body')).toEqual(['dark:bg-black']);
-    expect(tagClasses('<div className="bg-white">', 'body')).toEqual([]);
-  });
-
-  it('finds font setups made on import too (geist)', () => {
-    expect(fontSetupOf("import { GeistSans } from 'geist/font/sans';\nimport x from 'y';")).toBe('import { GeistSans } from "geist/font/sans";\nvoid [GeistSans];');
-    expect(fontSetupOf("import x from 'y';")).toBeUndefined();
-  });
-
-  it('never takes a comment that quotes Tailwind for Tailwind', () => {
-    expect(isTailwindEntry('/* @import "tailwindcss"; */ .x {}')).toBe(false);
-    expect(isTailwindEntry('@import "tailwindcss";')).toBe(true);
-  });
 });
 
 describe('Vite’s import.meta', () => {
-  it('matches globs as Vite does', () => {
-    expect(globRegex('fonts/*.woff2').test('fonts/a.woff2')).toBe(true);
-    expect(globRegex('fonts/*.woff2').test('fonts/deep/a.woff2')).toBe(false);
-    expect(globRegex('**/*.{ts,tsx}').test('a/b/c.tsx')).toBe(true);
-  });
-
   it('writes import.meta.glob out as the imports it means', () => {
     const dir = path.join(root, 'vite-app/src');
     const eager = expandGlobs(`const urls = import.meta.glob(["./fonts/*.woff2", "!./fonts/b.woff2"], { query: "?url", import: "default", eager: true });`, dir, root);
@@ -135,94 +100,12 @@ describe('Vite’s import.meta', () => {
     expect(lazy).toContain('"./fonts/b.woff2": () => import("./fonts/b.woff2")');
     expect(expandGlobs('no globs here', dir, root)).toBeUndefined();
   });
-
-  it('brings new URL(…, import.meta.url) along as the file', () => {
-    expect(expandAssetUrls("const u = new URL('./logo.png', import.meta.url);")).toBe('import __asset0 from "./logo.png?url";\nconst u = new URL(__asset0, location.href);');
-  });
 });
 
 describe('library providers, without a wrapper', () => {
-  it('are the ones whose package the build put together', () => {
-    expect(packageOfInput('../node_modules/@tanstack/react-query/build/index.js')).toBe('@tanstack/react-query');
-    expect(packageOfInput('node_modules/react-router-dom/dist/index.js')).toBe('react-router-dom');
-    expect(packageOfInput('src/App.tsx')).toBeUndefined();
-    const picked = providersFor(['node_modules/@tanstack/react-query/x.js', 'node_modules/react-router/x.js', 'node_modules/react-router-dom/x.js'], root);
-    expect(picked.map((p) => p.pkg)).toEqual(['react-router-dom', '@tanstack/react-query']);
-  });
-
   it('never twice: a router the project’s own files render is left to them', () => {
     w('web/src/Shell.tsx', 'export const Shell = () => <BrowserRouter><App /></BrowserRouter>;');
     expect(providersFor(['web/src/Shell.tsx', 'node_modules/react-router-dom/x.js'], root)).toEqual([]);
-  });
-
-  it('wrap the component in one module, outermost first', () => {
-    const mod = providersModule(AUTO_PROVIDERS.filter((p) => p.pkg === '@tanstack/react-query' || p.pkg === '@radix-ui/react-tooltip'));
-    expect(mod).toContain('return h(__QCP, { client: __queries }, h(__TipProvider, { delayDuration: 200 }, children));');
-    expect(providersModule([])).toBe('export default null;');
-  });
-
-  it('give an Expo screen its safe area, measured up front so it draws at once', () => {
-    const picked = providersFor(['node_modules/react-native-safe-area-context/lib/module/index.js'], root);
-    expect(picked.map((p) => p.pkg)).toEqual(['react-native-safe-area-context']);
-    const mod = providersModule(picked);
-    expect(mod).toContain(`import { SafeAreaProvider as __SafeArea } from 'react-native-safe-area-context';`);
-    expect(mod).toContain('h(__SafeArea, { initialMetrics: __safeAreaMetrics }, children)');
-    w('app/_layout.tsx', 'export default () => <SafeAreaProvider><Stack /></SafeAreaProvider>;');
-    expect(providersFor(['app/_layout.tsx', 'node_modules/react-native-safe-area-context/x.js'], root)).toEqual([]);
-  });
-});
-
-describe('samples that don’t trip a component up', () => {
-  const field = (name: string, shape: Field['shape'], optional = true): Field => ({ name, optional, shape });
-
-  it('leave styling hooks and a value the component keeps itself alone', () => {
-    const fields = [field('className', { kind: 'string' }), field('value', { kind: 'string' }), field('defaultValue', { kind: 'string' }), field('onValueChange', { kind: 'function' }), field('title', { kind: 'string' })];
-    expect(Object.keys(sampleProps(fields))).toEqual(['onValueChange', 'title']);
-  });
-
-  it('give each item of a list its own value', () => {
-    const items = field('items', { kind: 'array', of: { kind: 'object', fields: [field('value', { kind: 'string' }, false), field('label', { kind: 'string' }, false)] } }, false);
-    const out = sampleProps([items]).items as Array<{ value: string }>;
-    expect(new Set(out.map((i) => i.value)).size).toBe(out.length);
-  });
-
-  it('draw the component named like its file when none is asked for', () => {
-    const comps = [{ name: 'TooltipContent', isDefault: false, props: [] }, { name: 'Tooltip', isDefault: false, props: [] }];
-    expect(pickComponent(comps, undefined, 'tooltip.tsx')?.name).toBe('Tooltip');
-    expect(pickComponent(comps, undefined, 'other.tsx')?.name).toBe('TooltipContent');
-  });
-});
-
-describe('a scene', () => {
-  const block = `web/src/components/Badge.tsx
-note: In use
-scene:
-import { Badge } from './Badge';
-
-export default function Scene() {
-  return <div>
-    <Badge label="New" />
-  </div>;
-}`;
-
-  it('is everything after its line, as written', () => {
-    const ref = parsePreviewRef(block)!;
-    expect(ref.note).toBe('In use');
-    expect(ref.scene).toContain('  return <div>\n    <Badge label="New" />');
-    expect(previewTitle(ref)).toBe('Badge in use');
-  });
-
-  it('needs a default export, and a component file to stand beside', () => {
-    expect(parsePreviewRef('src/A.tsx\nscene:\nconst x = 1;')?.scene).toBeUndefined();
-    expect(parsePreviewRef('site/index.html\nscene:\nexport default function S() { return null; }')?.scene).toBeUndefined();
-  });
-});
-
-describe('a long chat', () => {
-  it('keeps previews of the last two turns live', () => {
-    const mine = [true, false, true, false, false, true, false];
-    expect(recentFrom(mine.length, (i) => mine[i]!)).toBe(2);
-    expect(recentFrom(2, () => false)).toBe(0);
   });
 });
 

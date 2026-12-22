@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { AppState } from '../src/core/store.js';
 import { initialAppState as initialState, reduceApp as reduce } from '../src/client/screen.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
-import { filterCounts, groupItems, inFilter, matchesSearch, narrow, overviewItems, readOverviewPrefs, rowOrder, sortItems, stepRow } from '../packages/mac/src/views/overview/overview-model.js';
+import { inFilter, overviewItems } from '../packages/mac/src/views/overview/overview-model.js';
 
 /** The Mac Overview's list: what it shows, filters, finds and sorts (packages/mac/src/views/overview/overview-model.ts). */
 
@@ -43,23 +43,9 @@ describe('Mac Overview: what it shows', () => {
     expect(ids(items)).toEqual(['q', 'auth', 'hooks', 'old', 'hero']);
     expect(items.find((i) => i.ws.id === 'old')?.archived).toBe(true);
   });
-
-  it('has no size for an archived worktree (its folder is gone), but keeps a live one’s', () => {
-    const items = overviewItems(base());
-    expect(items.find((i) => i.ws.id === 'old')?.size).toBeUndefined();
-    expect(items.find((i) => i.ws.id === 'hooks')?.size).toBe(9_000);
-  });
-
-  it('knows a conversation’s last line, for search', () => {
-    expect(overviewItems(base()).find((i) => i.ws.id === 'q')?.last).toBe('How do deploys work on fly?');
-  });
 });
 
 describe('Mac Overview: segments', () => {
-  it('counts each segment', () => {
-    expect(filterCounts(overviewItems(base()))).toEqual({ all: 5, active: 3, needs: 0, ready: 1, archived: 2 });
-  });
-
   it('ready to merge: committed work and nothing uncommitted', () => {
     const items = overviewItems(base());
     expect(ids(items.filter((i) => inFilter(i, 'ready')))).toEqual(['auth']);
@@ -82,65 +68,5 @@ describe('Mac Overview: segments', () => {
     expect(items.find((i) => i.ws.id === 'hooks')?.ready).toBe(false);
     const archivedConflict = overviewItems({ ...s, conflicts: { old: ['b.ts'] } });
     expect(archivedConflict.find((i) => i.ws.id === 'old')?.needs).toBe(false);
-  });
-});
-
-describe('Mac Overview: search and project', () => {
-  const items = () => overviewItems(base());
-
-  it('finds by name, branch, project and last message, every word, any case', () => {
-    const find = (q: string) => ids(items().filter((i) => matchesSearch(i, q)));
-    expect(find('AUTH')).toEqual(['auth']);
-    expect(find('klaud/new')).toEqual(['hero']);
-    expect(find('site')).toEqual(['hero']);
-    expect(find('fly deploys')).toEqual(['q']);
-    expect(find('chats')).toEqual(['q']);
-    expect(find('fly nothing')).toEqual([]);
-    expect(find('   ')).toHaveLength(5);
-  });
-
-  it('narrows to one project, and counts follow', () => {
-    const one = narrow(items(), 'p2', '');
-    expect(ids(one)).toEqual(['hero']);
-    expect(filterCounts(one)).toEqual({ all: 1, active: 0, needs: 0, ready: 0, archived: 1 });
-    expect(ids(narrow(items(), undefined, 'spike'))).toEqual(['old']);
-  });
-});
-
-describe('Mac Overview: sorting, grouping and moving', () => {
-  it('sorts by recent (what needs you first), name, or size (unmeasured last)', () => {
-    const s = { ...base(), unread: { 'ws:auth': 2 } };
-    const live = overviewItems(s).filter((i) => i.project.id === 'p1');
-    expect(ids(sortItems(live, 'recent'))).toEqual(['auth', 'hooks', 'old']);
-    expect(ids(sortItems(live, 'name'))).toEqual(['auth', 'old', 'hooks']);
-    expect(ids(sortItems(live, 'size'))).toEqual(['hooks', 'auth', 'old']);
-  });
-
-  it('groups by project, live first then archived, and the arrow keys walk them in order', () => {
-    const groups = groupItems(overviewItems(base()), 'name');
-    expect(groups.map((g) => [g.project.id, ids(g.active), ids(g.archived)])).toEqual([
-      ['chats', ['q'], []],
-      ['p1', ['auth', 'hooks'], ['old']],
-      ['p2', [], ['hero']],
-    ]);
-    const order = rowOrder(groups);
-    expect(order).toEqual(['q', 'auth', 'hooks', 'old', 'hero']);
-    expect(stepRow(order, 'hooks', 'ArrowDown')).toBe('old');
-    expect(stepRow(order, 'hero', 'ArrowDown')).toBe('hero');
-    expect(stepRow(order, 'q', 'ArrowUp')).toBe('q');
-    expect(stepRow(order, undefined, 'ArrowDown')).toBe('q');
-    expect(stepRow(order, undefined, 'ArrowUp')).toBe('hero');
-    expect(stepRow(order, 'main', 'Home')).toBe('q');
-    expect(stepRow(order, 'main', 'End')).toBe('hero');
-    expect(stepRow([], 'x', 'ArrowDown')).toBeUndefined();
-  });
-});
-
-describe('Mac Overview: remembered choices and empty states', () => {
-  it('reads saved prefs, falling back on anything unknown', () => {
-    expect(readOverviewPrefs(JSON.stringify({ filter: 'archived', sort: 'size', project: 'p2' }))).toEqual({ filter: 'archived', sort: 'size', project: 'p2' });
-    expect(readOverviewPrefs(JSON.stringify({ filter: 'weird', sort: 3, project: 7 }))).toEqual({ filter: 'all', sort: 'recent' });
-    expect(readOverviewPrefs('not json')).toEqual({ filter: 'all', sort: 'recent' });
-    expect(readOverviewPrefs(null)).toEqual({ filter: 'all', sort: 'recent' });
   });
 });

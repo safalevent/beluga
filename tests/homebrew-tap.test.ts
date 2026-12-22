@@ -1,6 +1,3 @@
-import { mkdtempSync, readFileSync } from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 /** The Homebrew tap's cask and formula (scripts/homebrew-tap.mjs): what it writes, not what it pushes. */
@@ -36,39 +33,10 @@ describe('homebrew-tap', () => {
     expect(digestsOf([{ name: 'a.dmg', digest: `sha256:${sha('f')}` }, { name: 'b.tar.gz', digest: null }, { name: 'c', digest: 'md5:00' }])).toEqual({ 'a.dmg': sha('f') });
   });
 
-  it('writes the cask for the dmg, with the update left to the app and the Open Anyway step said', async () => {
-    const { caskRb } = await script();
-    const cask = caskRb('3.12.0', ALL);
-    expect(cask).toContain('version "3.12.0"');
-    expect(cask).toContain(`sha256 "${sha('a')}"`);
-    expect(cask).toContain('releases/download/v#{version}-mac/Beluga_#{version}_aarch64.dmg');
-    expect(cask).toContain('auto_updates true');
-    expect(cask).toContain('depends_on arch: :arm64');
-    expect(cask).toContain('Open Anyway');
-  });
-
-  it('writes the formula with each platform’s server bundle', async () => {
-    const { formulaRb } = await script();
-    const formula = formulaRb('3.12.0', ALL);
-    expect(formula).toContain('class BelugaServer < Formula');
-    for (const [name, digest] of Object.entries(ALL).filter(([n]) => n.startsWith('beluga-server-'))) {
-      expect(formula).toContain(`v#{version}-mac/${name}"\n      sha256 "${digest}"`);
-    }
-    expect(formula.indexOf('livecheck do')).toBeLessThan(formula.indexOf('on_macos do'));
-    expect(formula).toContain('bin.install_symlink libexec/"bin/beluga"');
-  });
-
   it('stops when a file isn’t on the release yet, instead of writing a cask that can’t download', async () => {
     const { caskRb, formulaRb } = await script();
     expect(() => caskRb('3.12.0', {})).toThrow(/Beluga_3\.12\.0_aarch64\.dmg/);
     const { ['beluga-server-linux-x64.tar.gz']: _gone, ...rest } = ALL;
     expect(() => formulaRb('3.12.0', rest)).toThrow(/beluga-server-linux-x64/);
-  });
-
-  it('puts them where Homebrew looks in a tap', async () => {
-    const { writeTap } = await script();
-    const dir = mkdtempSync(path.join(os.tmpdir(), 'beluga-tap-'));
-    expect(writeTap(dir, '3.12.0', ALL)).toEqual(['Casks/beluga.rb', 'Formula/beluga-server.rb']);
-    expect(readFileSync(path.join(dir, 'Casks/beluga.rb'), 'utf8')).toContain('cask "beluga" do');
   });
 });

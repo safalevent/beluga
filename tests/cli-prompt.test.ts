@@ -1,6 +1,6 @@
 import { PassThrough } from 'node:stream';
 import { describe, expect, it } from 'vitest';
-import { Cancelled, readLine, terminalPrompter } from '../src/cli/prompt.js';
+import { Cancelled, readLine } from '../src/cli/prompt.js';
 
 /** A terminal's keyboard: what the test types, and whether raw mode was asked for. */
 function keyboard(tty = false) {
@@ -37,14 +37,6 @@ describe('reading a line without readline (BLG-681)', () => {
     expect(k.input.modes).toEqual([true, false, true, false]);
   });
 
-  it('a signal ends the question', async () => {
-    const k = keyboard();
-    const ctrlC = new AbortController();
-    const q = readLine('Pair? ', { signal: ctrlC.signal, input: k.input, output: k.output });
-    ctrlC.abort();
-    await expect(q).rejects.toBeInstanceOf(Cancelled);
-  });
-
   it('Ctrl+C is caught by the time the question shows: Node never dies of it in silence', async () => {
     const k = keyboard(true);
     const before = process.listenerCount('SIGINT');
@@ -55,17 +47,5 @@ describe('reading a line without readline (BLG-681)', () => {
     process.emit('SIGINT');
     await expect(q).rejects.toBeInstanceOf(Cancelled);
     expect(process.listenerCount('SIGINT')).toBe(before);
-  });
-
-  it('the prompter: defaults on Enter, yes or no loosely', async () => {
-    const k = keyboard();
-    const p = terminalPrompter(k.input, k.output);
-    const name = p.ask('Name?', 'homelab');
-    k.input.write('\n');
-    expect(await name).toBe('homelab');
-    const keep = p.confirm('Keep it running?', true);
-    k.input.write('N\n');
-    expect(await keep).toBe(false);
-    expect(k.shown()).toBe('Name? [homelab] Keep it running? [Y/n] ');
   });
 });

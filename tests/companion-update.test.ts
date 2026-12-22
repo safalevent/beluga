@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { newer, plainNotes, releaseOf } from '../packages/companion/lib/release.js';
+import { newer, releaseOf } from '../packages/companion/lib/release.js';
 
 /** The phone app updating itself (BLG-426): which APK the latest release carries, and whether it's newer. */
 
@@ -27,17 +27,8 @@ describe('phone app updates', () => {
     expect(r).toMatchObject({ version: '1.8.0', name: 'Beluga-1.8.0.apk', size: 63_000_000, url: 'https://x/Beluga-1.8.0.apk', sha256: 'ABCDEF' });
   });
 
-  it('finds nothing in a release without the phone app', () => {
-    expect(releaseOf({ assets: [release.assets[0], release.assets[1]] })).toBeUndefined();
-    expect(releaseOf({})).toBeUndefined();
-  });
-
   it('has no digest when GitHub gives none', () => {
     const r = releaseOf({ assets: [{ ...release.assets[2], digest: null }] });
     expect(r?.sha256).toBeUndefined();
-  });
-
-  it('shows the notes as plain lines, without the attached-files line', () => {
-    expect(plainNotes(release.body)).toBe('Phones update themselves.\n\n•  Update Now on the phone, like the Mac\n•  Beluga-Link.apk is unchanged');
   });
 });

@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { githubId, runId, setupId, shellId, terminalLabel } from '@beluga/shared/terminal-keys.js';
-import { findWorkspace } from '@beluga/ui/workspace-models.js';
+import { findWorkspace, workFolderOf } from '@beluga/ui/workspace-models.js';
 import { ActionsDropdown, type ActionItem } from '../../components/SpecMenu.js';
 import { Button, Dot, Empty, IconButton } from '../../components/ui.js';
 import { useActions } from '../../lib/actions.js';
@@ -58,9 +58,9 @@ function useWorkspaceTerminals(wsId: string): Tabbed {
     tabs: keys.map((k) => ({ key: k, label: terminalLabel(k, names), running: k in terminals && !(k in exits), ...(k in exits ? { exit: exits[k] } : {}), closable: isExtra(k) || (k === shellId(wsId) && k in terminals), renamable: k === shellId(wsId) || isExtra(k) })),
     start: (size) => {
       if (key === shellId(wsId)) void api.terminals.shell(wsId, size);
-      else if (isExtra(key) && ws) void api.terminals.global(key, ws.path, size);
+      else if (isExtra(key) && ws) void api.terminals.global(key, workFolderOf(projects, ws), size);
     },
-    ...(key === shellId(wsId) ? { restart: () => void api.terminals.shell(wsId) } : isExtra(key) && ws ? { restart: () => void api.terminals.global(key, ws.path) } : {}),
+    ...(key === shellId(wsId) ? { restart: () => void api.terminals.shell(wsId) } : isExtra(key) && ws ? { restart: () => void api.terminals.global(key, workFolderOf(projects, ws)) } : {}),
     pick: (k) => ui.patch({ termKey: k }),
     add: () => {
       // You asked for it: no Start Shell button first.

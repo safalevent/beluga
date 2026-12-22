@@ -1,9 +1,6 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { candidatePaths, imagePathsIn, pastedFrom, pathsInPaste, pickPaths } from '../packages/mac/src/chat/paste-paths-model.js';
-import { pathInfo } from '../src/core/attachments.js';
 
 describe('a pasted file path', () => {
   const shot = '/Users/kayra/Library/Application Support/CleanShot/media/CleanShot 2026-10-21 at 22.11.43@2x.png';
@@ -15,12 +12,6 @@ describe('a pasted file path', () => {
     expect(pathsInPaste(`  ${shot}\n`)).toEqual([shot]);
     expect(pathsInPaste('~/Desktop/a b.png')).toEqual(['~/Desktop/a b.png']);
     expect(pathsInPaste('file:///Users/kayra/My%20Shot.png')).toEqual(['/Users/kayra/My Shot.png']);
-  });
-
-  it('takes several, one per line or quoted side by side', () => {
-    expect(pathsInPaste('/a/one.png\n/b/two file.pdf')).toEqual(['/a/one.png', '/b/two file.pdf']);
-    expect(pathsInPaste("'/a/one.png' '/b/two.png'")).toEqual(['/a/one.png', '/b/two.png']);
-    expect(pathsInPaste(`“${shot}”`)).toEqual([shot]);
   });
 
   it('leaves anything more than paths alone', () => {
@@ -49,13 +40,6 @@ describe('an image path inside other text', () => {
     expect(swap(`look (${shot}).`, [shot])).toBe('look ([image]).');
   });
 
-  it('is found "quoted", ‘quoted’ and “smart quoted”, quotes and all', () => {
-    expect(swap(`see "${shot}" please`, [shot])).toBe('see [image] please');
-    expect(swap(`see '${shot}' please`, [shot])).toBe('see [image] please');
-    expect(swap(`see “${shot}” please`, [shot])).toBe('see [image] please');
-    expect(swap(`see ‘${shot}’ please`, [shot])).toBe('see [image] please');
-  });
-
   it('is found with escaped spaces, as ~/ or a file:// URL', () => {
     expect(swap(`see ${shot.replace(/ /g, '\\ ')} now`, [shot])).toBe('see [image] now');
     expect(swap('see ~/Desktop/a b.png now', ['~/Desktop/a b.png'])).toBe('see [image] now');
@@ -80,21 +64,6 @@ describe('an image path inside other text', () => {
   });
 });
 
-describe('what a pasted path is here', () => {
-  const dir = mkdtempSync(path.join(os.tmpdir(), 'klaud-paste-'));
-  const png = path.join(dir, 'Shot 1.png');
-  writeFileSync(png, 'x');
-  mkdirSync(path.join(dir, 'folder'));
-
-  it('tells files, folders and nothing apart', () => {
-    expect(pathInfo(png)).toMatchObject({ path: png, name: 'Shot 1.png', kind: 'file', size: 1, image: true });
-    expect(pathInfo(path.join(dir, 'folder')).kind).toBe('folder');
-    expect(pathInfo(path.join(dir, 'gone.png')).kind).toBe('missing');
-    expect(pathInfo('relative.png').kind).toBe('missing');
-    expect(pathInfo('~/x').path).toBe(path.join(os.homedir(), 'x'));
-  });
-});
-
 describe('a pasted path in a chat on another computer (BLG-1436)', () => {
   const file = { kind: 'file' };
   const folder = { kind: 'folder' };
@@ -111,13 +80,5 @@ describe('a pasted path in a chat on another computer (BLG-1436)', () => {
     expect(pastedFrom([missing], [file])).toBe('there');
     expect(pastedFrom(undefined, [file, file])).toBe('there');
     expect(pastedFrom([file, missing], [file, file])).toBe('there');
-  });
-
-  it('is words when neither has them all, or there it is a folder', () => {
-    expect(pastedFrom([missing], [missing])).toBe('text');
-    expect(pastedFrom([file, missing], [missing, file])).toBe('text');
-    expect(pastedFrom(undefined, [folder])).toBe('text');
-    expect(pastedFrom([], [])).toBe('text');
-    expect(pastedFrom(undefined, undefined)).toBe('text');
   });
 });

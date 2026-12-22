@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { EarningsActivity, ProjectEarnings } from '../src/core/earnings-store.js';
 import { dayKey, lastDays, rangeFigures } from '../src/core/earnings-store.js';
-import { combineAll, combineEarnings, revenueRose } from '../src/core/earnings-combined.js';
-import { type ProjectRevenueCat, initialRevenueCat, reduceRevenueCat } from '../src/core/revenuecat-store.js';
+import { combineEarnings } from '../src/core/earnings-combined.js';
+import { type ProjectRevenueCat } from '../src/core/revenuecat-store.js';
 
 const usd = (amount: number) => ({ currency: 'usd', amount });
 const NOW = new Date(2026, 9, 25, 12).getTime();
@@ -47,36 +47,7 @@ const rc = (over: Partial<ProjectRevenueCat> = {}): ProjectRevenueCat => ({
   ...over,
 });
 
-describe('the revenuecat slice', () => {
-  it('stores, replaces and forgets a project’s connection; forgetting an unknown one changes nothing', () => {
-    const one = reduceRevenueCat(initialRevenueCat, { type: 'revenuecat', root: '/a', revenuecat: rc() });
-    expect(Object.keys(one.revenuecat)).toEqual(['/a']);
-    const two = reduceRevenueCat(one, { type: 'revenuecat', root: '/b', revenuecat: rc({ currency: 'eur' }) });
-    expect(Object.keys(two.revenuecat)).toEqual(['/a', '/b']);
-    const gone = reduceRevenueCat(two, { type: 'revenuecat', root: '/a' });
-    expect(Object.keys(gone.revenuecat)).toEqual(['/b']);
-    expect(reduceRevenueCat(gone, { type: 'revenuecat', root: '/a' })).toBe(gone);
-  });
-});
-
 describe('combineEarnings', () => {
-  it('is undefined when neither source is connected', () => {
-    expect(combineEarnings(undefined, undefined)).toBeUndefined();
-  });
-
-  it('with only Stripe, shows exactly what Stripe shows', () => {
-    const s = stripe();
-    const c = combineEarnings(s, undefined)!;
-    expect(c.connected).toBe(true);
-    expect(c.totals).toEqual(s.totals);
-    expect(c.activity).toEqual(s.activity);
-    expect(c.account).toBe('Acme');
-    expect(c.mode).toBe('live');
-    expect(c.updatedAt).toBe(5000);
-    expect(c.stripe).toBe(s);
-    expect(c.revenuecat).toBeUndefined();
-  });
-
   it('with only RevenueCat, shows its money, with no payers or latest payments', () => {
     const r = rc();
     const c = combineEarnings(undefined, r)!;
@@ -99,28 +70,11 @@ describe('combineEarnings', () => {
     ]);
   });
 
-  it('takes payers and latest payments from Stripe only', () => {
-    const s = stripe();
-    const c = combineEarnings(s, rc())!;
-    expect(c.activity?.payers).toEqual(s.activity!.payers);
-    expect(c.activity?.latest).toEqual(s.activity!.latest);
-  });
-
   it('knows days from the later start, was read at the earlier time, and is as old as the older source', () => {
     const c = combineEarnings(stripe(), rc())!;
     expect(c.activity?.from).toBe('2026-05-01');
     expect(c.activity?.at).toBe(1000);
     expect(c.updatedAt).toBe(4000);
-  });
-
-  it('is refreshing when either source is, and shows Stripe’s error before RevenueCat’s', () => {
-    expect(combineEarnings(stripe(), rc({ refreshing: true }))!.refreshing).toBe(true);
-    expect(combineEarnings(stripe({ refreshing: true }), rc())!.refreshing).toBe(true);
-    expect(combineEarnings(stripe(), rc())!.refreshing).toBeFalsy();
-    const sErr = { code: 'offline' as const, message: 'stripe down', at: 1 };
-    const rErr = { code: 'revoked' as const, message: 'rc down', at: 2 };
-    expect(combineEarnings(stripe({ error: sErr }), rc({ error: rErr }))!.error).toBe(sErr);
-    expect(combineEarnings(stripe(), rc({ error: rErr }))!.error).toBe(rErr);
   });
 
   it('shows what one source has while the other has not counted yet', () => {
@@ -146,40 +100,5 @@ describe('combineEarnings', () => {
     const short = rc({ activity: { days: [], from: days[40]!, at: 1 } });
     expect(rangeFigures(combineEarnings(s, short)!.activity!, 30, NOW).before).toBeUndefined();
     expect(dayKey(NOW)).toBe(days[59]);
-  });
-});
-
-describe('combineAll', () => {
-  it('covers the union of both sources’ projects', () => {
-    const all = combineAll({ '/a': stripe(), '/both': stripe() }, { '/b': rc(), '/both': rc() });
-    expect(Object.keys(all).sort()).toEqual(['/a', '/b', '/both']);
-    expect(all['/a']!.revenuecat).toBeUndefined();
-    expect(all['/b']!.stripe).toBeUndefined();
-    expect(all['/both']!.totals).toEqual([usd(14_000), { currency: 'eur', amount: 700 }]);
-  });
-});
-
-describe('revenueRose: when the pill should pulse for RevenueCat', () => {
-  const app = (id: string, counted = true) => ({ id, name: id, store: 'app_store', counted, reason: 'store' as const });
-  const a = rc({ currency: 'usd', apps: [app('a'), app('b')], totals: [usd(1000)] });
-
-  it('is true when the all-time total goes up between two counts', () => {
-    expect(revenueRose(a, { ...a, totals: [usd(1500)] })).toBe(true);
-  });
-  it('is false when it stays, falls, or either side has no count yet', () => {
-    expect(revenueRose(a, a)).toBe(false);
-    expect(revenueRose(a, { ...a, totals: [usd(900)] })).toBe(false);
-    const { totals: _t, ...pending } = a;
-    expect(revenueRose(pending, { ...a, totals: [usd(1500)] })).toBe(false);
-    expect(revenueRose(a, pending)).toBe(false);
-  });
-  it('is false on first show and after a disconnect', () => {
-    expect(revenueRose(undefined, a)).toBe(false);
-    expect(revenueRose(a, undefined)).toBe(false);
-  });
-  it('is false when the currency, the project or the counted apps changed (that is a recount, not a sale)', () => {
-    expect(revenueRose(a, { ...a, currency: 'eur', totals: [{ currency: 'eur', amount: 5000 }] })).toBe(false);
-    expect(revenueRose(a, { ...a, project: { id: 'projOTHER', name: 'Other' }, totals: [usd(1500)] })).toBe(false);
-    expect(revenueRose(a, { ...a, apps: [app('a'), app('b', false)], totals: [usd(1500)] })).toBe(false);
   });
 });

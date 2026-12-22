@@ -378,7 +378,7 @@ export class DaemonServer {
           this.fed.add(client.id);
           send({ t: 'welcome', clientId: client.id, version: this.opts.version, ipc: IPC_VERSION, snapshot: NO_STATE, seq: this.seq, clients: this.clients.size });
           this.feed.add(client.id, device, send);
-          this.memberAsks.add(client.id, device, frame.asks === 1, send);
+          this.memberAsks.add(client.id, device, frame.asks === 1, send, frame.computer);
           return;
         }
         send({ t: 'welcome', clientId: client.id, version: this.opts.version, ipc: IPC_VERSION, snapshot: this.stateFor(client), seq: this.seq, clients: this.clients.size });

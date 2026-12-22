@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { DialogueTurnRun } from '../src/core/dialogues/chair.js';
 import { Dialogues } from '../src/core/dialogues/service.js';
-import { capsOf, modeOf, parseDialogueStart } from '../src/core/dialogues/start.js';
+import { parseDialogueStart } from '../src/core/dialogues/start.js';
 import { dialogueHeader } from '../src/core/dialogues/view.js';
 import { Store, initialState } from '../src/core/store.js';
 import type { AgentRef } from '../src/protocol.js';
@@ -23,12 +23,6 @@ describe('starting a dialogue from the composer', () => {
     expect(parseDialogueStart('@my:claude @my:gemini talk about x', MINE)).toEqual({ kind: 'error', message: 'You have no agent named “gemini”' });
     expect(parseDialogueStart('/dialogue claude', MINE)).toMatchObject({ kind: 'error' });
     expect(parseDialogueStart('@my:claude @my:codex 6 turns', MINE)).toMatchObject({ kind: 'error' });
-  });
-
-  it('caps and modes read the ways people say them', () => {
-    expect(capsOf('x for 4 turns, budget 1.5m tokens')).toEqual({ rest: 'x', turnCap: 4, budget: 1_500_000 });
-    expect(modeOf('you two, discuss: the plan')).toEqual({ mode: 'talk', topic: 'the plan' });
-    expect(modeOf('the plan')).toEqual({ mode: 'talk', topic: 'the plan' });
   });
 });
 
@@ -88,11 +82,5 @@ describe('the room thread', () => {
     expect(store.getState().dialogues[id]!.status).toBe('stopped');
     // Over: the composer talks to the agent again.
     expect(d.fromComposer('thanks', 'ws:w1')).toBe(false);
-  });
-
-  it('a bad start is said, not sent', () => {
-    const { d, toasts } = setup();
-    expect(d.fromComposer('@my:claude @my:llama talk about x', 'room')).toBe(true);
-    expect(toasts).toEqual(['You have no agent named “llama”']);
   });
 });

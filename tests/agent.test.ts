@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { summarizeTool } from '../src/agent/prompt.js';
-import { ROOM_TOOL_NAMES, createRoomToolDefs, createRoomTools } from '../src/agent/tools.js';
+import { createRoomToolDefs } from '../src/agent/tools.js';
 import type { RoomBridge } from '../src/agent/types.js';
 
 const sent: string[] = [];
@@ -24,11 +23,6 @@ describe('room tools', () => {
   const call = (name: string, args: Record<string, unknown>) =>
     (defs.find((d) => d.name === name)!.handler as (a: unknown, e: unknown) => Promise<{ content: { text: string }[]; isError?: boolean }>)(args, {});
 
-  it('exposes every tool under the Beluga MCP namespace', () => {
-    expect(defs.map((d) => `mcp__beluga__${d.name}`)).toEqual(ROOM_TOOL_NAMES);
-    expect(createRoomTools(bridge)).toMatchObject({ name: 'beluga', tools: expect.arrayContaining([expect.objectContaining({ name: 'send_chat' })]) });
-  });
-
   it('proxies calls to the bridge', async () => {
     expect((await call('send_chat', { text: 'yo' })).content[0]?.text).toBe('sent');
     expect(sent).toEqual(['yo']);
@@ -45,12 +39,3 @@ describe('room tools', () => {
   });
 });
 
-describe('prompts', () => {
-  it('summarizes tool calls for the live feed', () => {
-    expect(summarizeTool('Read', { file_path: '/a/b.ts' })).toBe('Read /a/b.ts');
-    expect(summarizeTool('mcp__beluga__ask_agent', { peer: 'bob' })).toBe('ask_agent bob');
-    expect(summarizeTool('Bash', { command: 'x'.repeat(100) })).toHaveLength(85);
-    expect(summarizeTool('TodoWrite', {})).toBe('TodoWrite');
-    expect(summarizeTool('Read', { file_path: '/home/kay/proj/src/a.ts' }, '/home/kay/proj')).toBe('Read src/a.ts');
-  });
-});

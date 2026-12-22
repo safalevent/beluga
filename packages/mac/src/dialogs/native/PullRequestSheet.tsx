@@ -3,6 +3,7 @@ import type { PrCheck, PullRequest } from '@beluga/core/work-store.js';
 import { notOnPr, prsWithoutGh } from '@beluga/core/branch-state.js';
 import type { AppState } from '@beluga/core/store.js';
 import type { MergeMethod } from '@beluga/workspaces/pr.js';
+import { putAwayIdOf } from '@beluga/core/threads/whole-chat.js';
 import { findWorkspace } from '@beluga/ui/workspace-models.js';
 import { CommandLine, Field, FormSheet, TextArea, formStyles as f } from '../../components/FormSheet.js';
 import { Icon } from '../../components/Icon.js';
@@ -163,19 +164,20 @@ export function ResolveConflictsButton({ wsId, size }: { wsId: string; size?: 's
 }
 
 /**
- * Once the PR merged, the worktree is done: Archive Worktree puts it away; its menu carries on
+ * Once the PR merged, the worktree is done: Archive puts it away (the whole chat, when it is the chat's only one); its menu carries on
  * here instead (Continue After Merge: a new PR next), or deletes it.
  */
 export function AfterMergeButton({ wsId, size }: { wsId: string; size?: 'small' }) {
   const actions = useActions();
+  const what = useApp((st) => (putAwayIdOf(st.projects, wsId) === wsId ? 'Worktree' : 'Chat'));
   const items = [
     { label: 'Continue After Merge…', hint: 'Start this branch again from the latest base and keep the conversation; the next change gets a new PR', onSelect: () => askBeforeWork(wsId, 'continue_after_merge') },
-    { label: 'Delete Worktree…', hint: 'Remove the folder and its branch for good', danger: true, onSelect: () => actions.run({ type: 'ws', id: wsId, action: 'delete' }) },
+    { label: `Delete ${what}…`, hint: what === 'Chat' ? 'Remove the chat, its folder and its branch for good' : 'Remove the folder and its branch for good', danger: true, onSelect: () => actions.run({ type: 'ws', id: wsId, action: 'delete' }) },
   ];
   return (
     <span className={s.split} role="group" aria-label="After the merge">
       <Button variant="primary" icon="archive" size={size ?? 'regular'} className={s.splitMain} data-pr-next="archive" onClick={() => actions.run({ type: 'ws', id: wsId, action: 'archive' })}>
-        Archive Worktree
+        Archive {what}
       </Button>
       <ActionsDropdown items={items} align="start">
         <Button variant="primary" size={size ?? 'regular'} className={s.splitMore} aria-label="Other ways to finish">

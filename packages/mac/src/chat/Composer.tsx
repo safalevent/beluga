@@ -46,7 +46,7 @@ import { boxChats, plainWords } from './chat-box.js';
 import { taskByKey, taskKeysAsMentions } from '@beluga/shared/task-refs.js';
 import { RunsOnPicker, useRunsOn } from './RunsOn.js';
 import { FactoryWatchStrip, useFactoryWatchOnly } from '../factory/item/WatchStrip.js';
-import { useFactoryHere, useFactoryLocalModel, useFactoryPicked, useRunsWithHere } from '../factory/item/use-factory-item.js';
+import { useFactoryHere, useFactoryLocalModel, useFactoryPicked, useOwnerReadWhy, useRunsWithHere } from '../factory/item/use-factory-item.js';
 import { sendToComputer, useStartDeps } from '../machines/start-there.js';
 import { EDIT_ANSWER_EVENT } from './QuestionGroup.js';
 import { QueueTray } from './QueueTray.js';
@@ -461,7 +461,8 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
   const typedTo = typeof caret === 'number' ? buffer.slice(0, caret) : buffer;
   // "@src/au" in a worktree: its folders and files (loaded as you type into a folder).
   const wsId = worktreeOf(channel);
-  const atDir = wsId ? mentionDir(typedTo) : undefined;
+  const noFiles = useOwnerReadWhy('files.loadDir', wsId);
+  const atDir = wsId && !noFiles ? mentionDir(typedTo) : undefined;
   useEffect(() => {
     if (wsId && atDir !== undefined) void api.files.loadDir({ owner: state.selfId, share: shareNameOf(wsId), path: atDir });
   }, [wsId, atDir, state.selfId]);

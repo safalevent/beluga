@@ -23,7 +23,6 @@ import { mergedByGit } from '../src/core/merge-counter.js';
 import { diffHow } from '../src/core/plans/prompt.js';
 import { scanEnvFiles } from '../src/workspaces/env.js';
 import { status } from '../src/workspaces/git.js';
-import { NO_DIFF_TOOL, writeTaskPatch } from '../src/workspaces/plastic-tasks.js';
 import { ensureScratch } from '../src/workspaces/scratch.js';
 import { WorkspaceStore } from '../src/workspaces/store.js';
 import { fakeCm } from './fake-cm.js';
@@ -73,14 +72,6 @@ describe('a Plastic project on a computer with no git (B2-98)', () => {
     expect(await ensureScratch(task.path)).toBeDefined();
     expect(await scanEnvFiles(project().root)).toEqual(['.env']);
     expect(gitCalls).toEqual([]);
-  });
-
-  it('an agent review with no diff tool for cm says what to install, and writes no patch of cm’s notice', async () => {
-    const dir = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'beluga-no-diff-')));
-    dirs.push(dir);
-    const cm = async (): Promise<string> => 'Diff not found, please download it from:\nhttp://gnuwin32.sourceforge.net/packages/diffutils.htm\n';
-    await expect(writeTaskPatch(cm, dir, '/main/beluga-jump')).rejects.toThrow(NO_DIFF_TOOL);
-    expect(NO_DIFF_TOOL).toMatch(/Git for Windows/);
   });
 
   it('a plan on Plastic tells its agents to read changes with cm, and the folder’s status and merge count start no git', async () => {

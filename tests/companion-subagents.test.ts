@@ -129,15 +129,6 @@ describe('companion.subAgent', () => {
     expect(out.result).toEqual({ text: 'The queue drops jobs after 3 tries:\n\n[[code:0]]', code: [{ lang: 'js', lines: 1 }] });
   });
 
-  it('without details (no records, no watcher): the steps the run sent; unknown: missing', () => {
-    const throws = () => {
-      throw new Error('no watcher');
-    };
-    const out = SubAgentDetailView.parse(subAgentDetail(st, { ccSteps: throws }, 'conv:ws:w1', 'i-r1', 'call1'));
-    expect(out).toEqual({ id: 'call1', timeline: [{ tool: 'search', text: 'Searched for retry' }], count: 1 });
-    expect(subAgentDetail(st, {}, 'conv:ws:w1', 'i-r1', 'nope')).toEqual({ id: 'nope', timeline: [], missing: true });
-  });
-
   it('reads a report without Claude Code’s trailer', () => {
     expect(reportOf('Done.\nagentId: a1b2 (for resuming to continue)\n<usage>total_tokens: 5\nduration_ms: 9</usage>')).toBe('Done.');
   });

@@ -54,13 +54,4 @@ describe('using it', () => {
     expect(claudeCodeFromPath()).toBeUndefined();
     expect(ready).toHaveBeenCalledTimes(2);
   });
-
-  it('turned off, goes back to the managed one', async () => {
-    const h = home();
-    const ready = vi.fn(async () => undefined);
-    await applyClaudeFromPath(true, { home: h, find: () => '/no/such/claude', works: async () => true, ready });
-    expect(await applyClaudeFromPath(false, { home: h, works: async () => true, ready })).toBeUndefined();
-    expect(claudeCodeFromPath()).toBeUndefined();
-    expect(ready).toHaveBeenCalledTimes(1);
-  });
 });

@@ -52,8 +52,9 @@ function FactoryCard({ f }: { readonly f: PhoneFactoryView }) {
   const [menu, setMenu] = useState<FactoryItemView | undefined>();
   const [othersOpen, setOthersOpen] = useState(false);
   const chats = f.items.filter((i) => i.kind === 'chat' || i.kind === 'worktree');
-  const mine = chats.filter((i) => i.mine);
-  const others = chats.filter((i) => !i.mine);
+  // A worktree a chat works in is part of that chat: the chat's row stands for it.
+  const mine = chats.filter((i) => i.mine && !i.worktreeOf);
+  const others = chats.filter((i) => !i.mine && !i.worktreeOf);
   // Its own runners and local models (not "My …": those are your sign-ins there).
   const models = f.runsWith.filter((r) => r.value.kind !== 'mine').map((r) => r.label);
   return (
@@ -165,7 +166,7 @@ function ItemRow({ f, i, first, onMore }: { readonly f: PhoneFactoryView; readon
           {i.title}
         </T>
         <T v="caption" numberOfLines={1}>
-          {[i.worktreeOf ? `Worktree of “${i.worktreeOf}”` : undefined, whose, i.project, how].filter(Boolean).join(' · ')}
+          {[whose, i.project, how].filter(Boolean).join(' · ')}
         </T>
       </View>
       {i.mine && i.kind === 'worktree' ? <More onPress={onMore} /> : null}

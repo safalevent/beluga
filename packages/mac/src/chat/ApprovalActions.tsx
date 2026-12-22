@@ -10,6 +10,7 @@ const TIPS = {
   secretProject: 'Your agent does this in this project without asking. Change it in Settings › Environment.',
   secretAll: 'In every project. Change it in Settings › Environment.',
   factory: 'Only what the card says, for this factory. Take it back in Settings › Your Computers.',
+  message: 'Any command in this project, as you, until you write there again, press Stop, or an hour passes.',
   chrome: 'Your agent uses Chrome in this project without asking. Change it in Settings › People & access.',
 } as const;
 
@@ -19,7 +20,7 @@ const TIPS = {
  */
 export function ApprovalActions({ approval: a, primary = true }: { approval: Approval; primary?: boolean }) {
   const api = useApi();
-  const answer = (to: 'yes' | 'no' | 'always' | 'project') => () => void api.host.answerApproval(to, a.id);
+  const answer = (to: 'yes' | 'no' | 'always' | 'project' | 'message') => () => void api.host.answerApproval(to, a.id);
   const t = a.transfer;
   if (t) {
     // A big file (BLG-1294): over 2 GB it is confirmed on its own card (size typed), never from a row.
@@ -50,7 +51,7 @@ export function ApprovalActions({ approval: a, primary = true }: { approval: App
         {yes}
       </Button>
       {alwaysChoices(a).map((c) => {
-        const tip = a.kind === 'secret' ? (c.answer === 'project' ? TIPS.secretProject : TIPS.secretAll) : a.factory ? TIPS.factory : asked ? TIPS.chrome : undefined;
+        const tip = a.kind === 'secret' ? (c.answer === 'project' ? TIPS.secretProject : TIPS.secretAll) : c.answer === 'message' ? TIPS.message : a.factory ? TIPS.factory : asked ? TIPS.chrome : undefined;
         const button = (
           <Button key={c.answer} size="small" variant={a.kind === 'secret' && c.answer === 'always' ? 'quiet' : 'plain'} className={s.always} aria-label={c.label} {...(tip ? {} : { title: c.label })} onClick={answer(c.answer)}>
             {c.label}

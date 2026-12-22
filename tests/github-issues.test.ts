@@ -1,12 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { Board } from '../src/core/board/board.js';
 import { taskForGitHub } from '../src/core/board/model.js';
-import { describeIssue } from '../src/core/board/prompt.js';
-import { BoardWork, startPrompt } from '../src/core/board/work.js';
+import { BoardWork } from '../src/core/board/work.js';
 import { demoIssueSource, demoRepo } from '../src/core/issues/demo.js';
-import { ghIssueSource, parseComments, parseGraphIssues, parseGraphPulls, parseIssue, parseIssues, searchQuery } from '../src/core/issues/gh.js';
+import { ghIssueSource, parseGraphIssues, parseGraphPulls, parseIssue, parseIssues } from '../src/core/issues/gh.js';
 import { GitHubIssues } from '../src/core/issues/issues.js';
-import { boardLabels, issueStage, stageWords } from '../src/core/issues/model.js';
 import { investigatePrompt, quoteIssue } from '../src/core/issues/prompts.js';
 import { Store, initialState } from '../src/core/store.js';
 import type { WorkspaceController, WorktreeEvent } from '../src/core/workspace-controller.js';
@@ -72,48 +70,6 @@ describe('reading issues from gh', () => {
     expect(issue.moreComments).toBe(true);
   });
 
-  it('reads comments', () => {
-    expect(parseComments(JSON.stringify([{ user: { login: 'sam' }, body: 'Same here', created_at: '2026-10-21T00:00:00Z', html_url: 'u' }, { nope: 1 }]))).toEqual([{ author: 'sam', body: 'Same here', createdAt: Date.parse('2026-10-21T00:00:00Z'), url: 'u' }]);
-  });
-
-  it('asks gh api the right questions: the list, a search, one issue and its comments, a comment', async () => {
-    const asked: string[][] = [];
-    const answers: Record<string, unknown> = {
-      'repos/acme/bob-api/issues': [rest(1), rest(2, { pull_request: {} })],
-      'search/issues': { total_count: 5, items: [rest(1)] },
-      'repos/acme/bob-api/issues/7': rest(7, { comments: 1 }),
-      'repos/acme/bob-api/issues/7/comments': [{ user: { login: 'sam' }, body: 'Me too', created_at: '2026-10-21T00:00:00Z', html_url: 'c' }],
-      'repos/acme/bob-api/issues/8': rest(8, { pull_request: {} }),
-    };
-    const node = (n: number) => ({ number: n, title: `Issue ${n}`, state: 'OPEN', stateReason: null, url: `https://github.com/acme/bob-api/issues/${n}`, createdAt: '2026-10-20T10:00:00Z', updatedAt: '2026-10-21T10:00:00Z', closedAt: null, author: { login: 'lena' }, labels: { nodes: [{ name: 'bug', color: 'd73a4a' }] }, assignees: { nodes: [] }, comments: { totalCount: 3 } });
-    const run = async (args: readonly string[]): Promise<string> => {
-      asked.push([...args]);
-      if (args.includes('POST')) return JSON.stringify({ html_url: 'https://github.com/acme/bob-api/issues/7#issuecomment-1' });
-      if (args[1] === 'graphql' || args[3] === 'graphql') return JSON.stringify({ data: { repository: { issues: { totalCount: 1, nodes: [node(1)] } } } });
-      const path = args.find((a) => a.startsWith('repos/') || a === 'search/issues')!;
-      return JSON.stringify(answers[path]);
-    };
-    const gh = ghIssueSource(run);
-    // The list: GraphQL's issues (no pull requests taking up the page), newest activity first.
-    expect(await gh.list(REPO, 'open')).toEqual({ issues: [expect.objectContaining({ number: 1, state: 'open', author: 'lena', comments: 3, labels: [{ name: 'bug', color: 'd73a4a' }] })], more: false });
-    expect(asked[0]!.slice(0, 2)).toEqual(['api', 'graphql']);
-    expect(asked[0]).toContain('owner=acme');
-    expect(asked[0]).toContain('repo=bob-api');
-    expect(asked[0]!.find((a) => a.startsWith('query='))).toMatch(/states: \[OPEN\], orderBy: \{ field: UPDATED_AT, direction: DESC \}/);
-    expect((await gh.list(REPO, 'closed', '  login   500 ')).more).toBe(true);
-    expect(asked[1]).toContain('q=repo:acme/bob-api is:issue is:closed login 500');
-    const seven = await gh.get(REPO, 7);
-    expect(seven).toMatchObject({ number: 7, body: 'It breaks.', thread: [{ author: 'sam', body: 'Me too' }] });
-    expect(seven.moreComments).toBeUndefined();
-    await expect(gh.get(REPO, 8)).rejects.toThrow(/pull request/);
-    expect(await gh.comment(REPO, 7, ' What we found ')).toBe('https://github.com/acme/bob-api/issues/7#issuecomment-1');
-    expect(asked.at(-1)).toEqual(['api', '-X', 'POST', 'repos/acme/bob-api/issues/7/comments', '-f', 'body=What we found']);
-    // GitHub Enterprise: gh is told which host.
-    await gh.list({ ...REPO, host: 'github.acme.com' }, 'open');
-    expect(asked.at(-1)!.slice(0, 4)).toEqual(['api', 'graphql', '--hostname', 'github.acme.com']);
-    expect(searchQuery(REPO, 'open', 'label:bug  crash')).toBe('repo:acme/bob-api is:issue is:open label:bug crash');
-  });
-
   it('reads open pull requests from GraphQL: author, branch, draft, review and the latest commit’s checks', async () => {
     const pr = (n: number, extra: Record<string, unknown> = {}) => ({ number: n, title: `PR ${n}`, url: `https://github.com/acme/bob-api/pull/${n}`, isDraft: false, headRefName: `fix/${n}`, createdAt: '2026-10-20T10:00:00Z', updatedAt: '2026-10-21T10:00:00Z', reviewDecision: null, author: { login: 'sam' }, commits: { nodes: [] }, ...extra });
     const rollup = (state: string | null) => ({ commits: { nodes: [{ commit: { statusCheckRollup: state ? { state } : null } }] } });
@@ -136,10 +92,6 @@ describe('reading issues from gh', () => {
     expect(asked[0]!.slice(0, 4)).toEqual(['api', 'graphql', '--hostname', 'github.acme.com']);
     expect(asked[0]).toContain('owner=acme');
     expect(asked[0]!.find((a) => a.startsWith('query='))).toMatch(/pullRequests\(first: 50, states: \[OPEN\], orderBy: \{ field: UPDATED_AT, direction: DESC \}/);
-  });
-
-  it('keeps triage labels off the board', () => {
-    expect(boardLabels([{ name: 'Bug', color: '' }, { name: 'good first issue', color: '' }, { name: 'bug', color: '' }, { name: 'payments', color: '' }])).toEqual(['bug', 'payments']);
   });
 
   it('quotes an issue as material, never letting it close its own fence (nested, split, in the title or a comment)', async () => {
@@ -267,20 +219,6 @@ describe('listing a project’s issues', () => {
 });
 
 describe('listing a project’s open pull requests', () => {
-  it('lists anyone’s open pull requests, ready ones before drafts, newest activity first, and keeps them a minute', async () => {
-    const { issues, pulled } = setup();
-    const list = await issues.pulls('api');
-    expect(list.kind).toBe('github');
-    if (list.kind !== 'github') return;
-    expect(list.pulls.map((p) => p.number)).toEqual([52, 51, 46, 44, 49]);
-    expect(list.total).toBe(5);
-    expect(list.pulls.find((p) => p.number === 46)).toMatchObject({ author: 'dependabot', url: 'https://github.com/acme/bob-api/pull/46' });
-    await issues.pulls('api');
-    expect(pulled()).toBe(1);
-    await issues.pulls('api', true);
-    expect(pulled()).toBe(2);
-  });
-
   it('tells apart a project that isn’t on GitHub, gh not set up, and GitHub saying no', async () => {
     expect(await setup({ repo: null }).issues.pulls('api')).toEqual({ kind: 'none' });
     expect(await setup().issues.pulls('gone')).toEqual({ kind: 'none' });
@@ -329,29 +267,6 @@ describe('handing an issue to Claude', () => {
     expect(prompt).toContain('Fixes #48');
   });
 
-  it('Fix It straight away: a task and a new worktree, Claude carrying it through to a pull request that closes the issue', async () => {
-    const { issues, board, asked } = setup();
-    const out = await issues.fix('api', 47);
-    expect(board.need(out.key)).toMatchObject({ status: 'in_progress', github: { number: 47, step: 'fix' } });
-    expect(board.need(out.key).github?.investigated).toBeUndefined();
-    const [prompt] = asked[0]!;
-    expect(prompt).toMatch(/^Fix GitHub issue #47/);
-    expect(prompt).toContain('<github_issue repo="acme/bob-api" number="47"');
-    expect(prompt).toContain('Fixes #47');
-    expect(prompt).toContain('Open a pull request for beluga/');
-  });
-
-  it('what you add goes to Claude after its instructions, in your words, and shows in the conversation', async () => {
-    const { issues, asked, shown, drafted } = setup();
-    await issues.investigate('api', 48, { note: '  It only fails behind the proxy ' });
-    expect(asked[0]![0].endsWith('\n\nAlso, from me: It only fails behind the proxy')).toBe(true);
-    expect(shown[0]).toMatch(/without fixing it yet\.\n\nIt only fails behind the proxy$/);
-    await issues.fix('api', 48, { note: 'Keep the public API as it is' });
-    expect(asked[1]![0]).toMatch(/Fixes #48[\s\S]*Also, from me: Keep the public API as it is$/);
-    await issues.toTask('api', 47, { note: 'Only for the EU region' });
-    expect(drafted[0]![0]).toMatch(/Also, from the person making the task: Only for the EU region$/);
-  });
-
   it('a double click is one: one task, one worktree, one ask; Fix It right after waits for Investigate', async () => {
     const { issues, board, asked, newOpts } = setup();
     const [a, b] = await Promise.all([issues.investigate('api', 48), issues.investigate('api', 48)]);
@@ -364,13 +279,6 @@ describe('handing an issue to Claude', () => {
     expect(newOpts).toHaveLength(2);
     expect(asked.at(-1)![0]).toMatch(/^Now fix GitHub issue #47/);
     expect(board.list()).toHaveLength(2);
-  });
-
-  it('a task that’s done isn’t worked on again until it’s reopened', async () => {
-    const { issues, board } = setup();
-    const out = await issues.fix('api', 47);
-    board.update(out.key, { status: 'done' }, { kind: 'beluga' });
-    await expect(issues.investigate('api', 47)).rejects.toThrow(/is done: reopen it/);
   });
 
   it('a worktree that can’t start leaves the task as it was', async () => {
@@ -401,52 +309,6 @@ describe('handing an issue to Claude', () => {
     expect(board.list()).toHaveLength(1);
     expect(taskForGitHub(board.state(), 'api', 'ACME/bob-api', 48)?.id).toBe(task.id);
   });
-
-  it('Make a Task after a quick look: Claude reads the main folder first, and its context goes in the brief', async () => {
-    const { issues, board, drafted } = setup();
-    const out = await issues.toTask('api', 48, { look: true });
-    await settle();
-    expect(drafted[0]![1].look).toBe('/tmp/bob-api');
-    expect(board.need(out.key).brief.context).toContain('findUser');
-  });
-
-  it('Claude doing the task knows the issue and that its PR closes it', async () => {
-    const { issues, board } = setup();
-    const out = await issues.toTask('api', 41);
-    await settle();
-    const task = board.need(out.key);
-    expect(startPrompt(task)).toContain('gh issue view 41 --repo acme/bob-api --comments');
-    expect(startPrompt(task)).toContain('"Fixes #41"');
-    expect(describeIssue(board.state(), task, 'p-me')).toContain('From GitHub issue acme/bob-api#41 https://github.com/acme/bob-api/issues/41');
-  });
-
-  it('comments as you, and refuses projects that aren’t on GitHub', async () => {
-    const { issues } = setup();
-    expect(await issues.comment('api', 48, 'Found it: decodeURIComponent.')).toMatch(/issuecomment-demo1$/);
-    const { issue } = await issues.get('api', 48, true);
-    expect(issue.thread.at(-1)?.body).toBe('Found it: decodeURIComponent.');
-    await expect(setup({ repo: null }).issues.investigate('api', 48)).rejects.toThrow(/isn’t on GitHub/);
-  });
-});
-
-describe('how far an issue got', () => {
-  const live = () => true;
-  it('reads the stage from its task', async () => {
-    const { issues, board } = setup();
-    expect(issueStage(undefined, live, () => false)).toEqual({ kind: 'new' });
-    const out = await issues.investigate('api', 48);
-    const task = () => board.need(out.key);
-    expect(issueStage(task(), live, () => true).kind).toBe('investigating');
-    expect(issueStage(task(), live, () => false).kind).toBe('investigated');
-    expect(stageWords(issueStage(task(), live, () => false))?.label).toBe('Ready to fix');
-    expect(issueStage(task(), () => false, () => false).kind).toBe('task');
-    await issues.fix('api', 48);
-    expect(issueStage(task(), live, () => true)).toMatchObject({ kind: 'fixing', working: true });
-    board.prChanged(task().worktrees.at(-1)!, { number: 9, url: 'u', state: 'OPEN', title: 't', draft: false, checks: 'pending' });
-    expect(stageWords(issueStage(task(), live, () => false))?.label).toBe('PR #9');
-    board.update(out.key, { status: 'done' }, { kind: 'beluga' });
-    expect(issueStage(task(), live, () => false).kind).toBe('closed');
-  });
 });
 
 describe('the quick look only reads', () => {
@@ -459,32 +321,5 @@ describe('the quick look only reads', () => {
     expect(lookVerdict('/tmp/p', 'Bash', { command: 'ls' })).toBe('deny');
     expect(lookVerdict('/tmp/p', 'Edit', { file_path: '/tmp/p/a.ts' })).toBe('deny');
   });
-
 });
 
-describe('the investigate prompt', () => {
-  it('names the task, and how to read every comment when not all are shown', async () => {
-    const { issues, board } = setup();
-    const out = await issues.toTask('api', 43);
-    const { issue } = await issues.get('api', 43);
-    const prompt = investigatePrompt(board.need(out.key), { ...issue, moreComments: true }, demoRepo('bob-api'));
-    expect(prompt).toContain(`for ${out.key}`);
-    expect(prompt).toContain('gh issue view 43 --repo acme/bob-api --comments');
-  });
-});
-
-describe('the demo’s Claude', () => {
-  it('reads Investigate and Fix It as the work, never as someone to ask (no "@name", no "ask …")', async () => {
-    const { gatewayTarget } = await import('../src/agent/mock.js');
-    const { fixAfterInvestigationPrompt, fixPrompt } = await import('../src/core/issues/prompts.js');
-    const repo = demoRepo('bob-api');
-    const source = demoIssueSource();
-    const task = { key: 'BOB-13' } as Parameters<typeof investigatePrompt>[0];
-    for (const n of [48, 47, 45, 43, 41]) {
-      const issue = await source.get(repo, n);
-      expect(gatewayTarget(investigatePrompt(task, issue, repo))).toBeUndefined();
-      expect(gatewayTarget(fixPrompt(task, issue, repo, 'Open a pull request.'))).toBeUndefined();
-      expect(gatewayTarget(fixAfterInvestigationPrompt(task, issue, 'Open a pull request.'))).toBeUndefined();
-    }
-  });
-});

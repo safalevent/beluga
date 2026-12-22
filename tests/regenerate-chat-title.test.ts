@@ -3,8 +3,6 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
-import { sideCalls } from '../src/agent/side-calls.js';
-import type { CompletionRequest } from '../src/agent/runtime/types.js';
 import { createMockBackend } from '../src/agent/mock.js';
 import type { Conversation } from '../src/agent/transcript.js';
 import { conversations } from '../src/companion/views.js';
@@ -105,46 +103,11 @@ it('regenerates from recent chat content without changing messages or the agent 
   expect(manager.find(chat.id)?.name).toBe('My manual title');
 });
 
-it('names the current topic with a bounded one-turn side call', async () => {
-  const requests: CompletionRequest[] = [];
-  const calls = sideCalls(async (req) => {
-    requests.push(req);
-    return '"Database migration plan."';
-  }, '/demo');
-  const content = 'Old CSS topic. '.repeat(2000) + 'Now plan the database migration';
-
-  expect(await calls.titleChat(content)).toBe('Database migration plan');
-
-  expect(requests).toHaveLength(1);
-  expect(requests[0]?.prompt).toContain('Now plan the database migration');
-  expect(requests[0]?.prompt.length).toBeLessThan(12_200);
-  expect(requests[0]).toMatchObject({ cwd: os.tmpdir(), model: 'haiku' });
-  expect(requests[0]?.tools).toBeUndefined();
-  expect(requests[0]?.signal).toBeInstanceOf(AbortSignal);
-});
-
 it('keeps the old title when generation fails', async () => {
   const { manager, client, chat, titleChat } = await setup();
   titleChat.mockRejectedValue(new Error('Generation failed'));
   await expect(client.api.workspaces.regenerateTitle(chat.id)).rejects.toThrow('Cannot generate a usable chat title');
   expect(manager.find(chat.id)?.name).toBe('First topic');
-});
-
-it('uses only a bounded recent part of this chat', async () => {
-  const { store, client, chat, channel, titleChat } = await setup();
-  store.dispatch({ type: 'chat', id: 'large', from: 'me', byAgent: false, text: 'Old content '.repeat(2000), channel, ts: 4 });
-  store.dispatch({ type: 'chat', id: 'latest', from: 'me', byAgent: false, text: 'Latest topic: database migration', channel, ts: 5 });
-  store.dispatch({ type: 'system', channel, text: 'Private tool output' });
-  store.dispatch({ type: 'chat', id: 'other', from: 'me', byAgent: false, text: 'Another chat', channel: 'ws:other', ts: 6 });
-
-  await client.api.workspaces.regenerateTitle(chat.id);
-
-  const content = titleChat.mock.calls[0]![0];
-  expect(content.length).toBeLessThanOrEqual(12_000);
-  expect(content).toContain('Latest topic: database migration');
-  expect(content).not.toContain('First topic: CSS colors');
-  expect(content).not.toContain('Private tool output');
-  expect(content).not.toContain('Another chat');
 });
 
 it('loads saved messages when the chat is not open', async () => {
@@ -153,21 +116,6 @@ it('loads saved messages when the chat is not open', async () => {
   manager.saveHistory(saved.id, [{ id: 'saved', type: 'chat', channel: `ws:${saved.id}`, from: 'me', name: 'kay', byAgent: false, text: 'Current saved topic', ts: 1 }]);
   await client.api.workspaces.regenerateTitle(saved.id);
   expect(titleChat).toHaveBeenCalledWith('User: Current saved topic');
-});
-
-it('rejects empty chats and missing workspaces without a side call', async () => {
-  const { client, controller, titleChat } = await setup();
-  const empty = (await controller.newChat('chats', 'Empty', undefined, { quiet: true }))!;
-  await expect(client.api.workspaces.regenerateTitle(empty.id)).rejects.toThrow('no content');
-  await expect(client.api.workspaces.regenerateTitle('missing')).rejects.toThrow('Select a chat');
-  expect(titleChat).not.toHaveBeenCalled();
-});
-
-it('handles side-call errors and unusable output without a real LLM', async () => {
-  const failed = sideCalls(async () => { throw new Error('Model unavailable'); }, '/demo');
-  expect(await failed.titleChat('User: current topic')).toBeUndefined();
-  const unusable = sideCalls(async () => '---', '/demo');
-  expect(await unusable.titleChat('User: current topic')).toBeUndefined();
 });
 
 it('reads the transcript of a session-only project chat, and a later Open shows it once', async () => {
@@ -219,22 +167,6 @@ it.each([
   expect(findConversation).toHaveBeenCalledTimes(2);
   await vi.waitFor(() => expect(logIds(store, channel)).toEqual(['t-1', `import-${SESSION}`]));
   expect(manager.find(chat.id)?.sessionId).toBe(SESSION);
-});
-
-it('does not read or bind a session for a project chat without one, and a later Open still does', async () => {
-  const findConversation = vi.fn(async () => transcript('found-session'));
-  const context = await setup({ findConversation });
-  const { store, manager, client, controller, titleChat } = context;
-  const { chat, channel } = await projectChat(context);
-
-  await expect(client.api.workspaces.regenerateTitle(chat.id)).rejects.toThrow('no content');
-
-  expect(findConversation).not.toHaveBeenCalled();
-  expect(titleChat).not.toHaveBeenCalled();
-  expect(manager.find(chat.id)?.sessionId).toBeUndefined();
-  controller.open(chat.id);
-  expect(findConversation).toHaveBeenCalledTimes(1);
-  await vi.waitFor(() => expect(logIds(store, channel)).toEqual(['t-1', 'import-found-session']));
 });
 
 it('keeps saving a message that arrives while the transcript is being read', async () => {

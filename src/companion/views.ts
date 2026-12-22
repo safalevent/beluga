@@ -1,4 +1,4 @@
-import { chatProjectsOf, ownerChatOf } from '../ui/workspace-models.js';
+import { chatProjectsOf, chatWorktreesOf, ownerChatOf } from '../ui/workspace-models.js';
 import { phoneFactories } from './factory-views.js';
 import path from 'node:path';
 import { splitStarters } from '../shared/starters.js';
@@ -48,6 +48,8 @@ import type { LiveClaude, MessageView, PersonView } from '../net/mesh/views.js';
 import { inInboxOrder } from '../shared/inbox-order.js';
 import { liveStepLine } from '../shared/live-step.js';
 import { type Reaction, quickReactions } from '../shared/reactions.js';
+import { askedByOf } from '../shared/asked-by.js';
+import { writerOf } from '../shared/written-by.js';
 import { chatReactions, reactableChannel } from '../core/chat-reactions.js';
 import { resumeOf } from '../core/auto-continue.js';
 import { chatPeople, claudePill, offlineNote, waitingIn, waitingLabel } from '../core/chat-people.js';
@@ -183,6 +185,8 @@ export interface ViewContext {
   readonly oneYou?: () => OneYouHere;
   /** Every place work can run (Machines.places): what "@" offers in a message box. */
   readonly places?: () => readonly Place[];
+  /** On a factory: the member whose phone this is for (their peer id there), so their own messages are theirs. */
+  readonly member?: string;
 }
 
 /** What Home's one-you parts are made of (companion/launch.ts reads them off the session). */
@@ -540,17 +544,25 @@ function withStartersNamed(text: string): string {
   return starters.length ? `${words}\n\n_With ${starters.length === 1 ? 'a starter prompt' : `${starters.length} starter prompts`}: ${starters.map((x) => x.title).join(', ')}_` : text;
 }
 
-function turnOf(state: DomainState, item: LogItem, outputs: readonly OutputView[], cc: ReadonlyMap<string, CcAgent> = new Map(), steer?: SteeredMessage, pictures: (prose: ProseView) => ProseView = (p) => p, appSteps?: ViewContext['appSteps']): TurnView | undefined {
+/** On a member's phone: a chat another member of the factory started. */
+function othersChat(state: DomainState, channel: string, member: string | undefined): boolean {
+  if (!member || !channel.startsWith('ws:')) return false;
+  const by = askedByOf(state.projects.flatMap((p) => p.workspaces).find((w) => w.id === channel.slice(3))?.askedBy);
+  return by?.kind === 'member' && by.id !== member;
+}
+
+function turnOf(state: DomainState, item: LogItem, outputs: readonly OutputView[], cc: ReadonlyMap<string, CcAgent> = new Map(), steer?: SteeredMessage, pictures: (prose: ProseView) => ProseView = (p) => p, appSteps?: ViewContext['appSteps'], member?: string): TurnView | undefined {
   const me = myId(state);
   // A task-run notice saved as your message before BLG-1258: Beluga's line, not yours.
   const oldNotice = item.type === 'chat' ? oldTaskRunNotice(item, me) : undefined;
   if (oldNotice) return { id: item.id, who: 'system', name: 'Beluga', prose: proseOf(taskRunText(oldNotice)), ts: item.ts };
   if (item.type === 'chat') {
-    const who = item.byAgent ? 'claude' : item.from === me ? 'you' : 'friend';
+    const writer = writerOf(item, { selfId: me, member, othersChat: othersChat(state, item.channel, member) });
+    const who = item.byAgent ? 'claude' : writer.mine ? 'you' : 'friend';
     const prose = who === 'claude' ? pictures(proseOf(item.text)) : proseOf(withStartersNamed(item.text));
     const edit = who === 'you' && !steer && !item.via && !item.fromApp ? editOf(state, item.channel, item.text, prose) : undefined;
     const reactions = reactableChannel(item.channel) ? chipsView(state, chatReactions(item), me) : undefined;
-    return { id: item.id, who, name: clip(who === 'you' ? myName(state) : item.name, 100), ...(who === 'claude' ? { agent: item.agent ?? CLAUDE_AGENT } : {}), ...(item.via ? { via: clip(item.via.name, 80) } : item.fromApp ? { via: clip(`the ${item.fromApp} app`, 80) } : {}), prose, ts: item.ts, ...(steer && who === 'you' ? { steer: { request: clip(steer.request, 200), waiting: steer.waiting } } : {}), ...(edit ? { edit } : {}), ...(reactableChannel(item.channel) ? { reactable: true } : {}), ...(reactions ? { reactions } : {}) };
+    return { id: item.id, who, name: clip(who === 'you' && !item.by ? myName(state) : item.byAgent ? item.name : writer.name, 100), ...(who === 'claude' ? { agent: item.agent ?? CLAUDE_AGENT } : {}), ...(item.via ? { via: clip(item.via.name, 80) } : item.fromApp ? { via: clip(`the ${item.fromApp} app`, 80) } : {}), prose, ts: item.ts, ...(steer && who === 'you' ? { steer: { request: clip(steer.request, 200), waiting: steer.waiting } } : {}), ...(edit ? { edit } : {}), ...(reactableChannel(item.channel) ? { reactable: true } : {}), ...(reactions ? { reactions } : {}) };
   }
   if (item.type === 'system') {
     // Earlier lines of a shared workspace's conversation ("bob: …") read as that person's turn.
@@ -714,19 +726,21 @@ function worksInOf(state: DomainState, channel: string): Pick<ConvSummary, 'work
 }
 
 /**
- * 1.76: each worktree a chat works in, in its own project as the Mac lists it: the chat's summary (its
- * topic, so it opens the chat) under the worktree's name and project.
+ * 1.76: a chat in each other project it works in, once: the chat's own summary (its topic and title)
+ * under that project. The phone lists it while you look at that project alone.
  */
 function worktreeRows(state: DomainState, summaries: ReadonlyMap<string, ConvSummary>, ctx?: ViewContext): Array<{ readonly projectId: string; readonly project: string; readonly row: ConvSummary }> {
-  return state.projects.flatMap((p) =>
-    p.workspaces.flatMap((w) => {
+  return state.projects.flatMap((p) => {
+    const listed = new Set([...p.workspaces.filter((w) => w.kind === 'chat').map((w) => w.id)]);
+    return p.workspaces.flatMap((w) => {
       const chat = w.kind === 'worktree' && !w.archived ? ownerChatOf(state.projects, w) : undefined;
       const of = chat ? summaries.get(`conv:ws:${chat.id}`) : undefined;
-      if (!chat || !of) return [];
+      if (!chat || !of || listed.has(chat.id)) return [];
+      listed.add(chat.id);
       const { worksIn: _w, ...rest } = of;
-      return [{ projectId: p.id, project: p.name, row: { ...rest, title: clip(w.name, 300), project: clip(p.name, 200), projectId: clip(p.id, 200), ...iconOf(ctx, p.id), worktreeOf: clip(of.title, 300), ...notOnPrOf(state, `ws:${w.id}`) } }];
-    }),
-  );
+      return [{ projectId: p.id, project: p.name, row: { ...rest, project: clip(p.name, 200), projectId: clip(p.id, 200), ...iconOf(ctx, p.id), worktreeOf: clip(of.title, 300) } }];
+    });
+  });
 }
 
 /** 1.69: who asked for this work, when another device of yours did (BLG-1340): it's watch-only here until Take Over Here. */
@@ -743,11 +757,12 @@ function sharedOf(state: DomainState, channel: string): Pick<ConvSummary, 'share
   return count ? { shared: Math.min(count, 1000) } : {};
 }
 
-/** A worktree's commits its open PR doesn't have (BLG-840), as the Mac's row chip counts them. */
+/** The commits an open PR doesn't have (BLG-840), a worktree's or those of a chat's worktrees, as the Mac's row chip counts them. */
 function notOnPrOf(state: DomainState, channel: string): Pick<ConvSummary, 'notOnPr'> {
   const id = channel.startsWith('ws:') ? channel.slice(3) : undefined;
   const ws = id ? state.projects.flatMap((p) => p.workspaces).find((w) => w.id === id) : undefined;
-  const gap = ws?.kind === 'worktree' && !ws.archived ? notOnPr(state.prs[ws.id], ws) : undefined;
+  const own = !ws || ws.archived ? [] : ws.kind === 'chat' ? chatWorktreesOf(state.projects, ws) : ws.kind === 'worktree' ? [ws] : [];
+  const gap = own.map((w) => notOnPr(state.prs[w.id], w)).find((g) => g !== undefined);
   return gap ? { notOnPr: { count: Math.min(gap.count, 100_000), pr: gap.number } } : {};
 }
 
@@ -912,7 +927,7 @@ export function convTurns(state: DomainState, ctx: ViewContext, named: string, o
   const outputs = task ? [] : outputsOf(ctx, conv);
   const cc = ccAgents(state, channel);
   const pictures = (p: ProseView) => withPictures(p, ctx.refs, 'cwd' in conv ? conv.cwd : undefined);
-  const turned = task ? taskTurns(state, ctx, task) : withLateOutputs(withSteers(state, itemsOf(state, channel)).flatMap(({ item, steer }) => (turnOf(state, item, outputs, cc, steer, pictures, ctx.appSteps) ?? [])), outputs);
+  const turned = task ? taskTurns(state, ctx, task) : withLateOutputs(withSteers(state, itemsOf(state, channel)).flatMap(({ item, steer }) => (turnOf(state, item, outputs, cc, steer, pictures, ctx.appSteps, ctx.member) ?? [])), outputs);
   // A run stopped by your usage limit: when it continues on its own (1.42).
   const resume = task ? undefined : resumeOf(state, channel, Date.now());
   const all = resume ? turned.map((t) => (t.id === resume.id ? { ...t, resumesAt: resume.at } : t)) : turned;

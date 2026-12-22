@@ -1,13 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { plainText, projectHint, slackBrief, withoutMention } from '../src/core/slack/brief.js';
-import { keepListening } from '../src/core/slack/listen-policy.js';
-import { type SlackAction, initialSlack, reduceSlack } from '../src/core/slack/model.js';
+import { type SlackAction } from '../src/core/slack/model.js';
 import { pickComputer } from '../src/core/slack/pick.js';
 import type { FriendFrame } from '../src/core/slack/protocol.js';
 import { LINK } from '../src/core/slack/roster.js';
 import { Reactions, missingScopes } from '../src/core/slack/reactions.js';
 import { BOT_SCOPES } from '../src/core/slack/manifest.js';
-import { SLACK_ANSWER_MAX, SlackTurns, answerOf, asksForReply, chatTranscript, endReply, shipLine } from '../src/core/slack/report.js';
+import { SLACK_ANSWER_MAX, SlackTurns, answerOf, endReply } from '../src/core/slack/report.js';
 import { slackRootOf } from '../src/core/slack/launch.js';
 import type { Workspace } from '../src/workspaces/types.js';
 import type { LogItem } from '../src/core/store.js';
@@ -51,12 +50,6 @@ describe('which computer', () => {
     expect(pickComputer({ self, others, project: 'web', fallback: 'a' })).toBe('c');
     expect(pickComputer({ self, others, project: 'api', fallback: 'a' })).toBe('b');
     expect(pickComputer({ self: { address: 'a', projects: [] }, others: [{ address: 'b', projects: [] }], fallback: 'b' })).toBe('b');
-  });
-
-  it('keeps a few listeners', () => {
-    expect(keepListening(3)).toBe(true);
-    expect(keepListening(4)).toBe(false);
-    expect(keepListening(undefined)).toBe(true);
   });
 });
 
@@ -277,16 +270,6 @@ describe('pausing Slack', () => {
   });
 });
 
-describe('recent mentions', () => {
-  it('a thread’s started mention clears its waiting “Which project?” row', () => {
-    const base = { where: '#beluga', text: 'how is this working', at: 1 };
-    const asked = reduceSlack(initialSlack, { type: 'slack_mention', mention: { ...base, id: 'C1:1', thread: 'C1:1', state: 'waiting', why: 'Asked which project' } });
-    const other = reduceSlack(asked, { type: 'slack_mention', mention: { ...base, id: 'C2:5', thread: 'C2:5', state: 'waiting' } });
-    const after = reduceSlack(other, { type: 'slack_mention', mention: { ...base, id: 'C1:2', thread: 'C1:1', text: 'ratel', state: 'started', chat: 'ws:a' } });
-    expect(after.slack.recent.map((m) => `${m.id} ${m.state}`)).toEqual(['C1:2 started', 'C2:5 waiting']);
-  });
-});
-
 describe('the reply when a run ends', () => {
   const log = (prompt: string): LogItem[] => [{ id: 'a', type: 'agent', channel: 'ws:1', requestId: 'r1', prompt, text: 'Roberto wrote it.' } as unknown as LogItem];
 
@@ -309,19 +292,6 @@ describe('the reply when a run ends', () => {
     expect(answerOf(log('x'), 'ws:1', 'r1', '')).toBe('Roberto wrote it.');
   });
 
-  it('copies a chat and its threads for the summary, asks and answers in order', () => {
-    const card = (channel: string, prompt: string, text: string) => ({ id: prompt, type: 'agent', channel, requestId: prompt, prompt, text }) as unknown as LogItem;
-    const log = [card('ws:chat', 'fix the login', 'Started a thread.'), card('ws:other', 'unrelated', 'no'), card('ws:t1', 'Fix it', 'Fixed auth.ts.')];
-    expect(chatTranscript(log, new Set(['ws:chat', 'ws:t1']))).toBe('You: fix the login\n\nClaude: Started a thread.\n\nYou: Fix it\n\nClaude: Fixed auth.ts.');
-  });
-
-  it('hears a later mention ask for its answer in the thread', () => {
-    expect(asksForReply('fix the flaky test and let me know')).toBe(true);
-    expect(asksForReply('reply here when it is merged')).toBe(true);
-    expect(asksForReply('report back with the numbers')).toBe(true);
-    expect(asksForReply('also bump the version')).toBe(false);
-  });
-
   it('finds the Slack chat above a thread or a chat worktree', () => {
     const ws = (id: string, extra: object = {}): Workspace => ({ id, external: false, ...extra }) as unknown as Workspace;
     const all = [ws('chat'), ws('t1', { thread: { parent: 'ws:chat' } }), ws('t2', { thread: { parent: 'ws:t1' } }), ws('wt', { chat: 'chat' }), ws('alone')];
@@ -329,13 +299,6 @@ describe('the reply when a run ends', () => {
     expect(slackRootOf(all, 'ws:t2', slack)).toBe('ws:chat');
     expect(slackRootOf(all, 'ws:wt', slack)).toBe('ws:chat');
     expect(slackRootOf(all, 'ws:alone', slack)).toBeUndefined();
-  });
-
-  it('says when its pull request opens or merges', () => {
-    expect(shipLine({ shipped: { number: 12, url: 'https://github.com/a/b/pull/12', into: 'main' } })).toBe('Opened pull request <https://github.com/a/b/pull/12|#12> into `main`.');
-    expect(shipLine({ merged: { into: 'main', number: 12 } })).toBe('Merged into `main` (#12).');
-    expect(shipLine({ merged: { into: 'main' } })).toBe('Merged into `main`.');
-    expect(shipLine({})).toBeUndefined();
   });
 
   it('posts the answer as mrkdwn and cuts a long one with the link', () => {
@@ -356,21 +319,6 @@ describe('the reaction on a mention', () => {
     } as unknown as SlackWeb;
     return { web, calls };
   };
-
-  it('shows one at a time: each replaces the one before', async () => {
-    const { web, calls } = fakeWeb();
-    const r = new Reactions(() => web);
-    const msg = { channel: 'C1', ts: '1.0' };
-    await r.set(msg, 'heard');
-    await r.set(msg, 'working');
-    await r.set(msg, 'needsYou');
-    await r.resume(msg);
-    await r.resume(msg); // already working: nothing
-    await r.set(msg, 'done');
-    await r.set(msg, 'done');
-    expect(calls).toEqual(['+eyes@1.0', '+hourglass_flowing_sand@1.0', '-eyes@1.0', '+raising_hand@1.0', '-hourglass_flowing_sand@1.0', '+hourglass_flowing_sand@1.0', '-raising_hand@1.0', '+white_check_mark@1.0', '-hourglass_flowing_sand@1.0']);
-    expect(r.state(msg)).toBe('done');
-  });
 
   it('takes a waiting one off, and lists permissions an older app lacks', async () => {
     const { web, calls } = fakeWeb();

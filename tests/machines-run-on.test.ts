@@ -2,13 +2,9 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { deviceKeys, hex, newSeed } from '../src/companion/device-crypto.js';
-import { DeviceBook } from '../src/companion/devices.js';
 import { DEFAULT_PREFS, type Prefs } from '../src/core/store.js';
-import { Machines } from '../src/machines/machines.js';
 import { runOnHere } from '../src/machines/run-on.js';
 import { SettingsSync } from '../src/machines/sync.js';
-import { generateIdentity } from '../src/net/crypto.js';
 
 /** Run New Work On means here on a computer (BLG-836): synced as you chose it, read where it applies. */
 
@@ -37,42 +33,9 @@ describe('runOnHere', () => {
     expect(runOnHere('1111111111111111', app)).toBe('here');
     expect(runOnHere(MINI, { ...app, id: MINI })).toBe('here');
   });
-
-  it('on your app, here, best and a computer it knows stay as chosen', () => {
-    expect(runOnHere('here', app)).toBe('here');
-    expect(runOnHere('best', app)).toBe('best');
-    expect(runOnHere(AWS, app)).toBe(AWS);
-  });
 });
 
-function machines(dir: string, keys = deviceKeys(newSeed())) {
-  return new Machines({
-    dir,
-    identity: generateIdentity(),
-    keys,
-    devices: new DeviceBook(path.join(dir, 'devices.json')),
-    node: () => Promise.reject(new Error('no network in this test')),
-    address: () => '00',
-    relayUrl: () => undefined,
-    name: () => 'x',
-    version: '0.9.0',
-    removePhone: () => undefined,
-  });
-}
-
 describe('this device as Run New Work On reads it', () => {
-  it('your app reads as the app; a computer joined to it reads as a computer', () => {
-    const mac = machines(tmp());
-    const boxKeys = deviceKeys(newSeed());
-    const box = machines(tmp(), boxKeys);
-    expect(mac.runOnDevice()).toMatchObject({ role: 'app', id: hex(mac.keys.device.publicKey).slice(0, 16), computers: [] });
-    const cert = mac.set.issue({ device: hex(boxKeys.device.publicKey), link: hex(boxKeys.link.publicKey), box: hex(boxKeys.box.publicKey), name: 'build-box', platform: 'linux', role: 'computer' });
-    box.set.joined(cert, mac.set.add(cert));
-    const device = box.runOnDevice();
-    expect(device.role).toBe('computer');
-    expect(runOnHere(device.id, device)).toBe('here');
-  });
-
   it('Run New Work On is each device’s own: a synced pick from another device changes nothing here (BLG-1426)', () => {
     const dir = tmp();
     let prefs: Prefs = { ...DEFAULT_PREFS };

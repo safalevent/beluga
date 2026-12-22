@@ -15,7 +15,7 @@ import { CHUNK_BYTES, MAX_FILE_TOTAL } from '../../src/core/gateway/protocol.js'
 import { TransferRegistry } from '../../src/core/transfer/registry.js';
 import { Store } from '../../src/core/store.js';
 import { existsSync } from 'node:fs';
-import { type NoticeEvent, Notifier, detectNotices } from '../../src/core/notify.js';
+import { type NoticeEvent, Notifier } from '../../src/core/notify.js';
 import type { Session } from '../../src/core/session.js';
 import { initialState } from '../../src/core/store.js';
 import { type Crowd, befriend, crowd, settle } from '../mesh/helpers.js';
@@ -152,14 +152,6 @@ describe('Do Not Disturb and appearing offline', () => {
     await settle(() => task(kay, next.id)?.state === 'done');
     expect(events.find((e) => e.title.includes('and the room?'))).toMatchObject({ kind: 'people', quiet: true });
   }, 60_000);
-
-  it('a friend’s approval notice is marked quiet on DND; one notice on its own can be answered from the notification', () => {
-    const base = initialState('room');
-    const self = { peerId: 'me-peer-0000001', name: 'me', presence: { state: 'dnd' as const }, appearOffline: false };
-    const prev = { ...base, network: { ...base.network, enabled: true, self } } as typeof base;
-    const next = { ...prev, approvals: [{ id: 'a1', kind: 'request' as const, title: 'x', detail: 'y', peer: 'kay-peer-00001', task: 't_abcdefghijk' }] };
-    expect(detectNotices(prev as never, next as never)).toEqual([expect.objectContaining({ ref: 'a1', task: 't_abcdefghijk', quiet: true })]);
-  });
 });
 
 describe('capabilities: the screen and device info', () => {

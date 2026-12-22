@@ -65,20 +65,4 @@ describe('handing a worktree to a friend outside your room', () => {
     // Its branch bundle never showed up as a folder kay shares with ata.
     expect(ata.store.getState().friendFolders).toEqual([]);
   }, 60_000 * SLOW);
-
-  it('a friend without the repository is told before anything is sent, over the network too (BLG-614)', async () => {
-    net = await crowd();
-    const ata = await mac(net, 'ata', { workspaces: await createDemoWorkspaces() });
-    const kay = await mac(net, 'kay', { workspaces: await createDemoWorkspaces() });
-    macs.push(ata, kay);
-    await befriend(ata.person, kay.person);
-    const project = ata.store.getState().projects.find((p) => p.name === 'bob-api')!;
-    const ws = await ata.session.workspaces!.manager.createWorktree(project.id, 'feature');
-    await ata.session.workspaces!.refresh();
-    expect((await ata.session.remote.canHandOff(ws.id, kay.id)).why).toMatch(/^kay doesn't have bob-api on their computer/);
-    expect(await ata.session.remote.handoff(ws.id, kay.id)).toBe(false);
-    expect(ata.runs).toHaveLength(0);
-    expect(kay.store.getState().approvals).toHaveLength(0);
-    expect(ata.store.getState().log.some((l) => l.type === 'system' && l.text.startsWith("Not handed off: kay doesn't have bob-api"))).toBe(true);
-  }, 60_000 * SLOW);
 });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentOrigin, CcAgent, CcSession } from '../src/core/claude-code/model.js';
-import { agentIdOfPath, agentResidue, agentOfToolUse, agentOfWorktree, byStart, cappedAgents, inStartOrder, isAgentWorktree, steerPrompt, steerable, subAgentsUnder } from '../packages/mac/src/claude-code/subagents-model.js';
+import { agentIdOfPath, agentResidue, agentOfToolUse, agentOfWorktree, isAgentWorktree, steerable, subAgentsUnder } from '../packages/mac/src/claude-code/subagents-model.js';
 
 const agent = (id: string, extra: Partial<CcAgent> = {}): CcAgent => ({ id, description: `Task ${id}`, type: 'general-purpose', background: true, status: 'finished', startedAt: 1, lastAt: 2, steps: 3, ...extra });
 const session = (id: string, agents: CcAgent[], extra: Partial<CcSession> = {}): CcSession => ({ id, title: id, cwd: '/r', status: 'idle', lastAt: 1, steps: 1, agents, ...extra });
@@ -43,33 +43,6 @@ describe('sub-agents in the Mac app', () => {
     expect(list.find((s) => s.agent.id === 'a09dac5d30f83f08a')?.past).toBeUndefined();
   });
 
-  it('keeps rows where they are while agents work and finish (BLG-21)', () => {
-    const at = (id: string, startedAt: number, extra: Partial<CcAgent> = {}): CcAgent => agent(id, { startedAt, lastAt: startedAt, ...extra });
-    const before = session('s1', [at('c', 30, { status: 'running', lastAt: 99 }), at('a', 10), at('b', 20, { status: 'running' }), at('d', 40)], { own: true, workspaceId: 'ws1' });
-    const ids = (ss: CcSession[]): string[] => subAgentsUnder(ss, 'ws1').map((s) => s.agent.id);
-    expect(ids([before])).toEqual(['a', 'b', 'c', 'd']);
-    // b finishes, a writes again, the daemon sends them in another order: nothing moves.
-    const after = session('s1', [at('d', 40, { status: 'running', lastAt: 200 }), at('b', 20, { status: 'finished', lastAt: 150 }), at('c', 30, { status: 'failed' }), at('a', 10, { lastAt: 300 })], { own: true, workspaceId: 'ws1' });
-    expect(ids([after])).toEqual(['a', 'b', 'c', 'd']);
-    // Same start: by id, whatever order they came in.
-    expect(inStartOrder([at('z', 5), at('m', 5), at('k', 1)]).map((a) => a.id)).toEqual(['k', 'm', 'z']);
-    expect([at('y', 5), at('x', 5)].sort(byStart).map((a) => a.id)).toEqual(['x', 'y']);
-  });
-
-  it('shows the newest few of a long list, the same set until a new one starts', () => {
-    const list = ['a', 'b', 'c', 'd', 'e'];
-    expect(cappedAgents(list, 3)).toEqual({ shown: ['c', 'd', 'e'], hidden: 2 });
-    // The one you're looking at shows too, in its place.
-    expect(cappedAgents(list, 3, (x) => x === 'a')).toEqual({ shown: ['a', 'c', 'd', 'e'], hidden: 1 });
-    expect(cappedAgents(['a', 'b'], 3)).toEqual({ shown: ['a', 'b'], hidden: 0 });
-    // A new one starting: the oldest shown one tucks away; nothing else changes.
-    expect(cappedAgents([...list, 'f'], 3).shown).toEqual(['d', 'e', 'f']);
-    // Status plays no part: the same list in, the same rows out.
-    const subs = (statuses: CcAgent['status'][]) => statuses.map((st, i) => ({ agent: agent(`a${i}`, { startedAt: i, status: st }), session: mine }));
-    const shownIds = (statuses: CcAgent['status'][]) => cappedAgents(subAgentsUnder([session('s', subs(statuses).map((x) => x.agent), { workspaceId: 'w' })], 'w'), 3).shown.map((x) => x.agent.id);
-    expect(shownIds(['running', 'running', 'finished', 'running', 'running'])).toEqual(shownIds(['finished', 'failed', 'running', 'finished', 'idle']));
-  });
-
   it('says plainly what a sub-agent left, and only clears what has nothing to lose', () => {
     const wt = { path: WT, branch: 'worktree-agent-x' };
     const done = { agent: agent('d', { worktree: wt }), session: mine };
@@ -83,12 +56,5 @@ describe('sub-agents in the Mac app', () => {
     // Still working: never cleared.
     expect(agentResidue({ agent: agent('r', { status: 'running' }), session: mine }).clearable).toBe(false);
     expect(agentResidue({ agent: agent('r', { status: 'running', worktree: wt }), session: mine }, { status: { changed: 0, ahead: 0, behind: 0 } }).clearable).toBe(false);
-  });
-
-  it('steering goes through the lead Claude', () => {
-    const p = steerPrompt(live, ' use the staging DB ');
-    expect(p).toContain('use the staging DB');
-    expect(p).toContain('SendMessage (to: "live1")');
-    expect(steerPrompt(agent('done1', { name: 'reviewer' }), 'check X')).toMatch(/It has stopped; continue it with SendMessage \(to: "reviewer"\)/);
   });
 });

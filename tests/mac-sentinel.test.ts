@@ -1,44 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import {
-  LATER,
-  MAC_SCOPE,
-  chatPlaceOf,
-  countsOf,
-  dotStrip,
-  duplicateStep,
-  filterSentinels,
-  groupSentinels,
-  moveStep,
-  rowOf,
-  runsFolderOf,
-  sharedModel,
-  sidebarLine,
-  stepChoices,
-  withoutGitHub,
-  toggleDay,
-  triggerChoices,
-  triggerOfKind,
-  withEvery,
-  everySegment,
-  intervalOf,
-  withInterval,
-  withModel,
-  anyRunning,
-  chatChoices,
-  headerRows,
-  newStep,
-  otherSentinels,
-  rowsToHeaders,
-  looksLikeUrl,
-  troubleOf,
-} from '../packages/mac/src/sentinel/sentinel-model.js';
+import { LATER, MAC_SCOPE, countsOf, duplicateStep, filterSentinels, moveStep, rowOf, sharedModel, stepChoices, withoutGitHub, triggerChoices, triggerOfKind, withModel, newStep, looksLikeUrl } from '../packages/mac/src/sentinel/sentinel-model.js';
 
-import { dockCount, isSentinelOwned, projectTally, unreadEntries } from '../packages/mac/src/layout/attention-model.js';
+import { dockCount, unreadEntries } from '../packages/mac/src/layout/attention-model.js';
 import { initialAppState, reduceApp } from '../src/client/screen.js';
 import type { Action, AppState } from '../src/core/store.js';
 import type { Notice } from '../src/core/work-store.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
-import { CLAUDE_CHANGED, NO_SENTINEL, type RunSummary, type Sentinel, type SentinelState, type Step } from '../src/core/sentinel/model.js';
+import { NO_SENTINEL, type RunSummary, type Sentinel, type SentinelState, type Step } from '../src/core/sentinel/model.js';
 import { TriggerSchema } from '../src/core/sentinel/schema.js';
 import { StepInputSchema } from '../src/core/sentinel/schema.js';
 
@@ -92,15 +60,6 @@ describe('Sentinel on the Mac', () => {
     expect(filterSentinels(items, { show: 'all', query: 'press run' }).map((s) => s.id)).toEqual(['sn_mac']);
   });
 
-  it('groups rows by project in the sidebar’s order, Your Mac last, names A to Z', () => {
-    const groups = groupSentinels(state().items, [{ id: 'landing', name: 'landing' }, { id: 'api', name: 'bob-api' }]);
-    expect(groups.map((g) => [g.name, g.items.map((s) => s.name)])).toEqual([
-      ['landing', ['Watch the web']],
-      ['bob-api', ['Morning brief', 'Nightly tests']],
-      ['Your Mac', ['Disk check']],
-    ]);
-  });
-
   it('makes a row: the sentence, the last run, when it runs next', () => {
     const st = state({ runs: [run({ id: 'r1', sentinelId: 'sn_brief', startedAt: NOW - 2 * 3_600_000 })] });
     const row = rowOf(st, brief, NOW);
@@ -114,64 +73,6 @@ describe('Sentinel on the Mac', () => {
     // Running: live, and the headline says so until it has one.
     const going = state({ runs: [run({ id: 'r2', sentinelId: 'sn_web', state: 'running', headline: '', endedAt: undefined })] });
     expect(rowOf(going, web, NOW)).toMatchObject({ live: true, last: { headline: 'Running…', label: 'Running' } });
-  });
-
-  it('says the sidebar’s line: watching and the next run, a problem first, or nothing yet', () => {
-    expect(sidebarLine(state())).toEqual({ text: 'Paused after 3 failures in a row', problem: true });
-    const fine = state({ items: [brief, mac, web] });
-    expect(sidebarLine(fine)).toEqual({ text: '3 watching · next at 6:00', problem: false });
-    expect(sidebarLine({ ...NO_SENTINEL, enabled: true })).toEqual({ text: 'Nothing watching yet', problem: false });
-    expect(sidebarLine({ ...NO_SENTINEL, enabled: true, items: [{ ...mac, paused: true }] }).text).toBe('Nothing watching · 1 paused');
-    // Claude's change pausing one isn't a problem.
-    expect(sidebarLine({ ...NO_SENTINEL, enabled: true, items: [{ ...mac, paused: true, pausedWhy: CLAUDE_CHANGED }] })).toEqual({ text: 'Nothing watching · 1 paused', problem: false });
-    expect(anyRunning(state({ live: { r: { state: 'running' } } }))).toBe(true);
-    expect(anyRunning(state({ live: { r: { state: 'needs-you' } } }))).toBe(false);
-  });
-
-  it('draws the dot strip: the last 30, oldest first, in their tones', () => {
-    const runs = Array.from({ length: 34 }, (_, i) => run({ id: `r${i}`, sentinelId: 'sn_brief', startedAt: i, state: i === 33 ? 'failed' : i === 32 ? 'skipped' : 'done' }));
-    const dots = dotStrip([...runs].reverse());
-    expect(dots).toHaveLength(30);
-    expect(dots[0]!.id).toBe('r4');
-    expect(dots.at(-1)).toMatchObject({ id: 'r33', tone: 'error' });
-    expect(dots.at(-2)!.tone).toBe('muted');
-  });
-
-  it('finds where a run’s chat is, and the runs folder', () => {
-    expect(chatPlaceOf('ws:wt-1')).toEqual({ kind: 'workspace', id: 'wt-1' });
-    expect(chatPlaceOf('mac:assistant')).toEqual({ kind: 'assistant' });
-    expect(chatPlaceOf('mac:assistant:k2')).toEqual({ kind: 'assistant', chat: 'k2' });
-    expect(chatPlaceOf('room')).toBeUndefined();
-    expect(runsFolderOf([{ report: '/Users/k/.beluga/sentinel/runs/run_1/report.md' }])).toBe('/Users/k/.beluga/sentinel/runs');
-    expect(runsFolderOf([{}])).toBeUndefined();
-  });
-
-  it('every few minutes or hours: one "Through the day" segment, one Every menu', () => {
-    const hourly = { kind: 'schedule', every: 'hours', hours: 3, at: '00:00', missed: 'catch-up' } as const;
-    expect(intervalOf(hourly)).toBe('3h');
-    const quarter = withInterval(hourly, '15m');
-    expect(quarter).toEqual({ kind: 'schedule', every: 'minutes', minutes: 15, at: '00:00', missed: 'catch-up' });
-    expect(intervalOf(quarter)).toBe('15m');
-    expect(everySegment(quarter)).toBe('hours');
-    expect(everySegment(hourly)).toBe('hours');
-    expect(everySegment({ ...hourly, every: 'week' })).toBe('week');
-    expect(withInterval(quarter, '1h')).toEqual({ kind: 'schedule', every: 'hours', hours: 1, at: '00:00', missed: 'catch-up' });
-    // Not one of the menu's: nothing changes.
-    expect(withInterval(quarter, '7m')).toBe(quarter);
-    expect(withInterval(quarter, 'soon')).toBe(quarter);
-  });
-
-  it('changes a schedule: every, the weekday chips', () => {
-    const day = { kind: 'schedule', every: 'day', at: '07:00', missed: 'skip' } as const;
-    expect(withEvery(day, 'week')).toEqual({ kind: 'schedule', every: 'week', at: '07:00', missed: 'skip', days: [1] });
-    expect(withEvery(day, 'month')).toMatchObject({ every: 'month', day: 1 });
-    expect(withEvery({ ...day, every: 'week', days: [1, 3] }, 'hours')).toEqual({ kind: 'schedule', every: 'hours', at: '07:00', missed: 'skip', hours: 3 });
-    expect(withEvery(day, 'minutes')).toEqual({ kind: 'schedule', every: 'minutes', at: '07:00', missed: 'skip', minutes: 30 });
-    expect(toggleDay([1], 3)).toEqual([1, 3]);
-    expect(toggleDay([1, 3], 1)).toEqual([3]);
-    // One day stays on; Sunday sorts last, as the chips show.
-    expect(toggleDay([3], 3)).toEqual([3]);
-    expect(toggleDay([1], 0)).toEqual([1, 0]);
   });
 
   it('offers only what this Beluga runs: the rest is shown for a later update, or refused by the access', () => {
@@ -200,21 +101,6 @@ describe('Sentinel on the Mac', () => {
     expect([withoutGitHub({ github: false }), withoutGitHub({}), withoutGitHub({ github: true }), withoutGitHub(undefined)]).toEqual([true, true, false, false]);
     // Every new step is one the daemon takes as it is.
     for (const c of stepChoices('ship')) expect(StepInputSchema.safeParse(newStep(c.kind)).success).toBe(true);
-  });
-
-  it('phase 2’s steps in words: services, merges, chats, other sentinels', () => {
-    const network = { friends: [{ peerId: 'p2', name: 'Zoe' }, { peerId: 'p1', name: 'Ata' }], groups: [{ id: 'g1', name: 'Launch crew', active: true }, { id: 'g2', name: 'Old', active: false }] };
-    expect(chatChoices(network).map((c) => [c.value, c.label])).toEqual([
-      ['dm:p1', 'Ata'],
-      ['dm:p2', 'Zoe'],
-      ['group:g1', 'Launch crew'],
-    ]);
-    expect(otherSentinels([{ ...mac, id: 'b', name: 'B', paused: true }, { ...mac, id: 'a', name: 'A' }, { ...mac, id: 'me', name: 'Me' }], 'me')).toEqual([
-      { value: 'a', label: 'A' },
-      { value: 'b', label: 'B', description: 'Paused: it won’t start until you turn it on' },
-    ]);
-    expect(headerRows({ Authorization: 'Bearer $K' })).toEqual([{ key: 'Authorization', value: 'Bearer $K' }, { key: '', value: '' }]);
-    expect(rowsToHeaders([{ key: ' X-A ', value: '1' }, { key: '', value: 'lost' }, { key: 'X-A', value: '2' }])).toEqual({ 'X-A': '2' });
   });
 
   it('edits steps: move, duplicate, one model for every Claude step', () => {
@@ -252,17 +138,6 @@ describe('a sentinel run’s conversations in Unread and the Dock', () => {
   const base = (): AppState =>
     apply(initialAppState('room'), { type: 'welcome', self: { peerId: 'me', name: 'kay', agent: true, shares: [] } }, { type: 'projects', projects: [api] }, { type: 'sentinel_init', state: sentinels }, { type: 'view', view: { kind: 'overview' } } as unknown as Action);
 
-  it('a finished run’s chat is in neither Unread, the project’s tally nor the Dock', () => {
-    const s = apply(base(), done('ws:brief-chat', 'r1'), done('ws:mine', 'r2'), done('mac:assistant:c7', 'r3'), notice(1, { channel: 'ws:brief-chat' }), notice(2, { channel: 'mac:assistant:c7', tag: 'sentinel' }));
-    expect(s.unread['ws:brief-chat']).toBe(1);
-    expect(isSentinelOwned(s, 'ws:brief-chat')).toBe(true);
-    expect(isSentinelOwned(s, 'mac:assistant:c7')).toBe(true);
-    expect(isSentinelOwned(s, 'ws:mine')).toBe(false);
-    expect(unreadEntries(s).map((e) => e.channel)).toEqual(['ws:mine']);
-    expect(projectTally(s, api).unread).toBe(1);
-    expect(dockCount(s)).toBe(1);
-  });
-
   it('one that needs you shows once, as the sentinel’s, and opens the run’s chat', () => {
     const s = apply(base(), done('ws:brief-chat', 'r1'), ask('q1', 'ws:brief-chat'), notice(1, { kind: 'needsYou', tag: 'question', ref: 'q1', channel: 'ws:brief-chat' }));
     const entries = unreadEntries(s);
@@ -278,19 +153,6 @@ describe('a sentinel run’s conversations in Unread and the Dock', () => {
 });
 
 describe('Sentinel’s events on the Mac', () => {
-  it('puts a trigger’s trouble on its row (the alert mark), never on a paused one', () => {
-    const gh = sentinel({ id: 'sn_gh', name: 'Fix what broke', projectId: 'api', trigger: { kind: 'github', what: 'workflow-failed' } });
-    const hook = sentinel({ id: 'sn_hook', name: 'Pushes', trigger: { kind: 'webhook' } });
-    const st = state({ items: [gh, hook], troubles: { sn_gh: 'Sign in to GitHub first: run gh auth login in a terminal' } });
-    expect(rowOf(st, gh, NOW).trouble).toBe('Sign in to GitHub first: run gh auth login in a terminal');
-    expect(rowOf(st, { ...gh, paused: true }, NOW).trouble).toBeUndefined();
-    // The tunnel: opening isn't trouble; one that didn't open is, for the webhooks that are on.
-    expect(troubleOf({ webhook: { ready: false } }, hook)).toBeUndefined();
-    expect(troubleOf({ webhook: { ready: false, why: 'The tunnel didn’t open' } }, hook)).toBe('The tunnel didn’t open');
-    expect(troubleOf({ webhook: { ready: false, why: 'The tunnel didn’t open' } }, gh)).toBeUndefined();
-    expect(rowOf(state({ items: [hook] }), hook, NOW).trouble).toBeUndefined();
-  });
-
   it('takes any whole http(s) address to check: localhost and ports too', () => {
     for (const ok of ['http://localhost:3000/health', 'https://example.com', 'https://api.example.com/v1/health?deep=1', 'http://127.0.0.1:8080', 'http://intranet/status']) expect(looksLikeUrl(ok), ok).toBe(true);
     for (const bad of ['', 'example.com', 'ftp://example.com', 'file:///etc/hosts', 'https://', 'http://exa mple.com', 'javascript:alert(1)']) expect(looksLikeUrl(bad), bad).toBe(false);

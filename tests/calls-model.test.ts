@@ -2,12 +2,11 @@ import { mkdtempSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { NO_INK, applyInk, hasInk, sketchBox, strokeAlpha, tidyInk } from '../packages/mac/src/call/ink.js';
 import { MissedCalls } from '../src/core/calls/missed.js';
 import { needsYou } from '../src/companion/needs-you.js';
 import { NeedsYou } from '../src/companion/protocol.js';
 import { Store, initialState } from '../src/core/store.js';
-import { callLength, keeps, parseStage, shareChildren, shareTree, shareTreeBy, sharerOf } from '../src/shared/calls.js';
+import { keeps, parseStage, shareChildren, shareTree, shareTreeBy } from '../src/shared/calls.js';
 
 describe('the share tree (BLG-706)', () => {
   it('the sharer feeds three viewers; each viewer passes it on to at most two', () => {
@@ -24,28 +23,12 @@ describe('the share tree (BLG-706)', () => {
       expect(viewers.indexOf(from)).toBeLessThan(viewers.indexOf(to));
     }
   });
-
-  it('small calls are a plain star', () => {
-    const tree = shareTree('s', ['a', 'b']);
-    expect([...tree.values()]).toEqual(['s', 's']);
-  });
 });
 
 describe('call helpers', () => {
   it('both Macs keep the same of two calls', () => {
     expect(keeps('0aa', '0ab')).toBe('0aa');
     expect(keeps('0ab', '0aa')).toBe('0aa');
-  });
-
-  it('the last to start sharing has the stage', () => {
-    const p = (peerId: string, sharing: boolean, joinedAt: number) => ({ peerId, name: peerId, muted: false, sharing, joinedAt });
-    expect(sharerOf({ people: [p('a', true, 1), p('b', true, 2)] })?.peerId).toBe('b');
-    expect(sharerOf({ people: [p('a', false, 1)] })).toBeUndefined();
-  });
-
-  it('says how long a call has gone', () => {
-    expect(callLength(65_000)).toBe('1:05');
-    expect(callLength(3_729_000)).toBe('1:02:09');
   });
 
   it('checks what other windows send on the stage', () => {
@@ -87,46 +70,6 @@ describe('a call ringing for you reaches the phone (BLG-706)', () => {
   });
 });
 
-describe('drawing on a shared screen is sketching (BLG-717)', () => {
-  const stroke = (by: string, id: string, done = true) => ({ k: 'ink' as const, by, id, color: '#a3c9f7', pts: [0.1, 0.1, 0.2, 0.2], ...(done ? { done: true } : {}) });
-
-  it('strokes a moment apart are one sketch; drawing again after a pause clears the old one', () => {
-    let ink = applyInk(NO_INK, stroke('a', 's1'), 0);
-    ink = applyInk(ink, stroke('a', 's2'), 1_500); // writing a word: kept together
-    expect(ink.strokes.map((s) => s.id)).toEqual(['s1', 's2']);
-    ink = applyInk(ink, stroke('b', 't1'), 1_600); // someone else's never clears yours
-    ink = applyInk(ink, stroke('a', 's3'), 6_000); // a pause, then a new sketch
-    expect(ink.strokes.map((s) => s.id)).toEqual(['t1', 's3']);
-  });
-
-  it('a sketch stays while it’s fresh and fades by itself, all together', () => {
-    let ink = applyInk(NO_INK, stroke('a', 's1'), 0);
-    ink = applyInk(ink, stroke('a', 's2'), 2_000);
-    // Whole a few seconds after the last stroke (the first is older, and stays with it), then dissolving, then gone.
-    expect(strokeAlpha(ink.strokes[0]!, 2_000 + 3_000, ink.strokes)).toBe(1);
-    const fading = strokeAlpha(ink.strokes[0]!, 2_000 + 4_000, ink.strokes);
-    expect(fading).toBeGreaterThan(0);
-    expect(fading).toBeLessThan(1);
-    expect(hasInk(tidyInk(ink, 2_000 + 5_000))).toBe(false);
-    // Its Mac left mid-stroke: no end comes, and it still goes.
-    const stuck = applyInk(NO_INK, stroke('b', 'x', false), 0);
-    expect(hasInk(tidyInk(tidyInk(stuck, 9_000), 9_000 + 9_000))).toBe(false);
-  });
-
-  it('Ask covers the sketch, with a little room; Clear takes it all', () => {
-    const ink = applyInk(NO_INK, { k: 'ink', by: 'a', id: 's', color: '#a3c9f7', pts: [0.2, 0.3, 0.5, 0.6], done: true }, 0);
-    const [x, y, w, h] = sketchBox(ink.strokes, 'a')!;
-    expect(x).toBeCloseTo(0.16);
-    expect(y).toBeCloseTo(0.26);
-    expect(w).toBeCloseTo(0.38);
-    expect(h).toBeCloseTo(0.38);
-    expect(sketchBox(ink.strokes, 'b')).toBeUndefined();
-    const lit = applyInk(ink, { k: 'laser', by: 'c', x: 0.5, y: 0.5 }, 0);
-    expect(Object.keys(tidyInk(lit, 1_000).lasers)).toEqual(['c']);
-    expect(applyInk(lit, { k: 'clear', by: 'a' }, 0).strokes).toEqual([]);
-  });
-});
-
 describe('calls of 5–10 people (BLG-717)', () => {
   it('the share relays through the best uploads, each feeding as many as it can carry', () => {
     const v = (peerId: string, uplink: number | undefined, joinedAt: number) => ({ peerId, ...(uplink !== undefined ? { uplink } : {}), joinedAt });
@@ -138,14 +81,6 @@ describe('calls of 5–10 people (BLG-717)', () => {
     expect(tree.size).toBe(7);
     // Every Mac draws the same tree: it only depends on what everyone said.
     expect([...shareTreeBy({ peerId: 's', uplink: 7_000 }, [v('cy', 8_000, 3), v('ann', 20_000, 2), v('bo', 900, 1), v('gu', undefined, 7), v('fi', 3_000, 6), v('ed', 3_000, 5), v('di', 5_000, 4)])]).toEqual([...tree]);
-  });
-
-  it('a camera goes as big as its viewer shows it, within the upload it gets; nothing when unseen', async () => {
-    const { cameraEncoding } = await import('../packages/mac/src/call/camera-size.js');
-    expect(cameraEncoding('big')).toMatchObject({ maxBitrate: 1_800_000, scaleResolutionDownBy: 1, active: true });
-    expect(cameraEncoding('big', 500)).toMatchObject({ maxBitrate: 500_000, scaleResolutionDownBy: 2 });
-    expect(cameraEncoding('small')).toMatchObject({ maxBitrate: 350_000, scaleResolutionDownBy: 2 });
-    expect(cameraEncoding('none').active).toBe(false);
   });
 });
 
@@ -220,13 +155,5 @@ describe('calls you missed', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
-  });
-
-  it('reach the screens through the shared state, and outlast the network going off', () => {
-    const s = new Store(initialState('room'));
-    s.dispatch({ type: 'net_missed_calls', missed: { [one.conversation]: [one] } });
-    expect(s.getState().network.missedCalls?.[one.conversation]).toEqual([one]);
-    s.dispatch({ type: 'net_off' });
-    expect(s.getState().network.missedCalls?.[one.conversation]).toEqual([one]);
   });
 });

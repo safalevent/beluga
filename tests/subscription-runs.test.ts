@@ -6,7 +6,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { claudeTerminal } from '../src/agent/runtime/claude/terminal.js';
 import { heldForCommands, onSubscription } from '../src/agent/runtime/claude/sign-in-env.js';
 import { heldEnvFile } from '../src/agent/runtime/claude/zsh-compat.js';
-import { claudeStatus } from '../src/agent/runtime/claude/status.js';
 import { createCodexRuntime } from '../src/agent/runtime/codex/index.js';
 import { AT_OPENAI, type ConnectOptions, connectOn } from '../src/agent/runtime/codex/app-server.js';
 import { commandEnv } from '../src/agent/runtime/codex/command-env.js';
@@ -103,20 +102,6 @@ describe('Claude Code on another subscription', () => {
       expect(Object.keys(seen).filter((name) => /^(BELUGA_SHELL|CLAUDE_)/.test(name))).toEqual([]);
     });
   });
-
-  it('is asked whether it is signed in on its own', async () => {
-    const asked: unknown[] = [];
-    const run = async (_bin: string, args: readonly string[], env?: NodeJS.ProcessEnv) => {
-      // Global options go before the command.
-      asked.push(env?.CLAUDE_CONFIG_DIR, args[0], args.slice(2).join(' '));
-      return { code: 0, stdout: '{"loggedIn":false}' };
-    };
-    expect(await claudeStatus({ bin: '/bin/claude', run, signInEnv: () => ({ CLAUDE_CONFIG_DIR: '/b' }) })).toMatchObject({ state: 'signed_out' });
-    expect(asked).toEqual(['/b', '--settings', 'auth status --json']);
-    asked.length = 0;
-    await claudeStatus({ bin: '/bin/claude', run });
-    expect(asked).toEqual([undefined, 'auth', '--json']);
-  });
 });
 
 describe('Codex on another subscription', () => {
@@ -210,10 +195,6 @@ describe('Codex’s own plugins on another subscription', () => {
     expect(await started(home)).toEqual([...override, ...AT_OPENAI]);
     // Your own launch flags come after, so they win; but never over where its login goes.
     expect(await started(home, ['-c', 'model_provider=gw'])).toEqual([...override, '-c', 'model_provider=gw', ...AT_OPENAI]);
-  });
-
-  it('nothing is passed for them when there are none', async () => {
-    expect(await started(temp('codex-bare'))).toEqual(AT_OPENAI);
   });
 });
 

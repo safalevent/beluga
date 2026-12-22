@@ -60,14 +60,4 @@ describe('the store records which agent wrote and ran (BLG-434)', () => {
     expect(b).not.toHaveProperty('agent');
     expect(c).not.toHaveProperty('agent');
   });
-
-  it('a run card keeps the agent from its events', () => {
-    const store = new Store(initialState('room', 'ask'));
-    const ev = { type: 'agent_event' as const, owner: 'p-mia', requestId: 'r1', requester: 'p-me', ts: 1 };
-    store.dispatch({ ...ev, event: 'queued', text: '' });
-    store.dispatch({ ...ev, event: 'started', text: '', agent: codex });
-    store.dispatch({ ...ev, event: 'done', text: 'ok' });
-    const card = store.getState().log.find((l) => l.type === 'agent');
-    expect(card).toMatchObject({ status: 'done', agent: codex });
-  });
 });

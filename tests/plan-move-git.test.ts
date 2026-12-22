@@ -1,9 +1,11 @@
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { dropBranches, localBranches, sendBranches, takeBranches } from '../src/core/plans/move-git.js';
+import { dropBranches, localBranches, noSignIn, sendBranches, takeBranches } from '../src/core/plans/move-git.js';
 
 /** BLG-806: a moving plan's branches go over the link in a bundle when the project has no origin. */
 
@@ -57,6 +59,41 @@ describe('a plan’s branches between two clones (BLG-806)', () => {
     git(b, 'checkout', '-q', 'beluga/fix');
     git(b, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'busy');
     await expect(takeBranches(b, sent!, { force: true })).rejects.toThrow(/couldn’t be brought up to date/);
+  });
+
+  it('goes over the link when origin asks for a sign-in, without what origin has; a push origin rejects is said', async () => {
+    const origin = repo();
+    git(origin, 'config', 'receive.denyCurrentBranch', 'ignore');
+    const clone = (): string => {
+      const dir = mkdtempSync(path.join(tmpdir(), 'move-git-'));
+      dirs.push(dir);
+      execFileSync('git', ['clone', '-q', origin, dir]);
+      return dir;
+    };
+    const [a, b] = [clone(), clone()];
+    // Origin moves on: a has it, b doesn't yet.
+    git(origin, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'newer');
+    git(a, 'pull', '-q');
+    git(a, 'branch', 'beluga/clean');
+    git(a, 'checkout', '-q', '-b', 'beluga/fix');
+    git(a, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'fix');
+    // Pushing there needs a sign-in this computer hasn't got.
+    const asks = createServer((_q, r) => r.writeHead(401, { 'WWW-Authenticate': 'Basic realm="git"' }).end());
+    await new Promise<void>((r) => asks.listen(0, '127.0.0.1', r));
+    git(a, 'config', 'credential.helper', '');
+    git(a, 'remote', 'set-url', '--push', 'origin', `http://127.0.0.1:${(asks.address() as AddressInfo).port}/shop.git`);
+    for (const [branch, last] of [['beluga/fix', 'fix'], ['beluga/clean', 'newer']] as const) {
+      const sent = await sendBranches(a, [branch]);
+      expect(sent?.via).toBe('bundle');
+      expect(await takeBranches(b, sent!)).toEqual([branch]);
+      expect(git(b, 'log', '-1', '--format=%s', branch)).toBe(last);
+    }
+    await new Promise((r) => asks.close(r));
+    expect(noSignIn(new Error("remote: Permission denied by a hook\n ! [remote rejected] x -> x (hook)"))).toBe(false);
+    git(a, 'remote', 'set-url', '--push', 'origin', origin);
+    git(origin, 'checkout', '-q', '-b', 'beluga/fix');
+    git(origin, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'other');
+    await expect(sendBranches(a, ['beluga/fix'])).rejects.toThrow(/Couldn’t push/);
   });
 
   it('nothing to send when none of them is there', async () => {

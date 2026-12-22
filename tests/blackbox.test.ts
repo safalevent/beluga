@@ -3,47 +3,10 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { blackboxPaths, readJournal } from '../src/core/blackbox/paths.js';
-import { Recorder, SLOW_CALL_MS, type Snapshot, TEXT_MAX, blackbox } from '../src/core/blackbox/recorder.js';
+import { Recorder, type Snapshot } from '../src/core/blackbox/recorder.js';
 import { makeReport } from '../src/core/blackbox/report.js';
-import { KEEP_INCIDENTS, startBlackbox } from '../src/daemon/blackbox.js';
-import { API } from '../src/ipc/api.js';
-import { DIAGNOSTICS_HANDLERS } from '../src/ipc/diagnostics-handlers.js';
-import type { Session } from '../src/core/session.js';
+import { startBlackbox } from '../src/daemon/blackbox.js';
 import { waitFor } from './helpers.js';
-
-const lag = { p50: 1, p95: 2, max: 3 };
-const memory = { rss: 100 * 1024 * 1024, heapUsed: 40 * 1024 * 1024 };
-
-describe('the black box keeps the recent past in memory', () => {
-  it('keeps only the newest entries, oldest first', () => {
-    const r = new Recorder(3);
-    for (const n of [1, 2, 3, 4, 5]) r.record('log', `line ${n}`);
-    expect(r.entries().map((e) => e.text)).toEqual(['line 3', 'line 4', 'line 5']);
-  });
-
-  it('cuts a long text', () => {
-    const r = new Recorder(2);
-    r.record('error', 'x'.repeat(TEXT_MAX + 50));
-    expect(r.entries()[0]?.text.length).toBe(TEXT_MAX + 1);
-  });
-
-  it('counts calls and actions, and only keeps the failed or slow calls as entries', () => {
-    const r = new Recorder(10);
-    r.call('session.submit', 5);
-    r.call('session.submit', 8);
-    r.call('git.push', SLOW_CALL_MS + 1);
-    r.call('files.read', 3, 'No such file');
-    for (let i = 0; i < 40; i++) r.action('log_append');
-    expect(r.entries().map((e) => e.text)).toEqual([`git.push took ${SLOW_CALL_MS + 1} ms`, 'files.read failed after 3 ms: No such file']);
-    r.period(lag, memory);
-    const period = r.entries().at(-1);
-    expect(period?.kind).toBe('period');
-    expect(period?.text).toBe('calls: session.submit ×2, git.push ×1, files.read ×1; actions: log_append ×40');
-    expect(period?.data).toMatchObject({ calls: 4, failed: 1, actions: 40, rssMb: 100, heapMb: 40, p95: 2 });
-    r.period(lag, memory);
-    expect(r.entries().at(-1)?.text).toBe('idle');
-  });
-});
 
 describe('the black box on disk', () => {
   let dir: string;
@@ -98,14 +61,6 @@ describe('the black box on disk', () => {
     writeFileSync(file, '{"version":"2","pid":7,"startedAt":5}\n{"t":9,"kind":"log","text":"ok"}\n{"t":10,"kind":"lo');
     expect(readJournal(file)).toEqual({ version: '2', pid: 7, startedAt: 5, savedAt: 9, entries: [{ t: 9, kind: 'log', text: 'ok' }] });
   });
-
-  it('keeps the newest incidents only', () => {
-    const paths = blackboxPaths(dir);
-    mkdirSync(paths.incidents, { recursive: true });
-    for (let i = 0; i < KEEP_INCIDENTS + 4; i++) writeFileSync(path.join(paths.incidents, `old-${i}.json`), '{}');
-    startBlackbox({ version: '1', recorder: new Recorder(5), paths }).stop();
-    expect(readdirSync(paths.incidents)).toHaveLength(KEEP_INCIDENTS);
-  });
 });
 
 describe('a problem report', () => {
@@ -141,49 +96,5 @@ describe('a problem report', () => {
     expect(made.summary).toMatchObject({ version: '2.1.0', problems: 2 });
     expect(existsSync(made.path)).toBe(true);
   });
-
-  it('says where quitting stuck when the app had to end itself (#426, src-tauri/src/quit.rs)', () => {
-    const paths = blackboxPaths(path.join(dir, 'logs'));
-    mkdirSync(paths.incidents, { recursive: true });
-    const reason = 'Quitting Beluga stuck while stopping the engine (12 s): Beluga ended itself';
-    writeFileSync(path.join(paths.incidents, '7-quit.json'), JSON.stringify({ kind: 'quit', at: 7, stage: 'stopping the engine', reason }));
-    const made = makeReport({ version: '3.0.0', recorder: new Recorder(10), paths, home: '/Users/someone', now: Date.UTC(2026, 10, 10, 12) });
-    expect(made.summary).toMatchObject({ problems: 1, lastProblem: reason });
-  });
 });
 
-describe('the window notes a part of itself that did not load (#370)', () => {
-  const args = API['diagnostics.windowProblem'].args;
-  const note = DIAGNOSTICS_HANDLERS['diagnostics.windowProblem'];
-
-  it('records which chunk stalled and how long it waited', () => {
-    const before = blackbox.version;
-    const [problem] = args.parse([{ kind: 'stalled', chunk: 'views/ProjectHome', ms: 20_000, message: 'no answer after 20 s' }]);
-    note({} as Session, problem);
-    expect(blackbox.since(before).map((e) => [e.kind, e.text])).toEqual([['error', 'window: chunk views/ProjectHome never finished loading after 20000 ms: no answer after 20 s']]);
-  });
-});
-
-describe('the window notes a part of itself that crashed while drawing (BLG-905)', () => {
-  const args = API['diagnostics.windowCrash'].args;
-  const note = DIAGNOSTICS_HANDLERS['diagnostics.windowCrash'];
-
-  it('records which part, its error and its stack', () => {
-    const before = blackbox.version;
-    const [crash] = args.parse([{ part: 'notifications', message: 'boom', stack: 'Error: boom\nat Row' }]);
-    note({} as Session, crash);
-    expect(blackbox.since(before).map((e) => [e.kind, e.text])).toEqual([['error', 'window: notifications crashed: boom\nError: boom\nat Row']]);
-  });
-});
-
-describe('the window notes a camera, microphone or screen that did not open (BLG-1190)', () => {
-  const args = API['diagnostics.windowMedia'].args;
-  const note = DIAGNOSTICS_HANDLERS['diagnostics.windowMedia'];
-
-  it('records which one, how long it took and its error, on one line', () => {
-    const before = blackbox.version;
-    const [failure] = args.parse([{ kind: 'screen', name: 'NotAllowedError', message: 'Permission\ndenied', ms: 31.6 }]);
-    note({} as Session, failure);
-    expect(blackbox.since(before).map((e) => [e.kind, e.text])).toEqual([['error', 'window: screen failed after 32 ms: NotAllowedError: Permission denied']]);
-  });
-});

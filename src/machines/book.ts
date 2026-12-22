@@ -26,6 +26,8 @@ export const MachineRecord = z.object({
   introduce: z.literal(true).optional(),
   /** The ssh host it was added over (Add Over SSH, BLG-781): your editor opens its folders over Remote-SSH (BLG-794). */
   ssh: z.string().min(1).max(255).optional(),
+  /** A factory's admin: who they last signed in as over ssh to repair it (factory-repair.ts). */
+  repairSsh: z.string().min(1).max(255).optional(),
   /** Its network interfaces as it last said (BLG-1332): to wake it from the same network while it sleeps. */
   wake: z.array(WakeNic).max(8).optional(),
   /** A factory you're a member of (BLG-1522), not a computer of yours: it hears only your device roster. */
@@ -58,7 +60,7 @@ export class MachineBook {
     return record;
   }
 
-  update(id: string, patch: Partial<Pick<MachineRecord, 'name' | 'icon' | 'version' | 'lastSeen' | 'relays' | 'address' | 'ssh' | 'wake' | 'introduce' | 'tailnet'>>): void {
+  update(id: string, patch: Partial<Pick<MachineRecord, 'name' | 'icon' | 'version' | 'lastSeen' | 'relays' | 'address' | 'ssh' | 'wake' | 'introduce' | 'tailnet' | 'repairSsh'>>): void {
     const current = this.get(id);
     if (current) this.save(this.list.map((r) => (r === current ? { ...r, ...patch } : r)));
   }

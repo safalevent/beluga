@@ -28,8 +28,12 @@ export interface FactoryGroup {
   readonly machine?: string;
   /** Your chats and worktrees there, each with the worktrees under it. */
   readonly mine: readonly RemoteNode[];
+  /** Everyone else's, one flat row each: what started what is their own business. */
   readonly others: readonly RemoteNode[];
 }
+
+/** A tree's rows, each on its own. */
+const flat = (n: RemoteNode): RemoteNode[] => [{ ...n, children: [] }, ...n.children.flatMap(flat)];
 
 /** A factory's chats and worktrees, as `factorySource` turned them, split into yours and others'. */
 export function factoryGroupsOf(
@@ -42,10 +46,11 @@ export function factoryGroupsOf(
     const machine = machineOf(factory);
     const src = sources.find((s) => s.machine.id === machine);
     if (!src) return { factory, mine: [], others: [] };
-    // Whose a job is goes by its chat: the worktrees under it are part of it.
+    // Your job is your chat with the worktrees under it. Other members' rows aren't nested.
     const jobs = nestRows(placedRows([src]));
     const isMine = (n: RemoteNode): boolean => (marks.get(rowKey(n.row))?.person ?? ME) === ME;
-    return { factory, machine, mine: jobs.filter(isMine), others: jobs.filter((n) => !isMine(n)) };
+    const rest = jobs.filter((n) => !isMine(n)).flatMap(flat);
+    return { factory, machine, mine: [...jobs.filter(isMine), ...rest.filter(isMine)], others: rest.filter((n) => !isMine(n)) };
   });
 }
 

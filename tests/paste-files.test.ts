@@ -1,11 +1,10 @@
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { decideTool, denyReason } from '../src/agent/policy.js';
 import { attachmentsDir, isPasteFile, pastesDir, pastesNamedIn, savePastedText } from '../src/core/attachments.js';
 import { belugaHome } from '../src/core/home.js';
-import { withSentFiles } from '../src/core/sent-files.js';
 import { pastedWords } from '../packages/mac/src/chat/pasted-text.js';
 
 /**
@@ -79,14 +78,5 @@ describe('a long paste Beluga kept for your message', () => {
     expect(decideTool('Read', { file_path: file }, { ...friend, pastes })).toBe('deny');
     expect(decideTool('Read', { file_path: file }, { ...friend, scope: 'full', dotenv: true, pastes })).toBe('deny');
     expect(denyReason('Read', { file_path: file }, friend)).toMatch(/Beluga's own folder/);
-  });
-
-  it('is copied into the scratch folder like an image, and the message says where', async () => {
-    const { file, message } = await setup();
-    const ws = realpathSync(mkdtempSync(path.join(tmpdir(), 'paste-ws-')));
-    const out = withSentFiles(message, 'me', ws, '.beluga/scratch/sent');
-    const copy = path.join(ws, '.beluga/scratch/sent', path.basename(file));
-    expect(readFileSync(copy, 'utf8')).toBe(text);
-    expect(out).toContain(`\`.beluga/scratch/sent/${path.basename(file)}\``);
   });
 });

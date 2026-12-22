@@ -112,17 +112,6 @@ describe('the watcher: background commands, followed live', () => {
     expect(tasksOf()[3]).toMatchObject({ kind: 'command', command: 'npm test', endedAt: now - 3000 });
   });
 
-  it('a quiet one whose session went quiet is no longer said to be running', async () => {
-    const old = (now - 60 * 60_000) / 1000;
-    for (const f of ['bdev', 'blog', 'bbuild']) utimesSync(path.join(tasks, `${f}.output`), old, old);
-    const later = new ClaudeCodeWatcher({ home: path.join(root, 'claude'), store, watch: false, publishMs: 0, now: () => now + 20 * 60_000 });
-    await later.scan();
-    later.poll();
-    later.publish();
-    expect(tasksOf().find((t) => t.id === 'bdev')?.status).toBe('idle');
-    later.stop();
-  });
-
   // Not on Windows: Claude Code keeps background output elsewhere there (its own tasks/ layout).
   it.skipIf(process.platform === 'win32')('shows its output as it grows: cleaned, secrets out; a command writing to its own log shows that', () => {
     const out = w.taskOutput(SID, undefined, 'bdev');

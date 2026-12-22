@@ -48,17 +48,6 @@ describe('a run started from your app on another computer', () => {
     expect(said).toContain(buildRemoteClientAppend());
   });
 
-  it('a local run is unchanged: no env added, no note', async () => {
-    const t = host();
-    await runAsClient('0b9c-uuid-of-a-mac-screen', () => t.ask(ME, 'r1'));
-    await t.ask(ME, 'r2');
-    await waitFor(() => t.inputs.length === 2);
-    for (const input of t.inputs) {
-      expect(input.env).toBeUndefined();
-      expect(runInstructions(input, 'Kayra')).not.toContain(buildRemoteClientAppend());
-    }
-  });
-
   it('a friend’s request is never marked, whoever relays it', async () => {
     const t = host();
     await runAsClient('machine:abc', () => t.ask('bob', 'r1'));

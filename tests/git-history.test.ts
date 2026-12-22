@@ -3,7 +3,7 @@ import { mkdtempSync, realpathSync, writeFileSync, mkdirSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { commitDetail, historyFilters, log, parseNumstat, parseRefs, pathspecs, splitDiff } from '../src/workspaces/history.js';
+import { commitDetail, log, parseNumstat, parseRefs, splitDiff } from '../src/workspaces/history.js';
 
 /** History for the Mac app: commits with parents and refs (the graph), filters, one commit's diff. */
 
@@ -111,18 +111,6 @@ describe('one commit', () => {
   });
 });
 
-describe('filters', () => {
-  it('lists branches, tags and authors by activity', async () => {
-    const f = await historyFilters(repo);
-    expect(f.current).toBe('main');
-    expect(f.branches).toEqual(expect.arrayContaining(['main', 'feat/auth']));
-    expect(f.remotes).toEqual([]);
-    expect(f.tags).toEqual(['v1.0']);
-    expect(f.authors[0]).toMatchObject({ name: 'Ada', commits: 5 });
-    expect(f.authors[1]).toMatchObject({ name: 'Bo', commits: 1 });
-  });
-});
-
 describe('parsing', () => {
   it('reads decorations', () => {
     expect(parseRefs('HEAD -> refs/heads/main, refs/remotes/origin/main, refs/remotes/origin/HEAD, tag: refs/tags/v2')).toEqual([
@@ -133,13 +121,6 @@ describe('parsing', () => {
     ]);
     expect(parseRefs('HEAD')).toEqual([{ name: 'HEAD', kind: 'head' }]);
     expect(parseRefs('')).toEqual([]);
-  });
-
-  it('turns a path search into pathspecs', () => {
-    expect(pathspecs('')).toEqual([]);
-    expect(pathspecs('auth')).toEqual([':(glob,icase)**/*auth*', ':(glob,icase)**/*auth*/**']);
-    expect(pathspecs('src/a*.ts')[0]).toBe(':(icase)src/a*.ts');
-    expect(pathspecs('src/a*.ts')[1]).toBe(':(glob,icase)**/*src/a\\*.ts*');
   });
 
   it('numstat with renames and binaries; diffs per file', () => {

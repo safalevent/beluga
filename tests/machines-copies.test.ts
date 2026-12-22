@@ -1,8 +1,11 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { FileCopies, copyPathOf, type Call } from '../src/machines/copies.js';
+import { NOT_HERE } from '../src/factory/access.js';
+import { HOLDS_A_SECRET } from '../src/factory/file-access.js';
+import { MEMBER_REFUSED } from '../src/factory/member-coverage.js';
+import { CANCELLED, FileCopies, copyPathOf, type Call } from '../src/machines/copies.js';
 import { readPieceHere, UPLOAD_PIECE } from '../src/machines/uploads.js';
 
 /**
@@ -99,9 +102,7 @@ describe('local copies of another computer’s files', () => {
     expect(again).toEqual({ path: kept.path, offline: true });
     expect(statSync(again.path).isFile()).toBe(true);
 
-    await expect(copies.fetch('pc-1', 'Studio PC', path.join(there, 'wt', '.beluga', 'scratch', 'never.png'), pc.call)).rejects.toThrow(
-      'Can’t get never.png: Studio PC can’t be reached right now, and no copy of it is kept on this computer',
-    );
+    await expect(copies.fetch('pc-1', 'Studio PC', path.join(there, 'wt', '.beluga', 'scratch', 'never.png'), pc.call)).rejects.toThrow(/can’t be reached/);
   });
 
   it('never fetches a secret, nor more than asked for on its own', async () => {
@@ -112,8 +113,71 @@ describe('local copies of another computer’s files', () => {
     const big = path.join(there, 'wt', '.beluga', 'scratch', 'run.mp4');
     mkdirSync(path.dirname(big), { recursive: true });
     writeFileSync(big, Buffer.alloc(4096));
-    await expect(copies.fetch('pc-1', 'Studio PC', big, pc.call, { maxBytes: 1024 })).rejects.toThrow('too big');
-    expect(pc.calls()).toBe(1);
+    // Both at once share the fetch, and the one that says yes still gets it.
+    const [asked, wanted] = await Promise.all([copies.fetch('pc-1', 'Studio PC', big, pc.call, { maxBytes: 1024 }), copies.fetch('pc-1', 'Studio PC', big, pc.call)]);
+    expect(asked).toEqual({ big: 4096 });
+    expect(statSync(wanted.path).size).toBe(4096);
+  });
+
+  it('fetches again a file that got shorter there', async () => {
+    const file = path.join(temp(), 'run.log');
+    writeFileSync(file, 'a long first run');
+    let now = 0;
+    const pc = computer();
+    const copies = new FileCopies({ dir: temp(), now: () => now });
+    await copies.fetch('pc-1', 'Studio PC', file, pc.call);
+    writeFileSync(file, 'short');
+    now += 60_000;
+    const copy = await copies.fetch('pc-1', 'Studio PC', file, pc.call);
+    expect(copy.offline).toBeUndefined();
+    expect(readFileSync(copy.path, 'utf8')).toBe('short');
+  });
+
+  it('never opens the old copy of a file it knows has changed', async () => {
+    const file = path.join(temp(), 'report.pdf');
+    writeFileSync(file, 'old');
+    let now = 0;
+    const pc = computer();
+    const copies = new FileCopies({ dir: temp(), now: () => now });
+    await copies.fetch('pc-1', 'Studio PC', file, pc.call);
+    writeFileSync(file, 'new and longer');
+    now += 60_000;
+    // The link drops after the computer said it changed.
+    const drops: Call = (method, args) => (args[1] === 0 ? Promise.reject(new Error('Studio PC isn’t connected right now')) : pc.call(method, args));
+    await expect(copies.fetch('pc-1', 'Studio PC', file, drops)).rejects.toThrow(/can’t be reached/);
+  });
+
+  it('says how far it is, and stops at once when cancelled, leaving nothing', async () => {
+    const file = path.join(temp(), 'big.bin');
+    writeFileSync(file, Buffer.alloc(UPLOAD_PIECE * 3, 1));
+    const dir = temp();
+    const copies = new FileCopies({ dir });
+    const pc = computer();
+    // The second piece never comes: Cancel doesn't wait for it.
+    const stuck: Call = (method, args) => (args[1] === 0 ? pc.call(method, args) : new Promise(() => undefined));
+    const seen: number[] = [];
+    const onProgress = (received: number, total: number): void => {
+      seen.push(received, total);
+      expect(copies.cancel('pc-1', file)).toBe(true);
+    };
+    await expect(copies.fetch('pc-1', 'Studio PC', file, stuck, { onProgress })).rejects.toThrow(CANCELLED);
+    expect(seen).toEqual([UPLOAD_PIECE, UPLOAD_PIECE * 3]);
+    expect(copies.cancel('pc-1', file)).toBe(false);
+    expect(readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile())).toEqual([]);
+  });
+
+  it('a file taken away from you there isn’t answered from its kept copy, and no refusal’s own words show', async () => {
+    const file = path.join(temp(), 'notes.md');
+    writeFileSync(file, 'theirs now');
+    let now = 0;
+    const copies = new FileCopies({ dir: temp(), now: () => now });
+    await copies.fetch('f-1', 'lucebox', file, computer().call);
+    now += 60_000;
+    await expect(copies.fetch('f-1', 'lucebox', file, () => Promise.reject(new Error(NOT_HERE)))).rejects.toThrow(/don’t have access/);
+    await expect(copies.fetch('f-1', 'lucebox', file, () => Promise.reject(new Error(HOLDS_A_SECRET)))).rejects.toThrow(/holds secrets/);
+    const older = await copies.fetch('f-1', 'lucebox', path.join(temp(), 'new.md'), () => Promise.reject(new Error(MEMBER_REFUSED))).catch((err: Error) => err.message);
+    expect(older).toMatch(/older Beluga/);
+    expect(older).not.toContain(MEMBER_REFUSED);
   });
 
   it('keeps a Windows path by its parts, and refuses one that climbs out', () => {

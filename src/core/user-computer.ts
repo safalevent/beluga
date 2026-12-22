@@ -3,6 +3,7 @@ import type { AskUserComputer } from '../agent/user-computer-tool.js';
 import { memberAsksOf } from '../factory/ask-member.js';
 import { hostFactoriesOf } from '../factory/host.js';
 import type { AnswerPicture, ComputerWant } from '../shared/computer-ask.js';
+import { branchWant, fileWant } from './send-to-member.js';
 import type { Session } from './session.js';
 
 /** What was asked for, in a line of the chat. */
@@ -10,6 +11,9 @@ function wantWords(w: ComputerWant): string {
   if (w.kind === 'projects') return 'its projects and their git status';
   if (w.kind === 'find') return `its tools for “${w.query}”`;
   if (w.kind === 'tool') return `\`${w.tool.split('__').slice(1).join(' ')}\``;
+  if (w.kind === 'take') return 'this chat, to continue it there';
+  if (w.kind === 'branch') return `a push of \`${w.branch}\``;
+  if (w.kind === 'save') return `a place for \`${w.name}\``;
   return `${w.kind === 'run' ? `\`${w.command}\`` : `\`${w.path}\``}${w.project ? ` in ${w.project}` : ''}`;
 }
 const size = (text: string, pictures: readonly AnswerPicture[] = []): string =>
@@ -35,7 +39,14 @@ export function userComputerOf(session: Session, channel: string): AskUserComput
   if (!asks || !session.host.memberRun?.(channel)) return undefined;
   return async (asked) => {
     // Before the member is read: a local model's server may take a while to say.
-    const want: ComputerWant = asked.kind === 'tool' && (await readsPictures(session, channel)) ? { ...asked, pictures: true } : asked;
+    const want: ComputerWant =
+      asked.kind === 'push_branch'
+        ? await branchWant(session, channel, asked.project)
+        : asked.kind === 'send_file'
+          ? await fileWant(session, channel, asked)
+          : asked.kind === 'tool' && (await readsPictures(session, channel))
+            ? { ...asked, pictures: true }
+            : asked;
     const run = session.host.memberRun(channel);
     if (!run) return { text: 'Not available now: somebody else wrote in this turn too, so it is not only that user’s. Go on without it.' };
     const name = hostFactoriesOf(session)[0]?.members.find((m) => m.peerId === run.member)?.name ?? 'The member';
@@ -44,6 +55,10 @@ export function userComputerOf(session: Session, channel: string): AskUserComput
     const answer = await asks.ask({ member: run.member, chat: channel, want, signal: run.signal, onAsking: () => say(`Asked ${name} for ${what} on their computer. Waiting for their answer there.`) });
     switch (answer.state) {
       case 'sent':
+        if (want.kind === 'branch' || want.kind === 'save' || want.kind === 'take') {
+          say(want.kind === 'take' ? `This chat continues on ${name}’s computer once this turn ends.` : answer.text);
+          return { text: answer.text };
+        }
         say(`${name}’s computer sent ${what} (${size(answer.text, answer.pictures)}).`);
         return { text: answer.text, ...(answer.pictures ? { pictures: answer.pictures } : {}) };
       case 'offline':
@@ -58,4 +73,24 @@ export function userComputerOf(session: Session, channel: string): AskUserComput
         return { text: answer.text };
     }
   };
+}
+
+/** On a factory: the computers of the member the run in `channel` works for that are linked now, by name (BLG-1748). */
+export function memberComputersOf(session: Session, channel: string): string[] {
+  const run = session.host.memberRun?.(channel);
+  return run ? (memberAsksOf(session)?.computers(run.member) ?? []) : [];
+}
+
+/** Ask one of them to take this chat once its turn ends → what the agent hears. */
+export async function continueOnMembers(session: Session, channel: string, computer: string): Promise<string> {
+  const asks = memberAsksOf(session);
+  const run = session.host.memberRun(channel);
+  if (!asks || !run) throw new Error('Only the user’s own message moves this chat to their computer.');
+  const say = (text: string): void => session.store.dispatch({ type: 'system', channel, text, level: 'info' });
+  const answer = await asks.ask({ member: run.member, chat: channel, want: { kind: 'take' }, computer, signal: run.signal, onAsking: () => say(`Asked on ${computer} to continue this chat there. Waiting for the answer.`) });
+  if (answer.state === 'sent') return answer.text;
+  if (answer.state === 'offline') throw new Error(`${computer} is offline or asleep. The chat stays here.`);
+  if (answer.state === 'old') throw new Error(`Beluga on ${computer} is too old for this: they update it there, or use Continue On in the chat’s page.`);
+  if (answer.state === 'not_here') throw new Error(`${computer} takes only a chat they wrote in from there. Ask them to write here from it, or to use Continue On in the chat’s page.`);
+  throw new Error(answer.text);
 }

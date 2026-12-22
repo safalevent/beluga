@@ -2,8 +2,9 @@ import type { Signal } from '../layout/attention-model.js';
 import type { RemoteSource, RemoteWorkspace, Tagged } from './remote-work.js';
 
 /**
- * A computer's or factory's rows with each worktree under its chat, as this Mac's are
- * (layout/nesting.ts, which that place's snapshot takes its links from). One model for the Factories
+ * A computer's or factory's rows as this computer's are (layout/nesting.ts, which that place's snapshot
+ * takes its links from): a worktree a chat works in is part of the chat's row, and one with a
+ * conversation of its own is under the chat that started it. One model for the Factories
  * section, your projects, and Group By. A worktree whose chat isn't among the rows keeps its own, so
  * no work disappears. Pure (tests/factory-sidebar-model.test.ts).
  */
@@ -14,6 +15,8 @@ export type PlacedRow = Tagged<RemoteWorkspace & { readonly projectId: string; r
 export interface RemoteNode {
   readonly row: PlacedRow;
   readonly children: readonly RemoteNode[];
+  /** The worktrees the chat works in: no rows, but their projects, git state and work show on the chat's. */
+  readonly own: readonly PlacedRow[];
   /** The projects a chat works in, for its chips: not the one it is listed under. */
   readonly worksIn: readonly string[];
 }
@@ -32,7 +35,7 @@ export const rowKey = (t: Tagged<{ readonly id: string }>): string => `${t.machi
 
 /**
  * The rows as trees. `keep`: the rows a list is about: one of them shows with everything under it,
- * and a chat that isn't one shows with only what is (its worktree in the project you look at).
+ * and a chat that isn't one shows when it works in one (its worktree is in the project you look at).
  * `inProject`: what is in the project listed, so a chat's chips don't repeat it.
  */
 export function nestRows(rows: readonly PlacedRow[], keep: (row: PlacedRow) => boolean = () => true, inProject: (row: PlacedRow) => boolean = () => false): RemoteNode[] {
@@ -60,24 +63,26 @@ export function nestRows(rows: readonly PlacedRow[], keep: (row: PlacedRow) => b
   const node = (r: PlacedRow, all: boolean): RemoteNode | undefined => {
     const whole = all || keep(r);
     const under = kids.get(rowKey(r)) ?? [];
-    const children = under.flatMap((k) => node(k, whole) ?? []);
-    if (!whole && !children.length) return undefined;
-    const worksIn = [...new Set(under.filter((k) => k.item.chat === r.item.id && !inProject(k)).map((k) => k.item.project))];
-    return { row: r, children, worksIn };
+    const own = under.filter((k) => k.item.chat === r.item.id);
+    // What sits under one of its own worktrees moves up to the chat, so it keeps a row.
+    const children = under.flatMap((k) => (own.includes(k) ? (kids.get(rowKey(k)) ?? []) : [k])).flatMap((k) => node(k, whole) ?? []);
+    if (!whole && !children.length && !own.some(keep)) return undefined;
+    const worksIn = [...new Set(own.filter((k) => !inProject(k)).map((k) => k.item.project))];
+    const git = r.item.git ?? own.find((k) => k.item.git)?.item.git;
+    return { row: git ? { ...r, item: { ...r.item, git } } : r, children, own, worksIn };
   };
   return tops.flatMap((r) => node(r, false) ?? []);
 }
 
 /** Everything under a row, at any depth. */
-export const allBelow = (n: RemoteNode): readonly PlacedRow[] => n.children.flatMap((k) => [k.row, ...allBelow(k)]);
+export const allBelow = (n: RemoteNode): readonly PlacedRow[] => n.children.flatMap((k) => [k.row, ...k.own, ...allBelow(k)]);
 
 /**
  * What shows under a row while it is folded, as on this Mac: a worktree you're in, or one with a
- * conversation of its own that needs you or has news. What a chat's own worktree needs is on the chat.
+ * conversation of its own that needs you or has news.
  */
 export function shownFolded(n: RemoteNode, here: string | undefined, signalOf: (row: PlacedRow) => Signal): readonly RemoteNode[] {
   const matters = (r: PlacedRow): boolean => {
-    if (r.item.chat !== undefined) return false;
     const { level } = signalOf(r);
     return rowKey(r) === here || level === 'needs' || level === 'unread';
   };
@@ -88,6 +93,6 @@ export function shownFolded(n: RemoteNode, here: string | undefined, signalOf: (
 export function signalWith(n: RemoteNode, folded: boolean, signalOf: (row: PlacedRow) => Signal): Signal {
   const own = signalOf(n.row);
   if (own.working || own.level !== 'idle') return own;
-  const working = allBelow(n).some((r) => (folded || r.item.chat === n.row.item.id) && signalOf(r).working);
+  const working = [...n.own, ...(folded ? allBelow(n) : [])].some((r) => signalOf(r).working);
   return working ? { ...own, level: 'working', working: true, tip: own.tip || 'Working' } : own;
 }

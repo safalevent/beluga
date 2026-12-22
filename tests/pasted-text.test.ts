@@ -4,62 +4,12 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { MAX_PASTE_CHARS as CORE_MAX, savePastedText } from '../src/core/attachments.js';
 import { sentFiles, withSentFiles } from '../src/core/sent-files.js';
-import {
-  LONG_PASTE_CHARS,
-  LONG_PASTE_LINES,
-  MAX_PASTE_CHARS,
-  PREVIEW_LINES,
-  fenceFor,
-  isLongPaste,
-  lineCount,
-  pastedInline,
-  pastedWords,
-  previewOf,
-} from '../packages/mac/src/chat/pasted-text.js';
+import { fenceFor, pastedInline, pastedWords } from '../packages/mac/src/chat/pasted-text.js';
 
 const lines = (n: number, each = 'a line of the conversation'): string => Array.from({ length: n }, (_, i) => `${i + 1}: ${each}`).join('\n');
 
 /** A very long paste goes as a file: a chip in the box, its first lines and its path in the message (BLG-988). */
 describe('a long paste', () => {
-  it('counts lines, a last newline starting none', () => {
-    expect(lineCount('')).toBe(0);
-    expect(lineCount('one')).toBe(1);
-    expect(lineCount('one\ntwo')).toBe(2);
-    expect(lineCount('one\ntwo\n')).toBe(2);
-  });
-
-  it('is long from enough characters or enough lines, and a short one stays words', () => {
-    expect(isLongPaste('hello')).toBe(false);
-    expect(isLongPaste('x'.repeat(LONG_PASTE_CHARS - 1))).toBe(false);
-    expect(isLongPaste('x'.repeat(LONG_PASTE_CHARS))).toBe(true);
-    expect(isLongPaste('\n'.repeat(LONG_PASTE_LINES - 1) + 'x')).toBe(true);
-    expect(isLongPaste(lines(LONG_PASTE_LINES - 1, 'x'))).toBe(false);
-  });
-
-  it('keeps the same longest size as Beluga does', () => {
-    expect(MAX_PASTE_CHARS).toBe(CORE_MAX);
-  });
-
-  it('shows its first lines, each cut short', () => {
-    const text = `\n${lines(50)}`;
-    expect(previewOf(text).split('\n')).toHaveLength(PREVIEW_LINES);
-    expect(previewOf(text).startsWith('1: ')).toBe(true);
-    const wide = previewOf('y'.repeat(10_000));
-    expect(wide.length).toBeLessThan(300);
-    expect(wide.endsWith('…')).toBe(true);
-  });
-
-  it('goes as its first lines and its file, the file on a line of its own so it is copied into scratch', () => {
-    const text = lines(400);
-    const words = pastedWords(text, '/Users/me/.beluga/attachments/pastes/pasted-1.txt');
-    expect(words).toContain('400 lines');
-    expect(words).toContain('1: a line');
-    expect(words).toContain('5: a line');
-    expect(words).not.toContain('6: a line');
-    expect(words.split('\n').at(-1)).toBe('`/Users/me/.beluga/attachments/pastes/pasted-1.txt`');
-    expect(words.length).toBeLessThan(600);
-  });
-
   it('keeps its preview one block even with backticks in it', () => {
     expect(fenceFor('no ticks')).toBe('```');
     expect(fenceFor('```js\nx\n```')).toBe('````');

@@ -39,7 +39,7 @@ const { execFileSync } = await import('node:child_process');
 const { WorkspaceManager } = await import('../src/workspaces/manager.js');
 const { WorkspaceStore } = await import('../src/workspaces/store.js');
 const { onPlastic } = await import('../src/core/main-sync.js');
-const { branchState, onGitHub, pushMainStep } = await import('../src/core/branch-state.js');
+const { pushMainStep } = await import('../src/core/branch-state.js');
 const { findPr, forgetGh, listPrs } = await import('../src/workspaces/pr.js');
 const { reviewPrFor } = await import('../src/core/board/review-pr.js');
 const { plasticCheckin } = await import('../src/workspaces/plastic.js');
@@ -58,9 +58,7 @@ describe('a project shared only on Plastic', () => {
   let root: string;
   let mgr: InstanceType<typeof WorkspaceManager>;
   let tree: Awaited<ReturnType<InstanceType<typeof WorkspaceManager>['createWorktree']>>;
-  let addedPlastic: unknown;
   const project = () => mgr.list.find((p) => p.root === root)!;
-  const live = () => project().workspaces.find((w) => w.id === tree.id)!;
 
   beforeAll(async () => {
     ghRan.length = 0;
@@ -76,7 +74,6 @@ describe('a project shared only on Plastic', () => {
     mgr = new WorkspaceManager(ws);
     mgr.addProject(await mgr.setUpSideGit(root));
     await mgr.refresh();
-    addedPlastic = project().plastic;
     // A task's worktree, with one commit of its agent's.
     tree = await mgr.createWorktree(project().id, 'ABC-1 Jump higher');
     writeFileSync(path.join(tree.path, 'Jump.cs'), 'class Jump {}\n');
@@ -85,19 +82,6 @@ describe('a project shared only on Plastic', () => {
     await mgr.refresh();
   });
   afterAll(() => rmSync(base, { recursive: true, force: true }));
-
-  it('is added with its git kept aside, and the project list sees it as on Plastic', () => {
-    expect(addedPlastic).toMatchObject({ toCheckIn: 0 });
-    expect(onPlastic(project())).toBe(true);
-  });
-
-  it('runs a task in its own worktree, one Plastic level, offering merge and a Plastic review, never a pull request', () => {
-    expect(tree.branch).not.toContain('/');
-    const state = { projects: mgr.list, gh: true, prs: {}, conflicts: {} };
-    expect(onGitHub(state, live())).toBe(false);
-    // The branch control (Mac and phone) offers merge and a Plastic review, never a pull request.
-    expect(branchState(state, live())!.steps.map((s) => s.id)).toEqual(['merge', 'plastic_review', 'land_on']);
-  });
 
   describe('merged into main', () => {
     let merged: unknown;

@@ -357,7 +357,12 @@ scroll to it. Searching and diffs run on the computer, and only their results co
 
 - A file there is copied to this Mac when you use it: **Show in Finder**, **Open** and **Copy Path**
   act on that copy, so the path you copy is a file here. Opening a picture big copies it too.
-  Nothing is copied before you use it.
+  Nothing is copied before you use it. A copy that takes a moment shows its progress with the other
+  file transfers, with **Cancel**. A file over 32 MB asks first, with its size; the most is 512 MB.
+  An unchanged file opens at once the next time, and a changed one is copied again.
+- On a factory, a member gets only the files of its projects and of work they can see, and never a
+  file that holds secrets. The factory needs a Beluga that can send files to members: with an older
+  one, Beluga says to update it.
 - A picture a chat there shows comes as a small preview the computer makes (720 px on its longest
   side, a JPEG of a few tens of KB). The preview is kept here, so scrolling back fetches nothing, and
   a picture that did not change is never sent again. Offline, the kept preview and copies still

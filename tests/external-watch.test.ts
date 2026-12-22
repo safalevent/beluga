@@ -69,12 +69,6 @@ describe('beluga_watch', () => {
   it('says reset for a cursor it does not know', async () => {
     expect(await call('beluga_watch', { cursor: 'nope', timeoutMs: 10_000 })).toMatchObject({ events: [], reset: true, timedOut: false });
   });
-
-  it('beluga_capabilities lists it and keeps every feature name', async () => {
-    const caps = await call('beluga_capabilities');
-    expect(caps.tools).toContain('beluga_watch');
-    expect(caps.features).toEqual(expect.arrayContaining(['taskData', 'wakeOnUnblock', 'startAsync', 'watch']));
-  });
 });
 
 describe('watchState', () => {

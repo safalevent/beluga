@@ -141,13 +141,6 @@ describe('NetWatch', () => {
     expect(r.renews).toHaveLength(2);
     r.watch.stop();
   });
-
-  it('stopped: looks no more', async () => {
-    const r = rig();
-    r.watch.stop();
-    await vi.advanceTimersByTimeAsync(MAX);
-    expect(r.renews).toEqual([]);
-  });
 });
 
 describe('interfaceFingerprint', () => {

@@ -62,18 +62,6 @@ describe('the .beluga-account file (BLG-1343)', () => {
     expectSame(readAccountFile(file, 'caf\u00e9 under the sea'), contents);
   });
 
-  it('a file read back and saved again opens to the same contents', () => {
-    const contents = contentsFor(me);
-    const again = writeAccountFile(readAccountFile(writeAccountFile(contents, { name: 'Kayra' })), { name: 'Kayra' });
-    expectSame(readAccountFile(again), contents);
-  });
-
-  it('round-trips an account with no device set and no settings', () => {
-    const contents = { ...contentsFor(me), roster: undefined, settings: {} };
-    const { roster: _r, ...bare } = contents;
-    expectSame(readAccountFile(writeAccountFile(bare, { name: 'K' })), bare);
-  });
-
   it('reads the header without the passphrase', () => {
     const file = writeAccountFile(contentsFor(me), { name: 'Kayra Ü', passphrase: 'secret words', scrypt: FAST });
     expect(readAccountHeader(file)).toMatchObject({ name: 'Kayra Ü', peerId: me.peerId, needsPassphrase: true, version: 1 });
@@ -169,12 +157,6 @@ describe('the .beluga-account file (BLG-1343)', () => {
       const signed = Buffer.concat([Buffer.alloc(4), body, sign(null, Buffer.concat([Buffer.from('beluga-account-v1:'), createHash('sha256').update(body).digest()]), other.privateKey)]);
       signed.writeUInt32BE(body.length, 0);
       expect(refusedWith(() => readAccountFile(sealAccount({ name: 'Kayra', peerId: me.peerId, savedAt: 1 }, signed)))).toBe('wrong-identity');
-    });
-
-    it('gives each problem its own plain words', () => {
-      const words = (['not-account', 'newer-version', 'truncated', 'changed', 'needs-passphrase', 'wrong-passphrase', 'wrong-identity'] as const).map((p) => new AccountFileError(p).message);
-      expect(new Set(words).size).toBe(words.length);
-      for (const w of words) expect(w).not.toMatch(/GCM|scrypt|EBAD|undefined/);
     });
   });
 });

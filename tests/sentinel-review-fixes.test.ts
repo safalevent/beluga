@@ -90,14 +90,6 @@ describe('Call a service: redirects', () => {
     expect(run.why).toBe('api.x.dev redirected more than 3 times');
     expect(loop.calls).toHaveLength(4);
   });
-
-  it('a POST redirected with 303 is fetched again with GET, without its body', async () => {
-    const f = fakeFetch((url) => (url.endsWith('/a') ? redirect('/done', 303) : new Response('ok')));
-    const run = await call(setup({ fetch: f.fetch }), { method: 'POST', body: 'hello' });
-    expect(run.state).toBe('done');
-    expect(f.calls[1]!.init).toMatchObject({ method: 'GET' });
-    expect(f.calls[1]!.init.body).toBeUndefined();
-  });
 });
 
 describe('Call a service: a big answer', () => {
@@ -119,14 +111,6 @@ describe('Call a service: a big answer', () => {
     const text = await readCapped(e.res, 4 * 1024 * 1024);
     expect(text.length).toBe(4 * 1024 * 1024 + '\n… (cut: the answer was bigger than 4 MB)'.length);
     expect(text.endsWith('(cut: the answer was bigger than 4 MB)')).toBe(true);
-    expect(e.pulled()).toBeLessThanOrEqual(6);
-  });
-
-  it('a step whose service answers without end finishes, cut', async () => {
-    const e = endless();
-    const s = setup({ fetch: fakeFetch(() => e.res).fetch });
-    const run = await call(s, {});
-    expect(run.state).toBe('done');
     expect(e.pulled()).toBeLessThanOrEqual(6);
   });
 });

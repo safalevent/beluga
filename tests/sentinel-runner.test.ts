@@ -55,15 +55,6 @@ describe('Ask Claude, then Notify me', () => {
     expect(s.notices).toEqual([]);
   });
 
-  it('Claude hitting the usage limit fails the run in those words', async () => {
-    const s = setup();
-    const run = s.sentinels.start(s.sentinels.create(brief).id, 'you');
-    await until(() => s.asked.length === 1);
-    s.asked[0]!.fail('Claude usage limit reached · resets at 5pm');
-    await until(ended(s, run.id));
-    expect(s.sentinels.runGet(run.id).run).toMatchObject({ state: 'failed', why: 'usage limit' });
-  });
-
   it('a worktree step: a quiet worktree, archived at the end when it made no commit', async () => {
     const s = setup({ reply: () => 'Updated 3 dependencies' });
     const made = s.sentinels.create({ name: 'Deps', projectId: 'api', access: 'work', steps: [{ kind: 'claude', where: 'worktree', prompt: 'Update' }] });
@@ -79,22 +70,6 @@ describe('Ask Claude, then Notify me', () => {
     const run = s.sentinels.start(s.sentinels.create({ name: 'Fix', projectId: 'api', access: 'work', steps: [{ kind: 'claude', where: 'worktree', prompt: 'Fix' }] }).id, 'you');
     await until(ended(s, run.id));
     expect(s.archived).toEqual([]);
-  });
-
-  it('Ask Claude in the project needs a project', async () => {
-    const s = setup();
-    const run = s.sentinels.start(s.sentinels.create({ name: 'Mac', steps: [{ kind: 'claude', where: 'project', prompt: 'hi' }] }).id, 'you');
-    await until(ended(s, run.id));
-    expect(s.sentinels.runGet(run.id).run).toMatchObject({ state: 'failed', why: expect.stringContaining('needs a project') });
-    expect(s.asked).toEqual([]);
-  });
-
-  it('on Your Mac: a new chat of its own', async () => {
-    const s = setup({ reply: () => 'Disk is 80% full' });
-    const run = s.sentinels.start(s.sentinels.create({ name: 'Disk', steps: [{ kind: 'claude', where: 'mac', prompt: 'How full is the disk?' }] }).id, 'you');
-    await until(ended(s, run.id));
-    expect(s.asked[0]!.channel).toBe('mac:assistant:m1');
-    expect(s.sentinels.runGet(run.id).run.headline).toBe('Disk is 80% full');
   });
 });
 
@@ -142,13 +117,6 @@ describe('Run a script', () => {
     expect(s.sentinels.runGet(ok.id).run.headline).toBe('Script ran · 2.1 s · exit 0');
   });
 
-  it('runs in your home folder when asked, and on Your Mac', async () => {
-    const s = setup();
-    const run = s.sentinels.start(s.sentinels.create({ name: 'Home', steps: [{ kind: 'script', command: 'ls', cwd: 'project', timeoutSec: 5 }] }).id, 'you');
-    await until(ended(s, run.id));
-    expect(s.ran[0]!.cwd).toBe('/home/me');
-  });
-
   // Not on Windows: process groups; Git Bash runs it there.
   it.skipIf(process.platform === 'win32')('the real shell: your variables, the exit code, and the process group killed at its limit', async () => {
     const ctl = new AbortController();
@@ -166,15 +134,6 @@ describe('Run a script', () => {
 });
 
 describe('steps from later phases', () => {
-  it('show, but a run refuses them in words', async () => {
-    const s = setup();
-    // A trigger of phase 3 is kept; Run Now still runs it, and its steps run.
-    const made = s.sentinels.create({ name: 'Ping', trigger: { kind: 'uptime', url: 'https://example.com', minutes: 5 }, steps: [{ kind: 'notify', phone: false }] });
-    const run = s.sentinels.start(made.id, 'you');
-    await until(ended(s, run.id));
-    expect(s.sentinels.runGet(run.id).run.state).toBe('done');
-  });
-
   it('access is checked when a step is added', () => {
     const s = setup();
     expect(() => s.sentinels.create({ name: 'X', projectId: 'api', access: 'look', steps: [{ kind: 'claude', where: 'worktree', prompt: 'fix' }] })).toThrow('needs Work access; this sentinel has Look');

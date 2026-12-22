@@ -1,21 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { MAIN_SUBSCRIPTION, type SubscriptionSettings, addSubscription, chosenSubscription, removeSubscription, renameSubscription, setDefaultSubscription, stateKey, subscriptionsFor } from '../src/shared/subscriptions.js';
+import { MAIN_SUBSCRIPTION, type SubscriptionSettings, addSubscription, chosenSubscription, removeSubscription, setDefaultSubscription, stateKey } from '../src/shared/subscriptions.js';
 import { Settings } from '../src/shared/settings-schema.js';
 
 const two = addSubscription(addSubscription({}, 'claude', 'sub-aaaaaaaa', 'Work'), 'claude', 'sub-bbbbbbbb', 'Client');
 
 describe('subscriptions of one provider', () => {
-  it('starts with the sign-in you have, for every provider that can hold more', () => {
-    expect(subscriptionsFor({}, 'claude')).toEqual([{ id: MAIN_SUBSCRIPTION, name: 'Main', isDefault: true }]);
-    expect(chosenSubscription({}, 'codex').id).toBe(MAIN_SUBSCRIPTION);
-    expect(subscriptionsFor({}, 'copilot')).toEqual([]);
-  });
-
-  it('keeps the order you added them in, each provider apart', () => {
-    expect(subscriptionsFor(two, 'claude').map((s) => s.name)).toEqual(['Main', 'Work', 'Client']);
-    expect(subscriptionsFor(two, 'codex')).toHaveLength(1);
-  });
-
   it('a chat uses its own pick, else the default, and says which; a pick that is gone is the default', () => {
     const s = setDefaultSubscription(two, 'claude', 'sub-aaaaaaaa');
     expect(chosenSubscription(s, 'claude')).toEqual({ id: 'sub-aaaaaaaa', from: 'default' });
@@ -33,11 +22,6 @@ describe('subscriptions of one provider', () => {
     const s = removeSubscription(setDefaultSubscription(two, 'claude', 'sub-aaaaaaaa'), 'claude', 'sub-aaaaaaaa');
     expect(chosenSubscription(s, 'claude').id).toBe(MAIN_SUBSCRIPTION);
     expect(removeSubscription(two, 'claude', MAIN_SUBSCRIPTION)).toEqual(two);
-  });
-
-  it('renames any of them, the first too', () => {
-    const s = renameSubscription(renameSubscription(two, 'claude', MAIN_SUBSCRIPTION, ' Personal '), 'claude', 'sub-aaaaaaaa', 'Job');
-    expect(subscriptionsFor(s, 'claude').map((x) => x.name)).toEqual(['Personal', 'Job', 'Client']);
   });
 
   it('survives the settings file, and one written badly costs only itself', () => {

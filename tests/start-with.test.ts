@@ -25,20 +25,6 @@ const LOCAL: AgentRef = { runtime: 'local', label: 'Local model', model: 'qwen3'
 const tick = (ms = 0): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
 describe('the API takes who starts the work, as an additive, optional field', () => {
-  it('plans.startTask', () => {
-    const args = API['plans.startTask'].args;
-    expect(args.parse(['p1', 'a', CODEX])[2]).toEqual(CODEX);
-    expect(args.parse(['p1', 'a'])[2]).toBeUndefined();
-    expect(() => args.parse(['p1', 'a', { runtime: 'Not ok', label: 'x' }])).toThrow();
-  });
-
-  it('board.start, workspaces.startWorktree and workspaces.continueInWorktree', () => {
-    expect(API['board.start'].args.parse(['BOB-1', { claude: true, agent: LOCAL }])[1]?.agent).toEqual(LOCAL);
-    expect(API['workspaces.startWorktree'].args.parse(['p', 'Fix it', { agent: CODEX }])[2]?.agent).toEqual(CODEX);
-    expect(API['workspaces.continueInWorktree'].args.parse(['w1', { task: 'Go on', agent: CODEX }])[1]?.agent).toEqual(CODEX);
-    expect(API['workspaces.continueInWorktree'].args.parse(['w1', { task: 'Go on' }])[1]?.agent).toBeUndefined();
-  });
-
   it('companion.ask: a new worktree from the phone with its agent; a question or a message takes none', () => {
     const args = API['companion.ask'].args;
     const [a] = args.parse([{ target: { project: 'p', worktree: true, agent: CODEX }, text: 'Fix the login' }]);

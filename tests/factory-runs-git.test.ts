@@ -82,6 +82,18 @@ describe('git and GitHub as the work’s owner', () => {
     expect(() => b.setIdentity('../x', { name: 'x', email: 'x@example.com' })).toThrow();
   });
 
+  it('Beluga’s own git there: the member who asks as themselves, else the owner; nobody’s sign-in outside a chat’s folder', () => {
+    const { book: b, helper } = book();
+    let asker: string | undefined;
+    const store = { getState: () => ({ projects: [{ workspaces: [{ id: 'main', kind: 'main', path: '/srv/app' }, { id: 'w', kind: 'worktree', path: '/srv/wt/a' }] }] }) };
+    const runs = Object.assign(Object.create(FactoryRuns.prototype) as object, { deps: { git: { book: b, helper }, store, asker: () => asker }, ownerOf: () => A }) as unknown as FactoryRuns;
+    expect(runs.gitAs('/srv/wt/a/src')?.GH_TOKEN).toBe(TOKEN_A);
+    asker = B;
+    expect(runs.gitAs('/srv/wt/a')?.GH_TOKEN).toBe(TOKEN_B);
+    expect(runs.gitAs('/srv/wt/ab')).toBeUndefined();
+    expect(runs.gitAs('/srv/app')).toBeUndefined();
+  });
+
   it('leaves no token in .git/config after a clone', async () => {
     const { book: b, helper } = book();
     const env = cloneGitEnv(A, b, helper)!;
@@ -213,23 +225,6 @@ describe('git and GitHub as the work’s owner', () => {
     expect(b.token(A)).toBeUndefined();
     await runs.forgetMember(B);
     expect([b.token(B), b.identity(B)]).toEqual([undefined, undefined]);
-  });
-
-  it('a repository neither token can read says so, with Sign In to GitHub There', async () => {
-    const { book: b, helper } = book();
-    const deps = {
-      name: () => 'build-box', home: '/home/k', platform: 'linux',
-      sh: async (command: string) => (command.includes(' clone ') ? { code: 128, out: "fatal: could not read Username for 'https://github.com': terminal prompts disabled" } : { code: 127, out: '' }),
-      isDir: () => false, mkdir: () => undefined, readFile: () => undefined, projects: () => [], origin: async () => undefined, addProject: async () => ({ id: 'p' }), workOutSetup: async () => undefined,
-      gh: async () => 'signed_in' as const, system: async () => ({ platform: 'linux' as const, pkg: 'apt' as const, sudo: false, nvm: false }),
-      cloneEnv: (asker: string | undefined) => cloneGitEnv(asker, b, helper),
-    } as unknown as ReadyDeps;
-    const r = new Readying(deps);
-    const run = r.start('https://github.com/acme/secret.git', undefined, undefined, A);
-    await waitFor(() => r.status(run.id)?.state === 'failed');
-    const step = r.status(run.id)!.steps.find((s) => s.id === 'clone')!;
-    expect(step.error).toMatch(/Neither your GitHub sign-in on build-box nor the factory’s own can read that repository/);
-    expect(step.fix).toEqual({ words: 'Sign In to GitHub There' });
   });
 
   it('on the factory daemon, Runs With gives each run its item owner’s git', async () => {

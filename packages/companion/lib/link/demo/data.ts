@@ -51,7 +51,7 @@ export interface DemoWorld {
   projects: { id: string; name: string; convs: string[] }[];
   /** 1.76: chats that work in worktrees: the projects (their chips), and each worktree's row in its project. */
   worksIn: Readonly<Record<string, readonly string[]>>;
-  worktreeRows: ReadonlyArray<{ readonly projectId: string; readonly title: string; readonly of: string }>;
+  worktreeRows: ReadonlyArray<{ readonly projectId: string; readonly of: string }>;
   files: Map<string, DemoFile>;
   plans: PlanView[];
   chats: Map<string, { name: string; kind: 'dm' | 'group'; messages: ChatMessageView[]; unread: number; peer?: string }>;
@@ -871,8 +871,7 @@ export function makeWorld(now = Date.now()): DemoWorld {
     // The push chat works in a worktree of beluga and one of pixel-weather: one chat, two projects.
     worksIn: { 'conv:beluga.push': ['beluga', 'pixel-weather'] },
     worktreeRows: [
-      { projectId: 'beluga', title: 'push-badges', of: 'conv:beluga.push' },
-      { projectId: 'pixel-weather', title: 'push-alerts', of: 'conv:beluga.push' },
+      { projectId: 'pixel-weather', of: 'conv:beluga.push' },
     ],
     files,
     plans: [plan, widgetPlan, radarPlan, docsPlan, spikePlan],

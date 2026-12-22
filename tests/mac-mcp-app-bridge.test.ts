@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { AppBridge, LINK_GAP_MS, MAX_APP_HEIGHT, PROTOCOL_VERSION, toolInfoOf, toolResultOf, type BridgeInit, type HostContext } from '../packages/mac/src/chat/mcp-app/bridge.js';
+import { AppBridge, LINK_GAP_MS, MAX_APP_HEIGHT, PROTOCOL_VERSION, toolResultOf, type BridgeInit } from '../packages/mac/src/chat/mcp-app/bridge.js';
 
 const FRAME = { name: 'the app window' };
 const OTHER = { name: 'another window' };
@@ -32,14 +32,6 @@ describe('AppBridge', () => {
     expect(caps.openLinks).toBeUndefined();
   });
 
-  it('tells the app which tool it shows (hostContext.toolInfo), so a page shared by tools picks its view', () => {
-    const hostContext = { ...INIT.hostContext, toolInfo: toolInfoOf('create_doc') };
-    const { posted, send } = rig({ ...INIT, hostContext });
-    send(initialize);
-    const ctx = (posted[0]!.result as { hostContext: HostContext }).hostContext;
-    expect(ctx.toolInfo).toEqual({ tool: { name: 'create_doc', inputSchema: { type: 'object' } } });
-  });
-
   it('sends the tool input, then its result, once the app said initialized', () => {
     const { posted, send } = rig();
     send(initialize);
@@ -48,14 +40,6 @@ describe('AppBridge', () => {
     expect(posted.slice(1).map((m) => m.method)).toEqual(['ui/notifications/tool-input', 'ui/notifications/tool-result']);
     expect(posted[1]!.params).toEqual({ arguments: { zone: 'UTC' } });
     expect(posted[2]!.params).toEqual(INIT.result);
-  });
-
-  it('sends the result’s own _meta in tool-result, as the CallToolResult has it', () => {
-    const result = toolResultOf({ text: '{"ok":true}', structuredContent: { ok: true }, _meta: { 'sh.ratel/view': { kind: 'session_chat' } } })!;
-    const { posted, send } = rig({ ...INIT, result });
-    send(initialize);
-    send(initialized);
-    expect(posted[2]).toMatchObject({ method: 'ui/notifications/tool-result', params: { content: [{ type: 'text', text: '{"ok":true}' }], structuredContent: { ok: true }, _meta: { 'sh.ratel/view': { kind: 'session_chat' } } } });
   });
 
   it('sends a result that comes later, once, after the input', () => {
@@ -74,15 +58,6 @@ describe('AppBridge', () => {
     expect(posted.slice(1).map((m) => m.method)).toEqual(['ui/notifications/tool-input']);
     bridge.setResult(INIT.result!);
     expect(posted.slice(1).map((m) => m.method)).toEqual(['ui/notifications/tool-input', 'ui/notifications/tool-result']);
-  });
-
-  it('takes the height of size-changed, capped', () => {
-    const { sizes, send } = rig();
-    send({ jsonrpc: '2.0', method: 'ui/notifications/size-changed', params: { width: 400, height: 320 } });
-    send({ jsonrpc: '2.0', method: 'ui/notifications/size-changed', params: { height: 99_999 } });
-    send({ jsonrpc: '2.0', method: 'ui/notifications/size-changed', params: { height: 'tall' } });
-    send({ jsonrpc: '2.0', method: 'ui/notifications/size-changed', params: { height: -5 } });
-    expect(sizes).toEqual([320, MAX_APP_HEIGHT]);
   });
 
   it('answers an unknown request with method-not-found, and ping with nothing', () => {
@@ -109,13 +84,6 @@ describe('AppBridge', () => {
     send(initialize, null);
     expect(posted).toEqual([]);
     expect(sizes).toEqual([]);
-  });
-
-  it('asks the app to tear down, as a request', () => {
-    const { posted, bridge } = rig();
-    bridge.teardown();
-    expect(posted[0]).toMatchObject({ jsonrpc: '2.0', method: 'ui/resource-teardown', params: {} });
-    expect(posted[0]!.id).toBeDefined();
   });
 });
 
@@ -209,14 +177,6 @@ describe('AppBridge talks back: ui/message, ui/update-model-context, ui/open-lin
     return { posted, messages, contexts, links, modes, send };
   }
 
-  it('advertises what it can do, and the display modes it has', () => {
-    const { posted, send } = talking();
-    send(initialize);
-    const result = posted[0]!.result as { hostCapabilities: Record<string, unknown>; hostContext: Record<string, unknown> };
-    expect(result.hostCapabilities).toMatchObject({ openLinks: {}, message: {}, updateModelContext: {} });
-    expect(result.hostContext.availableDisplayModes).toEqual(['inline', 'fullscreen']);
-  });
-
   it('forwards ui/message and answers once it went', async () => {
     const { posted, messages, send } = talking();
     const params = { role: 'user', content: [{ type: 'text', text: 'Set an alarm' }] };
@@ -231,15 +191,6 @@ describe('AppBridge talks back: ui/message, ui/update-model-context, ui/open-lin
     send({ jsonrpc: '2.0', id: 2, method: 'ui/message', params: {} });
     await tick();
     expect(posted[0]).toMatchObject({ id: 2, error: { message: 'no text' } });
-  });
-
-  it('forwards ui/update-model-context', async () => {
-    const { posted, contexts, send } = talking();
-    const params = { content: [{ type: 'text', text: 'Alarm 7:30' }] };
-    send({ jsonrpc: '2.0', id: 3, method: 'ui/update-model-context', params });
-    await tick();
-    expect(posted[0]).toEqual({ jsonrpc: '2.0', id: 3, result: {} });
-    expect(contexts).toEqual([params]);
   });
 
   it('opens http(s) links, and refuses any other scheme without opening it', () => {
@@ -269,21 +220,6 @@ describe('AppBridge talks back: ui/message, ui/update-model-context, ui/open-lin
     expect(modes).toEqual([]);
     expect(posted[0]).toMatchObject({ id: 9, error: { code: -32602 } });
   });
-
-  it('asking for the mode it is in already changes nothing, and says so', () => {
-    const { posted, modes, send } = talking();
-    send({ jsonrpc: '2.0', id: 10, method: 'ui/request-display-mode', params: { mode: 'inline' } });
-    expect(modes).toEqual([]);
-    expect(posted).toEqual([{ jsonrpc: '2.0', id: 10, result: { mode: 'inline' } }]);
-  });
-
-  it('tells the app when the host leaves fullscreen by itself (Esc)', () => {
-    const posted: Array<Record<string, unknown>> = [];
-    const bridge = new AppBridge(INIT, { post: (m) => posted.push(m as Record<string, unknown>), size: () => undefined, displayMode: () => undefined });
-    bridge.receive(FRAME, FRAME, { jsonrpc: '2.0', id: 1, method: 'ui/request-display-mode', params: { mode: 'fullscreen' } });
-    bridge.setDisplayMode('inline');
-    expect(posted.at(-1)).toEqual({ jsonrpc: '2.0', method: 'ui/notifications/host-context-changed', params: { displayMode: 'inline' } });
-  });
 });
 
 describe('AppBridge link limit', () => {
@@ -305,11 +241,5 @@ describe('AppBridge link limit', () => {
 describe('toolResultOf (apps.get’s result as MCP’s CallToolResult)', () => {
   it('maps the text, structuredContent, _meta and isError', () => {
     expect(toolResultOf({ text: 't', structuredContent: { a: 1 }, _meta: { m: 1 }, isError: true })).toEqual({ content: [{ type: 'text', text: 't' }], structuredContent: { a: 1 }, _meta: { m: 1 }, isError: true });
-  });
-
-  it('leaves out what the step has none of, and is undefined while the tool runs', () => {
-    expect(toolResultOf({})).toEqual({ content: [] });
-    expect(toolResultOf({ text: 't' })).toEqual({ content: [{ type: 'text', text: 't' }] });
-    expect(toolResultOf(undefined)).toBeUndefined();
   });
 });

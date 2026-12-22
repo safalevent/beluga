@@ -2,7 +2,7 @@ import type { FactoryView, QueueItem } from '@beluga/shared/factory.js';
 import { ActionsDropdown, type ActionItem } from '../../components/SpecMenu.js';
 import { Avatar, Dot, IconButton } from '../../components/ui.js';
 import { useClock } from '../../lib/window-active.js';
-import { howLong, mayManage, queueGroups, runsWithWords } from './page-model.js';
+import { howLong, longAgo, mayManage, queueGroups, runsWithWords } from './page-model.js';
 import { nameIn, useFactoryCall } from './use-factory-call.js';
 import p from './page.module.css';
 
@@ -49,19 +49,22 @@ function Section({ title, items, none, factory, you, now, waiting }: SectionProp
 
 const stateLine = (q: QueueItem, now: number): string => {
   const long = howLong(q.at, now);
+  const ago = longAgo(q.at, now);
+  const fresh = long === 'just now';
+  const why = q.why ? `: ${q.why}` : '';
   switch (q.state) {
     case 'running':
-      return `running for ${long}`;
+      return fresh ? 'started just now' : `running for ${long}`;
     case 'queued':
-      return `waiting ${long}`;
+      return `${fresh ? 'waiting' : `waiting for ${long}`}${why}`;
     case 'done':
-      return `done ${long} ago`;
+      return `done ${ago}`;
     case 'failed':
-      return `failed ${long} ago`;
+      return `failed ${ago}`;
     case 'stuck':
-      return `stuck ${long} ago${q.why ? `: ${q.why}` : ''}`;
+      return `stuck ${ago}${why}`;
     case 'waiting':
-      return `waiting for you since ${long} ago${q.why ? `: ${q.why}` : ''}`;
+      return `${fresh ? 'waiting for you' : `waiting for you for ${long}`}${why}`;
   }
 };
 

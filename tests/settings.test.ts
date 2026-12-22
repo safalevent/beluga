@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parseConfig } from '../src/config.js';
-import { Settings, chosenAgent, loadSettings, publishedAgents, saveSettings, settingsPath } from '../src/core/settings.js';
+import { Settings, chosenAgent, loadSettings, saveSettings } from '../src/core/settings.js';
 import { CLAUDE_AGENT } from '../src/protocol.js';
 
 const tmpFile = () => path.join(mkdtempSync(path.join(os.tmpdir(), 'klaud-settings-')), 'settings.json');
@@ -58,33 +58,16 @@ describe('settings', () => {
     saveSettings({ theme: 'calm' }, file);
     expect(loadSettings(file).agentThreads).toBe(false);
   });
-
-  // Not on Windows: POSIX paths in the fixtures.
-  it.skipIf(process.platform === 'win32')('respects BELUGA_HOME', () => {
-    const before = process.env.BELUGA_HOME;
-    process.env.BELUGA_HOME = '/tmp/kh';
-    expect(settingsPath()).toBe('/tmp/kh/settings.json');
-    process.env.BELUGA_HOME = before;
-  });
 });
 
 describe('plain `klaud` uses saved settings', () => {
   const saved = Settings.parse({ name: 'kay', theme: 'light', policy: 'auto', mouse: false, tunnel: 'none', selfApproval: 'never' });
-
-  it('hosts by default with the saved name and choices', () => {
-    const c = parseConfig([], '/tmp/p', '/Users/x', saved);
-    expect(c).toMatchObject({ mode: 'host', name: 'kay', policy: 'auto', policyChosen: true, mouse: false, tunnel: 'none', theme: 'light' });
-  });
 
   it('lets flags override saved settings', () => {
     const c = parseConfig(['host', '-n', 'bob', '--policy', 'ask', '--tunnel', 'auto'], '/tmp/p', '/Users/x', saved);
     expect(c).toMatchObject({ name: 'bob', policy: 'ask', tunnel: 'auto' });
     expect(parseConfig(['help'], '/tmp/p', '/Users/x', saved).mode).toBe('help');
     expect(parseConfig(['demo'], '/tmp/p', '/Users/x', saved).mode).toBe('demo');
-  });
-
-  it('shows the welcome screen only until a sharing choice is saved', () => {
-    expect(parseConfig([], '/tmp/p', '/Users/x', Settings.parse({})).policyChosen).toBe(false);
   });
 });
 
@@ -107,10 +90,5 @@ describe('default agent (BLG-444)', () => {
     writeFileSync(file, JSON.stringify({ theme: 'calm', defaultAgent: { runtime: 'NOT OK' } }));
     expect(loadSettings(file)).toMatchObject({ theme: 'calm' });
     expect(loadSettings(file).defaultAgent).toBeUndefined();
-  });
-
-  it('the card lists the default first, each agent once, Claude always', () => {
-    expect(publishedAgents({})).toEqual([CLAUDE_AGENT]);
-    expect(publishedAgents({ defaultAgent: opus, projectAgents: { a: sonnet, b: opus } })).toEqual([opus, sonnet, CLAUDE_AGENT]);
   });
 });

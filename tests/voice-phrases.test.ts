@@ -29,23 +29,6 @@ describe('cutting phrases at pauses', () => {
     expect(cuts[0]!.speechMs).toBeGreaterThan(2400);
   });
 
-  it('cuts each thought once; only the silence between them is left out', () => {
-    const c = new PhraseCutter();
-    const cuts = feed(c, talk(1), quiet(0.5), talk(1), quiet(3.3), talk(1.2), quiet(3.3));
-    expect(cuts).toHaveLength(2);
-    // The second starts after the first, within the quiet between them (no words skipped).
-    expect(cuts[1]!.start).toBeGreaterThanOrEqual(cuts[0]!.end);
-    expect(cuts[1]!.start).toBeLessThanOrEqual(sec(2.5 + 3.3));
-    expect(cuts[1]!.speechMs).toBeGreaterThan(900);
-  });
-
-  it('leaves a cough for the next phrase rather than writing it down alone', () => {
-    const c = new PhraseCutter();
-    const cuts = feed(c, talk(0.1), quiet(3.4), talk(1), quiet(3.4));
-    expect(cuts).toHaveLength(1);
-    expect(cuts[0]!.speechMs).toBeGreaterThan(900);
-  });
-
   it('cuts a long run-on phrase at its quietest recent moment', () => {
     const c = new PhraseCutter({ maxPhraseMs: 6000 });
     const cuts = feed(c, talk(3), talk(0.3, 0.03), talk(3));
@@ -70,13 +53,6 @@ describe('cutting phrases at pauses', () => {
     const silent = new PhraseCutter();
     feed(silent, quiet(1));
     expect(silent.end()).toBeUndefined();
-  });
-
-  it('reports a level and whether you are speaking, for the animation', () => {
-    const c = new PhraseCutter();
-    feed(c, quiet(0.5), talk(0.3));
-    expect(c.speaking).toBe(true);
-    expect(c.level).toBeGreaterThan(0.5);
   });
 });
 

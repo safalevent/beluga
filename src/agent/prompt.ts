@@ -676,6 +676,7 @@ export function buildThreadsAppend(opts: { readonly worktree?: boolean; readonly
     '- When Beluga does not know the project, ask the user to add it to Beluga.',
     '- A thread belongs to this chat. The user sees it under this chat in the sidebar, and in the Threads panel of this chat.',
     '- When the user archives, restores or deletes this chat, Beluga does the same to its threads and to the worktrees it works in.',
+    '- A thread in the project of this worktree starts on its branch. When its result comes back, Beluga merges its commits into this branch and says so. Work in another project, or work Beluga could not merge, is not shipped: the result says so. Never tell the user that such work is merged or on main before it is.',
     '- To put a thread away: thread_archive keeps all of it (thread_message restores it), thread_delete deletes it for good. Do it when the user asks, or when a thread is done and merged.',
   ].join('\n');
 }

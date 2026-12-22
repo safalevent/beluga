@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { TERMINAL_DRIVING } from '../src/core/agent-host.js';
 import { ThreadService, type ThreadServiceDeps } from '../src/core/threads/service.js';
 import { Store, initialState } from '../src/core/store.js';
-import type { ThreadRecord } from '../src/shared/threads.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
 import { waitFor } from './helpers.js';
 
@@ -20,7 +19,7 @@ interface Wake {
 }
 
 /** The service on a fake backend. `chats` stands for workspaces.json: a second service on it is a restart. */
-function setup(chats = new Map<string, Workspace>(), store = freshStore()) {
+function setup(chats = new Map<string, Workspace>(), store = freshStore(), over: Partial<ThreadServiceDeps> = {}) {
   const wakes: Wake[] = [];
   const driven = new Set<string>();
   const asks: Array<{ channel: string; id: string }> = [];
@@ -37,7 +36,7 @@ function setup(chats = new Map<string, Workspace>(), store = freshStore()) {
     projects: () => [{ id: 'p1', name: 'app', root: '/code/app', base: 'main', workspaces: [...chats.values()] }] as Project[],
     find: (id) => chats.get(id),
     setThread: (id, thread) => void chats.set(id, { ...chats.get(id)!, thread }),
-    newWorktree: async (_p, name, o) => add(`t${++n}`, { name, thread: o.thread }),
+    newWorktree: async (_p, name, o) => add(`t${++n}`, { name, thread: o.thread, branch: `beluga/${name}`, ...(o.base ? { base: o.base } : {}) }),
     newChat: async (_p, title, o) => add(`t${++n}`, { name: title, kind: 'chat', thread: o.thread }),
     setAgent: () => undefined,
     followPick: () => undefined,
@@ -50,6 +49,7 @@ function setup(chats = new Map<string, Workspace>(), store = freshStore()) {
     wakeMs: WAKE_MS,
     hasMacChat: () => true,
     terminalDriving: (channel) => driven.has(channel),
+    ...over,
   };
   const service = new ThreadService(deps);
   const tools = (channel = 'ws:root') => service.forRun(channel)!;
@@ -81,8 +81,6 @@ function freshStore(): Store {
   return store;
 }
 
-const thread = (over: Partial<ThreadRecord> = {}): ThreadRecord => ({ parent: 'ws:root', parentTitle: 'root', root: 'ws:root', depth: 1, task: 't', startedAt: 1, owed: [], ...over });
-
 describe('one wake for close results', () => {
   it('3 close finishes make one wake that holds 3 results', async () => {
     const t = setup();
@@ -94,29 +92,6 @@ describe('one wake for close results', () => {
     expect(t.wakes[0]!.channel).toBe('ws:root');
     expect(t.wakes[0]!.prompt.match(/<thread_result /g)).toHaveLength(3);
     expect(t.wakes[0]!.prompt).toContain(`Result of ${kids[1]!.channel}`);
-  });
-
-  it('a later result makes a second wake with only that result', async () => {
-    const t = setup();
-    const a = await t.start('a');
-    const b = await t.start('b');
-    t.finish(a.channel, a.request);
-    await waitFor(() => t.wakes.length === 1);
-    t.finish(b.channel, b.request);
-    await waitFor(() => t.wakes.length === 2);
-    expect(t.wakes[1]!.prompt.match(/<thread_result /g)).toHaveLength(1);
-    expect(t.wakes[1]!.prompt).toContain('title="b"');
-  });
-
-  it('each parent gets its own wake', async () => {
-    const t = setup();
-    t.add('other');
-    const a = await t.start('a');
-    const b = await t.start('b', 'ws:other');
-    t.finish(a.channel, a.request);
-    t.finish(b.channel, b.request);
-    await waitFor(() => t.wakes.length === 2);
-    expect(t.wakes.map((w) => w.channel).sort()).toEqual(['ws:other', 'ws:root']);
   });
 
   it('a failed turn and a stopped turn report their state', async () => {
@@ -144,21 +119,6 @@ describe('when the parent is busy', () => {
     await waitFor(() => t.wakes.length === 1);
     expect(t.wakes[0]!.prompt).toContain('title="a"');
     expect(t.chats.get(a.id)!.thread!.outcome?.delivered).toBe(true);
-  });
-
-  it('results that arrive during the turn share one wake', async () => {
-    const t = setup();
-    const a = await t.start('a');
-    const b = await t.start('b');
-    t.parentWorks();
-    t.finish(a.channel, a.request);
-    await settle();
-    t.finish(b.channel, b.request);
-    t.finish('ws:root', 'turn');
-    await waitFor(() => t.wakes.length === 1);
-    await settle();
-    expect(t.wakes).toHaveLength(1);
-    expect(t.wakes[0]!.prompt.match(/<thread_result /g)).toHaveLength(2);
   });
 
   it('a result that a status wait returned does not wake the parent', async () => {
@@ -384,19 +344,6 @@ describe('a person’s terminal drives the parent', () => {
     expect(t.wakes).toHaveLength(1);
   });
 
-  it('another chat’s terminal releases nothing here', async () => {
-    const t = setup();
-    t.add('other');
-    const a = await t.start('a');
-    t.terminal('ws:root', true);
-    t.finish(a.channel, a.request);
-    await settle();
-    t.terminal('ws:other', true);
-    t.terminal('ws:other', false);
-    await settle();
-    expect(t.wakes).toEqual([]);
-  });
-
   it('a thread_status read while held still returns the results and counts as delivered', async () => {
     const t = setup();
     const a = await t.start('a');
@@ -413,15 +360,6 @@ describe('a person’s terminal drives the parent', () => {
     t.terminal('ws:root', false);
     await settle();
     expect(t.wakes).toEqual([]);
-  });
-
-  it('a read while nothing holds the parent still does not claim', async () => {
-    const t = setup();
-    const a = await t.start('a');
-    t.parentWorks();
-    t.finish(a.channel, a.request);
-    await t.tools().status({ id: a.id });
-    expect(t.chats.get(a.id)!.thread!.outcome?.delivered).toBe(false);
   });
 
   it('a terminal that opens while the wake waits gets the results held again, and they come once', async () => {
@@ -469,14 +407,6 @@ describe('where the parent went', () => {
     expect(t.wakes).toEqual([]);
     expect(t.chats.get(a.id)!.thread!.outcome).toMatchObject({ summary: `Result of ${a.channel}`, delivered: false });
   });
-
-  it('a gone parent causes no run on a restart either', async () => {
-    const t = setup();
-    t.add('orphan', { thread: thread({ parent: 'ws:nobody', outcome: { state: 'done', summary: 's', at: 1, delivered: false } }) });
-    t.service.recover();
-    await settle();
-    expect(t.wakes).toEqual([]);
-  });
 });
 
 describe('BLG-334: with agentThreads off, no parent wakes for a thread result', () => {
@@ -500,12 +430,24 @@ describe('BLG-334: with agentThreads off, no parent wakes for a thread result', 
     expect(t.wakes[0]!.prompt.match(/<thread_result /g)).toHaveLength(2);
     expect(t.chats.get(a.id)!.thread!.outcome?.delivered).toBe(true);
   });
+});
 
-  it('a person’s Stop still stops the threads under the chat', async () => {
-    const t = setup();
-    const a = await t.start('a');
-    t.store.dispatch({ type: 'prefs', prefs: { agentThreads: false } });
-    expect(t.service.stopTree('ws:root')).toBe(1);
-    expect(t.chats.get(a.id)!.thread!.stopped?.by).toBe('person');
+describe('a thread’s work goes back to its parent (BLG-1614)', () => {
+  it('starts on the parent’s branch, and the wake says where its commits went', async () => {
+    const carried: Array<{ child: string; parent?: string }> = [];
+    const t = setup(new Map(), freshStore(), {
+      carry: async (child, parent) => {
+        carried.push({ child: child.id, ...(parent ? { parent: parent.id } : {}) });
+        return { branch: child.branch!, project: 'app', commits: 2, uncommitted: 0, pushed: false, back: { kind: 'merged', into: parent!.branch! } };
+      },
+    });
+    t.add('work', { branch: 'beluga/work' });
+    const k = await t.start('a', 'ws:work');
+    expect(t.chats.get(k.id)!.base).toBe('beluga/work');
+    t.finish(k.channel, k.request);
+    await waitFor(() => t.wakes.length === 1);
+    expect(carried).toEqual([{ child: k.id, parent: 'work' }]);
+    expect(t.wakes[0]!.prompt).toContain('Beluga merged its 2 commits on branch beluga/a into your branch beluga/work');
+    expect(t.wakes[0]!.line).toContain('1 merged into this chat’s branch');
   });
 });

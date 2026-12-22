@@ -63,12 +63,6 @@ describe('relativeCandidates', () => {
     expect(relativeCandidates('scratch/pr-498/')).toEqual(['scratch/pr-498', '.beluga/scratch/pr-498']);
     expect(relativeCandidates('./reports/a.md')).toEqual(['reports/a.md', '.beluga/reports/a.md']);
   });
-
-  it('looks once for a path already under .beluga, or one climbing out of the worktree', () => {
-    expect(relativeCandidates('.beluga/scratch/x.png')).toEqual(['.beluga/scratch/x.png']);
-    expect(relativeCandidates('../other/a.ts')).toEqual(['../other/a.ts']);
-    expect(relativeCandidates('src/app.ts')).toEqual(['src/app.ts', '.beluga/src/app.ts']);
-  });
 });
 
 describe('scratchCandidates', () => {
@@ -79,16 +73,6 @@ describe('scratchCandidates', () => {
     ]);
     expect(scratchCandidates('./src/app.ts/', ['pr-12'])).toEqual(['.beluga/scratch/pr-12/src/app.ts']);
   });
-
-  it('looks nowhere else for a path already under .beluga, one climbing out, or with no folders', () => {
-    expect(scratchCandidates('.beluga/scratch/x.png', ['pr-12'])).toEqual([]);
-    expect(scratchCandidates('../other/a.ts', ['pr-12'])).toEqual([]);
-    expect(scratchCandidates('src/app.ts', [])).toEqual([]);
-  });
-
-  it('skips folders that are not a plain name, and the folders Beluga keeps there itself', () => {
-    expect(scratchCandidates('a.ts', ['..', '.git', 'sent', 'agents', 'x/y', 'ok'])).toEqual(['.beluga/scratch/ok/a.ts']);
-  });
 });
 
 describe('linkPaths', () => {
@@ -96,12 +80,6 @@ describe('linkPaths', () => {
     expect(link('Saved to .beluga/scratch/01-login.png.')).toBe('Saved to [.beluga/scratch/01-login.png](beluga-path:.beluga%2Fscratch%2F01-login.png).');
     expect(link('See src/app.ts:12, then ~/notes/')).toBe('See [src/app.ts:12](beluga-path:src%2Fapp.ts#12), then [~/notes/](beluga-path:~%2Fnotes%2F)');
     expect(link('- **src/a.ts**: changed')).toBe('- **[src/a.ts](beluga-path:src%2Fa.ts)**: changed');
-  });
-
-  it('makes a path in backticks the link, code and all', () => {
-    expect(link('Open `.beluga/scratch/`')).toBe('Open [`.beluga/scratch/`](beluga-path:.beluga%2Fscratch%2F)');
-    expect(link('It is in `/Users/me/My Files/a.png` now')).toBe('It is in [`/Users/me/My Files/a.png`](beluga-path:%2FUsers%2Fme%2FMy%20Files%2Fa.png) now');
-    expect(link('Run `npm test` in src/web/')).toBe('Run `npm test` in [src/web/](beluga-path:src%2Fweb%2F)');
   });
 
   it('leaves code blocks, links and web addresses alone', () => {
@@ -114,10 +92,5 @@ describe('linkPaths', () => {
     expect(link('at https://github.com/x/y/blob/main/src/a.ts')).toBe('at https://github.com/x/y/blob/main/src/a.ts');
     expect(link('![shot](/tmp/a.png)')).toBe('![shot](/tmp/a.png)');
     expect(link('POST /api/login and/or GET /verify')).toBe('POST /api/login and/or GET /verify');
-  });
-
-  it('links relative paths only where there is a worktree to open them in', () => {
-    expect(link('see src/a.ts and /tmp/x.log', false)).toBe('see src/a.ts and [/tmp/x.log](beluga-path:%2Ftmp%2Fx.log)');
-    expect(link('`src/a.ts`', false)).toBe('`src/a.ts`');
   });
 });

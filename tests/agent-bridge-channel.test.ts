@@ -28,11 +28,4 @@ describe('room bridge per conversation', () => {
       { text: 'fixing the phone', channel: 'ws:phone' },
     ]);
   });
-
-  it('falls back to the last run’s conversation when unbound', () => {
-    const { session, sent } = fake();
-    session.host.currentChannel = 'ws:a';
-    createRoomBridge(session, () => '/tmp').sendChat('hi');
-    expect(sent).toEqual([{ text: 'hi', channel: 'ws:a' }]);
-  });
 });

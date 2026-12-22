@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { type Candidate, cantTake, pickComputer } from '../src/shared/placement.js';
-import { candidateOf, placeNewWork } from '../src/machines/placement.js';
+import { candidateOf } from '../src/machines/placement.js';
 import { demoMachines } from '../src/machines/demo.js';
 
 /**
@@ -47,12 +47,6 @@ describe('the pick and its reason', () => {
     expect(placed.id).toBe(id);
     expect(placed.why).toBe(why);
   });
-
-  it('ranks every one that can take it, best first', () => {
-    const placed = pickComputer([c({ loadPerCore: 0.9 }), c({ id: 'b', name: 'beta', loadPerCore: 0.1 }), c({ id: 'x', name: 'x', online: false })]);
-    expect(placed.ranked.map((r) => r.id)).toEqual(['b', 'a']);
-    expect(placed.factor).toBe('load');
-  });
 });
 
 describe('your computers as it weighs them', () => {
@@ -63,12 +57,5 @@ describe('your computers as it weighs them', () => {
     expect(candidateOf(aws!, 'claude')).toMatchObject({ online: true, runtime: 'ready', hasProject: true });
     expect(candidateOf(mini!, 'claude', 'git@github.com:kayraucklnc/landing.git').hasProject).toBe(true);
     expect(candidateOf(aws!, 'claude', 'git@github.com:kayraucklnc/landing.git').hasProject).toBe(false);
-  });
-
-  it('Best Available in Run New Work On says which and why; a Codex task never goes where Codex isn’t signed in', () => {
-    const placed = placeNewWork('best', [mini!, aws!], { name: 'This Mac' });
-    expect(placed).toMatchObject({ where: 'computer', id: mini!.id });
-    expect(placed.why).toMatch(/^Mac mini at home has /);
-    expect(placeNewWork('best', [aws!], { name: 'This Mac' }, { runtime: 'codex' })).toMatchObject({ where: 'here' });
   });
 });

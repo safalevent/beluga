@@ -4,7 +4,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { Store, initialState } from '../src/core/store.js';
 import type { Subscriptions } from '../src/core/subscriptions.js';
-import { FactoryAutoUpdate, UPDATING } from '../src/factory/auto-update.js';
+import { type AutoUpdateDeps, FactoryAutoUpdate } from '../src/factory/auto-update.js';
 import { FactoryQueue } from '../src/factory/queue.js';
 import { ProjectEnv } from '../src/factory/project-env.js';
 import { FactoryRuns } from '../src/factory/runs-here.js';
@@ -72,42 +72,37 @@ describe('the rest of upkeep', () => {
     expect(q.admit('ws:wt-a00000000001')).toEqual({ go: true });
   });
 
-  it('an automatic update waits while anything runs, holds the queue while it goes in, and stays put when it can’t start', () => {
-    const queue = new FactoryQueue({ name: 'build-box' });
-    let running = 1;
-    let ran = 0;
-    let fail = false;
-    const notices: string[] = [];
+  it('updates by itself only to a newer release, when nothing runs, and never again at once after a restart', async () => {
+    const file = path.join(tmp(), 'auto-update.json');
+    let running = ['1 agent working'];
+    let newer: string | undefined;
     let now = 0;
-    const update = new FactoryAutoUpdate({
-      enabled: () => true,
-      running: () => running,
-      hold: (why) => queue.hold({ kind: 'update' }, why),
-      run: () => {
-        if (fail) throw new Error('no network');
-        ran += 1;
-      },
-      notify: (t) => void notices.push(t),
-      now: () => now,
-    });
-    expect(update.tick()).toBe('waiting');
-    expect(ran).toBe(0);
-    expect(queue.admit('ws:x')).toEqual({ go: true });
-    running = 0;
-    expect(update.tick()).toBe('updating');
-    expect(ran).toBe(1);
-    expect(queue.admit('ws:y')).toMatchObject({ go: false, why: UPDATING });
-    // Once a day at most.
-    expect(update.tick()).toBe('notYet');
-    // A day later it can't start: the queue goes on and the admins hear why.
-    queue.hold({ kind: 'update' }, undefined);
+    let updates = 0;
+    // Each one is a Beluga that just started: only the file outlives it.
+    const started = (over: Partial<AutoUpdateDeps> = {}) =>
+      new FactoryAutoUpdate({ enabled: () => true, running: async () => running, newer: async () => newer, update: async () => (updates++, { state: 'restarting', words: '' }), notify: () => undefined, file, now: () => now, ...over });
+    newer = '3.16.0';
+    expect(await started().tick()).toBe('waiting');
+    running = [];
+    newer = undefined;
+    expect(await started().tick()).toBe('current');
+    newer = '3.16.0';
+    expect(await started({ enabled: () => false }).tick()).toBe('off');
+    expect(updates).toBe(0);
+    expect(await started().tick()).toBe('updating');
+    // It came back on the old version: the same release waits a day, a newer one doesn't.
+    now += 10 * 60_000;
+    expect(await started().tick()).toBe('notYet');
+    expect(updates).toBe(1);
+    newer = '3.16.1';
+    expect(await started().tick()).toBe('updating');
     now += DAY;
-    fail = true;
-    expect(update.tick()).toBe('failed');
-    expect(queue.admit('ws:y')).not.toMatchObject({ why: UPDATING });
-    expect(notices).toEqual(['the automatic update didn’t start, so it stays on this version: no network']);
-    // Off: never.
-    expect(new FactoryAutoUpdate({ enabled: () => false, running: () => 0, hold: () => undefined, run: () => void (ran += 1), notify: () => undefined }).tick()).toBe('off');
+    expect(await started().tick()).toBe('updating');
+    // The try can't be kept: no update, or each restart would start another.
+    const notices: string[] = [];
+    expect(await started({ file: path.join(file, 'x.json'), notify: (t) => void notices.push(t) }).tick()).toBe('failed');
+    expect(notices).toHaveLength(1);
+    expect(updates).toBe(3);
   });
 
   it('a removed member’s running work stops at the end of its step and doesn’t go on', async () => {

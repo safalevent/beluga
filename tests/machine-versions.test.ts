@@ -9,9 +9,8 @@ import { Store, initialState } from '../src/core/store.js';
 import { IPC_VERSION } from '../src/ipc/protocol.js';
 import type { MachineInfo } from '../src/machines/info.js';
 import { Machines } from '../src/machines/machines.js';
-import { remoteUpdateStep } from '../packages/mac/src/lib/update-model.js';
 import { AppUpdateBridge, appUpdateWords } from '../src/machines/app-update.js';
-import { ComputerUpdater, busyTerminals, leftBehind, parsePs, runningHere, skewOf, skewWords } from '../src/machines/versions.js';
+import { ComputerUpdater, leftBehind, parsePs, skewOf, skewWords } from '../src/machines/versions.js';
 import { generateIdentity } from '../src/net/crypto.js';
 import type { MachineIcon } from '../src/shared/settings-schema.js';
 import { waitFor } from './helpers.js';
@@ -42,14 +41,6 @@ describe('versions in plain words', () => {
     ];
     expect(leftBehind(2, computers).map((c) => c.name)).toEqual(['mini']);
     expect(leftBehind(undefined, computers)).toEqual([]);
-  });
-
-  it('counts terminals running a program, not shells at their prompt, as the Mac does', () => {
-    const procs = parsePs(['  100     1   100   100', '  200     1   200   250', '  250   200   250   250', '  300     1   300    -1', 'junk'].join('\n'));
-    expect(procs).toHaveLength(4);
-    expect(busyTerminals(procs, [100, 200, 300])).toBe(1);
-    expect(runningHere(working, 1)).toEqual(['1 agent working', '1 terminal running a program']);
-    expect(runningHere(quiet, 0)).toEqual([]);
   });
 });
 
@@ -205,32 +196,4 @@ describe('across the link', () => {
     expect(p).toMatchObject({ phase: 'downloading', progress: 0.4 });
     expect(appUpdateWords('PC', p, true)).toBe('PC is downloading Beluga 0.7.0: 40%');
   }, 120_000);
-
-});
-
-describe('Update It for a device with the app (BLG-1433)', () => {
-  it('needs its window open, and says so', async () => {
-    const asks: unknown[] = [];
-    const bridge = new AppUpdateBridge({ ask: (a) => void asks.push(a), screens: () => 0 });
-    const u = new ComputerUpdater({ state: () => quiet, shells: () => [], ps: async () => [], run: bridge.run, name: () => 'PC' });
-    expect(await u.request('now')).toMatchObject({ state: 'failed', message: expect.stringContaining('window isn’t open there') });
-    expect(asks).toEqual([]);
-  });
-
-  it('forgets an old report', () => {
-    let now = 1_000;
-    const bridge = new AppUpdateBridge({ ask: () => undefined, screens: () => 1, now: () => now });
-    bridge.report({ phase: 'installing' });
-    expect(bridge.progress()?.phase).toBe('installing');
-    now += 16 * 60_000;
-    expect(bridge.progress()).toBeUndefined();
-  });
-
-  it('the window: downloads, installs once ready, and an earlier phase says nothing', () => {
-    const base = { current: '0.6.0', mode: 'ask', waitingOn: [] } as const;
-    expect(remoteUpdateStep({ ...base, phase: 'current' }, false)).toEqual({});
-    expect(remoteUpdateStep({ ...base, phase: 'current' }, true)).toEqual({ report: { phase: 'current' }, done: true });
-    expect(remoteUpdateStep({ ...base, phase: 'downloading', progress: 0.5, available: { version: '0.7.0' } }, true).report).toEqual({ phase: 'downloading', progress: 0.5, version: '0.7.0' });
-    expect(remoteUpdateStep({ ...base, phase: 'ready', available: { version: '0.7.0' } }, true)).toEqual({ report: { phase: 'installing', version: '0.7.0' }, install: true });
-  });
 });

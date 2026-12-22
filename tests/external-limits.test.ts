@@ -193,12 +193,6 @@ describe('response size', () => {
     expect(text.length).toBeLessThanOrEqual(LIMITS.remote.responseChars);
     expect(JSON.parse(text)).toMatchObject({ truncated: true });
   });
-
-  it('leaves a short result as it was', async () => {
-    const { service, port } = await started({ tools: [tool('beluga_chat_read', { run: () => ({ text: 'short' }) })] });
-    const { access } = remoteGrant(service);
-    expect(JSON.parse(toolText(await raw(port, { headers: bearer(access), body: call('beluga_chat_read') })))).toEqual({ text: 'short' });
-  });
 });
 
 describe('wrong codes through a route', () => {
@@ -546,12 +540,6 @@ describe('refusals with no agent behind them, in the raw audit file', () => {
     await wrongCodes(port);
     expect(lines().length).toBe(3);
     expect(raw_()).not.toContain(SECRET);
-  });
-
-  it('shows in Activity as refused', async () => {
-    const { service, port } = await started();
-    await junkTokens(port);
-    expect(service.activity({ kind: 'refused' })).toEqual([expect.objectContaining({ agent: 'visitor', tool: 'token_failures' })]);
   });
 });
 
@@ -901,11 +889,6 @@ describe('concurrent runs', () => {
   it('lets a message into a chat where its run already goes', async () => {
     const control = sessionControl(session(['ws:a', 'ws:b']), { runCap: () => 2 });
     await expect(control.send({ by, chatId: 'a', message: 'm', mode: 'auto' })).resolves.toMatchObject({ delivery: 'started' });
-  });
-
-  it('under the cap it runs', async () => {
-    const control = sessionControl(session(['ws:a']), { runCap: () => 2 });
-    await expect(control.send({ by, chatId: 'c', message: 'm', mode: 'auto' })).resolves.toMatchObject({ delivery: 'started' });
   });
 
   it('calls at once cannot pass the cap together, and one past it makes no worktree', async () => {

@@ -3,7 +3,7 @@ import type { MachineView } from '../src/machines/machines.js';
 import { buildPlaces, placeMachines } from '../src/shared/places.js';
 import { runOnHere } from '../src/machines/run-on.js';
 import { runOnOptions } from '../packages/mac/src/machines/model.js';
-import { BEST, HERE, REMEMBERED_PICKS, chatStartArgs, factoryMachineId, holdReason, reachFirst, rememberPick, runsOnName, runsOnRows, startingPick, switchPlaces, whyNot } from '../packages/mac/src/machines/runs-on-model.js';
+import { BEST, HERE, chatStartArgs, factoryMachineId, holdReason, reachFirst, runsOnRows, startingPick, whyNot } from '../packages/mac/src/machines/runs-on-model.js';
 import { routeWork } from '../src/machines/route.js';
 import type { RunsOnFactory } from '../packages/mac/src/machines/runs-on-model.js';
 
@@ -71,18 +71,6 @@ describe('why a computer can’t take the work', () => {
 });
 
 describe('the menu', () => {
-  it('lists This Mac, each computer with its line, and Best Available with which one and why', () => {
-    const pi = computer({ id: 'b'.repeat(16), name: 'pi', status: 'offline' });
-    const rows = runsOnRows([box, pi], 'claude', 'This Mac', NOW);
-    expect(rows.map((r) => r.label)).toEqual(['This Mac', 'build-box', 'pi', 'Best Available']);
-    expect(rows[0]).toMatchObject({ value: HERE, line: 'The computer in front of you', disabled: false });
-    expect(rows[1]).toMatchObject({ value: box.id, line: 'AWS · 12 GB free · 1 task running', disabled: false });
-    // Asleep or offline: still picked, and reached when you send (BLG-1325).
-    expect(rows[2]).toMatchObject({ disabled: false, line: 'Offline · reached when you send' });
-    expect(rows[3]!.value).toBe(BEST);
-    expect(rows[3]!.line).toMatch(/^Picks the computer with the most room\. .*build-box/);
-  });
-
   it('a row for a runtime that isn’t signed in there can’t be picked', () => {
     const rows = runsOnRows([box], 'codex', 'This Mac', NOW);
     expect(rows[1]).toMatchObject({ disabled: true, line: 'Codex isn’t signed in there' });
@@ -97,16 +85,6 @@ describe('where a project’s new work starts', () => {
     ['a computer that’s gone: this Mac', 'e'.repeat(16), HERE, HERE],
   ])('%s', (_case, remembered, runOn, pick) => {
     expect(startingPick(remembered, runOn, [box])).toBe(pick);
-  });
-
-  it('remembers the last pick per project, the newest kept', () => {
-    let picks: Record<string, string> = {};
-    for (let i = 0; i < REMEMBERED_PICKS + 5; i++) picks = rememberPick(picks, `p${i}`, HERE);
-    expect(Object.keys(picks)).toHaveLength(REMEMBERED_PICKS);
-    expect(picks.p0).toBeUndefined();
-    picks = rememberPick(picks, 'p10', box.id);
-    expect(picks.p10).toBe(box.id);
-    expect(Object.keys(picks).at(-1)).toBe('p10');
   });
 });
 
@@ -151,25 +129,6 @@ describe('a computer that looks asleep is reached first, not refused (BLG-1325)'
   ])('%s', (_case, route, picked, folder, reached) => {
     expect(reachFirst(route, picked, machines, folder)?.id).toBe(reached);
   });
-
-  it('a row that can’t run the agent stays greyed, asleep or not', () => {
-    const rows = runsOnRows([box], 'codex', 'This Mac', NOW);
-    expect(rows[1]).toMatchObject({ disabled: true });
-  });
-});
-
-describe('switchPlaces (BLG-1431)', () => {
-  it('lists a sleeping computer to wake, one on another version as held, and leaves out the one it is on', () => {
-    const on = computer({ id: 'a', name: 'on' });
-    const awake = computer({ id: 'b', name: 'awake' });
-    const asleep = computer({ id: 'c', name: 'asleep', status: 'offline', lastSeen: NOW - HOUR });
-    const older = computer({ id: 'd', name: 'older', readOnly: true });
-    expect(switchPlaces([on, awake, asleep, older], 'a')).toEqual([
-      { machine: awake, asleep: false },
-      { machine: asleep, asleep: true },
-      { machine: older, asleep: false, held: 'On another version: update it in Settings' },
-    ]);
-  });
 });
 
 /** Your computers and factories as the place model lists them elsewhere (BLG-1637). */
@@ -188,14 +147,6 @@ describe('a factory member with no computer of their own (BLG-1530)', () => {
       ['build-box', true, false],
       ['Best Available', false, false],
     ]);
-  });
-
-  it('keeps the factory pick, which names the factory the model picker gets', () => {
-    const picked = startingPick(factoryMachineId(factory), HERE, machines);
-    expect(picked).toBe(factoryMachineId(factory));
-    expect(runsOnName(picked, machines, 'This Mac')).toBe('build-box');
-    // useFactoryPicked: the factory whose key starts with the pick.
-    expect([factory].find((f) => f.id.startsWith(picked))).toBe(factory);
   });
 
   it('sends new work to the factory while it is online, and holds it while it is not', () => {

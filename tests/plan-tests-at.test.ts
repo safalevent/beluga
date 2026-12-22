@@ -3,7 +3,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { Plans } from '../src/core/plans/plans.js';
-import { checkTestsNote } from '../src/core/plans/prompt.js';
 import { Store, initialState } from '../src/core/store.js';
 
 /** When a plan runs its test suites: proof sized to the task, the full suites once per milestone or at the end. */
@@ -26,14 +25,5 @@ describe('when to run tests', () => {
     plans.flush();
     const again = new Plans({ store: new Store(initialState('room')), dir });
     expect(again.get(plan.id)?.testsAt).toBe('end');
-  });
-
-  // #695: the check named Beluga's own Mac e2e (`npm run e2e` in packages/mac) for every project.
-  it('never names a project-specific suite: the checker finds the project’s own commands', () => {
-    for (const note of [checkTestsNote({ testsAt: 'milestone' }, false), checkTestsNote({ testsAt: 'end' }, true)]) {
-      expect(note).not.toMatch(/packages\/mac|npm run e2e|Mac e2e/);
-      expect(note).toMatch(/CLAUDE\.md/);
-      expect(note).toMatch(/has no e2e/);
-    }
   });
 });

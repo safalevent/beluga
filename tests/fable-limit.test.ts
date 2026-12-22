@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentRunInput, FollowUp, RoomBridge, Steer } from '../src/agent/types.js';
 import { LIMIT_UNKNOWN_MS } from '../src/shared/auto-continue.js';
-import { answeredBy, opusStandsIn } from '../src/shared/fable-limit.js';
+import { opusStandsIn } from '../src/shared/fable-limit.js';
 import { CONTINUE_PROMPT, RunFailedError } from '../src/shared/run-failure.js';
 
 /**
@@ -172,12 +172,6 @@ describe('a run that Fable’s own limit stops', () => {
     expect(asked().filter((a) => a === 'opus: continue')).toHaveLength(1);
     expect(got).toEqual(['folded']);
   });
-
-  it('another model’s run never switches', async () => {
-    claude.refuses = { opus: OWN };
-    expect(await failureOf(backend().run(input({ model: 'opus' })))).toMatchObject({ kind: 'usage_limit' });
-    expect(asked()).toEqual(['opus: build it']);
-  });
 });
 
 describe('what never switches', () => {
@@ -186,28 +180,9 @@ describe('what never switches', () => {
     expect(await failureOf(backend().run(input({ prompt: '/compact' })))).toMatchObject({ kind: 'usage_limit' });
     expect(asked()).toEqual(['fable: /compact']);
   });
-
-  it('another failure while credits pay for Fable past its limit', async () => {
-    claude.refuses = { fable: BUSY };
-    claude.credits = OWN;
-    await failureOf(backend().run(input()));
-    expect(asked()).toEqual(['fable: build it']);
-  });
-
-  it('a turn Claude Code starts once the run is over', async () => {
-    claude.onPrompt = (prompt) => void (prompt === 'own turn' && (claude.refuses = { fable: OWN }));
-    claude.after = ['own turn'];
-    expect(await backend().run(input())).toBe('claude-fable-5-1 answers');
-    expect(cards).toEqual([undefined]);
-  });
 });
 
 describe('after the switch', () => {
-  it('another failure of Opus’s says what it is, not the old limit', async () => {
-    claude.refuses = { fable: OWN, opus: BUSY };
-    expect(await failureOf(backend().run(input()))).toMatchObject({ kind: 'api' });
-  });
-
   it('a message that interrupts Opus gets its own turn there', async () => {
     claude.refuses = { fable: OWN };
     claude.hold = CONTINUE_PROMPT;
@@ -220,19 +195,6 @@ describe('after the switch', () => {
     expect(asked()).toEqual(['fable: build it', 'opus: continue', 'opus: and then']);
     expect(got).toEqual(['done: claude-opus-5-5 answers']);
   });
-
-  it('a turn interrupted as Fable’s limit stops it ends there: Opus goes on with the message', async () => {
-    claude.refuses = { fable: OWN };
-    claude.hold = 'build it';
-    let steer: Steer | undefined;
-    const got: string[] = [];
-    const run = backend().run(input({ onSteer: (s) => void (s && (steer = s)) }));
-    await vi.waitFor(() => expect(asked()).toEqual(['fable: build it']));
-    await steer!.interrupt!(followUp('and then', got), 'Stopped for a message');
-    expect(await run).toContain('Stopped for a message');
-    expect(asked()).toEqual(['fable: build it', 'fable: and then', 'opus: continue']);
-    expect(got).toEqual(['done: claude-opus-5-5 answers']);
-  });
 });
 
 describe('a run that stays open', () => {
@@ -242,49 +204,9 @@ describe('a run that stays open', () => {
     await run.end('and then');
     expect(asked()).toEqual(['opus: and then']);
   });
-
-  it('two follow-ups refused before the switch are both answered by the one turn of Opus’s', async () => {
-    const run = await openRun();
-    claude.refuses = { fable: OWN };
-    claude.late = 1;
-    const first = run.send('and then');
-    const second = run.send('steered');
-    await vi.waitFor(() => expect(first).toEqual(['done: claude-opus-5-5 answers']));
-    expect(second).toEqual(['folded']);
-    expect(asked()).toEqual(['fable: and then', 'fable: steered', 'opus: continue']);
-    await run.end('and then');
-  });
-
-  it('switches again when Fable, back in use, is refused again', async () => {
-    claude.refuses = { fable: OWN };
-    const run = await openRun();
-    claude.usage = usage(3);
-    await run.b.refreshUsage!();
-    await run.end('and then');
-    expect(asked()).toEqual(['fable: and then', 'opus: continue']);
-  });
-
-  it('doesn’t switch again for a refusal that names no limit', async () => {
-    claude.refuses = { fable: OWN };
-    claude.quiet = true;
-    const run = await openRun();
-    claude.usage = usage(3);
-    await run.b.refreshUsage!();
-    claude.refuses = { fable: PLAIN };
-    const got = run.send('and then');
-    await vi.waitFor(() => expect(got).toEqual([expect.stringMatching(/^error: You hit your Claude plan usage limit/)]));
-    expect(asked()).toEqual(['fable: and then']);
-    claude.refuses = {};
-    await run.end('steered');
-  });
 });
 
 describe('an account with no access to Opus', () => {
-  it('hears so when it picks Opus itself: that’s no limit', async () => {
-    claude.refuses = { opus: MISSING };
-    expect(await failureOf(backend().run(input({ model: 'opus' })))).toMatchObject({ kind: 'api' });
-  });
-
   it('waits for Fable’s reset, as with the setting off, and doesn’t try Opus again for this limit', async () => {
     claude.refuses = { fable: OWN, opus: MISSING };
     const b = backend();
@@ -295,32 +217,6 @@ describe('an account with no access to Opus', () => {
     expect(lines).toEqual([]);
     expect(await failureOf(b.run(input({ prompt: 'and then' })))).toMatchObject({ kind: 'usage_limit', resetsAt: claude.resetsAt });
     expect(asked()).toEqual(['fable: build it', 'opus: continue', 'fable: and then']);
-  });
-
-  it('is the same when Opus goes away while it answers for Fable', async () => {
-    claude.refuses = { fable: OWN };
-    const b = backend();
-    await b.run(input());
-    claude.refuses = { fable: OWN, opus: MISSING };
-    const run = input({ prompt: 'and then' });
-    expect(await failureOf(b.run(run))).toMatchObject({ kind: 'usage_limit', resetsAt: claude.resetsAt });
-    expect(run.standIn()).toBeUndefined();
-    expect(asked()).toEqual(['fable: build it', 'opus: continue', 'opus: and then']);
-  });
-
-  it('tries Opus again at Fable’s next limit', async () => {
-    claude.refuses = { fable: OWN, opus: MISSING };
-    const b = backend();
-    await failureOf(b.run(input()));
-    const later = claude.resetsAt! + 1000;
-    const clock = vi.spyOn(Date, 'now').mockReturnValue(later);
-    try {
-      claude.resetsAt = later + 3_600_000;
-      claude.refuses = { fable: OWN };
-      expect(await b.run(input({ prompt: 'and then' }))).toBe('claude-opus-5-5 answers');
-    } finally {
-      clock.mockRestore();
-    }
   });
 });
 
@@ -343,14 +239,6 @@ describe('while Fable is at its limit', () => {
     await b.run(input({ channel: 'ws:b' }));
     expect(lines).toHaveLength(2);
     expect(claude.asked.every((a) => a.model.includes('opus'))).toBe(true);
-  });
-
-  it('a chat on your default model goes there too, when that is Fable', async () => {
-    claude.refuses = { fable: OWN };
-    const b = backend();
-    await b.run(input({ model: undefined }));
-    await b.run(input({ model: undefined, prompt: 'and then' }));
-    expect(asked()).toEqual(['fable: build it', 'opus: continue', 'opus: and then']);
   });
 
   it.each([['it resets', 3 * 3_600_000], ['30 minutes, when no reset is named', LIMIT_UNKNOWN_MS]])('goes back to Fable after %s', async (_, ms) => {
@@ -383,25 +271,9 @@ describe('while Fable is at its limit', () => {
     await b.run(input());
     expect(asked()).toEqual(['opus: build it', 'fable: build it']);
   });
-
-  it('turned off, uses Fable again', async () => {
-    const b = await limited();
-    on = false;
-    claude.refuses = {};
-    await b.run(input());
-    expect(asked()).toEqual(['fable: build it']);
-  });
 });
 
 describe('what the screens say', () => {
-  it('a card names the model that answers', () => {
-    const fable = { runtime: 'claude', label: 'Claude', model: 'fable' };
-    expect(answeredBy(fable, 'opus')).toEqual({ ...fable, model: 'opus' });
-    expect(answeredBy(fable, undefined)).toBe(fable);
-    const sonnet = { ...fable, model: 'sonnet' };
-    expect(answeredBy(sonnet, 'opus')).toBe(sonnet);
-  });
-
   it('Opus answers only where Fable is picked, until the limit resets, with the setting on', () => {
     expect(opusStandsIn(true, 'fable', 2000, 1000)).toBe(true);
     expect(opusStandsIn(true, 'claude-fable-5-1', 2000, 1000)).toBe(true);

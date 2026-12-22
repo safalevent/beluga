@@ -15,7 +15,9 @@ const Sha256 = z.string().regex(/^[0-9a-f]{64}$/);
 const UploadId = z.string().regex(/^[0-9a-f]{16}$/);
 
 export const UpdateStep = z.discriminatedUnion('kind', [
-  /** The latest stable release (`beluga update` there). */
+  /** Which release is the latest, and whether it is newer than what runs there. Changes nothing. */
+  z.object({ kind: z.literal('check') }).strict(),
+  /** The latest stable release, when it is newer (`beluga update` there). */
   z.object({ kind: z.literal('stable') }).strict(),
   /** How the update stands. */
   z.object({ kind: z.literal('status') }).strict(),
@@ -42,6 +44,9 @@ export interface UpdateStatus {
   readonly version?: string;
   /** The version it had when the update started. */
   readonly from?: string;
+  /** The latest release on GitHub, and whether it is newer than what runs there (`check`). */
+  readonly latest?: string;
+  readonly newer?: boolean;
   /** Sending: how much went, 0 to 1. */
   readonly progress?: number;
   /** needsSudo: the command an admin runs in a terminal there. */

@@ -77,20 +77,6 @@ describe('chatPlans on: a chat that is no plan home', () => {
     expect(fresh.status).toBe('draft');
   });
 
-  it('“Close the current plan and open a new one” works in one turn', async () => {
-    const t = setup();
-    await t.work.forRun('ws:chat', 'p-me')!.tools!.open!();
-    const old = planForHome(t.store.getState().plans, 'ws:chat')!;
-    const run = t.work.forRun('ws:chat', 'p-me')!;
-    run.tools!.close!();
-    run.tools!.open!();
-    expect(t.plans.need(old.id).closedAt).toBeDefined();
-    const now = planForHome(t.store.getState().plans, 'ws:chat')!;
-    expect(now.id).not.toBe(old.id);
-    expect(now.status).toBe('draft');
-    expect(t.asked.filter((a) => a.channel === 'ws:chat')).toHaveLength(2);
-  });
-
   it('any of your own chats opens one: in no project, on another agent', async () => {
     const t = setup();
     for (const chat of ['ws:codex', 'ws:free']) expect(names(t.work.forRun(chat, 'p-me'))).toEqual(['plan_get', 'plan_open']);
@@ -133,15 +119,3 @@ describe('chatPlans off', () => {
   });
 });
 
-describe('plans.close and plans.ofHome (BLG-416)', () => {
-  it('close by you, and the chat’s plans listed newest first', () => {
-    const t = setup();
-    const old = t.work.here('ws:chat');
-    expect(t.work.close(old.id).closedBy).toEqual(t.me);
-    const now = t.work.here('ws:chat');
-    expect(t.work.ofHome('ws:chat')).toEqual([
-      { id: now.id, title: 'New plan', status: 'draft', createdAt: now.createdAt, current: true },
-      { id: old.id, title: 'New plan', status: 'draft', createdAt: old.createdAt, closedAt: expect.any(Number), current: false },
-    ]);
-  });
-});

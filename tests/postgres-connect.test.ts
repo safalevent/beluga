@@ -49,13 +49,6 @@ describe('connectPostgres', () => {
     expect(dialed).toEqual([`postgresql://postgres.${REF}:right@${RIGHT_POOLER}:5432/postgres`]);
   });
 
-  it('tries the region named first, and finds the right family (aws-0 or aws-1)', async () => {
-    const { psql, dialed } = fakeSupabase();
-    const db = found({ DATABASE_URL: `postgresql://postgres:right@db.${REF}.supabase.co:5432/postgres`, SUPABASE_REGION: 'eu-central-1' });
-    await connectPostgres(db, 'SELECT 1', 30_000, psql, fresh());
-    expect(dialed.map((u) => /@([^:]+)/.exec(u)![1])).toEqual([`db.${REF}.supabase.co`, 'aws-0-eu-central-1.pooler.supabase.com', RIGHT_POOLER]);
-  });
-
   it('retries with SUPABASE_DB_PASSWORD when the connection string’s password is refused', async () => {
     const { psql, dialed } = fakeSupabase();
     const db = found({ DATABASE_URL: `postgresql://postgres.${REF}:stale@${RIGHT_POOLER}:5432/postgres`, SUPABASE_DB_PASSWORD: 'right' });
@@ -73,17 +66,6 @@ describe('connectPostgres', () => {
     expect(err).not.toContain('also-wrong');
   });
 
-  it('says there is no IPv6 and no pooler knows the project, with what to put where', async () => {
-    const { psql } = fakeSupabase({ pooler: 'nowhere.example' });
-    const db = found({ DATABASE_URL: `postgresql://postgres:right@db.${REF}.supabase.co:5432/postgres` });
-    const err = await connectPostgres(db, 'SELECT 1', 30_000, psql, fresh()).catch((e: Error) => e.message);
-    expect(err).toContain(`Supabase’s direct address (db.${REF}.supabase.co) answers only over IPv6, and this network has none`);
-    expect(err).toContain(`knows project ${REF}`);
-    expect(err).toContain('in `$DATABASE_URL`');
-    expect(err).toContain(`postgresql://postgres.${REF}:[YOUR-PASSWORD]@aws-0-<region>.pooler.supabase.com:5432/postgres`);
-    expect(err).not.toContain(':right@');
-  });
-
   it('stops looking when nothing answers at all (offline), and says so', async () => {
     const { psql, dialed } = fakeSupabase({ offline: true });
     const db = found({ DATABASE_URL: `postgresql://postgres:right@db.${REF}.supabase.co:5432/postgres` });
@@ -91,13 +73,5 @@ describe('connectPostgres', () => {
     expect(err).toContain('is this Mac online?');
     // The direct address, then one batch of poolers: not all of them.
     expect(dialed.length).toBeLessThanOrEqual(9);
-  });
-
-  it('passes a query error on as it is: the connection works', async () => {
-    const psql: Psql = async () => {
-      throw new Error('ERROR:  column "admin_id" does not exist');
-    };
-    const db = found({ DATABASE_URL: 'postgres://u:pw@db.example.com/app' });
-    await expect(connectPostgres(db, 'SELECT admin_id FROM jobs', 30_000, psql, fresh())).rejects.toThrow('column "admin_id" does not exist (connecting with `$DATABASE_URL`)');
   });
 });

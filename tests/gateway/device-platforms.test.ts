@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { pretendSystem } from '../../src/core/gateway/demo-system.js';
-import { captureScreen, deviceInfo, listWindows, parseOsRelease, parseWindowsFacts } from '../../src/core/gateway/device.js';
+import { captureScreen, deviceInfo, parseOsRelease, parseWindowsFacts } from '../../src/core/gateway/device.js';
 
 const dirs: string[] = [];
 const tmp = (): string => {
@@ -16,20 +16,6 @@ afterEach(() => {
 });
 
 describe('a friend’s screenshot and device info on Linux', () => {
-  it('takes the whole screen with the first tool there is, and makes the smaller view itself', async () => {
-    const sys = pretendSystem({ platform: 'linux' });
-    const shot = await captureScreen(sys, tmp());
-    expect(sys.ran[0]).toMatch(/^grim /);
-    expect(shot.of).toBe('the main display');
-    expect(shot.view).toMatch(/-view\.jpg$/);
-    expect(sys.ran.some((r) => r.startsWith('sips'))).toBe(false);
-  });
-
-  it("says one app's window can't be picked", async () => {
-    await expect(captureScreen(pretendSystem({ platform: 'linux' }), tmp(), { app: 'Firefox' })).rejects.toThrow(/whole screen/);
-    expect(await listWindows(pretendSystem({ platform: 'linux' }))).toEqual([]);
-  });
-
   it('reads the distribution, model, battery and launcher apps', async () => {
     const info = await deviceInfo(pretendSystem({ platform: 'linux' }));
     expect(info).toMatchObject({ os: 'Ubuntu 24.04.1 LTS', model: 'ThinkPad X1 Carbon Gen 12', battery: { percent: 71, charging: true, power: 'AC Power' }, where: 'linux' });

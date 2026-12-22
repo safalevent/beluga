@@ -5,6 +5,7 @@ import { ActionsDropdown } from '../../components/SpecMenu.js';
 import type { IconName } from '../../components/Icon.js';
 import { Avatar, Button, IconButton, Tip } from '../../components/ui.js';
 import { usePendingFactory } from '../join/factories.js';
+import { GitHubCode, useGitHubSignIn } from '../page/git-accounts.js';
 import { nameIn, useFactoryCall } from '../page/use-factory-call.js';
 import { type AccessSide, accessControl, accessMenu } from './access-menu.js';
 import { NightLine, nightMenu } from './night.js';
@@ -29,7 +30,33 @@ export function FactoryItemStrip() {
 /** Your work it ran while you were away shows Ready to pick up in its place (BLG-1617). */
 function Either({ here }: { readonly here: FactoryItemHere }) {
   const pickUp = usePickUp(here.factory, here.item.item.id);
-  return pickUp && here.mine ? <PickUpStrip factory={here.factory} pickUp={pickUp} /> : <Strip here={here} />;
+  return (
+    <>
+      {pickUp && here.mine ? <PickUpStrip factory={here.factory} pickUp={pickUp} /> : <Strip here={here} />}
+      {here.mine && here.factory.you.git?.needed && !here.factory.you.git.github ? <GitHubStrip factory={here.factory} /> : null}
+    </>
+  );
+}
+
+/** Your work here could not push: GitHub asked for a sign-in you don't have on this factory. */
+function GitHubStrip({ factory }: { readonly factory: FactoryView }) {
+  const signIn = useGitHubSignIn(factory);
+  return (
+    <div className={i.strip} data-factory-github>
+      {signIn.code === undefined ? (
+        <>
+          <Icon name="branch" size={14} />
+          <span className={i.words}>You aren’t signed in to GitHub on {factory.name}, so your work there can’t push.</span>
+          <span className={i.grow} />
+          <Button size="small" variant="primary" disabled={signIn.busy} onClick={signIn.start}>
+            {signIn.busy ? 'Getting a Code…' : 'Sign In to GitHub…'}
+          </Button>
+        </>
+      ) : (
+        <GitHubCode code={signIn.code} open={signIn.open} />
+      )}
+    </div>
+  );
 }
 
 function Strip({ here }: { readonly here: FactoryItemHere }) {

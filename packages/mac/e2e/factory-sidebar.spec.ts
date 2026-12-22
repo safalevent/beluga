@@ -140,19 +140,17 @@ test('with the setting on, a factory’s chats and worktrees in your own lists, 
   }
 });
 
-/** One job is one row: a chat with the worktree it works in under it, wherever it shows, and every way in opens the chat. */
-test('a factory chat has its worktree under it, and the worktree opens the chat from the group, its project and search', async ({ page }) => {
+/** One job is one row: the chat stands for the worktree it works in, wherever it shows, and search for the worktree opens the chat. */
+test('a factory chat stands for its worktree in the group and under its project, and search opens the chat', async ({ page }) => {
   test.setTimeout(120_000);
   await page.goto('/');
   await join(page);
   const side = sidebar(page);
   const group = side.locator('[data-factory-group]');
   const job = group.locator('[data-factory-row][data-kind="chat"]').filter({ hasText: 'Tidy the landing docs' });
-  const under = group.getByRole('group', { name: 'Worktrees of Tidy the landing docs' }).locator('[data-factory-row]');
   await expect(job).toHaveCount(1);
   await expect(job.locator('[data-works-in="landing"]')).toBeVisible();
-  await expect(under).toHaveCount(1);
-  await expect(group.locator('[data-factory-row]').filter({ hasText: 'tidy-landing-docs' })).toHaveCount(1);
+  await expect(group.locator('[data-factory-row]').filter({ hasText: 'tidy-landing-docs' })).toHaveCount(0);
 
   const pane = page.locator('[data-machine-pane]');
   const opensChat = async (): Promise<void> => {
@@ -161,19 +159,19 @@ test('a factory chat has its worktree under it, and the worktree opens the chat 
     await expect(job).toHaveClass(/selected/);
   };
   const leave = (): Promise<void> => group.locator('[data-factory-row]').filter({ hasText: 'How do deploys work?' }).click();
-  await under.click();
+  await job.click();
   await opensChat();
   for (const scheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: scheme });
     await page.screenshot({ path: shot(`20-one-job-${scheme}`) });
   }
 
-  // Under its project: the same chat, with its worktree there.
+  // Under its project: the same chat.
   await leave();
   await side.getByRole('button', { name: `Show what's in landing`, exact: true }).first().click();
   const copy = side.locator('[data-factory-row]:not([data-factory-group] [data-factory-row])');
   await expect(copy.filter({ hasText: 'Tidy the landing docs' })).toHaveCount(1);
-  await copy.filter({ hasText: 'tidy-landing-docs' }).click();
+  await copy.filter({ hasText: 'Tidy the landing docs' }).click();
   await opensChat();
   await page.screenshot({ path: shot('21-one-job-under-its-project') });
 
@@ -182,13 +180,6 @@ test('a factory chat has its worktree under it, and the worktree opens the chat 
   await page.getByRole('option', { name: /^tidy-landing-docs/ }).first().click();
   await expect(pane).toHaveCount(0);
   await expect(page.locator('textarea:not(.xterm-helper-textarea)')).toHaveAttribute('placeholder', /Tidy the landing docs/);
-  const clear = side.getByRole('button', { name: 'Clear search' });
-  if (await clear.isVisible()) await clear.click();
-
-  // Folded, the worktree goes and its count stays.
-  await job.getByRole('button', { name: 'Fold the worktrees of Tidy the landing docs' }).click();
-  await expect(under).toHaveCount(0);
-  await expect(job).toHaveAttribute('aria-expanded', 'false');
 });
 
 test('the Worktrees page lists a factory’s worktrees: whose each is, and only yours to act on', async ({ page }) => {

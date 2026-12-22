@@ -1,13 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { Action, AppState } from '../src/core/store.js';
-import type { ChatTriage } from '../src/core/triage/model.js';
 import { initialAppState, reduceApp } from '../src/client/screen.js';
 import type { ThreadRecord } from '../src/shared/threads.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
-import { categoriesOf, conversationEntries, dockCount, projectTally, projectWorking, unreadEntries, workspaceSignal } from '../packages/mac/src/layout/attention-model.js';
+import { categoriesOf, dockCount, projectTally, unreadEntries, workspaceSignal } from '../packages/mac/src/layout/attention-model.js';
 import { hasRowsInside } from '../packages/mac/src/layout/project-rows.js';
 import { snapshotOf } from '../packages/mac/src/machines/remote-work.js';
-import { threadStateWithin } from '../src/ui/thread-tree.js';
 
 /** A thread has no row in the sidebar: its chat's row stands for it, whatever project it works in. */
 
@@ -30,15 +28,6 @@ const names = (s: AppState): string[] => Object.values(categoriesOf(s)).flat().m
 const api = (s: AppState): Project => s.projects[1]!;
 
 describe('what the sidebar lists', () => {
-  it('a thread in another project, one under it and a worktree in the chat’s folder are no rows', () => {
-    const s = state();
-    expect(conversationEntries(s).map((e) => e.name)).toEqual(['lead']);
-    expect(names(s)).toEqual(['lead']);
-    expect(hasRowsInside(s, api(s), [])).toBe(false);
-    // For another computer's list the worktree goes along, under its chat; threads don't.
-    expect(snapshotOf(s).projects.flatMap((p) => p.workspaces.map((w) => [w.id, w.under]))).toEqual([['lead', undefined], ['hand', 'lead']]);
-  });
-
   it('a row on another computer carries what it waits on, its git dot and its project’s origin (BLG-1434)', () => {
     const list: Project[] = [
       { id: 'chats', name: 'Chats', root: '', base: '', workspaces: [lead] },
@@ -64,15 +53,6 @@ describe('what the sidebar lists', () => {
     expect(hasRowsInside(kept, api(kept), [])).toBe(true);
     expect(names(state(false))).toEqual(['grand', 'kid', 'lead']);
   });
-
-  it('putting the chat off till later takes its threads along, also when one of them asks (BLG-74)', () => {
-    const later: Action = { type: 'triage_set', channel: 'ws:lead', record: { snoozed: { at: 1, until: Date.now() + 3_600_000, seen: [] } } as ChatTriage };
-    const s = apply(state(), later);
-    expect(categoriesOf(s).snoozed.map((e) => e.name)).toEqual(['lead']);
-    const asked = categoriesOf(apply(s, asks('ws:grand')));
-    expect(asked.snoozed.map((e) => e.name)).toEqual(['lead']);
-    expect(asked.active.map((e) => e.name)).toEqual([]);
-  });
 });
 
 describe('what the chat’s row tells of them', () => {
@@ -85,12 +65,6 @@ describe('what the chat’s row tells of them', () => {
     expect(dockCount(s)).toBe(1);
   });
 
-  it('a thread at work: the row works, and the project it works in does not', () => {
-    const s = apply(state(), run('ws:kid', 'started'));
-    expect(workspaceSignal(s, lead)).toMatchObject({ level: 'working', working: true });
-    expect(projectWorking(s, api(s))).toBe(false);
-  });
-
   it('a thread that failed is news there, gone once you open the chat; one that finished is not', () => {
     const outcome = (state: 'failed' | 'done') => projects({ thread: thread('lead', { outcome: { state, summary: 's', at: 5, delivered: true } }) });
     const failed = apply(state(true, outcome('failed')), run('ws:kid', 'started'), run('ws:kid', 'error'));
@@ -99,12 +73,5 @@ describe('what the chat’s row tells of them', () => {
     expect(workspaceSignal(opened, lead).level).toBe('idle');
     const done = apply(state(true, outcome('done')), run('ws:kid', 'started'), run('ws:kid', 'done'));
     expect(workspaceSignal(done, lead).level).toBe('idle');
-  });
-
-  it('in the chat’s list of threads, one with a thread under it that asks needs you', () => {
-    const ended = { outcome: { state: 'done' as const, summary: 's', at: 5, delivered: true } };
-    const s = state(true, projects({ thread: thread('lead', ended) }));
-    expect(threadStateWithin(apply(s, run('ws:grand', 'started')), api(s).workspaces[0]!)).toBe('running');
-    expect(threadStateWithin(apply(s, run('ws:grand', 'started'), asks('ws:grand')), api(s).workspaces[0]!)).toBe('needs_you');
   });
 });

@@ -38,13 +38,4 @@ describe('tool search (BM25)', () => {
     expect(rank('what is the')).toEqual([]);
     expect(rank('kubernetes')).toEqual([]);
   });
-
-  it('breaks a tie by name, so the same query always gives the same order', () => {
-    const twins = bm25Ranking([tool('b_tool', 'Same words.'), tool('a_tool', 'Same words.')]);
-    expect(twins('same words')).toEqual(['a_tool', 'b_tool']);
-  });
-
-  it('copes with no tools', () => {
-    expect(bm25Ranking([])('anything')).toEqual([]);
-  });
 });

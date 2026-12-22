@@ -1,3 +1,4 @@
+import { runAsAsker } from '../client-context.js';
 import type { SlackMsg } from './reactions.js';
 import { type MentionRef, type TeamApp, mentionId } from './protocol.js';
 import type { SlackRoster } from './roster.js';
@@ -50,6 +51,8 @@ export interface FactoryMentionPorts {
   /** Seen before (and marked seen now). */
   readonly seenBefore: (key: string) => boolean;
   readonly unsee: (key: string) => void;
+  /** The mention was read and starts now: its first reaction. */
+  readonly heard: (msg: SlackMsg) => void;
   /** The mention's outcome, for the page and its reaction. */
   readonly done: (m: MentionRef, o: Outcome) => void;
   readonly now: () => number;
@@ -64,7 +67,7 @@ export const FACTORY_GRACE_MS = 150_000;
 export type FactoryTake = 'started' | 'followed' | 'refused' | 'waiting' | 'not-member' | 'already' | 'ignored';
 
 /** The started reply's last words when the factory took a mention because the author's computers were off. */
-export const OFF_NOTE = 'Your computers were off, so it runs here. The summary comes here once; after that, follow it in Beluga.';
+export const OFF_NOTE = 'Your computers were off, so it runs here. The first summary comes here. After that, follow it in Beluga, or mention me and ask me to reply here.';
 
 export class FactoryMentions {
   constructor(private readonly p: FactoryMentionPorts) {}
@@ -152,11 +155,15 @@ export class FactoryMentions {
     if (claim.kind === 'started' || (claim.kind === 'moving' && claim.to !== this.place)) return 'already';
     if (this.p.seenBefore(claim.kind === 'moving' ? `mv:${mentionId(m)}:${claim.msg.ts}` : `m:${mentionId(m)}`)) return 'already';
     const msg: SlackMsg = { channel: m.channel, ts: m.ts };
+    this.p.heard(msg);
     const name = this.p.here.name();
     const factories = [{ id: this.p.here.id, name }];
+    const work = this.p.work(msg);
     const outcome = await startHere(
       {
-        ...this.p.work(msg),
+        ...work,
+        // A follow-up is the member's own message too: their computer, their name to the agent.
+        follow: (chat, text, ask) => runAsAsker({ kind: 'member', id: member.id, name: member.name }, () => work.follow(chat, text, ask)),
         web,
         app,
         me: { user: m.user, name: member.name },

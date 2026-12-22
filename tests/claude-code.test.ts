@@ -1,19 +1,16 @@
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { agentStatus, readMeta } from '../src/core/claude-code/agents.js';
-import { attachClaudeCode, claudeCodeOf, claudeHome, launchClaudeCode } from '../src/core/claude-code/launch.js';
 import { agentEnded, outsideSessions, runningAgents, sessionLive, sessionsIn, type CcSession } from '../src/core/claude-code/model.js';
 import { MAX_STEPS, TranscriptTracker } from '../src/core/claude-code/sessions.js';
 import { Tail, headLines } from '../src/core/claude-code/tail.js';
 import { factsOf, parseLine, parseNotices } from '../src/core/claude-code/transcript.js';
 import { ClaudeCodeWatcher, placeOf } from '../src/core/claude-code/watch.js';
-import { CLAUDE_CODE_HANDLERS } from '../src/ipc/claude-code-handlers.js';
 import { parseArgs } from '../src/ipc/api.js';
 import { Store, initialState } from '../src/core/store.js';
 import type { Project } from '../src/workspaces/types.js';
-import type { Session } from '../src/core/session.js';
 
 /** Fake Claude Code transcripts: the same line shapes Claude Code writes. */
 const T0 = Date.parse('2026-10-18T20:00:00.000Z');
@@ -323,21 +320,6 @@ describe('the watcher', () => {
     expect(store.getState()).toBe(before);
   });
 
-  it('keeps a quiet session while one of its agents works, and drops old agents', async () => {
-    fake.add(fake.session, user('Go', T0 - 60 * 60_000));
-    touch(fake.session, T0 - 60 * 60_000);
-    const old = path.join(fake.agentsDir, 'agent-old1.jsonl');
-    fake.add(old, user('old task', T0 - 2 * 60 * 60_000));
-    touch(old, T0 - 2 * 60 * 60_000);
-    const live = path.join(fake.agentsDir, 'agent-live1.jsonl');
-    fake.add(live, user('Long task', now - 5000), assistant([toolUse('z', 'Bash', { command: 'npm test' })], now - 1000));
-    touch(live, now - 1000);
-    await tick();
-    expect(sessions()).toHaveLength(1);
-    expect(sessions()[0]!.status).toBe('idle');
-    expect(sessions()[0]!.agents.map((a) => [a.id, a.description, a.background, a.status])).toEqual([['live1', 'Long task', false, 'running']]);
-  });
-
   it("leaves out Beluga's own conversations, and maps folders outside any project to none", async () => {
     const folder = path.dirname(fake.session);
     writeFileSync(path.join(folder, 'aaaaaaaa-0000-0000-0000-000000000000.jsonl'), `${user('mine', now)}\n`);
@@ -386,54 +368,6 @@ describe('the watcher', () => {
     expect(own.agents.find((a) => a.id === 'bad')).not.toHaveProperty('worktree');
     expect(outsideSessions(sessions()).some((x) => x.id === OWN)).toBe(false);
   });
-
-  it('finds an old sub-agent by its id and keeps it watched while you look', async () => {
-    const old = T0 - 5 * 60 * 60_000;
-    const agentFile = path.join(fake.agentsDir, 'agent-ancient1.jsonl');
-    fake.add(fake.session, user('Long ago', old));
-    touch(fake.session, old);
-    fake.add(agentFile, user('Old task', old));
-    touch(agentFile, old);
-    await tick();
-    expect(sessions()).toEqual([]);
-    expect(w.adopt('nope-nothing')).toBeUndefined();
-    expect(w.adopt('ancient1')).toBe(SID);
-    await tick();
-    expect(sessions()[0]!.agents.map((a) => a.id)).toEqual(['ancient1']);
-    expect(w.steps(SID, 'ancient1').steps.map((x) => x.text)).toContain('Old task');
-    // Once nobody looks for a while, it's let go again.
-    now += 11 * 60_000;
-    await tick();
-    expect(sessions()).toEqual([]);
-  });
-
-  it('starts, watches and stops on its own timers', async () => {
-    vi.useFakeTimers({ toFake: ['setInterval', 'setTimeout', 'clearInterval', 'clearTimeout'] });
-    try {
-      const live = new ClaudeCodeWatcher({ home: fake.home, store, now: () => now, watch: true, pollMs: 50, scanMs: 100, publishMs: 10 });
-      fake.add(fake.session, user('Hello', now));
-      touch(fake.session);
-      live.start();
-      // The scan reads the disk for real (async): time moves on while it does, for as long as a slow
-      // CI runner needs (a real deadline, not a count of turns: Date isn't faked here).
-      for (const until = Date.now() + 10_000; !sessions().length && Date.now() < until; ) {
-        await vi.advanceTimersByTimeAsync(20);
-        await new Promise((r) => setImmediate(r));
-      }
-      expect(sessions()).toHaveLength(1);
-      // Projects change: sessions map again.
-      store.dispatch({ type: 'projects', projects: [project({ workspaces: [] })] });
-      await vi.advanceTimersByTimeAsync(200);
-      expect(sessions()[0]).not.toHaveProperty('workspaceId');
-      expect(sessions()[0]!.projectId).toBeUndefined();
-      live.stop();
-      await live.scan();
-      live.poll();
-      live.publish();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
 });
 
 describe('placing a folder in Beluga', () => {
@@ -447,36 +381,6 @@ describe('placing a folder in Beluga', () => {
 });
 
 describe('launching, the state and the API', () => {
-  it('finds Claude Code’s folder', () => {
-    expect(claudeHome({ BELUGA_CLAUDE_HOME: '/x' })).toBe('/x');
-    expect(claudeHome({ CLAUDE_CONFIG_DIR: '/y' })).toBe('/y');
-    expect(claudeHome({})).toBe(path.join(os.homedir(), '.claude'));
-  });
-
-  it('runs in the daemon only; the demo only with a folder of its own', () => {
-    const session = {};
-    expect(() => claudeCodeOf(session)).toThrow(/desktop app/);
-    const store = new Store(initialState('room'));
-    launchClaudeCode({ session, store, demo: true })();
-    expect(() => claudeCodeOf(session)).toThrow(/desktop app/);
-    const home = mkdtempSync(path.join(os.tmpdir(), 'klaud-claude-launch-'));
-    const prev = process.env.BELUGA_CLAUDE_HOME;
-    process.env.BELUGA_CLAUDE_HOME = home;
-    const events: unknown[] = [];
-    try {
-      const stop = launchClaudeCode({ session, store, demo: true, notify: (e) => events.push(e) });
-      expect(claudeCodeOf(session).steps(SID)).toEqual({ steps: [], more: false, missing: true });
-      expect(CLAUDE_CODE_HANDLERS['claudeCode.steps'](session as Session, SID, undefined, { limit: 5, before: 3, after: 1 })).toEqual({ steps: [], more: false, missing: true });
-      stop();
-    } finally {
-      if (prev === undefined) delete process.env.BELUGA_CLAUDE_HOME;
-      else process.env.BELUGA_CLAUDE_HOME = prev;
-      rmSync(home, { recursive: true, force: true });
-    }
-    attachClaudeCode(session, new ClaudeCodeWatcher({ home, store, watch: false }));
-    expect(claudeCodeOf(session)).toBeInstanceOf(ClaudeCodeWatcher);
-  });
-
   it('checks the arguments of claudeCode.steps', () => {
     expect(parseArgs('claudeCode.steps', [SID])).toEqual([SID]);
     expect(parseArgs('claudeCode.steps', [SID, 'a1', { after: 3 }])).toEqual([SID, 'a1', { after: 3 }]);

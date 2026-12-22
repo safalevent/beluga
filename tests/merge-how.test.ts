@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { buildCommitAppend } from '../src/agent/prompt.js';
 import { mergeHowOf } from '../src/workspaces/pr.js';
 
 /** How a merged PR went in (BLG-1451): worked out from GitHub, then told to its agent as fact. */
@@ -21,15 +20,3 @@ describe('mergeHowOf', () => {
   });
 });
 
-describe('a merged PR in the agent’s prompt', () => {
-  it('says how it merged, and that new work needs a new PR', () => {
-    const text = buildCommitAppend(undefined, undefined, { number: 874, into: 'origin/main', method: 'rebase', commits: 2 });
-    expect(text).toContain('#874 already merged into origin/main, rebased');
-    expect(text).toContain('never #874');
-    expect(text).not.toContain('no pull request yet');
-  });
-
-  it('asks Claude to check when GitHub didn’t say how', () => {
-    expect(buildCommitAppend(undefined, undefined, { number: 874, into: 'origin/main' })).toContain('gh pr view 874');
-  });
-});

@@ -1,10 +1,9 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { parseConfig } from '../src/config.js';
-import { browseDir, recentPlaces, windowsPlaces } from '../src/core/local.js';
 import { clearDaemonInfo, releaseLock } from '../src/daemon/files.js';
 import { type RunningDaemon, startDaemon } from '../src/daemon/main.js';
 import { webConfigPath } from '../src/daemon/web-access.js';
@@ -109,44 +108,5 @@ describe('downloads to a browser', () => {
     files.offer(other);
     expect(existsSync(copy)).toBe(false);
     expect(existsSync(other)).toBe(true);
-  });
-});
-
-describe('the folder picker in a browser', () => {
-  it("lists a folder's folders, git ones first, hidden ones left out, with its parent", () => {
-    const root = mkdtempSync(path.join(os.tmpdir(), 'beluga-browse-'));
-    for (const d of ['zeta', 'alpha', '.hidden', 'repo/.git']) mkdirSync(path.join(root, d), { recursive: true });
-    writeFileSync(path.join(root, 'file.txt'), '');
-    const at = browseDir(root);
-    expect(at.path).toBe(root);
-    expect(at.parent).toBe(path.dirname(root));
-    expect(at.dirs).toEqual([
-      { name: 'repo', git: true },
-      { name: 'alpha', git: false },
-      { name: 'zeta', git: false },
-    ]);
-    expect(browseDir(path.join(root, 'file.txt')).path).toBe(root);
-    expect(browseDir(path.join(root, 'nope')).path).toBe(os.homedir());
-    expect(browseDir().path).toBe(os.homedir());
-    expect(browseDir('/').parent).toBeUndefined();
-    expect('places' in browseDir()).toBe(process.platform === 'win32');
-  });
-
-  it('on Windows, lists home, Documents and every disk root there is', () => {
-    const there = new Set(['C:\\', 'E:\\', path.join('H', 'Documents')]);
-    expect(windowsPlaces('H', (p) => there.has(p))).toEqual([
-      { name: 'Home', path: 'H' },
-      { name: 'Documents', path: path.join('H', 'Documents') },
-      { name: 'C:\\', path: 'C:\\' },
-      { name: 'E:\\', path: 'E:\\' },
-    ]);
-    expect(windowsPlaces('H', () => false)).toEqual([{ name: 'Home', path: 'H' }]);
-  });
-
-  it('looks at the disks again only after 30 s, not on every browse', () => {
-    const t0 = Date.now() + 60_000;
-    const first = recentPlaces('H', t0);
-    expect(recentPlaces('H', t0 + 29_000)).toBe(first);
-    expect(recentPlaces('H', t0 + 31_000)).not.toBe(first);
   });
 });

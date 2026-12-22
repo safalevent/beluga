@@ -10,12 +10,14 @@ import { askedByOf } from '../shared/asked-by.js';
 import type { AgentRef } from '../protocol.js';
 import { type AccountSide, type AgentAccounts, type FactoryAgent, FactoryTool, SignInTarget, type FactoryView, type ItemEnding, PeerId, type QueueItem, QueueLimits, type Runner, RunnerAdd, RunsWith, type TakeOverResult, UPKEEP_DEFAULTS, Upkeep } from '../shared/factory.js';
 import { MAIN_SUBSCRIPTION, type SubscriptionRuntime, SUBSCRIPTION_RUNTIMES, hasSubscriptions, stateKey, subscriptionsFor } from '../shared/subscriptions.js';
+import { attachGitAs } from '../workspaces/git-as.js';
 import { type FactoryExtension, factoryChanged } from './host.js';
 import { FACTORY_GIT, GitIdentity, type GitOwnerBook, credentialEnv, ownerGitEnv } from './git-owner.js';
 import type { GitHubSignIn } from './github-sign-in.js';
 import type { FactoryHealth, SignInReading } from './health.js';
 import type { FactorySetupHere } from './setup-here.js';
 import type { FactoryUpdateHere } from './update-here.js';
+import type { AtWorkSession } from './at-work.js';
 import type { CleanupWorkspaces } from './upkeep-run.js';
 import { UpdateStep } from '../shared/factory-update.js';
 import { SpendBook, overWords } from './spend.js';
@@ -95,7 +97,7 @@ export interface FactoryRunsDeps {
   /** Whether a member is an admin there (the member book, BLG-1522). */
   readonly isAdmin?: (peer: string) => boolean;
   /** Members' git names, emails and GitHub tokens, and the factory's own (BLG-1568), with the credential helper's path. */
-  readonly git?: { readonly book: GitOwnerBook; readonly helper: string; readonly github?: GitHubSignIn };
+  readonly git?: { readonly book: GitOwnerBook; readonly helper: string; readonly github?: GitHubSignIn; readonly changed?: () => void };
   /** Take Over to another agent: the conversation carries to it (core/workspace-controller.ts takeOverWith). */
   readonly workspaces?: { takeOverWith(channel: string, agent: AgentRef, from: string): boolean };
   /** A project's variables on the factory (project-env.ts, BLG-1574): every run of that project gets them. */
@@ -117,6 +119,7 @@ export interface FactoryHostSide {
   dropWaiting(channel: string, why: string): number;
   attachOwnerEnv?(env: ((channel: string) => Readonly<Record<string, string>> | undefined) | undefined): void;
   attachUnattended?(nightOf: ((channel: string, cwd: string | undefined) => NightRun | undefined) | undefined): void;
+  attachNoGitHub?(hear: ((channel: string) => void) | undefined): void;
   attachRunNotes?(of: ((channel: string) => string | undefined) | undefined): void;
   /** Which items run on a local model, and where (factory/local-run.ts). */
   attachLocalRuns?(of: ((channel: string) => LocalRun | undefined) | undefined, lookBefore?: (channel: string) => Promise<void>): void;
@@ -193,7 +196,8 @@ export class FactoryRuns implements FactoryExtension {
     );
     this.deps.host?.attachFactoryQueue(this.queue);
     this.deps.host?.attachOwnerEnv?.(this.deps.git || this.deps.projectEnv ? (channel) => this.runEnv(channel) : undefined);
-    this.deps.host?.attachRunNotes?.((channel) => this.deps.envWaits?.note(channel));
+    this.deps.host?.attachRunNotes?.((channel) => [this.deps.envWaits?.note(channel), this.gitNote(channel)].filter(Boolean).join('\n\n') || undefined);
+    this.deps.host?.attachNoGitHub?.((channel) => this.neededGitHub(channel));
     this.deps.host?.attachUnattended?.((channel, cwd) => this.nightRun(channel, cwd));
     this.deps.host?.attachLocalRuns?.((channel) => this.localRun(channel), (channel) => this.lookBefore(channel));
     return this;
@@ -210,6 +214,43 @@ export class FactoryRuns implements FactoryExtension {
     if (owner) return ownerGitEnv(owner, git.book, git.helper).env;
     const token = git.book.token(FACTORY_GIT);
     return token ? credentialEnv(token, git.helper) : undefined;
+  }
+
+  /** Beluga's own git in a folder (git-as.ts): as the member asking (their Push button), else as its item's owner. */
+  gitAs(cwd: string): Readonly<Record<string, string>> | undefined {
+    const git = this.deps.git;
+    const inside = (dir: string): boolean => dir !== '' && (cwd === dir || cwd.startsWith(dir + path.sep));
+    const ws = this.deps.store.getState().projects.flatMap((p) => p.workspaces).filter((w) => w.kind !== 'main' && inside(w.path)).sort((a, b) => b.path.length - a.path.length)[0];
+    if (!git || !ws) return undefined;
+    const asker = (this.deps.asker ?? memberAsking)();
+    return asker ? ownerGitEnv(asker, git.book, git.helper).env : this.gitEnv(`ws:${ws.id}`);
+  }
+
+  /** Members whose work was refused by GitHub for want of a sign-in, until they have one. */
+  private readonly needGitHub = new Set<string>();
+  private readonly gitNoted = new Set<string>();
+
+  private neededGitHub(channel: string): void {
+    const owner = this.ownerOf(channel);
+    if (!owner || !this.deps.git || this.deps.git.book.hasToken(owner) || this.needGitHub.has(owner)) return;
+    this.needGitHub.add(owner);
+    this.deps.git.changed?.();
+  }
+
+  /** What its owner's git lacks here, told to the agent once in each chat. */
+  private gitNote(channel: string): string | undefined {
+    const git = this.deps.git;
+    const owner = this.ownerOf(channel);
+    if (!git || !owner || !channel.startsWith('ws:') || this.gitNoted.has(channel)) return undefined;
+    const name = !git.book.identity(owner);
+    const token = !git.book.hasToken(owner) && !git.book.hasToken(FACTORY_GIT);
+    if (!name && !token) return undefined;
+    this.gitNoted.add(channel);
+    const where = `Settings › Your Computers › ${this.deps.name()} › Accounts`;
+    return [
+      name ? `[Beluga: this chat’s owner has no commit name on this factory yet, so git commit may say “Author identity unknown”. Their Beluga asks them for it, or they set it in ${where}; it counts from the next message. Never make up an author or take one from the git log.]` : '',
+      token ? `[Beluga: this chat’s owner is not signed in to GitHub on this factory, so git push and gh do not work here. Use user_computer with push_branch (their computer pushes it), or they sign in at ${where}.]` : '',
+    ].filter(Boolean).join('\n');
   }
 
   /** A run's environment there: its project's variables (BLG-1574), then its owner's git (git wins). */
@@ -483,6 +524,13 @@ export class FactoryRuns implements FactoryExtension {
     }
   }
 
+  private gitView(peer: string): NonNullable<FactoryView['you']['git']> {
+    const { book } = this.deps.git!;
+    const github = book.hasToken(peer);
+    if (github) this.needGitHub.delete(peer);
+    return { ...book.identity(peer), github, ...(this.needGitHub.has(peer) ? { needed: true } : {}) };
+  }
+
   /** The factory's view with your sign-ins there and its runners. */
   view(v: FactoryView): FactoryView {
     const peer = (this.deps.asker ?? memberAsking)();
@@ -490,7 +538,7 @@ export class FactoryRuns implements FactoryExtension {
     const q = this.queue;
     return {
       ...v,
-      you: { ...v.you, signIns: peer ? signInsOf(this.signIns.book(), settings, peer) : [], ...(peer ? { accounts: this.accountsFor(peer) } : {}) },
+      you: { ...v.you, signIns: peer ? signInsOf(this.signIns.book(), settings, peer) : [], ...(peer ? { accounts: this.accountsFor(peer) } : {}), ...(peer && this.deps.git ? { git: this.gitView(peer) } : {}) },
       ...(v.items ? { items: v.items.map((it) => this.withNight(it)) } : {}),
       ...(this.health?.report() ? { health: (({ level, line, at }) => ({ level, line: line.slice(0, 400), at }))(this.health.report()!) } : {}),
       ...(peer === undefined || this.deps.isAdmin?.(peer) ? { upkeep: this.upkeep() } : {}),
@@ -522,6 +570,7 @@ export class FactoryRuns implements FactoryExtension {
       const end = state === 'done' ? this.night.endOf(id) : undefined;
       const ended = end && end.at >= r.at ? end : undefined;
       const unattended = this.night.isOn(id);
+      const why = state === 'queued' ? q.whyWaits(r.key)?.replace(/^Waiting: /, '').slice(0, 400) : ended?.why;
       return [
         {
           id: r.key.slice(0, 64),
@@ -531,7 +580,7 @@ export class FactoryRuns implements FactoryExtension {
           state: ended?.state ?? state,
           position,
           at: Math.round(r.at),
-          ...(ended?.why && !hidden ? { why: ended.why } : {}),
+          ...(why && !hidden ? { why } : {}),
           ...(unattended ? { unattended } : {}),
           ...(ended?.pr && !hidden ? { pr: ended.pr } : {}),
         },
@@ -807,7 +856,7 @@ export class FactoryRuns implements FactoryExtension {
 
 /** What the daemon gives it: its own session's store and subscriptions. */
 interface SessionLike {
-  readonly workbench?: { beforeSetup?: (ws: Workspace) => Promise<void> | undefined };
+  readonly workbench?: { beforeSetup?: (ws: Workspace) => Promise<void> | undefined } & AtWorkSession['workbench'];
   readonly store: Store;
   readonly subscriptions: Subscriptions;
   readonly host: FactoryHostSide;
@@ -836,7 +885,7 @@ export async function startFactoryRuns(session: SessionLike, home: string, name:
   const helper = gitOwner.credentialHelper(path.join(dir, 'bin'));
   const run = (file: string, args: readonly string[], env: Readonly<Record<string, string>>): Promise<{ code: number; out: string }> =>
     new Promise((resolve) => execFile(file, [...args], { env: { ...process.env, ...env }, timeout: 30_000, windowsHide: true }, (err, stdout) => resolve({ code: err ? 1 : 0, out: String(stdout) })));
-  const github = new GitHubSignIn({ book, gh: () => findProgram('gh'), spawn, run, name });
+  const github = new GitHubSignIn({ book, gh: () => findProgram('gh'), spawn, run, name, changed: () => factoryChanged(session) });
   attachCloneEnv(session, (asker) => gitOwner.cloneGitEnv(asker, book, helper));
   // An unattended run's end (BLG-1541): its work committed on its branch as its owner, a draft pull request when asked, its notes read.
   const inTree = (cwd: string, file: string, args: readonly string[], env: Readonly<Record<string, string>>): Promise<{ code: number; out: string }> =>
@@ -891,7 +940,7 @@ export async function startFactoryRuns(session: SessionLike, home: string, name:
     name,
     command: (runtime, env) => signInCommand(runtime, env),
     spawn,
-    git: { book, helper, github },
+    git: { book, helper, github, changed: () => factoryChanged(session) },
     finish,
     ownSignIn: await (await import('./own-sign-ins.js')).cliOwnSignIn(),
     isAdmin: (peer) => memberPolicyOf(session)?.admins().includes(peer) ?? false,
@@ -899,21 +948,11 @@ export async function startFactoryRuns(session: SessionLike, home: string, name:
   })
     .attach()
     .watch(systemPressure());
+  attachGitAs((cwd) => runs.gitAs(cwd));
   // Health every few minutes, and cleanup and the backup once a day (BLG-1542).
   const notify = (text: string, level: 'ok' | 'warn' | 'bad'): void => session.store.dispatch({ type: 'system', channel: 'room', text: `${name()}: ${text}`, level: level === 'ok' ? 'info' : 'warn' });
   const health = new FactoryHealth(upkeepParts.healthPorts(runs, home, notify), () => ({ minFreeBytes: runs.upkeep().minFreeGb * 1024 ** 3 }));
   runs.attachHealth(health.watch());
-  // Automatic updates, when an admin turned them on: only when nothing runs (BLG-1574).
-  const { FactoryAutoUpdate } = await import('./auto-update.js');
-  const { updateRunner } = await import('../machines/versions.js');
-  const update = updateRunner();
-  new FactoryAutoUpdate({
-    enabled: () => runs.upkeep().autoUpdate,
-    running: () => runs.queue?.runs().running.length ?? 0,
-    hold: (why) => runs.queue?.hold({ kind: 'update' }, why),
-    ...(update ? { run: update } : {}),
-    notify: (text) => notify(text, 'warn'),
-  }).watch();
   // Start Something There from a member's phone (BLG-1682): a new chat with their first message, as them
   // (this runs in their call, so the chat is theirs, as when their app starts one here).
   const { HANDLERS } = await import('../ipc/handlers.js');
@@ -923,28 +962,42 @@ export async function startFactoryRuns(session: SessionLike, home: string, name:
     return { topic: `ws:${ws.id}` };
   });
   // An admin's update from the app (BLG-1651): the latest release, or a server file from their Mac.
-  const [{ FactoryUpdateHere, detachedRun }, { belugaEnv }, { belugaChannel }, { installedVersion }, { accessSync, constants }] = await Promise.all([import('./update-here.js'), import('../core/beluga-env.js'), import('../core/channel.js'), import('../core/version.js'), import('node:fs')]);
+  const [{ FactoryUpdateHere, detachedRun }, { FactoryAutoUpdate }, { latestRelease }, { factoryAtWork }, { belugaEnv }, { belugaChannel }, { installedVersion }, { accessSync, constants }] = await Promise.all([import('./update-here.js'), import('./auto-update.js'), import('./release-check.js'), import('./at-work.js'), import('../core/beluga-env.js'), import('../core/channel.js'), import('../core/version.js'), import('node:fs')]);
   const serverRoot = belugaEnv('SERVER_ROOT');
-  runs.attachUpdate(
-    new FactoryUpdateHere({
-      dir,
-      ...(serverRoot ? { serverRoot } : {}),
-      version: installedVersion(),
-      channel: belugaChannel(),
-      writable: (folder) => {
-        try {
-          accessSync(folder, constants.W_OK);
-          return true;
-        } catch {
-          return false;
-        }
-      },
-      running: () => runs.queue?.runs().running.length ?? 0,
-      hold: (why) => runs.queue?.hold({ kind: 'update' }, why),
-      detached: detachedRun,
-      ...(update ? { stable: update } : {}),
-    }),
-  );
+  const atWork = (): Promise<string[]> => factoryAtWork(session, dir, runs.queue?.runs().running.length ?? 0);
+  const updater = new FactoryUpdateHere({
+    dir,
+    ...(serverRoot ? { serverRoot } : {}),
+    version: installedVersion(),
+    channel: belugaChannel(),
+    writable: (folder) => {
+      try {
+        accessSync(folder, constants.W_OK);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    running: atWork,
+    latest: () => latestRelease(),
+    hold: (why) => runs.queue?.hold({ kind: 'update' }, why),
+    detached: detachedRun,
+    notify: (text) => notify(text, 'warn'),
+  });
+  updater.resume();
+  runs.attachUpdate(updater);
+  // Automatic updates, when an admin turned them on: to a newer release, only when nothing runs (BLG-1574).
+  new FactoryAutoUpdate({
+    enabled: () => runs.upkeep().autoUpdate,
+    running: atWork,
+    newer: () => updater.newer(),
+    ...(serverRoot && belugaChannel() === 'stable' ? { update: () => updater.stable() } : {}),
+    notify: (text) => notify(text, 'warn'),
+    file: path.join(dir, 'auto-update.json'),
+  }).watch();
+  // Set up before BLG-1651: its service would end an update with Beluga.
+  const { keepUpdatesAlive, serviceEnv } = await import('../cli/service.js');
+  await keepUpdatesAlive(serviceEnv()).catch(() => undefined);
   // Usage in money, as runs report it: counted against today's limit on the factory's keys (BLG-1574).
   const costs = new Map<string, number>();
   session.store.subscribe(() => {

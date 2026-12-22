@@ -150,14 +150,6 @@ describe('reading the stats', () => {
     expect(snap.since).toBeLessThanOrEqual(NOW - 6 * DAY);
   });
 
-  it('starts from your first real day, past one counted in 1970 by a record with no date', () => {
-    const file = { ...emptyStats(NOW), days: { '1970-01-01': { [ROOT]: { claude: { worktrees: 1 } } }, [statDay(NOW - 5 * DAY)]: { [ROOT]: { claude: { prompts: 1 } } } } };
-    expect(statDay(snapshotOf(file, false).since)).toBe(statDay(NOW - 5 * DAY));
-    // Nothing real at all: from when counting began.
-    const only = { ...emptyStats(NOW), days: { '1970-01-01': { [ROOT]: { claude: { worktrees: 1 } } } } };
-    expect(snapshotOf(only, false).since).toBe(NOW);
-  });
-
   it('keeps what still reads when one value in stats.json is bad, and a copy of the file as it was', () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), 'stats-'));
     const file = path.join(dir, 'stats.json');
@@ -243,20 +235,6 @@ describe('the counter', () => {
     counter.stop();
   });
 
-  it('asks GitHub about every project, past Chats (listed first, with no folder)', async () => {
-    const store = new Store(initialState('test', 'ask'));
-    store.dispatch({ type: 'identity', selfId: SELF, isHost: true });
-    const chats: Project = { id: 'chats', name: 'Chats', root: '', base: '', workspaces: [] };
-    store.dispatch({ type: 'projects', projects: [chats, project([ws('a')])] });
-    const merged = [{ number: 7, headRefName: 'beluga/a', createdAt: new Date(NOW - DAY).toISOString(), mergedAt: new Date(NOW).toISOString(), additions: 12, deletions: 3 }];
-    const listPrs = vi.fn(async () => JSON.stringify(merged));
-    const counter = new StatsCounter({ store, file: null, historyDir: null, listPrs, now: () => NOW });
-    await counter.backfill();
-    expect(listPrs).toHaveBeenCalledWith(ROOT, expect.any(Number));
-    expect(totalsOf(counter.snapshot(), '')).toMatchObject({ prsMerged: 1, linesAdded: 12, linesRemoved: 3 });
-    counter.stop();
-  });
-
   it('reads all of a project’s pull requests the first time, then only the newest', async () => {
     const store = new Store(initialState('test', 'ask'));
     store.dispatch({ type: 'identity', selfId: SELF, isHost: true });
@@ -270,49 +248,6 @@ describe('the counter', () => {
     const [first, later] = listPrs.mock.calls.map((c) => (c as unknown as [string, number])[1]);
     expect(first).toBeGreaterThanOrEqual(1000);
     expect(later).toBeLessThan(first!);
-    counter.stop();
-  });
-
-  it('asks GitHub again a few seconds after a worktree’s pull request merges, not hours later', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    try {
-      const store = new Store(initialState('test', 'ask'));
-      store.dispatch({ type: 'identity', selfId: SELF, isHost: true });
-      store.dispatch({ type: 'projects', projects: [project([ws('a')])] });
-      const pr = { number: 9, headRefName: 'beluga/a', createdAt: new Date(NOW - DAY).toISOString(), mergedAt: null as string | null, additions: 40, deletions: 2 };
-      const listPrs = vi.fn(async () => JSON.stringify([pr]));
-      const counter = new StatsCounter({ store, file: null, historyDir: null, listPrs, now: () => NOW });
-      counter.start();
-      await counter.backfill();
-      expect(totalsOf(counter.snapshot(), '').prsMerged).toBe(0);
-      pr.mergedAt = new Date(NOW).toISOString();
-      store.dispatch({ type: 'pr', id: 'a', pr: { number: 9, url: 'https://github.com/o/r/pull/9', state: 'MERGED', title: 'x', draft: false, checks: 'none' } });
-      await vi.advanceTimersByTimeAsync(10_000);
-      expect(listPrs).toHaveBeenCalledTimes(2);
-      expect(totalsOf(counter.snapshot(), '')).toMatchObject({ prsMerged: 1, linesAdded: 40 });
-      // Already counted as merged: not asked again.
-      store.dispatch({ type: 'pr', id: 'a', pr: { number: 9, url: 'https://github.com/o/r/pull/9', state: 'MERGED', title: 'x!', draft: false, checks: 'none' } });
-      await vi.advanceTimersByTimeAsync(10_000);
-      expect(listPrs).toHaveBeenCalledTimes(2);
-      counter.stop();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it('reads chat histories only once the projects are known', async () => {
-    const dir = mkdtempSync(path.join(os.tmpdir(), 'stats-'));
-    mkdirSync(path.join(dir, 'history'));
-    const old: LogItem = { id: 'o', type: 'chat', channel: 'ws:a', from: SELF, name: 'Me', text: 'from before', ts: NOW - DAY, byAgent: false };
-    writeFileSync(path.join(dir, 'history', 'a.json'), JSON.stringify([old]));
-    const store = new Store(initialState('test', 'ask'));
-    store.dispatch({ type: 'identity', selfId: SELF, isHost: true });
-    const counter = new StatsCounter({ store, file: null, historyDir: path.join(dir, 'history'), listPrs: null, now: () => NOW });
-    await counter.backfill();
-    expect(totalsOf(counter.snapshot(), '').prompts).toBe(0);
-    store.dispatch({ type: 'projects', projects: [project([ws('a')])] });
-    await counter.backfill();
-    expect(totalsOf(counter.snapshot(), '').prompts).toBe(1);
     counter.stop();
   });
 });

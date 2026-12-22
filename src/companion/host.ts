@@ -69,7 +69,7 @@ import { macChatTarget, THE_COMPUTER, THIS_COMPUTER, upFirst, YOUR_COMPUTER } fr
 import { kindHereNow } from '../machines/kind.js';
 import type { PhoneMember } from '../machines/machines.js';
 import { answerForMember, stateForMember } from '../factory/access.js';
-import { runAsAsker } from '../core/client-context.js';
+import { currentAsker, runAsAsker } from '../core/client-context.js';
 
 /**
  * Your Mac's side of the phone link (docs/companion.md, "The link"). Its own DHT node listens at
@@ -722,7 +722,8 @@ export class CompanionHost {
   /** Turns of a conversation (or messages of a chat) before one the phone has. */
   older(topic: string, before: string, limit?: number): unknown {
     const state = this.state();
-    if (topic.startsWith('conv:')) return convTurns(state, this.ctx, topic.slice(5), { before, ...(limit ? { limit } : { limit: VIEW_TURNS }) });
+    const asker = currentAsker();
+    if (topic.startsWith('conv:')) return convTurns(state, asker?.kind === 'member' ? { ...this.ctx, member: asker.id } : this.ctx, topic.slice(5), { before, ...(limit ? { limit } : { limit: VIEW_TURNS }) });
     if (topic.startsWith('chat:')) return chatMessages(state, this.ctx, topic.slice(5), { before, ...(limit ? { limit } : {}) });
     throw new Error('Nothing older there');
   }
@@ -1001,7 +1002,7 @@ export class CompanionHost {
   render(topic: Topic, link?: PhoneLink): unknown {
     // A factory member's phone sees what they may: never another member's private items.
     const state = link?.member ? stateForMember(this.state(), link.member.hidden()) : this.state();
-    let data = viewOf(state, this.ctx, topic);
+    let data = viewOf(state, link?.member ? { ...this.ctx, member: link.member.asker.id } : this.ctx, topic);
     // A view must fit in a frame: a long conversation sends fewer turns (the rest: companion.older).
     let size = data === undefined ? 0 : Buffer.byteLength(JSON.stringify(data));
     while (size > MAX_COMPANION_FRAME - 4096 && data && typeof data === 'object' && 'turns' in data) {

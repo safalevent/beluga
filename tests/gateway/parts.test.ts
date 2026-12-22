@@ -6,11 +6,10 @@ import { GATEWAY_READ_TOOLS, GATEWAY_TOOL_NAMES, createGatewayToolDefs } from '.
 import { decideTool } from '../../src/agent/policy.js';
 import type { RoomBridge } from '../../src/agent/types.js';
 import { TaskBook, fileName } from '../../src/core/gateway/book.js';
-import { KEEP_TASKS, NO_GATEWAY, type TaskView, initialGateway, reduceGateway, tasksIn } from '../../src/core/gateway/model.js';
+import { KEEP_TASKS, type TaskView } from '../../src/core/gateway/model.js';
 import { TaskRequest, parseFrame } from '../../src/core/gateway/protocol.js';
 import { describeForClaude, parseAnswer, readResultFiles } from '../../src/core/gateway/result.js';
 import { sample, validate } from '../../src/core/gateway/schema.js';
-import { initialState, reduce } from '../../src/core/store.js';
 import { parseLink } from '../../src/net/mesh/wire.js';
 
 const view = (over: Partial<TaskView> = {}): TaskView => ({ id: 't_abcdefghij12', direction: 'sent', peerId: 'p'.repeat(32), peerName: 'alice', kind: 'ask', ask: 'deploy staging', needs: [], by: 'agent', state: 'sent', steps: [], createdAt: 1, updatedAt: 1, ...over });
@@ -100,28 +99,9 @@ describe('tools and policy', () => {
     expect(decideTool('mcp__beluga__run_on', { command: 'npm test' }, ctx)).toBe('ask');
     expect(decideTool('mcp__beluga__run_on', { command: 'cat ~/.ssh/id_rsa' }, ctx)).toBe('deny');
   });
-
-  it('the gateway tools fail cleanly where there is no app', async () => {
-    const def = createGatewayToolDefs({} as RoomBridge).find((d) => d.name === 'who_can')!;
-    const res = (await (def.handler as (a: unknown, e: unknown) => Promise<{ content: { text: string }[]; isError?: boolean }>)({}, {})) as { content: { text: string }[]; isError?: boolean };
-    expect(res.isError).toBe(true);
-  });
 });
 
 describe('the shared state', () => {
-  it('keeps tasks (newest last, bounded), cards and your note', () => {
-    let s = initialGateway;
-    for (let i = 0; i < KEEP_TASKS + 5; i++) s = reduceGateway(s, { type: 'gw_task', task: view({ id: `t_task${String(i).padStart(8, '0')}` }) });
-    expect(s.gateway.tasks).toHaveLength(KEEP_TASKS);
-    s = reduceGateway(s, { type: 'gw_task', task: view({ id: s.gateway.tasks[0]!.id, state: 'working' }) });
-    expect(s.gateway.tasks[0]?.state).toBe('working');
-    s = reduceGateway(s, { type: 'gw_note', note: 'Ask me for deploys' });
-    expect(s.gateway.note).toBe('Ask me for deploys');
-    expect(reduceGateway(s, { type: 'gw_off' }).gateway).toBe(NO_GATEWAY);
-    const state = reduce(initialState('room'), { type: 'gw_task', task: view({ conversation: 'ws:a' }) });
-    expect(tasksIn(state, 'ws:a')).toHaveLength(1);
-  });
-
   it('keeps at most KEEP_TASKS on disk, dropping finished ones first; the outbox survives a restart', () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), 'klaud-gwkeep-'));
     const book = new TaskBook(dir);

@@ -9,7 +9,7 @@ import { tool } from './tool-kit.js';
 
 export interface PlacesBridge {
   /** Start the move (it waits for this turn to end) → what the agent tells the user. */
-  continueOn(computer: string, opts: { readonly private?: boolean }): string;
+  continueOn(computer: string, opts: { readonly private?: boolean }): string | Promise<string>;
   /** run_there (BLG-1538): a copy of this worktree runs `command` on a factory → its output, as words. */
   runThere?(computer: string, command: string, opts: { readonly keep?: boolean; readonly timeoutSec?: number }): Promise<string>;
   /** run_on_place (BLG-1668): a copy of this worktree runs `command` on any place, its artifacts brought back → its output, as words. */
@@ -49,7 +49,7 @@ export function continueOnToolDef(places: PlacesBridge) {
     },
     async (a) => {
       try {
-        return { content: [{ type: 'text' as const, text: places.continueOn(a.computer, a.private ? { private: true } : {}) }] };
+        return { content: [{ type: 'text' as const, text: await places.continueOn(a.computer, a.private ? { private: true } : {}) }] };
       } catch (err) {
         return { content: [{ type: 'text' as const, text: err instanceof Error ? err.message : String(err) }], isError: true };
       }

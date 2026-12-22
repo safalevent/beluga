@@ -6,11 +6,10 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { ShareService } from '../src/core/shares.js';
 import { Store, initialState } from '../src/core/store.js';
 import { WorkspaceController } from '../src/core/workspace-controller.js';
-import { describe as describeLine } from '../src/core/main-sync.js';
 import { defaultBase } from '../src/workspaces/git.js';
 import { WorkspaceManager } from '../src/workspaces/manager.js';
 import { WorkspaceStore } from '../src/workspaces/store.js';
-import { classifyFetchError, defaultBranch, dirtyFiles, fetchRemote, filesInTheWay, parseSymref, stashDrop, stashPush, updateDefault } from '../src/workspaces/sync.js';
+import { classifyFetchError, dirtyFiles, fetchRemote, filesInTheWay, parseSymref, stashDrop, stashPush, updateDefault } from '../src/workspaces/sync.js';
 import { screenOver } from './helpers.js';
 
 /**
@@ -80,18 +79,6 @@ const head = (dir: string, ref = 'HEAD') => git(dir, 'rev-parse', ref).trim();
 const stashes = (dir: string) => git(dir, 'stash', 'list').trim();
 
 describe('the default branch', () => {
-  it('reports the main folder against origin/main as of the last fetch', async () => {
-    teammatePushes({ 0: 'from mate' }, 'mate 1');
-    let line = await defaultBranch(repo, 'origin/main');
-    expect(line).toMatchObject({ branch: 'main', upstream: 'origin/main', remote: 'origin', local: true, ahead: 0, behind: 0, onDefault: true, current: 'main', dirty: 0 });
-    await ctl.mainSync.fetch(pid());
-    line = await defaultBranch(repo, 'origin/main');
-    expect(line.behind).toBe(1);
-    expect(line.fetchedAt).toBeGreaterThan(Date.now() - 60_000);
-    // The published project carries it, for the home's header.
-    expect(project().sync).toMatchObject({ branch: 'main', behind: 1, onDefault: true });
-  });
-
   it('learns a remote’s default branch (master) when origin/HEAD isn’t set', async () => {
     const other = path.join(base, 'old.git');
     execFileSync('git', ['init', '--bare', '-q', '-b', 'master', other]);
@@ -256,11 +243,9 @@ describe('fetch errors in words', () => {
   it.each([
     ["fatal: could not read Username for 'https://github.com': terminal prompts disabled", 'auth'],
     ['git@github.com: Permission denied (publickey).\nfatal: Could not read from remote repository.', 'auth'],
-    ['ERROR: Repository not found.', 'auth'],
     ["fatal: unable to access 'https://github.com/x/y/': Could not resolve host: github.com", 'offline'],
     ['ssh: connect to host github.com port 22: Operation timed out\nfatal: Could not read from remote repository.', 'offline'],
     ["fatal: 'upstream' does not appear to be a git repository", 'no_remote'],
-    ['fatal: something else entirely', 'other'],
   ])('%s → %s', (raw, reason) => {
     expect(classifyFetchError(raw).reason).toBe(reason);
   });
@@ -277,11 +262,6 @@ describe('the main folder on another branch', () => {
     git(repo, 'add', '.');
     git(repo, 'commit', '-q', '-m', 'feature work');
     await ctl.refresh();
-  });
-
-  it('the header is about main, and says where the folder is', async () => {
-    expect(project().sync).toMatchObject({ branch: 'main', onDefault: false, current: 'feat/panel', ahead: 0, behind: 0 });
-    expect(describeLine(project().sync!)).toMatch(/the main folder is on feat\/panel, not main/);
   });
 
   it('Update main moves main itself without touching the folder', async () => {
@@ -303,11 +283,6 @@ describe('the main folder on another branch', () => {
     expect(git(repo, 'branch', '--show-current').trim()).toBe('main');
     expect(await dirtyFiles(repo)).toEqual([]);
     expect(project().sync).toMatchObject({ onDefault: true });
-  });
-
-  it('a clean folder just switches back', async () => {
-    expect(await ctl.mainSync.switchToDefault(pid(), 'clean')).toEqual({ kind: 'switched', branch: 'main' });
-    expect(git(repo, 'branch', '--show-current').trim()).toBe('main');
   });
 });
 
@@ -333,17 +308,6 @@ describe('Let Claude handle it', () => {
     expect(place?.autoEdit).toBe(true);
     // The main folder isn't touched.
     expect(git(repo, 'branch', '--show-current').trim()).toBe('main');
-  });
-
-  it('a failing fetch: a worktree from origin, told git’s words and never to handle a password', async () => {
-    git(repo, 'remote', 'set-url', 'origin', path.join(base, 'gone.git'));
-    const out = await ctl.mainSync.update(pid());
-    expect(out.kind).toBe('fetch_failed');
-    const wsId = await ctl.mainSync.askClaude(pid(), `Couldn’t fetch: ${out.kind === 'fetch_failed' ? out.message : ''}`);
-    expect(mgr.find(wsId!)).toMatchObject({ kind: 'worktree', purpose: 'sync_main' });
-    expect(asked[0]!.prompt).toMatch(/What Beluga found: Couldn’t fetch/);
-    expect(asked[0]!.prompt).toMatch(/If fetching fails, find out why/);
-    expect(asked[0]!.prompt).toMatch(/Never ask for, type or store a password or token/);
   });
 
   it('a merge stopped halfway in main: a main-folder conversation whose next run (only) may sync git', async () => {

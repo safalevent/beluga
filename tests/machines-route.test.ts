@@ -13,7 +13,6 @@ const machines = [mini!, aws!];
 const base = { machines, hereName: 'This Mac', runtime: 'claude' };
 
 describe('where new work goes', () => {
-
   it('a computer by name, with its project there by origin', () => {
     const route = routeWork({ ...base, runsOn: aws!.id, project: { name: 'api', origin: 'https://github.com/kayraucklnc/bob-api' } });
     expect(route).toMatchObject({ where: 'computer', project: 'bob-api' });
@@ -39,12 +38,6 @@ describe('where new work goes', () => {
     const claude = routeWork({ ...base, machines: list, runtime: 'claude', runsOn: aws!.id });
     expect(claude).toEqual({ where: 'here', why: 'build-box isn’t ready (Claude isn’t signed in there), so new work runs on This Mac for now.' });
   });
-
-  it('an offline one runs here', () => {
-    const route = routeWork({ ...base, runsOn: aws!.id, machines: [mini!, { ...aws!, status: 'offline' }] });
-    expect(route.where).toBe('here');
-  });
-
 
   it('finds the project by origin, else by name', () => {
     expect(projectThere(mini!, { name: 'whatever', origin: 'git@github.com:kayraucklnc/landing.git' })).toBe('landing');

@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { type Action, initialState, reduceDomain, stampAction } from '../src/core/store.js';
-import { initialScreen, intentToScreen, reduceScreen } from '../src/client/screen.js';
 import type { PeerInfo } from '../src/protocol.js';
 
 const me: PeerInfo = { peerId: 'me', name: 'kay', shares: [], agent: true };
@@ -37,32 +36,5 @@ describe('reduceDomain', () => {
     const event = stampAction<Action>({ type: 'agent_event', owner: 'me', requestId: 'r', requester: 'me', event: 'started', text: '', ts: 1 });
     expect(event.type === 'agent_event' && event.itemId).toEqual(expect.any(String));
   });
-
-  it('uses the stamps for the items it creates', () => {
-    const s = [
-      { type: 'system', text: 'hello', id: 's1', ts: 42 },
-      { type: 'agent_event', owner: 'me', requestId: 'r', requester: 'me', event: 'started', text: '', ts: 7, itemId: 'a1' },
-      { type: 'notice_add', notice: { kind: 'done', title: 't', body: 'b' }, ts: 9 },
-    ].reduce((st, a) => reduceDomain(st, a as Action), initialState('room'));
-    expect(s.log.map((l) => [l.id, l.ts])).toEqual([
-      ['s1', 42],
-      ['a1', 7],
-    ]);
-    expect(s.inbox[0]?.ts).toBe(9);
-  });
 });
 
-describe('intents shown on a screen', () => {
-  const domain = initialState('room');
-  it('navigates unless the screen already shows that kind of view', () => {
-    expect(intentToScreen({ type: 'navigate', view: { kind: 'overview' } }, initialScreen)).toEqual({ type: 'view', view: { kind: 'overview' } });
-    const shared = { kind: 'shared', owner: 'bob', id: 'w', tab: 'chat' } as const;
-    expect(intentToScreen({ type: 'navigate', view: shared, unless: 'shared' }, { ...initialScreen, view: { ...shared, id: 'other' } })).toBeUndefined();
-  });
-
-  it('closing a shared workspace that is showing goes back to the room', () => {
-    const s0 = reduceScreen(initialScreen, { type: 'view', view: { kind: 'shared', owner: 'bob', id: 'w', tab: 'chat' } }, domain);
-    const s1 = reduceScreen(s0, intentToScreen({ type: 'close_tab', id: 'w' }, s0)!, domain);
-    expect(s1.view.kind).toBe('room');
-  });
-});

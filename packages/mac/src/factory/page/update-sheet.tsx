@@ -30,24 +30,28 @@ export function UpdateSheet({ factory, close }: { readonly factory: FactoryView;
   const { home: client } = useBeluga();
   const [builds, setBuilds] = useState<readonly ServerBuild[]>();
   const [source, setSource] = useState<Source>('stable');
+  /** The latest release there is, and whether it is newer (undefined: still asked, or an older Beluga there can't say). */
+  const [release, setRelease] = useState<UpdateStatus>();
   const [status, setStatus] = useState<UpdateStatus>();
   const [said, setSaid] = useState<string>();
   const [started, setStarted] = useState(false);
 
   useEffect(() => {
     void client.call('factory.update', factory.id, { kind: 'builds' }).then(
-      (list) => {
-        const found = list as ServerBuild[];
-        setBuilds(found);
-        if (found[0]) setSource(found[0].path);
-      },
+      (list) => setBuilds(list as ServerBuild[]),
       () => setBuilds([]),
+    );
+    void client.call('factory.update', factory.id, { kind: 'check' }).then(
+      (s) => setRelease(s as UpdateStatus),
+      () => undefined,
     );
   }, [client, factory.id]);
 
+  const going = started && status && (status.state === 'sending' || status.state === 'installing' || status.state === 'restarting');
+
   // While it goes: how it stands, every moment (the link drops while Beluga there restarts).
   useEffect(() => {
-    if (!started) return undefined;
+    if (!going) return undefined;
     const timer = setInterval(() => {
       void client.call('factory.update', factory.id, { kind: 'status' }).then(
         (s) => setStatus(s as UpdateStatus),
@@ -55,7 +59,7 @@ export function UpdateSheet({ factory, close }: { readonly factory: FactoryView;
       );
     }, POLL_MS);
     return () => clearInterval(timer);
-  }, [started, client, factory.id, factory.name]);
+  }, [going, client, factory.id, factory.name]);
 
   const update = (): void => {
     setSaid(undefined);
@@ -69,11 +73,10 @@ export function UpdateSheet({ factory, close }: { readonly factory: FactoryView;
     );
   };
 
-  const going = started && status && (status.state === 'sending' || status.state === 'installing' || status.state === 'restarting');
   return (
     <Sheet
       title={`Update Beluga on ${factory.name}`}
-      subtitle={`It runs Beluga ${factory.version} now. Nothing new starts while it updates; waiting work keeps its place.`}
+      subtitle={`It runs Beluga ${factory.version} now. It updates only when nothing runs there, then starts again by itself.`}
       icon="download"
       close={close}
       footer={
@@ -84,7 +87,7 @@ export function UpdateSheet({ factory, close }: { readonly factory: FactoryView;
               Done
             </Button>
           ) : (
-            <Button variant="primary" disabled={Boolean(going) || !builds} onClick={update}>
+            <Button variant="primary" disabled={Boolean(going) || !builds || (source === 'stable' && release?.newer === false)} onClick={update}>
               {going ? 'Updating…' : 'Update'}
             </Button>
           )}
@@ -98,7 +101,7 @@ export function UpdateSheet({ factory, close }: { readonly factory: FactoryView;
               <input type="radio" name="source" checked={source === 'stable'} onChange={() => setSource('stable')} />
               <span className={p.rowText}>
                 <span>The latest release</span>
-                <span className={p.dim}>Beluga’s newest stable version, from GitHub.</span>
+                <span className={p.dim}>{release?.words ?? 'Beluga’s newest stable version, from GitHub.'}</span>
               </span>
             </label>
             {(builds ?? []).map((b) => (

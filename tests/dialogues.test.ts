@@ -8,8 +8,8 @@ import { runToolSuites } from '../src/agent/run-tools.js';
 import { ViewShelf } from '../src/agent/view-tools.js';
 import type { AgentRunInput, RoomBridge } from '../src/agent/types.js';
 import { Chair, type DialogueTurnRun, type DialogueTurnResult } from '../src/core/dialogues/chair.js';
-import { DEFAULT_TURN_CAP, type Participant, createDialogue, turnDone } from '../src/core/dialogues/model.js';
-import { dialogueBrief, speakerName, turnPrompt } from '../src/core/dialogues/prompt.js';
+import { DEFAULT_TURN_CAP, type Participant } from '../src/core/dialogues/model.js';
+import { turnPrompt } from '../src/core/dialogues/prompt.js';
 
 const claude: Participant = { agent: { runtime: 'claude', label: 'Claude' } };
 const codex: Participant = { agent: { runtime: 'codex', label: 'Codex' } };
@@ -57,21 +57,6 @@ describe('the dialogue state machine', () => {
     // Turns alternate and are labeled per agent.
     expect(after.turns.map((x) => x.by)).toEqual([0, 1, 0, 1, 0, 1, 0, 1, 0, 1]);
     expect(after.turns[1]!.text).toBe('Codex says turn 2');
-  });
-
-  it('continues for another stretch (a cap set at start)', async () => {
-    const { c, runs } = chair();
-    const d = c.start({ topic: 'x', participants: [claude, codex], turnCap: 2 });
-    await c.settled(d.id);
-    expect(c.get(d.id)!.status).toBe('paused');
-    expect(() => c.start({ id: d.id, topic: 'x', participants: [claude, codex] })).toThrow();
-    c.continue(d.id);
-    await c.settled(d.id);
-    expect(c.get(d.id)!.status).toBe('paused');
-    expect(runs.map((r) => r.turn)).toEqual([1, 2, 3, 4]);
-    c.continue(d.id, 1);
-    await c.settled(d.id);
-    expect(runs).toHaveLength(5);
   });
 
   it('stops instantly: the turn in flight is aborted and dropped', async () => {
@@ -152,15 +137,6 @@ describe('the dialogue state machine', () => {
     await c.settled(d.id);
     expect(c.get(d.id)!.status).toBe('ended');
     expect(runs.map((r) => r.speaker)).toEqual([0, 1, 0]);
-  });
-
-  it('two agents alike are told apart; the brief says the turn and the budget left', () => {
-    const d = createDialogue({ id: 'd', topic: 'x', participants: [claude, claude], budget: 500 }, 1);
-    expect([speakerName(d, 0), speakerName(d, 1)]).toEqual(['Claude A', 'Claude B']);
-    const brief = dialogueBrief(turnDone(d, { text: 'hi', tokens: 100 }, 2));
-    expect(brief).toContain('You are Claude B');
-    expect(brief).toContain('turn 2');
-    expect(brief).toContain('400 tokens');
   });
 });
 

@@ -45,6 +45,8 @@ export interface WorkPorts {
   readonly address?: string;
   readonly names: (user: string) => Promise<string>;
   readonly channelName: (channel: string) => Promise<string>;
+  /** What Slack refused, for the log. */
+  readonly log?: (line: string) => void;
   /** The bot's claim of this mention, already in the thread (a move to here): taken over, not posted again. */
   readonly claimed?: { readonly channel: string; readonly ts: string };
   /** The ask without its place words ("on build-box", where.ts). */
@@ -154,11 +156,12 @@ export async function startHere(p: WorkPorts, m: MentionRef, v: Verified): Promi
   const line = askLine(ask);
   const who = esc(p.me.name);
   const on = esc(p.computer);
-  const reply = (text: string): Promise<unknown> => p.web.post(m.channel, text, { thread }).catch(() => undefined);
+  const refused = (e: unknown): undefined => void p.log?.(`reply: ${String(e)}`);
+  const reply = (text: string): Promise<unknown> => p.web.post(m.channel, text, { thread }).catch(refused);
   // The bot claims the mention in the thread before anything starts: another computer, a retry or the mailbox sees it and starts nothing.
   // A move to here takes over the claim the click left (claimOf, move.ts).
   const starting = { event_type: STARTED, event_payload: { ts: m.ts } };
-  const claim = p.claimed ? await p.web.update(p.claimed.channel, p.claimed.ts, `Starting for ${who} on ${on}…`, { metadata: starting }).then(() => p.claimed).catch(() => undefined) : await p.web.post(m.channel, `Starting for ${who} on ${on}…`, { thread, metadata: starting }).catch(() => undefined);
+  const claim = p.claimed ? await p.web.update(p.claimed.channel, p.claimed.ts, `Starting for ${who} on ${on}…`, { metadata: starting }).then(() => p.claimed).catch(refused) : await p.web.post(m.channel, `Starting for ${who} on ${on}…`, { thread, metadata: starting }).catch(refused);
   // `home`: this computer now has the thread's chat (`chat`), and the reply says so for the next mention (threadHome), with its buttons.
   const say = (text: string, home?: string): Promise<unknown> => {
     const metadata = { event_type: STARTED, event_payload: { ts: m.ts, ...(home && p.address ? { on: p.address } : {}) } };

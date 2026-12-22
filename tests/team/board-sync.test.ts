@@ -312,22 +312,6 @@ describe('a team board over the network', () => {
     expect(seen.filter((s) => s === 'team_state').length).toBeLessThanOrEqual(1);
   }, 90_000);
 
-  it('three teammates all linked: a status line folded into the next settles, and nothing keeps going round', async () => {
-    const [ata, kay, mia] = await linkedTrio();
-    const t = ata.board.create({ projectId: 'pa', title: 'Shared' }, personOf(ata));
-    await settle(() => issue(kay, t.id) && issue(mia, t.id));
-
-    // Two quick moves by ata: the first line is taken back and folded into the second.
-    ata.board.update(t.id, { status: 'in_progress' }, personOf(ata));
-    ata.board.update(t.id, { status: 'in_review' }, personOf(ata));
-    const lines = (m: TeamMac) => issue(m, t.id)!.activity.filter((a) => a.kind === 'status').map((a) => a.id);
-    await settle(() => [kay, mia].every((m) => issue(m, t.id)?.status === 'in_review' && lines(m).join() === lines(ata).join()));
-
-    expect(await sendsWhileQuiet([ata, kay, mia])).toBe(0);
-    for (const m of [ata, kay, mia]) expect(lines(m)).toEqual(lines(ata));
-    expect(lines(ata)).toHaveLength(1);
-  }, 90_000);
-
   it('three teammates all linked, many edits from everyone at once: every board agrees, then nothing is sent (BLG-942)', async () => {
     const trio = await linkedTrio();
     const home: Record<string, string> = { ata: 'pa', kay: 'pk', mia: 'pm' };

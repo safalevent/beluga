@@ -2,11 +2,13 @@ import { useState } from 'react';
 import type { FactoryView } from '@beluga/shared/factory.js';
 import { Button, IconButton } from '../../components/ui.js';
 import { Sheet } from '../../dialogs/native/parts.js';
+import { AtHome } from '../../lib/beluga.js';
 import { FactoryModelServers } from '../item/FactoryModels.js';
 import { LIMIT_PRESETS, autoLimits, presetOf } from './page-model.js';
 import { MailboxSheet } from './mailbox.js';
 import { FactoryAccounts } from './accounts.js';
 import { runnerLine } from './own-sign-out.js';
+import { RepairSheet } from './repair-sheet.js';
 import { SetupSheet } from './setup.js';
 import { UpdateSheet } from './update-sheet.js';
 import { UpkeepSheet } from './upkeep.js';
@@ -20,7 +22,7 @@ import p from './page.module.css';
  * Models; for everyone, Accounts (yours there and the factory's own).
  */
 
-export type FactorySheet = 'rename' | 'limits' | 'runners' | 'signIns' | 'upkeep' | 'setup' | 'mailbox' | 'update';
+export type FactorySheet = 'rename' | 'limits' | 'runners' | 'signIns' | 'upkeep' | 'setup' | 'mailbox' | 'update' | 'repair';
 
 export function FactorySheets({ factory, sheet, close }: { readonly factory: FactoryView; readonly sheet: FactorySheet; readonly close: () => void }) {
   switch (sheet) {
@@ -34,6 +36,13 @@ export function FactorySheets({ factory, sheet, close }: { readonly factory: Fac
       return <UpkeepSheet factory={factory} close={close} />;
     case 'update':
       return <UpdateSheet factory={factory} close={close} />;
+    case 'repair':
+      // Its terminal runs on this computer, whatever computer's page is open behind Settings.
+      return (
+        <AtHome>
+          <RepairSheet factory={factory} close={close} />
+        </AtHome>
+      );
     case 'setup':
       return <SetupSheet factory={factory} close={close} />;
     case 'mailbox':

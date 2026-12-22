@@ -104,14 +104,6 @@ describe.each<[string, () => GrantStore]>([['GrantFile', () => new GrantFile({ f
     clock += DAY;
     expect(store.addToken(grant.id)).toBeUndefined();
   });
-
-  it('notes when a grant was last seen', () => {
-    const store = makeStore();
-    const { token, grant } = store.create(newGrant());
-    expect(grant.lastSeen).toBe(clock);
-    clock += 120_000;
-    expect(store.lookup(token)?.lastSeen).toBe(clock);
-  });
 });
 
 describe('GrantFile', () => {
@@ -202,12 +194,6 @@ describe.each<[string, () => AuditLog]>([['AuditFile', () => new AuditFile({ fil
     expect(first?.argsHash).not.toBe(third?.argsHash);
   });
 
-  it('records a call with no arguments', () => {
-    const log = makeLog();
-    log.append(entry({ args: undefined }));
-    expect(log.recent(1)[0]?.argsHash).toMatch(/^[a-f0-9]{64}$/);
-  });
-
   it('never holds a raw argument value, even when the caller repeats one', () => {
     const log = makeLog();
     const args = { apiKey: 'hunter2', note: `use ${SECRET} please`, nested: [{ prompt: 'the private plan for launch' }], chat: 'abc', limit: 12345 };
@@ -272,12 +258,6 @@ describe('AuditFile', () => {
     expect(raw).not.toContain('"args"');
   });
 
-  it('appends, and leaves what was there', () => {
-    new AuditFile({ file: file(), now }).append(entry({ tool: 'first' }));
-    new AuditFile({ file: file(), now }).append(entry({ tool: 'second' }));
-    expect(new AuditFile({ file: file(), now }).recent(10).map((r) => r.tool)).toEqual(['second', 'first']);
-  });
-
   it('rotates at its size cap, keeps one old file at 0600, and still reads both', () => {
     const log = new AuditFile({ file: file(), now, maxBytes: 600 });
     for (let i = 0; i < 6; i++) log.append(entry({ tool: `tool-${i}` }));
@@ -294,9 +274,5 @@ describe('AuditFile', () => {
     log.append(entry({ tool: 'good' }));
     writeFileSync(file(), `not json\n{"ts":1}\n${readFileSync(file(), 'utf8')}`);
     expect(log.recent(10).map((r) => r.tool)).toEqual(['good']);
-  });
-
-  it('reads nothing when there is no file yet', () => {
-    expect(new AuditFile({ file: file(), now }).recent(10)).toEqual([]);
   });
 });

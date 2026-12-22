@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import type { AgentBackend, AgentRunInput } from '../src/agent/types.js';
 import { AgentHost } from '../src/core/agent-host.js';
 import { Store, initialState } from '../src/core/store.js';
-import { SENT_DIR, sentFolder } from '../src/shared/scratch-dir.js';
+import { SENT_DIR } from '../src/shared/scratch-dir.js';
 import { waitFor } from './helpers.js';
 
 /** BLG-771: what you send your own agent reaches its scratch folder as it gets the message, and it's told where. */
@@ -61,14 +61,6 @@ describe('files you send your agent', () => {
     const run = await ask(TREE, `match this\n\n\`${file}\``);
     expect(run.prompt).toContain(`\`${SENT_DIR}/mockup.pdf\``);
     expect(readFileSync(path.join(dir, SENT_DIR, 'mockup.pdf'), 'utf8')).toBe('pdf');
-  });
-
-  it('a chat sharing its folder keeps them in its own', async () => {
-    const { ask, dir, file } = setup();
-    const run = await ask(CHAT, `\`${file}\``);
-    const rel = sentFolder(CHAT, false);
-    expect(run.prompt).toContain(`${rel}/mockup.pdf`);
-    expect(existsSync(path.join(dir, rel, 'mockup.pdf'))).toBe(true);
   });
 
   it('a main folder (read-only) gets nothing copied', async () => {

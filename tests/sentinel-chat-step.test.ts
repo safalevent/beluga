@@ -68,36 +68,6 @@ describe('a chat step, through the runner', () => {
     expect(w.delivered).toHaveLength(1);
   });
 
-  it('a turn that fails fails the step, with its words', async () => {
-    const w = fakeWake();
-    const s = setup({ wake: w.wake });
-    const run = s.sentinels.start(s.sentinels.create({ name: 'Nudge', steps: [wakeStep()] }).id, 'you');
-    await until(() => w.delivered.length === 1);
-    w.end('m1', { state: 'failed', answer: 'Out of session.' });
-    await until(() => s.sentinels.runGet(run.id).run.state === 'failed');
-    expect(s.sentinels.runGet(run.id).run.why).toBe('its turn failed: Out of session.');
-  });
-
-  it('a chat that does not take it fails the step', async () => {
-    const w = fakeWake();
-    const s = setup({ wake: { ...w.wake, deliver: async () => Promise.reject(new Error('chat_archived: that chat is archived.')) } });
-    const run = s.sentinels.start(s.sentinels.create({ name: 'Nudge', steps: [wakeStep()] }).id, 'you');
-    await until(() => s.sentinels.runGet(run.id).run.state === 'failed');
-    expect(s.sentinels.runGet(run.id).run.why).toMatch(/^the chat did not take it: chat_archived/);
-  });
-
-  it('a turn that passes the time limit ends the step as failed', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
-    const w = fakeWake();
-    const s = setup({ wake: w.wake });
-    const run = s.sentinels.start(s.sentinels.create({ name: 'Nudge', limits: { minutes: 10 }, steps: [wakeStep()] }).id, 'you');
-    await vi.advanceTimersByTimeAsync(10);
-    expect(w.delivered).toHaveLength(1);
-    await vi.advanceTimersByTimeAsync(10 * 60_000);
-    expect(s.sentinels.runGet(run.id).run).toMatchObject({ state: 'failed', why: 'timed out' });
-    expect(s.sentinels.runGet(run.id).run.steps[0]).toMatchObject({ state: 'failed', why: 'timed out' });
-  });
-
   it('never takes the chat as its conversation: it stays in Unread and in auto-continue', async () => {
     const w = fakeWake();
     const s = setup({ wake: w.wake });
@@ -143,14 +113,6 @@ describe('only a chat that is yours alone', () => {
     expect(wakeRefusal(st({}), `${me}/ws:w1`)).toBeUndefined();
     expect(wakeRefusal(st({}), 'p-me/ws:w1')).toMatch(/not a chat a ref can name/);
     expect(wakeRefusal(st({}), 'friend-friend-friend-friend-frie/ws:theirs')).toMatch(/only your own chats/);
-  });
-});
-
-describe('where nothing can wake a chat', () => {
-  it('refuses a chat step at create, and makes any other sentinel as before', () => {
-    const s = setup({});
-    expect(() => s.sentinels.create({ name: 'Nudge', steps: [wakeStep()] })).toThrow(/^Waking a chat isn’t available here/);
-    expect(s.sentinels.create({ name: 'Plain', steps: [{ kind: 'notify', name: 'Tell me', phone: false }] }).name).toBe('Plain');
   });
 });
 

@@ -1,6 +1,7 @@
 import type { SocketClient } from '@beluga/ipc/socket-client.js';
 import { POSTED_COPY_BYTES, remoteEditorUrl, revealThere, revealThereLabel } from '@beluga/machines/open.js';
-import { joinPath } from '@beluga/shared/os-path.js';
+import { formatBytes } from '@beluga/shared/format.js';
+import { baseName, isPathInside, joinPath } from '@beluga/shared/os-path.js';
 import type { SshAccess, SshStatus } from '@beluga/machines/ssh-access.js';
 import { useMachine } from './beluga.js';
 import { revealLabel } from './os-words.js';
@@ -67,16 +68,17 @@ export async function openThere(client: SocketClient, path: string, how: 'reveal
         return true;
       }
     }
-    // Offline, it can't say: a file's copy kept here still opens (or the copy says why not).
-    const info = await client.api.local.statFiles([path]).then(([i]) => i, () => undefined);
+    // Offline (or on an older factory) it can't say: a file's copy kept here still opens, or the copy says why not.
+    const info = SCRATCH_FOLDER.test(path) ? ({ kind: 'folder' } as const) : await client.api.local.statFiles([path]).then(([i]) => i, () => undefined);
     if (info?.kind === 'missing') {
       say(on.home, `Can’t find ${path} on ${on.name}`, 'warn');
       return true;
     }
     if (!info || revealThere(info.kind) === 'download') {
-      const copy = await copyOn(on, path);
-      const { revealInFinder, openWithDefaultApp } = await import('./files.js');
-      await (how === 'open' ? openWithDefaultApp(on.home, copy) : revealInFinder(on.home, copy));
+      await withCopy(on, path, how === 'open' ? 'Download and Open' : 'Download', async (copy) => {
+        const { revealInFinder, openWithDefaultApp } = await import('./files.js');
+        await (how === 'open' ? openWithDefaultApp(on.home, copy) : revealInFinder(on.home, copy));
+      });
       return true;
     }
     const { copyText } = await import('./copy.js');
@@ -88,10 +90,34 @@ export async function openThere(client: SocketClient, path: string, how: 'reveal
   return true;
 }
 
-/** A file of computer `on`, copied to this Mac (or the copy kept here) → where the copy is. */
-async function copyOn(on: There, path: string, maxBytes?: number): Promise<string> {
-  const copy = await on.home.call('machines.download.copy', on.id, path, ...(maxBytes ? [{ maxBytes }] : []));
-  return copy.path;
+/** An agent's scratch folder (or what you sent, in it): known for a folder without asking the computer. */
+const SCRATCH_FOLDER = /[\\/]\.beluga[\\/]scratch(?:[\\/]sent)?[\\/]?$/;
+
+/**
+ * Do `use` with a copy here of a file on computer `on`: at once when it's kept, else it comes first,
+ * its progress and Cancel with the file transfers. A big one asks before it comes, with its size.
+ * Says why when it can't; a cancelled one says nothing more.
+ */
+async function withCopy(on: There, path: string, confirm: string, use: (copy: string) => Promise<void>): Promise<void> {
+  const come = async (maxBytes?: number): Promise<void> => {
+    let copy;
+    try {
+      copy = await on.home.call('machines.download.copy', on.id, path, { show: true, ...(maxBytes ? { maxBytes } : {}) });
+    } catch (err) {
+      if (errorText(err) !== 'Cancelled') say(on.home, errorText(err), 'error');
+      return;
+    }
+    if (copy.path !== undefined) return use(copy.path);
+    const { openSheet } = await import('./sheets.js');
+    openSheet({
+      kind: 'confirm',
+      title: `Download ${baseName(path)}?`,
+      message: `It’s ${formatBytes(copy.big)}, on ${on.name}. You can keep working while it downloads, and cancel it any time.`,
+      confirm,
+      run: () => void come().catch((err: unknown) => say(on.home, `Couldn’t open ${baseName(path)}: ${errorText(err)}`, 'error')),
+    });
+  };
+  await come(POSTED_COPY_BYTES);
 }
 
 /**
@@ -101,7 +127,7 @@ async function copyOn(on: There, path: string, maxBytes?: number): Promise<strin
  */
 export async function localCopy(client: SocketClient, path: string): Promise<string | undefined> {
   const on = await where(client);
-  return on ? copyOn(on, path) : undefined;
+  return on ? (await on.home.call('machines.download.copy', on.id, path, { show: true })).path : undefined;
 }
 
 /**
@@ -111,7 +137,7 @@ export async function localCopy(client: SocketClient, path: string): Promise<str
  */
 export function copyPosted(client: SocketClient, path: string): void {
   void where(client)
-    .then((on) => on && copyOn(on, path, POSTED_COPY_BYTES))
+    .then((on) => on && on.home.call('machines.download.copy', on.id, path, { maxBytes: POSTED_COPY_BYTES }))
     .catch(() => undefined);
 }
 
@@ -124,8 +150,10 @@ export async function copyPathThere(client: SocketClient, path: string): Promise
     return say(client, 'Copied the path', 'success');
   }
   try {
-    await copyText(await copyOn(on, path));
-    say(on.home, 'Copied the path of its copy on this computer', 'success');
+    await withCopy(on, path, 'Download and Copy Path', async (copy) => {
+      await copyText(copy);
+      say(on.home, 'Copied the path of its copy on this computer', 'success');
+    });
   } catch (err) {
     say(on.home, errorText(err), 'warn');
   }
@@ -136,6 +164,16 @@ const worktreeOf = (client: SocketClient, wsId: string) =>
     .getState()
     .projects.flatMap((p) => p.workspaces)
     .find((w) => w.id === wsId);
+
+/** The scratch folder of the chat on screen, on another computer: shown in its Scratch tab here. → false when that isn't what `path` is. */
+export async function showScratchThere(client: SocketClient, path: string): Promise<boolean> {
+  if (!SCRATCH_FOLDER.test(path) || !(await where(client))) return false;
+  const state = client.store.getState();
+  const ws = state.view.kind === 'workspace' ? worktreeOf(client, state.view.id) : undefined;
+  if (!ws || !isPathInside(path, ws.path)) return false;
+  const { showPanelTab } = await import('./panel.js');
+  return showPanelTab(state, 'scratch');
+}
 
 /** A worktree's folder in Finder: on a computer's page, its path copied. */
 export async function showWorktreeFolder(client: SocketClient, wsId: string): Promise<void> {

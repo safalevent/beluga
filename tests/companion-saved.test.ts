@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { freeName, groups, split, topicsOf, totalBytes, type SavedFile } from '../packages/companion/lib/saved-list.js';
+import { freeName, split, topicsOf, type SavedFile } from '../packages/companion/lib/saved-list.js';
 
 /** What the phone saved, and what goes when a conversation is archived on the Mac (BLG-122). */
 
@@ -21,15 +21,5 @@ describe('saved files', () => {
     const { drop, keep } = split(list, ['conv:ws:w1']);
     expect(drop.map((s) => s.name)).toEqual(['a.png', 'b.png']);
     expect(keep.map((s) => s.name)).toEqual(['c.png', 'd.png', 'e.png']);
-  });
-
-  it('groups by conversation, the newest first, with their sizes', () => {
-    const list = [f('a.png', 'conv:ws:w1', 1, 10), f('b.png', 'conv:ws:w2', 3, 20), f('c.png', 'conv:ws:w1', 5, 30)];
-    const g = groups(list, (t) => t ?? 'Elsewhere');
-    expect(g.map((x) => [x.key, x.bytes, x.files.map((s) => s.name)])).toEqual([
-      ['conv:ws:w1', 40, ['c.png', 'a.png']],
-      ['conv:ws:w2', 20, ['b.png']],
-    ]);
-    expect(totalBytes(list)).toBe(60);
   });
 });

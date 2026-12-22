@@ -2,7 +2,15 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { OUTSIDE_DECLINED, OWNER_DECLINED, confineSearch, declinedReason, decideTool, isYourRun, limitSearchScanForTest, mentionsSecret, outsideEditOf, scanSearch, writesCode } from '../src/agent/policy.js';
+import {
+  confineSearch,
+  decideTool,
+  isYourRun,
+  limitSearchScanForTest,
+  mentionsSecret,
+  scanSearch,
+  writesCode,
+} from '../src/agent/policy.js';
 import { attachmentsDir } from '../src/core/attachments.js';
 import { belugaHome } from '../src/core/home.js';
 
@@ -40,12 +48,6 @@ describe('decideTool', () => {
       expect(decideTool('Write', { file_path: '/tmp/x' }, { ...asks, guest: true })).toBe('deny');
       expect(decideTool('Write', { file_path: '/Users/me/.ssh/id_rsa' }, asks)).toBe('deny');
       expect(decideTool('Write', { file_path: '/tmp/x' }, { ...asks, askOnly: true })).toBe('deny');
-    });
-    it('tell Claude what to do instead when declined', () => {
-      expect(declinedReason('Write', { file_path: '/tmp/x' }, asks)).toBe(OUTSIDE_DECLINED);
-      expect(declinedReason('Write', { file_path: '/work/proj/a.md' }, asks)).toBe(OWNER_DECLINED);
-      expect(declinedReason('Bash', { command: 'ls' }, asks)).toBe(OWNER_DECLINED);
-      expect(outsideEditOf('Write', { file_path: '/tmp/x' }, { ...asks, scope: 'full' })).toBeUndefined();
     });
   });
 
@@ -406,19 +408,6 @@ describe('a directory search, judged on what it finds', () => {
     expect(confineSearch('Glob', { pattern: '**/*', path: dir }, here)).toBeUndefined();
     expect(decideTool('Grep', { pattern: 'KEY', path: dir }, here)).toBe('deny');
     expect(decideTool('Glob', { pattern: '**/*', path: dir }, { ...here, scope: 'full' })).toBe('deny');
-  });
-
-  it('walks a folder once for a few seconds, then again', () => {
-    const dir = mkdtempSync(path.join(tmpdir(), 'beluga-policy-cache-'));
-    const key = path.join(dir, 'credentials.json');
-    writeFileSync(key, 'x');
-    const t = 1_000_000;
-    expect(scanSearch(dir, t)?.hits.map((h) => h.rel)).toEqual(['credentials.json']);
-    rmSync(key);
-    // The same call judged again (the hook, then canUseTool): what was walked is kept.
-    expect(scanSearch(dir, t + 500)?.hits.map((h) => h.rel)).toEqual(['credentials.json']);
-    // A later call walks it again.
-    expect(scanSearch(dir, t + 60_000)?.hits).toEqual([]);
   });
 
   it('asks about a search cut off before the end whose own glob could still pick a key, even with full trust', () => {

@@ -18,7 +18,7 @@ import { DesktopGroup } from '../page/desktop.js';
 import { InviteSheet } from '../page/InviteSheet.js';
 import { FactoryAccounts } from '../page/accounts.js';
 import { runnerLine } from '../page/own-sign-out.js';
-import { howLong } from '../page/page-model.js';
+import { longAgo } from '../page/page-model.js';
 import { SlackRow } from '../page/slack.js';
 import { FactorySaidLine } from '../page/said.js';
 import { useFactoryCall, useYouIn } from '../page/use-factory-call.js';
@@ -98,6 +98,13 @@ function Pane({ factory }: { readonly factory: FactoryView }) {
             <IconButton icon="more" label={`More for ${factory.name}`} />
           </ActionsDropdown>
         </div>
+        {admin && !factory.online ? (
+          <Row label={`${factory.name} Isn’t Answering`} detail="If it stays offline while the computer is on, start Beluga there again.">
+            <Button icon="terminal" onClick={() => setSheet('repair')}>
+              Repair Over SSH…
+            </Button>
+          </Row>
+        ) : null}
         {lock ? <Row label="Device Lock" detail={factory.lock?.problem ? `${lock} ${factory.lock.problem}` : lock} /> : null}
       </Group>
 
@@ -232,7 +239,7 @@ function RequestRow({ factory, request }: { readonly factory: FactoryView; reado
   const now = useClock(true, 30_000);
   return (
     <div data-join-request={request.peerId}>
-      <Row label={request.name} detail={`Asked ${howLong(request.at, now)} ago`} name>
+      <Row label={request.name} detail={`Asked ${longAgo(request.at, now)}`} name>
         <Button size="small" onClick={() => void call('factory.requests.decline', [factory.id, request.peerId], `Declined ${request.name}.`)}>
           Decline
         </Button>

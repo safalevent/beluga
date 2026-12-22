@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { ThreadRecord } from '../../shared/threads.js';
+import type { ThreadRecord, ThreadWork } from '../../shared/threads.js';
 import { TERMINAL_DRIVING } from '../agent-host.js';
 import type { Action } from '../store.js';
 import { type ThreadNode, type ThreadResult, isReportable, threadBatchLine, threadBatchPrompt } from './model.js';
@@ -27,6 +27,8 @@ export interface ThreadDeliveryDeps {
   /** A wake of a parent that is a thread itself: its answer is owed up the chain, as any agent-started turn. */
   readonly owe: (parent: string, requestId: string) => void;
   readonly wake: (parent: string, prompt: string, line: string, requestId: string) => void;
+  /** Bring a worktree thread's work back to its parent (BLG-1614), and say where it went. Run before the wake, one thread at a time. */
+  readonly carry?: (node: ThreadNode) => Promise<ThreadWork | undefined>;
   readonly wakeMs?: number;
 }
 
@@ -101,8 +103,23 @@ export class ThreadDelivery {
     for (const n of due) this.deps.setThread(n.id, { ...n.thread, outcome: { ...n.thread.outcome!, delivered: true } });
     const requestId = randomUUID();
     this.carrying.set(requestId, { parent, ids: due.map((n) => n.id) });
-    this.deps.owe(parent, requestId);
-    this.deps.wake(parent, threadBatchPrompt(results), threadBatchLine(results), requestId);
+    const send = (all: readonly ThreadResult[]): void => {
+      if (this.stopped) return;
+      this.deps.owe(parent, requestId);
+      this.deps.wake(parent, threadBatchPrompt(all), threadBatchLine(all), requestId);
+    };
+    if (!this.deps.carry) return send(results);
+    void this.carryAll(due, results).then(send);
+  }
+
+  /** Each thread's work goes back in turn (merges into one folder never overlap). A carry that fails says nothing: the result still goes. */
+  private async carryAll(due: readonly ThreadNode[], results: readonly ThreadResult[]): Promise<ThreadResult[]> {
+    const out: ThreadResult[] = [];
+    for (const [i, n] of due.entries()) {
+      const work = await this.deps.carry!(n).catch(() => undefined);
+      out.push(work ? { ...results[i]!, work } : results[i]!);
+    }
+    return out;
   }
 
   /** A terminal opened while the wake waited in the queue, so no run read the results: they wait again. */

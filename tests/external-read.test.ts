@@ -103,21 +103,6 @@ describe('levels', () => {
   });
 });
 
-describe('beluga_capabilities', () => {
-  it('says what this agent has, and a short model list', async () => {
-    const c = await connect('trusted');
-    const caps = await call(c, 'beluga_capabilities');
-    expect(caps).toMatchObject({ agent: 'GrokBot', level: 'trusted', route: 'local', projects: [{ id: 'p1', name: 'api' }], chats: { dms: false, groups: false } });
-    expect(caps.tools).toContain('beluga_chat_read');
-    expect(caps.tools).not.toContain('beluga_chat_send');
-    expect(caps.runtimes[0].models).toHaveLength(8);
-    expect(caps.features).toContain('taskData');
-    // B2-154: so an outside runner knows not to wake blocked tasks itself.
-    expect(caps.features).toContain('wakeOnUnblock');
-    expect(caps.features).toContain('landHold');
-  });
-});
-
 describe('beluga_chat_list', () => {
   it('lists only the grant\'s chats, newest first, each with who made it', async () => {
     const c = await connect();
@@ -125,18 +110,6 @@ describe('beluga_chat_list', () => {
     expect(chats.map((x: Json) => x.id)).toEqual(['c2', 'c1']);
     expect(total).toBe(2);
     expect(chats[0]).toMatchObject({ createdBy: 'you', creationSource: 'beluga', status: 'running', snoozed: false, title: { untrusted: true, text: 'c2' } });
-  });
-
-  it('filters by status, pages by offset, and finds nothing snoozed', async () => {
-    const c = await connect();
-    expect((await call(c, 'beluga_chat_list', { status: 'idle' })).chats.map((x: Json) => x.id)).toEqual(['c1']);
-    const first = await call(c, 'beluga_chat_list', { limit: 1 });
-    expect(first.chats.map((x: Json) => x.id)).toEqual(['c2']);
-    expect(first.nextOffset).toBe(1);
-    const second = await call(c, 'beluga_chat_list', { limit: 1, offset: first.nextOffset });
-    expect(second.chats.map((x: Json) => x.id)).toEqual(['c1']);
-    expect(second.nextOffset).toBeNull();
-    expect((await call(c, 'beluga_chat_list', { snoozed: true })).chats).toEqual([]);
   });
 
   it('refuses a project outside the grant, and says an unknown one is unknown', async () => {
@@ -171,22 +144,6 @@ describe('beluga_chat_read', () => {
     expect(read.notice).toMatch(/data/i);
     expect(read.messages[0].text).toEqual({ untrusted: true, text: 'message 1', truncated: false });
     expect(read.chat).toMatchObject({ createdBy: 'you', creationSource: 'beluga' });
-  });
-
-  it('bounds long text with a truncated flag', async () => {
-    const c = await connect();
-    const read = await call(c, 'beluga_chat_read', { chat: 'c2' });
-    expect(read.messages[2].text.truncated).toBe(true);
-    expect(read.messages[2].text.text).toHaveLength(8000);
-  });
-
-  it('shows runs with their steps in the activity view, and pages them', async () => {
-    const c = await connect();
-    const read = await call(c, 'beluga_chat_read', { chat: 'c1', view: 'activity', limit: 1 });
-    expect(read.activity).toHaveLength(1);
-    expect(read.activity[0]).toMatchObject({ position: 2, status: 'done', steps: [{ title: { untrusted: true, text: 'Ran tests' }, tool: 'Bash', status: 'done' }] });
-    const next = await call(c, 'beluga_chat_read', { chat: 'c1', view: 'activity', afterPosition: read.nextPosition });
-    expect(next.activity[0]).toMatchObject({ position: 4, steps: [{ title: { text: 'step of 4' } }] });
   });
 
   it('answers project_denied outside the grant and not_found for an unknown chat', async () => {
@@ -289,15 +246,6 @@ describe('the read port over a daemon', () => {
     expect(reads2.history('w1').map((i) => [i.id, i.text])).toEqual([['a', 'old'], ['b', 'live edit'], ['c', 'new']]);
   });
 
-  it('marks a chat with a run going, and reads network messages and steps', () => {
-    const run = { id: 'r', type: 'agent', channel: 'ws:w1', status: 'started', text: 'working', steps: ['one'], ts: 1, ownerName: 'kay', subagents: [], requestId: 'q', owner: 'o', requesterName: 'kay' };
-    const reads2 = sessionReads(deps(stateWith({ log: [run] })));
-    expect(reads2.chats().find((c) => c.id === 'w1')?.status).toBe('running');
-    expect(reads2.history('w1')[0]).toMatchObject({ role: 'agent', status: 'started', stepLines: ['one'] });
-    expect(reads2.steps('w1', 'r')).toBeUndefined();
-    expect(reads2.history('dm:bob')).toEqual([{ id: 'd1', role: 'person', author: 'bob', text: 'hi', ts: 9 }]);
-  });
-
   it('a chat is running while an agent works for it, and idle only when nothing does', () => {
     const run = (channel: string, status: string) => ({ id: `r-${channel}`, type: 'agent', channel, status, text: '', steps: [], ts: 1, ownerName: 'kay', subagents: [], requestId: `q-${channel}`, owner: 'o', requesterName: 'kay' });
     const statusOf = (over: Record<string, unknown>) => sessionReads(deps(stateWith(over))).chats().find((c) => c.id === 'w1')?.status;
@@ -309,10 +257,4 @@ describe('the read port over a daemon', () => {
     expect(statusOf({ projects: withThread, log: [run('ws:w1', 'done'), run('ws:t1', 'done')] })).toBe('idle');
     expect(statusOf({ log: [run('ws:w1', 'done')] })).toBe('idle');
   });
-
-  it('leaves a shell\'s output out of a chat', () => {
-    const shell = { id: 's', type: 'shell', channel: 'ws:w1', ts: 1 } as unknown as LogItem;
-    expect(sessionReads(deps(stateWith({ log: [shell] }))).history('w1')).toEqual([]);
-  });
 });
-

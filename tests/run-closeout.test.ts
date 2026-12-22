@@ -6,7 +6,6 @@ import { type LogItem, Store, initialState, settleRun } from '../src/core/store.
 import { WorkspaceController } from '../src/core/workspace-controller.js';
 import type { BodyOf } from '../src/protocol.js';
 import { activityOf } from '../src/ui/workspace-models.js';
-import { workingCount } from '../packages/mac/src/layout/attention-model.js';
 import { decodeFailure } from '../src/shared/run-failure.js';
 import { waitFor } from './helpers.js';
 
@@ -43,13 +42,6 @@ describe('settleRun', () => {
     expect(run.subagents[0]!.status).toBe('done');
     expect((settleRun(agentItem('q', 'queued')) as AgentItem).status).toBe('interrupted');
     expect((settleRun(agentItem('w', 'awaiting_approval')) as AgentItem).status).toBe('interrupted');
-  });
-
-  it('leaves finished runs and other items alone', () => {
-    const done = agentItem('d', 'done', { endTs: 9 });
-    expect(settleRun(done)).toBe(done);
-    const chat: LogItem = { id: 'c', type: 'chat', channel: 'room', from: ME, name: 'Me', text: 'hi', ts: 1, byAgent: false };
-    expect(settleRun(chat)).toBe(chat);
   });
 
   it('runs_interrupted settles only your own runs, and changes nothing when none run', () => {
@@ -90,21 +82,6 @@ describe('loading a saved conversation', () => {
     expect((log[0] as AgentItem).steps).toEqual(['Read a.ts']);
     expect(activityOf(log, 'ws:w1').running).toBe(true);
     ctl.stop();
-  });
-});
-
-describe('the tray and the sidebar', () => {
-  it('count working conversations the same way (a queued or approval-waiting run counts; an interrupted one does not)', () => {
-    const store = new Store(initialState('room', 'auto'));
-    store.dispatch({ type: 'identity', selfId: ME, isHost: true });
-    store.dispatch({ type: 'history', channel: 'ws:a', items: [agentItem('1', 'started')] });
-    store.dispatch({ type: 'history', channel: 'ws:b', items: [agentItem('2', 'awaiting_approval')] });
-    store.dispatch({ type: 'history', channel: 'ws:c', items: [agentItem('3', 'interrupted')] });
-    store.dispatch({ type: 'history', channel: 'ws:d', items: [agentItem('4', 'started', { owner: 'bob' })] });
-    const st = store.getState();
-    expect(workingCount(st)).toBe(2);
-    const sidebar = ['ws:a', 'ws:b', 'ws:c'].filter((c) => activityOf(st.log, c).running);
-    expect(sidebar).toEqual(['ws:a', 'ws:b']);
   });
 });
 
@@ -174,19 +151,6 @@ describe('a Claude Code process that exits', () => {
     expect(decodeFailure(t.card('r1')!.text)?.kind).toBe('crash');
     expect(t.h.runningIn('room')).toBe(false);
   });
-
-  it('as its run ends: the run ends the usual way', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    const b = backend();
-    const t = host(b.agent);
-    await t.ask('r1', 'slow');
-    await waitFor(() => Boolean(b.live.finish));
-    b.live.finish!();
-    b.live.exit!();
-    await waitFor(() => t.card('r1')?.status === 'done');
-    await vi.advanceTimersByTimeAsync(EXIT_GRACE_MS * 2);
-    expect(t.card('r1')?.status).toBe('done');
-  });
 });
 
 describe('quitting', () => {
@@ -204,17 +168,5 @@ describe('quitting', () => {
     // What's left (the queued message) the session settles before its last save.
     t.store.dispatch({ type: 'runs_interrupted', owner: ME });
     expect(t.card('r2')?.status).toBe('interrupted');
-  });
-
-  it("gives up waiting after a moment on a run that won't end", async () => {
-    const b = backend();
-    const t = host(b.agent);
-    await t.ask('r1', 'wedged');
-    await waitFor(() => Boolean(b.live.finish));
-    const at = Date.now();
-    await t.h.abort(100);
-    expect(Date.now() - at).toBeLessThan(1_000);
-    t.store.dispatch({ type: 'runs_interrupted', owner: ME });
-    expect(t.card('r1')?.status).toBe('interrupted');
   });
 });

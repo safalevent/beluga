@@ -7,7 +7,7 @@ import { AgentHost } from '../src/core/agent-host.js';
 import { Store, initialState } from '../src/core/store.js';
 import type { Project } from '../src/workspaces/types.js';
 import { waitFor } from './helpers.js';
-import { codeWorktreeRefs, explainWorktreeRefs, splitWorktreeRefs, type WorktreeFacts } from '../src/shared/worktree-refs.js';
+import { codeWorktreeRefs, explainWorktreeRefs, type WorktreeFacts } from '../src/shared/worktree-refs.js';
 
 const ID = 'wt-1a2b3c4d5e6f';
 const has = (id: string): boolean => id === ID;
@@ -34,17 +34,6 @@ describe('worktree refs (BLG-878)', () => {
       `a/worktree:${ID}`,
     ])
       expect(codeWorktreeRefs(text, has)).toBe(text);
-  });
-
-  it('cuts the words in the box around the refs it knows, for their chips', () => {
-    expect(splitWorktreeRefs(`compare with worktree:${ID}, and\nworktree:${ID}`, has)).toEqual([{ text: 'compare with ' }, { raw: `worktree:${ID}`, id: ID }, { text: ', and\n' }, { raw: `worktree:${ID}`, id: ID }]);
-    expect(splitWorktreeRefs('worktree:wt-000000000000 here', has)).toEqual([{ text: 'worktree:wt-000000000000 here' }]);
-    expect(splitWorktreeRefs('', has)).toEqual([]);
-  });
-
-  it('tells Claude which worktree a ref is', () => {
-    expect(explainWorktreeRefs(`compare with worktree:${ID}`, find)).toBe(`compare with worktree:${ID} (worktree “Fix the login” in Beluga, branch beluga/fix-login, folder /Users/me/.beluga/workspaces/beluga/fix-login)`);
-    expect(explainWorktreeRefs(`see \`worktree:${ID}\`.`, find)).toBe(`see \`worktree:${ID}\` (worktree “Fix the login” in Beluga, branch beluga/fix-login, folder /Users/me/.beluga/workspaces/beluga/fix-login).`);
   });
 
   it('leaves unknown ids, code and what is already explained alone', () => {

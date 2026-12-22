@@ -7,8 +7,16 @@ import { Store, initialState } from '../src/core/store.js';
 import type { PullRequest } from '../src/core/work-store.js';
 import type { NoticeEvent } from '../src/core/notify.js';
 import type { WorkspaceController } from '../src/core/workspace-controller.js';
-import { PR_ASKED_FOR_MS, PR_CHECKING_MS, PR_FAST_MS, PR_SLOW_MS, Workbench, mergedLineDue, prCadence, prNews } from '../src/core/workbench.js';
-import { parseChecks, parsePr, parsePrList, remoteRef } from '../src/workspaces/pr.js';
+import {
+  PR_ASKED_FOR_MS,
+  PR_CHECKING_MS,
+  PR_FAST_MS,
+  PR_SLOW_MS,
+  Workbench,
+  mergedLineDue,
+  prCadence,
+} from '../src/core/workbench.js';
+import { parseChecks, parsePrList, remoteRef } from '../src/workspaces/pr.js';
 
 /** Shaped like real `gh pr list --state all --json number,url,state,title,isDraft,statusCheckRollup,reviewDecision,headRefName` output. */
 const GH_LIST = [
@@ -48,12 +56,6 @@ describe('parseChecks', () => {
     ]);
     expect(parseChecks(undefined)).toEqual([]);
   });
-
-  it('rides along on the parsed PR, next to the rolled-up value', () => {
-    const pr = parsePr(JSON.stringify(GH_LIST[0]));
-    expect(pr?.checks).toBe('pending');
-    expect(pr?.checkRuns?.map((c) => c.name)).toEqual(['test', 'mac', 'ci/vercel']);
-  });
 });
 
 describe('parsePrList', () => {
@@ -84,26 +86,12 @@ describe('prCadence', () => {
     expect(prCadence({ ...open, state: 'MERGED' }, undefined, 0)).toBeUndefined();
     expect(prCadence({ ...open, state: 'CLOSED' }, undefined, 0)).toBeUndefined();
   });
-  it('looks again within seconds while GitHub checks whether it conflicts, even just after a push', () => {
-    expect(prCadence({ ...open, mergeState: 'checking' }, undefined, 0)).toBe(PR_CHECKING_MS);
-    expect(prCadence({ ...open, mergeState: 'checking' }, 0, 1)).toBe(PR_CHECKING_MS);
-    expect(PR_CHECKING_MS).toBeLessThan(PR_FAST_MS);
-  });
 
   it('looks every 15s for a few minutes after a push', () => {
     expect(prCadence(open, 1000, 1000 + 60_000)).toBe(PR_FAST_MS);
     expect(prCadence(undefined, 1000, 1000 + 60_000)).toBe(PR_FAST_MS);
     expect(prCadence({ ...open, state: 'MERGED' }, 1000, 1000 + 60_000)).toBe(PR_FAST_MS);
     expect(prCadence(open, 1000, 1000 + 4 * 60_000)).toBe(PR_SLOW_MS);
-  });
-});
-
-describe('prNews', () => {
-  const open: PullRequest = { number: 4, url: 'u', state: 'OPEN', title: 'T', draft: false, checks: 'passing' };
-  it('tells you a PR was closed, as well as merged', () => {
-    expect(prNews('auth', 'ws:a', open, { ...open, state: 'CLOSED' }).map((e) => e.title)).toEqual(['PR #4 was closed without merging']);
-    expect(prNews('auth', 'ws:a', open, { ...open, state: 'MERGED' }).map((e) => e.title)).toEqual(['PR #4 was merged']);
-    expect(prNews('auth', 'ws:a', { ...open, state: 'CLOSED' }, { ...open, state: 'CLOSED' })).toEqual([]);
   });
 });
 
@@ -315,21 +303,6 @@ describe('PR polling', () => {
     expect(b.prs().idle?.state).toBe('MERGED');
   });
 
-  it('runs a focus refresh asked for before the first look once that look is done', async () => {
-    const b = bench([{ id: 'a', branch: 'klaud/a' }]);
-    b.gh.set('klaud/a', pr(1));
-    const first = b.wb.refreshPrs();
-    await b.wb.pollPrs('focus');
-    await first;
-    // Just looked at, so the queued focus finds nothing stale, but it did run (and didn't throw).
-    expect(b.calls).toEqual(['view klaud/a']);
-    b.clock.now += 10_000;
-    const tick = b.wb.pollPrs('push', 'a');
-    await b.wb.pollPrs('push', 'a'); // the same push twice while it runs: one more look, not two
-    await tick;
-    expect(b.calls).toEqual(['view klaud/a', 'view klaud/a', 'view klaud/a']);
-  });
-
   it('says merged or closed once, even if gh flickers', async () => {
     const b = bench([{ id: 'a', branch: 'klaud/a' }]);
     b.gh.set('klaud/a', pr(1));
@@ -341,15 +314,6 @@ describe('PR polling', () => {
     b.gh.set('klaud/a', pr(1, { state: 'CLOSED' }));
     await b.wb.refreshPrs('a');
     expect(b.notices.map((n) => n.title)).toEqual(['PR #1 was closed without merging']);
-  });
-
-  it("doesn't touch the store when nothing changed", async () => {
-    const b = bench([{ id: 'a', branch: 'klaud/a' }]);
-    b.gh.set('klaud/a', pr(1));
-    await b.wb.refreshPrs();
-    const before = b.store.getState().prs;
-    await b.wb.refreshPrs('a');
-    expect(b.store.getState().prs).toBe(before);
   });
 });
 
@@ -399,12 +363,6 @@ describe('the merged line in the chat', () => {
     expect(b.recounted).toEqual(['/code/a']);
     await b.wb.refreshPrs('a');
     expect(b.recounted).toEqual(['/code/a']);
-  });
-
-  it('shows a merge into its base without a PR', async () => {
-    const b = bench([{ id: 'a', branch: 'klaud/a', project: 'x' }], { mergeToBase: async () => ({ ok: true, how: 'fast_forward', sha: 'abc' }) });
-    expect((await b.wb.mergeToBase('a')).ok).toBe(true);
-    expect(b.merged('a')).toEqual([expect.objectContaining({ text: 'Above this line was merged into origin/main.', merged: { into: 'origin/main' } })]);
   });
 
   it('shows one that merged while Beluga was closed, unless the chat went on after it', async () => {

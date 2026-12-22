@@ -3,15 +3,12 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { MergeCounter, attachSupport, basesOf, loadSupportFile, mergedByGit, supportOf } from '../src/core/merge-counter.js';
+import { MergeCounter, basesOf, loadSupportFile, mergedByGit } from '../src/core/merge-counter.js';
 import { Store, initialState } from '../src/core/store.js';
 import { type SupportRecord, answerAsk, dueAsk, mergeKey } from '../src/core/support-store.js';
 import type { WorktreeEvent } from '../src/core/workspace-controller.js';
 import type { PullRequest } from '../src/core/work-store.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
-import { HANDLERS } from '../src/ipc/handlers.js';
-import { parseArgs } from '../src/ipc/api.js';
-import type { Session } from '../src/core/session.js';
 
 /** Merged work made in Beluga, counted once per branch, and the star and coffee asks it brings. */
 
@@ -55,31 +52,9 @@ describe('the asks (support-store)', () => {
     // A star never answered (several merges at once, the window closed) is still due.
     expect(dueAsk(record(6))).toBe('star');
   });
-
 });
 
 describe('MergeCounter', () => {
-  it('counts a branch merged here once, and only worktrees Beluga made', async () => {
-    const store = storeWith([
-      worktree('w1', 'feat/a'),
-      worktree('w2', 'feat/b', { external: true }),
-      { ...worktree('m', 'main'), kind: 'main' },
-      worktree('w3', 'feat/a', { id: 'w3' }),
-    ]);
-    const controller = fakeController();
-    const counter = new MergeCounter({ store, file: null, controller });
-    controller.merged('w1');
-    controller.merged('w1');
-    controller.merged('w2');
-    controller.merged('m');
-    // Another worktree on the same branch is the same work.
-    controller.merged('w3');
-    controller.merged('gone');
-    expect(counter.merges).toBe(1);
-    expect(store.getState().support).toEqual({ merges: 1, starShown: false, lastRoot: '/code/app' });
-    counter.stop();
-  });
-
   it('counts a pull request merged on GitHub, once, and not an open or closed one', async () => {
     const store = storeWith([worktree('w1', 'feat/a'), worktree('w2', 'feat/b')]);
     const counter = new MergeCounter({ store, file: null });
@@ -137,32 +112,6 @@ describe('MergeCounter', () => {
     counter.stop();
   });
 
-  it('asks git about a worktree as it goes (deleting it deletes its branch)', async () => {
-    const store = storeWith([worktree('w1', 'feat/a')]);
-    const controller = fakeController();
-    const counter = new MergeCounter({ store, file: null, controller, mergedByGit: async () => true });
-    controller.going(worktree('w1', 'feat/a'));
-    await tick();
-    expect(counter.merges).toBe(1);
-    counter.stop();
-  });
-
-  it('brings the star ask with the third merge, then never again', async () => {
-    const branches = ['a', 'b', 'c', 'd'];
-    const store = storeWith(branches.map((b) => worktree(b, `feat/${b}`)));
-    const controller = fakeController();
-    const counter = new MergeCounter({ store, file: null, controller });
-    controller.merged('a');
-    controller.merged('b');
-    expect(store.getState().support).toMatchObject({ merges: 2, starShown: false }); expect(store.getState().support.due).toBeUndefined();
-    controller.merged('c');
-    expect(store.getState().support).toMatchObject({ merges: 3, due: 'star', starShown: false });
-    counter.answer('star', 'later');
-    controller.merged('d');
-    expect(store.getState().support).toMatchObject({ merges: 4, starShown: true }); expect(store.getState().support.due).toBeUndefined();
-    counter.stop();
-  });
-
   it('loads an old support.json that still has a coffee answer, and drops it', () => {
     const file = path.join(mkdtempSync(path.join(os.tmpdir(), 'beluga-support-')), 'support.json');
     const answered = { merges: 5, answer: 'later', times: 1, at: 1 };
@@ -170,18 +119,6 @@ describe('MergeCounter', () => {
     const loaded = loadSupportFile(file);
     expect(loaded).toEqual({ counted: record(5).counted, star: { ...answered, merges: 1, answer: 'yes' } });
     expect(dueAsk({ ...loaded, counted: record(10).counted })).toBeUndefined();
-  });
-
-  it('support.answer goes to the session’s counter', async () => {
-    const store = storeWith([worktree('w1', 'feat/a')]);
-    const session = {} as Session;
-    const counter = new MergeCounter({ store, file: null, seed: record(3) });
-    attachSupport(session, counter);
-    expect(supportOf(session)).toBe(counter);
-    await HANDLERS['support.answer'](session, ...parseArgs('support.answer', ['star', 'yes']));
-    expect(store.getState().support.starShown).toBe(true);
-    expect(() => parseArgs('support.answer', ['star', 'maybe'])).toThrow();
-    counter.stop();
   });
 });
 

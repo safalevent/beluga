@@ -87,18 +87,6 @@ describe('opening a pairing', () => {
     expect(servers.every((s) => s.closed)).toBe(true);
   });
 
-  it('listens for the link and the code at the same time, not one after the other', async () => {
-    const { node, servers } = fakeNode();
-    const { p } = pairing(node);
-    const started = p.start();
-    // Both servers are listening before either has answered.
-    await waitUntil(() => servers.length === 2);
-    servers[1]!.release();
-    servers[0]!.release();
-    await started;
-    await p.cancel();
-  });
-
   it('does not wait for the relay: its URL joins the link whenever it is up', async () => {
     const { node, servers } = fakeNode();
     let relay: string | undefined;

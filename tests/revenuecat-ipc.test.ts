@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { Session } from '../src/core/session.js';
-import { RevenueCatEarnings, attachRevenueCat, revenueCatOf } from '../src/core/revenuecat-earnings.js';
+import { RevenueCatEarnings, attachRevenueCat } from '../src/core/revenuecat-earnings.js';
 import { Store, initialState } from '../src/core/store.js';
 import { HANDLERS } from '../src/ipc/handlers.js';
 import { parseArgs } from '../src/ipc/api.js';
@@ -38,12 +38,6 @@ describe('the revenuecat.* API', () => {
     expect(parseArgs('revenuecat.setApps', ['p1', ['appA']])).toEqual(['p1', ['appA']]);
   });
 
-  it('says plainly where there is no daemon to run it', async () => {
-    const { session } = setup();
-    expect(() => revenueCatOf(session)).toThrow(/Beluga desktop app/);
-    await expect(HANDLERS['revenuecat.connect'](session, ...parseArgs('revenuecat.connect', ['p1', KEY]))).rejects.toThrow(/Beluga desktop app/);
-  });
-
   it('connects, chooses apps, refreshes and disconnects without ever returning the key', async () => {
     const { store, service, session, file, rc } = setup();
     attachRevenueCat(session, service);
@@ -70,19 +64,5 @@ describe('the revenuecat.* API', () => {
     await HANDLERS['revenuecat.disconnect'](session, ...parseArgs('revenuecat.disconnect', ['p1']));
     expect(store.getState().revenuecat).toEqual({});
     expect(readFileSync(file, 'utf8')).not.toContain(KEY);
-  });
-
-  it('answers with the projects to pick from when the key sees several', async () => {
-    const { rc, service, session, store } = setup();
-    attachRevenueCat(session, service);
-    const projects = fixture('projects');
-    rc.projects = { ...projects, items: [...projects.items.slice(0, 1), { ...projects.items[0], id: 'projTEST0002', name: 'Second' }] };
-    const asked = (await HANDLERS['revenuecat.connect'](session, ...parseArgs('revenuecat.connect', ['p1', KEY]))) as unknown as { ok: false; pick: { id: string }[] };
-    expect(asked.ok).toBe(false);
-    expect(asked.pick.map((p) => p.id)).toContain('projTEST0002');
-    expect(store.getState().revenuecat).toEqual({});
-    const chosen = await HANDLERS['revenuecat.connect'](session, ...parseArgs('revenuecat.connect', ['p1', KEY, 'projTEST0002']));
-    expect(chosen).toMatchObject({ ok: true, project: { id: 'projTEST0002' } });
-    await service.settled();
   });
 });

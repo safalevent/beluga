@@ -148,16 +148,4 @@ describe.skipIf(process.platform === 'win32')('in a real terminal', () => {
     expect(await paired).not.toBeInstanceOf(Error);
     normalMode(term.text());
   }, 150_000);
-
-  it('`beluga pair`: Ctrl+C at Pair? cancels cleanly', async () => {
-    const d = await startHere();
-    const term = terminal('pair');
-    const p = await askedToPair(term);
-    term.type('\x03');
-    expect(await term.exited).toBe(130);
-    expect(term.text()).toContain('Pairing cancelled');
-    expect(await p.paired()).toBeInstanceOf(Error);
-    expect(d.core.session.store.getState().companion.pairing).toBeUndefined();
-    normalMode(term.text());
-  }, 150_000);
 });

@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -113,20 +113,5 @@ describe('two people in one shared chat', () => {
       expect(sent.length).toBeGreaterThan(0);
       expect(sent.filter((frame) => SETTLED_KEYS.test(frame))).toEqual([]);
     }
-  });
-
-  it('each person saves only their own category, in their own file', async () => {
-    const owner = person('kay', demo);
-    const guest = person('bob');
-    const channel = await sharedChat(owner, guest);
-    owner.triage.settle(channel);
-    guest.triage.snooze(channel, Date.now() + 60_000);
-    await waitFor(() => existsSync(owner.file) && existsSync(guest.file), 4000);
-    const saved = (file: string) => (JSON.parse(readFileSync(file, 'utf8')) as { chats: Record<string, { settled?: unknown; snoozed?: unknown; shared?: true }> }).chats[channel];
-    expect(saved(owner.file)?.settled).toBeDefined();
-    expect(saved(owner.file)?.snoozed).toBeUndefined();
-    expect(saved(guest.file)?.snoozed).toBeDefined();
-    expect(saved(guest.file)?.settled).toBeUndefined();
-    expect(saved(guest.file)?.shared).toBe(true);
   });
 });

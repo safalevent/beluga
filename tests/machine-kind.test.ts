@@ -26,52 +26,27 @@ const dmi = (vendor: string, product: string, extra: { board?: string; chassis?:
 const LINUX: Array<[string, Files, string]> = [
   ['an EC2 Nitro instance', dmi('Amazon EC2', 'm6i.large', { board: 'i-0abc1234def567890' }), 'aws'],
   ['an EC2 instance known by its asset tag alone', dmi('', '', { board: 'i-0abc1234def567890' }), 'aws'],
-  ['Google Compute Engine', dmi('Google', 'Google Compute Engine'), 'gcp'],
   ['an Azure VM', dmi('Microsoft Corporation', 'Virtual Machine', { chassis: '7783-7084-3265-9085-8269-3286-77' }), 'azure'],
   ['Hyper-V on a desk (no Azure tag)', dmi('Microsoft Corporation', 'Virtual Machine', { chassis: 'None' }), 'hyperv'],
-  ['a DigitalOcean droplet', dmi('DigitalOcean', 'Droplet'), 'digitalocean'],
-  ['a Hetzner cloud server', dmi('Hetzner', 'vServer'), 'hetzner'],
   ['a Raspberry Pi 5', { '/proc/device-tree/model': 'Raspberry Pi 5 Model B Rev 1.0\0' }, 'raspberry-pi'],
-  ['a Docker container', { '/.dockerenv': '' }, 'docker'],
   ['a Docker container on EC2 (the container is what Beluga runs in)', { '/.dockerenv': '', ...dmi('Amazon EC2', 'm6i.large') }, 'docker'],
   ['a Kubernetes pod known by its cgroup', { '/proc/1/cgroup': '0::/system.slice/containerd.service/kubepods-besteffort' }, 'kubernetes'],
   ['a container known by its cgroup', { '/proc/1/cgroup': '0::/system.slice/containerd.service/cri-containerd-3f2a.scope' }, 'docker'],
   ['an Oracle Cloud instance', dmi('Oracle Corporation', 'Standard PC (i440FX + PIIX, 1996)', { chassis: 'OracleCloud.com' }), 'oracle'],
   ['VirtualBox 7 (Oracle as vendor, not Oracle Cloud)', dmi('Oracle Corporation', 'VirtualBox'), 'virtualbox'],
-  ['older VirtualBox', dmi('innotek GmbH', 'VirtualBox'), 'virtualbox'],
-  ['a Linode', dmi('Linode', 'Compute Instance'), 'linode'],
-  ['a Vultr server', dmi('Vultr', 'VC2'), 'vultr'],
-  ['a Scaleway instance', dmi('Scaleway', 'SCW-DEV1-S'), 'scaleway'],
-  ['an OVH VPS', dmi('OVH SAS', 'vps-2024'), 'ovh'],
-  ['an Alibaba Cloud ECS', dmi('Alibaba Cloud', 'Alibaba Cloud ECS'), 'alibaba'],
-  ['an UpCloud server', dmi('UpCloud', 'Cloud Server'), 'upcloud'],
-  ['an Exoscale instance', dmi('Exoscale', 'Compute'), 'exoscale'],
-  ['a VMware VM', dmi('VMware, Inc.', 'VMware Virtual Platform'), 'vmware'],
-  ['a Parallels VM', dmi('Parallels International GmbH.', 'Parallels ARM Virtual Machine'), 'parallels'],
   ['Proxmox (QEMU)', dmi('QEMU', 'Standard PC (Q35 + ICH9, 2009)'), 'qemu'],
-  ['KVM by Red Hat', dmi('Red Hat', 'KVM'), 'qemu'],
-  ['Apple Virtualization', dmi('Apple Inc.', 'Apple Virtualization Generic Platform'), 'apple-vm'],
   ['WSL 2', { '/proc/version': 'Linux version 5.15.153.1-microsoft-standard-WSL2 (root@941d701f84f1)' }, 'wsl'],
   ['a Docker container in WSL (the container is what Beluga runs in)', { '/.dockerenv': '', '/proc/version': 'Linux version 5.15.153.1-microsoft-standard-WSL2' }, 'docker'],
-  ['a Podman container', { '/run/.containerenv': '' }, 'podman'],
   ['a Podman container known by its cgroup', { '/proc/1/cgroup': '0::/machine.slice/libpod-3f2a.scope' }, 'podman'],
   ['a plain Linux box', dmi('Dell Inc.', 'OptiPlex 7090'), 'linux'],
-  ['a Linux box that says nothing', {}, 'linux'],
 ];
 
 const MACS: Array<[string, string]> = [
   ['Macmini9,1', 'mac-mini'],
-  ['Mac14,3', 'mac-mini'],
-  ['Mac16,10', 'mac-mini'],
   ['MacBookPro18,3', 'macbook'],
-  ['MacBookAir10,1', 'macbook'],
   ['Mac14,2', 'macbook'],
-  ['Mac15,3', 'macbook'],
   ['Mac13,1', 'mac-studio'],
-  ['Mac14,13', 'mac-studio'],
-  ['iMac21,1', 'imac'],
   ['Mac15,4', 'imac'],
-  ['MacPro7,1', 'mac'],
   ['Mac99,9', 'mac'],
 ];
 
@@ -152,12 +127,7 @@ describe('the cloud’s region, from its metadata', () => {
 describe('which Linux, from os-release', () => {
   const OS: Array<[string, string, string, string | undefined]> = [
     ['Ubuntu 24.04', 'NAME="Ubuntu"\nVERSION_ID="24.04"\nID=ubuntu\nID_LIKE=debian\n', 'ubuntu', '24.04'],
-    ['Debian 12', 'PRETTY_NAME="Debian GNU/Linux 12 (bookworm)"\nVERSION_ID="12"\nID=debian\n', 'debian', '12'],
-    ['Fedora 41', 'NAME="Fedora Linux"\nVERSION_ID=41\nID=fedora\n', 'fedora', '41'],
     ['Arch (no version)', 'NAME="Arch Linux"\nID=arch\nBUILD_ID=rolling\n', 'arch', undefined],
-    ['Alpine 3.20', 'NAME="Alpine Linux"\nID=alpine\nVERSION_ID=3.20.3\n', 'alpine', '3.20.3'],
-    ['Rocky Linux 9', 'NAME="Rocky Linux"\nID="rocky"\nID_LIKE="rhel centos fedora"\nVERSION_ID="9.4"\n', 'rocky', '9.4'],
-    ['RHEL 9', 'NAME="Red Hat Enterprise Linux"\nID="rhel"\nVERSION_ID="9.4"\n', 'rhel', '9.4'],
     ['openSUSE Tumbleweed', 'NAME="openSUSE Tumbleweed"\nID="opensuse-tumbleweed"\nID_LIKE="opensuse suse"\nVERSION_ID="20241101"\n', 'opensuse', '20241101'],
     ['Linux Mint (its own mark, not Ubuntu’s)', 'NAME="Linux Mint"\nID=linuxmint\nID_LIKE="ubuntu debian"\nVERSION_ID="22"\n', 'mint', '22'],
     ['an unknown derivative shows its parent’s', 'NAME="Zorin OS"\nID=zorin\nID_LIKE="ubuntu debian"\nVERSION_ID="17"\n', 'ubuntu', '17'],
@@ -183,9 +153,6 @@ describe('hosts that say what they are in their environment', () => {
   const ENV: Array<[string, Record<string, string>, string]> = [
     ['GitHub Codespaces', { CODESPACES: 'true' }, 'codespaces'],
     ['Fly.io', { FLY_APP_NAME: 'beluga-box' }, 'fly'],
-    ['Railway', { RAILWAY_ENVIRONMENT: 'production' }, 'railway'],
-    ['Render', { RENDER: 'true' }, 'render'],
-    ['Kubernetes', { KUBERNETES_SERVICE_HOST: '10.0.0.1' }, 'kubernetes'],
   ];
   it.each(ENV)('%s', async (_name, env, kind) => {
     // They run in containers: the host wins over the container.

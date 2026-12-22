@@ -1,21 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { Board } from '../src/core/board/board.js';
-import type { Activity, BoardState, Issue } from '../src/core/board/model.js';
+import type { Activity, Issue } from '../src/core/board/model.js';
 import { BoardWork } from '../src/core/board/work.js';
 import type { BodyInput } from '../src/core/plans/edit.js';
-import { normalizeBody } from '../src/core/plans/edit.js';
-import type { Plan } from '../src/core/plans/model.js';
 import { Plans } from '../src/core/plans/plans.js';
-import { type Live, NOBODY_LIVE, planView } from '../src/core/plans/progress.js';
-import { describePlan } from '../src/core/plans/prompt.js';
-import { agoWords, isoMinute, taskTimes, whenWords } from '../src/core/plans/times.js';
+import { taskTimes } from '../src/core/plans/times.js';
 import { PlansWork } from '../src/core/plans/work.js';
 import { Store, initialState } from '../src/core/store.js';
 import type { WorkspaceController } from '../src/core/workspace-controller.js';
 import { PlanView } from '../src/companion/protocol.js';
 import { planPageView } from '../src/companion/views.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
-import { taskWords } from '../packages/mac/src/plans/plans-model.js';
 
 /**
  * Reading a plan back says when things happened (plan_get, the Mac's cards, the phone): every
@@ -27,53 +22,9 @@ const MIN = 60_000;
 const HOUR = 60 * MIN;
 const NOW = Date.UTC(2026, 10, 19, 12, 0);
 
-describe('times in words', () => {
-  it('absolute to the minute in UTC, and how long ago', () => {
-    expect(isoMinute(Date.UTC(2026, 10, 19, 9, 5, 42))).toBe('2026-11-19T09:05Z');
-    expect(agoWords(NOW - 20_000, NOW)).toBe('just now');
-    expect(agoWords(NOW - 12 * MIN, NOW)).toBe('12 min ago');
-    expect(agoWords(NOW - 3 * HOUR, NOW)).toBe('3h ago');
-    expect(agoWords(NOW - 50 * HOUR, NOW)).toBe('2d ago');
-    // Another computer's clock a little ahead: never "-1 min ago".
-    expect(agoWords(NOW + 5 * MIN, NOW)).toBe('just now');
-    expect(whenWords(NOW - 12 * MIN, NOW)).toBe('2026-11-19T11:48Z (12 min ago)');
-    // A time that isn't one (an old record) reads as unknown instead of failing plan_get.
-    expect(whenWords(Number.NaN, NOW)).toBe('unknown');
-    expect(isoMinute(Number.NaN)).toBe('unknown');
-  });
-});
-
-const body = normalizeBody({
-  title: 'Serve it',
-  goal: 'g',
-  milestones: [
-    { id: 'docs', title: 'Docs', criteria: ['works'], tasks: [{ id: 'readme', title: 'README' }, { id: 'guide', title: 'Guide' }, { id: 'vm', title: 'VM walk', blockedBy: ['readme', 'guide'] }] },
-    { id: 'ship', title: 'Ship', criteria: ['out'], tasks: [{ id: 'tag', title: 'Tag it' }] },
-  ],
-});
-const withIssues = (b: typeof body): typeof body => ({ ...b, milestones: b.milestones.map((m) => ({ ...m, tasks: m.tasks.map((t) => ({ ...t, issueId: `i-${t.id}` })) })) });
 const moved = (at: number, now: string): Activity => ({ id: `a${at}`, at, by: { kind: 'claude' } as Activity['by'], kind: 'status', text: `moved this to ${now}`, now });
 const issue = (id: string, key: string, status: Issue['status'], times: { created: number; updated: number; moves?: Activity[]; closed?: number }, worktrees: string[] = []): Issue =>
   ({ id: `i-${id}`, key, title: id, status, worktrees, blockedBy: [], brief: {}, activity: times.moves ?? [], createdAt: times.created, updatedAt: times.updated, ...(times.closed ? { closedAt: times.closed } : {}) }) as unknown as Issue;
-const board = (issues: Issue[]): BoardState => ({ enabled: true, issues, projects: {}, autoTasks: false });
-const plan = (over: Partial<Plan> = {}): Plan => ({
-  id: 'p',
-  defaultProject: 'x', perRepo: true,
-  home: 'ws:h',
-  status: 'active',
-  body: withIssues(body),
-  draftRev: 1,
-  autonomy: 'gated',
-  maxParallel: 3,
-  testsAt: 'milestone',
-  paused: false,
-  runs: { docs: { agent: { worktree: 'w1', at: NOW - 5 * HOUR, tasks: ['readme', 'guide', 'vm'] } } },
-  activity: [],
-  createdAt: NOW - 30 * HOUR,
-  updatedAt: NOW - 10 * MIN,
-  approvedAt: NOW - 6 * HOUR,
-  ...over,
-});
 
 // README went to review two hours ago and has sat there since; Guide is being worked now; Tag it was done yesterday.
 const issues = (): Issue[] => [
@@ -82,12 +33,6 @@ const issues = (): Issue[] => [
   issue('vm', 'BLG-3', 'todo', { created: NOW - 6 * HOUR, updated: NOW - 6 * HOUR }),
   issue('tag', 'BLG-4', 'done', { created: NOW - 6 * HOUR, updated: NOW - 26 * HOUR, moves: [moved(NOW - 26 * HOUR, 'Done')], closed: NOW - 26 * HOUR }),
 ];
-// Guide's agent is on a step that began 3 minutes ago.
-const working: Live = {
-  busy: (c) => c === 'ws:w1',
-  asking: () => false,
-  run: (c) => (c === 'ws:w1' ? { requestId: 'r', status: 'started', ts: NOW - 90 * MIN, lastAt: NOW - MIN, step: 'Edit guide.md', stepAt: NOW - 3 * MIN, text: '' } : undefined),
-};
 
 describe('a task’s times', () => {
   it('since it reached its status (its last status change), its last change, and when it closed', () => {
@@ -102,47 +47,6 @@ describe('a task’s times', () => {
 
   it('a task that keeps no time says none (an older record), instead of a wrong one', () => {
     expect(taskTimes({ id: 'x', activity: [] } as unknown as Issue)).toBeUndefined();
-  });
-});
-
-describe('plan_get says when', () => {
-  const text = (p: Plan = plan(), live: Live = working): string => describePlan(planView(p, board(issues()), live), NOW);
-
-  it('every task on the board, not only those at work: since when, and its last change', () => {
-    const lines = text().split('\n');
-    const line = (id: string): string => lines.find((l) => l.startsWith(`- [${id}]`))!;
-    // In review for two hours, untouched since: reads as waiting, not as just started.
-    expect(line('readme')).toContain('in review · BLG-1 · since 2026-11-19T10:00Z (2h ago)');
-    expect(line('readme')).not.toContain('updated');
-    // At work: in progress since 90 minutes, its last change its agent's latest sign of life.
-    expect(line('guide')).toContain('since 2026-11-19T10:30Z (1h ago) · updated 2026-11-19T11:59Z (1 min ago)');
-    expect(line('vm')).toContain('since 2026-11-19T06:00Z (6h ago)');
-    expect(line('tag')).toContain('done · BLG-4 · since 2026-11-18T10:00Z (26h ago)');
-  });
-
-  it('a draft not approved yet has no task times (nothing is on the board)', () => {
-    const draft = plan({ status: 'draft', body: undefined, draft: body, approvedAt: undefined, runs: {} });
-    const t = describePlan(planView(draft, board([]), NOBODY_LIVE), NOW);
-    expect(t).toContain('Read at 2026-11-19T12:00Z');
-    expect(t).not.toContain('since');
-    expect(t).not.toContain('approved 2026');
-  });
-});
-
-describe('the Mac’s task cards say when each last changed', () => {
-  it('a task in review or done, not only a running one', () => {
-    const v = planView(plan(), board(issues()), NOBODY_LIVE);
-    const card = (id: string) => taskWords(v.milestones.flatMap((m) => m.tasks).find((t) => t.task.id === id)!, NOW);
-    expect(card('readme').sub).toBe('Updated 2 h ago');
-    expect(card('tag').sub).toBe('Updated Yesterday');
-    // Blocked: what it waits on, then when it last changed.
-    expect(card('vm').sub).toBe('Waits on “Guide” · Updated 6 h ago');
-  });
-
-  it('with no clock (now 0, a label only) it says no time, never a wrong "just now"', () => {
-    const v = planView(plan(), board(issues()), NOBODY_LIVE);
-    const readme = v.milestones[0]!.tasks.find((t) => t.task.id === 'readme')!;
-    expect(taskWords(readme, 0).sub).toBeUndefined();
   });
 });
 

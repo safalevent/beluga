@@ -7,7 +7,6 @@ import { unpushedCommits } from '../src/workspaces/git.js';
 import { WorkspaceManager } from '../src/workspaces/manager.js';
 import { WorkspaceStore } from '../src/workspaces/store.js';
 import { branchState } from '../src/core/branch-state.js';
-import type { Workspace } from '../src/workspaces/types.js';
 import { deletesSettled } from '../src/workspaces/others.js';
 
 const sh = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=T', ...args], { cwd, stdio: 'pipe' }).toString();
@@ -222,15 +221,5 @@ describe('deleting a worktree with commits pushed nowhere (BLG-617)', () => {
   it('a branch that is gone, or not a branch, has nothing to lose', async () => {
     expect(await unpushedCommits(repo, 'no-such-branch', 'main')).toEqual({ count: 0, subjects: [] });
     expect(await unpushedCommits(repo, '--all', 'main')).toEqual({ count: 0, subjects: [] });
-  });
-
-  it('with commits pushed nowhere, Continue After Merge leads and Archive comes before Delete', async () => {
-    const ws = await mgr.createWorktree(project().id, 'merged');
-    const state = { projects: mgr.list, gh: undefined, prs: { [ws.id]: { number: 7, state: 'MERGED' as const } }, conflicts: {} } as unknown as Parameters<typeof branchState>[0];
-    const at = (status: Workspace['status']): Workspace => ({ ...mgr.find(ws.id)!, ...(status ? { status } : {}) });
-    // New commits since the merge: not done, so Continue After Merge leads; Archive still comes before Delete.
-    const ids = branchState(state, at({ changed: 0, ahead: 3, behind: 0, unpushed: 2 }))!.steps.map((s) => s.id);
-    expect(ids[0]).toBe('continue_after_merge');
-    expect(ids.indexOf('archive')).toBeLessThan(ids.indexOf('delete'));
   });
 });

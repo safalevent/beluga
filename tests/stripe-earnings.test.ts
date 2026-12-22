@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, statSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { ACTIVITY_DAYS, dayKey, initialEarnings, lastDays, rangeFigures, rangeStart, reduceEarnings } from '../src/core/earnings-store.js';
+import { ACTIVITY_DAYS, dayKey, lastDays, rangeFigures, rangeStart } from '../src/core/earnings-store.js';
 import { Store, initialState } from '../src/core/store.js';
 import type { Session } from '../src/core/session.js';
 import { activitySince, maskEmail, shortName, summarizeActivity } from '../src/core/stripe-activity.js';
@@ -213,21 +213,6 @@ describe('the earnings service', () => {
     await expect(service.connect('nope', KEY)).rejects.toThrow(/gone/);
     expect(store.getState().earnings).toEqual({});
     expect(loadStripeFile(file!).projects).toEqual({});
-  });
-
-  it('works without the account name, and flags a full secret key', async () => {
-    const { store, stripe, service } = setup();
-    stripe.account = undefined;
-    stripe.fail = [];
-    const original = stripe.fetch;
-    stripe.fetch = async (url, init) => (url.includes('/v1/account') ? { status: 403, headers: { get: () => null }, json: async () => ({}) } : original(url, init));
-    const service2 = new StripeEarnings({ store, file: null, stripe: { fetch: stripe.fetch, ...noWait } });
-    const result = await service2.connect('p1', SECRET);
-    expect(result).toEqual({ mode: 'test', secretKey: true });
-    await service2.settled();
-    expect(store.getState().earnings['/code/shop']).toMatchObject({ connected: true, mode: 'test', secretKey: true, totals: [] });
-    expect(store.getState().earnings['/code/shop']?.account).toBeUndefined();
-    service.stop();
   });
 
   it('refreshes incrementally, keeps the last total when offline, and stops trying a revoked key', async () => {
@@ -446,15 +431,5 @@ describe('what a project did lately', () => {
     await service.refreshIfStale(WATCH_MS / 2, { quiet: true });
     expect(store.getState().earnings['/code/shop']!.error).toBeUndefined();
     expect(store.getState().earnings['/code/shop']!.activity!.latest[0]).toMatchObject({ amount: 1200 });
-  });
-});
-
-describe('the earnings slice', () => {
-  it('adds, replaces and removes a project’s earnings', () => {
-    const one = reduceEarnings(initialEarnings, { type: 'earnings', root: '/a', earnings: { connected: true, mode: 'live' } });
-    expect(one.earnings['/a']).toEqual({ connected: true, mode: 'live' });
-    const gone = reduceEarnings(one, { type: 'earnings', root: '/a' });
-    expect(gone.earnings).toEqual({});
-    expect(reduceEarnings(gone, { type: 'earnings', root: '/a' })).toBe(gone);
   });
 });

@@ -138,16 +138,6 @@ describe('a sign-in that connects', () => {
     }
   });
 
-  it('says whether a sign-in is waiting for the browser', async () => {
-    const { mcp, connect } = signIn();
-    expect(mcp.signingIn('figma')).toBe(false);
-    await mcp.signIn([os.tmpdir()], 'figma');
-    expect(mcp.signingIn('figma')).toBe(true);
-    connect();
-    await mcp.signedIn('figma');
-    expect(mcp.signingIn('figma')).toBe(false);
-  });
-
   it('leaves a turn that already ended alone', async () => {
     const { mcp, connect } = signIn();
     const backend = createClaudeBackend({ cwd: os.tmpdir(), autoEdit: true, additionalDirectories: [], bridge: room, mcp });

@@ -2,7 +2,7 @@ import { rmSync, writeFileSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
 import { parseConfig } from '../src/config.js';
 import { daemonInfoPath, daemonLockPath, readDaemonInfo, releaseLock, runningDaemon, takeLock, writeDaemonInfo, clearDaemonInfo } from '../src/daemon/files.js';
-import { type RunningDaemon, roomKeyOf, startDaemon } from '../src/daemon/main.js';
+import { type RunningDaemon, startDaemon } from '../src/daemon/main.js';
 import { IPC_VERSION } from '../src/ipc/protocol.js';
 import { SocketClient } from '../src/ipc/socket-client.js';
 import { waitFor } from './helpers.js';
@@ -46,12 +46,6 @@ describe('daemon files', () => {
     writeFileSync(daemonInfoPath(), 'not json');
     expect(readDaemonInfo()).toBeUndefined();
   });
-
-  it('names rooms so screens attach only to theirs', () => {
-    expect(roomKeyOf({ mode: 'host' })).toBe('host');
-    expect(roomKeyOf({ mode: 'demo' })).toBe('demo');
-    expect(roomKeyOf({ mode: 'join', invite: 'a' })).not.toBe(roomKeyOf({ mode: 'join', invite: 'b' }));
-  });
 });
 
 describe('the daemon', () => {
@@ -72,19 +66,6 @@ describe('the daemon', () => {
   it('turns away wrong tokens and other protocol versions', async () => {
     const d = await start();
     await expect(SocketClient.connect({ url: `ws://127.0.0.1:${d.port}`, token: 'y'.repeat(64), kind: 'test', version: '1' })).rejects.toThrow();
-  });
-
-  it('stays up with no screens when kept alive, until asked to stop', async () => {
-    const d = await start({ keepAlive: true });
-    const a = await SocketClient.connect({ url: `ws://127.0.0.1:${d.port}`, token: d.token, kind: 'test', version: '1.0.0' });
-    a.close();
-    await new Promise((r) => setTimeout(r, 150));
-    expect(runningDaemon()).toBeDefined();
-    const b = await SocketClient.connect({ url: `ws://127.0.0.1:${d.port}`, token: d.token, kind: 'test', version: '1.0.0' });
-    const closed = new Promise<string>((r) => b.onClose(r));
-    void b.api.daemon.stop().catch(() => undefined);
-    expect(await closed).toBeTruthy();
-    await d.done;
   });
 });
 

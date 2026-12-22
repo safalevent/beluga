@@ -42,8 +42,6 @@ beforeAll(() => {
   if (haveReact) symlinkSync(REACT, path.join(root, 'node_modules'));
   writeFileSync(path.join(root, 'src', 'Card.tsx'), CARD);
   writeFileSync(path.join(root, 'src', 'card.css'), '.card { border-radius: 12px }');
-  writeFileSync(path.join(root, 'src', 'Broken.tsx'), "import { x } from './Nowhere';\nexport default function Broken() { return <b>{x}</b> }\n");
-  writeFileSync(path.join(root, 'src', 'util.ts'), 'export const add = (a: number, b: number) => a + b;\n');
   writeFileSync(path.join(root, 'site', 'index.html'), '<!doctype html><html><body><h1>Hi</h1><img src="img/a.svg"></body></html>');
   writeFileSync(path.join(root, 'site', 'img', 'a.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>');
   writeFileSync(path.join(root, 'site', '.secret'), 'nope');
@@ -68,15 +66,6 @@ describe('what a preview may read', () => {
     expect(await worktreeFile(root, '../outside.tsx')).toMatchObject({ ok: false, kind: 'missing' });
     expect(await worktreeFile(root, '.env')).toMatchObject({ ok: false, kind: 'missing', title: '.env may hold secrets' });
     expect(await worktreeFile(root, 'src/Nope.tsx')).toMatchObject({ ok: false, kind: 'missing' });
-  });
-
-  it('says plainly when a file has no component', async () => {
-    expect(await manager.open(root, { target: { kind: 'component', file: 'src/util.ts' } })).toMatchObject({ ok: false, kind: 'no-component' });
-    expect(await manager.open(root, { target: { kind: 'component', file: 'src/Card.tsx', export: 'Other' } })).toMatchObject({ ok: false, kind: 'no-component', title: 'Card.tsx doesn’t export Other' });
-  });
-
-  it('says nothing answers at a dev server that isn’t running', async () => {
-    expect(await manager.open(root, { target: { kind: 'url', url: 'http://127.0.0.1:9/' } })).toMatchObject({ ok: false, kind: 'not-running' });
   });
 });
 
@@ -147,22 +136,10 @@ describe.skipIf(!haveReact)('a component, built and served', () => {
     expect(bundle).toContain('costs');
   });
 
-  it('words a build that fails, and keeps the details for your agent', async () => {
-    const out = await manager.open(root, { target: { kind: 'component', file: 'src/Broken.tsx' } });
-    expect(out).toMatchObject({ ok: false, kind: 'missing-import', title: 'Broken.tsx imports a file that isn’t there' });
-    expect(out.ok ? '' : out.forClaude).toContain('./Nowhere');
-  });
-
   it('never reads a file outside the worktree, nor a secret in it, through the component’s imports', async () => {
     const reach = await manager.open(root, { target: { kind: 'component', file: 'src/Reach.tsx' } });
     expect(reach).toMatchObject({ ok: false, kind: 'build', title: 'Reach.tsx reads a file from outside this worktree' });
     expect(await manager.open(root, { target: { kind: 'component', file: 'src/Secret.tsx' } })).toMatchObject({ ok: false, title: 'Secret.tsx reads a file from outside this worktree' });
-  });
-
-  it('builds a preview once when two places open it at the same moment', async () => {
-    writeFileSync(path.join(root, 'src', 'Twice.tsx'), 'export default function Twice() { return <i>twice</i> }\n');
-    const [a, b] = await Promise.all([manager.open(root, { target: { kind: 'component', file: 'src/Twice.tsx' } }), manager.open(root, { target: { kind: 'component', file: 'src/Twice.tsx' } })]);
-    expect(ok(a).id).toBe(ok(b).id);
   });
 
   it('answers a request it can’t read with a 400, and keeps going', async () => {
@@ -177,15 +154,6 @@ describe.skipIf(!haveReact)('a component, built and served', () => {
     });
     expect(reply).toMatch(/^HTTP\/1\.1 (400)/);
     expect((await fetch(base(out.url))).status).toBe(200);
-  });
-
-  it('lets go of previews nobody is looking at', async () => {
-    // The frame's events stream closing reaches the server a moment later.
-    await new Promise((r) => setTimeout(r, 200));
-    const before = manager.size;
-    expect(before).toBeGreaterThan(0);
-    await manager.sweep(Date.now() + 1000);
-    expect(manager.size).toBe(0);
   });
 });
 

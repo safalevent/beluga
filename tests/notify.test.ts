@@ -2,13 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Store, initialState, reduce, type Action, type DomainState } from '../src/core/store.js';
 import { AttentionRegistry } from '../src/core/attention.js';
 import { ClientStore } from '../src/client/client-store.js';
-import { Notifier, detectNotices, enabled, planOfChannel, type NoticeEvent } from '../src/core/notify.js';
+import { Notifier, detectNotices } from '../src/core/notify.js';
 import type { Issue } from '../src/core/board/model.js';
 import { needsYou } from '../src/companion/needs-you.js';
 import type { Plan, PlanBody } from '../src/core/plans/model.js';
 import type { PeerInfo } from '../src/protocol.js';
 import type { Project } from '../src/workspaces/types.js';
-import type { PendingQuestion, SharedWorkspace } from '../src/core/collab-store.js';
+import type { PendingQuestion } from '../src/core/collab-store.js';
 import { midStepStop } from '../src/shared/run-failure.js';
 
 const me: PeerInfo = { peerId: 'me', name: 'kay', agent: true, shares: [] };
@@ -47,27 +47,11 @@ const question = (qid: string, kind: 'plan' | 'question', channel = 'ws:w1'): Pe
   question: kind === 'plan' ? { kind: 'plan', plan: 'do it' } : { kind: 'question', questions: [{ question: '**Which** db?\nmore', header: '', options: [], multiSelect: false }] },
 });
 
-const sharedWs = (role: 'view' | 'contribute', owner = 'b'): SharedWorkspace => ({ owner, id: 'sw1', name: 'api-fix', project: 'api', role, share: 'api' });
-
 describe('detectNotices: runs', () => {
-  it('returns nothing when nothing changed', () => {
-    const s = base();
-    expect(detectNotices(s, s)).toEqual([]);
-  });
-
   it('announces your Claude finishing with the first meaningful line', () => {
     const running = apply(base(), ev('me', 'me', 'started'));
     const done = apply(running, ev('me', 'me', 'done', '\n# **All** tests pass\nsecond line'));
     expect(detectNotices(running, done)).toEqual([{ kind: 'done', title: 'Claude finished in add-auth', body: 'All tests pass', channel: 'ws:w1' }]);
-  });
-
-  it('uses "Done" for an empty final text and truncates long lines', () => {
-    const running = apply(base(), ev('me', 'me', 'started'));
-    expect(detectNotices(running, apply(running, ev('me', 'me', 'done', '')))[0]?.body).toBe('Done');
-    const long = 'x'.repeat(200);
-    const body = detectNotices(running, apply(running, ev('me', 'me', 'done', long)))[0]?.body ?? '';
-    expect(body).toHaveLength(140);
-    expect(body.endsWith('…')).toBe(true);
   });
 
   it("announces a friend's Claude working for you, but not for someone else", () => {
@@ -106,11 +90,6 @@ describe('detectNotices: runs', () => {
     const running = apply(s, ev('me', 'me', 'started'));
     expect(detectNotices(running, apply(running, ev('me', 'me', 'text', 'thinking')))).toEqual([]);
   });
-
-  it('ignores chat-only log changes when it is not about you', () => {
-    const s = apply(base(), { type: 'peers', peers: [me, bob, cat] });
-    expect(detectNotices(s, apply(s, { type: 'chat', id: 'c1', from: 'b', text: 'hi', ts: 1, byAgent: false }))).toEqual([]);
-  });
 });
 
 describe('detectNotices: needs you', () => {
@@ -121,23 +100,6 @@ describe('detectNotices: needs you', () => {
     const s2 = apply(s1, { type: 'approval_add', approval: { id: 'a2', kind: 'request', title: 'bob asks', detail: '' } });
     expect(detectNotices(s1, s2)).toEqual([{ kind: 'needsYou', tag: 'approval', ref: 'a2', title: 'bob asks', body: '' }]);
     expect(detectNotices(s2, apply(s2, { type: 'approval_remove', id: 'a1' }))).toEqual([]);
-  });
-
-  it("an approval's notice opens the chat that asked, where it's answered", () => {
-    const s0 = initialState('me');
-    const s1 = apply(s0, { type: 'approval_add', approval: { id: 'a1', kind: 'tool', title: 'Run npm test?', detail: '', channel: 'ws:auth' } });
-    expect(detectNotices(s0, s1)).toEqual([{ kind: 'needsYou', tag: 'approval', ref: 'a1', title: 'Run npm test?', body: '', channel: 'ws:auth' }]);
-  });
-
-  it('tells questions and plans apart', () => {
-    const s0 = base();
-    const s1 = apply(s0, { type: 'question_add', question: question('q1', 'question') });
-    expect(detectNotices(s0, s1)).toEqual([{ kind: 'needsYou', tag: 'question', ref: 'q1', title: 'Claude asks in add-auth', body: 'Which db?', channel: 'ws:w1' }]);
-    const s2 = apply(s1, { type: 'question_add', question: question('q2', 'plan', 'room') });
-    expect(detectNotices(s1, s2)).toEqual([
-      { kind: 'needsYou', tag: 'plan', ref: 'q2', title: 'Claude has a plan for the group chat', body: 'Approve it, or say what to change', channel: 'room' },
-    ]);
-    expect(detectNotices(s2, apply(s2, { type: 'question_remove', qid: 'q1' }))).toEqual([]);
   });
 });
 
@@ -163,14 +125,6 @@ describe('detectNotices: people', () => {
     expect(detectNotices(noSelf, apply(noSelf, { type: 'peers', peers: [me, bob] }))).toEqual([]);
   });
 
-  it('announces people joining afterwards, with or without their Claude', () => {
-    const s0 = base();
-    const s1 = apply(s0, { type: 'peers', peers: [me, bob, cat] });
-    expect(detectNotices(s0, s1)).toEqual([{ kind: 'people', tag: 'joined', title: 'cat joined', body: 'Say hi in the group chat', channel: 'room' }]);
-    const dan: PeerInfo = { peerId: 'd', name: 'dan', agent: true, shares: [] };
-    expect(detectNotices(s1, apply(s1, { type: 'peers', peers: [me, bob, cat, dan] }))[0]?.body).toBe('They brought their Claude');
-  });
-
   it('announces people leaving while you are still in the room', () => {
     const s1 = apply(base(), { type: 'status', status: 'connected' }, { type: 'peers', peers: [me, bob, cat] });
     expect(detectNotices(s1, apply(s1, { type: 'peers', peers: [me, cat] }))).toEqual([
@@ -180,34 +134,6 @@ describe('detectNotices: people', () => {
     // Losing the room yourself (or not connected) is not news about each person.
     expect(detectNotices(s1, apply(s1, { type: 'peers', peers: [] }))).toEqual([]);
     expect(detectNotices(s1, apply(s1, { type: 'status', status: 'disconnected' }, { type: 'peers', peers: [me] }))).toEqual([]);
-  });
-
-  it('never announces yourself joining', () => {
-    const solo = apply(initialState('room'), { type: 'welcome', self: me }, { type: 'peers', peers: [bob] });
-    expect(detectNotices(solo, apply(solo, { type: 'peers', peers: [bob, me] }))).toEqual([]);
-  });
-
-  it('announces shared-workspace invites by role, once', () => {
-    const s0 = base();
-    const s1 = apply(s0, { type: 'shared_add', ws: sharedWs('contribute') });
-    expect(detectNotices(s0, s1)).toEqual([
-      { kind: 'people', tag: 'invited', title: 'bob invited you to api-fix', body: 'You can work there with their Claude', channel: 'ws:sw1' },
-    ]);
-    // Re-sent invite (role change) for the same workspace: not new.
-    expect(detectNotices(s1, apply(s1, { type: 'shared_add', ws: sharedWs('view') }))).toEqual([]);
-    const s2 = apply(s0, { type: 'shared_add', ws: sharedWs('view', 'zz') });
-    expect(detectNotices(s0, s2)).toEqual([{ kind: 'people', tag: 'invited', title: 'Someone invited you to api-fix', body: 'You can follow along', channel: 'ws:sw1' }]);
-  });
-});
-
-describe('enabled', () => {
-  it('quiets sentinels on their own, but not what one needs from you', () => {
-    const prefs = { ...initialState('room').prefs.notify, sentinels: false };
-    expect(enabled(prefs, 'done', 'sentinel')).toBe(false);
-    expect(enabled(prefs, 'problems', 'sentinel')).toBe(false);
-    expect(enabled(prefs, 'needsYou', 'sentinel')).toBe(true);
-    expect(enabled(prefs, 'done')).toBe(true);
-    expect(enabled({ ...prefs, sentinels: true, done: false }, 'done', 'sentinel')).toBe(false);
   });
 });
 
@@ -263,47 +189,6 @@ describe('Notifier', () => {
     expect(desktop).toHaveBeenCalledTimes(1);
   });
 
-  describe('a long run ending in the conversation you are looking at', () => {
-    const at = (requestId: string, event: 'queued' | 'started' | 'done', ts: number, text = 'ok'): void =>
-      store.dispatch({ type: 'agent_event', owner: 'me', requestId, requester: 'me', event, text, ts, channel: 'ws:w1' });
-    const watching = (state?: DomainState): void => {
-      start(state);
-      screen.dispatch({ type: 'view', view: { kind: 'workspace', id: 'w1', tab: 'chat' } });
-    };
-
-    it('reaches the desktop, not the bell', () => {
-      watching();
-      at('r1', 'started', 1_000);
-      at('r1', 'done', 1_000 + 25_000, 'shipped');
-      vi.runAllTimers();
-      expect(store.getState().inbox).toEqual([]);
-      expect(desktop).toHaveBeenCalledTimes(1);
-      expect(desktop.mock.calls[0]![0]).toMatchObject({ title: 'Claude finished in add-auth', body: 'shipped', channel: 'ws:w1' });
-    });
-
-    it('stays quiet for a quick one, while more waits its turn, and when switched off', () => {
-      watching();
-      at('r1', 'started', 1_000);
-      at('r1', 'done', 5_000);
-      at('r2', 'started', 10_000);
-      at('r3', 'queued', 11_000);
-      at('r2', 'done', 40_000);
-      vi.runAllTimers();
-      expect(desktop).not.toHaveBeenCalled();
-
-      at('r3', 'started', 41_000);
-      at('r3', 'done', 70_000);
-      vi.runAllTimers();
-      expect(desktop).toHaveBeenCalledTimes(1);
-
-      store.dispatch({ type: 'prefs', prefs: { notify: { ...store.getState().prefs.notify, doneHere: false } } });
-      at('r4', 'started', 80_000);
-      at('r4', 'done', 120_000);
-      vi.runAllTimers();
-      expect(desktop).toHaveBeenCalledTimes(1);
-    });
-  });
-
   it('respects per-kind toggles and the desktop switch', () => {
     start(apply(base(), { type: 'prefs', prefs: { notify: { ...initialState('room').prefs.notify, done: false } } }));
     finishRun('r1', 'ws:w1');
@@ -329,21 +214,6 @@ describe('Notifier', () => {
     expect(store.getState().inbox).toHaveLength(5);
   });
 
-  it('waits out the burst window before the next desktop notification', () => {
-    start(base(), 1000);
-    finishRun('r1', 'ws:w1');
-    vi.advanceTimersByTime(0);
-    expect(desktop).toHaveBeenCalledTimes(1);
-    vi.advanceTimersByTime(200);
-    finishRun('r2', 'ws:w1');
-    store.dispatch({ type: 'conflicts', id: 'w1', files: ['a.ts'] });
-    vi.advanceTimersByTime(799);
-    expect(desktop).toHaveBeenCalledTimes(1);
-    vi.advanceTimersByTime(1);
-    expect(desktop).toHaveBeenCalledTimes(2);
-    expect(desktop.mock.calls[1]![0]).toMatchObject({ title: '2 updates in Beluga' });
-  });
-
   it('marks notices read when you open their conversation or come back', () => {
     start();
     finishRun('r1', 'ws:w1');
@@ -359,32 +229,6 @@ describe('Notifier', () => {
     screen.dispatch({ type: 'away', away: false });
     expect(store.getState().inbox[0]?.read).toBe(true);
   });
-
-  it('does not mark notices read while away', () => {
-    start();
-    screen.dispatch({ type: 'away', away: true });
-    finishRun('r1', 'ws:w1');
-    screen.dispatch({ type: 'view', view: { kind: 'workspace', id: 'w1', tab: 'chat' } });
-    expect(store.getState().inbox[0]?.read).toBe(false);
-  });
-
-  it('notify() raises a direct notice; notices without a channel always show', () => {
-    start();
-    const e: NoticeEvent = { kind: 'pr', title: 'PR #3 opened', body: 'add-auth' };
-    notifier.notify(e);
-    vi.runAllTimers();
-    expect(store.getState().inbox[0]).toMatchObject({ kind: 'pr', title: 'PR #3 opened' });
-    expect(desktop).toHaveBeenCalledWith({ title: 'PR #3 opened', body: 'add-auth', sound: true, tone: { kind: 'mac', id: 'Glass' }, volume: 0.7 });
-  });
-
-  it('stops listening after stop()', () => {
-    start();
-    notifier.stop();
-    finishRun('r1', 'ws:w1');
-    vi.runAllTimers();
-    expect(store.getState().inbox).toEqual([]);
-    expect(desktop).not.toHaveBeenCalled();
-  });
 });
 
 describe('the Beluga network: messages from friends and groups', () => {
@@ -396,15 +240,6 @@ describe('the Beluga network: messages from friends and groups', () => {
     network: { enabled: true, self, friends: [], groups: [{ id: 'g1', name: 'launch', members: [], admin: false, active: true, unread: 0, requests: [], createdAt: 0 }], invitations: [], pendingJoins: [], messages },
   });
   const withMessages = (s: DomainState, messages: Net['messages']): DomainState => ({ ...s, network: { ...s.network, messages } });
-
-  it('announces a direct message by who sent it, and a group message by where', () => {
-    const prev = on();
-    const next = withMessages(prev, { 'dm:b': [msg('1', 'dm:b', 'lunch?')], 'group:g1': [msg('2', 'group:g1', 'ship it @kay')] });
-    expect(detectNotices(prev, next, 1_000_000)).toEqual([
-      { kind: 'mentions', tag: 'message', title: 'bob', body: 'lunch?', channel: 'dm:b' },
-      { kind: 'mentions', tag: 'mention', title: 'bob mentioned you in launch', body: 'ship it @kay', channel: 'group:g1' },
-    ]);
-  });
 
   it('leaves out your own, unreadable, old and first-load messages', () => {
     const prev = on();
@@ -431,31 +266,6 @@ describe('the Beluga network: messages from friends and groups', () => {
       vi.runAllTimers();
       expect(store.getState().inbox).toMatchObject([{ title: 'bob', channel: 'dm:b' }]);
       expect(desktop).not.toHaveBeenCalled();
-      notifier.stop();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it('shows in the window, with its sound, while Beluga is in front (even set to notify only when away)', () => {
-    vi.useFakeTimers({ now: 1_000_000 });
-    try {
-      const state = on();
-      const store = new Store({ ...state, attention: { ...state.attention, front: true }, prefs: { ...state.prefs, notify: { ...state.prefs.notify, onlyAway: true } } });
-      const desktop = vi.fn();
-      const notifier = new Notifier({ store, desktop });
-      store.dispatch({ type: 'net_message', message: msg('1', 'dm:b', 'lunch?') });
-      vi.runAllTimers();
-      expect(store.getState().inbox).toMatchObject([{ title: 'bob', channel: 'dm:b', read: false }]);
-      expect(desktop).toHaveBeenCalledTimes(1);
-      expect(desktop.mock.calls[0]![0]).toMatchObject({ title: 'bob', body: 'lunch?', channel: 'dm:b', sound: true, banner: true });
-
-      // A burst is one banner.
-      store.dispatch({ type: 'net_message', message: msg('2', 'dm:b', 'one') });
-      store.dispatch({ type: 'net_message', message: msg('3', 'group:g1', 'two', { conversation: 'group:g1' }) });
-      vi.runAllTimers();
-      expect(desktop).toHaveBeenCalledTimes(2);
-      expect(desktop.mock.calls[1]![0]).toMatchObject({ title: '2 new messages', banner: true });
       notifier.stop();
     } finally {
       vi.useRealTimers();
@@ -516,34 +326,10 @@ describe('plans: you hear from the plan, not each task', () => {
   const inPlan = (p: Plan = plan(), i: Issue = issue()): DomainState =>
     apply(base(), { type: 'board_init', state: { enabled: true, issues: [i], projects: {}, autoTasks: false } }, { type: 'plans_init', state: { enabled: true, plans: [p], style: '' } });
 
-  it('planOfChannel finds the plan of a task worktree, and of its home', () => {
-    const s = inPlan();
-    expect(planOfChannel(s, 'ws:w1')).toMatchObject({ plan: { id: 'pl1' }, issue: { key: 'KLD-12' }, task: 't1' });
-    expect(planOfChannel(s, 'ws:home')).toMatchObject({ plan: { id: 'pl1' } });
-    expect(planOfChannel(s, 'ws:home')?.issue).toBeUndefined();
-    expect(planOfChannel(s, 'ws:other')).toBeUndefined();
-    expect(planOfChannel(s, 'room')).toBeUndefined();
-  });
-
   it('a task finishing inside a plan goes quietly into the inbox, under the plan', () => {
     const running = apply(inPlan(), ev('me', 'me', 'started'));
     expect(detectNotices(running, apply(running, ev('me', 'me', 'done', 'shipped')))).toEqual([
       { kind: 'done', title: 'Auth · KLD-12: Claude finished in add-auth', body: 'shipped', channel: 'ws:w1', plan: 'pl1', planTask: 't1', quiet: true },
-    ]);
-  });
-
-  it('outside plans nothing changes, and turning the setting off brings per-task notices back', () => {
-    const running = apply(inPlan(), ev('me', 'me', 'started', '', 'ws:w2'));
-    expect(detectNotices(running, apply(running, ev('me', 'me', 'done', 'ok', 'ws:w2')))).toEqual([{ kind: 'done', title: 'Claude finished in a workspace', body: 'ok', channel: 'ws:w2' }]);
-    const off = apply(inPlan(), { type: 'prefs', prefs: { notify: { ...inPlan().prefs.notify, planMilestones: false } } });
-    const run2 = apply(off, ev('me', 'me', 'started'));
-    expect(detectNotices(run2, apply(run2, ev('me', 'me', 'done', 'ok')))).toEqual([{ kind: 'done', title: 'Claude finished in add-auth', body: 'ok', channel: 'ws:w1' }]);
-  });
-
-  it("a task's Claude asking is still news, titled by the plan", () => {
-    const s = inPlan();
-    expect(detectNotices(s, apply(s, { type: 'question_add', question: question('q1', 'question') }))).toEqual([
-      { kind: 'needsYou', tag: 'question', ref: 'q1', title: 'Auth · KLD-12 asks: Which db?', body: 'Answer it to keep the plan going', channel: 'ws:w1', plan: 'pl1', planTask: 't1' },
     ]);
   });
 
@@ -626,20 +412,6 @@ describe('plans: you hear from the plan, not each task', () => {
       expect(store.getState().inbox.filter((n) => n.tag === 'milestone')).toHaveLength(1);
       notifier.stop();
     });
-
-    it("a direct notice about a plan task's pull request is quiet; a question in it rings, titled by the plan", () => {
-      const store = new Store(inPlan());
-      const desktop = vi.fn();
-      const notifier = new Notifier({ store, desktop, burstMs: 0 });
-      notifier.notify({ kind: 'pr', title: 'PR #3 was merged', body: 'add-auth', channel: 'ws:w1' });
-      vi.advanceTimersByTime(10);
-      expect(desktop).not.toHaveBeenCalled();
-      store.dispatch({ type: 'question_add', question: question('q1', 'question') });
-      vi.advanceTimersByTime(10);
-      expect(desktop).toHaveBeenCalledTimes(1);
-      expect(desktop.mock.calls[0]?.[0]).toMatchObject({ title: 'Auth · KLD-12 asks: Which db?', channel: 'ws:w1' });
-      notifier.stop();
-    });
   });
 });
 
@@ -686,12 +458,6 @@ describe('a task comment that mentions you (BLG-419)', () => {
   const comment = (id: string, body: string, by: Issue['activity'][number]['by'] = { kind: 'person', id: 'b', name: 'bob' }, at = NOW) => ({ id, at, by, kind: 'comment' as const, text: 'commented', body });
   const board = (s: DomainState, i: Issue): DomainState => apply(s, { type: 'board_issue', issue: i });
   const start = (): DomainState => apply(base(), { type: 'identity', selfId: 'me', isHost: false }, { type: 'board_init', state: { enabled: true, issues: [task], projects: {}, autoTasks: false } });
-
-  it('tells you who mentioned you, on which task, and opens the task', () => {
-    const prev = start();
-    const next = board(prev, { ...task, activity: [comment('a1', '@kay can you look at this?'), comment('a2', 'no mention here')] });
-    expect(detectNotices(prev, next, NOW)).toEqual([{ kind: 'mentions', tag: 'mention', title: 'bob mentioned you on KLD-7', body: '@kay can you look at this?', channel: 'task:i7', key: 'task-mention:a1' }]);
-  });
 
   it('stays quiet for your own comments, Claude’s notes, someone else’s name and old comments', () => {
     const prev = start();

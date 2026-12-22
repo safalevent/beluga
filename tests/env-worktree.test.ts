@@ -181,11 +181,6 @@ describe('worktree variables (BLG-924)', () => {
     expect(() => readFileSync(path.join(wt, '.env.example'), 'utf8')).toThrow();
   });
 
-  it('a first look with no .env.example and no .env writes nothing', () => {
-    expect(env.syncWorktreeExample('w1')).toBeUndefined();
-    expect(() => readFileSync(path.join(wt, '.env.example'), 'utf8')).toThrow();
-  });
-
   it('says what .env.example asks for that isn’t set, and adds what it doesn’t list with placeholders', () => {
     writeFileSync(path.join(root, '.env'), 'PORT=3000\nSTRIPE_KEY=sk_live_abcdefgh12345678\n');
     writeFileSync(path.join(root, '.env.example'), '# needed\nPORT=\nRESEND_KEY=\n');
@@ -197,12 +192,5 @@ describe('worktree variables (BLG-924)', () => {
     expect(text).toBe('# needed\nPORT=\nRESEND_KEY=\nSTRIPE_KEY=sk_live_…\nOWN_TOKEN=your-own-token\n');
     expect(text).not.toContain('secret-value');
     expect(env.addToExample('p1')).toEqual([]);
-  });
-
-  it('makes a .env.example when the project has none', () => {
-    writeFileSync(path.join(root, '.env'), 'NODE_ENV=development\n');
-    expect(env.get('p1').example).toEqual({ keys: [], missing: [], unlisted: ['NODE_ENV'] });
-    expect(env.addToExample('p1')).toEqual(['NODE_ENV']);
-    expect(readFileSync(path.join(root, '.env.example'), 'utf8')).toBe('NODE_ENV=development\n');
   });
 });

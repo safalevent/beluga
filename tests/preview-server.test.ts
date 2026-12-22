@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, 
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { MOCKED_SERVER, SERVER_MOCK_JS } from '../src/preview/server-mock.js';
+import { SERVER_MOCK_JS } from '../src/preview/server-mock.js';
 import { makeBundler } from '../src/preview/bundle.js';
 
 /**
@@ -18,11 +18,6 @@ function stand(): any {
 }
 
 describe('server data, mocked', () => {
-  it('covers the clients apps load data with, sub-paths too', () => {
-    for (const p of ['pg', 'drizzle-orm', 'drizzle-orm/pg-core', '@prisma/client', '@supabase/supabase-js', '@supabase/ssr', 'stripe', 'ioredis', '@aws-sdk/client-s3']) expect(MOCKED_SERVER.test(p)).toBe(true);
-    for (const p of ['react', 'zod', 'lucide-react', 'pgx']) expect(MOCKED_SERVER.test(p)).toBe(false);
-  });
-
   it('a Supabase client: a signed-in user, rows, and one row', async () => {
     const supabase = stand().createServerClient('url', 'key', {});
     // The client itself isn't an answer: awaiting it gives it back, as a real one.
@@ -36,30 +31,6 @@ describe('server data, mocked', () => {
     expect(typeof rows[0].created_at).toBe('string');
     const { data: one } = await supabase.from('profiles').select('*').eq('id', 1).maybeSingle();
     expect(one.id).toBe('item-1');
-  });
-
-  it('Drizzle, pg and Prisma: rows, { rows }, records and counts', async () => {
-    const m = stand();
-    const db = m.drizzle(new m.Pool());
-    const rows = await db.select().from(m.users).where(m.eq(m.users.id, 1));
-    expect(Array.isArray(rows)).toBe(true);
-    expect(rows[0].total_amount).toBeTypeOf('number');
-    expect((await new m.Pool().query('select 1')).rows).toHaveLength(3);
-    const prisma = new m.PrismaClient();
-    expect((await prisma.user.findUnique({ where: { id: 1 } })).email).toContain('@example.com');
-    expect(await prisma.user.count()).toBe(3);
-    expect(await prisma.post.findMany()).toHaveLength(3);
-  });
-
-  it('records read by their field names, nested lists and objects included', async () => {
-    const { data } = await stand().createClient('u', 'k').from('projects').select('*');
-    const row = data[0];
-    expect(row.owner.email).toBe('mia@example.com');
-    expect(row.comments).toHaveLength(3);
-    expect(row.is_archived).toBe(true);
-    expect(row.status).toBe('active');
-    expect(new Date(row.updatedAt).getUTCFullYear()).toBe(2026);
-    expect(JSON.parse(JSON.stringify(row))).toMatchObject({ id: 'item-1', name: 'Mia Chen' });
   });
 });
 

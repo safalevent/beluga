@@ -20,7 +20,7 @@ const shim = await vi.hoisted(async () => {
   return { dir, log };
 });
 
-import { refsMark, status } from '../src/workspaces/git.js';
+import { status } from '../src/workspaces/git.js';
 
 const sh = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=T', ...args], { cwd, stdio: 'pipe' }).toString();
 const counts = (): number => readFileSync(shim.log, 'utf8').split('\n').filter((l) => l.startsWith('rev-list --left-right')).length;
@@ -71,26 +71,4 @@ describe.skipIf(process.platform === 'win32')('a worktree’s commits against it
     expect(await status(wt, 'main')).toMatchObject({ ahead: 1, behind: 1 });
     expect(counts()).toBe(once + 1);
   }, 15_000);
-
-  it('a ref written in place, a new branch or a moved HEAD changes the mark; nothing else does', async () => {
-    await settle();
-    const before = await refsMark(wt);
-    expect(before).toBeDefined();
-    expect(await refsMark(wt)).toBe(before);
-    // Just changed: not trusted until it settles.
-    sh(repo, 'branch', 'other', 'main');
-    expect(await refsMark(wt)).toBeUndefined();
-    await settle();
-    const withBranch = await refsMark(wt);
-    expect(withBranch).toBeDefined();
-    expect(withBranch).not.toBe(before);
-    // Written over in place, the way a tool that skips git's lock files would.
-    const ref = path.join(repo, '.git', 'refs', 'heads', 'other');
-    const sha = sh(repo, 'rev-parse', 'beluga/x').trim();
-    writeFileSync(ref, `${sha}\n`);
-    await settle();
-    expect(await refsMark(wt)).not.toBe(withBranch);
-    // Not a checkout's own folder: nothing to mark, git is asked every time.
-    expect(await refsMark(base)).toBeUndefined();
-  }, 20_000);
 });

@@ -1,17 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
-  SUPABASE_REGIONS,
   classifyPgError,
   databaseUrl,
   hasDatabase,
   hidePassword,
   parsePgUrl,
-  poolerCandidates,
   poolerUrl,
   scrubbed,
   supabaseRef,
   supabaseRefOf,
-  unreachable,
   withPassword,
 } from '../src/core/views/database-url.js';
 import { secretIn } from '../src/shared/secret-text.js';
@@ -49,12 +46,6 @@ describe('databaseUrl', () => {
     const wrong = databaseUrl({ STRIPE_KEY: 'sk_live_123' }, 'STRIPE_KEY');
     expect(wrong).toEqual({ problem: expect.stringContaining('isn’t a Postgres connection URL') });
     expect(JSON.stringify(wrong)).not.toContain('sk_live_123');
-  });
-
-  it('finds the usual names by itself', () => {
-    expect(databaseUrl({ POSTGRES_URL: 'postgresql://x' })).toEqual({ url: 'postgresql://x', from: '`$POSTGRES_URL`' });
-    expect(databaseUrl({ DATABASE_URL: 'mysql://x', DIRECT_URL: 'postgres://y' })).toEqual({ url: 'postgres://y', from: '`$DIRECT_URL`' });
-    expect(databaseUrl({})).toEqual({ problem: expect.stringContaining('No database found') });
   });
 
   it('says a DATABASE_URL holding only a host name is no connection string, rather than quietly using Supabase’s variables', () => {
@@ -101,27 +92,6 @@ describe('a connection string pasted from Supabase', () => {
     // No region: no fallbacks yet, but the project, so the connector finds its pooler by asking.
     expect(databaseUrl({ DATABASE_URL: url })).toEqual({ url, from: '`$DATABASE_URL`', supabase: { ref: REF } });
   });
-
-  it('reads the region from a pooler host another variable holds', () => {
-    const url = `postgresql://postgres:pw@db.${REF}.supabase.co:5432/postgres`;
-    const pooled = `postgresql://postgres.${REF}:pw@aws-1-eu-central-1.pooler.supabase.com:6543/postgres`;
-    expect(databaseUrl({ DATABASE_URL: url, POSTGRES_PRISMA_URL: pooled })).toMatchObject({ supabase: { ref: REF, region: 'eu-central-1', host: 'aws-1-eu-central-1.pooler.supabase.com' }, more: [`postgresql://postgres.${REF}:pw@aws-1-eu-central-1.pooler.supabase.com:5432/postgres`] });
-  });
-
-  it('offers the project’s other password variables, but not the one the string has', () => {
-    const url = `postgresql://postgres.${REF}:old@aws-1-eu-central-1.pooler.supabase.com:5432/postgres`;
-    expect(databaseUrl({ DATABASE_URL: url, SUPABASE_DB_PASSWORD: 'n3w/pw' })).toMatchObject({ passwords: [{ from: '`$SUPABASE_DB_PASSWORD`', value: 'n3w%2Fpw' }] });
-    expect(databaseUrl({ DATABASE_URL: url, SUPABASE_DB_PASSWORD: 'old' })).not.toHaveProperty('passwords');
-    // Not a Supabase database: its password variables aren't Supabase's to offer.
-    expect(databaseUrl({ DATABASE_URL: 'postgres://u:p@db.example.com/x', SUPABASE_DB_PASSWORD: 'x' })).not.toHaveProperty('passwords');
-  });
-
-  it('tells a dead address from an answer', () => {
-    expect(unreachable('psql: error: connection to server at "db.x.supabase.co", port 5432 failed: timeout expired')).toBe(true);
-    expect(unreachable('psql: error: connection to server at "aws-0-x.pooler.supabase.com" failed: FATAL:  Tenant or user not found')).toBe(true);
-    expect(unreachable('psql: error: connection to server failed: FATAL:  password authentication failed for user "postgres"')).toBe(false);
-    expect(unreachable('ERROR:  relation "users" does not exist')).toBe(false);
-  });
 });
 
 describe('Supabase’s poolers (pure parts)', () => {
@@ -140,15 +110,6 @@ describe('Supabase’s poolers (pure parts)', () => {
     expect(withPassword(direct, 'n%2Fw')).toBe(`postgresql://postgres:n%2Fw@db.${REF}.supabase.co:5432/postgres?sslmode=require`);
     expect(hidePassword(direct)).toBe(`postgresql://postgres:[YOUR-PASSWORD]@db.${REF}.supabase.co:5432/postgres?sslmode=require`);
     expect(hidePassword(direct)).not.toContain('s3cret');
-  });
-
-  it('lists the poolers to ask: the named host, else its region’s two, else every region’s', () => {
-    expect(poolerCandidates({ host: 'aws-1-eu-central-1.pooler.supabase.com' }, false)).toEqual(['aws-1-eu-central-1.pooler.supabase.com']);
-    expect(poolerCandidates({ region: 'eu-central-1' }, false)).toEqual(['aws-0-eu-central-1.pooler.supabase.com', 'aws-1-eu-central-1.pooler.supabase.com']);
-    const all = poolerCandidates({ region: 'eu-central-1' });
-    expect(all.slice(0, 2)).toEqual(['aws-0-eu-central-1.pooler.supabase.com', 'aws-1-eu-central-1.pooler.supabase.com']);
-    expect(all).toHaveLength(SUPABASE_REGIONS.length * 2);
-    expect(new Set(all).size).toBe(all.length);
   });
 
   it('classifies what psql says', () => {

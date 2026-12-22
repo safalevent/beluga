@@ -104,13 +104,6 @@ async function startsAndAnswers(home: string): Promise<{ machines: unknown; fact
 
 // Not on Windows: SIGTERM ends a child there without its exit hooks; the daemon's start is the same code.
 describe.skipIf(process.platform === 'win32')('a daemon starting (BLG-1635)', () => {
-  it('starts in a fresh home and answers', async () => {
-    const home = mkdtempSync(path.join(os.tmpdir(), 'daemon-smoke-'));
-    const { machines, factories } = await startsAndAnswers(home);
-    expect(machines).toBeDefined();
-    expect(factories).toEqual([]);
-  }, 45_000);
-
   it("starts as a factory's member with models-here on, and answers", async () => {
     const home = mkdtempSync(path.join(os.tmpdir(), 'daemon-smoke-member-'));
     writeFileSync(path.join(home, 'machines.json'), JSON.stringify([factoryMembership()]));

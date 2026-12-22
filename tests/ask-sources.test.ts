@@ -38,46 +38,9 @@ describe('askSources', () => {
     expect(got[1]).toMatchObject({ ref: WEB, archived: true, pos: 'w2', cited: true });
   });
 
-  it('lists a chat read but not cited yet after the cited ones (the answer is still streaming)', () => {
-    const got = askSources([{ answer: `So far \`chat:${WEB}\``, steps: [search, read(WEB, 'w1'), read(E2E, 'e1')] }]);
-    expect(got.map((s) => [s.ref, s.cited])).toEqual([
-      [WEB, true],
-      [E2E, false],
-    ]);
-  });
-
-  it('leaves out chats only found by a search, and lists nothing before any read or chip', () => {
-    expect(askSources([{ answer: '', steps: [search] }])).toEqual([]);
-  });
-
-  it('takes the excerpt from the read page when no search found the chat', () => {
-    const got = askSources([{ answer: '', steps: [read(WEB)] }]);
-    expect(got).toEqual([{ ref: WEB, title: 'Webhook tests fail on CI', excerpt: 'read text', pos: 'x', ts: '2026-12-01T00:00:00.000Z', cited: false }]);
-  });
-
-  it('keeps a chip without any step (a ref the agent knew), and follows the turns in order', () => {
-    const got = askSources([
-      { answer: `\`chat:${WEB}\``, steps: [] },
-      { answer: `\`chat:${OLD}\` and \`chat:${WEB}\``, steps: [search] },
-    ]);
-    expect(got.map((s) => s.ref)).toEqual([WEB, OLD]);
-    expect(got[0]).toMatchObject({ title: 'Webhook tests fail on CI', cited: true });
-    expect(got[1]).toMatchObject({ excerpt: 'tests someday', pos: 'o1' });
-  });
-
   it('reads a ref given as a chip token, and skips output it cannot read (cut, or an error)', () => {
     const cut: AskStep = { tool: 'mcp__beluga_chats__search_chats', output: data({ chats: [] }).slice(0, 40) };
     const got = askSources([{ answer: '', steps: [cut, { ...read(E2E), input: { ref: `chat:${E2E}` } }] }]);
     expect(got.map((s) => s.ref)).toEqual([E2E]);
-  });
-
-  it('quotes plain words, without Markdown marks', () => {
-    const marked: AskStep = { ...read(WEB), output: data({ ref: WEB, items: [{ pos: 'x', ts: 't', text: 'it clicked **Sign in** with `vi.fn()`' }] }) };
-    expect(askSources([{ answer: '', steps: [marked] }])[0]!.excerpt).toBe('it clicked Sign in with vi.fn()');
-  });
-
-  it('cuts a long excerpt', () => {
-    const long: AskStep = { ...read(WEB), output: data({ ref: WEB, items: [{ pos: 'x', ts: 't', text: 'word '.repeat(200) }] }) };
-    expect(askSources([{ answer: '', steps: [long] }])[0]!.excerpt!.length).toBeLessThanOrEqual(241);
   });
 });

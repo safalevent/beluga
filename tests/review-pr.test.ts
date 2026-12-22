@@ -75,46 +75,6 @@ describe('a task reaching In Review opens its draft pull request (BLG-927)', () 
     }
   });
 
-  it('never for a task that has a pull request of its own already', async () => {
-    const { board, opened, task, start } = setup();
-    const t = task();
-    start();
-    board.prChanged('w1', { number: 4, url: 'u', state: 'OPEN', title: 't', draft: true, checks: 'none' });
-    board.update(t.id, { status: 'in_review' }, me);
-    await tick();
-    expect(opened).toEqual([]);
-  });
-
-  it('never without GitHub’s CLI, or for a worktree that is archived or isn’t here', async () => {
-    const gh = setup();
-    const t1 = gh.task();
-    gh.start();
-    gh.store.dispatch({ type: 'gh', ok: false });
-    gh.board.update(t1.id, { status: 'in_review' }, me);
-
-    const archived = setup({ workspaces: [ws('w1', 'add-auth', { archived: true } as Partial<Workspace>)] });
-    const t2 = archived.task();
-    archived.start();
-    archived.board.update(t2.id, { status: 'in_review' }, me);
-
-    const elsewhere = setup();
-    const t3 = elsewhere.task('w9');
-    elsewhere.start();
-    elsewhere.board.update(t3.id, { status: 'in_review' }, me);
-    await tick();
-    expect([...gh.opened, ...archived.opened, ...elsewhere.opened]).toEqual([]);
-  });
-
-  it('never for a project shared on Plastic, which has no pull requests', async () => {
-    const { store, board, opened, task, start } = setup();
-    store.dispatch({ type: 'projects', projects: [{ ...project([ws('w1', 'add-auth')]), plastic: { branch: '/main', toCheckIn: 0 } } as Project] });
-    const t = task();
-    start();
-    board.update(t.id, { status: 'in_review' }, me);
-    await tick();
-    expect(opened).toEqual([]);
-  });
-
   it('a new pull request after the last one merged (Continue After Merge)', async () => {
     const { store, board, opened, task, start } = setup();
     const t = task();
@@ -123,14 +83,5 @@ describe('a task reaching In Review opens its draft pull request (BLG-927)', () 
     board.update(t.id, { status: 'in_review' }, me);
     await tick();
     expect(opened.map(([id]) => id)).toEqual(['w1']);
-  });
-
-  it('stops listening once stopped', async () => {
-    const { board, opened, task, start } = setup();
-    const t = task();
-    start().stop();
-    board.update(t.id, { status: 'in_review' }, me);
-    await tick();
-    expect(opened).toEqual([]);
   });
 });

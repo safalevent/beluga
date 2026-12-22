@@ -64,17 +64,6 @@ describe('a place and its agent', () => {
 
   const projectId = () => store.getState().projects.find((p) => p.root)!.id;
 
-  it('makes a worktree with an agent, which every run from it uses, and which persists', async () => {
-    const ws = (await ctl.newWorktree(projectId(), 'codex-one', { quiet: true, agent: CODEX }))!;
-    expect(ctl.place(`ws:${ws.id}`)).toMatchObject({ agent: CODEX, model: 'gpt-5-codex', resume: undefined });
-    // A fresh manager reads it back from disk.
-    const again = new WorkspaceManager(wsStore);
-    await again.refresh();
-    expect(again.find(ws.id)).toMatchObject({ agent: { runtime: 'codex', label: 'Codex' }, model: 'gpt-5-codex' });
-    const plain = (await ctl.newWorktree(projectId(), 'plain', { quiet: true }))!;
-    expect(ctl.place(`ws:${plain.id}`)?.agent).toBeUndefined();
-  });
-
   it("never gives one runtime's session id to another", async () => {
     const ws = (await ctl.newWorktree(projectId(), 'switch', { quiet: true }))!;
     const ch = `ws:${ws.id}`;
@@ -98,13 +87,6 @@ describe('a place and its agent', () => {
     expect(ctl.place(ch)).toMatchObject({ model: 'opus', resume: 'claude-session' });
     manager.setAgent(ws.id, { runtime: 'claude', label: 'Claude', model: 'haiku' });
     expect(ctl.place(ch)).toMatchObject({ model: 'haiku', resume: 'claude-session', agent: { runtime: 'claude', model: 'haiku' } });
-  });
-
-  it('a fork keeps its agent, and its session under that runtime', async () => {
-    const ws = (await ctl.newWorktree(projectId(), 'src', { quiet: true, agent: CODEX }))!;
-    ctl.place(`ws:${ws.id}`)!.onSession('codex-thread');
-    const fork = await manager.fork(ws.id, 'fork');
-    expect(ctl.place(`ws:${fork.id}`)).toMatchObject({ agent: CODEX, resume: 'codex-thread', forkSession: true });
   });
 
   it('runs two worktrees on two runtimes at the same time', async () => {

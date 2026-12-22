@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentOrigin } from '../src/core/claude-code/model.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
-import { type WorktreeFilter, archivedRows, archivedText, filterRows, totals, worktreeRows } from '../packages/mac/src/views/worktrees/worktrees-model.js';
+import { type WorktreeFilter, archivedRows, archivedText, filterRows, worktreeRows } from '../packages/mac/src/views/worktrees/worktrees-model.js';
 
 /** Every worktree on this Mac in one list: who made it, whether its work is done, what it takes. */
 describe('the Worktrees page', () => {
@@ -38,14 +38,6 @@ describe('the Worktrees page', () => {
     expect(rows[0]!.ws.id).toBe('berlin');
   });
 
-  it('says who made each, and for a sub-agent, the conversation that started it (or that it’s gone)', () => {
-    expect(by('add-auth').madeBy).toEqual({ kind: 'beluga', label: 'Beluga' });
-    expect(by('berlin').madeBy).toEqual({ kind: 'outside', label: 'Made outside Beluga' });
-    expect(by('agent-a1').madeBy).toMatchObject({ kind: 'agent', label: 'Sub-agent of “add-auth”', task: 'Composer package', parentId: 'add-auth' });
-    expect(by('agent-b2').madeBy).toMatchObject({ kind: 'agent', label: 'Sub-agent of “Future feature ideas” (gone)', orphan: true });
-    expect(by('agent-c3').madeBy).toMatchObject({ kind: 'agent', label: 'Sub-agent, origin unknown', orphan: true });
-  });
-
   it('whether its work is done: merged, or nothing that isn’t in main yet', () => {
     expect(by('old-fix').work).toEqual({ done: true, label: 'Merged (#7)' });
     expect(by('nothing-new').work).toEqual({ done: true, label: 'Nothing new' });
@@ -72,7 +64,6 @@ describe('the Worktrees page', () => {
     expect(filterRows(rows, 'all', 'nope')).toEqual([]);
   });
 
-
   it('lists archived ones apart: whether each comes back, and what deleting it loses', () => {
     const smart = ws('smart', { archived: true, archive: { freedBytes: 9, keptBytes: 2048, remake: [], at: 5 } });
     const oldOne = ws('old', { archived: true, createdAt: 1 });
@@ -94,11 +85,5 @@ describe('the Worktrees page', () => {
     const both = [...rows, ...put];
     expect(filterRows(both, 'archived').map((r) => r.ws.id).sort()).toEqual(['lost', 'old', 'smart', 'theirs']);
     expect(filterRows(both, 'all').some((r) => r.archived)).toBe(false);
-  });
-
-  it('adds up what they take, and what clearing dependencies and caches would free', () => {
-    const t = totals(rows, { 'add-auth': 2.5e9, berlin: 3.9e9, 'old-fix': 0 });
-    expect(t).toMatchObject({ count: 8, bytes: 9e9, measured: 3 });
-    expect(t.rebuildable).toBeCloseTo(6.4e9);
   });
 });

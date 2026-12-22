@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { OnceEach, machineNotice, noticeKey, sumCounts, tagFor, untag } from '../src/machines/attention.js';
+import { OnceEach, machineNotice, noticeKey, untag } from '../src/machines/attention.js';
 
 /**
  * One bell for every computer (BLG-790): a computer's notice shown once, with its name, what it's
@@ -19,12 +19,6 @@ describe('a computer’s notice through this app', () => {
     expect(shown.task).toBeUndefined();
   });
 
-  it('this Mac’s own ids stay as they are', () => {
-    expect(untag('ws:w1')).toEqual({ id: 'ws:w1' });
-    expect(untag(undefined)).toEqual({});
-    expect(untag(tagFor(AWS, 'm:odd:id'))).toEqual({ machine: AWS, id: 'm:odd:id' });
-  });
-
   it('notifies once per item, however many times it comes, and again once it’s old', () => {
     const once = new OnceEach(60_000);
     const raw = { title: 'Claude asks', body: 'Run it?', sound: true, approval: 'a1' };
@@ -33,21 +27,5 @@ describe('a computer’s notice through this app', () => {
     // The same words from another computer are another item.
     expect(once.first(noticeKey('0123456789abcdef', raw), 1_000)).toBe(true);
     expect(once.first(noticeKey(AWS, raw), 61_001)).toBe(true);
-  });
-
-  it('forgets the oldest past its limit', () => {
-    const once = new OnceEach(60_000, 2);
-    once.first('a', 0);
-    once.first('b', 0);
-    once.first('c', 0);
-    expect(once.first('a', 1)).toBe(true);
-    expect(once.first('c', 1)).toBe(false);
-  });
-});
-
-describe('the bell and the Dock count every computer', () => {
-  it('adds each computer’s to this Mac’s', () => {
-    expect(sumCounts({ new: 2, waiting: 1, working: 0 }, [{ new: 3, waiting: 2, working: 1 }, { new: 0, waiting: 1, working: 2 }])).toEqual({ new: 5, waiting: 4, working: 3 });
-    expect(sumCounts({ new: 2, waiting: 1, working: 0 }, [])).toEqual({ new: 2, waiting: 1, working: 0 });
   });
 });

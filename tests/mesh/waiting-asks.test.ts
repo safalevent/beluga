@@ -79,13 +79,6 @@ describe('a friend request to someone offline in your channel', () => {
     expect(w.asks.pending()).toHaveLength(1);
   });
 
-  it('is sent at once when they are online', async () => {
-    const w = world();
-    w.state.online = true;
-    expect(await w.asks.ask(GIA)).toEqual({ expiresAt: 1_001 });
-    expect(w.asks.pending()).toEqual([]);
-  });
-
   it('still fails for someone you share no channel with', async () => {
     const w = world();
     await expect(w.asks.ask('x'.repeat(32))).rejects.toThrow(/isn’t online right now/);

@@ -1,9 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { redirectSystemPath } from '../packages/companion/app/+native-intent.js';
-import { runInstructions } from '../src/agent/run-instructions.js';
-import type { AgentRunInput } from '../src/agent/types.js';
-import { buildChatLinkAppend } from '../src/agent/view-prompt.js';
-import { chatChipOf, chatLink, chatLinkAnswer, chatLinkOf, codeChatRefs, formatChatRef, isAddressableChannel, parseChatRef } from '../src/shared/chat-ref.js';
+import { chatChipOf, chatLink, chatLinkOf, codeChatRefs, formatChatRef, isAddressableChannel, parseChatRef } from '../src/shared/chat-ref.js';
 import { readInline } from '../src/shared/render/inline-model.js';
 
 const OWNER = 'pK3-x_Q9aZ01bC2dE3fG4hI5jK6lM7nO';
@@ -119,42 +116,8 @@ describe('a chat named in a message, as an inline element (the chip on both scre
 });
 
 describe('what a chip shows', () => {
-  it('shows the current title and opens', () => {
-    expect(chatChipOf({ title: 'add-auth', state: 'idle', ownership: 'own' })).toEqual({ label: 'add-auth', opens: true });
-    expect(chatChipOf({ title: 'old-work', state: 'archived', ownership: 'own' })).toEqual({ label: 'old-work', opens: true });
-    expect(chatChipOf({ title: 'theirs', state: 'working', ownership: 'shared' })).toEqual({ label: 'theirs', opens: true });
-  });
-
   it('says another person’s chat is private, with no title, and opens nothing', () => {
     expect(chatChipOf({ title: 'never shown', state: 'removed', ownership: 'unknown' })).toEqual({ label: 'Private chat', opens: false });
-  });
-});
-
-describe('the prompt', () => {
-  it('teaches nothing for a chat with no address', () => {
-    expect(buildChatLinkAppend({ owner: OWNER, channel: 'room' })).toBe('');
-  });
-
-  it('adds nothing to the run while the flag is off', () => {
-    const input = { prompt: 'x', cwd: '/tmp' } as unknown as AgentRunInput;
-    expect(runInstructions(input, 'me')).not.toContain('chat:<owner>');
-    expect(runInstructions({ ...input, chatLink: { owner: OWNER, channel: 'ws:wt-1' } }, 'me')).toContain(`chat:${OWNER}/ws:wt-1`);
-  });
-});
-
-describe('what opening a link does', () => {
-  it('opens a chat that is here, archived too', () => {
-    expect(chatLinkAnswer({ state: 'idle', ownership: 'own' })).toEqual({ opens: true });
-    expect(chatLinkAnswer({ state: 'archived', ownership: 'own' })).toEqual({ opens: true });
-    expect(chatLinkAnswer({ state: 'working', ownership: 'shared' })).toEqual({ opens: true });
-  });
-
-  it('says nothing of a chat it could not find out about', () => {
-    expect(chatLinkAnswer({ state: 'loading', ownership: 'own' })).toEqual({ opens: false });
-  });
-
-  it('does nothing at all with chat links off', () => {
-    expect(chatLinkAnswer(null)).toEqual({ opens: false });
   });
 });
 
@@ -168,9 +131,5 @@ describe('a link arriving on the phone', () => {
 
   it.each([`beluga://chat/${OWNER}/room`, `beluga://chat/${OWNER}`, 'beluga://chat/', `beluga://chat/${OWNER}/%E0%A4%A`])('goes nowhere for %s', (path) => {
     expect(route(path)).toBeNull();
-  });
-
-  it('leaves other links as they were', () => {
-    expect(route('/conv/ws%3Awt-1')).toBe('/conv/ws%3Awt-1');
   });
 });

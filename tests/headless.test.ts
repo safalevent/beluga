@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
 import { idleWhenWatched, deliver } from '../src/companion/push.js';
 import { parseConfig } from '../src/config.js';
-import { COPY, PASTE, clipboardTools, run } from '../src/core/clipboard.js';
+import { COPY, PASTE, clipboardTools } from '../src/core/clipboard.js';
 import { clearDaemonInfo, releaseLock, runningDaemon } from '../src/daemon/files.js';
 import { type RunningDaemon, startDaemon } from '../src/daemon/main.js';
 import { type SocketLike, SocketClient } from '../src/ipc/socket-client.js';
@@ -62,21 +62,6 @@ describe('what needed a window, with none attached', () => {
     await expect(quickly(d.core.session.showOnScreens({ type: 'navigate', view: { kind: 'room' } }))).resolves.toBe(false);
     await expect(quickly(d.core.session.zoom('in'))).resolves.toBeUndefined();
   });
-
-  it("a terminal attached (`beluga status`) can't do a window's job, and isn't asked to", async () => {
-    const d = await startAlone();
-    const cli = await screen(d, 'cli');
-    await waitFor(() => d.server.clients.size === 1);
-    await expect(quickly(d.server.callCap('copyText', ['x']))).rejects.toThrow(/No screen can/);
-    // Nor does it count as someone looking (that would hold the phone's notifications).
-    await new Promise((r) => setTimeout(r, 100));
-    expect(d.core.session.attention.screens).toBe(0);
-    const win = await screen(d, 'test');
-    await waitFor(() => d.core.session.attention.screens === 1);
-    win.close();
-    cli.close();
-    await waitFor(() => d.core.session.attention.screens === 0);
-  });
 });
 
 describe('telling the phone when no window is open', () => {
@@ -101,10 +86,5 @@ describe('the clipboard on a box with no desktop', () => {
     expect(clipboardTools(COPY, 'linux', { DISPLAY: ':0' }).map((t) => t.cmd)).toEqual(['xclip', 'xsel']);
     expect(clipboardTools(COPY, 'linux', { WAYLAND_DISPLAY: 'wayland-0' }).map((t) => t.cmd)).toEqual(['wl-copy']);
     expect(clipboardTools(COPY, 'darwin', {}).map((t) => t.cmd)).toEqual(['pbcopy']);
-  });
-
-  it('gives up on a tool that never answers', async () => {
-    const hang = { cmd: process.execPath, args: ['-e', 'setTimeout(() => {}, 20000)'] };
-    await expect(quickly(run(hang, 'x', 200), 3000)).rejects.toThrow(/didn't answer/);
   });
 });

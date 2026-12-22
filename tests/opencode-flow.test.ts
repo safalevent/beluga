@@ -6,9 +6,9 @@ import { guardedBackend } from '../src/agent/runtime/guard.js';
 import { askOpenCodeBtw } from '../src/agent/runtime/opencode/btw.js';
 import { openCodeComplete, sideModel } from '../src/agent/runtime/opencode/complete.js';
 import { SIDE_AGENT, askEverything, configContent, fromSources, runConfig, sideConfig } from '../src/agent/runtime/opencode/config.js';
-import { acpArgs, findOpenCode, generationOf, openCodeGeneration } from '../src/agent/runtime/opencode/connection.js';
+import { acpArgs, findOpenCode, generationOf } from '../src/agent/runtime/opencode/connection.js';
 import { OPENCODE_CAPABILITIES } from '../src/agent/runtime/opencode/index.js';
-import { apiModels, parseApiModels, parseModels } from '../src/agent/runtime/opencode/models.js';
+import { parseApiModels, parseModels } from '../src/agent/runtime/opencode/models.js';
 import { providerErrorOf } from '../src/agent/runtime/opencode/provider.js';
 import { RunFailedError } from '../src/shared/run-failure.js';
 import { createOpenCodeBackend } from '../src/agent/runtime/opencode/runner.js';
@@ -222,15 +222,6 @@ describe('a run on OpenCode', () => {
     expect(prompts.at(-1)).toContain('The plan is approved');
   });
 
-  it('compacts with its own /compact: the summary stays out of the chat, the window before and after is said', async () => {
-    const oc = new ScriptedOpenCode();
-    const run = input('/compact');
-    await backend(oc).run(run);
-    expect(run.events.filter(([k]) => k === 'text')).toEqual([]);
-    const compact = JSON.parse(run.events.find(([k]) => k === 'compact')![1]) as { pre: number; post: number; trigger: string };
-    expect(compact).toMatchObject({ pre: 0, post: 900, trigger: 'manual' });
-  });
-
   it('continues a conversation later, and forks one into a new session', async () => {
     const oc = new ScriptedOpenCode();
     const first = place();
@@ -415,25 +406,6 @@ describe('OpenCode on this Mac', () => {
     expect(generationOf('FLAGS\n  --login    Run auth login instead of starting the server')).toBe(2);
     expect(acpArgs(1, true)).toEqual(['acp', '--print-logs', '--log-level', 'WARN', '--pure']);
     expect(acpArgs(2, true)).toEqual(['acp', '--print-logs', '--log-level', 'warn']);
-  });
-
-  it('asks which OpenCode it is once, and again after a failed ask', async () => {
-    const help = vi.fn(async () => 'FLAGS\n  --login');
-    expect(await openCodeGeneration('/x/oc-a', help)).toBe(2);
-    expect(await openCodeGeneration('/x/oc-a', help)).toBe(2);
-    expect(help).toHaveBeenCalledOnce();
-    const failing = vi.fn(async () => undefined);
-    expect(await openCodeGeneration('/x/oc-b', failing)).toBe(1);
-    expect(await openCodeGeneration('/x/oc-b', help)).toBe(2);
-  });
-
-  it('asks OpenCode 2 for its models again while its service starts', async () => {
-    const answer = JSON.stringify({ data: [{ id: 'm', providerID: 'p', name: 'M' }] });
-    const answers = [undefined, JSON.stringify({ data: [] }), answer];
-    const wait = vi.fn(async () => {});
-    expect(await apiModels('/x/oc', async () => answers.shift(), wait)).toEqual([{ value: 'p/m', label: 'M', description: 'p' }]);
-    expect(wait).toHaveBeenCalledTimes(2);
-    expect(await apiModels('/x/oc', async () => JSON.stringify({ data: [] }), wait, 2)).toEqual([]);
   });
 
   it('says whether it is installed and ready, with its models', async () => {

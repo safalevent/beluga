@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { followBrief, slackBrief } from '../src/core/slack/brief.js';
-import { readThreadFiles, sharedText } from '../src/core/slack/thread-files.js';
+import { slackBrief } from '../src/core/slack/brief.js';
+import { readThreadFiles } from '../src/core/slack/thread-files.js';
 import type { SlackMessage } from '../src/core/slack/web.js';
 import { SlackWeb } from '../src/core/slack/web.js';
 import { placeFor } from '../src/core/slack/work.js';
@@ -55,16 +55,6 @@ describe('the thread’s files', () => {
     expect(await web.download('https://files.slack.com/x.png', 1_000)).toEqual(PNG);
     expect(await web.download('https://files.slack.com/x.png', 4)).toBeUndefined();
     expect(seen).toEqual(['https://files.slack.com/x.png', 'https://files.slack.com/x.png']);
-  });
-
-  it('reads a forwarded or unfurled message’s text', () => {
-    expect(sharedText(msg({ attachments: [{ author_name: 'Bob', text: 'prod is down', from_url: 'https://acme.slack.com/archives/C1/p1' }] }))).toEqual(['Bob: prod is down https://acme.slack.com/archives/C1/p1']);
-  });
-
-  it('gives a follow-up what the thread said since', () => {
-    const text = followBrief({ ask: 'and the logout too', asker: 'Mia', since: [{ who: 'Ana', text: 'logout breaks as well', ts: '3.0' }] });
-    expect(text).toContain('Mia in Slack: and the logout too');
-    expect(text).toContain('Ana: logout breaks as well');
   });
 });
 

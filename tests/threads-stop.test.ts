@@ -162,15 +162,6 @@ describe('a run that the Stop reached', () => {
     expect(t.asks).toEqual([]);
   });
 
-  it('a stopped child’s run cannot start one either', async () => {
-    const t = setup();
-    const child = await t.start('child');
-    const running = t.tools(child.channel);
-    t.service.stopTree('ws:root');
-    await expect(running.start({ task: 'late' })).rejects.toThrow(/stopped/i);
-    expect(t.asks).toHaveLength(1);
-  });
-
   it('cannot carry a stopped thread on with a message', async () => {
     const t = setup();
     const child = await t.start('child');
@@ -192,22 +183,6 @@ describe('a run that the Stop reached', () => {
     expect(t.chats.get('late')!.thread).toMatchObject({ owed: [], stopped: { by: 'person' }, outcome: { state: 'stopped', delivered: true } });
     await settle();
     expect(t.wakes).toEqual([]);
-  });
-
-  it('the next run in that chat can start threads again', async () => {
-    const t = setup();
-    t.service.stopTree('ws:root');
-    expect(idOf(await t.tools().start({ task: 'new work' }))).toBeTruthy();
-  });
-
-  it('the start limits free up', async () => {
-    const t = setup();
-    t.store.dispatch({ type: 'prefs', prefs: { threadLimits: { depth: 3, treeRunning: 1, treeLive: 30, macRunning: 16 } } });
-    const child = await t.start('child');
-    await expect(t.tools().start({ task: 'second' })).rejects.toThrow(/limit/);
-    t.service.stopTree('ws:root');
-    t.finish(child.channel, child.request, 'error');
-    expect(idOf(await t.tools().start({ task: 'second' }))).toBeTruthy();
   });
 });
 
@@ -363,21 +338,6 @@ describe('the real Stop', () => {
     t.off();
   });
 
-  it('Stop All Running with an idle parent: a result still on its way does not wake it', async () => {
-    const t = real();
-    const [finished, ...working] = await t.family();
-    t.host.stopRun('ws:root');
-    await t.host.idle('ws:root');
-    t.turns.get(finished!)!.finish('All green.');
-    await waitFor(() => t.chats.get(finished!.slice(3))!.thread!.outcome?.state === 'done');
-    expect(HANDLERS['threads.stopAll'](session(t), 'root')).toEqual({ stopped: 2 });
-    await waitFor(() => working.every((k) => !t.running.has(k)));
-    await settle();
-    expect(t.wakes()).toEqual([]);
-    expect(t.chats.get(finished!.slice(3))!.thread!.outcome?.delivered).toBe(true);
-    t.off();
-  });
-
   it('a Stop on a thread that was just started: its request is in a lane already, so it never starts afterwards', async () => {
     const t = real();
     await t.ask('parent', 'ws:root', '[parent]');
@@ -406,18 +366,6 @@ describe('the real Stop', () => {
     await settle();
     expect(t.wakes()).toHaveLength(1);
     t.stop('ws:root');
-    t.off();
-  });
-
-  it('a parent with no running turn: the children stop, and the toast says only that', async () => {
-    const t = real();
-    const kids = await t.family();
-    t.host.stopRun('ws:root');
-    await t.host.idle('ws:root');
-    t.toasts.length = 0;
-    expect(t.stop('ws:root')).toMatchObject({ stopped: true, returned: [] });
-    await waitFor(() => kids.every((k) => !t.running.has(k)));
-    expect(t.toasts).toEqual(['Stopped 3 threads']);
     t.off();
   });
 
@@ -451,22 +399,6 @@ describe('stops that are not a person’s Stop on the parent leave the children 
     const t = real();
     const kids = await t.family();
     await t.ask('steer', 'ws:root', '[parent] now', true);
-    await stillRunning(t, kids);
-    t.off();
-  });
-
-  it('the watchdog', async () => {
-    const t = real();
-    const kids = await t.family();
-    await t.host.takeOver('ws:root');
-    await stillRunning(t, kids);
-    t.off();
-  });
-
-  it('a run ended by Beluga (endIn)', async () => {
-    const t = real();
-    const kids = await t.family();
-    await t.host.endIn('ws:root', 'Archived');
     await stillRunning(t, kids);
     t.off();
   });

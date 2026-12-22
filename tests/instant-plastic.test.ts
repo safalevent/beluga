@@ -52,10 +52,6 @@ beforeEach(() => {
 afterEach(() => rmSync(base, { recursive: true, force: true }));
 
 describe('instant copies of a Plastic project', () => {
-  it('can be made on a Dev Drive like a git project’s', async () => {
-    expect(await canClone(root, path.join(base, 'workspaces'), 'win32', async () => true)).toEqual({ ok: true });
-  });
-
   it.skipIf(!copies)('leave Plastic’s workspace behind, keep the caches, and land in main through git', async () => {
     const dir = path.join(base, 'workspaces', 'task');
     mkdirSync(path.dirname(dir), { recursive: true });

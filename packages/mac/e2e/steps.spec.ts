@@ -62,7 +62,7 @@ test('once Claude answers, its steps fold away; Show Steps opens them, and Hide 
   await expect(steps).toHaveCount(0);
 });
 
-test('a Bash step opens to show its command and output, and thinking opens to show the thinking', async ({ page }) => {
+test('a Bash step opens to show its command and output, and thinking opens to show the thinking', async ({ page, context }) => {
   await openWorkspace(page, 'new-hero', 'landing');
   const card = await answer(page, 'run the tests please');
   await card.hover();
@@ -87,6 +87,13 @@ test('a Bash step opens to show its command and output, and thinking opens to sh
   await expect(detail.getByText(/24 passed/)).toBeVisible();
   // The output's colours survive (green for passed).
   await expect(detail.locator('span', { hasText: '24 passed' }).first()).toHaveCSS('color', /rgb/);
+
+  // Copy says it worked on the button itself (the Mac draws no toasts), then offers itself again.
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await detail.getByRole('button', { name: 'Copy the output' }).click();
+  await expect(detail.getByRole('button', { name: 'Copied the output' })).toHaveText('Copied');
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain('24 passed');
+  await expect(detail.getByRole('button', { name: 'Copy the output' })).toBeVisible();
 
   const thinking = steps.locator('[data-step-kind="thinking"]').first();
   await expect(thinking).toContainText(/Thought/);

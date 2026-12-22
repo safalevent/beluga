@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { belugaEnv } from '../core/beluga-env.js';
 import { belugaHome } from '../core/home.js';
@@ -169,6 +169,7 @@ export function demoFactoryHost(now: () => number = Date.now, workspaceOf?: (nam
         const view = need(id);
         const step = (a ?? { kind: 'stable' }) as { kind: string; path?: string };
         if (step.kind === 'builds') return [{ path: '/Users/you/Projects/beluga/pre-out/beluga-server-pre-linux-x64.tar.gz', name: 'beluga-server-pre-linux-x64.tar.gz', size: 72_000_000, at: now() - 4 * 60_000, channel: 'pre', arch: 'x64' }];
+        if (step.kind === 'check') return { state: 'idle', words: 'Beluga 3.16.0 is out.', version: view.version, latest: '3.16.0', newer: true };
         if (step.kind === 'status') {
           updateLooks++;
           if (updateLooks < 3) return { state: 'sending', words: 'Sending beluga-server-pre-linux-x64.tar.gz…', progress: updateLooks / 3 };
@@ -177,6 +178,17 @@ export function demoFactoryHost(now: () => number = Date.now, workspaceOf?: (nam
         }
         updateLooks = 0;
         return { state: step.kind === 'file' ? 'sending' : 'restarting', words: step.kind === 'file' ? 'Sending beluga-server-pre-linux-x64.tar.gz…' : 'Installing the latest release; Beluga there restarts by itself.', progress: 0 };
+      }
+      case 'factory.repair': {
+        // Its Beluga stopped (the demo-offline file): the terminal says what a repair does, and it's back a moment later.
+        const view = need(id);
+        if (a) {
+          setTimeout(() => {
+            rmSync(path.join(belugaHome(), DEMO_OFFLINE_FILE), { force: true });
+            onChange?.(list());
+          }, 5_000).unref?.();
+        }
+        return { host: `${view.name}.tail1234.ts.net`, command: 'echo "An update broke off halfway. Putting the version from before back..."; sleep 1; echo "Starting Beluga..."; sleep 1; echo "Beluga is running."' };
       }
       case 'factory.task.doHere': {
         // Do It on My Mac: yours, done on this computer (the demo makes no worktree).
@@ -243,6 +255,20 @@ export function demoFactoryHost(now: () => number = Date.now, workspaceOf?: (nam
         if (typeof a === 'string' && a.startsWith('server-')) joined = { ...joined, modelServers: (joined.modelServers ?? []).filter((x) => `server-${x.port}` !== a) };
         return { ok: true };
       }
+      case 'factory.github.signIn':
+        // The demo's GitHub takes the code by itself a moment later.
+        setTimeout(() => {
+          if (!joined) return;
+          joined = { ...joined, you: { ...joined.you, git: { ...joined.you.git, github: true, needed: false } } };
+          onChange?.(list());
+        }, 6_000).unref?.();
+        return { url: 'https://github.com/login/device', code: 'WDJB-MJHT' };
+      case 'factory.github.signOut':
+        joined = { ...need(id), you: { ...need(id).you, git: { ...need(id).you.git, github: false } } };
+        return { ok: true };
+      case 'factory.git.identity':
+        joined = { ...need(id), you: { ...need(id).you, git: { github: false, ...need(id).you.git, ...(a as { name: string; email: string }) } } };
+        return { ok: true };
       case 'factory.signIn.remove': {
         const view = need(id);
         // BLG-1646: the target says whose account: yours goes; the factory's own is signed out and stays listed.
@@ -255,7 +281,7 @@ export function demoFactoryHost(now: () => number = Date.now, workspaceOf?: (nam
         return { ok: true };
     }
   };
-  const list = (): FactoryView[] => (joined ? [joined] : []);
+  const list = (): FactoryView[] => (joined ? [existsSync(path.join(belugaHome(), DEMO_OFFLINE_FILE)) ? { ...joined, online: false, reconnecting: true } : joined] : []);
   return {
     list,
     ownsUpdate: true,

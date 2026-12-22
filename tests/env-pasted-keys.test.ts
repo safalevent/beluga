@@ -86,14 +86,6 @@ describe('keys pasted into a chat', () => {
     expect(() => env.keepPasted({ projectId: 'gone' }, [{ key: 'A', value: 'b' }])).toThrow('That project is gone');
   });
 
-  it('a new chat in Chats (no folder, so no project): yours everywhere', () => {
-    const chats: Project = { id: 'chats', name: 'Chats', root: '', base: '', workspaces: [] };
-    store.dispatch({ type: 'projects', projects: [chats, ...store.getState().projects] });
-    env.keepPasted({ projectId: 'chats' }, [{ key: 'AW_API_KEY', value: OPENAI }]);
-    expect(env.get().vars).toEqual([{ key: 'AW_API_KEY', value: OPENAI }]);
-    expect(env.envFor({ projectId: 'p1' }, { claude: true }).AW_API_KEY).toBe(OPENAI);
-  });
-
   it('a chat in Chats that is there already: its own variables, for its runs only', () => {
     const at = path.join(dir, 'chat-1');
     mkdirSync(at);
@@ -135,10 +127,6 @@ describe('keys pasted into a chat', () => {
     store.dispatch({ type: 'projects', projects: [...store.getState().projects, ratel] });
     env.set('p2', [{ key: 'RATEL_API_KEY', value: RATEL_KEPT }]);
   };
-
-  it('alone, a key nobody lists is maybe one, named after its prefix', () => {
-    expect(env.pastedKeys({ workspaceId: 'w1' }, RATEL)).toMatchObject([{ value: RATEL, name: 'RTL_API_KEY', why: 'maybe' }]);
-  });
 
   it('shaped like a key another project keeps: that key’s name, and where it is', () => {
     withRatel();

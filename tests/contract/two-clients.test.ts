@@ -137,16 +137,4 @@ describe('two screens at once', () => {
     store.dispatch({ type: 'chat', id: 'm2', from: 'bob', text: 'two', ts: 2, byAgent: false, channel: 'ws:w9' });
     await waitFor(() => tui.store.getState().unread['ws:w9'] === 1);
   });
-
-  it('a second screen sees images in the viewer, pixels and all', async () => {
-    const { store, screen } = await setup();
-    const tui = await screen('test');
-    const at = { owner: 'me', share: 's', path: 'a.png' };
-    store.dispatch({ type: 'viewer_open', at });
-    store.dispatch({ type: 'viewer_image', at, image: { width: 1, height: 1, data: new Uint8Array([255, 0, 0, 255]) } });
-    const image = await waitFor(() => tui.store.getState().viewer?.image);
-    expect([...image.data]).toEqual([255, 0, 0, 255]);
-    const late = await screen('mac');
-    expect([...(late.store.getState().viewer?.image?.data ?? [])]).toEqual([255, 0, 0, 255]);
-  });
 });

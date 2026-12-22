@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { createBoardToolDefs } from '../src/agent/board-tools.js';
-import { createDashboardToolDefs } from '../src/agent/dashboard-tools.js';
 import { createRoomToolDefs } from '../src/agent/tools.js';
 
 /**
@@ -66,13 +65,5 @@ describe('argument names agents send', () => {
       ['proof', 'BLG-1', { kind: 'graph', title: 'G', body: '{}' }],
     ]);
     expect((await call(board, 'task_attach_proof', { key: 'BLG-1' })).isError).toBe(true);
-  });
-
-  it('sentinel_measure: a value too long says the limit and what to send', async () => {
-    const dash = createDashboardToolDefs({ measure: record('measure') } as never) as unknown as Def[];
-    const res = await call(dash, 'sentinel_measure', { name: 'subscribers', value: '1,204 subscribers as of this morning, up from last week' });
-    expect(res.isError).toBe(true);
-    expect(res.text).toContain('40');
-    expect(res.text).toContain('label');
   });
 });

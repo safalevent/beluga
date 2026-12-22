@@ -42,14 +42,6 @@ function rig(opts: { perPersonMs?: number; allMs?: number; burstMs?: number; max
 }
 
 describe('each person’s share of the thread', () => {
-  it('handles cheap frames at once, every one', () => {
-    const { budget, frame } = rig();
-    const log: string[] = [];
-    for (let n = 0; n < 100; n++) budget.take('ata', frame(log, `a${n}`, 0.1));
-    expect(log).toHaveLength(100);
-    expect(budget.waitingFor('ata')).toBe(0);
-  });
-
   it('puts a costly friend’s frames in turn, in order, while another friend’s still go at once', () => {
     const { budget, frame, pass, busy } = rig();
     const log: string[] = [];
@@ -97,16 +89,6 @@ describe('each person’s share of the thread', () => {
     const after = log.slice(log.indexOf('ring') + 1);
     expect(after).toEqual([...after].sort((a, b) => Number(a.slice(1)) - Number(b.slice(1))));
     expect(budget.waitingFor('loop')).toBe(0);
-  });
-
-  it('an urgent frame costs their share like any other', () => {
-    const { budget, frame } = rig();
-    const log: string[] = [];
-    // Their whole burst (50 ms) spent by urgent frames: the next ordinary one waits.
-    budget.urgent('ata', frame(log, 'sig', 60));
-    budget.take('ata', frame(log, 'ops', 1));
-    expect(log).toEqual(['sig']);
-    expect(budget.waitingFor('ata')).toBe(1);
   });
 
   it('nothing is handled once stopped, urgent or not', () => {

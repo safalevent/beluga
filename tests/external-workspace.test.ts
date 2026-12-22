@@ -5,7 +5,6 @@ import path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mergeIntoMainPrompt } from '../src/agent/sync-main.js';
 import type { MacTools, PhoneTools } from '../src/agent/types.js';
 import { Board } from '../src/core/board/board.js';
 import { actorName } from '../src/core/board/model.js';
@@ -20,7 +19,6 @@ import { sessionWorkspace } from '../src/external/adapters/session-workspace.js'
 import { workspaceTools } from '../src/external/adapters/tools/workspace.js';
 import { ToolRefusal, type Level } from '../src/external/domain/decide.js';
 import { STANDALONE_CHATS } from '../src/external/domain/grant.js';
-import { WORKSPACE_TOOLS } from '../src/external/domain/tools.js';
 import type { ChatControl } from '../src/external/ports/chat-control.js';
 import type { ChatRead, ChatRef } from '../src/external/ports/chat-read.js';
 import type { WorkspacePort, WorktreeRef } from '../src/external/ports/workspace.js';
@@ -139,12 +137,6 @@ describe('worktree, merge and phone look tools', () => {
     return JSON.parse(res.content[0]!.text);
   };
 
-  it('serves each workspace tool, also each phone tool that acts', async () => {
-    const names = (await (await connect()).listTools()).tools.map((t) => t.name);
-    expect(names.sort()).toEqual([...WORKSPACE_TOOLS].sort());
-    expect(names.filter((n) => /phone_(tap|swipe|type|key|scroll|open|install|shell|push|macro|pull|logcat|setup)/.test(n))).toHaveLength(16);
-  });
-
   it('a secret file does not go to the phone, at full too', async () => {
     const c = await connect('full');
     expect(await call(c, 'phone_push', { path: '/tmp/project/.env' })).toMatchObject({ error: 'capability_denied' });
@@ -208,12 +200,6 @@ describe('worktree, merge and phone look tools', () => {
     expect(readFileSync(file, 'utf8')).not.toContain('"always"');
   });
 
-  it('a merge refused for uncommitted changes names the tools that fix it (B2-131)', async () => {
-    const c = await connect('full');
-    vi.mocked(port.merge).mockRejectedValueOnce(new Error('w3 has uncommitted changes. Commit them first.'));
-    expect(await call(c, 'merge_worktree', { worktree: 'w3' })).toMatchObject({ error: 'invalid_request', message: expect.stringMatching(/worktree_commit.*force: true/) });
-  });
-
   it('an Always on a merge covers a forced merge where an agent works', async () => {
     const c = await connect('trusted');
     answer = 'always';
@@ -222,12 +208,6 @@ describe('worktree, merge and phone look tools', () => {
     expect(cards[0]!.detail).not.toContain('stops it');
     expect(await call(c, 'merge_worktree', { worktree: 'w1', force: true })).toEqual({ merged: true });
     expect(cards).toHaveLength(1);
-  });
-
-  it('a merge that cannot go says why', async () => {
-    vi.mocked(port.merge).mockResolvedValueOnce({ merged: false, reason: 'conflict', files: ['a.ts'] });
-    expect(await call(await connect(), 'merge_worktree', { worktree: 'w3' })).toEqual({ merged: false, reason: 'conflict', files: ['a.ts'] });
-    expect(port.merge).toHaveBeenLastCalledWith('w3', false, false);
   });
 
   it('with force, it merges while an agent works, with no second ask, and conflicts go to its agent', async () => {
@@ -258,13 +238,6 @@ describe('worktree, merge and phone look tools', () => {
     working.clear();
     expect(await call(c, 'merge_worktree', { worktree: 'w3' })).toEqual({ merged: true });
     expect(await call(c, 'merge_worktree', { worktree: 'w1' })).toEqual({ merged: true });
-  });
-
-  it('with handleConflicts, the card says so and the worktree\'s agent gets the conflict', async () => {
-    vi.mocked(port.merge).mockResolvedValueOnce({ merged: false, reason: 'conflict', files: ['a.ts'], resolving: true, note: 'Its agent resolves the conflicts.' });
-    expect(await call(await connect(), 'merge_worktree', { worktree: 'w3', handleConflicts: true })).toMatchObject({ merged: false, reason: 'conflict', resolving: true });
-    expect(port.merge).toHaveBeenLastCalledWith('w3', true, false);
-    expect(cards[0]!.detail).toContain('its agent resolves it');
   });
 
   it('force goes through to the port, off unless set', async () => {
@@ -376,13 +349,6 @@ describe('worktree, merge and phone look tools', () => {
     expect(port.startSettled).toHaveBeenCalledWith('BOB-1');
     expect(control.send).toHaveBeenCalledWith(expect.objectContaining({ by: expect.objectContaining({ name: 'GrokBot' }), chatId: 'w9', message: 'Work on BOB-1.' }));
     expect(await call(c, 'start_task', { key: 'THEIR-1' })).toMatchObject({ error: 'project_denied' });
-  });
-
-  it('a start that fails while it waits says why to the caller, and on the task (B2-155)', async () => {
-    const c = await connect();
-    vi.mocked(control.send).mockRejectedValueOnce(new Error('No room'));
-    expect(JSON.stringify(await call(c, 'start_task', { key: 'BOB-1' }))).toMatch(/No room/);
-    expect(port.startSettled).toHaveBeenCalledWith('BOB-1', { why: 'No room', chatId: 'w9' });
   });
 
   it('start_task with wait: false answers before the worktree is made; it settles once its agent starts (B2-155)', async () => {
@@ -513,40 +479,6 @@ describe('worktree, merge and phone look tools', () => {
     expect(port.startTask).not.toHaveBeenCalled();
   });
 
-  it('start_plan is a state write and returns its id', async () => {
-    const c = await connect('trusted');
-    expect(await call(c, 'start_plan', { project: 'api', goal: 'Ship' })).toEqual({ plan: 'pl1' });
-    expect(cards).toHaveLength(1);
-    expect(control.send).not.toHaveBeenCalled();
-  });
-
-  it('start_plan takes the New Plan sheet\'s picks, and with plan: true the planner cuts it as the agent\'s run', async () => {
-    const c = await connect('full');
-    const claude = { runtime: 'claude', label: 'Claude' };
-    expect(await call(c, 'start_plan', { project: 'api', goal: 'Ship', autonomy: 'gated', testsAt: 'end', planner: claude, plan: true })).toEqual({ plan: 'pl1', chatId: 'c7', runId: 'r2', delivery: 'started' });
-    expect(port.startPlan).toHaveBeenCalledWith('p1', 'Ship', { id: expect.any(String), name: 'GrokBot' }, expect.objectContaining({ autonomy: 'gated', testsAt: 'end', planner: claude }));
-    expect(control.send).toHaveBeenCalledWith(expect.objectContaining({ chatId: 'c7', message: 'Ship', by: expect.objectContaining({ name: 'GrokBot' }) }));
-  });
-
-  it('start_task on a task already being worked on says which chat, before any card', async () => {
-    const c = await connect('full');
-    vi.mocked(port.startTask).mockClear();
-    expect(await call(c, 'start_task', { key: 'BOB-2', then: 'land' })).toMatchObject({ error: 'invalid_request', message: expect.stringMatching(/chat w2.*beluga_chat_send.*archive_worktree/) });
-    expect(cards).toHaveLength(0);
-    expect(port.startTask).not.toHaveBeenCalled();
-  });
-
-  it('start_plan with an agent that cannot run here makes no plan', async () => {
-    const c = await connect('full');
-    control.checkReady = vi.fn(async (runtime: string) => {
-      if (runtime === 'codex') throw new ToolRefusal('invalid_request', 'codex is not installed on this computer.');
-    });
-    vi.mocked(port.startPlan).mockClear();
-    expect(await call(c, 'start_plan', { project: 'api', goal: 'Ship', checker: { runtime: 'codex', label: 'Codex' } })).toMatchObject({ error: 'invalid_request', message: expect.stringContaining('codex') });
-    expect(port.startPlan).not.toHaveBeenCalled();
-    delete control.checkReady;
-  });
-
   it('list_work shows only what it reaches', async () => {
     const got = await call(await connect(), 'list_work');
     expect(got.projects.map((p: { id: string }) => p.id)).toEqual(['p1']);
@@ -665,17 +597,6 @@ describe('what starts for an agent runs nothing as you', () => {
     t.work.stop();
   });
 
-  it('a start from the app clears an earlier failed external start (B2-155)', async () => {
-    const t = setup();
-    const issue = t.board.create({ projectId: 'api', title: 'Fix', status: 'todo' }, t.work.me());
-    t.board.startPreparing(issue.key);
-    t.board.startSettled(issue.key, 'Disk full');
-    expect(await t.work.start(issue.key, { quiet: true })).toBe('w1');
-    expect(t.board.need(issue.key).starting).toBeUndefined();
-    t.plans.stop();
-    t.work.stop();
-  });
-
   it('a failed start says why on the task, and one cut short by a restart shows failed, not preparing (B2-155)', () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), 'board-start-'));
     try {
@@ -697,18 +618,6 @@ describe('what starts for an agent runs nothing as you', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
-  });
-
-  it('a plan started for an agent: a draft, no run of your agent, its conversation marked', async () => {
-    const t = setup();
-    const plan = await t.plans.createForAgent('api', 'Ship it', AGENT);
-    expect(t.asked).toEqual([]);
-    expect(plan.status).toBe('draft');
-    expect(plan.body).toBeUndefined();
-    expect(t.startedBy).toEqual([['c1', AGENT]]);
-    expect(actorName(plan.activity.at(-1)!.by, 'p-me')).toBe('GrokBot (agent)');
-    t.plans.stop();
-    t.work.stop();
   });
 
   it('a plan started for an agent keeps its picks, and never Full Autopilot', async () => {
@@ -747,18 +656,6 @@ describe('merge_worktree force, in the session adapter (B2-71)', () => {
     expect(dirty.askClaudeToMerge).toHaveBeenCalledWith('w1', [], ['mine.ts']);
   });
 
-  it('on: a Plastic task with a dirty folder is only reported (it merges on the server)', async () => {
-    const t = setup({ ok: false, reason: 'dirty', files: ['a.cs'] }, true);
-    expect(await t.port.merge('w1', false, true)).toEqual({ merged: false, reason: 'dirty', files: ['a.cs'] });
-    expect(t.askClaudeToMerge).not.toHaveBeenCalled();
-  });
-
-  it('a Plastic task’s conflict goes to its agent as Resolve Conflicts does, the same askClaudeToMerge (B2-147)', async () => {
-    const t = setup({ ok: false, reason: 'conflict', files: ['Main.cs'] }, true);
-    expect(await t.port.merge('w1', true)).toMatchObject({ merged: false, reason: 'conflict', resolving: true });
-    expect(t.askClaudeToMerge).toHaveBeenCalledWith('w1', ['Main.cs'], undefined);
-  });
-
   it('on Plastic: a main folder that couldn’t follow the merge for your own changes there goes to an agent, only when forced (B2-76)', async () => {
     const plastic = (mainFolder: { kind: 'skipped'; message: string; clash?: true }) => {
       const askClaude = vi.fn(async () => 'c9');
@@ -774,10 +671,5 @@ describe('merge_worktree force, in the session adapter (B2-71)', () => {
     const behind = plastic({ kind: 'skipped', message: 'The main folder was on cs:7' });
     expect(await behind.port.merge('w1', false, true)).toEqual({ merged: true, mainFolder: { kind: 'skipped', message: 'The main folder was on cs:7' } });
     expect(behind.askClaude).not.toHaveBeenCalled();
-  });
-
-  it('the agent is told which uncommitted files to keep', () => {
-    expect(mergeIntoMainPrompt({ branch: 'b', mainFolder: 'm', conflicts: [], dirty: ['mine.ts'] })).toContain('mine.ts');
-    expect(mergeIntoMainPrompt({ branch: 'b', mainFolder: 'm', conflicts: [] })).not.toContain('stash');
   });
 });

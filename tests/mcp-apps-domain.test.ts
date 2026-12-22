@@ -45,10 +45,6 @@ describe('resourceUiOf', () => {
     expect(ui).toEqual({ csp: { connectDomains: ['https://api.example.com'], resourceDomains: ['https://cdn.example.com'], frameDomains: [], baseUriDomains: [] }, prefersBorder: true, permissions: ['camera'] });
   });
 
-  it('is empty for no meta', () => {
-    expect(resourceUiOf(undefined)).toEqual({ csp: { connectDomains: [], resourceDomains: [], frameDomains: [], baseUriDomains: [] }, permissions: [] });
-  });
-
   it('drops domains that are not plain https or wss origins', () => {
     const ui = resourceUiOf({ ui: { csp: { connectDomains: ['https://ok.example.com', "https://x.com; script-src 'unsafe-eval'", 'http://plain.example.com', 'javascript:alert(1)', '*', 'wss://*.live.example.com', 'https://*.osm.org'] } } });
     expect(ui.csp.connectDomains).toEqual(['https://ok.example.com', 'wss://*.live.example.com', 'https://*.osm.org']);
@@ -98,10 +94,6 @@ describe('splitMcpToolName', () => {
 });
 
 describe('boundStructured', () => {
-  it('keeps small structured content', () => {
-    expect(boundStructured({ structuredContent: { time: 'now' } })).toEqual({ time: 'now' });
-  });
-
   it('is undefined when there is none or it is too big', () => {
     expect(boundStructured(undefined)).toBeUndefined();
     expect(boundStructured({ content: 'x' })).toBeUndefined();

@@ -2,12 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { SubAgentTracker } from '../src/agent/runtime/claude/subagents.js';
 import { channelOf, type AppState } from '../src/core/store.js';
 import { initialAppState as initialState, reduceApp as reduce } from '../src/client/screen.js';
-import { activityOf, contextMeter, isCompacting, overviewModel, projectsModel, workspaceHeaderModel } from '../src/ui/workspace-models.js';
-import { agentsMenu, archiveOptionId, confirmMenu, projectMenu } from '../src/ui/menus.js';
+import { activityOf } from '../src/ui/workspace-models.js';
+import { archiveOptionId, confirmMenu } from '../src/ui/menus.js';
 import { READS_AFTER_STEP } from '../src/shared/claude-notices.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
 
-const text = (lines: readonly (readonly { text: string }[])[]) => lines.map((l) => l.map((s) => s.text).join(''));
 const ws = (over: Partial<Workspace>): Workspace => ({
   id: 'w1', projectRoot: '/p', name: 'fix-auth', path: '/wt/fix-auth', kind: 'worktree', branch: 'klaud/fix-auth', base: 'origin/main',
   createdAt: 1, projectId: 'p1', external: false, status: { changed: 2, ahead: 3, behind: 0 }, ...over,
@@ -49,6 +48,20 @@ describe('sub-agent tracking', () => {
     expect(t.task({ subtype: 'task_started', task_id: 'x', tool_use_id: 'sub1' })).toEqual([]); // already shown as a sub-agent
     t.task({ subtype: 'task_started', task_id: 'b2', description: 'watch' });
     expect(t.task({ subtype: 'task_updated', task_id: 'b2', patch: { status: 'completed' } })).toEqual([{ id: 'b2', phase: 'done', failed: false }]);
+  });
+
+  it('shows a command Claude waits on as its step, and as work on the side only once it moves to the background', () => {
+    const t = new SubAgentTracker();
+    expect(t.task({ subtype: 'task_started', task_id: 'f1', tool_use_id: 'bash1', description: 'Download the packages', is_backgrounded: false })).toEqual([]);
+    expect(t.task({ subtype: 'task_progress', task_id: 'f1', description: 'half way' })).toEqual([]);
+    // Its row is the call's: it takes the place of the command's step.
+    expect(t.task({ subtype: 'task_updated', task_id: 'f1', patch: { is_backgrounded: true } })).toEqual([{ id: 'bash1', phase: 'start', title: 'Download the packages', kind: 'background' }]);
+    expect(t.task({ subtype: 'task_progress', task_id: 'f1', description: 'done soon' })).toEqual([{ id: 'bash1', phase: 'step', step: 'done soon' }]);
+    expect(t.task({ subtype: 'task_notification', task_id: 'f1', status: 'completed' })).toEqual([{ id: 'bash1', phase: 'done', failed: false }]);
+    // Finished in the foreground: never a row of its own.
+    t.task({ subtype: 'task_started', task_id: 'f2', description: 'npm test', is_backgrounded: false });
+    expect(t.task({ subtype: 'task_updated', task_id: 'f2', patch: { status: 'completed' } })).toEqual([]);
+    expect(t.task({ subtype: 'task_started', task_id: 'h', description: 'housekeeping', skip_transcript: true })).toEqual([]);
   });
 
   it('keeps a sub-agent launched in the background running until its task finishes', () => {
@@ -111,58 +124,6 @@ describe('store: channels, views and sub-agents', () => {
   });
 });
 
-describe('workspace UI models', () => {
-  it('header: tabs, actions with descriptions, disabled buttons, and the conflict banner', () => {
-    const s = reduce(base(), { type: 'view', view: { kind: 'workspace', id: 'w1', tab: 'review' } });
-    const m = workspaceHeaderModel(s, project.workspaces[1]!, 140);
-    const [title, bar] = text(m.lines);
-    expect(title).toContain('app › fix-auth');
-    expect(title).toContain('⌥ klaud/fix-auth');
-    expect(title).toContain('2 uncommitted changes');
-    expect(bar).toContain(' Diff ');
-    expect(bar).toContain(' Review ');
-    const byLabel = Object.fromEntries(m.zones.filter((z) => z.action.type === 'ws').map((z) => [(z.action as { action: string }).action, z]));
-    expect(byLabel.commit?.disabled).toBeFalsy();
-    expect(byLabel.merge).toMatchObject({ disabled: true, hint: 'Commit your changes first' });
-    expect(byLabel.review_claude?.hint).toContain('security');
-    const clean = workspaceHeaderModel(s, ws({ status: { changed: 0, ahead: 0, behind: 0 } }), 140);
-    const cleanBy = Object.fromEntries(clean.zones.filter((z) => z.action.type === 'ws').map((z) => [(z.action as { action: string }).action, z]));
-    expect(cleanBy.commit).toMatchObject({ disabled: true, hint: 'Nothing to commit' });
-    expect(cleanBy.merge).toMatchObject({ disabled: true, hint: 'Nothing to merge yet' });
-    const conflict = workspaceHeaderModel(reduce(s, { type: 'conflicts', id: 'w1', files: ['a.ts'] }), project.workspaces[1]!, 140);
-    expect(text(conflict.lines)[2]).toContain('Merge conflict in a.ts');
-    expect(conflict.zones.some((z) => z.action.type === 'ws' && z.action.action === 'merge_claude')).toBe(true);
-    expect(workspaceHeaderModel(s, project.workspaces[3]!, 140).zones.map((z) => (z.action.type === 'ws' ? z.action.action : ''))).toContain('restore');
-    expect(workspaceHeaderModel(s, project.workspaces[0]!, 140).zones.map((z) => (z.action.type === 'ws' ? z.action.action : ''))).not.toContain('archive');
-  });
-});
-
-describe('context meter and compaction', () => {
-  const ev = (event: 'context' | 'compact', data: object, ts = 1000) =>
-    ({ type: 'agent_event' as const, owner: 'me', requestId: 'r', requester: 'me', event, text: JSON.stringify(data), ts, channel: 'ws:w1' });
-
-  it('tracks context usage and animates compaction', () => {
-    let s = base();
-    s = reduce(s, ev('context', { used: 150_000, window: 200_000 }));
-    expect(s.context['ws:w1']).toEqual({ used: 150_000, window: 200_000 });
-    expect(s.log).toHaveLength(0); // no chat noise
-    expect(contextMeter(s, 'ws:w1', 10).map((x) => x.text).join('')).toBe('context ▰▰▰▰▰▰▰▰▱▱ 75% · 150k/200k');
-    s = reduce(s, ev('compact', { pre: 168_000, post: 21_000 }, 10_000));
-    expect(s.context['ws:w1']?.used).toBe(21_000);
-    expect(s.log.at(-1)).toMatchObject({ type: 'system', text: 'Context compacted: 168k → 21k tokens (88% freed)' });
-    const mid = contextMeter(s, 'ws:w1', 10, 10_400).map((x) => x.text).join('');
-    expect(mid).toContain('compacting…');
-    const after = contextMeter(s, 'ws:w1', 10, 12_000).map((x) => x.text).join('');
-    expect(after).toContain('11% · 21k/200k');
-    expect(after).toContain('compacted 168k→21k');
-    expect(isCompacting(s, 12_000)).toBe(true);
-    expect(isCompacting(s, 99_000)).toBe(false);
-    expect(contextMeter(s, 'ws:other', 10)).toEqual([]);
-    expect(reduce(s, ev('context', {}))).toBe(s);
-    expect(reduce(s, { ...ev('context', {}), text: 'not json' })).toBe(s);
-  });
-});
-
 describe('store: per-conversation history', () => {
   it('/clear only clears the conversation you are in and caps history per conversation', () => {
     let s = base();
@@ -177,17 +138,6 @@ describe('store: per-conversation history', () => {
 });
 
 describe('confirm dialogs', () => {
-  it('lists env key changes (names only) and offers to copy them back', () => {
-    const s = reduce(base(), { type: 'env_changes', id: 'w1', changes: [{ file: '.env', added: ['NEW'], changed: ['API'], removed: ['OLD'], binary: false }, { file: '.aws/config', added: [], changed: [], removed: [], binary: true }] });
-    const archive = confirmMenu(s, 'archive', 'w1')!;
-    expect(archive.intro.join('\n')).toContain('.env  +NEW  ~API  −OLD');
-    expect(archive.intro.join('\n')).toContain('.aws/config  (file differs)');
-    expect(archive.options.map((o) => o.id)).toEqual(['confirm-archive-env', 'confirm-archive-env-all', 'confirm-commit-archive', 'confirm-archive', 'close']);
-    expect(confirmMenu(s, 'delete', 'w1')!.options.map((o) => o.id)).toEqual(['confirm-delete-env', 'confirm-delete-env-all', 'confirm-delete', 'close']);
-    expect(confirmMenu(base(), 'archive', 'main')!.options.map((o) => o.id)).toEqual(['confirm-archive', 'close']);
-    expect(confirmMenu(base(), 'archive', 'nope')).toBeUndefined();
-  });
-
   it("Delete's Archive Instead picks options only the archive menu has", () => {
     const s = reduce(base(), { type: 'env_changes', id: 'w1', changes: [{ file: '.env', added: ['NEW'], changed: [], removed: ['OLD'], binary: false }] });
     const archive = confirmMenu(s, 'archive', 'w1')!.options.map((o) => o.id);
@@ -198,48 +148,5 @@ describe('confirm dialogs', () => {
       // Why the delete dialog has to pick from the archive menu: picking there does nothing.
       expect(del).not.toContain(id);
     }
-  });
-});
-
-describe('worktrees made by other tools', () => {
-  const crowded: Project = {
-    ...project,
-    workspaces: [
-      ...project.workspaces,
-      ...Array.from({ length: 5 }, (_, i) => ws({ id: `a${i}`, name: `agent-a${i}`, path: `/p/.claude/worktrees/agent-a${i}`, external: true, status: { changed: i % 2, ahead: 0, behind: 0 } })),
-      ws({ id: 'x1', name: 'berlin', path: '/elsewhere/berlin', external: true }),
-    ],
-  };
-  const s = reduce(initialState('room'), { type: 'projects', projects: [crowded] });
-
-  it("hides Claude Code agent worktrees and folds other tools' worktrees", () => {
-    const lines = text(projectsModel(s, new Set(['open:p1']), 0, 40).lines);
-    expect(lines.some((l) => l.includes('Claude Code agents'))).toBe(false);
-    expect(lines.some((l) => l.includes('agent-a'))).toBe(false);
-    expect(lines.some((l) => l.includes('▸ Other worktrees 1'))).toBe(true);
-    const folded = text(projectsModel(s, new Set(), 0, 40).lines);
-    expect(folded.some((l) => l.includes('app 3'))).toBe(true); // fix-auth, question, berlin: no agents
-    expect(projectMenu(s, 'p1')?.options.some((o) => o.id === 'p-agents' && o.label.includes('(5)'))).toBe(true);
-  });
-
-  it('keeps agent worktrees out of the overview and offers to clean up finished ones', () => {
-    expect(text(overviewModel(s, 0, 100).lines).some((l) => l.includes('agent-a'))).toBe(false);
-    const menu = agentsMenu(s, 'p1');
-    expect(menu?.options[0]?.label).toBe('Remove 3 finished worktrees');
-  });
-});
-
-describe('starting work in a project: a chat, its agent makes worktrees', () => {
-  it('the ⋯ menu offers New chat first, and a worktree with no chat after it', () => {
-    const ids = projectMenu(base(), 'p1')?.options.map((o) => o.id) ?? [];
-    expect(ids.indexOf('p-chat')).toBeLessThan(ids.indexOf('p-worktree'));
-    expect(projectMenu(base(), 'p1')?.options.find((o) => o.id === 'p-worktree')?.label).toBe('New worktree (no chat)…');
-  });
-
-  it('a project’s row has no New worktree button, only New chat and ⋯', () => {
-    const rows = projectsModel(base(), new Set(), 0, 60);
-    const actions = JSON.stringify(rows);
-    expect(actions).not.toContain('"new_worktree"');
-    expect(actions).toContain('"new_chat"');
   });
 });

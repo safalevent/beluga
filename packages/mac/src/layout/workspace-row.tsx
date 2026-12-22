@@ -1,6 +1,6 @@
 import type { AppState } from '@beluga/core/store.js';
 import type { Workspace } from '@beluga/workspaces/types.js';
-import { chatProjectsOf, findWorkspace, ownerChatOf, stateOf } from '@beluga/ui/workspace-models.js';
+import { chatGitOf, chatProjectsOf, findWorkspace, ownerChatOf, stateOf } from '@beluga/ui/workspace-models.js';
 import { type SharedWithPerson, sharedWithWords, worktreeSharedWith } from '@beluga/ui/worktree-share.js';
 import { notOnPr, notOnPrLabel } from '@beluga/core/branch-state.js';
 import { heldIn, rowHolders } from '@beluga/core/threads/holder.js';
@@ -141,7 +141,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({ ws, indent, fold, extra
   const twoLines = Boolean(extras || tall);
   // Under its project (or with it on its second line) the project is said already; the lists by place or person don't say it.
   const byPlace = usePlaceFilter().group !== 'none';
-  const { selected, threads, st, signal, line, where, archiving, gap, scheduled, owner, worksIn } = useApp(
+  const { selected, threads, st, signal, line, where, archiving, gap, git, scheduled, owner, worksIn } = useApp(
     (state) => ({
       selected: state.view.kind === 'workspace' && (state.view.id === ws.id || (rowHolders(state).get(state.view.id) === ws.id && !(fold?.open && fold.shows?.includes(state.view.id)))),
       threads: heldIn(state, ws.id).filter((id) => findWorkspace(state.projects, id)?.thread).length,
@@ -152,7 +152,8 @@ export const WorkspaceRow = memo(function WorkspaceRow({ ws, indent, fold, extra
       // Being archived: how far along (it leaves the sidebar when done).
       archiving: state.archiving[ws.id],
       // Commits its open PR doesn't have yet (BLG-840): a chip, since merging now would leave them out.
-      gap: ws.kind === 'worktree' && !ws.archived ? notOnPr(state.prs[ws.id], ws) : undefined,
+      // A chat says it for its worktrees, which have no row.
+      ...(ws.kind === 'chat' && !ws.archived && ws.worktrees?.length ? { gap: chatGitOf(state, ws).gap, git: chatGitOf(state, ws).state } : { gap: ws.kind === 'worktree' && !ws.archived ? notOnPr(state.prs[ws.id], ws) : undefined, git: undefined }),
       // Woken by a sentinel on a schedule (BLG-401): how many, and whether all are off (or ran their one time).
       scheduled: state.selfId ? scheduleMark(chatSchedules(state.sentinel, `${state.selfId}/ws:${ws.id}`)) : undefined,
       // A worktree a chat works in: that chat (its row opens it). A chat that works in worktrees: their projects.
@@ -193,9 +194,10 @@ export const WorkspaceRow = memo(function WorkspaceRow({ ws, indent, fold, extra
       />
     );
   }
+  const dot = git ?? st;
   // Idle: its git state (uncommitted changes, ready to merge) as before.
   // Put off till later: a quiet clock instead (what waits there shows when it reminds you).
-  const quiet = signal.remindAt ? <LaterMark /> : st.tone === 'warn' || st.tone === 'info' || st.tone === 'error' ? <DotMark tone={st.tone} /> : null;
+  const quiet = signal.remindAt ? <LaterMark /> : dot.tone === 'warn' || dot.tone === 'info' || dot.tone === 'error' ? <DotMark tone={dot.tone} /> : null;
   return (
     <ActionsContext items={row.items}>
       <Row
@@ -258,7 +260,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({ ws, indent, fold, extra
           </>,
         )}
         second={second}
-        detail={`${extras ? `${extras.where} › ` : ''}${owner ? `Worktree of the chat “${owner}”. ` : ''}${archiving ? `${ws.name}: ${ARCHIVING[archiving]}` : `${ws.name}: ${signal.tip || st.label}${fold ? ` · ${fold.summary}` : ''}${threads ? ` · ${threads} thread${threads === 1 ? '' : 's'}` : ''}${where ? `\n${where.path}` : ''}`}`}
+        detail={`${extras ? `${extras.where} › ` : ''}${owner ? `Worktree of the chat “${owner}”. ` : ''}${archiving ? `${ws.name}: ${ARCHIVING[archiving]}` : `${ws.name}: ${signal.tip || dot.label}${fold ? ` · ${fold.summary}` : ''}${threads ? ` · ${threads} thread${threads === 1 ? '' : 's'}` : ''}${where ? `\n${where.path}` : ''}`}`}
         onClick={(event) => {
           if (row.pick(event)) return;
           if (extras) extras.open();

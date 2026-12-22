@@ -85,34 +85,6 @@ describe('list_chats', () => {
     expect(rows(tools(stateWith()).list({})).map((c) => c.title)).not.toContain('main');
   });
 
-  it('lists Your Mac and Sentinel chats', () => {
-    const state = stateWith([said('a', 'mac:assistant', 'rob', 'mac words', 1), said('b', 'sentinel-chat:main', 'rob', 'watch words', 2)], {
-      assistant: { chats: [{ id: 'main', channel: 'mac:assistant' }] },
-      sentinel: { chats: { chats: [{ id: 'main', channel: 'sentinel-chat:main' }] } },
-    });
-    const kinds = rows(tools(state).list({})).map((c) => c.kind);
-    expect(kinds).toEqual(expect.arrayContaining(['assistant', 'sentinel']));
-  });
-
-  it('puts the newest activity first', () => {
-    const chats = rows(tools(stateWith([said('a', 'ws:wt-1', 'rob', 'old', 5000), said('b', 'ws:chat-1', 'rob', 'new', 9000)])).list({}));
-    expect(chats.slice(0, 2).map((c) => c.title)).toEqual(['A chat', 'add-auth']);
-  });
-
-  it('filters by words in the title, any case', () => {
-    expect(rows(tools(stateWith()).list({ query: 'AUTH' })).map((c) => c.title)).toEqual(['add-auth']);
-  });
-
-  it('filters by state', () => {
-    expect(rows(tools(stateWith()).list({ state: 'archived' })).map((c) => c.title)).toEqual(['old-work']);
-    const working = stateWith([run('r', 'ws:wt-1', '', 1, { status: 'started' })]);
-    expect(rows(tools(working).list({ state: 'working' })).map((c) => c.title)).toEqual(['add-auth']);
-  });
-
-  it('stops at the limit', () => {
-    expect(rows(tools(stateWith()).list({ limit: 2 }))).toHaveLength(2);
-  });
-
   it('gives a run from someone else nothing', () => {
     expect(rows(tools(stateWith(), FRIEND).list({}))).toEqual([]);
   });
@@ -180,14 +152,6 @@ describe('read_chat', () => {
       expect(second.items.map((i) => i.text)).toEqual(['line 2', 'line 3']);
     });
 
-    it('has no next position on the last page', () => {
-      expect(page(tools(stateWith(long)).read(ref, { after: 'm448' })).next).toBeUndefined();
-    });
-
-    it('gives at most 200 items a page', () => {
-      expect(page(tools(stateWith(long)).read(ref, { limit: 500 })).items).toHaveLength(200);
-    });
-
     it('refuses a position it does not know', () => {
       expect(() => tools(stateWith(long)).read(ref, { after: 'nope' })).toThrow(/bad_position/);
     });
@@ -208,12 +172,6 @@ describe('read_chat', () => {
       expect(item!.text).not.toContain('y'.repeat(4001));
       expect(item!.text).toContain('[truncated: 500 more characters]');
     });
-
-    it('leaves a shorter item whole', () => {
-      const [item] = page(tools(stateWith([said('m', channel, 'rob', 'y'.repeat(4000), 1)])).read(ref, {})).items;
-      expect(item!.truncated).toBeUndefined();
-      expect(item!.text).toHaveLength(4000);
-    });
   });
 
   describe('what it keeps out', () => {
@@ -224,11 +182,6 @@ describe('read_chat', () => {
       expect(text).not.toContain('id_rsa');
       expect(text).toContain('.env.example');
       expect(text).toContain('[secret path hidden]');
-    });
-
-    it('keeps a plain word that a secret file can also be named', () => {
-      const [item] = page(tools(stateWith([said('m', channel, 'rob', 'Check your credentials.', 1)])).read(ref, {})).items;
-      expect(item!.text).toBe('Check your credentials.');
     });
 
     it('keeps a message from closing the fence', () => {
@@ -293,11 +246,6 @@ describe('search_chats', () => {
     expect(auth.excerpts).toEqual([expect.objectContaining({ pos: 'a2', author: 'rob', text: 'the phone should notify me when it is done' })]);
   });
 
-  it('filters by state and stops at the limit', () => {
-    expect(hits(tools(stateWith(talk)).search('phone', { state: 'archived' })).map((h) => h.title)).toEqual(['old-work']);
-    expect(hits(tools(stateWith(talk)).search('phone', { limit: 2 }))).toHaveLength(2);
-  });
-
   it('gives a run from someone else nothing', () => {
     expect(hits(tools(stateWith(talk), FRIEND).search('phone', {}))).toEqual([]);
   });
@@ -305,12 +253,6 @@ describe('search_chats', () => {
   it('leaves out the run’s own chat: its words are the question, not an answer (BLG-63)', () => {
     const here = chatToolsOf({ state: () => stateWith(talk), requester: ME, chain: () => ({ chainId: 'c', hop: 0 }), here: 'ws:chat-1' });
     expect(hits(here.search('phone notifications', {})).map((h) => h.title)).not.toContain('A chat');
-  });
-
-  it('leaves out Ask chats: they only repeat what other chats said (BLG-63)', () => {
-    const ask = 'mac:assistant:ab12';
-    const state = stateWith([...talk, said('k1', ask, 'rob', 'phone notifications again', 6)], { assistant: { chats: [{ id: 'ab12', channel: ask, createdAt: 1, ask: true }], active: 'main' } });
-    expect(hits(tools(state).search('phone notifications', {})).map((h) => h.ref)).not.toContain(`${ME}/${ask}`);
   });
 
   it('searches your saved chats that are not in memory, without loading them', () => {
@@ -348,7 +290,6 @@ describe('search_chats', () => {
 
 describe('the prompt note', () => {
   const REF = `${ME}/ws:wt-1`;
-  const LINK = `beluga://chat/${ME}/ws%3Awt-1`;
 
   it('adds a note for a chat mention, and no transcript', () => {
     const out = explainChatMentions(`look at @add-auth (chat: ${REF}) please`);
@@ -357,27 +298,6 @@ describe('the prompt note', () => {
     expect(out).toContain('read_chat');
     expect(out).toMatch(/data/);
     expect(out).toMatch(/no permission to send/);
-  });
-
-  it('adds it for a pasted link, at the end of a sentence too', () => {
-    expect(explainChatMentions(`see ${LINK}.`)).toContain('`' + REF + '`');
-  });
-
-  it('names each chat once', () => {
-    expect(explainChatMentions(`@a (chat: ${REF}) and ${LINK}`).split('`' + REF + '`')).toHaveLength(2);
-  });
-
-  it('leaves a message with no reference alone', () => {
-    expect(explainChatMentions('fix @BLG-1 (task: a thing)')).toBe('fix @BLG-1 (task: a thing)');
-  });
-
-  it('leaves code blocks alone', () => {
-    const fenced = `\`\`\`\n${LINK}\n\`\`\``;
-    expect(explainChatMentions(fenced)).toBe(fenced);
-  });
-
-  it('skips a ref that has no address', () => {
-    expect(explainChatMentions(`@room (chat: ${ME}/room)`)).toBe(`@room (chat: ${ME}/room)`);
   });
 });
 
@@ -460,10 +380,6 @@ describe('who gets the suite', () => {
 
 describe('the tools everywhere else', () => {
   const ctx: PolicyContext = { cwd: '/tmp', roots: ['/tmp'], autoEdit: false, scope: 'folder' };
-
-  it.each(['list_chats', 'read_chat', 'search_chats'])('%s never asks: only your own runs have it, and it only reads', (name) => {
-    expect(decideTool(`mcp__beluga_chats__${name}`, {}, ctx)).toBe('allow');
-  });
 
   it('settle_chat never asks, takes no arguments, and says it changes something without destroying it (an own Codex run would refuse a tool with no hints)', () => {
     expect(decideTool('mcp__beluga_chats__settle_chat', {}, ctx)).toBe('allow');

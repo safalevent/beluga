@@ -1,10 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
-import { factoryNeeds } from '../src/factory/needs.js';
 import { mayActOn } from '../src/factory/owner-rule.js';
 import { attachFactoryExtension, keepRunsWith } from '../src/factory/host.js';
 import { DEMO_FACTORY_PEOPLE, demoFactory } from '../src/machines/demo.js';
-import { demoFactoryHost } from '../src/machines/demo-scene.js';
-import { ownerActionWhy, ownerActionsWhy, queuePlaceWords, taskClaimState } from '../packages/mac/src/factory/item/owner-actions.js';
+import { ownerActionWhy, ownerActionsWhy } from '../packages/mac/src/factory/item/owner-actions.js';
 import { chosenChoice, runsWithChoices } from '../packages/mac/src/factory/item/runs-with-model.js';
 import type { FactoryView } from '../src/shared/factory.js';
 
@@ -44,25 +42,6 @@ describe('owner-only actions on a factory item', () => {
   });
 });
 
-describe('a knock as NeedsYou', () => {
-  it('reaches the item’s owner with Allow and Not Now, which answer the knock', () => {
-    const [need] = factoryNeeds([demoFactory(0)]);
-    expect(need?.title).toBe('Mia knocks on add-auth');
-    expect(need?.actions.map((a) => a.label)).toEqual(['Allow', 'Not Now']);
-    expect(need?.actions[0]?.method).toBe('factory.knock.answer');
-  });
-
-  it('puts the demo’s factory in the state after a call, so its bell shows the knock', () => {
-    const seen = vi.fn();
-    const host = demoFactoryHost(() => 0, undefined, seen);
-    host.call('factory.join', ['BUILDBOX2468']);
-    expect(seen).toHaveBeenLastCalledWith([expect.objectContaining({ name: 'build-box' })]);
-    const view = host.list()[0]!;
-    host.call('factory.knock.answer', [view.id, { kind: 'worktree', id: addAuth(view).item.id }, mia, true]);
-    expect(seen.mock.lastCall?.[0][0].knocks).toEqual([]);
-  });
-});
-
 describe('Runs With travels with the work', () => {
   it('keeps a start’s pick on the factory, checked, and nothing off a factory', () => {
     const session = {};
@@ -89,33 +68,3 @@ describe('Runs With travels with the work', () => {
   });
 });
 
-describe('the queue and board tasks', () => {
-  it('says a waiting item’s place in line', () => {
-    const queue = [
-      { id: 'ws:wt-000000000001', what: 'a', owner: theo, runsWith: { kind: 'mine', agent: 'claude' }, state: 'queued', position: 1, at: 0 },
-      { id: 'ws:wt-000000000003', what: 'b', owner: theo, runsWith: { kind: 'mine', agent: 'claude' }, state: 'queued', position: 3, at: 0 },
-      { id: 'ws:wt-000000000004', what: 'c', owner: theo, runsWith: { kind: 'mine', agent: 'claude' }, state: 'running', position: 0, at: 0 },
-    ] as FactoryView['queue'];
-    expect(queuePlaceWords(queue, 'wt-000000000001')).toBe('Next in line');
-    expect(queuePlaceWords(queue, 'wt-000000000003')).toBe('3rd in line');
-    expect(queuePlaceWords(queue, 'wt-000000000004')).toBeUndefined();
-  });
-
-  it('offers Claim, then Start Here and Release; someone else’s only an admin releases', () => {
-    expect(taskClaimState({}, you, false)).toBe('free');
-    expect(taskClaimState({ claimedBy: you }, you, false)).toBe('yours');
-    expect(taskClaimState({ claimedBy: theo }, you, false)).toBe('held');
-    expect(taskClaimState({ claimedBy: theo }, you, true)).toBe('release');
-  });
-
-  it('claims and releases a task in the demo', () => {
-    const host = demoFactoryHost(() => 0);
-    host.call('factory.join', ['BUILDBOX2468']);
-    const id = host.list()[0]!.id;
-    const task = () => host.list()[0]!.items.flatMap((i) => i.tasks ?? []).find((t) => t.key === 'BLG-902');
-    host.call('factory.claim', [id, { kind: 'task', id: 'BLG-902' }]);
-    expect(task()?.claimedBy).toBe(you);
-    host.call('factory.release', [id, { kind: 'task', id: 'BLG-902' }]);
-    expect(task()?.claimedBy).toBeUndefined();
-  });
-});

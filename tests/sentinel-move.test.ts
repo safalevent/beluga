@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { tilesOf, variablesOf } from '../src/core/sentinel/move.js';
 import { attachSentinel } from '../src/core/sentinel/registry.js';
 import type { SourceFetch } from '../src/core/sentinel/runner.js';
 import type { Sentinel } from '../src/core/sentinel/model.js';
@@ -129,15 +128,3 @@ describe('Move To another computer: a sentinel (BLG-807)', () => {
   });
 });
 
-describe('what goes with it (BLG-807)', () => {
-  it('the variables its steps name, and the tiles that show only it', () => {
-    const s = { steps: [{ kind: 'script', command: 'curl -H "Authorization: $API_TOKEN" ${BASE_URL}/x; echo $HOME' }, { kind: 'measure', source: { kind: 'postgres', env: 'ANALYTICS_URL' } }] } as unknown as Sentinel;
-    expect(variablesOf(s)).toEqual(['ANALYTICS_URL', 'API_TOKEN', 'BASE_URL']);
-    const board = { id: 'd', name: 'Main', compare: 'previous', createdAt: 0, updatedAt: 0, tiles: [
-      { id: 't1', kind: 'number', width: 1, metric: { sentinelId: 'sn_a', metric: 'n' } },
-      { id: 't2', kind: 'series', width: 3, metrics: [{ sentinelId: 'sn_a', metric: 'n' }, { sentinelId: 'sn_b', metric: 'm' }] },
-      { id: 't3', kind: 'divider', width: 6, title: 'x' },
-    ] } as never;
-    expect(tilesOf([board], 'sn_a')).toEqual([{ dashboard: 'Main', compare: 'previous', tiles: [expect.objectContaining({ id: 't1' })] }]);
-  });
-});

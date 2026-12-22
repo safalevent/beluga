@@ -4,12 +4,15 @@ import type { WorkspaceLike } from './member-ports-rule.js';
 import { memberServers } from './member-ports-rule.js';
 import { type PortScan, scanPorts } from '../workspaces/ports.js';
 import { type MemberPolicy, memberPolicyOf } from './host.js';
+import { turnByOf } from './turns.js';
 
 /**
  * A member's dev servers on a factory, at localhost on their own computer (BLG-1702). The app's
  * Forwarder asks machines.ports, as it asks a computer of yours; here the answer holds only the
  * servers of that member's work (member-ports-rule.ts), and the same look decides again each time
- * their link opens a stream to a port, so a port that changed hands is never reached.
+ * their link opens a stream to a port, so a port that changed hands is never reached. In an Open chat
+ * of somebody else's, the member who wrote last has its servers too: its agent works for them now,
+ * and tells them the address.
  */
 
 /** One look at the OS serves every member and every connection of a page for this long. */
@@ -24,6 +27,8 @@ export interface MemberPort {
 export interface MemberPortsDeps {
   readonly workspaces: () => readonly WorkspaceLike[];
   readonly policy: () => MemberPolicy | undefined;
+  /** The member whose message the chat of a workspace answers now. */
+  readonly turnBy?: (workspaceId: string) => string | undefined;
   readonly scan?: () => Promise<PortScan>;
   readonly now?: () => number;
 }
@@ -47,7 +52,9 @@ export class MemberPorts {
   }
 
   private may(peer: string, workspaceId: string): boolean {
-    return this.deps.policy()?.worksIn?.(peer, workspaceId) ?? false;
+    const policy = this.deps.policy();
+    if (policy?.worksIn?.(peer, workspaceId)) return true;
+    return this.deps.turnBy?.(workspaceId) === peer && policy?.mayPostIn?.(peer, workspaceId) === true;
   }
 
   private async servers(peer: string): Promise<ReturnType<typeof memberServers>> {
@@ -70,7 +77,7 @@ const all = new WeakMap<object, MemberPorts>();
 export function memberPortsOf(s: Pick<Session, 'store'>): MemberPorts {
   const had = all.get(s);
   if (had) return had;
-  const made = new MemberPorts({ workspaces: () => s.store.getState().projects.flatMap((p) => p.workspaces), policy: () => memberPolicyOf(s) });
+  const made = new MemberPorts({ workspaces: () => s.store.getState().projects.flatMap((p) => p.workspaces), policy: () => memberPolicyOf(s), turnBy: (id) => turnByOf(s, `ws:${s.store.getState().projects.flatMap((p) => p.workspaces).find((w) => w.id === id)?.chat ?? id}`) });
   all.set(s, made);
   return made;
 }

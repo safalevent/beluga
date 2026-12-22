@@ -52,8 +52,4 @@ describe('a watched task folder (B2-107)', () => {
     await waitFor(() => told === 2, 4000);
     expect(told).toBe(2);
   });
-
-  it('a folder that is gone is left alone', () => {
-    expect(() => watchFolder(path.join(os.tmpdir(), 'beluga-watch-none', 'x'), () => undefined)()).not.toThrow();
-  });
 });

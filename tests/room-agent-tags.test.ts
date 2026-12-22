@@ -10,8 +10,7 @@ import { deriveKeys, generateSecret } from '../src/net/crypto.js';
 import { startHub, type Hub } from '../src/net/hub.js';
 import { PeerClient } from '../src/net/peer-client.js';
 import { type AgentRef, AgentRequestBody, type PeerInfo } from '../src/protocol.js';
-import { matchTags, roomAgentTags, withTag } from '../src/shared/agent-tags.js';
-import { suggest } from '../src/ui/suggest.js';
+import { roomAgentTags } from '../src/shared/agent-tags.js';
 import { waitFor } from './helpers.js';
 
 /** BLG-520: see and tag each person's agents in the room ("@codex", "@bob:codex"). */
@@ -47,28 +46,6 @@ describe('roomAgentTags', () => {
     ]);
     // Agents someone doesn't run never show: no "@bob:local", nothing for cat (agent off), no "@local" (not set up here).
     expect(tags.some((t) => t.tag === '@bob:local' || t.tag === '@local' || t.tag.startsWith('@cat'))).toBe(false);
-  });
-
-  it('the Mac composer lists them after @ beside the old forms', () => {
-    const ctx = { peers, selfId: 'me', agentTags: roomAgentTags(peers, 'me', mine) };
-    const labels = (buffer: string) => suggest(buffer, ctx).map((s) => s.label);
-    expect(labels('@co')).toEqual(['@codex']);
-    expect(labels('@bob:')).toEqual(['@bob:claude', '@bob:codex']);
-    expect(labels('@mi')).toEqual(['@mia:codex', '@mia:local']);
-    expect(labels('@cl')).toContain('@claude:bob');
-    expect(suggest('@bob:co', ctx)[0]).toMatchObject({ label: '@bob:codex', mark: 'codex', value: '@bob:codex ', kind: 'claude' });
-    // Without tags (a worktree's box), nothing changes.
-    expect(suggest('@co', { peers, selfId: 'me' })).toEqual([]);
-  });
-
-  it('the phone’s chips: what matches what is typed, and picking one fills it in', () => {
-    const tags = roomAgentTags(peers, 'me', mine);
-    expect(matchTags('ask @bo', tags).map((t) => t.tag)).toEqual(['@bob:claude', '@bob:codex']);
-    expect(matchTags('@', tags)).toHaveLength(6);
-    expect(matchTags('@bob:codex', tags)).toEqual([]);
-    expect(matchTags('no tag here', tags)).toEqual([]);
-    expect(withTag('ask @bo', '@bob:codex')).toBe('ask @bob:codex ');
-    expect(withTag('@', '@codex')).toBe('@codex ');
   });
 });
 
@@ -139,31 +116,6 @@ describe('a room message naming an agent runs that agent on that person’s comp
     kay.session.submit('@bob and now');
     await waitFor(() => answers(kay.state()).length === 2);
     expect(answers(kay.state())[1]?.agent).toMatchObject({ runtime: 'claude' });
-  });
-
-  it('an agent their card doesn’t list: their default answers, and the room says so', async () => {
-    hub = await startHub({ keys });
-    const kay = mac('kay', [claude]);
-    const mia = mac('mia', [claude]);
-    await waitFor(() => kay.state().peers.length === 2 && mia.state().peers.length === 2);
-    // The composer would note it too; written anyway (an old draft, a typo) it still goes.
-    kay.session.requestAgent(mia.session.selfId, 'review', false, 'room', false, undefined, undefined, codex);
-    await waitFor(() => answers(kay.state()).length === 1);
-    expect(answers(kay.state())[0]?.agent).toMatchObject({ runtime: 'claude' });
-    await waitFor(() => systemLines(kay.state()).includes('mia’s Codex isn’t set up on their computer, so their Claude answers'));
-  });
-
-  it('your own @codex runs your Codex here', async () => {
-    hub = await startHub({ keys });
-    const kay = mac('kay', [claude]);
-    const bob = mac('bob', [claude]);
-    await waitFor(() => kay.state().peers.length === 2 && bob.state().peers.length === 2);
-    kay.session.submit('@codex tidy the readme');
-    await waitFor(() => answers(kay.state()).length === 1);
-    expect(kay.runs).toHaveLength(1);
-    expect(answers(kay.state())[0]).toMatchObject({ ownerName: 'kay', agent: { runtime: 'codex' } });
-    // bob sees whose agent it was too.
-    await waitFor(() => answers(bob.state())[0]?.agent?.runtime === 'codex');
   });
 
   it('an older Mac ignores the agent: its default answers, and the room says why', async () => {

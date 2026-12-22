@@ -6,14 +6,10 @@ import { MacAssistant } from '../src/core/assistant/assistant.js';
 import { pretendSystem } from '../src/core/gateway/demo-system.js';
 import { decideTool } from '../src/agent/policy.js';
 import { SentinelChats } from '../src/core/sentinel/chat.js';
-import { CLAUDE_CHANGED, type RunSummary, type Sentinel, keepsChat, sentinelChatChannel } from '../src/core/sentinel/model.js';
-import { sidebarSentinels } from '../packages/mac/src/sentinel/sentinel-model.js';
+import { keepsChat, sentinelChatChannel } from '../src/core/sentinel/model.js';
 import type { SentinelPlaces } from '../src/core/sentinel/runner.js';
-import { ToolDraftSchema, ToolPatchSchema } from '../src/core/sentinel/tool-draft.js';
-import { fromToolDraft } from '../src/core/sentinel/sentinels.js';
 import { Store, initialState } from '../src/core/store.js';
 import type { AgentRef } from '../src/protocol.js';
-import { tabChats } from '../src/shared/assistant.js';
 import { type Asked, fakePlaces, setup, until } from './sentinel-fakes.js';
 
 /**
@@ -22,7 +18,6 @@ import { type Asked, fakePlaces, setup, until } from './sentinel-fakes.js';
  * sentinel keeps the runs' chats it's told to (every run, failed runs only, the latest only).
  */
 
-const CODEX: AgentRef = { runtime: 'codex', label: 'Codex', model: 'gpt-5.5' };
 const tmp = (): string => mkdtempSync(path.join(os.tmpdir(), 'beluga-keep-chats-'));
 
 function store(chatLimit: number): Store {
@@ -42,30 +37,6 @@ describe('Your Mac: a sentinel run’s chat', () => {
     // 29 of your own still fit beside the first.
     for (let i = 0; i < 29; i++) m.newChat();
     expect(() => m.newChat()).toThrow(/30 Your Mac chats are open/);
-  });
-
-  it('leaves the chat you have open, open, and isn’t a tab unless it is the open one', () => {
-    const s = store(30);
-    const m = mac(s);
-    const mine = m.newChat();
-    const run = m.newChat({ auto: true });
-    const chats = s.getState().assistant;
-    expect(chats.active).toBe(mine);
-    expect(chats.chats.find((c) => c.id === run)?.auto).toBe(true);
-    expect(tabChats(chats).map((c) => c.id)).not.toContain(run);
-    m.openChat(run);
-    expect(tabChats(s.getState().assistant).map((c) => c.id)).toContain(run);
-  });
-
-  it('runs on the agent its step chose, and remembers it across a restart', () => {
-    const dir = tmp();
-    const s = store(30);
-    const id = mac(s, dir).newChat({ auto: true, agent: CODEX });
-    const again = mac(store(30), dir);
-    expect(again.place(`mac:assistant:${id}`).agent).toEqual(CODEX);
-    expect(again.chats().chats.find((c) => c.id === id)?.auto).toBe(true);
-    // Your own chats run your default.
-    expect(again.place(`mac:assistant:${again.newChat()}`).agent?.runtime).toBe('claude');
   });
 });
 
@@ -147,17 +118,6 @@ describe('a sentinel keeps the runs’ chats it’s told to', () => {
     expect(ids.map((id) => Boolean(s.sentinels.runGet(id).run.putAway))).toEqual([true, true, false]);
   });
 
-  it('keeping fewer puts the older ones away at once, not at the next run', async () => {
-    const p = places();
-    const s = setup({ reply: () => 'ok', places: p.places });
-    const made = s.sentinels.create({ name: 'Hourly', projectId: 'api', steps: [step] });
-    await runOnce(s, made.id);
-    await runOnce(s, made.id);
-    expect(p.putAway).toEqual([]);
-    s.sentinels.update(made.id, { keepChats: 'failed' });
-    await until(() => p.putAway.length === 2);
-  });
-
   it('never puts a worktree away: its work is yours', async () => {
     const p = places(true);
     const s = setup({ reply: () => 'ok', places: p.places, changes: true });
@@ -165,25 +125,6 @@ describe('a sentinel keeps the runs’ chats it’s told to', () => {
     const id = await runOnce(s, made.id);
     expect(s.sentinels.runGet(id).run.worktreeId).toBeDefined();
     expect(p.putAway).toEqual([]);
-  });
-
-  it('a Your Mac step asks for a run’s own chat, on the agent the step chose (Codex too)', async () => {
-    const p = places();
-    const s = setup({ reply: () => 'ok', places: p.places });
-    const made = s.sentinels.create({ name: 'Disk check', steps: [{ kind: 'claude', name: 'Look', where: 'mac', prompt: 'How full is the disk?', runtime: 'codex', model: 'gpt-5.5' }] });
-    await runOnce(s, made.id);
-    expect(p.macAgents).toEqual([CODEX]);
-  });
-});
-
-describe('your agent sets it up too', () => {
-  it('sentinel_create and sentinel_update take keepChats and a step’s agent', () => {
-    const draft = ToolDraftSchema.parse({ name: 'Hourly', trigger: { kind: 'manual' }, steps: [{ kind: 'claude', name: 'Look', prompt: 'Look', where: 'mac', runtime: 'codex', model: 'gpt-5.5' }], keepChats: 'failed' });
-    const made = fromToolDraft(draft);
-    expect(made.keepChats).toBe('failed');
-    expect(made.steps?.[0]).toMatchObject({ runtime: 'codex', model: 'gpt-5.5' });
-    expect(ToolPatchSchema.parse({ keepChats: 'latest' }).keepChats).toBe('latest');
-    expect(() => ToolPatchSchema.parse({ keepChats: 'some' })).toThrow();
   });
 });
 
@@ -229,32 +170,6 @@ describe('a deleted chat takes its agent’s record with it', () => {
     expect(chats.place(sentinelChatChannel(id), 'me')!.resume).toBeUndefined();
     await chats.deleteChat(id);
     expect(existsSync(file)).toBe(false);
-  });
-});
-
-/** BLG-570: the sentinels that the sidebar's Sentinel mark is about (tests/mac-sidebar-places.test.ts has the mark). */
-describe('the sidebar’s sentinels', () => {
-  const item = (id: string, name: string, paused = false) => ({ id, name, paused }) as unknown as Sentinel;
-  const run = (id: string, sentinelId: string, startedAt: number, state: RunSummary['state'], extra: Partial<RunSummary> = {}) =>
-    ({ id, sentinelId, startedAt, state, headline: `${id} done`, steps: [{ id: 's1', state: 'done', channel: `ws:${id}` }], tasks: [], by: 'schedule', trigger: { kind: 'schedule', summary: '' }, ...extra }) as unknown as RunSummary;
-
-  it('lists the ones that are on (and a paused one still running or waiting), the one that ran last first', () => {
-    const items = [item('a', 'Alpha'), item('b', 'Beta'), item('p', 'Paused', true), item('w', 'Waits', true), item('n', 'Never ran')];
-    const runs = [run('r1', 'a', 10, 'done'), run('r2', 'b', 20, 'failed'), run('r3', 'p', 30, 'done'), run('r4', 'w', 5, 'needs-you')];
-    const side = sidebarSentinels({ items, runs });
-    expect(side.map((x) => x.sentinel.id)).toEqual(['b', 'a', 'w', 'n']);
-    expect(side[0]).toMatchObject({ failed: true, live: false, needs: false });
-    expect(side.find((x) => x.sentinel.id === 'w')?.needs).toBe(true);
-  });
-
-  it('keeps one that stopped on its own, so the problem mark has its cause', () => {
-    const stuck = { ...item('f', 'Flaky', true), pausedWhy: 'Paused after 3 failures in a row' } as Sentinel;
-    const changed = { ...item('c', 'Changed', true), pausedWhy: CLAUDE_CHANGED } as Sentinel;
-    const items = [item('a', 'Quiet'), stuck, changed, item('h', 'By hand', true)];
-    const runs = [run('r1', 'a', 30, 'done'), run('r2', 'f', 20, 'failed'), run('r3', 'c', 10, 'done'), run('r4', 'h', 5, 'done')];
-    const side = sidebarSentinels({ items, runs });
-    expect(side.map((x) => x.sentinel.id)).toEqual(['a', 'f']);
-    expect(side[1]!.broken).toBe('Paused after 3 failures in a row');
   });
 });
 

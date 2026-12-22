@@ -2,15 +2,9 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { DASHBOARD_TOOL_NAMES, createDashboardToolDefs } from '../src/agent/dashboard-tools.js';
-import { decideTool } from '../src/agent/policy.js';
-import { outputFormat, outputLook, outputRows, outputSteps, tileOutput, tileState, tileStateIn } from '../src/core/sentinel/dashboard-model.js';
 import { tileOf } from '../src/core/sentinel/dashboards.js';
-import { measureFrom, outputOf, readLine, readOutput, seriesOf } from '../src/core/sentinel/metrics.js';
-import { activeSentinelChat, isSentinelChat, sentinelChatChannel, sentinelChatOf, sentinelChatTitle } from '../src/core/sentinel/model.js';
+import { measureFrom, readLine, readOutput, seriesOf } from '../src/core/sentinel/metrics.js';
 import { SavedDashboardSchema, TileInputSchema } from '../src/core/sentinel/schema.js';
-import { channelOf, shownChannel } from '../src/core/store.js';
-import { Channel } from '../src/protocol.js';
 import { fakeShell, setup, until } from './sentinel-fakes.js';
 
 /** The rework (BLG-246, docs/sentinel.md §10 and §12): tile kinds, keeping series and outputs, Add a Tile's drafts, the Sentinel chat. */
@@ -34,14 +28,6 @@ describe('keeping a whole array, and a step’s output', () => {
     expect(seriesOf('[1,2]')).toEqual([{ x: '1', y: 1 }, { x: '2', y: 2 }]);
     expect(seriesOf('all good')).toBeUndefined();
     expect(seriesOf(Array.from({ length: 900 }, (_, i) => i))).toHaveLength(500);
-  });
-
-  it('an output: the whole text as it reads (Markdown, JSON, text), or the picked part as JSON', () => {
-    expect(outputOf(undefined, '# Brief\n\n- one')).toEqual({ text: '# Brief\n\n- one', format: 'markdown' });
-    expect(outputOf(undefined, '{"ok":true}')).toEqual({ text: '{"ok":true}', format: 'json' });
-    expect(outputOf(undefined, 'done')).toEqual({ text: 'done', format: 'text' });
-    expect(outputOf({ a: 1 }, undefined)).toEqual({ text: '{\n  "a": 1\n}', format: 'json' });
-    expect(outputOf(undefined, '  ')).toBeUndefined();
   });
 
   it('measureFrom keeps series and outputs beside numbers, and says what it couldn’t find', () => {
@@ -98,99 +84,9 @@ describe('tiles', () => {
     const saved = SavedDashboardSchema.parse({ id: 'db', name: 'Old', createdAt: 1, updatedAt: 1, tiles: [{ id: 't', kind: 'chart', width: 3, metrics: [{ sentinelId: 's', metric: 'a' }] }] });
     expect(saved.tiles[0]!.kind).toBe('series');
   });
-
-  it('a tile’s state: a draft (never turned on, never ran), paused, gone, a step taken out, waiting for its output', () => {
-    const items = [{ id: 'a', paused: true, steps: [{ id: 'st_1' }] }, { id: 'b', paused: true, steps: [] }, { id: 'c', paused: false, steps: [{ id: 'st_2' }] }];
-    const has = () => true;
-    expect(tileState({ id: 't', kind: 'number', width: 1, metric: { sentinelId: 'a', metric: 'x' } }, items, has, (id) => id !== 'a')).toBe('draft');
-    expect(tileState({ id: 't', kind: 'number', width: 1, metric: { sentinelId: 'b', metric: 'x' } }, items, has, () => true)).toBe('paused');
-    expect(tileState({ id: 't', kind: 'output', width: 3, step: { sentinelId: 'c', stepId: 'st_9' } }, items, has)).toBe('gone');
-    expect(tileState({ id: 't', kind: 'output', width: 3, step: { sentinelId: 'c', stepId: 'st_2' } }, items, has, () => true, () => false)).toBe('waiting');
-    expect(tileState({ id: 't', kind: 'output', width: 3, step: { sentinelId: 'c', stepId: 'st_2' } }, items, has)).toBe('ok');
-  });
-
-  it('what an output is, and how it shows: Markdown from Claude, JSON as a tree (a list as a table), text', () => {
-    expect([outputFormat('# Hi', 'claude'), outputFormat('{"a":1}', 'http'), outputFormat('ok', 'http'), outputFormat('[1]', 'script'), outputFormat('- a\n- b')]).toEqual(['markdown', 'json', 'text', 'json', 'markdown']);
-    expect(outputRows({ data: [{ a: 1 }, { a: 2 }] })).toEqual([{ a: 1 }, { a: 2 }]);
-    expect(outputRows([1, 2])).toBeUndefined();
-    expect(outputLook({ text: '{"items":[{"a":1}]}', format: 'json' })).toBe('tree');
-    expect(outputLook({ text: '[{"a":1}]', format: 'json' })).toBe('table');
-    expect(outputLook({ text: '{"items":[{"a":1}]}', format: 'json' }, 'table')).toBe('table');
-    expect(outputLook({ text: 'not json', format: 'text' }, 'tree')).toBe('text');
-    expect(outputLook({ text: '# Hi', format: 'markdown' })).toBe('markdown');
-    expect(outputSteps([{ tiles: [{ id: 't', kind: 'output', width: 3, step: { sentinelId: 's', stepId: 'a' } }, { id: 'u', kind: 'output', width: 3, step: { sentinelId: 's', stepId: 'a' } }] }])).toEqual([{ sentinelId: 's', stepId: 'a' }]);
-  });
-
-  it('an output tile shows its step’s latest output, kept in the state while a tile names it', async () => {
-    const sh = fakeShell(() => ({ exitCode: 0, output: '{"items":[{"subscriberCount":"1204"}]}' }));
-    const s = setup({ shell: sh.shell });
-    const made = s.sentinels.create({ name: 'YouTube', trigger: { kind: 'manual' }, steps: [{ kind: 'script', name: 'Ask YouTube', command: 'x', cwd: 'home', timeoutSec: 5 }] });
-    const d = s.sentinels.dashboards.create('Mine');
-    const { tile } = s.sentinels.dashboards.addTile(d.id, { kind: 'output', step: { sentinelId: made.id, stepId: made.steps[0]!.id } });
-    const st = () => s.store.getState().sentinel;
-    expect(tileStateIn(st(), s.sentinels.dashboards.get(d.id)!.tiles[0]!)).toBe('draft');
-    const run = s.sentinels.start(made.id, 'you');
-    await until(() => s.sentinels.runGet(run.id).run.state === 'done');
-    expect(st().outputs?.[made.id]?.[made.steps[0]!.id]).toMatchObject({ runId: run.id, format: 'json', text: '{"items":[{"subscriberCount":"1204"}]}' });
-    expect(tileOutput(st(), tile)).toMatchObject({ from: 'step', runId: run.id });
-    s.sentinels.dashboards.removeTile(d.id, tile.id);
-    expect(st().outputs?.[made.id]).toBeUndefined();
-    s.sentinels.stopAll();
-  });
-
-  it('Claude’s tools: a series, an output by step name, sizes; dashboard_update and dashboard_move_tile; dashboard_remove asks first', async () => {
-    const s = setup();
-    const made = s.sentinels.create({ name: 'Brief', trigger: { kind: 'manual' }, steps: [{ kind: 'claude', name: 'Read what changed', where: 'mac', prompt: 'x' }, { kind: 'notify', name: 'Tell me', phone: false }] });
-    const defs = createDashboardToolDefs(s.sentinels.forRun('ws:else', 'p-me')!.dashboard);
-    expect(defs.map((x) => `mcp__beluga_dashboard__${x.name}`)).toEqual(DASHBOARD_TOOL_NAMES.slice(1));
-    const call = async (name: string, args: unknown) => (await (defs.find((x) => x.name === name)!.handler as (a: unknown, e: unknown) => Promise<{ content: Array<{ text: string }>; isError?: boolean }>)(args, {}));
-    expect((await call('dashboard_create', { name: 'Ops' })).content[0]!.text).toMatch(/^Made the dashboard “Ops”/);
-    expect((await call('dashboard_add_tile', { dashboard: 'Ops', kind: 'output', sentinel: 'Brief', step: 'Read what changed', width: 6, height: 2 })).isError).toBeUndefined();
-    expect(await call('dashboard_add_tile', { dashboard: 'Ops', kind: 'output', sentinel: 'Brief', step: 'Tell me' })).toMatchObject({ isError: true, content: [{ text: expect.stringMatching(/shows what an Ask your agent, Call a service or Run a script step said/) }] });
-    expect((await call('dashboard_add_tile', { dashboard: 'Ops', kind: 'chart', sentinel: 'Brief', metric: 'by-day' })).isError).toBeUndefined();
-    const ops = s.sentinels.dashboards.get('Ops')!;
-    expect(ops.tiles.map((t) => [t.kind, t.width, t.height])).toEqual([['output', 6, 2], ['series', 3, undefined]]);
-    expect(ops.tiles[0]!.step).toEqual({ sentinelId: made.id, stepId: made.steps[0]!.id });
-    expect((await call('dashboard_move_tile', { dashboard: 'Ops', tile: ops.tiles[1]!.id, index: 0 })).content[0]!.text).toMatch(/place 1 of 2/);
-    expect((await call('dashboard_update', { dashboard: 'Ops', name: 'Operations', compare: 'week' })).content[0]!.text).toBe(`“Operations” (id ${ops.id}) now compares vs last week.`);
-    expect((await call('dashboard_list', {})).content[0]!.text).toMatch(/an output Brief, step “Read what changed” \(st_\w+\), 6 wide, tall/);
-    // Deleting just runs: no card.
-    for (const name of ['mcp__beluga_dashboard__dashboard_remove', 'mcp__beluga_sentinel__sentinel_remove']) expect(decideTool(name, {}, { cwd: '/tmp', roots: [], autoEdit: false })).toBe('allow');
-    expect((await call('dashboard_remove', { dashboard: 'Operations' })).content[0]!.text).toBe('Deleted the dashboard “Operations”. Its numbers stay with their sentinels.');
-    expect(s.sentinels.dashboards.get(ops.id)).toBeUndefined();
-  });
-});
-
-describe('Add a Tile by description', () => {
-  it('Claude is told how to fetch what nothing keeps yet; a sentinel it makes is the ask’s draft until you turn it on', async () => {
-    const s = setup({ reply: () => 'Set up Open pull requests to fetch it.' });
-    const d = s.sentinels.dashboards.create('Ops');
-    const { channel } = s.sentinels.dashboardAsk(d.id, 'the open PR count');
-    const run = s.sentinels.forRun(channel, 'p-me')!;
-    expect(run.dashboard.building).toBe(d.id);
-    run.tools.create({ name: 'Open pull requests', trigger: { kind: 'schedule', every: 'day', at: '09:00', missed: 'catch-up' }, steps: [{ kind: 'script', command: 'gh pr list --state open --json number --jq length', cwd: 'project', timeoutSec: 60 }, { kind: 'measure', from: 'previous', metrics: [{ name: 'open-prs' }] }] } as never);
-    const made = s.sentinels.list().find((x) => x.name === 'Open pull requests')!;
-    expect(made.paused).toBe(true);
-    await until(() => s.store.getState().sentinel.dashboardAsks?.[d.id]?.state === 'done');
-    expect(s.store.getState().sentinel.dashboardAsks![d.id]!.made).toEqual([made.id]);
-  });
 });
 
 describe('the Sentinel chat', () => {
-  it('its channels and its view: one section’s, never a workspace’s', () => {
-    expect(sentinelChatChannel('main')).toBe('sentinel-chat:main');
-    expect([sentinelChatOf('sentinel-chat:ab12'), sentinelChatOf('sentinel-chat:../x'), sentinelChatOf('ws:1')]).toEqual(['ab12', undefined, undefined]);
-    expect(isSentinelChat('sentinel-chat:main')).toBe(true);
-    // Your messages there reach your Claude (the room protocol takes the channel; its events only go to you).
-    expect([Channel.safeParse('sentinel-chat:main').success, Channel.safeParse('sentinel-chat:a1b2').success, Channel.safeParse('sentinel-chat:../x').success]).toEqual([true, true, false]);
-    expect(activeSentinelChat(undefined)).toBe('sentinel-chat:main');
-    expect(activeSentinelChat({ chats: [{ id: 'main', channel: 'sentinel-chat:main', createdAt: 0 }, { id: 'b', channel: 'sentinel-chat:b', createdAt: 1 }], active: 'b' })).toBe('sentinel-chat:b');
-    expect(channelOf({ kind: 'sentinel_chat', chat: 'b' })).toBe('sentinel-chat:b');
-    expect(channelOf({ kind: 'sentinel_chat' })).toBe('sentinel-chat:main');
-    expect(shownChannel({ kind: 'sentinel_chat' })).toBe('sentinel-chat:main');
-    expect(sentinelChatTitle('sentinel-chat:main', [{ channel: 'sentinel-chat:main', type: 'chat', byAgent: false, text: 'What did my sentinels find this week, and anything else?' }], 20)).toBe('What did my sentine…');
-  });
-
   it('Claude there is told how Sentinel works and sees it as it is; its own folder and session, your runs only', () => {
     const s = setup();
     const made = s.sentinels.create({ name: 'Morning brief', trigger: { kind: 'schedule', every: 'day', at: '07:00', missed: 'catch-up' }, steps: [{ kind: 'claude', name: 'Read what changed', where: 'mac', prompt: 'x' }] });

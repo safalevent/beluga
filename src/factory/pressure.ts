@@ -42,11 +42,17 @@ export interface Judged {
 
 const GB = 1024 ** 3;
 
+/**
+ * Half the swap in use counts only while work stalls on memory at least this much (%). Linux leaves
+ * pages nobody needs in swap long after a shortage, so full swap alone says nothing about now.
+ */
+const SWAP_STALL = 1;
+
 /** What one reading says: calm, or short of what. The first that is short wins, memory first. */
 export function judge(r: Reading): Judged {
   const at = r.at;
   if ((r.memFree !== undefined && r.memFree < 0.03) || (r.memory ?? 0) >= 40) return { at, level: 'severe', short: 'memory' };
-  if ((r.memory ?? 0) >= 10 || (r.memFree !== undefined && r.memFree < 0.1) || (r.swapUsed ?? 0) > 0.5) return { at, level: 'pressure', short: 'memory' };
+  if ((r.memory ?? 0) >= 10 || (r.memFree !== undefined && r.memFree < 0.1) || ((r.swapUsed ?? 0) > 0.5 && (r.memory ?? 0) >= SWAP_STALL)) return { at, level: 'pressure', short: 'memory' };
   if (r.diskFree !== undefined && r.diskFree < 2 * GB) return { at, level: 'pressure', short: 'disk' };
   if ((r.io ?? 0) >= 40) return { at, level: 'pressure', short: 'io' };
   if ((r.cpu ?? 0) >= 60) return { at, level: 'pressure', short: 'cpu' };

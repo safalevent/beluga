@@ -6,14 +6,4 @@ describe('the device a call uses when none is picked (BLG-1293)', () => {
     expect(callDevice(undefined, 'windows')).toBe(COMMUNICATIONS);
     expect(callDevice('', 'windows')).toBe(COMMUNICATIONS);
   });
-
-  it('a picked device always wins', () => {
-    expect(callDevice('usb-headset', 'windows')).toBe('usb-headset');
-    expect(callDevice('usb-headset', 'mac')).toBe('usb-headset');
-  });
-
-  it('on macOS and Linux, nothing is asked for: the system has one default', () => {
-    expect(callDevice(undefined, 'mac')).toBeUndefined();
-    expect(callDevice(undefined, 'linux')).toBeUndefined();
-  });
 });

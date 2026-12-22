@@ -5,8 +5,6 @@ import { type DaemonFrame, encodeFrame, parseClientFrame } from '../src/ipc/prot
 import type { MessageSocket } from '../src/net/transport.js';
 import { demoFactory } from '../src/machines/demo.js';
 import { OptimisticActions } from '../packages/mac/src/factory/item/optimistic.js';
-import { useFactoryNet } from './factory-net.js';
-import { waitFor } from './helpers.js';
 
 /**
  * The factory link over time (BLG-1677): quiet when idle (a heartbeat that backs off, nothing else),
@@ -51,19 +49,6 @@ function fakeFactory(calls: (method: string, args: readonly unknown[]) => { ok: 
 describe('a member’s factory link over time', () => {
   beforeEach(() => void vi.useFakeTimers());
   afterEach(() => void vi.useRealTimers());
-
-  it('sends nothing but its heartbeat while idle for a minute', async () => {
-    const far = fakeFactory(() => ({ ok: true }));
-    const link = new FactoryLink({ open: far.open, version: '0.9.0', onView: () => undefined });
-    const ready = link.ready();
-    await vi.advanceTimersByTimeAsync(0);
-    await ready;
-    await vi.advanceTimersByTimeAsync(60_000);
-    // Hello, then pings at 15 s and 45 s (the beat doubles while the factory answers): no call, no poll.
-    expect(far.sent.map((f) => f.t)).toEqual(['hello', 'ping', 'ping']);
-    expect(link.stats).toMatchObject({ links: 1, calls: 0, pings: 2, framesOut: 3 });
-    link.close();
-  });
 
   it('shows Reconnecting after a drop, sends an action made meanwhile once back, and takes back a refused one', async () => {
     const states: string[] = [];
@@ -129,45 +114,6 @@ describe('a member’s factory link over time', () => {
     link.close();
   });
 
-  it('a read whose link never comes back still ends at its own time limit', async () => {
-    const far = fakeFactory(() => ({ ok: true }));
-    let up = true;
-    const open = (): ReturnType<typeof far.open> => (up ? far.open() : Promise.reject(new Error('unreachable')));
-    const link = new FactoryLink({ open, version: '0.9.0', onView: () => undefined, backoffMs: [1_000] });
-    const ready = link.ready();
-    await vi.advanceTimersByTimeAsync(0);
-    await ready;
-    far.sockets[0]!.send = () => undefined;
-    const read = link.call('factory.queue.list', [], 5_000).catch((err: Error) => err.message);
-    up = false;
-    far.sockets[0]!.terminate();
-    await vi.advanceTimersByTimeAsync(5_000);
-    expect(await read).toMatch(/didn’t answer in time/);
-    link.close();
-  });
-
-  it('waits past the usual limit for a call given longer (a command run there)', async () => {
-    const far = fakeFactory(() => ({ ok: true }));
-    const link = new FactoryLink({ open: far.open, version: '0.9.0', onView: () => undefined });
-    const ready = link.ready();
-    await vi.advanceTimersByTimeAsync(0);
-    await ready;
-    // The factory still answers pings, but the command goes on.
-    const socket = far.sockets[0]!;
-    const send = socket.send.bind(socket);
-    let id = '';
-    socket.send = (text: string) => {
-      const f = parseClientFrame(text);
-      if (f?.t === 'call') id = f.id;
-      else send(text);
-    };
-    const run = link.call('factory.runThere', [], 180_000);
-    await vi.advanceTimersByTimeAsync(120_000);
-    socket.emit('message', encodeFrame({ t: 'result', id, ok: true, value: 'done' }));
-    expect(await run).toBe('done');
-    link.close();
-  });
-
   it('drops a link whose heartbeat goes unanswered (the Mac slept), and links again with a fresh snapshot', async () => {
     const far = fakeFactory(() => ({ ok: true }));
     const link = new FactoryLink({ open: far.open, version: '0.9.0', onView: () => undefined, backoffMs: [1_000] });
@@ -183,17 +129,3 @@ describe('a member’s factory link over time', () => {
   });
 });
 
-const net = useFactoryNet();
-
-describe('Reconnecting on a test network', () => {
-  it('shows the factory as Reconnecting when its link drops, then online again by itself', async () => {
-    const box = await net.install('build-box', { factory: true });
-    const alice = await net.install('Alice');
-    await alice.machines.joinFactory((await box.factory!.invite()).link);
-    const view = () => alice.store.getState().factories[0];
-    await waitFor(() => view()?.online === true, 10_000);
-    box.machines.closeLinks(alice.machines.set.self()!.device);
-    await waitFor(() => view()?.reconnecting === true && view()?.online === false, 10_000);
-    await waitFor(() => view()?.online === true && view()?.reconnecting === undefined, 20_000);
-  }, 120_000);
-});

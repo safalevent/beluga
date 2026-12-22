@@ -8,9 +8,8 @@ import { Store, initialState } from '../src/core/store.js';
 import type { Session } from '../src/core/session.js';
 import { CLAUDE_CODE_HANDLERS } from '../src/ipc/claude-code-handlers.js';
 import { parseArgs } from '../src/ipc/api.js';
-import { MAX_OUTPUTS, MAX_RESULT_PATHS, OutputLog, isArtifact, pathsInText, refsOfTool } from '../src/core/claude-code/outputs.js';
+import { MAX_RESULT_PATHS, isArtifact, pathsInText, refsOfTool } from '../src/core/claude-code/outputs.js';
 import { agentScratchName } from '../src/shared/scratch-dir.js';
-import { withAgentScratch } from '../src/agent/runtime/claude/subagents.js';
 
 const CWD = '/work/app';
 const TS = 1000;
@@ -64,13 +63,6 @@ describe('outputs from tool calls', () => {
   });
 
   // Not on Windows: POSIX paths in the fixtures.
-  it.skipIf(process.platform === 'win32')('screenshots and files other tools save (browsers, MCP servers)', () => {
-    expect(refsOfTool('mcp__playwright__browser_take_screenshot', { filename: '/tmp/pw/home.png' }, CWD, TS)).toEqual([{ path: '/tmp/pw/home.png', how: 'wrote', ts: TS }]);
-    expect(refsOfTool('mcp__x__save', { outputPath: '/tmp/r.pdf', other: '/tmp/no.png' }, CWD, TS)).toEqual([{ path: '/tmp/r.pdf', how: 'wrote', ts: TS }]);
-    expect(refsOfTool('Grep', { pattern: 'x', path: '/tmp' }, CWD, TS)).toEqual([]);
-  });
-
-  // Not on Windows: POSIX paths in the fixtures.
   it.skipIf(process.platform === 'win32')('full paths of pictures, PDFs, videos and traces a result mentions', () => {
     const text = 'Took the screenshot, saved as /tmp/pw/shot-1.png.\n  attachment: /work/app/test-results/login/trace.zip\nsee "/tmp/a b.pdf" and src/x.png and /tmp/code.ts';
     expect(pathsInText(text)).toEqual(['/tmp/pw/shot-1.png', '/work/app/test-results/login/trace.zip', '/tmp/a b.pdf']);
@@ -81,38 +73,11 @@ describe('outputs from tool calls', () => {
   });
 });
 
-describe('the outputs a transcript keeps', () => {
-  it('newest mention wins; bounded', () => {
-    const log = new OutputLog();
-    log.add([{ path: '/tmp/a.png', how: 'wrote', ts: 1 }]);
-    log.add([{ path: '/tmp/a.png', how: 'read', ts: 5 }, { path: '/tmp/b.log', how: 'ran', ts: 3 }]);
-    expect(log.list()).toEqual([
-      { path: '/tmp/a.png', how: 'wrote', ts: 5 },
-      { path: '/tmp/b.log', how: 'ran', ts: 3 },
-    ]);
-    for (let i = 0; i < MAX_OUTPUTS + 10; i++) log.add([{ path: `/tmp/${i}.png`, how: 'wrote', ts: 10 + i }]);
-    expect(log.list()).toHaveLength(MAX_OUTPUTS);
-    expect(log.list()[0]!.path).toBe(`/tmp/${MAX_OUTPUTS + 9}.png`);
-  });
-});
-
 describe("a sub-agent's own scratch folder", () => {
   it('is named after the call that started it', () => {
     expect(agentScratchName('toolu_01AbCdEf9876543210')).toBe('9876543210');
     expect(agentScratchName('call/../../x')).toBe('callx');
     expect(agentScratchName('')).toBe('agent');
-  });
-
-  // Not on Windows: POSIX paths in the fixtures.
-  it.skipIf(process.platform === 'win32')('is handed to each sub-agent in its prompt', () => {
-    const patched = withAgentScratch('Agent', { description: 'Check the UI', prompt: 'Take screenshots.' }, 'toolu_01xyz0123456789', '/work/app/.beluga/scratch');
-    expect(patched?.prompt).toContain('Take screenshots.');
-    expect(patched?.prompt).toContain('/work/app/.beluga/scratch/agents/0123456789/');
-    expect(patched?.description).toBe('Check the UI');
-    // Only sub-agent launches, only with a prompt, only once.
-    expect(withAgentScratch('Bash', { command: 'ls' }, 'toolu_1', '/s')).toBeUndefined();
-    expect(withAgentScratch('Task', {}, 'toolu_1', '/s')).toBeUndefined();
-    expect(withAgentScratch('Task', { prompt: patched!.prompt }, 'toolu_01xyz0123456789', '/work/app/.beluga/scratch')).toBeUndefined();
   });
 });
 

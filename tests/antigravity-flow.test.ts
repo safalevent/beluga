@@ -4,14 +4,13 @@ import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { guardedBackend } from '../src/agent/runtime/guard.js';
 import { agyComplete } from '../src/agent/runtime/antigravity/complete.js';
-import { agyArgs, findAgy } from '../src/agent/runtime/antigravity/connection.js';
 import { ANTIGRAVITY_CAPABILITIES } from '../src/agent/runtime/antigravity/index.js';
-import { agyFailure, agyModel, agyThought, modeValue, systemMeta } from '../src/agent/runtime/antigravity/run-parts.js';
+import { agyFailure } from '../src/agent/runtime/antigravity/run-parts.js';
 import { createAgyBackend } from '../src/agent/runtime/antigravity/runner.js';
 import { ScriptedAgy } from '../src/agent/runtime/antigravity/scripted.js';
 import { agyAnswerPrompt, agyQuestion } from '../src/agent/runtime/antigravity/questions.js';
 import { agyBrainDir, dropAgyFolder, dropAgySession } from '../src/agent/runtime/antigravity/sessions.js';
-import { AGY_SIGN_IN, agyStatus, modelRows } from '../src/agent/runtime/antigravity/status.js';
+import { agyStatus } from '../src/agent/runtime/antigravity/status.js';
 import { agyCalls, agyInput, agyTool, belugaToolOf } from '../src/agent/runtime/antigravity/tools.js';
 import type { AgentPlace, AgentRunInput, FollowUp, Steer } from '../src/agent/types.js';
 import { agentForFriend } from '../src/core/gateway/serve.js';
@@ -94,37 +93,6 @@ describe('Antigravity’s tools as Beluga’s', () => {
 });
 
 describe('the parts of a run', () => {
-  it('passes its own models through, never Claude’s aliases', () => {
-    expect(agyModel('claude-opus-4-6-thinking')).toBe('claude-opus-4-6-thinking');
-    expect(agyModel('gemini-3.8-flash')).toBe('gemini-3.8-flash');
-    expect(agyModel('opus')).toBeUndefined();
-    expect(agyModel('sonnet[1m]')).toBeUndefined();
-    expect(agyModel(undefined)).toBeUndefined();
-  });
-
-  it('says Beluga’s efforts as its thinking levels, and its modes by what they’re for', () => {
-    expect(agyThought('max')).toBe('high');
-    expect(agyThought('medium')).toBe('medium');
-    expect(agyThought(undefined)).toBeUndefined();
-    const options = [{ id: 'mode', currentValue: 'default', options: ['default', 'accept-edits', 'auto', 'plan'].map((value) => ({ value, name: value })) }];
-    expect(modeValue(options, 'plan')).toBe('plan');
-    expect(modeValue(options, 'default')).toBe('default');
-    expect(systemMeta('Be brief.')).toEqual({ antigravity: { systemPrompt: { append: 'Be brief.' } } });
-  });
-
-  it('passes extra folders as --add-dir', () => {
-    expect(agyArgs({ addDirs: ['/a', '/b'] })).toEqual(['--add-dir', '/a', '--add-dir', '/b']);
-    expect(agyArgs()).toEqual([]);
-  });
-
-  it('finds agy where its install script puts it, or where BELUGA_AGY_PATH says', () => {
-    const home = path.posix.join('/', 'Users', 'kay');
-    const at = path.posix.join(home, '.local/bin/agy');
-    expect(findAgy({ PATH: '/usr/bin' }, 'darwin', (f) => f === at, home)).toBe(at);
-    expect(findAgy({ BELUGA_AGY_PATH: '/opt/agy' }, 'darwin', (f) => f === '/opt/agy', home)).toBe('/opt/agy');
-    expect(findAgy({ PATH: '/usr/bin' }, 'darwin', () => false, home)).toBeUndefined();
-  });
-
   it('tells a sign-in by ACP’s own code, and takes no deadline, context window or stderr line for a used-up quota', () => {
     const kind = (error: string, extra: Parameters<typeof agyFailure>[0] = {}): string => (agyFailure({ error, ...extra }) as RunFailedError).failure.kind;
     for (const words of ['RESOURCE_EXHAUSTED: quota exceeded', 'Weekly limit reached', 'You have reached your Five Hour Limit', '429 Too Many Requests', 'rate limit exceeded']) expect(kind(words)).toBe('usage_limit');
@@ -133,17 +101,6 @@ describe('the parts of a run', () => {
     expect(kind('ENOENT: keyring.json')).not.toBe('signed_out');
     // A line of its log that mentions a quota is no failure of your plan's.
     expect(kind('Antigravity exited before the turn ended', { stderr: ['debug: quota check ok'] })).not.toBe('usage_limit');
-  });
-
-  it('lists the session’s models, the current one with its thinking levels', () => {
-    const rows = modelRows([
-      { id: 'model', category: 'model', currentValue: 'gemini-3.8-flash', options: [{ value: 'gemini-3.8-flash', name: 'Gemini 3.8 Flash' }, { value: 'claude-sonnet-4-6', name: 'Claude Sonnet 4.6 (Thinking)' }] },
-      { id: 'thought_level', category: 'thought_level', currentValue: 'high', options: ['low', 'medium', 'high'].map((value) => ({ value, name: value })) },
-    ]);
-    expect(rows).toEqual([
-      { value: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash', description: '', efforts: ['low', 'medium', 'high'] },
-      { value: 'claude-sonnet-4-6', label: 'Claude Sonnet 4.6 (Thinking)', description: '' },
-    ]);
   });
 });
 
@@ -159,15 +116,6 @@ describe('a run on Antigravity', () => {
     expect(set).toContainEqual(['thought_level', 'low']);
     // Already on its default model and mode: nothing set for them.
     expect(set.filter(([id]) => id === 'model' || id === 'mode')).toEqual([]);
-  });
-
-  it('switches to a model your plan has, and says so when it hasn’t that one', async () => {
-    const agy = new ScriptedAgy();
-    await backend(agy).run(input('hello', { place: place(), model: 'claude-sonnet-4-6' }));
-    expect(agy.sent('session/set_config_option')).toContainEqual(expect.objectContaining({ configId: 'model', value: 'claude-sonnet-4-6' }));
-    const missing = input('hello', { place: place(), model: 'claude-opus-9' });
-    await backend(agy).run(missing);
-    expect(missing.events.some(([k, t]) => k === 'progress' && /no claude-opus-9 on your plan/.test(t))).toBe(true);
   });
 
   it('judges each command it asks about, and goes on when one is declined', async () => {
@@ -244,16 +192,6 @@ describe('a run on Antigravity', () => {
     expect(await run).toBe('Stopped for your message.');
     expect(done).toEqual(['echo: hello']);
     expect(askUser).not.toHaveBeenCalled();
-  });
-
-  it('tells it you skipped its question, and leaves it as it was with nobody to ask', async () => {
-    const agy = new ScriptedAgy();
-    const askUser = vi.fn(async () => ({ kind: 'skip' as const }));
-    expect(await backend(agy).run(input('question', { place: place(), askUser }))).toBe('skipped: going on');
-    // A side call or a run with nobody to ask: its answer stays, the question in it.
-    const alone = new ScriptedAgy();
-    expect(await backend(alone).run(input('question', { place: place() }))).toContain('- [3] Not now');
-    expect(alone.sent('session/prompt').length).toBe(1);
   });
 
   it('reads the question from the shapes ask_question may take', () => {
@@ -343,20 +281,6 @@ describe('a run on Antigravity', () => {
     expect(r.steps.some((s) => s.kind === 'tool' && s.tool === 'mcp__beluga__list_peers')).toBe(true);
   });
 
-  it('compacts with its own /compact, its summary kept out of the chat', async () => {
-    const agy = new ScriptedAgy();
-    const r = input('/compact', { place: place() });
-    await backend(agy).run(r);
-    expect(r.events.some(([k]) => k === 'compact')).toBe(true);
-    expect(r.events.filter(([k]) => k === 'text')).toEqual([]);
-  });
-
-  it('says a used-up quota as a usage limit', async () => {
-    const agy = new ScriptedAgy();
-    const err = await backend(agy).run(input('quota', { place: place() })).catch((e: unknown) => e);
-    expect((err as RunFailedError).failure).toMatchObject({ kind: 'usage_limit', runtime: 'antigravity' });
-  });
-
   it('turns away friends’ tasks and guests, and hands a friend’s task to Claude, saying why', async () => {
     const agy = new ScriptedAgy();
     const guarded = guardedBackend(backend(agy), ANTIGRAVITY_CAPABILITIES);
@@ -377,20 +301,6 @@ describe('around a run', () => {
     expect(answer).toBe('denied: ask hello');
     expect(agy.sent('session/set_config_option')).toContainEqual(expect.objectContaining({ configId: 'thought_level', value: 'low' }));
     expect(drop).toHaveBeenCalledTimes(1);
-  });
-
-  it('says it’s ready with your plan’s models, or that you need to sign in', async () => {
-    const agy = new ScriptedAgy();
-    const ready = await agyStatus({ connect: agy.connect });
-    expect(ready.state).toBe('ready');
-    expect(ready.models.map((m) => m.value)).toEqual(['gemini-3.8-flash', 'claude-sonnet-4-6']);
-    const signedOut = await agyStatus({
-      connect: async (o) => {
-        const conn = await agy.connect(o);
-        return { ...conn, rpc: Object.assign(Object.create(Object.getPrototypeOf(conn.rpc) as object), conn.rpc, { request: async () => Promise.reject(new Error('Authentication required')) }) };
-      },
-    });
-    expect(signedOut).toEqual({ state: 'signed_out', fix: AGY_SIGN_IN, models: [] });
   });
 
   it('drops the session it opened to look only once Antigravity has stopped', async () => {

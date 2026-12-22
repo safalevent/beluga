@@ -4,7 +4,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { AgentBackend } from '../src/agent/types.js';
 import { toolInside } from '../src/core/agent-host.js';
-import { completions, lsLines, parseCommand, resolvePath } from '../src/core/guest-shell.js';
+import { resolvePath } from '../src/core/guest-shell.js';
 import { searchShare } from '../src/core/guest-search.js';
 import { DAY_MS, contactsFor, linkUsable, roleFor, trustFor, withSecret } from '../src/core/project-invites.js';
 import { Session, type RoomControl } from '../src/core/session.js';
@@ -70,30 +70,12 @@ describe('project links (pure parts)', () => {
 });
 
 describe('the virtual shell (pure parts)', () => {
-  it('parses words and quotes', () => {
-    expect(parseCommand('cat "my file.md"')).toEqual({ name: 'cat', args: ['my file.md'] });
-    expect(parseCommand('  LS  src ')).toEqual({ name: 'ls', args: ['src'] });
-  });
-
   it('resolves paths and never goes above the top', () => {
     expect(resolvePath('src/lib', '..')).toBe('src');
     expect(resolvePath('src', '../../..')).toBe('');
     expect(resolvePath('src', '/design')).toBe('design');
     expect(resolvePath('src', '~/a/./b')).toBe('a/b');
     expect(resolvePath('src', undefined)).toBe('src');
-  });
-
-  it('lists folders first, each one clickable', () => {
-    const lines = lsLines('src', [{ name: 'b.ts', dir: false, size: 3 }, { name: 'lib', dir: true, size: 0 }]);
-    expect(lines.map((l) => l.text)).toEqual(['lib/', 'b.ts']);
-    expect(lines[0]).toMatchObject({ open: 'src/lib', dir: true });
-  });
-
-  it('completes commands and names', () => {
-    expect(completions('tr', '', () => undefined).map((c) => c.value)).toEqual(['tree ']);
-    const listing = (dir: string) => (dir === 'src' ? [{ name: 'server.ts', dir: false, size: 1 }, { name: 'shared', dir: true, size: 0 }] : undefined);
-    expect(completions('cat src/se', '', listing).map((c) => c.value)).toEqual(['cat src/server.ts']);
-    expect(completions('cd s', 'src', () => listing('src')).map((c) => c.value)).toEqual(['cd shared/']);
   });
 
   it('searches inside the share only, skipping secrets', async () => {

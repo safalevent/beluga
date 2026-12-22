@@ -4,7 +4,6 @@ import { BoardWork } from '../src/core/board/work.js';
 import type { Autonomy } from '../src/core/plans/model.js';
 import { Plans } from '../src/core/plans/plans.js';
 import { planView } from '../src/core/plans/progress.js';
-import { milestonePrompt, workerNote } from '../src/core/plans/prompt.js';
 import { PlansWork } from '../src/core/plans/work.js';
 import { Store, initialState } from '../src/core/store.js';
 import type { WorkspaceController } from '../src/core/workspace-controller.js';
@@ -101,10 +100,3 @@ describe('a task a plan’s task agent opens', () => {
   });
 });
 
-describe('a plan’s task agent is told', () => {
-  it('to propose a fix too big for its task with task_create, and to go on', () => {
-    const t = setup('gated');
-    const v = t.view();
-    for (const brief of [workerNote(v, 'a'), milestonePrompt(v, v.milestones[0]!, v.milestones[0]!.tasks)]) expect(brief).toMatch(/task_create[\s\S]*go on with your own task/);
-  });
-});

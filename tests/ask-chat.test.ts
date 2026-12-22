@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { mkdtempSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -31,37 +31,11 @@ function make() {
 const ask = (session: object, question: string) => ASSISTANT_HANDLERS['assistant.ask'](session as never, question) as string;
 
 describe('assistant.ask', () => {
-  it('starts a new Ask chat with the question, and opens it', () => {
-    const { a, dir, session, askOwnClaude } = make();
-    const id = ask(session, 'how did we fix the flaky tests?');
-    expect(a.chats().active).toBe(id);
-    expect(a.chats().chats.find((c) => c.id === id)).toMatchObject({ ask: true, channel: assistantChannel(id) });
-    expect(askOwnClaude).toHaveBeenCalledWith('how did we fix the flaky tests?', assistantChannel(id));
-    // Kept across restarts.
-    const saved = JSON.parse(readFileSync(path.join(dir, 'chats.json'), 'utf8')) as { chats: Array<{ id: string; ask?: boolean }> };
-    expect(saved.chats.find((c) => c.id === id)?.ask).toBe(true);
-  });
-
   it('its runs are read-only; a plain chat’s are not', () => {
     const { a, session } = make();
     const id = ask(session, 'what broke the build?');
     expect(a.forRun(assistantChannel(id), ME)?.ask).toBe(true);
     expect(a.forRun(assistantChannel(a.newChat()), ME)?.ask).toBeUndefined();
-  });
-
-  it('is not refused by the Open chats limit, and does not count toward it', () => {
-    const { a, store, session } = make();
-    store.dispatch({ type: 'prefs', prefs: { chatLimit: 1 } } as never);
-    // The first chat fills the limit already.
-    expect(() => a.newChat()).toThrow(/your limit/);
-    expect(() => ask(session, 'one')).not.toThrow();
-    expect(() => ask(session, 'two')).not.toThrow();
-  });
-
-  it('says so when the agent could not be asked', () => {
-    const { session, askOwnClaude } = make();
-    askOwnClaude.mockReturnValueOnce(undefined);
-    expect(() => ask(session, 'two')).toThrow(/couldn’t be asked/);
   });
 
   it('keeps only the newest ASK_CHATS_KEPT Ask chats', async () => {

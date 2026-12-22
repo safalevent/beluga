@@ -252,7 +252,10 @@ export function toolInside(toolName: string, input: Record<string, unknown>, cwd
 const MAX_PENDING_APPROVALS = 20;
 
 /** How you answered an approval. 'project': always, for this project (a secret's approvals only). */
-export type ApprovalAnswer = 'yes' | 'no' | 'always' | 'project';
+/** What git and gh say without a GitHub sign-in. */
+const NO_GITHUB = /could not read Username for 'https:\/\/github\.com|please run: +gh auth login|Authentication failed for 'https:\/\/github\.com/;
+
+export type ApprovalAnswer = 'yes' | 'no' | 'always' | 'project' | 'message';
 /** Tools that only read the file they name (a secret's approval says "read", not "change"). */
 const READS_FILE = new Set(['Read', 'Glob', 'Grep', 'LS', 'NotebookRead']);
 const MAX_APPROVALS_PER_PERSON = 3;
@@ -472,6 +475,7 @@ export class AgentHost {
   private readonly toldKeys = new Map<string, Readonly<Record<string, string>>>();
   /** On a factory: what a conversation's next run is told once (its .env files: factory/env-waits.ts). */
   private runNote?: (channel: string) => string | undefined;
+  private noGitHub?: (channel: string) => void;
   /** On a factory: a conversation's run when its item runs unattended (factory/unattended.ts, BLG-1541). */
   private nightOf?: (channel: string, cwd: string | undefined) => NightRun | undefined;
   /** On a factory: a conversation's run when its item runs on a local model (factory/local-run.ts). */
@@ -487,6 +491,8 @@ export class AgentHost {
   private readonly remoteRequests = new Set<string>();
   /** On a factory: the member whose own message a request is (see markYours), or whose turn it goes on with. */
   private readonly requestMembers = new Map<string, string>();
+  /** Members' names by their id, as their link's certificate gave them. */
+  private readonly memberNames = new Map<string, string>();
   /** Each run's working folder, by request: a picture its answer names by a wrong path is looked for there (BLG-1299). */
   private readonly runFolders = new Map<string, string>();
   /** Requests already given to Claude under their own id (a retry gets a fresh one: ids are unique in its transcript). */
@@ -814,7 +820,7 @@ export class AgentHost {
       into = made.name;
       this.store.dispatch({ type: 'system', channel, text: `Made a new project ${made.name} for this.` });
     }
-    const carryOn = (): ReturnType<typeof ctl.continueInWorktree> => goesOnFor(this.lanes.get(channel)?.runMember, channel, () => ctl.continueInWorktree(id, (p, rule, project) => this.deps.nameTask?.(p, rule, project) ?? Promise.resolve('worktree'), { task, after: finished, ...(into ? { project: into } : {}) }));
+    const carryOn = (): ReturnType<typeof ctl.continueInWorktree> => goesOnFor(this.lanes.get(channel)?.runMember, channel, () => ctl.continueInWorktree(id, (p, rule, project) => this.deps.nameTask?.(p, rule, project) ?? Promise.resolve('worktree'), { task, after: finished, quiet: true, ...(into ? { project: into } : {}) }));
     // An external agent's run goes on there under its own grant and label: you on another screen.
     const ws = await (via ? asActingAgent(via, carryOn) : carryOn());
     if (!ws) return "Couldn't create the worktree (Beluga showed the user why). Don't change anything; tell the user briefly.";
@@ -1746,13 +1752,12 @@ export class AgentHost {
         const next = head ? lane.waiting.shift() : undefined;
         let holds = !free;
         if (holds) this.running++;
-        const leaveQueue = holds ? this.factoryQueue?.start(lane.channel) : undefined;
+        // Started by hand past the limit, it still runs on the factory: its queue counts it, and it's out of line.
+        const leaveQueue = holds || head?.urgent ? this.factoryQueue?.start(lane.channel) : undefined;
         // A run that answered and only waits on its background agents gives its slot back (see runAgent).
         const release = (): void => {
-          if (holds) {
-            this.running--;
-            leaveQueue?.();
-          }
+          if (holds) this.running--;
+          leaveQueue?.();
           holds = false;
         };
         try {
@@ -1836,6 +1841,11 @@ export class AgentHost {
     this.deps.workspaces?.attachLocalRuntimes?.(of ? (channel) => this.localAgentIn(channel)?.runtime : undefined);
   }
 
+  /** On a factory: hears of a command GitHub refused for want of a sign-in (factory/runs-here.ts). */
+  attachNoGitHub(hear: ((channel: string) => void) | undefined): void {
+    this.noGitHub = hear;
+  }
+
   attachRunNotes(of: ((channel: string) => string | undefined) | undefined): void {
     this.runNote = of;
   }
@@ -1903,7 +1913,7 @@ export class AgentHost {
   /** Ask you to approve something; `peer` is who it's for (each person can have a few waiting at most). */
   ask(kind: 'request' | 'tool', title: string, detail: string, peer?: string, channel = 'room', meta: { task?: string; once?: boolean; asker?: string; call?: boolean; signal?: AbortSignal; onExpired?: () => void; onFull?: () => void; words?: Approval['words'] } = {}): Promise<'yes' | 'no' | 'always'> {
     // Only a secret offers "for this project": anywhere else it's a plain yes. `once` offers no Always: one that comes anyway is a yes.
-    return this.pose(kind, title, detail, peer, channel, meta).then((answer) => (answer === 'project' || (meta.once && answer === 'always') ? 'yes' : answer));
+    return this.pose(kind, title, detail, peer, channel, meta).then((answer) => (answer === 'project' || answer === 'message' || (meta.once && answer === 'always') ? 'yes' : answer));
   }
 
   /**
@@ -1912,10 +1922,10 @@ export class AgentHost {
    */
   askTransfer(info: TransferAsk, title: string, detail: string, peer?: string, channel = 'room', signal?: AbortSignal): Promise<'yes' | 'no' | 'always'> {
     const big = info.tier !== 'ask';
-    return this.pose('transfer', title, detail, peer, channel, { transfer: info, ...(big ? { once: true } : {}), ...(signal ? { signal } : {}) }).then((a) => (a === 'project' || (big && a === 'always') ? 'yes' : a));
+    return this.pose('transfer', title, detail, peer, channel, { transfer: info, ...(big ? { once: true } : {}), ...(signal ? { signal } : {}) }).then((a) => (a === 'project' || a === 'message' || (big && a === 'always') ? 'yes' : a));
   }
 
-  private pose(kind: Approval['kind'], title: string, detail: string, peer?: string, channel = 'room', meta: { task?: string; project?: string; once?: boolean; why?: string; asker?: string; call?: boolean; signal?: AbortSignal; onExpired?: () => void; onFull?: () => void; transfer?: TransferAsk; words?: Approval['words']; factory?: Approval['factory'] } = {}): Promise<ApprovalAnswer> {
+  private pose(kind: Approval['kind'], title: string, detail: string, peer?: string, channel = 'room', meta: { task?: string; project?: string; once?: boolean; why?: string; asker?: string; call?: boolean; signal?: AbortSignal; onExpired?: () => void; onFull?: () => void; transfer?: TransferAsk; words?: Approval['words']; factory?: Approval['factory']; message?: boolean } = {}): Promise<ApprovalAnswer> {
     // Too many cards waiting: no card is shown, and the caller hears it is not a person's no.
     const full = this.approvals.size >= MAX_PENDING_APPROVALS || (peer && peer !== this.selfId && (this.approvalsBy.get(peer) ?? 0) >= MAX_APPROVALS_PER_PERSON);
     if (full) return (meta.onFull?.(), Promise.resolve('no'));
@@ -1939,7 +1949,7 @@ export class AgentHost {
         if (peer) this.approvalsBy.set(peer, Math.max(0, (this.approvalsBy.get(peer) ?? 1) - 1));
         resolve(answer);
       });
-      this.store.dispatch({ type: 'approval_add', approval: { id, kind, title, detail, askedAt: Date.now(), timeoutMs: this.approvalTimeoutMs, ...(peer && peer !== this.selfId ? { peer } : {}), ...(meta.task ? { task: meta.task } : {}), ...(meta.project ? { project: meta.project } : {}), ...(meta.once ? { once: true } : {}), ...(meta.why ? { why: meta.why } : {}), ...(meta.asker ? { asker: meta.asker } : {}), ...(meta.transfer ? { transfer: meta.transfer } : {}), ...(meta.words ? { words: meta.words } : {}), ...(meta.factory ? { factory: meta.factory } : {}), ...(channel !== 'room' ? { channel } : {}) } });
+      this.store.dispatch({ type: 'approval_add', approval: { id, kind, title, detail, askedAt: Date.now(), timeoutMs: this.approvalTimeoutMs, ...(peer && peer !== this.selfId ? { peer } : {}), ...(meta.task ? { task: meta.task } : {}), ...(meta.project ? { project: meta.project } : {}), ...(meta.once ? { once: true } : {}), ...(meta.why ? { why: meta.why } : {}), ...(meta.asker ? { asker: meta.asker } : {}), ...(meta.transfer ? { transfer: meta.transfer } : {}), ...(meta.words ? { words: meta.words } : {}), ...(meta.factory ? { factory: meta.factory } : {}), ...(meta.message ? { message: true } : {}), ...(channel !== 'room' ? { channel } : {}) } });
     });
   }
 
@@ -2232,6 +2242,7 @@ export class AgentHost {
             lastTool = record;
           }
           this.putStep(body.requestId, record, place?.cwd, body.channel);
+          if (this.noGitHub && record.tool === 'Bash' && record.output && NO_GITHUB.test(record.output)) this.noGitHub(body.channel);
           if (night && record.tool && !record.parent && (record.status === 'done' || record.status === 'error')) {
             stopStuck(night.step({ tool: record.tool, ...(record.input ? { input: record.input } : {}), ok: record.status !== 'error', ...(record.output ? { output: record.output } : {}) }));
           }
@@ -2478,6 +2489,7 @@ export class AgentHost {
     if (this.yourRequests.size > 500) this.yourRequests.delete(this.yourRequests.values().next().value!);
     // Set by the door from the link's certificate, and read only here, with the words they sent themselves.
     const by = currentAsker();
+    if (by?.kind === 'member') this.memberNames.set(by.id, by.name.replace(/[\p{Cc}\p{Cf}]/gu, ' ').trim().slice(0, 80));
     this.noteMember(requestId, by?.kind === 'member' ? by.id : undefined);
   }
 
@@ -2519,7 +2531,7 @@ export class AgentHost {
 
   /** An agent on a factory asks for something of this computer (machines/factory-asks.ts): its card, with Always for its project when it has one. */
   askForFactory(card: AskCard, signal: AbortSignal): Promise<ApprovalAnswer> {
-    return this.pose('tool', card.title, card.detail, `factory:${card.factory.id}`, 'room', { once: true, why: card.why, asker: card.factory.name, factory: { id: card.factory.id, chat: card.factory.chat }, signal, ...(card.project ? { project: card.project } : {}) });
+    return this.pose('tool', card.title, card.detail, `factory:${card.factory.id}`, 'room', { once: true, why: card.why, asker: card.factory.name, factory: { id: card.factory.id, chat: card.factory.chat }, signal, ...(card.project ? { project: card.project } : {}), ...(card.message ? { message: true } : {}) });
   }
 
   /**
@@ -2772,7 +2784,13 @@ export class AgentHost {
   /** The name on the prompt's "Request from" line. */
   private askerOf(body: BodyOf<'agent_request'>, from: string): string {
     if (from === this.selfId && this.belugaRequests.has(body.requestId)) return BELUGA_ASKER;
-    return this.links.askerOf(body) ?? this.requesterOf(from, body);
+    return this.links.askerOf(body) ?? (from === this.selfId && !body.via ? this.memberOf(body.requestId) : undefined) ?? this.requesterOf(from, body);
+  }
+
+  /** On a factory every message is the factory's own by `from`: the member who wrote this one, by name. */
+  private memberOf(requestId: string | undefined): string | undefined {
+    const member = requestId === undefined ? undefined : this.requestMembers.get(requestId);
+    return member === undefined ? undefined : this.memberNames.get(member) || undefined;
   }
 
   /**
@@ -2826,7 +2844,7 @@ export class AgentHost {
       .filter((l) => l.type === 'chat' && l.channel === channel)
       .slice(-CONTEXT_LINES)
       // A task-run notice saved as your message before BLG-1258 is Beluga's line, not yours.
-      .map((l) => (l.type === 'chat' ? `${oldTaskRunNotice(l, this.selfId) ? 'Beluga' : l.name}: ${l.text}`.slice(0, 1000) : ''));
+      .map((l) => (l.type === 'chat' ? `${oldTaskRunNotice(l, this.selfId) ? 'Beluga' : ((l.byAgent ? undefined : this.memberOf(l.request)) ?? l.name)}: ${l.text}`.slice(0, 1000) : ''));
   }
 }
 

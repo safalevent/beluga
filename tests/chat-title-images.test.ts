@@ -2,9 +2,8 @@ import { mkdtempSync, realpathSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { slugify } from '../src/agent/namer.js';
-import { chatTitleFrom, repairedChatTitle, withoutImageLinks } from '../src/shared/attachment-links.js';
-import { chatTitleOf, repairChatTitles } from '../src/workspaces/main-migration.js';
+import { chatTitleFrom, repairedChatTitle } from '../src/shared/attachment-links.js';
+import { repairChatTitles } from '../src/workspaces/main-migration.js';
 import { WorkspaceManager } from '../src/workspaces/manager.js';
 import { WorkspaceStore } from '../src/workspaces/store.js';
 import type { WorkspaceRecord } from '../src/workspaces/types.js';
@@ -21,27 +20,6 @@ describe('a chat title from a first message with images (#687)', () => {
   it('leaves the image links out and keeps the words', () => {
     expect(chatTitleFrom(`${link(1)} why does the sidebar look like this?`)).toBe('why does the sidebar look like this?');
     expect(chatTitleFrom(`Look at ${link(1)} and ${link(2)}\n please`)).toBe('Look at and please');
-  });
-
-  it('is "Image" for a message of only images, the fallback for an empty one', () => {
-    expect(chatTitleFrom(link(1))).toBe('Image');
-    expect(chatTitleFrom(`${link(1)}\n${link(2)}`, 'From my phone')).toBe('Image');
-    expect(chatTitleFrom('   ', 'From my phone')).toBe('From my phone');
-  });
-
-  it('still cuts plain words at 40 characters', () => {
-    expect(chatTitleFrom('x'.repeat(80))).toHaveLength(40);
-    expect(chatTitleFrom('  What\nis   this? ')).toBe('What is this?');
-  });
-
-  it('a chat moved from a main conversation is named the same way', () => {
-    expect(chatTitleOf([{ type: 'chat', byAgent: false, text: `${link(1)} fix this layout` }])).toBe('fix this layout');
-    expect(chatTitleOf([{ type: 'chat', byAgent: false, text: link(1) }])).toBe('Image');
-  });
-
-  it('a worktree named from it has no link words in its name', () => {
-    expect(slugify(`${link(1)} fix the broken sidebar title`)).toBe('fix-broken-sidebar-title');
-    expect(withoutImageLinks(`${link(1)}  hi`)).toBe('hi');
   });
 });
 

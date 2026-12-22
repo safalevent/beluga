@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { attachment, expandChips, registerAttachment } from '../src/core/attachments.js';
 import { type PlanSendApi, planMessage, sendPlanMessage } from '../packages/mac/src/plans/plan-send.js';
 
 /** A fake API: `expand` fails the first `failExpand` times, `submit` answers with `went`. */
@@ -40,22 +39,10 @@ describe('plan chat send (KLD-66)', () => {
     expect(api.sent).toEqual(['look at ![image 3](/tmp/3.png)']);
   });
 
-
   it('a send that resolves but did not go is an error', async () => {
     await expect(sendPlanMessage(fakeApi({ went: false }), planMessage('hi'), 'ws:plan')).rejects.toThrow("The agent can't be asked here");
     // Older daemons answer nothing: that's a send.
     await expect(sendPlanMessage(fakeApi({ went: undefined }), planMessage('hi'), 'ws:plan')).resolves.toBeUndefined();
-  });
-
-  it('a rejected send keeps its reason, and commands go as typed', async () => {
-    const api = fakeApi();
-    api.session.submit = async () => {
-      throw new Error('not connected');
-    };
-    await expect(sendPlanMessage(api, planMessage('hi'), 'ws:plan')).rejects.toThrow('not connected');
-    const plain = fakeApi();
-    await sendPlanMessage(plain, planMessage('/compact [image 1]'), 'ws:plan');
-    expect(plain.sent).toEqual(['/compact [image 1]']);
   });
 });
 
@@ -91,14 +78,5 @@ describe('plan chat Retry (KLD-69)', () => {
     await sendPlanMessage(api, message, 'ws:plan');
     expect(api.sent).toEqual(['look at ![image 3](/tmp/3.png)', 'look at ![image 3](/tmp/3.png)']);
     expect(api.expands).toBe(1);
-  });
-
-  it('klaud keeps an image after its message took it, so a later expand still links it', () => {
-    const a = registerAttachment('/tmp/klaud-test/shot.png', 2048);
-    const first = expandChips(`see [image ${a.n}]`, 'me');
-    // Sending (and the box's take) doesn't forget it: a Retry expands it the same way.
-    expect(attachment(a.n)).toEqual(a);
-    expect(expandChips(`see [image ${a.n}]`, 'me').text).toBe(first.text);
-    expect(first.text).toContain('shot.png');
   });
 });

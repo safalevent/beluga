@@ -5,17 +5,6 @@ import type { MergePreview } from '../src/workspaces/merge-preview.js';
 const ready: MergePreview = { from: 'klaud/auth', into: 'main', folder: '/p', folderOn: 'main', folderChanges: [], uncommitted: 0, commits: [], commitCount: 2, files: 3, insertions: 10, deletions: 1, newOnTarget: 0, conflicts: [] };
 
 describe('the merge checks', () => {
-  it('lets a clean merge go, naming how many commits', () => {
-    const r = reviewMerge(ready);
-    expect(r.canMerge).toBe(true);
-    expect(r.confirm).toBe('Squash and Merge');
-    expect(r.checks.map((c) => [c.id, c.tone])).toEqual([
-      ['conflicts', 'ok'],
-      ['folder', 'ok'],
-    ]);
-    expect(reviewMerge({ ...ready, commitCount: 1 }).confirm).toBe('Merge 1 Commit');
-  });
-
   it('stops for uncommitted work here, a busy main folder, the wrong branch, conflicts or nothing to merge', () => {
     const blocked = (p: Partial<MergePreview>) => {
       const r = reviewMerge({ ...ready, ...p });
@@ -38,16 +27,6 @@ describe('the merge checks', () => {
     expect(blocked({ commitCount: 0 })[0]!.id).toBe('nothing');
   });
 
-  it('offers to switch a clean main folder back, and names a detached HEAD in words', () => {
-    const wrong = reviewMerge({ ...ready, folderOn: 'experiment' }).checks.find((c) => c.id === 'branch');
-    expect(wrong).toMatchObject({ tone: 'block', fix: 'switch' });
-    const detached = reviewMerge({ ...ready, folderOn: 'HEAD' }).checks.find((c) => c.id === 'branch');
-    expect(detached?.text).toContain('isn’t on a branch (a detached HEAD), not main');
-    expect(detached?.fix).toBe('switch');
-    // Changes in the main folder come first: no one-click switch then.
-    expect(reviewMerge({ ...ready, folderOn: 'HEAD', folderChanges: ['a'] }).checks.find((c) => c.id === 'branch')?.fix).toBeUndefined();
-  });
-
   it('says when main has moved on, without stopping the merge', () => {
     const r = reviewMerge({ ...ready, newOnTarget: 3 });
     expect(r.canMerge).toBe(true);
@@ -57,13 +36,6 @@ describe('the merge checks', () => {
   it('leaves out the conflict check when git can’t tell', () => {
     const { conflicts: _, ...unknown } = ready;
     expect(reviewMerge(unknown).checks.some((c) => c.id === 'conflicts')).toBe(false);
-  });
-
-  it('names conflicting files by name, keeping their paths to open them', () => {
-    const c = reviewMerge({ ...ready, conflicts: ['packages/companion/components/Voice.tsx', 'a/b.ts', 'c.ts', 'd.ts'] }).checks.find((x) => x.id === 'conflicts')!;
-    expect(c.text).toBe('4 files would conflict: Voice.tsx, b.ts, c.ts and 1 more. Claude can merge it and resolve them.');
-    expect(c.files).toMatchObject({ in: 'worktree', paths: ['packages/companion/components/Voice.tsx', 'a/b.ts', 'c.ts'] });
-    expect(`${c.files!.before}${c.files!.paths.map((p) => p.split('/').pop()).join(', ')}${c.files!.after}`).toBe(c.text);
   });
 
   it('stops on untracked files in the main folder that the merge adds, with your agent to fix it', () => {

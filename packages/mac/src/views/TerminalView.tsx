@@ -1,5 +1,5 @@
 import { githubId, runId, setupId, shellId, terminalLabel } from '@beluga/shared/terminal-keys.js';
-import { findWorkspace } from '@beluga/ui/workspace-models.js';
+import { findWorkspace, workFolderOf } from '@beluga/ui/workspace-models.js';
 import { useState } from 'react';
 import { Icon } from '../components/Icon.js';
 import { Button, Dot, Empty, EmptyActions, IconButton, Tip } from '../components/ui.js';
@@ -91,7 +91,7 @@ export function TerminalView() {
         {held && key === heldKey ? (
           <StartShell termKey={key} />
         ) : (
-          <Xterm key={`${key}:${key in termExits ? 'x' : 'live'}${termEnvStale.includes(key) ? ':old' : ''}`} termKey={key} start={(size) => (key === shellId(ws.id) ? void api.terminals.shell(ws.id, size) : extra.includes(key) ? void api.terminals.global(key, ws.path, size) : undefined)} {...(typeRule.why ? { readOnly: typeRule.why } : {})} />
+          <Xterm key={`${key}:${key in termExits ? 'x' : 'live'}${termEnvStale.includes(key) ? ':old' : ''}`} termKey={key} start={(size) => (key === shellId(ws.id) ? void api.terminals.shell(ws.id, size) : extra.includes(key) ? void api.terminals.global(key, workFolderOf(state.projects, ws), size) : undefined)} {...(typeRule.why ? { readOnly: typeRule.why } : {})} />
         )}
         <EnvStale termKey={key} />
         <TerminalOffline />

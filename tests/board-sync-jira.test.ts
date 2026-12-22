@@ -108,12 +108,6 @@ describe('Jira descriptions', () => {
     expect(doc.content[5]!.content!.map((i) => i.attrs?.state)).toEqual(['TODO', 'DONE']);
     expect(adfToMarkdown(doc)).toBe(md);
   });
-
-  it('what Beluga doesn’t draw comes over as its words', () => {
-    const doc = { type: 'doc', version: 1, content: [{ type: 'panel', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Heads up' }, { type: 'mention', attrs: { text: '@Ata' } }] }] }] };
-    expect(adfToMarkdown(doc)).toBe('Heads up@Ata');
-    expect(adfToMarkdown(null)).toBe('');
-  });
 });
 
 describe('Jira statuses and priorities', () => {

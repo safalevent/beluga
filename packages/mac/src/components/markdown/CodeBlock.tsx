@@ -5,19 +5,29 @@ import { copyText } from '../../lib/copy.js';
 import { CodeLines } from './CodeLines.js';
 import c from './code.module.css';
 
-/** "Copied" for a moment after a copy button is pressed (text, or a copy of its own, like a table's). */
-export function useCopied(): [boolean, (what: string | (() => Promise<unknown>)) => void] {
-  const [copied, setCopied] = useState(false);
+/**
+ * "Copied" for a moment after a copy button is pressed (text, or a copy of its own, like a table's).
+ * The button says it itself: the Mac draws no toasts. The third value is true when the copy failed.
+ */
+export function useCopied(): [boolean, (what: string | (() => Promise<unknown>)) => void, boolean] {
+  const [result, setResult] = useState<'copied' | 'failed'>();
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
   const copy = (what: string | (() => Promise<unknown>)): void => {
-    void (typeof what === 'string' ? copyText(what) : what()).then(() => {
-      setCopied(true);
+    const show = (next: 'copied' | 'failed'): void => {
+      setResult(next);
       clearTimeout(timer.current);
-      timer.current = setTimeout(() => setCopied(false), 1400);
-    });
+      timer.current = setTimeout(() => setResult(undefined), 1400);
+    };
+    (typeof what === 'string' ? copyText(what) : what()).then(
+      () => show('copied'),
+      (err: unknown) => {
+        console.error('Copy failed', err);
+        show('failed');
+      },
+    );
   };
-  return [copied, copy];
+  return [result === 'copied', copy, result === 'failed'];
 }
 
 /** A fenced code block in a document: colored, with its language, soft wrap and Copy on hover. */

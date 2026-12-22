@@ -108,8 +108,14 @@ export const BUILTIN_ACP_AGENTS: readonly AcpAgentEntry[] = [
     registryId: 'gemini',
     pathVar: 'BELUGA_GEMINI_PATH',
     install: 'Install Gemini CLI: npm i -g @google/gemini-cli',
-    signIn: { words: 'Run gemini in Terminal once to sign in with your Google account', command: ['gemini'] },
+    // Google ended "Sign in with Google" in Gemini CLI for personal accounts (it points them to
+    // Antigravity): an API key, Vertex AI or a Google Cloud project still sign it in.
+    signIn: {
+      words: 'Run gemini in Terminal and choose Use Gemini API Key, with a key from aistudio.google.com/apikey (Sign in with Google no longer works there for personal accounts; add Antigravity to use your Google account)',
+      command: ['gemini'],
+    },
     website: 'https://github.com/google-gemini/gemini-cli',
+    description: 'Gemini, with an API key from Google AI Studio or Vertex AI',
   },
   {
     id: 'qwen',

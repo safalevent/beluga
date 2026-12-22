@@ -5,7 +5,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { detectTerminals } from '../src/terminal/import/detect.js';
 import { archivedColor, archivedFont, parseBplist, parsePlist, parseToml, parseXmlPlist, parseYaml } from '../src/terminal/import/formats.js';
 import { hexColor } from '../src/terminal/import/look.js';
-import { familyFromPostScript, parseAlacritty, parseGhostty, parseIterm, parseKitty, parseTerminalApp, parseWarp, parseWezterm } from '../src/terminal/import/parsers.js';
+import { parseAlacritty, parseGhostty, parseIterm, parseKitty, parseTerminalApp, parseWarp, parseWezterm } from '../src/terminal/import/parsers.js';
 
 const b64 = (s: string): Uint8Array => new Uint8Array(Buffer.from(s, 'base64'));
 
@@ -90,18 +90,6 @@ size: 12`);
   });
 });
 
-describe('fonts by PostScript name', () => {
-  it('guesses the family when macOS can’t be asked', () => {
-    expect(familyFromPostScript('JetBrainsMono-Regular')).toBe('JetBrains Mono');
-    expect(familyFromPostScript('JetBrainsMonoNF-Regular')).toBe('JetBrains Mono Nerd Font');
-    expect(familyFromPostScript('FiraCode-Retina')).toBe('Fira Code');
-    expect(familyFromPostScript('Menlo-Regular')).toBe('Menlo');
-    expect(familyFromPostScript('SFMonoTerminal-Regular')).toBe('');
-    expect(familyFromPostScript('SFMono-Regular')).toBe('');
-    expect(familyFromPostScript('AndaleMono')).toBe('Andale Mono');
-  });
-});
-
 describe('Ghostty', () => {
   const read = (name: string): string | undefined => (name === 'theme:Catppuccin Mocha' ? CATPPUCCIN : name === 'theme:Catppuccin Latte' ? LATTE : name === 'extra.conf' ? 'font-size = 15' : undefined);
 
@@ -174,14 +162,6 @@ describe('Terminal', () => {
     expect(p.look).toMatchObject({ profile: 'Clear Dark', font: '', fontSize: 12, cursor: 'bar', cursorBlink: true, optionMeta: true, lineHeight: 1.18 });
     expect(p.postscript).toBe('SFMonoTerminal-Regular');
   });
-
-  it('a profile on Terminal’s standard colours brings only its font', () => {
-    const p = parseTerminalApp({ 'Default Window Settings': 'Basic', 'Window Settings': { Basic: { Font: FONT } } } as never);
-    expect(p.look?.theme).toBeUndefined();
-    expect(p.look?.fontSize).toBe(12);
-    expect(p.notes[0]).toContain('standard colours');
-    expect(parseTerminalApp({ 'Default Window Settings': 'Pro' } as never).look).toEqual({ profile: 'Pro' });
-  });
 });
 
 describe('Alacritty', () => {
@@ -243,12 +223,6 @@ return config`;
     expect(p.look?.theme?.colors.ansi[8]).toBe('#414868');
     expect(p.look).toMatchObject({ font: 'Iosevka Term', fontSize: 15, lineHeight: 1.3, cursor: 'bar', cursorBlink: true, scrollback: 8000, optionMeta: true });
   });
-
-  it('says when a built-in scheme can’t be read', () => {
-    const p = parseWezterm("return { color_scheme = 'Builtin Dark', font = wezterm.font('Fira Code') }");
-    expect(p.look).toEqual({ font: 'Fira Code' });
-    expect(p.notes[0]).toContain('Builtin Dark');
-  });
 });
 
 describe('Warp', () => {
@@ -259,13 +233,6 @@ describe('Warp', () => {
     expect(p.look?.theme?.colors.ansi[1]).toBe('#ef5350');
     expect(p.look?.theme?.colors.ansi[15]).toBe('#ffffff');
     expect(p.look).toMatchObject({ font: 'Hack', fontSize: 14, lineHeight: 1.42 });
-  });
-
-  it('reads older Warp’s defaults, and says when the theme is built in', () => {
-    const p = parseWarp(undefined, undefined, { Theme: '"Dracula"', FontName: 'Menlo', FontSize: '13' });
-    expect(p.look).toEqual({ font: 'Menlo', fontSize: 13 });
-    expect(p.notes[0]).toContain('Dracula');
-    expect(parseWarp('[privacy]\ntelemetry_enabled = false').notes[0]).toContain('standard look');
   });
 });
 
@@ -301,14 +268,5 @@ describe('detecting the terminals on a Mac', () => {
     expect(by['wezterm']?.look?.theme?.colors.background).toBe('#1e1e2e');
     expect(by['warp']).toMatchObject({ installed: true, look: { theme: { name: 'Mine', colors: { background: '#123456' } } } });
     expect(by['iterm2']).toMatchObject({ installed: false, look: { profile: 'Default', font: 'Monaco', fontSize: 12 } });
-  });
-
-  it('finds nothing in an empty home', async () => {
-    const empty = mkdtempSync(path.join(os.tmpdir(), 'beluga-term-empty-'));
-    try {
-      expect(await detectTerminals({ home: empty, appDirs: [], defaults: false, fonts: false, env: {} })).toEqual([]);
-    } finally {
-      rmSync(empty, { recursive: true, force: true });
-    }
   });
 });

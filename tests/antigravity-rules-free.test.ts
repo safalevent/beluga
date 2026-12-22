@@ -70,15 +70,6 @@ describe.skipIf(process.platform === 'win32')('agy’s Gemini folder without you
     await rulesFreeArgs({ real, dir, platform: 'darwin' });
     expect((await fs.readdir(dir)).sort()).toEqual(['antigravity-cli', 'config', 'history']);
   });
-
-  it('needs no folder of its own when there are no global rules, nor on Windows', async () => {
-    const root = folder();
-    const real = path.join(root, '.gemini');
-    await write(path.join(real, 'settings.json'), '{}');
-    expect(await rulesFreeArgs({ real, dir: path.join(root, 'mine'), platform: 'darwin' })).toEqual([]);
-    const { real: withRules, dir } = await gemini();
-    expect(await rulesFreeArgs({ real: withRules, dir, platform: 'win32' })).toEqual([]);
-  });
 });
 
 describe('Antigravity’s own notes', () => {

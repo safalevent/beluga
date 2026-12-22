@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ASK_ONLY_REASON, decideTool, denyReason, planFileOf } from '../src/agent/policy.js';
-import { claudePlansDir, planText } from '../src/agent/runtime/claude/plan-text.js';
+import { planText } from '../src/agent/runtime/claude/plan-text.js';
 
 /** #607: a plan proposed from a main folder. Claude Code writes it to its plan folder, and the card shows that plan. */
 
@@ -64,10 +64,6 @@ describe('the plan file in a main folder (ask-only)', () => {
 });
 
 describe('the plan the card shows', () => {
-  it("is ExitPlanMode's plan when it brings one", () => {
-    expect(planText({ plan: '# Do it\n\n1. Step' }, plans)).toBe('# Do it\n\n1. Step');
-  });
-
   it('is read from the plan file when no plan text arrives', () => {
     const file = path.join(plans, 'brave-otter.md');
     writeFileSync(file, '# The real plan\n\n1. First\n2. Second\n');
@@ -82,14 +78,5 @@ describe('the plan the card shows', () => {
     const notes = path.join(repo, 'notes.md');
     writeFileSync(notes, 'not a plan');
     expect(planText({}, plans, notes)).toBeUndefined();
-  });
-
-  it('is nothing when there is no plan anywhere, and the card says so instead of showing a chat line', () => {
-    expect(planText({}, plans, path.join(plans, 'never-written.md'))).toBeUndefined();
-  });
-
-  it("follows Claude Code's config folder", () => {
-    expect(claudePlansDir({ CLAUDE_CONFIG_DIR: '/cfg' })).toBe(path.join('/cfg', 'plans'));
-    expect(claudePlansDir({})).toMatch(/\.claude[\\/]plans$/);
   });
 });

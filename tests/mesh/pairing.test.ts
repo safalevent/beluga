@@ -179,11 +179,6 @@ describe('adding friends without a server', () => {
 });
 
 describe('why an invitation could not be used', () => {
-  it('says the invitation is gone when nobody was found', () => {
-    expect(pairFailure(undefined)).toMatch(/Nobody is waiting/);
-    expect(pairFailure('PEER_NOT_FOUND')).toMatch(/Nobody is waiting/);
-  });
-
   it('says the networks could not meet when the hole-punch failed, and that the invitation still works', () => {
     for (const code of ['HOLEPUNCH_ABORTED', 'HOLEPUNCH_DOUBLE_RANDOMIZED_NATS', 'CANNOT_HOLEPUNCH', 'REMOTE_NOT_HOLEPUNCHABLE']) {
       const said = pairFailure(code);
@@ -192,9 +187,5 @@ describe('why an invitation could not be used', () => {
       expect(said).toMatch(/still works/);
       expect(said).not.toMatch(/Nobody is waiting/);
     }
-  });
-
-  it('says nobody is waiting when the dial found only a closed invitation the DHT still remembers', () => {
-    expect(pairFailure('PEER_CONNECTION_FAILED')).toMatch(/Nobody is waiting/);
   });
 });

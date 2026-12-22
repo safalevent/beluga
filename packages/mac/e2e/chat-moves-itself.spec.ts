@@ -6,7 +6,7 @@ import { machineTag, showChats } from './helpers.js';
 
 /**
  * A chat gets a worktree of the project it needs to change, and stays the same chat: its history,
- * its place in Chats, a chip for the project, and the worktree's row under it opens it. Asking
+ * its place in Chats and a chip for the project. The worktree has no row of its own. Asking
  * where when the project isn't clear is a Beluga card (with New project). BELUGA_SHOTS_DIR=<folder> saves screenshots.
  */
 
@@ -34,16 +34,31 @@ test('a chat with no project gets a worktree of the project it names, and stays 
   await showChats(page);
   await client.api.workspaces.startChat('chats', 'Fix the typo in the README of bob-api');
   const id = await chatOf(client, 'Fix the typo in the README of bob-api');
-  await sidebar(page).getByRole('button', { name: 'Fix the typo in the README of bob-api', exact: true }).first().click();
-  await expect(page.getByRole('main').getByText(/Working in bob-api · branch /)).toBeVisible({ timeout: 30_000 });
+  // Its agent's move never opens the chat, so a page the dev server reloaded on its first run is opened again here.
+  await expect(async () => {
+    await sidebar(page).getByRole('button', { name: 'Fix the typo in the README of bob-api', exact: true }).first().click();
+    await expect(page.getByRole('main').getByText(/Working in bob-api · branch /)).toBeVisible({ timeout: 5_000 });
+  }).toPass({ timeout: 45_000 });
   // The same chat: what you asked is still there, and it is bob-api's now.
   await expect(page.getByRole('main').getByText('Fix the typo in the README of bob-api').first()).toBeVisible();
   await expect.poll(() => client.store.getState().projects.find((p) => p.name === 'bob-api')?.workspaces.some((w) => w.chat === id), { timeout: 15_000 }).toBe(true);
-  // Its row in Chats wears the project's chip, and the worktree sits under it: no row of its own in bob-api.
+  // Its row in Chats wears the project's chip, and the worktree has no row anywhere.
   await expect(sidebar(page).locator('[data-works-in="bob-api"]').first()).toBeVisible({ timeout: 15_000 });
-  await expect(sidebar(page).getByRole('group', { name: /^Worktrees of/ }).last().locator('[data-chat-row]')).toHaveCount(1);
+  const tree = client.store.getState().projects.flatMap((p) => p.workspaces).find((w) => w.chat === id)!;
+  await expect(sidebar(page).locator(`[data-chat-row="ws:${tree.id}"]`)).toHaveCount(0);
   await expect(page.locator('[data-worktree]').first()).toBeVisible();
   await shot(page, '01-chat-with-a-worktree');
+  // One Archive on the chat takes its worktree along, and one Restore brings both back.
+  const both = () => client.store.getState().projects.flatMap((p) => p.workspaces).filter((w) => w.id === id || w.id === tree.id).map((w) => Boolean(w.archived));
+  await expect.poll(() => client.store.getState().log.some((l) => l.type === 'agent' && l.channel === `ws:${id}` && l.status === 'running'), { timeout: 30_000 }).toBe(false);
+  await sidebar(page).locator(`[data-chat-row="ws:${id}"]`).last().click({ button: 'right' });
+  await page.getByRole('menuitem', { name: /^Archive/ }).click();
+  await shot(page, '01b-archive-the-chat');
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Archive', exact: true }).click();
+  await expect.poll(both, { timeout: 30_000 }).toEqual([true, true]);
+  await expect(sidebar(page).locator(`[data-chat-row="ws:${tree.id}"]`)).toHaveCount(0);
+  await client.api.workspaces.restore(id);
+  await expect.poll(both, { timeout: 30_000 }).toEqual([false, false]);
   client.close();
 });
 

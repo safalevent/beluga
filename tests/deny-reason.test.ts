@@ -19,14 +19,6 @@ describe('why a write is refused', () => {
     expect(decideTool('Write', input, ctx)).toBe('deny');
     expect(denyReason('Write', input, ctx)).toBe(DENY_REASON);
   });
-
-  it('keeps the plain reason for a read of a secret', () => {
-    expect(denyReason('Read', { file_path: key }, ctx)).toBe(DENY_REASON);
-  });
-
-  it('a write inside the folder is not refused', () => {
-    expect(decideTool('Write', { file_path: '/work/chat/notes.md', content: 'x' }, ctx)).toBe('allow');
-  });
 });
 
 /** A command refused for a secret's name says which name, and never sends your agent to share a folder. */

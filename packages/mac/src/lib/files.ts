@@ -5,7 +5,7 @@ import { dirName, joinPath } from '@beluga/shared/os-path.js';
 import type { SocketClient } from '@beluga/ipc/socket-client.js';
 import { inApp, webServed } from './boot.js';
 import { runsWhenOpened } from './runs-when-opened.js';
-import { openThere } from './remote-open.js';
+import { openThere, showScratchThere } from './remote-open.js';
 import { t } from '../i18n/index.js';
 
 /**
@@ -66,6 +66,7 @@ export async function revealInFinder(client: SocketClient, path: string): Promis
 /** Open a folder of yours in a Finder window (in a served page or on a computer's page: as Show in Finder there). */
 export async function openFolderInFinder(client: SocketClient, path: string): Promise<void> {
   if (webServed()) return downloadOrSay(client, path);
+  if (await showScratchThere(client, path)) return;
   if (await openThere(client, path, 'reveal')) return;
   await client.api.local.openFolder(path);
 }

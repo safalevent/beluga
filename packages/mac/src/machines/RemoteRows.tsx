@@ -50,14 +50,14 @@ function useOnPage(machine: string, id: string): boolean {
 }
 
 /**
- * A computer's worktree's right-click menu (BLG-795): Open, and Archive… and Delete… as on this
- * Mac's rows, asked and done there with its own screen. Offline, or a chat: Open only.
+ * The right-click menu of a chat or worktree there (BLG-795): Open, and Archive… and Delete… as on
+ * this computer's rows, asked and done there with its own screen. Offline: Open only.
  */
 function remoteItems(t: Tagged<{ readonly id: string; readonly kind: string }>, open: () => void, factory?: ActionItem[]): ActionItem[] {
   const items: ActionItem[] = [{ label: 'Open', icon: 'chevronRight', onSelect: open }, ...(factory ?? [])];
   const client = machineClientOf(t.machine.id);
   const ui = machineUiOf(t.machine.id);
-  if (t.offline || t.item.kind !== 'worktree' || !client || !ui) return items;
+  if (t.offline || !client || !ui) return items;
   const run = (action: 'archive' | 'delete') => () => makeActions(client, ui).run({ type: 'ws', id: t.item.id, action });
   return [
     ...items,

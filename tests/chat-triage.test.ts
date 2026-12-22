@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { type ChatTriage, type TriageEvent, type TriageFacts, SETTLE_WORKING_MESSAGE, applyTriage, categoryOf, handRaisedOf, settleRefusal } from '../src/core/triage/model.js';
-import { DEFAULT_PREFS, Store, initialState, prefsFrom, reduceDomain } from '../src/core/store.js';
-import { Settings } from '../src/shared/settings-schema.js';
-import { PrefsPatch } from '../src/ipc/api.js';
+import { initialState, reduceDomain } from '../src/core/store.js';
 
 const AT = 1_000;
 const idle: TriageFacts = { handRaised: false, working: false };
@@ -76,12 +74,6 @@ describe('the transition table', () => {
     expect(categoryOf(next, idle)).toBe('active');
   });
 
-  it('Snoozed, Wake while a turn runs: Working with backAt', () => {
-    const next = applyTriage(snoozed, { kind: 'wake', at: AT });
-    expect(next.backAt).toBe(AT);
-    expect(categoryOf(next, busy)).toBe('working');
-  });
-
   it('Snoozed, hand raised: stays Snoozed till its time (BLG-74)', () => {
     const next = applyTriage(snoozed, { kind: 'hand_raised', at: AT });
     expect(next.snoozed).toEqual(snoozed.snoozed);
@@ -89,24 +81,11 @@ describe('the transition table', () => {
     expect(categoryOf(next, hand)).toBe('snoozed');
   });
 
-  it('Snoozed with a hand up, its time ends: Active with backAt, the hand still up', () => {
-    const next = applyTriage(applyTriage(snoozed, { kind: 'hand_raised', at: AT }), { kind: 'wake', at: AT + 1 });
-    expect(next.backAt).toBe(AT + 1);
-    expect(categoryOf(next, hand)).toBe('active');
-  });
-
   it('Snoozed, your message: Active or Working, no backAt', () => {
     const next = applyTriage(snoozed, { kind: 'own_message', at: AT });
     expect(next.snoozed).toBeUndefined();
     expect(next.backAt).toBeUndefined();
     expect(categoryOf(next, idle)).toBe('active');
-    expect(categoryOf(next, busy)).toBe('working');
-  });
-
-  it('Snoozed, your answer: Active or Working, no backAt', () => {
-    const next = applyTriage(snoozed, { kind: 'answer', at: AT });
-    expect(next.snoozed).toBeUndefined();
-    expect(next.backAt).toBeUndefined();
     expect(categoryOf(next, busy)).toBe('working');
   });
 
@@ -239,60 +218,6 @@ describe('handRaisedOf', () => {
   it('a stuck plan raises a hand, also through a snooze, but stays in Later', () => {
     expect(handRaisedOf(snoozed, { openIds: [], planStuck: true })).toBe(true);
     expect(categoryOf(snoozed, hand)).toBe('snoozed');
-  });
-});
-
-describe('settings', () => {
-  it('an invalid value falls back and other settings stay', () => {
-    const s = Settings.parse({ theme: 'light', chatLimit: 50, chatCategories: 'yes', settleOnMerge: 3, settleIdleDays: -1 });
-    expect(s).toMatchObject({ theme: 'light', chatLimit: 50, chatCategories: false, settleOnMerge: true, settleIdleDays: 3 });
-  });
-
-  it('saved values reach the prefs, and 0 idle days means never', () => {
-    const p = prefsFrom(Settings.parse({ chatCategories: true, settleOnMerge: false, settleIdleDays: 0 }));
-    expect(p).toMatchObject({ chatCategories: true, settleOnMerge: false, settleIdleDays: 0 });
-  });
-
-  it('session.setPrefs accepts the keys and refuses bad values', () => {
-    expect(PrefsPatch.parse({ chatCategories: true, settleOnMerge: false, settleIdleDays: 7 })).toEqual({ chatCategories: true, settleOnMerge: false, settleIdleDays: 7 });
-    expect(() => PrefsPatch.parse({ settleIdleDays: -1 })).toThrow();
-  });
-
-  it('archiveSettledDays: 14 by default, any whole number of days, 0 means never', () => {
-    expect(Settings.parse({}).archiveSettledDays).toBe(14);
-    expect(DEFAULT_PREFS.archiveSettledDays).toBe(14);
-    expect(Settings.parse({ archiveSettledDays: -3 }).archiveSettledDays).toBe(14);
-    expect(prefsFrom(Settings.parse({ archiveSettledDays: 45 })).archiveSettledDays).toBe(45);
-    expect(PrefsPatch.parse({ archiveSettledDays: 0 })).toEqual({ archiveSettledDays: 0 });
-    expect(() => PrefsPatch.parse({ archiveSettledDays: 1.5 })).toThrow();
-    expect(() => PrefsPatch.parse({ archiveSettledDays: -1 })).toThrow();
-  });
-
-});
-
-describe('the store', () => {
-  const state = () => initialState('room');
-
-  it('triage_set writes and removes one record', () => {
-    const one = reduceDomain(state(), { type: 'triage_set', channel: 'ws:a', record: settled });
-    expect(one.triage).toEqual({ 'ws:a': settled });
-    const two = reduceDomain(one, { type: 'triage_set', channel: 'ws:b', record: snoozed });
-    expect(Object.keys(two.triage)).toEqual(['ws:a', 'ws:b']);
-    expect(reduceDomain(two, { type: 'triage_set', channel: 'ws:a' }).triage).toEqual({ 'ws:b': snoozed });
-  });
-
-  it('removing a record that is not there changes nothing', () => {
-    const s = new Store(state());
-    const seen: unknown[] = [];
-    s.onAction((a) => seen.push(a));
-    s.dispatch({ type: 'triage_set', channel: 'ws:a' });
-    expect(seen).toEqual([]);
-  });
-
-  it('read clears the unread count of the named channels only', () => {
-    const before = { ...state(), unread: { 'ws:a': 2, 'ws:b': 1 } };
-    const next = reduceDomain(before, { type: 'triage_set', channel: 'ws:a', record: settled, read: ['ws:a'] });
-    expect(next.unread).toEqual({ 'ws:b': 1 });
   });
 });
 

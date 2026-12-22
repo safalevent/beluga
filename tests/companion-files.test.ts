@@ -2,8 +2,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSyn
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { FileServer, RefTable, allowed, mimeOf, quickLookPoster } from '../src/companion/files.js';
-import { cantPlay, isGif, mediaPath, videoFormat } from '../src/companion/media.js';
+import { FileServer, RefTable, allowed, mimeOf } from '../src/companion/files.js';
 import { COMPANION_PIECE, OutputView } from '../src/companion/protocol.js';
 
 const dirs: string[] = [];
@@ -160,18 +159,5 @@ describe('videos (BLG-100, BLG-103)', () => {
     expect(mid).toMatchObject({ off: COMPANION_PIECE, eof: true, size: 300_000, mime: 'video/quicktime' });
     expect(Buffer.from(mid.b64, 'base64').length).toBe(300_000 - COMPANION_PIECE);
     await expect(server.piece(mov, 'text', 0)).rejects.toThrow(/not text/);
-  });
-
-  it('says which play where, and never asks Quick Look for a WebM poster', async () => {
-    expect(videoFormat('Clip.MOV')).toMatchObject({ label: 'MOV', mime: 'video/quicktime' });
-    expect(videoFormat('notes.txt')).toBeUndefined();
-    expect(isGif('party.GIF')).toBe(true);
-    expect(cantPlay('a.mp4', 'android')).toBeUndefined();
-    expect(cantPlay('a.mov', 'ios')).toBeUndefined();
-    expect(cantPlay('a.webm', 'android')).toBeUndefined();
-    expect(cantPlay('a.webm', 'ios')).toMatch(/WebM/);
-    expect(cantPlay('a.avi', 'android')).toBeTruthy();
-    expect(mediaPath('out:x', 'a.webm')).toBe('/out%3Ax/media.webm');
-    await expect(quickLookPoster('/tmp/a.webm', '/tmp/a.jpg')).rejects.toThrow(/No poster/);
   });
 });

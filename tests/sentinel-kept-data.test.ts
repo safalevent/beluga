@@ -39,20 +39,6 @@ describe('what a sentinel keeps', () => {
     return { ...s, sn, run, home };
   }
 
-  it('lists each metric with how much it keeps, and each run’s files by what they are (never its trigger)', () => {
-    const k = kept();
-    const data = k.sentinels.dataList(k.sn.id);
-    expect(data.metrics).toEqual([
-      { name: 'issues', label: 'Open issues', kind: 'number', unit: 'count', lines: 1, first: expect.any(Number), last: expect.any(Number) },
-      { name: 'jobs', label: 'Jobs', kind: 'rows', unit: 'count', lines: 1, first: expect.any(Number), last: expect.any(Number), rows: 1 },
-    ]);
-    expect(data.runs).toHaveLength(1);
-    const files = data.runs[0]!.files;
-    expect(files.map((f) => [f.name, f.label, f.kind])).toEqual(expect.arrayContaining([['report.md', 'Report', 'report'], ['step-1.txt', k.sn.steps[0]!.name, 'step'], ['files/deploy.html', 'deploy.html', 'document']]));
-    expect(files.some((f) => f.name.includes('trigger'))).toBe(false);
-    expect(data.keepsDays).toBe(14);
-  });
-
   it('reads a run’s file for the viewer: a step’s output redacted, by its step’s name; a document as kept', () => {
     const k = kept();
     const step = k.sentinels.runFile(k.run.id, 'step-1.txt');

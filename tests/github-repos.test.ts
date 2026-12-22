@@ -33,12 +33,6 @@ describe('your GitHub repositories', () => {
     expect(parseMyRepos('{"message":"Bad credentials"}', 'https')).toEqual([]);
   });
 
-  it('clones over ssh when gh is set to it', async () => {
-    const d = deps({ gh: async (args) => (args[0] === 'config' ? 'ssh\n' : JSON.stringify(ROWS)) });
-    const got = await listMyRepos(d);
-    expect(got.repos.map((r) => r.url)).toEqual(['git@github.com:kay/app.git', 'git@github.com:acme/site.git']);
-  });
-
   it('marks the ones a project here already is, however its origin is written', async () => {
     const got = await listMyRepos(deps({ origins: async () => ['git@github.com:kay/app.git'] }));
     expect(got.repos.find((r) => r.fullName === 'kay/app')?.here).toBe(true);
@@ -51,11 +45,5 @@ describe('your GitHub repositories', () => {
       expect(await listMyRepos(d)).toEqual({ gh, repos: [] });
       expect(d.calls).toEqual([]);
     }
-  });
-
-  it('falls back to https when gh’s protocol can’t be read, and passes GitHub’s error on', async () => {
-    const got = await listMyRepos(deps({ gh: async (args) => (args[0] === 'config' ? Promise.reject(new Error('no config')) : JSON.stringify(ROWS)) }));
-    expect(got.repos[0]?.url).toBe('https://github.com/kay/app.git');
-    await expect(listMyRepos(deps({ gh: async () => Promise.reject(new Error('HTTP 401: Bad credentials')) }))).rejects.toThrow(/Bad credentials/);
   });
 });

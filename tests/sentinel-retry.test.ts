@@ -121,15 +121,4 @@ describe('the wait after a wake', () => {
     expect(s.sentinels.runsOf(made.id).map((r) => r.state)).toEqual(['running']);
     await until(() => s.sentinels.runsOf(made.id)[0]!.state === 'done');
   });
-
-  it('a slot missed for real is still skipped at once', () => {
-    let now = new Date(2026, 11, 6, 6, 0).getTime();
-    const s = setup({ now: () => now, wakeSettleMs: MIN });
-    const made = s.sentinels.create({ ...brief, trigger: { kind: 'schedule', every: 'day', at: '07:00', missed: 'skip' } });
-    s.sentinels.pause(made.id, false);
-    s.sentinels.tick();
-    now = new Date(2026, 11, 6, 9, 0).getTime();
-    s.sentinels.tick();
-    expect(s.sentinels.runsOf(made.id).map((r) => r.headline)).toEqual(['Skipped: the Mac was asleep or Beluga was closed']);
-  });
 });

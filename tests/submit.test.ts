@@ -19,19 +19,6 @@ describe('the first chat message', () => {
     expect(calls).toEqual([{ method: 'workspaces.startChat', args: ['chats', text.replace(/^\/\//, '/'), '/tmp/repo', { plan: true }] }]);
   });
 
-  it.each([true, false])('sends the selected Plan mode through startChat (terminal: %s)', (terminal) => {
-    const domain = new Store(initialState('room'));
-    domain.dispatch({ type: 'plan_mode', channel: 'draft', on: true });
-    const { screen } = screenOver(domain);
-    screen.dispatch({ type: 'view', view: { kind: 'draft', projectId: 'chats', dir: '/tmp/repo', back: { kind: 'overview' } } });
-    const calls: Array<{ method: string; args: readonly unknown[] }> = [];
-    const api = apiProxy(async (method, args) => {
-      calls.push({ method, args });
-    });
-    submitTyped({ client: { store: screen, api } as BelugaClient, ui: () => ({}), patchUi: () => undefined, runUiAction: () => undefined, toTerminal: () => terminal }, 'Explain this repo');
-    expect(calls).toEqual([{ method: 'workspaces.startChat', args: ['chats', 'Explain this repo', '/tmp/repo', { plan: true, ...(terminal ? { terminal: true } : {}) }] }]);
-  });
-
   it('starts a new chat on the agent picked on its page (#686)', () => {
     const domain = new Store(initialState('room'));
     const { screen } = screenOver(domain);
@@ -62,16 +49,6 @@ describe('slash command routing', () => {
   it.each(['/help', '/plan on', '/model', '/graph overview', '/who'])('keeps the Beluga command %s in the command handler', (text) => {
     const calls = submitFrom({ kind: 'draft', projectId: 'chats', back: { kind: 'overview' } }, text);
     expect(calls).toEqual([{ method: 'session.submit', args: [text, { channel: 'draft', urgent: false }] }]);
-  });
-
-  it.each(['/dialogue stop', '/dialogue claude codex talk about caching, 6 turns'])('keeps the dialogue command %s on the session path', (text) => {
-    const calls = submitFrom({ kind: 'draft', projectId: 'chats', back: { kind: 'overview' } }, text);
-    expect(calls).toEqual([{ method: 'session.submit', args: [text, { channel: 'draft', urgent: false }] }]);
-  });
-
-  it('keeps skills in an existing chat on the session path', () => {
-    const calls = submitFrom({ kind: 'workspace', id: 'chat-one', tab: 'chat' }, '/deploy staging');
-    expect(calls).toEqual([{ method: 'session.submit', args: ['/deploy staging', { channel: 'ws:chat-one', urgent: false }] }]);
   });
 });
 

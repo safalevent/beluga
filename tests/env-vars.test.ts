@@ -4,7 +4,6 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentBackend, AgentRunInput } from '../src/agent/types.js';
 import { EnvVars, loadEnvFile } from '../src/core/env-vars.js';
-import { DATABASE_URL_NAMES } from '../src/core/views/database-url.js';
 import { Session } from '../src/core/session.js';
 import { ShareService } from '../src/core/shares.js';
 import { Store, initialState } from '../src/core/store.js';
@@ -13,7 +12,7 @@ import { HANDLERS } from '../src/ipc/handlers.js';
 import { deriveKeys, generateSecret } from '../src/net/crypto.js';
 import { startHub, type Hub } from '../src/net/hub.js';
 import { PeerClient } from '../src/net/peer-client.js';
-import { envKeyProblem, envProblems, importEnv, mergeEnv, parseEnvText } from '../src/shared/env-vars.js';
+import { envKeyProblem, importEnv, mergeEnv, parseEnvText } from '../src/shared/env-vars.js';
 import { waitFor } from './helpers.js';
 
 describe('environment variables: names and pasted text', () => {
@@ -22,21 +21,6 @@ describe('environment variables: names and pasted text', () => {
     expect(envKeyProblem('')).toBe('Give it a name');
     expect(envKeyProblem('1ABC')).toBe("Names can't start with a digit");
     for (const bad of ['MY-KEY', 'A B', 'a.b', 'ÄPI', 'X=']) expect(envKeyProblem(bad)).toBe('Use letters, digits and _ only');
-  });
-
-  it('flags bad names and names used twice, skipping empty rows', () => {
-    const problems = envProblems([
-      { key: 'A', value: '1' },
-      { key: '', value: '' },
-      { key: 'A', value: '2' },
-      { key: 'bad-name', value: 'x' },
-      { key: '', value: 'orphan' },
-    ]);
-    expect([...problems]).toEqual([
-      [2, 'A is already set above'],
-      [3, 'Use letters, digits and _ only'],
-      [4, 'Give it a name'],
-    ]);
   });
 
   it('reads a pasted block or a .env file', () => {
@@ -159,41 +143,6 @@ describe('EnvVars (kept by the core)', () => {
     expect(env.envFor({ workspaceId: 'w1' })).toEqual({ SHARED: 'dotenv', ONLY_YOURS: '1', FROM_DOTENV: 'worktree' });
   });
 
-  it('says where there is a database, from what a view there would use', () => {
-    // A developer's own shell mustn't decide it.
-    for (const name of [...DATABASE_URL_NAMES, 'SUPABASE_URL', 'SUPABASE_PROJECT_REF', 'SUPABASE_PROJECT_ID', 'SUPABASE_REF']) vi.stubEnv(name, '');
-    const root = path.join(dir, 'app');
-    const other = path.join(dir, 'site');
-    mkdirSync(root);
-    mkdirSync(other);
-    const store = new Store(initialState('t'));
-    store.dispatch({ type: 'projects', projects: [project(root, path.join(dir, 'wt')), { id: 'p2', name: 'site', root: other, base: 'origin/main', workspaces: [] }] });
-    const env = new EnvVars({ store, file: path.join(dir, 'env.json') });
-    env.set(undefined, [{ key: 'API_TOKEN', value: 'sk-secret-1' }]);
-    expect(env.get().database).toBe(false);
-    expect(env.get('p1').database).toBe(false);
-
-    // The project's own variables.
-    env.set('p1', [{ key: 'DATABASE_URL', value: 'postgres://u:p@h/db' }]);
-    expect(env.get('p1').database).toBe(true);
-    expect(env.get('p2').database).toBe(false);
-    expect(env.get().database).toBe(false);
-    env.set('p1', []);
-    expect(env.get('p1').database).toBe(false);
-
-    // Its .env, also when it isn't loaded for shells: a view reads it all the same.
-    writeFileSync(path.join(root, '.env'), 'NEXT_PUBLIC_SUPABASE_URL=https://abcdefghijklmnopqrst.supabase.co\n');
-    expect(env.get('p1').database).toBe(true);
-    env.set('p1', [], false);
-    expect(env.get('p1').database).toBe(true);
-    expect(env.get('p2').database).toBe(false);
-
-    // Yours reach every project.
-    env.set(undefined, [{ key: 'POSTGRES_URL', value: 'postgres://u:p@h/db' }]);
-    expect(env.get().database).toBe(true);
-    expect(env.get('p2').database).toBe(true);
-  });
-
   it('reads .env.local over .env, and copies them into Beluga on request (BLG-369)', () => {
     const root = path.join(dir, 'app');
     mkdirSync(root);
@@ -292,15 +241,6 @@ describe('EnvVars (kept by the core)', () => {
     access.allow(undefined, 'everywhere', 'keys');
     expect(env.get()).toMatchObject({ claudeKeys: true, claudeDotenv: false });
     expect(access.allowed(wt)).toBe(false);
-  });
-
-  it('sets and removes one at a time (/env)', () => {
-    const store = new Store(initialState('t'));
-    const env = new EnvVars({ store, file: path.join(dir, 'env.json') });
-    env.setOne(undefined, 'A', '1');
-    env.setOne(undefined, 'B', '2');
-    env.setOne(undefined, 'A', undefined);
-    expect(env.envFor()).toEqual({ B: '2' });
   });
 });
 

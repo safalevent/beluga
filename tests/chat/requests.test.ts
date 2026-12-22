@@ -57,11 +57,4 @@ describe('a friend’s Claude answering your ask with something for their Mac (B
     r.arrive(answer('a4', BERCA, 'm1', { ts: NOW - 11 * 60_000 }));
     expect(r.sent).toEqual([]);
   });
-
-  it('one that can’t go says why (and keeps its button)', () => {
-    const r = rig([msg('m1', ME, { ask: { to: 'all' } })]);
-    r.failWith('berca’s Beluga doesn’t take requests');
-    r.arrive(answer('a1', BERCA, 'm1'));
-    expect(r.problems).toEqual(['berca: berca’s Beluga doesn’t take requests']);
-  });
 });

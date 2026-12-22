@@ -19,7 +19,7 @@ import { sameDeep } from '../lib/stable.js';
 import { rowHolders } from '@beluga/core/threads/holder.js';
 import { workspaceSignal } from './attention-model.js';
 import { useFilterView } from './ChatFilter.js';
-import { allUnder, nestingOf, shownUnder } from './nesting.js';
+import { allUnder, insideOf, nestingOf, shownUnder } from './nesting.js';
 import { Row } from './sidebar-parts.js';
 import { WorkspaceRow, type WorkspaceFold } from './workspace-row.js';
 import s from './subagents.module.css';
@@ -140,7 +140,9 @@ function useSubAgentFold(ws: Workspace): { list: SubAgent[]; folded: boolean; to
   const origins = useAgentOrigins();
   const prefs = usePrefs();
   const key = `subagents:${ws.id}`;
-  const list = useMemo(() => subAgentsUnder(sessions, ws.id, origins), [sessions, ws.id, origins]);
+  // Those started in one of the chat's own worktrees are the chat's: that worktree has no row.
+  const inside = useApp((st) => insideOf(nestingOf(st), ws.id), sameDeep);
+  const list = useMemo(() => [ws.id, ...inside].flatMap((id) => subAgentsUnder(sessions, id, origins)), [sessions, ws.id, inside, origins]);
   const folded = prefs.folded.includes(key);
   const toggle = useCallback(() => setPrefs({ folded: folded ? prefs.folded.filter((f) => f !== key) : [...prefs.folded, key] }), [folded, prefs.folded, key]);
   return { list, folded, toggle };

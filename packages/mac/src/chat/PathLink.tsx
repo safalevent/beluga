@@ -106,7 +106,7 @@ export function PathLink({ pathRef: ref, children }: { pathRef: PathRef; childre
   const missing = (): void =>
     client.store.dispatch({ type: 'toast', text: ref.relative ? `Can’t find ${ref.path} in this worktree` : `Can’t find ${ref.path} on ${machine ? (currentMachines().find((m) => m.id === machine)?.name ?? 'that computer') : thisComputer()}`, level: 'warn' });
   const open = async (): Promise<void> => {
-    const found = await lookUp(client, ref);
+    const found = await lookUpOrNamed(client, ref, looksLikeFolder);
     if (!found) return missing();
     // On a computer's page, the file is copied here as you open it, so Show in Finder and Copy Path are at once (BLG-1417).
     if (machine && found.kind === 'file') copyPosted(client, found.path);

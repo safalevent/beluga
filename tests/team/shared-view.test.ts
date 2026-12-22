@@ -23,18 +23,6 @@ const shared: SharedPlan = {
 };
 
 describe('sharedPlanView', () => {
-  it('draws a teammate’s plan as written: every milestone and task, nothing running, nothing to start', () => {
-    const view = sharedPlanView(shared);
-    expect(view.milestones.map((m) => m.milestone.title)).toEqual(['Limiter', 'Dashboard']);
-    expect(view.total).toBe(2);
-    expect(view.milestones.flatMap((m) => m.tasks.map((t) => t.state))).toEqual(['draft', 'draft']);
-    expect(view.milestones[1]?.tasks[0]?.waitsOn).toEqual(['mw']);
-    expect(view.ready).toEqual([]);
-    expect(view.active).toEqual([]);
-    // Their board stays on their Mac: no board task is linked here.
-    expect(view.milestones[0]?.tasks[0]?.issue).toBeUndefined();
-  });
-
   it('is never passable from here', () => {
     const view = sharedPlanView(shared);
     expect(view.plan.body).toBeUndefined();

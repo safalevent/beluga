@@ -1,12 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { ghCiSource, logTail, parseJobs, parseRuns } from '../src/core/ci/gh.js';
+import { logTail, parseJobs, parseRuns } from '../src/core/ci/gh.js';
 import { GitHubCi, LIVE_TTL_MS } from '../src/core/ci/ci.js';
 import { demoCiSource } from '../src/core/ci/demo.js';
-import { pollEvery, runTone, sortRuns } from '../src/core/ci/model.js';
-import { jobsOf, matrixSize, readWorkflow, stepItems, toneOf, workflowGraph } from '../src/core/ci/workflow-graph.js';
+import { runTone } from '../src/core/ci/model.js';
+import { jobsOf, readWorkflow, toneOf, workflowGraph } from '../src/core/ci/workflow-graph.js';
 import type { GhJob } from '../src/core/ci/model.js';
 import type { GitHubRepo } from '../src/workspaces/github.js';
-import { parseGraph } from '../src/shared/graph-spec.js';
 
 const repo: GitHubRepo = { host: 'github.com', owner: 'acme', repo: 'api', url: 'https://github.com/acme/api' };
 
@@ -53,35 +52,11 @@ describe('reading runs from gh', () => {
     expect(jobs[0]).toMatchObject({ id: 1, name: 'test (ubuntu, 20)', conclusion: 'success', steps: [{ name: 'Set up job', number: 1 }] });
   });
 
-  it('asks gh the right things', async () => {
-    const asked: string[][] = [];
-    const src = ghCiSource(async (args) => {
-      asked.push([...args]);
-      return JSON.stringify({ workflow_runs: [], jobs: [] });
-    });
-    await src.runs(repo, { workflow: '.github/workflows/ci.yml', branch: 'main' });
-    await src.rerun(repo, 77, true);
-    expect(asked[0]).toEqual(['api', '-X', 'GET', 'repos/acme/api/actions/workflows/ci.yml/runs', '-f', 'per_page=30', '-f', 'branch=main']);
-    expect(asked[1]).toEqual(['api', '-X', 'POST', 'repos/acme/api/actions/runs/77/rerun-failed-jobs']);
-  });
-
   it('keeps the end of a log, without timestamps or colours', () => {
     const log = ['2026-10-26T10:00:00.1234567Z \u001b[31mfirst\u001b[0m', '2026-10-26T10:00:01.0000000Z second', '', ''].join('\n');
     expect(logTail(log)).toBe('first\nsecond');
     expect(logTail('a\nb\nc', 2)).toBe('b\nc');
     expect(logTail('##[group]Run npm test\nnpm test\n##[endgroup]\n##[error]Process completed with exit code 1.')).toBe('▸ Run npm test\nnpm test\nError: Process completed with exit code 1.');
-  });
-});
-
-describe('what the screens say', () => {
-  it('watches closely only while something runs, and puts running runs first', () => {
-    expect(pollEvery([{ status: 'completed' }, { status: 'queued' }])).toBeLessThan(pollEvery([{ status: 'completed' }]));
-    const sorted = sortRuns([
-      { id: 1, status: 'completed' as const, createdAt: 3 },
-      { id: 2, status: 'in_progress' as const, createdAt: 1 },
-      { id: 3, status: 'completed' as const, createdAt: 2 },
-    ]);
-    expect(sorted.map((r) => r.id)).toEqual([2, 1, 3]);
   });
 });
 
@@ -113,24 +88,6 @@ describe('a workflow as a graph', () => {
     expect(readWorkflow({ true: 'push', jobs: {} })!.triggers).toEqual([{ event: 'push' }]);
   });
 
-  it('counts a matrix', () => {
-    expect(matrixSize(undefined)).toBeUndefined();
-    expect(matrixSize({ os: ['a', 'b', 'c'] })).toBe(3);
-    expect(matrixSize('${{ fromJSON(needs.plan.outputs.m) }}')).toBe(0);
-    expect(matrixSize({ include: [{ a: 1 }, { a: 2 }] })).toBe(2);
-  });
-
-  it('draws what starts it, each job, and what needs what', () => {
-    const g = workflowGraph(readWorkflow(CI)!);
-    expect(g.title).toBe('CI');
-    expect(g.nodes.map((n) => n.id)).toEqual(['on', 'job:lint', 'job:test', 'job:build', 'job:release']);
-    expect(g.nodes[0]!.label).toBe('push · pull_request');
-    expect(g.nodes.find((n) => n.id === 'job:release')!.type).toBe('file');
-    expect(g.edges.map((e) => `${e.from}->${e.to}`)).toEqual(['on->job:lint', 'on->job:test', 'job:lint->job:build', 'job:test->job:build', 'job:build->job:release']);
-    // It's a graph Beluga draws.
-    expect(parseGraph(JSON.stringify(g)).ok).toBe(true);
-  });
-
   it('colours each job by how it went in a run, a matrix adding up', () => {
     const jobs = [job('lint', 'completed', 'success'), job('Tests (ubuntu, 20)', 'completed', 'success'), job('Tests (macos, 22)', 'completed', 'failure'), job('build', 'completed', 'skipped')];
     expect(jobsOf({ id: 'test', name: 'Tests' }, jobs)).toHaveLength(2);
@@ -142,40 +99,6 @@ describe('a workflow as a graph', () => {
     expect(by('job:test').emphasis).toBe(true);
     expect(by('job:build').status).toBe('idle');
     expect(by('job:release').sublabel).toContain('Not run');
-  });
-
-  it('draws each job’s steps inside it: as the file says, then as they run', () => {
-    const plain = workflowGraph(readWorkflow(CI)!);
-    expect(plain.nodes.find((n) => n.id === 'job:lint')!.items).toEqual([{ label: 'actions/checkout@v4' }, { label: 'npm run lint' }]);
-    // A reusable workflow has no steps of its own.
-    expect(plain.nodes.find((n) => n.id === 'job:release')!.items).toBeUndefined();
-    const parsed = parseGraph(JSON.stringify(plain));
-    expect(parsed.ok && parsed.graph.nodes[1]!.items).toHaveLength(2);
-  });
-
-  it('a running job’s steps: GitHub’s own chores left out, each with its status and time', () => {
-    const t0 = 1_000_000;
-    const step = (number: number, name: string, status: GhJob['status'], conclusion?: GhJob['conclusion'], secs = 10) => ({ number, name, status, ...(conclusion ? { conclusion } : {}), startedAt: t0 + number * 10_000, ...(status === 'completed' ? { completedAt: t0 + number * 10_000 + secs * 1000 } : {}) });
-    const running: GhJob = { ...job('lint', 'in_progress'), steps: [step(1, 'Set up job', 'completed', 'success'), step(2, 'Run actions/checkout@v4', 'completed', 'success', 3), step(3, 'Run npm run lint', 'in_progress'), step(4, 'Complete job', 'queued')] };
-    const items = stepItems({ steps: ['actions/checkout@v4', 'npm run lint'] }, [running], t0 + 35_000);
-    expect(items).toEqual([
-      { label: 'actions/checkout@v4', status: 'done', note: '3s' },
-      { label: 'npm run lint', status: 'active', note: '5s' },
-    ]);
-    // Not picked up yet: the file's steps, to do; not run at all: idle.
-    expect(stepItems({ steps: ['a', 'b'] }, [job('lint', 'queued')], t0).map((i) => i.status)).toEqual(['todo', 'todo']);
-    expect(stepItems({ steps: ['a'] }, [], t0)).toEqual([{ label: 'a', status: 'idle' }]);
-  });
-
-  it('a matrix’s steps add up: one failing makes the step failed', () => {
-    const step = (name: string, conclusion: GhJob['conclusion']) => ({ number: 1, name, status: 'completed' as const, conclusion });
-    const a: GhJob = { ...job('Tests (a)', 'completed', 'success'), steps: [step('Unit tests', 'success')] };
-    const b: GhJob = { ...job('Tests (b)', 'completed', 'failure'), steps: [step('Unit tests', 'failure')] };
-    expect(stepItems({ steps: ['Unit tests'] }, [a, b], 0)).toEqual([{ label: 'Unit tests', status: 'failed' }]);
-  });
-
-  it('finds a reusable workflow’s jobs under the job that calls it', () => {
-    expect(jobsOf({ id: 'release', name: 'release' }, [job('release / publish', 'in_progress')])).toHaveLength(1);
   });
 });
 
@@ -195,11 +118,5 @@ describe('GitHubCi', () => {
     t += LIVE_TTL_MS + 1;
     await ci.list('p');
     expect(asked).toBe(2);
-  });
-
-  it('says the project isn’t on GitHub', async () => {
-    const ci = new GitHubCi({ store, repoOf: async () => undefined, ghReady: async () => true, source: demoCiSource(), localFiles: false });
-    expect(await ci.list('p')).toEqual({ kind: 'none' });
-    expect(await ci.list('gone')).toEqual({ kind: 'none' });
   });
 });

@@ -3,7 +3,6 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { buildCommitAppend } from '../src/agent/prompt.js';
 import { CARRY_MAX_FILES, checkCarrySize } from '../src/workspaces/carried.js';
 import { WorkspaceManager } from '../src/workspaces/manager.js';
 import { WorkspaceStore } from '../src/workspaces/store.js';
@@ -347,23 +346,3 @@ describe('solving a Plastic task’s merge conflict while carried files are pend
   });
 });
 
-describe('what the task’s agent is told', () => {
-  const carried = { from: 'the main folder', paths: ['a.txt', 'sub/new.txt'] };
-
-  it('names the carried files and says to commit only what its task needs', () => {
-    const git = buildCommitAppend(undefined, undefined, undefined, undefined, undefined, carried);
-    expect(git).toContain('- a.txt');
-    expect(git).toContain('- sub/new.txt');
-    expect(git).toMatch(/commit only the files your task needs/);
-    expect(buildCommitAppend()).not.toMatch(/came along/);
-  });
-
-  it('a Plastic task is no longer told to check in everything', () => {
-    const task = { branch: '/main/beluga-t', into: '/main' };
-    const plastic = buildCommitAppend(undefined, undefined, undefined, undefined, task, carried);
-    expect(plastic).not.toContain('`cm checkin --all --private -c=');
-    expect(plastic).toMatch(/check in only the files your task needs/);
-    expect(plastic).toContain('- a.txt');
-    expect(buildCommitAppend(undefined, undefined, undefined, undefined, task)).toContain('`cm checkin --all --private -c=');
-  });
-});

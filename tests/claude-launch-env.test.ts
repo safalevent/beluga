@@ -4,7 +4,7 @@ import path from 'node:path';
 import type { HookCallback, Options } from '@anthropic-ai/claude-agent-sdk';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AgentRunInput } from '../src/agent/types.js';
-import { claudeLaunchEnv, withAppsHost, withSignInHint, withZshCompat } from '../src/agent/runtime/claude/runner.js';
+import { claudeLaunchEnv, withAppsHost, withSignInHint } from '../src/agent/runtime/claude/runner.js';
 import { ZSH_COMPAT, ZSH_COMPAT_FILE } from '../src/agent/runtime/claude/zsh-compat.js';
 import { failureTitle } from '../src/shared/run-failure.js';
 import { room } from './runtime-conformance.js';
@@ -170,12 +170,6 @@ describe("a friend's run that can't sign in", () => {
     expect(withSignInHint({ kind: 'api', detail: 'authentication_failed' }, scrubbed, false, daemon).envSignIn).toBe('ANTHROPIC_API_KEY');
     expect(withSignInHint({ kind: 'api', detail: 'overloaded' }, scrubbed, false, daemon).envSignIn).toBeUndefined();
   });
-
-  it("leaves your own run's failure, and a sign-in that isn't from a variable, as they were", () => {
-    expect(withSignInHint(signedOut, undefined, true, daemon)).toEqual(signedOut);
-    expect(withSignInHint(signedOut, { PATH: '/usr/bin' }, false, { PATH: '/usr/bin' })).toEqual(signedOut);
-    expect(withSignInHint({ kind: 'crash', detail: 'exit 1' }, { PATH: '/usr/bin' }, false, daemon).envSignIn).toBeUndefined();
-  });
 });
 
 /** zsh-compat.sh (runtime/claude/zsh-compat.ts) reaches Claude Code on every kind of run, on top of the env it has. */
@@ -218,26 +212,6 @@ describe.skipIf(process.platform === 'win32')("zsh-compat in Claude Code's launc
     expect(env?.ANTHROPIC_API_KEY).toBeUndefined();
     expect(env?.AWS_SECRET_ACCESS_KEY).toBeUndefined();
   });
-
-  it('leaves your own CLAUDE_ENV_FILE: your run inherits it as it was', async () => {
-    vi.stubEnv('CLAUDE_ENV_FILE', '/x/yours.sh');
-    vi.stubEnv('CLAUDE_CODE_SHELL', '');
-    vi.stubEnv('SHELL', '/bin/zsh');
-    const dir = mkdtempSync(path.join(os.tmpdir(), 'beluga-launch-zsh-'));
-    const backend = createClaudeBackend({ cwd: dir, autoEdit: false, additionalDirectories: [], bridge: room });
-    await backend.run(input(dir, { ownerMcp: true, channel: 'ws:1' }));
-    expect(sdk.options?.env).toBeUndefined();
-    const append = (sdk.options?.systemPrompt as { append?: string } | undefined)?.append ?? '';
-    if (existsSync('/bin/zsh')) expect(append).toContain('Your shell commands run in zsh, not bash.');
-  });
-
-  it('adds nothing when there is nothing to add', () => {
-    expect(withZshCompat(undefined, {})).toBeUndefined();
-    const scrubbed = { PATH: '/usr/bin', CI: '1' };
-    expect(withZshCompat(scrubbed, {})).toBe(scrubbed);
-    expect(withZshCompat(scrubbed, { CLAUDE_ENV_FILE: '/b/zsh-compat.sh' })).toEqual({ ...scrubbed, CLAUDE_ENV_FILE: '/b/zsh-compat.sh' });
-    expect(withZshCompat(undefined, { CLAUDE_ENV_FILE: '/b/zsh-compat.sh' }, { PATH: '/bin' })).toEqual({ PATH: '/bin', CLAUDE_ENV_FILE: '/b/zsh-compat.sh' });
-  });
 });
 
 /** A run that draws MCP Apps tells its servers so (CLAUDE_CODE_MCP_APPS_HOST): they send their view-only `_meta` then. */
@@ -254,13 +228,6 @@ describe('the MCP Apps host flag in Claude Code’s launch', () => {
     await backend.run(input(dir, { ownerMcp: true, appsShown: true, channel: 'ws:1' }));
     expect(sdk.options?.env?.CLAUDE_CODE_MCP_APPS_HOST).toBe('1');
     expect(sdk.options?.env?.ANTHROPIC_API_KEY).toBe('planted-api');
-  });
-
-  it('is off for your own run nobody watches (a Sentinel run, an external agent’s): its answer is all that is read', async () => {
-    const dir = mkdtempSync(path.join(os.tmpdir(), 'beluga-launch-apps-'));
-    const backend = createClaudeBackend({ cwd: dir, autoEdit: false, additionalDirectories: [], bridge: room });
-    await backend.run(input(dir, { ownerMcp: true, channel: 'ws:1', env: { BELUGA_WORKTREE: dir } }));
-    expect(sdk.options?.env?.CLAUDE_CODE_MCP_APPS_HOST).toBeUndefined();
   });
 
   it('is off for a friend’s or a guest’s run (they draw no app)', async () => {

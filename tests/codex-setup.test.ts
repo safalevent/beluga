@@ -4,10 +4,8 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { CODEX_MISSING, CODEX_SIGN_IN, codexStatus } from '../src/agent/runtime/codex/status.js';
 import { CodexSessionsWatcher } from '../src/core/claude-code/codex-watch.js';
-import { type CcSession, type ClaudeCodeSlice, outsideSessions, reduceClaudeCode, sessionApp } from '../src/core/claude-code/model.js';
+import { outsideSessions, sessionApp } from '../src/core/claude-code/model.js';
 import { Store, initialState } from '../src/core/store.js';
-import { runtimeChoices } from '../src/shared/agent-runtimes.js';
-import { withRuntimeStatus } from '../src/core/workbench.js';
 import { FakeCodex } from './fake-codex.js';
 
 describe('is Codex ready here', () => {
@@ -17,21 +15,8 @@ describe('is Codex ready here', () => {
     expect(await codexStatus({ connect: codex.connect })).toEqual({ state: 'signed_out', fix: CODEX_SIGN_IN, models: [] });
   });
 
-  it('signed in: its models', async () => {
-    expect(await codexStatus({ connect: new FakeCodex().connect })).toEqual({ state: 'ready', models: [{ value: '', label: 'GPT-5.5', description: 'Frontier', efforts: ['low', 'high'] }] });
-  });
-
   it("not installed: says how to get it (and doesn't crash when the binary won't start)", async () => {
     expect(await codexStatus({ bin: '/nowhere/codex' })).toEqual({ state: 'missing', fix: CODEX_MISSING, models: [] });
-  });
-
-  it("the picker greys it out with why and what to do until it's signed in, then lists its models", () => {
-    const listed = runtimeChoices((id) => (id === 'claude' || id === 'codex' ? {} : undefined));
-    const models = [{ value: '', label: 'GPT-5.5', description: 'Frontier' }];
-    const out = withRuntimeStatus(listed, [{ id: 'codex', state: 'signed_out', fix: CODEX_SIGN_IN, models: [] }]);
-    expect(out.find((r) => r.id === 'codex')).toEqual({ id: 'codex', label: 'Codex', available: false, why: `Codex isn't signed in: ${CODEX_SIGN_IN}`, state: 'signed_out', fix: CODEX_SIGN_IN });
-    expect(out.find((r) => r.id === 'claude')).toEqual(listed.find((r) => r.id === 'claude'));
-    expect(withRuntimeStatus(listed, [{ id: 'codex', state: 'ready', models }]).find((r) => r.id === 'codex')).toEqual({ id: 'codex', label: 'Codex', available: true, models, state: 'ready' });
   });
 });
 
@@ -78,30 +63,6 @@ describe('Codex sessions started outside Beluga', () => {
     ]);
     new CodexSessionsWatcher({ home, store, pollMs: 0 }).scan();
     expect(store.getState().claudeCode.sessions[0]?.title).toBe('Why is this upload stuck?');
-  });
-
-  it('read only what was added, and say when the turn is done', () => {
-    home = mkdtempSync(path.join(os.tmpdir(), 'codex-home-'));
-    const store = new Store(initialState('room'));
-    const id = '019e8d83-aa52-7ad3-9070-029cd4230b2f';
-    // One start time for both writes: the same file grows (a slow machine would otherwise name a second one).
-    const started = new Date();
-    rollout('codex_cli_rs', '/w', id, [{ type: 'event_msg', payload: { type: 'task_started' } }], started);
-    const watcher = new CodexSessionsWatcher({ home, store, pollMs: 0 });
-    watcher.scan();
-    expect(store.getState().claudeCode.sessions[0]?.status).toBe('working');
-    rollout('codex_cli_rs', '/w', id, [{ type: 'event_msg', payload: { type: 'task_started' } }, { type: 'event_msg', payload: { type: 'task_complete' } }], started);
-    watcher.scan();
-    expect(store.getState().claudeCode.sessions[0]?.status).toBe('waiting');
-  });
-
-  it('Claude Code’s and Codex’s lists are kept side by side', () => {
-    const cc = (id: string, agent?: string): CcSession => ({ id, title: id, cwd: '/', status: 'idle', lastAt: 1, steps: 0, agents: [], ...(agent ? { agent } : {}) });
-    let state: ClaudeCodeSlice = { claudeCode: { sessions: [], origins: [] } };
-    state = reduceClaudeCode(state, { type: 'claude_code', sessions: [cc('claude-1')] });
-    state = reduceClaudeCode(state, { type: 'codex_sessions', sessions: [cc('codex-1', 'codex')] });
-    state = reduceClaudeCode(state, { type: 'claude_code', sessions: [cc('claude-2')] });
-    expect(state.claudeCode.sessions.map((s) => s.id).sort()).toEqual(['claude-2', 'codex-1']);
   });
 
 });

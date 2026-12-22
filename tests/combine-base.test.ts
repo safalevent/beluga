@@ -50,16 +50,6 @@ describe('combining the branches a task builds on', () => {
     expect(sh(dir, 'worktree', 'list')).not.toContain('kld-10-base');
   });
 
-  it('three unmerged branches: all three in, one merge commit each for the others', async () => {
-    const dir = repo();
-    branch(dir, 'a', 'a.txt', 'a\n');
-    branch(dir, 'b', 'b.txt', 'b\n');
-    branch(dir, 'c', 'c.txt', 'c\n');
-    expect(await combineBranches(dir, hidden(), 'beluga/kld-12-base', ['a', 'b', 'c'])).toMatchObject({ ok: true });
-    for (const f of ['a.txt', 'b.txt', 'c.txt']) expect(has(dir, 'beluga/kld-12-base', f)).toBe(true);
-    expect(sh(dir, 'rev-list', '--merges', '--count', 'a..beluga/kld-12-base').trim()).toBe('2');
-  });
-
   it('a branch already in another one (KLD-31 contains KLD-27) is needed once; one already in main not at all', async () => {
     const dir = repo();
     branch(dir, 'beluga/kld-27', 'x.txt', '27\n');

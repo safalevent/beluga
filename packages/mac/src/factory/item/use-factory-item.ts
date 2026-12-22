@@ -9,7 +9,8 @@ import { meOn } from '@beluga/shared/factory.js';
 import { asPicked } from './runs-with-model.js';
 import { localModelIn, readPick, runsWithFor, subscribePick } from './runs-with-pick.js';
 import { runsWithNow } from './take-over.js';
-import { type OwnerAction, ownerActionWhy } from './owner-actions.js';
+import type { Method } from '@beluga/ipc/api.js';
+import { type OwnerAction, ownerActionWhy, ownerReadWhy } from './owner-actions.js';
 
 /**
  * The factory item on this page (BLG-1529): a chat, worktree, plan or sentinel on a factory you're in,
@@ -69,6 +70,20 @@ export function useOwnerWhy(action: OwnerAction): { readonly onFactory: boolean;
   if (!here) return { onFactory: false };
   const why = ownerActionWhy({ factory: here.factory, item: here.item, you: here.you }, action);
   return why ? { onFactory: true, why } : { onFactory: true };
+}
+
+/**
+ * Why this screen may not ask `method` of a chat or worktree (its id, or its channel) by itself: it's
+ * another member's on a factory. Undefined: ask (yours, or not on a factory).
+ */
+export function useOwnerReadWhy(method: Method, of: string | undefined): string | undefined {
+  const machine = useMachine();
+  const factories = useFactories();
+  if (!machine || !of) return undefined;
+  const id = of.replace(/^ws:/, '');
+  const factory = factories.find((f) => f.id.startsWith(machine));
+  const item = factory?.items.find((it) => it.item.id === id);
+  return factory && item ? ownerReadWhy({ factory, item, you: meOn(factory) }, method) : undefined;
 }
 
 /** What the chat or worktree on this page runs with, as the factory says (BLG-1729). Undefined: not one, or an older factory that doesn't say. */

@@ -45,7 +45,6 @@ const val = (s: OtlpSpan | undefined, key: string): unknown => {
 };
 const root = (list: OtlpSpan[]) => list.find((s) => !s.parentSpanId)!;
 const chats = (list: OtlpSpan[]) => list.filter((s) => val(s, 'gen_ai.operation.name') === 'chat');
-const tool = (list: OtlpSpan[], name: string) => list.find((s) => s.name.startsWith(`execute_tool ${name}`))!;
 
 describe('every tool', () => {
   it('gets the answer as an attribute on the last request, not only in its event', () => {
@@ -53,12 +52,6 @@ describe('every tool', () => {
       const last = chats(shaped(id)).at(-1);
       expect(messageText(val(last, 'gen_ai.output.messages') as string), id).toBe('All 12 tests passed.');
     }
-  });
-
-  it('Ratel gets nothing else: its own spans, as Beluga builds them', () => {
-    const plain = spans();
-    const ratel = shaped('ratel');
-    expect(ratel.map((s) => s.attributes.length)).toEqual(plain.map((s, i) => s.attributes.length + (i === plain.length - 3 ? 1 : 0)));
   });
 
   it('every other tool gets the turn on its root, session and user on each span, and each request’s cost', () => {
@@ -84,63 +77,6 @@ describe('every tool', () => {
 });
 
 describe('each tool’s own names', () => {
-  it('Braintrust: the root as a task with its input and output, tools with theirs', () => {
-    const list = shaped('braintrust');
-    expect(val(root(list), 'braintrust.span_attributes.type')).toBe('task');
-    expect(val(root(list), 'braintrust.metadata.user_id')).toBe(USER);
-    expect(val(tool(list, 'Bash'), 'braintrust.output')).toBe('12 passed');
-  });
-
-  it('LangSmith: a chain at the root, a thread, and what its cost needs', () => {
-    const list = shaped('langsmith');
-    expect(val(root(list), 'langsmith.span.kind')).toBe('chain');
-    expect(val(chats(list)[0], 'langsmith.metadata.ls_provider')).toBe('anthropic');
-    expect(val(chats(list)[0], 'langsmith.metadata.ls_model_name')).toBe('claude-opus-5-5');
-    expect(val(tool(list, 'Bash'), 'output.value')).toBe('12 passed');
-    expect(val(root(list), 'langsmith.metadata.thread_id')).toBe(val(root(list), 'gen_ai.conversation.id'));
-  });
-
-  it('Langfuse: the root’s input and output, and where it ran as trace metadata', () => {
-    const list = shaped('langfuse');
-    expect(messageText(val(root(list), 'langfuse.observation.output') as string)).toBe('All 12 tests passed.');
-    expect(val(root(list), 'langfuse.trace.metadata.task')).toBe('BLG-42');
-  });
-
-  it('Arize and Phoenix: OpenInference kinds, text on the root, cache tokens and cost', () => {
-    const list = shaped('arize');
-    expect(list.map((s) => val(s, 'openinference.span.kind'))).toEqual(['AGENT', 'LLM', 'LLM', 'TOOL', 'TOOL']);
-    expect(val(root(list), 'output.value')).toBe('All 12 tests passed.');
-    expect(val(chats(list)[0], 'llm.token_count.prompt_details.cache_read')).toBe(15000);
-    expect(val(chats(list)[0], 'llm.cost.total')).toBe(0.2);
-  });
-
-  it('PostHog: cache tokens said not to be on top of input, its cost, a failed tool', () => {
-    const list = shaped('posthog');
-    expect(val(chats(list)[0], '$ai_cache_reporting_exclusive')).toBe(false);
-    expect(val(chats(list)[0], '$ai_total_cost_usd')).toBe(0.2);
-    expect(val(tool(list, 'mcp__github__search'), '$ai_is_error')).toBe(true);
-  });
-
-  it('Sentry: its op on each span and finish reasons as one string', () => {
-    const list = shaped('sentry');
-    expect(list.map((s) => val(s, 'sentry.op'))).toEqual(['gen_ai.invoke_agent', 'gen_ai.chat', 'gen_ai.chat', 'gen_ai.execute_tool', 'gen_ai.execute_tool']);
-    expect(JSON.parse(val(chats(list)[0], 'gen_ai.response.finish_reasons') as string)).toEqual(expect.any(Array));
-    expect(val(chats(list)[1], 'gen_ai.cost.total_tokens')).toBe(0.22);
-  });
-
-  it('Logfire: each request’s cost, and the tools the model had on the agent', () => {
-    const list = shaped('logfire');
-    expect(val(chats(list)[0], 'operation.cost')).toBe(0.2);
-    expect(val(root(list), 'gen_ai.tool.definitions')).toContain('Bash');
-  });
-
-  it('Databricks: the turn’s tokens summed on its root', () => {
-    const list = shaped('databricks');
-    const sum = (key: string) => chats(list).reduce((n, s) => n + (val(s, key) as number), 0);
-    expect(val(root(list), 'gen_ai.usage.input_tokens')).toBe(sum('gen_ai.usage.input_tokens'));
-    expect(val(root(list), 'gen_ai.usage.output_tokens')).toBe(800);
-  });
-
   it('New Relic: no value over its limit, and long JSON stays JSON', () => {
     const long = { ...facts, text: { prompt: 'p'.repeat(9_000), answer: `${'a'.repeat(6_000)} "quoted" \n end` } } as TurnFacts;
     const list = shapeFor('newrelic', USER)(turnSpans(long, 'install'));

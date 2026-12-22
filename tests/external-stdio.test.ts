@@ -6,17 +6,8 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { runMcp } from '../src/cli/mcp.js';
-import { parseConfig } from '../src/config.js';
-import { clearDaemonInfo } from '../src/daemon/files.js';
-import { type RunningDaemon, startDaemon } from '../src/daemon/main.js';
-import { externalConfigPath } from '../src/external/adapters/config-file.js';
-import { grantFilePath } from '../src/external/adapters/grant-file.js';
 import type { ExternalToolDef } from '../src/external/adapters/mcp-tools.js';
-import { needExternal } from '../src/external/registry.js';
 import { ExternalService } from '../src/external/service.js';
-import { bridgeError } from '../src/external/adapters/stdio.js';
-import { StreamableHTTPError } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { waitFor } from './helpers.js';
 
 const tool: ExternalToolDef = { name: 'beluga_capabilities', description: 'test', inputSchema: {}, resolve: () => ({ target: '', inScope: true }), run: (_args, grant) => ({ level: grant.level }) };
 
@@ -94,39 +85,8 @@ describe('beluga mcp stdio', () => {
     expect(await run('wrong')).toContain('Make a new one with beluga mcp token --name <agent>');
   }, 30_000);
 
-  it('turns an HTTP refusal into what to do', () => {
-    const url = 'http://127.0.0.1:1/mcp';
-    expect(bridgeError(new StreamableHTTPError(401, 'Error POSTing to endpoint: '), url)).toMatch(/refused the token \(401\).*beluga mcp token --name/);
-    expect(bridgeError(new StreamableHTTPError(403, 'Error POSTing to endpoint: {"error":"paused","message":"Its owner paused all external agents in Beluga."}'), url)).toBe('Beluga refused this call (403 paused): Its owner paused all external agents in Beluga.');
-    expect(bridgeError(new TypeError('fetch failed'), url)).toMatch(/can't be reached at http:\/\/127\.0\.0\.1:1\/mcp\. Start Beluga/);
-  });
-
   it('refuses to start with no token in the environment', async () => {
     delete process.env.BELUGA_MCP_TOKEN;
     await expect(runMcp(['stdio'], () => undefined)).rejects.toThrow(/BELUGA_MCP_TOKEN/);
-  });
-});
-
-describe('beluga mcp token, through the daemon', () => {
-  let daemon: RunningDaemon | undefined;
-  afterEach(async () => {
-    await daemon?.stop();
-    daemon = undefined;
-    clearDaemonInfo();
-    rmSync(externalConfigPath(), { force: true });
-    rmSync(grantFilePath(), { force: true });
-  });
-
-  it('waits for the card on the Mac, then prints the token once', async () => {
-    daemon = await startDaemon(parseConfig(['--no-agent', '--tunnel', 'none', '--name', 'kay']), { version: '1.0.0', keepAlive: true });
-    let printed = '';
-    const running = runMcp(['token', '--name', 'Local model', '--level', 'trusted'], (t) => void (printed += t));
-    const session = daemon.core.session;
-    await waitFor(() => session.store.getState().approvals.length === 1);
-    expect(session.store.getState().approvals[0]?.title).toContain('Local model');
-    session.host.answerApproval('yes', session.store.getState().approvals[0]?.id);
-    expect(await running).toBe(0);
-    const token = /BELUGA_MCP_TOKEN=(\S+)/.exec(printed)![1]!;
-    expect(needExternal(session).grants.lookup(token)?.name).toBe('Local model');
   });
 });

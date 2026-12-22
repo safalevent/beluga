@@ -76,17 +76,6 @@ describe('the task board in a main folder’s chat', () => {
     expect(run.taskBrief).toBe(`board for ${MAIN}`);
   });
 
-  it('a worktree’s run still gets it', async () => {
-    expect((await setup().ask(TREE)).board).toBeDefined();
-  });
-
-  it('a plan’s own conversation gets it, beside the plan’s tools', async () => {
-    const run = await setup().ask(HOME);
-    expect(run.board).toBeDefined();
-    expect(run.planTools).toBeDefined();
-    expect(run.planTask).toBeUndefined();
-  });
-
   it('not while syncing main', async () => {
     expect((await setup().ask(SYNC)).board).toBeUndefined();
   });

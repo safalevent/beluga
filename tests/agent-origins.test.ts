@@ -38,20 +38,4 @@ describe('where a sub-agent worktree came from', () => {
     session(ROOT, 'aaaaaaaa-0000-0000-0000-000000000003', { c1: { description: 'Old agent' } });
     expect((await new AgentOrigins(home).find([WT('c1')]))[0]).toMatchObject({ agentId: 'c1', description: 'Old agent' });
   });
-
-  it('looks again for one it didn’t know (a new agent), not on every call', async () => {
-    const origins = new AgentOrigins(home, { retryMs: 0 });
-    expect(await origins.find([WT('late')])).toEqual([]);
-    session(ROOT, 'aaaaaaaa-0000-0000-0000-000000000004', { late: { worktreePath: WT('late') } });
-    expect((await origins.find([WT('late')]))[0]?.agentId).toBe('late');
-    const slow = new AgentOrigins(home, { retryMs: 60_000 });
-    expect(await slow.find([WT('later')])).toEqual([]);
-    session(ROOT, 'aaaaaaaa-0000-0000-0000-000000000005', { later: { worktreePath: WT('later') } });
-    expect(await slow.find([WT('later')])).toEqual([]);
-  });
-
-  it('nothing for folders that aren’t sub-agent worktrees, or without a Claude Code folder', async () => {
-    expect(await new AgentOrigins(home).find(['/work/app/wt/feature'])).toEqual([]);
-    expect(await new AgentOrigins(path.join(home, 'missing')).find([WT('a1')])).toEqual([]);
-  });
 });

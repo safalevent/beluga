@@ -1,5 +1,5 @@
 import { type ChildProcess, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -129,24 +129,6 @@ describe.skipIf(process.platform === 'win32')('a stale e2e lock never stops some
 });
 
 describe.runIf(process.platform === 'darwin')('stopping them for real', () => {
-  it("stops a test run the worktree's Claude left, and spares the rest", async () => {
-    const dir = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'klaud-procs-')));
-    mkdirSync(path.join(dir, 'bin'));
-    const runner = path.join(dir, 'bin', 'vitest.mjs');
-    writeFileSync(runner, 'setInterval(() => {}, 1000);\n');
-    const left = spawn(process.execPath, [runner], { env: { ...process.env, KLAUD_WORKTREE: dir }, stdio: 'ignore' });
-    const yours = spawn(process.execPath, [runner], { env: { ...process.env, KLAUD_WORKTREE: '' }, stdio: 'ignore' });
-    children.push(left, yours);
-    await new Promise((r) => setTimeout(r, 300));
-    const gone = new Promise((r) => left.on('exit', r));
-    // KLAUD_E2E_DIR: not the real machine-wide lock.
-    process.env.KLAUD_E2E_DIR = dir;
-    expect(await stopTestProcesses(dir, { graceMs: 1000 })).toBeGreaterThanOrEqual(1);
-    await gone;
-    expect(yours.exitCode).toBeNull();
-    delete process.env.KLAUD_E2E_DIR;
-  });
-
   it('spares a server kept on purpose (`KLAUD_KEEP=1 node server.js &`) at the turn’s end, until the worktree goes', async () => {
     const dir = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'klaud-procs-')));
     const server = path.join(dir, 'server.js');

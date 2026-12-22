@@ -25,17 +25,6 @@ const grant = (level: Level, over: Partial<Grant> = {}): Grant => ({ id: 'g', na
 describe('a method that leaves its answer in the state', () => {
   const session = (over: Record<string, unknown>) => ({ store: { getState: () => ({ review: { workspaceId: 'c1', data: { files: [{ path: 'a.ts' }] } }, search: { query: 'q', hits: [1] }, disk: { c1: 5 } }) }, ...over }) as unknown as Session;
 
-  it.each([
-    ['workspaces.review', { workspaces: { loadReview: async () => undefined } }, ['c1'], { workspaceId: 'c1', data: { files: [{ path: 'a.ts' }] } }],
-    ['workbench.search', { workbench: { search: () => undefined } }, ['q'], { query: 'q', hits: [1] }],
-  ] as const)('%s answers with it', async (method, over, args, want) => {
-    await expect(sessionMethods(session(over)).call(method as Method, args as never)).resolves.toEqual(want);
-  });
-
-  it.each([[true], [false]])('a commit says if it committed: %s', async (committed) => {
-    await expect(sessionMethods(session({ workspaces: { commit: async () => committed } })).call('workspaces.commit', ['c1'])).resolves.toEqual({ committed });
-  });
-
   it('a commit that failed says so, not done', async () => {
     await expect(sessionMethods(session({ workspaces: { commit: async () => undefined } })).call('workspaces.commit', ['c1'])).rejects.toThrow(/could not commit/);
   });

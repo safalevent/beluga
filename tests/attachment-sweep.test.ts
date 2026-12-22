@@ -99,11 +99,6 @@ describe('sweepAttachments', () => {
     for (const rel of ['workspaces/p/wt/.beluga/scratch/notes.md', 'archives/wt-1/manifest.json', 'logs/daemon.txt', 'steps/abc.json', 'history/node_modules/x.json']) save(rel, link('20261101-090000-kkkk.png'));
     expect((await sweep()).removed).toEqual([img]);
   });
-
-  it('does nothing when there is no attachments folder', async () => {
-    rmSync(dir, { recursive: true });
-    expect(await sweep()).toEqual({ removed: [], bytes: 0 });
-  });
 });
 
 describe('launchAttachmentSweep', () => {

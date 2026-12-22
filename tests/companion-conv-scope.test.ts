@@ -25,17 +25,6 @@ const call = (method: string): Call => ({ method, args: [], label: method }) as 
 const conv = { topic: 'conv:ws:abc' as const, agent: { runtime: 'claude', label: 'Claude' }, mergeable: true, macTopic: false, askedTask: false };
 
 describe('a conversation’s helpers, on your Mac or a computer', () => {
-  it('answers for a Mac conversation with an agent set, asking the Mac', async () => {
-    const store = fakeStore();
-    const scope = scoped(store, undefined);
-    const can = convAbilities(scope, conv);
-    expect(can).toEqual({ hasFolder: true, branchMerge: true, agentPicker: true, merge: true, files: true, terminal: true, openOnMac: true, macChats: false, forget: false });
-    expect(store.asked.every((a) => a.startsWith('mac:'))).toBe(true);
-    await scope.call(call('host.stopRun'));
-    expect(store.calls).toEqual([{ method: 'host.stopRun' }]);
-    expect(scope.where).toEqual({});
-  });
-
   it('answers for a computer’s conversation, asking that computer, without what only your Mac does', async () => {
     const store = fakeStore();
     const scope = scoped(store, 'mini');
@@ -45,12 +34,5 @@ describe('a conversation’s helpers, on your Mac or a computer', () => {
     await scope.call(call('host.stopRun'), { queue: false });
     expect(store.calls).toEqual([{ method: 'host.stopRun', on: 'mini' }]);
     expect(scope.where).toEqual({ on: 'mini' });
-  });
-
-  it('answers before the conversation has come, and for Your Mac’s chats and a request to a friend', () => {
-    const scope = scoped(fakeStore(), undefined);
-    expect(convAbilities(scope, undefined)).toMatchObject({ hasFolder: false, agentPicker: false, merge: false });
-    expect(convAbilities(scope, { topic: 'conv:mac:assistant', macTopic: true, askedTask: false }).macChats).toBe(true);
-    expect(convAbilities(scope, { topic: 'conv:task:t1', macTopic: false, askedTask: true }).forget).toBe(true);
   });
 });

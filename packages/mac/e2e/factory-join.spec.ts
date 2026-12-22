@@ -11,6 +11,7 @@ test.use({ demoScene: 'factory' });
 test.describe.configure({ mode: 'serial' });
 
 const sidebar = (page: Page) => page.getByRole('navigation', { name: 'Sidebar' });
+const factoriesSection = (page: Page) => sidebar(page).getByRole('group', { name: 'Factories' });
 const shot = (name: string): string => `../../.beluga/scratch/factory-join/${name}.png`;
 
 async function computersSettings(page: Page): Promise<void> {
@@ -24,7 +25,10 @@ test('the invite card joins build-box, and Leave takes it away again', async ({ 
   await page.goto('/');
   await expect(sidebar(page)).toBeVisible();
 
-  // Before: Settings has no Factories group.
+  // Before: no Factories section in the sidebar, and no Factories group in Settings.
+  await expect(sidebar(page).getByRole('button', { name: /^bob, / })).toBeVisible({ timeout: 30_000 });
+  await expect(factoriesSection(page)).toHaveCount(0);
+  await page.screenshot({ path: shot('00-no-factory') });
   await computersSettings(page);
   await page.waitForTimeout(500);
   await expect(page.locator('[data-setting-group="factories"], [data-factory]')).toHaveCount(0);
@@ -49,6 +53,9 @@ test('the invite card joins build-box, and Leave takes it away again', async ({ 
   await page.screenshot({ path: shot('03-sign-in-there') });
   await sheet.getByRole('button', { name: 'Done' }).click();
   await expect(card).toContainText('You’re in build-box');
+  await expect(factoriesSection(page)).toBeVisible();
+  await factoriesSection(page).scrollIntoViewIfNeeded();
+  await page.screenshot({ path: shot('03b-in-a-factory') });
 
   // Settings › Your Computers lists it under Factories.
   await computersSettings(page);
@@ -63,8 +70,8 @@ test('the invite card joins build-box, and Leave takes it away again', async ({ 
   await page.getByRole('menuitem', { name: 'Leave build-box…' }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Leave' }).click();
   await expect(page.locator('[data-factory]')).toHaveCount(0);
-  // Settings' Factories group goes; the sidebar keeps its Factories section with a quiet Join row (BLG-1638).
-  await expect(page.locator('[data-factory-join]')).toHaveCount(1);
+  // Settings' Factories group goes, and the sidebar's Factories section with it.
+  await expect(factoriesSection(page)).toHaveCount(0);
   await page.screenshot({ path: shot('05-after-leave') });
 });
 
@@ -117,7 +124,9 @@ test('an admin updates the factory from its page with a build from this Mac', as
   await page.getByRole('menuitem', { name: 'Update Beluga on build-box…' }).click();
   const sheet = page.getByRole('dialog', { name: /Update Beluga on build-box/ });
   await expect(sheet.getByText('Beluga Pre built on this Mac, 4 min ago')).toBeVisible();
-  await expect(sheet.getByRole('radio').nth(1)).toBeChecked();
+  await expect(sheet.getByText('Beluga 3.16.0 is out.')).toBeVisible();
+  await expect(sheet.getByRole('radio').first()).toBeChecked();
+  await sheet.getByRole('radio').nth(1).check();
   await page.screenshot({ path: shot('09-update-pick') });
   await sheet.getByRole('button', { name: 'Update', exact: true }).click();
   await expect(sheet.locator('[data-update-state="sending"]')).toBeVisible();

@@ -44,6 +44,12 @@ export function howLong(from: number, now: number): string {
   return h < 48 ? `${h} h` : `${Math.round(h / 24)} d`;
 }
 
+/** "just now", "5 min ago". */
+export const longAgo = (from: number, now: number): string => {
+  const long = howLong(from, now);
+  return long === 'just now' ? long : `${long} ago`;
+};
+
 /** Queue limits as plain-word presets: how much runs at once in all, and per person. */
 export const LIMIT_PRESETS = [
   { id: 'gentle', label: 'Gentle', detail: 'A small computer, or one used for other things too.', running: 2, perMember: 1 },

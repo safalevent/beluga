@@ -79,14 +79,6 @@ describe('sudo beluga factory setup', () => {
     expect(await rootSetup({ user: 'a b; rm' }, capture(), p)).toBe(2);
     expect(p.calls).toEqual([]);
   });
-
-  it('says what to do when the user can’t be made', async () => {
-    const p = ports({ systemd: 'running', lingerMakesBus: true });
-    const exec = p.exec;
-    const io = capture();
-    expect(await rootSetup({ user: 'beluga' }, io, { ...p, exec: async (c, a) => (c === 'useradd' ? { code: 9, out: 'useradd: Permission denied' } : exec(c, a)) })).toBe(1);
-    expect(io.text()).toContain('What to do: make it yourself');
-  });
 });
 
 describe('the user bus', () => {

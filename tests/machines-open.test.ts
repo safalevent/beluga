@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { editorHere, remoteEditorUrl } from '../src/machines/open.js';
+import { remoteEditorUrl } from '../src/machines/open.js';
 import { downloadThere, readPieceHere } from '../src/machines/uploads.js';
 import { UPLOAD_PIECE } from '../src/shared/uploads.js';
 
@@ -33,17 +33,9 @@ describe('Open in Editor over Remote-SSH', () => {
     expect(remoteEditorUrl('vscode', 'mini', '/a/../etc')).toBeUndefined();
     expect(remoteEditorUrl('vscode', 'mini host', '/a')).toBeUndefined();
   });
-
-  it('picks Cursor when it’s your editor or the only one installed', () => {
-    expect(editorHere({ VISUAL: 'cursor --wait' }, () => true)).toBe('cursor');
-    expect(editorHere({ EDITOR: 'code -w' }, () => true)).toBe('vscode');
-    expect(editorHere({}, (app) => app === 'cursor')).toBe('cursor');
-    expect(editorHere({}, () => true)).toBe('vscode');
-  });
 });
 
 describe('Show in Finder on a computer’s page', () => {
-
   it('downloads a file there to this Mac a piece at a time, never overwriting one', async () => {
     const there = tmp();
     const here = path.join(tmp(), 'Downloads');

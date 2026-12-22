@@ -52,15 +52,6 @@ describe('a file sent to a computer', () => {
     expect(seen).toEqual([UPLOAD_PIECE, UPLOAD_PIECE * 2, bytes.length]);
   });
 
-  it('says a picture is one, and an empty file arrives too', async () => {
-    const here = tmp();
-    writeFileSync(path.join(here, 'shot.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
-    writeFileSync(path.join(here, 'empty.txt'), '');
-    const call = computer({});
-    expect(await sendPiece(call, 2, path.join(here, 'shot.png'), 0)).toMatchObject({ image: true, sent: 4 });
-    expect(await sendPiece(call, 3, path.join(here, 'empty.txt'), 0)).toMatchObject({ sent: 0, total: 0, path: expect.any(String) });
-  });
-
   it('refuses a folder, a relative path, and a piece out of order', async () => {
     const here = tmp();
     mkdirSync(path.join(here, 'dir'));

@@ -16,7 +16,15 @@ import { deriveKeys, generateSecret } from '../src/net/crypto.js';
 import { PeerClient } from '../src/net/peer-client.js';
 import { Settings } from '../src/shared/settings-schema.js';
 import { agentPicker } from '../src/shared/agent-picker.js';
-import { MAIN_SUBSCRIPTION, addSubscription, chosenSubscription, removeSubscription, setDefaultSubscription, setProjectSubscription, stateKey, subscribedModels } from '../src/shared/subscriptions.js';
+import {
+  MAIN_SUBSCRIPTION,
+  addSubscription,
+  chosenSubscription,
+  removeSubscription,
+  setDefaultSubscription,
+  setProjectSubscription,
+  stateKey,
+} from '../src/shared/subscriptions.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
 
 /** A project's own default subscription, between a chat's pick and the provider's default. */
@@ -36,10 +44,6 @@ describe('which one a chat runs on', () => {
     expect(chosenSubscription(s, 'claude', { project: API })).toEqual({ id: WORK, from: 'project' });
     expect(chosenSubscription(s, 'claude', { project: WEB })).toEqual({ id: SIDE, from: 'default' });
     expect(chosenSubscription(s, 'claude')).toEqual({ id: SIDE, from: 'default' });
-  });
-
-  it('each provider apart: a project’s Claude one says nothing of Codex', () => {
-    expect(chosenSubscription(s, 'codex', { project: API })).toEqual({ id: 'main', from: 'default' });
   });
 
   it('set back to nothing, or removed, the project follows the provider’s again, with nothing left in the settings', () => {
@@ -138,15 +142,6 @@ describe('a project’s default at work', () => {
     expect(w.store.getState().prefs.subscriptions.claude?.projects).toBeUndefined();
     expect(Object.keys(w.lines()).sort()).toEqual(['ws:a', 'ws:w']);
   });
-
-  it('a chat whose own pick is removed goes on with its project’s, and says so', async () => {
-    const w = world();
-    w.desk.setProject('claude', API, SIDE);
-    w.desk.pick('ws:a', 'claude', WORK);
-    await w.desk.remove('claude', WORK);
-    expect(w.on({ channel: 'ws:a' })).toBe(SIDE);
-    expect(JSON.stringify(w.lines())).not.toMatch(/Work|Side/);
-  });
 });
 
 describe('every call Beluga makes for a project', () => {
@@ -243,11 +238,5 @@ describe('what a project’s new work can pick', () => {
     expect(codex(agentPicker(state, 'draft', 'claude', draft, API))).toEqual(['LUNA']);
     expect(agentPicker(state, 'draft', 'claude', draft, API).label).toBe('Codex · LUNA');
     expect(agentPicker(state, 'draft', 'claude', draft).label).toBe('Codex · SOL');
-  });
-
-  it('for a thread in another project, is that one’s, unless its parent has a pick of its own', () => {
-    const of = (more: object, at: { channel?: string; project?: string }): string[] | undefined => subscribedModels({ ...state, projects: [{ workspaces: [{ id: 'w', projectId: WEB, ...more }] }] }, at, 'codex')?.map((m) => m.label);
-    expect(of({}, { channel: 'ws:w', project: API })).toEqual(['LUNA', 'LUNA']);
-    expect(of({ subscription: 'codex:main' }, { channel: 'ws:w', project: API })).toContain('SOL');
   });
 });

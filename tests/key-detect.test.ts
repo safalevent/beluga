@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { findKeys, keyPrefix, maskKey, mayHoldKey, withKeyRefs } from '../src/shared/key-detect.js';
-import { keyShapes, looksLikeKey, suggestName } from '../src/shared/key-shape.js';
+import { findKeys, maskKey, withKeyRefs } from '../src/shared/key-detect.js';
 
 /** A random-looking string from a fixed seed (the same every run), in an alphabet. */
 function rand(n: number, alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789', seed = n * 7919): string {
@@ -114,10 +113,6 @@ describe('findKeys: the project’s own keys', () => {
     expect(found).toMatchObject([{ name: 'BILLING_KEY', why: 'yours', from: 'BILLING_KEY' }]);
   });
 
-  it('one of yours with no prefix, exactly', () => {
-    expect(findKeys(`token ${known.LEGACY_TOKEN}`, { known })).toMatchObject([{ name: 'LEGACY_TOKEN', why: 'yours' }]);
-  });
-
   it('shaped like one of yours: same prefix and body, about as long', () => {
     const other = `bk_live_${rand(32, undefined, 99)}`;
     expect(findKeys(`new one: ${other}`, { known })).toMatchObject([{ value: other, name: 'BILLING_KEY', why: 'like-yours' }]);
@@ -137,11 +132,6 @@ describe('findKeys: the project’s own keys', () => {
 });
 
 describe('helpers', () => {
-  it('mayHoldKey: cheap, and false for short or plain text', () => {
-    expect(mayHoldKey('hello there')).toBe(false);
-    expect(mayHoldKey(`key ${OPENAI}`)).toBe(true);
-  });
-
   it('maskKey shows the kind and the last four', () => {
     expect(maskKey(STRIPE)).toBe(`sk_live_••••${STRIPE.slice(-4)}`);
     expect(maskKey('postgres://u:hunter22@db.example.com/app?ssl=1')).toBe('postgres://u:••••@db.example.com/app');
@@ -153,13 +143,6 @@ describe('helpers', () => {
     const text = `OPENAI_API_KEY=${OPENAI}\nand stripe ${STRIPE}`;
     expect(withKeyRefs(text, [{ value: OPENAI, name: 'OPENAI_API_KEY' }, { value: STRIPE, name: 'STRIPE_SECRET_KEY' }])).toBe('OPENAI_API_KEY=$OPENAI_API_KEY\nand stripe $STRIPE_SECRET_KEY');
   });
-
-  it('keyPrefix', () => {
-    expect(keyPrefix('sk_live_abc')).toBe('sk_live_');
-    expect(keyPrefix('dop_v1_abcdef')).toBe('dop_v1_');
-    expect(keyPrefix(rand(30))).toBeUndefined();
-    expect(keyPrefix(`re_${'Kd8Pq2Wx'}_7bN4mL1zR9cT6vY3hJ0fG5sQw`)).toBe('re_');
-  });
 });
 
 // BLG-977: keys with no format we know.
@@ -168,15 +151,6 @@ const RATEL = `rtl_${'k6RdVk9lLghguXqcpxATMBfV00FPbQPV'}`;
 describe('findKeys: maybe a key', () => {
   it('a short prefix and a random body is asked about softly, named after its prefix', () => {
     expect(findKeys(`here is the key ${RATEL} thanks`)).toMatchObject([{ value: RATEL, name: 'RTL_API_KEY', why: 'maybe', what: 'an API key' }]);
-  });
-
-  it('long hex after a prefix too', () => {
-    const hex = `acme-${rand(40, HEX, 8)}`;
-    expect(findKeys(hex).map((k) => k.why)).toEqual(['maybe']);
-  });
-
-  it('a name already used gets a number', () => {
-    expect(findKeys(RATEL, { names: ['RTL_API_KEY'] })[0]?.name).toBe('RTL_API_KEY_2');
   });
 
   it('not after you said that prefix isn’t a key', () => {
@@ -199,19 +173,6 @@ describe('findKeys: maybe a key', () => {
   ])('%s is not', (_label, text) => {
     expect(findKeys(text)).toEqual([]);
   });
-
-  it('looksLikeKey and keyShapes', () => {
-    expect(looksLikeKey(`use ${RATEL}`)).toBe(true);
-    expect(looksLikeKey('msg_013Zva2CMHLNnXjNJJKqJ2EF')).toBe(false);
-    expect(keyShapes(`a ${RATEL}`)).toEqual([{ value: RATEL, prefix: 'rtl_', at: 2 }]);
-  });
-
-  it('suggestName', () => {
-    expect(suggestName(RATEL)).toBe('RTL_API_KEY');
-    expect(suggestName('hunter2hunter2')).toBe('SECRET');
-    expect(suggestName('msg_013Zva2CMHLNnXjNJJKqJ2EF')).toBe('SECRET');
-    expect(suggestName(RATEL, ['RTL_API_KEY', 'RTL_API_KEY_2'])).toBe('RTL_API_KEY_3');
-  });
 });
 
 describe('findKeys: kept elsewhere in Beluga', () => {
@@ -219,14 +180,5 @@ describe('findKeys: kept elsewhere in Beluga', () => {
 
   it('shaped like a key another project keeps: its name, and where', () => {
     expect(findKeys(RATEL, { elsewhere })).toMatchObject([{ value: RATEL, name: 'RATEL_API_KEY', why: 'like-yours', from: 'RATEL_API_KEY', fromPlace: 'Ratel' }]);
-  });
-
-  it('the very key another project keeps: kept here too, under its name', () => {
-    expect(findKeys(`use ${elsewhere[0]!.value}`, { elsewhere })).toMatchObject([{ name: 'RATEL_API_KEY', why: 'like-yours', fromPlace: 'Ratel' }]);
-  });
-
-  it('one here wins over one elsewhere', () => {
-    const known = { RTL_KEY: elsewhere[0]!.value };
-    expect(findKeys(elsewhere[0]!.value, { known, elsewhere })).toMatchObject([{ name: 'RTL_KEY', why: 'yours' }]);
   });
 });

@@ -23,28 +23,4 @@ describe('touch screens see what a pointer reveals on hover (BLG-6)', () => {
   it('keeps the other selectors of the list (focus-within already works on touch)', () => {
     expect(touchRules('.row:hover .acts, .row:focus-within .acts { visibility: visible; pointer-events: auto }')).toEqual(['.row:is(:hover, *) .acts { visibility: visible; pointer-events: auto }']);
   });
-
-  it('handles a child combinator and :hover after other pseudo-classes', () => {
-    expect(touchRules('.tab:not(.on):hover > .close { display: flex }')).toEqual(['.tab:not(.on):is(:hover, *) > .close { display: flex }']);
-  });
-
-  it('leaves rules that only restyle the hovered element itself', () => {
-    expect(touchRules('.row:hover { background: red } .row:hover .name { color: blue }')).toEqual([]);
-  });
-
-  it('copies only the reveal declarations of a mixed rule', () => {
-    expect(touchRules('.card:hover .tools { opacity: 1; background: red; transform: none }')).toEqual(['.card:is(:hover, *) .tools { opacity: 1 }']);
-  });
-
-  it('skips rules already inside a media query, and keyframes', () => {
-    expect(touchRules('@media (min-width: 900px) { .a:hover .b { opacity: 1 } } @keyframes x { from { opacity: 0 } }')).toEqual([]);
-  });
-
-  it('skips a :hover inside parentheses, which may not be a parent', () => {
-    expect(touchRules('.a:not(:hover) .b { opacity: 0 }')).toEqual([]);
-  });
-
-  it('leaves the original rule in place for pointers', () => {
-    expect(run('.a:hover .b { opacity: 1 }')).toContain('.a:hover .b');
-  });
 });

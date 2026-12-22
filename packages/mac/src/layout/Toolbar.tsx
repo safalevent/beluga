@@ -346,7 +346,7 @@ export function Toolbar() {
             {/* Friends you shared it with over the network, each with how they're doing; nothing while it's only yours. */}
             <PeopleHere wsId={ws.id} />
             {plainBranch ? <BranchControl wsId={ws.id} branch={plainBranch} fold={fold} deployFailed={deployFailed} deployLive={deploy ? deployLive(deploy) : false} {...(ws.afterDeploy ? { afterDeploy: ws.afterDeploy.then } : {})} /> : null}
-            {/* A chat's worktrees: each its project's name and its branch control (pull request, merge, archive). */}
+            {/* A chat's worktrees: each its project's name (unless the title already says it) and its branch control (pull request, merge, archive). */}
             {worktrees.map((w) =>
               w.branch || w.name ? (
                 <span key={w.ws.id} className={s.worktreeOfChat} data-worktree={w.ws.id} title={`${w.project}: worktree ${w.ws.name} (${w.ws.branch ?? w.ws.base ?? ''})`}>
@@ -355,7 +355,7 @@ export function Toolbar() {
                     <button type="button" className={cx(s.worktreeProject, s.worktreePick)} aria-label={`Show the changes in ${w.name}`} onClick={() => showWorktree(client.store.getState(), w.ws.id, 'changes')}>
                       {w.name}
                     </button>
-                  ) : (
+                  ) : project?.root && w.ws.projectId === project.id ? null : (
                     <span className={s.worktreeProject}>{w.project}</span>
                   )}
                   {/* Several: the pill folds to its icon, so the chat's title keeps its room. */}

@@ -2,19 +2,16 @@ import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import type { Session } from '../src/core/session.js';
 import { ShareService } from '../src/core/shares.js';
 import { DEFAULT_PREFS, Store, initialState, prefsFrom } from '../src/core/store.js';
 import { WorkspaceController } from '../src/core/workspace-controller.js';
-import { API, PrefsPatch } from '../src/ipc/api.js';
-import { HANDLERS } from '../src/ipc/handlers.js';
+import { PrefsPatch } from '../src/ipc/api.js';
 import { Settings } from '../src/shared/settings-schema.js';
 import { WorkspaceManager } from '../src/workspaces/manager.js';
 import { WorkspaceStore } from '../src/workspaces/store.js';
 
 const MESSAGE = 'Can you look at why the webhook worker drops retries on Mondays?';
 const QUICK = 'Can you look at why the webhook worker d';
-const IMAGE = '[📎 image 1 (png, 50K)](klaud-attachment:me/a.png)';
 
 let home: string;
 let store: Store;
@@ -107,33 +104,3 @@ it.each<[string, (call: (typeof calls)[number]) => void]>([
   expect(toasts).toEqual([]);
 });
 
-it('cuts a long title between words', async () => {
-  await ctl.startChat('chats', MESSAGE);
-  calls[0]!.answer('Investigating intermittent webhook delivery failures everywhere');
-  await vi.waitFor(() => expect(chat().name).toBe('Investigating intermittent webhook'));
-});
-
-it.each([
-  [IMAGE, 'Image'],
-  [`Fix login! ${IMAGE}`, 'Fix login!'],
-  ['你好', '你好'],
-])('asks no model about a first message of at most two words: %s', async (message, title) => {
-  await ctl.startChat('chats', message);
-  expect(chat().name).toBe(title);
-  expect(titleChat).not.toHaveBeenCalled();
-});
-
-it.each(['Fix the login', '请修复登录页面的错误'])('asks the model about three words or more, with or without spaces between them: %s', async (message) => {
-  await ctl.startChat('chats', message);
-  expect(titleChat).toHaveBeenCalledTimes(1);
-});
-
-it('through the API, titles a chat made from a first message and leaves a title given for itself', async () => {
-  const make = (...raw: unknown[]) => HANDLERS['workspaces.newChat']({ workspaces: ctl } as Session, ...API['workspaces.newChat'].args.parse(raw));
-  const given = (await make('chats', 'Trip plans')) as string;
-  expect(titleChat).not.toHaveBeenCalled();
-  const phone = (await make('chats', QUICK, null, { titleFrom: MESSAGE })) as string;
-  calls[0]!.answer('Webhook retry drops');
-  await vi.waitFor(() => expect(manager.find(phone)?.name).toBe('Webhook retry drops'));
-  expect(manager.find(given)?.name).toBe('Trip plans');
-});

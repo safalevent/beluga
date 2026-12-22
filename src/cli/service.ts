@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { belugaEnv } from '../core/beluga-env.js';
@@ -114,6 +114,21 @@ export function systemdUnit(e: ServiceEnv): string {
     'WantedBy=default.target',
     '',
   ].join('\n');
+}
+
+/**
+ * A unit from before KillMode was in it (BLG-1651) gets it, the rest as it is: without it, stopping
+ * Beluga for an update ends the update too, and Beluga stays off. Whether it changed anything.
+ */
+export async function keepUpdatesAlive(e: ServiceEnv): Promise<boolean> {
+  if (e.platform !== 'linux' || !serviceInstalled(e)) return false;
+  const file = unitPath(e);
+  const was = readFileSync(file, 'utf8');
+  if (/^\s*KillMode\s*=/m.test(was) || !/^\[Service\]$/m.test(was)) return false;
+  writeFileSync(`${file}.tmp`, was.replace(/^\[Service\]$/m, '[Service]\nKillMode=process'));
+  renameSync(`${file}.tmp`, file);
+  await e.exec('systemctl', ['--user', 'daemon-reload']);
+  return true;
 }
 
 /** The system unit: the same as the user unit, run by the system's systemd as `user` (root's fallback, BLG-1650). */

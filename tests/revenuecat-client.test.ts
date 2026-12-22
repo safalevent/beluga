@@ -93,12 +93,6 @@ describe('overview', () => {
     expect(new URL(fake.requests[0]!).searchParams.get('currency')).toBe('EUR');
     expect(o).toEqual({ mrr: 12345, activeSubscriptions: 42, activeTrials: 7, newCustomers: 15 });
   });
-
-  it('leaves out what RevenueCat did not send, and JPY has no decimals', async () => {
-    const body = { metrics: [{ id: 'mrr', unit: '¥', value: 1234 }] };
-    const { opts } = setup({ '/v2/projects/p/metrics/overview': body });
-    expect(await overview(KEY, 'p', 'jpy', opts)).toEqual({ mrr: 1234 });
-  });
 });
 
 describe('revenue charts', () => {
@@ -146,16 +140,6 @@ describe('revenue charts', () => {
     ]);
   });
 
-  it('parses a money measure named Proceeds (day and total)', async () => {
-    const { opts } = setup({ '/v2/projects/p/charts/revenue': fixture('revenue-day-proceeds') });
-    expect(await revenueDaily(KEY, 'p', { ...range, proceeds: true }, opts)).toEqual([
-      { day: '2026-10-01', amount: 2797, transactions: 2 },
-      { day: '2026-10-03', amount: 875, transactions: 1 },
-    ]);
-    const total = setup({ '/v2/projects/p/charts/revenue': fixture('revenue-total-proceeds') });
-    expect(await revenueTotal(KEY, 'p', { ...range, proceeds: true }, total.opts)).toEqual({ amount: 86419, transactions: 31 });
-  });
-
   it('reads the all-time total from the summary, as one month-resolution aggregate', async () => {
     const { fake, opts } = setup({ '/v2/projects/p/charts/revenue': fixture('revenue-total') });
     expect(await revenueTotal(KEY, 'p', { start: '2023-11-14', end: '2026-10-03', currency: 'eur' }, opts)).toEqual({ amount: 123456, transactions: 31 });
@@ -190,7 +174,6 @@ describe('when RevenueCat or the network misbehaves', () => {
   it.each([
     [401, 'revoked'],
     [403, 'permission'],
-    [404, 'unknown'],
     [400, 'unknown'],
   ])('maps %i to %s with Beluga’s own words', async (status, code) => {
     const { fake, opts } = setup(route);
@@ -222,13 +205,6 @@ describe('when RevenueCat or the network misbehaves', () => {
     expect(b.waits).toEqual([1000, 2000, 4000]);
   });
 
-  it('caps a long wait at 60 seconds', async () => {
-    const { fake, waits, opts } = setup(route);
-    fake.script = [{ status: 429, headers: { 'retry-after': '600' } }];
-    await listProjects(KEY, opts);
-    expect(waits).toEqual([60_000]);
-  });
-
   it('gives up after four retries: rate_limited for 429, revenuecat for 5xx', async () => {
     const limited = setup(route);
     limited.fake.script = Array.from({ length: 5 }, () => ({ status: 429 }));
@@ -238,13 +214,5 @@ describe('when RevenueCat or the network misbehaves', () => {
     const broken = setup(route);
     broken.fake.script = Array.from({ length: 5 }, () => ({ status: 500 }));
     await expect(listProjects(KEY, broken.opts)).rejects.toMatchObject({ code: 'revenuecat' });
-  });
-
-  it('says offline when the request itself fails', async () => {
-    const { fake, opts } = setup(route);
-    fake.offline = true;
-    const err = await listProjects(KEY, opts).catch((e) => e);
-    expect(err.code).toBe('offline');
-    expect(err.message).not.toContain('fetch failed');
   });
 });

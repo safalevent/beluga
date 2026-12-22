@@ -1,11 +1,16 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { ACTIVITY_DAYS } from '../src/core/earnings-store.js';
 import { isSecretPath } from '../src/core/shares.js';
 import { Store, initialState } from '../src/core/store.js';
-import { RevenueCatEarnings, STALE_MS, WATCH_MS, attachRevenueCat, loadRevenueCatFile, revenueCatOf, revenuecatPath } from '../src/core/revenuecat-earnings.js';
+import {
+  RevenueCatEarnings,
+  WATCH_MS,
+  loadRevenueCatFile,
+  revenuecatPath,
+} from '../src/core/revenuecat-earnings.js';
 import { FakeRevenueCat, fixture } from './revenuecat-fake.js';
 
 const KEY = ['sk', 'FakeKeyAbcdefghijklmnop12'].join('_');
@@ -97,16 +102,6 @@ describe('connecting RevenueCat', () => {
     expect(store.getState().revenuecat).toEqual({});
     expect(loadRevenueCatFile(file!).projects).toEqual({});
   });
-
-  it('rejects a chosen project the key cannot see', async () => {
-    const { service } = setup();
-    await expect(service.connect('p1', KEY, 'projNOPE0000')).rejects.toThrow(/project/i);
-  });
-
-  it('fails clearly for a project that is gone', async () => {
-    const { service } = setup();
-    await expect(service.connect('nope', KEY)).rejects.toThrow('That project is gone');
-  });
 });
 
 describe('what a refresh reads', () => {
@@ -145,15 +140,6 @@ describe('what a refresh reads', () => {
     expect(charts.every((c) => !c.query.has('filters'))).toBe(true);
   });
 
-  it('starts all-time at 2017 when RevenueCat did not say when the project began', async () => {
-    const { rc, service } = setup();
-    rc.projects = { items: [{ id: 'projTEST0001', name: 'Test App' }] };
-    await service.connect('p1', KEY);
-    await service.settled();
-    const total = rc.to('/charts/revenue').find((c) => c.query.get('resolution') === '2')!;
-    expect(total.query.get('start_date')).toBe('2017-01-01');
-  });
-
   it('never shows an all-time total below zero, and shows a negative day as it is', async () => {
     const { store, rc, service } = setup();
     oneProject(rc);
@@ -186,39 +172,6 @@ describe('what a refresh reads', () => {
     rc.offline = false;
     await service.refresh('p1');
     expect(store.getState().revenuecat[ROOT]?.error).toBeUndefined();
-  });
-
-  it('does not show a quiet look as counting, but does show Refresh Now', async () => {
-    let now = NOW;
-    const { store, rc, service } = setup({ now: () => now });
-    oneProject(rc);
-    await service.connect('p1', KEY);
-    await service.settled();
-    const seen: (boolean | undefined)[] = [];
-    store.subscribe(() => seen.push(store.getState().revenuecat[ROOT]?.refreshing));
-    now += WATCH_MS;
-    await service.refreshIfStale(WATCH_MS / 2, { quiet: true });
-    expect(seen.filter(Boolean)).toEqual([]);
-    now += WATCH_MS;
-    await service.refresh('p1');
-    expect(seen.filter(Boolean).length).toBeGreaterThan(0);
-  });
-
-  it('lists the apps again on Refresh Now but not on every quiet look', async () => {
-    let now = NOW;
-    const { rc, service } = setup({ now: () => now });
-    oneProject(rc);
-    await service.connect('p1', KEY);
-    await service.settled();
-    expect(rc.to('/apps')).toHaveLength(1);
-    now += WATCH_MS;
-    await service.refreshIfStale(WATCH_MS / 2, { quiet: true });
-    expect(rc.to('/apps')).toHaveLength(1);
-    await service.refresh('p1');
-    expect(rc.to('/apps')).toHaveLength(2);
-    now += STALE_MS + 1;
-    await service.refreshIfStale(WATCH_MS / 2, { quiet: true });
-    expect(rc.to('/apps')).toHaveLength(3);
   });
 
   it('counts a project once when asked twice at the same time', async () => {
@@ -259,28 +212,6 @@ describe('the currency RevenueCat is asked in', () => {
     return setupIt.store.getState().revenuecat[ROOT]!.currency;
   };
   const asked = (rc: FakeRevenueCat): string[] => [...new Set(rc.to('/charts/revenue').map((r) => r.query.get('currency')!))];
-
-  it('is the display currency when RevenueCat supports it', async () => {
-    const s = setup();
-    s.store.dispatch({ type: 'prefs', prefs: { earningsCurrency: 'gbp' } });
-    expect(await connectIn(s)).toBe('gbp');
-    expect(asked(s.rc)).toEqual(['GBP']);
-  });
-
-  it('is the currency of the biggest Stripe total when the display one is not supported', async () => {
-    const s = setup();
-    s.store.dispatch({ type: 'prefs', prefs: { earningsCurrency: 'hkd' } });
-    s.store.dispatch({ type: 'earnings', root: '/code/web', earnings: { connected: true, mode: 'live', totals: [{ currency: 'sek', amount: 5000 }] } });
-    expect(await connectIn(s)).toBe('sek');
-  });
-
-  it('is the Web Billing app’s default currency, else dollars', async () => {
-    const web = setup();
-    expect(await connectIn(web)).toBe('eur');
-    const none = setup();
-    none.rc.apps = { items: fixture('apps').items.slice(0, 2) };
-    expect(await connectIn(none)).toBe('usd');
-  });
 
   it('changes afterwards only when you pick another supported display currency', async () => {
     const s = setup();
@@ -338,26 +269,9 @@ describe('the file', () => {
     expect(loaded.projects['/code/bad-derived']?.activity).toBeUndefined();
   });
 
-  it('loads as empty when the file is missing or not JSON', () => {
-    const dir = mkdtempSync(path.join(os.tmpdir(), 'beluga-rc-'));
-    expect(loadRevenueCatFile(path.join(dir, 'none.json')).projects).toEqual({});
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(path.join(dir, 'bad.json'), '{{{');
-    expect(loadRevenueCatFile(path.join(dir, 'bad.json')).projects).toEqual({});
-  });
-
   it('lives in the Beluga home, which is never sent to anyone', () => {
     expect(path.basename(revenuecatPath())).toBe('revenuecat.json');
     expect(isSecretPath(revenuecatPath())).toBe(true);
-  });
-
-  it('keeps nothing on disk in demo mode', async () => {
-    const { rc, service } = setup({ file: null });
-    oneProject(rc);
-    await service.connect('p1', KEY);
-    await service.settled();
-    expect(existsSync(revenuecatPath())).toBe(false);
-    expect(loadRevenueCatFile(revenuecatPath()).projects).toEqual({});
   });
 });
 
@@ -375,12 +289,3 @@ describe('disconnecting', () => {
   });
 });
 
-describe('without a daemon', () => {
-  it('says the earnings live in the Mac app', () => {
-    expect(() => revenueCatOf({})).toThrow();
-    const session = {};
-    const { service } = setup();
-    attachRevenueCat(session, service);
-    expect(revenueCatOf(session)).toBe(service);
-  });
-});

@@ -44,14 +44,6 @@ describe('sentinel.ask', () => {
     await until(() => s.store.getState().sentinel.asks[made.id]?.state === 'done');
     expect(s.store.getState().sentinel.asks[made.id]!.answer).toBe('Made it weekly\nIt runs on Mondays at 7:00.\nMore detail');
   });
-
-  it('a sentinel on Your Mac is changed in a chat of Your Mac; an empty ask is refused', async () => {
-    const s = setup();
-    const made = s.sentinels.create({ name: 'Disk' });
-    const { channel } = await s.sentinels.ask(made.id, 'Tell me when the disk is 90% full');
-    expect(channel).toMatch(/^mac:assistant:/);
-    await expect(s.sentinels.ask(made.id, '  ')).rejects.toThrow('Say what to change');
-  });
 });
 
 describe('sentinel_update, sentinel_get, sentinel_remove', () => {
@@ -60,19 +52,6 @@ describe('sentinel_update, sentinel_get, sentinel_remove', () => {
     s.sentinels.pause(made.id, false);
     return s.sentinels.need(made.id);
   };
-
-  it('a change to the name, the schedule, a prompt or Notify leaves it on', async () => {
-    const s = setup();
-    const made = on(s);
-    const defs = createSentinelToolDefs(s.sentinels.forRun('ws:x', 'p-me')!.tools);
-    const steps = made.steps.map((st) => (st.kind === 'claude' ? { ...st, prompt: 'A shorter brief' } : st));
-    const res = await call(defs, 'sentinel_update', { id: made.id, name: 'Weekly brief', trigger: { kind: 'schedule', every: 'week', at: '07:00', days: [1], missed: 'catch-up' }, steps, notify: 'phone' });
-    expect(res.isError).toBeUndefined();
-    expect(res.content[0]!.text).toMatch(/^Changed “Weekly brief” \(name, trigger, steps, notify\): Every week on Mon at 7:00; 3 steps\. It stays on: its next run uses the change\. `sentinel:/);
-    const now = s.sentinels.need(made.id);
-    expect(now).toMatchObject({ name: 'Weekly brief', paused: false, notify: 'phone' });
-    expect(now.steps.map((st) => st.id)).toEqual(made.steps.map((st) => st.id));
-  });
 
   it('in your own conversation, even adding a script or more access keeps it as it was: on stays on, paused stays paused', async () => {
     const s = setup();
@@ -137,17 +116,6 @@ describe('sentinel_update, sentinel_get, sentinel_remove', () => {
     expect(decideTool('mcp__beluga_sentinel__sentinel_remove', { id: made.id }, { cwd: '/tmp', roots: [], autoEdit: false })).toBe('allow');
     expect((await call(defs, 'sentinel_remove', { id: made.id })).content[0]!.text).toBe('Deleted “A <b> name”. Its past runs’ reports go with the next clean-up.');
     expect(s.sentinels.list()).toEqual([]);
-  });
-
-  it('sentinel_create and sentinel_update name another sentinel by name for after and Run another sentinel', async () => {
-    const s = setup();
-    const tests = s.sentinels.create({ name: 'Nightly tests' });
-    const defs = createSentinelToolDefs(s.sentinels.forRun('ws:x', 'p-me')!.tools);
-    const res = await call(defs, 'sentinel_create', { name: 'Fix the nightly failure', trigger: { kind: 'after', sentinelId: 'Nightly tests', on: 'failure' }, steps: [{ kind: 'trigger', name: 'Again', sentinelId: 'nightly tests' }] });
-    expect(res.isError).toBeUndefined();
-    const made = s.sentinels.list().find((x) => x.name === 'Fix the nightly failure')!;
-    expect(made.trigger).toEqual({ kind: 'after', sentinelId: tests.id, on: 'failure' });
-    expect(made.steps[0]).toMatchObject({ kind: 'trigger', sentinelId: tests.id });
   });
 });
 

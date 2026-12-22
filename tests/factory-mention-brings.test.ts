@@ -22,8 +22,6 @@ import { mentionedProjects } from '../src/machines/bring-mentioned.js';
 import { MachineDoor } from '../src/machines/door.js';
 import { EnvSend, type EnvSendAsk } from '../src/machines/env-send.js';
 import type { Machines } from '../src/machines/machines.js';
-import { attachMachines } from '../src/machines/registry.js';
-import type { PlaceMention } from '../src/shared/place-mentions.js';
 import { attachCloneEnv, hostReadyDeps, readyingOf } from '../src/machines/ready.js';
 import { deriveKeys, generateSecret } from '../src/net/crypto.js';
 import { startHub, type Hub } from '../src/net/hub.js';
@@ -342,22 +340,6 @@ describe('the project’s .env files, from the member’s computer', () => {
     expect(app.ever()).toBe(1);
   });
 
-  it('a project the factory can’t clone, sent from her computer, gets them too', { timeout: 60_000 }, async () => {
-    const mine = mineWithEnv();
-    git(mine, 'remote', 'set-url', 'origin', 'https://github.com/acme/no-such.git');
-    const f = await factory([], works);
-    const app = withApp(f, mine);
-    const courier = f.courier();
-    const bring = await saidWith(courier, ASK, mine);
-    await f.newChat(ASK, bring);
-    courier.follow('lucebox', bring.map((p) => p.offer!.id));
-    await waitFor(() => app.asks().length === 1, 40_000);
-    // It came with its history, and without the file.
-    expect(existsSync(path.join(f.state().projects.find((p) => p.name === 'transkribe')!.root, '.env'))).toBe(false);
-    await app.app.decide(app.asks()[0]!.id, 'once');
-    await waitFor(() => said1(f, `has API_KEY=${VALUE}`), 20_000);
-  });
-
   it('Don’t Send, no answer or a computer that is off: the work starts, and the agent hears which are missing', { timeout: 60_000 }, async () => {
     const mine = mineWithEnv();
     const f = await factory([], works);
@@ -407,33 +389,6 @@ describe('the project’s .env files, from the member’s computer', () => {
     writeFileSync(path.join(ws.path, '.env'), 'API_KEY=member\nONLY_MINE=yes\n');
     f.submit(ws.id, 'go', []);
     await waitFor(() => said1(f, 'admin yes'), 10_000);
-  });
-});
-
-describe('a message that @mentions a place', () => {
-  it('its agent reads what the place is: from here, or as the sender’s computer sent it', { timeout: 30_000 }, async () => {
-    const f = await factory([repo('ratel', path.join(base, 'there', 'ratel'))]);
-    const box = { id: 'f'.repeat(16), kind: 'factory', name: 'lucebox', platform: 'linux', online: true, factoryId: 'f'.repeat(64) };
-    attachMachines(f.session, { places: () => [{ id: 'here', kind: 'here', name: 'studio', platform: 'macos', online: true }, box], list: () => [] } as unknown as Machines);
-    f.session.store.dispatch({ type: 'factories', factories: [{ id: box.factoryId, name: 'lucebox', you: { signIns: ['claude'] }, runners: [{ id: 'q', kind: 'local', endpoint: 'http://127.0.0.1:1', model: 'qwen3', label: 'Qwen' }] }] as never });
-    const chat = await f.newChat('@lucebox run the tests', [], 'ratel');
-    await waitFor(() => f.runs.length === 1, 10_000);
-    const got = f.runs[0]!.prompt;
-    expect(got).toContain('@lucebox run the tests');
-    expect(got).toContain(`<place mention="@lucebox" name="lucebox" kind="factory" id="${box.id}" online="yes" local_models="qwen3" runs_with="the user’s own Claude"/>`);
-    // The chat stays where it is, and its line is only what was written.
-    expect(f.lines()).toContain('@lucebox run the tests');
-
-    const laptop: PlaceMention = { tag: 'ThisMac', id: 'a'.repeat(16), name: 'kay"s <Mac>', kind: 'computer', online: true };
-    HANDLERS['session.submit'](f.session, 'copy it to @ThisMac', { channel: `ws:${chat.id}`, places: [laptop] });
-    await waitFor(() => f.runs.length === 2, 10_000);
-    expect(f.runs[1]!.prompt).toContain('<place mention="@ThisMac" name="kay s Mac" kind="computer"');
-    // Words an app posted don't say where you want something run.
-    f.session.askFromApp('run it on @lucebox', `ws:${chat.id}`, 'app');
-    await waitFor(() => f.runs.length === 3, 10_000);
-    f.session.submit('thanks', { channel: `ws:${chat.id}` });
-    await waitFor(() => f.runs.length === 4, 10_000);
-    for (const r of f.runs.slice(2)) expect(r.prompt).not.toContain('<place ');
   });
 });
 

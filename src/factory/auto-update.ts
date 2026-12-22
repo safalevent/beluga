@@ -1,55 +1,83 @@
+import { readFileSync } from 'node:fs';
+import { z } from 'zod';
+import type { UpdateStatus } from '../shared/factory-update.js';
+import { writeJson } from '../net/mesh/files.js';
+
 /**
- * Automatic updates on a factory (BLG-1574), when an admin turned them on in Upkeep: at most once a
- * day, and only when nothing runs. The queue is held for a moment (nothing new starts), the update
- * goes in (`beluga update`, which restarts Beluga through the system's service), and the queue goes on
- * in order when it is back: waiting work keeps its place in the queue's own file. While anything runs
- * it waits and looks again later. When the update can't start, the hold goes and the admins hear why.
+ * Automatic updates on a factory (BLG-1574), when an admin turned them on in Upkeep: only when GitHub
+ * has a release newer than what runs, and only when nothing runs. The update itself is the admin's own
+ * (update-here.ts): it holds the queue, installs, and Beluga starts again. A release is tried once a
+ * day at most, and the try is on disk before it starts: a restart in the middle never tries again at once.
  */
 
-export const UPDATING = 'Waiting: Beluga is updating on this factory; it goes on in a minute';
 const DAY_MS = 86_400_000;
+const LOOK_MS = 60 * 60_000;
+const Tried = z.object({ version: z.string(), at: z.number() });
 
 export interface AutoUpdateDeps {
   /** An admin turned automatic updates on. */
   readonly enabled: () => boolean;
-  /** How many runs go on now. */
-  readonly running: () => number;
-  /** Hold all new work (why) or let it go (undefined). */
-  readonly hold: (why: string | undefined) => void;
-  /** Start the update (it restarts Beluga); throws when it can't. Undefined: this install can't update itself. */
-  readonly run?: () => void;
+  /** What runs there now, in words (none: nothing does). */
+  readonly running: () => Promise<readonly string[]>;
+  /** The release on GitHub newer than what runs (undefined: none, or GitHub didn't answer). */
+  readonly newer: () => Promise<string | undefined>;
+  /** Start the update to it (update-here.ts); it says when it can't. Undefined: this install can't update itself. */
+  readonly update?: () => Promise<UpdateStatus>;
   readonly notify: (text: string) => void;
+  /** Where the last try is kept. */
+  readonly file: string;
   readonly now?: () => number;
 }
 
-export type AutoUpdateStep = 'off' | 'notYet' | 'waiting' | 'updating' | 'failed' | 'unsupported';
+export type AutoUpdateStep = 'off' | 'notYet' | 'waiting' | 'current' | 'updating' | 'failed' | 'unsupported';
 
 export class FactoryAutoUpdate {
-  private lastTried = Number.NEGATIVE_INFINITY;
   private timer?: NodeJS.Timeout;
+  private looked = Number.NEGATIVE_INFINITY;
+  private looking = false;
 
   constructor(private readonly deps: AutoUpdateDeps) {}
 
-  /** One look: update now if it is on, due, and nothing runs. */
-  tick(): AutoUpdateStep {
-    if (!this.deps.enabled()) return 'off';
-    const now = this.deps.now?.() ?? Date.now();
-    if (now - this.lastTried < DAY_MS) return 'notYet';
-    if (!this.deps.run) return 'unsupported';
-    if (this.deps.running() > 0) return 'waiting';
-    this.lastTried = now;
-    this.deps.hold(UPDATING);
+  private tried(): z.infer<typeof Tried> | undefined {
     try {
-      this.deps.run();
-      return 'updating';
-    } catch (err) {
-      this.deps.hold(undefined);
-      this.deps.notify(`the automatic update didn’t start, so it stays on this version: ${err instanceof Error ? err.message : String(err)}`);
-      return 'failed';
+      return Tried.parse(JSON.parse(readFileSync(this.deps.file, 'utf8')));
+    } catch {
+      return undefined;
     }
   }
 
-  /** Look every `everyMs` (default 10 minutes). */
+  /** One look: update now if it is on, nothing runs, and there is a newer release not tried today. */
+  async tick(): Promise<AutoUpdateStep> {
+    const { deps } = this;
+    if (!deps.enabled()) return 'off';
+    if (!deps.update) return 'unsupported';
+    const now = deps.now?.() ?? Date.now();
+    if (this.looking || now - this.looked < LOOK_MS) return 'notYet';
+    this.looking = true;
+    try {
+      if ((await deps.running()).length) return 'waiting';
+      this.looked = now;
+      const version = await deps.newer();
+      if (!version) return 'current';
+      const last = this.tried();
+      if (last?.version === version && now - last.at < DAY_MS) return 'notYet';
+      // On disk first: if it can't be kept, no update (each restart would start another one).
+      writeJson(deps.file, { version, at: now });
+      // Turned off while GitHub answered.
+      if (!deps.enabled()) return 'off';
+      const status = await deps.update();
+      if (status.state === 'restarting') return 'updating';
+      deps.notify(`the automatic update to Beluga ${version} didn’t start: ${status.words}`);
+      return 'failed';
+    } catch (err) {
+      deps.notify(`the automatic update didn’t start, so it stays on this version: ${err instanceof Error ? err.message : String(err)}`);
+      return 'failed';
+    } finally {
+      this.looking = false;
+    }
+  }
+
+  /** Look every `everyMs` (default 10 minutes; at GitHub once an hour at most). */
   watch(everyMs = 10 * 60_000): this {
     clearInterval(this.timer);
     this.timer = setInterval(() => void this.tick(), everyMs);

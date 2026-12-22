@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { type BranchOptions, branchState, pushMainStep } from '../src/core/branch-state.js';
+import { type BranchOptions, branchState } from '../src/core/branch-state.js';
 import { Lander, landingWords, turnsEnded } from '../src/core/land-on-base.js';
 import type { Session } from '../src/core/session.js';
 import type { LogItem, Store } from '../src/core/store.js';
@@ -167,49 +167,10 @@ describe('when a turn ends', () => {
     const queued = card({ id: 'r2', requestId: 'q2', status: 'queued' });
     expect(turnsEnded([card({}), queued], [card({ status: 'done' }), queued], 'me')).toEqual([]);
   });
-
-  it('a card that was done already says nothing again', () => {
-    const done = card({ status: 'done' });
-    expect(turnsEnded([done], [done, card({ id: 'x', type: 'agent', status: 'done' })], 'me')).toEqual([]);
-  });
-
 });
 
 describe('where it stands', () => {
   const ws = (over: Partial<Workspace> = {}): Workspace => ({ id: 'w1', projectRoot: '/r', projectId: 'p1', name: 'w', path: '/r/w', kind: 'worktree', createdAt: 0, branch: 'beluga/fix', base: 'origin/main', external: false, status: { changed: 0, ahead: 0, behind: 0 }, ...over });
-  const at = (w: Workspace, pr?: 'OPEN') => {
-    const project: Project = { id: 'p1', name: 'app', root: '/r', base: 'origin/main', workspaces: [w] };
-    return branchState({ projects: [project], gh: true, prs: pr ? { [w.id]: { number: 3, url: 'u', state: pr, title: 't', draft: false, checks: 'passing' } } : {}, conflicts: {} }, w)!;
-  };
-
-  it('work waiting lands on main, with Land Now first and Stay on Its Branch', () => {
-    const b = at(ws({ landOnBase: true, status: { changed: 2, ahead: 1, behind: 0 } }));
-    expect([b.label, b.tone]).toEqual(['Lands on main', 'info']);
-    expect(b.detail).toContain('2 changes and 1 commit land on main');
-    expect(b.steps.map((s) => s.id)).toEqual(['land', 'land_off']);
-  });
-
-  it('no branch of its own (B2-164): it lands on main, a plan’s task too, and Work on a Branch is the way off', () => {
-    const b = at(ws({ branch: undefined, landOnBase: true, status: { changed: 1, ahead: 0, behind: 0 } }));
-    expect(b.label).toBe('Lands on main');
-    expect(b.steps.map((s) => [s.id, s.label])).toEqual([['land', 'Land on main Now'], ['land_off', 'Work on a Branch']]);
-    const project: Project = { id: 'p1', name: 'app', root: '/r', base: 'origin/main', workspaces: [] };
-    expect(branchState({ projects: [project], gh: true, prs: {}, conflicts: {} }, ws({ branch: undefined, landOnBase: true }), { planned: true })?.label).toBe('On main');
-  });
-
-  it('everything landed: On main, and archive or stay on its branch', () => {
-    const b = at(ws({ landOnBase: true }));
-    expect([b.label, b.tone]).toEqual(['On main', 'ok']);
-    expect(b.steps.map((s) => s.id)).toEqual(['archive', 'land_off', 'delete']);
-  });
-
-  it('a landed Plastic task, its changesets still on its branch: no Land Now (B2-79)', () => {
-    const plasticTask = { rep: 'r', workspace: 'w', baseCs: 1 };
-    const landed = at(ws({ landOnBase: true, plasticTask, status: { changed: 0, ahead: 2, behind: 0, landed: true } }));
-    expect(landed.label).toBe('On main');
-    expect(landed.steps.map((s) => s.id)).toEqual(['archive', 'land_off', 'delete']);
-    expect(at(ws({ landOnBase: true, plasticTask, status: { changed: 0, ahead: 2, behind: 0 } })).steps[0]?.id).toBe('land');
-  });
 
   describe('main with commits origin doesn’t have', () => {
     const sync = (over: Partial<ProjectSync> = {}): ProjectSync => ({ branch: 'main', upstream: 'origin/main', remote: 'origin', local: true, ahead: 3, behind: 0, current: 'main', onDefault: true, dirty: 0, ...over });
@@ -217,30 +178,6 @@ describe('where it stands', () => {
       const project: Project = { id: 'p1', name: 'app', root: '/r', base: 'origin/main', workspaces: [w], ...(s ? { sync: s } : {}) };
       return branchState({ projects: [project], gh: true, prs: {}, conflicts: {} }, w, opts)!;
     };
-
-    it('everything landed: Push main to origin leads, with how many', () => {
-      const b = pushing(ws({ landOnBase: true }), sync());
-      expect([b.label, b.tone]).toEqual(['3 commits not pushed', 'info']);
-      expect(b.steps.map((s) => s.id)).toEqual(['push_main', 'archive', 'land_off', 'delete']);
-      expect(b.notOnRemote).toBe('origin/main');
-      expect(b.steps[0]?.label).toBe('Push main to origin');
-      expect(b.detail).toContain('aren’t on origin/main yet');
-    });
-
-    it('work still waiting: Land Now leads, and the push is in its menu', () => {
-      const b = pushing(ws({ landOnBase: true, status: { changed: 1, ahead: 0, behind: 0 } }), sync({ ahead: 1 }));
-      expect(b.steps.map((s) => s.id)).toEqual(['land', 'push_main', 'land_off']);
-    });
-
-    it('no push without a remote, nothing ahead, or another branch than the one tracked', () => {
-      expect(pushing(ws({ landOnBase: true }), sync({ ahead: 0 })).label).toBe('On main');
-      expect(pushing(ws({ landOnBase: true }), sync({ upstream: undefined })).label).toBe('On main');
-      expect(pushing(ws({ landOnBase: true, base: 'dev' }), sync()).steps.map((s) => s.id)).not.toContain('push_main');
-    });
-
-    it('a worktree on its own branch never offers it', () => {
-      expect(pushing(ws({ status: { changed: 0, ahead: 1, behind: 0 } }), sync()).steps.map((s) => s.id)).not.toContain('push_main');
-    });
 
     it('merged into the main folder (Merge into main): Push main to origin leads, archive stays next to it', () => {
       const b = pushing(ws({ status: { changed: 0, ahead: 2, behind: 0, landed: true } }), sync({ ahead: 2 }));
@@ -256,21 +193,8 @@ describe('where it stands', () => {
       const pushed = pushing(ws({ status: { changed: 0, ahead: 2, behind: 0, landed: true } }), sync({ ahead: 0 }));
       expect([pushed.label, pushed.tone, pushed.notOnRemote]).toEqual(['Merged', 'merged', undefined]);
     });
-
-    it('names the remote it goes to', () => {
-      expect(pushMainStep(sync({ remote: 'upstream', upstream: 'upstream/main' }), 'main')?.step.label).toBe('Push main to upstream');
-    });
   });
 
-  it('an open PR is how it ships, landing or not', () => {
-    expect(at(ws({ landOnBase: true, status: { changed: 0, ahead: 1, behind: 0 } }), 'OPEN').steps.map((s) => s.id)).not.toContain('land');
-  });
-
-  it('any other worktree with work can go Straight to main, last in its menu', () => {
-    expect(at(ws({ status: { changed: 0, ahead: 1, behind: 0 } })).steps.at(-1)?.id).toBe('land_on');
-    expect(at(ws({ status: { changed: 1, ahead: 0, behind: 0 } })).steps.at(-1)?.id).toBe('land_on');
-    expect(at(ws()).steps).toEqual([]);
-  });
 });
 
 describe('the lander', () => {

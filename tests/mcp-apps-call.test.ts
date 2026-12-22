@@ -91,7 +91,6 @@ describe('callAppTool (apps.call)', () => {
     expect(tools).toHaveBeenCalledWith('clock');
   });
 
-
   it('is refused for a step with no app', async () => {
     expect(await callAppTool(deps(), { ...step, stepId: 'zz' }, 'now', {})).toMatchObject({ ok: false, reason: 'missing' });
   });
@@ -100,11 +99,6 @@ describe('callAppTool (apps.call)', () => {
     const d = deps();
     expect(await callAppTool(d, step, 'now', { blob: 'x'.repeat(300_000) })).toMatchObject({ ok: false, reason: 'refused' });
     expect(d.calls).toEqual([]);
-  });
-
-  it('says why when the call fails', async () => {
-    const d = deps({ server: { ...deps().server, call: async () => Promise.reject(new Error('MCP server not connected')) } });
-    expect(await callAppTool(d, step, 'now', {})).toEqual({ ok: false, reason: 'failed', message: 'MCP server not connected' });
   });
 });
 

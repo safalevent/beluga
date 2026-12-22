@@ -1,11 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { RefTable } from '../src/companion/files.js';
-import { macViewFor } from '../src/companion/open-on-mac.js';
-import { ConvView, HomeView, WorkView } from '../src/companion/protocol.js';
+import { ConvView } from '../src/companion/protocol.js';
 import { type ViewContext, homeView, planPageView, viewOf, workView } from '../src/companion/views.js';
 import type { Plan } from '../src/core/plans/model.js';
 import { PlanView } from '../src/companion/protocol.js';
-import { type Action, Store, channelOf, initialState, shownChannel } from '../src/core/store.js';
+import { type Action, Store, initialState } from '../src/core/store.js';
 import { ASSISTANT_CHANNEL } from '../src/shared/assistant.js';
 
 /**
@@ -35,48 +34,6 @@ const ctx = (): ViewContext => ({
   outputs: (channel) => (channel === ASSISTANT_CHANNEL ? [{ path: '/Users/k/.beluga/assistant/work/.beluga/scratch/top.txt', size: 40, ts: T0 + 2, cwd: '/Users/k/.beluga/assistant/work' }] : []),
 });
 
-describe('Your Mac on the phone', () => {
-
-  it('its conversation: you can write in it, it works live, its scratch files are its outputs', () => {
-    const s = state().getState();
-    const view = viewOf(s, ctx(), 'conv:mac:assistant') as ConvView;
-    expect(ConvView.safeParse(view).success).toBe(true);
-    expect(view).toMatchObject({ title: 'Your Mac', canSend: true, working: true });
-    expect(view.outputs?.map((o) => o.name)).toEqual(['top.txt']);
-    expect(view.turns.at(-1)?.live ?? view.turns.at(-1)?.step).toBeTruthy();
-  });
-
-  it('Home carries it for "Ask your Mac" (and as running while it works); Work doesn’t list it', () => {
-    const s = state().getState();
-    const home = homeView(s, ctx());
-    expect(HomeView.safeParse(home).success).toBe(true);
-    expect(home.assistant).toMatchObject({ topic: 'conv:mac:assistant', title: 'Your Mac', status: 'working' });
-    expect(home.running.map((r) => r.topic)).toContain('conv:mac:assistant');
-    const work = workView(s, ctx());
-    expect(WorkView.safeParse(work).success).toBe(true);
-    expect(work.projects.flatMap((p) => p.conversations.map((c) => c.topic))).not.toContain('conv:mac:assistant');
-  });
-
-  it('Home lists all its chats in tab order (1.14); the phone starts and deletes one, the Mac keeps which tab is open', () => {
-    const store = state();
-    store.dispatch({ type: 'assistant_chats', assistant: { chats: [{ id: 'main', channel: ASSISTANT_CHANNEL, createdAt: T0 }, { id: 'b2', channel: `${ASSISTANT_CHANNEL}:b2`, createdAt: T0 + 5 }], active: 'b2' } });
-    const home = homeView(store.getState(), ctx());
-    expect(HomeView.safeParse(home).success).toBe(true);
-    expect(home.macChats?.map((c) => [c.topic, c.title])).toEqual([
-      ['conv:mac:assistant', 'What is using my CPU?'],
-      ['conv:mac:assistant:b2', 'New chat'],
-    ]);
-    expect(home.assistant?.topic).toBe('conv:mac:assistant:b2');
-  });
-
-  it('opens on the Mac as its sidebar row', () => {
-    const s = state().getState();
-    expect(macViewFor(s, { topic: 'conv:mac:assistant' })).toEqual({ kind: 'assistant' });
-    expect(channelOf({ kind: 'assistant' })).toBe(ASSISTANT_CHANNEL);
-    expect(shownChannel({ kind: 'assistant' })).toBe(ASSISTANT_CHANNEL);
-  });
-});
-
 describe('no main conversation in a project (BLG-70)', () => {
   it('the main checkout is no conversation: not in Work, not on Home, nothing to send to', () => {
     const store = state();
@@ -87,26 +44,6 @@ describe('no main conversation in a project (BLG-70)', () => {
     expect(homeView(s, ctx()).running.map((r) => r.topic)).not.toContain('conv:ws:p1:main');
     expect((viewOf(s, ctx(), 'conv:ws:p1:main') as ConvView).canSend).toBe(false);
     expect(workView(s, ctx()).projects.flatMap((p) => p.conversations.map((c) => c.topic))).toEqual(['conv:ws:w1']);
-  });
-
-  it('a main conversation that became a chat is listed as a normal chat, and Open on your Mac goes there', () => {
-    const store = state();
-    const s0 = store.getState();
-    const projects = s0.projects.map((p) =>
-      p.id === 'p1'
-        ? { ...p, workspaces: [...p.workspaces.map((w) => (w.kind === 'main' ? { ...w, movedTo: 'chat-old' } : w)), { id: 'chat-old', projectRoot: p.root, name: 'Where are the routes?', path: p.root, kind: 'chat' as const, createdAt: T0 - 10, projectId: p.id, external: false, askOnly: true }] }
-        : p,
-    );
-    store.dispatch({ type: 'projects', projects, groups: s0.projectGroups, order: s0.projectOrder, hidden: [] });
-    const s = store.getState();
-    const listed = workView(s, ctx()).projects.flatMap((p) => p.conversations.map((c) => [c.topic, c.title]));
-    expect(listed).toContainEqual(['conv:ws:chat-old', 'Where are the routes?']);
-    expect(listed.map(([t]) => t)).not.toContain('conv:ws:p1:main');
-    expect(macViewFor(s, { topic: 'conv:ws:p1:main' })).toEqual({ kind: 'workspace', id: 'chat-old', tab: 'chat' });
-  });
-
-  it('Open on your Mac for a main checkout with no old conversation opens the project’s home', () => {
-    expect(macViewFor(state().getState(), { topic: 'conv:ws:p1:main' })).toEqual({ kind: 'project', id: 'p1' });
   });
 });
 

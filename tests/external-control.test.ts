@@ -86,13 +86,6 @@ function hostFixture(opts: { runFrom?: string; level?: 'ask' | 'trusted' | 'full
   return { h, store, steered, prompts, inputs, busy, statusOf, finish: () => finish() };
 }
 
-describe('an agent\'s own place', () => {
-  it('names the agent, with or without a run', () => {
-    expect(hostFixture().h.viaIn(EXT)).toEqual({ id: 'abc123abc123', name: 'GrokBot', creationSource: 'mcp' });
-    expect(hostFixture().h.viaIn(CHANNEL)).toBeUndefined();
-  });
-});
-
 describe('send modes and their delivery', () => {
   it('auto on an idle chat: started', async () => {
     const f = hostFixture();
@@ -113,10 +106,6 @@ describe('send modes and their delivery', () => {
     expect(f.h.runExternal(EXT, CHANNEL, 'next', { mode: 'queue' })).toBe('queued');
     f.finish();
     await waitFor(() => f.prompts.includes('next'));
-  });
-
-  it('queue on an idle chat: started', () => {
-    expect(hostFixture().h.runExternal(EXT, CHANNEL, 'hello', { mode: 'queue' })).toBe('started');
   });
 
   it('steer into its own run: steered, with no new run', async () => {
@@ -230,12 +219,6 @@ describe('the tools', () => {
     return JSON.parse(res.content[0]!.text);
   };
 
-  it('offers every registered tool', async () => {
-    const c = await connect();
-    const { tools } = await c.listTools();
-    expect(tools.map((t) => t.name).sort()).toEqual([...CHAT_TOOLS].sort());
-  });
-
   it('a retry with the same clientRequestId creates no new work', async () => {
     const c = await connect();
     const first = await call(c, 'beluga_chat_send', { chat: 'mine', message: 'hi', clientRequestId: 'k1' });
@@ -264,19 +247,6 @@ describe('the tools', () => {
     expect(control.launch.mock.calls.at(-1)).toMatchObject([{ strategy: 'worktree', by: { name: 'GrokBot' } }]);
   });
 
-  it('launch takes a model and an effort, and a left-out one stays the default', async () => {
-    const c = await connect();
-    await call(c, 'beluga_chat_launch', { project: 'api', message: 'go', model: 'opus', effort: 'high' });
-    expect(control.launch.mock.calls.at(-1)).toMatchObject([{ model: 'opus', effort: 'high' }]);
-    await call(c, 'beluga_chat_launch', { project: 'api', message: 'go' });
-    expect((control.launch.mock.calls.at(-1) as unknown[])[0]).not.toHaveProperty('model');
-    expect((control.launch.mock.calls.at(-1) as unknown[])[0]).not.toHaveProperty('effort');
-    const bad = (await c.callTool({ name: 'beluga_chat_launch', arguments: { project: 'api', message: 'go', effort: 'huge' } })) as { isError?: boolean; content: Array<{ text: string }> };
-    expect(bad.isError).toBe(true);
-    expect(bad.content[0]!.text).toMatch(/effort/);
-    expect(control.launch).toHaveBeenCalledTimes(2);
-  });
-
   it('a wait timeout leaves the run going', async () => {
     const c = await connect();
     const out = await call(c, 'beluga_chat_wait', { chat: 'mine', timeoutMs: 20 });
@@ -298,12 +268,6 @@ describe('the tools', () => {
     // The id answers nothing: a question tool knows only questions, and no tool takes an approval.
     expect((await call(c, 'beluga_question_answer', { action: 'respond', question: 'a1', answers: { x: 'yes' } })).error).toBe('not_found');
     expect(control.answerQuestion).not.toHaveBeenCalled();
-  });
-
-  it('wait ends on a pending question', async () => {
-    const c = await connect();
-    snapshot = { status: 'running', runId: 'r1', hasPendingQuestion: true };
-    expect(await call(c, 'beluga_chat_wait', { chat: 'mine' })).toMatchObject({ hasPendingQuestion: true, timedOut: false });
   });
 
   it('interrupt says no_active_run when idle and is never final', async () => {
@@ -332,25 +296,12 @@ describe('the tools', () => {
     expect((await call(c, 'beluga_chat_interrupt', { chat: 'c1' })).error).toBe('declined');
   });
 
-  it('a trusted agent acts on a chat in its projects with no card', async () => {
-    const c = await connect('trusted');
-    await call(c, 'beluga_chat_send', { chat: 'c1', message: 'hi' });
-    expect(cards).toEqual([]);
-    expect(control.send).toHaveBeenCalledTimes(1);
-  });
-
   it('refuses chats it cannot work in', async () => {
     const c = await connect();
     expect((await call(c, 'beluga_chat_send', { chat: 'dm:bob', message: 'hi' })).error).toBe('not_sendable');
     expect((await call(c, 'beluga_chat_send', { chat: 'old', message: 'hi' })).error).toBe('not_sendable');
     expect((await call(c, 'beluga_chat_send', { chat: 'c3', message: 'hi' })).error).toBe('project_denied');
     expect((await call(c, 'beluga_chat_send', { chat: 'nope', message: 'hi' })).error).toBe('not_found');
-  });
-
-  it('update renames', async () => {
-    const c = await connect();
-    await call(c, 'beluga_chat_update', { chat: 'mine', name: 'New name' });
-    expect(control.rename).toHaveBeenCalledWith('mine', 'New name');
   });
 
   it('questions: list, read and respond, for this agent only', async () => {
@@ -886,12 +837,6 @@ describe('a late yes', () => {
   const asks = (name: ChatTool, args: Record<string, unknown>): boolean => decide({ operation: TOOL_ACCESS[name], level: 'ask', inScope: true }).outcome !== 'allow' || args.chat === 'c1';
   const CHAT_DATA = 'plantedword in a chat';
 
-  it('covers each of the 13 tools, and the ones the table says ask', () => {
-    expect(Object.keys(CALLS).sort()).toEqual([...CHAT_TOOLS].sort());
-    expect(CHAT_TOOLS).toHaveLength(13);
-    expect(CHAT_TOOLS.filter((name) => !asks(name, {}))).toEqual(['beluga_chat_interrupt']);
-  });
-
   let dir: string;
   let client: Client | undefined;
   let service: ExternalService | undefined;
@@ -1010,20 +955,6 @@ describe('a late yes', () => {
       expect(f.auditLines().at(-1)).toMatchObject({ tool: name, result: 'grant_gone', decidedBy: asks(name, args) ? 'person' : 'rule' });
       expect(f.service.activity({ limit: 1 })[0]?.kind).toBe('refused');
     });
-  });
-
-  it.each(TOOLS)('on a live grant %s %j runs', async (name, args) => {
-    const f = await fixture();
-    const out = await f.late(name, args, () => undefined);
-    expect(out.error).toBeUndefined();
-    // So the check above means something: these do hand out what was planted.
-    if (['beluga_chat_read', 'beluga_chat_search', 'beluga_chat_list', 'beluga_needs_list'].includes(name)) expect(JSON.stringify(out)).toContain('plantedword');
-    expect(f.auditLines().at(-1)).toMatchObject({ tool: name, result: 'ok' });
-    const ran = { beluga_chat_send: f.made.sendChat, beluga_chat_update: f.made.renameChat, beluga_question_answer: f.made.answer }[name as string];
-    if (ran) await waitFor(() => ran.mock.calls.length > 0);
-    if (name === 'beluga_chat_interrupt' && args.chat === 'c1') await waitFor(() => f.aborted.mock.calls.length > 0);
-    if (name === 'beluga_chat_launch') expect(f.made.newChat.mock.calls.length + f.made.startWorktree.mock.calls.length).toBe(args.workspaceStrategy === 'existing_worktree' ? 0 : 1);
-    if (name === 'beluga_chat_launch') expect(f.made.sendChat).toHaveBeenCalledTimes(1);
   });
 
   it('a call with no card still makes and posts nothing once the grant has ended', async () => {

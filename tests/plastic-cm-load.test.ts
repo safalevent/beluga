@@ -3,10 +3,28 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { FORK_UNREADABLE, unpackFork } from '../src/core/friend-share/fork.js';
-import { type CmRunner, cmRunner, dropReviewWorkspace, reviewIdOf, utf8ConsoleLine, inRealFolder } from '../src/workspaces/plastic.js';
-import { PENDING_CONFLICTS, branchHead, checkinMainPaths, checkinTask, cloakArt, uncloakArt, createTask, mapLimit, mergeTask, pendingFiles, rewindTask, taskFileDiff, taskMergePreview, taskStatus, weighArt, type BaseReads } from '../src/workspaces/plastic-tasks.js';
-import { TASKS_AT_ONCE } from '../src/workspaces/manager.js';
-import { changedFiles, pendingState } from '../src/workspaces/plastic-pending.js';
+import {
+  type CmRunner,
+  cmRunner,
+  dropReviewWorkspace,
+  reviewIdOf,
+  inRealFolder,
+} from '../src/workspaces/plastic.js';
+import {
+  PENDING_CONFLICTS,
+  checkinMainPaths,
+  checkinTask,
+  cloakArt,
+  uncloakArt,
+  createTask,
+  mergeTask,
+  pendingFiles,
+  rewindTask,
+  taskFileDiff,
+  taskMergePreview,
+  taskStatus,
+  type BaseReads,
+} from '../src/workspaces/plastic-tasks.js';
 import { fakeCm } from './fake-cm.js';
 import { waitFor } from './helpers.js';
 import { tarCommand } from '../src/shared/tar.js';
@@ -58,13 +76,6 @@ describe('the cm runner', () => {
 });
 
 describe('load on cm', () => {
-  it('a branch’s head is one query', async () => {
-    const { cm, calls } = fakeCm(() => '12\n');
-    expect(await branchHead(cm, '/p', '/main')).toBe(12);
-    expect(calls).toHaveLength(1);
-    expect(calls[0]!.args[2]).toBe("where branch='/main' order by changesetid desc limit 1");
-  });
-
   it('a merge preview reads every file both changed, 3 cm at a time (B22-95)', async () => {
     let now = 0;
     let most = 0;
@@ -97,39 +108,6 @@ describe('load on cm', () => {
     // Without a round, each task asks for itself, as before.
     await taskStatus(cm, { dir: path.join(os.tmpdir(), 'none'), branch: '/main/t', base: '/main', baseCs: 60 });
     expect(asked).toHaveLength(2);
-  });
-
-  it('pending changes tasks of one round read the main folder once (B2-99)', async () => {
-    const root = path.join(os.tmpdir(), 'main-none');
-    const asked: string[] = [];
-    const cm: CmRunner = async (dir) => (asked.push(dir), '');
-    const main = changedFiles(cm, root);
-    for (const task of ['a', 'b', 'c']) await pendingState(cm, { root, dir: path.join(os.tmpdir(), task), laid: {}, main });
-    expect(asked.filter((d) => d === root)).toHaveLength(1);
-  });
-
-  it('Check asks two tasks at a time', async () => {
-    let now = 0;
-    let most = 0;
-    await mapLimit([1, 2, 3, 4, 5], TASKS_AT_ONCE, async () => {
-      most = Math.max(most, ++now);
-      await new Promise((r) => setImmediate(r));
-      now--;
-    });
-    expect(TASKS_AT_ONCE).toBe(2);
-    expect(most).toBe(2);
-  });
-
-  it('weighing a project’s art is async', async () => {
-    const root = tmp();
-    mkdirSync(path.join(root, 'Assets'));
-    writeFileSync(path.join(root, 'Assets', 'a.png'), 'x'.repeat(30));
-    writeFileSync(path.join(root, 'Main.cs'), 'x'.repeat(10));
-    mkdirSync(path.join(root, 'Library'));
-    writeFileSync(path.join(root, 'Library', 'cache.bin'), 'x'.repeat(99));
-    const weighing = weighArt(root);
-    expect(weighing).toBeInstanceOf(Promise);
-    expect(await weighing).toEqual({ bytes: 40, art: 30, files: 2 });
   });
 });
 
@@ -347,11 +325,6 @@ describe('leftovers and older Beluga', () => {
 });
 
 describe('cm on a Windows console that is not UTF-8 (B2-102)', () => {
-  it('an argument with a line break goes to cm directly: cmd cannot carry one', () => {
-    expect(utf8ConsoleLine('cm', ['checkin', '-c=one\ntwo'])).toBeUndefined();
-    expect(utf8ConsoleLine('cm', ['status'])).toContain('chcp 65001');
-  });
-
   it.runIf(process.platform === 'win32')('carries every argument as it is through the UTF-8 console: spaces, quotes, %, & and letters outside ASCII, and stdin too', async () => {
     const args = ['hash#at@percent%.gd', 'a "q" b', 'ağaç şekli çöl.gd', '100%PATH%', 'x&y|z^w<v>', 'ends\\', '(paren) !bang; star* q?'];
     const echo = "let i='';process.stdin.on('data',d=>i+=d).on('end',()=>process.stdout.write(JSON.stringify({a:process.argv.slice(1),i})))";

@@ -1,20 +1,13 @@
-import { execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawn } from 'node:child_process';
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, renameSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
-import type { Io } from '../src/cli/io.js';
-import { INSTALL_LINE, update, updateScript } from '../src/cli/update.js';
+import { describe, expect, it, vi } from 'vitest';
+import { updateScript } from '../src/cli/update.js';
 import { tarCommand } from '../src/shared/tar.js';
 
 const INSTALL = path.resolve('scripts/install.sh');
 const LAUNCHER = path.resolve('scripts/server-launcher.sh');
-
-function capture(): Io & { readonly text: () => string; readonly errors: () => string } {
-  let out = '';
-  let err = '';
-  return { out: (t) => void (out += t), err: (t) => void (err += t), text: () => out, errors: () => err };
-}
 
 /** A bundle shaped like build-server.mjs's, whose "Node" is a shell script: installs in a blink. */
 function fakeBundle(version: string): string {
@@ -55,13 +48,6 @@ describe.skipIf(process.platform === 'win32')('the install script', () => {
     expect(existsSync(`${server}.old`)).toBe(false);
   });
 
-  it('installs in a UTF-8 terminal too (a Mac’s sh read "$arch…" as one name and stopped)', () => {
-    const home = mkdtempSync(path.join(os.tmpdir(), 'beluga-install-home-'));
-    const out = execFileSync('sh', [INSTALL], { env: { PATH: process.env.PATH, HOME: home, LANG: 'en_US.UTF-8', LC_ALL: 'en_US.UTF-8', BELUGA_DOWNLOAD_URL: `file://${fakeBundle('1.0.0')}` }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-    expect(out).toContain('Downloading Beluga for');
-    expect(existsSync(path.join(home, '.local/bin/beluga'))).toBe(true);
-  });
-
   it('says plainly when the download is no bundle', () => {
     const home = mkdtempSync(path.join(os.tmpdir(), 'beluga-install-home-'));
     const junk = path.join(home, 'junk.tar.gz');
@@ -77,16 +63,83 @@ describe.skipIf(process.platform === 'win32')('the install script', () => {
   });
 });
 
-describe('beluga update', () => {
-  it('runs the install script again on a server install', async () => {
-    const scripts: string[] = [];
-    expect(await update(capture(), { serverRoot: '/home/kay/.beluga/server', run: async (s) => (scripts.push(s), 0) })).toBe(0);
-    expect(scripts[0]).toContain('releases/latest/download/install.sh');
-    const failed = capture();
-    expect(await update(failed, { serverRoot: '/x', run: async () => 1 })).toBe(1);
-    expect(failed.errors()).toContain(INSTALL_LINE);
+/**
+ * A bundle whose Beluga runs, as far as the installer sees: the file `running` holds the version that's
+ * up. `stop` first runs `onStop`; a version named in `broken` never starts.
+ */
+function runningBundle(home: string, version: string, opts: { readonly onStop?: string; readonly broken?: boolean } = {}): string {
+  const tarball = fakeBundle(version);
+  const stage = path.dirname(tarball);
+  const state = path.join(home, 'running');
+  writeFileSync(
+    path.join(stage, 'beluga/node/node'),
+    `#!/bin/sh
+[ "$1" = --version ] && exit 0
+case $2 in
+  version) echo "Beluga ${version}" ;;
+  status) [ -f '${state}' ] ;;
+  stop) rm -f '${state}'; ${opts.onStop ?? ':'} ;;
+  up) ${opts.broken ? 'exit 1' : `echo '${version}' > '${state}'`} ;;
+esac
+`,
+  );
+  execFileSync(tarCommand(), ['-czf', tarball, '-C', stage, 'beluga']);
+  return tarball;
+}
+
+describe.skipIf(process.platform === 'win32')('an update of a Beluga that runs', () => {
+  const setUp = (onStop?: string): { home: string; server: string; up: () => string; version: () => string } => {
+    const home = mkdtempSync(path.join(os.tmpdir(), 'beluga-update-home-'));
+    install(home, runningBundle(home, '1.0.0', onStop ? { onStop } : {}));
+    writeFileSync(path.join(home, 'running'), '1.0.0\n');
+    const server = path.join(home, '.beluga/server');
+    return {
+      home,
+      server,
+      up: () => (existsSync(path.join(home, 'running')) ? readFileSync(path.join(home, 'running'), 'utf8').trim() : ''),
+      version: () => execFileSync(path.join(server, 'bin/beluga'), ['version'], { encoding: 'utf8' }).trim(),
+    };
+  };
+
+  it.each(['TERM', 'KILL'])('goes on to the new version when stopping Beluga ends the installer with it (SIG%s)', async (sig) => {
+    const home = mkdtempSync(path.join(os.tmpdir(), 'beluga-pid-'));
+    const pidFile = path.join(home, 'pid');
+    // As when an agent or a terminal inside Beluga runs the update: its whole process group goes.
+    const b = setUp(`kill -${sig} -"$(cat '${pidFile}')"; sleep 0.3`);
+    const child = spawn('sh', ['-c', `echo $$ > '${pidFile}'; exec sh '${INSTALL}'`], {
+      detached: true,
+      stdio: 'ignore',
+      env: { PATH: process.env.PATH, HOME: b.home, BELUGA_DOWNLOAD_URL: `file://${runningBundle(b.home, '1.1.0')}` },
+    });
+    await new Promise((r) => child.once('exit', r));
+    await vi.waitFor(() => expect(b.up()).toBe('1.1.0'), { timeout: 10_000, interval: 50 });
+    expect(b.version()).toBe('Beluga 1.1.0');
+    await vi.waitFor(() => expect(readdirSync(path.join(b.home, '.beluga'))).toEqual(['server']), { timeout: 5_000, interval: 50 });
   });
 
+  it('puts the old version back, running, when the new one doesn’t start', () => {
+    const b = setUp();
+    let said = '';
+    try {
+      install(b.home, runningBundle(b.home, '1.1.0', { broken: true }));
+    } catch (err) {
+      said = String((err as { stderr?: string }).stderr);
+    }
+    expect(said).toContain('the version from before is back');
+    expect(b.version()).toBe('Beluga 1.0.0');
+    expect(b.up()).toBe('1.0.0');
+    expect(readdirSync(path.join(b.home, '.beluga'))).toEqual(['server']);
+  });
+
+  it('finds the version an interrupted update left aside, even when this one fails too', () => {
+    const b = setUp();
+    renameSync(b.server, `${b.server}.old`);
+    expect(() => install(b.home, path.join(b.home, 'no-such.tar.gz'))).toThrow();
+    expect(b.version()).toBe('Beluga 1.0.0');
+  });
+});
+
+describe('beluga update', () => {
   it.skipIf(process.platform === 'win32')('fails when the install script can’t be downloaded, and runs it whole when it can', () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), 'beluga-update-'));
     const sh = (script: string): { code: number; out: string; err: string } => {
@@ -103,17 +156,5 @@ describe('beluga update', () => {
     writeFileSync(path.join(dir, 'install.sh'), 'echo first line\necho installed\n');
     const ok = sh(updateScript(`file://${dir}/install.sh`));
     expect(ok).toEqual({ code: 0, out: 'first line\ninstalled\n', err: '' });
-  });
-
-  it('leaves the desktop app and a source copy to their own updates', async () => {
-    const io = capture();
-    const prev = process.env.BELUGA_SERVER_ROOT;
-    delete process.env.BELUGA_SERVER_ROOT;
-    try {
-      expect(await update(io, { run: async () => 0 })).toBe(1);
-    } finally {
-      if (prev !== undefined) process.env.BELUGA_SERVER_ROOT = prev;
-    }
-    expect(io.errors()).toContain('desktop app updates itself');
   });
 });

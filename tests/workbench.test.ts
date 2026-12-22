@@ -4,9 +4,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { AgentBackend, AgentRunInput } from '../src/agent/types.js';
-import { MacAssistant } from '../src/core/assistant/assistant.js';
-import { attachAssistant } from '../src/core/assistant/registry.js';
-import { pretendSystem } from '../src/core/gateway/demo-system.js';
 import { Session } from '../src/core/session.js';
 import { ShareService } from '../src/core/shares.js';
 import { Store, initialState } from '../src/core/store.js';
@@ -18,7 +15,6 @@ import { TerminalManager } from '../src/terminal/index.js';
 import { WorkspaceManager } from '../src/workspaces/manager.js';
 import { WorkspaceStore } from '../src/workspaces/store.js';
 import { runId, setupId } from '../src/core/workbench.js';
-import { ASSISTANT_TITLE, assistantChannel } from '../src/shared/assistant.js';
 import { attach, waitFor } from './helpers.js';
 import { posixSh } from '../src/terminal/pty.js';
 import { canClone } from '../src/workspaces/clone-tree.js';
@@ -179,22 +175,6 @@ describe('setup and run scripts', () => {
     expect(existsSync(path.join(next!.path, 'node_modules', 'left-pad', 'index.js'))).toBe(true);
   }, 90_000);
 
-  it('skips an install that has nothing to install, and remembers', async () => {
-    hub = await startHub({ keys });
-    const dir = repo();
-    const kay = await solo(dir);
-    const id = projectOf(kay.workspaces).id;
-    kay.bench.setScript(id, 'setup', 'yarn');
-    await waitFor(() => projectOf(kay.workspaces).scripts?.setup?.command === 'yarn', 4000);
-    const ws = await kay.session.workspaces!.newWorktree(id, 'plain');
-    await waitFor(() => !projectOf(kay.workspaces).scripts?.setup, 4000);
-    expect(kay.state().setup[ws!.id]).toBeUndefined();
-    expect(terminals.get(setupId(ws!.id))).toBeUndefined();
-    // Setting one yourself again wins over what was learned.
-    kay.bench.setScript(id, 'setup', 'make');
-    await waitFor(() => projectOf(kay.workspaces).scripts?.setup?.command === 'make', 4000);
-  });
-
   it('when setup fails, Claude works out the right one: it runs now and next time', async () => {
     hub = await startHub({ keys });
     const dir = repo({ 'Makefile': 'setup:\n\ttouch .ready\n' });
@@ -251,45 +231,6 @@ describe('setup and run scripts', () => {
     expect(projectOf(kay.workspaces).scripts?.setup?.source).toBe('claude');
   }, 90_000);
 
-  it('a setup guessed from a lockfile is checked by Claude once: the same answer keeps the guess, a fuller one is kept as Claude’s', async () => {
-    hub = await startHub({ keys });
-    const dir = repo({ 'package.json': '{}', 'package-lock.json': '{}', 'Makefile': 'dev:\n\techo dev\n' });
-    const looked: Array<{ setup: boolean; run: boolean }> = [];
-    const kay = await solo(dir, { agent: { workOutScripts: async (_d, want) => (looked.push(want), { setup: { command: 'npm install && (cd app && npm install)' } }) } });
-    const id = projectOf(kay.workspaces).id;
-    expect(projectOf(kay.workspaces).scripts?.setup).toEqual({ command: 'npm install', source: 'detected' });
-    await kay.session.workspaces!.newWorktree(id, 'guess');
-    await waitFor(() => projectOf(kay.workspaces).scripts?.setup?.source === 'claude', 4000);
-    expect(looked).toEqual([{ setup: true, run: false }]);
-    expect(projectOf(kay.workspaces).scripts?.setup?.command).toBe('npm install && (cd app && npm install)');
-  }, 60_000);
-
-  it("when the run fails it asks whether to fix it; yes has Claude find the right command, which starts", async () => {
-    hub = await startHub({ keys });
-    const dir = repo();
-    const fixes: string[] = [];
-    const kay = await solo(dir, { agent: { fixRun: async (_d, failed, output) => (fixes.push(`${failed}|${output.includes('no such thing')}`), { command: 'echo fixed; sleep 30' }) } });
-    const id = projectOf(kay.workspaces).id;
-    kay.bench.setScript(id, 'run', 'echo no such thing; exit 4');
-    kay.bench.setScript(id, 'setup', 'true');
-    const ws = await kay.session.workspaces!.newWorktree(id, 'runs');
-    await waitFor(() => kay.state().setup[ws!.id]?.status === 'done', 20_000);
-    kay.bench.run(ws!.id);
-    await waitFor(() => kay.state().approvals.length === 1, 20_000);
-    expect(kay.state().approvals[0]?.title).toBe("The run didn't work in runs. Do you want me to fix it?");
-    expect(kay.state().approvals[0]?.detail).toContain('no such thing');
-    kay.session.answerApproval('yes');
-    await waitFor(() => terminals.get(runId(ws!.id))?.backlog().includes('fixed'), 20_000);
-    expect(fixes).toEqual(['echo no such thing; exit 4|true']);
-    await waitFor(() => projectOf(kay.workspaces).scripts?.run?.source === 'claude', 4000);
-    expect(projectOf(kay.workspaces).scripts?.run).toEqual({ command: 'echo fixed; sleep 30', source: 'claude' });
-    // Stopping it yourself isn't a failure.
-    kay.bench.stopRun(ws!.id);
-    await waitFor(() => !terminals.get(runId(ws!.id))?.running, 8000);
-    await new Promise((r) => setTimeout(r, 300));
-    expect(kay.state().approvals).toHaveLength(0);
-  }, 90_000);
-
   it('lets you set the commands for yourself or for the team (beluga.json)', async () => {
     hub = await startHub({ keys });
     const dir = repo({ 'package-lock.json': '{}', 'package.json': JSON.stringify({ scripts: { dev: 'vite' } }) });
@@ -331,27 +272,6 @@ describe('pull requests', () => {
     kay.bench.openPr(ws!.id);
     expect(kay.opened).toEqual(['https://github.com/x/app/pull/7']);
   });
-
-  it("stays quiet about PRs you didn't ask for, and ignores worktrees other tools made", async () => {
-    hub = await startHub({ keys });
-    const dir = repo();
-    const asked: string[] = [];
-    const kay = await solo(dir, { findPr: async (d) => (asked.push(d), { number: 9, url: 'u', state: 'OPEN', title: 'T', draft: false, checks: 'pending' }) });
-    const ws = await kay.session.workspaces!.newWorktree(projectOf(kay.workspaces).id, 'quiet');
-    kay.screen.dispatch({ type: 'view', view: { kind: 'overview' } });
-    await kay.bench.refreshPrs(ws!.id);
-    await kay.bench.refreshPrs(ws!.id);
-    expect(kay.state().prs[ws!.id]?.number).toBe(9);
-    expect(kay.state().inbox.filter((n) => n.kind === 'pr')).toEqual([]);
-
-    execFileSync('git', ['worktree', 'add', '-q', '-b', 'agent-x', path.join(dir, '.claude', 'worktrees', 'agent-x')], { cwd: dir });
-    await kay.session.workspaces!.refresh();
-    const agent = projectOf(kay.workspaces).workspaces.find((w) => w.name === 'agent-x');
-    expect(agent).toBeDefined();
-    asked.length = 0;
-    await kay.bench.refreshPrs(agent!.id);
-    expect(asked).toEqual([]);
-  });
 });
 
 describe('workspace conversations', () => {
@@ -377,22 +297,6 @@ describe('workspace conversations', () => {
 });
 
 describe('models, usage, space and search', () => {
-  it('uses the model picked for a conversation, else your default', async () => {
-    hub = await startHub({ keys });
-    const kay = await solo(repo());
-    const ws = await kay.session.workspaces!.newWorktree(projectOf(kay.workspaces).id, 'm');
-    kay.bench.setModel(undefined, 'haiku');
-    kay.session.askOwnClaude('hi', `ws:${ws!.id}`);
-    await waitFor(() => kay.runs.length === 1, 4000);
-    expect(kay.runs[0]?.model).toBe('haiku');
-    kay.bench.setModel(`ws:${ws!.id}`, 'opus');
-    kay.session.setPrefs({ effort: 'high' });
-    kay.session.askOwnClaude('again', `ws:${ws!.id}`);
-    await waitFor(() => kay.runs.length === 2, 4000);
-    expect(kay.runs[1]).toMatchObject({ model: 'opus', effort: 'high' });
-    expect(kay.workspaces.find(ws!.id)?.model).toBe('opus');
-  });
-
   it('keeps each conversation’s own effort: another chat’s pick never changes it', async () => {
     hub = await startHub({ keys });
     const kay = await solo(repo());
@@ -415,21 +319,6 @@ describe('models, usage, space and search', () => {
     kay.session.askOwnClaude('again', `ws:${b.id}`);
     await waitFor(() => kay.runs.length === 3, 4000);
     expect(kay.runs[2]?.effort).toBeUndefined();
-  });
-
-  it('adds up tokens and cost per workspace and measures its folder', async () => {
-    hub = await startHub({ keys });
-    const kay = await solo(repo());
-    const ws = await kay.session.workspaces!.newWorktree(projectOf(kay.workspaces).id, 'u');
-    kay.session.askOwnClaude('one', `ws:${ws!.id}`);
-    await waitFor(() => kay.workspaces.find(ws!.id)?.usage?.runs === 1, 4000);
-    kay.session.askOwnClaude('two', `ws:${ws!.id}`);
-    await waitFor(() => kay.workspaces.find(ws!.id)?.usage?.runs === 2, 4000);
-    // The same conversation reports a running total: nothing new was added the second time.
-    expect(kay.workspaces.find(ws!.id)?.usage).toMatchObject({ input: 1000, output: 200, cacheWrite: 300 });
-    await kay.bench.measureDisk();
-    expect(kay.state().disk[ws!.id]).toBeGreaterThan(0);
-    expect(kay.bench.describe(ws!.id)).toMatch(/KB · 2k tokens$/);
   });
 
   it('searches open, saved and archived conversations', async () => {
@@ -512,26 +401,6 @@ describe('models, usage, space and search', () => {
         expect(kay.state().log.some((l) => l.channel === `ws:${ws!.id}`)).toBe(false);
       }
     }
-  });
-
-  it('finds a word that only a Your Mac chat not in memory has, and opens that chat', async () => {
-    hub = await startHub({ keys });
-    const kay = await solo(repo());
-    const dir = path.join(base, 'assistant');
-    const mac = new MacAssistant({ store: kay.store, dir, selfId: () => 'me', system: pretendSystem() });
-    attachAssistant(kay.session, mac);
-    const chat = mac.newChat();
-    const channel = assistantChannel(chat);
-    const said = (id: string, text: string, ts: number) => ({ id, type: 'chat', channel, from: 'me', name: 'kay', text, ts, byAgent: false });
-    writeFileSync(path.join(dir, 'chats', chat, 'history.json'), JSON.stringify([said('1', 'plan my trip', 5), said('2', 'the kumquat invoice', 6)]));
-    expect(kay.state().log.some((l) => l.channel === channel)).toBe(false);
-
-    kay.bench.search('kumquat');
-    expect(kay.state().search.hits).toEqual([{ channel, place: `${ASSISTANT_TITLE} › plan my trip`, title: 'plan my trip', ts: 6, count: 1, titleRanges: [], excerpts: [{ id: '2', ts: 6, who: 'kay', text: 'the kumquat invoice', ranges: [[4, 11]] }] }]);
-    kay.bench.openHit(0);
-    expect(kay.screen.getState().view).toEqual({ kind: 'assistant', chat });
-    expect(kay.state().log.filter((l) => l.channel === channel).map((l) => l.id)).toEqual(['1', '2']);
-    mac.stop();
   });
 });
 

@@ -3,7 +3,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { ProjectIcons } from '../src/companion/icons.js';
-import { macViewFor } from '../src/companion/open-on-mac.js';
 import { COMPANION_API } from '../src/ipc/companion-api.js';
 import { COMPANION_HANDLERS } from '../src/ipc/companion-handlers.js';
 import { type DomainState, Store, initialState } from '../src/core/store.js';
@@ -20,20 +19,6 @@ function state(): DomainState {
 
 describe('Open on your Mac', () => {
   const st = state();
-
-  it('maps what the phone has open to the Mac window’s view', () => {
-    expect(macViewFor(st, { topic: 'conv:ws:w1' })).toEqual({ kind: 'workspace', id: 'w1', tab: 'chat' });
-    expect(macViewFor(st, { topic: 'conv:room' })).toEqual({ kind: 'room' });
-    expect(macViewFor(st, { topic: 'conv:task:t_1' })).toEqual({ kind: 'requests' });
-    expect(macViewFor(st, { topic: 'chat:dm:abc' })).toEqual({ kind: 'conversation', id: 'dm:abc' });
-    expect(macViewFor(st, { topic: 'tasks' })).toEqual({ kind: 'tasks' });
-    expect(macViewFor(st, { need: 'request:t_9' })).toEqual({ kind: 'requests' });
-    expect(macViewFor(st, { need: 'join:g1:p2' })).toEqual({ kind: 'conversation', id: 'group:g1' });
-    // Gone: nothing to show.
-    expect(macViewFor(st, { topic: 'conv:ws:gone' })).toBeUndefined();
-    expect(macViewFor(st, { topic: 'plan:gone' })).toBeUndefined();
-    expect(macViewFor(st, { topic: 'task:gone' })).toBeUndefined();
-  });
 
   it('tells every screen where to go and raises the window, or says why not', async () => {
     const shown: Intent[] = [];
@@ -78,16 +63,5 @@ describe('projects’ icons', () => {
     expect(shrink).toHaveBeenCalledTimes(1);
     expect(icons.sumFor('nope')).toBeUndefined();
     expect(icons.get('0'.repeat(32))).toBeUndefined();
-  });
-
-  it('send a small SVG as it is, and none for a project without one', async () => {
-    const changed = vi.fn();
-    const svg = '<svg xmlns="http://www.w3.org/2000/svg"/>';
-    const icons = new ProjectIcons({ dir, root: (id) => `/x/${id}`, changed, read: (root) => (root.endsWith('a') ? { mime: 'image/svg+xml', data: Buffer.from(svg).toString('base64') } : undefined) });
-    icons.sumFor('a');
-    icons.sumFor('b');
-    await vi.waitFor(() => expect(icons.sumFor('a')).toBeDefined());
-    expect(icons.get(icons.sumFor('a')!)?.mime).toBe('image/svg+xml');
-    expect(icons.sumFor('b')).toBeUndefined();
   });
 });

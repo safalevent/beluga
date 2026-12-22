@@ -30,6 +30,9 @@ import { useClaudeStarting } from './flight.js';
 import { lastMineIn } from './starting-model.js';
 import { type Shown, withLiveTails } from './live-tail.js';
 import { JUMP_LOST_TEXT, JUMP_MARK_MS, JUMP_TTL_MS, chatJumpState } from '@beluga/ui/chat-jump.js';
+import { meOn } from '@beluga/shared/factory.js';
+import { writerOf } from '@beluga/shared/written-by.js';
+import { useFactoryHere, useFactoryItem } from '../factory/item/use-factory-item.js';
 import { asSent, placeSteered, steeredMessages } from '@beluga/shared/claude-notices.js';
 import { inYourQueue } from '@beluga/ui/compose.js';
 import { type ThreadStart, threadStarts } from '../threads/threads-model.js';
@@ -191,6 +194,10 @@ export function ChatLog({ channel, empty, ahead, starting: startingHere = false 
   }, sameItems);
   const mine = useMemo(() => (ahead?.length ? [...logged, ...ahead] : logged), [logged, ahead]);
   const selfId = useApp((st) => st.selfId);
+  // On a factory everyone's messages come under its own id: who wrote each, and which are yours.
+  const factory = useFactoryHere();
+  const factoryItem = useFactoryItem();
+  const viewer = { selfId, member: factory ? meOn(factory) : undefined, othersChat: Boolean(factoryItem && !factoryItem.mine) };
   // The agent this conversation runs on: a worktree's own pick, else yours.
   const myAgent = useMyAgent();
   const ownAgent = useApp(
@@ -362,7 +369,7 @@ export function ChatLog({ channel, empty, ahead, starting: startingHere = false 
   const continued = (i: number): boolean => {
     const a = rows[i - 1];
     const b = rows[i];
-    return Boolean(a && b && a.type === 'chat' && b.type === 'chat' && a.from === b.from && a.byAgent === b.byAgent && a.via?.id === b.via?.id && b.ts - a.ts < GROUP_GAP_MS);
+    return Boolean(a && b && a.type === 'chat' && b.type === 'chat' && a.from === b.from && a.by?.id === b.by?.id && a.byAgent === b.byAgent && a.via?.id === b.via?.id && b.ts - a.ts < GROUP_GAP_MS);
   };
 
   const go = (index: number): void => {
@@ -396,7 +403,7 @@ export function ChatLog({ channel, empty, ahead, starting: startingHere = false 
                 ) : taskRun ? (
                   <TaskRunNotice mark={taskRun} channel={item.channel} id={item.type === 'system' ? item.id : undefined} />
                 ) : item.type === 'chat' ? (
-                  <ChatRow item={item} continued={continued(v.index)} ends={!continued(v.index + 1)} mine={item.from === selfId} steer={steered.waiting.get(item.id)} read={steered.read.has(item.id)} />
+                  <ChatRow item={item} continued={continued(v.index)} ends={!continued(v.index + 1)} mine={item.from === selfId} yours={writerOf(item, viewer).mine} steer={steered.waiting.get(item.id)} read={steered.read.has(item.id)} />
                 ) : item.type === 'agent' ? (
                   <AgentCard item={item} answering={notices.get(item.requestId)} tasks={part?.side === 'head' || part?.side === 'live' ? undefined : inTurn.get(item.id)} latest={item.id === latest} part={part} working={shown[v.index]?.working} subs={shown[v.index]?.subs} />
                 ) : item.type === 'shell' ? (

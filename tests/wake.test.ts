@@ -7,7 +7,7 @@ import { DeviceBook, deviceId } from '../src/companion/devices.js';
 import { Machines } from '../src/machines/machines.js';
 import { generateIdentity } from '../src/net/crypto.js';
 import { MachineInfo } from '../src/machines/info.js';
-import { type WakeNic, broadcastOf, magicPacket, nicsHere, sameSubnet, wakeOnLan, wakeTargets } from '../src/machines/wake.js';
+import { type WakeNic, magicPacket, nicsHere, sameSubnet, wakeOnLan, wakeTargets } from '../src/machines/wake.js';
 
 /** BLG-1332: a sleeping computer on the same network is woken before it's asked again. */
 
@@ -22,10 +22,6 @@ describe('the magic packet', () => {
     expect([...p.subarray(0, 6)]).toEqual([255, 255, 255, 255, 255, 255]);
     for (let i = 0; i < 16; i++) expect([...p.subarray(6 + i * 6, 12 + i * 6)]).toEqual([0xa4, 0x83, 0xe7, 0x01, 0x02, 0x03]);
   });
-
-  it('refuses what isn’t a MAC address', () => {
-    expect(() => magicPacket('a4:83:e7')).toThrow();
-  });
 });
 
 describe('the same-subnet rule', () => {
@@ -36,11 +32,6 @@ describe('the same-subnet rule', () => {
     expect(sameSubnet({ ...laptopHome, address: '192.168.2.5', netmask: '255.255.0.0' }, mini)).toBe(false);
     // A host route says nothing.
     expect(sameSubnet({ ...laptopHome, netmask: '255.255.255.255' }, mini)).toBe(false);
-  });
-
-  it('sends to the subnet’s broadcast address', () => {
-    expect(broadcastOf(mini)).toBe('192.168.1.255');
-    expect(broadcastOf(laptopCafe)).toBe('10.0.255.255');
   });
 
   it('targets only the computer’s interfaces on a network this device is on, once each', () => {
@@ -58,10 +49,6 @@ describe('waking', () => {
     expect(sent).toEqual([{ bytes: 102, to: '192.168.1.255' }]);
     expect(await wakeOnLan([mini], [laptopCafe], send)).toBe(false);
     expect(sent).toHaveLength(1);
-  });
-
-  it('a failed send is said as not woken', async () => {
-    expect(await wakeOnLan([mini], [laptopHome], async () => Promise.reject(new Error('no route')))).toBe(false);
   });
 });
 

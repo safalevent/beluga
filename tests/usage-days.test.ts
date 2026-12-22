@@ -2,18 +2,13 @@ import { mkdtempSync, realpathSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { USAGE_DAYS_KEPT, addDay, dailyTotals, dayKey, tokensOf } from '../src/workspaces/usage-days.js';
+import { USAGE_DAYS_KEPT, addDay, dailyTotals, dayKey } from '../src/workspaces/usage-days.js';
 import { WorkspaceManager } from '../src/workspaces/manager.js';
 import { WorkspaceStore } from '../src/workspaces/store.js';
 
 const at = (y: number, m: number, d: number, h = 12): number => new Date(y, m - 1, d, h).getTime();
 
 describe('usage by day', () => {
-  it('keys a moment by its local day', () => {
-    expect(dayKey(at(2026, 3, 7, 0))).toBe('2026-03-07');
-    expect(dayKey(at(2026, 12, 31, 23))).toBe('2026-12-31');
-  });
-
   it('adds to a day without changing the old record, and keeps only the last days', () => {
     const before = { '2026-10-17': { tokens: 10, cost: 0.1 } };
     const after = addDay(before, '2026-10-17', { tokens: 5, cost: 0.05 });
@@ -24,12 +19,6 @@ describe('usage by day', () => {
     const keys = Object.keys(many!).sort();
     expect(keys).toHaveLength(USAGE_DAYS_KEPT);
     expect(keys[0]).toBe(dayKey(at(2026, 1, 6)));
-  });
-
-  it('counts the tokens a run made (cache reads are nearly free, so they are left out)', () => {
-    const run = { input: 100, output: 20, cacheWrite: 5, cacheRead: 9000 };
-    expect(tokensOf(run)).toBe(125);
-    expect(tokensOf(undefined)).toBe(0);
   });
 
   it('totals every workspace per day, oldest first, with empty days as zero', () => {

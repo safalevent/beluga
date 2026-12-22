@@ -13,10 +13,12 @@ import { expandPath } from '../core/remote-work.js';
 import { isNeverSent, isSecretPath, realOf } from '../core/shares.js';
 import { writeJson } from '../net/mesh/files.js';
 import { THIS_COMPUTER } from '../shared/assistant.js';
-import { type AskAck, type ComputerAnswer, ComputerAsk, type ComputerWant, type FactoryAlways, MAX_ASK_FILE_BYTES, MAX_ASK_SECONDS, TOOL_SECONDS } from '../shared/computer-ask.js';
+import { type AskAck, type ComputerAnswer, ComputerAsk, type ComputerWant, type FactoryAlways, MAX_ASK_FILE_BYTES, MAX_ASK_SECONDS, NOT_KNOWN, TOOL_SECONDS } from '../shared/computer-ask.js';
 import { redactSecrets, redactTokens } from '../shared/steps.js';
 import { isEnvFileName } from '../workspaces/env.js';
 import { git } from '../workspaces/git.js';
+import { BranchRefused, openBranch } from './asked-branch.js';
+import { placeFor, putFile } from './asked-file.js';
 import { callShown, chromePageRefused, foundText, inputShown, namesSecret, offered, pathsIn, serverLabel, toolAnswer, toolLabel } from './asked-tools.js';
 import { refusedOnThisMac } from './env-send.js';
 import type { FactoryChat, FactoryChats } from './factory-chats.js';
@@ -33,7 +35,9 @@ import type { FactoryChat, FactoryChats } from './factory-chats.js';
  * - asks you first: any other file, every command, every call of a tool of your MCP servers (it runs
  *   here, on your own sign-ins; BLG-1703). Always covers one project's files, one exact plain command
  *   in one project, or one tool that only reads, for that one factory. Your Chrome is asked for once
- *   per message of yours;
+ *   per message of yours. Allow for this message covers its commands in one project, as long;
+ * - asks you each time: a branch it wants pushed with your GitHub (asked-branch.ts), a file it wants to
+ *   put here (asked-file.ts), and its chat coming here;
  * - never, and never asked: keys, sign-ins, .env files (they have their own ask), git's own files,
  *   Beluga's folder. By the path named and by where it really leads, before the ask and at the read.
  */
@@ -41,8 +45,8 @@ import type { FactoryChat, FactoryChats } from './factory-chats.js';
 /** How long a card waits for you before the agent goes on without it. */
 export const ANSWER_MS = 5 * 60_000;
 const DEFAULT_SECONDS = 60;
-/** One yes to your Chrome lasts this long, and never past the message it was for. */
-const CHROME_MS = 60 * 60_000;
+/** One yes to your Chrome, or to a message's commands, lasts this long, and never past the message it was for. */
+const MESSAGE_MS = 60 * 60_000;
 const MAX_WAITING = 3;
 const MAX_AT_ONCE = 6;
 /** What one message of yours lets its agent take, asked or not. */
@@ -77,12 +81,15 @@ export interface AskCard {
   readonly why: string;
   /** Offers Always for this project (or this tool). */
   readonly project?: string;
+  /** Offers Allow for this message: its other commands in that project too. */
+  readonly message?: boolean;
   readonly factory: { readonly id: string; readonly name: string; readonly chat: string };
 }
 
 interface Project {
   readonly name: string;
   readonly root: string;
+  readonly base?: string;
 }
 
 /** Where a path really is: the innermost project it is in, and that project's real folder. */
@@ -97,7 +104,11 @@ export interface FactoryAsksDeps {
   readonly projects: () => readonly Project[];
   readonly factoryName: (id: string) => string;
   /** Your answer on a card; `signal` takes the card back (then the answer is no). */
-  readonly ask: (card: AskCard, signal: AbortSignal) => Promise<'yes' | 'no' | 'project'>;
+  readonly ask: (card: AskCard, signal: AbortSignal) => Promise<'yes' | 'no' | 'project' | 'message'>;
+  /** Bring a chat from that factory here, once its turn ends; what went wrong is said to you, not to the factory. */
+  readonly bring?: (factory: string, chat: string) => void;
+  /** A chat's title there, as your app lists it. */
+  readonly chatTitle?: (factory: string, chat: string) => string | undefined;
   /** Where Always is kept. */
   readonly file: string;
   readonly run?: ShellRunner;
@@ -142,6 +153,8 @@ interface Spent {
   readonly declined: ReadonlySet<string>;
   /** When you let this message's agent use your Chrome. */
   readonly chromeAt?: number;
+  /** The projects (by folder) you let this message's agent run commands in, and when. */
+  readonly commandsAt?: Readonly<Record<string, number>>;
 }
 
 const Always = z.object({ id: z.string(), factory: z.string(), factoryName: z.string(), root: z.string(), project: z.string(), command: z.string().optional(), tool: z.string().optional(), setup: z.string().optional() });
@@ -235,7 +248,7 @@ export class FactoryAsks {
 
   private async take(factory: string, key: string, raw: unknown, reply: AskReply): Promise<void> {
     const parsed = ComputerAsk.safeParse(raw);
-    if (!parsed.success) return reply.answer(refused('That is not something this computer can be asked.'));
+    if (!parsed.success) return reply.answer(refused(NOT_KNOWN));
     const { chat, want } = parsed.data;
     const turn = this.deps.chats.turn(factory, chat);
     if (!turn) return reply.answer({ state: 'not_here', text: '' });
@@ -259,13 +272,16 @@ export class FactoryAsks {
     }
     // Stopped, or the link went, while it was answered: nothing goes.
     if (stop.signal.aborted) answer = { state: 'declined', text: 'Stopped.' };
-    this.deps.log?.(`factory asks: ${this.deps.factoryName(factory)}, ${chat}: ${want.kind}${want.kind === 'read' ? ` ${want.path}` : want.kind === 'run' ? ` ${want.command}` : want.kind === 'tool' ? ` ${want.tool}` : ''}: ${answer.state}`);
+    this.deps.log?.(`factory asks: ${this.deps.factoryName(factory)}, ${chat}: ${want.kind}${want.kind === 'read' ? ` ${want.path}` : want.kind === 'run' ? ` ${want.command}` : want.kind === 'tool' ? ` ${want.tool}` : want.kind === 'branch' ? ` ${JSON.stringify(want.branch)}` : want.kind === 'save' ? ` ${JSON.stringify(want.name)}` : ''}: ${answer.state}`);
     reply.answer(answer);
   }
 
   private decide(want: ComputerWant, job: Job): Promise<ComputerAnswer> {
     if (want.kind === 'projects') return this.projects(job);
     if (want.kind === 'find' || want.kind === 'tool') return this.tool(want, job);
+    if (want.kind === 'branch') return this.branch(want, job);
+    if (want.kind === 'save') return this.save(want, job);
+    if (want.kind === 'take') return this.bringHere(job);
     return want.kind === 'read' ? this.read(want, job) : this.command(want, job);
   }
 
@@ -403,16 +419,17 @@ export class FactoryAsks {
     if (!cwd || isSecretPath(cwd)) return refused(NOT_THERE);
     if (EXPANDS.test(command)) return refused('Write the command out in full: no $, *, ?, [ ], { }, backquotes or backslashes, so the user sees exactly what runs.');
     if (secretCommand(command, cwd, this.deps.home ?? os.homedir())) return refused(SECRET);
-    if (!this.allowed(job.factory, project, command)) {
+    if (!this.allowed(job.factory, project, command) && !this.forMessage(job, project.root)) {
       const name = this.deps.factoryName(job.factory);
       const plain = !SHELL_SYNTAX.test(command);
       const no = await this.confirm(`run ${project.root} ${command}`, job, {
         title: `The agent on ${name} wants to run a command in ${project.name} on ${THIS_COMPUTER}`,
         detail: command,
-        why: `It runs in ${project.root}, as you: it can read whatever you can, also keys and .env files. Its output goes to your chat there, for everyone on ${name} who can open it.${plain ? ' Always covers exactly this command, in this project.' : ''}`,
+        why: `It runs in ${project.root}, as you: it can read whatever you can, also keys and .env files. Its output goes to your chat there, for everyone on ${name} who can open it.${plain ? ' Always covers exactly this command, in this project.' : ' There is no Always for a command with shell signs (; & | < > ( ) ! #).'} Allow for this message lets it run any command in this project without asking, as you, until you write there again, press Stop, or an hour passes.`,
+        message: true,
         ...(plain ? { project: project.name } : {}),
         factory: { id: job.factory, name, chat: job.chat },
-      }, plain ? { root: project.root, project: project.name, command } : undefined);
+      }, plain ? { root: project.root, project: project.name, command } : undefined, project.root);
       if (no) return no;
     }
     const seconds = Math.min(MAX_ASK_SECONDS, want.timeoutSec ?? DEFAULT_SECONDS);
@@ -420,6 +437,78 @@ export class FactoryAsks {
     const kept = keepTail(res.output);
     const head = res.timedOut ? `Stopped after ${seconds} s` : `Exit code ${res.exitCode ?? '?'}`;
     return sent(`${head}${res.truncated || kept.truncated ? ' (the end of a long output)' : ''}\n${redactSecrets(kept.text) || '(no output)'}`);
+  }
+
+  /** You let this message's agent run commands in that project. */
+  private forMessage(job: Job, root: string): boolean {
+    const at = this.spentOf(job.factory, job.chat, job.turn).commandsAt?.[root];
+    return at !== undefined && (this.deps.now ?? Date.now)() - at < MESSAGE_MS;
+  }
+
+  // ---- a branch, a file, or its chat, coming here
+
+  /** What the card shows is read from what came, and that is what is pushed. */
+  private async branch(want: Extract<ComputerWant, { kind: 'branch' }>, job: Job): Promise<ComputerAnswer> {
+    const project = this.projectFor(want.project, job.turn);
+    if ('state' in project) return project;
+    if (this.full(job.factory)) return refused(BUSY);
+    try {
+      const offered = await openBranch(project.root, project.base, want.branch, want.bundle);
+      try {
+        const name = this.deps.factoryName(job.factory);
+        const no = await this.confirm(`push ${project.root} ${want.branch} ${want.bundle.length}`, job, {
+          title: `The agent on ${name} wants to push a branch of ${project.name} with your git sign-in`,
+          detail: offered.detail,
+          why: `${THIS_COMPUTER} pushes exactly these commits, never forced. Your own files in ${project.name} stay as they are.${offered.runsThere ? ' It changes what the server runs by itself after a push (its workflows): read those first.' : ''}`,
+          factory: { id: job.factory, name, chat: job.chat },
+        }, undefined);
+        return no ?? sent(await offered.push());
+      } finally {
+        offered.close();
+      }
+    } catch (err) {
+      if (err instanceof BranchRefused) return refused(err.message);
+      throw err;
+    }
+  }
+
+  private async save(want: Extract<ComputerWant, { kind: 'save' }>, job: Job): Promise<ComputerAnswer> {
+    const project = want.project ? this.projectFor(want.project, job.turn) : undefined;
+    if (project && 'state' in project) return project;
+    const top = project?.root ?? path.join(this.deps.home ?? os.homedir(), 'Downloads');
+    const to = await placeFor(top, want.to, want.name);
+    if ('refused' in to) return refused(to.refused);
+    if (neverSent(to.file, project?.root)) return refused(SECRET);
+    const bytes = Buffer.from(want.data, 'base64');
+    const name = this.deps.factoryName(job.factory);
+    const no = await this.confirm(`save ${to.file}`, job, {
+      title: `The agent on ${name} wants to save a file on ${THIS_COMPUTER}`,
+      detail: `${to.file}\n${bytes.length < 1024 ? `${bytes.length} bytes` : `${Math.round(bytes.length / 1024)} KB`}`,
+      why: `It comes from your chat on ${name}. Nothing is there now, so nothing is replaced. Open it only if you expected it.`,
+      factory: { id: job.factory, name, chat: job.chat },
+    }, undefined);
+    if (no) return no;
+    // Looked at again: the folder may be another one by now.
+    const now = await placeFor(top, want.to, want.name);
+    if ('refused' in now || now.file !== to.file) return refused('The folder there changed meanwhile. Nothing was saved.');
+    await putFile(to.file, bytes);
+    return sent(`Saved as ${to.file}.`);
+  }
+
+  /** The chat it asks from, and no other. */
+  private async bringHere(job: Job): Promise<ComputerAnswer> {
+    if (!this.deps.bring) return refused('A chat can’t be moved there.');
+    const name = this.deps.factoryName(job.factory);
+    const title = this.deps.chatTitle?.(job.factory, job.chat)?.replace(/[\p{Cc}\p{Cf}\u2028\u2029]/gu, ' ').slice(0, 120);
+    const no = await this.confirm('take', job, {
+      title: `The agent on ${name} wants to continue your chat on ${THIS_COMPUTER}`,
+      detail: `${title ? `“${title}”` : 'The chat it works in'} comes with its branch, its changes not committed, its scratch files and its conversation.`,
+      why: `It comes once its turn there ends, and goes on here with your own agent. The one on ${name} goes to the Archive there.`,
+      factory: { id: job.factory, name, chat: job.chat },
+    }, undefined);
+    if (no) return no;
+    this.deps.bring(job.factory, job.chat);
+    return sent('The user allowed it. The chat moves there when this turn ends. Finish your reply now; the conversation goes on there.');
   }
 
   // ---- your own tools
@@ -471,7 +560,7 @@ export class FactoryAsks {
     const now = this.deps.now ?? Date.now;
     const allowed = (): boolean => {
       const at = this.spentOf(job.factory, job.chat, job.turn).chromeAt;
-      return at !== undefined && now() - at < CHROME_MS;
+      return at !== undefined && now() - at < MESSAGE_MS;
     };
     if (allowed()) return undefined;
     const name = this.deps.factoryName(job.factory);
@@ -488,7 +577,7 @@ export class FactoryAsks {
   // ---- asking you
 
   /** Undefined: you allowed it. Else what the agent hears. */
-  private async confirm(what: string, job: Job, card: AskCard, always: Pick<FactoryAlways, 'root' | 'project' | 'command' | 'tool' | 'setup'> | undefined): Promise<ComputerAnswer | undefined> {
+  private async confirm(what: string, job: Job, card: AskCard, always: Pick<FactoryAlways, 'root' | 'project' | 'command' | 'tool' | 'setup'> | undefined, commandsIn?: string): Promise<ComputerAnswer | undefined> {
     const said = this.spentOf(job.factory, job.chat, job.turn);
     if (said.declined.has(what)) return { state: 'declined', text: 'The user declined this already. Do not ask again; go on without it.' };
     if (this.full(job.factory)) return refused(BUSY);
@@ -505,6 +594,10 @@ export class FactoryAsks {
       }
       // Stopped, or too long after your message, by the time you said yes.
       if (job.signal.aborted || !this.deps.chats.turn(job.factory, job.chat)) return { state: 'declined', text: 'Stopped.' };
+      if (answer === 'message' && commandsIn !== undefined) {
+        const at = this.spentOf(job.factory, job.chat, job.turn);
+        this.keepSpent(job.factory, job.chat, job.turn, { ...at, commandsAt: { ...at.commandsAt, [commandsIn]: (this.deps.now ?? Date.now)() } });
+      }
       if (answer === 'project' && always) this.keep({ factory: job.factory, factoryName: card.factory.name, ...always });
       return undefined;
     } finally {

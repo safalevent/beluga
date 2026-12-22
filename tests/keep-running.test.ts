@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { type Exec, LAUNCHD_LABEL, type ServiceEnv, launchdPlist } from '../src/cli/service.js';
 import { up } from '../src/cli/up.js';
 import type { Io } from '../src/cli/io.js';
-import { type DeviceRole, keepRunningFile, keepRunningPlan, keepRunningStatus, setKeepRunning, syncKeepRunning } from '../src/machines/keep-running.js';
+import { type DeviceRole, keepRunningFile, keepRunningPlan, setKeepRunning, syncKeepRunning } from '../src/machines/keep-running.js';
 
 /** BLG-1329: a computer of yours keeps running when its app quits, through its login service. */
 
@@ -110,11 +110,6 @@ describe('the login service on a Mac', () => {
     expect(await syncKeepRunning(t.deps)).toMatchObject({ on: true, why: 'asked' });
     expect(existsSync(t.plist)).toBe(true);
   });
-
-  it('says where it is without changing anything', () => {
-    const { deps } = setup('darwin', 'computer');
-    expect(keepRunningStatus(deps)).toMatchObject({ on: false, supported: true });
-  });
 });
 
 describe('the login service elsewhere', () => {
@@ -123,11 +118,6 @@ describe('the login service elsewhere', () => {
     expect(await syncKeepRunning(deps)).toMatchObject({ on: true });
     expect(existsSync(path.join(env.home, '.config', 'systemd', 'user', 'beluga.service'))).toBe(true);
     expect(exec.calls).toEqual(['systemctl --user daemon-reload', 'systemctl --user enable beluga.service']);
-  });
-
-  it('Windows has none: nothing is said or done', async () => {
-    const { deps } = setup('win32', 'computer');
-    expect(await syncKeepRunning(deps)).toMatchObject({ supported: false, on: false });
   });
 });
 

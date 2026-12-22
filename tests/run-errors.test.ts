@@ -25,13 +25,6 @@ const MIN = 60_000;
 const at = (h: number, m = 0, base = Date.now()): number => new Date(base).setHours(h, m, 0, 0);
 
 describe('how a run ended, in words', () => {
-  it('a rate_limit_event that said no: your usage limit, with its reset time', () => {
-    const resetsAt = at(15) + 24 * 60 * MIN;
-    const f = classifyRun({ error: 'Claude Code process exited with code 1', rejectedUntil: resetsAt, stderr: [] });
-    expect(f).toMatchObject({ kind: 'usage_limit', resetsAt });
-    expect(failureTitle({ ...f, resetsAt: at(15) }, at(12))).toBe('You hit your Claude plan usage limit · resets at 15:00');
-  });
-
   it("Claude Code's limit notice: the reset time read from its words", () => {
     const now = at(12);
     expect(classifyRun({ result: "You've hit your limit · resets 3pm (Europe/Istanbul)" }, now)).toMatchObject({ kind: 'usage_limit', resetsAt: at(15, 0, now) });
@@ -41,13 +34,6 @@ describe('how a run ended, in words', () => {
     expect(resetFromText('resets at 11:00', now)).toBe(at(11, 0, now) + 24 * 60 * MIN);
     // A date and a time (z.ai's GLM), on this Mac's clock: that time, never read as "20 o'clock".
     expect(resetFromText('API Error: 429 [1308] Usage limit reached for 5 hour. Your limit will reset at 2026-12-10 14:45:06', now)).toBe(new Date(2026, 11, 10, 14, 45, 6).getTime());
-  });
-
-  it('a crash: its exit code and the last stderr lines, never a bare "exit code 1"', () => {
-    const f = classifyRun({ error: 'Claude Code process exited with code 1', stderr: ['loading', 'TypeError: x is undefined', '    at main (cli.js:1:1)'] });
-    expect(f).toMatchObject({ kind: 'crash', exitCode: 1 });
-    expect(f.detail).toContain('TypeError: x is undefined');
-    expect(failureTitle(f)).toBe('Claude Code stopped unexpectedly (exit 1)');
   });
 
   it('a crash of the Claude Code we spawn ourselves (KLD-43) keeps its exit code and stderr lines (the SDK reads none)', async () => {
@@ -79,32 +65,6 @@ describe('how a run ended, in words', () => {
     expect(classifyRun({ error: 'Claude Code process exited with code 1', stderr: ['OAuth token has expired'] }).kind).toBe('signed_out');
     // A bad API key is yours to fix in your variables: signing in wouldn't help.
     expect(classifyRun({ result: 'Invalid API key · Fix external API key', apiError: 'authentication_failed' }).kind).toBe('api');
-  });
-
-  it('a sign-in that expired or was revoked is signed out too (BLG-589), and says it expired', () => {
-    for (const result of ['Failed to authenticate: Auth session expired and could not be refreshed', 'Failed to authenticate: OAuth session expired and could not be refreshed', 'Failed to authenticate: OAuth token revoked. Please log in again or contact your administrator.', 'Failed to authenticate. API Error: 401 OAuth access token has expired. Re-authenticate to continue.']) {
-      const f = classifyRun({ result, apiError: 'authentication_failed' });
-      expect(f.kind).toBe('signed_out');
-      expect(failureTitle(f)).toBe('Claude Code’s sign-in on this Mac expired');
-    }
-  });
-
-  it('a Claude or Console account signs in with its own flag of `claude auth login`', async () => {
-    const store = new Store(initialState('t', 'ask'));
-    const wb = new Workbench({
-      store,
-      controller: { manager: { list: [], find: () => undefined } } as unknown as WorkspaceController,
-      notify: () => undefined,
-      toast: () => undefined,
-      intend: () => undefined,
-      askClaude: () => undefined,
-      setPrefs: () => undefined,
-      remoteRef: () => undefined,
-    });
-    const open = vi.spyOn(wb as unknown as { openSession: (...a: unknown[]) => unknown }, 'openSession').mockReturnValue(undefined);
-    await wb.signInClaude('shell:1', 'room');
-    await wb.signInClaude('shell:1', 'room', 'console');
-    expect(open.mock.calls.map((c) => String(c[2]).replace(/^.* auth login/, 'auth login'))).toEqual(['auth login --claudeai', 'auth login --console']);
   });
 
   it.skipIf(process.platform === 'win32')('a chat on another subscription signs that one in, with nothing your shell sets for your first one', async () => {

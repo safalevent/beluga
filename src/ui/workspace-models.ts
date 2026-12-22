@@ -237,6 +237,14 @@ export function nameAmongWorktrees(projects: readonly Project[], ws: Workspace):
   return chat && severalWorktreesOf(projects, chat).find((w) => w.ws.id === ws.id)?.name;
 }
 
+/** What a chat's worktrees say on its row, as they have none: the first with something to say (work to land, a conflict…) and the first with commits its open pull request lacks. */
+export function chatGitOf(state: AppState, chat: Pick<Workspace, 'id' | 'worktrees'>): { readonly state?: WorkspaceState; readonly gap?: { readonly count: number; readonly number: number } } {
+  const all = chatWorktreesOf(state.projects, chat);
+  const said = all.map((w) => stateOf(state, w, 0)).find((st) => st.tone === 'error' || st.tone === 'warn' || st.tone === 'info');
+  const gap = all.map((w) => notOnPr(state.prs[w.id], w)).find((g) => g !== undefined);
+  return { ...(said ? { state: said } : {}), ...(gap ? { gap } : {}) };
+}
+
 /** The projects a chat works in (one per project, in the order its worktrees came), for its chips. */
 export function chatProjectsOf(projects: readonly Project[], chat: Pick<Workspace, 'id' | 'worktrees'>): Array<{ readonly id: string; readonly name: string }> {
   const seen = new Map<string, string>();
@@ -250,6 +258,12 @@ export function findWorkspace(projects: readonly Project[], id: string): Workspa
     if (ws) return ws;
   }
   return undefined;
+}
+
+/** Where a workspace's work is: a chat's first live worktree (its agent's folder), else its own folder. */
+export function workFolderOf(projects: readonly Project[], ws: Workspace): string {
+  const tree = (ws.worktrees ?? []).map((id) => findWorkspace(projects, id)).find((w) => w?.kind === 'worktree' && !w.archived && !w.pending);
+  return tree?.path ?? ws.path;
 }
 
 /** Left / right columns on one line, right side kept visible. */

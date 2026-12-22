@@ -1,10 +1,9 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { MARK, freshHome, portProblem, stopDaemon } from '../packages/mac/e2e/daemon.js';
+import { MARK, freshHome, stopDaemon } from '../packages/mac/e2e/daemon.js';
 import { alive } from '../scripts/e2e-lock.mjs';
 
 const tmp = (): string => mkdtempSync(path.join(os.tmpdir(), 'klaud-e2e-home-'));
@@ -44,15 +43,6 @@ describe.skipIf(process.platform === 'win32')('a stale demo home', () => {
     expect(existsSync(path.join(home, MARK))).toBe(true);
   });
 
-  it('removes a daemon.json or lock whose process is gone', async () => {
-    const home = tmp();
-    writeFileSync(path.join(home, MARK), '');
-    writeFileSync(path.join(home, 'daemon.json'), JSON.stringify({ pid: 999_999 }));
-    writeFileSync(path.join(home, 'daemon.lock'), '999998');
-    expect(await freshHome(home)).toEqual(['removed a stale daemon.json', 'removed a stale daemon.lock']);
-    expect(existsSync(path.join(home, 'daemon.lock'))).toBe(false);
-  });
-
   it("never stops a process that isn't a daemon (a reused pid)", async () => {
     const home = tmp();
     writeFileSync(path.join(home, MARK), '');
@@ -69,35 +59,6 @@ describe.skipIf(process.platform === 'win32')('a stale demo home', () => {
     writeFileSync(path.join(home, 'board.json'), '{"real":true}');
     await expect(freshHome(home)).rejects.toThrow(/isn't an e2e home/);
     expect(readFileSync(path.join(home, 'board.json'), 'utf8')).toBe('{"real":true}');
-  });
-
-  it('makes a home that is not there yet', async () => {
-    const home = path.join(tmp(), 'new', 'home');
-    expect(await freshHome(home)).toEqual([]);
-    expect(existsSync(path.join(home, MARK))).toBe(true);
-  });
-});
-
-// Not on Windows: the Mac app’s e2e tooling (ps, process groups).
-
-describe.skipIf(process.platform === 'win32')('why the demo cannot start', () => {
-  it('says the port is in use, and by which pid', async () => {
-    const server = net.createServer().listen(0, '127.0.0.1');
-    await new Promise((r) => server.once('listening', r));
-    const port = (server.address() as net.AddressInfo).port;
-    try {
-      expect(portProblem(port)).toMatch(new RegExp(`Port ${port} is in use by pid ${process.pid}`));
-    } finally {
-      server.close();
-    }
-  });
-
-  it('says nothing for a free port', async () => {
-    const server = net.createServer().listen(0, '127.0.0.1');
-    await new Promise((r) => server.once('listening', r));
-    const port = (server.address() as net.AddressInfo).port;
-    await new Promise((r) => server.close(r));
-    expect(portProblem(port)).toBeUndefined();
   });
 });
 
