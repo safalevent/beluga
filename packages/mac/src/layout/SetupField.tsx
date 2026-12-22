@@ -3,6 +3,7 @@ import type { SetupRun } from '@beluga/core/work-store.js';
 import { lastLine, progressLine } from '@beluga/shared/setup-progress.js';
 import { Button, Dot } from '../components/ui.js';
 import { useApi } from '../lib/beluga.js';
+import { useOwnerReadWhy } from '../factory/item/use-factory-item.js';
 import { useClock } from '../lib/window-active.js';
 import s from './SetupField.module.css';
 
@@ -21,8 +22,9 @@ export function SetupField({ wsId, run }: { wsId: string; run: SetupRun }) {
   const [open, setOpen] = useState(false);
   const [log, setLog] = useState<string | undefined>();
   const p = run.progress;
+  const notYours = useOwnerReadWhy('workbench.setupLog', wsId);
   useEffect(() => {
-    if (!open) return;
+    if (!open || notYours) return;
     let live = true;
     const read = (): void =>
       void api.workbench.setupLog(wsId).then(
@@ -36,7 +38,7 @@ export function SetupField({ wsId, run }: { wsId: string; run: SetupRun }) {
       live = false;
       clearInterval(t);
     };
-  }, [api, wsId, open, running]);
+  }, [api, wsId, open, running, notYours]);
   const status = running
     ? `${run.waiting ? 'Waiting for the main folder’s setup · ' : ''}${p ? progressLine(p, now) : 'Starting…'}`
     : run.status === 'done'

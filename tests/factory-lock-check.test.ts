@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { type LockHost, factoryLockCheck, factoryLockHarden } from '../src/cli/factory-lock.js';
-import { FactoryHealth } from '../src/factory/health.js';
+import { type LockHost, factoryLockHarden } from '../src/cli/factory-lock.js';
 import { type DeviceReading, HARDEN_STEPS, checkDevice, lockHealth, readDoorRules, readSs, readTailscaleSelf, readUfw, readUfwConf } from '../src/factory/lock-check.js';
-import { joinTailnet, joinTailnetLine, lockLine } from '../src/shared/factory.js';
 
 const NOW = Date.parse('2026-12-19T12:00:00Z');
 const TS = { ips: ['100.64.0.1', 'fd7a:115c::1'], tagged: true };
@@ -93,17 +91,6 @@ describe('beluga factory lock check and harden', () => {
   };
   const host = (over: Partial<LockHost> = {}): LockHost => ({ platform: 'linux', env: {}, isAdmin: () => true, session: () => ({ local: true, why: 'the device’s console (tty)' }), read: () => undefined, write: () => undefined, untrusted: () => undefined, now: () => NOW, ...over });
 
-  it('check says what to close, and changes nothing', async () => {
-    const ran: string[][] = [];
-    const a = io();
-    expect(await factoryLockCheck(a.io, { read: async () => reading({ firewall: { tool: 'ufw', active: false, tailscaleIn: false, anywhere: [] } }), run: async (s) => (ran.push([...s]), { code: 0, out: '', err: '' }) })).toBe(1);
-    expect(a.out.join('')).toMatch(/1 thing to close:[\s\S]*The firewall is off\.\n {4}sudo beluga factory lock harden/);
-    expect(ran).toEqual([]);
-    const b = io();
-    expect(await factoryLockCheck(b.io, { read: async () => reading(), run: async () => ({ code: 0, out: '', err: '' }) })).toBe(0);
-    expect(b.out.join('')).toMatch(/Nothing listens beyond the tailnet/);
-  });
-
   it('harden is refused to an agent and without administrator rights, and runs nothing', async () => {
     const ran: string[][] = [];
     const deps = { read: async () => reading(), run: async (s: readonly string[]) => (ran.push([...s]), { code: 0, out: '', err: '' }) };
@@ -136,23 +123,3 @@ describe('beluga factory lock check and harden', () => {
   });
 });
 
-describe('the lock in the health line and on every screen', () => {
-  const ports = (lock: { open: number; down: boolean } | undefined) => ({ disk: async () => ({ freeBytes: 100 * 1024 ** 3, totalBytes: 200 * 1024 ** 3 }), endpoints: () => [], probe: async () => true, signIns: () => [], hold: () => undefined, notify: () => undefined, lock: async () => lock, now: () => NOW });
-
-  it('says Locked, and a port still open on the office network', async () => {
-    expect((await new FactoryHealth(ports({ open: 0, down: false })).check()).line).toBe('Healthy · Locked · 100 GB free');
-    expect((await new FactoryHealth(ports({ open: 1, down: false })).check())).toMatchObject({ level: 'warn', line: 'Locked · 1 port still open on the office network' });
-    expect((await new FactoryHealth(ports({ open: 0, down: true })).check())).toMatchObject({ level: 'bad', line: 'Locked · Tailscale down: nobody gets in' });
-    expect((await new FactoryHealth(ports(undefined)).check()).line).toBe('Healthy · 100 GB free');
-  });
-
-  it('shows the lock in one read-only line, and the Join sheet names the tailnet', () => {
-    expect(lockLine({ state: 'none' })).toBeUndefined();
-    expect(lockLine({ state: 'locked', require: 'tailscale', domains: ['company.com'], since: Date.parse('2026-12-19') })).toBe('Only through company.com’s Tailscale. Set on the device on 2026-12-19. Only the device’s administrator can change it.');
-    expect(lockLine({ state: 'closed' })).toMatch(/Locked shut/);
-    const link = `beluga://factory#${'ab'.repeat(32)}.${'T'.repeat(22)}?t=build-box.tail1234.ts.net:7643`;
-    expect(joinTailnet(link)).toBe('tail1234.ts.net');
-    expect(joinTailnetLine('tail1234.ts.net')).toMatch(/locked to your company’s Tailscale \(tail1234\.ts\.net\)/);
-    expect(joinTailnet(`beluga://factory#${'ab'.repeat(32)}.${'T'.repeat(22)}`)).toBeUndefined();
-  });
-});

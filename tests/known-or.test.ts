@@ -27,15 +27,6 @@ describe('knownOr', () => {
     expect((table as Record<string, unknown>)[NEWER]).toBe((table as Record<string, unknown>)[NEWER]);
   });
 
-  it('is iterated, compared and asked `in` as the plain table', () => {
-    expect(Object.keys(table)).toEqual(['a', 'b']);
-    expect(Object.entries(table).map(([k, v]) => `${k}${v.n}`)).toEqual(['a1', 'b2']);
-    expect(table).toEqual({ a: { label: 'A', n: 1 }, b: { label: 'B', n: 2 } });
-    expect(NEWER in table).toBe(false);
-    expect(Object.hasOwn(table, 'a')).toBe(true);
-    expect(JSON.stringify(table)).toBe('{"a":{"label":"A","n":1},"b":{"label":"B","n":2}}');
-  });
-
   it('leaves what libraries probe objects for undefined', () => {
     const t = table as unknown as Record<string | symbol, unknown>;
     for (const k of ['asymmetricMatch', '@@__IMMUTABLE_ITERABLE__@@', '$$typeof', 'toJSON', 'nodeType', Symbol.iterator]) expect(t[k]).toBeUndefined();

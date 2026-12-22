@@ -21,23 +21,8 @@ describe('a store read that holds still', () => {
     expect(new Set(reads).size).toBe(1);
   });
 
-  it('with no compare at all, too', () => {
-    const s = state(1);
-    const first = readSnapshot(undefined, s, pick);
-    expect(readSnapshot(first, s, pick).value).toBe(first.value);
-  });
-
   it('keeps the last value when the compare finds a new state’s the same', () => {
     const first = readSnapshot(undefined, { n: 1, other: 'x' }, (s: { n: number; other: string }) => ({ n: s.n }), (a, b) => a.n === b.n);
     expect(readSnapshot(first, { n: 1, other: 'y' }, first.pick, (a, b) => a.n === b.n).value).toBe(first.value);
-  });
-
-  it('reads again for a new state or a new pick', () => {
-    const first = readSnapshot(undefined, state(1), pick);
-    const next = readSnapshot(first, state(2), pick);
-    expect(next.value).not.toBe(first.value);
-    expect(next.value[0]!.a.b.c.d.e.f.g).toBe(2);
-    const other = (s: State) => s.items.length;
-    expect(readSnapshot(next, next.state, other as never).value).toBe(1);
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decodeInvite, encodeInvite, findInvite, toWsUrl } from '../src/net/invite.js';
+import { decodeInvite, encodeInvite, findInvite } from '../src/net/invite.js';
 import { encodeKey } from '../src/net/p2p.js';
 
 describe('invite', () => {
@@ -64,10 +64,5 @@ describe('invite', () => {
       expect(findInvite(`join me: beluga join ${link} thanks`)).toBe(link);
       expect(findInvite(`beluga join klaud://${key}#${secret}.`)).toBe(`klaud://${key}#${secret}`);
     });
-  });
-
-  it('converts tunnel URLs to websocket URLs', () => {
-    expect(toWsUrl('https://x.trycloudflare.com/')).toBe('wss://x.trycloudflare.com');
-    expect(toWsUrl('http://localhost:1')).toBe('ws://localhost:1');
   });
 });

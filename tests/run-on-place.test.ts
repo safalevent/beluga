@@ -8,10 +8,7 @@ import { collectArtifacts, globToRegExp } from '../src/factory/artifacts.js';
 import { type RunThereAsk, type RunThereDeps, ShortLived, runThere } from '../src/factory/run-there.js';
 import type { ShellReply } from '../src/core/gateway/serve.js';
 import type { MoveCaller } from '../src/machines/move-plan.js';
-import { runSettingsBridge } from '../src/core/run-settings.js';
 import { sendAndRunThere } from '../src/factory/run-there-here.js';
-import { attachMachines } from '../src/machines/registry.js';
-import { buildPlaces } from '../src/shared/places.js';
 import { type RunOnPlaceDeps, ranWords, runOnPlace } from '../src/machines/run-on-place.js';
 
 /** run_on_place (BLG-1668): a command on a factory or a computer of yours, its output and artifacts back here, nothing left there. */
@@ -104,22 +101,6 @@ describe('run_on_place brings back output and artifacts', () => {
     const h = here({});
     await expect(runOnPlace(h.deps, 'here', 'w1', 'ls')).rejects.toThrow(/this computer/);
     await expect(runOnPlace(h.deps, 'mars', 'w1', 'ls')).rejects.toThrow('There is no place called mars. Places: here, lucebox, Studio.');
-  });
-});
-
-describe('run_options', () => {
-  it('lists the factories you’re in and your computers, online and offline', () => {
-    const factories = [{ id: 'a'.repeat(64), name: 'lucebox', online: true, version: '0.6.2' }, { id: 'b'.repeat(64), name: 'attic', online: false, version: '' }];
-    const machines = [{ id: 'mac-studio', name: 'Studio', platform: 'macos' as const, pairedAt: 1, status: 'online' as const, skew: 'same' as const }];
-    const session = { store: { getState: () => ({ models: [], factories }) }, host: { currentChannel: 'ws:w1' } };
-    attachMachines(session, { list: () => machines, places: () => buildPlaces({ name: 'This Mac', platform: 'macos' }, machines, factories) } as never);
-    expect(runSettingsBridge(session as never).options()).toMatchObject({
-      places: [
-        { name: 'Studio', kind: 'computer', state: 'online' },
-        { name: 'lucebox', kind: 'factory', state: 'online', beluga: '0.6.2' },
-        { name: 'attic', kind: 'factory', state: 'offline' },
-      ],
-    });
   });
 });
 

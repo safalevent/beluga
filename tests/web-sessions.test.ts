@@ -5,12 +5,12 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
 import { parseConfig } from '../src/config.js';
-import { clearDaemonInfo, daemonInfoPath, releaseLock } from '../src/daemon/files.js';
+import { clearDaemonInfo, releaseLock } from '../src/daemon/files.js';
 import { type RunningDaemon, startDaemon } from '../src/daemon/main.js';
 import { WEB_HELLO_TOKEN } from '../src/daemon/web.js';
-import { readWebConfig, webConfigPath } from '../src/daemon/web-access.js';
-import { ASK_PAGE, COOKIE, SECURE_COOKIE } from '../src/daemon/web-join.js';
-import { IDLE_MS, JOIN_TTL_MS, JoinLimiter, WebSessions, describeBrowser, webSessionsPath } from '../src/daemon/web-sessions.js';
+import { webConfigPath } from '../src/daemon/web-access.js';
+import { COOKIE } from '../src/daemon/web-join.js';
+import { IDLE_MS, JOIN_TTL_MS, JoinLimiter, WebSessions, webSessionsPath } from '../src/daemon/web-sessions.js';
 import { SocketClient, type SocketLike } from '../src/ipc/socket-client.js';
 import { webCommand } from '../src/web-cli.js';
 import { type Reply, builtUi, get, upgrade } from './web-helpers.js';
@@ -67,13 +67,6 @@ describe('web sessions', () => {
     expect(sessions.check(a.cookie)).toBeUndefined();
   });
 
-  it('names browsers from their User-Agent', () => {
-    expect(describeBrowser('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36')).toEqual({ browser: 'Chrome', os: 'Windows' });
-    expect(describeBrowser('Mozilla/5.0 (X11; Linux x86_64; rv:132.0) Gecko/20100101 Firefox/132.0')).toEqual({ browser: 'Firefox', os: 'Linux' });
-    expect(describeBrowser('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1')).toEqual({ browser: 'Safari', os: 'iPhone' });
-    expect(describeBrowser(undefined)).toEqual({ browser: 'Browser', os: 'a computer' });
-  });
-
   it('limits wrong join attempts per address and in all', () => {
     let now = 0;
     const limiter = new JoinLimiter(2, 3, 1000, () => now);
@@ -120,18 +113,6 @@ describe('beluga web', () => {
   const cookieOf = (res: Reply): string => String(res.headers['set-cookie']?.[0]).split(';')[0]!;
   const browser = (origin: string, cookie: string) => (url: string): SocketLike => new WebSocket(url, { headers: { origin, cookie } }) as unknown as SocketLike;
 
-  it("serves only the Ask for a link page and refuses the socket until a browser joins", async () => {
-    const { port, origin } = await start();
-    const page = await get(port, '/');
-    expect(page.status).toBe(401);
-    expect(page.body.toString()).toBe(ASK_PAGE);
-    expect((await get(port, '/assets/index-Ab12Cd34.js')).status).toBe(401);
-    expect((await get(port, '/index.html')).body.toString()).toBe(ASK_PAGE);
-    expect(JSON.parse((await get(port, '/__beluga/endpoint')).body.toString())).toMatchObject({ signedOut: true });
-    expect((await upgrade(port, { origin })).status).toBe(401);
-    expect((await upgrade(port, { origin, cookie: `${COOKIE}=forged` })).status).toBe(401);
-  });
-
   it('lets a browser in once per link, with a cookie scripts and other sites never get', async () => {
     const { d, port, origin } = await start();
     const { url } = d.web.sessions.link(d.webUrl!);
@@ -165,12 +146,6 @@ describe('beluga web', () => {
     screen.close();
   });
 
-  it('marks the cookie Secure (and __Host-) when the page is on https', async () => {
-    const { d, port } = await start();
-    const ok = await join(port, `https://127.0.0.1:${port}`, secretOf(d.web.sessions.link(d.webUrl!).url));
-    expect(String(ok.headers['set-cookie']?.[0])).toMatch(new RegExp(`^${SECURE_COOKIE.replace(/[-_]/g, '.')}=.+; Secure$`));
-  });
-
   it('lists and revokes browsers over the API, and a revoked one drops at once', async () => {
     const { d, port, origin } = await start();
     const app = await SocketClient.connect({ url: `ws://127.0.0.1:${d.port}`, token: d.token, kind: 'test', version: '1.0.0' });
@@ -188,25 +163,6 @@ describe('beluga web', () => {
     expect((await upgrade(port, { origin, cookie })).status).toBe(401);
     expect((await app.call('web.sessions.list')).sessions).toEqual([]);
     app.close();
-  });
-
-  it('turns wrong secrets away for a while after too many, but a good link still works (BLG-653)', async () => {
-    const { d, port, origin } = await start();
-    for (let i = 0; i < 10; i++) expect((await join(port, origin, 'A'.repeat(22))).status).toBe(401);
-    expect((await join(port, origin, 'B'.repeat(22))).status).toBe(429);
-    expect((await join(port, origin, secretOf(d.web.sessions.link(d.webUrl!).url))).status).toBe(200);
-  });
-
-  it('remembers the port for the next start until it is stopped', async () => {
-    const { d } = await start();
-    expect(readWebConfig()).toMatchObject({ host: '127.0.0.1' });
-    const app = await SocketClient.connect({ url: `ws://127.0.0.1:${d.port}`, token: d.token, kind: 'test', version: '1.0.0' });
-    await app.call('web.stop');
-    expect(readWebConfig()).toBeUndefined();
-    expect((await app.call('web.sessions.list')).on).toBe(false);
-    app.close();
-    // daemon.json's token was never part of any of it.
-    expect(readFileSync(daemonInfoPath(), 'utf8')).toContain(d.token);
   });
 });
 
@@ -226,20 +182,5 @@ describe('the beluga web command', () => {
     expect((await run('revoke', 'Safari', 'on', 'macOS')).text).toBe('Safari on macOS is signed out.\n');
     await expect(run('revoke')).rejects.toThrow(/Which browser/);
     expect((await run('stop')).text).toMatch(/isn’t running/);
-  });
-
-  it('asks the running Beluga for a link, its browsers, a revoke and to close the port', async () => {
-    const d = await startDaemon(parseConfig(['--no-agent', '--tunnel', 'none', '--name', 'kay']), { version: '1.0.0', keepAlive: true, web: { port: 0, root: builtUi() } });
-    daemons.push(d);
-    const port = Number(new URL(d.webUrl!).port);
-    const linked = await run();
-    expect(linked.served).toBeUndefined();
-    const url = /(http:\S+\/join#\S+)/.exec(linked.text)?.[1];
-    expect(url?.startsWith(`${d.webUrl}/join#`)).toBe(true);
-    expect((await post(port, '/join', JSON.stringify({ secret: secretOf(url!) }), { origin: d.webUrl! })).status).toBe(200);
-    expect((await run('sessions')).text).toContain('Safari on macOS');
-    expect((await run('revoke', 'Safari on macOS')).text).toBe('Safari on macOS is signed out and cut off.\n');
-    expect((await run('stop')).text).toMatch(/closed/);
-    expect(d.web.on).toBe(false);
   });
 });

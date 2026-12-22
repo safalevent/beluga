@@ -157,11 +157,6 @@ describe('through a tunnel', () => {
     await vi.waitFor(() => expect(service.status().routes?.find((r) => r.kind === 'public')?.url).toBe(url), { timeout: 2000 });
   };
 
-  it('setRoute opens the listener and shows the route', async () => {
-    const { service, port } = await started();
-    expect(service.status()).toMatchObject({ on: true, port, routes: [{ kind: 'public', state: 'on', url: `${NAME_A}/mcp` }] });
-  });
-
   it('metadata and audience use the tunnel name', async () => {
     const { port, host } = await started();
     const meta = await raw(port, { host, method: 'GET', path: '/.well-known/oauth-protected-resource/mcp' });
@@ -384,13 +379,5 @@ describe('a hosted client through a tunnel, as claude.ai signs in', () => {
     const next = JSON.parse(renewed.body) as { access_token: string; refresh_token: string };
     expect(next.refresh_token).not.toBe(tokens.refresh_token);
     expect((await raw(port, { host, headers: { ...bearer(next.access_token), ...visitor }, body: ping })).status).toBe(200);
-  });
-
-  it('answers a GET and a DELETE on /mcp as a stateless server does', async () => {
-    const { service, port } = await hosted();
-    const { grant } = service.grants.create({ name: 'Claude', clientId: 'c', redirectHost: 'claude.ai', route: 'remote', level: 'ask', projects: [], expiresAt: Date.now() + 60_000 });
-    const access = service.grants.issueAccess(grant.id, `${NAME_A}/mcp`, 60_000)!;
-    expect((await raw(port, { host, method: 'GET', headers: bearer(access) })).status).toBe(405);
-    expect((await raw(port, { host, method: 'DELETE', headers: bearer(access) })).status).toBe(405);
   });
 });

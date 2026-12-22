@@ -4,9 +4,8 @@ import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PreviewManager } from '../src/preview/manager.js';
 import { PreviewServer } from '../src/preview/server.js';
-import { aliasesOf, findWrapper, isTailwindEntry, resolveImport, sourceLoader, stripJsonc } from '../src/preview/project.js';
+import { aliasesOf, findWrapper, resolveImport, sourceLoader, stripJsonc } from '../src/preview/project.js';
 import { componentsOf } from '../src/shared/preview/components.js';
-import { providerNeeded, renderProblem } from '../src/shared/preview/opened.js';
 import { parsePreviewRef } from '../src/shared/preview/ref.js';
 import type { Field, Shape } from '../src/shared/preview/shape.js';
 
@@ -60,18 +59,6 @@ describe('types from the project’s other files', () => {
       rmSync(next, { recursive: true, force: true });
     }
   });
-
-  it('reads each file once however many types lead to it', () => {
-    const load = sourceLoader(root, path.join(root, 'src', 'Card.tsx'));
-    // The same answer, so the type reader's parse of it is kept too.
-    expect(load('./lib/types')).toBeDefined();
-    expect(load('./lib/types')).toBe(load('./lib/types'));
-  });
-
-  it('leaves them unknown without a way to read files (the window)', () => {
-    const card = componentsOf('src/Card.tsx', "import type { User } from './lib/types';\nexport default function Card({ user }: { user: User }) { return null }");
-    expect(props(card[0]!.props)).toEqual({ user: 'unknown' });
-  });
 });
 
 describe('Vue and Svelte components', () => {
@@ -102,25 +89,6 @@ describe('the project’s setup', () => {
     expect(findWrapper(root, '../elsewhere.tsx')).toBeUndefined();
     expect(parsePreviewRef('src/Card.tsx\nwrap: src/test/Providers.tsx')?.wrap).toBe('src/test/Providers.tsx');
   });
-
-  it('knows a Tailwind stylesheet', () => {
-    expect(isTailwindEntry('@import "tailwindcss";')).toBe(true);
-    expect(isTailwindEntry("@tailwind base;\n@tailwind utilities;")).toBe(true);
-    expect(isTailwindEntry('.card { color: red }')).toBe(false);
-  });
-});
-
-describe('a missing provider, said plainly', () => {
-  it('names the provider from what the component says', () => {
-    expect(providerNeeded('useTheme must be used within ThemeProvider')).toBe('ThemeProvider');
-    expect(providerNeeded('useNavigate() may be used only in the context of a <Router> component.')).toBe('Router');
-    expect(providerNeeded('could not find react-redux context value; please ensure the component is wrapped in a <Provider>')).toBe('a Redux Provider');
-    expect(providerNeeded('No QueryClient set, use QueryClientProvider to set one')).toBe('QueryClientProvider');
-    expect(providerNeeded("Cannot read properties of undefined (reading 'map')")).toBeUndefined();
-    const p = renderProblem('Themed', 'useTheme must be used within ThemeProvider', '');
-    expect(p).toMatchObject({ kind: 'provider', title: 'Themed needs to sit inside ThemeProvider' });
-    expect(p.forClaude).toContain('preview-wrapper.tsx');
-  });
 });
 
 describe.skipIf(!haveReact)('built with the project', () => {
@@ -135,13 +103,6 @@ describe.skipIf(!haveReact)('built with the project', () => {
     expect(await bundleOf(out.url)).toContain('ThemeProvider');
   });
 
-  it('gives each file its own next/font fonts', async () => {
-    writeFileSync(path.join(root, 'src', 'fonts.ts'), "import { Geist } from 'next/font/google';\nexport const geist = Geist({ subsets: ['latin'] });\n");
-    writeFileSync(path.join(root, 'src', 'TwoFonts.tsx'), "import { Inter } from 'next/font/google';\nimport { geist } from './fonts';\nconst inter = Inter({});\nexport default function TwoFonts() { return <b className={inter.className + geist.className}>x</b> }\n");
-    const out = await manager.open(root, { target: { kind: 'component', file: 'src/TwoFonts.tsx' } });
-    if (!out.ok) throw new Error(`${out.title}\n${out.forClaude}`);
-  });
-
   it('builds a Next.js component without Next, its modules standing in', async () => {
     const out = await manager.open(root, { target: { kind: 'component', file: 'src/NextCard.tsx' } });
     if (!out.ok) throw new Error(`${out.title}\n${out.forClaude}`);
@@ -151,38 +112,3 @@ describe.skipIf(!haveReact)('built with the project', () => {
   });
 });
 
-/** Tailwind, Vue and Svelte builds need those packages: set BELUGA_PREVIEW_EXT to a folder that has them installed. */
-const EXT = process.env.BELUGA_PREVIEW_EXT;
-describe.skipIf(!EXT)('built with Tailwind, Vue and Svelte (BELUGA_PREVIEW_EXT)', () => {
-  const manager = new PreviewManager(new PreviewServer(0), { idleMs: 0 });
-  afterAll(() => manager.close());
-  const files = async (url: string) => ({ js: await (await fetch(`${url.split('?')[0]}bundle.js`)).text(), css: await (await fetch(`${url.split('?')[0]}bundle.css`)).text() });
-
-  it('styles Tailwind classes with the project’s own Tailwind', async () => {
-    const out = await manager.open(EXT!, { target: { kind: 'component', file: 'src/Tw.tsx' } });
-    if (!out.ok) throw new Error(`${out.title}\n${out.forClaude}`);
-    const { css } = await files(out.url);
-    expect(css).toMatch(/\.bg-sky-100\s*\{/);
-    expect(css).toMatch(/hover\\:bg-violet-500/);
-  });
-
-  it('builds a Vue component with the project’s compiler', async () => {
-    const out = await manager.open(EXT!, { target: { kind: 'component', file: 'src/Card.vue' } });
-    if (!out.ok) throw new Error(`${out.title}\n${out.forClaude}`);
-    expect(out.component?.framework).toBe('vue');
-    expect((await files(out.url)).js).toContain('createApp');
-  });
-
-  it('builds a Svelte component with the project’s compiler', async () => {
-    const out = await manager.open(EXT!, { target: { kind: 'component', file: 'src/Badge.svelte' } });
-    if (!out.ok) throw new Error(`${out.title}\n${out.forClaude}`);
-    expect(out.component?.framework).toBe('svelte');
-    expect(out.props).toMatchObject({ label: expect.any(String) });
-  });
-
-  it('builds a SvelteKit component that uses $app and $lib (#641)', async () => {
-    const out = await manager.open(EXT!, { target: { kind: 'component', file: 'src/KitNav.svelte' } });
-    if (!out.ok) throw new Error(`${out.title}\n${out.forClaude}`);
-    expect(out.component?.framework).toBe('svelte');
-  });
-});

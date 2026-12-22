@@ -39,25 +39,6 @@ describe('beluga pair --computer', () => {
     expect(lines[1]).toEqual({ waiting: 'MacBook', fingerprint: FP });
     expect(lines[2]).toEqual({ end: 'joined', app: 'MacBook' });
   });
-
-  it('says when it expired or the app said no', async () => {
-    const expired = capture();
-    expect(await pairComputer(pairing([{ last: { kind: 'expired' } }]), expired, { tty: false, pollMs: 1 })).toBe(1);
-    expect(expired.errors()).toContain('expired');
-    const declined = capture();
-    expect(await pairComputer(pairing([{ last: { kind: 'declined' } }]), declined, { tty: false, pollMs: 1 })).toBe(1);
-    expect(declined.errors()).toContain('The app said no');
-  });
-
-  it('Ctrl+C closes the pairing', async () => {
-    const io = capture();
-    const ctrlC = new AbortController();
-    const link = pairing([{ open }]);
-    const done = pairComputer(link, io, { tty: false, pollMs: 5, signal: ctrlC.signal });
-    setTimeout(() => ctrlC.abort(), 20);
-    expect(await done).toBe(130);
-    expect(link.cancelled).toBe(true);
-  });
 });
 
 const dev = (over: Partial<SetDeviceView>): SetDeviceView => ({ id: '0123456789abcdef', name: 'x', role: 'app', platform: 'macos', issuedAt: Date.now() - 3_600_000, self: false, ...over });

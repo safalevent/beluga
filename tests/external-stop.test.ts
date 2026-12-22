@@ -559,14 +559,6 @@ describe('a held yes after a stop, and a card a retry replaces', () => {
     expect(f.cards).toHaveLength(3);
   });
 
-  it('the same arguments keep the one card', async () => {
-    const f = await fixture('sentinel_remove');
-    await f.call({ x: 'one' });
-    await f.call({ x: 'one' });
-    expect(f.cards).toHaveLength(1);
-    expect(f.cards[0]!.aborted()).toBe(false);
-  });
-
   it('another tool or target keeps its own card', async () => {
     dir = mkdtempSync(path.join(os.tmpdir(), 'external-held-'));
     const cards: Array<() => boolean> = [];

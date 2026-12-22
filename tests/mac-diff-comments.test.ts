@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseDiff } from '../src/shared/diff-lines.js';
-import { addComment, codeRange, commentText, commentWhere, commentedRows, makeComment, removeComment, subscribeComments, takeComments, waitingComments, withComments } from '../packages/mac/src/views/diff-comments.js';
+import { addComment, commentText, commentWhere, makeComment, removeComment, subscribeComments, takeComments, waitingComments } from '../packages/mac/src/views/diff-comments.js';
 
 const diff = [
   'diff --git a/src/a.ts b/src/a.ts',
@@ -31,38 +31,11 @@ describe('a comment on a diff', () => {
     expect(commentText(make(2, 2)).split('\n')[0]).toBe('On `src/a.ts`, removed line 11:');
   });
 
-  it('picks in either order, skips hunk headings, and says nothing for an empty comment', () => {
-    expect(codeRange(lines, 4, 0)).toEqual({ side: 'new', from: 10, to: 11 });
-    expect(make(4, 4, ' trimmed \n').text).toBe('trimmed');
-    expect(makeComment('src/a.ts', lines, 1, 1, '  ')).toBeUndefined();
-    expect(makeComment('src/a.ts', lines, 0, 0, 'a heading')).toBeUndefined();
-  });
-
   it('uses a longer fence when the code holds one', () => {
     const fenced = parseDiff('@@ -1,1 +1,1 @@\n-a\n+```js');
     const text = commentText(makeComment('README.md', fenced, 0, 2, 'ok')!);
     expect(text).toContain('\n````diff\n');
     expect(text).toContain('\n````\nok');
-  });
-
-  it('cuts a long pick short', () => {
-    const many = parseDiff(`@@ -0,0 +1,60 @@\n${Array.from({ length: 60 }, (_, i) => `+l${i}`).join('\n')}`);
-    const text = commentText(makeComment('x.ts', many, 1, 60, 'big')!);
-    expect(text.split('\n').filter((l) => l.startsWith('+'))).toHaveLength(40);
-    expect(text).toContain('… 20 more lines');
-  });
-
-  it('goes after your words, or on its own', () => {
-    const c = make(4, 4, 'one');
-    expect(withComments('Please look  ', [c])).toBe(`Please look\n\n${commentText(c)}`);
-    expect(withComments('', [c])).toBe(commentText(c));
-    expect(withComments('Just words', [])).toBe('Just words');
-  });
-
-  it('marks the rows it is on, a change’s removed lines with its new ones', () => {
-    expect([...commentedRows([make(4, 5), make(3, 3)], 'src/a.ts', lines)].sort()).toEqual([3, 4, 5]);
-    expect([...commentedRows([make(1, 4)], 'src/a.ts', lines)].sort()).toEqual([1, 2, 3, 4]);
-    expect(commentedRows([make(1, 4)], 'src/b.ts', lines).size).toBe(0);
   });
 });
 

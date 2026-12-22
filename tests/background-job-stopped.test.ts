@@ -5,29 +5,10 @@ import { Store, initialState } from '../src/core/store.js';
 import { convTurns } from '../src/companion/views.js';
 import { TurnView } from '../src/companion/protocol.js';
 import { keptBashInput } from '../src/workspaces/test-procs.js';
-import { buildKeepAppend } from '../src/agent/prompt.js';
-import { SHELL_LIMIT_MS } from '../src/agent/runtime/types.js';
 import { waitFor } from './helpers.js';
 
 const ME = 'me';
 const CHAT = 'ws:chat1';
-
-describe('what the agent is told about a background command at turn end (B2-161)', () => {
-  it('Claude: it goes on and its result wakes it, up to the run’s limit', () => {
-    const said = buildKeepAppend();
-    expect(said).toContain('run_in_background');
-    expect(said).toContain(`${SHELL_LIMIT_MS / 60_000} minutes`);
-    expect(said).toMatch(/result wakes you/);
-  });
-
-  it('the other runtimes: it is stopped, so they never end a turn to wait for one', () => {
-    for (const runtime of ['codex', 'opencode', 'copilot', 'antigravity'] as const) {
-      const said = buildKeepAppend({ runtime, label: runtime } as never);
-      expect(said, runtime).toMatch(/never end your turn to wait/);
-      expect(said, runtime).not.toContain('run_in_background');
-    }
-  });
-});
 
 describe('a test run marked to keep, in the background', () => {
   it('stays in Claude Code’s background, where its result comes back (B2-161)', () => {

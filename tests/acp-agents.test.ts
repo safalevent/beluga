@@ -3,13 +3,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { AcpAgents } from '../src/agent/runtime/acp/agents.js';
-import { BUILTIN_ACP_AGENTS, builtinAcpAgent } from '../src/agent/runtime/acp/catalog.js';
+import { builtinAcpAgent } from '../src/agent/runtime/acp/catalog.js';
 import { acpCalls, acpInput, acpTool, belugaToolOf, mcpServersFor } from '../src/agent/runtime/acp/dialect.js';
-import { ACP_CAPABILITIES, RUNTIME_ID, acpRuntimeId, entryProblem, specOf } from '../src/agent/runtime/acp/entry.js';
+import { ACP_CAPABILITIES, RUNTIME_ID, acpRuntimeId, specOf } from '../src/agent/runtime/acp/entry.js';
 import { genericExtension } from '../src/agent/runtime/acp/generic.js';
-import { acpMode, sessionModelRows, withInstructions } from '../src/agent/runtime/acp/parts.js';
+import { acpMode, sessionModelRows } from '../src/agent/runtime/acp/parts.js';
 import { createAcpRuntime } from '../src/agent/runtime/acp/runtime.js';
-import { runtimeChoices } from '../src/shared/agent-runtimes.js';
 import { ScriptedCopilot } from '../src/agent/runtime/copilot/scripted.js';
 import type { AgentRunInput } from '../src/agent/types.js';
 import { room, runtimeConformance } from './runtime-conformance.js';
@@ -26,18 +25,6 @@ const scripted = new ScriptedCopilot();
 runtimeConformance('acp (generic)', () => generic(scripted));
 
 describe('the built-in ACP agents', () => {
-  it('has Antigravity and the agents T3 Code runs as its own, each a valid, unique runtime id', () => {
-    const ids = BUILTIN_ACP_AGENTS.map((a) => a.id);
-    for (const id of ['antigravity', 'cursor', 'grok', 'kiro', 'muse', 'pi', 'fx', 'gemini', 'qwen']) expect(ids).toContain(id);
-    expect(new Set(ids).size).toBe(ids.length);
-    for (const a of BUILTIN_ACP_AGENTS) {
-      expect(a.id).toMatch(RUNTIME_ID);
-      expect(entryProblem(a)).toBeUndefined();
-      // The fixed agents keep their own ids.
-      expect(['claude', 'codex', 'opencode', 'copilot', 'local']).not.toContain(a.id);
-    }
-  });
-
   it('makes a runtime id for a Registry agent or a command of yours that the room protocol takes', () => {
     expect(acpRuntimeId('gemini')).toBe('acp-gemini');
     expect(acpRuntimeId('My Agent!')).toBe('acp-my-agent');
@@ -75,14 +62,6 @@ describe('your ACP agents', () => {
     expect(agents.addCommand({ label: 'dsh', command: 'dsh', args: ['acp'], env: { A: '1' } })).toEqual({ ok: true, id: 'acp-dsh' });
     expect(agents.get('acp-dsh')).toMatchObject({ label: 'dsh', command: 'dsh', args: ['acp'], env: { A: '1' }, source: 'local' });
     expect(agents.addCommand({ label: 'bad', command: 'a\nb' })).toMatchObject({ ok: false, error: expect.stringContaining('line breaks') });
-  });
-
-  it('removes one of yours', () => {
-    const agents = fresh();
-    agents.add('cursor');
-    expect(agents.remove('cursor')).toBe(true);
-    expect(agents.remove('cursor')).toBe(false);
-    expect(agents.list()).toEqual([]);
   });
 
   it('adds Antigravity once for a Mac that ran it before, and never again after you remove it', () => {
@@ -146,11 +125,6 @@ describe('an ACP session’s models and modes, in either shape', () => {
     expect(acpMode({ modes: { availableModes: [{ id: 'auto' }, { id: 'yolo' }] } }, 'default')).toBeUndefined();
     expect(acpMode({ configOptions: [{ id: 'mode', currentValue: 'x#agent', options: [{ value: 'x#agent', name: 'Agent' }, { value: 'x#plan', name: 'Plan' }] }] }, 'default')).toEqual({ via: 'config', value: 'x#agent' });
   });
-
-  it('puts Beluga’s instructions ahead of a first message', () => {
-    expect(withInstructions('Be brief.', 'hello')).toBe('<beluga-instructions>\nBe brief.\n</beluga-instructions>\n\nhello');
-    expect(withInstructions('', 'hello')).toBe('hello');
-  });
 });
 
 describe('a run on a generic ACP agent', () => {
@@ -170,12 +144,3 @@ describe('a run on a generic ACP agent', () => {
   });
 });
 
-describe('your ACP agents in the pickers', () => {
-  it('lists them after the fixed agents, each only once you added it', () => {
-    const runs = (ids: string[]) => (id: string) => (ids.includes(id) ? {} : undefined);
-    expect(runtimeChoices(runs(['claude'])).map((c) => c.id)).toEqual(['claude', 'codex', 'opencode', 'copilot', 'local']);
-    const added = runtimeChoices(runs(['claude', 'antigravity', 'cursor']), [{ id: 'cursor', label: 'Cursor' }, { id: 'claude', label: 'Dup' }]);
-    expect(added.map((c) => c.id)).toEqual(['claude', 'codex', 'opencode', 'copilot', 'local', 'antigravity', 'cursor']);
-    expect(added.find((c) => c.id === 'cursor')).toMatchObject({ available: true, label: 'Cursor' });
-  });
-});

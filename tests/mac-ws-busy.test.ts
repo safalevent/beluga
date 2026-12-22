@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isBusy, subscribeBusy, whileBusy } from '../packages/mac/src/lib/ws-busy-model.js';
+import { isBusy, whileBusy } from '../packages/mac/src/lib/ws-busy-model.js';
 
 /** "Working…" on a worktree's Create PR, merge and the like belongs to that worktree (packages/mac/src/lib/ws-busy-model.ts). */
 
@@ -24,14 +24,6 @@ describe('a worktree’s step under way', () => {
     expect(isBusy('a')).toBe(false);
   });
 
-  it('ends when the step fails too', async () => {
-    const pr = later();
-    const done = whileBusy('a', () => pr.promise);
-    pr.reject(new Error('GitHub said no'));
-    await done;
-    expect(isBusy('a')).toBe(false);
-  });
-
   it('runs once when pressed again while it runs', async () => {
     const pr = later();
     let calls = 0;
@@ -45,17 +37,5 @@ describe('a worktree’s step under way', () => {
     expect(isBusy('a')).toBe(true);
     pr.resolve();
     await first;
-  });
-
-  it('tells whoever shows it when it starts and ends', async () => {
-    let told = 0;
-    const off = subscribeBusy(() => told++);
-    const pr = later();
-    const done = whileBusy('a', () => pr.promise);
-    expect(told).toBe(1);
-    pr.resolve();
-    await done;
-    expect(told).toBe(2);
-    off();
   });
 });

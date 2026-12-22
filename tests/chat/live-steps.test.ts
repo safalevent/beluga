@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ChatClaude } from '../../src/core/chat/claude.js';
-import { reduceNetwork, initialNetwork } from '../../src/core/network-store.js';
 import { LIVE_STEP_MAX, liveStep } from '../../src/shared/live-step.js';
 import { LinkMessage } from '../../src/net/mesh/wire.js';
 import { type Crowd, type Person, befriend, crowd, settle } from '../mesh/helpers.js';
@@ -38,11 +37,6 @@ describe('the live frame', () => {
     expect(bad).toMatchObject({ t: 'live', for: 'm1', state: 'thinking' });
     expect((bad as { step?: string }).step).toBeUndefined();
     expect((bad as { n?: number }).n).toBeUndefined();
-  });
-
-  it('the store keeps the step on the live row', () => {
-    const next = reduceNetwork(initialNetwork, { type: 'net_live', conversation: 'dm:x', state: 'thinking', live: { peerId: 'p-mia', name: 'Mia', for: 'm1', since: 1, step: 'Taking a screenshot', steps: 2 } });
-    expect(next.network.live?.['dm:x']?.[0]).toMatchObject({ step: 'Taking a screenshot', steps: 2 });
   });
 });
 

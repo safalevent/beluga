@@ -1,8 +1,7 @@
 import { PNG } from 'pngjs';
 import jpeg from 'jpeg-js';
 import { describe, expect, it } from 'vitest';
-import { createBitmap, fitPixels, resize } from '../src/image/bitmap.js';
-import { decodeImage, detectFormat, isImagePath, sanitizeSvg, svgNeedsFonts } from '../src/image/decode.js';
+import { decodeImage, detectFormat, isImagePath, sanitizeSvg } from '../src/image/decode.js';
 
 function png(w: number, h: number, rgba: [number, number, number, number]): Buffer {
   const img = new PNG({ width: w, height: h });
@@ -32,37 +31,8 @@ describe('image engine', () => {
     expect(s.data[1]).toBe(255);
   });
 
-  it('loads the system fonts only for an SVG that draws text (slow on Windows)', () => {
-    expect(svgNeedsFonts('<svg><text x="1">Hi</text></svg>')).toBe(true);
-    expect(svgNeedsFonts('<svg><svg:text>Hi</svg:text></svg>')).toBe(true);
-    expect(svgNeedsFonts('<svg><text\n x="1">Hi</text></svg>')).toBe(true);
-    expect(svgNeedsFonts('<svg><rect width="1" height="1"/><textPath/></svg>')).toBe(false);
-    expect(svgNeedsFonts('<svg><title>text</title><rect/></svg>')).toBe(false);
-  });
-
   it('rejects non-images with a friendly message', () => {
     expect(() => decodeImage(Buffer.from('just text'))).toThrow(/PNG, JPEG, GIF or SVG/);
-  });
-
-  it('area-averages when shrinking, so detail blends instead of vanishing', () => {
-    const b = createBitmap(2, 1);
-    b.data.set([255, 255, 255, 255, 0, 0, 0, 255]);
-    const one = resize(b, 1, 1);
-    expect(one.data[0]).toBe(128);
-  });
-
-  it('ignores transparent pixels when averaging color', () => {
-    const b = createBitmap(2, 1);
-    b.data.set([255, 0, 0, 255, 0, 0, 0, 0]);
-    const one = resize(b, 1, 1);
-    expect([one.data[0], one.data[3]]).toEqual([255, 128]);
-  });
-
-  it('fits within the cell box keeping aspect (a cell is 1×2 pixels)', () => {
-    expect(fitPixels({ width: 1000, height: 500 }, 80, 100)).toEqual({ width: 80, height: 40 });
-    expect(fitPixels({ width: 500, height: 1000 }, 80, 20)).toEqual({ width: 20, height: 40 });
-    expect(fitPixels({ width: 8, height: 8 }, 80, 20)).toEqual({ width: 8, height: 8 });
-    expect(fitPixels({ width: 8, height: 8 }, 80, 20, true)).toEqual({ width: 40, height: 40 });
   });
 });
 

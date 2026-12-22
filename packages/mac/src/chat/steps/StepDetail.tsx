@@ -8,9 +8,9 @@ import { addedLines, editDiff } from '@beluga/shared/line-diff.js';
 import type { DiffLine } from '@beluga/shared/diff-lines.js';
 import { Icon } from '../../components/Icon.js';
 import { cx } from '../../components/ui.js';
-import { copyText } from '../../lib/copy.js';
+import { useCopied } from '../../components/markdown/CodeBlock.js';
 import { useActions } from '../../lib/actions.js';
-import { toast, useApi, useBeluga } from '../../lib/beluga.js';
+import { useApi } from '../../lib/beluga.js';
 import { Thumb } from '../ChatImages.js';
 import { imageSource, localImage } from '../md-images.js';
 import { isPdfFile } from '../../views/reader/reader-model.js';
@@ -30,11 +30,6 @@ import s from './steps.module.css';
 const REMINDERS = /<system-reminder>[\s\S]*?<\/system-reminder>/g;
 const tidy = (out: string | undefined): string => (out ?? '').replace(REMINDERS, '').replace(/\s+$/, '');
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
-
-function useCopy(): (text: string, what: string) => void {
-  const { client } = useBeluga();
-  return (text, what) => void copyText(text).then(() => toast(client, `Copied ${what}`, 'success'));
-}
 
 /** A box that stops growing at its height, with "Show all" when there's more. */
 function Capped({ children, tall = false, fade = false, label = 'Show all' }: { children: ReactNode; tall?: boolean; fade?: boolean; label?: string }) {
@@ -60,15 +55,15 @@ function Capped({ children, tall = false, fade = false, label = 'Show all' }: { 
 }
 
 function Section({ label, copy, children, tone }: { label: string; copy?: { text: string; what: string }; children: ReactNode; tone?: 'error' }) {
-  const doCopy = useCopy();
+  const [copied, doCopy, failed] = useCopied();
   return (
     <div className={cx(s.section, tone === 'error' && s.sectionError)}>
       <div className={s.sectionHead}>
         <span>{label}</span>
         {copy ? (
-          <button type="button" className={s.copy} onClick={() => doCopy(copy.text, copy.what)} aria-label={`Copy ${copy.what}`}>
-            <Icon name="copy" size={11} />
-            Copy
+          <button type="button" className={cx(s.copy, copied && s.copyDone, failed && s.copyFailed)} onClick={() => doCopy(copy.text)} aria-label={copied ? `Copied ${copy.what}` : failed ? `Couldn’t copy ${copy.what}` : `Copy ${copy.what}`}>
+            <Icon name={copied ? 'check' : failed ? 'x' : 'copy'} size={11} />
+            {copied ? 'Copied' : failed ? 'Couldn’t copy' : 'Copy'}
           </button>
         ) : null}
       </div>

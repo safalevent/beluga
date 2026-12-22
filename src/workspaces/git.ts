@@ -1,3 +1,4 @@
+import { gitAs } from './git-as.js';
 import { execFile } from 'node:child_process';
 import { existsSync, realpathSync } from 'node:fs';
 import { readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
@@ -90,6 +91,12 @@ export function gitEnv(cwd: string): Record<string, string> {
   return side ? { GIT_DIR: side.gitDir, GIT_WORK_TREE: side.root } : {};
 }
 
+/** On a factory: `env` over the git name and sign-in of whose work this is (git-as.ts). */
+const asOwner = (cwd: string, args: readonly string[], env?: Readonly<Record<string, string>>): Readonly<Record<string, string>> | undefined => {
+  const as = gitAs(cwd, args);
+  return as ? { ...as, ...env } : env;
+};
+
 /** git's environment for a run in `cwd`, with `env` over it. */
 const envFor = (cwd: string, env?: Readonly<Record<string, string>>): NodeJS.ProcessEnv => (sideGits.size || env ? { ...GIT_ENV, ...gitEnv(cwd), ...env } : GIT_ENV);
 
@@ -104,7 +111,7 @@ export function git(cwd: string, args: readonly string[], timeoutMs = 60_000, en
 
 function gitOnce(cwd: string, args: readonly string[], timeoutMs: number, env?: Readonly<Record<string, string>>): Promise<string> {
   return new Promise((resolve, reject) => {
-    execFile('git', [...withSshRoutes(args)], { windowsHide: true, cwd, timeout: timeoutMs, maxBuffer: 32 * 1024 * 1024, env: envFor(cwd, env) }, (err, stdout, stderr) => {
+    execFile('git', [...withSshRoutes(args)], { windowsHide: true, cwd, timeout: timeoutMs, maxBuffer: 32 * 1024 * 1024, env: envFor(cwd, asOwner(cwd, args, env)) }, (err, stdout, stderr) => {
       if (err) reject(new GitError((stderr || err.message).trim()));
       else resolve(stdout);
     });

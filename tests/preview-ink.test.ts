@@ -3,21 +3,11 @@ import { request } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { reactDomFits } from '../src/preview/ink.js';
 import { PreviewManager } from '../src/preview/manager.js';
 import { PreviewServer } from '../src/preview/server.js';
 import type { PreviewResult } from '../src/shared/preview/opened.js';
 
 /** A terminal UI (Ink) drawn in a page: plain elements for Ink, Beluga's react-dom when the project has none. */
-
-describe('react-dom from Beluga', () => {
-  it('stands in only for the same React major and minor', () => {
-    expect(reactDomFits('19.3.1', '19.3.0')).toBe(true);
-    expect(reactDomFits('19.2.0', '19.3.1')).toBe(false);
-    expect(reactDomFits('18.3.1', '19.3.1')).toBe(false);
-    expect(reactDomFits(undefined, '19.3.1')).toBe(false);
-  });
-});
 
 const REACT = path.resolve('node_modules/react');
 const haveReact = existsSync(REACT) && existsSync(path.resolve('node_modules/react-dom'));

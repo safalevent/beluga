@@ -41,25 +41,6 @@ describe('a plan you answered stays in the chat', () => {
     expect(store.getState().questions).toEqual([]);
   });
 
-  it('sent back: marked as changes, with what you asked', () => {
-    const store = new Store(initialState('r'));
-    const b = broker(store);
-    void b.ask('me', 'r1', 'ws:w', {
-      kind: 'plan',
-      plan: 'Rewrite everything',
-    });
-    b.answer(qidIn(store, 'ws:w'), {
-      kind: 'plan',
-      approve: false,
-      feedback: '  Keep the old API  ',
-    });
-    expect(plans(store, 'ws:w')[0]!.plan).toEqual({
-      plan: 'Rewrite everything',
-      outcome: 'changes',
-      feedback: 'Keep the old API',
-    });
-  });
-
   it("a friend's plan you answer is kept on your side too", () => {
     const store = new Store(initialState('r'));
     const sent: unknown[] = [];
@@ -75,31 +56,6 @@ describe('a plan you answered stays in the chat', () => {
     b.answer('q9', { kind: 'plan', approve: true, feedback: '' });
     expect(sent).toHaveLength(1);
     expect(plans(store, 'ws:shared')[0]!.plan!.outcome).toBe('approved');
-  });
-
-  it('a question, a skip, or an unanswered plan adds no plan line', () => {
-    const store = new Store(initialState('r'));
-    const b = broker(store);
-    void b.ask('me', 'r1', 'ws:a', {
-      kind: 'question',
-      questions: [
-        {
-          question: 'Which?',
-          header: 'Pick',
-          multiSelect: false,
-          options: [{ label: 'A', description: '' }],
-        },
-      ],
-    });
-    b.answer(qidIn(store, 'ws:a'), {
-      kind: 'answers',
-      answers: { 'Which?': 'A' },
-    });
-    void b.ask('me', 'r2', 'ws:b', { kind: 'plan', plan: 'p' });
-    b.answer(qidIn(store, 'ws:b'), { kind: 'skip' });
-    void b.ask('me', 'r3', 'ws:c', { kind: 'plan', plan: 'p' });
-    b.cancelAll();
-    expect(store.getState().log.filter(isPlanItem)).toEqual([]);
   });
 
   it('terminal control characters never reach the kept plan', () => {

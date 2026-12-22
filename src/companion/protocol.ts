@@ -642,7 +642,7 @@ export const ConvSummary = z.object({
   askedBy: z.string().max(64).optional(),
   /** 1.76: a chat that works in worktrees: the projects they are in, for its chips. */
   worksIn: z.array(z.string().max(200)).max(20).optional(),
-  /** 1.76: a worktree a chat works in, listed in its project: that chat's title. Its topic is the chat's, so it opens the chat. */
+  /** 1.76: a chat listed once more, in another project it works in: that chat's title. Its topic is the chat's. (Up to 3.15 such a row had the worktree's name.) */
   worktreeOf: z.string().max(300).optional(),
 });
 export type ConvSummary = z.infer<typeof ConvSummary>;

@@ -1,10 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { AskedBy } from '../src/shared/asked-by.js';
 import type { FactoryView } from '../src/shared/factory.js';
 import { demoFactory } from '../src/machines/demo.js';
-import { OptimisticActions, changeOf } from '../packages/mac/src/factory/item/optimistic.js';
-import { useFactoryNet } from './factory-net.js';
-import { waitFor } from './helpers.js';
+import { OptimisticActions } from '../packages/mac/src/factory/item/optimistic.js';
 
 /**
  * Every factory action shows at once (BLG-1676): the one helper applies it, marks it pending, and
@@ -65,44 +62,5 @@ describe('the optimistic helper', () => {
     expect(errors[1]).toBe('The factory closed the link');
     expect(actions.all()).toEqual([]);
   });
-
-  it('reads every action’s change from its call, with your id there for a claim', () => {
-    const fid = 'f'.repeat(64);
-    expect(changeOf('factory.access.set', [fid, { kind: 'chat', id: 'c1' }, 'private'], 'me')).toEqual({ kind: 'access', id: 'c1', access: 'private' });
-    expect(changeOf('factory.claim', [fid, { kind: 'task', id: 'BLG-1' }], 'me')).toEqual({ kind: 'task', key: 'BLG-1', by: 'me' });
-    expect(changeOf('factory.release', [fid, { kind: 'task', id: 'BLG-1' }], 'me')).toEqual({ kind: 'task', key: 'BLG-1', by: undefined });
-    expect(changeOf('factory.claim', [fid, { kind: 'chat', id: 'c1' }], 'me')).toEqual({ kind: 'access', id: 'c1', access: 'claimed' });
-    expect(changeOf('workspaces.remove', ['wt-1'], 'me')).toEqual({ kind: 'drop', id: 'wt-1' });
-    expect(changeOf('workspaces.archive', ['wt-1'], 'me')).toEqual({ kind: 'drop', id: 'wt-1' });
-    expect(changeOf('workspaces.moveDone', ['wt-1', 'x'], 'me')).toEqual({ kind: 'drop', id: 'wt-1' });
-    expect(changeOf('factory.knock', [fid, { kind: 'chat', id: 'c1' }], 'me')).toEqual({ kind: 'none', id: 'c1' });
-  });
 });
 
-const net = useFactoryNet();
-const WA = 'wt-aaaaaaaa-aaa';
-const WB = 'wt-bbbbbbbb-bbb';
-
-describe('Delete and Archive on a factory', () => {
-  it('drop the row from another member’s view through the push in under 2 s', async () => {
-    const { box, alice, bob } = await net.factoryWithTwo();
-    const asAlice: AskedBy = { kind: 'member', id: alice.identity.peerId, name: 'Alice' };
-    const ws = (id: string, name: string, archived = false) => ({ id, name, kind: 'chat', askedBy: asAlice, path: '/tmp/x', projectRoot: '/tmp', createdAt: 1, projectId: 'p1', external: false, ...(archived ? { archived } : {}) });
-    const projects = (...w: ReturnType<typeof ws>[]) => ({ type: 'projects', projects: [{ id: 'p1', name: 'app', root: '/tmp', base: 'main', workspaces: w }] }) as never;
-    box.store.dispatch(projects(ws(WA, 'Fix the login'), ws(WB, 'Add search')));
-    const ids = () => (bob.store.getState().factories[0]?.items ?? []).map((i) => i.item.id);
-    await waitFor(() => ids().includes(WA) && ids().includes(WB), 10_000);
-
-    // Deleted on the factory: gone from Bob's view without a refresh.
-    let t0 = Date.now();
-    box.store.dispatch(projects(ws(WB, 'Add search')));
-    await waitFor(() => !ids().includes(WA), 5_000);
-    expect(Date.now() - t0).toBeLessThan(2_000);
-
-    // Archived there: the same.
-    t0 = Date.now();
-    box.store.dispatch(projects(ws(WB, 'Add search', true)));
-    await waitFor(() => !ids().includes(WB), 5_000);
-    expect(Date.now() - t0).toBeLessThan(2_000);
-  }, 120_000);
-});

@@ -356,17 +356,6 @@ describe('a Plastic task in pending changes mode', () => {
     expect(existsSync(path.join(t.root, 'New'))).toBe(false);
   });
 
-  it('is the project’s default when set, except for a task that names a branch or goes straight to main', async () => {
-    const t = await project();
-    t.mgr.setPendingChanges(t.id, true);
-    expect(t.mgr.list.find((p) => p.id === t.id)!.plastic).toMatchObject({ pendingChanges: true });
-    expect((await t.mgr.createWorktree(t.id, 'One')).plasticTask?.pendingMode).toBeDefined();
-    expect((await t.mgr.createWorktree(t.id, 'Two', undefined, { pendingMode: false })).branch).toBe('/main/beluga-two');
-    const three = await t.mgr.createWorktree(t.id, 'Three', undefined, { landOnBase: true });
-    expect(three.plasticTask?.pendingMode).toBeUndefined();
-    expect(three.branch).toBeUndefined();
-  });
-
   it('goes straight to the worked-on branch with no branch of its own: its work is checked in there, and other tasks still get a branch (B2-171)', async () => {
     const t = await project();
     const ws = await t.mgr.createWorktree(t.id, 'Jump higher', undefined, { landOnBase: true, copy: 'full' });

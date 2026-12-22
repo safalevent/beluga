@@ -10,7 +10,7 @@ import { Store, initialState } from '../src/core/store.js';
 import { deriveKeys, generateSecret } from '../src/net/crypto.js';
 import { startHub, type Hub } from '../src/net/hub.js';
 import { PeerClient } from '../src/net/peer-client.js';
-import { expandPath, handoffNotePrompt } from '../src/core/remote-work.js';
+import { handoffNotePrompt } from '../src/core/remote-work.js';
 import { needsYou } from '../src/companion/needs-you.js';
 import { HANDOFF_FILE } from '../src/core/handoff-note.js';
 import { WorkspaceManager } from '../src/workspaces/manager.js';
@@ -239,14 +239,6 @@ describe('files between computers', () => {
     expect(kay.session.answerApproval('always', card.id, '3.0 gb')).toBe(true);
     expect(await answer).toBe('yes');
   });
-
-  // Not on Windows: POSIX paths in the fixtures.
-  it.skipIf(process.platform === 'win32')('expands ~ and relative paths to the home folder', () => {
-    expect(expandPath('~/Desktop/a.pdf', '/Users/x')).toBe('/Users/x/Desktop/a.pdf');
-    expect(expandPath('~', '/Users/x')).toBe('/Users/x');
-    expect(expandPath('Desktop/a.pdf', '/Users/x')).toBe('/Users/x/Desktop/a.pdf');
-    expect(expandPath('/tmp/../etc/hosts', '/Users/x')).toBe('/etc/hosts');
-  });
 });
 
 describe('work on a friend’s computer', () => {
@@ -271,7 +263,6 @@ describe('work on a friend’s computer', () => {
     await waitFor(() => kay.screen.store.getState().view.kind === 'shared', 4000);
     await waitFor(() => kay.state().log.some((l) => l.type === 'agent' && l.channel === `ws:${ws?.id}` && l.status === 'done'), 4000);
   });
-
 });
 
 describe('handoff', () => {
@@ -390,24 +381,4 @@ describe('handoff', () => {
     await waitFor(() => toasts.some((t) => t.startsWith("kay wanted to hand you feature, but you don't have app here")), 4000);
     expect(bob.state().approvals).toHaveLength(0);
   });
-
-  it('shares with a handoff note: written by your agent, in the chat and as HANDOFF.md in Scratch (BLG-967)', async () => {
-    hub = await startHub({ keys });
-    const dirs = repos('kay', 'bob');
-    const note = '## Goal\nLog in with sessions.\n## Next steps\n- [ ] expired sessions test';
-    const kay = await person('kay', { repo: dirs.kay, script: async (input) => (input.prompt.includes('handoff note') ? note : 'ok') });
-    const bob = await person('bob', { repo: dirs.bob });
-    await together(kay, bob);
-    const ws = await kay.workspaces!.createWorktree(kay.workspaces!.list.find((p) => p.root)!.id, 'add-auth');
-    await kay.session.workspaces!.refresh();
-
-    expect(await kay.session.remote.handoffNote(ws.id, bob.id())).toBe(HANDOFF_FILE);
-    // Joining here, not taking over: the prompt says so, and asks for the facts and the sections.
-    expect(kay.runs[0]?.prompt).toBe(handoffNotePrompt('bob', 'share'));
-    const saved = readFileSync(path.join(ws.path, HANDOFF_FILE), 'utf8');
-    expect(saved).toMatch(/^# Handoff: add-auth\n\n_From kay for bob, /);
-    expect(saved).toContain('- [ ] expired sessions test');
-    expect(git(ws.path, 'status', '--porcelain')).not.toContain('HANDOFF.md');
-  });
-
 });

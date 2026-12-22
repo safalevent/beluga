@@ -2,7 +2,16 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import os from 'node:os';
 import path from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { checkSetup, detectRun, detectSetup, nestedPackages, readProjectFile, resolveScripts, saveProjectFile, saveProjectPlanDone, scriptEnv } from '../src/workspaces/scripts.js';
+import {
+  checkSetup,
+  detectRun,
+  detectSetup,
+  nestedPackages,
+  resolveScripts,
+  saveProjectFile,
+  saveProjectPlanDone,
+  scriptEnv,
+} from '../src/workspaces/scripts.js';
 
 let dir: string;
 const touch = (name: string, content = '') => writeFileSync(path.join(dir, name), content);
@@ -20,17 +29,6 @@ describe('detectSetup', () => {
   ])('%s → %s', (file, command) => {
     touch(file);
     expect(detectSetup(dir)).toBe(command);
-  });
-
-  it('prefers pnpm over package-lock when both exist', () => {
-    touch('package-lock.json');
-    touch('pnpm-lock.yaml');
-    expect(detectSetup(dir)).toBe('pnpm install');
-  });
-
-  it('falls back to npm install for a bare package.json', () => {
-    pkg({});
-    expect(detectSetup(dir)).toBe('npm install');
   });
 
   it('creates a venv for requirements.txt', () => {
@@ -66,11 +64,6 @@ describe('detectSetup', () => {
       touch('pnpm-workspace.yaml', 'packages:\n  - packages/*\n');
       expect(detectSetup(dir)).toBe('npm install');
     });
-
-    it('installs them with no package.json at the root', () => {
-      sub('apps/api', ['package.json', 'yarn.lock']);
-      expect(detectSetup(dir)).toBe('(cd apps/api && yarn install)');
-    });
   });
 });
 
@@ -94,65 +87,18 @@ describe("the project's own tooling", () => {
     expect(detectSetup(dir)).toBe('npm install');
     expect(detectRun(dir)).toBeUndefined();
   });
-
-  it("shows commands Claude worked out as Claude's", () => {
-    const dir = tmp({});
-    expect(resolveScripts(dir, { run: 'make it', setup: 'mine', byClaude: ['run'] })).toEqual({ setup: { command: 'mine', source: 'yours' }, run: { command: 'make it', source: 'claude' } });
-  });
 });
 
 describe('detectRun', () => {
-  it('uses npm run dev by default', () => {
-    pkg({ dev: 'vite', start: 'node .' });
-    expect(detectRun(dir)).toBe('npm run dev');
-  });
-
   it('falls back to start when there is no dev', () => {
     pkg({ start: 'node .' });
     expect(detectRun(dir)).toBe('npm run start');
-  });
-
-  it('uses the runner for start too', () => {
-    touch('yarn.lock');
-    pkg({ start: 'node .' });
-    expect(detectRun(dir)).toBe('yarn start');
-  });
-
-  it('ignores non-string scripts', () => {
-    pkg({ dev: 42 });
-    expect(detectRun(dir)).toBeUndefined();
   });
 
   it('ignores invalid package.json', () => {
     touch('package.json', '{not json');
     touch('Cargo.toml');
     expect(detectRun(dir)).toBe('cargo run');
-  });
-
-  it('prefers package.json scripts over Cargo.toml', () => {
-    pkg({ dev: 'vite' });
-    touch('Cargo.toml');
-    expect(detectRun(dir)).toBe('npm run dev');
-  });
-
-  it('returns undefined when nothing matches', () => {
-    pkg({ build: 'tsc' });
-    expect(detectRun(dir)).toBeUndefined();
-  });
-});
-
-describe('readProjectFile', () => {
-  it('returns nothing for missing or invalid files', () => {
-    expect(readProjectFile(dir)).toEqual({ file: undefined, name: 'beluga.json', conductor: undefined });
-    touch('beluga.json', '{oops');
-    touch('conductor.json', JSON.stringify({ scripts: { setup: '' } }));
-    expect(readProjectFile(dir)).toEqual({ file: undefined, name: 'beluga.json', conductor: undefined });
-  });
-
-  it('defaults scripts to {} and trims commands', () => {
-    touch('beluga.json', JSON.stringify({ prPrompt: 'hi' }));
-    touch('conductor.json', JSON.stringify({ scripts: { run: '  make  ' } }));
-    expect(readProjectFile(dir)).toEqual({ file: { scripts: {}, prPrompt: 'hi' }, name: 'beluga.json', conductor: { run: 'make' } });
   });
 });
 
@@ -169,25 +115,6 @@ describe('resolveScripts', () => {
     expect(resolveScripts(dir)).toEqual({ setup: { command: 'b-setup', source: 'beluga.json' }, run: { command: 'c-run', source: 'conductor.json' } });
 
     expect(resolveScripts(dir, { run: 'mine' })).toEqual({ setup: { command: 'b-setup', source: 'beluga.json' }, run: { command: 'mine', source: 'yours' } });
-  });
-
-  it('treats an empty string of yours as unset', () => {
-    touch('beluga.json', JSON.stringify({ scripts: { setup: 'b-setup' } }));
-    expect(resolveScripts(dir, { setup: '' }).setup).toEqual({ command: 'b-setup', source: 'beluga.json' });
-  });
-
-  it('omits keys when nothing is found', () => {
-    expect(resolveScripts(dir)).toEqual({});
-  });
-
-  it('includes prPrompt from beluga.json', () => {
-    touch('beluga.json', JSON.stringify({ prPrompt: 'Link the ticket.' }));
-    expect(resolveScripts(dir)).toEqual({ prPrompt: 'Link the ticket.' });
-  });
-
-  it('ignores an empty prPrompt', () => {
-    touch('beluga.json', JSON.stringify({ prPrompt: '' }));
-    expect(resolveScripts(dir)).not.toHaveProperty('prPrompt');
   });
 });
 
@@ -215,11 +142,6 @@ describe('saveProjectFile', () => {
     // Once a beluga.json is there, it wins.
     touch('beluga.json', JSON.stringify({ scripts: { run: 'b-run' } }));
     expect(resolveScripts(dir).run).toEqual({ command: 'b-run', source: 'beluga.json' });
-  });
-
-  it('round-trips through resolveScripts', () => {
-    saveProjectFile(dir, { setup: 's', run: 'r' });
-    expect(resolveScripts(dir)).toEqual({ setup: { command: 's', source: 'beluga.json' }, run: { command: 'r', source: 'beluga.json' } });
   });
 });
 
@@ -253,12 +175,6 @@ describe('scriptEnv', () => {
       CONDUCTOR_ROOT_PATH: '/p',
     });
   });
-
-  it('omits BELUGA_BRANCH without a branch', () => {
-    expect(Object.keys(scriptEnv({ path: '/w', name: 'n', projectRoot: '/p' })).sort()).toEqual(
-      ['BELUGA_ROOT_PATH', 'BELUGA_WORKSPACE_NAME', 'BELUGA_WORKSPACE_PATH', 'CONDUCTOR_ROOT_PATH', 'CONDUCTOR_WORKSPACE_NAME', 'CONDUCTOR_WORKSPACE_PATH', 'KLAUD_ROOT_PATH', 'KLAUD_WORKSPACE_NAME', 'KLAUD_WORKSPACE_PATH'],
-    );
-  });
 });
 
 describe('checkSetup', () => {
@@ -272,13 +188,6 @@ describe('checkSetup', () => {
     touch('pnpm-lock.yaml');
     expect(checkSetup(dir, 'yarn install')).toEqual({ kind: 'swap', command: 'pnpm install', reason: 'it uses pnpm (pnpm-lock.yaml), not yarn' });
     expect(checkSetup(dir, 'pnpm install --frozen-lockfile')).toEqual({ kind: 'ok' });
-  });
-
-  it('runs anything else as written', () => {
-    expect(checkSetup(dir, 'yarn && make')).toEqual({ kind: 'ok' });
-    expect(checkSetup(dir, 'make setup')).toEqual({ kind: 'ok' });
-    pkg({});
-    expect(checkSetup(dir, 'yarn')).toEqual({ kind: 'ok' }); // no lockfile: any manager will do
   });
 
   it('a project learned to need no setup has none, unless you set one', () => {

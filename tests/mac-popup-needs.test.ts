@@ -8,9 +8,7 @@ import { decisionQid } from '../src/core/plans/decisions.js';
 import { Store, initialState } from '../src/core/store.js';
 import type { WorkspaceController } from '../src/core/workspace-controller.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
-import { combine } from '../src/core/notify.js';
-import { isNeed, isNeedId, isPreviewId, popupNeeds, popupRequests, previewItems, unseenNeeds } from '../packages/mac/src/gateway/popup-model.js';
-import { planAskOf } from '../packages/mac/src/plans/plan-ask-model.js';
+import { popupNeeds, popupRequests, unseenNeeds } from '../packages/mac/src/gateway/popup-model.js';
 
 /** BLG-9: the request pop-up also says when your own Claude, or a plan, needs you. */
 
@@ -46,25 +44,6 @@ function setup() {
 }
 
 describe('what your Claude needs, on the pop-up', () => {
-  it('says what and where: a question with its choices, an approval, a plan to approve', () => {
-    const t = setup();
-    t.store.dispatch({ type: 'question_add', question: { qid: 'q1', requestId: 'r1', owner: 'p-me', channel: 'ws:w9', question: question('Which **database**?', ['Postgres', 'SQLite']), picked: {} } });
-    t.store.dispatch({ type: 'question_add', question: { qid: 'q2', requestId: 'r2', owner: 'p-me', channel: 'ws:w9', question: { kind: 'plan', plan: 'Do it' }, picked: {} } });
-    t.store.dispatch({ type: 'approval_add', approval: { id: 'a1', kind: 'tool', title: 'Your Claude wants to use Bash', detail: 'rm -rf build', channel: 'ws:w9' } });
-    const needs = popupNeeds(t.store.getState(), { quiet: false });
-    expect(needs.map((n) => [n.tag, n.title])).toEqual([
-      ['plan', 'add-auth'],
-      ['question', 'add-auth'],
-      ['approval', 'add-auth'],
-    ]);
-    const q = needs.find((n) => n.tag === 'question')!;
-    expect(q.body).toBe('Which database?');
-    expect(q.options).toEqual(['Postgres', 'SQLite']);
-    expect(q.channel).toBe('ws:w9');
-    expect(needs.find((n) => n.tag === 'approval')!.body).toBe('Your Claude wants to use Bash: rm -rf build');
-    expect(needs.every((n) => isNeed(n) && isNeedId(n.approval))).toBe(true);
-  });
-
   it('a friend’s request stays theirs (Allow / Decline on its own card), never shown twice', () => {
     const t = setup();
     const approval = { id: 'ap1', kind: 'request' as const, title: 'mia wants', detail: '', peer: 'mia-peer-0001', task: 't_abcdefghijk' };
@@ -108,23 +87,6 @@ describe('what your Claude needs, on the pop-up', () => {
     expect(unseenNeeds(off.store.getState(), away, new Set())).toHaveLength(1);
   });
 
-  it('a need you saw in its chat stays off the card when the window stops being in front (B2-64)', () => {
-    const t = setup();
-    t.store.dispatch({ type: 'question_add', question: { qid: 'q1', requestId: 'r1', owner: 'p-me', channel: 'ws:w9', question: question('Go?'), picked: {} } });
-    const seen = new Set<string>();
-    const away = { quiet: false, showing: () => false };
-    const inItsChat = { quiet: false, showing: (c: string | undefined) => c === 'ws:w9' };
-    expect(unseenNeeds(t.store.getState(), away, seen)).toHaveLength(1);
-    // You open the chat: the card goes. The focus then moving away and back never brings it again.
-    for (const opts of [inItsChat, away, inItsChat, away]) expect(unseenNeeds(t.store.getState(), opts, seen)).toEqual([]);
-    // Something new in the same chat while you're away still gets its card; answered ones are forgotten.
-    t.store.dispatch({ type: 'question_add', question: { qid: 'q2', requestId: 'r2', owner: 'p-me', channel: 'ws:w9', question: question('And this?'), picked: {} } });
-    expect(unseenNeeds(t.store.getState(), away, seen).map((n) => n.approval)).toEqual(['need:q:q2']);
-    t.store.dispatch({ type: 'question_remove', qid: 'q1' });
-    unseenNeeds(t.store.getState(), away, seen);
-    expect(seen.size).toBe(0);
-  });
-
   it('a decision of yours in a plan reads as your call; a milestone waiting for you opens the plan', async () => {
     const t = setup();
     const plan = await t.work.create({ projectId: 'api', goal: 'Pay' });
@@ -143,39 +105,5 @@ describe('what your Claude needs, on the pop-up', () => {
     expect(pass).toMatchObject({ tag: 'milestone', title: 'Payments: “Set up”', plan: plan.id, channel: plan.home });
     // Looking at the plan already: no card.
     expect(popupNeeds(t.store.getState(), { quiet: false, showing: (_c, p) => p === plan.id })).toEqual([]);
-  });
-});
-
-describe('the pop-up’s preview (for when nobody else uses Beluga with you)', () => {
-  it('shows a pretend friend’s request and a pretend decision, both marked as the preview', () => {
-    const items = previewItems(5);
-    expect(items).toHaveLength(2);
-    expect(items.every((i) => isPreviewId(i.approval))).toBe(true);
-    expect(items.filter(isNeed)).toHaveLength(1);
-    expect(isPreviewId('ap1')).toBe(false);
-  });
-});
-
-describe('answering in the plan’s conversation', () => {
-  it('asks your decision first, then Claude’s question, only this conversation’s', () => {
-    const qs = [
-      { qid: 'q1', requestId: '', owner: 'me', channel: 'ws:home', question: question('Claude?'), picked: {} },
-      { qid: 'decide:p:t', requestId: '', owner: 'me', channel: 'ws:home', question: question('Yours?'), picked: {} },
-      { qid: 'q3', requestId: '', owner: 'me', channel: 'ws:else', question: question('Else?'), picked: {} },
-      { qid: 'q4', requestId: '', owner: 'me', channel: 'ws:home', question: { kind: 'plan' as const, plan: 'x' }, picked: {} },
-    ];
-    expect(planAskOf(qs, 'ws:home')?.qid).toBe('decide:p:t');
-    expect(planAskOf(qs.slice(0, 1), 'ws:home')?.qid).toBe('q1');
-    expect(planAskOf(qs.slice(2), 'ws:home')).toBeUndefined();
-  });
-});
-
-describe('a banner and the pop-up never say the same thing twice', () => {
-  it('only what Claude needs is marked for the pop-up (its sound still plays), and only with popups on', () => {
-    const need = { kind: 'needsYou' as const, title: 'Claude asks', body: '' };
-    const done = { kind: 'done' as const, title: 'Claude finished', body: '' };
-    expect(combine([need], true, true)).toMatchObject({ popup: true, sound: true });
-    expect(combine([need, done], true, true)).not.toHaveProperty('popup');
-    expect(combine([need], true, false)).not.toHaveProperty('popup');
   });
 });

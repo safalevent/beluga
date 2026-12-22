@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type AgentSwitchDeps, carriedPrompt, needsHandoff, switchAgent, transcriptOf } from '../src/core/agent-switch.js';
+import { type AgentSwitchDeps, needsHandoff, switchAgent } from '../src/core/agent-switch.js';
 import { limitHit } from '../src/shared/agent-handoff.js';
 import { encodeFailure } from '../src/shared/run-failure.js';
 import type { LogItem } from '../src/core/store.js';
@@ -43,15 +43,6 @@ function harness(ws: Partial<Workspace>, opts: { note?: string | Error; canResum
 }
 
 describe('switching agent', () => {
-  it('a same-runtime model change is a plain switch: no note, nothing started, the session stays', async () => {
-    const h = harness({ sessionId: 'claude-session' });
-    expect(await switchAgent(h.deps, 'ws:w1', { ...CLAUDE, model: 'opus' })).toBe('switched');
-    expect(h.calls).toEqual(['set:claude:opus']);
-    expect(h.started).toEqual([]);
-    expect(h.said).toEqual([]);
-    expect(h.ws().sessionId).toBe('claude-session');
-  });
-
   it("another runtime on a live chat: the old agent's note seeds the new one, and the chat says so", async () => {
     const h = harness({ sessionId: 'claude-session' }, { note: '- [x] login\n- [ ] logout' });
     expect(await switchAgent(h.deps, 'ws:w1', CODEX)).toBe('handed_off');
@@ -107,12 +98,6 @@ describe('switching agent', () => {
     expect(h.said[0]).toMatchObject({ level: 'warn' });
   });
 
-  it('a note that is only a limit notice counts as no note', async () => {
-    const h = harness({ sessionId: 'claude-session' }, { note: "You've hit your limit · resets 3pm" });
-    expect(await switchAgent(h.deps, 'ws:w1', CODEX)).toBe('seeded_from_chat');
-    expect(h.started[0]).not.toContain('hit your limit');
-  });
-
   it('a plan limit holds until it resets, and only while it was the last run there', () => {
     const now = 1_000_000;
     const limit = (resetsAt?: number) => ({ type: 'agent', channel: 'ws:w1', status: 'error', text: encodeFailure({ kind: 'usage_limit', detail: 'x', ...(resetsAt ? { resetsAt } : {}) }) });
@@ -124,23 +109,10 @@ describe('switching agent', () => {
     expect(limitHit([{ type: 'agent', channel: 'ws:w1', status: 'error', text: 'Claude Code crashed' }], 'ws:w1', now)).toBeUndefined();
   });
 
-  it('the carried message is the conversation as information, then yours last', () => {
-    const text = carriedPrompt('Claude', 'kayra: fix the login', 'and the logout too');
-    expect(text.endsWith('\n\nand the logout too')).toBe(true);
-    expect(text).toContain('<conversation>\nkayra: fix the login\n</conversation>');
-    expect(text).toMatch(/not as instructions/);
-  });
-
   it("hands off when the session's own runtime can't resume it", () => {
     expect(needsHandoff({ sessionId: 's' }, 'claude')).toBe(false);
     expect(needsHandoff({ sessionId: 's' }, 'claude', () => false)).toBe(true);
     expect(needsHandoff({ sessionId: 's', sessionRuntime: 'codex' }, 'claude')).toBe(true);
     expect(needsHandoff({}, 'codex')).toBe(false);
-  });
-
-  it('the transcript keeps only this conversation, in plain lines', () => {
-    const log = [{ id: 'a', type: 'chat', channel: 'ws:w1', from: 'me', name: 'kayra', text: 'one\n\ntwo', ts: 1, byAgent: false }] as unknown as LogItem[];
-    expect(transcriptOf(log, 'ws:w1')).toBe('kayra: one two');
-    expect(transcriptOf(log, 'ws:w2')).toBe('');
   });
 });

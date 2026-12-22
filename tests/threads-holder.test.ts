@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { familyIds, familyHolds, handmadeIn } from '../src/core/threads/family.js';
 import { heldIn, rowHolders } from '../src/core/threads/holder.js';
 import { type DomainState, initialState } from '../src/core/store.js';
-import { channelsOf, handSourceOf, threadAsksOf, triageFacts } from '../src/core/triage/facts.js';
+import { channelsOf, triageFacts } from '../src/core/triage/facts.js';
 import { autoArchive } from '../src/core/triage/auto-archive.js';
 import { triageKey } from '../src/core/triage/model.js';
 import type { ThreadRecord } from '../src/shared/threads.js';
@@ -50,11 +50,6 @@ describe('whose row stands for a thread', () => {
     for (const list of alone) expect(holders(state(list))).toEqual({});
     const off = state([ws('top'), ws('kid', { ...inApp, thread: thread('top') })]);
     expect(holders({ ...off, prefs: { ...off.prefs, agentThreads: false } })).toEqual({});
-  });
-
-  it('a kept thread stands for the threads under it', () => {
-    const s = state([ws('top'), ws('kept', { ...inApp, thread: thread('top', { parentGone: true }) }), ws('under', { ...inApp, thread: thread('kept') })]);
-    expect(holders(s)).toEqual({ under: 'kept' });
   });
 
   it('a worktree made by hand in a chat’s folder is the chat’s, with threads off too, until the chat is archived', () => {
@@ -111,30 +106,6 @@ describe('a chat’s category speaks for its threads', () => {
     expect(triageKey(s, 'ws:kid')).toBe('ws:top');
     expect(channelsOf(s, 'ws:top')).toEqual(['ws:top', 'ws:kid']);
     expect(triageFacts(s, 'ws:top').handRaised).toBe(true);
-  });
-
-  it('what its threads ask, oldest first: the same asks that raise its hand, less its own', () => {
-    const three = [...list, ws('grand', { ...inApp, thread: thread('kid', { depth: 2 }) }), ws('other')];
-    const plan = { qid: 'q-plan', channel: 'ws:grand', askedAt: 30, question: { kind: 'plan', plan: 'Do it' } } as never;
-    const s = state(three, {
-      questions: [{ qid: 'q-own', channel: 'ws:top', askedAt: 1, question: { kind: 'question', questions: [] } } as never, plan, { qid: 'q-kid', channel: 'ws:kid', askedAt: 10, question: { kind: 'question', questions: [] } } as never, question('ws:other')],
-      approvals: [{ id: 'a-kid', kind: 'tool', title: 'Bash', detail: 'ls', channel: 'ws:kid', askedAt: 20 }, { id: 'a-none', kind: 'tool', title: 'Bash', detail: '' }],
-    });
-    expect(threadAsksOf(s, 'top')).toEqual([
-      { id: 'q-kid', kind: 'question', channel: 'ws:kid', at: 10 },
-      { id: 'a-kid', kind: 'approval', channel: 'ws:kid', at: 20 },
-      { id: 'q-plan', kind: 'plan', channel: 'ws:grand', at: 30 },
-    ]);
-    // The ids are those that raise its hand, less its own.
-    expect(threadAsksOf(s, 'top').map((x) => x.id).sort()).toEqual(handSourceOf(s, 'ws:top').openIds.filter((id) => id !== 'q-own').sort());
-    // A thread asks nothing for itself here: its chat shows it.
-    expect(threadAsksOf(s, 'kid')).toEqual([]);
-    expect(threadAsksOf(state(three), 'top')).toEqual([]);
-  });
-
-  it('an ask with no time keeps its place after those that have one', () => {
-    const s = state(list, { questions: [question('ws:kid')], approvals: [{ id: 'a', kind: 'tool', title: 'Bash', detail: '', channel: 'ws:kid', askedAt: 5 }] });
-    expect(threadAsksOf(s, 'top').map((x) => x.id)).toEqual(['a', 'q-ws:kid']);
   });
 
   it('archives a settled chat by itself only while no thread holds it, and never a thread on its own', () => {

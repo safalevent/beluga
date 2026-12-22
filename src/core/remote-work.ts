@@ -457,7 +457,7 @@ export class RemoteWork {
     const ok = await this.allowed(from, `${this.who(from)} wants to start a worktree in ${project.name} on your computer`, `${clean(body.task)}\n\n${this.yours(true)} does it on this computer, with what ${who} is allowed to do here. You can follow along and stop it any time.`);
     if (!ok) return void reply(false, { error: 'declined' });
     const name = await this.deps.nameTask(body.task, ctl.worktreeNameRule(project.id), project.id);
-    const ws = await ctl.newWorktree(project.id, name);
+    const ws = await ctl.newWorktree(project.id, name, { quiet: true });
     if (!ws) return void reply(false, { error: "the worktree couldn't be created" });
     this.deps.sharing.invite(ws.id, from, 'contribute');
     reply(true, { wsId: ws.id });

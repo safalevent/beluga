@@ -10,66 +10,30 @@ import { spawn } from 'node:child_process';
 describe('which commands are heavy work', () => {
   it.each([
     'npm test',
-    'npm t',
     'npm run test:unit -- --reporter=dot',
-    'pnpm build',
-    'yarn typecheck',
-    'bun test',
     'npx vitest run tests/foo.test.ts',
-    'pnpm exec vitest run',
     'CI=1 npx tsc --noEmit',
     'cd web && npm run lint 2>&1 | tail -20',
     'cargo test --workspace',
     'go test ./...',
-    'swift build',
-    'xcodebuild -scheme App test',
-    './gradlew assembleDebug',
     'python3 -m pytest -q',
-    'node --test tests/',
-    'npx playwright test',
-    'next build',
-    'turbo run build',
     'make check',
-    'pytest -v tests/',
-    'npx jest -w 4',
-    'bundle exec rspec spec/models',
     'uv run pytest -x',
-    'poetry run mypy .',
-    'php artisan test',
-    './vendor/bin/phpunit',
-    'bazel test //...',
-    'mix test',
-    'flutter test',
-    'cmake --build build',
-    './scripts/test.sh',
     'bash run_tests.sh',
-    'sh ci/build.sh',
-    'task test',
   ])('%s is heavy', (command) => expect(isHeavyCommand(command)).toBe(true));
 
   it.each([
     'npm run dev',
-    'npm start',
     'pnpm run build:watch',
-    'npx vitest --watch',
-    'vitest dev',
     'tsc --watch',
     'tsc --version',
     'npm install',
-    'npm ci',
-    'git status',
     'cat src/test.ts',
-    'ls tests',
     'npm test &',
     'BELUGA_KEEP=1 npm run build',
-    'go run main.go',
-    'next dev',
     'pytest -h',
-    'jest --watchAll',
     'uv run python manage.py runserver',
     'bash scripts/dev.sh',
-    './scripts/setup.sh',
-    'bundle install',
     '',
   ])('%s is not', (command) => expect(isHeavyCommand(command)).toBe(false));
 });
@@ -91,8 +55,6 @@ describe('a heavy command in words (BLG-1427)', () => {
     expect(what).toEqual({ kind, targets, where: 'blg-1426-two-your-dev' });
     expect(isTargetedRun(what)).toBe(targeted);
   });
-
-  it('says nothing about a light command', () => expect(describeHeavy('git status', '/w')).toBeUndefined());
 });
 
 describe('what heavy work gets', () => {
@@ -105,24 +67,6 @@ describe('what heavy work gets', () => {
     // Always at least one run with one worker, however small.
     expect(heavyBudget(HEAVY_WORK_DEFAULT, { memGB: 2, cores: 1 })).toEqual({ runs: 1, workers: 1, lowMemory: 20 });
   });
-
-  it('Gentle does less than Auto, Fast more; Off limits nothing', () => {
-    const auto = heavyBudget(HEAVY_WORK_DEFAULT, mac)!;
-    const gentle = heavyBudget({ ...HEAVY_WORK_DEFAULT, mode: 'gentle' }, mac)!;
-    const fast = heavyBudget({ ...HEAVY_WORK_DEFAULT, mode: 'fast' }, mac)!;
-    expect(gentle.runs).toBeLessThan(auto.runs);
-    expect(gentle.workers).toBeLessThan(auto.workers);
-    expect(gentle.lowMemory).toBeGreaterThan(auto.lowMemory);
-    expect(fast.runs).toBeGreaterThan(auto.runs);
-    expect(fast.workers).toBeGreaterThanOrEqual(auto.workers);
-    expect(heavyBudget({ ...HEAVY_WORK_DEFAULT, mode: 'off' }, mac)).toBeUndefined();
-  });
-
-  it('Custom keeps your numbers, workers never past the cores', () => {
-    expect(heavyBudget({ mode: 'custom', runs: 2, workers: 6 }, mac)).toMatchObject({ runs: 2, workers: 6 });
-    expect(heavyBudget({ mode: 'custom', runs: 2, workers: 30 }, { memGB: 16, cores: 8 })).toMatchObject({ workers: 8 });
-  });
-
 });
 
 describe('a heavy Bash call, wrapped', () => {

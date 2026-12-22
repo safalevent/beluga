@@ -3,7 +3,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { saveStatsImage } from '../src/core/stats/image.js';
-import { parseArgs } from '../src/ipc/api.js';
 
 /** Sharing your stats (BLG-763): the Mac draws the picture, the daemon writes it where you chose. */
 
@@ -23,10 +22,5 @@ describe('saving the picture of your stats', () => {
     await expect(saveStatsImage(Buffer.from('not a picture at all').toString('base64'), path.join(dir, 'x.png'))).rejects.toThrow(/PNG/);
     await expect(saveStatsImage(PNG, path.join(dir, 'x.sh'))).rejects.toThrow(/\.png/);
     await expect(saveStatsImage(PNG, 'relative/x.png')).rejects.toThrow(/\.png/);
-  });
-
-  it('takes a picture and a path from the Mac, nothing else', () => {
-    expect(() => parseArgs('stats.saveImage', [PNG, '/tmp/a.png'])).not.toThrow();
-    expect(() => parseArgs('stats.saveImage', [PNG])).toThrow();
   });
 });

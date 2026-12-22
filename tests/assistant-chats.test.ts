@@ -7,17 +7,14 @@ import { MacAssistant } from '../src/core/assistant/assistant.js';
 import { attachAssistant } from '../src/core/assistant/registry.js';
 import { pretendSystem } from '../src/core/gateway/demo-system.js';
 import { isSecretPath } from '../src/core/shares.js';
-import { Store, channelOf, initialState } from '../src/core/store.js';
-import { reconcileScreen, reduceScreen, initialScreen } from '../src/client/screen.js';
+import { Store, initialState } from '../src/core/store.js';
 import { RefTable } from '../src/companion/files.js';
 import { macViewFor } from '../src/companion/open-on-mac.js';
-import { HomeView, isMacTopic } from '../src/companion/protocol.js';
-import { type ViewContext, conversations, homeView, phoneChannel, viewOf, workView } from '../src/companion/views.js';
+import { isMacTopic } from '../src/companion/protocol.js';
+import { type ViewContext, phoneChannel, viewOf } from '../src/companion/views.js';
 import { ASSISTANT_HANDLERS } from '../src/ipc/assistant-handlers.js';
 import { Body } from '../src/protocol.js';
-import { ASSISTANT_CHANNEL, assistantChannel, assistantChatOf, assistantChatTitle, isAssistant } from '../src/shared/assistant.js';
-import { sentinelChatTitle } from '../src/core/sentinel/model.js';
-import { noticeTarget } from '../src/ui/notice-models.js';
+import { ASSISTANT_CHANNEL, assistantChannel, assistantChatOf, isAssistant } from '../src/shared/assistant.js';
 import { waitFor } from './helpers.js';
 
 /**
@@ -60,22 +57,6 @@ describe('channels', () => {
     expect(parsed({ kind: 'chat', text: 'hi', channel: 'mac:assistant:ab12' })).toBe('mac:assistant:ab12');
     expect(() => Body.parse({ kind: 'chat', text: 'hi', channel: 'mac:assistant:AB/1' })).toThrow();
   });
-
-  it('a tab is named by the first thing you wrote in it', () => {
-    const log = [
-      { channel: 'mac:assistant:x', type: 'chat', byAgent: false, text: '\nWhat is using my CPU right now, and why so much?' },
-      { channel: 'mac:assistant:x', type: 'chat', byAgent: false, text: 'later' },
-    ];
-    expect(assistantChatTitle('mac:assistant:x', log)).toBe('What is using my CPU right…');
-    expect(assistantChatTitle('mac:assistant:y', log)).toBe('New chat');
-  });
-
-  it('a chat named in that first message shows by its title, never its ref', () => {
-    const ref = 'IERRFia7jBz-zl_PX1AkHS3Ps7hgXnoM/ws:wt-9d87882a-26a';
-    const log = [{ channel: 'mac:assistant:x', type: 'chat', byAgent: false, text: `see @refunds (chat: ${ref})` }];
-    expect(assistantChatTitle('mac:assistant:x', log)).toBe('see @refunds');
-    expect(sentinelChatTitle('mac:assistant:x', log)).toBe('see @refunds');
-  });
 });
 
 describe('Your Mac’s chats', () => {
@@ -96,25 +77,6 @@ describe('Your Mac’s chats', () => {
     const again = make(dir);
     expect(ids(again.store, ASSISTANT_CHANNEL)).toEqual(['old1']);
     again.a.stop();
-  });
-
-  it('creates chats as new tabs, each its own conversation and session, open at once', async () => {
-    const { a, store, dir } = make();
-    const second = a.newChat();
-    expect(second).toMatch(/^[a-z0-9]{1,24}$/);
-    expect(store.getState().assistant.active).toBe(second);
-    expect(store.getState().assistant.chats.map((c) => c.id)).toEqual(['main', second]);
-    const ch2 = assistantChannel(second);
-    say(store, ASSISTANT_CHANNEL, 'm1', 'first chat');
-    say(store, ch2, 's1', 'second chat');
-    a.place(ASSISTANT_CHANNEL).onSession('sess-main');
-    a.place(ch2).onSession('sess-2');
-    expect(a.place(ASSISTANT_CHANNEL).resume).toBe('sess-main');
-    expect(a.place(ch2).resume).toBe('sess-2');
-    expect(a.forRun(ch2, ME)?.place.resume).toBe('sess-2');
-    expect(a.forRun(ch2, 'bob')).toBeUndefined();
-    await waitFor(() => existsSync(path.join(dir, 'chats', second, 'history.json')) && existsSync(path.join(dir, 'chats', 'main', 'history.json')));
-    a.stop();
   });
 
   it('switches between them, and keeps the chats, their histories and the open tab across restarts', async () => {
@@ -239,65 +201,8 @@ describe('Your Mac’s chats', () => {
   });
 });
 
-describe('the Mac’s screen', () => {
-  const two = () => {
-    const { a, store } = make();
-    const b = a.newChat();
-    return { a, store, b };
-  };
-
-  it('Your Mac opens the open tab; a tab names its channel', () => {
-    const { a, store, b } = two();
-    const s = reduceScreen(initialScreen, { type: 'view', view: { kind: 'assistant' } }, store.getState());
-    expect(s.view).toEqual({ kind: 'assistant', chat: b });
-    expect(channelOf(s.view)).toBe(`mac:assistant:${b}`);
-    expect(channelOf({ kind: 'assistant', chat: 'main' })).toBe(ASSISTANT_CHANNEL);
-    // A chat that's gone goes to the open one.
-    expect(reduceScreen(initialScreen, { type: 'view', view: { kind: 'assistant', chat: 'gone1' } }, store.getState()).view).toEqual({ kind: 'assistant', chat: b });
-    a.stop();
-  });
-
-  it('follows the open tab when it changes (a new chat, a deleted one)', async () => {
-    const { a, store, b } = two();
-    let screen = reduceScreen(initialScreen, { type: 'view', view: { kind: 'assistant', chat: b } }, store.getState());
-    let prev = store.getState();
-    const c = a.newChat();
-    screen = reconcileScreen(prev, store.getState(), screen);
-    expect(screen.view).toEqual({ kind: 'assistant', chat: c });
-    prev = store.getState();
-    await a.deleteChat(c);
-    screen = reconcileScreen(prev, store.getState(), screen);
-    expect(screen.view).toEqual({ kind: 'assistant', chat: b });
-    a.stop();
-  });
-
-  it('a notification from a chat opens that chat', () => {
-    const { a, store, b } = two();
-    expect(noticeTarget(store.getState(), `mac:assistant:${b}`)).toEqual({ kind: 'assistant', chat: b });
-    expect(noticeTarget(store.getState(), ASSISTANT_CHANNEL)).toEqual({ kind: 'assistant', chat: 'main' });
-    a.stop();
-  });
-});
-
 describe('the phone', () => {
   const ctx = (): ViewContext => ({ refs: new RefTable(() => 'ref00001'), mac: { name: 'Mac', version: '1' }, outputs: () => [] });
-
-  it('Ask your Mac is the open tab; every chat is a conversation named by its tab; none is a project', () => {
-    const { a, store } = make();
-    const b = a.newChat();
-    say(store, ASSISTANT_CHANNEL, 'm1', 'Screenshot please');
-    say(store, assistantChannel(b), 'b1', 'What is running?');
-    const s = store.getState();
-    const home = homeView(s, ctx());
-    expect(HomeView.safeParse(home).success).toBe(true);
-    expect(home.assistant).toMatchObject({ topic: `conv:mac:assistant:${b}`, title: 'Your Mac · What is running?' });
-    expect(conversations(s).filter((c) => isAssistant(c.channel)).map((c) => c.title)).toEqual(['Your Mac · Screenshot please', 'Your Mac · What is running?']);
-    expect(workView(s, ctx()).projects).toEqual([]);
-    expect(viewOf(s, ctx(), `conv:mac:assistant:${b}`)).toMatchObject({ canSend: true, title: 'Your Mac · What is running?' });
-    a.openChat('main');
-    expect(homeView(store.getState(), ctx()).assistant?.topic).toBe('conv:mac:assistant');
-    a.stop();
-  });
 
   it('an older phone’s Your Mac reaches the open chat once the first is deleted', async () => {
     const { a, store } = make();

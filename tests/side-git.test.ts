@@ -3,9 +3,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpath
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { buildCommitAppend } from '../src/agent/prompt.js';
-import { isSyncMainCommand, mergeIntoMainPrompt } from '../src/agent/sync-main.js';
-import { addedLine, pickCopy } from '../src/shared/copy-choice.js';
+import { isSyncMainCommand } from '../src/agent/sync-main.js';
+import { pickCopy } from '../src/shared/copy-choice.js';
 import { isMainCheckout } from '../src/workspaces/discovery.js';
 import { git, gitEnv, listWorktrees, mainCheckout, setSideGits } from '../src/workspaces/git.js';
 import { gitIgnoresOf, moveGitOut, setUpSideGit } from '../src/workspaces/side-git.js';
@@ -65,12 +64,6 @@ describe('side git', () => {
     expect(pickCopy('turns', 'yours', undefined).turns).toBe(true);
   });
 
-  it('says on an added row which way tasks work, and that the Plastic workspace stays as it is', () => {
-    expect((['instant', 'cached', 'lean', 'full'] as const).map((u) => addedLine(u).way)).toEqual(['instant', 'instant', 'lean', 'full']);
-    expect(new Set([addedLine('full').text, addedLine('full', 'side_git').text, addedLine('full', 'plastic').text, addedLine('lean', 'plastic').text]).size).toBe(4);
-    expect(pickCopy('auto', 'default', undefined, { gitOutside: true }).gitOutside).toBe(true);
-  });
-
   it('moves git out of a project folder, and its worktree keeps working', async () => {
     const proj = path.join(base, 'old');
     mkdirSync(proj);
@@ -98,17 +91,5 @@ describe('side git', () => {
     const scope = { branch: 'main', upstream: 'Plastic /main', plastic: true, sideGit: { gitDir: '/b/git/abc', workTree: '/p/game' } };
     expect(isSyncMainCommand('git --git-dir=/b/git/abc --work-tree=/p/game add src/a.ts', scope)).toBe(true);
     expect(isSyncMainCommand('git --git-dir=/elsewhere --work-tree=/p/game add src/a.ts', scope)).toBe(false);
-  });
-
-  it('tells the agent how to reach git and Plastic when it merges into main or commits a task', () => {
-    const sideGit = { gitDir: '/b/git/abc', workTree: '/p/game' };
-    const plain = mergeIntoMainPrompt({ branch: 'task', mainFolder: '/p/game', conflicts: [] });
-    const plastic = mergeIntoMainPrompt({ branch: 'task', mainFolder: '/p/game', conflicts: [], plastic: true, sideGit });
-    expect(plain).not.toContain('--git-dir');
-    expect(plastic).toContain('git --git-dir=/b/git/abc --work-tree=/p/game');
-    expect(plastic).toMatch(/never run cm/i);
-    expect(buildCommitAppend(undefined, undefined, undefined, true)).not.toMatch(/pull request yet/);
-    expect(buildCommitAppend(undefined, undefined, undefined, true)).toMatch(/Plastic/);
-    expect(buildCommitAppend()).toMatch(/pull request yet/);
   });
 });

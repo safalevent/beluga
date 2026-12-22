@@ -1,4 +1,5 @@
 import { mayActOn } from '@beluga/factory/owner-rule.js';
+import type { Method } from '@beluga/ipc/api.js';
 import type { FactoryItem, FactoryView } from '@beluga/shared/factory.js';
 
 /**
@@ -28,12 +29,23 @@ export interface ItemSide {
   readonly you: string | undefined;
 }
 
+const ownerName = ({ factory, item }: ItemSide): string => (item.owned.owner ? (factory.members.find((m) => m.peerId === item.owned.owner)?.name ?? 'its owner') : 'the factory');
+
 /** Why you may not do `action` on this item (its tooltip), or undefined: you may. */
 export function ownerActionWhy(side: ItemSide, action: OwnerAction): string | undefined {
   const admin = side.factory.you.role === 'admin';
   if (mayActOn(METHOD[action], side.item.owned, side.you, admin)) return undefined;
-  const owner = side.item.owned.owner ? (side.factory.members.find((m) => m.peerId === side.item.owned.owner)?.name ?? 'its owner') : 'the factory';
-  return `Only ${owner} or an admin can ${VERB[action]} this`;
+  return `Only ${ownerName(side)} or an admin can ${VERB[action]} this`;
+}
+
+/**
+ * Why a screen may not read `method` by itself on this item, or undefined: it may. What a page asks on
+ * its own (when it opens, on a timer) checks this first, so watching someone else's chat never asks
+ * the factory for what it refuses.
+ */
+export function ownerReadWhy(side: ItemSide, method: Method): string | undefined {
+  if (mayActOn(method, side.item.owned, side.you, side.factory.you.role === 'admin')) return undefined;
+  return `Only ${ownerName(side)}, people they let in, or an admin can see this`;
 }
 
 /** Each action's why-not on this item (an empty object: all allowed). */

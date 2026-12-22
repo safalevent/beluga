@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { Icon } from '../components/Icon.js';
 import { Tip, cx } from '../components/ui.js';
-import { copyText } from '../lib/copy.js';
+import { useCopied } from '../components/markdown/CodeBlock.js';
 import { toast, useApi, useApp, useBeluga } from '../lib/beluga.js';
 import { Markdown } from './Markdown.js';
 import { useAgentNameIn } from '../lib/agent-words.js';
@@ -24,6 +24,7 @@ export function BtwCard({ channel }: { channel: string }) {
   const api = useApi();
   const btw = useApp((st) => st.btw?.[channel]);
   const agent = useAgentNameIn(channel);
+  const [copied, copy, failed] = useCopied();
   const body = useRef<HTMLDivElement>(null);
   // Follow the answer as it grows, unless you scrolled up to read.
   const pinned = useRef(true);
@@ -50,9 +51,9 @@ export function BtwCard({ channel }: { channel: string }) {
         </span>
         <span className={s.acts}>
           {btw.state === 'done' && btw.text ? (
-            <Tip label="Copy the answer">
-              <button type="button" className={s.act} aria-label="Copy the answer" onClick={() => void copyText(btw.text).then(() => toast(client, 'Copied', 'success'))}>
-                <Icon name="copy" size={12} />
+            <Tip label={copied ? 'Copied' : failed ? 'Couldn’t copy' : 'Copy the answer'}>
+              <button type="button" className={s.act} aria-label={copied ? 'Copied' : failed ? 'Couldn’t copy' : 'Copy the answer'} onClick={() => copy(btw.text)}>
+                <Icon name={copied ? 'check' : failed ? 'x' : 'copy'} size={12} />
               </button>
             </Tip>
           ) : null}

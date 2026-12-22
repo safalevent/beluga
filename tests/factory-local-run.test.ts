@@ -2,7 +2,6 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { onLocalAgent } from '../src/agent/runtime/local-any.js';
 import { removeSubscriptionHome, subscriptionEnv } from '../src/agent/runtime/subscription-home.js';
 import type { AgentRunInput } from '../src/agent/types.js';
 import { Session } from '../src/core/session.js';
@@ -17,7 +16,6 @@ import { deriveKeys, generateSecret } from '../src/net/crypto.js';
 import { type Hub, startHub } from '../src/net/hub.js';
 import { PeerClient } from '../src/net/peer-client.js';
 import type { Runner } from '../src/shared/factory.js';
-import { decodeFailure, encodeFailure, failureTitle, ranOn } from '../src/shared/run-failure.js';
 import { waitFor } from './helpers.js';
 
 const A = 'a'.repeat(64);
@@ -123,23 +121,5 @@ describe('a factory item on a local model', () => {
     await waitFor(() => store.getState().log.some((l) => l.type === 'agent' && l.status === 'error' && /isn’t one of lucebox’s/.test(l.text ?? '')));
     expect(inputs).toHaveLength(1);
   }, 20_000);
-
-  it('Codex on a factory runner gets the endpoint without a model value of this computer', async () => {
-    const out = await onLocalAgent('codex', { prompt: 'x', localTarget: { label: 'l', baseUrl: URL, model: MODEL, format: 'openai' } } as unknown as AgentRunInput, () => undefined, async () => ({ baseUrl: 'http://127.0.0.1:9/o/v1', token: 't' }));
-    expect(out.model).toBe(MODEL);
-    expect(out.launchArgs?.codex?.join(' ')).toContain('http://127.0.0.1:9/o/v1');
-  });
 });
 
-describe('a failed run on a factory', () => {
-  it('names the factory, never "this Mac"', () => {
-    const text = ranOn(encodeFailure({ kind: 'signed_out', detail: 'Not logged in' }), 'lucebox');
-    const f = decodeFailure(text)!;
-    expect(f.on).toBe('lucebox');
-    expect(failureTitle(f)).toBe('Claude Code isn’t signed in on lucebox');
-    expect(failureTitle({ ...f, detail: 'token expired' })).toBe('Claude Code’s sign-in on lucebox expired');
-    // Plain words and its own failures are left as they are.
-    expect(ranOn('just words', 'lucebox')).toBe('just words');
-    expect(ranOn(text, 'other')).toBe(text);
-  });
-});

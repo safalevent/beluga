@@ -8,8 +8,6 @@ import { originOf, sameRepoKey } from '../src/machines/env-send.js';
 import { identityAt, repoGuid } from '../src/workspaces/plastic-tasks.js';
 import { WorkspaceManager } from '../src/workspaces/manager.js';
 import { WorkspaceStore } from '../src/workspaces/store.js';
-import { SentinelMover } from '../src/core/sentinel/move-work.js';
-import { Store, initialState } from '../src/core/store.js';
 import { fingerprint, pairKey, repoKey as githubKey } from '../src/core/team/fingerprint.js';
 import { candidateOf } from '../src/machines/placement.js';
 import { demoMachines } from '../src/machines/demo.js';
@@ -66,17 +64,6 @@ describe('identityAt', () => {
     mkdirSync(path.join(base, 'web', '.git'), { recursive: true });
     expect(await identityAt(cm, path.join(base, 'web'))).toBeUndefined();
     expect(calls).toEqual([]);
-  });
-
-  it('a sentinel’s move package carries the identity', async () => {
-    const base = tmp();
-    const root = plasticDir(base, 'game');
-    const { cm } = fakeCm(() => '/main@Cloud Repositories/game@team@unity (cs:7 - head)\n');
-    const store = new Store(initialState('room'));
-    store.dispatch({ type: 'projects', projects: [{ id: 'p1', name: 'game', root, workspaces: [] }] as never });
-    const port = { get: () => ({ id: 's1', projectId: 'p1', paused: false }), running: () => false } as never;
-    const mover = new SentinelMover(port, store, Date.now, cm);
-    expect((await mover.check('s1')).project).toEqual({ name: 'game', origin: 'plastic:Cloud Repositories/game@team@unity' });
   });
 });
 

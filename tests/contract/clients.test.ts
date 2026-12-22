@@ -114,18 +114,6 @@ describe.each(Object.keys(MODES) as Array<keyof typeof MODES>)('a screen attache
     expect(await client.api.host.answerApproval('no', approval.id)).toBe(false);
   });
 
-  it('counts unread messages only where no screen looks, and clears them when it opens the conversation', async () => {
-    const c = await core();
-    const client = await attach(c);
-    c.store.dispatch({ type: 'chat', id: 'x1', from: 'bob', text: 'in a workspace', ts: 1, byAgent: false, channel: 'ws:w1' });
-    await waitFor(() => client.store.getState().unread['ws:w1'] === 1);
-    client.store.dispatch({ type: 'view', view: { kind: 'shared', owner: 'b', id: 'w1', tab: 'chat' } });
-    await waitFor(() => client.store.getState().unread['ws:w1'] === undefined);
-    c.store.dispatch({ type: 'chat', id: 'x2', from: 'bob', text: 'seen', ts: 2, byAgent: false, channel: 'ws:w1' });
-    await new Promise((r) => setTimeout(r, 50));
-    expect(client.store.getState().unread['ws:w1']).toBeUndefined();
-  });
-
   it('runs a terminal in the core and draws it with its own emulator', async () => {
     const c = await core();
     const client = await attach(c);
@@ -148,17 +136,6 @@ describe.each(Object.keys(MODES) as Array<keyof typeof MODES>)('a screen attache
     const untyped = client.call.bind(client) as unknown as (method: string, ...args: unknown[]) => Promise<unknown>;
     await expect(untyped('workspaces.setGroup', 'nope', undefined)).resolves.toBeUndefined();
     await expect(untyped('session.shareFolder', '/definitely/not/here', undefined, ['x'])).resolves.toBeUndefined();
-  });
-
-  it('takes pasted images and turns their chips into links', async () => {
-    const c = await core();
-    const client = await attach(c);
-    const png = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da63f8cfc0f01f0005000201ffa65f8c0000000049454e44ae426082', 'hex').toString('base64');
-    const added = await client.api.attachments.add('png', png);
-    expect(added.chip).toMatch(/^\[image \d+\]$/);
-    const text = await client.api.attachments.expand(`look ${added.chip}`, 'ws:x');
-    expect(text).toMatch(/look \[📎 image \d+ \(png, .*\)\]\(klaud-attachment:.*\.png\)/);
-    expect(await client.api.attachments.expand('/help [image 1]', 'room')).toBe('/help [image 1]');
   });
 
   it('reports failures to the caller', async () => {

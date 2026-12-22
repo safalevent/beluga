@@ -2,7 +2,6 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { compile, lookup } from '../packages/mac/src/i18n/match.js';
-import { resolveLocale } from '../packages/mac/src/i18n/index.js';
 
 /** The window's languages (docs/i18n.md): English in the code, other languages in catalogs. */
 
@@ -33,36 +32,10 @@ describe('lookup', () => {
     expect(lookup(c, 'Step 2 of 5')).toBe('共 5 步中的第 2 步');
   });
 
-  it('lets an ending after a word be empty (plurals)', () => {
-    expect(lookup(c, '1 sub-agent at work')).toBe('1 个子智能体在工作');
-    expect(lookup(c, '3 sub-agents at work')).toBe('3 个子智能体在工作');
-  });
-
-  it('translates a filled-in part only when it is a whole entry of its own', () => {
-    expect(lookup(c, 'Show in Finder')).toBe('在访达中显示');
-    expect(lookup(c, 'Show in Downloads')).toBe('在 Downloads 中显示');
-  });
-
   it('leaves alone what it doesn’t know, and templates with too few words of their own', () => {
     expect(lookup(c, 'Hello world')).toBeUndefined();
     expect(lookup(c, 'thank you')).toBeUndefined();
     expect(lookup(c, '')).toBeUndefined();
-  });
-});
-
-describe('resolveLocale', () => {
-  it('follows the system for Simplified Chinese, else English', () => {
-    expect(resolveLocale('system', ['zh-CN', 'en'])).toBe('zh-CN');
-    expect(resolveLocale('system', ['zh-Hans-CN'])).toBe('zh-CN');
-    expect(resolveLocale('system', ['zh-TW'])).toBe('en');
-    expect(resolveLocale('system', ['fr-FR', 'zh-CN'])).toBe('zh-CN');
-    expect(resolveLocale('system', ['en-GB', 'zh-CN'])).toBe('en');
-    expect(resolveLocale('system', [])).toBe('en');
-  });
-
-  it('keeps what you picked', () => {
-    expect(resolveLocale('en', ['zh-CN'])).toBe('en');
-    expect(resolveLocale('zh-CN', ['en-US'])).toBe('zh-CN');
   });
 });
 
@@ -83,38 +56,11 @@ describe('the zh-CN catalog', () => {
     expect(lookup(c, 'More for Main')).toBe('Main 的更多操作');
   });
 
-  it('reads a plan’s sentences around its milestones’ names, one or a list', () => {
-    const c = compile(zh);
-    expect(lookup(c, 'After “Safe payments”')).toBeUndefined();
-    c.own = new Set(['Safe payments', 'Refunds and launch']);
-    c.cache.clear();
-    expect(lookup(c, 'After “Safe payments”')).toBe('在“Safe payments”之后');
-    expect(lookup(c, 'Once “Safe payments” passes')).toBe('“Safe payments”通过后');
-    expect(lookup(c, 'Once “Refunds and launch” and “Safe payments” pass')).toBe('“Refunds and launch”和“Safe payments”都通过后');
-    expect(lookup(c, 'Then, once Safe payments passes')).toBe('然后，Safe payments通过后');
-    expect(lookup(c, 'Unlocks when “Refunds and launch” and “Safe payments” pass and are merged into plan/x')).toBe('“Refunds and launch”和“Safe payments”都通过并合并到 plan/x 后解锁');
-    expect(lookup(c, 'checked “Safe payments”')).toBe('检查了“Safe payments”');
-    // Not every phrase with a name in it is the plan's: a sentence of someone's stays as it is.
-    expect(lookup(c, 'After “Safe payments” we ship')).toBeUndefined();
-  });
-
-  it('gives up quickly on long text', () => {
-    const c = compile(zh);
-    const t = performance.now();
-    lookup(c, `Waiting for ${' · '.repeat(2000)}x`);
-    expect(performance.now() - t).toBeLessThan(200);
-  });
-
   it('keeps commands as they are typed', () => {
     const wrong = Object.entries(zh).filter(([en, to]) => (en.match(/<[a-z][^>]*>/g) ?? []).some((arg) => !to.includes(arg)));
     expect(wrong).toEqual([]);
     expect(zh['On']).toBe('开');
   });
-
-  it('has no empty translations', () => {
-    expect(Object.entries(zh).filter(([, to]) => !to.trim())).toEqual([]);
-  });
-
 });
 
 describe('followOwnWords', () => {

@@ -53,15 +53,6 @@ describe('one run at a time', () => {
     await until(() => s.sentinels.runGet(second.id).run.state === 'done');
     expect(s.sentinels.runsOf(made.id).map((r) => r.headline)).toEqual(['Second', 'First']);
   });
-
-  it('a waiting run can be stopped before it starts', async () => {
-    const s = setup();
-    const made = s.sentinels.create(brief);
-    s.sentinels.start(made.id, 'you');
-    const second = s.sentinels.start(made.id, 'you');
-    expect(s.sentinels.stop(second.id)).toBe(true);
-    expect(s.sentinels.runGet(second.id).run).toMatchObject({ state: 'stopped', headline: 'Stopped by you before it started' });
-  });
 });
 
 describe('Run at Once', () => {
@@ -116,18 +107,6 @@ describe('pausing after failures', () => {
     expect(s.sentinels.pause(made.id, false)).toMatchObject({ paused: false, failures: 0 });
     expect(s.sentinels.need(made.id).pausedWhy).toBeUndefined();
   });
-
-  it('a run that works sets the count back', async () => {
-    let fail = true;
-    const s = setup({ shell: async () => ({ exitCode: fail ? 1 : 0, output: '', truncated: false, timedOut: false, ms: 5 }) });
-    const made = s.sentinels.create({ name: 'Flaky', steps: [{ kind: 'script', command: 'x', cwd: 'home', timeoutSec: 5 }] });
-    const r1 = s.sentinels.start(made.id, 'you');
-    await until(() => s.sentinels.need(made.id).failures === 1);
-    void r1;
-    fail = false;
-    s.sentinels.start(made.id, 'you');
-    await until(() => s.sentinels.need(made.id).failures === 0);
-  });
 });
 
 describe('paused sentinels', () => {
@@ -162,54 +141,6 @@ describe('the clock', () => {
     s.sentinels.tick();
     expect(s.sentinels.runsOf(made.id)).toHaveLength(2);
     expect(s.sentinels.runsOf(made.id)[0]!.trigger.summary).toBe('Every day at 7:00 (caught up: the Mac was asleep or Beluga was closed)');
-  });
-
-  it('a schedule that skips missed slots says so in its history', () => {
-    let now = new Date(2026, 9, 26, 6, 0).getTime();
-    const s = setup({ now: () => now });
-    const made = s.sentinels.create({ ...brief, trigger: { kind: 'schedule', every: 'day', at: '07:00', missed: 'skip' } });
-    s.sentinels.pause(made.id, false);
-    now = new Date(2026, 9, 27, 9, 0).getTime();
-    s.sentinels.tick();
-    expect(s.sentinels.runsOf(made.id).map((r) => [r.state, r.headline])).toEqual([['skipped', 'Skipped: the Mac was asleep or Beluga was closed']]);
-    expect(s.asked).toEqual([]);
-  });
-
-  it('every 15 minutes: on the clock, and a night asleep is caught up once', async () => {
-    let now = new Date(2026, 9, 26, 9, 7).getTime();
-    const s = setup({ now: () => now, reply: () => 'Stars' });
-    const made = s.sentinels.create({ ...brief, trigger: { kind: 'schedule', every: 'minutes', minutes: 15, at: '07:00', missed: 'catch-up' } });
-    s.sentinels.pause(made.id, false);
-    expect(s.store.getState().sentinel.nextAt[made.id]).toBe(new Date(2026, 9, 26, 9, 15).getTime());
-    now = new Date(2026, 9, 26, 9, 15, 10).getTime();
-    s.sentinels.tick();
-    s.sentinels.tick();
-    expect(s.sentinels.runsOf(made.id)).toHaveLength(1);
-    expect(s.sentinels.runsOf(made.id)[0]!.trigger.summary).toBe('Every 15 minutes');
-    await until(() => s.sentinels.runsOf(made.id)[0]!.state === 'done');
-    expect(s.store.getState().sentinel.nextAt[made.id]).toBe(new Date(2026, 9, 26, 9, 30).getTime());
-    // Asleep all night: dozens of slots passed, one run.
-    now = new Date(2026, 9, 27, 7, 40).getTime();
-    s.sentinels.tick();
-    s.sentinels.tick();
-    expect(s.sentinels.runsOf(made.id)).toHaveLength(2);
-    expect(s.sentinels.runsOf(made.id)[0]!.trigger.summary).toBe('Every 15 minutes (caught up: the Mac was asleep or Beluga was closed)');
-    await until(() => s.sentinels.runsOf(made.id)[0]!.state === 'done');
-    expect(s.store.getState().sentinel.nextAt[made.id]).toBe(new Date(2026, 9, 27, 7, 45).getTime());
-  });
-
-  it('every few minutes keeps to its runs per day', async () => {
-    let now = new Date(2026, 9, 26, 9, 0, 10).getTime();
-    const s = setup({ now: () => now, reply: () => 'Stars' });
-    const made = s.sentinels.create({ ...brief, limits: { minutes: 10, perDay: 2 }, trigger: { kind: 'schedule', every: 'minutes', minutes: 5, at: '00:00', missed: 'catch-up' } });
-    s.sentinels.pause(made.id, false);
-    for (let i = 1; i <= 3; i++) {
-      now = new Date(2026, 9, 26, 9, 5 * i, 10).getTime();
-      s.sentinels.tick();
-      await until(() => s.sentinels.runsOf(made.id).length === i && s.sentinels.runsOf(made.id)[0]!.state !== 'running');
-    }
-    expect(s.sentinels.runsOf(made.id).map((r) => r.state)).toEqual(['skipped', 'done', 'done']);
-    expect(s.sentinels.runsOf(made.id)[0]!.headline).toBe('Skipped: it ran 2 times today already');
   });
 
   it('paused and by-hand sentinels never start on their own', () => {

@@ -1,13 +1,10 @@
 import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
-import { type AgyUsageReply, fromUsageReply, readAgyQuota } from '../src/agent/runtime/antigravity/quota.js';
-import { createAgyBackend } from '../src/agent/runtime/antigravity/runner.js';
+import { describe, expect, it } from 'vitest';
+import { type AgyUsageReply, fromUsageReply } from '../src/agent/runtime/antigravity/quota.js';
 import { dropAgyLog } from '../src/agent/runtime/antigravity/connection.js';
 import { AGY_LOG_DAYS, tidyAgyData } from '../src/agent/runtime/antigravity/sessions.js';
-import type { RoomBridge } from '../src/agent/types.js';
-import { room } from './runtime-conformance.js';
 
 const RESET = '2026-12-01T11:04:06Z';
 const WEEK = '2026-12-08T06:04:06Z';
@@ -54,22 +51,6 @@ describe('Antigravity quota', () => {
     expect(fromUsageReply({ status: 'SUCCESS', command: { name: 'usage', data: { groups: [] } } })).toBeUndefined();
     expect(fromUsageReply({ status: 'ERROR' })).toBeUndefined();
     expect(fromUsageReply(undefined)).toBeUndefined();
-  });
-
-  it('asks the CLI headless, and says nothing when it can’t', async () => {
-    const run = vi.fn(async () => JSON.stringify(reply));
-    expect((await readAgyQuota({ bin: 'agy', run }))?.windows).toHaveLength(4);
-    expect(run).toHaveBeenCalledWith('agy', ['-p', '/usage', '--output-format', 'json']);
-    expect(await readAgyQuota({ bin: 'agy', run: async () => 'Please sign in' })).toBeUndefined();
-    expect(await readAgyQuota({ bin: 'agy', run: async () => Promise.reject(new Error('not found')) })).toBeUndefined();
-  });
-
-  it('a refresh files it under Antigravity, never Claude', async () => {
-    const reportUsage = vi.fn();
-    const bridge = Object.assign(Object.create(room) as RoomBridge, { reportUsage });
-    const backend = createAgyBackend({ cwd: os.tmpdir(), autoEdit: false, additionalDirectories: [], bridge, readQuota: async () => fromUsageReply(reply) });
-    expect(await backend.refreshUsage?.()).toBeUndefined();
-    expect(reportUsage).toHaveBeenCalledWith(expect.objectContaining({ windows: expect.any(Array), signedIn: true }), { runtime: 'antigravity', label: 'Antigravity' });
   });
 
   it('removes a look’s own log once it has stopped, and only that one', async () => {

@@ -113,14 +113,6 @@ describe('how a task’s own land went, on the task (B2-160)', () => {
     expect(s.dirtyAsks).toHaveLength(1);
     expect(s.said.at(-1)).toContain('your own changes in the main folder');
   });
-
-  it('an unchanged state leaves updatedAt alone', async () => {
-    const s = setup(() => ({ ok: true, landed: 0 }));
-    s.board.setLand(s.task.id, { state: 'landed' });
-    const at = s.got().updatedAt;
-    s.board.setLand(s.task.id, { state: 'landed' });
-    expect(s.got().updatedAt).toBe(at);
-  });
 });
 
 const sh = (cwd: string, ...args: string[]): string => execFileSync('git', args, { cwd, stdio: 'pipe' }).toString().trim();

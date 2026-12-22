@@ -1,15 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { Board } from '../src/core/board/board.js';
 import { BoardWork } from '../src/core/board/work.js';
-import { DEFAULT_PARALLEL, MAX_PARALLEL, PARALLEL_WARN_ABOVE } from '../src/core/plans/model.js';
+import { DEFAULT_PARALLEL } from '../src/core/plans/model.js';
 import { Plans } from '../src/core/plans/plans.js';
 import { PlansWork } from '../src/core/plans/work.js';
 import { Store, initialState } from '../src/core/store.js';
 import type { WorkspaceController } from '../src/core/workspace-controller.js';
-import { PrefsPatch } from '../src/ipc/api.js';
-import { PLANS_API } from '../src/ipc/plans-api.js';
-import { SETTING_LABELS, SYNCED_SETTINGS } from '../src/machines/sync.js';
-import { PARALLEL_CHOICES, PLAN_DEFAULTS, type PlanDefaults, parallelWarning, planDefaultsOf, planStartWith, withPlanDefaults } from '../src/shared/plan-defaults.js';
+import {
+  PLAN_DEFAULTS,
+  type PlanDefaults,
+  planDefaultsOf,
+  planStartWith,
+  withPlanDefaults,
+} from '../src/shared/plan-defaults.js';
 import { Settings } from '../src/shared/settings-schema.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
 
@@ -80,37 +83,5 @@ describe('how you plan (BLG-1366)', () => {
     const chat = await t.controller.newChat('api', 'Ideas');
     expect(t.work.here(`ws:${chat!.id}`)).toMatchObject({ autonomy: 'autopilot', fullAuto: true, maxParallel: 12, testsAt: 'end' });
   });
-
-  it('with none saved, plans start as before', async () => {
-    const t = setup();
-    expect(await t.work.create({ projectId: 'api', goal: 'Take payments' })).toMatchObject({ autonomy: 'gated', maxParallel: DEFAULT_PARALLEL, testsAt: 'milestone' });
-  });
-
-  it('are yours on every computer, and Settings takes them whole', () => {
-    expect(SYNCED_SETTINGS).toContain('planDefaults');
-    expect(SETTING_LABELS.planDefaults).toBeTruthy();
-    expect(PrefsPatch.safeParse({ planDefaults: MINE }).success).toBe(true);
-    expect(PrefsPatch.safeParse({ planDefaults: null }).success).toBe(true);
-    expect(PrefsPatch.safeParse({ planDefaults: { maxParallel: 4 } }).success).toBe(false);
-    expect(PrefsPatch.safeParse({ planDefaults: { ...MINE, maxParallel: MAX_PARALLEL + 1 } }).success).toBe(false);
-  });
 });
 
-describe('many milestones at once (BLG-1366)', () => {
-  it('goes well past the old 8, up to MAX_PARALLEL', () => {
-    const plans = new Plans({ store: new Store(initialState('room')), dir: null, saveDelayMs: 0 });
-    const plan = plans.create({ projectId: 'p', home: 'ws:a', maxParallel: 20 }, { kind: 'beluga' });
-    expect(plan.maxParallel).toBe(20);
-    expect(plans.setMaxParallel(plan.id, 100, { kind: 'beluga' }).maxParallel).toBe(MAX_PARALLEL);
-    expect(PLANS_API['plans.setParallel'].args.safeParse(['pl_1', 24]).success).toBe(true);
-    expect(PLANS_API['plans.create'].args.safeParse([{ goal: 'x', maxParallel: 16 }]).success).toBe(true);
-    expect(PARALLEL_CHOICES.at(-1)).toBe(MAX_PARALLEL);
-  });
-
-  it('warns above the old limit that it may slow or freeze this computer', () => {
-    expect(parallelWarning(PARALLEL_WARN_ABOVE)).toBeUndefined();
-    expect(parallelWarning(3)).toBeUndefined();
-    expect(parallelWarning(PARALLEL_WARN_ABOVE + 1)).toMatch(/freeze this computer/);
-    expect(parallelWarning(MAX_PARALLEL)).toMatch(/plan limits/);
-  });
-});

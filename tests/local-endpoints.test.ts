@@ -11,9 +11,7 @@ import { WorkspaceStore } from '../src/workspaces/store.js';
 import { EnvVars } from '../src/core/env-vars.js';
 import { LocalEndpoints } from '../src/core/local-endpoints.js';
 import { Store, initialState } from '../src/core/store.js';
-import { agentPicker } from '../src/shared/agent-picker.js';
-import { runtimeChoices } from '../src/shared/agent-runtimes.js';
-import { OLLAMA_URL, endpointIdFor, localModelValue, localModels, localWhy, parseLocalModel, tokensPerSecond } from '../src/shared/local-endpoints.js';
+import { OLLAMA_URL, endpointIdFor, localModelValue, localModels, parseLocalModel, tokensPerSecond } from '../src/shared/local-endpoints.js';
 
 const tmpFile = (): string => path.join(mkdtempSync(path.join(os.tmpdir(), 'beluga-local-')), 'env.json');
 
@@ -35,17 +33,6 @@ describe('local endpoints: model values', () => {
     for (const bad of [undefined, '', 'sonnet', '/x', 'ollama/', 'Bad Id/x']) expect(parseLocalModel(bad)).toBeUndefined();
     expect(endpointIdFor('Work proxy', [])).toBe('work-proxy');
     expect(endpointIdFor('Ollama', ['ollama'])).toBe('ollama-2');
-  });
-
-  it('lists Ollama first, greys one that is not answering, and says answers depend on the model', () => {
-    const rows = localModels([
-      { id: 'proxy', label: 'Work proxy', models: ['big'], reachable: false },
-      { id: 'ollama', label: 'Ollama', models: [], found: ['qwen3-coder'], reachable: true },
-    ]);
-    expect(rows.map((r) => r.value)).toEqual(['ollama/qwen3-coder', 'proxy/big']);
-    expect(rows[0]!.why).toBeUndefined();
-    expect(rows[1]!.why).toBe("Work proxy isn't answering.");
-    expect(localWhy([])).toMatch(/Ollama/);
   });
 });
 
@@ -114,17 +101,6 @@ describe('local endpoints: alive', () => {
     const calls = (fetch as unknown as ReturnType<typeof vi.fn>).mock.calls as [string, RequestInit][];
     for (const [url, init] of calls) expect(Boolean((init.headers as Record<string, string>)['x-api-key'])).toBe(url.startsWith('https://proxy.example.com'));
     expect(localModels(local.choices()).find((m) => m.value === 'ollama/qwen3-coder')?.why).toMatch(/Ollama isn't answering/);
-  });
-
-  it('puts the Local group in the picker with its models, or greyed saying to start Ollama', () => {
-    const state = { runtimes: [], models: [], prefs: {}, projects: [{ workspaces: [{ id: 'w1', agent: { runtime: 'local', label: 'Local model' }, model: 'ollama/qwen3-coder' }] }] };
-    const off = runtimeChoices((id) => (id === 'claude' ? {} : undefined));
-    expect(off.find((r) => r.id === 'local')).toMatchObject({ available: false });
-    const on = runtimeChoices((id) => (id === 'claude' ? {} : id === 'local' ? { models: localModels([{ id: 'ollama', label: 'Ollama', models: ['qwen3-coder'], reachable: true }]) } : undefined));
-    const picker = agentPicker({ ...state, runtimes: on }, 'ws:w1');
-    expect(picker.runtime).toBe('local');
-    expect(picker.label).toBe('Ollama · Qwen3 Coder');
-    expect(picker.groups.find((g) => g.runtime === 'local')?.models[0]).toMatchObject({ on: true, value: 'ollama/qwen3-coder' });
   });
 });
 

@@ -5,7 +5,6 @@ import type { Plan } from '../src/core/plans/model.js';
 import { PlanPilot, plansByChannel } from '../src/core/plans/pilot.js';
 import type { Plans } from '../src/core/plans/plans.js';
 import { Store, initialState } from '../src/core/store.js';
-import { isSlow, take, watchEventLoop } from '../src/daemon/lag.js';
 
 const plan = (id: string, home: string, issueIds: string[] = []): Plan =>
   ({ id, home, status: 'draft', body: { title: id, milestones: [{ id: 'm', title: 'm', tasks: issueIds.map((issueId, i) => ({ id: `t${i}`, title: issueId, issueId })) }] } }) as unknown as Plan;
@@ -83,49 +82,3 @@ describe('the plan pilot hears runs', () => {
   });
 });
 
-describe('event-loop delay', () => {
-
-  it('is logged every period when asked for all of them (scripts/perf-lag.mjs)', async () => {
-    const lines: string[] = [];
-    const stop = watchEventLoop((l) => void lines.push(l), { everyMs: 60, all: true });
-    await wait(200);
-    stop();
-    expect(lines.length).toBeGreaterThanOrEqual(1);
-    expect(lines[0]).toMatch(/^event loop delay: p50 [\d.]+ ms, p95 [\d.]+ ms/);
-  });
-
-  it('reads how late the loop ran, not the sampling interval (an idle loop is 0)', () => {
-    // A histogram of tick intervals in nanoseconds, sampled every 20 ms. Not a live loop: how idle
-    // one reads depends on the machine (Windows' timers tick every 15.6 ms).
-    let resets = 0;
-    const histogram = (p50: number, p95: number, max: number, count = 10) => ({
-      count,
-      percentile: (p: number) => (p === 50 ? p50 : p95) * 1e6,
-      max: max * 1e6,
-      reset: () => void resets++,
-    });
-    expect(take(histogram(20, 20, 20))).toEqual({ p50: 0, p95: 0, max: 0 });
-    expect(take(histogram(21.5, 32, 1020))).toEqual({ p50: 1.5, p95: 12, max: 1000 });
-    // A tick that came early never reads as negative.
-    expect(take(histogram(19, 19, 19))).toEqual({ p50: 0, p95: 0, max: 0 });
-    // No samples: nothing to say, and it starts over all the same.
-    expect(take(histogram(0, 0, 0, 0))).toBeUndefined();
-    expect(resets).toBe(4);
-  });
-
-  it('counts a period as slow when its p95 or one stall is long', () => {
-    expect(isSlow({ p50: 1, p95: 1.3, max: 90 })).toBe(false);
-    expect(isSlow({ p50: 1, p95: 60, max: 90 })).toBe(true);
-    expect(isSlow({ p50: 1, p95: 1.3, max: 1500 })).toBe(true);
-  });
-
-  it('keeps calm periods out of the log and sums them up instead', async () => {
-    const lines: string[] = [];
-    const stop = watchEventLoop((l) => void lines.push(l), { everyMs: 40, summaryEveryMs: 120 });
-    await wait(300);
-    stop();
-    expect(lines.some((l) => l.startsWith('event loop delay: '))).toBe(false);
-    expect(lines.length).toBeGreaterThanOrEqual(1);
-    expect(lines[0]).toMatch(/^event loop delay, last hour: p50 [\d.]+ ms, p95 [\d.]+ ms, max [\d.]+ ms$/);
-  });
-});

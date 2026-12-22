@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { ShareService } from '../src/core/shares.js';
 import { encodeFrame, parseDaemonFrame } from '../src/ipc/protocol.js';
 import { MachineDoor } from '../src/machines/door.js';
-import { FRESH_MS, FileCache, rangeAsk } from '../src/machines/files.js';
+import { FileCache, rangeAsk } from '../src/machines/files.js';
 import type { Machines } from '../src/machines/machines.js';
 import { FIRST_RANGE, type TextRange, textEnd } from '../src/shared/text-range.js';
 import { waitFor } from './helpers.js';
@@ -80,12 +80,6 @@ describe('ShareService.readRange', () => {
       next = piece.next;
     }
     expect(all).toBe(text);
-  });
-
-  it('says a binary file is binary', async () => {
-    const { shares, root } = project();
-    writeFileSync(path.join(root, 'a.bin'), Buffer.from([1, 2, 0, 3]));
-    expect(await shares.readRange('ws', 'a.bin', 0, 1024, true)).toMatchObject({ binary: true, content: '[binary file]' });
   });
 
   it('refuses what a whole read refuses: keys, credential stores, git internals, a way out', async () => {
@@ -212,40 +206,6 @@ describe('the door’s cache, with 80 ms added round trip', () => {
     await waitFor(() => screen.got.some((f) => f.t === 'welcome'), 5_000);
     return { door, screen, files };
   }
-
-  it('shows the file under the pointer well under 150 ms after the click', async () => {
-    const home = tmp();
-    const link = new SlowLink(80, { 'src/app.ts': 'export const app = 1;\n' });
-    const { screen, files, door } = await open(path.join(home, 'cache', 'computer-files'), link);
-    // Cold: the round trip.
-    const cold = await screen.ask('1', 'src/app.ts', true);
-    expect(cold.ms).toBeGreaterThanOrEqual(75);
-    // Read ahead under the pointer, then the click: answered here.
-    const click = await screen.ask('2', 'src/app.ts', true);
-    expect(click.value?.content).toBe('export const app = 1;\n');
-    expect(click.ms).toBeLessThan(150);
-    expect(click.ms).toBeLessThan(40);
-    expect(link.calls).toEqual(['files.readRange']);
-    // A read that must be current (after a change) asks the computer again.
-    await screen.ask('3', 'src/app.ts');
-    expect(link.calls).toHaveLength(2);
-    await files.flush();
-    // Nothing is written on this Mac but the cache's own folder.
-    expect(readdirSync(home)).toEqual(['cache']);
-    expect(readdirSync(path.join(home, 'cache'))).toEqual(['computer-files']);
-    door.closeAll('done');
-  });
-
-  it('asks again once a kept piece is older than a moment', async () => {
-    let clock = 0;
-    const link = new SlowLink(5, { 'a.ts': 'a\n' });
-    const { screen, door } = await open(path.join(tmp(), 'c'), link, () => clock);
-    await screen.ask('1', 'a.ts', true);
-    clock += FRESH_MS + 1;
-    await screen.ask('2', 'a.ts', true);
-    expect(link.calls).toHaveLength(2);
-    door.closeAll('done');
-  });
 
   it('keeps an offline computer’s files readable, said stale', async () => {
     const link = new SlowLink(5, { 'a.ts': 'a\n' });

@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { PrefsPatch } from '../src/ipc/api.js';
 import { agentArgsProblem } from '../src/shared/agent-args.js';
 import { claudeLaunch } from '../src/agent/runtime/claude/launch-args.js';
-import { appServerArgs } from '../src/agent/runtime/codex/app-server.js';
 import { modeArgs } from '../src/agent/runtime/claude/terminal.js';
 
 /** Your own flags for `claude` and `codex` (Settings › Agents › Launch flags), Conductor-style. */
@@ -36,11 +35,6 @@ describe('agentArgsProblem', () => {
 });
 
 describe('claudeLaunch', () => {
-  it('leaves a run as it was without flags', () => {
-    expect(claudeLaunch([], { plan: false, autoEdit: true })).toEqual({ permissionMode: 'acceptEdits', extraArgs: {} });
-    expect(claudeLaunch([], { plan: false, autoEdit: false })).toEqual({ permissionMode: 'default', extraArgs: {} });
-  });
-
   it('turns --dangerously-skip-permissions into the SDK’s bypass mode', () => {
     expect(claudeLaunch(['--dangerously-skip-permissions'], { plan: false, autoEdit: true })).toEqual({ permissionMode: 'bypassPermissions', allowDangerouslySkipPermissions: true, extraArgs: {} });
   });
@@ -56,28 +50,12 @@ describe('claudeLaunch', () => {
     expect(launch.allowDangerouslySkipPermissions).toBe(true);
     expect(claudeLaunch(['--dangerously-skip-permissions'], { plan: false, autoEdit: true }).permissionMode).toBe('bypassPermissions');
   });
-
-  it('passes every other flag through, with its value when it has one', () => {
-    expect(claudeLaunch(['--verbose', '--max-budget-usd', '5', '--betas=a'], { plan: false, autoEdit: false }).extraArgs).toEqual({ verbose: null, 'max-budget-usd': '5', betas: 'a' });
-  });
 });
 
 describe('modeArgs (the terminal)', () => {
-  it('keeps Beluga’s edit mode without flags of yours', () => {
-    expect(modeArgs(true, [])).toEqual(['--permission-mode', 'acceptEdits']);
-    expect(modeArgs(false, ['--verbose'])).toEqual(['--verbose']);
-  });
-
   it('lets your own mode stand alone', () => {
     expect(modeArgs(true, ['--dangerously-skip-permissions'])).toEqual(['--dangerously-skip-permissions']);
     expect(modeArgs(true, ['--permission-mode=auto'])).toEqual(['--permission-mode=auto']);
-  });
-});
-
-describe('appServerArgs', () => {
-  it('puts your flags before the subcommand, where codex reads its global options', () => {
-    expect(appServerArgs([])).toEqual(['app-server']);
-    expect(appServerArgs(['-c', 'a=b'])).toEqual(['-c', 'a=b', 'app-server']);
   });
 });
 

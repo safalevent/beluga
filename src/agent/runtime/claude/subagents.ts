@@ -32,6 +32,26 @@ interface Block {
   readonly tool_use_id?: string;
 }
 
+/** Claude Code's task_* messages, the parts read here. */
+interface TaskMessage {
+  readonly subtype?: string;
+  readonly task_id?: string;
+  readonly tool_use_id?: string;
+  readonly description?: string;
+  /** False: Claude waits on it (a command in the foreground); a later move to the background comes as patch.is_backgrounded. */
+  readonly is_backgrounded?: boolean;
+  /** Housekeeping, not work to show. */
+  readonly skip_transcript?: boolean;
+  readonly patch?: { readonly status?: string; readonly description?: string; readonly is_backgrounded?: boolean };
+  readonly status?: string;
+  readonly summary?: string;
+}
+
+/** How a task ends. */
+const ENDED: readonly string[] = ['completed', 'failed', 'killed', 'stopped'];
+
+const endStatus = (msg: TaskMessage): string | undefined => (msg.subtype === 'task_updated' ? msg.patch?.status : msg.subtype === 'task_notification' ? msg.status : undefined);
+
 /**
  * Follows sub-agents through the SDK message stream: a top-level Task/Agent tool
  * call starts one, messages tagged with its id are its steps, and the matching
@@ -40,10 +60,13 @@ interface Block {
  */
 export class SubAgentTracker {
   private readonly open = new Set<string>();
-  private readonly tasks = new Set<string>();
+  /** Background work by task id → the id of its row: the call that started it (so the row stands in for that call's step), else the task's. */
+  private readonly tasks = new Map<string, string>();
   /** Sub-agents launched in the background (by their call), and their tasks → that call. */
   private readonly background = new Set<string>();
   private readonly taskCall = new Map<string, string>();
+  /** Commands Claude waits on (task id → its words and row): drawn as their step, until they move to the background. */
+  private readonly foreground = new Map<string, { readonly title: string; readonly row: string }>();
 
   constructor(private readonly cwd?: string) {}
 
@@ -73,15 +96,15 @@ export class SubAgentTracker {
    * Background work Claude Code reports as tasks (background shells, background agents).
    * Tasks that belong to a sub-agent we already show are skipped.
    */
-  task(msg: { subtype?: string; task_id?: string; tool_use_id?: string; description?: string; patch?: { status?: string; description?: string }; status?: string; summary?: string }): SubAgentEvent[] {
+  task(msg: TaskMessage): SubAgentEvent[] {
     const id = msg.task_id;
     if (!id) return [];
     // A background sub-agent's task: it ends that sub-agent's row.
     const call = msg.tool_use_id && this.background.has(msg.tool_use_id) ? msg.tool_use_id : this.taskCall.get(id);
     if (call) {
       this.taskCall.set(id, call);
-      const status = msg.subtype === 'task_updated' ? msg.patch?.status : msg.subtype === 'task_notification' ? msg.status : undefined;
-      if (!status || !['completed', 'failed', 'killed', 'stopped'].includes(status)) return [];
+      const status = endStatus(msg);
+      if (!status || !ENDED.includes(status)) return [];
       this.taskCall.delete(id);
       this.background.delete(call);
       this.open.delete(call);
@@ -89,15 +112,34 @@ export class SubAgentTracker {
     }
     if (msg.tool_use_id && this.open.has(msg.tool_use_id)) return [];
     if (msg.subtype === 'task_started') {
-      this.tasks.add(id);
-      return [{ id, phase: 'start', title: msg.description || 'background task', kind: 'background' }];
+      if (msg.skip_transcript) return [];
+      const row = msg.tool_use_id ?? id;
+      const title = msg.description || 'background task';
+      // A command Claude waits on (in the foreground) is already its own step's row: it's work on the side only once it moves to the background.
+      if (msg.is_backgrounded === false) {
+        this.foreground.set(id, { title, row });
+        return [];
+      }
+      this.tasks.set(id, row);
+      return [{ id: row, phase: 'start', title, kind: 'background' }];
     }
-    if (!this.tasks.has(id)) return [];
-    if (msg.subtype === 'task_progress' && msg.description) return [{ id, phase: 'step', step: msg.description }];
-    const status = msg.subtype === 'task_updated' ? msg.patch?.status : msg.subtype === 'task_notification' ? msg.status : undefined;
-    if (status && ['completed', 'failed', 'killed', 'stopped'].includes(status)) {
+    const waited = this.foreground.get(id);
+    if (waited !== undefined) {
+      if (msg.subtype === 'task_updated' && msg.patch?.is_backgrounded === true) {
+        this.foreground.delete(id);
+        this.tasks.set(id, waited.row);
+        return [{ id: waited.row, phase: 'start', title: msg.patch.description || waited.title, kind: 'background' }];
+      }
+      if (ENDED.includes(endStatus(msg) ?? '')) this.foreground.delete(id);
+      return [];
+    }
+    const row = this.tasks.get(id);
+    if (row === undefined) return [];
+    if (msg.subtype === 'task_progress' && msg.description) return [{ id: row, phase: 'step', step: msg.description }];
+    const status = endStatus(msg);
+    if (status && ENDED.includes(status)) {
       this.tasks.delete(id);
-      return [{ id, phase: 'done', failed: status !== 'completed', ...(msg.summary ? { step: msg.summary } : {}) }];
+      return [{ id: row, phase: 'done', failed: status !== 'completed', ...(msg.summary ? { step: msg.summary } : {}) }];
     }
     return [];
   }

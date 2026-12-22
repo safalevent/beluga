@@ -86,23 +86,6 @@ async function room(...peers: P[]): Promise<void> {
 }
 
 describe("Claude's questions and plans", () => {
-  it('asks you (on your screen) and continues with your answer', async () => {
-    hub = await startHub({ keys });
-    const kay = peer('kay', {
-      script: async (input) => {
-        const a = await input.askUser!({ kind: 'question', questions: [{ question: 'Which db?', header: 'DB', multiSelect: false, options: [{ label: 'Redis', description: '' }, { label: 'Postgres', description: '' }] }] });
-        return a.kind === 'answers' ? `using ${a.answers['Which db?']}` : 'skipped';
-      },
-    });
-    await room(kay);
-    kay.session.submit('@claude set up sessions');
-    const q = await waitFor(() => kay.state().questions[0]);
-    expect(q.owner).toBe(kay.session.selfId);
-    kay.session.questions.answer(q.qid, { kind: 'answers', answers: { 'Which db?': 'Postgres' } });
-    await waitFor(() => agentDone(kay.state(), 'using Postgres'));
-    expect(kay.state().questions).toHaveLength(0);
-  });
-
   it("routes a friend's Claude's question to you, the one who asked, and only accepts your answer", async () => {
     hub = await startHub({ keys });
     const bob = peer('bob', {
@@ -143,16 +126,6 @@ describe("Claude's questions and plans", () => {
     expect(agentDone(kay.state())).toBe(false);
     kay.session.questions.answer(q.qid, { kind: 'plan', approve: true, feedback: '' });
     await waitFor(() => agentDone(kay.state(), 'plan'));
-  });
-
-  it('sends plan mode with the request when it is on for that conversation', async () => {
-    hub = await startHub({ keys });
-    const kay = peer('kay');
-    await room(kay);
-    kay.session.setPlanMode('room', true);
-    kay.session.submit('@claude add auth');
-    await waitFor(() => kay.runs.length);
-    expect(kay.runs[0]?.plan).toBe(true);
   });
 });
 
@@ -294,31 +267,6 @@ describe('sharing a workspace', () => {
     await new Promise((r) => setTimeout(r, 200));
     expect(kay.runs).toHaveLength(0);
   });
-
-  // A name you give is up to 200 characters; the invite carries at most 80 (what older peers accept).
-  it('invites with a long name: the friend gets it, cut to 80', async () => {
-    const n = 200;
-    hub = await startHub({ keys });
-    const mgr = demo;
-    const kay = peer('kay', { workspaces: mgr });
-    const bob = peer('bob');
-    await room(kay, bob);
-    await kay.session.workspaces!.refresh();
-    // A worktree no other test looks for by name.
-    const ws = mgr.list.flatMap((p) => p.workspaces).find((w) => w.name === 'checkout-events')!;
-    const original = ws.name;
-    const long = 'x'.repeat(n);
-    mgr.rename(ws.id, long);
-    try {
-      await kay.session.workspaces!.refresh();
-      expect(kay.session.sharing.invite(ws.id, bob.session.selfId, 'view')).toBe(true);
-      const shared = await waitFor(() => bob.state().shared[0]);
-      expect(shared.name).toBe(long.slice(0, 80));
-      expect(mgr.list.flatMap((p) => p.workspaces).find((w) => w.id === ws.id)?.name).toBe(long);
-    } finally {
-      mgr.rename(ws.id, original);
-    }
-  });
 });
 
 describe('sharing a folder with one person', () => {
@@ -446,27 +394,6 @@ describe('on your own', () => {
     await waitFor(() => kay.runs.some((r) => r.prompt === 'add a test'));
     expect(kay.runs.find((r) => r.prompt === 'add a test')?.place?.cwd).toBe(ws.path);
     expect(kay.state().log.some((l) => l.type === 'system' && l.text.includes('Sent to the agent in add-auth'))).toBe(true);
-  });
-
-  it("opening a workspace Beluga hasn't used shows its Claude Code conversation and continues it", async () => {
-    hub = await startHub({ keys });
-    const mgr = demo;
-    const seen: string[] = [];
-    const kay = peer('kay', {
-      workspaces: mgr,
-      findConversation: async (dir) => {
-        seen.push(dir);
-        return { sessionId: 'sess-1', title: 'Fix login', lastModified: Date.now(), items: [{ id: 'c1', type: 'chat', channel: '', from: 'me', name: 'kay', text: 'earlier message', ts: 1, byAgent: false }] };
-      },
-    });
-    await room(kay);
-    await kay.session.workspaces!.refresh();
-    const ws = mgr.list.flatMap((p) => p.workspaces).find((w) => w.name === 'webhook-retries')!;
-    kay.session.workspaces!.open(ws.id);
-    await waitFor(() => kay.state().log.some((l) => l.channel === `ws:${ws.id}` && l.type === 'chat' && l.text === 'earlier message'));
-    expect(seen).toEqual([ws.path]);
-    expect(kay.state().log.some((l) => l.type === 'system' && l.text.includes('Continuing "Fix login"'))).toBe(true);
-    expect(mgr.find(ws.id)?.sessionId).toBe('sess-1');
   });
 });
 

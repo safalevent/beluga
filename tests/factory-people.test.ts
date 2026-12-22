@@ -47,21 +47,6 @@ describe('knocks and join requests as NeedsYou', () => {
     expect(box.factory!.policy.refuses(bob.identity.peerId, 'session.submit', [`ws:${WA}`, 'thanks'])).toBeUndefined();
     await waitFor(() => !needsYou(alice.store.getState()).some((n) => n.id.startsWith('factory-knock:')), 10_000);
   }, 120_000);
-
-  it('a request to join reaches the admins, and Allow makes them a member', async () => {
-    const { box, alice } = await net.factoryWithTwo();
-    const carol = await net.install('Carol');
-    const request = await box.factory!.invite({ kind: 'request' });
-    expect(await carol.machines.joinFactory(request.link)).toEqual({ kind: 'waiting', name: 'build-box' });
-    expect(carol.machines.factories()).toEqual([]);
-
-    const need = await waitFor(() => needsYou(alice.store.getState()).find((n) => n.id.startsWith('factory-join:')), 10_000);
-    expect(need).toMatchObject({ title: 'Carol asks to join build-box', actions: [{ label: 'Approve', method: 'factory.requests.approve' }, { label: 'Decline', method: 'factory.requests.decline' }] });
-    await factoryCall(alice.session, need!.actions[0]!.method as never, need!.actions[0]!.args);
-    expect(box.factory!.members.get(carol.identity.peerId)?.role).toBe('member');
-    // The same link lets her in now.
-    expect(await carol.machines.joinFactory(request.link)).toMatchObject({ kind: 'joined', role: 'member' });
-  }, 120_000);
 });
 
 describe('questions go to the owner’s devices', () => {

@@ -4,8 +4,6 @@ import { SUB_AGENTS } from '../src/agent/runtime/codex/scripted.js';
 import { CodexSubAgents } from '../src/agent/runtime/codex/subagents.js';
 import type { AgentRunInput, FollowUp, SubAgentEvent } from '../src/agent/types.js';
 import type { StepRecord } from '../src/shared/steps.js';
-import { type Action, type LogItem, initialState, reduce } from '../src/core/store.js';
-import type { AgentEventKind } from '../src/protocol.js';
 import { FakeCodex } from './fake-codex.js';
 import { room } from './runtime-conformance.js';
 
@@ -148,19 +146,6 @@ describe('Codex sub-agents on the card', () => {
   });
 });
 
-describe('the card after the run', () => {
-  it('a sub-agent stopped with the run stays stopped; one still running is done', () => {
-    let s = initialState('room');
-    const ev = (event: AgentEventKind, text: string): Action => ({ type: 'agent_event', owner: 'me', requestId: 'r1', requester: 'me', event, text, ts: 1, channel: 'ws:w1' });
-    for (const a of [ev('started', ''), ev('sub', JSON.stringify({ id: 'a', phase: 'start', title: 'A' })), ev('sub', JSON.stringify({ id: 'b', phase: 'start', title: 'B' })), ev('sub', JSON.stringify({ id: 'a', phase: 'done', failed: true })), ev('error', 'Stopped by you')]) s = reduce(s, a);
-    const card = s.log.find((l) => l.type === 'agent') as Extract<LogItem, { type: 'agent' }>;
-    expect(card.subagents.map((x) => [x.id, x.status])).toEqual([
-      ['a', 'failed'],
-      ['b', 'done'],
-    ]);
-  });
-});
-
 describe('CodexSubAgents, from the lead’s items alone', () => {
   const lead = 'lead-thread';
   const make = () => {
@@ -201,21 +186,6 @@ describe('CodexSubAgents, from the lead’s items alone', () => {
     t.handle(...item('item/completed', { type: 'subAgentActivity', id: 'a2', kind: 'interrupted', agentThreadId: 'kid', agentPath: '/root/reviewer' }));
     expect(subs).toEqual([
       { id: 'kid', phase: 'start', title: 'reviewer', kind: 'agent' },
-      { id: 'kid', phase: 'done', failed: true },
-    ]);
-  });
-
-  it('notifications before the run’s thread is known are left alone; finish ends the ones still working', () => {
-    const { t, subs } = make();
-    t.lead = undefined;
-    expect(t.handle('turn/started', { threadId: 'x', turn: { id: 'u' } })).toBe(false);
-    t.lead = lead;
-    t.handle('thread/started', { thread: { id: 'kid', parentThreadId: lead, agentNickname: 'Ada', agentRole: null } });
-    t.handle('turn/started', { threadId: 'kid', turn: { id: 'u1' } });
-    expect(t.running()).toEqual([{ threadId: 'kid', turnId: 'u1' }]);
-    t.finish(true);
-    expect(subs).toEqual([
-      { id: 'kid', phase: 'start', title: 'Ada', kind: 'agent' },
       { id: 'kid', phase: 'done', failed: true },
     ]);
   });

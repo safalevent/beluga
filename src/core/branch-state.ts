@@ -1,5 +1,6 @@
 import { shortBranch } from '../shared/branch-label.js';
 import type { DomainState } from './store.js';
+import { putAwayIdOf } from './threads/whole-chat.js';
 import type { PrCheck, PullRequest } from './work-store.js';
 import type { ForkOf } from '../workspaces/github.js';
 import { type PlasticLine, type ProjectSync, type Workspace, inMainFolder } from '../workspaces/types.js';
@@ -388,16 +389,20 @@ export function branchState(state: Pick<DomainState, 'projects' | 'gh' | 'prs' |
 
   const commit: BranchStep | false = changed > 0 && { id: 'commit', label: 'Commit…', hint: `Your agent commits the ${plural(changed, 'uncommitted change')} with a message`, claude: true };
   // Merged is done: putting it away leads; carrying on here (a new PR next) is the other way.
-  const archive: BranchStep = { id: 'archive', label: 'Archive Worktree', hint: 'Puts it away. Its branch and chat are kept' };
+  // A chat's only worktree: Archive and Delete are the whole chat's (ui-actions.ts sends them there).
+  const wholeChat = putAwayIdOf(state.projects, ws.id) !== ws.id;
+  const archive: BranchStep = wholeChat
+    ? { id: 'archive', label: 'Archive Chat', hint: 'Puts the chat away with its work. Restore brings both back' }
+    : { id: 'archive', label: 'Archive Worktree', hint: 'Puts it away. Its branch and chat are kept' };
   // Commits pushed nowhere go with the branch (BLG-617): its hint says so, and the phone's confirm leads with Archive.
   const remove: BranchStep = {
     id: 'delete',
-    label: 'Delete Worktree…',
+    label: wholeChat ? 'Delete Chat…' : 'Delete Worktree…',
     // A Plastic task's branch keeps what is checked in (B2-85); the phone offers Delete only once it is merged.
     hint: ws.plasticTask
       ? 'Remove the folder and the conversation for good (what is checked in stays on Plastic)'
       : unpushed
-        ? `${plural(unpushed, 'commit')} on ${ws.branch} ${unpushed === 1 ? 'was' : 'were'} never pushed or merged into ${into}: deleting loses ${unpushed === 1 ? 'it' : 'them'} and the conversation. Archive keeps both.` : 'Remove the folder and its branch for good',
+        ? `${plural(unpushed, 'commit')} on ${ws.branch} ${unpushed === 1 ? 'was' : 'were'} never pushed or merged into ${into}: deleting loses ${unpushed === 1 ? 'it' : 'them'} and the conversation. Archive keeps both.` : wholeChat ? 'Remove the chat, its folder and its branch for good' : 'Remove the folder and its branch for good',
     danger: true,
   };
   // Only in main here (BLG-1390): Delete is still yours, and its hint says the remote doesn't have the work yet.

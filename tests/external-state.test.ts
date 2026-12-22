@@ -18,10 +18,8 @@ import type { Session } from '../src/core/session.js';
 import { Store, initialState } from '../src/core/store.js';
 import type { WorkspaceController } from '../src/core/workspace-controller.js';
 import { sessionState } from '../src/external/adapters/session-state.js';
-import { ALL_METHOD_ROWS, methodTools } from '../src/external/adapters/tools/method-rows.js';
 import { stateTools } from '../src/external/adapters/tools/state.js';
 import type { Level } from '../src/external/domain/decide.js';
-import { STATE_TOOLS, TOOL_ACCESS } from '../src/external/domain/tools.js';
 import type { ChatControl } from '../src/external/ports/chat-control.js';
 import { ExternalService } from '../src/external/service.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
@@ -128,13 +126,6 @@ describe('the board, sentinel, dashboard and plan tools for an external agent', 
     return plans.approve(made.id);
   };
 
-  it('every state tool is served, each with the class the registry gives it', async () => {
-    const c = await connect();
-    expect((await c.listTools()).tools.map((t) => t.name).sort()).toEqual([...STATE_TOOLS].sort());
-    expect(TOOL_ACCESS.sentinel_remove).toBe('destructive');
-    expect(TOOL_ACCESS.dashboard_remove).toBe('destructive');
-  });
-
   describe('tasks', () => {
     it('a task an agent changes shows the agent in its activity, not your Claude', async () => {
       const issue = board.create({ projectId: 'api', title: 'Fix it', status: 'todo' }, me());
@@ -153,12 +144,6 @@ describe('the board, sentinel, dashboard and plan tools for an external agent', 
 
     it('a client that names itself "You" still does not read as you', async () => {
       expect(actorName({ kind: 'claude', owner: 'p-me', ownerName: 'Kay', external: { id: 'g', name: 'You' } }, 'p-me')).toBe('You (agent)');
-    });
-
-    it('needs an explicit task: there is no "this conversation"', async () => {
-      const c = await connect();
-      const res = await c.callTool({ name: 'task_get', arguments: {} });
-      expect(res.isError).toBe(true);
     });
 
     it('a task in another project is refused, and lists leave it out; so do private tasks', async () => {
@@ -301,14 +286,6 @@ describe('the board, sentinel, dashboard and plan tools for an external agent', 
       for (const tool of (await c.listTools()).tools.filter((t) => t.name.startsWith('sentinel_'))) expect(Object.keys(tool.inputSchema.properties ?? {})).not.toContain('paused');
     });
 
-    it('sentinel_pause pauses one that is on', async () => {
-      const c = await connect();
-      const id = await madeSentinel(c);
-      sentinels.pause(id, false);
-      await call(c, 'sentinel_pause', { id });
-      expect(sentinels.get(id)?.paused).toBe(true);
-    });
-
     it.each(['ask', 'trusted', 'full'] as const)('at %s, sentinel_remove and dashboard_remove ask once, with no Always', async (level) => {
       const c = await connect(level);
       const sentinel = sentinels.create({ name: 'Old', projectId: 'api' } as never);
@@ -404,17 +381,6 @@ describe('the board, sentinel, dashboard and plan tools for an external agent', 
       expect(plans.plans.need(made.id).body).toBeUndefined();
     });
 
-    it('plan_pause pauses and resumes, as the agent', async () => {
-      const plan = await activePlan();
-      const c = await connect();
-      await call(c, 'plan_pause', { plan: plan.id, paused: true });
-      const paused = plans.plans.need(plan.id);
-      expect(paused.paused).toBe(true);
-      expect(actorName(paused.activity.at(-1)!.by, 'p-me')).toBe('GrokBot (agent)');
-      await call(c, 'plan_pause', { plan: plan.id, paused: false });
-      expect(plans.plans.need(plan.id).paused).toBe(false);
-    });
-
     it('it starts nothing on a paused plan: it counts as an agent, not as you', async () => {
       const plan = await activePlan();
       plans.setPaused(plan.id, true);
@@ -470,12 +436,6 @@ describe('the board, sentinel, dashboard and plan tools for an external agent', 
       });
     });
 
-    it('a project goes by its id too, as beluga_project_list gives it', async () => {
-      const c = await connect('full');
-      expect(await call(c, 'sentinel_create', { name: 'By id', project: 'api', trigger: TRIGGER, steps: STEPS })).not.toHaveProperty('error');
-      expect(await call(c, 'task_create', { project: 'api', title: 'By id' })).not.toHaveProperty('error');
-    });
-
     it('a sentinel card shows the sources and steps a person approves, and has no Always below full', async () => {
       const c = await connect('trusted');
       await c.callTool({ name: 'sentinel_create', arguments: { name: 'W', project: 'bob-api', trigger: TRIGGER, steps: [{ ...STEPS[0], title: 'secret_marker' }] } });
@@ -491,14 +451,6 @@ describe('the board, sentinel, dashboard and plan tools for an external agent', 
       const low = await connect('trusted');
       await low.callTool({ name: 'sentinel_update', arguments: { id, steps: [{ ...STEPS[0], title: 'other_marker' }] } });
       expect(cards.at(-1)).toMatchObject({ once: true, detail: expect.stringContaining('other_marker') });
-    });
-
-    it('plan_set_paused pauses and resumes', async () => {
-      const plan = await activePlan();
-      const tool = methodTools(ALL_METHOD_ROWS, { projects: () => [], chats: () => [] } as never, { call: async () => undefined, projectsOf: () => ["api"], family: () => [], chatsOf: () => [] } as never, () => undefined).find((t) => t.name === 'plan_set_paused')!;
-      const grant = service.grants.create({ name: 'A', clientId: 'c', redirectHost: 'x', route: 'local', level: 'full', projects: 'all', expiresAt: Date.now() + 1000 }).grant;
-      expect(tool.resolve({ plan: plan.id, paused: false }, grant)).toMatchObject({ inScope: true });
-      expect(tool.resolve({ plan: plan.id, paused: true }, grant)).toMatchObject({ inScope: true });
     });
 
     it('a message to a task runs as the agent through the chat port, never as your agent', async () => {

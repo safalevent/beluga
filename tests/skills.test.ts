@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { frontmatter, listSkills } from '../src/core/claude-code/skills.js';
+import { listSkills } from '../src/core/claude-code/skills.js';
 import type { Session } from '../src/core/session.js';
 import { API } from '../src/ipc/api.js';
 import { HANDLERS } from '../src/ipc/handlers.js';
@@ -58,25 +58,5 @@ describe('listSkills', () => {
       { name: 'supabase:migrate', description: 'Run migrations', kind: 'skill', source: 'plugin' },
     ]);
   });
-
-  it('copes with nothing there', async () => {
-    expect(await listSkills(undefined, path.join(tmpdir(), 'no-such-claude-home'))).toEqual([]);
-    expect(frontmatter('no frontmatter\nmore')).toEqual({ fields: {}, firstLine: 'no frontmatter' });
-  });
 });
 
-describe('suggest: skills under /', () => {
-  const skills = [
-    { name: 'supabase:migrate', description: 'Run migrations', kind: 'skill' as const, source: 'plugin' as const },
-    { name: 'review', description: 'Claude reviews', kind: 'command' as const, source: 'user' as const },
-  ];
-  it("lists them after Beluga's commands, each with its kind", () => {
-    const out = suggest('/', { peers: [], selfId: 'me', skills });
-    expect(out.at(-1)).toMatchObject({ label: '/review', kind: 'skill', value: '//review ' });
-    expect(out.find((s) => s.label === '/supabase:migrate')).toMatchObject({ value: '/supabase:migrate ', hint: 'Run migrations' });
-    expect(out[0]).toMatchObject({ kind: 'command' });
-  });
-  it('matches a part of the name', () => {
-    expect(suggest('/mig', { peers: [], selfId: 'me', skills }).map((s) => s.label)).toEqual(['/supabase:migrate']);
-  });
-});

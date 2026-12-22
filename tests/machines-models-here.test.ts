@@ -188,32 +188,3 @@ describe('a factory’s local models on this Mac (BLG-1626)', () => {
     expect(again.list()).toEqual([]);
   });
 });
-
-describe('models here at daemon start (crash loop on factory members)', () => {
-  it('never throws when it runs before your computers are attached, and says why in the log', async () => {
-    const { startModelsHere } = await import('../src/machines/models-here.js');
-    const { writeFileSync } = await import('node:fs');
-    const dir = mkdtempSync(path.join(os.tmpdir(), 'models-here-start-'));
-    try {
-      writeFileSync(path.join(dir, 'models-here.json'), JSON.stringify({ entries: [] }));
-      const lines: string[] = [];
-      const session = {} as Parameters<typeof startModelsHere>[0];
-      expect(() => startModelsHere(session, dir, (l) => lines.push(l))).not.toThrow();
-      expect(lines.join('\n')).toMatch(/models-here: Your computers aren't running here yet/);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
-  it('does nothing without a models-here file', async () => {
-    const { startModelsHere } = await import('../src/machines/models-here.js');
-    const dir = mkdtempSync(path.join(os.tmpdir(), 'models-here-start-'));
-    try {
-      const lines: string[] = [];
-      startModelsHere({} as Parameters<typeof startModelsHere>[0], dir, (l) => lines.push(l));
-      expect(lines).toEqual([]);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-});

@@ -1,6 +1,7 @@
 import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { type PreviewProblem, type PreviewResult, renderProblem } from '@beluga/shared/preview/opened.js';
 import { type PreviewRef, previewTitle } from '@beluga/shared/preview/ref.js';
+import { useOwnerReadWhy } from '../../factory/item/use-factory-item.js';
 import { useApi, useBeluga } from '../../lib/beluga.js';
 import { forwardedUrl } from '../../machines/forwarded-url.js';
 import { useClock } from '../../lib/window-active.js';
@@ -126,7 +127,9 @@ export function usePreview({ wsId, ref, pick, seen, framed }: { wsId: string; re
   }, [JSON.stringify(ref), pick]);
   const kept = useMemo(() => keptKey(wsId, spec), [wsId, spec]);
 
+  const notYours = useOwnerReadWhy('preview.open', wsId);
   const open = useCallback(async () => {
+    if (notYours) return setResult({ ok: false, kind: 'elsewhere', title: 'This preview isn’t yours to open', detail: notYours });
     if (asking.current) {
       again.current = true;
       return;
@@ -167,7 +170,7 @@ export function usePreview({ wsId, ref, pick, seen, framed }: { wsId: string; re
         void openNow.current();
       }
     }
-  }, [api, wsId, spec, kept]);
+  }, [api, wsId, spec, kept, notYours]);
   openNow.current = open;
 
   // Another component picked: its own props, from the start.
@@ -191,7 +194,7 @@ export function usePreview({ wsId, ref, pick, seen, framed }: { wsId: string; re
   // Built once it's about to be seen.
   useEffect(() => {
     if (seen) void open();
-  }, [seen, spec]);
+  }, [seen, spec, notYours]);
 
   // A problem that may clear up by itself (a save, the dev server starting, a wrapper written):
   // looked at again now and then, on the window's own clock (it rests while you look away).

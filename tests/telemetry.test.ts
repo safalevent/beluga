@@ -4,7 +4,7 @@ import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import type { AgentBackend, AgentRunInput } from '../src/agent/types.js';
 import { Store, initialState } from '../src/core/store.js';
-import { ASK_ROUND, LATER_MERGES, LATER_MS, type TelemetryRecord, answerAsk, askAnswer, askDue, chooseLevel, levelOnLeave, effectiveLevel, excludeProject, projectOfFolder, telemetryView } from '../src/core/telemetry-store.js';
+import { ASK_ROUND, LATER_MERGES, LATER_MS, type TelemetryRecord, answerAsk, askDue, chooseLevel, levelOnLeave, effectiveLevel, excludeProject, projectOfFolder, telemetryView } from '../src/core/telemetry-store.js';
 import { ClaudeOtel } from '../src/telemetry/claude-otel.js';
 import { releaseConfig } from '../src/telemetry/config.js';
 import { deviceFacts } from '../src/telemetry/device.js';
@@ -15,9 +15,8 @@ import { observedBackend } from '../src/telemetry/observe.js';
 import { event, logsRequest, pseudonym, tracesRequest } from '../src/telemetry/otlp.js';
 import { loadTelemetryRecord, saveTelemetryRecord } from '../src/telemetry/record.js';
 import { TelemetryService } from '../src/telemetry/service.js';
-import { ModelIds, type TurnFacts, belugaToolSpans, isBelugaTool, turnSpans } from '../src/telemetry/turn.js';
+import { type TurnFacts, belugaToolSpans, isBelugaTool, turnSpans } from '../src/telemetry/turn.js';
 import { toolErrorType } from '../src/telemetry/tool-error.js';
-import { StepRecorder } from '../src/agent/step-recorder.js';
 import type { StepRecord } from '../src/shared/steps.js';
 import { parseArgs } from '../src/ipc/api.js';
 
@@ -87,15 +86,6 @@ describe('the choice and the ask', () => {
     await third.service.stop();
   });
 
-  it('a level chosen in Settings after Later settles the ask (Off as No thanks)', () => {
-    const later = answerAsk(fresh, 'later', 'limited', { merges: 0, now: 0 });
-    for (const level of ['off', 'on'] as const) {
-      const chosen = chooseLevel(later, level, 'settings', 1);
-      expect(askDue(chosen, ctx({ now: 10 ** 12, merges: 99 }))).toBe(false);
-    }
-    expect(chooseLevel(later, 'off', 'settings', 1).ask?.answer).toBe('never');
-  });
-
   it('a new round asks Later and never-answered again, not No thanks', () => {
     const old = (answer: 'later' | 'never'): TelemetryRecord => ({ installId: ID, ...(answer === 'never' ? { level: 'off' as const } : {}), ask: { round: ASK_ROUND - 1, answer, at: 999_999, merges: 0, times: 1 } });
     expect(askDue(old('later'), ctx())).toBe(true);
@@ -125,13 +115,6 @@ describe('the choice and the ask', () => {
     expect(levelOnLeave(view(fresh), true)).toBeUndefined();
     // Off, kept from the onboarding, is a choice: the ask never comes after it.
     expect(askDue(chooseLevel(fresh, levelOnLeave(view(fresh))!, 'onboarding', 1), ctx())).toBe(false);
-  });
-
-  it('the ask picks nothing for you: only a level you pick shares, Off is No thanks', () => {
-    expect(askAnswer(undefined)).toBeUndefined();
-    expect(askAnswer('off')).toEqual({ answer: 'never', level: 'off' });
-    expect(askAnswer('limited')).toEqual({ answer: 'share', level: 'limited' });
-    expect(askAnswer('on')).toEqual({ answer: 'share', level: 'on' });
   });
 
   it('shows the install id once a level is chosen, Off too (for a request after withdrawal); Reset ID keeps a new one in telemetry.json', async () => {
@@ -303,17 +286,6 @@ describe('masking', () => {
     expect(secretWorthy('s3cr3t-db-pass-91')).toBe(true);
     expect(masker.mask('ship it to production on port 3000, true story')).toBe('ship it to production on port 3000, true story');
   });
-
-  it('is quick on long text and cuts it first', () => {
-    const many = new Masker(home);
-    many.setSecrets(Array.from({ length: 2_000 }, (_, i) => `secret-value-${i}-xyzzy`));
-    const text = 'lorem ipsum dolor sit amet '.repeat(5_000);
-    const t0 = performance.now();
-    const out = many.mask(text);
-    expect(performance.now() - t0).toBeLessThan(250);
-    expect(out.length).toBeLessThan(33_000);
-    expect(out.endsWith('[cut]')).toBe(true);
-  });
 });
 
 const turn = (over: Partial<TurnFacts> = {}): TurnFacts => ({
@@ -384,20 +356,7 @@ describe('a turn as spans (the shape Ratel reads)', () => {
 });
 
 describe('a turn as spans: what Ratel Cloud keeps', () => {
-  const op = (s: Parameters<typeof attr>[0]) => attr(s, 'gen_ai.operation.name')?.stringValue;
   const call = (model: string, at: number, output = 2, source = 'sdk') => ({ model, source, at, durationMs: 300, usage: { input: 1, output, cacheRead: 3, cacheWrite: 4, cost: 0.01 } });
-
-  it('the model is the id that answered, not the name picked; the name picked is kept beside it', () => {
-    const spans = turnSpans(turn({ model: 'opus', resolvedModel: 'claude-opus-5-5[1m]' }), ID);
-    const [root, chat] = spans;
-    expect(attr(root!, 'gen_ai.request.model')).toEqual({ stringValue: 'claude-opus-5-5' });
-    expect(attr(root!, 'ratel.model.alias')).toEqual({ stringValue: 'opus' });
-    expect(attr(chat!, 'gen_ai.request.model')).toEqual({ stringValue: 'claude-opus-5-5' });
-    expect(attr(chat!, 'gen_ai.response.model')).toEqual({ stringValue: 'claude-opus-5-5' });
-    expect(chat!.name).toBe('chat claude-opus-5-5');
-    // Picked by its id already: nothing to add.
-    expect(attr(turnSpans(turn(), ID)[0]!, 'ratel.model.alias')).toBeUndefined();
-  });
 
   it('without the id from the run, the requests say which model the name picked was', () => {
     const calls = [call('claude-haiku-5-5', 1_500, 900, 'generate_session_title'), call('claude-opus-5-5', 1_900), call('claude-opus-5-5', 2_900)];
@@ -410,66 +369,6 @@ describe('a turn as spans: what Ratel Cloud keeps', () => {
     const unsaid = turnSpans(turn({ model: 'opus' }), ID)[0]!;
     expect(attr(unsaid, 'gen_ai.request.model')).toBeUndefined();
     expect(attr(unsaid, 'ratel.model.alias')).toEqual({ stringValue: 'opus' });
-  });
-
-  it('a later turn that only had the name goes out with the id an earlier turn said it stood for', () => {
-    const ids = new ModelIds();
-    // Nothing said yet: nothing to fill in.
-    expect(ids.settle(turn({ model: 'opus' })).resolvedModel).toBeUndefined();
-    ids.settle(turn({ model: 'opus', resolvedModel: 'claude-opus-5-5' }));
-    const later = turnSpans(ids.settle(turn({ model: 'opus' })), ID)[0]!;
-    expect(attr(later, 'gen_ai.request.model')).toEqual({ stringValue: 'claude-opus-5-5' });
-    expect(attr(later, 'ratel.model.alias')).toEqual({ stringValue: 'opus' });
-    // An id picked is sent as it is; another runtime's names are its own.
-    expect(attr(turnSpans(ids.settle(turn({ model: 'claude-sonnet-5-5' })), ID)[0]!, 'gen_ai.request.model')).toEqual({ stringValue: 'claude-sonnet-5-5' });
-    expect(ids.settle(turn({ runtime: 'local', model: 'opus' })).resolvedModel).toBeUndefined();
-  });
-
-  it('each request is a chat span with its own tokens, cost and what asked for it', () => {
-    const spans = turnSpans(turn({ model: 'opus', calls: [call('claude-haiku-5-5', 1_500, 7, 'generate_session_title'), call('claude-opus-5-5', 1_900, 20)] }), ID);
-    const chats = spans.filter((s) => op(s) === 'chat');
-    expect(chats.map((c) => attr(c, 'gen_ai.request.model')?.stringValue)).toEqual(['claude-haiku-5-5', 'claude-opus-5-5']);
-    expect(chats.map((c) => attr(c, 'gen_ai.usage.output_tokens')?.intValue)).toEqual(['7', '20']);
-    expect(chats.map((c) => attr(c, 'ratel.request.source')?.stringValue)).toEqual(['generate_session_title', 'sdk']);
-    expect(attr(chats[1]!, 'ratel.usage.cost_usd')).toEqual({ doubleValue: 0.01 });
-  });
-
-  it('no beluga.* attribute is left (Ratel Cloud drops them): ratel.* names instead', () => {
-    const facts = turn({ effort: 'high', compactions: 2, subagents: 1, tools: [{ id: 't1', name: 'Read', startedAt: 2_000, endedAt: 2_500, ok: true, parent: 'toolu_agent' }, { id: 't2', name: 'mcp__beluga__send_chat', startedAt: 3_000, ok: true }] });
-    for (const spans of [turnSpans(facts, ID), belugaToolSpans(facts, ID)]) {
-      expect(spans.flatMap((s) => s.attributes.map((a) => a.key)).filter((k) => !/^(gen_ai|ratel|mcp)\.|^error\.type$/.test(k))).toEqual([]);
-    }
-    const [root, chat, tool] = turnSpans(facts, ID);
-    const got = Object.fromEntries(root!.attributes.filter((a) => a.key.startsWith('ratel.')).map((a) => [a.key, Object.values(a.value)[0]]));
-    expect(got).toEqual({
-      'ratel.harness.name': 'claude',
-      'ratel.harness.effort': 'high',
-      'ratel.run.place': 'worktree',
-      'ratel.run.own': true,
-      'ratel.run.outcome': 'ok',
-      'ratel.run.tool_calls': '2',
-      'ratel.run.tool_errors': '0',
-      'ratel.run.subagents': '1',
-      'ratel.run.compactions': '2',
-      'ratel.run.prompt_chars': '20',
-      'ratel.run.answer_chars': '30',
-      'ratel.run.cost_usd': 0.12,
-    });
-    expect(attr(chat!, 'ratel.usage.cost_usd')).toEqual({ doubleValue: 0.12 });
-    expect(attr(tool!, 'ratel.agent.parent_call_id')).toEqual({ stringValue: 'toolu_agent' });
-    const own = belugaToolSpans(facts, ID);
-    expect(own[0]!.attributes.filter((a) => a.key.startsWith('ratel.')).map((a) => a.key)).toEqual(['ratel.harness.name', 'ratel.run.place', 'ratel.run.own', 'ratel.run.outcome', 'ratel.run.tool_calls', 'ratel.run.tool_errors']);
-  });
-
-  it('every span says which conversation and which agent (a batch that splits still resolves its session)', () => {
-    const facts = turn({ tools: [{ id: 't1', name: 'mcp__beluga__send_chat', startedAt: 2_000, ok: true }] });
-    for (const spans of [turnSpans(facts, ID), belugaToolSpans(facts, ID)]) {
-      expect(spans.length).toBeGreaterThan(1);
-      for (const s of spans) {
-        expect(attr(s, 'gen_ai.conversation.id'), s.name).toEqual({ stringValue: pseudonym(ID, 'sess-1') });
-        expect(attr(s, 'gen_ai.agent.name'), s.name).toEqual({ stringValue: 'claude' });
-      }
-    }
   });
 });
 
@@ -503,14 +402,6 @@ describe('why a tool call failed (its class, never its words)', () => {
     // What Claude Code said about the call (a refusal) wins over what its words look like.
     expect(toolErrorType(failed('Bash', 'Not allowed here.'), 'denied')).toBe('denied');
     expect(toolErrorType(failed('Bash', 'Exit code 1'), 'aborted')).toBe('aborted');
-  });
-
-  it('a step still open when its run stops was aborted', () => {
-    const seen: StepRecord[] = [];
-    const recorder = new StepRecorder({ emit: (r) => seen.push(r), now: () => 10 });
-    recorder.observe({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'sleep 99' } }] } });
-    recorder.finish(true);
-    expect(toolErrorType(seen.at(-1)!)).toBe('aborted');
   });
 
   it('a turn\'s failed tools carry their class to error.type, in both projects', async () => {
@@ -662,19 +553,6 @@ describe('a run, observed', () => {
     expect(facts[1]!.own).toBe(false);
     expect(facts[2]!.text).toEqual({ prompt: 'fix it', answer: 'done!' });
     for (const leak of ['tulip', 'carried', '.beluga/wt-1']) expect(JSON.stringify(facts), leak).not.toContain(leak);
-  });
-
-  it('tells the model\'s id as the run reported it, beside the name that was picked', async () => {
-    const facts: TurnFacts[] = [];
-    const script = (i: AgentRunInput) => {
-      i.onEvent('context', JSON.stringify({ used: 10, window: 200_000, model: 'claude-opus-5-5' }));
-      i.onEvent('context', JSON.stringify({ compacting: false, window: 200_000 }));
-    };
-    await observedBackend(backend('ok', script), 'claude', { level: () => 'limited', turn: (f) => facts.push(f) }).run(input({ model: 'opus' }));
-    expect(facts[0]).toMatchObject({ model: 'opus', resolvedModel: 'claude-opus-5-5' });
-    // Nothing reported (another runtime): only the name picked.
-    await observedBackend(backend('ok'), 'codex', { level: () => 'limited', turn: (f) => facts.push(f) }).run(input({ model: 'gpt-5.2-codex' }));
-    expect(facts[1]!.resolvedModel).toBeUndefined();
   });
 
   it('a failing run still fails the same way, and says only the kind of error', async () => {

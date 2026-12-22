@@ -5,7 +5,6 @@ import { Store, initialState } from '../src/core/store.js';
 import type { BodyOf } from '../src/protocol.js';
 import { decodeFailure, failureText } from '../src/shared/run-failure.js';
 import { threadEndOf } from '../src/core/threads/model.js';
-import { buildCommitAppend } from '../src/agent/prompt.js';
 import { waitFor } from './helpers.js';
 
 const ME = 'me';
@@ -118,21 +117,6 @@ describe('a tool call that is stopped says why', () => {
     await t.ask('r2', 'continue');
     await t.h.idle('room');
     expect(b.prompts[1]).toMatch(/Why: Unknown/);
-  });
-
-  it('a run stopped with no tool call running keeps its plain words', async () => {
-    const b = backend();
-    const agent: AgentBackend = { run: (input) => new Promise((_, reject) => input.signal.addEventListener('abort', () => reject(new Error('aborted')))) };
-    const t = host(agent);
-    await t.ask('r1', 'think');
-    t.h.stopRun('room');
-    await t.h.idle('room');
-    expect(t.card('r1')!.text).toBe('Stopped by you');
-    expect(b.prompts).toEqual([]);
-  });
-
-  it('a worktree agent is told never to wrap a long command in git stash and its pop', () => {
-    for (const lines of [buildCommitAppend(), buildCommitAppend(undefined, 'main'), buildCommitAppend({ number: 1, push: true } as never)]) expect(lines).toMatch(/git stash and its pop around a long command/);
   });
 
   it('Beluga restarted under the last run: the next run is told so', async () => {

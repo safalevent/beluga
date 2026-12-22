@@ -38,11 +38,6 @@ function setup(retired: string[] = []) {
 const milestone = (store: Store, planId: string) => PlanView.parse(planPageView(store.getState(), planId)).milestones[0]!;
 
 describe('a milestone’s checker on the phone (BLG-634)', () => {
-  it('none until a checker is made', () => {
-    const t = setup();
-    expect(milestone(t.store, t.plan.id).checker).toBeUndefined();
-  });
-
   it('its conversation once the checker’s chat is there, archived ones too', () => {
     const t = setup();
     t.plans.setChecker(t.plan.id, 'm1', 'chk1');

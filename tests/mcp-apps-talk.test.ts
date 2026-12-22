@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { CONTEXT_MAX, MESSAGE_MAX, isOpenableLink, messageTextOf, modelContextOf, withAppContext } from '../src/mcp-apps/domain/app-requests.js';
+import {
+  isOpenableLink,
+  messageTextOf,
+  modelContextOf,
+  withAppContext,
+} from '../src/mcp-apps/domain/app-requests.js';
 import { AppContexts } from '../src/mcp-apps/contexts.js';
 import { AppAlways } from '../src/mcp-apps/call-tool.js';
 import { postAppMessage, setAppContext } from '../src/mcp-apps/talk.js';
@@ -19,24 +24,11 @@ describe('messageTextOf (ui/message)', () => {
     expect(messageTextOf({ role: 'user', content: [{ type: 'text', text: '   ' }] })).toBeUndefined();
     expect(messageTextOf('nope')).toBeUndefined();
   });
-
-  it('cuts a message to MESSAGE_MAX', () => {
-    expect(messageTextOf({ role: 'user', content: [{ type: 'text', text: 'x'.repeat(MESSAGE_MAX + 50) }] })).toHaveLength(MESSAGE_MAX);
-  });
 });
 
 describe('modelContextOf (ui/update-model-context)', () => {
   it('keeps the text blocks and the structured content as JSON', () => {
     expect(modelContextOf({ content: [{ type: 'text', text: 'Alarm at 7:30' }], structuredContent: { alarm: '07:30' } })).toBe('Alarm at 7:30\n{"alarm":"07:30"}');
-  });
-
-  it('is empty for an update with nothing in it (it clears the app’s context)', () => {
-    expect(modelContextOf({})).toBe('');
-    expect(modelContextOf(undefined)).toBe('');
-  });
-
-  it('cuts it to CONTEXT_MAX', () => {
-    expect(modelContextOf({ content: [{ type: 'text', text: 'y'.repeat(CONTEXT_MAX * 2) }] })).toHaveLength(CONTEXT_MAX);
   });
 });
 

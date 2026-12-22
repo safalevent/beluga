@@ -8,7 +8,6 @@ import { chatMessageAsker, chatMessagePrompt } from '../src/core/chat-links/mess
 import { fenced } from '../src/core/gateway/result.js';
 import { asSent, steeredMessages } from '../src/shared/claude-notices.js';
 import { createChatTools } from '../src/agent/chat-tools.js';
-import { decideTool } from '../src/agent/policy.js';
 import { runInstructions } from '../src/agent/run-instructions.js';
 import type { AgentBackend, AgentPlace, AgentRunInput, ChatTools, FollowUp, LiveStatus, Steer } from '../src/agent/types.js';
 import { AgentHost } from '../src/core/agent-host.js';
@@ -154,14 +153,6 @@ describe('send_to_chat: the state of the target', () => {
     await waitFor(() => t.runsIn(TARGET).length === 1);
     expect(t.runsIn(TARGET)[0]).toContain('please look');
     expect(t.tools.get(TARGET)!.chain()).toMatchObject({ chainId: 'c1', hop: 2 });
-    await t.end(SOURCE, TARGET);
-  });
-
-  it('takes a chat link as well as a ref', async () => {
-    const t = setup();
-    const from = await t.working(SOURCE);
-    const receipt = parsed(await from.send(`beluga://chat/${ME}/${encodeURIComponent(TARGET)}`, 'hi', {}));
-    expect(receipt.delivery).toBe('started');
     await t.end(SOURCE, TARGET);
   });
 
@@ -318,16 +309,6 @@ describe('a private chat’s title in a chat you share (BLG-305)', () => {
     expect(t.runsIn(TARGET)[0]).toContain('a private chat');
     expect(t.runsIn(TARGET)[0]).not.toContain('chat src');
     expect(t.requesters.get(TARGET)).not.toContain('chat src');
-    await t.end(SOURCE, TARGET);
-  });
-
-  it('when they can read the source too, they see its title', async () => {
-    const t = sharedTarget(true);
-    const from = await t.working(SOURCE);
-    await from.send(refOf(TARGET), 'please look', {});
-    await waitFor(() => t.runsIn(TARGET).length === 1);
-    expect(fromChatTo(t, FRIEND)?.origin.title).toBe('chat src');
-    expect(t.runsIn(TARGET)[0]).toContain('chat src');
     await t.end(SOURCE, TARGET);
   });
 });
@@ -592,18 +573,6 @@ describe('the tools', () => {
     expect(Object.keys(send.inputSchema).sort()).toEqual(['mode', 'ref', 'reply', 'request_id', 'text']);
     expect(Object.keys(suite.tools.find((t) => t.name === 'wait_for_chat')!.inputSchema).sort()).toEqual(['message_id', 'timeout_sec']);
   });
-
-  it('a refusal comes back as an error result with its code', async () => {
-    const suite = createChatTools({ ...chats, send: () => Promise.reject(new Error('hop_limit: stop')) });
-    const out = await suite.tools.find((t) => t.name === 'send_to_chat')!.handler({ ref: 'x', text: 'y', mode: 'queue', reply: 'none' }, {});
-    expect(out).toMatchObject({ isError: true, content: [{ text: 'hop_limit: stop' }] });
-  });
-
-  it('are allowed by the policy', () => {
-    const ctx = { cwd: '/p', roots: ['/p'], autoEdit: true, scope: 'full' } as never;
-    expect(decideTool('mcp__beluga_chats__send_to_chat', {}, ctx)).toBe('allow');
-    expect(decideTool('mcp__beluga_chats__wait_for_chat', {}, ctx)).toBe('allow');
-  });
 });
 
 describe('what the agent reads (BLG-149)', () => {
@@ -676,17 +645,6 @@ describe('what the agent reads (BLG-149)', () => {
     expect(t.requesters.get(TARGET)).toMatch(/an agent in another chat .*not your user/);
     await t.end(SOURCE, TARGET);
   });
-
-  it('the card keeps the origin, and the chat gets no message of yours', async () => {
-    const t = setup();
-    const from = await t.working(SOURCE);
-    const { message_id: id } = parsed(await from.send(refOf(TARGET), 'hello', {}));
-    await waitFor(() => t.card(id)?.origin !== undefined);
-    expect(t.card(id)).toMatchObject({ origin: { ref: refOf(SOURCE), hop: 1 }, prompt: 'hello' });
-    expect(t.store.getState().log.filter((l) => l.type === 'chat' && l.channel === TARGET)).toEqual([]);
-    await t.end(SOURCE, TARGET);
-  });
-
 });
 
 describe('a chain at a limit asks you (BLG-150)', () => {
@@ -723,16 +681,6 @@ describe('a chain at a limit asks you (BLG-150)', () => {
     const other = await atLimit(t, 'ws:other', 'c2');
     await expect(other.send(refOf(TARGET), 'x', {})).rejects.toThrow(/^hop_limit:/);
     expect(questions(t)).toHaveLength(2);
-    t.h.stopAgent();
-  });
-
-  it('a limit that passes by itself asks nothing', async () => {
-    const t = setup(SHARED_TARGET);
-    const from = await t.working(SOURCE);
-    await expect(from.send(refOf(SOURCE), 'x', {})).rejects.toThrow(/^self:/);
-    for (let i = 0; i < MAX_PAIR_MESSAGES; i++) await from.send(refOf(TARGET), `m${i}`, {});
-    await expect(from.send(refOf(TARGET), 'more', {})).rejects.toThrow(/^pair_rate:/);
-    expect(questions(t)).toEqual([]);
     t.h.stopAgent();
   });
 

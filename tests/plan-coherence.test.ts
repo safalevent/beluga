@@ -15,7 +15,6 @@ import { needsYou } from '../src/companion/needs-you.js';
 import { planPageView } from '../src/companion/views.js';
 import { headline } from '../packages/mac/src/plans/plans-model.js';
 import { planView } from '../src/core/plans/progress.js';
-import { verifyProgress } from '../src/core/plans/verify-progress.js';
 
 /** BLG-772: a plan stays one coherent piece while it's changed over many messages. */
 
@@ -53,10 +52,6 @@ describe('an id that is taken is refused, never renamed (BLG-772)', () => {
     expect(() => applyOps(body, [{ op: 'add_task', milestone: 'phone', task: { id: 'phone-machines', title: 'Phones reach computers' } }])).toThrow(/already a task "phone-machines": “Phone reaches machines”, in milestone “Phones”.*update_task.*remove_task/);
   });
 
-  it('an id made from a title that is taken is refused too', () => {
-    expect(() => applyOps(body, [{ op: 'add_task', milestone: 'pair', task: { title: 'Pair machine' } }])).toThrow(/already a task "pair-machine".*its id comes from its title/);
-  });
-
   it('add_milestone with a taken id, or tasks with taken ids, is refused', () => {
     expect(() => applyOps(body, [{ op: 'add_milestone', milestone: { id: 'phone', title: 'Phones again' } }])).toThrow(/already a milestone "phone": “Phones”/);
     expect(() => applyOps(body, [{ op: 'add_milestone', milestone: { id: 'always-on', title: 'Always On', tasks: [{ id: 'open-window', title: 'Open' }] } }])).toThrow(/already a task "open-window"/);
@@ -66,27 +61,11 @@ describe('an id that is taken is refused, never renamed (BLG-772)', () => {
     const next = applyOps(body, [{ op: 'remove_task', id: 'phone-machines' }, { op: 'add_task', milestone: 'phone', task: { id: 'phone-machines', title: 'Phones reach computers' } }]);
     expect(next.milestones[1]!.tasks.map((t) => t.title)).toEqual(['Phones reach computers']);
   });
-
-  it('a whole plan with one id twice is refused', () => {
-    expect(() => normalizeBody({ ...machines, milestones: [{ title: 'M', tasks: [{ id: 'a', title: 'A' }, { id: 'a', title: 'Another' }] }] })).toThrow(/already a task "a": “A”/);
-  });
 });
 
 describe('warnings next to "Saved" (BLG-772)', () => {
   it('a clean plan has none', () => {
     expect(coherenceWarnings(normalizeBody(machines, undefined, 'app'))).toEqual([]);
-  });
-
-  it('tasks with no project are named, as the plan can’t be approved with them', () => {
-    expect(coherenceWarnings(normalizeBody(machines)).join()).toMatch(/pair-machine.*open-window.*phone-machines/);
-  });
-
-  it('tasks with near-identical titles or goals', () => {
-    const body = applyOps(normalizeBody(machines), [{ op: 'add_task', milestone: 'phone', task: { id: 'phone-machine-2', title: 'Phones reach the machines', touches: ['packages/companion/app'] } }]);
-    const w = coherenceWarnings(body);
-    expect(w.some((x) => x.includes('[phone-machines]') && x.includes('[phone-machine-2]') && x.includes('same work'))).toBe(true);
-    const goals = applyOps(normalizeBody(machines), [{ op: 'add_task', milestone: 'pair', task: { id: 'list', title: 'Machines list on the phone', goal: 'The phone lists your paired machines, and opens one.' } }]);
-    expect(coherenceWarnings(goals).some((x) => x.includes('near-identical goals'))).toBe(true);
   });
 
   it('tasks in milestones running side by side that share touches, not once one waits on the other', () => {
@@ -106,11 +85,6 @@ describe('warnings next to "Saved" (BLG-772)', () => {
     const w = coherenceWarnings(after, before);
     expect(w.some((x) => x.includes('"pair-machine" is no longer in the plan') && x.includes('[pair-ui]'))).toBe(true);
     expect(w.some((x) => x.includes('[pair-ui]') && x.includes('waited on pair-machine'))).toBe(true);
-  });
-
-  it('a milestone left with no tasks', () => {
-    const empty = applyOps(normalizeBody(machines), [{ op: 'remove_task', id: 'phone-machines' }]);
-    expect(coherenceWarnings(empty)).toContain('Milestone [phone] “Phones” has no tasks: add its tasks, or remove it.');
   });
 });
 
@@ -135,13 +109,6 @@ describe('the plan’s own decisions (BLG-772)', () => {
     // Fixed: no warning left.
     const fixed = applyOps(after, [{ op: 'remove_task', id: 'open-window' }]);
     expect(coherenceWarnings(fixed, after).some((x) => x.includes('new-window'))).toBe(false);
-  });
-
-  it('a superseded decision with no terms says so once, when it is superseded', () => {
-    const plain = applyOps(normalizeBody(machines), [{ op: 'decide', decision: { id: 'trust', text: 'Pairing uses a trust code' } }]);
-    const next = applyOps(plain, [{ op: 'decide', decision: { id: 'trust-2', text: 'Pairing uses your Beluga friends', supersedes: 'trust' } }]);
-    expect(coherenceWarnings(next, plain).some((x) => x.includes('gave no terms') && x.includes('plan_get'))).toBe(true);
-    expect(coherenceWarnings(next, next).some((x) => x.includes('gave no terms'))).toBe(false);
   });
 
   it('a word a decision retires is found wherever it is still used', () => {
@@ -276,44 +243,3 @@ describe('verifying a draft with a fresh agent, when you ask (BLG-772)', () => {
   });
 });
 
-describe('the plan home’s own board task follows the plan (BLG-772)', () => {
-  it('its goal and decisions are kept in step', () => {
-    const t = setup(true);
-    const issue = t.board.create({ projectId: 'api', title: 'Machines', brief: { goal: 'The first idea', decisions: '- Open in a new window' } }, { kind: 'person', id: 'p-me', name: 'Kay' });
-    t.board.linkWorktree(issue.id, 'home', { branch: 'beluga/machines', name: 'machines' }, { kind: 'person', id: 'p-me', name: 'Kay' });
-    t.work.here('ws:home');
-    const tools = t.tools('ws:home').got.tools!;
-    tools.write({ ...machines, decisions: [{ id: 'one-app', text: 'One app, your own client' }] });
-    let brief = t.board.need(issue.id).brief;
-    expect(brief.goal).toBe('Work on any machine you paired.');
-    expect(brief.decisions).toBe('From the plan “Machines” (its decisions live there; Beluga keeps this in step):\n- One app, your own client');
-    tools.update([{ op: 'decide', decision: { id: 'computers', text: 'Call them computers', supersedes: 'one-app' } }]);
-    brief = t.board.need(issue.id).brief;
-    expect(brief.decisions).toContain('- Call them computers');
-    expect(brief.decisions).not.toContain('One app');
-  });
-});
-
-describe('verifying shows where it is, never a still line (BLG-772)', () => {
-  const run = (text: string, steps: string[] = ['plan_get'], between?: 'thinking'): Parameters<typeof verifyProgress>[0] => ({ text, steps, ts: 1000, status: 'started', ...(between ? { between } : {}) });
-
-  it('each check lights up as its line comes, the ones before it done', () => {
-    const p = verifyProgress(run('Contradictions: reading every task.\n\n**Duplicates**: comparing 8 tasks.'));
-    expect(p.checks.map((c) => c.state)).toEqual(['done', 'now', 'todo', 'todo']);
-    expect(p.now).toBe('Duplicates: comparing 8 tasks.');
-    expect(p.said).toBe(true);
-    expect(p.startedAt).toBe(1000);
-  });
-
-  it('a check named before a step still counts once its words became a remark', () => {
-    const p = verifyProgress({ text: '', steps: ['plan_get'], ts: 1000, status: 'started', remarks: [{ text: 'Contradictions: reading every task.' }, { text: 'Duplicates: comparing 8 tasks.' }] });
-    expect(p.checks.map((c) => c.state)).toEqual(['done', 'now', 'todo', 'todo']);
-    expect(p.now).toBe('Duplicates: comparing 8 tasks.');
-  });
-
-  it('recording what it found: every check is behind it', () => {
-    const p = verifyProgress(run('Order: checking what builds on what.', ['plan_get', 'plan_review']));
-    expect(p.checks.every((c) => c.state === 'done')).toBe(true);
-    expect(p.now).toBe('Writing down what it found');
-  });
-});

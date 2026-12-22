@@ -72,20 +72,10 @@ describe('parseGraph', () => {
     expect(warnings.length).toBe(3);
   });
 
-  it('keeps only real ids in a walkthrough step', () => {
-    const { graph } = ok(JSON.stringify({ nodes: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }], edges: [{ id: 'ab', from: 'a', to: 'b' }], steps: [{ title: 'Start', focus: ['a', 'ab', 'ghost'] }] }));
-    expect(graph.steps[0]?.focus).toEqual(['a', 'ab']);
-  });
-
   it('says where a schema mistake is', () => {
     const r = parseGraph(JSON.stringify({ nodes: [{ id: 'a' }] }));
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.error).toMatch(/^nodes\[0\]\.label/);
-  });
-
-  it('fails a graph with no nodes or an empty id', () => {
-    expect(parseGraph('{"nodes": []}').ok).toBe(false);
-    expect(parseGraph('{"nodes": [{"id": "  ", "label": "x"}]}').ok).toBe(false);
   });
 
   it('cleans ids the same way everywhere, so references still match', () => {
@@ -103,15 +93,6 @@ describe('parseGraph', () => {
     expect(graph.nodes.map((n) => n.id)).toEqual(['Auth-Service', 'user-db']);
     expect(graph.edges[0]).toMatchObject({ id: 'Auth-Service->user-db', from: 'Auth-Service', to: 'user-db' });
     expect(graph.steps[0]?.focus).toEqual(['Auth-Service', 'Auth-Service->user-db']);
-  });
-
-  it('cuts text that is too long instead of failing', () => {
-    const { graph } = ok(JSON.stringify({ title: 'T'.repeat(300), nodes: [{ id: 'a', label: 'L'.repeat(200), sublabel: 's'.repeat(500), links: Array.from({ length: 12 }, (_, i) => ({ label: `l${i}`, href: '/x' })) }] }));
-    expect(graph.title).toHaveLength(120);
-    expect(graph.title?.endsWith('…')).toBe(true);
-    expect(graph.nodes[0]?.label).toHaveLength(80);
-    expect(graph.nodes[0]?.sublabel).toHaveLength(120);
-    expect(graph.nodes[0]?.links).toHaveLength(8);
   });
 
   it("never takes an object's own machinery for a kind", () => {

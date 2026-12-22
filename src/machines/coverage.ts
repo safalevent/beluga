@@ -433,6 +433,8 @@ export const MACHINE: Record<Method, MachineSide> = {
   'factory.rename': 'drive',
   'factory.setIcon': 'drive',
   'factory.update': 'drive',
+  // Your own ssh, from the computer you sit at.
+  'factory.repair': 'refuse',
   'factory.access.set': 'drive',
   'factory.knock': 'drive',
   'factory.knock.answer': 'drive',

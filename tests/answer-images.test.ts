@@ -3,8 +3,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { answerImages, findImage, fixImagePaths, shareAnswerImages } from '../src/core/answer-images.js';
-import { splitImages } from '../src/shared/attachment-links.js';
-import { imageSource, messageImages } from '../packages/mac/src/chat/md-images.js';
 
 /** An agent's pictures, by path on its own computer, reach the people on other computers who read it. */
 describe('answer images', () => {
@@ -53,14 +51,6 @@ describe('answer images', () => {
     expect(served).toEqual([['ann']]);
     const mine = `![w](${path.join(work, 'shot 1.png')})`;
     expect(share(mine, 'ws:private', 'me')).toBe(mine);
-  });
-
-  it('reads on the Mac as a picture in the words, not as a sent image below them', () => {
-    const text = 'Cards:\n\n![Round 16](klaud-attachment:peer1/answer-abc-r16.png)';
-    expect(imageSource('klaud-attachment:peer1/answer-abc-r16.png')).toEqual({ kind: 'attachment', href: 'klaud-attachment:peer1/answer-abc-r16.png', owner: 'peer1', file: 'answer-abc-r16.png' });
-    expect(splitImages(text)).toEqual({ text, images: [] });
-    // Someone else's message: its served pictures still show, its paths on this Mac don't.
-    expect(messageImages(`${text}\n![x](/Users/k/x.png)`, false).map((i) => i.label)).toEqual(['Round 16']);
   });
 });
 

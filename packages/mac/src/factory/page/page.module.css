@@ -196,3 +196,17 @@
   color: var(--error);
   background: color-mix(in srgb, var(--error) 10%, transparent);
 }
+/* Repair Over SSH: who to sign in as (an address is long), and the terminal its command runs in. */
+input.repairHost {
+  width: 100%;
+  max-width: none;
+  box-sizing: border-box;
+}
+.repairTerm {
+  position: relative;
+  height: 240px;
+  overflow: hidden;
+  border: 0.5px solid var(--hairline);
+  border-radius: 10px;
+  background: var(--term-bg, var(--bg));
+}

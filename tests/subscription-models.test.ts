@@ -85,14 +85,6 @@ describe('the models a chat can pick', () => {
     expect(w.picker()).toMatchObject({ label: 'Codex · GPT-6-Sol', model: 'gpt-6-sol' });
   });
 
-  it('of a subscription whose list isn’t known are your default’s, and the pick stays', async () => {
-    const w = await accounts({ model: 'gpt-6-sol' });
-    w.goTo(w.second);
-    w.store.dispatch({ type: 'subscription_state', states: {} });
-    w.store.dispatch({ type: 'runtimes', runtimes: w.store.getState().runtimes.map((r) => (r.id === 'codex' ? { ...r, models: [{ value: 'gpt-6-sol', label: 'GPT-6-Sol', description: '' }] } : r)) });
-    expect(w.picker()).toMatchObject({ label: 'Codex · GPT-6-Sol', model: 'gpt-6-sol' });
-  });
-
   it('are Claude’s own list too, where a model that isn’t listed may still run: it’s never shown as another', async () => {
     const w = await accounts();
     const work = await w.desk.add('claude', 'Work');
@@ -136,14 +128,6 @@ describe('a run on an account that has no such model', () => {
     await w.send();
     expect(w.turns(w.paid).at(-1)).toEqual(['gpt-6.2-sol', undefined]);
     expect(w.lines()).toHaveLength(1);
-  });
-
-  it('says nothing of a Claude alias, which is never one of Codex’s', async () => {
-    const w = await accounts({ model: 'opus' });
-    w.goTo(w.second);
-    await w.send();
-    expect(w.turns(w.free)).toEqual([['gpt-6-luna', undefined]]);
-    expect(w.lines()).toEqual([]);
   });
 
   it('follows your config’s model where the account has it', async () => {

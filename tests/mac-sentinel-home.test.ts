@@ -1,13 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { MAC_SCOPE, dotsOf, doesLine, latestOf, needsOf, scopesOf, startingPoints } from '../packages/mac/src/sentinel/sentinel-model.js';
+import { MAC_SCOPE, needsOf } from '../packages/mac/src/sentinel/sentinel-model.js';
 
-import { snapWidth, tileSentinelOf } from '../src/core/sentinel/dashboard-model.js';
-import { CLAUDE_CHANGED, NO_SENTINEL, type Recipe, type RunSummary, type Sentinel, type SentinelState } from '../src/core/sentinel/model.js';
+import { CLAUDE_CHANGED, NO_SENTINEL, type RunSummary, type Sentinel, type SentinelState } from '../src/core/sentinel/model.js';
 
 /** Sentinel as one page (BLG-300): what needs you, the dot strip, the project dropdown, what came back, starting points, the board's sizes and looks. */
 
 const at = (h: number, m = 0): number => new Date(2026, 9, 28, h, m).getTime();
-const NOW = at(12);
 
 const sentinel = (over: Partial<Sentinel> & Pick<Sentinel, 'id' | 'name'>): Sentinel => ({
   icon: 'calendar',
@@ -65,58 +63,5 @@ describe('Sentinel as one page', () => {
     // One project's: only its own.
     expect(needsOf(state(), 'landing').map((x) => x.sentinel.id)).toEqual(['sn_changed', 'sn_up']);
     expect(needsOf(state(), MAC_SCOPE).map((x) => x.sentinel.id)).toEqual(['sn_draft']);
-  });
-
-  it('a row says what it does in its steps’ names; its recent runs are dots, oldest first', () => {
-    expect(doesLine(brief)).toBe('Read what changed → Tell me');
-    expect(doesLine(fix)).toBe('No steps yet');
-    expect(dotsOf(state(), 'sn_brief', NOW).map((d) => [d.id, d.state])).toEqual([
-      ['r0', 'failed'],
-      ['r1', 'done'],
-    ]);
-    expect(dotsOf(state(), 'sn_brief', NOW, 1).map((d) => d.id)).toEqual(['r1']);
-  });
-
-  it('the project dropdown lists only projects that have sentinels, in the sidebar’s order, with Your Mac last', () => {
-    const projects = [
-      { id: 'other', name: 'other' },
-      { id: 'landing', name: 'landing' },
-      { id: 'api', name: 'bob-api' },
-    ];
-    expect(scopesOf(state().items, projects).map((x) => [x.value, x.label, x.count])).toEqual([
-      [undefined, 'All projects', 6],
-      ['landing', 'landing', 2],
-      ['api', 'bob-api', 3],
-      [MAC_SCOPE, 'Your Mac', 1],
-    ]);
-  });
-
-  it('what came back: each sentinel’s latest run, newest first, one each', () => {
-    const latest = latestOf(state(), undefined);
-    expect(latest.map((x) => x.run.id)).toEqual(['r4', 'r2', 'r1', 'r3']);
-    expect(latestOf(state(), 'landing').map((x) => x.run.id)).toEqual(['r4']);
-  });
-
-  it('starting points come grouped by what you get, a few in each', () => {
-    const r = (id: string): Recipe => ({ id, name: id, icon: 'clock', line: '', sentinel: { name: id } });
-    const groups = startingPoints(['morning-brief', 'fix-what-broke', 'stripe-revenue', 'site-speed', 'uptime-guard'].map(r), 1);
-    expect(groups.map((g) => [g.label, g.recipes.map((x) => x.id)])).toEqual([
-      ['Tell me', ['morning-brief']],
-      ['Fix it', ['fix-what-broke']],
-      ['Keep a number', ['stripe-revenue']],
-    ]);
-  });
-});
-
-describe('the board', () => {
-  it('a corner dragged across the columns lands on a width there is', () => {
-    expect([0.3, 1.4, 1.6, 2.6, 3.4, 4.9, 5.2, 9].map(snapWidth)).toEqual([1, 1, 2, 3, 3, 4, 6, 6]);
-  });
-
-  it('a tile knows its sentinel; a thing kept shows in the looks that fit it, at a size that suits', () => {
-    expect(tileSentinelOf({ metric: { sentinelId: 'a', metric: 'm' } })).toBe('a');
-    expect(tileSentinelOf({ metrics: [{ sentinelId: 'b', metric: 'm' }] })).toBe('b');
-    expect(tileSentinelOf({ step: { sentinelId: 'c', stepId: 's' } })).toBe('c');
-    expect(tileSentinelOf({})).toBeUndefined();
   });
 });

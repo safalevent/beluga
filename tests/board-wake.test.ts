@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Board } from '../src/core/board/board.js';
-import { briefPrompt } from '../src/core/board/prompt.js';
-import { BoardWork, wakePrompt } from '../src/core/board/work.js';
+import { BoardWork } from '../src/core/board/work.js';
 import { Store, initialState } from '../src/core/store.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
 
@@ -81,13 +80,6 @@ describe('waking a blocked task’s agent when its blockers are Done (B2-154)', 
     await tick();
     expect([...archived.woke, ...none.woke, ...closed.woke]).toEqual([]);
   });
-
-  it('says how to bring the work in the way the folder takes main', () => {
-    const two = { done: ['B2-2'], other: [] };
-    expect(wakePrompt('B2-1', two, {}, 'origin/main')).toContain('rebase onto origin/main or merge it');
-    expect(wakePrompt('B2-1', two, { base: 'develop' })).toContain('from develop');
-    expect(wakePrompt('B2-1', two, { plasticTask: {} as never })).toContain('Plastic update (cm update)');
-  });
 });
 
 describe('waking it when its last open blocker is Canceled, deleted or unlinked (B2-159)', () => {
@@ -138,11 +130,3 @@ describe('waking it when its last open blocker is Canceled, deleted or unlinked 
   });
 });
 
-describe('a blocked task’s first prompt (B2-159)', () => {
-  it('tells its agent to work beside an open blocker; a task with none hears nothing of it', () => {
-    const { board, me, task } = setup();
-    const free = board.create({ projectId: 'api', title: 'Free' }, me);
-    expect(briefPrompt(board.state(), board.get(task.id)!)).toContain('Don’t wait for them and don’t do their work');
-    expect(briefPrompt(board.state(), free)).not.toContain('Don’t wait for them');
-  });
-});

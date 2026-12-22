@@ -1,4 +1,6 @@
+import { belugaChannel } from '../core/channel.js';
 import type { Session } from '../core/session.js';
+import { needMachines } from '../machines/registry.js';
 import { factoriesOf, factoryCall, factoryChanged, type FactoryMethod, hostOwnsUpdate } from '../factory/host.js';
 import type { Args } from './api.js';
 import { fromPhone } from '../core/client-context.js';
@@ -50,6 +52,17 @@ export const FACTORY_HANDLERS = {
     if (step?.kind === 'file') return sendBuild(fid, step.path, serverBuilds(roots()), (next) => Promise.resolve(factoryCall(s, 'factory.update', [fid, next])));
     if (step?.kind === 'status') return sendingTo(fid) ?? factoryCall(s, 'factory.update', [fid, step]);
     return factoryCall(s, 'factory.update', [fid, step ?? { kind: 'stable' }]);
+  },
+  // Here, never sent to the factory: it doesn't answer. The demo has a command of its own.
+  'factory.repair': async (s, fid, run) => {
+    const demo = hostOwnsUpdate(s) ? (factoryCall(s, 'factory.repair', [fid, run]) as { host: string; command: string }) : undefined;
+    if (!run) return { host: demo?.host ?? needMachines(s).factoryRepairHost(fid) };
+    const { repairCommand } = await import('../machines/factory-repair.js');
+    const command = demo?.command ?? repairCommand(run.host, belugaChannel() === 'pre' ? ['.beluga-pre', '.beluga'] : ['.beluga', '.beluga-pre']);
+    const pty = s.workbench?.runInHome(`repair:${fid.slice(0, 16)}`, command, 'Repair over SSH', run.size);
+    if (!pty) throw new Error('There’s no terminal here to run it in');
+    if (!demo) needMachines(s).factoryRepairHost(fid, run.host);
+    return { host: run.host, key: pty.id };
   },
   'factory.access.set': via('factory.access.set'),
   'factory.knock': via('factory.knock'),

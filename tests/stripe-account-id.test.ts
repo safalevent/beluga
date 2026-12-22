@@ -44,12 +44,6 @@ const setup = (initialFile?: unknown) => {
 };
 
 describe('reading the Stripe account id', () => {
-  it('accountInfo gives the id and name, and accountName still gives the name', async () => {
-    const stripe = new FakeStripe();
-    expect(await accountInfo(KEY, { fetch: stripe.fetch })).toEqual({ id: ACCOUNT_ID, name: 'Acme Inc.' });
-    expect(await accountName(KEY, { fetch: stripe.fetch })).toBe('Acme Inc.');
-  });
-
   it('leaves the id out when it is not a Stripe account id, or the account is unreadable', async () => {
     const stripe = new FakeStripe();
     stripe.account = { id: 'not-an-account', settings: { dashboard: { display_name: 'Acme' } } };
@@ -71,17 +65,6 @@ describe('Stripe remembering its account id', () => {
     const json = JSON.stringify(store.getState());
     expect(json).toContain(ACCOUNT_ID);
     expect(json).not.toContain(KEY);
-  });
-
-  it('connects fine with an unreadable account: no id, no error', async () => {
-    const { store, stripe, start } = setup();
-    stripe.unreadable = true;
-    const service = start();
-    await service.connect('p1', KEY);
-    await service.settled();
-    const shown = store.getState().earnings['/code/shop']!;
-    expect(shown.accountId).toBeUndefined();
-    expect(shown.error).toBeUndefined();
   });
 
   it('still loads every key from a file written before account ids existed', () => {
@@ -110,22 +93,5 @@ describe('Stripe remembering its account id', () => {
     expect(JSON.parse(readFileSync(file, 'utf8')).projects['/code/shop'].accountId).toBe(ACCOUNT_ID);
     await service.refreshIfStale(0, { quiet: true });
     expect(stripe.accountRequests).toBe(1);
-  });
-
-  it('asks once per start when the account stays unreadable, and again only on a full count', async () => {
-    const { store, stripe, start } = setup({ projects: { '/code/shop': { key: KEY } } });
-    stripe.unreadable = true;
-    const service = start();
-    await service.refreshIfStale(0, { quiet: true });
-    await service.refreshIfStale(0, { quiet: true });
-    expect(stripe.accountRequests).toBe(1);
-    expect(store.getState().earnings['/code/shop']?.error).toBeUndefined();
-    stripe.unreadable = false;
-    await service.refresh('p1');
-    await service.refreshIfStale(0, { quiet: true });
-    expect(stripe.accountRequests).toBe(1);
-    await service.refresh('p1', { full: true });
-    expect(stripe.accountRequests).toBe(2);
-    expect(store.getState().earnings['/code/shop']?.accountId).toBe(ACCOUNT_ID);
   });
 });

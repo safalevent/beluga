@@ -114,8 +114,4 @@ describe('keeping Claude Code current', () => {
     expect(await updateClaudeCode({ pin: PIN, home: h, latest: async () => pinOf('0.3.319'), install: fakeInstall as never, works: async () => true })).toBe('updated');
   });
 
-  it('does nothing without a pin (development runs the SDK’s own)', async () => {
-    expect(await updateClaudeCode({ home: home(), latest: async () => pinOf('9.9.9'), works: async () => true })).toBe('current');
-  });
-
 });

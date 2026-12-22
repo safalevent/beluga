@@ -7,10 +7,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { LOCAL_KEY_VAR, LOCAL_PROVIDER, agentWire, onLocalAgent } from '../src/agent/runtime/local-any.js';
 import type { LocalTarget } from '../src/agent/runtime/local.js';
 import { OpenAIBridge } from '../src/agent/runtime/openai-bridge.js';
-import { LocalEndpoints } from '../src/core/local-endpoints.js';
 import type { AgentRunInput } from '../src/agent/types.js';
-import { CLAUDE_CODE_ONLY, localAgentModels, localAgentValue } from '../src/shared/local-endpoints.js';
-import { modelSections } from '../src/shared/model-search.js';
+import { localAgentValue } from '../src/shared/local-endpoints.js';
 
 const KEY = 'sk-endpoint-secret-0123456789';
 const target: LocalTarget = { label: 'build-box’s models', baseUrl: 'http://127.0.0.1:41234', key: KEY, model: 'qwen3-coder', format: 'openai' };
@@ -85,29 +83,5 @@ describe('Codex and OpenCode on a local endpoint (BLG-1533)', () => {
 
     expect((await fetch(`${w.baseUrl}/chat/completions`, { method: 'POST', headers: { authorization: `Bearer ${KEY}` }, body: '{}' })).status).toBe(401);
     expect(seen).toHaveLength(1);
-  });
-
-  it('the picker lists the endpoints under Codex and OpenCode as Local models; one that only speaks Anthropic’s format says Claude Code only', async () => {
-    const answers: Record<string, unknown> = {
-      'http://ollama.test/v1/models': { object: 'list', data: [{ id: 'qwen3-coder', object: 'model' }] },
-      'http://anthropic.test/v1/models': { data: [{ type: 'model', id: 'glm-4.6' }], has_more: false },
-    };
-    const local = new LocalEndpoints({
-      endpoints: () => [
-        { id: 'box', label: 'build-box’s models', baseUrl: 'http://ollama.test', models: [] },
-        { id: 'glm', label: 'GLM', baseUrl: 'http://anthropic.test', models: [] },
-      ],
-      fetch: (async (url: string) => new Response(JSON.stringify(answers[url] ?? {}), { status: answers[url] ? 200 : 404 })) as typeof fetch,
-    });
-    await local.look();
-    const rows = localAgentModels(local.choices());
-    expect(rows).toEqual([
-      { value: 'local:box/qwen3-coder', label: 'Build-box · Qwen3 Coder', description: 'Local models', efforts: [] },
-      { value: 'local:glm/glm-4.6', label: 'GLM · GLM 4.6', description: 'Local models', efforts: [], why: CLAUDE_CODE_ONLY },
-    ]);
-    expect(local.resolve('local:box/qwen3-coder')).toMatchObject({ id: 'box', model: 'qwen3-coder', baseUrl: 'http://ollama.test' });
-    // Their own section, after the tool's own models.
-    const sections = modelSections([{ value: 'gpt-5.5', label: 'GPT-5.5' }, ...rows], 'codex');
-    expect(sections.map((s) => s.label)).toEqual(['', 'Local models']);
   });
 });

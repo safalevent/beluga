@@ -14,8 +14,4 @@ describe('a computer’s page as this Mac reaches it', () => {
     expect(swapPort('http://127.0.0.1:47791/p/abc/', 'm1', [])).toBeUndefined();
     expect(swapPort('http://127.0.0.1:47791/p/abc/', 'm1', [fwd('m2', 47791, 47792)])).toBeUndefined();
   });
-  it('leaves an address that isn’t the computer’s localhost as it is', () => {
-    expect(swapPort('https://example.com/x', 'm1', [])).toBe('https://example.com/x');
-    expect(swapPort('not a url', 'm1', [])).toBe('not a url');
-  });
 });

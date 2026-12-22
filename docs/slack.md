@@ -248,8 +248,9 @@ work; the thread hears only what matters:
    answer, across its threads) and a small model writes 2 to 4 plain sentences in the
    background. The bot posts them in the thread, also when the chat was deleted meanwhile. When
    the model can't, the thread gets the plain line ("Merged into `main` (#412).").
-6. **On a factory**, nobody there can decide for you, so the thread hears the first summary and
-   nothing after: no questions, no merge line. When the factory took the mention because your
+6. **On a factory**, nobody there can decide for you, so the thread hears the first summary,
+   and no question or merge line at the end. A later mention that asks for a reply in words gets one,
+   as on your computer. When the factory took the mention because your
    computers were off, its "On it" reply says so.
 
 Everyone in the channel reads the thread, and a thread can try to make an agent repeat something

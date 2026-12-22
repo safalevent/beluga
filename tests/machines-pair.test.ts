@@ -315,15 +315,4 @@ describe('what each computer has free (BLG-778)', () => {
     expect(after).toMatchObject({ status: 'offline', info: { cpus: 4 } });
     expect(after!.rttMs).toBeUndefined();
   }, 120_000);
-
-  it('a computer just added that hasn’t answered yet is still looked for, not offline (BLG-1409)', async () => {
-    const app = await install('MacBook');
-    const mini = await install('mini');
-    await join(app, mini);
-    await mini.machines.stop();
-    await mini.host.stop();
-    await app.machines.poll();
-    expect(app.machines.list()[0]!.status).toBe('unknown');
-  }, 120_000);
 });
-

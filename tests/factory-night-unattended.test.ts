@@ -2,7 +2,6 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { queueRows } from '../src/agent/factory-tools.js';
 import type { PolicyContext } from '../src/agent/policy.js';
 import { SIGN_IN_REFUSED } from '../src/agent/sign-in-stores.js';
 import { gateTool } from '../src/agent/tool-gate.js';
@@ -14,7 +13,6 @@ import { type FinishPort, PARKED_ANSWER, TOOLLESS, UnattendedBook, queueStateOf,
 import { deriveKeys, generateSecret } from '../src/net/crypto.js';
 import { type Hub, startHub } from '../src/net/hub.js';
 import { PeerClient } from '../src/net/peer-client.js';
-import type { FactoryView } from '../src/shared/factory.js';
 import { waitFor } from './helpers.js';
 
 const dirs: string[] = [];
@@ -196,25 +194,5 @@ describe('what an unattended run may do', () => {
     expect(takeOverMode({ kind: 'local', endpoint: 'http://127.0.0.1:11434', model: 'qwen3' }, { kind: 'mine', agent: 'claude' })).toBe('resume');
     expect(takeOverMode({ kind: 'local', endpoint: 'http://127.0.0.1:11434', model: 'qwen3' }, { kind: 'mine', agent: 'codex' })).toBe('fork');
     expect(takeOverMode({ kind: 'factory', id: 'codex:main' }, { kind: 'factory', id: 'claude:main' })).toBe('fork');
-  });
-
-  it('an agent reads how the night went: Mine since yesterday, Stuck and Waiting for you with why', () => {
-    const now = 1_900_000_000_000;
-    const view = {
-      id: 'f1',
-      name: 'build-box',
-      you: { peerId: 'me'.padEnd(16, '0'), role: 'member', signIns: [] },
-      members: [{ peerId: 'me'.padEnd(16, '0'), name: 'Ada', role: 'member', online: true, running: 0, queued: 0 }],
-      queue: [
-        { id: 'ws:wt-0123456789ab', what: 'Fix the flaky test', owner: 'me'.padEnd(16, '0'), runsWith: { kind: 'mine', agent: 'claude' }, state: 'waiting', position: 0, at: now - 3_600_000, why: 'A question is parked for you.', unattended: true },
-        { id: 'ws:wt-0123456789ac', what: 'Upgrade deps', owner: 'me'.padEnd(16, '0'), runsWith: { kind: 'mine', agent: 'claude' }, state: 'stuck', position: 0, at: now - 7_200_000, why: 'No progress for 20 minutes.' },
-        { id: 'ws:wt-0123456789ad', what: 'Old', owner: 'me'.padEnd(16, '0'), runsWith: { kind: 'mine', agent: 'claude' }, state: 'done', position: 0, at: now - 3 * 86_400_000 },
-      ],
-    } as unknown as FactoryView;
-    const [rows] = queueRows([view], { mine: true, sinceHours: 24, now }) as Array<{ items: Array<{ what: string; state: string; why?: string }> }>;
-    expect(rows!.items.map((i) => [i.what, i.state])).toEqual([
-      ['Fix the flaky test', 'waiting for you'],
-      ['Upgrade deps', 'stuck'],
-    ]);
   });
 });

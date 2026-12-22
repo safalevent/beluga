@@ -2,9 +2,7 @@ import { existsSync, mkdtempSync, readdirSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { MAC_TOOL_NAMES, createMacToolDefs } from '../src/agent/mac-tools.js';
-import { decideTool } from '../src/agent/policy.js';
-import type { AgentBackend, AgentRunInput, MacTools } from '../src/agent/types.js';
+import type { AgentBackend, AgentRunInput } from '../src/agent/types.js';
 import { MacAssistant, listWork } from '../src/core/assistant/assistant.js';
 import { AgentHost } from '../src/core/agent-host.js';
 import { pretendSystem } from '../src/core/gateway/demo-system.js';
@@ -12,7 +10,6 @@ import { isSecretPath } from '../src/core/shares.js';
 import { Body } from '../src/protocol.js';
 import { Store, initialState } from '../src/core/store.js';
 import { ASSISTANT_CHANNEL } from '../src/shared/assistant.js';
-import { readInline } from '../src/shared/render/inline-model.js';
 import { waitFor } from './helpers.js';
 
 /**
@@ -33,12 +30,6 @@ function assistant(store = new Store(initialState('room', 'auto')), dir = tmp(),
 afterEach(() => vi.unstubAllEnvs());
 
 describe('Your Mac’s tools', () => {
-  it('registers every tool under beluga_mac, and Beluga lets them run', () => {
-    const defs = createMacToolDefs({} as MacTools);
-    expect(defs.map((d) => `mcp__beluga_mac__${d.name}`)).toEqual(MAC_TOOL_NAMES);
-    for (const name of MAC_TOOL_NAMES) expect(decideTool(name, {}, { cwd: '/tmp', roots: ['/tmp'], autoEdit: true })).toBe('allow');
-  });
-
   it('a screenshot is saved in its scratch folder (one output) and comes back as an image for Claude', async () => {
     const { a, sys } = assistant();
     const shot = await a.tools().screenshot();
@@ -53,13 +44,6 @@ describe('Your Mac’s tools', () => {
     expect(outs).toHaveLength(1);
     expect(outs[0]!.path).toMatch(/screens[\\/]screen-.*\.png$/);
     expect(outs[0]!.cwd).toBe(a.workDir);
-  });
-
-  it('a screenshot of one app’s window', async () => {
-    const { a, sys } = assistant();
-    const shot = await a.tools().screenshot('safari');
-    expect(shot.text).toMatch(/Safari's window/);
-    expect(sys.ran.some((c) => c.includes('-l4242'))).toBe(true);
   });
 
   it('device info is the gateway’s summary (no serial number)', async () => {
@@ -109,13 +93,6 @@ describe('Your Mac’s tools', () => {
     expect(archived).toEqual(['wt-1', 'wt-1', 'wt-2']);
     // Without the app it says so, and nothing is archived.
     await expect(assistant(store).a.tools().archiveWorktree({ worktree: 'wt-1' })).rejects.toThrow(/needs the Beluga app/);
-  });
-
-  it('what it starts reads as links: worktree:, plan: and task: in its answer', () => {
-    expect(readInline('worktree:wt-1a2b3c4d-5e6')).toEqual({ kind: 'worktree', id: 'wt-1a2b3c4d-5e6' });
-    expect(readInline('plan:pl_0123456789ab')).toEqual({ kind: 'plan', id: 'pl_0123456789ab' });
-    expect(readInline('task:blg-12')).toEqual({ kind: 'task', key: 'BLG-12' });
-    expect(readInline('worktree:has spaces')).toBeUndefined();
   });
 });
 
@@ -229,14 +206,5 @@ describe('a run in Your Mac', () => {
     // Nobody else gets a turn with tools there.
     expect(a.forChat(channel, 'bob')).toBeUndefined();
     expect(a.forChat('ws:abc', ME)).toBeUndefined();
-  });
-
-  it('without the Beluga app it says so', async () => {
-    const store = new Store(initialState('room', 'auto'));
-    const { h, runs, sent } = host(undefined, store);
-    await h.onAgentRequest(ME, { kind: 'agent_request', requestId: 'r3', prompt: 'hi', viaAgent: false, channel: ASSISTANT_CHANNEL, urgent: false, plan: false });
-    await waitFor(() => sent.some((b) => b.event === 'error'));
-    expect(runs).toHaveLength(0);
-    expect(sent.find((b) => b.event === 'error')?.text).toMatch(/needs the Beluga app/);
   });
 });

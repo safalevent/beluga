@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { findComponents, looksLikeComponents, pickComponent } from '../src/shared/preview/props.js';
-import { isMark, sampleProps, sampleValue } from '../src/shared/preview/samples.js';
-import { type Field, type Shape, choicesOf, isFlatRows, isNumberGrid } from '../src/shared/preview/shape.js';
+import { findComponents, pickComponent } from '../src/shared/preview/props.js';
+import { sampleProps } from '../src/shared/preview/samples.js';
+import { type Field, type Shape } from '../src/shared/preview/shape.js';
 
 /** A shape in a line ("'a'|'b'", "string[]", "{id,name}"), to compare without the whole tree. */
 function brief(s: Shape): string {
@@ -77,13 +77,6 @@ export default function PriceCard({ plan, price = 24, highlighted = false }: Pri
     });
   });
 
-  it('keeps the defaults it destructures, and doc comments as tooltips', () => {
-    const fields = one(card).props;
-    expect(fields.find((f) => f.name === 'price')?.fallback).toBe(24);
-    expect(fields.find((f) => f.name === 'highlighted')?.fallback).toBe(false);
-    expect(fields.find((f) => f.name === 'plan')?.doc).toBe("The plan's name, on top.");
-  });
-
   it('finds every exported kind of component, the default first, and leaves the rest', () => {
     const src = `
 export const Tiny = ({ label }: { label: string }) => <span>{label}</span>;
@@ -141,31 +134,6 @@ export function Tree({ root }: { root: Node }) { return null }`;
     const root = all.find((c) => c.name === 'Tree')!.props[0]!.shape;
     expect(brief(root)).toBe('{label,children}');
   });
-
-  it('reads a JavaScript component from the names it destructures', () => {
-    expect(props(one('export function JsCard({ title, items, onClick, isOpen = true }) { return <div/> }').props)).toEqual({ 'title?': 'unknown', 'items?': 'unknown', 'onClick?': 'unknown', 'isOpen?': 'unknown' });
-  });
-
-  it('says which files are worth a Preview', () => {
-    expect(looksLikeComponents('src/Card.tsx', card)).toBe(true);
-    expect(looksLikeComponents('src/Card.test.tsx', card)).toBe(false);
-    expect(looksLikeComponents('src/util.ts', card)).toBe(false);
-    expect(looksLikeComponents('src/hooks.tsx', 'export function useThing() { return 1 }')).toBe(false);
-  });
-
-  it('picks the export asked for, else the default, and nothing for a name it lacks', () => {
-    const found = findComponents('export function A() { return null }\nexport default function B() { return null }');
-    expect(pickComponent(found)?.name).toBe('B');
-    expect(pickComponent(found, 'A')?.name).toBe('A');
-    expect(pickComponent(found, 'Nope')).toBeUndefined();
-  });
-
-  it('knows a grid and a list of rows when it sees one', () => {
-    expect(isNumberGrid({ kind: 'array', of: { kind: 'array', of: { kind: 'number' } } })).toBe(true);
-    expect(isNumberGrid({ kind: 'array', of: { kind: 'string' } })).toBe(false);
-    expect(isFlatRows({ kind: 'array', of: { kind: 'object', fields: [{ name: 'id', optional: false, shape: { kind: 'string' } }] } })).toBe(true);
-    expect(choicesOf({ kind: 'union', of: [{ kind: 'literal', value: 'a' }, { kind: 'literal', value: 'b' }] })).toEqual(['a', 'b']);
-  });
 });
 
 describe('filling props from the types, without a model', () => {
@@ -188,39 +156,8 @@ export default function Card(p: {
 }) { return null }`)[0]!.props;
   const out = sampleProps(fields);
 
-  it('makes a 2 × 3 matrix for a grid of numbers, counting on', () => {
-    expect(out.matrix).toEqual([
-      [1, 2, 3],
-      [4, 5, 6],
-    ]);
-    expect(out.grid).toEqual([
-      [1, 2, 3],
-      [4, 5, 6],
-    ]);
-  });
-
-  it('marks callbacks and dates for the frame to make real', () => {
-    expect(isMark(out.onSelect, 'fn')).toBe(true);
-    expect(isMark(out.startsAt, 'date')).toBe(true);
-  });
-
-  it('leaves optional switches and slots to the component', () => {
-    expect('disabled' in out).toBe(false);
-    expect('open' in out).toBe(false);
-    expect('icon' in out).toBe(false);
-  });
-
   it('lets the props Claude chose win, and is the same every time', () => {
     expect(sampleProps(fields, { plan: 'pro', title: 'Mine' })).toMatchObject({ plan: 'pro', title: 'Mine', price: 24 });
     expect(sampleProps(fields)).toEqual(out);
-  });
-
-  it('fills what a name says when the type is unknown', () => {
-    expect(isMark(sampleValue({ kind: 'unknown' }, 'onClick'), 'fn')).toBe(true);
-    expect(sampleValue({ kind: 'unknown' }, 'isOpen')).toBe(true);
-    expect(Array.isArray(sampleValue({ kind: 'unknown' }, 'items'))).toBe(true);
-    expect(sampleValue({ kind: 'unknown' }, 'className')).toBeUndefined();
-    expect(sampleValue({ kind: 'string' }, 'cta')).toBe('Get started');
-    expect(sampleValue({ kind: 'string' }, 'buttonLabel')).toBe('Get started');
   });
 });

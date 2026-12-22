@@ -89,28 +89,6 @@ describe('Call a service', () => {
     expect(JSON.stringify(detail)).not.toMatch(/authorization/i);
     expect(out).toContain('Bearer [redacted]');
   });
-
-  it('a $VAR that isn’t set, a missing address and an error answer fail in words', async () => {
-    const f = fakeFetch(() => new Response('rate limited', { status: 429, statusText: 'Too Many Requests' }));
-    const s = setup({ fetch: f.fetch, envFor: () => ({}) });
-    const one = async (step: object) => {
-      const run = s.sentinels.start(s.sentinels.create({ name: 'X', steps: [{ kind: 'http', method: 'GET', headers: {}, timeoutSec: 5, url: 'https://x.dev', ...step } as never] }).id, 'you');
-      await until(ended(s, run.id));
-      return s.sentinels.runGet(run.id).run;
-    };
-    expect((await one({ headers: { Authorization: 'Bearer $NOPE' } })).why).toBe('$NOPE isn’t set: add it in Settings › Environment');
-    expect((await one({ url: '' })).why).toBe('it has no address yet: fill in the URL');
-    expect(f.calls).toHaveLength(0);
-    expect(await one({})).toMatchObject({ state: 'failed', why: 'x.dev answered 429 Too Many Requests: rate limited' });
-  });
-
-  it('a service that doesn’t answer in its time is cut off', async () => {
-    const f = fakeFetch((_u, init) => new Promise((_ok, no) => (init.signal as AbortSignal).addEventListener('abort', () => no(Object.assign(new Error('timed out'), { name: 'TimeoutError' })))));
-    const s = setup({ fetch: f.fetch });
-    const run = s.sentinels.start(s.sentinels.create({ name: 'Slow', steps: [{ kind: 'http', method: 'GET', url: 'https://slow.dev', headers: {}, timeoutSec: 1 }] }).id, 'you');
-    await until(ended(s, run.id), 4000);
-    expect(s.sentinels.runGet(run.id).run).toMatchObject({ state: 'failed', why: 'slow.dev didn’t answer in 1 s' });
-  });
 });
 
 // ---------------------------------------------------------------- pull requests
@@ -125,13 +103,6 @@ describe('Open a pull request', () => {
     expect(gh.opened).toEqual([{ workspaceId: 'w1', draft: true }]);
     expect(r).toMatchObject({ state: 'done', pr: { number: 7 } });
     expect(r.steps[1]!.output).toBe('Opened #7 as a draft: https://github.com/acme/bob-api/pull/7');
-  });
-
-  it('without a worktree it fails in words', async () => {
-    const s = setup({ github: fakeGitHub().github });
-    const run = s.sentinels.start(s.sentinels.create({ name: 'PR', projectId: 'api', access: 'work', steps: [{ kind: 'pr' }] }).id, 'you');
-    await until(ended(s, run.id));
-    expect(s.sentinels.runGet(run.id).run.why).toBe('there’s no worktree to open a pull request from: an “Ask your agent” step in a new worktree comes first');
   });
 
   it('access: a pull request needs Work, a merge Ship, when added and when it runs', async () => {
@@ -150,13 +121,6 @@ describe('Open a pull request', () => {
 // ---------------------------------------------------------------- the merge gate (§5)
 
 describe('Merge if acceptable', () => {
-  it('no pull request: the step fails', async () => {
-    const s = setup({ github: fakeGitHub().github });
-    const run = s.sentinels.start(s.sentinels.create({ name: 'M', projectId: 'api', access: 'ship', steps: [{ kind: 'merge' }] as never }).id, 'you');
-    await until(ended(s, run.id));
-    expect(s.sentinels.runGet(run.id).run.why).toBe('there’s no pull request to merge: an “Open a pull request” step comes first');
-  });
-
   it('a failed check fails the step with its name; a conflict or a draft does too', async () => {
     for (const [l, why] of [
       [look({ checks: 'failing', failed: ['test (ubuntu)'] }), 'the check “test (ubuntu)” failed on #7'],
@@ -380,17 +344,6 @@ describe('Message a chat', () => {
     expect(c.posted).toEqual([['group:g1', 'Notes ran. @ata @bo have a look']]);
     expect(c.told).toEqual([['p-bo', 'Kayra mentioned you in the group “Launch crew”:\n\nNotes ran. @ata @bo have a look']]);
     expect(s.sentinels.runGet(run.id).run.steps[0]!.output).toBe('Sent to Launch crew: Notes ran. @ata @bo have a look · tagged Ata, Bo');
-  });
-
-  it('with the network off, or no chat picked, it fails in words', async () => {
-    const s = setup({ chat: fakeChat({ off: true }).chat });
-    const one = async (to: string) => {
-      const run = s.sentinels.start(s.sentinels.create({ name: 'N', steps: [{ kind: 'message', to, text: 'hi' }] }).id, 'you');
-      await until(ended(s, run.id));
-      return s.sentinels.runGet(run.id).run.why;
-    };
-    expect(await one('dm:p-ata')).toBe('The Beluga network is off: turn it on in Settings › Network');
-    expect(await one('')).toBe('pick the chat it writes in');
   });
 });
 

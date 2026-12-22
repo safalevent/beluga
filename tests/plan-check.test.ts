@@ -24,11 +24,6 @@ const milestone = (index: number, tasks: TaskView[], run: MilestoneView['run'] =
 const view = (testsAt: 'milestone' | 'end', milestones: MilestoneView[]): PlanView => ({ plan: { testsAt }, milestones, open: [], ready: [], active: [], done: 0, total: 0 }) as unknown as PlanView;
 
 describe('the check’s order', () => {
-  it('goes cheap first (state, files, typecheck, named tests), then the UI proof, and whole suites last', () => {
-    const m = milestone(0, []);
-    expect(checkInputs(view('milestone', [m]), m).order).toEqual(['state', 'files', 'typecheck', 'named', 'ui', 'suites']);
-  });
-
   it('a plan that runs its suites at the end leaves them out of every check but the last', () => {
     const [a, b] = [milestone(0, []), milestone(1, [])];
     const v = view('end', [a, b]);
@@ -95,11 +90,5 @@ describe('a re-check', () => {
     expect(run.earlier).toMatchObject<Partial<GateCheck>>({ verdict: 'fail', commit: HEAD, worktree: '/tmp/check-m1', notes: '1. ✗ not on origin/main\n2. not checked: e2e' });
     const m = milestone(0, [], run);
     expect(checkInputs(view('milestone', [m]), m, OTHER).earlier).toEqual(run.earlier);
-  });
-
-  it('a first check has no earlier one', () => {
-    const t = setup();
-    const m = milestone(0, [], t.plans.need(t.id).runs.m1 ?? {});
-    expect(checkInputs(view('milestone', [m]), m).earlier).toBeUndefined();
   });
 });

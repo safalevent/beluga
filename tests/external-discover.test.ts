@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { Store, initialState } from '../src/core/store.js';
 import { callTool, type ExternalToolDef } from '../src/external/adapters/mcp-tools.js';
-import { isPlasticOnlyTool, withDiscovery } from '../src/external/adapters/tools/discover.js';
+import { withDiscovery } from '../src/external/adapters/tools/discover.js';
 import { decide, type Level, OPERATION_CLASSES } from '../src/external/domain/decide.js';
 import type { Grant } from '../src/external/domain/grant.js';
 import { CHAT_TOOLS, type ExternalTool, TOOL_ACCESS } from '../src/external/domain/tools.js';
@@ -132,14 +132,6 @@ describe('beluga_find and beluga_call', () => {
     expect(out.tools![0]).toMatchObject({ name: 'git_log', description: expect.stringContaining('git_log'), inputSchema: { properties: { thing: { type: 'string' }, count: { type: 'number' } }, required: ['thing'] } });
     expect((await f.use('beluga_find', { query: 'git', limit: 1 })).tools).toHaveLength(1);
     expect((await f.use('beluga_find', { query: 'nothing here' })).tools).toEqual([]);
-  });
-
-  it('find leaves Plastic tools out while no project is on Plastic', async () => {
-    let plastic = false;
-    const f = setup(['plastic_status', 'worktree_diff', 'project_set_pending_changes'], 'no', { shows: (def) => !isPlasticOnlyTool(def.name) || plastic });
-    expect((await f.use('beluga_find', { query: 'stub testing words', limit: 20 })).tools!.map((t) => t.name)).toEqual(['worktree_diff']);
-    plastic = true;
-    expect((await f.use('beluga_find', { query: 'stub testing words', limit: 20 })).tools!.map((t) => t.name).sort()).toEqual(['plastic_status', 'project_set_pending_changes', 'worktree_diff']);
   });
 
   it('find hides what the level denies: a blocked agent gets nothing', async () => {

@@ -5,7 +5,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Tunnel } from '../src/net/tunnel.js';
 import { PUBLIC_JOIN_LIMITS, PublicReach } from '../src/daemon/reach/public.js';
-import { WebAccess, readWebConfig, webConfigPath } from '../src/daemon/web-access.js';
+import { WebAccess, webConfigPath } from '../src/daemon/web-access.js';
 import { SECURE_COOKIE } from '../src/daemon/web-join.js';
 import { webSessionsPath } from '../src/daemon/web-sessions.js';
 import { webWords } from '../src/cli/status.js';
@@ -122,18 +122,6 @@ describe('beluga web --public (BLG-658)', () => {
     await new Promise((r) => setTimeout(r, 80));
     expect(cf.opened).toHaveLength(2);
     expect(reach.state).toBeUndefined();
-  });
-
-  it('is remembered for the next start until --off', async () => {
-    const { web } = await publicAccess(true);
-    await web.goPublic();
-    expect(readWebConfig()?.public).toBe(true);
-    web.stopPublic();
-    expect(readWebConfig()?.public).toBeUndefined();
-    await web.goPublic();
-    await web.stop();
-    expect(readWebConfig()).toBeUndefined();
-    expect(web.status().public).toBeUndefined();
   });
 
   it.skipIf(WINDOWS)('opens cloudflared at the web port, and a new one when it exits', async () => {

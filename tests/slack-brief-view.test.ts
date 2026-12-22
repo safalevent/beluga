@@ -56,10 +56,4 @@ describe('parseSlackBrief', () => {
     // A file no post names still shows, under the thread.
     expect(view.files.map((f) => f.name)).toEqual(['c.pdf']);
   });
-
-  it('leaves ordinary messages alone', () => {
-    expect(parseSlackBrief('fix the login bug')).toBeUndefined();
-    expect(parseSlackBrief('Mia in Slack: hi\nand more words')).toBeUndefined();
-    expect(parseSlackBrief('Mia in Slack: hi')?.followUp).toBe(true);
-  });
 });

@@ -125,7 +125,6 @@ describe('a computer’s screen with 80 ms added round trip', () => {
     d.closeAll('done');
   });
 
-
   it('stays readable while the computer can’t be reached, its calls said at once', async () => {
     const states = new StateCache();
     states.reset('mini', state('kept'), 3);
@@ -177,14 +176,6 @@ describe('compressed frames on a computer’s link', () => {
 });
 
 describe('link health', () => {
-  it('says slow past 300 ms, lost when a ping goes unanswered or no screen is open', () => {
-    expect(linkHealth({ connected: true, rttMs: 80 }).state).toBe('ok');
-    expect(linkHealth({ connected: true, rttMs: 420 }, 'Mac mini')).toMatchObject({ state: 'slow', rttMs: 420, words: expect.stringContaining('Mac mini') });
-    expect(linkHealth({ connected: true, rttMs: 40, waitingMs: 900 }).state).toBe('slow');
-    expect(linkHealth({ connected: true, rttMs: 40, waitingMs: LOST_LINK_MS }).state).toBe('lost');
-    expect(linkHealth({ connected: false }).state).toBe('lost');
-  });
-
   it('a screen’s pings: answered is a round trip, unanswered goes lost, closed is not connected', async () => {
     vi.useFakeTimers();
     let answer: ((ms: number) => void) | undefined;

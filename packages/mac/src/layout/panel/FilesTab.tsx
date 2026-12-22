@@ -7,6 +7,7 @@ import { findWorkspace } from '@beluga/ui/workspace-models.js';
 import { Icon } from '../../components/Icon.js';
 import { ActionsContext, type ActionItem } from '../../components/SpecMenu.js';
 import { IconButton, Segmented, cx } from '../../components/ui.js';
+import { useOwnerReadWhy } from '../../factory/item/use-factory-item.js';
 import { useApi, useApp, useBeluga, useScopedKey } from '../../lib/beluga.js';
 import { copyText } from '../../lib/copy.js';
 import { scrollWithin } from '../../lib/scroll-within.js';
@@ -178,7 +179,11 @@ export function FilesTab({ wsId, project = false }: { wsId: string; project?: bo
     void api.files.open(at(path));
   };
 
-  const load = (path: string): void => void api.files.loadDir(at(path));
+  // Another member's on a factory: its folders and changes aren't asked for.
+  const notYours = useOwnerReadWhy('files.loadDir', wsId);
+  const load = (path: string): void => {
+    if (!notYours) void api.files.loadDir(at(path));
+  };
   const expand = (next: ReadonlySet<string>): void => {
     opened.set(openedKey, next);
     setExpanded(next);
@@ -187,7 +192,7 @@ export function FilesTab({ wsId, project = false }: { wsId: string; project?: bo
   // The folder and every folder you've opened (they refresh each time you come back).
   useEffect(() => {
     for (const p of ['', ...expanded]) load(p);
-  }, [wsId, expanded]);
+  }, [wsId, expanded, notYours]);
 
   // Searching names: every file in the folder whose path matches, as a tree (the last answer while the next one comes).
   const q = contents ? '' : query.trim();
@@ -229,8 +234,8 @@ export function FilesTab({ wsId, project = false }: { wsId: string; project?: bo
     return (w?.status?.changed ?? 0) + (w?.status?.ahead ?? 0);
   });
   useEffect(() => {
-    if (!review && changedCount) void api.workspaces.review(wsId);
-  }, [wsId]);
+    if (!review && changedCount && !notYours) void api.workspaces.review(wsId);
+  }, [wsId, notYours]);
 
   const changes = useMemo(() => {
     const files = new Map((review?.files ?? []).map((x) => [x.path, x.state] as const));
@@ -367,7 +372,7 @@ export function FilesTab({ wsId, project = false }: { wsId: string; project?: bo
                 const on = row.path === cursor;
                 return row.kind === 'loading' ? (
                   <div key={`${row.path}…`} className={s.treeNote} style={{ paddingLeft: 10 + row.depth * 14 + 18 }}>
-                    Loading…
+                    {notYours ?? 'Loading…'}
                   </div>
                 ) : (
                   <ActionsContext key={row.path} items={() => itemsFor(row)}>

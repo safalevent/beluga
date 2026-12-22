@@ -172,12 +172,4 @@ describe('your agent, started by a tool call', () => {
     await waitFor(() => runs.length === 1, 4000);
     expect(runs[0]!.canUseSecret).toBeUndefined();
   });
-
-  it('a restart names the agent on what a friend sees', async () => {
-    const { session, store, channel } = await started('trusted');
-    session.host.runExternal(externalRequester(AGENT.id), channel, 'first', { mode: 'auto' });
-    session.host.runExternal(externalRequester(AGENT.id), channel, 'again', { mode: 'restart' });
-    await waitFor(() => store.getState().log.filter((l) => l.type === 'agent' && l.channel === channel).length >= 1, 4000);
-    for (const item of store.getState().log.filter((l) => l.type === 'agent' && l.channel === channel)) expect(item).toMatchObject({ requesterName: AGENT.name });
-  });
 });

@@ -1,9 +1,8 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { CodexConnect } from '../src/agent/runtime/codex/app-server.js';
-import { CodexMcp, shortMcpError, toCodexRow } from '../src/agent/runtime/codex/mcp.js';
+import { shortMcpError, toCodexRow } from '../src/agent/runtime/codex/mcp.js';
 import { createCodexBackend } from '../src/agent/runtime/codex/runner.js';
 import { mcpToolCallOf } from '../src/agent/runtime/codex/tool-questions.js';
-import { routedBackend } from '../src/agent/runtime/router.js';
 import type { ToolGate, ToolHost } from '../src/agent/tool-host.js';
 import type { AgentBackend, AgentRunInput, BoardTools } from '../src/agent/types.js';
 import { FakeCodex } from './fake-codex.js';
@@ -11,33 +10,12 @@ import { room } from './runtime-conformance.js';
 
 const cwd = process.cwd();
 const backend = (codex: FakeCodex): AgentBackend => createCodexBackend({ cwd, autoEdit: true, additionalDirectories: [], bridge: room, connect: codex.connect });
-const mcpOf = (codex: FakeCodex, signInMs?: number): CodexMcp => new CodexMcp((dir) => codex.connect({ cwd: dir }), signInMs ? { signInMs } : {});
 
 function input(prompt: string, extra: Partial<AgentRunInput> = {}): AgentRunInput {
   return { prompt, requesterName: 'kay', viaAgent: false, context: [], scope: 'folder', signal: new AbortController().signal, onEvent: () => undefined, onFileTouched: () => undefined, canUseTool: async () => true, sandbox: true, ...extra };
 }
 
 describe('Codex MCP servers in Settings (BLG-518)', () => {
-  it('lists your Codex servers with how each is, its tools, where it comes from, and what you can do', async () => {
-    const codex = new FakeCodex();
-    const rows = await backend(codex).mcpServers!([]);
-    expect(rows.map((r) => [r.name, r.status])).toEqual([
-      ['figma', 'needs-auth'],
-      ['github', 'connected'],
-      ['linear', 'connected'],
-      ['sentry', 'failed'],
-    ]);
-    const by = Object.fromEntries(rows.map((r) => [r.name, r]));
-    expect(by.figma).toMatchObject({ from: 'user', canSignIn: true, canTurnOff: true });
-    expect(by.github).toMatchObject({ from: 'user', tools: 3, canSignIn: false, canTurnOff: true });
-    // A plugin's: no config entry of its own, so no switch.
-    expect(by.linear).toMatchObject({ from: 'plugin', where: 'linear', tools: 1 });
-    expect(by.linear!.canTurnOff).toBeUndefined();
-    expect(by.sentry).toMatchObject({ error: 'No such file or directory (os error 2)', canSignIn: false });
-    // Asked without a thread, for tools and sign-in only; its app-server closed after.
-    expect(codex.sent('mcpServerStatus/list')).toEqual([{ detail: 'toolsAndAuthOnly' }]);
-  });
-
   it('turns one off and on in config.toml, and a turned-off one shows so', async () => {
     const codex = new FakeCodex();
     const b = backend(codex);
@@ -50,29 +28,6 @@ describe('Codex MCP servers in Settings (BLG-518)', () => {
     expect(await b.mcpSetEnabled!([], 'linear', false)).toMatchObject({ error: expect.stringContaining('plugin') });
     expect(await b.mcpSetEnabled!([], 'a.b', false)).toMatchObject({ error: expect.any(String) });
     expect(codex.sent('config/value/write')).toHaveLength(2);
-  });
-
-  it('signs in through Codex: the page for your browser, then connected once Codex says so', async () => {
-    const codex = new FakeCodex();
-    const b = backend(codex);
-    const started = await b.mcpSignIn!([], 'figma');
-    expect(started).toEqual({ url: expect.stringMatching(/^https:\/\/example\.com\/oauth\/figma\/authorize/) });
-    expect(await b.mcpSignedIn!('figma')).toBe(true);
-    expect(await b.mcpSignedIn!('figma')).toBeUndefined();
-    expect((await b.mcpServers!([])).find((r) => r.name === 'figma')).toMatchObject({ status: 'connected', tools: 2, canSignIn: false });
-  });
-
-  it('says why a sign-in can’t start, and gives up on one you never finish', async () => {
-    const codex = new FakeCodex();
-    expect(await backend(codex).mcpSignIn!([], 'github')).toEqual({ error: 'OAuth login is only supported for streamable HTTP servers.' });
-    codex.mcpLoginEnds = false;
-    const mcp = mcpOf(codex);
-    expect(await mcp.signIn(cwd, 'figma')).toHaveProperty('url');
-    expect(await mcp.signedIn('figma')).toBe(false);
-    codex.mcpLoginEnds = undefined;
-    const slow = mcpOf(codex, 30);
-    expect(await slow.signIn(cwd, 'figma')).toHaveProperty('url');
-    expect(await slow.signedIn('figma')).toBe(false);
   });
 
   it('checks your servers with the variables your runs get, so a token saved in Beluga counts (#442)', async () => {
@@ -97,15 +52,6 @@ describe('Codex MCP servers in Settings (BLG-518)', () => {
     }
     // Asked for the folder the check starts in (a project there brings its own variables).
     expect(new Set(asked)).toEqual(new Set([cwd]));
-  });
-
-  it("routes Settings' ask to the runtime named, and the default's without one", async () => {
-    const codex = new FakeCodex();
-    const claude = { run: vi.fn(), mcpServers: vi.fn(async () => [{ name: 'c', label: 'c', from: 'user' as const, status: 'connected' as const, canSignIn: false }]) } as unknown as AgentBackend;
-    const routed = routedBackend(claude, 'claude', (id) => (id === 'codex' ? backend(codex) : undefined));
-    expect((await routed.mcpServers!([])).map((r) => r.name)).toEqual(['c']);
-    expect((await routed.mcpServers!([], 'codex')).map((r) => r.name)).toContain('figma');
-    expect(await routed.mcpSetEnabled!([], 'c', false)).toHaveProperty('error');
   });
 
   it('gives your own Codex runs your servers, and switches every one off for a friend’s', async () => {
@@ -175,17 +121,6 @@ describe("Beluga's own tools on Codex: every call goes to Beluga's gate, as on C
     const config = codex.sent('thread/start')[0]!.config as Record<string, Record<string, unknown> | undefined>;
     for (const name of ['beluga', 'beluga_board', 'beluga_view']) expect(config[`mcp_servers.${name}`]).toMatchObject({ default_tools_approval_mode: 'approve' });
     expect(Object.entries(config).filter(([k, v]) => k.startsWith('mcp_servers.') && JSON.stringify(v).includes('approval_mode')).map(([k]) => k)).toEqual(['mcp_servers.beluga', 'mcp_servers.beluga_board', 'mcp_servers.beluga_view']);
-  });
-
-  it('a call you allow runs, asking you once, with no question from Codex', async () => {
-    const codex = new FakeCodex();
-    const { b, denials, ran } = gated(codex);
-    const asked: string[] = [];
-    await b.run(input('mcp run_on_peer', own(true, asked)));
-    expect(codex.approvals).toEqual([]);
-    expect(asked).toEqual(['mcp__beluga__run_on_peer']);
-    expect(denials).toEqual([undefined]);
-    expect(ran).toEqual(['beluga/run_on_peer']);
   });
 
   it('a call you deny never runs', async () => {

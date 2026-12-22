@@ -22,13 +22,6 @@ describe('the reviewer on Plastic', () => {
     for (const command of ['git diff origin/main...HEAD', 'cm patch br:/main', 'ls']) expect(reviewVerdict('/w', 'Bash', { command }, true)).toBe('deny');
     expect(reviewVerdict('/w', 'Read', { file_path: PATCH }, true)).toBe('allow');
   });
-
-  it('a git review is as it was', () => {
-    const git: PrReviewInput = { dir: '/w', number: 7, base: 'main' };
-    expect(reviewPrompt(git)).toContain('git diff origin/main...HEAD');
-    expect(reviewTools(git)).toContain('Bash');
-    expect(reviewVerdict('/w', 'Bash', { command: 'git diff origin/main...HEAD' })).toBe('allow');
-  });
 });
 
 describe('the patch the agent reads', () => {

@@ -242,6 +242,7 @@ export async function fileHere(api: Api, image: Loadable): Promise<{ client?: So
   const on = machineOfApi(api);
   if (!on) return { path: image.local };
   const kept = await on.home.call('machines.download.copy', on.id, image.local);
+  if (kept.path === undefined) throw new Error('The picture is still on the other computer, with no copy here'); // only a call with a size limit gives none
   return { client: on.home, path: kept.path };
 }
 

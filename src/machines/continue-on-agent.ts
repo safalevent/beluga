@@ -1,5 +1,6 @@
 import type { PlacesBridge } from '../agent/continue-on-tools.js';
 import type { Session } from '../core/session.js';
+import { continueOnMembers, memberComputersOf } from '../core/user-computer.js';
 import { installedVersion } from '../core/version.js';
 import { type FactoryView, type RunsWith, runsNow } from '../shared/factory.js';
 import { continueThere } from './continue-there.js';
@@ -64,14 +65,19 @@ export function placesBridge(session: Session, channel?: string): PlacesBridge {
     continueOn: (computer, opts) => {
       const at = channel ?? session.host.currentChannel;
       if (!at.startsWith(WS)) throw new Error('Only a worktree’s chat continues on another computer. Start a worktree for this work first.');
+      // On a factory: the user's own computers, which take the chat themselves.
+      const theirs = memberComputersOf(session, at);
+      const named = computer.trim().toLowerCase();
+      const mine = theirs.find((n) => n.toLowerCase() === named) ?? theirs.find((n) => n.toLowerCase().startsWith(named));
+      if (mine) return continueOnMembers(session, at, mine);
       const machines = machinesOf(session);
       if (!machines) throw new Error('Moving to another computer needs the Beluga app.');
       const port = ownDevicesPort(machines, { version: installedVersion() });
       // The place model (BLG-1637): your computers and the factories you're in, a factory listed even with no computer of your own.
       const places = elsewhere(machines.places());
-      const wanted = computer.trim().toLowerCase();
+      const wanted = named;
       const place = places.find((p) => p.name.toLowerCase() === wanted) ?? places.find((p) => p.name.toLowerCase().startsWith(wanted));
-      if (!place) throw new Error(`None of your computers or factories is called ${computer}.${places.length ? ` Yours: ${places.map((p) => p.name).join(', ')}.` : ' Add one in Settings › Your Computers.'}`);
+      if (!place) throw new Error(`None of your computers or factories is called ${computer}.${places.length || theirs.length ? ` Yours: ${[...theirs, ...places.map((p) => p.name)].join(', ')}.` : ' Add one in Settings › Your Computers.'}`);
       const own = port.list().find((d) => d.id === place.id);
       if (own?.cannot) throw new Error(own.cannot);
       if (!own && !place.online) throw new Error(`${place.name} is offline now. Try again when it’s back.`);

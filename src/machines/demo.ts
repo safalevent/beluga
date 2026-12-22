@@ -273,6 +273,7 @@ export function demoFactory(now = Date.now(), workspaceOf: (name: string) => str
       peerId: you,
       role: 'admin',
       signIns: ['claude'],
+      git: { github: false },
       accounts: [
         { agent: 'claude', mine: { label: 'Your Claude', signedIn: true, account: 'a•••@example.com' }, factory: { label: 'build-box’s Claude Max', signedIn: true, account: 'o•••@example.com' } },
         { agent: 'codex' },

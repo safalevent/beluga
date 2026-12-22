@@ -5,10 +5,10 @@ import { setPrefs, usePrefs } from '../lib/prefs.js';
 import type { FactoryMark } from '../factory/sidebar/sidebar-model.js';
 import { paneOf } from './pane-model.js';
 import { type RemoteFold, RemoteWorkRow, remoteSignalOf } from './RemoteRows.js';
-import { type RemoteNode, allBelow, rowKey, shownFolded, signalWith } from './remote-nesting.js';
+import { type RemoteNode, rowKey, shownFolded, signalWith } from './remote-nesting.js';
 
 /**
- * A chat on another computer or a factory with its worktrees under it, drawn as this Mac's are
+ * A chat on another computer or a factory with the worktrees it started as tasks under it, drawn as this Mac's are
  * (layout/SubAgents.tsx): one step in, on a line down from the chat, folded by the arrow in its gutter.
  */
 export function RemoteTree({ node, indent, marks, inProject }: { readonly node: RemoteNode; readonly indent: number; readonly marks: ReadonlyMap<string, FactoryMark>; readonly inProject?: string | undefined }) {
@@ -19,7 +19,7 @@ export function RemoteTree({ node, indent, marks, inProject }: { readonly node: 
     const { machine, view } = paneOf(st.view);
     return machine && view.kind === 'workspace' ? `${machine}/${view.id}` : undefined;
   });
-  const count = allBelow(node).length;
+  const count = node.children.length;
   const fold = useMemo<RemoteFold | undefined>(
     () => (count ? { open: !folded, count, toggle: () => setPrefs({ folded: folded ? keys.filter((k) => k !== key) : [...keys, key] }) } : undefined),
     [count, folded, keys, key],

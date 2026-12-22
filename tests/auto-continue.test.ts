@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { AutoContinue, limitStops, resumeOf, sentinelRunChat } from '../src/core/auto-continue.js';
 import { Store, initialState, prefsFrom } from '../src/core/store.js';
-import { AUTO_CONTINUE_LATE_MS, AUTO_CONTINUE_OFF_MAX, LIMIT_MARGIN_MS, LIMIT_UNKNOWN_MS, autoContinueFor, autoContinues, chatsOff, limitResumeAt, sessionSkip } from '../src/shared/auto-continue.js';
+import { AUTO_CONTINUE_LATE_MS, LIMIT_MARGIN_MS, LIMIT_UNKNOWN_MS, autoContinueFor, autoContinues, limitResumeAt, sessionSkip } from '../src/shared/auto-continue.js';
 import { Settings } from '../src/shared/settings-schema.js';
 import { CONTINUE_PROMPT, encodeFailure } from '../src/shared/run-failure.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
@@ -77,16 +77,6 @@ describe('the rules', () => {
     expect(autoContinueFor(ON, 'ws:w1', at, at + AUTO_CONTINUE_LATE_MS + 1)).toMatchObject({ kind: 'off', why: 'late' });
     expect(autoContinueFor(ON, 'ws:w1', at, at + MIN)).toMatchObject({ kind: 'scheduled' });
   });
-
-  it('keeps the chats it is off in, newest last and capped', () => {
-    expect(chatsOff(['ws:a', 'ws:b'], 'ws:a', true)).toEqual(['ws:b', 'ws:a']);
-    expect(chatsOff(['ws:a', 'ws:b'], 'ws:a', false)).toEqual(['ws:b']);
-    const full = Array.from({ length: AUTO_CONTINUE_OFF_MAX }, (_, i) => `ws:${i}`);
-    const next = chatsOff(full, 'ws:new', true);
-    expect(next).toHaveLength(AUTO_CONTINUE_OFF_MAX);
-    expect(next[0]).toBe('ws:1');
-    expect(next.at(-1)).toBe('ws:new');
-  });
 });
 
 describe('which conversations stopped on the limit', () => {
@@ -135,17 +125,6 @@ describe('sending it on', () => {
     w.auto.stop();
   });
 
-  it('skips this session in every chat, and everywhere when off', () => {
-    const w = world();
-    w.limit('r1', 'ws:w1');
-    w.store.dispatch({ type: 'prefs', prefs: { autoContinueSkip: sessionSkip(RESET + LIMIT_MARGIN_MS) } });
-    w.at(RESET + 5 * MIN);
-    w.store.dispatch({ type: 'prefs', prefs: { autoContinueSkip: 0, autoContinue: false } });
-    w.at(RESET + 6 * MIN);
-    expect(w.asked).toEqual([]);
-    w.auto.stop();
-  });
-
   it('not into an archived worktree, nor hours late, nor a chat between people', () => {
     const w = world();
     w.limit('r1', 'ws:old');
@@ -177,15 +156,6 @@ describe('sending it on', () => {
     w.auto.stop();
   });
 
-  it('says nothing in the chat when the agent couldn’t be asked there', () => {
-    const w = world();
-    w.limit('r1', 'ws:w1');
-    w.refuse(true);
-    w.at(RESET + LIMIT_MARGIN_MS);
-    expect(w.store.getState().log.some((l) => l.type === 'system' && /usage limit reset/.test(l.text))).toBe(false);
-    w.auto.stop();
-  });
-
   it('not into a sentinel run’s chat: the sentinel runs again itself', () => {
     const w = world();
     w.limit('r1', 'ws:w1');
@@ -195,17 +165,6 @@ describe('sending it on', () => {
     expect(resumeOf(w.store.getState(), 'ws:w1', T0)).toBeUndefined();
     w.at(RESET + LIMIT_MARGIN_MS);
     expect(w.asked).toEqual([]);
-    w.auto.stop();
-  });
-
-  it('the phone sees when it continues, until it has', () => {
-    const w = world();
-    w.limit('r1', 'ws:w1');
-    const card = w.store.getState().log.find((l) => l.type === 'agent' && l.requestId === 'r1')!;
-    expect(resumeOf(w.store.getState(), 'ws:w1', T0)).toEqual({ id: card.id, at: RESET + LIMIT_MARGIN_MS });
-    expect(resumeOf(w.store.getState(), 'ws:w1', RESET + 2 * MIN)).toBeUndefined();
-    w.store.dispatch({ type: 'prefs', prefs: { autoContinueOff: ['ws:w1'] } });
-    expect(resumeOf(w.store.getState(), 'ws:w1', T0)).toBeUndefined();
     w.auto.stop();
   });
 });

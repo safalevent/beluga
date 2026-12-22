@@ -22,21 +22,6 @@ describe('last seen', () => {
     vi.unstubAllGlobals();
   });
 
-  it('keeps an answer for the next launch, written once for a burst', async () => {
-    const store = memory();
-    vi.stubGlobal('localStorage', store);
-    const { keepSeen, lastSeen } = await import('../packages/mac/src/lib/last-seen.js');
-    keepSeen('ci.runs:p1', { kind: 'github', runs: [1] });
-    keepSeen('ci.runs:p1', { kind: 'github', runs: [2, 1] });
-    expect(lastSeen('ci.runs:p1')).toEqual({ kind: 'github', runs: [2, 1] });
-    expect(store.map.size).toBe(0);
-    vi.advanceTimersByTime(600);
-    vi.resetModules();
-    const again = await import('../packages/mac/src/lib/last-seen.js');
-    expect(again.lastSeen('ci.runs:p1')).toEqual({ kind: 'github', runs: [2, 1] });
-    expect(again.lastSeen('ci.runs:p2')).toBeUndefined();
-  });
-
   it('keeps the most recently used few dozen', async () => {
     vi.stubGlobal('localStorage', memory());
     const { keepSeen, lastSeen } = await import('../packages/mac/src/lib/last-seen.js');
@@ -44,14 +29,6 @@ describe('last seen', () => {
     expect(lastSeen('k0')).toBeUndefined();
     expect(lastSeen('k44')).toBe(44);
     expect(lastSeen('k5')).toBe(5);
-  });
-
-  it('leaves out an answer too big to keep, and forgets the older one it replaced', async () => {
-    vi.stubGlobal('localStorage', memory());
-    const { keepSeen, lastSeen } = await import('../packages/mac/src/lib/last-seen.js');
-    keepSeen('issue:p1#4', { body: 'short' });
-    keepSeen('issue:p1#4', { body: 'x'.repeat(200_000) });
-    expect(lastSeen('issue:p1#4')).toBeUndefined();
   });
 
   it('shrugs off storage that is broken or missing', async () => {

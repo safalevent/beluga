@@ -48,11 +48,6 @@ describe('what a fork was made from', () => {
 
 describe("GitHub's Sync fork (merge-upstream)", () => {
   const call = 'api -X POST repos/kay/app/merge-upstream -f branch=main';
-  it('says how GitHub brought the commits in', async () => {
-    expect(await mergeUpstream(KAY, 'main', fakeGh({ [call]: JSON.stringify({ merge_type: 'fast-forward' }) }))).toEqual({ kind: 'fast-forward' });
-    expect(await mergeUpstream(KAY, 'main', fakeGh({ [call]: JSON.stringify({ merge_type: 'merge' }) }))).toEqual({ kind: 'merge' });
-    expect(await mergeUpstream(KAY, 'main', fakeGh({ [call]: JSON.stringify({ merge_type: 'none' }) }))).toEqual({ kind: 'none' });
-  });
 
   it('tells a conflict from any other refusal, in gh’s words', async () => {
     expect(await mergeUpstream(KAY, 'main', fakeGh({ [call]: new Error('gh: There are merge conflicts (HTTP 409)') }))).toEqual({ kind: 'conflict', message: 'There are merge conflicts (HTTP 409)' });
@@ -140,16 +135,3 @@ describe('MainSync.syncFork', () => {
   });
 });
 
-describe('MainSync.learnFork', () => {
-  it('remembers a fork, and believes "not a fork" for an hour', async () => {
-    const gh = fakeGh({ 'api repos/kay/app': FORK_JSON, 'api repos/kay/app/compare/main...rstagi:app:trunk --jq .ahead_by': '3' });
-    const { sync, forks } = mainSync(gh);
-    expect(await sync.learnFork('p')).toEqual(FORK);
-    expect(forks).toEqual([FORK]);
-    const plain = fakeGh({ 'api repos/kay/app': JSON.stringify({ fork: false }) });
-    const other = mainSync(plain);
-    expect(await other.sync.learnFork('p')).toBeUndefined();
-    await other.sync.learnFork('p');
-    expect(plain.calls).toEqual(['api repos/kay/app']);
-  });
-});

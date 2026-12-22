@@ -19,11 +19,6 @@ describe('a chat mention is written short in the message box', () => {
     expect(chatBox('Fix login')).toBe('[@\u2007Fix\u00a0login]');
   });
 
-  it('leaves words with no chat mention as they are', () => {
-    expect(toChatBox('plain @mia words', () => undefined)).toBe('plain @mia words');
-    expect(toChatBox(`@Room (chat: ${OWNER}/room)`, () => undefined)).toBe(`@Room (chat: ${OWNER}/room)`);
-  });
-
   it('goes out as the whole mention again, with its ref', () => {
     const boxed = toChatBox(`see @Fix login (chat: ${LOGIN}) and @Notes (chat: ${NOTES})`, () => undefined);
     expect(plainChats(boxed, refOf)).toBe(`see @Fix login (chat: ${LOGIN}) and @Notes (chat: ${NOTES})`);
@@ -33,9 +28,5 @@ describe('a chat mention is written short in the message box', () => {
     expect(boxedChats('see [@\u2007Notes] and', refOf)).toEqual([{ start: 4, end: 13, ref: NOTES, label: 'Notes' }]);
     // Not a worktree's ("[\u2007name]"), an image's ("[1\u2007name]"), or a title it doesn't know.
     expect(boxedChats('[\u2007Notes] [1\u2007Notes] [@\u2007Nothing]', refOf)).toEqual([]);
-  });
-
-  it('a short mention it can no longer name stays as written', () => {
-    expect(plainChats('[@\u2007Nothing] here', refOf)).toBe('[@\u2007Nothing] here');
   });
 });

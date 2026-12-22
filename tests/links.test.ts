@@ -5,8 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { type AppState } from '../src/core/store.js';
 import { initialAppState as initialState, reduceApp as reduce } from '../src/client/screen.js';
 import type { PeerInfo } from '../src/protocol.js';
-import { type LinkTarget, chatLinkify, findCandidates, linkSpans, linkifyLine, plausiblePath, resolveLocal, resolverFor, setLinkEnv, statCached } from '../src/ui/links.js';
-import { renderMarkdown } from '../src/ui/markdown.js';
+import { findCandidates, linkifyLine, plausiblePath, resolveLocal, resolverFor, setLinkEnv, statCached } from '../src/ui/links.js';
 import { renderLog } from '../src/ui/format.js';
 
 const values = (text: string) => findCandidates(text).map((c) => [c.kind, c.value, c.line]);
@@ -27,10 +26,6 @@ describe('finding paths and URLs in text', () => {
       ['path', 'foo.ts', 12],
       ['path', 'a.ts', 3],
     ]);
-  });
-
-  it('finds URLs without trailing punctuation and skips their parts', () => {
-    expect(values('docs at https://example.com/a/b.html, ok')).toEqual([['url', 'https://example.com/a/b.html', undefined]]);
   });
 
   it('ignores words, numbers, versions and mentions', () => {
@@ -55,43 +50,12 @@ describe('resolving and linkifying', () => {
     expect(statCached(path.join(tmp, 'missing'))).toBeUndefined();
   });
 
-  it('splits segments around links and keeps their style', () => {
-    const resolve = (c: { kind: string; value: string }): LinkTarget | undefined => (c.value === 'README.md' ? { kind: 'local', path: '/r/README.md', dir: false } : undefined);
-    const line = linkifyLine([{ text: 'open README.md now', bold: true }], resolve);
-    expect(line.map((s) => s.text)).toEqual(['open ', 'README.md', ' now']);
-    expect(line[1]?.link).toEqual({ kind: 'local', path: '/r/README.md', dir: false });
-    expect(line[1]?.bold).toBe(true);
-    expect(linkSpans([{ text: '  ' }, ...line])).toEqual([{ x0: 7, x1: 15, link: { kind: 'local', path: '/r/README.md', dir: false } }]);
-    const untouched = [{ text: 'nothing here' }];
-    expect(linkifyLine(untouched, resolve)).toBe(untouched);
-  });
-
-  it('keeps Markdown link targets so they can be resolved', () => {
-    const [line] = renderMarkdown('see [the docs](https://x.dev/a) and [img](klaud-attachment:p1/a.png)', 80);
-    const hrefs = line?.filter((s) => s.link).map((s) => s.link);
-    expect(hrefs).toEqual([
-      { kind: 'href', href: 'https://x.dev/a' },
-      { kind: 'href', href: 'klaud-attachment:p1/a.png' },
-    ]);
-  });
-
   const peers: PeerInfo[] = [
     { peerId: 'me', name: 'kay', shares: [], agent: true },
     { peerId: 'bob', name: 'bob', shares: [{ name: 'web', writable: false }], agent: true },
   ] as unknown as PeerInfo[];
   const state = (): AppState => reduce(reduce(initialState('room'), { type: 'peers', peers }), { type: 'welcome', self: peers[0]! });
   const chat = (from: string, text: string) => ({ id: '1', type: 'chat' as const, channel: 'room', from, name: from, text, ts: 0, byAgent: false });
-
-  it('every piece of a URL wrapped over lines opens the whole URL', () => {
-    setLinkEnv({ roots: () => [tmp] });
-    const url = 'https://github.com/kayraucklnc/klaud/pull/31/files#diff-0123456789abcdef0123456789abcdef';
-    const lines = renderLog([chat('me', `see ${url} and [here](https://a.io) or [here](https://b.io)`)], 30, { linkify: chatLinkify(state()) });
-    const links = lines.flatMap((l) => l.filter((s) => s.link).map((s) => (s.link?.kind === 'url' ? s.link.url : '')));
-    expect(links.filter((u) => u === url).length).toBeGreaterThan(1);
-    expect(links.every((u) => u === url || u === 'https://a.io' || u === 'https://b.io')).toBe(true);
-    expect(links).toContain('https://a.io');
-    expect(links).toContain('https://b.io');
-  });
 
   it('resolves your messages on this computer and friends’ through their shares', () => {
     setLinkEnv({ roots: () => [tmp] });

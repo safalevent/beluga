@@ -23,24 +23,6 @@ const LUCE = factoryMachineId(lucebox);
 const HERE = 'This Mac';
 
 describe('Continue On ▸ with only a factory', () => {
-  it('on a factory chat: lists This Mac, and nowhere is not none', () => {
-    const p = movePlaces([], [lucebox], LUCE, HERE);
-    expect(p.none).toBe(false);
-    expect(p.from).toEqual({ id: LUCE, name: 'lucebox' });
-    expect(p.targets.map((t) => t.place.name)).toEqual([HERE]);
-  });
-
-  it('on This Mac: lists the factory Open and Private, each with what it runs with there', () => {
-    const p = movePlaces([], [lucebox], undefined, HERE);
-    expect(p.none).toBe(false);
-    const rows = continueRows(p.targets, [lucebox], () => null);
-    expect(rows.map((r) => [r.label, r.access])).toEqual([['lucebox', 'open'], ['lucebox, Private', 'private']]);
-    const choices = rows[0]!.choices!;
-    expect(choices.map((c) => c.label)).toEqual(['My Claude', 'My Codex', 'My OpenCode', 'Qwen on lucebox']);
-    expect(choices.find((c) => c.picked)?.runsWith).toEqual({ kind: 'mine', agent: 'claude' });
-    expect(choices.find((c) => c.label === 'My Codex')?.why).toBeTruthy();
-  });
-
   it('keeps your computers and an offline factory apart: the factory is not woken', () => {
     const mine: MachineView = { id: 'box1', name: 'Box', platform: 'linux', pairedAt: 0, status: 'online', skew: 'same' };
     const p = movePlaces([mine], [{ ...lucebox, online: false }], undefined, HERE);

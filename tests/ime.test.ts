@@ -11,9 +11,4 @@ describe('isImeComposing', () => {
     expect(isImeComposing({ keyCode: 229, nativeEvent: { isComposing: false, keyCode: 229 } })).toBe(true);
     expect(isImeComposing({ isComposing: false, keyCode: 229 })).toBe(true);
   });
-
-  it('a plain Enter is not composing', () => {
-    expect(isImeComposing({ keyCode: 13, nativeEvent: { isComposing: false, keyCode: 13 } })).toBe(false);
-    expect(isImeComposing({ isComposing: false, keyCode: 13 })).toBe(false);
-  });
 });

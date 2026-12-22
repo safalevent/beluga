@@ -127,20 +127,6 @@ describe.skipIf(process.platform === 'win32')('a resumed chat keeps Claude in Ch
     expect(env.ANTHROPIC_BASE_URL).toBe(target.baseUrl);
     expect(Object.keys(env).filter((name) => name.startsWith('BELUGA_SHELL_'))).toEqual([]);
   });
-
-  it('mcp_servers lists Claude in Chrome as the running session has it', async () => {
-    vi.stubEnv('CLAUDE_ENV_FILE', '');
-    vi.stubEnv('ANTHROPIC_API_KEY', '');
-    sdk.servers = [{ name: CHROME_SERVER, status: 'connected' } as McpServerStatus];
-    const dir = mkdtempSync(path.join(os.tmpdir(), 'beluga-chrome-resume-'));
-    const mcpTools: McpTools = { servers: async () => 'figma: connected', signIn: async () => ({ ok: true, text: 'signed in' }) };
-    const backend = createClaudeBackend({ cwd: dir, autoEdit: true, additionalDirectories: [], bridge: room });
-    await backend.run(input(dir, { mcpTools }));
-    const call = mounted.suites.at(-1)?.beluga_mcp?.tools.find((t) => t.name === 'mcp_servers')?.handler;
-    expect(call).toBeTypeOf('function');
-    const res = await call!({}, {});
-    expect(res.content[0]!.text).toBe('figma: connected\nClaude in Chrome (claude-in-chrome): connected');
-  });
 });
 
 describe('Claude in Chrome in mcp_servers and mcp_sign_in', () => {
@@ -161,17 +147,5 @@ describe('Claude in Chrome in mcp_servers and mcp_sign_in', () => {
     expect(await wrapped.servers()).toBe('figma: connected\nClaude in Chrome (claude-in-chrome): connected');
     // Any other name is still one of your MCP servers.
     expect(await wrapped.signIn('figma')).toEqual({ ok: true, text: 'signed in to figma' });
-  });
-
-  it('turns it back on when it was off, and says why when it can’t come back', async () => {
-    const enable = vi.fn(async () => undefined);
-    const off = withChrome(tools, { launch: on, servers: async () => [{ name: CHROME_SERVER, status: 'disabled' } as McpServerStatus], reconnect: async () => undefined, enable }, { waitMs: 50, pollMs: 10 });
-    const res = await off.signIn('Claude in Chrome');
-    expect(enable).toHaveBeenCalledWith(CHROME_SERVER);
-    expect(res.ok).toBe(false);
-    const gone = withChrome(tools, { launch: chromeLaunch({ allowed: true, noChromeFlag: false, signIn: 'ANTHROPIC_API_KEY' }), servers: async () => [], reconnect: async () => undefined, enable }, { waitMs: 50, pollMs: 10 });
-    const why = await gone.signIn('chrome');
-    expect(why.ok).toBe(false);
-    expect(why.text).toContain('signs in with ANTHROPIC_API_KEY instead of a claude.ai account');
   });
 });

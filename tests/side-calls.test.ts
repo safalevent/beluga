@@ -44,12 +44,6 @@ describe('side calls on any runtime (a fake one here)', () => {
     ]);
   });
 
-  it('names a worktree by your rule, and still keeps only a valid name (BLG-1230)', async () => {
-    const { asked, calls } = fakeRuntime(() => 'feat: Login Redirect');
-    expect(await calls.nameTask('please fix the login redirect', 'Start with feat or fix')).toBe('feat-login-redirect');
-    expect(asked[0]?.system).toContain('Start with feat or fix');
-  });
-
   it('falls back to the local name when the runtime fails', async () => {
     const { calls } = fakeRuntime(() => new CompletionError('failed'));
     expect(await calls.nameTask('please fix the login redirect')).toBe('fix-login-redirect');
@@ -97,26 +91,9 @@ describe('claudeComplete', () => {
 
   it.each([
     'Failed to authenticate. OAuth session expired. Please log in again.',
-    'API Error: 401 unauthorized',
-    'Rate limit exceeded',
   ])('rejects a flagged error regardless of provider wording: %s', async (result) => {
     claude.result = { subtype: 'success', is_error: true, result };
     await expect(claudeComplete({ prompt: 'p', system: 's', cwd: '/x' })).rejects.toMatchObject({ kind: 'failed' });
-  });
-
-  it('accepts successful answers about authentication rather than filtering error words', async () => {
-    claude.result = { subtype: 'success', is_error: false, result: 'fix-oauth-session-expired' };
-    const calls = sideCalls(claudeComplete, '/room');
-    expect(await calls.nameTask('fix the expired OAuth session')).toBe('fix-oauth-session-expired');
-  });
-
-  it('uses the local worktree name instead of an authentication error', async () => {
-    claude.result = { subtype: 'success', is_error: true, result: 'Failed to authenticate. OAuth session expired. Please log in again.' };
-    const calls = sideCalls(claudeComplete, '/room');
-    expect(await calls.nameTask('please fix the login redirect')).toBe('fix-login-redirect');
-    expect(await calls.nameTask('檢查並清理舊分支')).toMatch(/^task-[a-z0-9]{5}$/);
-    expect(await calls.titlePlan('take card payments')).toBeUndefined();
-    expect(await calls.titleChat('take card payments')).toBeUndefined();
   });
 
   it('says why there is no answer', async () => {

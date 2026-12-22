@@ -685,6 +685,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `factory.members.remove` | Remove a member (admins). Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
 | `factory.rename` | Rename a factory (admins). Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
 | `factory.setIcon` | A factory's icon (admins). Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
+| `factory.repair` | ✓ Settings › Your Computers › a factory that's offline › Repair Over SSH… (admins): one ssh command in a terminal in the sheet puts back the version an interrupted update left aside and starts Beluga there |
 | `factory.update` | Update Beluga on the factory (admins). Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
 | `factory.access.set` | An item's access: Open, Claimed or Private, and whom its owner lets in. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
 | `factory.knock` | Knock on a claimed or private item. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
@@ -694,9 +695,9 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `factory.signIn.start` | Your own sign-in on the factory: start it. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
 | `factory.signIn.paste` | Your own sign-in on the factory: paste its code. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
 | `factory.signIn.remove` | Your own sign-in on the factory: remove it. ✓ Sign Out… on a signed-in row (with a confirm) in Settings › Your Computers › the factory › My Sign-Ins There, and in the model selector's My Sign-Ins sheet (packages/mac/src/factory/join/JoinFactory.tsx SignInRows). Mac only, as signing in there is (src/companion/coverage.ts) |
-| `factory.github.signIn` | Your own GitHub sign-in on the factory: gh's device sign-in, its link and code to your app. No screen yet (BLG-1568) |
-| `factory.github.signOut` | Your own GitHub sign-in on the factory: remove it. No screen yet (BLG-1568) |
-| `factory.git.identity` | Your git name and email on the factory, on every commit of your work there. No screen yet (BLG-1568) |
+| `factory.github.signIn` | Your own GitHub sign-in on the factory: gh's device sign-in, its link and code to your app. Settings › Your Computers › the factory › Accounts, and above a chat whose push needed it (BLG-1746) |
+| `factory.github.signOut` | Your own GitHub sign-in on the factory: remove it, in its Accounts (BLG-1746) |
+| `factory.git.identity` | Your git name and email on the factory, on every commit of your work there: asked once, and in its Accounts (BLG-1746) |
 | `factory.runners.add` | A factory runner (admins): its subscription, a key or a local model. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
 | `factory.runners.remove` | Remove a factory runner (admins): the x on a local model or GitHub; Sign Out… (with a confirm) on the factory's own Claude or Codex, which runs its provider's logout there, in Settings › Your Computers › the factory and its Own Sign-Ins and Models sheet (packages/mac/src/factory/page/own-sign-out.tsx). Mac only |
 | `factory.queue.list` | The factory's queue. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |

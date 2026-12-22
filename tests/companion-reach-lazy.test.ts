@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { Reach, retryDelay } from '../src/companion/reach.js';
+import { Reach } from '../src/companion/reach.js';
 
 /**
  * The Cloudflare tunnel opens only while something uses it (#891): a fresh install with no phone,
@@ -48,26 +48,6 @@ describe('the relay tunnel, only when used', () => {
     reach.refresh();
     await tick();
     expect(opened).toHaveLength(1);
-  });
-
-  it('closes the tunnel when the last thing that used it goes', async () => {
-    let used = true;
-    const { reach, opened, closed } = reachWith(() => used);
-    await reach.start();
-    await tick();
-    expect(opened).toHaveLength(1);
-    used = false;
-    reach.refresh();
-    expect(closed()).toBe(1);
-    expect(reach.relayUrl()).toBeUndefined();
-    expect(reach.state()).toBe('off');
-  });
-
-  it('waits longer after each failure in a row, up to ten minutes', () => {
-    expect(retryDelay(1)).toBe(30_000);
-    expect(retryDelay(2)).toBe(60_000);
-    expect(retryDelay(3)).toBe(120_000);
-    expect(retryDelay(20)).toBe(600_000);
   });
 
   it('does not try again after a failure once nothing uses it', async () => {

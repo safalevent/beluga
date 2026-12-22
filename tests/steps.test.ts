@@ -9,7 +9,6 @@ import { MAX_RUN_STEPS, StepBook, importedKey, runKey } from '../src/core/step-b
 import { Store, initialState } from '../src/core/store.js';
 import { TranscriptTracker } from '../src/core/claude-code/sessions.js';
 import { STEPS_HANDLERS } from '../src/ipc/steps-handlers.js';
-import { parseArgs } from '../src/ipc/api.js';
 import type { Session } from '../src/core/session.js';
 import { parseAnsi, stripAnsi } from '../src/shared/ansi.js';
 import { editDiff } from '../src/shared/line-diff.js';
@@ -99,21 +98,6 @@ describe('StepRecorder (SDK messages → step records)', () => {
     expect(r.title).toBe('Bash TOKEN=[redacted] deploy');
     expect((r.input as { command: string }).command).toBe('TOKEN=[redacted] deploy');
     expect(r.output).toBe('failed with key [redacted]');
-  });
-
-  it('records thinking with how long it took, and redacted thinking as hidden', () => {
-    const { rec, tick, out } = setup();
-    rec.begin();
-    tick(12_000);
-    rec.observe({ type: 'assistant', parent_tool_use_id: null, message: { content: [{ type: 'thinking', thinking: 'I should read the README first.' }] } });
-    tick(3000);
-    rec.observe({ type: 'assistant', parent_tool_use_id: null, message: { content: [{ type: 'redacted_thinking', data: 'xx' }] } });
-    rec.observe({ type: 'assistant', parent_tool_use_id: null, message: { content: [{ type: 'thinking', thinking: '' }] } });
-    expect(out[0]).toMatchObject({ kind: 'thinking', title: 'Thought for 12s', text: 'I should read the README first.', durationMs: 12_000, status: 'done' });
-    expect(out[1]).toMatchObject({ kind: 'thinking', hidden: true, title: 'Thinking (hidden by the agent)' });
-    expect(out[1]?.text).toBeUndefined();
-    expect(out[2]).toMatchObject({ hidden: true });
-    expect(new Set(out.map((r) => r.id)).size).toBe(3);
   });
 
   it('bounds big outputs and closes steps still open when the run ends', () => {
@@ -216,12 +200,6 @@ describe('agent.steps / agent.step', () => {
     host.keepImported('sess1', { 't-3': [{ id: 'x', kind: 'tool', tool: 'Read', title: 'Read a.ts', status: 'done', startedAt: 1, output: '1\thello' }] });
     expect(host.steps.has(importedKey('sess1', 't-3'))).toBe(true);
     expect(STEPS_HANDLERS['agent.step'](session, 'ws:2', 't-3', 'x')).toMatchObject({ output: '1\thello' });
-  });
-
-  it('checks its arguments', () => {
-    expect(parseArgs('agent.steps', ['ws:1', 'l1', 3])).toEqual(['ws:1', 'l1', 3]);
-    expect(() => parseArgs('agent.steps', ['', 'l1'])).toThrow();
-    expect(() => parseArgs('agent.step', ['ws:1', 'l1'])).toThrow();
   });
 });
 

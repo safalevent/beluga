@@ -29,6 +29,8 @@ export interface FactoryLinkOptions {
   readonly onView: (view: FactoryView | undefined, state: FactoryLinkState) => void;
   /** What the member's agents there ask of this computer (BLG-1701); it decides. Unset: it takes no requests. */
   readonly asks?: AskPort;
+  /** This computer's name, as its member's agents there may say it. */
+  readonly computer?: () => string;
   readonly callTimeoutMs?: number;
   /** Waits before linking again after a drop, in turn (the last repeats). */
   readonly backoffMs?: readonly number[];
@@ -267,7 +269,7 @@ export class FactoryLink {
         }
         this.dropped(FINAL_CODES.has(code));
       });
-      this.out(socket, { t: 'hello', token: LINK_TOKEN, ipc: IPC_VERSION, kind: 'cli', version: this.opts.version, caps: [], feed: 'factory', ...(this.opts.asks ? { asks: 1 as const } : {}) });
+      this.out(socket, { t: 'hello', token: LINK_TOKEN, ipc: IPC_VERSION, kind: 'cli', version: this.opts.version, caps: [], feed: 'factory', ...(this.opts.asks ? { asks: 1 as const } : {}), ...(this.opts.computer ? { computer: this.opts.computer().slice(0, 80) } : {}) });
     });
   }
 

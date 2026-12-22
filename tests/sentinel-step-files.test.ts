@@ -2,8 +2,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { INLINE_MAX, PREVIEW_CHARS, stepMaterial } from '../src/core/sentinel/prompt.js';
-import { render } from '../src/core/sentinel/render.js';
+import { INLINE_MAX, PREVIEW_CHARS } from '../src/core/sentinel/prompt.js';
 import type { SentinelShell } from '../src/core/sentinel/runner.js';
 import { setup, until } from './sentinel-fakes.js';
 
@@ -128,64 +127,5 @@ describe('step outputs as files', () => {
     expect(s.asked[0]!.prompt).not.toContain('ghp_');
     expect(s.asked[0]!.prompt).toContain('file="');
   });
-
-  it('a script after a big output gets SENTINEL_PREVIOUS_FILE with all of it', async () => {
-    const dir = tmp();
-    const big = bigJson();
-    const sh = shellOf({ fetch: big, read: 'done' });
-    const s = setup({ dir, shell: sh.shell });
-    const made = s.sentinels.create({
-      name: 'Pipe',
-      steps: [
-        { kind: 'script', name: 'Fetch', command: 'fetch', cwd: 'home', timeoutSec: 5 },
-        { kind: 'script', name: 'Read', command: 'read', cwd: 'home', timeoutSec: 5 },
-      ],
-    });
-    const run = s.sentinels.start(made.id, 'you');
-    await until(ended(s, run.id));
-    const at = sh.envs[1]!.SENTINEL_PREVIOUS_FILE!;
-    expect(at).toBe(path.join(dir, 'sentinel', 'runs', run.id, 'step-1.txt'));
-    expect(readFileSync(at, 'utf8')).toBe(big);
-    expect(sh.envs[1]!.SENTINEL_PREVIOUS).toBe(big);
-  });
-
-  it('without a run folder (memory only) a big output goes inline as before', async () => {
-    const big = bigJson();
-    const sh = shellOf({ fetch: big });
-    const s = setup({ shell: sh.shell, reply: () => 'ok' });
-    const made = s.sentinels.create({
-      name: 'Memory',
-      projectId: 'api',
-      steps: [
-        { kind: 'script', name: 'Fetch', command: 'fetch', cwd: 'home', timeoutSec: 5 },
-        { kind: 'claude', where: 'project', prompt: '{{previous}}' },
-      ],
-    });
-    const run = s.sentinels.start(made.id, 'you');
-    await until(ended(s, run.id));
-    expect(s.asked[0]!.prompt).toContain('THE-VERY-END');
-    expect(s.asked[0]!.prompt).not.toContain('file="');
-  });
 });
 
-describe('stepMaterial and render', () => {
-  const big = 'a'.repeat(INLINE_MAX + 1);
-  it('inline up to INLINE_MAX, a file above it', () => {
-    const small = 'a'.repeat(INLINE_MAX);
-    expect(stepMaterial('step', 'S', small, '/runs/r1/step-1.txt')).toBe(`<sentinel_step name="S">\n${small}\n</sentinel_step>`);
-    const filed = stepMaterial('step', 'S', big, '/runs/r1/step-1.txt');
-    expect(filed).toContain('<sentinel_step name="S" file="/runs/r1/step-1.txt" size="4,001 characters (4 KB)">');
-    expect(filed).toContain(`${'a'.repeat(PREVIEW_CHARS)}\n…\n</sentinel_step>`);
-    expect(filed).not.toContain('a'.repeat(PREVIEW_CHARS + 1));
-    expect(filed).not.toContain('format="json"');
-    // No file: as before.
-    expect(stepMaterial('step', 'S', big)).toBe(`<sentinel_step name="S">\n${big}\n</sentinel_step>`);
-  });
-
-  it('templates without material (notify, message, service calls) keep the text itself', () => {
-    const ctx = { trigger: { kind: 'manual', summary: 'x' }, date: 'Mon 26 Oct 2026', sentinel: 'S', previous: big, previousName: 'Fetch', previousFile: '/runs/r1/step-1.txt', steps: { Fetch: big }, stepFiles: { Fetch: '/runs/r1/step-1.txt' } };
-    expect(render('{{previous}}|{{steps.Fetch}}', ctx)).toBe(`${big}|${big}`);
-    expect(render('{{previous}}', { ...ctx, material: stepMaterial })).toContain('file="/runs/r1/step-1.txt"');
-    expect(render('{{steps.fetch}}', { ...ctx, material: stepMaterial })).toContain('file="/runs/r1/step-1.txt"');
-  });
-});

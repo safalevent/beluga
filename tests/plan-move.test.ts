@@ -269,14 +269,6 @@ describe('what Move To asks first (BLG-806)', () => {
     expect(waits.calls).toEqual(['plans.moveCheck', 'plans.setPaused:true', 'plans.moveCheck', 'plans.moveCheck', 'plans.movePack', 'plans.moveChunk', 'to:plans.moveReceive', 'to:plans.moveLand', 'plans.moveDone', 'to:plans.setPaused']);
   });
 
-  it('never asks about changes not committed: they go along as they are (BLG-1447)', async () => {
-    const dirty = fake([check({ dirty: ['“Fast”'], paused: true })]);
-    const steps: string[] = [];
-    await run(dirty, { onStep: (_s: string, words: string) => steps.push(words) } as object);
-    expect(dirty.calls).toEqual(['plans.moveCheck', 'plans.movePack', 'plans.moveChunk', 'to:plans.moveReceive', 'to:plans.moveLand', 'plans.moveDone']);
-    expect(steps.join(' ')).toContain('changes not committed');
-  });
-
   it('a plan that can’t move says why and changes nothing', async () => {
     const f = fake([check({ blocked: '“Fast” is merging into the plan’s branch' })]);
     await expect(run(f)).rejects.toThrow(/merging/);

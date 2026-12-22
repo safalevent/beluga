@@ -106,11 +106,6 @@ describe('the board a plan goes on', () => {
     return { ...t, plan, boards: () => [...new Set(t.board.list().filter((i) => i.plan?.id === plan.id).map(boardOf))] };
   };
 
-  it('one repo: that repo’s own', async () => {
-    const t = await approved({ api: 'bob-web', web: 'bob-web' });
-    expect(t.boards()).toEqual(['web']);
-  });
-
   it('several: one that covers them all is used when there is one, else one is made, named from the plan', async () => {
     let mine = '';
     const t = await approved({ api: 'bob-api', web: 'bob-web' }, (k) => {

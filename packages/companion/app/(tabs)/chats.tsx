@@ -55,7 +55,7 @@ export default function Chats() {
   // Every chat with what you just did to it applied, so a swipe moves its row at once.
   const all = useMemo(() => projects.flatMap((p) => p.conversations).map((c) => ({ ...c, category: movedCategory(c, moves) })), [projects, moves]);
   const q = query.trim().toLowerCase();
-  // A chat's worktree (1.76) shows under its project, as on the Mac; elsewhere its chat's row stands for it.
+  // A chat also shows under each project it works in (1.76); in the whole list it has its one row.
   const inProject = (c: ConvSummary) => (!project ? !c.worktreeOf : c.projectId === project || projectOf(c) === project);
   const of = (k: CategoryKey) => all.filter((c) => (c.category ?? 'active') === k && inProject(c));
   const counts = { active: of('active').length, working: of('working').length, snoozed: of('snoozed').length, settled: of('settled').length };
@@ -297,7 +297,7 @@ function SearchField({ value, onChange }: { readonly value: string; readonly onC
 function ChatRow({ c, showProject = false, mac = false, onLongPress }: { readonly c: ConvSummary; readonly showProject?: boolean; readonly mac?: boolean; readonly onLongPress?: (() => void) | undefined }) {
   const st = statusIcon(c.needsYou ? 'waiting' : c.status);
   const working = c.status === 'working';
-  const sub = [...triageWords(c), c.notOnPr ? notOnPrWords(c.notOnPr) : undefined, c.worktreeOf ? `Worktree of “${c.worktreeOf}”` : undefined, c.worksIn?.length ? `In ${c.worksIn.join(', ')}` : showProject ? c.project : undefined, c.needsYou ? 'Needs you' : undefined, c.fresh ? `${c.fresh} new ${c.fresh === 1 ? 'output' : 'outputs'}` : undefined].filter(Boolean).join(' · ');
+  const sub = [...triageWords(c), c.notOnPr ? notOnPrWords(c.notOnPr) : undefined, c.worksIn?.length ? `In ${c.worksIn.join(', ')}` : showProject ? c.project : undefined, c.needsYou ? 'Needs you' : undefined, c.fresh ? `${c.fresh} new ${c.fresh === 1 ? 'output' : 'outputs'}` : undefined].filter(Boolean).join(' · ');
   const line = sub || c.last || (mac ? 'Nothing asked yet' : '');
   const signal = c.notOnPr ? <NotOnPrChip gap={c.notOnPr} /> : c.agents ? <AgentDots count={c.agents} /> : c.unread ? <View accessibilityLabel={`${c.unread} unread`} style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: color.info }} /> : null;
   const swiped = useSwiped();

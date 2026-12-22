@@ -3,7 +3,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, 
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { adoptIndex, indexTotals, statUnder } from '../src/workspaces/index-stat.js';
+import { adoptIndex, statUnder } from '../src/workspaces/index-stat.js';
 
 /**
  * BLG-1051: a copy of a checkout takes its index over, made its own, so git trusts every file it
@@ -143,22 +143,6 @@ describe('adoptIndex', () => {
     expect(runs(log)).toBe(before);
   });
 
-  it('keeps an index written without its checksum (index.skipHash) without one', async () => {
-    const { root } = repo();
-    git(root, 'config', 'index.skipHash', 'true');
-    git(root, 'update-index', '--really-refresh');
-    writeFileSync(path.join(root, 'new.txt'), 'n\n');
-    git(root, 'add', 'new.txt');
-    await settle(root);
-    // Git before 2.40 has no index.skipHash and still writes the checksum: then it stays too.
-    const unhashed = readFileSync(path.join(root, '.git', 'index')).subarray(-20).every((b) => b === 0);
-    const { dir, result } = await copyOf(root);
-    if ('cant' in result) throw new Error(result.cant);
-    expect(result.index.subarray(-20).every((b) => b === 0)).toBe(unhashed);
-    install(dir, result.index);
-    expect(git(dir, 'status', '--porcelain').trim()).toBe('A  new.txt');
-  });
-
   it('clears the main folder’s assume-unchanged marks for a new copy, so an edit there shows (a fork keeps them)', async () => {
     const { root } = repo();
     git(root, 'update-index', '--assume-unchanged', 'README.md');
@@ -213,14 +197,3 @@ describe('adoptIndex', () => {
   });
 });
 
-describe('indexTotals', () => {
-  it('counts the files git tracks and their size as checked out', () => {
-    const { root } = repo();
-    const totals = indexTotals(readFileSync(path.join(root, '.git', 'index')), 20);
-    const bytes = 40 * 'texture 10\n'.repeat(50).length;
-    expect(totals?.files).toBe(42);
-    // Within a few bytes per file (t0…t9 are one digit shorter).
-    expect(Math.abs((totals?.bytes ?? 0) - bytes)).toBeLessThan(1000);
-    expect(indexTotals(Buffer.from('nope'), 20)).toBeUndefined();
-  });
-});

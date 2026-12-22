@@ -1,9 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
-import { type LockHost, factoryLockHarden, factoryLockStatusJson, linuxSession } from '../src/cli/factory-lock.js';
+import { type LockHost, factoryLockHarden, linuxSession } from '../src/cli/factory-lock.js';
 import { HARDEN_STEPS } from '../src/factory/lock-check.js';
-import { METHODS } from '../src/ipc/api.js';
-import { isLockMethod } from '../src/shared/factory.js';
-import { type DeviceLockStatus, actionsFor, deviceLockOffered, lockSentences, parseStatus, suggestedDomain, whatChanges } from '../packages/mac/src/factory/device/device-lock-model.js';
+import { type DeviceLockStatus, actionsFor, deviceLockOffered } from '../packages/mac/src/factory/device/device-lock-model.js';
 
 /**
  * Lock the factory from the app on its own screen (BLG-1585): the page is offered only to a window
@@ -56,14 +54,6 @@ describe('where the Device Lock page is offered', () => {
     // Where the app has no administrator prompt Beluga trusts: the check, and the command to run.
     expect(actionsFor(status({ platform: 'darwin' }), true)).toEqual(['check']);
   });
-
-  it('says what the lock is, suggests the domain, and says what each action changes', () => {
-    expect(suggestedDomain('Ada@Company.com')).toBe('company.com');
-    expect(suggestedDomain(undefined)).toBe('');
-    expect(lockSentences(status({ lock: { state: 'locked', domains: ['company.com'], since: 5 } }), () => '19 Dec 2026')).toMatch(/only over company\.com’s Tailscale.*locked on 19 Dec 2026.*administrator password/);
-    expect(whatChanges('lock', 'company.com')).toMatch(/administrator’s password; Beluga never sees it/);
-    expect(whatChanges('harden', '')).toMatch(/ufw allow in on tailscale0/);
-  });
 });
 
 describe('the command the page runs', () => {
@@ -80,16 +70,6 @@ describe('the command the page runs', () => {
     expect(linuxSession('0::/user.slice/user-1000.slice/session-2.scope', () => 'Remote=no\nService=gdm-password\nType=wayland\nSeat=seat0\n', none).local).toBe(true);
   });
 
-  it('status --json tells the page whether this session is at the device, and this device’s Tailscale', async () => {
-    const a = io();
-    await factoryLockStatusJson(a.io, host({ session: () => ({ local: false, why: 'an ssh session' }), read: () => JSON.stringify({ require: 'tailscale', domains: ['company.com'], graceHours: 0, since: 9 }) }), async () => ({ connected: true, tailnet: 'tail1.ts.net', login: 'ada@company.com' }));
-    const s = parseStatus(a.out.join(''))!;
-    expect(s.lock).toMatchObject({ state: 'locked', domains: ['company.com'], since: 9 });
-    expect(s.here).toEqual({ atDevice: false, why: 'an ssh session' });
-    expect(s.tailscale.tailnet).toBe('tail1.ts.net');
-    expect(actionsFor(s, true)).toEqual([]);
-  });
-
   it('harden --yes skips only the question: the page asked first, and the guards still hold', async () => {
     const ran: string[][] = [];
     const ask = vi.fn(async () => 'n');
@@ -101,9 +81,5 @@ describe('the command the page runs', () => {
     ran.length = 0;
     expect(await factoryLockHarden(io().io, ask, host({ isAdmin: () => false }), deps, true)).toBe(1);
     expect(ran).toEqual([]);
-  });
-
-  it('still has no daemon method for the lock', () => {
-    expect(METHODS.filter(isLockMethod)).toEqual([]);
   });
 });

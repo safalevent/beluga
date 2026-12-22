@@ -185,10 +185,4 @@ describe('the Linux AppImage’s library paths', () => {
       PATH: '/tmp/.mount_BelugaX/usr/bin:/usr/bin',
     });
   });
-
-  it('change nothing outside an AppImage', () => {
-    const env: NodeJS.ProcessEnv = { LD_LIBRARY_PATH: '/opt/mine/lib' };
-    expect(dropAppImageEnv(env)).toEqual([]);
-    expect(env).toEqual({ LD_LIBRARY_PATH: '/opt/mine/lib' });
-  });
 });

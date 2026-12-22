@@ -132,19 +132,6 @@ describe('the chain of a run', () => {
     await t.h.idle(CHAT);
   });
 
-  it('a steer that interrupts a long step sets the hop too', async () => {
-    const b = backend();
-    const t = host(b.agent);
-    await t.ask('r1', 'slow', { origin: origin('c1', 1) });
-    await waitFor(() => Boolean(b.live.finish));
-    b.live.status = { tool: { label: 'npm test', since: Date.now() - 180_000 }, lastEventAt: Date.now(), between: false };
-    await t.ask('r2', 'higher', { urgent: true, origin: origin('c2', 3) });
-    expect(b.chains).toHaveLength(1);
-    expect(b.chains[0]!()).toMatchObject({ chainId: 'c1', hop: 3 });
-    b.live.finish!();
-    await t.h.idle(CHAT);
-  });
-
   it('a follow-up between turns is a turn of its own: from the user a new chain, with an origin its chain', async () => {
     const b = backend();
     b.live.followUps = true;

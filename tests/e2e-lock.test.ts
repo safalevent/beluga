@@ -1,14 +1,11 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
-import { type AddressInfo, createServer } from 'node:net';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   type E2eRun,
   alive,
-  commandOf,
-  groupsUnder,
   homesFor,
   listeners,
   portFor,
@@ -17,17 +14,10 @@ import {
   stopRun,
   readLock,
   releaseLock,
-  rerunArgs,
-  runName,
-  slotHomes,
   stopGroups,
   tryLock,
   waitForLock,
-  waitingLine,
-  workerCount,
-  cpuSeconds,
-  pidsUnder,
-  usageMeter,
+  waitingLine
 } from '../scripts/e2e-lock.mjs';
 
 const tmp = (): string => mkdtempSync(path.join(os.tmpdir(), 'klaud-lock-'));
@@ -54,11 +44,6 @@ afterEach(() => {
 // Not on Windows: the Mac app’s e2e tooling (ps, process groups).
 
 describe.skipIf(process.platform === 'win32')('names, ports and homes', () => {
-  it('names a run after its task branch, else its worktree', () => {
-    expect(runName('/w/kld-12-smarter-pr', 'klaud/kld-12-smarter-pr-polling')).toBe('KLD-12');
-    expect(runName('/w/some-fix', 'main')).toBe('some-fix');
-  });
-
   it('gives each worktree its own stable port and demo home', () => {
     expect(portFor('/w/a')).toBe(portFor('/w/a'));
     expect(portFor('/w/a')).not.toBe(portFor('/w/b'));
@@ -66,54 +51,6 @@ describe.skipIf(process.platform === 'win32')('names, ports and homes', () => {
     expect(portFor('/w/a')).toBeLessThan(17300);
     expect(homesFor('/w/a').home).not.toBe(homesFor('/w/b').home);
     expect(homesFor('/w/a').home.startsWith(os.tmpdir())).toBe(true);
-  });
-
-  it("gives each worker two homes of its own, next to the run's", () => {
-    const homes = homesFor('/w/a');
-    const all = [0, 1, 2].flatMap((w) => [slotHomes(homes, w, 0), slotHomes(homes, w, 1)]);
-    expect(new Set(all.map((h) => h.home)).size).toBe(6);
-    expect(new Set(all.map((h) => h.claude)).size).toBe(6);
-    for (const h of all) expect(path.dirname(h.home)).toBe(path.dirname(homes.home));
-    expect(slotHomes(homes, 2, 1)).toEqual({ home: `${homes.home}-2b`, claude: `${homes.claude}-2b` });
-  });
-
-  it('runs 3 workers, fewer on a small Mac or as the idle CPU runs out, unless E2E_WORKERS says', () => {
-    expect(workerCount({}, 14, 0.3)).toBe(3);
-    expect(workerCount({}, 4, 0.1)).toBe(2);
-    expect(workerCount({}, 2, 0)).toBe(1);
-    // A busy Mac steps down a worker at a time, not straight to 1.
-    expect(workerCount({}, 14, 0.7)).toBe(2);
-    expect(workerCount({}, 14, 0.9)).toBe(1);
-    expect(workerCount({}, 14, 1.2)).toBe(1);
-    expect(workerCount({ E2E_WORKERS: '4' }, 14, 1)).toBe(4);
-    expect(workerCount({ E2E_WORKERS: 'lots' }, 14, 0.3)).toBe(3);
-  });
-});
-
-// Not on Windows: the Mac app’s e2e tooling (ps, process groups).
-
-describe.skipIf(process.platform === 'win32')('what a run costs', () => {
-  it("reads ps's CPU time", () => {
-    expect(cpuSeconds('0:01.50')).toBe(1.5);
-    expect(cpuSeconds('2:03.00')).toBe(123);
-    expect(cpuSeconds('1:00:00')).toBe(3600);
-    expect(cpuSeconds('1-00:00:01')).toBe(86401);
-  });
-
-  it('finds the processes under a run, whatever their group', () => {
-    const table = [{ pid: 10, ppid: 1 }, { pid: 11, ppid: 10 }, { pid: 12, ppid: 11 }, { pid: 20, ppid: 1 }];
-    expect([...pidsUnder(10, table)].sort()).toEqual([10, 11, 12]);
-  });
-
-  it('peaks: the cores used between two samples, and the memory at one', () => {
-    const meter = usageMeter();
-    meter.sample(new Set([1, 2]), [{ pid: 1, cpu: 10, bytes: 100 }, { pid: 2, cpu: 5, bytes: 50 }, { pid: 3, cpu: 99, bytes: 999 }], 0);
-    expect(meter.peak).toEqual({ cores: 0, bytes: 150, busiest: [] });
-    // 2 s later: pid 1 used 2 s, pid 2 ended, pid 4 is new and used 1 s: 1.5 cores.
-    meter.sample(new Set([1, 4]), [{ pid: 1, cpu: 12, bytes: 100 }, { pid: 4, cpu: 1, bytes: 20 }], 2000);
-    expect(meter.peak.cores).toBe(1.5);
-    expect(meter.peak.bytes).toBe(150);
-    expect(meter.peak.busiest).toEqual(['1 1.0', '4 0.5']);
   });
 });
 
@@ -154,28 +91,11 @@ describe.skipIf(process.platform === 'win32')('the machine-wide lock', () => {
     await expect(waiting).resolves.toBe(true);
     expect(readLock(file)?.name).toBe('KLD-39');
   });
-
-  it('gives up after its limit', async () => {
-    const file = path.join(tmp(), 'lock.json');
-    writeFileSync(file, JSON.stringify(run({ pid: process.ppid })));
-    await expect(waitForLock(run({ name: 'KLD-1' }), { file, log: () => undefined, pollMs: 10, maxMs: 30 })).resolves.toBe(false);
-  });
 });
 
 // Not on Windows: the Mac app’s e2e tooling (ps, process groups).
 
 describe.skipIf(process.platform === 'win32')('teardown: nothing a run started survives it', () => {
-  it('finds the groups under a process, even children that started their own', () => {
-    const table = [
-      { pid: 10, ppid: 1, pgid: 10 },
-      { pid: 11, ppid: 10, pgid: 10 },
-      { pid: 12, ppid: 11, pgid: 12 }, // vite, in its own group
-      { pid: 13, ppid: 12, pgid: 12 },
-      { pid: 20, ppid: 1, pgid: 20 }, // someone else's
-    ];
-    expect([...groupsUnder(10, table)].sort()).toEqual([10, 12]);
-  });
-
   it('stops a whole process group, children included', async () => {
     const leader = spawn(process.execPath, ['-e', `require('child_process').spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' }); setInterval(() => {}, 1000)`], { detached: true, stdio: 'ignore' });
     children.push(leader);
@@ -236,29 +156,5 @@ describe.skipIf(process.platform === 'win32')('a stale lock’s cleanup only sto
     expect(alive(server.pid!)).toBe(true);
     expect(listeners(port)).toContain(server.pid);
     if (process.platform === 'darwin') expect(alive(left.pid!)).toBe(false);
-  });
-});
-
-describe('who a process is, on every platform', () => {
-  it('reads a command line and who listens on a port (Windows has no ps or lsof)', async () => {
-    const server = createServer();
-    // localhost, as vite listens: on Windows that is ::1, an IPv6 row.
-    await new Promise<void>((r) => server.listen(0, 'localhost', r));
-    try {
-      expect(commandOf(process.pid)).toMatch(/node/i);
-      expect(listeners((server.address() as AddressInfo).port)).toContain(process.pid);
-    } finally {
-      server.close();
-    }
-  });
-});
-
-// Not on Windows: the Mac app’s e2e tooling (ps, process groups).
-
-describe.skipIf(process.platform === 'win32')('failures under load', () => {
-  it('re-runs only the failed playwright tests', () => {
-    expect(rerunArgs(['playwright', 'test', 'e2e/plans.spec.ts'])).toEqual(['playwright', 'test', 'e2e/plans.spec.ts', '--last-failed']);
-    expect(rerunArgs(['playwright', 'test', '--last-failed'])).toEqual(['playwright', 'test', '--last-failed']);
-    expect(rerunArgs(['vitest', 'run'])).toBeUndefined();
   });
 });

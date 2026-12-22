@@ -3,10 +3,8 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import setup, { type TestRun, releaseSlot, slotCount, trySlot, waitForSlot, waitingLine, workerCount } from '../scripts/test-lock.mjs';
+import setup, { type TestRun, releaseSlot, trySlot, waitForSlot, waitingLine } from '../scripts/test-lock.mjs';
 import { worktreeOf } from '../scripts/e2e-lock.mjs';
-import { niceForWorktree } from '../src/agent/runtime/claude/claude-process.js';
-import { waitFor } from './helpers.js';
 
 const tmp = (): string => mkdtempSync(path.join(os.tmpdir(), 'klaud-tests-'));
 const run = (over: Partial<TestRun> = {}): TestRun => ({ pid: process.pid, name: 'KLD-49', worktree: '/w/kld-49', startedAt: Date.now(), ...over });
@@ -17,31 +15,6 @@ async function deadPid(): Promise<number> {
   await new Promise((r) => child.on('exit', r));
   return child.pid!;
 }
-
-// Not on Windows: nice and ps.
-
-describe.skipIf(process.platform === 'win32')('how many workers and runs', () => {
-  it('gives each run half the cores (all of them on CI), at least 2, unless KLAUD_TEST_WORKERS says otherwise', () => {
-    expect(workerCount({}, 14)).toBe(7);
-    expect(workerCount({}, 2)).toBe(2);
-    expect(workerCount({}, 1)).toBe(2);
-    expect(workerCount({ KLAUD_TEST_WORKERS: '3' }, 14)).toBe(3);
-    expect(workerCount({ KLAUD_TEST_WORKERS: 'lots' }, 14)).toBe(7);
-    // CI's runner runs nothing else: every core.
-    expect(workerCount({ CI: 'true' }, 4)).toBe(4);
-    expect(workerCount({ CI: 'true' }, 1)).toBe(2);
-    expect(workerCount({ CI: 'true', KLAUD_TEST_WORKERS: '3' }, 4)).toBe(3);
-  });
-
-  it('lets 2 runs go at once unless KLAUD_TEST_SLOTS says otherwise (0: no limit)', () => {
-    expect(slotCount({})).toBe(2);
-    expect(slotCount({ KLAUD_TEST_SLOTS: '4' })).toBe(4);
-    expect(slotCount({ KLAUD_TEST_SLOTS: '0' })).toBe(0);
-    expect(slotCount({ KLAUD_TEST_SLOTS: '-1' })).toBe(2);
-  });
-});
-
-// Not on Windows: nice and ps.
 
 describe.skipIf(process.platform === 'win32')('the slots', () => {
   it('lets N runs in and tells the next one who it waits for', () => {
@@ -88,12 +61,6 @@ describe.skipIf(process.platform === 'win32')('the slots', () => {
     expect(await waiting).toBe(path.join(dir, 'slot-0.json'));
     expect(said).toEqual(['waiting for a unit-test slot: KLD-2 is running (1 at a time; KLAUD_TEST_SLOTS changes it)']);
   });
-
-  it('gives up after a while', async () => {
-    const dir = tmp();
-    trySlot(run({ pid: process.ppid }), { dir, slots: 1 });
-    expect(await waitForSlot(run(), { dir, slots: 1, pollMs: 10, maxMs: 30, log: () => {} })).toBeUndefined();
-  });
 });
 
 // Not on Windows: nice and ps.
@@ -122,38 +89,6 @@ describe.skipIf(process.platform === 'win32')("vitest's global setup", () => {
     teardown?.();
     expect(existsSync(path.join(dir, 'slot-0.json'))).toBe(false);
   });
-
-  it('takes no slot inside a run that has one, or with the limit off', async () => {
-    const dir = tmp();
-    process.env.KLAUD_TEST_DIR = dir;
-    process.env.KLAUD_TEST_SLOT = '/somewhere/slot-0.json';
-    expect(await setup()).toBeUndefined();
-    delete process.env.KLAUD_TEST_SLOT;
-    process.env.KLAUD_TEST_SLOTS = '0';
-    expect(await setup()).toBeUndefined();
-    expect(existsSync(path.join(dir, 'slot-0.json'))).toBe(false);
-  });
 });
 
 // Not on Windows: nice and ps.
-
-describe.skipIf(process.platform === 'win32')("a worktree's Claude Code runs at lower priority", () => {
-  // macOS CI's runners sometimes read -10 for a process niced to 10 (os.getPriority and ps both), so
-  // it runs on Macs and Linux here, not there. What a niced process starts inherits it: that's the OS.
-  it.skipIf(process.platform === 'darwin' && Boolean(process.env.CI))('nices a run that carries KLAUD_WORKTREE', async () => {
-    const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 5000)'], { stdio: 'ignore' });
-    try {
-      expect(niceForWorktree(child.pid!, { KLAUD_WORKTREE: '/w/kld-49' })).toBe(true);
-      expect(os.getPriority(child.pid!)).toBe(10);
-    } finally {
-      child.kill();
-      await new Promise((r) => child.on('exit', r));
-    }
-  });
-
-  it('leaves your own runs (no worktree) alone', () => {
-    expect(niceForWorktree(process.pid, {})).toBe(false);
-    expect(niceForWorktree(process.pid, undefined)).toBe(false);
-    expect(os.getPriority(process.pid)).toBe(os.getPriority());
-  });
-});

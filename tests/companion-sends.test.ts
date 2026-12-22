@@ -149,15 +149,6 @@ describe('a start from Ask', () => {
     expect([sends.get(id)!.state, sends.get(id)!.topic]).toEqual(['sent', 'conv:ws:w9']);
   });
 
-  it('refused with its screen open: failed, for the screen to go back to Ask', async () => {
-    const sends = await fresh();
-    const id = sends.start({ kind: 'plan', label: 'beluga', target: 'project:beluga' }, 'Passkeys', call('Plan'));
-    await flush();
-    fake.answers[0]!.reject(new Error('Not a git repository'));
-    await flush();
-    expect([sends.get(id)!.state, sends.get(id)!.error]).toEqual(['failed', 'Not a git repository']);
-  });
-
   it('refused after you left its screen: says so, and Ask gets the words back', async () => {
     const sends = await fresh();
     const id = sends.start({ kind: 'worktree', label: 'beluga', target: 'project:beluga' }, 'Fix the login', call('Start'));

@@ -269,13 +269,14 @@ export class WorktreeMover {
     // A Plastic task's can't go as a patch: they are checked in to its branch, and the other computer takes them from the server.
     if (c.dirty.length && plastic && !opts.commit) throw new Error(`It has changes not committed (${c.dirty.join(', ')})`);
     // Through the manager: what came along as the task started stays out of it (workspaces/carried.ts).
-    if (c.dirty.length && opts.commit) await (plastic || ws.carried ? this.deps.controller.manager.commitAll(id, message, { orAsBeluga: true }) : commitAll(ws.path, message, { orAsBeluga: true }));
+    if (c.dirty.length && opts.commit) await (plastic || ws.carried ? this.deps.controller.manager.commitAll(ws.id, message, { orAsBeluga: true }) : commitAll(ws.path, message, { orAsBeluga: true }));
     // After a commit too: files that came along stay uncommitted, and go as they are (a Plastic task's never go as a patch).
     const wip = c.dirty.length && !plastic ? await packWip(ws.path) : undefined;
     // A copy to run a command on takes the newest scratch files only, and nothing of the conversation's own.
     const whole = opts.snapshot ? undefined : await this.whole(talk, ws);
     const scratch = whole ?? packScratch(ws.path);
-    const root = this.deps.store.getState().projects.find((p) => p.workspaces.some((w) => w.id === id))?.root ?? ws.projectRoot;
+    // The worktree's project, never the chat's: a chat of no project is in Chats, which has no folder.
+    const root = this.deps.store.getState().projects.find((p) => p.workspaces.some((w) => w.id === ws.id))?.root || ws.projectRoot;
     const git = await sendBranches(root, [ws.branch!], plastic);
     if (!git) throw new Error(`Its branch ${ws.branch} isn’t here`);
     const carries = Boolean(wip || scratch.files.length);

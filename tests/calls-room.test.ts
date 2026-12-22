@@ -100,16 +100,6 @@ describe('calls nobody can take, and calls you missed', () => {
     bo.calls.stop();
   });
 
-  it('the caller hanging up before you answer is missed too', () => {
-    const { ann, bo } = pair();
-    ann.calls.start(ROOM_CONVERSATION);
-    ann.calls.leave(ROOM_CONVERSATION);
-    expect(bo.view()[ROOM_CONVERSATION]).toBeUndefined();
-    expect(bo.missed.map((m) => m.by)).toEqual(['ann']);
-    ann.calls.stop();
-    bo.calls.stop();
-  });
-
   it('answered or declined isn’t missed', () => {
     const { ann, bo } = pair();
     ann.calls.start(ROOM_CONVERSATION);

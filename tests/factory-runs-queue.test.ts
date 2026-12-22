@@ -6,7 +6,7 @@ import type { AgentRunInput } from '../src/agent/types.js';
 import { Session } from '../src/core/session.js';
 import { ShareService } from '../src/core/shares.js';
 import { Store, initialState } from '../src/core/store.js';
-import { FactoryQueue, nextUp } from '../src/factory/queue.js';
+import { FactoryQueue } from '../src/factory/queue.js';
 import { type Judged, type Reading, cut, judge, newEndpointGate, newGate, stepEndpoint, stepGate } from '../src/factory/pressure.js';
 import { deriveKeys, generateSecret } from '../src/net/crypto.js';
 import { type Hub, startHub } from '../src/net/hub.js';
@@ -81,6 +81,9 @@ describe('the rule that moves a limit', () => {
     const r = (x: Partial<Reading>): Judged => judge({ at: T0, ...x });
     expect(r({ memory: 1, cpu: 5, io: 2, diskFree: 50e9 }).level).toBe('calm');
     expect(r({ memory: 15 })).toMatchObject({ level: 'pressure', short: 'memory' });
+    // Swap stays full long after a shortage: it counts only while work stalls on memory.
+    expect(r({ memory: 0, swapUsed: 0.9 }).level).toBe('calm');
+    expect(r({ memory: 2, swapUsed: 0.9 })).toMatchObject({ level: 'pressure', short: 'memory' });
     expect(r({ memory: 60 })).toMatchObject({ level: 'severe', short: 'memory' });
     expect(r({ io: 50 })).toMatchObject({ short: 'io' });
     expect(r({ cpu: 80 })).toMatchObject({ short: 'cpu' });
@@ -142,16 +145,6 @@ describe('who goes next', () => {
     again.wait('a4');
     again.wait('a3');
     expect(again.line().map((w) => w.key)).toEqual(['a3', 'a4']);
-  });
-
-  it('one member alone gets every slot', () => {
-    const q = new FactoryQueue({ name: 'build-box', ownerOf: (k) => owners[k] });
-    for (const k of ['a1', 'a2', 'a3', 'a4']) {
-      expect(q.admit(k).go).toBe(true);
-      q.start(k);
-    }
-    expect(nextUp([{ key: 'x', owner: A, at: 2 }, { key: 'y', owner: B, at: 3 }], { [A]: 1 })).toBe('y');
-    expect(nextUp([{ key: 'x', owner: A, at: 2 }, { key: 'y', owner: B, at: 3 }], {})).toBe('x');
   });
 });
 
@@ -215,10 +208,22 @@ describe('a factory daemon under pressure', () => {
     expect(card('ws:e')?.status).toBe('queued');
     expect(runs).toHaveLength(4);
 
-    tick({ memory: 0 });
-    tick({ memory: 0 });
+    expect(queue.whyWaits('ws:e')).toBe('Waiting: build-box is short of memory');
+
+    // Started by hand past the hold: out of line, and counted as running.
+    const asked = (session.host as unknown as { lanes: Map<string, { waiting: Array<{ body: { requestId: string } }> }> }).lanes.get('ws:e')!.waiting[0]!.body.requestId;
+    expect(session.host.promote(asked)).toBe(true);
     await waitFor(() => runs.length === 5);
     expect(runs[4]!.prompt).toBe('work e');
+    expect(queue.line()).toEqual([]);
+    expect(queue.runs().running.map((r) => r.key)).toContain('ws:e');
+
+    session.submit('work f', { channel: 'ws:f' });
+    await waitFor(() => card('ws:f')?.status === 'queued');
+    tick({ memory: 0 });
+    tick({ memory: 0 });
+    await waitFor(() => runs.length === 6);
+    expect(runs[5]!.prompt).toBe('work f');
     session.host.stopAgent();
   }, 20_000);
 

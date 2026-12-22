@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import type { PrConversation, PrThread } from '@beluga/core/work-store.js';
 import { useApi, useApp, useScopedKey } from '../lib/beluga.js';
+import { useOwnerReadWhy } from '../factory/item/use-factory-item.js';
 import { oneAtATime } from '../lib/one-at-a-time.js';
 import { everyWhileShown } from '../lib/window-active.js';
 import { openFocus } from '../lib/panel.js';
@@ -65,20 +66,22 @@ export function usePrConversation(wsId: string, opts: { readonly live?: boolean 
   const fetch: Fetch = useCallback((id) => api.workbench.prConversation(id) as ReturnType<Fetch>, [api]);
   const key = pr ? `${pr.number}/${pr.head ?? ''}/${pr.review ?? ''}/${pr.state}` : undefined;
   const live = Boolean(opts.live);
+  const notYours = useOwnerReadWhy('workbench.prConversation', wsId);
   useEffect(() => {
-    if (!key) return;
+    if (!key || notYours) return;
     const had = entries.get(at);
     if (had?.key !== key && !had?.loading) void load(fetch, wsId, key, at);
-  }, [wsId, at, key, fetch]);
+  }, [wsId, at, key, fetch, notYours]);
   useEffect(() => {
-    if (!key || !live) return;
+    if (!key || !live || notYours) return;
     // One look at a time (BLG-1322): a slow answer is waited for, not asked again behind it.
     return everyWhileShown(oneAtATime(() => load(fetch, wsId, key, at)), 120_000);
-  }, [wsId, at, key, live, fetch]);
+  }, [wsId, at, key, live, fetch, notYours]);
   const entry = entries.get(at);
   const refresh = useCallback(() => {
     if (key) void load(fetch, wsId, key, at);
   }, [fetch, wsId, at, key]);
+  if (notYours) return { error: notYours, loading: false, refresh };
   return { ...(entry?.data ? { data: entry.data } : {}), ...(entry?.error ? { error: entry.error } : {}), loading: entry?.loading ?? Boolean(key), refresh };
 }
 

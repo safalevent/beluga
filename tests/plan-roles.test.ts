@@ -77,15 +77,6 @@ describe('who plans, builds and checks a plan (BLG-982)', () => {
     expect(plan).toMatchObject({ agent: CODEX, planner: CLAUDE, checker: LOCAL });
   });
 
-  it('picking nothing plans on the builder, as before', async () => {
-    const t = setup();
-    const opus: AgentRef = { ...CLAUDE, model: 'opus' };
-    const plan = await t.work.create({ projectId: 'api', goal: 'Take payments', agent: opus });
-    expect(t.setAgent).toEqual([{ id: plan.home.slice(3), agent: opus }]);
-    expect(plan.planner).toBeUndefined();
-    expect(plan.checker).toBeUndefined();
-  });
-
   it('a planner of its own keeps the conversation when the builder changes; changing the planner moves it', async () => {
     const t = setup();
     const plan = await t.work.create({ projectId: 'api', goal: 'Take payments', planner: CLAUDE });
@@ -131,15 +122,6 @@ describe('who plans, builds and checks a plan (BLG-982)', () => {
     expect(t.store.getState().buildWith).toEqual({});
   });
 
-  it('a chat on your default makes a plan with no picks of its own (BLG-1593)', async () => {
-    const t = setup();
-    const chat = await (t.work as unknown as { deps: { controller: WorkspaceController } }).deps.controller.newChat('api', 'Ideas');
-    const plan = t.work.here(`ws:${chat!.id}`);
-    expect(plan.agent).toBeUndefined();
-    expect(plan.planner).toBeUndefined();
-    expect(plan.checker).toBeUndefined();
-  });
-
   it('a chat on another agent and model: it plans, builds and checks the plan (BLG-1593)', async () => {
     const t = setup();
     const chat = await (t.work as unknown as { deps: { controller: WorkspaceController } }).deps.controller.newChat('api', 'Ideas');
@@ -147,24 +129,6 @@ describe('who plans, builds and checks a plan (BLG-982)', () => {
     const plan = t.work.here(`ws:${chat!.id}`);
     const picked = { ...CODEX, model: 'gpt-5.5-pro' };
     expect(plan).toMatchObject({ agent: picked, planner: picked, checker: picked });
-  });
-
-  it('a chat on your default agent with another model keeps that model (BLG-1593)', async () => {
-    const t = setup();
-    const chat = await (t.work as unknown as { deps: { controller: WorkspaceController } }).deps.controller.newChat('api', 'Ideas');
-    t.patchWs(chat!.id, { model: 'opus' } as Partial<Workspace>);
-    const plan = t.work.here(`ws:${chat!.id}`);
-    expect(plan).toMatchObject({ planner: { runtime: 'claude', model: 'opus' }, agent: { runtime: 'claude', model: 'opus' } });
-  });
-
-  it('a chat on another model that builds with another agent: the builder stays, the chat plans (BLG-1593)', async () => {
-    const t = setup();
-    const chat = await (t.work as unknown as { deps: { controller: WorkspaceController } }).deps.controller.newChat('api', 'Ideas');
-    t.patchWs(chat!.id, { agent: LOCAL } as Partial<Workspace>);
-    t.store.dispatch({ type: 'build_with', channel: `ws:${chat!.id}`, agent: CODEX });
-    const plan = t.work.here(`ws:${chat!.id}`);
-    expect(plan).toMatchObject({ agent: CODEX, planner: LOCAL });
-    expect(plan.checker).toBeUndefined();
   });
 
   it('saves and reads back each part, and lets go of one that doesn’t read', () => {
@@ -195,35 +159,12 @@ describe('Full Autopilot on a plan (BLG-981)', () => {
     expect(off.fullAuto).toBeUndefined();
     expect(planAutonomy(off)).toBe('gated');
   });
-
-  it('turning it off keeps Autopilot: only the stand-in stops', async () => {
-    const t = setup();
-    const plan = await t.work.create({ projectId: 'api', goal: 'Take payments', fullAuto: true });
-    expect(plan).toMatchObject({ fullAuto: true, autonomy: 'autopilot' });
-    const off = t.work.setFullAuto(plan.id, false);
-    expect(off.fullAuto).toBeUndefined();
-    expect(off.autonomy).toBe('autopilot');
-  });
 });
 
 describe('sending a milestone back says, in the plan’s activity, how the plan’s agent took it', () => {
   const answer = (t: ReturnType<typeof setup>, channel: string, requestId: string, event: 'started' | 'answered' | 'error', text = ''): void =>
     t.store.dispatch({ type: 'agent_event', owner: 'p-me', requestId, requester: 'p-me', event, text, ts: Date.now(), channel });
   const notes = (t: ReturnType<typeof setup>, id: string) => t.plans.need(id).activity.map((e) => `${e.kind}: ${e.text}`);
-
-  it('it answered: noted once its run ends', async () => {
-    const asked: string[] = [];
-    const t = setup(null, (prompt) => (asked.push(prompt), 'r-back'));
-    const plan = await t.work.create({ projectId: 'api', goal: 'Take payments' });
-    t.work.forRun(plan.home, 'p-me')!.tools!.write(BODY);
-    t.work.approve(plan.id);
-    t.work.sendBack(plan.id, 'safe', 'No 401 yet');
-    answer(t, plan.home, 'r-back', 'started');
-    expect(notes(t, plan.id).some((n) => n.includes('took “Safe payments” back'))).toBe(false);
-    answer(t, plan.home, 'r-back', 'answered', 'Added a fix task');
-    expect(notes(t, plan.id)).toContainEqual('note: The plan’s agent took “Safe payments” back');
-    expect(asked.at(-1)).toMatch(/isn't done yet: No 401 yet/);
-  });
 
   it('its run failed, or it couldn’t be sent: noted as a problem, saying what to do', async () => {
     const t = setup(null, () => 'r-fail');

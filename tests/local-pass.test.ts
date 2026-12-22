@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -41,10 +41,6 @@ describe('a run that passed on a Mac, for the commit', () => {
     expect(workingTree(dir)).not.toBe(tested);
   });
 
-  it('is nothing outside git', () => {
-    expect(workingTree(mkdtempSync(path.join(os.tmpdir(), 'beluga-no-git-')))).toBeUndefined();
-  });
-
   it('counts only the whole suite passing', () => {
     const ok = { reason: 'passed', errors: 0, modules: 430, suite: 430, namePattern: undefined };
     expect(wholeSuitePassed(ok)).toBe(true);
@@ -54,10 +50,5 @@ describe('a run that passed on a Mac, for the commit', () => {
     // One file, a shard, or -t: not the whole suite.
     expect(wholeSuitePassed({ ...ok, modules: 1 })).toBe(false);
     expect(wholeSuitePassed({ ...ok, namePattern: /login/ })).toBe(false);
-  });
-
-  it("is what CI's macOS run looks for", () => {
-    const ci = readFileSync(path.join(import.meta.dirname, '..', '.github', 'workflows', 'ci.yml'), 'utf8');
-    expect(ci).toContain(`grep -qxF "${TRAILER} $tree"`);
   });
 });

@@ -65,6 +65,8 @@ export interface SlackDeps {
   /** Send the mention `msg` into the chat its thread has. → false: that chat is gone. */
   readonly follow: (chat: string, text: string, msg: SlackMsg, ask: string) => boolean;
   readonly chatLink: (chat: string) => string | undefined;
+  /** Slack refused what `chat` had to say in its thread, and why: said in the chat. */
+  readonly unsaid?: (chat: string, why: string) => void;
   readonly computer: () => string;
   readonly kind: () => ComputerKind;
   readonly now?: () => number;
@@ -183,6 +185,7 @@ export class SlackService {
         work: (msg) => this.workPorts(msg),
         seenBefore: (key) => this.seenBefore(key),
         unsee: (key) => void this.seen.delete(key),
+        heard: (msg) => void this.reactions.set(msg, 'heard'),
         done: (m, o) => void this.after(m, o),
         now: () => this.now,
         later: (fn, ms) => this.later(fn, ms),
@@ -483,7 +486,10 @@ export class SlackService {
   async report(chat: string, text: string): Promise<void> {
     const where = this.threadOf(chat);
     if (!where || !this.web || !this.replies(chat)) return;
-    await this.web.post(where.channel, text, { thread: where.thread }).catch((e) => this.log(`report: ${String(e)}`));
+    await this.web.post(where.channel, text, { thread: where.thread }).catch((e: unknown) => {
+      this.log(`report: ${String(e)}`);
+      this.deps.unsaid?.(chat, e instanceof Error ? e.message : String(e));
+    });
   }
 
   // ---- events from Slack
@@ -800,7 +806,7 @@ export class SlackService {
   }
 
   /** What every start shares, here or on a factory: follow-ups, the thread's chat, files, names. */
-  private workPorts(msg: SlackMsg): Pick<WorkPorts, 'follow' | 'threadChat' | 'remember' | 'files' | 'chatLink' | 'names' | 'channelName'> {
+  private workPorts(msg: SlackMsg): Pick<WorkPorts, 'follow' | 'threadChat' | 'remember' | 'files' | 'chatLink' | 'names' | 'channelName' | 'log'> {
     const web = this.web;
     return {
       follow: (chat, text, ask) => this.deps.follow(chat, text, msg, ask),
@@ -810,6 +816,7 @@ export class SlackService {
       chatLink: this.deps.chatLink,
       names: (u) => this.userName(u),
       channelName: (c) => this.channelName(c),
+      log: (line) => this.log(line),
     };
   }
 

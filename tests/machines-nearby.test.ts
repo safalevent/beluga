@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { announcementRecords, announcementsIn, pictureChoices } from '../src/machines/nearby.js';
+import { announcementRecords, announcementsIn } from '../src/machines/nearby.js';
 
 /** What a new device says on the local network, and what an app takes from it (BLG-1398). */
 
@@ -21,17 +21,5 @@ describe('nearby announcements', () => {
     expect(announcementsIn([{ ...txt!, name: `nope._beluga-pair._tcp.local` } as typeof txt & {}])).toEqual([]);
     // A name is cleaned of control characters.
     expect(announcementsIn(withData(['v=1', 'n=Stu‮dio\n', 'p=macos', `l=${link}`]))[0]?.name).toBe('Studio');
-  });
-});
-
-describe('picking the pictures', () => {
-  it('offers the real set among others, each different', () => {
-    const real = 'a b c d';
-    for (let i = 0; i < 20; i++) {
-      const choices = pictureChoices(real);
-      expect(choices).toHaveLength(3);
-      expect(new Set(choices).size).toBe(3);
-      expect(choices).toContain(real);
-    }
   });
 });

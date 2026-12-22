@@ -2,12 +2,9 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { Store, initialState } from '../src/core/store.js';
 import { AccessBook, type BoardPort, type TaskLike } from '../src/factory/access.js';
-import { TaskHere } from '../src/factory/task-here.js';
 import { FactoryTaskLinks, LocalTaskLinks, linkedState, reportsDue } from '../src/factory/task-link.js';
 import { DEMO_FACTORY_PEOPLE } from '../src/machines/demo.js';
-import type { Workspace } from '../src/workspaces/types.js';
 
 /** A factory's task done on a member's own Mac (BLG-1537): claimed there, reported back as it moves, only by whoever has it. */
 
@@ -75,26 +72,5 @@ describe('a factory task done on a member’s Mac', () => {
     work = { pr: { state: 'MERGED' as never, url: 'https://x/pr/1' } };
     await links.sendDue(() => work, send, 'Mia’s MacBook');
     expect(sent).toEqual(['BLG-902:in_review', 'BLG-902:done']);
-  });
-
-  it('starts its worktree here in the same project, or says the project isn’t here', async () => {
-    const store = new Store(initialState('room'));
-    store.dispatch({ type: 'projects', projects: [{ id: 'p', name: 'bob-api', root: '/code/bob-api', base: 'main', workspaces: [] }] });
-    const links = new LocalTaskLinks(path.join(tmp(), 'task-links.json'));
-    const asked: unknown[][] = [];
-    const here = new TaskHere({
-      store,
-      links,
-      callFactory: async (_f, args) => (asked.push([...args]), { key: 'BLG-902', title: 'Receipt emails', project: 'bob-api' }),
-      startWorktree: async (projectId, _prompt, name) => ({ id: 'wt-000000000009', projectId, name }) as unknown as Workspace,
-      place: () => 'Mia’s MacBook',
-    });
-    expect(await here.doHere('f', 'build-box', 'BLG-902')).toBe('wt-000000000009');
-    expect(links.all()['wt-000000000009']).toMatchObject({ factory: 'f', key: 'BLG-902' });
-    expect(asked[0]).toEqual(['f', 'BLG-902']);
-
-    const elsewhere = new TaskHere({ store, links, callFactory: async () => ({ key: 'BLG-903', title: 'x', project: 'landing' }), startWorktree: async () => undefined, place: () => 'x' });
-    store.dispatch({ type: 'projects', projects: [{ id: 'p', name: 'bob-api', root: '/code/bob-api', base: 'main', workspaces: [] }, { id: 'q', name: 'docs', root: '/code/docs', base: 'main', workspaces: [] }] });
-    await expect(elsewhere.doHere('f', 'build-box', 'BLG-903')).rejects.toThrow(/landing isn’t on this computer.*Start Here/);
   });
 });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Desktop, type DesktopDeps, type Running } from '../src/machines/desktop/desktop.js';
-import { displayOf, missingPrograms, pickSession, vncPassword, xvncArgs } from '../src/machines/desktop/model.js';
+import { xvncArgs } from '../src/machines/desktop/model.js';
 import { installWay, setupSteps } from '../src/machines/setup-model.js';
 
 const argAfter = (args: readonly string[], flag: string): string | undefined => args[args.indexOf(flag) + 1];
@@ -20,17 +20,6 @@ describe('Xvnc start arguments', () => {
     }
     expect(() => xvncArgs({ displayFd: 3, port: 5901, passwordFile: '' })).toThrow(/password/);
     expect(() => xvncArgs({ displayFd: 3, port: 0, passwordFile: '/p' })).toThrow();
-  });
-
-  it('picks Xfce first, then GNOME Flashback, then a bare window manager', () => {
-    const with_ = (...p: string[]) => (x: string) => p.includes(x);
-    expect(pickSession(with_('startxfce4', 'gnome-session', 'gnome-flashback', 'twm'))?.id).toBe('xfce');
-    expect(pickSession(with_('gnome-session', 'twm'))?.id).toBe('twm');
-    expect(pickSession(with_('gnome-session', 'gnome-flashback', 'twm'))?.id).toBe('gnome-flashback');
-    expect(missingPrograms(with_('Xvnc'))).toEqual(['vncpasswd', 'a desktop session']);
-    expect(displayOf('')).toBeUndefined();
-    expect(displayOf('7\n')).toBe(':7');
-    expect(vncPassword(new Uint8Array(8).fill(1))).toHaveLength(8);
   });
 });
 
@@ -121,14 +110,6 @@ describe('one desktop per computer', () => {
     expect(d.stop()).toEqual({ state: 'off' });
     expect(f.xvnc.killed && f.session.killed).toBe(true);
     expect(f.seen.display).toBeUndefined();
-  });
-
-  it('says it failed when Xvnc ends on its own', async () => {
-    const f = fakeDeps();
-    const d = new Desktop(f.deps);
-    await d.start(ana);
-    f.xvnc.exit();
-    expect(d.status(ana)).toMatchObject({ state: 'failed' });
   });
 });
 

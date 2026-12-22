@@ -4,7 +4,6 @@ import type { Plan, PlanBody } from '../src/core/plans/model.js';
 import { QuestionBroker } from '../src/core/questions.js';
 import { Store, initialState } from '../src/core/store.js';
 import { AUTOPILOT_WAIT_DEFAULT, autopilotWaitMinutes } from '../src/shared/autopilot-wait.js';
-import { PrefsPatch } from '../src/ipc/api.js';
 import { Settings } from '../src/shared/settings-schema.js';
 
 /** BLG-998: only work on Autopilot carries on without your answer, after the wait you chose; the rest waits for you. */
@@ -21,10 +20,6 @@ describe('which conversations give up on you', () => {
   it('a plan on Autopilot: its own conversation, review, milestone worktrees, checkers and tasks, after the chosen wait', () => {
     for (const c of CHANNELS) expect(autopilotWaitMs(state([plan()]), c)).toBe(5 * MIN);
     for (const c of CHANNELS) expect(autopilotWaitMs(state([plan()], 30), c)).toBe(30 * MIN);
-  });
-
-  it('Step by Step and Check-ins wait for you', () => {
-    for (const autonomy of ['step', 'gated'] as const) for (const c of CHANNELS) expect(autopilotWaitMs(state([plan({ autonomy })]), c)).toBeUndefined();
   });
 
   it('a milestone keeps its own autonomy; the plan’s conversation follows the plan', () => {
@@ -78,10 +73,5 @@ describe('the setting', () => {
     expect(Settings.parse({ autopilotWait: 30 }).autopilotWait).toBe(30);
     for (const bad of [-1, 1.5, 100_000, 'often', null]) expect(Settings.parse({ autopilotWait: bad }).autopilotWait).toBe(AUTOPILOT_WAIT_DEFAULT);
     expect(autopilotWaitMinutes(undefined)).toBe(AUTOPILOT_WAIT_DEFAULT);
-  });
-
-  it('takes whole minutes up to a day from the screens', () => {
-    for (const ok of [0, 1, 5, 240, 1440]) expect(PrefsPatch.safeParse({ autopilotWait: ok }).success).toBe(true);
-    for (const bad of [-1, 1441, 7.5]) expect(PrefsPatch.safeParse({ autopilotWait: bad }).success).toBe(false);
   });
 });

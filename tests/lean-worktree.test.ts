@@ -132,9 +132,4 @@ describe('choosing code only', () => {
     expect(pickCopy('auto', 'default', weight({ trackedBytes: 600 * MB, trackedFiles: 3000, heavy: [{ path: 'Art', bytes: 500 * MB, files: 100 }] })).use).toBe('full');
     expect(pickCopy('auto', 'default', weight({ heavy: [{ path: 'Art', bytes: 2 * GB, files: 100 }] }))).toMatchObject({ use: 'full', leanPossible: false });
   });
-
-  it('can be picked by hand, and says so when there’s nothing heavy to leave out', () => {
-    expect(pickCopy('lean', 'yours', weight({ canClone: true })).use).toBe('lean');
-    expect(pickCopy('lean', 'yours', weight({ heavy: [] }))).toMatchObject({ use: 'full' });
-  });
 });

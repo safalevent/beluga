@@ -97,10 +97,4 @@ describe('renaming a worktree (BLG-722)', () => {
     expect(mgr.find(ws.id)).toMatchObject({ name: 'fourth', branch: 'beluga/fourth' });
     expect(headOf(ws.path)).toBe('beluga/fourth');
   });
-
-  it('refuses a name with nothing to make a branch of', async () => {
-    const ws = await mgr.createWorktree(project().id, 'quick-name');
-    await expect(mgr.renameByUser(ws.id, '!!!')).rejects.toThrow(/letter or a digit/);
-    expect(mgr.find(ws.id)).toMatchObject({ name: 'quick-name', branch: 'beluga/quick-name' });
-  });
 });

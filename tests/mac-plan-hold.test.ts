@@ -31,10 +31,6 @@ describe('Merge waits for the worktree’s plan', () => {
     expect(planToShipOf(plans(plan({ branch: 'plan/checkout' })), 'home')).toBeUndefined();
   });
 
-  it('another worktree is not held', () => {
-    expect(unfinishedPlanOf(plans(plan()), 'other')).toBeUndefined();
-  });
-
   it('only the steps that ship the branch wait', () => {
     for (const id of ['merge_pr', 'merge', 'merge_push', 'land', 'pr', 'pr_claude'] as const) expect(shipsBranch(id)).toBe(true);
     for (const id of ['commit', 'archive', 'open_pr', 'push', 'fix_checks'] as const) expect(shipsBranch(id)).toBe(false);

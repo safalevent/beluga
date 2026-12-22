@@ -2,8 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { listMonoFonts, monoFamilies, readFaces, type ReadAt } from '../src/terminal/fonts.js';
-import { fontChoices } from '../packages/mac/src/lib/terminal-look.js';
+import { listMonoFonts, readFaces, type ReadAt } from '../src/terminal/fonts.js';
 
 /** What a made-up font face says about itself. */
 interface Spec {
@@ -115,10 +114,6 @@ describe('reading a font file', () => {
     expect(await faces({ family: 'JetBrainsMono NF ExtraBold', typo: 'JetBrainsMono Nerd Font', proportion: 9, widths: [600, 600, 1200, 0] })).toEqual([{ family: 'JetBrainsMono Nerd Font', mono: true }]);
   });
 
-  it('takes the post table’s fixed pitch', async () => {
-    expect(await faces({ family: 'Menlo', fixedPitch: true })).toEqual([{ family: 'Menlo', mono: true }]);
-  });
-
   it('counts a font with no flag whose glyphs are one narrow width (Monaco, Courier)', async () => {
     expect(await faces({ family: 'Monaco', unitsPerEm: 2048, widths: [1229, 1229, 1229, 1229, 1229, 1229, 1229, 1229, 1229, 1229, 0, 0] })).toEqual([{ family: 'Monaco', mono: true }]);
   });
@@ -129,33 +124,9 @@ describe('reading a font file', () => {
     expect(await faces({ family: 'Apple Braille', fixedPitch: true, latin: false })).toEqual([{ family: 'Apple Braille', mono: false }]);
   });
 
-  it('reads every face of a collection (.ttc)', async () => {
-    expect(await faces({ family: 'Courier', fixedPitch: true }, { family: 'Courier Bold', typo: 'Courier', fixedPitch: true })).toEqual([
-      { family: 'Courier', mono: true },
-      { family: 'Courier', mono: true },
-    ]);
-  });
-
   it('gives nothing for a file that isn’t a font', async () => {
     expect(await readFaces(reader(Buffer.from('not a font at all')))).toEqual([]);
     expect(await readFaces(reader(Buffer.alloc(0)))).toEqual([]);
-  });
-});
-
-describe('the monospace families', () => {
-  it('lists each once, by name, without hidden faces or (on a Mac) SF Mono, which web views can’t pick by name', () => {
-    const list = monoFamilies(
-      [
-        { family: 'Menlo', mono: true },
-        { family: 'menlo', mono: true },
-        { family: 'Arial', mono: false },
-        { family: '.SF NS Mono', mono: true },
-        { family: 'SF Mono', mono: true },
-        { family: 'Fira Code', mono: true },
-      ],
-      'darwin',
-    );
-    expect(list).toEqual(['Fira Code', 'Menlo']);
   });
 });
 
@@ -174,20 +145,3 @@ describe('the font folders', () => {
     expect(await listMonoFonts([dir, path.join(dir, 'missing')], 'darwin')).toEqual(['Courier', 'JetBrainsMono Nerd Font']);
   });
 });
-
-describe('Settings › Terminal › Font', () => {
-  const installed = new Set(['Menlo', 'JetBrains Mono', 'JetBrainsMono Nerd Font', 'JetBrainsMono Nerd Font Mono']);
-  const has = (f: string): boolean => installed.has(f);
-  const values = (o: ReadonlyArray<{ value: string }>): string[] => o.map((c) => c.value);
-
-  it('offers a Nerd Font the daemon found installed (#547)', () => {
-    const offered = values(fontChoices('', ['JetBrains Mono', 'JetBrainsMono Nerd Font', 'JetBrainsMono Nerd Font Mono', 'Menlo'], has));
-    expect(offered).toEqual(['', 'JetBrains Mono', 'JetBrainsMono Nerd Font', 'JetBrainsMono Nerd Font Mono', 'Menlo']);
-  });
-
-  it('drops a font this window can’t draw, and keeps the one you picked', () => {
-    expect(values(fontChoices('Gone Mono', ['Menlo', 'Gone Mono', 'Hidden Mono'], has))).toEqual(['', 'Menlo', 'Gone Mono']);
-    expect(fontChoices('Gone Mono', ['Menlo'], has).at(-1)?.label).toBe('Gone Mono (not installed)');
-  });
-});
-

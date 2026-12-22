@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { StepRecord, StepSummary } from '@beluga/shared/steps.js';
 import { useApi, useScopedKey } from '../../lib/beluga.js';
+import { useOwnerReadWhy } from '../../factory/item/use-factory-item.js';
 import { useWindowActive } from '../../lib/window-active.js';
 import { beat, usePowerSaving } from '../../lib/power.js';
 
@@ -26,8 +27,10 @@ function remember(loaded: Loaded): void {
  * away when you look back, and once more when it ends.
  * `undefined` steps: not loaded yet, or this computer has no details (someone else's Claude).
  */
-export function useAgentSteps(channel: string, itemId: string, running: boolean, change: string, enabled = true): { steps: readonly StepSummary[] | undefined; missing: boolean } {
+export function useAgentSteps(channel: string, itemId: string, running: boolean, change: string, wanted = true): { steps: readonly StepSummary[] | undefined; missing: boolean } {
   const api = useApi();
+  // Another member's chat on a factory: its steps aren't yours to read, so they're never asked for.
+  const enabled = !useOwnerReadWhy('agent.steps', channel) && wanted;
   // A card's steps as its computer has them (BLG-784).
   const key = useScopedKey(`${channel}/${itemId}`);
   const [state, setState] = useState<Loaded>(() => seen.get(key) ?? { key: '', missing: false });

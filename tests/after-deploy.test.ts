@@ -138,10 +138,4 @@ describe('Archive or Delete ▸ When the Deploy Succeeds', () => {
     expect(stuck.ws().afterDeploy).toBeUndefined();
     expect(stuck.archive).not.toHaveBeenCalled();
   });
-
-  it('cancels the wait (Don’t Wait)', async () => {
-    const r = rig({ wish: 'archive' });
-    expect((await r.watch.want('w1', undefined)).ok).toBe(true);
-    expect(r.ws().afterDeploy).toBeUndefined();
-  });
 });

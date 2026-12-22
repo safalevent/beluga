@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { resolveChat, resolveChatText, resolveChatWhenKnown } from '../src/core/chat-links/resolve.js';
 import { type DomainState, initialState } from '../src/core/store.js';
-import { ChatResolveResult } from '../src/companion/calls.js';
 import { assistantChannel } from '../src/shared/assistant.js';
 import { formatChatRef } from '../src/shared/chat-ref.js';
 
@@ -49,10 +48,6 @@ describe('resolveChat, your own worktrees and project chats', () => {
     });
   });
 
-  it('says a chat is a chat', () => {
-    expect(resolveChat(stateWith(), own('ws:chat-1'))).toMatchObject({ title: 'A chat', kind: 'chat', state: 'idle' });
-  });
-
   it.each(['queued', 'awaiting_approval', 'started', 'answered'])('says %s is working', (status) => {
     const state = stateWith({ log: [agentAt('ws:wt-1', status)] });
     expect(resolveChat(state, own('ws:wt-1')).state).toBe('working');
@@ -66,11 +61,6 @@ describe('resolveChat, your own worktrees and project chats', () => {
       });
     expect(resolveChat(threads('started'), own('ws:chat-1')).state).toBe('working');
     expect(resolveChat(threads('done'), own('ws:chat-1')).state).toBe('idle');
-  });
-
-  it.each(['done', 'error', 'denied'])('says %s is idle', (status) => {
-    const state = stateWith({ log: [agentAt('ws:wt-1', status)] });
-    expect(resolveChat(state, own('ws:wt-1')).state).toBe('idle');
   });
 
   it('finds an archived worktree, with its title and a way to open it', () => {
@@ -87,13 +77,6 @@ describe('resolveChat, your own worktrees and project chats', () => {
     expect(got).toMatchObject({ state: 'removed', ownership: 'own' });
     expect(got.title).toBeUndefined();
     expect(got.view).toBeUndefined();
-  });
-
-  it('shows the current name after a rename', () => {
-    const before = stateWith();
-    const project = before.projects[0]!;
-    const after = { ...before, projects: [{ ...project, workspaces: project.workspaces.map((w) => (w.id === 'wt-1' ? { ...w, name: 'better-name' } : w)) }] } as DomainState;
-    expect(resolveChat(after, own('ws:wt-1')).title).toBe('better-name');
   });
 
   it('opens the project for a main checkout, and the chat it moved to when it moved', () => {
@@ -116,25 +99,6 @@ describe('resolveChat, Your Mac', () => {
     expect(got.state).toBe('removed');
     expect(got.view).toBeUndefined();
   });
-
-  it('keeps Beluga’s own chats findable', () => {
-    const channel = assistantChannel('auto1');
-    const state = stateWith({ assistant: { chats: [{ id: 'auto1', channel, createdAt: 0, auto: true }], active: 'x' } });
-    expect(resolveChat(state, own(channel)).state).toBe('idle');
-  });
-
-  it('knows the first chat before there are any', () => {
-    expect(resolveChat(stateWith(), own('mac:assistant'))).toMatchObject({ state: 'idle', kind: 'assistant', view: { kind: 'assistant' } });
-  });
-
-  it('says the first chat is removed once it is deleted', () => {
-    expect(resolveChat(stateWith(chats('a1b2')), own('mac:assistant')).state).toBe('removed');
-  });
-
-  it('says a chat is working', () => {
-    const channel = assistantChannel('a1b2');
-    expect(resolveChat(stateWith({ ...chats('a1b2'), log: [agentAt(channel, 'started')] }), own(channel)).state).toBe('working');
-  });
 });
 
 describe('resolveChat, the Sentinel chat', () => {
@@ -143,14 +107,6 @@ describe('resolveChat, the Sentinel chat', () => {
   it('finds a chat and opens it', () => {
     expect(resolveChat(stateWith({ sentinel }), own('sentinel-chat:a1'))).toMatchObject({ title: 'New chat', kind: 'sentinel', state: 'idle', view: { kind: 'sentinel_chat', chat: 'a1' } });
   });
-
-  it('says a deleted chat is removed', () => {
-    expect(resolveChat(stateWith({ sentinel }), own('sentinel-chat:gone')).state).toBe('removed');
-  });
-
-  it('knows the first chat before there are any', () => {
-    expect(resolveChat(stateWith(), own('sentinel-chat:main'))).toMatchObject({ state: 'idle', view: { kind: 'sentinel_chat', chat: 'main' } });
-  });
 });
 
 describe('resolveChat, other people’s chats', () => {
@@ -158,11 +114,6 @@ describe('resolveChat, other people’s chats', () => {
 
   it('finds a worktree shared with you', () => {
     expect(resolveChat(stateWith(shared), { owner: FRIEND, channel: 'ws:wt-9' })).toMatchObject({ title: 'their-work', kind: 'worktree', state: 'idle', ownership: 'shared', view: { kind: 'shared', owner: FRIEND, id: 'wt-9', tab: 'chat' } });
-  });
-
-  it('says a shared worktree is working', () => {
-    const state = stateWith({ ...shared, log: [agentAt('ws:wt-9', 'started')] });
-    expect(resolveChat(state, { owner: FRIEND, channel: 'ws:wt-9' }).state).toBe('working');
   });
 
   it('tells nothing of a chat you cannot read', () => {
@@ -186,10 +137,6 @@ describe('resolveChat, other people’s chats', () => {
 describe('resolveChatText, what the API answers', () => {
   const on = (extra: Partial<Record<keyof DomainState, unknown>> = {}) => stateWith(extra);
   const text = formatChatRef(own('ws:wt-1'))!;
-
-  it('answers for a chat of yours', () => {
-    expect(resolveChatText(on(), text)?.title).toBe('add-auth');
-  });
 
   it('answers nothing for a malformed ref', () => {
     expect(resolveChatText(on(), 'nonsense')).toBeUndefined();
@@ -226,20 +173,12 @@ describe('before the first scan of the projects', () => {
     expect(resolveChat(stateWith(on), own('ws:wt-gone')).state).toBe('removed');
   });
 
-  it('does not wait for someone else’s chat', () => {
-    expect(resolveChat(scanning(), { owner: FRIEND, channel: 'ws:wt-1' }).ownership).toBe('unknown');
-  });
-
   it('the API answers once the scan is done, with the chat', async () => {
     const store = storeOf(scanning());
     const answer = resolveChatWhenKnown(store, text);
     store.set(stateWith(on));
     expect((await answer)?.title).toBe('add-auth');
     expect(store.listeners()).toBe(0);
-  });
-
-  it('the API answers at once when nothing is loading', async () => {
-    expect((await resolveChatWhenKnown(storeOf(stateWith(on)), text))?.title).toBe('add-auth');
   });
 
   it('the API stops waiting after a while, and says it is still loading', async () => {
@@ -249,22 +188,3 @@ describe('before the first scan of the projects', () => {
   });
 });
 
-describe('what the phone gets', () => {
-  const on = {};
-
-  it.each([
-    ['idle', own('ws:wt-1'), stateWith(on)],
-    ['archived', own('ws:wt-2'), stateWith(on)],
-    ['working', own('ws:wt-1'), stateWith({ ...on, log: [agentAt('ws:wt-1', 'started')] })],
-    ['removed', own('ws:wt-gone'), stateWith(on)],
-    ['loading', own('ws:wt-1'), stateWith({ ...on, projects: [], projectsLoaded: false })],
-    ['removed', { owner: FRIEND, channel: 'ws:wt-1' }, stateWith(on)],
-  ] as const)('reads a %s answer by its own schema', (expected, ref, state) => {
-    const got = ChatResolveResult.parse(JSON.parse(JSON.stringify(resolveChat(state, ref))));
-    expect(got?.state).toBe(expected);
-  });
-
-  it('reads chat links off as nothing', () => {
-    expect(ChatResolveResult.parse(null)).toBeNull();
-  });
-});

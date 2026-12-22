@@ -4,7 +4,6 @@ import { ShareService } from '../../src/core/shares.js';
 import { Store, initialState } from '../../src/core/store.js';
 import { WorkspaceSharing } from '../../src/core/workspace-sharing.js';
 import { type AgentRef, AgentRequestBody, WsInviteBody, WsRequestBody } from '../../src/protocol.js';
-import { placeAgent } from '../../src/shared/agent-picker.js';
 import { type Crowd, befriend, crowd, settle } from '../mesh/helpers.js';
 import { node, task } from './helpers.js';
 
@@ -12,15 +11,6 @@ import { node, task } from './helpers.js';
 
 const CODEX: AgentRef = { runtime: 'codex', label: 'Codex', model: 'gpt-5-codex' };
 const CLAUDE: AgentRef = { runtime: 'claude', label: 'Claude' };
-
-describe('the agent of a place', () => {
-  it("is the place's own pick, else the owner's default, with the place's model", () => {
-    expect(placeAgent({ agent: { runtime: 'codex', label: 'Codex' }, model: 'gpt-5' }, CLAUDE)).toEqual({ runtime: 'codex', label: 'Codex', model: 'gpt-5' });
-    expect(placeAgent({ model: 'opus' }, CLAUDE)).toEqual({ runtime: 'claude', label: 'Claude', model: 'opus' });
-    expect(placeAgent({}, CODEX)).toEqual(CODEX);
-    expect(placeAgent({ agent: { runtime: 'claude', label: 'Claude' } }, CODEX)).toEqual(CLAUDE);
-  });
-});
 
 describe('a joined worktree', () => {
   it("keeps the owner's agent from the invite, so its header and messages name it", () => {

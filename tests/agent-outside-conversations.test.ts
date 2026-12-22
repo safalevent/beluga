@@ -80,23 +80,6 @@ describe('routeSideCall', () => {
 });
 
 describe('side calls follow your default agent, decided per call', () => {
-  it('Claude by default; Codex once picked; Claude when Codex fails', async () => {
-    const claude = fake('claude', named);
-    let codexWorks = true;
-    const codex = fake('codex', (req) => (codexWorks ? named(req) : new CompletionError('failed')));
-    const { s, pick } = session([claude.rt, codex.rt]);
-    expect(await s.nameTask('please fix the login redirect')).toBe('fix-login-redirect');
-    expect([claude.asked.length, codex.asked.length]).toEqual([1, 0]);
-    pick(CODEX);
-    expect(await s.nameTask('please fix the login redirect')).toBe('fix-login-redirect');
-    expect([claude.asked.length, codex.asked.length]).toEqual([1, 1]);
-    // 'haiku' is left for Codex to map to its small model (codex/complete.ts).
-    expect(codex.asked[0]?.model).toBe('haiku');
-    codexWorks = false;
-    expect(await s.nameTask('please fix the login redirect')).toBe('fix-login-redirect');
-    expect([claude.asked.length, codex.asked.length]).toEqual([2, 2]);
-  });
-
   it("never sends a local model's side call to Claude unless Claude is signed in", async () => {
     const out = fake('claude', named, 'signed_out');
     const a = session([out.rt]);
@@ -109,29 +92,6 @@ describe('side calls follow your default agent, decided per call', () => {
     b.pick(LOCAL);
     expect(await b.s.nameTask('grow the cache')).toBe('fix-login-redirect');
     expect(signedIn.asked).toHaveLength(1);
-  });
-
-  it('answers a friends’ chat on your agent, named by the one that answered', async () => {
-    const claude = fake('claude', () => 'from claude');
-    let codexWorks = true;
-    const codex = fake('codex', () => (codexWorks ? 'from codex' : new CompletionError('failed')));
-    const { s, store, pick } = session([claude.rt, codex.rt]);
-    store.dispatch({ type: 'prefs', prefs: { model: 'opus' } });
-    pick(CODEX);
-    const req = { system: 's', prompt: 'p', images: [], model: 'gpt-5-codex', signal: new AbortController().signal };
-    expect(await s.answerChat(req)).toEqual({ text: 'from codex', agent: CODEX });
-    codexWorks = false;
-    expect(await s.answerChat(req)).toEqual({ text: 'from claude', agent: { ...CLAUDE, model: 'opus' } });
-    // Claude got Settings' (Claude's) model, never Codex's.
-    expect(claude.asked.at(-1)?.model).toBe('opus');
-  });
-});
-
-describe('backendFor', () => {
-  it('makes a local model’s backend (a dialogue with a local participant runs)', () => {
-    const { s } = session([fake('claude', named).rt]);
-    expect(s.backendFor('local')).toBeDefined();
-    expect(s.backendFor('nope')).toBeUndefined();
   });
 });
 

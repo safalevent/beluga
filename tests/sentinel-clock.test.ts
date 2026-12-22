@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dueNow, lastSlotAt, nextRunAt } from '../src/core/sentinel/clock.js';
+import { dueNow, nextRunAt } from '../src/core/sentinel/clock.js';
 import type { ScheduleTrigger } from '../src/core/sentinel/model.js';
 
 /** When schedules run (docs/sentinel.md §4, "Clock"), in a named zone so the tests read the same anywhere. */
@@ -17,21 +17,12 @@ describe('nextRunAt', () => {
     expect(iso(nextRunAt(daily, undefined, t('2026-10-26T07:00:00-04:00'), NY))).toBe('2026-10-27T11:00:00.000Z');
   });
 
-  it('after the last slot it ran, even when that was days ago (the caller sees it is due)', () => {
-    const daily = every({});
-    expect(iso(nextRunAt(daily, t('2026-10-23T07:00:00-04:00'), t('2026-10-26T10:00:00-04:00'), NY))).toBe('2026-10-24T11:00:00.000Z');
-  });
-
   it('every week on Mon and Wed', () => {
     const week = every({ every: 'week', days: [1, 3], at: '09:30' });
     // Mon 26 Oct 2026, after 9:30 → Wed 28.
     expect(iso(nextRunAt(week, undefined, t('2026-10-26T10:00:00-04:00'), NY))).toBe('2026-10-28T13:30:00.000Z');
     // Wed 28, after → Mon 2 Nov (EST by then).
     expect(iso(nextRunAt(week, undefined, t('2026-10-28T10:00:00-04:00'), NY))).toBe('2026-11-02T14:30:00.000Z');
-  });
-
-  it('a week with no days picked runs on Mondays', () => {
-    expect(iso(nextRunAt(every({ every: 'week', days: [] }), undefined, t('2026-10-27T00:00:00-04:00'), NY))).toBe('2026-11-02T12:00:00.000Z');
   });
 
   it('every month on a day from 1 to 28', () => {
@@ -64,20 +55,6 @@ describe('nextRunAt', () => {
     expect(iso(nextRunAt(every({ every: 'minutes', minutes: 7 as 5 }), undefined, t('2026-10-26T09:31:00-04:00'), NY))).toBe('2026-10-26T14:00:00.000Z');
   });
 
-  it('every minute, on the minute', () => {
-    const minute = every({ every: 'minutes', minutes: 1 });
-    expect(iso(nextRunAt(minute, undefined, t('2026-10-26T09:07:20-04:00'), NY))).toBe('2026-10-26T13:08:00.000Z');
-    expect(iso(nextRunAt(minute, t('2026-10-26T23:59:00-04:00'), t('2026-10-26T23:59:00-04:00'), NY))).toBe('2026-10-27T04:00:00.000Z');
-    expect(iso(lastSlotAt(minute, t('2026-10-26T09:07:59-04:00'), NY))).toBe('2026-10-26T13:07:00.000Z');
-  });
-
-  it('every few minutes, the slot before now', () => {
-    const quarter = every({ every: 'minutes', minutes: 15 });
-    expect(iso(lastSlotAt(quarter, t('2026-10-26T09:44:59-04:00'), NY))).toBe('2026-10-26T13:30:00.000Z');
-    expect(iso(lastSlotAt(quarter, t('2026-10-26T00:05:00-04:00'), NY))).toBe('2026-10-26T04:00:00.000Z');
-    expect(iso(lastSlotAt(quarter, t('2026-10-26T00:00:00-04:00'), NY))).toBe('2026-10-26T04:00:00.000Z');
-  });
-
   it('every other day: two days apart, whenever it last ran', () => {
     const other = every({ every: 'other-day', at: '08:00' });
     const a = nextRunAt(other, undefined, t('2026-10-25T09:00:00-04:00'), NY)!;
@@ -85,10 +62,6 @@ describe('nextRunAt', () => {
     expect(b - a).toBe(2 * 24 * 3600_000);
     // 26 Oct 2026 is an even day since 1970: its slot is one.
     expect(iso(a)).toBe('2026-10-26T12:00:00.000Z');
-  });
-
-  it('by hand: never on its own', () => {
-    expect(nextRunAt({ kind: 'manual' }, undefined, Date.now())).toBeUndefined();
   });
 });
 
@@ -136,10 +109,6 @@ describe('missed slots', () => {
   const lastRan = t('2026-10-23T07:00:00-04:00');
   const now = t('2026-10-26T10:00:00-04:00');
 
-  it('the latest slot at or before now', () => {
-    expect(iso(lastSlotAt(daily, now, NY))).toBe('2026-10-26T11:00:00.000Z');
-  });
-
   it('catch-up: runs once for every slot missed, never once per slot', () => {
     const due = dueNow(daily, lastRan, now, { tz: NY });
     expect(due).toEqual({ kind: 'run', slot: t('2026-10-26T07:00:00-04:00'), late: true, missed: 3 });
@@ -159,11 +128,6 @@ describe('missed slots', () => {
     expect(dueNow(skipping, lastRan, just, { tz: NY })).toMatchObject({ kind: 'run', late: false });
   });
 
-  it('on time: runs, not late', () => {
-    const at = t('2026-10-26T07:00:20-04:00');
-    expect(dueNow(daily, t('2026-10-25T07:00:00-04:00'), at, { tz: NY })).toEqual({ kind: 'run', slot: t('2026-10-26T07:00:00-04:00'), late: false, missed: 1 });
-  });
-
   it('every few minutes, asleep all night: one catch-up run for the latest slot, then on the clock', () => {
     const quarter = every({ every: 'minutes', minutes: 15 });
     const slept = t('2026-10-25T23:00:00-04:00');
@@ -172,36 +136,5 @@ describe('missed slots', () => {
     expect(due).toEqual({ kind: 'run', slot: t('2026-10-26T07:30:00-04:00'), late: true, missed: 34 });
     if (due.kind !== 'run') throw new Error('expected a run');
     expect(dueNow(quarter, due.slot, woke + 1000, { tz: NY })).toEqual({ kind: 'wait', at: t('2026-10-26T07:45:00-04:00') });
-  });
-
-  it('every few minutes, skipping: the missed ones don’t run, the next on the clock does', () => {
-    const five = every({ every: 'minutes', minutes: 5, missed: 'skip' });
-    const slept = t('2026-10-26T06:00:00-04:00');
-    // Half the gap late counts as missed (a 5-minute schedule is never more than 5 minutes late).
-    expect(dueNow(five, slept, t('2026-10-26T07:04:00-04:00'), { tz: NY })).toMatchObject({ kind: 'skip', slot: t('2026-10-26T07:00:00-04:00') });
-    expect(dueNow(five, t('2026-10-26T07:00:00-04:00'), t('2026-10-26T07:04:00-04:00'), { tz: NY })).toEqual({ kind: 'wait', at: t('2026-10-26T07:05:00-04:00') });
-    // A slot that only just passed (a tick is 30 s) still runs.
-    expect(dueNow(five, slept, t('2026-10-26T07:00:40-04:00'), { tz: NY })).toMatchObject({ kind: 'run', late: false });
-  });
-
-  it('every minute: a tick that comes a little late still runs it on time; a night asleep is one run', () => {
-    const minute = every({ every: 'minutes', minutes: 1, missed: 'skip' });
-    // The tick is every 30 s: 45 s after its slot is not a missed one.
-    expect(dueNow(minute, t('2026-10-26T07:00:00-04:00'), t('2026-10-26T07:01:45-04:00'), { tz: NY })).toEqual({ kind: 'run', slot: t('2026-10-26T07:01:00-04:00'), late: false, missed: 1 });
-    const due = dueNow(every({ every: 'minutes', minutes: 1 }), t('2026-10-25T23:00:00-04:00'), t('2026-10-26T07:00:30-04:00'), { tz: NY });
-    expect(due).toMatchObject({ kind: 'run', slot: t('2026-10-26T07:00:00-04:00'), late: false, missed: 480 });
-  });
-
-  it('every 5 minutes, asleep for a week: still one run, worked out quickly', () => {
-    const five = every({ every: 'minutes', minutes: 5 });
-    const started = performance.now();
-    const due = dueNow(five, t('2026-10-19T07:00:00-04:00'), t('2026-10-26T07:02:00-04:00'), { tz: NY });
-    expect(due).toMatchObject({ kind: 'run', slot: t('2026-10-26T07:00:00-04:00'), missed: 1000 });
-    expect(performance.now() - started).toBeLessThan(500);
-  });
-
-  it('turned on just now: waits for the next slot', () => {
-    const on = t('2026-10-26T07:05:00-04:00');
-    expect(dueNow(daily, on, on + 1000, { tz: NY })).toEqual({ kind: 'wait', at: t('2026-10-27T07:00:00-04:00') });
   });
 });

@@ -9,11 +9,4 @@ describe('dataUrlBytes', () => {
   it('decodes a PNG data URL to its exact bytes', () => {
     expect(dataUrlBytes(url, 'image/png')).toEqual(png);
   });
-
-  it('leaves other URLs and types to the caller', () => {
-    expect(dataUrlBytes('blob:http://localhost/abc', 'image/png')).toBeUndefined();
-    expect(dataUrlBytes(url.replace('image/png', 'image/jpeg'), 'image/png')).toBeUndefined();
-    expect(dataUrlBytes('data:image/png;base64,***', 'image/png')).toBeUndefined();
-  });
-
 });

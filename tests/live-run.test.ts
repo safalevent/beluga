@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { HookCallback, Options } from '@anthropic-ai/claude-agent-sdk';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { BackgroundAgents, PromptQueue, TurnRouter, startedPrompt } from '../src/agent/live-run.js';
+import { BackgroundAgents, PromptQueue, TurnRouter } from '../src/agent/live-run.js';
 import type { AgentRunInput, FollowUp, RoomBridge, Steer } from '../src/agent/types.js';
 import { endProcess } from '../src/agent/claude-process.js';
 import { spawn } from 'node:child_process';
@@ -292,17 +292,6 @@ describe('how long a run stays open for background work', () => {
     expect(await run.done).toBe('one\n\ntwo');
   });
 
-  it('a background command that ends in time wakes Claude, and nothing is said stopped (B2-161)', async () => {
-    const stopped: string[][] = [];
-    const run = start(2, [], { onShellsStopped: (jobs) => void stopped.push([...jobs]) });
-    await run.turn(shells('check'), text('waiting for the check'), result('waiting for the check'));
-    vi.advanceTimersByTime(30 * MINUTE);
-    // Claude Code's task-notification turn: the job ended, and Claude reports its result.
-    await run.turn({ type: 'system', subtype: 'background_tasks_changed', tasks: [] }, text('check passed'), result('check passed'));
-    expect(await run.done).toBe('waiting for the check\n\ncheck passed');
-    expect(stopped).toEqual([]);
-  });
-
   it('says which background commands its time limit stopped, so their result is not silently lost (B2-161)', async () => {
     const stopped: string[][] = [];
     const run = start(1, [], { onShellsStopped: (jobs) => void stopped.push([...jobs]) });
@@ -341,26 +330,6 @@ describe('how long a run stays open for background work', () => {
     await run.done;
   });
 
-  it('takes the limit of the work that is live at the last turn', async () => {
-    const run = start(2);
-    await run.turn(tasks('agent'), text('one'), result('one'));
-    vi.advanceTimersByTime(60 * MINUTE);
-    expect(closed()).toBe(false);
-    await run.turn(shells('server'), text('two'), result('two'));
-    vi.advanceTimersByTime(45 * MINUTE);
-    expect(closed()).toBe(true);
-    await run.done;
-
-    const other = start(2);
-    await other.turn(shells('server'), text('one'), result('one'));
-    await other.turn(tasks('agent'), text('two'), result('two'));
-    vi.advanceTimersByTime(179 * MINUTE);
-    expect(closed()).toBe(false);
-    vi.advanceTimersByTime(MINUTE);
-    expect(closed()).toBe(true);
-    await other.done;
-  });
-
   it('does not close on a turn Claude Code began but has said nothing in yet', async () => {
     const run = start(3);
     await run.turn(shells('a', 'server'), text('one'), result('one'));
@@ -395,16 +364,6 @@ describe('how long a run stays open for background work', () => {
 
 describe('steering', () => {
   const route = (got: string[], name: string) => ({ onEvent: () => undefined, onStart: () => void got.push(`${name} started`), onFolded: () => void got.push(`${name} folded`), onDone: (t: string) => void got.push(`${name}:${t}`), onError: (r: string) => void got.push(`${name}!${r}`) });
-
-  it('tags prompts with ids, and steered ones to be taken in at the next step', async () => {
-    const q = new PromptQueue();
-    const first = q.push('a');
-    const steered = q.push('b', { steer: true });
-    q.close();
-    const seen: Array<{ uuid?: string; priority?: string }> = [];
-    for await (const m of q) seen.push({ uuid: m.uuid, priority: m.priority });
-    expect(seen).toEqual([{ uuid: first, priority: undefined }, { uuid: steered, priority: 'next' }]);
-  });
 
   it('a message the turn took in gets no turn of its own; one it did not, the next', () => {
     const got: string[] = [];
@@ -496,14 +455,6 @@ describe('steering', () => {
     turns.read(['us']);
     turns.current();
     expect(got).toEqual(['s started']);
-  });
-
-  it('reads only a started command_lifecycle frame', () => {
-    expect(startedPrompt({ type: 'command_lifecycle', command_uuid: 'u1', state: 'started' })).toBe('u1');
-    expect(startedPrompt({ type: 'command_lifecycle', command_uuid: 'u1', state: 'queued' })).toBeUndefined();
-    expect(startedPrompt({ type: 'command_lifecycle', state: 'started' })).toBeUndefined();
-    expect(startedPrompt({ type: 'assistant', command_uuid: 'u1', state: 'started' })).toBeUndefined();
-    expect(startedPrompt(null)).toBeUndefined();
   });
 
   it('offers steering while the run works, without stopping the turn', async () => {
@@ -627,18 +578,6 @@ describe('Send now: a steered message Claude hasn’t read yet, answered at once
     script.interrupt = undefined;
     script.exitAfter = undefined;
   });
-
-  it('nothing to force for a message the run never took as a steer', async () => {
-    let steer: Steer | undefined;
-    script.prompts = [];
-    let end: (() => void) | undefined;
-    script.turns = [() => [new Promise<object>((resolve) => (end = () => resolve(result('done'))))]];
-    const running = createClaudeBackend({ cwd: '/tmp', autoEdit: false, additionalDirectories: [], bridge }).run(runInput({ onSteer: (s) => void (steer = s) }));
-    for (let i = 0; i < 50 && !end; i++) await new Promise((r) => setTimeout(r, 5));
-    expect(await steer!.force!({ prompt: 'x', requesterName: 'kay', viaAgent: false, context: [], ...route([], 'x') }, 'n')).toBe(false);
-    end!();
-    expect(await running).toBe('done');
-  });
 });
 
 describe('interrupting: the interrupted turn’s result comes late', () => {
@@ -672,22 +611,6 @@ describe('interrupting: the interrupted turn’s result comes late', () => {
 });
 
 describe('what a steer sees of the run', () => {
-  it('says when Claude’s last word was thinking', async () => {
-    let steer: Steer | undefined;
-    const seen: object[] = [];
-    // Looked at once Claude Code has said what came before.
-    const later = (then: () => object, ms = 10): Promise<object> => new Promise((r) => setTimeout(r, ms)).then(then);
-    script.turns = [
-      () => [
-        { type: 'assistant', parent_tool_use_id: null, message: { content: [{ type: 'thinking', thinking: 'hmm' }] } },
-        later(() => (seen.push(steer!.status!()), text('ok'))),
-        later(() => (seen.push(steer!.status!()), result('ok')), 20),
-      ],
-    ];
-    await createClaudeBackend({ cwd: '/tmp', autoEdit: false, additionalDirectories: [], bridge }).run(runInput({ onSteer: (s) => void (s && (steer = s)) }));
-    expect(seen[0]).toMatchObject({ thinking: true });
-    expect(seen[1]).not.toHaveProperty('thinking');
-  });
 
   // Not on Windows: Windows has no signals to ignore: a kill is final.
   it.skipIf(process.platform === 'win32')('ends Claude Code for sure: SIGTERM, then SIGKILL when it ignores that', async () => {

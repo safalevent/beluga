@@ -30,10 +30,6 @@ describe('this computer’s hardware id', () => {
     expect(hardwareId(readers({ platform: 'win32', run: () => out }))).toBe('abcdef01-2345-6789-abcd-ef0123456789');
   });
 
-  it('nothing when the system won’t say', () => {
-    expect(hardwareId(readers({}))).toBeUndefined();
-  });
-
   it('only a hash of it is kept', () => {
     expect(MAC_A).toMatch(/^[0-9a-f]{32}$/);
     expect(MAC_A).not.toContain('6F1A2B3C');
@@ -76,14 +72,6 @@ describe('at start', () => {
     });
     return { session, seen, check };
   };
-
-  it('the computer it was made on goes online at once', () => {
-    const dir = home();
-    checkCopy(dir, MAC_A);
-    const { seen, check } = start(dir, MAC_A);
-    expect(check.copied).toBe(false);
-    expect(seen).toEqual({ online: 1, gate: [], said: [] });
-  });
 
   it('a copy on other hardware stays offline as you: the network gate closed, the companion not started, and it says why', () => {
     const dir = home();

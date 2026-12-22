@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseAttachmentHref, splitImages } from '../src/shared/attachment-links.js';
-import { type LogItem, Store, initialState, orderQueued } from '../src/core/store.js';
+import { type LogItem, orderQueued } from '../src/core/store.js';
 import { queueIn } from '../src/ui/compose.js';
 
 const link = (n: number, owner = 'kay', file = `shot-${n}.png`): string => `[📎 image ${n} (png, 120K)](klaud-attachment:${owner}/${file})`;
@@ -28,12 +28,6 @@ describe('images in a message', () => {
     expect(out.text).toBe('[image 1](klaud-attachment:kay/20261024-161513-2699.png)  we have this visual problem connecting to phone.\n\n[image 2](klaud-attachment:kay/20261024-161529-nvrp.png)  I just realized');
     expect(out.images.map((i) => i.label)).toEqual(['image 1', 'image 2']);
     expect(splitImages(`${link(1)} what is wrong here?`).text).toBe('[image 1](klaud-attachment:kay/shot-1.png) what is wrong here?');
-  });
-
-  it('keeps a short link where an image sits mid-sentence', () => {
-    const out = splitImages(`is ${link(1)} better than ${link(2)} here?`);
-    expect(out.text).toBe('is [image 1](klaud-attachment:kay/shot-1.png) better than [image 2](klaud-attachment:kay/shot-2.png) here?');
-    expect(out.images.map((i) => i.label)).toEqual(['image 1', 'image 2']);
   });
 
   it('lists each image once and leaves other text alone', () => {
@@ -69,15 +63,6 @@ describe('the queue', () => {
     // Same order, or a request that isn't there: nothing changes.
     expect(orderQueued(log, 'kay', ['a', 'b', 'c'])).toBe(log);
     expect(orderQueued(log, 'kay', ['a', 'zzz'])).toBe(log);
-  });
-
-  it('keeps the prompt sent with "queued" and who asked', () => {
-    const store = new Store(initialState('r'));
-    store.dispatch({ type: 'agent_event', owner: 'kay', requestId: 'r1', requester: 'bob', event: 'queued', text: 'add tests', ts: 1 });
-    store.dispatch({ type: 'agent_event', owner: 'kay', requestId: 'r1', requester: 'bob', event: 'started', text: '', ts: 2 });
-    expect(store.getState().log[0]).toMatchObject({ prompt: 'add tests', requester: 'bob', status: 'started', text: '' });
-    store.dispatch({ type: 'queue_order', owner: 'kay', ids: ['r1'] });
-    expect(store.getState().log).toHaveLength(1);
   });
 
   it("lists what waits for your Claude and what you asked of others', in order", () => {

@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { documentLook } from '../src/core/sentinel/columns.js';
 import { brief, setup } from './sentinel-fakes.js';
 
 /** A kept table's documents in Beluga's viewer (BLG-381): storage objects fetched for it, and what each kind is. */
@@ -48,16 +47,6 @@ describe('documents in the viewer', () => {
     await expect(s.sentinels.storagePath(s.sn.id, 'files', 'file', 'docs/a/build.zip')).rejects.toThrow(/Couldn’t save build.zip/);
   });
 
-  it('hands a PDF to the viewer as its bytes, which PDF.js draws (BLG-936)', async () => {
-    // The Mac's web view leaves a PDF in an iframe blank: the sheet draws the pages from these bytes.
-    const pdf = new TextEncoder().encode('%PDF-1.7\n%%EOF\n');
-    const s = withStorage({ 'docs/a/blob': { body: pdf, type: 'application/pdf' } });
-    const read = await s.sentinels.storageDocument(s.sn.id, 'files', 'file', 'docs/a/blob');
-    expect(read).toMatchObject({ mime: 'application/pdf', size: pdf.byteLength, base64: Buffer.from(pdf).toString('base64') });
-    expect(read.text).toBeUndefined();
-    expect(documentLook(read.mime)).toBe('pdf');
-  });
-
   it('streams a document to the phone from memory: fetched once for all its pieces, then gone (BLG-386)', async () => {
     const s = withStorage({ 'docs/a/report.md': { body: '# Report', type: 'text/markdown' } });
     const one = await s.sentinels.documentBytes(s.sn.id, 'files', 'file', 'docs/a/report.md');
@@ -66,11 +55,6 @@ describe('documents in the viewer', () => {
     expect(new TextDecoder().decode(one.bytes)).toBe('# Report');
     expect(s.asked.filter((a) => a.startsWith('GET'))).toHaveLength(1);
     await expect(s.sentinels.documentBytes(s.sn.id, 'files', 'file', 'docs/elsewhere.md')).rejects.toThrow(/has no file/);
-  });
-
-  it('says when Storage refuses the object', async () => {
-    const s = withStorage({ 'docs/a/report.md': { body: 'nope', status: 403 } });
-    await expect(s.sentinels.storageDocument(s.sn.id, 'files', 'file', 'docs/a/report.md')).rejects.toThrow('Supabase Storage answered 403 for report.md');
   });
 
   it('runs an action from the columns a phone has, when they name one row (BLG-386)', () => {

@@ -31,8 +31,6 @@ import s from './steps.module.css';
 
 type AgentItem = Extract<LogItem, { type: 'agent' }>;
 
-/** Tools that start a sub-agent: their step is the sub-agent's row. */
-const LAUNCH = new Set(['Task', 'Agent']);
 /** Finished steps shown below the "3 steps · 12s" line (the rest fold into it). */
 const RECENT_LIVE = 2;
 /** How long folding a finished card's steps takes (twice --dur, see .fold). */
@@ -113,13 +111,14 @@ export const AgentSteps = memo(function AgentSteps({
   }, [item.subagents]);
   const subIds = useMemo(() => new Set(subagents.map((x) => x.id)), [subagents]);
   const richOnes = Boolean(rich?.length);
-  // The main thread's steps: your own Claude's records, else its one-line steps in words.
+  // The main thread's steps: your own Claude's records, else its one-line steps in words. A step
+  // that has a row of its own (a sub-agent it started, a command that moved to the background) is that row.
   // A step that reads as it did stays the same object, so its row isn't drawn again (KLD-48).
   const before = useRef<readonly StepSummary[]>([]);
   const rows = useMemo<StepSummary[]>(() => {
     const lines = item.steps.filter((x) => !HIDDEN_STEPS.test(x));
     const next = rich?.length
-      ? rich.filter((x) => !x.parent && !(x.tool && LAUNCH.has(x.tool) && subIds.has(x.id)) && !HIDDEN_STEPS.test(x.title)).map(withWords)
+      ? rich.filter((x) => !x.parent && !subIds.has(x.id) && !HIDDEN_STEPS.test(x.title)).map(withWords)
       : lines.map((line, i) => lineStep(line, i, item.ts, running && i === lines.length - 1));
     // A live part (what a taken-over turn left running) draws no steps of its own, only its running work.
     const mine = part?.side === 'live' ? [] : part ? next.filter((x) => inHead(x, part.cut) === (part.side === 'head')) : next;

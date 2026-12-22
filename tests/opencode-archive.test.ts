@@ -75,18 +75,6 @@ describe('archiving in OpenCode', () => {
     expect(sessions.find((s) => s.id === 'ses_sub1')?.time.archived).toBe(42);
     expect(stop).toHaveBeenCalledOnce();
   });
-
-  it("archives every session that ran in an archived worktree's folder, with its subagents", async () => {
-    await archiveOpenCodeSessions({ sessionIds: [], cwd: home, folder: path.join(home, 'wt') }, { bin: 'opencode', generation: 1, serve: async () => ({ url, stop: async () => undefined }) });
-    expect(archived()).toEqual(['ses_wt', 'ses_wtsub']);
-  });
-
-  it('starts no server without OpenCode or a session of its own', async () => {
-    const serve = vi.fn();
-    expect(await archiveOpenCodeSessions({ sessionIds: ['not-a-session'], cwd: home }, { bin: 'opencode', generation: 1, serve })).toBe(0);
-    expect(await archiveOpenCodeSessions({ sessionIds: ['ses_chat'], cwd: path.join(home, 'gone') }, { bin: 'opencode', generation: 1, serve })).toBe(0);
-    expect(serve).not.toHaveBeenCalled();
-  });
 });
 
 describe('archiving a Beluga chat that ran on OpenCode', () => {

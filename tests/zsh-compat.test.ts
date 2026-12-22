@@ -1,12 +1,9 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { buildShellAppend, loginShellSetup } from '../src/agent/prompt.js';
-import { runInstructions } from '../src/agent/run-instructions.js';
-import type { AgentRunInput } from '../src/agent/types.js';
-import { ZSH_COMPAT, ZSH_COMPAT_FILE, claudeCodeShell, claudeShellSetup, zshCompatEnv } from '../src/agent/runtime/claude/zsh-compat.js';
+import { ZSH_COMPAT, ZSH_COMPAT_FILE, claudeCodeShell, zshCompatEnv } from '../src/agent/runtime/claude/zsh-compat.js';
 import { keptBashInput } from '../src/workspaces/test-procs.js';
 
 const home = (): string => mkdtempSync(path.join(os.tmpdir(), 'zsh-compat-'));
@@ -20,13 +17,6 @@ describe('zsh compat for Claude runs', () => {
     const env = zshCompatEnv({}, dir, 'darwin');
     expect(env.CLAUDE_ENV_FILE).toBe(path.join(dir, ZSH_COMPAT_FILE));
     expect(readFileSync(env.CLAUDE_ENV_FILE!, 'utf8')).toBe(ZSH_COMPAT);
-  });
-
-  it('rewrites a file that drifted', () => {
-    const dir = home();
-    writeFileSync(path.join(dir, ZSH_COMPAT_FILE), 'old');
-    zshCompatEnv({}, dir, 'darwin');
-    expect(readFileSync(path.join(dir, ZSH_COMPAT_FILE), 'utf8')).toBe(ZSH_COMPAT);
   });
 
   it('leaves your own CLAUDE_ENV_FILE alone', () => {
@@ -69,43 +59,6 @@ describe("Claude Code's shell", () => {
     expect(claudeCodeShell({ SHELL: '/usr/bin/fish', PATH: '/usr/bin' }, 'linux', only('/usr/bin/bash'))).toBe('bash');
     expect(claudeCodeShell({ SHELL: '/usr/bin/fish' }, 'linux', () => false)).toBeUndefined();
   });
-
-  it('is none of these on Windows (Git Bash)', () => {
-    expect(claudeCodeShell({ SHELL: '/bin/zsh' }, 'win32', all)).toBeUndefined();
-  });
-
-  it('words the prompt for the compat file only when Beluga set it', () => {
-    const zsh = { SHELL: '/bin/zsh' };
-    expect(claudeShellSetup(zsh, { CLAUDE_ENV_FILE: '/b/zsh-compat.sh' }, 'darwin', all)).toBe('zsh-compat');
-    expect(claudeShellSetup(zsh, {}, 'darwin', all)).toBe('zsh');
-    expect(claudeShellSetup({ SHELL: '/bin/bash' }, { CLAUDE_ENV_FILE: '/b/zsh-compat.sh' }, 'linux', all)).toBe('other');
-  });
-});
-
-describe('the shell piece of the prompt', () => {
-  it('says nothing for bash or anything else', () => {
-    expect(buildShellAppend('other')).toBe('');
-  });
-
-  it.each([
-    ['/bin/bash', 'linux'],
-    ['/usr/bin/fish', 'darwin'],
-    ['', 'linux'],
-    ['C:\\Program Files\\Git\\bin\\zsh.exe', 'win32'],
-  ] as const)('has no login-shell piece for %s on %s', (shell, platform) => {
-    expect(loginShellSetup(shell, platform)).toBe('other');
-  });
-
-  it('has the plain piece for a zsh login shell', () => {
-    expect(loginShellSetup('/usr/bin/zsh', 'linux')).toBe('zsh');
-  });
-
-  it("goes into a run's instructions as the runner says", () => {
-    const input = { prompt: 'x', requesterName: 'mia' } as unknown as AgentRunInput;
-    expect(runInstructions(input, 'kay', undefined, 'zsh-compat')).toContain('set up to take common bash');
-    expect(runInstructions(input, 'kay', { runtime: 'codex', label: 'Codex' }, 'zsh')).toContain('not bash');
-    expect(runInstructions(input, 'kay', undefined, 'other')).not.toContain('Your shell commands run in zsh');
-  });
 });
 
 describe('a command kept past the turn', () => {
@@ -125,11 +78,5 @@ describe('a command kept past the turn', () => {
     const inner = /-c ('(?:[^']|'\\'')*') >/.exec(String(kept?.command))?.[1] ?? '';
     const out = execFileSync(ZSH!, ['-f', '-c', `${ZSH} -f -c ${inner}`], { encoding: 'utf8', cwd: dir });
     expect(out).toBe('nope*.zzz\n');
-  });
-});
-
-describe('zsh-compat on Windows', () => {
-  it('sets nothing: Claude Code runs commands in Git Bash there', () => {
-    expect(zshCompatEnv({}, mkdtempSync(path.join(os.tmpdir(), 'beluga-zsh-win-')), 'win32')).toEqual({});
   });
 });

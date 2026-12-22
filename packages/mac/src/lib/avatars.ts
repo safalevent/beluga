@@ -60,8 +60,13 @@ const nothing = (): undefined => undefined;
  */
 export function useAvatarUrl(peerId: string, skip = false): string | undefined {
   const beluga = useMaybeBeluga();
-  const sha = useMaybeApp((s) => (skip ? undefined : avatarsOf(s.network).get(peerId)), undefined);
-  const cache = beluga ? cacheOf(beluga.client) : undefined;
+  const there = useMaybeApp((s) => (skip ? undefined : avatarsOf(s.network).get(peerId)), undefined);
+  // On another computer's or a factory's page: that place may not know the picture your own Beluga has.
+  const home = beluga?.machine && !skip && !there ? beluga.home : undefined;
+  const atHome = useSyncExternalStore(home ? home.store.subscribe : noSubscribe, () => (home ? avatarsOf(home.store.getState().network).get(peerId) : undefined));
+  const sha = there ?? atHome;
+  const from = home ?? beluga?.client;
+  const cache = from ? cacheOf(from) : undefined;
   const url = useSyncExternalStore(cache ? cache.subscribe : noSubscribe, cache && sha ? () => cache.get(sha) : nothing);
   useEffect(() => {
     if (cache && sha && !cache.get(sha)) void cache.load(sha);

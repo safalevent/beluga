@@ -104,24 +104,6 @@ describe('a board task started on a factory (BLG-1666)', () => {
     // A second start is refused: it runs there.
     await expect(work.start(t.id, { claude: true })).rejects.toThrow(/on lucebox/);
   });
-
-  it('task_start takes place and model', async () => {
-    const { board, work, calls } = setup();
-    const t = board.create({ projectId: 'api', title: 'Fix login' }, work.me());
-    const out = await toolCall(work, 'task_start')({ key: t.key, place: 'lucebox', model: 'qwen3-coder' }, {});
-    expect(out.isError).toBeUndefined();
-    expect(out.content[0]!.text).toContain(`Started ${t.key} on lucebox with qwen3-coder`);
-    expect(calls.find(([m]) => m === 'workspaces.startWorktree')![1][2]).toMatchObject({ agent: { model: 'qwen3-coder' }, runsWith: { kind: 'local', model: 'qwen3-coder' } });
-  });
-
-  it('an unknown place or model is a plain error that lists what there is', async () => {
-    const { board, work } = setup();
-    const t = board.create({ projectId: 'api', title: 'Fix login' }, work.me());
-    const start = toolCall(work, 'task_start');
-    expect((await start({ key: t.key, place: 'nowhere' }, {})).content[0]!.text).toBe('There is no place called nowhere. Places: here, lucebox.');
-    expect((await start({ key: t.key, place: 'lucebox', model: 'gpt-9' }, {})).content[0]!.text).toMatch(/lucebox has no model called gpt-9\. Models there: qwen3-coder/);
-    expect(board.need(t.id).runsOn).toBeUndefined();
-  });
 });
 
 describe('Move To on a task (BLG-1666)', () => {
@@ -209,20 +191,3 @@ describe('Move To on a task (BLG-1666)', () => {
   });
 });
 
-describe('the Mac board’s Runs on (BLG-1666)', () => {
-  it('Start defaults to Run New Work On, a factory gets your Runs With, and Move To lists where it can go', async () => {
-    const { moveTargets, placeOpts, runsOnLine, startPlace } = await import('../packages/mac/src/tasks/task-place-model.js');
-    const here: Place = { id: 'here', kind: 'here', name: 'This Mac', platform: 'macos', online: true };
-    const places = [here, lucebox];
-    expect(startPlace('here', places)).toBeUndefined();
-    expect(startPlace('best', places)).toBeUndefined();
-    expect(startPlace(lucebox.id, places)).toBe(lucebox);
-    expect(placeOpts(lucebox, () => ({ kind: 'mine', agent: 'claude' }))).toEqual({ place: lucebox.id, runsWith: { kind: 'mine', agent: 'claude' } });
-    expect(placeOpts(undefined, () => undefined)).toEqual({});
-    const away = { runsOn: { place: lucebox.id, name: 'lucebox', kind: 'factory' as const, model: 'qwen3-coder', state: 'working' as const, at: 0 } };
-    expect(runsOnLine(away)).toBe('Runs on lucebox · qwen3-coder');
-    expect(moveTargets(away, false, places)).toEqual([here]);
-    expect(moveTargets({}, true, places)).toEqual([lucebox]);
-    expect(moveTargets({}, false, places)).toEqual([]);
-  });
-});

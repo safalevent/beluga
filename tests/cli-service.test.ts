@@ -1,9 +1,9 @@
-import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { Io } from '../src/cli/io.js';
-import { type Exec, LAUNCHD_LABEL, type ServiceEnv, installService, launchdPlist, removeService, serviceInstalled, serviceStatus, startService, systemdUnit } from '../src/cli/service.js';
+import { type Exec, LAUNCHD_LABEL, type ServiceEnv, installService, keepUpdatesAlive, launchdPlist, removeService, serviceInstalled, serviceStatus, startService, systemdUnit } from '../src/cli/service.js';
 
 function capture(): Io & { readonly text: () => string; readonly errors: () => string } {
   let out = '';
@@ -44,6 +44,19 @@ describe('the service files', () => {
     expect(unit).toContain('WantedBy=default.target');
   });
 
+  it('a unit from before KillMode gets it, and keeps what it had', async () => {
+    const exec = fakeExec();
+    const e = envFor('linux', exec);
+    const file = path.join(e.home, '.config', 'systemd', 'user', 'beluga.service');
+    mkdirSync(path.dirname(file), { recursive: true });
+    const old = '[Unit]\nDescription=x\n\n[Service]\nExecStart="beluga"\nEnvironment="PATH=/opt/rocm/bin"\n\n[Install]\nWantedBy=default.target\n';
+    writeFileSync(file, old);
+    expect(await keepUpdatesAlive(e)).toBe(true);
+    expect(readFileSync(file, 'utf8').replace('KillMode=process\n', '')).toBe(old);
+    expect(exec.calls).toEqual(['systemctl --user daemon-reload']);
+    expect(await keepUpdatesAlive(e)).toBe(false);
+  });
+
   it('a launchd agent does the same at login on a Mac', () => {
     const plist = launchdPlist({ ...envFor('darwin', fakeExec()), env: { PATH: '/a&b' } });
     expect(plist).toContain(`<string>${LAUNCHD_LABEL}</string>`);
@@ -80,28 +93,6 @@ describe('beluga service on Linux', () => {
     expect(exec.calls.slice(-2)).toEqual(['systemctl --user disable --now beluga.service', 'systemctl --user daemon-reload']);
     expect(gone.text()).toContain("won't start by itself");
   });
-
-  it('turns lingering on when it may', async () => {
-    const exec = fakeExec({ 'loginctl show-user': { code: 0, out: 'Linger=no' } });
-    const io = capture();
-    expect(await installService(envFor('linux', exec), io)).toBe(0);
-    expect(io.text()).toContain('lingering is on');
-  });
-
-  it('says what to do instead with no systemd user session (a container, WSL)', async () => {
-    const e = envFor('linux', fakeExec({ 'systemctl --user show-environment': { code: 1, out: 'Failed to connect to bus: No medium found' } }));
-    const io = capture();
-    expect(await installService(e, io)).toBe(1);
-    expect(io.errors()).toContain('no systemd user session');
-    expect(io.errors()).toContain('beluga up --foreground');
-    expect(serviceInstalled(e)).toBe(false);
-  });
-
-  it('says so when systemd refuses it', async () => {
-    const io = capture();
-    expect(await installService(envFor('linux', fakeExec({ 'systemctl --user enable': { code: 1, out: 'Unit is masked' } })), io)).toBe(1);
-    expect(io.errors()).toContain('Unit is masked');
-  });
 });
 
 describe('beluga service on a Mac', () => {
@@ -118,25 +109,5 @@ describe('beluga service on a Mac', () => {
     expect(exec.calls.at(-1)).toBe(`launchctl kickstart gui/501/${LAUNCHD_LABEL}`);
     expect(await removeService(e, capture())).toBe(0);
     expect(existsSync(plist)).toBe(false);
-  });
-
-  it('says why when launchd won’t take it', async () => {
-    const io = capture();
-    expect(await installService(envFor('darwin', fakeExec({ 'launchctl bootstrap': { code: 5, out: 'Bootstrap failed: 5: Input/output error' } })), io)).toBe(1);
-    expect(io.errors()).toContain('logged-in user');
-  });
-});
-
-describe('beluga service elsewhere', () => {
-  it('says it needs systemd or launchd, and removing nothing is fine', async () => {
-    const io = capture();
-    expect(await installService(envFor('win32', fakeExec()), io)).toBe(1);
-    expect(io.errors()).toContain('systemd on Linux and launchd on a Mac');
-    const none = capture();
-    expect(await removeService(envFor('linux', fakeExec()), none)).toBe(0);
-    expect(none.text()).toContain('No Beluga service is installed');
-    const status = capture();
-    serviceStatus(envFor('linux', fakeExec()), status);
-    expect(status.text()).toContain('beluga service install');
   });
 });

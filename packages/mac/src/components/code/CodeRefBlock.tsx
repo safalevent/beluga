@@ -5,6 +5,8 @@ import { Icon } from '../Icon.js';
 import { ActionsContext, type ActionItem } from '../SpecMenu.js';
 import { Button, IconButton, Tip } from '../ui.js';
 import { copyText } from '../../lib/copy.js';
+import { useCopied } from '../markdown/CodeBlock.js';
+import { useOwnerReadWhy } from '../../factory/item/use-factory-item.js';
 import { toast, useApi, useApp, useBeluga } from '../../lib/beluga.js';
 import { quoteInBox } from '../../chat/message-menu.js';
 import { goToCode } from '../../lib/go-to-code.js';
@@ -51,9 +53,14 @@ export function CodeRefView({ ref_: ref, wsId }: { ref_: CodeRef; wsId: string |
   const [picked, setPicked] = useState<number[]>([]);
   const [anchor, setAnchor] = useState<number>();
   const win = refWindow(ref);
+  const notYours = useOwnerReadWhy('workbench.excerpt', wsId);
   useEffect(() => {
     if (!wsId) {
       setProblem('Lines from a worktree show in its own conversation');
+      return;
+    }
+    if (notYours) {
+      setProblem(notYours);
       return;
     }
     let alive = true;
@@ -67,7 +74,7 @@ export function CodeRefView({ ref_: ref, wsId }: { ref_: CodeRef; wsId: string |
     return () => {
       alive = false;
     };
-  }, [api, wsId, ref.path, win.from, win.to]);
+  }, [api, wsId, ref.path, win.from, win.to, notYours]);
 
   const marked = new Set(ref.highlight);
   const rows = excerpt?.lines.map((text, i) => ({ text, n: excerpt.from + i, marked: marked.has(excerpt.from + i) })) ?? [];
@@ -99,6 +106,7 @@ export function CodeRefView({ ref_: ref, wsId }: { ref_: CodeRef; wsId: string |
     setPicked((p) => (p.includes(n) ? p.filter((x) => x !== n) : [...p, n]));
   };
   const say = (text: string): void => toast(client, text, 'success');
+  const [copied, copy, failed] = useCopied();
   const all = excerpt ? excerpt.lines.join('\n') : '';
   const items: ActionItem[] = [
     { label: 'Go to File', icon: 'file', disabled: !wsId, onSelect: goTo },
@@ -119,7 +127,7 @@ export function CodeRefView({ ref_: ref, wsId }: { ref_: CodeRef; wsId: string |
             </button>
           </Tip>
           <span className={s.grow} />
-          <IconButton size="small" icon="copy" label="Copy the code" disabled={!excerpt} onClick={() => void copyText(all).then(() => say('Copied the code'))} />
+          <IconButton size="small" icon={copied ? 'check' : failed ? 'x' : 'copy'} label={copied ? 'Copied' : failed ? 'Couldn’t copy' : 'Copy the code'} disabled={!excerpt} onClick={() => copy(all)} />
           <IconButton size="small" icon="external" label="Open in Editor" disabled={!wsId} onClick={open} />
         </figcaption>
         {ref.note ? <div className={s.refNote}>{ref.note}</div> : null}

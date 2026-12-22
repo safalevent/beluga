@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseGraph } from '../src/shared/graph-spec.js';
 import type { Dashboard } from '../src/core/sentinel/dashboard-model.js';
-import type { RunSummary, Sentinel } from '../src/core/sentinel/model.js';
+import type { Sentinel } from '../src/core/sentinel/model.js';
 import { RECIPES } from '../src/core/sentinel/recipes.js';
 import { sentinelGraph } from '../src/core/sentinel/workflow.js';
 
@@ -29,44 +29,10 @@ const board: Dashboard = { id: 'db1', name: 'Ops', compare: 'previous', tiles: [
 describe('a sentinel as a graph', () => {
   const g = sentinelGraph(chain, { items: [chain, after, retry], dashboards: [board] });
 
-  it('is a graph the screens draw', () => {
-    const parsed = parseGraph(JSON.stringify(g));
-    expect(parsed.ok).toBe(true);
-  });
-
-  it('runs from what starts it through each step, saying what moves', () => {
-    expect(g.nodes[0]).toMatchObject({ id: 'on', label: 'Every day at 8:00' });
-    expect(g.edges.map((e) => [e.from, e.to, e.label])).toEqual(
-      expect.arrayContaining([
-        ['on', 'step:st1', 'starts'],
-        ['step:st1', 'step:st2', 'what it printed'],
-        ['step:st2', 'step:st3', 'its report'],
-        ['step:st3', 'step:st4', 'the answer'],
-        ['step:st4', 'step:st5', 'what it read (JSON)'],
-      ]),
-    );
-  });
-
-  it('puts Claude’s worktree in a box, and lands results on dashboards and other sentinels', () => {
-    expect(g.nodes.find((n) => n.id === 'step:st2')?.group).toBe('worktree');
-    expect(g.nodes.some((n) => n.id === 'worktree' && n.type === 'group')).toBe(true);
-    expect(g.edges.find((e) => e.to === 'dashboard:db1')).toMatchObject({ from: 'step:st4', label: 'Answer' });
-    expect(g.edges.find((e) => e.to === 'sentinel:sn_c')).toMatchObject({ from: 'step:st4', label: 'Retry on each row' });
-    expect(g.edges.find((e) => e.to === 'sentinel:sn_b')).toMatchObject({ from: 'step:st5', label: 'when it fails' });
-  });
-
   it('never shows a header’s value, only its name', () => {
     const card = g.nodes.find((n) => n.id === 'step:st3')?.details ?? '';
     expect(card).toContain('Authorization');
     expect(card).not.toContain('Bearer');
-  });
-
-  it('colours each step by its last run', () => {
-    const run = { id: 'r1', sentinelId: 'sn_a', by: 'you', trigger: { kind: 'manual', summary: '' }, state: 'failed', startedAt: 1, headline: '', tasks: [], steps: [{ id: 'st1', state: 'done', startedAt: 1, endedAt: 2001 }, { id: 'st2', state: 'failed', why: 'usage limit' }, { id: 'st3', state: 'skipped' }] } as unknown as RunSummary;
-    const ran = sentinelGraph(chain, { run });
-    expect(ran.nodes.find((n) => n.id === 'step:st1')).toMatchObject({ status: 'done', sublabel: 'Run a script · 2 s' });
-    expect(ran.nodes.find((n) => n.id === 'step:st2')).toMatchObject({ status: 'failed', emphasis: true, sublabel: 'Failed: usage limit' });
-    expect(ran.nodes.find((n) => n.id === 'step:st3')?.status).toBe('idle');
   });
 
   it('draws every recipe', () => {

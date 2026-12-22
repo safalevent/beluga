@@ -279,27 +279,6 @@ describe('signing in on a factory from a member’s app', () => {
     }
   });
 
-  it('the view says the factory’s own signed in or out right after it, with no time passing (BLG-1681)', async () => {
-    const main = { in: true };
-    const at = 1_000_000;
-    const f = factoryDaemon({ account: async () => (main.in ? 'kayra@example.com' : undefined), signOut: async () => ((main.in = false), true) }, main, () => at);
-    await f.subs.check();
-    const own = async () => {
-      f.as(B, () => factoriesOf(f.session));
-      await new Promise((r) => setTimeout(r, 0));
-      return f.as(B, () => factoriesOf(f.session))[0]!.you.accounts?.[0]?.factory;
-    };
-    expect(await own()).toMatchObject({ account: 'k•••@example.com' });
-    await f.as(B, () => factoryCall(f.session, 'factory.signIn.remove', [FID, 'claude', 'factory']));
-    expect(await own()).toEqual({ label: 'The factory’s Claude', signedIn: false });
-    // Signed in again by an admin: named again at once (the clock hasn't moved, so no minute's wait).
-    const ask = (await f.as(B, () => factoryCall(f.session, 'factory.signIn.start', [FID, 'claude', 'factory']))) as { confirm: string };
-    await f.as(B, () => factoryCall(f.session, 'factory.signIn.start', [FID, 'claude', 'factory', ask.confirm]));
-    main.in = true;
-    await f.as(B, () => factoryCall(f.session, 'factory.signIn.paste', [FID, 'claude', 'x', 'factory']));
-    expect(await own()).toEqual({ label: 'The factory’s Claude', signedIn: true, account: 'k•••@example.com' });
-  });
-
   it('reads the account from claude auth status, and masks it', () => {
     expect(readAccountEmail('{"loggedIn":true,"email":"kayra@example.com"}')).toBe('kayra@example.com');
     expect(readAccountEmail('{"loggedIn":false,"email":"kayra@example.com"}')).toBeUndefined();

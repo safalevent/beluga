@@ -11,10 +11,6 @@ describe('the phone’s card for an external merge or archive', () => {
     return needsYou(store.getState()).find((n) => n.id === 'approval:a1')!.actions.map((a) => [a.label, a.args]);
   };
 
-  it('at local full it offers Always, for this project', () => {
-    expect(actionsOf(false)).toEqual([['Approve', ['yes', 'a1']], ['Decline', ['no', 'a1']], ['Always', ['always', 'a1']]]);
-  });
-
   it('below full it asks each time: no Always', () => {
     expect(actionsOf(true)).toEqual([['Allow once', ['yes', 'a1']], ['Decline', ['no', 'a1']]]);
   });

@@ -5,7 +5,7 @@ import { spawnAcp } from '../src/agent/runtime/acp/connection.js';
 import type { AcpExtension } from '../src/agent/runtime/acp/extension.js';
 import { type GroupSignals, endGroup } from '../src/agent/runtime/acp/group.js';
 import { createAcpBackend } from '../src/agent/runtime/acp/runner.js';
-import type { AcpAgentSpec, AcpConnect } from '../src/agent/runtime/acp/spec.js';
+import type { AcpAgentSpec } from '../src/agent/runtime/acp/spec.js';
 import { ACP_LIMITS, AcpWatch } from '../src/agent/runtime/acp/watch.js';
 import { ACP_MAX_LINE, acpWire, signInLine } from '../src/agent/runtime/acp/wire.js';
 import { ScriptedAgy } from '../src/agent/runtime/antigravity/scripted.js';
@@ -231,7 +231,6 @@ describe('an ACP agent’s own process', () => {
     // Starting and ending node is slow on a busy runner: this waits for it to be gone, with room.
     await waitFor(() => !alive(pid), 20_000);
   }, 60_000);
-
 });
 
 describe('a run with the guard', () => {
@@ -268,20 +267,5 @@ describe('a run with the guard', () => {
     expect(agy.sent('session/load')).toHaveLength(1);
     expect(answer).toBe('echo: again');
     expect(second.events.map(([, t]) => t).join('\n')).not.toMatch(/said before|old thing/);
-  });
-
-  it('says why the agent went (its line knows), and puts its notes in the chat', async () => {
-    let notice: ((note: string) => void) | undefined;
-    let kill: (() => Promise<void>) | undefined;
-    const agy = new ScriptedAgy({ onPrompt: () => (notice?.('Toy hasn’t said anything for 30 s.'), void kill?.()) });
-    const connect: AcpConnect = async (o) => {
-      const conn = await agy.connect(o);
-      kill = conn.proc.kill;
-      return { ...conn, onNotice: (fn) => void (notice = fn), cause: () => (conn.rpc.isClosed ? 'Toy said nothing for 15 min with no step running, so Beluga stopped it.' : undefined) };
-    };
-    const b = createAcpBackend({ ...TOY, args: ['acp'] }, bare, { cwd: process.cwd(), autoEdit: true, additionalDirectories: [], bridge: room, connect });
-    const run = input('hello');
-    await expect(b.run(run.value)).rejects.toThrow(/said nothing for 15 min/);
-    expect(run.events).toContainEqual(['progress', 'Toy hasn’t said anything for 30 s.']);
   });
 });

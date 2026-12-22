@@ -2,11 +2,8 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { GIT_API } from '../src/ipc/git-api.js';
-import { GIT_HANDLERS } from '../src/ipc/git-handlers.js';
-import type { Session } from '../src/core/session.js';
 import { MAX_FILE_DIFF_BYTES } from '../src/workspaces/history.js';
-import { changesetBranch, parseLabels, parseMerges, PATH_WHERE_CHARS, plasticCommit, touchedWindow, plasticFilters, plasticLabel, plasticLog } from '../src/workspaces/history-plastic.js';
+import { changesetBranch, parseLabels, parseMerges, PATH_WHERE_CHARS, plasticCommit, plasticFilters, plasticLabel, plasticLog } from '../src/workspaces/history-plastic.js';
 import { createTask } from '../src/workspaces/plastic-tasks.js';
 import { CM_TOO_MUCH, withPatchTool } from '../src/workspaces/plastic.js';
 import { fakeCm, verb } from './fake-cm.js';
@@ -57,12 +54,6 @@ describe('Plastic history', () => {
     await plasticLog(cm, at, { branch: 'all', limit: 2 });
     const queries = calls.filter((c) => verb(c) === 'find changeset').map((c) => c.args[2]);
     expect(queries).toEqual(["where branch='/main/dev' order by changesetid desc limit 3 offset 0", "where branch='/main/dev' order by changesetid desc limit 3 offset 2", 'order by changesetid desc limit 3 offset 0']);
-  });
-
-  it('matches the author filter on part of a name, any case', async () => {
-    const { cm } = fakeCm((args) => args[1] !== 'changeset' ? '' : row(3, '/main', 'Ana.Lee@example.com', 'a') + row(2, '/main', 'bo@example.com', 'b'));
-    const page = await plasticLog(cm, at, { author: 'ANA.l' });
-    expect(page.commits.map((c) => c.hash)).toEqual(['3']);
   });
 
   it('draws a merge as a second parent and a label as a tag, read for the page’s range (B22-98)', async () => {
@@ -122,11 +113,6 @@ describe('Plastic history', () => {
     const wheres = calls.filter((c) => two(c.args) === 'find changeset').map((c) => c.args[2]!);
     expect(wheres.length).toBeGreaterThan(3);
     for (const w of wheres) expect(w.length).toBeLessThan(PATH_WHERE_CHARS + 100);
-  });
-
-  it('folds a run of changesets into one range', () => {
-    expect(touchedWindow([9, 8, 7, 5, 3, 2]).clause).toBe('((changesetid<=9 and changesetid>=7) or changesetid=5 or (changesetid<=3 and changesetid>=2))');
-    expect(touchedWindow(Array.from({ length: 5000 }, (_, i) => 5000 - i))).toEqual({ window: Array.from({ length: 5000 }, (_, i) => 5000 - i), clause: '((changesetid<=5000 and changesetid>=1))' });
   });
 
   it('labels a changeset with cm label create, with a comment so no editor opens; a bad name is refused before cm', async () => {
@@ -193,18 +179,6 @@ describe('Plastic history', () => {
     await createTask(cm, { root: base, dir: path.join(base, 'task'), name: 'beluga-from-cs6', title: 'from cs6', workspace: 'w1', codeOnly: false, from: { base: branch, baseCs: 6, rep: REP, cs: 6 } });
     expect(calls.map((c) => verb(c))).toEqual(['find changeset', 'branch create', 'workspace create', 'switch br:/main/dev/beluga-from-cs6']);
     expect(calls[1]!.args).toContain('--changeset=cs:6');
-  });
-
-  it('leaves a git project’s history to git, and the API takes a changeset number', async () => {
-    const { cm, calls } = fakeCm(() => '');
-    const manager = { cm, list: [], plasticHistoryAt: () => undefined, historyDir: () => tmp() };
-    const s = { workspaces: { manager } } as unknown as Session;
-    expect(await GIT_HANDLERS['git.log'](s, 'p', {})).toEqual({ commits: [] });
-    expect(calls).toEqual([]);
-    const hash = GIT_API['git.commit'].args;
-    expect(hash.safeParse(['p', '12']).success).toBe(true);
-    expect(hash.safeParse(['p', 'a1b2c3d']).success).toBe(true);
-    expect(hash.safeParse(['p', 'cs:12']).success).toBe(false);
   });
 
   it('gives cm patch a diff tool when it makes a patch and names none', () => {

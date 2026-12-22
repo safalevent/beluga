@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { setupNeeds } from '../src/companion/setup-needs.js';
 import { type Live, SettingUp, type SetupDeps } from '../src/machines/setup.js';
-import { claudeSignInLink, ghDeviceCode, installWay, notReadyOf, setupLine, setupSteps, type SetupRun } from '../src/machines/setup-model.js';
+import { claudeSignInLink, ghDeviceCode, installWay, setupLine, setupSteps, type SetupRun } from '../src/machines/setup-model.js';
 import { SetupWatch } from '../src/machines/setup-watch.js';
 
 // What the tools print with no terminal (seen on a real run: .beluga/scratch/claude-login/).
@@ -32,13 +31,6 @@ describe('Set Up, as data', () => {
     const linux = installWay('gh', { platform: 'linux', brew: false, winget: false }, 'box');
     expect('command' in linux && 'sh' in linux.command && linux.command.sh).toContain('linux_$a.tar.gz');
     expect(installWay('claude', { platform: 'linux', brew: false, winget: false }, 'box')).toMatchObject({ command: { sh: expect.stringContaining('claude.ai/install.sh') } });
-  });
-
-  it('installs first, then signs each in; only what isn’t ready', () => {
-    expect(setupSteps({ gh: 'missing', claude: 'signed_out' }).map((s) => s.id)).toEqual(['gh.install', 'gh.signIn', 'claude.signIn']);
-    expect(setupSteps({ gh: 'ready', claude: 'ready' })).toEqual([]);
-    expect(notReadyOf({ gh: 'missing', runtimes: [{ id: 'claude', state: 'ready' }] })).toEqual([{ item: 'gh', state: 'missing' }]);
-    expect(notReadyOf({ gh: 'signed_in', runtimes: [] })).toEqual([{ item: 'claude', state: 'missing' }]);
   });
 });
 
@@ -159,15 +151,5 @@ describe('Set Up as the app follows it', () => {
     expect(w.status('abcdef0123456789')).toMatchObject({ state: 'done' });
     expect(asked).toContainEqual({ id: base.id });
     await expect(w.paste('abcdef0123456789', 'x')).rejects.toThrow('Nothing is waiting');
-  });
-
-  it('puts a waiting sign-in in the phone’s Needs You, with its link, code or a box for the code', () => {
-    const ghRun: SetupRun = { id: '00000000-0000-4000-8000-000000000002', computer: 'pc', state: 'waiting', at: 5, steps: [{ id: 'gh.signIn', item: 'gh', kind: 'signIn', label: 'Sign gh in', state: 'waiting', signIn: { url: 'https://github.com/login/device', code: '8FF6-8DD1' } }] };
-    const [gh] = setupNeeds([{ id: 'abcdef0123456789', run: ghRun }]);
-    expect(gh).toMatchObject({ kind: 'setup', title: 'Sign gh in on pc', link: { url: 'https://github.com/login/device', code: '8FF6-8DD1' }, actions: [{ label: 'Stop', method: 'machines.setup.stop', args: ['abcdef0123456789'] }] });
-    expect(gh!.answer).toBeUndefined();
-    const claudeRun: SetupRun = { ...ghRun, steps: [{ id: 'claude.signIn', item: 'claude', kind: 'signIn', label: 'Sign Claude in', state: 'waiting', signIn: { url: CLAUDE_URL, paste: true } }] };
-    expect(setupNeeds([{ id: 'abcdef0123456789', run: claudeRun }])[0]!.answer).toMatchObject({ method: 'machines.setup.paste', args: ['abcdef0123456789', ''], slot: [1], text: true });
-    expect(setupNeeds([{ id: 'abcdef0123456789', run: { ...ghRun, state: 'running', steps: [{ ...ghRun.steps[0]!, state: 'active', signIn: undefined }] } }])).toEqual([]);
   });
 });

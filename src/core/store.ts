@@ -49,6 +49,7 @@ import { type ChatTriage, triageKey } from './triage/model.js';
 import type { CompanionSlice } from '../companion/protocol.js';
 import type { AskedMark } from '../shared/question-group.js';
 import type { ReactionEvent } from '../shared/reactions.js';
+import type { WrittenBy } from '../shared/written-by.js';
 import { INBOX_NEW_CHATS_DEFAULT, type InboxNewChats } from '../shared/inbox-order.js';
 import { WRITING_STYLE_DEFAULT } from '../shared/writing-style.js';
 import { type ChatReactAction, reactOnLog } from './chat-reactions.js';
@@ -108,6 +109,8 @@ export type LogItem =
       readonly agent?: AgentRef;
       /** An external agent sent it through its owner's Beluga: the words aren't the sender's. */
       readonly via?: MessageVia;
+      /** On a factory: the member who wrote it (`from` is the factory's own id). Left out: from before it was kept, or nobody's own words. */
+      readonly by?: WrittenBy;
       /** The request this message is to your Claude (its card's requestId): how its card's state shows on it (a steer Claude hasn't read yet). */
       readonly request?: string;
       /** Sent to steer the turn your Claude is on (⌥↩): sent but not read until Claude reads it (see shared/claude-notices.ts steeredMessages). */
@@ -339,6 +342,8 @@ export interface Approval {
   readonly words?: { readonly yes: string; readonly no: string };
   /** An agent on a factory asks for something of this computer (machines/factory-asks.ts): the factory, and its chat there, whose page shows the card too. */
   readonly factory?: { readonly id: string; readonly chat: string };
+  /** That agent's command: Allow for this message (answer `message`) covers its other commands in the project for that message. */
+  readonly message?: boolean;
 }
 
 export interface Location {
@@ -886,7 +891,7 @@ export type Action =
   | { type: 'hosting'; hosting: Hosting }
   | { type: 'welcome'; self: PeerInfo }
   | { type: 'peers'; peers: readonly PeerInfo[] }
-  | { type: 'chat'; id: string; from: string; text: string; ts: number; byAgent: boolean; channel?: string; request?: string; steer?: true; queued?: true; agent?: AgentRef; via?: MessageVia; dialogue?: DialogueMark; fromApp?: string }
+  | { type: 'chat'; id: string; from: string; text: string; ts: number; byAgent: boolean; channel?: string; request?: string; steer?: true; queued?: true; agent?: AgentRef; via?: MessageVia; dialogue?: DialogueMark; fromApp?: string; by?: WrittenBy }
   | ChatReactAction
   /** `id`/`ts` are stamped before reducing (see stampAction). */
   | { type: 'system'; text: string; level?: 'info' | 'warn' | 'error'; channel?: string; id?: string; ts?: number; said?: SaidBy; shipped?: ShippedMark; merged?: MergedMark; deployed?: DeployedMark; plan?: PlanMark; asked?: AskedMark; dialogue?: DialogueMark; taskRun?: TaskRunMark }
@@ -1400,12 +1405,13 @@ export function reduceDomain(state: DomainState, action: Action): DomainState {
           type: 'chat',
           channel: action.channel ?? 'room',
           from: action.from,
-          name: peerName(state, action.from) + (action.byAgent ? `'s ${agentName(action.agent)}` : ''),
+          name: (action.by ? clean(action.by.name) : peerName(state, action.from)) + (action.byAgent ? `'s ${agentName(action.agent)}` : ''),
           text: clean(action.text),
           ts: action.ts,
           byAgent: action.byAgent,
           ...(action.byAgent && action.agent ? { agent: action.agent } : {}),
           ...(action.via ? { via: action.via } : {}),
+          ...(action.by ? { by: { id: action.by.id, name: clean(action.by.name) } } : {}),
           ...(action.request ? { request: action.request } : {}),
           ...(action.steer ? { steer: true as const } : {}),
           ...(action.queued ? { queued: true as const } : {}),

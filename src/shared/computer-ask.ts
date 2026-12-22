@@ -12,6 +12,10 @@ export const MAX_ASK_ANSWER_CHARS = 256 * 1024;
 export const MAX_ASK_COMMAND = 500;
 export const MAX_ASK_SECONDS = 120;
 
+/** The most a branch's new commits, or a file, may be. As base64 it stays under one frame of the link (4 MB). */
+export const MAX_SENT_BYTES = 2 * 1024 * 1024;
+const Sent = z.string().min(1).max(Math.ceil(MAX_SENT_BYTES / 3) * 4);
+
 /** The most of a tool's input (as JSON) one call may give, and of its answer. */
 export const MAX_TOOL_INPUT_CHARS = 16 * 1024;
 export const MAX_TOOL_ANSWER_CHARS = 64 * 1024;
@@ -40,6 +44,10 @@ export const ComputerWant = z.discriminatedUnion('kind', [
     /** The run's model reads pictures: send the answer's too. An older computer doesn't know this and sends text. */
     pictures: z.literal(true).optional(),
   }),
+  // Its branch's new commits as a git bundle, to push with their GitHub; one file; and its chat, to go on there (BLG-1747, BLG-1748).
+  z.object({ kind: z.literal('branch'), branch: z.string().min(1).max(200), bundle: Sent, project: project.optional() }),
+  z.object({ kind: z.literal('save'), name: z.string().min(1).max(200), data: Sent, to: z.string().max(1000).optional(), project: project.optional() }),
+  z.object({ kind: z.literal('take') }),
 ]);
 export type ComputerWant = z.infer<typeof ComputerWant>;
 
@@ -49,6 +57,11 @@ export const ComputerAsk = z.object({
   want: ComputerWant,
 });
 export type ComputerAsk = z.infer<typeof ComputerAsk>;
+
+/** What a computer says to a request it doesn't know: one with an older Beluga says it to a newer kind. */
+export const NOT_KNOWN = 'That is not something this computer can be asked.';
+/** The kinds an older Beluga doesn't know. */
+export const NEWER_WANTS: ReadonlySet<ComputerWant['kind']> = new Set(['branch', 'save', 'take']);
 
 /** `working`: it is being answered. `asking`: a card waits for the member. */
 export const AskAck = z.enum(['working', 'asking']);

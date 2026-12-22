@@ -25,11 +25,13 @@ import { useSidebarWork } from './use-sidebar-work.js';
 /**
  * The sidebar's Factories section (BLG-1629): one group per factory you're in, between Projects and
  * your friends. A group is the factory's work: yours (Mine), then other members' (Others', folded
- * until you open it). Invite and Settings are behind its •••. The section's + joins one; in no factory, a quiet Join row (BLG-1638).
+ * until you open it). Invite and Settings are behind its •••. The section's + joins one more. In no
+ * factory there is no section at all: the ways in are an invite and Settings › Your Computers › Add a Computer… › •••.
  */
 export function FactoriesSection() {
   const { factories, factorySources, marks } = useSidebarWork();
   const groups = useMemo(() => factoryGroupsOf(factories, factorySources, marks, factoryMachineId), [factories, factorySources, marks]);
+  if (!groups.length) return null;
   const join = <IconButton size="small" icon="plus" label="Join a Factory" onClick={() => openFactoryJoin()} />;
   return (
     <Section id={FACTORIES_SECTION} title="Factories" action={join}>
@@ -37,7 +39,6 @@ export function FactoriesSection() {
         {groups.map((g) => (
           <FactoryGroupView key={g.factory.id} group={g} marks={marks} />
         ))}
-        {groups.length ? null : <Row className={side.hintRow} icon={<Icon name="factory" size={13} />} label="Join a Factory…" detail="A computer your team works on together. Open an invite link, or join with one here." onClick={() => openFactoryJoin()} data-factory-join />}
       </div>
     </Section>
   );

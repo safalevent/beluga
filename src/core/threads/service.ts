@@ -8,7 +8,7 @@ import { LOCAL_RUNTIME } from '../../shared/local-endpoints.js';
 import { decodeFailure } from '../../shared/run-failure.js';
 import type { Effort } from '../../shared/settings-schema.js';
 import { type RunsFor, subscribedModels } from '../../shared/subscriptions.js';
-import { type ThreadRecord, type ThreadState } from '../../shared/threads.js';
+import { type ThreadRecord, type ThreadState, type ThreadWork } from '../../shared/threads.js';
 import { CHATS_PROJECT } from '../../workspaces/manager.js';
 import type { DeleteLoss, Project, Workspace } from '../../workspaces/types.js';
 import { familyIds } from './family.js';
@@ -70,6 +70,8 @@ export interface ThreadServiceDeps {
   readonly deleteLoss?: (id: string) => Promise<DeleteLoss>;
   /** Bring an archived chat back for a message; throws why when it stays archived. */
   readonly restore?: (id: string) => Promise<void>;
+  /** Bring a worktree thread's work back to its parent worktree (BLG-1614). `parent`: unset when the parent is no worktree. */
+  readonly carry?: (child: Workspace, parent: Workspace | undefined, busy: () => boolean, hold?: string) => Promise<ThreadWork | undefined>;
   readonly wakeMs?: number;
   /** Your computers and the factories you're in, for a thread started there (BLG-1667). */
   readonly places?: TaskPlaces;
@@ -121,6 +123,7 @@ export class ThreadService {
       setThread: deps.setThread,
       owe: (parent, requestId) => this.owe(parent, requestId),
       wake: deps.wake,
+      ...(deps.carry ? { carry: (n: ThreadNode) => this.carryOf(n) } : {}),
       ...(deps.wakeMs !== undefined ? { wakeMs: deps.wakeMs } : {}),
     });
     this.offAction = deps.store.onAction((action) => this.onAction(action));
@@ -262,17 +265,19 @@ export class ThreadService {
       ...(input.key ? { key: input.key } : {}),
       ...(where.kind === 'read' ? { readOnly: true as const } : {}),
     };
+    // A worktree thread of a worktree chat in the same project starts on that chat's branch (BLG-1614): it sees the parent's commits, and its own merge back holds only its work.
+    const base = where.kind === 'worktree' ? (input.base ?? parentBranch(from.ws, where.projectId)) : undefined;
     const given = input.title?.trim();
     const title = given || input.task.replace(/\s+/g, ' ').trim().slice(0, 60);
     this.reserved.set(from.root, (this.reserved.get(from.root) ?? 0) + 1);
     let child: Workspace | undefined;
     try {
-      child = where.kind === 'read' ? await this.deps.newChat(where.projectId, title, { ...(where.dir ? { dir: where.dir } : {}), ...(given ? {} : { titleFrom: input.task }), thread }) : await this.deps.newWorktree(where.projectId, title, { ...(input.base ? { base: input.base } : {}), ...(agent ? { agent } : {}), thread });
+      child = where.kind === 'read' ? await this.deps.newChat(where.projectId, title, { ...(where.dir ? { dir: where.dir } : {}), ...(given ? {} : { titleFrom: input.task }), thread }) : await this.deps.newWorktree(where.projectId, title, { ...(base ? { base } : {}), ...(agent ? { agent } : {}), thread });
     } finally {
       this.reserved.set(from.root, (this.reserved.get(from.root) ?? 1) - 1);
       if (!child) this.sent.delete(requestId);
     }
-    if (!child) throw new Error(where.kind === 'read' ? 'Beluga could not make the chat. Try again.' : `Beluga could not make the worktree. Check that ${input.base ? `base "${input.base}"` : 'the project'} is correct, then try again.`);
+    if (!child) throw new Error(where.kind === 'read' ? 'Beluga could not make the chat. Try again.' : `Beluga could not make the worktree. Check that ${base ? `base "${base}"` : 'the project'} is correct, then try again.`);
     // A person's Stop landed while the chat was being made: the chat stays, with no work in it.
     if (reached()) {
       this.deps.setThread(child.id, { ...thread, owed: [], stopped: { by: 'person', at: Date.now() }, outcome: { state: 'stopped', summary: 'A person stopped the parent before this thread began.', at: Date.now(), delivered: true } });
@@ -285,9 +290,19 @@ export class ThreadService {
     if (input.agent?.effort) this.deps.setEffort(child.id, input.agent.effort);
     const channel = `${WS}${child.id}`;
     if (plan) this.deps.store.dispatch({ type: 'plan_mode', channel, on: true });
-    this.send(threadTaskPrompt(from.title, input.task), channel, requestId, false, input.task);
+    this.send(threadTaskPrompt(from.title, input.task, where.kind === 'worktree'), channel, requestId, false, input.task);
     const harness = agent?.label ?? 'your default agent';
-    return `Started thread "${child.id}" (${harness}, ${where.kind === 'read' ? 'read-only chat' : `worktree ${child.branch ?? child.name}`}${plan ? ', plan mode' : ''}). Its result comes back to this chat when its turn ends. You can end your turn now.`;
+    return `Started thread "${child.id}" (${harness}, ${where.kind === 'read' ? 'read-only chat' : `worktree ${child.branch ?? child.name}`}${plan ? ', plan mode' : ''}). Its result comes back to this chat when its turn ends${base && !input.base ? `, and its commits are merged into this chat's branch ${base}` : ''}. You can end your turn now.`;
+  }
+
+  /** A finished thread's work, brought back to its parent's worktree when it is one. */
+  private carryOf(n: ThreadNode): Promise<ThreadWork | undefined> {
+    const child = this.deps.find(n.id);
+    if (!child || n.thread.readOnly || child.kind !== 'worktree' || !this.deps.carry) return Promise.resolve(undefined);
+    const parent = n.thread.parent.startsWith(WS) ? this.deps.find(n.thread.parent.slice(WS.length)) : undefined;
+    const state = n.thread.outcome?.state;
+    const hold = state && state !== 'done' ? `the thread's turn ended as ${state}, so Beluga did not merge its work` : undefined;
+    return this.deps.carry(child, parent?.kind === 'worktree' ? parent : undefined, () => this.liveMap().has(n.thread.parent), hold);
   }
 
   private parentOf(channel: string): { readonly title: string; readonly root: string; readonly depth: number; readonly ws?: Workspace } {
@@ -691,3 +706,8 @@ export class ThreadService {
 }
 
 const isFinal = (event: string): boolean => event === 'done' || event === 'error' || event === 'denied';
+
+/** The parent's own branch, when it is a git worktree in the project the thread works in. */
+function parentBranch(ws: Workspace | undefined, projectId: string): string | undefined {
+  return ws?.kind === 'worktree' && ws.projectId === projectId && ws.branch && !ws.plasticTask ? ws.branch : undefined;
+}

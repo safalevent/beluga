@@ -121,6 +121,9 @@ export interface DownPiece {
   readonly mtime?: number;
 }
 
+/** What a piece asked for past the file's end answers (it got shorter since). */
+export const PAST_THE_END = 'That download went wrong; try again';
+
 /** On the computer: the piece of `file` at `off` (a file, never a secret, up to MAX_UPLOAD_BYTES). */
 export async function readPieceHere(file: string, off: number): Promise<DownPiece> {
   if (!path.isAbsolute(file)) throw new Error('Name the file by its whole path');
@@ -128,7 +131,7 @@ export async function readPieceHere(file: string, off: number): Promise<DownPiec
   const info = await stat(file);
   if (!info.isFile()) throw new Error('Only a file downloads (copy a folder’s path instead)');
   if (info.size > MAX_UPLOAD_BYTES) throw new Error(`That file is too big to download (up to ${MAX_UPLOAD_BYTES / 1024 / 1024} MB)`);
-  if (off < 0 || off > info.size) throw new Error('That download went wrong; try again');
+  if (off < 0 || off > info.size) throw new Error(PAST_THE_END);
   const length = Math.min(UPLOAD_PIECE, info.size - off);
   const bytes = Buffer.alloc(length);
   const handle = await open(file, 'r');

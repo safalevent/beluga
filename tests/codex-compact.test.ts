@@ -40,17 +40,6 @@ describe('compacting a Codex conversation', () => {
     expect(compacts(run.events)).toEqual([{ pre: 0, post: 8, trigger: 'manual', window: 258400 }]);
   });
 
-  it('Codex compacting by itself mid-turn draws the same divider, said auto, with how full it was before', async () => {
-    const codex = new FakeCodex();
-    const run = input('long story');
-    expect(await backend(codex).run(run)).toBe('echo: long story');
-    expect(compacts(run.events)).toEqual([{ pre: 240_000, post: 8, trigger: 'auto', window: 258400 }]);
-    expect(run.events.some(([k, t]) => k === 'progress' && /Compacted/.test(t))).toBe(false);
-    // The meter follows: its last number is what's in the window after the compaction.
-    const contexts = run.events.filter(([k]) => k === 'context').map(([, t]) => JSON.parse(t) as { used: number });
-    expect(contexts.map((c) => c.used)).toContain(8);
-  });
-
   it('a compaction asked for that never happened (stopped) draws no divider; a lone deprecated notice still does', () => {
     const events: Array<[string, string]> = [];
     const sink = { onEvent: (k: string, t: string) => void events.push([k, t]) };

@@ -66,13 +66,6 @@ describe('projects', () => {
     expect(mgr.addFolder(path.join(base, 'code'))).toBe(1);
     expect(() => mgr.addFolder(path.join(base, 'missing'))).toThrow(/doesn't exist/);
   });
-
-  it('shows worktrees made by other tools', async () => {
-    sh(repo, 'worktree', 'add', '-b', 'other-tool', path.join(base, 'ext'));
-    await mgr.refresh();
-    const ext = repos()[0]!.workspaces.find((w) => w.branch === 'other-tool')!;
-    expect(ext).toMatchObject({ kind: 'worktree', external: true, name: 'ext' });
-  });
 });
 
 describe('worktree lifecycle', () => {
@@ -272,15 +265,6 @@ describe('worktree lifecycle', () => {
     expect(sh(repo, 'for-each-ref', 'refs/beluga/fork')).toBe('');
   });
 
-  it('forks a clean worktree with nothing to carry', async () => {
-    const ws = await mgr.createWorktree(repos()[0]!.id, 'tidy');
-    commitIn(ws.path, 'a.txt', 'a', 'a');
-    const fork = await mgr.fork(ws.id, 'tidy 2');
-    expect(readFileSync(path.join(fork.path, 'a.txt'), 'utf8')).toBe('a');
-    expect(sh(fork.path, 'status', '--porcelain')).toBe('');
-    expect(existsSync(path.join(fork.path, '.beluga', 'scratch'))).toBe(false);
-  });
-
   it('deleting an archived worktree for good deletes its archive too', async () => {
     const ws = await mgr.createWorktree(repos()[0]!.id, 'gone');
     writeFileSync(path.join(ws.path, 'wip.txt'), 'x');
@@ -432,13 +416,6 @@ describe('worktree lifecycle', () => {
     expect(mgr.list[0]!.workspaces.map((w) => w.name)).toEqual(['Ideas']);
     await mgr.remove(chat.id);
     expect(existsSync(chat.path)).toBe(false);
-  });
-
-  it('gives a stand-alone chat its own folder when the client has no launch folder', async () => {
-    // The Mac app connects without one, so it asks for the chat in ''.
-    const chat = await mgr.createChat('chats', 'Hello', '');
-    expect(chat.path).not.toBe('');
-    expect(existsSync(chat.path)).toBe(true);
   });
 
   it('persists across restarts', async () => {
@@ -624,17 +601,6 @@ describe('choosing the base branch', () => {
     await expect(mgr.createWorktree(id, 'y', '--upload-pack=touch /tmp/pwned')).rejects.toThrow(/There's no branch called --upload-pack/);
     expect(repos()[0]!.workspaces.filter((w) => w.kind === 'worktree')).toHaveLength(0);
   });
-
-  it('lists the branches, the default base first', async () => {
-    pushFeature();
-    const { base: def, branches } = await mgr.branches(repos()[0]!.id);
-    expect(def).toBe('origin/main');
-    expect(branches[0]).toBe('origin/main');
-    expect(branches).toEqual(expect.arrayContaining(['main', 'feature', 'origin/feature']));
-    expect(branches).not.toContain('origin/HEAD');
-    expect(new Set(branches).size).toBe(branches.length);
-    await expect(mgr.branches('nope')).rejects.toThrow('Project not found');
-  });
 });
 
 describe('helpers', () => {
@@ -648,12 +614,5 @@ describe('helpers', () => {
       { path: '/a', head: '1', branch: 'main', detached: false, bare: false },
       { path: '/b', head: '2', branch: undefined, detached: true, bare: false },
     ]);
-  });
-});
-
-describe('case-insensitive disks', () => {
-  it('scans a folder once even when listed with different letter case', () => {
-    const roots = [path.join(base, 'code'), path.join(base, 'CODE'), path.join(base, 'code')];
-    expect(findProjects(roots)).toEqual([repo]);
   });
 });

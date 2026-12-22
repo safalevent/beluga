@@ -2,7 +2,8 @@ import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { isSecretPath } from '../core/shares.js';
-import type { DownPiece } from './uploads.js';
+import { NotSaved, copyTroubleWords, keptWontDo } from './copy-errors.js';
+import { type DownPiece, PAST_THE_END } from './uploads.js';
 import type { Preview, PreviewHave } from './previews.js';
 
 /**
@@ -14,7 +15,8 @@ import type { Preview, PreviewHave } from './previews.js';
  * computer, a worktree's scratch file under `<worktree>/.beluga/scratch/…`, anything else under its
  * whole path. Nothing else of the scratch folder comes. A kept copy is used again while it's the same
  * as there (size and time changed, asked for without its bytes), and when the computer is offline.
- * Secrets are never fetched. Capped, the least used going first. A computer forgotten takes its copies with it.
+ * One bigger than the asker's limit isn't fetched: its size is answered, for the screen to ask first.
+ * A fetch says how far it is, and can be cancelled. Secrets are never fetched. Capped, the least used going first. A computer forgotten takes its copies with it.
  */
 
 /** How much the copies keep, all computers together. */
@@ -25,8 +27,10 @@ export const COPY_FRESH_MS = 10_000;
 export type Call = (method: string, args: readonly unknown[]) => Promise<unknown>;
 
 export interface CopyOptions {
-  /** Not fetched when it's bigger than this (a picture posted in a chat comes on its own only when it's small). */
+  /** Not fetched when it's bigger than this (`big` says how big): asked first, or never when nobody asked for it. */
   readonly maxBytes?: number;
+  /** How far the fetch is, after each piece. Not called for a kept copy. */
+  readonly onProgress?: (received: number, total: number) => void;
 }
 
 export interface Copy {
@@ -34,6 +38,21 @@ export interface Copy {
   readonly path: string;
   /** It's the kept copy: the computer couldn't be asked. */
   readonly offline?: boolean;
+}
+
+/** Bigger than the asker's limit, so nothing came: its size there. */
+export interface TooBig {
+  readonly path?: undefined;
+  readonly big: number;
+}
+
+export const CANCELLED = 'Cancelled';
+
+interface Fetching {
+  readonly job: Promise<Copy | TooBig>;
+  readonly abort: AbortController;
+  /** Everyone who asked for it hears how far it is. */
+  readonly progress: Set<NonNullable<CopyOptions['onProgress']>>;
 }
 
 export interface FileCopiesOptions {
@@ -74,11 +93,32 @@ export function previewPathOf(dir: string, machine: string, remote: string): str
 
 const EXT: Record<string, string> = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/gif': '.gif', 'image/webp': '.webp' };
 
+/** `call`, given up on at once when `signal` aborts (a piece over a slow link can take a while). */
+const cancellable =
+  (call: Call, signal: AbortSignal): Call =>
+  (method, args) =>
+    new Promise((resolve, reject) => {
+      const stop = (): void => reject(new Error(CANCELLED));
+      if (signal.aborted) return stop();
+      signal.addEventListener('abort', stop, { once: true });
+      void call(method, args)
+        .then(resolve, reject)
+        .finally(() => signal.removeEventListener('abort', stop));
+    });
+
 const errorText = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+
+/** A step on this computer's own disk, told apart from what the other computer answers. */
+const saving = <T>(step: Promise<T>): Promise<T> =>
+  step.catch((err: unknown) => {
+    throw new NotSaved(errorText(err));
+  });
 
 export class FileCopies {
   /** Copies being fetched now, by where they go: two asks for one file share the fetch. */
-  private readonly inFlight = new Map<string, Promise<Copy>>();
+  private readonly inFlight = new Map<string, Fetching>();
+  /** Previews being fetched now, by where they go. */
+  private readonly previewing = new Map<string, Promise<Copy>>();
   /** When each copy was last checked against the computer. */
   private readonly checked = new Map<string, number>();
   private trimming?: Promise<void>;
@@ -93,39 +133,70 @@ export class FileCopies {
    * A local copy of `remote` on computer `machine` (named `name` in what it says), fetched through
    * `call` when it's not kept or changed there. Offline: the kept copy, else an error that says so.
    */
-  async fetch(machine: string, name: string, remote: string, call: Call, opts: CopyOptions = {}): Promise<Copy> {
+  async fetch(machine: string, name: string, remote: string, call: Call, opts?: CopyOptions & { readonly maxBytes?: undefined }): Promise<Copy>;
+  async fetch(machine: string, name: string, remote: string, call: Call, opts?: CopyOptions): Promise<Copy | TooBig>;
+  async fetch(machine: string, name: string, remote: string, call: Call, opts: CopyOptions = {}): Promise<Copy | TooBig> {
     const file = path.basename(remote.replace(/\\/g, '/'));
     if (isSecretPath(remote)) throw new Error(`${file} holds secrets, so it stays on ${name}`);
     const to = copyPathOf(this.opts.dir, machine, remote);
     if (!to) throw new Error(`Name the file on ${name} by its whole path`);
     const running = this.inFlight.get(to);
-    if (running) return running;
-    const job = this.get(name, file, remote, to, call, opts).finally(() => this.inFlight.delete(to));
-    this.inFlight.set(to, job);
+    if (running) {
+      if (opts.onProgress) running.progress.add(opts.onProgress);
+      const got = await running.job;
+      // The one under way had a smaller limit than this ask.
+      return got.path === undefined && (opts.maxBytes === undefined || got.big <= opts.maxBytes) ? this.fetch(machine, name, remote, call, opts) : got;
+    }
+    const abort = new AbortController();
+    const progress: Fetching['progress'] = new Set(opts.onProgress ? [opts.onProgress] : []);
+    const job = this.get(name, file, remote, to, cancellable(call, abort.signal), opts.maxBytes, (n, total) => progress.forEach((say) => say(n, total))).finally(() => this.inFlight.delete(to));
+    this.inFlight.set(to, { job, abort, progress });
     return job;
   }
 
-  private async get(name: string, file: string, remote: string, to: string, call: Call, opts: CopyOptions): Promise<Copy> {
-    const kept = await fs.stat(to).catch(() => undefined);
-    if (kept?.isFile() && this.now() - (this.checked.get(to) ?? -Infinity) < COPY_FRESH_MS) return this.used(to, kept.mtimeMs);
-    let first: DownPiece;
+  /** Stop fetching `remote` of computer `machine` → whether it was being fetched. Nothing half-done is left. */
+  cancel(machine: string, remote: string): boolean {
+    const running = this.inFlight.get(copyPathOf(this.opts.dir, machine, remote) ?? '');
+    running?.abort.abort();
+    return Boolean(running);
+  }
+
+  private async get(name: string, file: string, remote: string, to: string, call: Call, maxBytes: number | undefined, say: (received: number, total: number) => void): Promise<Copy | TooBig> {
+    const found = await fs.stat(to).catch(() => undefined);
+    const kept = found?.isFile() ? found : undefined;
+    if (kept && this.now() - (this.checked.get(to) ?? -Infinity) < COPY_FRESH_MS) return this.used(to, kept.mtimeMs);
+    let changed = false;
     try {
       // Asked at the kept copy's end: an unchanged file answers with its size and time, no bytes.
-      first = (await call('machines.download.piece', [remote, kept?.isFile() ? kept.size : 0])) as DownPiece;
+      let first = await this.pieceAt(call, remote, kept?.size ?? 0);
+      if (kept && first && first.total === kept.size && (first.mtime === undefined || Math.floor(kept.mtimeMs) === first.mtime)) {
+        this.checked.set(to, this.now());
+        return await this.used(to, kept.mtimeMs);
+      }
+      changed = true;
+      // It changed: from its start (one that got shorter had no such piece).
+      if (kept || !first) first = (await call('machines.download.piece', [remote, 0])) as DownPiece;
+      if (maxBytes !== undefined && first.total > maxBytes) return { big: first.total };
+      await this.download(to, remote, call, first, say);
     } catch (err) {
-      if (kept?.isFile()) return { ...(await this.used(to, kept.mtimeMs)), offline: true };
-      throw new Error(`Can’t get ${file}: ${this.why(err, name)}, and no copy of it is kept on this computer`);
+      if (errorText(err) === CANCELLED) throw err;
+      // The kept copy only stands in when the computer couldn't say: not once it's known to be old, taken away from you there, or gone.
+      if (kept && !changed && !keptWontDo(err)) return { ...(await this.used(to, kept.mtimeMs)), offline: true };
+      throw new Error(copyTroubleWords(err, file, name));
     }
-    const same = kept?.isFile() && first.total === kept.size && (first.mtime === undefined || Math.floor(kept.mtimeMs) === first.mtime);
-    if (same) {
-      this.checked.set(to, this.now());
-      return this.used(to, kept!.mtimeMs);
-    }
-    if (opts.maxBytes !== undefined && first.total > opts.maxBytes) throw new Error(`${file} is too big to copy here on its own`);
-    await this.download(remote, to, call, kept?.isFile() ? undefined : first);
     this.checked.set(to, this.now());
     this.trimSoon();
     return { path: to };
+  }
+
+  /** The piece at `off`; undefined when the file there is shorter than that now. */
+  private async pieceAt(call: Call, remote: string, off: number): Promise<DownPiece | undefined> {
+    try {
+      return (await call('machines.download.piece', [remote, off])) as DownPiece;
+    } catch (err) {
+      if (off > 0 && errorText(err) === PAST_THE_END) return undefined;
+      throw err;
+    }
   }
 
   /**
@@ -138,10 +209,10 @@ export class FileCopies {
     if (isSecretPath(remote)) throw new Error(`${file} holds secrets, so it stays on ${name}`);
     const base = previewPathOf(this.opts.dir, machine, remote);
     const key = `${base}.preview`;
-    const running = this.inFlight.get(key);
+    const running = this.previewing.get(key);
     if (running) return running;
-    const job = this.getPreview(name, file, remote, base, px, call).finally(() => this.inFlight.delete(key));
-    this.inFlight.set(key, job);
+    const job = this.getPreview(name, file, remote, base, px, call).finally(() => this.previewing.delete(key));
+    this.previewing.set(key, job);
     return job;
   }
 
@@ -152,8 +223,8 @@ export class FileCopies {
     try {
       got = (await call('machines.download.thumb', [remote, px, ...(kept ? [kept.have] : [])])) as Preview;
     } catch (err) {
-      if (kept) return { ...(await this.used(kept.path, kept.mtimeMs)), offline: true };
-      throw new Error(`Can’t show ${file}: ${this.why(err, name)}`);
+      if (kept && !keptWontDo(err)) return { ...(await this.used(kept.path, kept.mtimeMs)), offline: true };
+      throw new Error(copyTroubleWords(err, file, name));
     }
     if (got.same && kept) {
       this.checked.set(base, this.now());
@@ -187,12 +258,6 @@ export class FileCopies {
     return undefined;
   }
 
-  /** What went wrong asking the computer, in words. */
-  private why(err: unknown, name: string): string {
-    const text = errorText(err);
-    return /isn’t connected|offline|can’t be reached|timed? ?out|closed/i.test(text) ? `${name} can’t be reached right now` : text;
-  }
-
   /** The kept copy, marked as used now (the least used go first). */
   private async used(to: string, mtimeMs: number): Promise<Copy> {
     await fs.utimes(to, this.now() / 1000, mtimeMs / 1000).catch(() => undefined);
@@ -200,24 +265,22 @@ export class FileCopies {
   }
 
   /** The whole file into `to`, written beside it first so a half-done copy is never used. */
-  private async download(remote: string, to: string, call: Call, first?: DownPiece): Promise<void> {
-    await fs.mkdir(path.dirname(to), { recursive: true, mode: 0o700 });
+  private async download(to: string, remote: string, call: Call, first: DownPiece, say: (received: number, total: number) => void): Promise<void> {
     const tmp = `${to}.${process.pid}.part`;
-    await fs.rm(tmp, { force: true });
+    await saving(fs.mkdir(path.dirname(to), { recursive: true, mode: 0o700 }).then(() => fs.rm(tmp, { force: true })));
     try {
-      let mtime: number | undefined;
-      for (let off = 0, piece = first; ; piece = undefined) {
-        const got = piece ?? ((await call('machines.download.piece', [remote, off])) as DownPiece);
+      for (let off = 0, got = first; ; got = (await call('machines.download.piece', [remote, off])) as DownPiece) {
         const bytes = Buffer.from(got.b64, 'base64');
-        await fs.appendFile(tmp, bytes, { mode: 0o600 });
+        await saving(fs.appendFile(tmp, bytes, { mode: 0o600 }));
         off += bytes.length;
-        mtime = got.mtime ?? mtime;
+        say(off, got.total);
         if (got.eof || off >= got.total) break;
         if (!bytes.length) throw new Error('The copy stopped moving; try again');
       }
-      await fs.rename(tmp, to);
+      await saving(fs.rename(tmp, to));
       const now = this.now() / 1000;
-      await fs.utimes(to, now, mtime !== undefined ? mtime / 1000 : now);
+      // The time it had when the fetch began: one that changed meanwhile is fetched again next time.
+      await fs.utimes(to, now, first.mtime !== undefined ? first.mtime / 1000 : now);
     } catch (err) {
       await fs.rm(tmp, { force: true });
       throw err;

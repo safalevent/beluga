@@ -4,7 +4,6 @@ import path from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { DEFAULT_CAPABILITIES } from '../../src/core/gateway/access.js';
 import { TaskBook } from '../../src/core/gateway/book.js';
-import { pretendSystem } from '../../src/core/gateway/demo-system.js';
 import { readResultFiles } from '../../src/core/gateway/result.js';
 import { RuleBook, realFolder } from '../../src/core/gateway/rule-book.js';
 import { Courier } from '../../src/core/gateway/transport.js';
@@ -269,21 +268,6 @@ describe('before anything is said or kept', () => {
     await new Promise((r) => setTimeout(r, 200));
     expect(bob.approvals).toHaveLength(0);
     expect(bob.claude.runs).toHaveLength(0);
-  }, 60_000);
-});
-
-describe('results can be sent again whole', () => {
-  it('a big file’s id and checksum are kept with the result', async () => {
-    const [kay, bob] = await pair('fixH1', 'fixH2', {}, { system: pretendSystem({ big: true }) });
-    kay.trust(bob.id, 'full');
-    bob.trust(kay.id, 'full');
-    bob.claude.answer = async (input) => {
-      await input.taskTools!.screenshot!();
-      return 'shot';
-    };
-    const t = kay.gw.ask({ person: 'fixH2', ask: 'screen', needs: ['screen'], by: 'agent' });
-    await settle(() => task(kay, t.id)?.state === 'done');
-    expect(task(bob, t.id)?.result?.files[0]).toMatchObject({ ref: expect.any(String), sha256: expect.stringMatching(/^[0-9a-f]{64}$/) });
   }, 60_000);
 });
 

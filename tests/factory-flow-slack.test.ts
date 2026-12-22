@@ -1,4 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Session } from '../src/core/session.js';
+import { Store, initialState } from '../src/core/store.js';
+import { attachFactoryHost, type FactoryHost } from '../src/factory/host.js';
+import { launchSlack, slackOf } from '../src/core/slack/launch.js';
 import type { FactorySlackHere } from '../src/core/slack/factory-mentions.js';
 import { MOVE_ACTION } from '../src/core/slack/move.js';
 import type { FriendFrame, MentionRef } from '../src/core/slack/protocol.js';
@@ -52,13 +59,14 @@ interface Posted {
   readonly args: Record<string, unknown>;
 }
 
-function standInSlack() {
+function standInSlack(refused: Readonly<Record<string, string>> = {}) {
   const posted: Posted[] = [];
   const messages = new Map<string, Msg[]>();
   let n = 100;
   const add = (channel: string, msg: Msg): void => void messages.set(channel, [...(messages.get(channel) ?? []), msg]);
   const answer = (method: string, a: Record<string, unknown>): unknown => {
     const channel = String(a['channel']);
+    if (refused[method]) return { ok: false, error: refused[method] };
     switch (method) {
       case 'auth.test':
         return { ok: true, team_id: 'T1', team: 'Acme', user_id: 'UBOT' };
@@ -299,5 +307,56 @@ describe('a mention the factory leaves alone', () => {
     expect(mia.threadOf('ws:f1')).toBeUndefined();
     expect(factoryChats).toHaveLength(1);
     expect(startedReplies(slack)).toHaveLength(1);
+  });
+});
+
+/** The daemon's own wiring (launchSlack) on a factory locked to its tailnet: no friends network runs there. */
+describe('a mention on the factory, through the daemon’s wiring', () => {
+  const FACTORY = 'peer-factory-0001';
+  let stop: (() => void) | undefined;
+  let home: string | undefined;
+  afterEach(() => {
+    stop?.();
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+    if (home) rmSync(home, { recursive: true, force: true });
+  });
+
+  async function daemon(refused: Readonly<Record<string, string>> = {}) {
+    const slack = standInSlack({ 'apps.connections.open': 'invalid_auth', ...refused });
+    vi.stubGlobal('fetch', slack.fetch);
+    home = mkdtempSync(path.join(tmpdir(), 'beluga-slack-'));
+    vi.stubEnv('BELUGA_HOME', home);
+    mkdirSync(path.join(home, 'factory'));
+    writeFileSync(path.join(home, 'factory', 'factory.json'), '{}');
+    writeFileSync(path.join(home, 'slack.json'), JSON.stringify({ app: APP, appAt: 1 }));
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const store = new Store(initialState('room'));
+    const said = (event: 'queued' | 'started' | 'done', text = ''): void => store.dispatch({ type: 'agent_event', owner: FACTORY, requester: FACTORY, requestId: 'r1', event, text, ts: Date.now(), channel: 'ws:c1' });
+    const session = { selfId: FACTORY, host: {}, workspaces: { startChat: async () => (said('queued'), said('started'), { id: 'c1' }), manager: { setFromSlack: () => undefined, find: () => undefined } } } as unknown as Session;
+    attachFactoryHost(session, { list: () => [{ id: BUILD_BOX.id, name: 'build-box', members: [{ peerId: MIA, name: 'Mia' }], queue: [] }] } as unknown as FactoryHost);
+    const end = launchSlack({ session, store, demo: false });
+    stop = end;
+    slack.add('DUMIA', { ts: '1.0', user: 'UBOT', bot_id: 'B1', text: 'Connected', metadata: { event_type: LINK, event_payload: { peer: MIA } } });
+    const ts = `${Math.floor(Date.now() / 1000)}.000100`;
+    const root = `${Math.floor(Date.now() / 1000) - 60}.000100`;
+    slack.add('C1', { ts: root, user: 'UKAY', text: 'sneak peek' });
+    slack.add('C1', { ts, thread_ts: root, user: 'UMIA', text: '<@UBOT> on build-box, first 50 primes' });
+    await slackOf(session)!.factoryTake(ref(ts, 'UMIA', root), MIA);
+    await flush();
+    said('done', 'The answer: 2, 3, 5');
+    await flush();
+    const told = store.getState().log.flatMap((l) => (l.type === 'system' ? [`${l.channel} ${l.text}`] : []));
+    return { slack, told, root };
+  }
+
+  it('posts the answer and moves the reaction to done with the friends network off', async () => {
+    const { slack, told, root } = await daemon();
+    const [onIt, answer] = (slack.messages.get('C1') ?? []).filter((m) => m['user'] === 'UBOT');
+    expect(String(onIt?.['text'])).toContain(`beluga://chat/${FACTORY}/`);
+    expect(answer).toMatchObject({ thread_ts: root, text: 'The answer: 2, 3, 5' });
+    expect(slack.of('reactions.add').map((p) => p.args['name'])).toEqual(['eyes', 'hourglass_flowing_sand', 'white_check_mark']);
+    expect(told).toEqual([]);
   });
 });

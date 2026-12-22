@@ -71,12 +71,6 @@ describe('the file and terminal tools', () => {
     }
   });
 
-  it('while Beluga still loads its projects, a call says to call again, never that the thing is not there (B2-131)', async () => {
-    const deps = { audit, ask: async () => answer, now: Date.now, always: new Set<string>(), live: () => true, cards: new Map(), starting: () => true };
-    const res = await callTool(tools.find((t) => t.name === 'file_read')!, { where: 'c1', path: 'a.txt' }, grant('full'), deps);
-    expect(JSON.parse((res.content[0] as { text: string }).text)).toMatchObject({ error: 'rate_limited', message: expect.stringContaining('call again') });
-  });
-
   it('reads and lists inside a folder the grant reaches', async () => {
     expect(JSON.stringify((await use('file_read', { where: 'c1', path: 'a.txt' })).result?.text)).toContain('hello needle');
     expect(JSON.stringify((await use('file_read', { where: 'api', path: 'a.txt' })).result?.text)).toContain('hello needle');

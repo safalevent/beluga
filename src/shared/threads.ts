@@ -28,6 +28,29 @@ export interface ThreadOutcome {
   readonly delivered: boolean;
 }
 
+/**
+ * Where a worktree thread's work went when its result reached the parent (BLG-1614). `merged`: its
+ * commits are on the parent's branch now. `conflict` and `refused`: they are not, and Beluga changed
+ * nothing. `apart`: it cannot come back by itself (another project, or a parent with no branch).
+ */
+export type ThreadWorkBack =
+  | { readonly kind: 'merged'; readonly into: string }
+  | { readonly kind: 'conflict'; readonly into: string; readonly files: readonly string[] }
+  | { readonly kind: 'refused'; readonly into: string; readonly why: string }
+  | { readonly kind: 'apart' };
+
+export interface ThreadWork {
+  readonly branch: string;
+  readonly project: string;
+  /** Its own commits: not on the parent's branch (or, apart, not on the project's base). */
+  readonly commits: number;
+  /** Files changed in its worktree and in no commit: they never come back by themselves. */
+  readonly uncommitted: number;
+  /** Every one of its commits is on a remote. */
+  readonly pushed: boolean;
+  readonly back: ThreadWorkBack;
+}
+
 export interface ThreadRecord {
   /** The channel that started it: ws:<id>, a Your Mac chat or a plan home. */
   readonly parent: string;

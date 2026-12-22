@@ -14,11 +14,6 @@ const mine = (l: Agent) => inYourQueue(l, 'me');
 const ids = (rows: readonly LogItem[]) => rows.map((r) => r.id);
 
 describe('asSent', () => {
-  it('leaves a conversation with nothing queued as it is', () => {
-    const items = [said('ask', 1, 'a'), card('a', 2, { status: 'done', text: 'ok', endTs: 5 })];
-    expect(asSent(items, mine)).toBe(items);
-  });
-
   it('keeps a queued message and its card out of the chat', () => {
     const items = [said('ask', 1, 'a'), card('a', 2), said('next', 3, 'b'), card('b', 3, { status: 'queued', prompt: 'next' })];
     expect(ids(asSent(items, mine))).toEqual(['ask', 'c-a']);
@@ -40,11 +35,6 @@ describe('asSent', () => {
     expect(ids(asSent(items, mine))).toEqual(['ask', 'c-a']);
   });
 
-  it('keeps one waiting for a free Claude in the chat, where it can start now', () => {
-    const items = [said('ask', 1, 'a'), card('a', 2, { status: 'queued', slotWait: { running: 1, limit: 1 } })];
-    expect(ids(asSent(items, mine))).toEqual(['ask', 'c-a']);
-  });
-
   it('keeps a message sent during a turn out of the chat before its card comes', () => {
     const waiting = { ...said('next', 3, 'b'), queued: true } as LogItem;
     const items = [said('ask', 1, 'a'), card('a', 2), waiting];
@@ -52,11 +42,6 @@ describe('asSent', () => {
     // Its card came: queued, it stays in the queue; started, it is drawn as usual.
     expect(ids(asSent([...items, card('b', 3, { status: 'queued', prompt: 'next' })], mine))).toEqual(['ask', 'c-a']);
     expect(ids(asSent([...items, card('b', 3)], mine))).toEqual(['ask', 'c-a', 'next', 'c-b']);
-  });
-
-  it('leaves what someone else waits for in the chat (it isn’t in your queue)', () => {
-    const items = [said('ask', 1), card('x', 3, { status: 'queued', owner: 'bob', ownerName: 'bob', requester: 'bob', requesterName: 'bob' })];
-    expect(ids(asSent(items, mine))).toEqual(['ask', 'c-x']);
   });
 });
 

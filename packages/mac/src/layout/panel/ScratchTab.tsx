@@ -8,6 +8,7 @@ import { joinPath } from '@beluga/shared/os-path.js';
 import { Icon, type IconName } from '../../components/Icon.js';
 import { Empty, IconButton, Segmented, cx } from '../../components/ui.js';
 import { ActionsDropdown } from '../../components/SpecMenu.js';
+import { useOwnerReadWhy } from '../../factory/item/use-factory-item.js';
 import { useApi, useApp, useBeluga } from '../../lib/beluga.js';
 import { openWithDefaultApp, revealInFinder } from '../../lib/files.js';
 import { openFocus } from '../../lib/panel.js';
@@ -70,6 +71,9 @@ function lookIn(api: Api, of: ScratchOf): Promise<Listing | undefined> {
   return of.owner ? api.sharing.scratch(of.owner, of.wsId) : api.workspaces.scratch(of.wsId);
 }
 
+/** Another member's folder on a factory: never looked in. */
+const useNotYours = (of: ScratchOf | undefined): string | undefined => useOwnerReadWhy('workspaces.scratch', of && !isMac(of) && !of.owner ? of.wsId : undefined);
+
 /**
  * The folder's files, looked at again every moment while the window is in front. It changes only
  * when they do; a late answer never replaces a newer one; a failed look keeps what's on screen.
@@ -77,7 +81,9 @@ function lookIn(api: Api, of: ScratchOf): Promise<Listing | undefined> {
 function useScratch(of: ScratchOf): Listing | undefined | null {
   const api = useApi();
   const [list, setList] = useState<Listing | null>();
+  const notYours = useNotYours(of);
   useEffect(() => {
+    if (notYours) return setList(null);
     let alive = true;
     let asked = 0;
     let shown = 0;
@@ -109,7 +115,7 @@ function useScratch(of: ScratchOf): Listing | undefined | null {
       alive = false;
       stop();
     };
-  }, [keyOf(of)]);
+  }, [keyOf(of), notYours]);
   return list;
 }
 
@@ -121,9 +127,10 @@ export function useScratchNewest(of: ScratchOf | undefined): number | undefined 
   const api = useApi();
   const [newest, setNewest] = useState<number>();
   const key = of ? keyOf(of) : undefined;
+  const notYours = useNotYours(of);
   useEffect(() => {
     setNewest(undefined);
-    if (!of) return;
+    if (!of || notYours) return;
     let alive = true;
     const look = oneAtATime(() => {
       if (document.visibilityState !== 'visible') return;
@@ -138,7 +145,7 @@ export function useScratchNewest(of: ScratchOf | undefined): number | undefined 
       alive = false;
       stop();
     };
-  }, [key]);
+  }, [key, notYours]);
   return newest;
 }
 
@@ -423,6 +430,7 @@ function ScratchFolder({ of }: { of: ScratchOf }) {
   const owner = isMac(of) ? undefined : of.owner;
   const working = useWorking(of);
   const list = useScratch(of);
+  const notYours = useNotYours(of);
   const now = useNow();
   const [picked, setPicked] = useState<string>();
   const [closed, setClosed] = useState(false);
@@ -471,6 +479,7 @@ function ScratchFolder({ of }: { of: ScratchOf }) {
     }
   };
 
+  if (notYours) return <Empty icon="eye" title="You’re watching this chat" detail={notYours} />;
   const state = scratchState(list);
   if (state === 'loading') return <ScratchSkeleton />;
   if (state === 'missing' || !list) return <Empty icon="alert" title="No folder to look in" detail="This workspace’s folder is missing." />;

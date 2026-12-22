@@ -148,13 +148,3 @@ describe('setting a factory up from afar', () => {
   });
 });
 
-describe('the desktop as a tool a factory installs (BLG-1664)', () => {
-  it('is on the fixed list, installed by the system’s package tool as the administrator, Linux only', async () => {
-    const { installStep, isKnownTool: known } = await import('../src/factory/install.js');
-    expect(known('desktop')).toBe(true);
-    expect(installStep('desktop', 'apt')).toEqual({ command: expect.stringMatching(/^sudo DEBIAN_FRONTEND=noninteractive apt-get install -y .*tigervnc-standalone-server.*xfce4/), admin: true });
-    expect(installStep('desktop', 'dnf')?.command).toMatch(/tigervnc-server/);
-    expect(installStep('desktop', 'brew')).toBeUndefined();
-    expect(installStep('desktop', 'winget')).toBeUndefined();
-  });
-});

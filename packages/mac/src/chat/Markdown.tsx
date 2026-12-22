@@ -18,6 +18,7 @@ import { imageSource, keepWindowsPaths, localImage, messageImages, sharedImage }
 import { useActions } from '../lib/actions.js';
 import { ActionsContext, type ActionItem } from '../components/SpecMenu.js';
 import { copyText } from '../lib/copy.js';
+import { useCopied } from '../components/markdown/CodeBlock.js';
 import { useApp, useBeluga } from '../lib/beluga.js';
 import { MentionPill } from './Mention.js';
 import { KEY_LINK, knownKeyNames, linkKeyRefs } from './key-refs.js';
@@ -73,6 +74,7 @@ function Code({ code, lang, onRun }: { code: string; lang?: string; onRun?: ((co
   const { client, ui } = useBeluga();
   const say = (text: string): void => client.store.dispatch({ type: 'toast', text, level: 'success' });
   const copy = (text: string, what: string): void => void copyText(text).then(() => say(`Copied ${what}`));
+  const [copied, copyNow, failed] = useCopied();
   const fence = `\`\`\`${lang ?? ''}\n${code}\n\`\`\``;
   const command = useMemo(() => (onRun ? runnableCommand(lang, code) : undefined), [onRun, lang, code]);
   const items: ActionItem[] = [
@@ -91,8 +93,8 @@ function Code({ code, lang, onRun }: { code: string; lang?: string; onRun?: ((co
               Run
             </button>
           ) : null}
-          <button type="button" className={s.copyCode} onClick={() => copy(code, 'the code')} aria-label="Copy code">
-            Copy
+          <button type="button" className={s.copyCode} onClick={() => copyNow(code)} aria-label={copied ? 'Copied' : failed ? 'Couldn’t copy' : 'Copy code'}>
+            {copied ? 'Copied' : failed ? 'Couldn’t copy' : 'Copy'}
           </button>
         </div>
         {/* eslint-disable-next-line react/no-danger */}

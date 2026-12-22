@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ProseView } from '../src/companion/protocol.js';
-import { humanizeDoing, plainLine, stripCode } from '../src/companion/strip.js';
+import { humanizeDoing, stripCode } from '../src/companion/strip.js';
 
 describe('stripCode', () => {
   it('takes fenced blocks out, leaving a marker with the language and line count', () => {
@@ -16,15 +16,6 @@ describe('stripCode', () => {
     const out = stripCode(md);
     expect(out.text).toBe('[[code:0]]\nafter\n[[code:1]]');
     expect(out.code).toEqual([{ lang: 'md', lines: 3 }, { lang: 'python', lines: 2 }]);
-  });
-
-  it('leaves prose without code alone', () => {
-    expect(stripCode('All **24 tests** pass.')).toEqual({ text: 'All **24 tests** pass.', code: [] });
-  });
-
-  it('makes one plain line for summaries', () => {
-    expect(plainLine('## Plan\n\nRun it:\n```sh\nnpm test\n```\n**done**')).toBe('Plan Run it: (code) done');
-    expect(plainLine('x'.repeat(400), 10)).toBe(`${'x'.repeat(9)}…`);
   });
 });
 

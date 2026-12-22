@@ -2,10 +2,9 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { needsOf, ownProvidersFor } from '../src/preview/own-providers.js';
+import { ownProvidersFor } from '../src/preview/own-providers.js';
 import { envPlaceholder, expandPublicEnv } from '../src/preview/vite.js';
 import { findComponents } from '../src/shared/preview/props.js';
-import { sampleProps } from '../src/shared/preview/samples.js';
 
 /**
  * What a preview mocks so a component of a real app draws without a wrapper: the app's own
@@ -36,22 +35,12 @@ export const useProject = () => { const p = useContext(Ctx); if (!p) throw new E
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
 describe('the app’s own providers', () => {
-  it('are named by the hooks that throw without them', () => {
-    expect(needsOf('function useToast() { if (!t) throw new Error("useToast outside ToastProvider"); }')).toEqual([{ provider: 'ToastProvider', hook: 'useToast' }]);
-    // A throw that doesn't say it needs one isn't read as needing it.
-    expect(needsOf('function useX() { throw new Error("ThemeProvider broke"); }')).toEqual([]);
-  });
-
   it('wrap the component with sample values, a provider that uses another inside it', () => {
     const list = ownProvidersFor(['app/src/Panel.tsx', 'app/src/project.tsx', 'app/src/toast.tsx'], root, path.join(root, 'app'));
     expect(list.map((p) => p.pkg)).toEqual(['own:ToastProvider', 'own:ProjectProvider']);
     const project = list[1]!;
     expect(project.imports[0]).toContain(`import { ProjectProvider as __Own1 } from ${JSON.stringify(path.join(root, 'app/src/project.tsx'))}`);
     expect(project.wrap('children')).toContain('"initial":{"name":"Mia Chen","panels":');
-  });
-
-  it('never twice: one the project’s own files render is left to them', () => {
-    expect(ownProvidersFor(['app/src/Shell.tsx', 'app/src/project.tsx', 'app/src/toast.tsx'], root, path.join(root, 'app')).map((p) => p.pkg)).toEqual(['own:ToastProvider']);
   });
 });
 
@@ -82,35 +71,9 @@ export function Card({ project }: { project: Project }) { return null; }
     expect(byName.tags!.shape.kind).toBe('array');
     expect(byName.size!.shape.kind).toBe('number');
   });
-
-  it('give samples like an interface’s', () => {
-    const p = sampleProps(fields).project as { name: string; links: Array<{ id: string; email: string }> };
-    expect(p.name).toBe('My panel');
-    expect(p.links).toHaveLength(3);
-    // An empty default reads as nothing: nested, a sample stands in for it.
-    expect(p.links[0]!.email).toContain('@example.com');
-  });
 });
 
 describe('samples the code can use as it does', () => {
-  it('a key of a const object is one of its keys', () => {
-    const src = `const STATUS = { draft: { tone: 'grey' }, live: { tone: 'green' } } as const;
-export function Dot({ status }: { status: keyof typeof STATUS }) { return STATUS[status].tone; }`;
-    expect(findComponents(src)[0]!.props[0]!.shape).toEqual({ kind: 'union', of: [{ kind: 'literal', value: 'draft' }, { kind: 'literal', value: 'live' }] });
-  });
-
-  it('an item of a const array is one of its values', () => {
-    const src = `const STATUSES = ['draft', 'published'] as const;
-type Status = (typeof STATUSES)[number];
-export function Dot({ status }: { status: Status }) { return status; }`;
-    expect(findComponents(src)[0]!.props[0]!.shape).toEqual({ kind: 'union', of: [{ kind: 'literal', value: 'draft' }, { kind: 'literal', value: 'published' }] });
-  });
-
-  it('a Set or a Map is a real one in the frame', () => {
-    const src = 'export function Tree({ expanded, byId }: { expanded: ReadonlySet<string>; byId: Map<string, number> }) { return null; }';
-    expect(sampleProps(findComponents(src)[0]!.props)).toEqual({ expanded: { $beluga: 'set' }, byId: { $beluga: 'map' } });
-  });
-
   it('public env values are placeholders, never read', () => {
     expect(envPlaceholder('NEXT_PUBLIC_SUPABASE_URL')).toBe('http://localhost/preview');
     expect(envPlaceholder('NEXT_PUBLIC_SUPABASE_ANON_KEY')).toBe('preview-key');

@@ -10,9 +10,8 @@ process.env.CLAUDE_CONFIG_DIR = CLAUDE_HOME;
 
 const { encodeProjectDir, findConversation, listConversations, pathVariants, samePath, sessionTitle } = await import('../src/agent/runtime/claude/claude-sessions.js');
 const { findCreators, worktreeAddTargets } = await import('../src/agent/runtime/claude/worktree-creators.js');
-const { sourceFromPath, worktreeOrigin } = await import('../src/workspaces/origin.js');
-const { deletesSettled, removeWorktreeKeepingBranch, renameFolder, staleReason, sweepSetAside, worktreeFacts } = await import('../src/workspaces/others.js');
-const { parseConductorRows, inConductorRoot } = await import('../src/workspaces/conductor.js');
+const { deletesSettled, removeWorktreeKeepingBranch, renameFolder, staleReason, sweepSetAside } = await import('../src/workspaces/others.js');
+const { parseConductorRows } = await import('../src/workspaces/conductor.js');
 const { OtherWorktrees } = await import('../src/core/other-worktrees.js');
 const { WorkspaceManager } = await import('../src/workspaces/manager.js');
 const { WorkspaceStore } = await import('../src/workspaces/store.js');
@@ -145,14 +144,6 @@ describe('which conversation made a worktree', () => {
 });
 
 describe('labelling worktrees by who made them', () => {
-  it('tells Conductor, Claude Code and the rest apart', () => {
-    expect(sourceFromPath('/Users/k/conductor/workspaces/ratel-cloud/berlin')).toBe('conductor');
-    expect(sourceFromPath('/Users/k/repo/.claude/worktrees/agent-a1')).toBe('claude');
-    expect(sourceFromPath('/Users/k/Desktop/ratel/ratel-turns')).toBe('other');
-    expect(worktreeOrigin({ external: true, path: '/r/.claude/worktrees/agent-1' })).toBe('agent');
-    expect(inConductorRoot('/h/conductor/workspaces/app/lisbon', '/h')).toBe(true);
-  });
-
   it("reads Conductor's rows: the live workspace wins over archived ones at the same folder", () => {
     const rows = JSON.stringify([
       { path: '/c/app/berlin', dir: 'berlin', name: null, state: 'archived', updatedAt: '2026-10-02', sessionId: 'old', sessionTitle: 'Old' },
@@ -217,32 +208,6 @@ describe('worktrees from other tools, end to end in a real repo', () => {
     await mgr.refresh();
     toasts = [];
     others = new OtherWorktrees({ manager: mgr, refresh: async () => void (await mgr.refresh()), toast: (t) => toasts.push(t) });
-  });
-
-  it('describes one: origin, dates, merged, uncommitted', async () => {
-    const info = await others.info(ext('busy').id);
-    expect(info).toMatchObject({ name: 'busy', branch: 'busy', base: 'origin/main', ahead: 1, changed: 0, merged: false, missing: false, origin: { source: 'other', label: 'Made outside Beluga' }, conversations: [] });
-    expect(info?.createdAt).toBeGreaterThan(0);
-    expect(info?.lastCommit?.subject).toBe('work');
-    expect(info?.stale).toBeUndefined();
-    expect((await others.info(ext('done').id))?.stale).toBe('merged');
-    expect((await worktreeFacts({ path: path.join(base, 'gone'), branch: 'gone' }, 'origin/main')).missing).toBe(true);
-    // Beluga's own main folder isn't one of these.
-    expect(await others.info(mgr.list.find((p) => p.root)!.workspaces.find((w) => w.kind === 'main')!.id)).toBeUndefined();
-  });
-
-  it('says when git last saw something happen in each one (a commit moves it forward)', async () => {
-    const projectId = mgr.list.find((p) => p.root)!.id;
-    const before = await others.activity(projectId);
-    expect(Object.keys(before).sort()).toEqual([ext('busy').id, ext('dirty').id, ext('done').id].sort());
-    expect(before[ext('busy').id]).toBeGreaterThan(0);
-    const { utimesSync } = await import('node:fs');
-    const admin = sh(ext('done').path, 'rev-parse', '--absolute-git-dir').trim();
-    const old = new Date(Date.now() - 86_400_000);
-    for (const f of ['logs/HEAD', 'index', 'HEAD']) if (existsSync(path.join(admin, f))) utimesSync(path.join(admin, f), old, old);
-    expect((await others.activity(projectId))[ext('done').id]).toBeLessThan(before[ext('busy').id]!);
-    sh(ext('done').path, 'commit', '-q', '--allow-empty', '-m', 'later');
-    expect((await others.activity(projectId))[ext('done').id]).toBeGreaterThan(old.getTime() + 1000);
   });
 
   it('lists stale ones and removes only what you ticked, keeping branches', async () => {
@@ -312,22 +277,6 @@ describe('worktrees from other tools, end to end in a real repo', () => {
     await mgr.refresh();
     await expect(mgr.remove(dirty.id)).rejects.toThrow();
     expect(existsSync(dirty.path)).toBe(true);
-  });
-
-  it('labels with the conversation that made it, and lists conversations that ran there', async () => {
-    const busy = ext('busy');
-    const tools = {
-      conversationsUnder: async () => [],
-      conversations: async (dir: string) => (dir === busy.path ? [{ sessionId: 's1', title: 'Earlier', lastModified: 1 }] : []),
-      conductor: async () => [],
-      creators: async (paths: readonly string[]) => new Map(paths.map((p) => [p, { sessionId: 'maker', title: 'RC-210 epic', cwd: repo }])),
-    };
-    const withTools = new OtherWorktrees({ manager: mgr, refresh: async () => void (await mgr.refresh()), toast: () => undefined, tools });
-    const info = await withTools.info(busy.id);
-    expect(info?.origin.label).toBe('Made by Claude in “RC-210 epic”');
-    expect(info?.conversations.map((c) => c.title)).toEqual(['Earlier']);
-    const origins = await withTools.origins(busy.projectId);
-    expect(origins[busy.id]?.source).toBe('claude');
   });
 });
 

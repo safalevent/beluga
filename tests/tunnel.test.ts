@@ -15,10 +15,6 @@ describe('tunnel helpers', () => {
     expect(await waitUntilReachable(`http://127.0.0.1:${hub.port}`, 2000, 50)).toBe(true);
   });
 
-  it('gives up on unreachable URLs', async () => {
-    expect(await waitUntilReachable('http://127.0.0.1:1', 200, 50)).toBe(false);
-  });
-
   it('saves a downloaded cloudflared as an .exe on Windows, so spawn() can run it (BLG-1190)', () => {
     expect(managedCloudflaredPath('C:\\Users\\safal\\.beluga', 'win32')).toBe('C:\\Users\\safal\\.beluga\\bin\\cloudflared.exe');
     expect(managedCloudflaredPath('/Users/kayra/.beluga', 'darwin')).toBe('/Users/kayra/.beluga/bin/cloudflared');

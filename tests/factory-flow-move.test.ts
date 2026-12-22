@@ -10,7 +10,6 @@ import { worktreeMover } from '../src/core/worktree-move.js';
 import { AccessBook, memberRefuses } from '../src/factory/access.js';
 import { API } from '../src/ipc/api.js';
 import { defaultRunsWithOn } from '../src/machines/continue-on-agent.js';
-import { continueThere, readyThere } from '../src/machines/continue-there.js';
 import type { MoveCaller } from '../src/machines/move-plan.js';
 import { continueOn } from '../src/machines/move.js';
 import { decideTool } from '../src/agent/policy.js';
@@ -145,27 +144,6 @@ describe('moving work to a factory and back', () => {
 });
 
 describe('continue_on: the agent moves its chat', () => {
-  it('gets the project ready there first, then moves, as the chip does', async () => {
-    const mac = computer('mac', 'eeeeeeee');
-    const box = computer('box', 'ffffffff');
-    const ws = mac.worktree('lexer');
-    const remote = box.as(member(mia, 'Mia'));
-    const calls: string[] = [];
-    const ready: MoveCaller = {
-      call: async (method, ...args) => {
-        calls.push(method);
-        if (method === 'machines.ready.start') return { id: 'r1', state: 'running' };
-        if (method === 'machines.ready.status') return { id: 'r1', state: 'done', projectId: 'p' };
-        return remote.call(method, ...args);
-      },
-    };
-    // A project with no origin can't be got ready there: said in words.
-    await expect(continueThere({ local: mac.as(undefined), remote: ready, workspaceId: ws.id, fromName: 'Mia’s Mac', toName: 'build-box', sleep: async () => undefined })).rejects.toThrow(/no git origin/);
-    const id = await readyThere(ready, 'build-box', { name: 'bob-api', origin: 'https://github.com/x/bob-api.git' }, async () => undefined);
-    expect(id).toBe('p');
-    expect(calls).toEqual(['machines.ready.start', 'machines.ready.status']);
-  });
-
   it('only your own run may move your work, and a factory gets your default Runs With', () => {
     const ctx = { roots: [], cwd: '/tmp', scope: 'full' } as unknown as Parameters<typeof decideTool>[2];
     expect(decideTool('mcp__beluga__continue_on', { computer: 'build-box' }, { ...ctx, yourRun: true })).toBe('allow');

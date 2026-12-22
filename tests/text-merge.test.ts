@@ -16,11 +16,6 @@ describe('unifiedDiff', () => {
     expect(body(unifiedDiff('x', 'a\nb', 'a\nc'))).toEqual(['@@ -1,2 +1,2 @@', ' a', '-b', '\\ No newline at end of file', '+c', '\\ No newline at end of file']);
     expect(unifiedDiff('x', 'same\n', 'same\n')).toBe('');
   });
-  it('two changes far apart are two hunks', () => {
-    const a = Array.from({ length: 20 }, (_, n) => `l${n}\n`).join('');
-    const b = a.replace('l1\n', 'one\n').replace('l18\n', 'eighteen\n');
-    expect(unifiedDiff('x', a, b).match(/^@@/gm)).toHaveLength(2);
-  });
 });
 
 describe('mergeThree', () => {

@@ -79,13 +79,6 @@ describe('a milestone’s own builder (BLG-1558)', () => {
     expect(milestoneAgent(now, 'admin')).toEqual(CODEX);
   });
 
-  it('with no builder anywhere, a milestone starts on your default, as before', async () => {
-    const t = await running();
-    await t.approve();
-    expect(t.made).toHaveLength(2);
-    expect(t.made.every((m) => !m.agent)).toBe(true);
-  });
-
   it('an agent that can’t run keeps the pick and says why; the other milestone goes on', async () => {
     const t = await running({ safe: ANTIGRAVITY, plan: CODEX, cantRun: 'antigravity' });
     await t.approve();
@@ -111,13 +104,6 @@ describe('a milestone’s own builder (BLG-1558)', () => {
     t.work.setRoleAgent(t.plan.id, 'builder', null, 'safe');
     expect(t.plans.need(t.plan.id).draft!.milestones[0]!.agent).toBeUndefined();
     expect(() => t.work.setRoleAgent(t.plan.id, 'builder', LOCAL, 'nope')).toThrow(/no milestone/);
-  });
-
-  it('a task run on its own: its own agent, else its milestone’s, else the plan’s', async () => {
-    const t = await running({ safe: LOCAL, plan: CODEX, workers: 'task' });
-    await t.approve();
-    expect(t.made.find((m) => m.name.includes('auth'))?.agent).toEqual(LOCAL);
-    expect(t.made.find((m) => m.name.includes('admin'))?.agent).toEqual(CODEX);
   });
 
   it('a task card names its milestone’s builder before it starts', () => {

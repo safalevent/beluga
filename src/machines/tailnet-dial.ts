@@ -14,9 +14,13 @@ export const onTailnetHere = (): Promise<boolean> =>
 
 export { turnTailscaleOn };
 
+/** On the tailnet and refused at the port: the computer answered, so it's Beluga there that doesn't run. */
+const belugaNotRunning = (name: string): string => `Beluga isn’t running on ${name}. The computer is on and answers, but Beluga there is stopped or still starting. Start it there, or ask its administrator.`;
+
 /** Why a locked factory's door didn't open, in plain words. */
 export async function tailnetProblem(name: string, err: unknown, onTailnet: () => Promise<boolean> = onTailnetHere): Promise<string> {
   if (!(await onTailnet())) return turnTailscaleOn(name);
+  if ((err as { code?: unknown } | undefined)?.code === 'ECONNREFUSED') return belugaNotRunning(name);
   const why = err instanceof Error ? err.message : String(err);
   return `${name} is locked to your company’s Tailscale and didn’t answer there (${why}). Check that you are logged in to Tailscale with your company account.`;
 }

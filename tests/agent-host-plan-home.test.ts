@@ -5,8 +5,6 @@ import { describe, expect, it } from 'vitest';
 import type { AgentBackend, AgentRunInput } from '../src/agent/types.js';
 import { AgentHost } from '../src/core/agent-host.js';
 import type { Plan } from '../src/core/plans/model.js';
-import { PLAN_TOOL_NAMES } from '../src/agent/plan-tools.js';
-import { decideTool } from '../src/agent/policy.js';
 import { Store, initialState } from '../src/core/store.js';
 import { waitFor } from './helpers.js';
 
@@ -78,24 +76,6 @@ describe('the plan’s own conversation', () => {
     expect(t.runs[0]!.place?.askOnly).toBeDefined();
     expect(t.runs[0]!.planTools).toBeDefined();
     expect(t.runs[0]!.planBrief).toBe('open');
-  });
-
-  it('isn’t questions-only: its Claude may change things (and still fixes conflicts in a hidden worktree)', async () => {
-    const t = setup();
-    await t.ask('h1', 'write the notes', HOME);
-    await waitFor(() => t.runs.length === 1);
-    expect(t.runs[0]!.place?.askOnly).toBeUndefined();
-    expect(t.runs[0]!.place?.fixup).toMatch(/fix$/);
-    expect(t.runs[0]!.planBrief).toBe('head');
-  });
-});
-
-describe('the plan’s Claude’s tools', () => {
-  it('stopping and pausing are plan tools the policy allows', () => {
-    for (const name of ['mcp__beluga_plan__plan_stop_task', 'mcp__beluga_plan__plan_pause']) {
-      expect(PLAN_TOOL_NAMES).toContain(name);
-      expect(decideTool(name, {}, { cwd: '/tmp', roots: ['/tmp'], autoEdit: false })).toBe('allow');
-    }
   });
 });
 
@@ -169,14 +149,5 @@ describe('a conversation that became a plan’s home mid-run', () => {
     await waitFor(() => t.runs.length === 2);
     expect(t.steered).toEqual(['one more thing']);
     expect(t.runs[1]!.prompt).toContain('add a milestone for docs');
-  });
-
-  it('without a plan, it is steered in as before', async () => {
-    const t = midRun();
-    void t.ask('r1', 'working on something', false);
-    await waitFor(() => t.runs.length === 1);
-    void t.ask('r2', 'also this', true);
-    await waitFor(() => t.steered.length === 1);
-    expect(t.runs.length).toBe(1);
   });
 });

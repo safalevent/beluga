@@ -6,6 +6,7 @@ import { Button } from '../../components/ui.js';
 import { useBeluga } from '../../lib/beluga.js';
 import { openExternal } from '../../lib/system.js';
 import { accountLine, accountsOf } from '../item/account-model.js';
+import { GitAccounts } from './git-accounts.js';
 import { refreshFactories } from '../join/factories.js';
 import s from '../../dialogs/settings.module.css';
 import c from '../../machines/machines.module.css';
@@ -36,6 +37,7 @@ export function FactoryAccounts({ factory, only }: { readonly factory: FactoryVi
           {only ? null : <AccountRow factory={factory} agent={a.agent} target="factory" side={a.factory} admin={admin} />}
         </div>
       ))}
+      <GitAccounts factory={factory} />
     </div>
   );
 }

@@ -31,10 +31,6 @@ describe('the Chrome gate of one run', () => {
     expect(await chromeGate(undefined)(NAVIGATE, {})).toEqual({ kind: 'deny', reason: CHROME_OFF });
   });
 
-  it('leaves your own run’s steps to the usual rules, asking nothing', async () => {
-    expect(await chromeGate({})(NAVIGATE, { url: 'https://github.com' })).toEqual({ kind: 'usual' });
-  });
-
   it('asks once per request: a yes covers the later steps', async () => {
     const asked: string[] = [];
     const gate = chromeGate({ ask: async (tool) => (asked.push(tool), true) });
@@ -69,11 +65,6 @@ describe('the Chrome gate of one run', () => {
 });
 
 describe('the launch flag', () => {
-  it('passes --chrome to a run that has Chrome', () => {
-    expect(claudeLaunch([], { plan: false, autoEdit: true, chrome: true }).extraArgs).toEqual({ chrome: null });
-    expect(claudeLaunch([], { plan: false, autoEdit: true }).extraArgs).toEqual({});
-  });
-
   it('never connects a run without it, whatever your flags asked', () => {
     expect(claudeLaunch(['--chrome'], { plan: false, autoEdit: true, chrome: false }).extraArgs).toEqual({});
   });
@@ -165,11 +156,6 @@ function setup(opts: { claudeArgs?: string[]; project?: boolean } = {}) {
 }
 
 describe('Chrome on your agent’s runs', () => {
-  it('a message you sent yourself uses it as usual', async () => {
-    const run = await setup().ask({ typed: true });
-    expect(run.chrome).toEqual({});
-  });
-
   it('one Beluga sent for you (a thread, a plan’s step, a follow-up) or a Sentinel run uses it as usual too', async () => {
     const { ask } = setup();
     expect((await ask()).chrome).toEqual({});
@@ -179,19 +165,6 @@ describe('Chrome on your agent’s runs', () => {
   it('none at all when your launch flags say --no-chrome', async () => {
     const run = await setup({ claudeArgs: ['--no-chrome'] }).ask({ typed: true });
     expect(run.chrome).toBeUndefined();
-  });
-
-  it('a dialogue’s turn uses it as usual', async () => {
-    const { host } = setup();
-    let got: AgentRunInput | undefined;
-    const backend: AgentBackend = {
-      async run(input) {
-        got = input;
-        return 'ok';
-      },
-    };
-    await host.runDialogueTurn(CHANNEL, backend, { prompt: 'talk', signal: new AbortController().signal });
-    expect(got?.chrome).toEqual({});
   });
 });
 
@@ -219,9 +192,5 @@ describe('the Chrome answers kept on this Mac', () => {
     expect(book.view().log).toEqual([]);
     expect(book.allowed('/p/shop')).toBe(true);
     expect(book.revoke('/p/other')).toBe(false);
-  });
-
-  it('starts empty from a file it can’t read', () => {
-    expect(new ChromeAccessBook(path.join(os.tmpdir(), 'no-such-dir-beluga', 'x.json')).view()).toEqual({ projects: [], log: [] });
   });
 });

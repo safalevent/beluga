@@ -24,7 +24,7 @@ export function createThreadToolDefs(threads: ThreadTools) {
   return [
     tool(
       'thread_start',
-      'Start a child thread: a new chat where another agent does one task. Use a thread to change files in a project: Beluga makes a git worktree and a branch there. Do not run git worktree add by hand. The thread belongs to this chat: the Threads panel shows it, and it is archived, restored and deleted with this chat (or on its own with thread_archive and thread_delete). The result comes back to this chat when the turn of the child ends. You can end your turn after this call. The task must hold all the context that the child needs, because the child does not see this chat.',
+      'Start a child thread: a new chat where another agent does one task. Use a thread to change files in a project: Beluga makes a git worktree and a branch there. Do not run git worktree add by hand. The thread belongs to this chat: the Threads panel shows it, and it is archived, restored and deleted with this chat (or on its own with thread_archive and thread_delete). The result comes back to this chat when the turn of the child ends. When this chat is a worktree in the same project, the child starts on the branch of this chat, and Beluga merges its commits into this branch when its result comes back. Work in another project stays on the branch of the child until someone merges or pushes it. You can end your turn after this call. The task must hold all the context that the child needs, because the child does not see this chat.',
       {
         task: z.string().min(1).max(TEXT_MAX).describe('The full task for the child'),
         title: z.string().min(1).max(80).optional().describe('A short name for the chat'),
@@ -38,7 +38,7 @@ export function createThreadToolDefs(threads: ThreadTools) {
           .describe('Who does the task. If you do not set this, the default agent of the person does it'),
         project: z.string().min(1).max(80).optional().describe(`The name of a project that Beluga knows. It can be a different project from the project of this chat. The default is the project of this chat. ${ASSISTANT_TITLE} and a chat with no project must set this for a worktree`),
         where: z.enum(['worktree', 'read']).optional().describe('worktree (default): a new git worktree and branch in the project, to change files. read: a read-only chat, for questions'),
-        base: z.string().min(1).max(200).optional().describe('The branch that a new worktree starts from. The default is the base of the project'),
+        base: z.string().min(1).max(200).optional().describe('The branch that a new worktree starts from. The default is the branch of this chat when it is a worktree in the same project, else the base of the project'),
         plan: z.boolean().optional().describe('true: the child plans first. If this chat is in plan mode, its children must also be in plan mode'),
         key: z.string().min(1).max(120).optional().describe('A request key. A second call from this chat with the same key returns the same thread and starts no second run'),
         place: z.string().min(1).max(200).optional().describe('Where the thread runs: "here" (default), or one of the person\'s computers or factories by name. An unknown or offline place is refused with the list of places'),

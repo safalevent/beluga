@@ -87,7 +87,7 @@ export function buildOwnInstructionsAppend(text: string | undefined): string {
 export function buildRemoteClientAppend(): string {
   return (
     '\n\nThe person you work for is on another computer (their laptop or phone), driving this one through Beluga; ' +
-    "they can't see this computer's screen. Servers you start here are forwarded to them at the same port, so give " +
+    "they can't see this computer's screen. Servers you start in your working folder are forwarded to them at the same port while they have this computer open in Beluga, so give " +
     'addresses as http://localhost:<port> (never this computer’s host name or IP). Do not open browsers, apps or windows ' +
     'on this computer (no `open`, `xdg-open` or browser launches): they would show here, where nobody is. A screenshot of ' +
     'this screen shows this computer, not theirs.'

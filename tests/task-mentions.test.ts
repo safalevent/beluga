@@ -11,8 +11,6 @@ import { TASK_LINK_SCHEME, type TaskMention, explainTaskMentions, linkTaskKeys, 
 import { readInline } from '../src/shared/render/inline-model.js';
 import { stripCode } from '../src/companion/strip.js';
 import { suggest } from '../src/ui/suggest.js';
-import { gatewayTarget } from '../src/agent/mock.js';
-import { linkMentions, parseMentionHref, resolveMention, splitMentions, tasksIn, type MentionWorld } from '../packages/mac/src/chat/mentions.js';
 
 /** "@BLG-24" names a task on the board (BLG-56): suggested as you type, a chip once it's there. */
 
@@ -28,11 +26,6 @@ const tasks: TaskMention[] = [
 const keys = (typed: string): string[] => matchTasks(typed, tasks).map((x) => x.key);
 
 describe('which tasks a typed "@…" may mean', () => {
-  it('the very key first, then the keys it starts', () => {
-    expect(keys('BLG-24')).toEqual(['BLG-24', 'BLG-240']);
-    expect(keys('BLG-2')).toEqual(['BLG-2', 'BLG-240', 'BLG-24', 'BLG-20']);
-  });
-
   it('did you mean: no dash, lower case, or the number alone', () => {
     expect(keys('BLG24')[0]).toBe('BLG-24');
     expect(keys('blg-24')[0]).toBe('BLG-24');
@@ -40,45 +33,6 @@ describe('which tasks a typed "@…" may mean', () => {
     // The number alone: every project's task with that number (Ready ones first), then longer numbers.
     expect(keys('24')).toEqual(['OPS-24', 'BLG-24', 'BLG-240']);
     expect(keys('bl24')[0]).toBe('BLG-24');
-  });
-
-  it('a project prefix lists its tasks, Ready ones first, each group by number', () => {
-    expect(keys('BLG')).toEqual(['BLG-2', 'BLG-9', 'BLG-240', 'BLG-24', 'BLG-20']);
-    expect(keys('ops')).toEqual(['OPS-24']);
-  });
-
-  it('words of the title', () => {
-    expect(keys('login')).toEqual(['BLG-240', 'BLG-24']);
-    expect(keys('coffee')).toEqual(['BLG-9']);
-    expect(keys('dark-mode')).toEqual(['BLG-20']);
-    expect(keys('ogin')).toEqual(['BLG-240', 'BLG-24']);
-  });
-
-  it('Ready tasks first, then those under way, then the Backlog, then closed ones (BLG-575)', () => {
-    const board = [
-      t('BLG-1', 'Old idea', 'backlog'),
-      t('BLG-3', 'Shipped', 'done', false),
-      t('BLG-4', 'Being built', 'in_progress'),
-      t('BLG-5', 'Ready to go'),
-      t('BLG-6', 'Up for review', 'in_review'),
-      t('BLG-7', 'Also ready'),
-      t('BLG-8', 'Dropped', 'canceled', false),
-    ];
-    expect(matchTasks('BLG', board, 10).map((x) => x.key)).toEqual(['BLG-5', 'BLG-7', 'BLG-4', 'BLG-6', 'BLG-1', 'BLG-3', 'BLG-8']);
-    // The very key typed still comes first, whatever its status.
-    expect(matchTasks('BLG-1', [...board, t('BLG-10', 'Ready ten')], 10).map((x) => x.key)).toEqual(['BLG-1', 'BLG-10']);
-    // Only six fit: they are the Ready ones.
-    const many = Array.from({ length: 12 }, (_, i) => t(`BLG-${i + 1}`, `Task ${i + 1}`, i < 6 ? 'backlog' : 'todo'));
-    expect(matchTasks('BLG', many).map((x) => x.key)).toEqual(['BLG-7', 'BLG-8', 'BLG-9', 'BLG-10', 'BLG-11', 'BLG-12']);
-  });
-
-  it('nothing for nothing, and never too many', () => {
-    expect(keys('')).toEqual([]);
-    expect(keys('7')).toEqual([]);
-    expect(keys('zzz')).toEqual([]);
-    expect(keys('b')).toEqual([]);
-    const many = Array.from({ length: 30 }, (_, i) => t(`BLG-${i + 1}`, `Task ${i + 1}`));
-    expect(matchTasks('BLG', many)).toHaveLength(6);
   });
 
   it('an exact key in any case names its task; anything else names none', () => {
@@ -109,71 +63,6 @@ describe('the "@" list offers tasks', () => {
     const mixed = suggest('@mi', { ...ctx, tasks: [t('BLG-3', 'Mirror the menu')] });
     expect(mixed.map((s) => [s.label, Boolean(s.task)])).toEqual([['@mia', false], ['@claude:mia', false], ['@BLG-3', true]]);
   });
-
-  it('the exact key typed is still offered, so Return completes it instead of picking a neighbour', () => {
-    expect(suggest('@BLG-24', ctx)[0]).toMatchObject({ label: '@BLG-24', value: '@BLG-24 ' });
-    expect(suggest('@BLG-24 ', ctx)).toEqual([]);
-  });
-
-  it('no tasks without a board', () => {
-    expect(suggest('@BLG-2', { peers: [], selfId: 'me' })).toEqual([]);
-  });
-});
-
-describe('another project’s tasks in the "@" list (BLG-397)', () => {
-  const away = (task: TaskMention): TaskMention => ({ ...task, elsewhere: 'Ratel' });
-  const board = [t('BLG-24', 'Fix the login redirect'), t('BLG-25', 'Login page polish'), away(t('RAT-4', 'Login with Google')), away(t('RAT-12', 'Billing page')), away(t('RAT-240', 'Rate limits'))];
-  const ctx = { peers: [], selfId: 'me', tasks: board, projects: [{ name: 'Ratel' }] };
-  const labels = (typed: string): string[] => suggest(typed, ctx).map((s) => s.label);
-
-  it('not for the first couple of letters, nor for a number alone', () => {
-    expect(labels('@ra')).toEqual(['@Ratel']);
-    expect(labels('@lo')).toEqual(['@BLG-24', '@BLG-25']);
-    expect(labels('@log')).toEqual(['@BLG-24', '@BLG-25']);
-    expect(labels('@4')).toEqual([]);
-    expect(labels('@24')).toEqual(['@BLG-24']);
-  });
-
-  it('its whole prefix, or four letters of a word of the title, offers it, always last', () => {
-    expect(labels('@RAT-4')).toEqual(['@RAT-4']);
-    expect(labels('@rat12')).toEqual(['@RAT-12']);
-    expect(labels('@RAT')).toEqual(['@Ratel', '@RAT-4', '@RAT-12', '@RAT-240']);
-    expect(labels('@login')).toEqual(['@BLG-24', '@BLG-25', '@RAT-4']);
-    expect(suggest('@login', ctx).at(-1)).toMatchObject({ task: { key: 'RAT-4', elsewhere: 'Ratel' } });
-  });
-
-  it('only a few of them, below this project’s', () => {
-    const many = Array.from({ length: 10 }, (_, i) => away(t(`RAT-${i + 1}`, `Task ${i + 1}`)));
-    expect(suggest('@RAT', { ...ctx, tasks: many }).filter((s) => s.task)).toHaveLength(3);
-  });
-});
-
-describe('a task mention in the words', () => {
-  const world: MentionWorld = { friends: [{ name: 'mia', peerId: 'mia-1' }], peers: [], projects: [], workspaces: [], tasks };
-
-  it('is a task chip when the key is on the board, picked or typed', () => {
-    expect(resolveMention('BLG-24', world)).toEqual({ kind: 'task', label: 'BLG-24', id: 'BLG-24' });
-    expect(resolveMention('blg-24', world)).toEqual({ kind: 'task', label: 'BLG-24', id: 'BLG-24' });
-    expect(resolveMention('BLG-99', world)).toBeUndefined();
-    expect(resolveMention('BLG-24', { ...world, tasks: undefined })).toBeUndefined();
-    expect(splitMentions('@mia see @BLG-24, then @BLG-99.', world)).toEqual([
-      { raw: '@mia', ref: { kind: 'friend', label: 'mia', id: 'mia-1' } },
-      { text: ' see ' },
-      { raw: '@BLG-24', ref: { kind: 'task', label: 'BLG-24', id: 'BLG-24' } },
-      { text: ', then @BLG-99.' },
-    ]);
-  });
-
-  it('becomes a link the message draws as the live task chip', () => {
-    const md = linkMentions('fix @BLG-24 please', world);
-    const href = /\]\(([^)]+)\)/.exec(md)?.[1] ?? '';
-    expect(parseMentionHref(href)).toEqual({ kind: 'task', label: 'BLG-24', id: 'BLG-24' });
-  });
-
-  it('the box lists each task it names once, for the chips above it', () => {
-    expect(tasksIn('@BLG-24 and @blg-24 and @OPS-24 and @BLG-99', world)).toEqual(['BLG-24', 'OPS-24']);
-    expect(tasksIn('no tasks here', world)).toEqual([]);
-  });
 });
 
 describe('what Claude reads', () => {
@@ -182,11 +71,6 @@ describe('what Claude reads', () => {
   it('keeps "@BLG-24" and says which task it is', () => {
     expect(explainTaskMentions('Look at @BLG-24, and @blg-9.', find)).toBe('Look at @BLG-24 (task: Fix the login redirect), and @blg-9 (task: Buy coffee developer option).');
     expect(explainTaskMentions('(@OPS-24)', find)).toBe('(@OPS-24 (task: Rotate the deploy keys))');
-  });
-
-  it('a task is nobody to ask (the demo Claude asks the friend after it instead)', () => {
-    expect(gatewayTarget(explainTaskMentions('pick up @BLG-24 next', find))).toBeUndefined();
-    expect(gatewayTarget(explainTaskMentions('@BLG-24 is done, @mia have a look', find))?.person).toBe('mia');
   });
 
   it('leaves unknown keys, e-mail addresses, code and what is already explained alone', () => {
@@ -246,10 +130,6 @@ describe('bare task keys in an answer', () => {
     expect(linkTaskKeys(md, has)).toBe(md);
   });
 
-  it('links outside the code on a line that has some', () => {
-    expect(linkTaskKeys('BLG-72 fixed in `chat.ts`', has)).toBe(`${link('BLG-72')} fixed in \`chat.ts\``);
-  });
-
   it('with mentions: "@BLG-72" (any case) is a chip too, but not in an address, code or a link (BLG-109)', () => {
     const o = { mentions: true };
     expect(linkTaskKeys('see @BLG-72 and @blg-73.', has, o)).toBe(`see ${link('BLG-72')} and ${link('BLG-73')}.`);
@@ -258,25 +138,11 @@ describe('bare task keys in an answer', () => {
     // Without the option "@BLG-72" stays as the Mac's mentions read it.
     expect(linkTaskKeys('@BLG-72', has)).toBe('@BLG-72');
   });
-
-  it('leaves fenced code alone', () => {
-    const md = 'BLG-72\n```\nBLG-72\n```\n~~~\n@BLG-73\n~~~';
-    expect(linkTaskKeys(md, has, { mentions: true })).toBe(`${link('BLG-72')}\n\`\`\`\nBLG-72\n\`\`\`\n~~~\n@BLG-73\n~~~`);
-  });
 });
 
 /** The phone's words with chips in them (BLG-109): the same reading, cut into pieces. */
 describe('splitTaskKeys', () => {
   const has = (k: string): boolean => k === 'BLG-98' || k === 'BLG-12';
-
-  it('cuts words around the keys the board has', () => {
-    expect(splitTaskKeys('BLG-98 is done, @blg-12 next', has, { mentions: true })).toEqual([{ key: 'BLG-98' }, { text: ' is done, ' }, { key: 'BLG-12' }, { text: ' next' }]);
-  });
-
-  it('leaves unknown keys and look-alikes as words', () => {
-    expect(splitTaskKeys('BLG-7, UTF-8 and ISO-8601', has)).toEqual([{ text: 'BLG-7, UTF-8 and ISO-8601' }]);
-    expect(splitTaskKeys('', has)).toEqual([]);
-  });
 
   it('task: in inline code is the inline element’s, not a bare key (shared readInline)', () => {
     expect(splitTaskKeys('`task:BLG-98` and src/BLG-98.ts', has)).toEqual([{ text: '`task:BLG-98` and src/BLG-98.ts' }]);

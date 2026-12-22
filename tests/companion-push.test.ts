@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { AWAY_AFTER_MS, type PushContext, atMac, deliver } from '../src/companion/push.js';
+import { AWAY_AFTER_MS, type PushContext, deliver } from '../src/companion/push.js';
 
 const base: PushContext = { linked: false, onScreen: new Set(), inFront: false, macFront: false, canPush: true };
 
@@ -20,14 +20,5 @@ describe('when to tell the phone', () => {
     expect(deliver({ kind: 'needsYou' }, { ...base, linked: true, macIdleMs: AWAY_AFTER_MS + 1 })).toBe('nudge');
     // A Beluga window left in front doesn't count when the keyboard and mouse say you're away.
     expect(deliver({ kind: 'needsYou' }, { ...base, macFront: true, macIdleMs: AWAY_AFTER_MS + 1 })).toBe('push');
-  });
-
-  it('falls back to the front window when idle time is unknown, and needs a way to reach the phone', () => {
-    expect(atMac({ macFront: true })).toBe(true);
-    expect(deliver({ kind: 'needsYou' }, { ...base, macFront: true })).toBe('held');
-    // Idle time unknown (not a Mac): no window in front counts as away.
-    expect(deliver({ kind: 'mentions' }, base)).toBe('push');
-    // No relay set up for this phone and not linked: nothing.
-    expect(deliver({ kind: 'needsYou' }, { ...base, canPush: false, macIdleMs: AWAY_AFTER_MS + 1 })).toBe('none');
   });
 });

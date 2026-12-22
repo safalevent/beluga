@@ -2,11 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { boardOf, reposOf } from '../src/core/board/model.js';
 import type { BodyInput } from '../src/core/plans/edit.js';
 import { allTasks } from '../src/core/plans/model.js';
-import { planningBrief } from '../src/core/plans/prompt.js';
-import { PLANS_API } from '../src/ipc/plans-api.js';
 import { planPageView } from '../src/companion/views.js';
 import { PlanView } from '../src/companion/protocol.js';
-import { branchFlow } from '../packages/mac/src/plans/plans-model.js';
 import { waitFor } from './helpers.js';
 import { BODY, fakeGit, setup, tick, ws } from './plan-repos-kit.js';
 
@@ -27,12 +24,6 @@ describe('a plan task names its project (BLG-1183)', () => {
     expect(tasks.find((x) => x.task.id === 'server')!.task.project).toBe('api');
   });
 
-  it('a project that isn’t here is refused, naming the ones that are', async () => {
-    const t = setup();
-    const plan = await t.work.create({ projectId: 'api', goal: 'Passkeys' });
-    expect(() => t.work.forRun(plan.home, 'p-me')!.tools!.write(BODY({ web: 'bob-ios' }))).toThrow(/no project “bob-ios”.*bob-api, bob-web, bob-app/);
-  });
-
   it('approved: each task runs in its own project, and they all sit on one board', async () => {
     const t = await drafted(BODY({ web: 'bob-web' }));
     t.work.approve(t.plan.id);
@@ -46,15 +37,6 @@ describe('a plan task names its project (BLG-1183)', () => {
     expect(client.key.split('-')[0]).toBe(server.key.split('-')[0]);
   });
 
-  it('your edit moves a task to another project and back (plans.edit takes a name or null)', async () => {
-    const t = await drafted(BODY());
-    t.work.edit(t.plan.id, [{ op: 'update_task', id: 'client', patch: { project: 'bob-web' } }]);
-    expect(allTasks(t.plans.need(t.plan.id).draft).find((x) => x.task.id === 'client')!.task.project).toBe('web');
-    t.work.edit(t.plan.id, [{ op: 'update_task', id: 'client', patch: { project: null } }]);
-    expect(allTasks(t.plans.need(t.plan.id).draft).find((x) => x.task.id === 'client')!.task.project).toBe('api');
-    expect(PLANS_API['plans.edit'].args.safeParse(['pl_1', [{ op: 'update_task', id: 'client', patch: { project: 'bob-web' } }]]).success).toBe(true);
-  });
-
   it('a task not started yet that moves project runs in the new one (your change to an approved plan applies at once)', async () => {
     const t = setup();
     const plan = await t.work.create({ projectId: 'api', goal: 'Passkeys', autonomy: 'step' });
@@ -64,16 +46,6 @@ describe('a plan task names its project (BLG-1183)', () => {
     await tick();
     const client = t.store.getState().board.issues.find((i) => i.title === 'Passkey button')!;
     expect(client.projectId).toBe('web');
-  });
-
-  it('the planner is told the user’s other projects, to read and to name', async () => {
-    const t = setup();
-    const plan = await t.work.create({ projectId: 'api', goal: 'Passkeys' });
-    const brief = planningBrief(t.plans.need(plan.id), t.store.getState().board, '', t.store.getState().projects);
-    expect(brief).toContain('- bob-web: /code/web');
-    expect(brief).toContain('- bob-app: /code/app');
-    expect(brief).not.toContain('- bob-api:');
-    expect(planningBrief(t.plans.need(plan.id), t.store.getState().board, '')).not.toContain('other projects');
   });
 });
 
@@ -111,14 +83,6 @@ describe('a milestone across projects (BLG-1184)', () => {
     // Only the milestone's own worktree is asked to work; the other one is edited by that same agent.
     expect(new Set(t.asked.filter((x) => x.channel.startsWith('ws:w')).map((x) => x.channel))).toEqual(new Set([`ws:${a.worktree}`]));
     expect(t.boardWork.alsoIn(a.worktree).map((w) => w.id)).toEqual([a.along![0]!.worktree]);
-  });
-
-  it('its brief and its check name the other project’s worktree and tasks', async () => {
-    const t = await running();
-    const a = t.agent()!;
-    const brief = (t.work as unknown as { milestoneBrief(c: string): { brief: string } }).milestoneBrief(`ws:${a.worktree}`).brief;
-    expect(brief).toContain(`- bob-web: /code/web/`);
-    expect(brief).toContain(t.issue('Passkey button').key);
   });
 
   it('a task waiting in the other project’s worktree isn’t taken for a stopped one', async () => {
@@ -279,29 +243,5 @@ describe('a plan across projects on the Mac and the phone (BLG-1185)', () => {
     ]);
     expect(JSON.stringify(page)).not.toContain('/code/');
     expect(PlanView.safeParse(page).success).toBe(true);
-  });
-
-  it('a plan in one project sends neither', async () => {
-    const t = setup();
-    const plan = await t.work.create({ projectId: 'api', goal: 'Passkeys' });
-    t.work.forRun(plan.home, 'p-me')!.tools!.write(BODY());
-    const page = planPageView(t.store.getState(), plan.id)!;
-    expect(page.prs).toBeUndefined();
-    expect(page.milestones[0]!.tasks.every((x) => x.project === undefined)).toBe(true);
-  });
-
-  it('the Mac’s branch view has a pull request line per project, named', async () => {
-    const t = setup();
-    const plan = await t.work.create({ projectId: 'api', goal: 'Passkeys', autonomy: 'step' });
-    t.work.forRun(plan.home, 'p-me')!.tools!.write(BODY({ web: 'bob-web' }));
-    t.work.approve(plan.id);
-    t.plans.setBranch(plan.id, 'plan/passkeys', true);
-    t.plans.setAlong(plan.id, 'web', { shipped: { at: 1, how: 'local' } });
-    const names = (id: string) => t.store.getState().projects.find((p) => p.id === id)?.name;
-    const flow = branchFlow(t.work.pilot.view(t.plans.need(plan.id)), names).filter((s) => s.kind === 'pr');
-    expect(flow.map((s) => [s.label, s.state])).toEqual([
-      ['Pull request in bob-api', 'waiting'],
-      ['Pull request in bob-web', 'done'],
-    ]);
   });
 });

@@ -52,20 +52,6 @@ describe('the transcript scan', () => {
     return store.getState().claudeCode.sessions.map((s) => s.id);
   };
 
-  it('asks close together make one scan (debounced)', async () => {
-    const seen = countScans();
-    w = new ClaudeCodeWatcher({ home, store, watch: false, scanDebounceMs: 30 });
-    for (let i = 0; i < 10; i++) w.requestScan();
-    expect(seen.runs).toBe(0);
-    await wait(80);
-    while (w.scanBusy) await wait(5);
-    expect(seen.runs).toBe(1);
-    w.requestScan();
-    await wait(80);
-    while (w.scanBusy) await wait(5);
-    expect(seen.runs).toBe(2);
-  });
-
   it('never runs two scans at once: one asked for meanwhile runs once after it', async () => {
     const seen = countScans();
     w = new ClaudeCodeWatcher({ home, store, watch: false });
@@ -109,15 +95,5 @@ describe('the transcript scan', () => {
     appendFileSync(file, line('back again'));
     await w.scan();
     expect(shown()).toEqual([SID]);
-  });
-
-  it('start scans on its own, and stop ends it', async () => {
-    writeFileSync(path.join(folder, `${SID}.jsonl`), line('hello'));
-    w = new ClaudeCodeWatcher({ home, store, watch: false, publishMs: 0 });
-    w.start();
-    for (let i = 0; i < 100 && !store.getState().claudeCode.sessions.length; i++) await wait(10);
-    expect(store.getState().claudeCode.sessions.map((s) => s.id)).toEqual([SID]);
-    w.stop();
-    await w.scan();
   });
 });

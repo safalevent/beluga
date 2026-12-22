@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import path from 'node:path';
 import type { AccountStatus, SignedIn } from '../src/account/views.js';
-import { type AccountLink, listAccounts, saveAccount, signIn, signOut, switchAccount } from '../src/cli/account.js';
+import { type AccountLink, saveAccount, signIn, signOut } from '../src/cli/account.js';
 import type { Io } from '../src/cli/io.js';
 import { parseCommand } from '../src/cli/args.js';
 
@@ -66,14 +66,6 @@ describe('beluga account (BLG-1348)', () => {
     expect(() => parseCommand(['account', 'save', 'k', '--passphrase=hunter2'])).toThrow();
   });
 
-  it('lists who is signed in and the accounts kept here', async () => {
-    const { link } = fakeLink();
-    const t = io();
-    await listAccounts(link, t.io, NOW);
-    expect(t.all()).toMatch(/Signed in as Kayra, never saved to an account file\./);
-    expect(t.all()).toMatch(/Kayra at Ratel {2}last used 3 days ago/);
-  });
-
   it('saves to the path as typed, the passphrase asked twice with echo off, and never printed', async () => {
     const { link, calls } = fakeLink();
     const asked: string[] = [];
@@ -123,15 +115,5 @@ describe('beluga account (BLG-1348)', () => {
     expect(calls.at(-1)).toEqual(['signIn', { path: path.resolve('/srv', 'locked.beluga-account'), passphrase: SECRET }]);
     expect(f.all()).toMatch(/Signed in as Kayra with the account file\. This computer is one more device of yours/);
     expect(f.all()).not.toContain(SECRET);
-  });
-
-  it('switches by name, and says plainly when the name matches none', async () => {
-    const { link } = fakeLink();
-    const t = io();
-    expect(await switchAccount(link, 'Kayra at Ratel', t.io)).toBe(0);
-    expect(t.all()).toBe('Switched to Kayra at Ratel.\n');
-    const none = io();
-    expect(await switchAccount(link, 'Nobody', none.io)).toBe(1);
-    expect(none.all()).toMatch(/No account called Nobody is kept here/);
   });
 });

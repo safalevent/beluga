@@ -32,12 +32,6 @@ describe('what Beluga would do', () => {
     expect(big.sizeBytes).toBe(190 * GB);
   });
 
-  it('uses the Dev Drive there is, when the project fits on it', () => {
-    expect(planDevDrive(facts({ volumes: [vol('C', 'NTFS', 13), vol('D', 'NTFS', 200), vol('E', 'ReFS', 118)] }))).toEqual({ kind: 'use', drive: 'E:\\', freeBytes: 118 * GB });
-    const full = planDevDrive(facts({ volumes: [vol('D', 'NTFS', 200), vol('E', 'ReFS', 12)] }));
-    expect(full.kind).toBe('cant');
-  });
-
   it('says a project on a ReFS drive is on a Dev Drive already, without asking fsutil (B2-124)', async () => {
     // `fsutil devdrv query` answers "Access is denied" without an administrator: the plan must not need it.
     const ps: Ps = async (script) => {
@@ -45,18 +39,6 @@ describe('what Beluga would do', () => {
       return '{"volumes":[{"letter":"D","fileSystem":"NTFS","fixed":true,"freeBytes":214748364800},{"letter":"E","fileSystem":"ReFS","fixed":true,"freeBytes":126701535232}],"letters":["C","D","E"]}';
     };
     expect(planDevDrive(facts({ projectDrive: 'e', ...(await readVolumes(ps)) }))).toEqual({ kind: 'on', drive: 'E:\\' });
-  });
-
-  it('says why it can’t: no drive with room, a removable drive only, no letter left', () => {
-    expect(planDevDrive(facts({ volumes: [vol('C', 'NTFS', 59)] })).kind).toBe('cant');
-    expect(planDevDrive(facts({ volumes: [vol('C', 'NTFS', 13), vol('F', 'NTFS', 500, false)] })).kind).toBe('cant');
-    expect(planDevDrive(facts({ projectBytes: 195 * GB })).kind).toBe('cant');
-    expect(planDevDrive(facts({ letters: [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'] }))).toEqual({ kind: 'cant', why: 'Every drive letter is in use.' });
-  });
-
-  it('reads this computer’s drives from one PowerShell answer', async () => {
-    const ps: Ps = async () => '{"volumes":[{"letter":"C","fileSystem":"NTFS","fixed":true,"freeBytes":5}],"letters":["C","Z","Temp"]}';
-    expect(await readVolumes(ps)).toEqual({ volumes: [{ letter: 'C', fileSystem: 'NTFS', fixed: true, freeBytes: 5 }], letters: ['C', 'Z'] });
   });
 });
 

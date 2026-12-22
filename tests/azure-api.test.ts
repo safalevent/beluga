@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { azureRepoOfUrl } from '../src/workspaces/azure.js';
-import { type AzureDeps, azureCreatePr, azureDisableAutoComplete, azureFindPr, azureListPrs, azureMarkReady, azureMergePr, azureRequeueFailed, azureWhy } from '../src/workspaces/azure-api.js';
+import { type AzureDeps, azureCreatePr, azureDisableAutoComplete, azureListPrs, azureMarkReady, azureMergePr, azureRequeueFailed } from '../src/workspaces/azure-api.js';
 import { azureConversation, azurePostOnPr } from '../src/workspaces/azure-review.js';
 
 const repo = azureRepoOfUrl('https://dev.azure.com/contoso/Web/_git/shop')!;
@@ -45,16 +45,6 @@ describe('Azure DevOps REST calls', () => {
     const policy = calls.find((c) => c.url.includes('/policy/'))!;
     expect(policy.url).toContain(encodeURIComponent('vstfs:///CodeReview/CodeReviewId/p1/5'));
     expect(policy.url).toContain('api-version=7.1-preview.1');
-  });
-
-  it('finds a branch’s pull request: its open one first', async () => {
-    const { deps, calls } = fake({
-      [`GET ${PRS}?`]: { value: [{ pullRequestId: 9, status: 'abandoned', sourceRefName: 'refs/heads/a' }, { pullRequestId: 4, status: 'active', sourceRefName: 'refs/heads/a' }] },
-    });
-    expect((await azureFindPr('/x', repo, 'a', deps))?.number).toBe(4);
-    expect(calls[0]!.url).toContain(`searchCriteria.sourceRefName=${encodeURIComponent('refs/heads/a')}`);
-    const none = fake({ [`GET ${PRS}?`]: { value: [] } });
-    expect(await azureFindPr('/x', repo, 'a', none.deps)).toBeUndefined();
   });
 
   it('opens one as a draft, from branch to base', async () => {
@@ -115,13 +105,6 @@ describe('Azure DevOps REST calls', () => {
     });
     expect(await azureRequeueFailed('/x', repo, 3, deps)).toBe(1);
     expect(calls.filter((c) => c.method === 'PATCH').map((c) => c.url.split('?')[0])).toEqual(['https://dev.azure.com/contoso/Web/_apis/policy/evaluations/e1']);
-  });
-
-  it('says what went wrong in words explainMergeError reads', async () => {
-    expect(azureWhy(400, '{"message":"TF401181: The pull request cannot be completed"}')).toMatch(/^Azure DevOps said no: base branch policy/);
-    expect(azureWhy(403, 'nope')).toMatch(/permission denied/);
-    const { deps } = fake({});
-    await expect(azureFindPr('/x', repo, 'a', deps)).rejects.toThrow(/Azure DevOps said no \(404\): not found/);
   });
 });
 

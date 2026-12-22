@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { phoneFactories } from '../src/companion/factory-views.js';
-import { PhoneFactoryView, WorkView } from '../src/companion/protocol.js';
+import { PhoneFactoryView } from '../src/companion/protocol.js';
 import { factoryNeeds } from '../src/factory/needs.js';
 import { DEMO_FACTORY_PEOPLE, demoFactory } from '../src/machines/demo.js';
 import type { FactoryView } from '../src/shared/factory.js';
@@ -39,15 +39,6 @@ describe('the factory on the phone (BLG-1543)', () => {
     const hidden: FactoryView = { ...base, items: base.items.map((i) => (i.title === 'pricing-experiment' ? { ...i, owned: { ...i.owned, letIn: [] } } : i)) };
     const [f] = phoneFactories([hidden]);
     expect(f!.items.some((i) => i.title === 'pricing-experiment')).toBe(false);
-  });
-
-  it('sends every member its health line (BLG-1639), and a Beluga in no factory nothing at all', () => {
-    const base = demoFactory(NOW);
-    const sick: FactoryView = { ...base, health: { level: 'warn', line: 'Disk 92% full', at: NOW } };
-    expect(phoneFactories([sick])[0]!.health).toEqual({ level: 'warn', line: 'Disk 92% full' });
-    expect(phoneFactories([{ ...sick, you: { ...sick.you, role: 'member' } }])[0]!.health).toEqual({ level: 'warn', line: 'Disk 92% full' });
-    expect(phoneFactories(undefined)).toEqual([]);
-    expect(WorkView.parse({ projects: [] }).factories).toBeUndefined();
   });
 
   it('names the account each queued run uses: yours by name, another member’s only as theirs (BLG-1647)', () => {

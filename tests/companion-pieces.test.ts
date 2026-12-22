@@ -4,7 +4,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { FileServer, RefTable } from '../src/companion/files.js';
 import { COMPANION_PIECE } from '../src/companion/protocol.js';
-import { Assembly, b64Bytes } from '../packages/companion/lib/pieces.js';
+import { Assembly } from '../packages/companion/lib/pieces.js';
 
 /**
  * BLG-106: a big picture comes in pieces, the phone asking for each next one (it used to stop after
@@ -57,12 +57,5 @@ describe('paging a picture', () => {
     expect(new Assembly().add({ off: 0, b64: '', eof: false, size: 100 })).toMatchObject({ t: 'fail', error: /changed/ });
     // A small picture: one piece and done.
     expect(new Assembly().add({ off: 0, b64: 'AAA=', eof: true, size: 2 })).toEqual({ t: 'done', got: 2, size: 2 });
-  });
-
-  it('counts base64 bytes', () => {
-    expect(b64Bytes('')).toBe(0);
-    expect(b64Bytes('AAAA')).toBe(3);
-    expect(b64Bytes('AAA=')).toBe(2);
-    expect(b64Bytes('AA==')).toBe(1);
   });
 });

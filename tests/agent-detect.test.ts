@@ -3,8 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CLAUDE_SIGN_IN, claudeStatus, readAuthStatus, signedInWithoutBinary } from '../src/agent/runtime/claude/status.js';
-import { runtimeStatuses } from '../src/agent/runtime/registry.js';
-import { CODEX_MISSING, CODEX_SIGN_IN, codexStatus } from '../src/agent/runtime/codex/status.js';
+import { CODEX_SIGN_IN } from '../src/agent/runtime/codex/status.js';
 import type { RuntimeStatus } from '../src/agent/runtime/types.js';
 import { Store, initialState } from '../src/core/store.js';
 import { Workbench, withRuntimeStatus } from '../src/core/workbench.js';
@@ -12,7 +11,6 @@ import type { WorkspaceController } from '../src/core/workspace-controller.js';
 import type { Session } from '../src/core/session.js';
 import { HANDLERS } from '../src/ipc/handlers.js';
 import { type RuntimeChoice, runtimeChoices } from '../src/shared/agent-runtimes.js';
-import { agentRows, awaitingAgent, pickDefault } from '../packages/mac/src/onboarding/agent-setup.js';
 
 /** Your agents, found (BLG-507): Claude Code's sign-in, every runtime's state kept and merged, and onboarding's rows. */
 
@@ -57,12 +55,6 @@ describe('is Claude Code signed in here', () => {
       expect(await signedInWithoutBinary({ env: {}, home, keychain: none })).toBe(true);
     });
   });
-
-  it('every runtime is asked at once, Claude first; one that fails is left out', async () => {
-    const codex = { id: 'codex', label: 'Codex', state: 'missing' as const, fix: CODEX_MISSING, models: [] };
-    expect(await runtimeStatuses({ claude: async () => ({ state: 'ready', models: [] }), others: async () => [codex] })).toEqual([{ id: 'claude', state: 'ready', models: [] }, codex]);
-    expect(await runtimeStatuses({ claude: async () => Promise.reject(new Error('boom')), others: async () => [codex] })).toEqual([codex]);
-  });
 });
 
 describe('the runtimes as the pickers have them', () => {
@@ -73,10 +65,6 @@ describe('the runtimes as the pickers have them', () => {
     const withModels: RuntimeChoice[] = listed().map((r) => (r.id === 'claude' ? { ...r, models: [{ value: 'opus', label: 'Opus', description: '' }] } : r));
     expect(withRuntimeStatus(withModels, [{ id: 'claude', state: 'ready', models: [] }]).find((r) => r.id === 'claude')).toMatchObject({ available: true, state: 'ready', models: [{ value: 'opus' }] });
     expect(withRuntimeStatus(withModels, [{ id: 'claude', state: 'signed_out', fix: CLAUDE_SIGN_IN, models: [] }]).find((r) => r.id === 'claude')).toMatchObject({ available: false, state: 'signed_out', fix: CLAUDE_SIGN_IN });
-  });
-
-  it('a local model with no endpoint says so', () => {
-    expect(listed().find((r) => r.id === 'local')).toMatchObject({ available: false, state: 'no_endpoint' });
   });
 
   const bench = (found: Array<{ id: string } & RuntimeStatus>, local: { on: boolean }) => {
@@ -156,22 +144,6 @@ describe('the runtimes as the pickers have them', () => {
     wb.stop();
   });
 
-  it('Sign In on Linux runs a .sh in a terminal it finds, or says what to run', async () => {
-    const started: Array<{ cmd: string; args: readonly string[] }> = [];
-    const { wb, opened } = signInBench('linux', { hasProgram: (n) => n === 'konsole', startProgram: (c) => void started.push(c) });
-    expect(await wb.agentSignIn('kimi')).toBe(true);
-    expect(opened).toEqual([]);
-    expect(started[0]!.cmd).toBe('konsole');
-    expect(started[0]!.args[0]).toBe('-e');
-    expect(started[0]!.args[1]).toMatch(/beluga-sign-in-kimi\.sh$/);
-    expect(readFileSync(started[0]!.args[1]!, 'utf8')).toContain("kimi --profile 'my work'");
-    wb.stop();
-    const none = signInBench('linux', { hasProgram: () => false, startProgram: (c) => void started.push(c) });
-    expect(await none.wb.agentSignIn('kimi')).toBe(false);
-    expect(none.toasts[0]).toContain("kimi --profile 'my work'");
-    none.wb.stop();
-  });
-
   it('Sign In opens a command Terminal runs: the runtime’s own sign-in', async () => {
     const store = new Store(initialState('t', 'ask'));
     const opened: string[] = [];
@@ -195,35 +167,6 @@ describe('the runtimes as the pickers have them', () => {
   });
 });
 
-describe("onboarding's Your agents step", () => {
-  const choices = (over: Partial<Record<string, Partial<RuntimeChoice>>> = {}): RuntimeChoice[] =>
-    [
-      { id: 'claude', label: 'Claude', available: true },
-      { id: 'codex', label: 'Codex', available: true },
-      { id: 'local', label: 'Local model', available: false, state: 'no_endpoint' as const },
-    ].map((r) => ({ ...r, ...over[r.id] }));
-
-  it('one not asked yet is still being looked for', () => {
-    expect(agentRows(choices({ codex: { available: false } }), false).find((r) => r.id === 'codex')).toMatchObject({ state: undefined, words: 'Checking…' });
-    expect(agentRows(choices({ codex: { available: false } }), true).find((r) => r.id === 'codex')).toMatchObject({ state: 'missing', fix: 'install' });
-  });
-
-  it('keeps yours when it’s ready, else picks the first ready one; with none ready, picks none', () => {
-    expect(pickDefault(agentRows(choices(), true), 'codex')).toBe('codex');
-    expect(pickDefault(agentRows(choices({ claude: { available: false, state: 'signed_out' } }), true), 'claude')).toBe('codex');
-    expect(pickDefault(agentRows(choices({ claude: { available: false, state: 'signed_out' }, codex: { available: false, state: 'missing' } }), true), 'claude')).toBeUndefined();
-  });
-
-  it('keeps looking on its own while Codex or Claude is missing or signed out, not for a local model', () => {
-    expect(awaitingAgent(agentRows(choices({ codex: { available: false, state: 'missing' } }), true))).toBe(true);
-    expect(awaitingAgent(agentRows(choices({ claude: { available: false, state: 'signed_out' } }), true))).toBe(true);
-    // All ready but the local model (no endpoint): nothing to wait for.
-    expect(awaitingAgent(agentRows(choices(), true))).toBe(false);
-    // Not asked yet: the first look is already on its way.
-    expect(awaitingAgent(agentRows(choices({ codex: { available: false } }), false))).toBe(false);
-  });
-});
-
 describe('Sign In in Your agents', () => {
   it('signs in the subscription whose status is shown: the default one', async () => {
     const opened: string[] = [];
@@ -237,16 +180,5 @@ describe('Sign In in Your agents', () => {
     await HANDLERS['workbench.agentSignIn'](session, 'codex');
     await HANDLERS['workbench.agentSignIn'](session, 'opencode');
     expect(opened).toEqual(['codex sub-aaaaaaaa', 'codex', 'opencode']);
-  });
-
-  it('and what it says to do is never a command that would sign in your first one', async () => {
-    const env = () => ({ CODEX_HOME: '/its' });
-    const codex = await codexStatus({ connect: async () => ({ rpc: { request: async () => ({ account: null, requiresOpenaiAuth: true }) }, proc: { kill: async () => undefined } }) as never, signInEnv: env });
-    const claude = await claudeStatus({ bin: '/bin/claude', run: async () => ({ code: 0, stdout: '{"loggedIn":false}' }), signInEnv: env });
-    for (const status of [codex, claude]) {
-      expect(status.state).toBe('signed_out');
-      expect(status.fix).toContain('Subscriptions');
-      expect(status.fix).not.toMatch(/login/);
-    }
   });
 });

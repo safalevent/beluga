@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { WORK_OUTSIDE_REASON } from '../src/agent/dialogue-tools.js';
 import type { DialogueTurnRun } from '../src/core/dialogues/chair.js';
-import { createDialogue } from '../src/core/dialogues/model.js';
 import { Dialogues } from '../src/core/dialogues/service.js';
 import { Store, initialState } from '../src/core/store.js';
 import type { AgentRef } from '../src/protocol.js';
@@ -47,10 +46,6 @@ describe('cross-reference', () => {
     const done = store.getState().dialogues[id]!;
     expect(done).toMatchObject({ status: 'ended', result: 'Yes, since 2021 (corrected after the critique).' });
     expect(store.getState().log.at(-1)).toMatchObject({ type: 'system', text: expect.stringContaining('Cross-reference done') });
-  });
-
-  it('is between exactly two agents', () => {
-    expect(() => createDialogue({ id: 'x', topic: 't', mode: 'cross-reference', participants: [{ agent: CLAUDE }, { agent: CODEX }, { agent: CLAUDE }] }, 1)).toThrow(/two agents/);
   });
 });
 

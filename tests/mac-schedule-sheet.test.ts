@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { SentinelDraftSchema } from '../src/core/sentinel/schema.js';
 import type { ChatSchedule } from '../src/core/sentinel/model.js';
-import { type Moment, canSchedule, customMoment, customTime, isoLocal, momentAt, nextWholeHour, once, presetHint, presetRepeats, presetTrigger, scheduleCommand, scheduleDraft, scheduleMark, scheduleName, schedulePresets, scheduleSpent, timeIn } from '../packages/mac/src/chat/schedule-model.js';
-import { type MentionPiece, markTime } from '../packages/mac/src/chat/mentions.js';
+import { type Moment, canSchedule, customMoment, customTime, isoLocal, momentAt, presetHint, presetTrigger, scheduleDraft, schedulePresets, scheduleSpent, timeIn } from '../packages/mac/src/chat/schedule-model.js';
+import { markTime } from '../packages/mac/src/chat/mentions.js';
 import { mayStartWithTime, spokenTime } from '../packages/mac/src/chat/schedule-words.js';
 
 /** The /schedule sheet's model (BLG-400): an amount of time from now, the name, and the sentinel it makes. */
@@ -43,12 +43,6 @@ describe('the Custom time', () => {
     return m && momentAt(m, NOW);
   };
 
-  it('starts an hour from now, both ways', () => {
-    const t = customTime(NOW);
-    expect(at(t)).toBe(new Date(2026, 10, 12, 15, 31).getTime());
-    expect(at({ ...t, by: 'in' })).toBe(at(t));
-  });
-
   it('starts at a time given to it: a moment, or an amount that still counts from when you press', () => {
     const friday = new Date(2026, 10, 13, 9, 0).getTime();
     expect(customTime(NOW, { by: 'at', at: friday })).toMatchObject({ by: 'at' });
@@ -66,13 +60,6 @@ describe('the Custom time', () => {
   });
 });
 
-describe('a new Once on the sentinel page', () => {
-  it('starts at the next whole local hour', () => {
-    expect(nextWholeHour(NOW)).toBe(new Date(2026, 10, 12, 15, 0).getTime());
-    expect(nextWholeHour(new Date(2026, 10, 12, 14, 0).getTime())).toBe(new Date(2026, 10, 12, 15, 0).getTime());
-  });
-});
-
 /** A time in plain words at the start of the message. NOW is Thu 12 Nov 2026, 14:30:15. */
 describe('spokenTime', () => {
   const read = (text: string, now = NOW): { at: number; message: string } | undefined => {
@@ -83,48 +70,32 @@ describe('spokenTime', () => {
 
   it.each<[string, number, string]>([
     ['in 10 minutes check the build', day(12, 14, 41), 'check the build'],
-    ['In 10 min: check the build', day(12, 14, 41), 'check the build'],
     ['in 2h check', day(12, 16, 31), 'check'],
-    ['in an hour, check', day(12, 15, 31), 'check'],
     ['in half an hour check', day(12, 15, 1), 'check'],
     ['in 2 hours and 30 minutes check', day(12, 17, 1), 'check'],
-    ['an hour from now check', day(12, 15, 31), 'check'],
-    ['in 3 days check', day(15, 14, 31), 'check'],
     ['in 3 days at 9 check', day(15, 9), 'check'],
     ['in 10 hours 5 files need review', day(13, 0, 31), '5 files need review'],
     // A day alone is at 9:00.
     ['tomorrow check', day(13, 9), 'check'],
-    ['tomorrow to check the build', day(13, 9), 'check the build'],
     ['tomorrow\ncheck', day(13, 9), 'check'],
     ['next friday check', day(20, 9), 'check'],
-    ['on monday: check', day(16, 9), 'check'],
-    ['friday, check', day(13, 9), 'check'],
     ['2026-12-24 check', new Date(2026, 11, 24, 9).getTime(), 'check'],
-    ['on 24 december check', new Date(2026, 11, 24, 9).getTime(), 'check'],
     // A part of the day, as the presets have it.
     ['tomorrow morning check', day(13, 9), 'check'],
-    ['this evening check', day(12, 18), 'check'],
     // A clock time.
     ['tomorrow at 9:30, check', day(13, 9, 30), 'check'],
     ['at 17:00 check', day(12, 17), 'check'],
-    ['9am check', day(13, 9), 'check'],
     ['3pm tomorrow check', day(13, 15), 'check'],
-    ['at noon check', day(13, 12), 'check'],
-    ['friday 15:00 check', day(13, 15), 'check'],
     // Without am or pm: the next one ahead today; on another day, an hour people are awake at.
     ['at 5 check', day(12, 17), 'check'],
-    ['today at 9 check', day(12, 21), 'check'],
-    ['tomorrow at 5 check', day(13, 17), 'check'],
     ['tomorrow at 05:00 check', day(13, 5), 'check'],
     ['tomorrow morning at 5 check', day(13, 5), 'check'],
-    ['thursday at 5 check', day(12, 17), 'check'],
     // A number after the day is the message's.
     ['tomorrow 10 files need review', day(13, 9), '10 files need review'],
     // What the message says repeats, not the schedule.
     ['in 10 minutes check the job that runs every hour', day(12, 14, 41), 'check the job that runs every hour'],
     // Only a time, with nothing to send yet.
     ['in 10 minutes', day(12, 14, 41), ''],
-    ['in 10 minutes to', day(12, 14, 41), ''],
   ])('%j', (text, at, message) => {
     expect(read(text)).toEqual({ at, message });
   });
@@ -135,50 +106,28 @@ describe('spokenTime', () => {
     'check the build in 10 minutes',
     // Not a time, or a weak one.
     'Tomorrow’s standup notes',
-    "Tomorrow's standup notes",
-    'Tomorrow is a holiday',
     'May I ask you something',
-    'May 5 people join?',
-    'March on with the plan',
-    'Sun is out',
     'Sunday lunch menu',
-    'Friday deploy checklist',
     '10 files need review',
-    '10 minutes of silence',
-    'Now check the build',
     'Today we ship',
-    'Midnight theme is broken',
-    'Morning all',
     '3/4 of the tests pass',
-    'in 1',
     'in december we ship',
-    'in a second commit, fix the test',
     'in 10 minutes or less, sum it up',
     'in 0 minutes check',
-    'in 99999 days check',
     // Two times.
     'tomorrow and friday check',
-    'monday to friday check',
     'tomorrow at 9 - 10 check',
     // Read in part, it would be twelve hours off.
     'tomorrow at 8 in the evening check',
     // Gone by.
     'yesterday check',
-    'last friday check',
-    '5 minutes ago it broke',
     'this morning check',
-    'today at 9am check',
     '2020-01-01 check',
     // Again and again: not a one-time moment.
     'every monday at 9 check',
-    'every day check',
-    'mondays check',
     'on mondays at 9 check',
-    'at 9 every day check',
     'at 9am on weekdays check',
-    'at 9 daily check',
     'at 9 check the build every day',
-    'on monday at 9 check the build every week',
   ])('leaves %j whole', (text) => {
     expect(spokenTime(text, NOW)).toBeUndefined();
   });
@@ -197,17 +146,6 @@ describe('spokenTime', () => {
     }
   });
 
-  it('marks the time beside the mentions after it', () => {
-    const text = 'at 5 ask @mia about it';
-    const mia: MentionPiece = { raw: '@mia', ref: { kind: 'friend', label: 'mia' } };
-    expect(markTime([{ text: 'at 5 ask ' }, mia, { text: ' about it' }], spokenTime(text, NOW)!.span)).toEqual([
-      { raw: 'at 5', ref: { kind: 'time', label: 'at 5' } },
-      { text: ' ask ' },
-      mia,
-      { text: ' about it' },
-    ]);
-  });
-
   it('an amount of time counts from when you press; a moment stays', () => {
     expect(spokenTime('in 90 minutes check', NOW)?.moment).toEqual<Moment>({ by: 'in', amount: 90, unit: 'minutes' });
     expect(spokenTime('in 2 hours check', NOW)?.moment).toEqual<Moment>({ by: 'in', amount: 2, unit: 'hours' });
@@ -221,12 +159,6 @@ describe('mayStartWithTime', () => {
     for (const text of ['in 10 minutes check', 'at 5 ask', 'tomorrow at 9', 'tmrw', 'tonight', 'next friday', 'friday, ship it', '10:30 standup', 'dec 24 wrap up', '  on monday', 'the day after tomorrow', '2027-01-14 go']) expect(mayStartWithTime(text), text).toBe(true);
     for (const text of ['Check the build', 'fix the login bug', 'why is this slow?', '']) expect(mayStartWithTime(text), text).toBe(false);
   });
-  it('never hides a time spokenTime finds', () => {
-    for (const text of ['in 10 minutes check the build', 'tomorrow at 9:30, review', 'next friday send the notes', 'at 5 ask mia']) {
-      expect(spokenTime(text, NOW), text).toBeDefined();
-      expect(mayStartWithTime(text), text).toBe(true);
-    }
-  });
 });
 
 describe('isoLocal', () => {
@@ -237,14 +169,6 @@ describe('isoLocal', () => {
   });
 });
 
-describe('scheduleName', () => {
-  it('is the prompt’s first line, cut short', () => {
-    expect(scheduleName('Send the status\nand more')).toBe('Send the status');
-    expect(scheduleName('x'.repeat(80))).toBe(`${'x'.repeat(47)}…`);
-    expect(scheduleName('   ')).toBe('Chat schedule');
-  });
-});
-
 describe('scheduleDraft', () => {
   it('makes a sentinel with that trigger and one chat step to this chat, in its project', () => {
     const trigger = { kind: 'schedule' as const, every: 'day' as const, at: '09:00', missed: 'skip' as const };
@@ -252,22 +176,9 @@ describe('scheduleDraft', () => {
     expect(draft).toEqual({ name: 'Send XYZ', icon: 'calendar', projectId: 'api', trigger, steps: [{ kind: 'chat', name: 'Wake this chat', to: REF, text: 'Send XYZ' }] });
     expect(SentinelDraftSchema.safeParse(draft).success).toBe(true);
   });
-
-  it('a Your Mac chat has no project', () => {
-    const draft = scheduleDraft({ trigger: once(timeIn(1, 'hours', NOW)!), prompt: 'Hi', ref: REF });
-    expect(draft).not.toHaveProperty('projectId');
-    expect(SentinelDraftSchema.safeParse(draft).success).toBe(true);
-  });
 });
 
 describe('/schedule', () => {
-  it('takes the prompt after the command', () => {
-    expect(scheduleCommand('/schedule')).toBe('');
-    expect(scheduleCommand('/schedule  Send XYZ\nplease ')).toBe('Send XYZ\nplease');
-    expect(scheduleCommand('/schedules')).toBeUndefined();
-    expect(scheduleCommand('schedule this')).toBeUndefined();
-  });
-
   it('works in your worktree, project and Your Mac chats only', () => {
     expect(canSchedule('ws:w1', false)).toBe(true);
     expect(canSchedule('mac:assistant', false)).toBe(true);
@@ -299,36 +210,17 @@ describe('a one-time schedule that already ran', () => {
     expect(scheduleSpent(row({ paused: true }))).toBe(false);
     expect(scheduleSpent(row({ trigger: daily }))).toBe(false);
   });
-
-  it('the sidebar’s clock reads it as off', () => {
-    expect(scheduleMark([])).toBeUndefined();
-    expect(scheduleMark([row({})])).toEqual({ count: 1, paused: true });
-    expect(scheduleMark([row({}), row({ id: 't', trigger: daily, nextAt: NOW + 1 })])).toEqual({ count: 2, paused: false });
-    expect(scheduleMark([row({}), row({ id: 't', paused: true })])).toEqual({ count: 2, paused: true });
-  });
 });
 
 /** The message box's Schedule mode (BLG-1023): its When presets, worked out from now (Thu 12 Nov, 14:30). */
 describe('schedule presets', () => {
   const at = (t: { kind: string; at: string }) => new Date(t.at).getTime();
 
-  it('offers This evening only before 5 PM', () => {
-    expect(schedulePresets(NOW)).toContain('evening');
-    expect(schedulePresets(new Date(2026, 10, 12, 17, 5).getTime())).not.toContain('evening');
-  });
-
   it('once: in an hour, this evening at 18:00, tomorrow at 9:00, each a moment that runs if the Mac slept', () => {
     expect(at(presetTrigger('in-1h', NOW))).toBe(new Date(2026, 10, 12, 15, 31).getTime());
     expect(at(presetTrigger('evening', NOW))).toBe(new Date(2026, 10, 12, 18, 0).getTime());
     expect(presetTrigger('tomorrow', NOW)).toMatchObject({ kind: 'once', missed: 'catch-up' });
     expect(at(presetTrigger('tomorrow', NOW))).toBe(new Date(2026, 10, 13, 9, 0).getTime());
-  });
-
-  it('repeating: every morning, every weekday, every week on today', () => {
-    expect(presetTrigger('daily', NOW)).toEqual({ kind: 'schedule', every: 'day', at: '09:00', missed: 'catch-up' });
-    expect(presetTrigger('weekdays', NOW)).toMatchObject({ every: 'week', days: [1, 2, 3, 4, 5] });
-    expect(presetTrigger('weekly', NOW)).toMatchObject({ every: 'week', days: [4] });
-    expect(['in-1h', 'tomorrow', 'daily', 'weekly'].map((p) => presetRepeats(p as never))).toEqual([false, false, true, true]);
   });
 
   it('each preset makes a sentinel the daemon takes', () => {

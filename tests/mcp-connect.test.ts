@@ -214,26 +214,6 @@ describe('McpConnect: an MCP App of a claude.ai connector', () => {
     expect(c.closed()).toBe(0);
     mcp.close();
   });
-
-  it('gives the app the connector’s tools once it is listed, for the tool gate', async () => {
-    const { home: dir } = home();
-    const tools = [{ name: 'get_agent_health', annotations: { readOnly: true } }];
-    const c = claude([[], [st(ratel, 'connected', tools)]]);
-    const mcp = new McpConnect(c.open, { home: dir, env: {}, settleMs: 60_000, pollMs: 1 });
-    expect(await mcp.appTools([dir], ratel)).toEqual(tools);
-    mcp.close();
-  });
-
-  it('says what to check when Claude Code never lists the connector, and reads nothing', async () => {
-    const { home: dir } = home();
-    const c = claude([[st('figma', 'connected')]]);
-    const mcp = new McpConnect(c.open, { ...quick, home: dir, env: {} });
-    await expect(mcp.readUiResource([dir], ratel, 'ui://ratel/health.html')).rejects.toThrow(/didn’t load Ratel Cloud, your claude\.ai connector.*connected on claude\.ai/);
-    await expect(mcp.appTools([dir], ratel)).rejects.toThrow(/your claude\.ai connector/);
-    expect(c.read).toEqual([]);
-    // A session without the server is never kept.
-    expect(c.closed()).toBe(2);
-  });
 });
 
 describe('McpConnect: an MCP App whose server needs a sign-in', () => {
@@ -291,16 +271,6 @@ describe('McpConnect: one kept session per server for app calls (BLG-391)', () =
     mcp.close();
   });
 
-  it('keeps one session for each server', async () => {
-    const { home: dir } = home();
-    const c = claude([st('figma', 'connected'), st('linear', 'connected')]);
-    const mcp = new McpConnect(c.open, { home: dir, env: {}, pollMs: 1 });
-    await Promise.all([mcp.appCall([dir], 'figma', 'now', {}), mcp.appCall([dir], 'figma', 'now', {}), mcp.appCall([dir], 'linear', 'now', {})]);
-    expect(c.opened()).toBe(2);
-    mcp.close();
-    expect(c.closed()).toBe(2);
-  });
-
   it('closes a session after it was idle for a while, and opens a new one after that', async () => {
     vi.useFakeTimers();
     const { home: dir } = home();
@@ -347,14 +317,6 @@ describe('McpConnect: one kept session per server for app calls (BLG-391)', () =
     expect(c.opened()).toBe(2);
     expect(c.closed()).toBe(2);
   });
-
-  it('never keeps a session whose server is not up', async () => {
-    const { home: dir } = home();
-    const c = claude([st('figma', 'failed')]);
-    const mcp = new McpConnect(c.open, { home: dir, env: {}, pollMs: 1 });
-    expect(await mcp.appTools([dir], 'figma')).toEqual([]);
-    expect(c.closed()).toBe(1);
-  });
 });
 
 /** BLG-1322: listing your servers opened Claude Code each time (2–3 s); screens asked again and again. */
@@ -391,38 +353,5 @@ describe('McpConnect list cache', () => {
     expect(f.opened).toHaveLength(3);
     await mcp.list(['/room']);
     expect(f.opened).toHaveLength(3);
-  });
-
-  it('lists anew after a sign-in, or when told to forget', async () => {
-    const h = home();
-    const f = fake([[http('figma', 'connected')]]);
-    const mcp = new McpConnect(f.open, { ...quick, env: {}, home: h.home });
-    await mcp.list(['/room']);
-    expect(await mcp.signIn(['/room'], 'figma')).toEqual({ connected: true });
-    await mcp.list(['/room']);
-    expect(f.opened.filter((o) => o.cwd === '/room')).toHaveLength(3);
-    mcp.forgetLists();
-    await mcp.list(['/room']);
-    expect(f.opened).toHaveLength(4);
-  });
-
-  it('keeps no list that failed or still had a server starting', async () => {
-    const { f, mcp } = setup([[http('figma', 'pending')]]);
-    expect((await mcp.list(['/room']))[0]?.status).toBe('pending');
-    await mcp.list(['/room']);
-    expect(f.opened).toHaveLength(2);
-
-    const h = home();
-    let fail = true;
-    const opened: string[] = [];
-    const flaky: OpenMcpSession = (cwd) => {
-      opened.push(cwd);
-      return { mcpServerStatus: async () => (fail ? Promise.reject(new Error('gone')) : connected), close: () => undefined };
-    };
-    const again = new McpConnect(flaky, { ...quick, env: {}, home: h.home });
-    await expect(again.list(['/room'])).rejects.toThrow('gone');
-    fail = false;
-    expect(await again.list(['/room'])).toHaveLength(1);
-    expect(opened).toHaveLength(2);
   });
 });

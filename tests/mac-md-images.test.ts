@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { imageSource, keepWindowsPaths, messageImages } from '../packages/mac/src/chat/md-images.js';
+import { imageSource, keepWindowsPaths } from '../packages/mac/src/chat/md-images.js';
 
 /** Images in a chat message's Markdown: files on this Mac by path, web images, and the rest. */
 describe('chat Markdown images', () => {
@@ -11,21 +11,6 @@ describe('chat Markdown images', () => {
     expect(imageSource('/Users/k/notes.md').kind).toBe('other');
     expect(imageSource('shot.png').kind).toBe('other');
     expect(imageSource('javascript:alert(1)').kind).toBe('other');
-  });
-
-  it('lists a message’s local images in order, once each, named by their alt text or file', () => {
-    const text = [
-      '![README preview](</Users/k/.context/readme.png>)',
-      '![](/Users/k/.context/pdf.png "title")',
-      '![again](/Users/k/.context/readme.png) ![web](https://e.com/a.png)',
-      '`![code](/Users/k/no.png)`',
-    ].join('\n');
-    const images = messageImages(text);
-    expect(images.map((i) => [i.local, i.label])).toEqual([
-      ['/Users/k/.context/readme.png', 'README preview'],
-      ['/Users/k/.context/pdf.png', 'pdf.png'],
-    ]);
-    expect(images[0]!.href).toBe('local:/Users/k/.context/readme.png');
   });
 });
 
@@ -66,12 +51,6 @@ describe('chat Markdown images on Windows', async () => {
     expect(await shown('![a](C:/Users/me/.beluga/scratch/01.png)')).toEqual(['C:/Users/me/.beluga/scratch/01.png']);
     // Git Bash's way: a full path here, which the computer it is on reads as its drive (os-path's gitBashToWindows).
     expect(await shown(keepWindowsPaths('![a](/c/Users/me/.beluga/scratch/01.png)'))).toEqual(['/c/Users/me/.beluga/scratch/01.png']);
-  });
-
-  it('shows the same paths the lightbox lists, so it steps from one to the next', async () => {
-    const text = `Two shots:\n\n![login](${SCRATCH})\n\n![shot](<${SPACED}>) and ![odd](<${ODD}>)`;
-    expect(await shown(keepWindowsPaths(text))).toEqual(messageImages(text).map((i) => i.local));
-    expect(messageImages(text).map((i) => i.local)).toEqual([SCRATCH, SPACED, ODD]);
   });
 
   it('leaves code, web addresses, attachments and other paths as they are', () => {

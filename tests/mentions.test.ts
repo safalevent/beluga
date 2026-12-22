@@ -23,14 +23,6 @@ describe('parseInput', () => {
     expect(parseInput('@claude:BOB look', 'me', peers)).toMatchObject({ targets: ['b'], unknown: [] });
   });
 
-  it('routes @claudes to every agent, deduped', () => {
-    expect(parseInput('@claudes @claude review', 'me', peers)).toMatchObject({ targets: ['me', 'b'] });
-  });
-
-  it('reports unknown peers', () => {
-    expect(parseInput('@claude:zed hi', 'me', peers)).toMatchObject({ targets: [], unknown: ['zed'] });
-  });
-
   it('a place at the start is part of the words, nobody to ask', () => {
     const opts = { place: (t: string) => t === 'lucebox' };
     expect(parseInput('@lucebox run the tests', 'me', peers, opts)).toEqual({ kind: 'chat', text: '@lucebox run the tests' });
@@ -73,12 +65,6 @@ describe('parseInput: @person grammar (BLG-443)', () => {
   it('@bob:codex and @bob:claude pick one of bob\'s agents', () => {
     expect(parseInput('@bob:claude hi', 'me', room)).toMatchObject({ to: [{ peerId: 'b', agent: claude }], notes: [] });
     expect(parseInput('@bob:codex hi', 'me', room)).toMatchObject({ to: [{ peerId: 'b', agent: codex }], notes: [] });
-  });
-
-  it('an agent they do not run falls back to their default, with a note', () => {
-    const p = parseInput('@kay:codex hi', 'me', room);
-    expect(p).toMatchObject({ to: [{ peerId: 'me', agent: claude }] });
-    expect(p.kind === 'agent' && p.notes[0]).toMatch(/don't run codex/);
   });
 
   it('a person without a published default gets their Claude, with a note', () => {

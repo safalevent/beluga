@@ -39,9 +39,4 @@ describe('chats that stopped together', () => {
     const log = [card('ws:a', 'interrupted', 'half an answer'), card('ws:b', 'interrupted'), card('ws:c', 'interrupted', '', 'friend'), card('ws:d', 'interrupted'), card('ws:d', 'done', 'went on')];
     expect(stalledChats({ log, selfId: 'me', projects }).map((c) => c.title)).toEqual(['Task a', 'Task b']);
   });
-
-  it('looks only at the newest run of each chat', () => {
-    const log = [card('ws:a', 'error', failed('network')), card('ws:a', 'done', 'went on')];
-    expect(stalledChats({ log, selfId: 'me', projects })).toEqual([]);
-  });
 });

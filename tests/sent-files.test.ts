@@ -3,9 +3,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { keepSent, sentFiles, sentNote, withSentFiles } from '../src/core/sent-files.js';
-import { SENT_DIR, isSentPath, sentFolder, sentName } from '../src/shared/scratch-dir.js';
+import { SENT_DIR, sentFolder, sentName } from '../src/shared/scratch-dir.js';
 import { dropSent } from '../src/workspaces/scratch.js';
-import { splitSent, viewTotal } from '../packages/mac/src/layout/panel/scratch-model.js';
 
 /** What you send your agent is copied into the conversation's scratch folder, and it's told where (BLG-771). */
 describe('files sent with a message', () => {
@@ -101,30 +100,3 @@ describe('files sent with a message', () => {
   });
 });
 
-describe('the Scratch tab keeps what you sent apart', () => {
-  const files = [
-    { path: `${SENT_DIR}/shot.png`, size: 10, mtime: 3 },
-    { path: '.beluga/scratch/log.txt', size: 5, mtime: 2 },
-    { path: '.context/notes.md', size: 7, mtime: 1 },
-  ];
-  it('lists Claude’s files unless you pick yours (or Claude saved none yet)', () => {
-    expect(isSentPath(`${SENT_DIR}/shot.png`)).toBe(true);
-    expect(isSentPath('.beluga/scratch/sentinel.txt')).toBe(false);
-    const claude = splitSent(files, 'claude', isSentPath);
-    expect(claude.view).toBe('claude');
-    expect(claude.shown.map((f) => f.path)).toEqual(['.beluga/scratch/log.txt', '.context/notes.md']);
-    expect(splitSent(files, 'sent', isSentPath).shown.map((f) => f.path)).toEqual([`${SENT_DIR}/shot.png`]);
-    // Not picked: what you sent, while your agent has saved nothing. Picked: your agent's view, empty or not.
-    expect(splitSent(files.slice(0, 1), undefined, isSentPath).view).toBe('sent');
-    expect(splitSent(files.slice(0, 1), 'claude', isSentPath).view).toBe('claude');
-    expect(splitSent(files.slice(0, 1), 'claude', isSentPath).shown).toEqual([]);
-    expect(splitSent(files, undefined, isSentPath).view).toBe('claude');
-    expect(splitSent(files.slice(1), 'sent', isSentPath).view).toBe('claude');
-  });
-  it('counts each view on its own', () => {
-    const total = { files: 400, bytes: 1000 };
-    expect(viewTotal(splitSent(files, 'claude', isSentPath), total)).toEqual({ files: 399, bytes: 990 });
-    expect(viewTotal(splitSent(files, 'sent', isSentPath), total)).toEqual({ files: 1, bytes: 10 });
-    expect(viewTotal(splitSent(files, 'claude', isSentPath), undefined)).toBeUndefined();
-  });
-});

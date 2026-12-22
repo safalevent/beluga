@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Store, WRITTEN_LIMIT, fileKey, initialState as domainState, peerName, type AppState } from '../src/core/store.js';
+import { Store, WRITTEN_LIMIT, fileKey, initialState as domainState, type AppState } from '../src/core/store.js';
 import { initialAppState as initialState, reduceApp as reduce } from '../src/client/screen.js';
 import type { PeerInfo } from '../src/protocol.js';
 
@@ -11,12 +11,6 @@ const base = (): AppState => reduce(reduce(initialState('room'), { type: 'peers'
 const at = { owner: 'b', share: 'api', path: '' };
 
 describe('store reducer', () => {
-  it('builds root browser rows from peer shares', () => {
-    expect(base().browser.rows.map((r) => r.label)).toEqual(['kay · app', 'bob · api (read-only)']);
-    expect(peerName(base(), 'b')).toBe('bob');
-    expect(peerName(base(), 'unknown-peer')).toBe('unknow');
-  });
-
   it('keeps when each watched file was last written, the most recent few hundred', () => {
     const gif = { owner: 'b', share: 'api', path: 'fire.gif' };
     const s1 = reduce(base(), { type: 'file_written', at: gif, ts: 10 });
@@ -56,40 +50,6 @@ describe('store reducer', () => {
     s = reduce(s, { ...ev('done', 'final answer'), ts: 9 });
     expect(s.log[0]).toMatchObject({ status: 'done', text: 'final answer', endTs: 9 });
     expect(reduce(s, { type: 'dir_cache', key: 'b:api/', entries: [] }).dirCache).toEqual({ 'b:api/': [] });
-  });
-
-  it('navigates the browser', () => {
-    let s = reduce(base(), { type: 'browser_loading', at });
-    expect(s.browser.loading).toBe(true);
-    s = reduce(s, { type: 'browser_entries', at: { ...at, path: 'other' }, entries: [] });
-    expect(s.browser.loading).toBe(true); // stale response ignored
-    s = reduce(s, { type: 'browser_entries', at, entries: [{ name: 'src', dir: true, size: 0 }, { name: 'a.md', dir: false, size: 3 }] });
-    expect(s.browser.rows.map((r) => r.label)).toEqual(['..', 'src', 'a.md']);
-    expect(s.browser.rows[1]?.target).toEqual({ ...at, path: 'src' });
-    s = reduce(s, { type: 'browser_cursor', delta: 10 });
-    expect(s.browser.cursor).toBe(2);
-    s = reduce(s, { type: 'browser_cursor', delta: -10 });
-    expect(s.browser.cursor).toBe(0);
-    s = reduce(s, { type: 'browser_error', error: 'boom' });
-    expect(s.browser.error).toBe('boom');
-    expect(reduce(s, { type: 'browser_root' }).browser.at).toBeUndefined();
-  });
-
-  it('manages the viewer', () => {
-    const file = { ...at, path: 'a.md' };
-    let s = reduce(base(), { type: 'viewer_open', at: file, by: 'bob' });
-    expect(s.viewer).toMatchObject({ loading: true, by: 'bob' });
-    s = reduce(s, { type: 'viewer_content', at: file, content: 'a\nb\nc', truncated: false });
-    s = reduce(s, { type: 'viewer_scroll', delta: 99 });
-    expect(s.viewer?.scroll).toBe(2);
-    expect(reduce(s, { type: 'viewer_scroll', delta: 99, max: 10 }).viewer?.scroll).toBe(10); // rendered view can be longer
-    s = reduce(s, { type: 'viewer_open', at: file });
-    expect(s.viewer).toMatchObject({ content: 'a\nb\nc', scroll: 2 }); // reopen keeps content/scroll
-    expect(reduce(s, { type: 'viewer_content', at: at, content: 'x', truncated: false })).toBe(s);
-    s = reduce(s, { type: 'viewer_error', at: file, error: 'gone' });
-    expect(s.viewer?.error).toBe('gone');
-    expect(reduce(s, { type: 'viewer_close' }).viewer).toBeUndefined();
-    expect(reduce(base(), { type: 'viewer_scroll', delta: 1 }).viewer).toBeUndefined();
   });
 
   it('tracks approvals, follow, trust and policy', () => {

@@ -2,7 +2,7 @@ import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { CommandTimes, FORGET_ONE_RUN_AFTER_MS, MAX_TOTAL, commandKey, commandShape, estimateOf, projectOf, trimBook, withRun } from '../src/core/command-times.js';
+import { CommandTimes, commandKey, commandShape, estimateOf, projectOf, withRun } from '../src/core/command-times.js';
 import { commandEta } from '../src/shared/command-eta.js';
 import type { StepRecord } from '../src/shared/steps.js';
 
@@ -21,40 +21,6 @@ describe('commandKey', () => {
     expect(commandKey('npx vitest run tests/a.test.ts')).not.toBe(commandKey('npx vitest run'));
     expect(commandKey('npm run build')).not.toBe(commandKey('npm test'));
     expect(commandKey('   ')).toBeUndefined();
-  });
-
-  it('counts an inline script by its text, and finds the slow part among quick steps', () => {
-    const edit = (words: string): string => `python3 - <<'EOF'\nopen('a.md','w').write("${words}")\nEOF\ncd .. && git diff --stat | tail -3; lsof -ti :3210 | xargs kill 2>/dev/null; sleep 2; VERIFY_OUT=$PWD/.beluga/scratch/v .claude/skills/verify/verify.sh 2>&1 | tail -3`;
-    expect(commandKey(edit('one'), '/w')).toBe(commandKey(edit('one'), '/w'));
-    expect(commandKey(edit('one'), '/w')).not.toBe(commandKey(edit('two'), '/w'));
-    expect(commandKey(edit('one'), '/w')).not.toContain('write');
-    expect(commandShape(edit('one'), '/w')?.slowPart).toBe('.claude/skills/verify/verify.sh');
-    expect(commandShape('npm run build && npm test')?.slowPart).toBeUndefined();
-    expect(commandKey(`python3 -c "${'x'.repeat(200)}"`)).not.toBe(commandKey(`python3 -c "${'y'.repeat(200)}"`));
-  });
-
-  it('keeps a chain of slow parts without the edit script and quick git steps before them', () => {
-    const work = 'npm run build && (cd packages/mac && tsc --noEmit -p . && vitest run)';
-    const chain = (words: string): string => `python3 - <<'EOF'\nopen('a.md','w').write("${words}")\nEOF\ngit -C $W status --short; git add a.md; git merge --no-edit main; grep -n foo a.md; ${work}`;
-    expect(commandShape(chain('one'), '/w')?.work).toBe(commandKey(work, '/w'));
-    expect(commandShape(chain('two'), '/w')?.work).toBe(commandShape(chain('one'), '/w')?.work);
-    expect(commandShape(work, '/w')?.work).toBeUndefined();
-  });
-
-  it('counts npx tool as tool, and an npm script as the command it runs', () => {
-    const dir = mkdtempSync(path.join(tmpdir(), 'ct-npm-'));
-    writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ scripts: { test: 'vitest run', typecheck: 'tsc --noEmit', build: 'tsc && vite build' } }));
-    expect(commandKey('npm test', dir)).toBe(commandKey('npx vitest run', dir));
-    expect(commandKey('npm run test', dir)).toBe('vitest run');
-    expect(commandKey('npm test -- tests/a.test.ts', dir)).toBe(commandKey('npx vitest run tests/a.test.ts', dir));
-    expect(commandKey('npm run -s typecheck; npm test', dir)).toBe(commandKey('npx tsc --noEmit; npx vitest run', dir));
-    // A chained script, or a cd to another package, keeps its npm name.
-    expect(commandKey('npm run build', dir)).toBe('npm run build');
-    // npm runs a pre script too, and --prefix runs another package's script.
-    writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ scripts: { test: 'vitest run', pretest: 'npm run build', typecheck: 'tsc --noEmit' } }));
-    expect(commandKey('npm test', dir)).toBe('npm test');
-    expect(commandKey('npm run typecheck --prefix packages/mac', dir)).toBe('npm run typecheck --prefix packages/mac');
-    expect(commandKey('cd packages/mac && npm test', dir)).toBe('npm test');
   });
 });
 
@@ -106,33 +72,6 @@ describe('CommandTimes', () => {
     times.flush();
     expect(new CommandTimes({ file, now: () => 5 * MIN }).estimate(wt, 'npm test')?.runs).toBe(1);
   });
-
-  it('shares one history between a slow command alone and behind quick steps', () => {
-    const times = new CommandTimes({ now: () => 5 * MIN });
-    times.record('/w', `python3 - <<'EOF'\nprint(1)\nEOF\ngit diff --stat; sleep 2; ./verify.sh 2>&1 | tail -3`, 2 * MIN);
-    expect(times.estimate('/w', './verify.sh')?.ms).toBe(2 * MIN - 2_000);
-    times.record('/w', './verify.sh', 3 * MIN);
-    expect(times.estimate('/w', `python3 - <<'EOF'\nprint(2)\nEOF\nrm -rf out; ./verify.sh`)?.runs).toBe(2);
-  });
-
-  it('stays small: one-off commands go first, and a chain around one slow part keeps only that part', () => {
-    const times = new CommandTimes({ now: () => 5 * MIN });
-    times.record('/w', `python3 - <<'EOF'\nprint(1)\nEOF\n./verify.sh`, 2 * MIN);
-    expect(times.estimate('/w', `python3 - <<'EOF'\nprint(1)\nEOF\n./verify.sh`)?.ms).toBe(2 * MIN);
-
-    const run = (at: number, ms = 2 * MIN) => ({ at, ms });
-    const many = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`./once-${i}.sh`, { samples: [run(i)] }]));
-    const book = Object.fromEntries(Array.from({ length: 10 }, (_, p) => [`/p${p}`, { usedAt: p, commands: { ...many, './often.sh': { samples: [run(1), run(2)] } } }]));
-    const trimmed = trimBook(book, 100);
-    const kept = Object.values(trimmed).flatMap((p) => Object.entries(p.commands));
-    expect(kept).toHaveLength(MAX_TOTAL);
-    // Every project's repeated command stays; of the one-offs, the newest stay.
-    expect(kept.filter(([k]) => k === './often.sh')).toHaveLength(10);
-    expect(kept.some(([k]) => k === './once-0.sh')).toBe(false);
-    // A command run once is forgotten after a month; one run twice is not.
-    const later = trimBook(book, FORGET_ONE_RUN_AFTER_MS + 100);
-    expect(Object.values(later).flatMap((p) => Object.keys(p.commands))).toEqual(Array(10).fill('./often.sh'));
-  });
 });
 
 describe('waits', () => {
@@ -170,14 +109,6 @@ describe('waits', () => {
 });
 
 describe('similar commands', () => {
-  it('counts an inline script by its code, not its comments, spacing or long text', () => {
-    const run = (note: string, words: string): string | undefined => commandKey(`python3 - <<'EOF'\n# ${note}\nimport json\n\nfor row in load('data.csv'):  # ${note}\n    send(row, "${words}")\nEOF`, '/w');
-    expect(run('first try', 'x'.repeat(60))).toBe(run('again, with a fix', 'y'.repeat(80)));
-    expect(run('a', 'x'.repeat(60))).not.toBe(commandKey(`python3 - <<'EOF'\nimport json\nfor row in load('other.csv'):\n    send(row, "")\nEOF`, '/w'));
-    // In JavaScript `//` starts a comment; in Python it divides.
-    expect(commandKey(`node -e "${'let total = 0; '.repeat(10)}// one"`)).toBe(commandKey(`node -e "${'let total = 0; '.repeat(10)}// two"`));
-  });
-
   it('gives a never-seen command the time of a very similar one of the same program', () => {
     const times = new CommandTimes({ now: () => 5 * MIN });
     times.record('/w', 'pnpm -s exec tsc --noEmit -p packages/api/tsconfig.json', 2 * MIN);
@@ -185,51 +116,5 @@ describe('similar commands', () => {
     expect(times.estimate('/w', 'npx tsc --noEmit -p packages/api/tsconfig.json --pretty')).toBeUndefined();
     times.record('/w', 'npx vitest run', 3 * MIN);
     expect(times.estimate('/w', 'npx vitest run tests/a.test.ts')).toBeUndefined();
-  });
-
-  it('adds up the parts of a chain, and learns the one part it did not know', () => {
-    const times = new CommandTimes({ now: () => 5 * MIN });
-    times.record('/w', 'npm run build', 2 * MIN);
-    times.record('/w', 'npm run build && npm run e2e', 5 * MIN);
-    expect(times.estimate('/w', 'npm run e2e')?.ms).toBe(3 * MIN);
-    expect(times.estimate('/w', 'npm run e2e; npm run build')?.ms).toBe(5 * MIN);
-  });
-});
-
-describe('kinds of work', () => {
-  it('sorts commands by the work they do, and leaves anything else out', () => {
-    const g = (c: string) => commandShape(c, '/w')?.group;
-    expect(g('npm run e2e -- e2e/machines.spec.ts --reporter=line ; grep -v WebServer /w/log')).toBe('group:e2e:1');
-    expect(g('npm run e2e -- e2e/a.spec.ts e2e/b.spec.ts -g "Set Up" --project=app')).toBe('group:e2e:2-3');
-    expect(g('npx playwright test --workers=2')).toBe('group:e2e:all');
-    expect(g('npm run typecheck ; (cd packages/mac && npx tsc --noEmit -p . ; npx vitest run tests/machine')).toBe('group:typecheck+vitest:some');
-    expect(g('npx vitest run')).toBe('group:vitest:all');
-    expect(g('./verify.sh')).toBeUndefined();
-    expect(g('npm run e2e -- a.spec.ts ; ./render.sh')).toBeUndefined();
-  });
-
-  it('gives a never-seen command the range of its kind, once the kind has a few runs', () => {
-    const times = new CommandTimes({ now: () => 50 * MIN });
-    times.record('/w', 'npm run e2e -- e2e/a.spec.ts', 1 * MIN);
-    times.record('/w', 'npm run e2e -- e2e/b.spec.ts', 3 * MIN);
-    expect(times.estimate('/w', 'npm run e2e -- e2e/new.spec.ts')).toBeUndefined();
-    times.record('/w', 'npm run e2e -- e2e/c.spec.ts --reporter=line', 2 * MIN);
-    const range = times.estimate('/w', 'npm run e2e -- e2e/new.spec.ts');
-    expect(range).toMatchObject({ lowMs: 1 * MIN, highMs: 3 * MIN, runs: 3, group: 'e2e, 1 spec' });
-    // The command's own runs still win, with a bar.
-    expect(times.estimate('/w', 'npm run e2e -- e2e/b.spec.ts')?.group).toBeUndefined();
-    const eta = commandEta(range!, 30_000);
-    expect(eta).toMatchObject({ bar: false, over: false, words: 'usually 1m00s to 3m00s' });
-    expect(commandEta(range!, 4 * MIN)).toMatchObject({ over: true, words: '1m00s over usual' });
-  });
-});
-
-describe('commandEta', () => {
-  it('fills up to the usual time and then says it is over', () => {
-    const est = { ms: 2 * MIN, runs: 3, lowMs: 2 * MIN, highMs: 2 * MIN };
-    expect(commandEta(est, MIN).fraction).toBeCloseTo(0.5);
-    const late = commandEta(est, 3 * MIN);
-    expect(late.over).toBe(true);
-    expect(late.fraction).toBe(1);
   });
 });

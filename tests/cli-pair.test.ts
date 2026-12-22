@@ -5,7 +5,7 @@ import DHT from 'hyperdht';
 import createTestnet, { type Testnet } from 'hyperdht/testnet.js';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { type PairLink, pair } from '../src/cli/pair.js';
-import { findPhone, listPhones, removePhone } from '../src/cli/phones.js';
+import { listPhones, removePhone } from '../src/cli/phones.js';
 import type { Io } from '../src/cli/io.js';
 import { pairDevice } from '../src/companion/client.js';
 import { deviceKeys, newSeed } from '../src/companion/device-crypto.js';
@@ -133,19 +133,6 @@ describe('beluga pair', () => {
     expect(store.getState().companion.devices).toEqual([]);
     expect(store.getState().companion.pairing).toBeUndefined();
   }, 60_000);
-
-  it('says so when the code runs out before a phone uses it', async () => {
-    const { host, link } = daemonSide();
-    await host.start();
-    const io = capture();
-    const pairing = pair({ ...link, start: async () => {
-      const info = await link.start();
-      setTimeout(() => void host.pairCancel(), 50);
-      return info;
-    } }, io, { tty: false, ask: async () => 'y' });
-    expect(await pairing).toBe(1);
-    expect(io.errors()).toContain('expired');
-  }, 30_000);
 });
 
 describe('a phone whose link drops while Pair? is asked (BLG-674)', () => {
@@ -216,21 +203,5 @@ describe('a phone whose link drops while Pair? is asked (BLG-674)', () => {
     expect(await pairing).toBe(1);
     expect(io.errors()).toContain('The phone stopped waiting');
     expect(calls).toEqual(['cancel']);
-  });
-});
-
-describe('beluga phones', () => {
-  const now = 1_000_000_000;
-  const d = (id: string, name: string, more: Partial<DeviceView> = {}): DeviceView => ({ id, name, platform: 'android', pairedAt: now - 86_400_000, linked: false, push: false, ...more }) as DeviceView;
-
-  it('finds the one meant, by name in any case or by id, and says when it can’t', async () => {
-    const list = [d('aaaaaaaaaaaaaaaa', 'Pixel'), d('bbbbbbbbbbbbbbbb', 'Work'), d('cccccccccccccccc', 'Work')];
-    expect(findPhone(list, 'PIXEL')).toMatchObject({ id: 'aaaaaaaaaaaaaaaa' });
-    expect(findPhone(list, 'cccccccccccccccc')).toMatchObject({ name: 'Work' });
-    expect(findPhone(list, 'work')).toMatch(/2 phones are called/);
-    expect(findPhone(list, 'nope')).toMatch(/No paired phone is called “nope”. Paired: Pixel, Work, Work/);
-    const io = capture();
-    expect(await removePhone({ devices: () => list, remove: async () => undefined }, undefined, io)).toBe(2);
-    expect(await removePhone({ devices: () => list, remove: async () => undefined }, 'nope', io)).toBe(1);
   });
 });

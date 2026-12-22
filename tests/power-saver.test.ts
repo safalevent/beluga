@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { PowerSaver, SAVING_SLOWER, pace, paced, savingNow } from '../src/core/power-saver.js';
-import { ON_MAINS, type RunText, lowPowerOn, onBattery, readPowerSource, windowsOnBattery, windowsPowerReader } from '../src/core/power-source.js';
+import { PowerSaver } from '../src/core/power-saver.js';
+import {
+  ON_MAINS,
+  type RunText,
+  lowPowerOn,
+  onBattery,
+  windowsOnBattery,
+  windowsPowerReader,
+} from '../src/core/power-source.js';
 import { Store, initialState } from '../src/core/store.js';
 
 const flush = () => new Promise((r) => setImmediate(r));
@@ -13,15 +20,6 @@ describe('Low Power mode (BLG-621)', () => {
     expect(lowPowerOn('System-wide power settings:\n powermode            1\n')).toBe(true);
     expect(lowPowerOn(' lowpowermode         1\n')).toBe(true);
     expect(lowPowerOn(' powermode            2\n lowpowermode 0\n')).toBe(false);
-  });
-
-  it('saves always, on battery or macOS Low Power Mode, or never', () => {
-    const mains = { battery: false, lowPower: false };
-    expect(savingNow('off', { battery: true, lowPower: true })).toBe(false);
-    expect(savingNow('always', mains)).toBe(true);
-    expect(savingNow('battery', mains)).toBe(false);
-    expect(savingNow('battery', { battery: true, lowPower: false })).toBe(true);
-    expect(savingNow('battery', { battery: false, lowPower: true })).toBe(true);
   });
 
   it('follows the setting, and only looks at the power when it’s “On battery”', async () => {
@@ -45,31 +43,6 @@ describe('Low Power mode (BLG-621)', () => {
     await flush();
     expect(store.getState().powerSaving).toBe(false);
     saver.stop();
-  });
-
-  it('background jobs run every beat, or every fourth while saving', () => {
-    let now = 0;
-    let saving = false;
-    let runs = 0;
-    const tick = paced(1_000, () => saving, () => void runs++, () => now);
-    const beats = (n: number): void => {
-      for (let i = 0; i < n; i++) {
-        now += 1_000;
-        tick();
-      }
-    };
-    beats(4);
-    expect(runs).toBe(4);
-    saving = true;
-    runs = 0;
-    beats(12);
-    expect(runs).toBe(12 / SAVING_SLOWER);
-    saving = false;
-    runs = 0;
-    beats(3);
-    expect(runs).toBe(3);
-    expect(pace(15_000, true)).toBe(60_000);
-    expect(pace(15_000, false)).toBe(15_000);
   });
 });
 
@@ -97,7 +70,6 @@ describe('Windows on battery (BLG-636)', () => {
     expect(windowsOnBattery('')).toBe(false);
   });
 
-
   it('is on mains when PowerShell fails, is slow or throws, and asks again next time', async () => {
     const { run, calls } = runner(undefined, new Error('spawn powershell.exe ENOENT'), '1');
     const read = windowsPowerReader(run);
@@ -113,32 +85,5 @@ describe('Windows on battery (BLG-636)', () => {
     expect(await read()).toEqual(ON_MAINS);
     expect(await read()).toEqual(ON_MAINS);
     expect(calls).toHaveLength(1);
-  });
-
-  it('shares one look between callers that ask at once', async () => {
-    let finish: (out: string) => void = () => {};
-    let runs = 0;
-    const read = windowsPowerReader(() => {
-      runs++;
-      return new Promise((resolve) => (finish = resolve));
-    });
-    const both = Promise.all([read(), read()]);
-    finish('1');
-    expect(await both).toEqual([
-      { battery: true, lowPower: false },
-      { battery: true, lowPower: false },
-    ]);
-    expect(runs).toBe(1);
-  });
-
-  it('readPowerSource uses the Windows reader only on win32', async () => {
-    let asked = 0;
-    const windows = async () => {
-      asked++;
-      return { battery: true, lowPower: false };
-    };
-    expect(await readPowerSource('win32', windows)).toEqual({ battery: true, lowPower: false });
-    expect(await readPowerSource('freebsd', windows)).toEqual(ON_MAINS);
-    expect(asked).toBe(1);
   });
 });

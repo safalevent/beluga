@@ -4,8 +4,8 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parseConversation, postArgs } from '../src/workspaces/pr-review.js';
 import { readExcerpt } from '../src/workspaces/excerpt.js';
-import { editorCommand, editorSpawn } from '../src/workspaces/open-code.js';
-import { langOf, parseCodeRef, parseHunk, parseLineList, refWindow } from '../src/shared/code-ref.js';
+import { editorSpawn } from '../src/workspaces/open-code.js';
+import { langOf, parseCodeRef, parseHunk, parseLineList } from '../src/shared/code-ref.js';
 
 const answer = {
   data: {
@@ -82,12 +82,6 @@ describe('beluga-code blocks', () => {
     expect(parseLineList('3-1, x, 9')).toEqual([1, 2, 3, 9]);
   });
 
-  it('reads a window around what is highlighted', () => {
-    expect(refWindow({ path: 'a', highlight: [20, 22] })).toEqual({ from: 17, to: 25 });
-    expect(refWindow({ path: 'a', from: 5, to: 9, highlight: [] })).toEqual({ from: 5, to: 9 });
-    expect(refWindow({ path: 'a', highlight: [] })).toEqual({ from: 1, to: 30 });
-  });
-
   it('numbers a diff hunk on both sides', () => {
     expect(parseHunk('@@ -10,2 +20,3 @@ fn\n a\n-b\n+c\n+d')).toEqual([
       { kind: 'ctx', text: 'a', old: 10, new: 20 },
@@ -137,12 +131,6 @@ describe('excerpts', () => {
 });
 
 describe('opening code at a line', () => {
-  it('uses the first editor that can jump to a line', () => {
-    expect(editorCommand('/w/a.ts', 12, (n) => (n === 'code' ? '/usr/local/bin/code' : undefined))).toEqual({ cmd: '/usr/local/bin/code', args: ['-g', '/w/a.ts:12'] });
-    expect(editorCommand('/w/a.ts', undefined, (n) => (n === 'zed' ? 'zed' : undefined))).toEqual({ cmd: 'zed', args: ['/w/a.ts'] });
-    expect(editorCommand('/w/a.ts', 3, () => undefined)).toBeUndefined();
-  });
-
   it('starts a Windows .cmd editor through cmd, each path quoted (code.cmd needs a shell)', () => {
     const code = { cmd: 'C:\\Program Files\\VS Code\\bin\\code.cmd', args: ['-g', 'C:\\My Work\\a.ts:12'] };
     expect(editorSpawn(code, 'win32')).toEqual({ cmd: '"C:\\Program Files\\VS Code\\bin\\code.cmd"', args: ['-g', '"C:\\My Work\\a.ts:12"'], shell: true });

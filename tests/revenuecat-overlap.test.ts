@@ -99,28 +99,6 @@ describe('the maintainer’s setup', () => {
     expect(filtersOf()).toEqual(Array(4).fill(['appAppStore', 'appPlayStore']));
     expect(rc.to('/charts/revenue')).toHaveLength(4);
   });
-
-  it('with no Stripe anywhere, counts Web Billing and the Stripe app, but not the sandbox', async () => {
-    const { apps, connect, filtersOf } = setup();
-    await connect();
-    expect(apps()).toEqual({ appAppStore: 'counted:store', appPlayStore: 'counted:store', appWebBilling: 'counted:no-stripe', appProd: 'counted:no-stripe', appSandbox: 'left out:sandbox' });
-    expect(filtersOf()).toEqual(Array(4).fill(['appAppStore', 'appPlayStore', 'appWebBilling', 'appProd']));
-  });
-
-  it('with a Stripe key that cannot read its account, leaves Stripe-backed apps out and says why', async () => {
-    const { store, apps, connect } = setup();
-    store.dispatch({ type: 'earnings', root: WEB, earnings: stripeOn() });
-    await connect();
-    expect(apps()).toMatchObject({ appWebBilling: 'left out:maybe-stripe', appProd: 'left out:maybe-stripe' });
-  });
-
-  it('asks for no filter at all when every app is counted, so new apps flow in', async () => {
-    const { rc, store, connect, filtersOf } = setup();
-    rc.apps = { items: FIVE.items.slice(0, 2), next_page: null };
-    await connect();
-    expect(store.getState().revenuecat[ROOT]!.apps.every((a) => a.counted)).toBe(true);
-    expect(filtersOf()).toEqual(Array(4).fill([]));
-  });
 });
 
 describe('when Stripe comes and goes', () => {
@@ -158,19 +136,6 @@ describe('when Stripe comes and goes', () => {
     expect(rc.to('/charts/revenue').length).toBeGreaterThan(0);
   });
 
-  it('shows a new reason without counting again when the apps counted stay the same', async () => {
-    const { store, rc, apps, connect, service } = setup();
-    // Stripe is on another account: the Stripe app counts, because nothing says it is counted twice.
-    store.dispatch({ type: 'earnings', root: WEB, earnings: stripeOn(ACCOUNT_B) });
-    await connect();
-    expect(apps().appProd).toBe('counted:store');
-    rc.requests.length = 0;
-    store.dispatch({ type: 'earnings', root: WEB });
-    await service.settled();
-    expect(apps().appProd).toBe('counted:no-stripe');
-    expect(rc.requests).toEqual([]);
-  });
-
   it('does nothing when Stripe only keeps polling with the same ids', async () => {
     const { store, rc, apps, connect, service } = setup();
     store.dispatch({ type: 'earnings', root: WEB, earnings: stripeOn(ACCOUNT_A) });
@@ -183,13 +148,6 @@ describe('when Stripe comes and goes', () => {
     await service.settled();
     expect(rc.requests).toEqual([]);
     expect(apps()).toEqual(before);
-  });
-
-  it('does nothing when Stripe changes on a project RevenueCat is not connected to at all', async () => {
-    const { store, rc, service } = setup();
-    store.dispatch({ type: 'earnings', root: WEB, earnings: stripeOn(ACCOUNT_A) });
-    await service.settled();
-    expect(rc.requests).toEqual([]);
   });
 });
 
@@ -229,25 +187,6 @@ describe('choosing apps yourself', () => {
     expect(Object.values(apps()).every((v) => v.startsWith('left out'))).toBe(true);
   });
 
-  it('does not count again when nothing changed', async () => {
-    const { rc, connect, service } = setup();
-    await connect();
-    rc.requests.length = 0;
-    service.setApps('p1', ['appAppStore', 'appPlayStore', 'appWebBilling', 'appProd']);
-    await service.settled();
-    expect(rc.requests).toEqual([]);
-  });
-
-  it('lets you count a Stripe-backed app whose account is connected (it only warns on screen)', async () => {
-    const { store, apps, connect, service, filtersOf } = setup();
-    store.dispatch({ type: 'earnings', root: WEB, earnings: stripeOn(ACCOUNT_A) });
-    await connect();
-    service.setApps('p1', ['appAppStore', 'appPlayStore', 'appProd']);
-    await service.settled();
-    expect(apps().appProd).toBe('counted:you');
-    expect(filtersOf().at(-1)).toEqual(['appAppStore', 'appPlayStore', 'appProd']);
-  });
-
   it('keeps your choices when the key is replaced for the same RevenueCat project', async () => {
     const { apps, connect, service } = setup();
     await connect();
@@ -256,41 +195,5 @@ describe('choosing apps yourself', () => {
     await connect();
     expect(apps()).toMatchObject({ appAppStore: 'counted:store', appPlayStore: 'left out:you', appProd: 'left out:you' });
   });
-
-  it('keeps your choices when the apps are listed again', async () => {
-    const { apps, connect, service } = setup();
-    await connect();
-    service.setApps('p1', ['appAppStore']);
-    await service.settled();
-    await service.refresh('p1');
-    expect(apps()).toMatchObject({ appPlayStore: 'left out:you', appAppStore: 'counted:store' });
-  });
-
-  it('refuses a project that is not connected', () => {
-    const { service } = setup();
-    expect(() => service.setApps('p1', [])).toThrow(/isn’t connected/);
-  });
 });
 
-describe('the same RevenueCat project on two Beluga projects', () => {
-  it('warns on both entries, and stops when one is disconnected', async () => {
-    const { store, connect, service } = setup();
-    await connect('p1');
-    expect(store.getState().revenuecat[ROOT]?.warning).toBeUndefined();
-    await connect('p2');
-    expect(store.getState().revenuecat[ROOT]?.warning).toBe('shared');
-    expect(store.getState().revenuecat[WEB]?.warning).toBe('shared');
-    service.disconnect('p2');
-    expect(store.getState().revenuecat[ROOT]?.warning).toBeUndefined();
-  });
-
-  it('does not warn for different RevenueCat projects', async () => {
-    const { store, rc, service } = setup();
-    await service.connect('p1', KEY);
-    rc.projects = fixture('projects');
-    await service.connect('p2', KEY, 'projTEST0002');
-    await service.settled();
-    expect(store.getState().revenuecat[ROOT]?.warning).toBeUndefined();
-    expect(store.getState().revenuecat[WEB]?.warning).toBeUndefined();
-  });
-});

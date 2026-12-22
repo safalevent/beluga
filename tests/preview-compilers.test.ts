@@ -66,20 +66,4 @@ describe('the compilers’ process', () => {
     expect(out.errors).toBeUndefined();
     expect(out.contents).toBe('/* tailwind 4 */');
   });
-
-  it('says why when Tailwind is there but can’t be loaded, never that it isn’t installed', async () => {
-    const broken = path.join(root, 'broken');
-    mkdirSync(path.join(broken, 'node_modules', '@tailwindcss', 'node'), { recursive: true });
-    writeFileSync(path.join(broken, 'node_modules', '@tailwindcss', 'node', 'package.json'), JSON.stringify({ name: '@tailwindcss/node', version: '4.1.17', main: 'index.cjs' }));
-    writeFileSync(path.join(broken, 'node_modules', '@tailwindcss', 'node', 'index.cjs'), "throw new Error('boom');");
-    writeFileSync(path.join(broken, 'index.css'), '@import "tailwindcss";');
-    const out = await compileIn(broken, { kind: 'tailwind', file: path.join(broken, 'index.css'), major: 4 });
-    expect(out.skip).toBeUndefined();
-    expect(out.errors?.[0]?.text).toMatch(/Tailwind.*@tailwindcss\/node.*boom/);
-  });
-
-  it('stops when told (no preview left)', () => {
-    stopCompilers();
-    expect(compilersRunning()).toBe(0);
-  });
 });

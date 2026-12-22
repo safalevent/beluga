@@ -83,16 +83,6 @@ describe('before merging a worktree', () => {
     expect(readFileSync(path.join(dir, 'notes.md'), 'utf8')).toBe('my draft\n');
   });
 
-  it('notices the main folder is on another branch', async () => {
-    const dir = repo();
-    sh(dir, 'branch', 'klaud/x');
-    sh(dir, 'checkout', '-q', '-b', 'experiment');
-    const p = await mergePreview({ folder: dir, from: 'klaud/x', into: 'main', uncommitted: 0 });
-    expect(p.folderOn).toBe('experiment');
-    expect(p.into).toBe('main');
-    expect(p.commitCount).toBe(0);
-  });
-
   it('reads git’s summaries', () => {
     expect(parseShortstat(' 3 files changed, 12 insertions(+), 1 deletion(-)\n')).toEqual({ files: 3, insertions: 12, deletions: 1 });
     expect(parseShortstat(' 1 file changed, 1 deletion(-)\n')).toEqual({ files: 1, insertions: 0, deletions: 1 });

@@ -20,6 +20,8 @@ export interface GitHubSignInDeps {
   readonly spawn: (file: string, args: readonly string[], env: Readonly<Record<string, string>>) => Live;
   readonly run: (file: string, args: readonly string[], env: Readonly<Record<string, string>>) => Promise<{ readonly code: number; readonly out: string }>;
   readonly name: () => string;
+  /** Somebody signed in. */
+  readonly changed?: () => void;
   /** Where the short-lived gh folders are made. */
   readonly tmp?: string;
   readonly linkMs?: number;
@@ -94,6 +96,7 @@ export class GitHubSignIn {
       const token = await this.deps.run(gh, ['auth', 'token', '--hostname', 'github.com'], env);
       if (token.code !== 0 || !token.out.trim()) throw new Error(`gh signed in on ${this.deps.name()}, but didn’t give its token. Sign in again.`);
       this.deps.book.setToken(who, token.out.trim());
+      this.deps.changed?.();
     } finally {
       rmSync(env.GH_CONFIG_DIR!, { recursive: true, force: true });
     }

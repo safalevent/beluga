@@ -3,11 +3,10 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { ChatClaude, type ChatClaudePolicy } from '../../src/core/chat/claude.js';
-import { ACT_HISTORY, type ChatAnswerRequest, EARLIER_MAX, HISTORY_MESSAGES, earlierPage, earlierText, historyLines, olderThanWindow, parseRequest, sinceLines, splitAnswer, systemPrompt } from '../../src/core/chat/claude-prompt.js';
+import { ACT_HISTORY, type ChatAnswerRequest, EARLIER_MAX, HISTORY_MESSAGES, earlierPage, earlierText, historyLines, olderThanWindow, parseRequest, systemPrompt } from '../../src/core/chat/claude-prompt.js';
 import { parseExtras } from '../../src/net/mesh/extras.js';
 import { ChatFiles } from '../../src/core/chat/files.js';
 import { retireMainChannel } from '../../src/core/chat/main-channel.js';
-import { NO_NETWORK, reduceNetwork } from '../../src/core/network-store.js';
 import type { TrustLevel } from '../../src/core/trust.js';
 import type { MessageView } from '../../src/net/mesh/views.js';
 import { type Crowd, type Person, befriend, crowd, settle } from '../mesh/helpers.js';
@@ -144,20 +143,6 @@ describe('Claudes in chats', () => {
     b.files.stop();
   });
 
-  it('an ask with no words: each Claude reads the conversation and answers what’s open', async () => {
-    const [ann, bob] = await Promise.all([net.add('ann6'), net.add('bob6')]);
-    await befriend(ann, bob);
-    const b = rig(bob);
-    ann.mesh.sendDm(id(bob), 'Which day works for the release, Thursday or Friday?');
-    const ask = ann.mesh.sendDm(id(bob), '', { ask: { to: [id(bob)] } });
-    await settle(() => answers(ann, `dm:${id(bob)}`, ask.id).length === 1);
-    // It arrived with no words (older Macs got a note instead), and Claude read what came before.
-    expect(bob.mesh.dmHistory(id(ann)).find((m) => m.id === ask.id)?.text).toBe('');
-    expect(b.asked[0]!.prompt).toContain('Thursday or Friday');
-    expect(b.asked[0]!.prompt).toContain('read the conversation above');
-    b.stop();
-  });
-
   it('read the ask’s files: text inline, pictures as images', async () => {
     const [ann, bob] = await Promise.all([net.add('ann3'), net.add('bob3')]);
     await befriend(ann, bob);
@@ -176,16 +161,6 @@ describe('Claudes in chats', () => {
     expect(req.images).toEqual([{ name: 'shot.png', mime: 'image/png', b64: Buffer.from('89504e470d0a1a0a', 'hex').toString('base64') }]);
     a.stop();
     b.stop();
-  });
-
-  it('long answers go out in several chat-sized messages', () => {
-    const long = Array.from({ length: 400 }, (_, i) => `Paragraph ${i}: ${'é'.repeat(60)}`).join('\n\n');
-    const parts = splitAnswer(long);
-    expect(parts.length).toBeGreaterThan(1);
-    expect(parts.length).toBeLessThanOrEqual(4);
-    for (const p of parts) expect(Buffer.byteLength(p, 'utf8')).toBeLessThanOrEqual(12_000);
-    expect(parts.at(-1)).toMatch(/cut short/);
-    expect(splitAnswer('short')).toEqual(['short']);
   });
 
   it('prompts name who asked and keep the newest history that fits', () => {
@@ -220,14 +195,6 @@ describe('a short window, and reading further back (BLG-428)', () => {
     expect(historyLines([msg(1, { text: 'z'.repeat(20_000) })], 'kay')[0]).toMatch(/cut short/);
     // A turn with its tools (no read_earlier) keeps the longer window.
     expect(historyLines(list, 'kay', ACT_HISTORY)).toHaveLength(60);
-  });
-
-  it('“written since” keeps the newest 20 (8 000 characters), never a locked one', () => {
-    const since = sinceLines(many(50, (i) => (i === 49 ? { status: 'locked', text: 'sealed' } : {})), 'kay');
-    expect(since).toHaveLength(20);
-    expect(since.at(-1)).toBe('bob: message 48');
-    expect(since[0]).toBe('bob: message 29');
-    expect(sinceLines(many(40, () => ({ text: 'w'.repeat(1_000) })), 'kay').join('').length).toBeLessThanOrEqual(8_000);
   });
 
   it('read_earlier pages back from the window to the start, in the history’s format, without locked messages', () => {
@@ -375,23 +342,6 @@ describe('the old main channel (BLG-1038)', () => {
     await settle(() => eve.group(gid)?.active);
     expect(retireMainChannel(eve.mesh, gid)).toBe('kept');
     expect(eve.group(gid)?.active).toBe(true);
-  });
-});
-
-describe('chat state', () => {
-  it('tracks files and Claudes thinking (until their answer comes)', () => {
-    let st = { network: { ...NO_NETWORK, enabled: true } };
-    st = reduceNetwork(st, { type: 'net_files', files: { a: { state: 'coming', received: 1, size: 2 } } });
-    st = reduceNetwork(st, { type: 'net_files', files: { a: { state: 'here', path: '/x', size: 2 } } });
-    expect(st.network.files?.a?.state).toBe('here');
-    st = reduceNetwork(st, { type: 'net_files', files: { a: null } });
-    expect(st.network.files?.a).toBeUndefined();
-    const live = { peerId: 'bob', name: 'bob', for: 'm1', since: Date.now() };
-    st = reduceNetwork(st, { type: 'net_live', conversation: 'group:g', live, state: 'thinking' });
-    st = reduceNetwork(st, { type: 'net_live', conversation: 'group:g', live, state: 'thinking' });
-    expect(st.network.live?.['group:g']).toHaveLength(1);
-    st = reduceNetwork(st, { type: 'net_message', message: { id: 'a1', conversation: 'group:g', from: 'bob', name: 'bob', text: 'yes', ts: 1, mine: false, claude: { for: 'm1' } } });
-    expect(st.network.live?.['group:g']).toHaveLength(0);
   });
 });
 

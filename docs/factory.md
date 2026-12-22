@@ -162,7 +162,9 @@ clicks **Remove…** and confirms. **Invite People…** is at the top of the pan
 
 A factory is not a friend. It shows in the places you already use, marked with its name.
 
-- **Factories.** The section is under **Projects** in the sidebar. Each factory you're in is one
+- **Factories.** The section is under **Projects** in the sidebar, only while you're in a factory.
+  To join or set up your first one, open an invite, or use Settings › Your Computers ›
+  **Add a Computer…** › •••. Each factory you're in is one
   group: its mark, its name and a dot for whether it is online. Hover its name for your role, who
   is online ("2 of 3 online", you included while you reach it) and its line. Click the name to fold
   the group.
@@ -171,8 +173,8 @@ A factory is not a friend. It shows in the places you already use, marked with i
   folded until you open it, and shows how many it holds. Each window remembers, per factory, what
   you folded.
 - **•••.** Beside the name: **Invite People…** (admins) and **Settings…**.
-- **One job, one row.** A worktree that a chat works in sits under that chat, and a click on it opens
-  the chat. The chat's row names the projects it works in. The worktree has the chat's owner and
+- **One job, one row.** A worktree that a chat works in has no row: the chat's row stands for it, and
+  names the projects it works in. The worktree has the chat's owner and
   access: when you make the chat Private, its worktrees are Private too.
 - **Your projects.** Work on a factory in one of your projects is always under that project too,
   beside your own work in it, with the factory's mark. Your work on This Mac and on the factory
@@ -601,6 +603,9 @@ you mentioned: it checks its own record of what you sent from there.
 | The names of your tools, and how to call them | Sent |
 | A call of one of your tools | You are asked. The card shows the tool and its exact input |
 | Your Chrome, with pictures of its pages | You are asked once for each message of yours |
+| Push its branch with your git sign-in | You are asked, each time. The card shows the commits and the files |
+| Save a file on your computer | You are asked, each time. The card shows where it goes |
+| Continue its chat on your computer | You are asked. The card names the chat |
 | SSH keys, sign-ins, `.env` files, git's own files, Beluga's folder | Never sent, and you are not asked |
 
 - **Which chats.** Only a chat you wrote in from that computer, up to 12 hours after your last message
@@ -618,6 +623,18 @@ you mentioned: it checks its own record of what you sent from there.
   for one factory. The command still runs what your project says it runs: `npm test` runs the test
   script in your folder. Take an Always back in **Settings › Your Computers › What factories take
   without asking**.
+- **Allow for this message.** On a command's card. The agent then runs any command in that project,
+  as you, without asking. It ends after an hour, when you write in that chat again, or when you press
+  **Stop**. Commands that name a secret stay refused. Use it only when you trust what the agent does.
+- **Push its branch.** Ask the agent to "push this with my GitHub". Your computer reads the commits
+  that came, shows them on one card, and pushes exactly those. It never forces a push, and never
+  pushes to the project's default branch. Your own files in the project stay as they are. The card
+  says when the branch changes the server's workflows, which run by themselves after a push. The new
+  commits can be 2 MB at most.
+- **Save a file.** It goes to your Downloads, or to a folder of a project. It never replaces a file,
+  and never goes to a hidden folder. One file, 2 MB at most.
+- **Continue its chat here.** Ask the agent to "continue this on my Mac". The chat comes when its turn
+  ends, as with **Continue On**.
 - **Your own tools.** See [Use your own tools there](#use-your-own-tools-there).
 - **A file outside your projects** has no Always. You are asked each time.
 - **Where the card shows.** In the chat's page on the factory, in your own chats, and in **Needs You**
@@ -740,8 +757,9 @@ computer. When it isn't, it uses the next free one, and the tab says which.
 
 - You get the servers of your own chats and worktrees, and of those whose owner let you in. When
   the owner takes that back, the open pages stop too.
-- A teammate's Open worktree doesn't open its servers on your computer: they would take ports that
-  your own servers need. Ask its owner to let you in.
+- A teammate's Open chat opens its servers on your computer only while its agent works for you: from
+  your message there until somebody else writes in it. Otherwise they would take ports that your own
+  servers need. To have them all the time, ask its owner to let you in.
 - When chats of several members share one folder (a project's main folder), its servers open for
   nobody, because the factory can't tell whose they are. Run the server in a worktree.
 - The factory checks each connection again. It never opens another port of its own.
@@ -813,13 +831,16 @@ the phone.
 An admin updates the factory from its page. Click **•••**, then **Update Beluga on \<name\>…**. Pick
 what to install:
 
-- **The latest release.** Beluga's newest stable version, from GitHub.
+- **The latest release.** Beluga's newest stable version, from GitHub. The sheet says if there is one
+  newer than what the factory runs. If there isn't, there is nothing to install.
 - **Beluga Pre built on This Mac** (or **Beluga built on This Mac**). A server build you made on your
   own Mac. Beluga sends it to the factory over its link and installs it there. To make one, run
   `npm run build:pre` in `packages/mac` first.
 
-Then click **Update**. Nothing new starts while it updates, and waiting work keeps its place. The
-factory restarts on the new version.
+Then click **Update**. The factory updates only when nothing runs there: no agents at work, no programs
+in terminals, and no commands from members' computers. If something runs, the sheet says what. Nothing
+new starts while it updates, and waiting work keeps its place. Beluga there then starts again by
+itself. If the new version can't start, the version from before comes back, and the sheet says why.
 
 **Two channels side by side.** Beluga Pre is a separate install with its own folder, service and
 invites (`beluga-pre://`). It can run on the same server as Beluga without touching it. To set one
@@ -828,7 +849,9 @@ Pre opens `beluga-pre://` invites, and Beluga opens `beluga://` ones. See
 [Beluga Pre](updates.md#beluga-pre).
 
 An admin can also let the factory update by itself. Open **Upkeep…**, and turn on
-**Update Beluga by itself, when nothing runs**. Beluga then updates only when nothing is running.
+**Update Beluga by itself, when nothing runs**. Beluga looks for a newer release on GitHub about once an
+hour. It updates only when there is one and nothing runs, then starts again by itself. If an update
+fails, it tries that release again a day later, and says why in the factory's room.
 
 **Upkeep** is also set in **Upkeep…**, by an admin:
 
@@ -844,6 +867,20 @@ An admin can also let the factory update by itself. Open **Upkeep…**, and turn
   runs with, and its upkeep. Sign-ins, tokens and invites are never saved in a backup.
 - **Daily spend per person.** Limit what each person spends on the factory's own keys each day.
   The presets are no limit, 5, 20 or 50. Subscriptions are not counted.
+
+## When a factory stops answering
+
+If the factory's computer is on but Beluga there stopped, an admin can start it again from the app:
+
+1. Open **Settings › Your Computers**, then the factory.
+2. Click **Repair Over SSH…**. It shows while the factory is offline.
+3. Check who to sign in as, for example `admin@build-box`. Use an account that may use `sudo`, or the
+   one Beluga runs as. Beluga remembers it for next time.
+4. Click **Repair**. If SSH or `sudo` asks for a password, type it in the terminal in the sheet.
+   Beluga doesn't keep it.
+
+If an update broke off halfway, the repair puts the version from before back first. Chats, people and
+settings stay. If Beluga already runs there, it asks before it restarts it.
 
 ## Removing someone
 

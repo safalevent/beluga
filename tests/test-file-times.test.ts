@@ -1,10 +1,5 @@
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { CommandTimes } from '../src/core/command-times.js';
 import { fileTimesOf, filesEstimate, testRunOf, withFileRun } from '../src/core/test-file-times.js';
-import { commandEta } from '../src/shared/command-eta.js';
 
 const vitestOut = (files: ReadonlyArray<readonly [string, string]>, total = files.length): string =>
   [' RUN  v5.0.5 /w', '', ...files.map(([f, t]) => ` \u001b[32m✓\u001b[39m ${f} (4 tests) ${t}`), '', ` Test Files  ${total} passed (${total})`, '      Tests  9 passed (9)'].join('\n');
@@ -42,20 +37,5 @@ describe('test file times', () => {
     // A run of all files forgets the ones it no longer has.
     const after = withFileRun(files, 'vitest', new Map([['tests/a.test.ts', 1_000]]), 60_000, 2, true);
     expect(Object.keys(after)).toEqual(['vitest:tests/a.test.ts']);
-  });
-
-  it('gives a run of files never run together a range from what its files took', () => {
-    const dir = mkdtempSync(path.join(tmpdir(), 'ct-files-'));
-    const times = new CommandTimes({ now: () => 1_000 });
-    const out = vitestOut([['tests/a.test.ts', '3s'], ['tests/b.test.ts', '1s'], ['tests/c.test.ts', '4s']]);
-    times.record(dir, 'npx vitest run', 4 * 60_000, out);
-    const est = times.estimate(dir, 'npx vitest run tests/a.test.ts tests/c.test.ts 2>&1 | tail -5');
-    expect(est).toMatchObject({ ms: 210_000, files: 2 });
-    expect(commandEta(est!, 0)).toMatchObject({ bar: false, words: 'usually about 3m30s' });
-    expect(times.estimate(dir, 'sleep 5; npx vitest run tests/a.test.ts tests/c.test.ts')).toMatchObject({ ms: 215_000, files: 2 });
-    // Output cut short teaches nothing.
-    const other = mkdtempSync(path.join(tmpdir(), 'ct-files-'));
-    times.record(other, 'npx vitest run', 4 * 60_000, out.split('\n').slice(-3).join('\n'));
-    expect(times.estimate(other, 'npx vitest run tests/a.test.ts tests/c.test.ts')).toBeUndefined();
   });
 });

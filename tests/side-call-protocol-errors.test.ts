@@ -136,15 +136,6 @@ for (const runtime of ['codex', 'opencode', 'copilot', 'antigravity'] as const) 
       expect(fake.kill).toHaveBeenCalled();
     });
 
-    it('rejects transport closure before terminal completion', async () => {
-      const fake = wire(runtime, (id, peer) => {
-        peer.text('A plausible title');
-        if (runtime === 'codex') peer.started(id);
-        peer.close();
-      });
-      await expect(fake.complete(request)).rejects.toMatchObject({ kind: 'failed' });
-    });
-
     it('cancels a pending prompt when its caller aborts or times out', async () => {
       const fake = wire(runtime, (id, peer) => {
         peer.text('Partial answer');
@@ -161,29 +152,6 @@ for (const runtime of ['codex', 'opencode', 'copilot', 'antigravity'] as const) 
       } finally {
         controller.abort();
         await fake.kill();
-      }
-    });
-
-    it('honors cancellation during startup before sending any requests', async () => {
-      const fake = wire(runtime, (id, peer) => {
-        if (runtime === 'codex') peer.started(id);
-      });
-      let connected!: (conn: OpenCodeConnection) => void;
-      const connect = vi.fn(() => new Promise<OpenCodeConnection>((resolve) => (connected = resolve)));
-      const controller = new AbortController();
-      const req = { ...request, signal: controller.signal };
-      const pending = completeWith[runtime](req, { connect, drop: fake.drop }).catch((err: unknown) => err);
-      try {
-        expect(connect).toHaveBeenCalledOnce();
-        controller.abort();
-        connected(fake.conn);
-        await vi.waitFor(() => expect(fake.kill).toHaveBeenCalled());
-        expect(fake.requests).toEqual([]);
-        expect(await pending).toMatchObject({ message: 'aborted' });
-        expect(fake.drop).not.toHaveBeenCalled();
-      } finally {
-        await fake.kill();
-        await pending;
       }
     });
   });

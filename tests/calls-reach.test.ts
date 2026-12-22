@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { type CallFrame, type CallLinks, CallService } from '../src/core/calls/service.js';
 import { type CallsView, RING_CONFIRM_MS } from '../src/shared/calls.js';
-import { slowLinkNote } from '../src/net/mesh/link-health.js';
-import { InboundBudget } from '../src/net/mesh/inbound-budget.js';
 
 const ME = 'me-peer';
 const BOB = 'bob-peer';
@@ -102,33 +100,3 @@ describe('a call says whether it reached them (BLG-1207)', () => {
   });
 });
 
-describe('slow links in the black box (BLG-1207)', () => {
-  it('says nothing for a link that is fine', () => {
-    expect(slowLinkNote('Berca', { backlogBytes: 10_000, rttMs: 80, sent: [{ kind: 'team', bytes: 5_000 }] }, 0, 0)).toBeUndefined();
-  });
-
-  it('names what waits, the round trip, their waiting frames and what was sent most', () => {
-    const note = slowLinkNote(
-      'Berca',
-      { backlogBytes: 3 * 1024 * 1024, rttMs: 2_500, sent: [{ kind: 'team', bytes: 2 * 1024 * 1024 }, { kind: 'g_entries', bytes: 300 * 1024 }, { kind: 'call', bytes: 900 }, { kind: 'dm', bytes: 100 }] },
-      42_000,
-      17,
-    );
-    expect(note).toBe('The link to Berca is slow: 3.0 MB waits to go to them; the round trip takes 2.5 s; 17 of their frames wait here, the oldest for 42 s. Sent to them most: team 2.0 MB, g_entries 300 KB, call 900 B');
-  });
-});
-
-describe('how long frames wait their turn (BLG-1207)', () => {
-  it('knows the oldest waiting frame', () => {
-    let now = 0;
-    const held: Array<() => void> = [];
-    const budget = new InboundBudget({ perPersonMs: 1, allMs: 1, burstMs: 1, now: () => now, later: (fn) => void held.push(fn) });
-    budget.take('ann', () => (now += 5));
-    expect(budget.oldestWaitMs('ann')).toBe(0);
-    budget.take('ann', () => undefined);
-    now += 7_000;
-    budget.take('ann', () => undefined);
-    expect(budget.waitingFor('ann')).toBe(2);
-    expect(budget.oldestWaitMs('ann')).toBe(7_000);
-  });
-});

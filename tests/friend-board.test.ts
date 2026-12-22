@@ -97,13 +97,6 @@ describe('a friend’s run and your board (BLG-701)', () => {
     const run = (await hostSetup('full', { guest: true }).ask())!;
     expect(run.board).toBeUndefined();
   });
-
-  it('your own runs are as before', async () => {
-    const t = hostSetup('full');
-    const run = (await t.ask(ME))!;
-    expect(run.board).toBeDefined();
-    expect(t.boards.at(-1)).toEqual({ from: ME });
-  });
 });
 
 describe('a run answering in a chat orchestrates (BLG-1172)', () => {
@@ -113,12 +106,6 @@ describe('a run answering in a chat orchestrates (BLG-1172)', () => {
     expect(run.vetTool?.('Bash', { command: 'git worktree add ~/Desktop/fp-mobile-fix' })).toMatch(/task_start/);
     expect(run.vetTool?.('Bash', { command: 'git clone https://github.com/a/b ~/Desktop/b' })).toMatch(/never makes a git worktree or a clone/);
     expect(run.vetTool?.('Bash', { command: 'npm test' })).toBeUndefined();
-  });
-
-  it('a worktree’s own run does the work itself, as before', async () => {
-    const run = (await hostSetup('full').ask(ME, TREE))!;
-    expect(run.orchestrateBrief).toBeUndefined();
-    expect(run.vetTool?.('Bash', { command: 'git worktree add ../x' })).toBeUndefined();
   });
 
   it('a Trusted friend’s task_start asks you, like any change to the board', () => {

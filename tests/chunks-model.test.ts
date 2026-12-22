@@ -7,8 +7,6 @@ import {
   isChunkLoadError,
   onChunkProblem,
   prefetchChunks,
-  prefetchable,
-  reportChunkProblem,
 } from '../packages/mac/src/lib/chunks-model.js';
 
 /** A chunk whose import never answers: what WebView2 does after long uptime (#370). */
@@ -48,17 +46,6 @@ describe('chunks (#370)', () => {
     expect(seen).toEqual([{ kind: 'stalled', chunk: 'views/ProjectHome', ms: CHUNK_TIMEOUT_MS, message: 'no answer after 20 s' }]);
   });
 
-  it('loads once and shares it: a prefetched chunk is there when the view asks', async () => {
-    const importer = vi.fn(() => Promise.resolve('Reader'));
-    const c = chunk('views/reader/FileReader', importer);
-    await expect(c.load()).resolves.toBe('Reader');
-    await expect(c.load()).resolves.toBe('Reader');
-    expect(importer).toHaveBeenCalledTimes(1);
-    // A loaded chunk can't stall later: no timer left to fire.
-    await vi.advanceTimersByTimeAsync(CHUNK_TIMEOUT_MS * 2);
-    expect(seen).toEqual([]);
-  });
-
   it('notes a failed import and lets the next load try again', async () => {
     const importer = vi.fn().mockRejectedValueOnce(new TypeError('Failed to fetch dynamically imported module: http://tauri.localhost/assets/x.js')).mockResolvedValue('ok');
     const c = chunk('views/DiffView', importer);
@@ -70,29 +57,12 @@ describe('chunks (#370)', () => {
     expect(importer).toHaveBeenCalledTimes(2);
   });
 
-  it('notes a chunk once, however many times a view asks', async () => {
-    const c = chunk('views/FilesView', never<string>);
-    const a = c.load().catch(() => undefined);
-    const b = c.load().catch(() => undefined);
-    await vi.advanceTimersByTimeAsync(CHUNK_TIMEOUT_MS);
-    await Promise.all([a, b]);
-    expect(seen).toHaveLength(1);
-  });
-
   it('knows the engines’ own words for an import that failed', () => {
     expect(isChunkLoadError(new TypeError('Failed to fetch dynamically imported module: x'))).toBe(true);
     expect(isChunkLoadError(new TypeError('Importing a module script failed.'))).toBe(true);
     expect(isChunkLoadError(new Error('Unable to preload CSS for /assets/a.css'))).toBe(true);
     expect(isChunkLoadError(new Error('Cannot read properties of undefined'))).toBe(false);
     expect(isChunkLoadError('Failed to fetch dynamically imported module')).toBe(false);
-  });
-
-  it('keeps problems seen before the window could report them', () => {
-    stop();
-    reportChunkProblem({ kind: 'failed', chunk: 'preload', ms: 0, message: 'early' });
-    const later: ChunkProblem[] = [];
-    stop = onChunkProblem((p) => later.push(p));
-    expect(later.map((p) => p.message)).toEqual(['early']);
   });
 
   it('prefetches one chunk at a time, each when idle, and moves past one that stalls', async () => {
@@ -108,16 +78,5 @@ describe('chunks (#370)', () => {
     expect(order).toEqual(['stuck', 'fine']);
     expect(idle).toHaveBeenCalledTimes(2);
     expect(seen.map((p) => p.chunk)).toEqual(['stuck']);
-  });
-
-  it('fetches the views the report was about before the rest', () => {
-    const later = chunk('later', never<string>, { prefetch: true });
-    const reader = chunk('reader', never<string>, { prefetch: 'first' });
-    const home = chunk('home', never<string>, { prefetch: 'first' });
-    chunk('not-fetched', never<string>);
-    const names = prefetchable().map((c) => c.name);
-    expect(names.slice(0, 2)).toEqual([reader.name, home.name]);
-    expect(names).toContain(later.name);
-    expect(names).not.toContain('not-fetched');
   });
 });

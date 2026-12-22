@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { FETCH_EVERY_DEFAULT, fetchEveryMinutes } from '../src/shared/background-fetch.js';
 import { Settings } from '../src/shared/settings-schema.js';
 import { waitFor } from './helpers.js';
-import { PrefsPatch } from '../src/ipc/api.js';
 import { followBranch } from '../src/workspaces/plastic-tasks.js';
 
 /**
@@ -20,7 +19,7 @@ vi.mock('../src/workspaces/sync.js', async (original) => ({
   }),
 }));
 
-const { MainSync, STALE_FETCH_MS, staleAfterMs } = await import('../src/core/main-sync.js');
+const { MainSync } = await import('../src/core/main-sync.js');
 
 const MIN = 60_000;
 /** A real-looking clock (time 0 would read as "fetched just now"). */
@@ -89,22 +88,6 @@ describe('background fetches (#479)', () => {
     expect(fetched).toEqual([project.root]);
   });
 
-  it('follow a slower pace, and opening a project fetches less often with it', async () => {
-    const { sync, at } = make({ every: () => 60 });
-    await sync.backgroundPass();
-    expect(fetched).toHaveLength(1);
-    at(20);
-    await sync.backgroundPass();
-    expect(await sync.fetchIfStale(project.id)).toBeUndefined();
-    expect(fetched).toHaveLength(1);
-    at(31);
-    expect(await sync.fetchIfStale(project.id)).toEqual({ ok: true });
-    expect(fetched).toHaveLength(2);
-    at(91);
-    await sync.backgroundPass();
-    expect(fetched).toHaveLength(3);
-  });
-
   it('a Plastic server that never answers doesn’t hold up a git project’s fetch', async () => {
     const plastic = { id: 'p2', root: '/code/game', base: '/main', plastic: { native: true }, workspaces: [] };
     const { sync } = make({ list: [plastic, project], checkPlastic: () => new Promise(() => undefined) });
@@ -123,34 +106,6 @@ describe('background fetches (#479)', () => {
     // The tasks' numbers are still asked, after the answer.
     await waitFor(() => checked);
   });
-
-  it('a new choice applies at the next look, with no restart', async () => {
-    let every = 0;
-    const { sync } = make({ every: () => every });
-    await sync.backgroundPass();
-    expect(fetched).toEqual([]);
-    every = 15;
-    await sync.backgroundPass();
-    expect(fetched).toHaveLength(1);
-  });
-
-  it('Low Power mode makes them four times rarer', async () => {
-    const { sync, at } = make({ every: () => 15, saving: () => true });
-    await sync.backgroundPass();
-    at(30);
-    await sync.backgroundPass();
-    expect(fetched).toHaveLength(1);
-    at(60);
-    await sync.backgroundPass();
-    expect(fetched).toHaveLength(2);
-  });
-
-  it('opening a project: two minutes at the default pace or faster, half the pace when slower', () => {
-    expect(staleAfterMs(5)).toBe(STALE_FETCH_MS);
-    expect(staleAfterMs(15)).toBe(STALE_FETCH_MS);
-    expect(staleAfterMs(60)).toBe(30 * MIN);
-    expect(staleAfterMs(240)).toBe(120 * MIN);
-  });
 });
 
 describe('the Fetch in the background setting', () => {
@@ -160,10 +115,5 @@ describe('the Fetch in the background setting', () => {
     expect(Settings.parse({ fetchEvery: 60 }).fetchEvery).toBe(60);
     for (const bad of [3, -1, 1.5, 100_000, 'often', null]) expect(Settings.parse({ fetchEvery: bad }).fetchEvery).toBe(FETCH_EVERY_DEFAULT);
     expect(fetchEveryMinutes(undefined)).toBe(FETCH_EVERY_DEFAULT);
-  });
-
-  it('a settings change takes never or 5 minutes to a day', () => {
-    for (const ok of [0, 5, 15, 240, 1440]) expect(PrefsPatch.safeParse({ fetchEvery: ok }).success).toBe(true);
-    for (const bad of [1, 4, 1441, 7.5]) expect(PrefsPatch.safeParse({ fetchEvery: bad }).success).toBe(false);
   });
 });

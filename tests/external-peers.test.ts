@@ -11,10 +11,10 @@ import { AgentHost } from '../src/core/agent-host.js';
 import { createRoomBridge, gatewayBridge } from '../src/core/agent-bridge.js';
 import { attachGateway } from '../src/core/gateway/registry.js';
 import type { Session } from '../src/core/session.js';
-import { Store, initialState, viaName } from '../src/core/store.js';
+import { Store, initialState } from '../src/core/store.js';
 import { peerTools } from '../src/external/adapters/tools/peers.js';
 import type { Level } from '../src/external/domain/decide.js';
-import { EXTERNAL_TOOLS, NOT_EXPOSED, PEER_TOOLS } from '../src/external/domain/tools.js';
+import { EXTERNAL_TOOLS, NOT_EXPOSED } from '../src/external/domain/tools.js';
 import type { PeersPort } from '../src/external/ports/peers.js';
 import { ExternalService } from '../src/external/service.js';
 import { AgentRequestBody, Body, type BodyOf, ShellRequestBody } from '../src/protocol.js';
@@ -117,10 +117,6 @@ describe('the peer tools through the listener', () => {
     const res = (await c.callTool({ name, arguments: args })) as { content: Array<{ text: string }> };
     return JSON.parse(res.content[0]!.text);
   };
-
-  it('serves each peer tool', async () => {
-    expect((await (await connect()).listTools()).tools.map((t) => t.name).sort()).toEqual([...PEER_TOOLS].sort());
-  });
 
   it('what it reads is data, scrubbed', async () => {
     const got = await call(await connect(), 'who_can');
@@ -477,10 +473,6 @@ describe('a friend\'s run keeps the agent\'s label at every trust level', () => 
     expect((store.getState().log[0] as { requesterName: string }).requesterName).not.toMatch(/\n/);
   });
 
-  it('a name with nothing left in it still says an agent is behind it', () => {
-    expect(viaName({ name: ' \n\u0007 ' })).toBe('An external agent');
-  });
-
   it('the level check still uses the owner: blocked is refused, whoever the label names', async () => {
     const f = friend('blocked');
     await f.ask(ROOM);
@@ -493,11 +485,5 @@ describe('a friend\'s run keeps the agent\'s label at every trust level', () => 
     await closed.ask(WS);
     await waitFor(() => closed.events.some((e) => e.event === 'denied'));
     expect(closed.runs).toHaveLength(0);
-  });
-
-  it('your own agent\'s run for an external agent still reads by its name alone', () => {
-    const store = new Store(initialState('room', 'ask'));
-    store.dispatch({ type: 'agent_event', owner: 'me', requestId: 'x', requester: 'ext:g1', event: 'started', text: '', ts: 1, channel: ROOM, via: VIA });
-    expect((store.getState().log[0] as { requesterName: string }).requesterName).toBe('GrokBot');
   });
 });

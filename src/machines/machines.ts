@@ -1012,6 +1012,14 @@ export class Machines {
     return listSshHosts(this.opts.home);
   }
 
+  /** Who to sign in as over ssh to repair a factory you're in: as last time, else its Tailscale name. `used`: kept for next time. */
+  factoryRepairHost(factory: string, used?: string): string {
+    const r = this.factories().find((x) => x.cert.device === factory);
+    if (!r) throw new Error('You aren’t in that factory');
+    if (used) this.book.update(deviceId(r.cert), { repairSsh: used });
+    return used ?? r.repairSsh ?? r.tailnet?.replace(/:\d+$/, '') ?? '';
+  }
+
   /**
    * Add Over SSH (BLG-781): Beluga installed and started on `host` when it isn't, a pairing opened
    * there, and joined from here; resolves with the computer's offer as joinStart does, once the
@@ -1207,7 +1215,7 @@ export class Machines {
       },
       version: this.opts.version,
       onView: (view, state) => this.factoryHeard(id, view, state),
-      ...(this.opts.factoryAsks ? { asks: this.opts.factoryAsks(id) } : {}),
+      ...(this.opts.factoryAsks ? { asks: this.opts.factoryAsks(id), computer: this.opts.name } : {}),
       ...(this.opts.factoryLink ?? {}),
       ...(this.opts.log ? { log: this.opts.log } : {}),
     });

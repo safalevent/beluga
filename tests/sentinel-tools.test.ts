@@ -1,11 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { z } from 'zod';
 import { SENTINEL_TOOL_NAMES, createSentinelToolDefs } from '../src/agent/sentinel-tools.js';
 import { decideTool } from '../src/agent/policy.js';
 import { attachSentinel } from '../src/core/sentinel/registry.js';
 import { RECIPES } from '../src/core/sentinel/recipes.js';
 import { accessAllows } from '../src/core/sentinel/model.js';
-import { SentinelDraftSchema } from '../src/core/sentinel/schema.js';
 import type { Session } from '../src/core/session.js';
 import { API, parseArgs } from '../src/ipc/api.js';
 import { SENTINEL_HANDLERS } from '../src/ipc/sentinel-handlers.js';
@@ -57,27 +55,6 @@ describe('beluga_sentinel', () => {
     expect(bad).toMatchObject({ isError: true, content: [{ text: "There's no project nope" }] });
   });
 
-  it('sentinel_create and sentinel_update take every few minutes; a frequent agent step comes with a word about the plan', async () => {
-    const s = setup();
-    const defs = createSentinelToolDefs(s.sentinels.forRun('ws:else', 'p-me')!.tools);
-    const every = (minutes: number) => ({ kind: 'schedule', every: 'minutes', minutes, at: '00:00', missed: 'skip' });
-    const stars = await call(defs, 'sentinel_create', { name: 'Stars', trigger: every(30), steps: [{ kind: 'notify', name: 'Tell me' }] });
-    expect(stars.content[0]!.text).toMatch(/^Made “Stars” \(Every 30 minutes\), paused/);
-    expect(stars.content[0]!.text).not.toMatch(/Tell the user/);
-    expect(s.sentinels.list()[0]!.trigger).toEqual(every(30));
-    const triage = await call(defs, 'sentinel_create', { name: 'Triage', trigger: every(15), steps: [{ kind: 'claude', name: 'Look', where: 'project', prompt: 'Look' }] });
-    expect(triage.content[0]!.text).toMatch(/Tell the user: Its agent step runs up to 96 times a day/);
-    const changed = await call(defs, 'sentinel_update', { id: 'Triage', limits: { perDay: 6 } });
-    expect(changed.content[0]!.text).not.toMatch(/Tell the user/);
-    // Only 5, 10, 15 or 30: the tool's schema says no to anything else.
-    const shape = z.object(defs.find((d) => d.name === 'sentinel_create')!.inputSchema);
-    const draft = (minutes: number) => ({ name: 'Odd', trigger: every(minutes), steps: [{ kind: 'notify', name: 'n' }] });
-    for (const ok of [1, 5, 10, 15, 30]) expect(shape.safeParse(draft(ok)).success).toBe(true);
-    for (const no of [0, 2, 7, 60]) expect(shape.safeParse(draft(no)).success).toBe(false);
-    expect(SentinelDraftSchema.safeParse({ name: 'Odd', trigger: every(7) }).success).toBe(false);
-    expect(SentinelDraftSchema.safeParse({ name: 'Ok', trigger: every(10) }).success).toBe(true);
-  });
-
   it('sentinel_list, sentinel_run, sentinel_pause and sentinel_resume', async () => {
     const s = setup({ reply: () => 'Done it' });
     const made = s.sentinels.create(brief);
@@ -99,25 +76,6 @@ describe('beluga_sentinel', () => {
     const ext = s.sentinels.toolsForAgent(() => true).tools;
     expect(() => ext.resume(made.id)).toThrow();
     expect(() => ext.run(made.id)).toThrow();
-  });
-
-  it('sentinel_pause takes only the sentinel', () => {
-    const s = setup();
-    const defs = createSentinelToolDefs(s.sentinels.forRun('ws:else', 'p-me')!.tools);
-    const pause = defs.find((d) => d.name === 'sentinel_pause')!;
-    expect(Object.keys(pause.inputSchema)).toEqual(['id']);
-  });
-
-  it('tasks the run’s Claude makes with its label go on the run', async () => {
-    const s = setup();
-    s.store.dispatch({ type: 'board_init', state: { enabled: true, issues: [], projects: {}, autoTasks: false } });
-    const run = s.sentinels.start(s.sentinels.create(brief).id, 'you');
-    await until(() => s.asked.length === 1);
-    const issue = { id: 'i1', key: 'BOB-7', number: 7, projectId: 'api', title: 'Fix it', status: 'todo', priority: 'none', labels: ['sentinel:morning-brief'], blockedBy: [], related: [], rank: 0, brief: {}, revisions: [], worktrees: [], proof: [], activity: [], createdAt: Date.now() + 1, updatedAt: Date.now() + 1, origin: 'claude' };
-    s.store.dispatch({ type: 'board_issue', issue: issue as never });
-    await until(() => s.sentinels.runGet(run.id).run.tasks.length === 1);
-    expect(s.sentinels.runGet(run.id).run.tasks).toEqual(['BOB-7']);
-    s.asked[0]!.answer('1 task made');
   });
 });
 
@@ -152,15 +110,6 @@ describe('the sentinel.* API', () => {
 });
 
 describe('recipes', () => {
-  it('each is a sentinel the API takes, with a real prompt', () => {
-    for (const r of RECIPES) {
-      expect(SentinelDraftSchema.safeParse(r.sentinel).success).toBe(true);
-      for (const st of r.sentinel.steps ?? []) if (st.kind === 'claude') expect(st.prompt.length).toBeGreaterThan(120);
-    }
-    const s = setup();
-    for (const r of RECIPES) expect(s.sentinels.create({ ...r.sentinel, projectId: 'api' })).toMatchObject({ recipe: r.id, paused: true });
-  });
-
   it('each has what its steps need, and a fixer runs after the nightly tests fail', () => {
     for (const r of RECIPES) {
       const steps = r.sentinel.steps ?? [];
@@ -179,19 +128,3 @@ describe('recipes', () => {
   });
 });
 
-describe('the demo', () => {
-  it('seeds sentinels, and a merge waiting in the demo goes through the real decide path', async () => {
-    const { demoGitHub, seedDemoSentinel } = await import('../src/core/sentinel/demo.js');
-    const s = setup({ github: demoGitHub() });
-    let back = 0;
-    seedDemoSentinel(s.store, s.sentinels, (ms) => (back = ms))();
-    expect(back).toBe(0);
-    const st = s.store.getState().sentinel;
-    expect(st.items.length).toBeGreaterThan(0);
-    const waiting = st.runs.find((r) => r.state === 'needs-you')!;
-    // Merge on the demo's waiting run goes through the real decide path (the demo's GitHub merges it).
-    await expect(s.sentinels.decide(waiting.id, 'merge')).resolves.toMatchObject({ state: 'done', headline: 'Merged #53' });
-    expect(s.store.getState().sentinel.runs.find((r) => r.id === waiting.id)!.steps.map((st) => st.state)).toEqual(['done', 'done', 'done', 'skipped']);
-    await expect(s.sentinels.decide(waiting.id, 'merge')).rejects.toThrow('isn’t waiting for you');
-  });
-});

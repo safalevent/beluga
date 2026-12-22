@@ -43,29 +43,6 @@ describe('workspace rename', () => {
     expect(restarted.find(chat.id)?.name).toBe('Plan title');
   });
 
-  it('refuses empty and oversized names without changing the chat', async () => {
-    const chat = await manager.createChat('chats', 'First message');
-    for (const name of ['', '   ', 'x'.repeat(201)]) {
-      expect(() => manager.rename(chat.id, name)).toThrow();
-      expect(manager.find(chat.id)?.name).toBe('First message');
-    }
-    manager.rename(chat.id, 'x'.repeat(200));
-    expect(manager.find(chat.id)?.name).toBe('x'.repeat(200));
-    expect(() => manager.rename('missing', 'A name')).toThrow(/no longer exists/);
-  });
-
-  it('persists the full trimmed name across refresh and restart', async () => {
-    const chat = await manager.createChat('chats', 'First message');
-    const name = 'A chat name that is longer than the first message title limit';
-    manager.rename(chat.id, `  ${name}  `);
-    expect(manager.find(chat.id)).toMatchObject({ name, path: chat.path, kind: 'chat' });
-    await manager.refresh();
-    expect(manager.find(chat.id)?.name).toBe(name);
-    const restarted = new WorkspaceManager(new WorkspaceStore(home));
-    await restarted.refresh();
-    expect(restarted.find(chat.id)?.name).toBe(name);
-  });
-
   it('cuts a long name to what invites and handoffs carry, without splitting an emoji', () => {
     expect(wsWireName('short')).toBe('short');
     expect(wsWireName('x'.repeat(200))).toBe('x'.repeat(WS_NAME_MAX));

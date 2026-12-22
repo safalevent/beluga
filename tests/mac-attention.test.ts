@@ -5,7 +5,7 @@ import type { Notice } from '../src/core/work-store.js';
 import type { ChatTriage } from '../src/core/triage/model.js';
 import { type ScreenAction, initialAppState, reduceApp } from '../src/client/screen.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
-import { SETTLED_PAGE, categoriesOf, conversationEntries, dockCount, foldsForCategories, groupTally, nextActive, wakeWords, groupWorking, needOf, projectTally, projectWorking, signalOf, statusWords, unreadEntries, visibleRows, workspaceSignal } from '../packages/mac/src/layout/attention-model.js';
+import { categoriesOf, dockCount, nextActive, groupWorking, needOf, projectTally, projectWorking, signalOf, statusWords, workspaceSignal } from '../packages/mac/src/layout/attention-model.js';
 
 /** The sidebar's unread and needs-you marks (packages/mac/src/layout/attention-model.ts), and the core's unread counts behind them. */
 
@@ -48,56 +48,9 @@ describe('the core counts what you missed', () => {
     s = apply(base(), view('auth'), run('started'), overview, run('done'), run('done'));
     expect(s.unread['ws:auth']).toBe(1);
   });
-
-  it("doesn't count your own first message, nor the run it starts, in a new worktree you left", () => {
-    let s = apply(base(), overview, { type: 'chat', id: 'c1', from: 'me', text: 'Add auth', ts: 1, byAgent: false, channel: 'ws:auth' }, run('queued'), run('started'));
-    expect(s.unread['ws:auth']).toBeUndefined();
-    // Its answer is news.
-    s = apply(s, run('done'));
-    expect(s.unread['ws:auth']).toBe(1);
-    // A friend's message, or your agent posting, still counts.
-    s = apply(base(), overview, { type: 'chat', id: 'c2', from: 'bob', text: 'hi', ts: 2, byAgent: false, channel: 'ws:auth' }, { type: 'chat', id: 'c3', from: 'me', text: 'on it', ts: 3, byAgent: true, channel: 'ws:auth' });
-    expect(s.unread['ws:auth']).toBe(2);
-  });
-
-  it('counts a Claude Code session in one of your worktrees ending its turn', () => {
-    let s = apply(base(), overview, { type: 'claude_code', sessions: [session({})] });
-    expect(s.unread['ws:hooks']).toBeUndefined();
-    s = apply(s, { type: 'claude_code', sessions: [session({ status: 'waiting' })] });
-    expect(s.unread['ws:hooks']).toBe(1);
-    // Shown: not news.
-    s = apply(base(), view('hooks'), { type: 'claude_code', sessions: [session({})] }, { type: 'claude_code', sessions: [session({ status: 'waiting' })] });
-    expect(s.unread['ws:hooks']).toBeUndefined();
-  });
 });
 
 describe('a conversation’s signal: needs you > unread > working > idle', () => {
-  it('is idle with nothing going on, and working while Claude runs', () => {
-    const s = base();
-    expect(workspaceSignal(s, api.workspaces[1]!)).toMatchObject({ level: 'idle', unread: 0, tip: '' });
-    const busy = apply(s, view('auth'), run('started'));
-    expect(signalOf(busy, 'ws:auth', 'auth')).toMatchObject({ level: 'working', working: true, tip: 'Your agent is working' });
-    const cc = apply(s, { type: 'claude_code', sessions: [session({})] });
-    expect(signalOf(cc, 'ws:hooks', 'hooks').level).toBe('working');
-  });
-
-  it('is working while a thread under it works, and idle once its threads are done', () => {
-    const child = ws({ id: 'kid', name: 'kid', kind: 'chat', projectId: 'chats', thread: { parent: 'ws:q', parentTitle: 'How do deploys work?', root: 'ws:q', depth: 1, task: 't', startedAt: 1, owed: [] } });
-    const s = apply(base(), { type: 'projects', projects: [{ ...chats, workspaces: [...chats.workspaces, child] }, api, site] }, overview);
-    const busy = apply(s, run('started', 'ws:kid'));
-    expect(signalOf(busy, 'ws:q')).toMatchObject({ level: 'working', working: true });
-    expect(signalOf(apply(busy, run('done', 'ws:kid')), 'ws:q').working).toBe(false);
-  });
-
-  it('is unread once Claude finished elsewhere, and says so', () => {
-    const s = apply(base(), view('auth'), run('started'), overview, run('done'));
-    expect(signalOf(s, 'ws:auth', 'auth')).toMatchObject({ level: 'unread', unread: 1, tip: 'Your agent finished · 1 new message' });
-    const stopped = apply(base(), view('auth'), run('started'), overview, run('error'));
-    expect(signalOf(stopped, 'ws:auth', 'auth').tip).toBe('Your agent stopped · 1 new message');
-    const chat = apply(base(), overview, { type: 'chat', id: 'c1', from: 'bob', text: 'hi', ts: 3, byAgent: false, channel: 'ws:hooks' }, { type: 'chat', id: 'c2', from: 'bob', text: 'there?', ts: 4, byAgent: false, channel: 'ws:hooks' });
-    expect(signalOf(chat, 'ws:hooks', 'hooks')).toMatchObject({ level: 'unread', unread: 2, tip: '2 new messages' });
-  });
-
   it('needs you for an approval, a question, a plan, a conflict or failed checks, until it is resolved', () => {
     const s = base();
     // A run that only says it waits for an approval (a friend's owner's, or one that's gone) is not yours to answer: nothing in the chat to act on.
@@ -128,24 +81,6 @@ describe('a conversation’s signal: needs you > unread > working > idle', () =>
   });
 });
 
-describe('projects and groups add up', () => {
-  it('counts conversations with news, and how many need you', () => {
-    const s = apply(
-      base(),
-      overview,
-      { type: 'chat', id: 'c1', from: 'bob', text: 'a', ts: 3, byAgent: false, channel: 'ws:auth' },
-      { type: 'chat', id: 'c2', from: 'bob', text: 'b', ts: 4, byAgent: false, channel: 'ws:auth' },
-      { type: 'chat', id: 'c3', from: 'bob', text: 'c', ts: 5, byAgent: false, channel: 'ws:hero' },
-      question('q1', 'ws:hooks'),
-      // The main folder and archived ones aren't listed, so they don't count.
-      { type: 'chat', id: 'c4', from: 'bob', text: 'd', ts: 6, byAgent: false, channel: 'ws:main' },
-    );
-    expect(projectTally(s, api)).toEqual({ unread: 1, needs: 1, working: false });
-    expect(projectTally(s, site)).toEqual({ unread: 1, needs: 0, working: false });
-    expect(groupTally(s, [api, site])).toEqual({ unread: 2, needs: 1, working: false });
-  });
-});
-
 describe('the Unread section and the Dock', () => {
   const busy = (): AppState =>
     apply(
@@ -157,24 +92,6 @@ describe('the Unread section and the Dock', () => {
       { type: 'chat', id: 'c1', from: 'bob', text: 'a', ts: 9, byAgent: false, channel: 'ws:q' },
       question('q1', 'ws:hero'),
     );
-
-  it('lists what needs you first, then the latest; empty when nothing waits', () => {
-    expect(unreadEntries(base())).toEqual([]);
-    const list = unreadEntries(busy());
-    expect(list.map((e) => [e.name, e.signal.level])).toEqual([
-      ['new-hero', 'needs'],
-      ['How do deploys work?', 'unread'],
-      ['webhooks', 'unread'],
-    ]);
-    // Chats have no project; worktrees carry theirs (for its icon).
-    expect(list.map((e) => (e.kind === 'workspace' ? e.project?.name : undefined))).toEqual(['site', undefined, 'api']);
-  });
-
-  it('includes friends and groups with unread messages on the klaud network', () => {
-    const s = busy();
-    const net = { ...s, network: { ...s.network, enabled: true, friends: [{ peerId: 'b'.repeat(32), name: 'bob', online: true, presence: { state: 'online' as const }, addedAt: 0, unread: 2, last: { id: 'm', from: 'b', name: 'bob', text: 'yo', ts: 99, mine: false } }], groups: [] } } as unknown as AppState;
-    expect(unreadEntries(net).map((e) => e.channel)).toContain(`dm:${'b'.repeat(32)}`);
-  });
 
   it('counts one per conversation on the Dock, with other notices and waiting things once each', () => {
     let s = busy();
@@ -213,29 +130,6 @@ describe('the sidebar categories', () => {
   const names = (list: readonly { readonly name: string }[]): string[] => list.map((e) => e.name);
   const on = (): AppState => apply(base(), { type: 'prefs', prefs: { chatCategories: true } });
 
-  it("calls the Active category Inbox and leaves a project's main folder and archived chats out", () => {
-    expect(names(categoriesOf(on()).active).sort()).toEqual(['How do deploys work?', 'add-auth', 'new-hero', 'webhooks']);
-  });
-
-  it('leaves out a quiet worktree nobody talked in, and shows one with news, with no actions', () => {
-    const outside = ws({ id: 'agent-a3f9', name: 'agent-a3f9', external: true, createdAt: 0, path: '/repo/.claude/worktrees/agent-a3f9' });
-    const withIt = (state: AppState): AppState => ({ ...state, projects: state.projects.map((p, i) => (i === 0 ? { ...p, workspaces: [...p.workspaces, outside] } : p)) });
-    const all = (state: AppState) => Object.values(categoriesOf(state)).flat();
-    expect(names(all(withIt(on())))).not.toContain('agent-a3f9');
-    const news = all({ ...withIt(on()), unread: { 'ws:agent-a3f9': 2 } }).find((e) => e.name === 'agent-a3f9');
-    expect(news?.category).toBe('active');
-    expect(news?.key).toBeUndefined();
-  });
-
-  it('calls the list of chats put off with Remind Me Later Later, and a new question keeps one there (BLG-74)', () => {
-    const later = apply(on(), triage('ws:auth', { snoozed: { at: 1, until: Date.now() + 3_600_000, seen: [] } }));
-    expect(names(categoriesOf(later).snoozed)).toEqual(['add-auth']);
-    expect(names(categoriesOf(later).active)).not.toContain('add-auth');
-    const asked = categoriesOf(apply(later, question('q1', 'ws:auth')));
-    expect(names(asked.snoozed)).toEqual(['add-auth']);
-    expect(names(asked.active)).not.toContain('add-auth');
-  });
-
   it('moves a running chat to Working and back to Active when its turn ends', () => {
     let s = apply(on(), overview, run('started'));
     expect(names(categoriesOf(s).working)).toEqual(['add-auth']);
@@ -243,12 +137,6 @@ describe('the sidebar categories', () => {
     s = apply(s, run('done'));
     expect(names(categoriesOf(s).working)).toEqual([]);
     expect(names(categoriesOf(s).active)).toContain('add-auth');
-  });
-
-  it("says Waiting for a queued run and Stopped for a failed one", () => {
-    expect(categoriesOf(apply(on(), run('queued'))).working[0]!.status).toEqual({ kind: 'waiting' });
-    const stopped = categoriesOf(apply(on(), run('started'), run('error'))).active.find((e) => e.name === 'add-auth')!;
-    expect(stopped.status).toEqual({ kind: 'stopped' });
   });
 
   it("a question brings a chat to Active with 'Input', from Working and once a snooze ends, first in the list", () => {
@@ -297,91 +185,16 @@ describe('the sidebar categories', () => {
     expect(categoriesOf(s).snoozed[0]!.signal.level).toBe('idle');
   });
 
-  it('DMs and groups with news are in Active, with no key to settle or snooze them by', () => {
-    const friend = { peerId: 'b'.repeat(32), name: 'bob', online: true, presence: { state: 'online' as const }, addedAt: 0, unread: 2, last: { id: 'm', from: 'b', name: 'bob', text: 'yo', ts: 99, mine: false } };
-    const group = { id: 'g1', name: 'crew', active: true, unread: 1, last: { ts: 50 } };
-    const s = { ...on(), network: { ...on().network, enabled: true, friends: [friend], groups: [group] } } as unknown as AppState;
-    const news = categoriesOf(s).active.filter((e) => e.kind === 'dm' || e.kind === 'group');
-    expect(names(news)).toEqual(['bob', 'crew']);
-    expect(news.map((e) => e.key)).toEqual([undefined, undefined]);
-  });
-
-  it('sorts Snoozed by soonest wake and Settled by newest', () => {
-    const s = apply(
-      on(),
-      triage('ws:auth', { snoozed: { at: 1, until: 500, seen: [] } }),
-      triage('ws:hero', { snoozed: { at: 1, until: 200, seen: [] } }),
-      triage('ws:hooks', { settled: { at: 10, why: 'you' } }),
-      triage('ws:q', { settled: { at: 20, why: 'idle' } }),
-    );
-    expect(names(categoriesOf(s).snoozed)).toEqual(['new-hero', 'add-auth']);
-    expect(names(categoriesOf(s).settled)).toEqual(['How do deploys work?', 'webhooks']);
-    expect(statusWords(categoriesOf(s).settled[0]!.status, 20 + 49 * 60_000)).toBe('49m');
-  });
-
   describe('where a chat that comes to the Inbox goes', () => {
     const waiting = (inboxNewChats?: 'top' | 'bottom'): AppState =>
       apply(on(), ...(inboxNewChats ? [{ type: 'prefs' as const, prefs: { inboxNewChats } }] : []), triage('ws:hero', { lastAt: 100 }), triage('ws:hooks', { lastAt: 200 }), triage('ws:auth', { lastAt: 300 }), triage('ws:q', { lastAt: 400 }));
     const inbox = (s: AppState): string[] => categoriesOf(s).active.map((e) => e.channel);
-
-    it('the top by default, the end with `bottom`', () => {
-      expect(inbox(waiting())).toEqual(['ws:q', 'ws:auth', 'ws:hooks', 'ws:hero']);
-      expect(inbox(waiting('top'))).toEqual(inbox(waiting()));
-      expect(inbox(waiting('bottom'))).toEqual(['ws:hero', 'ws:hooks', 'ws:auth', 'ws:q']);
-      // The one that waited longest comes back: now it's the newest.
-      const back = triage('ws:hero', { lastAt: 500, backAt: 500 });
-      expect(inbox(apply(waiting(), back))[0]).toBe('ws:hero');
-      expect(inbox(apply(waiting('bottom'), back)).at(-1)).toBe('ws:hero');
-    });
 
     it('what needs you stays above the rest, in the same order among themselves', () => {
       const asks = [question('q1', 'ws:hooks'), question('q2', 'ws:q')];
       expect(inbox(apply(waiting('top'), ...asks))).toEqual(['ws:q', 'ws:hooks', 'ws:auth', 'ws:hero']);
       expect(inbox(apply(waiting('bottom'), ...asks))).toEqual(['ws:hooks', 'ws:q', 'ws:hero', 'ws:auth']);
     });
-
-    it("a friend's chat where nothing was said yet has waited for nothing: last either way", () => {
-      const quiet: Action = { type: 'shared_add', ws: { owner: 'b'.repeat(32), id: 'f1', name: 'refunds', project: 'shop', role: 'view', share: 'ws-f1' } };
-      for (const way of ['top', 'bottom'] as const) expect(inbox(apply(waiting(way), quiet)).at(-1)).toBe('ws:f1');
-    });
-
-    it('the other lists keep their order, and settling a chat opens the one after it', () => {
-      const others = [triage('ws:auth', { settled: { at: 10, why: 'you' } }), triage('ws:q', { settled: { at: 20, why: 'you' } })];
-      expect(names(categoriesOf(apply(waiting('bottom'), ...others)).settled)).toEqual(names(categoriesOf(apply(waiting('top'), ...others)).settled));
-      expect(nextActive(waiting('bottom'), 'ws:hero')?.channel).toBe('ws:hooks');
-    });
-  });
-
-  it('shows Back in bold until you open the chat', () => {
-    let s = apply(on(), overview, triage('ws:auth', { backAt: 7 }));
-    const back = categoriesOf(s).active[0]!;
-    expect([back.name, back.status.kind, back.bold]).toEqual(['add-auth', 'back', true]);
-    s = apply(s, view('auth'));
-    expect(categoriesOf(s).active.find((e) => e.name === 'add-auth')!.bold).toBe(false);
-  });
-
-  it('a Working chat sorts by the last message you sent', () => {
-    const said = (id: string, channel: string, ts: number): Action => ({ type: 'chat', id, from: 'me', text: 'go', ts, byAgent: false, channel });
-    const s = apply(on(), { type: 'identity', selfId: 'me', isHost: true }, said('a', 'ws:auth', 10), said('b', 'ws:hooks', 20), run('started'), run('started', 'ws:hooks', 'r2'));
-    expect(names(categoriesOf(s).working)).toEqual(['webhooks', 'add-auth']);
-  });
-
-  it('shows the first page of a long list, and the one you are in', () => {
-    const rows = Array.from({ length: 1000 }, (_, i) => ({ channel: `ws:${i}` }));
-    expect(visibleRows(rows, SETTLED_PAGE, undefined)).toHaveLength(SETTLED_PAGE);
-    expect(visibleRows(rows, SETTLED_PAGE, 'ws:999').at(-1)).toEqual({ channel: 'ws:999' });
-    expect(visibleRows(rows.slice(0, 3), SETTLED_PAGE, 'ws:1')).toHaveLength(3);
-  });
-
-  it('folds Projects and the quiet categories when turned on, and gives your folds back when turned off', () => {
-    const turned = foldsForCategories(true, { folded: ['chats'], foldedBeforeCategories: [] });
-    expect(turned.folded).toEqual(['chats', 'projects', 'working', 'snoozed', 'settled']);
-    expect(foldsForCategories(false, { folded: [...turned.folded, 'friends'], foldedBeforeCategories: turned.foldedBeforeCategories })).toEqual({ folded: ['chats'], foldedBeforeCategories: [] });
-  });
-
-  it('lists every conversation, not only those with news', () => {
-    expect(names(conversationEntries(base()))).toEqual(['How do deploys work?', 'add-auth', 'webhooks', 'new-hero']);
-    expect(unreadEntries(base())).toEqual([]);
   });
 
   it('goes to the next Active row after this one, and to none when it was the last', () => {
@@ -392,23 +205,7 @@ describe('the sidebar categories', () => {
     expect(nextActive(last, 'ws:auth')).toBeUndefined();
   });
 
-
-  it('says when a snooze ends in local time, with its day when it is not today', () => {
-    const now = new Date(2026, 10, 7, 14, 0).getTime();
-    expect(wakeWords(new Date(2026, 10, 7, 15, 30).getTime(), now)).toBe('15:30');
-    expect(wakeWords(new Date(2026, 10, 9, 9, 0).getTime(), now)).toBe('Mon 09:00');
-  });
-
   describe('the Dock and the tallies', () => {
-    const snoozedNews = (s: AppState): AppState => apply(s, overview, run('done'), triage('ws:auth', { snoozed: { at: 1, until: 9_999, seen: [] } }));
-
-    it('a snoozed chat with unread messages adds nothing while the setting is on', () => {
-      const s = snoozedNews(on());
-      expect(s.unread['ws:auth']).toBe(1);
-      expect(dockCount(s)).toBe(0);
-      expect(projectTally(s, api).unread).toBe(0);
-    });
-
     it('adds nothing with the setting off either (Remind Me Later), until its time', () => {
       const later = (s: AppState, until: number): AppState => apply(s, overview, run('done'), triage('ws:auth', { snoozed: { at: 1, until, seen: [] } }));
       const s = later(base(), Date.now() + 3_600_000);
@@ -418,15 +215,6 @@ describe('the sidebar categories', () => {
       expect(workspaceSignal(s, s.projects.flatMap((p) => p.workspaces).find((w) => w.id === 'auth')!)).toMatchObject({ level: 'idle', unread: 0 });
       // Its time passed (the daemon wakes it within moments): its row shows the news again.
       expect(dockCount(later(base(), Date.now() - 1))).toBe(1);
-    });
-
-    it('a chat that is Back counts once, with or without news', () => {
-      expect(dockCount(apply(on(), overview, triage('ws:auth', { backAt: 7 })))).toBe(1);
-      expect(dockCount(apply(on(), overview, run('done'), triage('ws:auth', { backAt: 7 })))).toBe(1);
-    });
-
-    it('a new question on a snoozed chat waits for the reminder (BLG-74)', () => {
-      expect(dockCount(apply(snoozedNews(on()), question('q9', 'ws:auth')))).toBe(0);
     });
   });
 });

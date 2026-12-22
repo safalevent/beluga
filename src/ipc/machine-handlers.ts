@@ -24,6 +24,7 @@ import { factoryAsksOf } from '../machines/factory-asks.js';
 import { type MemberEnv, envHere, envHereFor, needEnvSend, receiveEnv, receiveEnvFor } from '../machines/env-send.js';
 import { checkDrop, downloadThere, readPieceHere, receivePiece, sendPiece } from '../machines/uploads.js';
 import { placeFolder, walkFolder } from '../machines/upload-folders.js';
+import { showCopy } from '../machines/copy-progress.js';
 import { editorHere } from '../machines/open.js';
 import { PREVIEW_PX, previewHere } from '../machines/previews.js';
 import { execHere } from '../machines/exec.js';
@@ -214,7 +215,9 @@ export const MACHINE_HANDLERS = {
   'machines.download.copy': (s, id, file, opts) => {
     const machines = needMachines(s);
     const name = machines.book.get(id)?.name ?? 'That computer';
-    return machines.copies.fetch(id, name, file, (method, args) => machines.door.call(id, method, args), opts?.maxBytes ? { maxBytes: opts.maxBytes } : {});
+    const shown = opts?.show ? showCopy(s.store, machines.copies, id, name, file) : undefined;
+    const got = machines.copies.fetch(id, name, file, (method, args) => machines.door.call(id, method, args), { ...(opts?.maxBytes ? { maxBytes: opts.maxBytes } : {}), ...(shown ? { onProgress: shown.progress } : {}) });
+    return shown ? shown.until(got) : got;
   },
   'machines.editor': () => editorHere(process.env, (app) => existsSync(app === 'cursor' ? '/Applications/Cursor.app' : '/Applications/Visual Studio Code.app')),
   'machines.env.here': (s, wsId) => {

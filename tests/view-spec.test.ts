@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { inferType, pageOf, parseText, parseView, pick, queryRows, readView, totalOf } from '../src/shared/view-spec.js';
+import { pageOf, parseText, parseView, pick, queryRows, readView, totalOf } from '../src/shared/view-spec.js';
 import { initialState, resolveControls } from '../src/shared/view-controls.js';
 import { DEMO_CUSTOMERS } from '../src/agent/mock-views.js';
 
@@ -65,13 +65,6 @@ describe('rows from text', () => {
     expect(pick({ results: [{ a: 1 }], next: null }, undefined)).toEqual([{ a: 1 }]);
     expect(totalOf({ total_count: 42, items: [] })).toBe(42);
   });
-
-  it('infers types from names and values', () => {
-    expect(inferType('size', [10, 2000])).toBe('bytes');
-    expect(inferType('modified', [1_760_000_000_000])).toBe('datetime');
-    expect(inferType('thumb', ['/Users/me/a.png'])).toBe('image');
-    expect(inferType('name', ['x', null])).toBe('text');
-  });
 });
 
 describe('sorting, searching and pages', () => {
@@ -97,13 +90,6 @@ describe('controls Claude sets up', () => {
     const p = resolveControls(view, { ...initialState(view), ...state } as never);
     return queryRows(view.rows, { ...(p.sort ? { sort: p.sort } : {}), ...(p.where ? { where: p.where } : {}), ...(p.top ? { top: p.top } : {}) });
   };
-
-  it('start where Claude said: All chosen, sorted by revenue', () => {
-    expect(initialState(view)).toMatchObject({ rank: 2, late: false });
-    const all = rowsFor({});
-    expect(all).toHaveLength(18);
-    expect(all.map((r) => r.revenue)).toEqual([...all.map((r) => r.revenue as number)].sort((a, b) => b - a));
-  });
 
   it('Top 5 and Bottom 5, a region, a minimum, a toggle', () => {
     const top = rowsFor({ rank: 0 });

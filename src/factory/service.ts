@@ -26,7 +26,7 @@ import type { FactoryPort } from './port.js';
 import type { RelayRoute } from '../companion/relay.js';
 import { FactoryTaskLinks } from './task-link.js';
 import { FollowBook, NewsBook, recipients } from './follow.js';
-import { maySee } from '../shared/factory.js';
+import { maySee, mayWork } from '../shared/factory.js';
 import type { TaskHere } from './task-here.js';
 import { PickUpBook, runTimes } from './pick-up.js';
 import { liveFrom } from '../core/plans/progress.js';
@@ -186,6 +186,10 @@ export class FactoryHere {
     admins: () => this.members.admins().map((m) => m.peerId),
     workOwner: (id) => workOwner(this.opts.state(), this.access, id),
     worksIn: (peer, id) => Boolean(this.members.get(peer)) && !this.door.gone(peer) && worksIn(this.opts.state(), this.access, peer, id),
+    mayPostIn: (peer, id) => {
+      const w = this.opts.state().projects.flatMap((p) => p.workspaces).find((x) => x.id === id);
+      return w !== undefined && Boolean(this.members.get(peer)) && !this.door.gone(peer) && mayWork(this.access.owned(w), peer);
+    },
     arrived: (workspaceId, access) => this.setAccess({ kind: 'worktree', id: workspaceId }, access),
   };
 

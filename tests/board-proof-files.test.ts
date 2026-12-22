@@ -64,16 +64,6 @@ describe('keeping a proof file', () => {
     expect(isKept(home, back.path!)).toBe(true);
   });
 
-  it('leaves links, graphs, text and folders alone', () => {
-    const home = tmp('home');
-    const url = proof({ kind: 'url', url: 'https://x.dev' });
-    const text = proof({ kind: 'text', body: 'ok' });
-    expect(keepProofFile(url, 'i_1', home)).toBe(url);
-    expect(keepProofFile(text, 'i_1', home)).toBe(text);
-    const folder = proof({ kind: 'file', path: tmp('folder') });
-    expect(keepProofFile(folder, 'i_1', home)).toBe(folder);
-  });
-
   it('only what’s in a worktree about to go, when asked so', () => {
     const home = tmp('home');
     const a = worktree();

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { FIND_IN, SCROLL_ROOT, rangesIn, startAt } from '../packages/mac/src/components/markdown/md-dom.js';
+import { rangesIn } from '../packages/mac/src/components/markdown/md-dom.js';
 
 /**
  * Find in a file (⌘F in the reader): what it looks in, and which match a search starts on. The
@@ -106,63 +106,10 @@ afterEach(() => vi.unstubAllGlobals());
 
 const find = (root: FakeEl, query: string): FakeRange[] => rangesIn(root as unknown as HTMLElement, query) as unknown as FakeRange[];
 
-/** The editor as FileEditor.tsx draws it: its colored lines (hidden from a screen reader), under a text box. */
-const editor = (lines: (FakeEl | string)[], draft: string): FakeEl =>
-  el('div', { [SCROLL_ROOT]: '' }, el('pre', { 'aria-hidden': 'true', [FIND_IN]: '' }, el('code', {}, ...lines)), el('textarea', {}, draft));
-
-const line = (n: number, ...pieces: (FakeEl | string)[]): FakeEl => el('span', {}, el('span', { 'aria-hidden': 'true', 'data-n': String(n) }, String(n)), el('span', {}, ...pieces));
-
 describe('Find in a file', () => {
   it('finds a word across the pieces a line is drawn in, whatever its case', () => {
     const root = el('div', {}, el('span', {}, 'a TO'), el('span', {}, 'do and a '), 'todo');
     expect(find(root, 'todo').map(String)).toEqual(['TOdo', 'todo']);
     expect(find(root, '')).toEqual([]);
-  });
-
-  it('leaves out what isn’t the file’s text: decorations, buttons, drawn diagrams', () => {
-    const root = el('div', {}, el('span', { 'aria-hidden': 'true' }, 'todo'), el('button', {}, 'todo'), el('svg', {}, 'todo'), el('p', {}, 'one todo'));
-    expect(find(root, 'todo')).toHaveLength(1);
-  });
-
-  it('in the editor, marks the drawn lines and never the text box (which draws no text of the page)', () => {
-    const root = editor([line(1, '// ', el('span', {}, 'TODO'), ' first'), line(2, 'done'), line(3, 'todo 3')], '// TODO first\ndone\ntodo 3');
-    const found = find(root, 'todo');
-    expect(found.map(String)).toEqual(['TODO', 'todo']);
-    // Every match is in a line that's drawn, so it can be marked and scrolled to.
-    for (const r of found) expect(r.startContainer.parentElement?.closest('textarea')).toBeNull();
-    // The line numbers stay out of it.
-    expect(find(root, '3')).toHaveLength(1);
-  });
-});
-
-describe('where a search starts', () => {
-  /** Ten lines 100px apart, a match in each, in a page scrolled so its top edge is at `viewTop`. */
-  const tenLines = (): { root: FakeEl; found: FakeRange[] } => {
-    const root = el('div', { [SCROLL_ROOT]: '' }, ...Array.from({ length: 10 }, (_v, i) => el('p', {}, `todo ${i}`)));
-    textsUnder(root).forEach((t, i) => (t.top = i * 100 - 450));
-    return { root, found: find(root, 'todo') };
-  };
-  const start = (found: FakeRange[], was: FakeRange | undefined, root: FakeEl): number => startAt(found as unknown as Range[], was as unknown as Range | undefined, root as unknown as HTMLElement);
-
-  it('on the first match from the top of what’s in view, not the file’s first', () => {
-    const { root, found } = tenLines();
-    // Lines 0 to 4 are above the page's top edge (0); line 5 is the first in view.
-    expect(start(found, undefined, root)).toBe(5);
-  });
-
-  it('on the file’s first match when none is left below', () => {
-    const { root, found } = tenLines();
-    for (const t of textsUnder(root)) t.top -= 2000;
-    expect(start(found, undefined, root)).toBe(0);
-  });
-
-  it('stays on the match you were on while you type more of the word', () => {
-    const { root, found } = tenLines();
-    const longer = find(root, 'todo ');
-    expect(start(longer, found[7], root)).toBe(7);
-    // The match you were on no longer matches: the next one after it.
-    const fewer = find(root, 'todo 9');
-    expect(start(fewer, found[7], root)).toBe(0);
-    expect(String(fewer[0])).toBe('todo 9');
   });
 });

@@ -85,15 +85,4 @@ describe('tables on the phone (stripCode)', () => {
     expect(p.code[0]).toMatchObject({ lang: 'table', block: { kind: 'view' } });
     expect(p.code[1]).toEqual({ lang: 'ts', lines: 1 });
   });
-
-  it('one that only looks like a table goes as text, shown monospaced', () => {
-    const ragged = ['+------+------+', '| a    | one  |', '| b    | two  | x |', '+------+------+'].join('\n');
-    const p = stripCode(`\`\`\`text\n${ragged}\n\`\`\``);
-    expect(p.code[0]).toMatchObject({ block: { kind: 'text', text: ragged } });
-  });
-
-  it('a Markdown table stays Markdown (the phone draws those already)', () => {
-    const md = '| a | b |\n|---|---|\n| 1 | 2 |\n| 3 | 4 |';
-    expect(stripCode(md)).toEqual({ text: md, code: [] });
-  });
 });

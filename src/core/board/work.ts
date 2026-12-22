@@ -1229,10 +1229,22 @@ export class BoardWork {
     }
   }
 
+  /**
+   * The worktree a conversation works in for this task: itself, or for a chat that works in worktrees
+   * of its own, the one in the task's repo, else its first (its agent's working folder).
+   */
+  private worktreeHere(channel: string, issue: Issue): Workspace | undefined {
+    const all = this.workspaces();
+    const at = channel.startsWith(WS) ? all.find((w) => w.id === channel.slice(WS.length)) : undefined;
+    if (at?.kind !== 'chat') return at?.kind === 'worktree' ? at : undefined;
+    const own = (at.worktrees ?? []).flatMap((id) => all.find((w) => w.id === id && w.kind === 'worktree' && !w.archived && !w.pending) ?? []);
+    return own.find((w) => w.projectId === issue.projectId) ?? own[0];
+  }
+
   /** This conversation's worktree carries a task Claude moved along here (when the task has no worktree of its own still there). */
   private carryHere(channel: string, issueId: string): void {
-    const ws = channel.startsWith(WS) ? this.workspaces().find((w) => w.id === channel.slice(WS.length)) : undefined;
-    if (ws?.kind !== 'worktree') return;
+    const ws = this.worktreeHere(channel, this.board.need(issueId));
+    if (!ws) return;
     this.board.carry(issueId, ws, (id) => this.workspaces().some((w) => w.id === id && !w.archived));
   }
 
@@ -1430,7 +1442,7 @@ export class BoardWork {
         const issue = pick(key);
         const away = o?.place && o.place.trim().toLowerCase() !== 'here' ? needPlace(this.needPlaces(), o.place) : 'here';
         if (away !== 'here') return this.startOnFor(issue, away, o?.model, by());
-        const wsId = await this.start(issue.id, { claude: true, by: by(), ...(o?.model ? { agent: this.withModel(issue, o.model) } : {}) });
+        const wsId = await this.start(issue.id, { claude: true, quiet: true, by: by(), ...(o?.model ? { agent: this.withModel(issue, o.model) } : {}) });
         const started = this.workspaces().find((w) => w.id === wsId);
         const repos = reposOf(state(), boardOf(issue));
         const inRepo = repos.length > 1 || issue.projectId !== wsProject() ? ` in ${named(issue.projectId)}` : '';

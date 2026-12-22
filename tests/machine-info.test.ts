@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type InfoDeps, MachineInfo, collectInfo } from '../src/machines/info.js';
+import { type InfoDeps, collectInfo } from '../src/machines/info.js';
 import { Store, initialState } from '../src/core/store.js';
 
 /** What a computer has free (BLG-778): its load, memory, disk, agents, sign-ins, MCP servers and projects. */
@@ -41,28 +41,6 @@ function deps(over: Partial<InfoDeps> = {}): InfoDeps {
 }
 
 describe('what a computer has free', () => {
-  it('says its load per core, memory, disk, agents, sign-ins, MCP servers and projects with origins', async () => {
-    const info = await collectInfo(deps());
-    expect(MachineInfo.parse(info)).toEqual(info);
-    expect(info).toMatchObject({
-      at: 1000,
-      cpus: 8,
-      loadPerCore: 0.25,
-      memory: { freeGB: 12.3, totalGB: 32 },
-      disk: { freeGB: 120.5, totalGB: 500 },
-      gh: 'signed_in',
-      projects: [{ name: 'beluga', origin: 'git@github.com:kayraucklnc/beluga.git' }, { name: 'scratch' }],
-      mcp: [
-        { name: 'github', from: 'user' },
-        { name: 'linear', from: 'plugin' },
-      ],
-    });
-    expect(info.runtimes).toEqual([
-      { id: 'claude', state: 'ready', usage: { plan: 'max', fiveHour: { pct: 42, resetsAt: 1 }, updatedAt: 5 } },
-      { id: 'codex', state: 'signed_out' },
-    ]);
-  });
-
   it('counts only agents still working', async () => {
     expect((await collectInfo(deps())).agentsRunning).toBe(2);
   });

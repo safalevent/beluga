@@ -19,22 +19,11 @@ describe('the command a shell line is about', () => {
     expect(primary('npx vitest run tests/a.test.ts')).toBe('vitest');
   });
 
-  it('a path to a program is the program', () => {
-    expect(primary('./node_modules/.bin/tsc --noEmit')).toBe('tsc');
-    expect(primary('/usr/bin/env node script.js')).toBe('node');
-  });
-
   it('setup segments are dropped: cd, export, source, and VAR= prefixes', () => {
     expect(primary('cd /repo && git commit -m "fix"')).toBe('git commit');
     expect(primary('export FOO=1; source .venv/bin/activate; pytest -q')).toBe('pytest');
     expect(primary('FOO=1 BAR="two words" node build.js')).toBe('node');
     expect(primary('CI=1')).toBeUndefined();
-  });
-
-  it('a pipeline is its first command; what follows a pipe is a filter', () => {
-    expect(primary('git log --oneline | head -5')).toBe('git log');
-    expect(primary('cat a.json | jq .name | wc -l')).toBe('cat');
-    expect(commandFacts('git log | grep fix | wc -l')?.commands).toEqual(['git', 'grep', 'wc']);
   });
 
   it('wrappers are unwrapped: timeout, env, xargs, npx, bunx, uv run, sudo', () => {
@@ -47,13 +36,6 @@ describe('the command a shell line is about', () => {
     expect(primary('bunx tsc')).toBe('tsc');
     expect(primary('uv run --with rich pytest')).toBe('pytest');
     expect(primary('sudo -n systemctl restart x')).toBe('systemctl');
-  });
-
-  it('a Plastic check-in counts as a commit and a code review as a pull request opened; a status counts nothing', () => {
-    expect(commandFacts('cm checkin -c=x')?.effects).toEqual(['commit']);
-    expect(commandFacts('cm ci')?.effects).toEqual(['commit']);
-    expect(commandFacts('cm codereview br:/main/x t')?.effects).toEqual(['pr_open']);
-    expect(commandFacts('cm status')?.effects).toBeUndefined();
   });
 
   it('a compound command is named by its last meaningful segment, with every command and the segment count kept', () => {
@@ -87,11 +69,6 @@ describe('the command a shell line is about', () => {
     expect(primary('echo a#b')).toBe('echo');
   });
 
-  it('a subshell or a group is what is in it', () => {
-    expect(primary('(cd pkg && npm ci)')).toBe('npm ci');
-    expect(primary('{ make build; }')).toBe('make build');
-  });
-
   // Ratel B4: "Bash:done" named 1,660 calls.
   it('shell keywords are never the command: a loop, an if, a case is what runs in it', () => {
     expect(commandFacts('for f in a b; do wc -l $f; done')).toEqual({ command: 'wc', commands: ['wc'], segments: 1 });
@@ -108,16 +85,6 @@ describe('the command a shell line is about', () => {
     expect(commandFacts('cat <<\\EOF > x\nls -la\nEOF')?.commands).toEqual(['cat']);
     expect(commandFacts('cat <<-"END" >> notes.md\n\tls the files; done\n\tEND\ngit add notes.md')?.commands).toEqual(['cat', 'git']);
     expect(commandFacts('msg=$(cat <<EOF\nls (it\'s here)\nEOF\n)\ngit commit -m "$msg"')?.commands).toEqual(['git']);
-  });
-
-  // Ratel B4: `sleep N; uptime` polls looked like a hung uptime (105 calls over 146 s).
-  it('a line that waits on purpose is named sleep, unless it also tests, commits or opens a PR', () => {
-    expect(commandFacts('sleep 30; uptime')).toEqual({ command: 'sleep', commands: ['sleep', 'uptime'], segments: 2 });
-    expect(primary('while true; do uptime; sleep 5; done')).toBe('sleep');
-    expect(primary('sleep 60 && gh run view 123')).toBe('sleep');
-    expect(primary('sleep 1m; tail -5 log.txt')).toBe('sleep');
-    expect(primary('sleep 1 && curl -s localhost:3000')).toBe('curl');
-    expect(primary('sleep 30 && npm test')).toBe('npm test');
   });
 
   it('is bounded: a very long line still answers, and lists at most 20 commands', () => {

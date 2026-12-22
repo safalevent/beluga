@@ -7,6 +7,7 @@ import { machinesOf } from '../machines/registry.js';
 import { elsewhere, type Place } from '../shared/places.js';
 import { AGENTS, type FactoryView, type Runner, type RunsWith, notRunningWhy } from '../shared/factory.js';
 import type { Session } from './session.js';
+import { memberComputersOf } from './user-computer.js';
 
 /**
  * The run-settings tools' side in the daemon (BLG-1571): the same changes the composer's pickers
@@ -92,7 +93,11 @@ export function runSettingsBridge(session: Session, channel?: string): RunSettin
       return {
         models: state.models.map((m) => ({ value: m.value, label: m.label })),
         ...(f ? { runsWith: runsWithOptions(f.runners).map((o) => ({ key: o.key, label: o.label, ...(o.cannot ? { cannot: o.cannot } : {}) })) } : {}),
-        places: machines ? placeOptions(machines.places(), machines.list(), state.factories ?? []) : [],
+        places: [
+          // On a factory: the asking member's own computers. They take the chat (continue_on), not a command's copy.
+          ...memberComputersOf(session, at()).map((name) => ({ name, kind: 'computer' as const, state: 'online' as const, only: 'continue_on' as const })),
+          ...(machines ? placeOptions(machines.places(), machines.list(), state.factories ?? []) : []),
+        ],
       };
     },
     setModel: (model) => {

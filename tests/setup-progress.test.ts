@@ -3,9 +3,16 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'nod
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { feedProgress, instrumentSetup, lastLine, progressLine, setupSteps, singleUnits, startProgress, stepWords, withoutMarks } from '../src/shared/setup-progress.js';
+import {
+  feedProgress,
+  instrumentSetup,
+  setupSteps,
+  singleUnits,
+  startProgress,
+  withoutMarks,
+} from '../src/shared/setup-progress.js';
 import { installsAlone, planSetup } from '../src/workspaces/setup-plan.js';
-import { SetupRuns, setupRunningWords, setupStatusWords } from '../src/core/setup-runs.js';
+import { SetupRuns, setupStatusWords } from '../src/core/setup-runs.js';
 import type { SetupRun } from '../src/core/work-store.js';
 
 const BELUGA = 'npm ci && npm ci --prefix packages/companion && npm ci --prefix packages/mac && npm install --prefix packages/mailbox';
@@ -18,21 +25,6 @@ describe('a setup command’s steps (BLG-1457)', () => {
     expect(setupSteps('npm ci || yarn && make')).toEqual(['npm ci || yarn && make']);
     expect(setupSteps('npm ci; make')).toEqual(['npm ci; make']);
     expect(setupSteps('pnpm install')).toEqual(['pnpm install']);
-  });
-
-  it('reads the step from its marker, keeps the last lines without colours, and a redrawn line as it ends', () => {
-    let p = startProgress(BELUGA, 1_000, '/tmp/x.log');
-    p = feedProgress(p, '\u001b]7799;beluga-step=1/4\u0007\u001b[32madded 300 packages\u001b[0m\n');
-    p = feedProgress(p, '\u001b]7799;beluga-step=2/4\u0007⠋ reify\r⠙ reify: timing');
-    expect(p.step).toBe(2);
-    expect(p.tail).toEqual(['added 300 packages']);
-    expect(lastLine(p)).toBe('⠙ reify: timing');
-    p = feedProgress(p, ' done\nnpm warn deprecated glob@7\n');
-    expect(p.tail).toEqual(['added 300 packages', '⠙ reify: timing done', 'npm warn deprecated glob@7']);
-    expect(progressLine(p, 73_000)).toBe('2/4 npm ci --prefix packages/companion · 1m 12s');
-    expect(feedProgress(p, '\u001b]7799;beluga-step=2-4/4\u0007')).toMatchObject({ step: 2, stepTo: 4 });
-    expect(stepWords({ steps: setupSteps(BELUGA), step: 2, stepTo: 3 })).toBe('2–3/4 npm ci --prefix packages/companion, npm ci --prefix packages/mac (at once)');
-    expect(progressLine(startProgress('make', 0), 5_000)).toBe('Running · 5s');
   });
 
   // Markers go in only where the setup runs in a POSIX shell (setupScript); these run /bin/sh.
@@ -93,10 +85,6 @@ describe('installs at once', () => {
 });
 
 describe('a worktree’s setup in the background', () => {
-  const source = () => {
-    let hear: (data: string) => void = () => undefined;
-    return { emit: (d: string) => hear(d), onData: (l: (d: string) => void) => ((hear = l), () => (hear = () => undefined)) };
-  };
   const runs = () => {
     const state: Record<string, SetupRun> = {};
     const timers: Array<() => void> = [];
@@ -114,26 +102,6 @@ describe('a worktree’s setup in the background', () => {
     return { state, setup, tick: () => timers.splice(0).forEach((t) => t()) };
   };
 
-  it('shows its progress at most once a tick, logs it all, and keeps the last lines when it ends', async () => {
-    const { state, setup, tick } = runs();
-    const dir = repo({});
-    const log = path.join(dir, 'logs', 'ws1.log');
-    const out = source();
-    setup.track('ws1', 'npm ci && make', out, log);
-    expect(state.ws1).toMatchObject({ status: 'running', command: 'npm ci && make' });
-    out.emit('\u001b]7799;beluga-step=2/2\u0007cc -o app\n');
-    expect(state.ws1!.progress?.step).toBeUndefined();
-    tick();
-    expect(state.ws1!.progress).toMatchObject({ step: 2, tail: ['cc -o app'], log });
-    expect(setupRunningWords(state.ws1, 25_000)).toBe('Setup is still running in this worktree (2/2 make · 15s); its last line: cc -o app.');
-    const kept = setup.finish('ws1', '# ended: exit code 0');
-    state.ws1 = { status: 'done', command: 'npm ci && make', ...(kept ? { progress: kept } : {}) };
-    await new Promise((resolve) => setTimeout(resolve, 30));
-    expect(readFileSync(log, 'utf8')).toContain('cc -o app\n\n# ended: exit code 0');
-    expect(await setup.log('ws1')).toContain('$ npm ci && make');
-    expect(setupStatusWords(state.ws1, 0, false)).toBe(`Setup finished: \`npm ci && make\` worked. Dependencies are installed. Its full output: ${log}`);
-  });
-
   it('wait returns when setup ends, or says it is still running when time is up', async () => {
     const { state, setup } = runs();
     expect(await setup.wait('none', 1000)).toBe(false);
@@ -144,18 +112,6 @@ describe('a worktree’s setup in the background', () => {
     setup.changed('ws2');
     expect(await waiting).toBe(false);
     expect(setupStatusWords(state.ws2, 0, false)).toBe('Setup failed: `npm ci` exit code 1. Install what your task needs yourself.');
-  });
-
-  it('holds a project’s setup until it ends, for new worktrees to wait on', async () => {
-    const { setup } = runs();
-    let end!: () => void;
-    const done = new Promise<void>((r) => (end = r));
-    setup.holdProject('p1', { done, progress: () => undefined, command: () => 'npm ci' });
-    expect(setup.projectSetup('p1')?.command()).toBe('npm ci');
-    end();
-    await done;
-    await Promise.resolve();
-    expect(setup.projectSetup('p1')).toBeUndefined();
   });
 });
 

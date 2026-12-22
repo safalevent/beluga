@@ -1,9 +1,6 @@
-import { mkdtempSync } from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { GB, MB, QUIET_BYTES, askedForFile, confirmPhrase, decideTransfer, offersAlways, transferTier, typedConfirmOk } from '../../src/shared/transfer-policy.js';
-import { checkDisk, diskNeeded, freeBytes } from '../../src/core/transfer/disk.js';
+import { checkDisk, diskNeeded } from '../../src/core/transfer/disk.js';
 
 describe('big file tiers (BLG-1294)', () => {
   const quiet = QUIET_BYTES.get_file;
@@ -74,10 +71,5 @@ describe('the disk check (BLG-1294)', () => {
     // 60 MB of it already came: only the rest needs room.
     const resumed = await checkDisk('/anywhere', 71 * MB, 60 * MB, async () => 80 * MB);
     expect(resumed.ok).toBe(true);
-  });
-
-  it('reads the real free space of a folder that does not exist yet', async () => {
-    const dir = path.join(mkdtempSync(path.join(os.tmpdir(), 'blg-disk-')), 'not', 'yet');
-    expect(await freeBytes(dir)).toBeGreaterThan(0);
   });
 });

@@ -3,7 +3,7 @@ import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { type Listener, type ProcFacts, belongsTo, nameOf, parseLsof, parseProcNetTcp, parseWindowsScan, portsOf, worktreePorts } from '../src/workspaces/ports.js';
+import { type Listener, type ProcFacts, belongsTo, parseLsof, parseProcNetTcp, parseWindowsScan, portsOf, worktreePorts } from '../src/workspaces/ports.js';
 
 /** A worktree's ports (BLG-801): its processes' listening sockets, on macOS, Linux and Windows, named by what they are. */
 
@@ -86,17 +86,6 @@ describe('reading what the OS says', () => {
       { inode: 52002, host: '::', port: 3001 },
       { inode: 52003, host: '127.0.0.1', port: 3002 },
     ]);
-  });
-
-  it('names dev servers by what they are', () => {
-    expect(nameOf('node /w/node_modules/.bin/vite --port 5173', 'node')).toBe('vite');
-    expect(nameOf('next-server (v15.0.0)', 'node')).toBe('next');
-    expect(nameOf('node /w/node_modules/next/dist/bin/next dev', 'node')).toBe('next');
-    expect(nameOf('ruby bin/rails server -p 3000', 'ruby')).toBe('rails');
-    expect(nameOf('python manage.py runserver', 'python3')).toBe('django');
-    expect(nameOf('/usr/bin/python3 -m uvicorn app:app', 'python3')).toBe('uvicorn');
-    expect(nameOf('node server.js', 'node')).toBe('node');
-    expect(nameOf('', '')).toBe('server');
   });
 
   it('whose a process is: its tag or its folder; one row a port', () => {

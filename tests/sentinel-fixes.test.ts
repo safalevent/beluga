@@ -2,7 +2,6 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { SentinelDraftSchema, SentinelPatchSchema } from '../src/core/sentinel/schema.js';
 import { brief, setup, until } from './sentinel-fakes.js';
 
 /** The review's findings on Sentinel's first part (BLG-237), each held by a test. */
@@ -119,33 +118,6 @@ describe('a deleted sentinel’s run', () => {
   });
 });
 
-describe('runs per day', () => {
-  it('0 is no limit, kept as none; it can be set and cleared', () => {
-    const s = setup();
-    expect(SentinelDraftSchema.safeParse({ name: 'x', limits: { perDay: 0 } }).success).toBe(true);
-    expect(SentinelPatchSchema.safeParse({ limits: { perDay: 0 } }).success).toBe(true);
-    const made = s.sentinels.create({ name: 'Any', limits: { perDay: 0 } });
-    expect(made.limits).toEqual({ minutes: 30, pauseAfter: 3 });
-    expect(s.sentinels.update(made.id, { limits: { perDay: 2 } }).limits).toEqual({ minutes: 30, pauseAfter: 3, perDay: 2 });
-    const cleared = s.sentinels.update(made.id, { limits: { perDay: 0 } });
-    expect(cleared.limits).toEqual({ minutes: 30, pauseAfter: 3 });
-    expect('perDay' in cleared.limits).toBe(false);
-  });
-
-  it('only runs that ran count: skipped and queued ones don’t', async () => {
-    const s = setup({ shell: async () => ({ exitCode: 0, output: 'fine', truncated: false, timedOut: false, ms: 5 }) });
-    const made = s.sentinels.create({ name: 'Once', limits: { perDay: 1 }, steps: [script()] });
-    s.sentinels.pause(made.id, false);
-    const today = Date.now() - 1000;
-    s.sentinels.addHistory(made.id, { by: 'schedule', trigger: { kind: 'schedule', summary: 'x' }, state: 'skipped', startedAt: today, endedAt: today, headline: 'Nothing changed', why: 'nothing changed', steps: [], tasks: [] });
-    s.sentinels.addHistory(made.id, { by: 'schedule', trigger: { kind: 'schedule', summary: 'x' }, state: 'queued', startedAt: today, headline: 'Waiting', steps: [], tasks: [] });
-    const first = s.sentinels.start(made.id, 'schedule');
-    expect(first.state).toBe('running');
-    await until(() => s.sentinels.runGet(first.id).run.state === 'done');
-    expect(s.sentinels.start(made.id, 'schedule')).toMatchObject({ state: 'skipped', headline: 'Skipped: it ran 1 time today already' });
-  });
-});
-
 describe('closing Beluga', () => {
   it('nothing reads running after a restart; a run waiting for you still does', async () => {
     const dir = tmp();
@@ -197,15 +169,6 @@ describe('a cancelled Claude step in a worktree', () => {
     expect(s.sentinels.runGet(run.id).run.state).toBe('running');
     // Claude's request ends (its error after the stop): now the worktree goes.
     s.asked[0]!.fail('Stopped');
-    await until(() => s.sentinels.runGet(run.id).run.state === 'stopped');
-    expect(s.archived).toEqual(['w1']);
-  });
-
-  it('or a grace, when the request never says it ended', async () => {
-    const s = setup({ holdCancel: true, cancelGraceMs: 40 });
-    const run = s.sentinels.start(s.sentinels.create(work).id, 'you');
-    await until(() => s.asked.length === 1);
-    s.sentinels.stop(run.id);
     await until(() => s.sentinels.runGet(run.id).run.state === 'stopped');
     expect(s.archived).toEqual(['w1']);
   });

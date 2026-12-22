@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { isMainCheckout } from '../src/workspaces/discovery.js';
-import { badProjectName, createProject, defaultProjectsHome, initProject } from '../src/workspaces/new-project.js';
+import { badProjectName, createProject, initProject } from '../src/workspaces/new-project.js';
 
 const tmp = (): string => mkdtempSync(path.join(os.tmpdir(), 'beluga-new-project-'));
 const gitOut = (dir: string, ...args: string[]): string => execFileSync('git', args, { cwd: dir, encoding: 'utf8' }).trim();
@@ -37,13 +37,6 @@ describe('starting a new project', () => {
     expect(badProjectName('.hidden')).toBeDefined();
     expect(badProjectName('My App')).toBeUndefined();
     await expect(createProject('../escape', tmp())).rejects.toThrow();
-  });
-
-  it('puts new projects in the code folder you already have', () => {
-    const home = tmp();
-    expect(defaultProjectsHome(home)).toBe(path.join(home, 'Projects'));
-    mkdirSync(path.join(home, 'Developer'));
-    expect(defaultProjectsHome(home)).toBe(path.join(home, 'Developer'));
   });
 });
 

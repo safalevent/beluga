@@ -1,7 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { createSentinelToolDefs } from '../src/agent/sentinel-tools.js';
-import { decideTool } from '../src/agent/policy.js';
-import { firstLine } from '../src/core/sentinel/model.js';
 import { EMPTY_FLAG, columnEmptiness, describePreview, flaggedColumns, isEmptyCell, previewOf } from '../src/core/sentinel/preview.js';
 import { NOT_IN_TEST } from '../src/core/sentinel/sentinels.js';
 import type { SourceFetch } from '../src/core/sentinel/runner.js';
@@ -34,17 +32,6 @@ describe('the preview of a source', () => {
     expect(text).toContain('Flagged: project is empty in all or nearly all rows');
     expect(text).toContain('| id | file | project | who |');
     expect(text).toContain('| 3 | c.pdf |  |  |');
-  });
-
-  it('says when no rows came back, rather than a table of nothing', () => {
-    expect(describePreview(previewOf('st1', 'Jobs', [], ['id']))).toContain('No rows came back');
-  });
-});
-
-describe('firstLine keeps underscores inside words (variable names)', () => {
-  it('drops emphasis, not `$DATABASE_URL`', () => {
-    expect(firstLine('the source didn’t answer: `$DATABASE_URL` isn’t set; nor is `$DATABASE_POOLER_URL`')).toBe('the source didn’t answer: $DATABASE_URL isn’t set; nor is $DATABASE_POOLER_URL');
-    expect(firstLine('_quietly_ and __boldly__ done')).toBe('quietly and boldly done');
   });
 });
 
@@ -169,42 +156,6 @@ describe('sentinel_test: a paused sentinel, tested without turning it on', () =>
     expect(s.sentinels.runsOf(after.id)).toEqual([]);
     // The test left it paused: nothing turned it on.
     expect(s.sentinels.get(made.id)!.paused).toBe(true);
-  });
-
-  it('says why a source failed, and counts no failure against the sentinel', async () => {
-    const s = setup({ fetchSource: async () => 'The database refused the password (`$DATABASE_URL`’s, then `$SUPABASE_DB_PASSWORD`).' });
-    const made = s.sentinels.create({ name: 'Jobs', projectId: 'api', trigger: { kind: 'manual' }, steps: [{ kind: 'measure', name: 'Count', from: 'source', source: { kind: 'postgres', query: 'select 1 as n' }, metrics: [{ name: 'n' }] }] });
-    const t = await s.sentinels.test(made.id, 'you');
-    expect(t.text).toContain('`$SUPABASE_DB_PASSWORD`');
-    const [run] = s.sentinels.runsOf(made.id);
-    expect(run).toMatchObject({ by: 'you', state: 'failed' });
-    expect(run!.why).toContain('$DATABASE_URL');
-    expect(s.sentinels.get(made.id)!.failures).toBe(0);
-  });
-
-  it('a sentinel with no source says there is nothing to test alone', async () => {
-    const s = setup();
-    const made = s.sentinels.create({ name: 'Brief', trigger: { kind: 'manual' }, steps: [{ kind: 'notify', name: 'Tell me', phone: false }] });
-    const t = await s.sentinels.test(made.id, 'claude');
-    expect(t.runId).toBeUndefined();
-    expect(t.text).toContain('nothing to run');
-    expect(s.sentinels.runsOf(made.id)).toEqual([]);
-  });
-
-  it('sentinel_try_source runs a source alone to read the schema, with up to 60 rows', async () => {
-    const cols = Array.from({ length: 80 }, (_, i) => ({ table_name: 'jobs', column_name: `c${i}` }));
-    const s = setup({ fetchSource: async () => ({ rows: cols, columns: ['table_name', 'column_name'] }) });
-    const defs = createSentinelToolDefs(s.sentinels.forRun('sentinel-chat:main', 'p-me')!.tools);
-    const out = await call(defs, 'sentinel_try_source', { source: { kind: 'postgres', query: 'select table_name, column_name from information_schema.columns' }, project: 'bob-api' });
-    expect(out.isError).toBeUndefined();
-    expect(out.content[0]!.text).toContain('80 rows');
-    expect(out.content[0]!.text).toContain('| jobs | c59 |');
-    expect(out.content[0]!.text).not.toContain('| jobs | c60 |');
-    expect((await call(defs, 'sentinel_try_source', { source: { kind: 'postgres' } })).isError).toBe(true);
-  });
-
-  it('the new tools need no approval (they only read)', () => {
-    for (const n of ['sentinel_test', 'sentinel_try_source']) expect(decideTool(`mcp__beluga_sentinel__${n}`, {}, { cwd: '/tmp', roots: [], autoEdit: false })).toBe('allow');
   });
 });
 

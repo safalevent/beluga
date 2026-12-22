@@ -8,8 +8,8 @@ import type { PlanBranches } from './move.js';
 
 /**
  * A moving plan's branches between two clones of its project (BLG-806): pushed to their origin
- * when the project has one (the other computer fetches them), else carried in a git bundle over
- * the link. Fetching never overwrites a branch there that went another way (no force).
+ * when the project has one (the other computer fetches them), else (or when this computer has no
+ * sign-in to push there) carried in a git bundle over the link. Fetching never overwrites a branch there that went another way (no force).
  */
 
 /** A bundle bigger than this doesn't go over the link: the project needs an origin to move it. */
@@ -34,16 +34,42 @@ export async function sendBranches(root: string, branches: readonly string[], cm
   if (await hasRemote(root)) {
     try {
       await git(root, ['push', 'origin', ...here.map((b) => `refs/heads/${b}:refs/heads/${b}`)], PUSH_MS);
+      return { branches: here, via: 'origin' };
     } catch (err) {
+      // No sign-in here for origin (a factory whose member has none): the link carries them.
+      if (noSignIn(err)) return bundled(root, here, true);
       // A branch whose history changed here (a rebase) is refused by origin: say what to do, for a plan or a worktree (BLG-1426).
       throw new Error(`Couldn’t push ${here.length === 1 ? `its branch ${here[0]}` : `its branches (${here.join(', ')})`} to origin: ${firstLine(err)}. If its history changed here, push it to origin yourself, then move it again`);
     }
-    return { branches: here, via: 'origin' };
   }
+  return bundled(root, here, false);
+}
+
+/** Origin didn't let this computer in: no sign-in, or one that may not push there. A push it refused for what's in it is not this. */
+export const noSignIn = (err: unknown): boolean => {
+  const text = err instanceof Error ? err.message : String(err);
+  return !/\[(remote )?rejected\]/.test(text) && /could not read (Username|Password)|terminal prompts disabled|Authentication failed|Invalid username or (password|token)|Permission denied|Permission to .+ denied|returned error: 40[13]|Repository not found|Host key verification failed/i.test(text);
+};
+
+/**
+ * What a bundle of `here` leaves out, as origin has it. Never a commit that holds one of their tips:
+ * git drops a branch with nothing new from a bundle, and it would not arrive.
+ */
+export async function onOrigin(root: string, here: readonly string[]): Promise<string[]> {
+  const refs = (await git(root, ['for-each-ref', '--format=^%(refname)', ...here.flatMap((b) => ['--no-contains', `refs/heads/${b}`]), 'refs/remotes/origin'])).split('\n').filter(Boolean);
+  const [only] = here;
+  // A branch that is all on origin goes as its last commit.
+  const whole = here.length === 1 && Boolean((await git(root, ['for-each-ref', '--count=1', '--contains', `refs/heads/${only}`, 'refs/remotes/origin'])).trim());
+  const before = whole ? await tryGit(root, ['rev-parse', '--verify', '--quiet', `refs/heads/${only}~1`]) : undefined;
+  return [...refs, ...(before ? [`^${before.trim()}`] : [])];
+}
+
+/** The branches as a bundle. `hasOrigin`: the other computer fetches from the same origin, so what origin has stays out. */
+async function bundled(root: string, here: readonly string[], hasOrigin: boolean): Promise<PlanBranches> {
   const dir = mkdtempSync(path.join(tmpdir(), 'beluga-move-'));
   try {
     const file = path.join(dir, 'plan.bundle');
-    await git(root, ['bundle', 'create', file, ...here], PUSH_MS);
+    await git(root, ['bundle', 'create', file, ...here, ...(hasOrigin ? await onOrigin(root, here) : [])], PUSH_MS);
     if (statSync(file).size > MAX_BUNDLE) {
       // A project a member's computer sent (machines/bring-land.ts): that computer has those commits, so only what's new goes.
       const theirs = (await git(root, ['for-each-ref', '--format=^%(refname)', 'refs/beluga/sent'])).split('\n').filter(Boolean);
@@ -71,11 +97,21 @@ export async function takeBranches(root: string, sent: PlanBranches, { force = f
     for (const b of sent.branches) if (!(await branchOnServer(cm, root, b))) throw new Error(`The Plastic server doesn’t have ${b}: check it in on the other computer, then move it again`);
     return [];
   }
+  if (force) {
+    // A worktree has a branch of its own: the project's default one is never replaced by what another computer sent.
+    const head = (await tryGit(root, ['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD']))?.trim().replace(/^origin\//, '');
+    const base = sent.branches.find((b) => b === head || b === 'main' || b === 'master');
+    if (base) throw new Error(`${base} is this project’s main branch, so it can’t be brought here as a worktree’s`);
+  }
   const before = new Set(await localBranches(root, sent.branches));
   const dir = sent.via === 'bundle' ? mkdtempSync(path.join(tmpdir(), 'beluga-move-')) : undefined;
   try {
     const from = dir ? path.join(dir, 'plan.bundle') : 'origin';
-    if (dir && sent.via === 'bundle') writeFileSync(from, Buffer.from(sent.bundle, 'base64'), { mode: 0o600 });
+    if (dir && sent.via === 'bundle') {
+      writeFileSync(from, Buffer.from(sent.bundle, 'base64'), { mode: 0o600 });
+      // It leaves out what origin has: got from there when this clone is behind.
+      if ((await hasRemote(root)) && (await tryGit(root, ['bundle', 'verify', '--quiet', from])) === undefined) await tryGit(root, ['fetch', '--quiet', 'origin']);
+    }
     for (const b of sent.branches) {
       const was = dir && force && kept && before.has(b) ? await tryGit(root, ['rev-parse', `refs/heads/${b}`]) : undefined;
       // `force`: what's sent is the one true copy (a worktree moving back, BLG-1426): a branch left here by its

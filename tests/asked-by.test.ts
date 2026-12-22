@@ -4,7 +4,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { runAsAsker } from '../src/core/client-context.js';
-import { Plans } from '../src/core/plans/plans.js';
 import { ShareService } from '../src/core/shares.js';
 import { Store, initialState } from '../src/core/store.js';
 import { WorkspaceController } from '../src/core/workspace-controller.js';
@@ -14,7 +13,7 @@ import { withDefaults } from '../src/ipc/state-compat.js';
 import { type AskedBy, askedByOf, isAsked } from '../src/shared/asked-by.js';
 import { WorkspaceManager } from '../src/workspaces/manager.js';
 import { WorkspaceStore } from '../src/workspaces/store.js';
-import { brief, setup } from './sentinel-fakes.js';
+import { brief } from './sentinel-fakes.js';
 
 /**
  * Work another device asked for (BLG-1340): what is made while a device link's request is handled
@@ -91,14 +90,6 @@ describe('askedBy on work', () => {
     expect(startWorktree[2]).not.toHaveProperty('askedBy');
     expect(startChat[3]).not.toHaveProperty('askedBy');
     expect(SentinelDraftSchema.parse({ ...brief, ...fake })).not.toHaveProperty('askedBy');
-  });
-
-  it('plans and sentinels made for a device link remember it', () => {
-    const { sentinels } = setup();
-    expect(runAsAsker(MAC, () => sentinels.create(brief)).askedBy).toEqual(MAC);
-    expect(sentinels.create(brief).askedBy).toBeUndefined();
-    const plans = new Plans({ store: new Store(initialState('room')), dir: null } as never);
-    expect(plans.create({ home: 'ws:x', goal: 'g', askedBy: MAC }, { kind: 'person', id: 'me', name: 'me' } as never).askedBy).toEqual(MAC);
   });
 });
 

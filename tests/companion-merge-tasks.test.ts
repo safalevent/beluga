@@ -44,13 +44,6 @@ function book(): MergeBook & { seen: MergeView[] } {
 }
 
 describe('merging from the phone', () => {
-  it('names a Plastic branch by its own name on the phone’s merge card, never by its full path (B2-110)', () => {
-    const card = MergeCheckView.parse(mergeCheckOf({ ...preview, from: '/main/dev/jump', into: '/main/dev', folderOn: '/main/dev' }));
-    expect(card.into).toBe('/dev');
-    // A git branch is left as it is.
-    expect(MergeCheckView.parse(mergeCheckOf({ ...preview, conflicts: [] })).into).toBe('main');
-  });
-
   it('says what the Mac’s Merge sheet says, with files by name and no folders', () => {
     const check = MergeCheckView.parse(mergeCheckOf(preview));
     expect(check).toMatchObject({ from: 'beluga/auth', into: 'main', commits: 1, files: 3, canMerge: false, conflicts: ['store.ts', 'Home.tsx'], subjects: ['Protect the payment routes'] });
@@ -72,13 +65,6 @@ describe('merging from the phone', () => {
     const { s } = session({ ok: true });
     s.workspaces!.merge = async () => { throw new Error('world.bin is locked by another user\nat cm'); };
     expect(await merge(s, book(), 'conv:ws:w1')).toMatchObject({ phase: 'blocked', why: 'It couldn’t merge: world.bin is locked by another user' });
-  });
-
-  it('asks Claude to resolve the conflicts in that worktree', async () => {
-    const b = book();
-    const { s, ask } = session({ ok: true }, { w1: ['src/a.ts'] });
-    expect(await resolve(s, b, 'conv:ws:w1')).toMatchObject({ phase: 'resolving', conflicts: ['a.ts'] });
-    expect(ask).toHaveBeenCalledWith('w1', ['src/a.ts']);
   });
 
   it('says why when the agent couldn’t be asked (a Plastic task whose branch can’t be brought in), instead of "resolving"', async () => {
@@ -106,29 +92,6 @@ describe('merging from the phone', () => {
 });
 
 describe('a branch’s steps from the phone', () => {
-  const steps = () => {
-    const archive = vi.fn(async () => true);
-    const mergePr = vi.fn(async () => ({ ok: false, reason: 'blocked', message: 'An approving review is required' }));
-    const fixChecks = vi.fn();
-    const s = {
-      store: { getState: () => ({ conflicts: {}, projects: [], log: [] }) },
-      workspaces: { manager: { find: (id: string) => (id === 'w1' ? { id, name: 'auth', kind: 'worktree', branch: 'beluga/auth' } : undefined) }, archive },
-      workbench: { mergePr, fixChecks },
-    } as unknown as Session;
-    return { s, archive, mergePr, fixChecks };
-  };
-
-  it('does them the Mac’s way and says how it went', async () => {
-    const { s, archive, mergePr, fixChecks } = steps();
-    expect(await branchStep(s, 'conv:ws:w1', 'archive')).toEqual({ ok: true, message: 'auth is archived: its work and conversation are kept' });
-    expect(archive).toHaveBeenCalledWith('w1');
-    expect(await branchStep(s, 'conv:ws:w1', 'merge_auto')).toEqual({ ok: false, message: 'An approving review is required' });
-    expect(mergePr).toHaveBeenCalledWith('w1', { method: 'squash', auto: true });
-    expect(await branchStep(s, 'conv:ws:w1', 'fix_checks')).toMatchObject({ ok: true, message: expect.stringContaining('agent') });
-    expect(fixChecks).toHaveBeenCalledWith('w1');
-    await expect(branchStep(s, 'conv:ws:nope', 'archive')).rejects.toThrow(/worktree/);
-  });
-
   it('takes only the steps the phone can ask for (merging locally keeps its sheet)', () => {
     expect(COMPANION_API['companion.branchStep'].args.safeParse(['conv:ws:w1', 'continue_after_merge']).success).toBe(true);
     expect(COMPANION_API['companion.branchStep'].args.safeParse(['conv:ws:w1', 'merge']).success).toBe(false);

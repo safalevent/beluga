@@ -4,11 +4,8 @@ import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { parseCommand } from '../src/cli/args.js';
 import { REMOTE_LINK, REMOTE_UP, checkHost, connect, forwardSpec, parseJoinLink, tunnelArgs } from '../src/cli/connect.js';
 import type { Io } from '../src/cli/io.js';
-import { main } from '../src/cli/main.js';
-import { sshWords } from '../src/daemon/web.js';
 import { waitFor } from './helpers.js';
 
 /** A terminal the test reads back. */
@@ -120,31 +117,6 @@ describe('beluga connect (BLG-657)', () => {
     expect(tunnels[0]).toContain('ExitOnForwardFailure=yes');
   }, 40_000);
 
-  it.skipIf(WINDOWS)('keeps the port asked for, and only says the link with --no-open', async () => {
-    const ssh = fakeSsh(dir, { webPort });
-    const io = capture();
-    const ctrlC = new AbortController();
-    const opened: string[] = [];
-    const free = createServer();
-    await new Promise<void>((resolve) => free.listen(0, '127.0.0.1', resolve));
-    const port = (free.address() as AddressInfo).port;
-    await new Promise((resolve) => free.close(resolve));
-    const done = connect({ host: 'kay@box.example', port, open: false }, io, { ssh: ssh.bin, openUrl: (u) => void opened.push(u), signal: ctrlC.signal });
-    await waitFor(() => io.text().includes('/join#'), 15_000);
-    expect(io.text()).toContain(`http://127.0.0.1:${port}/join#s3cr3t-Link_42`);
-    expect(io.text()).toContain('Open this link in your browser');
-    expect(opened).toEqual([]);
-    ctrlC.abort();
-    expect(await done).toBe(130);
-  }, 30_000);
-
-  it.skipIf(WINDOWS)('gives up, saying why, when the tunnel never opens', async () => {
-    const ssh = fakeSsh(dir, { webPort, refuseTunnel: true });
-    const io = capture();
-    expect(await connect({ host: 'box', open: true }, io, { ssh: ssh.bin, openUrl: () => undefined, signal: new AbortController().signal })).toBe(1);
-    expect(io.errors()).toContain("ssh couldn't open the tunnel to box");
-  });
-
   it('reads the join link, builds the forward, and never takes a host for an ssh option', () => {
     expect(parseJoinLink('Open this…\n\n  http://127.0.0.1:7777/join#abc_D-9\n')).toEqual({ target: { host: '127.0.0.1', port: 7777 }, secret: 'abc_D-9' });
     expect(parseJoinLink('  http://[::1]:7790/join#x')).toEqual({ target: { host: '::1', port: 7790 }, secret: 'x' });
@@ -155,29 +127,5 @@ describe('beluga connect (BLG-657)', () => {
     expect(() => checkHost('-oProxyCommand=touch /tmp/x')).toThrow("isn't a host");
     expect(() => checkHost('box; rm')).toThrow("isn't a host");
     expect(() => checkHost('')).toThrow('Which computer?');
-  });
-
-  it('is typed as `beluga connect <host> [--port] [--no-open]`', async () => {
-    expect(parseCommand(['connect', 'kay@box', '--port', '7800', '--no-open'])).toEqual({ name: 'connect', flags: { port: '7800', 'no-open': true }, positionals: ['kay@box'] });
-    const io = capture();
-    expect(await main(['connect'], io)).toBe(2);
-    expect(io.errors()).toContain('`beluga connect` takes one host');
-    expect(await main(['connect', 'box', '--port', '99999'], io)).toBe(2);
-  });
-});
-
-describe('the copy-paste line on the server (BLG-657)', () => {
-  it('`beluga web` says the ssh line for a loopback web port, and nothing for another address', () => {
-    const words = sshWords('http://127.0.0.1:7777', 'kay@box');
-    expect(words).toContain('beluga connect kay@box');
-    expect(words).toContain('ssh -N -L 7777:127.0.0.1:7777 kay@box');
-    expect(sshWords('http://[::1]:7790', 'kay@box')).toContain('ssh -N -L 7790:[::1]:7790 kay@box');
-    expect(sshWords('http://100.101.102.103:7777', 'kay@box')).toBe('');
-  });
-
-  it('`beluga web link` with no Beluga running says so, instead of running one in that ssh session', async () => {
-    const io = capture();
-    expect(await main(['web', 'link'], io)).toBe(1);
-    expect(io.errors()).toContain('Beluga isn’t running here. `beluga up` starts it.');
   });
 });

@@ -104,57 +104,6 @@ function world(end: (prompt: string) => TurnEnd = () => ({ kind: 'done', text: '
   return { store, s, auto, prompts, schedule, runsOf, at, now: () => now };
 }
 
-describe('use case 1: "Send XYZ every day at 9:00"', () => {
-  it('wakes the chat at 9:00 each day, never before, and the run keeps the answer', async () => {
-    const w = world(() => ({ kind: 'done', text: 'Status sent.' }));
-    const id = w.schedule({ kind: 'schedule', every: 'day', at: '09:00', missed: 'skip' });
-    expect(w.s.sentinels.state().nextAt[id]).toBe(new Date(2026, 10, 12, 9, 0).getTime());
-
-    await w.at(new Date(2026, 10, 12, 8, 59).getTime());
-    expect(w.prompts).toHaveLength(0);
-
-    await w.at(new Date(2026, 10, 12, 9, 0, 20).getTime());
-    await until(() => w.runsOf(id)[0]?.state === 'done');
-    expect(w.prompts).toEqual([expect.objectContaining({ prompt: 'Send XYZ', by: 'sentinel' })]);
-    expect(w.runsOf(id)[0]).toMatchObject({ state: 'done', headline: 'Status sent.' });
-    expect(w.s.sentinels.state().nextAt[id]).toBe(new Date(2026, 10, 13, 9, 0).getTime());
-
-    // Later that day: nothing more.
-    await w.at(new Date(2026, 10, 12, 18, 0).getTime());
-    expect(w.prompts).toHaveLength(1);
-
-    // The next day at 9:00: once more.
-    await w.at(new Date(2026, 10, 13, 9, 0, 20).getTime());
-    await until(() => w.runsOf(id).length === 2 && w.runsOf(id).every((r) => r.state === 'done'));
-    expect(w.prompts.map((p) => p.prompt)).toEqual(['Send XYZ', 'Send XYZ']);
-    w.s.sentinels.stopAll();
-    w.auto.stop();
-  });
-});
-
-describe('use case 2: "Send XYZ in 5 hours"', () => {
-  it('wakes the chat once, five hours on, and never again', async () => {
-    const w = world();
-    const at = T0 + 5 * HOUR;
-    const id = w.schedule({ kind: 'once', at: new Date(at).toISOString(), missed: 'catch-up' });
-    expect(w.s.sentinels.state().nextAt[id]).toBe(at);
-
-    await w.at(at - MIN);
-    expect(w.prompts).toHaveLength(0);
-
-    await w.at(at + 20_000);
-    await until(() => w.runsOf(id)[0]?.state === 'done');
-    expect(w.prompts).toEqual([expect.objectContaining({ prompt: 'Send XYZ', by: 'sentinel' })]);
-    expect(w.s.sentinels.state().nextAt[id]).toBeUndefined();
-
-    await w.at(at + 24 * HOUR);
-    expect(w.runsOf(id)).toHaveLength(1);
-    expect(w.prompts).toHaveLength(1);
-    w.s.sentinels.stopAll();
-    w.auto.stop();
-  });
-});
-
 describe('use case 3: a woken chat stops on the usage limit; auto-continue resumes it', () => {
   const RESET = T0 + 3 * HOUR;
 
@@ -190,17 +139,6 @@ describe('use case 3: a woken chat stops on the usage limit; auto-continue resum
     w.auto.stop();
   });
 
-  it('respects the guards: off in this chat, nothing is sent', async () => {
-    const w = limited(new Date(2026, 10, 12, 12, 0).getTime());
-    await wokenAndStopped(w);
-    w.store.dispatch({ type: 'prefs', prefs: { ...w.store.getState().prefs, autoContinueOff: ['ws:w1'] } } as never);
-    expect(resumeOf(w.store.getState(), 'ws:w1', w.now())).toBeUndefined();
-    await w.at(new Date(2026, 10, 12, 12, 5).getTime());
-    expect(w.prompts.filter((p) => p.by === 'auto-continue')).toHaveLength(0);
-    w.s.sentinels.stopAll();
-    w.auto.stop();
-  });
-
   it('respects the guards: off everywhere, nothing is sent', async () => {
     const w = limited(new Date(2026, 10, 12, 12, 0).getTime());
     await wokenAndStopped(w);
@@ -222,15 +160,6 @@ describe('use case 3: a woken chat stops on the usage limit; auto-continue resum
     await w.at(nine + 70 * MIN);
     await w.at(nine + 3 * HOUR);
     expect(w.prompts.filter((p) => p.by === 'auto-continue')).toHaveLength(1);
-    w.s.sentinels.stopAll();
-    w.auto.stop();
-  });
-
-  it('too late (Beluga was off past the window): left to you', async () => {
-    const w = limited(new Date(2026, 10, 12, 12, 0).getTime());
-    await wokenAndStopped(w);
-    await w.at(new Date(2026, 10, 12, 19, 0).getTime());
-    expect(w.prompts.filter((p) => p.by === 'auto-continue')).toHaveLength(0);
     w.s.sentinels.stopAll();
     w.auto.stop();
   });

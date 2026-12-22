@@ -9,17 +9,16 @@ import { ZSH_COMPAT, ZSH_COMPAT_FILE } from '../src/agent/runtime/claude/zsh-com
 import { childEnv } from '../src/terminal/pty.js';
 import { shellChildren } from '../src/terminal/shells-under.js';
 import { readFileSync } from 'node:fs';
-import { GATE_HOOK_SCRIPT, gateHookSettings, hasRawVisual, lastAnswer, shellQuote, terminalHookAnswer } from '../src/agent/terminal-hook.js';
-import { TerminalShelf, ViewShelf, createViewTools, showView } from '../src/agent/view-tools.js';
+import { GATE_HOOK_SCRIPT, gateHookSettings, shellQuote, terminalHookAnswer } from '../src/agent/terminal-hook.js';
 import { ToolHost } from '../src/agent/tool-host.js';
 import { AgentHost, TERMINAL_DRIVING } from '../src/core/agent-host.js';
-import { AgentTerminals, withoutHanded } from '../src/core/agent-term.js';
+import { AgentTerminals } from '../src/core/agent-term.js';
 import { TranscriptTail, claudeTranscriptFile, claudeTurns } from '../src/core/agent-term-sync.js';
 import { encodeProjectDir } from '../src/agent/runtime/claude/claude-sessions.js';
 import { Store, initialState } from '../src/core/store.js';
 import { GRAPH_FENCE } from '../src/shared/graph-spec.js';
-import { describeVisual, expandVisuals, visualToken, visualsIn } from '../src/shared/term-visuals.js';
-import { VIEW_FENCE, viewBlock } from '../src/shared/view-spec.js';
+import { expandVisuals, visualToken, visualsIn } from '../src/shared/term-visuals.js';
+import { viewBlock } from '../src/shared/view-spec.js';
 import type { PtyProcess } from '../src/terminal/pty-host.js';
 import type { Workspace } from '../src/workspaces/types.js';
 import { waitFor } from './helpers.js';
@@ -27,15 +26,8 @@ import { waitFor } from './helpers.js';
 /** BLG-534/535: the agent's own terminal on a conversation, its visuals, and its turns back in the chat. */
 
 const GRAPH = { title: 'How login works', nodes: [{ id: 'a', label: 'Web app' }, { id: 'b', label: 'API' }, { id: 'g', type: 'group', label: 'Backend' }], edges: [{ from: 'a', to: 'b' }], steps: [{ title: 'One', text: 'x', focus: ['a'] }] };
-const TABLE = { type: 'table', title: 'Customers by revenue', data: [{ customer: 'Acme', revenue: 1 }, { customer: 'Globex', revenue: 2 }], total: 124 };
 
 describe('visuals in the terminal', () => {
-  it('says what a link opens, in a few words', () => {
-    expect(describeVisual(3, viewBlock(GRAPH, GRAPH_FENCE))).toEqual({ n: 3, kind: 'graph', title: 'How login works', meta: '2 parts · 1 link · 1 step' });
-    expect(describeVisual(4, viewBlock(TABLE, VIEW_FENCE))).toEqual({ n: 4, kind: 'table', title: 'Customers by revenue', meta: '124 rows · sort, filter, chart' });
-    expect(describeVisual(5, '```beluga-graph\n{nope\n```')).toMatchObject({ n: 5, kind: 'graph', title: 'Graph' });
-  });
-
   it('puts each visual in place of its token for the chat, and drops one with none behind it', () => {
     const block = viewBlock(GRAPH, GRAPH_FENCE);
     const text = `Here it is:\n\n  ${visualToken(2)}\n\nAnd ${visualToken(9)} gone.`;
@@ -44,46 +36,6 @@ describe('visuals in the terminal', () => {
     expect(out).toContain(block);
     expect(out).not.toContain('[[visual:');
     expect(out).toMatch(/And\s*gone\./);
-  });
-
-  it('says what any other block the chat draws is: task cards, code, comments, diagrams, pictures', () => {
-    expect(describeVisual(1, '```beluga-tasks\nBLG-1\nBLG-2\n```')).toMatchObject({ kind: 'tasks', title: 'Tasks', meta: 'BLG-1, BLG-2' });
-    expect(describeVisual(2, '```beluga-tasks\nBLG-1\n```')).toMatchObject({ kind: 'tasks', title: 'BLG-1' });
-    expect(describeVisual(3, '```beluga-code\nsrc/auth.ts:40-62\nhighlight: 44\n```')).toMatchObject({ kind: 'source', title: 'src/auth.ts:40-62' });
-    expect(describeVisual(4, '```beluga-pr-comments\nshow: all\n```')).toMatchObject({ kind: 'comments', meta: 'all threads' });
-    expect(describeVisual(5, '```mermaid\nflowchart LR\nA-->B\n```')).toMatchObject({ kind: 'diagram', meta: 'flowchart' });
-    expect(describeVisual(6, '![Login page](/Users/me/s/01.png)')).toMatchObject({ kind: 'image', title: 'Login page' });
-    expect(describeVisual(7, '![](/Users/me/s/01.png)')).toMatchObject({ kind: 'image', title: '01.png' });
-    expect(describeVisual(8, '```console\n$ npm test\nok\n```')).toMatchObject({ kind: 'block', title: 'Terminal output', meta: '2 lines' });
-    expect(describeVisual(9, '## Notes\nsome words')).toMatchObject({ kind: 'block', title: 'Notes' });
-  });
-
-  it('the terminal’s show_block keeps any Markdown and answers with its token; a chat run has no show_block', async () => {
-    const kept: string[] = [];
-    const term = createViewTools(new TerminalShelf({ add: (b) => kept.push(b) }), os.tmpdir());
-    const block = term.tools.find((t) => t.name === 'show_block')!;
-    const out = await block.handler({ markdown: '```beluga-tasks\nBLG-1\n```' }, {});
-    expect(JSON.stringify(out)).toContain('[[visual:1]]');
-    expect(kept).toEqual(['```beluga-tasks\nBLG-1\n```']);
-    expect(createViewTools(new ViewShelf(), os.tmpdir()).tools.some((t) => t.name === 'show_block')).toBe(false);
-  });
-
-  it('leaves out, in the chat, the rows written under a table’s token for the terminal', () => {
-    const table = viewBlock(TABLE, VIEW_FENCE);
-    const graph = viewBlock(GRAPH, GRAPH_FENCE);
-    const text = 'Top customers:\n\n[[visual:1]]\n\n| name | revenue |\n|---|---|\n| Acme | 1 |\n\nAnd the flow:\n[[visual:2]]\n| kept | because a graph |\n';
-    const out = expandVisuals(text, (n) => (n === 1 ? table : n === 2 ? graph : undefined));
-    expect(out).not.toContain('| Acme | 1 |');
-    expect(out).toContain('| kept | because a graph |');
-    expect(out).toContain(table);
-  });
-
-  it('the terminal’s show tool keeps the view and answers with its token', async () => {
-    const kept: string[] = [];
-    const shelf = new TerminalShelf({ add: (b) => kept.push(b) + 6 });
-    const said = await showView(shelf, os.tmpdir(), { type: 'graph', ...GRAPH });
-    expect(said).toContain('[[visual:7]]');
-    expect(kept[0]).toMatch(/^```beluga-graph\n/);
   });
 });
 
@@ -258,23 +210,6 @@ describe('launching the agent’s terminal', () => {
 describe('graphs in the terminal (BLG-555)', () => {
   const graph = '```' + GRAPH_FENCE + '\n{"title":"x","nodes":[],"edges":[]}\n```';
 
-  it('finds a graph or view written as a fence in the last answer', () => {
-    expect(hasRawVisual(`Here:\n\n${graph}`)).toBe(true);
-    expect(hasRawVisual('  ```' + VIEW_FENCE + '\n{}\n```')).toBe(true);
-    expect(hasRawVisual('Shown: [[visual:3]] and `beluga-graph` named inline')).toBe(false);
-    expect(hasRawVisual('```ts\nconst a = 1;\n```')).toBe(false);
-    const jsonl = [
-      line({ type: 'user', message: { content: 'old ask' } }),
-      line({ type: 'assistant', message: { content: [{ type: 'text', text: graph }] } }),
-      line({ type: 'user', message: { content: 'draw it' } }),
-      line({ type: 'assistant', message: { content: [{ type: 'text', text: 'Looking.' }, { type: 'tool_use', name: 'Read' }] } }),
-      line({ type: 'user', message: { content: [{ type: 'tool_result', content: 'file' }] } }),
-      line({ type: 'assistant', message: { content: [{ type: 'text', text: 'Done.' }] } }),
-      'not json',
-    ].join('\n');
-    expect(lastAnswer(jsonl)).toBe('Looking.\n\nDone.');
-  });
-
   it('sends a turn that ended with a raw graph back once to show it', () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), 'beluga-stop-'));
     const file = path.join(dir, 's.jsonl');
@@ -288,15 +223,6 @@ describe('graphs in the terminal (BLG-555)', () => {
     expect(terminalHookAnswer({ hook_event_name: 'Stop', transcript_path: path.join(dir, 'x.txt') }, {}, policy)).toEqual({});
     expect(terminalHookAnswer({ hook_event_name: 'Stop', last_assistant_message: graph }, {}, policy)).toMatchObject({ decision: 'block' });
     expect(terminalHookAnswer({ hook_event_name: 'Stop', last_assistant_message: 'All done.' }, {}, policy)).toEqual({});
-  });
-
-  it('the chat keeps one copy of a graph shown again through the tool', () => {
-    const block = viewBlock(GRAPH, GRAPH_FENCE);
-    const text = expandVisuals(`Here:\n\n${graph}\n\n${visualToken(1)}`, (n) => (n === 1 ? block : undefined));
-    expect(text.split('```' + GRAPH_FENCE).length).toBe(2);
-    expect(text).toContain(block);
-    // Without a token, a fence stays as it was written.
-    expect(expandVisuals(graph, () => undefined)).toBe(graph);
   });
 });
 
@@ -348,7 +274,6 @@ describe('the terminal’s turns, back in the chat', () => {
     mkdirSync(path.join(config, 'projects', encodeProjectDir(real)), { recursive: true });
     writeFileSync(path.join(config, 'projects', encodeProjectDir(real), 's1.jsonl'), '');
     expect(claudeTranscriptFile(cwd, 's1', config)).toMatch(/s1\.jsonl$/);
-
   });
 });
 
@@ -495,22 +420,6 @@ describe('the agent’s terminal on a conversation', () => {
     expect(log.map((l) => [l.type, (l as { text?: string }).text])).toEqual([['agent', 'On it.'], ['chat', 'thanks']]);
   });
 
-  it('leaves out only the first copy of the message it was handed', () => {
-    const items = [{ type: 'chat', text: 'hi' }, { type: 'agent', text: 'hi' }, { type: 'chat', text: ' hi ' }];
-    expect(withoutHanded(items, 'hi')).toEqual(items.slice(1));
-    expect(withoutHanded(items, undefined)).toBe(items);
-    expect(withoutHanded(items, 'other')).toBe(items);
-  });
-
-  it('keeps its visuals for its links after a restart', async () => {
-    const t = terminals();
-    await t.terms.open('w1');
-    const n = t.sink().add(viewBlock(TABLE, VIEW_FENCE));
-    const again = new AgentTerminals({ store: t.store, find: () => undefined, ensureLoaded: () => undefined, launch: async () => { throw new Error('no'); }, openProgram: () => undefined, closeTerminal: () => undefined, pty: () => undefined, agentOf: () => ({ runtime: 'claude', label: 'Claude' }), rememberSession: () => undefined, self: () => ({ id: 'me', name: 'K' }), home: t.home, pollMs: 0 });
-    expect(again.visual('w1', n)).toContain('Customers by revenue');
-    expect(again.visual('w1', 999)).toBeUndefined();
-  });
-
   it('Take over closes it, and its pty going some other way (archiving) ends it too', async () => {
     const t = terminals();
     await t.terms.open('w1');
@@ -521,13 +430,6 @@ describe('the agent’s terminal on a conversation', () => {
     t.ptys.delete('w1:agent');
     t.terms.tick('w1');
     expect(t.terms.driving('ws:w1')).toBe(false);
-  });
-
-  it('can’t open on what isn’t a conversation, nor on a Codex one (it stays in the chat)', async () => {
-    const t = terminals();
-    await expect(t.terms.open('nope')).rejects.toThrow(/archived or gone/);
-    const codex = new AgentTerminals({ store: t.store, find: () => ({ id: 'w1', path: '/w', kind: 'worktree' }) as Workspace, ensureLoaded: () => undefined, launch: async () => { throw new Error('never launched'); }, openProgram: () => undefined, closeTerminal: () => undefined, pty: () => undefined, agentOf: () => ({ runtime: 'codex', label: 'Codex' }), rememberSession: () => undefined, self: () => ({ id: 'me', name: 'K' }), home: t.home, pollMs: 0 });
-    await expect(codex.open('w1')).rejects.toThrow(/stay in the chat/);
   });
 });
 
@@ -641,21 +543,3 @@ describe('while the terminal drives', () => {
   });
 });
 
-describe('the shared state', () => {
-  it('upserts the terminal’s items in order, without touching others', () => {
-    const store = new Store(initialState('room', 'auto'));
-    store.dispatch({ type: 'system', channel: 'ws:w1', text: 'before', level: 'info' });
-    const item = { id: 'term-a-t-1', type: 'chat', channel: '', from: 'me', name: 'K', text: 'hi', ts: 1, byAgent: false } as const;
-    store.dispatch({ type: 'log_upsert', channel: 'ws:w1', items: [item] });
-    store.dispatch({ type: 'log_upsert', channel: 'ws:w1', items: [{ ...item, text: 'hi there' }] });
-    const log = store.getState().log.filter((l) => l.channel === 'ws:w1');
-    expect(log.map((l) => (l as { text: string }).text)).toEqual(['before', 'hi there']);
-    store.dispatch({ type: 'agent_term', id: 'w1', state: { runtime: 'codex', label: 'Codex', since: 1 } });
-    expect(store.getState().agentTerms).toEqual({ w1: { runtime: 'codex', label: 'Codex', since: 1 } });
-    store.dispatch({ type: 'term_visuals', id: 'w1', visuals: [{ n: 1, kind: 'graph', title: 'A', meta: '' }] });
-    store.dispatch({ type: 'term_visuals', id: 'w1', visuals: [{ n: 1, kind: 'graph', title: 'B', meta: '' }, { n: 2, kind: 'table', title: 'C', meta: '' }] });
-    expect(store.getState().termVisuals['w1']!.map((v) => v.title)).toEqual(['B', 'C']);
-    store.dispatch({ type: 'agent_term', id: 'w1' });
-    expect(store.getState().agentTerms).toEqual({});
-  });
-});

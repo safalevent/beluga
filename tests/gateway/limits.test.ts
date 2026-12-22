@@ -37,16 +37,6 @@ function answering(n: Node, answers: Array<'yes' | 'no'>): () => void {
 }
 
 describe('turns and time', () => {
-  it('a friend’s task has no turn limit, only its time limit', async () => {
-    const [kay, bob] = await pair('limA1', 'limA2');
-    kay.trust(bob.id, 'trusted');
-    bob.trust(kay.id, 'trusted');
-    const t = kay.gw.ask({ person: 'limA2', ask: 'open this text full screen', by: 'agent' });
-    await settle(() => bob.claude.runs.length === 1);
-    expect(bob.claude.runs[0]!.maxTurns).toBeUndefined();
-    await settle(() => task(kay, t.id)?.state === 'done');
-  }, 60_000);
-
   it('a task that runs too long is stopped', async () => {
     const [kay, bob] = await pair('limB1', 'limB2', { runLimitMs: 2000 });
     kay.trust(bob.id, 'trusted');

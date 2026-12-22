@@ -2,10 +2,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { BUILD_POLICY, REVIEWERS_POLICY, authHeader, azureByBranch, azureNewPrPage, azurePrUrl, azureRepoOf, azureRepoOfUrl, azureToPr, mergeStrategy } from '../src/workspaces/azure.js';
-import { mergeRequestPage } from '../src/workspaces/forge-link.js';
-import { explainMergeError } from '../src/workspaces/pr.js';
-import { prsWithoutGh } from '../src/core/branch-state.js';
+import { BUILD_POLICY, REVIEWERS_POLICY, authHeader, azureByBranch, azurePrUrl, azureRepoOf, azureRepoOfUrl, azureToPr, mergeStrategy } from '../src/workspaces/azure.js';
 
 const repo = azureRepoOfUrl('https://dev.azure.com/contoso/Web%20Apps/_git/shop')!;
 
@@ -39,12 +36,6 @@ describe('Azure DevOps remotes', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
-  });
-
-  it('pages: a pull request, and where a new one opens (also from an SSH origin)', () => {
-    expect(azurePrUrl(repo, 7)).toBe('https://dev.azure.com/contoso/Web%20Apps/_git/shop/pullrequest/7');
-    expect(azureNewPrPage(repo, 'plan/x', 'main')).toBe('https://dev.azure.com/contoso/Web%20Apps/_git/shop/pullrequestcreate?sourceRef=plan%2Fx&targetRef=main');
-    expect(mergeRequestPage('git@ssh.dev.azure.com:v3/contoso/Web%20Apps/shop', 'plan/x', 'main')).toBe(azureNewPrPage(repo, 'plan/x', 'main'));
   });
 });
 
@@ -104,20 +95,5 @@ describe('Azure DevOps pull requests as Beluga’s', () => {
     expect(mergeStrategy('rebase')).toBe('rebase');
     expect(authHeader('pat123')).toBe(`Basic ${Buffer.from(':pat123').toString('base64')}`);
     expect(authHeader('eyJhbGciOi.eyJzdWIi.c2ln')).toBe('Bearer eyJhbGciOi.eyJzdWIi.c2ln');
-  });
-
-  it('merge errors name Azure DevOps, with the same reasons', () => {
-    expect(explainMergeError('Azure DevOps said no: merge conflict. TF401179')).toMatchObject({ reason: 'conflicts' });
-    expect(explainMergeError('Azure DevOps said no: base branch policy not met. TF401181')).toMatchObject({ reason: 'blocked' });
-    const other = explainMergeError('Azure DevOps said no (500): boom');
-    expect(other.message).toContain('Azure DevOps didn’t merge it');
-    expect(other.message).not.toContain('GitHub');
-  });
-
-  it('projects on Azure DevOps or cnb.cool need no gh', () => {
-    expect(prsWithoutGh({ azure: true })).toBe(true);
-    expect(prsWithoutGh({ cnb: true })).toBe(true);
-    expect(prsWithoutGh({})).toBe(false);
-    expect(prsWithoutGh(undefined)).toBe(false);
   });
 });

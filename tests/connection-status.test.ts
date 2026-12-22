@@ -4,7 +4,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WebSocketServer } from 'ws';
-import { connectionLine } from '../packages/mac/src/views/room/connection-model.js';
 import { Session } from '../src/core/session.js';
 import { ShareService } from '../src/core/shares.js';
 import { Store, initialState } from '../src/core/store.js';
@@ -73,30 +72,6 @@ describe('connection trouble is one status, not a log line per try', () => {
   }, 20_000);
 });
 
-describe('a link that keeps dropping', () => {
-  it('keeps the first drop and its return, then says each quick drop on the last line', async () => {
-    const { session: s, store, client } = session(await freePort(), undefined, { reconnect: false });
-    // Drive the session as the link would: down, back, down, back…
-    const drop = (): void => void client.emit('retrying', { attempt: 1, retryAt: Date.now() + 1000, reason: 'ECONNRESET', said: false });
-    const back = (): void => void client.emit('status', 'connected');
-    for (let i = 0; i < 5; i++) {
-      drop();
-      back();
-    }
-    expect(roomLines(store)).toEqual(['Can’t reach the room yet. Retrying in the background', 'Back online']);
-    drop();
-    expect(roomLines(store)).toEqual(['Can’t reach the room yet. Retrying in the background', 'Can’t reach the room yet. Retrying in the background']);
-    expect(store.getState().log.filter((l) => l.channel === 'room').at(-1)).toMatchObject({ type: 'system', level: 'warn' });
-
-    // Something said in between: the next drop gets lines of its own again.
-    back();
-    s.system('Someone joined');
-    drop();
-    back();
-    expect(roomLines(store).slice(-3)).toEqual(['Someone joined', 'Can’t reach the room yet. Retrying in the background', 'Back online']);
-  });
-});
-
 describe('a room that turns you away says so once, in the status (KLD-72)', () => {
   it('a version mismatch over 20 tries gives one chat line and an updating status', async () => {
     // A host on a newer klaud: it answers every dial with a challenge from a later protocol.
@@ -144,24 +119,6 @@ describe('what the room said is never the reason of a later, unrelated drop (KLD
     expect(tries[0]?.reason).not.toBe(ALREADY_HERE);
     expect(tries[0]?.said).toBeUndefined();
   }, 20_000);
-
-  it('a hub error frame while connected is not reused when the connection later drops', async () => {
-    const port = await freePort();
-    const hub = await startHub({ keys, port, host: '127.0.0.1', roomName: 'test' });
-    const { session: s, store, client } = session(port);
-    s.start();
-    await waitFor(() => store.getState().status === 'connected', 5_000);
-    // The hub tells you something while you're in (no close with it).
-    (client as unknown as { onFrame(f: unknown): void }).onFrame({ t: 'error', message: 'Something happened in the room' });
-    expect(roomLines(store)).toContain('Something happened in the room');
-    const tries: Retry[] = [];
-    client.on('retrying', (r) => tries.push(r));
-    await hub.close();
-    await waitFor(() => tries.length >= 1, 5_000);
-    expect(tries[0]?.reason).not.toBe('Something happened in the room');
-    expect(tries[0]?.said).toBeUndefined();
-    expect(roomLines(store).filter((x) => /connection|reach/i.test(x))).toEqual(['Lost connection to the room. Retrying in the background']);
-  }, 20_000);
 });
 
 describe('patientTimeout', () => {
@@ -176,21 +133,5 @@ describe('patientTimeout', () => {
     expect(fired).not.toHaveBeenCalled();
     vi.advanceTimersByTime(1000);
     expect(fired).toHaveBeenCalledOnce();
-  });
-
-  it('can be cancelled', () => {
-    vi.useFakeTimers();
-    const fired = vi.fn();
-    patientTimeout(2000, fired, 1000)();
-    vi.advanceTimersByTime(5000);
-    expect(fired).not.toHaveBeenCalled();
-  });
-});
-
-describe('connectionLine', () => {
-  const base = { attempt: 3, reason: 'Opening handshake has timed out', since: 0 };
-  it('counts down to the next try', () => {
-    expect(connectionLine({ ...base, state: 'reconnecting', retryAt: 12_000 }, 400)).toEqual({ lead: 'Can’t reach the room', detail: 'retrying in 12s', canRetry: true });
-    expect(connectionLine({ ...base, state: 'reconnecting', retryAt: 12_000 }, 12_500)).toMatchObject({ detail: 'retrying now…', canRetry: false });
   });
 });

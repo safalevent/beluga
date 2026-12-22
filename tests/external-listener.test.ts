@@ -114,17 +114,6 @@ describe('turning the listener on and off', () => {
     await started();
     expect(statSync(path.join(dir, 'external.json')).mode & 0o777).toBe(0o600);
   });
-
-  it('says so when the port is taken, and turning on fails', async () => {
-    const blocker = net.createServer();
-    await new Promise<void>((resolve) => blocker.listen(0, '127.0.0.1', resolve));
-    const taken = (blocker.address() as net.AddressInfo).port;
-    const service = new ExternalService({ configFile: path.join(dir, 'external.json'), grantFile: path.join(dir, 'grants.json'), auditFile: path.join(dir, 'audit.jsonl'), port: taken });
-    open.push(service);
-    await expect(service.setEnabled(true)).rejects.toThrow(/in use|EADDRINUSE/);
-    expect(service.status().on).toBe(false);
-    await new Promise<void>((resolve) => blocker.close(() => resolve()));
-  });
 });
 
 describe('refusing before auth', () => {

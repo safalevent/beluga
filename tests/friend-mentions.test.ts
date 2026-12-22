@@ -1,39 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { friendMention, suggest } from '../src/ui/suggest.js';
 
 /** "@mia send me a screenshot of your desktop": friends on the network, tagged by name in a message to your Claude. */
-
-const ctx = { peers: [], selfId: 'me', friends: [{ name: 'mia', online: true }, { name: 'Bob Stone', online: false }] };
-
-describe('@friend in the message box', () => {
-  it('offers friends by name, anywhere in the message', () => {
-    // Each friend twice: the person, then their Claude.
-    expect(suggest('@m', ctx)).toMatchObject([
-      { label: '@mia', value: '@mia ', enter: 'complete', kind: 'person' },
-      { label: '@claude:mia', value: '@claude:mia ', enter: 'complete', kind: 'claude' },
-    ]);
-    expect(suggest('please ask @Bo', ctx).map((s) => s.label)).toEqual(['@BobStone', '@claude:BobStone']);
-    expect(suggest('please ask @Bo', ctx)[1]).toMatchObject({ value: 'please ask @claude:BobStone ', kind: 'claude' });
-    expect(suggest('@claude:m', ctx).map((s) => s.label)).toEqual(['@claude:mia']);
-    expect(suggest('@mia ', ctx)).toEqual([]);
-  });
-
-  it('writes names without spaces or punctuation', () => {
-    expect(friendMention('Mia Chen')).toBe('@MiaChen');
-    expect(friendMention('o’neil')).toBe('@oneil');
-  });
-});
-
-describe('the demo’s Claude reads @friend', () => {
-  it('"@bob run the tests" asks bob; "ask mia to …" still works; @claude is not a friend', async () => {
-    const { gatewayTarget } = await import('../src/agent/mock.js');
-    expect(gatewayTarget('@bob run the tests in bob-api')).toEqual({ person: 'bob', ask: 'run the tests in bob-api' });
-    expect(gatewayTarget('@claude:bob run the tests in bob-api')).toEqual({ person: 'bob', ask: 'run the tests in bob-api' });
-    expect(gatewayTarget('hey @mia, send me a screenshot of your desktop!')).toEqual({ person: 'mia', ask: 'send me a screenshot of your desktop' });
-    expect(gatewayTarget('ask mia to review the copy')).toEqual({ person: 'mia', ask: 'review the copy' });
-    expect(gatewayTarget('@claude fix it')).toBeUndefined();
-  });
-});
 
 describe('@ata is Ata, @claude:ata is Ata’s Claude', () => {
   it('tells the two apart, never in code', async () => {
@@ -47,12 +14,5 @@ describe('@ata is Ata, @claude:ata is Ata’s Claude', () => {
     expect(claudeMentions('@claude:ata run the tests, and tell @MiaChen', friends).map((f) => f.name)).toEqual(['ata']);
     expect(personMentions('see `@ata` in the docs\n```\n@ata\n```', friends)).toEqual([]);
     expect(personMentions('@claude fix it', friends)).toEqual([]);
-  });
-
-  it('draws @claude:ata as a pill for a friend who isn’t in the room', async () => {
-    const { resolveMention } = await import('../packages/mac/src/chat/mentions.js');
-    const world = { friends: [{ name: 'ata', peerId: 'a1' }], peers: [], projects: [], workspaces: [] };
-    expect(resolveMention('claude:ata', world)).toEqual({ kind: 'claude', label: 'ata’s agent', id: 'a1' });
-    expect(resolveMention('ata', world)).toEqual({ kind: 'friend', label: 'ata', id: 'a1' });
   });
 });

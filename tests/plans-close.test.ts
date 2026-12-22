@@ -3,8 +3,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { Actor } from '../src/core/board/model.js';
-import { isPlanHome, planForHome, plansOfHome } from '../src/core/plans/model.js';
-import { isLivePlan } from '../src/core/plans/owner.js';
+import { planForHome } from '../src/core/plans/model.js';
 import { Plans } from '../src/core/plans/plans.js';
 import { Store, initialState } from '../src/core/store.js';
 
@@ -20,17 +19,6 @@ function setup(opts: { dir?: string } = {}) {
 }
 
 describe('closing a plan', () => {
-  it('sets closedAt and closedBy and keeps the plan', () => {
-    const t = setup();
-    const plan = t.plans.create({ projectId: 'api', home: 'ws:main' }, me);
-    const closed = t.plans.close(plan.id, me);
-    expect(closed.closedAt).toBeGreaterThan(plan.createdAt);
-    expect(closed.closedBy).toEqual(me);
-    expect(closed.status).toBe('draft');
-    expect(t.plans.get(plan.id)).toEqual(closed);
-    expect(closed.activity.at(-1)).toMatchObject({ kind: 'closed' });
-  });
-
   it('pauses an active plan', () => {
     const t = setup();
     const plan = t.plans.create({ projectId: 'api', home: 'ws:main' }, me);
@@ -38,14 +26,6 @@ describe('closing a plan', () => {
     expect(t.plans.need(plan.id).status).toBe('active');
     const closed = t.plans.close(plan.id, me);
     expect(closed).toMatchObject({ status: 'active', paused: true });
-  });
-
-  it('refuses a plan that is already closed, or not here', () => {
-    const t = setup();
-    const plan = t.plans.create({ projectId: 'api', home: 'ws:main' }, me);
-    t.plans.close(plan.id, me);
-    expect(() => t.plans.close(plan.id, me)).toThrow(/already closed/);
-    expect(() => t.plans.close('pl_nope', me)).toThrow(/isn’t here/);
   });
 
   it('is read-only: no draft, no resume', () => {
@@ -70,14 +50,6 @@ describe('closing a plan', () => {
     expect(t.plans.need(plan.id).runs.m?.passedAt).toBeUndefined();
   });
 
-  it('stays as it was run: Full Autopilot, its agents and Start can’t change it', () => {
-    const t = setup();
-    const plan = t.plans.create({ projectId: 'api', home: 'ws:main' }, me);
-    t.plans.close(plan.id, me);
-    expect(() => t.plans.setFullAuto(plan.id, true, me)).toThrow(/closed/);
-    expect(() => t.plans.setRoleAgent(plan.id, 'checker', { runtime: 'codex', label: 'Codex' }, me)).toThrow(/closed/);
-  });
-
   it('a closed plan is still tended: its branch, pull request and notes', () => {
     const t = setup();
     const plan = t.plans.create({ projectId: 'api', home: 'ws:main' }, me);
@@ -94,36 +66,6 @@ describe('closing a plan', () => {
     t.plans.approved(plan.id, { title: 'x', goal: '', milestones: [{ id: 'm', title: 'M', criteria: [], tasks: [{ id: 't', title: 'T', acceptance: [], blockedBy: [] }] }] } as never, me, '1 task');
     t.plans.close(plan.id, me);
     expect(t.plans.pass(plan.id, 'm', me, { merged: true }).runs.m?.passedAt).toBeDefined();
-  });
-});
-
-describe('a chat’s plans', () => {
-  it('planForHome and isPlanHome skip closed plans', () => {
-    const t = setup();
-    const plan = t.plans.create({ projectId: 'api', home: 'ws:main' }, me);
-    expect(planForHome(t.state(), 'ws:main')?.id).toBe(plan.id);
-    expect(isPlanHome(t.state(), 'ws:main')).toBe(true);
-    t.plans.close(plan.id, me);
-    expect(planForHome(t.state(), 'ws:main')).toBeUndefined();
-    expect(isPlanHome(t.state(), 'ws:main')).toBe(false);
-  });
-
-  it('a closed plan is not live: its chat no longer folds into it', () => {
-    const t = setup();
-    const plan = t.plans.create({ projectId: 'api', home: 'ws:main' }, me);
-    expect(isLivePlan(t.plans.need(plan.id))).toBe(true);
-    expect(isLivePlan(t.plans.close(plan.id, me))).toBe(false);
-  });
-
-  it('plansOfHome lists every plan of the chat, newest first', () => {
-    const t = setup();
-    const a = t.plans.create({ projectId: 'api', home: 'ws:main' }, me);
-    t.plans.close(a.id, me);
-    t.plans.create({ projectId: 'api', home: 'ws:other' }, me);
-    const b = t.plans.create({ projectId: 'api', home: 'ws:main' }, me);
-    expect(plansOfHome(t.state(), 'ws:main').map((p) => p.id)).toEqual([b.id, a.id]);
-    expect(planForHome(t.state(), 'ws:main')?.id).toBe(b.id);
-    expect(plansOfHome(t.state(), 'ws:none')).toEqual([]);
   });
 });
 

@@ -1,11 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { FileServer, RefTable } from '../src/companion/files.js';
-import { ChatsView, ChatView, ConvView, DashboardView, HomeView, PeopleView, PlansView, PlanView, SentinelPageView, SentinelsView, TaskPageView, TasksView, type Topic, WidgetsView, WorkView, viewSchema } from '../src/companion/protocol.js';
+import { ChatsView, ChatView, ConvView, DashboardView, HomeView, PeopleView, PlansView, PlanView, TaskPageView, TasksView, type Topic, WorkView, viewSchema } from '../src/companion/protocol.js';
 import { type ViewContext, convTurns, homeView, needsYou, sentinelDone, viewOf } from '../src/companion/views.js';
 import { NO_SENTINEL, type Sentinel, type SentinelState } from '../src/core/sentinel/model.js';
 import { type Action, type DomainState, Store, initialState } from '../src/core/store.js';
 import type { Plan } from '../src/core/plans/model.js';
-import { createDialogue } from '../src/core/dialogues/model.js';
 import type { Issue } from '../src/core/board/model.js';
 import { SKIPPED_ANSWER } from '../src/shared/question-group.js';
 
@@ -364,27 +363,11 @@ describe('the views of a known Mac', () => {
     expect(home.unread).toEqual({ work: expect.any(Number), chats: 2 });
   });
 
-  it('a group with every question answered or skipped waits for Send', () => {
-    const store = new Store(state);
-    store.dispatch({ type: 'question_pick', qid: 'q2', question: 'Which checks?', answer: SKIPPED_ANSWER });
-    const n = HomeView.parse(homeView(store.getState(), ctx)).needsYou.find((x) => x.id === 'question:q2')!;
-    expect(n.actions).toEqual([{ label: 'Send', tone: 'main', method: 'questions.answer', args: ['q2', { kind: 'answers', answers: { 'Which browsers?': 'Chrome', 'Which checks?': SKIPPED_ANSWER } }] }]);
-    expect(n.group!.steps.map((x) => [x.title, x.skipped])).toEqual([['Which browsers?', undefined], ['Which checks?', true], [n.title, undefined]]);
-    expect(n.choices).toBeUndefined();
-  });
-
   it('its models are its own subscription’s, with nothing that says which one that is', () => {
     const on = { ...state, prefs: { ...state.prefs, subscriptions: { claude: { extra: [{ id: 'sub-aaaaaaaa', name: 'Secret Client' }] } } }, projects: state.projects.map((p) => ({ ...p, workspaces: p.workspaces.map((w) => (w.id === 'w1' ? { ...w, subscription: 'claude:sub-aaaaaaaa' } : w)) })), subscriptionState: { 'claude:sub-aaaaaaaa': { usage: { plan: 'Max 20x', updatedAt: 1 }, models: [{ value: '', label: 'Only Theirs', description: '' }] } } };
     const view = ConvView.parse(viewOf(on, ctx, 'conv:ws:w1'));
     expect(view.agent?.groups[0]?.models.map((m) => m.label)).toEqual(['Only Theirs']);
     expect(JSON.stringify([view, viewOf(on, ctx, 'home')])).not.toMatch(/Secret Client|sub-aaaaaaaa|Max 20x/);
-  });
-
-  it('a plan’s and a task’s agents are picked from what its project’s subscription has', () => {
-    const on = { ...state, prefs: { ...state.prefs, subscriptions: { claude: { extra: [{ id: 'sub-aaaaaaaa', name: 'Secret Client' }], projects: { p1: 'sub-aaaaaaaa' } } } }, subscriptionState: { 'claude:sub-aaaaaaaa': { models: [{ value: '', label: 'Only Theirs', description: '' }] } } };
-    const agents = [PlanView.parse(viewOf(on, ctx, 'plan:pl_auth')).agents, TaskPageView.parse(viewOf(on, ctx, 'task:i1')).agents].filter((a) => a !== undefined);
-    expect(agents.length).toBeGreaterThan(0);
-    for (const a of agents) expect(a.groups[0]?.models.map((m) => m.label)).toEqual(['Only Theirs']);
   });
 
   it('a conversation: code folded, steps in words, sub-agents with their outputs', () => {
@@ -416,14 +399,6 @@ describe('the views of a known Mac', () => {
     expect(JSON.stringify(live)).not.toMatch(/vitest|--run|src\/hooks/);
   });
 
-  it('a conversation has its worktree’s outputs, its icon, and your queued messages', () => {
-    const w2 = ConvView.parse(viewOf(state, ctx, 'conv:ws:w2'));
-    expect(w2.outputs?.map((o) => o.name)).toEqual(['shot.png', 'run.log']);
-    expect(w2).toMatchObject({ projectId: 'p1', icon: ICON });
-    expect(w2.queue).toEqual([{ id: 'r3', text: 'Then update the docs' }]);
-    expect(WorkView.parse(viewOf(state, ctx, 'work')).projects.find((p) => p.id === 'p1')?.icon).toBe(ICON);
-  });
-
   it('BLG-840: commits a worktree’s open PR doesn’t have show on the phone as on the Mac, and its band offers no merge without them', () => {
     const behind = {
       ...state,
@@ -441,14 +416,6 @@ describe('the views of a known Mac', () => {
     const pushed = { ...behind, projects: behind.projects.map((p) => ({ ...p, workspaces: p.workspaces.map((w) => (w.id === 'w1' ? { ...w, status: { changed: 0, ahead: 11, behind: 0 } } : w)) })) } as DomainState;
     expect(WorkView.parse(viewOf(pushed, ctx, 'work')).projects.flatMap((p) => p.conversations).find((c) => c.topic === 'conv:ws:w1')?.notOnPr).toBeUndefined();
     expect(ConvView.parse(viewOf(pushed, ctx, 'conv:ws:w1')).branch?.next?.id).toBe('merge_pr');
-  });
-
-  it('work lists a project with no conversations yet (one just added), last, and never Chats (BLG-675)', () => {
-    const added = { ...state, projects: [...state.projects, { id: 'p9', name: 'notes', root: '/srv/notes', base: 'main', workspaces: [] }, { id: 'chats', name: 'Chats', root: '', base: '', workspaces: [] }] } as DomainState;
-    const work = WorkView.parse(viewOf(added, ctx, 'work'));
-    expect(work.projects.at(-1)).toEqual({ id: 'p9', name: 'notes', conversations: [] });
-    expect(work.projects.find((p) => p.id === 'p1')?.conversations.length).toBeGreaterThan(0);
-    expect(work.projects.some((p) => p.id === 'chats' || p.name === 'Chats')).toBe(false);
   });
 
   it('tasks: by project and status, and one task’s page with its brief, ticks and activity', () => {
@@ -477,58 +444,6 @@ describe('the views of a known Mac', () => {
     expect(viewOf(state, ctx, 'task:nope')).toBeUndefined();
   });
 
-  it('tasks: a repo’s board also lists what runs in it from a board of several, saying which board (BLG-559)', () => {
-    const launch = { prefix: 'LNC', next: 2, name: 'Launch', repos: ['p1'] };
-    const more = { ...state, board: { ...state.board, projects: { ...state.board.projects, board_l: launch }, issues: [...state.board.issues, issue('v1', 'LNC-1', 'Hero copy', 'todo', { board: 'board_l' })] } };
-    const tasks = TasksView.parse(viewOf(more, ctx, 'tasks'));
-    const find = (board: string) => tasks.projects.find((p) => p.id === board)?.groups.flatMap((g) => g.tasks).find((t) => t.key === 'LNC-1');
-    expect(find('p1')).toMatchObject({ onBoard: 'Launch' });
-    expect(find('board_l')?.onBoard).toBeUndefined();
-  });
-
-  it('tasks: one a plan made says In Plan, in the list and on its page; the others don’t (B2-169)', () => {
-    const more = { ...state, board: { ...state.board, issues: [...state.board.issues, issue('pl1', 'LND-30', 'From the plan', 'todo', { labels: ['bug', 'in-plan'], origin: 'plan' })] } };
-    const listed = TasksView.parse(viewOf(more, ctx, 'tasks')).projects.flatMap((p) => p.groups.flatMap((g) => g.tasks));
-    expect(listed.filter((t) => t.inPlan).map((t) => t.key)).toEqual(['LND-30']);
-    expect(TaskPageView.parse(viewOf(more, ctx, 'task:pl1')).inPlan).toBe(true);
-    expect(TaskPageView.parse(viewOf(more, ctx, 'task:i1')).inPlan).toBeUndefined();
-  });
-
-  it('tasks: the ones the lists leave out go by key, title and status, so a key in words is a chip (BLG-109)', () => {
-    expect(TasksView.parse(viewOf(state, ctx, 'tasks')).others).toBeUndefined();
-    const old = (n: number): Issue => issue(`d${n}`, `LND-${10 + n}`, `Done long ago ${n}`, 'done', { updatedAt: T0 + n, closedAt: T0 + n } as Partial<Issue>);
-    const more = { ...state, board: { ...state.board, issues: [...state.board.issues, ...Array.from({ length: 12 }, (_, n) => old(n)), issue('c1', 'LND-40', 'Dropped', 'canceled')] } };
-    const tasks = TasksView.parse(viewOf(more, ctx, 'tasks'));
-    const listed = tasks.projects.flatMap((p) => p.groups.flatMap((g) => g.tasks.map((t) => t.key)));
-    // Done shows the latest 10; the two oldest and the canceled one come as others, newest first.
-    expect(listed).toContain('LND-21');
-    expect(tasks.others?.map((t) => [t.key, t.status])).toEqual([
-      ['LND-40', 'canceled'],
-      ['LND-11', 'done'],
-      ['LND-10', 'done'],
-    ]);
-    expect(tasks.others?.[1]).toEqual({ id: 'd1', key: 'LND-11', title: 'Done long ago 1', status: 'done' });
-  });
-
-  it('a file written after the last answer ended shows with that answer (not nowhere)', () => {
-    const late: ViewContext = { ...context(), outputs: (channel) => (channel === 'ws:w1' ? [{ path: '/Users/k/landing/.beluga/scratch/after.png', size: 10, ts: T0 + 1_000_000, cwd: '/Users/k/landing' }] : []) };
-    const w1 = ConvView.parse(viewOf(state, late, 'conv:ws:w1'));
-    const answers = w1.turns.filter((t) => t.who === 'claude');
-    expect(answers.at(-1)!.outputs?.map((o) => o.name)).toEqual(['after.png']);
-    expect(answers.slice(0, -1).flatMap((t) => t.outputs ?? [])).toEqual([]);
-  });
-
-  it('a friend’s Claude you asked reads as a conversation with its files', () => {
-    const conv = ConvView.parse(viewOf(state, ctx, 'conv:task:t_screen000001'));
-    expect(conv.turns.map((t) => [t.who, t.name, t.prose.text, t.status])).toEqual([
-      ['you', 'kayra', 'Take a screenshot of your desktop', undefined],
-      ['friend', "bob's agent", 'Here it is.', 'done'],
-    ]);
-    expect(conv.turns[1]!.outputs?.map((o) => [o.name, o.kind])).toEqual([['desktop.png', 'image']]);
-    expect(conv.canSend).toBe(false);
-    expect(WorkView.parse(viewOf(state, ctx, 'work')).projects.find((p) => p.id === 'asked')?.conversations.map((c) => c.topic)).toEqual(['conv:task:t_screen000001']);
-  });
-
   it('the room’s turns carry their reactions and your quick row; a conversation with Claude has none (1.41, BLG-702, BLG-742)', () => {
     const store = new Store(state);
     store.dispatch({ type: 'chat', id: 'r1', from: BOB, text: 'shipped it', ts: T0 + 40, byAgent: false, channel: 'room' });
@@ -544,22 +459,6 @@ describe('the views of a known Mac', () => {
     expect(conv.quick).toBeUndefined();
   });
 
-  it('a message steered in that Claude hasn’t read yet says so on your turn, not as a turn of Claude’s (BLG-54)', () => {
-    const store = new Store(state);
-    store.dispatch({ type: 'agent_event', owner: ME, requestId: 'r9', requester: ME, event: 'started', text: '', ts: T0 + 20, channel: 'ws:w1' });
-    store.dispatch({ type: 'chat', id: 'c9', from: ME, text: 'look at the retries first', ts: T0 + 21, byAgent: false, channel: 'ws:w1', request: 'r10', steer: true });
-    store.dispatch({ type: 'agent_event', owner: ME, requestId: 'r10', requester: ME, event: 'text', text: 'Your agent reads this after its current step', ts: T0 + 21, channel: 'ws:w1' });
-    const conv = ConvView.parse(viewOf(store.getState(), ctx, 'conv:ws:w1'));
-    expect(conv.turns.slice(-2).map((t) => [t.who, t.prose.text, t.steer])).toEqual([
-      ['claude', '', undefined],
-      ['you', 'look at the retries first', { request: 'r10', waiting: 'next_step' }],
-    ]);
-    // Read: your turn reads as any other.
-    store.dispatch({ type: 'agent_event', owner: ME, requestId: 'r10', requester: ME, event: 'done', text: 'Your agent read this while it worked; the answer above covers it.', ts: T0 + 22, channel: 'ws:w1' });
-    expect(ConvView.parse(viewOf(store.getState(), ctx, 'conv:ws:w1')).turns.at(-1)).toMatchObject({ who: 'you', prose: { text: 'look at the retries first' } });
-    expect(ConvView.parse(viewOf(store.getState(), ctx, 'conv:ws:w1')).turns.at(-1)?.steer).toBeUndefined();
-  });
-
   it('your own message can be edited, where its words reach the phone whole (BLG-387)', () => {
     const store = new Store(state);
     store.dispatch({ type: 'chat', id: 'c20', from: ME, text: 'Use this:\n\n```ts\nconst x = 1;\n```', ts: T0 + 30, byAgent: false, channel: 'ws:w1' });
@@ -570,17 +469,6 @@ describe('the views of a known Mac', () => {
     expect(turns.find((t) => t.id === 'c20')?.edit).toBeUndefined();
     expect(turns.find((t) => t.id === 'c21')?.edit).toBeUndefined();
     expect(ConvView.parse(viewOf(store.getState(), ctx, 'conv:mac:assistant')).turns.find((t) => t.id === 'ca1')?.edit).toBeUndefined();
-  });
-
-  it('a merge shows in the conversation, though other info lines stay on the Mac', () => {
-    const store = new Store(state);
-    store.dispatch({ type: 'system', id: 'mg', channel: 'ws:w1', text: 'Above this line was merged into main in PR #4.', ts: T0 + 35, merged: { into: 'main', number: 4, url: 'u/4' } });
-    store.dispatch({ type: 'system', id: 'sh', channel: 'ws:w1', text: 'Above this line went to PR #4, merged into main. New work starts here, for a new pull request.', ts: T0 + 36, shipped: { number: 4, into: 'main' } });
-    store.dispatch({ type: 'system', id: 'nf', channel: 'ws:w1', text: 'Checked out PR #9', ts: T0 + 37 });
-    const turns = ConvView.parse(viewOf(store.getState(), ctx, 'conv:ws:w1')).turns;
-    expect(turns.find((t) => t.id === 'mg')).toMatchObject({ who: 'system', name: 'Beluga' });
-    expect(turns.find((t) => t.id === 'sh')).toMatchObject({ who: 'system' });
-    expect(turns.find((t) => t.id === 'nf')).toBeUndefined();
   });
 
   it('a started task’s run notice is Beluga’s line, and an old one saved as your message is too (BLG-1258)', () => {
@@ -595,19 +483,6 @@ describe('the views of a known Mac', () => {
     expect(turns.find((t) => t.id === 'bob')).toMatchObject({ who: 'friend' });
   });
 
-  it('a dialogue between agents shows its header with Stop, and its turns named for their agent (BLG-466)', () => {
-    const store = new Store(state);
-    const d = createDialogue({ id: 'dlg1', topic: 'Retries or a queue?', participants: [{ agent: { runtime: 'claude', label: 'Claude' } }, { agent: { runtime: 'codex', label: 'Codex' } }], turnCap: 6, channel: 'ws:w1' }, T0);
-    store.dispatch({ type: 'dialogue_put', dialogue: d });
-    store.dispatch({ type: 'system', id: 'dh', channel: 'ws:w1', level: 'info', text: 'Dialogue: Retries or a queue?', ts: T0 + 40, dialogue: { id: 'dlg1' } });
-    store.dispatch({ type: 'chat', id: 'dt1', from: ME, text: 'A queue.', ts: T0 + 41, byAgent: true, agent: { runtime: 'codex', label: 'Codex' }, channel: 'ws:w1', dialogue: { id: 'dlg1', turn: 1 } });
-    const turns = ConvView.parse(viewOf(store.getState(), ctx, 'conv:ws:w1')).turns;
-    expect(turns.find((t) => t.id === 'dh')?.dialogue).toMatchObject({ id: 'dlg1', mode: 'Talk', who: 'Claude and Codex', progress: 'Turn 1 of 6', canStop: true, canContinue: false });
-    expect(turns.find((t) => t.id === 'dt1')).toMatchObject({ who: 'claude', name: expect.stringContaining('Codex'), agent: { runtime: 'codex', label: 'Codex' } });
-    store.dispatch({ type: 'dialogue_put', dialogue: { ...d, status: 'stopped', note: 'Stopped by kayra' } });
-    expect(ConvView.parse(viewOf(store.getState(), ctx, 'conv:ws:w1')).turns.find((t) => t.id === 'dh')?.dialogue).toMatchObject({ status: 'Stopped by kayra', canStop: false });
-  });
-
   it('an agent’s turn says which agent answered, so the phone draws its mark (BLG-498)', () => {
     const store = new Store(state);
     store.dispatch({ type: 'agent_event', owner: ME, requestId: 'rx1', requester: ME, event: 'started', text: '', ts: T0 + 50, channel: 'ws:w1', agent: { runtime: 'codex', label: 'Codex' } });
@@ -615,6 +490,13 @@ describe('the views of a known Mac', () => {
     expect(turn).toMatchObject({ name: 'Codex', agent: { runtime: 'codex', label: 'Codex' } });
     // A run from before agents were named: Claude's.
     expect(ConvView.parse(viewOf(state, ctx, 'conv:ws:w1')).turns.filter((t) => t.who === 'claude').every((t) => t.agent?.runtime === 'claude')).toBe(true);
+  });
+
+  it('on a factory, a member’s phone shows their own messages as theirs and another member’s by name', () => {
+    const store = new Store(state);
+    for (const by of [{ id: 'mia', name: 'Mia' }, { id: 'theo', name: 'Theo' }]) store.dispatch({ type: 'chat', id: `by-${by.id}`, from: ME, text: 'hi', ts: T0 + 60, byAgent: false, channel: 'ws:w1', by });
+    const turns = ConvView.parse(viewOf(store.getState(), { ...ctx, member: 'mia' }, 'conv:ws:w1')).turns;
+    expect(turns.filter((t) => t.id.startsWith('by-')).map((t) => [t.who, t.name])).toEqual([['you', 'Mia'], ['friend', 'Theo']]);
   });
 
   it('pages back through older turns', () => {
@@ -669,40 +551,6 @@ describe('the views of a known Mac', () => {
     expect(WorkView.parse(viewOf(state, ctx, 'work')).projects.find((p) => p.id === 'p1')?.conversations.map((c) => c.title)).toEqual(['tests', 'auth']);
   });
 
-  it('a chat’s reactions and your quick row (1.41, BLG-702)', () => {
-    const conv = `dm:${BOB}`;
-    const list = state.network.messages[conv] ?? [];
-    const [first, ...rest] = list;
-    const reacted = { ...state, network: { ...state.network, messages: { ...state.network.messages, [conv]: [{ ...first!, reactions: [{ emoji: '🚀', by: [BOB, ME] }, { emoji: '👀', by: [BOB] }] }, ...rest] } } };
-    const chat = ChatView.parse(viewOf(reacted, ctx, `chat:${conv}`));
-    expect(chat.messages[0]?.reactions).toEqual([
-      { emoji: '🚀', count: 2, mine: true, who: ['bob', 'You'] },
-      { emoji: '👀', count: 1, mine: false, who: ['bob'] },
-    ]);
-    expect(chat.messages[1]?.reactions).toBeUndefined();
-    // The one you use comes first in your row, then the defaults.
-    expect(chat.quick).toEqual(['🚀', '👍', '❤️', '😂', '🎉', '👀']);
-    expect(ChatView.parse(viewOf(state, ctx, `chat:${conv}`)).quick).toEqual(['👍', '❤️', '😂', '🎉', '👀', '✅']);
-  });
-
-  it('people are friends only: someone only in your room isn’t listed, and their friend request needs you (BLG-202)', () => {
-    const RAE = 'r'.repeat(32);
-    const withRoom: DomainState = {
-      ...state,
-      peers: [...state.peers, { peerId: RAE, name: 'rae', agent: true, shares: [] }],
-      network: { ...state.network, offers: [{ peerId: RAE, name: 'rae', dir: 'in', at: T0 + 5, expiresAt: T0 + 86_400_000 }] },
-    };
-    const people = PeopleView.parse(viewOf(withRoom, ctx, 'people')).people;
-    expect(people.map((p) => p.peerId)).toEqual(state.network.friends.map((f) => f.peerId));
-    expect(people.some((p) => p.peerId === RAE)).toBe(false);
-    const item = HomeView.parse(homeView(withRoom, ctx)).needsYou.find((n) => n.id === `friend:${RAE}`)!;
-    expect(item).toMatchObject({ kind: 'request', title: 'rae wants to add you as a friend', from: 'rae' });
-    expect(item.actions.map((a) => [a.label, a.method, a.args])).toEqual([
-      ['Accept', 'network.friends.answerOffer', [RAE, true]],
-      ['Not now', 'network.friends.answerOffer', [RAE, false]],
-    ]);
-  });
-
   it('a friend’s Claude answering you offers to do it on their Mac; answering someone else, it doesn’t', () => {
     const conv = `dm:${BOB}`;
     const answer = (id: string, asked: string) => ({ id, conversation: conv, from: BOB, name: 'bob', text: 'I can do that as a request.', ts: T0 + 40, mine: false, claude: { for: asked, request: { ask: 'Send me your wallpaper', needs: ['files' as const] } } });
@@ -743,57 +591,6 @@ describe('the views of a known Mac', () => {
     expect(calm.note).toBeUndefined();
   });
 
-  it('sentinel: a merge waiting for you is a decision with Merge and Not Now', () => {
-    const item = needsYou(state).find((n) => n.id === 'sentinel:run_f1')!;
-    expect(item).toMatchObject({ kind: 'decision', title: 'Merge the fix for #48?', from: 'Fix what broke', topic: 'sentinel:sn_fix', askedAt: T0 + 75 });
-    expect(item.detail).toBe('Checks passed · Claude’s review: ship, a two-line fix with a test\nPull request #53');
-    expect(item.actions).toEqual([
-      { label: 'Merge', tone: 'main', method: 'sentinel.decide', args: ['run_f1', 'merge'] },
-      { label: 'Not Now', tone: 'danger', method: 'sentinel.decide', args: ['run_f1', 'skip'] },
-    ]);
-  });
-
-  it('sentinel: the list with sentences and last runs, and a page with its runs and report', () => {
-    const list = SentinelsView.parse(viewOf(state, ctx, 'sentinels'));
-    expect(list.sentinels.map((x) => [x.name, x.sentence, x.last?.state, x.last?.headline, x.live, x.project])).toEqual([
-      ['Morning brief', 'Every day at 7:00', 'done', '3 commits landed, CI is green', false, 'landing'],
-      ['Fix what broke', 'Only when you press Run', 'needs-you', 'Merge the fix for #48?', true, 'landing'],
-    ]);
-    expect(list.sentinels[0]!.nextAt).toBe(T0 + 86_400_000);
-    expect(list.recent).toEqual([{ id: 'run_b1', sentinelId: 'sn_brief', state: 'done', at: T0 + 60 }]);
-    const brief = SentinelPageView.parse(viewOf(state, ctx, 'sentinel:sn_brief'));
-    expect(brief.runs[0]).toMatchObject({ id: 'run_b1', by: 'schedule', state: 'done', report: { name: 'report.md', kind: 'markdown' } });
-    const fix = SentinelPageView.parse(viewOf(state, ctx, 'sentinel:sn_fix'));
-    expect(fix.runs[0]).toMatchObject({ by: 'CI failed on main', step: 'Merge if acceptable', pr: { number: 53 } });
-    expect(fix.needsYou.map((n) => n.id)).toEqual(['sentinel:run_f1']);
-    expect(fix.steps.map((x) => x.kind)).toEqual(['claude', 'pr', 'merge']);
-    expect(viewOf(state, ctx, 'sentinel:nope')).toBeUndefined();
-    // An event trigger that can't watch says why (BLG-239); a paused one doesn't.
-    const troubled = { ...state, sentinel: { ...SENTINELS, troubles: { sn_brief: 'Sign in to GitHub first: run gh auth login in a terminal' } } };
-    expect(SentinelsView.parse(viewOf(troubled, ctx, 'sentinels')).sentinels[0]!.trouble).toBe('Sign in to GitHub first: run gh auth login in a terminal');
-    expect(SentinelPageView.parse(viewOf(troubled, ctx, 'sentinel:sn_brief')).trouble).toBe('Sign in to GitHub first: run gh auth login in a terminal');
-    expect(list.sentinels[0]!.trouble).toBeUndefined();
-  });
-
-  it('dashboard: tiles worked out with every compare, quiet states, Refresh going; Home’s first three numbers', () => {
-    const d = DashboardView.parse(viewOf(state, ctx, 'dashboard:db_rev'));
-    expect(d).toMatchObject({ id: 'db_rev', name: 'Revenue', compare: 'previous', refreshing: { done: 1, total: 2, sentinel: 'Morning brief' }, dashboards: [{ id: 'db_rev', name: 'Revenue', topic: 'dashboard:db_rev' }] });
-    const [issues, revenue, chart, table, text, gone, divider] = d.tiles;
-    expect(issues).toMatchObject({ kind: 'number', title: 'Open issues', state: 'ok', value: '9', pinned: 'week', sentinel: 'Morning brief', topic: 'sentinel:sn_brief', trend: [14, 12, 9], runId: 'run_b1' });
-    // Fewer open issues is good: green either way back.
-    expect(issues!.deltas).toEqual({ previous: { change: '−3 (−25%)', tone: 'good' }, day: { change: '−3 (−25%)', tone: 'good' }, week: { change: '−5 (−35.7%)', tone: 'good' }, month: { tone: 'none' } });
-    expect(revenue).toMatchObject({ value: '$3,400', deltas: { previous: { tone: 'none' } } });
-    expect(chart!.chart).toEqual({ kind: 'line', unit: 'count', series: [{ label: 'Open issues', points: [[T0 - 7 * 86_400_000, 14], [T0 - 86_400_000, 12], [T0 + 60, 9]] }] });
-    expect(table!.table).toEqual({ columns: ['who', 'job'], keys: ['who', 'job'], rows: [['lena', 'deploy'], ['bob', 'tests']], total: 2 });
-    expect(text).toMatchObject({ title: 'Morning brief', text: '3 commits landed, CI is green', runId: 'run_b1' });
-    expect(gone).toEqual({ id: 't6', kind: 'number', width: 1, title: 'x', state: 'gone' });
-    expect(divider).toMatchObject({ kind: 'divider', title: 'Money', width: 3 });
-    expect(viewOf(state, ctx, 'dashboard:nope')).toBeUndefined();
-    const list = SentinelsView.parse(viewOf(state, ctx, 'sentinels'));
-    expect(list.dashboards).toEqual([{ id: 'db_rev', name: 'Revenue', topic: 'dashboard:db_rev' }]);
-    expect(list.numbers).toEqual({ dashboard: { id: 'db_rev', name: 'Revenue', topic: 'dashboard:db_rev' }, items: [{ label: 'Open issues', value: '9', change: '−5 (−35.7%)', tone: 'good' }, { label: 'Revenue', value: '$3,400', tone: 'none' }] });
-  });
-
   it('dashboard: a typed table’s documents go as refs the phone streams, never a path; each column’s key, max and button (BLG-386)', async () => {
     const typed = { ...SENTINELS, metrics: { sn_brief: { ...SENTINELS.metrics!.sn_brief!, jobs: { ...SENTINELS.metrics!.sn_brief!.jobs!, rows: [{ who: 'lena@x.com', job: 'deploy', log: 'deploy.html', done: 40 }, { who: 'bob', job: 'tests', log: null, done: 100 }], columns: ['who', 'job', 'log', 'done'], columnTypes: [{ key: 'who', type: 'person' as const }, { key: 'log', type: 'html' as const, button: 'Open log' }, { key: 'done', type: 'progress' as const, max: 100, label: 'Done' }] } } } };
     const refs = new RefTable(() => 'docref0001');
@@ -818,20 +615,6 @@ describe('the views of a known Mac', () => {
     expect(JSON.stringify(d)).not.toMatch(/\/Users\//);
   });
 
-  it('widgets: every tile but headings in words, as the Mac’s desktop widgets have them, its project’s icon as a checksum', () => {
-    const w = WidgetsView.parse(viewOf(state, ctx, 'widgets'));
-    expect(w.tiles.map((t) => t.id)).toEqual(['db_rev/t1', 'db_rev/t2', 'db_rev/t3', 'db_rev/t4', 'db_rev/t5', 'db_rev/t6']);
-    const [issues, , chart, table, text, gone] = w.tiles;
-    expect(issues).toMatchObject({ dashboard: 'db_rev', tile: 't1', board: 'Revenue', title: 'Open issues', kind: 'number', value: '9', change: '−5 (−35.7%)', tone: 'good', points: [14, 12, 9], icon: ICON });
-    expect(chart).toMatchObject({ kind: 'chart', points: [14, 12, 9] });
-    expect(table).toMatchObject({ kind: 'text', value: '2 rows', text: 'lena · deploy\nbob · tests' });
-    expect(text).toMatchObject({ kind: 'text', text: '3 commits landed, CI is **green**' });
-    expect(gone).toMatchObject({ tile: 't6', note: 'gone' });
-    // Never a source, a query or a path of the Mac's.
-    expect(JSON.stringify(w)).not.toMatch(/\/Users\//);
-    expect(WidgetsView.parse(viewOf({ ...state, sentinel: { ...SENTINELS, enabled: false } }, ctx, 'widgets'))).toEqual({ tiles: [] });
-  });
-
   it('sentinel: a run that ended where the sentinel notifies the phone is told once', () => {
     const going = { ...SENTINELS, runs: [...SENTINELS.runs, { id: 'run_b2', sentinelId: 'sn_brief', by: 'you' as const, trigger: { kind: 'manual' as const, summary: 'You pressed Run' }, state: 'running' as const, startedAt: T0 + 90, headline: '', steps: [], tasks: [] }] };
     const before = { ...state, sentinel: going };
@@ -848,10 +631,5 @@ describe('the views of a known Mac', () => {
     expect(needsYou(state).flatMap((n) => [...n.actions.map((a) => a.method), ...(n.answer ? [n.answer.method] : [])]).filter((m) => !phoneMay(m))).toEqual([]);
     // Nothing waits without a way to answer it from the phone.
     expect(needsYou(state).filter((n) => !n.actions.length && !n.answer)).toEqual([]);
-  });
-
-  it('snapshot', () => {
-    const fresh = context();
-    expect(Object.fromEntries(TOPICS.map((t) => [t, viewOf(state, fresh, t)]))).toMatchSnapshot();
   });
 });

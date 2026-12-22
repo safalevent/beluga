@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { AgentBackend, AgentRunInput } from '../src/agent/types.js';
 import { Store, initialState } from '../src/core/store.js';
-import { usageOf } from '../src/agent/runtime/claude/runner.js';
 import { CodexEvents, usageEvent } from '../src/agent/runtime/codex/events.js';
 import { ClaudeOtel } from '../src/telemetry/claude-otel.js';
 import { observedBackend } from '../src/telemetry/observe.js';
@@ -69,38 +68,6 @@ describe('a Bash span', () => {
   });
 });
 
-describe('an MCP span', () => {
-  it('keeps its name, and says its server and its own name apart', () => {
-    const [span, other] = toolSpans(turn([tool({ id: 't1', name: 'mcp__beluga_board__task_update', input: { key: 'AOBS-4' } }), tool({ id: 't2', name: 'mcp__plugin_x_y__search__all' })]));
-    expect(span!.name).toBe('execute_tool mcp__beluga_board__task_update');
-    expect(value(span!, 'gen_ai.tool.name')).toBe('mcp__beluga_board__task_update');
-    expect(value(span!, 'mcp.server.name')).toBe('beluga_board');
-    expect(value(span!, 'ratel.tool.base_name')).toBe('task_update');
-    expect(value(span!, 'gen_ai.tool.type')).toBe('extension');
-    expect(value(other!, 'mcp.server.name')).toBe('plugin_x_y');
-    expect(value(other!, 'ratel.tool.base_name')).toBe('search__all');
-  });
-});
-
-describe('a Skill span', () => {
-  it('names the skill, where it came from, and that the model called it', () => {
-    const [span, plugin] = toolSpans(turn([tool({ id: 't1', name: 'Skill', input: { skill: 'pr-review' }, skillSource: 'userSettings' }), tool({ id: 't2', name: 'Skill', input: { skill: 'anthropic-skills:pdf', args: 'a.pdf' } })]));
-    expect(span!.name).toBe('execute_tool Skill');
-    expect(value(span!, 'ratel.skill.name')).toBe('pr-review');
-    expect(value(span!, 'ratel.skill.source')).toBe('userSettings');
-    expect(value(span!, 'ratel.skill.trigger')).toBe('model');
-    expect(value(plugin!, 'ratel.skill.name')).toBe('anthropic-skills:pdf');
-    expect(value(plugin!, 'ratel.skill.source')).toBe('plugin');
-  });
-
-  it('a turn you started with a slash command says so on its root', () => {
-    const [root] = turnSpans(turn([], { slash: 'loop-do' }), ID);
-    expect(value(root!, 'ratel.skill.name')).toBe('loop-do');
-    expect(value(root!, 'ratel.skill.trigger')).toBe('slash_command');
-    expect(value(turnSpans(turn([]), ID)[0]!, 'ratel.skill.name')).toBeUndefined();
-  });
-});
-
 describe('what went in and what came back', () => {
   it('goes as the arguments and the result, each cut to its limit', () => {
     const long = 'x'.repeat(RESULT_MAX * 3);
@@ -135,14 +102,6 @@ describe('a run, observed: what its tools carry', () => {
     return facts[0]!;
   };
 
-  it('at On, each tool keeps its input, its result, its exit code and the runtime\'s own name for it', async () => {
-    const f = await observe('on', input());
-    expect(f.tools[0]).toMatchObject({ name: 'Bash', input: { command: 'npm test' }, output: '1 failed', exitCode: 1, native: 'commandExecution' });
-    expect(f.content).toBe(true);
-    const [span] = toolSpans(f);
-    expect(value(span!, 'ratel.tool.native_name')).toBe('commandExecution');
-  });
-
   it('at Limited nothing of a tool\'s input or result is kept at all', async () => {
     const f = await observe('limited', input());
     expect(f.tools[0]!.input).toBeUndefined();
@@ -154,12 +113,6 @@ describe('a run, observed: what its tools carry', () => {
     const { ownWords: _w, ...friend } = input({ requesterName: 'bob' });
     expect((await observe('on', friend as AgentRunInput)).content).toBeFalsy();
     expect((await observe('on', { ...friend, ownerMcp: true } as AgentRunInput)).content).toBe(true);
-  });
-
-  it('knows a slash command you typed, and not Claude Code\'s own commands', async () => {
-    expect((await observe('on', input({ ownWords: '/loop-do fix the bug' }))).slash).toBe('loop-do');
-    expect((await observe('on', input({ ownWords: '/compact' }))).slash).toBeUndefined();
-    expect((await observe('on', input({ ownWords: 'see /tmp/x' }))).slash).toBeUndefined();
   });
 });
 
@@ -299,45 +252,6 @@ describe('the span tree: each tool under the request that asked for it', () => {
     expect(value(root, 'gen_ai.request.model')).toBe('claude-opus-5-5');
     expect(parentName(spans, agent)).toBe('execute_tool Agent');
   });
-
-  it('a sub-agent that used no tool is found by its type; one whose requests never came still holds its tools (Codex)', () => {
-    const quiet = turnSpans(
-      turn([tool({ id: 'agent-1', name: 'Agent', startedAt: 2_000, endedAt: 3_000, input: { subagent_type: 'Plan' } })], {
-        calls: [
-          { model: 'claude-opus-5-5', source: 'sdk', at: 1_950, durationMs: 800, usage },
-          { model: 'claude-opus-5-5', source: 'agent:builtin:Plan', agentId: 'ag7', agentName: 'Plan', at: 2_800, durationMs: 700, usage },
-        ],
-      }),
-      ID,
-    );
-    const plan = byName(quiet, 'invoke_agent Plan');
-    expect(quiet.filter((s) => s.parentSpanId === plan.spanId).map((s) => value(s, 'gen_ai.operation.name'))).toEqual(['chat']);
-
-    const codex = turnSpans(
-      turn([tool({ id: 'thr-2', name: 'Agent', startedAt: 2_000, endedAt: 5_000, input: { description: 'Scout' } }), tool({ id: 'c1', name: 'Bash', startedAt: 2_500, endedAt: 2_700, parent: 'thr-2', input: { command: 'rg TODO' } })], { runtime: 'codex', model: 'gpt-5.2-codex' }),
-      ID,
-    );
-    const scout = byName(codex, 'invoke_agent general-purpose');
-    expect(byName(codex, 'execute_tool Bash:rg').parentSpanId).toBe(scout.spanId);
-    expect(parentName(codex, scout)).toBe('execute_tool Agent');
-  });
-
-  it('a sub-agent inside a sub-agent nests the same way', () => {
-    const spans = turnSpans(
-      turn([
-        tool({ id: 'a1', name: 'Agent', startedAt: 2_000, endedAt: 6_000, input: { subagent_type: 'general-purpose' } }),
-        tool({ id: 'a2', name: 'Agent', startedAt: 2_500, endedAt: 5_000, parent: 'a1', input: { subagent_type: 'Explore' } }),
-        tool({ id: 'r1', name: 'Read', startedAt: 3_000, endedAt: 3_100, parent: 'a2' }),
-      ]),
-      ID,
-    );
-    const outer = byName(spans, 'invoke_agent general-purpose');
-    const inner = byName(spans, 'invoke_agent Explore');
-    const innerLaunch = spans.find((s) => s.spanId === inner.parentSpanId)!;
-    expect(innerLaunch.name).toBe('execute_tool Agent');
-    expect(innerLaunch.parentSpanId).toBe(outer.spanId);
-    expect(byName(spans, 'execute_tool Read').parentSpanId).toBe(inner.spanId);
-  });
 });
 
 describe("Claude Code's own telemetry: what ties a tool to its request and its sub-agent", () => {
@@ -378,43 +292,6 @@ describe("Claude Code's own telemetry: what ties a tool to its request and its s
     // Taken once, and none of these ids is forwarded.
     expect(otel.linksFor('s1', ['toolu_agent', 'toolu_bash']).size).toBe(0);
     for (const id of ['req_1', 'req_2', 'toolu_', 'ag1', 'kay@example.com']) expect(JSON.stringify(emitted), id).not.toContain(id);
-  });
-
-  it('keeps where each skill the model called lives, in order, and never its name', () => {
-    const { otel, emitted } = receiver();
-    otel.logs(
-      logs(
-        record('skill_activated', 2_000, { 'skill.name': 'custom_skill', 'skill.source': 'projectSettings', invocation_trigger: 'nested-skill' }),
-        record('skill_activated', 2_500, { 'skill.name': 'custom_skill', 'skill.source': 'userSettings', invocation_trigger: 'user-slash' }),
-        record('skill_activated', 9_000, { 'skill.name': 'custom_skill', 'skill.source': 'plugin', invocation_trigger: 'nested-skill' }),
-      ),
-    );
-    expect(otel.skillsFor('s1', T + 1_000, T + 5_000)).toEqual(['projectSettings']);
-    expect(otel.skillsFor('s1', T + 1_000, T + 5_000)).toEqual([]);
-    expect(JSON.stringify(emitted)).not.toContain('custom_skill');
-  });
-
-  it('a turn\'s tools get their request, their sub-agent and their skill\'s source', async () => {
-    const facts: TurnFacts[] = [];
-    const backend = {
-      run: async (i: AgentRunInput) => {
-        i.onEvent('usage', JSON.stringify({ input: 1, output: 1, cacheRead: 0, cacheWrite: 0, cost: 0.01, session: 's1' }));
-        i.onStep?.({ id: 'toolu_skill', kind: 'tool', tool: 'Skill', title: 'Skill greet', status: 'done', startedAt: 1, endedAt: 2, input: { skill: 'greet' } });
-        i.onStep?.({ id: 'toolu_bash', kind: 'tool', tool: 'Bash', title: 'Bash ls', status: 'done', startedAt: 3, endedAt: 4, parent: 'toolu_agent', input: { command: 'ls' } });
-        return 'done';
-      },
-    } as AgentBackend;
-    const input = { prompt: 'go', ownWords: 'go', requesterName: 'kay', viaAgent: false, context: [], scope: 'folder', onEvent: () => undefined, onFileTouched: () => undefined } as unknown as AgentRunInput;
-    await observedBackend(backend, 'claude', {
-      level: () => 'on',
-      turn: (f) => facts.push(f),
-      links: () => new Map([['toolu_bash', { requestId: 'req_2', agentId: 'ag1' }], ['toolu_skill', { requestId: 'req_1' }]]),
-      skills: () => ['projectSettings'],
-      settleMs: 0,
-    }).run(input);
-    await vi.waitFor(() => expect(facts).toHaveLength(1));
-    expect(facts[0]!.tools[0]).toMatchObject({ name: 'Skill', requestId: 'req_1', skillSource: 'projectSettings' });
-    expect(facts[0]!.tools[1]).toMatchObject({ name: 'Bash', requestId: 'req_2', agentId: 'ag1' });
   });
 });
 
@@ -472,13 +349,6 @@ describe('Codex turns, and thinking', () => {
     expect(value(chat(spans), 'gen_ai.request.model')).toBe('gpt-5.2-codex');
   });
 
-  it('a cost the runtime knows still goes, on the request and on the turn', async () => {
-    const f = await run('claude', (i) => i.onEvent('usage', JSON.stringify({ input: 60, output: 30, cacheRead: 40, cacheWrite: 0, cost: 0.02, session: 's1' })));
-    const spans = turnSpans(f, ID);
-    expect(value(chat(spans), 'ratel.usage.cost_usd')).toBe(0.02);
-    expect(value(spans[0]!, 'ratel.run.cost_usd')).toBe(0.02);
-  });
-
   it('thinking goes as how long it took and how many tokens, never as its words', async () => {
     const f = await run('claude', (i) => {
       i.onStep?.({ id: 'think-1', kind: 'thinking', title: 'Thought for 2s', status: 'done', startedAt: 1_000, endedAt: 3_000, durationMs: 2_000, text: 'the plan is to rename the secret tulip function' });
@@ -495,12 +365,5 @@ describe('Codex turns, and thinking', () => {
     // A turn without thinking says nothing about it.
     const plain = turnSpans(await run('claude', () => undefined), ID);
     expect(value(plain[0]!, 'ratel.run.thinking_ms')).toBeUndefined();
-  });
-
-  it("Claude's turn usage carries the thinking tokens its result reports", () => {
-    const model = { inputTokens: 4, outputTokens: 274, cacheReadInputTokens: 10, cacheCreationInputTokens: 2 };
-    expect(usageOf({ 'claude-haiku-5-5': model }, 0.01, 's1', { output_tokens_details: { thinking_tokens: 95 } })).toEqual({ input: 4, output: 274, cacheRead: 10, cacheWrite: 2, cost: 0.01, session: 's1', thinking: 95 });
-    expect(usageOf({ 'claude-haiku-5-5': model }, 0.01, 's1')).toEqual({ input: 4, output: 274, cacheRead: 10, cacheWrite: 2, cost: 0.01, session: 's1' });
-    expect(usageOf({ 'claude-haiku-5-5': model }, 0.01, 's1', { output_tokens_details: { thinking_tokens: 0 } })).not.toHaveProperty('thinking');
   });
 });

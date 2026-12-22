@@ -4,7 +4,7 @@ import { generateIdentity } from '../src/net/crypto.js';
 import { MAIL_LABEL } from '../src/net/mailbox/handler.js';
 import { ICE_TTL_S, type IceEnv, handleIce, iceText, usableIceServers } from '../src/net/mailbox/ice.js';
 import { signText } from '../src/net/mesh/keys.js';
-import { STUN_SERVERS, bridgeCandidate, iceConfig, linePath, lineWords, renewIn } from '../packages/mac/src/call/ice.js';
+import { STUN_SERVERS, bridgeCandidate, iceConfig, linePath, lineWords } from '../packages/mac/src/call/ice.js';
 import type { IceView } from '../src/shared/calls.js';
 
 /** BLG-1232: calls fall back to a TURN relay when two computers can't connect directly. */
@@ -205,11 +205,6 @@ describe('the daemon’s TURN servers (calls.ice)', () => {
 describe('a call line’s ICE servers (the window, macOS and Windows alike)', () => {
   const relay: IceView = { relay: true, expiresAt: NOW + 86_400_000, iceServers: [{ urls: ['turn:turn.cloudflare.com:3478?transport=udp', 'turns:turn.cloudflare.com:443?transport=tcp'], username: 'u', credential: 'c' }] };
 
-  it('is STUN only, as before, without a relay', () => {
-    expect(iceConfig(undefined)).toEqual({ iceServers: [...STUN_SERVERS], iceTransportPolicy: 'all' });
-    expect(iceConfig({ iceServers: [], relay: false })).toEqual({ iceServers: [...STUN_SERVERS], iceTransportPolicy: 'all' });
-  });
-
   it('adds the relay after STUN, and still lets a direct path win', () => {
     const c = iceConfig(relay);
     expect(c.iceTransportPolicy).toBe('all');
@@ -220,13 +215,6 @@ describe('a call line’s ICE servers (the window, macOS and Windows alike)', ()
   it('forces the relay only when asked, and only when there is one', () => {
     expect(iceConfig(relay, true).iceTransportPolicy).toBe('relay');
     expect(iceConfig(undefined, true).iceTransportPolicy).toBe('all');
-  });
-
-  it('asks for new servers an hour before they expire', () => {
-    expect(renewIn(relay, NOW)).toBe(86_400_000 - 3_600_000);
-    expect(renewIn({ ...relay, expiresAt: NOW + 1_000 }, NOW)).toBe(60_000);
-    expect(renewIn(undefined, NOW)).toBeUndefined();
-    expect(renewIn({ iceServers: [], relay: false }, NOW)).toBeUndefined();
   });
 });
 

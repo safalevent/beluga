@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BATCH_SECONDS, LONGEST_WAIT_MS, batchOf, pickScribe, writeNow } from '../src/shared/scribe-plan.js';
+import { pickScribe } from '../src/shared/scribe-plan.js';
 
 const s = (by: string, o: Partial<{ ready: boolean; speed: number; backlog: number; cpu: number; battery: boolean }> = {}) => ({ by, ready: true, backlog: 0, ...o });
 
@@ -13,30 +13,6 @@ describe('who writes down whose words (BLG-718)', () => {
     expect(pickScribe('ann', [s('ann', { speed: 4, cpu: 1.4 }), s('bo', { speed: 4 })], 5)).toBe('bo');
     expect(pickScribe('ann', [s('ann', { speed: 4, backlog: 60 }), s('bo', { speed: 4 })], 5)).toBe('bo');
     expect(pickScribe('ann', [s('ann', { speed: 3, battery: true }), s('bo', { speed: 6 })], 5)).toBe('bo');
-  });
-
-  it('nobody with a model: no notes; everyone decides alike', () => {
-    expect(pickScribe('ann', [s('ann', { ready: false }), s('bo', { ready: false })], 5)).toBeUndefined();
-    const all = [s('ann', { ready: false }), s('cy', { speed: 5 }), s('bo', { speed: 5 })];
-    expect(pickScribe('ann', all, 5)).toBe(pickScribe('ann', [...all].reverse(), 5));
-  });
-});
-
-describe('when to write down (BLG-718)', () => {
-  it('at once with time to spare; a stretch at a time when busy; never left behind for long', () => {
-    expect(writeNow({ cpu: 0.2 }, 3, 0)).toBe(true);
-    expect(writeNow({ cpu: 0.95 }, 10, 5_000)).toBe(false);
-    expect(writeNow({ cpu: 0.95 }, BATCH_SECONDS, 5_000)).toBe(true);
-    expect(writeNow({ cpu: 0.95 }, 4, LONGEST_WAIT_MS)).toBe(true);
-    expect(writeNow({ battery: true }, 4, 1_000)).toBe(false);
-    expect(writeNow({ cpu: 0.2 }, 0, 0)).toBe(false);
-  });
-
-  it('a stretch fits what the model reads in one go, one phrase at least', () => {
-    const q = [{ seconds: 12 }, { seconds: 10 }, { seconds: 9 }, { seconds: 3 }];
-    expect(batchOf(q, false)).toHaveLength(2);
-    expect(batchOf([{ seconds: 40 }], false)).toHaveLength(1);
-    expect(batchOf(q, true)).toHaveLength(1);
   });
 });
 

@@ -1734,7 +1734,8 @@ export class Workbench {
     const existing = this.deps.terminals?.get(shellId(wsId));
     if (existing?.running) return existing;
     if (existing) this.deps.terminals?.close(shellId(wsId));
-    return this.openSession(shellId(wsId), ws, undefined, size);
+    // A chat that works in a worktree: there, as its agent does, not in the chat's own folder.
+    return this.openSession(shellId(wsId), this.manager.primaryOf(ws) ?? ws, undefined, size);
   }
 
   /**
@@ -1746,6 +1747,12 @@ export class Workbench {
     if (existing?.running) return existing;
     if (existing) this.deps.terminals?.close(key);
     return this.openSession(key, { path: dir }, undefined, size);
+  }
+
+  /** One command in a terminal of its own, in your home folder (repairing a factory over ssh). One already there under `key` is closed first. */
+  runInHome(key: string, command: string, title: string, size?: { cols: number; rows: number }): PtyProcess | undefined {
+    if (this.deps.terminals?.get(key)) this.closeTerminal(key);
+    return this.openSession(key, { path: os.homedir() }, command, size, { title });
   }
 
   /**

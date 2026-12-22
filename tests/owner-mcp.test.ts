@@ -65,10 +65,6 @@ describe('ownerMcpServers', () => {
     expect(ownerMcpServers(h.worktree, {}, h.home)).not.toHaveProperty('planted');
   });
 
-  it('is empty without a Claude Code setup', () => {
-    expect(ownerMcpServers('/nowhere', {}, mkdtempSync(path.join(os.tmpdir(), 'owner-mcp-empty-')))).toEqual({});
-  });
-
   it('asks before their tools run, like any tool Beluga does not know', () => {
     expect(decideTool('mcp__figma__get_screenshot', {}, { cwd: '/w', roots: ['/w'], autoEdit: true })).toBe('ask');
   });

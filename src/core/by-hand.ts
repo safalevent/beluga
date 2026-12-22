@@ -34,10 +34,18 @@ export const outsideYourHand = <T>(work: () => T): T => hand.exit(work);
  * yours (or yours in its: "@claude fix it" asks "fix it"; a command wraps what you typed). Once only.
  */
 export function takeYourHand(prompt: string, now: number = Date.now()): boolean {
-  const mark = hand.getStore();
-  if (!mark || spent.has(mark) || now > mark.until) return false;
-  const asked = plain(prompt);
-  if (!asked || !mark.text || !(mark.text.includes(asked) || asked.includes(mark.text))) return false;
+  const mark = markFor(prompt, now);
+  if (!mark) return false;
   spent.add(mark);
   return true;
+}
+
+/** Whether these are the words you sent from a screen, without using the mark up: the chat says who wrote them before the request goes. */
+export const isYourHand = (text: string, now: number = Date.now()): boolean => markFor(text, now) !== undefined;
+
+function markFor(text: string, now: number): Hand | undefined {
+  const mark = hand.getStore();
+  if (!mark || spent.has(mark) || now > mark.until) return undefined;
+  const asked = plain(text);
+  return asked && mark.text && (mark.text.includes(asked) || asked.includes(mark.text)) ? mark : undefined;
 }

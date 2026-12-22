@@ -23,8 +23,7 @@ export async function waitFor<T>(fn: () => T | undefined | false | null, timeout
 import { ClientStore } from '../src/client/client-store.js';
 import type { Intent } from '../src/core/intents.js';
 import type { Session } from '../src/core/session.js';
-import type { AppState, DomainState, Store } from '../src/core/store.js';
-import { compose, initialScreen } from '../src/client/screen.js';
+import type { Store } from '../src/core/store.js';
 import { InProcessClient } from '../src/ipc/in-process.js';
 
 /** A screen over a bare store (for tests that drive core parts directly): intents show in it. */
@@ -32,9 +31,6 @@ export function screenOver(store: Store): { screen: ClientStore; intend: (intent
   const screen = new ClientStore(store);
   return { screen, intend: (intent) => screen.applyIntent(intent) };
 }
-
-/** What a screen showing the room would draw for this domain state (for UI models in core tests). */
-export const appOf = (domain: DomainState): AppState => compose(domain, initialScreen);
 
 /** A screen attached to a session, the way the terminal UI attaches (view, tabs and toasts live here). */
 export const attach = (session: Session): InProcessClient => new InProcessClient(session, { kind: 'test' });

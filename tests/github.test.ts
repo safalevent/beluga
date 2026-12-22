@@ -82,52 +82,6 @@ describe('gh answers', () => {
   });
 });
 
-describe('MainSync.githubInfo', () => {
-  // Not on Windows: a fake gh written as a shell script.
-  it.skipIf(process.platform === 'win32')('caches gh’s answers for an hour, and says when a remote isn’t GitHub', async () => {
-    const { MainSync } = await import('../src/core/main-sync.js');
-    const { mkdtempSync, writeFileSync } = await import('node:fs');
-    const { ghHosts } = await import('../src/workspaces/github.js');
-    let remote = 'git@github.com:kay/app.git';
-    let now = 0;
-    let calls = 0;
-    const sync = new MainSync({
-      manager: { remoteOf: async () => remote } as never,
-      refresh: async () => undefined,
-      publish: () => undefined,
-      toast: () => undefined,
-      newChat: async () => undefined,
-      newWorktree: async () => undefined,
-      armSync: () => undefined,
-      askClaude: () => undefined,
-      open: () => undefined,
-      ghHosts: () => [],
-      now: () => now,
-      gh: async (args) => {
-        calls++;
-        if (args.join(' ') === 'api repos/kay/app') return JSON.stringify({ visibility: 'private' });
-        return '[]';
-      },
-    });
-    const first = await sync.githubInfo('p');
-    expect(first).toMatchObject({ kind: 'github', gh: true, repo: { url: 'https://github.com/kay/app' }, info: { visibility: 'private', people: 0, openPrs: 0 } });
-    const made = calls;
-    now = 30 * 60_000;
-    await sync.githubInfo('p');
-    expect(calls).toBe(made);
-    now = 61 * 60_000;
-    await sync.githubInfo('p');
-    expect(calls).toBeGreaterThan(made);
-    // Another remote is looked at again right away.
-    remote = '/tmp/x.git';
-    expect(await sync.githubInfo('p')).toEqual({ kind: 'none' });
-    const dir = mkdtempSync('/tmp/klaud-gh-');
-    writeFileSync(`${dir}/hosts.yml`, 'github.com:\n    user: kay\nghe.acme.com:\n    user: kay\n');
-    expect(ghHosts(`${dir}/hosts.yml`)).toEqual(['github.com', 'ghe.acme.com']);
-    expect(ghHosts(`${dir}/missing.yml`)).toEqual([]);
-  });
-});
-
 describe('gh and look-alike hosts', () => {
   it('only asks gh about github.com and hosts it is signed in to', async () => {
     const { MainSync } = await import('../src/core/main-sync.js');

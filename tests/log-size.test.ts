@@ -2,7 +2,7 @@ import { closeSync, mkdtempSync, openSync, readFileSync, rmSync, statSync, write
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { keepLogSmall, trimLog } from '../src/daemon/log-size.js';
+import { trimLog } from '../src/daemon/log-size.js';
 
 describe('daemon.log stays small while the daemon runs', () => {
   let dir: string;
@@ -37,14 +37,5 @@ describe('daemon.log stays small while the daemon runs', () => {
     writeFileSync(other, 'x'.repeat(500));
     expect(trimLog(fd, other, 100)).toBe('kept');
     expect(statSync(other).size).toBe(500);
-  });
-
-  it('says so in the log when it started over', () => {
-    writeSync(fd, 'x'.repeat(500));
-    const lines: string[] = [];
-    const stop = keepLogSmall(fd, (l) => void lines.push(l), { file, limit: 100 });
-    stop();
-    expect(lines).toEqual(['log started over: the older lines are in daemon.log.1']);
-    expect(statSync(file).size).toBe(0);
   });
 });

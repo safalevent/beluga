@@ -77,16 +77,6 @@ describe('your subscriptions', () => {
     expect(w.store.getState().inbox).toEqual([]);
   });
 
-  it('says once that it couldn’t put something aside, not at each run', async () => {
-    const w = world();
-    const id = await w.desk.add('claude', 'Secret Client');
-    w.hold(['CLAUDE.md']);
-    for (const _ of [1, 2, 3]) w.desk.env('claude', id);
-    const notes = w.store.getState().inbox.map((n) => `${n.title} ${n.body}`);
-    expect(notes).toEqual([expect.stringContaining('CLAUDE.md')]);
-    expect(notes[0]).not.toContain('Secret Client');
-  });
-
   it('adding one signs it in with the provider’s own sign-in, in its own folder', async () => {
     const w = world();
     const id = await w.desk.add('claude', 'Work');

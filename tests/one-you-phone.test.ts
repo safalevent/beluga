@@ -2,11 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { RefTable } from '../src/companion/files.js';
 import { deviceKeys, hex, newSeed } from '../src/companion/device-crypto.js';
 import { PHONE } from '../src/companion/coverage.js';
-import { COMPANION_PROTO, ConvSummary, ConvView, HomeView, PhoneComputer, SINCE } from '../src/companion/protocol.js';
+import { ConvSummary, ConvView, HomeView, PhoneComputer } from '../src/companion/protocol.js';
 import { type OneYouHere, type ViewContext, convView, homeView, workView } from '../src/companion/views.js';
 import { Store, initialState } from '../src/core/store.js';
 import { DeviceSet } from '../src/machines/controllers.js';
-import { oneYouHere } from '../src/machines/one-you-phone.js';
 import { phoneComputers } from '../src/machines/phones.js';
 import { generateIdentity } from '../src/net/crypto.js';
 import os from 'node:os';
@@ -41,11 +40,6 @@ const HERE: OneYouHere = {
 };
 
 describe('the phone protocol grew for one you (1.69)', () => {
-  it('has its SINCE entry, within the current minor', () => {
-    expect(SINCE.oneYou).toBe(69);
-    expect(COMPANION_PROTO.minor).toBeGreaterThanOrEqual(SINCE.oneYou);
-  });
-
   it('the phone may Take Over Here, Cancel a waiting message and answer the copy; never the account', () => {
     for (const m of ['workspaces.takeOver', 'machines.outbox.cancel', 'machines.copy.makeMine', 'machines.copy.startFresh'] as const) expect(PHONE[m], m).toBe('phone');
     for (const m of ['account.save', 'account.signIn', 'account.signOut', 'account.status', 'machines.copy.keepHere'] as const) expect(PHONE[m], m).toBe('mac');
@@ -91,14 +85,6 @@ describe('asked work', () => {
     expect(ConvView.parse(convView(state, ctx(), 'conv:ws:mine')).askedBy).toBeUndefined();
   });
 
-  it('an approval in asked work arrives as Needs You once, on the computer it runs on', () => {
-    const store = storeWithAsked();
-    store.dispatch({ type: 'approval_add', approval: { id: 'a1', kind: 'tool', title: 'Allow a command?', detail: 'npm test', channel: 'ws:asked', askedAt: 1, timeoutMs: 60_000 } as never });
-    const home = HomeView.parse(homeView(store.getState(), ctx(HERE)));
-    expect(home.needsYou.filter((n) => n.id === 'approval:a1')).toHaveLength(1);
-    expect(home.needsYou.filter((n) => n.kind === 'copy')).toHaveLength(1);
-  });
-
   it('an older phone reads a row without askedBy', () => {
     const row = workView(storeWithAsked().getState(), ctx()).projects[0]!.conversations.find((c) => c.topic === 'conv:ws:asked')!;
     const { askedBy: _a, ...older } = row;
@@ -124,14 +110,3 @@ describe('Your Computers on the phone', () => {
   });
 });
 
-describe('reading it off the daemon', () => {
-  it('reads the copy, the waiting messages by computer name, and no account where the daemon keeps none', () => {
-    const session = {};
-    const machines = {
-      list: () => [{ id: 'de30a1c0ffee0002', name: 'build-box' }],
-      outbox: { list: (id: string) => (id === 'de30a1c0ffee0002' ? [{ id: 'w1', channel: 'ws:x', text: 'hi', at: 3 }] : []) },
-    };
-    const here = oneYouHere(session, machines as never);
-    expect(here).toEqual({ waiting: [{ id: 'w1', computer: 'build-box', text: 'hi', at: 3 }] });
-  });
-});

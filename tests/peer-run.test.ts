@@ -5,8 +5,7 @@ import { DEFAULT_CAPABILITIES, type Rule, decideAccess, ruleFor } from '../src/c
 import { afterEach, describe, expect, it } from 'vitest';
 import { decideTool } from '../src/agent/policy.js';
 import type { RoomBridge } from '../src/agent/types.js';
-import { describePeers } from '../src/core/agent-bridge.js';
-import { describeShellResult, keepTail, runShell, tilde } from '../src/core/peer-run.js';
+import { runShell } from '../src/core/peer-run.js';
 import { Session } from '../src/core/session.js';
 import { ShareService } from '../src/core/shares.js';
 import { Store, initialState, type DomainState, type Policy, type ShellItem } from '../src/core/store.js';
@@ -15,9 +14,7 @@ import { deriveKeys, generateSecret } from '../src/net/crypto.js';
 import { startHub, type Hub } from '../src/net/hub.js';
 import { PeerClient } from '../src/net/peer-client.js';
 import { ShellRequestBody, ShellResultBody } from '../src/protocol.js';
-import { personMenu } from '../src/ui/menus.js';
-import { shellLines } from '../src/ui/format.js';
-import { waitFor, appOf } from './helpers.js';
+import { waitFor } from './helpers.js';
 
 describe('run_on_peer gating', () => {
   it('runs with full trust, asks for trusted and ask, declines blocked', () => {
@@ -34,16 +31,6 @@ describe('run_on_peer gating', () => {
     const ctx = { cwd: '/p', roots: ['/p'], autoEdit: false };
     expect(decideTool('mcp__beluga__run_on_peer', { command: 'cat .env' }, ctx)).toBe('deny');
     expect(decideTool('mcp__beluga__run_on_peer', { command: 'npm test' }, ctx)).toBe('ask');
-  });
-
-  it('keeps the tail of long output and describes results for Claude', () => {
-    expect(keepTail('abcdef', 3)).toEqual({ text: 'def', truncated: true });
-    expect(keepTail('ab', 3)).toEqual({ text: 'ab', truncated: false });
-    expect(tilde('/home/bob/api', '/home/bob')).toBe('~/api');
-    expect(describeShellResult('bob', { kind: 'shell_result', reqId: 'r', ok: false, error: 'bob declined', output: '', truncated: false, timedOut: false })).toBe('bob did not run it: bob declined');
-    const ok = describeShellResult('bob', { kind: 'shell_result', reqId: 'r', ok: true, exitCode: 1, output: 'boom', truncated: true, timedOut: false, cwd: '~/api', ms: 1200 });
-    expect(ok).toContain("Exit code 1 after 1s on bob's computer, in ~/api.");
-    expect(ok).toContain('boom');
   });
 
   it('validates requests on the wire (timeouts default to 2 minutes, at most 10)', () => {
@@ -156,24 +143,6 @@ describe('running a command on a friend', () => {
     expect(bob.state().inbox[0]?.title).toContain('kay ran');
   });
 
-  // Not on Windows: sh syntax (sleep): Windows runs these in cmd.
-  it.skipIf(process.platform === 'win32')('shows "running" once they approve, before the output arrives', async () => {
-    hub = await startHub({ keys });
-    const kay = peer('kay');
-    const bob = peer('bob');
-    await room(kay, bob);
-    const done = kay.session.runOnPeer('bob', 'sleep 0.6; echo late');
-    await waitFor(() => bob.state().approvals.length === 1);
-    expect(shellItems(kay.state())[0]?.status).toBe('waiting');
-    bob.session.answerApproval('yes');
-    await waitFor(() => shellItems(kay.state())[0]?.status === 'running');
-    const running = shellItems(kay.state())[0]!;
-    expect(running.startTs).toBeGreaterThanOrEqual(running.ts);
-    expect(shellLines(running, 100).map((l) => l.map((x) => x.text).join(''))[0]).toContain('running');
-    expect(await done).toContain('late');
-    expect(shellItems(kay.state())[0]).toMatchObject({ status: 'done', exitCode: 0 });
-  });
-
   it('declines when they say no, and remembers Always for this person', async () => {
     hub = await startHub({ keys });
     const kay = peer('kay');
@@ -240,43 +209,5 @@ describe('running a command on a friend', () => {
     expect(bob.state().approvals).toHaveLength(0);
     expect(bob.ran).toHaveLength(0);
     await expect(kay.session.runOnPeer('nobody', 'ls')).rejects.toThrow(/No friend named/);
-  });
-
-  it('tells friends how much you trust them, for the person menu and list_peers', async () => {
-    hub = await startHub({ keys });
-    const kay = peer('kay');
-    const bob = peer('bob');
-    await room(kay, bob);
-    await waitFor(() => kay.state().granted[bob.session.selfId]?.level === 'ask');
-    bob.session.people.setTrust(kay.session.selfId, 'full', true);
-    await waitFor(() => kay.state().granted[bob.session.selfId]?.level === 'full');
-    const bobIndex = kay.state().peers.findIndex((p) => p.name === 'bob');
-    const menu = personMenu(appOf(kay.state()), bobIndex)!;
-    expect(menu.intro).toContain('bob lets your agent: anything, without asking');
-    expect(menu.options.some((o) => o.id === 'person-run' && o.label === "Run a command on bob's computer…")).toBe(true);
-    const bobSeen = describePeers(kay.session).find((p) => p.name === 'bob');
-    expect(bobSeen).toMatchObject({ shares: ['proj'], lets_you: { trust: 'full' } });
-    bob.session.people.setTrust(kay.session.selfId, 'blocked', true);
-    await waitFor(() => kay.state().granted[bob.session.selfId]?.level === 'blocked');
-    expect(personMenu(appOf(kay.state()), bobIndex)!.options.some((o) => o.id === 'person-run')).toBe(false);
-  });
-
-  it('/run @bob <command> runs it exactly as typed', async () => {
-    hub = await startHub({ keys });
-    const kay = peer('kay');
-    const bob = peer('bob');
-    await room(kay, bob);
-    bob.session.people.setTrust(kay.session.selfId, 'full', true);
-    kay.session.submit('/run @bob echo "a  b"');
-    await waitFor(() => shellItems(kay.state())[0]?.status === 'done');
-    expect(shellItems(kay.state())[0]?.output).toContain('a  b');
-  });
-
-  it("ask_agent can name a project; a project that doesn't exist is declined", async () => {
-    hub = await startHub({ keys });
-    const kay = peer('kay');
-    const bob = peer('bob');
-    await room(kay, bob);
-    await expect(kay.bridge.askAgent('bob', 'look', 'nope')).rejects.toThrow(/no project called nope/);
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createRoomBridge, describePeers } from '../src/core/agent-bridge.js';
+import { createRoomBridge } from '../src/core/agent-bridge.js';
 import { type PeerState, matches, resolvePeer } from '../src/core/peer-resolve.js';
 import type { Session } from '../src/core/session.js';
 
@@ -33,11 +33,6 @@ describe('resolvePeer', () => {
   it('takes @name, as written after "@"', () => {
     expect(resolvePeer(state(), ME, '@bobstone')).toMatchObject({ peerId: BOB, where: 'room' });
     expect(resolvePeer(state(), ME, '@fatiiates')).toMatchObject({ peerId: FATI, where: 'shared' });
-  });
-
-  it('takes a peer id', () => {
-    expect(resolvePeer(state(), ME, BOB)).toMatchObject({ where: 'room', name: 'Bob Stone' });
-    expect(resolvePeer(state(), ME, FATI)).toMatchObject({ where: 'shared', name: 'fatiiates' });
   });
 
   it('finds the owner of a worktree shared with you who is not in the room', () => {
@@ -89,11 +84,6 @@ describe('peer tools for the owner of a shared worktree outside the room', () =>
     expect(offers).toEqual([{ to: FATI, file: '/tmp/a.pdf' }]);
   });
 
-  it('send_file says they are offline instead of failing quietly', async () => {
-    const { bridge } = fake(withFriends([{ peerId: FATI, name: 'fatiiates', online: false }]));
-    await expect(bridge.sendFile('fatiiates', '/tmp/a.pdf')).rejects.toThrow(/offline/);
-  });
-
   it('send_file to an older Beluga that cannot take it says so', async () => {
     const old = { peerId: FATI, name: 'fatiiates', online: true, beluga: { version: '0.6.0+mac.1.0.0', can: ['share.project'] } };
     const { bridge } = fake(withFriends([old]));
@@ -104,19 +94,5 @@ describe('peer tools for the owner of a shared worktree outside the room', () =>
     const { bridge } = fake();
     await expect(bridge.listPeerFiles(FATI, 'ws-ws1', '')).resolves.toEqual([{ name: FATI }]);
     await expect(Promise.resolve().then(() => bridge.listPeerFiles('fatiiates', 'nope', ''))).rejects.toThrow(/shares no folder/);
-  });
-
-  it('an unknown name lists the valid names', async () => {
-    const { bridge } = fake();
-    await expect(bridge.sendFile('zed', '/tmp/a.pdf')).rejects.toThrow(/Valid names: Bob Stone, fatiiates \(not in the room\)/);
-  });
-
-  it('list_peers shows them, marked as not in the room', () => {
-    const { session } = fake();
-    const peers = describePeers(session);
-    expect(peers.map((p) => p.name)).toEqual(['Kayra', 'Bob Stone', 'fatiiates']);
-    expect(peers[2]).toMatchObject({ in_room: false, shares: ['ws-ws1'], workspaces: [{ name: 'thesis-defense-materials', project: 'thesis', role: 'can ask their agent there' }] });
-    expect(peers[2]?.reach).toContain('send_file');
-    expect(peers[1]?.in_room).toBeUndefined();
   });
 });

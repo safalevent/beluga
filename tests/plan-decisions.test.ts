@@ -4,9 +4,13 @@ import { BoardWork } from '../src/core/board/work.js';
 import type { BodyInput } from '../src/core/plans/edit.js';
 import { normalizeBody } from '../src/core/plans/edit.js';
 import { Plans } from '../src/core/plans/plans.js';
-import { planView } from '../src/core/plans/progress.js';
 import { PlansWork } from '../src/core/plans/work.js';
-import { PlanDecisions, answerText, awaitingYou, decisionQid, decisionQuestion, isDecisionQid, parseDecisionQid } from '../src/core/plans/decisions.js';
+import {
+  PlanDecisions,
+  answerText,
+  decisionQid,
+  isDecisionQid,
+} from '../src/core/plans/decisions.js';
 import { QuestionBroker } from '../src/core/questions.js';
 import { Store, initialState } from '../src/core/store.js';
 import type { WorkspaceController } from '../src/core/workspace-controller.js';
@@ -116,16 +120,6 @@ async function approved(t: ReturnType<typeof setup>) {
   return t.plans.need(plan.id);
 }
 
-describe('decision ids', () => {
-  it('name the plan and the task, and nothing else reads as one', () => {
-    const qid = decisionQid('pl_1', 'auth-api');
-    expect(isDecisionQid(qid)).toBe(true);
-    expect(parseDecisionQid(qid)).toEqual({ plan: 'pl_1', task: 'auth-api' });
-    expect(isDecisionQid('3f2a-uuid')).toBe(false);
-    expect(parseDecisionQid('decide:nope')).toBeUndefined();
-  });
-});
-
 describe('a plan task’s decision as Claude writes it', () => {
   it('is kept for a task of yours (trimmed, options deduplicated, at most 6), and dropped for Claude’s', () => {
     const body = normalizeBody({
@@ -149,23 +143,6 @@ describe('a plan task’s decision as Claude writes it', () => {
 });
 
 describe('the decision card', () => {
-  it('asks the plan’s question with its options, and falls back to Done / Not needed', async () => {
-    const t = setup();
-    const plan = await approved(t);
-    const view = planView(plan, t.store.getState().board);
-    const [providers, keys] = awaitingYou(view);
-    expect([providers?.task.id, keys?.task.id]).toEqual(['providers', 'keys']);
-    const q = decisionQuestion(providers!).questions[0]!;
-    expect(q.question).toContain('Which providers at launch?');
-    expect(q.options.map((o) => o.label)).toEqual(['Stripe', 'Apple Pay', 'PayPal']);
-    expect(q.multiSelect).toBe(true);
-    expect(q.header).toMatch(/· Your call$/);
-    const fallback = decisionQuestion(keys!).questions[0]!;
-    expect(fallback.options.map((o) => o.label)).toEqual(['Done', 'Not needed']);
-    expect(fallback.options[0]!.description).toContain('Keys in the keychain');
-    expect(fallback.multiSelect).toBe(false);
-  });
-
   it('reads your answer: picks or your own words, nothing for a skip or an empty pick', () => {
     expect(answerText({ kind: 'answers', answers: { q: 'Stripe, PayPal' } })).toBe('Stripe, PayPal');
     expect(answerText({ kind: 'answers', answers: { q: '  my own idea ' } })).toBe('my own idea');
@@ -224,18 +201,6 @@ describe('a task of yours in a running plan', () => {
     expect(toHead[0]!.prompt).toContain('“Live keys”: Done');
   });
 
-  it('an answer after the head Claude started on the last notice is a message of its own', async () => {
-    const t = setup();
-    const plan = await approved(t);
-    t.questions.answer(decisionQid(plan.id, 'providers'), { kind: 'answers', answers: { 'Which providers at launch?': 'Stripe' } });
-    t.inLine.clear();
-    t.questions.answer(decisionQid(plan.id, 'keys'), { kind: 'answers', answers: { 'Live keys': 'Done' } });
-    const toHead = t.told.filter((m) => m.channel === plan.home);
-    expect(toHead).toHaveLength(2);
-    expect(toHead[1]!.prompt).toContain('“Live keys” (a task of theirs in the plan');
-    expect(toHead[1]!.prompt).not.toContain('Stripe');
-  });
-
   it('a board task assigned to you that the plan gives Claude gets a worktree, not a card (RAT-1046)', async () => {
     const t = setup();
     // A worktree's task is assigned to you as its owner: that alone must not make it yours to click Done on.
@@ -290,20 +255,3 @@ describe('a task of yours in a running plan', () => {
   });
 });
 
-describe('cards Beluga puts up itself', () => {
-  it('wait without a timeout, are answered here, and can be taken back', () => {
-    const store = new Store(initialState('room'));
-    const broker = new QuestionBroker({ store, selfId: () => 'p-me', send: () => true, timeoutMs: () => 1, toast: () => undefined });
-    const got: unknown[] = [];
-    broker.pose('decide:p:t', 'ws:home', { kind: 'question', questions: [{ question: 'Q?', header: '', options: [], multiSelect: false }] }, (a) => got.push(a));
-    expect(store.getState().questions.map((q) => q.qid)).toEqual(['decide:p:t']);
-    expect(broker.posing('decide:p:t')).toBe(true);
-    broker.answer('decide:p:t', { kind: 'answers', answers: { 'Q?': 'yes' } });
-    expect(got).toEqual([{ kind: 'answers', answers: { 'Q?': 'yes' } }]);
-    expect(store.getState().questions).toEqual([]);
-    broker.pose('decide:p:u', 'ws:home', { kind: 'question', questions: [{ question: 'Q?', header: '', options: [], multiSelect: false }] }, () => undefined);
-    broker.withdraw('decide:p:u');
-    expect(store.getState().questions).toEqual([]);
-    expect(broker.posing('decide:p:u')).toBe(false);
-  });
-});

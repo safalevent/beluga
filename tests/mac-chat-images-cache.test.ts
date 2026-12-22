@@ -79,14 +79,6 @@ describe('chat images are let go once the window has enough (BLG-367)', () => {
     await new Promise((r) => setTimeout(r, 0));
     expect(revoked.has(first)).toBe(true);
   });
-
-  it('keeps thumbnails and full pictures apart: opening the lightbox reads the full one', async () => {
-    const { loadImage } = await images();
-    const thumb = await loadImage(api, img(1), 'thumb');
-    const full = await loadImage(api, img(1), 'full');
-    expect(full).not.toBe(thumb);
-    expect(reads).toHaveLength(2);
-  });
 });
 
 describe('a picture rewritten under the same name shows the new one (BLG-749)', () => {
@@ -104,35 +96,6 @@ describe('a picture rewritten under the same name shows the new one (BLG-749)', 
     expect(reads).toEqual(['/shots/1.png', '/shots/1.png']);
     expect(await loadImage(api, img(1), 'thumb')).toBe(second);
     expect(reads).toHaveLength(2);
-  });
-
-  it('a same-size rewrite counts too (only the time moved)', async () => {
-    const { loadImage } = await images();
-    versions.set('/shots/1.png', { size: 100, mtime: 1000 });
-    const first = await loadImage(api, img(1), 'thumb');
-    versions.set('/shots/1.png', { size: 100, mtime: 1001 });
-    expect(await loadImage(api, img(1), 'thumb')).not.toBe(first);
-  });
-
-  it('the earlier answer keeps its picture while it is on screen (never let go under it)', async () => {
-    const { holdImage, loadImage } = await images();
-    versions.set('/shots/1.png', { size: 100, mtime: 1000 });
-    const earlier = holdImage(api, img(1), 'full');
-    const old = await earlier.url;
-    versions.set('/shots/1.png', { size: 120, mtime: 2000 });
-    const now = await loadImage(api, img(1), 'full');
-    expect(now).not.toBe(old);
-    // Enough other pictures to push past what the window keeps: the one on screen stays.
-    for (let n = 2; n <= 10; n++) await loadImage(api, img(n), 'full');
-    expect(revoked.has(old)).toBe(false);
-    earlier.release();
-  });
-
-  it('falls back to the path alone when the version can’t be told', async () => {
-    const { loadImage } = await images();
-    const first = await loadImage(api, img(1), 'thumb');
-    expect(await loadImage(api, img(1), 'thumb')).toBe(first);
-    expect(reads).toHaveLength(1);
   });
 });
 

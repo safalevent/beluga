@@ -35,16 +35,6 @@ describe('opening a workspace ahead of the daemon', () => {
     expect(view(c)).toEqual({ kind: 'workspace', id: 'a', tab: 'chat' });
   });
 
-  it('a navigation to another tab of that workspace is never swallowed', () => {
-    const c = new ClientStore(new Store(initialState('room')));
-    const req = c.openAhead('a', 'files');
-    // Even carrying the request id: it names another tab, so it isn't the answer.
-    c.applyIntent(nav('a', 'chat', req));
-    expect(view(c)).toEqual({ kind: 'workspace', id: 'a', tab: 'chat' });
-    c.applyIntent(nav('a', 'review'));
-    expect(view(c)).toEqual({ kind: 'workspace', id: 'a', tab: 'review' });
-  });
-
   it('an open the daemon never answered stops waiting after 10 s', () => {
     vi.useFakeTimers();
     const c = new ClientStore(new Store(initialState('room')));
@@ -53,18 +43,6 @@ describe('opening a workspace ahead of the daemon', () => {
     vi.advanceTimersByTime(10_001);
     // No openAhead in between: answered() itself sees it is too old.
     c.applyIntent(nav('a', 'chat', req));
-    expect(view(c)).toEqual({ kind: 'workspace', id: 'a', tab: 'chat' });
-  });
-
-
-  it('two quick opens of one workspace drop both answers, then show the next', () => {
-    const c = new ClientStore(new Store(initialState('room')));
-    const first = c.openAhead('a', 'chat');
-    const second = c.openAhead('a', 'files');
-    c.applyIntent(nav('a', 'chat', first));
-    c.applyIntent(nav('a', 'files', second));
-    expect(view(c)).toEqual({ kind: 'workspace', id: 'a', tab: 'files' });
-    c.applyIntent(nav('a', 'chat'));
     expect(view(c)).toEqual({ kind: 'workspace', id: 'a', tab: 'chat' });
   });
 

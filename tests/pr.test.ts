@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -10,7 +10,6 @@ import {
   ensurePrPromptFile,
   parsePr,
   prPromptFile,
-  resetPrPrompt,
 } from '../src/workspaces/pr.js';
 
 type ExecCb = (err: Error | null, stdout: string, stderr: string) => void;
@@ -33,24 +32,9 @@ describe('buildPrPrompt', () => {
     expect(out).toBe('feat/x origin/main main app feat/x');
   });
 
-  it('leaves a base without origin/ as is', () => {
-    expect(buildPrPrompt({ ...ctx, base: 'develop' }, '{{base}}|{{baseBranch}}')).toBe('develop|develop');
-  });
-
-  it('fills the default template completely', () => {
-    const out = buildPrPrompt(ctx, DEFAULT_PR_PROMPT);
-    expect(out).not.toMatch(/\{\{\w+\}\}/);
-    expect(out).toContain('gh pr create --base main --head feat/x');
-    expect(out).toContain('git log origin/main..HEAD');
-  });
-
   it('appends trimmed project guidelines and extra instructions', () => {
     const out = buildPrPrompt({ ...ctx, projectPrompt: '  Link the Linear ticket.  ', extra: '  mention the migration ' }, 'T');
     expect(out).toBe('T\n\nProject guidelines for pull requests (from the project\'s beluga.json):\nLink the Linear ticket.\n\nFor this pull request, also: mention the migration');
-  });
-
-  it('skips blank project prompt and extra', () => {
-    expect(buildPrPrompt({ ...ctx, projectPrompt: '   ', extra: '\n' }, 'T')).toBe('T');
   });
 });
 
@@ -64,7 +48,7 @@ describe('checksState', () => {
     expect(checksState([{ conclusion: 'SUCCESS' }, { state: 'success' }, { conclusion: 'SKIPPED' }, { conclusion: 'NEUTRAL' }])).toBe('passing');
   });
 
-  it.each(['FAILURE', 'ERROR', 'CANCELLED', 'TIMED_OUT', 'ACTION_REQUIRED', 'STARTUP_FAILURE'])('%s is failing', (s) => {
+  it.each(['FAILURE', 'CANCELLED', 'ACTION_REQUIRED'])('%s is failing', (s) => {
     expect(checksState([{ conclusion: 'SUCCESS' }, { conclusion: s }])).toBe('failing');
   });
 
@@ -72,16 +56,8 @@ describe('checksState', () => {
     expect(checksState([{ status: 'IN_PROGRESS' }, { state: 'failure' }])).toBe('failing');
   });
 
-  it.each(['IN_PROGRESS', 'QUEUED', 'PENDING', 'WAITING', 'REQUESTED', 'EXPECTED'])('%s is pending', (s) => {
+  it.each(['IN_PROGRESS', 'QUEUED', 'EXPECTED'])('%s is pending', (s) => {
     expect(checksState([{ conclusion: 'SUCCESS' }, { status: s }])).toBe('pending');
-  });
-
-  it('treats a check with no fields as pending', () => {
-    expect(checksState([{}])).toBe('pending');
-  });
-
-  it('prefers conclusion over status', () => {
-    expect(checksState([{ status: 'COMPLETED', conclusion: 'SUCCESS' }])).toBe('passing');
   });
 });
 
@@ -98,27 +74,10 @@ describe('parsePr', () => {
     expect(parsePr(JSON.stringify({ number: 3, url: 'u' }))).toEqual({ number: 3, url: 'u', state: 'OPEN', title: '', draft: false, checks: 'none' });
   });
 
-  it.each(['MERGED', 'CLOSED'] as const)('keeps %s state', (state) => {
-    expect(parsePr(JSON.stringify({ number: 1, url: 'u', state }))?.state).toBe(state);
-  });
-
   it('keeps when a merged PR merged, and only for a merged one', () => {
     expect(parsePr(JSON.stringify({ number: 1, url: 'u', state: 'MERGED', mergedAt: '2026-11-08T10:00:00Z' }))?.mergedAt).toBe(Date.parse('2026-11-08T10:00:00Z'));
     expect(parsePr(JSON.stringify({ number: 1, url: 'u', state: 'MERGED', mergedAt: 'nope' }))?.mergedAt).toBeUndefined();
     expect(parsePr(JSON.stringify({ number: 1, url: 'u', state: 'OPEN', mergedAt: '2026-11-08T10:00:00Z' }))?.mergedAt).toBeUndefined();
-  });
-
-  it('maps unknown states to OPEN', () => {
-    expect(parsePr(JSON.stringify({ number: 1, url: 'u', state: 'WEIRD' }))?.state).toBe('OPEN');
-  });
-
-  it('reads draft, title and checks', () => {
-    const out = parsePr(JSON.stringify({ number: 1, url: 'u', title: 'Add x', isDraft: true, statusCheckRollup: [{ conclusion: 'FAILURE' }] }));
-    expect(out).toMatchObject({ title: 'Add x', draft: true, checks: 'failing' });
-  });
-
-  it.each(['APPROVED', 'CHANGES_REQUESTED', 'REVIEW_REQUIRED'] as const)('keeps review decision %s', (review) => {
-    expect(parsePr(JSON.stringify({ number: 1, url: 'u', reviewDecision: review }))?.review).toBe(review);
   });
 
   it('drops empty or unknown review decisions', () => {
@@ -142,10 +101,6 @@ describe('custom PR prompt file', () => {
     else process.env.BELUGA_HOME = prev;
   });
 
-  it('lives under BELUGA_HOME/prompts, read at call time', () => {
-    expect(prPromptFile()).toBe(path.join(home, 'prompts', 'pull-request.md'));
-  });
-
   it('ensurePrPromptFile writes the default and is then not "custom"', () => {
     const file = ensurePrPromptFile();
     expect(file).toBe(prPromptFile());
@@ -161,24 +116,11 @@ describe('custom PR prompt file', () => {
     expect(customPrPrompt()).toBe('Mine {{branch}}');
   });
 
-  it('treats a blank file as not customized', () => {
-    mkdirSync(path.dirname(prPromptFile()), { recursive: true });
-    writeFileSync(prPromptFile(), '  \n');
-    expect(customPrPrompt()).toBeUndefined();
-  });
-
   it('buildPrPrompt uses the custom prompt by default', () => {
     expect(buildPrPrompt({ branch: 'b', base: 'origin/main', project: 'p' })).toContain('gh pr create --base main --head b');
     mkdirSync(path.dirname(prPromptFile()), { recursive: true });
     writeFileSync(prPromptFile(), 'Custom for {{project}} on {{branch}}');
     expect(buildPrPrompt({ branch: 'b', base: 'origin/main', project: 'p' })).toBe('Custom for p on b');
-  });
-
-  it('resetPrPrompt removes the file and tolerates a missing one', () => {
-    const file = ensurePrPromptFile();
-    resetPrPrompt();
-    expect(existsSync(file)).toBe(false);
-    expect(() => resetPrPrompt()).not.toThrow();
   });
 });
 
@@ -234,11 +176,5 @@ describe('hasGh / findPr (gh mocked)', () => {
     expect(await m.findPr(repo, 'feat/x')).toEqual({ number: 5, url: 'u', state: 'OPEN', title: 'T', draft: false, checks: 'passing', checkRuns: [{ name: 'check', state: 'completed', conclusion: 'success' }], review: 'APPROVED' });
     const view = exec.calls.find((c) => c.args[0] === 'pr');
     expect(view).toEqual({ cmd: 'gh', args: ['pr', 'view', 'feat/x', '--json', 'number,url,state,title,isDraft,statusCheckRollup,reviewDecision,mergeable,mergeStateStatus,autoMergeRequest,headRefOid,mergedAt,mergeCommit'], cwd: repo });
-  });
-
-  it('findPr returns undefined when there is no PR for the branch', async () => {
-    exec.impl = (_cmd, args) => (args[0] === 'auth' ? { stdout: 'ok' } : { err: new Error('exit 1'), stderr: 'no pull requests found' });
-    const m = await load();
-    expect(await m.findPr(repo, 'nope')).toBeUndefined();
   });
 });

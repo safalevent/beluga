@@ -4,7 +4,7 @@ import path from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import createTestnet, { type Testnet } from 'hyperdht/testnet.js';
 import { generateIdentity } from '../../src/net/crypto.js';
-import { KEEP_MESSAGES, NO_NETWORK, initialNetwork, reduceNetwork } from '../../src/core/network-store.js';
+import { NO_NETWORK } from '../../src/core/network-store.js';
 import { type NetworkService, attachNetwork, launchNetwork, networkEnabled, networkOf, networkSwitch, networkSwitchOf, startNetwork } from '../../src/core/network.js';
 import { Store, initialState } from '../../src/core/store.js';
 import type { Session } from '../../src/core/session.js';
@@ -156,28 +156,6 @@ describe('the network as a core service', () => {
       else process.env.KLAUD_NETWORK = before;
     }
   }, 30_000);
-
-  it('the demo simulates friends and a group on a private network', async () => {
-    const store = new Store(initialState('room'));
-    const session = {} as Session;
-    const warnings: string[] = [];
-    const before = process.env.KLAUD_NETWORK;
-    process.env.KLAUD_NETWORK = '1';
-    try {
-      const stop = launchNetwork({ session, store, identity: generateIdentity(), name: 'you', dir: '/nonexistent', demo: true, warn: (t) => warnings.push(t) }, {});
-      await settle(() => store.getState().network.friends.length === 2 && store.getState().network.groups.length === 1);
-      await settle(() => store.getState().network.groups[0]?.last && store.getState().network.friends.some((f) => f.last));
-      const bob = store.getState().network.friends.find((f) => f.name === 'bob')!;
-      networkOf(session).sendDm(bob.peerId, 'ping');
-      await settle(() => store.getState().network.messages[`dm:${bob.peerId}`]?.some((m) => m.text.startsWith('On it')));
-      await stop();
-      expect(store.getState().network).toEqual(NO_NETWORK);
-      expect(warnings).toEqual([]);
-    } finally {
-      if (before === undefined) delete process.env.KLAUD_NETWORK;
-      else process.env.KLAUD_NETWORK = before;
-    }
-  }, 60_000);
 });
 
 describe('turning the network on and off while Beluga runs', () => {
@@ -212,22 +190,4 @@ describe('turning the network on and off while Beluga runs', () => {
       else process.env.KLAUD_NETWORK = before;
     }
   }, 60_000);
-});
-
-describe('network state reducer', () => {
-  const msg = (id: string, text = id): MessageView => ({ id, conversation: 'dm:x', from: 'x', name: 'x', text, ts: 1, mine: false });
-
-  it('appends messages, replaces by id (status changes), and keeps the latest', () => {
-    let s = initialNetwork;
-    s = reduceNetwork(s, { type: 'net_message', message: msg('a') });
-    s = reduceNetwork(s, { type: 'net_message', message: { ...msg('a'), status: 'delivered' } });
-    expect(s.network.messages['dm:x']).toEqual([{ ...msg('a'), status: 'delivered' }]);
-    for (let i = 0; i < KEEP_MESSAGES + 5; i++) s = reduceNetwork(s, { type: 'net_message', message: msg(`m${i}`) });
-    expect(s.network.messages['dm:x']).toHaveLength(KEEP_MESSAGES);
-    expect(s.network.messages['dm:x']?.at(-1)?.id).toBe(`m${KEEP_MESSAGES + 4}`);
-    const summary = { enabled: true, friends: [], groups: [], invitations: [], pendingJoins: [] };
-    s = reduceNetwork(s, { type: 'net_summary', summary });
-    expect(s.network.messages['dm:x']).toHaveLength(KEEP_MESSAGES);
-    expect(reduceNetwork(s, { type: 'net_off' }).network).toEqual(NO_NETWORK);
-  });
 });

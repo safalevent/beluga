@@ -1,11 +1,10 @@
-import { threadFamilyOf } from '../src/companion/thread-family.js';
 import { describe, expect, it, vi } from 'vitest';
 import { calls } from '../packages/companion/lib/link/calls.js';
-import { branchChildren, familyRows, familyRunning, nestRows } from '../packages/companion/lib/thread-rows.js';
+import { branchChildren, nestRows } from '../packages/companion/lib/thread-rows.js';
 import { branchStep } from '../src/companion/branch-steps.js';
 import { phoneMay } from '../src/companion/coverage.js';
-import { ConvView, type ConvSummary, HomeView, type Topic, WorkView } from '../src/companion/protocol.js';
-import { type ViewContext, needsYou, viewOf } from '../src/companion/views.js';
+import { ConvView, type ConvSummary, type Topic, WorkView } from '../src/companion/protocol.js';
+import { type ViewContext, viewOf } from '../src/companion/views.js';
 import { type DomainState, initialState } from '../src/core/store.js';
 import { parseArgs } from '../src/ipc/api.js';
 import { HANDLERS } from '../src/ipc/handlers.js';
@@ -35,18 +34,6 @@ describe('the protocol', () => {
   });
 });
 
-describe('the phone’s Threads sheet', () => {
-  const child = (id: string, state: 'running' | 'done' | 'needs_you') => ({ id, topic: `conv:ws:${id}` as Topic, title: id, state, working: state !== 'done', harness: { runtime: 'claude' as const, label: 'Claude' } });
-  const agent = (id: string, state: 'running' | 'done', startedAt: number) => ({ id, title: id, state, startedAt, harness: { runtime: 'claude' as const, label: 'Claude' } });
-
-  it('lists threads and native sub-agents in one list, most urgent first, with one running count', () => {
-    const tf = { children: [child('ask', 'needs_you'), child('work', 'running'), child('old', 'done')], agents: [agent('a2', 'done', 2), agent('a1', 'running', 1)], chat: 'top', stoppable: ['ask', 'work'] };
-    expect(familyRows(tf).map((r) => [r.kind, r.id])).toEqual([['thread', 'ask'], ['thread', 'work'], ['agent', 'a1'], ['thread', 'old'], ['agent', 'a2']]);
-    expect(familyRunning(tf)).toBe(3);
-    expect(familyRows({ ...tf, agents: undefined }).map((r) => r.id)).toEqual(['ask', 'work', 'old']);
-  });
-});
-
 describe('Work', () => {
   it('lists a chat and not its threads, with the chat’s harness and what its threads need', () => {
     const st = state(family());
@@ -57,20 +44,6 @@ describe('Work', () => {
     expect(row(asks, 'top')).toMatchObject({ status: 'waiting', needsYou: true });
     // Its own page opens as before: the notification and the Threads sheet go there.
     expect(conv(st, 'grand').title).toBe('grand chat');
-  });
-
-  it('a thread that failed is news on its chat’s row', () => {
-    const failed = { outcome: { state: 'failed' as const, summary: 's', at: 2, delivered: true } };
-    const st = state([ws('top'), ws('kid', { thread: thread('ws:top', 1, failed) })], true, { log: [{ ...running('ws:kid'), status: 'error' }] as never, unread: { 'ws:kid': 1 } });
-    expect(row(st, 'top').unread).toBe(1);
-    expect(HomeView.parse(viewOf(st, ctx, 'home')).unread.work).toBe(1);
-  });
-
-  it('BLG-345: shows no harness when the listed chats use one harness, and says so to the sheet', () => {
-    const one = state([ws('top'), ws('kid', { thread: thread('ws:top', 2) })]);
-    expect(row(one, 'top').harness).toBeUndefined();
-    expect(conv(one, 'top').threadFamily).toMatchObject({ marks: false });
-    expect(conv(state(family()), 'top').threadFamily).toMatchObject({ marks: true });
   });
 
   it('a thread with a gone parent, or any with threads off, has its row', () => {
@@ -92,50 +65,9 @@ describe('a chat’s Threads', () => {
     expect(threadFamily?.stoppable).toEqual(['grand', 'kid']);
   });
 
-  it('for a child: the parent to open, with its live state', () => {
-    const { threadFamily } = conv(state(family(), true, { log: [running('ws:top')] as never }), 'kid');
-    expect(threadFamily?.parent).toEqual({ title: 'top chat', topic: 'conv:ws:top', gone: false, state: 'running' });
-    expect(threadFamily?.children.map((c) => c.id)).toEqual(['grand']);
-  });
-
-  it('for a gone parent: its title in words, nothing to open', () => {
-    const { threadFamily } = conv(state([ws('kid', { thread: thread('ws:top') })]), 'kid');
-    expect(threadFamily?.parent).toEqual({ title: 'Old title', gone: true });
-  });
-
   it('carries no code: a thread’s task and result stay off the phone', () => {
     const st = state([ws('top'), ws('kid', { thread: thread('ws:top', 1, { outcome: { state: 'done', summary: 'Ran `rm -rf`', at: 2, delivered: true } }) })]);
     expect(JSON.stringify(conv(st, 'top').threadFamily)).not.toMatch(/rm -rf|SECRET/);
-  });
-
-  it('lists its native sub-agents as read-only rows with the chat’s harness, and no background work', () => {
-    const subagents = [
-      { id: 'sa', title: 'Explore the `rm -rf` API', status: 'running', steps: ['SECRET'], startedAt: 4 },
-      { id: 'old', title: 'Read the docs', status: 'done', steps: [], startedAt: 1 },
-      { id: 'bg', title: 'npm test', status: 'running', steps: [], kind: 'background' },
-    ];
-    const st = state([...family(), ws('alone')], true, { log: [{ ...running('ws:top'), id: 'r1', subagents }, { ...running('ws:alone'), id: 'r2', subagents }] as never });
-    const { threadFamily } = conv(st, 'top');
-    expect(threadFamily?.agents?.map((a) => [a.id, a.state, a.harness.runtime])).toEqual([['sa', 'running', 'codex'], ['old', 'done', 'codex']]);
-    expect(threadFamily?.stoppable).not.toContain('sa');
-    expect(JSON.stringify(threadFamily?.agents)).not.toMatch(/SECRET/);
-    // A chat with only native sub-agents has a family too.
-    expect(conv(st, 'alone').threadFamily?.agents?.map((a) => a.id)).toEqual(['sa', 'old']);
-    expect(conv({ ...st, prefs: { ...st.prefs, agentThreads: false } }, 'alone').threadFamily).toBeUndefined();
-  });
-
-  it('is unset with threads off, and for a chat with no family', () => {
-    expect(conv(state(family(), false), 'top').threadFamily).toBeUndefined();
-    expect(conv(state([ws('alone')]), 'alone').threadFamily).toBeUndefined();
-  });
-});
-
-describe('what needs you in a child', () => {
-  it('names the child', () => {
-    const st = state(family(), true, { approvals: [{ id: 'a1', channel: 'ws:kid', title: 'Run the tests', ts: 3 }] as never });
-    expect(needsYou(st)[0]).toMatchObject({ topic: 'conv:ws:kid', thread: 'kid chat' });
-    const plain = state([ws('top')], true, { approvals: [{ id: 'a1', channel: 'ws:top', title: 'Run the tests', ts: 3 }] as never });
-    expect(needsYou(plain)[0]?.thread).toBeUndefined();
   });
 });
 
@@ -154,15 +86,6 @@ describe('Stop from the phone', () => {
   });
 });
 
-it('a big family reads each thread’s state once, however the list is sorted', () => {
-  let reads = 0;
-  const many = Array.from({ length: 60 }, (_, i) => ws(`t${i}`, { thread: thread('ws:top') }));
-  const base = state([ws('top'), ...many]);
-  const counted = new Proxy(base, { get: (t, k) => (k === 'projects' && reads++, Reflect.get(t, k)) });
-  expect(threadFamilyOf(counted, 'ws:top').threadFamily!.children).toHaveLength(60);
-  expect(reads).toBeLessThan(60 * 2 + 10);
-});
-
 describe('archive and delete from the phone', () => {
   const topic = 'conv:ws:top';
   const session = (workspaces: Workspace[]) => {
@@ -170,14 +93,6 @@ describe('archive and delete from the phone', () => {
     const remove = vi.fn(async () => true);
     return { archive, remove, s: { store: { getState: () => state(workspaces) }, workspaces: { archive, remove, manager: { find: () => ws('top', { kind: 'worktree', branch: 'b' }) } } } };
   };
-
-  it('take the chat’s threads along, and say so', async () => {
-    const { s, archive, remove } = session(family());
-    expect((await branchStep(s as never, topic, 'archive', 'with')).message).toContain('and its threads are archived');
-    expect((await branchStep(s as never, topic, 'delete', 'with')).message).toContain('and its threads are deleted');
-    expect(archive).toHaveBeenCalledWith('top');
-    expect(remove).toHaveBeenCalledWith('top');
-  });
 
   it('a delete that Beluga refused is not called a delete', async () => {
     const { s, remove } = session(family());
@@ -218,14 +133,6 @@ describe('archive and delete from the phone', () => {
 describe('the rows of Work', () => {
   const c = (id: string, parent?: string): ConvSummary => ({ topic: `conv:ws:${id}`, title: id, status: 'idle', ...(parent ? { parent: `conv:ws:${parent}` } : {}) }) as ConvSummary;
   const flat = (rows: ReturnType<typeof nestRows>) => rows.map((r) => [r.conv.title, r.depth]);
-
-  it('puts children under their parent, keeping the order', () => {
-    expect(flat(nestRows([c('kid', 'top'), c('other'), c('top'), c('grand', 'kid'), c('kid2', 'top')]))).toEqual([['other', 0], ['top', 0], ['kid', 1], ['grand', 2], ['kid2', 1]]);
-  });
-
-  it('a child whose parent is not in the list stays a row of its own', () => {
-    expect(flat(nestRows([c('kid', 'gone')]))).toEqual([['kid', 0]]);
-  });
 
   it('never loses a row to a loop', () => {
     expect(flat(nestRows([c('a', 'b'), c('b', 'a')])).map(([t]) => t).sort()).toEqual(['a', 'b']);

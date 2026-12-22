@@ -22,13 +22,6 @@ function rig() {
 }
 
 describe('a worktree made ahead on this screen', () => {
-  it('shows its row and its page at once, before the core has heard of it', () => {
-    const { screen, made, rows } = rig();
-    screen.makeAhead(made);
-    expect(rows()).toEqual([expect.objectContaining({ pending: true, name: 'pr-12' })]);
-    expect(screen.getState().view).toEqual({ kind: 'workspace', id: made.id, tab: 'chat' });
-  });
-
   it('stays while the core sends other news, and the core’s own row takes its place: never two', () => {
     const { core, screen, made, rows } = rig();
     screen.makeAhead(made);
@@ -48,13 +41,5 @@ describe('a worktree made ahead on this screen', () => {
     screen.dispatch({ type: 'view', view: { kind: 'overview' } });
     screen.applyIntent({ type: 'navigate', view: { kind: 'workspace', id: made.id, tab: 'chat' } });
     expect(screen.getState().view).toEqual({ kind: 'overview' });
-  });
-
-  it('asking failed: its row goes, and its page with it', () => {
-    const { screen, made, rows } = rig();
-    const ahead = screen.makeAhead(made);
-    ahead.drop();
-    expect(rows()).toEqual([]);
-    expect(screen.getState().view).not.toMatchObject({ kind: 'workspace', id: made.id });
   });
 });

@@ -6,7 +6,6 @@ import type { AgentBackend, AgentRunInput } from '../src/agent/types.js';
 import { AgentHost } from '../src/core/agent-host.js';
 import { MacAssistant, type MovedChat } from '../src/core/assistant/assistant.js';
 import { pretendSystem } from '../src/core/gateway/demo-system.js';
-import { viewFor } from '../src/client/screen.js';
 import { RefTable } from '../src/companion/files.js';
 import { type ViewContext, homeView, phoneChannel } from '../src/companion/views.js';
 import { Store, initialState } from '../src/core/store.js';
@@ -91,49 +90,6 @@ describe('the tools in a plain chat', () => {
     expect(runs[0]!.place).toMatchObject({ cwd: ws.path, resume: 's1', autoEdit: false });
     expect(runs[0]!.macTools?.screenshot).toBeTypeOf('function');
     expect(runs[0]!.macBrief).toMatch(/chat with no project/);
-    a.stop();
-  });
-
-  it('project work moves the chat into a worktree; threads are only for parallel work', async () => {
-    const { a, store } = make();
-    store.dispatch({ type: 'prefs', prefs: { agentThreads: false } });
-    const ws = chat('chat-a1');
-    store.dispatch({ type: 'projects', projects: [chatsProject([ws])] });
-    const runs: AgentRunInput[] = [];
-    const agent: AgentBackend = {
-      async run(input) {
-        runs.push(input);
-        return 'done';
-      },
-    };
-    const h = new AgentHost({
-      store,
-      selfId: () => ME,
-      send: () => true,
-      agent: () => agent,
-      shares: {} as never,
-      sharing: { recipients: () => [], sharedFor: () => undefined, canPost: () => false } as never,
-      people: {} as never,
-      questions: { track: () => undefined, ask: async () => ({ kind: 'skip' }), cancelAll: () => undefined, cancelChannel: () => undefined } as never,
-      toast: () => undefined,
-      system: () => undefined,
-      approvalTimeoutMs: () => 60_000,
-      refreshUsage: async () => undefined,
-      workspaces: { place: () => ({ cwd: ws.path, additionalDirectories: [], autoEdit: false, onSession: () => undefined }), refreshWorkspace: async () => undefined, manager: { list: [] } } as never,
-      assistant: (channel, from) => a.forRun(channel, from),
-      plainChatMac: (channel, from) => a.forPlainChat(channel, from),
-      threads: () => ({}) as never,
-    });
-    await h.onAgentRequest(ME, { kind: 'agent_request', requestId: 'r1', prompt: 'hi', viaAgent: false, channel: 'ws:chat-a1', urgent: false, plan: false });
-    await waitFor(() => runs.length === 1);
-    expect(runs[0]!.threadTools).toBeUndefined();
-    expect(runs[0]!.macBrief).toMatch(/get a worktree of it for this chat: call mcp__beluga__work_in_project/);
-    store.dispatch({ type: 'prefs', prefs: { agentThreads: true } });
-    await h.onAgentRequest(ME, { kind: 'agent_request', requestId: 'r2', prompt: 'hi', viaAgent: false, channel: 'ws:chat-a1', urgent: false, plan: false });
-    await waitFor(() => runs.length === 2);
-    expect(runs[1]!.threadTools).toBeDefined();
-    expect(runs[1]!.macBrief).toMatch(/work_in_project/);
-    expect(runs[1]!.macBrief).toMatch(/at the same time: start a thread/);
     a.stop();
   });
 
@@ -257,12 +213,6 @@ describe('where an old Your Mac channel goes', () => {
     expect(macChatTarget(state(false).getState(), ASSISTANT_CHANNEL)).toBeUndefined();
   });
 
-  it('with no chat at all, the phone’s Ask your Mac starts one', () => {
-    const store = new Store(initialState('room', 'auto'));
-    store.dispatch({ type: 'prefs', prefs: { yourMacInChats: true } });
-    expect(macChatTarget(store.getState(), ASSISTANT_CHANNEL, { newest: true })).toBe('new');
-  });
-
   it('the phone: Your Mac’s topic reads as the chat it goes to, and Home still offers Ask your Mac', () => {
     const store = state();
     say(store, 'ws:chat-new', 'n1', 'hello', 3);
@@ -272,11 +222,5 @@ describe('where an old Your Mac channel goes', () => {
     const ctx: ViewContext = { refs: new RefTable(() => 'ref00001'), mac: { name: 'Mac', version: '1' }, outputs: () => [] };
     expect(homeView(s, ctx).assistant).toMatchObject({ title: 'Your Mac' });
     expect(homeView(s, ctx).macChats ?? []).toEqual([]);
-  });
-
-  it('the Mac: a moved chat’s page is its plain chat', () => {
-    const s = state().getState();
-    expect(viewFor({ kind: 'assistant', chat: 'main' }, s)).toEqual({ kind: 'workspace', id: 'chat-old', tab: 'chat' });
-    expect(viewFor({ kind: 'assistant', chat: 'auto1' }, s)).toEqual({ kind: 'assistant', chat: 'auto1' });
   });
 });

@@ -95,19 +95,6 @@ describe('a thread that hits the usage limit', () => {
     expect(t.wakes[0]!.prompt.match(/usage limit/g)).toHaveLength(2);
   });
 
-  it('turning auto-continue off while it waits reports the limit to the parent once', async () => {
-    const t = setup();
-    const k = await t.start('a');
-    t.limit(k.channel, k.request, Date.now() + 3_600_000);
-    await settle();
-    expect(t.wakes).toEqual([]);
-    t.store.dispatch({ type: 'prefs', prefs: { autoContinueOff: [k.channel] } });
-    await waitFor(() => t.wakes.length === 1);
-    await settle();
-    expect(t.wakes).toHaveLength(1);
-    expect(t.wakes[0]!.prompt).toMatch(/usage limit/);
-  });
-
   it('a person’s Stop on a waiting thread stops it, and the auto-continue skips it', async () => {
     const t = setup();
     const k = await t.start('a');

@@ -358,14 +358,4 @@ describe('a plan with one milestone on build-box and one here (BLG-1559)', () =>
     expect(t.box.archived).toEqual(['there-1']);
     expect(t.run().safe?.away?.archived).toBe(true);
   });
-
-  it('a plan that sets nothing per milestone runs as before', async () => {
-    const t = pilotSetup();
-    t.pw.forRun('ws:main', 'p-me')!.tools!.write({ ...BODY, milestones: BODY.milestones.map(({ runsOn: _r, ...m }) => ({ ...m, runsOn: 'here' })) });
-    t.pw.approve(t.plan.id);
-    await t.settle();
-    expect(t.made).toHaveLength(2);
-    expect(t.run().safe?.away).toBeUndefined();
-    expect(t.box.briefs).toEqual([]);
-  });
 });

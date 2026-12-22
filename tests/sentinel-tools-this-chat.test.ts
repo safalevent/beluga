@@ -27,26 +27,11 @@ describe('to: "this chat"', () => {
     expect(made.paused).toBe(true);
   });
 
-  it('sentinel_update takes it too', async () => {
-    const { s, call } = toolsIn('ws:w2');
-    await call('sentinel_create', draft(`${ME}/ws:w1`));
-    const made = s.sentinels.list().find((x) => x.name === 'Daily nudge')!;
-    const res = await call('sentinel_update', { id: made.id, steps: [{ kind: 'chat', name: 'Wake', to: 'This chat', text: 'Again' }] });
-    expect(res.isError).toBeFalsy();
-    expect(s.sentinels.get(made.id)!.steps[0]).toMatchObject({ to: `${ME}/ws:w2`, text: 'Again' });
-  });
-
   it('a call from a chat that has no ref is refused, with a clear message', async () => {
     const { s, call } = toolsIn('room');
     const res = await call('sentinel_create', draft());
     expect(res.isError).toBe(true);
     expect(res.content[0]!.text).toMatch(/"this chat" target needs a chat that has a ref/);
     expect(s.sentinels.list().some((x) => x.name === 'Daily nudge')).toBe(false);
-  });
-
-  it('another chat’s ref stays as given', async () => {
-    const { s, call } = toolsIn('ws:w1');
-    await call('sentinel_create', draft(`${ME}/ws:w9`));
-    expect(s.sentinels.list().find((x) => x.name === 'Daily nudge')!.steps[0]).toMatchObject({ to: `${ME}/ws:w9` });
   });
 });

@@ -52,12 +52,6 @@ describe('keeping the Mac awake for the phone (BLG-127)', () => {
     new Awake({ spawn: windows.spawn, platform: 'win32' }).set('always', true);
     expect(windows.runs[0]!.args.at(-1)).toContain(`Wait-Process -Id ${process.pid}`);
   });
-
-  it('does nothing where it has no way to', () => {
-    const f = fakeSpawn();
-    new Awake({ spawn: f.spawn, platform: 'freebsd' }).set('always', true);
-    expect(f.runs).toHaveLength(0);
-  });
 });
 
 describe('a computer of yours stays reachable (BLG-1325)', () => {

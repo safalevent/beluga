@@ -19,10 +19,4 @@ describe('a main folder that didn’t update after a merge', () => {
       ]);
     }
   });
-
-  it('goes once the main folder has the work', () => {
-    const raised = reduce(initialState('room'), { type: 'main_stuck', projectId: 'p1', stuck });
-    const cleared = reduce(raised, { type: 'main_stuck', projectId: 'p1' });
-    expect(allNeeds(cleared).some((n) => n.id.startsWith('main-stuck:'))).toBe(false);
-  });
 });

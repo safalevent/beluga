@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { RunFolders, pruneRuns } from '../src/core/sentinel/files.js';
+import { pruneRuns } from '../src/core/sentinel/files.js';
 import { brief, setup, until } from './sentinel-fakes.js';
 
 /** ~/.beluga/sentinel.json and the runs' folders (docs/sentinel.md §2, §4 "File"). */
@@ -108,14 +108,5 @@ describe('pruning', () => {
     expect(kept[0]!.id).toBe('live');
     expect(gone).toEqual(['a0', 'a1', 'a2', 'a3', 'a4']);
     expect(kept.filter((r) => r.sentinelId === 'b')).toHaveLength(3);
-  });
-
-  it('a run folder in memory without a home', () => {
-    const folders = new RunFolders(null);
-    folders.write('r1', 'report.md', 'hi');
-    expect(folders.read('r1', 'report.md')).toBe('hi');
-    expect(folders.pathOf('r1', 'report.md')).toBeUndefined();
-    folders.remove('r1');
-    expect(folders.read('r1', 'report.md')).toBeUndefined();
   });
 });

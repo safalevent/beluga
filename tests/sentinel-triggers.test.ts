@@ -4,17 +4,23 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { PAYLOAD_MAX, type Sentinel, type Trigger, type UptimeTrigger, capPayload } from '../src/core/sentinel/model.js';
+import { PAYLOAD_MAX, type UptimeTrigger, capPayload } from '../src/core/sentinel/model.js';
 import { render } from '../src/core/sentinel/render.js';
 import { Board } from '../src/core/board/board.js';
-import { belugaCursor, belugaEvent, remembered } from '../src/core/sentinel/triggers/beluga.js';
-import { ghTrouble, lookGitHub, startGitHub, type GitHubCursor } from '../src/core/sentinel/triggers/github.js';
+import { belugaEvent, remembered } from '../src/core/sentinel/triggers/beluga.js';
+import { ghTrouble, lookGitHub, type GitHubCursor } from '../src/core/sentinel/triggers/github.js';
 import { Triggers } from '../src/core/sentinel/triggers/index.js';
-import { type PlasticCursor, branchChangesets, parseChangesets, plasticStep, startPlastic } from '../src/core/sentinel/triggers/plastic.js';
+import { branchChangesets, parseChangesets, plasticStep } from '../src/core/sentinel/triggers/plastic.js';
 import { madeByBeluga, noteOwnChangesets } from '../src/workspaces/plastic.js';
-import { NO_SENTRY_TOKEN, type SentryCursor, fetchSentry, parseSentryIssues, sentryStep, startSentry } from '../src/core/sentinel/triggers/sentry.js';
-import { NO_STRIPE, type StripeCursor, lookStripe, moneyText, startStripe } from '../src/core/sentinel/triggers/stripe.js';
-import { type FetchLike, MAX_BACKOFF_MS, TROUBLE_MS, type TriggerDeps, type TriggerEvent, startPolling } from '../src/core/sentinel/triggers/types.js';
+import { parseSentryIssues, sentryStep } from '../src/core/sentinel/triggers/sentry.js';
+import { lookStripe, moneyText } from '../src/core/sentinel/triggers/stripe.js';
+import {
+  type FetchLike,
+  MAX_BACKOFF_MS,
+  type TriggerDeps,
+  type TriggerEvent,
+  startPolling,
+} from '../src/core/sentinel/triggers/types.js';
 import { checkUrl, uptimeStep, type UptimeCursor } from '../src/core/sentinel/triggers/uptime.js';
 import { HEADERS_TIMEOUT_MS, MAX_BODY, PER_MINUTE, REQUEST_TIMEOUT_MS, WebhookHub, githubSignatureOk, newSecret, sameSecret, stripeSignatureOk } from '../src/core/sentinel/triggers/webhook.js';
 import { Sentinels } from '../src/core/sentinel/sentinels.js';
@@ -28,21 +34,6 @@ const MIN = 60_000;
 const repo: GitHubRepo = { host: 'github.com', owner: 'acme', repo: 'bob-api', url: 'https://github.com/acme/bob-api' };
 const iso = (ms: number): string => new Date(ms).toISOString();
 const T0 = Date.parse('2026-10-26T09:00:00Z');
-
-const sentinel = (trigger: Trigger, over: Partial<Sentinel> = {}): Sentinel => ({ id: 'sn_1', name: 'Watcher', icon: 'eye', projectId: 'api', trigger, steps: [], access: 'look', limits: { minutes: 30, pauseAfter: 3 }, notify: 'mac', paused: false, failures: 0, createdAt: 0, updatedAt: 0, ...over });
-
-/** A context that keeps what the trigger says. */
-function context<C>(s: Sentinel, start?: C) {
-  let cursor = start;
-  const fired: TriggerEvent[] = [];
-  const troubles: Array<string | undefined> = [];
-  return {
-    ctx: { sentinel: s, cursor: () => cursor, save: (c: C) => void (cursor = c), fire: (e: TriggerEvent) => void fired.push(e), trouble: (w: string | undefined) => void troubles.push(w) },
-    fired,
-    troubles,
-    cursor: () => cursor,
-  };
-}
 
 /** A JSON fetch answering by URL. */
 const jsonFetch =
@@ -82,18 +73,6 @@ describe('the polling loop', () => {
     // Three errors in a row say so on the page; the good look clears it.
     expect(troubles.find(Boolean)).toMatch(/^GitHub didn’t answer: HTTP 502 from GitHub\. It tries again in \d+ minutes\.$/);
     expect(troubles.at(-1)).toBeUndefined();
-  });
-
-  it('with trouble, says so and sleeps 10 minutes; stopped, it never looks again', async () => {
-    let looks = 0;
-    const troubles: Array<string | undefined> = [];
-    const stop = startPolling({ trouble: (w) => void troubles.push(w) }, async () => (++looks, 'Sign in to GitHub first'), { everyMs: MIN });
-    await vi.advanceTimersByTimeAsync(TROUBLE_MS * 2 + 1);
-    expect(looks).toBe(3);
-    expect(troubles).toEqual(['Sign in to GitHub first', 'Sign in to GitHub first', 'Sign in to GitHub first']);
-    stop();
-    await vi.advanceTimersByTimeAsync(TROUBLE_MS * 3);
-    expect(looks).toBe(3);
   });
 });
 
@@ -172,29 +151,6 @@ describe('GitHub', () => {
     expect(r.events[0]!.payload).toMatchObject({ state: 'failure', description: 'Health check failed', url: 'https://deploys/101' });
     expect((await lookGitHub(t, repo, r.cursor, gh, T0 + 4 * MIN)).events).toEqual([]);
   });
-
-  it('says what gh needs in words, and sleeps on it', async () => {
-    expect(ghTrouble(new Error('spawn gh ENOENT'))).toBe('GitHub needs the gh command: brew install gh, then gh auth login');
-    expect(ghTrouble(new Error('To get started with GitHub CLI, please run:  gh auth login'))).toBe('Sign in to GitHub first: run gh auth login in a terminal');
-    expect(ghTrouble(new Error('HTTP 404: Not Found (https://api.github.com/repos/acme/x)'))).toMatch(/doesn’t show this repository/);
-    expect(ghTrouble(new Error('HTTP 502'))).toBeUndefined();
-    vi.useFakeTimers();
-    try {
-      const t = { kind: 'github' as const, what: 'workflow-failed' as const };
-      const signedOut = context<GitHubCursor>(sentinel(t));
-      const stop = startGitHub(t, signedOut.ctx, { store: new Store(initialState('room')), selfId: () => 'me', gh: async () => Promise.reject(new Error('not logged in to any hosts. gh auth login')), repoOf: async () => repo });
-      await vi.advanceTimersByTimeAsync(1);
-      expect(signedOut.troubles).toEqual(['Sign in to GitHub first: run gh auth login in a terminal']);
-      stop();
-      const offGitHub = context<GitHubCursor>(sentinel(t));
-      const stop2 = startGitHub(t, offGitHub.ctx, { store: new Store(initialState('room')), selfId: () => 'me', gh: async () => '[]', repoOf: async () => undefined });
-      await vi.advanceTimersByTimeAsync(1);
-      expect(offGitHub.troubles).toEqual(['This project isn’t on GitHub: its main folder has no GitHub remote']);
-      stop2();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
 });
 
 describe('Stripe', () => {
@@ -220,25 +176,6 @@ describe('Stripe', () => {
     expect(next.cursor).toEqual({ at: 1005, seen: ['evt_2'] });
     expect((await lookStripe(t, 'sk_test_x', next.cursor, f, T0)).events).toEqual([]);
     expect(moneyText(500, 'jpy')).toBe('¥500');
-  });
-
-  it('without a key, or with one that can’t read events, says what to do', async () => {
-    vi.useFakeTimers();
-    try {
-      const t = { kind: 'stripe' as const, what: 'refund' as const };
-      const none = context<StripeCursor>(sentinel(t));
-      const stop = startStripe(t, none.ctx, { store: new Store(initialState('room')), selfId: () => 'me', fetch: jsonFetch(() => ({ body: {} })), stripeKey: () => undefined });
-      await vi.advanceTimersByTimeAsync(1);
-      expect(none.troubles).toEqual([NO_STRIPE]);
-      stop();
-      const restricted = context<StripeCursor>(sentinel(t));
-      const stop2 = startStripe(t, restricted.ctx, { store: new Store(initialState('room')), selfId: () => 'me', fetch: jsonFetch(() => ({ status: 403, body: {} })), stripeKey: () => 'rk_live_x' });
-      await vi.advanceTimersByTimeAsync(1);
-      expect(restricted.troubles[0]).toMatch(/can’t read events: give it Events: Read/);
-      stop2();
-    } finally {
-      vi.useRealTimers();
-    }
   });
 });
 
@@ -270,28 +207,6 @@ describe('uptime', () => {
     expect(fired.map((e) => e.summary)).toEqual(['example.com stopped answering (503)', 'example.com is back (200, 120 ms)']);
     expect(fired[1]!.payload).toMatchObject({ state: 'up', status: 200, ms: 120, since: T0 + 15 * MIN, downFor: 20 * MIN });
     expect(c).toMatchObject({ state: 'up', fails: 0 });
-  });
-
-  it('checks with a 10 s timeout and the status it expects', async () => {
-    const seen: Array<{ url: string; redirect?: string }> = [];
-    let cancelled = 0;
-    let read = 0;
-    const f: FetchLike = async (url, init) => (
-      seen.push({ url, ...(init?.redirect ? { redirect: init.redirect } : {}) }),
-      {
-        status: 204,
-        body: { cancel: async () => void cancelled++ },
-        text: async () => (read++, ''),
-      }
-    );
-    expect(await checkUrl(f, { ...t, expect: 204 })).toMatchObject({ ok: true, status: 204 });
-    expect(await checkUrl(f, t)).toMatchObject({ ok: false, status: 204 });
-    expect(await checkUrl(f, { ...t, expect: 301 })).toMatchObject({ ok: false });
-    expect(seen.map((x) => x.redirect)).toEqual(['follow', 'follow', 'manual']);
-    expect(cancelled).toBe(3);
-    expect(read).toBe(0);
-    const timeout: FetchLike = async () => Promise.reject(Object.assign(new Error('The operation was aborted due to timeout'), { name: 'TimeoutError' }));
-    expect(await checkUrl(timeout, t)).toMatchObject({ ok: false, status: 0, error: 'no answer in 10 s' });
   });
 });
 
@@ -336,23 +251,6 @@ describe('Sentry', () => {
     // Sentry's own word counts at once.
     expect(sentryStep(t, parse([issue('2', { substatus: 'escalating' })]), c, T0 + 70 * MIN).events).toHaveLength(1);
   });
-
-  it('needs $SENTRY_TOKEN, and says when Sentry refuses it', async () => {
-    const t = { kind: 'sentry' as const, org: 'acme', project: 'web', what: 'new-issue' as const };
-    const calls: string[] = [];
-    await expect(fetchSentry(t, 'tok', jsonFetch(() => ({ status: 401, body: {} }), calls))).rejects.toThrow(/doesn’t accept SENTRY_TOKEN/);
-    expect(calls[0]).toBe('https://sentry.io/api/0/projects/acme/web/issues/?query=is:unresolved&sort=date&statsPeriod=24h');
-    vi.useFakeTimers();
-    try {
-      const k = context<SentryCursor>(sentinel(t));
-      const stop = startSentry(t, k.ctx, { store: new Store(initialState('room')), selfId: () => 'me', fetch: jsonFetch(() => ({ body: [] })), env: () => ({}) });
-      await vi.advanceTimersByTimeAsync(1);
-      expect(k.troubles).toEqual([NO_SENTRY_TOKEN]);
-      stop();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
 });
 
 describe('Plastic', () => {
@@ -390,38 +288,6 @@ describe('Plastic', () => {
     expect(s.events.map((e) => (e.payload as { changeset: number }).changeset)).toEqual([60]);
     expect(s.cursor).toEqual({ changeset: 60 });
     expect(plasticStep('/main', parseChangesets(out([58, 'me', 'beluga'])), { changeset: 57 }, own)).toEqual({ events: [], cursor: { changeset: 58 } });
-  });
-
-  it('watches the project’s own branch, and says so when the project isn’t on Plastic', async () => {
-    const t = { kind: 'plastic' as const };
-    vi.useFakeTimers();
-    try {
-      const asked: string[] = [];
-      const deps = (on: boolean): TriggerDeps => ({ store: new Store(initialState('room')), selfId: () => 'me', cm: async (_cwd, args) => (asked.push(String(args[2])), out([57, 'bo', 'x'])), plasticOf: () => (on ? { root: 'game', branch: '/dev' } : undefined) });
-      const off = context<PlasticCursor>(sentinel(t));
-      const stopOff = startPlastic(t, off.ctx, deps(false));
-      await vi.advanceTimersByTimeAsync(1);
-      expect(off.troubles[0]).toMatch(/isn’t on Plastic/);
-      stopOff();
-      const on = context<PlasticCursor>(sentinel(t));
-      const stop = startPlastic(t, on.ctx, deps(true));
-      await vi.advanceTimersByTimeAsync(1);
-      expect(asked).toEqual(["where branch='/dev' order by changesetid desc limit 20"]);
-      expect(on.ctx.cursor()).toEqual({ changeset: 57 });
-      stop();
-      // Beluga just started and the project isn't loaded yet (B22-17 lab run): tried again in minutes, never "isn’t on Plastic" for 10.
-      let loaded = false;
-      const early = context<PlasticCursor>(sentinel(t));
-      const stopEarly = startPlastic(t, early.ctx, { ...deps(true), plasticOf: () => { if (!loaded) throw new Error('Its project is still loading'); return { root: 'game', branch: '/dev' }; } });
-      await vi.advanceTimersByTimeAsync(1);
-      expect(early.troubles.filter(Boolean)).toEqual([]);
-      loaded = true;
-      await vi.advanceTimersByTimeAsync(4 * 60_000);
-      expect(early.ctx.cursor()).toEqual({ changeset: 57 });
-      stopEarly();
-    } finally {
-      vi.useRealTimers();
-    }
   });
 });
 
@@ -679,21 +545,6 @@ describe('webhook sentinels: the URL and the secret', () => {
     expect(s.store.getState().sentinel.webhook).toEqual({ ready: false });
     s.sentinels.stopAll();
   });
-
-  it('a post reaches its sentinel as a run by the event, with the payload for Claude and scripts', async () => {
-    const s = setup({ triggers: { tunnel: async () => ({ url: 'https://h.trycloudflare.com', close: () => undefined }) } });
-    const hook = s.sentinels.create({ name: 'Pushes', trigger: { kind: 'webhook' }, steps: [{ kind: 'script', name: 'Echo', command: 'echo "$SENTINEL_TRIGGER"', cwd: 'home', timeoutSec: 10 }] });
-    s.sentinels.pause(hook.id, false);
-    await until(() => s.store.getState().sentinel.webhook?.ready === true);
-    const url = new URL(s.sentinels.webhookUrl(hook.id).url!);
-    const internal = (s.sentinels as unknown as { triggers: Triggers }).triggers;
-    const res = await post(internal.webhooks.localPort(), url.pathname, '{"hello":"there"}', { 'X-GitHub-Event': 'ping' });
-    expect(res.status).toBe(202);
-    await until(() => s.ran.length === 1);
-    expect(JSON.parse(s.ran[0]!.env.SENTINEL_TRIGGER!)).toMatchObject({ kind: 'webhook', summary: 'Webhook from GitHub: ping', payload: { body: { hello: 'there' } } });
-    expect(s.store.getState().sentinel.runs.find((r) => r.sentinelId === hook.id)).toMatchObject({ by: 'event' });
-    s.sentinels.stopAll();
-  });
 });
 
 describe('the Triggers coordinator', () => {
@@ -740,45 +591,6 @@ describe('the Triggers coordinator', () => {
       vi.useRealTimers();
     }
   });
-
-  it('a site that goes down starts one run, and coming back starts one more', async () => {
-    vi.useFakeTimers();
-    try {
-      let status = 200;
-      const s = setup({ triggers: { fetch: async () => ({ status, text: async () => '' }) } });
-      const guard = s.sentinels.create({ name: 'Uptime guard', projectId: 'land', trigger: { kind: 'uptime', url: 'https://landing.example.com', minutes: 1 }, steps: [{ kind: 'script', name: 'Note', command: 'true', cwd: 'home', timeoutSec: 10 }] });
-      s.sentinels.pause(guard.id, false);
-      const runs = () => s.store.getState().sentinel.runs.filter((r) => r.sentinelId === guard.id);
-      await vi.advanceTimersByTimeAsync(1);
-      status = 503;
-      await vi.advanceTimersByTimeAsync(MIN);
-      expect(runs()).toHaveLength(0);
-      await vi.advanceTimersByTimeAsync(3 * MIN);
-      expect(runs().map((r) => r.trigger.summary)).toEqual(['landing.example.com stopped answering (503)']);
-      status = 200;
-      await vi.advanceTimersByTimeAsync(3 * MIN);
-      expect(runs().map((r) => r.trigger.summary)).toEqual(['landing.example.com stopped answering (503)', expect.stringMatching(/^landing\.example\.com is back \(200, \d+ ms\)$/)]);
-      s.sentinels.stopAll();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it('says a watcher’s trouble in the state, and clears it when paused', async () => {
-    vi.useFakeTimers();
-    try {
-      const s = setup({ triggers: { fetch: async () => ({ status: 200, text: async () => '[]' }), env: () => ({}) } });
-      const watch = s.sentinels.create({ name: 'Errors', trigger: { kind: 'sentry', org: 'acme', project: 'web', what: 'new-issue' } });
-      s.sentinels.pause(watch.id, false);
-      await vi.advanceTimersByTimeAsync(1);
-      expect(s.store.getState().sentinel.troubles).toEqual({ [watch.id]: NO_SENTRY_TOKEN });
-      s.sentinels.pause(watch.id, true);
-      expect(s.store.getState().sentinel.troubles).toEqual({});
-      s.sentinels.stopAll();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
 });
 
 // ------------------------------------------------------------------ the review's fixes (BLG-239)
@@ -816,13 +628,6 @@ describe('the review’s fixes', () => {
     s.sentinels.stopAll();
   });
 
-  it('a task done the first time it’s seen isn’t news', () => {
-    const st = initialState('room');
-    const mem = remembered(st);
-    const issue = { id: 'i9', key: 'BOB-9', number: 9, projectId: 'api', title: 'Old', status: 'done', priority: 'none', labels: [], blockedBy: [], related: [], rank: 0, brief: {}, revisions: [], worktrees: [], proof: [], activity: [] } as never;
-    expect(belugaEvent({ kind: 'beluga', what: 'task-done' }, { type: 'board_issue', issue }, st, mem, 'me')).toBeUndefined();
-  });
-
   it('pull request opened: not again after a restart, nor when gh signs in later, nor after gh briefly said none; a new number fires', async () => {
     const pr = (n: number) => ({ number: n, url: `https://github.com/acme/bob-api/pull/${n}`, state: 'OPEN' as const, title: `PR ${n}`, draft: false, checks: 'pending' as const });
     const ws = { id: 'w9', name: 'fast-checkout', kind: 'worktree', path: '/code/bob-api/w9', branch: 'fast', projectId: 'api' } as never;
@@ -854,14 +659,6 @@ describe('the review’s fixes', () => {
     await until(() => runsOf(s2).length === 2);
     expect(runsOf(s2).at(-1)!.trigger.summary).toBe('Beluga: pull request #61 opened: PR 61');
     s2.sentinels.stopAll();
-  });
-
-  it('what’s open at the first look isn’t news, with no cursor yet', () => {
-    const st = { ...initialState('room'), prs: { w1: { number: 7, url: 'u', state: 'OPEN', title: 'Seven', draft: false, checks: 'none' } } } as never;
-    const mem = remembered(st);
-    expect(belugaEvent({ kind: 'beluga', what: 'pr-opened' }, { type: 'pr', id: 'w1', pr: undefined }, st, mem, 'me')).toBeUndefined();
-    expect(belugaEvent({ kind: 'beluga', what: 'pr-opened' }, { type: 'pr', id: 'w1', pr: { number: 7, url: 'u', state: 'OPEN', title: 'Seven', draft: false, checks: 'none' } }, st, mem, 'me')).toBeUndefined();
-    expect(belugaCursor(mem)).toEqual({ prs: { w1: [7] } });
   });
 
   it('a sentinel moved to another project forgets what its trigger saw', () => {

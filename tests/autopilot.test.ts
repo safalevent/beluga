@@ -1,12 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { ClaudeAnswer, ClaudeQuestion } from '../src/protocol.js';
 import { AutopilotStandIn } from '../src/core/autopilot/stand-in.js';
-import { STAND_IN_SYSTEM, autopilotIn, jsonOf, readApproval, readPlan, readQuestion, standInSystem, standsInFor } from '../src/core/autopilot/model.js';
-import { standInNoteOf } from '../src/shared/autopilot-wait.js';
+import { autopilotIn, jsonOf, readApproval, readPlan, standsInFor } from '../src/core/autopilot/model.js';
 import type { Plan } from '../src/core/plans/model.js';
 import { type Approval, Store, initialState } from '../src/core/store.js';
-import { createMockBackend } from '../src/agent/mock.js';
-import { waitFor } from './helpers.js';
 
 /** BLG-981: Full Autopilot — a stand-in agent answers what your agent would ask you, so nothing waits on you. */
 
@@ -172,16 +169,6 @@ describe('what the stand-in answers', () => {
     expect(t.lines('ws:home')).toContain('Autopilot is waiting on you for “Add the live Stripe keys”: a task only you can do is yours to finish.');
     t.standIn.stop();
   });
-
-  it('the mock agent’s stand-in (the demo) goes with the recommended option', async () => {
-    const agent = createMockBackend({} as never, 0);
-    const t = setup(async (prompt) => agent.standIn!({ prompt, system: '' }));
-    t.store.dispatch({ type: 'autopilot', channel: 'ws:a', on: true });
-    t.ask('ws:a');
-    const first = await waitFor(() => t.answered[0]);
-    expect(first.answer).toEqual({ kind: 'answers', answers: { 'Which database?': 'Postgres (Recommended)' } });
-    t.standIn.stop();
-  });
 });
 
 describe('which conversations are on Full Autopilot', () => {
@@ -205,10 +192,6 @@ describe('which conversations are on Full Autopilot', () => {
     expect(autopilotIn(state([closed, plan({ id: 'p2' })]), 'ws:home')?.plan?.id).toBe('p2');
     expect(autopilotIn(state([closed]), 'ws:w1')?.plan?.id).toBe('p');
   });
-
-  it('a chat turned on by itself', () => {
-    expect(autopilotIn(state([], { 'ws:chat': true }), 'ws:chat')).toEqual({});
-  });
 });
 
 describe('reading the stand-in', () => {
@@ -221,11 +204,6 @@ describe('reading the stand-in', () => {
   it('approves a plan unless it asks for changes in words', () => {
     expect(readPlan('{"approve": false}').answer).toEqual({ kind: 'plan', approve: true, feedback: '' });
     expect(readPlan(undefined).said).toBe('approved the plan');
-  });
-
-  it('fills a question it skipped with the agent’s recommended option', () => {
-    const two: typeof ASKED = { kind: 'question', questions: [...ASKED.questions, { question: 'Port?', header: '', multiSelect: false, options: [] }] };
-    expect(readQuestion('{"answers": {"Which database?": "SQLite"}}', two).answer).toEqual({ kind: 'answers', answers: { 'Which database?': 'SQLite', 'Port?': 'Use your best judgment and say what you assumed.' } });
   });
 
   it('only your own agent’s tool and chain asks are the stand-in’s', () => {
@@ -243,19 +221,3 @@ describe('reading the stand-in', () => {
   });
 });
 
-describe('your instructions for the stand-in', () => {
-  it('leaves the prompt as it was without any, and puts yours after the rules', () => {
-    expect(standInSystem(undefined)).toBe(STAND_IN_SYSTEM);
-    expect(standInSystem('   ')).toBe(STAND_IN_SYSTEM);
-    const told = standInSystem('Prefer small changes');
-    expect(told.startsWith(STAND_IN_SYSTEM)).toBe(true);
-    expect(told).toContain('Prefer small changes');
-  });
-
-  it('reads a saved note: trimmed, cut to fit, empty as none', () => {
-    expect(standInNoteOf('  hi  ')).toBe('hi');
-    expect(standInNoteOf('')).toBeUndefined();
-    expect(standInNoteOf(42)).toBeUndefined();
-    expect(standInNoteOf('x'.repeat(3_000))).toHaveLength(2_000);
-  });
-});

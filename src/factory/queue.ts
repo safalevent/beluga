@@ -183,13 +183,23 @@ export class FactoryQueue {
   admit(key: string, owner?: string): Admission {
     this.wait(key, owner);
     this.asked.set(key, this.now);
+    return this.decide(key, this.waiting.get(key)!.owner);
+  }
+
+  /** Why a waiting one doesn't start now, for the queue's screens (undefined: it isn't waiting, or it may go). Changes nothing. */
+  whyWaits(key: string): string | undefined {
+    const w = this.waiting.get(key);
+    const said = w && this.decide(key, w.owner);
+    return said && !said.go ? said.why : undefined;
+  }
+
+  private decide(key: string, mine: string): Admission {
     const runningNow = this.running.size;
     const all = this.computer;
     const held = this.heldFor(key);
     if (held) return { go: false, why: held, limit: all.limit, running: runningNow };
     if (all.holding) return { go: false, why: `Waiting: ${this.deps.name} is short of ${RESOURCE_WORDS[all.holding]}`, limit: all.limit, running: runningNow };
     if (runningNow >= all.limit) return { go: false, why: `Waiting: ${this.deps.name} runs ${all.limit} at once now`, limit: all.limit, running: runningNow };
-    const mine = this.waiting.get(key)!.owner;
     const theirs = this.runningBy()[mine] ?? 0;
     if (this.perMember !== undefined && theirs >= this.perMember) return { go: false, why: `Waiting: each member runs ${this.perMember} at once here`, limit: this.perMember, running: theirs };
     const full = this.endpointFull(key);
@@ -232,6 +242,7 @@ export class FactoryQueue {
     const was = this.computer;
     this.computer = stepGate(this.computer, this.window, reading.at, busy);
     if (was.limit !== this.computer.limit) this.save();
+    else if (was.holding !== this.computer.holding) this.changed();
     this.yieldIfSevere(reading.at);
   }
 
@@ -348,8 +359,11 @@ export class FactoryQueue {
 
   /** Hold a part of the queue (why), or let it go (undefined). Running work goes on; only what would start waits. */
   hold(scope: HoldScope, why: string | undefined): void {
-    if (why) this.holds.set(holdKey(scope), why);
-    else this.holds.delete(holdKey(scope));
+    const key = holdKey(scope);
+    if (this.holds.get(key) === why) return;
+    if (why) this.holds.set(key, why);
+    else this.holds.delete(key);
+    this.changed();
   }
 
   /** Why a conversation's next run is on hold now (undefined: it isn't). */

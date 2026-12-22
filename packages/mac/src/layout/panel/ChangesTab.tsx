@@ -8,6 +8,7 @@ import { ActionsContext, ActionsDropdown } from '../../components/SpecMenu.js';
 import { Button, Empty, IconButton, Segmented, Tip, cx, greyed } from '../../components/ui.js';
 import { useActions } from '../../lib/actions.js';
 import { useApi, useApp, useBeluga } from '../../lib/beluga.js';
+import { useOwnerReadWhy } from '../../factory/item/use-factory-item.js';
 import { useMyAgentName } from '../../lib/agent-words.js';
 import { focusFor, openFocus, showPanelTab, forgetChangeAsk, peekChangeAsk, usePanelRuntime } from '../../lib/panel.js';
 import { dirOf, groupByFolder, shownOrder } from '../../lib/changes-model.js';
@@ -54,12 +55,15 @@ function useChanges(wsId: string): { data: Review | undefined; loading: boolean;
     return ws?.status ? `${ws.status.changed}:${ws.status.ahead}:${ws.status.behind}:${own}:${ws.status.offline ?? ''}` : '';
   });
   const turn = useLastTurn(wsId);
+  const notYours = useOwnerReadWhy('workspaces.review', wsId);
   const reload = (): void => void api.workspaces.review(wsId);
-  useEffect(reload, [wsId, status, turn]);
+  useEffect(() => {
+    if (!notYours) reload();
+  }, [wsId, status, turn, notYours]);
   const last = useRef<Review | undefined>(undefined);
   const mine = review?.workspaceId === wsId ? review : undefined;
   if (mine?.data) last.current = mine.data;
-  return { data: mine?.data ?? last.current, loading: !!mine?.loading, error: mine?.error, reload };
+  return { data: mine?.data ?? last.current, loading: !!mine?.loading, error: notYours ?? mine?.error, reload };
 }
 
 function Summary({ data, loading, grouped, plastic, onReload }: { data: Review; loading: boolean; grouped: boolean; plastic: boolean; onReload: () => void }) {

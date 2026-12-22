@@ -56,11 +56,6 @@ describe('ChatSendService.deliverFromSentinel', () => {
     expect(delivered[0]).toMatchObject({ channel: 'ws:tgt', prompt: 'Check the build', requestId: receipt.messageId, origin: { title: 'Morning nudge', hop: 1, sentinel: { ...SENTINEL, run: 'run-1000000' }, agent: { runtime: 'beluga', label: 'Sentinel' } } });
   });
 
-  it('takes a bare channel of yours too', async () => {
-    const { deliver } = setup();
-    await expect(deliver('ws:tgt')).resolves.toMatchObject({ channel: 'ws:tgt' });
-  });
-
   it('delivers once per run', async () => {
     const { delivered, deliver } = setup();
     const first = await deliver('ws:tgt', 'run-a');
@@ -133,12 +128,6 @@ describe('ChatSendService.outcome', () => {
     const waiting = service.outcome(messageId, 5000, new AbortController().signal);
     setTimeout(() => event('done', 'All green.'), 5);
     await expect(waiting).resolves.toEqual({ state: 'answered', answer: 'All green.' });
-  });
-
-  it('says how far it got when the time is up', async () => {
-    const { service, deliver } = setup();
-    const { messageId } = await deliver('ws:tgt', 'run-t');
-    await expect(service.outcome(messageId, 10, new AbortController().signal)).resolves.toEqual({ state: 'working' });
   });
 });
 

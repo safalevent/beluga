@@ -2,6 +2,7 @@ import { assistantOf } from '../assistant/registry.js';
 import type { Session } from '../session.js';
 import path from 'node:path';
 import { belugaHome } from '../home.js';
+import { carryThreadWork } from '../../workspaces/thread-carry.js';
 import { ThreadService } from './service.js';
 import { taskPlaces } from '../../machines/task-places.js';
 
@@ -67,6 +68,14 @@ export function launchThreads(session: Session, opts: { readonly wakeMs?: number
     remove: (id, told) => controller.remove(id, { told }),
     deleteLoss: (id) => controller.deleteLoss(id),
     restore: (id) => controller.restoreForMessage(id),
+    // A finished thread's commits go back to its parent's branch (BLG-1614); a merge shows in the parent's status at once.
+    carry: async (child, parent, busy, hold) => {
+      const project = (root: string) => manager.list.find((p) => p.root === root);
+      const side = (w: NonNullable<typeof parent>) => ({ path: w.path, projectRoot: w.projectRoot, projectName: project(w.projectRoot)?.name ?? w.projectRoot, ...(w.branch ? { branch: w.branch } : {}) });
+      const work = await carryThreadWork({ child: { ...side(child), name: child.name }, ...(parent ? { parent: side(parent) } : {}), base: project(child.projectRoot)?.base ?? 'HEAD', busy, ...(hold ? { hold } : {}) });
+      if (work?.back.kind === 'merged' && work.commits > 0) void controller.refresh().catch(() => undefined);
+      return work;
+    },
     terminalDriving: (channel) => session.agentTerms?.driving(channel) ?? false,
     hasMacChat: (channel) => Boolean(assistantOf(session)?.chats().chats.some((c) => c.channel === channel)),
     ...(opts.wakeMs !== undefined ? { wakeMs: opts.wakeMs } : {}),

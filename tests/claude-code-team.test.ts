@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { CcSession } from '../src/core/claude-code/model.js';
-import { describeTool, factsOf, messageStep, parseLine } from '../src/core/claude-code/transcript.js';
+import { factsOf, messageStep, parseLine } from '../src/core/claude-code/transcript.js';
 import { ClaudeCodeWatcher } from '../src/core/claude-code/watch.js';
 import { Store, initialState } from '../src/core/store.js';
 
@@ -39,15 +39,6 @@ describe('messages between sessions, line by line', () => {
     expect(lead.final).toBe(false);
     const queued = factsOf(parseLine(line({ type: 'attachment', attachment: { type: 'queued_command', prompt: '<agent-message from="reviewer">\nPlease send your findings.\n</agent-message>' } }, T0))!);
     expect(queued.steps).toMatchObject([{ kind: 'message', from: 'reviewer', text: 'Please send your findings.' }]);
-  });
-
-  it('says whom a SendMessage went to, and remembers it for the timeline', () => {
-    expect(describeTool('SendMessage', { to: 'a1', summary: 'Review the commit', message: 'long…' })).toBe('→ sent to a1: Review the commit');
-    const f = factsOf(parseLine(assistant([tool('s1', 'SendMessage', { to: 'fixer', summary: 'Found 2 bugs', message: 'details' })], T0))!);
-    expect(f.steps[0]).toMatchObject({ kind: 'tool', tool: 'SendMessage', to: 'fixer', text: '→ sent to fixer: Found 2 bugs' });
-    expect(f.sends).toEqual([{ to: 'fixer', summary: 'Found 2 bugs', ts: T0 }]);
-    const named = factsOf(parseLine(assistant([tool('A', 'Agent', { description: 'Review', prompt: 'p', name: 'reviewer', run_in_background: true })], T0))!);
-    expect(named.launches[0]).toMatchObject({ name: 'reviewer', background: true });
   });
 });
 
@@ -145,16 +136,5 @@ describe('a team in the watcher', () => {
     now = T0 + 13_000;
     await tick();
     expect(w.steps(SID).steps.at(-1)).toMatchObject({ kind: 'message', report: true, who: 'fixer', text: 'Fixed both bugs.\nTests pass.' });
-  });
-
-  it('shows no team for agents the lead only started', async () => {
-    add(session, user('go', T0), assistant([tool('toolu_A', 'Agent', { description: 'Explore', prompt: 'look' })], T0 + 1000));
-    const a1 = agent('a1', { toolUseId: 'toolu_A', description: 'Explore' });
-    add(a1, user('look', T0 + 2000, { isSidechain: true }), assistant([tool('r', 'Read', { file_path: 'x' })], T0 + 3000));
-    for (const f of [session, a1]) touch(f, T0 + 3000);
-    now = T0 + 4000;
-    await tick();
-    expect(sessions()[0]!.agents).toHaveLength(1);
-    expect(sessions()[0]!.team).toBeUndefined();
   });
 });

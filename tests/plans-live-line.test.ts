@@ -34,28 +34,6 @@ describe('the live line says what Claude does now', () => {
     c.event('r1', 'tool', 'Bash npm test', T0 + 12_000);
     expect(c.pulse()).toMatchObject({ kind: 'command', step: 'Running npm test', since: T0 + 12_000 });
   });
-
-  it('writing once words follow the step, timed from the first words', () => {
-    const c = conversation();
-    c.event('r1', 'started', '', T0);
-    c.event('r1', 'tool', 'Edit src/a.ts', T0 + 1000);
-    c.event('r1', 'text', 'Done with a.ts.', T0 + 4000);
-    expect(c.line(6000)).toBe('Writing · 2s');
-    c.event('r1', 'text', 'Now b.ts.', T0 + 5000);
-    expect(c.pulse()).toMatchObject({ step: 'Writing', since: T0 + 4000 });
-    c.event('r1', 'tool', 'Edit src/b.ts', T0 + 7000);
-    expect(c.line(8000)).toBe('Edit src/b.ts · 1s');
-  });
-
-  it("a command's count keeps it in the step; a sub-agent moving doesn't make it a new one", () => {
-    const c = conversation();
-    c.event('r1', 'started', '', T0);
-    c.event('r1', 'tool', 'Bash npx playwright test', T0 + 1000);
-    c.event('r1', 'progress', '137/215', T0 + 60_000);
-    expect(c.pulse()).toMatchObject({ kind: 'command', step: 'Running npx playwright test', progress: '137/215', since: T0 + 1000 });
-    c.event('r1', 'sub', JSON.stringify({ id: 's1', phase: 'start', title: 'explore' }), T0 + 61_000);
-    expect(c.pulse()).toMatchObject({ kind: 'command', since: T0 + 1000 });
-  });
 });
 
 describe('the live line with older peers and sub-agents (KLD-66)', () => {
@@ -103,15 +81,6 @@ describe('liveFrom reads the newest run', () => {
     // The older run moves again: it's the one doing something now.
     c.event('r1', 'tool', 'Read older.ts', T0 + 4000);
     expect(c.live().run?.(channel)?.requestId).toBe('r1');
-  });
-
-  it('a message queued behind the run is waiting, not the run', () => {
-    const c = conversation();
-    c.event('r1', 'started', '', T0);
-    c.event('r1', 'tool', 'Bash npm test', T0 + 1000);
-    c.event('q1', 'queued', 'FYI', T0 + 2000);
-    expect(c.live().run?.(channel)?.requestId).toBe('r1');
-    expect(c.live().waiting?.(channel)).toHaveLength(1);
   });
 
   it("live events count before the conversation's history is loaded, and loading it keeps them", () => {

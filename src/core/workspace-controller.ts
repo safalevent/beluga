@@ -195,6 +195,8 @@ export interface ContinueOptions {
   readonly agent?: AgentRef;
   /** A chat: the project its worktree is in (its id or name; unset: the chat's own). */
   readonly project?: string;
+  /** Its agent asked for it, not you: the screen stays where it is. */
+  readonly quiet?: boolean;
 }
 
 /** The same message, ignoring spacing differences (the sheet trims and may rewrap it). */
@@ -1930,7 +1932,7 @@ export class WorkspaceController {
    * Go on in a new worktree: an ask chat in a main folder (where nothing may change) becomes the
    * worktree itself (same chat, same Claude session); a worktree's conversation is forked into a
    * new one. The worktree starts from the latest origin (or `base`), is named by a small model
-   * after the task (or what you asked last), and opens; Claude starts on the task there once
+   * after the task (or what you asked last), and opens (unless `quiet`); Claude starts on the task there once
    * `after` resolves (the run that asked for the move has finished, so its conversation is complete).
    * `agent` (BLG-506): who goes on there (unset: the conversation's own). One that can't resume the
    * conversation (another runtime, or a runtime whose forks start anew) starts fresh, handed it.
@@ -1970,7 +1972,7 @@ export class WorkspaceController {
     // The task is often word-for-word what you asked last, already in the conversation: start
     // Claude with it without showing it a second time.
     const repeat = Boolean(task) && asked?.type === 'chat' && sameText(asked.text, task!);
-    if (chat) return this.attachTo(source, project, name, proper, { task, repeat, about, base: opts.base, after: opts.after, agent: opts.agent });
+    if (chat) return this.attachTo(source, project, name, proper, { task, repeat, about, base: opts.base, after: opts.after, agent: opts.agent, quiet: opts.quiet });
     this.deps.store.dispatch({ type: 'system', channel: from, text: "Moving to a new worktree…" });
     this.saver.flush(); // the copy gets everything said so far
     const fromName = this.nameIn(id);
@@ -1986,7 +1988,8 @@ export class WorkspaceController {
     if (source.sessionId) carrySession(source.sessionId, source.path, ws.path);
     const to = `${WS_PREFIX}${ws.id}`;
     this.loaded.delete(to);
-    this.open(ws.id);
+    if (opts.quiet) this.ensureLoaded(ws.id);
+    else this.open(ws.id);
     const goesOn = this.remembers(ws, true);
     const who = this.nameIn(ws.id);
     const memory = goesOn ? 'Your agent remembers the conversation.' : `${who} can’t pick up this conversation, so it starts fresh here, handed the conversation so far.`;
@@ -2011,7 +2014,7 @@ export class WorkspaceController {
     project: { id: string; name: string; base: string },
     name: string,
     proper: Promise<string | undefined> | undefined,
-    opts: { task?: string | undefined; repeat: boolean; about: string; base?: string | undefined; after?: Promise<void> | undefined; agent?: AgentRef | undefined },
+    opts: { task?: string | undefined; repeat: boolean; about: string; base?: string | undefined; after?: Promise<void> | undefined; agent?: AgentRef | undefined; quiet?: boolean | undefined },
   ): Promise<Workspace | undefined> {
     const channel = `${WS_PREFIX}${source.id}`;
     this.deps.store.dispatch({ type: 'system', channel, text: `Making a worktree in ${project.name}…` });
@@ -2025,7 +2028,8 @@ export class WorkspaceController {
     if (proper) await this.renameWhenNamed(made.wt.id, proper);
     const wt = this.deps.manager.find(made.wt.id) ?? made.wt;
     const chat = this.deps.manager.find(source.id) ?? source;
-    this.open(chat.id);
+    if (opts.quiet) this.ensureLoaded(chat.id);
+    else this.open(chat.id);
     const goesOn = this.remembers(chat, false);
     const who = this.nameIn(chat.id);
     // One short line; a word on the conversation only when its agent can't pick it up there.

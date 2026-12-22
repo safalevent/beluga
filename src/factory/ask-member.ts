@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { DaemonFrame } from '../ipc/protocol.js';
 import type { AskedBy } from '../shared/asked-by.js';
-import { AskAck, ComputerAnswer, type ComputerWant } from '../shared/computer-ask.js';
+import { AskAck, ComputerAnswer, type ComputerWant, NEWER_WANTS, NOT_KNOWN } from '../shared/computer-ask.js';
 
 /**
  * The factory's side of asking a member's computer (BLG-1701): a run's request goes back over the
@@ -22,6 +22,8 @@ interface Link {
   readonly member: string;
   /** Its app takes requests (its hello said so); an older one doesn't. */
   readonly takes: boolean;
+  /** The computer's name, as its app says it. */
+  readonly computer: string;
   readonly send: (frame: DaemonFrame) => void;
 }
 interface Pending {
@@ -34,6 +36,8 @@ export interface AskMember {
   readonly member: string;
   readonly chat: string;
   readonly want: ComputerWant;
+  /** Only the computer of this name (computers()). */
+  readonly computer?: string;
   readonly signal?: AbortSignal;
   /** A card waits for the member now. */
   readonly onAsking?: () => void;
@@ -45,8 +49,14 @@ export class MemberAsks {
 
   constructor(private readonly times: { readonly ackMs?: number; readonly answerMs?: number } = {}) {}
 
-  add(id: string, by: AskedBy, takes: boolean, send: Link['send']): void {
-    this.links.set(id, { member: by.id, takes, send });
+  add(id: string, by: AskedBy, takes: boolean, send: Link['send'], computer?: string): void {
+    const name = computer?.replace(/[\p{Cc}\p{Cf}]/gu, ' ').trim();
+    this.links.set(id, { member: by.id, takes, send, computer: name || `${by.name}’s computer` });
+  }
+
+  /** The member's computers linked now that take requests, by name. */
+  computers(member: string): string[] {
+    return [...new Set([...this.links.values()].filter((l) => l.member === member && l.takes).map((l) => l.computer))];
   }
 
   /** Its link went: what waited on it is offline now. */
@@ -71,13 +81,14 @@ export class MemberAsks {
   /** Ask the member's computers, the newest link first, until one knows the chat. */
   async ask(a: AskMember): Promise<MemberAnswer> {
     if ([...this.pending.values()].filter((p) => this.links.get(p.link)?.member === a.member).length >= MAX_WAITING) return { state: 'refused', text: 'Too many requests wait for that computer. Go on, and ask again later.' };
-    const theirs = [...this.links].filter(([, l]) => l.member === a.member).reverse();
+    const theirs = [...this.links].filter(([, l]) => l.member === a.member && (a.computer === undefined || l.computer === a.computer)).reverse();
     const awake = theirs.filter(([, l]) => l.takes);
     if (theirs.length && !awake.length) return { state: 'old', text: '' };
     let last: MemberAnswer = { state: 'offline', text: '' };
     for (const [id, link] of awake) {
       if (a.signal?.aborted) return { state: 'declined', text: 'Stopped.' };
-      const answer = await this.one(id, link, a);
+      const said = await this.one(id, link, a);
+      const answer: MemberAnswer = said.state === 'refused' && said.text === NOT_KNOWN && NEWER_WANTS.has(a.want.kind) ? { state: 'old', text: '' } : said;
       if (answer.state !== 'offline' && answer.state !== 'not_here') return answer;
       if (last.state !== 'not_here') last = answer;
     }

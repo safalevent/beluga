@@ -62,6 +62,8 @@ export const ClientFrame = z.discriminatedUnion('t', [
     feed: z.literal('factory').optional(),
     // On that link: this computer answers what the member's agents there ask of it (BLG-1701).
     asks: z.literal(1).optional(),
+    // On that link: this computer's name, so the member's agent can name it (BLG-1748).
+    computer: z.string().max(80).optional().catch(undefined),
   }),
   z.object({ t: z.literal('call'), id, method: z.string().max(100), args: z.array(z.unknown()).max(20) }),
   z.object({
