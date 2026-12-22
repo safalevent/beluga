@@ -60,6 +60,18 @@ describe the build.
 - The core stays free of UI code (`tests/boundaries.test.ts`); what the screens import stays
   browser-safe (`tests/browser-safe.test.ts`), and `src/companion/protocol.ts` too: zod only.
 
+## Open a dev build on Windows
+
+To see your change in the real app, run `scripts\beluga-dev.bat` from your worktree, and only that. It
+builds the engine, the UI and the Tauri shell, and opens them as **Beluga Dev**, beside the Beluga the
+user works in: its own window, program, home, ports and web view data, one set per worktree. Run it
+again after a change (it closes and replaces only this worktree's Beluga Dev). Run
+`scripts\beluga-dev.bat stop` when you're done, or the worktree's folder stays locked.
+
+Never use `npm run app:dev`, `tauri dev`, a built `beluga-mac.exe` or an installer for this: they carry
+the user's Beluga's identity. Never stop `beluga-mac.exe` or its `node.exe`. `scripts\rebuild-beluga.bat`
+(the installer, from the main worktree) is the user's to run. More: `docs/updates.md`, "Building on Windows".
+
 ## Name the computer it runs on
 
 Any text a person reads (a screen, a toast, an error, a notification, an Allow card, a Slack reply,

@@ -226,7 +226,7 @@ fn system_idle_seconds() -> Option<f64> {
 
 /// "Beluga · 2 waiting for you · 3 new · 1 Claude working", leaving out what's zero.
 fn tray_tip(waiting: u32, working: u32, unread: u32) -> String {
-    let mut parts = vec!["Beluga".to_string()];
+    let mut parts = vec![channel::APP_NAME.to_string()];
     if waiting > 0 {
         parts.push(format!("{waiting} waiting for you"));
     }

@@ -3,10 +3,12 @@
 //   packages/mac/src-tauri/resources/daemon/   Beluga compiled (dist/) + its production node_modules
 //   packages/mac/src-tauri/binaries/node-<target>   an official Node binary (pinned below; beluga-node-<target> on Linux)
 //   packages/mac/src-tauri/resources/daemon/web/   the UI built for a browser (the web port serves it)
-// Usage: node scripts/build-sidecar.mjs [--os darwin|linux|win32] [--arch arm64|x64] [--out <dir>] [--node-out <file>] [--no-web]
+// Usage: node scripts/build-sidecar.mjs [--os darwin|linux|win32] [--arch arm64|x64] [--out <dir>] [--node-out <file>] [--no-web] [--reuse]
 // (os and arch default to this computer's; native modules come prebuilt for the one asked for;
-// --out and --node-out put the engine and Node elsewhere: scripts/build-server.mjs's bundle)
+// --out and --node-out put the engine and Node elsewhere: scripts/build-server.mjs's bundle;
+// --reuse keeps the last run's node_modules and Node while what they're made from is the same)
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -36,7 +38,15 @@ const run = (cmd, args, opts = {}) => execFileSync(cmd, args, { stdio: 'inherit'
 // 1. Beluga itself.
 run('npm', ['run', 'build'], { cwd: root });
 const out = path.resolve(flag('--out', path.join(tauri, 'resources/daemon')));
-rmSync(out, { recursive: true, force: true });
+const bin = path.resolve(flag('--node-out', path.join(tauri, 'binaries', `${platform === 'linux' ? 'beluga-node' : 'node'}-${triple}${exe}`)));
+// --reuse: what node_modules and Node were made from last time. Written only once both are complete.
+const madeFrom = createHash('sha256').update(triple);
+for (const f of ['package-lock.json', 'scripts/build-sidecar.mjs', 'scripts/patch-hyperdht.mjs']) madeFrom.update(readFileSync(path.join(root, f)));
+const stamp = madeFrom.digest('hex');
+const stampFile = `${bin}.stamp`;
+const reuse = process.argv.includes('--reuse') && existsSync(bin) && existsSync(path.join(out, 'node_modules')) && existsSync(stampFile) && readFileSync(stampFile, 'utf8') === stamp;
+if (!reuse) rmSync(stampFile, { force: true });
+if (existsSync(out)) for (const e of readdirSync(out)) if (!(reuse && e === 'node_modules')) rmSync(path.join(out, e), { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
 cpSync(path.join(root, 'dist'), path.join(out, 'dist'), { recursive: true });
 copyFileSync(path.join(root, 'package.json'), path.join(out, 'package.json'));
@@ -55,7 +65,7 @@ if (!process.argv.includes('--no-web')) {
 // 2. Its production dependencies, installed for this architecture (prebuilt native modules).
 // Linux builds are for glibc (Ubuntu, Debian, Fedora): said outright, so a build made on a Mac (whose
 // npm knows no libc) doesn't skip the glibc-only packages, such as @resvg/resvg-js-linux-arm64-gnu.
-run('npm', ['ci', '--omit=dev', '--no-audit', '--no-fund', `--cpu=${arch}`, `--os=${platform}`, ...(platform === 'linux' ? ['--libc=glibc'] : [])], { cwd: out, env: { ...process.env, npm_config_arch: arch } });
+if (!reuse) run('npm', ['ci', '--omit=dev', '--no-audit', '--no-fund', `--cpu=${arch}`, `--os=${platform}`, ...(platform === 'linux' ? ['--libc=glibc'] : [])], { cwd: out, env: { ...process.env, npm_config_arch: arch } });
 // Claude Code's binary (239 MB, half the app) isn't bundled: the app downloads this exact package on
 // first launch and checks it against the integrity pinned here (src/agent/claude-code.ts, BLG-384).
 {
@@ -118,22 +128,24 @@ if (existsSync(helper)) chmodSync(helper, 0o755);
 
 // 3. Node.
 // On Linux it's beluga-node: the .deb and .rpm put it in /usr/bin, where a distro's own node lives.
-const bin = path.resolve(flag('--node-out', path.join(tauri, 'binaries', `${platform === 'linux' ? 'beluga-node' : 'node'}-${triple}${exe}`)));
-mkdirSync(path.dirname(bin), { recursive: true });
-rmSync(bin, { force: true });
-const tmp = mkdtempSync(path.join(os.tmpdir(), 'klaud-node-'));
-// nodejs.org names Windows "win", and ships it as a zip with node.exe at the top.
-const name = `node-v${NODE_VERSION}-${platform === 'win32' ? 'win' : platform}-${arch}`;
-const archive = platform === 'win32' ? 'node.zip' : 'node.tar.gz';
-const inside = platform === 'win32' ? `${name}/node.exe` : `${name}/bin/node`;
-run('curl', ['-fsSL', '-o', path.join(tmp, archive), `https://nodejs.org/dist/v${NODE_VERSION}/${name}${platform === 'win32' ? '.zip' : '.tar.gz'}`]);
 // bsdtar (macOS, Windows 10 and later) reads zips too. On Windows, its own (System32's): Git Bash's
 // GNU tar, when it comes first on PATH, takes C:\ for a remote host.
 const tar = process.platform === 'win32' ? path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe') : 'tar';
-run(tar, ['-xf', path.join(tmp, archive), '-C', tmp, inside]);
-copyFileSync(path.join(tmp, inside), bin);
-chmodSync(bin, 0o755);
-rmSync(tmp, { recursive: true, force: true });
+if (!reuse) {
+  mkdirSync(path.dirname(bin), { recursive: true });
+  rmSync(bin, { force: true });
+  const tmp = mkdtempSync(path.join(os.tmpdir(), 'klaud-node-'));
+  // nodejs.org names Windows "win", and ships it as a zip with node.exe at the top.
+  const name = `node-v${NODE_VERSION}-${platform === 'win32' ? 'win' : platform}-${arch}`;
+  const archive = platform === 'win32' ? 'node.zip' : 'node.tar.gz';
+  const inside = platform === 'win32' ? `${name}/node.exe` : `${name}/bin/node`;
+  run('curl', ['-fsSL', '-o', path.join(tmp, archive), `https://nodejs.org/dist/v${NODE_VERSION}/${name}${platform === 'win32' ? '.zip' : '.tar.gz'}`]);
+  run(tar, ['-xf', path.join(tmp, archive), '-C', tmp, inside]);
+  copyFileSync(path.join(tmp, inside), bin);
+  chmodSync(bin, 0o755);
+  rmSync(tmp, { recursive: true, force: true });
+  if (process.argv.includes('--reuse')) writeFileSync(stampFile, stamp);
+}
 writeFileSync(path.join(out, 'NODE_VERSION'), NODE_VERSION);
 
 // The daemon reports its package.json version, and the app restarts a kept-alive daemon whose

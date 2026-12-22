@@ -650,7 +650,7 @@ pub fn tray<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     TrayIconBuilder::with_id("beluga")
         .icon(tray_picture()?)
         .icon_as_template(cfg!(target_os = "macos"))
-        .tooltip("Beluga")
+        .tooltip(crate::channel::APP_NAME)
         .menu(&menu)
         // The Mac's menu bar opens the menu on a click; Windows' tray opens the window on a click
         // and the menu on a right-click, as the first-time note after Close says (BLG-1425).

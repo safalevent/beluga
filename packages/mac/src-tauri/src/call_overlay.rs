@@ -129,7 +129,7 @@ fn ensure<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<bool> {
         return Ok(false);
     }
     let builder = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("overlay.html".into()))
-        .title("Beluga")
+        .title(crate::channel::APP_NAME)
         .resizable(false)
         .minimizable(false)
         .maximizable(false)

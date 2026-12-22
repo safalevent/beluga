@@ -17,7 +17,7 @@ const WEBVIEW2_EXE: &str = "msedgewebview2.exe";
 
 /// The name the volume mixer shows for Beluga's sounds.
 #[cfg_attr(not(windows), allow(dead_code))]
-const DISPLAY_NAME: &str = "Beluga";
+const DISPLAY_NAME: &str = crate::channel::APP_NAME;
 
 /// Beluga's own WebView2 processes: every msedgewebview2.exe under `root`, however deep.
 #[cfg_attr(not(any(windows, test)), allow(dead_code))]

@@ -1,9 +1,18 @@
 //! The release channel this app was built for (BLG-1649): `BELUGA_CHANNEL=pre` at build time makes
 //! Beluga Pre, which lives beside Beluga with its own bundle id (tauri.pre.conf.json), its own home
 //! (~/.beluga-pre), its own links (beluga-pre://) and its own service, and never updates from GitHub.
+//!
+//! Beluga Dev (scripts/win-build.mjs) is that channel with `BELUGA_DEV_KEY=<worktree>` baked in too: a
+//! home of its own per worktree, so an agent's build never meets your Beluga or another agent's.
 
 /// The channel baked in at build time: "pre", or none for Beluga itself.
 const BUILT: Option<&str> = option_env!("BELUGA_CHANNEL");
+
+/// The worktree a Beluga Dev build is of, or none.
+const DEV: Option<&str> = option_env!("BELUGA_DEV_KEY");
+
+/// The name the system shows for this app (tray, volume mixer, sign-in entry, small windows).
+pub const APP_NAME: &str = if DEV.is_some() { "Beluga Dev" } else { "Beluga" };
 
 const fn same(a: &str, b: &str) -> bool {
     let (a, b) = (a.as_bytes(), b.as_bytes());
@@ -46,6 +55,15 @@ pub fn apply_env() {
         return;
     }
     std::env::set_var("BELUGA_CHANNEL", "pre");
+    // Always, whatever was inherited: an agent's shell may carry the running Beluga's own variables.
+    if let (Some(key), Some(user)) = (DEV, dirs::home_dir()) {
+        let home = user.join(".beluga-dev-builds").join(key);
+        std::env::set_var("BELUGA_CACHE_DIR", home.join("cache"));
+        std::env::set_var("BELUGA_HOME", home);
+        std::env::set_var("BELUGA_WEB_PORT", "0");
+        std::env::set_var("BELUGA_EXTERNAL_PORT", "0");
+        return;
+    }
     let set = std::env::var_os("BELUGA_HOME").filter(|v| !v.is_empty());
     if set.is_none() {
         if let Some(home) = dirs::home_dir() {
