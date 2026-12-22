@@ -24,12 +24,11 @@
 .text {
   display: flex;
   align-items: baseline;
-  gap: 6px;
+  /* Too narrow for one line: the detail (which port was in use) goes under it, never cut off. */
+  flex-wrap: wrap;
+  gap: 0 6px;
   flex: 1;
   min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 .text strong {
   color: var(--text);
@@ -37,8 +36,6 @@
 }
 .detail {
   color: var(--text-3);
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 .input {
   width: 64px;

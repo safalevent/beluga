@@ -12,6 +12,8 @@ export interface PlacesBridge {
   continueOn(computer: string, opts: { readonly private?: boolean }): string;
   /** run_there (BLG-1538): a copy of this worktree runs `command` on a factory → its output, as words. */
   runThere?(computer: string, command: string, opts: { readonly keep?: boolean; readonly timeoutSec?: number }): Promise<string>;
+  /** run_on_place (BLG-1668): a copy of this worktree runs `command` on any place, its artifacts brought back → its output, as words. */
+  runOnPlace?(place: string, command: string, opts: { readonly keep?: boolean; readonly timeoutSec?: number; readonly artifacts?: readonly string[] }): Promise<string>;
 }
 
 export const CONTINUE_ON_TOOL = 'mcp__beluga__continue_on';
@@ -20,9 +22,9 @@ export const CONTINUE_ON_TOOL = 'mcp__beluga__continue_on';
 export function runThereToolDef(places: PlacesBridge) {
   return tool(
     'run_there',
-    'Run one command (the project’s tests, a build) on a factory your user is in, on a copy of this worktree as it is now (its branch and changes not committed; nothing here is committed or moved). The factory gets the project ready, runs it in a short-lived worktree, returns the output and exit code, and deletes that worktree unless keep is true. Use it for heavy work while you keep working here.',
+    'The older name of run_on_place, for a factory. Run one command (the project’s tests, a build) on a factory your user is in, on a copy of this worktree as it is now (its branch and changes not committed; nothing here is committed or moved). The factory gets the project ready, runs it in a short-lived worktree, returns the output and exit code, and deletes that worktree unless keep is true. Use it for heavy work while you keep working here.',
     {
-      computer: z.string().min(1).max(80).describe('The factory’s name (who_can lists it)'),
+      computer: z.string().min(1).max(80).describe('The factory’s name (run_options lists it)'),
       command: z.string().min(1).max(4000).describe('The command, run in the worktree’s folder there'),
       keep: z.boolean().optional().describe('Keep its worktree on the factory afterwards'),
       timeout_sec: z.number().int().min(1).max(3600).optional().describe('Stop it after this long (default 120)'),
@@ -40,9 +42,9 @@ export function runThereToolDef(places: PlacesBridge) {
 export function continueOnToolDef(places: PlacesBridge) {
   return tool(
     'continue_on',
-    "Move this worktree's chat to another computer of your user's, or a factory (who_can lists them), when your user asks you to (\"move this to build-box and keep working there\"). Its branch, changes not committed, scratch folder and this conversation go along; it moves once this turn ends and the conversation goes on there. On a factory it is your user's and Open to the team, unless private: true.",
+    "Move this worktree's chat to another computer of your user's, or a factory (run_options lists them), when your user asks you to (\"move this to build-box and keep working there\"). Its branch, changes not committed, scratch folder and this conversation go along; it moves once this turn ends and the conversation goes on there. On a factory it is your user's and Open to the team, unless private: true.",
     {
-      computer: z.string().min(1).max(80).describe('The computer’s name, as who_can or the app shows it'),
+      computer: z.string().min(1).max(80).describe('The computer’s name, as run_options or the app shows it'),
       private: z.boolean().optional().describe('On a factory: only your user, and whom they let in, see it'),
     },
     async (a) => {

@@ -1,5 +1,6 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import type { SocketClient } from '@beluga/ipc/socket-client.js';
+import { followFactoryScreen } from '../factory/join/factories.js';
 import { capabilities, connectMachine } from '../lib/boot.js';
 import { UiStore } from '../lib/beluga.js';
 import { zoom } from '../lib/prefs.js';
@@ -7,6 +8,7 @@ import type { Capabilities } from '@beluga/ipc/socket-client.js';
 import { OnceEach, type RawNotice, machineNotice, noticeKey } from '@beluga/machines/attention.js';
 import { dndActive } from '@beluga/shared/quiet.js';
 import { currentMachines } from './use-machines.js';
+import { placeNameOf } from './places.js';
 import { watchLink } from './link-health.js';
 import { everyWhileShown } from '../lib/window-active.js';
 
@@ -57,8 +59,8 @@ function set(id: string, patch: Partial<MachinePaneState>): void {
 }
 
 /**
- * A computer's toasts (a call that failed there) show in this window's own: the window draws
- * toasts from this Mac's state only.
+ * A computer's toasts (a call that failed there) go to this window's own: its error line
+ * (lib/error-line.tsx) reads this Mac's state only.
  */
 function forwardToasts(client: SocketClient, home: SocketClient): () => void {
   let last = client.store.getState().toast;
@@ -86,7 +88,7 @@ function machineCaps(id: string, home: SocketClient): Capabilities {
     notify: async (raw: RawNotice) => {
       if (dndActive(home.store.getState().prefs.notify)) return;
       if (!once.first(noticeKey(id, raw))) return;
-      const name = currentMachines().find((m) => m.id === id)?.name ?? 'Your computer';
+      const name = placeNameOf(id) ?? 'That computer';
       await notify(machineNotice({ id, name }, raw));
     },
   };
@@ -115,11 +117,14 @@ export function ensureMachine(id: string, home: SocketClient, windowUi: UiStore)
       // This Mac's own screen went meanwhile (its Beluga restarted): this one goes with it.
       if (entries.get(id) !== mine) return client.close();
       const offToasts = forwardToasts(client, home);
+      // A factory's screen: its actions show at once, through the one helper (BLG-1676).
+      const offFactory = followFactoryScreen(id, client);
       const offHome = home.onClose(() => client.close());
       // Pinged while the window can be seen: a link nobody's looking at isn't measured.
       const offLink = watchLink(id, client, everyWhileShown);
       client.onClose((reason) => {
         offToasts();
+        offFactory();
         offHome();
         offLink();
         if (entries.get(id) === mine && mine.state.client === client) set(id, { client: undefined, ...(reason === 'closed' ? {} : { error: reason }) });

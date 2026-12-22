@@ -5,7 +5,7 @@ import { runCollabUiAction } from './collab-actions.js';
 import type { UiState } from './keymap.js';
 import type { MenuContext } from './menu-actions.js';
 import type { MenuKind } from './menus.js';
-import { type UiAction, findWorkspace, toggleProject } from './workspace-models.js';
+import { type UiAction, conversationIdOf, findWorkspace, toggleProject } from './workspace-models.js';
 
 /** What clicking things (and pressing Enter on them) needs from the app. */
 export interface UiActionContext {
@@ -30,8 +30,11 @@ export function runUiActionWith(c: UiActionContext, action: UiAction): void {
   switch (action.type) {
     case 'open_ws': {
       // Shown at once, not after the daemon's answer (behind whatever else it's sending while Claudes stream).
-      const req = findWorkspace(store.getDomain().projects, action.id) ? store.openAhead(action.id, action.tab ?? 'chat') : undefined;
-      void api.workspaces.open(action.id, action.tab ?? 'chat', req ? { req } : undefined);
+      const { projects } = store.getDomain();
+      // A worktree's files and review are its own; its conversation is its chat's.
+      const id = (action.tab ?? 'chat') === 'chat' ? conversationIdOf(projects, action.id) : action.id;
+      const req = findWorkspace(projects, id) ? store.openAhead(id, action.tab ?? 'chat') : undefined;
+      void api.workspaces.open(id, action.tab ?? 'chat', req ? { req } : undefined);
       // Opening a view puts you inside it: the file list, the diff, the terminal, or the chat.
       patchUi(action.tab === 'review' ? { focus: 'main', entered: true } : action.tab === 'files' ? { focus: 'files', entered: true } : action.tab === 'terminal' ? { focus: 'terminal', terminalScroll: 0 } : { focus: 'chat', entered: false });
       return;

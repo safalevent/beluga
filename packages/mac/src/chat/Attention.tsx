@@ -1,5 +1,5 @@
-import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { channelOf } from '@beluga/core/store.js';
+import { type ReactNode, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { type Approval, channelOf } from '@beluga/core/store.js';
 import { currentQuestion } from '@beluga/ui/collab-actions.js';
 import { chosenOf } from '@beluga/shared/question-group.js';
 import { TRUST_INFO } from '@beluga/core/trust.js';
@@ -7,7 +7,7 @@ import { defaultAgentOf } from '@beluga/protocol.js';
 import { Icon } from '../components/Icon.js';
 import { Button, Dot, Tip, cx } from '../components/ui.js';
 import { useActions } from '../lib/actions.js';
-import { useApp, useBeluga, useUi } from '../lib/beluga.js';
+import { AtHome, useApp, useBeluga, useUi } from '../lib/beluga.js';
 import { agentName } from '../lib/agent-words.js';
 import { brandText } from '../lib/brand.js';
 import { macNoticeTarget } from '../lib/notices.js';
@@ -20,6 +20,7 @@ import { useNow } from './Items.js';
 import { approvalsHere } from './waiting-here.js';
 import { TransferAsk } from './TransferAsk.js';
 import { ApprovalActions } from './ApprovalActions.js';
+import { AskGate, useMutedChat } from './AskGate.js';
 import s from './attention.module.css';
 
 /**
@@ -31,8 +32,7 @@ export function Attention({ channel, planInChat = false }: { channel?: string; p
   const inRoom = useApp((st) => st.view.kind === 'room');
   return (
     <div className={s.stack}>
-      <Approvals {...(channel ? { channel } : {})} />
-      <Question {...(channel ? { channel } : {})} planInChat={planInChat} />
+      <Asks {...(channel ? { channel } : {})} planInChat={planInChat} />
       {inRoom ? <Knock /> : null}
       {inRoom ? <BefriendHost /> : null}
       {inRoom ? <TrustPrompt /> : null}
@@ -41,15 +41,49 @@ export function Attention({ channel, planInChat = false }: { channel?: string; p
 }
 
 /**
- * Only what this conversation asked (BLG-966): another chat's approval is answered in that chat. `channel`: in a friends' chat (BLG-207), only what holds up
- * your Claude there; a friend's request is answered on its card in the chat instead. `only`: that
- * one approval, with `lead` above it (a parent chat's card for its thread's, threads/ThreadAsks.tsx).
+ * The agent's asks here: its approvals and its question or plan, as cards, or the chip in their
+ * place (AskGate.tsx). An approval asked nowhere a chat could open shows in every chat
+ * (waiting-here.ts): this chat's Mute never hides it, only the setting does.
  */
-export function Approvals({ channel, only, lead }: { channel?: string; only?: string; lead?: ReactNode }) {
+function Asks({ channel, planInChat }: { channel?: string; planInChat: boolean }) {
+  const { here, asked } = useApp((st) => {
+    const here = channel ?? channelOf(st.view);
+    return { here, asked: st.questions.filter((q) => q.channel === here).length };
+  }, sameFields);
+  const cardOn = useApp((st) => st.prefs.notify.askCard !== false);
+  const apart = useMutedChat(here) && cardOn;
+  const approvals = useApprovalsHere(channel);
+  const own = approvals.filter((a) => a.channel === here);
+  const gated = apart ? own : approvals;
+  return (
+    <>
+      {apart ? <ApprovalCard approvals={approvals.filter((a) => a.channel !== here)} /> : null}
+      <AskGate channel={here} waiting={gated.length + asked}>
+        {(button, opened) => (
+          <>
+            {/* Mute only on a card with something this chat asked for. */}
+            <ApprovalCard approvals={gated} button={opened || own.length ? button : null} />
+            <Question {...(channel ? { channel } : {})} planInChat={planInChat} button={button} />
+          </>
+        )}
+      </AskGate>
+    </>
+  );
+}
+
+/**
+ * Only what this conversation asked (BLG-966): another chat's approval is answered in that chat. `channel`: in a friends' chat (BLG-207), only what holds up
+ * your Claude there; a friend's request is answered on its card in the chat instead.
+ */
+function useApprovalsHere(channel?: string): Approval[] {
   const all = useApp((st) => st.approvals);
   const view = useApp((st) => st.view);
   const opens = useOpens();
-  const approvals = useMemo(() => (only ? all.filter((a) => a.id === only) : channel ? all.filter((a) => a.channel === channel && !a.task) : approvalsHere(all, channelOf(view), opens)), [all, only, channel, view, opens]);
+  return useMemo(() => (channel ? all.filter((a) => a.channel === channel && !a.task) : approvalsHere(all, channelOf(view), opens)), [all, channel, view, opens]);
+}
+
+/** Approvals waiting for you: the first in full, the rest behind "+N more". `lead` goes above it (a parent chat's card for its thread's, threads/ThreadAsks.tsx). */
+export function ApprovalCard({ approvals, lead, button }: { approvals: readonly Approval[]; lead?: ReactNode; button?: ReactNode }) {
   const first = approvals[0];
   const now = useNow(Boolean(first?.askedAt));
   const [showAll, setShowAll] = useState(false);
@@ -69,9 +103,10 @@ export function Approvals({ channel, only, lead }: { channel?: string; only?: st
           </button>
         ) : null}
         {left !== undefined ? <span className={s.countdown}>{Math.ceil(left / 60_000)} min left</span> : null}
+        {button}
       </div>
       {first.why ? <p className={s.why}>{first.why}</p> : null}
-      {first.detail && first.kind !== 'transfer' ? <Detail key={first.id} text={first.detail} /> : null}
+      {first.detail && first.kind !== 'transfer' ? <Detail key={first.id} text={first.detail} whole={Boolean(first.factory)} /> : null}
       {first.kind === 'secret' && !first.once ? <div className={s.hint}>Beluga asks this even when your agent skips permissions. Change it in Settings › Environment.</div> : null}
       {first.kind === 'transfer' ? (
         // A big file (BLG-1294): its own card, keyed so a typed confirm never carries over to the next one.
@@ -87,7 +122,7 @@ export function Approvals({ channel, only, lead }: { channel?: string; only?: st
             <li key={a.id} className={s.other}>
               <span className={s.otherText}>
                 <span className={s.otherTitle}>{brandText(a.title)}</span>
-                {a.detail ? <code className={s.otherDetail}>{a.detail}</code> : null}
+                {a.detail && a.factory ? <Detail text={a.detail} whole /> : a.detail ? <code className={s.otherDetail}>{a.detail}</code> : null}
               </span>
               <ApprovalActions approval={a} primary={false} />
             </li>
@@ -98,14 +133,33 @@ export function Approvals({ channel, only, lead }: { channel?: string; only?: st
   );
 }
 
+/**
+ * On a factory's page: what its agent asks of this computer for that chat (BLG-1701). The card is
+ * this computer's own, so it is drawn and answered here, never with the factory's state.
+ */
+export function FactoryAsksHere({ channel }: { channel: string }) {
+  const { home, machine } = useBeluga();
+  const find = (): Approval | undefined => home.store.getState().approvals.find((a) => a.factory && a.factory.id === machine && a.factory.chat === channel);
+  const approval = useSyncExternalStore(home.store.subscribe, find);
+  if (!machine || !approval) return null;
+  return (
+    <AtHome>
+      <div className={s.stack}>
+        <ApprovalCard approvals={[approval]} />
+      </div>
+    </AtHome>
+  );
+}
+
 /** Longer than this, an approval's command shows its first line, and "Show all" opens the rest. */
 const SHORT_DETAIL = 160;
 
 /** Exactly what the approval would touch (a path, a command): short, so the words above it are what you read first. */
-function Detail({ text }: { text: string }) {
+function Detail({ text, whole = false }: { text: string; whole?: boolean }) {
   const [open, setOpen] = useState(false);
   const firstLine = text.split('\n')[0] ?? '';
-  const long = text.length > SHORT_DETAIL || text.includes('\n');
+  // `whole`: what a factory's agent asks for is never cut, so nothing you allow is out of sight (BLG-1701).
+  const long = !whole && (text.length > SHORT_DETAIL || text.includes('\n'));
   const shown = open || !long ? text : `${firstLine.slice(0, SHORT_DETAIL)}…`;
   return (
     <div className={s.detailWrap}>
@@ -124,7 +178,7 @@ function Detail({ text }: { text: string }) {
  * `planInChat`: the chat above shows the plan itself (ChatLog's plan block), so the card is only
  * who asked and Approve. Elsewhere (a page with no chat of it) the card carries the plan.
  */
-function Question({ channel, planInChat }: { channel?: string; planInChat: boolean }) {
+function Question({ channel, planInChat, button }: { channel?: string; planInChat: boolean; button?: ReactNode }) {
   const actions = useActions();
   const { ui } = useBeluga();
   // Only the question shown and who asked, so other events don't draw the card again.
@@ -155,6 +209,7 @@ function Question({ channel, planInChat }: { channel?: string; planInChat: boole
         <div className={s.head}>
           <Icon name="wand" size={13} className={s.claude} />
           <span className={s.title}>{owner && q.owner !== selfId ? `${owner}'s ${agent}` : agent} has a plan for you to review</span>
+          {button}
         </div>
         <div className={s.actions}>
           <Button size="small" variant="primary" onClick={() => actions.run({ type: 'answer', qid: q.qid, pick: 'approve' })}>
@@ -176,6 +231,7 @@ function Question({ channel, planInChat }: { channel?: string; planInChat: boole
               {full ? 'Show less' : 'Read in full'}
             </Button>
           ) : null}
+          {button}
         </div>
         <div ref={planRef} className={cx(s.plan, full && s.planFull, 'selectable')} role="region" aria-label="The plan">
           <Markdown text={q.question.plan} />
@@ -191,7 +247,7 @@ function Question({ channel, planInChat }: { channel?: string; planInChat: boole
   }
   const current = currentQuestion(q, at);
   if (!current) return null;
-  if (q.beluga) return <BelugaChoice qid={q.qid} question={current} />;
+  if (q.beluga) return <BelugaChoice qid={q.qid} question={current} button={button} />;
   const chosen = chosenOf(q.picked, current);
   return (
     <div className={s.card}>
@@ -199,6 +255,7 @@ function Question({ channel, planInChat }: { channel?: string; planInChat: boole
         <Icon name="claude" size={13} className={s.claude} />
         <span className={s.title}>{current.header || `${agent} asks`}</span>
         <QuestionHeadActions q={q} at={at} />
+        {button}
       </div>
       <div className={`${s.question} selectable`}>
         <Markdown text={current.question} />
@@ -238,7 +295,7 @@ const CHOICE_ICONS: Readonly<Record<string, 'branch' | 'plus'>> = { 'Work there'
  * name in a tinted header, the choices as rows with icons (the first is the one we suggest), and
  * Not now. No "type your own answer": it is a choice of Beluga's, not a conversation.
  */
-function BelugaChoice({ qid, question }: { qid: string; question: { readonly question: string; readonly options: readonly { readonly label: string; readonly description: string }[] } }) {
+function BelugaChoice({ qid, question, button }: { qid: string; button?: ReactNode; question: { readonly question: string; readonly options: readonly { readonly label: string; readonly description: string }[] } }) {
   const actions = useActions();
   return (
     <div className={cx(s.card, s.beluga)} role="alertdialog" aria-label="Beluga asks">
@@ -248,6 +305,7 @@ function BelugaChoice({ qid, question }: { qid: string; question: { readonly que
         <Button size="small" variant="quiet" onClick={() => actions.run({ type: 'answer', qid, pick: 'skip' })}>
           Not now
         </Button>
+        {button}
       </div>
       <div className={`${s.question} selectable`}>{question.question}</div>
       <div className={s.options}>

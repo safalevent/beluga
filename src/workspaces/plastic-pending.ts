@@ -572,6 +572,8 @@ interface Step {
   readonly endedAt?: number;
 }
 
+/** Tools that run a shell command in `input.command` (agent/policy.ts judges PowerShell as Bash too). */
+const SHELL_TOOLS: ReadonlySet<string> = new Set(['Bash', 'PowerShell']);
 const FILE_TOOLS: Readonly<Record<string, string>> = { Write: 'file_path', Edit: 'file_path', MultiEdit: 'file_path', NotebookEdit: 'notebook_path' };
 const CM_WRITES = new Set(['add', 'mv', 'move', 'rm', 'remove']);
 /** A shell command that only waits: `sleep 30`, `python -c "import time; time.sleep(30)"`. */
@@ -599,8 +601,10 @@ export function noteTurnStep(turn: TurnSteps, root: string, cwd: string, step: S
     return !r || r.startsWith('..') || path.isAbsolute(r) ? undefined : r.split(path.sep).join('/');
   };
   const field = step.tool ? FILE_TOOLS[step.tool] : undefined;
-  const command = step.tool === 'Bash' && typeof step.input?.command === 'string' ? step.input.command : undefined;
-  const named = (field && typeof step.input?.[field] === 'string' ? [step.input[field]] : command ? cmWritten(command) : []).map(rel).filter((r): r is string => r !== undefined);
+  const command = step.tool && SHELL_TOOLS.has(step.tool) && typeof step.input?.command === 'string' ? step.input.command : undefined;
+  // Codex changes several files in one step: `files` has them all (codex/events.ts).
+  const several = Array.isArray(step.input?.files) ? step.input.files.filter((f): f is string => typeof f === 'string') : [];
+  const named = (field && typeof step.input?.[field] === 'string' ? [step.input[field], ...several] : command ? cmWritten(command) : []).map(rel).filter((r): r is string => r !== undefined);
   const done = step.status !== 'running';
   const wrote = named.length ? { ...turn.wrote, ...Object.fromEntries(named.map((r) => [r, done ? sig(root, r) : ''])) } : turn.wrote;
   // A command that can only read or wait opens no window (a file changed meanwhile is someone else's).
@@ -685,6 +689,8 @@ export const stillTasks = (task: Laid, main: Laid): string[] => Object.keys(task
 interface MainPoint {
   readonly task: Laid;
   readonly pending: Laid;
+  /** The changeset the main folder was on: a file the branch changed since isn't put back over the newer one. */
+  readonly cs?: number;
   readonly tooBig?: true;
 }
 
@@ -693,7 +699,7 @@ interface MainPoint {
  * only the task's own (`task`, those still its in `pending`), never the owner's. Over `max` bytes only
  * the fact that it was too big is kept.
  */
-export function saveMainPoint(root: string, to: string, task: Laid, pending: Laid, max = POINT_MAX_BYTES): void {
+export function saveMainPoint(root: string, to: string, task: Laid, pending: Laid, max = POINT_MAX_BYTES, cs?: number): void {
   const mine = Object.fromEntries(stillTasks(task, pending).map((rel) => [rel, task[rel]!]));
   const files = Object.entries(mine).filter(([, h]) => h !== GONE && h !== 'folder').map(([rel]) => rel);
   rmSync(to, { recursive: true, force: true });
@@ -705,7 +711,7 @@ export function saveMainPoint(root: string, to: string, task: Laid, pending: Lai
     copyFileSync(path.join(root, ...rel.split('/')), copy, constants.COPYFILE_FICLONE);
   }
   // Written last: a copy cut short has none and is never used.
-  const point: MainPoint = big ? { task: {}, pending: {}, tooBig: true } : { task: mine, pending };
+  const point: MainPoint = big ? { task: {}, pending: {}, tooBig: true } : { task: mine, pending, ...(cs !== undefined ? { cs } : {}) };
   writeFileSync(path.join(to, POINT), JSON.stringify(point));
 }
 
@@ -717,9 +723,12 @@ export type MainRewind = { readonly kind: 'done'; readonly task: Laid; readonly 
  * touched, never the owner's other pending files: one that is the task's now (`task`, still with its
  * content) goes back to the copy, or, changed only after the copy, to what Plastic has (cm undo; a new
  * file is deleted). A file someone else changed since, or one the owner had pending changes in before
- * the task changed it, stays as it is and is named. Nothing is checked in.
+ * the task changed it, stays as it is and is named. So does one in `unsure` (it may hold the owner's
+ * work: only a shell command's time made it the task's, or the owner edited it too), as Beluga has no
+ * copy of theirs, and one the branch changed since the copy: the older version would undo that change
+ * at the next check-in. Nothing is checked in.
  */
-export async function rewindMain(cm: CmRunner, root: string, from: string, task: Laid): Promise<MainRewind> {
+export async function rewindMain(cm: CmRunner, root: string, from: string, task: Laid, unsure: readonly string[] = []): Promise<MainRewind> {
   let point: MainPoint;
   try {
     point = JSON.parse(readFileSync(path.join(from, POINT), 'utf8')) as MainPoint;
@@ -730,6 +739,9 @@ export async function rewindMain(cm: CmRunner, root: string, from: string, task:
   if (!point.task) return { kind: 'none' };
   const files = await changedFiles(cm, root);
   const main = await mainSnapshot(cm, root, Promise.resolve(files));
+  // No changeset on the copy (cm didn't say then): nothing is known to be safe to put back over.
+  const moved = point.cs === undefined ? undefined : await movedBetween(cm, root, point.cs, (await headOf(cm, root)).changeset ?? point.cs);
+  const theirs = new Set(unsure);
   const out: Record<string, string> = { ...task };
   const kept: string[] = [];
   const lay: string[] = [];
@@ -737,7 +749,9 @@ export async function rewindMain(cm: CmRunner, root: string, from: string, task:
   const drop: string[] = [];
   for (const rel of new Set([...Object.keys(task), ...Object.keys(point.task)])) {
     const mine = rel in task && main[rel] === task[rel];
-    if (rel in point.task) {
+    if (theirs.has(rel) || (rel in point.task && (!moved || moved.has(rel)))) {
+      if (rel in main && main[rel] !== point.task[rel]) kept.push(rel);
+    } else if (rel in point.task) {
       // Still the task's now, or nobody's (no pending change in it): back to the copy.
       if (mine || (!(rel in task) && !(rel in main))) {
         lay.push(rel);

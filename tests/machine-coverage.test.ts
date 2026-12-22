@@ -87,6 +87,9 @@ describe('the table of what your app may do on a computer', () => {
         'machines.editor',
         'machines.env.always',
         'machines.env.forget',
+        'machines.factoryAsks.always',
+        'machines.typed',
+        'machines.factoryAsks.forget',
         // Who gets your secrets is said from your app's own Settings (BLG-805).
         'machines.secrets',
         // Who may hold your identity is said only from your app's own Settings (BLG-1440).

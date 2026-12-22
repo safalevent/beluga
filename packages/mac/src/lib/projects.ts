@@ -59,10 +59,10 @@ export function useProjectIcon(projectId: string): Icon | undefined {
 export async function pickFolders(title: string, opts: { machine?: string | undefined } = {}): Promise<string[] | undefined> {
   // On a page of one of your computers (BLG-793): its folders, walked over its link, not this Mac's.
   if (opts.machine) {
-    const [{ browseFolder }, { machineClientOf }, { currentMachines }] = await Promise.all([import('../dialogs/FolderBrowser.js'), import('../machines/pane-clients.js'), import('../machines/use-machines.js')]);
+    const [{ browseFolder }, { machineClientOf }, { placeNameOf }] = await Promise.all([import('../dialogs/FolderBrowser.js'), import('../machines/pane-clients.js'), import('../machines/places.js')]);
     const client = machineClientOf(opts.machine);
     if (!client) throw new Error('That computer can’t be reached right now');
-    const name = currentMachines().find((m) => m.id === opts.machine)?.name ?? 'your computer';
+    const name = placeNameOf(opts.machine) ?? 'that computer';
     const picked = await browseFolder(title, { on: { name, browse: (dir) => client.api.local.browse(dir) } });
     return picked ? [picked] : undefined;
   }

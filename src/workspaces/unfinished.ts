@@ -4,7 +4,8 @@ import path from 'node:path';
 /**
  * Task folders being made, kept on disk until their record is saved (B22-71): a Beluga stopped in
  * between (a move cut short, a quit during a create) leaves a folder, and a Plastic workspace or git
- * worktree on the task's branch, that no record knows. The next start removes each one listed.
+ * worktree on the task's branch, that no record knows. The next start removes each one listed, but
+ * never a git worktree: takeHalfMade picks that one up again when its plan or task goes on.
  */
 export class UnfinishedFolders {
   private dirs: Set<string>;

@@ -115,6 +115,25 @@ export function mutedByLater(state: LaterSource, channel: string, now = Date.now
   return state.prefs.notify.muteLater !== false && laterUntil(state, channel, now) !== undefined;
 }
 
+/**
+ * The records a mute of this conversation lives on (BLG-76): the one that speaks for it (triageKey),
+ * and for a plan also its home chat's. The key changes when a chat gets a plan, or its plan ends, and
+ * neither ends the mute. None for a conversation that can't be muted.
+ */
+export function muteKeys(state: TriageSource, channel: string): readonly string[] {
+  const key = triageKey(state, channel);
+  if (key === undefined) return [];
+  const home = key.startsWith('plan:') ? planById(state.plans, key.slice(5))?.home : undefined;
+  return home?.startsWith('ws:') ? [key, home] : [key];
+}
+
+/** Whether you muted this conversation's asks (BLG-76): on its record, or the chat's or plan's that stands for it. */
+export function mutedChat(state: TriageSource & { readonly triage?: Readonly<Record<string, ChatTriage>> }, channel: string): boolean {
+  const records = state.triage;
+  if (!records || !Object.values(records).some((r) => r.muted)) return false;
+  return muteKeys(state, channel).some((key) => records[key]?.muted);
+}
+
 /** The last thing the log holds of a conversation. */
 export const lastLogAt = (log: readonly LogItem[], channel: string): number | undefined => runsOf(log).get(channel)?.lastAt;
 

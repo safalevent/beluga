@@ -1,5 +1,7 @@
 // Relative, not @beluga: the root's tests and typecheck read this file too.
 import type { View } from '../../../../src/core/store.js';
+import { conversationIdOf } from '../../../../src/ui/workspace-models.js';
+import type { Project } from '../../../../src/workspaces/types.js';
 
 /**
  * A page on one of your computers (BLG-784), as plain data. The window's own view says
@@ -22,6 +24,13 @@ export function onMachine(machine: string, view: View): View {
 /** A conversation on a computer as a page there: its worktree's (`ws:<id>`); none for anything else. */
 export function pageOfChannel(channel: string): View | undefined {
   return channel.startsWith('ws:') && channel.length > 3 ? { kind: 'workspace', id: channel.slice(3), tab: 'chat' } : undefined;
+}
+
+/** The page a view shows there: a chat's worktree has no conversation of its own, so its chat's (the same view when it's any other page). */
+export function conversationPage(projects: readonly Project[], view: View): View {
+  if (view.kind !== 'workspace' || view.tab !== 'chat') return view;
+  const id = conversationIdOf(projects, view.id);
+  return id === view.id ? view : { ...view, id };
 }
 
 /** Which computer a window's view is on (none: this Mac) and the page itself. */

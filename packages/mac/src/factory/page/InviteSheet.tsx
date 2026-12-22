@@ -45,7 +45,12 @@ export function InviteSheet({ factory, close }: { readonly factory: FactoryView;
     toast(client, chosen.length === 1 ? `Invited ${nameOf(chosen[0]!)}.` : `Invited ${chosen.length} people.`, 'success');
     close();
   };
-  const copy = (what: string, label: string): void => void copyText(what).then(() => toast(client, `${label} copied.`, 'success'));
+  // A copy that fails says so (BLG-1672: it said nothing), so the link can be selected and copied by hand.
+  const copy = (what: string, label: string): void =>
+    void copyText(what).then(
+      () => toast(client, `${label} copied.`, 'success'),
+      (err: unknown) => toast(client, `Couldn’t copy the ${label.toLowerCase()}: ${err instanceof Error ? err.message : String(err)}. Select it and copy it instead.`, 'error'),
+    );
 
   return (
     <Sheet

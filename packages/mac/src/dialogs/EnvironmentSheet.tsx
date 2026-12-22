@@ -27,8 +27,8 @@ export function WorktreeEnvSheet({ workspaceId, close }: { workspaceId: string; 
   return (
     <FormSheet
       title={`Environment for ${ws.name}`}
-      icon="branch"
-      intro={`Only for this worktree: they win over ${project.name}’s, its .env and yours. They stay on ${thisComputer()}.`}
+      icon={project.root ? 'branch' : 'chat'}
+      intro={project.root ? `Only for this worktree: they win over ${project.name}’s, its .env and yours. They stay on ${thisComputer()}.` : `Only for this chat: they win over yours. They stay on ${thisComputer()}.`}
       submitLabel="Done"
       hideSubmit
       cancelLabel="Done"
@@ -36,7 +36,8 @@ export function WorktreeEnvSheet({ workspaceId, close }: { workspaceId: string; 
       scrolls
       onSubmit={close}
       onCancel={close}
-      footer={
+      // Chats has no variables of its own to open.
+      footer={!project.root ? undefined : (
         <button
           type="button"
           className={e.inlineLink}
@@ -47,7 +48,7 @@ export function WorktreeEnvSheet({ workspaceId, close }: { workspaceId: string; 
         >
           {project.name}’s variables…
         </button>
-      }
+      )}
     >
       <div className={e.sheetBody} data-sheet-scroll>
         <EnvEditor projectId={project.id} worktreeId={ws.id} />

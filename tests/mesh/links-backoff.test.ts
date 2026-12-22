@@ -1,4 +1,5 @@
 import { EventEmitter } from 'node:events';
+import { PassThrough } from 'node:stream';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_TIMING, type Endpoint, LinkManager, SHORT_LINK_MS } from '../../src/net/mesh/links.js';
 import type { MessageSocket } from '../../src/net/transport.js';
@@ -33,6 +34,7 @@ interface Inner {
   state(peerId: string, endpoint: Endpoint): { attempt: number };
   adopt(socket: MessageSocket, peerId: string, outgoing: boolean, via: 'direct', endpoint: Endpoint): boolean;
   dial: () => Promise<void>;
+  dialDirect(st: unknown): Promise<boolean>;
 }
 
 function manager(): { links: LinkManager; inner: Inner; dials: () => number } {
@@ -108,5 +110,32 @@ describe('redialing a friend whose link keeps closing (BLG-1491)', () => {
     vi.advanceTimersByTime(DEFAULT_TIMING.backoffMinMs * 3 + 1);
     expect(dials()).toBe(before + 1);
     expect(inner.state('y', THEM).attempt).toBe(0);
+  });
+});
+
+describe('a direct connection that opens on this side only (BLG-1740)', () => {
+  afterEach(() => void vi.useRealTimers());
+
+  it('never becomes a link, so they are not shown online; one that carries does', async () => {
+    vi.useFakeTimers();
+    const { links, inner } = manager();
+    const raw = { packetsReceived: 0 };
+    const connect = (): PassThrough => {
+      const stream = Object.assign(new PassThrough(), { rawStream: raw, remotePublicKey: Buffer.from(THEM.address, 'hex') });
+      queueMicrotask(() => stream.emit('open'));
+      return stream;
+    };
+    (links as unknown as { node: unknown }).node = { connect };
+    const st = { ...inner.state('y', THEM), endpoint: THEM, peerId: 'y' };
+    const dead = inner.dialDirect(st);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(await dead).toBe(false);
+    expect(links.get('y')).toBeUndefined();
+    raw.packetsReceived = 1;
+    const live = inner.dialDirect(st);
+    await vi.advanceTimersByTimeAsync(20);
+    expect(await live).toBe(true);
+    expect(links.get('y')?.isOpen).toBe(true);
+    await links.close();
   });
 });

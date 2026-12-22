@@ -2,6 +2,7 @@ import { existsSync, lstatSync, realpathSync, renameSync, symlinkSync } from 'no
 import os from 'node:os';
 import path from 'node:path';
 import { belugaEnv } from './beluga-env.js';
+import { belugaChannel, homeName } from './channel.js';
 
 /** The folders Beluga's home had before, newest first: klaud's, then klaude's. */
 const LEGACY = ['.klaud', '.klaude'];
@@ -51,11 +52,13 @@ export function migrateHome(homeDir: string): string {
 }
 
 /**
- * Where Beluga keeps settings, projects and worktrees: ~/.beluga (or $BELUGA_HOME; $KLAUD_HOME and
+ * Where Beluga keeps settings, projects and worktrees: ~/.beluga, ~/.beluga-pre for Beluga Pre (or $BELUGA_HOME; $KLAUD_HOME and
  * $KLAUDE_HOME from before the rename still count). An older ~/.klaud moves there on first run.
  */
 export function belugaHome(): string {
   const fromEnv = belugaEnv('HOME') ?? process.env.KLAUDE_HOME;
   if (fromEnv) return fromEnv;
+  // Beluga Pre: its own folder, never the main one (and nothing to migrate into it), BLG-1649.
+  if (belugaChannel() === 'pre') return path.join(os.homedir(), homeName('pre'));
   return (settled ??= migrateHome(os.homedir()));
 }

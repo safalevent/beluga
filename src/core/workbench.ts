@@ -375,6 +375,8 @@ export class Workbench {
   private agent(): string {
     return agentName(defaultAgentOf(this.deps.store.getState().self));
   }
+  /** A new worktree's setup waits for this (a factory's: its owner's .env files). */
+  beforeSetup?: (ws: Workspace) => Promise<void> | undefined;
   private diskTimer?: NodeJS.Timeout;
   private agentTimer?: NodeJS.Timeout;
   private agentEvery?: NodeJS.Timeout;
@@ -2098,7 +2100,7 @@ export class Workbench {
     };
     // This computer may still be setting up the project's main folder (just made ready here): the
     // worktree and its agent start now; its own setup waits for that one and reuses it (BLG-1457).
-    const looking = Promise.all([this.workOut(ws), this.afterProjectSetup(ws)]);
+    const looking = Promise.all([this.workOut(ws), this.afterProjectSetup(ws), this.beforeSetup?.(ws)]);
     void looking.then(setup);
   }
 

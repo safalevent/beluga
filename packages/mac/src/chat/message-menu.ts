@@ -61,14 +61,14 @@ export interface MessageMenuOptions {
   readonly openImage?: (image: LinkedImage) => void;
   /** Extra items first (Stop on a running answer). */
   readonly lead?: readonly ActionItem[];
-  readonly toast: (text: string) => void;
+  readonly toast: (text: string, level?: 'success' | 'error') => void;
 }
 
 export function messageItems(o: MessageMenuOptions): ActionItem[] {
   const copy = (text: string, what: string): void => {
     copyText(text).then(
       () => o.toast(`Copied ${what}`),
-      () => o.toast("Couldn't copy"),
+      () => o.toast("Couldn't copy", 'error'),
     );
   };
   const hasText = Boolean(o.text.trim());

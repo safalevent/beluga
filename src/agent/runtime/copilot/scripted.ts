@@ -121,6 +121,14 @@ export class ScriptedCopilot {
         update(sid, { sessionUpdate: 'usage_update', used, size: 272_000 });
         return { stopReason: 'end_turn' };
       }
+      if (/^stay\b/.test(words)) {
+        // A step that comes back, and then it works on until cancelled (a turn Beluga ends itself).
+        const cancelled = new Promise<void>((resolve) => (running = { sessionId: sid, cancel: resolve }));
+        await command(sid, `echo ${words}`, false);
+        await cancelled;
+        running = undefined;
+        return { stopReason: 'cancelled' };
+      }
       if (/^wait\b/.test(words)) {
         const id = `call_${randomUUID().slice(0, 12)}`;
         update(sid, { sessionUpdate: 'tool_call', toolCallId: id, title: 'Wait', kind: 'execute', status: 'pending', rawInput: { command: 'sleep 600', description: 'Wait' } });

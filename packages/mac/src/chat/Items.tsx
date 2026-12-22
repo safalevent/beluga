@@ -63,7 +63,8 @@ import { shortcutKeys } from '../lib/shortcuts.js';
 import { revealTerminal } from '../lib/panel.js';
 import { claimShell } from '../lib/ws-shells.js';
 import { globalShellId, globalShellNumber, isGlobalShell } from '@beluga/shared/terminal-keys.js';
-import { useFactoryModelMark, useOwnerWhy } from '../factory/item/use-factory-item.js';
+import { useFactoryHere, useFactoryModelMark, useOwnerWhy } from '../factory/item/use-factory-item.js';
+import { FactorySheets } from '../factory/page/FactorySheets.js';
 
 type AgentItem = Extract<LogItem, { type: 'agent' }>;
 type ChatItem = Extract<LogItem, { type: 'chat' }>;
@@ -90,7 +91,7 @@ function useMenuContext() {
   const { ui, client } = useBeluga();
   // In a group room only a mention reaches Claude; elsewhere quoting already asks it.
   const group = useApp((st) => st.view.kind === 'room' && st.peers.length > 1);
-  return { ui, ...(group ? { askPrefix: '@claude ' } : {}), toast: (text: string) => client.store.dispatch({ type: 'toast', text, level: 'success' }) };
+  return { ui, ...(group ? { askPrefix: '@claude ' } : {}), toast: (text: string, level: 'success' | 'error' = 'success') => client.store.dispatch({ type: 'toast', text, level }) };
 }
 
 /**
@@ -550,6 +551,9 @@ function TurnCard({
   const group = useApp((st) => st.peers.length > 1);
   // A run that failed on its own (a usage limit, a crash): what happened in words, and Continue.
   const failure = item.status === 'error' ? decodeFailure(item.text) : undefined;
+  // On a factory's page: its Accounts, opened from a signed-out run's card.
+  const factoryHere = useFactoryHere();
+  const [accountsOpen, setAccountsOpen] = useState(false);
   // Beluga quit, crashed or the Mac slept while it ran: the turn never finished, so it says so and offers Continue.
   const cutOff = item.status === 'interrupted';
   const limited = mine && latest && !running && (cutOff || isLimitNotice(item.text) || Boolean(failure && failure.kind !== 'stopped'));
@@ -653,7 +657,18 @@ function TurnCard({
             <div className={s.idle}>Starts when the current task finishes.</div>
           ) : null}
           {/* Sign In runs Claude Code's own login here: only for a Claude run of this computer (Codex says how to sign in on its card; a factory's run names the factory, signed in there). */}
-          {limited && failure?.kind === 'signed_out' && !failure.on && (failure.runtime ?? 'claude') === 'claude' ? (
+          {limited && failure?.kind === 'signed_out' && factoryHere ? (
+            // On a factory (BLG-1647): never a sign-in from here (it would be the factory's own account). Accounts says whose each is.
+            <div className={s.limitActions}>
+              <Button size="small" icon="key" onClick={() => setAccountsOpen(true)} title={`Your sign-in and the factory’s own on ${factoryHere.name}`}>
+                Accounts…
+              </Button>
+              <Button size="small" icon="play" onClick={resume} title={`Send “continue”: ${agentName(item.agent)} picks up where it stopped`}>
+                Continue
+              </Button>
+              {accountsOpen ? <FactorySheets factory={factoryHere} sheet="signIns" close={() => setAccountsOpen(false)} /> : null}
+            </div>
+          ) : limited && failure?.kind === 'signed_out' && !failure.on && (failure.runtime ?? 'claude') === 'claude' ? (
             <div className={s.limitActions}>
               <ActionsDropdown items={signInChoices(signIn, (url) => void openExternal(url))} align="start">
                 <Button size="small" icon="person" title="Sign in to Claude Code again; then the run picks up where it stopped">

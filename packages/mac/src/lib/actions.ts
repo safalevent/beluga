@@ -25,7 +25,7 @@ import { openFolderThere } from './remote-open.js';
 import { folderRoute } from './folder-route.js';
 import { openFolderInFinder, openWithDefaultApp } from './files.js';
 import { isProgram } from './link-check.js';
-import { filesWsOf, showPanelTab } from './panel.js';
+import { filesWsOf, pickWorktree, showPanelTab } from './panel.js';
 import { leaveStarts } from '../machines/starts.js';
 
 export interface Actions {
@@ -91,6 +91,7 @@ export function makeActions(client: SocketClient, ui: UiStore): Actions {
         return;
       }
       // The worktree or project on screen keeps its page and shows the folder in its panel.
+      pickWorktree(state.projects, route.wsId);
       if (filesWsOf(state) !== route.wsId || !showPanelTab(state, 'files')) actions.run({ type: 'open_ws', id: route.wsId, tab: 'files' });
       setTimeout(() => void client.api.files.browseTo(at), 40);
     };
@@ -157,6 +158,8 @@ export function makeActions(client: SocketClient, ui: UiStore): Actions {
     run: (action) => {
       // Things a window does its own way (the shared actions type a command for them).
       if (action.type === 'add_project') return ui.patch({ addProject: true });
+      // A worktree a chat works in opens its chat, with that worktree's changes and files beside it.
+      if (action.type === 'open_ws') pickWorktree(client.store.getState().projects, action.id);
       if (action.type === 'ws' && action.action === 'fork') return openSheet({ kind: 'fork', wsId: action.id });
       // A plan's task: merging it locally warns first (Merge Anyway), however it was asked for.
       if (action.type === 'ws' && isPlanAction(action.action)) return runPlanAction(client.store.getState(), action.id, action.action, actions.run);

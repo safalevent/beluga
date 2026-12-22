@@ -77,6 +77,7 @@ export const BOARD_HANDLERS = {
   'board.remove': (s, ref) => needBoard(s).board.remove(ref),
   'board.setAgent': (s, ref, agent) => needBoard(s).setAgent(ref, agent ?? null),
   'board.start': (s, ref, opts) => needBoard(s).start(ref, opts ?? {}),
+  'board.moveTo': (s, ref, place, runsWith) => needBoard(s).moveTo(ref, place, runsWith ? { runsWith } : {}),
   'board.archive': (s, ref) => {
     const work = needBoard(s);
     return work.board.archive(ref, work.me());

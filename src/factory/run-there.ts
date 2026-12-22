@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import type { ShellReply } from '../core/gateway/serve.js';
 import { readJson, writeJson } from '../net/mesh/files.js';
+import { type Artifact, collectArtifacts } from './artifacts.js';
+import { KEPT_ASKED } from './residue.js';
 
 /**
  * Run my worktree's command on the factory (BLG-1538): `run_there` in a member's chat. Their Mac
@@ -14,20 +16,26 @@ import { readJson, writeJson } from '../net/mesh/files.js';
 export interface RunThereAsk {
   /** The package the member's Mac sent (workspaces.moveReceive), by its token. */
   readonly token: string;
-  readonly project: { readonly name: string; readonly origin?: string };
+  /** `chat`: a chat with no worktree, so there is no project to get ready. */
+  readonly project: { readonly name: string; readonly origin?: string; readonly chat?: true };
   /** Where it came from ("Kayra’s MacBook"). */
   readonly from: string;
   readonly command: string;
   readonly keep?: boolean;
   readonly timeoutSec?: number;
+  /** Paths or globs in the worktree to bring back (BLG-1668: test reports, a build), within ARTIFACT_CAP. */
+  readonly artifacts?: readonly string[];
 }
 
 export interface RunThereResult extends ShellReply {
   /** Kept (keep: true): its worktree's id on the factory. */
   readonly kept?: string;
+  /** The files `artifacts` named, and what matched but didn't come (BLG-1668). */
+  readonly artifacts?: readonly Artifact[];
+  readonly skipped?: ReadonlyArray<{ readonly path: string; readonly why: string }>;
 }
 
-/** Short-lived worktrees made for run_there, until they're removed (~/.beluga/factory/run-there.json). */
+/** Short-lived worktrees made for run_there and run_on_place, until they're removed (~/.beluga/factory/run-there.json on a factory, ~/.beluga/run-on-place.json on your computers). */
 export class ShortLived {
   private ids: string[];
   constructor(private readonly file: string) {
@@ -59,10 +67,12 @@ export interface RunThereDeps {
   /** Deleted for good (its branch and folder). */
   readonly remove: (wsId: string) => Promise<void>;
   readonly shortLived: ShortLived;
+  /** A worktree kept (keep: true) is marked Kept, so nothing is left there unseen (BLG-1669). */
+  readonly markKept?: (wsId: string, why: string) => void;
 }
 
 export async function runThere(deps: RunThereDeps, ask: RunThereAsk): Promise<RunThereResult> {
-  const projectId = await deps.ready(ask.project);
+  const projectId = ask.project.chat ? '' : await deps.ready(ask.project);
   const wsId = await deps.land(ask.token, projectId, ask.from);
   deps.shortLived.add(wsId);
   try {
@@ -70,10 +80,16 @@ export async function runThere(deps: RunThereDeps, ask: RunThereAsk): Promise<Ru
     if (!cwd) throw new Error('Its worktree on the factory went away before the command ran');
     await deps.setup?.(wsId);
     const reply = await deps.exec(cwd, ask.command, ask.timeoutSec);
-    return ask.keep ? { ...reply, kept: wsId } : reply;
+    // A failed run's reports come back too: they say why.
+    const got = ask.artifacts?.length ? await collectArtifacts(cwd, ask.artifacts) : undefined;
+    const withFiles = got ? { ...reply, artifacts: got.files, ...(got.skipped.length ? { skipped: got.skipped } : {}) } : reply;
+    return ask.keep ? { ...withFiles, kept: wsId } : withFiles;
   } finally {
     if (!ask.keep) await removeShortLived(deps, wsId);
-    else deps.shortLived.drop(wsId);
+    else {
+      deps.shortLived.drop(wsId);
+      deps.markKept?.(wsId, KEPT_ASKED);
+    }
   }
 }
 

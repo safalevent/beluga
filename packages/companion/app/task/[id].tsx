@@ -151,8 +151,20 @@ export default function Task() {
                 </Card>
               ) : null}
 
-              {t.worktree || t.pr ? (
+              {t.worktree || t.pr || t.runsOn ? (
                 <Card style={{ padding: 6 }}>
+                  {t.runsOn ? (
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 10 }}>
+                      <IconBadge Icon={Monitor} tone="sky" size={32} />
+                      <View style={{ flex: 1 }}>
+                        <T v="body" style={{ fontWeight: '500' }} numberOfLines={1}>
+                          {t.runsOn.name}
+                          {t.runsOn.model ? ` · ${t.runsOn.model}` : ''}
+                        </T>
+                        <T v="caption">{t.runsOn.moving ? 'Moving now' : 'Where it runs'}</T>
+                      </View>
+                    </View>
+                  ) : null}
                   {t.worktree ? (
                     <Press onPress={() => (t.conv ? router.push(convHref(t.conv)) : undefined)} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 10 }}>
                       <IconBadge Icon={GitBranch} tone="lavender" size={32} />

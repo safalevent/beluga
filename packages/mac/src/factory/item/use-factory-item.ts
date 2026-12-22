@@ -5,8 +5,10 @@ import type { AgentRef } from '@beluga/protocol.js';
 import { type FactoryItem, type FactoryView, type RunsWith, mayWork } from '@beluga/shared/factory.js';
 import { useApp, useMachine } from '../../lib/beluga.js';
 import { useFactories } from '../join/factories.js';
-import { youIn } from '../page/page-model.js';
+import { meOn } from '@beluga/shared/factory.js';
+import { asPicked } from './runs-with-model.js';
 import { localModelIn, readPick, runsWithFor, subscribePick } from './runs-with-pick.js';
+import { runsWithNow } from './take-over.js';
 import { type OwnerAction, ownerActionWhy } from './owner-actions.js';
 
 /**
@@ -26,14 +28,13 @@ export interface FactoryItemHere {
 export function useFactoryItem(): FactoryItemHere | undefined {
   const machine = useMachine();
   const channel = useApp((st) => channelOf(st.view));
-  const self = useApp((st) => st.network.self?.peerId);
   const factories = useFactories();
   if (!machine || !channel.startsWith('ws:')) return undefined;
   const id = channel.slice(3);
   const factory = factories.find((f) => f.id.startsWith(machine));
   const item = factory?.items.find((it) => it.item.id === id);
   if (!factory || !item) return undefined;
-  const you = youIn(factory, self);
+  const you = meOn(factory);
   return { factory, item, you, mine: item.owned.owner === you, mayWork: you ? mayWork(item.owned, you) : item.owned.access === 'open' };
 }
 
@@ -70,12 +71,19 @@ export function useOwnerWhy(action: OwnerAction): { readonly onFactory: boolean;
   return why ? { onFactory: true, why } : { onFactory: true };
 }
 
+/** What the chat or worktree on this page runs with, as the factory says (BLG-1729). Undefined: not one, or an older factory that doesn't say. */
+export function useItemRunsWith(): RunsWith | undefined {
+  const here = useFactoryItem();
+  return here ? asPicked(here.factory, here.item.runsWith ?? runsWithNow(here.factory, here.item)) : undefined;
+}
+
 /** On a factory's page whose Runs With is a local model: the agent the composer names ("Lucebox · Qwen3.8 Flash Next"). */
 export function useFactoryLocalModel(): string | undefined {
   const factory = useFactoryHere();
+  const own = useItemRunsWith();
   // Read again when the pick changes.
   useSyncExternalStore(subscribePick, () => (factory ? readPick(factory.id) : null));
-  const model = factory ? localModelIn(runsWithFor(factory), factory.runners) : undefined;
+  const model = factory ? localModelIn(own ?? runsWithFor(factory), factory.runners) : undefined;
   return factory && model ? localSpeaker(factory.name, model) : undefined;
 }
 

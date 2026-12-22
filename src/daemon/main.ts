@@ -8,7 +8,7 @@ import { currentClient } from '../core/client-context.js';
 import { belugaHome } from '../core/home.js';
 import { lockedNow } from '../factory/lock.js';
 import { WEB_OFF_TAILNET } from '../factory/lock-door.js';
-import { isFactory } from '../factory/service.js';
+import { isFactory, readFactoryFile } from '../factory/service.js';
 import { belugaEnv } from '../core/beluga-env.js';
 import { keepRunningDeps, watchKeepRunning } from '../machines/keep-running.js';
 import { serviceEnv } from '../cli/service.js';
@@ -174,7 +174,7 @@ export async function startDaemon(config: Config, opts: DaemonOptions): Promise<
   });
   attachWebAccess(core.session, web);
   // A factory (BLG-1564): each piece of work runs with its owner's sign-in, the factory's own, or a local model.
-  if (config.mode !== 'demo' && isFactoryHome(belugaHome())) await startFactoryRuns(core.session, belugaHome(), () => core.session.store.getState().self?.name ?? 'the factory').catch((err: unknown) => log(`factory: runs with: ${errorText(err)}`));
+  if (config.mode !== 'demo' && isFactoryHome(belugaHome())) await startFactoryRuns(core.session, belugaHome(), () => readFactoryFile(belugaHome())?.name ?? 'the factory').catch((err: unknown) => log(`factory: runs with: ${errorText(err)}`));
   let webAt: string | undefined;
   if (opts.web) {
     webAt = await web.start(opts.web).catch(async (err: unknown) => {

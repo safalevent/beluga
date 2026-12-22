@@ -355,6 +355,12 @@ export async function createDemoWorkspaces(): Promise<WorkspaceManager> {
     for (const id of ['a3f9c1e07b2d', 'a8b24d6e91c0']) gitIn(api.root, 'worktree', 'add', '-q', '-b', `agent-${id}`, path.join(api.root, '.claude', 'worktrees', `agent-${id}`));
   }
   if (landing) {
+    // BELUGA_DEMO_SCENE=factory: a chat with the worktree it works in, as one job on build-box.
+    if (belugaEnv('DEMO_SCENE') === 'factory') {
+      const docs = await mgr.createChat('chats', 'Tidy the landing docs');
+      await mgr.attachWorktree(docs.id, 'tidy-landing-docs', { project: landing.id });
+      store.saveHistory(docs.id, [{ id: 'demo-docs-1', type: 'chat', channel: `ws:${docs.id}`, from: 'self', name: 'you', text: 'Make a small wording fix in the landing docs.', ts: Date.now() - 90_000, byAgent: false }]);
+    }
     // Past work Ask finds (BLG-63), archived: a flaky e2e test fixed in a chat of its own.
     const ci = await mgr.createChat(landing.id, 'CI keeps going red');
     store.saveHistory(ci.id, historyOf(`ws:${ci.id}`, FLAKY_E2E_TEST, 3));

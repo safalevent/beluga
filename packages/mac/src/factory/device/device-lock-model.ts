@@ -50,7 +50,7 @@ export function parseStatus(out: string): DeviceLockStatus | undefined {
 
 export type DeviceLockAction = 'lock' | 'check' | 'harden' | 'unlock';
 
-export const NOT_AT_DEVICE = 'Use the device’s own screen and keyboard.';
+export const NOT_AT_DEVICE = 'The app changes the lock only on the device’s own screen. In a terminal on the device (ssh works), an administrator can run sudo beluga factory lock.';
 
 /** The actions this screen offers now: none away from the device; lock while unlocked; the rest once locked. */
 export function actionsFor(s: DeviceLockStatus | undefined, offered: boolean): readonly DeviceLockAction[] {

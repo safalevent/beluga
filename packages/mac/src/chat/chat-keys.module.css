@@ -20,6 +20,15 @@
 .on {
   background: color-mix(in srgb, var(--keep) 19%, transparent);
 }
+/* A narrow box: the key alone (how many is in its tooltip and its panel). */
+@container composer (max-width: 440px) {
+  .words {
+    display: none;
+  }
+  .button {
+    padding: 0 6px;
+  }
+}
 @keyframes pillIn {
   from {
     opacity: 0;

@@ -1,6 +1,7 @@
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test, type Page } from './fixtures.js';
+import { machineTag } from './helpers.js';
 
 /**
  * One you on every device (BLG-1351), against the demo's one-you scene (src/demo.ts seedDemoOneYou,
@@ -97,7 +98,7 @@ test('a message for the build-box, offline now, waits above its box, and Cancel 
   const remote = sidebar(page).getByRole('button', { name: 'webhook-retries on build-box' });
   if (!(await remote.isVisible())) await sidebar(page).getByRole('button', { name: 'bob-api' }).first().click({ position: { x: 60, y: 10 } });
   await remote.click();
-  await expect(page.getByTitle('Runs on build-box')).toBeVisible();
+  await expect(machineTag(page, 'build-box')).toBeVisible();
   // The build-box goes to sleep meanwhile (the demo reads this file in its home).
   writeFileSync(path.join(process.env.BELUGA_HOME!, 'demo-offline'), '');
   const waiting = page.getByTestId('waiting-to-send');

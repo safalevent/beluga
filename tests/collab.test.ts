@@ -389,7 +389,7 @@ describe('Claude Code agent worktrees', () => {
     (await import('node:fs')).writeFileSync(path.join(agents[0]!.path, 'wip.txt'), 'not committed');
     await mgr.refresh();
     const res = await mgr.cleanAgentWorktrees(api.id);
-    expect(res).toEqual({ removed: 1, kept: 1 });
+    expect(res).toEqual({ removed: [agents[1]!.id], kept: 1 });
     const left = mgr.list.find((p) => p.id === api.id)!.workspaces.filter((w) => /[\\/]\.claude[\\/]worktrees[\\/]/.test(w.path));
     expect(left.map((w) => w.id)).toEqual([agents[0]!.id]);
   });

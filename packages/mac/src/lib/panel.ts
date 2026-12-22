@@ -3,7 +3,7 @@ import type { AppState, View } from '@beluga/core/store.js';
 
 /** What the panel needs to know about the window: what's on screen and the projects. */
 export type PanelState = Pick<AppState, 'view' | 'projects'> & { readonly assistant?: AppState['assistant'] };
-import { chatWorktreesOf, findWorkspace } from '@beluga/ui/workspace-models.js';
+import { chatWorktreesOf, findWorkspace, ownerChatOf, shownWorktreeOf } from '@beluga/ui/workspace-models.js';
 import type { Workspace } from '@beluga/workspaces/types.js';
 import type { SocketClient } from '@beluga/ipc/socket-client.js';
 import { DEFAULT_LAYOUT, type DockTab, MAIN, PANES_DEFAULT, type PanelTab, dockOpenFor, dockOpenPatch, panelFits, panelKey, panelTabsFor, rememberShown, SLOTS, shownIn, slotOf, startGroups, terminalUnderChat, viewsOf } from './panel-model.js';
@@ -54,11 +54,13 @@ interface Runtime {
   readonly central: ReadonlyArray<readonly DockTab[]>;
   /** The panel's tabs in groups under another one (the terminal's dock): those fold to just their tabs. */
   readonly docked: readonly PanelTab[];
+  /** Chats with several worktrees → the one you picked for Changes and Files. */
+  readonly picked: Readonly<Record<string, string>>;
   /** Counts up each time the dock is asked to start over (Reset Panel Layout). */
   readonly reset: number;
 }
 
-let runtime: Runtime = { termFocus: 0, groups: [], central: [], docked: [], reset: 0 };
+let runtime: Runtime = { termFocus: 0, groups: [], central: [], docked: [], picked: {}, reset: 0 };
 /** What each dock last said is in it. */
 const docks: Record<DockPlace, ReadonlyArray<readonly DockTab[]>> = { center: [], panel: [] };
 const listeners = new Set<() => void>();
@@ -77,11 +79,33 @@ export function usePanelRuntime<T>(pick: (r: Runtime) => T): T {
   );
 }
 
-/** The workspace whose folder the panel shows: the one on screen, or for a chat with worktrees its working folder (primary). */
+/** The workspace whose folder the panel shows: the one on screen, or for a chat with worktrees the one picked (its working folder until you pick). */
 const workspaceOf = (state: PanelState): Workspace | undefined => {
   const ws = state.view.kind === 'workspace' ? findWorkspace(state.projects, state.view.id) : undefined;
-  return (ws?.kind === 'chat' ? chatWorktreesOf(state.projects, ws)[0] : undefined) ?? ws;
+  return (ws?.kind === 'chat' ? shownWorktreeOf(state.projects, ws, runtime.picked[ws.id]) : undefined) ?? ws;
 };
+
+/** Where the agent on screen runs, whichever worktree is picked: a chat's working folder (its Scratch and what runs in the background are there). */
+export function workingWsOf(state: PanelState): string | undefined {
+  const ws = state.view.kind === 'workspace' ? findWorkspace(state.projects, state.view.id) : undefined;
+  return (ws?.kind === 'chat' ? chatWorktreesOf(state.projects, ws)[0] : undefined)?.id ?? ws?.id;
+}
+
+/** A chat's Changes and Files show this worktree of it from now on. Nothing for a worktree no chat works in. */
+export function pickWorktree(projects: PanelState['projects'], id: string): void {
+  const ws = findWorkspace(projects, id);
+  const chat = ws && ownerChatOf(projects, ws);
+  if (!chat || runtime.picked[chat.id] === id) return;
+  // A diff across the center is the picked worktree's: it goes along.
+  const focus = runtime.focus?.kind === 'diff' && chatWorktreesOf(projects, chat).some((w) => w.id === runtime.focus?.wsId) ? { focus: { kind: 'diff' as const, wsId: id } } : {};
+  patch({ picked: { ...runtime.picked, [chat.id]: id }, ...focus });
+}
+
+/** Pick a chat's worktree and show it in the panel, on this tab. */
+export function showWorktree(state: PanelState, id: string, tab: 'changes' | 'files'): void {
+  pickWorktree(state.projects, id);
+  showPanelTab(state, tab);
+}
 
 /** The folder the Files tab (and a file opened in full) is about: the workspace on screen, or on a project's page its main folder. */
 export function filesWsOf(state: PanelState): string | undefined {
@@ -92,7 +116,14 @@ export function filesWsOf(state: PanelState): string | undefined {
 }
 
 /** The worktree a file or diff in full belongs to where you are: yours, a project's main folder, or a friend's shared with you (BLG-1064). */
-export const focusWsOf = (state: PanelState): string | undefined => filesWsOf(state) ?? (state.view.kind === 'shared' ? state.view.id : undefined);
+const focusWsOf = (state: PanelState): string | undefined => filesWsOf(state) ?? (state.view.kind === 'shared' ? state.view.id : undefined);
+
+/** A file, diff or pull request in full belongs to what's on screen: the workspace itself, or any worktree of the chat. */
+export function focusBelongs(state: PanelState, wsId: string): boolean {
+  if (focusWsOf(state) === wsId) return true;
+  if (state.view.kind !== 'workspace') return false;
+  return state.view.id === wsId || findWorkspace(state.projects, wsId)?.chat === state.view.id;
+}
 
 export const tabsOf = (state: PanelState): PanelTab[] => panelTabsFor(state.view, workspaceOf(state)?.kind, runtime.phone, state.view.kind === 'workspace' && runtime.planChat === state.view.id, isAskChat(state), Boolean(runtime.desktop)).filter((t) => t !== 'scratch' || getPrefs().scratchTab);
 
@@ -249,7 +280,7 @@ const ASK_MS = 2000;
 /** Show a file's changes: the Changes tab, with that file's diff open. */
 export function showChange(state: PanelState, path: string): boolean {
   if (state.view.kind !== 'workspace') return false;
-  changeAsk = { wsId: state.view.id, path, at: Date.now() };
+  changeAsk = { wsId: filesWsOf(state) ?? state.view.id, path, at: Date.now() };
   if (showPanelTab(state, 'changes')) return true;
   changeAsk = undefined;
   return false;
@@ -442,7 +473,7 @@ export function useWorkspaceTabBridge(client: SocketClient): void {
   useEffect(
     () =>
       client.store.subscribe(() => {
-        if (runtime.focus && focusWsOf(client.store.getState()) !== runtime.focus.wsId) closeFocus();
+        if (runtime.focus && !focusBelongs(client.store.getState(), runtime.focus.wsId)) closeFocus();
       }),
     [client],
   );

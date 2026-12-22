@@ -36,8 +36,26 @@ async function twoRepos() {
   store.saveConfig({ roots: [path.join(base, 'code')], projects: [], hidden: [] });
   const manager = new WorkspaceManager(store);
   await manager.refresh();
-  return { dirs, manager };
+  return { dirs, manager, store };
 }
+
+describe('a worktree made just before Beluga stopped', () => {
+  it('gets the record it missed instead of a second one; one with work in it, or with a record, is left alone', async () => {
+    const { dirs, manager, store } = await twoRepos();
+    const project = manager.list.find((p) => p.name === 'bob-web')!.id;
+    const [whole, worked, kept] = [await manager.createWorktree(project, 'join'), await manager.createWorktree(project, 'worked'), await manager.createWorktree(project, 'kept')];
+    writeFileSync(path.join(worked.path, 'mine.txt'), 'mine\n');
+    // Stopped before the first two were recorded.
+    store.saveRecords(store.loadRecords().filter((r) => r.id === kept.id));
+    const next = new WorkspaceManager(store);
+    await next.refresh();
+    expect(await next.takeHalfMade(project, 'worked', 'wt-b')).toBeUndefined();
+    expect(await next.takeHalfMade(project, 'kept', 'wt-c')).toBeUndefined();
+    expect(await next.takeHalfMade(project, 'join', 'wt-a')).toMatchObject({ id: 'wt-a', path: whole.path, branch: whole.branch, external: false });
+    expect(await next.takeHalfMade(project, 'join', 'wt-d')).toBeUndefined();
+    expect(sh(dirs['bob-web'], 'worktree', 'list').trim().split('\n')).toHaveLength(4);
+  });
+});
 
 describe('a plan across two repositories', () => {
   it('has its branch in both, merges a milestone’s work into each, and a conflict with main in one is fixed there before it all lands', async () => {

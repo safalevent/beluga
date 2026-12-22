@@ -44,6 +44,13 @@ export async function sendBranches(root: string, branches: readonly string[], cm
   try {
     const file = path.join(dir, 'plan.bundle');
     await git(root, ['bundle', 'create', file, ...here], PUSH_MS);
+    if (statSync(file).size > MAX_BUNDLE) {
+      // A project a member's computer sent (machines/bring-land.ts): that computer has those commits, so only what's new goes.
+      const theirs = (await git(root, ['for-each-ref', '--format=^%(refname)', 'refs/beluga/sent'])).split('\n').filter(Boolean);
+      // A bundle can't be empty: with nothing new, the last commit goes alone.
+      const fresh = theirs.length ? Number((await git(root, ['rev-list', '--count', ...here, ...theirs])).trim()) : 0;
+      if (theirs.length) await git(root, ['bundle', 'create', file, ...(fresh ? [...here, ...theirs] : ['-1', ...here])], PUSH_MS);
+    }
     if (statSync(file).size > MAX_BUNDLE) throw new Error('Its branches are too big to send over the link: give the project an origin (a GitHub repo) and move it again');
     return { branches: here, via: 'bundle', bundle: readFileSync(file).toString('base64') };
   } finally {
@@ -54,9 +61,10 @@ export async function sendBranches(root: string, branches: readonly string[], cm
 /**
  * Take them in here → the branches that weren't here before (taken out again if the move doesn't
  * finish). Each branch on its own: one here that went another way (or is checked out) stays as it
- * is, and the rest still come.
+ * is, and the rest still come. `kept`: hears where work of a branch here that a bundle would replace
+ * was kept (no origin has it, so nothing else would).
  */
-export async function takeBranches(root: string, sent: PlanBranches, { force = false, cm }: { force?: boolean; cm?: CmRunner } = {}): Promise<string[]> {
+export async function takeBranches(root: string, sent: PlanBranches, { force = false, cm, kept }: { force?: boolean; cm?: CmRunner; kept?: string[] } = {}): Promise<string[]> {
   if (cm) {
     // A Plastic project's: nothing to fetch, the server has them (or the move stops here).
     if (sent.via !== 'origin') throw new Error('A Plastic project’s branches come from its server, not a bundle (update Beluga on both computers)');
@@ -69,6 +77,7 @@ export async function takeBranches(root: string, sent: PlanBranches, { force = f
     const from = dir ? path.join(dir, 'plan.bundle') : 'origin';
     if (dir && sent.via === 'bundle') writeFileSync(from, Buffer.from(sent.bundle, 'base64'), { mode: 0o600 });
     for (const b of sent.branches) {
+      const was = dir && force && kept && before.has(b) ? await tryGit(root, ['rev-parse', `refs/heads/${b}`]) : undefined;
       // `force`: what's sent is the one true copy (a worktree moving back, BLG-1426): a branch left here by its
       // earlier move is brought up to it even after a rebase there, and one that can't be is said, never kept quietly.
       await git(root, ['fetch', from, `${force ? '+' : ''}refs/heads/${b}:refs/heads/${b}`], PUSH_MS).catch((err: unknown) => {
@@ -76,6 +85,12 @@ export async function takeBranches(root: string, sent: PlanBranches, { force = f
         if (before.has(b)) throw new Error(`Its branch ${b} is here already and couldn’t be brought up to date (is it checked out in another worktree here?): ${said(err)}`);
         throw new Error(dir ? `Couldn’t take in its branch ${b}: ${said(err)}` : `Couldn’t fetch its branch ${b} from origin: ${said(err)}`);
       });
+      const old = was?.trim();
+      if (old && (await tryGit(root, ['merge-base', '--is-ancestor', old, `refs/heads/${b}`])) === undefined) {
+        const name = `${b}-before-${old.slice(0, 8)}`;
+        await git(root, ['branch', '--no-track', '--force', '--', name, old]);
+        kept!.push(name);
+      }
     }
   } finally {
     if (dir) rmSync(dir, { recursive: true, force: true });

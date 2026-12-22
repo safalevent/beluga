@@ -50,11 +50,11 @@ describe('cleanup', () => {
       ['unknown', 'Beluga couldn’t read its git state'],
     ]);
     const archived: string[] = [];
-    const told: Array<[string, readonly string[]]> = [];
-    const done = await runCleanup({ items: async () => items, archive: async (id) => (archived.push(id), true), removeScratch: async () => undefined, tellOwner: (o, l) => void told.push([o, l]), now: () => NOW });
+    const told: string[] = [];
+    const done = await runCleanup({ items: async () => items, archive: async (id) => (archived.push(id), true), removeScratch: async () => undefined, tellKept: (kept) => void told.push(...kept.map((k) => `${k.name}: ${k.why}`)), now: () => NOW });
     expect(archived).toEqual(['clean']);
     expect(done.archived).toEqual(['clean']);
-    expect(told).toEqual([[BO, ['dirty: it has changes not committed', 'ahead: it has commits not pushed', 'unknown: Beluga couldn’t read its git state']]]);
+    expect(told).toEqual(['dirty: it has changes not committed', 'ahead: it has commits not pushed', 'unknown: Beluga couldn’t read its git state']);
     // An admin's shorter time: the recent one is old enough now.
     expect(planCleanup(items, NOW, { afterDays: 1, scratchDays: 7 }).archive).toEqual(['clean', 'recent']);
   });

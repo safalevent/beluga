@@ -14,13 +14,15 @@ import { runtimeIn } from '../chat/my-agent.js';
 import { carryImages } from './carry-images.js';
 import { ensureMachine, machineClientOf } from './pane-clients.js';
 import { onMachine, paneOf, sameView } from './pane-model.js';
-import { currentMachines, refreshMachines } from './use-machines.js';
-import { type ChatStart, chatStartArgs, holdReason, reachFirst, whyNot, withFactories } from './runs-on-model.js';
+import { refreshMachines } from './use-machines.js';
+import { type ChatStart, chatStartArgs, holdReason, reachFirst, whyNot } from './runs-on-model.js';
 import { noteStarted } from './started.js';
+import { currentPlaceMachines } from './places.js';
 import { type Starting, failStart, hideStart, newStartId, patchStart, putStart, removeStart, startOf, startsNow, subscribeStarts } from './starts.js';
 import type { FactoryView, RunsWith } from '@beluga/shared/factory.js';
 import { currentFactories } from '../factory/join/factories.js';
 import { runsWithFor } from '../factory/item/runs-with-pick.js';
+import { type NewWorkPick, pickThere } from '../factory/item/runs-with-model.js';
 
 /**
  * Start the work on that computer (BLG-788): Runs on picked one of your computers, so the new
@@ -71,7 +73,7 @@ export interface StartDeps {
  * On. On a computer's own page (`inMachine`) the work is that computer's already: here.
  */
 /** Your computers and the factories you're in, as Runs on lists them (a member's factory isn't one of their computers). */
-const runsOnMachines = (): readonly MachineView[] => withFactories(currentMachines(), currentFactories());
+const runsOnMachines = (): readonly MachineView[] => currentPlaceMachines();
 
 export function routeFor(home: SocketClient, project: { readonly id?: string; readonly name: string; readonly origin?: string } | undefined, runtime: string): Route {
   const machines = runsOnMachines();
@@ -188,13 +190,18 @@ const factoryOf = (machine: string): FactoryView | undefined => currentFactories
 
 /** On a factory (BLG-1572): the work goes with your Runs With pick there, kept on the factory. */
 export function withRunsWith(what: WorkToStart, factory: Parameters<typeof runsWithFor>[0] | undefined): WorkToStart {
-  const runsWith = factory ? runsWithFor(factory) : undefined;
+  if (!factory) return what;
+  const runsWith = runsWithFor(factory);
+  if (what.kind === 'worktree') {
+    const there = pickThere(factory, what.opts as NewWorkPick & Record<string, unknown>, runsWith);
+    return { ...what, opts: { ...there.pick, ...(there.runsWith ? { runsWith: there.runsWith } : {}) } };
+  }
+  if (what.kind === 'chat') {
+    const there = pickThere(factory, what.pick ?? {}, runsWith);
+    return { ...what, pick: { ...there.pick, ...(there.runsWith ? { runsWith: there.runsWith } : {}) } };
+  }
   if (!runsWith) return what;
   switch (what.kind) {
-    case 'worktree':
-      return { ...what, opts: { ...what.opts, runsWith } };
-    case 'chat':
-      return { ...what, pick: { ...what.pick, runsWith } };
     case 'plan':
       return { ...what, input: { ...what.input, runsWith } };
     case 'sentinel':

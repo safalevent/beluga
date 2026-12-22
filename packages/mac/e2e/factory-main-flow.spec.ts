@@ -68,7 +68,7 @@ test('join from the invite, run a chat there on its local model, see it queued, 
   await sidebar(page).getByRole('button', { name: /^Chats(,|$)/ }).last().click();
   // Others' under the factory's group in Factories (BLG-1629): every factory row in sight.
   await sidebar(page).locator('[data-factory-others]').first().click();
-  await sidebar(page).getByRole('button', { name: 'add-auth, Theo’s, on build-box' }).click();
+  await sidebar(page).getByRole('button', { name: 'add-auth, Theo’s, on build-box', exact: true }).click();
   const strip = page.getByRole('status', { name: 'Theo is working on this' });
   await expect(strip).toBeVisible({ timeout: 20_000 });
   await expect(page.locator('main textarea:not(.xterm-helper-textarea)')).toHaveCount(0);

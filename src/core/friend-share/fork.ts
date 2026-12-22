@@ -6,12 +6,12 @@ import { z } from 'zod';
 import { claudeConfigDir, encodeProjectDir, pathVariants } from '../../agent/runtime/claude/claude-sessions.js';
 import { MAX_DOWNLOAD_BYTES } from '../../protocol.js';
 import { SCRATCH_DIR } from '../../shared/scratch-dir.js';
-import { parseDotenv, scanEnvFiles } from '../../workspaces/env.js';
 import { git } from '../../workspaces/git.js';
 import type { CmRunner } from '../../workspaces/plastic.js';
 import { GUID, applyShelve } from '../../workspaces/plastic-shelve.js';
 import { shareableBranch } from '../../workspaces/plastic-tasks.js';
-import { isDenied } from '../shares.js';
+import { withoutEnvValues } from '../move-cargo.js';
+import { isDenied, isSecretPath } from '../shares.js';
 import { CarryNote, type CarryPicks, FORK_NOTE, type ForkNote, NO_PICKS, plainLine } from '../../shared/fork-carry.js';
 import { packCarry, placeCarry } from './carry.js';
 import { tarCommand } from '../../shared/tar.js';
@@ -131,23 +131,32 @@ async function copyTree(from: string, to: string, budget = { bytes: SCRATCH_MAX,
   return copied;
 }
 
+/** Files of variables under other names than .env (which isDenied knows): they stay behind too. */
+const OTHER_ENV = /(?:^|\/)(?:\.envrc|\.dev\.vars|[^/]+\.env)$/i;
+
+/** A file that holds secrets, by its path. */
+export const holdsSecrets = (rel: string): boolean => isSecretPath(rel) || OTHER_ENV.test(rel);
+
 /**
  * A commit of the worktree's uncommitted work (changed, deleted and new files git doesn't ignore,
- * never a secret nor Beluga's own folder) on top of `tip`, made with an index of its own.
+ * never a secret nor Beluga's own folder) on top of `tip`, made with an index of its own. `more`:
+ * more of git's environment (another place for its objects). `secrets`: the files left out as secrets.
  */
-async function snapshotWork(dir: string, tip: string): Promise<{ sha?: string; changed: number }> {
+export async function snapshotWork(dir: string, tip: string, more: Readonly<Record<string, string>> = {}): Promise<{ sha?: string; changed: number; secrets: number }> {
   const list = async (args: string[]): Promise<string[]> => (await git(dir, args).catch(() => '')).split('\0').filter(Boolean);
   const listed = [...(await list(['--no-optional-locks', 'diff', '--name-only', '-z', 'HEAD'])), ...(await list(['ls-files', '--others', '--exclude-standard', '-z']))];
-  const files = [...new Set(listed)].filter((rel) => !isDenied(rel) && !/^\.(beluga|klaud)\//.test(rel));
-  if (!files.length) return { changed: 0 };
+  const all = [...new Set(listed)];
+  const files = all.filter((rel) => !isDenied(rel) && !OTHER_ENV.test(rel) && !/^\.(beluga|klaud)\//.test(rel));
+  const secrets = all.filter(holdsSecrets).length;
+  if (!files.length) return { changed: 0, secrets };
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'beluga-fork-index-'));
-  const env = { ...WORK_ENV, GIT_INDEX_FILE: path.join(tmp, 'index') };
+  const env = { ...WORK_ENV, ...more, GIT_INDEX_FILE: path.join(tmp, 'index') };
   try {
     await git(dir, ['read-tree', tip], 60_000, env);
     for (let i = 0; i < files.length; i += 200) await git(dir, ['--literal-pathspecs', 'add', '-A', '--', ...files.slice(i, i + 200)], PACK_MS, env);
     const tree = (await git(dir, ['write-tree'], 60_000, env)).trim();
     const commit = (await git(dir, ['commit-tree', '--no-gpg-sign', tree, '-p', tip, '-m', 'Uncommitted work, forked with Beluga'], 60_000, env)).trim();
-    return { sha: commit, changed: files.length };
+    return { sha: commit, changed: files.length, secrets };
   } finally {
     await fs.rm(tmp, { recursive: true, force: true });
   }
@@ -161,23 +170,7 @@ async function sessionText(dir: string, sessionId: string): Promise<string | und
     .map((d) => path.join(projects, encodeProjectDir(d), `${sessionId}.jsonl`))
     .find((f) => existsSync(f));
   if (!file) return undefined;
-  let text = await fs.readFile(file, 'utf8');
-  const values = new Set<string>();
-  for (const rel of await scanEnvFiles(dir)) {
-    try {
-      for (const v of parseDotenv(await fs.readFile(path.join(dir, rel), 'utf8')).values()) {
-        const bare = v.trim().replace(/^(['"])(.*)\1$/, '$2');
-        if (bare.length >= 6) values.add(bare);
-      }
-    } catch {
-      // Not readable: nothing of it to take out.
-    }
-  }
-  // Longest first, so a value inside another goes with it; as written and as JSON writes it.
-  for (const v of [...values].sort((a, b) => b.length - a.length)) {
-    for (const form of new Set([v, JSON.stringify(v).slice(1, -1)])) text = text.split(form).join('[secret]');
-  }
-  return text;
+  return (await withoutEnvValues([dir]))(await fs.readFile(file, 'utf8'));
 }
 
 export interface PackInput {

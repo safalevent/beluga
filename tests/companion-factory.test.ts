@@ -41,13 +41,28 @@ describe('the factory on the phone (BLG-1543)', () => {
     expect(f!.items.some((i) => i.title === 'pricing-experiment')).toBe(false);
   });
 
-  it('sends a member no health line, and a Beluga in no factory nothing at all', () => {
+  it('sends every member its health line (BLG-1639), and a Beluga in no factory nothing at all', () => {
     const base = demoFactory(NOW);
     const sick: FactoryView = { ...base, health: { level: 'warn', line: 'Disk 92% full', at: NOW } };
     expect(phoneFactories([sick])[0]!.health).toEqual({ level: 'warn', line: 'Disk 92% full' });
-    expect(phoneFactories([{ ...sick, you: { ...sick.you, role: 'member' } }])[0]!.health).toBeUndefined();
+    expect(phoneFactories([{ ...sick, you: { ...sick.you, role: 'member' } }])[0]!.health).toEqual({ level: 'warn', line: 'Disk 92% full' });
     expect(phoneFactories(undefined)).toEqual([]);
     expect(WorkView.parse({ projects: [] }).factories).toBeUndefined();
+  });
+
+  it('names the account each queued run uses: yours by name, another member’s only as theirs (BLG-1647)', () => {
+    const base = demoFactory(NOW);
+    const f: FactoryView = {
+      ...base,
+      you: { ...base.you, accounts: [{ agent: 'claude', mine: { label: 'Your Claude', signedIn: true, account: 'a•••@example.com' }, factory: { label: 'The factory’s Claude', signedIn: true, account: 'k•••@example.com' } }] },
+      queue: [
+        { id: 'q-a', what: 'Mine', owner: DEMO_FACTORY_PEOPLE.you, runsWith: { kind: 'mine', agent: 'claude' }, state: 'queued', position: 1, at: NOW },
+        { id: 'q-b', what: 'Theirs', owner: 'someone-else-peer-0000', runsWith: { kind: 'mine', agent: 'claude' }, state: 'queued', position: 2, at: NOW },
+        { id: 'q-c', what: 'Factory', owner: DEMO_FACTORY_PEOPLE.you, runsWith: { kind: 'factory', id: 'claude:main' }, state: 'queued', position: 3, at: NOW },
+      ],
+    };
+    const [phone] = phoneFactories([f]);
+    expect(phone!.queue.map((q) => q.runsWith)).toEqual(['Your Claude · a•••@example.com', 'Its owner’s Claude', 'The factory’s Claude · k•••@example.com']);
   });
 
   it('puts knocks, join requests, parked questions, news and health in Needs You with their buttons', () => {

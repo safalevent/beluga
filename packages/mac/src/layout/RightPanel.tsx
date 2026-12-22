@@ -10,7 +10,7 @@ import { ActionsContext, type ActionItem } from '../components/SpecMenu.js';
 import { IconButton, Segmented, cx } from '../components/ui.js';
 import { useApp, useBeluga } from '../lib/beluga.js';
 import { ViewBoundary, lazyView } from '../lib/lazy-view.js';
-import { type DockPlace, dockOpen, filesWsOf, focusFor, groupTab, planInPanel, recentTabs, resetPanelLayout, setDock, setDockOpen, setPanelTab, setPhoneTab, setPlanTab, setStarted, showPanelTab, tabPicked, tabShowing, tabsOf, usePanelRuntime, useWorkspaceTabBridge } from '../lib/panel.js';
+import { type DockPlace, dockOpen, filesWsOf, focusFor, groupTab, planInPanel, recentTabs, resetPanelLayout, setDock, setDockOpen, setPanelTab, setPhoneTab, setPlanTab, setStarted, showPanelTab, tabPicked, tabShowing, tabsOf, usePanelRuntime, useWorkspaceTabBridge, workingWsOf } from '../lib/panel.js';
 import { DEFAULT_LAYOUT, DOCK_HEAD, DRAWER_MAX, DRAWER_MIN, type DockTab, MAIN, PANEL_LABELS, PANES_DEFAULT, PLAN_CENTER_MIN, type PanelTab, SPLIT_MAX, SPLIT_MIN, centerKey, centerSlots, clampShare, homeGroup, layoutKey, panelFits, placeInCenter, rememberLayout, slotOf, slotsFor, startGroups, terminalUnderChat, usableLayout, viewsOf } from '../lib/panel-model.js';
 import { getPrefs, setPrefs, usePrefs } from '../lib/prefs.js';
 import { useMaking } from '../lib/making.js';
@@ -18,6 +18,7 @@ import { startedIn, useShellOwners } from '../lib/ws-shells.js';
 import { Inspector } from './Inspector.js';
 import { ChangesTab } from './panel/ChangesTab.js';
 import { FilesTab } from './panel/FilesTab.js';
+import { PICKED_TABS, WorktreePicker } from './panel/WorktreePicker.js';
 import { TerminalPane } from './panel/TerminalPane.js';
 import { HistoryTab } from './panel/HistoryTab.js';
 import { type ScratchOf, ScratchTab, useScratchNewest } from './panel/ScratchTab.js';
@@ -341,8 +342,10 @@ function TabBody({ api }: IDockviewPanelProps) {
   const tab = useTabOf(slot);
   const visible = useTabVisible(api);
   const onScreen = view.kind === 'workspace' ? view.id : undefined;
-  // A chat with worktrees: its tabs show its working folder (primary worktree); its Plan tab stays the chat's.
-  const folder = useApp((st) => (view.kind === 'workspace' ? filesWsOf(st) : undefined));
+  // A chat with worktrees: Changes and Files show the one picked, the rest its working folder; its Plan tab stays the chat's.
+  usePanelRuntime((r) => r.picked);
+  const picks = tab !== undefined && PICKED_TABS.has(tab);
+  const folder = useApp((st) => (view.kind === 'workspace' ? (picks ? filesWsOf(st) : workingWsOf(st)) : undefined));
   const wsId = slot === 'plan' ? onScreen : (folder ?? onScreen);
   // On a project's page, Files is its main folder.
   const mainId = useApp((st) => (view.kind === 'project' ? filesWsOf(st) : undefined));
@@ -361,6 +364,7 @@ function TabBody({ api }: IDockviewPanelProps) {
   const alone = slot === 'terminal' && place === 'center' && api.group.panels.length === 1;
   return (
     <div className={s.body} data-panel-body={slot} data-panel-dock={docked} data-away={away} hidden={!showing}>
+      {showing && picks && onScreen && !making ? <WorktreePicker chatId={onScreen} /> : null}
       {showing ? <ViewSwitch views={viewsOf(tab, tabsOf({ view, projects }))} tab={tab} /> : null}
       {/* A worktree being made has no folder yet: its tabs fill in once it's there. And while the
           panel slides in, the tab waits: drawing a file's preview or a long diff then stalled the slide. */}

@@ -1,3 +1,5 @@
+import { noteTyped } from '../lib/note-typed.js';
+import { joinOnPaste } from '../factory/join/join-sheet.js';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { PullRequest } from "@beluga/core/work-store.js";
 import { describePr } from "@beluga/shared/format.js";
@@ -17,11 +19,13 @@ import { ProjectIcon } from "../components/ProjectIcon.js";
 import { Select } from "../components/Select.js";
 import { Button, Dot, Empty, IconButton, Segmented, Tip, cx } from "../components/ui.js";
 import { useActions } from "../lib/actions.js";
-import { toast, useApi, useApp, useBeluga } from "../lib/beluga.js";
+import { toast, useApi, useApp, useBeluga, useMachine } from "../lib/beluga.js";
 import { useMyAgentName } from "../lib/agent-words.js";
-import { RunsOnPicker } from "../chat/RunsOn.js";
-import { type DraftPick, ModelPicker } from "../chat/ModelPicker.js";
+import { RunsOnPicker, useRunsOn } from "../chat/RunsOn.js";
+import type { DraftPick } from "../chat/ModelPicker.js";
+import { NewWorkModelPicker } from "../chat/MovingModelPicker.js";
 import { type WorkToStart, sendToComputer, useStartDeps } from "../machines/start-there.js";
+import { scopedKey } from "../machines/pane-model.js";
 import { sameDeep } from "../lib/stable.js";
 import { usePrefs } from "../lib/prefs.js";
 import { chordLabel } from "../lib/shortcuts-model.js";
@@ -42,6 +46,8 @@ import { useTaskActions } from "../tasks/use-tasks.js";
 import { useAskDevDriveOnce } from "../chat/dev-drive-ask.js";
 import { useBoxSuggestions } from "../chat/BoxSuggestions.js";
 import { useAttachments } from "../chat/use-attachments.js";
+import { useKeyPaste } from "../chat/KeyPasteCard.js";
+import { forgetHeld, heldFor } from "../chat/key-paste-model.js";
 import { MentionHighlighter } from "../chat/MentionHighlighter.js";
 import { DictationStrip, MicButton } from "../chat/Dictation.js";
 import { useDictationTarget } from "../lib/dictation.js";
@@ -224,13 +230,14 @@ function HomeComposer({ project }: { project: Project }) {
   const agent = useMyAgentName();
   const api = useApi();
   const actions = useActions();
-  const { client } = useBeluga();
+  const { client, home } = useBeluga();
   const prefs = usePrefs();
   const [mode, setMode] = useState<Mode>("ask");
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   // The agent, model and effort for this one alone (unset: Settings'), as on a new chat's page.
   const [pick, setPick] = useState<DraftPick>({});
+  const runsOn = useRunsOn(project.id);
   // How you plan (BLG-1366): a plan from here starts as your last one did, and what you pick is how the next starts.
   const planDefaults = usePlanDefaults();
   const rememberPlan = useRememberPlanDefaults();
@@ -267,6 +274,22 @@ function HomeComposer({ project }: { project: Project }) {
     el.style.height = `${Math.min(Math.max(el.scrollHeight, 60), 10 * 20 + 20)}px`;
   }, [text]);
   const plan = mode === "plan";
+  // A key pasted or picked here stays out of the words (BLG-1737): the new chat's own, or for a plan its project's (every worktree of it needs it).
+  const keyBox = scopedKey(useMachine(), `home:${project.id}`);
+  const sendRef = useRef<() => void>(() => undefined);
+  const keys = useKeyPaste({
+    target: plan ? { kind: "project", projectId: project.id, projectName: project.name } : { kind: "draft", projectId: project.id, chat: true },
+    box: keyBox,
+    agent,
+    text: () => words.current,
+    setText: (next) => {
+      words.current = next;
+      setText(next);
+    },
+    input: ref,
+    resend: () => sendRef.current(),
+    inputClass: s.input ?? "",
+  });
   const task = text.trim();
   // A plan with no goal yet opens the sheet, so the button is always ready.
   const ready = plan || Boolean(task || att.images.length || att.files.length);
@@ -278,6 +301,8 @@ function HomeComposer({ project }: { project: Project }) {
   const runsWithHere = useRunsWithHere();
 
   const send = async (): Promise<void> => {
+    // A key card is asking: Send keeps the key first, so it never goes by accident.
+    if (keys.asking) return keys.keep();
     // What the picker chose here (unset: your default).
     const agent = pick.agent;
     const own = { ...(pick.model ? { model: pick.model } : {}), ...(pick.effort ? { effort: pick.effort } : {}), ...runsWithHere() };
@@ -313,15 +338,29 @@ function HomeComposer({ project }: { project: Project }) {
         return;
       }
     }
+    noteTyped(home, typed, message);
     // Runs on one of your computers (BLG-788): the plan or chat is made there and opens at once.
+    const vars = heldFor(keyBox, message);
+    // Kept while this was a chat, sent as a plan: its worktrees get them from the project.
+    if (plan && vars.length) {
+      try {
+        await api.env.keepPasted({ projectId: project.id }, vars);
+        toast(client, `Kept ${vars.map((v) => v.key).join(", ")} with ${project.name}’s variables, for every worktree of the plan`, "info");
+      } catch (err) {
+        putBack();
+        toast(client, `Couldn’t keep the keys: ${errorText(err)}`, "error");
+        return;
+      }
+    }
     const there: WorkToStart = plan
       ? { kind: "plan", input: { goal: message, autonomy } }
-      : { kind: "chat", text: message, pick: { ...(agent ? { agent } : {}), ...own } };
+      : { kind: "chat", text: message, pick: { ...(agent ? { agent } : {}), ...own, ...(vars.length ? { vars } : {}) } };
     const sent = sendToComputer(startDeps, project.id, agent?.runtime, there);
     // Held (the computer Runs on names can't take it now): nothing starts, the words stay.
     if (sent === "held") return putBack();
     if (plan) rememberPlan({ autonomy });
     if (sent === "sent") {
+      forgetHeld(keyBox);
       setText("");
       return;
     }
@@ -332,16 +371,19 @@ function HomeComposer({ project }: { project: Project }) {
         plans.api.create({ projectId: project.id, goal: message, autonomy, ...runsWithHere() }),
       );
       setBusy(false);
-      if (made) setText("");
-      else putBack();
+      if (made) {
+        forgetHeld(keyBox);
+        setText("");
+      } else putBack();
       return;
     }
     setBusy(true);
     try {
-      const chatPick = { ...(agent ? { agent } : {}), ...own };
+      const chatPick = { ...(agent ? { agent } : {}), ...own, ...(vars.length ? { vars } : {}) };
       await (Object.keys(chatPick).length
         ? api.workspaces.startChat(project.id, message, null, chatPick)
         : api.workspaces.startChat(project.id, message));
+      forgetHeld(keyBox);
       setText("");
     } catch (err) {
       putBack();
@@ -350,10 +392,12 @@ function HomeComposer({ project }: { project: Project }) {
       setBusy(false);
     }
   };
+  sendRef.current = () => void send();
   // Speaking instead of typing (Settings › Voice), as in every chat's box.
   useDictationTarget(ref, () => void send(), `new-chat:${project.id}`);
   const onKey = (e: React.KeyboardEvent<HTMLTextAreaElement>): void => {
     if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+    if (keys.onKey(e)) return;
     if (box.onKey(e)) return;
     if (att.onRefKey(e)) return;
     if (e.key !== "Enter") return;
@@ -422,6 +466,7 @@ function HomeComposer({ project }: { project: Project }) {
           ]}
         />
       </div>
+      {keys.card}
       <div
         className={cx(s.box, busy && s.busy, att.dropping && c.dropping)}
         {...att.dropProps}
@@ -432,8 +477,11 @@ function HomeComposer({ project }: { project: Project }) {
         ) : null}
         <DictationStrip box={ref} />
         <div className={c.inputWrap}>
+          {keys.marks}
           <MentionHighlighter
             text={text}
+            keys={keys.names}
+            entering={keys.entering}
             input={ref}
             className={s.input ?? ""}
             commands={box.commands}
@@ -450,10 +498,15 @@ function HomeComposer({ project }: { project: Project }) {
             value={text}
             rows={3}
             onChange={(e) => setText(e.target.value)}
-            onPaste={att.onPaste}
+            onPaste={(e) => {
+              if (joinOnPaste(e)) return;
+              keys.onPaste(e);
+              att.onPaste(e);
+            }}
             onKeyDown={onKey}
             spellCheck
           />
+          {keys.ghost}
         </div>
         <div className={s.bar}>
           {plan ? (
@@ -465,7 +518,7 @@ function HomeComposer({ project }: { project: Project }) {
           {/* Where it runs (BLG-786): a chat or a plan alike. Only with a computer paired. */}
           <RunsOnPicker project={project.id} />
           {/* Who works it, and how hard it thinks (a plan is drafted by your default agent). */}
-          {plan ? null : <ModelPicker channel="draft" draft={pick} onDraft={setPick} agents project={project.id} scope="for this chat" compact />}
+          {plan ? null : <NewWorkModelPicker runsOn={runsOn.value} channel="draft" draft={pick} onDraft={setPick} agents project={project.id} scope="for this chat" compact />}
           <span className={s.flex} />
           {/* The actions keep together, on the right, when the bar takes two rows (#527). */}
           <div className={s.actions}>
@@ -486,6 +539,7 @@ function HomeComposer({ project }: { project: Project }) {
                 />
               </label>
             ) : null}
+            {keys.button}
             <MicButton box={ref} />
             {createButton}
           </div>

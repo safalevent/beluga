@@ -4,6 +4,10 @@
   max-height: 46vh;
   overflow: auto;
 }
+/* The chip in the card's place (chat/AskGate.tsx). */
+.chip {
+  margin: 0 10px 8px;
+}
 
 .question {
   font-size: 13px;

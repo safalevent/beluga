@@ -20,6 +20,8 @@ export interface KeyCardProps {
   readonly offer: Offer;
   readonly agent: string;
   readonly saving: boolean;
+  /** Why keeping them didn't work, when it didn't. */
+  readonly failed: string | undefined;
   readonly onRename: (i: number, name: string) => void;
   readonly onKeep: () => void;
   readonly onClose: () => void;
@@ -101,7 +103,7 @@ function Ended({ offer, agent, onFold, onUndo, onSeeKeys }: KeyCardProps) {
 }
 
 /** The question: each key, sealed, with the name it'll go by. */
-function Asking({ offer, agent, saving, onRename, onKeep, onClose, onNotKey }: KeyCardProps) {
+function Asking({ offer, agent, saving, failed, onRename, onKeep, onClose, onNotKey }: KeyCardProps) {
   const problems = nameProblems(offer.keys);
   const n = offer.keys.length;
   const maybe = offer.keys.every((k) => k.why === 'maybe');
@@ -136,6 +138,14 @@ function Asking({ offer, agent, saving, onRename, onKeep, onClose, onNotKey }: K
           <Row key={k.value} k={k} i={i} problem={problems.get(i)} leaving={leaving.includes(i)} focus={picked && i === 0} onRename={onRename} onKeep={onKeep} onClose={onClose} onNotKey={!maybe && k.why === 'maybe' ? () => notKey([i]) : undefined} />
         ))}
       </ul>
+      {failed ? (
+        <p className={s.failed} role="alert" data-key-failed>
+          <Icon name="alert" size={12} />
+          <span>
+            Couldn’t keep {n === 1 ? 'the key' : 'the keys'}: {failed}
+          </span>
+        </p>
+      ) : null}
       <footer className={s.foot}>
         {offer.keys.every((k) => k.why === 'yours') ? (
           <span className={s.scope}>

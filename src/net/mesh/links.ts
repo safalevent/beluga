@@ -1,5 +1,6 @@
 import type DHT from 'hyperdht';
 import type { KeyPair, NoiseSocket, Server } from 'hyperdht';
+import { carries } from '../carries.js';
 import { type MessageSocket, fromStream } from '../transport.js';
 import { CLOSE, MeshLink } from './link.js';
 import { type TunnelOptions, Tunnels } from './tunnel.js';
@@ -504,21 +505,29 @@ export class LinkManager {
     } catch {
       return Promise.resolve(false);
     }
-    const socket = fromStream(stream, { maxBytes: this.opts.maxBytes });
     return new Promise((resolve) => {
-      const timer = setTimeout(() => socket.terminate(), this.opts.timing.dialTimeoutMs);
-      timer.unref();
-      socket.once('open', () => {
+      let settled = false;
+      const done = (ok: boolean): void => {
+        if (settled) return;
+        settled = true;
         clearTimeout(timer);
-        const ok = stream.remotePublicKey?.toString('hex') === endpoint.address && this.adopt(socket, peerId, true, 'direct', endpoint);
-        if (!ok) socket.terminate();
+        if (!ok) stream.destroy();
         resolve(ok);
-      });
-      socket.once('close', () => {
+      };
+      const timer = setTimeout(() => done(false), this.opts.timing.dialTimeoutMs);
+      timer.unref();
+      stream.once('open', () => {
         clearTimeout(timer);
-        resolve(false);
+        // Open on this side only (BLG-1740): nothing sent on it arrives, and it would show them online
+        // for 13 s at a time. It never becomes a link: a tunnel or the next dial takes its place.
+        void carries(stream).then((carried) => {
+          if (settled) return;
+          if (!carried || this.closed || stream.remotePublicKey?.toString('hex') !== endpoint.address) return done(false);
+          done(this.adopt(fromStream(stream, { maxBytes: this.opts.maxBytes, open: true }), peerId, true, 'direct', endpoint));
+        });
       });
-      socket.on('error', () => undefined);
+      stream.once('close', () => done(false));
+      stream.on('error', () => undefined);
     });
   }
 

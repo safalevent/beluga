@@ -463,6 +463,12 @@ which one worked (`src/companion/dial.ts`):
   `scripts/patch-hyperdht.mjs` (run after `npm install` and before the worklet is bundled) also tries
   the LAN when the computer sent a private address in one of the phone's own /24 subnets. The try
   races the hole punch, so a wrong guess costs one ping (`tests/patch-hyperdht.test.ts`).
+- **Open, but carrying nothing.** hyperdht says a link is open before a packet crossed it. When two
+  computers share an address, its LAN try races its hole punch, and a hole punch that gave up used to
+  drop the stream the LAN try had just opened: the link died 13 s later (BLG-1724). hyperdht 6.35.1
+  fixes half of that; `scripts/patch-hyperdht.mjs` carries the other half until a release has it
+  (upstream PR #308). A computer dialing another also waits for the first packet back, and dials again
+  without one (`src/machines/carries.ts`), as the other side may run an older Beluga.
 - **Raced, not queued.** The way that worked last time on this network (kept per local subnet,
   `link-hints` in the app's storage) starts at once; the other starts 1.5 s later, or as soon as the
   first one fails. The first Noise handshake that opens with the Mac's key wins; the other is dropped.

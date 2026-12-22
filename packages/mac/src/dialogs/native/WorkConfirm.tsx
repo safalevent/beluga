@@ -1,7 +1,7 @@
 import * as Popover from '@radix-ui/react-popover';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import type { AppState } from '@beluga/core/store.js';
-import { findWorkspace } from '@beluga/ui/workspace-models.js';
+import { findWorkspace, nameAmongWorktrees } from '@beluga/ui/workspace-models.js';
 import type { Workspace } from '@beluga/workspaces/types.js';
 import type { BinarySides, KeepSides } from '@beluga/workspaces/plastic-tasks.js';
 import { formatBytes } from '@beluga/shared/format.js';
@@ -38,6 +38,8 @@ export function wordsFor(state: AppState, ws: Workspace, action: AskedWork): Wor
   const ahead = ws.status?.ahead ?? 0;
   // A Plastic task checks in and merges on Plastic: no commit, nothing to push.
   const plastic = !!ws.plasticTask;
+  // Its chat works in several worktrees: which one a commit is for leads.
+  const among = nameAmongWorktrees(state.projects, ws);
   switch (action) {
     case 'review_claude':
       return {
@@ -53,7 +55,7 @@ export function wordsFor(state: AppState, ws: Workspace, action: AskedWork): Wor
       };
     case 'commit':
       return {
-        title: plastic ? 'Check in all changes?' : 'Commit all changes?',
+        title: `${plastic ? 'Check in' : 'Commit'} all changes${among ? ` in ${among}` : ''}?`,
         message: plastic ? (
           <p>
             Checks in {plural(changed, 'changed file')} on <strong>{branch}</strong> with the comment “Work from Beluga”.

@@ -397,6 +397,10 @@ async fn tick(app: &AppHandle, occasion: Occasion) {
 
 /// Look for an update; download it when there's one. `manual`: you asked (errors are shown).
 pub async fn check(app: &AppHandle, manual: bool) {
+    // Beluga Pre is built on this Mac (npm run build:pre): GitHub's releases are Beluga's, not its own.
+    if crate::channel::is_pre() {
+        return;
+    }
     let busy = with(app, |i| {
         let busy = matches!(
             i.phase,

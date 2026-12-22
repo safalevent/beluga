@@ -118,6 +118,23 @@ function belugaTool(name: string, input: Readonly<Record<string, unknown>>): Hum
       const named = str(input.name) ? ` ${clip(str(input.name), 60)}` : '';
       return both(`Made the worktree${named}`, `Making the worktree${named}`);
     }
+    // Beluga's too: a project you @mentioned, brought here first (machines/bring-here.ts).
+    case 'get_project': {
+      const named = clip(str(input.name), 60) || 'the project';
+      return both(`Got ${named} ready here`, `Getting ${named} ready here`);
+    }
+    // On a factory: the computer of the member it works for (agent/user-computer-tool.ts).
+    case 'user_computer':
+      if (str(input.tool)) {
+        const named = clip(str(input.tool).split('__').slice(2).join('__') || str(input.tool), 60);
+        return both(`Used ${named} on the user’s computer`, `Asking to use ${named} on the user’s computer`);
+      }
+      if (str(input.find)) return both(`Looked for ${clip(str(input.find), 60)} in the user’s tools`, `Looking for ${clip(str(input.find), 60)} in the user’s tools`);
+      return str(input.command)
+        ? both(`Ran ${clip(str(input.command), 60)} on the user’s computer`, `Asking to run ${clip(str(input.command), 60)} on the user’s computer`)
+        : str(input.path)
+          ? both(`Read ${clip(str(input.path), 60)} on the user’s computer`, `Reading ${clip(str(input.path), 60)} on the user’s computer`)
+          : both('Looked at the projects on the user’s computer', 'Looking at the projects on the user’s computer');
     case 'screenshot':
       return both(str(input.app) ? `Looked at ${str(input.app)}` : 'Took a screenshot', 'Taking a screenshot');
     case 'device_info':
@@ -132,6 +149,12 @@ function belugaTool(name: string, input: Readonly<Record<string, unknown>>): Hum
       return str(input.ref) ? both(`Sent a message to chat:${refWord(str(input.ref))}`, `Sending a message to chat:${refWord(str(input.ref))}`) : both('Sent a message to another chat', 'Sending a message to another chat');
     case 'wait_for_chat':
       return both('Waited for another chat', 'Waiting for another chat');
+    case 'archive_chat':
+      return both('Archived a chat', 'Archiving a chat');
+    case 'restore_chat':
+      return both('Restored a chat', 'Restoring a chat');
+    case 'delete_chat':
+      return both('Deleted a chat', 'Deleting a chat');
     case 'settle_chat':
       return same('Asked to settle this chat when the turn ends');
     default:
@@ -246,6 +269,7 @@ const LINE_ARG: Readonly<Record<string, string>> = {
   check: 'task',
   cancel: 'task',
   make_worktree: 'name',
+  get_project: 'name',
   write_report: 'title',
 };
 
@@ -253,7 +277,7 @@ const LINE_ARG: Readonly<Record<string, string>> = {
 const KNOWN = new Set([
   ...Object.keys(LINE_ARG),
   'BashOutput', 'KillShell', 'KillBash', 'Task', 'Agent', 'SendMessage', 'TodoWrite', 'ToolSearch', 'Skill', 'AskUserQuestion', 'ExitPlanMode',
-  'who_can', 'answer_question', 'list_peers', 'list_peer_files', 'send_chat', 'continue_in_worktree', 'work_in_project', 'screenshot', 'device_info',
+  'who_can', 'answer_question', 'list_peers', 'list_peer_files', 'send_chat', 'continue_in_worktree', 'work_in_project', 'user_computer', 'screenshot', 'device_info',
 ]);
 
 /** A one-line step ("Bash npm test", "ask_person bob", "wait_for t_123") in words. */

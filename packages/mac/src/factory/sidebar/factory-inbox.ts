@@ -1,0 +1,46 @@
+// Relative, not @beluga: the root's tests and typecheck read this file too.
+import type { ChatCategory } from '../../../../../src/core/triage/model.js';
+import type { CategoryPlace, Signal } from '../../layout/attention-model.js';
+import { type RemoteNode, rowKey, signalWith } from '../../machines/remote-nesting.js';
+import type { FactoryGroup } from './factory-groups.js';
+
+/**
+ * Your chats and worktrees on the factories you're in, for the sidebar's categories (Inbox, Working,
+ * Later, Settled), as plain data. Only yours: other members' stay under Factories. No DOM
+ * (tests/factory-sidebar-model.test.ts).
+ */
+
+export interface FactoryInboxRow extends CategoryPlace {
+  readonly key: string;
+  readonly node: RemoteNode;
+  readonly signal: Signal;
+}
+
+/**
+ * Its category: what the factory says, with what the row shows now. A worktree under it at work is its
+ * work, and one that works no more (or is offline) isn't Working. None said (its screen isn't open yet): by its signal alone.
+ */
+export function factoryCategory(place: CategoryPlace | undefined, signal: Signal): ChatCategory {
+  if (place && (place.category === 'snoozed' || place.category === 'settled')) return place.category;
+  if (place?.handRaised || signal.level === 'needs') return 'active';
+  return signal.working ? 'working' : 'active';
+}
+
+export function factoryInboxRows(groups: readonly FactoryGroup[], signalOf: (row: RemoteNode['row']) => Signal): FactoryInboxRow[] {
+  return groups.flatMap((g) =>
+    g.mine.map((node) => {
+      const { place } = node.row.item;
+      const signal = signalWith(node, true, signalOf);
+      return { key: rowKey(node.row), node, signal, category: factoryCategory(place, signal), handRaised: place?.handRaised ?? signal.level === 'needs', sortAt: place?.sortAt ?? 0 };
+    }),
+  );
+}
+
+/** `rows` with `more` put among them by `order`. `rows` keep the order they came in: one held in place while you're in it doesn't move. */
+export function withFactoryRows<T>(rows: readonly T[], more: readonly T[], order: (a: T, b: T) => number): readonly T[] {
+  if (!more.length) return rows;
+  return [...more].sort(order).reduceRight<readonly T[]>((out, row) => {
+    const at = out.findIndex((r) => order(row, r) < 0);
+    return at < 0 ? [...out, row] : [...out.slice(0, at), row, ...out.slice(at)];
+  }, rows);
+}

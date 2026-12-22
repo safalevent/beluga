@@ -4,10 +4,10 @@ import type { EnvVar } from '@beluga/shared/env-vars.js';
 import { ENV_KEY } from '@beluga/shared/env-vars.js';
 import type { KeyWhy } from '@beluga/shared/key-detect.js';
 
-/** Where kept keys go: this chat (its workspace), a worktree still being made, a new chat's project, or yours. */
+/** Where kept keys go: this chat (its workspace), a worktree or chat not started yet, a new plan's project, or yours. */
 export type KeyTarget =
   | { readonly kind: 'chat'; readonly workspaceId: string; readonly worktree: boolean }
-  | { readonly kind: 'draft'; readonly projectId: string }
+  | { readonly kind: 'draft'; readonly projectId: string; /** A new chat, not a worktree. */ readonly chat?: boolean }
   | { readonly kind: 'project'; readonly projectId: string; readonly projectName: string }
   | { readonly kind: 'yours' };
 
@@ -34,11 +34,11 @@ export interface Offer {
   readonly dismissed?: { readonly prefixes: readonly string[]; readonly keys: readonly OfferedKey[] };
 }
 
-/** The place a box sends to, from its channel and view. A new chat in Chats (no folder) is one with no project. */
-export function targetOf(channel: string, view: { readonly draftProject?: string; readonly newChatProject?: { readonly id: string; readonly name: string; readonly root: string }; readonly worktree?: boolean }): KeyTarget {
+/** The place a box sends to, from its channel and view. A chat not started yet holds its keys until its first message. */
+export function targetOf(channel: string, view: { readonly draftProject?: string; readonly newChatProject?: { readonly id: string }; readonly worktree?: boolean }): KeyTarget {
   if (channel.startsWith('ws:')) return { kind: 'chat', workspaceId: channel.slice(3), worktree: view.worktree ?? true };
   if (view.draftProject) return { kind: 'draft', projectId: view.draftProject };
-  if (view.newChatProject?.root) return { kind: 'project', projectId: view.newChatProject.id, projectName: view.newChatProject.name };
+  if (view.newChatProject) return { kind: 'draft', projectId: view.newChatProject.id, chat: true };
   return { kind: 'yours' };
 }
 
@@ -104,7 +104,7 @@ export function scopeShort(t: KeyTarget): string {
     case 'chat':
       return 'Kept for this chat only';
     case 'draft':
-      return 'Kept for the new worktree only';
+      return t.chat ? 'Kept for this chat only' : 'Kept for the new worktree only';
     case 'project':
       return `Kept with ${t.projectName}’s variables`;
     case 'yours':
@@ -119,6 +119,7 @@ export function scopeLine(t: KeyTarget, agent: string, n: number): string {
     case 'chat':
       return t.worktree ? `Kept in Beluga for this chat only. ${agent} uses ${them} by name; when you merge or archive, you choose whether the project keeps ${them}.` : `Kept in Beluga for this chat only. ${agent} uses ${them} by name.`;
     case 'draft':
+      if (t.chat) return `Kept in Beluga for this chat only, from its first message. ${agent} uses ${them} by name.`;
       return `Kept in Beluga for the new worktree only. ${agent} uses ${them} by name; when you merge or archive, you choose whether the project keeps ${them}.`;
     case 'project':
       return `Kept in Beluga with ${t.projectName}’s variables. ${agent} uses ${them} by name.`;
@@ -158,8 +159,8 @@ export const tidyName = (raw: string): string => raw.toUpperCase().replace(/[\s-
 export const rowsOf = (keys: readonly OfferedKey[]): EnvVar[] => keys.filter((k) => k.why !== 'yours').map((k) => ({ key: k.name, value: k.value }));
 
 /**
- * Keys held for a worktree that isn't made yet, by its box (a new worktree's page): they go with
- * its first message (startWorktree's `vars`), so its first run has them. Never written anywhere.
+ * Keys held for a worktree or chat that isn't made yet, by its box: they go with its first
+ * message (the `vars` of startWorktree and startChat), so its first run has them. Never written anywhere.
  */
 const held = new Map<string, readonly EnvVar[]>();
 

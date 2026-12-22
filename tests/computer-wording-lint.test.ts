@@ -23,6 +23,21 @@ describe('check-computer-wording', () => {
     expect(offendingLines(['/*', " 'on this Mac'", '*/', "'on this Mac'"])).toEqual([{ line: 4, text: "'on this Mac'" }]);
   });
 
+  it('a factory or another computer is never “your computer” or “this Mac” (BLG-1654)', () => {
+    // A factory string, in factory code.
+    const inFactory = (line: string): boolean => offendingLines([line], undefined, { factory: true }).length > 0;
+    expect(inFactory("detail: 'Fix it in Beluga on your Mac, under the factory.',")).toBe(true);
+    expect(inFactory("throw new Error('Your computer can’t reach the factory');")).toBe(true);
+    expect(inFactory('detail: `Fix it on ${f.name}’s page, in the Factories section of Beluga.`,')).toBe(false);
+    // Elsewhere "your computer" is fine for the user's own; a missing name never falls back to it.
+    expect(flagged("'Sign in there from Beluga on your computer'")).toBe(false);
+    expect(flagged("const name = currentMachines().find((m) => m.id === id)?.name ?? 'Your computer';")).toBe(true);
+    expect(flagged("const name = view?.name ?? 'this Mac';")).toBe(true);
+    expect(flagged("const name = placeNameOf(id) ?? 'that computer';")).toBe(false);
+    expect(flagged("hereName: () => machines.hereName?.() ?? 'this computer',")).toBe(false);
+    expect(isChecked('src/factory/needs.ts')).toBe(true);
+  });
+
   it('reads only the added lines it is given', () => {
     const lines = ["'on this Mac'", 'ok', "'your Mac'"];
     expect(offendingLines(lines, new Set([3])).map((o) => o.line)).toEqual([3]);

@@ -2,7 +2,8 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { gateTool } from '../src/agent/tool-gate.js';
 import type { AgentBackend, AgentRunInput } from '../src/agent/types.js';
 import { Session } from '../src/core/session.js';
 import { ShareService } from '../src/core/shares.js';
@@ -64,7 +65,7 @@ function repo(): string {
   return dir;
 }
 
-async function solo(dir: string, script: (input: AgentRunInput) => Promise<string>) {
+async function solo(dir: string, script: (input: AgentRunInput) => Promise<string>, opts: { movedGraceMs?: number } = {}) {
   const store = new Store(initialState('test', 'ask'));
   const client = new PeerClient({ url: `ws://127.0.0.1:${hub.port}`, keys, profile: { name: 'kay', shares: [], agent: true }, reconnect: false });
   const wsStore = new WorkspaceStore(path.join(base, 'home'));
@@ -73,6 +74,7 @@ async function solo(dir: string, script: (input: AgentRunInput) => Promise<strin
   await workspaces.refresh();
   const runs: AgentRunInput[] = [];
   const session = new Session({
+    ...opts,
     client,
     store,
     shares: new ShareService([]),
@@ -294,6 +296,10 @@ describe('a chat with no project', () => {
     expect(kay.session.workspaces!.place(`ws:${chat.id}`)?.cwd).toBe(second!.path);
     // A request to a worktree's agent goes to its chat.
     expect(kay.session.workspaces!.conversationOf(second!.id)?.id).toBe(chat.id);
+    // Opening that worktree opens its chat, never an empty page of its own.
+    const intend = vi.spyOn(kay.session, 'intend');
+    kay.session.workspaces!.open(second!.id);
+    expect(intend).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'navigate', view: { kind: 'workspace', id: chat.id, tab: 'chat' } }));
   });
 
   it('merging one of its two worktrees leaves the other working, and says so in the chat', { timeout: 30_000 }, async () => {
@@ -325,6 +331,70 @@ describe('a chat with no project', () => {
     await kay.session.workspaces!.archive(first!.id);
     expect(kay.session.workspaces!.place(`ws:${chat.id}`)?.cwd).toBe(second!.path);
     expect(readFileSync(path.join(second!.path, 'footer.txt'), 'utf8')).toBe('footer\n');
+  });
+});
+
+/** A weaker model: it gets its worktree, and works on in the same turn. */
+describe('an agent that goes on after work_in_project', () => {
+  it.each([
+    { where: 'in the main folder', plain: false, ends: true },
+    { where: 'with no project, and never ends its turn', plain: true, ends: false },
+  ])('$where: is refused with what is true, gets one worktree, and does the work there next', { timeout: 20_000 }, async ({ plain, ends }) => {
+    const dir = repo();
+    const refused: Array<string | undefined> = [];
+    const kay = await solo(
+      dir,
+      async (input) => {
+        const cwd = input.place!.cwd;
+        if (!input.continueInWorktree || input.place?.autoEdit) {
+          writeFileSync(path.join(cwd, 'README.md'), '# app, better\n');
+          return 'Changed the README.';
+        }
+        const policy = { cwd, roots: [cwd], autoEdit: false, scope: input.scope, askOnly: Boolean(input.place?.askOnly), ...(input.place?.movesFor ? { movesFor: input.place.movesFor } : {}) };
+        const use = async (tool: string, args: Record<string, unknown>): Promise<void> => {
+          input.onEvent('tool', tool);
+          refused.push(await gateTool(tool, args, input, policy));
+        };
+        const move = (task: string) => input.continueInWorktree!(task, { project: 'app' });
+        // Two calls side by side for the same task, then a fresh one in other words.
+        await Promise.all([move('Improve the README'), move('improve the  README.')]);
+        const made = kay.workspaces.list.flatMap((p) => p.workspaces).find((w) => w.kind === 'worktree')!;
+        await use('Edit', { file_path: path.join(made.path, 'README.md') });
+        await use('Bash', { command: `echo better > ${path.join(made.path, 'README.md')}` });
+        await use('Bash', { command: 'git status' });
+        await move('Make the change to the README file in a new worktree');
+        input.onEvent('text', 'The change was not applied.');
+        if (!ends) await new Promise<void>((_, reject) => input.signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true }));
+        return 'The change was not applied. Do you want me to call work_in_project again?';
+      },
+      { movedGraceMs: 50 },
+    );
+    await kay.session.workspaces!.startChat(plain ? CHATS_PROJECT : projectOf(kay.workspaces).id, 'Improve the README of app');
+    const chat = kay.workspaces.list.flatMap((p) => p.workspaces).find((w) => w.kind === 'chat')!;
+    await waitFor(() => said(kay.state, `ws:${chat.id}`).includes('Changed the README.'), 15_000);
+    const worktrees = kay.workspaces.list.flatMap((p) => p.workspaces).filter((w) => w.kind === 'worktree');
+    expect(worktrees).toHaveLength(1);
+    expect(kay.runs).toHaveLength(2);
+    expect(kay.runs[1]!.place).toMatchObject({ cwd: worktrees[0]!.path, autoEdit: true });
+    expect(readFileSync(path.join(worktrees[0]!.path, 'README.md'), 'utf8')).toBe('# app, better\n');
+    expect(readFileSync(path.join(dir, 'README.md'), 'utf8')).toBe('# app\n');
+    // Both changes refused for the true reason; looking is still fine.
+    expect(refused).toEqual([expect.stringMatching(/worktree is ready/), expect.stringMatching(/worktree is ready/), undefined]);
+    // The chat never says that it failed.
+    expect(said(kay.state, `ws:${chat.id}`).join('\n')).not.toMatch(/not applied|Stopped/);
+    expect(said(kay.state, `ws:${chat.id}`)).toContain(`The work goes on in the worktree “${worktrees[0]!.name}”.`);
+  });
+
+  it('gets two worktrees for two changes asked for side by side', { timeout: 20_000 }, async () => {
+    const kay = await solo(repo(), async (input) => {
+      if (!input.place?.askOnly) return 'Worked.';
+      await Promise.all(['Fix the header', 'Fix the footer'].map((task) => input.continueInWorktree!(task)));
+      return '';
+    });
+    await kay.session.workspaces!.startChat(projectOf(kay.workspaces).id, 'Fix the header and the footer apart');
+    await waitFor(() => kay.runs.length === 3, 15_000);
+    expect(kay.runs.slice(1).map((r) => r.prompt.split('\n')[0]).sort()).toEqual(['Fix the footer', 'Fix the header']);
+    expect(kay.workspaces.list.flatMap((p) => p.workspaces).filter((w) => w.kind === 'worktree')).toHaveLength(2);
   });
 });
 

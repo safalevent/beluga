@@ -8,6 +8,7 @@ import type { UiState } from './keymap.js';
 import type { UiAction } from './workspace-models.js';
 import type { Effort } from '../shared/settings-schema.js';
 import type { AgentRef } from '../protocol.js';
+import type { EnvVar } from '../shared/env-vars.js';
 import type { RunsWith } from '../shared/factory.js';
 
 /**
@@ -24,6 +25,8 @@ export interface NewPick {
   readonly tasks?: boolean;
   /** On a factory: what it runs with there (BLG-1572), kept on the factory with the chat. */
   readonly runsWith?: RunsWith;
+  /** Keys kept in its box (BLG-1737): the new chat's own variables. */
+  readonly vars?: EnvVar[];
 }
 
 export interface SubmitContext {
@@ -78,7 +81,7 @@ export function submitTyped(c: SubmitContext, typed: string, urgent = false, pic
     const view = latest.view;
     const plan = latest.planMode.draft === true;
     const start = (prompt: string): void => {
-      const opts = { ...(terminal ? { terminal } : {}), ...(plan ? { plan } : {}), ...(pick.tasks ? { tasks: true } : {}), ...(pick.agent ? { agent: pick.agent } : {}), ...(pick.model ? { model: pick.model } : {}), ...(pick.effort ? { effort: pick.effort } : {}), ...(pick.starters ? { starters: pick.starters } : {}), ...(pick.runsWith ? { runsWith: pick.runsWith } : {}) };
+      const opts = { ...(terminal ? { terminal } : {}), ...(plan ? { plan } : {}), ...(pick.tasks ? { tasks: true } : {}), ...(pick.agent ? { agent: pick.agent } : {}), ...(pick.model ? { model: pick.model } : {}), ...(pick.effort ? { effort: pick.effort } : {}), ...(pick.starters ? { starters: pick.starters } : {}), ...(pick.runsWith ? { runsWith: pick.runsWith } : {}), ...(pick.vars?.length ? { vars: pick.vars } : {}) };
       void (Object.keys(opts).length ? api.workspaces.startChat(view.projectId, prompt, view.dir ?? null, opts) : api.workspaces.startChat(view.projectId, prompt, view.dir));
     };
     const command = text.startsWith('/') ? parseInput(text, latest.selfId, latest.peers) : undefined;

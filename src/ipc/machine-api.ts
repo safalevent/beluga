@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { AppUpdateReport } from '../machines/app-update.js';
+import { BringPiece, SentId } from '../shared/bring.js';
 import { MACHINE_ICONS } from '../shared/settings-schema.js';
 import { PHONE_WAITS } from '../machines/outbox-words.js';
 import { MAX_ENV_SEND_BYTES, MAX_ENV_SEND_FILES } from '../shared/env-send.js';
@@ -77,6 +78,12 @@ export const MACHINE_API = {
   'machines.ready.status': { args: z.tuple([z.string().uuid()]) },
   // You said yes: install what's missing there (a user-level way first), then go on.
   'machines.ready.install': { args: z.tuple([z.string().uuid()]) },
+  // On a factory: a member's computer asks what to do about its offer of a project their message tagged → { state: unknown | waiting | wanted | over, off?, have? }.
+  'machines.bring.next': { args: z.tuple([z.string().uuid()]) },
+  // On a factory: one piece of that project from the member's computer, or why it can't be sent → the same answer.
+  'machines.bring.put': { args: z.tuple([z.string().uuid(), BringPiece]) },
+  // The project here that was sent to a factory as this id (arg 2: its name there) → its id, or null.
+  'machines.bring.mine': { args: z.tuple([SentId, z.string().min(1).max(200)]) },
   // In the app or phone (BLG-1408): Set Up computer `id`: install what isn't there (gh, Claude Code; with { desktop }: only a desktop's packages, BLG-1534) and sign each in → the run, followed by the daemon.
   'machines.setup.start': { args: z.tuple([deviceId, z.object({ desktop: z.literal(true).optional() }).strict().optional()]) },
   // How Set Up on computer `id` is going: each step, and the link and code of a sign-in that waits on you (null: none).
@@ -89,6 +96,7 @@ export const MACHINE_API = {
   // the worktree's project and the env files its folder has → { project: { name, remote? }, files } (names only).
   'machines.env.here': { args: z.tuple([z.string().min(1).max(200)]) },
   // On the computer: env files your app sent (base64), written 0600 into those worktrees' project folders and the worktrees, never over one there → { written }.
+  // From a factory's member: only into their own worktrees there, never the project's folder.
   'machines.env.receive': {
     args: z.tuple([
       z.array(z.string().min(1).max(200)).min(1).max(16),
@@ -121,6 +129,9 @@ export const MACHINE_API = {
   'machines.download.thumb': { args: z.tuple([z.string().min(1).max(4096), z.number().int().min(64).max(2048), z.object({ total: z.number().int().min(0), mtime: z.number().int().min(0) }).strict().optional()]) },
   // On a device of yours: one command your agent on another device of yours asked for (BLG-1414, its run_on), run as you → { ok, exitCode, output, truncated, timedOut, cwd, ms, error }; never one touching secrets.
   'machines.exec': { args: z.tuple([z.string().min(1).max(8000), z.object({ cwd: z.string().max(4096).optional(), timeoutSec: z.number().int().min(1).max(600).optional() }).strict().optional()]) },
+  // On a device of yours (BLG-1668, run_on_place): a copy of a worktree your other device sent (its package's token) landed as a short-lived worktree, `command` run there,
+  // `artifacts` (paths or globs) brought back, the worktree removed unless `keep` → { ok, exitCode, output, …, artifacts, skipped, kept }; never a command touching secrets.
+  'machines.runThere': { args: z.tuple([z.object({ token: z.string().uuid(), project: z.object({ name: z.string().min(1).max(200), origin: z.string().max(400).optional(), chat: z.literal(true).optional() }).strict(), from: z.string().min(1).max(120), command: z.string().trim().min(1).max(4000), keep: z.boolean().optional(), timeoutSec: z.number().int().min(1).max(3600).optional(), artifacts: z.array(z.string().min(1).max(400)).max(20).optional() }).strict()]) },
   // On a device of yours: a job your agent on another device of yours hands to an agent here (BLG-1420, its ask_person): a chat of its own here takes it → { message, chat, title }.
   'machines.ask': { args: z.tuple([z.object({ id: z.string().min(1).max(64), ask: z.string().min(1).max(16_000), summary: z.string().max(140).optional(), project: z.string().min(1).max(80).optional(), from: z.object({ device: z.string().min(1).max(128), name: z.string().min(1).max(120), chat: z.string().min(1).max(400).optional(), title: z.string().max(200).optional(), agent: z.string().max(64).optional() }).strict() }).strict()]) },
   // On a device of yours: that job's chat, until its answer is in or `waitSec` pass → { state, answer }.
@@ -149,8 +160,14 @@ export const MACHINE_API = {
   'machines.env.decide': { args: z.tuple([z.string().uuid(), z.enum(['once', 'always', 'never'])]) },
   // The projects whose env files go to your computers without asking (Settings › Your Computers).
   'machines.env.always': { args: z.tuple([]) },
-  // Take Always back for a project (by its folder): asked again next time → the list now.
-  'machines.env.forget': { args: z.tuple([z.string().min(1).max(4096)]) },
+  // Take Always back for a project (by its folder; for a factory: its id too): asked again next time → the list now.
+  'machines.env.forget': { args: z.tuple([z.string().min(1).max(4096), z.string().min(1).max(200).optional()]) },
+  // The message box: these words were typed, and go in this message (BLG-1701: only a project you typed yourself counts as mentioned to a factory).
+  'machines.typed': { args: z.tuple([z.string().max(100_000), z.string().max(200_000)]) },
+  // What factories' agents may take of this computer without asking (BLG-1701: a project's files, one command) → each, with its id.
+  'machines.factoryAsks.always': { args: z.tuple([]) },
+  // Take one back: asked again next time → the list now.
+  'machines.factoryAsks.forget': { args: z.tuple([z.string().min(1).max(64)]) },
   // Keep My Secrets in Sync With a computer (BLG-805: your own variables follow, after this one ask per computer), or stop → the computer.
   'machines.secrets': { args: z.tuple([deviceId, z.boolean()]) },
   // How your settings sync across your devices: how many, and conflicts to say (the same setting changed on two while apart).

@@ -90,7 +90,7 @@ export async function run(cmd: ParsedCommand, io: Io): Promise<Exit> {
       const [sub = 'status', ...rest] = cmd.positionals;
       // The drop's own process (BLG-1565): before anything else of the factory loads.
       if (sub === 'drop') return (await import('./factory-drop.js')).factoryDrop(rest[0]).then(() => new Promise<never>(() => undefined));
-      // The device lock (BLG-1581): at the device only, never through the daemon.
+      // The device lock (BLG-1581): the administrator's own command, never through the daemon.
       if (sub === 'lock' || sub === 'unlock') {
         const l = await import('./factory-lock.js');
         if (sub === 'unlock') return l.factoryUnlock(io);
@@ -98,13 +98,22 @@ export async function run(cmd: ParsedCommand, io: Io): Promise<Exit> {
         if (rest[0] === 'check') return l.factoryLockCheck(io, undefined, cmd.flags.json === true);
         if (rest[0] === 'harden') return withCtrlC((ctrlC) => l.factoryLockHarden(io, asker(ctrlC), undefined, undefined, cmd.flags.yes === true));
         const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
-        return l.factoryLock({ tailscale: cmd.flags.tailscale === true, ...(str(cmd.flags.domain) ? { domain: str(cmd.flags.domain)! } : {}), ...(str(cmd.flags.tailnet) ? { tailnet: str(cmd.flags.tailnet)! } : {}), ...(str(cmd.flags.grace) ? { grace: str(cmd.flags.grace)! } : {}) }, io);
+        return l.factoryLock({ tailscale: cmd.flags.tailscale === true, ...(str(cmd.flags.domain) ? { domain: str(cmd.flags.domain)! } : {}), ...(str(cmd.flags.tailnet) ? { tailnet: str(cmd.flags.tailnet)! } : {}), ...(cmd.flags.anyway === true ? { anyway: true } : {}), ...(str(cmd.flags.grace) ? { grace: str(cmd.flags.grace)! } : {}) }, io);
       }
       const f = await import('./factory.js');
       if (sub === 'setup') {
+        const name = typeof cmd.flags.name === 'string' ? cmd.flags.name : undefined;
+        // As root on Linux: make (or pick) the service user, then run the rest as it (BLG-1650).
+        if (process.platform === 'linux' && process.getuid?.() === 0 && cmd.flags.json !== true) {
+          const r = await import('./factory-setup.js');
+          const s = await import('./service.js');
+          const { belugaHome } = await import('../core/home.js');
+          const ports = r.realRootPorts(s.exec, (await import('node:path')).basename(belugaHome()), s.systemUnit, s.SYSTEM_UNIT_PATH, belugaEnv('SERVER_ROOT'), { unitName: s.SYSTEMD_UNIT, binName: (await import('../core/channel.js')).belugaChannel() === 'pre' ? 'beluga-pre' : 'beluga' });
+          return r.rootSetup({ user: typeof cmd.flags.user === 'string' ? cmd.flags.user : 'beluga', ...(name ? { name } : {}) }, io, ports);
+        }
         const { withDaemon } = await import('./attach.js');
         return withCtrlC((ctrlC) =>
-          f.setupFactory({ ...(typeof cmd.flags.name === 'string' ? { name: cmd.flags.name } : {}), ...(cmd.flags.json === true ? { json: true } : {}), ask: asker(ctrlC) }, io, { withLink: (use) => withDaemon((client) => use(f.factoryLinkOf(client))) }),
+          f.setupFactory({ ...(name ? { name } : {}), ...(cmd.flags.json === true ? { json: true } : {}), ...(typeof cmd.flags.until === 'string' ? { until: cmd.flags.until } : {}), ask: asker(ctrlC) }, io, { withLink: (use) => withDaemon((client) => use(f.factoryLinkOf(client))) }),
         );
       }
       if (sub === 'backup') return f.factoryBackup(rest.join(' ') || undefined, io);

@@ -1,4 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { type Socket, connect as netConnect } from 'node:net';
 import path from 'node:path';
 import { z } from 'zod';
 import { currentAsker } from '../core/client-context.js';
@@ -7,21 +8,27 @@ import type { Subscriptions } from '../core/subscriptions.js';
 import type { Live } from '../machines/setup.js';
 import { askedByOf } from '../shared/asked-by.js';
 import type { AgentRef } from '../protocol.js';
-import { type FactoryAgent, FactoryTool, type FactoryView, type ItemEnding, PeerId, type QueueItem, QueueLimits, type Runner, RunnerAdd, RunsWith, type TakeOverResult, UPKEEP_DEFAULTS, Upkeep } from '../shared/factory.js';
-import { MAIN_SUBSCRIPTION, type SubscriptionRuntime, SUBSCRIPTION_RUNTIMES, stateKey, subscriptionsFor } from '../shared/subscriptions.js';
-import type { FactoryExtension } from './host.js';
+import { type AccountSide, type AgentAccounts, type FactoryAgent, FactoryTool, SignInTarget, type FactoryView, type ItemEnding, PeerId, type QueueItem, QueueLimits, type Runner, RunnerAdd, RunsWith, type TakeOverResult, UPKEEP_DEFAULTS, Upkeep } from '../shared/factory.js';
+import { MAIN_SUBSCRIPTION, type SubscriptionRuntime, SUBSCRIPTION_RUNTIMES, hasSubscriptions, stateKey, subscriptionsFor } from '../shared/subscriptions.js';
+import { type FactoryExtension, factoryChanged } from './host.js';
 import { FACTORY_GIT, GitIdentity, type GitOwnerBook, credentialEnv, ownerGitEnv } from './git-owner.js';
 import type { GitHubSignIn } from './github-sign-in.js';
 import type { FactoryHealth, SignInReading } from './health.js';
 import type { FactorySetupHere } from './setup-here.js';
+import type { FactoryUpdateHere } from './update-here.js';
+import type { CleanupWorkspaces } from './upkeep-run.js';
+import { UpdateStep } from '../shared/factory-update.js';
 import { SpendBook, overWords } from './spend.js';
 import type { PressurePort } from './pressure.js';
 import { FactoryQueue, type Ran } from './queue.js';
 import { defaultRunsWith, factoryRunsGate, type RunsWithContext } from './runs-with.js';
 import { type LocalRun, localRunOf } from './local-run.js';
+import type { ModelDiscovery } from './model-discovery.js';
+import type { EnvWaits } from './env-waits.js';
+import type { Workspace } from '../workspaces/types.js';
 import { OwnAccounts, type OwnSignInPort } from './own-sign-ins.js';
 import { SignInFlow } from './sign-in-flow.js';
-import { FactorySignIns, SignInBookFile, factorySubscriptions, signInsOf } from './sign-ins.js';
+import { FACTORY_OWN_ADMINS_ONLY, FactorySignIns, MINE_FROM_YOUR_APP, type SignInAsker, SignInBookFile, assertFactoryOwnBy, factorySubscriptions, memberSubscriptions, signInsOf } from './sign-ins.js';
 import { type FinishPort, NOTES_FILE, type NightRun, UnattendedBook, agentOf, takeOverMode } from './unattended.js';
 
 /**
@@ -93,10 +100,14 @@ export interface FactoryRunsDeps {
   readonly workspaces?: { takeOverWith(channel: string, agent: AgentRef, from: string): boolean };
   /** A project's variables on the factory (project-env.ts, BLG-1574): every run of that project gets them. */
   readonly projectEnv?: (projectId: string) => Readonly<Record<string, string>>;
+  /** Members' .env files, asked for before their work starts (env-waits.ts). */
+  readonly envWaits?: EnvWaits;
   /** How an unattended run ends: its commit, draft pull request and notes (BLG-1541). */
   readonly finish?: (channel: string) => FinishPort;
   /** The factory's own sign-ins: which account each is, and Sign Out (own-sign-ins.ts). */
   readonly ownSignIn?: OwnSignInPort;
+  /** Its model servers, found by themselves on its loopback, and their keys (BLG-1642). */
+  readonly discovery?: ModelDiscovery;
 }
 
 /** What the queue needs of the agent host (core/agent-host.ts). */
@@ -106,8 +117,9 @@ export interface FactoryHostSide {
   dropWaiting(channel: string, why: string): number;
   attachOwnerEnv?(env: ((channel: string) => Readonly<Record<string, string>> | undefined) | undefined): void;
   attachUnattended?(nightOf: ((channel: string, cwd: string | undefined) => NightRun | undefined) | undefined): void;
+  attachRunNotes?(of: ((channel: string) => string | undefined) | undefined): void;
   /** Which items run on a local model, and where (factory/local-run.ts). */
-  attachLocalRuns?(of: ((channel: string) => LocalRun | undefined) | undefined): void;
+  attachLocalRuns?(of: ((channel: string) => LocalRun | undefined) | undefined, lookBefore?: (channel: string) => Promise<void>): void;
 }
 
 /** What runs-here answers for unattended work and Take Over. */
@@ -137,6 +149,8 @@ export class FactoryRuns implements FactoryExtension {
   private health?: FactoryHealth;
   /** Set it up from afar (BLG-1557), once attached. */
   private setup?: FactorySetupHere;
+  private updater?: FactoryUpdateHere;
+  private starter?: (text: string) => Promise<{ readonly topic: string }>;
   /** What each member spent today on the factory's own keys (BLG-1574). */
   readonly spend: SpendBook;
   /** The factory's own accounts, as their CLIs last said. */
@@ -146,7 +160,7 @@ export class FactoryRuns implements FactoryExtension {
     const subs = deps.subscriptions;
     this.own = new OwnAccounts(deps.ownSignIn, deps.now);
     this.signIns = new FactorySignIns({ add: (r, n, max, open) => subs.add(r, n, max, open), remove: (r, id) => subs.remove(r, id), settings: () => deps.store.getState().prefs.subscriptions }, new SignInBookFile(deps.dir));
-    this.flow = new SignInFlow({ signIns: this.signIns, env: (r, id) => subs.env(r, id), command: deps.command, spawn: deps.spawn, signedIn: () => subs.check(), name: deps.name });
+    this.flow = new SignInFlow({ signIns: this.signIns, env: (r, id) => this.envOf(r, id), command: deps.command, spawn: deps.spawn, signedIn: (r, id) => this.signedIn(r, id), name: deps.name, ...(deps.now ? { now: deps.now } : {}) });
     this.runners = new JsonFile(path.join(deps.dir, 'runners.json'), RunnersFile, { local: [] });
     this.choices = new JsonFile(path.join(deps.dir, 'runs-with.json'), ChoicesFile, { items: {} });
     this.night = new UnattendedBook({ dir: deps.dir, ...(deps.now ? { now: deps.now } : {}) });
@@ -162,7 +176,7 @@ export class FactoryRuns implements FactoryExtension {
         endpointOf: (channel) => this.endpointOf(channel),
         yieldRun: (channel, why) => host.yieldRun(channel, why),
         signInOf: (channel) => this.signInOf(channel),
-        gateOf: (channel) => this.spendWhy(channel),
+        gateOf: (channel) => this.deps.envWaits?.why(channel) ?? this.spendWhy(channel),
       });
     }
   }
@@ -179,8 +193,9 @@ export class FactoryRuns implements FactoryExtension {
     );
     this.deps.host?.attachFactoryQueue(this.queue);
     this.deps.host?.attachOwnerEnv?.(this.deps.git || this.deps.projectEnv ? (channel) => this.runEnv(channel) : undefined);
+    this.deps.host?.attachRunNotes?.((channel) => this.deps.envWaits?.note(channel));
     this.deps.host?.attachUnattended?.((channel, cwd) => this.nightRun(channel, cwd));
-    this.deps.host?.attachLocalRuns?.((channel) => this.localRun(channel));
+    this.deps.host?.attachLocalRuns?.((channel) => this.localRun(channel), (channel) => this.lookBefore(channel));
     return this;
   }
 
@@ -237,6 +252,16 @@ export class FactoryRuns implements FactoryExtension {
     return this.upkeepFile.get();
   }
 
+  /** A new chat here with a member's first message, as them (BLG-1682), now attached (startFactoryRuns). */
+  attachStart(starter: ((text: string) => Promise<{ readonly topic: string }>) | undefined): void {
+    this.starter = starter;
+  }
+
+  /** An admin's update from the app (BLG-1651), now attached (startFactoryRuns). */
+  attachUpdate(updater: FactoryUpdateHere | undefined): void {
+    this.updater = updater;
+  }
+
   /** Set Up from afar, now attached (startFactoryRuns). */
   attachSetup(setup: FactorySetupHere | undefined): void {
     this.setup = setup;
@@ -265,7 +290,7 @@ export class FactoryRuns implements FactoryExtension {
   endpointsInUse(): string[] {
     const own = this.runners.get().local.map((r) => r.endpoint);
     const picked = Object.values(this.choices.get().items).flatMap((r) => (r.kind === 'local' ? [r.endpoint] : []));
-    return [...new Set([...own, ...picked])];
+    return [...new Set([...own, ...picked].map((e) => this.deps.discovery?.through(e) ?? e))];
   }
 
   /** Whether a conversation's work runs on one of the factory's own API keys (only those are counted in money). */
@@ -318,9 +343,11 @@ export class FactoryRuns implements FactoryExtension {
     this.deps.subscriptions.attachFactory(undefined);
     this.deps.host?.attachFactoryQueue(undefined);
     this.deps.host?.attachOwnerEnv?.(undefined);
+    this.deps.host?.attachRunNotes?.(undefined);
     this.deps.host?.attachUnattended?.(undefined);
     this.deps.host?.attachLocalRuns?.(undefined);
     this.deps.git?.github?.stop();
+    this.deps.discovery?.stop();
     this.health?.stop();
     this.queue?.stop();
     this.flow.stop();
@@ -366,34 +393,51 @@ export class FactoryRuns implements FactoryExtension {
       factorySubscriptions(this.signIns.book(), prefs.subscriptions, agent).map((s): Runner => {
         const id = stateKey(agent, s.id);
         const signedIn = subscriptionState[id]?.signedIn;
-        const account = signedIn === false ? undefined : this.own.shown(id, agent, () => this.deps.subscriptions.env(agent, s.id));
+        const account = signedIn === false ? undefined : this.own.shown(id, agent, () => this.envOf(agent, s.id));
         return { id, kind: 'subscription', agent, label: s.id === 'main' ? `The factory’s ${LABEL[agent]}` : `The factory’s ${LABEL[agent]} (${s.name})`.slice(0, 120), ...(signedIn !== undefined ? { signedIn } : {}), ...(account ? { account } : {}) };
       }),
     );
-    const local = this.runners.get().local.map((r): Runner => ({ id: r.id, kind: 'local', endpoint: r.endpoint, model: r.model, label: `${r.model} on this factory`.slice(0, 120) }));
+    const discovery = this.deps.discovery;
+    const local = this.runners.get().local.map(({ id, endpoint: saved, model }): Runner => {
+      // On a connected Lucebox, one saved at its engine's port runs through its gateway (BLG-1731).
+      const endpoint = discovery?.through(saved) ?? saved;
+      const now = discovery?.runsInstead(endpoint, model);
+      return { id, kind: 'local', endpoint, model, label: `${model} on this factory`.slice(0, 120), ...(now ? { instead: now } : {}), ...discovery?.onLucebox({ endpoint, model }) };
+    });
+    // Found by themselves (BLG-1642): one an admin added by hand already stays as it is.
+    const added = new Set(local.map((r) => (r.kind === 'local' ? `${r.endpoint.replace(/\/+$/, '')} ${r.model}` : '')));
+    const found = (this.deps.discovery?.runners(this.deps.name()) ?? []).filter((r) => r.kind === 'local' && !added.has(`${r.endpoint} ${r.model}`));
     const github: Runner[] = this.deps.git?.book.hasToken(FACTORY_GIT) ? [{ id: 'github', kind: 'github', label: 'The factory’s GitHub' }] : [];
-    return [...subs, ...local, ...github];
+    return [...subs, ...local, ...found, ...github];
   }
 
   // ---- FactoryExtension
 
+  /** A member's tunnel to a runner port (BLG-1643): a keyed one through the proxy that adds its key here. */
+  memberModelConnect(port: number): Socket {
+    return this.deps.discovery ? this.deps.discovery.memberConnect(port) : netConnect(port, '127.0.0.1');
+  }
+
   handles(method: string): boolean {
-    return method.startsWith('factory.signIn.') || (Boolean(this.deps.git) && (method.startsWith('factory.github.') || method === 'factory.git.identity')) || method.startsWith('factory.runners.') || (Boolean(this.queue) && method.startsWith('factory.queue.')) || NIGHT_METHODS.has(method) || (Boolean(this.setup) && method.startsWith('factory.setup.'));
+    return method.startsWith('factory.signIn.') || (Boolean(this.deps.git) && (method.startsWith('factory.github.') || method === 'factory.git.identity')) || method.startsWith('factory.runners.') || (Boolean(this.queue) && method.startsWith('factory.queue.')) || NIGHT_METHODS.has(method) || (Boolean(this.setup) && method.startsWith('factory.setup.')) || (Boolean(this.updater) && method === 'factory.update') || (Boolean(this.starter) && method === 'factory.startChat');
   }
 
   async call(method: string, args: readonly unknown[]): Promise<unknown> {
     const peer = (this.deps.asker ?? memberAsking)();
     const [, a, b] = args;
     switch (method) {
+      // BLG-1646: every sign-in names whose account it is; the factory's own only by an admin.
       case 'factory.signIn.start':
-        return this.flow.start(this.member(peer), a as FactoryAgent);
+        return this.flow.start(this.asking(peer), a as FactoryAgent, SignInTarget.optional().parse(b), args[3] === undefined ? undefined : String(args[3]));
       case 'factory.signIn.paste':
-        return this.flow.paste(this.member(peer), a as FactoryAgent, String(b));
+        return this.flow.paste(this.asking(peer), a as FactoryAgent, String(b), SignInTarget.optional().parse(args[3]));
       case 'factory.signIn.remove':
-        return this.flow.remove(this.member(peer), a as FactoryAgent);
+        return SignInTarget.optional().parse(b) === 'factory' ? this.signOutFactoryOwn(peer, a as FactoryAgent) : this.flow.remove(this.member(peer), a as FactoryAgent);
       case 'factory.runners.add':
+        this.adminOnly(peer);
         return this.addRunner(RunnerAdd.parse(a));
       case 'factory.runners.remove':
+        this.adminOnly(peer);
         return this.removeRunner(String(a));
       case 'factory.github.signIn':
         return this.github().start(this.member(peer));
@@ -420,6 +464,10 @@ export class FactoryRuns implements FactoryExtension {
         return this.night.endOf(this.item(a)) ?? null;
       case 'factory.upkeep.set':
         return this.upkeepFile.set(Upkeep.parse(a));
+      case 'factory.startChat':
+        return this.starter!(z.string().trim().min(1).max(20_000).parse(a));
+      case 'factory.update':
+        return this.updater!.step(UpdateStep.parse(a ?? { kind: 'stable' }));
       case 'factory.setup.status':
         return this.setup!.status();
       case 'factory.setup.install':
@@ -442,10 +490,12 @@ export class FactoryRuns implements FactoryExtension {
     const q = this.queue;
     return {
       ...v,
-      you: { ...v.you, signIns: peer ? signInsOf(this.signIns.book(), settings, peer) : [] },
+      you: { ...v.you, signIns: peer ? signInsOf(this.signIns.book(), settings, peer) : [], ...(peer ? { accounts: this.accountsFor(peer) } : {}) },
       ...(v.items ? { items: v.items.map((it) => this.withNight(it)) } : {}),
       ...(this.health?.report() ? { health: (({ level, line, at }) => ({ level, line: line.slice(0, 400), at }))(this.health.report()!) } : {}),
       ...(peer === undefined || this.deps.isAdmin?.(peer) ? { upkeep: this.upkeep() } : {}),
+      // Its model servers, and which need a key (never the key): its admins only.
+      ...((peer === undefined || this.deps.isAdmin?.(peer)) && this.deps.discovery ? { modelServers: [...this.deps.discovery.servers()] } : {}),
       // Whose account the factory's own sign-ins are: its admins only.
       runners: peer === undefined || this.deps.isAdmin?.(peer) ? this.runnerList() : this.runnerList().map((r) => (r.kind === 'subscription' ? (({ account: _account, ...rest }) => rest)(r) : r)),
       ...(q ? { members: withCounts(v.members, q.countsBy()) } : {}),
@@ -521,12 +571,13 @@ export class FactoryRuns implements FactoryExtension {
     return { mode, runsWith: to };
   }
 
-  /** An item as members see it: whether it runs unattended, and how it ended last. */
+  /** An item as members see it: what it runs with, whether it runs unattended, and how it ended last. */
   private withNight(it: FactoryView['items'][number]): FactoryView['items'][number] {
     if (it.item.kind !== 'worktree' && it.item.kind !== 'chat') return it;
+    const runsWith = this.chosen(it.item.id);
     const end = this.night.endOf(it.item.id);
     const on = this.night.isOn(it.item.id);
-    return { ...it, ...(on ? { unattended: true } : {}), ...(this.night.draftPr(it.item.id) ? { draftPr: true } : {}), ...(end ? { ended: { state: end.state, ...(end.why ? { why: end.why } : {}), ...(end.pr ? { pr: end.pr } : {}) } } : {}) };
+    return { ...it, ...(runsWith ? { runsWith } : {}), ...(on ? { unattended: true } : {}), ...(this.night.draftPr(it.item.id) ? { draftPr: true } : {}), ...(end ? { ended: { state: end.state, ...(end.why ? { why: end.why } : {}), ...(end.pr ? { pr: end.pr } : {}) } } : {}) };
   }
 
   /** How an unattended item ended (undefined: it hasn't). */
@@ -570,7 +621,18 @@ export class FactoryRuns implements FactoryExtension {
    */
   localRun(channel: string): LocalRun | undefined {
     const runsWith = this.itemOf(channel)?.runsWith;
-    return runsWith ? localRunOf(runsWith, this.runnerList(), this.deps.name()) : undefined;
+    const d = this.deps.discovery;
+    const listed = this.runnerList();
+    // One the Lucebox doesn't list now isn't a runner: the chat gets why, and what runs.
+    const at = runsWith?.kind === 'local' && !listed.some((r) => r.kind === 'local' && r.endpoint === runsWith.endpoint && r.model === runsWith.model) ? runsWith : undefined;
+    const state = at && d?.onLucebox(at);
+    const runners = at && state?.lucebox ? [...listed, { id: 'not-listed', kind: 'local' as const, endpoint: at.endpoint, model: at.model, label: at.model, ...state }] : listed;
+    return runsWith ? localRunOf(runsWith, runners, this.deps.name(), d ? (endpoint) => d.keyFor(endpoint) : undefined, d ? (model) => d.luceboxRun(this.deps.name(), model) : undefined) : undefined;
+  }
+
+  /** Before a run on a local model: what its server runs is looked at again, as someone may have changed it since (BLG-1729). */
+  private async lookBefore(channel: string): Promise<void> {
+    if (this.deps.discovery && this.endpointOf(channel)) await this.deps.discovery.refresh();
   }
 
   /** The local model server a conversation's work runs on (undefined: none). */
@@ -578,13 +640,58 @@ export class FactoryRuns implements FactoryExtension {
     const runsWith = this.itemOf(channel)?.runsWith;
     if (runsWith?.kind === 'local') return { url: runsWith.endpoint, parallel: true };
     if (runsWith?.kind !== 'factory') return undefined;
-    const runner = this.runners.get().local.find((r) => r.id === runsWith.id);
-    return runner ? { url: runner.endpoint, parallel: true } : undefined;
+    const runner = this.runnerList().find((r) => r.id === runsWith.id);
+    return runner?.kind === 'local' ? { url: runner.endpoint, parallel: true } : undefined;
   }
 
   private member(peer: string | undefined): string {
-    if (!peer) throw new Error('Sign in to your own agent from your app: on the factory itself, its own sign-in is the main one.');
+    // FACTORY_GIT names the factory's own GitHub sign-in: a member's never goes there.
+    if (!peer || peer === FACTORY_GIT) throw new Error(MINE_FROM_YOUR_APP);
     return peer;
+  }
+
+  /** Who asks, and whether they're an admin here (undefined peer: the factory's own terminal). */
+  private asking(peer: string | undefined): SignInAsker {
+    return { peer, admin: peer !== undefined && (this.deps.isAdmin?.(peer) ?? false) };
+  }
+
+  /** The factory's own runners and accounts: its admins (and its own terminal) only, checked here too. */
+  private adminOnly(peer: string | undefined): void {
+    if (peer !== undefined && !this.deps.isAdmin?.(peer)) throw new Error(FACTORY_OWN_ADMINS_ONLY);
+  }
+
+  /** An admin signs the factory's own out (Sign Out in Accounts): its main one, which stays listed. */
+  private async signOutFactoryOwn(peer: string | undefined, agent: FactoryAgent): Promise<void> {
+    assertFactoryOwnBy(this.asking(peer));
+    if (!hasSubscriptions(agent)) throw new Error('OpenCode has no sign-in of its own here.');
+    return this.signOutOwn(agent, MAIN_SUBSCRIPTION);
+  }
+
+  /**
+   * Per agent, the two accounts a run here may use, with their names (BLG-1646): yours (your first
+   * sign-in for it) and the factory's own (its main one). Masked accounts only, never a token. The
+   * factory's own account (an admin's email, masked) is for its admins only (BLG-1681): members see
+   * whose it is ("The factory’s Claude") and whether it's signed in.
+   */
+  accountsFor(peer: string, admin = this.deps.isAdmin?.(peer) ?? false): AgentAccounts[] {
+    const settings = this.deps.store.getState().prefs.subscriptions;
+    const { kept } = this.context();
+    const book = this.signIns.book();
+    const side = (agent: SubscriptionRuntime, id: string, label: string, named: boolean): AccountSide => {
+      const key = stateKey(agent, id);
+      const signedIn = kept[key]?.signedIn;
+      const account = signedIn === false || !named ? undefined : this.own.shown(key, agent, () => this.envOf(agent, id));
+      return { label, ...(signedIn !== undefined ? { signedIn } : {}), ...(account ? { account } : {}) };
+    };
+    return SUBSCRIPTION_RUNTIMES.map((agent): AgentAccounts => {
+      const mine = memberSubscriptions(book, settings, agent, peer)[0];
+      const factory = factorySubscriptions(book, settings, agent).find((s) => s.id === MAIN_SUBSCRIPTION);
+      return {
+        agent,
+        ...(mine ? { mine: side(agent, mine.id, `Your ${LABEL[agent]}`, true) } : {}),
+        ...(factory ? { factory: side(agent, factory.id, `The factory’s ${LABEL[agent]}`, admin) } : {}),
+      };
+    });
   }
 
   private context(): RunsWithContext {
@@ -602,13 +709,22 @@ export class FactoryRuns implements FactoryExtension {
     return { settings: st.prefs.subscriptions, kept: { ...st.subscriptionState, ...mainsOut }, book: this.signIns.book(), runners: this.runnerList(), now: this.deps.now?.() ?? Date.now() };
   }
 
+  /** What was picked for an item, as it runs now (on a Lucebox: through its gateway). */
+  private chosen(id: string): RunsWith | undefined {
+    const picked = this.choices.get().items[id];
+    return picked && (this.deps.discovery?.routed(picked) ?? picked);
+  }
+
   private itemOf(channel: string): { readonly owner: string; readonly runsWith: RunsWith } | undefined {
     const owner = this.ownerOf(channel);
     if (owner === undefined) return undefined;
-    const chosen = this.choices.get().items[channel.slice(3)];
+    const chosen = this.chosen(channel.slice(3));
     const ctx = this.context();
     // The factory's own work (no owner) too: its own sign-in, else its local model when that's signed out.
     const runsWith = chosen ?? defaultRunsWith(owner, ctx) ?? { kind: 'factory' as const, id: MAIN_RUNNER('claude') };
+    // A member's own sign-in, once it's what their work runs with, stays its pick (BLG-1671): signed out
+    // later, it waits for theirs and never moves to the factory's own account by itself.
+    if (!chosen && owner && runsWith.kind === 'mine') this.setRunsWith(channel.slice(3), runsWith);
     return { owner, runsWith };
   }
 
@@ -618,9 +734,14 @@ export class FactoryRuns implements FactoryExtension {
     return gh;
   }
 
-  private addRunner(add: RunnerAdd): Runner | Promise<{ readonly url: string; readonly code?: string }> {
+  private addRunner(add: RunnerAdd): Runner | Promise<unknown> {
     // The factory's own GitHub: the same device sign-in, kept as the factory's.
     if (add.kind === 'github') return this.github().start(FACTORY_GIT);
+    // A model server's port, and its key (BLG-1642): answers what the factory finds there, never the key.
+    if (add.kind === 'server') {
+      if (!this.deps.discovery) throw new Error('This factory doesn’t look for model servers.');
+      return this.deps.discovery.addServer(add.port, add.key).then((found) => found ?? null);
+    }
     if (add.kind !== 'local') throw new Error('The factory’s own sign-in is the one its Linux user has: sign it in at the factory with its own command. Keys come later.');
     const id = `local-${Math.random().toString(16).slice(2, 10).padEnd(8, '0')}`;
     this.runners.set({ local: [...this.runners.get().local, { id, endpoint: add.endpoint, model: add.model }] });
@@ -631,6 +752,9 @@ export class FactoryRuns implements FactoryExtension {
     if (id === 'github') return this.github().signOut(FACTORY_GIT);
     const own = this.runnerList().find((r) => r.id === id && r.kind === 'subscription');
     if (own?.kind === 'subscription' && own.agent !== 'opencode') return this.signOutOwn(own.agent, id.slice(own.agent.length + 1));
+    const server = /^server-(\d{1,5})$/.exec(id);
+    if (server && this.deps.discovery) return this.deps.discovery.removeServer(Number(server[1]));
+    if (id.startsWith('found-')) throw new Error('This model was found on the factory by itself: stop its server there to take it away.');
     const local = this.runners.get().local;
     if (!local.some((r) => r.id === id)) throw new Error('Only a local model is removed here; a sign-in is removed by its owner.');
     this.runners.set({ local: local.filter((r) => r.id !== id) });
@@ -643,18 +767,51 @@ export class FactoryRuns implements FactoryExtension {
    */
   private async signOutOwn(agent: SubscriptionRuntime, sub: string): Promise<void> {
     const subs = this.deps.subscriptions;
-    if (sub !== 'main') return subs.remove(agent, sub);
-    await this.own.signOut(stateKey(agent, sub), agent, subs.env(agent, sub));
+    if (sub !== MAIN_SUBSCRIPTION) return subs.remove(agent, sub);
+    const key = stateKey(agent, sub);
+    try {
+      await this.own.signOut(key, agent, this.envOf(agent, sub));
+    } catch (err) {
+      // Still signed in (or not known): asked again, so what's shown is what's true.
+      await subs.check().catch(() => undefined);
+      throw err;
+    }
+    // Signed out: said at once, so the next run waits (Subscriptions may not ask the main one by itself).
+    this.markOwn(key, false);
     await subs.check().catch(() => undefined);
+  }
+
+  /**
+   * Where a subscription's CLI keeps its sign-in. The factory's main one is its Linux user's own
+   * login (~/.claude, ~/.codex, or the Keychain): no folder of Beluga's, so nothing is set. Never
+   * Subscriptions.env for it: that makes an empty folder of Beluga's, where a logout or an account
+   * check finds nothing and the real login stays.
+   */
+  private envOf(agent: SubscriptionRuntime, id: string): Readonly<Record<string, string>> {
+    return id === MAIN_SUBSCRIPTION ? {} : this.deps.subscriptions.env(agent, id);
+  }
+
+  /** A sign-in there ended well: what's known of it is asked again at once. */
+  private async signedIn(agent: SubscriptionRuntime, id: string): Promise<void> {
+    const key = stateKey(agent, id);
+    this.own.forget(key);
+    if (id === MAIN_SUBSCRIPTION) this.markOwn(key, true);
+    await this.deps.subscriptions.check();
+  }
+
+  private markOwn(key: string, signedIn: boolean): void {
+    const st = this.deps.store.getState().subscriptionState;
+    this.deps.store.dispatch({ type: 'subscription_state', states: { ...st, [key]: { ...st[key], signedIn } } });
   }
 }
 
 /** What the daemon gives it: its own session's store and subscriptions. */
 interface SessionLike {
+  readonly workbench?: { beforeSetup?: (ws: Workspace) => Promise<void> | undefined };
   readonly store: Store;
   readonly subscriptions: Subscriptions;
   readonly host: FactoryHostSide;
-  readonly workspaces?: { takeOverWith(channel: string, agent: AgentRef, from: string): boolean; archive(id: string): Promise<boolean> };
+  readonly workspaces?: { takeOverWith(channel: string, agent: AgentRef, from: string): boolean; } & CleanupWorkspaces;
   /** Its variables (core/env-vars.ts): names read, one set at a time. */
   readonly env?: { get(projectId: string): { readonly vars: ReadonlyArray<{ readonly key: string }>; readonly dotenvKeys: readonly string[] }; setOne(projectId: string, key: string, value: string | undefined): void };
 }
@@ -710,7 +867,22 @@ export async function startFactoryRuns(session: SessionLike, home: string, name:
   };
   const { ProjectEnv } = await import('./project-env.js');
   const projectEnv = new ProjectEnv(dir);
+  // Its model servers, found by themselves, their keys kept with projects' variables (BLG-1642).
+  const { ModelDiscovery } = await import('./model-discovery.js');
+  const discovery = new ModelDiscovery({ dir, keys: projectEnv, onChange: () => factoryChanged(session) }).start();
+  const [{ EnvWaits }, { screenDoorOf }] = await Promise.all([import('./env-waits.js'), import('../machines/registry.js')]);
+  const envWaits = new EnvWaits({
+    name,
+    worktrees: () => session.store.getState().projects.flatMap((p) => p.workspaces),
+    ownerOf: (id) => memberPolicyOf(session)?.workOwner?.(id),
+    apps: (peer) => screenDoorOf(session)?.envApps(peer) ?? [],
+    ask: (app, id, wait, timeoutMs) => screenDoorOf(session)?.askEnvApp(app, id, wait, timeoutMs) ?? Promise.reject(new Error('Beluga is starting')),
+  });
+  // Its setup may read them too (a database client made from the schema).
+  if (session.workbench) session.workbench.beforeSetup = (ws) => envWaits.look(ws);
   const runs: FactoryRuns = new FactoryRuns({
+    envWaits,
+    discovery,
     projectEnv: (projectId) => projectEnv.envFor(projectId),
     store: session.store,
     subscriptions: session.subscriptions,
@@ -742,6 +914,37 @@ export async function startFactoryRuns(session: SessionLike, home: string, name:
     ...(update ? { run: update } : {}),
     notify: (text) => notify(text, 'warn'),
   }).watch();
+  // Start Something There from a member's phone (BLG-1682): a new chat with their first message, as them
+  // (this runs in their call, so the chat is theirs, as when their app starts one here).
+  const { HANDLERS } = await import('../ipc/handlers.js');
+  runs.attachStart(async (text) => {
+    const ws = (await HANDLERS['workspaces.startChat'](session as never, 'chats', text, undefined, undefined)) as { readonly id: string } | undefined;
+    if (!ws) throw new Error('The factory couldn’t start the chat.');
+    return { topic: `ws:${ws.id}` };
+  });
+  // An admin's update from the app (BLG-1651): the latest release, or a server file from their Mac.
+  const [{ FactoryUpdateHere, detachedRun }, { belugaEnv }, { belugaChannel }, { installedVersion }, { accessSync, constants }] = await Promise.all([import('./update-here.js'), import('../core/beluga-env.js'), import('../core/channel.js'), import('../core/version.js'), import('node:fs')]);
+  const serverRoot = belugaEnv('SERVER_ROOT');
+  runs.attachUpdate(
+    new FactoryUpdateHere({
+      dir,
+      ...(serverRoot ? { serverRoot } : {}),
+      version: installedVersion(),
+      channel: belugaChannel(),
+      writable: (folder) => {
+        try {
+          accessSync(folder, constants.W_OK);
+          return true;
+        } catch {
+          return false;
+        }
+      },
+      running: () => runs.queue?.runs().running.length ?? 0,
+      hold: (why) => runs.queue?.hold({ kind: 'update' }, why),
+      detached: detachedRun,
+      ...(update ? { stable: update } : {}),
+    }),
+  );
   // Usage in money, as runs report it: counted against today's limit on the factory's keys (BLG-1574).
   const costs = new Map<string, number>();
   session.store.subscribe(() => {
@@ -773,8 +976,10 @@ export async function startFactoryRuns(session: SessionLike, home: string, name:
       },
     }),
   );
-  upkeepParts.startDailyUpkeep(runs, { home, dir, notify, ...(session.workspaces ? { workspaces: session.workspaces } : {}), store: session.store, inTree });
+  upkeepParts.startDailyUpkeep(runs, { home, dir, notify, ...(session.workspaces ? { workspaces: session.workspaces } : {}), store: session.store });
   attachFactoryExtension(session, runs);
+  // Who runs and waits changed: members' counts and places in line reach their links (BLG-1641).
+  runs.queue?.onChange(() => factoryChanged(session));
   return runs;
 }
 

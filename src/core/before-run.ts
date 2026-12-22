@@ -24,6 +24,10 @@ export interface BeforeStep {
 }
 
 export interface Preparing {
+  /** What it's doing now, on the step while it runs. */
+  readonly say: (doing: string) => void;
+  /** Resolves when Stop takes the message back: nothing needs to wait for its work any more. */
+  readonly stopped: Promise<void>;
   /** The work is done: true when its agent should be asked now (false: it was stopped meanwhile). */
   readonly finish: () => boolean;
   /** The work failed: the card says why, and its agent isn't asked. */
@@ -32,8 +36,9 @@ export interface Preparing {
 
 interface Entry {
   readonly prompt: string;
-  readonly record: StepRecord;
+  record: StepRecord;
   stopped: boolean;
+  readonly onStop: () => void;
 }
 
 export class BeforeRuns {
@@ -50,8 +55,10 @@ export class BeforeRuns {
   start(channel: string, requestId: string, prompt: string, step: BeforeStep): Preparing {
     const words = humanizeTool(step.tool, step.input);
     const line = [step.tool, ...Object.values(step.input)].join(' ');
-    const record: StepRecord = { id: `before:${requestId}`, kind: 'tool', tool: step.tool, title: line, label: words.done, doing: words.doing, status: 'running', startedAt: this.now(), input: step.input };
-    const entry: Entry = { prompt, record, stopped: false };
+    const record: StepRecord = { id: `before:${step.tool}:${requestId}`, kind: 'tool', tool: step.tool, title: line, label: words.done, doing: words.doing, status: 'running', startedAt: this.now(), input: step.input };
+    let onStop!: () => void;
+    const stopped = new Promise<void>((resolve) => (onStop = resolve));
+    const entry: Entry = { prompt, record, stopped: false, onStop };
     this.open.set(channel, new Map([...(this.open.get(channel) ?? []), [requestId, entry]]));
     this.deps.emit(requestId, 'started', '', channel);
     this.deps.put(requestId, record);
@@ -63,6 +70,12 @@ export class BeforeRuns {
       return true;
     };
     return {
+      stopped,
+      say: (doing) => {
+        if (entry.stopped || entry.record.doing === doing || !this.open.get(channel)?.has(requestId)) return;
+        entry.record = { ...entry.record, doing };
+        this.deps.put(requestId, entry.record);
+      },
       finish: () => settle('done'),
       fail: (why) => {
         if (settle('error')) this.deps.emit(requestId, 'error', why, channel);
@@ -85,6 +98,7 @@ export class BeforeRuns {
     const at = this.now();
     for (const [requestId, entry] of entries) {
       entry.stopped = true;
+      entry.onStop();
       this.deps.put(requestId, { ...entry.record, status: 'error', endedAt: at, durationMs: at - entry.record.startedAt });
       this.deps.emit(requestId, 'error', 'Stopped before it started: your message is back in the box', channel);
     }

@@ -749,6 +749,24 @@ Then protect \`/api/payments\`.",
         "text": "Then update the docs",
       },
     ],
+    "threadFamily": {
+      "agents": [
+        {
+          "harness": {
+            "label": "Claude",
+            "runtime": "claude",
+          },
+          "id": "sa1",
+          "startedAt": 1760000000011,
+          "state": "running",
+          "title": "Check the webhooks",
+        },
+      ],
+      "chat": "w2",
+      "children": [],
+      "marks": false,
+      "stoppable": [],
+    },
     "title": "tests",
     "topic": "conv:ws:w2",
     "turns": [

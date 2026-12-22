@@ -8,6 +8,15 @@
 #   BELUGA_VERSION=v2.1.0-mac   that release instead of the latest
 #   BELUGA_DOWNLOAD_URL=…       the tarball from elsewhere (a mirror, file:// in CI)
 #   BELUGA_BIN_DIR=…            where to link `beluga` (default ~/.local/bin)
+#
+# As root on Linux (`curl … | sudo sh`), it installs for a service user instead (BLG-1650): it makes
+# the user (BELUGA_USER, default beluga) if needed, puts Beluga in that user's ~/.beluga/server (it
+# updates itself there without sudo), links `beluga` into /usr/local/bin and turns lingering on, so
+# `sudo beluga factory setup` (or `sudo -iu beluga beluga factory setup`) goes on from there.
+#
+#   sh install.sh <bundle.tar.gz>   install that bundle file instead of downloading one
+#   BELUGA_CHANNEL=pre              Beluga Pre (BLG-1649): a file from `npm run build:pre`, in
+#                                   ~/.beluga-pre, as `beluga-pre`, beside Beluga
 set -eu
 
 REPO=beluga-labs/beluga
@@ -42,14 +51,40 @@ main() {
     url=https://github.com/$REPO/releases/latest/download/$file
   fi
 
-  home_dir=${BELUGA_HOME:-$HOME/.beluga}
-  dest=$home_dir/server
+  channel=${BELUGA_CHANNEL:-stable}
+  case $channel in
+    stable) home_name=.beluga name=beluga unit=beluga.service ;;
+    pre)
+      home_name=.beluga-pre name=beluga-pre unit=beluga-pre.service
+      [ -n "${1:-}" ] || fail "Beluga Pre isn't published anywhere: give it the file \`npm run build:pre\` made (sh install.sh <file>)."
+      ;;
+    *) fail "BELUGA_CHANNEL is stable or pre, not $channel." ;;
+  esac
+  home_dir=${BELUGA_HOME:-$HOME/$home_name}
   bin_dir=${BELUGA_BIN_DIR:-$HOME/.local/bin}
+  svc=
+  if [ "$os" = linux ] && [ "$(id -u)" = 0 ] && [ -z "${BELUGA_HOME:-}" ]; then
+    svc=${BELUGA_USER:-beluga}
+    if ! id "$svc" >/dev/null 2>&1; then
+      useradd --create-home --shell /bin/bash "$svc" || fail "couldn't make the user $svc (set BELUGA_USER to use another)"
+      say "Made the user $svc: Beluga runs as it, never as root."
+    fi
+    svc_home=$(getent passwd "$svc" | cut -d: -f6)
+    [ -n "$svc_home" ] && [ -d "$svc_home" ] || fail "the user $svc has no home folder"
+    home_dir=$svc_home/$home_name
+    bin_dir=${BELUGA_BIN_DIR:-/usr/local/bin}
+  fi
+  dest=$home_dir/server
   mkdir -p "$home_dir"
   # Unpacked beside where it goes (the same disk), so swapping it in is a rename.
   tmp=$(mktemp -d "$home_dir/.install.XXXXXX")
   trap 'rm -rf "$tmp"' EXIT INT TERM
 
+  if [ -n "${1:-}" ]; then
+    [ -f "$1" ] || fail "there's no file $1"
+    say "Installing Beluga from $1…"
+    cp "$1" "$tmp/$file"
+  else
   say "Downloading Beluga for ${os}-${arch}…"
   if command -v curl >/dev/null 2>&1; then
     curl -fL --progress-bar -o "$tmp/$file" "$url" || fail "couldn't download $url"
@@ -58,13 +93,18 @@ main() {
   else
     fail "it needs curl or wget to download itself. Install one, then run this again."
   fi
+  fi
   tar -xzf "$tmp/$file" -C "$tmp" || fail "the download isn't a Beluga bundle (try again; it may have been cut short)"
   [ -x "$tmp/beluga/bin/beluga" ] || fail "the download has no beluga command in it"
+  bundled=$(cat "$tmp/beluga/CHANNEL" 2>/dev/null || echo stable)
+  [ "$bundled" = "$channel" ] || fail "that bundle is Beluga's $bundled channel, not $channel (set BELUGA_CHANNEL=$bundled to install it)"
   "$tmp/beluga/node/node" --version >/dev/null 2>&1 || fail "its Node doesn't run on this computer (Linux needs glibc 2.28 or later: Ubuntu 20.04, Debian 10, RHEL 8 and newer)"
 
   # Beluga running from the old copy: stop it, swap, start it on the new one.
   was_running=0
-  if [ -x "$dest/bin/beluga" ] && "$dest/bin/beluga" status >/dev/null 2>&1; then
+  if [ -n "$svc" ]; then
+    :
+  elif [ -x "$dest/bin/beluga" ] && "$dest/bin/beluga" status >/dev/null 2>&1; then
     was_running=1
     "$dest/bin/beluga" stop >/dev/null 2>&1 || true
   fi
@@ -74,8 +114,22 @@ main() {
   rm -rf "$dest.old"
 
   mkdir -p "$bin_dir"
-  ln -sf "$dest/bin/beluga" "$bin_dir/beluga"
+  ln -sf "$dest/bin/beluga" "$bin_dir/$name"
   say "Installed $("$dest/bin/beluga" version) in $dest"
+  if [ -n "$svc" ]; then
+    chown -R "$svc:" "$home_dir"
+    loginctl enable-linger "$svc" >/dev/null 2>&1 || true
+    svc_uid=$(id -u "$svc")
+    # A service that runs it now: started again on the new version.
+    if [ -f "/etc/systemd/system/$unit" ]; then
+      systemctl try-restart "$unit" >/dev/null 2>&1 || true
+    elif [ -S "/run/user/$svc_uid/bus" ]; then
+      runuser -u "$svc" -- env XDG_RUNTIME_DIR="/run/user/$svc_uid" systemctl --user try-restart "$unit" >/dev/null 2>&1 || true
+    fi
+    say ""
+    say "Next: \`sudo $name factory setup\` (or as $svc: \`sudo -iu $svc $name factory setup\`)."
+    return 0
+  fi
   if [ "$was_running" = 1 ]; then
     if "$dest/bin/beluga" up >/dev/null 2>&1; then
       say "Beluga was running: it's running again, on the new version."
@@ -99,7 +153,7 @@ main() {
   esac
   if [ "$was_running" = 0 ]; then
     say ""
-    say "Next: \`beluga setup\` (Claude sign-in, a project, your phone), or \`beluga up\` to just start it."
+    say "Next: \`$name setup\` (Claude sign-in, a project, your phone), or \`$name up\` to just start it."
   fi
 }
 

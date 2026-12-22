@@ -1,15 +1,15 @@
 import { execFile, execFileSync } from 'node:child_process';
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { LockPolicy, hostLockPlace, lockDir, lockFile, posixTrust } from '../factory/lock.js';
-import { type DeviceReading, type Finding, HARDEN_STEPS, checkDevice, readDevice } from '../factory/lock-check.js';
+import { LockPolicy, TAILNET_PORT, hostLockPlace, lockDir, lockFile, posixTrust } from '../factory/lock.js';
+import { type DeviceReading, type Finding, HARDEN_STEPS, checkDevice, readDevice, readDoorRules, readTailscaleSelf } from '../factory/lock-check.js';
 import type { Exit, Io } from './io.js';
 
 /**
  * `beluga factory lock`, `lock status` and `unlock` (BLG-1581): the only way the device lock
- * changes. Set and unlock need administrator rights and the device's own console: a remote session
- * (ssh, a Beluga terminal, a Beluga agent's shell, remote desktop) is refused. Whoever holds the
- * device's administrator password is the root of this lock.
+ * changes. Set and unlock need the device's administrator rights, from any terminal, ssh included:
+ * whoever has sudo there is the root of this lock, and could write its file by hand anyway. Only an
+ * agent's shell is refused (and its tool gate, src/factory/lock.ts lockWriteVeto).
  */
 
 /** Where the command runs, as a port (tests stand it in). */
@@ -18,7 +18,9 @@ export interface LockHost {
   readonly env: NodeJS.ProcessEnv;
   /** Whether this process has administrator rights (root; an elevated Windows terminal). */
   isAdmin(): boolean;
-  /** Whether this is the device's own console; when not, what was seen. */
+  /** Whether the tailnet's access rules let anyone reach the locked factory's port; undefined: can't tell. */
+  doorOpen?(): boolean | undefined;
+  /** Whether this is the device's own console; when not, what was seen (the app's page asks: only there does the system prompt work). */
   session(): { readonly local: boolean; readonly why: string };
   read(file: string): string | undefined;
   /** Write the policy where only the administrator can change it. */
@@ -33,21 +35,26 @@ export interface LockArgs {
   readonly domain?: string;
   readonly tailnet?: string;
   readonly grace?: string;
+  /** Lock even when the tailnet's access rules keep everyone off the door. */
+  readonly anyway?: boolean;
 }
 
 const run = (cmd: string, args: readonly string[]): string | undefined => {
   try {
-    return execFileSync(cmd, args, { encoding: 'utf8', windowsHide: true, timeout: 5_000, stdio: ['ignore', 'pipe', 'ignore'] });
+    return execFileSync(cmd, args, { encoding: 'utf8', windowsHide: true, timeout: 5_000, maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] });
   } catch {
     return undefined;
   }
 };
 
+/** An agent's shell, by the markers its harness leaves. */
+const agentShell = (env: NodeJS.ProcessEnv): boolean => Boolean(env.BELUGA_TOOLS_URL || env.CLAUDECODE || env.CODEX_SANDBOX);
+
 /** Markers a remote or Beluga-started shell leaves (sudo may clear them: the checks below don't rely on them). */
 export function remoteByEnv(env: NodeJS.ProcessEnv): string | undefined {
   if (env.SSH_CONNECTION || env.SSH_CLIENT || env.SSH_TTY) return 'an ssh session';
   if (env.TERM_PROGRAM === 'beluga') return 'a Beluga terminal';
-  if (env.BELUGA_TOOLS_URL || env.CLAUDECODE || env.CODEX_SANDBOX) return 'a Beluga agent’s shell';
+  if (agentShell(env)) return 'a Beluga agent’s shell';
   if (env.SESSIONNAME && /^RDP-/i.test(env.SESSIONNAME)) return 'a remote desktop session';
   return undefined;
 }
@@ -107,6 +114,17 @@ export function hostLock(): LockHost {
     platform,
     env,
     isAdmin: () => (platform === 'win32' ? run('net', ['session']) !== undefined : typeof process.geteuid === 'function' && process.geteuid() === 0),
+    doorOpen: () => {
+      const tailscale = env.BELUGA_TAILSCALE ?? 'tailscale';
+      const status = run(tailscale, ['status', '--json']);
+      const rules = run(tailscale, ['debug', 'netmap']);
+      try {
+        const ips = status ? readTailscaleSelf(status)?.ips : undefined;
+        return ips && rules ? readDoorRules(rules, ips, TAILNET_PORT) : undefined;
+      } catch {
+        return undefined;
+      }
+    },
     session: () => {
       const byEnv = remoteByEnv(env);
       if (byEnv) return { local: false, why: byEnv };
@@ -158,11 +176,10 @@ export function hostLock(): LockHost {
 
 const SUDO = (platform: NodeJS.Platform, line: string): string => (platform === 'win32' ? `in a terminal opened with “Run as administrator”: ${line}` : `with sudo: sudo ${line}`);
 
-/** Set and unlock: the device's console and administrator rights, or a refusal that says what to do instead. */
+/** Set, harden and unlock: administrator rights, never an agent; or a refusal that says what to do instead. */
 function mayChange(host: LockHost, line: string, io: Io): boolean {
-  const s = host.session();
-  if (!s.local) {
-    io.err(`Refused: this is ${s.why}. Use the device’s own screen and keyboard: the lock is changed only at the device itself, so nothing remote (or in Beluga) can loosen it.\nSit at the device’s own console (its keyboard and screen, or the server’s out-of-band console) and run there: ${host.platform === 'win32' ? '' : 'sudo '}${line}\n`);
+  if (agentShell(host.env)) {
+    io.err(`Refused: an agent can’t change the factory’s lock. Run it yourself in a terminal on the device (ssh works), ${SUDO(host.platform, line)}\n`);
     return false;
   }
   if (!host.isAdmin()) {
@@ -189,6 +206,11 @@ export function factoryLock(args: LockArgs, io: Io, host: LockHost = hostLock())
   }
   const line = `beluga factory lock --tailscale --domain ${domains.join(',')}${args.tailnet ? ` --tailnet ${args.tailnet}` : ''}`;
   if (!mayChange(host, line, io)) return 1;
+  // Locked with its port closed by the tailnet's own rules, nobody would get in, admins included.
+  if (!args.anyway && host.doorOpen?.() === false) {
+    io.err(`Not locked: your tailnet’s access rules let nobody reach port ${TAILNET_PORT} on this device, so every member would be shut out.\nIn the Tailscale admin console, open Access controls and allow tcp:${TAILNET_PORT} to this device for your members. Then run this again (to lock it now all the same, add --anyway).\n`);
+    return 1;
+  }
   try {
     host.write(lockDir(host.platform, host.env), lockFile(host.platform, host.env), `${JSON.stringify(parsed.data, null, 2)}\n`);
   } catch (err) {
@@ -222,7 +244,7 @@ export function factoryLockStatus(io: Io, host: LockHost = hostLock()): Exit {
     return 1;
   }
   if (text === undefined) {
-    io.out(`Not locked (no ${file}). If the factory obeyed a lock before, it stays locked until \`sudo beluga factory unlock\` at the device.\n`);
+    io.out(`Not locked (no ${file}). If the factory obeyed a lock before, it stays locked until \`sudo beluga factory unlock\` on the device.\n`);
     return 0;
   }
   let policy: LockPolicy | undefined;
@@ -281,8 +303,8 @@ const factoryHere = (isFactory: (home: string) => boolean, home: () => string): 
 
 /**
  * `beluga factory lock status --json` (BLG-1585): what the Device Lock page in the app on the device
- * shows: the lock as its file says, whether this session is at the device (the same check lock and
- * unlock make), and this device's Tailscale. Read-only, no administrator rights.
+ * shows: the lock as its file says, whether this session is at the device (where the system's own
+ * administrator prompt works), and this device's Tailscale. Read-only, no administrator rights.
  */
 export async function factoryLockStatusJson(io: Io, host: LockHost = hostLock(), tailnet: () => Promise<TailnetHere> = tailnetHere): Promise<Exit> {
   const file = lockFile(host.platform, host.env);
@@ -343,7 +365,7 @@ export async function factoryLockCheck(io: Io, deps: DeviceDeps = hostDevice(), 
 }
 
 /**
- * The firewall part, at the console with administrator rights: only the tailnet comes in (ufw, on
+ * The firewall part, with administrator rights: only the tailnet comes in (ufw, on
  * Linux). It shows what it will run and asks first. It never touches the ssh server's or the model
  * server's own settings: it says those lines.
  */
@@ -359,7 +381,7 @@ export async function factoryLockHarden(io: Io, ask: (q: string) => Promise<stri
     io.err('Tailscale isn’t running here: turning on the firewall now would leave nobody a way in. Start it first: sudo tailscale up\n');
     return 1;
   }
-  io.out(`This lets in only the tailnet (and keeps everything going out). It runs:\n\n${HARDEN_STEPS.map((s) => `  ${s.join(' ')}`).join('\n')}\n\n`);
+  io.out(`This lets in only the tailnet (and keeps everything going out). Whoever uses ssh or a web page here without Tailscale loses it: if that is you, connect over Tailscale first. It runs:\n\n${HARDEN_STEPS.map((s) => `  ${s.join(' ')}`).join('\n')}\n\n`);
   // --yes: the Device Lock page showed these same steps and asked first (the guards above still hold).
   const said = yes ? 'y' : (await ask('Run these now? [y/N] ')).trim().toLowerCase();
   if (said !== 'y' && said !== 'yes') {

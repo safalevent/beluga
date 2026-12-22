@@ -37,6 +37,9 @@ export function runToolSuites(input: AgentRunInput, bridge: RoomBridge, shelf: V
       ...(task ? { beluga_task: task } : {}),
       // The compact board (BLG-1628 follow-up): work on a factory is often a board task.
       ...(input.board ? { beluga_board: createLeanBoardTools(input.board, { checkOnly: Boolean(input.boardCheckOnly) }) } : {}),
+      // On this Mac (BLG-1644): your Mac and your phone, when leanRun kept them (never on a factory).
+      ...(input.macTools ? { beluga_mac: createMacTools(input.macTools) } : {}),
+      ...(input.phoneTools ? { beluga_phone: createPhoneTools(input.phoneTools) } : {}),
     };
   }
   return {

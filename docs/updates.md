@@ -144,6 +144,36 @@ The script ([scripts/release-mac.mjs](../scripts/release-mac.mjs)) does the foll
 
 The app's version is `version` in [packages/mac/src-tauri/tauri.conf.json](../packages/mac/src-tauri/tauri.conf.json); the window reads it from there. `packages/mac/package.json` must match, and a test checks that.
 
+## Beluga Pre
+
+Beluga Pre is a build of Beluga that you make on your own Mac. Nobody publishes it: there is no
+GitHub release and no CI job for it. It runs beside Beluga, with its own:
+
+- bundle id (`io.github.kayraucklnc.beluga.pre`) and name (Beluga Pre),
+- home folder (`~/.beluga-pre`), so it never sees Beluga's worktrees, and Beluga never sees its,
+- links (`beluga-pre://`), so a Beluga Pre invite opens Beluga Pre,
+- service (`beluga-pre.service` on Linux, its own launchd label on a Mac).
+
+It has no widgets and never updates itself from GitHub.
+
+To build it, run this in `packages/mac`:
+
+```bash
+npm run build:pre
+```
+
+1. It builds `Beluga Pre.app` and puts it in `/Applications`, beside `Beluga.app`.
+2. It builds the Linux server as one file in `pre-out/`, with `install.sh` beside it.
+3. It prints the commands that install that file on a factory:
+
+   ```bash
+   scp pre-out/beluga-server-pre-linux-x64.tar.gz pre-out/install.sh lucebox:
+   ssh -t lucebox 'sudo BELUGA_CHANNEL=pre sh install.sh beluga-server-pre-linux-x64.tar.gz && sudo beluga-pre factory setup'
+   ```
+
+Options: `--linux-arch arm64` for an ARM server, `--host <name>` for the printed commands,
+`--no-app` or `--no-server` to build only one of them.
+
 ## The signing key
 
 Updates are signed with a minisign key, separate from Apple's Developer ID.

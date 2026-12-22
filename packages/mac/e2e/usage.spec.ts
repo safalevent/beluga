@@ -123,8 +123,13 @@ test('Free up space lists what is safe to put away, and cleans it up after askin
   await expect(card).toBeVisible();
   await card.getByRole('button', { name: 'Clean Up…' }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: /^(Remove|Clean Up|Archive)$/ }).click();
-  await expect(page.getByText(/Removed \d+ finished agent worktree/)).toBeVisible();
   await expect(card).toBeHidden({ timeout: 15_000 });
+  // It says what went and the space that freed, and stays until you close it.
+  const result = page.getByRole('status', { name: 'Cleanup result' });
+  await expect(result.getByRole('heading', { name: /^Freed about [\d.]+ (B|KB|MB|GB)$/ })).toBeVisible();
+  await expect(result.getByText(/Removed \d+ sub-agent worktree/)).toBeVisible();
+  await result.getByRole('button', { name: 'Close' }).click();
+  await expect(result).toBeHidden();
 });
 
 test('your stats: a number per thing, the year, and each project or agent ranked', async ({ page }) => {

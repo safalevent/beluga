@@ -3,6 +3,7 @@ import { type FactoryTool, type FactoryView, SetupChecklist } from '@beluga/shar
 import { Button, Dot } from '../../components/ui.js';
 import { Sheet } from '../../dialogs/native/parts.js';
 import { useFactoryCall } from './use-factory-call.js';
+import { FactorySaidLine } from './said.js';
 import s from '../../dialogs/settings.module.css';
 import p from './page.module.css';
 
@@ -18,6 +19,13 @@ const LINE_WORDS = { tools: 'Tools', signIns: 'Sign-ins', models: 'Models', proj
 
 type Installed = { readonly state: string; readonly command?: string; readonly why?: string };
 
+/** What an Install answered, in words; a refusal (undefined) was already said in a toast. */
+const installWords = (tool: FactoryTool, r: Installed | undefined): string => {
+  if (!r) return `Couldn’t install ${tool}.`;
+  if (r.state === 'needsAdmin') return `${r.why ?? `${tool} needs an administrator there.`} The command: ${r.command ?? ''}`.trim();
+  return r.why ?? `${tool}: ${r.state}`;
+};
+
 const isChecklist = (v: unknown): v is SetupChecklist => SetupChecklist.safeParse(v).success;
 
 export function SetupSheet({ factory, close }: { readonly factory: FactoryView; readonly close: () => void }) {
@@ -27,15 +35,23 @@ export function SetupSheet({ factory, close }: { readonly factory: FactoryView; 
   const [said, setSaid] = useState<string>();
   const [url, setUrl] = useState('');
 
-  // Only a whole checklist: an older factory (or the demo) answering something else leaves it at Checking…, never a crash.
-  const load = useCallback(() => void call('factory.setup.status', [factory.id]).then((v) => isChecklist(v) && setList(v)), [call, factory.id]);
+  // Only a whole checklist; a refusal or an older factory's other answer says so, with Try Again (BLG-1672: never Checking… for ever).
+  const [failed, setFailed] = useState<string>();
+  const load = useCallback(
+    () =>
+      void call('factory.setup.status', [factory.id]).then((v) => {
+        if (isChecklist(v)) return (setList(v), setFailed(undefined));
+        setFailed(v === undefined ? `${factory.name} didn’t answer. Check that it’s online, then try again.` : `${factory.name} runs an older Beluga that can’t show this. Update it from •••.`);
+      }),
+    [call, factory.id, factory.name],
+  );
   useEffect(load, [load]);
 
   const install = (tool: FactoryTool): void => {
     setSaid(`Installing ${tool}…`);
     void call('factory.setup.install', [factory.id, tool]).then((v) => {
       const r = v as Installed | undefined;
-      setSaid(r?.state === 'needsAdmin' ? `${r.why} The command: ${r.command}` : r?.why ?? (r ? `${tool}: ${r.state}` : undefined));
+      setSaid(installWords(tool, r));
       load();
     });
   };
@@ -49,9 +65,19 @@ export function SetupSheet({ factory, close }: { readonly factory: FactoryView; 
   return (
     <Sheet title={`Set Up ${factory.name}`} subtitle={admin ? 'What it has, and what it still needs.' : 'What it has, and what it still needs. Ask an admin to change it.'} icon="wrench" close={close}>
       {!list ? (
-        <div className={p.dim}>Checking…</div>
+        failed ? (
+          <div className={p.row} role="alert" data-setup-failed>
+            <span className={p.grow}>{failed}</span>
+            <Button size="small" onClick={() => (setFailed(undefined), load())}>
+              Try Again
+            </Button>
+          </div>
+        ) : (
+          <div className={p.dim}>Checking…</div>
+        )
       ) : (
         <div className={p.stack}>
+          <FactorySaidLine factory={factory.id} />
           <div className={p.list} role="list" aria-label="Checklist">
             {list.lines.map((l) => (
               <div key={l.id} className={p.row} role="listitem" data-setup-line={l.id}>
@@ -77,7 +103,11 @@ export function SetupSheet({ factory, close }: { readonly factory: FactoryView; 
               </div>
             ))}
           </div>
-          {said ? <div className={p.dim}>{said}</div> : null}
+          {said ? (
+            <div className={p.dim} role="status" data-setup-said>
+              {said}
+            </div>
+          ) : null}
           <span className={p.sectionTitle}>Projects</span>
           {admin ? (
             <div className={p.row}>
@@ -132,7 +162,7 @@ function ProjectVariables({ factory, project, admin, onSet }: { readonly factory
     setName('');
   };
   return (
-    <div className={p.stack}>
+    <div className={p.stack} data-setup-project={project.id}>
       <span className={p.rowTitle}>{project.name}</span>
       <span className={p.dim}>{project.variables.length ? project.variables.join(', ') : 'No variables yet.'} Everyone on the factory can read them.</span>
       {admin ? (

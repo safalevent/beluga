@@ -65,10 +65,12 @@ export interface EndpointView {
   readonly builtIn?: boolean;
   /** It speaks OpenAI's format too (set to OpenAI, or its /v1/models answers in OpenAI's shape: Ollama): Codex and OpenCode can use it (BLG-1533). */
   readonly openai?: boolean;
+  /** A Lucebox with Cloud help or Mix on: it may send Codex's and OpenCode's work to the cloud, never Claude Code's (BLG-1731). */
+  readonly cloud?: boolean;
 }
 
 /** What a picker needs of an endpoint (no URL, no key). */
-export type EndpointChoice = Pick<EndpointView, 'id' | 'label' | 'models' | 'found' | 'reachable' | 'builtIn' | 'openai'>;
+export type EndpointChoice = Pick<EndpointView, 'id' | 'label' | 'models' | 'found' | 'reachable' | 'builtIn' | 'openai' | 'cloud'>;
 
 /** "<endpoint id>/<model>" for the picker and a workspace's model. */
 export const localModelValue = (id: string, model: string): string => `${id}/${model}`;
@@ -170,7 +172,7 @@ export function localAgentModels(endpoints: readonly EndpointChoice[]): RuntimeM
       const value = localAgentValue(parsed.id, parsed.model);
       if (value.length > 64) return [];
       const why = r.why ?? (e.openai ? undefined : CLAUDE_CODE_ONLY);
-      return [{ value, label: r.label, description: LOCAL_AGENT_GROUP, efforts: [], ...(why ? { why } : {}) }];
+      return [{ value, label: e.cloud ? `${r.label} (may use the cloud)` : r.label, description: LOCAL_AGENT_GROUP, efforts: [], ...(why ? { why } : {}) }];
     });
 }
 

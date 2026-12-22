@@ -1,15 +1,21 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { type LogItem, Store, initialState } from '../src/core/store.js';
-import type { WorkspaceController } from '../src/core/workspace-controller.js';
+import { WorkspaceController } from '../src/core/workspace-controller.js';
+import { ShareService } from '../src/core/shares.js';
+import { WorkspaceManager } from '../src/workspaces/manager.js';
+import { WorkspaceStore } from '../src/workspaces/store.js';
 import { worktreeMover } from '../src/core/worktree-move.js';
+import { landAttachments, landFiles, landSession } from '../src/core/move-cargo.js';
 import { API } from '../src/ipc/api.js';
-import { MoveAsk, type MoveCaller } from '../src/machines/move-plan.js';
+import { MoveAsk, type MoveCaller, sendOver } from '../src/machines/move-plan.js';
 import { continueOn } from '../src/machines/move.js';
 import { commitAll } from '../src/workspaces/git.js';
+import type { ThreadRecord } from '../src/shared/threads.js';
+import { encodeProjectDir } from '../src/agent/runtime/claude/claude-sessions.js';
 import type { Workspace, WorkspaceRecord } from '../src/workspaces/types.js';
 
 /** BLG-808, BLG-1413: Continue On moves a worktree with its branch, its conversation, its changes not committed and its scratch folder. */
@@ -24,7 +30,7 @@ function computer(name: string) {
   dirs.push(root);
   git(root, 'init', '-q', '-b', 'main');
   git(root, 'commit', '-q', '--allow-empty', '-m', 'start');
-  const store = new Store(initialState('room'));
+  const store = new Store({ ...initialState('room'), selfId: `id-${name}` });
   const workspaces: Workspace[] = [];
   const publish = (): void => store.dispatch({ type: 'projects', projects: [{ id: 'p', name: 'bob-api', root, base: 'main', workspaces: [...workspaces] }] });
   publish();
@@ -61,6 +67,11 @@ function computer(name: string) {
         return add({ name: title, branch: '', path: dir, kind: 'chat' });
       },
       markContinuedFrom: (id: string, from: string, carryFrom: string) => patch(id, { continuedFrom: from, carryFrom }),
+      liveWorktreesOf: (chat: { worktrees?: readonly string[] }) => (chat.worktrees ?? []).flatMap((id) => workspaces.find((w) => w.id === id && !w.archived) ?? []),
+      ownsFolder: (w: Workspace) => w.kind === 'chat',
+      sessionMovedHere: (id: string, session: { id: string; runtime: string }, dir: string, was: string) => patch(id, { sessionId: session.id, sessionRuntime: session.runtime, sessionDir: dir, movedSession: { session: session.id, dir: was } }),
+      setThread: (id: string, thread: ThreadRecord) => patch(id, { thread }),
+      markKept: (id: string, why: string) => patch(id, { kept: { why, at: 1 } }),
       setAgent: () => undefined,
       setModel: () => undefined,
       // As the real one: what came along stays out of the commit.
@@ -94,12 +105,16 @@ function computer(name: string) {
     return w;
   };
   const session = { store, workspaces: controller };
+  /** This computer's own folders: attachments, Claude Code's and Codex's. */
+  const own = mkdtempSync(path.join(tmpdir(), `move-own-${name}-`));
+  dirs.push(own);
+  const places = { attachments: path.join(own, 'attachments'), agents: { claude: path.join(own, 'claude'), codex: path.join(own, 'codex') } };
   const caller: MoveCaller & { fail?: string } = {
     async call(method: string, ...args: unknown[]) {
       if (caller.fail === method) throw new Error(`${method} failed`);
       const parsed = API[method as keyof typeof API].args.parse(args) as unknown[];
-      const m = worktreeMover(store, controller);
-      const fn = { 'workspaces.moveCheck': m.check, 'workspaces.movePack': m.packOut, 'workspaces.moveChunk': m.chunk, 'workspaces.moveReceive': m.receive, 'workspaces.moveLand': m.landIn, 'workspaces.moveDone': m.done, 'workspaces.moveUndo': m.undo }[method] as ((...a: unknown[]) => unknown) | undefined;
+      const m = worktreeMover(store, controller, places);
+      const fn = { 'workspaces.moveCheck': m.check, 'workspaces.movePack': m.packOut, 'workspaces.moveChunk': m.chunk, 'workspaces.moveReceive': m.receive, 'workspaces.moveLand': (token: string, project: string, from: string, opts?: { threads?: Record<string, string> }) => m.landIn(token, project, from, opts?.threads), 'workspaces.moveDone': m.done, 'workspaces.moveUndo': m.undo }[method] as ((...a: unknown[]) => unknown) | undefined;
       if (!fn) throw new Error(`not faked: ${method}`);
       return fn.apply(m, parsed);
     },
@@ -113,7 +128,7 @@ function computer(name: string) {
     histories.set(c.id, [{ id: 'c1', type: 'chat', channel: `ws:${c.id}`, from: 'p-me', name: 'Kay', text: 'fix the login', ts: 1, byAgent: false }]);
     return c;
   };
-  return { root, store, workspaces, histories, caller, worktree, chat, session };
+  return { root, store, workspaces, histories, caller, worktree, chat, session, places, patch };
 }
 
 const go = (a: ReturnType<typeof computer>, b: ReturnType<typeof computer>, id: string, extra: Partial<Parameters<typeof continueOn>[0]> = {}) =>
@@ -158,6 +173,24 @@ describe('Continue On another computer (BLG-808)', () => {
     expect(a.workspaces.find((w) => w.id === c.id)).toMatchObject({ archived: true });
   });
 
+  it('copies a chat with no worktree to run a command on: its files, no secret, nothing of the conversation, and it stays', async () => {
+    const a = computer('mac');
+    const b = computer('box');
+    const c = a.chat('print a tree');
+    writeFileSync(path.join(c.path, 'tree.py'), 'print("*")\n');
+    writeFileSync(path.join(c.path, '.env'), 'KEY=1\n');
+    const check = (await a.caller.call('workspaces.moveCheck', c.id)) as { chat?: true };
+    expect(check.chat).toBe(true);
+    const packed = (await a.caller.call('workspaces.movePack', c.id, { to: 'box', snapshot: true })) as { token: string; chunks: number };
+    await sendOver(a.caller, b.caller, 'workspaces', packed, () => undefined, 'box');
+    const id = (await b.caller.call('workspaces.moveLand', packed.token, 'p1', 'mac')) as string;
+    const there = b.workspaces.find((w) => w.id === id)!;
+    expect(readFileSync(path.join(there.path, 'tree.py'), 'utf8')).toBe('print("*")\n');
+    expect(existsSync(path.join(there.path, '.env'))).toBe(false);
+    expect((b.histories.get(id) as LogItem[]).some((l) => l.type === 'chat')).toBe(false);
+    expect(a.workspaces.find((w) => w.id === c.id)?.archived).toBeFalsy();
+  });
+
   it('carries changes not committed and its scratch folder there, without committing them, and back again (BLG-1413)', async () => {
     const a = computer('mac');
     const b = computer('box');
@@ -195,6 +228,102 @@ describe('Continue On another computer (BLG-808)', () => {
     expect(readFileSync(path.join(home.path, 'lexer.ts'), 'utf8')).toBe('export const lex = 2;\n');
     expect(readFileSync(path.join(home.path, '.beluga/scratch/notes.md'), 'utf8')).toBe('# notes\n');
     expect(b.workspaces.find((w) => w.id === made)).toMatchObject({ archived: true, continuedOn: 'This Mac' });
+  });
+
+  it('a chat goes whole, there and back: every message, its session, its files byte for byte, its attachments and its threads (BLG-1694)', async () => {
+    const mac = computer('mac');
+    const box = computer('box');
+    const bytes = Buffer.from(Array.from({ length: 4096 }, (_, i) => (i * 7) % 256));
+    const put = (file: string, data: string | Buffer): void => (mkdirSync(path.dirname(file), { recursive: true }), writeFileSync(file, data));
+    const c = mac.chat('plan the launch');
+    put(path.join(c.path, 'report/launch.bin'), bytes);
+    put(path.join(c.path, '.env'), 'TOKEN=not-for-others\n');
+    put(path.join(c.path, '.beluga/scratch/sent/shot.png'), bytes);
+    put(path.join(mac.places.attachments, 'shot-1.png'), bytes);
+    put(path.join(mac.places.attachments, 'pastes', 'pasted-1.txt'), 'a long paste');
+    const sessionAt = (at: typeof mac, dir: string): string => path.join(at.places.agents.claude, 'projects', encodeProjectDir(dir));
+    put(path.join(sessionAt(mac, c.path), 'sess-1.jsonl'), '{"said":"token not-for-others"}\n');
+    put(path.join(sessionAt(mac, c.path), 'sess-1/tool-results/a.txt'), 'long output');
+    // A thread with its own scratch folder and a Codex session, and one that ended (in the Archive).
+    const record = (parent: string): ThreadRecord => ({ parent, parentTitle: 'plan the launch', root: parent, depth: 1, task: 'look', startedAt: 1, owed: [] });
+    const kid = mac.chat('look into it');
+    put(path.join(kid.path, '.beluga/scratch/notes.md'), '# thread notes\n');
+    const rollout = 'sessions/2026/12/21/rollout-2026-12-21T10-00-00-0199aaaa-1111-2222-3333-444455556666.jsonl';
+    put(path.join(mac.places.agents.codex, rollout), '{"type":"session_meta"}\n');
+    mac.patch(kid.id, { thread: record(`ws:${c.id}`), sessionId: '0199aaaa-1111-2222-3333-444455556666', sessionRuntime: 'codex' });
+    const ended = mac.chat('an ended one');
+    mac.patch(ended.id, { thread: record(`ws:${c.id}`), archived: true });
+    mac.patch(c.id, { sessionId: 'sess-1', sessionDir: c.path });
+    const paste = path.join(mac.places.attachments, 'pastes', 'pasted-1.txt');
+    mac.histories.set(c.id, [
+      { id: 'c1', type: 'chat', channel: `ws:${c.id}`, from: 'id-mac', name: 'Kay', text: `look: [📎 image 1 (png, 4K)](klaud-attachment:id-mac/shot-1.png)\n\`${paste}\``, ts: 1, byAgent: false },
+      { id: 'c2', type: 'agent', channel: `ws:${c.id}`, owner: 'id-mac', requestId: 'r1', status: 'done', steps: ['Read'], subagents: [], text: `See ${c.path}/report/launch.bin, and the thread ws:${kid.id}.`, ts: 2 },
+    ]);
+
+    const check = async (at: typeof mac, id: string): Promise<Workspace> => {
+      const here = at.workspaces.find((w) => w.id === id)!;
+      expect(readFileSync(path.join(here.path, 'report/launch.bin')).equals(bytes)).toBe(true);
+      expect(readFileSync(path.join(here.path, '.beluga/scratch/sent/shot.png')).equals(bytes)).toBe(true);
+      expect(readFileSync(path.join(at.places.attachments, 'shot-1.png')).equals(bytes)).toBe(true);
+      // Its session is where its agent looks for it, without the value of the .env, which stays.
+      expect(here).toMatchObject({ sessionId: 'sess-1', sessionDir: here.path });
+      expect(readFileSync(path.join(sessionAt(at, here.path), 'sess-1.jsonl'), 'utf8')).toBe('{"said":"token [secret]"}\n');
+      expect(readFileSync(path.join(sessionAt(at, here.path), 'sess-1/tool-results/a.txt'), 'utf8')).toBe('long output');
+      const kids = at.workspaces.filter((w) => w.thread?.parent === `ws:${id}`);
+      expect(kids.map((w) => [w.name, Boolean(w.archived), w.thread!.root, w.thread!.parentGone])).toEqual([['look into it', false, `ws:${id}`, undefined], ['an ended one', true, `ws:${id}`, undefined]]);
+      expect(readFileSync(path.join(kids[0]!.path, '.beluga/scratch/notes.md'), 'utf8')).toBe('# thread notes\n');
+      expect(kids[0]).toMatchObject({ sessionRuntime: 'codex' });
+      expect(readFileSync(path.join(at.places.agents.codex, rollout), 'utf8')).toBe('{"type":"session_meta"}\n');
+      const said = at.histories.get(id) as (LogItem & { text: string; owner?: string })[];
+      expect(said.slice(0, 2).map((l) => l.id)).toEqual(['c1', 'c2']);
+      const self = at.store.getState().selfId;
+      expect(said[0]!.text).toBe(`look: [📎 image 1 (png, 4K)](klaud-attachment:${self}/shot-1.png)\n\`${path.join(at.places.attachments, 'pastes', 'pasted-1.txt')}\``);
+      expect(said[1]).toMatchObject({ owner: self, text: `See ${here.path}/report/launch.bin, and the thread ws:${kids[0]!.id}.` });
+      return here;
+    };
+
+    const there = await check(box, await go(mac, box, c.id));
+    // The .env could not go: the old copy says so, so nothing sweeps it.
+    expect(existsSync(path.join(there.path, '.env'))).toBe(false);
+    expect(mac.workspaces.find((w) => w.id === c.id)).toMatchObject({ archived: true, continuedOn: 'build-box', kept: { why: expect.any(String) as string } });
+    expect(mac.workspaces.find((w) => w.id === kid.id)).toMatchObject({ archived: true, continuedOn: 'build-box' });
+    await check(mac, await go(box, mac, there.id));
+    // All of it went back: nothing holds the copy there.
+    expect(box.workspaces.every((w) => w.archived)).toBe(true);
+    expect(box.workspaces.some((w) => w.kept)).toBe(false);
+  });
+
+  it('refuses a package whose files would land outside their folder', () => {
+    const out = mkdtempSync(path.join(tmpdir(), 'move-out-'));
+    dirs.push(out);
+    const data = Buffer.from('x').toString('base64');
+    expect(() => landFiles(path.join(out, 'in'), [{ path: '../evil', data }])).toThrow();
+    expect(() => landAttachments([{ kind: 'image', name: '../evil.png', data }], path.join(out, 'in'))).toThrow();
+    expect(landSession({ id: 's1', runtime: 'claude', files: [{ path: 's1.jsonl', data }, { path: 'other.jsonl', data }] }, out, { claude: out })).toBe(false);
+    expect(landSession({ id: 's1', runtime: 'codex', files: [{ path: '../../config-s1.jsonl', data }] }, out, { codex: out })).toBe(false);
+  });
+
+  it.each([
+    ['ignores .beluga', '.beluga\nnode_modules\ndist/\n'],
+    ['does not ignore .beluga', 'node_modules\ndist/\n'],
+  ])('a project that %s: its changes and Beluga’s own folder go, build output never', async (_name, ignore) => {
+    const a = computer('mac');
+    const b = computer('box');
+    const ws = a.worktree('ignored');
+    writeFileSync(path.join(ws.path, '.gitignore'), ignore);
+    writeFileSync(path.join(ws.path, 'lexer.ts'), 'export const lex = 9;\n');
+    for (const [rel, text] of [['.beluga/scratch/log.txt', 'a log'], ['.beluga/reports/found.md', '# found'], ['node_modules/x/index.js', 'x'], ['dist/out.js', 'x']] as const) {
+      mkdirSync(path.dirname(path.join(ws.path, rel)), { recursive: true });
+      writeFileSync(path.join(ws.path, rel), text);
+    }
+    const made = await go(a, b, ws.id);
+    const at = b.workspaces.find((w) => w.id === made)!.path;
+    expect(readFileSync(path.join(at, 'lexer.ts'), 'utf8')).toBe('export const lex = 9;\n');
+    expect(readFileSync(path.join(at, '.gitignore'), 'utf8')).toBe(ignore);
+    expect(readFileSync(path.join(at, '.beluga/scratch/log.txt'), 'utf8')).toBe('a log');
+    expect(readFileSync(path.join(at, '.beluga/reports/found.md'), 'utf8')).toBe('# found');
+    expect(existsSync(path.join(at, 'node_modules'))).toBe(false);
+    expect(existsSync(path.join(at, 'dist'))).toBe(false);
   });
 
   it('still commits them first when you ask', async () => {
@@ -245,8 +374,86 @@ describe('Continue On another computer (BLG-808)', () => {
     expect(git(b.root, 'branch', '--list', 'beluga/safe')).toBe('');
 
     a.caller.fail = 'workspaces.moveDone';
-    await expect(go(a, b, ws.id)).rejects.toThrow(/moveDone failed/);
+    const old: unknown[] = [];
+    await expect(go(a, b, ws.id, { onLanded: (made) => void old.push(b.workspaces.some((w) => w.id === made), a.workspaces.find((w) => w.id === ws.id)?.archived) })).rejects.toThrow(/moveDone failed/);
+    // Told it landed while the old one was still there, so the screen can go straight to it.
+    expect(old).toEqual([true, undefined]);
     expect(a.workspaces.find((w) => w.id === ws.id)?.archived).toBeUndefined();
     expect(b.workspaces.every((w) => w.archived)).toBe(true);
+  });
+});
+
+/** The same with the real workspaces on both ends: what the next message starts its agent with. */
+describe('the next message after a move (BLG-1694)', () => {
+  it('on a factory, keeps a local model’s session as its own: the same model resumes it, Claude gets the conversation', async () => {
+    const box = await real('box');
+    try {
+      const chat = (await box.c.newChat('chats', 'deploys', undefined, { quiet: true }))!;
+      const channel = `ws:${chat.id}`;
+      let runtime: string | undefined = 'local';
+      box.c.attachLocalRuntimes(() => runtime);
+      box.c.place(channel)!.onSession('sess-9');
+      expect(box.c.manager.find(chat.id)?.sessionRuntime).toBe('local');
+      expect(box.c.place(channel)?.resume).toBe('sess-9');
+      expect(box.c.withCarry(channel, 'go on')).toBe('go on');
+      box.c.ensureLoaded(chat.id);
+      box.store.dispatch({ type: 'history', channel, items: [{ id: 'h1', type: 'chat', channel, from: 'box', name: 'Kay', text: 'how do deploys work', ts: 1, byAgent: false }] });
+      runtime = undefined;
+      expect(box.c.place(channel)?.resume).toBeUndefined();
+      expect(box.c.withCarry(channel, 'go on')).toContain('how do deploys work');
+    } finally {
+      box.c.stop?.();
+    }
+  });
+
+  const real = async (name: string) => {
+    const home = mkdtempSync(path.join(tmpdir(), `move-real-${name}-`));
+    dirs.push(home);
+    const files = new WorkspaceStore(home);
+    files.saveConfig({ roots: [], projects: [], hidden: [] });
+    const store = new Store({ ...initialState('room'), selfId: name });
+    const c = new WorkspaceController({ manager: new WorkspaceManager(files), store, shares: new ShareService([]), selfId: () => name, toast: () => undefined, intend: () => undefined, askClaude: () => undefined, claudeHome: path.join(home, 'claude') });
+    await c.refresh();
+    const mover = worktreeMover(store, c, { attachments: path.join(home, 'attachments'), agents: { claude: path.join(home, 'claude'), codex: path.join(home, 'codex') } });
+    return { home, store, c, mover };
+  };
+
+  it('resumes the session that came along; another agent gets the conversation replayed', async () => {
+    const box = await real('box');
+    const mac = await real('mac');
+    try {
+      const land = async (agent?: { runtime: string; model: string; label: string }): Promise<string> => {
+        const chat = (await box.c.newChat('chats', 'deploys', undefined, { quiet: true }))!;
+        const session = path.join(box.home, 'claude', 'projects', encodeProjectDir(chat.path), 'sess-9.jsonl');
+        mkdirSync(path.dirname(session), { recursive: true });
+        writeFileSync(session, '{}\n');
+        box.c.manager.rememberSession(chat.id, 'sess-9', 'claude', chat.path);
+        box.c.manager.saveHistory(chat.id, [{ id: 'h1', type: 'chat', channel: `ws:${chat.id}`, from: 'box', name: 'Kay', text: 'how do deploys work', ts: 1, byAgent: false }, ...(agent ? [{ id: 'h2', type: 'agent' as const, channel: `ws:${chat.id}`, owner: 'box', requestId: 'r1', status: 'done' as const, steps: [], subagents: [], text: 'With a script.', ts: 2, agent }] : [])]);
+        const packed = await box.mover.packOut(chat.id, { to: 'mac' });
+        for (let n = 0; n < packed.chunks; n++) mac.mover.receive(packed.token, n, packed.chunks, box.mover.chunk(packed.token, n));
+        const id = await mac.mover.landIn(packed.token, 'chats', 'box');
+        mac.c.ensureLoaded(id);
+        return id;
+      };
+      const same = await land();
+      expect(mac.c.place(`ws:${same}`)).toMatchObject({ resume: 'sess-9', forkSession: false });
+      const said = mac.c.withCarry(`ws:${same}`, 'go on');
+      expect(said).toMatch(/go on$/);
+      expect(said).not.toContain('how do deploys work');
+      expect(mac.c.withCarry(`ws:${same}`, 'and then')).toBe('and then');
+
+      const other = await land();
+      mac.c.manager.setAgent(other, { runtime: 'codex' } as never);
+      expect(mac.c.place(`ws:${other}`)?.resume).toBeUndefined();
+      expect(mac.c.withCarry(`ws:${other}`, 'go on')).toContain('how do deploys work');
+
+      // A factory's local model answered last: Claude here never resumes that session (it would ask Anthropic for the model).
+      const local = await land({ runtime: 'local', model: 'deepseek-v4.1-flash', label: 'Lucebox' });
+      expect(mac.c.place(`ws:${local}`)?.resume).toBeUndefined();
+      expect(mac.c.withCarry(`ws:${local}`, 'go on')).toContain('how do deploys work');
+    } finally {
+      box.c.stop();
+      mac.c.stop();
+    }
   });
 });

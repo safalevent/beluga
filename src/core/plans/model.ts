@@ -269,6 +269,8 @@ export interface MilestoneAgent {
   readonly tasks: readonly string[];
   /** Its worktrees in the milestone's other repos (BLG-1184): the same agent works in them too. */
   readonly along?: readonly MilestoneAlong[];
+  /** Worktrees being made in other repos, by repo: the id each gets (BLG-1715). A try after a failure or a restart takes that one. */
+  readonly making?: Readonly<Record<string, string>>;
 }
 
 /** A milestone's worktree in another repo than its agent's own one (BLG-1184). */

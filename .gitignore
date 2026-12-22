@@ -16,3 +16,4 @@ packages/mac/test-results
 packages/mac/playwright-report
 server-out
 .scratch/
+pre-out

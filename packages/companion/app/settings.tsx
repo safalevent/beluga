@@ -1,6 +1,6 @@
 import Constants from 'expo-constants';
 import { router, useFocusEffect } from 'expo-router';
-import { ArrowDownToLine, AtSign, Bell, Cable, RefreshCw, Search, TriangleAlert, ChevronDown, ChevronUp, CircleCheck, Download, Hand, HardDrive, Info, LogOut, Mic, Monitor, MonitorSmartphone, Moon, MoonStar, Network, ShieldCheck, SlidersHorizontal, Smartphone, Sun } from 'lucide-react-native';
+import { ArrowDownToLine, AtSign, Factory, Bell, Cable, RefreshCw, Search, TriangleAlert, ChevronDown, ChevronUp, CircleCheck, Download, Hand, HardDrive, Info, LogOut, Mic, Monitor, MonitorSmartphone, Moon, MoonStar, Network, ShieldCheck, SlidersHorizontal, Smartphone, Sun } from 'lucide-react-native';
 import { Segments } from '../components/Segments';
 import { useCallback, useEffect, useState } from 'react';
 import { AppState, Linking, Platform, ScrollView, Switch, View } from 'react-native';
@@ -204,6 +204,7 @@ export default function Settings() {
                 chevron={false}
               />
             ) : null}
+            <Row Icon={Factory} tone="lavender" label="Join a Factory" sub="A computer your team works on together: paste or type the invite a teammate sent" onPress={() => router.push('/join')} />
             {canControl && control && !acc && !addon ? (
               <Row
                 Icon={Download}

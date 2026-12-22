@@ -159,6 +159,10 @@ describe('a chat that works in worktrees', () => {
           return { ok: true } as never;
         },
         setAutopilot: () => undefined,
+        archive: async () => true,
+        restore: async () => undefined,
+        remove: async () => true,
+        deleteLoss: async () => ({ files: 0, unpushed: 0 }),
       });
     await expect(tools([wt('wt-1'), wt('wt-2')]).merge(undefined, {})).rejects.toThrow(/wt-1.*wt-2|wt-2.*wt-1/);
     expect(merged).toEqual([]);

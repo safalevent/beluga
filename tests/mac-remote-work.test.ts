@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { initialAppState, reduceApp } from '../src/client/screen.js';
+import type { Action, AppState } from '../src/core/store.js';
 import type { MachineView } from '../src/machines/machines.js';
-import { type RemoteSnapshot, type RemoteSource, onlyItsWork, remoteDashboards, remoteOnlyProjects, remotePlans, remoteSentinels, remoteChats, TASK_LIMIT, remoteTasks, remoteTasksIn, remoteWorkIn, tasksOf } from '../packages/mac/src/machines/remote-work.js';
+import { type RemoteSnapshot, type RemoteSource, onlyItsWork, snapshotOf, remoteDashboards, remoteOnlyProjects, remotePlans, remoteSentinels, remoteChats, TASK_LIMIT, remoteTasks, remoteTasksIn, remoteWorkIn, tasksOf } from '../packages/mac/src/machines/remote-work.js';
 import { matchRemoteChats, sidebarResults } from '../packages/mac/src/layout/sidebar-search-model.js';
 
 /**
@@ -45,6 +47,32 @@ describe('every computer in the sidebar', () => {
 
   it('a computer’s projects this Mac doesn’t have show on their own', () => {
     expect(remoteOnlyProjects([{ name: 'bob-api' }], sources).map((t) => `${t.item.name}@${t.machine.name}`)).toEqual(['scraper@build-box']);
+  });
+});
+
+describe('a chat’s worktrees go to the other computers with it', () => {
+  const w = (id: string, over: object) => ({ id, name: id, path: `/x/${id}`, projectRoot: '/api', kind: 'worktree', createdAt: 1, projectId: 'api', external: false, ...over });
+  const state = (chat: object = {}, prefs: object = {}): AppState =>
+    [
+      { type: 'projects', projects: [{ id: 'chats', name: 'Chats', root: '', base: '', workspaces: [w('job', { kind: 'chat', projectId: 'chats', worktrees: ['tree'], ...chat })] }, { id: 'api', name: 'api', root: '/api', base: '', workspaces: [w('tree', { chat: 'job' }), w('task', { startedInChat: 'ws:job' })] }] },
+      { type: 'prefs', prefs: { agentThreads: false, chatCategories: false, ...prefs } },
+    ].reduce<AppState>((st, a) => reduceApp(st, a as Action), initialAppState('room'));
+  const links = (st: AppState) => Object.fromEntries(snapshotOf(st, NOW).projects.flatMap((p) => p.workspaces).map((x) => [x.id, [x.chat, x.under]]));
+
+  it('one it works in opens the chat; one it started as a task only sits under it', () => {
+    const want = { job: [undefined, undefined], tree: ['job', 'job'], task: [undefined, 'job'] };
+    expect(links(state())).toEqual(want);
+    // That computer's own categories don't flatten it here.
+    expect(links(state({}, { chatCategories: true }))).toEqual(want);
+  });
+
+  it('with the chat archived, each is on its own', () => {
+    expect(links(state({ archived: true }))).toEqual({ tree: [undefined, undefined], task: [undefined, undefined] });
+  });
+
+  it('search opens the chat', () => {
+    const src: RemoteSource = { machine: box, snapshot: snapshotOf(state(), NOW), live: true };
+    expect(matchRemoteChats('tree', [src]).map((m) => m.id)).toEqual(['job']);
   });
 });
 

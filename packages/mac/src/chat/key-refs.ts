@@ -27,18 +27,29 @@ export function splitKeyRefs(text: string, names: ReadonlySet<string>): KeyPiece
 /** A key chip's link in a message's Markdown. */
 export const KEY_LINK = 'beluga-key:';
 
-/** Markdown with each known `$NAME` a link the message draws as a chip (code and links left alone). */
+/** Inline code, or a Markdown link or image (an attachment is one): what a `$NAME` is left alone inside. */
+const CODE_OR_LINK = /(`+)(?!`).*?(?<!`)\1(?!`)|!?\[(?:[^[\]]|\[[^[\]]*\])*\]\((?:<[^>]*>[^()]*|(?:[^()]|\([^()]*\))*)\)/g;
+
+/** Markdown with each known `$NAME` a link the message draws as a chip (code and links left alone, not the words beside them). */
 export function linkKeyRefs(markdown: string, names: ReadonlySet<string>): string {
   if (!names.size || !markdown.includes('$')) return markdown;
+  const link = (words: string): string =>
+    splitKeyRefs(words, names)
+      .map((p) => ('name' in p ? `[${p.name}](${KEY_LINK}${p.name})` : p.text))
+      .join('');
   let fenced = false;
   return markdown
     .split('\n')
     .map((line) => {
       if (/^\s*```/.test(line)) fenced = !fenced;
-      if (fenced || line.includes('`') || line.includes('](')) return line;
-      return splitKeyRefs(line, names)
-        .map((p) => ('name' in p ? `[${p.name}](${KEY_LINK}${p.name})` : p.text))
-        .join('');
+      if (fenced) return line;
+      let out = '';
+      let last = 0;
+      for (const m of line.matchAll(CODE_OR_LINK)) {
+        out += link(line.slice(last, m.index)) + m[0];
+        last = m.index + m[0].length;
+      }
+      return out + link(line.slice(last));
     })
     .join('\n');
 }

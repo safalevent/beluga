@@ -69,7 +69,7 @@ describe('Runs With on a factory', () => {
     // Not used until its CLI says it's signed in.
     expect(() => f.subs.chosen('claude', { channel: 'ws:1' })).not.toThrow();
     f.items.set('ws:0', { owner: A, runsWith: { kind: 'mine', agent: 'claude' } });
-    expect(() => f.subs.chosen('claude', { channel: 'ws:0' })).toThrow(/signed out/);
+    expect(() => f.subs.chosen('claude', { channel: 'ws:0' })).toThrow(/not signed in/);
     await f.subs.check();
     f.items.set('ws:1', { owner: A, runsWith: { kind: 'mine', agent: 'claude' } });
     f.items.set('ws:2', { owner: B, runsWith: { kind: 'mine', agent: 'claude' } });
@@ -100,7 +100,7 @@ describe('Runs With on a factory', () => {
     f.store.dispatch({ type: 'subscription_state', states: { [`claude:${a}`]: { limitedUntil: T0 + 60_000 } } });
     expect(() => f.subs.chosen('claude', { channel: 'ws:1' })).toThrow(new RunsWithWait('Your Claude sign-in is at its limit: it resets at 16:00.'));
     f.store.dispatch({ type: 'subscription_state', states: { [`claude:${a}`]: { signedIn: false } } });
-    expect(() => f.subs.chosen('claude', { channel: 'ws:1' })).toThrow(/signed out/);
+    expect(() => f.subs.chosen('claude', { channel: 'ws:1' })).toThrow(/not signed in/);
 
     await f.signIns.remove({ peer: A, admin: false }, 'claude', a);
     expect(() => f.subs.chosen('claude', { channel: 'ws:1' })).toThrow(/was removed/);

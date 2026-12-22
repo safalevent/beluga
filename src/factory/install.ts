@@ -1,4 +1,5 @@
 import type { FactoryTool } from '../shared/factory.js';
+import { DESKTOP_TOOL } from './desktop-tool.js';
 
 /**
  * Installing tools on a factory from afar (BLG-1557): a fixed list of known tools, each with its
@@ -37,6 +38,8 @@ export const TOOLS: Readonly<Record<FactoryTool, ToolSpec>> = {
   claude: { label: 'Claude Code', bin: 'claude', how: {}, npm: '@anthropic-ai/claude-code' },
   codex: { label: 'Codex', bin: 'codex', how: {}, npm: '@openai/codex' },
   opencode: { label: 'OpenCode', bin: 'opencode', how: {}, npm: 'opencode-ai' },
+  // The factory's desktop (BLG-1664): Linux only, admins install it from the factory's page.
+  desktop: DESKTOP_TOOL,
 };
 
 export const isKnownTool = (id: string): id is FactoryTool => Object.hasOwn(TOOLS, id);

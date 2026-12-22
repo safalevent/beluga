@@ -57,6 +57,12 @@ export class FakeClaude {
           continue;
         }
         yield { type: 'user', parent_tool_use_id: null, session_id: session, message: { content: [{ type: 'tool_result', tool_use_id: id, content: `${words}\n`, is_error: false }] } };
+        // A PostToolUse hook that says stop ends the turn there: success, with no words (checked against Claude Code 2.1).
+        const after = (await (options.hooks?.PostToolUse?.[0]?.hooks[0] as HookCallback | undefined)?.({ hook_event_name: 'PostToolUse', tool_name: 'Bash' } as never, id, { signal: new AbortController().signal })) as { continue?: boolean } | undefined;
+        if (after?.continue === false) {
+          yield { type: 'result', subtype: 'success', is_error: false, result: '', ...usage };
+          continue;
+        }
         yield { type: 'assistant', parent_tool_use_id: null, session_id: session, message: { content: [{ type: 'text', text: `echo: ${words}` }] } };
         yield { type: 'result', subtype: 'success', is_error: false, result: `echo: ${words}`, ...usage };
       }

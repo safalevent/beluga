@@ -1,5 +1,6 @@
 import * as Dropdown from '@radix-ui/react-dropdown-menu';
-import { FitContent } from '../components/SpecMenu.js';
+import { type ComponentPropsWithoutRef, type ReactNode, forwardRef } from 'react';
+import { type ActionItem, ActionsDropdown, FitContent } from '../components/SpecMenu.js';
 import { Icon } from '../components/Icon.js';
 import { cx } from '../components/ui.js';
 import m from '../components/SpecMenu.module.css';
@@ -7,9 +8,11 @@ import { useBeluga, useMachine } from '../lib/beluga.js';
 import { type NativeRow, nativeDropdown } from '../lib/native-menu.js';
 import { MachineMark, placeMark } from '../machines/MachineMark.js';
 import { HereMark } from '../machines/HereMark.js';
-import { ASLEEP_LINE } from '../machines/runs-on-model.js';
+import { usePlaceMachines } from '../machines/places.js';
+import { ASLEEP_LINE, HERE } from '../machines/runs-on-model.js';
 import { SWITCH_HERE, type SwitchControl } from '../machines/switch-on-send.js';
 import { useMachines } from '../machines/use-machines.js';
+import { PlaceMark } from './RunsOn.js';
 import s from './composer.module.css';
 import r from './runs-on.module.css';
 
@@ -48,13 +51,71 @@ function chipWords(c: SwitchControl, busy: boolean): ChipWords {
   return { lead: 'Runs on', name: there, hint: busy ? 'after its turn' : 'with your next message' };
 }
 
-export function RunsOnSwitch({ control: c, busy }: Props) {
+/** What the chip shows now: where it runs, or the pick waiting for Send. */
+function useChip(c: SwitchControl, busy: boolean) {
   const { home } = useBeluga();
   const page = useMachine();
   const here = useMachines(home).find((x) => x.id === page);
-  const words = chipWords(c, busy);
+  const machines = usePlaceMachines();
   const pickedTo = c.pending && c.target ? c.pending.to : undefined;
-  const moving = c.pending?.phase === 'moving' || c.pending?.phase === 'waiting';
+  return {
+    here,
+    now: <PlaceMark value={page ?? HERE} machines={machines} size={13} />,
+    // A factory shows its own mark, not a computer's.
+    mark: <PlaceMark value={pickedTo ?? page ?? HERE} machines={machines} />,
+    words: chipWords(c, busy),
+    pickedTo,
+    moving: c.pending?.phase === 'moving' || c.pending?.phase === 'waiting',
+  };
+}
+type Chip = ReturnType<typeof useChip>;
+
+/** The chip's button, as its menu's trigger. */
+const ChipButton = forwardRef<HTMLButtonElement, { readonly chip: Chip; readonly phase: string } & ComponentPropsWithoutRef<'button'>>(function ChipButton({ chip: { mark, words, pickedTo, moving }, phase, ...rest }, ref) {
+  return (
+    <button ref={ref} type="button" {...rest} className={cx(s.chip, r.chip, words.warn && r.held)} aria-label={`${words.lead} ${words.name}${words.tail ? ` ${words.tail}` : ''}`} title={words.warn ? words.tail : undefined} data-runs-on={pickedTo ?? 'now'} data-runs-on-phase={phase}>
+      {/* In the box only another place is worth words (BLG-1421): a move or a failed one says so; where it runs is its mark and name. */}
+      {words.lead === 'Runs on' ? null : <span className={r.words} data-runs-on-words>{words.lead}</span>}
+      {words.warn ? null : mark}
+      <span className={s.chipLabel}>{words.name}</span>
+      {words.tail ? <span className={cx(r.tail, words.warn && r.why)}>{words.tail}</span> : null}
+      {moving ? null : <Icon name="chevronDown" size={9} />}
+    </button>
+  );
+});
+
+/** The chip with its menu (`children`), the hint beside it and the ✕ that takes the pick back. */
+function ChipRow({ control: c, chip, children }: { readonly control: SwitchControl; readonly chip: Chip; readonly children: ReactNode }) {
+  const undo = c.pending?.phase === 'failed' ? 'Dismiss' : `Stay on ${c.fromName}`;
+  return (
+    <span className={r.switch}>
+      {children}
+      {chip.words.hint ? <span className={r.tail} data-runs-on-hint>{chip.words.hint}</span> : null}
+      {c.pending && !chip.moving ? (
+        <button type="button" className={r.undo} onClick={c.undo} aria-label={undo} title={undo}>
+          <Icon name="x" size={9} />
+        </button>
+      ) : null}
+    </span>
+  );
+}
+
+/** A chat's chip (BLG-1721): the same pick, from Continue On ▸'s rows (`items`), which also say what it runs with on a factory. */
+export function ChatRunsOn({ control: c, busy, items }: Props & { readonly items: readonly ActionItem[] }) {
+  const chip = useChip(c, busy);
+  const now: ActionItem = { label: c.fromName, hint: 'Where it runs now', mark: chip.now, checked: !chip.pickedTo, onSelect: c.undo };
+  return (
+    <ChipRow control={c} chip={chip}>
+      <ActionsDropdown align="start" items={[now, ...items.map((row, i) => (i === 0 ? { ...row, separate: true } : row))]}>
+        <ChipButton chip={chip} phase={c.pending?.phase ?? 'none'} disabled={chip.moving} />
+      </ActionsDropdown>
+    </ChipRow>
+  );
+}
+
+export function RunsOnSwitch({ control: c, busy }: Props) {
+  const chip = useChip(c, busy);
+  const { here, pickedTo, moving } = chip;
   const rows: { value: string; label: string; line: string; machine?: typeof here; disabled?: boolean }[] = [
     { value: '', label: c.fromName, line: 'Where it runs now', machine: here },
     ...c.targets.map((t) => ({ value: t.machine?.id ?? SWITCH_HERE, label: t.place.name, line: t.asleep ? ASLEEP_LINE : 'Moves there with your next message: branch, changes and conversation', machine: t.machine })),
@@ -71,21 +132,11 @@ export function RunsOnSwitch({ control: c, busy }: Props) {
       ...(row.disabled ? { disabled: true } : {}),
       onSelect: () => c.pick(row.value),
     }));
-  const target = c.target;
-  const shown = target ? target.machine : here;
-  const mark = shown ? <MachineMark machine={shown} size={12} /> : <HereMark size={12} />;
   return (
-    <span className={r.switch}>
+    <ChipRow control={c} chip={chip}>
       <Dropdown.Root modal={false}>
         <Dropdown.Trigger asChild disabled={moving} {...nativeDropdown(nativeRows)}>
-          <button type="button" className={cx(s.chip, r.chip, words.warn && r.held)} aria-label={`${words.lead} ${words.name}${words.tail ? ` ${words.tail}` : ''}`} title={words.warn ? words.tail : undefined} data-runs-on={pickedTo ?? 'now'} data-runs-on-phase={c.pending?.phase ?? 'none'}>
-            {/* In the box only another place is worth words (BLG-1421): a move or a failed one says so; where it runs is its mark and name. */}
-            {words.lead === 'Runs on' ? null : <span className={r.words} data-runs-on-words>{words.lead}</span>}
-            {words.warn ? null : mark}
-            <span className={s.chipLabel}>{words.name}</span>
-            {words.tail ? <span className={cx(r.tail, words.warn && r.why)}>{words.tail}</span> : null}
-            {moving ? null : <Icon name="chevronDown" size={9} />}
-          </button>
+          <ChipButton chip={chip} phase={c.pending?.phase ?? 'none'} />
         </Dropdown.Trigger>
         <Dropdown.Portal>
           <FitContent className={cx(m.menu, r.menu)} align="start" aria-label="Runs on">
@@ -103,12 +154,6 @@ export function RunsOnSwitch({ control: c, busy }: Props) {
           </FitContent>
         </Dropdown.Portal>
       </Dropdown.Root>
-      {words.hint ? <span className={r.tail} data-runs-on-hint>{words.hint}</span> : null}
-      {c.pending && !moving ? (
-        <button type="button" className={r.undo} onClick={c.undo} aria-label={c.pending.phase === 'failed' ? 'Dismiss' : `Stay on ${c.fromName}`} title={c.pending.phase === 'failed' ? 'Dismiss' : `Stay on ${c.fromName}`}>
-          <Icon name="x" size={9} />
-        </button>
-      ) : null}
-    </span>
+    </ChipRow>
   );
 }

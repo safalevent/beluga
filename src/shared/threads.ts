@@ -139,3 +139,27 @@ export const THREAD_LIMIT_ROWS: ReadonlyArray<{ readonly key: keyof ThreadLimits
   { key: 'treeLive', label: 'Kept in one chat’s tree', detail: 'Threads under one chat that are not archived.', presets: [10, 30, 100, 250, 500] },
   { key: 'macRunning', label: 'Working at once on this computer', detail: 'Threads working or queued in all your chats.', presets: [8, 16, 32, 64, 128] },
 ];
+
+/**
+ * A thread started on another place (BLG-1667, BLG-1683): its chat lives there; this computer keeps
+ * this record (on disk, and in the store for the Threads panel), follows its turn over the place's
+ * link, and delivers its answer to the parent like a local thread's.
+ */
+export interface AwayThread {
+  /** Its id here ("away:<uuid>"), for thread_status, thread_stop and the panel. */
+  readonly id: string;
+  readonly parent: string;
+  readonly place: string;
+  readonly placeName: string;
+  /** Its worktree there. */
+  readonly worktree: string;
+  readonly title: string;
+  readonly task: string;
+  readonly agent?: string;
+  readonly model?: string;
+  readonly startedAt: number;
+  /** Running there until its turn ends (or the place says it's gone). */
+  readonly state: 'running' | ThreadEnd;
+  readonly outcome?: { readonly summary: string; readonly at: number; readonly delivered: boolean };
+  readonly stopped?: { readonly by: 'person' | 'agent'; readonly at: number };
+}

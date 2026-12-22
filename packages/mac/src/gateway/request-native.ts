@@ -165,7 +165,7 @@ export function useRequestPopup(client: SocketClient): void {
     const update = (): void => {
       const st = client.store.getState();
       // Claude streams all the time: only what the card is made of counts.
-      const parts = [st.approvals, st.questions, st.plans, st.board, st.prefs, st.attention, st.view, st.network.self, st.gateway.tasks, st.projects];
+      const parts = [st.approvals, st.questions, st.plans, st.board, st.prefs, st.attention, st.view, st.network.self, st.gateway.tasks, st.projects, st.triage];
       if (wasPreview === preview && parts.length === seen.length && parts.every((p, i) => p === seen[i])) return;
       seen = parts;
       wasPreview = preview;

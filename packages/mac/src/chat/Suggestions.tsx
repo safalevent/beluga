@@ -3,6 +3,7 @@ import type { Suggestion, SuggestionKind } from '@beluga/ui/suggest.js';
 import { type IssueStatus, STATUS_INFO } from '@beluga/core/board/model.js';
 import { Icon, type IconName } from '../components/Icon.js';
 import { cx } from '../components/ui.js';
+import { PlaceIcon } from '../machines/PlaceIcon.js';
 import { StatusIcon } from '../tasks/marks.js';
 import s from './composer.module.css';
 
@@ -23,12 +24,15 @@ const KIND_ICON: Record<SuggestionKind, IconName> = {
   chat: 'chat',
   option: 'check',
   key: 'key',
+  place: 'server',
 };
 
 /** A section's heading above its first row: Claude's skills, tasks, chats, other projects' tasks. */
 export function sectionOf(sug: Suggestion, prev: Suggestion | undefined): string | undefined {
   if (sug.task?.elsewhere && !prev?.task?.elsewhere) return 'In other projects, not this one';
   if (sug.task && !sug.task.elsewhere && !prev?.task) return 'Tasks';
+  if (sug.kind === 'place' && prev?.kind !== 'place') return 'Places';
+  if ((sug.kind === 'file' || sug.kind === 'folder') && prev?.kind === 'place') return 'Files';
   if (sug.kind === 'key' && prev?.kind !== 'key') return 'Keys for this chat';
   if (sug.kind === 'chat' && prev?.kind !== 'chat') return 'Chats';
   if (sug.kind === 'skill' && prev?.kind !== 'skill') return 'Your agent’s skills and commands';
@@ -43,7 +47,7 @@ export function SuggestionBody({ sug, asking = false }: { sug: Suggestion; askin
       {sug.kind || sug.mark ? (
         <span className={s.sugIcon} aria-hidden="true">
           {/* An agent's tag shows its own mark (BLG-520): Claude Code's, Codex's, a local model's. */}
-          <Icon name={sug.mark ?? KIND_ICON[sug.kind!]} size={12} />
+          {sug.place ? <PlaceIcon place={sug.place} size={12} /> : <Icon name={sug.mark ?? KIND_ICON[sug.kind!]} size={12} />}
         </span>
       ) : null}
       <span className={s.sugLabel}>{sug.label}</span>

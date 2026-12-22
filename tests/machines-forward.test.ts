@@ -1,7 +1,8 @@
 import { EventEmitter } from 'node:events';
 import net from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { TunnelMux, listenNear, portInUse, serveMemberModels, serveTunnels } from '../src/machines/forward.js';
+import { waitFor } from './helpers.js';
+import { TunnelMux, listenNear, portInUse, serveMember, serveTunnels } from '../src/machines/forward.js';
 import { runnerPorts } from '../src/shared/factory-models.js';
 import type { MessageSocket } from '../src/net/transport.js';
 
@@ -229,7 +230,7 @@ describe('a factory’s models for a member (BLG-1626)', () => {
     const other = await echo();
     const [appEnd, factoryEnd] = pair();
     let runners = [{ id: 'local-1', kind: 'local' as const, endpoint: `http://127.0.0.1:${runner}/v1`, model: 'qwen3.8-flash-next', label: 'qwen' }];
-    serveMemberModels(factoryEnd, () => new Set(runnerPorts(runners).map((p) => p.port)), { connect: (p) => net.connect(p, '127.0.0.1') });
+    serveMember(factoryEnd, { models: () => new Set(runnerPorts(runners).map((p) => p.port)), connect: (p) => net.connect(p, '127.0.0.1') });
     const app = new TunnelMux(appEnd, { side: 'a', mayOpen: () => false });
     expect(await talk(app, runner)).toBe('echo:hi');
     // Any other port there (sshd, a database) stays shut.
@@ -239,9 +240,38 @@ describe('a factory’s models for a member (BLG-1626)', () => {
     expect(await talk(app, runner)).toBe('');
   });
 
+  it('a page left in the middle of a big download lets go of the dev server', async () => {
+    let conns = 0;
+    const server = net.createServer((s) => {
+      conns++;
+      s.on('error', () => undefined).once('close', () => conns--);
+      const more = (): void => {
+        while (!s.destroyed && s.write(Buffer.alloc(64 * 1024)));
+      };
+      s.on('drain', more);
+      more();
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    stops.push(() => server.close());
+    const { port } = server.address() as net.AddressInfo;
+    const [appEnd, factoryEnd] = pair();
+    serveMember(factoryEnd, { models: () => new Set(), server: async () => ({ host: '127.0.0.1', still: () => true }) });
+    // The app's side by hand: it takes a whole window without an ack, so the factory has paused the server.
+    let bytes = 0;
+    appEnd.on('message', (text) => {
+      const frame = JSON.parse(text) as { t: string; b64?: string };
+      if (frame.t === 'data') bytes += Buffer.from(frame.b64!, 'base64').length;
+    });
+    appEnd.send(JSON.stringify({ t: 'open', id: 'a1', port }));
+    await waitFor(() => bytes > 1024 * 1024);
+    expect(conns).toBe(1);
+    appEnd.send(JSON.stringify({ t: 'close', id: 'a1' }));
+    await waitFor(() => conns === 0);
+  });
+
   it('never asks to listen for a member', async () => {
     const [appEnd, factoryEnd] = pair();
-    serveMemberModels(factoryEnd, () => new Set([8080]));
+    serveMember(factoryEnd, { models: () => new Set([8080]) });
     const app = new TunnelMux(appEnd, { side: 'a', mayOpen: () => false });
     await expect(app.listen(8080, true)).rejects.toThrow(/Not here/);
   });

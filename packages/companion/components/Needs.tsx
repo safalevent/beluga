@@ -82,14 +82,20 @@ export function sendOwn(n: NeedsYou, value: string | readonly string[]): boolean
 /** Swipes decide only when the card has a yes (an approval, a request); otherwise they put it back. */
 const decides = (n: NeedsYou): boolean => KNOWN.has(n.kind) && !n.choices?.length && !!mainOf(n);
 /** What a swipe that way does: answer with the card's own button, or (no such button) put it back for later. */
-const swipeAnswers = (n: NeedsYou, dir: 1 | -1): boolean => decides(n) && !!(dir === 1 ? mainOf(n) : dangerOf(n));
+const swipeAnswers = (n: NeedsYou, dir: 1 | -1): boolean => !(dir === 1 && n.readFirst) && decides(n) && !!(dir === 1 ? mainOf(n) : dangerOf(n));
 
-export function answer(n: NeedsYou, tone: 'main' | 'danger' | 'plain'): void {
+/** `whole`: all of it shows where you tapped. False: it opened to be read first, and nothing was answered. */
+export function answer(n: NeedsYou, tone: 'main' | 'danger' | 'plain', whole = false): boolean {
+  if (n.readFirst && !whole && tone !== 'danger') {
+    openDetail(n);
+    return false;
+  }
   const action = tone === 'main' ? mainOf(n) : tone === 'danger' ? dangerOf(n) : plainOf(n);
-  if (!action) return;
+  if (!action) return true;
   if (tone === 'main') haptic.success();
   else haptic.commit();
   void store.answer(n, calls.action(n, action), `${action.label} · ${n.title}`);
+  return true;
 }
 
 const openDetail = (n: NeedsYou) => router.push(`/need/${encodeURIComponent(n.id)}`);
@@ -378,7 +384,7 @@ function SwipeCard({ item, depth, frontH, onMeasure, onGone }: { readonly item: 
           <Animated.View style={[{ position: 'absolute', left: 0, right: 0, top: 0 }, content]} onLayout={(e) => onMeasure(item.id, e.nativeEvent.layout.height)}>
             <Pressable onPress={() => openDetail(item)} onLongPress={() => (haptic.commit(), openDetail(item))} delayLongPress={400} style={{ padding: 18, gap: 14 }}>
               <NeedFace item={item} more onAnswered={() => fling(1)} />
-              <NeedButtons item={item} onAnswer={(t) => (answer(item, t), fling(t === 'main' ? 1 : -1))} />
+              <NeedButtons item={item} onAnswer={(t) => void (answer(item, t) && fling(t === 'main' ? 1 : -1))} />
             </Pressable>
           </Animated.View>
           <Animated.View pointerEvents="none" style={[styles.stamp, yesWash]}>

@@ -11,6 +11,7 @@ import type { SessionOptions, Session } from './session.js';
 import { appContextsOf } from '../mcp-apps/contexts.js';
 import { threadsOf } from './threads/launch.js';
 import { selfControlFor } from './chat-links/self-control.js';
+import { memberPolicyOf } from '../factory/host.js';
 import { needTriage } from './triage/launch.js';
 import type { ModelChoice } from './work-store.js';
 import { WorkspaceController } from './workspace-controller.js';
@@ -289,6 +290,7 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
       toast: (text, level) => session.toast(text, level),
       system: (text, level) => session.system(text, level),
       approvalTimeoutMs: () => session.approvalTimeoutMs,
+      ...(opts.movedGraceMs !== undefined ? { movedGraceMs: opts.movedGraceMs } : {}),
       refreshUsage: () => session.refreshUsage(),
       canEditIn: (peerId, channel) => invites.canEditIn(peerId, channel),
       // Claude's gh works on origin's repository, as Beluga does: a fork's own, not the original (yours win when set).
@@ -432,11 +434,28 @@ const runsWell = (command: readonly string[] | undefined, env: Readonly<Record<s
     execFile(command[0]!, command.slice(1), { windowsHide: true, env, timeout: SIGN_OUT_MS, shell: /\.(cmd|bat)$/i.test(command[0]!) }, (err) => resolve(!err));
   });
 
-/** Beluga controls itself: your own agent merges, sets Full Autopilot and restores a chat it messages, as you do in the app. */
+/** Beluga controls itself: your own agent merges, sets Full Autopilot, puts chats away and restores a chat it messages, as you do in the app. */
 function selfControlParts(session: Session, ctl: WorkspaceController | undefined): Pick<ConstructorParameters<typeof AgentHost>[0], 'selfControl' | 'restoreChat'> {
   if (!ctl) return {};
   return {
-    selfControl: (channel) => selfControlFor(channel, { state: () => session.store.getState(), selfId: () => session.selfId, merge: (id, o) => ctl.merge(id, o), setAutopilot: (c, on) => session.setAutopilot(c, on) }),
+    selfControl: (channel) =>
+      selfControlFor(channel, {
+        state: () => session.store.getState(),
+        selfId: () => session.selfId,
+        merge: (id, o) => ctl.merge(id, o),
+        setAutopilot: (c, on) => session.setAutopilot(c, on),
+        archive: (id) => ctl.archive(id),
+        restore: (id, failed) => ctl.restore(id, failed, { stay: true }),
+        remove: (id, told) => ctl.remove(id, { told }),
+        deleteLoss: (id) => ctl.deleteLoss(id),
+        refuses: (method, id) => {
+          const policy = memberPolicyOf(session);
+          if (!policy) return undefined;
+          // A factory holds several members' chats: the member whose message this run answers decides, by the app's own rule.
+          const run = session.host.memberRun(channel);
+          return run ? policy.refuses(run.member, method, [id]) : 'On a factory, only a turn that one member started can archive, restore or delete chats.';
+        },
+      }),
     restoreChat: (id) => ctl.restoreForMessage(id),
   };
 }

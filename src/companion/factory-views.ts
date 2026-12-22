@@ -1,5 +1,5 @@
-import type { FactoryView, RunsWith } from '../shared/factory.js';
-import { AGENTS, lockLine, maySee, mayWork } from '../shared/factory.js';
+import type { FactoryItem, FactoryView, RunsWith } from '../shared/factory.js';
+import { AGENTS, lockLine, maySee, mayWork, meOn, notRunningWhy } from '../shared/factory.js';
 import type { FactoryItemView, FactoryQueueView, FactoryRunsWithView, PhoneFactoryView } from './protocol.js';
 
 /**
@@ -18,10 +18,15 @@ export function phoneFactories(factories: readonly FactoryView[] | undefined): P
 
 function phoneFactory(f: FactoryView): PhoneFactoryView {
   // An older daemon leaves your peer id out: then nothing there is yours (never the factory's own, whose owner is '').
-  const me = f.you.peerId ?? '-';
+  const me = meOn(f) ?? '-';
   const admin = f.you.role === 'admin';
   const nameOf = (peer: string): string => (peer === me ? 'You' : (f.members.find((m) => m.peerId === peer)?.name ?? 'The factory'));
   const runsWith = runsWithOf(f);
+  // A chat's worktree opens that chat; one whose chat isn't in your list says nothing of it.
+  const chatOf = (i: FactoryItem): Pick<FactoryItemView, 'chat' | 'worktreeOf'> => {
+    const chat = i.chat ? f.items.find((x) => x.item.kind === 'chat' && x.item.id === i.chat && maySee(x.owned, me)) : undefined;
+    return chat ? { chat: clip(chat.item.id, 200), worktreeOf: clip(chat.title, 200) } : {};
+  };
   return {
     id: f.id,
     name: clip(f.name, 80),
@@ -44,6 +49,7 @@ function phoneFactory(f: FactoryView): PhoneFactoryView {
           access: i.owned.access,
           readOnly: !mayWork(i.owned, me),
           running: i.running,
+          ...chatOf(i),
           ...(i.unattended ? { unattended: true } : {}),
           ...(i.ended ? { ended: i.ended } : {}),
         }),
@@ -58,13 +64,14 @@ function phoneFactory(f: FactoryView): PhoneFactoryView {
         position: q.position,
         at: q.at,
         ...(q.why ? { why: clip(q.why, 400) } : {}),
-        runsWith: clip(labelOf(q.runsWith, f), 120),
+        runsWith: clip(labelOf(q.runsWith, f, q.owner === me), 120),
         ...(q.unattended ? { unattended: true } : {}),
         ...(q.pr ? { pr: q.pr } : {}),
       }),
     ),
     runsWith,
-    ...(admin && f.health && f.health.level !== 'ok' ? { health: { level: f.health.level, line: clip(f.health.line, 400) } } : {}),
+    // Every member's page shows Health (BLG-1639), well or not.
+    ...(f.health ? { health: { level: f.health.level, line: clip(f.health.line, 400) } } : {}),
     ...(lockLine(f.lock) ? { lock: clip(lockLine(f.lock)!, 400) } : {}),
   };
 }
@@ -81,13 +88,21 @@ function runsWithOf(f: FactoryView): FactoryRunsWithView[] {
     const own = f.runners.flatMap((r): FactoryRunsWithView[] => ((r.kind === 'subscription' || r.kind === 'key') && r.agent === agent ? [{ label: clip(r.label, 120), group: clip(`${name} · ${r.label}`, 120), value: { kind: 'factory', id: r.id } }] : []));
     return [mine, ...own];
   });
-  const local = f.runners.flatMap((r): FactoryRunsWithView[] => (r.kind === 'local' ? [{ label: clip(`${r.model} on ${f.name}`, 120), group: clip(`On ${f.name}`, 120), value: { kind: 'local', endpoint: r.endpoint, model: r.model } }] : []));
+  const local = f.runners.flatMap((r): FactoryRunsWithView[] => (r.kind === 'local' ? [{ label: clip(`${r.model} on ${f.name}`, 120), group: clip(`On ${f.name}`, 120), value: { kind: 'local', endpoint: r.endpoint, model: r.model }, ...(notRunningWhy(r, f.name) ? { why: clip(notRunningWhy(r, f.name)!, 200) } : {}) }] : []));
   return [...byAgent, ...local].slice(0, 16);
 }
 
-/** What a piece of work runs with, in words. */
-function labelOf(r: RunsWith, f: FactoryView): string {
-  if (r.kind === 'mine') return `Its owner’s ${AGENT_NAMES[r.agent]}`;
+/**
+ * What a piece of work runs with, in words, with the account by name when the factory said it
+ * (BLG-1647): "Your Claude · a•••@example.com", "The factory’s Claude · k•••@example.com". Another
+ * member's own account is never named: only whose it is.
+ */
+function labelOf(r: RunsWith, f: FactoryView, mine: boolean): string {
+  const as = (account: string | undefined): string => (account ? ` · ${account}` : '');
   if (r.kind === 'local') return `${r.model} on ${f.name}`;
-  return f.runners.find((x) => x.id === r.id)?.label ?? 'The factory’s own';
+  if (r.kind === 'mine') return mine ? `Your ${AGENT_NAMES[r.agent]}${as(f.you.accounts?.find((a) => a.agent === r.agent)?.mine?.account)}` : `Its owner’s ${AGENT_NAMES[r.agent]}`;
+  const [agent, id] = r.id.split(':');
+  const main = id === 'main' ? f.you.accounts?.find((a) => a.agent === agent)?.factory : undefined;
+  const runner = f.runners.find((x) => x.id === r.id);
+  return `${main?.label ?? runner?.label ?? 'The factory’s own'}${as(main?.account ?? (runner?.kind === 'subscription' ? runner.account : undefined))}`;
 }

@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { belugaHome } from '../core/home.js';
@@ -9,7 +9,7 @@ import { loadDeviceKeys } from '../machines/device-key.js';
 import { STANDBY_IDENTITY } from '../machines/identity-load.js';
 import { readJson, writeJson } from '../net/mesh/files.js';
 import { makeBackup, restoreBackup, saveBackup } from '../factory/backup.js';
-import type { FactoryView, Invite, Role } from '../shared/factory.js';
+import type { FactoryView, Invite, Role, SetupChecklist } from '../shared/factory.js';
 import { type Exit, type Io, errorText } from './io.js';
 
 /**
@@ -22,6 +22,7 @@ export interface FactoryLink {
   invite(id: string): Promise<Invite>;
   setRole(id: string, peerId: string, role: Role): Promise<unknown>;
   remove(id: string, peerId: string): Promise<unknown>;
+  setupStatus(id: string): Promise<SetupChecklist>;
 }
 
 export const factoryLinkOf = (client: SocketClient): FactoryLink => ({
@@ -29,6 +30,7 @@ export const factoryLinkOf = (client: SocketClient): FactoryLink => ({
   invite: (id) => client.call('factory.invite', id) as Promise<Invite>,
   setRole: (id, peerId, role) => client.call('factory.members.setRole', id, peerId, role),
   remove: (id, peerId) => client.call('factory.members.remove', id, peerId),
+  setupStatus: (id) => client.call('factory.setup.status', id) as Promise<SetupChecklist>,
 });
 
 /** Why this Beluga can't become a factory: it holds someone's account (a member's key must never be on it). */
@@ -73,58 +75,182 @@ export function inviteWords(invite: Invite, qr: (text: string) => readonly strin
 
 const qrOf = async (): Promise<(text: string) => readonly string[]> => (await import('./qr.js')).qrLines;
 
+export interface SetupDeps {
+  readonly withLink: <T>(use: (link: FactoryLink) => Promise<T>) => Promise<T | undefined>;
+  /** The service steps, given so a test runs without systemd (default: service.ts on this computer). */
+  readonly service?: ServiceSteps;
+  /** How long to wait for Beluga to answer as the factory. */
+  readonly answerWaitMs?: number;
+}
+
+export interface SetupOptions {
+  readonly name?: string;
+  readonly ask: (q: string) => Promise<string>;
+  readonly json?: boolean;
+  /** 'factory': stop after the factory step (root writes the system unit next, BLG-1650). */
+  readonly until?: string;
+}
+
+/** Keeping Beluga running: started (or found running) by a service, else in the background; what to do when neither. */
+export interface ServiceSteps {
+  keep(io: Io): Promise<{ readonly state: 'ok' | 'warn' | 'fail'; readonly words: string; readonly fix?: string }>;
+  /** Start it again (it ran before this computer was a factory). */
+  restart(): Promise<string | undefined>;
+}
+
+const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+
+/** The factory this daemon is, when it answers as one. */
+const ownView = (link: FactoryLink, home: string): Promise<FactoryView | undefined> => link.list().then((all) => all.find((f) => f.id === ownId(home)));
+
 /**
- * `beluga factory setup [--name <name>] [--json]`. With --json (Set Up a Factory over SSH,
- * BLG-1566: machines.ssh.factorySetup) it asks nothing, refuses a Beluga that is already a factory
- * or someone's computer, and answers in one JSON line: { factory, link, code, expires }, or
- * { refused: 'factory' | 'computer', why, name? }, or { error }.
+ * `beluga factory setup [--name <name>] [--json]`, guided (BLG-1650): one line per step, a fix for
+ * each failure, the Set Up checks, then the invite and its QR. Running it again picks up where it
+ * stopped. As root it makes the service user first (factory-setup.ts: rootSetup) and runs this as it.
+ * With --json (Set Up a Factory over SSH, BLG-1566: machines.ssh.factorySetup) it asks nothing,
+ * refuses a Beluga that is already a factory or someone's computer, and answers in one JSON line:
+ * { factory, link, code, expires }, or { refused: 'factory' | 'computer', why, name? }, or { error }.
  */
-export async function setupFactory(opts: { readonly name?: string; readonly ask: (q: string) => Promise<string>; readonly json?: boolean }, io: Io, deps: { readonly withLink: <T>(use: (link: FactoryLink) => Promise<T>) => Promise<T | undefined> }): Promise<Exit> {
+export async function setupFactory(opts: SetupOptions, io: Io, deps: SetupDeps): Promise<Exit> {
   const home = belugaHome();
   const json = opts.json === true;
   const say = (line: string): void => (json ? undefined : io.out(line));
   const answer = (body: Record<string, unknown>): void => io.out(`${JSON.stringify(body)}\n`);
+  const { readProgress, stepLine, writeProgress } = await import('./factory-setup.js');
+  const done: string[] = [];
+  const stop = (step: string): Exit => (writeProgress(home, { done, stopped: step }), 1);
+  const before = readProgress(home);
+  if (!json && before?.stopped) say(`Picking up where the last setup stopped (${before.stopped}).\n`);
+
+  // 1. This computer is the factory.
   let name = readFactoryFile(home)?.name ?? '';
-  if (!isFactory(home)) {
+  const wasFactory = isFactory(home);
+  if (!wasFactory) {
     const why = whyNotFactory(home);
     if (why) {
       if (json) answer({ refused: 'computer', why });
-      else io.err(`${why}\n`);
-      return 1;
+      else say(stepLine('fail', why, 'set the factory up on a fresh Beluga, or run `beluga computers start-fresh` first.'));
+      return stop('factory');
     }
     const fallback = os.hostname().split('.')[0] || 'Factory';
     const typed = opts.name ?? (json ? fallback : await opts.ask(`What is this factory called? [${fallback}] `));
     name = typed.trim().slice(0, 80) || fallback;
     writeFactoryFile(home, { v: 1, name, icon: 'server', createdAt: Date.now() });
-    say(`This computer is the factory ${name} now: its own person, with its own key.\n`);
-    const { installService, serviceEnv } = await import('./service.js');
-    const quiet: Io = json ? { ...io, out: () => undefined } : io;
-    const installed = await installService(serviceEnv(), quiet).catch((err: unknown) => (quiet.err(`${errorText(err)}\n`), 1 as const));
-    if (installed !== 0) quiet.err('Start Beluga with `beluga up` (or restart it, if it runs) so it runs as the factory.\n');
+    say(stepLine('ok', `This computer is the factory ${name} now: its own person, with its own key`));
   } else if (json) {
     answer({ refused: 'factory', name, why: `This computer is already the factory ${name}: join it with an invite from one of its admins.` });
     return 1;
   } else {
-    io.out(`This computer is already the factory ${name}. Here is a new invite.\n`);
+    say(stepLine('ok', `This computer is the factory ${name}`));
   }
-  // The daemon starts as a factory: then the first invite (an admin's).
-  for (let i = 0; i < 30; i++) {
-    const done = await deps
-      .withLink(async (link) => {
-        const own = (await link.list()).find((f) => f.id === ownId(home));
-        if (!own) return undefined;
-        const invite = await link.invite(own.id);
-        if (json) answer({ factory: own.name, link: invite.link, code: invite.code, expires: invite.expires });
-        else io.out(inviteWords(invite, await qrOf()));
-        return 0 as const;
-      })
+  done.push('factory');
+  if (opts.until === 'factory') return writeProgress(home, { done }), 0;
+
+  // 2. Kept running.
+  const service = deps.service ?? (await realServiceSteps());
+  const kept = await service.keep(json ? { ...io, out: () => undefined } : io);
+  say(stepLine(kept.state, kept.words, kept.fix));
+  if (kept.state === 'fail') {
+    if (json) answer({ error: `${kept.words}. ${kept.fix ?? ''}`.trim() });
+    return stop('service');
+  }
+  done.push('service');
+
+  // 3. It answers, as the factory (once more after a restart: it may have run before it was one).
+  const waitMs = deps.answerWaitMs ?? 60_000;
+  let own: FactoryView | undefined;
+  for (let waited = 0, restarted = false; waited < waitMs; waited += 1000) {
+    let answered = false;
+    own = await deps
+      .withLink(async (link) => ((answered = true), ownView(link, home)))
       .catch(() => undefined);
-    if (done === 0) return 0;
-    await new Promise((r) => setTimeout(r, 1000));
+    if (own) break;
+    if (answered && !restarted && waited >= 5000) {
+      restarted = true;
+      await service.restart();
+    }
+    await sleep(1000);
   }
-  if (json) answer({ error: 'Beluga didn’t start as a factory there. Run `beluga up` on it, then `beluga factory invite`.' });
-  else io.err('Beluga didn’t start as a factory. Run `beluga up`, then `beluga factory invite`.\n');
-  return 1;
+  if (!own) {
+    const fix = 'see why with `beluga logs`, fix that, then run `beluga factory setup` again.';
+    if (json) answer({ error: 'Beluga didn’t start as a factory there. Run `beluga up` on it, then `beluga factory invite`.' });
+    else say(stepLine('fail', 'Beluga didn’t answer as the factory within a minute', fix));
+    return stop('answers');
+  }
+  say(stepLine('ok', `Beluga ${own.version} answers as ${own.name}`));
+  done.push('answers');
+
+  // 4. The Set Up checks (never stop the setup: the factory's page fixes them later).
+  if (!json && deps.withLink) {
+    const { checklistLines } = await import('./factory-setup.js');
+    const list = await deps.withLink((link) => link.setupStatus(own.id)).catch((err: unknown) => errorText(err));
+    if (list && typeof list === 'object') say(`\nWhat it has (the Set Up checks):\n${checklistLines(list)}`);
+    else say(stepLine('skip', `Couldn’t read the Set Up checks${typeof list === 'string' ? `: ${list}` : ''}`));
+  }
+  done.push('checks');
+
+  // 5. The invite (an admin's: the first one in).
+  const invite = await deps.withLink((link) => link.invite(own.id)).catch((err: unknown) => errorText(err));
+  if (!invite || typeof invite === 'string') {
+    if (json) answer({ error: `No invite: ${invite ?? 'Beluga stopped answering'}` });
+    else say(stepLine('fail', `Couldn’t make an invite${invite ? `: ${invite}` : ''}`, 'run `beluga factory invite`.'));
+    return stop('invite');
+  }
+  writeProgress(home, { done: [...done, 'invite'] });
+  if (json) answer({ factory: own.name, link: invite.link, code: invite.code, expires: invite.expires });
+  else io.out(`\n${inviteWords(invite, await qrOf())}`);
+  return 0;
+}
+
+/** On this computer: the system unit root wrote, else the user's own service, else Beluga in the background. */
+async function realServiceSteps(): Promise<ServiceSteps> {
+  const s = await import('./service.js');
+  const e = s.serviceEnv();
+  const system = e.platform === 'linux' && existsSync(s.SYSTEM_UNIT_PATH);
+  const active = async (user: boolean): Promise<boolean> => (await e.exec('systemctl', [...(user ? ['--user'] : []), 'is-active', s.SYSTEMD_UNIT])).out.trim() === 'active';
+  const background = async (): Promise<string | undefined> => {
+    const { runningDaemon } = await import('../daemon/files.js');
+    if (runningDaemon()) await (await import('./stop.js')).stop({ out: () => undefined, err: () => undefined });
+    const { startInBackground } = await import('./up.js');
+    const died = startInBackground();
+    let why: string | undefined;
+    void died.then((r) => (why = r));
+    for (let i = 0; i < 600 && !why && !runningDaemon(); i++) await sleep(100);
+    return runningDaemon() ? undefined : (why ?? 'it didn’t start');
+  };
+  return {
+    async keep() {
+      if (system) {
+        return (await active(false))
+          ? { state: 'ok', words: `Beluga runs as the system service ${s.SYSTEMD_UNIT}` }
+          : { state: 'fail', words: `The system service ${s.SYSTEMD_UNIT} isn’t running`, fix: `as root: \`sudo systemctl restart ${s.SYSTEMD_UNIT}\` (\`journalctl -u beluga\` says why it stopped), then \`beluga factory setup\` again.` };
+      }
+      if (s.serviceInstalled(e) && (e.platform !== 'linux' || (await active(true)))) return { state: 'ok', words: 'Beluga runs as a service, and starts by itself' };
+      // Its own lines stay quiet: this step says one line, and what to do when it can't.
+      const quiet: Io = { out: () => undefined, err: () => undefined };
+      if ((await s.installService(e, quiet).catch(() => 1)) === 0) {
+        return { state: 'ok', words: e.platform === 'linux' ? `Beluga runs as a systemd user service for ${e.user}, from boot` : 'Beluga runs as a launchd agent, from login' };
+      }
+      const bg = await background();
+      if (bg) return { state: 'fail', words: `Beluga didn’t start (${bg})`, fix: 'see why with `beluga logs`, fix that, then run `beluga factory setup` again.' };
+      const booted = e.platform === 'linux' ? await e.exec('systemctl', ['is-system-running']) : undefined;
+      const noSystemd = booted !== undefined && (booted.code === 127 || /offline|not been booted|Failed to connect/i.test(booted.out));
+      const fix = noSystemd
+        ? 'this computer doesn’t run systemd (a container?): make `beluga up --foreground` its command, as this user, to keep Beluga running.'
+        : e.platform === 'linux'
+          ? `for it to start at boot, run \`sudo beluga factory setup\` once as root (it turns lingering on for ${e.user}, or sets up a system service), or \`sudo loginctl enable-linger ${e.user}\`, then \`beluga factory setup\` again.`
+          : 'keep it running another way, or run `beluga service install` later.';
+      return { state: 'warn', words: 'Beluga runs now, but not as a service: it stops when this computer restarts', fix };
+    },
+    async restart() {
+      if (system) return 'The system service restarts only as root.';
+      if (s.serviceInstalled(e)) {
+        const r = e.platform === 'linux' ? await e.exec('systemctl', ['--user', 'restart', s.SYSTEMD_UNIT]) : await e.exec('launchctl', ['kickstart', '-k', `gui/${e.uid}/${s.LAUNCHD_LABEL}`]);
+        return r.code === 0 ? undefined : r.out;
+      }
+      return background();
+    },
+  };
 }
 
 /** `beluga factory status`. */

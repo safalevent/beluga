@@ -78,8 +78,8 @@ fn home_in(set: Option<PathBuf>, user_home: &std::path::Path) -> PathBuf {
     if let Some(dir) = set {
         return dir;
     }
-    let home = user_home.join(".beluga");
-    if home.exists() {
+    let home = user_home.join(crate::channel::home_name());
+    if home.exists() || crate::channel::is_pre() {
         return home;
     }
     [".klaud", ".klaude"]

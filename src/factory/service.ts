@@ -11,7 +11,7 @@ import { FACTORY_NOT_READY, type FactoryView, type Invite, type Role } from '../
 import type { DomainState } from '../core/store.js';
 import { askedByOf } from '../shared/asked-by.js';
 import type { Access, FactoryItem, ItemRef, PickUp, Waiting } from '../shared/factory.js';
-import { AccessBook, type BoardPort, FACTORY_OWNER, NOT_HERE, type OwnedItem, type TaskLike, memberRefuses } from './access.js';
+import { AccessBook, type BoardPort, FACTORY_OWNER, NOT_HERE, type OwnedItem, type TaskLike, memberRefuses, workOwner, worksIn } from './access.js';
 import type { FactoryHost, FactoryMethod, MemberPolicy } from './host.js';
 import { type FactoryAbout, InviteBook, JoinHost, type JoinResult } from './invites.js';
 import { FactoryError, MemberBook } from './members.js';
@@ -30,10 +30,12 @@ import { maySee } from '../shared/factory.js';
 import type { TaskHere } from './task-here.js';
 import { PickUpBook, runTimes } from './pick-up.js';
 import { liveFrom } from '../core/plans/progress.js';
+import { ownerChatOf } from '../ui/workspace-models.js';
+import type { Workspace } from '../workspaces/types.js';
 import { type RunThereDeps, type RunThereResult, runThere, sweepShortLived } from './run-there.js';
 
 /** factory.runThere's last argument, as it reaches the factory. */
-type RunThereOpts = { readonly sent?: { readonly token: string; readonly project: { readonly name: string; readonly origin?: string }; readonly from: string }; readonly keep?: boolean; readonly timeoutSec?: number };
+type RunThereOpts = { readonly sent?: { readonly token: string; readonly project: { readonly name: string; readonly origin?: string; readonly chat?: true }; readonly from: string }; readonly keep?: boolean; readonly timeoutSec?: number; readonly artifacts?: readonly string[] };
 import type { TaskReport } from '../shared/factory.js';
 
 /**
@@ -130,6 +132,7 @@ export class FactoryHere {
     this.follows = new FollowBook(path.join(dir, 'follows.json'));
     this.pickUps = new PickUpBook(path.join(dir, 'pick-up.json'));
     this.access.issues = () => (this.opts.state() as { board?: { issues?: readonly TaskLike[] } }).board?.issues ?? [];
+    this.access.find = (id) => this.opts.state().projects.flatMap((p) => p.workspaces).find((w) => w.id === id);
     this.drop = new FactoryDrop({ file: path.join(dir, 'drop.json'), folder: path.join(dir, 'drop'), members: this.members, held: () => (this.lock?.state.kind !== 'none' ? HELD_BY_LOCK : undefined), ...(opts.dropPort ? { port: opts.dropPort } : {}), ...(opts.log ? { log: opts.log } : {}) });
     this.mail = new FactoryMailbox({ dir: path.join(dir, 'mail'), isMember: (peer) => this.members.get(peer) !== undefined, drop: () => this.drop, ...(opts.log ? { log: opts.log } : {}) });
     this.linkRelay = new FactoryRelay({ keyFile: path.join(dir, 'relay-key.json'), node: opts.node, memberKey: (peer) => this.members.get(peer)?.card.publicKey, outsideClosed: () => this.door?.locked ?? false, ...(opts.log ? { log: opts.log } : {}) });
@@ -181,6 +184,8 @@ export class FactoryHere {
     },
     hidden: (peer) => (this.members.isAdmin(peer) ? new Set<string>() : this.access.hiddenFrom(this.opts.state(), peer)),
     admins: () => this.members.admins().map((m) => m.peerId),
+    workOwner: (id) => workOwner(this.opts.state(), this.access, id),
+    worksIn: (peer, id) => Boolean(this.members.get(peer)) && !this.door.gone(peer) && worksIn(this.opts.state(), this.access, peer, id),
     arrived: (workspaceId, access) => this.setAccess({ kind: 'worktree', id: workspaceId }, access),
   };
 
@@ -243,7 +248,7 @@ export class FactoryHere {
     const w = this.who();
     if (w.peer === FACTORY_OWNER) throw new FactoryError('run_there comes from a member’s chat.');
     if (!opts?.sent || !this.opts.runThere) throw new FactoryError('Send the worktree from your app or chat first (run_there does it).');
-    return runThere(this.opts.runThere, { token: opts.sent.token, project: opts.sent.project, from: opts.sent.from, command, ...(opts.keep ? { keep: true } : {}), ...(opts.timeoutSec ? { timeoutSec: opts.timeoutSec } : {}) });
+    return runThere(this.opts.runThere, { token: opts.sent.token, project: opts.sent.project, from: opts.sent.from, command, ...(opts.keep ? { keep: true } : {}), ...(opts.timeoutSec ? { timeoutSec: opts.timeoutSec } : {}), ...(opts.artifacts?.length ? { artifacts: opts.artifacts } : {}) });
   }
 
   /**
@@ -337,9 +342,14 @@ export class FactoryHere {
   private items(peer: string | undefined): FactoryItem[] {
     const state = this.opts.state();
     const members = new Set(this.members.live().map((m) => m.peerId));
+    // The chat a worktree works for: whoever may see the worktree sees it too (access.ts owned).
+    const chatOf = (w: Workspace): { readonly chat?: string } => {
+      const chat = w.kind === 'worktree' ? ownerChatOf(state.projects, w) : undefined;
+      return chat ? { chat: chat.id } : {};
+    };
     return state.projects.flatMap((p) =>
       p.workspaces
-        .filter((w) => (w.kind === 'chat' || w.kind === 'worktree') && !w.archived)
+        .filter((w) => (w.kind === 'chat' || w.kind === 'worktree') && (!w.archived || Boolean(w.kept)))
         .flatMap((w): FactoryItem[] => {
           const o = this.access.owned(w);
           if (peer !== undefined && o.access === 'private' && o.owner !== peer && !o.letIn.includes(peer) && !this.members.isAdmin(peer)) return [];
@@ -347,7 +357,7 @@ export class FactoryHere {
           const owner = members.has(o.owner) ? o.owner : (askedByOf(w.askedBy)?.id ?? this.members.admins()[0]?.peerId);
           if (!owner) return [];
           // A chat outside a project names none (BLG-1629): the app's Chats goes by the id, not the name "Chats".
-          return [{ item: { kind: w.kind === 'chat' ? 'chat' : 'worktree', id: w.id }, title: (w.name || 'Chat').slice(0, 200), ...(p.id === 'chats' ? {} : { project: p.name.slice(0, 200) }), owned: { owner, access: o.access, letIn: [...o.letIn] }, running: false }];
+          return [{ item: { kind: w.kind === 'chat' ? 'chat' : 'worktree', id: w.id }, title: (w.name || 'Chat').slice(0, 200), ...(p.id === 'chats' ? {} : { project: p.name.slice(0, 200) }), owned: { owner, access: o.access, letIn: [...o.letIn] }, running: false, ...chatOf(w), ...(w.kept ? { kept: { why: w.kept.why.slice(0, 200) } } : {}) }];
         }),
     );
   }
@@ -501,6 +511,11 @@ export class FactoryHere {
     return { ...v, ...(this.door.address ? { address: this.door.address } : {}), tailscale: down ? 'down' : 'up', ...(down && !v.problem ? { problem: TAILSCALE_DOWN } : {}) };
   }
 
+  /** Who the asker is here: the member asking, or for the factory's own terminal its first admin. */
+  private youHere(by: string | undefined): string | undefined {
+    return by ?? this.members.admins()[0]?.peerId;
+  }
+
   /** The factory as the asking member sees it. */
   view(): FactoryView {
     const by = askerPeer();
@@ -515,8 +530,9 @@ export class FactoryHere {
       icon: this.file().icon,
       online: true,
       version: this.opts.version.slice(0, 40),
-      // Your own peer id here (BLG-1625): the app's Mine and whose each item is go by it, not by its own network id.
-      you: { ...(by ? { peerId: by } : {}), role, signIns: [] },
+      // Your own peer id here (BLG-1625, BLG-1636): every Mine and owner check reads it (meOn), never the app's own network id.
+      // The factory's own terminal acts as its first admin (admin()), so it is that admin here too.
+      you: { ...(this.youHere(by) ? { peerId: this.youHere(by)! } : {}), role, signIns: [] },
       // Online: linked to this factory now (its askers), or the member asking through their link. Counts come from the queue (runs-here.ts).
       members: this.members.live().map((m) => ({ peerId: m.peerId, name: m.name, role: m.role, online: m.peerId === by || askers[m.peerId] === true, running: 0, queued: 0 })),
       items: this.items(by),
@@ -577,7 +593,7 @@ function membershipView(r: MachineRecord): FactoryView {
 export interface FactoryHostExtras {
   readonly taskHere?: TaskHere;
   /** run_there: send this worktree, then the factory runs the command. */
-  readonly runThere?: (factory: string, factoryName: string, wsId: string, command: string, opts: { readonly keep?: boolean; readonly timeoutSec?: number }) => Promise<unknown>;
+  readonly runThere?: (factory: string, factoryName: string, wsId: string, command: string, opts: { readonly keep?: boolean; readonly timeoutSec?: number; readonly artifacts?: readonly string[] }) => Promise<unknown>;
   /** Take what waits in your mailboxes now (Mesh.checkMail), before your box at a factory's drop goes (BLG-1577). */
   readonly checkMail?: () => Promise<unknown>;
   /** Ready to pick up (BLG-1617): Continue Here moves your work from the factory to this computer, in the background. */
@@ -585,6 +601,9 @@ export interface FactoryHostExtras {
   /** The team's Slack app this Beluga is connected to, for Connect Slack on a factory. */
   readonly teamSlack?: () => { readonly botToken: string; readonly appToken: string } | undefined;
 }
+
+/** How long Leave waits for the factory to hear it before forgetting it here. */
+const LEAVE_WAIT_MS = 5_000;
 
 export function factoryHost(here: FactoryHere | undefined, mine: Memberships | undefined, extras: FactoryHostExtras = {}): FactoryHost {
   const { taskHere, teamSlack } = extras;
@@ -622,8 +641,8 @@ export function factoryHost(here: FactoryHere | undefined, mine: Memberships | u
         }
         // Your box at its drop going off (BLG-1577): what's in it comes here first, then the factory deletes it.
         if (method === 'factory.drop.mine' && a === false) await extras.checkMail?.().catch(() => undefined);
-        const runOpts = args[3] as { sent?: unknown; keep?: boolean; timeoutSec?: number } | undefined;
-        if (method === 'factory.runThere' && !runOpts?.sent && extras.runThere) return extras.runThere(String(fid), membership.name ?? 'the factory', String(a), String(b), { ...(runOpts?.keep ? { keep: true } : {}), ...(runOpts?.timeoutSec ? { timeoutSec: runOpts.timeoutSec } : {}) });
+        const runOpts = args[3] as { sent?: unknown; keep?: boolean; timeoutSec?: number; artifacts?: readonly string[] } | undefined;
+        if (method === 'factory.runThere' && !runOpts?.sent && extras.runThere) return extras.runThere(String(fid), membership.name ?? 'the factory', String(a), String(b), { ...(runOpts?.keep ? { keep: true } : {}), ...(runOpts?.timeoutSec ? { timeoutSec: runOpts.timeoutSec } : {}), ...(runOpts?.artifacts?.length ? { artifacts: runOpts.artifacts } : {}) });
         const value = await mine.callFactory(deviceId(membership.cert), method, args);
         void mine.refreshFactories().catch(() => undefined);
         return value;
@@ -642,11 +661,17 @@ export function factoryHost(here: FactoryHere | undefined, mine: Memberships | u
         }
         case 'factory.leave': {
           const record = mine?.factories().find((x) => x.cert.device === fid);
-          if (record) return void mine!.forgetFactory(deviceId(record.cert));
+          if (record && mine) {
+            // The factory hears it first (BLG-1670): it hands your work to an admin and closes your links.
+            // It closes this link as it does, so the answer may never come; an offline factory is forgotten here anyway.
+            await Promise.race([mine.callFactory(deviceId(record.cert), 'factory.leave', args).catch(() => undefined), new Promise((r) => setTimeout(r, LEAVE_WAIT_MS).unref?.())]);
+            return void mine.forgetFactory(deviceId(record.cert));
+          }
           const f = own(fid);
           const by = currentAsker();
           if (by?.kind !== 'member') throw new Error('Leave a factory from your app.');
-          return void f.members.leave(by.id);
+          // As a removal: their items go to an admin, their sign-ins and queued work go (BLG-1542).
+          return void f.remove(by.id);
         }
         case 'factory.invite':
           return own(fid).invite();

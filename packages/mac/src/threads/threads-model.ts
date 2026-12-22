@@ -5,7 +5,7 @@ import { type AgentMark, agentMark } from '../../../../src/shared/agent-marks.js
 import { span } from '../../../../src/shared/clock.js';
 import { resetWords } from '../../../../src/shared/run-failure.js';
 import { agentName } from '../../../../src/shared/agent-label.js';
-import { THREAD_WORDS, type ThreadState, isThreadWorking } from '../../../../src/shared/threads.js';
+import { type AwayThread, THREAD_WORDS, type ThreadState, isThreadWorking } from '../../../../src/shared/threads.js';
 import { type ThreadFamilyParent, mixedHarnesses, threadParent, threadRank, threadStateOf, threadStateWithin } from '../../../../src/ui/thread-tree.js';
 import { activityOf } from '../../../../src/ui/workspace-models.js';
 import { issueForWorkspace } from '../../../../src/core/board/model.js';
@@ -22,7 +22,7 @@ export { type ThreadFamilyParent, mixedHarnesses, threadStateOf } from '../../..
 
 const WS = 'ws:';
 
-export type ThreadFamilySource = Pick<AppState, 'prefs' | 'self' | 'projects' | 'log' | 'approvals' | 'questions' | 'plans' | 'board' | 'assistant'>;
+export type ThreadFamilySource = Pick<AppState, 'prefs' | 'self' | 'projects' | 'log' | 'approvals' | 'questions' | 'plans' | 'board' | 'assistant'> & Partial<Pick<AppState, 'awayThreads'>>;
 
 /**
  * One line of the Threads panel: a child thread, or a native sub-agent (it has no Stop). A worktree
@@ -43,6 +43,8 @@ export interface ThreadFamilyRow {
   readonly endedAt?: number;
   /** Waiting on your usage limit: when Beluga's auto-continue sends it on. */
   readonly resumesAt?: number;
+  /** A thread on another place (BLG-1683): where, and its chat there (the row opens it there). */
+  readonly away?: { readonly place: string; readonly placeName: string; readonly worktree: string };
 }
 
 /** A chat's one line for a thread it started. */
@@ -70,8 +72,9 @@ export function threadFamilyView(state: ThreadFamilySource, ws: Workspace, agent
   const live = state.projects.flatMap((p) => p.workspaces).filter((w) => !w.archived);
   const channel = `${WS}${ws.id}`;
   const children = live.filter((w) => w.thread?.parent === channel);
-  if (!ws.thread && !children.length && !agents.length) return undefined;
-  const rows = orderRows([...children.map((w) => threadFamilyRow(state, w)), ...agents.map((sub) => agentFamilyRow(state, ws, sub))]);
+  const away = (state.awayThreads ?? []).filter((t) => t.parent === channel);
+  if (!ws.thread && !children.length && !agents.length && !away.length) return undefined;
+  const rows = orderRows([...children.map((w) => threadFamilyRow(state, w)), ...away.map((t) => awayFamilyRow(state, t)), ...agents.map((sub) => agentFamilyRow(state, ws, sub))]);
   const nodes = live.flatMap((w): ThreadNode[] => (w.thread ? [{ id: w.id, channel: `${WS}${w.id}`, thread: w.thread }] : []));
   const byId = new Map(live.map((w) => [w.id, w]));
   const parent = ws.thread ? threadParent(state, ws, byId) : undefined;
@@ -79,7 +82,7 @@ export function threadFamilyView(state: ThreadFamilySource, ws: Workspace, agent
     ...(parent ? { parent } : {}),
     rows,
     running: rows.filter((r) => isThreadWorking(r.state)).length,
-    stoppable: stopOrder(nodes, channel).map((n) => n.id).filter((id) => isThreadWorking(threadStateOf(state, byId.get(id)!) ?? 'done')),
+    stoppable: [...stopOrder(nodes, channel).map((n) => n.id).filter((id) => isThreadWorking(threadStateOf(state, byId.get(id)!) ?? 'done')), ...away.filter((t) => t.state === 'running' && !t.stopped).map((t) => t.id)],
   };
 }
 
@@ -227,6 +230,24 @@ export function threadFamilyRow(state: ThreadFamilySource, w: Workspace): Thread
     since: isThreadWorking(stateNow) ? (activityOf(state.log, `${WS}${w.id}`).startedAt ?? thread.startedAt) : thread.startedAt,
     ...(endedAt !== undefined ? { endedAt } : {}),
     ...(stateNow === 'waiting_limit' && thread.limit ? { resumesAt: thread.limit.at } : {}),
+  };
+}
+
+/** A thread on another place (BLG-1683): its record here, its place in the title's line. */
+export function awayFamilyRow(state: Pick<ThreadFamilySource, 'self'>, t: AwayThread): ThreadFamilyRow {
+  const harness = defaultAgentOf(state.self);
+  return {
+    kind: 'thread',
+    id: t.id,
+    title: `${t.title} · ${t.placeName}`,
+    state: t.state,
+    mark: agentMark(harness),
+    runtime: harness.runtime,
+    agent: t.agent ?? agentName(harness),
+    ...(t.model ? { model: t.model } : {}),
+    since: t.startedAt,
+    ...(t.state !== 'running' && t.outcome ? { endedAt: t.outcome.at } : {}),
+    away: { place: t.place, placeName: t.placeName, worktree: t.worktree },
   };
 }
 

@@ -118,6 +118,9 @@ describe('git and GitHub as the work’s owner', () => {
     const clone = ran.find((x) => x.command.includes(' clone '))!;
     expect(clone.command).toBe("GIT_TERMINAL_PROMPT=0 git clone 'https://github.com/acme/api.git' '/home/k/projects/api'");
     expect(clone.env?.GH_TOKEN).toBe(TOKEN_B);
+    // An ssh address: a token answers only https, so it's cloned that way.
+    r.start('git@github.com:acme/web.git', undefined, undefined, B);
+    await waitFor(() => ran.some((x) => x.command.includes("git clone 'https://github.com/acme/web.git'")));
   });
 
   it('a commit made in a run on the daemon shows the owner as author', async () => {
@@ -183,7 +186,8 @@ describe('git and GitHub as the work’s owner', () => {
     attachFactoryHost(session, { list: () => [view], call: () => undefined });
     const store = new Store(initialState('room'));
     const subs = { attachFactory: () => undefined, add: async () => 'sub-00000000', remove: async () => undefined, env: () => ({}), check: async () => undefined } as unknown as Subscriptions;
-    const runs = new FactoryRuns({ store, subscriptions: subs, dir: path.join(tmp(), 'factory'), name: () => 'build-box', command: () => undefined, spawn, git: { book: b, helper, github } }).attach();
+    // B is an admin there: only an admin adds the factory's own GitHub (BLG-1646).
+    const runs = new FactoryRuns({ store, subscriptions: subs, isAdmin: (peer) => peer === B, dir: path.join(tmp(), 'factory'), name: () => 'build-box', command: () => undefined, spawn, git: { book: b, helper, github } }).attach();
     attachFactoryExtension(session, runs);
     const as = <T>(peer: string, fn: () => T): T => runAsAsker({ kind: 'member', id: peer, name: 'x' }, fn);
 

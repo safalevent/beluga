@@ -600,6 +600,30 @@ describe('Rewind Here on a task in pending changes mode', () => {
     expect(toServer(t.calls)).toEqual([]);
   });
 
+  it('leaves what may not be the task’s: a file only a shell command’s time made its, and one the branch changed since the copy', async () => {
+    const t = await project();
+    const read = (rel: string): string => readFileSync(path.join(t.root, rel), 'utf8');
+    const ws = await t.task('Jump higher');
+    await t.mgr.markPoint(ws.id, 'req-1');
+    t.agentWrites(t.root, 'Main.cs', 'class Main { int v1; }\n');
+    await t.mgr.land(ws.id, 'unused');
+    await t.mgr.markPoint(ws.id, 'req-2');
+    // The owner saves a new scene while the agent's build runs: its time alone counts it as the task's.
+    t.mgr.noteMainStep(ws.id, { id: 'build', tool: 'Bash', status: 'done', input: { command: 'make build' }, startedAt: Date.now() - 1000, endedAt: Date.now() + 1000 });
+    writeFileSync(path.join(t.root, 'Boss.unity'), 'my scene\n');
+    t.agentWrites(t.root, 'Main.cs', 'class Main { int v2; }\n');
+    t.pending.set(t.root, [['CH', 'Main.cs'], ['PR', 'Boss.unity']]);
+    await t.mgr.land(ws.id, 'unused');
+    // Plastic's newer Main.cs came into the main folder meanwhile.
+    t.at.set(t.root, 8);
+    t.diffs.set('cs:7 cs:8', ['Main.cs']);
+
+    const back = await t.mgr.rewindPendingTask(ws.id, 'req-2');
+    expect(back).toMatchObject({ kind: 'done', kept: ['Boss.unity', 'Main.cs'] });
+    expect([read('Boss.unity'), read('Main.cs')]).toEqual(['my scene\n', 'class Main { int v2; }\n']);
+    expect(t.calls.some((c) => c.args[0] === 'undo')).toBe(false);
+  });
+
   it('keeps the latest copies only, in Beluga’s own folder, and drops them with the task', async () => {
     const t = await project();
     const ws = await t.task('Jump higher');

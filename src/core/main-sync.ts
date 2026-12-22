@@ -7,7 +7,7 @@ import { type ForkOf, type GhRunner, type GitHubInfo, type GitHubRepo, fetchFork
 import type { WorkspaceManager } from '../workspaces/manager.js';
 import { type PushMainOutcome, pushDefault, pushWords } from '../workspaces/push-main.js';
 import { type CmRunner, dropReviewWorkspace, plasticCheckin, plasticReviewStatus, plasticStatus, plasticUpdate, requestPlasticReview, runCm } from '../workspaces/plastic.js';
-import { followBranch, headOf } from '../workspaces/plastic-tasks.js';
+import { headOf } from '../workspaces/plastic-tasks.js';
 import * as sync from '../workspaces/sync.js';
 import type { Project, Workspace } from '../workspaces/types.js';
 import { FETCH_EVERY_DEFAULT } from '../shared/background-fetch.js';
@@ -245,7 +245,7 @@ export class MainSync {
     const ws = this.deps.manager.find(landed[0]!);
     const came = landed.flatMap((id) => this.deps.manager.find(id)?.carried?.files ?? []);
     // A cm that fails is a Needs You too (B22-105): swallowed, the main folder stayed behind and nothing said so.
-    const out = await this.alone(project.id, () => followBranch(this.cm, project.root, ws?.base ?? project.base, came)).catch((err: unknown) => ({
+    const out = await this.alone(project.id, () => this.deps.manager.followMain(project.root, ws?.base ?? project.base, came)).catch((err: unknown) => ({
       kind: 'failed' as const,
       message: `The main folder couldn’t take ${ws?.name ?? 'a task'}’s merged work: ${err instanceof Error ? err.message : String(err)}`,
     }));

@@ -260,3 +260,19 @@
   color: var(--accent);
   background: color-mix(in srgb, var(--accent) 12%, transparent);
 }
+/* In place of a hidden or muted card (BLG-76): what waits, and Show. */
+.chip {
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 4px 2px 10px;
+  border-radius: 999px;
+  background: var(--bg-raised);
+  box-shadow: 0 0 0 0.5px var(--hairline-strong);
+  font-size: 0.9rem;
+}
+.chipText {
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}

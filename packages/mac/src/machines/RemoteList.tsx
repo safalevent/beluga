@@ -5,7 +5,7 @@ import { onMachine } from './pane-model.js';
 import { type Tagged, whereLine } from './remote-work.js';
 import { MachineChip } from './RemoteRows.js';
 import c from './machines.module.css';
-import { AccessMark, FactoryChip, OwnerLead } from '../factory/sidebar/FactoryMarks.js';
+import { AccessMark, FactoryChip, KeptMark, OwnerLead } from '../factory/sidebar/FactoryMarks.js';
 import type { FactoryMark } from '../factory/sidebar/sidebar-model.js';
 
 /**
@@ -42,6 +42,7 @@ export function RemoteList({ title = 'On your computers', rows }: { title?: stri
                 {t.item.sub || t.offline ? <span className={c.remoteSub}>{[t.item.sub, t.offline ? whereLine(t) : undefined].filter(Boolean).join(' · ')}</span> : null}
               </span>
               {t.item.mark ? <AccessMark mark={t.item.mark} /> : null}
+              {t.item.mark ? <KeptMark mark={t.item.mark} /> : null}
               {t.item.mark ? <FactoryChip mark={t.item.mark} offline={t.offline} /> : <MachineChip machine={t.machine} offline={t.offline} />}
             </button>
           </li>

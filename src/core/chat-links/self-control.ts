@@ -3,31 +3,32 @@ import { parseChatRef } from '../../shared/chat-ref.js';
 import type { KeptMergeResult } from '../../workspaces/merge-keep.js';
 import type { Workspace } from '../../workspaces/types.js';
 import type { DomainState } from '../store.js';
+import { workspaceIdOf } from './own-ref.js';
+import { type PutAway, type PutAwayDeps, putAwayFor } from './put-away.js';
 import { resolveChat } from './resolve.js';
 import { refOf } from './transcript.js';
 
 /**
  * Beluga controls itself: what a person does in the app that your own agent does too, from its chat
- * tools (agent/chat-tools.ts). Merge a worktree into its main folder, and turn Full Autopilot on or
- * off. The host gives these only to runs you asked for: never a friend's, a guest's, an external
- * agent's or a sentinel run's (core/agent-host.ts).
+ * tools (agent/chat-tools.ts). Merge a worktree into its main folder, turn Full Autopilot on or off,
+ * and archive, restore or delete any chat of yours (put-away.ts). The host gives these only to runs you
+ * asked for: never a friend's, a guest's, an external agent's or a sentinel run's (core/agent-host.ts).
  */
 
 const WS = 'ws:';
 
-export interface SelfControlDeps {
-  readonly state: () => DomainState;
-  readonly selfId: () => string;
+export interface SelfControlDeps extends PutAwayDeps {
   /** The workspace controller's merge: undefined when it couldn't be tried, and `failed` says why. */
   readonly merge: (id: string, opts: { readonly push?: boolean; readonly failed: (why: string) => void }) => Promise<KeptMergeResult | undefined>;
   readonly setAutopilot: (channel: string, on: boolean) => void;
 }
 
-export type SelfControl = Required<Pick<ChatTools, 'merge' | 'autopilot'>>;
+export type SelfControl = Required<Pick<ChatTools, 'merge' | 'autopilot'>> & PutAway;
 
 /** The tools of one run in `here` (its own channel: the default target of each). */
 export function selfControlFor(here: string, deps: SelfControlDeps): SelfControl {
   return {
+    ...putAwayFor(here, deps),
     merge: (ref, opts) => mergeWorktree(deps, here, ref, opts),
     autopilot: (on, ref) => {
       const channel = chatChannel(deps, here, ref);
@@ -53,7 +54,7 @@ async function mergeWorktree(deps: SelfControlDeps, here: string, ref: string | 
 function ownWorktree(deps: SelfControlDeps, here: string, ref: string | undefined): Workspace {
   const state = deps.state();
   const all = state.projects.flatMap((p) => p.workspaces);
-  const id = ref ? workspaceIdOf(deps, state, all, ref) : here.startsWith(WS) ? here.slice(WS.length) : undefined;
+  const id = ref ? workspaceIdOf(state, deps.selfId(), ref, (w) => w.kind === 'worktree' && !w.archived) : here.startsWith(WS) ? here.slice(WS.length) : undefined;
   const ws = id ? all.find((w) => w.id === id) : undefined;
   if (!ws) throw new Error(ref ? `There is no worktree of yours called "${ref}". list_chats finds them.` : 'This chat is not a worktree. Say which worktree to merge (ref).');
   // A chat that works in worktrees (work_in_project): its only open one, or say which.
@@ -65,17 +66,6 @@ function ownWorktree(deps: SelfControlDeps, here: string, ref: string | undefine
   if (ws.kind !== 'worktree') throw new Error(`"${ws.name}" is not a worktree, so there is nothing to merge.`);
   if (ws.archived) throw new Error(`"${ws.name}" is archived. Restore it first.`);
   return ws;
-}
-
-function workspaceIdOf(deps: SelfControlDeps, state: DomainState, all: readonly Workspace[], ref: string): string | undefined {
-  const parsed = parseChatRef(refOf(ref));
-  if (parsed) {
-    const chat = parsed.owner === deps.selfId() ? resolveChat(state, parsed) : undefined;
-    return chat?.ownership === 'own' && chat.view?.kind === 'workspace' ? chat.view.id : undefined;
-  }
-  const bare = ref.trim().replace(/^(worktree:|ws:)/, '');
-  const named = all.filter((w) => w.kind === 'worktree' && !w.archived && w.name.toLowerCase() === bare.toLowerCase());
-  return all.find((w) => w.id === bare)?.id ?? (named.length === 1 ? named[0]!.id : undefined);
 }
 
 /** A chat of yours, by ref (none: this run's own), as the channel Full Autopilot is set on. */

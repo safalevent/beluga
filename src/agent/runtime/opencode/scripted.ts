@@ -142,6 +142,14 @@ export class ScriptedOpenCode {
         running = undefined;
         return { stopReason: 'cancelled' };
       }
+      if (/^stay\b/.test(words)) {
+        // A step that comes back, and then it works on until cancelled (a turn Beluga ends itself).
+        const cancelled = new Promise<void>((resolve) => (running = { sessionId: sid, cancel: resolve }));
+        await command(sid, words);
+        await cancelled;
+        running = undefined;
+        return { stopReason: 'cancelled' };
+      }
       if (/^wait\b/.test(words)) {
         const id = `call_${randomUUID().slice(0, 8)}`;
         update(sid, { sessionUpdate: 'tool_call', toolCallId: id, title: 'bash', kind: 'execute', status: 'pending', locations: [], rawInput: { cwd } });

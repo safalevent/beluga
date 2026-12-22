@@ -12,4 +12,9 @@ done
 root=$(cd "$(dirname "$self")/.." && pwd)
 BELUGA_SERVER_ROOT=$root
 export BELUGA_SERVER_ROOT
+# Beluga Pre's bundle says so (build-server.mjs --channel pre): its own home, links and service.
+if [ -f "$root/CHANNEL" ]; then
+  BELUGA_CHANNEL=$(cat "$root/CHANNEL")
+  export BELUGA_CHANNEL
+fi
 exec "$root/node/node" "$root/daemon/dist/cli.js" "$@"

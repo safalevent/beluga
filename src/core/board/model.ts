@@ -7,6 +7,7 @@
  */
 
 import type { AgentRef } from '../../protocol.js';
+import type { RunsWith } from '../../shared/factory.js';
 import type { LabelDef } from './labels.js';
 import { agentLabel } from '../../shared/agent-label.js';
 import { knownOr } from '../../shared/known-or.js';
@@ -49,6 +50,24 @@ export const STAGE_ID = /^st_[A-Za-z0-9_-]{1,30}$/;
 
 /** Why a start failed, as a code (B2-159): the start code tells only these apart. */
 export type StartFailure = 'interrupted' | 'error';
+
+/**
+ * Where a task's work runs when it isn't on this computer (BLG-1666): one of your computers or a
+ * factory you're in, its worktree there, and the model and Runs With it started with. `moving`:
+ * Move To is taking it there or bringing it back now.
+ */
+export interface IssueRunsOn {
+  /** The place's id (a computer's id, or a factory's computer id). */
+  readonly place: string;
+  readonly name: string;
+  readonly kind: 'computer' | 'factory';
+  /** Its worktree's id there (none while it is still moving there). */
+  readonly worktree?: string;
+  readonly model?: string;
+  readonly runsWith?: RunsWith;
+  readonly state: 'working' | 'moving';
+  readonly at: number;
+}
 
 /** Statuses Beluga moves tasks into by itself (starting, review, merging, canceling): a pipeline keeps a stage for each. */
 export const NEEDED_STATUSES: readonly IssueStatus[] = ['todo', 'in_progress', 'in_review', 'done', 'canceled'];
@@ -327,6 +346,8 @@ export interface Issue {
    * An external start in flight (B2-155): preparing while its worktree is made, until its agent
    * starts; failed (and why) when that went wrong. Gone once its agent started.
    */
+  /** Its work runs on another computer or a factory (BLG-1666); none: here. */
+  readonly runsOn?: IssueRunsOn;
   readonly starting?: { readonly state: 'preparing' | 'failed'; readonly at: number; readonly why?: string; /** A failed one: a Beluga restart cut it short, or an error (its text in why). */ readonly reason?: StartFailure };
   /** It was kept out of review: an acceptance criterion is neither ticked nor explained (see criteria.ts). */
   readonly needsChecks?: boolean;

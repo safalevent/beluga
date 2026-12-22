@@ -35,7 +35,8 @@ describe('what the sidebar lists', () => {
     expect(conversationEntries(s).map((e) => e.name)).toEqual(['lead']);
     expect(names(s)).toEqual(['lead']);
     expect(hasRowsInside(s, api(s), [])).toBe(false);
-    expect(snapshotOf(s).projects.flatMap((p) => p.workspaces.map((w) => w.id))).toEqual(['lead']);
+    // For another computer's list the worktree goes along, under its chat; threads don't.
+    expect(snapshotOf(s).projects.flatMap((p) => p.workspaces.map((w) => [w.id, w.under]))).toEqual([['lead', undefined], ['hand', 'lead']]);
   });
 
   it('a row on another computer carries what it waits on, its git dot and its project’s origin (BLG-1434)', () => {

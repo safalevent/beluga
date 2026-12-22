@@ -8,6 +8,9 @@ import { isOpen } from '@beluga/core/board/model.js';
 import type { TaskMention } from '@beluga/shared/task-refs.js';
 import { CHAT_KIND, ChatChip, TaskChip } from '../tasks/TaskRef.js';
 import { Icon, type IconName } from '../components/Icon.js';
+import { openFactorySettings } from '../factory/settings/open-settings.js';
+import { PlaceIcon } from '../machines/PlaceIcon.js';
+import { usePlaceTags } from '../machines/use-place-tags.js';
 import { useActions } from '../lib/actions.js';
 import { useApp, useBeluga } from '../lib/beluga.js';
 import { type MentionKind, type MentionRef, type MentionWorld } from './mentions.js';
@@ -19,8 +22,8 @@ import s from './mention.module.css';
  * project, the worktree, the file, the task).
  */
 
-const ICON: Readonly<Record<MentionKind, IconName>> = { friend: 'person', claude: 'claude', project: 'grid', workspace: 'branch', folder: 'folder', file: 'file', task: 'task', chat: 'chat', image: 'image', worktree: 'branch', key: 'key', command: 'sparkles', time: 'clock' };
-const WHAT: Readonly<Record<MentionKind, string>> = { friend: 'Friend', claude: 'Agent', project: 'Project', workspace: 'Worktree', folder: 'Folder', file: 'File', task: 'Task', chat: 'Chat', image: 'Image', worktree: 'Worktree', key: 'Key', command: 'Command', time: 'Time' };
+const ICON: Readonly<Record<MentionKind, IconName>> = { friend: 'person', claude: 'claude', project: 'grid', workspace: 'branch', folder: 'folder', file: 'file', task: 'task', chat: 'chat', image: 'image', worktree: 'branch', key: 'key', command: 'sparkles', time: 'clock', place: 'server' };
+const WHAT: Readonly<Record<MentionKind, string>> = { friend: 'Friend', claude: 'Agent', project: 'Project', workspace: 'Worktree', folder: 'Folder', file: 'File', task: 'Task', chat: 'Chat', image: 'Image', worktree: 'Worktree', key: 'Key', command: 'Command', time: 'Time', place: 'Place' };
 
 /** The worktree a conversation is in ("ws:<id>"), if it is one. */
 export const worktreeOf = (channel: string | undefined): string | undefined => (channel?.startsWith('ws:') ? channel.slice(3) : undefined);
@@ -44,12 +47,14 @@ export function useTaskMentions(here?: string): readonly TaskMention[] {
  * What mentions can name in this conversation (its worktree's files, when it has one). `tasks`:
  * "@BLG-24" names a task on your board (only for your own words: someone else's key may be theirs).
  * `project`: the one you're in, so the list can keep the others' tasks apart. In the group chat,
- * each agent's own tag ("@codex", "@bob:codex") names it too.
+ * each agent's own tag ("@codex", "@bob:codex") names it too. Places ("@lucebox") as tasks: in your own words.
  */
 export function useMentionWorld(channel: string | undefined, { tasks: withTasks = false, project }: { tasks?: boolean; project?: string | undefined } = {}): MentionWorld {
   const friends = useApp((st) => st.network.friends);
   const taskList = useTaskMentions(project);
   const tasks = withTasks ? taskList : undefined;
+  const placeList = usePlaceTags();
+  const places = withTasks ? placeList : undefined;
   const peers = useApp((st) => st.peers);
   const projects = useApp((st) => st.projects);
   const selfId = useApp((st) => st.selfId);
@@ -66,9 +71,10 @@ export function useMentionWorld(channel: string | undefined, { tasks: withTasks 
       workspaces: workspaceMentions(projects),
       ...(share ? { entries: (dir: string) => dirCache[`${selfId}:${share}/${dir}`] } : {}),
       ...(tasks ? { tasks } : {}),
+      ...(places ? { places } : {}),
       ...(room ? { agents: roomAgentTags(peers, selfId, runtimes).map((a) => ({ tag: a.tag, mark: a.mark })) } : {}),
     };
-  }, [friends, peers, projects, selfId, dirCache, ws, tasks, room, runtimes]);
+  }, [friends, peers, projects, selfId, dirCache, ws, tasks, places, room, runtimes]);
 }
 
 /**
@@ -90,19 +96,21 @@ export function MentionPill({ mention }: { mention: MentionRef }) {
 }
 
 function Pill({ mention }: { mention: MentionRef }) {
-  const { client } = useBeluga();
+  const { client, ui } = useBeluga();
   const actions = useActions();
   const open = (): void => {
     const go = (view: Parameters<typeof client.store.dispatch>[0] & { type: 'view' }): void => void client.store.dispatch(view);
     if (mention.kind === 'friend' && mention.id) go({ type: 'view', view: { kind: 'conversation', id: `dm:${mention.id}` } });
     else if (mention.kind === 'project' && mention.id) go({ type: 'view', view: { kind: 'project', id: mention.id } });
     else if (mention.kind === 'workspace' && mention.id) go({ type: 'view', view: { kind: 'workspace', id: mention.id, tab: 'chat' } });
+    else if (mention.place?.factoryId) openFactorySettings(ui, mention.place.factoryId);
+    else if (mention.place) ui.patch({ settings: 'computers' });
     else if (mention.path) actions.openLink({ kind: 'local', path: mention.path, dir: mention.kind === 'folder' });
   };
   const clickable = mention.kind !== 'claude';
   return (
     <button type="button" className={s.pill} data-kind={mention.kind} disabled={!clickable} title={`${WHAT[mention.kind]}: ${mention.label}`} aria-label={`${WHAT[mention.kind]} ${mention.label}`} onClick={open}>
-      <Icon name={mention.mark ?? ICON[mention.kind]} size={11} />
+      {mention.place ? <PlaceIcon place={mention.place} size={11} /> : <Icon name={mention.mark ?? ICON[mention.kind]} size={11} />}
       <span>{mention.label}</span>
     </button>
   );

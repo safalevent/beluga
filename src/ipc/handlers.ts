@@ -1,10 +1,15 @@
 import { setProjectNaming } from '../core/naming-rules.js';
+import { lastEnd } from '../core/threads/away.js';
+import { liveFrom } from '../core/plans/progress.js';
+import type { LogItem } from '../core/store.js';
+import { residueSoon } from '../factory/residue-run.js';
 import { heavyStatus, runHeavyNow } from '../workspaces/heavy-work.js';
 import { saveProjectPlanDone } from '../workspaces/scripts.js';
 import { git, tryGit } from '../workspaces/git.js';
 import { byYourHand } from '../core/by-hand.js';
 import { type WorktreeMover, worktreeMover } from '../core/worktree-move.js';
 import type { Session } from '../core/session.js';
+import type { EnvVar } from '../shared/env-vars.js';
 import { needFriendShares } from '../core/friend-share/launch.js';
 import { remoteScratch } from '../core/friend-share/scratch.js';
 import type { AddResult, OwnPick, WorkspaceController } from '../core/workspace-controller.js';
@@ -39,6 +44,8 @@ import { SLACK_HANDLERS } from './slack-handlers.js';
 import { FACTORY_HANDLERS } from './factory-handlers.js';
 import { keepRunsWith, memberPolicyOf } from '../factory/host.js';
 import { noteTurnBy } from '../factory/turns.js';
+import { bringFirst } from './bring-first.js';
+import { withPlaces } from '../core/mentioned-places.js';
 import { REVENUECAT_HANDLERS } from './revenuecat-handlers.js';
 import { SUPPORT_HANDLERS } from './support-handlers.js';
 import { TELEMETRY_HANDLERS } from './telemetry-handlers.js';
@@ -60,7 +67,7 @@ import { DASHBOARD_HANDLERS } from './dashboard-handlers.js';
 import { SENTINEL_HANDLERS } from './sentinel-handlers.js';
 import { PLANS_HANDLERS } from './plans-handlers.js';
 import { plansOf } from '../core/plans/registry.js';
-import { stopChat, stopThreadsUnder } from '../core/threads/launch.js';
+import { stopChat, stopThreadsUnder, threadsOf } from '../core/threads/launch.js';
 import { DIALOGUES_HANDLERS } from './dialogues-handlers.js';
 import { ISSUES_HANDLERS } from './issues-handlers.js';
 import { CI_HANDLERS } from './ci-handlers.js';
@@ -106,7 +113,7 @@ const keptFirst = (s: Session, runsWith: unknown): Pick<OwnPick, 'made'> => (run
 const moverIn = (s: Session): WorktreeMover => {
   const c = ctl(s);
   if (!c) throw new Error('Worktrees need the Beluga app (its daemon)');
-  return worktreeMover(s.store, c);
+  return worktreeMover(s.store, c, { steps: s.host });
 };
 const rootOf = (s: Session, projectId: string): string | undefined => s.store.getState().projects.find((p) => p.id === projectId)?.root || undefined;
 const expandHome = (p: string): string => p.replace(/^~(?=$|\/)/, os.homedir());
@@ -123,6 +130,22 @@ const fetchShared = (s: Session): FetchShared => (at, max) => fetchBytes(at, s.f
 /** A terminal program started (or already running), by key; undefined when it couldn't start. */
 const started = (pty: { id: string } | undefined): string | undefined => pty?.id;
 
+/**
+ * Before a new chat's first message goes: what it runs with on a factory, and the keys kept in its
+ * box (BLG-1737), its own variables, so its first run has them.
+ */
+function chatMade(s: Session, opts: { readonly runsWith?: unknown; readonly vars?: readonly EnvVar[] | undefined } | undefined): Pick<OwnPick, 'made'> {
+  const kept = keptFirst(s, opts?.runsWith).made;
+  const vars = opts?.vars?.filter((v) => v.key) ?? [];
+  if (!vars.length) return kept ? { made: kept } : {};
+  return {
+    made: (id) => {
+      kept?.(id);
+      if (!s.env.presetWorktree(id, vars)) s.env.keepPasted({ workspaceId: id }, vars);
+    },
+  };
+}
+
 export const HANDLERS = {
   // Your prompts count for your stats here, where you typed them (core/stats/counter.ts).
   'session.submit': (s, raw, opts) => {
@@ -130,7 +153,7 @@ export const HANDLERS = {
     // On a factory: whose message starts the next turn here (BLG-1571: only the owner's switches its settings).
     noteTurnBy(s, opts?.channel);
     // What you sent yourself: its run uses Claude in Chrome as usual (core/by-hand.ts).
-    return byYourHand(raw, () => s.submit(raw, opts));
+    return byYourHand(raw, () => withPlaces(raw, opts?.places, () => bringFirst(s, raw, opts?.bring, () => s.submit(raw, opts))));
   },
   'session.copyInvite': (s) => s.copyInvite(),
   'session.copyLastAnswer': (s) => s.copyLastAnswer(),
@@ -179,10 +202,24 @@ export const HANDLERS = {
   'host.cancelSteer': (s, requestId) => s.host.cancelSteer(requestId),
   'host.stopRun': (s, channel) => stopChat(s, channel),
   'threads.stop': (s, id): ReturnType<Session['host']['stopRun']> => {
+    // A thread on another place (BLG-1683): a person's Stop goes there.
+    const away = threadsOf(s)?.away.find(id);
+    if (away) {
+      void threadsOf(s)!.away.stop(id, 'person').catch((err: unknown) => s.toast(err instanceof Error ? err.message : String(err), 'warn'));
+      return { stopped: true, returned: [] };
+    }
     if (!ctl(s)?.manager.find(id)?.thread) throw new Error('That chat is not a child thread.');
     return HANDLERS['host.stopRun'](s, `ws:${id}`);
   },
   'threads.stopAll': (s, id) => stopThreadsUnder(s, id),
+  'threads.turn': (s, id) => {
+    const ws = ctl(s)?.manager.find(id);
+    if (!ws || ws.archived) return { running: false, gone: true };
+    const channel = `ws:${id}`;
+    const live = liveFrom(s.store.getState());
+    const end = lastEnd(s.store.getState().log, channel) ?? lastEnd(ctl(s)!.manager.loadHistory<LogItem>(id), channel);
+    return { running: live.busy(channel) || live.asking(channel), ...(end ? { end } : {}) };
+  },
   'host.cancelQueued': (s, requestId) => s.host.cancelQueued(requestId),
   'host.reorderQueued': (s, requestId, index) => s.host.reorderQueued(requestId, index),
 
@@ -190,7 +227,10 @@ export const HANDLERS = {
   'inbox.unread': (s, id) => s.store.dispatch({ type: 'notice_unread', id }),
   'inbox.clear': (s, which) => s.store.dispatch({ type: 'notice_clear', ...(which?.id !== undefined ? { id: which.id } : {}) }),
 
-  'questions.answer': (s, qid, answer) => s.questions.answer(qid, answer),
+  'questions.answer': (s, qid, answer) => {
+    s.host.answeredBy(qid);
+    s.questions.answer(qid, answer);
+  },
   'questions.pick': (s, qid, question, answer) => s.store.dispatch({ type: 'question_pick', qid, question, answer }),
 
   'people.setTrust': (s, peerId, level) => s.people.setTrust(peerId, level),
@@ -274,7 +314,7 @@ export const HANDLERS = {
   'workspaces.refresh': (s) => ctl(s)?.refresh(),
   'workspaces.newWorktree': async (s, projectId, name, opts) => (await ctl(s)?.newWorktree(projectId, name, { ...(opts?.base ? { base: opts.base } : {}), ...(opts?.agent ? { agent: opts.agent } : {}), ...(opts?.copy ? { copy: opts.copy } : {}) }))?.id,
   'workspaces.newChat': async (s, projectId, title, dir, opts) => (await ctl(s)?.newChat(projectId, title, dir ?? undefined, opts?.titleFrom ? { titleFrom: opts.titleFrom } : {}))?.id,
-  'workspaces.startChat': (s, projectId, text, dir, opts) => (maybeStatsOf(s)?.prompt(`new-chat:${projectId}`, text), byYourHand(text, () => ctl(s)?.startChat(projectId, text, dir ?? undefined, { ...(opts?.terminal ? { terminal: true } : {}), ...(opts?.plan ? { plan: true } : {}), ...(opts?.tasks ? { tasks: true } : {}), ...(opts?.agent ? { agent: opts.agent } : {}), ...(opts?.starters ? { starters: opts.starters } : {}), ...ownPick(opts), ...keptFirst(s, opts?.runsWith) }))),
+  'workspaces.startChat': (s, projectId, text, dir, opts) => (maybeStatsOf(s)?.prompt(`new-chat:${projectId}`, text), byYourHand(text, () => withPlaces(text, opts?.places, () => bringFirst(s, text, opts?.bring, () => ctl(s)?.startChat(projectId, text, dir ?? undefined, { ...(opts?.terminal ? { terminal: true } : {}), ...(opts?.plan ? { plan: true } : {}), ...(opts?.tasks ? { tasks: true } : {}), ...(opts?.agent ? { agent: opts.agent } : {}), ...(opts?.starters ? { starters: opts.starters } : {}), ...ownPick(opts), ...chatMade(s, opts) }))))),
   // Keys pasted into its first message (BLG-965) are its own variables before it starts, so its first run has them.
   'workspaces.startWorktree': async (s, projectId, text, opts) => {
     const vars = opts?.vars?.filter((v) => v.key) ?? [];
@@ -282,7 +322,7 @@ export const HANDLERS = {
     // Why it couldn't be made goes back to the screen that asked (the Mac draws no toasts).
     let why: string | undefined;
     try {
-      const id = (maybeStatsOf(s)?.prompt(`new-worktree:${projectId}`, text, opts?.agent?.runtime), await byYourHand(text, () => ctl(s)?.startWorktree(projectId, text, (prompt, rule, project) => s.nameTask(prompt, rule, project), { ...(opts?.base ? { base: opts.base } : {}), ...(opts?.name ? { name: opts.name } : {}), ...(opts?.plan ? { plan: true } : {}), ...(opts?.tasks ? { tasks: true } : {}), ...(opts?.quiet ? { quiet: true } : {}), ...(opts?.agent ? { agent: opts.agent } : {}), ...(opts?.terminal ? { terminal: true } : {}), ...(opts?.id ? { id: opts.id } : {}), ...(opts?.land ? { land: true } : {}), ...(opts?.pending !== undefined ? { pending: opts.pending } : {}), ...(opts?.copy ? { copy: opts.copy } : {}), ...(opts?.starters ? { starters: opts.starters } : {}), ...ownPick(opts), ...keptFirst(s, opts?.runsWith), nameLater: true, failed: (w) => (why = w) })))?.id;
+      const id = (maybeStatsOf(s)?.prompt(`new-worktree:${projectId}`, text, opts?.agent?.runtime), await byYourHand(text, () => withPlaces(text, opts?.places, () => bringFirst(s, text, opts?.bring, () => ctl(s)?.startWorktree(projectId, text, (prompt, rule, project) => s.nameTask(prompt, rule, project), { ...(opts?.base ? { base: opts.base } : {}), ...(opts?.name ? { name: opts.name } : {}), ...(opts?.plan ? { plan: true } : {}), ...(opts?.tasks ? { tasks: true } : {}), ...(opts?.quiet ? { quiet: true } : {}), ...(opts?.agent ? { agent: opts.agent } : {}), ...(opts?.terminal ? { terminal: true } : {}), ...(opts?.id ? { id: opts.id } : {}), ...(opts?.land ? { land: true } : {}), ...(opts?.pending !== undefined ? { pending: opts.pending } : {}), ...(opts?.copy ? { copy: opts.copy } : {}), ...(opts?.starters ? { starters: opts.starters } : {}), ...ownPick(opts), ...keptFirst(s, opts?.runsWith), nameLater: true, failed: (w: string) => (why = w) })))))?.id;
       if (!id && why) throw new Error(why);
       if (id && preset && opts?.id === id) s.env.listInExample(id, vars);
       else if (id && vars.length) s.env.keepPasted({ workspaceId: id }, vars);
@@ -306,13 +346,17 @@ export const HANDLERS = {
   'workspaces.moveChunk': (s, token, n) => moverIn(s).chunk(token, n),
   'workspaces.moveReceive': (s, token, n, total, data) => moverIn(s).receive(token, n, total, data),
   'workspaces.moveLand': async (s, token, projectId, from, opts) => {
-    const id = await moverIn(s).landIn(token, projectId, from);
+    const id = await moverIn(s).landIn(token, projectId, from, opts?.threads);
     // Arrived on a factory: what it runs with there, and Private when the mover picked it (BLG-1536).
     keepRunsWith(s, id, opts?.runsWith);
     if (opts?.access === 'private') memberPolicyOf(s)?.arrived?.(id, 'private');
     return id;
   },
-  'workspaces.moveDone': (s, id, to) => moverIn(s).done(id, to),
+  // On a factory, what moved away goes soon after (BLG-1669).
+  'workspaces.moveDone': async (s, id, to) => {
+    await moverIn(s).done(id, to);
+    residueSoon(s);
+  },
   'workspaces.moveUndo': (s, id) => moverIn(s).undo(id),
   'workspaces.archive': (s, id, force, opts) => (refuseKeeping(opts?.children), ctl(s)?.archive(id, force, { quiet: opts?.quiet })),
   'workspaces.restore': (s, id) => ctl(s)?.restore(id),
@@ -321,6 +365,9 @@ export const HANDLERS = {
   'workspaces.deleteLoss': (s, id) => ctl(s)?.deleteLoss(id),
   'workspaces.leavePreview': (s, id) => ctl(s)?.leavePreview(id),
   'workspaces.freeSpace': (s, id) => ctl(s)?.freeSpace(id),
+  'workspaces.setStay': (s, id, on) => ctl(s)?.setStay(id, on),
+  'workspaces.lostFolders': (s) => ctl(s)?.lostFolders() ?? [],
+  'workspaces.removeLostFolders': (s, asked) => ctl(s)?.removeLostFolders(asked) ?? 0,
   'workspaces.fillIn': (s, id) => ctl(s)?.fillIn(id),
   'workspaces.takeTurn': (s, id) => ctl(s)?.takeTurn(id),
   'workspaces.giveTurnBack': (s, id) => ctl(s)?.giveTurnBack(id),

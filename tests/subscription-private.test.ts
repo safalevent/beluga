@@ -18,7 +18,7 @@ afterEach(async () => {
 
 const TOKEN = 'a'.repeat(32);
 const ID = 'sub-aaaaaaaa';
-const PRIVATE = /Secret Client|sub-aaaaaaaa|Max 20x|"claude:main"|Only Theirs/;
+const PRIVATE = /Secret Client|sub-aaaaaaaa|Max 20x|"claude:main"|Only Theirs|env-hash/;
 const MODELS = [{ value: 'theirs', label: 'Only Theirs', description: '' }];
 
 /** This computer's Beluga, with a subscription, and a door for your app elsewhere. */
@@ -26,7 +26,7 @@ async function computer() {
   const store = new Store(initialState('room'));
   store.dispatch({ type: 'prefs', prefs: { subscriptions: { claude: { mainName: 'Secret Client main', extra: [{ id: ID, name: 'Secret Client' }], default: ID } }, subscriptionPicks: { 'mac:1': `claude:${ID}` } } });
   store.dispatch({ type: 'subscription_state', states: { 'claude:main': { signedIn: true, models: MODELS, usage: { plan: 'Max 20x', updatedAt: 1 } } } });
-  const projects = (name: string) => [{ id: 'p', name, root: '/p', workspaces: [{ id: 'a', name: 'a', path: '/p/a', kind: 'worktree', createdAt: 0, subscription: `claude:${ID}` }] }] as unknown as Project[];
+  const projects = (name: string) => [{ id: 'p', name, root: '/p', workspaces: [{ id: 'a', name: 'a', path: '/p/a', kind: 'worktree', createdAt: 0, subscription: `claude:${ID}`, envSnapshot: { '.env\0DB_PASSWORD': 'env-hash' }, envKept: { '.env': 'env-hash' } }] }] as unknown as Project[];
   store.dispatch({ type: 'projects', projects: projects('api') });
   const session = { store, intents: { subscribe: () => () => undefined }, attend: () => undefined, detach: () => undefined };
   const daemon = new DaemonServer({ session: session as never, token: TOKEN, version: '1.0.0' });

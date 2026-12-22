@@ -41,7 +41,7 @@ test('Runs on lists build-box under Factory, and a chat started there shows with
   await page.keyboard.press('Escape');
 
   // The sidebar (BLG-1629): your chat there in the factory's group under Factories, with its online count. Not a friend.
-  await expect(sidebar(page).locator('[data-factory-group]').getByRole('button', { name: 'How do deploys work?, yours, on build-box' })).toBeVisible();
+  await expect(sidebar(page).locator('[data-factory-group]').getByRole('button', { name: 'How do deploys work?, yours, on build-box', exact: true })).toBeVisible();
   await expect(sidebar(page).locator('[data-factory-head]')).toHaveAccessibleName(/^build-box, \d of 3 online$/);
   const side = sidebar(page).locator('[data-factory-row]');
 
@@ -59,4 +59,11 @@ test('Runs on lists build-box under Factory, and a chat started there shows with
   await box.press('Enter');
   await expect(side).toHaveCount(rowsBefore + 1, { timeout: 30_000 });
   await page.screenshot({ path: shot('02-sidebar-factory') });
+
+  // Sent: gone from the new chat page when you come back to it, and never in the new chat's own box.
+  await expect(page.getByLabel('Starting on build-box')).toHaveCount(0);
+  await expect(box).toHaveValue('');
+  await sidebar(page).getByRole('button', { name: 'New chat (not tied to a project)' }).click();
+  await expect(page.getByRole('button', { name: /^Runs on build-box/ }).first()).toBeVisible();
+  await expect(box).toHaveValue('');
 });

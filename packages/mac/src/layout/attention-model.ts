@@ -10,7 +10,7 @@ import { channelsOf, laterUntil, quietPlanChannels, triageFacts } from '../../..
 import { type ChatCategory, type ChatTriage, categoryOf, inboxAt, triageKey } from '../../../../src/core/triage/model.js';
 import { hhmm, span } from '../../../../src/shared/clock.js';
 import { dateLocale } from '../i18n/index.js';
-import { inboxOrder } from '../../../../src/shared/inbox-order.js';
+import { type InboxPlace, inboxOrder } from '../../../../src/shared/inbox-order.js';
 import { remindLabel } from '../../../../src/shared/remind.js';
 import { activityOf } from '../../../../src/ui/workspace-models.js';
 import type { Project, Workspace } from '../../../../src/workspaces/types.js';
@@ -458,11 +458,26 @@ export function categoriesOf(state: CategorySource): Readonly<Record<ChatCategor
     const entry = categoryEntry(state, e);
     out[entry.category].push(entry);
   }
-  out.active.sort(inboxOrder(state.prefs.inboxNewChats));
-  out.working.sort((a, b) => b.sortAt - a.sortAt);
-  out.snoozed.sort((a, b) => a.sortAt - b.sortAt);
-  out.settled.sort((a, b) => b.sortAt - a.sortAt);
+  for (const c of CATEGORY_ORDER) out[c].sort(categoryOrder(c, state.prefs.inboxNewChats));
   return out;
+}
+
+/** The order of one category's rows, as categoriesOf sorts them: for a list that adds rows from elsewhere (a factory's chats). */
+export function categoryOrder(category: ChatCategory, newChats: AppState['prefs']['inboxNewChats']): (a: InboxPlace, b: InboxPlace) => number {
+  if (category === 'active') return inboxOrder(newChats);
+  return category === 'snoozed' ? (a, b) => a.sortAt - b.sortAt : (a, b) => b.sortAt - a.sortAt;
+}
+
+/** Where a chat or worktree goes in the categories: what another computer's screen of it needs to list it as here. */
+export interface CategoryPlace extends InboxPlace {
+  readonly category: ChatCategory;
+}
+
+export function categoryPlaceOf(state: CategorySource, ws: Workspace, signal: Signal): CategoryPlace {
+  const channel = `ws:${ws.id}`;
+  const { category, handRaised, sortAt } = categoryEntry(state, { kind: 'workspace', channel, name: ws.name, ws, signal, ts: activityOf(state.log, channel).lastTs ?? 0 });
+  // With the categories off there, nothing un-settles a chat when it goes on: an old settle says nothing.
+  return { category: category === 'settled' && !state.prefs.chatCategories ? 'active' : category, handRaised, sortAt };
 }
 
 /** A worktree made outside Beluga that nobody talked in has no chat to sort: the Projects list has it. With news or a run it still shows. */

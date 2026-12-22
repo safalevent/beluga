@@ -143,11 +143,12 @@ const SECRET_FIELD = /(["']?\b(?:password|passwd|secret|client_secret|token|acce
 const SECRET_HEADER = /\b(authorization:\s*(?:bearer|basic|token)?\s*|x-api-key:\s*|--(?:password|token|api-key|secret)[= ])("[^"]*"|'[^']*'|[^\s'"]+)/gi;
 export const REDACTED = '[redacted]';
 
+/** Only keys and tokens known by their shape replaced: a source file stays code (`token = next()` is no secret). */
+export const redactTokens = (text: string): string => SECRET_TOKENS.reduce((out, re) => out.replace(re, REDACTED), text);
+
 /** The text with anything that looks like a secret replaced by [redacted]. */
 export function redactSecrets(text: string): string {
-  let out = text;
-  for (const re of SECRET_TOKENS) out = out.replace(re, REDACTED);
-  return out
+  return redactTokens(text)
     .replace(SECRET_ASSIGN, (_m, key: string, eq: string) => `${key}${eq}${REDACTED}`)
     .replace(SECRET_FIELD, (m, key: string, value: string) => (value === REDACTED || /^["']?\[redacted\]/.test(value) ? m : `${key}${REDACTED}`))
     .replace(SECRET_HEADER, (_m, key: string) => `${key}${REDACTED}`);

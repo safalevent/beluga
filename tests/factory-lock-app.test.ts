@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { type LockHost, factoryLock, factoryLockHarden, factoryLockStatusJson, factoryUnlock, linuxSession } from '../src/cli/factory-lock.js';
+import { type LockHost, factoryLockHarden, factoryLockStatusJson, linuxSession } from '../src/cli/factory-lock.js';
 import { HARDEN_STEPS } from '../src/factory/lock-check.js';
 import { METHODS } from '../src/ipc/api.js';
 import { isLockMethod } from '../src/shared/factory.js';
@@ -7,8 +7,8 @@ import { type DeviceLockStatus, actionsFor, deviceLockOffered, lockSentences, pa
 
 /**
  * Lock the factory from the app on its own screen (BLG-1585): the page is offered only to a window
- * on the factory's own computer, and the command it runs refuses whatever the console refuses,
- * the factory's remote Desktop included.
+ * on the factory's own computer, and its actions only on the device's own screen, never on the
+ * factory's remote Desktop.
  */
 
 const LOCAL = { inApp: true, webServed: false, endpointUrl: 'ws://127.0.0.1:7777' };
@@ -69,7 +69,7 @@ describe('where the Device Lock page is offered', () => {
 describe('the command the page runs', () => {
   const none = (): undefined => undefined;
 
-  it('refuses a session on the remote Desktop as it refuses ssh', () => {
+  it('tells the device’s own screen from its remote Desktop and ssh', () => {
     // The factory's Desktop: Xvnc started by the daemon, outside any login session.
     expect(linuxSession('0::/user.slice/user-1000.slice/user@1000.service/app.slice/beluga.service', none, none).local).toBe(false);
     // A virtual screen a display manager started: a session with no seat.
@@ -78,17 +78,6 @@ describe('the command the page runs', () => {
     expect(linuxSession('0::/user.slice/user-1000.slice/session-3.scope', () => 'Remote=yes\nService=sshd\nType=tty\nSeat=\n', none).local).toBe(false);
     // The device's own screen and keyboard.
     expect(linuxSession('0::/user.slice/user-1000.slice/session-2.scope', () => 'Remote=no\nService=gdm-password\nType=wayland\nSeat=seat0\n', none).local).toBe(true);
-
-    for (const why of ['a virtual screen with no seat (a remote desktop)', 'an ssh session']) {
-      const h = host({ session: () => ({ local: false, why }) });
-      const a = io();
-      expect(factoryLock({ tailscale: true, domain: 'company.com' }, a.io, h)).toBe(1);
-      expect(a.err.join('')).toMatch(/Use the device’s own screen and keyboard/);
-      const b = io();
-      expect(factoryUnlock(b.io, h)).toBe(1);
-      expect(b.err.join('')).toMatch(/Use the device’s own screen and keyboard/);
-      expect(h.written).toEqual([]);
-    }
   });
 
   it('status --json tells the page whether this session is at the device, and this device’s Tailscale', async () => {
@@ -110,7 +99,7 @@ describe('the command the page runs', () => {
     expect(ask).not.toHaveBeenCalled();
     expect(ran).toEqual(HARDEN_STEPS.map((s) => [...s]));
     ran.length = 0;
-    expect(await factoryLockHarden(io().io, ask, host({ session: () => ({ local: false, why: 'a remote desktop' }) }), deps, true)).toBe(1);
+    expect(await factoryLockHarden(io().io, ask, host({ isAdmin: () => false }), deps, true)).toBe(1);
     expect(ran).toEqual([]);
   });
 

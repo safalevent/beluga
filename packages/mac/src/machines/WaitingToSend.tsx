@@ -5,7 +5,7 @@ import { Button } from '../components/ui.js';
 import { useBeluga } from '../lib/beluga.js';
 import { everyWhileShown } from '../lib/window-active.js';
 import { machineOfClient } from './pane-clients.js';
-import { currentMachines } from './use-machines.js';
+import { placeNameOf } from './places.js';
 import s from '../chat/pr-strip.module.css';
 
 /** How often a conversation on a computer looks at what waits for it (this Mac's daemon keeps it). */
@@ -30,7 +30,7 @@ export function WaitingToSend({ channel }: { channel: string }) {
     return everyWhileShown(look, LOOK_MS);
   }, [id, home, channel]);
   if (!id || !home || !items.length) return null;
-  const name = currentMachines().find((m) => m.id === id)?.name ?? 'your computer';
+  const name = placeNameOf(id) ?? 'that computer';
   const cancel = (item: OutboxView): void => {
     setItems((now) => now.filter((i) => i.id !== item.id));
     void home.call('machines.outbox.cancel', item.id).catch(() => undefined);

@@ -19,6 +19,8 @@ export interface MentionTarget {
 export interface ParseOptions {
   /** Whether your Mac runs an agent of this runtime now ("@codex": your Codex, even when your card doesn't list it). */
   readonly runs?: (runtime: string) => boolean;
+  /** Whether this word after "@" is one of your places ("lucebox", "factory:lucebox"): somewhere, nobody to ask. */
+  readonly place?: (token: string) => boolean;
 }
 
 export type ParsedInput =
@@ -116,6 +118,7 @@ export function parseInput(raw: string, selfId: string, peers: readonly PeerInfo
     const second = match[2];
     const lower = root.toLowerCase();
     if (!second && TASK_KEY.test(root) && !byName(root)) break;
+    if (opts.place?.(second ? `${root}:${second}` : root)) break;
     if (!second && lower === 'claudes') {
       for (const p of peers.filter((p) => p.agent)) ask(p.peerId, agentOf(p, 'claude'));
       hidden('claudes', 'every Claude here');
@@ -148,7 +151,7 @@ export function parseInput(raw: string, selfId: string, peers: readonly PeerInfo
     // "@zed hi" where nobody is zed: still chat, but say so instead of dropping it silently.
     const first = MENTION.exec(tokens[0] ?? '');
     const root = first?.[1];
-    if (root && !ALIASES.has(root.toLowerCase()) && !TASK_KEY.test(root) && tokens.length > 1) {
+    if (root && !opts.place?.(first[2] ? `${root}:${first[2]}` : root) && !ALIASES.has(root.toLowerCase()) && !TASK_KEY.test(root) && tokens.length > 1) {
       missing(root);
       return { kind: 'agent', text, prompt: tokens.slice(1).join(' '), targets: [], to: [], unknown, notes };
     }

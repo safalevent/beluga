@@ -9,10 +9,10 @@ import type { BoardTools } from './types.js';
  * on their project's board only: BLG-701): read tasks, keep the
  * one it's doing true (its brief, decisions, notes for the next agent, proof), split work into
  * sub-tasks and mark what waits on what. Every change shows in the task's activity as Claude's.
- * Your own runs also archive and delete tasks (BoardTools.archive, remove): a friend's run never has them.
+ * Your own runs also move a task's work to another place, archive and delete tasks (BoardTools.moveTo, archive, remove): a friend's run never has them.
  */
 
-export const BOARD_TOOL_NAMES = ['task_define', 'task_get', 'task_list', 'task_create', 'task_start', 'board_create', 'task_update', 'task_brief_edit', 'task_note', 'task_relate', 'task_attach_proof', 'task_archive', 'task_delete'].map((n) => `mcp__beluga_board__${n}`);
+export const BOARD_TOOL_NAMES = ['task_define', 'task_get', 'task_list', 'task_create', 'task_start', 'board_create', 'task_update', 'task_brief_edit', 'task_note', 'task_relate', 'task_attach_proof', 'task_move_to', 'task_archive', 'task_delete'].map((n) => `mcp__beluga_board__${n}`);
 
 const key = z.string().min(2).max(40).optional().describe('The task’s key, like BOB-12. Leave out for this conversation’s own task (including one task_define just opened); give it for any other, like one task_create made');
 const STATUS = z.enum(['backlog', 'todo', 'in_progress', 'in_review', 'done', 'canceled']);
@@ -134,9 +134,13 @@ export function createBoardToolDefs(board: BoardTools) {
     ),
     tool(
       'task_start',
-      'Start a task, as the user’s Start does: a worktree of its own in the repo it runs in (this project or another), with an agent working it from its brief right away. task_create first when it isn’t on the board. Only when the user asks you to start, kick off or hand off work. Name both in your answer as the result says (`task:KEY`, `worktree:<id>`).',
-      { key: z.string().min(2).max(40).describe('The task’s key, like BOB-12') },
-      (a) => guarded(() => board.start(a.key)),
+      'Start a task, as the user’s Start does: a worktree of its own in the repo it runs in (this project or another), with an agent working it from its brief right away. On another of the user’s computers or a factory with place (and model), as Runs on does. task_create first when it isn’t on the board. Only when the user asks you to start, kick off or hand off work. Name both in your answer as the result says (`task:KEY`, `worktree:<id>`).',
+      {
+        key: z.string().min(2).max(40).describe('The task’s key, like BOB-12'),
+        place: z.string().min(1).max(200).optional().describe('Where it runs: "here", or one of the user’s computers or factories by name (left out: here). An unknown one is refused with the list'),
+        model: z.string().min(1).max(200).optional().describe('The model its agent runs (on a factory, one of its models, like a local Qwen). Left out: the task’s own, else the default there'),
+      },
+      (a) => guarded(() => board.start(a.key, { ...(a.place ? { place: a.place } : {}), ...(a.model ? { model: a.model } : {}) })),
     ),
     tool(
       'board_create',
@@ -196,15 +200,29 @@ export function createBoardToolDefs(board: BoardTools) {
           return board.attachProof(a.key, { kind: a.kind ?? proofKindOf(a), title, ...(a.path ? { path: a.path } : {}), ...(a.url ? { url: a.url } : {}), ...(a.body ? { body: a.body } : {}) });
         }),
     ),
-    ...removingDefs(board),
+    ...ownDefs(board),
   ];
 }
 
-/** task_archive and task_delete: only for a board that has them (your own runs). */
-function removingDefs(board: BoardTools) {
-  const { archive, remove } = board;
+/** task_move_to, task_archive and task_delete: only for a board that has them (your own runs). */
+function ownDefs(board: BoardTools) {
+  const { moveTo, archive, remove } = board;
   const needKey = z.string().min(2).max(40).describe('The task’s key, like BOB-12');
   return [
+    ...(moveTo
+      ? [
+          tool(
+            'task_move_to',
+            'Move a started task’s work to another place, as the app’s Move To does: a factory, another of the user’s computers, or back here. Its worktree goes with its branch, changes not committed and conversation, once the turn at work in it ends. A task with no worktree yet: task_start with place. Only when the user asks.',
+            {
+              key: needKey,
+              place: z.string().min(1).max(200).describe('Where it goes: "here", or one of the user’s computers or factories by name. An unknown one is refused with the list'),
+              runs_with: z.string().min(1).max(700).optional().describe('On a factory, what it runs with there: "mine:claude" (the user’s own sign-in), one of the factory’s runners, or a local model’s name. Left out: the user’s default there. An unknown one is refused with the choices'),
+            },
+            (a) => guarded(() => moveTo(a.key, a.place, a.runs_with)),
+          ),
+        ]
+      : []),
     ...(archive ? [tool('task_archive', 'Put a Done or Canceled task in the Archive, as the board’s Archive does, with its finished sub-tasks. An open task is refused: task_update it to done or canceled first. Only when the user asks.', { key: needKey }, (a) => guarded(() => archive(a.key)))] : []),
     ...(remove ? [tool('task_delete', 'Delete a task for good, as the board’s Delete does: its brief, activity and proof go; its sub-tasks stay, on their own. Its worktree stays. Only when the user asks.', { key: needKey }, (a) => guarded(() => remove(a.key)))] : []),
   ];

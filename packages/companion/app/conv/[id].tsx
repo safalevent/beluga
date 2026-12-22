@@ -290,6 +290,7 @@ function Conversation() {
             working={c?.working}
             // The room: "@codex", "@bob:codex" as you type @ (BLG-520).
             {...(c?.tags?.length ? { tags: c.tags } : {})}
+            {...(c?.places?.length ? { places: c.places } : {})}
             disabled={away ?? (c?.askedBy ? `${c.askedBy} asked for this. Its questions and approvals go to ${c.askedBy}.` : c?.terminal ? `${c.terminal.label}’s terminal on ${w.your} is driving this conversation.` : c && !c.canSend ? 'You can read this conversation, not write in it.' : undefined)}
             disabledAction={
               away

@@ -1,5 +1,7 @@
+import type { Socket } from 'node:net';
 import type { DeviceCert, DeviceRoster, Forget } from '../companion/protocol.js';
 import type { MessageSocket } from '../net/transport.js';
+import type { MemberPort } from './member-ports.js';
 import type { Admitted } from './members.js';
 
 /** What a factory's Machines asks of its member book (BLG-1522): the firewall's question, and members' rosters. */
@@ -18,6 +20,10 @@ export interface FactoryPort {
   mail?(socket: MessageSocket, peer: string, first: string): void;
   /** The loopback ports of its own local runners, the only ones a member's models link may open (BLG-1626). */
   modelPorts?(): ReadonlySet<number>;
+  /** How a member's models link connects to one of those ports (a keyed one goes through the factory's key proxy, BLG-1643). */
+  modelConnect?(port: number): Socket;
+  /** Where a member's link reaches a dev server of their own work (BLG-1702); undefined: not theirs, so it stays shut. */
+  memberPort?(peer: string, port: number): Promise<MemberPort | undefined>;
 }
 
 /** A port to a factory made after Machines (launch.ts makes Machines first): each question goes to it once it's there. */

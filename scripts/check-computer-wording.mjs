@@ -8,6 +8,8 @@
 //   node scripts/check-computer-wording.mjs --all      every line, for a sweep
 //
 // The words come from src/shared/assistant.ts (daemon) and packages/mac/src/lib/os-words.ts (app).
+// A factory or another computer goes by its own name (the place model, src/shared/places.ts): a missing
+// name never falls back to "your computer", and factory code never calls a factory that (BLG-1654).
 // A line truly about a Mac only (its permissions, AppleScript, launchd) says so with the marker
 // `computer-wording: mac` on it or on the line above. A whole Mac-only file goes in EXEMPT_FILES.
 import { execFileSync } from 'node:child_process';
@@ -17,6 +19,18 @@ import { fileURLToPath } from 'node:url';
 
 /** Mac words a person reads ("Mac mini" and the Mac App Store name things; 'finder' is an action's id). */
 export const MAC_WORDS = /\b([Tt]his|[Yy]our|[Tt]he|a|own|my|both|other) Macs?(?! mini| App Store| or PCs?| and PCs?)\b|\bMac app\b|\bBeluga for Mac\b|\bFinder\b|\bSystem Settings\b/;
+
+/**
+ * A name that is missing falls back to "your computer", though the id can be a factory's or another
+ * computer's (frictions 14 and 20): say the place's name, or a word true of any place.
+ */
+export const NAME_FALLBACK = /\?\?\s*['"`]([Yy]our (computer|Mac)|[Tt]his Mac)['"`]/;
+
+/** A factory is never "your computer": in factory code, its words name the factory (BLG-1654). */
+export const FACTORY_WORDS = /\b[Yy]our computer\b/;
+
+/** Folders whose strings talk about a factory. */
+export const FACTORY_DIRS = ['src/factory', 'packages/mac/src/factory', 'packages/companion/app/factory'];
 
 export const MARKER = 'computer-wording: mac';
 
@@ -37,6 +51,7 @@ export const CHECKED_DIRS = [
   'src/external',
   'src/companion',
   'src/agent/runtime',
+  'src/factory',
 ];
 
 /** Files only a Mac (or an agent, not a screen) reads. */
@@ -75,7 +90,7 @@ export function isChecked(rel) {
  * The offending lines of one file. `lines` is the whole file (to know what is a comment and see the
  * marker above); `only` limits the report to those 1-based line numbers (the added ones).
  */
-export function offendingLines(lines, only) {
+export function offendingLines(lines, only, opts = {}) {
   const out = [];
   let comment = false;
   lines.forEach((raw, i) => {
@@ -95,7 +110,7 @@ export function offendingLines(lines, only) {
       .replace(/\s\/\/\s.*$/, '')
       .replace(/\{\/\*.*?\*\/\}/g, '')
       .replace(/\/\*\*?.*?\*\//g, '');
-    if (MAC_WORDS.test(code)) out.push({ line: i + 1, text: s.slice(0, 160) });
+    if (MAC_WORDS.test(code) || NAME_FALLBACK.test(code) || (opts.factory && FACTORY_WORDS.test(code))) out.push({ line: i + 1, text: s.slice(0, 160) });
   });
   return out;
 }
@@ -158,7 +173,8 @@ export function check(root, { base = 'origin/main', all = false } = {}) {
     } catch {
       continue;
     }
-    for (const o of offendingLines(text.split('\n'), only)) out.push(`${file}:${o.line}: ${o.text}`);
+    const factory = FACTORY_DIRS.some((d) => file.startsWith(`${d}/`));
+    for (const o of offendingLines(text.split('\n'), only, { factory })) out.push(`${file}:${o.line}: ${o.text}`);
   }
   return out;
 }

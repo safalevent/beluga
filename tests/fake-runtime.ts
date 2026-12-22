@@ -66,6 +66,8 @@ export function createFakeRuntime(): AgentRuntime {
             return `denied: ${words}`;
           }
           onStep?.({ ...base, status: 'done', output: words, endedAt: Date.now() });
+          // Beluga ended the turn: it stops there.
+          if (input.turnOver?.()) return '';
           const text = `echo: ${words}`;
           onEvent('text', text);
           return text;

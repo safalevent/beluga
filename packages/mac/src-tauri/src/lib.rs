@@ -5,6 +5,7 @@
 //! the menu bar, the tray, notifications, `beluga://` (and the older `klaud://`) links, and
 //! keeping Beluga's daemon running. Everything Beluga does happens in the daemon.
 
+mod channel;
 mod audio_name;
 mod call_float;
 mod call_overlay;
@@ -261,6 +262,8 @@ fn focus_window(app: tauri::AppHandle) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Beluga Pre: its own home and channel, before anything reads them (BLG-1649).
+    channel::apply_env();
     // The quiet relaunch after an update installed while you were away: no window, no focus.
     let background = updater::launched_in_background();
     // The update from Klaud lands in Klaud.app: it becomes Beluga.app and starts from there.
@@ -438,6 +441,7 @@ pub fn run() {
             let links = handle.clone();
             app.deep_link().on_open_url(move |event| {
                 for url in event.urls() {
+                    let url = channel::normalize_link(url.as_str());
                     focus_main(&links);
                     // Until the window has asked, keep the link for it: it can't hear us yet.
                     if let Some(state) = links.try_state::<AppState>() {
@@ -458,7 +462,7 @@ pub fn run() {
             if let Ok(Some(urls)) = app.deep_link().get_current() {
                 let state = app.state::<AppState>();
                 let mut pending = daemon::locked(&state.pending_links);
-                for url in urls.iter().map(|u| u.to_string()) {
+                for url in urls.iter().map(|u| channel::normalize_link(u.as_str())) {
                     if !pending.contains(&url) {
                         pending.push(url);
                     }

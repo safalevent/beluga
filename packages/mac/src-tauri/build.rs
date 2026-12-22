@@ -1,4 +1,5 @@
 fn main() {
+    println!("cargo:rerun-if-env-changed=BELUGA_CHANNEL");
     widgets_shim();
     pe_checksum();
     tauri_build::build()

@@ -2,7 +2,7 @@ import path from 'node:path';
 import { z } from 'zod';
 import { type LanGate, type RelayRoute, RelayServer } from '../companion/relay.js';
 import { readJson, writeJson } from '../net/mesh/files.js';
-import type { LockPolicy, LockState } from './lock.js';
+import { type LockPolicy, type LockState, TAILNET_PORT } from './lock.js';
 import type { Admitted } from './members.js';
 
 /**
@@ -165,8 +165,7 @@ export class MemberLogins {
 
 // ---------------------------------------------------------------- the door
 
-/** The port the tailnet door listens on, on the Tailscale address only. */
-export const TAILNET_PORT = 7643;
+export { TAILNET_PORT };
 const CACHE_MS = 30_000;
 /** Members' logins are looked up this often (links that stay open are cut when theirs is gone). */
 export const RECHECK_MS = 3 * 60_000;

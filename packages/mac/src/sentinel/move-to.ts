@@ -3,10 +3,8 @@ import { MoveAsk } from '@beluga/machines/move-plan.js';
 import { moveSentinel } from '@beluga/machines/move-sentinel.js';
 import type { ActionItem } from '../components/SpecMenu.js';
 import { toast, useApp, useBeluga } from '../lib/beluga.js';
-import { useActions } from '../lib/actions.js';
 import { openSheet } from '../lib/sheets.js';
-import { type MoveTarget, useMoveTargets } from '../machines/move-targets.js';
-import { onMachine } from '../machines/pane-model.js';
+import { type MoveTarget, openMoved, useMoveTargets } from '../machines/move-targets.js';
 import { placeMark } from '../machines/MachineMark.js';
 
 /**
@@ -17,7 +15,6 @@ import { placeMark } from '../machines/MachineMark.js';
  */
 export function useSentinelMoveTo(item: Sentinel): ActionItem | undefined {
   const { home } = useBeluga();
-  const actions = useActions();
   const where = useMoveTargets();
   const running = useApp((st) => st.sentinel.runs.some((r) => r.sentinelId === item.id && isLive(r.state)));
   if (where.none) return undefined;
@@ -38,7 +35,7 @@ export function useSentinelMoveTo(item: Sentinel): ActionItem | undefined {
       const said = moved.notes.length ? moved.notes.join('. ') : `Moved to ${target.place.name}${moved.on ? ': it’s on there' : ', paused as it was'}`;
       toast(home, said, moved.notes.length ? 'warn' : 'success');
       const page = { kind: 'sentinel_page' as const, id: moved.landing.id };
-      actions.run({ type: 'view', view: target.machine ? onMachine(target.machine.id, page) : page });
+      openMoved(home, target.machine?.id, page);
       // What it lacks there is asked for: your variables follow it (Keep My Secrets in Sync, BLG-805), then its sources are tested again.
       const m = target.machine;
       if (moved.landing.missing.length && m && !m.secrets) {

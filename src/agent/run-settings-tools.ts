@@ -54,7 +54,7 @@ export function createRunSettingsToolDefs(bridge: RunSettingsBridge, turn: () =>
   return [
     tool(
       'run_options',
-      'What this chat can switch to right now, as data: the models, and on a factory the Runs With choices (each with why it can’t run, if it can’t) and the computers it could move to. Read it before set_model, set_runs_with or continue_on; when the user’s words could mean more than one choice, ask one short question with these choices.',
+      'What this chat can switch to right now, as data: the models, and on a factory the Runs With choices (each with why it can’t run, if it can’t) and the places: every other computer of your user’s and every factory they are in, with its state (online, reconnecting, offline) and why it can’t take work, if it can’t. Read it before set_model, set_runs_with, continue_on, run_on_place, or thread_start and task_start with a place; when the user’s words could mean more than one choice, ask one short question with these choices.',
       {},
       async () => guarded(() => JSON.stringify(bridge.options())),
     ),

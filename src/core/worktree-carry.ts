@@ -30,9 +30,11 @@ export async function packWip(dir: string): Promise<string | undefined> {
     const env = { GIT_INDEX_FILE: path.join(tmp, 'index') };
     const out = path.join(tmp, 'wip.patch');
     await git(dir, ['read-tree', 'HEAD'], DIFF_MS, env);
+    // No path is named here: git refuses an add that names an ignored one, also to leave it out, and
+    // projects ignore .beluga. What git ignores (node_modules, builds) stays out by itself.
+    await git(dir, ['add', '-A'], DIFF_MS, env);
     // The scratch folder goes on its own (packScratch), even where git doesn't ignore it.
-    await git(dir, ['add', '-A', '--', '.', `:(exclude)${SCRATCH_DIR}`], DIFF_MS, env);
-    await git(dir, ['diff', '--cached', '--binary', '--no-color', '--no-ext-diff', `--output=${out}`, 'HEAD'], DIFF_MS, env);
+    await git(dir, ['diff', '--cached', '--binary', '--no-color', '--no-ext-diff', `--output=${out}`, 'HEAD', '--', '.', `:(exclude)${SCRATCH_DIR}`], DIFF_MS, env);
     const size = statSync(out).size;
     if (!size) return undefined;
     if (size > MAX_WIP) throw new Error(`Its changes not committed are too big to carry over (${Math.round(size / 1024 / 1024)} MB): commit them, then continue it`);
@@ -56,8 +58,8 @@ export async function applyWip(dir: string, wip: string): Promise<void> {
   }
 }
 
-/** Every file in `.beluga/scratch`, newest first, up to MAX_SCRATCH. → the files and how many stayed behind. */
-export function packScratch(dir: string): { readonly files: ScratchFile[]; readonly left: number } {
+/** Every file in `.beluga/scratch`, newest first, up to `max` (MAX_SCRATCH). → the files and how many stayed behind. */
+export function packScratch(dir: string, max: { readonly bytes: number; readonly files: number } = { bytes: MAX_SCRATCH, files: MAX_FILES }): { readonly files: ScratchFile[]; readonly left: number } {
   const root = path.join(dir, SCRATCH_DIR);
   const found: { rel: string; size: number; mtime: number }[] = [];
   const walk = (rel: string): void => {
@@ -81,7 +83,7 @@ export function packScratch(dir: string): { readonly files: ScratchFile[]; reado
   const files: ScratchFile[] = [];
   let total = 0;
   for (const f of found) {
-    if (files.length >= MAX_FILES || total + f.size > MAX_SCRATCH) continue;
+    if (files.length >= max.files || total + f.size > max.bytes) continue;
     total += f.size;
     files.push({ path: f.rel, data: readFileSync(path.join(root, f.rel)).toString('base64') });
   }

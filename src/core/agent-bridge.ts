@@ -17,6 +17,7 @@ import { factoriesOf, factoryCall } from '../factory/host.js';
 import type { ItemEnding } from '../shared/factory.js';
 import { placesBridge } from '../machines/continue-on-agent.js';
 import { factoryTurnOf, runSettingsBridge } from './run-settings.js';
+import { userComputerOf } from './user-computer.js';
 
 /** Where your Claude writes reports, and how they're announced to the room. */
 export async function writeReport(session: Session, cwd: string, title: string, markdown: string): Promise<string> {
@@ -128,6 +129,7 @@ export function createRoomBridge(session: Session, cwd: () => string, channel?: 
     places: placesBridge(session, channel),
     settings: runSettingsBridge(session, channel),
     factoryTurn: () => factoryTurnOf(session, channel),
+    userComputer: () => userComputerOf(session, conversation()),
     inChannel: (c) => createRoomBridge(session, cwd, c),
   };
 }

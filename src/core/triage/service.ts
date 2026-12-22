@@ -8,7 +8,7 @@ import { rowHolders } from '../threads/holder.js';
 import type { WorktreeEvent } from '../workspace-controller.js';
 import { autoArchive } from './auto-archive.js';
 import { autoSettle } from './auto-settle.js';
-import { channelsOf, handSourceOf, lastLogAt, triageFacts } from './facts.js';
+import { channelsOf, handSourceOf, lastLogAt, muteKeys, triageFacts } from './facts.js';
 import { type ChatTriage, type TriageEvent, applyTriage, handRaisedOf, settleRefusal, triageKey } from './model.js';
 import { type AskingRun, askRefusal, askedAfter, canSettleNow } from './settle-asked.js';
 
@@ -53,6 +53,7 @@ const Record_ = z.object({
   lastAt: z.number().optional(),
   mergedHere: z.literal(true).optional(),
   shared: z.literal(true).optional(),
+  muted: z.object({ at: z.number() }).optional(),
 });
 
 export class TriageService {
@@ -126,6 +127,24 @@ export class TriageService {
   /** Show Again Now: the snooze ends early, with no reminder. */
   wake(channel: string): void {
     this.apply(this.keyOf(channel, 'any'), { kind: 'wake', at: this.now() });
+  }
+
+  /** Mute (BLG-76): the chat's asks leave the card above the box and go quiet everywhere, until unmute. With the categories on or off. */
+  mute(channel: string): void {
+    for (const key of this.keysToMute(channel)) this.apply(key, { kind: 'mute', at: this.now() });
+  }
+
+  unmute(channel: string): void {
+    const keys = this.keysToMute(channel);
+    // Its chat's finished plans keep a record of their own: a mute left there would hush their tasks, with nowhere to end it.
+    const plans = this.state().plans.plans.filter((p) => keys.includes(p.home)).map((p) => `plan:${p.id}`);
+    for (const key of new Set([...keys, ...plans])) this.apply(key, { kind: 'unmute' });
+  }
+
+  private keysToMute(channel: string): readonly string[] {
+    const keys = muteKeys(this.state(), channel);
+    if (!keys.length) throw new Error("This conversation can't be muted. Turn off the card above the message box in Settings › Notifications.");
+    return keys;
   }
 
   setAutoSettle(channel: string, on: boolean): void {

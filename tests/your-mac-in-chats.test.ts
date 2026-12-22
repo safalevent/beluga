@@ -96,6 +96,7 @@ describe('the tools in a plain chat', () => {
 
   it('project work moves the chat into a worktree; threads are only for parallel work', async () => {
     const { a, store } = make();
+    store.dispatch({ type: 'prefs', prefs: { agentThreads: false } });
     const ws = chat('chat-a1');
     store.dispatch({ type: 'projects', projects: [chatsProject([ws])] });
     const runs: AgentRunInput[] = [];

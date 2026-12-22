@@ -1,13 +1,16 @@
 import type { PlacesBridge } from '../agent/continue-on-tools.js';
 import type { Session } from '../core/session.js';
 import { installedVersion } from '../core/version.js';
-import type { FactoryView, RunsWith } from '../shared/factory.js';
+import { type FactoryView, type RunsWith, runsNow } from '../shared/factory.js';
 import { continueThere } from './continue-there.js';
 import type { MoveCaller } from './move-plan.js';
 import { ownDevicesPort } from './own-devices.js';
+import { elsewhere } from '../shared/places.js';
 import { machinesOf } from './registry.js';
 import type { RunThereResult } from '../factory/run-there.js';
-import { runThereWords } from '../factory/run-there-here.js';
+import { olderThere, runThereWords } from '../factory/run-there-here.js';
+import { ranWords, runOnPlace } from './run-on-place.js';
+import { runOnPlaceDeps } from './run-on-place-deps.js';
 
 /**
  * continue_on for a chat's own agent (BLG-1536): "move this to build-box and keep working there".
@@ -22,7 +25,7 @@ export function defaultRunsWithOn(factory: Pick<FactoryView, 'you' | 'runners'> 
   if (!factory) return undefined;
   const mine = factory.you.signIns[0];
   if (mine) return { kind: 'mine', agent: mine };
-  const own = factory.runners.find((r) => r.kind !== 'github');
+  const own = factory.runners.find((r) => (r.kind === 'local' ? runsNow(r) : r.kind !== 'github'));
   if (!own) return undefined;
   return own.kind === 'local' ? { kind: 'local', endpoint: own.endpoint, model: own.model } : { kind: 'factory', id: own.id };
 }
@@ -47,9 +50,16 @@ export function placesBridge(session: Session, channel?: string): PlacesBridge {
       const factories = session.store.getState().factories ?? [];
       const wanted = computer.trim().toLowerCase();
       const factory = factories.find((f) => f.name.toLowerCase() === wanted) ?? factories.find((f) => f.name.toLowerCase().startsWith(wanted));
-      if (!factory) throw new Error(`You aren’t in a factory called ${computer}.${factories.length ? ` Yours: ${factories.map((f) => f.name).join(', ')}.` : ''} run_there runs on a factory; run_on runs one command on your own computers.`);
-      const reply = (await localCaller(session).call('factory.runThere', factory.id, at.slice(WS.length), command, { ...(opts.keep ? { keep: true } : {}), ...(opts.timeoutSec ? { timeoutSec: opts.timeoutSec } : {}) })) as RunThereResult;
+      if (!factory) throw new Error(`You aren’t in a factory called ${computer}.${factories.length ? ` Yours: ${factories.map((f) => f.name).join(', ')}.` : ''} run_there runs on a factory; run_on_place runs on your computers too.`);
+      const reply = (await localCaller(session).call('factory.runThere', factory.id, at.slice(WS.length), command, { ...(opts.keep ? { keep: true } : {}), ...(opts.timeoutSec ? { timeoutSec: opts.timeoutSec } : {}) }).catch((err: unknown) => Promise.reject(olderThere(err, factory.name, 'factory')))) as RunThereResult;
       return runThereWords(factory.name, command, reply);
+    },
+    runOnPlace: async (place, command, opts) => {
+      const at = channel ?? session.host.currentChannel;
+      if (!at.startsWith(WS)) throw new Error('run_on_place runs a worktree’s command: this chat has no worktree.');
+      const wsId = at.slice(WS.length);
+      const ran = await runOnPlace(runOnPlaceDeps(session), place, wsId, command, opts);
+      return ranWords(ran, command, session.store.getState().projects.flatMap((p) => p.workspaces).find((w) => w.id === wsId)?.path);
     },
     continueOn: (computer, opts) => {
       const at = channel ?? session.host.currentChannel;
@@ -57,12 +67,16 @@ export function placesBridge(session: Session, channel?: string): PlacesBridge {
       const machines = machinesOf(session);
       if (!machines) throw new Error('Moving to another computer needs the Beluga app.');
       const port = ownDevicesPort(machines, { version: installedVersion() });
-      const devices = port.list();
+      // The place model (BLG-1637): your computers and the factories you're in, a factory listed even with no computer of your own.
+      const places = elsewhere(machines.places());
       const wanted = computer.trim().toLowerCase();
-      const device = devices.find((d) => d.name.toLowerCase() === wanted) ?? devices.find((d) => d.name.toLowerCase().startsWith(wanted));
-      if (!device) throw new Error(`None of your computers is called ${computer}.${devices.length ? ` Yours: ${devices.map((d) => d.name).join(', ')}.` : ' Add one in Settings › Your Computers.'}`);
-      if (device.cannot) throw new Error(device.cannot);
-      const factory = session.store.getState().factories?.find((f) => f.id.startsWith(device.id));
+      const place = places.find((p) => p.name.toLowerCase() === wanted) ?? places.find((p) => p.name.toLowerCase().startsWith(wanted));
+      if (!place) throw new Error(`None of your computers or factories is called ${computer}.${places.length ? ` Yours: ${places.map((p) => p.name).join(', ')}.` : ' Add one in Settings › Your Computers.'}`);
+      const own = port.list().find((d) => d.id === place.id);
+      if (own?.cannot) throw new Error(own.cannot);
+      if (!own && !place.online) throw new Error(`${place.name} is offline now. Try again when it’s back.`);
+      const device = { id: place.id, name: place.name };
+      const factory = place.factoryId ? session.store.getState().factories?.find((f) => f.id === place.factoryId) : undefined;
       const runsWith = defaultRunsWithOn(factory);
       const arrive = factory ? { access: opts.private ? ('private' as const) : ('open' as const), ...(runsWith ? { runsWith } : {}) } : undefined;
       const say = (text: string, level: 'info' | 'warn'): void => session.store.dispatch({ type: 'system', text, channel: at, level });

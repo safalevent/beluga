@@ -2,12 +2,15 @@ import { channelOf } from '@beluga/core/store.js';
 import { useAskedPage } from '../machines/AskedBy.js';
 import { FactoryItemStrip } from '../factory/item/ItemStrip.js';
 import { planForHome } from '@beluga/core/plans/model.js';
-import { Attention } from '../chat/Attention.js';
+import { Attention, FactoryAsksHere } from '../chat/Attention.js';
 import { ChatLog } from '../chat/ChatLog.js';
 import { Composer } from '../chat/Composer.js';
 import { Button, Empty, EmptyActions } from '../components/ui.js';
 import { useActions } from '../lib/actions.js';
-import { useApp } from '../lib/beluga.js';
+import { useState } from 'react';
+import { findWorkspace } from '@beluga/ui/workspace-models.js';
+import type { Workspace } from '@beluga/workspaces/types.js';
+import { toast, useApp, useBeluga } from '../lib/beluga.js';
 import s from './views.module.css';
 import { OtherWorktreeBanner, WorktreeInfoPage } from './WorktreeInfo.js';
 import { AgentWorktreePage } from '../claude-code/AgentMonitor.js';
@@ -79,6 +82,47 @@ function Starters() {
   );
 }
 
+/** A worktree that belongs to a chat never asks for a first task: it says whose it is, with the way to that conversation. */
+function OfChat({ chat }: { readonly chat: Workspace }) {
+  const actions = useActions();
+  const { client } = useBeluga();
+  const [busy, setBusy] = useState(false);
+  const restore = async (): Promise<void> => {
+    setBusy(true);
+    try {
+      await client.api.workspaces.restore(chat.id);
+      actions.run({ type: 'open_ws', id: chat.id });
+    } catch (err) {
+      toast(client, err instanceof Error ? err.message : 'The chat couldn’t be restored', 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return chat.archived ? (
+    <Empty
+      icon="branch"
+      title={`This worktree belongs to the archived chat “${chat.name}”`}
+      detail="The conversation about this work is in that chat. Restore it to go on there."
+      action={
+        <Button size="small" variant="primary" disabled={busy} onClick={() => void restore()}>
+          Restore Chat
+        </Button>
+      }
+    />
+  ) : (
+    <Empty
+      icon="branch"
+      title={`This worktree belongs to the chat “${chat.name}”`}
+      detail="The conversation about this work is in that chat."
+      action={
+        <Button size="small" variant="primary" onClick={() => actions.run({ type: 'open_ws', id: chat.id })}>
+          Open Chat
+        </Button>
+      }
+    />
+  );
+}
+
 /** First things to ask Your Mac. */
 function AssistantStarters() {
   const actions = useActions();
@@ -117,6 +161,8 @@ export function ChatView() {
   const channel = channelOf(view);
   const ws = useApp((st) => (view.kind === 'workspace' ? st.projects.flatMap((p) => p.workspaces).find((w) => w.id === view.id) : undefined));
   const projectName = useApp((st) => st.projects.find((p) => p.root && (view.kind === 'draft' ? p.id === view.projectId : p.workspaces.some((w) => w.id === ws?.id)))?.name);
+  // A chat's worktree: the chat its conversation is in, archived or not.
+  const ofChat = useApp((st) => (ws?.kind === 'worktree' && ws.chat ? findWorkspace(st.projects, ws.chat) : undefined));
   const change = useChangeWords();
   const macInChats = useApp((st) => st.prefs.yourMacInChats);
   // Another device's work, watch-only here (BLG-1342): no starters to send.
@@ -129,6 +175,8 @@ export function ChatView() {
       ) : (
         <Empty icon="chat" title="A new chat with your agent" detail="Nothing is created until you send your first message." />
       )
+    ) : ofChat ? (
+      <OfChat chat={ofChat} />
     ) : asked ? (
       <Empty icon="laptop" title={`Work for ${asked.by.name}`} detail="It runs on this computer. Watch it here, or take it over below." />
     ) : ws?.askOnly ? (
@@ -176,10 +224,11 @@ export function ChatView() {
       {ws?.turn && !ws.archived ? <TurnBanner wsId={ws.id} /> : ws?.askOnly && !ws.archived && !planHome ? <AskBanner wsId={ws.id} /> : null}
       {view.kind === 'workspace' ? <ThreadAsks wsId={view.id} /> : null}
       {channel === 'draft' ? null : <ThreadWait channel={channel} />}
+      <FactoryAsksHere channel={channel} />
       <Attention planInChat />
       {channel === 'draft' ? null : <WaitingToSend channel={channel} />}
       {channel === 'draft' ? null : <TriageLine channel={channel} />}
-      {driving && view.kind === 'workspace' ? <DrivingBanner wsId={view.id} /> : <Composer />}
+      {driving && view.kind === 'workspace' ? <DrivingBanner wsId={view.id} /> : ofChat && !ofChat.archived ? null : <Composer />}
     </div>
   );
   // The terminal is in the right panel or the drawer under the center (layout/panel), not beside the chat.

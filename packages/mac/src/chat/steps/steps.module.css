@@ -651,6 +651,8 @@ button.head:focus-visible {
 /* A finished answer's steps fold away (the height, then nothing) and open again from Show Steps. */
 .folding {
   display: grid;
+  /* Never wider than the chat: an auto column grows to its longest row, past a narrow pane's edge. */
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: 1fr;
   transition:
     grid-template-rows calc(var(--dur) * 2) ease,

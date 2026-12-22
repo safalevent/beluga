@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { belugaEnv } from '../core/beluga-env.js';
 import { belugaHome } from '../core/home.js';
-import { DEMO_FACTORY_CODE, DEMO_FACTORY_LINK, DEMO_FACTORY_PEOPLE, DEMO_PC, type OneYouScene, demoFactory } from './demo.js';
+import { DEMO_FACTORY_CODE, DEMO_FACTORY_LINK, DEMO_FACTORY_WAIT_CODE, DEMO_FACTORY_PEOPLE, DEMO_PC, type OneYouScene, demoFactory } from './demo.js';
 import type { FactoryHost } from '../factory/host.js';
 import { type Access, type FactoryView, type SetupChecklist, type ItemRef, type Owned, type QueueItem, type Role, type Runner, type RunsWith, mayChangeRole, normalizeJoin } from '../shared/factory.js';
 import type { UpdateAnswer } from './versions.js';
@@ -47,6 +47,9 @@ type FactoryCall = Parameters<FactoryHost['call']>;
 /** `started` (BLG-1544): work begun there with a Runs With joins its queue, running, as yours. */
 export function demoFactoryHost(now: () => number = Date.now, workspaceOf?: (name: string) => string | undefined, onChange?: (factories: readonly FactoryView[]) => void): FactoryHost & { readonly started: (key: string, runsWith: RunsWith, what: string) => void } {
   let joined: FactoryView | undefined;
+  let asked = 0;
+  let updateLooks = 0;
+  let setup: SetupChecklist | undefined;
   const need = (id: unknown): FactoryView => {
     if (!joined || id !== joined.id) throw new Error('You aren’t in that factory.');
     return joined;
@@ -72,7 +75,9 @@ export function demoFactoryHost(now: () => number = Date.now, workspaceOf?: (nam
     switch (method) {
       case 'factory.join': {
         const typed = normalizeJoin(String(args[0]));
-        const ok = typed && ('code' in typed ? typed.code === DEMO_FACTORY_CODE : typed.link === DEMO_FACTORY_LINK);
+        // An invite that asks an admin first: as the factory answers, until the demo's admin lets you in.
+        if (typed && 'code' in typed && typed.code === DEMO_FACTORY_WAIT_CODE && !joined && ++asked < 3) return { ok: false, error: 'You asked to join build-box. An admin there lets you in; then join again with the same link.' };
+        const ok = typed && ('code' in typed ? typed.code === DEMO_FACTORY_CODE || typed.code === DEMO_FACTORY_WAIT_CODE : typed.link === DEMO_FACTORY_LINK);
         if (!ok) return { ok: false, error: 'That code doesn’t open a factory. Check it with whoever sent it.' };
         joined ??= lockedIfAsked(demoFactory(now(), workspaceOf), now());
         return { ok: true, factory: joined };
@@ -139,7 +144,7 @@ export function demoFactoryHost(now: () => number = Date.now, workspaceOf?: (nam
       }
       case 'factory.takeOver': {
         const view = need(id);
-        joined = { ...view, items: view.items.map((it) => (it.item.id === a ? (({ ended: _e, ...rest }) => ({ ...rest, unattended: false }))(it) : it)) };
+        joined = { ...view, items: view.items.map((it) => (it.item.id === a ? (({ ended: _e, ...rest }) => ({ ...rest, unattended: false, runsWith: b as RunsWith }))(it) : it)) };
         return { mode: 'resume', runsWith: b };
       }
       case 'factory.item.ending':
@@ -159,6 +164,20 @@ export function demoFactoryHost(now: () => number = Date.now, workspaceOf?: (nam
       case 'factory.upkeep.set':
         joined = { ...need(id), upkeep: a as FactoryView['upkeep'] };
         return undefined;
+      case 'factory.update': {
+        // Update from the app (BLG-1651): one build on this Mac; sending takes a few looks, then it restarts on it.
+        const view = need(id);
+        const step = (a ?? { kind: 'stable' }) as { kind: string; path?: string };
+        if (step.kind === 'builds') return [{ path: '/Users/you/Projects/beluga/pre-out/beluga-server-pre-linux-x64.tar.gz', name: 'beluga-server-pre-linux-x64.tar.gz', size: 72_000_000, at: now() - 4 * 60_000, channel: 'pre', arch: 'x64' }];
+        if (step.kind === 'status') {
+          updateLooks++;
+          if (updateLooks < 3) return { state: 'sending', words: 'Sending beluga-server-pre-linux-x64.tar.gz…', progress: updateLooks / 3 };
+          if (updateLooks < 4) return { state: 'restarting', words: 'Installing it; Beluga there restarts by itself on the new version.', from: view.version };
+          return { state: 'done', words: `Updated: Beluga ${view.version}-pre runs there now (it was ${view.version}).`, version: `${view.version}-pre`, from: view.version };
+        }
+        updateLooks = 0;
+        return { state: step.kind === 'file' ? 'sending' : 'restarting', words: step.kind === 'file' ? 'Sending beluga-server-pre-linux-x64.tar.gz…' : 'Installing the latest release; Beluga there restarts by itself.', progress: 0 };
+      }
       case 'factory.task.doHere': {
         // Do It on My Mac: yours, done on this computer (the demo makes no worktree).
         joined = withTask(need(id), String(a), you);
@@ -187,16 +206,48 @@ export function demoFactoryHost(now: () => number = Date.now, workspaceOf?: (nam
         return { ok: true };
       case 'factory.setup.status':
         need(id);
-        return demoSetup(now());
+        setup ??= demoSetup(now());
+        return setup;
+      // Set Up's steps (BLG-1672): each changes the checklist, so its sheet shows what happened.
+      case 'factory.setup.install':
+      case 'factory.setup.addProject':
+      case 'factory.setup.setVariable':
+      case 'factory.setup.importEnv': {
+        need(id);
+        const changed = setupStep(setup ?? demoSetup(now()), method, args, now());
+        setup = changed.setup;
+        return changed.answer;
+      }
+      case 'factory.runners.add': {
+        const view = need(id);
+        const add = a as { kind: string; endpoint?: string; model?: string; port?: number };
+        if (add.kind === 'local' && add.endpoint && add.model) {
+          joined = { ...view, runners: [...view.runners, { id: `local-${view.runners.length + 1}`, kind: 'local', endpoint: add.endpoint, model: add.model, label: add.model }] };
+        } else if (add.kind === 'server' && add.port) {
+          const servers = (view.modelServers ?? []).filter((x) => x.port !== add.port);
+          joined = { ...view, modelServers: [...servers, { port: add.port, kind: 'openai', models: [], named: true, needsKey: false, hasKey: false }] };
+        }
+        return { ok: true };
+      }
+      case 'factory.slack.connect':
+        joined = { ...need(id), slack: { connected: true, team: 'Acme' } };
+        return { ok: true };
+      case 'factory.slack.disconnect':
+        joined = { ...need(id), slack: { connected: false } };
+        return { ok: true };
       case 'factory.runners.remove': {
         const view = need(id);
         // The factory's own sign-in: signed out, still listed; anything else goes.
         joined = { ...view, runners: view.runners.flatMap((r): Runner[] => (r.id !== a ? [r] : r.kind === 'subscription' ? [{ id: r.id, kind: r.kind, agent: r.agent, label: r.label, signedIn: false }] : [])) };
+        // A named port (Forget port …): its server goes from the list.
+        if (typeof a === 'string' && a.startsWith('server-')) joined = { ...joined, modelServers: (joined.modelServers ?? []).filter((x) => `server-${x.port}` !== a) };
         return { ok: true };
       }
       case 'factory.signIn.remove': {
         const view = need(id);
-        joined = { ...view, you: { ...view.you, signIns: view.you.signIns.filter((s) => s !== a) } };
+        // BLG-1646: the target says whose account: yours goes; the factory's own is signed out and stays listed.
+        const accounts = view.you.accounts?.map((x) => (x.agent !== a ? x : b === 'factory' ? { ...x, ...(x.factory ? { factory: { label: x.factory.label, signedIn: false } } : {}) } : (({ mine: _m, ...rest }) => rest)(x)));
+        joined = { ...view, you: { ...view.you, signIns: b === 'factory' ? view.you.signIns : view.you.signIns.filter((s) => s !== a), ...(accounts ? { accounts } : {}) } };
         return { ok: true };
       }
       default:
@@ -207,6 +258,7 @@ export function demoFactoryHost(now: () => number = Date.now, workspaceOf?: (nam
   const list = (): FactoryView[] => (joined ? [joined] : []);
   return {
     list,
+    ownsUpdate: true,
     started: (key, runsWith, what) => {
       if (!joined) return;
       const item: QueueItem = { id: `q-${key}`.slice(0, 64), what: what.slice(0, 400) || 'New chat', owner: you, runsWith, state: 'running', position: 0, at: now() };
@@ -243,6 +295,33 @@ function demoSetup(at: number): SetupChecklist {
     adding: [],
     history: [{ at: at - 2 * 3_600_000, by: 'Theo', what: 'Added bob-api' }],
   };
+}
+
+/** One Set Up step on the demo's checklist (BLG-1672): what the factory answers, and the checklist after it. */
+function setupStep(list: SetupChecklist, method: string, args: readonly unknown[], at: number): { readonly setup: SetupChecklist; readonly answer: unknown } {
+  const [, a, b] = args as [string, string, string];
+  const said = (what: string): SetupChecklist['history'] => [...list.history, { at, by: 'You', what }];
+  const withVars = (project: string, names: readonly string[]): SetupChecklist['projects'] => list.projects.map((p) => (p.id !== project ? p : { ...p, variables: [...new Set([...p.variables, ...names])] }));
+  switch (method) {
+    case 'factory.setup.install': {
+      const tools = list.tools.map((t) => (t.id === a ? { ...t, there: true } : t));
+      const lines = list.lines.map((l) => (l.id === 'tools' && tools.every((t) => t.there) ? { ...l, state: 'ok' as const, words: 'Every tool is there.' } : l));
+      return { setup: { ...list, tools, lines, history: said(`Installed ${a}`) }, answer: { state: 'installed', why: `${a} is installed.` } };
+    }
+    case 'factory.setup.addProject': {
+      const name = a.replace(/\.git$/, '').split('/').pop() || a;
+      return { setup: { ...list, adding: [...list.adding, { id: `add-${list.adding.length + 1}`, origin: a, state: 'cloning', words: `Cloning ${name}…` }], history: said(`Added ${name}`) }, answer: { ok: true } };
+    }
+    case 'factory.setup.setVariable':
+      return { setup: { ...list, projects: withVars(a, [b]), history: said(`Set ${b} on ${a}`) }, answer: { ok: true } };
+    default: {
+      const names = String(b ?? '')
+        .split('\n')
+        .map((line) => line.split('=')[0]!.trim())
+        .filter((n) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(n));
+      return { setup: { ...list, projects: withVars(a, names), history: said(`Set ${names.join(', ')} on ${a}`) }, answer: names };
+    }
+  }
 }
 
 /**

@@ -5,6 +5,7 @@ import { useBeluga, useMachine } from '../lib/beluga.js';
 import { MachineMark } from './MachineMark.js';
 import { useLinkSample } from './use-link-sample.js';
 import { useMachineView } from './use-machines.js';
+import { placeNameOf } from './places.js';
 import c from './machines.module.css';
 
 /**
@@ -18,7 +19,7 @@ import c from './machines.module.css';
 function useComputer(machine: string) {
   const { home } = useBeluga();
   const view = useMachineView(home, machine);
-  const name = view?.name ?? 'Your computer';
+  const name = view?.name ?? placeNameOf(machine) ?? 'That computer';
   const sample = useLinkSample(machine);
   return { view, name, lost: Boolean(sample && linkHealth(sample, name).state === 'lost') };
 }

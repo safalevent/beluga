@@ -6,7 +6,7 @@ import { useActions } from '../lib/actions.js';
 import { useApp, useBeluga } from '../lib/beluga.js';
 import { useClock } from '../lib/window-active.js';
 import { usePrefs } from '../lib/prefs.js';
-import { CATEGORY_ORDER, CATEGORY_TITLES, type CategoryEntry, SETTLED_PAGE, categoriesOf, statusWords, visibleRows } from './attention-model.js';
+import { CATEGORY_ORDER, CATEGORY_TITLES, type CategoryEntry, SETTLED_PAGE, categoriesOf, categoryOrder, statusWords, visibleRows } from './attention-model.js';
 import { type EntryList, EntryRow, useEntryList } from './EntryRow.js';
 import { openEntry } from './entry-open.js';
 import { RowTriageTools, triageItems } from './row-triage-actions.js';
@@ -14,6 +14,8 @@ import { ChatsMenu } from './ChatsMenu.js';
 import { useFilterView } from './ChatFilter.js';
 import { RequestsNav, useRequestsShown, useRequestsWaiting } from '../gateway/RequestsNav.js';
 import { NewChatRow, Row, Section } from './sidebar-parts.js';
+import { type FactoryInboxRow, FactoryInboxRowView, useFactoryInbox } from '../factory/sidebar/FactoryInbox.js';
+import { withFactoryRows } from '../factory/sidebar/factory-inbox.js';
 import s from './Sidebar.module.css';
 import m from './signal.module.css';
 
@@ -21,7 +23,7 @@ import m from './signal.module.css';
  * The sidebar's conversations by category, for you: Inbox (what's yours to look at), then Working,
  * Later (Remind Me Later) and Settled, folded until you open them. A list with no rows isn't there.
  * The chat you're in always shows, also in a folded list. Requests (tasks between agents) leads the Inbox
- * while there are any. Replaces Unread and Chats while `chatCategories` is on.
+ * while there are any. Your chats on a factory are among them, with its mark. Replaces Unread and Chats while `chatCategories` is on.
  */
 
 const allEntries = (state: Parameters<typeof categoriesOf>[0]): readonly CategoryEntry[] => {
@@ -44,6 +46,18 @@ export function CategorySections() {
   const filter = useFilterView();
   const inCategory = (c: ChatCategory) => placed.filter((x) => x.e.category === c && filter.shows(x.e.channel));
   const row = ({ e, at }: { e: CategoryEntry; at: number }) => <CategoryRow key={e.channel} e={e} at={at} list={list} now={now} />;
+  // Your chats on the factories you're in, each in its category there.
+  const { rows: factoryRows, here: factoryHere } = useFactoryInbox();
+  const newChats = useApp((st) => st.prefs.inboxNewChats);
+  type Listed = { readonly channel: string; readonly sortAt: number; readonly handRaised: boolean } & ({ readonly local: (typeof placed)[number] } | { readonly factory: FactoryInboxRow });
+  const listed = (c: ChatCategory): readonly Listed[] =>
+    withFactoryRows<Listed>(
+      inCategory(c).map((x) => ({ channel: x.e.channel, sortAt: x.e.sortAt, handRaised: x.e.handRaised, local: x })),
+      factoryRows.filter((r) => r.category === c).map((r) => ({ channel: r.key, sortAt: r.sortAt, handRaised: r.handRaised, factory: r })),
+      categoryOrder(c, newChats),
+    );
+  const here = factoryHere ?? list.here;
+  const draw = (x: Listed) => ('local' in x ? row(x.local) : <FactoryInboxRowView key={x.channel} row={x.factory} />);
   // The row that isn't a conversation, and whether it shows while its list is folded: where you are, or what waits for you.
   const requests = useRequestsShown();
   const keepRequests = useRequestsWaiting() > 0;
@@ -54,17 +68,17 @@ export function CategorySections() {
     <>
       {CATEGORY_ORDER.map((c) => {
         const inbox = c === 'active';
-        const shown = inCategory(c);
+        const shown = listed(c);
         const before = inbox ? first : undefined;
         const count = shown.length + (before ? 1 : 0);
         if (!count && !inbox) return null;
-        const open = shown.filter((x) => x.e.channel === list.here);
-        const limited = c === 'settled' ? visibleRows(shown.map((x) => ({ ...x, channel: x.e.channel })), settledShown, list.here) : shown;
+        const open = shown.filter((x) => x.channel === here);
+        const limited = c === 'settled' ? visibleRows(shown, settledShown, here) : shown;
         return (
           <div key={c} role="region" aria-label={CATEGORY_TITLES[c]} className={cx(m.section, oneLine && s.compactList)}>
-            <Section id={c === 'active' ? 'inbox' : c} title={CATEGORY_TITLES[c]} count={count} keep={[before?.keep ? before.row : null, ...open.map(row)]} action={inbox ? <><ChatsMenu /><IconButton size="small" icon="plus" label="New chat (not tied to a project)" onClick={newChat} /></> : undefined}>
+            <Section id={c === 'active' ? 'inbox' : c} title={CATEGORY_TITLES[c]} count={count} keep={[before?.keep ? before.row : null, ...open.map(draw)]} action={inbox ? <><ChatsMenu /><IconButton size="small" icon="plus" label="New chat (not tied to a project)" onClick={newChat} /></> : undefined}>
               {before?.row}
-              {limited.map(row)}
+              {limited.map(draw)}
               {limited.length < shown.length ? <Row className={s.hintRow} label="Show more" onClick={() => setSettledShown(settledShown + SETTLED_PAGE)} /> : null}
               {/* The header's "+" shows only on hover: this one is always there, also in an empty Inbox. */}
               {inbox ? <NewChatRow onClick={newChat} /> : null}

@@ -224,6 +224,35 @@
     gap: 2px;
   }
 }
+/*
+ * While the agent works the bar also holds Stop, Queue and Steer, so its words step aside sooner:
+ * first the chips' (Queue keeps its own), then Queue's and Steer (⌥↩, said under the box).
+ */
+@container composer (max-width: 660px) {
+  .bar[data-busy] > :not(.split) .chipLabel {
+    display: none;
+  }
+}
+@container composer (max-width: 540px) {
+  .bar[data-busy] .chipLabel,
+  .bar[data-busy] .splitAlt {
+    display: none;
+  }
+  .bar[data-busy] .splitMain {
+    border-radius: 13px;
+  }
+}
+/* A pane at its narrowest: where it runs steps aside, then the chips' arrows. */
+@container composer (max-width: 360px) {
+  .bar[data-busy] [data-runs-on] {
+    display: none;
+  }
+}
+@container composer (max-width: 310px) {
+  .bar[data-busy] > button > svg:last-child:not(:first-child) {
+    display: none;
+  }
+}
 .chip {
   display: inline-flex;
   align-items: center;

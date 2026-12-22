@@ -57,7 +57,15 @@ describe('the Worktrees page', () => {
 
   it('filters: done, sub-agents, orphaned (who started it is gone), made outside Beluga', () => {
     const ids = (f: WorktreeFilter) => filterRows(rows, f).map((r) => r.ws.id).sort();
-    expect(ids('done')).toEqual(['nothing-new', 'old-fix']);
+    // Merged, nothing new, or old and quiet with nothing only there; never what is being worked in.
+    const now = 100 * 86_400_000;
+    const doing = (w: Workspace) => ({ mood: w.id === 'old-fix' ? ('working' as const) : ('quiet' as const), lastActive: w.id === 'berlin' ? now : 0 });
+    const unpushed = ws('unpushed', { status: { changed: 0, ahead: 1, behind: 0, unpushed: 1 } });
+    const later = worktreeRows({ ...state, projects: [{ ...project, workspaces: [mine, merged, done, busy, conductor, unpushed] }] } as never, now, doing);
+    const at = (f: WorktreeFilter) => filterRows(later, f).map((r) => r.ws.id).sort();
+    expect(at('ready')).toEqual(['add-auth', 'nothing-new']);
+    expect(at('working')).toEqual(['old-fix']);
+    expect(at('kept')).toEqual(['unpushed', 'wip']);
     expect(ids('agents')).toEqual(['agent-a1', 'agent-b2', 'agent-c3']);
     expect(ids('orphaned')).toEqual(['agent-b2', 'agent-c3']);
     expect(ids('outside')).toEqual(['agent-a1', 'agent-b2', 'agent-c3', 'berlin']);

@@ -3,10 +3,8 @@ import type { PlanView } from '@beluga/core/plans/progress.js';
 import { MoveAsk, movePlan } from '@beluga/machines/move-plan.js';
 import type { ActionItem } from '../components/SpecMenu.js';
 import { toast, useBeluga } from '../lib/beluga.js';
-import { useActions } from '../lib/actions.js';
 import { openSheet } from '../lib/sheets.js';
-import { type MoveTarget, useMoveTargets } from '../machines/move-targets.js';
-import { onMachine } from '../machines/pane-model.js';
+import { type MoveTarget, openMoved, useMoveTargets } from '../machines/move-targets.js';
 import { stepSays } from './use-plans.js';
 import { placeMark } from '../machines/MachineMark.js';
 import { ASLEEP_MOVE_LINE } from '../machines/runs-on-model.js';
@@ -27,7 +25,6 @@ export const somethingRuns = (view: PlanView): boolean => view.active.some((t) =
 
 export function useMoveTo(plan: Plan, view: PlanView, step: Step): ActionItem | undefined {
   const { home } = useBeluga();
-  const actions = useActions();
   const where = useMoveTargets();
   if (where.none || plan.movedTo || plan.status === 'done') return undefined;
   const runs = somethingRuns(view);
@@ -51,7 +48,7 @@ export function useMoveTo(plan: Plan, view: PlanView, step: Step): ActionItem | 
         });
         toast(home, moved.warning ?? `Moved to ${target.place.name}: it carries on there`, moved.warning ? 'warn' : 'success');
         const page = { kind: 'plan' as const, id: moved.planId };
-        actions.run({ type: 'view', view: target.machine ? onMachine(target.machine.id, page) : page });
+        openMoved(home, target.machine?.id, page);
       } catch (err) {
         if (!(err instanceof MoveAsk)) throw err;
         // Asked first: nothing has moved, and the plan is as it was.

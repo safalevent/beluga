@@ -17,6 +17,9 @@ import { useMyAgentName } from '../lib/agent-words.js';
 import { SplitButton } from '../components/SplitButton.js';
 import type { AgentRef } from '@beluga/protocol.js';
 import { type StartMode, useTaskStart } from './use-task-start.js';
+import type { Place } from '@beluga/shared/places.js';
+import type { ActionItem } from '../components/SpecMenu.js';
+import { runsOnLine } from './task-place-model.js';
 import { usePlanActions } from '../plans/use-plans.js';
 import { ActivityFeed } from './Activity.js';
 import { Brief } from './Brief.js';
@@ -362,7 +365,7 @@ function NextStep({ issue }: { issue: Issue }) {
   const [starting, setStarting] = useState(false);
   // Its GitHub issue investigated: Fix It (there) is the one main action.
   const fixFirst = useInvestigated(issue);
-  const { who, start: startWith, items, modes } = useTaskStart(issue);
+  const { who, start: startWith, items, modes, place, placeItems } = useTaskStart(issue);
   // An epic across repos (BLG-561): Start makes a worktree in each of its sub-tasks' repos too, one agent on all.
   const along = useApp((s) => reposAlong(s.board, issue).map((r) => s.projects.find((p) => p.id === r)?.name ?? r).join('\u0000'));
   const repo = useApp((s) => s.projects.find((p) => p.id === issue.projectId)?.name ?? 'its repo');
@@ -370,20 +373,24 @@ function NextStep({ issue }: { issue: Issue }) {
   const others = along ? along.split('\u0000') : [];
   // One click: a new worktree named after it, In Progress, its agent on it with its brief, and you there (BLG-55).
   // Start with… (BLG-506): another agent, this start only. Or planning first: Plan First, Advanced Planning.
-  const start = async (agent?: AgentRef, mode?: StartMode): Promise<void> => {
+  const start = async (agent?: AgentRef, mode?: StartMode, on?: Place): Promise<void> => {
     setStarting(true);
-    await startWith(agent, mode);
+    await startWith(agent, mode, on);
     setStarting(false);
   };
-  // The caret: how to start (planning first), then who starts it.
-  const more = [...modes((m) => void start(undefined, m)), ...items((a) => void start(a)).map((it, i) => (i === 0 ? { ...it, separate: true } : it))];
+  // The caret: how to start (planning first), who starts it, then where it runs (BLG-1666).
+  const sep = (list: ActionItem[]): ActionItem[] => list.map((it, i) => (i === 0 ? { ...it, separate: true } : it));
+  const more = [...modes((m) => void start(undefined, m)), ...sep(items((a) => void start(a))), ...(placeItems.length > 1 ? sep(placeItems((p) => void start(undefined, undefined, p))) : [])];
+  const away = runsOnLine(issue);
   if (isFinished(issue.status)) return <Outcome issue={issue} ws={ws} live={live} />;
   if (!STATUS_INFO[issue.status].open && !live) return null;
   // Its agent is still writing it: Start waits for the brief (BLG-598).
   const writing = Boolean(issue.drafting);
   return (
     <div className={t.nextStep}>
-      {had || live ? (
+      {away && !live ? (
+        <TaskAway issue={issue} line={away} />
+      ) : had || live ? (
         <>
           <FixItButton issue={issue} />
           <WorktreeLinks issue={issue} ws={ws} live={live} secondary={fixFirst} />
@@ -400,13 +407,27 @@ function NextStep({ issue }: { issue: Issue }) {
               ? 'You can start it once its brief is written'
               : others.length
               ? `A worktree in ${[repo, ...others].slice(0, -1).join(', ')} and ${others.at(-1)} ${from}, with ${who} working on ${issue.key} across them`
-              : `A new worktree ${from}, with ${who} working on ${issue.key}${issue.brief.goal ? ' from this brief' : ''}`}
+              : `A new worktree ${from}${place ? ` on ${place.name}` : ''}, with ${who} working on ${issue.key}${issue.brief.goal ? ' from this brief' : ''}`}
           </span>
         </>
       )}
       <span className={t.grow} />
       {issue.pr ? <PrLink pr={issue.pr} /> : null}
     </div>
+  );
+}
+
+/** A task whose work runs on another computer or a factory (BLG-1666): where, and Move To ▸ This Mac. */
+function TaskAway({ issue, line }: { issue: Issue; line: string }) {
+  const { api, act } = useTaskActions();
+  const moving = issue.runsOn?.state === 'moving';
+  return (
+    <>
+      <span className={t.nextInfo}>{line}</span>
+      <Button variant="plain" size="small" icon="laptop" disabled={moving} onClick={() => void act(() => api.moveTo(issue.id, 'here'))}>
+        Move Here
+      </Button>
+    </>
   );
 }
 

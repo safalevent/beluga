@@ -149,6 +149,9 @@ export const PhoneCalls = {
   'gateway.decide': entry('gateway.decide', done),
   // Factories (BLG-1521): the phone reads them and answers what waits on you.
   'factory.list': entry('factory.list', z.array(FactoryView)),
+  // BLG-1682: Join a Factory on the phone, through its Mac (only what the screen shows of it), and Start Something There.
+  'factory.join': entry('factory.join', z.union([z.object({ ok: z.literal(true), factory: z.object({ id: z.string(), name: z.string(), online: z.boolean(), models: z.array(z.string()), account: z.string(), ready: z.boolean() }) }), z.object({ ok: z.literal(false), error: z.string() })])),
+  'factory.startChat': entry('factory.startChat', z.object({ topic: z.string() })),
   'factory.queue.list': entry('factory.queue.list', z.array(QueueItem)),
   'factory.knock.answer': entry('factory.knock.answer', done),
   'factory.requests.approve': entry('factory.requests.approve', done),

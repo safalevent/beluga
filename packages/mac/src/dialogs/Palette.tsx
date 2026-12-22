@@ -1,3 +1,5 @@
+import { kindOfCode } from '@beluga/shared/codes.js';
+import { openFactoryJoin } from '../factory/join/join-sheet.js';
 import { useEffect, useMemo, useState } from 'react';
 import { startsFrom } from '@beluga/shared/copy-choice.js';
 import { Command, defaultFilter } from 'cmdk';
@@ -171,7 +173,13 @@ function Overlay() {
     ['Commands', commands],
   ];
   // The commands that match, best first in each group (cmdk's own score); the chats keep the search's order.
-  const shown = groups.map(([heading, items]) => [heading, q ? filtered(items, q) : items] as const).filter(([, items]) => items.length);
+  // A factory's invite typed or pasted here (BLG-1652): Join a Factory with it, first.
+  const code = kindOfCode(q).kind;
+  const joinIt: Item[] =
+    code === 'factory' || code === 'either'
+      ? [{ id: 'join-factory-code', label: 'Join a Factory With This Invite…', hint: code === 'either' ? 'if it is a factory’s code' : 'opens Join a Factory, filled in', icon: 'factory', run: () => openFactoryJoin({ accept: q }) }]
+      : [];
+  const shown = [...(joinIt.length ? [['Invite', joinIt] as const] : []), ...groups.map(([heading, items]) => [heading, q ? filtered(items, q) : items] as const)].filter(([, items]) => items.length);
   const values = [...chats.rows.map((r) => r.key), ...shown.flatMap(([, items]) => items.map((it) => it.id))];
   const first = values[0] ?? '';
   // A new query, or chats that came in, select the first row again.

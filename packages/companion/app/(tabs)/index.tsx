@@ -123,7 +123,7 @@ export default function Home() {
                         <T v="heading" numberOfLines={2}>
                           {m.text}
                         </T>
-                        <T v="caption" numberOfLines={2}>{m.on ? `Waiting on ${names.get(m.on) ?? 'your computer'} for ${m.computer} · sends when it’s back` : `Waiting for ${m.computer} · sends when it’s back`}</T>
+                        <T v="caption" numberOfLines={2}>{m.on ? `Waiting on ${names.get(m.on) ?? 'that computer'} for ${m.computer} · sends when it’s back` : `Waiting for ${m.computer} · sends when it’s back`}</T>
                       </View>
                       <Press onPress={() => void store.call(calls.cancelWaiting(m.id), { queue: false, ...(m.on ? { on: m.on } : {}) }).catch((e: Error) => store.toast({ text: e.message, tone: 'error' }))} accessibilityRole="button" accessibilityLabel={`Cancel: ${m.text}`} hitSlop={8} style={{ paddingHorizontal: 12, paddingVertical: 7, borderRadius: 9, backgroundColor: color.sunken }}>
                         <T v="caption" style={{ fontWeight: '600' }}>

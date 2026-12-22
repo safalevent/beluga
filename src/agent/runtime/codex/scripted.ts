@@ -203,8 +203,11 @@ export class ScriptedCodex {
           return;
         }
       }
-      if (words.startsWith('wait')) {
-        await new Promise<void>((resolve) => (running = { id: turnId, threadId, stop: resolve }));
+      // `stay…`: a step that comes back, and then it works on until interrupted (a turn Beluga ends itself).
+      if (words.startsWith('wait') || words.startsWith('stay')) {
+        const stopped = new Promise<void>((resolve) => (running = { id: turnId, threadId, stop: resolve }));
+        if (words.startsWith('stay')) notify('item/completed', { threadId, turnId, item: { type: 'commandExecution', id: cmd, command: `/bin/zsh -lc 'echo ${words}'`, cwd: process.cwd(), status: 'completed', aggregatedOutput: `${words}\n`, exitCode: 0, durationMs: 5 } });
+        await stopped;
         notify('turn/completed', { threadId, turn: { id: turnId, status: 'interrupted', error: null, items: [] } });
         return;
       }

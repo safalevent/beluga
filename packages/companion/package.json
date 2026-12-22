@@ -1,7 +1,7 @@
 {
   "name": "beluga-companion",
   "private": true,
-  "version": "3.14.159",
+  "version": "3.15.0",
   "main": "expo-router/entry",
   "scripts": {
     "start": "expo start",
@@ -48,7 +48,7 @@
     "expo-status-bar": "~58.0.4",
     "expo-system-ui": "~58.0.6",
     "expo-video": "~58.0.12",
-    "hyperdht": "^6.34.1",
+    "hyperdht": "^6.35.1",
     "lucide-react-native": "^1.61.0",
     "react": "19.3.0",
     "react-dom": "19.3.0",

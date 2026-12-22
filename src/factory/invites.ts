@@ -1,4 +1,5 @@
 /// <reference path="../net/mesh/modules.d.ts" />
+import { asBelugaLink, linkScheme } from '../core/channel.js';
 import { createHmac, hkdfSync, randomBytes, randomInt, scrypt, timingSafeEqual } from 'node:crypto';
 import type DHT from 'hyperdht';
 import type { KeyPair, NoiseSocket, Server } from 'hyperdht';
@@ -9,7 +10,7 @@ import { readJson, writeJson } from '../net/mesh/files.js';
 import { type Card, type MeshKeys, type Ownership, checkOwnership, proveOwnership, verifyCard } from '../net/mesh/keys.js';
 import { type MessageSocket, fromStream } from '../net/transport.js';
 import type { Duplex } from 'node:stream';
-import { DialError, type NoiseStream, type OpenLan, type OpenRelay, dialMac, dialTailnet } from '../companion/dial.js';
+import { DialError, type DialReport, type NoiseStream, type OpenLan, type OpenRelay, dialMac, dialTailnet } from '../companion/dial.js';
 import { nodeOpenLan, tailnetProblem } from '../machines/tailnet-dial.js';
 import { type RelayRoute, gatedLogin } from '../companion/relay.js';
 import { INVITE_LINK_RE, type Invite, Role, normalizeJoin } from '../shared/factory.js';
@@ -60,7 +61,8 @@ export type JoinTicket = { readonly via: 'link'; readonly factory: string; reado
 
 /** A link or code as typed, or undefined. */
 export function parseJoinTicket(typed: string): JoinTicket | undefined {
-  const n = normalizeJoin(typed);
+  // A Beluga Pre invite (beluga-pre://factory#…) is the same invite (BLG-1649).
+  const n = normalizeJoin(asBelugaLink(typed));
   if (!n) return undefined;
   if ('code' in n) return { via: 'code', code: n.code };
   const m = INVITE_LINK_RE.exec(n.link);
@@ -79,7 +81,7 @@ const safeDecode = (s: string): string | undefined => {
 
 /** The link a person is given; with the factory's relay, a joiner whose network blocks the direct way reaches it there. */
 export const inviteLink = (factoryId: string, token: string, relay?: string, tailnet?: string): string =>
-  `beluga://factory#${factoryId}.${token}${relay ? `?r=${encodeURIComponent(relay)}` : ''}${tailnet ? `${relay ? '&' : '?'}t=${tailnet}` : ''}`;
+  `${linkScheme()}factory#${factoryId}.${token}${relay ? `?r=${encodeURIComponent(relay)}` : ''}${tailnet ? `${relay ? '&' : '?'}t=${tailnet}` : ''}`;
 
 export interface JoinSecrets {
   readonly seed: Buffer;
@@ -378,7 +380,12 @@ export type JoinResult = { readonly kind: 'joined'; readonly factory: FactoryAbo
 export const NOBODY_THERE = 'Nobody answers at that factory: it may be off, or the invite has closed. Check it, and ask an admin for a new one if it’s old.';
 /** The link dropped mid-join (a relay that changed what it carried breaks the stream). */
 export const LINK_BROKE = 'The link to the factory broke before it answered. Try again.';
-
+/**
+ * The factory answers in milliseconds once a link is open. hyperdht says a link is open before any
+ * packet crossed it (its handshake went through the DHT), so a way that doesn't carry shows only as
+ * silence: nothing in this long, and Join dials again.
+ */
+const ANSWER_MS = 5_000;
 /** On a member's app: dial the factory's invite with what was typed, prove your account, and learn the factory. */
 export interface JoinFactoryOptions {
   readonly node?: Parameters<typeof dialMac>[0]['node'];
@@ -395,13 +402,29 @@ export interface JoinFactoryOptions {
   /** Opens TCP sockets: a locked factory's tailnet door (BLG-1582). */
   readonly openLan?: OpenLan;
   readonly onTailnet?: () => Promise<boolean>;
+  /** How long Join keeps trying fresh dials in all (default JOIN_WITHIN_MS). */
+  readonly withinMs?: number;
+  readonly log?: (line: string) => void;
+}
+
+/** What a failed dial says, in words (BLG-1692): never "nobody answers" for a factory that is there. */
+export function dialProblem(report: DialReport): string {
+  if (report.dht === 'unreachable') return 'Beluga can’t reach the network from this computer right now. Check its internet connection, then try again.';
+  if (report.found === 'no') return 'Nobody is listening for that invite: it was used or has expired, or the factory is off. Ask an admin of the factory for a new one.';
+  if (report.found === 'yes') {
+    const codes = [...new Set(report.tried.flatMap((t) => (t.code && t.outcome !== 'skipped' ? [t.code] : [])))];
+    return `The factory is there, but Beluga couldn’t open a link to it${codes.length ? ` (${codes.join(', ')})` : ''}. Try again in a minute. If it keeps happening, a firewall on either side may block it.`;
+  }
+  const codes = [...new Set(report.tried.flatMap((t) => (t.code && t.outcome !== 'skipped' ? [t.code] : [])))];
+  return `Beluga couldn’t reach the factory just now${codes.length ? ` (${codes.join(', ')})` : ''}. Try again in a minute.`;
 }
 
 /**
  * On a member's app: dial the factory's invite with what was typed (directly, and through the
  * factory's relay when the link names one and the direct way fails), prove your account, and learn
  * the factory. The relay only carries the Noise stream: it can't join or read, and a frame it changes
- * breaks the stream.
+ * breaks the stream. A join that fails says why (BLG-1692): the network, an invite nobody listens for,
+ * or a factory that is there but couldn't be linked to.
  */
 export async function joinFactory(opts: JoinFactoryOptions): Promise<JoinResult> {
   const ticket = parseJoinTicket(opts.typed);
@@ -409,6 +432,32 @@ export async function joinFactory(opts: JoinFactoryOptions): Promise<JoinResult>
   const DHTClass = (await import('hyperdht')).default;
   const secrets = await joinSecrets(ticket);
   const target = DHTClass.keyPair(secrets.seed).publicKey;
+  const until = Date.now() + (opts.withinMs ?? JOIN_WITHIN_MS);
+  for (let n = 0; ; n++) {
+    try {
+      return await joinOnce(opts, ticket, secrets, target);
+    } catch (err) {
+      const wait = JOIN_AGAIN_MS[Math.min(n, JOIN_AGAIN_MS.length - 1)]!;
+      if (!(err instanceof JoinTry) || Date.now() + wait >= until) throw err instanceof JoinTry ? new Error(err.message) : err;
+      opts.log?.(`factory join: try ${n + 1} didn’t get through (${err.message}); trying again`);
+      await new Promise((r) => setTimeout(r, wait));
+    }
+  }
+}
+
+/** A join that didn't reach the factory (nothing came back from it): a fresh dial may get through. */
+class JoinTry extends Error {}
+
+/** How long one Join keeps trying fresh dials (BLG-1692). */
+export const JOIN_WITHIN_MS = 90_000;
+/**
+ * The waits between tries: a node that has just started (a member with nothing else of theirs starts
+ * one to join) often can't link on its first dial while hyperdht still settles its network state; a
+ * fresh dial a few seconds later gets through.
+ */
+const JOIN_AGAIN_MS = [1_000, 2_000, 4_000, 8_000];
+
+async function joinOnce(opts: JoinFactoryOptions, ticket: JoinTicket, secrets: JoinSecrets, target: Buffer): Promise<JoinResult> {
   let dialed: { readonly stream: NoiseStream };
   try {
     // A factory locked to its company's Tailscale: only its tailnet door (BLG-1582).
@@ -430,29 +479,36 @@ export async function joinFactory(opts: JoinFactoryOptions): Promise<JoinResult>
       ...(opts.refuseDirect ? { noP2p: true } : {}),
     });
   } catch (err) {
-    if (err instanceof DialError) throw new Error(NOBODY_THERE);
+    // Not found, after it was looked for: no fresh dial finds it (used, expired or off).
+    // Found nothing after looking: no fresh dial finds it (used, expired or off).
+    if (err instanceof DialError) throw err.report.found === 'no' && err.report.dht === 'ok' ? new Error(dialProblem(err.report)) : new JoinTry(dialProblem(err.report));
     throw err;
   }
   const stream = dialed.stream;
   const hh = stream.handshakeHash ? Buffer.from(stream.handshakeHash) : undefined;
   if (!hh || !stream.remotePublicKey || !Buffer.from(stream.remotePublicKey).equals(target)) {
     stream.destroy();
-    throw new Error(NOBODY_THERE);
+    throw new Error('Another computer answered that invite.');
   }
   const socket = fromStream(stream as unknown as Duplex, { maxBytes: MAX_JOIN_BYTES, open: true });
   socket.on('error', () => undefined);
   return new Promise<JoinResult>((resolve, reject) => {
     let settled = false;
-    const settle = (fn: () => void): void => {
+    let heard = false;
+    const settle = (fn: () => void, ok = true): void => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
       fn();
       socket.close(1000);
+      // A join that didn't get through lets its link go at once (a half-open one lingers).
+      if (!ok) stream.destroy();
     };
-    const timer = setTimeout(() => settle(() => reject(new Error(NOBODY_THERE))), opts.timeoutMs ?? 30_000);
+    // Nothing back: the link opened on this side only.
+    const timer = setTimeout(() => settle(() => reject(new JoinTry('The factory didn’t answer the invite in time. Try again in a minute.')), false), Math.min(opts.timeoutMs ?? 30_000, ANSWER_MS));
     timer.unref();
     socket.on('message', (text) => {
+      heard = true;
       const msg = parse(Answer, text);
       if (msg?.t === 'fj_refused') return settle(() => reject(new Error(msg.reason)));
       if (msg?.t === 'fj_wait') return settle(() => resolve({ kind: 'waiting', name: msg.factory }));
@@ -462,7 +518,7 @@ export async function joinFactory(opts: JoinFactoryOptions): Promise<JoinResult>
       if (msg.factory.cert.device !== msg.factory.id) return settle(() => reject(new Error('The factory sent someone else’s certificate.')));
       settle(() => resolve({ kind: 'joined', factory: msg.factory, role: msg.role }));
     });
-    socket.once('close', () => settle(() => reject(new Error(LINK_BROKE))));
+    socket.once('close', () => settle(() => reject(heard ? new Error(LINK_BROKE) : new JoinTry(LINK_BROKE)), false));
     send(socket, joinHello(opts.keys, opts.name, opts.roster, secrets.auth, hh));
   });
 }

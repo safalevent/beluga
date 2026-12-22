@@ -1,13 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import type { Access, FactoryItem, FactoryView } from '@beluga/shared/factory.js';
 import { Icon } from '../../components/Icon.js';
 import { ActionsDropdown } from '../../components/SpecMenu.js';
 import type { IconName } from '../../components/Icon.js';
 import { Avatar, Button, IconButton, Tip } from '../../components/ui.js';
-import { useBeluga } from '../../lib/beluga.js';
-import { refreshFactories } from '../join/factories.js';
+import { usePendingFactory } from '../join/factories.js';
 import { nameIn, useFactoryCall } from '../page/use-factory-call.js';
-import { type AccessChoice, type AccessSide, CHOICE_HOLD_MS, accessControl, accessMenu, answeredAccess, shownAccess } from './access-menu.js';
+import { type AccessSide, accessControl, accessMenu } from './access-menu.js';
 import { NightLine, nightMenu } from './night.js';
 import { takeOverMenu } from './take-over.js';
 import { PickUpStrip, usePickUp } from './PickUpStrip.js';
@@ -62,35 +61,18 @@ function Strip({ here }: { readonly here: FactoryItemHere }) {
   );
 }
 
-/** How soon the app asks for the factory's view again after a change (the daemon fetches it in the background). */
-const RECHECK_MS = 3_000;
-
 /**
  * Open, Claimed or Private: a menu of the three for its owner and admins; for anyone else a label
- * whose tooltip says why. A pick shows at once (BLG-1630), pending until the factory answers; a
- * refusal puts it back and says why (useFactoryCall's toast).
+ * whose tooltip says why. A pick shows at once through the one helper (BLG-1676: the factories you
+ * see already have it), pending until the factory answers; a refusal puts it back and says why.
  */
 function AccessControl({ side }: { readonly side: AccessSide & { readonly factory: FactoryView; readonly item: FactoryItem } }) {
   const call = useFactoryCall();
-  const { home: client } = useBeluga();
-  const [choice, setChoice] = useState<AccessChoice | undefined>(undefined);
-  const view = side.item.owned.access;
-  // The factory's view caught up: your choice has done its job.
-  useEffect(() => {
-    if (choice && !choice.pending && choice.access === view) setChoice(undefined);
-  }, [choice, view]);
-  const shown = shownAccess(view, choice, Date.now());
-  const control = accessControl(side, shown.access);
+  const pending = usePendingFactory(side.factory.id, side.item.item.id);
+  const control = accessControl(side);
   const icon = ACCESS_ICON[control.access];
-  const set = (access: Access): void => {
-    setChoice({ access, pending: true, until: 0 });
-    void (async () => {
-      const result = await call('factory.access.set', [side.factory.id, side.item.item, access], access === 'private' ? 'Private now: only you see it.' : undefined);
-      if (result === undefined) return setChoice(undefined);
-      setChoice({ access: answeredAccess(result) ?? access, pending: false, until: Date.now() + CHOICE_HOLD_MS });
-      setTimeout(() => void refreshFactories(client), RECHECK_MS);
-    })();
-  };
+  const set = (access: Access): void => void call('factory.access.set', [side.factory.id, side.item.item, access], access === 'private' ? 'Private now: only you see it.' : undefined);
+  const shown = { pending };
   if (!control.mayChange) {
     return (
       <Tip label={control.tip}>

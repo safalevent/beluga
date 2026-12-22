@@ -16,6 +16,7 @@ export const STATE_ROWS: readonly MethodRow[] = [
   // ---- the board
   { name: 'task_set_private', method: 'board.setPrivate', params: ['task', 'private'], scope: task, description: 'Make a task private, or not.' },
   { name: 'task_move', method: 'board.move', params: ['task', 'status', 'place'], scope: task, description: 'Move a task to a status, before or after another.' },
+  { name: 'task_move_to', method: 'board.moveTo', params: ['task', 'place', 'runsWith'], scope: task, wants: 'move the work of {task} to {place}', description: 'Move a started task\'s work to another place: a computer or a factory by its name, or here. It waits for the turn at work there. A person is asked each time.' },
   { name: 'task_restore_revision', method: 'board.restoreRevision', params: ['task', 'revision'], scope: task, description: 'Put a task\'s brief back to an earlier revision.' },
   { name: 'task_remove_proof', method: 'board.removeProof', params: ['task', 'proof'], scope: task, description: 'Take a proof off a task.' },
   { name: 'task_remove', method: 'board.remove', params: ['task'], scope: task, description: 'Delete a task. A person is asked each time.' },

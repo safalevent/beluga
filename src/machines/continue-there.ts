@@ -1,3 +1,4 @@
+import type { SentId } from '../shared/bring.js';
 import type { RunsWith } from '../shared/factory.js';
 import { continueOn } from './move.js';
 import type { MoveCaller } from './move-plan.js';
@@ -66,6 +67,8 @@ export interface ContinueHereInput extends Omit<ContinueThereInput, 'arrive' | '
   readonly thereName: string;
   /** This computer, where it goes. */
   readonly hereName: string;
+  /** It is here, and the one there not archived yet (move.ts). */
+  readonly onLanded?: (made: string) => Promise<void> | void;
 }
 
 export function continueHere(input: ContinueHereInput): Promise<string> {
@@ -79,6 +82,7 @@ export function continueHere(input: ContinueHereInput): Promise<string> {
     wait: true,
     projectThere: (project) => readyThere(input.local, input.hereName, project, sleep, input.pollMs ?? READY_POLL_MS),
     ...(input.onStep ? { onStep: input.onStep } : {}),
+    ...(input.onLanded ? { onLanded: input.onLanded } : {}),
     ...(input.pollMs ? { pollMs: input.pollMs } : {}),
     ...(input.waitMs ? { waitMs: input.waitMs } : {}),
     sleep,
@@ -86,7 +90,10 @@ export function continueHere(input: ContinueHereInput): Promise<string> {
 }
 
 /** Its project's id there: there already (by its origin), or got ready there now. */
-export async function readyThere(remote: MoveCaller, name: string, project: { readonly name: string; readonly origin?: string }, sleep: (ms: number) => Promise<void>, pollMs = READY_POLL_MS): Promise<string> {
+export async function readyThere(remote: MoveCaller, name: string, project: { readonly name: string; readonly origin?: string; readonly sent?: SentId }, sleep: (ms: number) => Promise<void>, pollMs = READY_POLL_MS): Promise<string> {
+  // One that computer sent there itself: known again by the id it keeps, not by an address or a name.
+  const own = project.sent && ((await remote.call('machines.bring.mine', project.sent, project.name).catch(() => null)) as string | null);
+  if (own) return own;
   if (!project.origin) throw new Error(`${project.name} has no git origin here, so ${name} can’t get it`);
   let run = (await remote.call('machines.ready.start', project.origin, project.name)) as ReadyLike;
   const until = Date.now() + READY_MS;

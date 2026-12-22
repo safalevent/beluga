@@ -6,10 +6,11 @@ import type { ClaudeSkill } from '../shared/skills.js';
 import type { AgentMark } from '../shared/agent-marks.js';
 import type { AgentTag } from '../shared/agent-tags.js';
 import { chatMention, parseChatRef } from '../shared/chat-ref.js';
+import type { PlaceTag, TaggedPlace } from '../shared/place-mentions.js';
 import { MAX_ELSEWHERE_SUGGESTIONS, MAX_TASK_SUGGESTIONS, type TaskMention, matchTasks, titleRank } from '../shared/task-refs.js';
 
 /** What a suggestion is (the list shows its icon). */
-export type SuggestionKind = 'command' | 'skill' | 'claude' | 'person' | 'project' | 'workspace' | 'folder' | 'file' | 'task' | 'chat' | 'option' | 'key';
+export type SuggestionKind = 'command' | 'skill' | 'claude' | 'person' | 'project' | 'workspace' | 'folder' | 'file' | 'task' | 'chat' | 'option' | 'key' | 'place';
 
 export interface Suggestion {
   /** What the list shows. */
@@ -29,6 +30,8 @@ export interface Suggestion {
   readonly kind?: SuggestionKind;
   /** An agent's tag ("@bob:codex", BLG-520): its mark, drawn instead of the kind's icon. */
   readonly mark?: AgentMark;
+  /** A factory or a computer ("@lucebox"): the list shows its mark, in a Places section. */
+  readonly place?: TaggedPlace;
   /** Where the caret goes in `value` once picked (unset: the end); see suggestAt and caretAfter. */
   readonly caret?: number;
 }
@@ -95,6 +98,8 @@ export interface SuggestContext {
    * right under it ("@claude:<owner>") with its own words, instead of where friends' agents go.
    */
   readonly claudeHere?: { readonly hint: string; readonly owner?: { readonly name: string; readonly hint: string } };
+  /** The factories you're in and your computers ("@lucebox"; shared/place-mentions.ts placeTags). */
+  readonly places?: readonly PlaceTag[];
   /** Keys kept for this chat (BLG-965): first after "@", as `$NAME` (the agent reads it from its environment). */
   readonly keys?: readonly string[];
 }
@@ -308,7 +313,16 @@ function mentionSuggestions(buffer: string, ctx: SuggestContext): Suggestion[] {
   const paths = pathMentions(typed, ctx)
     .filter((o) => !seen.has(o.label.toLowerCase()))
     .map((o) => ({ label: o.label, hint: o.hint, value: `${before}${o.label}${o.folder ? '' : ' '}`, enter: 'complete' as const, kind: o.folder ? ('folder' as const) : ('file' as const) }));
-  return [...keyMentions(typed, before, ctx), ...named, ...tasks, ...chatMentions(typed, before, ctx.chats), ...paths, ...elsewhere];
+  return [...keyMentions(typed, before, ctx), ...named, ...placeMentions(typed, before, ctx.places), ...tasks, ...chatMentions(typed, before, ctx.chats), ...paths, ...elsewhere];
+}
+
+/** The places a typed "@…" may mean: by the tag, a word of the name ("@mini" finds Mac mini) or the name after its kind. */
+function placeMentions(typed: string, before: string, places: SuggestContext['places']): Suggestion[] {
+  const want = typed.toLowerCase();
+  const starts = (words: string): boolean => words.toLowerCase().startsWith(want);
+  return (places ?? [])
+    .filter(({ tag, place }) => tag.toLowerCase() !== want && (starts(tag) || starts(tag.slice(tag.indexOf(':') + 1)) || place.name.split(/[\s_.-]+/).some(starts)))
+    .map(({ tag, place }) => ({ label: `@${tag}`, hint: `${place.kind === 'factory' ? 'Factory' : 'Computer'} · ${place.online ? 'online' : 'offline'}`, value: `${before}@${tag} `, enter: 'complete' as const, kind: 'place' as const, place }));
 }
 
 /** This chat's keys a typed "@…" may mean (a lone @ lists them all, "@open" finds OPENAI_API_KEY): first, as you're likely to want one. */

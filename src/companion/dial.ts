@@ -251,6 +251,9 @@ export class DialError extends Error {
   }
 }
 
+/** The ways a failed dial tried and why each failed, for the log. */
+export const dialWhy = (err: unknown): string => (err instanceof DialError && err.report.tried.length ? ` (${err.report.tried.map((t) => `${t.way} ${t.code ?? t.outcome}`).join(', ')})` : '');
+
 /** hyperdht's error codes, as attempt outcomes. */
 function p2pOutcome(code: string | undefined): DialAttempt['outcome'] {
   if (!code) return 'failed';
@@ -320,7 +323,7 @@ export function dialMac(opts: DialOptions): Promise<Dialed> {
     const fail = (): void => {
       if (pending > 0 || settled || !started.p2p || !started.relay) return;
       const r = report();
-      finish(() => reject(new DialError(`Couldn’t reach ${opts.computer ?? 'your computer'}`, r)));
+      finish(() => reject(new DialError(`Couldn’t reach ${opts.computer ?? 'that computer'}`, r)));
     };
     const win = (stream: NoiseStream, path: LinkPath, relay?: string): void => {
       if (settled) {
@@ -480,7 +483,7 @@ export function dialMac(opts: DialOptions): Promise<Dialed> {
         for (const w of order) if (started[w] && !tried.some((t) => t.way === w)) record({ way: w, outcome: 'timeout' });
         if (lanState === 'trying') record({ way: 'lan', outcome: 'timeout' });
         const r = report();
-        finish(() => reject(new DialError(`${upFirst(opts.computer ?? 'your computer')} didn’t answer in time`, r)));
+        finish(() => reject(new DialError(`${upFirst(opts.computer ?? 'that computer')} didn’t answer in time`, r)));
       }, opts.timeoutMs ?? 20_000),
     );
   });

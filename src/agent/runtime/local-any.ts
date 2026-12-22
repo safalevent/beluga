@@ -5,7 +5,7 @@ import type { LocalTarget } from './local.js';
 import { type BridgeRoute, openaiBridge } from './openai-bridge.js';
 import { configContent } from './opencode/config.js';
 import type { AgentRuntime } from './types.js';
-import { leanRun } from '../lean-run.js';
+import { leanRun, stableStart } from '../lean-run.js';
 
 /**
  * Codex and OpenCode on a local endpoint (BLG-1533), not only Claude Code. A model picked under
@@ -74,7 +74,7 @@ export async function onLocalAgent(runtime: string, input: AgentRunInput, resolv
   if (!target) throw new Error(GONE);
   const wire = await wireOf(target);
   // The endpoint's model takes no effort setting. Lean unless the endpoint is set to Full tools (lean-run.ts).
-  const { effort: _e, ...rest } = target.tools === 'full' ? input : leanRun(input);
+  const { effort: _e, ...rest } = stableStart(target.tools === 'full' ? input : leanRun(input));
   if (runtime === 'codex') {
     const c = codexLocal(wire, target.model, target.label);
     return { ...rest, model: target.model, env: { ...input.env, ...c.env }, launchArgs: { ...input.launchArgs, codex: [...(input.launchArgs?.codex ?? []), ...c.args] } };

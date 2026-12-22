@@ -10,6 +10,8 @@ export const DEMO_FACTORY_ID = 'fac70000'.repeat(8);
 const MIA = 'de30a1c0ffee1002';
 const ZOE = 'de30a1c0ffee1003';
 const DEPLOYS = 'factory-chat-kayra';
+/** Your chat on build-box: where the demo's Start Something There lands (BLG-1682). */
+export const DEMO_FACTORY_CHAT = DEPLOYS;
 
 export function demoPhoneFactory(now: number): PhoneFactoryView {
   const min = 60_000;

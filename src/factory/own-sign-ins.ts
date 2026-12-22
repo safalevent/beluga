@@ -47,10 +47,25 @@ export class OwnAccounts {
     return this.heard.get(key);
   }
 
-  /** Sign it out; what was heard of it goes. */
+  /**
+   * Sign it out, and check it: its CLI is asked again, and one that still names an account didn't
+   * sign out (an error, never an OK). What was heard of it goes either way.
+   */
   async signOut(key: string, agent: SubscriptionRuntime, env: Readonly<Record<string, string>>): Promise<void> {
     if (!this.port) throw new Error('Signing out isn’t set up on this factory.');
-    if (!(await this.port.signOut(agent, env))) throw new Error('The sign-out didn’t finish. Try again, or run its logout on the factory.');
+    const ran = await this.port.signOut(agent, env);
+    this.forget(key);
+    if (!ran) throw new Error('The sign-out didn’t finish. Try again, or run its logout on the factory.');
+    const still = await this.port.account(agent, env).catch(() => undefined);
+    if (still) {
+      this.heard.set(key, maskEmail(still));
+      this.asked.set(key, this.now());
+      throw new Error(`The sign-out ran, but ${maskEmail(still) ?? 'the account'} is still signed in there. Run its logout on the factory itself.`);
+    }
+  }
+
+  /** What was heard of it goes: it's asked again the next time it's shown (after a sign-in or out). */
+  forget(key: string): void {
     this.heard.delete(key);
     this.asked.delete(key);
   }

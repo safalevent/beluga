@@ -80,4 +80,59 @@ test('Knock, an open chat, Private and the model selector’s accounts', async (
   await priv.click();
   await expect(own.getByRole('button', { name: /^Who may work on it: Private/ })).toBeVisible({ timeout: 20_000 });
   await page.screenshot({ path: shot('03-own-private') });
+
+  // It runs on build-box's own local model, which no other computer has.
+  const agent = page.getByRole('button', { name: 'Agent, model and effort' }).first();
+  await agent.click();
+  await page.getByRole('tab', { name: 'On build-box' }).click();
+  await page.getByRole('radio', { name: /qwen3-coder:30b/ }).click();
+  await expect(agent).toContainText('qwen3-coder:30b');
+
+  // Its place chip in the box is Continue On ▸ (BLG-1694): from there, This Mac.
+  const chip = page.locator('main button[data-runs-on]');
+  await chip.click();
+  const menu = page.getByRole('menu');
+  await expect(menu.locator('[data-checked]')).toContainText('build-box');
+  await page.screenshot({ path: shot('04-place-chip') });
+  await menu.getByRole('menuitem').nth(1).click();
+  // The pick moves nothing (BLG-1721): it waits for the next message, and can be undone.
+  await expect(page.getByText('with your next message', { exact: true })).toBeVisible();
+  await page.screenshot({ path: shot('04-place-picked') });
+  await page.getByRole('button', { name: 'Stay on build-box' }).click();
+  await expect(page.getByText('with your next message', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('main').getByText(/Continued here from build-box/)).toHaveCount(0);
+  await chip.click();
+  await menu.getByRole('menuitem').nth(1).click();
+  await page.locator('textarea:not(.xterm-helper-textarea)').fill('and rollbacks?');
+  // Its model isn't on This Mac: the message waits for an agent you pick, never sent to your own Claude by itself.
+  await expect(agent).toContainText('Pick an agent');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('main button[data-runs-on-phase="failed"]')).toBeVisible();
+  await expect(composer(page)).toHaveValue('and rollbacks?');
+  // The agents are This Mac's now, and one can be picked.
+  await agent.click();
+  await expect(page.getByRole('tab', { name: 'On build-box' })).toHaveCount(0);
+  await page.screenshot({ path: shot('04-pick-an-agent') });
+  await page.getByRole('tab', { name: 'Claude' }).click();
+  await page.getByRole('radio', { name: /Opus/ }).first().click();
+  await page.keyboard.press('Escape');
+  await expect(agent).toContainText('Opus');
+  await page.screenshot({ path: shot('04-agent-picked') });
+  await composer(page).focus();
+  // Straight from its page there to its page here (BLG-1726): the factory's Overview never shows in between.
+  await page.evaluate(() => {
+    const w = window as unknown as { boxGone?: string };
+    new MutationObserver(() => {
+      if (!document.querySelector('main textarea:not(.xterm-helper-textarea)')) w.boxGone ??= document.querySelector('main')?.innerText ?? 'no page';
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+  await page.keyboard.press('Enter');
+  // It goes on there as a chat of This Mac's, all it said with it, and its chip offers the factory with Runs With.
+  await expect(page.getByRole('main').getByText(/Continued here from build-box/)).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('main').getByText('and rollbacks?')).toBeVisible();
+  expect(await page.evaluate(() => (window as unknown as { boxGone?: string }).boxGone ?? '')).toBe('');
+  await page.locator('main').getByRole('button', { name: /^Runs on This/ }).click();
+  await page.getByRole('menuitem', { name: /^build-box/ }).first().hover();
+  await expect(page.getByRole('menuitem', { name: /My Claude/ })).toBeVisible();
+  await page.screenshot({ path: shot('05-place-chip-here') });
 });

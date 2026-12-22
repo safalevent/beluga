@@ -14,8 +14,9 @@ it('publishes a renamed chat to screens and preserves it against plan titles', a
   const files = new WorkspaceStore(home);
   files.saveConfig({ roots: [], projects: [], hidden: [] });
   const store = new Store(initialState('demo'));
+  const manager = new WorkspaceManager(files);
   const controller = new WorkspaceController({
-    manager: new WorkspaceManager(files),
+    manager,
     store,
     shares: new ShareService([]),
     selfId: () => 'demo',
@@ -36,6 +37,10 @@ it('publishes a renamed chat to screens and preserves it against plan titles', a
     expect(store.getState().projects.flatMap((p) => p.workspaces).find((w) => w.id === chat!.id)?.name).toBe('My plan');
     expect(conversations(store.getState())).toContainEqual(expect.objectContaining({ channel: `ws:${chat!.id}`, title: 'My plan' }));
     await expect(controller.rename(chat!.id, '   ')).rejects.toThrow();
+    // On screen at once, however long the scan of every project takes.
+    manager.refresh = () => new Promise(() => undefined);
+    await controller.rename(chat!.id, 'Right away');
+    expect(store.getState().projects.flatMap((p) => p.workspaces).find((w) => w.id === chat!.id)?.name).toBe('Right away');
   } finally {
     controller.stop();
     rmSync(home, { recursive: true, force: true });

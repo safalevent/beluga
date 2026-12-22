@@ -278,6 +278,7 @@ export const MORE_STATE_TOOLS = [
   'calls_list',
   'task_set_private',
   'task_move',
+  'task_move_to',
   'task_restore_revision',
   'task_remove_proof',
   'task_remove',
@@ -905,6 +906,8 @@ export const TOOL_ACCESS: ToolAccess<ExternalTool> = {
   project_remove: 'destructive',
   task_set_private: 'state_write',
   task_move: 'state_write',
+  // It archives the worktree here, and lands on another computer or a team's factory.
+  task_move_to: 'gated',
   task_restore_revision: 'state_write',
   task_remove_proof: 'state_write',
   task_remove: 'destructive',
@@ -1272,6 +1275,7 @@ export const NOT_EXPOSED: Readonly<Record<string, 'chat_only' | 'checker_only'>>
   // They act on the run or the chat they are called from, and an external agent has neither.
   send_chat: 'chat_only',
   work_in_project: 'chat_only',
+  user_computer: 'chat_only',
   end_dialogue: 'chat_only',
   show: 'chat_only',
   // A live preview checked before the chat shows it (preview/check.ts): it draws in this Mac's window, for this Mac's chat.
@@ -1303,6 +1307,10 @@ export const NOT_EXPOSED: Readonly<Record<string, 'chat_only' | 'checker_only'>>
   // only a person's to turn on for an external agent (external/coverage.ts). merge_worktree is an external tool
   // of its own, under its grant, so it is not named here.
   set_autopilot: 'chat_only',
+  // Any chat of yours put away from your own agent's chat (core/chat-links/put-away.ts): an external agent has archive_worktree, under its grant.
+  archive_chat: 'chat_only',
+  restore_chat: 'chat_only',
+  delete_chat: 'chat_only',
   // Your own runs archive and delete tasks without a card. An external agent has task_archive and task_remove, under its grant.
   task_delete: 'chat_only',
   // Your own MCP servers, and a sign-in to one opened in your browser (BLG-353): for your own agent's runs only.

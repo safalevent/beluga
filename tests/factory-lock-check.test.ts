@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { type LockHost, factoryLockCheck, factoryLockHarden } from '../src/cli/factory-lock.js';
 import { FactoryHealth } from '../src/factory/health.js';
-import { type DeviceReading, HARDEN_STEPS, checkDevice, lockHealth, readSs, readTailscaleSelf, readUfw, readUfwConf } from '../src/factory/lock-check.js';
+import { type DeviceReading, HARDEN_STEPS, checkDevice, lockHealth, readDoorRules, readSs, readTailscaleSelf, readUfw, readUfwConf } from '../src/factory/lock-check.js';
 import { joinTailnet, joinTailnetLine, lockLine } from '../src/shared/factory.js';
 
 const NOW = Date.parse('2026-12-19T12:00:00Z');
@@ -46,6 +46,17 @@ describe('the device check (fixed inputs)', () => {
     const down = checkDevice(reading({ tailscale: undefined }));
     expect(down[0]).toMatchObject({ id: 'tailscale', level: 'bad', line: 'sudo tailscale up' });
     expect(lockHealth(down)).toEqual({ open: 0, down: true });
+  });
+
+  it('reads whether the tailnet’s access rules open the locked factory’s port', () => {
+    const rule = (IP: string, First: number, Last: number, IPProto?: number[]) => ({ SrcIPs: ['100.64.0.9'], DstPorts: [{ IP, Ports: { First, Last } }], ...(IPProto ? { IPProto } : {}) });
+    const open = (...rules: unknown[]) => readDoorRules(JSON.stringify({ PacketFilterRules: rules }), TS.ips, 7643);
+    // Pings to every port and three ports over TCP: 7643 is closed.
+    expect(open(rule('100.64.0.1', 0, 65535, [1]), rule('100.64.0.1', 22, 22, [6]), rule('100.64.0.1', 8081, 8081, [6]))).toBe(false);
+    expect(open(rule('100.64.0.7', 0, 65535, [6]))).toBe(false);
+    expect(open(rule('100.64.0.1/32', 7643, 7643, [6]))).toBe(true);
+    expect(open(rule('*', 0, 65535))).toBe(true);
+    expect(readDoorRules('{}', TS.ips, 7643)).toBeUndefined();
   });
 
   it('reads ss, tailscale and ufw as they print', () => {
@@ -93,12 +104,12 @@ describe('beluga factory lock check and harden', () => {
     expect(b.out.join('')).toMatch(/Nothing listens beyond the tailnet/);
   });
 
-  it('harden is refused in a remote session and without administrator rights, and runs nothing', async () => {
+  it('harden is refused to an agent and without administrator rights, and runs nothing', async () => {
     const ran: string[][] = [];
     const deps = { read: async () => reading(), run: async (s: readonly string[]) => (ran.push([...s]), { code: 0, out: '', err: '' }) };
     const a = io();
-    expect(await factoryLockHarden(a.io, async () => 'y', host({ session: () => ({ local: false, why: 'an ssh session' }) }), deps)).toBe(1);
-    expect(a.err.join('')).toMatch(/Refused: this is an ssh session.*\n.*console.*sudo beluga factory lock harden/s);
+    expect(await factoryLockHarden(a.io, async () => 'y', host({ env: { CLAUDECODE: '1' } }), deps)).toBe(1);
+    expect(a.err.join('')).toMatch(/Refused: an agent.*sudo beluga factory lock harden/s);
     const b = io();
     expect(await factoryLockHarden(b.io, async () => 'y', host({ isAdmin: () => false }), deps)).toBe(1);
     expect(b.err.join('')).toMatch(/sudo beluga factory lock harden/);
@@ -137,7 +148,7 @@ describe('the lock in the health line and on every screen', () => {
 
   it('shows the lock in one read-only line, and the Join sheet names the tailnet', () => {
     expect(lockLine({ state: 'none' })).toBeUndefined();
-    expect(lockLine({ state: 'locked', require: 'tailscale', domains: ['company.com'], since: Date.parse('2026-12-19') })).toBe('Only through company.com’s Tailscale. Set on the device on 2026-12-19. To change it, use the device itself.');
+    expect(lockLine({ state: 'locked', require: 'tailscale', domains: ['company.com'], since: Date.parse('2026-12-19') })).toBe('Only through company.com’s Tailscale. Set on the device on 2026-12-19. Only the device’s administrator can change it.');
     expect(lockLine({ state: 'closed' })).toMatch(/Locked shut/);
     const link = `beluga://factory#${'ab'.repeat(32)}.${'T'.repeat(22)}?t=build-box.tail1234.ts.net:7643`;
     expect(joinTailnet(link)).toBe('tail1234.ts.net');

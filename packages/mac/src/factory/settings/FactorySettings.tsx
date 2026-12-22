@@ -6,16 +6,21 @@ import { ActionsDropdown, type ActionItem } from '../../components/SpecMenu.js';
 import { Button, IconButton } from '../../components/ui.js';
 import { Group, Row, Switch } from '../../dialogs/settings-controls.js';
 import { useBeluga } from '../../lib/beluga.js';
+import { thisComputer, upFirst } from '../../lib/os-words.js';
 import { useClock } from '../../lib/window-active.js';
 import { PresenceDot } from '../../network/Avatars.js';
 import { useFactories } from '../join/factories.js';
 import { factoryLine, roleWord } from '../join/factory-words.js';
-import { SignInRows } from '../join/JoinFactory.js';
 import { FactorySheets, type FactorySheet } from '../page/FactorySheets.js';
+import { HealthGroup, ModelsGroup, NewChatOn, WorkGroup } from '../page/FactoryWork.js';
+import { FilesGroup } from '../page/files.js';
+import { DesktopGroup } from '../page/desktop.js';
 import { InviteSheet } from '../page/InviteSheet.js';
-import { OwnSignOut, runnerLine } from '../page/own-sign-out.js';
+import { FactoryAccounts } from '../page/accounts.js';
+import { runnerLine } from '../page/own-sign-out.js';
 import { howLong } from '../page/page-model.js';
-import { slackMenuItem } from '../page/slack.js';
+import { SlackRow } from '../page/slack.js';
+import { FactorySaidLine } from '../page/said.js';
 import { useFactoryCall, useYouIn } from '../page/use-factory-call.js';
 import { showFactoryWork } from '../sidebar/show-work.js';
 import { setFactoryPane } from './open-settings.js';
@@ -25,8 +30,9 @@ import s from '../../dialogs/settings.module.css';
 import c from '../../machines/machines.module.css';
 
 /**
- * Settings › Your Computers › a factory (BLG-1588): its own pane, built with Settings' rows and
- * groups. People (presence, role as a value, Invite People… the one main action, join requests,
+ * Settings › Your Computers › a factory (BLG-1588): its own page, built with Settings' rows and
+ * groups. New Chat on it is the one main action (BLG-1639); then Work (how much is there, what runs now),
+ * People (presence, role as a value, Invite People… for admins, join requests,
  * Make Admin or Member and Remove… behind •••), My Sign-Ins There, and for admins its own sign-ins
  * and models, how much runs at once, Upkeep, Set Up, Slack, the mailbox and the lock's line.
  * The longer controls open the sheets they always had.
@@ -54,6 +60,7 @@ function Pane({ factory }: { readonly factory: FactoryView }) {
   const admin = factory.you.role === 'admin';
   const [inviting, setInviting] = useState(false);
   const [sheet, setSheet] = useState<FactorySheet>();
+  const toConnect = factory.modelServers?.some((x) => x.lucebox && !x.hasKey) ?? false;
   const [leaving, setLeaving] = useState(false);
   const lock = lockLine(factory.lock, day);
   const leave = (): void => {
@@ -61,13 +68,20 @@ function Pane({ factory }: { readonly factory: FactoryView }) {
     setFactoryPane(undefined);
     void call('factory.leave', [factory.id], `You left ${factory.name}.`);
   };
+  const showInSidebar = (): void => {
+    setFactoryPane(undefined);
+    showFactoryWork(ui, factory.id);
+  };
   const more: ActionItem[] = [
-    { label: 'Show in Sidebar', icon: 'rows', onSelect: () => (setFactoryPane(undefined), showFactoryWork(ui, factory.id)) },
-    ...(admin ? [{ label: 'Rename…', icon: 'pencil' as const, onSelect: () => setSheet('rename') }, { label: `Update Beluga on ${factory.name}`, icon: 'download' as const, onSelect: () => void call('factory.update', [factory.id], `${factory.name} is updating.`) }] : []),
+    { label: 'Show in Sidebar', icon: 'rows', onSelect: showInSidebar },
+    ...(admin ? [{ label: 'Rename…', icon: 'pencil' as const, onSelect: () => setSheet('rename') }, { label: `Update Beluga on ${factory.name}…`, icon: 'download' as const, onSelect: () => setSheet('update') }] : []),
     { label: `Leave ${factory.name}…`, icon: 'x', danger: true, separate: true, onSelect: () => setLeaving(true) },
   ];
   return (
     <div data-factory-settings={factory.id}>
+      <div style={{ position: 'sticky', top: 0, zIndex: 1 }}>
+        <FactorySaidLine factory={factory.id} />
+      </div>
       <Group>
         <div className={c.head}>
           <span className={c.mark}>
@@ -79,9 +93,7 @@ function Pane({ factory }: { readonly factory: FactoryView }) {
             </div>
             <div>{factoryLine(factory)}</div>
           </div>
-          <Button variant="primary" icon="plus" onClick={() => setInviting(true)} disabled={!admin} title={admin ? undefined : 'Admins invite people'}>
-            Invite People…
-          </Button>
+          <NewChatOn factory={factory} />
           <ActionsDropdown items={more}>
             <IconButton icon="more" label={`More for ${factory.name}`} />
           </ActionsDropdown>
@@ -97,33 +109,57 @@ function Pane({ factory }: { readonly factory: FactoryView }) {
         </Group>
       ) : null}
 
+      <WorkGroup factory={factory} showInSidebar={showInSidebar} />
+
       <Group title="People">
+        {admin ? (
+          <Row label="Invite People" detail={`Anyone you invite works on ${factory.name} with you.`}>
+            <Button icon="plus" onClick={() => setInviting(true)}>
+              Invite People…
+            </Button>
+          </Row>
+        ) : null}
         {factory.members.map((m) => (
           <MemberRow key={m.peerId} factory={factory} member={m} you={you} />
         ))}
       </Group>
 
-      <Group title="My Sign-Ins There">
+      <HealthGroup factory={factory} />
+
+      {admin ? null : <ModelsGroup factory={factory} />}
+
+      <FilesGroup factory={factory} />
+
+      <DesktopGroup factory={factory} />
+
+      <Group title="Accounts">
         <div style={{ padding: '10px 14px' }}>
           <div className={s.rowDetail} style={{ marginBottom: 8 }}>
-            Work you start there can run with your own sign-in.
+            Work there runs with your own sign-in or the factory’s own. {admin ? 'You sign the factory’s own in and out here.' : 'Its admins sign the factory’s own in and out.'}
           </div>
-          <SignInRows factory={factory} />
+          <FactoryAccounts factory={factory} />
         </div>
       </Group>
 
       {admin ? (
-        <Group title={`${factory.name}’s Own Sign-Ins and Models`}>
-          {factory.runners.length ? (
-            factory.runners.map((r) => (
-              <Row key={r.id} label={r.label} detail={runnerLine(r)}>
-                <OwnSignOut factory={factory} runner={r} />
-              </Row>
-            ))
+        <Group title={`${factory.name}’s Own Models`}>
+          {factory.runners.filter((r) => r.kind !== 'subscription').length ? (
+            factory.runners
+              .filter((r) => r.kind !== 'subscription')
+              .map((r) => (
+                <Row key={r.id} label={r.label} detail={runnerLine(r)}>
+                  <IconButton icon="x" label={`Remove ${r.label}`} onClick={() => void call('factory.runners.remove', [factory.id, r.id], `Removed ${r.label}.`)} />
+                </Row>
+              ))
           ) : (
-            <Row label="None Yet" detail="Work there runs with each person’s own sign-in." />
+            <Row label="None Yet" detail="Work there runs with an account above." />
           )}
-          <Row label="Add a Sign-In or a Local Model" detail="What anyone’s work there can run with, besides their own sign-in.">
+          {toConnect ? (
+            <Row label="Connect Its Lucebox" detail={`${factory.name} runs on a Lucebox. With its API key, work goes through Lucebox’s own entrance.`}>
+              <Button onClick={() => setSheet('runners')}>Connect…</Button>
+            </Row>
+          ) : null}
+          <Row label="Add a Local Model" detail="What anyone’s work there can run with besides an account.">
             <Button onClick={() => setSheet('runners')}>Add…</Button>
           </Row>
         </Group>
@@ -140,9 +176,7 @@ function Pane({ factory }: { readonly factory: FactoryView }) {
           <Row label="Set Up" detail="Projects, tools and what each project needs there.">
             <Button onClick={() => setSheet('setup')}>Set Up…</Button>
           </Row>
-          <Row label="Slack" detail={factory.slack.connected ? `Runs members’ mentions${factory.slack.team ? ` in ${factory.slack.team}` : ''}.` : 'Run members’ Slack mentions there when they say so, or while their computers are off.'}>
-            <Switch on={factory.slack.connected} label="Slack" onChange={() => slackMenuItem(factory, call).onSelect?.()} />
-          </Row>
+          <SlackRow factory={factory} />
         </Group>
       ) : (
         <Group title="How It Runs">
@@ -185,7 +219,7 @@ function ModelsHereGroup({ factory }: { readonly factory: FactoryView }) {
   const row = factoryModelsRow({ client, factory, used, say: setSaid, changed });
   const models = ports.flatMap((p) => p.models).join(', ');
   return (
-    <Group title="Its Models on This Mac">
+    <Group title={`Its Models on ${upFirst(thisComputer())}`}>
       <Row label="Use Its Models Here" detail={said ?? `${models}, in Local model as ${factory.name}’s models. Greyed while it’s offline.`}>
         <Switch on={row.on} label="Use Its Models Here" onChange={row.turn} />
       </Row>

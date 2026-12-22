@@ -135,6 +135,26 @@ export class Readying {
     return run;
   }
 
+  /** A project here with this git address, however it's written and whatever it's called here. */
+  here(origin: string): Promise<{ readonly id: string } | undefined> {
+    return this.findHere(origin);
+  }
+
+  /** A project that is here already (one a member's computer sent: bring-land.ts), from its tools and setup on. */
+  startHere(project: { readonly id: string; readonly root: string; readonly name: string }, asker: string): ReadyRun {
+    const run: ReadyRun = { id: randomUUID(), computer: this.deps.name(), project: project.name, origin: `here:${project.id}`, askedBy: asker, state: 'running', steps: firstSteps(project.name).map((s) => (s.id === 'folder' || s.id === 'clone' ? { ...s, state: 'skipped' as const } : s)), projectId: project.id, path: project.root };
+    this.set(run);
+    this.go(run.id, () => this.checkTools(run.id));
+    return run;
+  }
+
+  /** The folder projects go in here, made if it isn't there. */
+  folder(): string {
+    const folder = projectsFolder(this.deps.platform, this.deps.home, this.deps.isDir, this.deps.projectsFolder?.());
+    this.deps.mkdir(folder);
+    return folder;
+  }
+
   status(id: string): ReadyRun | undefined {
     return this.runs.get(id);
   }
@@ -205,7 +225,9 @@ export class Readying {
     const slug = githubSlug(run.origin);
     // A member's own token (or the factory's) answers through the helper: never in the URL, so never in .git/config.
     const owned = slug ? this.deps.cloneEnv?.(this.askers.get(id)) : undefined;
-    const command = slug && gh === 'signed_in' && !owned ? `gh repo clone ${q(slug)} ${q(target)}` : `GIT_TERMINAL_PROMPT=0 git clone ${q(run.origin)} ${q(target)}`;
+    // A token answers only https: an ssh address of the same GitHub repository is cloned that way.
+    const address = owned && !/^https:/i.test(run.origin) ? `https://github.com/${slug}.git` : run.origin;
+    const command = slug && gh === 'signed_in' && !owned ? `gh repo clone ${q(slug)} ${q(target)}` : `GIT_TERMINAL_PROMPT=0 git clone ${q(address)} ${q(target)}`;
     const cloned = await this.deps.sh(command, { cwd: folder, timeoutMs: CLONE_MS, ...(owned ? { env: owned } : {}) });
     if (cloned.code !== 0) {
       const trouble = owned ? ownedCloneTrouble(cloned.out, run.computer) : cloneTrouble(cloned.out, run.computer, gh);
@@ -541,6 +563,9 @@ const cloneEnvs = new WeakMap<object, (asker: string | undefined) => Readonly<Re
 /** On a factory (BLG-1568): clones of GitHub projects use the asking member's token, else the factory's (factory/git-owner.ts cloneGitEnv). */
 export const attachCloneEnv = (session: object, env: ((asker: string | undefined) => Readonly<Record<string, string>> | undefined) | undefined): void =>
   void (env ? cloneEnvs.set(session, env) : cloneEnvs.delete(session));
+
+/** The same, for git on a project that is here already. */
+export const cloneEnvOf = (session: object, asker: string): Readonly<Record<string, string>> | undefined => cloneEnvs.get(session)?.(asker);
 
 /** A clone with a member's token (or the factory's) that failed: neither can read it, said so with what to do. */
 function ownedCloneTrouble(out: string, computer: string): { readonly words: string; readonly fix?: { readonly words: string } } {

@@ -4,6 +4,7 @@ import { useApp, useBeluga } from "../lib/beluga.js";
 import { type ChatRefOf, boxedChats, chatRefOf, plainChats } from "./chat-box.js";
 import { ImageChip } from "./ImageChip.js";
 import { Icon, type IconName } from "../components/Icon.js";
+import { PlaceIcon } from "../machines/PlaceIcon.js";
 import { IMAGE_REF, refOf } from "./image-refs.js";
 import {
   type MentionKind,
@@ -137,8 +138,8 @@ const isChip = (p: MentionPiece): boolean =>
 
 type RefPiece = Extract<MentionPiece, { readonly ref: MentionRef }>;
 
-/** What the @ list picks (a person, an agent, a project, a worktree, a folder, a file, a task). */
-const PICKED: ReadonlySet<MentionKind> = new Set(["friend", "claude", "project", "workspace", "folder", "file", "task"]);
+/** What the @ list picks (a person, an agent, a project, a worktree, a folder, a file, a task, a place). */
+const PICKED: ReadonlySet<MentionKind> = new Set(["friend", "claude", "project", "workspace", "folder", "file", "task", "place"]);
 const isPicked = (p: MentionPiece): boolean => "ref" in p && PICKED.has(p.ref.kind);
 
 /** Each picked kind's icon, the same as in the @ and / lists. */
@@ -150,6 +151,7 @@ const PICK_ICON: Partial<Record<MentionKind, IconName>> = { friend: "person", cl
  */
 function pickName(p: RefPiece): string {
   const bare = p.raw.replace(/^[@/]/, "").trimEnd();
+  if (p.ref.kind === "place") return bare.replace(/^(?:factory|computer):/i, "");
   return p.ref.kind === "claude" && /^claude:/i.test(bare) ? p.ref.label : bare;
 }
 
@@ -276,7 +278,7 @@ export function MentionHighlighter({
           <mark className={m.imageChip} data-mention={p.raw.trimEnd()} data-kind={p.ref.kind}>
             <span className={m.chipRoom}>{p.raw.trimEnd()}</span>
             <span className={`${m.chipFace} ${m.pickChip}`} data-kind={p.ref.kind} data-mention-chip={p.raw} data-command-chip={p.ref.kind === "command" ? p.ref.label : undefined}>
-              <Icon name={p.ref.mark ?? PICK_ICON[p.ref.kind] ?? "spark"} size={10} />
+              {p.ref.place ? <PlaceIcon place={p.ref.place} size={10} /> : <Icon name={p.ref.mark ?? PICK_ICON[p.ref.kind] ?? "spark"} size={10} />}
               <span className={m.pickChipName}>{pickName(p)}</span>
             </span>
           </mark>

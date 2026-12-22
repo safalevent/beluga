@@ -88,6 +88,12 @@ export class StepBook {
     return Boolean(this.run(key, false));
   }
 
+  /** A run's steps with their details, in order (none: not kept here any more). */
+  records(key: string): readonly StepRecord[] {
+    const run = this.run(key, false);
+    return run ? run.order.map((id) => run.records.get(id)!) : [];
+  }
+
   /** The run's steps, light. `after`: the version you have (unchanged: nothing is sent again). */
   page(key: string, after?: number): StepPage {
     const run = this.run(key, false);

@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -63,6 +63,22 @@ describe('a git worktree', () => {
     expect(new Set(made.map((w) => w.branch)).size).toBe(3);
     expect(new Set(made.map((w) => w.path)).size).toBe(3);
     for (const w of made) expect(has(w.branch!)).toBe(true);
+  });
+
+  it('made while another one is only half made waits for it, on the branch it asked for (BLG-1717)', async () => {
+    const { repo, mgr, id } = await project();
+    await mgr.createWorktree(id, 'other', 'main');
+    // As git leaves it for a moment: the file is there and still empty. Every git that looks at the worktrees dies on it.
+    const own = path.join(repo, '.git', 'worktrees');
+    const commondir = path.join(own, readdirSync(own)[0]!, 'commondir');
+    const whole = readFileSync(commondir, 'utf8');
+    writeFileSync(commondir, '');
+    expect(() => sh(repo, 'worktree', 'list')).toThrow(/commondir/);
+    const filled = setTimeout(() => writeFileSync(commondir, whole), 500);
+    const ws = await mgr.createWorktree(id, 'late', 'main').finally(() => clearTimeout(filled));
+    expect(sh(ws.path, 'symbolic-ref', '--short', 'HEAD')).toBe(ws.branch);
+    expect(ws.branch).not.toMatch(/-2$/);
+    expect(existsSync(path.join(ws.path, 'README.md'))).toBe(true);
   });
 
   it('that did nothing loses its branch on archive, and Restore makes it again at the commit it started from', async () => {

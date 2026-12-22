@@ -82,7 +82,10 @@ describe('Runs With travels with the work', () => {
     const choices = runsWithChoices({ ...view, runners: [...view.runners, { id: 'github', kind: 'github', label: 'The factory’s GitHub' }] });
     expect(choices.some((c) => c.key.includes('github'))).toBe(false);
     expect(chosenChoice(choices, 'factory:runner-claude')?.runsWith).toEqual({ kind: 'factory', id: 'runner-claude' });
-    expect(chosenChoice(choices, 'mine:codex')?.runsWith).toEqual({ kind: 'mine', agent: 'claude' });
+    // One that can't run now stays the pick: never your own Claude instead, which you didn't pick.
+    expect(chosenChoice(choices, 'mine:codex')?.runsWith).toEqual({ kind: 'mine', agent: 'codex' });
+    expect(chosenChoice(choices, 'local:http://127.0.0.1:11434:gone:7b')?.runsWith).toEqual({ kind: 'local', endpoint: 'http://127.0.0.1:11434', model: 'gone:7b' });
+    expect(chosenChoice(choices, null)?.runsWith).toEqual({ kind: 'mine', agent: 'claude' });
   });
 });
 

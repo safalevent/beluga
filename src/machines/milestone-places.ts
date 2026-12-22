@@ -5,6 +5,7 @@ import { installedVersion } from '../core/version.js';
 import { readyThere } from './continue-there.js';
 import { ownDevicesPort } from './own-devices.js';
 import { placeNewWork } from './placement.js';
+import { elsewhere } from '../shared/places.js';
 import { machinesOf } from './registry.js';
 
 /**
@@ -22,9 +23,13 @@ export function milestonePlaces(session: Session): MilestonePlaces {
     return machines ? ownDevicesPort(machines, { version: installedVersion() }).list() : [];
   };
   const factories = () => session.store.getState().factories ?? [];
+  // The place model (BLG-1637): a factory you're in is a place even when it isn't one of your computers.
+  const places = () => elsewhere(machinesOf(session)?.places() ?? []);
   const placeOf = (id: string, name?: string): MilestonePlace | undefined => {
     const d = devices().find((x) => x.id === id);
-    return d ? { id: d.id, name: name ?? d.name, online: d.online && !d.cannot } : undefined;
+    if (d) return { id: d.id, name: name ?? d.name, online: d.online && !d.cannot };
+    const p = places().find((x) => x.id === id);
+    return p ? { id: p.id, name: name ?? p.name, online: p.online } : undefined;
   };
   return {
     resolve: (runsOn, runtime) => {
@@ -33,7 +38,7 @@ export function milestonePlaces(session: Session): MilestonePlaces {
       if (want === 'best') {
         const machines = machinesOf(session);
         if (!machines) return 'here';
-        const picked = placeNewWork('best', machines.list(), { name: hereName() }, { ...(runtime ? { runtime } : {}), factories: factories() });
+        const picked = placeNewWork('best', machines.placeMachines(), { name: hereName() }, { ...(runtime ? { runtime } : {}), factories: factories() });
         return picked.where === 'here' ? 'here' : placeOf(picked.id, picked.name);
       }
       const all = devices();
@@ -41,7 +46,7 @@ export function milestonePlaces(session: Session): MilestonePlaces {
       if (device) return placeOf(device.id);
       // A factory by its name or id: the computer it runs on.
       const factory = factories().find((f) => f.id === runsOn || f.name.toLowerCase() === want);
-      const on = factory && all.find((d) => factory.id.startsWith(d.id));
+      const on = factory && places().find((p) => p.factoryId === factory.id);
       return on ? placeOf(on.id, factory.name) : undefined;
     },
     names: () => ['here', 'best', ...devices().map((d) => d.name), ...factories().map((f) => f.name)],

@@ -1,4 +1,6 @@
-import { AGENTS, type FactoryAgent, type FactoryView, type RunsWith } from '@beluga/shared/factory.js';
+import type { AgentRef } from '@beluga/protocol.js';
+import { AGENTS, type FactoryAgent, type FactoryView, type RunsWith, notRunningWhy } from '@beluga/shared/factory.js';
+import { LOCAL_RUNTIME, parseLocalModel } from '@beluga/shared/local-endpoints.js';
 
 /**
  * The Runs With choices on a factory (BLG-1529): your own sign-ins there, the factory's own
@@ -30,12 +32,20 @@ export function runsWithChoices(view: Pick<FactoryView, 'name' | 'you' | 'runner
     if (r.kind === 'github') return [];
     if (r.kind === 'local') {
       const runsWith = { kind: 'local', endpoint: r.endpoint, model: r.model } as const;
-      return [{ key: keyOf(runsWith), label: r.label, group: 'local', runsWith }];
+      const why = notRunningWhy(r, view.name);
+      return [{ key: keyOf(runsWith), label: r.label, group: 'local', runsWith, ...(why ? { why } : {}) }];
     }
     const runsWith = { kind: 'factory', id: r.id } as const;
-    return [{ key: keyOf(runsWith), label: r.label, group: r.kind, runsWith }];
+    const out = r.kind === 'subscription' && r.signedIn === false;
+    return [{ key: keyOf(runsWith), label: r.label, group: r.kind, runsWith, ...(out ? { why: 'Not signed in there' } : {}) }];
   });
   return [...mine, ...own];
+}
+
+/** What a chat or worktree there runs with, as the picker lists it: a local runner picked by its id is its model's row. */
+export function asPicked(view: Pick<FactoryView, 'runners'>, r: RunsWith | undefined): RunsWith | undefined {
+  const runner = r?.kind === 'factory' ? view.runners.find((x) => x.id === r.id) : undefined;
+  return runner?.kind === 'local' ? { kind: 'local', endpoint: runner.endpoint, model: runner.model } : r;
 }
 
 /** What new work runs with when nothing was chosen: your first sign-in there, else the factory's first own. */
@@ -43,7 +53,45 @@ export function defaultChoice(choices: readonly RunsWithChoice[]): RunsWithChoic
   return choices.find((c) => c.group === 'mine' && !c.why) ?? choices.find((c) => c.group !== 'mine' && !c.why);
 }
 
-/** What new work on this factory runs with: the pick kept for it (one that can run), else the default. */
+const LOCAL_KEY = /^local:(https?:\/\/[^/:]+(?::\d+)?(?:\/[^:]*)?):(.+)$/;
+
+/** A kept pick of a local model the factory doesn't list now: still that model, said as not there. */
+function goneLocal(stored: string): RunsWithChoice | undefined {
+  const [, endpoint, model] = LOCAL_KEY.exec(stored) ?? [];
+  return endpoint && model ? { key: stored, label: model, group: 'local', runsWith: { kind: 'local', endpoint, model }, why: 'Not running there now' } : undefined;
+}
+
+/**
+ * What new work on this factory runs with: the pick kept for it, else the default. A pick that can't
+ * run now stays the pick, and the work says why it waits: falling back would run it on your own
+ * Claude, which you didn't pick.
+ */
 export function chosenChoice(choices: readonly RunsWithChoice[], stored: string | null): RunsWithChoice | undefined {
-  return choices.find((c) => c.key === stored && !c.why) ?? defaultChoice(choices);
+  return choices.find((c) => c.key === stored) ?? (stored ? goneLocal(stored) : undefined) ?? defaultChoice(choices);
+}
+
+/** What a page for new work picked: another runtime's agent, or your agent's model. */
+export interface NewWorkPick {
+  readonly agent?: AgentRef;
+  readonly model?: string;
+}
+
+/**
+ * New work's pick as the factory can run it. A local model picked from this computer's own list
+ * ("lucebox-s-models/qwen3.8-flash-next") means nothing there: it is the factory's own model of that
+ * name, and it is never sent as it is, or the factory's Claude would get the work. `chosen`: the
+ * account picked for the factory; a local model picked there wins. Throws when the factory doesn't have the model.
+ */
+export function pickThere<P extends NewWorkPick>(view: Pick<FactoryView, 'name' | 'runners'>, pick: P, chosen: RunsWith | undefined): { readonly pick: P; readonly runsWith?: RunsWith } {
+  const value = pick.agent ? (pick.agent.runtime === LOCAL_RUNTIME ? pick.agent.model : undefined) : pick.model;
+  const model = parseLocalModel(value)?.model;
+  const kept = chosen ? { runsWith: chosen } : {};
+  const mine = pick.agent?.runtime === LOCAL_RUNTIME;
+  const there = view.runners.filter((r) => r.kind === 'local').find((r) => r.model === model);
+  if (!mine && !there) return { pick, ...kept };
+  const { agent: _agent, model: _model, ...rest } = pick;
+  const clean = rest as P;
+  if (asPicked(view, chosen)?.kind === 'local' || !model) return { pick: clean, ...kept };
+  if (!there) throw new Error(`${view.name} doesn’t have ${model}. Pick one of its own models in the model selector, under On ${view.name}`);
+  return { pick: clean, runsWith: { kind: 'local', endpoint: there.endpoint, model: there.model } };
 }
