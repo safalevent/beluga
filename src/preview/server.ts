@@ -3,6 +3,7 @@ import { realpath, stat } from 'node:fs/promises';
 import { type IncomingMessage, type Server, type ServerResponse, createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
+import { belugaChannel } from '../core/channel.js';
 import { isSecretPath } from '../core/shares.js';
 import { hostName } from '../daemon/web.js';
 
@@ -116,8 +117,8 @@ export class PreviewServer {
   private starting?: Promise<number>;
   private readonly sites = new Map<string, PreviewSite>();
 
-  /** `port`: the one to ask for first (0: any free one). */
-  constructor(private readonly wanted = PREVIEW_PORT) {}
+  /** `port`: the one to ask for first (0: any free one, as Beluga Pre does: the set one is Beluga's). */
+  constructor(private readonly wanted = belugaChannel() === 'pre' ? 0 : PREVIEW_PORT) {}
 
   /** Whether it's listening (it closes when no preview is left). */
   get open(): boolean {

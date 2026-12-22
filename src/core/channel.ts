@@ -26,7 +26,14 @@ export { asBelugaLink } from '../shared/codes.js';
  * here, though `git worktree list` in a shared project shows them (friction 30).
  */
 export const otherChannelHomes = (channel: Channel = belugaChannel(), userHome: string = os.homedir()): readonly string[] =>
-  channel === 'pre' ? ['.beluga', '.klaud', '.klaude'].map((n) => path.join(userHome, n)) : [path.join(userHome, homeName('pre'))];
+  // .beluga-dev-builds: Beluga Dev's homes, one per worktree of this repo (scripts/win-build.mjs).
+  (channel === 'pre' ? ['.beluga', '.klaud', '.klaude'] : [homeName('pre'), '.beluga-dev-builds']).map((n) => path.join(userHome, n));
 
-/** Whether a folder is inside the other channel's home (git on Windows writes its worktrees' paths with "/", a home there has "\"). */
-export const inOtherChannel = (dir: string, homes: readonly string[] = otherChannelHomes()): boolean => homes.some((h) => isPathInside(dir, h));
+/** On Windows, another drive's folder for worktrees, named as the home is: E:\.beluga\workspaces (workspaces/manager.ts). */
+export const driveWorkspaces = (drive: string, home: string = homeName()): string => path.win32.join(drive, home, 'workspaces');
+
+/** Whether a folder is inside the other channel's home, or its folder on another drive (git on Windows writes its worktrees' paths with "/", a home there has "\"). */
+export const inOtherChannel = (dir: string, homes: readonly string[] = otherChannelHomes()): boolean => {
+  const drive = /^[a-z]:[\\/]/i.exec(dir)?.[0];
+  return homes.some((h) => isPathInside(dir, h) || (drive !== undefined && isPathInside(dir, driveWorkspaces(drive, path.win32.basename(h)))));
+};
