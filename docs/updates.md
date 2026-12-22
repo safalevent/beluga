@@ -144,6 +144,29 @@ The script ([scripts/release-mac.mjs](../scripts/release-mac.mjs)) does the foll
 
 The app's version is `version` in [packages/mac/src-tauri/tauri.conf.json](../packages/mac/src-tauri/tauri.conf.json); the window reads it from there. `packages/mac/package.json` must match, and a test checks that.
 
+## Building on Windows
+
+Two batch files build everything for real: the engine, the UI and the Tauri shell.
+
+- `scripts\rebuild-beluga.bat` makes Beluga's installer from the main worktree, whichever worktree you
+  start it from, and shows it in Explorer. It builds the files as they are there: it pulls nothing. To be quick
+  it skips link-time optimization, compression and the update signature, so publish releases the usual way.
+- `scripts\beluga-dev.bat` builds the worktree it's in as **Beluga Dev** and opens it.
+  `scripts\beluga-dev.bat stop` closes it.
+
+Beluga Dev runs beside Beluga. Each worktree's has its own:
+
+- window title and tray name (Beluga Dev), program (`beluga-dev.exe`) and bundle id (so its own
+  single-instance lock and web view data, in `%LOCALAPPDATA%\io.github.kayraucklnc.beluga.dev.<worktree>`),
+- home folder (`~/.beluga-dev-builds/<worktree>`), so its own engine, port, settings and identity,
+- sign-in entry, and no links: Windows keeps opening `beluga://` in Beluga. It never updates itself.
+
+It still uses your own Claude, Codex and GitHub sign-ins and the projects you open in it. Deleting a
+worktree leaves those two folders behind: delete them by hand once nothing in them is needed.
+
+The first build compiles every crate into `packages/mac/src-tauri/target/dev-shared` in the main
+worktree, and all worktrees share it. Delete it any time to get the space back.
+
 ## Beluga Pre
 
 Beluga Pre is a build of Beluga that you make on your own Mac. Nobody publishes it: there is no

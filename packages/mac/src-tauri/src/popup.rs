@@ -83,7 +83,7 @@ fn ensure<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
         return Ok(());
     }
     let builder = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("popup.html".into()))
-        .title("Beluga")
+        .title(crate::channel::APP_NAME)
         .inner_size(WIDTH, 160.0)
         .resizable(false)
         .minimizable(false)
