@@ -117,7 +117,7 @@ function Body({ task }: { task: TaskView }) {
   );
   return (
     <Sheet
-      title={task.secret ? `${who} wants ${task.secret.label}` : task.kind === 'run' ? `${who} wants to run a command on ${yourComputer()}` : task.kind === 'file' ? `${who} wants a file from ${yourComputer()}` : `${who} wants your agent to do something`}
+      title={task.secret ? `${who} wants ${task.secret.label}` : task.kind === 'run' ? `${who} wants to run a command on ${task.runsOn ?? yourComputer()}` : task.kind === 'file' ? `${who} wants a file from ${task.runsOn ?? yourComputer()}` : `${who} wants your agent to do something`}
       subtitle={waiting && task.secret ? 'This is a secret. You’re asked each time: if you allow it, Beluga sends this one file, and their agent is told you approved it.' : waiting ? (task.by === 'agent' ? `${task.peerName} asked their agent, and it asks yours.` : `${task.peerName} asks you directly.`) : stateLabel(task)}
       badge={<Avatar name={task.peerName} id={task.peerId} claude={task.by === 'agent'} size={32} />}
       close={closeRequest}

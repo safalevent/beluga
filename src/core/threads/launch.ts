@@ -2,6 +2,7 @@ import { assistantOf } from '../assistant/registry.js';
 import type { Session } from '../session.js';
 import path from 'node:path';
 import { belugaHome } from '../home.js';
+import { dropHanded, handBetween } from '../handed-files.js';
 import { carryThreadWork } from '../../workspaces/thread-carry.js';
 import { ThreadService } from './service.js';
 import { taskPlaces } from '../../machines/task-places.js';
@@ -54,6 +55,7 @@ export function launchThreads(session: Session, opts: { readonly wakeMs?: number
       if (o.urgent) session.requestAgent(session.selfId, prompt, false, channel, true, undefined, requestId);
       else session.host.runFor(session.selfId, channel, prompt, session.store.getState().planMode[channel] === true, requestId);
     },
+    handed: (text, from, to, asks) => handBetween(manager.list, text, from, to, asks),
     stopRun: (channel) => void session.host.stopRun(channel, { quiet: true }),
     runsAgent: (agent) => session.runsAgent(agent),
     canSteer: (runtime) => session.canSteer(runtime),
@@ -86,7 +88,12 @@ export function launchThreads(session: Session, opts: { readonly wakeMs?: number
   all.set(session, service);
   // What a restart left: reports still on their way, and turns that no run finishes now.
   void controller.refresh().then(() => service.recover()).catch(() => undefined);
+  // What other chats handed a chat goes when it is deleted.
+  const offRemoved = controller.onWorktree?.((e) => {
+    if (e.kind === 'removed') dropHanded(belugaHome(), `ws:${e.id}`);
+  });
   return () => {
+    offRemoved?.();
     all.delete(session);
     service.stop();
   };

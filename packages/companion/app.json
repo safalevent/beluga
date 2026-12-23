@@ -2,7 +2,7 @@
   "expo": {
     "name": "Beluga",
     "slug": "beluga-companion",
-    "version": "3.15.1",
+    "version": "3.15.2",
     "scheme": "beluga",
     "orientation": "default",
     "userInterfaceStyle": "automatic",
@@ -25,7 +25,7 @@
         "android.permission.RECORD_AUDIO"
       ],
       "softwareKeyboardLayoutMode": "resize",
-      "versionCode": 58
+      "versionCode": 59
     },
     "ios": {
       "bundleIdentifier": "sh.ratel.beluga",

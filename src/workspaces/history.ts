@@ -59,8 +59,8 @@ export interface LogPage {
 export const MAX_LOG_PAGE = 300;
 const FIELD = '\x1f';
 const RECORD = '\x1e';
-/** hash, parents, author name, email, date, refs, subject, body. */
-const FORMAT = ['%H', '%P', '%an', '%ae', '%at', '%D', '%s', '%b'].join('%x1f') + '%x1e';
+/** hash, parents, author name, email (both through the repo's .mailmap), date, refs, subject, body. */
+const FORMAT = ['%H', '%P', '%aN', '%aE', '%at', '%D', '%s', '%b'].join('%x1f') + '%x1e';
 
 /** Ref decorations ("HEAD -> refs/heads/main, refs/remotes/origin/main, tag: refs/tags/v1") as pills. */
 export function parseRefs(decoration: string): CommitRef[] {
@@ -190,7 +190,7 @@ export async function log(dir: string, opts: LogOptions = {}, defaults?: Default
     `--format=${FORMAT}`,
     `--max-count=${limit + 1}`,
     `--skip=${skip}`,
-    ...(author ? ['--fixed-strings', '--regexp-ignore-case', `--author=${author}`] : []),
+    ...(author ? ['--use-mailmap', '--fixed-strings', '--regexp-ignore-case', `--author=${author}`] : []),
     // Path-limited history keeps the graph connected through the commits it skips.
     ...(paths.length ? ['--parents'] : []),
     ...revs,
@@ -334,7 +334,7 @@ export async function historyFilters(dir: string): Promise<HistoryFilters> {
   const [cur, refs, recent] = await Promise.all([
     tryGit(dir, ['symbolic-ref', '--quiet', '--short', 'HEAD']),
     tryGit(dir, ['for-each-ref', '--sort=-committerdate', '--count=400', '--format=%(refname)%09%(symref)', 'refs/heads', 'refs/remotes', 'refs/tags']),
-    tryGit(dir, ['log', '--branches', '--remotes', '--tags', 'HEAD', '--max-count=3000', '--format=%an%x1f%ae']),
+    tryGit(dir, ['log', '--branches', '--remotes', '--tags', 'HEAD', '--max-count=3000', '--format=%aN%x1f%aE']),
   ]);
   const branches: string[] = [];
   const remotes: string[] = [];

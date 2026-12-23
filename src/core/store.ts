@@ -348,6 +348,8 @@ export interface Approval {
   readonly factory?: { readonly id: string; readonly chat: string };
   /** That agent's command: Allow for this message (answer `message`) covers its other commands in the project for that message. */
   readonly message?: boolean;
+  /** Another computer of yours asks (core/gateway/own-approvals.ts): its card's id there. Your phone hears it from that one. */
+  readonly mirror?: string;
 }
 
 export interface Location {

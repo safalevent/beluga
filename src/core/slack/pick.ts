@@ -1,5 +1,6 @@
 /**
- * Which of your computers starts a Slack mention (docs/slack.md, Which computer): of those online
+ * Which of your computers starts a Slack mention (docs/slack.md, Which computer) or takes a friend's
+ * ask (machines/own-work.ts askGoesTo): of those online
  * now (this one and the others linked to it), the ones that have the project, then the one you
  * used last. A computer nobody uses (a server) comes after any you used. With nothing to tell them
  * apart, the usual rule for work from elsewhere decides (machines/own-work.ts). Every computer that

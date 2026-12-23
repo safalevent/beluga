@@ -7,6 +7,7 @@ import type { Store } from '../core/store.js';
 import type { Subscriptions } from '../core/subscriptions.js';
 import type { Live } from '../machines/setup.js';
 import { askedByOf } from '../shared/asked-by.js';
+import { isUnder } from '../shared/path-inside.js';
 import type { AgentRef } from '../protocol.js';
 import { type AccountSide, type AgentAccounts, type FactoryAgent, FactoryAgent as FactoryAgentName, FactoryTool, SignInTarget, type FactoryView, type ItemEnding, type ItemPick, PeerId, type QueueItem, QueueLimits, type RanOn, type Runner, RunnerAdd, RunsWith, type TakeOverResult, UPKEEP_DEFAULTS, Upkeep } from '../shared/factory.js';
 import { MAIN_SUBSCRIPTION, type SubscriptionRuntime, SUBSCRIPTION_RUNTIMES, hasSubscriptions, stateKey, subscriptionsFor } from '../shared/subscriptions.js';
@@ -271,8 +272,7 @@ export class FactoryRuns implements FactoryExtension {
   /** Beluga's own git in a folder (git-as.ts): as the member asking (their Push button), else as its item's owner. What a sentinel commits, pushes and merges is the sentinel's, whoever wrote in its chat last. */
   gitAs(cwd: string): Readonly<Record<string, string>> | undefined {
     const git = this.deps.git;
-    const inside = (dir: string): boolean => dir !== '' && (cwd === dir || cwd.startsWith(dir + path.sep));
-    const ws = this.deps.store.getState().projects.flatMap((p) => p.workspaces).filter((w) => w.kind !== 'main' && inside(w.path)).sort((a, b) => b.path.length - a.path.length)[0];
+    const ws = this.deps.store.getState().projects.flatMap((p) => p.workspaces).filter((w) => w.kind !== 'main' && isUnder(w.path, cwd)).sort((a, b) => b.path.length - a.path.length)[0];
     if (!git || !ws) return undefined;
     const asker = (this.deps.asker ?? memberAsking)();
     return asker && !teamOf(asker) ? ownerGitEnv(asker, git.book, git.helper).env : this.sentinelMade(ws.id) ? this.gitEnv(`ws:${ws.id}`, this.ownerOf(`ws:${ws.id}`)) : this.gitEnv(`ws:${ws.id}`);
@@ -1131,7 +1131,7 @@ export async function startFactoryRuns(session: SessionLike, home: string, name:
   const projectEnv = new ProjectEnv(dir);
   // A sentinel's scripts, queries and calls there get what an agent's run gets: the project's variables, as an admin set them.
   addViewVars((cwd) => {
-    const project = session.store.getState().projects.find((p) => p.root && (cwd === p.root || cwd.startsWith(p.root + path.sep)));
+    const project = session.store.getState().projects.find((p) => isUnder(p.root, cwd));
     return project ? projectEnv.envFor(project.id) : {};
   });
   // Its model servers, found by themselves, their keys kept with projects' variables (BLG-1642).

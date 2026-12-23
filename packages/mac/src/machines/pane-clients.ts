@@ -74,6 +74,13 @@ function forwardToasts(client: SocketClient, home: SocketClient): () => void {
 
 const once = new OnceEach();
 
+/** A friend's request this computer shows itself, or one that computer only shows for another (BLG-1786): not said again. */
+function shownHere(id: string, home: SocketClient, approval: string | undefined): boolean {
+  if (approval === undefined) return false;
+  if (home.store.getState().approvals.some((a) => a.mirror === approval)) return true;
+  return Boolean(entries.get(id)?.state.client?.store.getState().approvals.find((a) => a.id === approval)?.mirror);
+}
+
 /**
  * What this window does for a computer's screen: as for this Mac's, but its notices come through
  * the one bell (BLG-790): once each, with the computer's name, tagged so opening or answering one
@@ -87,6 +94,7 @@ function machineCaps(id: string, home: SocketClient): Capabilities {
     ...base,
     notify: async (raw: RawNotice) => {
       if (dndActive(home.store.getState().prefs.notify)) return;
+      if (shownHere(id, home, raw.approval)) return;
       if (!once.first(noticeKey(id, raw))) return;
       const name = placeNameOf(id) ?? 'That computer';
       await notify(machineNotice({ id, name }, raw));

@@ -77,6 +77,8 @@ export interface ChatSendDeps {
   readonly askChain: (title: string, detail: string, channel: string) => Promise<boolean>;
   /** Cancel what waits from this chain, in all chats. */
   readonly cancelChain: (chainId: string, why: string) => void;
+  /** A message as the chat it goes to can use it: the scratch files it names, kept for that chat (handed-files.ts). */
+  readonly handed?: (text: string, from: string, to: string) => string;
   readonly now?: () => number;
 }
 
@@ -215,7 +217,7 @@ export class ChatSendService {
     const request: BodyOf<'agent_request'> = {
       kind: 'agent_request',
       requestId: decision.messageId,
-      prompt: text,
+      prompt: remote ? text : (this.deps.handed?.(text, run.channel, target) ?? text),
       viaAgent: false,
       channel: target,
       urgent: false,

@@ -83,7 +83,9 @@ export async function openBranch(root: string, base: string | undefined, branch:
     const range = [tip, ...known.map((sha) => `^${sha}`)].join('\n');
     const count = Number((await gitInput(repo, ['rev-list', '--count', '--stdin'], range, GIT_MS)).trim());
     if (!count) throw new BranchRefused('Origin has all of its commits already.');
-    const commits = lines(await gitInput(repo, ['log', '-n', String(SHOWN_COMMITS), '--format=%h%x1f%an%x1f%s', '--stdin'], range, GIT_MS)).map((l) => l.split('\x1f'));
+    // Names through this project's own .mailmap (its objects are shared), never one that came with the branch.
+    const mailmap = (await tryGit(root, ['rev-parse', '--verify', '--quiet', 'HEAD:.mailmap']))?.trim() ?? '';
+    const commits = lines(await gitInput(repo, ['-c', `mailmap.blob=${mailmap}`, 'log', '-n', String(SHOWN_COMMITS), '--format=%h%x1f%aN%x1f%s', '--stdin'], range, GIT_MS)).map((l) => l.split('\x1f'));
     const there = server.branches.get(branch);
     const from = [there, server.branches.get(server.head)].find((sha) => sha !== undefined && known.includes(sha));
     const since = from ? (await tryGit(repo, ['merge-base', tip, from]))?.trim() : undefined;

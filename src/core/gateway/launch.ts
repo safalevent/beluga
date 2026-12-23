@@ -92,10 +92,10 @@ export function approvals(session: Pick<Session, 'host' | 'store'>): (kind: 'req
     const before = new Set(session.store.getState().approvals.map((a) => a.id));
     // A request from a chat points at that chat (its card is there); the rest at the room as before.
     let expired = false;
-    const answer = session.host.ask(kind, title, detail, peer, opts.conversation ?? 'room', { ...(task ? { task } : {}), ...(opts.once ? { once: true } : {}), onExpired: () => (expired = true) });
+    const answer = session.host.ask(kind, title, detail, peer, opts.conversation ?? 'room', { ...(task ? { task } : {}), ...(opts.once ? { once: true } : {}), ...(opts.mirror ? { mirror: opts.mirror } : {}), onExpired: () => (expired = true) });
     // ask() shows its card right away: find it, so it can be withdrawn.
     const id = session.store.getState().approvals.find((a) => !before.has(a.id))?.id;
-    return { answer, withdraw: () => void (id && session.host.answerApproval('no', id)), expired: () => expired };
+    return { id, answer, withdraw: () => void (id && session.host.answerApproval('no', id)), expired: () => expired };
   };
 }
 
@@ -163,6 +163,7 @@ export function launchGateway(host: GatewayHost): () => void {
       return machines ? ownDevicesPort(machines, { version: installedVersion() }) : undefined;
     },
     deviceName: () => computerName(),
+    runsOn: () => (!host.demo && ownWorkOf(session)?.siblings().length ? computerName() : undefined),
     room: () => ({
       present: (id) => {
         const state = store.getState();
@@ -189,9 +190,17 @@ export function launchGateway(host: GatewayHost): () => void {
     const mesh = service.mesh;
     const own = host.demo ? undefined : ownAsks(session, mesh, gateway);
     if (own) {
-      const heard = (e: { readonly from: string; readonly channel: string; readonly payload: unknown }): void => void own.heard(e.from, e.channel, e.payload);
+      const heard = (e: { readonly from: string; readonly channel: string; readonly payload: unknown }): void => void (own.heard(e.from, e.channel, e.payload) || gateway.ownApprovals.heard(e.from, e.channel, e.payload));
+      const sibling = (e: { readonly address: string; readonly up: boolean }): void => gateway.ownApprovals.sibling(e.address, e.up);
       mesh.on('own', heard);
-      offOwn = () => mesh.off('own', heard);
+      mesh.on('sibling', sibling);
+      // What waits for you shows on the computer you use (own-approvals.ts), wherever the ask runs.
+      gateway.ownApprovals.attach({ targets: () => ownWorkOf(session)?.askShowsOn() ?? [], send: (channel, payload, to) => mesh.sendOwn(channel, payload, to) });
+      offOwn = () => {
+        mesh.off('own', heard);
+        mesh.off('sibling', sibling);
+        gateway.ownApprovals.attach(undefined);
+      };
     }
     gateway.attachOwn(own);
     gateway.attachMesh(meshNode(mesh, own));

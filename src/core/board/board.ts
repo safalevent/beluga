@@ -89,6 +89,8 @@ export interface BoardDeps {
 }
 
 export interface NewIssue {
+  /** Its id, when the caller needed it first (newIssueId); left out: a new one. */
+  readonly id?: string;
   /** The repo it runs in. */
   readonly projectId: string;
   /** The board it goes on (a board id); left out: its parent's, else its repo's own. */
@@ -225,6 +227,7 @@ const SavedIssue = z
 
 const STOPPED_STARTING = 'Beluga stopped before its worktree was ready. Start it again.';
 const short = (prefix: string): string => `${prefix}_${randomUUID().replace(/-/g, '').slice(0, 14)}`;
+export const newIssueId = (): string => short('i');
 const oneLine = (text: string, max: number): string => text.replace(/\s+/g, ' ').trim().slice(0, max);
 const cleanLabels = (labels: readonly string[]): string[] => [...new Set(labels.map((l) => oneLine(l, 32).toLowerCase()).filter(Boolean))].slice(0, MAX_LABELS);
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -343,6 +346,11 @@ export class Board {
 
   get = (ref: string): Issue | undefined => findIssue(this.state(), ref);
 
+  /** Where it is kept (Beluga's home); null: in memory only. */
+  get dir(): string | null {
+    return this.deps.dir;
+  }
+
   get autoTasksOn(): boolean {
     return this.autoTasks;
   }
@@ -374,7 +382,7 @@ export class Board {
       }),
     ) as Issue['brief'];
     const issue: Issue = {
-      id: short('i'),
+      id: input.id ?? newIssueId(),
       key: `${project.prefix}-${number}`,
       number,
       projectId: input.projectId,

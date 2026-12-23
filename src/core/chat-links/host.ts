@@ -8,6 +8,7 @@ import type { LogItem, Store } from '../store.js';
 import { peerSendAccess } from './access.js';
 import { chatMessageAsker, chatMessagePrompt, withoutSkillMentions } from './message-prompt.js';
 import { type SourceReaders, originSeenBy, originSeenByAll } from './private-title.js';
+import { handBetween } from '../handed-files.js';
 import { resolveChat } from './resolve.js';
 import { ChatSendService, type ChatSendDeps, refusalText } from './service.js';
 import { chatToolsOf } from './transcript.js';
@@ -89,6 +90,7 @@ export class HostChatLinks {
       system: (channel, text, level) => deps.store.dispatch({ type: 'system', channel, level, text }),
       askChain: deps.askChain,
       cancelChain: deps.cancelChain,
+      handed: (text, from, to) => handBetween(deps.store.getState().projects, text, from, to, true),
     });
   }
 

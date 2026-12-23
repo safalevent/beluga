@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
-import { isChatFile, isOwnImageFile, isProofImageFile, realPaste } from '../core/attachments.js';
+import { isChatFile, isOwnImageFile, isHomeScratchFile, isProofFile, realPaste } from '../core/attachments.js';
 import { isDotenvPath, isNeverSent, isOnlyBelugaPrivate, isReceivedTaskFile, isSecretPath, realOf } from '../core/shares.js';
 import { expandHome } from '../core/home-path.js';
 import { isReadOnlyCommand } from './read-only.js';
@@ -788,8 +788,8 @@ function decideToolPlain(toolName: string, input: Record<string, unknown>, ctx: 
     const target = resolveTarget(ctx.cwd, input[readField]);
     // An image you attached, read by your own run: one file right in the attachments folder, where it really is.
     if (toolName === 'Read' && ctx.yourRun && isOwnImageFile(target)) return 'allow';
-    // A task's proof screenshot, as Beluga keeps it (~/.beluga/proof): your own runs (a plan checking a task) read it.
-    if (toolName === 'Read' && ctx.yourRun && isProofImageFile(target)) return 'allow';
+    // A task's proof and files, and what another agent handed over (~/.beluga/proof): your own runs read them.
+    if (toolName === 'Read' && ctx.yourRun && (isProofFile(target) || isHomeScratchFile(target))) return 'allow';
     // A file sent in one of your chats (a friend's screenshot, a log): your own run reads it, unless its name is a key's.
     if (toolName === 'Read' && ctx.yourRun && isChatFile(target) && !isSecretPath(path.basename(realOf(target)))) return 'allow';
     // A long paste Beluga kept and named in a message of this run (BLG-1248): your own run reads it.
@@ -970,7 +970,7 @@ export const OUTSIDE_DECLINED =
 /** A read of Beluga's own folder that holds no credential (Ratel B1): say where it is, not "credential files". */
 export const BELUGA_FOLDER_REASON =
   "Beluga blocked this: that file is in Beluga's own folder (~/.beluga), outside the shared folders this request may read. " +
-  "Don't try another way to read it. A task's proof images and files sent in chats there can be read by your own runs; for anything else, ask the machine owner in chat.";
+  "Don't try another way to read it. A task's proof and files, what another agent handed over, and files sent in chats there can be read by your own runs, one file at a time with Read; for anything else, ask the machine owner in chat.";
 
 /** A write to Beluga's own folder that holds no credential: say where it is, not "credential file". */
 export const BELUGA_FOLDER_WRITE_REASON =

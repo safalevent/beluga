@@ -52,7 +52,7 @@ export const CHUNK_BYTES = 192 * 1024;
 export const MAX_QUESTIONS = 5;
 
 export const TaskId = z.string().regex(/^t_[\w-]{10,40}$/);
-const PeerId = z.string().regex(/^[\w-]{8,64}$/);
+export const PeerId = z.string().regex(/^[\w-]{8,64}$/);
 const json = (max: number) =>
   z.unknown().refine((v) => {
     try {

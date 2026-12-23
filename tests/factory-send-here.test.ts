@@ -97,6 +97,16 @@ describe('a branch to push', () => {
     expect(g(shop, 'for-each-ref', 'refs/heads')).toBe(before);
   });
 
+  it('names its authors through the project’s own .mailmap', async () => {
+    const c = computer('no');
+    const email = g(theirs, 'log', '-1', '--format=%ae', 'fix').trim();
+    writeFileSync(path.join(shop, '.mailmap'), `Berca Joined <${email}>\n`);
+    g(shop, 'add', '.mailmap');
+    g(shop, 'commit', '-q', '-m', 'mailmap');
+    await c.ask({ kind: 'branch', branch: 'fix', bundle: bundle('fix', '^origin/main') });
+    expect(c.cards.at(-1)!.detail).toContain('Berca Joined: fix the login');
+  });
+
   it('never the default branch, never another branch than the one named, never over what origin has', async () => {
     const c = computer('yes');
     g(theirs, 'branch', '-f', 'extra', 'fix');

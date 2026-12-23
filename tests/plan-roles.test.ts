@@ -1,7 +1,9 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { decideTool } from '../src/agent/policy.js';
+import { belugaHome } from '../src/core/home.js';
 import { Board } from '../src/core/board/board.js';
 import { BoardWork } from '../src/core/board/work.js';
 import type { BodyInput } from '../src/core/plans/edit.js';
@@ -109,6 +111,30 @@ describe('who plans, builds and checks a plan (BLG-982)', () => {
     t.plans.setChecker(plan.id, 'safe', chat!.id);
     t.work.forRun(`ws:${chat!.id}`, 'p-me')!.tools!.gate('safe', 'fail', 'No 401 yet');
     expect(t.plans.need(plan.id).runs.safe!.check!.by).toMatchObject({ kind: 'claude', agent: LOCAL });
+  });
+
+  it('a failed check’s screenshots open for the plan’s agent, also with the checker’s chat gone', async () => {
+    const asked: Array<{ prompt: string; channel: string }> = [];
+    const t = setup(belugaHome(), (prompt, channel) => void asked.push({ prompt, channel }));
+    const plan = await t.work.create({ projectId: 'api', goal: 'Take payments' });
+    t.work.forRun(plan.home, 'p-me')!.tools!.write(BODY);
+    t.work.approve(plan.id);
+    const chat = await (t.work as unknown as { deps: { controller: WorkspaceController } }).deps.controller.newChat('api', 'Check: Safe payments');
+    const dir = path.join(belugaHome(), 'chats', 'chat-check');
+    const shot = path.join(dir, '.beluga', 'scratch', 'after.png');
+    mkdirSync(path.dirname(shot), { recursive: true });
+    writeFileSync(shot, 'png');
+    t.patchWs(chat!.id, { path: dir } as Partial<Workspace>);
+    t.plans.setChecker(plan.id, 'safe', chat!.id);
+    t.work.forRun(`ws:${chat!.id}`, 'p-me')!.tools!.gate('safe', 'fail', '1. ✗ No 401 yet, see `.beluga/scratch/after.png`');
+    rmSync(dir, { recursive: true });
+    const run = { cwd: '/work/proj', roots: ['/work/proj'], autoEdit: false, scope: 'full' as const, yourRun: true };
+    const told = asked.find((a) => a.channel === plan.home && a.prompt.includes('failed it'))!.prompt;
+    for (const words of [told, t.plans.need(plan.id).runs.safe!.check!.notes]) {
+      const named = /`([^`]+after\.png)`/.exec(words)![1]!;
+      expect(path.isAbsolute(named)).toBe(true);
+      expect(decideTool('Read', { file_path: named }, run)).toBe('allow');
+    }
   });
 
   it('Plan with Tasks in a chat that builds with another agent: that agent builds, the chat’s plans it', async () => {

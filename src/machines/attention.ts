@@ -63,6 +63,30 @@ export class OnceEach {
   }
 }
 
+interface Mirrorable {
+  readonly approvals: readonly { readonly id: string; readonly mirror?: string }[];
+  readonly gateway: { readonly tasks: readonly { readonly id: string; readonly mirrored?: true }[] };
+  readonly inbox: readonly { readonly ref?: string }[];
+}
+
+/**
+ * `state` without the friends' requests it only shows for another computer of yours (BLG-1786), so
+ * one that shows on several counts once; `here`: this computer's own cards, whose originals go too.
+ */
+export function withoutMirrors<S extends Mirrorable>(state: S, here: readonly { readonly mirror?: string }[] = []): S {
+  const shownHere = new Set(here.flatMap((a) => (a.mirror ? [a.mirror] : [])));
+  const out = new Set(state.approvals.filter((a) => a.mirror !== undefined || shownHere.has(a.id)).map((a) => a.id));
+  if (!out.size && !state.gateway.tasks.some((t) => t.mirrored)) return state;
+  const originals = new Set(state.approvals.flatMap((a) => (out.has(a.id) && 'task' in a && typeof a.task === 'string' ? [a.task] : [])));
+  return {
+    ...state,
+    approvals: state.approvals.filter((a) => !out.has(a.id)),
+    // Without its card a request would stand for itself (companion/needs-you.ts), so it goes with it.
+    gateway: { ...state.gateway, tasks: state.gateway.tasks.filter((t) => !t.mirrored && !originals.has(t.id)) },
+    inbox: state.inbox.filter((n) => n.ref === undefined || !out.has(n.ref)),
+  };
+}
+
 /** What the bell, the Dock and the menu bar count. */
 export interface Counts {
   readonly new: number;

@@ -48,6 +48,16 @@ describe('the Codex trust table', () => {
     expect(profile.filesystem).toMatchObject({ [main]: 'read', [path.resolve('/p/fix')]: 'write', '/h/.beluga': 'deny', [path.join('/h', '.ssh')]: 'deny', [`${main}/**/.env*`]: 'deny' });
   });
 
+  it('your own run reads what was handed over, nothing else of Beluga’s; a friend’s reads none of it', () => {
+    const belugaHome = mkdtempSync(path.join(os.tmpdir(), 'beluga-handed-'));
+    const kept = path.join(belugaHome, 'proof');
+    mkdirSync(kept);
+    const rules = (handed: boolean): Record<string, string> => (codexConfinement(handed ? 'own' : 'friend', 'full', { cwd: '/p/w', folders: [], writable: [], home: '/h', belugaHome, handed }).config[`permissions.${PROFILE}`] as { filesystem: Record<string, string> }).filesystem;
+    expect(rules(true)).toMatchObject({ [belugaHome]: 'deny', [kept]: 'read', [`${kept}/**/.env*`]: 'deny' });
+    expect(rules(false)[kept]).toBeUndefined();
+    rmSync(belugaHome, { recursive: true });
+  });
+
   it.skipIf(process.platform !== 'linux')('starts with system-tool reads and explicit shared folders, keeping credentials inside them blocked', () => {
     const c = codexConfinement('friend', 'folder', { cwd: '/h/work', folders: ['/h/.config'], writable: ['/h/work'], home: '/h', belugaHome: '/h/.beluga' });
     const p = c.config[`permissions.${PROFILE}`] as { filesystem: Record<string, string> };

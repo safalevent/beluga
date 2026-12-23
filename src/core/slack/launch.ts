@@ -20,7 +20,6 @@ import { kindHereNow } from '../../machines/kind.js';
 import { ownWorkOf } from '../../machines/own-work.js';
 import type { Mesh } from '../../net/mesh/mesh.js';
 import { slackFile } from './files.js';
-import { type ComputerHere, pickComputer } from './pick.js';
 import { findKeys } from '../../shared/key-detect.js';
 import { SlackTurns, answerOf, asksForReply, chatTranscript, endReply, openLink, shipLine, toMrkdwn } from './report.js';
 import { type SlackNet, SlackService } from './service.js';
@@ -215,14 +214,9 @@ async function saveSlackImage(selfId: string, bytes: Uint8Array, ext: 'png' | 'j
   return `${ATTACHMENT_SCHEME}${selfId}/${file}`;
 }
 
-/** Which of your computers a mention for `project` starts on (pick.ts over what your computers said). */
+/** Which of your computers a mention for `project` starts on (the rule friends' asks follow: machines/own-work.ts). */
 function pickHere(session: Session, self: string, project?: string): string {
-  const own = ownWorkOf(session);
-  if (!own) return self;
-  const here = own.here();
-  const me: ComputerHere = { address: self, projects: here.projects, used: here.used };
-  const others: ComputerHere[] = [...own.heardFrom()].map(([address, h]) => ({ address, projects: h.projects, used: h.used }));
-  return pickComputer({ self: me, others, project, fallback: own.askTarget(project) });
+  return ownWorkOf(session)?.askTarget(project) ?? self;
 }
 
 /** Runs that end a Slack ask, and how its reaction ends. */

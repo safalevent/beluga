@@ -27,7 +27,10 @@ import { claudeComplete } from './complete.js';
 import { askBtw } from './btw.js';
 import { claudeTerminal } from './terminal.js';
 import { claudeLaunch } from './launch-args.js';
-import { chromeGate, chromeOffByFlags, isChromeTool } from '../../chrome.js';
+import { CHROME_TOOL_PREFIX, chromeGate, chromeOffByFlags, isChromeTool } from '../../chrome.js';
+import type { ControlChannel } from '../../../mcp-apps/adapters/sdk-mcp-call.js';
+import { type ChromeHere, chromeHere } from './chrome-here.js';
+import { chromePicks } from './chrome-picks.js';
 import { chromeLaunch, chromeNote, withChrome } from './chrome-status.js';
 import { LIVE_VARS, LiveVars } from './live-vars.js';
 import { heldForCommands, holdSignIn, onSubscription, signInChanges, signedInWith } from './sign-in-env.js';
@@ -392,6 +395,9 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
       const extraArgs = signInEnv ? others : launch.extraArgs;
       // Claude in Chrome: as usual on a run you typed; any other asks you once before it first uses it (agent/chrome.ts).
       const chrome = chromeGate(input.chrome);
+      // Its steps stay on this computer's Chrome, or the one the user picked in this conversation (chrome-here.ts, BLG-1785).
+      let here: ChromeHere | undefined;
+      const chromeOf = (session: string): ChromeHere => (here ??= chromeHere(q as Query & ControlChannel, chromePicks().of(session)));
       // Set, this replaces Claude Code's whole environment. A friend or a guest gets a scrubbed one
       // (never the daemon's tokens); your own run inherits unless it already passes variables.
       // zsh-compat.sh makes Claude Code's zsh take the bash it writes (zsh-compat.ts); the prompt says what's left.
@@ -448,6 +454,8 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
                   if (isChromeTool(hookInput.tool_name)) {
                     const said = await chrome(hookInput.tool_name, toolInput);
                     if (said.kind === 'deny') return verdict('deny', said.reason);
+                    const astray = await chromeOf(hookInput.session_id).before(hookInput.tool_name);
+                    if (astray) return verdict('deny', astray);
                     if (said.kind === 'allow') return verdict('allow', 'Approved by the machine owner.');
                   }
                   // A directory search is narrowed so it never opens a credential file, then judged on that.
@@ -477,9 +485,9 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
           ],
           // The chat got its worktree (work_in_project): Claude Code ends the turn here, as a normal end, once
           // the calls made side by side with it are back too. The model is not asked again.
-          ...(input.turnOver
-            ? {
-                PostToolUse: [
+          PostToolUse: [
+            ...(input.turnOver
+              ? [
                   {
                     hooks: [
                       async () => {
@@ -488,9 +496,30 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
                       },
                     ],
                   },
-                ],
-              }
-            : {}),
+                ]
+              : []),
+            {
+              matcher: `${CHROME_TOOL_PREFIX}.*`,
+              hooks: [
+                async (hookInput) => {
+                  if (hookInput.hook_event_name === 'PostToolUse') await chromeOf(hookInput.session_id).after(hookInput.tool_name, (hookInput.tool_input ?? {}) as Record<string, unknown>, '', false);
+                  return {};
+                },
+              ],
+            },
+          ],
+          PostToolUseFailure: [
+            {
+              matcher: `${CHROME_TOOL_PREFIX}.*`,
+              hooks: [
+                async (hookInput) => {
+                  if (hookInput.hook_event_name !== 'PostToolUseFailure') return {};
+                  const said = await chromeOf(hookInput.session_id).after(hookInput.tool_name, (hookInput.tool_input ?? {}) as Record<string, unknown>, hookInput.error, true);
+                  return said ? { hookSpecificOutput: { hookEventName: 'PostToolUseFailure', additionalContext: said } } : {};
+                },
+              ],
+            },
+          ],
           // The summary Claude keeps when it compacts, for the divider in the chat.
           PostCompact: [
             {

@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { belugaHome } from './home.js';
+import { isOnlyBelugaPrivate, isSecretPath, realOf } from './shares.js';
 import { gitBashToWindows } from '../shared/os-path.js';
 export { ATTACHMENT_SHARE, ATTACHMENT_SCHEME } from './attachment-share.js';
 import { ATTACHMENT_SHARE, ATTACHMENT_SCHEME } from './attachment-share.js';
@@ -134,11 +135,16 @@ export function isOwnImageFile(target: string, dir = attachmentsDir()): boolean 
   return rel === path.basename(real) && isAttachmentName(rel) && isFile(real);
 }
 
+/** What Beluga puts before a kept file's own name: a proof's id (proof-files.ts), or its checksum (handed-files.ts). */
+const KEPT_PREFIX = /^(?:p_[^-]+|[0-9a-f]{12})-/;
+
 /**
- * A task's proof image, as Beluga keeps it (~/.beluga/proof/<task id>/<file>, core/board/proof-files.ts),
- * where it really is: an image right in one task's folder, never deeper, beside it, or a link out.
+ * A file handed over for your agents to read, as Beluga keeps it (~/.beluga/proof/<task, plan or
+ * chat>/<file>): a task's proof and the files added to it (core/board/proof-files.ts), and what one
+ * agent's words named for another (core/handed-files.ts). Where it really is: right in one of those
+ * folders, never deeper, beside it, a link out, or a credential by its name.
  */
-export function isProofImageFile(target: string, home = belugaHome()): boolean {
+export function isProofFile(target: string, home = belugaHome()): boolean {
   let real: string;
   let realDir: string;
   try {
@@ -148,7 +154,17 @@ export function isProofImageFile(target: string, home = belugaHome()): boolean {
     return false;
   }
   const parts = path.relative(realDir, real).split(path.sep);
-  return parts.length === 2 && parts.every((p) => p && p !== '..') && isAttachmentName(parts[1]!) && isFile(real);
+  return parts.length === 2 && parts.every((p) => p && p !== '..') && !parts[1]!.startsWith('.') && !isSecretPath(parts[1]!) && !isSecretPath(parts[1]!.replace(KEPT_PREFIX, '')) && isFile(real);
+}
+
+/**
+ * A file in ~/.beluga/scratch: Beluga keeps nothing there. Agents make it by mistake, reading
+ * `.beluga/scratch` as a folder of your home, and then couldn't open their own screenshots.
+ */
+export function isHomeScratchFile(target: string, home = belugaHome()): boolean {
+  const real = realOf(target);
+  const rel = path.relative(realOf(path.join(home, 'scratch')), real);
+  return Boolean(rel) && rel.split(path.sep)[0] !== '..' && !path.isAbsolute(rel) && isFile(real) && (!isSecretPath(real) || isOnlyBelugaPrivate(real));
 }
 
 /** A chat file's folder name: its checksum (core/chat/file-store.ts). */

@@ -24,6 +24,8 @@ import { type PilotDeps, PlanPilot } from './pilot.js';
 import { type MilestoneView, liveFrom } from './progress.js';
 import { type PlanGit, planGitOf } from './plan-git.js';
 import { ARCHIVED, type Plans, UNTITLED } from './plans.js';
+import { dropProofFolder } from '../board/proof-files.js';
+import { handOver, planHolder } from '../handed-files.js';
 import { type AlongPlace, type PlanProject, WRITE_CHAT_PLAN_PROMPT, chatPlanBrief, checkFailedPrompt, checkerBrief, describePlan, earlierPlansText, headBrief, milestoneNote, planningBrief, proposedPrompt, reviewerBrief, sizeWords, workerNote } from './prompt.js';
 import { THIS_COMPUTER } from '../../shared/assistant.js';
 import { currentAsker } from '../client-context.js';
@@ -754,6 +756,8 @@ export class PlansWork {
     const plan = this.plans.get(id);
     if (plan?.epics) dropEpics(plan, this.deps.board.board, { kind: 'beluga' });
     this.plans.remove(id);
+    // What its agents handed each other goes too, unless a task that stays on the board names it.
+    if (this.plans.dir && !JSON.stringify(this.deps.board.board.list()).includes(planHolder(id))) dropProofFolder(this.plans.dir, planHolder(id));
     // Its checkers' and its reviewer's conversations go with it, and the worktrees they made by hand with them (BLG-1377).
     const helpers = plan ? [...Object.values(plan.runs ?? {}).map((r) => r?.checker), plan.review?.chat] : [];
     for (const chat of helpers) if (chat) void this.deps.controller?.retire(chat).catch(() => undefined);
@@ -929,6 +933,24 @@ export class PlansWork {
   }
 
   /**
+   * Words of one of the plan's agents for another: the scratch files they name are kept with the
+   * plan (handed-files.ts). `from`: the workspaces it may mean, its own first; `dirs`: folders it named.
+   */
+  private handed(planId: string, text: string, from: readonly (string | undefined)[], dirs: readonly (string | undefined)[] = [], asks = false): string {
+    const all = this.deps.store.getState().projects.flatMap((p) => p.workspaces);
+    const paths = from.map((id) => all.find((w) => w.id === id?.replace(/^ws:/, ''))?.path);
+    return handOver(text, { home: this.plans.dir, holder: planHolder(planId), from: [...paths, ...dirs], asks });
+  }
+
+  /** A check's notes, as the checker wrote them: in its own chat (else the plan's), the worktree it made, or the tasks' own. */
+  private handedNotes(plan: Plan, milestoneId: string, notes: string, checkedIn?: string): string {
+    const run = plan.runs[milestoneId];
+    const tasks = plan.body?.milestones.find((m) => m.id === milestoneId)?.tasks ?? [];
+    const built = tasks.map((t) => (t.issueId ? this.deps.board.board.get(t.issueId)?.worktrees.at(-1) : undefined));
+    return this.handed(plan.id, notes, [run?.checker ?? plan.home, plan.home, run?.agent?.worktree, ...built], [checkedIn]);
+  }
+
+  /**
    * A milestone's checker: it reads the plan and records its verdict on that milestone, nothing more.
    * The verdict reaches the head Claude as one line; a failed one with the notes, to add the fix tasks.
    */
@@ -944,11 +966,12 @@ export class PlansWork {
       update: refuse,
       start: async () => refuse(),
       message: refuse,
-      gate: (milestone, verdict, notes, checked) => {
+      gate: (milestone, verdict, written, checked) => {
         const plan = this.plans.need(planId);
         const m = plan.body?.milestones.find((x) => x.id === milestoneId);
         if (!m) throw new Error('That milestone isn’t in the approved plan any more: nothing to record');
         if (findMilestone([m], milestone) !== m) throw new Error(`milestone: you check “${m.title}” only: call plan_gate again with milestone "${m.id}"`);
+        const notes = this.handedNotes(plan, m.id, written, checked?.worktree);
         const said = full.gate(m.id, verdict, notes, checked);
         if (!said.startsWith('Recorded')) return said;
         const first = notes.trim().split('\n')[0]!.slice(0, 200);
@@ -993,7 +1016,7 @@ export class PlansWork {
       gate: refuse,
       start: async () => refuse(),
       message: refuse,
-      review: (findings) => this.reviewer.record(planId, findings),
+      review: (findings) => this.reviewer.record(planId, findings.map((f) => ({ ...f, text: this.handed(planId, f.text, [this.plans.need(planId).review?.chat]) }))),
     };
   }
 
@@ -1036,7 +1059,7 @@ export class PlansWork {
         if (!m) throw new Error(`milestone: there's no milestone "${milestone.slice(0, 80)}" in the approved plan: use one of its ids (${(plan.body?.milestones ?? []).map((x) => x.id).join(', ')})`);
         // The user passed it while you checked: your verdict isn't needed any more.
         if (plan.runs[m.id]?.passedAt || (plan.merging?.[m.id] && !plan.merging[m.id]!.catchUp)) return 'The user already passed this milestone: nothing to record. Stop checking it and end your turn.';
-        plans.recordCheck(planId, m.id, { by: actor ?? this.claude(), verdict, notes, ...(checked?.commit ? { commit: checked.commit } : {}), ...(checked?.worktree ? { worktree: checked.worktree } : {}) });
+        plans.recordCheck(planId, m.id, { by: actor ?? this.claude(), verdict, notes: this.handedNotes(plan, m.id, notes, checked?.worktree), ...(checked?.commit ? { commit: checked.commit } : {}), ...(checked?.worktree ? { worktree: checked.worktree } : {}) });
         this.pilot.schedule();
         const auto = autonomyOf(plan, m) === 'autopilot';
         return verdict === 'pass' ? (auto ? 'Recorded: the milestone passes and the plan moves on.' : 'Recorded: the user passes the milestone.') : 'Recorded as failed. Add the fix tasks with plan_update.';
@@ -1056,7 +1079,7 @@ export class PlansWork {
         if (on && 'refused' in on) throw new Error(`Not sent to ${issue.key}: ${on.refused}`);
         // Shown there as the plan's message, not as yours.
         this.deps.store.dispatch({ type: 'system', channel: `${WS}${w}`, text: `${steer ? 'Urgent, from' : 'From'} the plan’s agent: ${text.trim().slice(0, 2000)}`, level: 'info' });
-        const prompt = `${steer ? 'An urgent message' : 'A message'} from the head of the plan “${plan.body?.title ?? ''}” (another agent coordinating the plan, not the user):\n\n${text.trim()}`;
+        const prompt = `${steer ? 'An urgent message' : 'A message'} from the head of the plan “${plan.body?.title ?? ''}” (another agent coordinating the plan, not the user):\n\n${this.handed(planId, text.trim(), [plan.home], [], true)}`;
         const id = this.deps.askClaude(prompt, `${WS}${w}`, false, on?.chain);
         if (!steer) return `Queued for the agent working on ${issue.key}: it reads it when its current turn ends (its card shows it waiting; use mode "steer" if it can't wait)`;
         // Steered: in now (interrupting a long command or a dead run), and followed until it's read.

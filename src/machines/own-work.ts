@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { pickComputer } from '../core/slack/pick.js';
 
 /**
  * Work that only one of your computers does (BLG-1486). Every computer of yours runs your friends
@@ -10,8 +11,10 @@ import { z } from 'zod';
  *  - `sentinels`: a scheduled run of a sentinel that more than one linked computer keeps runs on the
  *    duty's holder; one the holder doesn't keep runs on the first of those that do (by address). A
  *    sentinel only one computer keeps runs there, as ever. Run Now runs where you asked.
- *  - `asks`: a friend's ask goes to the computer that has the project it names, else the one Run New
- *    Work On picks, else the duty's holder (core/gateway/own-asks.ts passes it there).
+ *  - `asks`: a friend's ask goes to the computer you used last, so it runs where you are
+ *    (BLG-1788); one that names a project goes to the one used last of those that have it. When none
+ *    can tell when it was used: the one Run New Work On picks, else the duty's holder
+ *    (core/gateway/own-asks.ts passes it there). A Slack mention follows the same rule.
  *
  * Never the friends identity and never message delivery: every computer does those.
  */
@@ -33,8 +36,10 @@ export const OwnHere = z.object({
   sentinels: z.array(z.string().min(1).max(100)).max(MAX_LIST).default([]),
   /** The friends it's linked to now (their peer ids): what it can pass on for the others. */
   linked: z.array(z.string().min(1).max(200)).max(5_000).default([]),
-  /** When someone last used its keyboard or mouse (ms, to the minute; none: it can't tell, or an older Beluga). Slack mentions go to the one used last. */
+  /** When someone last used its keyboard or mouse (ms, to the minute; none: it can't tell, or an older Beluga). Slack mentions and friends' asks go to the one used last. */
   used: z.number().int().nonnegative().optional(),
+  /** It shows what waits for you on your other computers (BLG-1786); none: an older Beluga. */
+  shows: z.boolean().optional(),
 });
 export type OwnHere = z.infer<typeof OwnHere>;
 
@@ -49,12 +54,14 @@ export function runsScheduled(id: string, self: string, holder: string | undefin
   return [self, ...others].sort()[0] === self;
 }
 
+type AskComputer = Pick<OwnHere, 'dev' | 'projects' | 'used'>;
+
 export interface AskPlace {
   readonly self: string;
-  /** This computer's device key, and its projects by name. */
-  readonly here: Pick<OwnHere, 'dev' | 'projects'>;
+  /** This computer: its device key, its projects by name, when it was last used. */
+  readonly here: AskComputer;
   /** Your other linked computers, by address. */
-  readonly siblings: ReadonlyMap<string, Pick<OwnHere, 'dev' | 'projects'>>;
+  readonly siblings: ReadonlyMap<string, AskComputer>;
   /** The asks duty's holder, if one is known. */
   readonly holder?: string | undefined;
   /** The project the ask names. */
@@ -65,7 +72,13 @@ export interface AskPlace {
 
 /** Which computer of yours (its address) a friend's ask goes to: the same answer on every computer that knows the same. */
 export function askGoesTo(p: AskPlace): string {
-  const all = new Map<string, Pick<OwnHere, 'dev' | 'projects'>>([[p.self, p.here], ...p.siblings]);
+  const others = [...p.siblings].map(([address, h]) => ({ address, projects: h.projects, used: h.used }));
+  return pickComputer({ self: { address: p.self, projects: p.here.projects, used: p.here.used }, others, project: p.project, fallback: unusedGoesTo(p) });
+}
+
+/** Where it goes when no computer can say when it was used. */
+function unusedGoesTo(p: AskPlace): string {
+  const all = new Map<string, AskComputer>([[p.self, p.here], ...p.siblings]);
   if (p.project) {
     const having = [...all].filter(([, h]) => h.projects.includes(p.project!)).map(([addr]) => addr);
     if (having.length) return p.holder !== undefined && having.includes(p.holder) ? p.holder : having.sort()[0]!;
@@ -75,6 +88,24 @@ export function askGoesTo(p: AskPlace): string {
     if (picked) return picked;
   }
   return p.holder !== undefined && all.has(p.holder) ? p.holder : p.self;
+}
+
+/**
+ * How lately a computer was used to count as the one in use. What another says of itself is up to
+ * about two minutes old (looked at each minute, kept to the minute, said every 15 seconds).
+ */
+export const IN_USE_MS = 3 * 60_000;
+
+/**
+ * Which other computers of yours show what a friend's ask on this one waits for (BLG-1786): those in
+ * use now, and those that can't tell. With none known to be in use, all of them. An older Beluga
+ * can't show it, so it never counts as the one in use.
+ */
+export function askShowsOn(here: Pick<OwnHere, 'used'>, siblings: ReadonlyMap<string, Pick<OwnHere, 'used' | 'shows'>>, now: number): string[] {
+  const inUse = (h: Pick<OwnHere, 'used'>): boolean => h.used !== undefined && now - h.used < IN_USE_MS;
+  const able = [...siblings].filter(([, h]) => h.shows);
+  const known = inUse(here) || able.some(([, h]) => inUse(h));
+  return able.filter(([, h]) => !known || h.used === undefined || inUse(h)).map(([addr]) => addr);
 }
 
 /** What OwnWork needs of this computer's network (net/mesh/mesh.ts, wired in own-work-launch.ts). */
@@ -97,6 +128,8 @@ export interface OwnWorkOptions {
 export class OwnWork {
   private readonly theirs = new Map<string, OwnHere>();
   private said = '';
+  /** When this computer was last used, as it told the others: they all judge by the same times. */
+  private saidUsed: number | undefined;
 
   constructor(private readonly opts: OwnWorkOptions) {
     opts.port.duties.offer(SENTINELS_DUTY);
@@ -112,7 +145,10 @@ export class OwnWork {
     const here = this.opts.here();
     const text = JSON.stringify(here);
     if (!to && !force && text === this.said) return;
-    if (!to) this.said = text;
+    if (!to) {
+      this.said = text;
+      this.saidUsed = here.used;
+    }
     this.opts.port.send(HERE_CHANNEL, here, to);
   }
 
@@ -137,7 +173,13 @@ export class OwnWork {
 
   /** Where a friend's ask naming `project` goes (an address; this computer's own when here). */
   askTarget(project?: string): string {
-    return askGoesTo({ self: this.self, here: this.opts.here(), siblings: this.theirs, holder: this.opts.port.duties.holder(ASKS_DUTY), project, runOn: this.opts.runOn() });
+    const here = this.opts.here();
+    return askGoesTo({ self: this.self, here: { ...here, used: this.saidUsed ?? here.used }, siblings: this.theirs, holder: this.opts.port.duties.holder(ASKS_DUTY), project, runOn: this.opts.runOn() });
+  }
+
+  /** The other computers of yours that show what waits for you here, now. */
+  askShowsOn(): string[] {
+    return askShowsOn(this.opts.here(), this.theirs, Date.now());
   }
 
   /** Another computer of yours that is linked to `peerId` now and said so. */

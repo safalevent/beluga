@@ -3,7 +3,8 @@ import { mkdtempSync, realpathSync, writeFileSync, mkdirSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { commitDetail, log, parseNumstat, parseRefs, splitDiff } from '../src/workspaces/history.js';
+import { commitDetail, historyFilters, log, parseNumstat, parseRefs, splitDiff } from '../src/workspaces/history.js';
+import { mergePreview } from '../src/workspaces/merge-preview.js';
 
 /** History for the Mac app: commits with parents and refs (the graph), filters, one commit's diff. */
 
@@ -164,5 +165,39 @@ describe('the default branch’s history', () => {
     expect(merged.commits.filter((c) => c.localMain).map((c) => c.subject)).toEqual(['Worktree work']);
     // Without the project's refs it falls back to what's checked out.
     expect((await log(clone, { branch: 'default' })).commits[0]!.subject).not.toBe('Rename the readme');
+  });
+});
+
+describe('one person with two identities', () => {
+  const MAILMAP = 'Ada Lovelace <ada@x.dev>\nAda Lovelace <ada@x.dev> <1+ada@users.noreply.github.com>\n';
+  const twoIdentities = (mailmap?: string): string => {
+    const dir = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'klaud-hist-mailmap-')));
+    const as = (name: string, email: string, message: string) => execFileSync('git', ['-c', `user.name=${name}`, '-c', `user.email=${email}`, 'commit', '-q', '--allow-empty', '-m', message], { cwd: dir });
+    execFileSync('git', ['init', '-q', '-b', 'main', dir]);
+    // A git set up not to use mailmaps by itself still finds all of a person's commits.
+    execFileSync('git', ['config', 'log.mailmap', 'false'], { cwd: dir });
+    as('Ada Lovelace', 'ada@x.dev', 'Local');
+    as('ada', '1+ada@users.noreply.github.com', 'Merged on GitHub');
+    as('Bo', 'bo@x.dev', 'Other');
+    if (mailmap) writeFileSync(path.join(dir, '.mailmap'), mailmap);
+    return dir;
+  };
+  const subjects = async (dir: string, author: string) => (await log(dir, { author })).commits.map((c) => c.subject).sort();
+
+  it('shows once, and is found by either commit, with a .mailmap', async () => {
+    const dir = twoIdentities(MAILMAP);
+    const ada = { name: 'Ada Lovelace', email: 'ada@x.dev' };
+    expect((await historyFilters(dir)).authors).toEqual([{ ...ada, commits: 2 }, { name: 'Bo', email: 'bo@x.dev', commits: 1 }]);
+    const merged = (await log(dir)).commits.find((c) => c.subject === 'Merged on GitHub')!;
+    expect(merged.author).toEqual(ada);
+    expect((await commitDetail(dir, merged.hash)).commit.author).toEqual(ada);
+    expect(await subjects(dir, ada.email)).toEqual(['Local', 'Merged on GitHub']);
+    expect((await mergePreview({ folder: dir, from: 'main', into: 'main~2', uncommitted: 0 })).commits.map((c) => c.author)).toEqual(['Bo', 'Ada Lovelace']);
+  });
+
+  it('stays as Git recorded without one', async () => {
+    const dir = twoIdentities();
+    expect((await historyFilters(dir)).authors).toHaveLength(3);
+    expect(await subjects(dir, 'ada@x.dev')).toEqual(['Local']);
   });
 });

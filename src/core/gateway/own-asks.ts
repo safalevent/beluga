@@ -6,8 +6,8 @@ import { parseFrame } from './protocol.js';
  * friend's frame reaches whichever of them their Beluga linked to (sometimes more than one). Each
  * ask still runs once, on the right computer:
  *
- *  - A new ask (`task_request`) goes to the computer that has the project it names, else the one
- *    Run New Work On picks, else the one that holds the asks duty (machines/own-work.ts). When that
+ *  - A new ask (`task_request`) goes to the computer you used last (of those that have the project,
+ *    when it names one), so it runs where you are (machines/own-work.ts). When that
  *    is another computer, this one passes the frame there over the channel between your computers
  *    (`gw.fwd`), unread and unanswered: that computer answers the friend itself.
  *  - Whichever computer takes an ask says so to the others (`gw.claim`), so the same ask arriving

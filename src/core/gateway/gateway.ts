@@ -28,6 +28,7 @@ import { type Feature, cannotTake, featureForTask, shortVersion } from '../../ne
 import { THIS_COMPUTER, YOUR_COMPUTER } from '../../shared/assistant.js';
 import { failureText } from '../../shared/run-failure.js';
 import { SKIPPED_ANSWER } from '../../shared/question-group.js';
+import { OwnApprovals } from './own-approvals.js';
 import type { OwnAsks } from './own-asks.js';
 
 /**
@@ -94,6 +95,8 @@ export interface GatewayDeps {
   readonly devices?: () => DevicePort | undefined;
   /** This computer's name, as your other devices show it (a job there says where it came from). */
   readonly deviceName?: () => string;
+  /** The same name, while another computer of yours is linked: a friend's request says it runs here. */
+  readonly runsOn?: () => string | undefined;
 }
 
 /** What your Claude (or you) asks for. */
@@ -210,6 +213,8 @@ export class Gateway {
   private readonly toldQuestion = new Map<string, string>();
   private mesh: MeshNode | undefined;
   private own: OwnAsks | undefined;
+  /** What waits for you, on the computer you use (BLG-1786): this one's shown on your others, and theirs here. */
+  readonly ownApprovals: OwnApprovals;
   private readonly meshOff: Array<() => void> = [];
   private readonly waiters = new Map<string, Set<() => void>>();
   private readonly confirmTimers = new Map<string, NodeJS.Timeout>();
@@ -250,7 +255,16 @@ export class Gateway {
     });
     this.wokeAt = this.now();
     this.courier = new Courier(this.book, { mesh: () => this.mesh, room: () => deps.room?.() }, (o) => this.onDelivered(o));
+    this.ownApprovals = new OwnApprovals({
+      name: () => deps.deviceName?.() ?? deps.selfName(),
+      show: deps.approve,
+      put: (t) => deps.store.dispatch({ type: 'gw_task', task: t }),
+      drop: (id) => deps.store.dispatch({ type: 'gw_forget', id }),
+      has: (id) => this.book.get(id) !== undefined,
+    });
     this.server = new TaskServer({
+      askElsewhere: (a) => this.ownApprovals.ask(a),
+      ...(deps.runsOn ? { runsOn: deps.runsOn } : {}),
       book: this.book,
       ...(deps.dir ? { offersFile: path.join(deps.dir, 'offers.json') } : {}),
       courier: this.courier,
@@ -335,6 +349,7 @@ export class Gateway {
     if (this.ownTransfers) this.transfers.stop();
     for (const f of this.fetching.values()) f.ask.abort();
     this.server.stop();
+    this.ownApprovals.attach(undefined);
     this.asker.stop();
     for (const ws of this.waiters.values()) for (const w of ws) w();
     this.deps.store.dispatch({ type: 'gw_off' });
@@ -779,7 +794,9 @@ export class Gateway {
   // ------------------------------------------------------------------ approvals and rules
 
   /** Your answer to a request waiting on you (the request sheet, a notification, the menu bar). */
-  decide(id: string, input: DecisionInput): TaskView {
+  decide(id: string, input: DecisionInput): TaskView | undefined {
+    // Another computer of yours has it: your answer goes there.
+    if (!this.book.get(id) && this.ownApprovals.decide(id, Decision.parse(input))) return undefined;
     const task = this.need(id);
     if (task.direction !== 'received' || task.state !== 'awaiting_approval') throw new Error('That request is not waiting for you');
     if (!this.server.decide(id, Decision.parse(input))) throw new Error('That request is not waiting for you');
@@ -1429,6 +1446,7 @@ export class Gateway {
     }
     this.courier.flush();
     this.queueCards();
+    this.ownApprovals.sync();
   }
 }
 

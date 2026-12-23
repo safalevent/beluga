@@ -8,13 +8,15 @@ import { slugify } from '../../agent/namer.js';
 import { namingFor, taskNameText } from '../../shared/naming.js';
 import { pickStarters, withStarters } from '../../shared/starters.js';
 import { onPlastic } from '../branch-state.js';
-import { isSecretPath } from '../shares.js';
+import { isHomeScratchFile, isProofFile } from '../attachments.js';
+import { handOver } from '../handed-files.js';
+import { isSecretPath, realOf } from '../shares.js';
 import { isAssistant } from '../../shared/assistant.js';
 import { threadEndOf } from '../threads/model.js';
 import { type Action, type LogItem, type Store, busyChannels, workEnded } from '../store.js';
 import type { Workspace } from '../../workspaces/types.js';
 import type { WorkspaceController, WorktreeEvent } from '../workspace-controller.js';
-import { Board, type IssuePatch, type NewIssue } from './board.js';
+import { Board, type IssuePatch, type NewIssue, newIssueId } from './board.js';
 import type { IssuePr, LandState } from './model.js';
 import { agentLabel, agentName } from '../../shared/agent-label.js';
 import { type AgentRef, defaultAgentOf } from '../../protocol.js';
@@ -1340,6 +1342,8 @@ export class BoardWork {
       const working = busyChannels(this.deps.store.getState().log).has(`${WS}${place.id}`);
       return `worktree ${place.name}${place.branch ? ` (${place.branch})` : ''}${`${WS}${place.id}` === channel ? ', this conversation' : working ? ', its agent is working there now' : ''}`;
     };
+    // The scratch files your agent names in a task are kept with it: whoever works it next opens them. Not a friend's or an outside agent's words.
+    const handed = (issueId: string, text: string): string => (home || external ? text : handOver(text, { home: board.dir, holder: issueId, from: [channel.startsWith(WS) ? this.workspaces().find((w) => `${WS}${w.id}` === channel)?.path : undefined] }));
     return {
       ...(initial ? { current: initial.key } : {}),
       define: (def) => {
@@ -1405,8 +1409,10 @@ export class BoardWork {
           ...(input.decisions ? { decisions: input.decisions } : {}),
           ...(input.questions ? { questions: input.questions } : {}),
         };
+        const id = newIssueId();
         const issue = board.create(
           {
+            id,
             projectId,
             ...(onBoard ? { board: onBoard } : {}),
             title: input.title,
@@ -1419,7 +1425,7 @@ export class BoardWork {
             ...(input.private ? { private: true } : {}),
             ...(due ? { due } : {}),
             ...(assignee ? { assignee } : {}),
-            brief,
+            brief: Object.fromEntries(Object.entries(brief).map(([section, text]) => [section, handed(id, text)])),
           },
           by(),
           'claude',
@@ -1484,10 +1490,10 @@ export class BoardWork {
       },
       editBrief: (key, section, content, reason, mode) => {
         if (!BRIEF_SECTIONS.includes(section)) throw new Error(`Sections: ${BRIEF_SECTIONS.join(', ')}`);
-        const next = board.editBrief(pick(key).id, section, content, by(), { reason, mode });
+        const next = board.editBrief(pick(key).id, section, handed(pick(key).id, content), by(), { reason, mode });
         return `Updated the ${section} of ${next.key}`;
       },
-      note: (key, text) => `Noted on ${board.comment(pick(key).id, text, by()).key}`,
+      note: (key, text) => `Noted on ${board.comment(pick(key).id, handed(pick(key).id, text), by()).key}`,
       relate: (key, relation, other, remove) => {
         if (home) pick(other);
         const next = board.relate(pick(key).id, relation, other, !remove, by());
@@ -1495,7 +1501,10 @@ export class BoardWork {
       },
       attachProof: (key, proof) => {
         // Secrets are never proof (boards are shared with friends later).
-        if (proof.path && isSecretPath(proof.path)) throw new Error('That file holds secrets: it can’t be attached');
+        // Where it really is counts too: a link with a harmless name could lead to a key.
+        // One Beluga keeps already belongs to another task, plan or chat: attached twice, removing one would take the other's file.
+        if (proof.path && isProofFile(proof.path)) throw new Error('Beluga keeps that file already, and your user’s agents can open it: name its path in the brief or a note instead');
+        if (proof.path && !(isHomeScratchFile(proof.path) && !home && !external) && [proof.path, realOf(proof.path)].some(isSecretPath)) throw new Error('That file holds secrets: it can’t be attached');
         const next = board.addProof(pick(key).id, proof, by());
         return `Attached “${proof.title}” to ${next.key}`;
       },

@@ -248,6 +248,7 @@ function startOwnWork(session: Session, store: Store, mesh: Mesh, dev: string): 
       sentinels: (sentinelOf(session)?.list() ?? []).filter((x) => !x.paused && !x.away && ONE_RUNNER.has(x.trigger.kind)).map((x) => x.id).slice(0, 500),
       linked: mesh.summary().friends.map((f) => f.peerId).filter((id) => mesh.isLinked(id)),
       ...(used !== undefined ? { used } : {}),
+      shows: true,
     }),
     runOn: () => store.getState().prefs.runOn,
   });

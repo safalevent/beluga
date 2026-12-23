@@ -9,6 +9,8 @@ import { claudeExecutable } from '../../claude-code.js';
 import type { OwnTool, OwnToolList, OwnTools } from '../../own-tools.js';
 import { onSignIn } from '../routing-env.js';
 import type { SignInEnv } from '../types.js';
+import { isChromeTool } from '../../chrome.js';
+import { type ChromeHere, chromeHere } from './chrome-here.js';
 import { KeptSessions } from './kept-sessions.js';
 import { ownerMcpEntries } from './owner-mcp.js';
 
@@ -182,6 +184,8 @@ interface Kept {
   readonly session: ToolsSession;
   /** Each server's settings, as a hash. */
   readonly setups: ReadonlyMap<string, string>;
+  /** Keeps its Chrome steps on this computer's Chrome (BLG-1785); a browser picked in it holds as long as it does. */
+  readonly chrome: ChromeHere;
   listed?: Promise<Listed>;
   close(): void;
 }
@@ -215,7 +219,12 @@ export class ClaudeOwnTools implements OwnTools {
       try {
         await orAborted(this.listed(kept), signal);
         if (setupOf(kept, tool.server) !== tool.setup) throw new Error('That server is set up otherwise now.');
-        return { result: await orAborted(sdkMcpCall(kept.session.channel, tool.server, tool.name.slice(`mcp__${normalizeServer(tool.server)}__`.length), input), signal) };
+        const onChrome = isChromeTool(tool.name);
+        const astray = onChrome ? await orAborted(kept.chrome.before(tool.name), signal) : undefined;
+        if (astray) return { result: { content: [{ type: 'text', text: astray }], isError: true } };
+        const result = await orAborted(sdkMcpCall(kept.session.channel, tool.server, tool.name.slice(`mcp__${normalizeServer(tool.server)}__`.length), input), signal);
+        const said = onChrome ? await kept.chrome.after(tool.name, input, JSON.stringify(result.content), result.isError === true) : undefined;
+        return { result: said ? { ...result, content: [...result.content, { type: 'text', text: said }] } : result };
       } catch (failed) {
         return { failed };
       }
@@ -237,7 +246,9 @@ export class ClaudeOwnTools implements OwnTools {
       key,
       () => {
         const session = this.open(this.opts.cwd, Object.fromEntries(entries.map((e) => [e.name, e.config])), env, chrome);
-        return { session, setups: new Map(entries.map((e) => [e.name, hash(e.config)])), close: () => session.close() };
+        let picked: string | undefined;
+        const here = chromeHere(session.channel, { get: () => picked, set: (id) => void (picked = id) });
+        return { session, chrome: here, setups: new Map(entries.map((e) => [e.name, hash(e.config)])), close: () => session.close() };
       },
       work,
     );

@@ -17,6 +17,7 @@ import { REQUEST_MAX_AGE_MS, type TaskBook } from './book.js';
 import { type SystemPort, captureScreen, describeDevice, deviceInfo, realSystem } from './device.js';
 import { type TaskOutcome, type TaskView, approvalTitle, isFinal, requestGist, secretLabel, secretNoun } from './model.js';
 import { type FileGet, MAX_FILES, MAX_QUESTIONS, MAX_RESULT_PROBLEMS, type Need, type ResultStatus, type TaskAnswer, type TaskCancel, type TaskRequest } from './protocol.js';
+import { type Asking, notShown } from './own-approvals.js';
 import { filesOutside, oneLine, parseAnswer, readResultFiles, taskPrompt } from './result.js';
 import { FileOffers } from './transfer.js';
 import type { Courier } from './transport.js';
@@ -43,10 +44,14 @@ export interface ApproveOpts {
   readonly once?: boolean;
   /** The chat the request is in (its card is there, BLG-207): the approval and its notification point at it. */
   readonly conversation?: string;
+  /** Another computer of yours asks (own-approvals.ts): its card's id there. */
+  readonly mirror?: string;
 }
 
 /** A question for you (an approval card) that can be withdrawn. */
 export interface Pending {
+  /** Its card's id; there but undefined: no card could be shown (too many wait). */
+  readonly id?: string | undefined;
   readonly answer: Promise<Answer>;
   readonly withdraw: () => void;
   /** Whether its no came from nobody answering in time (BLG-1227). */
@@ -98,6 +103,10 @@ export interface ServeContext {
   readonly agent: () => AgentBackend | undefined;
   /** Ask you; `task` links the card to the request it's about (the sheet and notifications find it). `once`: only Allow once / Decline (a secret). */
   readonly approve: (kind: 'request' | 'tool', title: string, detail: string, peer: string, task?: string, opts?: ApproveOpts) => Pending;
+  /** The same question on your other computers (BLG-1786, own-approvals.ts). Unset: only here. */
+  readonly askElsewhere?: (a: Asking) => { readonly answer: Promise<Decision>; readonly done: () => void };
+  /** This computer's name while you have others linked: a request says which one it runs on. */
+  readonly runsOn?: () => string | undefined;
   readonly access: AccessPort;
   readonly serveShell?: ServeShell;
   readonly projectRoot: (name: string) => string | undefined;
@@ -262,8 +271,10 @@ export class TaskServer {
     // Blocked people get their answer, and nothing of theirs is kept here.
     if (level === 'blocked') return this.declineUnkept(from, req.id, `${me} doesn't take requests from you`);
     const chat = ctx.chatOf?.(from, req.chat);
+    const runsOn = ctx.runsOn?.();
     const task = ctx.put({
       ...(chat ? { chat } : {}),
+      ...(runsOn ? { runsOn } : {}),
       id: req.id,
       direction: 'received',
       peerId: from,
@@ -482,14 +493,22 @@ export class TaskServer {
   private async ask(task: TaskView, kind: 'request' | 'tool', title: string, detail: string, opts: ApproveOpts = {}): Promise<RequestNo> {
     this.update(task.id, { state: 'awaiting_approval' }, kind === 'tool' ? title : undefined);
     const chat = this.current(task).chat;
-    const pending = this.ctx.approve(kind, title, detail, task.peerId, kind === 'request' ? task.id : undefined, { ...opts, ...(chat ? { conversation: chat } : {}) });
+    const asked: ApproveOpts = { ...opts, ...(chat ? { conversation: chat } : {}) };
+    const pending = this.ctx.approve(kind, title, detail, task.peerId, kind === 'request' ? task.id : undefined, asked);
     this.approvals.set(task.id, pending.withdraw);
     let fromSheet!: (d: Decision) => void;
     const sheet = new Promise<Decision>((resolve) => (fromSheet = resolve));
     if (kind === 'request') this.deciders.set(task.id, fromSheet);
+    // You may sit at another computer of yours: it shows there too, and the first answer counts.
+    const elsewhere = notShown(pending) ? undefined : this.ctx.askElsewhere?.({ id: pending.id, kind, title, detail, opts: asked, task: this.current(task) });
+    void elsewhere?.answer.then((d) => {
+      fromSheet(d);
+      pending.withdraw();
+    });
     try {
-      return await Promise.race([pending.answer.then((answer) => ({ ...Decision.parse({ answer }), ...(answer === 'no' && pending.expired?.() ? { expired: true } : {}) })), sheet]);
+      return await Promise.race([sheet, pending.answer.then((answer) => ({ ...Decision.parse({ answer }), ...(answer === 'no' && pending.expired?.() ? { expired: true } : {}) }))]);
     } finally {
+      elsewhere?.done();
       this.approvals.delete(task.id);
       this.deciders.delete(task.id);
     }

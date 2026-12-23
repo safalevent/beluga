@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { belugaHomeDir } from '../../../core/shares.js';
@@ -166,6 +166,8 @@ export interface ConfinementPlace {
   readonly yourServers?: readonly string[];
   readonly home?: string;
   readonly belugaHome?: string;
+  /** Your own run: it reads what Beluga keeps for your agents to read (a task's proof, files handed over; attachments.ts isProofFile). */
+  readonly handed?: boolean;
 }
 
 /**
@@ -224,6 +226,12 @@ export function codexConfinement(origin: RunOrigin, scope: 'folder' | 'full', pl
   if (row.home === 'read' && process.platform === 'darwin') for (const rel of HOME_READABLE) filesystem[path.join(home, rel)] = 'read';
   // Beluga's own files (identity, settings, trust choices); the run's folders inside it stay open below.
   filesystem[place.belugaHome ?? belugaHomeDir()] = 'deny';
+  for (const name of place.handed ? ['proof', 'scratch'] : []) {
+    const kept = path.join(place.belugaHome ?? belugaHomeDir(), name);
+    if (!existsSync(kept)) continue;
+    filesystem[kept] = 'read';
+    for (const glob of [...SECRET_GLOBS, '.*_history']) filesystem[`${kept}/**/${glob}`] = 'deny';
+  }
   for (const root of roots) filesystem[root] = writable.has(root) ? 'write' : 'read';
   for (const root of roots) for (const glob of SECRET_GLOBS) filesystem[`${root}/**/${glob}`] = 'deny';
   if (row.origin === 'own') Object.assign(filesystem, gitDirRules(writable));

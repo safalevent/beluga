@@ -587,6 +587,7 @@ export function checkFailedPrompt(title: string, notes: string, autopilot: boole
     '',
     notes.trim(),
     '',
+    'Open the screenshots and logs they name with Read, and put those paths in the fix tasks that need them.',
     `Add the tasks that fix it to this milestone with plan_update (name the criterion each one fixes in its goal)${autopilot ? ': on Autopilot they apply at once and its Claude picks them up' : '; the user approves them'}.`,
     autopilot ? 'Don\'t stop to ask the user: decide the fix tasks yourself.' : '',
   ]
@@ -638,6 +639,7 @@ export function checkerBrief(view: PlanView, m: MilestoneView, along: readonly A
     `This conversation checks milestone “${m.milestone.title}” [id ${m.milestone.id}] of the plan “${view.plan.body?.title ?? 'plan'}” in Beluga's Plans.`,
     'You are not the Claude that wrote its code, nor the one running the plan: check what is there, independently.',
     'plan_get shows the plan; plan_gate records your verdict on this milestone. Change no code and commit nothing.',
+    'Name each screenshot or log your notes rely on by its path: Beluga keeps a copy that the next agent can open.',
     view.plan.branch ? `The plan's work collects on ${view.plan.branch}; diff a task against it (${diffHow(view.plan.branch)}).` : '',
     along.length ? `This milestone also has work in other projects: check each one there too, with that project's own tests and checks (read only):\n${alongLines(along).join('\n')}` : '',
     'Always end a turn with plan_gate, never by asking the user how to go on.',

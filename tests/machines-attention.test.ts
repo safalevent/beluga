@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { OnceEach, machineNotice, noticeKey, untag } from '../src/machines/attention.js';
+import { OnceEach, machineNotice, noticeKey, untag, withoutMirrors } from '../src/machines/attention.js';
 
 /**
  * One bell for every computer (BLG-790): a computer's notice shown once, with its name, what it's
@@ -27,5 +27,13 @@ describe('a computer’s notice through this app', () => {
     // The same words from another computer are another item.
     expect(once.first(noticeKey('0123456789abcdef', raw), 1_000)).toBe(true);
     expect(once.first(noticeKey(AWS, raw), 61_001)).toBe(true);
+  });
+});
+
+describe('a friend’s request shown on several computers', () => {
+  it('counts once: never where it only shows, nor there when this computer shows it', () => {
+    const there = { approvals: [{ id: 'a1', task: 't1' }, { id: 'a2', task: 't2', mirror: 'z9' }], gateway: { tasks: [{ id: 't1' }, { id: 't2', mirrored: true as const }] }, inbox: [{ ref: 'a1' }, { ref: 'a2' }, {}] };
+    expect(withoutMirrors(there)).toEqual({ approvals: [{ id: 'a1', task: 't1' }], gateway: { tasks: [{ id: 't1' }] }, inbox: [{ ref: 'a1' }, {}] });
+    expect(withoutMirrors(there, [{ mirror: 'a1' }])).toEqual({ approvals: [], gateway: { tasks: [] }, inbox: [{}] });
   });
 });

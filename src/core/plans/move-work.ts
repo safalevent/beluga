@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import { carryProofFiles, prepareMoved } from '../board/moved.js';
+import { landHanded, packHanded, planHolder } from '../handed-files.js';
+import { dropProofFolder } from '../board/proof-files.js';
 import { MoveTransfers } from '../move-transfer.js';
 import { type Actor, type Issue, isOwnBoard } from '../board/model.js';
 import type { Board } from '../board/board.js';
@@ -51,6 +53,7 @@ const Package = z
     home: z.object({ name: z.string().max(200), items: z.array(z.object({ id: z.string(), channel: z.string(), type: z.string() }).passthrough()).max(50_000) }),
     issues: z.array(z.object({ id: z.string(), key: z.string(), number: z.number(), status: z.string(), blockedBy: z.array(z.string()), related: z.array(z.string()), proof: z.array(z.unknown()), activity: z.array(z.unknown()) }).passthrough()).max(2000),
     files: z.record(z.string(), z.object({ name: z.string().max(255), data: z.string() })),
+    handed: z.array(z.object({ task: z.string().min(1).max(60).optional(), from: z.string().min(1).max(4096), files: z.array(z.object({ name: z.string().max(255), data: z.string() })).max(1000) })).max(2001).optional(),
     project: PROJECT,
     git: GIT.optional(),
     others: z.array(z.object({ id: z.string().min(1).max(200), project: PROJECT, git: GIT.optional() })).max(100).optional(),
@@ -119,12 +122,15 @@ export class PlanMover {
     const others: Array<{ readonly id: string; readonly project: MoveProject; readonly git?: PlanBranches }> = [];
     for (const id of rest) others.push({ id, project: await this.project(id), ...(await git(id)) });
     const ws = plan.home.startsWith(WS) ? this.deps.controller?.manager.find(plan.home.slice(WS.length)) : undefined;
+    const files = carryProofFiles(issues);
+    const handed = packHanded(this.deps.plans.dir, plan.id, issues.map((i) => i.id), Object.values(files).reduce((n, f) => n + f.data.length * 0.75, 0));
     return {
       version: 1,
       plan,
       home: { name: ws?.name ?? 'Plan', items: this.history(plan.home) },
       issues,
-      files: carryProofFiles(issues),
+      files,
+      ...(handed.length ? { handed } : {}),
       project: c.project,
       ...(first ? await git(first) : {}),
       ...(others.length ? { others } : {}),
@@ -179,10 +185,13 @@ export class PlanMover {
       board = plan.body && boardFor(allTasks(plan.body).flatMap(({ task }) => map.get(task.project ?? '') ?? []), plan.body.title, this.deps.board);
       const on = board ?? projectId;
       const moved = prepareMoved(this.deps.board.state(), pkg.issues, { projectOf: (i) => map.get(i.projectId) ?? projectId, board: on, ...(pkg.issues.length ? this.deps.board.keysFor(on) : { prefix: '', next: 1 }), from: from.name, by, at });
-      this.deps.board.putMoved(moved.issues, pkg.files);
-      tasks = moved.issues;
+      // What its agents handed each other lands first: its tasks and its plan name the copies here.
+      const handed = (pkg.handed ?? []).filter((h) => !h.task || moved.ids.has(h.task));
+      const here = landHanded(handed, this.deps.plans.dir, (task) => (task ? moved.ids.get(task)! : planHolder(plan.id)));
+      tasks = here(moved.issues);
+      this.deps.board.putMoved(tasks, pkg.files);
       const branches = new Map(work.map((w) => [w.project, w.git.branches] as const));
-      const landed = this.deps.plans.adopt(landPlan(plan, { ...(home ? { projectId: home } : {}), projects: map, ...(board ? { board } : {}), home: `${WS}${ws.id}`, ids: moved.ids, branches, from, by }));
+      const landed = this.deps.plans.adopt(landPlan(here(plan), { ...(home ? { projectId: home } : {}), projects: map, ...(board ? { board } : {}), home: `${WS}${ws.id}`, ids: moved.ids, branches, from, by }));
       // Kept for each milestone's next agent, in the project it lands in here.
       this.deps.carry.put(landed.id, (pkg.carry ?? []).flatMap((c) => (map.has(c.project) ? [{ ...c, project: map.get(c.project)! }] : [])));
       this.deps.settle(landed.id);
@@ -191,7 +200,7 @@ export class PlanMover {
       if (this.deps.plans.get(pkg.plan.id)?.movedFrom) {
         this.deps.plans.remove(pkg.plan.id);
         this.deps.carry.drop(pkg.plan.id);
-      }
+      } else if (this.deps.plans.dir && !there) dropProofFolder(this.deps.plans.dir, planHolder(plan.id));
       this.deps.board.dropMoved(tasks.map((t) => t.id));
       if (chat) await ctl.archive(chat, false, { quiet: true }).catch(() => undefined);
       if (board && isOwnBoard(board) && !boards.has(board)) this.deps.board.removeBoard(board, by);

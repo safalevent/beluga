@@ -131,6 +131,10 @@ export interface TaskView {
   readonly folder?: string;
   /** Received: how it was let in ("you trust them", "your rule", "you approved it"). */
   readonly allowedBy?: string;
+  /** Received, while you have other computers: the one it runs on, by name (BLG-1786). */
+  readonly runsOn?: string;
+  /** Another computer of yours has it (`runsOn`): it only shows here, to be answered (own-approvals.ts). */
+  readonly mirrored?: true;
   /** A file request for a secret: you're asked each time (Allow once / Decline; trust, rules and Always never cover it). */
   readonly secret?: { readonly kind: SecretKind; readonly label: string };
   /** Sent: you saw it before it left (you asked yourself, or said Ask on "Ask Alice's Claude?"). */
@@ -233,12 +237,14 @@ export const oneLine = (text: string, max = 120): string => {
 };
 
 /** The approval card's title for a request that reached you (screens find the card by it). */
-export const approvalTitle = (t: Pick<TaskView, 'peerName' | 'by' | 'ask'> & Partial<Pick<TaskView, 'kind' | 'command' | 'path' | 'summary' | 'secret' | 'via'>>): string => {
+export const approvalTitle = (t: Pick<TaskView, 'peerName' | 'by' | 'ask'> & Partial<Pick<TaskView, 'kind' | 'command' | 'path' | 'summary' | 'secret' | 'via' | 'runsOn'>>): string => {
+  const where = t.runsOn ? oneLine(t.runsOn, 60) : YOUR_COMPUTER;
+  const on = t.runsOn ? ` (on ${where})` : '';
   const who = `${t.peerName}${t.by === 'agent' ? "'s agent" : ''}${t.via ? ` (via ${oneLine(t.via)})` : ''}`;
-  if (t.kind === 'file' && t.secret) return `${who} wants ${t.secret.label}`;
-  if (t.kind === 'run' && t.command) return `${who} wants to run on ${YOUR_COMPUTER}: ${oneLine(t.command)}`;
-  if (t.kind === 'file' && t.path) return `${who} wants a file from ${YOUR_COMPUTER}: ${oneLine(t.path)}`;
-  return `${who} wants to: ${requestGist(t)}`;
+  if (t.kind === 'file' && t.secret) return `${who} wants ${t.secret.label}${on}`;
+  if (t.kind === 'run' && t.command) return `${who} wants to run on ${where}: ${oneLine(t.command)}`;
+  if (t.kind === 'file' && t.path) return `${who} wants a file from ${where}: ${oneLine(t.path)}`;
+  return `${who} wants to: ${requestGist(t)}${on}`;
 };
 
 /** The few words a request is shown by: the summary its sender chose, else the start of the ask. */

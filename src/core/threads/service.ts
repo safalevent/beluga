@@ -48,6 +48,8 @@ export interface ThreadServiceDeps {
   readonly setEffort: (id: string, effort: Effort) => void;
   /** Send a prompt under `requestId`. The chat shows `shown` as sent by an agent. */
   readonly ask: (prompt: string, channel: string, requestId: string, opts: { readonly urgent: boolean; readonly shown: string }) => void;
+  /** One chat's words as another can use them: the scratch files they name, kept for it (handed-files.ts). `asks`: they say what to do, so they stay as written. */
+  readonly handed?: (text: string, from: string, to: string, asks?: boolean) => string;
   readonly stopRun: (channel: string) => void;
   readonly runsAgent: (agent: AgentRef) => boolean;
   /** Whether a runtime takes a message into a running turn (undefined: your default agent's). */
@@ -290,7 +292,7 @@ export class ThreadService {
     if (input.agent?.effort) this.deps.setEffort(child.id, input.agent.effort);
     const channel = `${WS}${child.id}`;
     if (plan) this.deps.store.dispatch({ type: 'plan_mode', channel, on: true });
-    this.send(threadTaskPrompt(from.title, input.task, where.kind === 'worktree'), channel, requestId, false, input.task);
+    this.send(threadTaskPrompt(from.title, this.handed(input.task, parent, channel, true), where.kind === 'worktree'), channel, requestId, false, input.task);
     const harness = agent?.label ?? 'your default agent';
     return `Started thread "${child.id}" (${harness}, ${where.kind === 'read' ? 'read-only chat' : `worktree ${child.branch ?? child.name}`}${plan ? ', plan mode' : ''}). Its result comes back to this chat when its turn ends${base && !input.base ? `, and its commits are merged into this chat's branch ${base}` : ''}. You can end your turn now.`;
   }
@@ -468,8 +470,12 @@ export class ThreadService {
     const requestId = randomUUID();
     const { stopped: _stopped, ...thread } = n.thread;
     this.deps.setThread(n.id, { ...thread, owed: [...n.thread.owed, requestId] });
-    this.send(threadMessagePrompt(n.thread.parentTitle, input.text, steer), n.channel, requestId, steer, input.text);
+    this.send(threadMessagePrompt(n.thread.parentTitle, this.handed(input.text, caller, n.channel, true), steer), n.channel, requestId, steer, input.text);
     return steer ? `Steered into thread "${n.id}": its agent gets the message now.` : `Queued for thread "${n.id}": its agent reads the message when its current turn ends. The result comes back to this chat.`;
+  }
+
+  private handed(text: string, from: string, to: string, asks = false): string {
+    return this.deps.handed?.(text, from, to, asks) ?? text;
   }
 
   private async restoreThen(id: string, then: () => string | Promise<string>): Promise<string> {
@@ -646,7 +652,7 @@ export class ThreadService {
     const { limit: _limit, ...open } = thread;
     const resumeAt = owedTurn && !by ? this.limitResume(action.channel, action.text, action.ts) : undefined;
     if (resumeAt !== undefined) {
-      this.deps.setThread(id, { ...open, owed: thread.owed.filter((r) => !ending.has(r)), limit: { at: resumeAt, summary: end.summary } });
+      this.deps.setThread(id, { ...open, owed: thread.owed.filter((r) => !ending.has(r)), limit: { at: resumeAt, summary: this.handed(end.summary, action.channel, thread.parent) } });
       return;
     }
     // Owed: the parent gets it, unless its side stopped it, or a person's Stop on the tree did (written before the final event, also when the turn just ended by itself). A person's turn: nothing new is owed, and a result on its way stays on its way.
@@ -656,7 +662,7 @@ export class ThreadService {
     const next: ThreadRecord = {
       ...(end.state === 'stopped' ? open : rest),
       owed: thread.owed.filter((r) => !ending.has(r)),
-      outcome: { state: end.state, summary: end.summary, at: action.ts, delivered },
+      outcome: { state: end.state, summary: this.handed(end.summary, action.channel, thread.parent), at: action.ts, delivered },
       ...(end.state === 'stopped' && !by ? { stopped: { by: 'person' as const, at: action.ts } } : {}),
     };
     this.deps.setThread(id, next);

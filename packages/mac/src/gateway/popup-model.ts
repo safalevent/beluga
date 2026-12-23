@@ -43,7 +43,9 @@ export interface PopupRequest {
 export const POPUP_MAX = 3;
 
 /** Where a request would run or read, in words (the request sheet says the same). */
-export const whereLine = (t: TaskView): string =>
+export const whereLine = (t: TaskView): string => (t.runsOn ? `${placeLine(t)} · on ${t.runsOn}` : placeLine(t));
+
+const placeLine = (t: TaskView): string =>
   t.kind === 'file' ? (t.path ?? 'a file') : t.project ? `In your project ${t.project}` : t.kind === 'run' ? (t.folder ?? t.cwd ?? 'Your shared folder (or home, with full trust)') : 'A new scratch folder, just for this request';
 
 /** What goes back to them, in words. */
