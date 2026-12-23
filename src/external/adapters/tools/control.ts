@@ -96,7 +96,8 @@ export function controlTools(reads: ChatRead, control: ChatControl, opts: { read
             ...at,
             ...(grant.route === 'local' ? { askProject: true, alwaysAs: `writes ${JSON.stringify(writes)}` } : { mustAsk: true }),
             project: { id: project.id, name },
-            wants: `start a chat that changes files in ${name}’s main folder, with no worktree`,
+            // Said here too: the app's card folds its detail after the first line.
+            wants: `start a chat that changes files${says.commands.length ? ` and runs ${says.commands.length === 1 ? 'a command' : `${says.commands.length} commands`}` : ''} in ${name}’s main folder, with no worktree`,
             detail: [`It may change: ${says.paths.map((p) => untrusted(p, 500).text).join(', ')}`, ...(says.commands.length ? ['It may run, with any arguments:', ...says.commands.map((c) => untrusted(c, 500).text), 'A command can change other files too: Beluga says so in the chat when its turn ends.'] : []), 'The chat keeps this until you archive it.'].join('\n'),
           };
         }
