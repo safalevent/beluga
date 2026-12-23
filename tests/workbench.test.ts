@@ -211,19 +211,43 @@ describe('setup and run scripts', () => {
     answer();
     await waitFor(() => projectOf(kay.workspaces).scripts?.run?.source === 'claude', 4000);
     expect(projectOf(kay.workspaces).scripts).toMatchObject({ setup: { command: 'touch .ready', source: 'claude' }, run: { command: 'echo serving; sleep 30', source: 'claude' } });
-    // It came from reading the repository, so it asks before running by itself.
-    await waitFor(() => kay.state().approvals.length >= 1, 4000);
-    expect(kay.state().approvals[0]?.title).toBe("Claude worked out app's setup for new worktrees");
-    expect([`ws:${one!.id}`, `ws:${two!.id}`]).toContain(kay.state().approvals[0]?.channel);
-    kay.session.answerApproval('always');
+    // Your agent asks you nothing before commands (the default), so its setup starts by itself.
     // Flaky on CI's runners only (BLG-268 PR): if it hangs again, say how far each worktree got.
     await waitFor(() => kay.state().setup[one!.id]?.status === 'done' && kay.state().setup[two!.id]?.status === 'done', 20_000).catch((err: unknown) => {
       const at = (id: string) => ({ setup: kay.state().setup[id], listed: Boolean(kay.workspaces.find(id)), exited: terminals.get(setupId(id))?.exited, terminal: terminals.get(setupId(id))?.backlog().slice(-300) });
       throw new Error(`${String(err)}: ${JSON.stringify({ one: at(one!.id), two: at(two!.id), approvals: kay.state().approvals.map((a) => a.title) })}`);
     });
-    // Remembered: the next worktree just sets up, without asking Claude again.
+    expect(kay.state().approvals).toEqual([]);
+    expect(kay.state().setup[one!.id]?.command).toBe('touch .ready');
+    // Told to ask from now on: the same command asks, as its start without a card was no yes to remember.
+    kay.session.setPrefs({ selfApproval: 'ask' });
     const three = await kay.session.workspaces!.newWorktree(id, 'three');
+    await waitFor(() => kay.state().approvals.length === 1, 4000);
+    expect(kay.state().approvals[0]).toMatchObject({ title: "Claude worked out app's setup for new worktrees", channel: `ws:${three!.id}` });
+    expect(await kay.bench.setupForRun(three!.id)!.status!(true)).toContain('waits for the owner');
+    expect(kay.state().setup[three!.id]).toBeUndefined();
+    kay.session.answerApproval('always');
     await waitFor(() => kay.state().setup[three!.id]?.status === 'done', 20_000);
+    // Remembered: the next worktree just sets up, without asking you or Claude again.
+    const four = await kay.session.workspaces!.newWorktree(id, 'four');
+    await waitFor(() => kay.state().setup[four!.id]?.status === 'done', 20_000);
+    expect(kay.state().approvals).toEqual([]);
+    // Set by your agent among files of someone below Full trust (a fork of theirs too): it asks, though you're asked nothing else.
+    kay.session.setPrefs({ selfApproval: 'never' });
+    const theirs = await kay.workspaces.createWorktree(id, 'theirs');
+    kay.workspaces.setOthersFiles(theirs.id);
+    const forked = await kay.workspaces.fork(theirs.id, 'forked');
+    kay.bench.setupForRun(forked.id)!.set('touch .theirs', 'more');
+    const five = await kay.session.workspaces!.newWorktree(id, 'five');
+    await waitFor(() => kay.state().approvals.length === 1, 4000);
+    expect(kay.state().approvals[0]?.detail).toContain('touch .theirs');
+    expect(kay.state().setup[five!.id]).toBeUndefined();
+    kay.session.answerApproval('no');
+    // Set in a worktree of yours, it starts.
+    kay.bench.setupForRun(five!.id)!.set('touch .mine', 'more');
+    const six = await kay.session.workspaces!.newWorktree(id, 'six');
+    await waitFor(() => kay.state().setup[six!.id]?.command === 'touch .mine', 20_000);
+    expect(kay.state().approvals).toEqual([]);
     expect(looked).toHaveLength(1);
     // Setting one yourself makes it yours.
     kay.bench.setScript(id, 'run', 'echo mine');

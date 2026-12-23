@@ -716,8 +716,8 @@ export class RemoteWork {
       // Changesets by GUID first: a replicated server numbers them its own way.
       const here = (cs: number, guid?: string): Promise<number> => changesetHere(ctl.manager.cm, project.root, { cs, guid });
       const ws = pending
-        ? await ctl.manager.takePendingTask(project.id, body.ws.name, { base: pending.on, cs: await here(pending.cs, pending.guid), files: pending.files, ...(pending.shelve !== undefined ? { shelve: pending.shelve } : {}), ...(pending.straight ? { straight: true } : {}) }, { handedFrom: who }, full)
-        : await ctl.manager.createWorktreeOn(project.id, body.ws.name, branch, { handedFrom: who }, { copyEnv: full, ...(body.ws.baseCs !== undefined ? { baseCs: await here(body.ws.baseCs, body.ws.baseGuid) } : {}) });
+        ? await ctl.manager.takePendingTask(project.id, body.ws.name, { base: pending.on, cs: await here(pending.cs, pending.guid), files: pending.files, ...(pending.shelve !== undefined ? { shelve: pending.shelve } : {}), ...(pending.straight ? { straight: true } : {}) }, { handedFrom: who, ...(full ? {} : { othersFiles: true as const }) }, full)
+        : await ctl.manager.createWorktreeOn(project.id, body.ws.name, branch, { handedFrom: who, ...(full ? {} : { othersFiles: true as const }) }, { copyEnv: full, ...(body.ws.baseCs !== undefined ? { baseCs: await here(body.ws.baseCs, body.ws.baseGuid) } : {}) });
       const channel = `ws:${ws.id}`;
       const now = Date.now();
       const left = pending?.left.map(clean).filter(Boolean) ?? [];

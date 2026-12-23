@@ -40,7 +40,7 @@ const ALWAYS_OK = new Set([
   'Skill',
   // work_in_project is only offered in chats, and decides who must confirm itself.
   ...['send_chat', 'list_peers', 'list_peer_files', 'read_peer_file', 'write_report', 'work_in_project'].map((n) => `mcp__beluga__${n}`),
-  // set_project_setup: only your own worktree runs have it, and what it sets asks you before it first runs by itself.
+  // set_project_setup: only your own worktree runs have it. An external agent's below Full trust asks you each time (agent-host's authorizeTool).
   'mcp__beluga__set_project_setup',
   // user_computer: only a member's own run on a factory has it, and that member's computer decides each request (machines/factory-asks.ts).
   'mcp__beluga__user_computer',

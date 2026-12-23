@@ -39,7 +39,8 @@ afterEach(async () => {
 
 const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=T', ...args], { cwd, stdio: 'pipe' }).toString();
 
-async function started(level: TrustLevel = 'trusted') {
+/** `byAgent`: the project's first worktree is one the agent has made. */
+async function started(level: TrustLevel = 'trusted', byAgent = false) {
   const dir = path.join(base, 'code', 'app');
   mkdirSync(dir, { recursive: true });
   git(dir, 'init', '-b', 'main');
@@ -68,6 +69,7 @@ async function started(level: TrustLevel = 'trusted') {
         runs.push(input);
         return 'ok';
       },
+      workOutScripts: async () => ({ setup: { command: 'make deps' } }),
     }),
   });
   const levels = { current: level as TrustLevel };
@@ -76,7 +78,8 @@ async function started(level: TrustLevel = 'trusted') {
   sessions.push(session);
   await waitFor(() => store.getState().self, 4000);
   const project = workspaces.list.find((p) => p.root)!;
-  const ws = (await session.workspaces!.newWorktree(project.id, 'work', { quiet: true }))!;
+  const make = () => session.workspaces!.newWorktree(project.id, 'work', { quiet: true });
+  const ws = (await (byAgent ? asActingAgent(AGENT, make) : make()))!;
   return { session, store, workspaces, runs, levels, ws, channel: `ws:${ws.id}` };
 }
 
@@ -136,6 +139,25 @@ describe('your agent, started by a tool call', () => {
     });
     await waitFor(() => runs.length === 1, 4000);
     expect(runs[0]!.canUseSecret).toBeUndefined();
+  });
+
+  it('below full, its run asks each time it sets the setup command: an Always covers no other command', async () => {
+    const { session, store, runs, channel } = await started('trusted');
+    asActingAgent(AGENT, () => session.askOwnClaude('do this', channel));
+    await waitFor(() => runs.length === 1, 4000);
+    for (const command of ['npm ci', 'npm ci && ./other.sh']) {
+      const asked = runs[0]!.canUseTool('mcp__beluga__set_project_setup', { command, why: 'it was missing' });
+      await waitFor(() => store.getState().approvals.length === 1, 4000);
+      expect(store.getState().approvals[0]).toMatchObject({ detail: command, once: true });
+      session.answerApproval('always');
+      expect(await asked).toBe(true);
+    }
+  });
+
+  it.each([['trusted', true, true], ['full', true, undefined], ['trusted', false, undefined]] as const)('a setup read in a worktree made at %s (by the agent: %s) asks the owner first: %s', async (level, byAgent, asks) => {
+    const { workspaces, ws } = await started(level, byAgent);
+    await waitFor(() => workspaces.yourScripts(ws.projectId).setup === 'make deps', 4000);
+    expect(workspaces.yourScripts(ws.projectId).setupAsks).toBe(asks);
   });
 
   it('a revoked agent starts nothing', async () => {

@@ -39,9 +39,9 @@ export function myAgents(own: AgentRef): AgentRef[] {
  */
 function turnPlace(place: AgentPlace | undefined, agent: AgentRef, talk: boolean): AgentPlace | undefined {
   if (!place) return undefined;
-  const { resume: _r, forkSession: _f, agent: worktreeAgent, model, ...rest } = place;
+  const { resume: _r, forkSession: _f, agent: worktreeAgent, model, ownFolder, ...rest } = place;
   const sameRuntime = (worktreeAgent?.runtime ?? agent.runtime) === agent.runtime;
-  return { ...rest, agent, ...(sameRuntime && model ? { model } : {}), ...(talk ? { autoEdit: false } : {}), onSession: () => undefined };
+  return { ...rest, agent, ...(sameRuntime && model ? { model } : {}), ...(talk ? { autoEdit: false } : ownFolder ? { ownFolder } : {}), onSession: () => undefined };
 }
 
 /**

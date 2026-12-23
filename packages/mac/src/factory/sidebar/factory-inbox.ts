@@ -2,6 +2,8 @@
 import type { ChatCategory } from '../../../../../src/core/triage/model.js';
 import type { CategoryPlace, Signal } from '../../layout/attention-model.js';
 import { type RemoteNode, rowKey, signalWith } from '../../machines/remote-nesting.js';
+import { whereLine } from '../../machines/remote-work.js';
+import { t } from '../../i18n/index.js';
 import type { FactoryGroup } from './factory-groups.js';
 
 /**
@@ -34,6 +36,16 @@ export function factoryInboxRows(groups: readonly FactoryGroup[], signalOf: (row
       return { key: rowKey(node.row), node, signal, category: factoryCategory(place, signal), handRaised: place?.handRaised ?? signal.level === 'needs', sortAt: place?.sortAt ?? 0 };
     }),
   );
+}
+
+/**
+ * The row's second line, as your own chats' have: where it lives, and what happened last there.
+ * Offline, when the factory was last seen instead: what it was doing then may be over. No words yet (its
+ * screen isn't open): what the row waits on, else only where it lives.
+ */
+export function factorySecondLine({ node, signal }: Pick<FactoryInboxRow, 'node' | 'signal'>, now = Date.now()): { readonly where: string; readonly line: string } {
+  const { item, offline } = node.row;
+  return { where: item.projectId === 'chats' ? 'Chats' : item.project, line: offline ? t(whereLine(node.row, now)) : (item.line ?? t(signal.tip)) };
 }
 
 /** `rows` with `more` put among them by `order`. `rows` keep the order they came in: one held in place while you're in it doesn't move. */

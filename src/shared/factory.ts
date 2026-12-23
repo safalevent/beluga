@@ -548,6 +548,8 @@ export const FactoryView = z
     pickUp: z.array(PickUp).max(50).optional(),
     /** The sentinels your app keeps a copy of there: `rev` changes when any of them did, so it takes what's new. An older factory leaves it out. */
     sentinels: z.object({ rev: z.string().max(80) }).strict().optional(),
+    /** It answers `factory.chats.*`: your own agent's chat tools reach the chats you may see there. An older factory leaves it out. */
+    chats: z.literal(true).optional(),
     /** Results of the factory's sentinels you hear of (BLG-1539), newest first. */
     news: z.array(FactoryNews).max(50).optional(),
     runners: z.array(Runner),

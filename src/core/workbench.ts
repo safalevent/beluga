@@ -56,6 +56,8 @@ import { type Excerpt, readExcerpt } from '../workspaces/excerpt.js';
 import { openCode } from '../workspaces/open-code.js';
 import type { WorkspaceController } from './workspace-controller.js';
 import type { Intent } from './intents.js';
+import { actingVia } from './acting-agent.js';
+import { type TrustLevel, externalRequester, trustOf } from './trust.js';
 import { agentName } from '../shared/agent-label.js';
 import { sentinelChatOf } from './sentinel/model.js';
 import { ASSISTANT_TITLE, assistantChatOf, assistantChatTitle, isAssistant, THE_COMPUTER, THIS_COMPUTER } from '../shared/assistant.js';
@@ -164,6 +166,8 @@ export interface WorkbenchDeps {
   readonly workOutScripts?: (dir: string, want: { setup: boolean; run: boolean; system?: string }) => Promise<WorkedOutScripts | undefined> | undefined;
   /** Whether your Claude is on (it can be asked to fix a setup or run that failed). */
   readonly hasClaude?: () => boolean;
+  /** An external agent's trust level now (its `ext:` requester). */
+  readonly externalLevel?: (requester: string) => TrustLevel;
 }
 
 /**
@@ -425,6 +429,8 @@ export class Workbench {
   private readonly workingOut = new Map<string, Promise<void>>();
   /** "Run this setup by itself?" questions waiting, by project and command. */
   private readonly askingSetup = new Map<string, Promise<'yes' | 'no' | 'always'>>();
+  /** Worktrees whose setup waits for that answer: the command (setup_status says so). */
+  private readonly waitingForYes = new Map<string, string>();
   /** Runs you stopped (so their ending isn't a failure). */
   private readonly stopping = new Set<string>();
   /** Worktrees asked "do you want me to fix it?" right now, by `<ws>:<setup|run>` (one question at a time). */
@@ -1860,8 +1866,10 @@ export class Workbench {
   /**
    * Run the project's setup in a new worktree (visible in its Terminal tab). A command that comes
    * from the repository itself (beluga.json / conductor.json) asks you the first time it would
-   * run by itself, and again whenever it changes. A command that doesn't fit the project (an
-   * install with no package.json, the wrong package manager) is skipped or corrected, and remembered.
+   * run by itself, and again whenever it changes. One your agent worked out asks the same way only
+   * with "My agent asks before commands" on, or when someone below Full trust could have shaped it.
+   * A command that doesn't fit the project (an install with no package.json, the wrong package
+   * manager) is skipped or corrected, and remembered.
    */
   runSetup(wsId: string, auto = false, known?: Workspace): void {
     // `known`: the worktree just made, in case the list is between refreshes and doesn't show it yet.
@@ -1885,9 +1893,10 @@ export class Workbench {
       return this.startSetup(ws, fit.command);
     }
     const fromRepo = setup.source === 'beluga.json' || setup.source === 'klaud.json' || setup.source === 'conductor.json';
-    // Claude worked it out from what's in the repository, so it asks the same way.
+    // Your agent worked it out: your setting decides, read now. No yes is remembered, so turning it on asks.
     const byClaude = setup.source === 'claude';
-    if (auto && (fromRepo || byClaude) && !this.manager.isScriptApproved(project.id, command)) {
+    const claudeAsks = byClaude && (this.deps.store.getState().prefs.selfApproval === 'ask' || Boolean(this.manager.yourScripts(project.id).setupAsks));
+    if (auto && (fromRepo || claudeAsks) && !this.manager.isScriptApproved(project.id, command)) {
       if (!this.deps.confirm) return;
       const [title, from] = byClaude ? [`${this.agent()} worked out ${project.name}'s setup for new worktrees`, `${this.agent()} read it from the repository`] : [`${project.name}'s ${setup.source} wants to run its setup in new worktrees`, 'This comes from the repository'];
       // Worktrees made together share one question.
@@ -1897,7 +1906,9 @@ export class Workbench {
         asking = this.deps.confirm(title, `${command}\n\n${from}. Allow it if you trust what's in it. "Always" remembers this exact command.`, `ws:${ws.id}`).finally(() => this.askingSetup.delete(key));
         this.askingSetup.set(key, asking);
       }
+      this.waitingForYes.set(ws.id, command);
       void asking.then((answer) => {
+        this.waitingForYes.delete(ws.id);
         if (answer === 'no') return void this.deps.toast('Setup skipped. Run it any time from the Terminal tab');
         if (answer === 'always') this.manager.approveScript(project.id, command);
         this.startSetup(ws, command);
@@ -1908,9 +1919,9 @@ export class Workbench {
   }
 
   /** Remember a project's setup for you (a command, or none), so the next worktree gets it right. */
-  private learnSetup(projectId: string, fix: SetupFix, note: string): void {
+  private learnSetup(projectId: string, fix: SetupFix, note: string, asks: Pick<ProjectScripts, 'setupAsks' | 'byClaude'> = {}): void {
     try {
-      this.manager.setScripts(projectId, 'none' in fix ? { setup: undefined, skipSetup: true } : { setup: fix.command, skipSetup: undefined });
+      this.manager.setScripts(projectId, 'none' in fix ? { setup: undefined, skipSetup: true } : { setup: fix.command, skipSetup: undefined, ...asks });
       void this.deps.controller.refresh();
       this.deps.toast(note, 'success');
     } catch (err) {
@@ -1939,6 +1950,7 @@ export class Workbench {
    */
   private startSetup(ws: Workspace, command: string, learn = true, fresh = false): void {
     const wsId = ws.id;
+    this.waitingForYes.delete(wsId);
     this.closeTerminal(setupId(wsId));
     const project = this.manager.list.find((p) => p.id === ws.projectId);
     // Quiet while it runs (its progress is on the worktree's Setup row): one short toast when it's done.
@@ -2069,6 +2081,24 @@ export class Workbench {
     this.deps.askClaude(fixFailedPrompt(kind, command, code, output), `ws:${ws.id}`);
   }
 
+  /**
+   * Whether what an agent reads in this worktree can be someone else's words: it (or what it was
+   * forked from) holds the files of someone below Full trust, or a friend or an external agent
+   * below Full works there. `acting`: the external agent it's being made for.
+   */
+  othersWrite(ws: Workspace, acting?: string): boolean {
+    const now = this.manager.find(ws.id) ?? ws;
+    if (now.othersFiles) return true;
+    const state = this.deps.store.getState();
+    const channel = `ws:${ws.id}`;
+    const said = state.log.flatMap((l) => (l.type === 'chat' && l.channel === channel && l.via ? [externalRequester(l.via.id)] : []));
+    const agents = [...(acting ? [acting] : []), ...(now.startedByAgent ? [externalRequester(now.startedByAgent.id)] : []), ...said];
+    if (agents.some((a) => this.deps.externalLevel?.(a) !== 'full')) return true;
+    if (Object.entries(state.members[ws.id] ?? {}).some(([peer, role]) => role === 'contribute' && trustOf(state, peer) !== 'full')) return true;
+    const parent = now.forkedFrom ? this.manager.find(now.forkedFrom) : undefined;
+    return parent !== undefined && this.othersWrite(parent);
+  }
+
   /** Keep commands for you, marked as Claude's (`byClaude`), and show them. */
   private remember(projectId: string, scripts: ProjectScripts, byClaude: ReadonlyArray<'setup' | 'run'>): void {
     const had = this.manager.yourScripts(projectId).byClaude ?? [];
@@ -2087,7 +2117,9 @@ export class Workbench {
       this.setSetup(ws.id);
       return this.learnSetup(project.id, fix, `${project.name} needs no setup. New worktrees skip it from now on`);
     }
-    this.learnSetup(project.id, fix, `Setup for ${project.name} is now \`${fix.command}\` (\`${command}\` failed)`);
+    // Read among someone else's files: it asks before the next worktree, also when the command it replaces was yours or a guess.
+    const asks = this.othersWrite(ws) ? { setupAsks: true as const, byClaude: [...new Set([...(this.manager.yourScripts(project.id).byClaude ?? []), 'setup' as const])] } : { setupAsks: undefined };
+    this.learnSetup(project.id, fix, `Setup for ${project.name} is now \`${fix.command}\` (\`${command}\` failed)`, asks);
     this.startSetup(ws, fix.command, false);
   }
 
@@ -2097,6 +2129,8 @@ export class Workbench {
    * that out first (once: it's remembered for the next ones).
    */
   onWorktreeCreated(ws: Workspace): void {
+    // Kept on the fork itself: what it was forked from can be deleted.
+    if (ws.forkedFrom && this.othersWrite(ws)) this.manager.setOthersFiles(ws.id);
     // Still there (not deleted while Claude looked): the list, or its folder if the list is mid-refresh.
     const setup = (): void => {
       if (!this.deps.store.getState().prefs.autoSetup || !(this.manager.find(ws.id) || existsSync(ws.path))) return;
@@ -2138,7 +2172,9 @@ export class Workbench {
    * What it says is kept as yours, marked as Claude's. Undefined when there's nothing to look at.
    */
   private workOut(ws: Workspace): Promise<void> | undefined {
-    return this.workOutIn(ws.projectId, ws.path);
+    // Who has it made, read now; who else came to work in it, when the answer is in.
+    const acting = actingVia();
+    return this.workOutIn(ws.projectId, ws.path, undefined, () => this.othersWrite(ws, acting && externalRequester(acting.id)));
   }
 
   /**
@@ -2163,7 +2199,7 @@ export class Workbench {
     const fix = await this.deps.fixSetup(project.root, failed, output, system).catch(() => undefined);
     if (!fix || ('command' in fix && fix.command === failed)) return undefined;
     if ('none' in fix) this.remember(project.id, { setup: undefined, skipSetup: true, setupTrouble: undefined }, []);
-    else this.remember(project.id, { setup: fix.command, skipSetup: undefined, setupTrouble: undefined }, ['setup']);
+    else this.remember(project.id, { setup: fix.command, skipSetup: undefined, setupTrouble: undefined, setupAsks: undefined }, ['setup']);
     return fix;
   }
 
@@ -2178,7 +2214,7 @@ export class Workbench {
     void this.deps.controller.refresh();
   }
 
-  private workOutIn(projectId: string, dir: string, system?: string): Promise<void> | undefined {
+  private workOutIn(projectId: string, dir: string, system?: string, othersWrite?: () => boolean): Promise<void> | undefined {
     const project = this.manager.list.find((p) => p.id === projectId);
     if (!project?.root || !this.deps.workOutScripts) return undefined;
     const pending = this.workingOut.get(project.id);
@@ -2210,6 +2246,7 @@ export class Workbench {
           said.push('no setup needed');
         } else if (setup) {
           learned.setup = setup.command;
+          learned.setupAsks = othersWrite?.() || undefined;
           mine.push('setup');
           said.push(`setup \`${setup.command}\``);
         }
@@ -2292,7 +2329,7 @@ export class Workbench {
       const value = command.trim() || undefined;
       // Choosing a setup yourself overrides one learned as unneeded; either one is no longer Claude's.
       const claudes = (this.manager.yourScripts(projectId).byClaude ?? []).filter((k) => k !== kind);
-      const learned = { ...(kind === 'setup' ? { skipSetup: undefined, setupTrouble: undefined } : {}), byClaude: claudes.length ? claudes : undefined };
+      const learned = { ...(kind === 'setup' ? { skipSetup: undefined, setupTrouble: undefined, setupAsks: undefined } : {}), byClaude: claudes.length ? claudes : undefined };
       if (team) {
         this.manager.setScripts(projectId, { [kind]: value }, { inRepo: true });
         this.manager.setScripts(projectId, { [kind]: undefined, ...learned });
@@ -2309,9 +2346,10 @@ export class Workbench {
   /**
    * A run of your own Claude in a worktree: what the project's setup is, and a way for Claude to
    * change it when it finds it incomplete (it had to install something the setup didn't). What it
-   * sets is kept as yours, marked as Claude's, so the next worktree asks you once before running it.
+   * sets is kept as yours, marked as Claude's (see runSetup for when that asks you). `askedOf`: the
+   * external agent whose run it is; below Full trust you said yes to this command on a card already.
    */
-  setupForRun(wsId: string): SetupTools | undefined {
+  setupForRun(wsId: string, askedOf?: string): SetupTools | undefined {
     const ws = this.manager.find(wsId);
     const project = ws ? this.manager.list.find((p) => p.id === ws.projectId) : undefined;
     if (!ws || ws.kind === 'main' || !project?.root) return undefined;
@@ -2321,16 +2359,18 @@ export class Workbench {
       brief: buildSetupAppend(project.name, now?.command, now?.source, this.manager.yourScripts(project.id).setupTrouble, running),
       status: async (wait) => {
         const still = wait ? await this.setupRuns.wait(wsId, WAIT_MAX_MS) : false;
-        return setupStatusWords(this.deps.store.getState().setup[wsId], Date.now(), still);
+        return setupStatusWords(this.deps.store.getState().setup[wsId], Date.now(), still, this.waitingForYes.get(wsId));
       },
       set: (command, why) => {
         const value = command.trim();
         if (!value) return 'Give the whole setup command.';
         if (!this.manager.list.some((p) => p.id === project.id)) return 'That project is gone.';
         if (value === this.manager.scripts(project.id).setup?.command) return `The setup is already \`${value}\`.`;
-        this.remember(project.id, { setup: value, skipSetup: undefined, setupTrouble: undefined }, ['setup']);
+        const saidYes = askedOf !== undefined && this.deps.externalLevel?.(askedOf) !== 'full';
+        const asks = !saidYes && this.othersWrite(ws);
+        this.remember(project.id, { setup: value, skipSetup: undefined, setupTrouble: undefined, setupAsks: asks || undefined }, ['setup']);
         this.deps.toast(`Setup for ${project.name} is now \`${value}\`: ${why}`, 'success');
-        return `Saved: new worktrees of ${project.name} run \`${value}\` (the owner approves it once the first time it runs by itself).`;
+        return `Saved: new worktrees of ${project.name} run \`${value}\` (${asks ? '' : 'with "My agent asks before commands" on, '}the owner is asked before it first runs by itself).`;
       },
       // B22-111: a task whose work isn't checked in by its agent (pending changes, or Straight to its branch with none of its own).
       ...(ws.plasticTask && (ws.plasticTask.pendingMode || !ws.branch)

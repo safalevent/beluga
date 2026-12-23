@@ -160,8 +160,9 @@ export function setupRunningWords(run: SetupRun | undefined, now: number): strin
   return `${run.waiting ? "Waiting for this computer's main folder to finish its setup first" : `Setup is still running in this worktree (${where})`}${last ? `; its last line: ${last}` : ''}.`;
 }
 
-/** The answer to setup_status: how it is, in words, with its log. */
-export function setupStatusWords(run: SetupRun | undefined, now: number, stillRunning: boolean): string {
+/** The answer to setup_status: how it is, in words, with its log. `asking`: the command that waits for the owner's yes. */
+export function setupStatusWords(run: SetupRun | undefined, now: number, stillRunning: boolean, asking?: string): string {
+  if (asking !== undefined && run?.status !== 'running') return `Setup has not started: \`${asking}\` waits for the owner to allow it. Go on with what does not need the dependencies, and call setup_status again later.`;
   if (!run) return 'No setup is running in this worktree, and none ran here since Beluga started: its dependencies are as they are.';
   const log = run.progress?.log ? ` Its full output: ${run.progress.log}` : '';
   if (run.status === 'running' || stillRunning) return `${setupRunningWords(run, now) ?? 'Setup is still running.'} Call setup_status with wait: true again to keep waiting.${log}`;

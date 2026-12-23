@@ -1,6 +1,7 @@
 import { UpdateStep } from '../shared/factory-update.js';
 import { z } from 'zod';
 import { Access, FactoryAgent, FactoryId, FactoryTool, ItemRef, PeerId, QueueLimits, Role, RunnerAdd, SignInTarget, RunsWith, TaskReport, Upkeep } from '../shared/factory.js';
+import { FactoryChatChannel, FactoryChatRead, FactoryChatSend, FactoryChatsFind, FactoryChatsSearch, MAX_WAIT_THERE_MS } from '../shared/factory-chats.js';
 import { SlackMine } from '../core/slack/protocol.js';
 import { Sorting } from '../shared/sorting.js';
 
@@ -150,6 +151,15 @@ export const FACTORY_API = {
   'factory.unfollow': { args: z.tuple([fid, sentinelId]) },
   // How you sort your chats (Settings › Sidebar categories), for yours there only: your daemon says it by itself.
   'factory.sorting.set': { args: z.tuple([fid, Sorting]) },
+
+  // ---- its chats, for your own agent's chat tools (shared/factory-chats.ts): only those you may see there
+  'factory.chats.list': { args: z.tuple([fid, FactoryChatsFind]) },
+  'factory.chats.read': { args: z.tuple([fid, FactoryChatChannel, FactoryChatRead]) },
+  'factory.chats.search': { args: z.tuple([fid, z.string().min(1).max(200), FactoryChatsSearch]) },
+  // A message from your agent to a chat you may write in: → how it reached the chat, or { refused }.
+  'factory.chats.send': { args: z.tuple([fid, FactoryChatSend]) },
+  // What became of a message your agent sent, by its id: waits up to this many ms for its end.
+  'factory.chats.wait': { args: z.tuple([fid, z.string().uuid(), z.number().int().min(0).max(MAX_WAIT_THERE_MS)]) },
 
   // ---- Slack on the factory
   // The team's Slack app runs on the factory (admins), or stops there.

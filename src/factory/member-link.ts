@@ -75,6 +75,9 @@ export const MAX_CALLS = 100;
 /** The call a frame answers, read from its start alone. */
 const ANSWERS = /^\{"t":"result","id":"([^"\\]{1,200})"/;
 
+/** The factory's own no to a call: it got the call, and says why it did not do it. Any other failure is the link's. */
+export class FactorySaidNo extends Error {}
+
 interface Pending {
   readonly resolve: (v: unknown) => void;
   readonly reject: (e: Error) => void;
@@ -290,7 +293,7 @@ export class FactoryLink {
       this.pending.delete(frame.id);
       clearTimeout(p.timer);
       if (frame.ok) p.resolve(frame.value);
-      else p.reject(new Error(frame.error ?? 'It failed'));
+      else p.reject(new FactorySaidNo(frame.error ?? 'It failed'));
       return;
     }
     if (frame.t === 'member_ask') {

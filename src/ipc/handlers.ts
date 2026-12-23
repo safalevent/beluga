@@ -114,7 +114,7 @@ const keptFirst = (s: Session, runsWith: unknown): Pick<OwnPick, 'made'> => (run
 const moverIn = (s: Session): WorktreeMover => {
   const c = ctl(s);
   if (!c) throw new Error('Worktrees need the Beluga app (its daemon)');
-  return worktreeMover(s.store, c, { steps: s.host, secrets: (channel) => s.host.secretsOf(channel) });
+  return worktreeMover(s.store, c, { steps: s.host, secrets: (channel) => s.host.secretsOf(channel), ...(s.workbench ? { othersWrite: (ws) => s.workbench!.othersWrite(ws) } : {}) });
 };
 const rootOf = (s: Session, projectId: string): string | undefined => s.store.getState().projects.find((p) => p.id === projectId)?.root || undefined;
 const expandHome = (p: string): string => p.replace(/^~(?=$|\/)/, os.homedir());

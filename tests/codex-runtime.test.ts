@@ -3,7 +3,7 @@ import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { CodexEvents, toolCallOf, unwrapShell } from '../src/agent/runtime/codex/events.js';
 import { createCodexBackend, codexEffort, codexModel } from '../src/agent/runtime/codex/runner.js';
-import type { AgentRunInput, FollowUp, Steer } from '../src/agent/types.js';
+import type { AgentPlace, AgentRunInput, FollowUp, Steer } from '../src/agent/types.js';
 import type { StepRecord } from '../src/shared/steps.js';
 import { FakeCodex } from './fake-codex.js';
 import { room } from './runtime-conformance.js';
@@ -119,6 +119,18 @@ describe('a Codex run', () => {
     const profile = (codex.sent('thread/start')[0]!.config as Record<string, { extends: string; filesystem: Record<string, string> }>)['permissions.beluga']!;
     expect(profile.extends).toBe(':read-only');
     expect(profile.filesystem[cwd]).toBe('read');
+  });
+
+  it("writes in a chat's own folder, but not while planning, in a main folder or in a talk", async () => {
+    const extendsOf = async (extra: Partial<AgentRunInput>, place: Partial<AgentPlace> = {}): Promise<string[]> => {
+      const codex = new FakeCodex();
+      await backend(codex).run(input('hello', { place: { cwd, additionalDirectories: [], autoEdit: false, ownFolder: { keep: [] }, onSession: () => undefined, ...place }, ...extra }));
+      return [...codex.sent('thread/start'), ...codex.sent('thread/resume')].map((p) => (p.config as Record<string, { extends: string }>)['permissions.beluga']!.extends);
+    };
+    const askUser = async () => ({ kind: 'plan' as const, approve: true, feedback: '' });
+    expect(await extendsOf({ plan: true, askUser, planTask: { needsDefinition: () => false, approved: () => undefined } })).toEqual([':read-only', ':workspace']);
+    expect(await extendsOf({}, { askOnly: { project: 'app' } })).toEqual([':read-only']);
+    expect(await extendsOf({ dialogue: { readOnly: true } as AgentRunInput['dialogue'] })).toEqual([':read-only']);
   });
 
   it('steers a message into the running turn', async () => {

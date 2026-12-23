@@ -4,7 +4,7 @@ import { isDemoMachine } from '@beluga/machines/demo.js';
 import type { MachineView } from '@beluga/machines/machines.js';
 import { type UiStore, useBeluga } from '../lib/beluga.js';
 import { ensureMachine, machineClientOf, onMachines } from './pane-clients.js';
-import { type RemoteSnapshot, type RemoteSource, onlyItsWork, snapshotOf, sourcesOf } from './remote-work.js';
+import { type RemoteSnapshot, type RemoteSource, onlyItsWork, snapshotOf, sourcesOf, withoutWords } from './remote-work.js';
 import { usePlaceMachines } from './places.js';
 import { onStarted, startedOn } from './started.js';
 
@@ -41,7 +41,7 @@ function save(): void {
   clearTimeout(saving);
   saving = setTimeout(() => {
     try {
-      globalThis.localStorage?.setItem(KEY, JSON.stringify(Object.fromEntries(kept)));
+      globalThis.localStorage?.setItem(KEY, JSON.stringify(Object.fromEntries([...kept].map(([id, k]) => [id, { ...k, snapshot: withoutWords(k.snapshot) }]))));
     } catch {
       // Not kept past this window: the lists still show while it's open.
     }
@@ -62,6 +62,7 @@ const subscribe = (l: () => void): (() => void) => {
 function watch(machine: MachineView, client: SocketClient): () => void {
   let last: unknown[] = [];
   let lastJson = '';
+  let lastSaved = '';
   let force = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const take = (): void => {
@@ -79,7 +80,10 @@ function watch(machine: MachineView, client: SocketClient): () => void {
     if (json === lastJson && kept.has(machine.id)) return;
     lastJson = json;
     kept = new Map(kept).set(machine.id, { snapshot, at: Date.now() });
-    save();
+    // A new step in a chat isn't kept on disk: it must not write it again, nor put off a write that waits.
+    const onDisk = JSON.stringify(withoutWords(snapshot));
+    if (onDisk !== lastSaved) save();
+    lastSaved = onDisk;
     emit();
   };
   take();

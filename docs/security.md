@@ -71,6 +71,7 @@ Claude Code asks Beluga before every step it takes, so the rules above are check
 On Linux, runs that keep your home private (a friend's task below Full trust, an external agent below Full trust, and quick side calls) start with Codex's minimal system-tool reads and explicit grants for the run's folders and your git config. Other user folders stay unreadable. This also keeps read-only shared folders usable: Codex 0.164's Linux sandbox cannot reopen them beneath a denied home directory. Beluga omits redundant nested masks while retaining secret denials inside readable shared folders. Tool-free side calls skip project instruction files, using only the instructions supplied with the call. Your own runs and other platforms keep their existing baseline.
 
 - Writes go only to the run's own folders. A plan while it's being made is read only. A project's main folder is read only: a change request in a main-folder chat moves that chat into a new worktree. Syncing main is the exception (any command, any file).
+- A chat with no project has a folder of its own in `~/.beluga/chats`, with its scratch folder. Your own run writes there without asking. It can't write the other files in `~/.beluga`, other chats' folders included, and of those it reads only what was handed over to your agents (`proof` and `scratch`). Codex keeps that also after you approve a command. On Windows' unelevated sandbox it can read them (see below). A project you add from inside that folder keeps its main folder read-only, and a worktree in there keeps its `.git` file. Anyone else's run only reads the folder, and so does a plan while it's being made and a talk between agents. A `.git` file in that folder opens no git folder elsewhere.
 - `.env` files, keys and credential stores (`.ssh`, `.aws`, the GitHub CLI's token, the keychains, Beluga's own files in `~/.beluga`, Codex's and Claude's logins) can't be read at all, so no command reaches them however it's written. Templates like `.env.example` are hidden too: the sandbox can't tell them apart. On macOS, where your home is readable, two files in those stores that hold no secret read again: `~/.ssh/known_hosts` and the GitHub CLI's `config.yml` (its token, in `hosts.yml`, stays hidden).
 - Your own run in a worktree may write that worktree's git folders in the main repository's `.git` (its own one under `worktrees/`, and the shared objects and refs), so it can commit and add a worktree. Its hooks and config stay read-only there: nothing it writes makes code run later. Anyone else's run can't write them.
 - A friend's task runs with the network off, without your own Codex MCP servers, plugins, hooks and sub-agents (Codex's multi-agent), and without your environment's tokens. It can never ask to go past the sandbox. Beluga's own tools (the room, the board) still check each call against the friend's limits.
@@ -477,6 +478,14 @@ worktree, plan, sentinel or task, the daemon checks if people can see it and edi
 the people the owner lets in, or an admin may act on one that people can't edit. A message runs on its sender's own sign-in, never on the owner's. The access book
 is kept in the factory's folder, readable only by its user. A member's screen never gets another
 member's Private item.
+
+**A member's agent and the factory's chats.** The chat tools of a member's own agent (`list_chats`,
+`read_chat`, `search_chats`, `send_to_chat`) reach the factory's chats over the member's link. They show no
+card, as between chats on one computer. The factory answers each call (`src/factory/chats-here.ts`) from the
+state that this member's app is sent, and lets a send through by the rule of a message from the app. A chat the
+member can't see and one that doesn't exist have the same answer. The message is marked as an agent's: it is
+no message of the member's own hand, so it gives the agent there no way to the member's computer and changes no
+settings, archives nothing and moves no work. The factory takes who sent it from the link, never from the message, and counts the limits itself.
 
 **Sign-in stores.** A member's own Claude, Codex or OpenCode sign-in on the factory is kept in its
 own folder there. Beluga never shows it again, and never puts it in a prompt, a log or the phone.

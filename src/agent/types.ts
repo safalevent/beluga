@@ -638,6 +638,11 @@ export interface AgentPlace {
   readonly cwd: string;
   readonly additionalDirectories: readonly string[];
   readonly autoEdit: boolean;
+  /**
+   * A chat with no project: `cwd` is the folder Beluga made for this chat alone. Codex's sandbox lets your own
+   * run write there (sandbox.ts). It changes no permission mode and no policy, as `autoEdit` would.
+   */
+  readonly ownFolder?: OwnFolder;
   /** The agent that runs here (unset: your default). Each run from this place goes to its runtime. */
   readonly agent?: AgentRef;
   /** The conversation to continue: always one `agent`'s runtime made (see session-carry.ts resumeFor). */
@@ -693,6 +698,11 @@ export interface AgentPlace {
   readonly lean?: LeanPlace;
   /** A task holding its turn in the main folder (BLG-1068): its branch there. */
   readonly turn?: TurnPlace;
+}
+
+/** A chat's own folder (AgentPlace.ownFolder). `keep`: what stays read-only inside it, as Beluga runs git there: your projects' main folders, and the `.git` of worktrees. */
+export interface OwnFolder {
+  readonly keep: readonly string[];
 }
 
 /** What a fork brought from its owner's computer and what it left there (core/friend-share/carry.ts ForkNote). */
@@ -941,11 +951,11 @@ export interface ChatTools {
   /** Settle this run's own chat when the run ends. Its answer says so, or it throws why it can't. */
   settle(): string;
   /** The chats this run may read, newest activity first. */
-  list(opts: { readonly query?: string; readonly state?: 'idle' | 'working' | 'archived'; readonly limit?: number }): string;
+  list(opts: { readonly query?: string; readonly state?: 'idle' | 'working' | 'archived'; readonly limit?: number }): string | Promise<string>;
   /** A page of one chat, oldest first. `after` is the `next` position of the page before. */
-  read(ref: string, opts: { readonly view?: 'messages' | 'activity'; readonly after?: string; readonly limit?: number }): string;
+  read(ref: string, opts: { readonly view?: 'messages' | 'activity'; readonly after?: string; readonly limit?: number }): string | Promise<string>;
   /** The chats this run may read that say what `query` says, best first, with excerpts and positions read can start at. */
-  search(query: string, opts: { readonly state?: 'idle' | 'working' | 'archived'; readonly limit?: number }): string;
+  search(query: string, opts: { readonly state?: 'idle' | 'working' | 'archived'; readonly limit?: number }): string | Promise<string>;
   /** Merge a worktree of yours (a chat ref, a worktree id or name; none: this run's own) into its main folder. Your own runs only (core/chat-links/self-control.ts). */
   merge?(ref: string | undefined, opts: { readonly push?: boolean }): Promise<string>;
   /** Full Autopilot on or off in a chat of yours (none: this run's own). Your own runs only. */

@@ -55,6 +55,8 @@ interface ChainCount {
   /** The hop that the chain's budget counts from (see renewChain). */
   readonly baseHop: number;
   readonly highestHop: number;
+  /** How many times the user said Continue. */
+  readonly renewals?: number;
   readonly at: number;
 }
 
@@ -79,7 +81,7 @@ export function checkSend(before: GuardState, ask: GuardAsk): { readonly state: 
   return {
     state: {
       sent: ask.own ? state.sent : [...state.sent, { at: ask.now, source: ask.source, target: ask.target, chainId: ask.chainId }],
-      chains: { ...state.chains, [ask.chainId]: { messages: (chain?.messages ?? 0) + 1, baseHop: chain?.baseHop ?? 0, highestHop: Math.max(chain?.highestHop ?? 0, hop), at: ask.now } },
+      chains: { ...state.chains, [ask.chainId]: { ...chain, messages: (chain?.messages ?? 0) + 1, baseHop: chain?.baseHop ?? 0, highestHop: Math.max(chain?.highestHop ?? 0, hop), at: ask.now } },
       receipts: { ...state.receipts, [key]: { messageId: ask.messageId, hop, at: ask.now } },
     },
     decision: { allow: true, messageId: ask.messageId, hop, repeat: false },
@@ -98,9 +100,20 @@ export function checkSentOn(before: GuardState, ask: Pick<GuardAsk, 'chainId' | 
   const hop = ask.hop + 1;
   const chain = state.chains[ask.chainId];
   return {
-    state: { ...state, chains: { ...state.chains, [ask.chainId]: { messages: (chain?.messages ?? 0) + 1, baseHop: chain?.baseHop ?? 0, highestHop: Math.max(chain?.highestHop ?? 0, hop), at: ask.now } } },
+    state: { ...state, chains: { ...state.chains, [ask.chainId]: { ...chain, messages: (chain?.messages ?? 0) + 1, baseHop: chain?.baseHop ?? 0, highestHop: Math.max(chain?.highestHop ?? 0, hop), at: ask.now } } },
     decision: { allow: true, hop },
   };
+}
+
+/** The message of a send with this id from `source`, while its receipt is kept. */
+export const receiptOf = (state: GuardState, source: string, requestId: string): string | undefined => state.receipts[`${source}\n${requestId}`]?.messageId;
+
+/** The other computer refused a send that was let through here: it counts nothing, and a retry with the same id is a new send. */
+export function undoSend(state: GuardState, ask: Pick<GuardAsk, 'source' | 'target' | 'requestId' | 'chainId' | 'now'>): GuardState {
+  const { [`${ask.source}\n${ask.requestId}`]: _gone, ...receipts } = state.receipts;
+  const chain = state.chains[ask.chainId];
+  const row = state.sent.findIndex((s) => s.at === ask.now && s.source === ask.source && s.target === ask.target && s.chainId === ask.chainId);
+  return { ...state, sent: state.sent.filter((_, i) => i !== row), receipts, ...(chain ? { chains: { ...state.chains, [ask.chainId]: { ...chain, messages: Math.max(0, chain.messages - 1) } } } : {}) };
 }
 
 /**
@@ -113,8 +126,14 @@ export function renewChain(state: GuardState, chainId: string, hop: number, now:
   return {
     ...state,
     sent: state.sent.filter((s) => s.chainId !== chainId),
-    chains: { ...state.chains, [chainId]: { messages: 0, baseHop, highestHop: baseHop, at: now } },
+    chains: { ...state.chains, [chainId]: { messages: 0, baseHop, highestHop: baseHop, renewals: (chain?.renewals ?? 0) + 1, at: now } },
   };
+}
+
+/** The chain as another computer counts it: one the user renewed goes on there as a new one, or that computer's own count would still stop it. */
+export function chainAbroad(state: GuardState, chainId: string, hop: number): { readonly chainId: string; readonly hop: number } {
+  const chain = state.chains[chainId];
+  return chain?.renewals ? { chainId: `${chainId}:r${chain.renewals}`, hop: Math.max(1, hop - chain.baseHop) } : { chainId, hop };
 }
 
 /** How many messages this send's limit counted: the chain's, or for a target's limit, the target's. */

@@ -6,9 +6,11 @@ import { liveFrom, planView } from '../../../../src/core/plans/progress.js';
 import { planStatus } from '../plans/plans-model.js';
 import type { MachineView } from '../../../../src/machines/machines.js';
 import { sameRepo } from '../../../../src/shared/repo-key.js';
-import { ownerChatOf, stateOf } from '../../../../src/ui/workspace-models.js';
+import { type WorkspaceState, ownerChatOf, stateOf } from '../../../../src/ui/workspace-models.js';
 import type { Workspace } from '../../../../src/workspaces/types.js';
 import { type CategoryPlace, type Signal, categoryPlaceOf, workspaceSignal } from '../layout/attention-model.js';
+import { secondLine } from '../layout/second-line.js';
+import { t } from '../i18n/index.js';
 import { type Nesting, nestingElsewhere } from '../layout/nesting.js';
 import { type PlaceWorktrees, placeWorktrees } from '../views/worktrees/worktree-facts.js';
 import { seenAgo } from './model.js';
@@ -40,6 +42,11 @@ export interface RemoteWorkspace {
   readonly under?: string;
   /** Its category there and its place in it, for the Inbox. None: a main folder, or a snapshot from an older app. */
   readonly place?: CategoryPlace;
+  /**
+   * What was last said or done there, or what it asks, for a row of two lines (layout/second-line.ts).
+   * What people wrote: only in memory, never on disk (withoutWords). None: a main folder, or as last kept.
+   */
+  readonly line?: string;
 }
 
 export interface RemoteProject {
@@ -101,6 +108,7 @@ function rowOf(state: AppState, w: Workspace, nesting: Nesting, now: number): Re
   const chat = w.kind === 'worktree' ? ownerChatOf(state.projects, w)?.id : undefined;
   // An app from before a chat's worktrees lost their rows draws this one under its chat.
   const under = nesting.under.get(w.id) ?? chat;
+  const line = w.kind === 'main' ? '' : secondLine(state, `ws:${chat ?? w.id}`, signal.need) || standing(state, w, st);
   return {
     id: w.id,
     name: w.name,
@@ -110,7 +118,15 @@ function rowOf(state: AppState, w: Workspace, nesting: Nesting, now: number): Re
     ...(chat ? { chat } : {}),
     ...(under ? { under } : {}),
     ...(w.kind === 'main' ? {} : { place: categoryPlaceOf(state, w, signal) }),
+    ...(line ? { line } : {}),
   };
+}
+
+/** How it stands, for a row with nothing said yet. Never words with a clock in them (how long it works, when it last spoke): each tick would draw the lists again. */
+function standing(state: AppState, w: Workspace, st: WorkspaceState): string {
+  if (st.tone === 'claude') return t('Working');
+  if (w.kind === 'chat' && !w.turn && state.log.some((l) => l.channel === `ws:${w.id}`)) return '';
+  return t(st.label);
 }
 
 /** How many of a computer's tasks its snapshot carries: far more than anyone keeps open. */
@@ -155,6 +171,12 @@ export function snapshotOf(state: AppState, now = Date.now()): RemoteSnapshot {
     worktrees: placeWorktrees(state, now),
   };
 }
+
+/** A snapshot as it is kept on disk: without what people and agents wrote. */
+export const withoutWords = (snapshot: RemoteSnapshot): RemoteSnapshot => ({
+  ...snapshot,
+  projects: snapshot.projects.map((p) => ({ ...p, workspaces: p.workspaces.map(({ line: _, ...w }) => w) })),
+});
 
 /** A row from a computer: the computer, and whether it's offline (greyed, with when it was seen). */
 export interface Tagged<T> {

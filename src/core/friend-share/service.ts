@@ -1056,7 +1056,8 @@ export class FriendShares implements FriendSharing {
       let ws = project.workspaces.find((w) => w.kind === 'worktree' && !w.archived && w.plasticTask?.from === from);
       if (!ws) {
         // Their changeset is their code: your .env files only come in if you fully trust them (as a handoff's).
-        ws = await ctl.manager.plasticTaskFrom(project.id, shared.name, { branch: from }, {}, trustOf(this.state, owner) === 'full');
+        const full = trustOf(this.state, owner) === 'full';
+        ws = await ctl.manager.plasticTaskFrom(project.id, shared.name, { branch: from }, full ? {} : { othersFiles: true }, full);
         await ctl.refresh();
       }
       ctl.open(ws.id);
@@ -1077,7 +1078,7 @@ export class FriendShares implements FriendSharing {
       }
       // Their branch is their code: your .env files and the setup only come in if you fully trust them (as a handoff's).
       const full = trustOf(this.state, owner) === 'full';
-      ws = await ctl.manager.createWorktreeOn(project.id, shared.name, branch, {}, { copyEnv: full });
+      ws = await ctl.manager.createWorktreeOn(project.id, shared.name, branch, full ? {} : { othersFiles: true }, { copyEnv: full });
       await ctl.refresh();
       if (full) this.opts.session.workbench?.onWorktreeCreated(ws);
     }
@@ -1263,18 +1264,19 @@ export class FriendShares implements FriendSharing {
       const session = got.meta.sessionId ? { forkFromSession: got.meta.sessionId } : {};
       // Their code: your .env files and the setup only come in if you fully trust them (as a handoff's).
       const full = trustOf(this.state, from) === 'full';
+      const extra = { ...session, ...(full ? {} : { othersFiles: true as const }) };
       let ws: Workspace;
       const at = got.meta.plastic;
       if (at) {
         // A Plastic task's fork: a task of yours on a new branch at their changeset (found by its GUID), made from the server (no commits came); their shelve is applied in it.
         if (!project.plastic?.native || repOfIdentity(await ctl.manager.remoteOf(project.id)) !== at.rep) throw new Error(`${rec.name} on ${THIS_COMPUTER} isn’t a Plastic workspace of ${at.rep}`);
         const here = (cs: number, guid?: string): Promise<number> => changesetHere(ctl.manager.cm, project.root, { cs, guid });
-        ws = await ctl.manager.plasticTaskFrom(project.id, name, { branch: got.meta.branch, base: at.base, baseCs: await here(at.baseCs, at.baseGuid), cs: await here(at.cs, at.csGuid) }, session, full);
+        ws = await ctl.manager.plasticTaskFrom(project.id, name, { branch: got.meta.branch, base: at.base, baseCs: await here(at.baseCs, at.baseGuid), cs: await here(at.cs, at.csGuid) }, extra, full);
       } else {
         const branch = await ctl.manager.freeBranchName(project.root, name);
         await fetchFork(project.root, got, branch);
         made = { root: project.root, branch };
-        ws = await ctl.manager.createWorktreeOn(project.id, name, branch, session, { copyEnv: full });
+        ws = await ctl.manager.createWorktreeOn(project.id, name, branch, extra, { copyEnv: full });
       }
       const branch = ws.branch ?? '';
       const note = await placeFork(ws.path, got, rec.ownerName, ctl.manager.cm).catch(async (err: unknown) => {

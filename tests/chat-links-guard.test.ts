@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type GuardAsk, type GuardState, MAX_CHAIN_MESSAGES, MAX_HOPS, MAX_PAIR_MESSAGES, MAX_QUEUED_PER_TARGET, MAX_TARGET_MESSAGES, NO_SENDS, PAIR_WINDOW_MS, TARGET_WINDOW_MS, checkSend, checkSentOn, renewChain } from '../src/core/chat-links/guard.js';
+import { type GuardAsk, type GuardState, MAX_CHAIN_MESSAGES, MAX_HOPS, MAX_PAIR_MESSAGES, MAX_QUEUED_PER_TARGET, MAX_TARGET_MESSAGES, NO_SENDS, PAIR_WINDOW_MS, TARGET_WINDOW_MS, checkSend, chainAbroad, checkSentOn, renewChain, undoSend } from '../src/core/chat-links/guard.js';
 
 const T0 = 1_000_000;
 let ids = 0;
@@ -48,6 +48,25 @@ describe('checkSend', () => {
     const state = sends(NO_SENDS, MAX_CHAIN_MESSAGES, (i) => ({ source: `s${i}`, target: `t${i}` }));
     expect(checkSend(state, ask({ source: 'x', target: 'y' })).decision).toEqual({ allow: false, code: 'chain_limit' });
     expect(checkSend(state, ask({ source: 'x', target: 'y', chainId: 'c2' })).decision.allow).toBe(true);
+  });
+
+  it('a send undone counts in no limit, and its id sends again', () => {
+    let state = NO_SENDS;
+    for (let i = 0; i < MAX_CHAIN_MESSAGES + 1; i++) {
+      const one = ask({ requestId: 'same' });
+      const out = checkSend(state, one);
+      expect(out.decision).toMatchObject({ allow: true, repeat: false });
+      state = undoSend(out.state, one);
+    }
+    expect(state.sent).toEqual([]);
+  });
+
+  it('a renewed chain is a new one to another computer, each time', () => {
+    const { state } = checkSend(NO_SENDS, ask({ hop: 3 }));
+    expect(chainAbroad(state, 'c1', 4)).toEqual({ chainId: 'c1', hop: 4 });
+    const once = renewChain(state, 'c1', 4, T0);
+    expect(chainAbroad(once, 'c1', 5)).toEqual({ chainId: 'c1:r1', hop: 1 });
+    expect(chainAbroad(renewChain(once, 'c1', 4, T0), 'c1', 5).chainId).toBe('c1:r2');
   });
 
   it('limits a pair in one direction, and says when to retry', () => {

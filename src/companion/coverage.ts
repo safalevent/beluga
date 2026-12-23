@@ -461,6 +461,12 @@ export const PHONE: Record<Method, Side> = {
   'factory.follow': 'mac',
   'factory.unfollow': 'mac',
   'factory.sorting.set': 'mac',
+  // Your own agent's chat tools ask them: no screen does.
+  'factory.chats.list': 'mac',
+  'factory.chats.read': 'mac',
+  'factory.chats.search': 'mac',
+  'factory.chats.send': 'mac',
+  'factory.chats.wait': 'mac',
   'factory.slack.connect': 'mac',
   'factory.startChat': 'phone',
   'factory.slack.disconnect': 'mac',

@@ -9,12 +9,13 @@ import { currentAsker } from '../core/client-context.js';
 
 const books = new WeakMap<object, Map<string, string>>();
 
-export function noteTurnBy(session: object, channel: string | undefined): void {
+/** `agent`: the member's agent wrote it (their chat tools), so it is no word of their own: it changes no settings and moves no work. */
+export function noteTurnBy(session: object, channel: string | undefined, agent = false): void {
   if (!channel) return;
   const by = currentAsker();
   let book = books.get(session);
   if (!book) books.set(session, (book = new Map()));
-  book.set(channel, by?.kind === 'member' ? by.id : by ? `${by.kind}:${by.id}` : '');
+  book.set(channel, by?.kind === 'member' ? `${agent ? 'agent:' : ''}${by.id}` : by ? `${by.kind}:${by.id}` : '');
 }
 
 /** The member whose message started this turn here ('' the factory's own), undefined: nobody wrote here since it started. */

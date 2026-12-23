@@ -1,5 +1,5 @@
 import { toolName } from './tool-kit.js';
-import type { AgentRunInput } from './types.js';
+import type { AgentPlace, AgentRunInput } from './types.js';
 
 /**
  * An Ask chat's run (BLG-63): a question about past work, answered from your chats. The agent only
@@ -26,9 +26,10 @@ const KEPT = [
 /** An Ask chat's run from a full run's input: the chat tools only, its own brief, its gate, nothing edited. */
 export function readChatsOnly(input: AgentRunInput): AgentRunInput {
   const kept = Object.fromEntries(KEPT.filter((k) => input[k] !== undefined).map((k) => [k, input[k]])) as Pick<AgentRunInput, (typeof KEPT)[number]>;
+  const { ownFolder: _own, ...place } = input.place ?? {};
   return {
     ...kept,
-    ...(input.place ? { place: { ...input.place, autoEdit: false, additionalDirectories: [] } } : {}),
+    ...(input.place ? { place: { ...(place as AgentPlace), autoEdit: false, additionalDirectories: [] } } : {}),
     askChats: true,
     macBrief: askBrief(),
     vetTool: vetAsk,

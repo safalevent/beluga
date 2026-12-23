@@ -4,7 +4,7 @@ import { useApp, useBeluga } from '../../lib/beluga.js';
 import { paneOf } from '../../machines/pane-model.js';
 import { RemoteWorkRow, remoteSignalOf } from '../../machines/RemoteRows.js';
 import { factoryMachineId } from '../../machines/runs-on-model.js';
-import { type FactoryInboxRow, factoryInboxRows } from './factory-inbox.js';
+import { type FactoryInboxRow, factoryInboxRows, factorySecondLine } from './factory-inbox.js';
 import { FactoryTriageTools } from './factory-row-actions.js';
 import { factoryGroupsOf } from './factory-groups.js';
 import { useSidebarWork } from './use-sidebar-work.js';
@@ -24,10 +24,10 @@ export function useFactoryInbox(): { readonly rows: readonly FactoryInboxRow[]; 
   return { rows: filtered ? all.filter(isHere) : all, here: all.find(isHere)?.key };
 }
 
-/** One of them in a category: its row under Factories, with this category's buttons, done on the factory. */
+/** One of them in a category: its row under Factories, in two lines (one with Chat rows on One line, by CategorySections' style), with this category's buttons, done on the factory. */
 export function FactoryInboxRowView({ row }: { readonly row: FactoryInboxRow }) {
   const { client: home } = useBeluga();
   const { marks } = useSidebarWork();
   const { row: t, worksIn } = row.node;
-  return <RemoteWorkRow t={t} indent={0} mark={marks.get(row.key)} signal={row.signal} worksIn={worksIn} tools={<FactoryTriageTools t={t} category={row.category} home={home} />} />;
+  return <RemoteWorkRow t={t} indent={0} mark={marks.get(row.key)} signal={row.signal} worksIn={worksIn} second={factorySecondLine(row)} tools={<FactoryTriageTools t={t} category={row.category} home={home} />} />;
 }

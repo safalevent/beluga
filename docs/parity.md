@@ -737,6 +737,11 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `factory.unfollow` | Stop following a factory's sentinel. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
 | `factory.sorting.set` | Your Sidebar categories settings, told to each factory you're in by your own Beluga: your chats there settle and archive as you chose, other members' as they chose. No button: Settings › Sidebar categories is it |
 | `factory.startChat` | A new chat on the factory with your first message, as you: the phone's Join a Factory ends with it (Start Something There, packages/companion/app/join.tsx). The Mac starts one with Runs on set to the factory instead (BLG-1682) |
+| `factory.chats.list` | The factory's chats you may see, for your own agent's `list_chats` (no control: the Factories section is where you see them) |
+| `factory.chats.read` | A page of one, for your own agent's `read_chat` (no control) |
+| `factory.chats.search` | What was said in them, for your own agent's `search_chats` (no control) |
+| `factory.chats.send` | A message from your own agent to one you may write in (`send_to_chat`; no control: you write in the chat itself). The chat shows a From card, as for a message from another of your chats |
+| `factory.chats.wait` | What became of that message, for your own agent's `wait_for_chat` (no control) |
 | `factory.slack.connect` | The team's Slack app runs on the factory (admins). Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
 | `factory.slack.disconnect` | The team's Slack app stops on the factory (admins). Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
 | `factory.slack.take` | A Slack mention handed to the factory (Slack ids only). Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |

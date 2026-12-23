@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { initialAppState, reduceApp } from '../src/client/screen.js';
 import type { Action, AppState } from '../src/core/store.js';
 import type { MachineView } from '../src/machines/machines.js';
-import { type RemoteSnapshot, type RemoteSource, snapshotOf, remoteDashboards, remoteOnlyProjects, remotePlans, remoteSentinels, remoteChats, TASK_LIMIT, remoteTasks, remoteTasksIn, remoteWorkIn, tasksOf } from '../packages/mac/src/machines/remote-work.js';
+import { type RemoteSnapshot, type RemoteSource, snapshotOf, remoteDashboards, remoteOnlyProjects, remotePlans, remoteSentinels, remoteChats, TASK_LIMIT, remoteTasks, remoteTasksIn, remoteWorkIn, tasksOf, withoutWords } from '../packages/mac/src/machines/remote-work.js';
 
 /**
  * Every computer in one sidebar and every list (BLG-785): each computer's worktrees and chats under
@@ -77,6 +77,33 @@ describe('a chat’s worktrees go to the other computers with it', () => {
     const st = state({ thread }, { agentThreads: true });
     const withLead = { ...st, projects: st.projects.map((p) => (p.id === 'chats' ? { ...p, workspaces: [...p.workspaces, w('lead', { kind: 'chat', projectId: 'chats' })] } : p)) } as unknown as AppState;
     expect(Object.keys(links(withLead)).sort()).toEqual(['lead', 'task']);
+  });
+});
+
+describe('what happened last in a chat goes to the other computers', () => {
+  const chats = { id: 'chats', name: 'Chats', root: '', base: '', workspaces: [{ id: 'job', name: 'job', path: '/x/job', projectRoot: '', kind: 'chat', createdAt: 1, projectId: 'chats', external: false }] };
+  const state = (...actions: object[]): AppState => [{ type: 'projects', projects: [chats] }, ...actions].reduce<AppState>((st, a) => reduceApp(st, a as Action), initialAppState('room'));
+  const said = { type: 'chat', id: 'm1', from: 'mia', text: 'Ship the secret plan', ts: NOW - 60_000, byAgent: false, channel: 'ws:job' };
+  const running = (text: string, steps: string[]) => ({ ...state(said), log: [...state(said).log, { type: 'agent', id: 'r1', channel: 'ws:job', status: 'text', text, steps, subagents: [], prompt: 'go', ts: NOW - 1000 }] }) as unknown as AppState;
+  const lineOf = (st: AppState, now = NOW) => snapshotOf(st, now).projects[0]!.workspaces[0]!.line;
+
+  it('its last words, its step while it works, and how it stands before anything is said', () => {
+    expect(lineOf(state(said))).toBe('Ship the secret plan');
+    expect(lineOf(running('', ['Read a.ts']))).not.toBe('Ship the secret plan');
+    expect(lineOf(state())).toBe('New chat');
+  });
+
+  it('stays the same while the answer streams and the clock runs, so the lists aren’t drawn again', () => {
+    const at = (text: string, now: number) => JSON.stringify(snapshotOf(running(text, ['Read a.ts']), now).projects);
+    expect(at('Half an', NOW)).toBe(at('Half an answer, then more', NOW + 5000));
+    const silent = { ...state(), log: [{ ...said, text: '' }] } as unknown as AppState;
+    expect(lineOf(silent, NOW)).toBe(lineOf(silent, NOW + 3_600_000));
+  });
+
+  it('is never in what is kept on disk', () => {
+    const snapshot = snapshotOf(state(said), NOW);
+    expect(JSON.stringify(withoutWords(snapshot))).not.toContain('secret plan');
+    expect(withoutWords(snapshot).projects[0]!.workspaces[0]).toMatchObject({ id: 'job', name: 'job' });
   });
 });
 

@@ -181,6 +181,8 @@ export interface WorkspaceRecord {
   readonly startedByAgent?: { readonly id: string; readonly name: string };
   /** A chat in a project's main folder: what the owner approved it to change there, when it was started (agent/main-writes.ts). */
   readonly mainWrites?: MainWrites;
+  /** Its files came from someone below Full trust (a friend's handoff or fork, a fork's pull request), or it's a fork of such a worktree. */
+  readonly othersFiles?: true;
   /** A mention of Beluga in Slack started it (BLG-1512): where it was asked ("#general", or a direct message), for its row's mark. */
   readonly fromSlack?: { readonly where: string };
   /** Started from a chat (BLG-1172): it reports back there, and who asked may follow it (core/chat-work). */

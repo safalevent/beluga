@@ -42,6 +42,7 @@ import { OwnWork, attachOwnWork } from '../machines/own-work.js';
 import { WHERE_EVERY_MS, writeWhere } from '../machines/where.js';
 import { hex } from './device-crypto.js';
 import { demoMachines } from '../machines/demo.js';
+import { serveFactoryChats } from '../factory/chats-here.js';
 import { attachFactoryHost, attachMemberPolicy, factoryChanged, factoryExtensionOf, onFactoryChanged } from '../factory/host.js';
 import { boardOf } from '../core/board/registry.js';
 import { lazyPort } from '../factory/port.js';
@@ -746,6 +747,8 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
         },
       });
   if (factory) attachMemberPolicy(opts.session, factory.policy);
+  // Its members' own agents reach its chats with their chat tools.
+  if (factory) serveFactoryChats(opts.session);
   // Who's in, their roles and join requests change without a call or an action: the feed to members' links looks again (BLG-1640).
   factory?.members.onChange(() => factoryChanged(opts.session));
   // A member's own pick changes no state of the chat: their phone's picker looks again.

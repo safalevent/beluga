@@ -770,6 +770,26 @@ Your agent can work with the factory for you. These are the things it can do:
 
 Each of these asks you first, every time. Nothing happens until you say yes.
 
+### Your agent and the factory's chats
+
+Your agent can find, read, search and message the chats on your factories, as it does with the chats on
+your computer. Say "send a message to the test chat on lucebox". You are not asked first, as with your
+own chats.
+
+- **Which chats.** It finds and reads each chat that you can see there. It writes only where you can
+  write: your own chats, the ones you were let in to, and the ones that people can edit. The factory decides, with the
+  same check as for your app. A private chat of another member is never named.
+- **How the message reads.** It shows as a message from an agent in another chat, not from you, and it
+  approves nothing. The run is on your account there. The name of the chat it came from shows only
+  when nobody else can read the chat it goes to.
+- **What the agent there gets of your computer.** Nothing more. Only a message that you write yourself
+  lets it [ask your computer](#what-its-agent-can-ask-of-your-computer).
+- **Limits.** The limits that stop loops between agents hold on both sides. A chat that others can
+  write in, or that is not yours, takes at most 3 messages from your agents in 10 minutes.
+- **Offline.** Nothing is sent and nothing waits. The agent is told which factory did not answer.
+
+Both your computer and the factory need a Beluga version that has this.
+
 ## Sentinels and Follow
 
 A sentinel can live on the factory. It runs there on its own schedule and events, also while your

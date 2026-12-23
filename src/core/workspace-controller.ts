@@ -1343,6 +1343,7 @@ export class WorkspaceController {
       ...(also.length ? { alsoEdit: also } : {}),
       // Worktrees are disposable sandboxes, so edits there don't need approval; so is a task's own turn in the main folder (on its branch).
       autoEdit: at.kind === 'worktree' || ws.turnAt === 'holding',
+      ...(at === ws ? this.ownFolderOf(ws) : {}),
       ...(ws.turn && ws.turnAt === 'holding' ? { turn: { branch: ws.turn.branch } } : {}),
       // A project's main folder is questions only: work happens in worktrees (a chat's own, once it has one).
       ...(ws.askOnly && at === ws ? { askOnly: { project: this.deps.manager.list.find((p) => p.root && real(p.root) === real(ws.path))?.name ?? path.basename(ws.path), ...(ws.thread?.readOnly ? { stays: true } : {}), ...(ws.mainWrites && runtime === SESSION_RUNTIME_DEFAULT && !syncMain ? { writes: { ...ws.mainWrites, ...(ws.startedByAgent ? { by: externalRequester(ws.startedByAgent.id) } : {}) } } : {}) } } : {}),
@@ -1373,6 +1374,18 @@ export class WorkspaceController {
       // A plan's conversation, wherever it is (a main folder, a worktree, a chat in no project).
       ...(this.fixups.has(ws.id) ? { fixup: this.fixups.get(ws.id)! } : {}),
     };
+  }
+
+  /** The folder Beluga made for a chat with no project (AgentPlace.ownFolder): not one that is a project's main folder, or in one. */
+  private ownFolderOf(ws: Workspace): Pick<AgentPlace, 'ownFolder'> {
+    if (ws.askOnly || !this.deps.manager.madeFor(ws)) return {};
+    const dir = real(ws.path);
+    const roots = this.deps.manager.list.filter((p) => p.root).map((p) => real(p.root));
+    if (roots.some((root) => root === dir || insideFolder(root, dir))) return {};
+    const worktrees = this.deps.manager.list.flatMap((p) => p.workspaces).filter((w) => w.kind === 'worktree' && !w.archived).map((w) => path.join(real(w.path), '.git'));
+    const keep = [...roots, ...worktrees].filter((kept) => insideFolder(dir, kept));
+    // One git still lists with its folder gone can't be kept (Linux masks only what is there), and the run could make it again.
+    return keep.every((kept) => existsSync(kept)) ? { ownFolder: { keep } } : {};
   }
 
   /** A worktree forked from a friend's (BLG-1017): what came with it and what stayed with them, for its agent. */

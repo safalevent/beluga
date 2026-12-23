@@ -426,6 +426,8 @@ export function memberRefuses(state: DomainState, book: AccessBook, c: CallCheck
     const refused = sentinelRefuses(c, typeof c.args[0] === 'string' ? book.ownedSentinel(c.args[0], NAMES_A_RUN.has(c.method) ? 'run' : 'sentinel') : undefined);
     if (refused) return refused;
   }
+  // These name one chat, and look at it as this member's app is sent it (chats-here.ts): an id that is only in their words is no call on that item.
+  if (c.method.startsWith('factory.chats.')) return undefined;
   // Files by path (BLG-1664): only items they may see, and the factory's projects.
   const byPath = fileRefuses(state, { ...c, owned: (w) => book.owned(w) });
   if (byPath) return byPath;

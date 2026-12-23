@@ -4,6 +4,8 @@ import { type RemoteNode } from '../packages/mac/src/machines/remote-nesting.js'
 import type { FactoryView } from '../src/shared/factory.js';
 import { HERE, ME, MINE_ONLY, type PlaceFilter, factorySource, hereShows, placeShows } from '../packages/mac/src/factory/sidebar/sidebar-model.js';
 import { factoryGroupsOf, ownListSources } from '../packages/mac/src/factory/sidebar/factory-groups.js';
+import { factoryInboxRows, factorySecondLine } from '../packages/mac/src/factory/sidebar/factory-inbox.js';
+import { IDLE_SIGNAL } from '../packages/mac/src/layout/attention-model.js';
 import { remoteChats, remoteWorkIn, sourcesOf } from '../packages/mac/src/machines/remote-work.js';
 import { meOn } from '../src/shared/factory.js';
 import { factoryMachineId } from '../packages/mac/src/machines/runs-on-model.js';
@@ -116,6 +118,29 @@ describe('the sidebar’s Factories section (BLG-1629)', () => {
     });
   });
 
+});
+
+describe('the second line of your factory chat in the Inbox', () => {
+  const second = (id: string, line: string | undefined, over: { live?: boolean; running?: boolean } = {}) => {
+    const project = id === 'c-new' ? { id: 'chats', name: 'Chats' } : { id: 'p1', name: 'bob-api' };
+    const snapshot = { ...src.snapshot, projects: [{ ...project, workspaces: [{ id, name: id, kind: 'chat' as const, ...(line ? { line } : {}) }] }] };
+    const f = { ...factory, items: factory.items.filter((it) => it.item.id === id).map((it) => ({ ...it, running: over.running ?? false })) };
+    const { source, marks } = factorySource({ machine: { ...box, lastSeen: 1 }, live: over.live ?? true, snapshot }, f, YOU);
+    const groups = factoryGroupsOf([{ ...f, online: true } as unknown as FactoryView], [source], new Map([...marks].map(([k, m]) => [`${BOX}/${k}`, m])), factoryMachineId);
+    const [row] = factoryInboxRows(groups, (t) => (t.offline ? IDLE_SIGNAL : (t.item.signal ?? IDLE_SIGNAL)));
+    return factorySecondLine(row!, 5 * 60_000);
+  };
+
+  it('says where it lives and what happened last there', () => {
+    expect(second('c-mine', 'From main, on every push.')).toEqual({ where: 'bob-api', line: 'From main, on every push.' });
+    expect(second('c-new', 'Hello')).toEqual({ where: 'Chats', line: 'Hello' });
+  });
+
+  it('offline, says so and never what it was doing; with no words yet, only what the factory says', () => {
+    expect(second('c-mine', 'Running the tests', { live: false, running: true })).toEqual({ where: 'bob-api', line: 'build-box · offline, seen 5 min ago' });
+    expect(second('c-mine', undefined, { running: true })).toEqual({ where: 'bob-api', line: 'Working' });
+    expect(second('c-mine', undefined)).toEqual({ where: 'bob-api', line: '' });
+  });
 });
 
 describe('a member’s factory chats stay in the sidebar once the factory lists them', () => {

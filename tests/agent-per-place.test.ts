@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -63,6 +63,29 @@ describe('a place and its agent', () => {
   });
 
   const projectId = () => store.getState().projects.find((p) => p.root)!.id;
+
+  it("says a chat's own folder only for the chat it was made for, never one that is a project", async () => {
+    const own = (await ctl.newChat('chats', 'one'))!;
+    const inIt = (await ctl.newChat('chats', 'two', own.path))!;
+    const inMain = (await ctl.newChat(projectId(), 'three'))!;
+    const of = (id: string) => ctl.place(`ws:${id}`)!.ownFolder;
+    expect([of(own.id), of(inIt.id), of(inMain.id)]).toEqual([{ keep: [] }, undefined, undefined]);
+    const asProject = async (dir: string): Promise<void> => {
+      mkdirSync(dir, { recursive: true });
+      sh(dir, 'init', '-b', 'main');
+      sh(dir, 'commit', '--allow-empty', '-m', 'init');
+      manager.addProject(dir);
+      await ctl.refresh();
+    };
+    await asProject(path.join(own.path, 'repo'));
+    sh(path.join(own.path, 'repo'), 'worktree', 'add', '-b', 'side', path.join(own.path, 'wt'));
+    await ctl.refresh();
+    expect(of(own.id)).toEqual({ keep: [path.join(realpathSync(own.path), 'repo'), path.join(realpathSync(own.path), 'wt', '.git')] });
+    rmSync(path.join(own.path, 'wt'), { recursive: true });
+    expect(of(own.id)).toBeUndefined();
+    await asProject(own.path);
+    expect(of(own.id)).toBeUndefined();
+  });
 
   it("never gives one runtime's session id to another", async () => {
     const ws = (await ctl.newWorktree(projectId(), 'switch', { quiet: true }))!;

@@ -623,7 +623,7 @@ async function mockReadChat(input: AgentRunInput, tools: NonNullable<AgentRunInp
   await sleep(300 * pace, input.signal);
   input.onEvent('tool', 'read_chat');
   try {
-    const found = /"total":\s*(\d+)/.exec(tools.read(CHAT_NOTE.exec(input.prompt)![1]!, {}))?.[1] ?? '0';
+    const found = /"total":\s*(\d+)/.exec(await tools.read(CHAT_NOTE.exec(input.prompt)![1]!, {}))?.[1] ?? '0';
     return `I read that chat. It has ${found} messages so far.`;
   } catch (err) {
     return `I could not read that chat (${err instanceof Error ? err.message : String(err)}).`;

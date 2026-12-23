@@ -269,10 +269,12 @@ export function matchLines(text: string, re: RegExp, max = MAX_PER_FILE): LineMa
   return out;
 }
 
-/** The workspace's files the way git sees them (tracked and new, not ignored), or undefined outside a repository. */
+/**
+ * The workspace's files the way git sees them (tracked and new, not ignored), or undefined outside a repository. Never a bare one: files an agent
+ * writes in a folder without .git (HEAD, config…) would make git take it for one, and run what its config names. */
 function gitFiles(root: string): Promise<string[] | undefined> {
   return new Promise((resolve) => {
-    const child = spawn('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { windowsHide: true, cwd: root, env: { ...process.env, ...gitEnv(root) }, stdio: ['ignore', 'pipe', 'ignore'] });
+    const child = spawn('git', ['-c', 'safe.bareRepository=explicit', 'ls-files', '-z', '--cached', '--others', '--exclude-standard'], { windowsHide: true, cwd: root, env: { ...process.env, ...gitEnv(root) }, stdio: ['ignore', 'pipe', 'ignore'] });
     const chunks: Buffer[] = [];
     child.stdout.on('data', (c: Buffer) => chunks.push(c));
     child.on('error', () => resolve(undefined));

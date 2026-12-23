@@ -11,7 +11,8 @@ import { type SourceReaders, originSeenBy, originSeenByAll } from './private-tit
 import { handBetween } from '../handed-files.js';
 import { resolveChat } from './resolve.js';
 import { ChatSendService, type ChatSendDeps, refusalText } from './service.js';
-import { chatToolsOf } from './transcript.js';
+import { type FactoryChats, withFactoryChats } from './factories.js';
+import { type ChatToolsDeps, chatToolsOf } from './transcript.js';
 
 /**
  * Chat links in the agent host (BLG-308): the one seam between core/agent-host.ts and the
@@ -56,6 +57,8 @@ export interface HostChatLinksDeps {
   readonly deliver: ChatSendDeps['deliver'];
   /** Send to one person. False: it did not go. */
   readonly send: (body: BodyInput, to: string) => boolean;
+  /** The factories you're in, whose chats the tools reach too. */
+  readonly factories?: FactoryChats;
   readonly askChain: ChatSendDeps['askChain'];
   readonly cancelChain: ChatSendDeps['cancelChain'];
   /** Refuse a request: its card says why. */
@@ -87,6 +90,7 @@ export class HostChatLinks {
       terminalDriving: (channel) => deps.terminalDriving?.(channel) ?? false,
       load: deps.load,
       ...(deps.restore ? { restore: deps.restore } : {}),
+      ...(deps.factories ? { factories: deps.factories } : {}),
       system: (channel, text, level) => deps.store.dispatch({ type: 'system', channel, level, text }),
       askChain: deps.askChain,
       cancelChain: deps.cancelChain,
@@ -126,7 +130,9 @@ export class HostChatLinks {
   toolsFor(run: { readonly from: string; readonly external: boolean; readonly channel: string; readonly chain: () => RunChain; readonly signal: AbortSignal; readonly sends: boolean; readonly settle?: () => void }): ChatTools | undefined {
     if (!this.readsChats(run.from, run.external, run.channel)) return undefined;
     const chain = (): RunChain => ({ ...run.chain() });
-    const tools = chatToolsOf({ state: () => this.deps.store.getState(), requester: run.from, here: run.channel, chain, load: this.deps.load, ...(this.deps.history ? { history: this.deps.history } : {}), ...(run.sends ? { messages: this.sends.forRun({ channel: run.channel, requester: run.from, chain, signal: run.signal }) } : {}), ...(run.settle ? { settle: run.settle } : {}) });
+    const deps: ChatToolsDeps = { state: () => this.deps.store.getState(), requester: run.from, here: run.channel, chain, load: this.deps.load, ...(this.deps.history ? { history: this.deps.history } : {}), ...(run.sends ? { messages: this.sends.forRun({ channel: run.channel, requester: run.from, chain, signal: run.signal }) } : {}), ...(run.settle ? { settle: run.settle } : {}) };
+    const local = chatToolsOf(deps);
+    const tools = this.deps.factories ? withFactoryChats(local, deps, this.deps.factories) : local;
     // The rule at the run's start holds at each call: a chat shared since then reads and sends nothing.
     const still = (): void => {
       if (!this.readsChats(run.from, run.external, run.channel)) throw new Error(NOT_ANY_MORE);

@@ -44,6 +44,7 @@ const REASONS = {
     FACTORY_PEOPLE: 'Who is in a factory, and what each member may do there, is a person’s: an admin’s, in the app.',
     FACTORY_UPKEEP: 'A factory’s name, icon, updates and limits are its admins’ to set, in the app.',
     FACTORY_SLACK: 'Connecting a team’s Slack to a factory is an admin’s, in the app.',
+    FACTORY_CHATS: 'A factory’s chats are reached with the chat tools of a chat of yours, whose agent acts as you there: a grant for this computer says nothing of a team’s chats.',
     FACTORY_START: 'Starting a chat on a factory from Join a Factory is the person’s own step, on their phone; an agent starts work there with Runs on (BLG-1682).',
     // BLG-1580: the every-list decision: an outside agent acts on its person's own work there, never on the factory's set-up.
     FACTORY_SETUP: 'A factory’s projects and how it looks after itself (cleanup, backups, disk, updates) are its admins’ to set, in the app.',
@@ -103,7 +104,7 @@ const REASONS = {
 export const REFUSAL_KIND: ReadonlyMap<string, RefusalKind> = new Map(Object.entries(REASONS).flatMap(([kind, reasons]) => Object.values(reasons).map((reason) => [reason, kind as RefusalKind] as const)));
 
 const { APPROVALS, AUTOPILOT, WEB_SESSION, CONSENT, AFTER_DEPLOY, TAKE_OVER, RUN_NOW, MERGE_CHAT, MUTE, HOLD_UPDATES, KEEP_OR_REMOVE, PLASTIC_LABEL } = REASONS.approval;
-const { GRANTS, CHROME, LOCAL_FILES, FACTORY_PEOPLE, FACTORY_UPKEEP, FACTORY_SLACK, FACTORY_SETUP, FACTORY_MAILBOX, FACTORY_START } = REASONS.grant;
+const { GRANTS, CHROME, LOCAL_FILES, FACTORY_PEOPLE, FACTORY_UPKEEP, FACTORY_SLACK, FACTORY_SETUP, FACTORY_MAILBOX, FACTORY_CHATS, FACTORY_START } = REASONS.grant;
 const { SECRET_VALUES, ENV_LIST, TEAM_ENV, FORK_SECRETS, TRACES, TURN, COMPUTER_SECRETS, FACTORY_RUNNERS } = REASONS.secret;
 const { PAIRING, SIGN_IN, COMPUTER_PAIRING, COPIED_INSTALL, DEVICE_LINK } = REASONS.sign_in;
 const { INSTALLS, VIEW_SOURCE, COMPUTER_INSTALL, KEEP_RUNNING, COMPUTER_SETUP, FACTORY_INSTALL } = REASONS.install;
@@ -471,6 +472,11 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'factory.follow': 'gated',
   'factory.unfollow': 'gated',
   'factory.sorting.set': { refused: DEVICE_LINK },
+  'factory.chats.list': { refused: FACTORY_CHATS },
+  'factory.chats.read': { refused: FACTORY_CHATS },
+  'factory.chats.search': { refused: FACTORY_CHATS },
+  'factory.chats.send': { refused: FACTORY_CHATS },
+  'factory.chats.wait': { refused: FACTORY_CHATS },
   'factory.slack.connect': { refused: FACTORY_SLACK },
   'factory.slack.disconnect': { refused: FACTORY_SLACK },
   'factory.slack.take': { refused: DEVICE_LINK },
