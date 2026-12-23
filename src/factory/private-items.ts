@@ -9,7 +9,7 @@ import type { DomainState } from '../core/store.js';
  */
 
 /** Fields that say what an object is about: one that names a private item goes, the whole object. */
-const ABOUT: ReadonlySet<string> = new Set(['id', 'channel', 'workspaceId', 'wsId', 'ws', 'workspace', 'home', 'topic', 'path', 'worktreePath', 'cwd']);
+const ABOUT: ReadonlySet<string> = new Set(['id', 'channel', 'workspaceId', 'wsId', 'ws', 'workspace', 'home', 'topic', 'path', 'worktreePath', 'cwd', 'sentinelId']);
 const MASK = 'private';
 /** Names shorter than this are too common to look for in a sentence. */
 const NAME_MIN = 3;

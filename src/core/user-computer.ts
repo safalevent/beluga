@@ -1,3 +1,4 @@
+import { teamBehind } from '../factory/sentinel-rule.js';
 import { PictureReaders } from '../agent/runtime/reads-pictures.js';
 import type { AskUserComputer } from '../agent/user-computer-tool.js';
 import { memberAsksOf } from '../factory/ask-member.js';
@@ -37,6 +38,8 @@ async function readsPictures(session: Session, channel: string): Promise<boolean
 export function userComputerOf(session: Session, channel: string): AskUserComputer | undefined {
   const asks = memberAsksOf(session);
   if (!asks || !session.host.memberRun?.(channel)) return undefined;
+  // An unlocked sentinel's chat: anyone may have written what the agent read there, so it reaches nobody's computer.
+  if (teamBehind(session.store.getState().projects, channel)) return undefined;
   return async (asked) => {
     // Before the member is read: a local model's server may take a while to say.
     const want: ComputerWant =
@@ -77,6 +80,7 @@ export function userComputerOf(session: Session, channel: string): AskUserComput
 
 /** On a factory: the computers of the member the run in `channel` works for that are linked now, by name (BLG-1748). */
 export function memberComputersOf(session: Session, channel: string): string[] {
+  if (teamBehind(session.store.getState().projects, channel)) return [];
   const run = session.host.memberRun?.(channel);
   return run ? (memberAsksOf(session)?.computers(run.member) ?? []) : [];
 }
@@ -84,7 +88,7 @@ export function memberComputersOf(session: Session, channel: string): string[] {
 /** Ask one of them to take this chat once its turn ends → what the agent hears. */
 export async function continueOnMembers(session: Session, channel: string, computer: string): Promise<string> {
   const asks = memberAsksOf(session);
-  const run = session.host.memberRun(channel);
+  const run = teamBehind(session.store.getState().projects, channel) ? undefined : session.host.memberRun(channel);
   if (!asks || !run) throw new Error('Only the user’s own message moves this chat to their computer.');
   const say = (text: string): void => session.store.dispatch({ type: 'system', channel, text, level: 'info' });
   const answer = await asks.ask({ member: run.member, chat: channel, want: { kind: 'take' }, computer, signal: run.signal, onAsking: () => say(`Asked on ${computer} to continue this chat there. Waiting for the answer.`) });

@@ -652,11 +652,11 @@ function Conversation({ id }: { id: string }) {
     return (
       <Empty
         icon="people"
-        title="Talking with friends is off"
-        detail="Turn it on to see your friends and groups."
+        title={net.down === undefined ? 'Talking with friends is off' : 'The friends network isn’t running'}
+        detail={net.down === undefined ? 'Turn it on to see your friends and groups.' : `${net.down}. Beluga keeps trying by itself.`}
         action={
           <Button size="small" variant="primary" onClick={() => void client.api.network.setEnabled(true)}>
-            Turn On
+            {net.down === undefined ? 'Turn On' : 'Try Again'}
           </Button>
         }
       />

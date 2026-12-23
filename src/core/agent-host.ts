@@ -1,3 +1,4 @@
+import { sentinelBehind } from '../factory/sentinel-rule.js';
 import { actingVia, asActingAgent } from './acting-agent.js';
 import { writeLockGate } from '../workspaces/plastic-locks.js';
 import { runCm } from '../workspaces/plastic.js';
@@ -48,6 +49,7 @@ import { READS_AFTER_STEP, STEERED_IN, STOPPING_FOR, TAKEN_BACK } from '../share
 import { span } from '../shared/clock.js';
 import { TERM_BUSY } from '../shared/terminal-keys.js';
 import { RunFailedError, decodeFailure, midStepNote, midStepStop, ranOn } from '../shared/run-failure.js';
+import type { RanOn } from '../shared/factory.js';
 import { answeredBy } from '../shared/fable-limit.js';
 import { e2eLockedIn, keepsRunning, mayLeaveProcesses } from '../workspaces/test-procs.js';
 import { keysChangedNote, sameVars, varsChange } from './run-vars.js';
@@ -168,7 +170,8 @@ export interface AgentHostDeps {
   /** Your shared folders, for the agent's share tools (core/share-tools.ts). */
   readonly shareFolders?: () => import('./share-tools.js').ShareFolderOps | undefined;
   /** Sentinels (your own runs): their tools, and a sentinel run's brief in its Claude step's conversation (core/sentinel). */
-  readonly sentinel?: (channel: string, from: string) => { readonly tools: import('../agent/types.js').SentinelTools; readonly dashboard?: import('../agent/types.js').DashboardTools; readonly brief: string; readonly inRun: boolean; readonly access?: import('./sentinel/model.js').Access } | undefined;
+  /** `member`: on a factory, whose message this turn answers. */
+  readonly sentinel?: (channel: string, from: string, member?: string) => { readonly tools: import('../agent/types.js').SentinelTools; readonly dashboard?: import('../agent/types.js').DashboardTools; readonly brief: string; readonly inRun: boolean; readonly access?: import('./sentinel/model.js').Access } | undefined;
   /** A plan's home conversation (your own runs): its plan tools and what Claude is told about the plan (core/plans). */
   readonly plans?: (channel: string, from: string, chain?: () => import('../agent/types.js').ChatChain) => { readonly tools?: import('../agent/types.js').PlanTools; readonly brief?: string; readonly checker?: boolean; readonly opener?: boolean } | undefined;
   /** Child threads (core/threads): their tools, bound to this chat. Your own runs only, with the flag on (see runAgent). */
@@ -276,6 +279,9 @@ interface Waiting {
   compact?: boolean;
 }
 
+/** On a factory (factory/runs-here.ts): whose message is next, or none's and whose run it goes on with → whose turn it is now. */
+type NextTurn = (channel: string, member: string | undefined, goesOn?: string) => string | undefined;
+
 /** The queue for one conversation (the room, or a workspace). */
 interface Lane {
   readonly channel: string;
@@ -295,6 +301,10 @@ interface Lane {
   runFrom?: string;
   /** On a factory: the member whose own message the current run answers, and nobody else's (see memberRun). */
   runMember?: string;
+  /** On a factory: whose account the current run (or the last one) is on, whoever joined it since ('' the factory's own). */
+  turnOf?: string;
+  /** The member whose message started the current run (none: a sentinel's step, a run that goes on). */
+  startedBy?: string | undefined;
   /** What the current run works with: its runtime, and the endpoint of a factory item on a local model (see runModel). */
   runOn?: Pick<RunModel, 'runtime' | 'target'>;
   /** The folder the current run works in (its commands' times are kept for that project, BLG-1378). */
@@ -470,6 +480,8 @@ export class AgentHost {
   /** On a factory: its queue (factory/queue.ts). */
   private factoryQueue?: FactoryQueue;
   /** On a factory: the run's owner's git and GitHub environment. */
+  private nextTurn?: NextTurn;
+  private ranOn?: (channel: string) => RanOn | undefined;
   private ownerEnv?: (channel: string) => Readonly<Record<string, string>> | undefined;
   /** Each chat's keys as its agent last heard of them (see keysNote). */
   private readonly toldKeys = new Map<string, Readonly<Record<string, string>>>();
@@ -580,6 +592,9 @@ export class AgentHost {
     const lane = this.lane(channel);
     if (lane.waiting.some((w) => w.compact)) return;
     const body: BodyOf<'agent_request'> = { kind: 'agent_request', requestId: `compact-${randomUUID()}`, prompt: instructions.slice(0, 2000), viaAgent: false, channel, urgent: false, plan: false };
+    // On a factory, whoever asks for it has it on their account.
+    const by = currentAsker();
+    this.noteMember(body.requestId, by?.kind === 'member' ? by.id : undefined);
     lane.waiting.push({ from: this.selfId, body, compact: true });
     if (lane.current) this.toast('Your agent compacts this conversation when it finishes what it’s doing');
     void this.pump(lane);
@@ -1069,6 +1084,10 @@ export class AgentHost {
       return;
     }
     const { from, body } = item;
+    if (this.othersTurn(lane, body.requestId)) {
+      lane.waiting.unshift(item);
+      return this.emitAgent(body.requestId, from, 'queued', body.prompt, body.channel);
+    }
     const live = lane.current && !lane.current.signal.aborted;
     const steer = live && lane.steer && lane.runFrom === from && !body.plan && !body.project && !item.compact && !this.missesPlanTools(lane, from, body.channel) ? lane.steer : undefined;
     const plan = steer ? planSteer(steer.status?.(), Date.now()) : undefined;
@@ -1241,7 +1260,11 @@ export class AgentHost {
     if (event === 'done' && this.deps.shareImages) text = this.deps.shareImages(text, channel, requester);
     // On a factory, an item on a local model is said as that model ("qwen3.8-flash-next"), not as the place's agent.
     const agent = this.localAgentIn(channel) ?? named?.agent ?? this.deps.agentRef?.(channel) ?? CLAUDE_AGENT;
-    const body: BodyInput = { kind: 'agent_event', requestId, requester, event, text: text.slice(0, 60_000), channel, ...(slotWait ? { slotWait } : {}), agent: answeredBy(this.deps.runsAs?.(channel, agent) ?? agent, this.standIns.get(channel)), ...(fallback ? { fallback } : {}), ...(via ? { via } : {}), ...(fromChat ? { fromChat } : {}) };
+    // What it runs on is known as it starts; which model answered, once it did.
+    const on = event === 'started' || event === 'done' || event === 'error' ? this.ranOn?.(channel) : undefined;
+    const answered = on && event === 'done' && on.account !== 'local' ? this.store.getState().context[channel]?.model : undefined;
+    const ran = on && answered ? { ...on, model: answered } : on;
+    const body: BodyInput = { kind: 'agent_event', requestId, requester, event, text: text.slice(0, 60_000), channel, ...(slotWait ? { slotWait } : {}), agent: answeredBy(this.deps.runsAs?.(channel, agent) ?? agent, this.standIns.get(channel)), ...(fallback ? { fallback } : {}), ...(via ? { via } : {}), ...(fromChat ? { fromChat } : {}), ...(ran ? { ran } : {}) };
     // Workspace conversations are private: events go to you and the people you invited, never to the room.
     const targets = channel === 'room' ? [{ keep: final }] : [this.selfId, ...this.agentRecipients(channel)].map((to) => ({ to }));
     for (const opts of targets) {
@@ -1535,6 +1558,8 @@ export class AgentHost {
   }
 
   private sendFollowUp(lane: Lane, from: string, body: BodyOf<'agent_request'>): boolean {
+    // Another member's message gets a turn of its own, on their own account (BLG-1766).
+    if (this.othersTurn(lane, body.requestId)) return false;
     // A request for one of your projects runs in that project's folder, so it never joins a run elsewhere.
     if (!lane.followUps || lane.runFrom !== from || lane.runAgent !== this.agentOf(from, body) || body.plan || body.project || this.missesPlanTools(lane, from, body.channel) || this.missesKeys(lane, from, body.channel)) return false;
     // Claude went on working (a background job reported back): it isn't between turns, so the
@@ -1641,6 +1666,7 @@ export class AgentHost {
    * read yet: the chat shows that on your message, with Send now), and says so once Claude read it.
    */
   private steerIn(lane: Lane, item: Waiting, steer: Steer): boolean {
+    if (this.othersTurn(lane, item.body.requestId)) return false;
     const followUp = this.followUp(lane, item);
     if (!steer(followUp)) return false;
     this.joinsRun(lane, item.body.requestId);
@@ -1737,6 +1763,8 @@ export class AgentHost {
         if (this.quitting) break;
         const head = auto || lane.held ? undefined : lane.waiting[0];
         if (!auto && !head) break;
+        // Whose message it is decides what it runs with (a factory's chat, BLG-1766): before the queue reads that.
+        this.beginTurn(lane, head);
         // A plan's own conversation (its head Claude, the orchestrator) never waits for a slot behind
         // the task runs it started: you can always talk to it, and stop or redirect them from there.
         // Nor does a message you steer: you asked for it now.
@@ -1762,6 +1790,8 @@ export class AgentHost {
         };
         try {
           await this.lookBefore?.(lane.channel).catch(() => undefined);
+          // A side question asked meanwhile had the chat's pick for a moment.
+          this.beginTurn(lane, next);
           if (!next || next.compact) await this.runCompaction(lane, auto, next?.body.prompt);
           else await this.runAgent(next.from, next.body, lane, next.askTo, release).catch((err: unknown) => this.system(`Agent run failed: ${errorText(err)}`, 'error'));
         } finally {
@@ -1790,6 +1820,57 @@ export class AgentHost {
     return this.running >= this.slotLimit() ? { running: this.running, limit: this.slotLimit() } : undefined;
   }
 
+  /** Another member's turn runs in this conversation: `requestId`'s message never joins it, as it would run on that member's account (BLG-1766). */
+  private othersTurn(lane: Lane, requestId: string): boolean {
+    const member = this.requestMembers.get(requestId);
+    if (!this.nextTurn || !lane.current || lane.current.signal.aborted) return false;
+    // A sentinel's own step in its chat: it is on the sentinel's accounts, never in a turn a member started.
+    if (member === undefined) return lane.startedBy !== undefined && sentinelBehind(this.store.getState().projects, lane.channel) !== undefined;
+    return lane.turnOf !== undefined && member !== lane.turnOf;
+  }
+
+  /** On a factory: told whose message is next in a conversation, before its run reads the account and model (factory/runs-here.ts). */
+  attachTurns(next: NextTurn | undefined, ranOn?: (channel: string) => RanOn | undefined): void {
+    this.ranOn = ranOn;
+    this.nextTurn = next;
+  }
+
+  /** Whose turn starts: the message's sender, or (a run that goes on, a compaction) whoever's the last run here was. */
+  private beginTurn(lane: Lane, head: Waiting | undefined): void {
+    if (!this.nextTurn) return;
+    lane.startedBy = head && this.requestMembers.get(head.body.requestId);
+    lane.turnOf = this.nextTurn(lane.channel, lane.startedBy, lane.turnOf);
+  }
+
+  /**
+   * On a factory: what the asking member starts here beside a message (a side question, the agent's
+   * own terminal) runs on their account. Only for that call: whose turn it is stays as it was, so a
+   * run that goes on later is still its member's. Refused while another member's turn runs.
+   */
+  turnFor<T>(channel: string, work: () => T): T {
+    const by = currentAsker();
+    const next = this.nextTurn;
+    if (!next || by?.kind !== 'member') return work();
+    const lane = this.lanes.get(channel);
+    if (lane?.current) {
+      if (lane.turnOf !== undefined && lane.turnOf !== by.id) throw new Error('Another member’s turn runs in this chat now. Try again when it ends, or send a message: it waits its turn.');
+      return work();
+    }
+    const was = next(channel, undefined, lane?.turnOf);
+    next(channel, by.id);
+    try {
+      return work();
+    } finally {
+      next(channel, was);
+    }
+  }
+
+  /** The secret values this conversation's runs get here (a member's GitHub token, the project's variables). */
+  secretsOf(channel: string): string[] {
+    const env = this.ownerEnv?.(channel) ?? {};
+    return [...new Set(Object.entries(env).flatMap(([k, v]) => (/^GIT_(AUTHOR|COMMITTER)_|^GIT_CONFIG_|^GIT_TERMINAL/.test(k) || v.length < 8 ? [] : [v])))].sort((a, b) => b.length - a.length);
+  }
+
   /** On a factory: what a conversation's runs get as its owner's (git identity and GitHub token: factory/git-owner.ts). */
   attachOwnerEnv(env: ((channel: string) => Readonly<Record<string, string>> | undefined) | undefined): void {
     this.ownerEnv = env;
@@ -1814,11 +1895,13 @@ export class AgentHost {
   }
 
   /** Taken out of a factory's queue (its owner or an admin): what waits in this conversation goes, each card saying so. How many. */
-  dropWaiting(channel: string, why: string): number {
+  dropWaiting(channel: string, why: string, member?: string): number {
     const lane = this.lanes.get(channel);
-    const dropped = lane?.waiting.filter((w) => !w.compact) ?? [];
+    // `member`: another member's messages stay (what nobody wrote goes on with that member's work, so it goes).
+    const goes = (w: Waiting): boolean => !w.compact && (member === undefined || (this.requestMembers.get(w.body.requestId) ?? member) === member);
+    const dropped = lane?.waiting.filter(goes) ?? [];
     if (!lane || !dropped.length) return 0;
-    lane.waiting = lane.waiting.filter((w) => w.compact);
+    lane.waiting = lane.waiting.filter((w) => !goes(w));
     for (const { from, body } of dropped) this.emitAgent(body.requestId, from, 'error', why, body.channel);
     return dropped.length;
   }
@@ -2101,7 +2184,7 @@ export class AgentHost {
       // it checked (task_get, task_list, task_brief_edit, task_attach_proof; board-tools.ts CHECK_TOOLS).
       const planFirst = body.plan && !planHome;
       // Sentinels (your own runs): a sentinel run's Claude step gets its brief, and the task tools (it makes tasks).
-      const sentinel = from === this.selfId && !place?.syncMain ? this.deps.sentinel?.(body.channel, from) : undefined;
+      const sentinel = from === this.selfId && !place?.syncMain ? this.deps.sentinel?.(body.channel, from, this.requestMembers.get(body.requestId)) : undefined;
       // Other chats (core/chat-links): only runs you asked for find and read them, never a friend's, a guest's or an external agent's.
       // A Look sentinel's run and one syncing main send to none: a message makes a chat act, with nobody there.
       // An Ask chat (BLG-63) only reads: it gets no way to send at all.
@@ -2394,7 +2477,7 @@ export class AgentHost {
     const agent = this.agent as AgentBackend;
     if (!agent.terminal) throw new Error('This agent has no terminal of its own in Beluga.');
     if (this.runningIn(channel)) throw new Error(TERM_BUSY);
-    const place = this.deps.workspaces?.place(channel);
+    const place = this.turnFor(channel, () => this.deps.workspaces?.place(channel));
     if (!place) throw new Error('That conversation is archived or its folder is gone.');
     const requesterName = peerName(this.store.getState(), this.selfId);
     const worktree = place.autoEdit && !place.askOnly ? place.cwd : undefined;
@@ -2405,7 +2488,8 @@ export class AgentHost {
     const setup = worktree && channel.startsWith('ws:') ? this.deps.setup?.(channel) : undefined;
     const requestId = `term-${randomUUID()}`;
     this.deps.questions.track(requestId, this.selfId, channel);
-    return agent.terminal(
+    // Its account and git are read as it launches: the member's who opens it.
+    return this.turnFor(channel, () => agent.terminal!(
       {
         terminal: true,
         ...this.links.linkOf(channel),
@@ -2434,7 +2518,7 @@ export class AgentHost {
         env: { ...this.deps.envFor?.(channel, place.cwd), ...this.ownerEnv?.(channel), ...(phone?.env ?? {}), ...tag },
       },
       sink,
-    );
+    ));
   }
 
   /**

@@ -27,7 +27,13 @@ export interface ExecDeps {
   readonly store: Pick<Store, 'dispatch'>;
   readonly run?: ShellRunner;
   readonly home?: string;
+  /** The longest a command may take (default MAX_SHELL_SECONDS; a copy's command gets COPY_MAX_SECONDS). */
+  readonly maxSeconds?: number;
+  readonly signal?: AbortSignal;
 }
+
+/** run_on_place's command, in its own copy: a whole test suite or a build. */
+export const COPY_MAX_SECONDS = 3600;
 
 const DEFAULT_SECONDS = 120;
 
@@ -39,8 +45,8 @@ export async function execHere(ask: ExecAsk, deps: ExecDeps): Promise<ShellReply
   if (isSecretPath(dir) || isSecretPath(cwd)) return { ok: false, error: 'That folder holds secrets, so Beluga never runs commands there' };
   const info = await fs.stat(cwd).catch(() => undefined);
   if (!info?.isDirectory()) return { ok: false, error: `There is no folder at ${ask.cwd ?? dir}` };
-  const seconds = Math.min(MAX_SHELL_SECONDS, Math.max(1, Math.round(ask.timeoutSec ?? DEFAULT_SECONDS)));
-  const res = await (deps.run ?? runShell)(ask.command, cwd, seconds * 1000);
+  const seconds = Math.min(deps.maxSeconds ?? MAX_SHELL_SECONDS, Math.max(1, Math.round(ask.timeoutSec ?? DEFAULT_SECONDS)));
+  const res = await (deps.run ?? runShell)(ask.command, cwd, seconds * 1000, deps.signal);
   const kept = keepTail(res.output);
   const place = tilde(cwd, home);
   const short = ask.command.replace(/\s+/g, ' ').trim().slice(0, 80);

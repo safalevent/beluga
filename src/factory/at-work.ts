@@ -1,6 +1,7 @@
 import path from 'node:path';
 import type { Store } from '../core/store.js';
 import { busyTerminals, psHere, runningHere } from '../machines/versions.js';
+import { copiesAtWork } from '../machines/warm-copies-here.js';
 import { ShortLived } from './run-there.js';
 
 export interface AtWorkSession {
@@ -19,7 +20,7 @@ export async function factoryAtWork(session: AtWorkSession, dir: string, queued:
   const procs = shells.length ? await psHere() : [];
   const here = runningHere(state, procs ? busyTerminals(procs, shells) : shells.length);
   const sessions = state.claudeCode.sessions.filter((s) => s.status === 'working' && !s.own).length;
-  const commands = new ShortLived(path.join(dir, 'run-there.json')).list().length;
+  const commands = new ShortLived(path.join(dir, 'run-there.json')).list().length + copiesAtWork(session);
   const some = (n: number, one: string, many: string): string[] => (n ? [`${n} ${n === 1 ? one : many}`] : []);
   return [
     ...here,

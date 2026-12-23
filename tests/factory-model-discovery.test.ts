@@ -166,7 +166,7 @@ describe('a server that swapped its model (BLG-1729)', () => {
     const discovery = new ModelDiscovery({ dir, keys: new ProjectEnv(dir), ports: [port] });
     let look: ((channel: string) => Promise<void>) | undefined;
     const host = { attachFactoryQueue: () => undefined, yieldRun: () => false, dropWaiting: () => 0, attachLocalRuns: (_of: unknown, before?: typeof look) => void (look = before) };
-    const runs = new FactoryRuns({ store, subscriptions: subs, host, dir, name: () => 'Lucebox', command: () => undefined, spawn: () => ({}) as Live, discovery, asker: () => ADMIN, isAdmin: () => true }).attach();
+    const runs = new FactoryRuns({ store, subscriptions: subs, host, dir, name: () => 'Lucebox', command: () => undefined, spawn: () => ({}) as Live, discovery, asker: () => MEMBER, isAdmin: () => true }).attach();
     try {
       await discovery.refresh();
       const pick = { kind: 'local', endpoint, model: 'qwen3.8-flash-next' } as const;

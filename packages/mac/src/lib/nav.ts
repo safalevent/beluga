@@ -103,6 +103,22 @@ function step(dir: -1 | 1): boolean {
   return true;
 }
 
+/**
+ * A page that settles into another by itself (Sentinel, with its chat docked beside it): the same
+ * step in the history, so Back goes to the page before, not into it again.
+ */
+export function settleInto(go: () => void): void {
+  if (restoring || !bound) return go();
+  restoring = true;
+  try {
+    go();
+  } finally {
+    restoring = false;
+  }
+  const state = bound.client.store.getState();
+  setHistory(replaceCurrent(history, { view: state.view, panels: snapshotOf(state) }));
+}
+
 /** Back or Forward is showing its page now (a view change seen at this moment is theirs). */
 export const navRestoring = (): boolean => restoring;
 

@@ -14,9 +14,9 @@
   <!-- Merged into the app's Info.plist by Tauri. macOS shows these words when it asks. -->
   <key>NSAppleEventsUsageDescription</key>
   <string>Claude can work with your other apps for you, such as Finder or Safari, when you ask it to.</string>
-  <!-- Settings › Voice: speaking instead of typing, written down on this Mac. -->
+  <!-- Settings › Voice: speaking instead of typing. -->
   <key>NSMicrophoneUsageDescription</key>
-  <string>Beluga writes down what you say, on this Mac, so you can speak to Claude instead of typing, and carries your voice in calls with friends. Recordings are written down here and never leave your Mac.</string>
+  <string>Beluga writes down what you say, so you can speak instead of typing, and carries your voice in calls with friends. Claude Code can write it down (the sound goes to Anthropic), or a model on this Mac: you choose in Settings › Voice.</string>
   <key>NSCameraUsageDescription</key>
   <string>Beluga shows your camera to the friends you're in a call with, straight from this Mac to theirs.</string>
 </dict>

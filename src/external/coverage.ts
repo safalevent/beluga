@@ -90,6 +90,7 @@ const REASONS = {
     CALL_PORT: 'It opens a local port for a call line: only the call\'s own window asks for one.',
     PHONE_SCREEN: 'The phone\'s own screen and link: the same work has its tools (chat, file, board).',
     REMOTE_VIEW: 'It brings a file of another computer to this screen for a person to open or see: an agent reads it there with its own tools.',
+    MICROPHONE: 'It opens this computer’s microphone for a person speaking into Beluga’s window: an agent has no voice.',
     CHAT_DROP: 'It sends a folder a person dropped or pasted on a chat, with their message: an agent sends files with its own tools.',
   },
   not_yet: {
@@ -107,7 +108,7 @@ const { SECRET_VALUES, ENV_LIST, TEAM_ENV, FORK_SECRETS, TRACES, TURN, COMPUTER_
 const { PAIRING, SIGN_IN, COMPUTER_PAIRING, COPIED_INSTALL, DEVICE_LINK } = REASONS.sign_in;
 const { INSTALLS, VIEW_SOURCE, COMPUTER_INSTALL, KEEP_RUNNING, COMPUTER_SETUP, FACTORY_INSTALL } = REASONS.install;
 const { SUBSCRIPTIONS, ACCOUNT, GIT_IDENTITY, PUBLISH } = REASONS.account;
-const { WINDOW_LOAD, PREVIEW, MCP_APP, SAVE_PANEL, AGENT_TERM, SCREEN_REPORT, CALL_PORT, PHONE_SCREEN, REMOTE_VIEW, CHAT_DROP } = REASONS.window;
+const { WINDOW_LOAD, PREVIEW, MCP_APP, SAVE_PANEL, AGENT_TERM, SCREEN_REPORT, CALL_PORT, PHONE_SCREEN, REMOTE_VIEW, CHAT_DROP, MICROPHONE } = REASONS.window;
 const { MOVE, OUTBOX } = REASONS.not_yet;
 
 export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
@@ -417,6 +418,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'slack.pause': 'gated',
   'slack.channels': 'gated',
   'slack.setReplies': 'gated',
+  'slack.endSummary': 'gated',
   'slack.setRunMentionsOn': 'gated',
   // Factories (BLG-1573): reading one and acting on your own work there are tools, each after a card,
   // and the factory checks each call as the member's own. Who gets in, sign-ins, keys, upkeep and answers stay a person's.
@@ -432,6 +434,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'factory.setIcon': { refused: FACTORY_UPKEEP },
   'factory.update': { refused: FACTORY_UPKEEP },
   'factory.repair': { refused: FACTORY_UPKEEP },
+  'factory.connect': { refused: FACTORY_UPKEEP },
   'factory.access.set': 'gated',
   'factory.knock': 'gated',
   'factory.knock.answer': { refused: APPROVALS },
@@ -467,9 +470,11 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'factory.pickUp': 'gated',
   'factory.follow': 'gated',
   'factory.unfollow': 'gated',
+  'factory.sorting.set': { refused: DEVICE_LINK },
   'factory.slack.connect': { refused: FACTORY_SLACK },
   'factory.slack.disconnect': { refused: FACTORY_SLACK },
   'factory.slack.take': { refused: DEVICE_LINK },
+  'factory.slack.mine': { refused: DEVICE_LINK },
   'support.answer': 'gated',
   // Consent to usage statistics is the person's own, made at a screen: never an agent's.
   'acp.agents': 'covered',
@@ -601,6 +606,10 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'sentinel.dataExport': 'covered',
   'sentinel.dataReveal': 'ui_only',
   'sentinel.runRow': 'covered',
+  'sentinel.syncList': { refused: DEVICE_LINK },
+  'sentinel.syncRuns': { refused: DEVICE_LINK },
+  'sentinel.syncMetric': { refused: DEVICE_LINK },
+  'sentinel.syncNow': { refused: DEVICE_LINK },
   'sentinel.chatNew': 'covered',
   'sentinel.chatOpen': 'covered',
   'sentinel.chatClear': 'covered',
@@ -836,6 +845,12 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'voice.models': 'gated',
   'voice.prepare': 'gated',
   'voice.transcribe': 'gated',
+  'voice.claude': { refused: MICROPHONE },
+  'voice.claudeWarm': { refused: MICROPHONE },
+  'voice.claudeStart': { refused: MICROPHONE },
+  'voice.claudeWords': { refused: MICROPHONE },
+  'voice.claudeStop': { refused: MICROPHONE },
+  'voice.claudeCancel': { refused: MICROPHONE },
   'terminalImport.detect': 'gated',
   'agentTerm.open': { refused: AGENT_TERM },
   'agentTerm.takeOver': { refused: AGENT_TERM },
@@ -879,6 +894,11 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'machines.download.fetch': { refused: MOVE },
   'machines.download.piece': { refused: MOVE },
   'machines.exec': { refused: DEVICE_LINK },
+  'machines.copies.ready': { refused: DEVICE_LINK },
+  'machines.copies.run': { refused: DEVICE_LINK },
+  'machines.copies.remove': { refused: DEVICE_LINK },
+  'machines.runs.remove': { refused: DEVICE_LINK },
+  'machines.runs.leave': { refused: DEVICE_LINK },
   'machines.runThere': { refused: DEVICE_LINK },
   'machines.ask': { refused: DEVICE_LINK },
   'machines.ask.wait': { refused: DEVICE_LINK },
@@ -989,9 +1009,13 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'workspaces.moveDone': { refused: MOVE },
   'workspaces.moveLand': { refused: MOVE },
   'workspaces.movePack': { refused: MOVE },
+  'workspaces.copyPack': { refused: MOVE },
   'workspaces.moveReceive': { refused: MOVE },
   'workspaces.moveUndo': { refused: MOVE },
   'workspaces.ports': 'covered',
   'chats.resolve': 'gated',
   'chats.snapshot': 'gated',
+  'chats.knock': 'gated',
+  'chats.cancelKnock': 'gated',
+  'chats.answerKnock': { refused: APPROVALS },
 };

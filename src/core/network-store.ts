@@ -47,7 +47,9 @@ export type NetworkAction =
   /** Every conversation's missed calls now. */
   | { type: 'net_missed_calls'; missed: Readonly<Record<string, readonly MissedCallView[]>> }
   /** The network stopped. */
-  | { type: 'net_off' };
+  | { type: 'net_off' }
+  /** It is turned on and didn't start: why (it tries again by itself). */
+  | { type: 'net_down'; why: string };
 
 /** Friend requests kept at once (both ways). */
 export const MAX_OFFERS = 40;
@@ -142,11 +144,12 @@ export function reduceNetwork(state: NetworkSlice, action: NetworkAction): Netwo
     }
     case 'net_messages':
       return { network: { ...state.network, messages: { ...state.network.messages, ...Object.fromEntries(Object.entries(action.messages).map(([k, v]) => [k, v.slice(-KEEP_MESSAGES)])) } } };
+    case 'net_down':
     case 'net_off': {
       // Friend requests came through the room: they're still there when the network comes back on.
       // So are the calls you missed (the room's too): they're kept on disk, not by the network.
       const { offers, missedCalls } = state.network;
-      return { network: { ...NO_NETWORK, ...(offers?.length ? { offers } : {}), ...(missedCalls ? { missedCalls } : {}) } };
+      return { network: { ...NO_NETWORK, ...(offers?.length ? { offers } : {}), ...(missedCalls ? { missedCalls } : {}), ...(action.type === 'net_down' ? { down: action.why } : {}) } };
     }
     default:
       return state;

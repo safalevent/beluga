@@ -1,4 +1,5 @@
-import { mkdtempSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { mkdtempSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
@@ -158,6 +159,26 @@ describe('the network as a core service', () => {
   }, 30_000);
 });
 
+describe('a lock left by a Beluga that ended', () => {
+  it('starts although another program has its process number now (BLG-1771)', async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'klaud-net-stale-'));
+    const widget = spawn(process.execPath, ['-e', 'setInterval(() => undefined, 1000)'], { stdio: 'ignore' });
+    const start = (): Promise<NetworkService> => startNetwork({ store: new Store(initialState('room')), identity: generateIdentity(), name: 'x', dir, bootstrap: testnet.bootstrap, host: '127.0.0.1', timing: FAST });
+    try {
+      const file = path.join(dir, 'network.lock');
+      writeFileSync(file, `${widget.pid}\n`);
+      // It ran before the lock was written: it may well hold it.
+      await expect(start()).rejects.toThrow(/already on the network/);
+      const lastNight = new Date(Date.now() - 12 * 3_600_000);
+      utimesSync(file, lastNight, lastNight);
+      services.push(await start());
+      expect(readFileSync(file, 'utf8').trim()).toBe(String(process.pid));
+    } finally {
+      widget.kill('SIGKILL');
+    }
+  }, 30_000);
+});
+
 describe('turning the network on and off while Beluga runs', () => {
   // Not on Windows: chmod can’t make a folder unwritable on Windows.
   it.skipIf(process.platform === 'win32')('starts it live, stops it, and says why when it can’t start', async () => {
@@ -182,8 +203,13 @@ describe('turning the network on and off while Beluga runs', () => {
       expect(networkSwitchOf(session)).toBeUndefined();
 
       // A real network with nowhere to keep its files: the error comes back to whoever turned it on.
-      const broken = networkSwitch({ session: {}, store, identity: generateIdentity(), name: 'x', dir: '/dev/null/klaud', demo: false, warn: () => undefined }, {});
+      // It is on in Settings and failed at the start: turning it on is a new try, and screens know why it's down.
+      const broken = networkSwitch({ session: {}, store, identity: generateIdentity(), name: 'x', dir: '/dev/null/klaud', demo: false, warn: () => undefined }, { network: true });
+      await settle(() => store.getState().network.down !== undefined);
       await expect(broken.set(true)).rejects.toThrow();
+      expect(store.getState().network.down).toBeTruthy();
+      await broken.set(false);
+      expect(store.getState().network).toEqual(NO_NETWORK);
       await broken.stop();
     } finally {
       if (before === undefined) delete process.env.KLAUD_NETWORK;

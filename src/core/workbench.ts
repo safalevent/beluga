@@ -996,7 +996,9 @@ export class Workbench {
    * sentence (a review is required, it conflicts…).
    */
   async mergePr(id: string, opts: MergeOptions): Promise<MergeOutcome> {
-    return this.mergeOnGitHub(id, opts, false);
+    const out = await this.mergeOnGitHub(id, opts, false);
+    if (!out.ok) this.deps.controller.mergeNotDone(id);
+    return out;
   }
 
   /**

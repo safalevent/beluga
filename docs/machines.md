@@ -380,7 +380,9 @@ used going first). Secrets are never kept or copied. Forgetting a computer clear
 - **Move to This Mac** (BLG-1466). A worktree that runs on another computer of yours shows one line
   above its message box: **Runs on Lenovo**, and that you drive it from here. Work you started on
   that computer itself shows there too; there is nothing to take over, because it is already yours.
-  **Move to This Mac** moves it here, as **Continue On ▸ This Mac** does.
+  **Move to This Mac** moves it here, as **Continue On ▸ This Mac** does. The line goes away with your
+  first message; the header and the place in the message box still say where it runs. It comes back
+  while that computer is offline, and while a move waits, runs or has failed.
 - **Move When It's Back.** The move needs that computer on: its changes not committed and its
   conversation are only there. While it's offline, the line says so (**Runs on Lenovo, which is
   offline, seen 2 h ago**) and offers **Move When It's Back**. The move then waits on this Mac, even
@@ -397,6 +399,9 @@ used going first). Secrets are never kept or copied. Forgetting a computer clear
   picks up the conversation.
 - **A chat's place chip** works the same way: a pick moves nothing until your next message, and its ✕
   takes the pick back. **⋯ › Continue On ▸** moves the chat at once.
+- **A model that isn't there.** When the computer it goes to doesn't have the chat's agent or model, a
+  dialog says so and lists what that computer has. **Continue** moves it with your pick; **Cancel**
+  leaves it where it is.
 - **A plan's ⋯ › Move To ▸** moves it between milestones (**Pause and Move** while something runs in
   it). Its worktrees' changes not committed and scratch files go along as they are, never committed
   for you: each milestone's next agent there finds them in its new worktree (a patch that no longer

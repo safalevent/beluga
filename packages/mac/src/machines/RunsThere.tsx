@@ -1,3 +1,4 @@
+import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useSyncExternalStore } from 'react';
 import { channelOf } from '@beluga/core/store.js';
 import type { SocketClient } from '@beluga/ipc/socket-client.js';
@@ -7,6 +8,12 @@ import { Button } from '../components/ui.js';
 import { useActions } from '../lib/actions.js';
 import { type UiStore, toast, useApp, useBeluga, useMachine } from '../lib/beluga.js';
 import { thisComputer, upFirst } from '../lib/os-words.js';
+import { useStill } from '../lib/use-still.js';
+import { openSheet } from '../lib/sheets.js';
+import type { FactoryView } from '@beluga/shared/factory.js';
+import { useFactories } from '../factory/join/factories.js';
+import type { Fit, MovedPick } from './moved-agent.js';
+import { carriedAgent, fitOn, settleAgent } from './settle-agent.js';
 import { sameDeep } from '../lib/stable.js';
 import { MachineMark } from './MachineMark.js';
 import { seenAgo } from './model.js';
@@ -15,10 +22,12 @@ import { projectHere } from './move-targets.js';
 import { clientOf } from './start-there.js';
 import { useMachines } from './use-machines.js';
 import c from './machines.module.css';
+import { useFactoryItem } from '../factory/item/use-factory-item.js';
 
 /**
  * A worktree that runs on another computer of yours (BLG-1466), on its page here: a line above the
- * box says where it runs and that you drive it from here, with Move to This Mac. While that
+ * box says where it runs and that you drive it from here, with Move to This Mac. It is there until
+ * the conversation starts, then folds away: the header and the box's chip say the place. While that
  * computer is off, the line says so and offers Move When It's Back, which waits (machines/move-here-model.ts)
  * and starts by itself once it answers.
  */
@@ -26,24 +35,29 @@ import c from './machines.module.css';
 const useMoves = () => useSyncExternalStore(subscribeMoves, getMoves);
 
 /** The worktree on this page, when it runs on one of your computers and can move. */
-function useRemoteWorktree(): { readonly id: string; readonly name: string } | undefined {
+function useRemoteWorktree(): { readonly id: string; readonly name: string; readonly talked: boolean } | undefined {
   const machine = useMachine();
   const found = useApp((st) => {
     const channel = channelOf(st.view);
     if (!channel.startsWith('ws:')) return undefined;
     const ws = st.projects.flatMap((p) => p.workspaces).find((w) => w.id === channel.slice(3));
-    return ws && ws.kind === 'worktree' && ws.branch && !ws.archived ? { id: ws.id, name: ws.name } : undefined;
+    return ws && ws.kind === 'worktree' && ws.branch && !ws.archived 
+      ? // Its session says so before its messages have loaded: an old conversation never shows it for a moment.
+        { id: ws.id, name: ws.name, talked: Boolean(ws.sessionId) || st.log.some((l) => l.channel === channel && (l.type === 'chat' || l.type === 'agent')) }
+      : undefined;
   }, sameDeep);
   return machine ? found : undefined;
 }
 
 export function RunsThereStrip() {
+  const item = useFactoryItem();
   const { home } = useBeluga();
   const machineId = useMachine();
   const ws = useRemoteWorktree();
   const machines = useMachines(home);
   const moves = useMoves();
   const actions = useActions();
+  const still = useStill();
   const machine = machines.find((m) => m.id === machineId);
   const key = machine && ws ? moveKey(machine.id, ws.id) : '';
   const move = key ? moves[key] : undefined;
@@ -56,27 +70,46 @@ export function RunsThereStrip() {
   }, [move, key, actions]);
 
   if (!machine || !ws) return null;
+  const { talked } = ws;
   const here = upFirst(thisComputer());
   const online = machine.status === 'online';
   const ask = (): void => putMove(key, { machine: machine.id, machineName: machine.name, wsId: ws.id, wsName: ws.name, phase: 'waiting' });
   const cancel = (): void => putMove(key, undefined);
-  const { title, sub, action } = stripWords(machine, move, here, online, { ask, cancel });
+  const words = stripWords(machine, move, here, online, { ask, cancel });
+  // Someone else's on a factory isn't moved away from here: its ••• has Copy (continue-on.ts).
+  const { title, sub, action } = item && !item.mine && !move ? { ...words, action: undefined } : words;
+
+  // It introduces the place, and goes with your first message; after that only for what you must know.
+  const shows = !talked || !online || move !== undefined;
 
   return (
-    <div className={c.runsThere} role="status" aria-label={`Runs on ${machine.name}`}>
-      <MachineMark machine={machine} size={14} />
-      <span className={c.runsThereWords}>
-        <span className={c.runsThereTitle}>{title}</span>
-        {sub ? <span className={c.runsThereSub}>{sub}</span> : null}
-      </span>
-      {action ? (
-        <Button variant="quiet" size="small" onClick={action.run}>
-          {action.label}
-        </Button>
+    // Per worktree: going to another page never plays it.
+    <AnimatePresence key={ws.id} initial={false}>
+      {shows ? (
+        <motion.div key="strip" className={c.runsThereFold} initial={folded} animate={open} exit={folded} transition={still ? { duration: 0 } : FOLD}>
+          <div className={c.runsThere} role="status" aria-label={`Runs on ${machine.name}`}>
+            <MachineMark machine={machine} size={14} />
+            <span className={c.runsThereWords}>
+              <span className={c.runsThereTitle}>{title}</span>
+              {sub ? <span className={c.runsThereSub}>{sub}</span> : null}
+            </span>
+            {action ? (
+              <Button variant="quiet" size="small" onClick={action.run}>
+                {action.label}
+              </Button>
+            ) : null}
+          </div>
+        </motion.div>
       ) : null}
-    </div>
+    </AnimatePresence>
   );
 }
+
+const open = { height: 'auto', opacity: 1, y: 0 } as const;
+/** Gone towards the box, as the message that ends it leaves it. */
+const folded = { height: 0, opacity: 0, y: 6 } as const;
+/** It fades before the room it took closes, so its words are never cut. */
+const FOLD = { height: { duration: 0.3, delay: 0.12, ease: [0.4, 0, 0.2, 1] }, opacity: { duration: 0.18, ease: 'easeOut' }, y: { duration: 0.24, ease: 'easeOut' } } as const;
 
 interface StripWords {
   readonly title: string;
@@ -102,22 +135,46 @@ function stripWords(machine: MachineView, move: MoveHere | undefined, here: stri
 export function useMoveHereRunner(home: SocketClient, windowUi: UiStore): void {
   const machines = useMachines(home);
   const moves = useMoves();
+  const factories = useFactories();
   useEffect(() => {
     const online = new Set(machines.filter((m) => m.status === 'online').map((m) => m.id));
     for (const move of dueMoves(moves, online)) {
       const machine = machines.find((m) => m.id === move.machine);
-      if (machine) void runMove(home, windowUi, machine, move);
+      if (machine) void runMove({ home, windowUi, machine, factory: factories.find((f) => f.id.startsWith(machine.id)) }, move);
     }
-  }, [machines, moves, home, windowUi]);
+  }, [machines, moves, home, windowUi, factories]);
 }
 
-async function runMove(home: SocketClient, windowUi: UiStore, machine: MachineView, move: MoveHere): Promise<void> {
+interface MoveFrom {
+  readonly home: SocketClient;
+  readonly windowUi: UiStore;
+  readonly machine: MachineView;
+  /** That computer as a factory, when it is one. */
+  readonly factory: FactoryView | undefined;
+}
+
+/** Can it go on here as it is? Undefined: that computer doesn't list it yet, so the move itself says. */
+function fitHere(from: SocketClient, { home, factory }: MoveFrom, wsId: string): Fit | undefined {
+  const st = from.store.getState();
+  const ws = st.projects.flatMap((p) => p.workspaces).find((w) => w.id === wsId);
+  return ws && fitOn(carriedAgent(ws, st, factory), home);
+}
+
+/** `picked`: the agent you picked for it here. */
+async function runMove(at: MoveFrom, move: MoveHere, picked?: MovedPick): Promise<void> {
+  const { home, windowUi, machine } = at;
   const key = moveKey(move.machine, move.wsId);
   const here = upFirst(thisComputer());
   const step = (words: string): void => putMove(key, { ...move, phase: 'moving', words });
   step(`Reaching ${machine.name}…`);
   try {
     const from = await clientOf(machine, { home, windowUi });
+    const fit = picked ? { pick: picked } : fitHere(from, at, move.wsId);
+    if (fit && 'missing' in fit) {
+      putMove(key, undefined);
+      openSheet({ kind: 'pick_agent', missing: fit.missing, place: here, client: home, run: (pick) => void runMove(at, move, pick) });
+      return;
+    }
     await continueOn({
       from,
       to: home,
@@ -129,6 +186,8 @@ async function runMove(home: SocketClient, windowUi: UiStore, machine: MachineVi
       onStep: step,
       // Its strip opens it here (above), before the one there is archived and its page gone.
       onLanded: async (made) => {
+        // Before the one there is archived: if its agent can't be set, the move is taken back and it stays there.
+        if (fit) await settleAgent(home, made, fit.pick);
         await home.call('workspaces.load', made).catch(() => undefined);
         putMove(key, { ...move, phase: 'done', made });
       },

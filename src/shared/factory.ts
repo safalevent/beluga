@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { FactoryAway } from './factory-away.js';
 
 /**
  * A factory (BLG-1521): one always-on computer that runs Beluga and that a team works on together.
@@ -38,9 +39,10 @@ export const Member = z
 export type Member = z.infer<typeof Member>;
 
 /**
- * Who may see and work on an item. `open`: every member sees it and works on it (the default).
- * `claimed`: everyone sees it, only its owner (and whom they let in) works on it; the rest Knock.
- * `private`: only its owner and whom they let in see it.
+ * Who may see and edit an item. Screens say it as two permissions (BLG-1767), "People can see it" and
+ * "People can edit it"; these are the names older Belugas know.
+ * `open`: every member sees and edits it. `claimed`: everyone sees it, only its owner (and whom they
+ * let in) edits it; the rest Knock. `private` (new work): only its owner and whom they let in see it.
  */
 export const ACCESS = ['open', 'claimed', 'private'] as const;
 export const Access = z.enum(ACCESS);
@@ -315,6 +317,22 @@ export const ClaimableTask = z
   .strict();
 export type ClaimableTask = z.infer<typeof ClaimableTask>;
 
+/** What a member's messages in a chat on a factory run with (BLG-1766): the account, and the agent, model and effort (unset: the default there; effort null: it decides). */
+export const ItemPick = z
+  .object({
+    runsWith: RunsWith.optional(),
+    // As protocol.ts AgentRef (the phone reads this file, not that one).
+    agent: z.object({ runtime: z.string().regex(/^[a-z][\w-]{0,31}$/), model: z.string().min(1).max(64).optional(), label: z.string().min(1).max(64) }).strict().optional(),
+    model: z.string().max(100).optional(),
+    effort: z.string().max(20).nullable().optional(),
+  })
+  .strict();
+export type ItemPick = z.infer<typeof ItemPick>;
+
+/** What an answer in a chat on a factory ran on (BLG-1766): whose turn, on whose account, and the model when it is known. Never the account's name. */
+export const RanOn = z.object({ by: z.string().max(200), account: z.enum(['mine', 'factory', 'local']), model: z.string().max(200).optional() }).strict();
+export type RanOn = z.infer<typeof RanOn>;
+
 /** A chat, worktree, plan or sentinel on a factory, as members see it (private ones only to whom may see them). */
 export const FactoryItem = z
   .object({
@@ -326,6 +344,12 @@ export const FactoryItem = z
     chat: z.string().min(1).max(200).optional(),
     /** What it was picked to run with (BLG-1729). Unset: its owner's default there. An older factory leaves it out. */
     runsWith: RunsWith.optional(),
+    /** Whose turn it is, or was last: `runsWith` and the chat's own model are theirs (BLG-1766). An older factory leaves these three out. */
+    by: PeerId.optional(),
+    /** What your messages in it run with. */
+    yours: ItemPick.optional(),
+    /** What its owner's messages in it run with. */
+    owners: ItemPick.optional(),
     /** Running now (a chat's or worktree's agent, a sentinel's run). */
     running: z.boolean(),
     /** A plan's tasks a member may claim. */
@@ -375,7 +399,7 @@ export const Waiting = z
   .strict();
 export type Waiting = z.infer<typeof Waiting>;
 
-/** A run of a factory sentinel you hear of (BLG-1539: yours, followed, or For the Team): its result. */
+/** A run of a factory sentinel you hear of (BLG-1539: yours or followed): its result. */
 export const FactoryNews = z
   .object({
     id: z.string().min(1).max(120),
@@ -497,6 +521,8 @@ export const FactoryView = z
     online: z.boolean(),
     /** Offline because its link dropped and your Beluga is linking again (BLG-1677): the app says Reconnecting. */
     reconnecting: z.boolean().optional(),
+    /** Why it can't be reached, once your Beluga knows (shared/factory-away.ts). Said here, never by the factory. */
+    away: FactoryAway.optional(),
     version: z.string().max(40),
     you: z
       .object({
@@ -520,6 +546,8 @@ export const FactoryView = z
     waiting: z.array(Waiting).optional(),
     /** Your work it ran while you were away (BLG-1617): Ready to pick up. */
     pickUp: z.array(PickUp).max(50).optional(),
+    /** The sentinels your app keeps a copy of there: `rev` changes when any of them did, so it takes what's new. An older factory leaves it out. */
+    sentinels: z.object({ rev: z.string().max(80) }).strict().optional(),
     /** Results of the factory's sentinels you hear of (BLG-1539), newest first. */
     news: z.array(FactoryNews).max(50).optional(),
     runners: z.array(Runner),
@@ -529,7 +557,8 @@ export const FactoryView = z
     limits: QueueLimits,
     /** Load per core now (0 = idle, 1 = every core busy). */
     load: z.number().nonnegative(),
-    slack: z.object({ connected: z.boolean(), team: z.string().max(120).optional() }).strict(),
+    /** `teamId`, `listening` (BLG-1783): whether it hears that team's mentions now, so its members' Belugas needn't. An older factory leaves them out. */
+    slack: z.object({ connected: z.boolean(), team: z.string().max(120).optional(), teamId: z.string().max(40).optional(), listening: z.boolean().optional() }).strict(),
     /** Its health in one line (BLG-1542); left out: not checked yet. */
     health: Health.optional(),
     /** How it looks after itself: admins only. */

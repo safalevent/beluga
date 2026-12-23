@@ -42,7 +42,7 @@ const Attachment = z
   })
   .passthrough();
 
-const Extras = z.object({ files: z.array(z.unknown()).optional(), attachments: z.array(z.unknown()).optional() }).passthrough();
+const Extras = z.object({ files: z.array(z.unknown()).optional(), attachments: z.array(z.unknown()).optional(), blocks: z.array(z.unknown()).optional() }).passthrough();
 
 /** The most images one brief carries (each one is a picture the agent reads). */
 export const MAX_IMAGES = 8;
@@ -72,6 +72,33 @@ export function filesOf(message: SlackMessage): SlackFile[] {
   });
   // A file Slack hides (a deleted one, one past a free plan's limit, Slack Connect's "ask for it") has nothing to read.
   return [...own, ...shared].filter((f) => f.mode !== 'tombstone' && f.mode !== 'hidden_by_limit' && Boolean(f.url_private_download || f.url_private));
+}
+
+/** How deep blocks are read (Slack's own nest three or four). */
+const MAX_BLOCK_DEPTH = 8;
+
+/** The words and links in Slack blocks, in reading order: any `text`, and a button's or link's address. */
+function wordsIn(node: unknown, depth = 0): string[] {
+  if (depth > MAX_BLOCK_DEPTH || typeof node !== 'object' || node === null) return [];
+  if (Array.isArray(node)) return node.flatMap((n) => wordsIn(n, depth + 1));
+  const o = node as Record<string, unknown>;
+  const text = typeof o['text'] === 'string' ? [o['text']] : wordsIn(o['text'], depth + 1);
+  const url = typeof o['url'] === 'string' && /^https?:\/\//.test(o['url']) ? [o['url']] : [];
+  return [...text, ...url, ...['fields', 'elements', 'accessory', 'title'].flatMap((k) => wordsIn(o[k], depth + 1))].map((t) => t.trim()).filter(Boolean);
+}
+
+/**
+ * What an app's post says in its blocks (an alert's details, its buttons' links): its `text` is often
+ * only a title for notifications (BLG-1774). A person's blocks repeat their text, so they are left out.
+ */
+export function blockText(message: SlackMessage): string[] {
+  const extra = Extras.safeParse(message);
+  if (!extra.success || !message.bot_id) return [];
+  const inAttachments = (extra.data.attachments ?? []).map((a) => (a as { blocks?: unknown } | null)?.blocks);
+  const words = [...wordsIn(extra.data.blocks), ...wordsIn(inAttachments)].filter((t) => !message.text.includes(t));
+  const text = [...new Set(words)].join('\n');
+  if (!text) return [];
+  return [text.length > MAX_SHARED_CHARS ? `${text.slice(0, MAX_SHARED_CHARS - 1)}…` : text];
 }
 
 /** The text of messages shared, forwarded or unfurled into `message`, one block each. */

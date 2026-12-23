@@ -40,6 +40,17 @@ export interface Copy {
   readonly offline?: boolean;
 }
 
+/** A picture's kept preview, and the picture's own size in pixels when the computer said it (BLG-1775). */
+export interface PreviewCopy extends Copy {
+  readonly w?: number;
+  readonly h?: number;
+}
+
+/** What's kept beside a preview: the version it was made from, and the picture's own size. */
+type KeptAbout = PreviewHave & Pick<PreviewCopy, 'w' | 'h'>;
+
+const pixels = (p: { readonly w?: unknown; readonly h?: unknown }): Pick<PreviewCopy, 'w' | 'h'> => (typeof p.w === 'number' && typeof p.h === 'number' && p.w > 0 && p.h > 0 ? { w: p.w, h: p.h } : {});
+
 /** Bigger than the asker's limit, so nothing came: its size there. */
 export interface TooBig {
   readonly path?: undefined;
@@ -47,6 +58,12 @@ export interface TooBig {
 }
 
 export const CANCELLED = 'Cancelled';
+
+/**
+ * How many pieces of a copy are asked for at once. One at a time, the link sat idle for a round trip
+ * after each (BLG-1775); not many more, so what you type to that computer isn't stuck behind them.
+ */
+const PIECES_AT_ONCE = 3;
 
 interface Fetching {
   readonly job: Promise<Copy | TooBig>;
@@ -118,7 +135,7 @@ export class FileCopies {
   /** Copies being fetched now, by where they go: two asks for one file share the fetch. */
   private readonly inFlight = new Map<string, Fetching>();
   /** Previews being fetched now, by where they go. */
-  private readonly previewing = new Map<string, Promise<Copy>>();
+  private readonly previewing = new Map<string, Promise<PreviewCopy>>();
   /** When each copy was last checked against the computer. */
   private readonly checked = new Map<string, number>();
   private trimming?: Promise<void>;
@@ -204,7 +221,7 @@ export class FileCopies {
    * `px` on its longest side: the whole file does not move. Kept here, and asked for again with the
    * version kept, so an unchanged picture comes with no bytes. Offline: the kept one, else an error.
    */
-  async preview(machine: string, name: string, remote: string, px: number, call: Call): Promise<Copy> {
+  async preview(machine: string, name: string, remote: string, px: number, call: Call): Promise<PreviewCopy> {
     const file = path.basename(remote.replace(/\\/g, '/'));
     if (isSecretPath(remote)) throw new Error(`${file} holds secrets, so it stays on ${name}`);
     const base = previewPathOf(this.opts.dir, machine, remote);
@@ -216,19 +233,24 @@ export class FileCopies {
     return job;
   }
 
-  private async getPreview(name: string, file: string, remote: string, base: string, px: number, call: Call): Promise<Copy> {
+  private async getPreview(name: string, file: string, remote: string, base: string, px: number, call: Call): Promise<PreviewCopy> {
     const kept = await this.keptPreview(base);
-    if (kept && this.now() - (this.checked.get(base) ?? -Infinity) < COPY_FRESH_MS) return this.used(kept.path, kept.mtimeMs);
+    const again = async (): Promise<PreviewCopy> => ({ ...(await this.used(kept!.path, kept!.mtimeMs)), ...pixels(kept!.about) });
+    if (kept && this.now() - (this.checked.get(base) ?? -Infinity) < COPY_FRESH_MS) return again();
     let got: Preview;
     try {
-      got = (await call('machines.download.thumb', [remote, px, ...(kept ? [kept.have] : [])])) as Preview;
+      got = (await call('machines.download.thumb', [remote, px, ...(kept ? [{ total: kept.about.total, mtime: kept.about.mtime }] : [])])) as Preview;
     } catch (err) {
-      if (kept && !keptWontDo(err)) return { ...(await this.used(kept.path, kept.mtimeMs)), offline: true };
+      if (kept && !keptWontDo(err)) return { ...(await again()), offline: true };
       throw new Error(copyTroubleWords(err, file, name));
     }
+    const about: KeptAbout = { total: got.total, mtime: got.mtime, ...pixels(got) };
+    const note = (): Promise<void> => fs.writeFile(`${base}.json`, JSON.stringify(about), { mode: 0o600 });
     if (got.same && kept) {
       this.checked.set(base, this.now());
-      return this.used(kept.path, kept.mtimeMs);
+      // One kept from before pictures said their size: noted now.
+      if (about.w && !kept.about.w) await note();
+      return { ...(await again()), ...pixels(got) };
     }
     if (got.same) throw new Error(`Can’t show ${file}: try again`);
     const to = `${base}${EXT[got.mime] ?? '.jpg'}`;
@@ -237,23 +259,22 @@ export class FileCopies {
     await fs.writeFile(tmp, Buffer.from(got.b64, 'base64'), { mode: 0o600 });
     await fs.rename(tmp, to);
     if (kept && kept.path !== to) await fs.rm(kept.path, { force: true });
-    const have: PreviewHave = { total: got.total, mtime: got.mtime };
-    await fs.writeFile(`${base}.json`, JSON.stringify(have), { mode: 0o600 });
+    await note();
     this.checked.set(base, this.now());
     this.trimSoon();
-    return { path: to };
+    return { path: to, ...pixels(got) };
   }
 
   /** The preview kept for `base`, with the version of the picture it was made from. */
-  private async keptPreview(base: string): Promise<{ path: string; mtimeMs: number; have: PreviewHave } | undefined> {
+  private async keptPreview(base: string): Promise<{ path: string; mtimeMs: number; about: KeptAbout } | undefined> {
     const have = await fs
       .readFile(`${base}.json`, 'utf8')
-      .then((t) => JSON.parse(t) as PreviewHave)
+      .then((t) => JSON.parse(t) as KeptAbout)
       .catch(() => undefined);
     if (!have || typeof have.total !== 'number' || typeof have.mtime !== 'number') return undefined;
     for (const ext of new Set(Object.values(EXT))) {
       const st = await fs.stat(`${base}${ext}`).catch(() => undefined);
-      if (st?.isFile()) return { path: `${base}${ext}`, mtimeMs: st.mtimeMs, have: { total: have.total, mtime: have.mtime } };
+      if (st?.isFile()) return { path: `${base}${ext}`, mtimeMs: st.mtimeMs, about: { total: have.total, mtime: have.mtime, ...pixels(have) } };
     }
     return undefined;
   }
@@ -269,13 +290,33 @@ export class FileCopies {
     const tmp = `${to}.${process.pid}.part`;
     await saving(fs.mkdir(path.dirname(to), { recursive: true, mode: 0o700 }).then(() => fs.rm(tmp, { force: true })));
     try {
-      for (let off = 0, got = first; ; got = (await call('machines.download.piece', [remote, off])) as DownPiece) {
+      // Asked for a few ahead, written in order. All but the last are as long as the first.
+      const step = Buffer.byteLength(first.b64, 'base64');
+      let next = first.eof || !step ? Infinity : step;
+      // As it is now: a log can grow while it's copied.
+      let { total } = first;
+      const coming: Array<Promise<DownPiece>> = [];
+      const askAhead = (): void => {
+        while (coming.length < PIECES_AT_ONCE && next < total) {
+          const piece = call('machines.download.piece', [remote, next]) as Promise<DownPiece>;
+          // One that fails is heard when its turn comes (or not at all, after an earlier one failed).
+          piece.catch(() => undefined);
+          coming.push(piece);
+          next += step;
+        }
+      };
+      for (let off = 0, got = first; ; ) {
+        total = got.total;
+        askAhead();
         const bytes = Buffer.from(got.b64, 'base64');
         await saving(fs.appendFile(tmp, bytes, { mode: 0o600 }));
         off += bytes.length;
         say(off, got.total);
         if (got.eof || off >= got.total) break;
-        if (!bytes.length) throw new Error('The copy stopped moving; try again');
+        const piece = coming.shift();
+        // Short in the middle: the file changed under the copy.
+        if (bytes.length !== step || !piece) throw new Error('The copy stopped moving; try again');
+        got = await piece;
       }
       await saving(fs.rename(tmp, to));
       const now = this.now() / 1000;

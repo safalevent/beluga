@@ -15,6 +15,7 @@ import type { RelayTunnel } from '../src/companion/reach.js';
 import { lazyPort } from '../src/factory/port.js';
 import { memberPortsOf } from '../src/factory/member-ports.js';
 import { attachFactoryHost, attachMemberPolicy, factoryChanged } from '../src/factory/host.js';
+import { factorySentinelsOf } from '../src/factory/sentinels-here.js';
 import { FactoryHere, factoryHost, writeFactoryFile } from '../src/factory/service.js';
 import { SocketClient } from '../src/ipc/socket-client.js';
 import type { AskPort } from '../src/machines/factory-asks.js';
@@ -106,6 +107,7 @@ export function useFactoryNet() {
         node: () => host.dhtNode(),
         version: '0.9.0',
         state: () => store.getState(),
+        sentinels: () => factorySentinelsOf(session),
         ...(opts.board ? { board: () => opts.board } : {}),
         cutOff: (d) => {
           machines.closeLinks(d, 4010, 'You are no longer a member of this factory');

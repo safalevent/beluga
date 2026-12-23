@@ -21,10 +21,13 @@ const Saved = z.object({
   /** Run Mentions On (BLG-1540): your computers (the default), a factory, or ask each time. Follows you like the rest of your settings. */
   /** On a factory: each member's Slack account (Slack user → peer id), learned only from mentions their own Beluga handed over. */
   members: z.record(z.string(), z.string()).default({}),
+  /** On a factory: what each member's own Beluga said (by peer id): their pause, and their computers' names. */
+  memberPrefs: z.record(z.string(), z.object({ pausedUntil: z.number().nullable(), at: z.number(), computers: z.array(z.string()) })).default({}),
   runOn: z.union([z.literal('mine'), z.literal('ask'), z.object({ factory: z.string().min(1).max(200) })]).default('mine'),
   /** Thread → the chat a mention there started (`<channel>:<thread ts>` → `ws:<id>`), for follow-ups and replies. */
   /** `quiet`: its chat's replies to Slack were turned off (the reactions go on). `last`: the newest mention sent to it (its ts). */
-  threads: z.record(z.string(), z.object({ chat: z.string(), at: z.number(), quiet: z.boolean().optional(), last: z.string().optional() })).default({}),
+  /** `end`: what you answered when asked about a summary at its end (endings.ts): `send` agreed and not posted yet, `done` answered. A new mention may be asked about again. */
+  threads: z.record(z.string(), z.object({ chat: z.string(), at: z.number(), quiet: z.boolean().optional(), last: z.string().optional(), end: z.enum(['send', 'done']).optional() })).default({}),
 });
 export type SlackSaved = z.infer<typeof Saved>;
 
@@ -68,6 +71,17 @@ export function withReplies(threads: SlackSaved['threads'], chat: string, on: bo
       if (t.chat !== chat) return [key, t];
       const { quiet: _was, ...rest } = t;
       return [key, on ? rest : { ...rest, quiet: true }];
+    }),
+  );
+}
+
+/** The thread map with the answer about `chat`'s summary at its end kept, or (undefined) forgotten. */
+export function withEnd(threads: SlackSaved['threads'], chat: string, end: 'send' | 'done' | undefined): SlackSaved['threads'] {
+  return Object.fromEntries(
+    Object.entries(threads).map(([key, t]) => {
+      if (t.chat !== chat) return [key, t];
+      const { end: _was, ...rest } = t;
+      return [key, end ? { ...rest, end } : rest];
     }),
   );
 }

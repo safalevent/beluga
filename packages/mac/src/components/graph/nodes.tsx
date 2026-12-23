@@ -3,7 +3,7 @@ import { Handle, type Node, type NodeProps, type Position } from '@xyflow/react'
 import type { GraphNode, NodeKind } from '@beluga/shared/graph-spec.js';
 import { useBeluga } from '../../lib/beluga.js';
 import { imageSource, localImage } from '../../chat/md-images.js';
-import { openLightbox, useImage } from '../../chat/images.js';
+import { openLightbox, readAhead, useImage } from '../../chat/images.js';
 import type { Side } from './graph-model.js';
 import { KindIcon, StatusMark, StatusPill } from './marks.js';
 import g from './graph.module.css';
@@ -158,7 +158,7 @@ function Picture({ path, label }: { path: string; label: string }) {
   const state = useImage(client.api, image);
   if (state.status !== 'ready') return <div className={g.noPicture}>{state.status === 'loading' ? 'Loading…' : 'Can’t open this picture'}</div>;
   return (
-    <button type="button" className={cx(g.picture, 'nodrag')} onClick={() => openLightbox([image], 0, client)} aria-label={`Open ${label}`}>
+    <button type="button" className={cx(g.picture, 'nodrag')} onPointerDown={(e) => (e.button === 0 ? readAhead(client.api, image) : undefined)} onClick={() => openLightbox([image], 0, client)} aria-label={`Open ${label}`}>
       <img src={state.url} alt={label} draggable={false} />
     </button>
   );

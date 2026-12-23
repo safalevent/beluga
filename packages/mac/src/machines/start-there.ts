@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { FIRST_SENTINEL_CHAT, sentinelChatChannel } from '@beluga/core/sentinel/model.js';
 import type { View } from '@beluga/core/store.js';
 import type { SocketClient } from '@beluga/ipc/socket-client.js';
 import type { MachineView } from '@beluga/machines/machines.js';
@@ -210,7 +211,7 @@ export function withRunsWith(what: WorkToStart, factory: Parameters<typeof runsW
 }
 
 /** Make it with the computer's client → its page there. Pictures pasted on this Mac go there first (carry-images.ts). */
-async function make(home: SocketClient, client: SocketClient, projectId: string | undefined, what: WorkToStart): Promise<View> {
+async function make(home: SocketClient, client: SocketClient, projectId: string | undefined, what: WorkToStart, factory: FactoryView | undefined): Promise<View> {
   switch (what.kind) {
     case 'worktree': {
       const text = await carryImages(home, client, what.text);
@@ -241,7 +242,15 @@ async function make(home: SocketClient, client: SocketClient, projectId: string 
       const draft = { ...what.draft, projectId: projectId ?? null } as never;
       const made = (await (what.runsWith ? client.call('sentinel.create', draft, what.runsWith) : client.call('sentinel.create', draft))) as { id: string } | undefined;
       if (!made?.id) throw new Error('The sentinel wasn’t made there');
-      if (what.then) await client.call('sentinel.create', { ...what.then.draft, projectId: projectId ?? null, trigger: { kind: 'after', sentinelId: made.id, on: what.then.on } } as never);
+      if (what.then) await client.call('sentinel.create', { ...what.then.draft, projectId: projectId ?? null, trigger: { kind: 'after', sentinelId: made.id, on: what.then.on } } as never, ...(what.runsWith ? [what.runsWith] : []));
+      if (factory?.sentinels) {
+        // On a factory: its page is your own, where its copy is; your agent sets it up from there, beside it.
+        await home.call('sentinel.syncNow', factory.id);
+        if (!what.ask) return { kind: 'sentinel_page', id: made.id };
+        const chat = home.store.getState().sentinel.chats?.active ?? FIRST_SENTINEL_CHAT;
+        void home.call('session.submit', `Set up “${String(what.draft.name)}” (\`sentinel:${made.id}\`, on ${factory.name}): ${what.ask}`, { channel: sentinelChatChannel(chat) });
+        return { kind: 'sentinel_chat', chat, about: made.id };
+      }
       if (what.ask) void client.call('sentinel.ask', made.id, what.ask).catch(() => undefined);
       return { kind: 'sentinel_page', id: made.id };
     }
@@ -295,13 +304,16 @@ export async function startThere(d: StartDeps, machine: MachineView, project: { 
     patchStart(id, { client });
     const projectId = project ? await projectOn(id, client, machine, project, d) : undefined;
     patchStart(id, { phase: 'starting' });
-    const page = await make(d.home, client, projectId, withRunsWith(what, factoryOf(machine.id)));
+    const factory = factoryOf(machine.id);
+    const page = await make(d.home, client, projectId, withRunsWith(what, factory), factory);
+    // A sentinel on a factory opens on your own Sentinel page, where its copy is.
+    const there = what.kind === 'sentinel' && factory?.sentinels ? page : onMachine(machine.id, page);
     if (page.kind === 'workspace') noteStarted(machine.id, `ws:${page.id}`);
     const now = startOf(id);
     const queued = now?.queued ?? [];
     removeStart(id);
     void sendQueued(client, d.home, page, queued);
-    if (now?.shown || paneOf(d.home.store.getState().view).machine === machine.id) d.go(onMachine(machine.id, page));
+    if (now?.shown || paneOf(d.home.store.getState().view).machine === machine.id) d.go(there);
     else toast(d.home, `${upFirst(words)} started on ${machine.name}`, 'success');
     return true;
   } catch (err) {

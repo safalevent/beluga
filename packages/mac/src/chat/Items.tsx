@@ -44,6 +44,7 @@ import { type TurnPart, workingPhase } from './live-tail.js';
 import { Shimmer } from './steps/StepRow.js';
 import { useMentionWorld } from './Mention.js';
 import { type TaskView, isFinal } from '@beluga/core/gateway/model.js';
+import { ChatKnockCard } from '../network/ChatKnock.js';
 import { TaskCard } from '../gateway/TaskCard.js';
 import { SlotWaitNotice } from './SlotWait.js';
 import { continuedWords, stalledChats } from './stalled-chats.js';
@@ -63,6 +64,8 @@ import { shortcutKeys } from '../lib/shortcuts.js';
 import { revealTerminal } from '../lib/panel.js';
 import { claimShell } from '../lib/ws-shells.js';
 import { globalShellId, globalShellNumber, isGlobalShell } from '@beluga/shared/terminal-keys.js';
+import { meOn } from '@beluga/shared/factory.js';
+import { ranWords } from '../factory/item/my-pick.js';
 import { useFactoryHere, useFactoryModelMark, useOwnerWhy } from '../factory/item/use-factory-item.js';
 import { FactorySheets } from '../factory/page/FactorySheets.js';
 
@@ -359,12 +362,14 @@ export const SystemRow = memo(function SystemRow({ item }: { item: SystemItem })
   return (
     <ActionsContext items={() => messageItems({ ...menu, text: item.text })}>
         {/* A teammate knocking on this worktree (BLG-416): its card while it waits, then the line. */}
+        <ChatKnockCard id={item.id.startsWith('chat-knock-') ? item.id.slice('chat-knock-'.length) : ''}>
         <KnockCard id={item.id.startsWith('wt-knock-') ? item.id.slice('wt-knock-'.length) : ''} text={item.text}>
           <div className={cx(s.system, item.level === 'warn' && s.systemWarn, item.level === 'error' && s.systemError)}>
             {/* Core words ("beluga") in this app's; a line quoting what someone said stays as written. */}
             <Markdown text={item.said ? item.text : brandText(item.text)} />
           </div>
         </KnockCard>
+        </ChatKnockCard>
     </ActionsContext>
   );
 });
@@ -601,6 +606,11 @@ function TurnCard({
               {mine ? agentName(item.agent) : `${item.ownerName}'s ${agentName(item.agent)}`}
             </span>
             <AgentBadge agent={item.agent} />
+            {item.ran && factoryHere ? (
+              <span className={s.time} title="The model that answered, and whose account it ran on" data-ran>
+                {ranWords(item.ran, factoryHere, meOn(factoryHere))}
+              </span>
+            ) : null}
             {answering ? (
               <span className={s.time} data-answering={answering.key} title="Beluga told this chat that a task it started changed. You didn’t write it.">
                 replying to Beluga about {answering.key}

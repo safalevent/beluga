@@ -369,7 +369,7 @@ export function FriendsSection() {
         {offers.map((o) => (
           <OfferRow key={o.peerId} o={o} />
         ))}
-        {!net.enabled ? (
+        {net.down !== undefined ? null : !net.enabled ? (
           <Welcome />
         ) : (
           <>

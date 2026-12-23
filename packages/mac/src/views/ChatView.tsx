@@ -210,7 +210,7 @@ export function ChatView() {
       {other ? <OtherWorktreeBanner ws={other} /> : null}
       {view.kind === 'room' ? <ConnectionStatus /> : null}
       {view.kind === 'assistant' ? <AssistantTabs /> : null}
-      {/* On a factory (BLG-1529): whose it is, and Open / Claimed / Private for its owner. */}
+      {/* On a factory (BLG-1529): whose it is, what it runs with, and who can see and edit it. */}
       {view.kind === 'workspace' ? <FactoryItemStrip /> : null}
       {view.kind === 'workspace' ? <PlanStrip workspaceId={view.id} /> : null}
       {view.kind === 'workspace' ? <TaskStrip workspaceId={view.id} /> : null}

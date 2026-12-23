@@ -61,6 +61,12 @@
 .delta {
   white-space: nowrap;
 }
+/* The change in percent: the part a narrow tile leaves out. */
+.pct {
+  margin-left: 4px;
+  font-weight: 500;
+  opacity: 0.85;
+}
 /* "nothing from yesterday": wraps in a narrow tile rather than running off its edge. */
 .vs {
   min-width: 0;
@@ -223,10 +229,10 @@
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
   grid-auto-flow: row dense;
-  gap: 10px;
+  gap: 12px;
   container-type: inline-size;
 }
-/* A tile: a soft card, no heavy outline (a whisper of a hairline and shadow, like a widget). */
+/* A tile: a calm card on the page's canvas, one hairline around it. */
 .cell {
   --cell-bg: var(--bg-raised);
   position: relative;
@@ -234,11 +240,9 @@
   flex-direction: column;
   min-width: 0;
   min-height: 116px;
-  border-radius: 16px;
+  border-radius: 12px;
   background: var(--cell-bg);
-  box-shadow:
-    0 0 0 0.5px var(--hairline),
-    0 1px 2px rgba(0, 0, 0, 0.04);
+  box-shadow: 0 0 0 1px var(--hairline);
   touch-action: none;
 }
 .cell[data-movable] {
@@ -323,7 +327,7 @@
 }
 /* Where a lifted tile lands: a quiet dashed well its size, in the page's greys. */
 .gap {
-  border-radius: 16px;
+  border-radius: 12px;
   background: var(--bg-hover);
   box-shadow: inset 0 0 0 1px var(--hairline-strong);
   min-height: 110px;
@@ -335,7 +339,7 @@
   position: fixed;
   z-index: 50;
   pointer-events: none;
-  border-radius: 16px;
+  border-radius: 12px;
   background: var(--bg-raised);
   box-shadow:
     0 0 0 1px var(--hairline-strong),
@@ -404,7 +408,7 @@
   padding: 0;
 }
 .cell[data-kind='number'] .tile {
-  border-radius: 16px;
+  border-radius: 12px;
   background: transparent;
   box-shadow: none;
 }
@@ -676,6 +680,76 @@
   margin: 18px 0 10px;
   min-height: 24px;
 }
+/* A dashboard's head: its name, who fills it and how fresh it is, then what acts on it. */
+.dashHead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  margin: 8px 0 14px;
+}
+.sectionGap {
+  flex: 1;
+}
+.fedBy {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  margin-left: 6px;
+}
+.feeds {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.feed {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--bg-raised);
+  box-shadow: 0 0 0 1px var(--hairline);
+  color: var(--text-2);
+  cursor: default;
+}
+.feed:hover,
+.feed:focus-visible {
+  z-index: 1;
+  outline: none;
+  color: var(--text);
+  box-shadow: 0 0 0 1px var(--text-3);
+}
+.feed[data-paused] {
+  color: var(--text-3);
+}
+.feed[data-bad]::after {
+  content: '';
+  position: absolute;
+  top: -1px;
+  right: -1px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--error);
+  box-shadow: 0 0 0 1.5px var(--canvas, var(--bg));
+}
+.feedMore {
+  margin-left: 6px;
+  font-size: 12px;
+  color: var(--text-3);
+}
+.fresh {
+  font-size: 12px;
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .sectionTitle {
   display: inline-flex;
   align-items: center;
@@ -698,6 +772,26 @@
   background: var(--hairline);
   margin: 0 4px;
 }
+.dashName {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: -6px;
+  padding: 3px 6px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  font: inherit;
+  font-size: 20px;
+  font-weight: 640;
+  letter-spacing: -0.012em;
+  color: var(--text);
+  white-space: nowrap;
+}
+.dashName:hover,
+.dashName[data-state='open'] {
+  background: var(--bg-hover);
+}
 .headPick {
   display: inline-flex;
   align-items: center;
@@ -717,7 +811,6 @@
   background: var(--bg-hover);
   color: var(--text);
 }
-.noBoard,
 .addCell {
   display: flex;
   align-items: center;
@@ -725,23 +818,44 @@
   border: 1px dashed var(--hairline-strong);
   border-radius: 12px;
   background: none;
+  transition: opacity var(--dur-fast);
   font: inherit;
   color: var(--text-3);
   text-align: left;
   cursor: default;
 }
 .noBoard {
-  width: 100%;
-  padding: 14px 16px;
-}
-.noBoard > span {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  align-items: center;
+  gap: 8px;
+  max-width: 420px;
+  margin: 12vh auto 0;
+  text-align: center;
+  color: var(--text-2);
 }
 .noBoard strong {
+  font-size: 17px;
+  font-weight: 620;
   color: var(--text);
-  font-weight: 550;
+}
+.noBoard > button {
+  margin-top: 8px;
+}
+.noBoardTiles {
+  display: grid;
+  grid-template-columns: repeat(3, 56px);
+  grid-auto-rows: 34px;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+.noBoardTiles i {
+  border-radius: 7px;
+  background: var(--bg-raised);
+  box-shadow: 0 0 0 1px var(--hairline);
+}
+.noBoardTiles i[data-wide] {
+  grid-column: span 2;
 }
 .addCell {
   justify-content: center;
@@ -750,12 +864,15 @@
   min-height: 110px;
   font-size: 12px;
 }
+/* Quiet until you're on the dashboard: its tiles are what you came for. */
+.grid:not(:hover, :focus-within) .addCell:not([data-first]) {
+  opacity: 0;
+}
 .addCell[data-first] {
   --w: 6;
   min-height: 64px;
   flex-direction: row;
 }
-.noBoard:hover,
 .addCell:hover {
   background: var(--bg-hover);
   color: var(--text-2);
@@ -770,7 +887,7 @@
   place-items: center;
   width: 22px;
   height: 22px;
-  border-radius: 0 0 16px 0;
+  border-radius: 0 0 12px 0;
   cursor: nwse-resize;
   color: var(--text-3);
   opacity: 0;
@@ -908,12 +1025,10 @@
     opacity: 0;
   }
 }
-/* A project's colour on its tiles: a soft wash and a hairline of it (Tint in the tile's ⋯). */
-.cell[data-tinted] {
-  --cell-bg: color-mix(in srgb, var(--tint) 3.5%, var(--bg-raised));
-  box-shadow:
-    0 0 0 0.5px color-mix(in srgb, var(--tint) 12%, var(--hairline)),
-    0 1px 2px rgba(0, 0, 0, 0.04);
+/* A project's colour: on its number's line, and as a soft wash only once you picked one (Tint in the tile's ⋯). */
+.cell[data-tinted='picked'] {
+  --cell-bg: color-mix(in srgb, var(--tint) 5%, var(--bg-raised));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--tint) 16%, var(--hairline));
 }
 .cell[data-tinted] .areaFillArea {
   fill: color-mix(in srgb, var(--tint) 14%, transparent);
@@ -945,6 +1060,9 @@
   }
   .tileLabelText {
     -webkit-line-clamp: 3;
+  }
+  .pct {
+    display: none;
   }
 }
 /* Shown from its desktop widget: a ring of the accent for a moment. */

@@ -140,7 +140,7 @@ export function DeleteArchivedAlert({ item, onCancel, onDelete }: { item: Overvi
           {plastic && !done ? <p className={m.muted}>Checking for changesets that aren’t merged…</p> : null}
         </>
       }
-      confirm={{ label: family.loses || lose ? 'Delete Anyway' : 'Delete', destructive: true, disabled: !family.checked || (plastic && !done), onClick: () => onDelete(family.told) }}
+      confirm={{ label: family.loses || lose ? 'Delete Anyway' : 'Delete', destructive: true, disabled: !family.checked || (plastic && !done), onClick: () => (family.answer(), onDelete(family.told)) }}
       onCancel={onCancel}
     >
       {family.box}

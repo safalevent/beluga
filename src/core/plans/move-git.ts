@@ -25,12 +25,14 @@ export async function localBranches(root: string, branches: readonly string[]): 
 
 /**
  * Send them off: pushed to origin, or bundled. `cm`: a Plastic project's (no git), whose branches
- * are on its server already (each turn checks in there): the server is the origin.
+ * are on its server already (each turn checks in there): the server is the origin. `noPush`: always
+ * bundled, so nothing appears on origin that you didn't push.
  */
-export async function sendBranches(root: string, branches: readonly string[], cm?: CmRunner): Promise<PlanBranches | undefined> {
+export async function sendBranches(root: string, branches: readonly string[], cm?: CmRunner, opts: { readonly noPush?: boolean } = {}): Promise<PlanBranches | undefined> {
   if (cm) return branches.length ? { branches: [...branches], via: 'origin' } : undefined;
   const here = await localBranches(root, branches);
   if (!here.length) return undefined;
+  if (opts.noPush) return bundled(root, here, await hasRemote(root), 'What its branch adds is too big to send over the link. Beluga pushed nothing: push the branch to origin yourself, then run it again');
   if (await hasRemote(root)) {
     try {
       await git(root, ['push', 'origin', ...here.map((b) => `refs/heads/${b}:refs/heads/${b}`)], PUSH_MS);
@@ -65,7 +67,7 @@ export async function onOrigin(root: string, here: readonly string[]): Promise<s
 }
 
 /** The branches as a bundle. `hasOrigin`: the other computer fetches from the same origin, so what origin has stays out. */
-async function bundled(root: string, here: readonly string[], hasOrigin: boolean): Promise<PlanBranches> {
+async function bundled(root: string, here: readonly string[], hasOrigin: boolean, tooBig = 'Its branches are too big to send over the link: give the project an origin (a GitHub repo) and move it again'): Promise<PlanBranches> {
   const dir = mkdtempSync(path.join(tmpdir(), 'beluga-move-'));
   try {
     const file = path.join(dir, 'plan.bundle');
@@ -77,8 +79,26 @@ async function bundled(root: string, here: readonly string[], hasOrigin: boolean
       const fresh = theirs.length ? Number((await git(root, ['rev-list', '--count', ...here, ...theirs])).trim()) : 0;
       if (theirs.length) await git(root, ['bundle', 'create', file, ...(fresh ? [...here, ...theirs] : ['-1', ...here])], PUSH_MS);
     }
-    if (statSync(file).size > MAX_BUNDLE) throw new Error('Its branches are too big to send over the link: give the project an origin (a GitHub repo) and move it again');
+    if (statSync(file).size > MAX_BUNDLE) throw new Error(tooBig);
     return { branches: here, via: 'bundle', bundle: readFileSync(file).toString('base64') };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/** One sent branch, taken in under a name of its own (a copy: BLG-1768). A branch here with its old name is never touched. */
+export async function takeBranchAs(root: string, sent: PlanBranches, name: string): Promise<void> {
+  const [branch] = sent.branches;
+  if (!branch || sent.via !== 'bundle') throw new Error('That copy has no branch to take in');
+  const dir = mkdtempSync(path.join(tmpdir(), 'beluga-copy-'));
+  try {
+    const from = path.join(dir, 'copy.bundle');
+    writeFileSync(from, Buffer.from(sent.bundle, 'base64'), { mode: 0o600 });
+    // It leaves out what origin has: got from there when this clone is behind.
+    if ((await hasRemote(root)) && (await tryGit(root, ['bundle', 'verify', '--quiet', from])) === undefined) await tryGit(root, ['fetch', '--quiet', 'origin']);
+    await git(root, ['fetch', from, `refs/heads/${branch}:refs/heads/${name}`], PUSH_MS).catch((err: unknown) => {
+      throw new Error(`Couldn’t take in its branch ${branch}: ${said(err)}`);
+    });
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -90,6 +110,7 @@ async function bundled(root: string, here: readonly string[], hasOrigin: boolean
  * is, and the rest still come. `kept`: hears where work of a branch here that a bundle would replace
  * was kept (no origin has it, so nothing else would).
  */
+
 export async function takeBranches(root: string, sent: PlanBranches, { force = false, cm, kept }: { force?: boolean; cm?: CmRunner; kept?: string[] } = {}): Promise<string[]> {
   if (cm) {
     // A Plastic project's: nothing to fetch, the server has them (or the move stops here).

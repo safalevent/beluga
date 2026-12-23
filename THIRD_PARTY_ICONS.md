@@ -60,4 +60,7 @@ gets its own. Apple hardware (Mac mini, Mac Studio, iMac, MacBook), Windows PCs 
 VirtualBox, Parallels, Hyper-V and Apple Virtualization machines get Beluga's own drawing, never
 Apple's, Microsoft's, Oracle's or Parallels' marks, which they don't let others use.
 
+The Slack mark (`packages/mac/src/components/SlackMark.tsx`) belongs to Slack Technologies, LLC
+(https://slack.com/media-kit). It is shown in its own colors, only where Beluga sends something to Slack.
+
 Every other icon in the app is Beluga's own set (`packages/mac/src/components/Icon.tsx`).

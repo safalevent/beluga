@@ -299,22 +299,22 @@ export interface SentinelTools {
    */
   create(draft: import('../core/sentinel/tool-draft.js').ToolDraft): string | Promise<string>;
   /** Runs it now. A paused one only from your own chats (it stays paused); never from a sentinel run or an external agent. */
-  run(ref: string): string;
+  run(ref: string): string | Promise<string>;
   /** Test its sources once, paused or not, without turning it on; what they find is kept → a preview. */
   test(ref: string): Promise<string>;
   /** Run a view source once, read-only, to look before writing a sentinel's query (the schema, a try) → its first rows. */
   trySource(source: unknown, project?: string): Promise<string>;
-  pause(ref: string): string;
+  pause(ref: string): string | Promise<string>;
   /** Turns a paused one on: your own agent in your chats only, never a sentinel run or an external agent. */
-  resume(ref: string): string;
+  resume(ref: string): string | Promise<string>;
   /** The whole sentinel, as material. */
   get(ref: string): string;
   /** Change it (a change to what it can do pauses one that was on); a source it adds or changes runs once first. */
   update(ref: string, patch: import('../core/sentinel/tool-draft.js').ToolPatch): string | Promise<string>;
   /** Delete it (through your approval: never in ALWAYS_OK). */
-  remove(ref: string): string;
+  remove(ref: string): string | Promise<string>;
   /** Its runs, newest first: id, when, how it ended, its line, whether its agent's chat is kept (BLG-577). */
-  runs(ref: string): string;
+  runs(ref: string): string | Promise<string>;
   /** Delete some of its runs' chats, or the runs themselves (through your approval, always) → what was done. */
   deleteRuns(ref: string, which: { readonly runs?: readonly string[]; readonly state?: string; readonly before?: string }, what: 'chat' | 'run'): Promise<string>;
   /** This conversation changes that sentinel (sentinel.ask): its id. */

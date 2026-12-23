@@ -410,12 +410,13 @@ export const SETTINGS: readonly Entry[] = [
   // Voice
   ...rows('voice', 'Writing it down', [
     ['Microphone', 'The microphone you speak into.', 'microphone mic input device airpods headset usb'],
-    ['Model', 'The model that writes down what you say.', 'whisper parakeet speech model transcribe'],
+    ['Model', 'The model that writes down what you say.', 'claude anthropic whisper parakeet speech model transcribe'],
     ['Language', 'The language you speak.', 'language english turkish auto'],
   ]),
   ...rows('voice', 'Talk shortcut', [
     ['Shortcut', 'The key you hold to talk.', 'talk push to talk hotkey key'],
-    ['From any app', 'The shortcut works wherever you are.', 'global system wide anywhere'],
+    ['From any app', 'The shortcut works wherever you are, and writes where you’re typing.', 'global system wide anywhere pill widget overlay paste clipboard'],
+    ['Words in the pill', 'Your last words glide by as you speak.', 'subtitle captions teleprompter live words'],
     ['Send right away', 'Written down, it’s sent.', 'auto send message'],
   ]),
 

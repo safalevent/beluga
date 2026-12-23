@@ -6,6 +6,8 @@ import { revealInFinder, systemOpen } from '../core/os-open.js';
 import { DOCUMENT_TO_PHONE } from '../companion/protocol.js';
 import type { Session } from '../core/session.js';
 import { keepRunsWith } from '../factory/host.js';
+import { needFactorySentinels } from '../factory/sentinels-here.js';
+import { currentAsker } from '../core/client-context.js';
 import type { Args, Method } from './api.js';
 
 /** What each `sentinel.*` method does (see sentinel-api.ts): you act as yourself. */
@@ -13,7 +15,14 @@ import type { Args, Method } from './api.js';
 type SentinelMethod = Extract<Method, `sentinel.${string}`>;
 type SentinelHandlers = { readonly [M in SentinelMethod]: (s: Session, ...args: Args<M>) => unknown };
 
-export const SENTINEL_HANDLERS = {
+/** The member a factory's sync call is from. */
+const member = (): string => {
+  const by = currentAsker();
+  if (by?.kind !== 'member') throw new Error('That comes from a member’s own app.');
+  return by.id;
+};
+
+const HERE = {
   // On a factory, what its runs run with is kept by its id (BLG-1572).
   'sentinel.create': (s, draft, runsWith) => {
     const made = needSentinel(s).create(draft);
@@ -34,7 +43,7 @@ export const SENTINEL_HANDLERS = {
   'sentinel.moveChunk': (s, token, n) => needSentinel(s).mover.chunk(token, n),
   'sentinel.moveReceive': (s, token, n, total, data) => needSentinel(s).mover.receive(token, n, total, data),
   'sentinel.moveLand': (s, token, projectId, from) => needSentinel(s).mover.landIn(token, projectId ?? null, from),
-  'sentinel.moveDrop': (s, id) => needSentinel(s).mover.drop(id),
+  'sentinel.moveDrop': (s, id, toFactory) => needSentinel(s).mover.drop(id, toFactory),
   'sentinel.forChat': (s, chat) => needSentinel(s).forChat(chat),
   'sentinel.runs': (s, id) => needSentinel(s).runsOf(id),
   'sentinel.runGet': (s, runId) => needSentinel(s).runGet(runId),
@@ -70,6 +79,10 @@ export const SENTINEL_HANDLERS = {
     systemOpen(needSentinel(s).dataFolder(id, runId));
   },
   'sentinel.runRow': (s, id, metric, column, row) => needSentinel(s).runRow(id, metric, column, row, fromPhone() ? 'phone' : 'you'),
+  'sentinel.syncList': (s) => needFactorySentinels(s).list(member()),
+  'sentinel.syncRuns': (s, ids) => needFactorySentinels(s).runs(member(), ids),
+  'sentinel.syncMetric': (s, id, name, since) => needFactorySentinels(s).metric(member(), id, name, since),
+  'sentinel.syncNow': (s, factory) => needSentinel(s).guests?.sync(factory),
   'sentinel.chatNew': (s) => needSentinel(s).chatNew(),
   'sentinel.chatOpen': (s, id) => needSentinel(s).chatOpen(id),
   'sentinel.chatClear': (s, id) => {
@@ -86,3 +99,17 @@ export const SENTINEL_HANDLERS = {
     await needSentinel(s).chatDelete(id);
   },
 } satisfies SentinelHandlers;
+
+/** Those whose first argument isn't a sentinel or a run. */
+const NO_SENTINEL: ReadonlySet<string> = new Set(['sentinel.create', 'sentinel.recipes', 'sentinel.forChat', 'sentinel.setRunAtOnce', 'sentinel.syncList', 'sentinel.syncRuns', 'sentinel.syncNow', 'sentinel.moveChunk', 'sentinel.moveReceive', 'sentinel.moveLand', 'sentinel.chatNew', 'sentinel.chatOpen', 'sentinel.chatClear', 'sentinel.chatDelete']);
+
+/** A call about a sentinel that lives on a factory you're in goes there (core/sentinel/guests.ts); the rest is done here. */
+const orThere = <M extends SentinelMethod>(method: M, here: (s: Session, ...args: Args<M>) => unknown) =>
+  (s: Session, ...args: Args<M>): unknown => {
+    const guests = needSentinel(s).guests;
+    return guests && guests.holds(String((args as readonly unknown[])[0])) ? guests.call(method, args) : here(s, ...args);
+  };
+
+export const SENTINEL_HANDLERS = Object.fromEntries(
+  Object.entries(HERE).map(([method, here]) => [method, NO_SENTINEL.has(method) ? here : orThere(method as SentinelMethod, here as never)]),
+) as unknown as typeof HERE;

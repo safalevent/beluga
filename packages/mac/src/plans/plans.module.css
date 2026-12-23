@@ -602,7 +602,7 @@
 }
 /* Work moving on never moves anything; a re-cut plan glides to its new shape. */
 .canvas[data-ready='true'] :global(.react-flow__node) {
-  transition: transform 520ms var(--ease-out);
+  transition: transform var(--glide-ms) var(--glide-ease);
 }
 .dots {
   color: var(--hairline-strong);

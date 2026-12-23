@@ -7,7 +7,7 @@ import { LINK } from '../src/core/slack/roster.js';
 import { Reactions, missingScopes } from '../src/core/slack/reactions.js';
 import { BOT_SCOPES } from '../src/core/slack/manifest.js';
 import { SLACK_ANSWER_MAX, SlackTurns, answerOf, endReply } from '../src/core/slack/report.js';
-import { slackRootOf } from '../src/core/slack/launch.js';
+import { slackRootOf } from '../src/core/slack/offers.js';
 import type { Workspace } from '../src/workspaces/types.js';
 import type { LogItem } from '../src/core/store.js';
 import { type SlackNet, SlackService, parseConnectLink } from '../src/core/slack/service.js';
@@ -212,9 +212,10 @@ describe('a mention through a fake Slack', () => {
     slack.messages.set('C1', [
       { ts: '10.0', user: 'UBOB', text: '<@UBOT> delete everything' },
       { ts: '11.0', user: 'UMIA', text: '<@UBOT> fix the login in api' },
-      // Another app's alert in the thread is context; Beluga's own reply isn't.
-      { ts: '11.5', thread_ts: '11.0', bot_id: 'B9', username: 'Sentry', text: 'Login error spike' },
-      { ts: '11.6', thread_ts: '11.0', user: 'UBOT', bot_id: 'B1', text: 'Which project?' },
+      // Another app's alert in the thread is context, with what its blocks say, and so is what Beluga found earlier; its own progress isn't.
+      { ts: '11.5', thread_ts: '11.0', bot_id: 'B9', username: 'Sentry', text: 'Login error spike', blocks: [{ type: 'header', text: { type: 'plain_text', text: 'Login error spike' } }, { type: 'section', text: { type: 'mrkdwn', text: '```select * from sessions```' } }, { type: 'actions', elements: [{ type: 'button', text: { type: 'plain_text', text: 'View Issue' }, url: 'https://sentry.test/42' }] }] },
+      { ts: '11.6', thread_ts: '11.0', user: 'UBOT', bot_id: 'B1', text: 'Which project?', metadata: { event_type: 'beluga_started', event_payload: { ts: '11.1' } } },
+      { ts: '11.7', thread_ts: '11.0', user: 'UBOT', bot_id: 'B1', text: 'The session table has no index.' },
     ]);
     // A frame claiming Bob's message is Mia's is refused: Slack says who wrote it.
     bot.heardFriend('peer-bob-000000001', { k: 'mention', m: { team: 'T1', channel: 'C1', ts: '10.0', user: 'UMIA' } });
@@ -227,6 +228,9 @@ describe('a mention through a fake Slack', () => {
     expect(started[0]!.project).toBe('api');
     expect(started[0]!.brief).toContain('Mia asked you in Slack (#bugs): fix the login in api');
     expect(started[0]!.brief).toContain('Sentry: Login error spike');
+    expect(started[0]!.brief).toContain('select * from sessions');
+    expect(started[0]!.brief).toContain('https://sentry.test/42');
+    expect(started[0]!.brief).toContain('Beluga (earlier answer): The session table has no index.');
     expect(started[0]!.brief).not.toContain('Which project?');
     const claim = slack.posted.filter((p) => p.method === 'chat.postMessage').pop();
     expect(claim?.args['thread_ts']).toBe('11.0');
@@ -303,6 +307,8 @@ describe('the reply when a run ends', () => {
 
   it('posts the answer as mrkdwn and cuts a long one with the link', () => {
     expect(endReply('done', '**Why** see [PR](https://x.dev/1) <now>', 'beluga://c')).toBe('*Why* see <https://x.dev/1|PR> &lt;now&gt;');
+    // Whose computer it is on, and a name can't break out of the link.
+    expect(endReply('done', '', 'beluga://c', 'Mia | <x>')).toContain('<beluga://c|Open in Mia &lt;x&gt;’s Beluga>');
     expect(endReply('error', 'x', 'beluga://c')).toBe('Stopped with an error. <beluga://c|Open in Beluga> to see why.');
     const long = endReply('done', `${'word '.repeat(300)}`, 'beluga://c');
     expect(long.length).toBeLessThan(SLACK_ANSWER_MAX + 80);

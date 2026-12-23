@@ -1,6 +1,7 @@
 // Relative, not @beluga: the root's tests and typecheck read this file too.
 import type { Access, FactoryItem, FactoryView } from '../../../../../src/shared/factory.js';
 import { keptLine } from '../page/page-model.js';
+import { KEPT_ASKED } from '../../../../../src/workspaces/put-away.js';
 import { IDLE_SIGNAL } from '../../layout/attention-model.js';
 import type { RemoteProject, RemoteSource, RemoteWorkspace } from '../../machines/remote-work.js';
 
@@ -88,6 +89,8 @@ export interface FactoryMark extends Placed {
   readonly access: Access;
   /** Kept on the factory (BLG-1669), in words: "Kept on lucebox: it has commits not pushed". */
   readonly kept?: string;
+  /** Someone chose Keep on it: Stop Keeping takes it back. */
+  readonly keptAsked?: true;
 }
 
 const CHATS = 'chats';
@@ -131,7 +134,7 @@ export function factorySource(src: RemoteSource, factory: Pick<FactoryView, 'id'
     add(projectOf(it, chatsThere), { id: it.item.id, name: it.title, kind: it.item.kind, ...(seen?.signal ? { signal: seen.signal } : {}), ...(seen?.git ? { git: seen.git } : {}), ...(chat ? { chat } : {}), ...(under ? { under } : {}), ...(seen?.place ? { place: seen.place } : {}), ...working });
     const person = personOf(it.owned.owner, you);
     const m = mark(person, person === ME ? 'You' : nameOf(factory, it.owned.owner), it.owned.owner, it.owned.access);
-    marks.set(it.item.id, it.kept ? { ...m, kept: keptLine(factory.name, it.kept.why) } : m);
+    marks.set(it.item.id, it.kept ? { ...m, kept: keptLine(factory.name, it.kept.why), ...(it.kept.why === KEPT_ASKED ? { keptAsked: true as const } : {}) } : m);
   }
   for (const p of src.snapshot?.projects ?? []) {
     for (const w of p.workspaces) {
@@ -167,9 +170,9 @@ export function peopleOf<F extends Pick<FactoryView, 'members'>>(factories: read
   return [{ id: ME, label: 'You' }, ...[...seen].map(([id, label]) => ({ id, label })).sort((a, b) => a.label.localeCompare(b.label))];
 }
 
-/** A row's access as one icon's tooltip: Claimed or Private say so; open says nothing. */
+/** A row's access as one icon's tooltip: only to see, or private; one people can edit says nothing. */
 export function accessTip(mark: Pick<FactoryMark, 'access' | 'owner'>): string | undefined {
-  if (mark.access === 'claimed') return mark.owner === 'You' ? 'Claimed by you: others watch and Knock' : `Claimed by ${mark.owner}: you can watch and Knock`;
+  if (mark.access === 'claimed') return mark.owner === 'You' ? 'People can see it; only you, and whom you let in, edit it' : `You can see it; ${mark.owner} edits it. Knock to ask`;
   if (mark.access === 'private') return mark.owner === 'You' ? 'Private: only you and whom you let in see it' : `Private to ${mark.owner}: you were let in`;
   return undefined;
 }

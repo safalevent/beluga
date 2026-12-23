@@ -87,23 +87,64 @@ export interface FriendFolder {
   readonly sync?: boolean;
 }
 
+/** A friend at the door of one of your chats: they opened its link and ask to be let in (core/friend-share/chat-knock.ts). */
+export interface ChatKnock {
+  readonly id: string;
+  /** The knock's id on their side. */
+  readonly theirs: string;
+  readonly peerId: string;
+  readonly name: string;
+  readonly workspaceId: string;
+  /** The chat's title, for you: they aren't told it. */
+  readonly title: string;
+  readonly kind: 'worktree' | 'chat';
+  /** They have a part of this project already, with this role: they come in with it. */
+  readonly role?: WsRole;
+  readonly at: number;
+}
+
+/** A knock nobody answered is let go after a day. */
+export const KNOCK_TTL_MS = 24 * 3_600_000;
+
+/** A knock of yours on a friend's chat that they haven't answered. */
+export interface MyChatKnock {
+  readonly id: string;
+  readonly owner: string;
+  readonly name: string;
+  readonly workspaceId: string;
+  readonly at: number;
+}
+
+export const chatKnockWords = (k: Pick<ChatKnock, 'name' | 'title'>): string => `${k.name} is knocking on ${k.title}`;
+
+/** What letting them in shows them, before you say yes. */
+export function chatKnockSees(k: Pick<ChatKnock, 'kind' | 'role'>): string {
+  const sees = k.kind === 'worktree' ? 'They opened its link. Let in, they see the whole conversation and the worktree’s files.' : 'They opened its link. Let in, they see the whole conversation and its Scratch files.';
+  if (k.role) return `${sees} They come in as ${k.role === 'contribute' ? 'an editor, who can also talk to your agent' : 'a viewer'}, as in the rest of this project you share with them.`;
+  return `${sees} An editor can also talk to your agent.`;
+}
+
 export interface FriendShareSlice {
   readonly sharedProjects: readonly SharedProject[];
   /** Your projects shared with friends: project id → friend → grant. */
   readonly projectShares: Readonly<Record<string, Readonly<Record<string, ProjectGrant>>>>;
   readonly friendFolders: readonly FriendFolder[];
+  /** Friends asking to be let in to a chat of yours, and your own knocks on theirs, until answered. */
+  readonly chatKnocks: readonly ChatKnock[];
+  readonly myChatKnocks: readonly MyChatKnock[];
   /** Messages for a friend's worktree, by request id: waiting for their Mac, or delivered after waiting. */
   readonly delivery: Readonly<Record<string, 'waiting' | 'delivered'>>;
   /** Forks of friends' worktrees, by their worktree's id. */
   readonly forks: Readonly<Record<string, SharedFork>>;
 }
 
-export const initialFriendShare: FriendShareSlice = { sharedProjects: [], projectShares: {}, friendFolders: [], delivery: {}, forks: {} };
+export const initialFriendShare: FriendShareSlice = { sharedProjects: [], projectShares: {}, friendFolders: [], chatKnocks: [], myChatKnocks: [], delivery: {}, forks: {} };
 
 export type FriendShareAction =
   | { type: 'fshare_projects'; projects: readonly SharedProject[] }
   | { type: 'fshare_grants'; grants: FriendShareSlice['projectShares'] }
   | { type: 'fshare_folders'; folders: readonly FriendFolder[] }
+  | { type: 'fshare_knocks'; knocks: readonly ChatKnock[]; mine: readonly MyChatKnock[] }
   | { type: 'fshare_delivery'; id: string; state: 'waiting' | 'delivered' }
   | { type: 'fshare_fork'; id: string; fork: SharedFork };
 
@@ -118,6 +159,8 @@ export function reduceFriendShare(state: FriendShareSlice, action: FriendShareAc
       return { ...state, projectShares: action.grants };
     case 'fshare_folders':
       return { ...state, friendFolders: action.folders };
+    case 'fshare_knocks':
+      return { ...state, chatKnocks: action.knocks, myChatKnocks: action.mine };
     case 'fshare_fork':
       return { ...state, forks: { ...state.forks, [action.id]: action.fork } };
     case 'fshare_delivery': {

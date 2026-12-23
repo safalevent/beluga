@@ -75,6 +75,7 @@ export function SentinelRow({ s, first }: { readonly s: SentinelSummary; readonl
           <T v="caption" numberOfLines={2}>
             {sentinelCaption(s)}
             {when && !s.paused ? ` · ${when}` : ''}
+            {s.runsOn ? ` · on ${s.runsOn}${s.sharedBy ? `, ${s.sharedBy}’s` : ''}` : ''}
           </T>
         </View>
         {s.paused ? <Pill label="Paused" /> : st ? <Pill label={st.label} tone={st.tone} /> : null}

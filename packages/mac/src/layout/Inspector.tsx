@@ -32,6 +32,7 @@ import { ThreadsSection } from '../threads/ThreadsSection.js';
 import { Panel } from './inspector-parts.js';
 import { WorktreesSection } from './WorktreesSection.js';
 import { SetupField } from './SetupField.js';
+import { PlaceRunsPanel } from '../chat/PlaceRunsPanel.js';
 import { ChatSchedules, useAssistantChannel } from '../chat/ChatSchedules.js';
 import { ApprovalActions } from '../chat/ApprovalActions.js';
 
@@ -384,6 +385,7 @@ export function Inspector() {
         <NeedsYou />
         <ClaudeCodeInspector />
         {view.kind === 'workspace' ? <ChatSchedules channel={`ws:${view.id}`} /> : view.kind === 'assistant' ? <AssistantSchedules chat={view.chat} /> : null}
+        {view.kind === 'workspace' ? <PlaceRunsPanel workspaceId={view.id} /> : null}
         {view.kind === 'workspace' ? (
           <WorkspaceDetails id={view.id} />
         ) : view.kind === 'conversation' ? (

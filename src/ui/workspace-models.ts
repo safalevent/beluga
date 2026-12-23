@@ -245,11 +245,18 @@ export function chatGitOf(state: AppState, chat: Pick<Workspace, 'id' | 'worktre
   return { ...(said ? { state: said } : {}), ...(gap ? { gap } : {}) };
 }
 
-/** The projects a chat works in (one per project, in the order its worktrees came), for its chips. */
+/** The projects a chat works in (one per project, in the order its worktrees came), for its icons. */
 export function chatProjectsOf(projects: readonly Project[], chat: Pick<Workspace, 'id' | 'worktrees'>): Array<{ readonly id: string; readonly name: string }> {
   const seen = new Map<string, string>();
   for (const w of chatWorktreesOf(projects, chat)) if (!seen.has(w.projectId)) seen.set(w.projectId, projects.find((p) => p.id === w.projectId)?.name ?? w.projectId);
   return [...seen].map(([id, name]) => ({ id, name }));
+}
+
+/** The one project a chat of no project works in: it is listed there too. None when it works in none or several, or is a project's own already. */
+export function onlyProjectOf(projects: readonly Project[], chat: Workspace): string | undefined {
+  if (chat.kind !== 'chat' || chat.archived || projects.find((p) => p.id === chat.projectId)?.root) return undefined;
+  const works = chatProjectsOf(projects, chat);
+  return works.length === 1 ? works[0]!.id : undefined;
 }
 
 export function findWorkspace(projects: readonly Project[], id: string): Workspace | undefined {

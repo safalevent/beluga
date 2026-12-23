@@ -4,6 +4,7 @@ import { projectThreadsGo } from '@beluga/shared/threads.js';
 import { projectThreads } from '@beluga/ui/thread-tree.js';
 import { worktreeOrigin } from '@beluga/workspaces/origin.js';
 import { useApi, useApp } from '../../lib/beluga.js';
+import { useSlackOffer } from '../../lib/slack-offer.js';
 import { sameDeep } from '../../lib/stable.js';
 import { count } from './pick.js';
 
@@ -16,10 +17,13 @@ export function DeleteProjectAlert({ projectId, close }: { projectId: string; cl
   const api = useApi();
   const project = useApp((st) => st.projects.find((p) => p.id === projectId && p.root));
   const threads = useApp((st) => projectThreads(st, projectId), sameDeep);
+  // Its chats are archived with it: the ones from Slack are asked about here too.
+  const slack = useSlackOffer(project?.workspaces.filter((w) => w.kind !== 'main' && !w.archived).map((w) => w.id) ?? [], 'archive');
   if (!project) return null;
   const worktrees = project.workspaces.filter((w) => w.kind === 'worktree' && !w.archived && worktreeOrigin(w) === 'beluga').length;
   const remove = (): void => {
     close();
+    slack.answer();
     void api.workspaces.removeProject(project.id);
   };
   return (
@@ -55,6 +59,8 @@ export function DeleteProjectAlert({ projectId, close }: { projectId: string; cl
       }
       confirm={{ label: 'Delete from Beluga', destructive: true, onClick: remove }}
       onCancel={close}
-    />
+    >
+      {slack.box}
+    </Alert>
   );
 }

@@ -72,6 +72,8 @@ describe('pictures from another computer (BLG-1424)', () => {
     // In the chat: a preview, a small part of the file, no bigger than the chat draws it.
     const preview = await copies.preview('pc', 'Studio PC', shot, PREVIEW_PX, pc.call);
     const small = pc.sent();
+    // It says how big the picture itself is, so the viewer opens at the right size (BLG-1775).
+    expect(preview).toMatchObject({ w: 2400, h: 1500 });
     expect(small).toBeLessThan(full / 4);
     expect(small).toBeLessThan(120 * 1024);
     const drawn = decodeImage(readFileSync(preview.path), preview.path);
@@ -86,7 +88,7 @@ describe('pictures from another computer (BLG-1424)', () => {
     // Offline: the kept preview still shows.
     clock += 60_000;
     pc.offline(true);
-    expect(await copies.preview('pc', 'Studio PC', shot, PREVIEW_PX, pc.call)).toEqual({ path: preview.path, offline: true });
+    expect(await copies.preview('pc', 'Studio PC', shot, PREVIEW_PX, pc.call)).toEqual({ path: preview.path, offline: true, w: 2400, h: 1500 });
     pc.offline(false);
 
     // Opened big (or Copy Path, Open, Show in Finder): now the whole file moves, a piece at a time.
@@ -101,6 +103,27 @@ describe('pictures from another computer (BLG-1424)', () => {
     const before = pc.sent();
     await copies.preview('pc', 'Studio PC', shot, PREVIEW_PX, pc.call);
     expect(pc.sent()).toBeGreaterThan(before);
+  });
+
+  it('a preview kept from before pictures said their size learns it, with no bytes', async () => {
+    const shot = path.join(temp(), 'a.png');
+    screenshot(shot);
+    let clock = 0;
+    let old = true;
+    const pc = computer();
+    // An older computer's answers have no size.
+    const call: Call = async (m, args) => {
+      const { w: _w, h: _h, ...rest } = (await pc.call(m, args)) as Preview;
+      return old ? rest : { ...rest, w: _w, h: _h };
+    };
+    const copies = new FileCopies({ dir: temp(), now: () => clock });
+    const first = await copies.preview('pc', 'Studio PC', shot, PREVIEW_PX, call);
+    expect(first.w).toBeUndefined();
+    const sent = pc.sent();
+    old = false;
+    clock += 60_000;
+    expect(await copies.preview('pc', 'Studio PC', shot, PREVIEW_PX, call)).toMatchObject({ path: first.path, w: 2400, h: 1500 });
+    expect(pc.sent()).toBe(sent);
   });
 
   it('never makes a preview of a secret or of a file that is not a picture', async () => {

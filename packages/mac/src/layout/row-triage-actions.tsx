@@ -135,7 +135,8 @@ function canArchive(state: AppState, ws: Workspace): boolean {
   return rowActions(state, ws).some((a) => a.action === 'archive' && !a.disabled);
 }
 
-function toolsOf(category: ChatCategory): readonly ('snooze' | 'settle' | 'wake' | 'unsettle')[] {
+/** The buttons a row has in each category. */
+export function toolsOf(category: ChatCategory): readonly ('snooze' | 'settle' | 'wake' | 'unsettle')[] {
   switch (category) {
     case 'active':
       return ['snooze', 'settle'];

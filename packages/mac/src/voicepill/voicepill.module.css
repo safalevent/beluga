@@ -1,0 +1,130 @@
+/*
+ * The voice pill over other apps, one dark shape all along: it grows out of a dot, opens downwards to
+ * hold your words, closes to the bars when you pause, folds into a round mark when the words are
+ * where they go, and sinks away. Dark in both themes: it sits on anything.
+ */
+.stage {
+  display: flex;
+  height: 100vh;
+  flex-direction: column;
+  align-items: center;
+  padding-top: 16px;
+  box-sizing: border-box;
+  cursor: default;
+  user-select: none;
+}
+.shell {
+  position: relative;
+  width: 40px;
+  height: 40px;
+  overflow: hidden;
+  border-radius: 20px;
+  background: rgba(30, 30, 34, 0.95);
+  box-shadow:
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.24),
+    0 4px 14px rgba(0, 0, 0, 0.24);
+  opacity: 0;
+  transform: translateY(12px) scale(0.4);
+  transition:
+    width 260ms cubic-bezier(0.5, 0, 0.2, 1),
+    height 260ms cubic-bezier(0.5, 0, 0.2, 1),
+    border-radius 260ms ease,
+    opacity 200ms ease 60ms,
+    transform 300ms cubic-bezier(0.5, 0, 0.75, 0);
+}
+.there .shell {
+  width: 176px;
+  opacity: 1;
+  transform: none;
+  transition:
+    width 460ms var(--ease-out),
+    height 460ms var(--ease-out),
+    border-radius 460ms var(--ease-out),
+    opacity 120ms ease,
+    transform var(--dur-spring) var(--ease-spring);
+}
+.done .shell {
+  width: 40px;
+}
+.open .shell {
+  width: 440px;
+  height: 78px;
+  border-radius: 26px;
+}
+/* The bars and the mark keep the middle of the top, whatever size the shape is. */
+.bars {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  height: 40px;
+  padding: 0;
+  background: none;
+  box-shadow: none;
+  transform: translateX(-50%);
+}
+.bars canvas {
+  height: 26px;
+  opacity: 0;
+  transform: scaleX(0.3);
+  transition:
+    opacity 140ms ease,
+    transform 260ms var(--ease-out);
+}
+.there .bars canvas {
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity 260ms ease 100ms,
+    transform 460ms var(--ease-out) 60ms;
+}
+.done .bars canvas {
+  opacity: 0;
+  transform: scaleX(0.3);
+  transition:
+    opacity 120ms ease,
+    transform 240ms var(--ease-out);
+}
+.mark {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  display: grid;
+  width: 40px;
+  height: 40px;
+  margin-left: -20px;
+  place-items: center;
+  color: #fff;
+  opacity: 0;
+  transform: scale(0.4) rotate(-14deg);
+  transition: opacity 120ms ease;
+}
+.done .mark {
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity 160ms ease 140ms,
+    transform var(--dur-spring) var(--ease-spring) 140ms;
+}
+/* The words, and what Beluga has to say, take the same place. */
+.under {
+  position: absolute;
+  top: 36px;
+  left: 50%;
+  display: grid;
+  transform: translateX(-50%);
+}
+.under > * {
+  grid-area: 1 / 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .shell,
+  .there .shell,
+  .mark,
+  .done .mark {
+    transform: none;
+    transition-property: opacity;
+  }
+  .bars canvas {
+    transition: none !important;
+  }
+}

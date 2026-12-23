@@ -12,6 +12,9 @@ export const DEFAULT_LISTENERS = 3;
 /** Slack's own limit of open connections per app. */
 export const SLACK_MAX_CONNECTIONS = 10;
 
+/** A member's Beluga listens again this long after its factory stopped (a refresh of the factory's connection takes a moment). */
+export const TAKE_OVER_MS = 10_000;
+
 /** How often a Beluga that stood by looks again whether a listener is needed. */
 /** A factory (always on, BLG-1540) looks again soonest: listening drifts to it. */
 export const STANDBY_LOOK_MS = { server: 60_000, desktop: 2 * 60_000, laptop: 8 * 60_000 } as const;

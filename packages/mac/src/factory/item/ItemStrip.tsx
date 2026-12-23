@@ -8,6 +8,8 @@ import { usePendingFactory } from '../join/factories.js';
 import { GitHubCode, useGitHubSignIn } from '../page/git-accounts.js';
 import { nameIn, useFactoryCall } from '../page/use-factory-call.js';
 import { type AccessSide, accessControl, accessMenu } from './access-menu.js';
+import { pickWords } from './my-pick.js';
+import { useApp } from '../../lib/beluga.js';
 import { NightLine, nightMenu } from './night.js';
 import { takeOverMenu } from './take-over.js';
 import { PickUpStrip, usePickUp } from './PickUpStrip.js';
@@ -15,12 +17,12 @@ import { type FactoryItemHere, useFactoryItem } from './use-factory-item.js';
 import i from './item.module.css';
 
 /**
- * Above a chat on a factory (BLG-1529): whose it is, its Open, Claimed or Private (a menu for its
- * owner and admins, read-only for others) and the knocks waiting on it (Allow or Not Now). Nothing
+ * Above a chat on a factory (BLG-1529): whose it is and, for someone else's, what they run it with
+ * (BLG-1766), who can see and edit it (a menu for its owner and admins, read-only for others) and the knocks waiting on it (Allow or Not Now). Nothing
  * on your own computers' work.
  */
 
-const ACCESS_ICON: Readonly<Record<Access, IconName>> = { open: 'globe', claimed: 'hand', private: 'lock' };
+const ACCESS_ICON: Readonly<Record<Access, IconName>> = { open: 'people', claimed: 'eye', private: 'lock' };
 
 export function FactoryItemStrip() {
   const here = useFactoryItem();
@@ -73,6 +75,7 @@ function Strip({ here }: { readonly here: FactoryItemHere }) {
       <span className={i.words}>
         {mine ? 'Yours' : `${owner}’s`} on {factory.name}
       </span>
+      {mine ? null : <OwnerRuns here={here} owner={owner} />}
       <span className={i.grow} />
       <AccessControl side={{ factory, item, you: here.you }} />
       <NightLine ended={item.ended} />
@@ -88,8 +91,22 @@ function Strip({ here }: { readonly here: FactoryItemHere }) {
   );
 }
 
+/** What its owner's messages run with: "uses Opus 5.6 on their own Claude account". Nothing from an older factory. */
+function OwnerRuns({ here, owner }: { readonly here: FactoryItemHere; readonly owner: string }) {
+  const { factory, item, you } = here;
+  // The model that answered last says what "the default" is, when that turn was the owner's.
+  const last = useApp((st) => (item.by === item.owned.owner ? st.context[`ws:${item.item.id}`]?.model : undefined));
+  if (!item.owners) return null;
+  const words = pickWords(item.owners, factory, last);
+  return (
+    <span className={i.quiet} title={`${owner}’s messages here run with this.${you ? ' Yours run with what you pick in the box below, on your own account.' : ''}`} data-owner-runs>
+      {words}
+    </span>
+  );
+}
+
 /**
- * Open, Claimed or Private: a menu of the three for its owner and admins; for anyone else a label
+ * Who can see and edit it: a menu of the two permissions for its owner and admins; for anyone else a label
  * whose tooltip says why. A pick shows at once through the one helper (BLG-1676: the factories you
  * see already have it), pending until the factory answers; a refusal puts it back and says why.
  */
@@ -98,8 +115,7 @@ function AccessControl({ side }: { readonly side: AccessSide & { readonly factor
   const pending = usePendingFactory(side.factory.id, side.item.item.id);
   const control = accessControl(side);
   const icon = ACCESS_ICON[control.access];
-  const set = (access: Access): void => void call('factory.access.set', [side.factory.id, side.item.item, access], access === 'private' ? 'Private now: only you see it.' : undefined);
-  const shown = { pending };
+  const set = (access: Access): void => void call('factory.access.set', [side.factory.id, side.item.item, access], access === 'private' ? (control.asAdmin ? `Private now: only ${control.asAdmin} and the admins see it.` : 'Private now: only you and the factory’s admins see it.') : undefined);
   if (!control.mayChange) {
     return (
       <Tip label={control.tip}>
@@ -110,17 +126,13 @@ function AccessControl({ side }: { readonly side: AccessSide & { readonly factor
     );
   }
   return (
-    // The tooltip goes around the menu, not inside it: the menu's trigger must be the button itself to open.
-    <Tip label={shown.pending ? `Making it ${control.label} on the factory…` : control.tip}>
-      <span style={{ display: 'inline-flex' }}>
-        <ActionsDropdown items={accessMenu(control.access, set)}>
-          <Button size="small" icon={icon} data-access={control.access} data-pending={shown.pending || undefined} aria-busy={shown.pending} aria-label={`Who may work on it: ${control.label}${shown.pending ? ', saving' : ''}`}>
-            {control.label}
-            <Icon name="chevronDown" size={10} />
-          </Button>
-        </ActionsDropdown>
-      </span>
-    </Tip>
+    // A plain title, not a Tip: a Tip stays over the menu's first row.
+    <ActionsDropdown items={accessMenu(control, set)}>
+      <Button size="small" icon={icon} title={pending ? `Making it ${control.label} on the factory…` : control.tip} data-access={control.access} data-pending={pending || undefined} aria-busy={pending} aria-label={`Who can see and edit it: ${control.label}${pending ? ', saving' : ''}`}>
+        {control.label}
+        <Icon name="chevronDown" size={10} />
+      </Button>
+    </ActionsDropdown>
   );
 }
 

@@ -5,9 +5,9 @@ import { type FactoryNews, type FactoryView, type OwnedLike, maySee } from '../s
 
 /**
  * The factory's sentinels, followed by the team (BLG-1539). Every member may Follow a sentinel they
- * can see; a run's result (its summary, a failure) reaches its owner and its followers, and every
- * member when it was made For the Team. A member who can't see a Private sentinel never hears of it,
- * followed before or not. Each member's own news is in the factory's view they're sent; their Mac
+ * can see; a run's result (its summary, a failure) reaches its owner and its followers, nobody else:
+ * sharing one with the team puts it in reach, it doesn't push. A member who can't see a Private
+ * sentinel never hears of it, followed before or not. Each member's own news is in the factory's view they're sent; their Mac
  * turns what's new into a notification (and the phone with it).
  */
 
@@ -34,9 +34,9 @@ export class FollowBook {
   }
 }
 
-/** Who hears of a run: its owner, its followers and (For the Team) every member — only those who may see it. */
-export function recipients(owned: OwnedLike, members: readonly string[], followers: readonly string[], forTeam = false): string[] {
-  const asked = [owned.owner, ...followers, ...(forTeam ? members : [])].filter((p) => p && members.includes(p));
+/** Who hears of a run: its owner and its followers, only those who may see it. */
+export function recipients(owned: OwnedLike, members: readonly string[], followers: readonly string[]): string[] {
+  const asked = [owned.owner, ...followers].filter((p) => p && members.includes(p));
   return [...new Set(asked)].filter((p) => maySee(owned, p));
 }
 

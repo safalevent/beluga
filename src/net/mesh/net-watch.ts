@@ -32,8 +32,10 @@ export interface NetWatchOptions {
   readonly maxStuckMs: number;
   /** The network's addresses now (os.networkInterfaces by default); a different value is a change. */
   readonly fingerprint?: () => string;
-  /** Someone is wanted, and nobody is linked. */
+  /** Someone is wanted over the node, and nobody is linked over it. */
   readonly isolated: () => boolean;
+  /** Nobody is linked in any way (over a factory's tailnet door neither): only then does the reach say so. Default: `isolated`. */
+  readonly alone?: () => boolean;
   /** Redial everyone not linked, now. */
   readonly kick: (why: string) => void;
   /** Swap in a fresh DHT node. */
@@ -132,7 +134,7 @@ export class NetWatch {
         this.stuckWait = Math.min(this.stuckWait * 2, this.opts.maxStuckMs);
       }
     }
-    this.setReach(this.reachNow(now, isolated));
+    this.setReach(this.reachNow(now, isolated && (this.opts.alone?.() ?? true)));
   }
 
   private reachNow(now: number, isolated: boolean): Reach | undefined {

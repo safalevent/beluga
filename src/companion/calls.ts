@@ -18,7 +18,7 @@ export const AskResult = z.object({ topic: z.string() });
 export const AskPersonResult = z.object({ topic: z.string(), task: z.string() });
 export const OlderResult = z.union([z.object({ turns: z.array(TurnView), more: z.boolean() }), z.object({ messages: z.array(ChatMessageView), more: z.boolean() })]);
 /** What a chat's address is now (src/core/chat-links/resolve.ts); null for a malformed ref, or from a Mac of 3.3.0 or older with chat links off. Where it opens stays the Mac's: the phone opens /conv/<channel>. */
-export const ChatResolveResult = z.object({ title: z.string().optional(), kind: z.string(), state: z.enum(['idle', 'working', 'archived', 'removed', 'loading']), ownership: z.enum(['own', 'shared', 'unknown']) }).passthrough().nullable();
+export const ChatResolveResult = z.object({ title: z.string().optional(), kind: z.string(), state: z.enum(['idle', 'working', 'archived', 'removed', 'loading']), ownership: z.enum(['own', 'shared', 'unknown']), knock: z.object({ name: z.string(), waiting: z.string().optional() }).optional() }).passthrough().nullable();
 export type ChatResolveResult = z.infer<typeof ChatResolveResult>;
 /** Open on your Mac: it came to the front, or why not. */
 export const OpenOnMacResult = z.object({ opened: z.boolean(), why: z.string().optional() });
@@ -142,6 +142,8 @@ export const PhoneCalls = {
   'gateway.confirm': entry('gateway.confirm', done),
   'gateway.cancel': entry('gateway.cancel', done),
   'gateway.forget': entry('gateway.forget', done),
+  'machines.runs.leave': entry('machines.runs.leave', done),
+  'machines.runs.remove': entry('machines.runs.remove', done),
   'needs.dismiss': entry('needs.dismiss', done),
   // B22-69: the bell's row for a Plastic main folder that didn't update hands it to the agent (why it couldn't start comes back).
   'git.askClaude': entry('git.askClaude', z.string().optional()),
@@ -200,6 +202,10 @@ export const PhoneCalls = {
   'assistant.ask': entry('assistant.ask', z.string()),
   'assistant.deleteChat': entry('assistant.deleteChat', done),
   'chats.resolve': entry('chats.resolve', ChatResolveResult),
+  // 1.83: a friend's chat you have the link of: ask to be let in, take it back; and a friend at yours.
+  'chats.knock': entry('chats.knock', z.object({ id: z.string(), name: z.string() })),
+  'chats.cancelKnock': entry('chats.cancelKnock', done),
+  'chats.answerKnock': entry('chats.answerKnock', done),
   'companion.openOnMac': entry('companion.openOnMac', OpenOnMacResult),
   'companion.icon': entry('companion.icon', IconResult),
   'companion.mergeCheck': entry('companion.mergeCheck', MergeCheckView),

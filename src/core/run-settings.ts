@@ -81,7 +81,7 @@ export function runSettingsBridge(session: Session, channel?: string): RunSettin
   const say = (text: string): void => session.store.dispatch({ type: 'system', channel: at(), text, level: 'info' });
   const factory = (): { readonly owner: string; readonly runners: readonly Runner[]; readonly set: (ws: string, r: RunsWith) => void } | undefined => {
     const ext = factoryExtensionOf(session);
-    const owner = ext?.ownerOf?.(at());
+    const owner = ext?.turnOf?.(at()) ?? ext?.ownerOf?.(at());
     if (!ext || owner === undefined || !ext.runnerList || !ext.setRunsWith) return undefined;
     return { owner, runners: ext.runnerList(), set: ext.setRunsWith };
   };
@@ -120,9 +120,10 @@ export function runSettingsBridge(session: Session, channel?: string): RunSettin
   };
 }
 
-/** On a factory: this chat's owner, and the member whose message started this turn. */
+/** On a factory: whose turn this chat's run settings are now (its owner's, or another member's who wrote: BLG-1766), and the member who wrote last. */
 export function factoryTurnOf(session: Session, channel?: string): { readonly owner: string; readonly turnBy: string | undefined } | undefined {
   const at = channel ?? session.host.currentChannel;
-  const owner = factoryExtensionOf(session)?.ownerOf?.(at);
+  const ext = factoryExtensionOf(session);
+  const owner = ext?.turnOf?.(at) ?? ext?.ownerOf?.(at);
   return owner === undefined ? undefined : { owner, turnBy: turnByOf(session, at) };
 }

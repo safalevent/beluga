@@ -468,8 +468,8 @@ devices at once. The last admin can't be removed, can't leave, and can't be made
 
 **The access check.** Every call a member makes reaches the factory's own daemon, and the daemon
 checks it there, not only in the member's app. Admin-only calls need the admin role. For a chat,
-worktree, plan, sentinel or task, the daemon checks Open, Claimed or Private. Only the owner,
-the people the owner lets in, or an admin may act on a Claimed or Private item. The access book
+worktree, plan, sentinel or task, the daemon checks if people can see it and edit it (kept as open, claimed or private; new work is private). Only the owner,
+the people the owner lets in, or an admin may act on one that people can't edit. A message runs on its sender's own sign-in, never on the owner's. The access book
 is kept in the factory's folder, readable only by its user. A member's screen never gets another
 member's Private item.
 

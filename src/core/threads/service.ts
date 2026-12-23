@@ -63,9 +63,9 @@ export interface ThreadServiceDeps {
   /** A thread just made, whose chat may have gone meanwhile: it goes where the chat went. → whether it did (false: the chat is here). */
   readonly goWith?: (child: string, parent: string) => Promise<boolean>;
   /** Archive a chat as the app does, its threads with it (family.ts). → whether it went. */
-  readonly archive?: (id: string) => Promise<boolean>;
+  readonly archive?: (id: string, caller: string) => Promise<boolean>;
   /** Delete a chat as the app does, its threads with it; `told`: the threads whose work may go. → whether it went. */
-  readonly remove?: (id: string, told: readonly string[]) => Promise<boolean>;
+  readonly remove?: (id: string, told: readonly string[], caller: string) => Promise<boolean>;
   /** What deleting a worktree would lose (uncommitted files, commits pushed nowhere); rejects when Beluga cannot tell. */
   readonly deleteLoss?: (id: string) => Promise<DeleteLoss>;
   /** Bring an archived chat back for a message; throws why when it stays archived. */
@@ -491,7 +491,7 @@ export class ThreadService {
     const n = this.need(caller, input.id);
     if (!this.deps.archive) throw new Error('Archiving a thread needs the Beluga app.');
     if (this.deps.find(n.id)?.archived) return `Thread "${n.id}" is archived already.`;
-    if (!(await this.deps.archive(n.id))) throw new Error(`Beluga could not archive thread "${n.id}". Call thread_status to see its state.`);
+    if (!(await this.deps.archive(n.id, caller))) throw new Error(`Beluga could not archive thread "${n.id}". Call thread_status to see its state.`);
     return `Archived thread "${n.id}" and the threads under it. Its branch, chat and uncommitted work are kept. thread_message restores it.`;
   }
 
@@ -504,7 +504,7 @@ export class ThreadService {
     if (!this.deps.remove) throw new Error('Deleting a thread needs the Beluga app.');
     const under = familyIds(this.deps.projects().flatMap((p) => p.workspaces), n.id);
     if (!input.discard) await this.checkLoss(n.id);
-    if (!(await this.deps.remove(n.id, input.discard ? under : []))) throw new Error(`Beluga did not delete thread "${n.id}": a thread under it has work that would be lost, or it could not go. Archive it instead, or call again with discard: true.`);
+    if (!(await this.deps.remove(n.id, input.discard ? under : [], caller))) throw new Error(`Beluga did not delete thread "${n.id}": a thread under it has work that would be lost, or it could not go. Archive it instead, or call again with discard: true.`);
     return `Deleted thread "${n.id}"${under.length ? ` and the ${under.length} thread${under.length === 1 ? '' : 's'} under it` : ''} for good.`;
   }
 

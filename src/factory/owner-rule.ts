@@ -15,6 +15,12 @@ export const ADMIN_TOO: ReadonlySet<string> = new Set(['session.setPrefs', 'peop
 /** The calls that only post to an item: any member may, on an open one. */
 export const POSTS: ReadonlySet<string> = new Set(['session.submit', 'host.sendNext', 'session.btw', 'session.react', 'companion.ask']);
 
+/**
+ * What a member's messages run with (BLG-1766). It is each member's own (factory/turn-picks.ts), so
+ * whoever may write in an item may pick for themselves; it never changes another member's.
+ */
+export const OWN_PICKS: ReadonlySet<string> = new Set(['workbench.setModel', 'workbench.setAgent', 'workbench.setEffort', 'factory.takeOver']);
+
 export const sideOf = (method: string): MemberSide => (ADMIN_TOO.has(method) ? 'admin' : memberMay(method));
 
 /** May `peer` make `method` on an item with this owner and access. */
@@ -25,5 +31,5 @@ export function mayActOn(method: string, item: OwnedLike, peer: string | undefin
   if (side === 'admin') return false;
   if (side === 'all') return true;
   if (peer === undefined) return false;
-  return POSTS.has(method) ? item.access === 'open' || item.owner === peer || item.letIn.includes(peer) : item.owner === peer || item.letIn.includes(peer);
+  return POSTS.has(method) || OWN_PICKS.has(method) ? item.access === 'open' || item.owner === peer || item.letIn.includes(peer) : item.owner === peer || item.letIn.includes(peer);
 }

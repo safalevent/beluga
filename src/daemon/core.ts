@@ -34,6 +34,8 @@ import { launchBoard } from '../core/board/launch.js';
 import { launchReportBack } from '../core/chat-work/launch.js';
 import { launchDialogues } from '../core/dialogues/launch.js';
 import { launchSentinel } from '../core/sentinel/launch.js';
+import { sentinelOf } from '../core/sentinel/registry.js';
+import { startSentinelMirror } from '../factory/sentinel-launch.js';
 import { launchSlack } from '../core/slack/launch.js';
 import { launchTriage, sendAutomatic } from '../core/triage/launch.js';
 import { AutoContinue } from '../core/auto-continue.js';
@@ -73,6 +75,7 @@ import { closeAllTunnels, offersDirect, openTunnel, waitUntilReachable } from '.
 import { TerminalManager } from '../terminal/index.js';
 import { WorkspaceManager } from '../workspaces/manager.js';
 import { belugaHome } from '../workspaces/store.js';
+import { isFactory } from '../factory/service.js';
 import { belugaEnv } from '../core/beluga-env.js';
 import { loadDismissedNeeds } from '../core/dismissed-needs.js';
 import { updateClaudeCode } from '../agent/claude-code-updates.js';
@@ -463,6 +466,7 @@ export async function buildCore(input: Config, hooks: CoreHooks, opts: { readonl
   // Claude Code from PATH that didn't check out: the screen that turned it on hears why.
   saidFromPath = (text) => session.toast(text, 'warn');
   let stopAwake = (): void => undefined;
+  let demoSentinelCall: ((method: string, args: readonly unknown[]) => unknown) | undefined;
   const start = (): void => {
     session.start();
     // The computer doesn't sleep while an agent works, unless Settings says so (core/awake-while-working.ts); never in the demo.
@@ -472,6 +476,7 @@ export async function buildCore(input: Config, hooks: CoreHooks, opts: { readonl
       const workspaces = () => store.getState().projects.flatMap((p) => p.workspaces);
       const host = demoFactoryHost(Date.now, (name) => workspaces().find((w) => w.name === name)?.id, (factories) => store.dispatch({ type: 'factories', factories }));
       attachFactoryHost(session, host);
+      demoSentinelCall = host.sentinelCall;
       // Work started with a Runs With joins the demo factory's queue (BLG-1544).
       attachFactoryExtension(session, { handles: () => false, call: () => undefined, view: (v) => v, keepRunsWith: (key, runsWith) => host.started(key, runsWith, workspaces().find((w) => w.id === key)?.name ?? '') }, 'demo-queue');
     }
@@ -535,11 +540,15 @@ export async function buildCore(input: Config, hooks: CoreHooks, opts: { readonl
     // Tasks (the board): opened by worktrees, moved by pull requests, kept true by Claude.
     if (opts.network) stopBoard = launchBoard({ session, store, demo: Boolean(demo) });
     // Each chat's category for you (core/triage): after the board, because it reads plans and their tasks.
-    if (opts.network) stopTriage = launchTriage({ session, store, demo: Boolean(demo) });
+    if (opts.network) stopTriage = launchTriage({ session, store, demo: Boolean(demo), factory: !demo && isFactory(belugaHome()) });
     // Dialogues between your agents, chaired by Beluga (core/dialogues): saved beside plans.
     if (opts.network) stopDialogues = launchDialogues({ session, store, demo: Boolean(demo) });
     // Sentinel: watchers that run on a schedule or by hand, do a few steps and leave a report (docs/sentinel.md).
     if (opts.network) stopSentinel = launchSentinel({ session, store, demo: Boolean(demo) });
+    // The demo factory's sentinels, copied as a real one's are (companion/launch.ts).
+    const demoCall = demoSentinelCall;
+    const demoSentinels = demoCall && sentinelOf(session);
+    if (demoCall && demoSentinels) startSentinelMirror({ store, sentinels: demoSentinels, home: null, call: (_f, method, args) => Promise.resolve(demoCall(method, args)), notify: () => undefined });
     // The Slack bot: a mention of @Beluga in your team's Slack starts work on your computer used last (docs/slack.md).
     if (opts.network) stopSlack = launchSlack({ session, store, demo: Boolean(demo) });
     // A run that stopped on your usage limit is told to continue once the limit resets (shared/auto-continue.ts).

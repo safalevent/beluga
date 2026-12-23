@@ -3,6 +3,7 @@ import type { AgentRef } from '../../../../src/protocol.js';
 import type { RuntimeChoice, RuntimeModel } from '../../../../src/shared/agent-runtimes.js';
 import { type FactoryView, type RunsWith } from '../../../../src/shared/factory.js';
 import { LOCAL_RUNTIME } from '../../../../src/shared/local-endpoints.js';
+import { type AgentOption, agentChoices, agentForChoice, choiceForAgent } from '../../../../src/ui/agent-choice.js';
 import type { Effort } from '../../../../src/shared/settings-schema.js';
 
 /**
@@ -60,6 +61,25 @@ export function agentOfPick(pick: MovedPick, there: Pick<AgentsThere, 'runtimes'
   if (pick.agent) return pick.agent;
   if (!pick.model) return null;
   return { runtime: defaultRuntime, label: there.runtimes.find((r) => r.id === defaultRuntime)?.label ?? defaultRuntime, model: pick.model };
+}
+
+/**
+ * What you can pick there: only what that computer runs now, with its own default picked first
+ * (else the first one it has). No options: nothing there can go on with it.
+ */
+export function choicesThere(there: AgentsThere, mine: AgentRef): { readonly options: readonly AgentOption[]; readonly first?: string } {
+  const all = agentChoices(there.runtimes, there.models).filter((o) => !o.disabled);
+  // A local model is the agent itself: "Local model" alone names none.
+  const options = all.filter((o) => o.runtime !== LOCAL_RUNTIME || o.model);
+  const has = (value: string): boolean => options.some((o) => o.value === value);
+  const first = [choiceForAgent(mine), choiceForAgent({ runtime: mine.runtime, label: mine.label })].find(has) ?? options[0]?.value;
+  return { options, ...(first === undefined ? {} : { first }) };
+}
+
+/** A choice of choicesThere as a pick: that computer's own agent with no model is just its default. */
+export function pickOfChoice(value: string, there: Pick<AgentsThere, 'runtimes'>, defaultRuntime: string): MovedPick {
+  const agent = agentForChoice(value, there.runtimes);
+  return agent.runtime === defaultRuntime ? (agent.model ? { model: agent.model } : {}) : { agent };
 }
 
 /** The runtime a factory's Runs With is, and its local model when it is one. */

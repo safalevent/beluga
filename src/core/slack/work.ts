@@ -1,6 +1,7 @@
 import { type ThreadMessage, askLine, followBrief, plainText, projectHint, slackBrief, withoutMention } from './brief.js';
 import { likelyProjects } from './likely.js';
-import { type FilePorts, NO_FILES, type ThreadFiles, fileLabels, readThreadFiles, sharedText } from './thread-files.js';
+import { openLink } from './report.js';
+import { blockText, type FilePorts, NO_FILES, type ThreadFiles, fileLabels, readThreadFiles, sharedText } from './thread-files.js';
 import type { SlackMention } from './model.js';
 import { type Me, type MentionRef, type TeamApp, mentionId } from './protocol.js';
 import { withButtons } from './move.js';
@@ -39,6 +40,8 @@ export interface WorkPorts {
   readonly files?: FilePorts;
   /** A link that opens a chat in Beluga. */
   readonly chatLink: (chat: string) => string | undefined;
+  /** Whose computer the chats are on, for their links (none on a factory). */
+  readonly owner?: string;
   /** This computer, by name ("Mia's MacBook Pro"). */
   readonly computer: string;
   /** This computer's address on your network: the bot's reply keeps it, so a later mention finds the thread's chat here. */
@@ -53,7 +56,7 @@ export interface WorkPorts {
   readonly strip?: (ask: string) => string;
   /** The buttons the started reply carries (move it to the other side). */
   readonly buttons?: (chat: string) => readonly Record<string, unknown>[];
-  /** A sentence the started reply ends with: why it runs here ("Your computers were off, so it runs here."). */
+  /** A sentence the started reply ends with: why it runs here ("I couldn’t reach your computers, so it runs here."). */
   readonly note?: string;
   /** Its place in the queue here, when it waits in one (a factory). */
   readonly queue?: (chat: string) => number | undefined;
@@ -130,8 +133,11 @@ export function placeFor(ask: string, channel: string, p: Pick<WorkPorts, 'chann
   return project ? { project } : undefined;
 }
 
+/** Who an earlier answer of Beluga's in the thread is by, in a brief. */
+const EARLIER = 'Beluga (earlier answer)';
+
 /** A message's line in the brief: its words, what was shared into it, and its files by name. */
-const lineText = (x: SlackMessage, plain: (text: string) => string): string => [plain(x.text), ...sharedText(x).map((t) => `(shared: ${plain(t)})`), ...fileLabels(x)].filter((t) => t.trim()).join(' ');
+const lineText = (x: SlackMessage, plain: (text: string) => string): string => [plain(x.text), ...[...blockText(x), ...sharedText(x)].map((t) => `(shared: ${plain(t)})`), ...fileLabels(x)].filter((t) => t.trim()).join(' ');
 
 /** An app's post with no user: the name it posted as. */
 function appName(x: SlackMessage): string {
@@ -175,7 +181,7 @@ export async function startHere(p: WorkPorts, m: MentionRef, v: Verified): Promi
   };
   const open = (chat: string): string => {
     const link = p.chatLink(chat);
-    return link ? ` (<${link}|open in Beluga>)` : '';
+    return link ? ` (${openLink(link, p.owner, 'open')})` : '';
   };
   // Only Beluga's own replies stay out: another app's post (an alert the thread is about) is context.
   const isBot = (x: SlackMessage): boolean => x.user === p.app.botUser;
@@ -205,8 +211,9 @@ export async function startHere(p: WorkPorts, m: MentionRef, v: Verified): Promi
     return { where, text: line, state: 'waiting', why: 'Asked which project' };
   }
 
-  const lines = asLines(v.thread);
-  const likely = place === 'chat' ? likelyProjects({ ask, thread: lines.filter((l) => !l.bot).map((l) => l.text).join('\n'), channel: m.channel, channels: p.channels, defaultProject: p.defaultProject, projects }) : [];
+  // What Beluga found earlier in the thread is for a new agent too (BLG-1774); its "On it" replies say nothing.
+  const lines = asLines(v.thread.filter((x) => !(isBot(x) && x.metadata?.event_type === STARTED))).map((l) => (l.bot ? { ...l, who: EARLIER, bot: false } : l));
+  const likely = place === 'chat' ? likelyProjects({ ask, thread: lines.map((l) => l.text).join('\n'), channel: m.channel, channels: p.channels, defaultProject: p.defaultProject, projects }) : [];
   const brief = slackBrief({ ask, asker: p.me.name, where, thread: lines, files: await filesIn(v.thread), ...(place === 'chat' ? { place: 'chat' as const, likely, projects } : { place: 'worktree' as const }) });
   let chat: string | undefined;
   try {

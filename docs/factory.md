@@ -12,8 +12,8 @@ This page is for everyone on a team. Steps that only an admin can take say so. R
 
 ## The general idea
 
-- **One factory, many people.** Its chats, worktrees, plans, sentinels and queue are open to
-  every member, unless an item is Claimed or Private.
+- **One factory, many people.** Everyone works on the same computer. A new chat is private to
+  the member who started it, until they let people see it or edit it.
 - **Work runs there.** A chat, a plan or a sentinel can run on the factory. It runs while your
   Mac is off.
 - **A queue keeps order.** When the factory is busy, new work waits its turn. The queue is fair
@@ -145,7 +145,7 @@ do everything a member can do. They also manage the factory. A member does their
 |---|---|
 | Invite people, and approve or decline a join request | Join with an invite, and ask to join |
 | Make a member an admin, make an admin a member, and remove someone | Keep their own chats, plans and sentinels |
-| Change how much runs at once, and set the upkeep | Claim work, and knock on work that is claimed or private |
+| Change how much runs at once, and set the upkeep | Take tasks, and knock on work they can't edit |
 | Add or change the factory's own sign-ins, keys and local models | Add their own sign-ins there |
 | Rename the factory, connect Slack, and update Beluga on the factory | Run their own work with their own sign-ins |
 | Set up the factory: install tools, add projects, set variables | |
@@ -169,7 +169,7 @@ A factory is not a friend. It shows in the places you already use, marked with i
   is online ("2 of 3 online", you included while you reach it) and its line. Click the name to fold
   the group.
 - **Mine and Others'.** In each group, your own chats and worktrees there come first. **Others'**
-  holds what other members work on (Open or Claimed, and Private items you were let in to). It is
+  holds what other members work on (what people can see, and private items you were let in to). It is
   folded until you open it, and shows how many it holds. Each window remembers, per factory, what
   you folded.
 - **•••.** Beside the name: **Invite People…** (admins) and **Settings…**.
@@ -183,9 +183,17 @@ A factory is not a friend. It shows in the places you already use, marked with i
   in **Chats** too, turn on **Settings › Your Computers › Factories › Show factory work with my
   own**. The filter beside search has **Whose** (Mine, Everyone's, or one person), **Place** (This
   Mac, a computer or a factory) and **Group By** (nothing, place or person).
-- **Marks.** Someone else's item shows their avatar at the start of its row. A hand means
-  **Claimed**, and a lock means **Private**. A pin means **Kept on \<factory\>**: the factory keeps
+- **Marks.** Someone else's item shows their avatar at the start of its row. An eye means people
+  can see it and not edit it, and a lock means it is private. A pin means **Kept on \<factory\>**: the factory keeps
   it and its cleanup leaves it alone. The words are in the tooltip.
+- **Keep, Remind Me Later and Settle.** Right-click your own chat or worktree there: **Keep on
+  \<factory\>** pins it (a chat's worktrees stay with it), and **Stop Keeping** takes that back.
+  **Remind Me Later** and **Settle** work as on your own computer's chats, also from the row's buttons in
+  the Inbox. The factory saves them, so they stay after a restart and on your other computers.
+- **Each member's own Sidebar categories.** One member can have **Settings › Sidebar categories** on
+  and another off. Your app tells the factory your choice, with **Settle when a pull request merges**,
+  **Settle idle chats** and the days until a settled chat is archived. They apply to your chats there
+  and never to another member's. A member whose app is too old to say has nothing settled by itself.
 - **Runs on.** Starting work on the factory is the same as on This Mac: pick it under **Runs on**.
 - **Work and Sentinel.** The factory's plans are in **Work › Plans**, and its sentinels in
   **Sentinel**, with the same marks. **Work › Queue** shows what runs and waits on the factory.
@@ -236,20 +244,28 @@ the top:
 12. **Its Models on This Mac.** Whether its local models are in your picker.
 13. **Mailbox.** **Mailbox for Outside Friends**.
 
-## Open, Claimed, Private and Knock
+## Who can see it, and who can edit it
 
-Every chat, worktree, plan and sentinel on a factory has an owner. The owner chooses who may
-see and work on it. There are three choices, shown as a control above the item:
+Every chat, worktree, plan and sentinel on a factory has an owner. A new chat or worktree is
+**Private**: only its owner, whom they let in, and the factory's admins see it. Its name, pull
+request and messages are not sent to anyone else's app.
 
-- **Open.** Everyone in the factory sees it and can write in it. This is the default.
-- **Claimed.** Everyone sees it. Only the owner works in it. Others **Knock** to ask.
-- **Private.** Only the owner, and anyone the owner lets in, see it. Admins see it too. Nothing about it
-  is sent to anyone else's app: not its name, size, pull request or messages.
+The button above the item has two permissions. The owner turns each one on or off:
 
-The owner can also let specific people in. Everyone else who can see a Claimed item sees a line
-that says who is working on it.
+- **People can see it.** Every member finds it and reads it.
+- **People can edit it.** Every member can also write in it, each with their own account and model.
+  This turns **People can see it** on too.
 
-**Knock.** When you see a Claimed item you want to work on:
+An admin can change them on someone else's item. The menu then says whose item it is, because the
+change is for everyone.
+
+What was on the factory before this rule keeps the access it had. A thread has the access of the
+chat that started it. A chat that starts in Slack can be seen and edited by the team, because the
+people in the Slack thread answer in it. A sentinel, and the factory's own work, start that way too.
+
+The owner can also let specific people in.
+
+**Knock.** When you can see an item and want to write in it:
 
 1. Click **Knock**. The owner sees that you knocked.
 2. The owner clicks **Allow** to let you in, or **Not Now** to say no.
@@ -259,19 +275,33 @@ Admins see every knock. An admin can also answer it.
 Only the owner, the people the owner lets in, or an admin can stop, archive, merge, move or type
 in a terminal on an item. The other buttons stay, and their tooltip says who can use them.
 
-## Claim and Do It on My Mac
+## Take a task, and Do It on My Mac
 
-A plan on the factory has board tasks. A task can be claimed, so one person does it.
+A plan on the factory has board tasks. One person takes a task and does it.
 
-- **Claim.** Click **Claim** on a task nobody holds. It becomes yours. Others see your name.
-- **Start Here.** Click **Start Here** on a task you claimed. Its worktree starts on the factory.
-- **Release.** Click **Release** to give a task back. An admin can release anyone's task.
-- **Do It on My Mac.** Click this beside **Claim**. The factory claims the task for you, and its
+- **Take It.** Click **Take It** on a task nobody has. It becomes yours. Others see your name.
+- **Start Here.** Click **Start Here** on a task you took. Its worktree starts on the factory, and
+  people can see it.
+- **Give Back.** Click **Give Back** and the task is free again. An admin can give back anyone's task.
+- **Do It on My Mac.** Click this beside **Take It**. The factory gives you the task, and its
   worktree starts on your Mac. The team sees on the factory that you do it here, and how it
   stands as it moves. Your Mac needs the project. If it doesn't have it, Beluga says so.
 
 When a task is done on a member's Mac, the factory shows where it is done, for example
 **Theo on their Mac**.
+
+## Several people in one chat
+
+When people can edit a chat, each message runs with the model and the account of the member who
+sent it. The conversation is one: the next member's agent goes on from what was said.
+
+- The line above someone else's chat says which model and account its owner uses.
+- The model selector in the message box is yours. A change there never changes another member's.
+- Each answer says the model that wrote it, and whose account it ran on.
+- A message you send while another member's turn runs waits for that turn to end.
+- If you have no sign-in on the factory, your messages run with the factory's own account or a local
+  model. They never run on the owner's account.
+- Commits and pushes of a turn are made as the member who sent the message.
 
 ## Which account it runs with, and signing in there
 
@@ -423,9 +453,7 @@ You can move a chat to the factory, and move it back. Its conversation and its w
 **To the factory:**
 
 1. Open the chat's **Continue On ▸** menu.
-2. Pick the factory's name. To keep the chat to yourself, pick the factory's name with
-   **Private** after it. Otherwise it is Open, and everyone on the factory sees it and can work in
-   it.
+2. Pick the factory's name. The chat is private there, until you let people see or edit it.
 3. Pick what it runs with on the factory.
 
 **Back to your Mac:**
@@ -448,6 +476,12 @@ threads move with it. Secrets such as `.env` files stay behind, and so does what
 chat says how many files stayed, and the old copy is then kept. The project is made ready on the other side if it needs to be. The old copy is
 archived once the new one is there. If the agent is at work, Beluga asks if you want to continue
 once its turn ends.
+
+**Copy someone else's chat.** Open the chat's **•••** menu, and click **Copy to This Mac**. The
+conversation, the branch, the changes that are not committed and the files come to your Mac. The copy
+is yours. It has a branch of its own, and it runs with your model and account. The original stays on
+the factory as it is. Files that hold secrets stay there too, and Beluga takes the tokens it knows out
+of the conversation. You can copy each chat that you can see.
 
 **Board tasks.** A task starts where **Settings › Your Computers › Run New Work On** says. Set it to
 the factory, and **Start** on a task starts its worktree there, with your pick of what it runs with.
@@ -722,8 +756,9 @@ on the factory as it was.
 Your agent can work with the factory for you. These are the things it can do:
 
 - see your factories, their queue, and what you may see on them;
-- make one of your items Open, Claimed or Private, and say who may come in;
-- knock on a Claimed or Private item, claim an item, or release your claim;
+- say if people can see or edit one of your items, and who may come in;
+- knock on an item you can't edit, take a task, or give it back;
+- make a sentinel on a factory, change it, lock or unlock it, run it and read its results (the sentinel tools);
 - follow a factory's sentinel, or stop following it;
 - move or cancel one of your own waiting items;
 - run a command of your worktree on the factory;
@@ -736,11 +771,79 @@ Each of these asks you first, every time. Nothing happens until you say yes.
 
 ## Sentinels and Follow
 
-A sentinel on the factory reports its results. Its owner hears each result. Any member can
-**Follow** a sentinel they can see, and then the results reach them too.
+A sentinel can live on the factory. It runs there on its own schedule and events, also while your
+computer is off.
 
-A sentinel made **For the Team** sends its results to every member who can see it. A Private
-sentinel is only heard of by the people who can see it.
+**Make one.** In **New Sentinel**, set **Runs on** to the factory. Or ask your agent: "every night on
+build-box, run the tests and read what failed with Qwen, else with my Claude". It starts paused.
+**Move To ▸** takes one you have to the factory, and **Bring It Here** takes it back.
+
+**It is on your own Sentinel page**, marked with the factory's name. You edit it, run it and pause it
+there as any other, and its numbers go on your dashboards. Pick **On \<factory\>** in the project
+menu to see only those.
+
+**Whose account it uses.** Yours, unless you unlock it (below). Its chats and worktrees there are Private to you. Its steps
+run with what you pick for each: your own sign-in there, the factory's own, or a local model, each
+with its fallbacks. Another member's sign-in is never a choice and never used. Its scripts and
+service calls get the project's variables as an admin set them there, and your git name and GitHub
+sign-in there.
+
+**Who sees it.**
+
+| | You | Your team, when you share it | Your team, when you unlock it | Admins |
+|---|---|---|---|---|
+| That it exists | ✓ | ✓ | ✓ | its name and owner |
+| Reports, numbers, how each run went | ✓ | members who follow it | members who follow it | |
+| Prompts, commands, step outputs, chats | ✓ | | ✓, of its runs since then | |
+| Change it, run it, pause it, turn it on | ✓ | | ✓ | pause and stop |
+| Delete it, move it, lock or unlock it | ✓ | | | delete |
+
+Beluga keeps to this table in its app, its agents and its phone. The factory is still one shared
+computer: someone who runs commands there can read its files, also a sentinel's (see
+[What a factory is not](#what-a-factory-is-not)). An unlocked sentinel's script is such a command.
+
+A new one is **Only me**. **Who sees it › My team** lets members follow it: it is then one folded
+line, **Shared by your team**, on their Sentinel page. Nothing else reaches them until they click
+**Follow**. Then it is with their own, they hear of its results, and can put its numbers on their
+dashboards. Take it back, and it leaves their page.
+
+**Lock and unlock.** A new one is locked: only you change it. Click **Locked** on its page (or
+**Unlock…** in its menu, or ask your agent) and every member of the factory can change it and run it,
+from their own Sentinel page once they follow it. Its page says who changed it last. Two people can
+change it at the same time: the second one is told, and nothing is lost without a word.
+
+- **Unlocked, it uses nobody's sign-in.** Its steps run on the factory's own accounts and local
+  models, and its git and GitHub are the factory's. "Your Claude" in a step becomes the factory's own
+  Claude; if the factory has none, that step's next fallback takes over. Anyone there may write what
+  it does, so it never runs as you.
+- **What it ran before stays yours.** The team reads the runs made since you unlocked it.
+- **Sentinels that work together go together.** If one starts another, unlocking or locking one does
+  the same to the other: Beluga names it first. Taken back to your accounts, the one you looked at goes
+  on, and the others wait, paused, until you turn them on. One that writes in a chat of yours stays locked.
+- **A copy** of it is its maker's own, but also stays on the factory's accounts until they take it to
+  theirs.
+- **A chat it made keeps to it.** Whoever writes there, the agent reaches this sentinel only: not the
+  writer's other sentinels, and nobody's computer.
+- **Locked again,** members still follow it, without its insides. A run that waited its turn doesn't
+  start, and a webhook gets a new address. It stays on the factory's accounts, and on the factory,
+  until you have looked over its steps and click **Use My Accounts**.
+- **What it spends** on the factory's key counts to your daily limit.
+
+**When you were away.** Your computer keeps a copy of each: its runs, reports and numbers. When it is
+back, it takes what it lacks: each run once, by its id. One notice says what you missed. A factory
+keeps the last 200 runs of a sentinel, so older ones are gone from the list after a long time away;
+its numbers are kept for two years, and all of them come. While the factory can't be reached you can
+still read the copy. A change then says that nothing changed.
+
+**When you leave the factory,** your locked sentinels there stop, and an admin gets them with their runs, paused. The
+unlocked ones go on, as they use nothing of yours.
+
+**An older factory** (before this) runs a sentinel on its own account and shows it to everyone, so
+your app doesn't make one there from an agent: an admin updates Beluga on it first.
+
+How it works: `src/factory/sentinel-rule.ts` (who may do what), `sentinels-here.ts` (the factory's
+side), `sentinel-mirror.ts` (your computer's copy, in `~/.beluga/factory-sentinels`, never in
+`sentinel.json`) and `src/core/sentinel/sync-model.ts` (what goes over, and what a teammate gets).
 
 ## Slack
 
@@ -1006,7 +1109,7 @@ A member can use a factory from any of the three systems. These differences appl
 
 | | macOS | Windows | Linux |
 |---|---|---|---|
-| Join a factory, work there, knock, claim | Yes | Yes | Yes |
+| Join a factory, work there, knock, take a task | Yes | Yes | Yes |
 | SSH config folder | `~/.ssh/beluga` | `%USERPROFILE%\.ssh\beluga` | `~/.ssh/beluga` |
 | Adds one line to your `~/.ssh/config` | Yes | Yes | Yes |
 | `ssh <name>.beluga` | Yes | Yes | Yes |

@@ -214,6 +214,7 @@ const SCENES = {
       const main = page.locator('main');
       const list = async () => {
         await side(page).getByRole('button', { name: /^Sentinel/ }).click();
+        await page.locator('main').getByRole('tab', { name: 'Sentinels' }).click();
         await main.locator('[data-sentinel]').first().waitFor({ timeout: 30_000 });
       };
       await list();

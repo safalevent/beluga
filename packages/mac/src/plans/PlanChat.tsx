@@ -22,6 +22,7 @@ import { usePrefs } from "../lib/prefs.js";
 import { useAttachments } from "../chat/use-attachments.js";
 import { Icon } from "../components/Icon.js";
 import { Empty, IconButton, Tip, Working, cx } from "../components/ui.js";
+import { fitHeight } from "../lib/fit-height.js";
 import { useActions } from "../lib/actions.js";
 import { useApi, useApp, useBeluga, useMachine, useScopedKey } from "../lib/beluga.js";
 import { useMyAgentName } from "../lib/agent-words.js";
@@ -201,8 +202,7 @@ export function PlanChat({
   useEffect(() => {
     const el = box.current;
     if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${Math.min(160, el.scrollHeight)}px`;
+    fitHeight(el, 160);
   }, [text]);
 
   /**

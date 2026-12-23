@@ -1,7 +1,8 @@
-import { type ContinueOnInput, continueOn } from '@beluga/machines/move.js';
+import { type ContinueOnInput, continueOn, copyOver } from '@beluga/machines/move.js';
 import { MoveAsk } from '@beluga/machines/move-plan.js';
 import type { Workspace } from '@beluga/workspaces/types.js';
 import type { ActionItem } from '../components/SpecMenu.js';
+import { MEMBER_REFUSED } from '@beluga/factory/member-coverage.js';
 import { errorWords } from '@beluga/shared/step-failure.js';
 import { toast, useBeluga } from '../lib/beluga.js';
 import { openSheet } from '../lib/sheets.js';
@@ -10,13 +11,35 @@ import { continueOnInput, continueRows, factoryOf } from './move-targets-model.j
 import { noteStarted } from './started.js';
 import { canMove } from './switch-on-send.js';
 import { placeMark } from './MachineMark.js';
-import { upFirst } from '../lib/os-words.js';
-import { useOwnerWhy } from '../factory/item/use-factory-item.js';
+import { thisComputer, upFirst } from '../lib/os-words.js';
+import { nameIn } from '../factory/page/use-factory-call.js';
+import { type FactoryItemHere, useFactoryItem, useOwnerWhy } from '../factory/item/use-factory-item.js';
 import { useFactories } from '../factory/join/factories.js';
 import { keepPick, readPick } from '../factory/item/runs-with-pick.js';
 import { useFactoryHere } from '../factory/item/use-factory-item.js';
-import { missingWords } from './moved-agent.js';
+import type { MovedPick } from './moved-agent.js';
 import { carriedAgent, fitOn, pickOnFactory, settleAgent } from './settle-agent.js';
+
+/** Copy to This Mac, on another member's chat or worktree on a factory: like a fork, yours from here on. */
+function copyAction(here: FactoryItemHere, ws: Workspace, where: ReturnType<typeof useMoveTargets>, home: ReturnType<typeof useBeluga>['home']): ActionItem {
+  const owner = nameIn(here.factory, here.item.owned.owner);
+  const target: MoveTarget = { place: { name: upFirst(thisComputer()) } };
+  const label = `Copy to ${upFirst(thisComputer())}`;
+  const copy = async (): Promise<void> => {
+    toast(home, `Copying ${ws.name} to ${thisComputer()}…`, 'info');
+    try {
+      const made = await copyOver({ from: where.fromClient, to: home, workspaceId: ws.id, fromPlace: where.from, toPlace: target.place, projectThere: (project) => where.projectOn(target, home, project, () => undefined), of: owner });
+      await landing(home, { client: home }, { id: ws.id, ...(where.from.id ? { machine: where.from.id } : {}) }).onLanded(made);
+      toast(home, `${ws.name} is copied here. ${owner}’s stays on ${here.factory.name}.`, 'success');
+    } catch (err) {
+      // An older factory has no copies: its own words say nothing of that.
+      const said = errorWords(err);
+      const error = /^Unknown method|update Beluga there/.test(said) || said === MEMBER_REFUSED ? `Beluga on ${here.factory.name} is too old to copy a chat. Update it there, then try again` : said;
+      openSheet({ kind: 'step_failed', wsId: ws.id, step: 'continue_on', label, error });
+    }
+  };
+  return { label, icon: 'copy', hint: `Your own copy, with your model and account. ${owner}’s stays as it is.`, separate: true, onSelect: () => void copy() };
+}
 
 /**
  * Continue On ▸ in a worktree's ••• (BLG-808): your other computers (This Mac from a computer's
@@ -33,20 +56,26 @@ export function useContinueOn(ws: Workspace | undefined, { onPick }: { readonly 
   const where = useMoveTargets();
   // On a factory: only its owner, whom they let in, or an admin moves it away (BLG-1572), shown disabled with why.
   const moveRule = useOwnerWhy('move');
+  const item = useFactoryItem();
   const factories = useFactories();
   if (!ws || where.none || !canMove(ws)) return undefined;
   const name = ws.name;
+  // Someone else's: it stays theirs, and you take a copy (BLG-1768).
+  if (item && !item.mine) return copyAction(item, ws, where, home);
   const goes = ws.kind === 'worktree' ? 'its branch, changes and conversation' : 'its conversation and files';
 
-  const go = async (target: MoveTarget, opts: { readonly wait?: boolean; readonly commit?: boolean; readonly arrive?: ContinueOnInput['arrive'] }): Promise<void> => {
+  const go = async (target: MoveTarget, opts: { readonly wait?: boolean; readonly commit?: boolean; readonly arrive?: ContinueOnInput['arrive']; /** The agent you picked for it there. */ readonly agent?: MovedPick }): Promise<void> => {
     toast(home, opts.wait ? `${name} continues on ${target.place.name} once its agent’s turn ends` : `Continuing ${name} on ${target.place.name}…`, 'info');
     let land: ReturnType<typeof landing> | undefined;
     try {
       const to = await where.clientFor(target);
       // Its agent goes along, never swapped for another by itself (moved-agent.ts).
       const factory = factoryOf(target, factories);
-      const fit = factory ? { pick: pickOnFactory(opts.arrive?.runsWith, undefined, factory, home) } : fitOn(carriedAgent(ws, client.store.getState(), factoryHere), to);
-      if ('missing' in fit) throw new Error(`${missingWords(fit.missing, target.place.name)}. Choose ${target.place.name} under the message box, then the agent beside it`);
+      const fit = factory ? { pick: pickOnFactory(opts.arrive?.runsWith, undefined, factory, home) } : opts.agent ? { pick: opts.agent } : fitOn(carriedAgent(ws, client.store.getState(), factoryHere), to);
+      if ('missing' in fit) {
+        openSheet({ kind: 'pick_agent', missing: fit.missing, place: target.place.name, client: to, run: (agent) => void go(target, { ...opts, agent }) });
+        return;
+      }
       land = landing(home, { client: to, ...(target.machine ? { machine: target.machine.id } : {}) }, { id: ws.id, ...(where.from.id ? { machine: where.from.id } : {}) });
       const made = await continueOn({
         ...continueOnInput(where, target, to, ws.id, (project) => where.projectOn(target, to, project, () => undefined), opts),

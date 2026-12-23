@@ -8,10 +8,10 @@ import type { Subscriptions } from '../core/subscriptions.js';
 import type { Live } from '../machines/setup.js';
 import { askedByOf } from '../shared/asked-by.js';
 import type { AgentRef } from '../protocol.js';
-import { type AccountSide, type AgentAccounts, type FactoryAgent, FactoryTool, SignInTarget, type FactoryView, type ItemEnding, PeerId, type QueueItem, QueueLimits, type Runner, RunnerAdd, RunsWith, type TakeOverResult, UPKEEP_DEFAULTS, Upkeep } from '../shared/factory.js';
+import { type AccountSide, type AgentAccounts, type FactoryAgent, FactoryAgent as FactoryAgentName, FactoryTool, SignInTarget, type FactoryView, type ItemEnding, type ItemPick, PeerId, type QueueItem, QueueLimits, type RanOn, type Runner, RunnerAdd, RunsWith, type TakeOverResult, UPKEEP_DEFAULTS, Upkeep } from '../shared/factory.js';
 import { MAIN_SUBSCRIPTION, type SubscriptionRuntime, SUBSCRIPTION_RUNTIMES, hasSubscriptions, stateKey, subscriptionsFor } from '../shared/subscriptions.js';
 import { attachGitAs } from '../workspaces/git-as.js';
-import { type FactoryExtension, factoryChanged } from './host.js';
+import { type FactoryExtension, type PickChange, factoriesOf, factoryChanged, memberPolicyOf } from './host.js';
 import { FACTORY_GIT, GitIdentity, type GitOwnerBook, credentialEnv, ownerGitEnv } from './git-owner.js';
 import type { GitHubSignIn } from './github-sign-in.js';
 import type { FactoryHealth, SignInReading } from './health.js';
@@ -23,8 +23,14 @@ import { UpdateStep } from '../shared/factory-update.js';
 import { SpendBook, overWords } from './spend.js';
 import type { PressurePort } from './pressure.js';
 import { FactoryQueue, type Ran } from './queue.js';
-import { defaultRunsWith, factoryRunsGate, type RunsWithContext } from './runs-with.js';
+import { defaultRunsWith, factoryRunsGate, resolveRunsWith, type RunsWithContext } from './runs-with.js';
+import type { ReadyModel } from '../core/sentinel/fallback.js';
+import type { ModelChoice } from '../core/sentinel/model.js';
+import { teamOf } from './sentinel-rule.js';
+import { LOCAL_RUNTIME, parseLocalModel } from '../shared/local-endpoints.js';
+import { TurnPicks, changedPick, firstPick, withRunsWith } from './turn-picks.js';
 import { type LocalRun, localRunOf } from './local-run.js';
+import { addViewVars } from '../core/views/sources.js';
 import type { ModelDiscovery } from './model-discovery.js';
 import type { EnvWaits } from './env-waits.js';
 import type { Workspace } from '../workspaces/types.js';
@@ -99,7 +105,17 @@ export interface FactoryRunsDeps {
   /** Members' git names, emails and GitHub tokens, and the factory's own (BLG-1568), with the credential helper's path. */
   readonly git?: { readonly book: GitOwnerBook; readonly helper: string; readonly github?: GitHubSignIn; readonly changed?: () => void };
   /** Take Over to another agent: the conversation carries to it (core/workspace-controller.ts takeOverWith). */
-  readonly workspaces?: { takeOverWith(channel: string, agent: AgentRef, from: string): boolean };
+  readonly workspaces?: {
+    takeOverWith(channel: string, agent: AgentRef, from: string): boolean;
+    /** The agent, model and effort a conversation runs with from its next run (each unset: the default). */
+    setPick?(channel: string, pick: Pick<ItemPick, 'agent' | 'model' | 'effort'>): void;
+  };
+  /** May a member still write in an item (the access book). Undefined: not known here. */
+  /** The member's own work, or work they were let in to. */
+  readonly worksIn?: (peer: string, workspaceId: string) => boolean | undefined;
+  readonly owners?: (workspaceId: string) => string | undefined;
+  readonly privates?: (workspaceId: string) => boolean;
+  readonly mayPost?: (peer: string, workspaceId: string) => boolean | undefined;
   /** A project's variables on the factory (project-env.ts, BLG-1574): every run of that project gets them. */
   readonly projectEnv?: (projectId: string) => Readonly<Record<string, string>>;
   /** Members' .env files, asked for before their work starts (env-waits.ts). */
@@ -110,13 +126,18 @@ export interface FactoryRunsDeps {
   readonly ownSignIn?: OwnSignInPort;
   /** Its model servers, found by themselves on its loopback, and their keys (BLG-1642). */
   readonly discovery?: ModelDiscovery;
+  /** Whether a local model's server answers (tests: a stand-in). */
+  readonly answers?: (endpoint: string) => Promise<boolean>;
 }
 
 /** What the queue needs of the agent host (core/agent-host.ts). */
 export interface FactoryHostSide {
   attachFactoryQueue(queue: FactoryQueue | undefined): void;
   yieldRun(channel: string, why: string): boolean;
-  dropWaiting(channel: string, why: string): number;
+  /** Told whose message is next in a conversation, before anything reads what it runs with. */
+  attachTurns?(next: ((channel: string, member: string | undefined, goesOn?: string) => string | undefined) | undefined, ranOn?: (channel: string) => RanOn | undefined): void;
+  /** `member`: only theirs. */
+  dropWaiting(channel: string, why: string, member?: string): number;
   attachOwnerEnv?(env: ((channel: string) => Readonly<Record<string, string>> | undefined) | undefined): void;
   attachUnattended?(nightOf: ((channel: string, cwd: string | undefined) => NightRun | undefined) | undefined): void;
   attachNoGitHub?(hear: ((channel: string) => void) | undefined): void;
@@ -131,6 +152,34 @@ const NIGHT_METHODS: ReadonlySet<string> = new Set(['factory.unattended.set', 'f
 /** A per-member ceiling of 64 is none. */
 const NO_CEILING = 64;
 
+/** Any answer is an answer: only a server that isn't there, or hangs, is down. */
+async function endpointAnswers(endpoint: string): Promise<boolean> {
+  try {
+    const res = await fetch(endpoint, { signal: AbortSignal.timeout(4_000) });
+    await res.body?.cancel();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** A model a sentinel names by its agent and name (from your agent, or a step made on your own computer), as the factory runs it for this member. */
+function runsWithOf(choice: ModelChoice, owner: string, ctx: RunsWithContext): RunsWith | 'unknown' | undefined {
+  const { runtime, model } = choice;
+  if (!runtime && !model) return undefined;
+  if (runtime === LOCAL_RUNTIME) {
+    const locals = ctx.runners.flatMap((r) => (r.kind === 'local' ? [r] : []));
+    // As the factory names it, else as a pick of your own computer's list does ("ollama/qwen3").
+    const runner = locals.find((r) => r.model === model) ?? locals.find((r) => r.model === parseLocalModel(model)?.model);
+    return runner ? { kind: 'local', endpoint: runner.endpoint, model: runner.model } : 'unknown';
+  }
+  const agent = FactoryAgentName.safeParse(runtime ?? 'claude');
+  if (!agent.success) return 'unknown';
+  if (agent.data !== 'opencode' && owner && memberSubscriptions(ctx.book, ctx.settings, agent.data, owner).length) return { kind: 'mine', agent: agent.data };
+  const own = ctx.runners.find((r) => (r.kind === 'subscription' || r.kind === 'key') && r.agent === agent.data && !(r.kind === 'subscription' && r.signedIn === false));
+  return own ? { kind: 'factory', id: own.id } : { kind: 'mine', agent: agent.data };
+}
+
 const memberAsking = (): string | undefined => {
   const by = currentAsker();
   return by?.kind === 'member' ? by.id : undefined;
@@ -141,6 +190,8 @@ export class FactoryRuns implements FactoryExtension {
   readonly flow: SignInFlow;
   private readonly runners: JsonFile<z.infer<typeof RunnersFile>>;
   private readonly choices: JsonFile<z.infer<typeof ChoicesFile>>;
+  /** Each member's own pick in a chat several write in (BLG-1766). */
+  private readonly turns: TurnPicks;
   private owners?: (workspaceId: string) => string | undefined;
   private privates?: (workspaceId: string) => boolean;
   readonly queue?: FactoryQueue;
@@ -166,6 +217,7 @@ export class FactoryRuns implements FactoryExtension {
     this.flow = new SignInFlow({ signIns: this.signIns, env: (r, id) => this.envOf(r, id), command: deps.command, spawn: deps.spawn, signedIn: (r, id) => this.signedIn(r, id), name: deps.name, ...(deps.now ? { now: deps.now } : {}) });
     this.runners = new JsonFile(path.join(deps.dir, 'runners.json'), RunnersFile, { local: [] });
     this.choices = new JsonFile(path.join(deps.dir, 'runs-with.json'), ChoicesFile, { items: {} });
+    this.turns = new TurnPicks(path.join(deps.dir, 'turn-picks.json'));
     this.night = new UnattendedBook({ dir: deps.dir, ...(deps.now ? { now: deps.now } : {}) });
     this.upkeepFile = new JsonFile(path.join(deps.dir, 'upkeep.json'), Upkeep, UPKEEP_DEFAULTS);
     this.spend = new SpendBook(deps.dir, deps.now);
@@ -175,7 +227,7 @@ export class FactoryRuns implements FactoryExtension {
         name: deps.name(),
         dir: deps.dir,
         ...(deps.now ? { now: deps.now } : {}),
-        ownerOf: (channel) => this.ownerOf(channel),
+        ownerOf: (channel) => this.turnOf(channel),
         endpointOf: (channel) => this.endpointOf(channel),
         yieldRun: (channel, why) => host.yieldRun(channel, why),
         signInOf: (channel) => this.signInOf(channel),
@@ -195,6 +247,7 @@ export class FactoryRuns implements FactoryExtension {
       }),
     );
     this.deps.host?.attachFactoryQueue(this.queue);
+    this.deps.host?.attachTurns?.((channel, member, goesOn) => this.nextTurn(channel, member, goesOn), (channel) => this.ranOn(channel));
     this.deps.host?.attachOwnerEnv?.(this.deps.git || this.deps.projectEnv ? (channel) => this.runEnv(channel) : undefined);
     this.deps.host?.attachRunNotes?.((channel) => [this.deps.envWaits?.note(channel), this.gitNote(channel)].filter(Boolean).join('\n\n') || undefined);
     this.deps.host?.attachNoGitHub?.((channel) => this.neededGitHub(channel));
@@ -204,26 +257,25 @@ export class FactoryRuns implements FactoryExtension {
   }
 
   /**
-   * A run's git as its item's owner: their name on every commit, their GitHub token (else the
-   * factory's). The factory's own work: its token only, with the author the computer has.
+   * A run's git as the member whose turn it is: their name on every commit, their GitHub token (else
+   * the factory's). The factory's own work: its token only, with the author the computer has.
    */
-  gitEnv(channel: string): Readonly<Record<string, string>> | undefined {
+  gitEnv(channel: string, owner = this.turnOf(channel)): Readonly<Record<string, string>> | undefined {
     const git = this.deps.git;
-    const owner = this.ownerOf(channel);
     if (!git || owner === undefined) return undefined;
     if (owner) return ownerGitEnv(owner, git.book, git.helper).env;
     const token = git.book.token(FACTORY_GIT);
     return token ? credentialEnv(token, git.helper) : undefined;
   }
 
-  /** Beluga's own git in a folder (git-as.ts): as the member asking (their Push button), else as its item's owner. */
+  /** Beluga's own git in a folder (git-as.ts): as the member asking (their Push button), else as its item's owner. What a sentinel commits, pushes and merges is the sentinel's, whoever wrote in its chat last. */
   gitAs(cwd: string): Readonly<Record<string, string>> | undefined {
     const git = this.deps.git;
     const inside = (dir: string): boolean => dir !== '' && (cwd === dir || cwd.startsWith(dir + path.sep));
     const ws = this.deps.store.getState().projects.flatMap((p) => p.workspaces).filter((w) => w.kind !== 'main' && inside(w.path)).sort((a, b) => b.path.length - a.path.length)[0];
     if (!git || !ws) return undefined;
     const asker = (this.deps.asker ?? memberAsking)();
-    return asker ? ownerGitEnv(asker, git.book, git.helper).env : this.gitEnv(`ws:${ws.id}`);
+    return asker && !teamOf(asker) ? ownerGitEnv(asker, git.book, git.helper).env : this.sentinelMade(ws.id) ? this.gitEnv(`ws:${ws.id}`, this.ownerOf(`ws:${ws.id}`)) : this.gitEnv(`ws:${ws.id}`);
   }
 
   /** Members whose work was refused by GitHub for want of a sign-in, until they have one. */
@@ -231,25 +283,26 @@ export class FactoryRuns implements FactoryExtension {
   private readonly gitNoted = new Set<string>();
 
   private neededGitHub(channel: string): void {
-    const owner = this.ownerOf(channel);
+    const owner = this.turnOf(channel);
     if (!owner || !this.deps.git || this.deps.git.book.hasToken(owner) || this.needGitHub.has(owner)) return;
     this.needGitHub.add(owner);
     this.deps.git.changed?.();
   }
 
-  /** What its owner's git lacks here, told to the agent once in each chat. */
+  /** What the git of the member whose turn it is lacks here, told to the agent once in each chat. */
   private gitNote(channel: string): string | undefined {
     const git = this.deps.git;
-    const owner = this.ownerOf(channel);
-    if (!git || !owner || !channel.startsWith('ws:') || this.gitNoted.has(channel)) return undefined;
+    const owner = this.turnOf(channel);
+    const noted = `${channel} ${owner}`;
+    if (!git || !owner || !channel.startsWith('ws:') || this.gitNoted.has(noted)) return undefined;
     const name = !git.book.identity(owner);
     const token = !git.book.hasToken(owner) && !git.book.hasToken(FACTORY_GIT);
     if (!name && !token) return undefined;
-    this.gitNoted.add(channel);
+    this.gitNoted.add(noted);
     const where = `Settings › Your Computers › ${this.deps.name()} › Accounts`;
     return [
-      name ? `[Beluga: this chat’s owner has no commit name on this factory yet, so git commit may say “Author identity unknown”. Their Beluga asks them for it, or they set it in ${where}; it counts from the next message. Never make up an author or take one from the git log.]` : '',
-      token ? `[Beluga: this chat’s owner is not signed in to GitHub on this factory, so git push and gh do not work here. Use user_computer with push_branch (their computer pushes it), or they sign in at ${where}.]` : '',
+      name ? `[Beluga: the member this turn works for has no commit name on this factory yet, so git commit may say “Author identity unknown”. Their Beluga asks them for it, or they set it in ${where}; it counts from the next message. Never make up an author or take one from the git log.]` : '',
+      token ? `[Beluga: the member this turn works for is not signed in to GitHub on this factory, so git push and gh do not work here. Use user_computer with push_branch (their computer pushes it), or they sign in at ${where}.]` : '',
     ].filter(Boolean).join('\n');
   }
 
@@ -265,6 +318,9 @@ export class FactoryRuns implements FactoryExtension {
   /** A member removed (the member book): their git token and identity go at once, and their agent sign-ins are signed out. */
   async forgetMember(peer: string): Promise<void> {
     this.deps.git?.book.forget(peer);
+    // Chats on their turn go back to their owner's pick first.
+    for (const id of this.turns.heldBy(peer)) this.nextTurn(`ws:${id}`, this.ownerOf(`ws:${id}`));
+    this.turns.forget(peer);
     for (const agent of ['claude', 'codex'] as const) await this.flow.remove(peer, agent).catch(() => undefined);
   }
 
@@ -279,11 +335,11 @@ export class FactoryRuns implements FactoryExtension {
     for (const r of this.queue?.runs().running ?? []) {
       if (r.owner !== peer) continue;
       this.deps.host?.yieldRun(r.key, `${why}: this run stops here`);
-      this.deps.host?.dropWaiting(r.key, why);
+      this.deps.host?.dropWaiting(r.key, why, peer);
     }
     for (const w of this.queue?.line() ?? []) {
       if (w.owner !== peer) continue;
-      this.deps.host?.dropWaiting(w.key, 'Its owner left the factory');
+      this.deps.host?.dropWaiting(w.key, 'Its owner left the factory', peer);
       this.queue?.leave(w.key);
     }
   }
@@ -347,17 +403,17 @@ export class FactoryRuns implements FactoryExtension {
   spendWhy(channel: string): string | undefined {
     const limit = this.upkeep().spendPerDay;
     if (limit === undefined || !this.onKey(channel)) return undefined;
-    const owner = this.ownerOf(channel);
+    const owner = this.payerOf(channel);
     return owner && this.spend.over(owner, limit) ? overWords(this.deps.name(), limit) : undefined;
   }
 
   /**
-   * A run reported more usage in money: counted for its owner when it runs on the factory's key. Past
+   * A run reported more usage in money: counted for whose turn it is when it runs on the factory's key. Past
    * the limit, the run is asked to stop at the end of its step, and waits until tomorrow (the gate).
    */
   usage(channel: string, cost: number): void {
     if (cost <= 0 || !this.onKey(channel)) return;
-    const owner = this.ownerOf(channel);
+    const owner = this.payerOf(channel);
     if (!owner) return;
     const limit = this.upkeep().spendPerDay;
     const wasOver = this.spend.over(owner, limit);
@@ -383,6 +439,7 @@ export class FactoryRuns implements FactoryExtension {
   stop(): void {
     this.deps.subscriptions.attachFactory(undefined);
     this.deps.host?.attachFactoryQueue(undefined);
+    this.deps.host?.attachTurns?.(undefined);
     this.deps.host?.attachOwnerEnv?.(undefined);
     this.deps.host?.attachRunNotes?.(undefined);
     this.deps.host?.attachUnattended?.(undefined);
@@ -415,16 +472,154 @@ export class FactoryRuns implements FactoryExtension {
     this.setRunsWith(key, runsWith);
   }
 
+  pickedFor(key: string): RunsWith | undefined {
+    return this.chosen(key);
+  }
+
+  gitEnvOf(owner: string): Readonly<Record<string, string>> {
+    const git = this.deps.git;
+    if (!git) return {};
+    if (owner) return ownerGitEnv(owner, git.book, git.helper).env;
+    const token = git.book.token(FACTORY_GIT);
+    return token ? credentialEnv(token, git.helper) : {};
+  }
+
+  /**
+   * A sentinel's model for its owner's next step (docs/factory.md, Sentinels): the step's own choice,
+   * else the one picked with the sentinel, else its owner's default. Looked at now, so one that is down,
+   * signed out or at its limit gives way to the step's next choice rather than waiting in line all
+   * night. Resolved for the owner: another member's sign-in is never a choice (resolveRunsWith).
+   */
+  async sentinelModel(owner: string, sentinelId: string, choice: ModelChoice, payer = owner): Promise<ReadyModel> {
+    await this.deps.discovery?.refresh();
+    const ctx = this.context();
+    const place = this.deps.name();
+    const asked = choice.runsWith ?? runsWithOf(choice, owner, ctx) ?? this.choices.get().items[`sentinel:${sentinelId}`];
+    if (asked === 'unknown') return { label: choice.model ?? choice.runtime ?? 'Its model', why: choice.runtime === LOCAL_RUNTIME ? `${place} has no local model called ${choice.model ?? ''}` : `${place} runs Claude, Codex, OpenCode and its local models only` };
+    // On the factory's accounts (Sentinel.team), "Your Claude" is the factory's own.
+    const theirs = !owner && asked?.kind === 'mine' ? asked.agent : undefined;
+    const own = theirs && ctx.runners.find((r) => (r.kind === 'subscription' || r.kind === 'key') && r.agent === theirs);
+    if (theirs && !own) return { label: `${place}’s ${LABEL[theirs]}`, why: `${place} has no ${LABEL[theirs]} of its own: an admin signs one in, or pick a local model` };
+    const picked = own ? ({ kind: 'factory', id: own.id } as const) : asked ? (this.deps.discovery?.routed(asked) ?? asked) : defaultRunsWith(owner, ctx);
+    if (!picked) return { label: 'No model', why: `${place} has nothing to run it with: sign in there, or add a local model` };
+    const runner = picked.kind === 'factory' ? ctx.runners.find((r) => r.id === picked.id) : undefined;
+    const agent = runner?.kind === 'subscription' || runner?.kind === 'key' ? runner.agent : agentOf(picked);
+    const local = picked.kind === 'local' ? picked : runner?.kind === 'local' ? runner : undefined;
+    const model = !local && choice.model ? ` · ${choice.model}` : '';
+    const label = local ? `${local.model} on ${place}` : picked.kind === 'mine' ? `Your ${LABEL[agent]}${model}` : `${runner?.label ?? 'The factory’s own'}${model}`;
+    try {
+      if (local) {
+        localRunOf(picked, ctx.runners, place, this.deps.discovery ? (e) => this.deps.discovery!.keyFor(e) : undefined);
+        if (!(await (this.deps.answers ?? endpointAnswers)(local.endpoint))) return { label, why: `Its server on ${place} doesn’t answer` };
+        return { label, use: (id) => this.stepOn(id, picked) };
+      }
+      const resolved = resolveRunsWith({ owner, runsWith: picked }, ctx);
+      if (resolved.kind === 'wait') return { label, why: resolved.why };
+    } catch (err) {
+      return { label, why: err instanceof Error ? err.message : String(err) };
+    }
+    const limit = this.upkeep().spendPerDay;
+    if (runner?.kind === 'key' && payer && this.spend.over(payer, limit)) return { label, why: overWords(place, limit!).replace(/^Waiting: /, '') };
+    return { label, agent: { runtime: agent, label: LABEL[agent], ...(choice.model ? { model: choice.model } : {}) }, use: (id) => this.stepOn(id, picked) };
+  }
+
   /** Whose a conversation is (a member's peer id); '' the factory's own; undefined: not a factory item. */
   ownerOf(channel: string): string | undefined {
     if (!channel.startsWith('ws:')) return undefined;
     const id = channel.slice(3);
     const ws = this.deps.store.getState().projects.flatMap((p) => p.workspaces).find((w) => w.id === id);
     if (!ws) return undefined;
-    const said = this.owners?.(id);
+    const said = (this.owners ?? this.deps.owners)?.(id);
     if (said !== undefined) return said;
     const by = askedByOf(ws.askedBy);
-    return by?.kind === 'member' ? by.id : '';
+    // A sentinel on the factory's accounts is no member: its work is the factory's own.
+    return by?.kind === 'member' && !teamOf(by.id) ? by.id : '';
+  }
+
+  // ---- whose turn it is, and each member's own pick (BLG-1766)
+
+  /** Whose turn it is in a conversation, or was last: what it runs with is theirs. Undefined: not a factory item. */
+  turnOf(channel: string): string | undefined {
+    const owner = this.ownerOf(channel);
+    return owner === undefined ? undefined : this.turns.by(channel.slice(3), owner);
+  }
+
+  /**
+   * The next run here answers a message of `member` (undefined: no member wrote it, such as a thread
+   * that reports back or a run that goes on after a limit: it stays with `goesOn`, whose run was last, while they may still write here). Their
+   * pick goes on the conversation, and the pick it held is put away for whose it is. → whose turn it is now.
+   */
+  nextTurn(channel: string, member: string | undefined, goesOn?: string): string | undefined {
+    const owner = this.ownerOf(channel);
+    if (owner === undefined) return undefined;
+    const id = channel.slice(3);
+    const now = this.turns.by(id, owner);
+    const last = goesOn ?? now;
+    // A sentinel's next step is the sentinel's, whoever wrote in its chat since: never on their account.
+    const its = member === undefined && this.sentinelMade(id);
+    const next = its ? owner : member ?? (last === owner || this.deps.mayPost?.(last, id) !== false ? last : owner);
+    if (next === now) return now;
+    const pick = this.pickOf(channel, next);
+    this.turns.hand(id, now, this.pickNow(channel), next);
+    this.setRunsWith(id, pick.runsWith);
+    this.deps.workspaces?.setPick?.(channel, pick);
+    return next;
+  }
+
+  private askerOfItem(id: string): ReturnType<typeof askedByOf> {
+    return askedByOf(this.deps.store.getState().projects.flatMap((p) => p.workspaces).find((w) => w.id === id)?.askedBy);
+  }
+
+  private sentinelMade(id: string): boolean {
+    return this.askerOfItem(id)?.sentinel === true;
+  }
+
+  /** Whose daily limit on the factory's key a run counts to: whose turn it is; an unlocked sentinel's, its owner's. */
+  private payerOf(channel: string): string | undefined {
+    return this.turnOf(channel) || teamOf(this.askerOfItem(channel.slice(3))?.id)?.owner;
+  }
+
+  /** A sentinel's step goes on in its chat with the model it picked: its turn, on its accounts. */
+  private stepOn(id: string, picked: RunsWith): void {
+    const channel = `ws:${id}`;
+    if (this.ownerOf(channel) !== undefined) this.nextTurn(channel, undefined);
+    this.setRunsWith(id, picked);
+  }
+
+  /** What `member`'s messages in a conversation run with: the chat's now when it's their turn, else what waits for it. */
+  pickOf(channel: string, member: string, ctx = this.context(), now = this.pickNow(channel, ctx)): ItemPick {
+    const id = channel.slice(3);
+    if (this.turnOf(channel) === member) return now;
+    const kept = this.turns.waiting(id, member);
+    if (kept) return kept;
+    // The factory's own work has no sign-ins of its own to look for.
+    return firstPick(now, member ? signInsOf(ctx.book, ctx.settings, member) : [], defaultRunsWith(member, ctx));
+  }
+
+  /** What the run here now is on, as the chat says it with the answer. */
+  private ranOn(channel: string): RanOn | undefined {
+    const by = this.turnOf(channel);
+    if (by === undefined) return undefined;
+    const { runsWith, model } = this.pickNow(channel);
+    const runner = runsWith?.kind === 'factory' ? this.runnerList().find((r) => r.id === runsWith.id) : runsWith;
+    if (runner?.kind === 'local') return { by, account: 'local', model: runner.model };
+    return { by, account: runsWith?.kind === 'mine' ? 'mine' : 'factory', ...(model ? { model } : {}) };
+  }
+
+  /** The pick on the conversation now. */
+  private pickNow(channel: string, ctx?: RunsWithContext): ItemPick {
+    const ws = this.deps.store.getState().projects.flatMap((p) => p.workspaces).find((w) => w.id === channel.slice(3));
+    const runsWith = this.itemOf(channel, ctx)?.runsWith;
+    return { ...(runsWith ? { runsWith } : {}), ...(ws?.agent ? { agent: ws.agent } : {}), ...(ws?.model ? { model: ws.model } : {}), ...(ws?.effort !== undefined ? { effort: ws.effort } : {}) };
+  }
+
+  /** FactoryExtension: the asking member's own model, agent or effort, kept for their next turn. False: it's their turn, so the chat's own changes. */
+  pickFor(channel: string, change: PickChange): boolean {
+    const peer = (this.deps.asker ?? memberAsking)();
+    const turn = this.turnOf(channel);
+    if (peer === undefined || turn === undefined || turn === peer) return false;
+    this.turns.keep(channel.slice(3), peer, changedPick(this.pickOf(channel, peer), change));
+    return true;
   }
 
   /** The factory's own ways to run work: its sign-ins (never a member's) and its local models. */
@@ -536,10 +731,13 @@ export class FactoryRuns implements FactoryExtension {
     const peer = (this.deps.asker ?? memberAsking)();
     const settings = this.deps.store.getState().prefs.subscriptions;
     const q = this.queue;
+    // Each item asks for it several times: read once for the whole view.
+    const ctx = this.context();
+    const items = v.items?.map((it) => this.withNight(it, peer, ctx));
     return {
       ...v,
       you: { ...v.you, signIns: peer ? signInsOf(this.signIns.book(), settings, peer) : [], ...(peer ? { accounts: this.accountsFor(peer) } : {}), ...(peer && this.deps.git ? { git: this.gitView(peer) } : {}) },
-      ...(v.items ? { items: v.items.map((it) => this.withNight(it)) } : {}),
+      ...(items ? { items } : {}),
       ...(this.health?.report() ? { health: (({ level, line, at }) => ({ level, line: line.slice(0, 400), at }))(this.health.report()!) } : {}),
       ...(peer === undefined || this.deps.isAdmin?.(peer) ? { upkeep: this.upkeep() } : {}),
       // Its model servers, and which need a key (never the key): its admins only.
@@ -565,7 +763,7 @@ export class FactoryRuns implements FactoryExtension {
       if (!it || !PeerId.safeParse(it.owner).success) return [];
       const id = r.key.startsWith('ws:') ? r.key.slice(3) : r.key;
       const ws = this.deps.store.getState().projects.flatMap((p) => p.workspaces).find((w) => w.id === id);
-      const hidden = Boolean(this.privates?.(id)) && peer !== undefined && peer !== it.owner && !this.deps.isAdmin?.(peer);
+      const hidden = Boolean((this.privates ?? this.deps.privates)?.(id)) && peer !== undefined && peer !== this.ownerOf(r.key) && this.deps.mayPost?.(peer, id) !== true && !this.deps.isAdmin?.(peer);
       // An unattended item that ended: Done, Stuck or Waiting for you, with why (BLG-1541).
       const end = state === 'done' ? this.night.endOf(id) : undefined;
       const ended = end && end.at >= r.at ? end : undefined;
@@ -609,6 +807,14 @@ export class FactoryRuns implements FactoryExtension {
    */
   takeOver(id: string, to: RunsWith): TakeOverResult {
     const channel = `ws:${id}`;
+    const peer = (this.deps.asker ?? memberAsking)();
+    const turn = this.turnOf(channel);
+    // It's another member's turn: this is the asker's own pick, for their next message (BLG-1766).
+    if (peer !== undefined && turn !== undefined && turn !== peer) {
+      const was = this.pickOf(channel, peer);
+      this.turns.keep(id, peer, withRunsWith(was, to));
+      return { mode: takeOverMode(was.runsWith ?? to, to), runsWith: to };
+    }
     const from = this.itemOf(channel)?.runsWith ?? to;
     const mode = takeOverMode(from, to);
     if (mode === 'fork') {
@@ -616,17 +822,22 @@ export class FactoryRuns implements FactoryExtension {
       this.deps.workspaces?.takeOverWith(channel, { runtime: agent, label: LABEL[agent] }, `${LABEL[agentOf(from)]} on ${this.deps.name()}`);
     }
     this.setRunsWith(id, to);
-    this.night.takenOver(id);
+    // Unattended is the owner's word on it, and theirs who were let in: not anyone's who may write here.
+    if (peer === undefined || peer === this.ownerOf(channel) || this.deps.isAdmin?.(peer) || this.deps.worksIn?.(peer, id)) this.night.takenOver(id);
     return { mode, runsWith: to };
   }
 
   /** An item as members see it: what it runs with, whether it runs unattended, and how it ended last. */
-  private withNight(it: FactoryView['items'][number]): FactoryView['items'][number] {
+  private withNight(it: FactoryView['items'][number], peer: string | undefined, ctx: RunsWithContext): FactoryView['items'][number] {
     if (it.item.kind !== 'worktree' && it.item.kind !== 'chat') return it;
     const runsWith = this.chosen(it.item.id);
     const end = this.night.endOf(it.item.id);
     const on = this.night.isOn(it.item.id);
-    return { ...it, ...(runsWith ? { runsWith } : {}), ...(on ? { unattended: true } : {}), ...(this.night.draftPr(it.item.id) ? { draftPr: true } : {}), ...(end ? { ended: { state: end.state, ...(end.why ? { why: end.why } : {}), ...(end.pr ? { pr: end.pr } : {}) } } : {}) };
+    const channel = `ws:${it.item.id}`;
+    const by = this.turnOf(channel);
+    const now = by === undefined ? undefined : this.pickNow(channel, ctx);
+    const whose = by === undefined ? {} : { ...(PeerId.safeParse(by).success ? { by } : {}), ...(peer ? { yours: this.pickOf(channel, peer, ctx, now) } : {}), owners: this.pickOf(channel, this.ownerOf(channel)!, ctx, now) };
+    return { ...it, ...(runsWith ? { runsWith } : {}), ...whose, ...(on ? { unattended: true } : {}), ...(this.night.draftPr(it.item.id) ? { draftPr: true } : {}), ...(end ? { ended: { state: end.state, ...(end.why ? { why: end.why } : {}), ...(end.pr ? { pr: end.pr } : {}) } } : {}) };
   }
 
   /** How an unattended item ended (undefined: it hasn't). */
@@ -650,8 +861,10 @@ export class FactoryRuns implements FactoryExtension {
   /** Its owner, or an admin (or the factory's own terminal), takes a waiting one out. */
   private cancel(peer: string | undefined, key: string): QueueItem[] {
     const owner = this.ownerOf(key);
-    if (peer !== undefined && peer !== owner && !this.deps.isAdmin?.(peer)) throw new Error('That is another member’s: only its owner or an admin takes it out of the queue.');
-    this.deps.host?.dropWaiting(key, 'Taken out of the factory’s queue');
+    const all = peer === undefined || peer === owner || this.deps.isAdmin?.(peer) === true;
+    if (!all && this.turnOf(key) !== peer) throw new Error('That is another member’s: only its owner or an admin takes it out of the queue.');
+    // Who wrote in someone else's chat takes out their own messages only.
+    this.deps.host?.dropWaiting(key, 'Taken out of the factory’s queue', ...(all ? [] : [peer]));
     this.queue!.leave(key);
     return this.queueItems(peer);
   }
@@ -764,11 +977,11 @@ export class FactoryRuns implements FactoryExtension {
     return picked && (this.deps.discovery?.routed(picked) ?? picked);
   }
 
-  private itemOf(channel: string): { readonly owner: string; readonly runsWith: RunsWith } | undefined {
-    const owner = this.ownerOf(channel);
+  /** `owner`: whose sign-in it may run on, the member whose turn it is (else the item's owner). */
+  private itemOf(channel: string, ctx = this.context()): { readonly owner: string; readonly runsWith: RunsWith } | undefined {
+    const owner = this.turnOf(channel);
     if (owner === undefined) return undefined;
     const chosen = this.chosen(channel.slice(3));
-    const ctx = this.context();
     // The factory's own work (no owner) too: its own sign-in, else its local model when that's signed out.
     const runsWith = chosen ?? defaultRunsWith(owner, ctx) ?? { kind: 'factory' as const, id: MAIN_RUNNER('claude') };
     // A member's own sign-in, once it's what their work runs with, stays its pick (BLG-1671): signed out
@@ -860,7 +1073,7 @@ interface SessionLike {
   readonly store: Store;
   readonly subscriptions: Subscriptions;
   readonly host: FactoryHostSide;
-  readonly workspaces?: { takeOverWith(channel: string, agent: AgentRef, from: string): boolean; } & CleanupWorkspaces;
+  readonly workspaces?: NonNullable<FactoryRunsDeps['workspaces']> & CleanupWorkspaces;
   /** Its variables (core/env-vars.ts): names read, one set at a time. */
   readonly env?: { get(projectId: string): { readonly vars: ReadonlyArray<{ readonly key: string }>; readonly dotenvKeys: readonly string[] }; setOne(projectId: string, key: string, value: string | undefined): void };
 }
@@ -916,6 +1129,11 @@ export async function startFactoryRuns(session: SessionLike, home: string, name:
   };
   const { ProjectEnv } = await import('./project-env.js');
   const projectEnv = new ProjectEnv(dir);
+  // A sentinel's scripts, queries and calls there get what an agent's run gets: the project's variables, as an admin set them.
+  addViewVars((cwd) => {
+    const project = session.store.getState().projects.find((p) => p.root && (cwd === p.root || cwd.startsWith(p.root + path.sep)));
+    return project ? projectEnv.envFor(project.id) : {};
+  });
   // Its model servers, found by themselves, their keys kept with projects' variables (BLG-1642).
   const { ModelDiscovery } = await import('./model-discovery.js');
   const discovery = new ModelDiscovery({ dir, keys: projectEnv, onChange: () => factoryChanged(session) }).start();
@@ -941,6 +1159,11 @@ export async function startFactoryRuns(session: SessionLike, home: string, name:
     command: (runtime, env) => signInCommand(runtime, env),
     spawn,
     git: { book, helper, github, changed: () => factoryChanged(session) },
+    // The access book says whose each item is and which are Private (a member's new work is).
+    owners: (id) => memberPolicyOf(session)?.owned?.(id)?.owner,
+    privates: (id) => memberPolicyOf(session)?.owned?.(id)?.access === 'private',
+    worksIn: (peer, id) => memberPolicyOf(session)?.worksIn?.(peer, id),
+    mayPost: (peer, id) => memberPolicyOf(session)?.mayPostIn?.(peer, id),
     finish,
     ownSignIn: await (await import('./own-sign-ins.js')).cliOwnSignIn(),
     isAdmin: (peer) => memberPolicyOf(session)?.admins().includes(peer) ?? false,
@@ -1023,6 +1246,7 @@ export async function startFactoryRuns(session: SessionLike, home: string, name:
       ready: { start: (origin, by) => readyingOf(session as never, name).start(origin, undefined, undefined, by), status: (id) => readyingOf(session as never, name).status(id) as never },
       runners: () => runs.runnerList(),
       signIns: () => runs.signInReadings(),
+      slack: () => factoriesOf(session)[0]?.slack.connected,
       who: () => {
         const by = asker();
         return by?.kind === 'member' ? { peer: by.id, name: by.name } : { name: `${name()}’s own terminal` };

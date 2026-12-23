@@ -162,8 +162,10 @@ export interface UiPrefs {
   readonly maxFire: FireLook;
   /** The menu-bar whale: what its number counts and when it spouts (Settings › Menu Bar). */
   readonly menuBar: MenuBarLook;
-  /** Settings › Voice (BLG-146): the model that writes down what you say ('suggested': Beluga picks for the language). */
-  readonly voiceModel: 'suggested' | 'whisper-turbo' | 'parakeet';
+  /** Settings › Voice (BLG-146): what writes down what you say ('suggested': Claude when it can, else the model for the language). */
+  readonly voiceModel: 'suggested' | 'claude' | 'whisper-turbo' | 'parakeet';
+  /** You were told once that Claude writes it down, so what you say goes to Anthropic. */
+  readonly voiceClaudeTold: boolean;
   /** The language you speak ('auto': the model tells). */
   readonly voiceLanguage: string;
   /** The talk shortcut, as an accelerator ('Alt+Space'; '' : none). */
@@ -172,6 +174,12 @@ export interface UiPrefs {
   readonly voiceSend: boolean;
   /** The shortcut works from any app: Beluga comes forward and listens. */
   readonly voiceAnyApp: boolean;
+  /** From any app, the words go where you're typing (the voice pill), instead of bringing Beluga forward. */
+  readonly voicePill: boolean;
+  /** Your last words glide by in the voice pill. */
+  readonly voicePillWords: boolean;
+  /** How many times the pill has said how to end it (it stops after a few). */
+  readonly voicePillHints: number;
   /** The microphone dictation listens to (a device id; '' : the one macOS uses). Calls pick their own. */
   readonly voiceMic: string;
   /** Settings › Keyboard (BLG-289): the shortcuts you gave other keys (the rest keep theirs). */
@@ -280,10 +288,14 @@ export const DEFAULT_PREFS: UiPrefs = {
   maxFire: DEFAULT_FIRE,
   menuBar: DEFAULT_MENU_BAR,
   voiceModel: 'suggested',
+  voiceClaudeTold: false,
   voiceLanguage: 'auto',
   voiceShortcut: 'Alt+Space',
   voiceSend: false,
   voiceAnyApp: false,
+  voicePill: false,
+  voicePillWords: true,
+  voicePillHints: 0,
   voiceMic: '',
   shortcuts: {},
 };

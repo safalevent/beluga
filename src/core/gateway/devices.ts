@@ -65,5 +65,5 @@ export interface DevicePort {
    */
   ask(id: string, job: DeviceJob, started: (title: string) => void, signal: AbortSignal): Promise<DeviceJobResult>;
   /** Work over one link to it: its daemon's methods, called as you (a move: BLG-1536). */
-  link?<T>(id: string, work: (remote: { call(method: string, ...args: unknown[]): Promise<unknown> }) => Promise<T>): Promise<T>;
+  link?<T>(id: string, work: (remote: { call(method: string, ...args: unknown[]): Promise<unknown> }) => Promise<T>, opts?: { /** How long one call may take (default ten minutes). */ readonly callMs?: number }): Promise<T>;
 }

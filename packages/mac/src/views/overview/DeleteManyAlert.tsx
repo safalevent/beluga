@@ -50,7 +50,7 @@ export function DeleteManyAlert({ items, onCancel, onDelete }: { items: readonly
           {!done ? <p className={m.muted}>Checking for work that would be lost…</p> : null}
         </>
       }
-      confirm={{ label: loses ? 'Delete Anyway' : 'Delete', destructive: true, disabled: !done, onClick: () => onDelete(family.told) }}
+      confirm={{ label: loses ? 'Delete Anyway' : 'Delete', destructive: true, disabled: !done, onClick: () => (family.answer(), onDelete(family.told)) }}
       onCancel={onCancel}
     >
       {family.box}

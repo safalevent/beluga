@@ -177,7 +177,7 @@ export function SentinelChat({ onClose }: { onClose?: () => void }) {
   const channel = channelOf(view);
   // Opened beside a sentinel's own page: going between chats keeps that page.
   const about = view.kind === 'sentinel_chat' ? view.about : undefined;
-  const here = about ? { about } : {};
+  const here = about ? { about } : view.kind === 'sentinel_chat' && view.board !== undefined ? { board: view.board } : {};
   const id = sentinelChatOf(channel) ?? FIRST_SENTINEL_CHAT;
   const actions = useActions();
   const api = useApi();

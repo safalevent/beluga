@@ -66,6 +66,8 @@ export interface SlackView {
   readonly update?: { readonly missing: readonly string[]; readonly appUrl: string };
   /** Chats started from Slack (`ws:<id>`) → whether their replies go to the thread. */
   readonly chats?: Readonly<Record<string, boolean>>;
+  /** Chats started from Slack (`ws:<id>`) that can still be offered a summary for their thread when they end (offers.ts). */
+  readonly ends?: readonly string[];
   /** Run Mentions On (BLG-1540): your computers (none: the default), a factory, or ask each time. */
   readonly runOn?: 'ask' | { readonly factory: string };
 }

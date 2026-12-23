@@ -1,5 +1,6 @@
 import type { FactoryItem, FactoryView, RunsWith } from '../shared/factory.js';
 import { AGENTS, lockLine, maySee, mayWork, meOn, notRunningWhy } from '../shared/factory.js';
+import { type FactoryAway, awayWords } from '../shared/factory-away.js';
 import type { FactoryItemView, FactoryQueueView, FactoryRunsWithView, PhoneFactoryView } from './protocol.js';
 
 /**
@@ -14,6 +15,11 @@ const AGENT_NAMES = { claude: 'Claude', codex: 'Codex', opencode: 'OpenCode' } a
 
 export function phoneFactories(factories: readonly FactoryView[] | undefined): PhoneFactoryView[] {
   return (factories ?? []).slice(0, 8).map(phoneFactory);
+}
+
+function phoneAway(away: FactoryAway, name: string): NonNullable<PhoneFactoryView['away']> {
+  const w = awayWords(away, clip(name, 80), 'your computer');
+  return { label: w.label, line: `${w.title}. ${w.sub}` };
 }
 
 function phoneFactory(f: FactoryView): PhoneFactoryView {
@@ -33,6 +39,7 @@ function phoneFactory(f: FactoryView): PhoneFactoryView {
     kind: clip(f.kind, 80),
     icon: clip(f.icon, 40),
     online: f.online,
+    ...(f.away ? { away: phoneAway(f.away, f.name) } : {}),
     admin,
     members: f.members.slice(0, 100).map((m) => ({ name: clip(m.name, 120), online: m.online, admin: m.role === 'admin', ...(m.peerId === me ? { you: true } : {}) })),
     items: f.items

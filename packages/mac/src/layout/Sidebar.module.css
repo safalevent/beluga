@@ -401,6 +401,21 @@
   margin-left: 2px;
 }
 
+/* A factory that can't be reached: a few words and an icon where its dot was. */
+.away {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: 2px;
+  color: var(--text-3);
+  font-size: 0.88rem;
+  font-weight: 400;
+  white-space: nowrap;
+}
+.awayWhy {
+  color: var(--warn);
+}
+
 .fold {
   color: var(--text-2);
   font-size: 0.94rem;
@@ -655,7 +670,7 @@
   overflow: hidden;
 }
 
-/* A chat with projects' chips: its name shrinks (with an ellipsis) so the chips stay in sight. */
+/* A chat with its projects' icons: its name shrinks (with an ellipsis) so they stay in sight. */
 .withChips {
   display: flex;
   align-items: center;
@@ -666,7 +681,18 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* A project a chat works in (its worktrees): a quiet chip after the chat's name. */
+/* The projects a chat works in (its worktrees'): their icons after its name. */
+.projectMarks {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: 6px;
+}
+.projectMark {
+  display: inline-flex;
+}
+/* A quiet word after a project's name (Scratch). */
 .projectChip {
   flex: none;
   max-width: 96px;

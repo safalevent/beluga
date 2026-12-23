@@ -5,6 +5,7 @@
  * and the Dock. Browser-safe.
  */
 import { type AskedBy, askedByOf } from '../shared/asked-by.js';
+import { teamOf } from '../factory/sentinel-rule.js';
 
 /** A notice as a screen is asked to show it (the notify capability's argument). */
 export interface RawNotice {
@@ -82,6 +83,15 @@ export function sumCounts(here: Counts, computers: readonly Counts[]): Counts {
  */
 interface AskedWork {
   readonly projects: readonly { readonly workspaces: readonly { readonly id: string; readonly askedBy?: AskedBy }[] }[];
+  readonly sentinel?: { readonly items: readonly { readonly id: string; readonly askedBy?: AskedBy }[] };
+}
+
+/** An unlocked sentinel on a factory asks as itself (factory/sentinel-rule.ts): its owner is who hears of it. */
+function ownerOf(state: AskedWork, by: AskedBy | undefined): AskedBy | undefined {
+  const team = teamOf(by?.id);
+  if (!by || !team) return by;
+  const now = askedByOf(state.sentinel?.items.find((s) => s.id === team.sentinel)?.askedBy);
+  return { kind: 'member', id: now?.id ?? team.owner, name: now?.name ?? 'its owner', sentinel: true };
 }
 
 /** Who asked for the work a channel (`ws:<id>`) is, if another device did. */
@@ -90,7 +100,7 @@ export function askedByOfChannel(state: AskedWork, channel: string | undefined):
   const id = channel.slice(3);
   for (const p of state.projects) {
     const ws = p.workspaces.find((w) => w.id === id);
-    if (ws) return askedByOf(ws.askedBy);
+    if (ws) return ownerOf(state, askedByOf(ws.askedBy));
   }
   return undefined;
 }

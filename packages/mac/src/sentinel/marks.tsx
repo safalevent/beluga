@@ -1,32 +1,17 @@
-import type { RunState, StepKind, TriggerKind } from '@beluga/core/sentinel/model.js';
+import type { RunState, StepKind } from '@beluga/core/sentinel/model.js';
 import { RUN_STATE_INFO, STEP_INFO, isLive, scheduleSentence } from '@beluga/core/sentinel/model.js';
-import { Icon, type IconName } from '../components/Icon.js';
+import { Icon } from '../components/Icon.js';
 import { Tip, cx } from '../components/ui.js';
 import { useActions } from '../lib/actions.js';
 import { useApp } from '../lib/beluga.js';
 import { useMyAgent } from '../lib/agent-words.js';
 import { agentMark } from '@beluga/shared/agent-marks.js';
 import { TonePill } from '../plans/marks.js';
-import { STEP_ICON, TRIGGER_ICON, iconOf } from './sentinel-model.js';
+import { STEP_ICON, iconOf } from './sentinel-model.js';
 import r from '../tasks/task-ref.module.css';
 import s from './sentinel.module.css';
 
-/** Sentinel's small marks: an icon in a tinted circle, the steps as chips, a run's state as a pill, and the inline pill. */
-
-/** An icon in a soft circle, tinted by what it is (`data-tone`): a trigger, a sentinel, a recipe. */
-export function Disc({ icon, tone = 'neutral', size = 30, label }: { icon: IconName; tone?: 'neutral' | 'clock' | 'hand' | 'event' | 'paused' | 'claude'; size?: number; label?: string }) {
-  return (
-    <span className={s.disc} data-tone={tone} style={{ width: size, height: size }} {...(label ? { role: 'img', 'aria-label': label } : { 'aria-hidden': true })}>
-      <Icon name={icon} size={Math.round(size * 0.5)} />
-    </span>
-  );
-}
-
-/** A trigger's mark: a clock for schedules, a hand for by hand, the service's mark for events. */
-export function TriggerDisc({ kind, paused, size }: { kind: TriggerKind; paused?: boolean; size?: number }) {
-  const tone = paused ? 'paused' : kind === 'schedule' ? 'clock' : kind === 'manual' ? 'hand' : 'event';
-  return <Disc icon={paused ? 'pause' : TRIGGER_ICON[kind]} tone={tone} {...(size ? { size } : {})} />;
-}
+/** Sentinel's small marks: the steps as chips, a run's state as a pill, and the inline pill. */
 
 /** The steps, in order, as small icon chips (each named in its tooltip). */
 export function StepChips({ steps }: { steps: ReadonlyArray<{ readonly kind: StepKind; readonly name: string }> }) {

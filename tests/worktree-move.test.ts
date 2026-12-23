@@ -12,7 +12,7 @@ import { worktreeMover } from '../src/core/worktree-move.js';
 import { landAttachments, landFiles, landSession } from '../src/core/move-cargo.js';
 import { API } from '../src/ipc/api.js';
 import { MoveAsk, type MoveCaller, sendOver } from '../src/machines/move-plan.js';
-import { continueOn } from '../src/machines/move.js';
+import { continueOn, copyOver } from '../src/machines/move.js';
 import { commitAll } from '../src/workspaces/git.js';
 import type { ThreadRecord } from '../src/shared/threads.js';
 import { encodeProjectDir } from '../src/agent/runtime/claude/claude-sessions.js';
@@ -52,7 +52,9 @@ function computer(name: string) {
       find: (id: string) => workspaces.find((w) => w.id === id),
       loadHistory: (id: string) => histories.get(id) ?? [],
       saveHistory: (id: string, items: readonly unknown[]) => void histories.set(id, items),
-      createWorktreeOn: async (_p: string, wsName: string, branch: string, extra: Partial<WorkspaceRecord>) => {
+      // The manager's own rule: the first free one of beluga/<name>, beluga/<name>-2…
+    freeBranchName: async (_root: string, n: string) => (git(root, 'branch', '--list', `beluga/${n}`) ? `beluga/${n}-2` : `beluga/${n}`),
+    createWorktreeOn: async (_p: string, wsName: string, branch: string, extra: Partial<WorkspaceRecord>) => {
         const dir = path.join(root, '..', `${path.basename(root)}-${wsName}-${n + 1}`);
         dirs.push(dir);
         git(root, 'worktree', 'add', '-q', dir, branch);
@@ -114,7 +116,7 @@ function computer(name: string) {
       if (caller.fail === method) throw new Error(`${method} failed`);
       const parsed = API[method as keyof typeof API].args.parse(args) as unknown[];
       const m = worktreeMover(store, controller, places);
-      const fn = { 'workspaces.moveCheck': m.check, 'workspaces.movePack': m.packOut, 'workspaces.moveChunk': m.chunk, 'workspaces.moveReceive': m.receive, 'workspaces.moveLand': (token: string, project: string, from: string, opts?: { threads?: Record<string, string> }) => m.landIn(token, project, from, opts?.threads), 'workspaces.moveDone': m.done, 'workspaces.moveUndo': m.undo }[method] as ((...a: unknown[]) => unknown) | undefined;
+      const fn = { 'workspaces.moveCheck': m.check, 'workspaces.movePack': m.packOut, 'workspaces.copyPack': m.copyOut, 'workspaces.moveChunk': m.chunk, 'workspaces.moveReceive': m.receive, 'workspaces.moveLand': (token: string, project: string, from: string, opts?: { threads?: Record<string, string>; copy?: { of: string } }) => m.landIn(token, project, from, opts?.threads, opts?.copy), 'workspaces.moveDone': m.done, 'workspaces.moveUndo': m.undo }[method] as ((...a: unknown[]) => unknown) | undefined;
       if (!fn) throw new Error(`not faked: ${method}`);
       return fn.apply(m, parsed);
     },
@@ -171,6 +173,37 @@ describe('Continue On another computer (BLG-808)', () => {
     expect(b.workspaces.find((w) => w.id === made)).toMatchObject({ kind: 'chat', continuedFrom: 'This Mac', carryFrom: 'your agent on This Mac' });
     expect((b.histories.get(made) as LogItem[]).some((l) => l.type === 'chat')).toBe(true);
     expect(a.workspaces.find((w) => w.id === c.id)).toMatchObject({ archived: true });
+  });
+
+  it('copies someone else’s worktree: a branch of its own here, changes and conversation along, and theirs stays as it was (BLG-1768)', async () => {
+    const a = computer('box');
+    const b = computer('mac');
+    const ws = a.worktree('lexer');
+    a.patch(ws.id, { model: 'opus' } as never);
+    writeFileSync(path.join(ws.path, 'lexer.ts'), 'export const lex = 2;\n');
+    // What holds a secret stays, by its name or in what was said.
+    writeFileSync(path.join(ws.path, 'id_rsa'), 'key\n');
+    const token = `ghp_${'a'.repeat(36)}`;
+    a.histories.set(ws.id, [...a.histories.get(ws.id)!, { id: 'h3', type: 'chat', channel: `ws:${ws.id}`, from: 'p-me', name: 'Kay', text: `use ${token}`, ts: 3, byAgent: false }] as LogItem[]);
+    const head = git(ws.path, 'rev-parse', 'HEAD');
+    // A branch of that name here is the taker's own: never touched.
+    git(b.root, 'branch', 'beluga/lexer');
+    const own = git(b.root, 'rev-parse', 'beluga/lexer');
+    const made = await copyOver({ from: a.caller, to: b.caller, workspaceId: ws.id, fromPlace: { name: 'build-box' }, toPlace: { name: 'This Mac' }, projectThere: async () => 'p', of: 'Ada' });
+    const here = b.workspaces.find((w) => w.id === made)!;
+    expect(here.branch).toBe('beluga/lexer-2');
+    expect(here).toMatchObject({ continuedFrom: 'build-box', carryFrom: 'Ada’s agent on build-box' });
+    expect(here.model).toBeUndefined();
+    expect(git(here.path, 'rev-parse', 'HEAD')).toBe(head);
+    expect(readFileSync(path.join(here.path, 'lexer.ts'), 'utf8')).toBe('export const lex = 2;\n');
+    expect((b.histories.get(made) as LogItem[]).filter((l) => l.type === 'chat')).toHaveLength(3);
+    expect(JSON.stringify(b.histories.get(made))).not.toContain(token);
+    expect(existsSync(path.join(here.path, 'id_rsa'))).toBe(false);
+    expect(git(b.root, 'rev-parse', 'beluga/lexer')).toBe(own);
+    // Theirs: there, not archived, its changes still not committed.
+    expect(a.workspaces.find((w) => w.id === ws.id)?.archived).toBeUndefined();
+    expect(git(ws.path, 'rev-parse', 'HEAD')).toBe(head);
+    expect(git(ws.path, 'status', '--porcelain')).toContain('lexer.ts');
   });
 
   it('copies a chat with no worktree to run a command on: its files, no secret, nothing of the conversation, and it stays', async () => {

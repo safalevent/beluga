@@ -68,7 +68,7 @@ function provider() {
 }
 
 /** A factory daemon's own store and Subscriptions (the real folders), with two members' chats, a factory host and Runs With. */
-function factoryDaemon(ownSignIn?: OwnSignInPort, main: { in: boolean } = { in: false }, now?: () => number) {
+function factoryDaemon(ownSignIn?: OwnSignInPort, main: { in: boolean } = { in: false }, now?: () => number, answers?: (endpoint: string) => Promise<boolean>) {
   const store = new Store(initialState('room'));
   store.dispatch({ type: 'identity', selfId: 'factory', isHost: true });
   const ws = (id: string, by?: string) => ({ id, name: id, path: `/p/${id}`, kind: 'worktree', createdAt: 0, ...(by ? { askedBy: { kind: 'member', id: by, name: by.slice(0, 3) } } : {}) });
@@ -93,7 +93,7 @@ function factoryDaemon(ownSignIn?: OwnSignInPort, main: { in: boolean } = { in: 
   attachFactoryHost(session, { list: () => [view], call: () => 'the host' });
   const dropped: string[] = [];
   const host = { attachFactoryQueue: () => undefined, yieldRun: () => false, dropWaiting: (c: string) => (dropped.push(c), 1) };
-  const runs = new FactoryRuns({ store, subscriptions: subs, host, isAdmin: (peer) => peer === B, dir: path.join(root, '.beluga', 'factory'), name: () => 'build-box', command: (runtime, env) => [runtime, ...(runtime === 'codex' ? ['login'] : ['auth', 'login']), `#${Object.keys(env)[0]}`], spawn: p.spawn, ...(ownSignIn ? { ownSignIn } : {}), ...(now ? { now } : {}) }).attach();
+  const runs = new FactoryRuns({ store, subscriptions: subs, host, isAdmin: (peer) => peer === B, dir: path.join(root, '.beluga', 'factory'), name: () => 'build-box', command: (runtime, env) => [runtime, ...(runtime === 'codex' ? ['login'] : ['auth', 'login']), `#${Object.keys(env)[0]}`], spawn: p.spawn, ...(ownSignIn ? { ownSignIn } : {}), ...(now ? { now } : {}), ...(answers ? { answers } : {}) }).attach();
   attachFactoryExtension(session, runs);
   const as = <T>(peer: string, fn: () => T): T => runAsAsker({ kind: 'member', id: peer, name: peer.slice(0, 3) }, fn);
   /** The environment a chat's run starts with, as subscribedRuntime sets it. */
@@ -395,5 +395,35 @@ describe('two kinds of account on a factory, kept apart (BLG-1646)', () => {
     expect(JSON.stringify(forA)).not.toMatch(/k•••/);
     const text = JSON.stringify([forA, forB]);
     expect(text).not.toMatch(/ada@|kayra@|CLAUDE_CONFIG_DIR|CODEX_HOME|sub-[0-9a-f]|token/i);
+  });
+});
+
+describe('the model of a member’s sentinel (docs/factory.md, Sentinels)', () => {
+  it('is theirs, the factory’s or a local one that answers now; never another member’s, and never one switched to by itself', async () => {
+    const up = new Set(['http://127.0.0.1:1111/v1']);
+    const f = factoryDaemon(undefined, { in: false }, undefined, async (e) => up.has(e));
+    for (const [endpoint, model] of [['http://127.0.0.1:1111/v1', 'qwen'], ['http://127.0.0.1:2222/v1', 'gemma']] as const) await f.as(B, () => factoryCall(f.session, 'factory.runners.add', [FID, { kind: 'local', endpoint, model }]));
+    // Bo signs in there; Ada doesn't.
+    await f.as(B, () => factoryCall(f.session, 'factory.signIn.start', [FID, 'claude']));
+    await f.as(B, () => factoryCall(f.session, 'factory.signIn.paste', [FID, 'claude', 'CODE']));
+    const look = (owner: string, choice: object) => f.runs.sentinelModel(owner, 'sn_1', choice);
+
+    expect(await look(A, { runtime: 'local', model: 'qwen' })).toMatchObject({ label: 'qwen on build-box' });
+    expect((await look(A, { runtime: 'local', model: 'qwen' })).why).toBeUndefined();
+    expect((await look(A, { runtime: 'local', model: 'gemma' })).why).toMatch(/doesn’t answer/);
+    expect((await look(A, { runtime: 'local', model: 'llama' })).why).toMatch(/no local model called llama/);
+    // Ada's own Claude isn't there: she hears so. Bo's is never offered to her, nor used.
+    expect((await look(A, { runsWith: { kind: 'mine', agent: 'claude' } })).why).toMatch(/no Claude sign-in/);
+    const bo = await look(B, { runtime: 'claude', model: 'opus' });
+    expect(bo).toMatchObject({ label: 'Your Claude · opus', agent: { runtime: 'claude', model: 'opus' } });
+    expect(bo.why).toBeUndefined();
+    // Used, the run's chat goes on Bo's own sign-in.
+    bo.use!('wt-b');
+    expect(f.runEnv('ws:wt-b').CLAUDE_CONFIG_DIR).toContain('sub-');
+    // Unlocked, it is nobody's: "Your Claude" is the factory's own, never the one Bo signed in.
+    const ours = await look('', { runsWith: { kind: 'mine', agent: 'claude' } });
+    expect(ours.label).toBe('The factory’s Claude');
+    expect(ours.why).toMatch(/factory’s Claude is not signed in/);
+    expect((await look('', { runtime: 'local', model: 'qwen' })).why).toBeUndefined();
   });
 });

@@ -302,7 +302,7 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
       commandTimes: new CommandTimes(opts.commandTimesFile ? { file: opts.commandTimesFile } : {}),
       isGuest: (peerId) => invites.isRestricted(peerId),
       board: (channel, from, o) => boardOf(session)?.forRun(channel, from, o),
-      sentinel: (channel, from) => sentinelOf(session)?.forRun(channel, from),
+      sentinel: (channel, from, member) => sentinelOf(session)?.forRun(channel, from, member),
       shareFolders: () => ({
         myShares: () => session.myShares,
         shareFolder: (dir, writable, only, o) => session.shareFolder(dir, writable, only, o.sync ? { sync: true } : {}),
@@ -442,11 +442,12 @@ function selfControlParts(session: Session, ctl: WorkspaceController | undefined
       selfControlFor(channel, {
         state: () => session.store.getState(),
         selfId: () => session.selfId,
-        merge: (id, o) => ctl.merge(id, o),
+        // Asked in the chat that ordered it, before anything happens (core/slack/endings.ts).
+        merge: async (id, o) => (await ctl.askEndSummary(id, 'merge', channel), ctl.merge(id, o)),
         setAutopilot: (c, on) => session.setAutopilot(c, on),
-        archive: (id) => ctl.archive(id),
+        archive: async (id) => (await ctl.askEndSummary(id, 'archive', channel), ctl.archive(id)),
         restore: (id, failed) => ctl.restore(id, failed, { stay: true }),
-        remove: (id, told) => ctl.remove(id, { told }),
+        remove: async (id, told) => (await ctl.askEndSummary(id, 'delete', channel), ctl.remove(id, { told })),
         deleteLoss: (id) => ctl.deleteLoss(id),
         refuses: (method, id) => {
           const policy = memberPolicyOf(session);

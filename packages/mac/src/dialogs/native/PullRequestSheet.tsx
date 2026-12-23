@@ -16,6 +16,7 @@ import { openExternal } from '../../lib/system.js';
 import { showGitTrouble } from '../../lib/git-trouble.js';
 import { openSheet } from '../../lib/sheets.js';
 import { errorWords } from '@beluga/shared/step-failure.js';
+import { askSlackFirst } from '../../lib/slack-offer.js';
 import { reasonOf } from '../../lib/step-attempt.js';
 import { askBeforeWork } from '../../lib/work-confirm.js';
 import { useClock } from '../../lib/window-active.js';
@@ -97,12 +98,14 @@ export function CheckList({ checks, summary = true }: { checks: readonly PrCheck
  */
 export function MergeButton({ wsId, pr, size }: { wsId: string; pr: PullRequest; size?: 'small' }) {
   const api = useApi();
+  const { client } = useBeluga();
   const [method, setMethod] = useState<MergeMethod>(lastMethod);
   const [busy, setBusy] = useState(false);
   // Commits here the PR doesn't have (BLG-840): never merged without them. Push and Merge pushes
   // them, then merges once their checks pass (the daemon pushes first whichever way you merge).
   const gap = useApp((st) => unpushedOnPr(st, wsId, pr));
-  const merge = async (how: MergeMethod, picked?: 'auto' | 'admin'): Promise<void> => {
+  const merge = (how: MergeMethod, picked?: 'auto' | 'admin'): void => (busy ? undefined : askSlackFirst(client, wsId, 'Merge on GitHub', () => void mergeNow(how, picked)));
+  const mergeNow = async (how: MergeMethod, picked?: 'auto' | 'admin'): Promise<void> => {
     const mode = picked ?? (gap ? 'auto' : undefined);
     if (busy) return;
     setMethod(how);
@@ -125,15 +128,15 @@ export function MergeButton({ wsId, pr, size }: { wsId: string; pr: PullRequest;
   const skip = canSkipChecks(pr);
   const commits = gap === 1 ? '1 commit' : `${gap} commits`;
   const items = [
-    ...MERGE_METHODS.map((m) => ({ label: m.label, hint: gap ? `Pushes the ${commits}, then merges this way once ${gap === 1 ? 'its' : 'their'} checks pass` : m.hint, checked: m.method === method, onSelect: () => void merge(m.method) })),
-    ...(auto && !gap ? [{ label: 'Merge When Checks Pass', hint: `${chosen.label} as soon as GitHub allows it`, separate: true, onSelect: () => void merge(method, 'auto') }] : []),
-    ...(skip ? [{ label: gap ? 'Push and Merge Now, Skipping Checks' : 'Merge Now, Skipping Checks', hint: `${gap ? `Pushes the ${commits}, then ${chosen.label.toLowerCase()}` : chosen.label} into the base on GitHub right away, past its checks and reviews, and stops the checks still running (needs admin rights)`, danger: true, separate: Boolean(gap), onSelect: () => void merge(method, 'admin') }] : []),
+    ...MERGE_METHODS.map((m) => ({ label: m.label, hint: gap ? `Pushes the ${commits}, then merges this way once ${gap === 1 ? 'its' : 'their'} checks pass` : m.hint, checked: m.method === method, onSelect: () => merge(m.method) })),
+    ...(auto && !gap ? [{ label: 'Merge When Checks Pass', hint: `${chosen.label} as soon as GitHub allows it`, separate: true, onSelect: () => merge(method, 'auto') }] : []),
+    ...(skip ? [{ label: gap ? 'Push and Merge Now, Skipping Checks' : 'Merge Now, Skipping Checks', hint: `${gap ? `Pushes the ${commits}, then ${chosen.label.toLowerCase()}` : chosen.label} into the base on GitHub right away, past its checks and reviews, and stops the checks still running (needs admin rights)`, danger: true, separate: Boolean(gap), onSelect: () => merge(method, 'admin') }] : []),
   ];
   const tip = pr.draft ? `It’s a draft: marks it ready for review, then ${chosen.label.toLowerCase()} on GitHub` : gap ? `${commits} here ${gap === 1 ? 'isn’t' : 'aren’t'} on PR #${pr.number} yet: pushes ${gap === 1 ? 'it' : 'them'}, then ${chosen.label.toLowerCase()} once ${gap === 1 ? 'its' : 'their'} checks pass` : `${chosen.label} on GitHub`;
   return (
     <span className={s.split} role="group" aria-label="Merge on GitHub">
       <Tip label={tip}>
-        <Button variant="merge" icon={gap ? 'up' : 'merge'} size={size ?? 'regular'} className={s.splitMain} disabled={busy} data-merge-github={method} data-push-first={gap || undefined} onClick={() => void merge(method)}>
+        <Button variant="merge" icon={gap ? 'up' : 'merge'} size={size ?? 'regular'} className={s.splitMain} disabled={busy} data-merge-github={method} data-push-first={gap || undefined} onClick={() => merge(method)}>
           {busy ? (gap ? 'Pushing…' : 'Merging…') : gap ? 'Push and Merge' : pr.draft ? 'Mark Ready and Merge' : 'Merge on GitHub'}
         </Button>
       </Tip>

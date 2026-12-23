@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useSyncExternalStore } from 'react';
 import { CLAUDE_CHANGED, type RunSummary, type Sentinel, type SentinelDraft, type SentinelPatch, type SentinelState } from '@beluga/core/sentinel/model.js';
 import type { Args } from '@beluga/ipc/api.js';
 import type { View } from '@beluga/core/store.js';
@@ -95,8 +95,9 @@ export type SentinelActions = ReturnType<typeof useSentinelActions>;
 /** The runs folder, when the runs say where it is (memory-only runs don't). */
 export const useRunsFolder = (): string | undefined => useApp((s) => runsFolderOf(s.sentinel.runs));
 
-/** A sentinel's menu (right-click and ⋯ on its row): Run Now, Pause or Turn On, Open Last Run, Duplicate, Delete…. */
-export function sentinelMenu(s: Sentinel, last: RunSummary | undefined, a: SentinelActions): ActionItem[] {
+/** A sentinel's menu (right-click and ⋯ on its row): Run Now, Pause or Turn On, Open Last Run, Duplicate, sharing (`share`), Delete…. A teammate's: only what's yours to do. */
+export function sentinelMenu(s: Sentinel, last: RunSummary | undefined, a: SentinelActions, share: readonly ActionItem[] = []): ActionItem[] {
+  if (s.from && !s.from.edit) return [{ label: 'Open Last Run', icon: 'arrowRight', disabled: !last, onSelect: () => last && a.openRun(last.id) }, ...share];
   return [
     { label: 'Run Now', icon: 'play', hint: s.paused ? 'Once, even though it’s paused' : undefined, onSelect: () => void a.runNow(s) },
     s.paused
@@ -104,6 +105,40 @@ export function sentinelMenu(s: Sentinel, last: RunSummary | undefined, a: Senti
       : { label: 'Pause', icon: 'pause', hint: 'Nothing runs until you turn it on again', onSelect: () => void a.setPaused(s, true) },
     { label: 'Open Last Run', icon: 'arrowRight', disabled: !last, separate: true, onSelect: () => last && a.openRun(last.id) },
     { label: 'Duplicate', icon: 'copy', onSelect: () => void a.duplicate(s) },
-    { label: 'Delete…', danger: true, separate: true, onSelect: () => a.remove(s) },
+    ...share,
+    // Unlocked for you, it is still its owner's to delete.
+    ...(s.from?.mine === false ? [] : [{ label: 'Delete…', danger: true, separate: true, onSelect: () => a.remove(s) }]),
   ];
 }
+
+/** The dashboard you looked at last: Sentinel opens on it (kept on this Mac). */
+const LAST = 'sentinel.board.last';
+export function lastDashboard(): string | undefined {
+  try {
+    return localStorage.getItem(LAST) ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+function keepLast(id: string): void {
+  try {
+    localStorage.setItem(LAST, id);
+  } catch {
+    // Not kept: it opens on the first one.
+  }
+}
+
+/** The dashboard on the page now (none: the sentinels are), for its row in the sidebar: the chat beside it has the view. */
+let shownDashboard: string | undefined;
+const shownWatchers = new Set<() => void>();
+export function showDashboard(id: string | undefined): void {
+  if (id === shownDashboard) return;
+  shownDashboard = id;
+  if (id) keepLast(id);
+  for (const w of [...shownWatchers]) w();
+}
+export const useShownDashboard = (): string | undefined =>
+  useSyncExternalStore(
+    (w) => (shownWatchers.add(w), () => void shownWatchers.delete(w)),
+    () => shownDashboard,
+  );

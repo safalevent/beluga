@@ -47,6 +47,7 @@ import { AssistantNav } from './AssistantNav.js';
 import { LaterRows, laterOf, notLater, useLater } from './later-rows.js';
 import { footerStatus } from '../views/room/connection-model.js';
 import { WorktreesNav } from '../views/worktrees/WorktreesNav.js';
+import { NetworkDownBar } from '../network/NetworkDown.js';
 import { SelfBar } from '../network/StatusMenu.js';
 import { UpdatePill } from '../components/UpdatePill.js';
 import s from './Sidebar.module.css';
@@ -284,11 +285,12 @@ function UsageButton() {
  */
 function Dock() {
   const netOn = useApp((st) => st.network.enabled && st.network.self !== undefined);
+  const netDown = useApp((st) => st.network.down !== undefined);
   return (
     <div className={s.dock}>
       <PlacesBar />
       <div className={s.dockRow}>
-        {netOn ? <SelfBar extra={<RoomSection />} /> : <RoomFallback />}
+        {netOn ? <SelfBar extra={<RoomSection />} /> : netDown ? <NetworkDownBar extra={<RoomSection />} /> : <RoomFallback />}
         <span className={s.dockTools}>
           <UsageButton />
         </span>

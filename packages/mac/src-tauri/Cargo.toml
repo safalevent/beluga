@@ -50,7 +50,7 @@ objc2 = "0.6"
 block2 = "0.6"
 # The app's menus as the Mac's own (src/native_menu.rs).
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSCell", "NSControl", "NSEvent", "NSGraphics", "NSImage", "NSMenu", "NSMenuItem", "NSResponder", "NSScreen", "NSUserInterfaceItemIdentification", "NSUserInterfaceValidation", "NSView", "NSWindow"] }
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSData", "NSGeometry", "NSString"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSData", "NSGeometry", "NSString"] }
 objc2-user-notifications = { version = "0.3", default-features = false, features = ["std", "block2", "UNUserNotificationCenter", "UNNotificationSettings"] }
 
 [profile.release]

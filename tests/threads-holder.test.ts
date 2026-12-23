@@ -114,5 +114,7 @@ describe('a chat’s category speaks for its threads', () => {
     expect(autoArchive(state(list, { triage }), 8 * DAY)).toEqual(['top']);
     expect(autoArchive(state(list, { triage, log: [run('ws:kid')] }), 8 * DAY)).toEqual([]);
     expect(autoArchive(state(list, { triage, questions: [question('ws:kid')] }), 8 * DAY)).toEqual([]);
+    // You asked to keep it.
+    expect(autoArchive(state(list.map((w) => (w.id === 'top' ? { ...w, stay: { at: 1 } } : w)), { triage }), 8 * DAY)).toEqual([]);
   });
 });

@@ -63,6 +63,36 @@ describe('local copies of another computer’s files', () => {
     expect(existsSync(path.join(path.dirname(copy.path), 'other.log'))).toBe(false);
   });
 
+  it('asks for a few pieces at once, and writes them in order however they come (BLG-1775)', async () => {
+    const file = path.join(temp(), 'big.png');
+    const big = Buffer.alloc(UPLOAD_PIECE * 7 + 99, 0).map((_, i) => (i / 1000) & 0xff);
+    writeFileSync(file, big);
+    let busy = 0;
+    let most = 0;
+    const call: Call = async (_m, args) => {
+      most = Math.max(most, ++busy);
+      const off = args[1] as number;
+      // Every other piece is slow: the next one overtakes it.
+      await new Promise((r) => setTimeout(r, (off / UPLOAD_PIECE) % 2 ? 15 : 1));
+      const piece = await readPieceHere(args[0] as string, off);
+      busy--;
+      return piece;
+    };
+    const copies = new FileCopies({ dir: temp() });
+    const seen: number[] = [];
+    const copy = await copies.fetch('pc-1', 'Studio PC', file, call, { onProgress: (n) => seen.push(n) });
+    expect(readFileSync(copy.path).equals(big)).toBe(true);
+    expect(most).toBe(3);
+    expect(seen).toEqual([...seen].sort((a, b) => a - b));
+    // One that fails in the middle leaves nothing behind.
+    const failing: Call = async (_m, args) => ((args[1] as number) === UPLOAD_PIECE * 2 ? Promise.reject(new Error('gone')) : readPieceHere(args[0] as string, args[1] as number));
+    const dir = temp();
+    await expect(new FileCopies({ dir }).fetch('pc-1', 'Studio PC', file, failing)).rejects.toThrow();
+    const left = copyPathOf(dir, 'pc-1', file)!;
+    expect(existsSync(left)).toBe(false);
+    expect(readdirSync(path.dirname(left))).toEqual([]);
+  });
+
   it('uses an unchanged copy without its bytes, and fetches a changed one again', async () => {
     const there = temp();
     const file = path.join(there, 'wt', '.beluga', 'scratch', 'notes.md');

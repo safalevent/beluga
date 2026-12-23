@@ -256,6 +256,18 @@ export class LinkManager {
     return !this.closed && this.dials.size > 0 && this.linked().length === 0;
   }
 
+  /**
+   * People are wanted over the DHT, and no link runs over its node (net-watch.ts, BLG-1773). A factory's
+   * tailnet door, and the links relayed through it, work without the node: they say nothing about it.
+   */
+  get nodeSilent(): boolean {
+    return !this.closed && [...this.dials.values()].some((st) => !st.endpoint.tailnet) && !this.linked().some((l) => l.via === 'direct' && !this.overTailnet(l));
+  }
+
+  private overTailnet(link: MeshLink): boolean {
+    return this.dials.get(link.key)?.endpoint.tailnet !== undefined;
+  }
+
   linked(): MeshLink[] {
     return [...this.links.values()].filter((l) => l.isOpen);
   }
@@ -311,7 +323,8 @@ export class LinkManager {
 
   /**
    * Go on over a fresh DHT node (BLG-1594): the old one kept a network that's gone. Its links go
-   * (they ran over its socket), this Mac listens again on the new one (and at the door if it kept it),
+   * (they ran over its socket), and what they relayed with them; a link over a factory's tailnet door
+   * stays, with the friends relayed through it (BLG-1773). This computer listens again on the new one (and at the door if it kept it),
    * and everyone is dialed from the first backoff step. Returns once listening.
    */
   async renew(node: DHT): Promise<void> {
@@ -321,7 +334,7 @@ export class LinkManager {
     this.server = undefined;
     this.doorServer = undefined;
     this.node = node;
-    for (const link of [...this.links.values(), ...this.retiring.keys(), ...this.leaving]) link.terminate();
+    for (const link of [...this.links.values(), ...this.retiring.keys(), ...this.leaving]) if (link.via === 'direct' && !this.overTailnet(link)) link.terminate();
     for (const socket of this.unproven) socket.terminate();
     this.unproven.clear();
     for (const st of this.dials.values()) {

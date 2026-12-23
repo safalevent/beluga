@@ -59,6 +59,8 @@ function daemon(list: Workspace[]) {
   return { session: { store, workspaces }, kept };
 }
 
+const hold = () => ({ token: '', chunks: 0 });
+
 describe('nothing left on the factory', () => {
   it('after each path: run_on_place (done, timed out, crashed), a task and a thread moved back', async () => {
     const f = factory();
@@ -67,12 +69,14 @@ describe('nothing left on the factory', () => {
     const removeDir = async (id: string): Promise<void> => rmSync(path.join(f.trees, id), { recursive: true, force: true });
     for (const [id, exec] of [['run-ok', async () => ({ ok: true, exitCode: 0 })], ['run-timeout', async () => ({ ok: true, timedOut: true })]] as const) {
       f.tree(id);
-      await runThere({ ready: async () => 'p', land: async () => id, pathOf: () => path.join(f.trees, id), exec, remove: removeDir, shortLived: list }, { token: 't', project: { name: 'app' }, from: 'Kay’s Mac', command: 'npm test' });
+      await runThere({ ready: async () => 'p', land: async () => id, pathOf: () => path.join(f.trees, id), exec, remove: removeDir, shortLived: list, hold }, { token: 't', project: { name: 'app' }, from: 'Kay’s Mac', command: 'npm test' });
     }
-    // One a crash left on the list: swept at start.
+    // One at work is left alone; after a crash (the list read again at start) it is swept.
     f.tree('run-crashed');
     list.add('run-crashed');
-    expect(await sweepShortLived({ remove: removeDir, shortLived: list })).toBe(1);
+    expect(await sweepShortLived({ remove: removeDir, shortLived: list })).toBe(0);
+    const again = new ShortLived(path.join(f.dir, 'run-there.json'));
+    expect(await sweepShortLived({ remove: removeDir, shortLived: again })).toBe(1);
     // A task and a thread moved back here (Move To ▸ This Mac): archived there, with where they went.
     const task = ws('task-moved', f.tree('task-moved'), { archived: true, continuedOn: 'Kay’s Mac' } as Partial<Workspace>);
     const thread = ws('thread-moved', f.tree('thread-moved', { dirty: true }), { archived: true, continuedOn: 'Kay’s Mac' } as Partial<Workspace>);
@@ -80,7 +84,7 @@ describe('nothing left on the factory', () => {
     const out = await sweepResidue({ session: d.session, dir: f.dir });
     expect([...out.removed].sort()).toEqual(['task-moved', 'thread-moved']);
     expect(f.left()).toEqual([]);
-    expect(list.list()).toEqual([]);
+    expect(again.list()).toEqual([]);
   });
 
   it('an archived worktree stays in the archive, and a Kept mark from when its git could not be read goes', async () => {
@@ -101,7 +105,7 @@ describe('nothing left on the factory', () => {
     const marks: string[] = [];
     f.tree('kept-run');
     const list = new ShortLived(path.join(f.dir, 'run-there.json'));
-    const r = await runThere({ ready: async () => 'p', land: async () => 'kept-run', pathOf: () => path.join(f.trees, 'kept-run'), exec: async () => ({ ok: true, exitCode: 0 }), remove: async () => undefined, shortLived: list, markKept: (id, why) => void marks.push(`${id}:${why}`) }, { token: 't', project: { name: 'app' }, from: 'x', command: 'ls', keep: true });
+    const r = await runThere({ ready: async () => 'p', land: async () => 'kept-run', pathOf: () => path.join(f.trees, 'kept-run'), exec: async () => ({ ok: true, exitCode: 0 }), remove: async () => undefined, shortLived: list, hold, markKept: (id, why) => void marks.push(`${id}:${why}`) }, { token: 't', project: { name: 'app' }, from: 'x', command: 'ls', keep: true });
     expect(r.kept).toBe('kept-run');
     expect(marks).toEqual(['kept-run:you kept it']);
     expect(planResidue([{ id: 'kept-run', name: 'k', owner: 'm', archived: true, movedAway: true, keepAsked: true, busy: false }])).toEqual({ remove: [], keep: [{ id: 'kept-run', owner: 'm', name: 'k', why: 'you kept it' }], unmark: [] });

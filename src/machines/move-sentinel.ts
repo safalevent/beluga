@@ -28,6 +28,8 @@ export interface MoveSentinelInput {
   readonly waitMs?: number;
   readonly pollMs?: number;
   readonly sleep?: (ms: number) => Promise<void>;
+  /** It goes to a factory: its copy comes back to the computer it left, whose boards keep its tiles. */
+  readonly toFactory?: boolean;
 }
 
 export interface SentinelMoved {
@@ -78,7 +80,7 @@ export async function moveSentinel(input: MoveSentinelInput): Promise<SentinelMo
   // The copy is in: only now does it go from here. If it can't, the copy goes again.
   say(`Taking it off ${fromPlace.name}…`);
   try {
-    await from.call('sentinel.moveDrop', id);
+    await (input.toFactory ? from.call('sentinel.moveDrop', id, true) : from.call('sentinel.moveDrop', id));
   } catch (err) {
     await to.call('sentinel.moveDrop', landing.id).catch(() => undefined);
     await resumeHere();

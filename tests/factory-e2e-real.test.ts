@@ -1,4 +1,5 @@
 import { rowKey } from '../packages/mac/src/machines/remote-nesting.js';
+import { execFileSync } from 'node:child_process';
 import { mkdtempSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -138,6 +139,31 @@ describe.skipIf(!real)('a real headless factory and a member with no computers',
     expect(r.output).toContain('tests passed');
     const report = r.artifacts?.find((a) => a.path === 'out/report.txt');
     expect(Buffer.from(report!.data, 'base64').toString()).toMatch(/^ran on .+ as /);
+  }, 180_000);
+
+  it('run_on_place again after a fix: the same copy there, exactly my files, nothing pushed; it goes with my worktree', async () => {
+    type Ran = { ok: boolean; exitCode: number; output: string; copy?: { id: string; state: string } };
+    const wt = mine().flatMap((p) => p.workspaces).find((w) => w.name === 'try-report')!;
+    const run = async (command: string): Promise<Ran> => (await mia.client.call('factory.runThere', fid, wt.id, command)) as Ran;
+    const inCopy = () => projectsThere().flatMap((p) => p.workspaces).filter((w) => w.runCopy);
+    writeFileSync(path.join(wt.path, 'check.sh'), 'echo mess > left.txt; echo wrong; exit 1\n');
+    const failed = await run('sh check.sh');
+    expect(failed).toMatchObject({ exitCode: 1, output: 'wrong\n', copy: { state: 'warm' } });
+    writeFileSync(path.join(wt.path, 'check.sh'), 'test ! -e left.txt && test "$(git status --porcelain)" = "?? check.sh" && echo right\n');
+    const passed = await run('sh check.sh');
+    expect(passed).toMatchObject({ exitCode: 0, output: 'right\n', copy: { id: failed.copy!.id } });
+    await poll(async () => inCopy().length === 1, 30_000);
+    // A command that leaves the copy on the project's own branch: that branch must outlive the copy.
+    const root = projectsThere().find((p) => p.id === factoryProject)!.root;
+    expect(await run('git -C "$(git rev-parse --git-common-dir)/.." branch precious && git checkout -q -f precious')).toMatchObject({ exitCode: 0, copy: { id: passed.copy!.id } });
+    // Nobody's row on the factory, and the branch never reached origin.
+    expect(await itemIds()).not.toContain(passed.copy!.id);
+    expect(execFileSync('git', ['ls-remote', '--heads', 'origin'], { cwd: wt.path, encoding: 'utf8' })).not.toContain('try-report');
+    const runs = () => mia.client.store.getDomain().placeRuns ?? [];
+    await poll(async () => runs().some((r) => r.state === 'passed' && r.copy?.id === passed.copy!.id), 30_000);
+    await mia.client.call('workspaces.archive', wt.id);
+    await poll(async () => inCopy().length === 0 && runs().every((r) => r.workspaceId !== wt.id), 60_000);
+    expect(existsSync(root) ? execFileSync('git', ['-c', 'safe.directory=*', 'branch', '--list', 'precious', 'beluga-run/*'], { cwd: root, encoding: 'utf8' }).trim() : 'precious').toBe('precious');
   }, 180_000);
 
   it('run_on_place: a chat with no worktree runs its file there, for longer than a usual call takes', async () => {

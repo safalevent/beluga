@@ -101,7 +101,7 @@ function factsOf(state: DomainState, w: Workspace, queued: ReadonlySet<string>, 
     lastAt: Math.max(folderAt, ...both.map((x) => Math.max(x.usage?.lastAt ?? 0, x.createdAt))),
     busy: Boolean(w.pending) || both.some(works),
     prOpen: state.prs[w.id]?.state === 'OPEN',
-    keepAsked: Boolean(w.stay) || w.kept?.why === KEPT_ASKED,
+    keepAsked: Boolean(w.stay ?? chat?.stay) || w.kept?.why === KEPT_ASKED,
     outside: Boolean(w.external),
   };
 }

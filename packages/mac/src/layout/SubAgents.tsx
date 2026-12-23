@@ -15,6 +15,7 @@ import { useNow } from '../chat/Items.js';
 import { agoText } from '../views/project/home-model.js';
 import { THREAD_WORDS, type ThreadFamilyRow, agentFamilyRow, isThreadWorking, panelRows, threadFamilyView } from '../threads/threads-model.js';
 import { FamilyEnd, FamilyMark, FamilyTitle } from '../threads/FamilyRow.js';
+import { openThread } from '../threads/ThreadWait.js';
 import { sameDeep } from '../lib/stable.js';
 import { rowHolders } from '@beluga/core/threads/holder.js';
 import { workspaceSignal } from './attention-model.js';
@@ -245,7 +246,7 @@ function WorkspaceWithFamily({ ws, indent, tall, nested, rows, list, folded, tog
   const open = (row: ThreadFamilyRow): void => {
     const sub = row.kind === 'agent' ? list.find((a) => a.agent.id === row.id) : undefined;
     if (sub) openSubAgent(client, actions, sub);
-    else actions.run({ type: 'open_ws', id: row.id });
+    else openThread(actions, row);
   };
   // You're in one of its threads: the chat and its threads sit on one soft block, so the open thread is seen as this chat's.
   const inside = rows.some((r) => (r.kind === 'agent' ? selected.agent === r.id : selected.ws === r.id));

@@ -86,10 +86,10 @@ export function useOwnerReadWhy(method: Method, of: string | undefined): string 
   return factory && item ? ownerReadWhy({ factory, item, you: meOn(factory) }, method) : undefined;
 }
 
-/** What the chat or worktree on this page runs with, as the factory says (BLG-1729). Undefined: not one, or an older factory that doesn't say. */
+/** What your messages in the chat or worktree on this page run with, as the factory says (BLG-1729, BLG-1766). Undefined: not one, or an older factory that doesn't say. */
 export function useItemRunsWith(): RunsWith | undefined {
   const here = useFactoryItem();
-  return here ? asPicked(here.factory, here.item.runsWith ?? runsWithNow(here.factory, here.item)) : undefined;
+  return here ? asPicked(here.factory, here.item.yours?.runsWith ?? here.item.runsWith ?? runsWithNow(here.factory, here.item)) : undefined;
 }
 
 /** On a factory's page whose Runs With is a local model: the agent the composer names ("Lucebox · Qwen3.8 Flash Next"). */

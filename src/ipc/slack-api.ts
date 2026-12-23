@@ -28,6 +28,8 @@ export const SLACK_API = {
   'slack.channels': { args: z.tuple([]) },
   // A chat started from Slack (`ws:<id>`): its replies to the thread on (true) or off. Its reactions go on either way.
   'slack.setReplies': { args: z.tuple([z.string().regex(/^ws:[\w-]{1,200}$/), z.boolean()]) },
+  // Chats started from Slack that are about to end (merged, archived, deleted): a summary goes to their thread first (true) or not. Said before the action.
+  'slack.endSummary': { args: z.tuple([z.array(z.string().regex(/^ws:[\w-]{1,200}$/)).min(1).max(1000), z.boolean()]) },
   // Where a mention of you runs (BLG-1521): your own computers, a factory, or ask each time.
   'slack.setRunMentionsOn': { args: z.tuple([RunMentionsOn]) },
 } as const;

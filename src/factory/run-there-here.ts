@@ -2,6 +2,7 @@ import type { WorktreeCheck } from '../core/worktree-move.js';
 import { type MoveCaller, sendOver } from '../machines/move-plan.js';
 import { FACTORY_NOT_READY } from '../shared/factory.js';
 import { MEMBER_REFUSED } from './member-coverage.js';
+import { bringLater } from './artifact-pieces.js';
 import type { RunThereAsk, RunThereResult } from './run-there.js';
 
 /**
@@ -45,14 +46,14 @@ export function olderThere(err: unknown, name: string, kind: 'computer' | 'facto
 
 export async function sendAndRunThere(deps: RunThereHereDeps, factory: string, wsId: string, command: string, opts: { readonly keep?: boolean; readonly timeoutSec?: number; readonly artifacts?: readonly string[] } = {}): Promise<RunThereResult> {
   const check = (await deps.local.call('workspaces.moveCheck', wsId)) as WorktreeCheck;
-  const packed = (await deps.local.call('workspaces.movePack', wsId, { to: deps.factoryName, snapshot: true })) as { token: string; chunks: number };
+  const packed = (await deps.local.call('workspaces.movePack', wsId, { to: deps.factoryName, snapshot: true, noPush: true })) as { token: string; chunks: number };
   await sendOver(deps.local, deps.remote, 'workspaces', packed, () => undefined, deps.factoryName);
   const ask = { sent: { token: packed.token, project: projectSent(check), from: deps.place }, ...(opts.keep ? { keep: true } : {}), ...(opts.timeoutSec ? { timeoutSec: opts.timeoutSec } : {}) };
   const run = async (more: { readonly artifacts?: readonly string[] }): Promise<RunThereResult> => (await deps.remote.call('factory.runThere', factory, wsId, command, { ...ask, ...more })) as RunThereResult;
   const { artifacts } = opts;
   if (!artifacts?.length) return run({});
   try {
-    return await run({ artifacts });
+    return await bringLater(deps.remote, await run({ artifacts }));
   } catch (err) {
     // A factory from before artifacts refused the field before it ran anything: the output still comes.
     if (check.chat || !(err instanceof Error && UNKNOWN_FIELD.test(err.message))) throw err;
@@ -64,6 +65,12 @@ export async function sendAndRunThere(deps: RunThereHereDeps, factory: string, w
 export function runThereWords(name: string, command: string, r: RunThereResult): string {
   if (!r.ok) return `${name} couldn’t run \`${command}\`: ${r.error ?? 'it failed'}`;
   const how = r.timedOut ? 'timed out' : r.exitCode ? `exit ${r.exitCode}` : 'exit 0';
-  const kept = r.kept ? ` Its worktree stays on ${name} (keep).` : ` Its worktree on ${name} is gone.`;
-  return `Ran \`${command}\` on ${name} (${how}${r.ms !== undefined ? `, ${Math.round(r.ms / 1000)} s` : ''}).${kept}${r.truncated ? ' Only the end of its output came back.' : ''}\n\n${r.output ?? ''}`;
+  const kept =
+    r.kept || r.copy?.state === 'kept'
+      ? ` Its copy stays on ${name} until your user deletes it (keep).`
+      : r.copy?.until !== undefined
+        ? ` Its copy on ${name} stays ready for about ${Math.max(1, Math.round((r.copy.until - Date.now()) / 60_000))} min: after a change here, run it again and only the changes go.`
+        : r.copy ? '' : ` Its copy on ${name} is gone.`;
+  const secrets = r.secretsLeft ? ` ${r.secretsLeft} changed secret file${r.secretsLeft === 1 ? '' : 's'} stayed here.` : '';
+  return `Ran \`${command}\` on ${name} (${how}${r.ms !== undefined ? `, ${Math.round(r.ms / 1000)} s` : ''}).${kept}${secrets}${r.truncated ? ' Only the end of its output came back.' : ''}\n\n${r.output ?? ''}`;
 }

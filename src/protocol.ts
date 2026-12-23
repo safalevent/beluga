@@ -274,6 +274,8 @@ export const AgentEventBody = z.object({
   fromChat: z.object({ origin: ChatOrigin, text: z.string().max(MAX_TEXT) }).optional().catch(undefined),
   /** The run is an external agent's: its requester shows as this name. */
   via: MessageVia.optional(),
+  /** On a factory (BLG-1766): whose turn it ran as, and on which account and model (shared/factory.ts RanOn). An older one drops it. */
+  ran: z.object({ by: z.string().max(200), account: z.enum(['mine', 'factory', 'local']), model: z.string().max(200).optional() }).optional().catch(undefined),
 });
 
 export const FsListBody = z.object({

@@ -4,7 +4,6 @@ import { activityOf } from '@beluga/ui/workspace-models.js';
 import { recipeById } from '@beluga/core/sentinel/recipes.js';
 import { Icon } from '../components/Icon.js';
 import { Select } from '../components/Select.js';
-import { useAgentEntries } from '../components/agent-options.js';
 import { type ActionItem, ActionsDropdown } from '../components/SpecMenu.js';
 import { Button, Empty, IconButton, Tip, cx } from '../components/ui.js';
 import { useApi, useApp } from '../lib/beluga.js';
@@ -17,8 +16,8 @@ import home from './home.module.css';
 import { useSwipeBack } from '../tasks/use-swipe-back.js';
 import { SwipeBackEdge } from '../tasks/SwipeBackEdge.js';
 import { ago } from '../tasks/tasks-model.js';
-import { ClaudeMark, Disc, RunPill } from './marks.js';
-import { StepsCard, WhenCard } from './SentinelCards.js';
+import { ClaudeMark, RunPill } from './marks.js';
+import { PipelineCard } from './SentinelCards.js';
 import { DataCard } from './DataCard.js';
 import { NumbersCard } from './NumbersCard.js';
 import {
@@ -37,11 +36,11 @@ import {
   pauseAfterLabel,
   perDayLabel,
   runDuration,
-  sharedAgent,
   whenText,
-  withAgent,
 } from './sentinel-model.js';
 import { useDraft } from './use-draft.js';
+import { AccountsBanner, FollowedBanner, LockButton, PlaceTag, WhoSees, useShareItem } from './place.js';
+import { useStepModels, withModel } from './StepModels.js';
 import { useClock } from '../lib/window-active.js';
 import { useRunsFolder, useSentinelActions, useSentinelState } from './use-sentinel.js';
 import t from '../tasks/tasks.module.css';
@@ -72,23 +71,32 @@ function Page({ item }: { item: Sentinel }) {
   const save = (patch: SentinelPatch): void => void a.act(() => a.update(item.id, patch));
   // The Sentinel chat docks beside the page when you ask from here (its properties make room for it).
   const asking = useApp((st) => st.view.kind === 'sentinel_chat' && st.view.about === item.id);
+  const theirs = item.from?.edit === false;
   return (
     <div className={home.home}>
-      <div ref={wrap} className={cx(t.pageWrap, home.grow)}>
+      <div ref={wrap} className={cx(t.pageWrap, home.grow, s.canvas)}>
         <SwipeBackEdge progress={swipe} />
         <div className={t.page}>
           <div className={t.pageMain} data-sentinel-page={item.id}>
-            <Crumbs item={item} back={back} />
+            <Crumbs back={back} />
             <Header item={item} save={save} />
-            <AskBox item={item} />
-            <Banners item={item} />
-            <WhenCard item={item} save={save} />
-            <StepsCard item={item} save={save} />
+            {theirs ? (
+              // A teammate's, followed: what it found, nothing to change.
+              <FollowedBanner item={item} />
+            ) : (
+              <>
+                <AskBox item={item} />
+                <Banners item={item} />
+                <AccountsBanner item={item} save={save} />
+                <PipelineCard item={item} save={save} />
+              </>
+            )}
             <NumbersCard item={item} />
             <History item={item} />
-            <DataCard item={item} />
+            {/* Its kept files are the owner's, and on the factory. */}
+            {item.from?.mine === false ? null : <DataCard item={item} />}
           </div>
-          {asking ? null : <Properties item={item} save={save} />}
+          {asking || theirs ? null : <Properties item={item} save={save} />}
         </div>
       </div>
       {asking ? (
@@ -100,18 +108,13 @@ function Page({ item }: { item: Sentinel }) {
   );
 }
 
-function Crumbs({ item, back }: { item: Sentinel; back: () => void }) {
-  const a = useSentinelActions();
-  const project = useApp((st) => st.projects.find((p) => p.id === item.projectId));
+/** Back to the list. No project here: a sentinel belongs to none (its steps say where they work). */
+function Crumbs({ back }: { back: () => void }) {
   return (
     <nav className={t.crumbs} aria-label="Where this sentinel is">
       <IconButton size="small" icon="back" label="Back" keys={shortcutKeys('page-back')} className={t.crumbBack} onClick={back} />
-      <button type="button" className={t.crumb} onClick={() => a.openList()}>
-        Sentinel
-      </button>
-      <Icon name="chevronRight" size={10} />
-      <button type="button" className={t.crumb} onClick={() => a.openList(item.projectId ?? MAC_SCOPE)}>
-        {project?.name ?? ASSISTANT_TITLE}
+      <button type="button" className={t.crumb} onClick={back}>
+        All Sentinels
       </button>
       <span className={t.grow} />
     </nav>
@@ -130,21 +133,27 @@ function Header({ item, save }: { item: Sentinel; save: (patch: SentinelPatch) =
   const runsFolder = useOpenFolderLabel('Open the Runs Folder', 'Copy the Runs Folder’s Path');
   // Move To ▸ another computer of yours (BLG-807): Pause and Move To while it runs.
   const moveTo = useSentinelMoveTo(item);
-  const more: ActionItem[] = [
+  const share = useShareItem();
+  const theirs = item.from?.edit === false;
+  const more: ActionItem[] = theirs ? share(item) : [
     { label: 'Duplicate', icon: 'copy', onSelect: () => void a.duplicate(item) },
     { label: 'Copy as JSON', icon: 'copy', onSelect: () => a.copyJson(item) },
-    ...(folder ? [{ label: runsFolder, icon: 'folder' as const, onSelect: () => a.openFolder(folder) }] : []),
+    ...share(item),
+    ...(folder && !item.from ? [{ label: runsFolder, icon: 'folder' as const, onSelect: () => a.openFolder(folder) }] : []),
     ...(moveTo ? [moveTo] : []),
-    { label: 'Delete…', danger: true, separate: true, onSelect: () => a.remove(item, () => a.openList()) },
+    ...(item.from?.mine === false ? [] : [{ label: 'Delete…', danger: true, separate: true, onSelect: () => a.remove(item, () => a.openList()) }]),
   ];
   return (
     <header className={s.head}>
-      <Disc icon={item.paused ? 'pause' : iconOf(item.icon)} tone={item.paused ? 'paused' : item.trigger.kind === 'schedule' ? 'clock' : item.trigger.kind === 'manual' || item.trigger.kind === 'after' ? 'hand' : 'event'} size={40} />
+      <span className={s.pageBadge} data-paused={item.paused || undefined} aria-hidden="true">
+        <Icon name={item.paused ? 'pause' : iconOf(item.icon)} size={19} />
+      </span>
       <div className={s.headText}>
         <input
           className={s.name}
           value={name.text}
           aria-label="Name"
+          readOnly={theirs}
           spellCheck={false}
           onChange={(e) => name.change(e.target.value)}
           onBlur={name.flush}
@@ -156,7 +165,8 @@ function Header({ item, save }: { item: Sentinel; save: (patch: SentinelPatch) =
       </div>
       <div className={s.headActions}>
         {/* Where it runs (BLG-786): the computer it was made on. Only with a computer paired. */}
-        <RunsOnLabel tip="It runs on the computer it was made on until you move it." />
+        {item.from ? <><PlaceTag item={item} lock={false} /><LockButton item={item} /></> : <RunsOnLabel tip="It runs on the computer it was made on until you move it." />}
+        {theirs ? null : (<>
         <Tip label={item.paused ? 'Once now, even though it’s paused' : 'Once now, whatever its schedule'}>
           <Button size="small" icon="play" variant={item.paused ? 'plain' : 'primary'} onClick={() => void a.runNow(item)}>
             Run Now
@@ -171,6 +181,7 @@ function Header({ item, save }: { item: Sentinel; save: (patch: SentinelPatch) =
             Pause
           </Button>
         )}
+        </>)}
         <ActionsDropdown items={more}>
           <IconButton size="small" icon="more" label={`More for ${item.name}`} />
         </ActionsDropdown>
@@ -357,11 +368,12 @@ function History({ item }: { item: Sentinel }) {
 function Properties({ item, save }: { item: Sentinel; save: (patch: SentinelPatch) => void }) {
   const a = useSentinelActions();
   const all = useApp((st) => st.projects);
-  const agents = useAgentEntries({ project: item.projectId });
+  const { entries, valueOf, choiceOf } = useStepModels(item);
   const projects = all.filter((p) => p.root && !p.error);
   const plastic = Boolean(all.find((p) => p.id === item.projectId)?.plastic);
-  const agent = sharedAgent(item.steps);
-  const claudeSteps = item.steps.some((x) => x.kind === 'claude');
+  // The one every agent step shares; undefined when they differ.
+  const picks = new Set(item.steps.flatMap((x) => (x.kind === 'claude' ? [valueOf(x)] : [])));
+  const claudeSteps = picks.size > 0;
   const limits: number[] = TIME_LIMITS.includes(item.limits.minutes as (typeof TIME_LIMITS)[number]) ? [...TIME_LIMITS] : [...TIME_LIMITS, item.limits.minutes].sort((x, y) => x - y);
   const perDay: number[] = PER_DAY_CHOICES.includes(item.limits.perDay ?? 0) ? [...PER_DAY_CHOICES] : [...PER_DAY_CHOICES, item.limits.perDay!].sort((x, y) => x - y);
   const pauseAfter: number[] = PAUSE_AFTER_CHOICES.includes(item.limits.pauseAfter) ? [...PAUSE_AFTER_CHOICES] : [...PAUSE_AFTER_CHOICES, item.limits.pauseAfter].sort((x, y) => x - y);
@@ -376,6 +388,11 @@ function Properties({ item, save }: { item: Sentinel; save: (patch: SentinelPatc
           onChange={(v) => save({ projectId: v === MAC_SCOPE ? null : v })}
         />
       </Prop>
+      {item.from?.mine ? (
+        <Prop label="Who sees it">
+          <WhoSees item={item} />
+        </Prop>
+      ) : null}
       <Prop label="Access">
         <Select<Access>
           label="Access"
@@ -396,8 +413,8 @@ function Properties({ item, save }: { item: Sentinel; save: (patch: SentinelPatc
         {accessSentence(item.access, item.steps, plastic)}.
       </p>
       {claudeSteps ? (
-        <Prop label="Agent">
-          <Select label="Agent and model for every agent step" size="small" value={agent ?? 'mixed'} placeholder="Mixed" options={agents} onChange={(v) => save({ steps: withAgent(item.steps, v) })} />
+        <Prop label="Model">
+          <Select label="Agent and model for every agent step" size="small" value={picks.size === 1 ? [...picks][0]! : 'mixed'} placeholder="One per step" options={entries} onChange={(v) => save({ steps: withModel(item.steps, choiceOf(v)) })} />
         </Prop>
       ) : null}
       <Prop label="Time limit">
@@ -436,7 +453,7 @@ function Properties({ item, save }: { item: Sentinel; save: (patch: SentinelPatc
         <span className={t.propStatic}>{ago(item.createdAt)}</span>
       </Prop>
       <Prop label="Changed" quiet>
-        <span className={t.propStatic}>{ago(item.updatedAt)}</span>
+        <span className={t.propStatic}>{[ago(item.updatedAt), item.changedBy?.name && `by ${item.changedBy.name}`].filter(Boolean).join(' ')}</span>
       </Prop>
     </aside>
   );

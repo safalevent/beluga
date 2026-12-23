@@ -101,7 +101,7 @@ test('with the setting on, a factory’s chats and worktrees in your own lists, 
     await expect(side.locator('[data-factory-side]')).toHaveCount(0);
     await page.screenshot({ path: shot(`01-mine-${scheme}`) });
 
-    // Everyone's: the others' join, with their avatar; Claimed is a hand, Private a lock.
+    // Everyone's: the others' join, with their avatar; one you may only see is an eye, Private a lock.
     await pick(page, 'Whose', 'Everyone’s');
     await expect(side.locator('[data-factory-row] [data-owner]').first()).toBeVisible();
     await expect(side.locator('[data-access="claimed"]').first()).toBeVisible();

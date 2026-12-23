@@ -39,6 +39,17 @@ describe('worktrees under their chat', () => {
     for (const tops of [[], [chat('top', { archived: true })]]) expect(hasOwnRow(nestingOf(state([...tops, works])), 'works')).toBe(true);
   });
 
+  it('a chat of no project is listed in the one project it works in; in none when it works in several, or in none', () => {
+    const loose = chat('top', { projectId: 'chats', worktrees: ['works', 'second'] });
+    const also = (...list: Workspace[]) => Object.fromEntries(nestingOf(state(list, { chatCategories: true })).alsoIn);
+    expect(also(loose)).toEqual({});
+    expect(also(loose, works, ws('second', { chat: 'top' }))).toEqual({ top: 'api' });
+    expect(also(loose, works, ws('second', { chat: 'top', projectId: 'web' }))).toEqual({});
+    // The other worktree archived: one project again. A project's own chat has its row there already.
+    expect(also(loose, works, ws('second', { chat: 'top', projectId: 'web', archived: true }))).toEqual({ top: 'api' });
+    expect(also({ ...loose, projectId: 'web' }, works)).toEqual({});
+  });
+
   it('Archive and Delete on a chat’s last live worktree take the whole chat; on one of several, or with the chat archived, that one', () => {
     const at = (...list: Workspace[]) => putAwayIdOf(state(list).projects, 'works');
     expect(at(chat('top'), works)).toBe('top');

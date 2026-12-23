@@ -53,6 +53,8 @@ import { onPlastic } from './branch-state.js';
 import { type LandState, issueForWorkspace } from './board/model.js';
 import type { FoundConversation } from '../agent/runtime/claude/claude-sessions.js';
 import type { ShareService } from './shares.js';
+import type { Leaving } from './slack/endings.js';
+import type { SlackEndKind } from './slack/offers.js';
 import { type LogItem, type Store, type WorkspaceTab, busyChannels, isRunning, mergedText, settleRun } from './store.js';
 import { Lander, landingWords } from './land-on-base.js';
 import type { LandResult } from '../workspaces/land.js';
@@ -285,6 +287,25 @@ export interface ArchiveOptions {
   readonly quiet?: boolean;
   /** Beluga archives it by itself, not a person: refused (false) while something under the chat works or needs you. */
   readonly auto?: boolean;
+  /** It isn't an end: the chat goes on somewhere else (a move to another computer), so its Slack thread hears nothing. */
+  readonly moves?: boolean;
+}
+
+/**
+ * The summary a chat's Slack thread may get before the chat is merged, archived or deleted
+ * (core/slack/endings.ts). Every way to end a chat goes through the controller, so all of them ask here.
+ */
+export interface EndSummaries {
+  /** Ask in `channel` (none: in the chat itself) whether a summary goes out first. Undefined: nothing to ask. */
+  readonly ask: (id: string, what: SlackEndKind, channel?: string) => Promise<void> | undefined;
+  /** Whether a summary was agreed to for what goes with `id`. */
+  readonly waiting: (id: string) => boolean;
+  /** Post the summaries agreed to, before the chat goes. Undefined: none. → whether it may go. */
+  readonly beforeLeaving: (leaving: Leaving) => Promise<boolean> | undefined;
+  /** It went, or it stays after all. */
+  readonly left: (ids: readonly string[], went: boolean) => void;
+  /** What was answered for didn't happen: the next try asks again. */
+  readonly notDone: (id: string, what: SlackEndKind) => void;
 }
 
 /** How one delete goes. */
@@ -1232,6 +1253,35 @@ export class WorkspaceController {
     };
   }
 
+  /** Summaries for Slack threads, once the Slack bot runs. */
+  private endSummaries: EndSummaries | undefined;
+
+  /** Ask about, and post, a summary before a chat from Slack ends. → stop. */
+  setEndSummaries(by: EndSummaries): () => void {
+    this.endSummaries = by;
+    return () => {
+      if (this.endSummaries === by) this.endSummaries = undefined;
+    };
+  }
+
+  /**
+   * Your agent in `channel` is about to merge, archive or delete `id`: the person is asked there first
+   * when it came from Slack. A no, or no answer, lets it go on. Throws when the run was stopped meanwhile.
+   */
+  async askEndSummary(id: string, what: SlackEndKind, channel: string): Promise<void> {
+    const asked = this.endSummaries?.ask(id, what, channel);
+    if (!asked) return;
+    await asked;
+    if (busyChannels(this.deps.store.getState().log).has(channel)) return;
+    this.endSummaries?.notDone(id, what);
+    throw new Error(`This run was stopped while Beluga asked about a Slack summary. Beluga did not ${what} it.`);
+  }
+
+  /** A merge of `id` that was answered for didn't go through. */
+  mergeNotDone(id: string): void {
+    this.endSummaries?.notDone(id, 'merge');
+  }
+
   /** Why a worktree's turn-end land waits (set by the board: its task's open blockers or criteria, B2-156); undefined lands. */
   private landHold: (workspaceId: string) => string | undefined = () => undefined;
 
@@ -1391,6 +1441,16 @@ export class WorkspaceController {
     this.deps.manager.setAgent(ws.id, agent);
     this.deps.manager.setCarry(ws.id, from);
     return true;
+  }
+
+  /** On a factory (BLG-1766): the pick of the member whose turn is next. An agent that can't read the session gets the recent conversation (withCarry). */
+  setPick(channel: string, pick: { readonly agent?: AgentRef | undefined; readonly model?: string | undefined; readonly effort?: string | null | undefined }): void {
+    const ws = this.inChannel(channel);
+    if (!ws) return;
+    this.deps.manager.setAgent(ws.id, pick.agent);
+    this.deps.manager.setModel(ws.id, pick.model);
+    this.deps.manager.setEffort(ws.id, pick.effort as Workspace['effort']);
+    this.show();
   }
 
   /**
@@ -2224,6 +2284,10 @@ export class WorkspaceController {
    * Its threads and the worktrees it works in go too, whoever asks (see takeFamily), and those made by hand in its folder.
    */
   async archive(id: string, _force = false, opts: ArchiveOptions = {}): Promise<boolean> {
+    // Nobody answered about its Slack thread yet (a typed command, After Deploy…): asked in the chat itself, while it is there.
+    const here = this.deps.manager.find(id);
+    const asked = here && !here.archived && !opts.quiet && !opts.auto ? this.endSummaries?.ask(id, 'archive') : undefined;
+    if (asked) await asked;
     // A merge of it is going: the archive follows it, so the merge's git never meets a folder going away.
     const merge = this.merging.get(id);
     if (merge) return merge.catch(() => undefined).then(() => this.archive(id, _force, opts));
@@ -2286,6 +2350,9 @@ export class WorkspaceController {
     try {
       // Its own run first: it could start another thread while the others go.
       await this.endRunsIn(id, 'Stopped: its worktree was archived');
+      // Its Slack thread's summary is written while the chat is still here.
+      const sent = opts.moves ? undefined : this.endSummaries?.beforeLeaving({ id, how: 'archive', told: [] });
+      if (sent && !(await sent)) return false;
       const went = await this.takeFamily(id, family, async (child) => {
         const other = others.get(child);
         if (!other) return Boolean(await this.archiveOne(child, true));
@@ -2299,6 +2366,7 @@ export class WorkspaceController {
       } else for (const child of [...went].reverse()) await this.bringBack(child); // It stays, so they do.
       return Boolean(done);
     } finally {
+      this.endSummaries?.left([id, ...family], Boolean(this.deps.manager.find(id)?.archived));
       // What is still here shows again, however this ended.
       settle();
       showHandmade();
@@ -2523,7 +2591,7 @@ export class WorkspaceController {
     return pr?.state === 'MERGED' && pr.head ? [pr.head] : [];
   }
 
-  /** Keep a worktree: Beluga never puts it away by itself. */
+  /** Keep a chat or a worktree: Beluga never puts it away by itself. */
   async setStay(id: string, on: boolean): Promise<void> {
     await this.act("Couldn't keep it", async () => this.deps.manager.setStay(id, on));
   }
@@ -2648,6 +2716,11 @@ export class WorkspaceController {
    * → whether it went. `quiet`: no toast of its own when it did.
    */
   remove(id: string, opts: RemoveOptions = {}): Promise<boolean> {
+    const asked = !opts.quiet && this.deps.manager.find(id) ? this.endSummaries?.ask(id, 'delete') : undefined;
+    return asked ? asked.then(() => this.removeAsked(id, opts)) : this.removeAsked(id, opts);
+  }
+
+  private removeAsked(id: string, opts: RemoveOptions): Promise<boolean> {
     const running = this.deleting.get(id);
     if (running) return running.then(() => !this.deps.manager.find(id));
     const ids = [id, ...this.familyOf(id).filter((child) => !this.deleting.has(child))];
@@ -2664,17 +2737,30 @@ export class WorkspaceController {
     const told = new Set(opts.told ?? []);
     // Gone from the sidebar now; the folder, its branch and the conversation follow.
     const showHandmade = this.hideHandmade([id]);
-    const settle = can ? this.leaveNow(id, 'delete', this.familyOf(id)) : () => undefined;
+    const family = this.familyOf(id);
+    const settle = can ? this.leaveNow(id, 'delete', family) : () => undefined;
     try {
+      if (can && this.endSummaries?.waiting(id) && !(await this.summaryBeforeDelete(id, told))) return false;
       return await this.removeTree(id, ws, can, told, opts.quiet === true);
     } catch (err) {
       this.deps.toast(`Couldn’t delete ${ws?.name ?? 'it'}: ${errorText(err)}`, 'error');
       return !this.deps.manager.find(id);
     } finally {
+      this.endSummaries?.left([id, ...family], !this.deps.manager.find(id));
       // What is still here shows again, however this ended.
       settle();
       showHandmade();
     }
+  }
+
+  /** The Slack thread's summary, while the chat is still here. → whether the delete goes on (false: the post failed, so the chat stays). */
+  private async summaryBeforeDelete(id: string, told: ReadonlySet<string>): Promise<boolean> {
+    // A delete that will be refused posts nothing: removeTree says why.
+    if ((await this.untoldLosses(this.familyOf(id), told)).length) return true;
+    const sent = this.endSummaries?.beforeLeaving({ id, how: 'delete', told: [...told] });
+    if (!sent) return true;
+    await this.endRunsIn(id, 'Stopped: its worktree was deleted');
+    return sent;
   }
 
   private async removeTree(id: string, ws: Workspace | undefined, can: boolean, told: ReadonlySet<string>, quiet: boolean): Promise<boolean> {
@@ -2864,7 +2950,9 @@ export class WorkspaceController {
     const job = this.mergeNow(id, ws, opts);
     this.merging.set(id, job);
     try {
-      return await job;
+      const done = await job;
+      if (!done?.ok) this.mergeNotDone(id);
+      return done;
     } finally {
       if (this.merging.get(id) === job) this.merging.delete(id);
     }
@@ -2922,8 +3010,10 @@ export class WorkspaceController {
   }
 
   /** Land a worktree's work on its base in the main folder now (Straight to main). → how it went (undefined: a toast says why). */
-  land(id: string): Promise<LandResult | undefined> {
-    return this.lander.land(id);
+  async land(id: string): Promise<LandResult | undefined> {
+    const done = await this.lander.land(id);
+    if (!done?.ok) this.mergeNotDone(id);
+    return done;
   }
 
   /** Its work is going to the main folder right now (Lander.busy). */
@@ -3089,6 +3179,10 @@ export class WorkspaceController {
    * work (threads/family.ts). False: it couldn't (and says why).
    */
   async removeProject(projectId: string, trash = false): Promise<boolean> {
+    // Its chats from Slack are asked about in themselves, unless the dialog did (the command line, an external agent).
+    const chats = this.deps.manager.list.find((p) => p.id === projectId)?.workspaces.filter((w) => w.kind !== 'main' && !w.archived) ?? [];
+    const asked = chats.flatMap((w) => this.endSummaries?.ask(w.id, 'archive') ?? []);
+    if (asked.length) await Promise.all(asked);
     const project = this.deps.manager.list.find((p) => p.id === projectId);
     if (!project?.root) return this.removeProjectNow(project, projectId, trash);
     const key = real(project.root);

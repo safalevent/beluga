@@ -75,3 +75,26 @@ export function transformOf(v: ZoomView, img: Size, base = 1): string {
   const ty = Math.round(v.y - (img.h * v.scale) / 2);
   return `translate(${tx}px, ${ty}px) scale(${v.scale / base})`;
 }
+
+/**
+ * The same view when another version of the picture takes its place (its preview becoming the
+ * original): what's on screen stays where it is and as big as it is, whatever the new one's own size.
+ */
+export function swapView(v: ZoomView, was: Size, now: Size, frame: Size): ZoomView {
+  if (was.w <= 0 || now.w <= 0 || was.w === now.w) return clampView(v, now, frame);
+  return clampView({ scale: v.scale * (was.w / now.w), x: v.x, y: v.y }, now, frame);
+}
+
+/**
+ * The size the original will be drawn from, told while only its `preview` is on screen. `real` is
+ * what's known of the original: its size (turned, when a photo's is written the other way round than
+ * it shows), or only that it's `bigger` (then taken as a Retina screenshot's, which fills the frame).
+ */
+export function originalSize(preview: Size, real: Size | 'bigger' | undefined): Size {
+  if (!real || preview.w <= 0 || preview.h <= 0) return preview;
+  if (real === 'bigger') return { w: preview.w * 4, h: preview.h * 4 };
+  const near = (s: Size): boolean => Math.abs((s.w / s.h) * (preview.h / preview.w) - 1) < 0.02 || Math.abs(s.w * (preview.h / s.h) - preview.w) <= 1 || Math.abs(s.h * (preview.w / s.w) - preview.h) <= 1;
+  if (near(real)) return real;
+  const turned = { w: real.h, h: real.w };
+  return near(turned) ? turned : preview;
+}

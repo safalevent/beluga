@@ -43,6 +43,19 @@ describe('a plan’s branches between two clones (BLG-806)', () => {
     expect(await localBranches(b, ['plan/parser', 'beluga/lexer'])).toEqual(['plan/parser']);
   });
 
+  it('a copy to run a command on goes over the link even when origin would take it: nothing is pushed', async () => {
+    const origin = mkdtempSync(path.join(tmpdir(), 'move-git-origin-'));
+    dirs.push(origin);
+    git(origin, 'init', '-q', '--bare', '-b', 'main');
+    const a = repo();
+    git(a, 'remote', 'add', 'origin', origin);
+    git(a, 'push', '-q', 'origin', 'main');
+    git(a, 'checkout', '-q', '-b', 'beluga/fix');
+    git(a, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'fix');
+    expect(await sendBranches(a, ['beluga/fix'], undefined, { noPush: true })).toMatchObject({ via: 'bundle' });
+    expect(git(origin, 'for-each-ref', '--format=%(refname)')).toBe('refs/heads/main');
+  });
+
   it('a worktree moving back brings its branch here up to the one sent, even after a rebase there (BLG-1426)', async () => {
     const a = repo();
     git(a, 'checkout', '-q', '-b', 'beluga/fix');

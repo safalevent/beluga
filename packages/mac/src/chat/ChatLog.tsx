@@ -4,7 +4,7 @@ import { answersHere } from '../layout/split/pane-context.js';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { asChatRow } from '../lib/said.js';
 import type { LogItem } from '@beluga/core/store.js';
-import { type TaskView, tasksIn } from '@beluga/core/gateway/model.js';
+import { type TaskView, isFinal, tasksIn } from '@beluga/core/gateway/model.js';
 import { LogTaskCard } from '../gateway/TaskCard.js';
 import { Icon } from '../components/Icon.js';
 import { Avatar, Empty, Working, cx } from '../components/ui.js';
@@ -39,7 +39,7 @@ import { type ThreadStart, threadStarts } from '../threads/threads-model.js';
 import { StartedByLine, ThreadStartLine } from '../threads/ThreadLines.js';
 import { sameDeep } from '../lib/stable.js';
 import { PreviewRecency, recentFrom } from '../components/preview/preview-memory.js';
-import { type ScrollAnchor, adjustAbove, anchorIn, holdAnchor } from './scroll-anchor.js';
+import { type ScrollAnchor, type ScrollPlace, adjustAbove, anchorIn, followsBottom, holdAnchor, isAtBottom, placeOf } from './scroll-anchor.js';
 import s from './chat.module.css';
 import f from './flight.module.css';
 
@@ -58,7 +58,9 @@ type Row = LogItem | TaskRow | ThreadRow | PlanWaitRow | LocalOnlyRow;
 /**
  * Tasks your Claude sent during one of its turns belong to that turn: drawn inside its card,
  * after its steps and before its answer (you asked → their Claude worked → your Claude's answer,
- * last). Others (sent by you, or outside a turn) are rows of their own, in time order.
+ * last). Others (sent by you, or outside a turn) are rows of their own, in time order. A finished one
+ * your agent sent is left out when none of the chat's turns are here (they were cleared, or moved to
+ * another chat): alone it says nothing about who asked or why. Requests still lists it.
  */
 export function placeTasks(items: readonly LogItem[], tasks: readonly TaskView[]): { rows: readonly Row[]; inTurn: ReadonlyMap<string, readonly TaskView[]> } {
   const inTurn = new Map<string, TaskView[]>();
@@ -68,7 +70,7 @@ export function placeTasks(items: readonly LogItem[], tasks: readonly TaskView[]
   for (const task of tasks) {
     const turn = task.by === 'agent' ? turns.filter((t) => t.ts <= task.createdAt && (t.endTs === undefined || t.endTs >= task.createdAt)).at(-1) : undefined;
     if (turn) inTurn.set(turn.id, [...(inTurn.get(turn.id) ?? []), task]);
-    else loose.push(task);
+    else if (turns.length || task.by !== 'agent' || !isFinal(task.state)) loose.push(task);
   }
   return { rows: withTasks(items, loose), inTurn };
 }
@@ -290,6 +292,17 @@ export function ChatLog({ channel, empty, ahead, starting: startingHere = false 
     const el = parent.current;
     if (starting && stick.current && el) el.scrollTop = el.scrollHeight;
   }, [starting]);
+  // The message box grew or shrank: the list's own height changed, and the bottom stays in view.
+  const hasRows = rows.length > 0;
+  useEffect(() => {
+    const el = parent.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const watch = new ResizeObserver(() => {
+      if (stick.current) el.scrollTop = el.scrollHeight;
+    });
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [hasRows]);
   // You sent a message: back to the newest, where it lands (see flight.ts).
   useEffect(() => {
     const toBottom = (): void => {
@@ -337,8 +350,9 @@ export function ChatLog({ channel, empty, ahead, starting: startingHere = false 
   }, [marked]);
 
   // Only you scrolling (wheel, trackpad, keys, the scroll bar) leaves the bottom; the list moving
-  // itself (a tall row measured, a graph laid out) doesn't.
+  // itself (a tall row measured, a graph laid out) doesn't (followsBottom).
   const youScrolled = useRef(0);
+  const place = useRef<ScrollPlace | undefined>(undefined);
   const markScroll = (): void => {
     youScrolled.current = Date.now();
   };
@@ -346,12 +360,16 @@ export function ChatLog({ channel, empty, ahead, starting: startingHere = false 
     const el = parent.current;
     if (!el) return;
     askEarlier();
-    const bottom = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
-    if (!bottom && stick.current && Date.now() - youScrolled.current > 400) {
+    const now = placeOf(el);
+    const bottom = isAtBottom(now);
+    const follows = followsBottom(stick.current, place.current ?? now, now, Date.now() - youScrolled.current <= 400);
+    place.current = now;
+    if (follows && !bottom) {
       el.scrollTop = el.scrollHeight;
+      place.current = placeOf(el);
       return;
     }
-    stick.current = bottom;
+    stick.current = follows;
     anchor.current = bottom ? undefined : anchorIn(el);
     if (bottom !== atBottom) setAtBottom(bottom);
   };

@@ -64,6 +64,8 @@ export const FACTORY_HANDLERS = {
     if (!demo) needMachines(s).factoryRepairHost(fid, run.host);
     return { host: run.host, key: pty.id };
   },
+  // Here too: it's this computer's Tailscale and its link.
+  'factory.connect': (s, fid) => (hostOwnsUpdate(s) ? factoryCall(s, 'factory.connect', [fid]) : needMachines(s).connectFactory(fid)),
   'factory.access.set': via('factory.access.set'),
   'factory.knock': via('factory.knock'),
   'factory.knock.answer': via('factory.knock.answer'),
@@ -98,8 +100,10 @@ export const FACTORY_HANDLERS = {
   'factory.task.doHere': via('factory.task.doHere'),
   'factory.follow': via('factory.follow'),
   'factory.unfollow': via('factory.unfollow'),
+  'factory.sorting.set': via('factory.sorting.set'),
   'factory.slack.connect': via('factory.slack.connect'),
   'factory.startChat': via('factory.startChat'),
   'factory.slack.disconnect': via('factory.slack.disconnect'),
   'factory.slack.take': via('factory.slack.take'),
+  'factory.slack.mine': via('factory.slack.mine'),
 } satisfies FactoryHandlers;

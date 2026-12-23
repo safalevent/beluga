@@ -11,6 +11,7 @@ import { updateWords } from '@beluga/shared/update-words.js';
 import { THIS_COMPUTER } from '@beluga/shared/assistant.js';
 import { MERGE_METHODS } from '../lib/pr-checks.js';
 import { type GitRetry, showGitTrouble } from '../lib/git-trouble.js';
+import { askSlackFirst } from '../lib/slack-offer.js';
 import { attemptStep } from '../lib/step-attempt.js';
 import type { GitTrouble } from '@beluga/shared/git-trouble.js';
 import { askBeforeWork } from '../lib/work-confirm.js';
@@ -146,7 +147,7 @@ export function BranchControl({ wsId, branch: plain, fold = 'none', deployFailed
     setMethod(how);
     rememberMethod(how);
     // GitHub's new state shows here; a merge that didn't go says why.
-    attempt(step, async () => viaGitHub(await api.workbench.mergePr(wsId, { method: how, ...(mode ? { [mode]: true } : {}) }), 'none'));
+    askSlackFirst(client, wsId, step.label.replace(/…$/, ''), () => attempt(step, async () => viaGitHub(await api.workbench.mergePr(wsId, { method: how, ...(mode ? { [mode]: true } : {}) }), 'none')));
   };
   const run = (step: BranchStep): void => {
     if (busy) return;
@@ -193,7 +194,7 @@ export function BranchControl({ wsId, branch: plain, fold = 'none', deployFailed
         return askBeforeWork(wsId, 'merge_push');
       case 'land':
         // Straight to main, now: committed into the main folder only (not pushed); a line in its chat says how it went.
-        return attempt(step, () => api.workspaces.land(wsId));
+        return askSlackFirst(client, wsId, step.label.replace(/…$/, ''), () => attempt(step, () => api.workspaces.land(wsId)));
       case 'checkin_pending':
         // Pending changes mode: the comment is asked, then the task's files in the main folder are checked in; how it went is a toast.
         return openSheet({ kind: 'checkin_pending', wsId, into: branch.into });

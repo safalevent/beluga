@@ -17,6 +17,8 @@ export interface TriggerEvent {
    * A sentinel's own run made it (its worktree, pull request or chat): never starts that sentinel
    * again (the loop guard), nor one that led to that run.
    */
+  /** The chat or worktree it is about: on a factory, only who may see that hears of it. */
+  readonly place?: string;
   readonly from?: { readonly sentinelId: string; readonly runId: string };
 }
 

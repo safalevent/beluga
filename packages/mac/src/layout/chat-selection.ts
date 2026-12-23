@@ -105,18 +105,20 @@ export const clickHow = (event: { readonly shiftKey: boolean; readonly metaKey?:
 
 /** Only Shift+click and Cmd+click make a selection. The anchor stays at the last plain click or Cmd+click. */
 export function clickChat(selection: ChatSelection, visible: readonly string[], id: string, how: ClickHow): ChatSelection {
-  const end = visible.indexOf(id);
-  if (end < 0) return emptyChatSelection;
+  if (!visible.includes(id)) return emptyChatSelection;
   // The same empty list each time, so a plain click doesn't draw every row again.
   if (how === 'open') return { anchor: id, ids: emptyChatSelection.ids };
   if (how === 'toggle') {
     const picked = selection.ids.includes(id) ? selection.ids.filter((x) => x !== id) : [...selection.ids, id];
     // In screen order, as a range is.
-    return { anchor: id, ids: visible.filter((x) => picked.includes(x)) };
+    return { anchor: id, ids: [...new Set(visible)].filter((x) => picked.includes(x)) };
   }
-  const start = selection.anchor === undefined ? -1 : visible.indexOf(selection.anchor);
-  if (start < 0) return { anchor: id, ids: [id] };
-  return { anchor: selection.anchor, ids: visible.slice(Math.min(start, end), Math.max(start, end) + 1) };
+  // A chat can have two rows (its category, and its project): the range is the shortest between a row of each, never all that lies between two lists.
+  const rowsOf = (chat: string | undefined): number[] => visible.flatMap((x, at) => (x === chat ? [at] : []));
+  const ranges = rowsOf(selection.anchor).flatMap((a) => rowsOf(id).map((b) => [Math.min(a, b), Math.max(a, b)] as const));
+  if (!ranges.length) return { anchor: id, ids: [id] };
+  const [from, to] = ranges.reduce((best, r) => (r[1] - r[0] < best[1] - best[0] ? r : best));
+  return selectionOf(selection.anchor, [...new Set(visible.slice(from, to + 1))]);
 }
 
 /** A click elsewhere or Escape: no chats selected, but the next Shift+click still starts from the last clicked chat. */
@@ -144,9 +146,9 @@ export function chatJoins(selected: readonly RowBox[]): ReadonlyMap<string, Chat
 /** The row's `data-chat-join`: "up", "down", "up down", or nothing. */
 export const joinValue = (join: ChatJoin | undefined): string => [join?.up && 'up', join?.down && 'down'].filter(Boolean).join(' ');
 
-/** The chats in screen order. One drawn twice (its category, and Projects for the one you're in) counts where it first shows. */
+/** The chats' rows in screen order: one drawn twice (its category, and its project) is here twice. */
 export function visibleChatIds(rows: readonly ChatRow[]): string[] {
-  return [...new Set(rows.filter((row) => !row.folded).map((row) => row.id))];
+  return rows.filter((row) => !row.folded).map((row) => row.id);
 }
 
 export function retainVisibleChats(selection: ChatSelection, visible: readonly string[]): ChatSelection {

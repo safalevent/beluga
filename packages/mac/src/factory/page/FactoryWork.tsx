@@ -1,8 +1,10 @@
 import type { FactoryView } from '@beluga/shared/factory.js';
+import { awayLine, awayWords } from '@beluga/shared/factory-away.js';
 import { Icon } from '../../components/Icon.js';
 import { Button } from '../../components/ui.js';
 import { Group, Row } from '../../dialogs/settings-controls.js';
 import { useActions } from '../../lib/actions.js';
+import { thisComputer } from '../../lib/os-words.js';
 import { useBeluga } from '../../lib/beluga.js';
 import { pickRunsOn } from '../../chat/RunsOn.js';
 import { onMachine } from '../../machines/pane-model.js';
@@ -38,7 +40,7 @@ export function NewChatOn({ factory }: { readonly factory: FactoryView }) {
       actions.run({ type: 'new_chat', projectId: 'chats' });
     });
   return (
-    <Button variant="primary" icon="plus" onClick={start} disabled={!factory.online} title={factory.online ? `A new chat on ${factory.name}` : `${factory.name} is offline`} data-factory-new-chat>
+    <Button variant="primary" icon="plus" onClick={start} disabled={!factory.online} title={factory.online ? `A new chat on ${factory.name}` : awayLine(factory, thisComputer())} data-factory-new-chat>
       New Chat
     </Button>
   );
@@ -79,7 +81,7 @@ export function HealthGroup({ factory }: { readonly factory: FactoryView }) {
   return (
     <Group title="Health">
       <div data-factory-health={h?.level ?? 'unknown'}>
-        <Row label={factory.online ? (h ? HEALTH_WORD[h.level] : 'Not Checked Yet') : 'Offline'} detail={factory.online ? (h?.line ?? 'It checks its disk, sign-ins and models every few minutes.') : `${factory.name} doesn’t answer now.`}>
+        <Row label={factory.online ? (h ? HEALTH_WORD[h.level] : 'Not Checked Yet') : factory.away ? awayWords(factory.away, factory.name, thisComputer()).label : 'Offline'} detail={factory.online ? (h?.line ?? 'It checks its disk, sign-ins and models every few minutes.') : factory.away ? awayLine(factory, thisComputer()) : `${factory.name} doesn’t answer now.`}>
           {!factory.online || h ? <Icon name={!factory.online || h?.level === 'bad' ? 'alert' : h?.level === 'warn' ? 'info' : 'check'} size={14} /> : null}
         </Row>
       </div>

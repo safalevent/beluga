@@ -33,7 +33,6 @@ import { Checkbox, TextArea, TextInput } from '../components/FormSheet.js';
 import { CodeEditor } from '../components/markdown/CodeEditor.js';
 import { Icon } from '../components/Icon.js';
 import { Select } from '../components/Select.js';
-import { useAgentEntries } from '../components/agent-options.js';
 import { type ActionItem, ActionsDropdown } from '../components/SpecMenu.js';
 import { Button, IconButton, Segmented } from '../components/ui.js';
 import { useApp } from '../lib/beluga.js';
@@ -68,12 +67,15 @@ import {
   everySegment,
   intervalOf,
   withInterval,
-  agentFields,
   stepAgentChoice,
+  TRIGGER_ICON,
 } from './sentinel-model.js';
 import { EventControls, OnceControls } from './EventControls.js';
 import { MeasureFields } from './MeasureFields.js';
 import { useDraft } from './use-draft.js';
+import { StepModelFields } from './StepModels.js';
+import { StepLinks, StepProjectField, useShowOn } from './StepLinks.js';
+import { takeStep } from './step-parts.js';
 import { sentinelGraph } from '@beluga/core/sentinel/workflow.js';
 import { GraphBlock } from '../components/graph/GraphBlock.js';
 import s from './sentinel.module.css';
@@ -89,39 +91,50 @@ const nameOf =
   (id: string): string | undefined =>
     items.find((i) => i.id === id)?.name;
 
-export function WhenCard({ item, save }: { item: Sentinel; save: Save }) {
+/** What starts the pipeline: its first node. In a sentence; its controls a click away. */
+function StartNode({ item, save }: { item: Sentinel; save: Save }) {
   const items = useApp((st) => st.sentinel.items);
   const t = item.trigger;
   const plastic = useApp((st) => Boolean(st.projects.find((p) => p.id === item.projectId)?.plastic));
   const choices = triggerChoices({ plastic, current: t.kind });
+  // One still being set up opens on it.
+  const [open, setOpen] = useState(item.paused && t.kind === 'manual');
   return (
-    <section className={s.card} aria-label="When">
-      <header className={s.cardHead}>
-        <h3 className={s.cardTitle}>When</h3>
-      </header>
-      <p className={s.sentence} data-testid="sentinel-sentence">
-        {scheduleSentence(t, nameOf(items))}
-      </p>
-      <div className={s.controls}>
-        <div className={s.controlRow}>
-          <span className={s.controlLabel}>What starts it</span>
-          <Select
-            label="What starts it"
-            size="small"
-            value={t.kind}
-            options={choices}
-            onChange={(k) => {
-              const next = triggerOfKind(k, t);
-              if (next) save({ trigger: next });
-            }}
-          />
-        </div>
-        {t.kind === 'schedule' ? <ScheduleControls t={t} set={(trigger) => save({ trigger })} note={frequentAgentNote({ trigger: t, steps: item.steps, limits: item.limits })} /> : null}
-        {t.kind === 'manual' ? <p className={s.hint}>It runs only when you press Run Now: here, on its row, or from your phone.</p> : null}
-        {t.kind === 'after' ? <AfterControls t={t} item={item} items={items} save={save} /> : null}
-        {t.kind === 'once' ? <OnceControls t={t} set={(trigger) => save({ trigger })} /> : null}
-        {t.kind !== 'schedule' && t.kind !== 'once' && t.kind !== 'manual' && t.kind !== 'after' ? <EventControls item={item} save={save} /> : null}
+    <section className={s.step} aria-label="When" data-node="start">
+      <div className={s.stepRow} onClick={(e) => !(e.target as HTMLElement).closest('button') && setOpen(!open)}>
+        <span className={s.stepIndex} aria-hidden="true">
+          <Icon name={TRIGGER_ICON[t.kind]} size={12} />
+        </span>
+        <span className={s.stepText}>
+          <span className={s.sentence} data-testid="sentinel-sentence">
+            {scheduleSentence(t, nameOf(items))}
+          </span>
+          <span className={s.stepLine}>What starts it</span>
+        </span>
+        <IconButton size="small" icon={open ? 'chevronUp' : 'chevronDown'} label={open ? 'Fold when it runs' : 'Change when it runs'} onClick={() => setOpen(!open)} aria-expanded={open} />
       </div>
+      {open ? (
+        <div className={s.stepFields}>
+          <div className={s.controlRow}>
+            <span className={s.controlLabel}>What starts it</span>
+            <Select
+              label="What starts it"
+              size="small"
+              value={t.kind}
+              options={choices}
+              onChange={(k) => {
+                const next = triggerOfKind(k, t);
+                if (next) save({ trigger: next });
+              }}
+            />
+          </div>
+          {t.kind === 'schedule' ? <ScheduleControls t={t} set={(trigger) => save({ trigger })} factory={item.from?.name} note={frequentAgentNote({ trigger: t, steps: item.steps, limits: item.limits })} /> : null}
+          {t.kind === 'manual' ? <p className={s.hint}>It runs only when you press Run Now: here, on its row, or from your phone.</p> : null}
+          {t.kind === 'after' ? <AfterControls t={t} item={item} items={items} save={save} /> : null}
+          {t.kind === 'once' ? <OnceControls t={t} set={(trigger) => save({ trigger })} /> : null}
+          {t.kind !== 'schedule' && t.kind !== 'once' && t.kind !== 'manual' && t.kind !== 'after' ? <EventControls item={item} save={save} /> : null}
+        </div>
+      ) : null}
     </section>
   );
 }
@@ -148,7 +161,9 @@ function AfterControls({ t, item, items, save }: { t: AfterTrigger; item: Sentin
 }
 
 /** A schedule's controls: how often, at what time, which days, and a missed run. The sentinel page and the chat's /schedule sheet (BLG-400) use them. */
-export function ScheduleControls({ t, set, note: heavy }: { t: ScheduleTrigger; set: (next: ScheduleTrigger) => void; note?: string | undefined }) {
+export function ScheduleControls({ t, set, note: heavy, factory }: { t: ScheduleTrigger; set: (next: ScheduleTrigger) => void; note?: string | undefined; factory?: string | undefined }) {
+  // What could be off at that moment: this computer, or the factory it runs on.
+  const missed = factory ? `If ${factory} was off` : `If my ${computerWord()} was asleep`;
   const often = t.every === 'hours' || t.every === 'minutes';
   return (
     <>
@@ -196,16 +211,16 @@ export function ScheduleControls({ t, set, note: heavy }: { t: ScheduleTrigger; 
         </div>
       ) : null}
       <div className={s.controlRow}>
-        <span className={s.controlLabel}>If my {computerWord()} was asleep</span>
+        <span className={s.controlLabel}>{missed}</span>
         <Select
-          label={`If my ${computerWord()} was asleep`}
+          label={missed}
           size="small"
           value={t.missed}
           options={[
-            { value: 'catch-up', label: 'Run as soon as it wakes', description: 'Once, however many runs it missed' },
+            { value: 'catch-up', label: factory ? 'Run as soon as it’s back' : 'Run as soon as it wakes', description: 'Once, however many runs it missed' },
             { value: 'skip', label: 'Skip that run', description: 'It waits for the next one' },
           ]}
-          onChange={(missed) => set({ ...t, missed })}
+          onChange={(then) => set({ ...t, missed: then })}
         />
       </div>
       {heavy ? <p className={s.hint}>{heavy}</p> : null}
@@ -213,32 +228,39 @@ export function ScheduleControls({ t, set, note: heavy }: { t: ScheduleTrigger; 
   );
 }
 
-export function StepsCard({ item, save }: { item: Sentinel; save: Save }) {
+/**
+ * The pipeline: what starts it, then its steps from top to bottom, each with the project it works in,
+ * the model that does it and the dashboards its output shows on. A step goes in anywhere: at the end,
+ * or between two others.
+ */
+export function PipelineCard({ item, save }: { item: Sentinel; save: Save }) {
   const items = useApp((st) => st.sentinel.items);
-  const [open, setOpen] = useState<string>();
+  // The step open: by its id, or by its place while the daemon still names it.
+  const [open, setOpen] = useState<string | number | undefined>(() => takeStep(item.id));
   const latest = useRef(item);
   latest.current = item;
   const setSteps = (steps: Parameters<Save>[0]['steps']): void => save({ steps });
   const change = (id: string, patch: Partial<Step>): void => setSteps(patchStep(latest.current.steps, id, patch));
   const noGitHub = useApp((st) => withoutGitHub(st.projects.find((p) => p.id === item.projectId)));
-  const add: ActionItem[] = stepChoices(item.access, noGitHub).map((c) => ({
-    label: c.label,
-    icon: STEP_ICON[c.kind],
-    hint: c.hint,
-    disabled: c.disabled,
-    onSelect: () => {
-      if (c.disabled) return;
-      setSteps([...latest.current.steps, newStep(c.kind)]);
-      // The new one opens (its id comes back from the daemon: open the last one then).
-      setOpen('last');
-    },
-  }));
+  const addAt = (at: number): ActionItem[] =>
+    stepChoices(item.access, noGitHub).map((c) => ({
+      label: c.label,
+      icon: STEP_ICON[c.kind],
+      hint: c.hint,
+      disabled: c.disabled,
+      onSelect: () => {
+        if (c.disabled) return;
+        const now = latest.current.steps;
+        setSteps([...now.slice(0, at), newStep(c.kind), ...now.slice(at)]);
+        setOpen(at);
+      },
+    }));
   const steps = item.steps;
   const [look, setLook] = useState<'list' | 'graph'>('list');
   return (
-    <section className={s.card} aria-label="Steps">
+    <section className={s.card} aria-label="Pipeline">
       <header className={s.cardHead}>
-        <h3 className={s.cardTitle}>Steps</h3>
+        <h3 className={s.cardTitle}>Pipeline</h3>
         <span className={s.grow} />
         {steps.length ? (
           <Segmented<'list' | 'graph'> size="small"
@@ -246,7 +268,7 @@ export function StepsCard({ item, save }: { item: Sentinel; save: Save }) {
             value={look}
             onChange={setLook}
             options={[
-              { value: 'list', label: 'List', icon: 'rows' },
+              { value: 'list', label: 'Steps', icon: 'rows' },
               { value: 'graph', label: 'Graph', icon: 'graph' },
             ]}
           />
@@ -254,35 +276,43 @@ export function StepsCard({ item, save }: { item: Sentinel; save: Save }) {
       </header>
       {look === 'graph' && steps.length ? (
         <WorkflowGraph item={item} />
-      ) : steps.length ? (
-        <div className={s.steps} role="list">
-          {steps.map((st, i) => (
-            <StepItem
-              key={st.id}
-              step={st}
-              index={i}
-              count={steps.length}
-              open={open === st.id || (open === 'last' && i === steps.length - 1)}
-              toggle={() => setOpen(open === st.id || (open === 'last' && i === steps.length - 1) ? undefined : st.id)}
-              item={item}
-              nameOf={nameOf(items)}
-              change={(patch) => change(st.id, patch)}
-              move={(by) => setSteps(moveStep(latest.current.steps, i, by))}
-              duplicate={() => setSteps(duplicateStep(latest.current.steps, i))}
-              remove={() => setSteps(latest.current.steps.filter((x) => x.id !== st.id))}
-            />
-          ))}
-        </div>
       ) : (
-        <p className={s.empty}>No steps yet. Add what it does, in order: ask your agent, run a script, call a service, tell you.</p>
+        <div className={s.flow}>
+          <StartNode item={item} save={save} />
+          <div className={s.steps} role="region" aria-label="Steps">
+            <div role="list">
+              {steps.map((st, i) => {
+                const isOpen = open === st.id || open === i;
+                return (
+                  <StepItem
+                    key={st.id}
+                    step={st}
+                    index={i}
+                    count={steps.length}
+                    open={isOpen}
+                    toggle={() => setOpen(isOpen ? undefined : st.id)}
+                    item={item}
+                    before={addAt(i)}
+                    nameOf={nameOf(items)}
+                    change={(patch) => change(st.id, patch)}
+                    move={(by) => setSteps(moveStep(latest.current.steps, i, by))}
+                    duplicate={() => setSteps(duplicateStep(latest.current.steps, i))}
+                    remove={() => setSteps(latest.current.steps.filter((x) => x.id !== st.id))}
+                  />
+                );
+              })}
+            </div>
+            {steps.length ? null : <p className={s.empty}>No steps yet. Add what it does, in order: ask an agent, run a script, call a service, keep a number, open a pull request. Each step can use what the ones before it said.</p>}
+          </div>
+          <div className={s.addStep}>
+            <ActionsDropdown items={addAt(steps.length)} align="start">
+              <Button size="small" icon="plus">
+                Add a Step
+              </Button>
+            </ActionsDropdown>
+          </div>
+        </div>
       )}
-      <div className={s.addStep}>
-        <ActionsDropdown items={add} align="start">
-          <Button size="small" icon="plus">
-            Add a Step
-          </Button>
-        </ActionsDropdown>
-      </div>
     </section>
   );
 }
@@ -313,6 +343,7 @@ function StepItem({
   open,
   toggle,
   item,
+  before,
   nameOf,
   change,
   move,
@@ -325,6 +356,8 @@ function StepItem({
   open: boolean;
   toggle: () => void;
   item: Sentinel;
+  /** Add a step before this one. */
+  before: readonly ActionItem[];
   nameOf: (id: string) => string | undefined;
   change: (patch: Partial<Step>) => void;
   move: (by: number) => void;
@@ -336,14 +369,23 @@ function StepItem({
     if (next && next !== step.name) change({ name: next });
   });
   const later = !stepAvailable(step.kind);
+  const showOn = useShowOn(item, step);
   const menu: ActionItem[] = [
     { label: 'Move Up', icon: 'up', disabled: index === 0, onSelect: () => move(-1) },
     { label: 'Move Down', icon: 'chevronDown', disabled: index === count - 1, onSelect: () => move(1) },
+    ...(showOn.length ? [{ label: 'Show on a Dashboard', icon: 'gauge' as const, separate: true, submenu: [...showOn], onSelect: () => undefined }] : []),
     { label: 'Duplicate', icon: 'copy', separate: true, disabled: later, onSelect: duplicate },
     { label: 'Remove', danger: true, separate: true, onSelect: remove },
   ];
   return (
     <div className={s.step} role="listitem" data-step={step.kind}>
+      <span className={s.insert}>
+        <ActionsDropdown items={[...before]} align="start">
+          <button type="button" className={s.insertButton} aria-label={`Add a step before “${step.name}”`} title="Add a step here">
+            <Icon name="plus" size={10} />
+          </button>
+        </ActionsDropdown>
+      </span>
       <div
         className={s.stepRow}
         onClick={(e) => {
@@ -372,6 +414,7 @@ function StepItem({
           </span>
           {later ? <span className={s.stepLater}>{LATER}: a run stops here until then.</span> : null}
         </span>
+        <StepLinks item={item} step={step} />
         {later ? null : <IconButton size="small" icon={open ? 'chevronUp' : 'chevronDown'} label={open ? 'Fold' : 'Show its fields'} onClick={toggle} aria-expanded={open} />}
         <ActionsDropdown items={menu}>
           <IconButton size="small" icon="more" label={`More for “${step.name}”`} />
@@ -379,6 +422,7 @@ function StepItem({
       </div>
       {open && !later ? (
         <div className={s.stepFields}>
+          <StepProjectField item={item} step={step} change={change} />
           {step.kind === 'claude' ? <ClaudeFields step={step} item={item} change={change} /> : null}
           {step.kind === 'script' ? <ScriptFields step={step} change={change} /> : null}
           {step.kind === 'notify' ? <NotifyFields step={step} change={change} /> : null}
@@ -402,7 +446,6 @@ const WHERE_INFO: ReadonlyArray<{ readonly value: ClaudeStep['where']; readonly 
 ];
 
 function ClaudeFields({ step, item, change }: { step: ClaudeStep; item: Sentinel; change: (patch: Partial<ClaudeStep>) => void }) {
-  const agents = useAgentEntries({ project: item.projectId });
   const prompt = useDraft(step.prompt, (v) => v !== step.prompt && change({ prompt: v }));
   const where = WHERE_INFO.find((w) => w.value === step.where);
   return (
@@ -433,12 +476,9 @@ function ClaudeFields({ step, item, change }: { step: ClaudeStep; item: Sentinel
         />
       </div>
       {where ? <p className={s.hint}>{where.description}.</p> : null}
-      <div className={s.controlRow}>
-        <span className={s.controlLabel}>Agent</span>
-        {/* Which agent and model does it (BLG-497): the run's chat or worktree runs it for this step. */}
-        <Select label="Agent and model" size="small" value={stepAgentChoice(step)} options={agents} onChange={(v) => change(agentFields(v))} />
-      </div>
-      {step.where === 'mac' && stepAgentChoice(step) ? <p className={s.hint}>On {ASSISTANT_TITLE}, your default agent does it: pick In the project or In a new worktree for this one.</p> : null}
+      {/* Which agent and model does it (BLG-497), and which when that one can't: the run's chat or worktree runs it for this step. */}
+      <StepModelFields step={step} item={item} change={change} />
+      {step.where === 'mac' && !item.from && stepAgentChoice(step) ? <p className={s.hint}>On {ASSISTANT_TITLE}, your default agent does it: pick In the project or In a new worktree for this one.</p> : null}
     </>
   );
 }

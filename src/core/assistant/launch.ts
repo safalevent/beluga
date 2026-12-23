@@ -41,8 +41,9 @@ export function launchAssistant(host: { readonly session: Session; readonly stor
       if (!plans) throw new Error('Plans need the Beluga app');
       return plans.create({ projectId, goal }, { quiet: true });
     },
-    archiveWorktree: async (id) => {
+    archiveWorktree: async (id, chat) => {
       if (!session.workspaces) throw new Error('Archiving needs the Beluga app');
+      if (chat) await session.workspaces.askEndSummary(id, 'archive', chat);
       return session.workspaces.archive(id);
     },
   });

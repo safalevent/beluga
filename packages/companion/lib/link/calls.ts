@@ -140,6 +140,8 @@ export const calls = {
     make('companion.addTask', [{ projectId, ...d }], d.more?.length ? `Add ${d.more.length + 1} tasks` : `Add "${short(d.title)}"`),
   /** A live view's rows: the Mac runs its source (one your own Claude's view names) and sends the page. */
   // 1.44: what a chat's address is now (its chip).
+  knockOnChat: (ref: string): Call => make('chats.knock', [ref], 'Knock'),
+  cancelChatKnock: (id: string): Call => make('chats.cancelKnock', [id], 'Take the knock back'),
   resolveChat: (ref: string): Call => make('chats.resolve', [ref], 'Chat link'),
   /** Join a factory through your Mac (BLG-1682): its link or 12-character code. */
   factoryJoin: (typed: string): Call => make('factory.join', [typed], 'Join a factory'),

@@ -5,10 +5,11 @@ import { toast, useApi, useBeluga } from '../lib/beluga.js';
 import { chordLabel } from '../lib/shortcuts-model.js';
 import { pinchStep } from '../components/pinch-model.js';
 import { useDecoded } from '../components/use-decoded.js';
-import { type Size, type ZoomView, clampView, doubleClickScale, fitScale, fitView, isZoomed, panBy, transformOf, zoomAt } from '../components/zoom-model.js';
+import { type Size, type ZoomView, clampView, doubleClickScale, fitScale, fitView, isZoomed, originalSize, panBy, swapView, transformOf, zoomAt } from '../components/zoom-model.js';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { openWithDefaultApp } from '../lib/files.js';
-import { type ChatImage, closeLightbox, copyImage, fileHere, imageGone, loadImage, openLightbox, stepLightbox, unavailableText, useImage, useLightbox } from './images.js';
+import { type ChatImage, closeLightbox, copyImage, fileHere, imageGone, loadImage, openLightbox, previewShown, readAhead, sameBytes, stepLightbox, unavailableText, useHeldUrl, useImage, useLightbox } from './images.js';
+import { pictureShown } from './viewer-model.js';
 import s from './images.module.css';
 
 const errorText = (err: unknown): string => (err instanceof Error ? err.message : String(err));
@@ -36,7 +37,7 @@ export function Thumb({ image, all, index, tiled }: { image: ChatImage; all: rea
     );
   }
   return (
-    <button type="button" className={cx(s.thumb, tiled && s.tile, state.status === 'loading' && s.loading)} aria-label={`Open ${name}`} onClick={() => openLightbox(all, index, client)} disabled={state.status !== 'ready'}>
+    <button type="button" className={cx(s.thumb, tiled && s.tile, state.status === 'loading' && s.loading)} aria-label={`Open ${name}`} onPointerDown={(e) => (e.button === 0 ? readAhead(api, image) : undefined)} onClick={() => openLightbox(all, index, client)} disabled={state.status !== 'ready'}>
       {state.status === 'ready' ? <img src={state.url} alt={name} draggable={false} onLoad={(e) => atDensity(e.currentTarget, image.local ?? name)} /> : null}
     </button>
   );
@@ -71,15 +72,24 @@ const FIT_PAD = 24;
  * The picture, fitted and centered (any size, any shape); pinch, Ctrl+scroll or double-click to
  * zoom around the cursor, then drag or scroll to look around. It's drawn at its own size and only
  * moved with a transform, a frame at a time, so zooming never lays the window out again.
+ *
+ * It opens with the thumbnail its message shows, at the size and place the original will have
+ * (BLG-1775); the original takes its place once it's read and decoded, or never, when it can't be read.
  */
 function Full({ image, api }: { image: ChatImage; api: ReturnType<typeof useApi> }) {
   const state = useImage(api, image, 'full');
+  // The last original that was read stays, should a newer one fail.
+  const [read, setRead] = useState<string>();
+  if (state.status === 'ready' && state.url !== read) setRead(state.url);
   // A new picture is decoded before it replaces the one on screen.
-  const pic = useDecoded(state.status === 'ready' ? state.url : undefined);
+  const decoded = useDecoded(read);
+  const preview = previewShown(api, image);
+  const { url, original: pic, failed } = pictureShown({ preview: preview?.url, decoded, same: Boolean(decoded && preview && sameBytes(decoded.url, preview.url)), error: state.status === 'error' ? state.error : undefined, file: image.local });
+  useHeldUrl(url);
+  useHeldUrl(read);
   const frame = useRef<HTMLDivElement>(null);
   const picture = useRef<HTMLImageElement>(null);
   const live = useRef({ view: { scale: 1, x: 0, y: 0 } as ZoomView, fit: 1, size: { w: 0, h: 0 } as Size, frame: { w: 0, h: 0 } as Size, frameId: 0, idle: 0, dragged: false });
-  const fittedFor = useRef<string | undefined>(undefined);
   const [zoomed, setZoomed] = useState(false);
 
   const draw = (): void => {
@@ -128,17 +138,22 @@ function Full({ image, api }: { image: ChatImage; api: ReturnType<typeof useApi>
     show(zoomAt(z.view, scale, from(clientX, clientY), z.size, z.frame, z.fit), how);
   };
 
-  // A picture is on screen (or a newer version of it): fitted and centered the first time, kept where it is after.
-  useLayoutEffect(() => {
-    if (!pic) return;
+  /** The picture drawn now, placed: fitted and centered the first time; the next version of it goes exactly where it is. */
+  const place = (): void => {
+    const el = picture.current;
+    if (!el || !url) return;
+    const drawn: Size = { w: el.naturalWidth, h: el.naturalHeight };
+    const size: Size = pic && url === pic.url ? { w: pic.w, h: pic.h } : originalSize(drawn, preview?.real);
     const z = live.current;
+    const was = z.size;
+    if (was.w && was.w === size.w && was.h === size.h) return;
+    const zoomedIn = was.w > 0 && isZoomed(z.view, z.fit);
     const frameSize = measure();
-    const same = fittedFor.current === image.href && z.size.w === pic.w && z.size.h === pic.h;
-    z.size = { w: pic.w, h: pic.h };
-    z.fit = fitScale(z.size, frameSize, FIT_PAD);
-    show(same ? clampView(z.view, z.size, frameSize) : fitView(z.size, frameSize, FIT_PAD), 'still');
-    fittedFor.current = image.href;
-  }, [pic?.url, image.href]);
+    z.size = size;
+    z.fit = fitScale(size, frameSize, FIT_PAD);
+    show(zoomedIn ? swapView(z.view, was, size, frameSize) : fitView(size, frameSize, FIT_PAD), 'still');
+  };
+  useLayoutEffect(place, [url]);
 
   // The window is resized: still fitted (and centered) if it was, else kept in the frame.
   useEffect(() => {
@@ -235,13 +250,16 @@ function Full({ image, api }: { image: ChatImage; api: ReturnType<typeof useApi>
         live.current.dragged = false;
       }}
     >
-      {pic ? (
+      {url ? (
         <img
           ref={picture}
           className={s.full}
-          src={pic.url}
+          src={url}
           alt={image.label}
           draggable={false}
+          // Drawn with the frame it's in, never a frame later (it's small, or decoded already).
+          decoding="sync"
+          onLoad={place}
           onDoubleClick={(e) => {
             e.stopPropagation();
             const z = live.current;
@@ -249,8 +267,13 @@ function Full({ image, api }: { image: ChatImage; api: ReturnType<typeof useApi>
           }}
         />
       ) : (
-        <div className={cx(s.fullPending, state.status === 'error' && s.failed)}>{state.status === 'error' ? unavailableText(state.error).text : null}</div>
+        <div className={cx(s.fullPending, failed && s.failed)}>{failed?.text}</div>
       )}
+      {url && failed ? (
+        <div className={s.originalGone} role="status" title={failed.detail}>
+          Original unavailable
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -332,7 +355,7 @@ export function Lightbox() {
               <Icon name="x" size={12} />
             </Dialog.Close>
           </div>
-          <Full image={image} api={api} />
+          <Full key={image.href} image={image} api={api} />
           <div className={s.hint}>
             <Kbd>esc</Kbd> close · <Kbd>{chordLabel('Cmd+C')}</Kbd> copy{many ? ' · ← → more' : ''}
           </div>

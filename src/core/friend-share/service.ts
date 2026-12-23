@@ -34,6 +34,7 @@ import { ATTACHMENT_SHARE } from '../attachment-share.js';
 import type { SyncStore } from '../../net/mesh/account-sync.js';
 import type { ShareLedger } from '../sync/ledger.js';
 import { OWN_CHANNEL } from '../sync/own.js';
+import { ChatKnocks, KNOCK_CHANNEL } from './chat-knock.js';
 import { RELAY_CHANNEL, ShareRelay } from './relay.js';
 import { type ForkGrant, levelOf, levelWords, mayFork } from '../../shared/share-levels.js';
 
@@ -201,10 +202,49 @@ export class FriendShares implements FriendSharing {
   private readonly carry: CarryPicksStore;
   /** Friends' requests about a share kept on another computer of yours go there (BLG-1485). */
   private relay: ShareRelay | undefined;
+  /** Friends asking to be let in to a chat whose link they have, and your own knocks. */
+  readonly knocks: ChatKnocks;
 
   constructor(private readonly opts: FriendSharesOptions) {
     this.courier = new ShareCourier(opts.mesh, path.join(opts.dir, 'share-outbox.json'), (to, m) => this.acked(to, m));
     this.carry = new CarryPicksStore(path.join(opts.dir, 'fork-carry.json'));
+    this.knocks = this.makeKnocks();
+  }
+
+  private makeKnocks(): ChatKnocks {
+    const { mesh, session, dir } = this.opts;
+    const find = (id: string): { readonly project: Project; readonly ws: Workspace } | undefined => {
+      for (const project of this.state.projects) {
+        const ws = liveWorktrees(project).find((w) => w.id === id);
+        if (ws) return { project, ws };
+      }
+      return undefined;
+    };
+    return new ChatKnocks({
+      dir,
+      isFriend: (p) => mesh.isFriend(p),
+      nameFor: (p) => mesh.nameFor(p),
+      // Blocked by name: the default for people you never set only covers your agent.
+      blocked: (p) => (this.state.levels[p] ?? this.state.remembered[p]?.trust) === 'blocked',
+      cannot: (p) => cannotTake(mesh.nameFor(p), mesh.belugaOf(p), 'share.knock', mesh.isLinked(p)),
+      send: (to, m) => void this.courier.send(to, m, { reliable: true }),
+      pass: (payload) => mesh.sendOwn?.(KNOCK_CHANNEL, payload) ?? 0,
+      chat: (id) => {
+        const at = find(id);
+        return at && { title: at.ws.name, kind: at.ws.kind === 'worktree' ? 'worktree' : 'chat' };
+      },
+      roles: (id, p) => {
+        const at = find(id);
+        const grant = at && this.grants[at.project.id]?.[p];
+        const here = this.grantedTo(id, p) ? grant?.role : undefined;
+        return { ...(here ? { here } : {}), ...(grant ? { project: grant.role } : {}) };
+      },
+      letIn: (peerId, workspaceId, role) => this.shareWithFriend({ peerId, workspaceId, role }),
+      arrived: (owner, id) => this.state.shared.some((w) => w.owner === owner && w.id === id),
+      dispatch: (action) => this.dispatch(action),
+      notify: (e) => session.notifier.notify(e),
+      intend: (intent) => session.intend(intent),
+    });
   }
 
   private get state() {
@@ -241,6 +281,7 @@ export class FriendShares implements FriendSharing {
     if (mesh.onLeaving) this.offs.push(mesh.onLeaving(() => this.courier.mailAll()));
     this.courier.start();
     this.wireOwn();
+    this.knocks.start();
     this.publishGrants();
     this.publishReceived(true);
     this.publishFolders();
@@ -286,6 +327,7 @@ export class FriendShares implements FriendSharing {
     const onOwn = (m: OwnMessage): void => {
       if (m.channel === OWN_CHANNEL) void session.sync.own.receive(m.from, m.payload);
       else if (m.channel === RELAY_CHANNEL) this.relay?.receive(m.from, m.payload);
+      else if (m.channel === KNOCK_CHANNEL) this.knocks.receivePassed(m.payload);
     };
     const onSibling = (s: SiblingChange): void => {
       if (s.up) session.sync.own.siblingUp(s.address);
@@ -784,6 +826,10 @@ export class FriendShares implements FriendSharing {
         return this.onBody(from, m, got.id);
       case 'folder':
         return this.onFolder(from, m);
+      case 'chat_knock':
+      case 'chat_knock_answer':
+      case 'chat_knock_cancel':
+        return this.knocks.receive(from, m);
       case 'copy_request':
         return void this.onCopyRequest(from, m.id);
       case 'copy_ready':
@@ -1380,6 +1426,7 @@ export class FriendShares implements FriendSharing {
 
   /** What's said in a friend's worktree is kept with it, so it's there after a restart too. */
   private onAction(action: Action): void {
+    this.knocks.onAction(action);
     if (action.type === 'projects') return this.resync();
     if (action.type === 'my_shares') return this.syncFolders();
     const channel = action.type === 'chat' || action.type === 'agent_event' ? action.channel : undefined;

@@ -21,7 +21,7 @@ export function DoItHere({ factory, task }: { readonly factory: FactoryView; rea
     if (typeof made === 'string') home.store.dispatch({ type: 'view', view: { kind: 'workspace', id: made, tab: 'chat' } });
   };
   return (
-    <Tip label={`Claims it on ${factory.name} and starts its worktree on ${thisComputer()}; the team sees how it stands`}>
+    <Tip label={`Takes it on ${factory.name} and starts its worktree on ${thisComputer()}; the team sees how it stands`}>
       <Button size="small" icon="laptop" disabled={busy} onClick={() => void go()}>
         Do It on My Mac
       </Button>

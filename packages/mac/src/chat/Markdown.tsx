@@ -57,15 +57,33 @@ import { thisComputer } from '../lib/os-words.js';
 import { selectWholeOnDoubleClick } from '../lib/select-whole.js';
 
 
+/**
+ * Blocks already colored, the latest ones. A chat draws only the rows near the view, so a block
+ * you scroll back to is drawn anew: with its colors at once, not plain first and colored after.
+ */
+const COLORED_KEPT = 200;
+const colored = new Map<string, string>();
+const colorKey = (code: string, lang: string): string => `${lang}\n${code}`;
+function keepColored(key: string, html: string): void {
+  colored.set(key, html);
+  const oldest = colored.size > COLORED_KEPT ? colored.keys().next().value : undefined;
+  if (oldest !== undefined) colored.delete(oldest);
+}
+
 /** A code block in a message: Copy, and Run for shell commands (`onRun`: your own and your own Claude's only). */
 function Code({ code, lang, onRun }: { code: string; lang?: string; onRun?: ((command: string) => void) | undefined }) {
-  const [html, setHtml] = useState<string | undefined>();
+  const [html, setHtml] = useState<string | undefined>(() => (lang ? colored.get(colorKey(code, lang)) : undefined));
   useEffect(() => {
     if (!lang) return;
+    const known = colored.get(colorKey(code, lang));
+    if (known) return setHtml(known);
     let alive = true;
     void loadHighlighter().then(async (h) => {
       const id = await h.language(lang);
-      if (alive && id) setHtml(h.codeToHtml(code, id));
+      if (!alive || !id) return;
+      const next = h.codeToHtml(code, id);
+      keepColored(colorKey(code, lang), next);
+      setHtml(next);
     });
     return () => {
       alive = false;

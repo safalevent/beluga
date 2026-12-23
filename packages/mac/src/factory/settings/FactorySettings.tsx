@@ -1,3 +1,4 @@
+import { FactoryAwayStrip } from '../item/AwayStrip.js';
 import { useState } from 'react';
 import { type FactoryView, type JoinRequest, type Member, lockLine, mayChangeRole } from '@beluga/shared/factory.js';
 import { Alert } from '../../components/Alert.js';
@@ -98,7 +99,12 @@ function Pane({ factory }: { readonly factory: FactoryView }) {
             <IconButton icon="more" label={`More for ${factory.name}`} />
           </ActionsDropdown>
         </div>
-        {admin && !factory.online ? (
+        {!factory.online && factory.away ? (
+          <div style={{ padding: '8px 14px 0' }}>
+            <FactoryAwayStrip factory={factory} />
+          </div>
+        ) : null}
+        {admin && !factory.online && !factory.away?.startsWith('tailscale_') ? (
           <Row label={`${factory.name} Isn’t Answering`} detail="If it stays offline while the computer is on, start Beluga there again.">
             <Button icon="terminal" onClick={() => setSheet('repair')}>
               Repair Over SSH…

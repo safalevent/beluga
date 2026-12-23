@@ -145,7 +145,10 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
           if (copyEnv && o.env.length) await api.workspaces.applyEnvBack(o.id, removeToo, true).catch(() => undefined);
         }
       })
-      .then(() => from(option));
+      .then(() => {
+        family.answer();
+        from(option);
+      });
   };
   const remove = (): void => go(withEnv ? `confirm-delete-env${all}` : 'confirm-delete', pickDelete);
   useEffect(() => {

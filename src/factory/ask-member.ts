@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import type { MentionAsk } from '../core/slack/protocol.js';
 import type { DaemonFrame } from '../ipc/protocol.js';
 import type { AskedBy } from '../shared/asked-by.js';
 import { AskAck, ComputerAnswer, type ComputerWant, NEWER_WANTS, NOT_KNOWN } from '../shared/computer-ask.js';
@@ -15,8 +16,17 @@ const ACK_MS = 5_000;
 /** Then: your answer to a card (machines/factory-asks.ts ANSWER_MS), a command's time, and room for the link. */
 const ANSWER_MS = 8 * 60_000;
 const MAX_WAITING = 4;
+/** A computer that was given a mention says it started within this long. */
+const START_MS = 60_000;
 
 export type MemberAnswer = Omit<ComputerAnswer, 'state'> & { readonly state: ComputerAnswer['state'] | 'offline' | 'old' };
+
+/**
+ * What came of a mention offered to a member's computers (BLG-1783). `taken`: one of them has it.
+ * `none`: no computer has it, and none will start it. `old`: one is linked that doesn't know
+ * mentions. `unsure`: one was given it, and then said nothing more or couldn't start it.
+ */
+export type MentionTaken = 'taken' | 'none' | 'old' | 'unsure';
 
 interface Link {
   readonly member: string;
@@ -47,11 +57,15 @@ export class MemberAsks {
   private readonly links = new Map<string, Link>();
   private readonly pending = new Map<string, Pending>();
 
+  /** Told when a link comes (a mention waits a moment for a computer that is linking again). */
+  private readonly waiters = new Set<() => void>();
+
   constructor(private readonly times: { readonly ackMs?: number; readonly answerMs?: number } = {}) {}
 
   add(id: string, by: AskedBy, takes: boolean, send: Link['send'], computer?: string): void {
     const name = computer?.replace(/[\p{Cc}\p{Cf}]/gu, ' ').trim();
     this.links.set(id, { member: by.id, takes, send, computer: name || `${by.name}’s computer` });
+    for (const heard of [...this.waiters]) heard();
   }
 
   /** The member's computers linked now that take requests, by name. */
@@ -93,6 +107,80 @@ export class MemberAsks {
       if (last.state !== 'not_here') last = answer;
     }
     return last;
+  }
+
+  /**
+   * Offer a Slack mention to its author's computers, the newest link first, for a few seconds in all.
+   * It has one owner at a time: a computer says it has the mention, and starts it only once it is
+   * told to go. One that says so too late is never told, so the factory may run it instead.
+   */
+  async mention(member: string, ask: MentionAsk): Promise<MentionTaken> {
+    const until = Date.now() + (this.times.ackMs ?? ACK_MS);
+    const tried = new Set<string>();
+    let refused = false;
+    let older = false;
+    for (let left = until - Date.now(); left > 0; left = until - Date.now()) {
+      const theirs = [...this.links].filter(([, l]) => l.member === member);
+      const next = theirs.filter(([id, l]) => l.takes && !tried.has(id));
+      const [id, link] = next.at(-1) ?? [];
+      if (id === undefined || link === undefined) {
+        if (older || theirs.some(([, l]) => !l.takes)) return 'old';
+        if (refused) return 'none';
+        await this.linked(left);
+        continue;
+      }
+      tried.add(id);
+      const said = await this.offer(id, link, ask, left / next.length);
+      if (said === 'refused') refused = true;
+      else if (said === 'old') older = true;
+      else if (said !== 'none') return said;
+    }
+    return older ? 'old' : 'none';
+  }
+
+  /** The next link that comes, or `ms`. */
+  private linked(ms: number): Promise<void> {
+    return new Promise((resolve) => {
+      const done = (): void => {
+        clearTimeout(timer);
+        this.waiters.delete(done);
+        resolve();
+      };
+      const timer = setTimeout(done, ms);
+      this.waiters.add(done);
+    });
+  }
+
+  private offer(link: string, to: Link, ask: MentionAsk, ackMs: number): Promise<MentionTaken | 'refused'> {
+    const id = randomUUID();
+    return new Promise((resolve) => {
+      let given = false;
+      const done = (said: MentionTaken | 'refused'): void => {
+        clearTimeout(timer);
+        this.pending.delete(id);
+        resolve(said);
+      };
+      let timer = setTimeout(() => {
+        to.send({ t: 'member_ask_stop', id });
+        done('none');
+      }, ackMs);
+      this.pending.set(id, {
+        link,
+        ack: () => {
+          if (given) return;
+          given = true;
+          clearTimeout(timer);
+          timer = setTimeout(() => done('unsure'), START_MS);
+          to.send({ t: 'member_ask_go', id });
+        },
+        done: (answer) => {
+          if (given) return done(answer.state === 'sent' ? 'taken' : 'unsure');
+          if (answer.state === 'offline') return done('none');
+          done(answer.state === 'refused' && answer.text === NOT_KNOWN ? 'old' : 'refused');
+        },
+      });
+      to.send({ t: 'member_ask', id, ask });
+    });
   }
 
   private one(link: string, to: Link, a: AskMember): Promise<MemberAnswer> {

@@ -22,6 +22,12 @@ describe('sidebar chat selection', () => {
     expect(clickChat({ anchor: 'a', ids: [] }, order, 'folded-project', 'range')).toEqual(emptyChatSelection);
   });
 
+  it('picks the shortest range when a chat has a second row under its project', () => {
+    const order = ['a', 'b', 'c', 'd', 'x', 'a', 'c'];
+    expect(clickChat({ anchor: 'a', ids: [] }, order, 'c', 'range').ids).toEqual(['a', 'c']);
+    expect(clickChat({ anchor: 'a', ids: ['a'] }, order, 'c', 'toggle').ids).toEqual(['a', 'c']);
+  });
+
   it('removes folded or deleted chats from an existing selection and its anchor', () => {
     expect(retainVisibleChats({ anchor: 'a', ids: ['a', 'b', 'c'] }, ['b', 'c'])).toEqual({ ids: ['b', 'c'] });
     expect(clickChat({ anchor: 'gone', ids: [] }, ['a', 'b'], 'b', 'range')).toEqual({ anchor: 'b', ids: ['b'] });

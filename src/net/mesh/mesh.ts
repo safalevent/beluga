@@ -1325,7 +1325,8 @@ export class Mesh extends EventEmitter<MeshEvents> {
     this.watch = new NetWatch({
       ...WATCH,
       ...timing,
-      isolated: () => this.links.isolated,
+      isolated: () => this.links.nodeSilent,
+      alone: () => this.links.isolated,
       kick: () => this.links.redialAll(),
       renew: () => this.renewNode(),
       onReach: () => this.emit('change'),

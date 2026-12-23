@@ -91,7 +91,7 @@ export default function Ask() {
   // Speaking (BLG-161): ■ puts the words in the box to edit; ↑ sends them as you said them, once written down.
   const said = useRef<(words: string) => void>(() => {});
   const voice = useVoice({ text: (words) => setText((t) => appendSpoken(t, words)), send: (words) => said.current(words) });
-  const speaking = voice.view.phase === 'listening' || voice.view.phase === 'writing';
+  const speaking = voice.view.phase === 'listening' || voice.view.phase === 'writing' || (voice.view.phase === 'getting' && voice.view.kept === true);
 
   const targets = useMemo<Target[]>(() => {
     const t: Target[] = [];

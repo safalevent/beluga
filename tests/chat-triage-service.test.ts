@@ -10,6 +10,7 @@ import type { Issue } from '../src/core/board/model.js';
 import { normalizeBody } from '../src/core/plans/edit.js';
 import type { Plan } from '../src/core/plans/model.js';
 import { categoryOf } from '../src/core/triage/model.js';
+import { NO_SORTING, type Sorting } from '../src/shared/sorting.js';
 import { triageFacts } from '../src/core/triage/facts.js';
 import { encodeFailure } from '../src/shared/run-failure.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
@@ -771,5 +772,53 @@ describe('a settle the agent asks for (settle_chat)', () => {
     expect(() => service.settleAfterRun(CH, ids)).toThrow(/waits|works/);
     run(store, 'done');
     expect(settled(store)).toBeUndefined();
+  });
+});
+
+describe('on a factory, where members sort their chats differently', () => {
+  // w1 is Ann's, who sorts hers; w2 is Bob's, who doesn't.
+  const owners: Record<string, string> = { 'ws:w1': 'ann', 'ws:w2': 'bob' };
+  const sorting: Record<string, Sorting> = { ann: { chatCategories: true, settleOnMerge: true, settleIdleDays: 3, archiveSettledDays: 0 }, bob: NO_SORTING };
+  const factory = (store: Store): TriageService => {
+    const service = new TriageService({ store, file, notify: (e) => notices.push(e), history: () => [], now: () => Date.now(), members: { ownerOf: (c) => owners[c], sortingOf: (c) => sorting[owners[c]!] ?? NO_SORTING } });
+    services.push(service);
+    return service;
+  };
+  const settled = (store: Store) => Object.entries(store.getState().triage).flatMap(([k, r]) => (r.settled ? [`${k} ${r.settled.why}`] : []));
+
+  it('each chat settles by itself only as its owner chose, whatever the factory’s own setting says', () => {
+    for (const own of [false, true]) {
+      const store = makeStore(own);
+      factory(store);
+      for (const id of ['w1', 'w2']) store.dispatch({ type: 'pr', id, pr: { number: 7, state: 'MERGED', title: 't', url: 'https://x' } } as never);
+      expect(settled(store)).toEqual(['ws:w1 pr_merged']);
+    }
+    const idle = makeStore(false);
+    factory(idle);
+    vi.setSystemTime(NOW + 4 * 24 * HOUR);
+    vi.advanceTimersByTime(61_000);
+    expect(settled(idle)).toEqual(['ws:w1 idle']);
+  });
+
+  it('a settle by hand is kept over a restart, and news there brings the chat back', () => {
+    const first = makeStore(false);
+    const service = factory(first);
+    service.settle(CH);
+    service.stop();
+    const store = makeStore(false);
+    factory(store);
+    expect(category(store)).toBe('settled');
+    run(store, 'started');
+    expect(store.getState().triage[CH]?.settled).toBeUndefined();
+  });
+
+  it('another member’s message leaves the owner’s Remind Me Later; the owner’s own ends it', () => {
+    const store = makeStore(false);
+    factory(store).snooze(CH, NOW + HOUR);
+    const say = (id: string): void => void store.dispatch({ type: 'chat', id: `m-${id}`, from: 'me', text: 'hi', ts: Date.now(), byAgent: false, channel: CH, by: { id, name: id } });
+    say('bob');
+    expect(category(store)).toBe('snoozed');
+    say('ann');
+    expect(category(store)).toBe('active');
   });
 });

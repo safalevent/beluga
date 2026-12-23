@@ -65,6 +65,13 @@ describe('a chat’s worktrees go to the other computers with it', () => {
     expect(links(state({}, { chatCategories: true }))).toEqual(want);
   });
 
+  it('a chat settled there is Settled here with its own categories off, until it has news', () => {
+    const settled = { ...state(), triage: { 'ws:job': { settled: { at: NOW, why: 'you' as const } } } };
+    const category = (st: AppState) => snapshotOf(st, NOW).projects[0]!.workspaces[0]!.place?.category;
+    expect(category(settled)).toBe('settled');
+    expect(category(reduceApp(settled, { type: 'chat', id: 'm1', from: 'mia', text: 'One more thing', ts: NOW + 1, byAgent: false, channel: 'ws:job' } as Action))).toBe('active');
+  });
+
   it('one a thread works in stays off the list, as the thread does', () => {
     const thread = { parent: 'ws:lead', parentTitle: 'lead', root: 'ws:lead', depth: 1, task: 't', startedAt: 1, owed: [] };
     const st = state({ thread }, { agentThreads: true });

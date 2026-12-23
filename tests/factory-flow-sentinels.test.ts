@@ -3,7 +3,6 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { Store, initialState } from '../src/core/store.js';
-import { AccessBook } from '../src/factory/access.js';
 import { FollowBook, NewsBook, freshNews, recipients, watchFactoryNews } from '../src/factory/follow.js';
 import { DEMO_FACTORY_PEOPLE, demoFactory } from '../src/machines/demo.js';
 import type { FactoryNews } from '../src/shared/factory.js';
@@ -22,24 +21,23 @@ const members = [you, theo, mia, zoe];
 const run = (id: string): FactoryNews => ({ id, sentinel: 'nightly', title: 'Nightly build and tests', body: '312 passed', ok: true, at: 1_000 });
 
 describe('who hears of a sentinel’s run', () => {
-  it('its owner and followers; For the Team, everyone', () => {
+  it('its owner and followers, nobody else', () => {
     const follows = new FollowBook(path.join(tmp(), 'follows.json'));
     follows.set('nightly', mia, true);
     follows.set('nightly', zoe, true);
     follows.set('nightly', zoe, false);
     const open = { owner: theo, access: 'open' as const, letIn: [] };
     expect(recipients(open, members, follows.followers('nightly')).sort()).toEqual([theo, mia].sort());
-    expect(recipients(open, members, [], true).sort()).toEqual([...members].sort());
+    // Shared with the team, it reaches nobody who didn’t ask.
+    expect(recipients(open, members, [])).toEqual([theo]);
     // Someone who left the factory hears nothing.
     expect(recipients(open, [theo], ['de30a1c0ffee9999'])).toEqual([theo]);
   });
 
   it('never a member who can’t see a Private sentinel, followed before or not', () => {
-    const access = new AccessBook(path.join(tmp(), 'access.json'));
-    const owned = { ...access.ownedById('nightly', theo), access: 'private' as const };
+    const owned = { owner: theo, access: 'private' as const, letIn: [] };
     expect(recipients(owned, members, [mia, you])).toEqual([theo]);
     expect(recipients({ ...owned, letIn: [mia] }, members, [mia, you]).sort()).toEqual([theo, mia].sort());
-    expect(recipients(owned, members, [], true)).toEqual([theo]);
   });
 
   it('keeps each member’s own news, and their Mac tells each new one once', () => {

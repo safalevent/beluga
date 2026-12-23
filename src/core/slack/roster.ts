@@ -13,6 +13,8 @@ import type { SlackMessage, SlackWeb } from './web.js';
  */
 
 export const LINK = 'beluga_link';
+/** Marks the summary a thread gets when its chat ends (endings.ts), so it is never posted twice. */
+export const END_SUMMARY = 'beluga_end_summary';
 export const UNLINK = 'beluga_unlink';
 export const WAIT = 'beluga_wait';
 export const TOOK = 'beluga_took';
@@ -73,7 +75,7 @@ export class SlackRoster {
   /** Leave a mention in `user`'s mailbox (their Beluga isn't reachable now). */
   async wait(m: MentionRef, link: string | undefined): Promise<void> {
     const where = link ? `<${link}|this message>` : 'your mention';
-    await this.web.post(await this.im(m.user), `Your Beluga isn’t online right now. It will start on ${where} when it is.`, {
+    await this.web.post(await this.im(m.user), `I can’t reach your Beluga right now. It will start on ${where} when it’s back.`, {
       metadata: { event_type: WAIT, event_payload: { channel: m.channel, ts: m.ts, ...(m.thread ? { thread: m.thread } : {}) } },
     });
   }

@@ -173,6 +173,23 @@
   vertical-align: middle;
   white-space: nowrap;
 }
+/* The computer or factory a page is on: a step before the title, as a project's name is (layout/Toolbar.module.css .crumb). */
+.place {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  color: var(--text-3);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.place .mark {
+  align-self: center;
+  margin-top: 0;
+}
+.place::after {
+  content: '›';
+  margin-left: 2px;
+}
 .tag .mark {
   margin-top: 0;
 }
@@ -570,6 +587,12 @@
 }
 
 /* A worktree that runs on another computer of yours (BLG-1466): one quiet line above the box. */
+/* What folds away above the box: the room it takes, its gap below and its hairline too. */
+.runsThereFold {
+  overflow: hidden;
+  margin: -1px;
+  padding: 1px;
+}
 .runsThere {
   display: flex;
   align-items: center;
@@ -592,6 +615,17 @@
 .runsThereTitle {
   color: var(--text);
   font-weight: 600;
+}
+/* A factory that can't be reached (factory/item/AwayStrip.tsx): why, then what goes on, on two lines. */
+.awayWords {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+.awayIcon {
+  display: inline-flex;
+  color: var(--warn);
 }
 .runsThereSub {
   color: var(--text-3);

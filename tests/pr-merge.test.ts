@@ -115,7 +115,7 @@ function bench(start: PullRequest | undefined, answer: (opts: MergeOptions) => P
   const readied: number[] = [];
   const wb = new Workbench({
     store,
-    controller: { manager, refresh: async () => undefined, refreshWorkspace: async () => undefined, ensureLoaded: () => undefined } as unknown as WorkspaceController,
+    controller: { manager, refresh: async () => undefined, refreshWorkspace: async () => undefined, ensureLoaded: () => undefined, mergeNotDone: () => undefined } as unknown as WorkspaceController,
     now: () => clock,
     notify: (e) => void notices.push(e),
     toast: (text, level) => void toasts.push({ text, level }),

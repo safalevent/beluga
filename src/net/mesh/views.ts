@@ -261,6 +261,8 @@ export interface LiveClaude {
 }
 
 export interface NetworkState extends NetworkSummary {
+  /** It is turned on, but didn't start, and why (BLG-1772): it tries again by itself. `enabled` is false meanwhile. */
+  readonly down?: string;
   /** The latest messages per conversation (older ones: `network.dm.history` / `network.groups.history`). */
   readonly messages: Readonly<Record<string, readonly MessageView[]>>;
   /** Chat files by checksum: the ones on this Mac and the ones coming. */

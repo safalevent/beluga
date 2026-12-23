@@ -18,7 +18,8 @@ async function shoot(page: Page, el: ReturnType<Page['locator']>, name: string) 
 }
 async function open(page: Page, name: RegExp) {
   await page.goto('/');
-  await page.getByRole('navigation', { name: 'Sidebar' }).getByRole('button', { name: /^Sentinel/ }).click();
+  await page.getByRole('group', { name: 'Places' }).getByRole('button', { name: /^Sentinel/ }).click();
+  await main(page).getByRole('tab', { name: 'Sentinels' }).click();
   await expect(main(page).locator('[data-sentinel]').first()).toBeVisible({ timeout: 20_000 });
   await main(page).getByRole('row', { name }).click();
 }

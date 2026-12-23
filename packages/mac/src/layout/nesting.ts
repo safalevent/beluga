@@ -4,6 +4,7 @@ import { sentinelOfChannel } from '../../../../src/core/sentinel/model.js';
 import { parentIdOf, rowHolders } from '../../../../src/core/threads/holder.js';
 import { laterUntil } from '../../../../src/core/triage/facts.js';
 import type { Workspace } from '../../../../src/workspaces/types.js';
+import { onlyProjectOf } from '../../../../src/ui/workspace-models.js';
 import { isAgentWorktree } from '../claude-code/subagents-model.js';
 
 /**
@@ -25,6 +26,8 @@ export interface Nesting {
   readonly children: ReadonlyMap<string, readonly Workspace[]>;
   /** The project whose list a nested row ends up in: that of the chat at the top. */
   readonly home: ReadonlyMap<string, string>;
+  /** A chat of no project that works in exactly one → that project, which lists it too. Its row in Chats or its category stays. */
+  readonly alsoIn: ReadonlyMap<string, string>;
 }
 
 interface Known {
@@ -58,6 +61,12 @@ export function hasOwnRow(nesting: Nesting, id: string, shows: (channel: string)
   const chat = nesting.under.get(id);
   return chat === undefined || !shows(`${WS}${chat}`);
 }
+
+/** The chats of no project that this project lists too. */
+export const guestsOf = (state: NestSource, projectId: string): readonly Workspace[] => {
+  const { alsoIn } = nestingOf(state);
+  return alsoIn.size ? state.projects.flatMap((p) => p.workspaces.filter((w) => alsoIn.get(w.id) === projectId)) : [];
+};
 
 /** The rows under a chat that a filter leaves: one with no conversation of its own always goes with its chat. */
 export const shownUnder = (nested: readonly Workspace[], holders: ReadonlyMap<string, string>, shows: (channel: string) => boolean): readonly Workspace[] =>
@@ -130,5 +139,9 @@ function work(state: NestSource): Nesting {
     children.set(chat.id, [...(children.get(chat.id) ?? []), byId.get(id)!]);
   }
   const inside = new Map(all.flatMap((w) => (isInside(w) ? [[w.id, (w.chat ?? w.inChat)!] as const] : [])));
-  return { inside, under, children, home };
+  const alsoIn = new Map(all.flatMap((w) => {
+    const project = w.kind !== 'chat' || holders.has(w.id) || under.has(w.id) || isPlanOwned(state, w.id) || homes.has(`${WS}${w.id}`) ? undefined : onlyProjectOf(state.projects, w);
+    return project === undefined ? [] : [[w.id, project] as const];
+  }));
+  return { inside, under, children, home, alsoIn };
 }

@@ -58,7 +58,8 @@ export interface AssistantDeps {
   /** A plan drafted in its own conversation (plans' create) → its id. */
   readonly startPlan?: (projectId: string, goal: string) => Promise<{ readonly id: string }>;
   /** Archive a worktree (workspace-controller's archive) → whether it was. */
-  readonly archiveWorktree?: (id: string) => Promise<boolean>;
+  /** `chat`: the conversation that ordered it (a question about it is asked there). */
+  readonly archiveWorktree?: (id: string, chat?: string) => Promise<boolean>;
   /** Claude Code's own folder (~/.claude): a deleted chat's transcript goes from there too. */
   readonly claudeDir?: string;
   /** Codex's own folder (~/.codex): a deleted chat's thread goes from there too. */
@@ -638,7 +639,7 @@ export class MacAssistant {
           const who = [...(busyChannels(state.log).has(`ws:${ws.id}`) ? [`Claude is still working in "${ws.name}".`] : []), ...(threads.length ? [`These threads of "${ws.name}" work or wait for the owner: ${threads.map((w) => `"${w.name}"`).join(', ')}.`] : [])];
           throw new Error(`${who.join(' ')} Archiving stops that: ask the owner first, and call again with confirmed: true only if they say yes.`);
         }
-        if (!(await this.deps.archiveWorktree(ws.id))) throw new Error(`Couldn't archive "${ws.name}" (Beluga showed the owner why); it's back in the sidebar as it was.`);
+        if (!(await this.deps.archiveWorktree(ws.id, chat))) throw new Error(`Couldn't archive "${ws.name}" (Beluga showed the owner why); it's back in the sidebar as it was.`);
         return `Archived the worktree "${ws.name}" in ${project}: its branch, conversation and uncommitted work are kept, and it can be restored any time from the project's archived worktrees. Say so in a line, naming it by its name.`;
       },
     };

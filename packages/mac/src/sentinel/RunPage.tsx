@@ -8,6 +8,7 @@ import { type ActionItem, ActionsDropdown } from '../components/SpecMenu.js';
 import { Button, Empty, IconButton, cx } from '../components/ui.js';
 import { useActions } from '../lib/actions.js';
 import { useApp } from '../lib/beluga.js';
+import { onMachine } from '../machines/pane-model.js';
 import { LiveDot } from '../plans/marks.js';
 import { TaskChip, WorktreeChip } from '../tasks/TaskRef.js';
 import { useSwipeBack } from '../tasks/use-swipe-back.js';
@@ -67,42 +68,52 @@ function Run({ detail, summary }: { detail: RunDetail; summary: RunSummary | und
   const back = (): void => (sentinel ? a.open(sentinel.id) : a.openList());
   const swipe = useSwipeBack(wrap, back);
   // Put away as its sentinel keeps chats (BLG-566): the report and outputs stay, the chat doesn't.
+  // On a factory: its chat is there, one click away, and its folder isn't on this computer.
+  const from = sentinel?.from;
+  const theirs = from?.edit === false;
   const chat = run.putAway ? undefined : (run.channel ?? run.steps.find((x) => x.channel)?.channel);
-  const keptNote = run.chatDeleted ? 'You deleted its chat. The report and outputs stay here.' : run.chatArchived ? 'Its chat has threads, so it was archived with them. Nothing was deleted.' : run.putAway ? `Its chat was put away: ${sentinel ? `${sentinel.name} ${KEEP_CHATS_INFO[sentinel.keepChats ?? DEFAULT_KEEP_CHATS].keeps}` : 'its sentinel keeps fewer chats'}. The report and outputs stay here.` : undefined;
+  const keptNote = theirs ? undefined : run.chatDeleted ? 'You deleted its chat. The report and outputs stay here.' : run.chatArchived ? 'Its chat has threads, so it was archived with them. Nothing was deleted.' : run.putAway ? `Its chat was put away: ${sentinel ? `${sentinel.name} ${KEEP_CHATS_INFO[sentinel.keepChats ?? DEFAULT_KEEP_CHATS].keeps}` : 'its sentinel keeps fewer chats'}. The report and outputs stay here.` : undefined;
+  const open = (channel: string): void => {
+    const place = chatPlaceOf(channel);
+    if (from && place?.kind === 'workspace') actions.run({ type: 'view', view: onMachine(from.factory.slice(0, 16), { kind: 'workspace', id: place.id, tab: 'chat' }) });
+    else if (!from) a.openChannel(channel);
+  };
+  // One worktree and one pull request in each project it worked in (a run from before that has its one).
+  const left = run.works?.length ? { prs: run.works.flatMap((w) => w.pr ?? []), worktrees: run.works.map((w) => w.worktreeId) } : { prs: run.pr ? [run.pr] : [], worktrees: run.worktreeId ? [run.worktreeId] : [] };
   const waiting = run.state === 'needs-you';
   const ended = run.state !== 'queued' && run.state !== 'running' && !waiting;
   // Its own chats (a project or Your Mac chat), not its worktree's: what Delete Chat deletes.
-  const ownChat = !run.chatDeleted && !run.putAway && [run.channel, ...run.steps.map((x) => x.channel)].some((c) => c && c !== (run.worktreeId ? `ws:${run.worktreeId}` : undefined));
+  const ownChat = !run.chatDeleted && !run.putAway && [run.channel, ...run.steps.map((x) => x.channel)].some((c) => c && !left.worktrees.includes(c.replace(/^ws:/, '')));
   const why = run.steps.find((x) => x.why && x.state === 'running')?.why;
   const more: ActionItem[] = [
-    ...(isRunning(run.state) ? [{ label: 'Stop', icon: 'stop' as const, danger: true, onSelect: () => void a.act(() => a.api.stop(run.id), 'Stopped') }] : []),
-    ...(chat && chatPlaceOf(chat) ? [{ label: 'Open Chat', icon: 'chat' as const, keys: chordLabel('Cmd+Enter'), onSelect: () => a.openChannel(chat) }] : []),
+    ...(isRunning(run.state) && !theirs ? [{ label: 'Stop', icon: 'stop' as const, danger: true, onSelect: () => void a.act(() => a.api.stop(run.id), 'Stopped') }] : []),
+    ...(chat && chatPlaceOf(chat) ? [{ label: from ? `Open Chat on ${from.name}` : 'Open Chat', icon: 'chat' as const, keys: chordLabel('Cmd+Enter'), onSelect: () => open(chat) }] : []),
     ...(sentinel ? [{ label: `Open ${sentinel.name}`, icon: 'sentinel' as const, onSelect: () => a.open(sentinel.id) }] : []),
     // Its folder: trigger.json, each step's output, report.md, its documents (BLG-578).
-    { label: revealLabel(), icon: 'folder' as const, separate: true, onSelect: () => void a.act(() => a.api.dataReveal(run.sentinelId, run.id)) },
+    ...(from ? [] : [{ label: revealLabel(), icon: 'folder' as const, separate: true, onSelect: () => void a.act(() => a.api.dataReveal(run.sentinelId, run.id)) }]),
     // What it left, deleted as you ask (BLG-577); a run still going is stopped first.
-    ...(ended && ownChat ? [{ label: 'Delete Chat…', icon: 'trash' as const, danger: true, separate: true, onSelect: () => a.deleteRun(run, 'chat') }] : []),
-    ...(ended ? [{ label: 'Delete Run…', icon: 'trash' as const, danger: true, ...(ownChat ? {} : { separate: true }), onSelect: () => a.deleteRun(run, 'run', back) }] : []),
+    ...(ended && ownChat && !theirs ? [{ label: 'Delete Chat…', icon: 'trash' as const, danger: true, separate: true, onSelect: () => a.deleteRun(run, 'chat') }] : []),
+    ...(ended && !theirs ? [{ label: 'Delete Run…', icon: 'trash' as const, danger: true, ...(ownChat ? {} : { separate: true }), onSelect: () => a.deleteRun(run, 'run', back) }] : []),
   ];
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if (e.defaultPrevented || !primaryKey(e) || e.key !== 'Enter' || !chat || !chatPlaceOf(chat)) return;
       if ((e.target as HTMLElement | null)?.closest('input, textarea, [role="dialog"], [role="menu"]')) return;
       e.preventDefault();
-      a.openChannel(chat);
+      open(chat);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [chat, a]);
+  }, [chat, a, from?.factory]);
   return (
-    <div ref={wrap} className={t.pageWrap}>
+    <div ref={wrap} className={cx(t.pageWrap, s.canvas)}>
       <SwipeBackEdge progress={swipe} />
       <div className={t.page}>
         <div className={t.pageMain} data-run-page={run.id}>
           <nav className={t.crumbs} aria-label="Where this run is">
             <IconButton size="small" icon="back" label="Back" keys={shortcutKeys('page-back')} className={t.crumbBack} onClick={back} />
             <button type="button" className={t.crumb} onClick={() => a.openList()}>
-              Sentinel
+              All Sentinels
             </button>
             <Icon name="chevronRight" size={10} />
             {sentinel ? (
@@ -149,7 +160,7 @@ function Run({ detail, summary }: { detail: RunDetail; summary: RunSummary | und
             </header>
             <div className={s.timeline} role="list">
               {run.steps.map((st, i) => (
-                <TimelineStep key={st.id} run={st} step={sentinel?.steps.find((x) => x.id === st.id)} index={i} now={now} worktree={run.worktreeId} gone={st.channel !== undefined && st.channel !== (run.worktreeId ? `ws:${run.worktreeId}` : undefined) ? keptNote : undefined} open={(c) => a.openChannel(c)} />
+                <TimelineStep key={st.id} run={st} step={sentinel?.steps.find((x) => x.id === st.id)} index={i} now={now} worktree={left.worktrees.find((id) => st.channel === `ws:${id}`) ?? run.worktreeId} gone={st.channel !== undefined && !left.worktrees.includes(st.channel.replace(/^ws:/, '')) ? keptNote : undefined} open={open} there={from?.name} />
               ))}
             </div>
           </section>
@@ -171,12 +182,12 @@ function Run({ detail, summary }: { detail: RunDetail; summary: RunSummary | und
                 <h3 className={s.cardTitle}>What it left</h3>
               </header>
               <div className={s.proof}>
-                {run.pr ? (
-                  <Button size="small" icon="pr" onClick={() => actions.openLink({ kind: 'url', url: run.pr!.url })}>
-                    Pull request #{run.pr.number}
+                {left.prs.map((pr) => (
+                  <Button key={pr.url || pr.number} size="small" icon="pr" onClick={() => actions.openLink({ kind: 'url', url: pr.url })}>
+                    Pull request #{pr.number}
                   </Button>
-                ) : null}
-                {run.worktreeId ? <WorktreeChip id={run.worktreeId} /> : null}
+                ))}
+                {from ? null : left.worktrees.map((id) => <WorktreeChip key={id} id={id} />)}
                 {run.tasks.map((k) => (
                   <TaskChip key={k} taskKey={k} />
                 ))}
@@ -189,7 +200,7 @@ function Run({ detail, summary }: { detail: RunDetail; summary: RunSummary | und
   );
 }
 
-function TimelineStep({ run, step, index, now, worktree, gone, open }: { run: StepRun; step: Step | undefined; index: number; now: number; worktree?: string | undefined; gone?: string | undefined; open: (channel: string) => void }) {
+function TimelineStep({ run, step, index, now, worktree, gone, open, there }: { run: StepRun; step: Step | undefined; index: number; now: number; worktree?: string | undefined; gone?: string | undefined; open: (channel: string) => void; /** The factory it ran on: its session is watched there. */ there?: string | undefined }) {
   const [shown, setShown] = useState(false);
   // Claude's session, watched right here: open while it works (and when it needs you), folded after.
   const live = run.state === 'running';
@@ -215,7 +226,19 @@ function TimelineStep({ run, step, index, now, worktree, gone, open }: { run: St
           ) : null}
         </div>
         {run.channel && kind === 'claude' && gone ? <span className={s.tNote}>{gone}</span> : null}
-        {run.channel && kind === 'claude' && !gone ? (
+        {/* What did it, and what could not (docs/sentinel.md, Models and fallbacks). */}
+        {run.ranWith ? <span className={s.tNote}>{run.state === 'running' ? 'Runs' : 'Ran'} with {run.ranWith.replace(/^Your /, 'your ')}</span> : null}
+        {run.tried?.map((t, i) => (
+          <span key={i} className={s.tNote} data-tried>
+            {t.label} couldn’t{t.why ? `: ${t.why}` : ''}
+          </span>
+        ))}
+        {run.channel && kind === 'claude' && !gone && there ? (
+          <Button size="small" variant="quiet" icon="chat" onClick={() => open(run.channel!)}>
+            Open Its Chat on {there}
+          </Button>
+        ) : null}
+        {run.channel && kind === 'claude' && !gone && !there ? (
           <>
             <button type="button" className={s.disclosure} aria-expanded={watch} onClick={() => setWatching(!watch)}>
               <Icon name={watch ? 'chevronDown' : 'chevronRight'} size={10} />

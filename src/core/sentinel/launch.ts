@@ -27,7 +27,13 @@ import { attachSentinel, detachSentinel } from './registry.js';
 import type { PrLook, PrPlace, SentinelChat, SentinelClaude, SentinelFriends, SentinelGitHub, SentinelPlaces, SentinelWake } from './runner.js';
 import { wakeRefusal } from './wake.js';
 import { plasticDeps, plasticPort } from './plastic-port.js';
-import { Sentinels } from './sentinels.js';
+import { Sentinels, type SentinelsDeps } from './sentinels.js';
+import { existsSync } from 'node:fs';
+import { runAsAsker } from '../client-context.js';
+import { factoriesOf, factoryExtensionOf, memberPolicyOf } from '../../factory/host.js';
+import { accountOf, askerFor, memberOf, teamBehind } from '../../factory/sentinel-rule.js';
+import { CHATS_PROJECT } from '../../workspaces/manager.js';
+import { stepAgent } from './model.js';
 import { ownWorkOf } from '../../machines/own-work.js';
 import { keepWidgetSnapshot } from './widgets.js';
 import path from 'node:path';
@@ -61,6 +67,8 @@ export function launchSentinel(host: SentinelHost): () => void {
     places: sentinelPlaces(session),
     // A script step's gh works on origin's repository (a fork's own, not the original), as Beluga does.
     envFor: (cwd) => ({ ...ghRepoEnv(cwd), ...commandEnv(cwd) }),
+    ready: modelHere(store),
+    ...(!host.demo && existsSync(path.join(belugaHome(), 'factory', 'factory.json')) ? onFactory(session, store) : {}),
     notify: (e) => session.notifier.notify(e),
     // The demo's pull requests open, pass and merge without GitHub.
     github: host.demo ? demoGitHub() : github(session, store),
@@ -93,6 +101,64 @@ export function launchSentinel(host: SentinelHost): () => void {
     detachSentinel(session);
     sentinels.stopAll();
     store.dispatch({ type: 'sentinel_off' });
+  };
+}
+
+/** A step's model on this computer: an agent that isn't here or isn't signed in gives way at once; the rest is tried. */
+function modelHere(store: Store): NonNullable<SentinelsDeps['ready']> {
+  return async (_s, choice) => {
+    const agent = stepAgent(choice);
+    if (!agent) return { label: 'Your agent' };
+    const rt = store.getState().runtimes.find((r) => r.id === agent.runtime);
+    const why = !rt ? undefined : !rt.available ? (rt.why ?? `${agent.label} isn’t set up here`) : rt.state === 'signed_out' ? `${agent.label} is not signed in` : undefined;
+    return { label: [agent.label, agent.model].filter(Boolean).join(' · '), agent, ...(why ? { why } : {}) };
+  };
+}
+
+/**
+ * On a factory (docs/factory.md, Sentinels): a sentinel is the member's who made it. Its chats and
+ * worktrees are theirs and Private, its steps run on what they picked with their sign-in, git name
+ * and token there, and an agent working for one member never reaches another's.
+ */
+function onFactory(session: Session, store: Store): Pick<SentinelsDeps, 'as' | 'ready' | 'scope' | 'unlocked' | 'maySee' | 'mayWake' | 'notify' | 'envFor' | 'places'> {
+  const ctl = session.workspaces;
+  const places = sentinelPlaces(session);
+  const ext = () => factoryExtensionOf(session);
+  return {
+    as: (s, make) => runAsAsker(askerFor(s), make),
+    unlocked: (id) => memberPolicyOf(session)?.unlocked?.(id) ?? false,
+    ready: async (s, choice) => {
+      const look = ext()?.sentinelModel;
+      if (!look) throw new Error('This factory is still starting');
+      return look(accountOf(s), s.id, choice, memberOf(s));
+    },
+    scope: (member, channel) => {
+      const made = teamBehind(store.getState().projects, channel);
+      if (made) return made;
+      return member ? { kind: 'member', id: member, name: factoriesOf(session)[0]?.members.find((m) => m.peerId === member)?.name ?? member } : 'nobody';
+    },
+    // Only its owner's own work, or work they were let in to: every chat here looks like this Beluga's own.
+    mayWake: (member, to) => {
+      const id = /ws:([\w-]+)$/.exec(to)?.[1];
+      return !member || (id && memberPolicyOf(session)?.worksIn?.(member, id)) ? undefined : 'a sentinel wakes only its owner’s own chats';
+    },
+    // Whose it is hears of it on their own computer (factory/sentinel-mirror.ts): never on whichever app is linked here.
+    notify: (e, s) => {
+      if (!memberOf(s)) session.notifier.notify(e);
+    },
+    maySee: (member, workspaceId) => !memberPolicyOf(session)?.hidden(member).has(workspaceId),
+    envFor: (cwd, s) => ({ ...ghRepoEnv(cwd), ...commandEnv(cwd), ...(s ? ext()?.gitEnvOf?.(accountOf(s)) : {}) }),
+    ...(places && ctl
+      ? {
+          places: {
+            ...places,
+            homeChat: async (title) => {
+              const ws = await ctl.newChat(CHATS_PROJECT, title, undefined, { quiet: true });
+              return ws ? { channel: `ws:${ws.id}`, workspaceId: ws.id } : undefined;
+            },
+          },
+        }
+      : {}),
   };
 }
 

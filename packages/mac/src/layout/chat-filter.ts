@@ -10,6 +10,7 @@ import { myModel } from '../chat/my-agent.js';
 import { rowHolders } from '../../../../src/core/threads/holder.js';
 import { type Signal, type UnreadEntry, conversationEntries, planSignal, workspaceSignal } from './attention-model.js';
 import { hereOf } from './here.js';
+import { onlyProjectOf } from '../../../../src/ui/workspace-models.js';
 import { type ChatFilter, FILTER_GROUPS, type FilterStatus, type FilterType, type Starter } from './filter-prefs.js';
 
 export { type ChatFilter, FILTER_GROUPS, type FilterStatus, type FilterType, NO_FILTER, type Starter, filterOf } from './filter-prefs.js';
@@ -89,7 +90,8 @@ export function workspaceFacts(state: Source, ws: Workspace, signal: Signal = wo
   return {
     type,
     status: statusOf(state, `ws:${ws.id}`, signal, pr !== undefined && pr.state !== 'CLOSED'),
-    project: project?.root ? project.id : '',
+    // A chat of no project that works in one is listed there: it is that project's here too.
+    project: project?.root ? project.id : (onlyProjectOf(state.projects, ws) ?? ''),
     agent: agentOf(state, ws.agent, ws.model),
     started: ws.startedByAgent ? 'agent' : ws.handedFrom || ws.askedFrom?.by ? 'friend' : 'me',
   };
@@ -158,6 +160,8 @@ export function filterView(state: AppState, filter: ChatFilter): { readonly chan
     if (!pass && e.channel !== here) continue;
     channels.add(e.channel);
     if (e.kind === 'workspace' || e.kind === 'plan') projects.add(e.project?.id ?? '');
+    const also = e.kind === 'workspace' ? onlyProjectOf(state.projects, e.ws) : undefined;
+    if (also) projects.add(also);
   }
   // A thread you're in shows as its chat's row.
   const holder = state.view.kind === 'workspace' ? rowHolders(state).get(state.view.id) : undefined;

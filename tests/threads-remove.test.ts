@@ -187,6 +187,37 @@ describe('deleting a chat', () => {
   });
 });
 
+describe('a chat from Slack whose summary goes out first', () => {
+  it('leaves the sidebar at once, is still on disk until the post, and stays when that fails', async () => {
+    let post: (ok: boolean) => void = () => undefined;
+    const beforeLeaving = vi.fn(() => new Promise<boolean>((r) => (post = r)));
+    ctl.setEndSummaries({ ask: () => undefined, waiting: () => true, beforeLeaving, left: () => undefined, notDone: () => undefined });
+    const listed = (id: string): boolean => store.getState().projects.some((p) => p.workspaces.some((w) => w.id === id && !w.archived));
+    const ws = await chat('From Slack');
+    for (const end of ['archive', 'remove'] as const) {
+      const calls = beforeLeaving.mock.calls.length;
+      const go = async (ok: boolean): Promise<boolean> => {
+        const before = beforeLeaving.mock.calls.length;
+        const done = ctl[end](ws.id);
+        await waitFor(() => beforeLeaving.mock.calls.length > before);
+        expect(listed(ws.id)).toBe(false);
+        expect(now(ws.id)).toBeDefined();
+        expect(now(ws.id)!.archived).toBeFalsy();
+        post(ok);
+        return done;
+      };
+      expect(await go(false)).toBe(false);
+      expect(listed(ws.id)).toBe(true);
+      expect(await go(true)).toBe(true);
+      expect(beforeLeaving.mock.calls.length).toBe(calls + 2);
+      if (end === 'archive') {
+        expect(now(ws.id)!.archived).toBe(true);
+        await ctl.restore(ws.id);
+      } else expect(now(ws.id)).toBeUndefined();
+    }
+  });
+});
+
 describe('the worktrees a chat works in', () => {
   const works = async () => {
     const top = await chat('Works');

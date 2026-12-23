@@ -12,6 +12,7 @@ import { useApi, useApp, useBeluga } from '../../lib/beluga.js';
 import { goToCode } from '../../lib/go-to-code.js';
 import { type CheckTone, type MergeCheck, fileName, reviewMerge } from '../../lib/merge-review.js';
 import { askBeforeWork } from '../../lib/work-confirm.js';
+import { useSlackOffer } from '../../lib/slack-offer.js';
 import { attemptStep } from '../../lib/step-attempt.js';
 import { timeAgo } from '../../views/history/history-model.js';
 import s from './merge-review.module.css';
@@ -174,9 +175,11 @@ function Body({ ws, push, close, children }: { ws: Workspace; push: boolean; clo
   // Already on main and not on its remote yet (Straight to main's, an earlier merge): they go too.
   const waiting = push && sync?.upstream ? sync.ahead : 0;
   const [keepVars, setKeepVars] = useState(true);
+  const slack = useSlackOffer([ws.id], 'merge');
   const go = (): void => {
     if (!review?.canMerge) return;
     close();
+    slack.answer();
     // The branch button says Working… until it's done. One that doesn't go (it clashes with your changes, conflicts) says why,
     // with Fix with Your Agent (attemptStep): the Mac draws no toasts, so a failed merge used to look like nothing.
     void attemptStep(client, ws.id, { id: push ? 'merge_push' : 'merge', label: push ? 'Merge and Push' : 'Merge' }, async () => {
@@ -279,6 +282,7 @@ function Body({ ws, push, close, children }: { ws: Workspace; push: boolean; clo
           />
         </div>
       ) : null}
+      {slack.box ? <div className={s.vars}>{slack.box}</div> : null}
       {preview.plastic ? (
         <p className={s.note}>Your teammates see the merge on {preview.into} in Plastic.</p>
       ) : push && sync?.upstream ? (

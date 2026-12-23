@@ -42,7 +42,7 @@ test('Knock, an open chat, Private and the model selector’s accounts', async (
   // Theo's Claimed worktree: watch-only, Knock.
   await openItem(page, 'add-auth');
   await expect(page.locator('[data-factory-owner]')).toContainText('Theo’s on build-box');
-  const strip = page.getByRole('status', { name: 'Theo is working on this' });
+  const strip = page.getByRole('status', { name: 'Theo’s: you can see it' });
   await expect(strip).toBeVisible();
   await expect(composer(page)).toHaveCount(0);
   await page.screenshot({ path: shot('01-claimed-watch-only') });
@@ -51,10 +51,33 @@ test('Knock, an open chat, Private and the model selector’s accounts', async (
 
   // Theo's Open worktree: the box works.
   await openItem(page, 'webhook-retries');
-  await expect(page.locator('[data-factory-owner]')).toContainText('Open');
+  await expect(page.locator('[data-factory-owner]')).toContainText('People can edit');
+  // His model and account above; yours in the box; Copy in the chat's •••, never Continue On.
+  await expect(page.locator('[data-owner-runs]')).toContainText('Opus on their own Claude account');
+  await expect(page.getByRole('button', { name: 'Agent, model and effort' }).first()).toContainText('Sonnet');
+  await page.screenshot({ path: shot('02-someone-elses') });
+  await page.locator('[data-factory-owner]').getByRole('button', { name: /^Who can see and edit it/ }).click();
+  await expect(page.getByText('People can edit Theo’s chat')).toBeVisible();
+  await page.screenshot({ path: shot('02-permissions') });
+  await page.keyboard.press('Escape');
+  await page.locator('[data-tool="more"]').click();
+  await expect(page.getByRole('menuitem', { name: /^Copy to This/ })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'Continue On' })).toHaveCount(0);
+  await page.screenshot({ path: shot('02-copy') });
+  await page.keyboard.press('Escape');
+  // The line that says where it runs is there until the first message.
+  const place = page.getByRole('status', { name: 'Runs on build-box' });
+  await expect(place).toBeVisible();
   await composer(page).fill('Can I help with the retry tests?');
+  const boxAt = async (): Promise<number> => Math.round((await page.getByRole('button', { name: 'Agent, model and effort' }).first().boundingBox())!.y);
+  const before = await boxAt();
   await composer(page).press('Enter');
   await expect(page.getByRole('main').getByText('Can I help with the retry tests?').first()).toBeVisible();
+  await expect(place).toHaveCount(0);
+  // The keys' line comes with the working agent, in room that was there: the box stays where it is.
+  await expect(page.getByText('ask on the side')).toBeVisible();
+  expect(await boxAt()).toBe(before);
+  await page.screenshot({ path: shot('02-place-line-gone') });
 
   // The model selector: models under Mine and build-box's own; its local model under On build-box. No Runs With chip.
   await expect(page.locator('[data-runs-with]')).toHaveCount(0);
@@ -70,15 +93,15 @@ test('Knock, an open chat, Private and the model selector’s accounts', async (
   await openItem(page, 'How do deploys work?');
   const own = page.locator('[data-factory-owner]');
   await expect(own).toContainText('Yours on build-box');
-  // One button with its access now; its menu has the three (BLG-1630).
-  const priv = page.getByRole('menuitem', { name: /^Private/ }).or(page.getByRole('menuitemcheckbox', { name: /^Private/ }));
+  // One button with its access now; its menu has two permissions: seeing off is Private (BLG-1767).
+  const priv = page.getByRole('menuitem', { name: /^People can see it/ }).or(page.getByRole('menuitemcheckbox', { name: /^People can see it/ }));
   // The strip draws again as the factory's view refreshes: open the menu until it stays.
   await expect(async () => {
-    if (!(await priv.isVisible())) await own.getByRole('button', { name: /^Who may work on it: Open/ }).click();
+    if (!(await priv.isVisible())) await own.getByRole('button', { name: /^Who can see and edit it: People can edit/ }).click();
     await expect(priv).toBeVisible({ timeout: 2_000 });
   }).toPass({ timeout: 20_000 });
   await priv.click();
-  await expect(own.getByRole('button', { name: /^Who may work on it: Private/ })).toBeVisible({ timeout: 20_000 });
+  await expect(own.getByRole('button', { name: /^Who can see and edit it: Private/ })).toBeVisible({ timeout: 20_000 });
   await page.screenshot({ path: shot('03-own-private') });
 
   // It runs on build-box's own local model, which no other computer has.
@@ -107,7 +130,10 @@ test('Knock, an open chat, Private and the model selector’s accounts', async (
   // Its model isn't on This Mac: the message waits for an agent you pick, never sent to your own Claude by itself.
   await expect(agent).toContainText('Pick an agent');
   await page.keyboard.press('Enter');
-  await expect(page.locator('main button[data-runs-on-phase="failed"]')).toBeVisible();
+  // A dialog asks which one (#983); Cancel leaves the message in the box.
+  const ask = page.getByRole('alertdialog', { name: /qwen3-coder:30b isn’t on This/ });
+  await expect(ask).toBeVisible();
+  await ask.getByRole('button', { name: 'Cancel' }).click();
   await expect(composer(page)).toHaveValue('and rollbacks?');
   // The agents are This Mac's now, and one can be picked.
   await agent.click();

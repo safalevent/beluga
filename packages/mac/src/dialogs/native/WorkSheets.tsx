@@ -25,6 +25,7 @@ import { Field, FormSheet, Popup, TextArea, TextInput } from '../../components/F
 import { useActions } from '../../lib/actions.js';
 import { useApi, useApp, useBeluga, useMachine } from '../../lib/beluga.js';
 import { type NativeSheet, closeSheet, openSheet, useSheet } from '../../lib/sheets.js';
+import { useSlackOffer } from '../../lib/slack-offer.js';
 import { attemptStep } from '../../lib/step-attempt.js';
 import { RemoteWorktreeForm } from './RemoteWorktreeSheet.js';
 import { ContinueSheet } from './ContinueSheet.js';
@@ -38,6 +39,7 @@ import { useFamilyNotice } from './FamilyNotice.js';
 import { GitTroubleSheet } from './GitTroubleSheet.js';
 import { SurfaceCheckAlert } from './SurfaceCheckAlert.js';
 import { StepFailedAlert } from './StepFailedAlert.js';
+import { PickAgentAlert } from './PickAgentAlert.js';
 import { DevDriveSheet } from './DevDriveSheet.js';
 import { TeamEnvPickSheet } from './TeamEnvPickSheet.js';
 
@@ -257,6 +259,8 @@ export function NativeSheets() {
       return <SurfaceCheckAlert key={sheet.path} path={sheet.path} close={close} />;
     case 'step_failed':
       return <StepFailedAlert key={`${sheet.wsId}:${sheet.step}`} sheet={sheet} close={close} />;
+    case 'pick_agent':
+      return <PickAgentAlert key={`${sheet.place}:${sheet.missing}`} sheet={sheet} close={close} />;
     case 'share_copy':
       return <ShareCopyAlert sheet={sheet} close={close} />;
     case 'confirm':
@@ -268,24 +272,33 @@ const NO_CHATS: readonly string[] = [];
 /** "Are you sure?" for anything; about chats, with what goes with them. */
 function ConfirmSheet({ sheet, close }: { sheet: Extract<NativeSheet, { kind: 'confirm' }>; close: () => void }) {
   const family = useFamilyNotice(sheet.family?.ids ?? NO_CHATS, sheet.family?.action ?? 'archive', sheet.family?.own ?? false);
+  const slack = useSlackOffer(sheet.slack?.ids ?? NO_CHATS, 'merge');
   return (
     <Alert
       title={sheet.title}
       message={sheet.message}
-      tone={sheet.destructive ? 'danger' : 'caution'}
+      {...(sheet.icon ? { icon: sheet.icon } : {})}
+      tone={sheet.destructive ? 'danger' : sheet.icon ? 'info' : 'caution'}
       confirm={{
         label: family.loses ? `${sheet.confirm} Anyway` : sheet.confirm,
         destructive: sheet.destructive ?? false,
         disabled: !family.checked,
         onClick: () => {
           close();
+          family.answer();
+          slack.answer();
           sheet.run(family.told);
         },
       }}
       {...(sheet.cancel !== undefined ? { cancel: sheet.cancel } : {})}
       onCancel={close}
     >
-      {family.box}
+      {family.box || slack.box ? (
+        <>
+          {family.box}
+          {slack.box}
+        </>
+      ) : null}
     </Alert>
   );
 }

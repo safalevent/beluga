@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { AppUpdateReport } from '../machines/app-update.js';
 import { BringPiece, SentId } from '../shared/bring.js';
+import { CopyReadyAsk, CopyRunAsk } from '../shared/copy-ask.js';
 import { MACHINE_ICONS } from '../shared/settings-schema.js';
 import { PHONE_WAITS } from '../machines/outbox-words.js';
 import { MAX_ENV_SEND_BYTES, MAX_ENV_SEND_FILES } from '../shared/env-send.js';
@@ -131,6 +132,14 @@ export const MACHINE_API = {
   'machines.exec': { args: z.tuple([z.string().min(1).max(8000), z.object({ cwd: z.string().max(4096).optional(), timeoutSec: z.number().int().min(1).max(600).optional() }).strict().optional()]) },
   // On a device of yours (BLG-1668, run_on_place): a copy of a worktree your other device sent (its package's token) landed as a short-lived worktree, `command` run there,
   // `artifacts` (paths or globs) brought back, the worktree removed unless `keep` → { ok, exitCode, output, …, artifacts, skipped, kept }; never a command touching secrets.
+  // A worktree's copy that stays here between its commands (factory/warm-copies.ts), asked by the computer it comes from.
+  // ready: the project got ready → what is here of it already. run: only what was missing came (workspaces.moveReceive) → the output, the copy left. remove: the asker's own copies of it (kept: a kept one too).
+  'machines.copies.ready': { args: z.tuple([CopyReadyAsk]) },
+  'machines.copies.run': { args: z.tuple([CopyRunAsk]) },
+  'machines.copies.remove': { args: z.tuple([z.object({ source: z.string().min(1).max(100), id: z.string().min(1).max(200).optional(), kept: z.boolean().optional() }).strict()]) },
+  // A command this computer's chat ran elsewhere (state.placeRuns): delete the copy there, or leave a kept one there.
+  'machines.runs.remove': { args: z.tuple([z.string().min(1).max(300)]) },
+  'machines.runs.leave': { args: z.tuple([z.string().min(1).max(300)]) },
   'machines.runThere': { args: z.tuple([z.object({ token: z.string().uuid(), project: z.object({ name: z.string().min(1).max(200), origin: z.string().max(400).optional(), chat: z.literal(true).optional() }).strict(), from: z.string().min(1).max(120), command: z.string().trim().min(1).max(4000), keep: z.boolean().optional(), timeoutSec: z.number().int().min(1).max(3600).optional(), artifacts: z.array(z.string().min(1).max(400)).max(20).optional() }).strict()]) },
   // On a device of yours: a job your agent on another device of yours hands to an agent here (BLG-1420, its ask_person): a chat of its own here takes it → { message, chat, title }.
   'machines.ask': { args: z.tuple([z.object({ id: z.string().min(1).max(64), ask: z.string().min(1).max(16_000), summary: z.string().max(140).optional(), project: z.string().min(1).max(80).optional(), from: z.object({ device: z.string().min(1).max(128), name: z.string().min(1).max(120), chat: z.string().min(1).max(400).optional(), title: z.string().max(200).optional(), agent: z.string().max(64).optional() }).strict() }).strict()]) },
@@ -143,7 +152,7 @@ export const MACHINE_API = {
   // In the app: a local copy of a file of computer `id` (its whole path there), fetched when it's not kept or changed there (BLG-1417) → { path, offline? };
   // `maxBytes`: not fetched when bigger → { big } (its size), to ask first or leave it. `show`: a slow one shows in the file transfers, with its progress and Cancel. Offline with nothing kept: fails saying so. Never a secret.
   'machines.download.copy': { args: z.tuple([deviceId, z.string().min(1).max(4096), z.object({ maxBytes: z.number().int().min(1).optional(), show: z.boolean().optional() }).strict().optional()]) },
-  // In the app: the kept preview of a picture of computer `id` (its whole path there), fetched small from there when it's not kept or changed (BLG-1424) → { path, offline? }.
+  // In the app: the kept preview of a picture of computer `id` (its whole path there), fetched small from there when it's not kept or changed (BLG-1424) → { path, offline?, w?, h? } (the picture's own size).
   // The whole picture does not move for it (machines.download.copy does that, when it's opened). Offline with nothing kept: fails saying so. Never a secret.
   'machines.download.preview': { args: z.tuple([deviceId, z.string().min(1).max(4096)]) },
   // In the app: the editor that opens a computer's folders over Remote-SSH → 'vscode' or 'cursor'.

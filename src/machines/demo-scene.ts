@@ -1,10 +1,12 @@
-import { existsSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { belugaEnv } from '../core/beluga-env.js';
 import { belugaHome } from '../core/home.js';
 import { DEMO_FACTORY_CODE, DEMO_FACTORY_LINK, DEMO_FACTORY_WAIT_CODE, DEMO_FACTORY_PEOPLE, DEMO_PC, type OneYouScene, demoFactory } from './demo.js';
 import type { FactoryHost } from '../factory/host.js';
 import { type Access, type FactoryView, type SetupChecklist, type ItemRef, type Owned, type QueueItem, type Role, type Runner, type RunsWith, mayChangeRole, normalizeJoin } from '../shared/factory.js';
+import { FactoryAway } from '../shared/factory-away.js';
+import { DemoSentinels } from './demo-sentinels.js';
 import type { UpdateAnswer } from './versions.js';
 import { YOUR_COMPUTER } from '../shared/assistant.js';
 
@@ -17,6 +19,14 @@ import { YOUR_COMPUTER } from '../shared/assistant.js';
 export const oneYouScene = (): boolean => belugaEnv('DEMO_SCENE') === 'one-you';
 
 export const DEMO_OFFLINE_FILE = 'demo-offline';
+
+/** The demo's factory while that file is there: its text may be why (shared/factory-away.ts), else it says Reconnecting. */
+function demoAway(view: FactoryView): FactoryView {
+  const file = path.join(belugaHome(), DEMO_OFFLINE_FILE);
+  if (!existsSync(file)) return view;
+  const why = FactoryAway.safeParse(readFileSync(file, 'utf8').trim());
+  return { ...view, online: false, reconnecting: true, ...(why.success ? { away: why.data } : {}) };
+}
 /** Your Windows PC runs an older Beluga once `demo-pc-older` is in the demo's home (BLG-1433): Update It plays out there. */
 export const DEMO_PC_OLDER_FILE = 'demo-pc-older';
 
@@ -45,7 +55,7 @@ type FactoryCall = Parameters<FactoryHost['call']>;
 /** A demo factory that answers like a real one, kept in memory for one demo run. `workspaceOf`: the demo's own chat or worktree by name. */
 /** `onChange`: told the factories after each call, so the demo's state has them (its bell shows Mia's knock: BLG-1572). */
 /** `started` (BLG-1544): work begun there with a Runs With joins its queue, running, as yours. */
-export function demoFactoryHost(now: () => number = Date.now, workspaceOf?: (name: string) => string | undefined, onChange?: (factories: readonly FactoryView[]) => void): FactoryHost & { readonly started: (key: string, runsWith: RunsWith, what: string) => void } {
+export function demoFactoryHost(now: () => number = Date.now, workspaceOf?: (name: string) => string | undefined, onChange?: (factories: readonly FactoryView[]) => void): FactoryHost & { readonly started: (key: string, runsWith: RunsWith, what: string) => void; readonly sentinelCall: (method: string, args: readonly unknown[]) => unknown } {
   let joined: FactoryView | undefined;
   let asked = 0;
   let updateLooks = 0;
@@ -69,6 +79,12 @@ export function demoFactoryHost(now: () => number = Date.now, workspaceOf?: (nam
     return queue.map((q) => (q.state === 'queued' ? { ...q, position: ++n } : q));
   };
   const you = DEMO_FACTORY_PEOPLE.you;
+  // Its sentinels (demo-sentinels.ts): your page's copies come from here.
+  const sentinels = new DemoSentinels(
+    now,
+    (key) => joined?.items.find((it) => it.item.id === key)?.owned.access ?? 'private',
+    () => onChange?.(list()),
+  );
 
   const call = (method: FactoryCall[0], args: FactoryCall[1]): unknown => {
     const [id, a, b, c] = args as [string, unknown, unknown, unknown];
@@ -118,6 +134,11 @@ export function demoFactoryHost(now: () => number = Date.now, workspaceOf?: (nam
       case 'factory.access.set':
         joined = withItem(need(id), a as ItemRef, (o) => ({ ...o, access: b as Access, letIn: (c as string[] | undefined) ?? o.letIn }));
         return joined.items.find((it) => it.item.kind === (a as ItemRef).kind && it.item.id === (a as ItemRef).id)?.owned ?? { ok: true };
+      case 'factory.follow':
+      case 'factory.unfollow':
+        need(id);
+        sentinels.follow(a as string, method === 'factory.follow');
+        return { ok: true };
       case 'factory.claim':
         joined = (a as ItemRef).kind === 'task' ? withTask(need(id), (a as ItemRef).id, you) : withItem(need(id), a as ItemRef, (o) => ({ ...o, owner: you, access: 'claimed' }));
         return { ok: true };
@@ -144,7 +165,7 @@ export function demoFactoryHost(now: () => number = Date.now, workspaceOf?: (nam
       }
       case 'factory.takeOver': {
         const view = need(id);
-        joined = { ...view, items: view.items.map((it) => (it.item.id === a ? (({ ended: _e, ...rest }) => ({ ...rest, unattended: false, runsWith: b as RunsWith }))(it) : it)) };
+        joined = { ...view, items: view.items.map((it) => (it.item.id === a ? (({ ended: _e, ...rest }) => ({ ...rest, ...(rest.yours ? { yours: { ...rest.yours, runsWith: b as RunsWith } } : { unattended: false, runsWith: b as RunsWith }) }))(it) : it)) };
         return { mode: 'resume', runsWith: b };
       }
       case 'factory.item.ending':
@@ -179,6 +200,12 @@ export function demoFactoryHost(now: () => number = Date.now, workspaceOf?: (nam
         updateLooks = 0;
         return { state: step.kind === 'file' ? 'sending' : 'restarting', words: step.kind === 'file' ? 'Sending beluga-server-pre-linux-x64.tar.gz…' : 'Installing the latest release; Beluga there restarts by itself.', progress: 0 };
       }
+      case 'factory.connect':
+        setTimeout(() => {
+          rmSync(path.join(belugaHome(), DEMO_OFFLINE_FILE), { force: true });
+          onChange?.(list());
+        }, 3_000).unref?.();
+        return {};
       case 'factory.repair': {
         // Its Beluga stopped (the demo-offline file): the terminal says what a repair does, and it's back a moment later.
         const view = need(id);
@@ -281,10 +308,11 @@ export function demoFactoryHost(now: () => number = Date.now, workspaceOf?: (nam
         return { ok: true };
     }
   };
-  const list = (): FactoryView[] => (joined ? [existsSync(path.join(belugaHome(), DEMO_OFFLINE_FILE)) ? { ...joined, online: false, reconnecting: true } : joined] : []);
+  const list = (): FactoryView[] => (joined ? [{ ...demoAway(joined), sentinels: { rev: sentinels.rev() } }] : []);
   return {
     list,
     ownsUpdate: true,
+    sentinelCall: (method, args) => sentinels.call(method, args),
     started: (key, runsWith, what) => {
       if (!joined) return;
       const item: QueueItem = { id: `q-${key}`.slice(0, 64), what: what.slice(0, 400) || 'New chat', owner: you, runsWith, state: 'running', position: 0, at: now() };

@@ -67,8 +67,12 @@ describe('who may do what on a factory', () => {
     expect(check(state, b, BOB, 'session.submit', [`let me in`, { channel: `ws:${CHAT}` }])).toBe(NOT_YOURS);
     expect(check(state, b, BOB, 'workspaces.remove', [CHAT])).toBe(NOT_YOURS);
     expect(check(state, b, ALICE, 'session.submit', ['mine', { channel: `ws:${CHAT}` }])).toBeUndefined();
+    // Who may see it may take a copy (BLG-1768), and nothing that changes it.
+    expect(check(state, b, BOB, 'workspaces.copyPack', [CHAT])).toBeUndefined();
+    expect(check(state, b, BOB, 'workspaces.movePack', [CHAT, { to: 'x' }])).toBe(NOT_YOURS);
     b.set(state, ALICE, false, { kind: 'chat', id: CHAT }, 'private');
     expect(check(state, b, BOB, 'workspaces.archive', [CHAT])).toBe(NOT_HERE);
+    expect(check(state, b, BOB, 'workspaces.copyPack', [CHAT])).toBe(NOT_HERE);
   });
 
   it('a member’s phone reads and sends in a chat as their Mac app does (BLG-1685)', () => {

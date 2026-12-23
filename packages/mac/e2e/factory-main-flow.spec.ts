@@ -61,7 +61,8 @@ test('join from the invite, run a chat there on its local model, see it queued, 
   await openQueue(page);
   const mine = page.locator('[data-factory-queue] [data-queue-item]', { hasText: 'Check the disk on the factory' });
   await expect(mine).toBeVisible({ timeout: 30_000 });
-  await expect(mine).toContainText('You · qwen3-coder:30b on build-box · running');
+  // "started just now", then "running for 1m".
+  await expect(mine).toContainText(/You · qwen3-coder:30b on build-box · (started|running)/);
   await page.screenshot({ path: shot('03-queue') });
 
   // Theo's Claimed add-auth: watch-only; Knock asks him.
@@ -69,7 +70,7 @@ test('join from the invite, run a chat there on its local model, see it queued, 
   // Others' under the factory's group in Factories (BLG-1629): every factory row in sight.
   await sidebar(page).locator('[data-factory-others]').first().click();
   await sidebar(page).getByRole('button', { name: 'add-auth, Theo’s, on build-box', exact: true }).click();
-  const strip = page.getByRole('status', { name: 'Theo is working on this' });
+  const strip = page.getByRole('status', { name: 'Theo’s: you can see it' });
   await expect(strip).toBeVisible({ timeout: 20_000 });
   await expect(page.locator('main textarea:not(.xterm-helper-textarea)')).toHaveCount(0);
   await strip.getByRole('button', { name: 'Knock' }).click();

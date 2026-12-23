@@ -87,6 +87,11 @@ export function needView(state: DomainState, need: string): View | undefined {
     const k = state.team.knocks?.find((x) => x.id === wtKnock[1]);
     return k ? { kind: 'workspace', id: k.workspaceId, tab: 'chat' } : undefined;
   }
+  const chatKnock = /^chat-knock:(.+)$/.exec(need);
+  if (chatKnock) {
+    const k = state.chatKnocks.find((x) => x.id === chatKnock[1]);
+    return k ? { kind: 'workspace', id: k.workspaceId, tab: 'chat' } : undefined;
+  }
   const approval = /^approval:(.+)$/.exec(need);
   if (approval) return state.approvals.find((a) => a.id === approval[1])?.task ? { kind: 'requests' } : undefined;
   const join = /^join:([^:]+):/.exec(need);

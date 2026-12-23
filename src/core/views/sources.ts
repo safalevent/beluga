@@ -497,6 +497,19 @@ export function useViewEnv(env: ViewEnv): void {
   viewEnv = env;
 }
 
+/** More variables for a folder, over the ones above (on a factory: what its admin set for the project). → stop. */
+export function addViewVars(more: (cwd: string) => Record<string, string>): () => void {
+  const under = viewEnv;
+  viewEnv = {
+    database: (cwd) => {
+      const found = under.database(cwd);
+      return cwd ? { ...found, vars: { ...found.vars, ...more(cwd) } } : found;
+    },
+    commands: (cwd) => ({ ...under.commands(cwd), ...(cwd ? more(cwd) : {}) }),
+  };
+  return () => void (viewEnv = under);
+}
+
 /** Your variables for a command run in `cwd` (as a view's command gets them): sentinels' scripts use them too. */
 export const commandEnv = (cwd?: string): Record<string, string> => viewEnv.commands(cwd);
 

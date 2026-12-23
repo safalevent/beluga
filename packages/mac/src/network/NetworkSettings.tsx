@@ -39,6 +39,8 @@ export function NetworkSettings() {
             <span style={{ color: 'var(--error)' }}>{error}</span>
           ) : busy ? (
             'Turning it on…'
+          ) : net.down !== undefined ? (
+            `It didn’t start: ${net.down}. Beluga keeps trying.`
           ) : net.enabled ? (
             `${upFirst(yourComputer())} connects straight to your friends’ computers, end-to-end encrypted. ${friends} friend${friends === 1 ? '' : 's'}, ${groups} channel${groups === 1 ? '' : 's'}.`
           ) : (
@@ -46,7 +48,7 @@ export function NetworkSettings() {
           )
         }
       >
-        <Switch label="Talk with friends directly" on={net.enabled || busy} onChange={(v) => void turn(v)} />
+        <Switch label="Talk with friends directly" on={net.enabled || net.down !== undefined || busy} onChange={(v) => void turn(v)} />
       </Row>
       {net.enabled ? (
         <Row label="Add a friend" detail="Send them a code or a link; they’re your friend once they use it.">

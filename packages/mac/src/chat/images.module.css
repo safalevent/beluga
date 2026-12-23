@@ -230,6 +230,19 @@
   background: var(--bg-raised);
   color: var(--text-2);
 }
+.originalGone {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 5px 12px;
+  border-radius: 8px;
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-pop);
+  color: var(--text-2);
+  font-size: 0.88rem;
+  cursor: default;
+}
 .hint {
   align-self: center;
   margin-bottom: 14px;

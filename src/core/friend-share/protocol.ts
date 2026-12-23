@@ -29,6 +29,9 @@ import { shareableBranch } from '../../workspaces/plastic-tasks.js';
  *   fetch the pack and how many `files` are in it, for its progress (or `fork_failed`, why not).
  *   A Plastic task's pending work is a shelve on its server: `fork_taken` tells the owner's Mac it was
  *   applied (or couldn't be), so it deletes it.
+ * - `chat_knock`: a friend has the link of a chat of yours and asks to be let in (chat-knock.ts); `ws` is
+ *   the id in that link. `chat_knock_answer`: the role they got, or `no` (declined, or the
+ *   chat went meanwhile). A chat that isn't there gets no answer. `chat_knock_cancel`: they took it back.
  */
 
 const id = z.string().regex(/^[\w:.-]{1,80}$/);
@@ -86,6 +89,9 @@ export const ShareMsg = z.discriminatedUnion('k', [
   z.object({ k: z.literal('fork_ready'), ws: id, share: id, size: z.number().int().min(0), files: z.number().int().min(0).max(1_000_000).optional() }),
   z.object({ k: z.literal('fork_failed'), ws: id, error: text(300) }),
   z.object({ k: z.literal('fork_taken'), share: id }),
+  z.object({ k: z.literal('chat_knock'), id, ws: id, at: z.number().int().min(0).optional() }),
+  z.object({ k: z.literal('chat_knock_answer'), id, answer: z.enum(['view', 'contribute', 'no']) }),
+  z.object({ k: z.literal('chat_knock_cancel'), id }),
   z.object({ k: z.literal('unshare'), id }),
   z.object({ k: z.literal('leave'), id }),
   z.object({

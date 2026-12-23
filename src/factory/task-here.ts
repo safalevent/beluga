@@ -26,7 +26,7 @@ export interface TaskThere {
 }
 
 /** What its agent starts from: the task, and that the team follows it on the factory. */
-export const taskPrompt = (t: TaskThere, factoryName: string): string => `Do ${t.key}: ${t.title}. It is a task on ${factoryName}'s board, claimed for you; the team sees how it stands there as this worktree moves (its pull request, then merged).`;
+export const taskPrompt = (t: TaskThere, factoryName: string): string => `Do ${t.key}: ${t.title}. It is a task on ${factoryName}'s board, taken for you; the team sees how it stands there as this worktree moves (its pull request, then merged).`;
 
 export class TaskHere {
   private stopWatch?: () => void;

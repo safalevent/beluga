@@ -162,7 +162,10 @@ export const countsOf = (items: readonly Sentinel[]): Counts => {
 };
 
 /** In the project switch's scope: every one, Your Mac's, or one project's. */
-export const inScope = (s: Pick<Sentinel, 'projectId'>, scope: string | undefined): boolean => (!scope ? true : scope === MAC_SCOPE ? !s.projectId : s.projectId === scope);
+export const inScope = (s: Pick<Sentinel, 'projectId' | 'from'>, scope: string | undefined): boolean => (!scope ? true : scope === MAC_SCOPE ? !s.projectId && !s.from : scope.startsWith(ON_FACTORY) ? s.from?.factory === scope.slice(ON_FACTORY.length) : s.projectId === scope);
+
+/** The project switch's scope for one factory's sentinels: this, then its id. */
+export const ON_FACTORY = 'on:';
 
 /** The list's sentinels: in the scope, watching or paused, matching the filter (name, trigger, steps). */
 export function filterSentinels(items: readonly Sentinel[], opts: { readonly scope?: string; readonly show: Show; readonly query?: string }): Sentinel[] {
@@ -177,26 +180,14 @@ export function filterSentinels(items: readonly Sentinel[], opts: { readonly sco
   });
 }
 
-export interface Group {
-  /** The project's id (none: Your Mac). */
-  readonly projectId?: string;
-  readonly name: string;
-  readonly items: readonly Sentinel[];
+/** The factories these are on, by name. */
+export function factoriesIn(items: readonly Sentinel[]): Array<{ readonly id: string; readonly name: string }> {
+  const names = new Map(items.flatMap((s) => (s.from ? [[s.from.factory, s.from.name] as const] : [])));
+  return [...names].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
 }
 
-/** Rows grouped by project, in the sidebar's order of projects, Your Mac last; names A to Z inside. */
-export function groupSentinels(items: readonly Sentinel[], projects: ReadonlyArray<{ readonly id: string; readonly name: string }>): Group[] {
-  const byName = (a: Sentinel, b: Sentinel): number => a.name.localeCompare(b.name);
-  const out: Group[] = [];
-  for (const p of projects) {
-    const mine = items.filter((s) => s.projectId === p.id);
-    if (mine.length) out.push({ projectId: p.id, name: p.name, items: [...mine].sort(byName) });
-  }
-  const known = new Set(projects.map((p) => p.id));
-  const mac = items.filter((s) => !s.projectId || !known.has(s.projectId));
-  if (mac.length) out.push({ name: ASSISTANT_TITLE, items: [...mac].sort(byName) });
-  return out;
-}
+/** The list's order: what's on, then what's paused; A to Z in each. Not by project: one can work in several, or none. */
+export const byState = (items: readonly Sentinel[]): Sentinel[] => [...items].sort((a, b) => Number(a.paused) - Number(b.paused) || a.name.localeCompare(b.name));
 
 export interface Row {
   readonly sentence: string;
@@ -930,27 +921,32 @@ export function needsOf(state: SentinelState, scope?: string): Need[] {
     out.push({ kind: 'merge', key: `run:${run.id}`, sentinel: s, run, title: run.pr ? `${s.name} wants to merge #${run.pr.number}` : `${s.name} waits for you`, detail: headlineOf(run) });
   }
   for (const s of items) {
+    // A teammate's: theirs to see to.
+    if (s.from && !s.from.edit) continue;
     if (s.paused && s.pausedWhy === CLAUDE_CHANGED) out.push({ kind: 'changed', key: `s:${s.id}`, sentinel: s, title: `Your agent changed what “${s.name}” can do`, detail: 'Look it over, then turn it on again' });
     else if (s.paused && s.pausedWhy) out.push({ kind: 'failing', key: `s:${s.id}`, sentinel: s, title: `${s.name}: ${pausedWords(s) ?? 'paused'}`, detail: headlineOf(lastRunOf(state, s.id) ?? { headline: '', state: 'failed' }) });
     else if (!s.paused && troubleOf(state, s)) out.push({ kind: 'trouble', key: `s:${s.id}`, sentinel: s, title: `${s.name} can’t watch`, detail: troubleOf(state, s)! });
   }
   for (const s of items) {
-    if (s.paused && !s.pausedWhy && !lastRunOf(state, s.id)) out.push({ kind: 'draft', key: `s:${s.id}`, sentinel: s, title: `“${s.name}” is ready: look it over`, detail: [scheduleSentence(s.trigger, nameOf), doesLine(s)].join(' · ') });
+    if (s.from?.edit !== false && s.paused && !s.pausedWhy && !lastRunOf(state, s.id)) out.push({ kind: 'draft', key: `s:${s.id}`, sentinel: s, title: `“${s.name}” is ready: look it over`, detail: [scheduleSentence(s.trigger, nameOf), doesLine(s)].join(' · ') });
   }
   return out;
 }
 
 /** The project dropdown: All, then only the projects that have sentinels (sidebar order), then Your Mac, each with its count. */
-export function scopesOf(items: readonly Sentinel[], projects: ReadonlyArray<{ readonly id: string; readonly name: string }>): Array<{ readonly value: string | undefined; readonly label: string; readonly count: number }> {
+export function scopesOf(items: readonly Sentinel[], projects: ReadonlyArray<{ readonly id: string; readonly name: string }>, worksIn: (s: Sentinel) => readonly string[] = (s) => (s.projectId ? [s.projectId] : [])): Array<{ readonly value: string | undefined; readonly label: string; readonly count: number }> {
   const known = new Set(projects.map((p) => p.id));
-  const mac = items.filter((s) => !s.projectId || !known.has(s.projectId)).length;
+  const mac = items.filter((s) => !s.from && !worksIn(s).some((id) => known.has(id))).length;
   return [
     { value: undefined, label: 'All projects', count: items.length },
     ...projects.flatMap((p) => {
-      const count = items.filter((s) => s.projectId === p.id).length;
+      // One that works in several counts in each.
+      const count = items.filter((s) => worksIn(s).includes(p.id)).length;
       return count ? [{ value: p.id, label: p.name, count }] : [];
     }),
     ...(mac ? [{ value: MAC_SCOPE, label: ASSISTANT_TITLE, count: mac }] : []),
+    // Where they run: only once some run on a factory.
+    ...factoriesIn(items).map((f) => ({ value: `${ON_FACTORY}${f.id}`, label: `On ${f.name}`, count: items.filter((s) => s.from?.factory === f.id).length })),
   ];
 }
 
@@ -970,7 +966,9 @@ export function startingPoints(recipes: readonly Recipe[], per = 4): Array<{ rea
 export function sentinelSubtitle(state: SentinelState): string {
   if (!state.items.length) return 'Things Beluga keeps an eye on for you';
   const needs = needsOf(state).length;
-  return [sidebarLine(state).text, ...(needs ? [`${needs} ${needs === 1 ? 'needs' : 'need'} you`] : [])].join(' · ');
+  const on = state.items.filter((s) => !s.paused);
+  const soonest = on.map((s) => state.nextAt[s.id]).filter((n): n is number => n !== undefined).sort((a, b) => a - b)[0];
+  return [on.length ? `${on.length} watching` : 'Nothing watching', ...(soonest !== undefined ? [`next at ${clockOf(soonest)}`] : []), ...(needs ? [`${needs} ${needs === 1 ? 'needs' : 'need'} you`] : [])].join(' · ');
 }
 
 /**

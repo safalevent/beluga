@@ -1,6 +1,8 @@
 import { UpdateStep } from '../shared/factory-update.js';
 import { z } from 'zod';
 import { Access, FactoryAgent, FactoryId, FactoryTool, ItemRef, PeerId, QueueLimits, Role, RunnerAdd, SignInTarget, RunsWith, TaskReport, Upkeep } from '../shared/factory.js';
+import { SlackMine } from '../core/slack/protocol.js';
+import { Sorting } from '../shared/sorting.js';
 
 /**
  * Factories (BLG-1521, src/shared/factory.ts): one always-on computer a team works on together.
@@ -50,6 +52,9 @@ export const FACTORY_API = {
   // Repair a factory that stopped answering, over your own ssh. Nothing to run: → { host } to offer. With a host: runs it in a
   // terminal here (you type any password into it) → { host, key }, the terminal's key.
   'factory.repair': { args: z.tuple([fid, z.object({ host: z.string().trim().max(255).regex(/^[A-Za-z0-9_][A-Za-z0-9._-]*(@[A-Za-z0-9][A-Za-z0-9._-]*)?$/), size: z.object({ cols: z.number().int().min(1).max(1000), rows: z.number().int().min(1).max(500) }).optional() }).strict().optional()]) },
+
+  // A factory that can't be reached: turn Tailscale on here when that's why, and link again now. → { login? }, a page to open to log in.
+  'factory.connect': { args: z.tuple([fid]) },
 
   // ---- who may see and work on an item
   // Open, Claimed or Private, and whom its owner lets in.
@@ -143,6 +148,8 @@ export const FACTORY_API = {
   // Follow a factory's sentinel (its reports reach you), or stop.
   'factory.follow': { args: z.tuple([fid, sentinelId]) },
   'factory.unfollow': { args: z.tuple([fid, sentinelId]) },
+  // How you sort your chats (Settings › Sidebar categories), for yours there only: your daemon says it by itself.
+  'factory.sorting.set': { args: z.tuple([fid, Sorting]) },
 
   // ---- Slack on the factory
   // The team's Slack app runs on the factory (admins), or stops there.
@@ -152,4 +159,6 @@ export const FACTORY_API = {
   'factory.slack.disconnect': { args: z.tuple([fid]) },
   // A mention handed over to the factory to run (Slack ids only).
   'factory.slack.take': { args: z.tuple([fid, SlackMention]) },
+  // Your Slack account, this computer's name and your pause, for when none of your computers answers the factory: your daemon says it by itself.
+  'factory.slack.mine': { args: z.tuple([fid, SlackMine]) },
 } as const;

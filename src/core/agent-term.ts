@@ -10,6 +10,7 @@ import { hasShellUnder } from '../terminal/shells-under.js';
 import { paced } from './power-saver.js';
 import type { Workspace } from '../workspaces/types.js';
 import { TranscriptTail, claudeTranscriptFile, claudeTurns, sizeOf } from './agent-term-sync.js';
+import { currentAsker } from './client-context.js';
 import { belugaHome } from './home.js';
 import type { Store } from './store.js';
 import { MAX_TERM_VISUALS } from './work-store.js';
@@ -68,6 +69,8 @@ interface Live {
   readonly runtime: string;
   readonly cwd: string;
   readonly startedAt: number;
+  /** On a factory: the member who opened it. It runs on their account, so only they type in it. */
+  readonly by?: string;
   pty: PtyProcess;
   remembered: boolean;
   /** The message from the chat it opened with (BLG-553): in the chat already, so its copy in the transcript isn't. */
@@ -111,6 +114,12 @@ export class AgentTerminals {
     return channel.startsWith('ws:') && this.live.has(channel.slice(3));
   }
 
+  /** May this member type in the terminal under `key`: any that isn't an agent's another member opened. */
+  mayType(key: string, member: string): boolean {
+    const live = [...this.live.values()].find((l) => l.key === key);
+    return live?.by === undefined || live.by === member;
+  }
+
   /** Whether a conversation can have its agent's terminal: a chat or a worktree of yours, on an agent that has one (not Codex or OpenCode). */
   canOpen(wsId: string): boolean {
     const ws = this.deps.find(wsId);
@@ -143,6 +152,7 @@ export class AgentTerminals {
     if (!ws || ws.archived) throw new Error('That workspace is archived or gone.');
     if (ws.kind === 'main') throw new Error('A project’s main folder has no conversation of its own: open a chat or a worktree.');
     const channel = `ws:${wsId}`;
+    const asker = currentAsker();
     const agent = this.deps.agentOf(wsId);
     if (!runtimeHas(agent.runtime, 'terminal')) throw new Error(`${agent.label} conversations stay in the chat: the terminal view is Claude Code’s (and local models’, which run in it).`);
     this.deps.ensureLoaded(wsId);
@@ -156,7 +166,7 @@ export class AgentTerminals {
       const startAt = sizeOf(existing);
       const pty = this.deps.openProgram(key, ws, { file: launch.file, args: launch.args, env: launch.env, title: agent.label }, size);
       if (!pty) throw new Error('Beluga couldn’t start a terminal here.');
-      const entry: Live = { wsId, key, launch, runtime: agent.runtime, cwd: ws.path, startedAt, pty, remembered: !launch.fresh, first: 0, seenAt: startedAt, ...(prompt ? { handed: prompt } : {}), ...(existing ? { tail: new TranscriptTail(existing, startAt) } : {}) };
+      const entry: Live = { wsId, key, launch, runtime: agent.runtime, cwd: ws.path, startedAt, pty, remembered: !launch.fresh, ...(asker?.kind === 'member' ? { by: asker.id } : {}), first: 0, seenAt: startedAt, ...(prompt ? { handed: prompt } : {}), ...(existing ? { tail: new TranscriptTail(existing, startAt) } : {}) };
       this.live.set(wsId, entry);
       this.deps.store.dispatch({ type: 'agent_term', id: wsId, state: { runtime: agent.runtime, label: agent.label, since: startedAt } });
       pty.onExit(() => this.finish(wsId));

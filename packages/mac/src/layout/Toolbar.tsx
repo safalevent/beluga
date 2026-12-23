@@ -473,13 +473,12 @@ export function Toolbar() {
   if (view.kind === 'sentinel_page' || view.kind === 'sentinel_run' || view.kind === 'sentinel_chat') {
     const run = view.kind === 'sentinel_run' ? state.sentinel.runs.find((r) => r.id === view.runId) : undefined;
     const item = state.sentinel.items.find((x) => x.id === (view.kind === 'sentinel_page' ? view.id : view.kind === 'sentinel_chat' ? view.about : run?.sentinelId));
-    const project = item?.projectId ? state.projects.find((p) => p.id === item.projectId) : undefined;
     return (
       <Shell
         headerRef={headerRef}
         title={
           <>
-            {project ? <ProjectName id={project.id} name={project.name} /> : <span className={s.crumb}>{item ? ASSISTANT_TITLE : 'Sentinel'}</span>}
+            <span className={s.crumb}>Sentinel</span>
             <span className={s.name}>{view.kind === 'sentinel_run' ? `${item?.name ?? 'Sentinel'} · Run` : (item?.name ?? 'Sentinel')}</span>
           </>
         }

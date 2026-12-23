@@ -26,7 +26,7 @@ export type ThreadFamilySource = Pick<AppState, 'prefs' | 'self' | 'projects' | 
 
 /**
  * One line of the Threads panel: a child thread, or a native sub-agent (it has no Stop). A worktree
- * the chat started (task_start) is only in the strip at the chat's bottom, never in the panel.
+ * the chat started (task_start) is only in the strip above the chat's box, never in the panel.
  */
 export interface ThreadFamilyRow {
   readonly kind: 'thread' | 'agent' | 'worktree';
@@ -126,33 +126,36 @@ export function threadStarts(state: Pick<ThreadFamilySource, 'prefs' | 'self' | 
     .sort((a, b) => a.ts - b.ts);
 }
 
-/**
- * The threads a chat still waits on while its own agent is idle: its child threads that are not
- * settled, in the Threads panel's order. Empty while the chat's agent works (its Working line says
- * enough), when threads are off, or when the chat is archived.
- */
-export function threadsAwaited(state: ThreadFamilySource, wsId: string): ThreadFamilyRow[] {
-  return awaitedIn(state, `${WS}${wsId}`);
+/** What a chat started, for the strip above its box, and whether its own agent works now. */
+export interface StartedHere {
+  readonly rows: readonly ThreadFamilyRow[];
+  /** The chat's own agent works: it isn't waiting on them. */
+  readonly busy: boolean;
 }
 
 /**
- * What a chat (any channel: a worktree, a chat in Chats, the room, a Your Mac chat) still waits on
- * while its own agent is idle: its child threads that are not settled, and the worktrees it started
- * with task_start whose run works or waits for you (their end wakes its agent). A worktree that only
- * posts a note back here (askedFrom: start_worktree, work asked in a chat) is not waited on: the
- * agent ended its turn without listening, so it never shows. Needs you first, then by start.
+ * What a chat (any channel: a worktree, a chat in Chats, the room, a Your Mac chat) started: all its
+ * child threads until they are archived, settled or not and wherever they run, so there is always a
+ * way to them from the chat, also while its own agent works. With them, the worktrees it started with
+ * task_start whose run works or waits for you (their end wakes its agent). A worktree that only posts
+ * a note back here (askedFrom: start_worktree, work asked in a chat) never shows: the agent ended its
+ * turn without listening. Needs you first, then working by start, then finished with the newest first.
  */
-export function awaitedIn(state: ThreadFamilySource, channel: string): ThreadFamilyRow[] {
-  if (activityOf(state.log, channel).running) return [];
+export function startedHere(state: ThreadFamilySource, channel: string): StartedHere {
+  const busy = activityOf(state.log, channel).running;
   const live = state.projects.flatMap((p) => p.workspaces).filter((w) => !w.archived);
-  if (channel.startsWith(WS) && !live.some((w) => `${WS}${w.id}` === channel)) return [];
-  const threads = state.prefs.agentThreads ? live.filter((w) => w.thread?.parent === channel).map((w) => threadFamilyRow(state, w)) : [];
+  if (channel.startsWith(WS) && !live.some((w) => `${WS}${w.id}` === channel)) return { rows: [], busy };
+  const threads = state.prefs.agentThreads
+    ? [...live.filter((w) => w.thread?.parent === channel).map((w) => threadFamilyRow(state, w)), ...(state.awayThreads ?? []).filter((t) => t.parent === channel).map((t) => awayFamilyRow(state, t))]
+    : [];
   const started = live.filter((w) => !w.thread && `${WS}${w.id}` !== channel && w.startedInChat === channel);
   const worktrees = started.flatMap((w) => {
     const row = startedWorktreeRow(state, w);
     return row ? [row] : [];
   });
-  return orderRows([...threads.filter((r) => isThreadWorking(r.state)), ...worktrees]);
+  const rows = orderRows([...threads, ...worktrees]);
+  const finished = rows.filter((r) => !isThreadWorking(r.state)).sort((a, b) => (b.endedAt ?? b.since) - (a.endedAt ?? a.since));
+  return { rows: [...rows.filter((r) => isThreadWorking(r.state)), ...finished], busy };
 }
 
 /** A worktree a chat started, while its run works or waits for you. Undefined: it is idle. */
@@ -177,13 +180,20 @@ export function startedWorktreeRow(state: ThreadFamilySource, w: Workspace): Thr
   };
 }
 
-/** The strip's words: "Waiting on 2 threads", "Waiting on 3 worktrees", and "1 needs you" when one asks. */
-export function awaitedWords(rows: readonly ThreadFamilyRow[]): { lead: string; needs: number } {
-  const threads = rows.filter((r) => r.kind !== 'worktree').length;
-  const worktrees = rows.length - threads;
-  const count = (n: number, one: string): string => (n === 1 ? `a ${one}` : `${n} ${one}s`);
-  const parts = [threads ? count(threads, 'thread') : '', worktrees ? count(worktrees, 'worktree') : ''].filter(Boolean);
-  return { lead: `Waiting on ${parts.join(' and ')}`, needs: rows.filter((r) => r.state === 'needs_you').length };
+/**
+ * The strip's words: "Waiting on 2 threads" while the chat's agent is idle, "2 threads working" while
+ * it works too, "3 threads" once all are settled; and how many need you.
+ */
+export function startedWords({ rows, busy }: StartedHere): { lead: string; needs: number; working: boolean } {
+  const open = rows.filter((r) => isThreadWorking(r.state));
+  const working = open.length > 0;
+  const said = working ? open : rows;
+  const threads = said.filter((r) => r.kind !== 'worktree').length;
+  const worktrees = said.length - threads;
+  const waiting = working && !busy;
+  const count = (n: number, one: string): string => (n === 1 ? `${waiting ? 'a' : '1'} ${one}` : `${n} ${one}s`);
+  const parts = [threads ? count(threads, 'thread') : '', worktrees ? count(worktrees, 'worktree') : ''].filter(Boolean).join(' and ');
+  return { lead: waiting ? `Waiting on ${parts}` : working ? `${parts} working` : parts, needs: rows.filter((r) => r.state === 'needs_you').length, working };
 }
 
 /** Needs you, then working, then finished: each in creation order, so a settled row stays where it is among its batch. */

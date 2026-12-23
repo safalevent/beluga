@@ -1,6 +1,7 @@
 import { unsavedWord } from '@beluga/shared/copy-choice.js';
 import type { AgentOrigin } from '../../../../../src/core/claude-code/model.js';
 import type { AppState } from '../../../../../src/core/store.js';
+import { ownerChatOf } from '../../../../../src/ui/workspace-models.js';
 import type { ArchivePhase } from '../../../../../src/workspaces/archive.js';
 import { worktreeOrigin } from '../../../../../src/workspaces/origin.js';
 import { KEPT_ASKED, type ReadyReason, type ShownFacts, keptWhy, readyWhy } from '../../../../../src/workspaces/put-away.js';
@@ -107,9 +108,11 @@ export function worktreeRows(state: State, now = Date.now(), factsFor: (ws: Work
         const left = ws.status ? { left: { commits: ws.status.ahead, files: ws.status.changed } } : {};
         const pr = state.prs[ws.id];
         const facts = factsFor(ws);
-        const shown: ShownFacts = { lastAt: facts.lastActive, busy: facts.mood !== 'quiet' || Boolean(ws.pending), prOpen: pr?.state === 'OPEN', merged: pr?.state === 'MERGED', keepAsked: Boolean(ws.kept || ws.stay), status: ws.status };
+        // Its chat is kept: it stays with it.
+        const chatKept = ownerChatOf(state.projects, ws)?.stay !== undefined;
+        const shown: ShownFacts = { lastAt: facts.lastActive, busy: facts.mood !== 'quiet' || Boolean(ws.pending), prOpen: pr?.state === 'OPEN', merged: pr?.state === 'MERGED', keepAsked: Boolean(ws.kept || ws.stay || chatKept), status: ws.status };
         const ready = readyWhy(shown, now);
-        const kept = ws.stay ? KEPT_ASKED : (ws.kept?.why ?? keptWhy(shown, now));
+        const kept = ws.stay ? KEPT_ASKED : (ws.kept?.why ?? (chatKept ? 'its chat is kept' : keptWhy(shown, now)));
         return {
           ws,
           project,

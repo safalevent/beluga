@@ -2,6 +2,8 @@ import { useSyncExternalStore } from 'react';
 import type { MenuKind } from '../../../../src/ui/menus.js';
 import type { Moment } from '../chat/schedule-model.js';
 import type { AskedWork } from './work-asked.js';
+import type { SocketClient } from '@beluga/ipc/socket-client.js';
+import type { MovedPick } from '../machines/moved-agent.js';
 
 /**
  * Sheets and alerts this window opens for things the shared actions ask in the message box (a
@@ -24,7 +26,7 @@ export type NativeSheet =
   /** "Are you sure?" before a menu option that removes something; Confirm picks it. */
   | { readonly kind: 'confirm_option'; readonly menu: MenuKind; readonly index: number; readonly id: string }
   /** "Are you sure?" for something that isn't a menu option (from the palette). */
-  | { readonly kind: 'confirm'; readonly title: string; readonly message: string; readonly confirm: string; /** false: no Cancel (a notice with one button). */ readonly cancel?: string | false; readonly destructive?: boolean; /** The chats an archive or a delete is about: it says what goes with them (FamilyNotice.tsx). */ readonly family?: { readonly ids: readonly string[]; readonly action: 'archive' | 'delete'; /** The picked worktrees' own losses are named too (a sidebar batch). */ readonly own?: boolean }; /** `told`: the threads whose losses the dialog named. */ readonly run: (told: readonly string[]) => void }
+  | { readonly kind: 'confirm'; readonly title: string; /** Instead of the warning sign, for a question that warns of nothing. */ readonly icon?: import('../components/Icon.js').IconName; readonly message: string; readonly confirm: string; /** false: no Cancel (a notice with one button). */ readonly cancel?: string | false; readonly destructive?: boolean; /** The chats an archive or a delete is about: it says what goes with them (FamilyNotice.tsx). */ readonly family?: { readonly ids: readonly string[]; readonly action: 'archive' | 'delete'; /** The picked worktrees' own losses are named too (a sidebar batch). */ readonly own?: boolean }; /** What a merge ends, when it came from Slack: a summary is offered (lib/slack-offer.tsx). With `family`, that has it. */ readonly slack?: { readonly ids: readonly string[]; readonly what: 'merge' }; /** `told`: the threads whose losses the dialog named. */ readonly run: (told: readonly string[]) => void }
   /** Surface check: a program clicked in the chat, with Run, Show in its folder and Copy Path (lib/link-check.ts). */
   | { readonly kind: 'surface_check'; readonly path: string }
   /** At Send, in a chat another person owns, when the words name chats of yours: give their agent a copy, or not (BLG-152). */
@@ -82,6 +84,8 @@ export type NativeSheet =
   | { readonly kind: 'checkin_pending'; readonly wsId: string; readonly into: string }
   /** A GitHub step couldn't reach GitHub: why, in plain words, and its fixes (see git-trouble.ts). */
   | { readonly kind: 'git_trouble'; readonly wsId: string; readonly trouble: import('../../../../src/shared/git-trouble.js').GitTrouble; readonly retry: import('./git-trouble.js').GitRetry }
+  /** A chat moves to `place`, which doesn't have its agent or model (`missing`): pick one of that computer's (`client`), and it goes. */
+  | { readonly kind: 'pick_agent'; readonly missing: string; readonly place: string; readonly client: SocketClient; readonly run: (pick: MovedPick) => void }
   /** A branch step didn't go (BLG-1428): what it said, and Fix with Your Agent (see lib/step-attempt.ts). */
   | { readonly kind: 'step_failed'; readonly wsId: string; readonly step: string; readonly label: string; readonly error: string; readonly reason?: string };
 

@@ -19,7 +19,7 @@ export interface ContinueThereInput {
   readonly workspaceId: string;
   readonly fromName: string;
   readonly toName: string;
-  /** To a factory: Private there if asked (else Open), and what it runs with there. */
+  /** To a factory: Open there if asked (else Private), and what it runs with there. */
   readonly arrive?: { readonly access?: 'open' | 'private'; readonly runsWith?: RunsWith };
   readonly onStep?: (words: string) => void;
   readonly sleep?: (ms: number) => Promise<void>;

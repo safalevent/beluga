@@ -234,6 +234,14 @@
   white-space: nowrap;
 }
 
+/* The card of a friends network that didn't start. */
+.downCard {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+}
+
 /* ---- the status menu */
 
 .statusCard {

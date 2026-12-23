@@ -5,6 +5,7 @@ import type DHT from 'hyperdht';
 import type { KeyPair, NoiseSocket } from 'hyperdht';
 import { type DeviceKeys, hex, isDriven, kindOf, roleOf } from '../companion/device-crypto.js';
 import { DialError, type NoiseStream, type OpenLan, type OpenRelay, dialMac, dialTailnet } from '../companion/dial.js';
+import type { ItemPick } from '../shared/factory.js';
 import { nodeOpenLan, tailnetProblem } from './tailnet-dial.js';
 import { type DeviceBook, deviceId } from '../companion/devices.js';
 import type { DeviceCert, DeviceReach, PhoneComputer } from '../companion/protocol.js';
@@ -16,6 +17,7 @@ import { MachineBook, type MachineRecord } from './book.js';
 import { DeviceSet, type SetDeviceView } from './controllers.js';
 import { loadDeviceKeys } from './device-key.js';
 import { type ComputerOffer, joinComputer, nodeOpenRelay } from './enroll.js';
+import { MAX_LINK_BYTES } from '../ipc/link-limits.js';
 import { IPC_VERSION, encodeFrame, parseClientFrame } from '../ipc/protocol.js';
 import { StateCache } from './cache.js';
 import { FileCache } from './files.js';
@@ -56,6 +58,7 @@ import { meshKeys } from '../net/mesh/keys.js';
 import { type FactoryView, meOn } from '../shared/factory.js';
 import { FactoryLink, type FactoryLinkState, type FactoryLinkStats } from '../factory/member-link.js';
 import { applyChange, changeOf } from '../shared/factory-changes.js';
+import { FactoryAways, fixTailnet, tailnetAway } from './factory-away.js';
 import { type Place, buildPlaces, placeMachines } from '../shared/places.js';
 
 /**
@@ -77,11 +80,10 @@ import { type Place, buildPlaces, placeMachines } from '../shared/places.js';
 const SYNC_RETRY_MS = 60_000;
 const SYNC_TIMEOUT_MS = 15_000;
 const MAX_SYNC_BYTES = 1024 * 1024;
-/** A link carries the app protocol too: as much as a screen's socket does (daemon/server.ts MAX_FRAME_BYTES). */
-const MAX_LINK_BYTES = 8 * 1024 * 1024;
 /** How often the app asks each computer what it has free (BLG-778), and how long one unheard from still counts as online. */
 const POLL_MS = 30_000;
 /** A computer without the app you let on your network is given your account's key again this often (it keeps one copy). */
+const BRING_BACK_MS = 3 * 60_000;
 const KEY_AGAIN_MS = 10 * 60_000;
 /** Adding a device found nearby, and its pairing can't be reached (it is not the CLI's code, so no `beluga pair` here). */
 const NEARBY_NOT_ANSWERING = 'That device isn’t answering. Check I Already Use Beluga is still open on it, then try again.';
@@ -149,6 +151,8 @@ export interface PhoneMember {
   readonly asker: AskedBy;
   readonly refuses: (method: string, args: readonly unknown[]) => string | undefined;
   readonly hidden: () => ReadonlySet<string>;
+  /** What their messages in a chat run with (BLG-1766): the chat's record may hold another member's. */
+  readonly pick: (channel: string) => ItemPick | undefined;
 }
 
 export interface MachinesOptions {
@@ -277,6 +281,26 @@ interface Joining {
   readonly done: Promise<MachineRecord>;
   decide?: (yes: boolean) => void;
 }
+
+/** A factory not heard from since Beluga started here, as its row shows it while it can't be reached. */
+const unseenFactory = (r: MachineRecord): FactoryView => ({
+  id: r.cert.device,
+  name: r.name.slice(0, 80) || 'Factory',
+  kind: 'Factory',
+  icon: 'factory',
+  online: false,
+  version: (r.version ?? '').slice(0, 40),
+  you: { role: r.role ?? 'member', signIns: [] },
+  members: [],
+  items: [],
+  requests: [],
+  knocks: [],
+  runners: [],
+  queue: [],
+  limits: { running: 1, perMember: 1 },
+  load: 0,
+  slack: { connected: false },
+});
 
 export class Machines {
   readonly keys: DeviceKeys;
@@ -417,6 +441,7 @@ export class Machines {
     clearTimeout(this.retry);
     clearInterval(this.poller);
     for (const link of this.factoryLinks.values()) link.close();
+    this.aways.stop();
     this.factoryLinks.clear();
     this.door.closeAll('Beluga is shutting down');
     await Promise.all([this.states.flush(), this.files.flush()]);
@@ -475,6 +500,7 @@ export class Machines {
       asker: { kind: 'member', id: peerId, name },
       refuses: (method, args) => (f.refuses ? f.refuses(peerId, method, args) : 'This factory isn’t ready yet.'),
       hidden: () => f.hidden?.(peerId) ?? new Set<string>(),
+      pick: (channel) => f.pick?.(peerId, channel),
     };
   }
 
@@ -796,6 +822,7 @@ export class Machines {
     try {
       stream = await dialTailnet(tailnet, this.opts.openLan ?? nodeOpenLan, keyPair, Buffer.from(r.address, 'hex'));
     } catch (err) {
+      this.aways.dialed(deviceId(r.cert), (err as { code?: unknown }).code === 'ECONNREFUSED');
       throw new Error(await tailnetProblem(r.name, err, this.opts.onTailnet));
     }
     const socket = fromStream(stream as unknown as Duplex, { maxBytes: MAX_LINK_BYTES, open: true, compress: true });
@@ -1162,6 +1189,10 @@ export class Machines {
 
   /** One link per factory you're in (BLG-1640): every call and the factory's pushes go over it. */
   private readonly factoryLinks = new Map<string, FactoryLink>();
+  /** Why each factory whose link is down can't be reached. */
+  private readonly aways = new FactoryAways({ read: tailnetAway, changed: (id) => this.awayChanged(id) });
+  /** Factories being brought back after Turn On Tailscale or Try Again. */
+  private readonly comingBack = new Set<string>();
 
   /**
    * One call on a factory you're in, as you, over its one link. What it changes shows at once in the
@@ -1236,10 +1267,12 @@ export class Machines {
     const r = this.book.get(id);
     if (!r || r.kind !== 'factory') return;
     const online = state === 'online';
+    if (state === 'reconnecting') this.aways.down(id, r.tailnet);
+    else this.aways.clear(id);
     const mine = view && view.id === r.cert.device ? view : undefined;
     const base = mine ?? this.factoryViews.get(id);
     // Linking again after a drop: the app says Reconnecting, and actions wait for the link (BLG-1677).
-    const { reconnecting: _was, ...rest } = base ?? ({} as FactoryView);
+    const { reconnecting: _was, away: _why, ...rest } = base ?? ({} as FactoryView);
     if (base) this.factoryViews.set(id, online ? (rest as FactoryView) : { ...(rest as FactoryView), online: false, ...(state === 'reconnecting' ? { reconnecting: true } : {}) });
     if (online && mine) {
       // Locked to its company's Tailscale (BLG-1582): from now on the app dials only its tailnet door.
@@ -1315,6 +1348,7 @@ export class Machines {
       if (live.has(id)) continue;
       link.close();
       this.factoryLinks.delete(id);
+      this.aways.clear(id);
     }
     const views = this.factoryViewList();
     this.opts.onFactories?.(views);
@@ -1323,7 +1357,55 @@ export class Machines {
 
   /** The views kept of the factories you're in. */
   factoryViewList(): FactoryView[] {
-    return this.factories().flatMap((r) => this.factoryViews.get(deviceId(r.cert)) ?? []);
+    return this.factories().flatMap((r) => {
+      const id = deviceId(r.cert);
+      const view = this.factoryViews.get(id);
+      const away = this.aways.reason(id);
+      return view ? (away ? { ...view, online: false, reconnecting: true, away } : view) : [];
+    });
+  }
+
+  /** Why a factory can't be reached changed. One not reached since Beluga started here gets a row now, to say it. */
+  private awayChanged(id: string): void {
+    const r = this.book.get(id);
+    if (r?.kind === 'factory' && !this.factoryViews.has(id)) this.factoryViews.set(id, { ...unseenFactory(r), reconnecting: true });
+    this.opts.onFactories?.(this.factoryViewList());
+  }
+
+  /**
+   * The button of a factory that can't be reached: put Tailscale right here when that's what is in the
+   * way, then link as soon as it can. A login answers with the page to open.
+   */
+  async connectFactory(factory: string): Promise<{ readonly login?: string }> {
+    const r = this.factories().find((x) => x.cert.device === factory);
+    if (!r) throw new Error('You aren’t in that factory');
+    const id = deviceId(r.cert);
+    if (this.factoryLink(id).open) return {};
+    const away = r.tailnet ? await tailnetAway(r.tailnet) : undefined;
+    const fixed = away ? await fixTailnet(away) : {};
+    if (this.factoryLink(id).open) return fixed;
+    this.aways.clear(id);
+    this.aways.down(id, r.tailnet);
+    this.opts.onFactories?.(this.factoryViewList());
+    void this.bringBack(id, r.tailnet);
+    return fixed;
+  }
+
+  /** Tries often for a while (you may still be logging in), instead of waiting out the link's backoff. */
+  private async bringBack(id: string, tailnet: string | undefined): Promise<void> {
+    if (this.comingBack.has(id)) return;
+    this.comingBack.add(id);
+    const until = Date.now() + BRING_BACK_MS;
+    try {
+      while (Date.now() < until && this.book.get(id) && !this.stopped) {
+        const away = tailnet ? await tailnetAway(tailnet) : undefined;
+        if (away) this.aways.down(id, tailnet);
+        else if (await this.factoryLink(id).ready().then(() => true, () => false)) return;
+        await new Promise((r) => setTimeout(r, 2_000).unref?.());
+      }
+    } finally {
+      this.comingBack.delete(id);
+    }
   }
 
   /** Your name as a factory shows it: this account's, else this computer's. */
@@ -1339,6 +1421,7 @@ export class Machines {
     this.factoryLinks.get(id)?.close();
     this.factoryLinks.delete(id);
     this.factoryViews.delete(id);
+    this.aways.clear(id);
     this.opts.onLeft?.(id);
     this.opts.onFactories?.(this.factoryViewList());
     this.opts.onChange?.();

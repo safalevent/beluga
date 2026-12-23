@@ -78,3 +78,28 @@ export function holdAnchor(box: HTMLElement, anchor: ScrollAnchor | undefined): 
   box.scrollTop += moved;
   return { ...anchor, offset };
 }
+
+/** Close enough to the bottom to count as there. */
+const BOTTOM_PX = 48;
+
+export interface ScrollPlace {
+  readonly top: number;
+  readonly height: number;
+  readonly client: number;
+}
+
+export const placeOf = (el: HTMLElement): ScrollPlace => ({ top: el.scrollTop, height: el.scrollHeight, client: el.clientHeight });
+
+export const isAtBottom = (p: ScrollPlace): boolean => p.height - p.top - p.client < BOTTOM_PX;
+
+/**
+ * Whether the list still follows its bottom after it scrolled. Wheel and keys say it was you
+ * (`byYou`). Dragging the scrollbar and middle-click scrolling send nothing while they go on: they
+ * show as a move up in a list whose size stayed the same. A move that came with a change of size
+ * is the list's own (a tall row measured, a graph laid out) and keeps following.
+ */
+export function followsBottom(was: boolean, before: ScrollPlace, now: ScrollPlace, byYou: boolean): boolean {
+  if (isAtBottom(now)) return true;
+  if (!was || byYou) return false;
+  return !(now.top < before.top && now.height === before.height && now.client === before.client);
+}

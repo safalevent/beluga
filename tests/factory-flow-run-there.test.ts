@@ -36,6 +36,7 @@ function factory(exec: RunThereDeps['exec'], removeFails = false) {
       removed.push(id);
     },
     shortLived: book(),
+    hold: () => ({ token: '', chunks: 0 }),
   };
   return { deps, there, removed };
 }
@@ -98,10 +99,10 @@ describe('run_there from my chat', () => {
     const r = await sendAndRunThere({ local, remote, place: 'Mia’s MacBook', factoryName: 'build-box' }, 'f1', 'wt-000000000777', 'npm test');
     expect(r.output).toBe('all green');
     expect(calls.map(([m]) => m)).toEqual(['workspaces.moveCheck', 'workspaces.movePack', 'workspaces.moveChunk', 'factory:workspaces.moveReceive', 'factory:factory.runThere']);
-    expect(calls[1]![1][1]).toEqual({ to: 'build-box', snapshot: true });
+    expect(calls[1]![1][1]).toEqual({ to: 'build-box', snapshot: true, noPush: true });
     expect(calls.some(([m]) => m === 'workspaces.moveDone')).toBe(false);
     expect(calls[4]![1][3]).toEqual({ sent: { token: ask.token, project: { name: 'bob-api', origin: 'https://github.com/x/bob-api.git' }, from: 'Mia’s MacBook' } });
-    expect(runThereWords('build-box', 'npm test', { ok: true, exitCode: 1, output: '3 failing' })).toMatch(/exit 1.*worktree on build-box is gone/s);
+    expect(runThereWords('build-box', 'npm test', { ok: true, exitCode: 1, output: '3 failing' })).toMatch(/exit 1.*copy on build-box is gone/s);
   });
 
   it('is your own run’s, and never runs a command that touches secrets', () => {

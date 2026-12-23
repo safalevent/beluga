@@ -16,6 +16,8 @@ export interface FactoryPort {
   refuses?(peer: string, method: string, args: readonly unknown[]): string | undefined;
   /** The items a member may not see. */
   hidden?(peer: string): ReadonlySet<string>;
+  /** What a member's messages in a chat run with (BLG-1766). */
+  pick?(peer: string, channel: string): import('../shared/factory.js').ItemPick | undefined;
   /** A member's link opened for mail (BLG-1561): `first` is its one request. */
   mail?(socket: MessageSocket, peer: string, first: string): void;
   /** The loopback ports of its own local runners, the only ones a member's models link may open (BLG-1626). */

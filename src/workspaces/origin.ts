@@ -7,6 +7,9 @@ export type WorktreeOrigin = 'beluga' | 'agent' | 'external';
 const AGENT_DIR = /[\\/]\.claude[\\/]worktrees[\\/]/;
 const CONDUCTOR_DIR = /[\\/]conductor[\\/]workspaces[\\/][^\\/]+[\\/][^\\/]+/;
 
+/** A copy here only to run another computer's commands: no row in the sidebar unless kept (the Worktrees page lists it). */
+export const isRunCopy = (ws: Pick<Workspace, 'runCopy' | 'kept'>): boolean => ws.runCopy !== undefined && ws.kept === undefined;
+
 /** Who made a workspace: Beluga (incl. main and chats), a Claude Code sub-agent, or another tool. */
 export function worktreeOrigin(ws: Pick<Workspace, 'external' | 'path'>): WorktreeOrigin {
   if (!ws.external) return 'beluga';

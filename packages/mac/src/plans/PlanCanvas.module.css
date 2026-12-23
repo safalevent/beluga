@@ -7,27 +7,36 @@
 
 /* ---------- Motion: a re-laid plan glides, a box grows and shrinks, folded cards fade ---------- */
 
-/* All on one clock (GLIDE_MS in plan-layout.ts), the lines too (use-glide.ts): a box's foot, where its line leaves, moves as one. */
+/* All on one clock (GLIDE_MS and glideEase in plan-layout.ts), the lines too (use-glide.ts): a box's foot, where its line leaves, moves as one. */
+.canvas {
+  --glide-ms: 640ms;
+  --glide-ease: cubic-bezier(0.45, 0.05, 0.1, 1);
+}
 .canvas[data-ready='true'] :global(.react-flow__node-milestone) {
   transition:
-    transform 520ms var(--ease-out),
-    width 520ms var(--ease-out),
-    height 520ms var(--ease-out);
+    transform var(--glide-ms) var(--glide-ease),
+    width var(--glide-ms) var(--glide-ease),
+    height var(--glide-ms) var(--glide-ease);
 }
 .canvas[data-ready='true'] :global(.react-flow__node-task),
 .canvas[data-ready='true'] :global(.react-flow__node-gate) {
   transition:
-    transform 520ms var(--ease-out),
-    opacity 260ms var(--ease-out) 200ms,
+    transform var(--glide-ms) var(--glide-ease),
+    width var(--glide-ms) var(--glide-ease),
+    height var(--glide-ms) var(--glide-ease),
+    opacity 260ms var(--ease-out) 260ms,
     visibility 0s;
 }
-/* In a folded milestone: gone quickly, before its box closes over where it was. */
-.foldedAway {
+/* In a folded milestone (or past the end of a list): gone quickly, before its box closes over where it was. */
+.foldedAway,
+.canvas .tucked {
   opacity: 0 !important;
   visibility: hidden;
   pointer-events: none !important;
   transition:
-    transform 520ms var(--ease-out),
+    transform var(--glide-ms) var(--glide-ease),
+    width var(--glide-ms) var(--glide-ease),
+    height var(--glide-ms) var(--glide-ease),
     opacity 140ms var(--ease-out),
     visibility 0s linear 140ms !important;
 }
@@ -60,7 +69,8 @@
     top 220ms var(--ease-out),
     height 320ms var(--ease-out);
 }
-.taskCompact .compactName {
+.taskCompact .compactName,
+.morphSlim .compactName {
   flex: 1;
   min-width: 0;
   font-size: 12.5px;
@@ -72,6 +82,257 @@
 }
 .taskCompact[data-state='canceled'] .compactName {
   text-decoration: line-through;
+}
+
+/* ---------- A task that turns from a card into a row (MorphCard) ---------- */
+
+/* Its parts are placed by hand, each shape's places below, so they glide with its box. Sizes match LIST in
+   plan-collapse.ts. `left` and `top`, never transform: a layer of its own is drawn soft when zoomed (KLD-70). */
+.morph.morph {
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  overflow: visible;
+  /* A card again at once, so it covers what it slides over. */
+  transition:
+    box-shadow 160ms ease-out,
+    background-color 120ms ease-out,
+    border-radius var(--glide-ms) var(--glide-ease);
+}
+.morphMark,
+.morphStep,
+.morphTop,
+.morphTitle.morphTitle,
+.morphFoot,
+.morphSlim {
+  position: absolute;
+  transition:
+    left var(--glide-ms) var(--glide-ease),
+    top var(--glide-ms) var(--glide-ease),
+    opacity 220ms ease-out,
+    visibility 0s linear 220ms;
+}
+.morphMark {
+  left: 12px;
+  top: 12px;
+}
+.morphTop {
+  left: 32px;
+  top: 10px;
+  /* As wide as its card, whatever its box is on the way: its chips never slide over its key. */
+  width: calc(var(--card-w) - 44px);
+  height: 17px;
+}
+.morphTitle.morphTitle {
+  left: 12px;
+  top: 31px;
+  width: 228px;
+  transition:
+    left var(--glide-ms) var(--glide-ease),
+    top var(--glide-ms) var(--glide-ease),
+    color 300ms var(--ease-out),
+    opacity 220ms ease-out;
+}
+.morphFoot {
+  left: 12px;
+  top: 70px;
+  width: calc(var(--card-w) - 24px);
+  height: 20px;
+  display: flex;
+  align-items: center;
+}
+.morphFoot > * {
+  flex: 1;
+  margin: 0;
+}
+.morphSlim {
+  left: 34px;
+  top: 0;
+  width: calc(var(--card-w) - 46px);
+  height: 40px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.morphSlim > :first-child {
+  flex: none;
+}
+.morphStep {
+  left: 8px;
+  top: 8px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 10.5px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+  box-shadow: inset 0 0 0 1px var(--hairline-strong);
+}
+/* What the shape it has now doesn't show. */
+.morph:not([data-form='card']) .morphTop,
+.morph:not([data-form='card']) .morphFoot,
+.morph:not([data-form='slim']) .morphSlim,
+.morph:not([data-listed='next']) .morphStep,
+.morph[data-listed='next'] .morphMark,
+.morphStep:not([data-first='true']) {
+  opacity: 0;
+  visibility: hidden;
+}
+.morph[data-form='slim'] .morphTitle {
+  opacity: 0;
+}
+/* What it does show comes in as it lands. */
+.morph[data-form='card'] .morphTop,
+.morph[data-form='card'] .morphFoot,
+.morph[data-form='slim'] .morphSlim,
+.morph[data-listed='next'] .morphStep[data-first='true'] {
+  transition:
+    left var(--glide-ms) var(--glide-ease),
+    top var(--glide-ms) var(--glide-ease),
+    opacity 300ms ease-out 240ms,
+    visibility 0s;
+}
+.morph.morph[data-form='slim'] {
+  background: color-mix(in srgb, var(--bg-raised) 55%, var(--bg-sunken));
+}
+.morph[data-form='slim'] .morphMark {
+  top: 13px;
+}
+.morph[data-form='slim'] .morphTitle {
+  left: 34px;
+  top: 12px;
+}
+.morph.morph[data-form='row'] {
+  border-radius: 7px;
+  top: 0;
+}
+.morph.morph[data-form='row']:not([data-linked='true'], [data-picked='true']) {
+  background: transparent;
+  box-shadow: 0 0 0 1px transparent;
+  /* Solid until it's nearly in its list: rows on their way slide over each other, never title through title. */
+  transition:
+    box-shadow 260ms ease-out 380ms,
+    background-color 260ms ease-out 380ms,
+    border-radius var(--glide-ms) var(--glide-ease);
+}
+.morph.morph[data-form='row']:hover {
+  background: var(--bg-hover);
+  transition: background-color 120ms ease-out;
+}
+.morph[data-form='row'] .morphMark {
+  left: 10px;
+  top: 10px;
+}
+.morph.morph[data-form='row'] .morphTitle {
+  left: 35px;
+  top: 8px;
+  color: var(--text);
+}
+.morph.morph[data-listed='done'] .morphTitle {
+  color: var(--text-2);
+}
+
+/* ---------- A collapsed milestone's columns, under its cards ---------- */
+
+.columnName,
+.columnPanel,
+.columnArrow {
+  position: absolute;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    left var(--glide-ms) var(--glide-ease),
+    top var(--glide-ms) var(--glide-ease),
+    width var(--glide-ms) var(--glide-ease),
+    height var(--glide-ms) var(--glide-ease),
+    opacity 200ms ease-out,
+    visibility 0s linear 200ms;
+}
+.columnName[data-on='true'],
+.columnPanel[data-on='true'],
+.columnArrow[data-on='true'] {
+  opacity: 1;
+  visibility: visible;
+  transition:
+    left var(--glide-ms) var(--glide-ease),
+    top var(--glide-ms) var(--glide-ease),
+    width var(--glide-ms) var(--glide-ease),
+    height var(--glide-ms) var(--glide-ease),
+    opacity 320ms ease-out 260ms,
+    visibility 0s;
+}
+.columnName {
+  display: flex;
+  gap: 6px;
+  height: 14px;
+  line-height: 14px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--text-3);
+}
+.columnName[data-kind='now'] {
+  color: var(--claude);
+}
+.columnCount {
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-3);
+}
+.columnPanel {
+  box-sizing: border-box;
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--bg-raised) 60%, var(--bg-sunken));
+  box-shadow: 0 0 0 1px var(--hairline-strong);
+}
+.columnMore {
+  position: absolute;
+  left: 5px;
+  right: 5px;
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 7px;
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-3);
+  background: transparent;
+  cursor: pointer;
+  transition:
+    top var(--glide-ms) var(--glide-ease),
+    background-color 150ms,
+    color 150ms;
+}
+.columnMore:hover {
+  color: var(--text);
+  background: var(--bg-hover);
+}
+.columnMore:focus-visible {
+  outline: 2px solid var(--accent);
+}
+.columnArrow path {
+  fill: none;
+  stroke: color-mix(in srgb, var(--text) 40%, transparent);
+  stroke-width: 1.25;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+/* Reduce Motion: each shape at once, as the lines (use-glide.ts). */
+@media (prefers-reduced-motion: reduce) {
+  .canvas,
+  .canvas :is(:global(.react-flow__node), :global(.react-flow__node) *) {
+    transition: none !important;
+  }
+}
+:global(html[data-motion='reduce']) .canvas :is(:global(.react-flow__node), :global(.react-flow__node) *) {
+  transition: none !important;
 }
 
 /* ---------- Milestones ---------- */
@@ -530,15 +791,15 @@
   opacity: 0;
   transition: opacity 140ms var(--ease-out);
 }
-/* Its milestone opened again: after its cards (they fade in from 200ms, and slide for 520ms). */
+/* Its milestone opened again: as its cards land (they slide for --glide-ms). */
 .lineBack {
   transition:
     stroke 300ms var(--ease-out),
-    opacity 240ms var(--ease-out) 420ms;
+    opacity 280ms var(--ease-out) 480ms;
 }
 /* A line whose shape changed (it can't glide there, use-glide.ts): hidden while the cards move, then back. */
 .lineIn {
-  animation: lineIn 240ms var(--ease-out) 420ms backwards;
+  animation: lineIn 280ms var(--ease-out) 480ms backwards;
 }
 @keyframes lineIn {
   from {

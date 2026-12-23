@@ -29,6 +29,8 @@ export const FEATURE_NAMES = {
   'share.handoff': 'handoffs',
   /** Takes a file a friend outside the room sends (send_file): its offer comes over the link, its bytes are fetched like a pack's (BLG-1246). */
   'share.file': 'files sent to them',
+  /** Takes a friend's knock on a chat they have the link of (core/friend-share/chat-knock.ts). */
+  'share.knock': 'knocks on chats',
   /** Team boards (core/team): friends on the same GitHub repo find each other and keep one board. */
   'team.board': 'team boards',
   /** Plan drafts shared with teammates to review (core/team). */
@@ -66,7 +68,7 @@ export const FEATURE_NAMES = {
 export type Feature = keyof typeof FEATURE_NAMES;
 
 /** What a Mac takes while it shares projects and folders with friends (core/friend-share). */
-export const SHARE_FEATURES: readonly Feature[] = ['share.project', 'share.folder', 'share.copy', 'share.history', 'share.history.long', 'share.fork', 'share.handoff', 'share.file'];
+export const SHARE_FEATURES: readonly Feature[] = ['share.project', 'share.folder', 'share.copy', 'share.history', 'share.history.long', 'share.fork', 'share.handoff', 'share.file', 'share.knock'];
 
 /** What a Mac takes while its team boards run (core/team). */
 export const TEAM_FEATURES: readonly Feature[] = ['team.board', 'team.plans', 'team.context', 'team.knock', 'team.env'];

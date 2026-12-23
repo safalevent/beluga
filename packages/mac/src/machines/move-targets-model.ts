@@ -83,13 +83,13 @@ export interface ArriveChoice {
   readonly picked: boolean;
 }
 
-/** A row of Continue On ▸: a place, and on a factory Open or Private with what it runs with there. */
+/** A row of Continue On ▸: a place, and on a factory what it runs with there. */
 export interface ContinueRow {
   readonly label: string;
   readonly target: MoveTarget;
   readonly hint?: string;
   /** Only on a factory. */
-  readonly access?: 'open' | 'private';
+  readonly access?: 'private';
   /** Only on a factory: step 3 of docs/factory.md, "Pick what it runs with on the factory". */
   readonly choices?: readonly ArriveChoice[];
 }
@@ -100,8 +100,8 @@ type FactoryLike = Pick<FactoryView, 'id' | 'name' | 'you' | 'runners'>;
 export const factoryOf = <F extends Pick<FactoryView, 'id'>>(t: MoveTarget, factories: readonly F[]): F | undefined => (t.machine ? factories.find((f) => f.id.startsWith(t.machine!.id)) : undefined);
 
 /**
- * Continue On ▸'s rows (BLG-1536): This Mac and each computer as one row; each factory twice, Open
- * and Private, each opening what it runs with there (your sign-in, the factory's own, its local
+ * Continue On ▸'s rows (BLG-1536): This Mac and each computer as one row; each factory opens
+ * what it runs with there (your sign-in, the factory's own, its local
  * models). `stored`: your kept Runs With pick for a factory.
  */
 export function continueRows(targets: readonly MoveTarget[], factories: readonly FactoryLike[], stored: (factory: string) => string | null): ContinueRow[] {
@@ -111,9 +111,6 @@ export function continueRows(targets: readonly MoveTarget[], factories: readonly
     const all = runsWithChoices(factory);
     const pick = chosenChoice(all, stored(factory.id));
     const choices = all.map((c): ArriveChoice => ({ key: c.key, label: c.label, runsWith: c.runsWith, ...(c.why ? { why: c.why } : {}), picked: c.key === pick?.key }));
-    return [
-      { label: t.place.name, target: t, access: 'open', hint: `Open: everyone on ${factory.name} sees it and can work on it`, choices },
-      { label: `${t.place.name}, Private`, target: t, access: 'private', hint: 'Only you, and whom you let in, see it there', choices },
-    ];
+    return [{ label: t.place.name, target: t, access: 'private', hint: 'Private there: you choose above the chat if people can see or edit it', choices }];
   });
 }

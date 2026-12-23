@@ -3,6 +3,7 @@
  * own worktree and so its own scratch folder. Pure: no React, so it's tested on its own.
  */
 
+import { type ScratchEntry, type ScratchSort, sortScratch } from './scratch-model.js';
 import type { Workspace } from '../../../../../src/workspaces/types.js';
 
 const WS = 'ws:';
@@ -58,4 +59,9 @@ export function mergeScratch<T extends { readonly path: string; readonly mtime: 
   return folders
     .flatMap((f, from) => (f?.files ?? []).filter((file) => keep(file.path)).map((file) => ({ key: `${from}:${file.path}`, from, file })))
     .sort((a, b) => b.file.mtime - a.file.mtime);
+}
+
+/** All's rows in the order picked, as one folder's are: the same two orders, across the folders. */
+export function sortMerged<T extends Pick<ScratchEntry, 'path' | 'mtime'>>(rows: readonly MergedEntry<T>[], sort: ScratchSort): MergedEntry<T>[] {
+  return sortScratch(rows.map((row) => ({ path: row.file.path, mtime: row.file.mtime, row })), sort).map((r) => r.row);
 }

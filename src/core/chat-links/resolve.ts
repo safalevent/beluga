@@ -1,3 +1,4 @@
+import { KNOCK_TTL_MS } from '../friend-share-store.js';
 import { FIRST_CHAT, assistantChatOf, assistantChatTitle } from '../../shared/assistant.js';
 import { type ChatRef, formatChatRef, parseChatRef } from '../../shared/chat-ref.js';
 import { FIRST_SENTINEL_CHAT, sentinelChatOf, sentinelChatTitle } from '../sentinel/model.js';
@@ -23,6 +24,8 @@ export interface ResolvedChat {
   readonly ownership: 'own' | 'shared' | 'unknown';
   /** Where to go to open it. Unset when there is nowhere to go. */
   readonly view?: View;
+  /** A friend's chat that isn't shared with you: whose, and your knock on it while they haven't answered (friend-share/chat-knock.ts). Nothing about the chat itself is known here. */
+  readonly knock?: { readonly name: string; readonly waiting?: string };
 }
 
 type Found = Pick<ResolvedChat, 'title' | 'kind' | 'view'> & { readonly archived?: boolean; readonly channel?: string };
@@ -32,7 +35,7 @@ const FIRST_SCAN_WAIT_MS = 60_000;
 
 export function resolveChat(state: DomainState, ref: ChatRef): ResolvedChat {
   const ownership = ownershipOf(state, ref);
-  if (ownership === 'unknown') return { ref, kind: kindOf(ref.channel), state: 'removed', ownership };
+  if (ownership === 'unknown') return { ref, kind: kindOf(ref.channel), state: 'removed', ownership, ...knockOn(state, ref) };
   const found = ownership === 'shared' ? sharedChat(state, ref) : ownChat(state, ref.channel);
   if (!found) return { ref, kind: kindOf(ref.channel), state: ownership === 'own' && ref.channel.startsWith(WS) && !state.projectsLoaded ? 'loading' : 'removed', ownership };
   const { archived, channel, ...chat } = found;
@@ -93,6 +96,14 @@ export function chatsToMention(state: DomainState, here: string): Array<{ readon
     if (!chat.title || chat.state === 'archived' || chat.state === 'removed') return [];
     return [{ title: chat.title, ref: c.ref, kind: chat.kind, ownership: chat.ownership }];
   });
+}
+
+/** Only a friend's worktree or chat can be knocked on: Your Mac's and Sentinel's chats are never shared. */
+function knockOn(state: DomainState, ref: ChatRef): Pick<ResolvedChat, 'knock'> {
+  const friend = ref.channel.startsWith(WS) ? state.network.friends.find((f) => f.peerId === ref.owner) : undefined;
+  if (!friend) return {};
+  const mine = state.myChatKnocks.find((k) => k.owner === ref.owner && `${WS}${k.workspaceId}` === ref.channel && Date.now() - k.at < KNOCK_TTL_MS);
+  return { knock: { name: friend.name, ...(mine ? { waiting: mine.id } : {}) } };
 }
 
 function ownershipOf(state: DomainState, ref: ChatRef): ResolvedChat['ownership'] {

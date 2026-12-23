@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { isSecretPath } from '../core/shares.js';
+import { sizeInFile } from '../image/size.js';
 
 /**
  * Small previews of pictures on your other computers (BLG-1424). A chat there shows a screenshot by
@@ -30,10 +31,14 @@ export interface PreviewHave {
   readonly mtime: number;
 }
 
+/** What both answers say: the picture's version, and its own size in pixels when its file tells (BLG-1775; older computers leave it out). */
+interface PreviewAbout extends PreviewHave {
+  readonly w?: number;
+  readonly h?: number;
+}
+
 /** A preview of a picture there, or `same`: your app's preview is still the one (no bytes). */
-export type Preview =
-  | { readonly same: true; readonly total: number; readonly mtime: number }
-  | { readonly same?: false; readonly b64: string; readonly mime: string; readonly total: number; readonly mtime: number };
+export type Preview = (PreviewAbout & { readonly same: true }) | (PreviewAbout & { readonly same?: false; readonly b64: string; readonly mime: string });
 
 /** Makes `src` at most `px` on its longest side, as a JPEG at `dest`. */
 export type Shrinker = (src: string, dest: string, px: number) => Promise<void>;
@@ -68,7 +73,7 @@ export async function previewHere(file: string, px: number, have?: PreviewHave, 
   if (!PICTURES.has(ext)) throw new Error('Only a picture has a preview');
   const info = await stat(file);
   if (!info.isFile()) throw new Error('Only a picture has a preview');
-  const version = { total: info.size, mtime: Math.floor(info.mtimeMs) };
+  const version = { total: info.size, mtime: Math.floor(info.mtimeMs), ...(await sizeInFile(file)) };
   if (have && have.total === version.total && have.mtime === version.mtime) return { same: true, ...version };
   if (info.size <= AS_IS_BYTES && AS_IS.has(ext)) return { b64: (await readFile(file)).toString('base64'), mime: MIME[ext] ?? 'image/png', ...version };
   const dir = await mkdtemp(path.join(os.tmpdir(), 'beluga-preview-'));

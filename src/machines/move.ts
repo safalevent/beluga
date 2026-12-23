@@ -31,7 +31,7 @@ export interface ContinueOnInput {
   readonly commit?: boolean;
   /** Wait for its agent's turn to end (else it's asked). */
   readonly wait?: boolean;
-  /** Going to a factory (BLG-1536): Private there if picked (else Open), and what it runs with there. */
+  /** Going to a factory (BLG-1536): Open there if picked (else Private), and what it runs with there. */
   readonly arrive?: { readonly access?: 'open' | 'private'; readonly runsWith?: RunsWith };
   readonly onStep?: (words: string) => void;
   /** Its agent is at work and the move waits for its turn (each time it checks). */
@@ -88,6 +88,21 @@ export async function continueOn(input: ContinueOnInput): Promise<string> {
   return made;
 }
 
+export interface CopyOverInput extends Pick<ContinueOnInput, 'from' | 'to' | 'workspaceId' | 'fromPlace' | 'toPlace' | 'projectThere' | 'onStep'> {
+  /** Whose the original is. */
+  readonly of: string;
+}
+
+/** A copy of someone else's chat or worktree here (BLG-1768): the original stays there as it is. → the copy's id. */
+export async function copyOver({ from, to, workspaceId, fromPlace, toPlace, projectThere, onStep, of }: CopyOverInput): Promise<string> {
+  const say = (words: string): void => onStep?.(words);
+  say(`Copying it from ${fromPlace.name}…`);
+  const packed = (await from.call('workspaces.copyPack', workspaceId)) as { token: string; chunks: number; project: WorktreeCheck['project']; chat?: true };
+  const projectId = packed.chat ? CHATS : await projectThere(packed.project);
+  await sendOver(from, to, 'workspaces', packed, say, toPlace.name);
+  return (await to.call('workspaces.moveLand', packed.token, projectId, fromPlace.name, { copy: { of } })) as string;
+}
+
 /** A place's name as the other computer is told it: this computer (no id) goes by its own name, never "This PC". */
 const toldBy = (input: ContinueOnInput) => (p: MovePlace): string => (p.id || !input.hereAs ? p.name : input.hereAs);
 
@@ -117,7 +132,7 @@ async function moveOne(input: ContinueOnInput, id: string, check: WorktreeCheck,
   await sendOver(from, to, 'workspaces', packed, say, toPlace.name);
   say(check.chat ? `Making the chat on ${toPlace.name}…` : `Making the worktree on ${toPlace.name}…`);
   const { access, runsWith } = input.arrive ?? {};
-  const opts = { ...(access === 'private' || runsWith ? input.arrive : {}), ...(Object.keys(threads).length ? { threads } : {}) };
+  const opts = { ...(access || runsWith ? input.arrive : {}), ...(Object.keys(threads).length ? { threads } : {}) };
   const made = (await to.call('workspaces.moveLand', packed.token, projectId, told(fromPlace), ...(Object.keys(opts).length ? [opts] : []))) as string;
   landed.push(made);
   return made;

@@ -65,7 +65,7 @@ export function runMenuItem(id: string, client: SocketClient, ui: UiStore, actio
   // Go › Actions: its GitHub Actions.
   if (id === 'go-actions') return actions.run({ type: 'view', view: { kind: 'actions' } });
   // Go › Sentinel: every watcher.
-  if (id === 'go-sentinel') return actions.run({ type: 'view', view: { kind: 'sentinel' } });
+  if (id === 'go-sentinel') return actions.run({ type: 'view', view: { kind: 'dashboard' } });
   if (id === 'go-dashboard') return actions.run({ type: 'view', view: { kind: 'dashboard' } });
   // Friends, groups and your status (Add a Friend…, the menu bar's status items).
   if (runNetworkMenuItem(id, client)) return;
@@ -205,7 +205,7 @@ export function useNative(client: SocketClient, ui: UiStore, actions: Actions, o
         if (board) {
           if (lastClick?.url === url && Date.now() - lastClick.at < 1000) return;
           lastClick = { url, at: Date.now() };
-          actions.run({ type: 'view', view: board.board ? { kind: 'dashboard', id: board.board } : { kind: 'sentinel' } });
+          actions.run({ type: 'view', view: { kind: 'dashboard', ...(board.board ? { id: board.board } : {}) } });
           if (board.tile) setTimeout(() => document.dispatchEvent(new CustomEvent(SHOW_TILE, { detail: board.tile })), 300);
           return;
         }

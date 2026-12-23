@@ -27,7 +27,7 @@ function Tag({ machine, home }: { machine: string; home: SocketClient }) {
   const name = view?.name ?? factory?.name ?? placeNameOf(machine) ?? 'That computer';
   const link = sample ? linkHealth(sample, name) : { state: 'ok' as const, words: `Runs on ${name}` };
   return (
-    <span className={cx(c.tag, link.state !== 'ok' && c.tagDim)} title={link.words} data-link={link.state}>
+    <span className={cx(c.place, link.state !== 'ok' && c.tagDim)} title={link.words} data-link={link.state}>
       {view ? <MachineMark machine={view} size={12} /> : null}
       {name}
       {link.state === 'slow' ? (

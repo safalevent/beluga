@@ -13,6 +13,8 @@ export interface AskedBy {
   readonly kind: 'device' | 'friend' | 'member';
   readonly id: string;
   readonly name: string;
+  /** Made by a run of their sentinel on a factory: Private to them from its first moment. */
+  readonly sentinel?: true;
 }
 
 const KINDS: ReadonlySet<string> = new Set(['device', 'friend', 'member']);
@@ -23,9 +25,9 @@ const KINDS: ReadonlySet<string> = new Set(['device', 'friend', 'member']);
  */
 export function askedByOf(value: unknown): AskedBy | undefined {
   if (typeof value !== 'object' || value === null) return undefined;
-  const { kind, id, name } = value as Record<string, unknown>;
+  const { kind, id, name, sentinel } = value as Record<string, unknown>;
   if (typeof kind !== 'string' || !KINDS.has(kind) || typeof id !== 'string' || !id || typeof name !== 'string') return undefined;
-  return { kind: kind as AskedBy['kind'], id, name };
+  return { kind: kind as AskedBy['kind'], id, name, ...(sentinel === true ? { sentinel } : {}) };
 }
 
 /** Whether a piece of work is another device's (asked for there, not taken over here). */

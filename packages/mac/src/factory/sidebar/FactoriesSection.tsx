@@ -16,7 +16,9 @@ import { PresenceDot } from '../../network/Avatars.js';
 import { factoryLine, roleWord } from '../join/factory-words.js';
 import { InviteSheet } from '../page/InviteSheet.js';
 import { openFactoryJoin } from '../join/join-sheet.js';
-import { meOn } from '@beluga/shared/factory.js';
+import { type FactoryView, meOn } from '@beluga/shared/factory.js';
+import { awayWords } from '@beluga/shared/factory-away.js';
+import { thisComputer } from '../../lib/os-words.js';
 import { openFactorySettings } from '../settings/open-settings.js';
 import { FACTORIES_SECTION, type FactoryGroup, factoryFoldKey, factoryGroupsOf, othersOpen, othersOpenKey, presenceLine, toggled } from './factory-groups.js';
 import type { FactoryMark } from './sidebar-model.js';
@@ -41,6 +43,24 @@ export function FactoriesSection() {
         ))}
       </div>
     </Section>
+  );
+}
+
+/** At the row's right: the dot while it's online, else why it can't be reached in a few words. */
+function FactoryPresence({ factory, words }: { readonly factory: FactoryView; readonly words: string }) {
+  const away = factory.online ? undefined : factory.away;
+  if (factory.online || (!away && !factory.reconnecting)) {
+    return (
+      <span className={side.status} data-factory-presence title={words}>
+        <PresenceDot state={factory.online ? 'online' : 'offline'} size={7} label={words} />
+      </span>
+    );
+  }
+  return (
+    <span className={cx(side.away, away && away !== 'unknown' && side.awayWhy)} data-factory-presence={away ?? 'reconnecting'} title={words}>
+      {away ? awayWords(away, factory.name, thisComputer()).label : 'Reconnecting'}
+      {away === 'unknown' ? <PresenceDot state="offline" size={7} label={words} /> : <Icon name={away ? 'plug' : 'refresh'} size={12} />}
+    </span>
   );
 }
 
@@ -90,9 +110,7 @@ function FactoryGroupView({ group, marks }: { readonly group: FactoryGroup; read
                 </ActionsDropdown>
               </span>
               {/* side.status: a grid cell centred on the row's line, as other rows' trailing dots (an inline span sat on the text's baseline). */}
-              <span className={side.status} data-factory-presence title={presence}>
-                <PresenceDot state={factory.online ? 'online' : 'offline'} size={7} label={presence} />
-              </span>
+              <FactoryPresence factory={factory} words={presence} />
             </>
           }
         />
@@ -103,7 +121,7 @@ function FactoryGroupView({ group, marks }: { readonly group: FactoryGroup; read
             <RemoteTree key={rowKey(n.row)} node={n} indent={1} marks={marks} />
           ))}
           {/* Always there, also with nothing of yours yet: the way in. */}
-          <NewChatRow indent={1} label="Start a chat here" title={factory.online ? `Start a chat on ${factory.name}` : `${factory.name} is offline`} disabled={!factory.online} onClick={newChat} />
+          <NewChatRow indent={1} label="Start a chat here" title={factory.online ? `Start a chat on ${factory.name}` : presence} disabled={!factory.online} onClick={newChat} />
           {others.length ? (
             <Row
               indent={1}
@@ -111,7 +129,7 @@ function FactoryGroupView({ group, marks }: { readonly group: FactoryGroup; read
               data-factory-others={factory.id}
               icon={<Icon name={othersShown ? 'chevronDown' : 'chevronRight'} size={10} />}
               label="Others’"
-              detail={`What other members of ${factory.name} work on, Open or Claimed`}
+              detail={`What other members of ${factory.name} work on, and let people see`}
               trailing={<span className={side.sectionCount}>{others.length}</span>}
               onClick={() => toggle(othersOpenKey(factory.id))}
             />

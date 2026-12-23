@@ -74,7 +74,7 @@ export function ownDevicesPort(machines: DeviceLinks, opts: OwnDevicesOptions): 
     run: (id: string, ask: DeviceRunAsk) => withLink(id, async (call) => (await call('machines.exec', [ask.command, { ...(ask.cwd ? { cwd: ask.cwd } : {}), timeoutSec: ask.timeoutSec }], ask.timeoutSec * 1000 + RUN_GRACE_MS)) as ShellReply).catch((err: unknown) => Promise.reject(older(err, viewOf(id)?.name ?? 'That device', 'run commands'))),
     fetch: (id: string, file: string, to: string, signal: AbortSignal) => withLink(id, (call) => pullTo((method, args) => call(method, args, opts.pieceMs ?? PIECE_MS), file, to, signal)),
     // Each call on it may take a while (a move's pieces, its landing there).
-    link: <T>(id: string, work: (remote: { call(method: string, ...args: unknown[]): Promise<unknown> }) => Promise<T>) => withLink(id, (call) => work({ call: (method, ...args) => call(method, args, LINK_CALL_MS) })),
+    link: <T>(id: string, work: (remote: { call(method: string, ...args: unknown[]): Promise<unknown> }) => Promise<T>, o: { readonly callMs?: number } = {}) => withLink(id, (call) => work({ call: (method, ...args) => call(method, args, o.callMs ?? LINK_CALL_MS) })),
     ask: (id: string, job: DeviceJob, started: (title: string) => void, signal: AbortSignal) => {
       const name = viewOf(id)?.name ?? machines.book.get(id)?.name ?? 'That device';
       return askThere(name, (work, stop) => withLink(id, work, stop), job, started, signal, opts.ask ?? {}).catch((err: unknown) => Promise.reject(older(err, name, 'take a job')));

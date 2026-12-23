@@ -139,3 +139,36 @@ describe('a direct connection that opens on this side only (BLG-1740)', () => {
     await links.close();
   });
 });
+
+describe('a stale node behind a working factory relay (BLG-1773)', () => {
+  it('is silent although the relay and a friend through it are linked; a fresh node keeps both and drops its own', async () => {
+    const DOOR: Endpoint = { address: 'cc'.repeat(32), door: false, tailnet: 'box.ts.net:7643' };
+    const ZED: Endpoint = { address: 'dd'.repeat(32), door: false };
+    const at: Record<string, Endpoint> = { y: THEM, relay: DOOR, z: ZED };
+    const links = new LinkManager({
+      node: {} as never,
+      NoiseStream: {} as never,
+      keyPair: { publicKey: Buffer.from('aa'.repeat(32), 'hex'), secretKey: Buffer.alloc(64) } as never,
+      contacts: { byAddress: (address) => Object.keys(at).find((p) => at[p]!.address === address), endpointsOf: (p) => [at[p]!], wanted: () => Object.keys(at), allows: () => true },
+      timing: DEFAULT_TIMING,
+      maxBytes: 1 << 20,
+      relay: false,
+      onLink: () => undefined,
+      onUnlink: () => undefined,
+      onMessage: () => undefined,
+    });
+    const inner = links as unknown as Omit<Inner, 'adopt'> & { adopt(socket: MessageSocket, peerId: string, outgoing: boolean, via: 'direct' | 'relay', endpoint: Endpoint): boolean };
+    inner.dial = async () => undefined;
+    links.refresh();
+    inner.adopt(new Socket(), 'relay', true, 'direct', DOOR);
+    inner.adopt(new Socket(), 'y', true, 'relay', THEM);
+    expect([links.nodeSilent, links.isolated]).toEqual([true, false]);
+    inner.adopt(new Socket(), 'z', true, 'direct', ZED);
+    expect(links.nodeSilent).toBe(false);
+
+    const server = { listen: async () => undefined, close: async () => undefined, on: () => undefined };
+    await links.renew({ createServer: () => server } as never);
+    expect(links.linked().map((l) => l.peerId).sort()).toEqual(['relay', 'y']);
+    await links.close();
+  });
+});

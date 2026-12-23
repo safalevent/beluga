@@ -1,10 +1,12 @@
+import { useSyncExternalStore } from 'react';
 import { categoryOf, triageKey } from '@beluga/core/triage/model.js';
 import { remindLabel } from '@beluga/shared/remind.js';
 import { laterUntil, triageFacts } from '@beluga/core/triage/facts.js';
 import { Button } from '../components/ui.js';
-import { settledWords } from '../layout/attention-model.js';
+import { settleHolds, settledWords } from '../layout/attention-model.js';
 import { unsettle, wake } from '../layout/row-triage-actions.js';
-import { useApp, useBeluga } from '../lib/beluga.js';
+import { useFactoryItem } from '../factory/item/use-factory-item.js';
+import { useApp, useBeluga, useMachine } from '../lib/beluga.js';
 import { sameDeep } from '../lib/stable.js';
 import { useClock } from '../lib/window-active.js';
 import s from './TriageLine.module.css';
@@ -15,15 +17,20 @@ import s from './TriageLine.module.css';
  * category: sending brings the chat back.
  */
 export function TriageLine({ channel }: { channel: string }) {
-  const { client } = useBeluga();
+  const { client, home } = useBeluga();
+  const machine = useMachine();
+  // Whether you sort your chats is yours, wherever the chat is: a factory's members each choose.
+  const mine = useSyncExternalStore((l) => home.store.subscribe(l), () => home.store.getState().prefs);
+  const item = useFactoryItem();
   const line = useApp((state) => {
     const key = triageKey(state, channel);
-    if (!key) return undefined;
+    // Another member's chat on a factory: when it's put off or settled is theirs.
+    if (!key || (item && !item.mine)) return undefined;
     const record = state.triage[key];
     const until = laterUntil(state, channel);
     const category = categoryOf(record, triageFacts(state, key));
-    if (!state.prefs.chatCategories) return until !== undefined ? ({ kind: 'snoozed', until } as const) : undefined;
-    if (category === 'settled' && record?.settled) return { kind: 'settled', settled: record.settled, idleDays: state.prefs.settleIdleDays } as const;
+    if (!mine.chatCategories || (category === 'settled' && machine !== undefined && !settleHolds(state, key))) return until !== undefined ? ({ kind: 'snoozed', until } as const) : undefined;
+    if (category === 'settled' && record?.settled) return { kind: 'settled', settled: record.settled, idleDays: mine.settleIdleDays } as const;
     if (category === 'snoozed' && record?.snoozed) return { kind: 'snoozed', until: record.snoozed.until } as const;
     return undefined;
   }, sameDeep);

@@ -110,9 +110,18 @@ export function toMrkdwn(markdown: string): string {
     .join('');
 }
 
-/** The reply for a run's end: Claude's answer (cut short) and the chat's link, or why it stopped. */
-export function endReply(event: 'done' | 'error', answer: string, link?: string): string {
-  const open = link ? `<${link}|Open in Beluga>` : 'Open the chat in Beluga';
+/**
+ * A chat's link as the thread reads it. Every Beluga of the team posts as the same bot, so the link says
+ * whose computer the chat is on ("Open in Mia’s Beluga"). No name on a factory: nobody's computer.
+ */
+export const openLink = (link: string, owner?: string, start: 'Open' | 'open' = 'Open'): string => {
+  const name = owner?.replace(/[|\s]+/g, ' ').trim();
+  return `<${link}|${start} in ${name ? `${esc(name)}’s Beluga` : 'Beluga'}>`;
+};
+
+/** The reply for a run's end: Claude's answer (cut short) and the chat's link (`owner`: whose computer it is on), or why it stopped. */
+export function endReply(event: 'done' | 'error', answer: string, link?: string, owner?: string): string {
+  const open = link ? openLink(link, owner) : 'Open the chat in Beluga';
   if (event === 'error') return `Stopped with an error. ${open} to see why.`;
   const text = answer.trim();
   if (!text) return `Done. ${open} to see what changed.`;
@@ -128,8 +137,7 @@ const TRANSCRIPT_MAX = 16_000;
 
 /**
  * A copy of a chat's work, as a model reads it for the Slack summary: each turn's ask and answer,
- * oldest first, across the chat and its threads (`channels`). Taken when the work ends, so a chat
- * deleted after Send still gets its summary.
+ * oldest first, across the chat and its threads (`channels`). Read before the chat goes.
  */
 export function chatTranscript(log: readonly LogItem[], channels: ReadonlySet<string>): string {
   const parts: string[] = [];

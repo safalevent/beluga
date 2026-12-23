@@ -1,35 +1,42 @@
 import { usePhoneLayout } from '../lib/phone-layout.js';
 import { RemoteList } from '../machines/RemoteList.js';
 import { remoteDashboards, remoteSentinels } from '../machines/remote-work.js';
-import { useComputerSources, useFactoryList } from '../factory/sidebar/use-sidebar-work.js';
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { CLAUDE_CHANGED, FIRST_SENTINEL_CHAT, MAX_RUN_AT_ONCE, RUN_STATE_INFO, type RunSummary, type Sentinel, type SentinelState, lastRunOf, pausedWords, sentinelChatChannel } from '@beluga/core/sentinel/model.js';
+import { useComputerSources } from '../factory/sidebar/use-sidebar-work.js';
+import { SharedByTeam } from './place.js';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { FIRST_SENTINEL_CHAT, MAX_RUN_AT_ONCE, type Sentinel, type SentinelState, sentinelChatChannel } from '@beluga/core/sentinel/model.js';
 import { Icon } from '../components/Icon.js';
 import { HereMark } from '../machines/HereMark.js';
 import { ProjectIcon } from '../components/ProjectIcon.js';
-import { type ActionItem, ActionsContext, ActionsDropdown } from '../components/SpecMenu.js';
+import { type ActionItem, ActionsDropdown } from '../components/SpecMenu.js';
 import { Button, Empty, IconButton, Tip } from '../components/ui.js';
+import { projectsOf } from './step-parts.js';
 import { useActions } from '../lib/actions.js';
-import { useApi, useApp } from '../lib/beluga.js';
+import { useApi, useApp, useBeluga } from '../lib/beluga.js';
+import { settleInto } from '../lib/nav.js';
+import type { View } from '@beluga/core/store.js';
 import { isShortcut, shortcutKeys } from '../lib/shortcuts.js';
 import { currentSheet, openSheet } from '../lib/sheets.js';
 import { useClock } from '../lib/window-active.js';
 import { PickMenu } from '../tasks/PickMenu.js';
-import { Board, SectionHead } from './DashboardPage.js';
-import { Disc, RunPill, TriggerDisc } from './marks.js';
-import { Markdown } from '../chat/Markdown.js';
-import { ago } from '../tasks/tasks-model.js';
+import { Board } from './DashboardPage.js';
+import { HomeHead, type HomeTab } from './HomeHead.js';
+import { NeedsYou } from './NeedsYou.js';
+import { Reports } from './Reports.js';
+import { RunStrip } from './RunStrip.js';
+import { SentinelTable } from './SentinelTable.js';
 import { AskPanel, SentinelChat } from './SentinelChat.js';
 import { Showcase } from './Showcase.js';
-import { MAC_SCOPE, type Need, dotsOf, doesLine, durationText, filterSentinels, groupSentinels, headlineOf, iconOf, latestOf, needsOf, runDuration, rowOf, scopesOf } from './sentinel-model.js';
-import { sentinelMenu, useRunsFolder, useSentinelActions, useSentinelState, type SentinelActions } from './use-sentinel.js';
+import { MAC_SCOPE, ON_FACTORY, filterSentinels, inScope, needsOf, scopesOf } from './sentinel-model.js';
+import { lastDashboard, showDashboard, useRunsFolder, useSentinelActions, useSentinelState, useShownDashboard } from './use-sentinel.js';
 import s from './home.module.css';
 import { thisComputer } from '../lib/os-words.js';
 import { useOpenFolderLabel } from '../lib/remote-open.js';
 
 /**
- * Sentinel, one page (BLG-300): what needs you, your board's numbers at a glance, and every
- * sentinel as a row that leads with what it found. Asking Claude (to set one up, change one, or put
+ * Sentinel (docs/sentinel.md §10): two halves, each a tab. Dashboards, the one it opens on: what
+ * your sentinels bring back, fed by their steps, under what needs you. Sentinels: what needs you, the
+ * day's runs on a strip, every sentinel as a row, then their latest reports. Asking Claude (to set one up, change one, or put
  * something on the board) opens the Sentinel chat as a panel beside the page, where its approvals
  * show too. With nothing set up yet, the page says what a sentinel is and offers starting points.
  *
@@ -39,22 +46,29 @@ import { useOpenFolderLabel } from '../lib/remote-open.js';
  */
 
 const ALL = 'all';
-/** What came back shows this many at first (the newest), the rest one click away. */
-const LATEST_FIRST = 6;
+/** On the dashboards, what needs you takes this many lines at most. */
+const NEEDS_FIRST = 2;
 
 export function SentinelHome() {
   const state = useSentinelState();
   const view = useApp((st) => st.view);
   const actions = useActions();
   const [scope, setScope] = useState<string | undefined>(view.kind === 'sentinel' ? view.projectId : undefined);
-  const [board, setBoard] = useState<string | undefined>(view.kind === 'dashboard' ? view.id : undefined);
-  useEffect(() => {
-    if (view.kind === 'sentinel' && view.projectId !== undefined) setScope(view.projectId);
-    if (view.kind === 'dashboard' && view.id) setBoard(view.id);
-  }, [view]);
   const asking = view.kind === 'sentinel_chat';
   const active = useApp((st) => st.sentinel.chats?.active ?? FIRST_SENTINEL_CHAT);
-  // Ask Sentinel stays docked on the right (it opens with the page) until you close it.
+  // Sentinels do, dashboards show: one at a time, as the view says (the chat beside it keeps the one you were on).
+  const board = view.kind === 'dashboard' ? (view.id ?? '') : asking ? view.board : undefined;
+  const tab: HomeTab = board === undefined ? 'sentinels' : 'dashboards';
+  useEffect(() => {
+    if (view.kind === 'sentinel' && view.projectId !== undefined) setScope(view.projectId);
+  }, [view]);
+  /** One of the two, as a view: the page alone, or with the chat beside it. */
+  const viewOf = (next: HomeTab, id: string | undefined, chat: string | undefined): View => {
+    if (chat !== undefined) return { kind: 'sentinel_chat', chat, ...(next === 'dashboards' ? { board: id ?? '' } : {}) };
+    return next === 'dashboards' ? { kind: 'dashboard', ...(id ? { id } : {}) } : { kind: 'sentinel', ...(scope ? { projectId: scope } : {}) };
+  };
+  const go = (next: HomeTab, id?: string): void => actions.run({ type: 'view', view: viewOf(next, id, asking ? (view.chat ?? active) : undefined) });
+  // Once you ask, Ask Sentinel stays docked on the right until you close it.
   const docked = useAskDocked();
   const phone = usePhoneLayout();
   const any = state.items.length > 0;
@@ -67,11 +81,11 @@ export function SentinelHome() {
     if (emptied && asking) return void actions.run({ type: 'view', view: { kind: 'sentinel' } });
     if (asking) setAskDocked(true);
     // Not on a phone (BLG-8): there it would cover the page you came to see; it opens when you ask.
-    else if (docked && !phone && any && (view.kind === 'sentinel' || view.kind === 'dashboard')) actions.run({ type: 'view', view: { kind: 'sentinel_chat', chat: active } });
+    else if (docked && !phone && any && (view.kind === 'sentinel' || view.kind === 'dashboard')) settleInto(() => actions.run({ type: 'view', view: viewOf(tab, board, active) }));
   }, [view, docked, any, phone]);
   const close = (): void => {
     setAskDocked(false);
-    actions.run({ type: 'view', view: { kind: 'sentinel', ...(scope ? { projectId: scope } : {}) } });
+    settleInto(() => actions.run({ type: 'view', view: viewOf(tab, board, undefined) }));
   };
 
   if (!state.enabled) return <Empty icon="sentinel" title="Sentinel needs the Beluga app" detail={`Sentinels run on ${thisComputer()}, as you: open the Beluga app to make one.`} />;
@@ -88,7 +102,17 @@ export function SentinelHome() {
   }
   return (
     <div className={s.home} data-asking={asking || undefined}>
-      <div className={s.page}>{any ? <Lived state={state} scope={scope} setScope={setScope} board={board} setBoard={setBoard} /> : <FirstVisit />}</div>
+      <div className={s.main}>
+        {any ? (
+          <HomeHead tab={tab} onTab={go}>
+            <HeadActions tab={tab} scope={scope} />
+          </HomeHead>
+        ) : null}
+        {/* Each half starts at its top. */}
+        <div key={tab} className={s.page}>
+          {!any ? <FirstVisit /> : tab === 'dashboards' ? <Dashboards state={state} board={board || undefined} go={go} /> : <Lived state={state} scope={scope} setScope={setScope} />}
+        </div>
+      </div>
       {asking ? (
         <AskPanel>
           <SentinelChat key={view.chat ?? 'main'} onClose={close} />
@@ -98,14 +122,14 @@ export function SentinelHome() {
   );
 }
 
-/** Whether Ask Sentinel is docked beside the page (on unless you closed it; kept on this Mac). */
+/** Whether Ask Sentinel is docked beside the page: once you ask, until you close it (kept on this Mac). The dashboards have the whole width before that. */
 const DOCKED = 'sentinel.ask.docked';
 const dockListeners = new Set<() => void>();
 const readDocked = (): boolean => {
   try {
-    return localStorage.getItem(DOCKED) !== '0';
+    return localStorage.getItem(DOCKED) === '1';
   } catch {
-    return true;
+    return false;
   }
 };
 function setAskDocked(on: boolean): void {
@@ -126,24 +150,73 @@ const useAskDocked = (): boolean =>
 /** Open the Sentinel chat beside the page, and send it this (when there's something to send). */
 function useAsk(): (text?: string) => void {
   const api = useApi();
+  const { client } = useBeluga();
   const actions = useActions();
   const active = useApp((st) => st.sentinel.chats?.active ?? FIRST_SENTINEL_CHAT);
   return (text) => {
     const said = text?.trim();
     if (said) void api.session.submit(said, { channel: sentinelChatChannel(active) });
-    actions.run({ type: 'view', view: { kind: 'sentinel_chat', chat: active } });
+    const now = client.store.getState().view;
+    actions.run({ type: 'view', view: { kind: 'sentinel_chat', chat: active, ...(now.kind === 'dashboard' ? { board: now.id ?? '' } : {}) } });
   };
 }
 
 // ---------------------------------------------------------------- lived in
 
-function Lived({ state, scope, setScope, board, setBoard }: { state: SentinelState; scope: string | undefined; setScope: (s: string | undefined) => void; board: string | undefined; setBoard: (id: string) => void }) {
+type Go = (tab: HomeTab, board?: string) => void;
+
+/** What you can do on this half: ask your agent (while its chat is closed), and the one main action. */
+function HeadActions({ tab, scope }: { tab: HomeTab; scope: string | undefined }) {
+  const ask = useAsk();
+  const asking = useApp((st) => st.view.kind === 'sentinel_chat');
+  const dashboard = useShownDashboard();
+  return (
+    <>
+      {asking ? null : (
+        <Tip label={tab === 'dashboards' ? 'Say what you want to see; your agent sets up what brings it' : 'Say what you want watched; your agent sets it up beside this page'}>
+          <Button size="small" icon="claude" onClick={() => ask()}>
+            Ask Your Agent
+          </Button>
+        </Tip>
+      )}
+      {tab === 'sentinels' ? (
+        <Tip label="Describe one, start from a recipe, or build it step by step" keys={shortcutKeys('page-new')}>
+          <Button variant="primary" size="small" icon="plus" onClick={() => openSheet({ kind: 'new_sentinel', ...(scope && !scope.startsWith(ON_FACTORY) ? { projectId: scope } : {}) })}>
+            New Sentinel
+          </Button>
+        </Tip>
+      ) : dashboard ? (
+        <Button variant="primary" size="small" icon="plus" onClick={() => openSheet({ kind: 'add_tile', dashboardId: dashboard })}>
+          Add a Tile
+        </Button>
+      ) : null}
+    </>
+  );
+}
+
+/** The dashboards: tiles only, each fed by a step of a sentinel. */
+function Dashboards({ state, board, go }: { state: SentinelState; board: string | undefined; go: Go }) {
+  const a = useSentinelActions();
+  // None named: the one you looked at last.
+  const current = state.dashboards?.find((d) => d.id === (board ?? lastDashboard())) ?? state.dashboards?.[0];
+  useEffect(() => {
+    showDashboard(current?.id);
+    return () => showDashboard(undefined);
+  }, [current?.id]);
+  return (
+    <>
+      <NeedsYou needs={needsOf(state)} a={a} most={NEEDS_FIRST} onAll={() => go('sentinels')} />
+      <Board {...(current ? { id: current.id } : {})} onPick={(id) => go('dashboards', id)} />
+      <RemoteDashboards />
+    </>
+  );
+}
+
+function Lived({ state: all, scope, setScope }: { state: SentinelState; scope: string | undefined; setScope: (s: string | undefined) => void }) {
   const allProjects = useApp((st) => st.projects);
   const projects = useMemo(() => allProjects.filter((p) => p.root && !p.error), [allProjects]);
   const a = useSentinelActions();
   const folder = useRunsFolder();
-  const ask = useAsk();
-  const asking = useApp((st) => st.view.kind === 'sentinel_chat');
   const now = useClock(true, 30_000);
   const [query, setQuery] = useState('');
   const find = useRef<HTMLInputElement>(null);
@@ -167,13 +240,14 @@ function Lived({ state, scope, setScope, board, setBoard }: { state: SentinelSta
     return () => window.removeEventListener('keydown', onKey, true);
   }, [scope]);
 
-  const scopes = scopesOf(state.items, projects);
+  const worksIn = (x: Sentinel): readonly string[] => projectsOf(x, projects);
+  const scopes = scopesOf(all.items, projects, worksIn);
   // A project that no longer has sentinels falls back to all of them.
   const here = scopes.find((x) => x.value === scope) ?? scopes[0]!;
   const scoped = here.value;
-  const needs = needsOf(state, scoped);
-  const shown = filterSentinels(state.items, { ...(scoped ? { scope: scoped } : {}), show: 'all', query });
-  const groups = groupSentinels(shown, projects);
+  // What the switch picked: a project's, with every sentinel that works in it on some step.
+  const state: SentinelState = scoped ? { ...all, items: all.items.filter((x) => (scoped === MAC_SCOPE ? !x.from && !worksIn(x).length : inScope(x, scoped) || worksIn(x).includes(scoped))) } : all;
+  const shown = filterSentinels(state.items, { show: 'all', query });
   // A sentinel on a computer: its runs folder in your editor over Remote-SSH, else its path copied (BLG-852).
   const runsFolder = useOpenFolderLabel('Open the Runs Folder', 'Copy the Runs Folder’s Path');
   const more: ActionItem[] = [
@@ -185,9 +259,10 @@ function Lived({ state, scope, setScope, board, setBoard }: { state: SentinelSta
     },
     ...(folder ? [{ label: runsFolder, icon: 'folder' as const, hint: 'Each run’s outputs and report', onSelect: () => a.openFolder(folder) }] : []),
   ];
-  const projectOf = (id: string | undefined) => projects.find((p) => p.id === id);
   return (
     <>
+      {/* Whatever is picked or typed below: what waits for you isn't filtered away. */}
+      <NeedsYou needs={needsOf(all)} a={a} />
       <div className={s.bar}>
         <PickMenu<string>
           label="Project"
@@ -195,13 +270,13 @@ function Lived({ state, scope, setScope, board, setBoard }: { state: SentinelSta
             value: x.value ?? ALL,
             label: x.label,
             hint: String(x.count),
-            mark: x.value === undefined ? <Icon name="grid" size={14} /> : x.value === MAC_SCOPE ? <HereMark size={14} /> : <ProjectIcon id={x.value} name={x.label} size={16} />,
+            mark: x.value === undefined ? <Icon name="grid" size={14} /> : x.value.startsWith(ON_FACTORY) ? <Icon name="factory" size={14} /> : x.value === MAC_SCOPE ? <HereMark size={14} /> : <ProjectIcon id={x.value} name={x.label} size={16} />,
           }))}
           chosen={[scoped ?? ALL]}
           onPick={(v) => setScope(v === ALL ? undefined : v)}
         >
           <button type="button" className={s.pick} aria-label={`Project: ${here.label}`}>
-            {scoped && scoped !== MAC_SCOPE ? <ProjectIcon id={scoped} name={here.label} size={16} /> : scoped === MAC_SCOPE ? <HereMark size={14} /> : <Icon name="grid" size={14} />}
+            {scoped?.startsWith(ON_FACTORY) ? <Icon name="factory" size={14} /> : scoped && scoped !== MAC_SCOPE ? <ProjectIcon id={scoped} name={here.label} size={16} /> : scoped === MAC_SCOPE ? <HereMark size={14} /> : <Icon name="grid" size={14} />}
             <span>{here.label}</span>
             <span className={s.count}>{here.count}</span>
             <Icon name="chevronDown" size={10} />
@@ -224,240 +299,43 @@ function Lived({ state, scope, setScope, board, setBoard }: { state: SentinelSta
         <ActionsDropdown items={more}>
           <IconButton size="small" icon="more" label="More for Sentinel" />
         </ActionsDropdown>
-        {asking ? null : (
-          <Tip label="Say what you want watched; your agent sets it up beside this page">
-            <Button size="small" icon="claude" onClick={() => ask()}>
-              Ask Your Agent
-            </Button>
-          </Tip>
-        )}
-        <Tip label="Describe one, start from a recipe, or build it step by step" keys={shortcutKeys('page-new')}>
-          <Button variant="primary" size="small" icon="plus" onClick={() => openSheet({ kind: 'new_sentinel', ...(scoped ? { projectId: scoped } : {}) })}>
-            New Sentinel
-          </Button>
-        </Tip>
       </div>
 
-      {needs.length && !query ? <NeedsYou needs={needs} a={a} /> : null}
-
-      {query ? null : (
-        <Board {...(board ? { id: board } : {})} onPick={setBoard} {...(scoped ? { scope: scoped } : {})}>
-          <Latest state={state} scope={scoped} now={now} a={a} />
-        </Board>
-      )}
+      {query ? null : <RunStrip state={state} now={now} a={a} />}
 
       <section aria-label="Watching">
-        <SectionHead title="Watching" count={shown.length} />
         {!shown.length ? (
           <div className={s.nothing}>{query ? `Nothing called “${query}”${scoped ? ` in ${here.label}` : ''}.` : `No sentinels in ${here.label}.`}</div>
         ) : (
-          <div role="table" aria-label="Sentinels">
-            {groups.map((g) => (
-              <div key={g.projectId ?? MAC_SCOPE} role="rowgroup" aria-label={g.name}>
-                {groups.length > 1 ? (
-                  <div className={s.group}>
-                    {g.projectId && projectOf(g.projectId) ? <ProjectIcon id={g.projectId} name={g.name} size={13} /> : <Icon name="laptop" size={12} />}
-                    {g.name}
-                  </div>
-                ) : null}
-                {g.items.map((x) => (
-                  <WatchRow key={x.id} item={x} state={state} now={now} a={a} />
-                ))}
-              </div>
-            ))}
-          </div>
+          <SentinelTable items={shown} state={state} now={now} a={a} projects={projects} />
         )}
       </section>
+      {query ? null : <SharedByTeam />}
+      {query ? null : <Reports state={state} now={now} a={a} />}
       {/* Sentinels and dashboards on your computers (BLG-785). */}
       <RemoteSentinels />
     </>
   );
 }
 
-/** Your computers' sentinels and dashboards, tagged. */
+/** Your computers' sentinels, tagged. */
 function RemoteSentinels() {
   const sources = useComputerSources();
-  // A factory's sentinels (BLG-1587): its own list, with whose each is.
-  const factory = useFactoryList('sentinel');
+  // A factory's are in your own list (they're copied here), and what teammates share is one folded line.
   const sentinels = useMemo(
     () => [
       ...remoteSentinels(sources).map((t) => ({ ...t, item: { id: t.item.id, title: t.item.name, sub: [t.item.project, t.item.paused ? 'paused' : undefined].filter(Boolean).join(' · '), page: { kind: 'sentinel_page' as const, id: t.item.id } } })),
-      ...factory.map((t) => ({ ...t, item: { id: t.item.id, title: t.item.title, ...(t.item.project ? { sub: t.item.project } : {}), mark: t.item.mark, page: { kind: 'sentinel_page' as const, id: t.item.id } } })),
     ],
-    [sources, factory],
+    [sources],
   );
+  return <RemoteList title="Sentinels on your computers" rows={sentinels} />;
+}
+
+function RemoteDashboards() {
+  const sources = useComputerSources();
   const dashboards = useMemo(() => remoteDashboards(sources).map((t) => ({ ...t, item: { id: t.item.id, title: t.item.name, page: { kind: 'dashboard' as const, id: t.item.id } } })), [sources]);
-  return (
-    <>
-      <RemoteList title={factory.length ? 'Sentinels on your computers and factories' : 'Sentinels on your computers'} rows={sentinels} />
-      <RemoteList title="Dashboards on your computers" rows={dashboards} />
-    </>
-  );
+  return <RemoteList title="Dashboards on your computers" rows={dashboards} />;
 }
-
-/** What waits for you, each with the one thing to do about it. */
-function NeedsYou({ needs, a }: { needs: readonly Need[]; a: SentinelActions }) {
-  return (
-    <section aria-label="Needs you">
-      <SectionHead title="Needs you" count={needs.length} />
-      <div className={s.needs}>
-        {needs.map((x) => (
-          <div key={x.key} className={s.need} data-kind={x.kind} data-need={x.key}>
-            <Icon name={x.kind === 'merge' ? 'merge' : x.kind === 'draft' || x.kind === 'changed' ? 'claude' : 'alert'} size={14} className={s.needIcon} />
-            <button type="button" className={s.needText} onClick={() => (x.kind === 'merge' ? a.openRun(x.run.id) : a.open(x.sentinel.id))}>
-              <strong>{x.title}</strong>
-              <span>{x.detail}</span>
-            </button>
-            {x.kind === 'merge' ? (
-              <>
-                <Button size="small" variant="quiet" onClick={() => void a.act(() => a.api.decide(x.run.id, 'skip'), x.run.pr ? `#${x.run.pr.number} stays open` : 'Not now')}>
-                  Not Now
-                </Button>
-                <Button size="small" variant="merge" icon="merge" onClick={() => void a.act(() => a.api.decide(x.run.id, 'merge'), x.run.pr ? `Merged #${x.run.pr.number}` : 'Merged')}>
-                  Merge
-                </Button>
-              </>
-            ) : (
-              <>
-                <Button size="small" variant="quiet" onClick={() => a.open(x.sentinel.id)}>
-                  Open
-                </Button>
-                {x.kind === 'trouble' ? null : (
-                  <Button size="small" variant="primary" icon="play" onClick={() => void a.setPaused(x.sentinel, false)}>
-                    {x.kind === 'failing' ? 'Resume' : 'Turn On'}
-                  </Button>
-                )}
-              </>
-            )}
-          </div>
-        ))}
-      </div>
-    </section>
-  );
-}
-
-/** A sentinel's row: what it is and does above, what it found last as the main line, its recent runs as dots, when it runs next. */
-const WatchRow = memo(function WatchRow({ item, state, now, a }: { item: Sentinel; state: SentinelState; now: number; a: SentinelActions }) {
-  const row = rowOf(state, item, now);
-  const dots = dotsOf(state, item.id, now);
-  const menu = (): ActionItem[] => sentinelMenu(item, lastRunOf(state, item.id), a);
-  const broken = item.pausedWhy && item.pausedWhy !== CLAUDE_CHANGED;
-  return (
-    <ActionsContext items={menu}>
-      <div
-        role="row"
-        tabIndex={0}
-        className={s.row}
-        data-paused={item.paused || undefined}
-        data-sentinel={item.id}
-        onClick={() => a.open(item.id)}
-        onKeyDown={(e) => e.key === 'Enter' && e.target === e.currentTarget && a.open(item.id)}
-        aria-label={`${item.name}, ${row.sentence}${item.paused ? ', paused' : ''}`}
-      >
-        <TriggerDisc kind={item.trigger.kind} paused={item.paused} size={28} />
-        <span className={s.rowMain}>
-          <span className={s.rowTop}>
-            <span className={s.rowName}>{item.name}</span>
-            <span className={s.rowWhat}>
-              {row.sentence} · {doesLine(item)}
-            </span>
-          </span>
-          <span className={s.found} data-state={row.last?.state} title={row.last?.headline}>
-            {broken ? <span className={s.problem}>{pausedWords(item)} · </span> : item.paused ? <span className={s.quiet}>{pausedWords(item) ?? 'Paused'} · </span> : row.trouble ? <span className={s.problem}>Can’t watch: {row.trouble} · </span> : null}
-            {row.last ? (row.last.state === 'done' || row.last.state === 'skipped' ? row.last.headline : `${row.last.label}: ${row.last.headline}`) : 'Hasn’t run yet'}
-          </span>
-        </span>
-        <span className={s.dots} aria-label={`Last ${dots.length} runs`}>
-          {dots.map((d) => (
-            <Tip key={d.id} label={d.label}>
-              <i data-tone={RUN_STATE_INFO[d.state].tone} data-live={d.state === 'running' || undefined} />
-            </Tip>
-          ))}
-        </span>
-        <span className={s.next}>{row.last && !item.paused ? (row.next ?? (item.trigger.kind === 'manual' ? 'by hand' : 'on its event')) : item.paused ? '' : (row.next ?? '')}</span>
-        <span className={s.rowMore} onClick={(e) => e.stopPropagation()}>
-          <ActionsDropdown items={menu()}>
-            <IconButton size="small" icon="more" label={`What to do with ${item.name}`} />
-          </ActionsDropdown>
-        </span>
-      </div>
-    </ActionsContext>
-  );
-});
-
-/**
- * What came back, as messages: each sentinel's latest run, newest first, with what it left (Claude's
- * report rendered, else its one line, else that it's done and how long it took). A click opens the run.
- */
-function Latest({ state, scope, now, a }: { state: SentinelState; scope: string | undefined; now: number; a: SentinelActions }) {
-  const [all, setAll] = useState(false);
-  const latest = latestOf(state, scope);
-  if (!latest.length) return null;
-  const shown = all ? latest : latest.slice(0, LATEST_FIRST);
-  return (
-    <div className={s.latest} role="feed" aria-label="What came back">
-      <div className={s.latestHead}>What came back</div>
-      <div className={s.messages}>
-        {shown.map(({ sentinel, run }) => (
-          <Message key={run.id} sentinel={sentinel} run={run} now={now} a={a} />
-        ))}
-      </div>
-      {latest.length > LATEST_FIRST ? (
-        <button type="button" className={s.messageMore} style={{ marginTop: 8 }} onClick={() => setAll(!all)}>
-          {all ? 'Show fewer' : `Show ${latest.length - LATEST_FIRST} more`}
-        </button>
-      ) : null}
-    </div>
-  );
-}
-
-const Message = memo(function Message({ sentinel, run, now, a }: { sentinel: Sentinel; run: RunSummary; now: number; a: SentinelActions }) {
-  const api = useApi();
-  const projects = useApp((st) => st.projects);
-  const project = sentinel.projectId ? projects.find((p) => p.id === sentinel.projectId) : undefined;
-  const [report, setReport] = useState<string>();
-  const [open, setOpen] = useState(false);
-  const ended = run.state !== 'running' && run.state !== 'queued';
-  useEffect(() => {
-    if (!ended) return;
-    let alive = true;
-    api.sentinel.runGet(run.id).then(
-      (r) => alive && setReport(r.report?.trim() || undefined),
-      () => undefined,
-    );
-    return () => {
-      alive = false;
-    };
-  }, [api, run.id, ended]);
-  const line = headlineOf(run);
-  // The report's first line is the headline: the rest is what's worth reading.
-  const rest = report && report.split('\n')[0]?.replace(/^#+\s*/, '').trim() === line.trim() ? report.split('\n').slice(1).join('\n').trim() : report;
-  return (
-    <article className={s.message} data-state={run.state} data-run={run.id} aria-label={`${sentinel.name}: ${line}`}>
-      <button type="button" className={s.messageHead} onClick={() => a.openRun(run.id)}>
-        <Disc icon={iconOf(sentinel.icon)} tone={run.state === 'failed' ? 'paused' : 'clock'} size={22} />
-        <strong>{sentinel.name}</strong>
-        {project ? <ProjectIcon id={project.id} name={project.name} size={13} /> : <Icon name="laptop" size={12} />}
-        <span className={s.messageWhen}>{ago(run.endedAt ?? run.startedAt, now)}</span>
-        <span className={s.grow} />
-        {run.state === 'done' ? null : <RunPill state={run.state} />}
-      </button>
-      <div className={s.messageLine}>{line}</div>
-      {rest ? (
-        <div className={s.messageBody} data-open={open || undefined}>
-          <Markdown text={rest} tasks />
-        </div>
-      ) : run.state === 'done' && !run.headline ? (
-        <div className={s.messageQuiet}>Done · {durationText(runDuration(run, now))}</div>
-      ) : null}
-      {rest && rest.length > 280 ? (
-        <button type="button" className={s.messageMore} onClick={() => setOpen(!open)}>
-          {open ? 'Show less' : 'Show all'}
-        </button>
-      ) : null}
-    </article>
-  );
-});
 
 // ---------------------------------------------------------------- the first visit
 

@@ -12,6 +12,9 @@
 .words {
   color: var(--text-2);
 }
+.quiet {
+  color: var(--text-3);
+}
 .grow {
   flex: 1;
 }

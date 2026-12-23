@@ -4,6 +4,7 @@ import type { MessageSocket } from '../net/transport.js';
 import { applyEvents } from '../shared/factory-events.js';
 import type { FactoryView } from '../shared/factory.js';
 import type { AskPort } from '../machines/factory-asks.js';
+import { MAX_FEED_CHARS, tooBigToAnswer } from '../ipc/link-limits.js';
 import { mayHaveRun, safeToRepeat } from '../ipc/repeat-safe.js';
 
 /**
@@ -69,9 +70,10 @@ const PONG_MS = 10_000;
 const FINAL_CODES: ReadonlySet<number> = new Set([4001, 4004, 4010]);
 /** What a member hears once the factory let them go (4010), until a link opens again (BLG-1670). */
 export const NOT_A_MEMBER = 'You are no longer a member of this factory.';
-/** Caps (BLG-1677): calls in flight or waiting for a link, and the biggest frame taken from the factory. */
+/** Cap (BLG-1677): calls in flight or waiting for a link. The biggest frame taken from the factory is MAX_FEED_CHARS. */
 export const MAX_CALLS = 100;
-export const MAX_FRAME_CHARS = 4 * 1024 * 1024;
+/** The call a frame answers, read from its start alone. */
+const ANSWERS = /^\{"t":"result","id":"([^"\\]{1,200})"/;
 
 interface Pending {
   readonly resolve: (v: unknown) => void;
@@ -226,7 +228,10 @@ export class FactoryLink {
       socket.on('message', (text) => {
         this.stats.bytesIn += text.length;
         // A frame past the cap is never parsed: the view is asked for again instead.
-        if (text.length > MAX_FRAME_CHARS) {
+        if (text.length > MAX_FEED_CHARS) {
+          // An answer from an older factory, which doesn't check: its call fails now, not at its timeout.
+          const answered = ANSWERS.exec(text.slice(0, 300))?.[1];
+          if (answered !== undefined) return this.heard(socket, { t: 'result', id: answered, ok: false, error: tooBigToAnswer(text.length, MAX_FEED_CHARS) });
           this.opts.log?.(`factory link: a frame of ${text.length} characters was too big; asking for the view again`);
           if (welcomed) this.askSnapshot(socket);
           return;
@@ -296,6 +301,7 @@ export class FactoryLink {
       this.opts.asks?.heard(id, frame.ask, { ack: (state) => say({ t: 'member_ack', id, state }), answer: (answer) => say({ t: 'member_answer', id, answer }) });
       return;
     }
+    if (frame.t === 'member_ask_go') return this.opts.asks?.go?.(String(frame.id));
     if (frame.t === 'member_ask_stop') return this.opts.asks?.stop(String(frame.id));
     if (frame.t === 'factory_snapshot') {
       this.stats.snapshots++;

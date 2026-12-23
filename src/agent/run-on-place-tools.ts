@@ -13,13 +13,13 @@ export const RUN_ON_PLACE_TOOL = 'mcp__beluga__run_on_place';
 export function runOnPlaceToolDef(places: PlacesBridge) {
   return tool(
     'run_on_place',
-    'Run one command (the project’s tests, a build) on another place your user has: one of their computers or a factory they are in (run_options lists them with their state), on a copy of this worktree as it is now (its branch and changes not committed; nothing here is committed or moved). In a chat with no worktree, the chat’s own files go instead. It runs in a short-lived copy there, which is deleted afterwards unless keep is true. Its output and exit code come back, and the files you name in artifacts (paths or globs in the worktree, like "coverage/**" or "test-results.xml"; up to 10 MB each, 25 MB in all) are saved in this worktree’s .beluga/scratch/from-<place>/. Use it for heavy work while you keep working here.',
+    'Run one command (the project’s tests, a build) on another place your user has: one of their computers or a factory they are in (run_options lists them with their state), on a copy of this worktree as it is now (its branch and changes not committed, but never secret files; nothing here is committed, moved or pushed). In a chat with no worktree, the chat’s own files go instead. The copy stays there for about an hour after a run, passed or failed, with its installed dependencies and build caches: after a fix here, run it again and only what changed goes. Each run starts from exactly these files, so what an earlier run changed there is undone (what git ignores stays). It is deleted after that hour, or when this chat is archived or deleted; keep: true keeps it until your user deletes it. Its output and exit code come back, and the files you name in artifacts (paths or globs in the worktree, like "coverage/**" or "test-results.xml"; up to 10 MB each, 25 MB in all) are saved in this worktree’s .beluga/scratch/from-<place>/. Use it for heavy work while you keep working here.',
     {
       place: z.string().min(1).max(200).describe('The computer’s or factory’s name'),
       command: z.string().min(1).max(4000).describe('The command, run in the worktree’s folder there'),
       artifacts: z.array(z.string().min(1).max(400)).max(20).optional().describe('Paths or globs in the worktree to bring back (test reports, a build)'),
-      keep: z.boolean().optional().describe('Keep its worktree there afterwards'),
-      timeout_sec: z.number().int().min(1).max(3600).optional().describe('Stop it after this long (default 120; up to 540 on a computer)'),
+      keep: z.boolean().optional().describe('Keep its copy there until your user deletes it. Not needed for a rerun'),
+      timeout_sec: z.number().int().min(1).max(3600).optional().describe('Stop it after this long (default 120)'),
     },
     async (a) => {
       try {

@@ -1,9 +1,10 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect } from 'react';
-import { ActivityIndicator, View } from 'react-native';
+import { ActivityIndicator, Alert, View } from 'react-native';
 import type { ChatResolveResult } from '../../../src/companion/calls';
 import { type ChatRef, chatLinkAnswer, parseChatRef } from '../../../src/shared/chat-ref';
 import { useLink, useComputerWords } from '../lib/hooks';
+import type { Call } from '../lib/link/calls';
 import { calls } from '../lib/link/calls';
 import { store } from '../lib/store';
 import { color } from '../lib/theme';
@@ -34,6 +35,7 @@ export default function ChatLink() {
         if (!alive) return;
         const answer = chatLinkAnswer(chat);
         if (answer.opens) router.replace(`/conv/${encodeURIComponent(target.channel)}`);
+        else if (chat?.knock && store.supports('chatKnock')) askToKnock(`${target.owner}/${target.channel}`, chat.knock);
         else leave(answer.say);
       },
       () => alive && leave(`${w.Your} is away.`),
@@ -56,6 +58,26 @@ function refOf(text: string): ChatRef | undefined {
   } catch {
     return undefined;
   }
+}
+
+/** A friend's chat that isn't shared with you: knock, or take back the knock they haven't answered. */
+function askToKnock(ref: string, { name, waiting }: { readonly name: string; readonly waiting?: string | undefined }): void {
+  const call = (what: Call, done: string): void => {
+    store.call(what, { queue: false }).then(
+      () => leave(done),
+      (err: unknown) => leave(err instanceof Error ? err.message : 'That didn’t go through.'),
+    );
+  };
+  if (waiting)
+    Alert.alert(`Waiting for ${name} to let you in`, 'You get a notification when they answer.', [
+      { text: 'Close', style: 'cancel', onPress: () => leave() },
+      { text: 'Take Back', onPress: () => call(calls.cancelChatKnock(waiting), 'Taken back.') },
+    ], { cancelable: false });
+  else
+    Alert.alert(`This chat is on ${name}’s computer`, `It isn’t shared with you. Knock to ask ${name} to let you in.`, [
+      { text: 'Cancel', style: 'cancel', onPress: () => leave() },
+      { text: 'Knock', onPress: () => call(calls.knockOnChat(ref), `You knocked. You hear when ${name} answers.`) },
+    ], { cancelable: false });
 }
 
 function leave(say?: string): void {

@@ -10,6 +10,7 @@ import { insideFolder, mentionsSecret } from '../agent/policy.js';
 import { isSignInStore, signInStoreVeto } from '../agent/sign-in-stores.js';
 import { type ShellRunner, keepTail, runShell } from '../core/peer-run.js';
 import { expandPath } from '../core/remote-work.js';
+import { MentionAsk } from '../core/slack/protocol.js';
 import { isNeverSent, isSecretPath, realOf } from '../core/shares.js';
 import { writeJson } from '../net/mesh/files.js';
 import { THIS_COMPUTER } from '../shared/assistant.js';
@@ -38,6 +39,8 @@ import type { FactoryChat, FactoryChats } from './factory-chats.js';
  *   per message of yours. Allow for this message covers its commands in one project, as long;
  * - asks you each time: a branch it wants pushed with your GitHub (asked-branch.ts), a file it wants to
  *   put here (asked-file.ts), and its chat coming here;
+ * - your own Slack mentions, handed to this computer to start (BLG-1783): no card, as the factory sends
+ *   ids only and this computer reads the message from Slack and checks that you wrote it;
  * - never, and never asked: keys, sign-ins, .env files (they have their own ask), git's own files,
  *   Beluga's folder. By the path named and by where it really leads, before the ask and at the read.
  */
@@ -47,6 +50,8 @@ export const ANSWER_MS = 5 * 60_000;
 const DEFAULT_SECONDS = 60;
 /** One yes to your Chrome, or to a message's commands, lasts this long, and never past the message it was for. */
 const MESSAGE_MS = 60 * 60_000;
+/** How long a mention this computer has waits to be given to it. */
+const GO_MS = 10_000;
 const MAX_WAITING = 3;
 const MAX_AT_ONCE = 6;
 /** What one message of yours lets its agent take, asked or not. */
@@ -112,6 +117,8 @@ export interface FactoryAsksDeps {
   /** Where Always is kept. */
   readonly file: string;
   readonly run?: ShellRunner;
+  /** A Slack mention the factory offers: how to start it here, or undefined when it isn't yours to start here. */
+  readonly mention?: (factory: string, ask: MentionAsk) => (() => Promise<void>) | undefined;
   /** Your MCP servers' tools, through your own Claude Code (undefined: it isn't here). */
   readonly tools?: () => OwnTools | undefined;
   /** Your launch flags leave Chrome on. */
@@ -127,6 +134,8 @@ export interface FactoryAsksDeps {
 export interface AskPort {
   readonly heard: (id: string, ask: unknown, reply: AskReply) => void;
   readonly stop: (id: string) => void;
+  /** The mention this computer said it has is its own to start now. */
+  readonly go?: (id: string) => void;
   /** The link went: whatever waits or runs for it ends. */
   readonly gone: () => void;
 }
@@ -197,6 +206,8 @@ export class FactoryAsks {
   private readonly live = new Map<string, Live>();
   private readonly spent = new Map<string, Spent>();
   private waiting = new Map<string, number>();
+  /** Mentions this computer has, not given to it yet. */
+  private readonly offered = new Map<string, { readonly factory: string; readonly settle: (go: boolean) => void }>();
 
   constructor(private readonly deps: FactoryAsksDeps) {}
 
@@ -204,8 +215,15 @@ export class FactoryAsks {
     const key = (id: string): string => `${factory} ${id}`;
     return {
       heard: (id, ask, reply) => void this.take(factory, key(id), ask, reply),
-      stop: (id) => this.live.get(key(id))?.stop.abort(),
-      gone: () => this.end((l) => l.factory === factory),
+      stop: (id) => {
+        this.live.get(key(id))?.stop.abort();
+        this.offered.get(key(id))?.settle(false);
+      },
+      go: (id) => this.offered.get(key(id))?.settle(true),
+      gone: () => {
+        this.end((l) => l.factory === factory);
+        for (const o of [...this.offered.values()]) if (o.factory === factory) o.settle(false);
+      },
     };
   }
 
@@ -247,6 +265,8 @@ export class FactoryAsks {
   }
 
   private async take(factory: string, key: string, raw: unknown, reply: AskReply): Promise<void> {
+    const mention = MentionAsk.safeParse(raw);
+    if (mention.success) return this.mention(factory, key, mention.data, reply);
     const parsed = ComputerAsk.safeParse(raw);
     if (!parsed.success) return reply.answer(refused(NOT_KNOWN));
     const { chat, want } = parsed.data;
@@ -274,6 +294,30 @@ export class FactoryAsks {
     if (stop.signal.aborted) answer = { state: 'declined', text: 'Stopped.' };
     this.deps.log?.(`factory asks: ${this.deps.factoryName(factory)}, ${chat}: ${want.kind}${want.kind === 'read' ? ` ${want.path}` : want.kind === 'run' ? ` ${want.command}` : want.kind === 'tool' ? ` ${want.tool}` : want.kind === 'branch' ? ` ${JSON.stringify(want.branch)}` : want.kind === 'save' ? ` ${JSON.stringify(want.name)}` : ''}: ${answer.state}`);
     reply.answer(answer);
+  }
+
+  /** A Slack mention of yours: this computer says it has it, and starts it only once it is told to go (ask-member.ts). */
+  private async mention(factory: string, key: string, ask: MentionAsk, reply: AskReply): Promise<void> {
+    const start = this.offered.has(key) ? undefined : this.deps.mention?.(factory, ask);
+    if (!start) return reply.answer(refused('That mention can’t start on this computer.'));
+    const go = await new Promise<boolean>((resolve) => {
+      const settle = (yes: boolean): void => {
+        clearTimeout(timer);
+        this.offered.delete(key);
+        resolve(yes);
+      };
+      const timer = setTimeout(() => settle(false), GO_MS);
+      this.offered.set(key, { factory, settle });
+      reply.ack('working');
+    });
+    if (!go) return;
+    try {
+      await start();
+      reply.answer(sent(''));
+    } catch (err) {
+      this.deps.log?.(`factory asks: a mention didn’t start: ${err instanceof Error ? err.message : String(err)}`);
+      reply.answer(refused('That mention didn’t start on this computer.'));
+    }
   }
 
   private decide(want: ComputerWant, job: Job): Promise<ComputerAnswer> {

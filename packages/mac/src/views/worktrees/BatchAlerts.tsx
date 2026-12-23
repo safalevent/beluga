@@ -59,7 +59,7 @@ export function BatchAlert({ batch, rows, rebuildable, onConfirm, onCancel }: { 
             <p>You can’t undo this. To keep the work, archive {n === 1 ? 'it' : 'them'} instead.</p>
           </>
         }
-        confirm={{ label: family.loses ? 'Delete Anyway' : `Delete ${plural(n, 'Worktree')}`, destructive: true, disabled: !family.checked, onClick: () => onConfirm(family.told) }}
+        confirm={{ label: family.loses ? 'Delete Anyway' : `Delete ${plural(n, 'Worktree')}`, destructive: true, disabled: !family.checked, onClick: () => (family.answer(), onConfirm(family.told)) }}
         onCancel={onCancel}
       >
         {family.box}
@@ -85,7 +85,7 @@ export function BatchAlert({ batch, rows, rebuildable, onConfirm, onCancel }: { 
             <p>You can’t undo this.</p>
           </>
         }
-        confirm={{ label: family.loses ? 'Delete Anyway' : `Delete ${plural(n, 'Worktree')}`, destructive: true, disabled: !family.checked, onClick: () => onConfirm(family.told) }}
+        confirm={{ label: family.loses ? 'Delete Anyway' : `Delete ${plural(n, 'Worktree')}`, destructive: true, disabled: !family.checked, onClick: () => (family.answer(), onConfirm(family.told)) }}
         onCancel={onCancel}
       >
         {family.box}
@@ -114,7 +114,7 @@ export function BatchAlert({ batch, rows, rebuildable, onConfirm, onCancel }: { 
           {outside ? <p>{outside === 1 ? 'One was' : `${outside} were`} made outside Beluga: the app that made {outside === 1 ? 'it' : 'them'} may still have {outside === 1 ? 'it' : 'them'} open.</p> : null}
         </>
       }
-      confirm={{ label: `Archive ${plural(n, 'Worktree')}`, onClick: () => onConfirm([]) }}
+      confirm={{ label: `Archive ${plural(n, 'Worktree')}`, onClick: () => (family.answer(), onConfirm([])) }}
       onCancel={onCancel}
     >
       {family.box}

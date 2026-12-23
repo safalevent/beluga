@@ -101,7 +101,7 @@ export class TailscaleReach {
         if ((err as { code?: string }).code !== 'ENOENT') throw err;
       }
     }
-    throw new Error(`Tailscale isn’t installed here. ${INSTALL_TAILSCALE}`);
+    throw Object.assign(new Error(`Tailscale isn’t installed here. ${INSTALL_TAILSCALE}`), { code: 'NOT_INSTALLED' });
   }
 
   /** Run the tailscale program with these arguments (the factory's lock asks whois and status, BLG-1582). */

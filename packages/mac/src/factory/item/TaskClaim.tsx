@@ -9,8 +9,8 @@ import { taskClaimState } from './owner-actions.js';
 import { DoItHere, doneWhere } from './task-here.js';
 
 /**
- * A board task on a factory's plan (BLG-1572): Claim one nobody holds, then Start Here (its worktree
- * starts on the factory, Claimed, yours); Release for whoever has it or an admin. One someone else
+ * A board task on a factory's plan (BLG-1572): Take It on one nobody holds, then Start Here (its worktree
+ * starts on the factory, yours, for people to see); Give Back for whoever has it or an admin. One someone else
  * holds says who.
  */
 export function TaskClaim({ factory, task, you }: { readonly factory: FactoryView; readonly task: ClaimableTask; readonly you: string | undefined }) {
@@ -41,7 +41,7 @@ export function TaskClaim({ factory, task, you }: { readonly factory: FactoryVie
       {state === 'free' ? (
         <>
           <Button size="small" onClick={() => void call('factory.claim', [factory.id, ref], `${task.key} is yours now.`)}>
-            Claim
+            Take It
           </Button>
           <DoItHere factory={factory} task={task} />
         </>
@@ -53,7 +53,7 @@ export function TaskClaim({ factory, task, you }: { readonly factory: FactoryVie
       ) : null}
       {state === 'yours' || state === 'release' ? (
         <Button size="small" variant="quiet" onClick={() => void call('factory.release', [factory.id, ref], `${task.key} is free again.`)}>
-          Release
+          Give Back
         </Button>
       ) : null}
     </span>

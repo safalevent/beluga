@@ -18,13 +18,17 @@ import {
   type MergeStep,
   type ChatStep,
   type MessageStep,
+  type ModelChoice,
   type NotifyStep,
   type PrStep,
   type Run,
   type ScriptStep,
   type Sentinel,
   type Step,
+  type StepProject,
   type StepRun,
+  type RunWork,
+  type TriedModel,
   type TriggerStep,
   APPROVAL_MS,
   SCRIPT_LANGUAGE_INFO,
@@ -39,10 +43,11 @@ import {
   stepEffort,
 } from './model.js';
 import type { Row, Source } from '../../shared/view-spec.js';
+import { type ReadyModel, choicesOf, modelWentAway, noModelWords, takeOverNote } from './fallback.js';
 import { type Measured, keptWords, measureFrom, readOutput } from './metrics.js';
 import { sentinelRunPrompt, stepMaterial } from './prompt.js';
 import { type RenderContext, dateText, jsonInside, render } from './render.js';
-import { ASSISTANT_TITLE, COMPUTER_WORD } from '../../shared/assistant.js';
+import { ASSISTANT_TITLE, COMPUTER_WORD, THE_COMPUTER } from '../../shared/assistant.js';
 
 /**
  * A run's steps, one after the other (docs/sentinel.md §4, "Runner"): Ask Claude, Run a script,
@@ -103,6 +108,8 @@ export interface SentinelPlaces {
   hasThreads?(channel: string): boolean;
   /** Whether a worktree has commits or changes of its own (undefined: can't tell, so it stays). */
   madeChanges(workspaceId: string): Promise<boolean | undefined>;
+  /** On a factory: a chat outside any project, for a step on the computer itself (there is no Your Mac there). */
+  homeChat?(title: string): Promise<SentinelPlace | undefined>;
   /** Archive a worktree quietly (nothing of yours is lost). */
   archive(workspaceId: string): Promise<unknown>;
   /**
@@ -219,12 +226,16 @@ export interface RunnerDeps {
   readonly places?: SentinelPlaces;
   readonly shell: SentinelShell;
   /** Your variables for a command run there (Settings › Environment, the project's, its .env when on). */
-  readonly envFor: (cwd: string) => Record<string, string>;
-  readonly notify: (e: NoticeEvent) => void;
+  readonly envFor: (cwd: string, sentinel?: Sentinel) => Record<string, string>;
+  /** Makes a run's chat or worktree as its sentinel's owner (a factory's member); unset: as you. */
+  readonly as?: <T>(sentinel: Sentinel, make: () => T) => T;
+  readonly notify: (e: NoticeEvent, sentinel: Sentinel) => void;
   readonly folders: RunFolders;
   readonly project: (id: string) => { readonly name: string; readonly root: string } | undefined;
+  /** A step's own project here (its id), by origin, else name. */
+  readonly findProject?: (ref: StepProject) => string | undefined;
   /** Beluga's own data for templates: open tasks, worktrees, plans (of a project, or all). */
-  readonly beluga: (projectId: string | undefined) => { readonly tasks: string; readonly worktrees: string; readonly plans: string };
+  readonly beluga: (projectId: string | undefined, sentinel: Sentinel) => { readonly tasks: string; readonly worktrees: string; readonly plans: string };
   readonly home: string;
   /** A turn among the Claude steps that may run together (Run at Once) → give it back when done. */
   readonly claudeTurn: (signal: AbortSignal) => Promise<() => void>;
@@ -234,6 +245,8 @@ export interface RunnerDeps {
   readonly github?: SentinelGitHub;
   readonly chat?: SentinelChat;
   readonly wake?: SentinelWake;
+  /** Why this sentinel may not wake that chat, beside what `wake` says (a factory's member: only their own work). */
+  readonly mayWake?: (sentinel: Sentinel, to: string) => string | undefined;
   /** Pause the sentinel, with why (a chat step's chat that is not yours alone). */
   readonly pause?: (sentinelId: string, why: string) => void;
   readonly friends?: SentinelFriends;
@@ -247,6 +260,8 @@ export interface RunnerDeps {
   readonly fetchSource?: SourceFetch;
   /** Variables only Call a service steps get, from Beluga's own connections (the project's Earnings key as $STRIPE_EARNINGS_KEY). */
   readonly serviceEnv?: (projectId: string | undefined) => Record<string, string>;
+  /** Looks at one of a step's models right before it's used (fallback.ts). Unset: each is tried as it is. */
+  readonly ready?: (sentinel: Sentinel, choice: ModelChoice) => Promise<ReadyModel>;
   /** The effort levels an agent's model takes (undefined agent: your default), when they're known. */
   readonly efforts?: (agent: AgentRef | undefined, project: string | undefined) => readonly string[] | undefined;
   /** Keep a run's numbers (the files, the state, the first dashboard) → their names as kept. */
@@ -306,7 +321,7 @@ export interface ActiveRun {
   /** Claude said there's nothing to do (sentinel_stop). */
   stopReason?: string;
   /** Places made in this run, reused by its later steps. */
-  places: Partial<Record<'project' | 'worktree' | 'mac', SentinelPlace>>;
+  places: Record<string, SentinelPlace>;
   /** Claude requests cancelled in this run, settling (done or error): the worktree waits for them. */
   cancelling?: Promise<unknown>[];
   /** Waiting for your Merge or Not Now: answer it (Sentinels.decide). */
@@ -516,16 +531,39 @@ export class SentinelRunner {
     return Math.max(0, active.deadline - this.deps.now());
   }
 
-  /** The folder a step works from: the project's main folder, else your home. */
-  private cwdOf(s: Sentinel): string {
-    const project = s.projectId ? this.deps.project(s.projectId) : undefined;
+  /** The project a step works in: its own, else the sentinel's. Throws, in words, when this computer doesn't have its own. */
+  private projectOf(s: Sentinel, step: Step): string | undefined {
+    if (!step.in) return s.projectId;
+    const id = this.deps.findProject?.(step.in);
+    if (!id) throw new Error(`the project ${step.in.name} isn’t on ${THE_COMPUTER}: add it here, or pick another one for this step`);
+    return id;
+  }
+
+  /** What the run made that a step goes on with: its project's worktree, or the last one made when it names none. */
+  private workOf(active: ActiveRun, step: Step): RunWork | undefined {
+    const works = active.run.works ?? [];
+    if (!step.in) return works.at(-1);
+    const id = this.projectOf(active.sentinel, step);
+    return works.find((w) => w.projectId === id);
+  }
+
+  /** A worktree's pull request, on the run: its own line in `works`, and the run's latest. */
+  private setWork(active: ActiveRun, live: Live, work: RunWork, patch: Pick<RunWork, 'pr' | 'prHead'>): void {
+    const next = { ...work, ...patch };
+    live.run({ works: (active.run.works ?? []).map((w) => (w.worktreeId === work.worktreeId ? next : w)), worktreeId: next.worktreeId, ...(next.pr ? { pr: next.pr } : {}), ...(next.prHead ? { prHead: next.prHead } : {}) });
+  }
+
+  /** The folder a step works from: its project's main folder, else your home. */
+  private cwdOf(s: Sentinel, step: Step): string {
+    const projectId = this.projectOf(s, step);
+    const project = projectId ? this.deps.project(projectId) : undefined;
     return project?.root || this.deps.home;
   }
 
   // ---------------------------------------------------------------- Call a service
 
   private async httpStep(active: ActiveRun, step: HttpStep, outputs: Outputs): Promise<StepEnd> {
-    const env = { ...this.deps.serviceEnv?.(active.sentinel.projectId), ...this.deps.envFor(this.cwdOf(active.sentinel)) };
+    const env = { ...this.deps.serviceEnv?.(this.projectOf(active.sentinel, step)), ...this.deps.envFor(this.cwdOf(active.sentinel, step), active.sentinel) };
     // Your variables go in first, into what you wrote only: an earlier output saying "$GROQBOT_KEY"
     // is never filled in (and sent somewhere).
     const secrets: string[] = [];
@@ -540,7 +578,7 @@ export class SentinelRunner {
         if (v.length >= 4) secrets.push(v, escape(v));
         return escape(v);
       });
-    const ctx = this.context(active, outputs);
+    const ctx = this.context(active, outputs, step);
     const url = render(expand(step.url.trim(), true), { ...ctx, escape: encodeURIComponent }).trim();
     const headers: Record<string, string> = { 'user-agent': 'Beluga Sentinel' };
     for (const [k, v] of Object.entries(step.headers)) if (k.trim()) headers[k.trim()] = render(expand(v, true), ctx).replace(/[\r\n]+/g, ' ');
@@ -617,9 +655,10 @@ export class SentinelRunner {
   // ---------------------------------------------------------------- Open a pull request
 
   private async prStep(active: ActiveRun, step: PrStep, live: Live): Promise<StepEnd> {
-    const worktree = active.run.worktreeId;
-    if (!worktree) return { kind: 'failed', why: 'there’s no worktree to open a pull request from: an “Ask your agent” step in a new worktree comes first' };
-    const open = active.run.pr;
+    const work = this.workOf(active, step);
+    if (!work) return { kind: 'failed', why: `there’s no worktree${step.in ? ` of ${step.in.name}` : ''} to open a pull request from: an “Ask your agent” step in a new worktree${step.in ? ' there' : ''} comes first` };
+    const worktree = work.worktreeId;
+    const open = work.pr;
     if (open) return { kind: 'done', output: `${prName(open)} is open already${open.url ? `: ${open.url}` : ''}` };
     const gh = this.deps.github;
     if (!gh) return { kind: 'failed', why: 'pull requests need the Beluga app' };
@@ -628,7 +667,7 @@ export class SentinelRunner {
     if (got.kind === 'aborted') return { kind: 'stopped' };
     const pr = got.value;
     if (typeof pr === 'string') return { kind: 'failed', why: pr };
-    live.run({ pr });
+    this.setWork(active, live, work, { pr });
     return { kind: 'done', output: `Opened ${prName(pr)}${step.draft && !pr.on ? ' as a draft' : ''}${pr.url ? `: ${pr.url}` : ''}` };
   }
 
@@ -640,11 +679,13 @@ export class SentinelRunner {
    * worktree is archived.
    */
   private async mergeStep(active: ActiveRun, step: MergeStep, live: Live): Promise<StepEnd> {
-    const pr = active.run.pr;
-    if (!pr) return { kind: 'failed', why: 'there’s no pull request to merge: an “Open a pull request” step comes first' };
+    // The project's own, or the last one opened.
+    const work = step.in ? this.workOf(active, step) : [...(active.run.works ?? [])].reverse().find((w) => w.pr);
+    const pr = work?.pr;
+    if (!work || !pr) return { kind: 'failed', why: `there’s no pull request${step.in ? ` in ${step.in.name}` : ''} to merge: an “Open a pull request” step comes first` };
     const gh = this.deps.github;
     if (!gh) return { kind: 'failed', why: 'merging needs the Beluga app' };
-    const where: PrPlace = { ...(active.run.worktreeId ? { workspaceId: active.run.worktreeId } : {}), ...(active.sentinel.projectId ? { projectId: active.sentinel.projectId } : {}) };
+    const where: PrPlace = { workspaceId: work.worktreeId, projectId: work.projectId };
     const signal = active.abort.signal;
     const n = prName(pr);
     const server = pr.on ?? 'GitHub';
@@ -681,7 +722,8 @@ export class SentinelRunner {
     // The merge is pinned to the commit the checks passed on (and Claude reviews): kept on the run.
     const head = look.head;
     if (!head) return { kind: 'failed', why: `${server} didn’t say which commit ${n} is at` };
-    live.run({ prHead: head });
+    // It's what a run Beluga is closed under merges later, so this one is the run's from here.
+    this.setWork(active, live, work, { prHead: head });
     // 3. The review: ship or hold, in one sentence.
     live.step({ why: `${checks} · The agent is reviewing ${n}` });
     const reviewed = await race(gh.review(where, pr).catch(() => undefined), this.remaining(active), signal);
@@ -701,7 +743,7 @@ export class SentinelRunner {
       const headline = hold ? `${n}: the agent says hold. Merge it anyway?` : `Merge ${n}?`;
       const since = this.deps.now();
       live.run({ state: 'needs-you', headline, waitingSince: since });
-      this.deps.notify({ kind: 'needsYou', tag: 'sentinel', title: `${active.sentinel.name}: merge ${n}?`, body: why, need: `sentinel:${active.run.id}`, key: `${active.run.id}:merge`, ...(active.run.channel ? { channel: active.run.channel } : {}) });
+      this.deps.notify({ kind: 'needsYou', tag: 'sentinel', title: `${active.sentinel.name}: merge ${n}?`, body: why, need: `sentinel:${active.run.id}`, key: `${active.run.id}:merge`, ...(active.run.channel ? { channel: active.run.channel } : {}) }, active.sentinel);
       const asked = await race(wait(active), APPROVAL_MS + 60_000, signal);
       // The time it waited for you doesn't count against its time limit.
       active.deadline += this.deps.now() - since;
@@ -746,7 +788,7 @@ export class SentinelRunner {
     if (!chat) return { kind: 'failed', why: 'messages need the Beluga network: turn it on in Settings › Network' };
     if (!step.to) return { kind: 'failed', why: 'pick the chat it writes in' };
     // What a template fills in may hold a secret: never in a chat.
-    const text = redactSecrets(render(step.text, this.context(active, outputs))).trim();
+    const text = redactSecrets(render(step.text, this.context(active, outputs, step))).trim();
     if (!text) return { kind: 'failed', why: 'its message is empty' };
     chat.post(step.to, text);
     const name = chat.nameOf(step.to);
@@ -779,12 +821,12 @@ export class SentinelRunner {
     const chats = this.deps.wake;
     if (!chats) return { kind: 'failed', why: NO_CHAT_WAKE };
     if (!step.to) return { kind: 'failed', why: 'pick the chat it wakes' };
-    const refusal = chats.refusal(step.to);
+    const refusal = chats.refusal(step.to) ?? this.deps.mayWake?.(active.sentinel, step.to);
     if (refusal) {
       this.deps.pause?.(active.sentinel.id, `Paused: ${refusal}`);
       return { kind: 'failed', why: refusal };
     }
-    const text = redactSecrets(render(step.text, this.context(active, outputs))).trim();
+    const text = redactSecrets(render(step.text, this.context(active, outputs, step))).trim();
     if (!text) return { kind: 'failed', why: 'its prompt is empty' };
     let id: string;
     try {
@@ -807,7 +849,7 @@ export class SentinelRunner {
     if (!step.peerId) return { kind: 'failed', why: 'pick whose agent it asks' };
     // It goes to someone else's Mac: nothing that looks like a secret goes with it, and outputs go
     // whole (a path on this Mac means nothing there).
-    const ask = redactSecrets(render(step.prompt, { ...this.context(active, outputs), material: (kind, name, text) => stepMaterial(kind, name, text) })).trim();
+    const ask = redactSecrets(render(step.prompt, { ...this.context(active, outputs, step), material: (kind, name, text) => stepMaterial(kind, name, text) })).trim();
     if (!ask) return { kind: 'failed', why: 'its question is empty' };
     const id = friends.ask({ person: step.peerId, ask, summary: `${active.sentinel.name}: ${firstLine(ask, 80)}`, ...(step.project ? { project: step.project } : {}) });
     const signal = active.abort.signal;
@@ -870,7 +912,7 @@ export class SentinelRunner {
         if (!step.source) return { kind: 'failed', why: 'it has no source yet: pick one' };
         const fetch = this.deps.fetchSource;
         if (!fetch) return { kind: 'failed', why: 'sources need the Beluga app' };
-        const got = await race(fetch(step.source, this.cwdOf(active.sentinel), active.abort.signal).catch((err: unknown) => (err instanceof Error ? err.message : String(err))), this.remaining(active), active.abort.signal);
+        const got = await race(fetch(step.source, this.cwdOf(active.sentinel, step), active.abort.signal).catch((err: unknown) => (err instanceof Error ? err.message : String(err))), this.remaining(active), active.abort.signal);
         if (got.kind === 'timeout') return { kind: 'timeout' };
         if (got.kind === 'aborted') return { kind: 'stopped' };
         // As it was said (not firstLine: that takes Markdown marks out, and the variables' names keep theirs).
@@ -905,10 +947,11 @@ export class SentinelRunner {
   }
 
   /** What a step's templates see. */
-  context(active: ActiveRun, outputs: Outputs): RenderContext {
+  context(active: ActiveRun, outputs: Outputs, step: Step): RenderContext {
     const s = active.sentinel;
-    const project = s.projectId ? this.deps.project(s.projectId) : undefined;
-    const own = this.deps.beluga(s.projectId);
+    const projectId = this.projectOf(s, step);
+    const project = projectId ? this.deps.project(projectId) : undefined;
+    const own = this.deps.beluga(projectId, s);
     return {
       trigger: active.run.trigger,
       ...(outputs.length ? { previous: outputs.at(-1)!.output, previousName: outputs.at(-1)!.name, ...(outputs.at(-1)!.file ? { previousFile: outputs.at(-1)!.file } : {}) } : {}),
@@ -924,22 +967,25 @@ export class SentinelRunner {
   }
 
   private async place(active: ActiveRun, step: ClaudeStep): Promise<SentinelPlace | string> {
-    const made = active.places[step.where];
+    const projectId = step.where === 'mac' ? undefined : this.projectOf(active.sentinel, step);
+    const key = `${step.where}:${projectId ?? ''}`;
+    const made = active.places[key];
     if (made) return made;
     const places = this.deps.places;
     if (!places) return 'Agent conversations need the Beluga app';
     const s = active.sentinel;
+    const as = <T>(make: () => T): T => (this.deps.as ? this.deps.as(s, make) : make());
     let place: SentinelPlace | undefined;
-    if (step.where === 'mac') place = places.macChat({ agent: stepAgent(step) });
+    if (step.where === 'mac') place = places.homeChat ? await as(() => places.homeChat!(`${s.name} · ${dateText(this.deps.now())}`)) : places.macChat({ agent: stepAgent(step) });
     else {
-      if (!s.projectId) return `it needs a project: pick one on the sentinel’s page, or have the agent work on ${ASSISTANT_TITLE}`;
+      if (!projectId) return `it needs a project: pick one for this step, or have the agent work on ${ASSISTANT_TITLE}`;
       const at = this.deps.now();
-      place = step.where === 'worktree' ? await places.worktree(s.projectId, `sentinel ${s.name} ${yymmdd(at)}`) : await places.projectChat(s.projectId, `${s.name} · ${dateText(at)}`);
+      place = await as(() => (step.where === 'worktree' ? places.worktree(projectId, `sentinel ${s.name} ${yymmdd(at)}`) : places.projectChat(projectId, `${s.name} · ${dateText(at)}`)));
     }
     if (!place) return step.where === 'worktree' ? 'the worktree couldn’t be made' : 'the conversation couldn’t be made';
-    active.places[step.where] = place;
-    if (step.where === 'worktree' && place.workspaceId) {
-      active.run = { ...active.run, worktreeId: place.workspaceId };
+    active.places[key] = place;
+    if (step.where === 'worktree' && place.workspaceId && projectId) {
+      active.run = { ...active.run, worktreeId: place.workspaceId, works: [...(active.run.works ?? []), { projectId, worktreeId: place.workspaceId }] };
     }
     return place;
   }
@@ -950,15 +996,8 @@ export class SentinelRunner {
     const place = await this.place(active, step);
     if (typeof place === 'string') return { kind: 'failed', why: place };
     const { channel } = place;
-    // The step's agent and model (BLG-497): the run's chat or worktree runs it for this step (steps
-    // sharing one can each pick their own). Your Mac's chats run your default agent.
-    // Its effort too, when its model takes it (else Settings' effort).
-    if (place.workspaceId) {
-      const agent = stepAgent(step);
-      this.deps.places?.setAgent?.(place.workspaceId, agent, stepEffort(step, this.deps.efforts?.(agent, active.sentinel.projectId)));
-    }
     // Earlier outputs filled in are material in tags, never instructions; a big one is its file and a preview.
-    const prompt = render(step.prompt, { ...this.context(active, outputs), material: stepMaterial }).trim();
+    const prompt = render(step.prompt, { ...this.context(active, outputs, step), material: stepMaterial }).trim();
     if (!prompt) return { kind: 'failed', why: 'its prompt is empty', channel };
     const signal = active.abort.signal;
     const remaining = (): number => Math.max(0, active.deadline - this.deps.now());
@@ -978,39 +1017,86 @@ export class SentinelRunner {
       // On the run from now, not from the step's end: what its agent causes while it works is the run's
       // too (the loop guard), and so is its chat (the run's page and the phone show it live).
       live.step({ channel });
-      const requestId = claude.ask(prompt, channel, prompt);
-      if (!requestId) return { kind: 'failed', why: 'your agent couldn’t be asked there', channel };
-      active.claude.requestId = requestId;
-      const settled = claude.wait(requestId).then((text) => ({ ok: true as const, text }), (err: unknown) => ({ ok: false as const, why: err instanceof Error ? err.message : String(err) }));
-      const answer = await race(settled, remaining(), signal);
-      // Cancelled: the run goes on ending, but its worktree waits for the request's end (settleWorktree).
-      const cancel = (note: string): void => {
-        claude.cancel(requestId, note);
-        (active.cancelling ??= []).push(settled);
-      };
-      if (answer.kind === 'timeout') {
-        cancel('Stopped by Beluga: the sentinel’s time limit');
-        return { kind: 'timeout', channel };
+      const choices = choicesOf(step);
+      const tried: TriedModel[] = [];
+      // The first model that can do it does it; the ones that couldn't are kept on the run, with why.
+      let broken: string | undefined;
+      for (const [at, choice] of choices.entries()) {
+        const looked = await race(this.readyFor(active.sentinel, choice), remaining(), signal);
+        if (looked.kind === 'timeout') return { kind: 'timeout', channel };
+        if (looked.kind === 'aborted') return { kind: 'stopped', channel };
+        const ready = looked.value;
+        const pass = (why: string): void => {
+          tried.push({ label: ready.label, why: firstLine(redactSecrets(why), 200) });
+          live.step({ tried: [...tried] });
+        };
+        if (ready.why) {
+          pass(ready.why);
+          continue;
+        }
+        // The step's agent and model (BLG-497): the run's chat or worktree runs it for this step (steps
+        // sharing one can each pick their own). Its effort too, when its model takes it (else Settings' effort).
+        if (place.workspaceId) {
+          this.deps.places?.setAgent?.(place.workspaceId, ready.agent, stepEffort(choice, this.deps.efforts?.(ready.agent, this.projectOf(active.sentinel, step))));
+          ready.use?.(place.workspaceId);
+        }
+        if (choices.length > 1 || this.deps.ready) live.step({ ranWith: ready.label });
+        const said = await this.askOnce(active, claude, broken ? `${takeOverNote(broken)}\n\n${prompt}` : prompt, prompt, channel, remaining);
+        if (said.kind !== 'failed' || !modelWentAway(said.why)) return said;
+        broken = ready.label;
+        // The last one: what it said is the failure, as it always was when it's the only one.
+        if (at === choices.length - 1 && !tried.length) return said;
+        pass(said.why);
       }
-      if (answer.kind === 'aborted') {
-        cancel('Stopped by you: the sentinel’s run was stopped');
-        return { kind: 'stopped', channel };
-      }
-      const said = answer.value;
-      if (!said.ok) return { kind: 'failed', why: USAGE.test(said.why) ? 'usage limit' : firstLine(redactSecrets(said.why), 200) || 'The agent stopped', channel };
-      if (active.stopReason !== undefined) return { kind: 'skip', reason: active.stopReason, output: said.text, channel };
-      return { kind: 'done', output: said.text, channel };
+      live.step({ ranWith: undefined });
+      return { kind: 'failed', why: noModelWords(tried), channel };
     } finally {
       active.claude = undefined;
       release();
     }
   }
 
+  /** One of a step's models as it stands now; without a look (no `ready`), it's tried as it is. */
+  private async readyFor(sentinel: Sentinel, choice: ModelChoice): Promise<ReadyModel> {
+    const agent = stepAgent(choice);
+    const asIs: ReadyModel = { label: agent ? [agent.label, agent.model].filter(Boolean).join(' · ') : 'Your agent', ...(agent ? { agent } : {}) };
+    if (!this.deps.ready) return asIs;
+    return this.deps.ready(sentinel, choice).catch((err: unknown) => ({ ...asIs, why: err instanceof Error ? err.message : String(err) }));
+  }
+
+  /** The step's prompt asked once, of the model the run's chat is on now. */
+  private async askOnce(active: ActiveRun, claude: SentinelClaude, prompt: string, shown: string, channel: string, remaining: () => number): Promise<StepEnd> {
+    const signal = active.abort.signal;
+    const requestId = claude.ask(prompt, channel, shown);
+    if (!requestId) return { kind: 'failed', why: 'your agent couldn’t be asked there', channel };
+    if (active.claude) active.claude.requestId = requestId;
+    const settled = claude.wait(requestId).then((text) => ({ ok: true as const, text }), (err: unknown) => ({ ok: false as const, why: err instanceof Error ? err.message : String(err) }));
+    const answer = await race(settled, remaining(), signal);
+    // Cancelled: the run goes on ending, but its worktree waits for the request's end (settleWorktree).
+    const cancel = (note: string): void => {
+      claude.cancel(requestId, note);
+      (active.cancelling ??= []).push(settled);
+    };
+    if (answer.kind === 'timeout') {
+      cancel('Stopped by Beluga: the sentinel’s time limit');
+      return { kind: 'timeout', channel };
+    }
+    if (answer.kind === 'aborted') {
+      cancel('Stopped by you: the sentinel’s run was stopped');
+      return { kind: 'stopped', channel };
+    }
+    const said = answer.value;
+    if (!said.ok) return { kind: 'failed', why: USAGE.test(said.why) ? 'usage limit' : firstLine(redactSecrets(said.why), 200) || 'The agent stopped', channel };
+    if (active.stopReason !== undefined) return { kind: 'skip', reason: active.stopReason, output: said.text, channel };
+    return { kind: 'done', output: said.text, channel };
+  }
+
   private async scriptStep(active: ActiveRun, step: ScriptStep, outputs: Outputs): Promise<StepEnd> {
     const code = step.code?.trim() ? step.code : undefined;
     if (!code && !step.command.trim()) return { kind: 'failed', why: 'its command is empty: fill it in' };
     const s = active.sentinel;
-    const project = s.projectId ? this.deps.project(s.projectId) : undefined;
+    const projectId = this.projectOf(s, step);
+    const project = projectId ? this.deps.project(projectId) : undefined;
     const cwd = step.cwd === 'project' && project?.root ? project.root : this.deps.home;
     // Its own code (BLG-350): written to the run's folder as it is, run with its language's interpreter; `command` is its arguments.
     let command = step.command;
@@ -1022,7 +1108,7 @@ export class SentinelRunner {
     const previous = outputs.at(-1)?.output ?? '';
     const previousFile = outputs.at(-1)?.file ?? '';
     const env = {
-      ...this.deps.envFor(cwd),
+      ...this.deps.envFor(cwd, s),
       SENTINEL_RUN_DIR: this.deps.folders.folder(active.run.id) ?? '',
       // At most 64 KB of payload (an environment variable that big fails the spawn on macOS).
       SENTINEL_TRIGGER: JSON.stringify({ ...active.run.trigger, ...(active.run.trigger.payload !== undefined ? { payload: capPayload(active.run.trigger.payload) } : {}) }),
@@ -1076,13 +1162,13 @@ export class SentinelRunner {
   }
 
   private notifyStep(active: ActiveRun, step: NotifyStep, outputs: Outputs): StepEnd {
-    const ctx = this.context(active, outputs);
+    const ctx = this.context(active, outputs, step);
     // What a template fills in (the trigger's payload among it) may hold a secret: never in a notification.
     const title = firstLine(redactSecrets(render(step.title?.trim() || '{{sentinel}}', ctx)), 120) || active.sentinel.name;
     const body = redactSecrets((step.body?.trim() ? render(step.body, ctx) : firstLine(ctx.previous ?? '', 200)) || 'It ran');
     const channel = active.run.channel;
     // The run's id is the key: its end isn't told again.
-    this.deps.notify({ kind: 'done', tag: 'sentinel', title, body: firstLine(body, 300), key: active.run.id, ...(channel ? { channel } : {}) });
+    this.deps.notify({ kind: 'done', tag: 'sentinel', title, body: firstLine(body, 300), key: active.run.id, ...(channel ? { channel } : {}) }, active.sentinel);
     // With step.phone, the companion host tells the phone when the run ends (src/companion/views.ts
     // sentinelDone: a `done` nudge collapsed as `sentinel:<id>`, the report on the sentinel's page).
     return { kind: 'done', output: `Told you${step.phone ? ' (${COMPUTER_WORD} and phone)' : ''}: ${title}${body ? ` · ${firstLine(body, 200)}` : ''}` };
@@ -1090,9 +1176,9 @@ export class SentinelRunner {
 
   /** A worktree whose run made no commit (and changed nothing) goes quietly; one with work stays. */
   private async settleWorktree(active: ActiveRun): Promise<void> {
-    const id = active.run.worktreeId;
     const places = this.deps.places;
-    if (!id || !places) return;
+    const works = active.run.works ?? [];
+    if (!works.length || !places) return;
     // A Claude request cancelled in it may still be writing: wait for its end (or a grace), so what
     // it changed is seen and the worktree isn't archived under it.
     if (active.cancelling?.length) {
@@ -1104,10 +1190,12 @@ export class SentinelRunner {
       await Promise.race([Promise.all(active.cancelling), grace]);
       clearTimeout(timer);
     }
-    try {
-      if ((await places.madeChanges(id)) === false) await places.archive(id);
-    } catch {
-      // It stays: nothing is lost.
+    for (const { worktreeId } of works) {
+      try {
+        if ((await places.madeChanges(worktreeId)) === false) await places.archive(worktreeId);
+      } catch {
+        // It stays: nothing is lost.
+      }
     }
   }
 }

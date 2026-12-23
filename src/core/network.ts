@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { linkSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { BootstrapNode } from 'hyperdht';
 import type { Identity } from '../net/crypto.js';
@@ -19,6 +19,7 @@ import type { Lease } from '../machines/lease.js';
 import { blackbox } from './blackbox/recorder.js';
 import { handleOf } from '../shared/own-name.js';
 import type { NetworkSummary } from '../net/mesh/views.js';
+import { stillWriter } from './pid-owner.js';
 import { writeHolder } from './stale-daemons.js';
 
 /**
@@ -77,6 +78,25 @@ const isAlive = (pid: number): boolean => {
 /** Only one process per home may be this computer on the network at a time (two would fight over one address). */
 const held = new Set<string>();
 
+/**
+ * Take a stale lock away. It is moved aside first and read again: when another Beluga replaced it in
+ * the meantime, what was moved is that one's lock, and it goes back.
+ */
+function dropStale(file: string, holder: number | undefined): void {
+  const aside = `${file}.${process.pid}`;
+  try {
+    renameSync(file, aside);
+  } catch {
+    return; // Another Beluga took it away already: writing ours settles who wins.
+  }
+  try {
+    if ((Number(readFileSync(aside, 'utf8').trim()) || undefined) === holder) return;
+    linkSync(aside, file);
+  } finally {
+    rmSync(aside, { force: true });
+  }
+}
+
 function lock(dir: string): () => void {
   const file = path.join(dir, 'network.lock');
   if (held.has(file)) throw new Error('This Beluga is already on the network');
@@ -89,10 +109,11 @@ function lock(dir: string): () => void {
   } catch {
     holder = undefined;
   }
-  if (holder && holder !== process.pid && isAlive(holder)) throw new Error(`Another Beluga (process ${holder}) is already on the network`);
+  // Alive isn't enough: after a crash or a restart its number can be another program's (BLG-1771).
+  if (holder && holder !== process.pid && isAlive(holder) && stillWriter(holder, file)) throw new Error(`Another Beluga (process ${holder}) is already on the network`);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   // A stale lock (its process is gone) is replaced; two starting at once can't both win ('wx').
-  if (exists) rmSync(file, { force: true });
+  if (exists) dropStale(file, holder);
   try {
     writeFileSync(file, `${process.pid}\n`, { mode: 0o600, flag: 'wx' });
   } catch {
@@ -272,6 +293,8 @@ interface Launch {
   /** The service once it's up; undefined if it didn't start (the error says why). */
   readonly ready: Promise<NetworkService | undefined>;
   readonly error: () => string | undefined;
+  /** It stays off on purpose (this computer isn't on your network, a copied folder): trying again changes nothing. */
+  readonly refused: () => boolean;
   readonly stop: () => Promise<void>;
 }
 
@@ -318,24 +341,31 @@ function watchOldHolder(mesh: Mesh, identity: Identity, read: (identity: Identit
   };
 }
 
-function launch(host: NetworkHost, gone: () => void = () => undefined): Launch {
+function launch(host: NetworkHost, gone: () => void = () => undefined, again = false): Launch {
   let stopped = false;
+  let onPurpose = false;
   let error: string | undefined;
   let offRevoked = (): void => undefined;
   let offLease = (): void => undefined;
   const name = host.name.trim().slice(0, 64) || 'Beluga';
   // Only your account's key goes online, from every computer of yours as itself (BLG-1471, BLG-1486).
   let plan: ReturnType<typeof netStart> | undefined;
+  // An error on the way isn't a decision to stay off: that one is said, and tried again.
+  let broke = false;
   try {
     plan = host.demo ? undefined : netStart(host.dir, { local: host.identity, screen: () => hasScreen(), standbyComputers: loadSettings(path.join(host.dir, 'settings.json')).standbyComputers ?? [] });
   } catch (err) {
+    broke = true;
     plan = { why: err instanceof Error ? err.message : String(err) };
   }
   const refused = plan && 'why' in plan ? plan.why : undefined;
   const allowed = host.demo ? Promise.resolve(undefined) : gated(host.session).then((why) => why ?? refused);
   const ready = allowed
     .then((why) => {
-      if (why) return Promise.reject(new Error(why));
+      if (why) {
+        onPurpose = !broke || why !== refused;
+        return Promise.reject(new Error(why));
+      }
       if (host.demo) return import('./network-demo.js').then((m) => m.startDemoNetwork(host.store, name));
       const start = plan as Exclude<typeof plan, { why: string } | undefined>;
       return startNetwork({ store: host.store, identity: start.identity, name, dir: host.dir, device: start.device, ...(host.readLease ? { door: false } : {}) });
@@ -370,7 +400,9 @@ function launch(host: NetworkHost, gone: () => void = () => undefined): Launch {
       error = err instanceof Error ? err.message : String(err);
       offWhy.set(host.session, error);
       // A computer that stays off on purpose says so where you look (Settings), not as a warning at every start.
-      if (error !== refused) host.warn(`The Beluga network didn't start: ${error}`);
+      // Each try is in the black box; the first one says it.
+      if (!onPurpose) blackbox.record('error', `network: didn't start: ${error}`);
+      if ((broke || error !== refused) && !again) host.warn(`The Beluga network didn't start: ${error}`);
       return undefined;
     });
   let stopping: Promise<void> | undefined;
@@ -386,6 +418,7 @@ function launch(host: NetworkHost, gone: () => void = () => undefined): Launch {
   return {
     ready,
     error: () => error,
+    refused: () => onPurpose,
     stop: async () => {
       stopped = true;
       const service = await ready;
@@ -415,32 +448,62 @@ export interface NetworkSwitch {
 
 const switches = new WeakMap<object, NetworkSwitch>();
 
+/** A network that didn't start tries again after this long, then twice as long each time, up to the most. */
+const RETRY_MIN_MS = 5_000;
+const RETRY_MAX_MS = 60_000;
+
 /** Like launchNetwork, and the network can be turned on and off later (see `network.setEnabled`). */
 export function networkSwitch(start: NetworkHost, settings: { readonly network?: boolean }): NetworkSwitch {
   let host = start;
   let current: Launch | undefined;
   // A network that left by itself (this computer was forgotten) is off: turning it on starts it afresh.
   const begin = (): Launch => {
-    const started: Launch = launch(host, () => {
-      if (current === started) current = undefined;
+    clearTimeout(retry);
+    retry = undefined;
+    const started: Launch = launch(
+      host,
+      () => {
+        if (current === started) current = undefined;
+      },
+      tries > 0,
+    );
+    current = started;
+    // It didn't start (another Beluga still leaving, no network yet): screens say so, and it tries again by itself (BLG-1771).
+    void started.ready.then((service) => {
+      if (current !== started) return;
+      if (service) {
+        tries = 0;
+        return;
+      }
+      current = undefined;
+      if (started.refused()) return;
+      host.store.dispatch({ type: 'net_down', why: started.error() ?? "It didn't start" });
+      retry = setTimeout(() => void sw.set(true).catch(() => undefined), Math.min(RETRY_MAX_MS, RETRY_MIN_MS * 2 ** tries));
+      retry.unref?.();
+      tries += 1;
     });
     return started;
   };
-  current = networkEnabled(settings) ? begin() : undefined;
+  let tries = 0;
+  let retry: NodeJS.Timeout | undefined;
   let turning: Promise<void> = Promise.resolve();
+  const forget = (): void => {
+    clearTimeout(retry);
+    retry = undefined;
+    tries = 0;
+  };
   const set = async (on: boolean): Promise<void> => {
     if (on && !current) {
       const started = begin();
-      current = started;
       if (await started.ready) return;
-      if (current === started) current = undefined;
       throw new Error(started.error() ?? "The Beluga network didn't start");
     }
-    if (!on && current) {
-      const running = current;
-      current = undefined;
-      await running.stop();
-    }
+    if (on) return;
+    forget();
+    const running = current;
+    current = undefined;
+    await running?.stop();
+    if (host.store.getState().network.down) host.store.dispatch({ type: 'net_off' });
   };
   const sw: NetworkSwitch = {
     // One change at a time: a quick on/off/on settles in order.
@@ -454,13 +517,16 @@ export function networkSwitch(start: NetworkHost, settings: { readonly network?:
     },
     stop: async () => {
       switches.delete(host.session);
+      forget();
       await turning;
+      forget();
       const running = current;
       current = undefined;
       await running?.stop();
     },
   };
   switches.set(host.session, sw);
+  if (networkEnabled(settings)) begin();
   return sw;
 }
 

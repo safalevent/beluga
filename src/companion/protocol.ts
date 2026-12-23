@@ -9,7 +9,7 @@ import { z } from 'zod';
  * ignores what it doesn't know. A breaking change bumps the major, and the Mac keeps answering the
  * previous major for a release.
  */
-export const COMPANION_PROTO = { major: 1, minor: 81 } as const;
+export const COMPANION_PROTO = { major: 1, minor: 83 } as const;
 
 /**
  * What came in which minor, for a phone talking to an older Mac: it subscribes to a topic (and
@@ -204,8 +204,16 @@ export const COMPANION_PROTO = { major: 1, minor: 81 } as const;
  * (`worktrees`). An older phone calls them threads.
  * 1.81 (B22-90): `plans.mergeLocal` from a Needs You card: a Plastic plan's final merge keeps a side of its binary files.
  * An older Mac never makes that card.
+ * 1.83: `SentinelSummary.runsOn`, `sharedBy` and `unlocked`: a sentinel on a factory you're in, copied to your computer. An older Mac
+ * sends neither (it has none), and an older phone shows it as one of yours: Run and Pause of a shared one are refused in words.
+ *
+ * 1.82: `PhoneFactoryView.away`: why a factory can't be reached (Tailscale off on your computer, …). An older Mac sends
+ * none and the phone says offline; an older phone drops it.
+ * 1.83: a link to a friend's chat offers to knock (`chats.resolve`'s `knock`, `chats.knock`, `chats.cancelKnock`), and a
+ * friend at your chat's door is a Needs You item (`chats.answerKnock`). An older Mac offers none; an older phone says
+ * whose computer the chat is on, and shows the item as a plain card.
  */
-export const SINCE = { tasks: 4, openOnMac: 4, icon: 4, merge: 4, draftTask: 4, viewFetch: 4, assistant: 5, askModes: 5, files: 7, terminal: 7, branchSteps: 8, subAgent: 10, gone: 11, worktreePhotos: 12, keepAwake: 13, awayBeat: 13, macChats: 14, voice: 16, control: 17, video: 18, proof: 19, sentinel: 21, dashboard: 22, sentinelChat: 23, severalTasks: 24, documents: 25, widgets: 26, forget: 27, dismiss: 27, editPrompt: 28, docRefs: 29, keptData: 29, chatEdits: 30, agentPicker: 32, providers: 33, dialogues: 34, workAgents: 35, terminalView: 36, reactions: 41, cancelSteer: 43, triage: 44, draftReview: 45, threads: 47, threadAgents: 47, seen: 48, computers: 49, externalAgents: 50, chatLinks: 51, chatOrigin: 52, queuedOrigin: 53, telemetry: 54, sharedMark: 55, chatSchedules: 57, autopilot: 58, planRoles: 58, chatPlans: 65, oneYou: 69, setup: 70, outboxAdd: 71, rename: 72, factories: 74 } as const;
+export const SINCE = { tasks: 4, openOnMac: 4, icon: 4, merge: 4, draftTask: 4, viewFetch: 4, assistant: 5, askModes: 5, files: 7, terminal: 7, branchSteps: 8, subAgent: 10, gone: 11, worktreePhotos: 12, keepAwake: 13, awayBeat: 13, macChats: 14, voice: 16, control: 17, video: 18, proof: 19, sentinel: 21, dashboard: 22, sentinelChat: 23, severalTasks: 24, documents: 25, widgets: 26, forget: 27, dismiss: 27, editPrompt: 28, docRefs: 29, keptData: 29, chatEdits: 30, agentPicker: 32, providers: 33, dialogues: 34, workAgents: 35, terminalView: 36, reactions: 41, cancelSteer: 43, triage: 44, draftReview: 45, threads: 47, threadAgents: 47, seen: 48, computers: 49, externalAgents: 50, chatLinks: 51, chatOrigin: 52, queuedOrigin: 53, telemetry: 54, sharedMark: 55, chatSchedules: 57, autopilot: 58, planRoles: 58, chatPlans: 65, oneYou: 69, setup: 70, outboxAdd: 71, rename: 72, factories: 74, chatKnock: 83 } as const;
 
 /** One frame's biggest payload, and a file piece. */
 export const MAX_COMPANION_FRAME = 1024 * 1024;
@@ -765,6 +773,8 @@ export const PhoneFactoryView = z.object({
   health: z.object({ level: z.enum(['ok', 'warn', 'bad']), line: z.string().max(400) }).optional(),
   /** The device lock in one line, read-only (BLG-1583); left out: not locked. */
   lock: z.string().max(400).optional(),
+  /** 1.82: why it can't be reached, in two or three words and in a sentence or two. */
+  away: z.object({ label: z.string().max(40), line: z.string().max(400) }).optional(),
 });
 export type PhoneFactoryView = z.infer<typeof PhoneFactoryView>;
 
@@ -1173,6 +1183,11 @@ export const SentinelSummary = z.object({
   last: z.object({ state: SentinelRunState, headline: z.string().max(300), at: ts }).optional(),
   nextAt: ts.optional(),
   live: z.boolean(),
+  /** 1.83: the factory it lives and runs on, by name (none: your computer). */
+  runsOn: z.string().max(200).optional(),
+  /** 1.83: a teammate's you follow, by their name: to read, and to run or pause only when they unlocked it (`unlocked`). */
+  sharedBy: z.string().max(200).optional(),
+  unlocked: z.boolean().optional(),
 });
 export type SentinelSummary = z.infer<typeof SentinelSummary>;
 

@@ -1,5 +1,5 @@
 import type { Session } from '../core/session.js';
-import { needSlack } from '../core/slack/launch.js';
+import { endingsOf, needSlack } from '../core/slack/launch.js';
 import { createAppUrl, slackManifest } from '../core/slack/manifest.js';
 import type { Args, Method } from './api.js';
 
@@ -31,6 +31,7 @@ export const SLACK_HANDLERS = {
   'slack.setProjects': (s, channels, defaultProject) => needSlack(s).setProjects(channels, defaultProject ?? null),
   'slack.pause': (s, until) => needSlack(s).pause(until ?? null),
   'slack.setReplies': (s, chat, on) => needSlack(s).setReplies(chat, on),
+  'slack.endSummary': (s, chats, send) => endingsOf(s)?.answer(chats, send),
   'slack.channels': (s) => needSlack(s).channels(),
   // Where mentions run (BLG-1540): your computers, a factory you're in, or ask each time.
   'slack.setRunMentionsOn': (s, runOn) => needSlack(s).setRunOn(runOn),

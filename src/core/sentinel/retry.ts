@@ -23,9 +23,12 @@ export function failedOnNetwork(run: Pick<Run, 'state' | 'why' | 'headline' | 's
   return NETWORK.test(words);
 }
 
+/** A scheduled run no model could do tries again after these: a model server takes longer to come back than Wi-Fi. */
+export const MODEL_RETRY_DELAYS_MS: readonly number[] = [5 * 60_000, 15 * 60_000, 45 * 60_000];
+
 /** The wait before try `attempt` (1 is the first retry); undefined when there are no tries left. */
-export function retryDelay(attempt: number): number | undefined {
-  return RETRY_DELAYS_MS[attempt - 1];
+export function retryDelay(attempt: number, delays: readonly number[] = RETRY_DELAYS_MS): number | undefined {
+  return delays[attempt - 1];
 }
 
 /** "1 min", "5 min". */

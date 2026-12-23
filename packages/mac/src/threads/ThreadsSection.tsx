@@ -1,5 +1,4 @@
 import { findWorkspace } from '@beluga/ui/workspace-models.js';
-import { onMachine } from '../machines/pane-model.js';
 import { useMemo } from 'react';
 import { since } from '../claude-code/cc-model.js';
 import { subAgentsUnder } from '../claude-code/subagents-model.js';
@@ -13,6 +12,7 @@ import { useActions } from '../lib/actions.js';
 import { toast, useApi, useApp, useBeluga, useUi } from '../lib/beluga.js';
 import { sameDeep } from '../lib/stable.js';
 import { DOT, FamilyEnd, FamilyMark, FamilyTitle } from './FamilyRow.js';
+import { openThread } from './ThreadWait.js';
 import { type ThreadFamilyParent, type ThreadFamilyRow, THREAD_WORDS, isThreadWorking, threadFamilyView, panelRows, subAgentsView } from './threads-model.js';
 import s from './threads.module.css';
 
@@ -51,9 +51,7 @@ export function ThreadsSection({ id }: { id: string }) {
   const open = (row: ThreadFamilyRow): void => {
     const sub = row.kind === 'agent' ? agents.find((a) => a.agent.id === row.id) : undefined;
     if (sub) openSubAgent(client, actions, sub);
-    // A thread on another place (BLG-1683): its chat there.
-    else if (row.away) actions.run({ type: 'view', view: onMachine(row.away.place, { kind: 'workspace', id: row.away.worktree, tab: 'chat' }) });
-    else actions.run({ type: 'open_ws', id: row.id });
+    else openThread(actions, row);
   };
   const items: ActionItem[] = [
     // Threads off: nothing here to stop (a sub-agent runs inside its chat's own turn).

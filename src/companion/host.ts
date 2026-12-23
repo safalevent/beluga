@@ -68,6 +68,7 @@ import { type ConvOutput, type ViewContext, channelOf, chatMessages, convTopic, 
 import { macChatTarget, THE_COMPUTER, THIS_COMPUTER, upFirst, YOUR_COMPUTER } from '../shared/assistant.js';
 import { kindHereNow } from '../machines/kind.js';
 import type { PhoneMember } from '../machines/machines.js';
+import { withPick } from '../shared/item-pick.js';
 import { answerForMember, stateForMember } from '../factory/access.js';
 import { currentAsker, runAsAsker } from '../core/client-context.js';
 
@@ -964,7 +965,7 @@ export class CompanionHost {
       const refused = link.member.refuses(method, args);
       if (refused) return { ok: false, error: refused };
       const out = await runAsAsker(link.member.asker, () => this.opts.call(link.clientId, method, args));
-      return out.ok ? { ok: true, value: answerForMember(this.state(), out.value, link.member.hidden()) } : out;
+      return out.ok ? { ok: true, value: answerForMember(this.state(), method, out.value, link.member.hidden(), args) } : out;
     }
     // A conversation asked from the phone: tell it when its answer is done.
     if (method === 'session.submit') {
@@ -1001,7 +1002,8 @@ export class CompanionHost {
 
   render(topic: Topic, link?: PhoneLink): unknown {
     // A factory member's phone sees what they may: never another member's private items.
-    const state = link?.member ? stateForMember(this.state(), link.member.hidden()) : this.state();
+    const seen = link?.member ? stateForMember(this.state(), link.member.hidden()) : this.state();
+    const state = topic.startsWith('conv:ws:') ? withPick(seen, topic.slice('conv:ws:'.length), link?.member?.pick(topic.slice('conv:'.length))) : seen;
     let data = viewOf(state, link?.member ? { ...this.ctx, member: link.member.asker.id } : this.ctx, topic);
     // A view must fit in a frame: a long conversation sends fewer turns (the rest: companion.older).
     let size = data === undefined ? 0 : Buffer.byteLength(JSON.stringify(data));

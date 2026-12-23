@@ -1,13 +1,14 @@
 import { useState } from 'react';
 import { Icon } from '../../components/Icon.js';
 import { Button } from '../../components/ui.js';
+import { thisComputer } from '../../lib/os-words.js';
 import { nameIn, useFactoryCall } from '../page/use-factory-call.js';
 import { useFactoryItem } from './use-factory-item.js';
 import c from '../../machines/machines.module.css';
 
 /**
- * Someone else's Claimed item on a factory (BLG-1529): watch-only, as work another device asked for
- * is (machines/AskedBy.tsx). One line in the box's place, <name> is working on this, and Knock: its
+ * Someone else's item on a factory that people can see and not edit (BLG-1529): watch-only, as work another device asked for
+ * is (machines/AskedBy.tsx). One line in the box's place, <name>'s chat: you can see it, and Knock: its
  * owner gets Allow or Not Now.
  */
 
@@ -29,11 +30,11 @@ export function FactoryWatchStrip() {
     void call('factory.knock', [factory.id, item.item], `Asked ${owner} to let you in.`).then((ok) => (ok === undefined ? setKnocked(false) : undefined));
   };
   return (
-    <div className={c.askedStrip} role="status" aria-label={`${owner} is working on this`}>
+    <div className={c.askedStrip} role="status" aria-label={`${owner}’s: you can see it`}>
       <Icon name="eye" size={16} />
       <span className={c.askedWords}>
-        <span className={c.askedTitle}>{owner} is working on this</span>
-        <span className={c.askedSub}>{knocked ? `You knocked. ${owner} gets Allow or Not Now.` : 'You can watch it here. Knock to ask to work on it too.'}</span>
+        <span className={c.askedTitle}>You can see {owner}’s chat, not edit it</span>
+        <span className={c.askedSub}>{knocked ? `You knocked. ${owner} gets Allow or Not Now.` : `Knock to ask to write in it, or copy it to ${thisComputer()} from ••• above.`}</span>
       </span>
       <Button variant="primary" icon="hand" onClick={knock} disabled={knocked}>
         {knocked ? 'Knocked' : 'Knock'}

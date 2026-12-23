@@ -49,6 +49,18 @@ export const FriendFrame = z.discriminatedUnion('k', [
 ]);
 export type FriendFrame = z.infer<typeof FriendFrame>;
 
+/**
+ * A mention a factory hands to its author's computer over the member's own link (BLG-1783): ids only, as
+ * between friends. `greet`: its author isn't linked yet, and a factory with no friends network can't make
+ * a Connect link, so any member's computer shows them one.
+ */
+export const MentionAsk = z.object({ mention: MentionRef, moved: z.literal(true).optional(), greet: z.literal(true).optional() }).strict();
+export type MentionAsk = z.infer<typeof MentionAsk>;
+
+/** What a member's own Beluga tells their factory (`factory.slack.mine`), for when none of their computers answers. */
+export const SlackMine = z.object({ team: SlackId, bot: SlackId, user: SlackId, computer: z.string().trim().min(1).max(80), pausedUntil: z.number().int().nonnegative().nullable(), at: z.number().int().nonnegative() }).strict();
+export type SlackMine = z.infer<typeof SlackMine>;
+
 export const KEYS = 'slack.keys';
 export const PREFS = 'slack.prefs';
 export const TAKE = 'slack.take';

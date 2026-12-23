@@ -66,7 +66,15 @@ there. You don't need to set anything:
 - **Or set it once.** **Settings › Slack › Where mentions go › Run mentions on**: My computers (the
   default), a factory, or Ask me. With Ask me, the bot shows you two buttons that only you see. No
   click in 10 minutes and it runs on your computer.
-- **When your computers are off**, the factory runs your mention by itself.
+- **When your computers can't be reached** (off, asleep, or their friends network down), the factory
+  runs your mention by itself after 2½ minutes. The mention gets 👀 at once, and the bot tells you,
+  in a message only you see, where it will start.
+
+**If you are in a factory that is connected to Slack, the factory passes your mentions on.** It is
+always on and your computer keeps a link to it, so a mention needs no friends network: your computer
+gets it over that link. When none of your computers answers within 5 seconds, the factory runs it at
+once instead of after 2½ minutes. A mention you paused starts nowhere, and one that says "on my Mac",
+or names your computer, waits for it.
 
 The bot's reply says where it runs ("On it for Mia, on build-box (3rd in the queue)"). A reply that
 runs on your computer has a **Run on build-box instead** button. Work on the factory has no button in
@@ -75,7 +83,8 @@ Continue On in the chat's ••• menu). A later mention in that thread goes t
 names another place. The pause in Settings › Slack stops your mentions on the factory too. A
 mention that says "on my Mac" while your Mac is off waits for it, and the bot offers the factory.
 
-Work on the factory is yours: you own the chat, it is Open to the team, it waits in the factory's
+Work on the factory is yours: you own the chat, the team can see and edit it (the people in
+the Slack thread answer there), it waits in the factory's
 queue, and it runs with your default Runs With there (your own sign-in when you have one there,
 else the factory's own, else a local model). Someone who isn't a member of the factory gets a
 message only they see, saying how to join.
@@ -94,7 +103,21 @@ of your computers is on.
   only, over the door (`factory.slack.take`). It makes no chat and keeps nothing.
 - **None is on**: a listener leaves the mention in your DM with the bot as before. When the
   listener is the factory and you are a member, it waits 2½ minutes for one of your computers to
-  take it from that mailbox, then takes it itself and marks the waiting copy taken.
+  take it from that mailbox, then takes it itself and marks the waiting copy taken. When another
+  listener heard it, the factory finds it too: every 2 minutes it looks in the mailboxes of members
+  whose Slack account their own Beluga told it (BLG-1774).
+- **The factory hears it** (BLG-1783, `FactoryMentions.deliver`): it offers the mention to the author's
+  computers over the links they keep to it (`member_ask`, Slack ids only; only links whose certificate
+  is that member's). The computer decides the rest as above (`SlackService.fromFactory`, then `take`).
+  - *One owner at a time.* The computer answers that it has the mention, the factory answers
+    `member_ask_go`, and only then does the computer start it. A computer that answers after 5 seconds
+    never gets the go, so the factory may run it. One that got the go and then goes silent for a minute
+    leaves it unsure: the mention goes to the mailbox, and the claim in the thread decides.
+  - *What the factory knows of you.* Your Beluga tells it your Slack account, this computer's name and
+    your pause (`factory.slack.mine`), over your link. It checks the account against the link record.
+    It uses them only when none of your computers answers.
+  - *Older versions.* An older Beluga never says who you are, and an older computer answers that it
+    doesn't know the request: both go the way below.
 - **The factory never trusts what brought the mention.** It reads it from Slack and checks the
   author is the member's linked Slack user (the link record names that member's Beluga), that it
   mentions the bot, and that it is at most 3 days old. A handed-over mention must also come from
@@ -125,6 +148,17 @@ own and looks again later. A desktop or server looks again every 2 minutes, a la
 the listeners move towards computers that stay on. When a listener goes, the next Beluga that looks
 takes its place. The person who made the app has no special part after setup.
 
+**While a factory you're in listens to the team, your Beluga stands by** (BLG-1783), once the factory took
+who you are in Slack (`factory.slack.mine`). The factory says that it listens
+in its view (`slack.teamId`, `slack.listening`), and it keeps its connection however many are open. Slack
+picks a connection at random, so with only the factory listening every mention takes the quick way. When
+the factory or your link to it goes, your Beluga listens again after 10 seconds. Belugas of people who
+aren't in the factory still listen as above. A factory with no friends network (locked to its tailnet)
+can't make a Connect link, so it asks a member's computer to show one to someone not linked yet.
+
+The daemon's log has one line for each step a mention takes (`[slack] mention <channel>:<ts>: …`), with
+its route and why, never its words.
+
 ### Linking
 
 Who is linked to which Beluga is kept in Slack (`roster.ts`). The bot writes a message in its DM
@@ -154,8 +188,9 @@ If the greeting Beluga is the person's own (they set the app up), no friendship 
 A listener passes a mention to the Beluga it is for as Slack ids only (team, channel, ts, thread,
 user), over the friends network. When that Beluga isn't a friend or isn't online, the mention waits
 in the person's DM with the bot as a message (`beluga_wait`). One computer of theirs (the one
-work from elsewhere goes to) looks in that DM every 2 minutes, and when the network comes up. It
-marks each mention taken (`beluga_took`) and starts it.
+work from elsewhere goes to) looks in that DM about every 20 seconds (up to every 2 minutes while Slack refuses), and when the network comes up. It
+marks each mention taken (`beluga_took`) and starts it. This needs Slack only: a computer whose friends
+network isn't running still looks, and starts your mentions (BLG-1774).
 
 ### What happens on your computer
 
@@ -188,7 +223,10 @@ The Beluga a mention is for never trusts the frame that brought it (`work.ts`):
 The agent sees what the thread holds, not only its words:
 
 - **The post and every reply**, with mentions, channels and links as plain text. Posts from other
-  apps (an alert the thread is about) stay in; only Beluga's own replies are left out.
+  apps (an alert the thread is about) stay in, with the text and links of their Slack blocks: an
+  alert's `text` is often only its title. A new chat also gets Beluga's earlier answers in the
+  thread, marked as another agent's; its "On it" replies are left out, and so is everything the
+  bot said when the mention goes to the chat that said it.
 - **Shared, forwarded and unfurled messages**: their author, title, text and link.
 - **Images** (PNG, JPEG, GIF, WebP; up to 8): saved in `~/.beluga/attachments` and linked, so the
   agent gets the pictures, as with an image you paste. An image too big for the agent uses Slack's
@@ -229,7 +267,8 @@ thread starts the work, the earlier ask loses its 🙋: the later one shows the 
 **Replies** (`report.ts`, `launch.ts`). The thread stays quiet. Beluga is where you follow the
 work; the thread hears only what matters:
 
-1. **"On it"** when the work starts (the bot's first reply), with an **Open in Beluga** link.
+1. **"On it"** when the work starts (the bot's first reply), with a link that says whose
+   Beluga has the chat: **Open in Mia's Beluga** (just **Open in Beluga** on a factory).
 2. **One short summary** when the first ask's work is done: Claude's answer, cut to about 700
    characters, with the link for the rest. When the chat started threads to do the work, the
    summary waits until they are done (and the chat had a moment to take their result), and says
@@ -239,23 +278,40 @@ work; the thread hears only what matters:
 4. **A later mention in the thread** runs in the same chat. Its end moves the reaction and posts
    nothing. A mention that asks for a reply in words ("let me know", "reply here", "report
    back") gets its answer in the thread.
-5. **When the work ends, one question.** A merge in the chat, in one of its worktrees or in one of
-   its threads at any depth, or the chat archived or deleted, asks once: **Send a summary of this
-   chat to Slack #channel?** with **Send** and **No**. After a merge it shows in the conversation
-   you merged from; after an archive or a delete, wherever you are. It also waits in NeedsYou and
-   on your phone. A chat already asked at its merge isn't asked again when it is archived; moving
-   it to another computer isn't an end. On **Send**, Beluga copies the chat's work (each ask and
-   answer, across its threads) and a small model writes 2 to 4 plain sentences in the
-   background. The bot posts them in the thread, also when the chat was deleted meanwhile. When
-   the model can't, the thread gets the plain line ("Merged into `main` (#412).").
+5. **Before the work ends, one question.** Merging, archiving or deleting a chat started from
+   Slack (or merging one of its worktrees or threads) asks first whether its thread gets a summary
+   (`offers.ts`, `endings.ts`):
+   - **In the app**, the dialog of that action has a card with Slack's mark and a switch, off
+     at first: **Send a summary to #channel**, with what then happens as steps. A merge button with no dialog of its own opens one only for work from Slack.
+   - **Ordered from a chat** (`merge_worktree`, `archive_chat`, `delete_chat`, `archive_worktree`,
+     `thread_archive`, `thread_delete`), a card with **Send** and **Skip** shows in that chat, and
+     on your phone. Skip, or no answer in time, goes on without a summary.
+   - **A typed command, After Deploy or an external agent** asks in the chat that is about to go.
+   - **A merge Beluga could not ask about first** (on GitHub, from the phone) asks right after it,
+     in the chat it merged in.
+
+   One answer counts for the whole end: an archive after a merge asks nothing again. A new mention
+   in the thread makes a new question possible. What Beluga cleans up by itself, and a move to
+   another computer, ask nothing.
+
+   With a yes, the chat leaves the sidebar at once. Beluga then reads the chat and its threads (from
+   disk when they aren't open), a small model writes 2 to 4 plain sentences, the bot posts them, and
+   only then is the chat archived or deleted. When the model can't, the thread gets the plain line
+   ("Merged into `main` (#412)."). Each step is kept in `~/.beluga/slack-endings.json`, so a restart
+   finishes it. The post is marked with its id (Slack's `metadata`), and before any second try Beluga
+   looks for that mark in the thread, so it is never posted twice. When the post fails, the chat
+   comes back to the sidebar with the reason in it, and nothing was archived or deleted.
 6. **On a factory**, nobody there can decide for you, so the thread hears the first summary,
    and no question or merge line at the end. A later mention that asks for a reply in words gets one,
    as on your computer. When the factory took the mention because your
-   computers were off, its "On it" reply says so.
+   computers couldn't be reached, its "On it" reply says so.
 
 Everyone in the channel reads the thread, and a thread can try to make an agent repeat something
 secret. An answer that holds a key (`shared/key-detect.ts`) is never posted: the reply says only
 "Done", with the link.
+
+**Open in Mia's Beluga** opens the chat only for Mia. A friend who clicks it can knock, and the owner decides
+(docs/network.md, "Knocking on a chat"). Others are told it is on someone else's computer.
 
 **Replies to Slack** (right-click the chat in the sidebar) turns a chat's replies off or on
 (`slack.setReplies`). Its reaction goes on either way.

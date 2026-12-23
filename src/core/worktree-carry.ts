@@ -23,8 +23,8 @@ const DIFF_MS = 120_000;
 export const ScratchFiles = z.array(z.object({ path: z.string().min(1).max(500), data: z.string() }).strict()).max(MAX_FILES);
 export type ScratchFile = z.infer<typeof ScratchFiles>[number];
 
-/** Its changes not committed (tracked and untracked, as git sees them) as a binary patch on HEAD, base64; none: undefined. */
-export async function packWip(dir: string): Promise<string | undefined> {
+/** Its changes not committed (tracked and untracked, as git sees them) as a binary patch on HEAD, base64; none: undefined. `leave`: files that stay. */
+export async function packWip(dir: string, leave?: (rel: string) => boolean): Promise<string | undefined> {
   const tmp = mkdtempSync(path.join(tmpdir(), 'beluga-wip-'));
   try {
     const env = { GIT_INDEX_FILE: path.join(tmp, 'index') };
@@ -33,8 +33,9 @@ export async function packWip(dir: string): Promise<string | undefined> {
     // No path is named here: git refuses an add that names an ignored one, also to leave it out, and
     // projects ignore .beluga. What git ignores (node_modules, builds) stays out by itself.
     await git(dir, ['add', '-A'], DIFF_MS, env);
+    const changed = leave ? (await git(dir, ['diff', '--cached', '--name-only', '--no-renames', '-z', 'HEAD'], DIFF_MS, env)).split('\0').filter((f) => f && leave(f)) : [];
     // The scratch folder goes on its own (packScratch), even where git doesn't ignore it.
-    await git(dir, ['diff', '--cached', '--binary', '--no-color', '--no-ext-diff', `--output=${out}`, 'HEAD', '--', '.', `:(exclude)${SCRATCH_DIR}`], DIFF_MS, env);
+    await git(dir, ['diff', '--cached', '--binary', '--no-color', '--no-ext-diff', `--output=${out}`, 'HEAD', '--', '.', `:(exclude)${SCRATCH_DIR}`, ...changed.map((f) => `:(exclude,literal)${f}`)], DIFF_MS, env);
     const size = statSync(out).size;
     if (!size) return undefined;
     if (size > MAX_WIP) throw new Error(`Its changes not committed are too big to carry over (${Math.round(size / 1024 / 1024)} MB): commit them, then continue it`);

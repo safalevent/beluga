@@ -145,9 +145,9 @@ export class SlackWeb {
     await this.call('chat.update', { channel, ts, text, ...(opts.metadata ? { metadata: opts.metadata } : {}), ...(opts.blocks ? { blocks: opts.blocks } : {}) }, Ok, true);
   }
 
-  /** A thread's messages, oldest first (`ts`: its first message's). */
-  async replies(channel: string, ts: string, limit = 200): Promise<SlackMessage[]> {
-    return (await this.call('conversations.replies', { channel, ts, limit, include_all_metadata: true }, Messages)).messages;
+  /** A thread's messages, oldest first (`ts`: its first message's; `oldest`: only those since then). */
+  async replies(channel: string, ts: string, limit = 200, oldest?: string): Promise<SlackMessage[]> {
+    return (await this.call('conversations.replies', { channel, ts, limit, include_all_metadata: true, ...(oldest ? { oldest } : {}) }, Messages)).messages;
   }
 
   /** A conversation's newest messages, newest first. */

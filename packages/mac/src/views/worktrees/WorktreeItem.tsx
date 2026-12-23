@@ -136,6 +136,7 @@ function NameCell({ row }: { row: WorktreeRow }) {
           {w.archived && w.putAway ? `Archived by Beluga: ${w.putAway.why} · ` : null}
           {[w.branch, where?.folder, row.facts?.chat ? `in “${row.facts.chat.name}”` : undefined].filter(Boolean).join(' · ') || w.path}
         </span>
+        {w.runCopy ? <span className={s.sub}>{`Copy of a worktree on ${w.runCopy.from}, to run its commands${w.kept ? '' : '. Beluga deletes it by itself'}`}</span> : null}
         {row.kept ? <span className={s.sub}>{row.kept === KEPT_ASKED ? 'Kept' : `Kept: ${row.kept}`}</span> : row.ready && !row.work.done ? <span className={s.sub}>{`Ready: ${REASON[row.ready].toLowerCase()}`}</span> : null}
       </span>
     </span>

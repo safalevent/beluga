@@ -17,6 +17,8 @@ describe('the table of what your app may do on a computer', () => {
     expect(refused).toEqual(
       [
         ...WEB_ADMIN,
+        // They open that computer's own microphone.
+        'voice.claude', 'voice.claudeWarm', 'voice.claudeStart', 'voice.claudeWords', 'voice.claudeStop', 'voice.claudeCancel',
         'web.ways',
         'web.sessions.list',
         'account.status',
@@ -47,7 +49,7 @@ describe('the table of what your app may do on a computer', () => {
         'machines.ssh.pair',
         'machines.ssh.factorySetup',
         // Setting up ssh to a computer, and its proxy, are this Mac's own (BLG-1531): they let keys in and open streams.
-        'machines.ssh.setUp', 'factory.repair',
+        'machines.ssh.setUp', 'factory.repair', 'factory.connect',
         'machines.ssh.proxy',
         'machines.forget',
         'machines.update',

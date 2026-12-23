@@ -17,6 +17,8 @@ import { ModelList } from './ModelList.js';
 import type { FactoryView } from '@beluga/shared/factory.js';
 import { LOCAL_RUNTIME } from '@beluga/shared/local-endpoints.js';
 import { AccountMark, FactoryAccountModels, FactoryLocalModels, LOCAL_RAIL, useFactoryAccount } from '../factory/item/FactoryModels.js';
+import { withMyPick } from '../factory/item/my-pick.js';
+import { useFactoryItem } from '../factory/item/use-factory-item.js';
 import { FactorySheets } from '../factory/page/FactorySheets.js';
 import { myModel, myRuntime, runtimeIn } from './my-agent.js';
 import { useApi, useApp } from '../lib/beluga.js';
@@ -151,10 +153,15 @@ interface Move {
  */
 export function ModelPicker({ channel, draft, onDraft, agents = false, project, scope, compact = false, factory, ask }: { /** Nothing is picked and one must be: why, on the chip. */ ask?: string; channel: string; draft?: DraftPick; onDraft?: (pick: DraftPick) => void; agents?: boolean; project?: string; scope?: string; compact?: boolean; /** On a factory (BLG-1589): models under each account there, and its local models. */ factory?: FactoryView | undefined }) {
   const api = useApi();
+  // On a factory's chat others write in too: your own pick, not whoever's turn it was last (BLG-1766).
+  const here = useFactoryItem();
+  const mine = here && channel === `ws:${here.item.item.id}` ? here : undefined;
+  /** Another member's turn was last: a pick waits for your next message, so there's no session to hand over now. */
+  const waits = Boolean(mine?.item.yours && mine.item.by !== mine.you);
   // Only what the picker shows (not the whole state): not drawn again on every streamed event (KLD-48).
-  const picker = useApp((st) => agentPicker(pickerState(st), channel, myRuntime(st.prefs), draftAgent(draft, myRuntime(st.prefs)), project), samePicker);
+  const picker = useApp((st) => agentPicker(withMyPick(pickerState(st), mine?.item, mine?.you), channel, myRuntime(st.prefs), draftAgent(draft, myRuntime(st.prefs)), project), samePicker);
   // This conversation's own effort (the default for new ones): picking here never changes another chat's.
-  const effort = useApp((st) => (onDraft ? draftEffort(draft, effortIn(st, channel)) : effortIn(st, channel)));
+  const effort = useApp((st) => (onDraft ? draftEffort(draft, effortIn(st, channel)) : effortIn(withMyPick(st, mine?.item, mine?.you), channel)));
   // Settings' model and effort: a new one's pick that matches them is no pick of its own.
   const defaultModel = useApp((st) => myModel(st.prefs));
   const defaultEffort = useApp((st) => st.prefs.effort ?? 'auto');
@@ -194,7 +201,7 @@ export function ModelPicker({ channel, draft, onDraft, agents = false, project, 
     else if (action?.kind === 'agent' && conversation) {
       // The new agent can't read this conversation: you choose how it goes on (BLG-592).
       const live = { sessionId: 'live', ...(carried.sessionRuntime ? { sessionRuntime: carried.sessionRuntime } : {}) };
-      if (carried.live && needsHandoff(live, g.runtime)) setMove({ agent: action.agent, to: g.label, from: groups.find((x) => x.current)?.label ?? 'Your agent' });
+      if (carried.live && !waits && needsHandoff(live, g.runtime)) setMove({ agent: action.agent, to: g.label, from: groups.find((x) => x.current)?.label ?? 'Your agent' });
       else void api.workbench.setAgent(conversation, action.agent);
     }
   };
@@ -247,7 +254,7 @@ export function ModelPicker({ channel, draft, onDraft, agents = false, project, 
             <>
               <div className={s.heading}>
                 Agent
-                <span className={s.scope}>{conversation ? 'for this conversation' : scope ?? (onDraft ? (agents ? 'for this worktree' : 'for this chat') : 'for new conversations')}</span>
+                <span className={s.scope}>{waits ? 'for your messages here' : conversation ? 'for this conversation' : scope ?? (onDraft ? (agents ? 'for this worktree' : 'for this chat') : 'for new conversations')}</span>
               </div>
               {ask ? <div className={s.why}>{ask}.</div> : null}
               <div className={s.body}>

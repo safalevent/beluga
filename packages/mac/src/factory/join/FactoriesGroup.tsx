@@ -34,7 +34,7 @@ export function FactoriesGroup() {
   return (
     <Group title="Factories">
       <div className={c.head}>
-        <div className={c.headText}>Computers your team works on together. Everyone sees their chats, plans and queue, unless an item is Claimed or Private.</div>
+        <div className={c.headText}>Computers your team works on together. Your new chats there are private until you let people see or edit them.</div>
         <ActionsDropdown items={more}>
           <Button icon="plus">New…</Button>
         </ActionsDropdown>

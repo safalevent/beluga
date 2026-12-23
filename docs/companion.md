@@ -732,9 +732,10 @@ Advanced at the bottom. Learn it once and it works everywhere.
   a phrase that's written down at once while you go on (a pause never stops the recording) (up to two minutes), so the words are ready when you stop.
   **■** puts them in the field to edit; **↑** sends them as you said them once the last phrase is
   written (the conversation opens with it). While it records, the stage takes the field's place (`components/Voice.tsx`), in the field's own type:
-  a liquid pastel blob (metaballs, `components/Metaballs.tsx`, drawn on the UI thread) that swells
-  and stretches with your voice and pinches a droplet off at each pause, the words arriving phrase
-  by phrase, a shimmering pill where one is still being written, a light tick at each pause. Where and by which model is
+  the words arriving phrase by phrase where they'll stay, a shimmer where one is still being written, a
+  light tick at each pause, and under them the voice pill (`components/VoicePill.tsx`, drawn on the UI
+  thread, its bars from `src/shared/voice-pill.ts` as on the desktop). The microphone opens at the tap:
+  what you say while the model gets ready is kept and written down once it's there. Where and by which model is
   **Settings › Voice** (BLG-142): four presets (Quick or Best on this phone: Whisper Base 57 MB,
   Whisper Turbo 547 MB; Best or Fastest on your Mac: Whisper Turbo, Parakeet), the one Beluga
   suggests marked and chosen until you pick another (your Mac when it can; Parakeet there only for

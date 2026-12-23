@@ -1,7 +1,7 @@
 import '@xyflow/react/dist/base.css';
 import { MilestoneBuilderChip } from './AgentRoles.js';
 import { MilestoneRunsOnChip } from './MilestoneRunsOn.js';
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type CSSProperties, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Background, BackgroundVariant, BaseEdge, type Edge, EdgeLabelRenderer, type EdgeProps, Handle, type Node, type NodeProps, Panel, Position, ReactFlow, ReactFlowProvider, useReactFlow, useStore } from '@xyflow/react';
 import { AUTONOMY_INFO } from '@beluga/core/plans/model.js';
 import type { MilestoneView, PlanView, TaskView } from '@beluga/core/plans/progress.js';
@@ -13,7 +13,8 @@ import { layout } from '../components/graph/layout.js';
 import { useSharpZoom } from '../components/graph/sharp-zoom.js';
 import { breath, turn, useLive } from '../lib/live-motion.js';
 import { MILESTONE_STATE, type MilestoneJoin, type PlanGraphShape, TASK_STATE, changeMarks, gateId, graphShape, groupId, lockWords, milestoneJoin, milestoneLink, milestoneNowWords, startingMilestones, taskNodeId, taskWords, tasksSayProject, waitingMilestones } from './plans-model.js';
-import { type Box, COMPACT_STATES, FOLDS_KEY, type Folds, GLIDE_MS, MILESTONE, type MilestoneFrame, PLAN_GAPS, acrossShown, arrowHead, firstFraming, framing, isFolded, joinAt, labelAt, milestoneAnchors, milestoneFrame, milestoneHeadWidth, milestoneRoute, panLimits, placeMilestones, readFolds, taskSize, taskWidth, withFold, zoomStep } from './plan-layout.js';
+import { type Box, COMPACT_STATES, FOLDS_KEY, type Folds, GLIDE_MS, MILESTONE, type MilestoneFrame, PLAN_GAPS, acrossShown, arrowHead, firstFraming, framing, isFolded, joinAt, labelAt, milestoneAnchors, milestoneFrame, milestoneHeadWidth, milestoneRoute, panLimits, placeMilestones, TASK_CARD, readFolds, taskSize, taskWidth, withFold, zoomStep } from './plan-layout.js';
+import { type Collapsed, type Column, type ColumnKind, LIST, type OpenLists, type Spot, atWork, atWorkFold, collapse, columnsOf, isLong, stay, taskSteps } from './plan-collapse.js';
 import { measureText } from './measure-text.js';
 import { useCardClock, useCheckerChat, useClock, usePlanActions } from './use-plans.js';
 import { useGlide } from './use-glide.js';
@@ -30,9 +31,11 @@ import { t as tr } from '../i18n/index.js';
  * Milestones run top to bottom in rows (side by side when they run at once); a bolder line leaves
  * each gate from its middle and comes down into the top of each milestone it unlocks, onto a lock
  * that opens once the gate passes. Finished tasks shrink to slim rows; a passed milestone folds into
- * one summary row (click it to open it again; your choice is kept for the session). The geometry is
- * plain math (plan-layout.ts); ELK only lays out the tasks inside each box. Work moving on re-lays
- * the plan only when a card's size changes (a task finishing, a milestone folding), and it glides.
+ * one summary row (click it to open it again; your choice is kept for the session). A long milestone
+ * is drawn whole until it's at work, then collapses to Done, Now and Up next (plan-collapse.ts), its
+ * cards turning into rows; a button in its head opens it again. The geometry is plain math
+ * (plan-layout.ts); ELK only lays out the tasks inside a box drawn whole. Work moving on re-lays the
+ * plan only when something changes size or column, and it glides, around what you're looking at.
  */
 
 interface TaskData extends Record<string, unknown> {
@@ -48,6 +51,15 @@ interface TaskData extends Record<string, unknown> {
   readonly quietAgent?: boolean;
   /** Each card says its project (see tasksSayProject). */
   readonly sayProject?: boolean;
+  /** In a milestone that can collapse: which of its shapes it has now (it turns from one into the other). */
+  readonly shape?: TaskShape;
+}
+interface TaskShape {
+  readonly form: 'card' | 'slim' | 'row';
+  readonly step?: number;
+  readonly first?: boolean;
+  /** How wide its card is, whatever its box is on the way. */
+  readonly cardWidth: number;
 }
 interface MilestoneData extends Record<string, unknown> {
   readonly view: MilestoneView;
@@ -64,6 +76,12 @@ interface MilestoneData extends Record<string, unknown> {
   /** Picked: its details are open (the same pick as its gate's). */
   readonly selected: boolean;
   readonly onFold: (milestoneId: string, folded: boolean) => void;
+  /** It can collapse (it's long): its columns, whether they show now, and whether it's at work (you can switch). */
+  readonly columns?: Pick<Collapsed, 'columns' | 'arrows'>;
+  readonly collapsed?: boolean;
+  readonly atWork?: boolean;
+  readonly onCollapse: (milestoneId: string, collapsed: boolean) => void;
+  readonly onList: (milestoneId: string, kind: ColumnKind, open: boolean) => void;
 }
 interface GateData extends Record<string, unknown> {
   readonly view: MilestoneView;
@@ -126,6 +144,21 @@ interface Laid {
   readonly routes: ReadonlyMap<string, Route>;
   /** Each line between milestones: the height it runs across above the one it leads into (where lines into it meet). */
   readonly meets: ReadonlyMap<string, number>;
+  /** The columns of each milestone that can collapse, where they sit in its box. */
+  readonly columns: ReadonlyMap<string, Pick<Collapsed, 'columns' | 'arrows'>>;
+}
+
+/** All of a layout moved by as much (what's inside a milestone goes with its box). */
+function movedBy(laid: Laid, by: Point): Laid {
+  if (!by.x && !by.y) return laid;
+  const move = <T extends Point>(at: T): T => ({ ...at, x: at.x + by.x, y: at.y + by.y });
+  return {
+    ...laid,
+    boxes: new Map([...laid.boxes].map(([id, b]) => [id, move(b)] as const)),
+    places: new Map([...laid.places].map(([id, at]) => [id, id.startsWith('m:') ? move(at) : at] as const)),
+    routes: new Map([...laid.routes].map(([id, route]) => [id, { ...route, points: route.points.map(move) }] as const)),
+    meets: new Map([...laid.meets].map(([id, y]) => [id, y + by.y] as const)),
+  };
 }
 
 /** ELK's options for a milestone's inside: its tasks left to right by what waits on what. */
@@ -153,6 +186,14 @@ function loadFolds(): Folds {
   }
 }
 
+/** The milestone nearest to a point (the one it's in, if any). */
+function nearest(boxes: ReadonlyMap<string, Box>, at: Point): string | undefined {
+  const away = (b: Box): number => Math.hypot(Math.max(b.x - at.x, 0, at.x - b.x - b.width), Math.max(b.y - at.y, 0, at.y - b.y - b.height));
+  return [...boxes].reduce<{ id: string; d: number } | undefined>((best, [id, b]) => (!best || away(b) < best.d ? { id, d: away(b) } : best), undefined)?.id;
+}
+
+const sameBox = (a: Box, b: Box): boolean => a.x === b.x && a.y === b.y && a.width === b.width;
+
 const passedOf = (m: MilestoneView): boolean => m.state === 'passed' || (!!m.run.passedAt && m.state !== 'merging');
 
 function Canvas({ view, keys, selected, onSelect, onStart, startable, readOnly = false }: PlanCanvasProps) {
@@ -163,6 +204,7 @@ function Canvas({ view, keys, selected, onSelect, onStart, startable, readOnly =
   const [failed, setFailed] = useState(false);
   const [folds, setFolds] = useState<Folds>(loadFolds);
   const [hot, setHot] = useState<string>();
+  const wrap = useRef<HTMLDivElement>(null);
   const framed = useRef(false);
   // You panned, zoomed or folded: a resize keeps your view. Fit to View hands framing back to the canvas.
   const moved = useRef(false);
@@ -172,12 +214,20 @@ function Canvas({ view, keys, selected, onSelect, onStart, startable, readOnly =
   const byTask = useMemo(() => new Map(view.milestones.flatMap((m) => m.tasks.map((t) => [t.task.id, t] as const))), [view]);
   const byMs = useMemo(() => new Map(view.milestones.map((m) => [m.milestone.id, m] as const)), [view]);
   const folded = useMemo(() => new Set(view.milestones.filter((m) => passedOf(m) && isFolded(folds, planId, m.milestone.id, true)).map((m) => m.milestone.id)), [view, folds, planId]);
-  const onFold = useCallback(
-    (milestoneId: string, fold: boolean) => {
+  // The long ones: each is Done, Now and Up next once it's at work, until you open it.
+  const long = useMemo(() => new Set(view.milestones.filter((m) => isLong(m.milestone.tasks)).map((m) => m.milestone.id)), [shape.key]);
+  const working = useMemo(() => new Set(view.milestones.filter((m) => long.has(m.milestone.id) && atWork(m)).map((m) => m.milestone.id)), [view, long]);
+  const collapsed = useMemo(() => new Set([...working].filter((id) => isFolded(folds, planId, atWorkFold(id), true))), [working, folds, planId]);
+  const [lists, setLists] = useState<Readonly<Record<string, OpenLists>>>({});
+  // The milestone you're arranging: it holds still while the rest makes room.
+  const held = useRef<string>(undefined);
+  const keepFold = useCallback(
+    (milestoneId: string, foldId: string, fold: boolean) => {
       // You're arranging it: the view stays where it is.
       moved.current = true;
+      held.current = milestoneId;
       setFolds((now) => {
-        const next = withFold(now, planId, milestoneId, fold);
+        const next = withFold(now, planId, foldId, fold);
         try {
           sessionStorage.setItem(FOLDS_KEY, JSON.stringify(next));
         } catch {
@@ -188,6 +238,13 @@ function Canvas({ view, keys, selected, onSelect, onStart, startable, readOnly =
     },
     [planId],
   );
+  const onFold = useCallback((id: string, fold: boolean) => keepFold(id, id, fold), [keepFold]);
+  const onCollapse = useCallback((id: string, fold: boolean) => keepFold(id, atWorkFold(id), fold), [keepFold]);
+  const onList = useCallback((id: string, kind: ColumnKind, open: boolean) => {
+    moved.current = true;
+    held.current = id;
+    setLists((now) => ({ ...now, [id]: { ...now[id], [kind]: open } }));
+  }, []);
 
   // What sizes the task cards (a finished task is a slim row): all ELK needs.
   const slimKey = useMemo(() => JSON.stringify(shape.milestones.flatMap((m) => m.tasks.filter((t) => COMPACT_STATES.has(byTask.get(t)?.state ?? '')))), [shape, byTask]);
@@ -227,13 +284,26 @@ function Canvas({ view, keys, selected, onSelect, onStart, startable, readOnly =
           view.milestones.map((m) => {
             const live = milestoneNowWords(m, 0);
             const count = m.state !== 'draft' ? `${m.finished}/${m.total}` : tr(`${m.milestone.tasks.length} tasks`);
-            const head = { title: m.milestone.title, state: tr(MILESTONE_STATE[m.state].label), count, ...(m.milestone.autonomy ? { auto: tr(AUTONOMY_INFO[m.autonomy].label) } : {}), ...(live && m.agent ? { live: { label: tr(live.label) } } : {}) };
+            const head = { title: m.milestone.title, state: tr(MILESTONE_STATE[m.state].label), count, ...(m.milestone.autonomy ? { auto: tr(AUTONOMY_INFO[m.autonomy].label) } : {}), ...(live && m.agent ? { live: { label: tr(live.label) } } : {}), ...(working.has(m.milestone.id) ? { button: true } : {}) };
             return [m.milestone.id, Math.ceil(milestoneHeadWidth(head, measureText))];
           }),
         ),
       ),
-    [view],
+    [view, working],
   );
+  // The long ones laid out as columns: always at hand, so collapsing one waits for nothing.
+  const packKey = useMemo(() => {
+    const widths = JSON.parse(widthKey) as Record<string, number>;
+    const packs = view.milestones.filter((m) => long.has(m.milestone.id)).map((m) => {
+      const id = m.milestone.id;
+      const steps = taskSteps(m.milestone.tasks);
+      const { spots, ...pack } = collapse(m.milestone.tasks, columnsOf(m.tasks.map((t) => ({ id: t.task.id, state: t.state, forYou: t.forYou, ...(t.queued ? { queued: true } : {}) })), steps), steps, widths[id] ?? TASK_CARD.width, lists[id], measureText);
+      return [id, { ...pack, spots: [...spots] }] as const;
+    });
+    return JSON.stringify(packs);
+  }, [view, long, widthKey, lists]);
+  const packs = useMemo(() => new Map((JSON.parse(packKey) as Array<[string, Omit<Collapsed, 'spots'> & { readonly spots: Array<[string, Spot]> }]>).map(([id, p]) => [id, { ...p, spots: new Map(p.spots) } as Collapsed] as const)), [packKey]);
+  const collapsedKey = [...collapsed].join(' ');
   const [inner, setInner] = useState<Inner>();
 
   // Lay out each milestone's tasks with ELK when the shape or a task card's size changes (only then).
@@ -267,7 +337,7 @@ function Canvas({ view, keys, selected, onSelect, onStart, startable, readOnly =
   }, [shape.key, slimKey, widthKey]);
 
   // Each box around its tasks with its gate at its foot, the boxes in their rows, and their lines between.
-  const laid = useMemo<Laid | undefined>(() => {
+  const fresh = useMemo<Laid | undefined>(() => {
     if (!inner) return undefined;
     const { shape } = inner;
     const folded = new Map(Object.entries(JSON.parse(foldKey) as Record<string, string>));
@@ -276,7 +346,7 @@ function Canvas({ view, keys, selected, onSelect, onStart, startable, readOnly =
     // Each box only as tall as its own tasks and gate: stretched to a taller neighbour's height, a short
     // milestone would be mostly empty room between its tasks and its gate.
     const frameOf = (id: string, fold: boolean): MilestoneFrame => {
-      const o = inner.outs.get(id);
+      const o = collapsed.has(id) ? packs.get(id)?.size : inner.outs.get(id);
       return milestoneFrame({ width: o?.width ?? 0, height: o?.height ?? 0 }, criteria.get(id) ?? [], fold, undefined, folded.get(id), measureText, heads[id]);
     };
     const opened = new Map(shape.milestones.map((m) => [m.id, frameOf(m.id, false)] as const));
@@ -289,6 +359,7 @@ function Canvas({ view, keys, selected, onSelect, onStart, startable, readOnly =
     const places = new Map<string, Placed>();
     const routes = new Map<string, Route>();
     const meets = new Map<string, number>();
+    const columns = new Map<string, Pick<Collapsed, 'columns' | 'arrows'>>();
     for (const m of shape.milestones) {
       const box = boxes.get(m.id);
       // Folded, its cards and gate stay where they sit open (hidden), so opening it fades them in in place.
@@ -298,6 +369,14 @@ function Canvas({ view, keys, selected, onSelect, onStart, startable, readOnly =
       places.set(groupId(m.id), box);
       places.set(gateId(m.id), frame.gate);
       for (const [nid, at] of placesOf(o)) places.set(nid, { ...at, x: at.x + frame.shiftX });
+      const pack = packs.get(m.id);
+      if (pack) {
+        // Drawn whole, its columns wait (unseen) where they'll show.
+        const wide = collapsed.has(m.id) ? frame.shiftX : milestoneFrame(pack.size, [], false, undefined, '', measureText, heads[m.id]).shiftX;
+        const aside = <T extends Point>(at: T): T => ({ ...at, x: at.x + wide });
+        columns.set(m.id, { columns: pack.columns.map((col) => ({ ...col, box: aside(col.box) })), arrows: pack.arrows.map(([a, b]) => [aside(a), aside(b)] as const) });
+        if (collapsed.has(m.id)) for (const [id, spot] of pack.spots) places.set(taskNodeId(id), aside(spot));
+      }
       for (const [eid, r] of routesOf(o)) routes.set(eid, { ...r, points: r.points.map((pt) => ({ x: pt.x + box.x + frame.shiftX, y: pt.y + box.y })) });
     }
     // A milestone's lines: from the middle of its gate's foot, down the gap below it, into the top of the next.
@@ -321,16 +400,38 @@ function Canvas({ view, keys, selected, onSelect, onStart, startable, readOnly =
       routes.set(e.id, { points: milestoneRoute(milestoneAnchors(a, fa.gate).out, milestoneAnchors(b).in, exitY, enterY, obstacles) });
       meets.set(e.id, enterY);
     }
-    return { boxes, places, frames, routes, meets };
-  }, [inner, foldKey, headKey]);
+    return { boxes, places, frames, routes, meets, columns };
+  }, [inner, foldKey, headKey, packs, collapsedKey]);
+  // What's on screen stays under your eyes: the milestone you arrange, else the one at work (in view), else the one in the middle, holds still.
+  const drawn = useRef<ReadonlyMap<string, Box>>(new Map());
+  const before = useRef<{ readonly id: string; readonly from: Box; readonly to: Box }>(undefined);
+  const laid = useMemo<Laid | undefined>(() => {
+    if (!fresh || !drawn.current.size) return fresh;
+    const at = flow.getViewport();
+    const middle = { x: ((wrap.current?.clientWidth ?? 0) / 2 - at.x) / at.zoom, y: ((wrap.current?.clientHeight ?? 0) / 2 - at.y) / at.zoom };
+    const now = view.current?.milestone.id;
+    const at0 = now ? drawn.current.get(now) : undefined;
+    const reach = { x: middle.x + at.x / at.zoom, y: middle.y + at.y / at.zoom };
+    const seen = at0 && at0.x < middle.x + reach.x && at0.x + at0.width > middle.x - reach.x && at0.y < middle.y + reach.y && at0.y + at0.height > middle.y - reach.y;
+    const id = held.current ?? (seen ? now : nearest(drawn.current, middle));
+    const was = id ? drawn.current.get(id) : undefined;
+    const is = id ? fresh.boxes.get(id) : undefined;
+    // Changed back (opened, then collapsed again): exactly where it was before.
+    const b = before.current;
+    if (was && is && b?.id === id && b && sameBox(b.to, was) && b.from.width === is.width) return movedBy(fresh, { x: b.from.x - is.x, y: b.from.y - is.y });
+    return movedBy(fresh, stay(was, is, at));
+  }, [fresh, flow]);
 
   const lane = useMemo(() => new Map(shape.milestones.flatMap((m) => m.tasks.map((t) => [taskNodeId(t), m.id] as const))), [shape]);
   // What the picked task waits on, or is waited on by, in other milestones: ringed, not wired across the lanes.
   const linked = useMemo(() => {
-    if (!selected) return new Set<string>();
+    // In a collapsed milestone no line says what a task waits on: the ones it does are ringed too, as you point at it or pick it.
+    const at = hot && collapsed.has(lane.get(hot) ?? '') ? hot : selected ? taskNodeId(selected) : undefined;
+    const before = at && collapsed.has(lane.get(at) ?? '') ? shape.edges.filter((e) => e.kind === 'blocks' && e.to === at && lane.get(e.from) === lane.get(at)).map((e) => e.from) : [];
+    if (!selected) return new Set<string>(before);
     const me = taskNodeId(selected);
-    return new Set(shape.edges.filter((e) => e.kind === 'blocks' && (e.from === me || e.to === me) && lane.get(e.from) !== lane.get(e.to)).map((e) => (e.from === me ? e.to : e.from)));
-  }, [shape, lane, selected]);
+    return new Set(before.concat(shape.edges.filter((e) => e.kind === 'blocks' && (e.from === me || e.to === me) && lane.get(e.from) !== lane.get(e.to)).map((e) => (e.from === me ? e.to : e.from))));
+  }, [shape, lane, selected, collapsed, hot && collapsed.has(lane.get(hot) ?? '') ? hot : undefined]);
   const starting = useMemo(() => new Set(startingMilestones(view).map((m) => m.milestone.id)), [view]);
   // Each node says its size as measured (the layout knows it exactly): without one, React Flow drops a
   // re-made node's handles and every line vanishes for a frame, then comes back drawn afresh, ahead of
@@ -338,6 +439,7 @@ function Canvas({ view, keys, selected, onSelect, onStart, startable, readOnly =
   const nodes = useMemo<PlanNode[]>(() => {
     if (!laid) return [];
     const out: PlanNode[] = [];
+    const widths = JSON.parse(widthKey) as Record<string, number>;
     for (const m of view.milestones) {
       const id = m.milestone.id;
       const box = laid.places.get(groupId(id));
@@ -353,7 +455,7 @@ function Canvas({ view, keys, selected, onSelect, onStart, startable, readOnly =
         width: box.width,
         height: box.height,
         measured: { width: box.width, height: box.height },
-        data: { view: m, current, folded: away, waitsOn, gated: m.dependsOn.some((d) => byMs.has(d)), ...(view.plan.branch ? { branch: view.plan.branch } : {}), ...(starting.has(id) ? { starting: true } : {}), selected: selected === gateId(id), onFold },
+        data: { view: m, current, folded: away, waitsOn, gated: m.dependsOn.some((d) => byMs.has(d)), ...(view.plan.branch ? { branch: view.plan.branch } : {}), ...(starting.has(id) ? { starting: true } : {}), selected: selected === gateId(id), onFold, onCollapse, onList, ...(laid.columns.has(id) ? { columns: laid.columns.get(id)!, collapsed: collapsed.has(id), atWork: working.has(id) } : {}) },
         selectable: false,
         draggable: false,
         zIndex: -1,
@@ -365,6 +467,8 @@ function Canvas({ view, keys, selected, onSelect, onStart, startable, readOnly =
         if (!at) continue;
         const key = keys.get(t.task.id);
         const mark = marks.get(t.task.id);
+        const spot = collapsed.has(id) ? packs.get(id)?.spots.get(t.task.id) : undefined;
+        const shape: TaskShape | undefined = !long.has(id) ? undefined : spot ? { form: spot.form, cardWidth: widths[id] ?? TASK_CARD.width, ...(spot.step ? { step: spot.step } : {}), ...(spot.first ? { first: true } : {}) } : { form: COMPACT_STATES.has(t.state) ? 'slim' : 'card', cardWidth: widths[id] ?? TASK_CARD.width };
         out.push({
           id: taskNodeId(t.task.id),
           type: 'task',
@@ -374,8 +478,12 @@ function Canvas({ view, keys, selected, onSelect, onStart, startable, readOnly =
           height: at.height,
           measured: { width: at.width, height: at.height },
           draggable: false,
+          // A card on its way slides over the rows, never under them.
+          ...(spot?.form === 'card' ? { zIndex: 1 } : {}),
           ...hidden,
-          data: { view: t, ...(key ? { key } : {}), ...(mark ? { mark } : {}), canStart: startable.has(t.task.id), onStart, selected: selected === t.task.id, linked: linked.has(taskNodeId(t.task.id)), ...(quietAgents ? { quietAgent: true } : {}), ...(sayProject ? { sayProject: true } : {}) },
+          // Past the end of a list: unseen at its “N more” until you open it.
+          ...(spot?.tucked && !away ? { className: c.tucked, focusable: false, domAttributes: { 'aria-hidden': true } } : {}),
+          data: { view: t, ...(shape ? { shape } : {}), ...(key ? { key } : {}), ...(mark ? { mark } : {}), canStart: startable.has(t.task.id), onStart, selected: selected === t.task.id, linked: linked.has(taskNodeId(t.task.id)), ...(quietAgents ? { quietAgent: true } : {}), ...(sayProject ? { sayProject: true } : {}) },
         });
       }
       const gate = laid.places.get(gateId(id));
@@ -384,7 +492,7 @@ function Canvas({ view, keys, selected, onSelect, onStart, startable, readOnly =
       }
     }
     return out;
-  }, [laid, view, byMs, folded, keys, marks, selected, linked, startable, onStart, onFold, starting, quietAgents, sayProject, readOnly]);
+  }, [laid, view, byMs, folded, keys, marks, selected, linked, startable, onStart, onFold, starting, quietAgents, sayProject, readOnly, long, working, collapsed, packs, widthKey, onCollapse, onList]);
 
   const edges = useMemo<PlanEdge[]>(() => {
     if (!laid) return [];
@@ -433,14 +541,13 @@ function Canvas({ view, keys, selected, onSelect, onStart, startable, readOnly =
         return { id: e.id, source: e.from, target: e.to, ariaLabel: tr(`${titleOf(e.from)} leads to ${titleOf(e.to)}`), type: 'line', data: { kind: 'next', state: link.state, current: now(e), ...(route ? { route } : {}), ...(label ? { label } : {}), ...(siblings.length > 1 ? { joined: true } : {}), ...(join ? { join } : {}) } };
       }
       const state: LineData['state'] = finished(e.from) ? 'done' : working(e.from) ? 'live' : 'waiting';
-      const look: LineData['look'] = folded.has(lane.get(e.from) ?? '') ? 'gone' : focus ? (e.from === focus || e.to === focus ? 'hot' : 'dim') : undefined;
+      const look: LineData['look'] = folded.has(lane.get(e.from) ?? '') || collapsed.has(lane.get(e.from) ?? '') ? 'gone' : focus ? (e.from === focus || e.to === focus ? 'hot' : 'dim') : undefined;
       const route = laid.routes.get(e.id);
       return { id: e.id, source: e.from, target: e.to, type: 'line', data: { kind: 'blocks', state, current: now(e), ...(route ? { route } : {}), ...(look ? { look } : {}) } };
     });
-  }, [laid, shape, lane, byTask, byMs, view, folded, hot, selected]);
+  }, [laid, shape, lane, byTask, byMs, view, folded, collapsed, hot, selected]);
 
   // Framed once laid out, always big enough to read (firstFraming); Fit to View shows all of it, however small.
-  const wrap = useRef<HTMLDivElement>(null);
   const size = (): { width: number; height: number } => ({ width: wrap.current?.clientWidth ?? 0, height: wrap.current?.clientHeight ?? 0 });
   const fit = (ms: number): void => {
     moved.current = false;
@@ -463,6 +570,12 @@ function Canvas({ view, keys, selected, onSelect, onStart, startable, readOnly =
     if (!laid) return;
     const was = shown.current;
     shown.current = [...laid.boxes.values()];
+    const arranged = held.current;
+    const from = arranged && drawn.current.get(arranged);
+    const to = arranged && laid.boxes.get(arranged);
+    if (arranged && from && to) before.current = { id: arranged, from, to };
+    drawn.current = laid.boxes;
+    held.current = undefined;
     if (!framed.current) {
       framed.current = true;
       requestAnimationFrame(() => reframe.current(0));
@@ -495,7 +608,18 @@ function Canvas({ view, keys, selected, onSelect, onStart, startable, readOnly =
   }, []);
 
   return (
-    <div ref={wrap} className={cx(p.canvas, c.canvas)} data-ready={laid ? 'true' : 'false'}>
+    <div
+      ref={wrap}
+      className={cx(p.canvas, c.canvas)}
+      data-ready={laid ? 'true' : 'false'}
+      // A card or a row you tabbed to opens its details, as a click on it does.
+      onKeyDown={(e) => {
+        const id = e.target instanceof HTMLElement && e.target.classList.contains('react-flow__node-task') ? e.target.dataset.id : undefined;
+        if (!id || (e.key !== 'Enter' && e.key !== ' ')) return;
+        e.preventDefault();
+        onSelect(id.replace(/^t:/, ''));
+      }}
+    >
       <ReactFlow<PlanNode, PlanEdge>
         nodes={nodes}
         edges={edges}
@@ -558,6 +682,7 @@ const TaskNode = memo(function TaskNode({ data }: NodeProps<Node<TaskData, 'task
   // A started task says how it's doing now (its step and for how long, or that it stopped).
   const now = useCardClock(t.pulse?.kind === 'working' || t.pulse?.kind === 'command');
   const info = taskWords(t, now);
+  if (data.shape) return <MorphCard data={data} shape={data.shape} info={info} />;
   if (COMPACT_STATES.has(t.state)) {
     // Finished: a slim row (its tick, key and title); its details are a click away.
     return (
@@ -572,7 +697,6 @@ const TaskNode = memo(function TaskNode({ data }: NodeProps<Node<TaskData, 'task
       </div>
     );
   }
-  const sub = info.sub ?? (t.state === 'asking' ? 'Your agent asked you something' : t.forYou && t.state === 'ready' ? 'For you' : undefined);
   return (
     <div
       className={cx(p.task, p[`task_${t.state}`], c.taskCard, data.selected && p.taskSelected, data.linked && p.taskLinked, data.mark && p.taskMarked)}
@@ -584,39 +708,153 @@ const TaskNode = memo(function TaskNode({ data }: NodeProps<Node<TaskData, 'task
       {t.state === 'running' ? <Glow /> : null}
       <div className={p.taskTop}>
         <TaskStateIcon state={t.state} />
-        <span className={p.taskKey}>{data.key ?? t.task.id}</span>
-        {data.mark ? <span className={p.markChip}>{data.mark === 'added' ? 'New' : 'Changed'}</span> : null}
-        <span className={p.grow} />
-        <TaskProjectChip project={t.task.project} show={Boolean(data.sayProject)} />
-        <TaskAgentChip t={t} quiet={Boolean(data.quietAgent)} />
-        <TaskChatMark {...(t.worktree ? { worktree: t.worktree } : {})} />
-        {t.task.estimate ? <span className={p.points}>{t.task.estimate}</span> : null}
-        {t.forYou ? <Icon name="person" size={12} className={p.forYou} /> : null}
+        <CardTop data={data} />
       </div>
       <div className={p.taskTitle} title={t.task.title}>
         {t.task.title}
       </div>
-      <div className={p.taskFoot}>
-        {data.canStart ? (
-          <button
-            type="button"
-            className={cx(p.startButton, 'nodrag', 'nopan')}
-            onClick={(e) => {
-              e.stopPropagation();
-              data.onStart(t.task.id);
-            }}
-          >
-            <Icon name={t.forYou ? 'hand' : 'play'} size={9} />
-            {t.forYou ? 'Decide…' : 'Start'}
-          </button>
-        ) : (
-          <span className={cx(p.taskState, p[`tone_${info.tone}`])}>{info.label}</span>
-        )}
-        {sub ? <span className={p.taskSub}>{sub}</span> : null}
-      </div>
+      <CardFoot data={data} info={info} />
     </div>
   );
 });
+
+type TaskInfo = ReturnType<typeof taskWords>;
+
+/** A card's top row, after its state: its key, its chips and its marks. */
+function CardTop({ data }: { data: TaskData }) {
+  const t = data.view;
+  return (
+    <>
+      <span className={p.taskKey}>{data.key ?? t.task.id}</span>
+      {data.mark ? <span className={p.markChip}>{data.mark === 'added' ? 'New' : 'Changed'}</span> : null}
+      <span className={p.grow} />
+      <TaskProjectChip project={t.task.project} show={Boolean(data.sayProject)} />
+      <TaskAgentChip t={t} quiet={Boolean(data.quietAgent)} />
+      <TaskChatMark {...(t.worktree ? { worktree: t.worktree } : {})} />
+      {t.task.estimate ? <span className={p.points}>{t.task.estimate}</span> : null}
+      {t.forYou ? <Icon name="person" size={12} className={p.forYou} /> : null}
+    </>
+  );
+}
+
+/** A card's foot: how it's doing, or the button that starts it. */
+function CardFoot({ data, info }: { data: TaskData; info: TaskInfo }) {
+  const t = data.view;
+  const sub = info.sub ?? (t.state === 'asking' ? 'Your agent asked you something' : t.forYou && t.state === 'ready' ? 'For you' : undefined);
+  return (
+    <div className={p.taskFoot}>
+      {data.canStart ? (
+        <button
+          type="button"
+          className={cx(p.startButton, 'nodrag', 'nopan')}
+          onClick={(e) => {
+            e.stopPropagation();
+            data.onStart(t.task.id);
+          }}
+        >
+          <Icon name={t.forYou ? 'hand' : 'play'} size={9} />
+          {t.forYou ? 'Decide…' : 'Start'}
+        </button>
+      ) : (
+        <span className={cx(p.taskState, p[`tone_${info.tone}`])}>{info.label}</span>
+      )}
+      {sub ? <span className={p.taskSub}>{sub}</span> : null}
+    </div>
+  );
+}
+
+/**
+ * A task in a milestone that can collapse: one element with its three shapes in it (a card, a finished
+ * task's slim row, a row of a list), so it turns from one into the other as it glides. Its state's mark
+ * and its title travel; what only one shape has fades. Nothing in it is scaled or wrapped anew.
+ */
+function MorphCard({ data, shape, info }: { data: TaskData; shape: TaskShape; info: TaskInfo }) {
+  const t = data.view;
+  const { form } = shape;
+  // The number it had fades with its row, never to nothing first.
+  const number = useRef(shape.step);
+  if (shape.step) number.current = shape.step;
+  const done = COMPACT_STATES.has(t.state);
+  return (
+    <div
+      className={cx(p.task, p[`task_${t.state}`], c.morph, data.selected && p.taskSelected, data.linked && p.taskLinked, data.mark && form !== 'row' && p.taskMarked)}
+      data-form={form}
+      data-state={t.state}
+      data-listed={form === 'row' ? (done ? 'done' : 'next') : undefined}
+      data-linked={data.linked ? 'true' : undefined}
+      data-picked={data.selected ? 'true' : undefined}
+      style={{ '--card-w': `${shape.cardWidth}px` } as CSSProperties}
+      aria-label={`${t.task.title}, ${info.label}`}
+    >
+      <Ends />
+      {t.state === 'running' && form === 'card' ? <Glow /> : null}
+      <span className={c.morphMark}>
+        <TaskStateIcon state={done && t.state !== 'canceled' ? 'done' : t.state} />
+      </span>
+      <span className={c.morphStep} data-first={shape.first ? 'true' : undefined} aria-hidden="true">
+        {number.current}
+      </span>
+      <div className={cx(p.taskTop, c.morphTop)}>
+        <CardTop data={data} />
+      </div>
+      <div className={cx(p.taskTitle, c.morphTitle)} title={t.task.title}>
+        {t.task.title}
+      </div>
+      <div className={c.morphFoot}>
+        <CardFoot data={data} info={info} />
+      </div>
+      <div className={c.morphSlim} aria-hidden={form === 'slim' ? undefined : true}>
+        <span className={p.taskKey}>{data.key ?? t.task.id}</span>
+        <span className={c.compactName}>{t.task.title}</span>
+        {form === 'slim' ? <TaskChatMark {...(t.worktree ? { worktree: t.worktree } : {})} /> : null}
+      </div>
+    </div>
+  );
+}
+
+const COLUMN_NAME: Readonly<Record<ColumnKind, string>> = { done: 'Done', now: 'Now', next: 'Up next' };
+
+/** A collapsed milestone's columns, under its cards: each one's name and count, its panel, and the arrows between. */
+function Columns({ m, laid, shown, onList }: { m: MilestoneView; laid: Pick<Collapsed, 'columns' | 'arrows'>; shown: boolean; onList: MilestoneData['onList'] }) {
+  return (
+    <div className={c.columns} data-shown={shown ? 'true' : 'false'} aria-hidden={shown ? undefined : true}>
+      {laid.columns.map((col) => (
+        <ColumnPanel key={col.kind} m={m} col={col} shown={shown && col.count > 0} onList={onList} />
+      ))}
+      {[0, 1].map((i) => {
+        const [a, b] = laid.arrows[i] ?? laid.arrows[0] ?? [{ x: 0, y: 0 }, { x: LIST.gap - 8, y: 0 }];
+        return (
+          <svg key={i} className={c.columnArrow} data-on={shown && laid.arrows[i] ? 'true' : 'false'} style={{ left: a.x, top: a.y - 5 }} width={b.x - a.x} height={10} aria-hidden="true">
+            <path d={`M1,5 H${b.x - a.x - 1}`} />
+            <path d={arrowHead([{ x: 0, y: 5 }, { x: b.x - a.x - 1, y: 5 }], 3.5)} />
+          </svg>
+        );
+      })}
+    </div>
+  );
+}
+
+function ColumnPanel({ m, col, shown, onList }: { m: MilestoneView; col: Column; shown: boolean; onList: MilestoneData['onList'] }) {
+  const { box, more, kind } = col;
+  return (
+    <>
+      <div className={c.columnName} data-kind={kind} data-on={shown ? 'true' : 'false'} style={{ left: box.x + 2, top: box.y - LIST.label }}>
+        <span>{COLUMN_NAME[kind]}</span>
+        <span className={c.columnCount}>{col.count}</span>
+      </div>
+      {kind === 'now' ? null : (
+        <div className={c.columnPanel} data-on={shown ? 'true' : 'false'} style={{ left: box.x, top: box.y, width: box.width, height: box.height }}>
+          {more ? (
+            <button type="button" className={cx(c.columnMore, 'nodrag', 'nopan')} style={{ top: more.y, height: LIST.more }} tabIndex={shown ? undefined : -1} aria-expanded={!more.hidden} onClick={(e) => (e.stopPropagation(), onList(m.milestone.id, kind, more.hidden > 0))}>
+              <Icon name={more.hidden ? 'chevronDown' : 'chevronUp'} size={10} />
+              {more.hidden ? `${more.hidden} more` : 'Show fewer'}
+            </button>
+          ) : null}
+        </div>
+      )}
+    </>
+  );
+}
 
 /** What a milestone's gate says of itself. */
 function gateLabel(m: MilestoneView): string {
@@ -675,6 +913,7 @@ const MilestoneNode = memo(function MilestoneNode({ data }: NodeProps<Node<Miles
       <Handle id="in" type="target" position={Position.Top} className={p.handle} isConnectable={false} />
       <Handle id="out" type="source" position={Position.Bottom} className={p.handle} isConnectable={false} />
       {badge}
+      {data.columns ? <Columns m={m} laid={data.columns} shown={Boolean(data.collapsed)} onList={data.onList} /> : null}
       <div className={p.msHead}>
         <span className={p.msIndex}>{passed ? <Icon name="check" size={11} /> : m.index + 1}</span>
         <span className={p.msTitles}>
@@ -730,6 +969,18 @@ const MilestoneNode = memo(function MilestoneNode({ data }: NodeProps<Node<Miles
             <LockMark size={10} />
             Locked
           </span>
+        ) : null}
+        {data.atWork ? (
+          <button
+            type="button"
+            className={cx(c.foldButton, 'nodrag', 'nopan')}
+            aria-expanded={!data.collapsed}
+            aria-label={data.collapsed ? `Show ${m.milestone.title} step by step` : `Collapse ${m.milestone.title}`}
+            title={data.collapsed ? 'Show every step' : 'Collapse'}
+            onClick={(e) => (e.stopPropagation(), data.onCollapse(m.milestone.id, !data.collapsed))}
+          >
+            <Icon name={data.collapsed ? 'expand' : 'collapse'} size={12} />
+          </button>
         ) : null}
         {passed ? (
           <button type="button" className={cx(c.foldButton, 'nodrag', 'nopan')} aria-expanded="true" aria-label={`Fold ${m.milestone.title}`} title="Fold" onClick={(e) => (e.stopPropagation(), data.onFold(m.milestone.id, true))}>
@@ -878,16 +1129,18 @@ const PlanLine = memo(function PlanLine({ id, source, target, sourceX, sourceY, 
       { x: (sourceX + targetX) / 2, y: targetY },
       { x: targetX, y: targetY },
     ],
+    data?.look === 'gone',
   );
   const arrive = reshaped ? c.lineIn : undefined;
   const state = data?.state ?? 'waiting';
   const look = data?.look;
   // Back from a folded milestone: it waits for the cards to slide in and show, then appears (never ahead of them).
   const was = useRef(look);
-  const back = was.current === 'gone' && look !== 'gone';
-  useEffect(() => {
-    was.current = look;
-  });
+  const backUntil = useRef(0);
+  if (was.current === 'gone' && look !== 'gone') backUntil.current = performance.now() + GLIDE_MS;
+  was.current = look;
+  // For as long as the glide: drawn again on the way (it is), it still waits.
+  const back = look !== 'gone' && performance.now() < backUntil.current;
   const cls = cx(kind === 'next' ? c.flow : c.line, c[`${kind === 'next' ? 'flow' : 'line'}_${state}`], data?.current && c.lineCurrent, look && c[`look_${look}`], back && c.lineBack);
   const at = data?.label ? labelAt(points) : undefined;
   return (

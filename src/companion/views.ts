@@ -1458,6 +1458,7 @@ function sentinelSummary(state: DomainState, s: SentinelState, sn: Sentinel): Se
     icon: clip(sn.icon, 40),
     ...(sn.projectId ? { projectId: clip(sn.projectId, 200) } : {}),
     ...(project ? { project: clip(project.name, 200) } : {}),
+    ...(sn.from ? { runsOn: clip(sn.from.name, 200), ...(sn.from.mine ? {} : { sharedBy: clip(sn.from.owner || 'A teammate', 200) }), ...(sn.from.access === 'open' ? { unlocked: true } : {}) } : {}),
     sentence: clip(scheduleSentence(sn.trigger, (id) => sentinelById(s, id)?.name), 300),
     paused: sn.paused,
     ...(pausedWords(sn) ? { pausedWhy: clip(pausedWords(sn)!, 300) } : {}),
@@ -1631,7 +1632,8 @@ function sentinelRunView(s: SentinelState, sn: Sentinel, r: RunSummary, ctx?: Vi
   const report = r.report ? ctx?.refs.output(r.report, r.endedAt !== undefined ? { ts: r.endedAt } : {}) : undefined;
   // Its Claude's conversation (the live one first): a workspace chat or Your Mac's, the ones the phone opens.
   // A chat its sentinel put away (BLG-566) isn't offered; its worktree's always is.
-  const chats = r.steps.filter((x) => x.channel && /^(ws:|mac:assistant)/.test(x.channel) && (!r.putAway || x.channel === `ws:${r.worktreeId}`));
+  // One on a factory: its chat is there, not among the conversations this computer has.
+  const chats = sn.from ? [] : r.steps.filter((x) => x.channel && /^(ws:|mac:assistant)/.test(x.channel) && (!r.putAway || x.channel === `ws:${r.worktreeId}`));
   const chat = (chats.find((x) => x.state === 'running') ?? chats.at(-1))?.channel;
   return {
     id: clip(r.id, 200),

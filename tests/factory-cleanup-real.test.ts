@@ -98,6 +98,10 @@ describe('the daily cleanup', () => {
     manager.addUsage(chat.id, { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, cost: 0 }, Date.now() + 10 * DAY);
     await ctl.refresh();
     expect((await clean(15)).archived).toEqual([]);
+    // Keep on the chat keeps the worktree it works in.
+    await ctl.setStay(chat.id, true);
+    expect((await clean(25)).archived).toEqual([]);
+    await ctl.setStay(chat.id, false);
     expect((await clean(25)).archived).toEqual([wt.id]);
   }, 60_000);
 });

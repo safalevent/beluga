@@ -59,12 +59,17 @@ export class SlackSocket {
   private failures = 0;
   private stopped = true;
   private listeners?: number;
+  /** A factory listens for this Beluga: no connection until it stops. */
+  private held = false;
+  /** The newest try to connect: an older one still opening gives up. */
+  private tries = 0;
 
   constructor(private readonly deps: SlackSocketDeps) {}
 
   start(): void {
     if (!this.stopped) return;
     this.stopped = false;
+    if (this.held) return this.deps.onState('standby', {});
     void this.connect();
   }
 
@@ -74,25 +79,39 @@ export class SlackSocket {
     this.drop();
   }
 
+  /** Stand by while a factory listens (`on`), or listen again. */
+  hold(on: boolean): void {
+    if (this.held === on) return;
+    this.held = on;
+    if (this.stopped) return;
+    this.clearTimers();
+    if (!on) return void this.connect();
+    this.drop();
+    this.deps.onState('standby', {});
+  }
+
   /** Look again now (a listener of the team went, or the count wanted changed). */
   nudge(): void {
-    if (this.stopped || this.socket) return;
+    if (this.stopped || this.held || this.socket) return;
     this.clearTimers();
     void this.connect();
   }
 
   private async connect(): Promise<void> {
-    if (this.stopped) return;
+    if (this.stopped || this.held) return;
+    const mine = ++this.tries;
+    const over = (): boolean => this.stopped || this.held || mine !== this.tries;
     this.deps.onState('connecting', {});
     let url: string;
     try {
       url = await this.deps.open();
     } catch (e) {
+      if (over()) return;
       const code = (e as { code?: string }).code ?? '';
       this.fail(e instanceof Error ? e.message : String(e), FATAL.has(code));
       return;
     }
-    if (this.stopped) return;
+    if (over()) return;
     const socket = (this.deps.connect ?? ((u: string) => new WebSocket(u, { handshakeTimeout: 15_000 })))(url);
     this.socket = socket;
     this.heard();

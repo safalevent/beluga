@@ -7,6 +7,7 @@ import type { TaskPlace } from '../src/core/board/task-places.js';
 import { collectArtifacts, globToRegExp } from '../src/factory/artifacts.js';
 import { type RunThereAsk, type RunThereDeps, ShortLived, runThere } from '../src/factory/run-there.js';
 import type { ShellReply } from '../src/core/gateway/serve.js';
+import { COPY_MAX_SECONDS, execHere } from '../src/machines/exec.js';
 import type { MoveCaller } from '../src/machines/move-plan.js';
 import { sendAndRunThere } from '../src/factory/run-there-here.js';
 import { type RunOnPlaceDeps, ranWords, runOnPlace } from '../src/machines/run-on-place.js';
@@ -31,6 +32,7 @@ function there(exec: (cwd: string) => Promise<ShellReply> = async () => ({ ok: t
     exec: (cwd) => exec(cwd),
     remove: async (id) => void removed.push(id),
     shortLived: new ShortLived(path.join(tmp('list'), 'run.json')),
+    hold: () => ({ token: '', chunks: 0 }),
   };
   return { deps, removed };
 }
@@ -155,6 +157,26 @@ describe('run_on_place cleans up there', () => {
     await run;
     expect(t.removed).toEqual(['ws-there']);
     expect(t.deps.shortLived.list()).toEqual([]);
+  });
+
+  it('one that came only halfway is removed, not left in the archive', async () => {
+    const t = there();
+    const land: RunThereDeps['land'] = async (_t, _p, _f, made) => {
+      made('ws-there');
+      throw new Error('its changes didn’t apply');
+    };
+    await expect(runThere({ ...t.deps, land }, { token: 't', project: { name: 'app' }, from: 'x', command: 'npm test' })).rejects.toThrow('didn’t apply');
+    expect(t.removed).toEqual(['ws-there']);
+    expect(t.deps.shortLived.list()).toEqual([]);
+  });
+
+  it('its command may take an hour in a copy; any other still ten minutes', async () => {
+    const took: number[] = [];
+    const run = async (_c: string, _d: string, ms: number) => (took.push(ms), { output: '', truncated: false, timedOut: false, ms: 0, exitCode: 0 });
+    const store = { dispatch: () => undefined };
+    await execHere({ command: 'npm test', cwd: os.tmpdir(), timeoutSec: 3600 }, { store, run, maxSeconds: COPY_MAX_SECONDS });
+    await execHere({ command: 'npm test', cwd: os.tmpdir(), timeoutSec: 3600 }, { store, run });
+    expect(took).toEqual([3_600_000, 600_000]);
   });
 
   it('a run cut off there (its command throws) still removes it', async () => {

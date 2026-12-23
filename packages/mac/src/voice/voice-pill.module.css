@@ -1,0 +1,15 @@
+/* The voice pill: dark in both themes, a hairline of light on its edge. No glow. */
+.pill {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  height: 34px;
+  padding: 0 16px;
+  border-radius: 17px;
+  background: rgba(38, 38, 42, 0.94);
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.24);
+}
+.bars {
+  display: block;
+  height: 22px;
+}

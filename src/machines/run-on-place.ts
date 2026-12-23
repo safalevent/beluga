@@ -3,18 +3,21 @@ import { slugify } from '../agent/namer.js';
 import type { TaskPlace, TaskPlaces } from '../core/board/task-places.js';
 import { needPlace } from '../core/board/task-places.js';
 import type { WorktreeCheck } from '../core/worktree-move.js';
+import { bringLater } from '../factory/artifact-pieces.js';
 import { saveArtifacts } from '../factory/artifacts.js';
 import type { RunThereResult } from '../factory/run-there.js';
 import { olderThere, projectSent, runThereWords } from '../factory/run-there-here.js';
 import { type MoveCaller, sendOver } from './move-plan.js';
+import { copyCallMs } from './place-runs.js';
 
 /**
  * run_on_place (BLG-1668): "run the tests on lucebox and bring the result back here", on any place.
  * A copy of this worktree as it is now goes there (its branch, changes not committed, scratch folder;
- * nothing here is committed or moved), runs `command` in a short-lived worktree, and its output and
+ * nothing here is committed, moved or pushed), runs `command` in it, and its output and
  * the artifacts asked for (paths or globs: test reports, a build) come back, the files into this
  * worktree's scratch folder. A factory runs it through factory.runThere (as run_there did); your own
- * computers through machines.runThere. The worktree there goes afterwards unless `keep`.
+ * computers through the same calls on their link. The copy there stays ready for a rerun
+ * (factory/warm-copies.ts); one sent the one-shot way goes afterwards unless `keep`.
  */
 
 export interface RunOnPlaceOpts {
@@ -28,7 +31,9 @@ export interface RunOnPlaceDeps {
   /** This daemon. */
   readonly local: MoveCaller;
   /** A link to one of your computers. */
-  readonly link: <T>(placeId: string, work: (remote: MoveCaller) => Promise<T>) => Promise<T>;
+  readonly link: <T>(placeId: string, work: (remote: MoveCaller) => Promise<T>, callMs?: number) => Promise<T>;
+  /** Run it in the copy this worktree has there (place-runs-here.ts), else the `oneShot` way. */
+  readonly inCopy?: (ask: { readonly place: TaskPlace; readonly remote: MoveCaller; readonly wsId: string; readonly command: string; readonly opts: RunOnPlaceOpts; readonly oneShot: () => Promise<RunThereResult> }) => Promise<RunThereResult>;
   /** A factory's run (this daemon's factory.runThere: it sends the worktree and asks the factory). */
   readonly factoryRun: (factoryId: string, wsId: string, command: string, opts: RunOnPlaceOpts) => Promise<RunThereResult>;
   readonly hereName: () => string;
@@ -43,7 +48,7 @@ export interface RanOnPlace {
   readonly saved: readonly string[];
 }
 
-/** A command's time on a computer of yours: the link waits ten minutes for one answer. */
+/** Its longest time on a computer whose Beluga is from before copies stayed: that link waits ten minutes for one answer. */
 export const COMPUTER_MAX_SEC = 540;
 
 /** The place by name or id, never here: run it here with Bash. */
@@ -54,16 +59,21 @@ export function placeToRun(places: Pick<TaskPlaces, 'resolve' | 'names'>, want: 
   return at;
 }
 
-/** Your computer: the worktree sent there, then run in a short-lived worktree of its own. */
-async function onComputer(d: RunOnPlaceDeps, place: TaskPlace, wsId: string, command: string, o: RunOnPlaceOpts): Promise<RunThereResult> {
-  if (o.timeoutSec && o.timeoutSec > COMPUTER_MAX_SEC) throw new Error(`On a computer of yours a command runs up to ${COMPUTER_MAX_SEC} s. Ask for less, or use a factory.`);
+/** Your computer: in the copy it keeps, else (oneShot) sent whole and run in a short-lived worktree. */
+function onComputer(d: RunOnPlaceDeps, place: TaskPlace, wsId: string, command: string, o: RunOnPlaceOpts): Promise<RunThereResult> {
+  return d.link(place.id, (remote) => {
+    const oneShot = (): Promise<RunThereResult> => onComputerOnce(d, remote, place, wsId, command, o);
+    return d.inCopy ? d.inCopy({ place, remote, wsId, command, opts: o, oneShot }) : oneShot();
+  }, copyCallMs('machines.copies.run', o.timeoutSec));
+}
+
+async function onComputerOnce(d: RunOnPlaceDeps, remote: MoveCaller, place: TaskPlace, wsId: string, command: string, o: RunOnPlaceOpts): Promise<RunThereResult> {
+  if (o.timeoutSec && o.timeoutSec > COMPUTER_MAX_SEC) throw new Error(`On a computer of yours this work runs up to ${COMPUTER_MAX_SEC} s. Ask for less, or use a factory.`);
   const check = (await d.local.call('workspaces.moveCheck', wsId)) as WorktreeCheck;
-  const packed = (await d.local.call('workspaces.movePack', wsId, { to: place.name, snapshot: true })) as { token: string; chunks: number };
-  return d.link(place.id, async (remote) => {
-    await sendOver(d.local, remote, 'workspaces', packed, () => undefined, place.name);
-    const ask = { token: packed.token, project: projectSent(check), from: d.hereName(), command, ...(o.keep ? { keep: true } : {}), ...(o.timeoutSec ? { timeoutSec: o.timeoutSec } : {}), ...(o.artifacts?.length ? { artifacts: o.artifacts } : {}) };
-    return (await remote.call('machines.runThere', ask)) as RunThereResult;
-  });
+  const packed = (await d.local.call('workspaces.movePack', wsId, { to: place.name, snapshot: true, noPush: true })) as { token: string; chunks: number };
+  await sendOver(d.local, remote, 'workspaces', packed, () => undefined, place.name);
+  const ask = { token: packed.token, project: projectSent(check), from: d.hereName(), command, ...(o.keep ? { keep: true } : {}), ...(o.timeoutSec ? { timeoutSec: o.timeoutSec } : {}), ...(o.artifacts?.length ? { artifacts: o.artifacts } : {}) };
+  return bringLater(remote, (await remote.call('machines.runThere', ask)) as RunThereResult);
 }
 
 export async function runOnPlace(d: RunOnPlaceDeps, want: string, wsId: string, command: string, o: RunOnPlaceOpts = {}): Promise<RanOnPlace> {

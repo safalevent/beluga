@@ -38,6 +38,7 @@ mod sounds;
 mod spout;
 mod update_rules;
 mod updater;
+mod voice_pill;
 mod widgets;
 mod window_ctl;
 
@@ -304,7 +305,7 @@ pub fn run() {
             tauri_plugin_window_state::Builder::default()
                 .with_state_flags(window_state)
                 // The request pop-up places itself (and is never restored visible).
-                .with_denylist(&[popup::LABEL, call_float::LABEL, call_overlay::LABEL])
+                .with_denylist(&[popup::LABEL, call_float::LABEL, call_overlay::LABEL, voice_pill::LABEL])
                 .build(),
         )
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -315,6 +316,7 @@ pub fn run() {
         .manage(popup::PopupState::default())
         .manage(call_float::CallFloatState::default())
         .manage(call_overlay::CallOverlayState::default())
+        .manage(voice_pill::VoicePillState::default())
         .manage(AppState {
             lock: tokio::sync::Mutex::new(()),
             child: Mutex::new(None),
@@ -350,6 +352,10 @@ pub fn run() {
             call_float::call_float_resize,
             call_float::call_float_drag,
             call_float::call_float_pointer,
+            voice_pill::set_voice_pill,
+            voice_pill::voice_pill_ready,
+            voice_pill::voice_pill_hide,
+            voice_pill::voice_pill_paste,
             call_overlay::set_call_overlay,
             call_overlay::call_overlay_state,
             audio_name::name_audio_sessions,

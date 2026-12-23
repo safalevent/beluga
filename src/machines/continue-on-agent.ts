@@ -16,7 +16,7 @@ import { runOnPlaceDeps } from './run-on-place-deps.js';
 /**
  * continue_on for a chat's own agent (BLG-1536): "move this to build-box and keep working there".
  * The move starts now and waits for this turn to end, as the chip's does; its outcome is said in
- * the chat. To a factory it goes Open (or Private when asked), with your default Runs With there.
+ * the chat. To a factory it goes Private (or Open when asked), with your default Runs With there.
  */
 
 const WS = 'ws:';
@@ -84,7 +84,7 @@ export function placesBridge(session: Session, channel?: string): PlacesBridge {
       const device = { id: place.id, name: place.name };
       const factory = place.factoryId ? session.store.getState().factories?.find((f) => f.id === place.factoryId) : undefined;
       const runsWith = defaultRunsWithOn(factory);
-      const arrive = factory ? { access: opts.private ? ('private' as const) : ('open' as const), ...(runsWith ? { runsWith } : {}) } : undefined;
+      const arrive = factory ? { access: opts.open ? ('open' as const) : ('private' as const), ...(runsWith ? { runsWith } : {}) } : undefined;
       const say = (text: string, level: 'info' | 'warn'): void => session.store.dispatch({ type: 'system', text, channel: at, level });
       const from = machines.hereName?.() ?? 'this computer';
       void port
@@ -93,7 +93,7 @@ export function placesBridge(session: Session, channel?: string): PlacesBridge {
           () => say(`Continued on ${device.name}, with its branch, changes not committed and this conversation.`, 'info'),
           (err: unknown) => say(`Couldn’t continue on ${device.name}: ${err instanceof Error ? err.message : String(err)}. It stays here as it was.`, 'warn'),
         );
-      const where = factory ? ` It arrives ${opts.private ? 'Private (only your user and whom they let in)' : 'Open to everyone on the factory'}, as your user’s.` : '';
+      const where = factory ? ` It arrives ${opts.open ? 'for everyone on the factory to see and edit' : 'private (only your user, whom they let in and the factory’s admins see it; they can change that above the chat)'}, as your user’s.` : '';
       return `It moves to ${device.name} when this turn ends, with its branch, changes not committed and this conversation.${where} Finish your reply now; the conversation goes on there.`;
     },
   };

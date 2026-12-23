@@ -114,6 +114,8 @@ export interface MilestoneHead {
   readonly auto?: string;
   /** Its agent at work (the pill at the head's end): "Working on SHP-466", and its step when no card says it. */
   readonly live?: { readonly label: string; readonly sub?: string };
+  /** It has a button at its end (collapse its tasks, or show them all). */
+  readonly button?: boolean;
 }
 
 /** The live pill never grows past this (.agentNow's max-width). */
@@ -129,7 +131,7 @@ export function milestoneHeadWidth(h: MilestoneHead, measure: MeasureText = gues
   const sub = measure(h.state, 11.5, 500) + 8 + measure(h.count, 11.5) + 8 + 48 + (h.auto ? 8 + 12 + measure(h.auto, 10.5, 600) : 0);
   const titles = Math.max(measure(h.title, 13.5, 650), sub);
   const live = h.live ? Math.min(LIVE_MAX, 20 + 11 + 6 + measure(h.live.label, 11.5, 600) + (h.live.sub ? 6 + measure(h.live.sub, 11.5, 500) : 0) + 6 + 18) : 0;
-  return 32 + 22 + 10 + titles + (live ? 10 + live : 0) + 2;
+  return 32 + 22 + 10 + titles + (live ? 10 + live : 0) + (h.button ? 34 : 0) + 2;
 }
 
 /** The gate bar: a head row, then a row per criterion (one or two lines each). */
@@ -441,14 +443,16 @@ const topOf = (view: Size, b: Box, zoom: number): Point => ({ x: Math.max(FRAME_
 
 // ---- gliding: lines move with the cards
 
-/** How long a re-laid plan glides (the cards' transform in PlanCanvas.module.css: the same ms, the same curve). */
-export const GLIDE_MS = 520;
+/** How long a re-laid plan glides (--glide-ms in PlanCanvas.module.css: the same ms, the same curve). */
+export const GLIDE_MS = 640;
+/** Its curve (--glide-ease): it sets off gently and takes its time to land, so a whole milestone changing shape reads as one movement. */
+const GLIDE_CURVE = [0.45, 0.05, 0.1, 1] as const;
 
-/** The canvas's ease-out, `cubic-bezier(0.22, 1, 0.36, 1)` (--ease-out in tokens.css): how far along a glide is at `t` (0 to 1). */
-export function easeOut(t: number): number {
+/** How far along a glide is at `t` (0 to 1). */
+export function glideEase(t: number): number {
   if (t <= 0) return 0;
   if (t >= 1) return 1;
-  const [x1, y1, x2, y2] = [0.22, 1, 0.36, 1];
+  const [x1, y1, x2, y2] = GLIDE_CURVE;
   const at = (a: number, b: number, s: number): number => 3 * a * s * (1 - s) ** 2 + 3 * b * s * s * (1 - s) + s ** 3;
   // The curve's x runs one way only: halve towards the s whose x is t, then read its y.
   let lo = 0;
@@ -461,7 +465,22 @@ export function easeOut(t: number): number {
   return at(y1, y2, (lo + hi) / 2);
 }
 
+/**
+ * How much of GLIDE_MS a glide sent back half way takes (0 to 1): what CSS does for the cards (a
+ * reversed transition is shortened by how far it had come), so the lines land with them.
+ */
+export const turnedBack = (progress: number, share: number): number => Math.min(1, Math.abs(glideEase(progress) * share + (1 - share)));
+
 const along = (a: Point, b: Point): 'h' | 'v' | 'o' => (Math.abs(a.y - b.y) < 0.5 ? 'h' : Math.abs(a.x - b.x) < 0.5 ? 'v' : 'o');
+
+/** A straight line down with the corners of one that steps aside (both of them on it): the two can glide into each other. */
+export function withCorners(line: readonly Point[], like: readonly Point[]): readonly Point[] {
+  const [a, b] = line;
+  const step = like[1];
+  if (line.length !== 2 || like.length !== 4 || !a || !b || !step || along(a, b) !== 'v' || along(like[0]!, step) !== 'v') return line;
+  const y = Math.min(Math.max(step.y, Math.min(a.y, b.y)), Math.max(a.y, b.y));
+  return [a, { x: a.x, y }, { x: a.x, y }, b];
+}
 
 /**
  * Whether a line can glide from one shape to the other point by point: as many corners, each stretch

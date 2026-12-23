@@ -1,3 +1,5 @@
+import { awayWords } from '@beluga/shared/factory-away.js';
+import { thisComputer } from '../../lib/os-words.js';
 import type { FactoryView, Role } from '@beluga/shared/factory.js';
 
 /**
@@ -18,8 +20,8 @@ export const roleWord = (role: Role): string => (role === 'admin' ? 'Admin' : 'M
 const count = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
 
 /** A factory's line: "Ubuntu 24.04 · 3 people · 4 in the queue", or that it's offline. */
-export function factoryLine(view: Pick<FactoryView, 'kind' | 'members' | 'queue' | 'online'>): string {
-  if (!view.online) return `${view.kind} · offline`;
+export function factoryLine(view: Pick<FactoryView, 'kind' | 'members' | 'queue' | 'online' | 'name' | 'away'>): string {
+  if (!view.online) return `${view.kind} · ${view.away ? awayWords(view.away, view.name, thisComputer()).label : 'offline'}`;
   const waiting = view.queue.filter((q) => q.state === 'queued' || q.state === 'running').length;
   return [view.kind, count(view.members.length, 'person', 'people'), waiting ? `${waiting} in the queue` : 'nothing in the queue'].join(' · ');
 }

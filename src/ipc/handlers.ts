@@ -43,7 +43,7 @@ import { ACCOUNT_HANDLERS } from './account-handlers.js';
 import { STRIPE_HANDLERS } from './stripe-handlers.js';
 import { SLACK_HANDLERS } from './slack-handlers.js';
 import { FACTORY_HANDLERS } from './factory-handlers.js';
-import { keepRunsWith, memberPolicyOf } from '../factory/host.js';
+import { keepRunsWith, keptOwnPick, memberPolicyOf } from '../factory/host.js';
 import { noteTurnBy } from '../factory/turns.js';
 import { bringFirst } from './bring-first.js';
 import { withPlaces } from '../core/mentioned-places.js';
@@ -114,7 +114,7 @@ const keptFirst = (s: Session, runsWith: unknown): Pick<OwnPick, 'made'> => (run
 const moverIn = (s: Session): WorktreeMover => {
   const c = ctl(s);
   if (!c) throw new Error('Worktrees need the Beluga app (its daemon)');
-  return worktreeMover(s.store, c, { steps: s.host });
+  return worktreeMover(s.store, c, { steps: s.host, secrets: (channel) => s.host.secretsOf(channel) });
 };
 const rootOf = (s: Session, projectId: string): string | undefined => s.store.getState().projects.find((p) => p.id === projectId)?.root || undefined;
 const expandHome = (p: string): string => p.replace(/^~(?=$|\/)/, os.homedir());
@@ -185,7 +185,10 @@ export const HANDLERS = {
   'session.runOnPeerByHand': (s, name, command, channel) => s.runOnPeerByHand(name, command, channel),
   'session.stopAgent': (s) => s.stopAgent(),
   'session.compact': (s, channel, instructions) => s.compact(channel, instructions),
-  'session.btw': (s, channel, question) => s.btw(channel, question),
+  'session.btw': (s, channel, question) => {
+    // It runs on the chat's account: on a factory, the asker's own (BLG-1766).
+    return s.host.turnFor(channel, () => s.btw(channel, question));
+  },
   'session.btwDismiss': (s, channel) => s.btwDismiss(channel),
   'session.quit': (s) => s.quit(),
   'session.serveFolder': (s, name, root, allowed) => s.serveFolder(name, root, allowed),
@@ -344,13 +347,14 @@ export const HANDLERS = {
     (await ctl(s)?.continueInWorktree(id, (prompt, rule, project) => s.nameTask(prompt, rule, project), { ...(opts?.task ? { task: opts.task } : {}), ...(opts?.base ? { base: opts.base } : {}), ...(opts?.name ? { name: opts.name } : {}), ...(opts?.agent ? { agent: opts.agent } : {}), ...(opts?.project ? { project: opts.project } : {}), after: s.host.idle(`ws:${id}`) }))?.id,
   'workspaces.moveCheck': (s, id) => moverIn(s).check(id),
   'workspaces.movePack': (s, id, opts) => moverIn(s).packOut(id, opts),
+  'workspaces.copyPack': (s, id) => moverIn(s).copyOut(id),
   'workspaces.moveChunk': (s, token, n) => moverIn(s).chunk(token, n),
   'workspaces.moveReceive': (s, token, n, total, data) => moverIn(s).receive(token, n, total, data),
   'workspaces.moveLand': async (s, token, projectId, from, opts) => {
-    const id = await moverIn(s).landIn(token, projectId, from, opts?.threads);
-    // Arrived on a factory: what it runs with there, and Private when the mover picked it (BLG-1536).
+    const id = await moverIn(s).landIn(token, projectId, from, opts?.threads, opts?.copy);
+    // Arrived on a factory: what it runs with there, and Open or Private as the mover picked it (BLG-1536).
     keepRunsWith(s, id, opts?.runsWith);
-    if (opts?.access === 'private') memberPolicyOf(s)?.arrived?.(id, 'private');
+    if (opts?.access) memberPolicyOf(s)?.arrived?.(id, opts.access);
     return id;
   },
   // On a factory, what moved away goes soon after (BLG-1669).
@@ -431,9 +435,10 @@ export const HANDLERS = {
   'workbench.setupLog': (s, wsId) => bench(s)?.setupLog(wsId) ?? Promise.resolve(undefined),
   'workbench.setScript': (s, projectId, kind, command, team) => bench(s)?.setScript(projectId, kind, command, team),
   'workbench.shareScripts': (s, projectId) => bench(s)?.shareScripts(projectId),
-  'workbench.setAgent': (s, channel, agent, mode) => s.workbench?.setAgent(channel, agent ?? undefined, mode) ?? false,
-  'workbench.setModel': (s, channel, value) => (s.workbench ? s.workbench.setModel(channel, value) : s.setPrefs({ model: value || undefined })),
-  'workbench.setEffort': (s, channel, effort) => (s.workbench ? s.workbench.setEffort(channel, effort) : s.setPrefs({ effort: effort === 'auto' ? undefined : effort })),
+  'workbench.setAgent': (s, channel, agent, mode) => keptOwnPick(s, channel, { agent: agent ?? undefined }) || (s.workbench?.setAgent(channel, agent ?? undefined, mode) ?? false),
+  // On a factory, a member's pick is their own (BLG-1766): kept for their next turn while the chat is on another's.
+  'workbench.setModel': (s, channel, value) => (keptOwnPick(s, channel, { model: value }) ? undefined : s.workbench ? s.workbench.setModel(channel, value) : s.setPrefs({ model: value || undefined })),
+  'workbench.setEffort': (s, channel, effort) => (keptOwnPick(s, channel, { effort }) ? undefined : s.workbench ? s.workbench.setEffort(channel, effort) : s.setPrefs({ effort: effort === 'auto' ? undefined : effort })),
   'workbench.createPr': (s, id, extra) => bench(s)?.createPr(id, extra),
   'workbench.quickPr': (s, id, opts) => bench(s)?.quickPr(id, opts),
   'workbench.mergeToBase': (s, id, opts) => bench(s)?.mergeToBase(id, opts),

@@ -149,6 +149,7 @@ export function belugaEvent(t: BelugaTrigger, a: Action, st: DomainState, mem: M
       return {
         summary: clip(`Beluga: pull request #${pr.number} ${opened ? 'opened' : 'merged'}: ${pr.title}`, 130),
         payload: { event: t.what, number: pr.number, title: pr.title, url: pr.url, draft: pr.draft, checks: pr.checks, project: place?.project.name, worktree: place?.ws.name, branch: place?.ws.branch },
+        place: a.id,
         ...(from ? { from } : {}),
       };
     }
@@ -176,7 +177,7 @@ export function belugaEvent(t: BelugaTrigger, a: Action, st: DomainState, mem: M
       if (!place || place.ws.kind !== 'worktree' || !inProject(place.project.id)) return undefined;
       // A turn that one of your sentinels' runs led to comes from that run: the chain guard stops a loop.
       const from = wokenBy(st, a.owner, a.requestId) ?? madeBy(st, a.channel);
-      return { summary: clip(`Beluga: ${agentName(a.agent)} finished in ${place.ws.name}`, 130), payload: { event: 'claude-finished', project: place.project.name, worktree: place.ws.name, branch: place.ws.branch, answer: clip(a.text, 2000) }, ...(from ? { from } : {}) };
+      return { summary: clip(`Beluga: ${agentName(a.agent)} finished in ${place.ws.name}`, 130), payload: { event: 'claude-finished', project: place.project.name, worktree: place.ws.name, branch: place.ws.branch, answer: clip(a.text, 2000) }, place: place.ws.id, ...(from ? { from } : {}) };
     }
     case 'gw_task': {
       const task = a.task;

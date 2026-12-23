@@ -111,5 +111,8 @@ describe('direct messages', () => {
     await settle(() => eve.friend(fay.identity.peerId)?.online === false);
     await gus.start();
     await settle(() => eve.friend(fay.identity.peerId)?.online);
+    // A direct route works again: it takes the relayed link's place, and nobody goes offline.
+    blocked.clear();
+    await settle(() => eve.friend(fay.identity.peerId)?.via === 'direct' && fay.friend(eve.identity.peerId)?.via === 'direct');
   }, 60_000);
 });

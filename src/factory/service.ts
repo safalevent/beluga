@@ -5,6 +5,8 @@ import type DHT from 'hyperdht';
 import { z } from 'zod';
 import { deviceId } from '../companion/devices.js';
 import { currentAsker } from '../core/client-context.js';
+import type { FactorySentinels } from './sentinels-here.js';
+import { teamOf } from './sentinel-rule.js';
 import type { MachineRecord } from '../machines/book.js';
 import { readJson, writeJson } from '../net/mesh/files.js';
 import { FACTORY_NOT_READY, type FactoryView, type Invite, type Role } from '../shared/factory.js';
@@ -25,12 +27,15 @@ import type { DropPort } from './drop/port.js';
 import type { FactoryPort } from './port.js';
 import type { RelayRoute } from '../companion/relay.js';
 import { FactoryTaskLinks } from './task-link.js';
+import { SortingBook } from './sorting.js';
+import { Sorting } from '../shared/sorting.js';
 import { FollowBook, NewsBook, recipients } from './follow.js';
 import { maySee, mayWork } from '../shared/factory.js';
 import type { TaskHere } from './task-here.js';
 import { PickUpBook, runTimes } from './pick-up.js';
 import { liveFrom } from '../core/plans/progress.js';
 import { ownerChatOf } from '../ui/workspace-models.js';
+import { KEPT_ASKED } from '../workspaces/put-away.js';
 import type { Workspace } from '../workspaces/types.js';
 import { type RunThereDeps, type RunThereResult, runThere, sweepShortLived } from './run-there.js';
 
@@ -71,8 +76,8 @@ function askerPeer(): string | undefined {
 
 export interface FactoryHereOptions {
   readonly home: string;
-  /** The member who made a sentinel here (its askedBy), for who may follow it (BLG-1539). */
-  readonly sentinelOwner?: (id: string) => string | undefined;
+  /** The sentinels here (undefined until they're up): whose each is, what members see of them, and handing one on. */
+  readonly sentinels?: () => FactorySentinels | undefined;
   /** What run_there needs here (BLG-1538): getting the project ready, landing, running, removing. */
   readonly runThere?: RunThereDeps;
   readonly about: () => FactoryAbout;
@@ -107,6 +112,8 @@ export class FactoryHere {
   readonly access: AccessBook;
   readonly taskLinks: FactoryTaskLinks;
   readonly follows: FollowBook;
+  /** How each member sorts their chats. */
+  readonly sorting: SortingBook;
   private readonly news = new NewsBook();
   /** Members' mail while they're away (BLG-1561). */
   readonly mail: FactoryMailbox;
@@ -130,9 +137,12 @@ export class FactoryHere {
     this.access = new AccessBook(path.join(dir, 'access.json'));
     this.taskLinks = new FactoryTaskLinks(path.join(dir, 'task-links.json'));
     this.follows = new FollowBook(path.join(dir, 'follows.json'));
+    this.sorting = new SortingBook(path.join(dir, 'sorting.json'));
     this.pickUps = new PickUpBook(path.join(dir, 'pick-up.json'));
     this.access.issues = () => (this.opts.state() as { board?: { issues?: readonly TaskLike[] } }).board?.issues ?? [];
     this.access.find = (id) => this.opts.state().projects.flatMap((p) => p.workspaces).find((w) => w.id === id);
+    this.access.sentinelOf = (ref, by) => this.opts.sentinels?.()?.find(ref, by);
+    this.access.sentinels = () => this.opts.sentinels?.()?.owners() ?? [];
     this.drop = new FactoryDrop({ file: path.join(dir, 'drop.json'), folder: path.join(dir, 'drop'), members: this.members, held: () => (this.lock?.state.kind !== 'none' ? HELD_BY_LOCK : undefined), ...(opts.dropPort ? { port: opts.dropPort } : {}), ...(opts.log ? { log: opts.log } : {}) });
     this.mail = new FactoryMailbox({ dir: path.join(dir, 'mail'), isMember: (peer) => this.members.get(peer) !== undefined, drop: () => this.drop, ...(opts.log ? { log: opts.log } : {}) });
     this.linkRelay = new FactoryRelay({ keyFile: path.join(dir, 'relay-key.json'), node: opts.node, memberKey: (peer) => this.members.get(peer)?.card.publicKey, outsideClosed: () => this.door?.locked ?? false, ...(opts.log ? { log: opts.log } : {}) });
@@ -182,13 +192,20 @@ export class FactoryHere {
       if (this.door.gone(peer)) return 'Your Tailscale login is no longer in the company’s tailnet.';
       return memberRefuses(this.opts.state(), this.access, { method, args, peer, admin: this.members.isAdmin(peer) });
     },
-    hidden: (peer) => (this.members.isAdmin(peer) ? new Set<string>() : this.access.hiddenFrom(this.opts.state(), peer)),
+    // An admin sees every chat and worktree; a sentinel is its owner's alone (admins pause or delete it by its row).
+    hidden: (peer) => (this.members.isAdmin(peer) ? this.access.hiddenFromAdmin(this.opts.state(), peer) : this.access.hiddenFrom(this.opts.state(), peer)),
     admins: () => this.members.admins().map((m) => m.peerId),
     workOwner: (id) => workOwner(this.opts.state(), this.access, id),
+    unlocked: (id) => this.access.ownedSentinel(id)?.access === 'open',
+    sorter: (id) => this.sorter(id),
     worksIn: (peer, id) => Boolean(this.members.get(peer)) && !this.door.gone(peer) && worksIn(this.opts.state(), this.access, peer, id),
     mayPostIn: (peer, id) => {
       const w = this.opts.state().projects.flatMap((p) => p.workspaces).find((x) => x.id === id);
       return w !== undefined && Boolean(this.members.get(peer)) && !this.door.gone(peer) && mayWork(this.access.owned(w), peer);
+    },
+    owned: (id) => {
+      const w = this.access.find(id);
+      return w && this.access.owned(w);
     },
     arrived: (workspaceId, access) => this.setAccess({ kind: 'worktree', id: workspaceId }, access),
   };
@@ -203,7 +220,17 @@ export class FactoryHere {
   /** Answers the item's access as it is now, so the app shows it at once (no wait for its next view). */
   setAccess(item: ItemRef, access: Access, letIn?: readonly string[]): OwnedItem {
     const w = this.who();
-    return this.access.set(this.opts.state(), w.peer, w.admin, item, access, letIn);
+    // Unlocked, a sentinel leaves its owner's accounts before anyone else can change it.
+    const was = item.kind === 'sentinel' ? this.access.ownedSentinel(item.id) : undefined;
+    const here = was?.owner === w.peer && (access === 'open') !== (was.access === 'open') ? this.opts.sentinels?.() : undefined;
+    if (!was || !here) return this.access.set(this.opts.state(), w.peer, w.admin, item, access, letIn);
+    // The ones it works together with go with it: one locked and one not would feed each other.
+    const others = here.linked(was.id);
+    if (access === 'open') here.unlock([was.id, ...others]);
+    const now = this.access.set(this.opts.state(), w.peer, w.admin, item, access, letIn);
+    for (const id of others) if (access === 'open' || this.access.ownedSentinel(id)?.access === 'open') this.access.set(this.opts.state(), w.peer, w.admin, { kind: 'sentinel', id }, access);
+    if (access !== 'open') here.locked([was.id, ...others]);
+    return now;
   }
 
   knock(item: ItemRef): void {
@@ -218,7 +245,7 @@ export class FactoryHere {
 
   claim(item: ItemRef): void {
     const w = this.who();
-    if (w.peer === FACTORY_OWNER) throw new FactoryError('Claim from your app: a claim is a member’s.');
+    if (w.peer === FACTORY_OWNER) throw new FactoryError('Take it from your app: a task is a member’s.');
     if (item.kind === 'task') return this.access.claimTask(this.needBoard(), { peer: w.peer, name: w.name }, w.admin, item.id);
     this.access.claim(this.opts.state(), w.peer, w.admin, item);
   }
@@ -231,19 +258,31 @@ export class FactoryHere {
   follow(sentinel: string, on: boolean): void {
     const w = this.who();
     if (w.peer === FACTORY_OWNER) throw new FactoryError('Follow from your app: it’s a member’s.');
-    if (!maySee(this.access.ownedById(sentinel, this.opts.sentinelOwner?.(sentinel)), w.peer)) throw new FactoryError(NOT_HERE);
-    this.follows.set(sentinel, w.peer, on);
+    const owned = this.access.ownedSentinel(sentinel);
+    // Stopping always works: it may have been made Private since.
+    if (on && (!owned || (owned.access === 'private' && owned.owner !== w.peer))) throw new FactoryError(NOT_HERE);
+    this.follows.set(owned?.id ?? sentinel, w.peer, on);
   }
 
-  /** A sentinel's run ended: its owner, followers (and, For the Team, everyone) who may see it hear of it. */
-  sentinelRan(s: { readonly id: string; readonly name: string; readonly askedBy?: string; readonly forTeam?: boolean }, run: { readonly id: string; readonly state: string; readonly headline?: string }, at: number): void {
+  /** The sentinels this member's app keeps a copy of: their own, and the shared ones they follow. */
+  hears(peer: string): Array<{ readonly id: string; readonly owner: string; readonly mine: boolean; readonly edit: boolean }> {
+    return this.access.sentinels().flatMap((s): Array<{ readonly id: string; readonly owner: string; readonly mine: boolean; readonly edit: boolean }> => {
+      if (s.owner === peer) return [{ ...s, mine: true, edit: true }];
+      const access = this.access.ownedSentinel(s.id)?.access ?? 'private';
+      return access !== 'private' && this.follows.followers(s.id).includes(peer) ? [{ ...s, mine: false, edit: access === 'open' }] : [];
+    });
+  }
+
+  /** A sentinel's run ended: its owner and the followers who may see it hear of it. */
+  sentinelRan(s: { readonly id: string; readonly name: string }, run: { readonly id: string; readonly state: string; readonly headline?: string }, at: number): void {
     if (run.state !== 'done' && run.state !== 'failed') return;
-    const owned = this.access.ownedById(s.id, s.askedBy);
-    const to = recipients(owned, this.members.live().map((m) => m.peerId), this.follows.followers(s.id), s.forTeam);
+    const owned = this.access.ownedSentinel(s.id);
+    if (!owned) return;
+    const to = recipients({ ...owned, letIn: [] }, this.members.live().map((m) => m.peerId), this.follows.followers(s.id));
     this.news.post({ id: run.id.slice(0, 120), sentinel: s.id.slice(0, 64), title: (run.state === 'failed' ? `${s.name} failed` : s.name).slice(0, 200), body: (run.headline ?? '').slice(0, 1000), ok: run.state === 'done', at }, to);
   }
 
-  /** At start: short-lived run_there worktrees a crash left behind are removed. */
+  /** At start and now and then: short-lived run_there worktrees left behind are removed. */
   sweepRunThere(): Promise<number> {
     return this.opts.runThere ? sweepShortLived(this.opts.runThere) : Promise.resolve(0);
   }
@@ -278,7 +317,7 @@ export class FactoryHere {
 
   private needBoard(): BoardPort {
     const board = this.opts.board?.();
-    if (!board) throw new FactoryError('This factory has no board to claim tasks on.');
+    if (!board) throw new FactoryError('This factory has no board to take tasks from.');
     return board;
   }
 
@@ -295,7 +334,8 @@ export class FactoryHere {
       const w = id ? state.projects.flatMap((p) => p.workspaces).find((x) => x.id === id) : undefined;
       if (!w) return;
       const owner = this.access.owned(w).owner;
-      if (!this.members.get(owner) || state.askers[owner] !== undefined) return;
+      // One of their sentinel's runs waits for them, on their own Sentinel page.
+      if (!this.members.get(owner) || state.askers[owner] !== undefined || this.access.sentinelsOwn(w)) return;
       out.push({ item: { kind: w.kind === 'chat' ? 'chat' : 'worktree', id: w.id }, title: title.slice(0, 300) || 'A question', in: (w.name || 'Chat').slice(0, 200), owner });
     };
     for (const q of (state as { questions?: readonly { channel: string; question: { kind: string; questions?: readonly { question: string }[] } }[] }).questions ?? []) waitIn(q.channel, q.question.kind === 'plan' ? 'A plan to approve' : (q.question.questions?.[0]?.question ?? 'A question'));
@@ -342,6 +382,29 @@ export class FactoryHere {
     }).slice(0, 50);
   }
 
+  /** The member an item shows under: its owner, else who asked for it, else the first admin. */
+  private shownOwner(w: Workspace, owner: string, members: ReadonlySet<string>): string | undefined {
+    const asker = askedByOf(w.askedBy)?.id;
+    // A sentinel on the factory's accounts made it: its owner's row.
+    const made = teamOf(asker);
+    if (members.has(owner)) return owner;
+    return made ? (members.has(made.owner) ? made.owner : this.members.admins()[0]?.peerId) : (asker ?? this.members.admins()[0]?.peerId);
+  }
+
+  private sorter(id: string): ReturnType<NonNullable<MemberPolicy['sorter']>> {
+    const w = this.opts.state().projects.flatMap((p) => p.workspaces).find((x) => x.id === id);
+    const peer = w && this.shownOwner(w, this.access.owned(w).owner, new Set(this.members.live().map((m) => m.peerId)));
+    if (!peer) return undefined;
+    const sorting = this.sorting.of(peer);
+    return { peer, ...(sorting ? { sorting } : {}) };
+  }
+
+  /** A member's app says how they sort their chats: it rules theirs only. */
+  setSorting(sorting: Sorting, peer = askerPeer()): void {
+    if (!peer) throw new FactoryError('Say how you sort your chats from your app: it’s a member’s.');
+    this.sorting.set(peer, Sorting.parse(sorting));
+  }
+
   /** The factory's chats and worktrees the asker may see, each with its owner and access. */
   private items(peer: string | undefined): FactoryItem[] {
     const state = this.opts.state();
@@ -353,17 +416,31 @@ export class FactoryHere {
     };
     return state.projects.flatMap((p) =>
       p.workspaces
-        .filter((w) => (w.kind === 'chat' || w.kind === 'worktree') && (!w.archived || Boolean(w.kept)))
+        .filter((w) => (w.kind === 'chat' || w.kind === 'worktree') && (!w.archived || Boolean(w.kept)) && (!w.runCopy || Boolean(w.kept)))
         .flatMap((w): FactoryItem[] => {
           const o = this.access.owned(w);
-          if (peer !== undefined && o.access === 'private' && o.owner !== peer && !o.letIn.includes(peer) && !this.members.isAdmin(peer)) return [];
+          if (peer !== undefined && o.access === 'private' && o.owner !== peer && !o.letIn.includes(peer) && (!this.members.isAdmin(peer) || this.access.sentinelsOwn(w))) return [];
           // Shown with a member as owner; the factory's own work shows its first admin's.
-          const owner = members.has(o.owner) ? o.owner : (askedByOf(w.askedBy)?.id ?? this.members.admins()[0]?.peerId);
+          const owner = this.shownOwner(w, o.owner, members);
           if (!owner) return [];
+          // Keep on its row (`stay`), or a mark Beluga or run_on_place left (`kept`).
+          const why = w.stay ? KEPT_ASKED : w.kept?.why;
           // A chat outside a project names none (BLG-1629): the app's Chats goes by the id, not the name "Chats".
-          return [{ item: { kind: w.kind === 'chat' ? 'chat' : 'worktree', id: w.id }, title: (w.name || 'Chat').slice(0, 200), ...(p.id === 'chats' ? {} : { project: p.name.slice(0, 200) }), owned: { owner, access: o.access, letIn: [...o.letIn] }, running: false, ...chatOf(w), ...(w.kept ? { kept: { why: w.kept.why.slice(0, 200) } } : {}) }];
+          return [{ item: { kind: w.kind === 'chat' ? 'chat' : 'worktree', id: w.id }, title: (w.name || 'Chat').slice(0, 200), ...(p.id === 'chats' ? {} : { project: p.name.slice(0, 200) }), owned: { owner, access: o.access, letIn: [...o.letIn] }, running: false, ...chatOf(w), ...(why ? { kept: { why: why.slice(0, 200) } } : {}) }];
         }),
     );
+  }
+
+  /** The sentinels the asker may see: their own, and what teammates share. An admin sees every one's name and owner, to pause or delete it. */
+  private sentinelItems(peer: string | undefined): FactoryItem[] {
+    const live = new Set(this.members.live().map((m) => m.peerId));
+    const admin = peer === undefined || this.members.isAdmin(peer);
+    return (this.opts.sentinels?.()?.rows() ?? []).flatMap((s): FactoryItem[] => {
+      const access = this.access.ownedSentinel(s.id)?.access ?? 'private';
+      const owner = live.has(s.owner) ? s.owner : this.members.admins()[0]?.peerId;
+      if (!owner || (s.owner !== peer && access === 'private' && !admin)) return [];
+      return [{ item: { kind: 'sentinel', id: s.id }, title: (s.name || 'Sentinel').slice(0, 200), ...(s.project ? { project: s.project.slice(0, 200) } : {}), owned: { owner, access, letIn: [] }, running: s.running }];
+    });
   }
 
   get id(): string {
@@ -486,6 +563,11 @@ export class FactoryHere {
     // Claimed; then their sign-ins, GitHub token and queued work go (BLG-1542).
     const to = remover !== peerId && this.members.isAdmin(remover) ? remover : (this.members.admins()[0]?.peerId ?? FACTORY_OWNER);
     this.access.handOver(this.opts.state(), peerId, to);
+    // Their sentinels stop: each ran on their account. An admin gets them, paused, to look at or delete.
+    const admin = this.members.get(to);
+    // An unlocked one is the team's, on no account of theirs: it stays unlocked and goes on.
+    for (const s of this.access.sentinels()) if (s.owner === peerId && this.access.ownedSentinel(s.id)?.access !== 'open') this.access.forgetSentinel(s.id);
+    this.opts.sentinels?.()?.handOver(peerId, admin ? { kind: 'member', id: admin.peerId, name: admin.name } : undefined);
     this.opts.onRemoved?.(peerId);
   }
 
@@ -539,7 +621,8 @@ export class FactoryHere {
       you: { ...(this.youHere(by) ? { peerId: this.youHere(by)! } : {}), role, signIns: [] },
       // Online: linked to this factory now (its askers), or the member asking through their link. Counts come from the queue (runs-here.ts).
       members: this.members.live().map((m) => ({ peerId: m.peerId, name: m.name, role: m.role, online: m.peerId === by || askers[m.peerId] === true, running: 0, queued: 0 })),
-      items: this.items(by),
+      items: [...this.items(by), ...this.sentinelItems(by)],
+      ...(by && this.opts.sentinels?.() ? { sentinels: { rev: this.opts.sentinels()!.rev(this.hears(by)) } } : {}),
       requests: role === 'admin' ? this.members.requests().map((r) => ({ peerId: r.peerId, name: r.name, at: r.at })) : [],
       knocks: this.access.knocks(this.opts.state(), by, role === 'admin'),
       ...(role === 'admin' ? { waiting: this.waiting() } : {}),
@@ -704,6 +787,8 @@ export function factoryHost(here: FactoryHere | undefined, mine: Memberships | u
         case 'factory.follow':
         case 'factory.unfollow':
           return own(fid).follow(String(a), method === 'factory.follow');
+        case 'factory.sorting.set':
+          return own(fid).setSorting(a as Sorting);
         case 'factory.drop.set':
           return own(fid).setDropOn(a === true);
         case 'factory.drop.mine':

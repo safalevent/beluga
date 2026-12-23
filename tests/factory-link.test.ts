@@ -10,6 +10,7 @@ import { applyEvents, diffView } from '../src/shared/factory-events.js';
 import type { FactoryItem, FactoryView } from '../src/shared/factory.js';
 import { demoFactory } from '../src/machines/demo.js';
 import { deviceId } from '../src/companion/devices.js';
+import { NO_SORTING } from '../src/shared/sorting.js';
 import { useFactoryNet } from './factory-net.js';
 import { waitFor } from './helpers.js';
 
@@ -144,6 +145,13 @@ describe('one link per factory on a test network', () => {
     await one.call('factory.access.set', fid, ref, 'claimed');
     await waitFor(() => bobSees()?.owned.access === 'claimed', 5_000);
     expect(Date.now() - t0).toBeLessThan(2_000);
+
+    // Alice sorts her chats, Bob doesn't: the factory keeps each one's choice, for their own chats.
+    const sorting = { chatCategories: true, settleOnMerge: true, settleIdleDays: 7, archiveSettledDays: 0 };
+    await one.call('factory.sorting.set', fid, sorting);
+    await bob.machines.callFactory(deviceId(bob.machines.factories()[0]!.cert), 'factory.sorting.set', [fid, NO_SORTING]);
+    expect(box.factory!.policy.sorter!(WA)).toEqual({ peer: alice.identity.peerId, sorting });
+    expect(box.factory!.sorting.of(bob.identity.peerId)).toEqual(NO_SORTING);
 
     const stats = alice.machines.factoryLinkStats(deviceId(record.cert))!;
     expect(stats.links).toBe(1);

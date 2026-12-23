@@ -10,11 +10,12 @@ import { cx } from '../components/ui.js';
 import { t } from '../i18n/index.js';
 import { useActions } from '../lib/actions.js';
 import { openSheet } from '../lib/sheets.js';
-import { type ReactNode, memo, useEffect, useRef, useState } from 'react';
+import { type ReactNode, memo, useContext, useEffect, useRef, useState } from 'react';
 import { toast, useApp, useBeluga } from '../lib/beluga.js';
 import { sameDeep } from '../lib/stable.js';
 import { type Signal, workspaceSignal } from './attention-model.js';
 import { nestingOf } from './nesting.js';
+import { ListedIn, ProjectMarks, worksInWords } from './ProjectMarks.js';
 import { secondLine } from './second-line.js';
 import { DotMark, LaterMark, ScheduledMark, SignalMark, nameClass, signalClass } from './signal-marks.js';
 import { chatSchedules } from '@beluga/core/sentinel/model.js';
@@ -141,6 +142,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({ ws, indent, fold, extra
   const twoLines = Boolean(extras || tall);
   // Under its project (or with it on its second line) the project is said already; the lists by place or person don't say it.
   const byPlace = usePlaceFilter().group !== 'none';
+  const listedIn = useContext(ListedIn);
   const { selected, threads, st, signal, line, where, archiving, gap, git, scheduled, owner, worksIn } = useApp(
     (state) => ({
       selected: state.view.kind === 'workspace' && (state.view.id === ws.id || (rowHolders(state).get(state.view.id) === ws.id && !(fold?.open && fold.shows?.includes(state.view.id)))),
@@ -158,7 +160,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({ ws, indent, fold, extra
       scheduled: state.selfId ? scheduleMark(chatSchedules(state.sentinel, `${state.selfId}/ws:${ws.id}`)) : undefined,
       // A worktree a chat works in: that chat (its row opens it). A chat that works in worktrees: their projects.
       owner: ownerChatOf(state.projects, ws)?.name,
-      worksIn: ws.kind === 'chat' ? chatProjectsOf(state.projects, ws).filter((p) => byPlace || p.id !== ws.projectId).map((p) => p.name) : [],
+      worksIn: ws.kind === 'chat' ? chatProjectsOf(state.projects, ws).filter((p) => p.id !== listedIn && (byPlace || p.id !== ws.projectId)) : [],
     }),
     sameDeep,
   );
@@ -242,14 +244,10 @@ export const WorkspaceRow = memo(function WorkspaceRow({ ws, indent, fold, extra
         label={row.label(
           <>
             {worksIn.length ? (
-              // The name gives way, never its projects' chips.
+              // The name gives way, never its projects' icons.
               <span className={s.withChips}>
                 <ExtrasName name={row.name} extras={extras} className={cx(s.chipName, ws.external && s.external, nameClass(signal))} />
-                {worksIn.map((name) => (
-                  <span key={name} className={s.projectChip} data-works-in={name}>
-                    {name}
-                  </span>
-                ))}
+                <ProjectMarks projects={worksIn} />
               </span>
             ) : (
               <>
@@ -260,7 +258,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({ ws, indent, fold, extra
           </>,
         )}
         second={second}
-        detail={`${extras ? `${extras.where} › ` : ''}${owner ? `Worktree of the chat “${owner}”. ` : ''}${archiving ? `${ws.name}: ${ARCHIVING[archiving]}` : `${ws.name}: ${signal.tip || dot.label}${fold ? ` · ${fold.summary}` : ''}${threads ? ` · ${threads} thread${threads === 1 ? '' : 's'}` : ''}${where ? `\n${where.path}` : ''}`}`}
+        detail={`${extras ? `${extras.where} › ` : ''}${owner ? `Worktree of the chat “${owner}”. ` : ''}${archiving ? `${ws.name}: ${ARCHIVING[archiving]}` : `${ws.name}: ${signal.tip || dot.label}${fold ? ` · ${fold.summary}` : ''}${threads ? ` · ${threads} thread${threads === 1 ? '' : 's'}` : ''}${where ? `\n${where.path}` : ''}`}${worksInWords(worksIn.map((p) => p.name))}`}
         onClick={(event) => {
           if (row.pick(event)) return;
           if (extras) extras.open();

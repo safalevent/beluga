@@ -64,8 +64,8 @@ export function launchThreads(session: Session, opts: { readonly wakeMs?: number
     leaving: (id) => controller.isLeaving(id),
     goWith: (child, parent) => controller.goWith(child, parent),
     // The app's own Archive, Delete and Restore: the threads under it go and come back with it (family.ts).
-    archive: (id) => controller.archive(id),
-    remove: (id, told) => controller.remove(id, { told }),
+    archive: async (id, caller) => (await controller.askEndSummary(id, 'archive', caller), controller.archive(id)),
+    remove: async (id, told, caller) => (await controller.askEndSummary(id, 'delete', caller), controller.remove(id, { told })),
     deleteLoss: (id) => controller.deleteLoss(id),
     restore: (id) => controller.restoreForMessage(id),
     // A finished thread's commits go back to its parent's branch (BLG-1614); a merge shows in the parent's status at once.

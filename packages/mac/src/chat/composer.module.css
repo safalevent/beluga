@@ -4,7 +4,8 @@
   width: 100%;
   margin: 0 auto;
   /* A side panel (Ask Sentinel) sets a slimmer margin. */
-  padding: 0 var(--composer-inset, var(--chat-side, 24px)) 10px;
+  /* The bottom margin holds the keys' legend, shown or not: the box never moves for it. */
+  padding: 0 var(--composer-inset, var(--chat-side, 24px)) 26px;
   container: composer / inline-size;
 }
 .box {
@@ -40,6 +41,9 @@
   resize: none;
   background: transparent;
   line-height: 20px;
+  /* Where a scrollbar takes room (Windows), that room is always kept, here and in the layer behind
+     with the mentions: a long text wraps at the same words in both. */
+  scrollbar-gutter: stable;
 }
 .input::placeholder {
   color: var(--text-3);
@@ -291,7 +295,15 @@
   transform: scale(0.94);
 }
 .legend {
-  margin-top: 6px;
+  position: absolute;
+  right: var(--composer-inset, var(--chat-side, 24px));
+  bottom: 4px;
+  left: var(--composer-inset, var(--chat-side, 24px));
+  overflow: hidden;
+  line-height: 18px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  pointer-events: none;
   padding: 0 4px;
   color: var(--text-3);
   font-size: 0.8rem;
@@ -425,11 +437,6 @@
   line-height: 17px;
   color: var(--warn);
   background: color-mix(in srgb, var(--warn) 12%, transparent);
-}
-
-.wrap:focus-within .legend,
-.legend {
-  opacity: 0.85;
 }
 
 .dropping {

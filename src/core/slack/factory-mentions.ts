@@ -1,6 +1,7 @@
 import { runAsAsker } from '../client-context.js';
 import type { SlackMsg } from './reactions.js';
-import { type MentionRef, type TeamApp, mentionId } from './protocol.js';
+import type { MentionTaken } from '../../factory/ask-member.js';
+import { type MentionAsk, type MentionRef, type SlackMine, type TeamApp, mentionId } from './protocol.js';
 import type { SlackRoster } from './roster.js';
 import { type PlaceToken, claimOf, factoryToken, moveButton, withButtons } from './move.js';
 import { type Outcome, type WorkPorts, esc, startHere, verify } from './work.js';
@@ -11,11 +12,14 @@ import type { SlackWeb } from './web.js';
 /**
  * Slack mentions that run on a factory (docs/slack.md, Where mentions run; BLG-1540). The factory
  * is a Beluga with the team's app of its own (Connect Slack on its page) and, being always on, most
- * often one of its listeners. A mention comes to it two ways:
+ * often one of its listeners. A mention comes to it three ways:
  *
+ * - Heard here for a member whose own Beluga told it who they are in Slack (`factory.slack.mine`):
+ *   it offers the mention to their computers over the links they keep here, and one that takes it
+ *   decides everything else. When none does within seconds, the factory runs it (BLG-1783).
  * - Handed over by the author's own Beluga (where.ts chose the factory), as Slack ids only, over
  *   the door: `factory.slack.take`, so the factory knows which member asks.
- * - Heard here for a member whose computers are all off: it waits in their DM with the bot as it
+ * - Heard here for a member with an older Beluga whose computers are all off: it waits in their DM with the bot as it
  *   always did, and when none of their computers took it after a short while, the factory does,
  *   and marks the waiting copy taken.
  *
@@ -33,8 +37,28 @@ export interface FactorySlackHere {
   readonly member: (peer: string) => { readonly id: string; readonly name: string } | undefined;
   /** Start a chat owned by `owner` (Open, queued, their default Runs With). → its chat (`ws:<id>`). */
   readonly start: (owner: { readonly id: string; readonly name: string }, brief: string, ask: string, msg: SlackMsg, where: string) => Promise<string | undefined>;
+  /** Offer a mention to a member's computers, over the links they keep here. */
+  readonly mention?: (member: string, ask: MentionAsk) => Promise<MentionTaken>;
+  /** Members with a computer linked here now. */
+  readonly linked?: () => readonly string[];
   /** A chat's place in the factory's queue (1: next). */
   readonly queue?: (chat: string) => number | undefined;
+}
+
+/** A member's pause (ms) and their computers' names, as their own Beluga last said (`at` orders them). */
+export interface MemberPrefs {
+  readonly pausedUntil: number | null;
+  readonly at: number;
+  readonly computers: readonly string[];
+}
+const MAX_COMPUTERS = 10;
+
+/** What became of a mention heard here: dealt with, left for the author's mailbox, or not the factory's to pass on. */
+export interface Delivered {
+  readonly to: 'done' | 'mailbox' | 'other';
+  readonly why: string;
+  /** It is for their computers only: the factory won't take it later. `told`: its author knows. */
+  readonly theirs?: 'told' | 'untold';
 }
 
 /** What the factory side needs of the Slack bot (service.ts). */
@@ -46,6 +70,11 @@ export interface FactoryMentionPorts {
   /** Members' Slack accounts as learned (Slack user → peer id), and learning one. */
   readonly known: () => Readonly<Record<string, string>>;
   readonly learn: (user: string, peer: string) => void;
+  /** What a member's own Beluga said of their pause and computers, and keeping it. */
+  readonly prefs: (peer: string) => MemberPrefs | undefined;
+  readonly keepPrefs: (peer: string, prefs: MemberPrefs) => void;
+  /** Tell the mention's author, and only them, that they paused Slack. */
+  readonly paused: (m: MentionRef, until: number) => Promise<void>;
   /** The parts of a start that are the same for every mention (follow, threads, names, files). */
   readonly work: (msg: SlackMsg) => Omit<WorkPorts, 'web' | 'app' | 'me' | 'computer' | 'start' | 'chat' | 'address' | 'projects' | 'channels' | 'defaultProject'>;
   /** Seen before (and marked seen now). */
@@ -64,10 +93,10 @@ export interface FactoryMentionPorts {
 /** How long a mention heard here waits for one of its author's computers before the factory takes it. */
 export const FACTORY_GRACE_MS = 150_000;
 
-export type FactoryTake = 'started' | 'followed' | 'refused' | 'waiting' | 'not-member' | 'already' | 'ignored';
+export type FactoryTake = 'started' | 'followed' | 'refused' | 'waiting' | 'paused' | 'not-member' | 'already' | 'ignored';
 
-/** The started reply's last words when the factory took a mention because the author's computers were off. */
-export const OFF_NOTE = 'Your computers were off, so it runs here. The first summary comes here. After that, follow it in Beluga, or mention me and ask me to reply here.';
+/** The started reply's last words when the factory took a mention because the author's computers couldn't be reached (off, or their network down: the factory can't tell). */
+export const OFF_NOTE = 'I couldn’t reach your computers, so it runs here. The first summary comes here. After that, follow it in Beluga, or mention me and ask me to reply here.';
 
 export class FactoryMentions {
   constructor(private readonly p: FactoryMentionPorts) {}
@@ -100,6 +129,49 @@ export class FactoryMentions {
     return !Object.entries(known).some(([u, p]) => p === peer && u !== user);
   }
 
+  /** A member's own Beluga says who they are in Slack, its computer's name and their pause. Checked like a mention it hands over. */
+  async learn(mine: SlackMine, asker: string | undefined): Promise<boolean> {
+    const app = this.p.app();
+    const roster = this.p.roster();
+    const member = asker ? this.p.here.member(asker) : undefined;
+    if (!app || !roster || !member || mine.team !== app.team || mine.bot !== app.botUser) return false;
+    if ((await roster.peerOf(mine.user)) !== member.id || !this.agrees(mine.user, member.id)) return false;
+    if (this.p.known()[mine.user] !== member.id) this.p.learn(mine.user, member.id);
+    const was = this.p.prefs(member.id);
+    const computers = [mine.computer, ...(was?.computers ?? []).filter((c) => c !== mine.computer)].slice(0, MAX_COMPUTERS);
+    // A computer that was off may still have an older pause.
+    const newer = !was || mine.at >= was.at;
+    this.p.keepPrefs(member.id, { computers, pausedUntil: newer ? mine.pausedUntil : was.pausedUntil, at: newer ? mine.at : was.at });
+    return true;
+  }
+
+  /** Someone not linked yet, and no friends network here to link them over: a member's computer shows them the Connect link. */
+  async greetElsewhere(m: MentionRef): Promise<boolean> {
+    for (const member of this.p.here.linked?.() ?? []) if ((await this.p.here.mention?.(member, { mention: m, greet: true })) === 'taken') return true;
+    return false;
+  }
+
+  /**
+   * A member's mention heard here: to one of their computers over the factory's links, else it runs
+   * here at once. Only for a member whose own Beluga told the factory who they are: an older one goes
+   * the way it always did.
+   */
+  async deliver(m: MentionRef, peer: string, moved?: true): Promise<Delivered> {
+    const member = this.p.here.member(peer);
+    const offer = this.p.here.mention;
+    if (!member || !offer || this.p.known()[m.user] !== member.id || !this.p.prefs(member.id)) return { to: 'other', why: 'its author’s Beluga hasn’t said who they are here' };
+    const said = await offer(member.id, { mention: m, ...(moved ? { moved } : {}) });
+    if (said === 'taken') return { to: 'done', why: 'their computer took it over the factory’s link' };
+    if (said === 'old') return { to: 'other', why: 'their computer has an older Beluga' };
+    // It may have started there: the mailbox and the claim in the thread sort that out, never a second start now.
+    if (said === 'unsure') return { to: 'mailbox', why: 'their computer took it and then didn’t say it started' };
+    // Moved to their computers with a click: it waits for them.
+    if (moved) return { to: 'mailbox', why: 'it was moved to their computers, and none answered', theirs: 'untold' };
+    const took = await this.runOff(m, member);
+    if (took === 'waiting') return { to: 'mailbox', why: 'it asks for their computer, and none answered', theirs: 'told' };
+    return { to: 'done', why: `none of their computers answered, so the factory took it (${took})` };
+  }
+
   /** A mention heard here whose author's Beluga can't be reached: their computers get a while to take it from their mailbox first. */
   async heardOffline(m: MentionRef, peer: string): Promise<boolean> {
     const member = this.p.here.member(peer);
@@ -108,29 +180,65 @@ export class FactoryMentions {
     return true;
   }
 
+  /**
+   * Members' mailboxes: a mention another listener heard waits there too, and nobody else would take it
+   * while its author's computers can't be reached (BLG-1774). Only members whose Slack account their
+   * own Beluga told this factory.
+   */
+  async sweep(): Promise<void> {
+    const roster = this.p.roster();
+    if (!roster) return;
+    for (const [user, peer] of Object.entries(this.p.known())) {
+      const member = this.p.here.member(peer);
+      if (!member) continue;
+      try {
+        const due = (await roster.waiting(user)).filter((w) => this.p.now() - Number(w.ts) * 1000 >= FACTORY_GRACE_MS);
+        for (const w of due) await this.afterGrace(w.m, member);
+      } catch (e) {
+        // One member's mailbox that can't be read never holds up the others'.
+        this.p.log(`mailbox: ${String(e)}`);
+      }
+    }
+  }
+
   /** Still waiting in their mailbox: the factory takes it (or, asked for their Mac by name, offers itself). */
   async afterGrace(m: MentionRef, member: { readonly id: string; readonly name: string }): Promise<FactoryTake> {
     const roster = this.p.roster();
-    const web = this.p.web();
-    const app = this.p.app();
-    if (!roster || !web || !app) return 'ignored';
+    if (!roster) return 'ignored';
     const w = (await roster.waiting(m.user)).find((x) => x.m.channel === m.channel && x.m.ts === m.ts);
     if (!w) return 'ignored';
+    const took = await this.runOff(m, member);
+    if (took === 'started' || took === 'followed' || took === 'already' || took === 'paused') await roster.took(w, this.p.here.name()).catch(() => undefined);
+    return took;
+  }
+
+  /** None of the member's computers can be reached: run it here, unless they paused Slack, or it is for one of their computers. */
+  private async runOff(m: MentionRef, member: { readonly id: string; readonly name: string }): Promise<FactoryTake> {
+    const web = this.p.web();
+    const app = this.p.app();
+    if (!web || !app) return 'ignored';
     const v = await verify(web, m, { user: m.user, name: member.name }, app.botUser, this.p.now());
     if (!v) return 'ignored';
+    const claim = claimOf(v.thread, m, app.botUser);
+    if (claim.kind === 'moving' && claim.to === 'mine') return 'waiting';
+    const prefs = this.p.prefs(member.id);
+    if (claim.kind === 'none' && prefs?.pausedUntil && prefs.pausedUntil > this.p.now()) {
+      if (!this.p.seenBefore(`paused:${mentionId(m)}`)) await this.p.paused(m, prefs.pausedUntil);
+      return 'paused';
+    }
     const ask = plainText(withoutMention(v.message.text, app.botUser));
-    const where = whereMention({ ask, setting: 'mine', computers: [], factories: [{ id: this.p.here.id, name: this.p.here.name() }] });
+    const where = whereMention({ ask, setting: 'mine', computers: (prefs?.computers ?? []).map((name) => ({ address: name, name, on: false })), factories: [{ id: this.p.here.id, name: this.p.here.name() }] });
     if (where.place.to === 'wait') {
       // "on my Mac" while every computer of theirs is off: it waits for one, and the factory offers itself.
       const name = esc(this.p.here.name());
-      const text = `Your computers are off, so this waits for them. Or run it on ${name} now.`;
+      // Said once: the mailbox is looked at again while it waits.
+      if (this.p.seenBefore(`off:${mentionId(m)}`)) return 'waiting';
+      const text = `I can’t reach your computers, so this waits for them. Or run it on ${name} now.`;
       const blocks = withButtons(text, [moveButton(m, this.place, `Run on ${this.p.here.name()}`, true)]);
       await web.postEphemeral(m.channel, m.user, text, { ...(m.thread ? { thread: m.thread } : {}), blocks }).catch(() => undefined);
       return 'waiting';
     }
-    const took = await this.run(m, member, OFF_NOTE);
-    if (took === 'started' || took === 'followed' || took === 'already') await roster.took(w, this.p.here.name()).catch(() => undefined);
-    return took;
+    return this.run(m, member, OFF_NOTE);
   }
 
   /** A click moved a mention here: the author must be a member. */

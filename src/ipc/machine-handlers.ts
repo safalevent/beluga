@@ -29,6 +29,8 @@ import { editorHere } from '../machines/open.js';
 import { PREVIEW_PX, previewHere } from '../machines/previews.js';
 import { execHere } from '../machines/exec.js';
 import { runThere } from '../factory/run-there.js';
+import { placeRunsOf } from '../machines/place-runs-here.js';
+import { copyReady, copyRemove, copyRun } from '../machines/warm-copies-here.js';
 import { localRunThereDeps } from '../machines/run-there-local.js';
 import { type AskHereDeps, askHere, askOutcome, askStop } from '../machines/ask-here.js';
 import { DEFAULT_DOWNLOAD_DIR } from '../core/downloads.js';
@@ -201,6 +203,11 @@ export const MACHINE_HANDLERS = {
   'machines.upload.place': (_s, name, files) => placeFolder(name, files),
   'machines.download.piece': (_s, file, off) => readPieceHere(file, off),
   'machines.exec': (s, command, opts) => execHere({ command, ...(opts?.cwd ? { cwd: opts.cwd } : {}), ...(opts?.timeoutSec ? { timeoutSec: opts.timeoutSec } : {}) }, { store: s.store }),
+  'machines.copies.ready': (s, ask) => copyReady(s, ask),
+  'machines.copies.run': (s, ask) => copyRun(s, ask),
+  'machines.copies.remove': (s, ask) => copyRemove(s, ask),
+  'machines.runs.remove': (s, id) => placeRunsOf(s).remove(id),
+  'machines.runs.leave': (s, id) => placeRunsOf(s).leave(id),
   'machines.runThere': (s, ask) => runThere(localRunThereDeps(s), ask),
   'machines.ask': (s, ask) => askHere(ask, askDeps(s)),
   'machines.ask.wait': (s, message, waitSec) => askOutcome(message, waitSec, askDeps(s)),

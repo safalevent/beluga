@@ -84,7 +84,7 @@ const NOT_YET: readonly Method[] = [
   'sentinel.moveLand',
   'sentinel.movePack',
   'sentinel.moveReceive',
-  'workspaces.moveCheck',
+  'workspaces.copyPack', 'workspaces.moveCheck',
   'workspaces.moveChunk',
   'workspaces.moveDone',
   'workspaces.moveLand',

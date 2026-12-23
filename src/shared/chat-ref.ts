@@ -62,9 +62,9 @@ export function chatChipOf(chat: { readonly title?: string | undefined; readonly
  * What opening a chat's link does, from what chats.resolve says of it (null: a bad ref, or chat
  * links off): open it, say why not, or nothing at all.
  */
-export function chatLinkAnswer(chat: { readonly state: string; readonly ownership: string } | null | undefined): { readonly opens: boolean; readonly say?: string } {
+export function chatLinkAnswer(chat: { readonly state: string; readonly ownership: string; readonly knock?: { readonly name: string } | undefined } | null | undefined): { readonly opens: boolean; readonly say?: string } {
   if (!chat) return { opens: false };
-  if (chat.ownership === 'unknown') return { opens: false, say: 'This chat is on another computer.' };
+  if (chat.ownership === 'unknown') return { opens: false, say: chat.knock ? `This chat is on ${chat.knock.name}’s computer, and it isn’t shared with you.` : 'This chat is on someone else’s computer. You can ask to be let in once you’re friends in Beluga.' };
   if (chat.state === 'removed') return { opens: false, say: 'This chat was removed.' };
   if (chat.state === 'loading') return { opens: false };
   return { opens: true };

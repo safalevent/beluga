@@ -1,17 +1,17 @@
 import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
-import { type SlackSaved, loadSlack, saveSlack, withReplies, withThread } from './files.js';
+import { type SlackSaved, loadSlack, saveSlack, withEnd, withReplies, withThread } from './files.js';
 import { type Progress, Reactions, type SlackMsg, missingScopes } from './reactions.js';
 import type { ComputerKind } from './listen-policy.js';
-import { DEFAULT_LISTENERS } from './listen-policy.js';
+import { DEFAULT_LISTENERS, SLACK_MAX_CONNECTIONS, TAKE_OVER_MS } from './listen-policy.js';
 import { SLACK_PAUSE_FOREVER, SLACK_CONNECT_PREFIX as CONNECT_PREFIX, type SlackAction, type SlackLink, type SlackMention } from './model.js';
-import { CLAIM, ClaimMsg, FriendFrame, KEYS, KeysMsg, type Me, type MentionRef, PREFS, PrefsMsg, TAKE, TakeMsg, type TeamApp, mentionId } from './protocol.js';
-import { STARTED as STARTED_EVENT, SlackRoster } from './roster.js';
+import { CLAIM, ClaimMsg, FriendFrame, KEYS, KeysMsg, type Me, type MentionAsk, type MentionRef, PREFS, PrefsMsg, type SlackMine, TAKE, TakeMsg, type TeamApp, mentionId } from './protocol.js';
+import { END_SUMMARY, STARTED as STARTED_EVENT, SlackRoster } from './roster.js';
 import { SlackSocket, type SocketLike, type SocketState } from './socket.js';
 import { SlackError, SlackWeb } from './web.js';
 import { type Outcome, type WorkPorts, esc, projectFor, startHere, threadHome, threadKey, verify } from './work.js';
 import { plainText, withoutMention } from './brief.js';
-import { FactoryMentions, type FactorySlackHere } from './factory-mentions.js';
+import { type Delivered, FACTORY_GRACE_MS, FactoryMentions, type FactorySlackHere } from './factory-mentions.js';
 import { type PlaceToken, claimOf, factoryOfToken, factoryToken, moveAskOf, moveButton, withButtons } from './move.js';
 import { type RunOn, type ThreadPlace, type Where, type WhereComputer, type WhereFactory, lastFactory, whereMention } from './where.js';
 
@@ -48,6 +48,14 @@ export interface SlackNet {
   readonly pick: (project?: string) => string;
 }
 
+/** A factory you're in, connected to a Slack team. */
+export interface SlackFactory {
+  readonly id: string;
+  readonly name: string;
+  readonly team: string;
+  readonly listening: boolean;
+}
+
 export interface SlackDeps {
   readonly dispatch: (action: SlackAction) => void;
   /** ~/.beluga/slack.json (null: memory only). */
@@ -81,11 +89,18 @@ export interface SlackDeps {
   readonly computers?: () => readonly WhereComputer[];
   /** Hand a mention to a factory you're in, as Slack ids only, over the door (`factory.slack.take`). */
   readonly handOff?: (factory: string, m: MentionRef) => Promise<void>;
+  /** The factories you're in that are online and connected to Slack: which team, and whether they hear it now (an older factory isn't here). */
+  readonly slackFactories?: () => readonly SlackFactory[];
+  /** Tell a factory who you are in Slack, over your link to it (`factory.slack.mine`). → whether it took it. */
+  readonly tellFactory?: (factory: string, mine: SlackMine) => Promise<boolean>;
   /** This Beluga is a factory: its members' mentions run here (factory-mentions.ts). */
   readonly factoryHere?: FactorySlackHere;
   /** Run `fn` after `ms` (tests: at once). */
   readonly later?: (fn: () => void, ms: number) => void;
 }
+
+/** A mention couldn't be handed to a factory, and its author was told so. */
+class HandOffFailed extends Error {}
 
 /** How long an Ask Me waits for a click before it runs by itself. */
 export const ASK_WAIT_MS = 10 * 60_000;
@@ -118,7 +133,15 @@ const PROGRESS: Readonly<Record<SlackMention['state'], Progress>> = { started: '
 const CODE_TTL_MS = 60 * 60_000;
 /** How long a new member's Beluga waits for the welcome. */
 const WELCOME_WAIT_MS = 45_000;
-const MAILBOX_MS = 2 * 60_000;
+/**
+ * How often your mailbox in Slack is looked at. Slack allows an app of your own about 50 reads a
+ * minute (conversations.history, Tier 3), shared by the team: each person's one computer takes 3.
+ * A factory looks in every member's, so it looks less often; so does anyone Slack refuses.
+ */
+const MAILBOX_MS = 20_000;
+const MAILBOX_SLOW_MS = 2 * 60_000;
+/** After Slack refused to say whose Beluga a mention is for, or a factory didn't take who you are: tried again after this long. */
+const AGAIN_MS = 35_000;
 /** Slack's answers that mean this Beluga's tokens no longer work. */
 const STALE: ReadonlySet<string> = new Set(['invalid_auth', 'token_revoked', 'account_inactive']);
 /** How long a friend asked for the app again may answer. */
@@ -152,6 +175,16 @@ export class SlackService {
   /** Friends asked for the app again (stale tokens), until when. */
   private readonly rekeyFrom = new Map<string, number>();
   private mailbox?: NodeJS.Timeout;
+  private mailboxBusy = false;
+  /** Looks in the mailbox that failed, in a row. */
+  private mailboxFailed = 0;
+  /** The factory that listens for this Beluga, by name. */
+  private standingFor?: string;
+  private takingOver = false;
+  /** What each factory was told of you, so it's told only what changed. */
+  private readonly told = new Map<string, string>();
+  /** Factories that took who you are: only those can pass your mentions on, so only for them this Beluga stands by. */
+  private readonly knownTo = new Set<string>();
   private stopped = false;
   /** A Connect link's app, waiting for you to confirm it (and the mentions it brought meanwhile). */
   private offer?: { readonly app: TeamApp; readonly me: Me; readonly from: string; readonly fromName: string; readonly unfriend: boolean; readonly mentions: readonly MentionRef[]; readonly expires: number };
@@ -182,6 +215,9 @@ export class SlackService {
         roster: () => this.roster,
         known: () => this.saved.members,
         learn: (user, peer) => this.save({ ...this.saved, members: { ...this.saved.members, [user]: peer } }),
+        prefs: (peer) => this.saved.memberPrefs[peer],
+        keepPrefs: (peer, p) => this.save({ ...this.saved, memberPrefs: { ...this.saved.memberPrefs, [peer]: { ...p, computers: [...p.computers] } } }),
+        paused: (m, until) => this.refusePaused(m, until),
         work: (msg) => this.workPorts(msg),
         seenBefore: (key) => this.seenBefore(key),
         unsee: (key) => void this.seen.delete(key),
@@ -206,15 +242,25 @@ export class SlackService {
   start(): void {
     this.stopped = false;
     this.refresh();
-    const every = this.deps.mailboxMs ?? MAILBOX_MS;
-    this.mailbox = setInterval(() => void this.checkMailbox(), every);
+    this.nextMailbox(Math.min(5_000, this.deps.mailboxMs ?? MAILBOX_MS));
+  }
+
+  /** Look in the mailbox after `ms`, and again and again: a little unevenly, so the team's Belugas spread, and slower while it fails. */
+  private nextMailbox(ms: number): void {
+    this.mailbox = setTimeout(() => {
+      void this.checkMailbox().finally(() => {
+        if (this.stopped) return;
+        const base = this.deps.mailboxMs ?? (this.factory ? MAILBOX_SLOW_MS : MAILBOX_MS);
+        const wait = Math.min(base * 2 ** Math.min(this.mailboxFailed, 5), Math.max(base, MAILBOX_SLOW_MS));
+        this.nextMailbox(Math.round(wait * (0.8 + Math.random() * 0.4)));
+      });
+    }, ms);
     this.mailbox.unref?.();
-    setTimeout(() => void this.checkMailbox(), 5_000).unref?.();
   }
 
   stop(): void {
     this.stopped = true;
-    if (this.mailbox) clearInterval(this.mailbox);
+    if (this.mailbox) clearTimeout(this.mailbox);
     this.socket?.stop();
     this.socket = undefined;
     this.socketFor = undefined;
@@ -269,9 +315,9 @@ export class SlackService {
   }
 
   /** On a factory: whether the team's app is here, for its page. */
-  factorySlackView(): { connected: boolean; team?: string } {
+  factorySlackView(): { connected: boolean; team?: string; teamId?: string; listening?: boolean } {
     const app = this.saved.app;
-    return app ? { connected: true, team: app.teamName.slice(0, 120) } : { connected: false };
+    return app ? { connected: true, team: app.teamName.slice(0, 120), teamId: app.team, listening: this.link === 'listening' } : { connected: false };
   }
 
   /** The team's app as kept here, only to connect a factory you're an admin of (Connect Slack on its page). */
@@ -284,6 +330,112 @@ export class SlackService {
   factoryTake(m: MentionRef, asker: string | undefined): Promise<string> {
     if (!this.factory) return Promise.reject(new Error('This computer isn’t a factory'));
     return this.factory.handOff(m, asker);
+  }
+
+  /** On a factory: a member's own Beluga says who they are in Slack (`asker`: the member the door says asks). */
+  factoryLearn(mine: SlackMine, asker: string | undefined): Promise<boolean> {
+    if (!this.factory) return Promise.reject(new Error('This computer isn’t a factory'));
+    return this.factory.learn(mine, asker);
+  }
+
+  /**
+   * A factory you're in offers you a mention over your link to it. → how to start it here, or
+   * undefined when it isn't yours. Only ids came: `take` reads it from Slack and checks you wrote it.
+   */
+  fromFactory(factory: string, ask: MentionAsk): (() => Promise<void>) | undefined {
+    const { app, me } = this.saved;
+    const m = ask.mention;
+    if (!app || !me || !this.web || m.team !== app.team || (ask.greet ? !this.deps.net() : m.user !== me.user)) return undefined;
+    if (!this.allowFrame(`factory ${factory}`)) return this.log('too many mentions passed on by one factory (dropped)'), undefined;
+    return async () => {
+      this.log(`mention ${mentionId(m)}: came over the factory’s link`);
+      if (ask.greet) {
+        // Linked meanwhile: nothing to show them.
+        if (!(await this.roster?.peerOf(m.user))) await this.greet(m);
+        return;
+      }
+      try {
+        await this.take(m, undefined, ask.moved);
+      } catch (e) {
+        // Its author was told to mention Beluga again: it must not start later by itself.
+        if (e instanceof HandOffFailed) return this.log(`mention ${mentionId(m)}: ${e.message}`);
+        // New tokens were made in Slack: this Beluga says so in Settings › Slack instead of standing by.
+        if (e instanceof SlackError && STALE.has(e.code)) {
+          this.knownTo.clear();
+          this.standingFor = undefined;
+          this.socket?.hold(false);
+        }
+        throw e;
+      }
+    };
+  }
+
+  /**
+   * The factories you're in changed. While one of them listens to your team, this Beluga stands by:
+   * Slack gives each mention to one connection at random, and the factory reaches your computer over
+   * the link you keep to it. When none does any more, this one listens again after a moment.
+   */
+  factoriesChanged(): void {
+    const app = this.saved.app;
+    if (!app || this.stopped || this.deps.factoryHere) return;
+    const on = (this.deps.slackFactories?.() ?? []).filter((f) => f.team === app.team);
+    for (const id of [...this.told.keys()])
+      if (!on.some((f) => f.id === id)) {
+        this.told.delete(id);
+        this.knownTo.delete(id);
+      }
+    const listener = this.listenerFor(on);
+    if (listener !== undefined && this.standingFor === undefined) {
+      this.standingFor = listener;
+      this.log(`${listener} listens to Slack: standing by`);
+      this.socket?.hold(true);
+    } else if (listener === undefined && this.standingFor !== undefined && !this.takingOver) {
+      this.takingOver = true;
+      this.later(() => this.takeOver(), TAKE_OVER_MS);
+    }
+    this.tellFactories(on);
+  }
+
+  /** The factory that hears your mentions for you, by name. */
+  private listenerFor(on: readonly SlackFactory[]): string | undefined {
+    return on.find((f) => f.team === this.saved.app?.team && f.listening && this.knownTo.has(f.id))?.name;
+  }
+
+  private takeOver(): void {
+    this.takingOver = false;
+    if (this.stopped || this.standingFor === undefined || this.listenerFor(this.deps.slackFactories?.() ?? [])) return;
+    this.log(`${this.standingFor} no longer listens to Slack: listening here`);
+    this.standingFor = undefined;
+    this.socket?.hold(false);
+  }
+
+  /** Each factory of the team that is on knows who you are in Slack and your pause: once per link, and when they change. */
+  private tellFactories(on: readonly SlackFactory[]): void {
+    const { app, me } = this.saved;
+    if (!app || !me || !this.deps.tellFactory) return;
+    const computer = this.deps.computer().trim().slice(0, 80) || 'computer';
+    const mine: SlackMine = { team: app.team, bot: app.botUser, user: me.user, computer, pausedUntil: this.saved.pausedUntil, at: this.saved.prefsAt };
+    const key = JSON.stringify(mine);
+    for (const f of on) {
+      if (this.told.get(f.id) === key) continue;
+      this.told.set(f.id, key);
+      void this.deps
+        .tellFactory(f.id, mine)
+        .catch((e) => void this.log(`telling ${f.name}: ${String(e)}`))
+        .then((took) => {
+          // Told something newer meanwhile, or its link went: that answer counts.
+          if (this.told.get(f.id) !== key) return;
+          if (took) this.knownTo.add(f.id);
+          else {
+            this.knownTo.delete(f.id);
+            this.later(() => {
+              if (this.told.get(f.id) === key) this.told.delete(f.id);
+              this.factoriesChanged();
+            }, AGAIN_MS);
+          }
+          this.factoriesChanged();
+        });
+    }
   }
 
   /** The channels Beluga is in, for the page's channel → project list. */
@@ -476,10 +628,41 @@ export class SlackService {
     this.publish();
   }
 
-  /** Say something in a thread by where it is (a chat's end summary: the chat may be gone by now). */
-  async postIn(where: { readonly channel: string; readonly thread: string }, text: string): Promise<void> {
-    if (!this.web) return;
-    await this.web.post(where.channel, text, { thread: where.thread }).catch((e) => this.log(`report: ${String(e)}`));
+  /** Your name in Slack, as this computer's chat links say whose it is (none on a factory: it's nobody's own). */
+  ownerName(): string | undefined {
+    return this.deps.factoryHere ? undefined : this.saved.me?.name;
+  }
+
+  /** Whether `chat` may still be offered a summary at its end: its thread hears it, and nobody answered yet. On a factory nobody can answer. */
+  endOffered(chat: string): boolean {
+    const mine = Object.values(this.saved.threads).filter((t) => t.chat === chat);
+    return Boolean(this.saved.app) && !this.deps.factoryHere && mine.length > 0 && !mine.some((t) => t.quiet || t.end);
+  }
+
+  /** Whether a summary at its end was agreed to, and not begun yet. */
+  endAgreed(chat: string): boolean {
+    return Object.values(this.saved.threads).some((t) => t.chat === chat && t.end === 'send');
+  }
+
+  /** Keep what was answered about a chat's summary (undefined: it may be offered again). */
+  setEnd(chat: string, end: 'send' | 'done' | undefined): void {
+    this.save({ ...this.saved, threads: withEnd(this.saved.threads, chat, end) });
+    this.publish();
+  }
+
+  /** Post a chat's end summary where its thread is, marked with `id`. Throws when Slack didn't take it. */
+  async postEnd(where: { readonly channel: string; readonly thread: string }, text: string, id: string): Promise<void> {
+    if (!this.web) throw new Error('Beluga isn’t connected to Slack');
+    await this.web.post(where.channel, text, { thread: where.thread, metadata: { event_type: END_SUMMARY, event_payload: { id } } });
+  }
+
+  /** Whether the end summary marked `id` is in its thread, among the messages since `since` (ms). */
+  async hasEnd(where: { readonly channel: string; readonly thread: string }, id: string, since: number): Promise<boolean> {
+    if (!this.web) throw new Error('Beluga isn’t connected to Slack');
+    // Slack's clock and this one differ a little.
+    const oldest = String(Math.floor((since - 10 * 60_000) / 1000));
+    const said = await this.web.replies(where.channel, where.thread, 200, oldest);
+    return said.some((m) => m.metadata?.event_type === END_SUMMARY && m.metadata.event_payload['id'] === id);
   }
 
   /** Say something in the thread a chat was started from (unless its replies are off). */
@@ -510,18 +693,39 @@ export class SlackService {
   }
 
   /** A listener's part: to whose Beluga the mention goes. */
-  private async route(m: MentionRef, moved?: true): Promise<void> {
+  private async route(m: MentionRef, moved?: true, again = false): Promise<void> {
     const roster = this.roster;
     const net = this.deps.net();
     if (!roster) return;
-    const peer = await roster.peerOf(m.user);
-    if (!peer) return this.greet(m);
-    if (net && peer === net.peerId) return this.take(m, undefined, moved);
-    if (net?.isFriend(peer) && net.send(peer, { k: 'mention', m, ...(moved ? { moved } : {}) })) return;
+    let peer: string | undefined;
+    try {
+      peer = await roster.peerOf(m.user);
+    } catch (e) {
+      // Slack won't send this mention again: look once more when it may answer.
+      if (!again) this.later(() => void this.route(m, moved, true).catch((err) => this.log(`route: ${String(err)}`)), AGAIN_MS);
+      throw e;
+    }
+    if (!peer) return !net && (await this.factory?.greetElsewhere(m)) ? undefined : this.greet(m);
+    // Yours, heard here while the friends network is down (BLG-1774): it needs no network to start.
+    if ((!net && m.user === this.saved.me?.user) || (net && peer === net.peerId)) {
+      this.log(`mention ${mentionId(m)}: heard here, for this Beluga`);
+      return this.take(m, undefined, moved);
+    }
+    // On a factory, its members' links come first (BLG-1783): they need no friends network.
+    const went = await this.factory?.deliver(m, peer, moved).catch((e): Delivered => ({ to: 'mailbox', why: String(e) }));
+    if (went) this.log(`mention ${mentionId(m)}: ${went.why}`);
+    if (went?.to === 'done') return;
+    if (went?.to !== 'mailbox' && net?.isFriend(peer) && net.send(peer, { k: 'mention', m, ...(moved ? { moved } : {}) })) return this.log(`mention ${mentionId(m)}: passed on over the friends network`);
+    this.log(`mention ${mentionId(m)}: waits in its author’s mailbox in Slack${went ? '' : ' (no link to their Beluga)'}`);
     // Not reachable from here now: it waits in their mailbox in Slack. On a factory, a member's waits only a while (factory-mentions.ts).
     const link = await this.web?.permalink(m.channel, m.ts);
     await roster.wait(m, link);
-    await this.factory?.heardOffline(m, peer);
+    // The thread shows at once that it was heard, and its author is told where it goes (BLG-1774).
+    void this.reactions.set({ channel: m.channel, ts: m.ts }, 'heard');
+    if (went?.theirs === 'told') return;
+    const here = went?.theirs ? false : await this.factory?.heardOffline(m, peer);
+    const next = here ? `It starts there when one is back, or on ${esc(this.deps.factoryHere?.name() ?? 'the factory')} in about ${Math.ceil(FACTORY_GRACE_MS / 60_000)} minutes.` : 'It starts there when one is back.';
+    await this.web?.postEphemeral(m.channel, m.user, `I can’t reach your computers right now. ${next}`, m.thread ? { thread: m.thread } : {}).catch(() => undefined);
   }
 
   /**
@@ -696,7 +900,7 @@ export class SlackService {
       this.seen.delete(key);
       const name = this.deps.factories?.().find((f) => f.id === factory)?.name ?? 'the factory';
       await this.web?.postEphemeral(m.channel, m.user, `${esc(name)} can’t be reached now, so this didn’t start. Mention me again in a minute, or say “on my computer”.`, m.thread ? { thread: m.thread } : {}).catch(() => undefined);
-      throw e;
+      throw new HandOffFailed(`${name} can’t be reached (${String(e)})`);
     }
   }
 
@@ -778,6 +982,7 @@ export class SlackService {
     // A move here starts once per click (its claim message).
     if (claim.kind === 'moving' && this.seenBefore(`mv:${id}:${claim.msg.ts}`)) return;
     if (this.paused()) return this.refusePaused(m);
+    this.log(`mention ${id}: starts on this computer`);
     const msg: SlackMsg = { channel: m.channel, ts: m.ts };
     void this.reactions.set(msg, 'heard');
     // Your factory, offered on the reply: its button moves the work there.
@@ -806,7 +1011,7 @@ export class SlackService {
   }
 
   /** What every start shares, here or on a factory: follow-ups, the thread's chat, files, names. */
-  private workPorts(msg: SlackMsg): Pick<WorkPorts, 'follow' | 'threadChat' | 'remember' | 'files' | 'chatLink' | 'names' | 'channelName' | 'log'> {
+  private workPorts(msg: SlackMsg): Pick<WorkPorts, 'follow' | 'threadChat' | 'remember' | 'files' | 'chatLink' | 'owner' | 'names' | 'channelName' | 'log'> {
     const web = this.web;
     return {
       follow: (chat, text, ask) => this.deps.follow(chat, text, msg, ask),
@@ -814,6 +1019,7 @@ export class SlackService {
       remember: (key, chat, last) => this.save({ ...this.saved, threads: withThread(this.saved.threads, key, chat, this.now, last) }),
       ...(this.deps.saveImage && web ? { files: { download: (url: string, max: number) => web.download(url, max), saveImage: this.deps.saveImage, maxImageBytes: this.deps.maxImageBytes ?? 3_800_000 } } : {}),
       chatLink: this.deps.chatLink,
+      ...(this.ownerName() ? { owner: this.ownerName()! } : {}),
       names: (u) => this.userName(u),
       channelName: (c) => this.channelName(c),
       log: (line) => this.log(line),
@@ -838,9 +1044,8 @@ export class SlackService {
   }
 
   /** A mention while paused: it starts nothing, and only its writer hears why. */
-  private async refusePaused(m: MentionRef): Promise<void> {
+  private async refusePaused(m: MentionRef, until = this.saved.pausedUntil ?? 0): Promise<void> {
     const msg: SlackMsg = { channel: m.channel, ts: m.ts };
-    const until = this.saved.pausedUntil ?? 0;
     const when = until >= SLACK_PAUSE_FOREVER ? 'until you turn it back on' : `until ${new Date(until).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' })}`;
     const words = `Your Beluga is paused for Slack ${when}, so this didn’t start. Turn it back on in Beluga › Settings › Slack, then mention me again.`;
     await this.web?.postEphemeral(m.channel, m.user, words, m.thread ? { thread: m.thread } : {}).catch(() => undefined);
@@ -888,15 +1093,24 @@ export class SlackService {
   private async checkMailbox(): Promise<void> {
     const net = this.deps.net();
     const { me } = this.saved;
-    if (this.stopped || !net || !me || !this.roster || net.pick() !== net.address) return;
+    if (this.stopped || !this.roster || this.mailboxBusy) return;
+    if (this.factory) return this.factory.sweep().catch((e) => this.log(`mailbox: ${String(e)}`));
+    // With the friends network down, this computer looks for itself: Slack is all it needs (BLG-1774).
+    if (!me || (net && net.pick() !== net.address)) return;
+    this.mailboxBusy = true;
     try {
       for (const w of await this.roster.waiting(me.user)) {
+        this.log(`mention ${mentionId(w.m)}: found in the mailbox in Slack`);
         // Marked taken only once it's started (or passed to the computer of yours that starts it).
         await this.take(w.m);
         await this.roster.took(w, this.deps.computer());
       }
+      this.mailboxFailed = 0;
     } catch (e) {
+      this.mailboxFailed++;
       this.log(`mailbox: ${String(e)}`);
+    } finally {
+      this.mailboxBusy = false;
     }
   }
 
@@ -916,6 +1130,7 @@ export class SlackService {
     this.save({ ...this.saved, channels: p.channels, defaultProject: p.defaultProject, prefsAt: p.at, ...(p.pausedUntil !== undefined ? { pausedUntil: p.pausedUntil } : {}), ...(p.runOn !== undefined ? { runOn: p.runOn } : {}) });
     if (tell) this.deps.net()?.sendOwn(PREFS, p);
     this.publish();
+    this.factoriesChanged();
   }
 
   private save(next: SlackSaved): void {
@@ -946,14 +1161,19 @@ export class SlackService {
           onEvent: (p) => this.onEvent(p),
           onAction: (p) => this.onAction(p),
           onState: (s, info) => this.socketState(s, info),
-          wanted: () => DEFAULT_LISTENERS,
+          // A factory always listens: its members' Belugas stand by for it.
+          wanted: () => (this.deps.factoryHere ? SLACK_MAX_CONNECTIONS : DEFAULT_LISTENERS),
           kind: this.deps.kind,
           ...(this.deps.connect ? { connect: this.deps.connect } : {}),
         });
+        // Whether a factory listens already is known before the first connection.
+        this.standingFor = undefined;
+        this.factoriesChanged();
         this.socket.start();
       }
     }
     this.publish();
+    this.factoriesChanged();
   }
 
   private socketState(state: SocketState, info: { readonly listeners?: number; readonly error?: string }): void {
@@ -979,6 +1199,7 @@ export class SlackService {
         ...(this.offer && this.offer.expires >= this.now ? { offer: { team: this.offer.app.teamName, me: this.offer.me.name, from: this.offer.fromName } } : {}),
         ...(app && this.missing.length ? { update: { missing: this.missing, appUrl: this.appId ? `https://api.slack.com/apps/${this.appId}/app-manifest` : 'https://api.slack.com/apps' } } : {}),
         ...(app ? { chats: Object.fromEntries(Object.values(this.saved.threads).map((t) => [t.chat, !t.quiet])) } : {}),
+        ...(app ? { ends: [...new Set(Object.values(this.saved.threads).map((t) => t.chat))].filter((c) => this.endOffered(c)) } : {}),
         ...(this.saved.runOn !== 'mine' ? { runOn: this.saved.runOn } : {}),
       },
     });

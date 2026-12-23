@@ -3,19 +3,19 @@ import { Mic, Square } from 'lucide-react-native';
 import { type ComponentRef, useEffect, useRef, useState } from 'react';
 import { Platform, ScrollView, View } from 'react-native';
 import Animated, { cancelAnimation, Easing, FadeIn, FadeOut, interpolate, interpolateColor, LinearTransition, type SharedValue, useAnimatedStyle, useDerivedValue, useReducedMotion, useSharedValue, withDelay, withRepeat, withSequence, withSpring, withTiming } from 'react-native-reanimated';
-import { VOICE_MODELS, voiceSize } from '../../../src/shared/voice-models';
+import { VOICE_MODELS, type VoiceModelId, voiceSize } from '../../../src/shared/voice-models';
 import type { Phrase, VoiceSession, VoiceView } from '../lib/voice-session';
 import { alpha, color, ink, scheme, spring, tint } from '../lib/theme';
-import { Metaballs } from './Metaballs';
 import { haptic, Press, T } from './ui';
+import { VoicePill } from './VoicePill';
 
 /**
  * Speaking on the phone, drawn (BLG-162): calm and alive, pastel, no glow.
  * - The mic button morphs into a soft rose square while it listens, a ring breathing with your voice.
- * - The stage over the controls: a liquid pastel blob (metaballs, components/Metaballs.tsx) that
- *   breathes with your voice and buds a droplet off at each pause, and beside it the words arriving phrase
- *   by phrase as they're written down (each word rising in), a shimmering pill where a phrase is
- *   still being written, a caret while it listens. A light tick each time a pause cuts a phrase.
+ * - The stage over the controls: the words arriving phrase by phrase as they're written down (each word
+ *   rising in once), a shimmer where a phrase is still being written, a caret while it listens; under
+ *   them the voice pill (components/VoicePill.tsx) rippling with your voice. A light tick each time a
+ *   pause cuts a phrase.
  */
 
 const ROSE = (): string => (scheme === 'dark' ? alpha(ink.rose, 0.28) : tint.rose);
@@ -151,7 +151,7 @@ function Caret({ height }: { readonly height: number }) {
 }
 
 /** One quiet line: how long, and what the two buttons do. */
-function Line({ view, compact }: { readonly view: Extract<VoiceView, { phase: 'listening' | 'writing' }>; readonly compact?: boolean }) {
+function Line({ view }: { readonly view: Extract<VoiceView, { phase: 'listening' | 'writing' }> }) {
   // The time, twice a second while it listens.
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
@@ -161,14 +161,14 @@ function Line({ view, compact }: { readonly view: Extract<VoiceView, { phase: 'l
   }, [view.phase]);
   const secs = view.phase === 'listening' ? Math.max(0, Math.floor((now - view.since) / 1000)) : 0;
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: compact ? 2 : 6 }}>
+    <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
       {view.phase === 'listening' ? (
         <T v="caption" c={ink.rose} style={{ fontVariant: ['tabular-nums'] }}>
           {Math.floor(secs / 60)}:{String(secs % 60).padStart(2, '0')}
         </T>
       ) : null}
       <T v="caption" numberOfLines={1} style={{ flex: 1 }}>
-        {view.phase === 'listening' ? (compact ? '■ edit · ↑ send' : '■ edit it first · ↑ send it as you said it') : view.send ? 'Sending as soon as it’s written down…' : 'Writing down the last of it…'}
+        {view.phase === 'listening' ? '■ edit · ↑ send' : view.send ? 'Sending as soon as it’s written down…' : 'Writing down the last of it…'}
       </T>
       {view.note ? (
         <T v="caption" c={color.text3} numberOfLines={1} style={{ maxWidth: '45%' }}>
@@ -178,6 +178,19 @@ function Line({ view, compact }: { readonly view: Extract<VoiceView, { phase: 'l
     </View>
   );
 }
+/** A model coming to the phone, and how far it is. You can speak meanwhile: the words wait for it. */
+function Getting({ model, progress, kept }: { readonly model: VoiceModelId; readonly progress: number; readonly kept?: boolean }) {
+  const f = VOICE_MODELS[model].files.phone;
+  return (
+    <View style={{ flex: 1, gap: 6 }}>
+      <T v="caption" numberOfLines={1}>{`${kept ? 'Your words wait for' : 'Getting'} ${VOICE_MODELS[model].label}${f ? ` · ${voiceSize(f.bytes)}, once` : ''}`}</T>
+      <View style={{ height: 4, borderRadius: 2, backgroundColor: color.sunken, overflow: 'hidden' }}>
+        <Animated.View layout={LinearTransition} style={{ width: `${Math.round(progress * 100)}%`, height: 4, borderRadius: 2, backgroundColor: ink.lavender }} />
+      </View>
+    </View>
+  );
+}
+
 /** It's getting ready, listening or writing down: the stage stands in for the text field. */
 export const voiceActive = (v: VoiceView): boolean => v.phase === 'getting' || v.phase === 'listening' || v.phase === 'writing';
 
@@ -198,9 +211,9 @@ export function VoiceNote({ voice }: { readonly voice: VoiceSession }) {
 }
 
 /**
- * In place of the text field while it gets ready, listens or writes: the blob, and beside it what
- * you'd typed followed by the words arriving, in the field's own type, so the words land where
- * they'll stay. `box`: a conversation's box (a smaller blob, one quiet line); else the Ask sheet's.
+ * In place of the text field while it gets ready, listens or writes: what you'd typed followed by
+ * the words arriving, in the field's own type and place, so they land where they'll stay, and under
+ * them the pill and one quiet line. `box`: a conversation's box (a smaller pill); else the Ask sheet's.
  */
 export function VoiceStage({ voice, before = '', box, minHeight, maxHeight }: { readonly voice: VoiceSession; readonly before?: string; readonly box?: boolean; readonly minHeight?: number; readonly maxHeight?: number }) {
   const v = voice.view;
@@ -214,18 +227,11 @@ export function VoiceStage({ voice, before = '', box, minHeight, maxHeight }: { 
     last.current = count;
   }, [count]);
   const type: Type = box ? { fontSize: 16.5, lineHeight: 22 } : { fontSize: 19, lineHeight: 26 };
-  const blob = box ? 44 : 76;
   if (v.phase === 'getting') {
-    const f = VOICE_MODELS[v.model].files.phone;
     return (
       <Animated.View entering={FadeIn.duration(200)} exiting={FadeOut.duration(140)} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight, paddingVertical: box ? 4 : 8 }}>
         <Dots />
-        <View style={{ flex: 1, gap: 6 }}>
-          <T v="caption">{`Getting ${VOICE_MODELS[v.model].label}${f ? ` · ${voiceSize(f.bytes)}, once` : ''}`}</T>
-          <View style={{ height: 4, borderRadius: 2, backgroundColor: color.sunken, overflow: 'hidden' }}>
-            <Animated.View layout={LinearTransition} style={{ width: `${Math.round(v.progress * 100)}%`, height: 4, borderRadius: 2, backgroundColor: ink.lavender }} />
-          </View>
-        </View>
+        <Getting model={v.model} progress={v.progress} kept={v.kept} />
       </Animated.View>
     );
   }
@@ -233,28 +239,25 @@ export function VoiceStage({ voice, before = '', box, minHeight, maxHeight }: { 
   const listening = v.phase === 'listening';
   return (
     <Animated.View entering={FadeIn.duration(220)} exiting={FadeOut.duration(160)} layout={LinearTransition.duration(180)} style={{ minHeight, justifyContent: 'center' }}>
-      <View style={{ flexDirection: 'row', gap: box ? 6 : 8, alignItems: 'center', marginLeft: box ? -4 : -10 }}>
-        <Metaballs level={voice.level} speaking={voice.speaking} writing={!listening} pulses={count} size={blob} />
-        <View style={{ flex: 1, minHeight: blob, justifyContent: 'center', paddingVertical: box ? 4 : 0 }}>
-          {v.phrases.length || before.trim() ? (
-            maxHeight ? (
-              <ScrollView ref={scroller} style={{ flexGrow: 0, maxHeight }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" onContentSizeChange={() => scroller.current?.scrollToEnd({ animated: true })}>
-                <Words before={before} phrases={v.phrases} listening={listening} type={type} />
-              </ScrollView>
-            ) : (
+      <View style={{ minHeight: type.lineHeight, justifyContent: 'center', paddingTop: box ? 4 : 0 }}>
+        {v.phrases.length || before.trim() ? (
+          maxHeight ? (
+            <ScrollView ref={scroller} style={{ flexGrow: 0, maxHeight }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" onContentSizeChange={() => scroller.current?.scrollToEnd({ animated: true })}>
               <Words before={before} phrases={v.phrases} listening={listening} type={type} />
-            )
+            </ScrollView>
           ) : (
-            <Animated.View entering={FadeIn.delay(200).duration(400)}>
-              <T v="callout" c={color.text3} style={type}>
-                {listening ? (box ? 'Listening…' : 'Listening… say it the way you’d tell a colleague.') : 'Writing it down…'}
-              </T>
-            </Animated.View>
-          )}
-          {box ? <Line view={v} compact /> : null}
-        </View>
+            <Words before={before} phrases={v.phrases} listening={listening} type={type} />
+          )
+        ) : (
+          <T v="callout" c={color.text3} style={type}>
+            {listening ? (box ? 'Listening…' : 'Listening… say it the way you’d tell a colleague.') : 'Writing it down…'}
+          </T>
+        )}
       </View>
-      {box ? null : <Line view={v} />}
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: box ? 6 : 10, marginBottom: box ? 4 : 0 }}>
+        <VoicePill level={voice.level} listening={listening} height={box ? 32 : 40} />
+        {v.phase === 'listening' && v.getting ? <Getting {...v.getting} /> : <Line view={v} />}
+      </View>
     </Animated.View>
   );
 }

@@ -134,8 +134,9 @@ export default function SentinelPage() {
             ) : null}
 
             <View style={{ paddingHorizontal: 16, gap: 8 }}>
-              <Button label={running ? 'Starting…' : 'Run Now'} Icon={Play} disabled={running || s.live} onPress={() => void runNow()} />
+              {s.sharedBy && !s.unlocked ? null : <Button label={running ? 'Starting…' : 'Run Now'} Icon={Play} disabled={running || s.live} onPress={() => void runNow()} />}
               <T v="caption" style={{ textAlign: 'center' }}>
+                {s.runsOn ? `${s.sharedBy ? `Shared by ${s.sharedBy}, on` : 'On'} ${s.runsOn} · ` : ''}
                 {s.live ? 'A run is going now' : s.paused ? 'Paused: it runs only when you press Run' : s.nextAt ? `Next at ${nextText(s.nextAt)}` : last && s.last ? `Last ran ${ago(s.last.at)} ago` : 'It hasn’t run yet'}
               </T>
             </View>
@@ -234,8 +235,8 @@ export default function SentinelPage() {
         onClose={() => setMenu(false)}
         title={s?.name}
         options={[
-          { Icon: Power, label: 'Turn On', sub: s?.sentence, tone: 'mint', hidden: !s?.paused, onPress: () => pause(false) },
-          { Icon: CirclePause, label: 'Pause', sub: 'Nothing runs until you turn it on', tone: 'butter', hidden: !s || s.paused, onPress: () => pause(true) },
+          { Icon: Power, label: 'Turn On', sub: s?.sentence, tone: 'mint', hidden: !s?.paused || Boolean(s.sharedBy && !s.unlocked), onPress: () => pause(false) },
+          { Icon: CirclePause, label: 'Pause', sub: 'Nothing runs until you turn it on', tone: 'butter', hidden: !s || s.paused || Boolean(s.sharedBy && !s.unlocked), onPress: () => pause(true) },
           { Icon: Monitor, label: `Open on ${w.your}`, sub: 'Its steps, properties and history', tone: 'plain', onPress: () => void openOnMac({ topic }) },
         ]}
       />

@@ -65,19 +65,19 @@ test('every factory screen, light and dark', async ({ page }) => {
   await expect(sidebar(page).getByRole('button', { name: 'add-auth, Theo’s, on build-box, in bob-api', exact: true })).toBeVisible();
   await group.locator('[data-factory-others]').click();
   await group.getByRole('button', { name: 'add-auth, Theo’s, on build-box', exact: true }).click();
-  await expect(page.getByRole('status', { name: 'Theo is working on this' })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole('status', { name: 'Theo’s: you can see it' })).toBeVisible({ timeout: 20_000 });
   await snap(page, '03-claimed-chat');
   await group.getByRole('button', { name: 'How do deploys work?, yours, on build-box', exact: true }).click();
   const own = page.locator('[data-factory-owner]');
   await expect(own).toBeVisible({ timeout: 20_000 });
-  // One button with its access; its menu has the three (BLG-1630). The strip draws again as the view refreshes.
-  const priv = page.getByRole('menuitem', { name: /^Private/ }).or(page.getByRole('menuitemcheckbox', { name: /^Private/ }));
+  // One button with its access; its menu has two permissions: seeing off is Private (BLG-1767). The strip draws again as the view refreshes.
+  const priv = page.getByRole('menuitem', { name: /^People can see it/ }).or(page.getByRole('menuitemcheckbox', { name: /^People can see it/ }));
   await expect(async () => {
-    if (!(await priv.isVisible())) await own.getByRole('button', { name: /^Who may work on it: Open/ }).click();
+    if (!(await priv.isVisible())) await own.getByRole('button', { name: /^Who can see and edit it: People can edit/ }).click();
     await expect(priv).toBeVisible({ timeout: 2_000 });
   }).toPass({ timeout: 20_000 });
   await priv.click();
-  await expect(own.getByRole('button', { name: /^Who may work on it: Private/ })).toBeVisible({ timeout: 20_000 });
+  await expect(own.getByRole('button', { name: /^Who can see and edit it: Private/ })).toBeVisible({ timeout: 20_000 });
   await snap(page, '04-private-chat');
 
   // A waiting item: Work › Queue.

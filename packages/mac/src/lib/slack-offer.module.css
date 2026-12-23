@@ -1,0 +1,73 @@
+/* The offer of a summary for a Slack thread: a calm card like What Closes, with what happens as a row of steps. */
+
+.card {
+  margin-bottom: 12px;
+  border-radius: 8px;
+  background: var(--bg-sunken);
+  box-shadow: 0 0 0 0.5px var(--hairline);
+  overflow: hidden;
+}
+.head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  cursor: default;
+}
+.mark {
+  flex: none;
+  display: flex;
+}
+.text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.title {
+  color: var(--text);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.detail {
+  color: var(--text-3);
+  font-size: 0.88rem;
+}
+.steps {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin: 0;
+  padding: 8px 12px;
+  border-top: 0.5px solid var(--hairline);
+  background: var(--bg-hover);
+  color: var(--text-2);
+  font-size: 0.88rem;
+  list-style: none;
+  transition: opacity 0.15s ease;
+}
+/* Off: what it would do, quiet. */
+.off {
+  opacity: 0.45;
+}
+.step {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.step + .step::before {
+  content: '';
+  width: 5px;
+  height: 5px;
+  margin-right: 5px;
+  border: solid var(--text-3);
+  border-width: 1.2px 1.2px 0 0;
+  transform: rotate(45deg);
+}
+@media (prefers-reduced-motion: reduce) {
+  .steps {
+    transition: none;
+  }
+}

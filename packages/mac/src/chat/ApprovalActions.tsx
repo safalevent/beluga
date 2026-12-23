@@ -44,7 +44,7 @@ export function ApprovalActions({ approval: a, primary = true }: { approval: App
     );
   }
   const asked = a.kind === 'secret' || a.once;
-  const [yes, no] = a.kind === 'chain' ? ['Continue', 'Stop'] : a.kind === 'secret' ? ['Allow once', 'Don’t allow'] : a.once ? ['Allow once', 'Decline'] : ['Allow', 'Deny'];
+  const [yes, no] = a.words ? [a.words.yes, a.words.no] : a.kind === 'chain' ? ['Continue', 'Stop'] : a.kind === 'secret' ? ['Allow once', 'Don’t allow'] : a.once ? ['Allow once', 'Decline'] : ['Allow', 'Deny'];
   return (
     <>
       <Button size="small" variant={primary ? 'primary' : 'plain'} onClick={answer('yes')}>

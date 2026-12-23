@@ -1,5 +1,6 @@
 import { closeSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
 import path from 'node:path';
+import { stillWriter } from '../core/pid-owner.js';
 import { DaemonInfo } from '../ipc/protocol.js';
 import { belugaHome } from '../workspaces/store.js';
 
@@ -31,10 +32,10 @@ export function readDaemonInfo(file = daemonInfoPath()): DaemonInfo | undefined 
   }
 }
 
-/** The running daemon, if daemon.json points at a live one. */
+/** The running daemon, if daemon.json points at a live one (not another program that got its number since, BLG-1771). */
 export function runningDaemon(file = daemonInfoPath()): DaemonInfo | undefined {
   const info = readDaemonInfo(file);
-  return info && alive(info.pid) ? info : undefined;
+  return info && alive(info.pid) && stillWriter(info.pid, file) ? info : undefined;
 }
 
 export function writeDaemonInfo(info: DaemonInfo, file = daemonInfoPath()): void {
@@ -64,7 +65,7 @@ export function takeLock(file = daemonLockPath()): boolean {
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
       const holder = Number(readFileSync(file, 'utf8').trim());
-      if (Number.isFinite(holder) && holder > 0 && alive(holder)) return false;
+      if (Number.isFinite(holder) && holder > 0 && alive(holder) && stillWriter(holder, file)) return false;
       rmSync(file, { force: true });
     }
   }

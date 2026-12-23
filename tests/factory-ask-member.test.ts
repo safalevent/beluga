@@ -6,7 +6,8 @@ import { Store, initialState } from '../src/core/store.js';
 import { MemberAsks, memberAsksOf } from '../src/factory/ask-member.js';
 import { goesOnFor } from '../src/factory/member-turn.js';
 import type { DaemonFrame } from '../src/ipc/protocol.js';
-import type { AskPort } from '../src/machines/factory-asks.js';
+import { type AskPort, FactoryAsks } from '../src/machines/factory-asks.js';
+import { NOT_KNOWN } from '../src/shared/computer-ask.js';
 import { useFactoryNet } from './factory-net.js';
 import { waitFor } from './helpers.js';
 
@@ -130,13 +131,19 @@ const net = useFactoryNet();
 describe('over the member’s one link', () => {
   it('asks Alice’s computer and not Bob’s, and says so when hers goes', async () => {
     const heard: string[] = [];
+    const given = new Map<string, () => void>();
     const port = (who: string): AskPort => ({
-      heard: (_id, ask, reply) => {
+      heard: (id, ask, reply) => {
+        if ('mention' in (ask as object)) {
+          given.set(id, () => (heard.push(`${who} starts`), reply.answer({ state: 'sent', text: '' })));
+          return reply.ack('working');
+        }
         heard.push(`${who} ${(ask as { chat: string }).chat}`);
         reply.ack('working');
         reply.answer({ state: 'sent', text: `from ${who}` });
       },
       stop: () => undefined,
+      go: (id) => given.get(id)?.(),
       gone: () => undefined,
     });
     const box = await net.install('build-box', { factory: true });
@@ -148,8 +155,68 @@ describe('over the member’s one link', () => {
     const asks = memberAsksOf(box.session)!;
     expect(await asks.ask({ member: alice.identity.peerId, chat: 'ws:1', want })).toEqual({ state: 'sent', text: 'from Alice' });
     expect(heard).toEqual(['Alice ws:1']);
+    expect(await asks.mention(alice.identity.peerId, { mention: { team: 'T1', channel: 'C1', ts: '10.0', user: 'UALICE' } })).toBe('taken');
+    expect(heard).toEqual(['Alice ws:1', 'Alice starts']);
     await alice.stop();
     await waitFor(() => box.server.feed.size === 1, 20_000);
     expect((await asks.ask({ member: alice.identity.peerId, chat: 'ws:1', want })).state).toBe('offline');
   }, 120_000);
+});
+
+describe('a Slack mention offered to its author’s computer (BLG-1783)', () => {
+  const ask = { mention: { team: 'T1', channel: 'C1', ts: '10.0', user: 'UADA' } };
+  /** A computer's real side of the link (FactoryAsks), its frames both ways held until `flush`ed or let through. */
+  function computer(asks: MemberAsks, link: string, starts: string[], opts: { held?: boolean; fails?: boolean } = {}) {
+    const port = new FactoryAsks({
+      chats: { turn: () => undefined, stopped: () => undefined, forget: () => undefined },
+      projects: () => [],
+      factoryName: () => 'box',
+      ask: async () => 'no',
+      file: '/nowhere',
+      mention: () => async () => {
+        if (opts.fails) throw new Error('Slack is down');
+        starts.push(link);
+      },
+    }).port('box');
+    const late: Array<() => void> = [];
+    const back = (go: () => void): void => void (opts.held ? late.push(go) : go());
+    asks.add(link, member('ada'), true, (f) => {
+      if (f.t === 'member_ask') port.heard(f.id, f.ask, { ack: (state) => back(() => asks.heard(link, { t: 'member_ack', id: f.id, state })), answer: (answer) => back(() => asks.heard(link, { t: 'member_answer', id: f.id, answer })) });
+      if (f.t === 'member_ask_go') port.go!(f.id);
+      if (f.t === 'member_ask_stop') port.stop(f.id);
+    });
+    return { late, port };
+  }
+
+  it('starts there once it is given, and never when it answers too late', async () => {
+    const starts: string[] = [];
+    const asks = new MemberAsks({ ackMs: 200 });
+    computer(asks, 'awake', starts);
+    expect(await asks.mention('ada', ask)).toBe('taken');
+    expect(starts).toEqual(['awake']);
+    asks.remove('awake');
+    const slow = computer(asks, 'slow', starts, { held: true });
+    expect(await asks.mention('ada', ask)).toBe('none');
+    // Its answer comes now: the factory has the mention, so nothing starts there.
+    for (const go of slow.late) go();
+    await new Promise((r) => setImmediate(r));
+    expect(starts).toEqual(['awake']);
+  });
+
+  it('is unsure once given to a computer that fails, and old for one that doesn’t know mentions', async () => {
+    const asks = new MemberAsks({ ackMs: 200 });
+    computer(asks, 'fails', [], { fails: true });
+    expect(await asks.mention('ada', ask)).toBe('unsure');
+    asks.remove('fails');
+    asks.add('older', member('ada'), true, (f) => void (f.t === 'member_ask' && queueMicrotask(() => asks.heard('older', { t: 'member_answer', id: f.id, answer: { state: 'refused', text: NOT_KNOWN } }))));
+    expect(await asks.mention('ada', ask)).toBe('old');
+  });
+
+  it('waits a moment for a computer that is linking again', async () => {
+    const starts: string[] = [];
+    const asks = new MemberAsks({ ackMs: 30_000 });
+    const said = asks.mention('ada', ask);
+    computer(asks, 'back', starts);
+    expect(await said).toBe('taken');
+  });
 });

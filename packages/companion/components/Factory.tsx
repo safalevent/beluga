@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { Bot, ChevronRight, CircleAlert, CircleCheck, CircleX, Eye, Factory as FactoryIcon, Hourglass, Lock, Moon, Play, type LucideIcon } from 'lucide-react-native';
+import { Bot, ChevronRight, CircleAlert, CircleCheck, CircleX, Eye, Factory as FactoryIcon, Hourglass, Lock, Moon, Play, Plug, type LucideIcon } from 'lucide-react-native';
 import { useState } from 'react';
 import { View } from 'react-native';
 import { ago, useViewAt } from '../lib/hooks';
@@ -66,7 +66,7 @@ function FactoryCard({ f }: { readonly f: PhoneFactoryView }) {
             {f.name}
           </T>
           <T v="caption" numberOfLines={1}>
-            {f.online ? f.kind : `${f.kind} · offline`}
+            {f.online ? f.kind : `${f.kind} · ${f.away?.label ?? 'offline'}`}
           </T>
         </View>
       </View>
@@ -85,6 +85,14 @@ function FactoryCard({ f }: { readonly f: PhoneFactoryView }) {
           </View>
         ))}
       </View>
+      {!f.online && f.away ? (
+        <View style={{ paddingHorizontal: 16, paddingBottom: 12, flexDirection: 'row', gap: 8, alignItems: 'flex-start' }}>
+          <Plug size={14} color={color.text2} />
+          <T v="caption" style={{ flex: 1 }}>
+            {f.away.line}
+          </T>
+        </View>
+      ) : null}
       {f.lock ? (
         <View style={{ paddingHorizontal: 16, paddingBottom: 12, flexDirection: 'row', gap: 8, alignItems: 'flex-start' }}>
           <Lock size={14} color={color.text2} />
@@ -115,7 +123,7 @@ function FactoryCard({ f }: { readonly f: PhoneFactoryView }) {
       <Section title="Health">
         <View style={{ paddingHorizontal: 16 }}>
           {!f.online ? (
-            <Pill label="Offline now" tone="plain" Icon={CircleAlert} />
+            <Pill label={f.away?.label ?? 'Offline now'} tone="plain" Icon={CircleAlert} />
           ) : f.health ? (
             <Pill label={f.health.line} tone={f.health.level === 'bad' ? 'rose' : f.health.level === 'warn' ? 'butter' : 'mint'} Icon={f.health.level === 'ok' ? CircleCheck : CircleAlert} />
           ) : (
@@ -156,7 +164,7 @@ function Empty({ text }: { readonly text: string }) {
 function ItemRow({ f, i, first, onMore }: { readonly f: PhoneFactoryView; readonly i: FactoryItemView; readonly first: boolean; readonly onMore: () => void }) {
   const whose = i.mine ? 'Yours' : i.owner;
   const state = i.ended ? QUEUE_LOOK[i.ended.state].label : i.running ? 'Running' : undefined;
-  const how = [state, i.readOnly ? 'Claimed · watch only' : i.access === 'private' ? 'Private' : i.access === 'claimed' ? 'Claimed' : state ? undefined : 'Open'].filter(Boolean).join(' · ');
+  const how = [state, i.readOnly ? 'View only' : i.access === 'private' ? 'Private' : i.access === 'claimed' ? 'People can see it' : state ? undefined : 'People can edit it'].filter(Boolean).join(' · ');
   const Icon = i.readOnly ? Eye : i.access === 'private' ? Lock : i.unattended ? Moon : FactoryIcon;
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, paddingVertical: 10, borderTopWidth: first ? 0 : 0.5, borderTopColor: color.hairline }}>

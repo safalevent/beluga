@@ -1,6 +1,5 @@
-/* The composer's voice (Dictation.tsx): calm and alive. Pastel tints, no glow; still for reduced motion. */
+/* The composer's voice (Dictation.tsx): the message box itself listens. No glow; still for reduced motion. */
 .mic {
-  position: relative;
   display: grid;
   place-items: center;
   width: 26px;
@@ -8,154 +7,210 @@
   margin-right: 4px;
   border-radius: 13px;
   color: var(--text-3);
-  transition: color var(--dur-fast);
+  transition:
+    color var(--dur-fast),
+    background var(--dur-fast);
 }
 .mic:disabled {
   opacity: 0.45;
 }
-.micFace {
+.mic:hover:not(:disabled) {
+  background: var(--bg-press);
+  color: var(--text-2);
+}
+
+/* While it listens. */
+:global([data-voice]) {
   position: relative;
+}
+/* The field keeps its place under the words, unseen; they take over in one frame, both ways. */
+:global([data-voice-field]) {
+  transition: min-height 260ms var(--ease-out);
+}
+:global([data-voice-field]) > * {
+  opacity: 0;
+}
+/* The other buttons step back; Send and what's beside it leave their place to the check. */
+:global([data-voice]) button {
+  transition: opacity 220ms ease;
+}
+:global([data-voice]) button:not([data-voice-keep] *) {
+  opacity: 0.4;
+}
+.controls ~ * {
+  display: none;
+}
+.controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.esc {
+  height: 26px;
+  padding: 0 7px;
+  border-radius: 13px;
+  color: var(--text-3);
+  font-size: 0.86rem;
+  animation: appear 240ms ease both;
+}
+.esc:hover {
+  color: var(--text);
+}
+.check {
   display: grid;
   place-items: center;
   width: 26px;
   height: 26px;
   border-radius: 13px;
-  transition:
-    border-radius 260ms cubic-bezier(0.3, 1.4, 0.5, 1),
-    background 180ms,
-    transform 260ms cubic-bezier(0.3, 1.4, 0.5, 1);
+  background: var(--text);
+  color: var(--bg);
+  animation: pop 340ms var(--ease-out) both;
+  transition: transform var(--dur-fast);
 }
-.mic:hover:not(:disabled) .micFace {
-  background: var(--bg-press);
-  color: var(--text-2);
+.check:active:not(:disabled) {
+  transform: scale(0.92);
 }
-.mic:active:not(:disabled) .micFace {
-  transform: scale(0.9);
-}
-/* Listening: the round mic becomes a soft rose square, and a ring breathes with your voice behind it. */
-.micOn {
-  color: var(--voice-ink);
-}
-.micOn .micFace,
-.micOn:hover:not(:disabled) .micFace {
-  border-radius: 8px;
-  background: var(--voice-tint);
-  color: var(--voice-ink);
-}
-.ring {
-  --level: 0;
-  position: absolute;
-  inset: 0;
-  border-radius: 50%;
-  background: var(--voice-tint);
-  opacity: 0;
-  transform: scale(1);
-  transition: opacity 200ms;
-}
-.micOn .ring {
-  opacity: 0.7;
-  transform: scale(calc(1 + var(--level) * 0.55));
-}
-.micBusy .micFace {
-  background: var(--voice-calm);
-}
-.stopMark {
-  width: 8px;
-  height: 8px;
-  border-radius: 2px;
-  background: currentColor;
-  animation: pop 260ms cubic-bezier(0.3, 1.5, 0.5, 1);
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
 }
 @keyframes pop {
   from {
-    transform: scale(0.2);
+    opacity: 0;
+    transform: scale(0.7);
   }
 }
-
 /* Three dots taking turns: getting ready, or writing the last of it down. */
-.dots,
-.dotsInline {
+.dots {
   display: inline-flex;
   gap: 2.5px;
 }
-.dots i,
-.dotsInline i {
-  width: 3.5px;
-  height: 3.5px;
+.dots i {
+  width: 3px;
+  height: 3px;
   border-radius: 50%;
-  background: var(--voice-mark);
-  animation: hop 900ms ease-in-out infinite;
+  background: currentColor;
+  animation: hop 1100ms ease-in-out infinite;
 }
-.dots i:nth-child(2),
-.dotsInline i:nth-child(2) {
-  animation-delay: 120ms;
+.dots i:nth-child(2) {
+  animation-delay: 140ms;
 }
-.dots i:nth-child(3),
-.dotsInline i:nth-child(3) {
-  animation-delay: 240ms;
+.dots i:nth-child(3) {
+  animation-delay: 280ms;
 }
 @keyframes hop {
   0%,
   60%,
   100% {
-    transform: translateY(0);
-    opacity: 0.5;
+    opacity: 0.35;
   }
   30% {
-    transform: translateY(-3px);
     opacity: 1;
   }
 }
 
-.strip {
-  --voice-ink: color-mix(in srgb, var(--error) 78%, var(--text));
-  --voice-tint: color-mix(in srgb, var(--error) 14%, var(--bg));
-  --voice-calm: color-mix(in srgb, var(--info) 12%, var(--bg));
-  --voice-bar: color-mix(in srgb, var(--error) 52%, var(--bg));
-  --voice-quiet: color-mix(in srgb, var(--text) 16%, transparent);
-  --voice-mark: color-mix(in srgb, var(--subagent) 70%, var(--bg));
-  margin: 6px 8px 0;
-  padding: 6px 6px 6px 10px;
-  border-radius: 12px;
-  background: var(--voice-calm);
-  color: var(--text-2);
-  font-size: 0.86rem;
-  animation: open 280ms cubic-bezier(0.2, 1.2, 0.4, 1);
-  transform-origin: bottom center;
+/* Your words, over the field. */
+.spoken {
+  position: absolute;
+  right: 0;
+  left: 0;
+  z-index: 2;
+  overflow: hidden;
+  box-sizing: border-box;
+  color: var(--text);
+  pointer-events: none;
 }
-.mic {
-  --voice-ink: color-mix(in srgb, var(--error) 78%, var(--text));
-  --voice-tint: color-mix(in srgb, var(--error) 14%, var(--bg));
-  --voice-calm: color-mix(in srgb, var(--info) 12%, var(--bg));
-  --voice-mark: color-mix(in srgb, var(--subagent) 70%, var(--bg));
+.words {
+  position: relative;
+  overflow-wrap: break-word;
+  white-space: pre-wrap;
 }
-@keyframes open {
+.after {
+  color: var(--text-3);
+}
+.unbroken {
+  white-space: nowrap;
+}
+/* A letter rises into its line from just under it. */
+.letter {
+  display: inline-block;
+  animation: rise 560ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+@keyframes rise {
   from {
+    clip-path: inset(-0.3em -0.2em 0.48em -0.2em);
     opacity: 0;
-    transform: translateY(6px) scaleY(0.85);
+    transform: translateY(0.5em);
+  }
+  35% {
+    opacity: 1;
+  }
+  to {
+    clip-path: inset(-0.3em -0.2em -0.4em -0.2em);
   }
 }
-.voice {
-  background: color-mix(in srgb, var(--error) 5%, var(--bg));
-  transition: background 300ms;
+.end {
+  display: inline-block;
+  /* No size: the line stays as tall as the field's own, so nothing moves when the words become text. */
+  width: 0;
 }
-.live {
-  background: color-mix(in srgb, var(--error) 7%, var(--bg));
+.caret {
+  position: absolute;
+  top: 0;
+  left: 1px;
+  width: 2px;
+  height: 1.15em;
+  /* From the line's foot, where the marker is. */
+  margin-top: -0.94em;
+  border-radius: 1px;
+  background: var(--text);
+  animation: breathe 2600ms ease-in-out infinite;
+}
+@keyframes breathe {
+  50% {
+    opacity: 0.3;
+  }
+}
+.hint {
+  padding-left: 8px;
+  color: var(--text-3);
+  animation: appear 360ms ease both;
+}
+/* Mostly it's ready before this would be read. */
+.late {
+  animation-delay: 450ms;
+}
+.deaf {
+  color: var(--warn);
+}
+
+/* What went wrong, over the field for a moment. */
+.unfold {
+  overflow: hidden;
+  opacity: 0;
+  transition:
+    height 320ms var(--ease-out),
+    opacity 200ms ease;
+}
+.unfold > div {
+  /* Its margins count in its height. */
+  display: flow-root;
+}
+.unfolded {
+  opacity: 1;
 }
 .error {
-  background: color-mix(in srgb, var(--warn) 11%, var(--bg));
-  padding-right: 10px;
-}
-.row {
   display: flex;
   align-items: center;
   gap: 8px;
   min-height: 26px;
-}
-.wave {
-  flex: 1;
-  min-width: 80px;
-  height: 26px;
+  margin: 6px 8px 0;
+  padding: 6px 10px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--warn) 11%, var(--bg));
+  color: var(--text-2);
+  font-size: 0.86rem;
 }
 .text {
   min-width: 0;
@@ -164,126 +219,18 @@
   white-space: nowrap;
   font-weight: 500;
 }
-.time {
-  color: var(--text-3);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.flex {
-  flex: 1;
-}
-.keys {
-  color: var(--text-3);
-  font-size: 0.8rem;
-  white-space: nowrap;
-}
-.keys kbd {
-  font-size: 0.76rem;
-}
-.done {
-  height: 22px;
-  padding: 0 10px;
-  border-radius: 11px;
-  background: var(--bg);
-  color: var(--text);
-  font-size: 0.84rem;
-  font-weight: 500;
-  box-shadow: 0 0 0 0.5px var(--hairline-strong, var(--hairline));
-  transition: transform var(--dur-fast);
-}
-.done:active {
-  transform: scale(0.95);
-}
-.progress {
-  height: 3px;
-  margin: 6px 4px 0 0;
-  border-radius: 2px;
-  background: linear-gradient(to right, var(--voice-mark) calc(var(--p) * 100%), color-mix(in srgb, var(--text) 8%, transparent) 0);
-  transition: background 400ms;
-}
-
-/* The words: each phrase arrives word by word, out of a soft blur. */
-.transcript {
-  margin-top: 4px;
-  padding: 0 4px 2px 0;
-  color: var(--text);
-  font-size: 0.92rem;
-  line-height: 1.5;
-  max-height: 7.5em;
-  overflow-y: auto;
-}
-.hint {
-  color: var(--text-3);
-  font-size: 0.84rem;
-  animation: fadeIn 600ms 400ms both;
-}
-@keyframes fadeIn {
-  from {
-    opacity: 0;
-  }
-}
-.word {
-  display: inline-block;
-  animation: wordIn 420ms cubic-bezier(0.2, 0.9, 0.3, 1) both;
-}
-@keyframes wordIn {
-  from {
-    opacity: 0;
-    filter: blur(4px);
-    transform: translateY(5px);
-  }
-}
-/* A phrase being written down: a pill that shimmers where its words will go. */
-.pending {
-  display: inline-block;
-  width: 56px;
-  height: 0.9em;
-  margin: 0 6px -0.1em 0;
-  border-radius: 6px;
-  background: linear-gradient(90deg, color-mix(in srgb, var(--voice-mark) 18%, transparent) 0%, color-mix(in srgb, var(--voice-mark) 45%, transparent) 50%, color-mix(in srgb, var(--voice-mark) 18%, transparent) 100%);
-  background-size: 200% 100%;
-  animation:
-    shimmer 1.1s linear infinite,
-    fadeIn 240ms;
-}
-@keyframes shimmer {
-  to {
-    background-position: -200% 0;
-  }
-}
-.missed {
-  color: var(--text-3);
-  margin-right: 4px;
-}
-/* Still listening: a soft caret after the words. */
-.caret {
-  display: inline-block;
-  width: 2px;
-  height: 1em;
-  margin-left: 1px;
-  vertical-align: -0.15em;
-  border-radius: 1px;
-  background: var(--voice-bar);
-  animation: blink 1.1s ease-in-out infinite;
-}
-@keyframes blink {
-  50% {
-    opacity: 0.2;
-  }
-}
 
 @media (prefers-reduced-motion: reduce) {
-  .strip,
-  .word,
-  .hint,
-  .stopMark,
-  .pending,
+  .letter,
   .caret,
-  .dots i,
-  .dotsInline i {
+  .esc,
+  .check,
+  .hint,
+  .dots i {
     animation: none;
   }
-  .ring {
-    display: none;
+  .unfold,
+  :global([data-voice-field]) {
+    transition: none;
   }
 }

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ThreadRecord } from '../src/shared/threads.js';
 import type { Workspace } from '../src/workspaces/types.js';
 import { HANDLERS } from '../src/ipc/handlers.js';
-import { type ThreadFamilySource, awaitedIn, threadsAwaited, threadFamilyView, startedBy, threadSender, threadStateOf } from '../packages/mac/src/threads/threads-model.js';
+import { type ThreadFamilySource, startedHere, startedWords, threadFamilyView, startedBy, threadSender, threadStateOf } from '../packages/mac/src/threads/threads-model.js';
 
 const thread = (parent: string, startedAt = 1, extra: Partial<ThreadRecord> = {}): ThreadRecord => ({ parent, parentTitle: 'parent', root: parent, depth: 1, task: 't', startedAt, owed: [], ...extra });
 const ws = (id: string, extra: Partial<Workspace> = {}): Workspace => ({ id, name: id, kind: 'chat', projectId: 'p', external: false, path: `/${id}`, projectRoot: '/p', createdAt: 1, ...extra }) as Workspace;
@@ -33,7 +33,7 @@ describe('a thread’s mark and state', () => {
     const kid = ws('kid', { thread: thread('ws:top', 1, { owed: ['r'], outcome: done() }) });
     const ended = { ...source([ws('top'), kid]), log: [{ type: 'agent', requestId: 'r', channel: 'ws:kid', status: 'done', ts: 1, endTs: 2, steps: [], subagents: [], text: 'ok' }] } as never;
     expect(threadStateOf(ended, kid)).toBe('done');
-    expect(awaitedIn(ended, 'ws:top')).toEqual([]);
+    expect(startedWords(startedHere(ended, 'ws:top'))).toEqual({ lead: '1 thread', needs: 0, working: false });
   });
 });
 
@@ -43,16 +43,33 @@ describe('a chat waiting on its threads', () => {
   const top = ws('top');
   const kids = [ws('work', { thread: thread('ws:top', 2) }), ws('ask', { thread: thread('ws:top', 3) }), ws('over', { thread: thread('ws:top', 1, { outcome: done() }) }), ws('queued', { thread: thread('ws:top', 4, { owed: ['r'] }) })];
 
-  it('lists the threads that still work while the chat is idle, the one that needs you first', () => {
-    const rows = threadsAwaited(at([top, ...kids], { log: [running('work'), running('ask')], questions: [{ channel: 'ws:ask' }] }), 'top');
-    expect(rows.map((r) => [r.id, r.state])).toEqual([['ask', 'needs_you'], ['work', 'running'], ['queued', 'queued']]);
+  const asking = { questions: [{ channel: 'ws:ask' }] };
+  const all = [['ask', 'needs_you'], ['work', 'running'], ['queued', 'queued'], ['over', 'done']];
+
+  it('lists every thread, the one that needs you first and the finished last, and waits on the open ones', () => {
+    const here = startedHere(at([top, ...kids], { log: [running('work'), running('ask')], ...asking }), 'ws:top');
+    expect(here.rows.map((r) => [r.id, r.state])).toEqual(all);
+    expect(startedWords(here)).toEqual({ lead: 'Waiting on 3 threads', needs: 1, working: true });
+  });
+
+  it('keeps them while the chat’s own agent works', () => {
+    const here = startedHere(at([top, ...kids], { log: [running('top'), running('work'), running('ask')], ...asking }), 'ws:top');
+    expect(here.rows.map((r) => [r.id, r.state])).toEqual(all);
+    expect(startedWords(here).lead).toBe('3 threads working');
+  });
+
+  it('keeps settled ones, newest first, and drops archived ones', () => {
+    const over = (id: string, endedAt: number, extra: Partial<Workspace> = {}) => ws(id, { thread: thread('ws:top', 1, { outcome: { ...done(), at: endedAt } }), ...extra });
+    const here = startedHere(at([top, over('old', 5), over('new', 9), over('put-away', 10, { archived: true } as Partial<Workspace>)]), 'ws:top');
+    expect(here.rows.map((r) => r.id)).toEqual(['new', 'old']);
+    expect(startedWords(here)).toEqual({ lead: '2 threads', needs: 0, working: false });
   });
 
   it('a worktree that only posts a note back (start_worktree, askedFrom) is not waited on: the chat did not listen', () => {
     const started = [ws('r1', { kind: 'worktree', askedFrom: { chat: 'mac:assistant' } }), ws('t1', { kind: 'worktree', startedInChat: 'mac:assistant' })];
     const st = at([top, ...started], { log: [running('r1'), running('t1')] });
-    expect(awaitedIn(st, 'mac:assistant').map((r) => r.id)).toEqual(['t1']);
-    expect(awaitedIn(at([top, started[0]!], { log: [running('r1')] }), 'mac:assistant')).toEqual([]);
+    expect(startedHere(st, 'mac:assistant').rows.map((r) => r.id)).toEqual(['t1']);
+    expect(startedHere(at([top, started[0]!], { log: [running('r1')] }), 'mac:assistant').rows).toEqual([]);
   });
 });
 

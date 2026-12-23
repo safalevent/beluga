@@ -84,7 +84,7 @@ export class FactorySetupHere {
       { id: 'signIns', state: github && agentIn ? 'ok' : 'missing', words: [github ? undefined : 'GitHub isn’t signed in for the factory', agentIn ? undefined : 'no agent of its own is signed in (members can still use theirs)'].filter(Boolean).join('; ') || 'GitHub and its own agent are signed in' },
       { id: 'models', state: runners.some((r) => r.kind === 'local') ? 'ok' : 'unknown', words: runners.some((r) => r.kind === 'local') ? `${runners.filter((r) => r.kind === 'local').length} local model(s) added` : 'No local model added (optional)' },
       { id: 'projects', state: projects.length ? 'ok' : 'missing', words: projects.length ? `${projects.length} project(s)` : 'No project yet: add one by its git URL' },
-      { id: 'slack', state: slack === undefined ? 'unknown' : slack ? 'ok' : 'missing', words: slack ? 'Slack is connected' : 'Slack isn’t connected (optional)' },
+      { id: 'slack', state: slack === undefined ? 'unknown' : slack ? 'ok' : 'missing', words: slack === undefined ? 'Not known whether Slack is connected (optional)' : slack ? 'Slack is connected' : 'Slack isn’t connected (optional)' },
     ];
     const adding = this.adding
       .map((id) => this.deps.ready?.status(id))

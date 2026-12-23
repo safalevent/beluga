@@ -1,3 +1,4 @@
+import type { MentionAsk } from '../core/slack/protocol.js';
 import { z } from 'zod';
 import type { Intent } from '../core/intents.js';
 import type { Action, DomainState } from '../core/store.js';
@@ -116,8 +117,10 @@ export type DaemonFrame =
   | { readonly t: 'factory_snapshot'; readonly v: number; readonly view: FactoryView }
   | { readonly t: 'factory_events'; readonly v: number; readonly events: readonly FactoryEvent[] }
   // On a member's factory link (BLG-1701): an agent working for them there asks their computer, or no longer does.
-  | { readonly t: 'member_ask'; readonly id: string; readonly ask: ComputerAsk }
+  | { readonly t: 'member_ask'; readonly id: string; readonly ask: ComputerAsk | MentionAsk }
   | { readonly t: 'member_ask_stop'; readonly id: string }
+  // The computer said it has a Slack mention: now it is that computer's to start (BLG-1783). Without this it starts nothing.
+  | { readonly t: 'member_ask_go'; readonly id: string }
   // `update` (BLG-775): which side to update when a computer and your app speak different versions.
   | { readonly t: 'bye'; readonly reason: string; readonly update?: 'computer' | 'app' };
 

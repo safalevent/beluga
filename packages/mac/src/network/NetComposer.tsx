@@ -19,6 +19,7 @@ import { useSuggestions } from '../chat/Suggestions.js';
 import { usePastePaths } from '../chat/paste-paths.js';
 import { boxChats, plainWords } from '../chat/chat-box.js';
 import { caretAfterDraw, useDraftChips } from '../chat/draft-chips.js';
+import { fitHeight } from '../lib/fit-height.js';
 import { useChatMentions } from '../chat/Mention.js';
 import type { MentionWorld } from '../chat/mentions.js';
 import { withChatWords } from '@beluga/shared/chat-ref.js';
@@ -197,8 +198,7 @@ export function NetComposer({ id, placeholder, people, me, send, addPeople, note
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    el.style.height = '0px';
-    el.style.height = `${Math.min(el.scrollHeight, 12 * 20 + 16)}px`;
+    fitHeight(el, 12 * 20 + 16);
   }, [text]);
   useEffect(() => {
     const quote = (e: Event): void => {

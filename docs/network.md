@@ -68,6 +68,21 @@ one scrypt with N=2^16, r=8, p=1: 64 MiB of memory and about 0.1 s on a Mac. The
 take over a billion GPUs. Precomputing a table isn't possible either (2^60 entries of 32 bytes,
 about 37 exabytes). The link (128 bits, no scrypt needed) is out of reach entirely.
 
+## Starting, and starting again
+
+One process per computer runs the network: it writes its process number to `~/.beluga/network.lock`.
+A Beluga that ends without cleaning up (a crash, the power, a forced restart) leaves the file behind,
+and the system gives its number to another program later. So the lock counts only while the process
+that wrote it runs: one that started after the file was written didn't (`src/core/pid-owner.ts`,
+BLG-1771). `daemon.json` and `daemon.lock` are read the same way. Before 3.15.2 the number alone
+counted, and a computer whose old number was taken stayed off the network at every start.
+
+When the network can't start, it tries again by itself after 5 s, then twice as long each time, up to
+every minute (`networkSwitch`). Meanwhile `network.down` in the shared state says why: the sidebar
+shows "Not connected · retrying" in place of your status, with the reason and Try Again, and
+each try is in the black box log. A computer that stays off on purpose (you turned it off, a copied
+folder, a computer without the app) isn't tried again.
+
 ## Links
 
 The daemon keeps one Noise link to every friend and group member who is online: it dials them
@@ -92,7 +107,8 @@ tick), a change of the network interfaces' addresses, and nobody linked. After a
 redials everyone at once; if still nobody is linked 45 s later, it swaps in a fresh node (`Mesh.renewNode`:
 links, the door, invitations and move beacons listen again on it; the network service, agents and chats
 carry on). Nobody linked for 3 minutes renews too, then twice as long each time, up to every 30 minutes.
-A Mac with a link is never renewed. Meanwhile the summary's `self.reach` (`reconnecting`, `unreachable`)
+A Mac with a link over the node is never renewed. A link over a factory's tailnet door doesn't use the node,
+so it doesn't count, and a renewal keeps it with the friends relayed through it (BLG-1773). Meanwhile the summary's `self.reach` (`reconnecting`, `unreachable`)
 puts "Reconnecting…" or "Not connected · retrying" in the sidebar in place of your status.
 
 **Each person's share of your Mac's time** (`inbound-budget.ts`, BLG-942). The link limits count frames
@@ -150,6 +166,22 @@ another member of it, before any shared friend. It is on the network as a relay 
 - Limits are higher than a friend's Mac: 64 tunnels per link and 512 in all.
 - Calls need no change: the call bridge rides the friends' link (Calls, below), so a call between
   two members whose link goes through the factory works the same.
+
+**Which path a link takes.** Each dial tries them in this order, and a lost link starts again at the top:
+
+1. Direct over the DHT: the same Wi-Fi, or a hole punched through both routers.
+2. A tunnel through a factory you're both in. A factory locked to a tailnet is reached at its tailnet door.
+3. A tunnel through someone linked directly to both of you: a shared group first, then any friend.
+
+A relayed link tries a direct one every minute, and moves to it without going offline. So two people on
+phone hotspots or strict networks need one thing they share: a factory, or a friend who is online.
+
+**Not built: friends straight over a shared tailnet.** Two friends on one tailnet, with no factory and no
+mutual friend online, link only when the direct dial works. It would need a door on each computer's tailnet
+address, as a factory has (`src/factory/lock-door.ts`): (1) an opt-in listener on the Tailscale address
+only, that takes a known friend's device key before the same Noise handshake; (2) that address in the
+account's signed device list, sent to friends only; (3) `Endpoint.tailnet` for friends, tried first. The
+open question is the new listening port: anyone on the tailnet could knock on it, though not get in.
 
 ## Groups
 
@@ -493,7 +525,7 @@ takeover). Its identity changes, and its friends would keep writing to an id nob
   from the admin whose invite you used; at most 500 groups and 100 people per group.
 - One of you on the network, on every computer of yours: each Mac or PC of yours runs it with your
   account's key, at an address of its own (below). Friends see one person. A second Beluga process
-  with the same `~/.beluga` doesn't start the network (`network.lock`). How your computers fit
+  with the same `~/.beluga` doesn't start the network (`network.lock`, below). How your computers fit
   together: [docs/machines.md](machines.md).
 - Several computers of one account (BLG-1482):
   - Two of your computers that can't reach each other, directly or through a friend, may both run a
@@ -1364,3 +1396,16 @@ steps of a run that matter (queued, started, waiting for approval, done, failed,
 `~/.beluga/share-outbox.json` until the friend's Mac acknowledges them: sent again every 20 s while you're linked, at
 once when a link comes up, for 7 days. An agent's streamed steps and file pieces only go to someone linked now. Frames
 are de-duplicated by id, and a message handed on is remembered by the replay guard, so a resend never acts twice.
+
+**Knocking on a chat** (`chat-knock.ts`, feature `share.knock`). A chat's link (`beluga://chat/…`, the one Beluga posts in
+Slack) opens nothing on another person's computer. For a friend it says whose computer the chat is on and offers **Knock**
+(`chat_knock`). The owner gets a card in that chat, a bell row and a phone card: **Let In as Viewer**, **Let In as Editor** or
+**Not Now**. A yes shares that one chat, as Share does, and it opens for the friend. What holds:
+
+- Only a person lets someone in. No agent and no external agent can answer a knock.
+- Only friends can knock, over the encrypted link that proves who they are. Anyone else is told to become friends first.
+- Before an answer, the friend learns nothing about the chat. A chat that is gone looks like a knock nobody answered.
+- A role counts for all a friend has of a project, so someone who has a part of it comes in with that role. A knock never raises it. When
+  their role changed since the card was drawn, the card updates and nothing is shared until the owner answers again.
+- At most 5 new knocks an hour from one friend, also counting those they took back. After Not Now that chat stays quiet for an hour. A knock lasts a day.
+- With several computers, the one that hears a knock passes it to the one that has the chat (`share.knock`).

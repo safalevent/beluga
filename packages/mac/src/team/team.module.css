@@ -216,3 +216,12 @@
   padding-top: 6px;
   border-top: 1px solid var(--hairline);
 }
+
+/* A knock's card in a chat: lined up with the messages and the box below. */
+.offerInChat {
+  box-sizing: border-box;
+  width: calc(100% - 48px);
+  max-width: calc(var(--chat-max) - 48px);
+  margin-left: auto;
+  margin-right: auto;
+}
