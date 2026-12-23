@@ -884,7 +884,8 @@ export const TOOL_ACCESS: ToolAccess<ExternalTool> = {
   issue_fix: 'destructive',
   issue_to_task: 'state_write',
   issue_comment: 'destructive',
-  git_push_main: 'destructive',
+  // Never forced: at local full, Always holds for its project, as a merge's does. Its own Always, not the merge's (the key has the tool's name).
+  git_push_main: 'worktree_end',
   file_list: 'read',
   file_read: 'read',
   file_find: 'read',

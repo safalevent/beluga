@@ -19,6 +19,7 @@ import { DATA_NOTICE, chatInScope, scrubbed, untrusted } from './read.js';
  */
 
 const RESULT_MAX = 60_000;
+const NAME_MAX = 80;
 const WS_PREFIX = 'ws:';
 
 export type Scope =
@@ -82,7 +83,7 @@ export function methodTools(rows: readonly MethodRow[], reads: ChatRead, calls: 
   };
   const projectTarget = (name: unknown, grant: Grant): Resolved | undefined => {
     const project = reads.projects().find((p) => p.id === name || p.name === name);
-    return project && { target: `project:${project.id}`, inScope: reachesProject(grant, project.id) };
+    return project && { target: `project:${project.id}`, inScope: reachesProject(grant, project.id), project: { id: project.id, name: untrusted(project.name, NAME_MAX).text } };
   };
   /** One in no project is the grant's only when it reaches everything. */
   const ownedTarget = (kind: string, id: string, projects: readonly string[] | undefined, grant: Grant): Resolved => {
