@@ -266,6 +266,8 @@ With no `runId`, `beluga_chat_wait` answers for the chat, so it stays `running` 
 
 **A forced merge.** `merge_worktree` with `force: true` merges without a second call. It merges while the agent works, and it commits the worktree's uncommitted changes first. Uncommitted changes in your main folder do not stop it: git keeps them. When the merge would overwrite one of them, the worktree's agent does the merge instead: it sets your changes aside, merges, and puts them back, still uncommitted (`reason: dirty` with `resolving: true`). A conflict goes to the worktree's agent, as with `handleConflicts`. A main folder on another branch still stops it, and so do a Plastic task's pending files. The card says the merge is forced. Without `force`, nothing of this changes.
 
+**A push of the main branch.** `git_push_main` pushes a project's default branch to its remote, on top of anything new there, never forced. You get a card at every level. For an agent at Full on this computer, the card has an **Always**: it holds for that project until Beluga quits. It is for pushes only. An Always on a merge does not cover a push, and an Always on a push does not cover a merge. At Ask or Trusted, and for a remote agent, you are asked each time.
+
 ## See and stop
 
 ```sh

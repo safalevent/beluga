@@ -162,6 +162,32 @@ describe('each method tool', () => {
     expect(f.called).not.toHaveBeenCalled();
   });
 
+  it('git_push_main at local full: Always holds for its own project and tool, and nowhere else', async () => {
+    const both = { ...reads, projects: () => [{ id: 'p1', name: 'api' }, { id: 'p2', name: 'web' }] } as unknown as ChatRead;
+    const called = vi.fn(() => ({ ok: true }));
+    const tools = methodTools(ALL_METHOD_ROWS, both, { call: called, family: () => [], familyOfProject: () => [], chatsOf: () => [], channelOfRequest: () => 'ws:c1', projectsOf: () => ['p1'], dashboardExists: () => true, changedPlan: () => false, postAs: vi.fn(), personName: (id) => id }, () => 'g');
+    const push = tools.find((t) => t.name === 'git_push_main')!;
+    const cards: Array<{ title: string; once: boolean }> = [];
+    // The merge's own Always is there from the start.
+    const deps = { audit, ask: async (title: string, _d: string, once: boolean) => { cards.push({ title, once }); return 'always' as const; }, now: Date.now, always: new Set(['g merge_worktree project:p1']), live: () => true, cards: new Map() };
+    const go = (project: string, over: Partial<Grant> = {}, level: Level = 'full') => callTool(push, { project }, grant(level, { projects: ['p1', 'p2'], ...over }), deps);
+
+    await go('p1');
+    expect(cards).toEqual([{ title: 'GrokBot wants to use git_push_main (Always: for api, until Beluga quits)', once: false }]);
+    // By its name too: the same project.
+    await go('api');
+    expect(cards).toHaveLength(1);
+    await go('p2');
+    expect(cards).toHaveLength(2);
+    expect([...deps.always].sort()).toEqual(['g git_push_main project:p1', 'g git_push_main project:p2', 'g merge_worktree project:p1']);
+    // Below full, and on a remote route, an Always from before opens nothing and none is offered.
+    await go('p1', {}, 'trusted');
+    await go('p1', {}, 'ask');
+    await go('p1', { route: 'remote' });
+    expect(cards.slice(2).map((c) => c.once)).toEqual([true, true, true]);
+    expect(called).toHaveBeenCalledTimes(6);
+  });
+
   it('an agent does not pass a milestone of a plan it changed, and plan_gate stays a checker\'s', async () => {
     const f = setup('yes', true);
     const pass = f.tools.find((t) => t.name === 'plan_pass')!;

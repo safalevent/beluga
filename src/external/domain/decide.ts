@@ -28,7 +28,7 @@ export const OPERATION_CLASSES = [
   'reach_people',
   /** Delete (sentinel, dashboard, runs). */
   'destructive',
-  /** Merge or archive a worktree: at local full, Always holds for its project. */
+  /** Merge or archive a worktree, or push main: at local full, Always holds for its project. */
   'worktree_end',
   /** What was only a person's: one card at every level (BLG-244). */
   'gated',
