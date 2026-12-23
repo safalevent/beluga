@@ -1,5 +1,6 @@
 import { chatTitleFrom } from '../../shared/attachment-links.js';
 import { randomUUID } from 'node:crypto';
+import { mainWritesLines, planMainWrites } from '../../agent/main-writes.js';
 import { slugify } from '../../agent/namer.js';
 import type { ExternalSendMode } from '../../core/agent-host.js';
 import type { Session } from '../../core/session.js';
@@ -133,7 +134,23 @@ export function sessionControl(session: Session, opts: { readonly runCap?: (agen
   const asks = (q: QuestionRef, agentId: string): boolean => runsBy.get(q.runId) === agentId || session.host.externalRunChannels(externalRequester(agentId)).includes(channelOf(q.chatId));
 
   return {
-    launch: async ({ by, projectId = STANDALONE_CHATS, message, strategy, baseRef, name, chatId, model, effort, runtime, pending }) => {
+    mainWrites: (projectId, asked) => {
+      const manager = session.workspaces?.manager;
+      const project = manager?.list.find((p) => p.id === projectId);
+      if (!manager || !project) return { refused: 'No such project.' };
+      if (project.plastic?.native) return { refused: 'writePaths is for a git project. In a Plastic project, start_worktree with pendingChanges works in the main folder.' };
+      if (manager.takesTurns(projectId)) return { refused: 'The tasks of this project take turns in its main folder, so no chat may write there.' };
+      try {
+        const writes = planMainWrites(project.root, asked);
+        return { writes, says: mainWritesLines(project.root, writes) };
+      } catch (err) {
+        return { refused: err instanceof Error ? err.message : String(err) };
+      }
+    },
+    launch: async ({ by, projectId = STANDALONE_CHATS, message, strategy, baseRef, name, chatId, model, effort, runtime: asked, pending, writes }) => {
+      // Only Claude Code's steps pass the gate that holds a chat to its places (agent/policy.ts).
+      if (writes && asked && asked !== CLAUDE) throw new ToolRefusal('invalid_request', 'writePaths works with the agent claude only.');
+      const runtime = writes ? CLAUDE : asked;
       const ctl = session.workspaces;
       if (!ctl) throw new Error('This Beluga has no projects.');
       needLive(by);
@@ -162,6 +179,7 @@ export function sessionControl(session: Session, opts: { readonly runCap?: (agen
         if (!id) throw baseRef ? new ToolRefusal('invalid_request', `Beluga could not start a worktree from "${baseRef}". Use a branch of this project, or leave baseRef out to start from its current branch.`) : new Error('Beluga could not start this chat.');
         ctl.manager.setStartedBy(id, { id: by.id, name: by.name });
         if (agent && strategy === 'root') ctl.manager.setAgent(id, agent);
+        if (writes) ctl.allowMainWrites(id, writes);
         // Shown now; the full scan waits on every worktree's status (minutes with many), so the launch does not wait for it.
         ctl.show();
         void ctl.refresh().catch(() => undefined);

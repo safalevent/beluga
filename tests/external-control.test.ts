@@ -33,7 +33,7 @@ const ME = 'me';
 const EXT = 'ext:abc123abc123';
 const CHANNEL = 'ws:w1';
 
-function hostFixture(opts: { runFrom?: string; level?: 'ask' | 'trusted' | 'full'; cwd?: string } = {}) {
+function hostFixture(opts: { runFrom?: string; level?: 'ask' | 'trusted' | 'full'; cwd?: string; writesBy?: string } = {}) {
   const steered: FollowUp[] = [];
   const prompts: string[] = [];
   const inputs: AgentRunInput[] = [];
@@ -70,7 +70,7 @@ function hostFixture(opts: { runFrom?: string; level?: 'ask' | 'trusted' | 'full
     sharing: { recipients: () => [], sharedFor: () => undefined, canPost: () => true } as never,
     people: {} as never,
     questions: { track: () => undefined, ask: async () => ({ kind: 'skip' }), cancelAll: () => undefined, cancelChannel: () => undefined } as never,
-    workspaces: { place: () => ({ cwd: opts.cwd ?? '/tmp/p', additionalDirectories: [], autoEdit: !opts.cwd, onSession: () => undefined }), refreshWorkspace: async () => undefined, inChannel: () => undefined, agentIn: () => undefined } as never,
+    workspaces: { place: () => ({ cwd: opts.cwd ?? '/tmp/p', additionalDirectories: [], autoEdit: !opts.cwd, onSession: () => undefined, ...(opts.writesBy ? { askOnly: { project: 'p', writes: { paths: ['/tmp/p/board'], commands: [], by: opts.writesBy } } } : {}) }), refreshWorkspace: async () => undefined, inChannel: () => undefined, agentIn: () => undefined } as never,
     toast: () => undefined,
     system: () => undefined,
     approvalTimeoutMs: () => 60_000,
@@ -152,6 +152,15 @@ describe('send modes and their delivery', () => {
     await waitFor(() => f.prompts.includes('later'));
   });
 
+  it('what a chat may change in a main folder holds for you and the agent that started it, not for another', async () => {
+    for (const [writesBy, runFrom, may] of [[EXT, undefined, true], ['ext:other', undefined, false], ['ext:other', ME, true]] as const) {
+      const f = hostFixture({ writesBy, ...(runFrom ? { runFrom } : {}) });
+      await f.busy();
+      expect(Boolean(f.inputs[0]!.place?.askOnly?.writes), `${writesBy} ${runFrom}`).toBe(may);
+      expect(f.inputs[0]!.place?.askOnly).toBeDefined();
+    }
+  });
+
   it('interrupt on your run takes only its own queued item, and your run goes on', async () => {
     const f = hostFixture({ runFrom: ME });
     await f.busy();
@@ -188,6 +197,7 @@ describe('the tools', () => {
     questions: vi.fn((): ReturnType<ChatControl['questions']> => [{ id: 'q1', chatId: 'mine', runId: 'r1', questions: [{ question: 'Which?', header: 'Pick', options: ['a'], multiSelect: false }] }]),
     answerQuestion: vi.fn(() => true),
     checkPick: vi.fn(async () => undefined),
+    mainWrites: vi.fn((_project: string, asked: { readonly paths: readonly string[] }) => (asked.paths.includes('.') ? { refused: 'Too much.' } : { writes: { paths: asked.paths, commands: [] }, says: { paths: asked.paths, commands: [] } })),
   } satisfies ChatControl;
 
   beforeEach(async () => {
@@ -206,7 +216,7 @@ describe('the tools', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  const connect = async (level: 'ask' | 'trusted' = 'trusted'): Promise<Client> => {
+  const connect = async (level: 'ask' | 'trusted' | 'full' = 'trusted'): Promise<Client> => {
     const { token, grant } = service.grants.create({ name: 'GrokBot', clientId: 'c', redirectHost: '127.0.0.1', route: 'local', level, projects: ['p1'], expiresAt: Date.now() + 60_000 });
     grantId = grant.id;
     client = new Client({ name: 'control-test', version: '1' });
@@ -245,6 +255,28 @@ describe('the tools', () => {
     expect((await call(c, 'beluga_chat_launch', { project: 'api', message: 'go', workspaceStrategy: 'existing_worktree', chat: 'c3' })).error).toBe('not_found');
     expect(await call(c, 'beluga_chat_launch', { project: 'api', message: 'go' })).toEqual({ chatId: 'new', runId: 'r1', delivery: 'started' });
     expect(control.launch.mock.calls.at(-1)).toMatchObject([{ strategy: 'worktree', by: { name: 'GrokBot' } }]);
+  });
+
+  it('writePaths asks a person at full too, for those places only, and starts nothing without a yes', async () => {
+    const c = await connect('full');
+    const launch = (over: Record<string, unknown>) => call(c, 'beluga_chat_launch', { project: 'api', message: 'go', workspaceStrategy: 'root', ...over });
+    for (const over of [{ writePaths: ['.'] }, { writePaths: ['board'], workspaceStrategy: 'worktree' }, { writeCommands: ['python x.py'] }]) expect((await launch(over)).error).toBe('invalid_request');
+    expect(cards).toEqual([]);
+    answer = 'no';
+    expect((await launch({ writePaths: ['board'] })).error).toBe('declined');
+    expect(control.launch).not.toHaveBeenCalled();
+    answer = 'always';
+    await launch({ writePaths: ['board'] });
+    await launch({ writePaths: ['board'] });
+    expect(cards).toHaveLength(2);
+    expect(control.launch.mock.calls.at(-1)).toMatchObject([{ strategy: 'root', writes: { paths: ['board'] } }]);
+    // Other places are another question.
+    await launch({ writePaths: ['board', 'src'] });
+    expect(cards).toHaveLength(3);
+    // Left out, nothing is asked and nothing goes along.
+    await launch({});
+    expect(cards).toHaveLength(3);
+    expect(control.launch.mock.calls.at(-1)).not.toMatchObject([{ writes: expect.anything() }]);
   });
 
   it('a wait timeout leaves the run going', async () => {
@@ -699,7 +731,10 @@ describe('a sidebar chat, with no project', () => {
     expect(manager.find(out.chatId)!.path).not.toContain('elsewhere');
     const launch = (await clients[0]!.listTools()).tools.find((t) => t.name === 'beluga_chat_launch')!;
     expect(launch.inputSchema.required).toEqual(['message']);
-    expect(Object.keys(launch.inputSchema.properties!).filter((k) => /dir|path|cwd|folder/i.test(k))).toEqual([]);
+    // writePaths names places in a project's folder: with no project it is refused.
+    expect(Object.keys(launch.inputSchema.properties!).filter((k) => /dir|path|cwd|folder/i.test(k))).toEqual(['writePaths']);
+    expect((await call('beluga_chat_launch', { message: 'go', workspaceStrategy: 'root', writePaths: ['board'] })).error).toBe('invalid_request');
+    expect(newChat).toHaveBeenCalledTimes(1);
   });
 
   it('reaches its own chat; yours only once the grant names chats', async () => {

@@ -53,6 +53,8 @@ export const pendingModeRefusal = (task: string, tool: string): { readonly denia
 });
 /** Why a merge does not go while the task's agent works: half of its work would land. A result, not a refusal. */
 export const BUSY = { reason: 'busy', message: 'An agent still works in this worktree: a turn is queued or running, it waits on a card or a question, or a thread under it works. Nothing was merged. Wait with beluga_chat_wait until terminal is true and chatBusy is absent, then call again.' } as const;
+/** A chat with writePaths is at work in the main folder: a merge would set its files aside under its hands. */
+export const MAIN_BUSY = { reason: 'busy', message: 'A chat changes files in the main folder now (it was started with writePaths). Nothing was merged, and force does not change that. Call again when its turn ends.' } as const;
 /** Asked when the call comes in, and again when it runs: the agent may have gone on in between. */
 export const busyAt = (reads: ChatRead, ref: unknown): boolean => reads.chats().find((c) => c.id === ref)?.status === 'running';
 /** The most paths a check-in card lists: the line after says how many more. */

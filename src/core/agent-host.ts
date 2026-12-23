@@ -2255,7 +2255,10 @@ export class AgentHost {
       // The plan's head Claude orchestrates: it may change things where it runs (your approvals and
       // Beluga's secrets rules still apply), not only read like other main-folder chats: a change request
       // there gives the chat a worktree of its own (work_in_project).
-      const runPlace = onLocal(planHome && place?.askOnly && !place.syncMain ? withoutAskOnly(place) : place, localRun);
+      // What a chat may change in a main folder was approved for its owner and the agent that started it: anyone else's run only reads.
+      const writes = place?.askOnly?.writes;
+      const at = place?.askOnly && writes && !(from === this.selfId && (!external || external === writes.by)) ? { ...place, askOnly: { ...place.askOnly, writes: undefined } } : place;
+      const runPlace = onLocal(planHome && at?.askOnly && !at.syncMain ? withoutAskOnly(at) : at, localRun);
       // An Ask chat (BLG-63) only reads chats: readChatsOnly keeps that of the run, and nothing else.
       const scoped = mac?.ask ? readChatsOnly : (run: AgentRunInput): AgentRunInput => run;
       // An unattended item on a factory (BLG-1541): nobody is asked; stuck ends it with why.

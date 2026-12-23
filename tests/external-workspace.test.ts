@@ -238,6 +238,10 @@ describe('worktree, merge and phone look tools', () => {
     working.clear();
     expect(await call(c, 'merge_worktree', { worktree: 'w3' })).toEqual({ merged: true });
     expect(await call(c, 'merge_worktree', { worktree: 'w1' })).toEqual({ merged: true });
+    // A chat writes in the main folder (writePaths): not even forced.
+    port.mainWriter = () => 'Cards';
+    expect(await call(c, 'merge_worktree', { worktree: 'w1', force: true })).toMatchObject({ merged: false, reason: 'busy' });
+    delete port.mainWriter;
   });
 
   it('force goes through to the port, off unless set', async () => {
@@ -389,11 +393,11 @@ describe('worktree, merge and phone look tools', () => {
   it('start_task with localChanges names the workspace they come from and lists what came along; left out, it starts as before', async () => {
     const c = await connect();
     await call(c, 'start_task', { key: 'BOB-1' });
-    expect(vi.mocked(port.startTask).mock.calls.at(-1)).toEqual(['BOB-1', expect.anything(), undefined, undefined, undefined]);
+    expect(vi.mocked(port.startTask).mock.calls.at(-1)).toEqual(['BOB-1', expect.anything(), undefined, undefined, undefined, undefined]);
     vi.mocked(port.startTask).mockResolvedValueOnce(made({ carried: { from: 'w2', count: 1, paths: ['a.txt'] } }));
     worktrees = { ...worktrees, w2: { id: 'w2', projectId: 'p1', name: 'w2', archived: false, kind: 'worktree' } };
     expect(await call(c, 'start_task', { key: 'BOB-1', localChanges: true, from: 'w2' })).toMatchObject({ chatId: 'w9', delivery: 'started', carried: { from: 'w2', count: 1, paths: ['a.txt'] } });
-    expect(vi.mocked(port.startTask).mock.calls.at(-1)).toEqual(['BOB-1', expect.anything(), undefined, { from: 'w2' }, undefined]);
+    expect(vi.mocked(port.startTask).mock.calls.at(-1)).toEqual(['BOB-1', expect.anything(), undefined, { from: 'w2' }, undefined, undefined]);
     await call(c, 'start_task', { key: 'BOB-1', localChanges: true });
     expect(vi.mocked(port.startTask).mock.calls.at(-1)![3]).toEqual({});
     // `from` alone asks for nothing, and a workspace of another project is not found.
@@ -409,10 +413,16 @@ describe('worktree, merge and phone look tools', () => {
     const gitOnly = plastic.projectOf;
     plastic.projectOf = () => ({ id: 'p1', name: 'api' });
     await call(c, 'start_task', { key: 'BOB-1', then: 'pending' });
-    expect(vi.mocked(port.startTask).mock.calls.at(-1)).toEqual(['BOB-1', expect.anything(), undefined, undefined, 'pending']);
+    expect(vi.mocked(port.startTask).mock.calls.at(-1)).toEqual(['BOB-1', expect.anything(), undefined, undefined, 'pending', undefined]);
     plastic.projectOf = gitOnly;
     await call(c, 'start_task', { key: 'BOB-1', then: 'branch', localChanges: true });
-    expect(vi.mocked(port.startTask).mock.calls.at(-1)).toEqual(['BOB-1', expect.anything(), undefined, {}, 'branch']);
+    expect(vi.mocked(port.startTask).mock.calls.at(-1)).toEqual(['BOB-1', expect.anything(), undefined, {}, 'branch', undefined]);
+    // The branch it starts from goes along, on a git project only.
+    await call(c, 'start_task', { key: 'BOB-1', baseRef: 'main' });
+    expect(vi.mocked(port.startTask).mock.calls.at(-1)![5]).toBe('main');
+    plastic.projectOf = () => ({ id: 'p1', name: 'api' });
+    expect(await call(c, 'start_task', { key: 'BOB-1', baseRef: 'main' })).toMatchObject({ error: 'invalid_request' });
+    plastic.projectOf = gitOnly;
     expect(await call(c, 'start_task', { key: 'BOB-1', then: 'pending', localChanges: true })).toMatchObject({ error: 'invalid_request' });
     // Straight to main merges with no merge step: a person is asked at full too, and a no starts nothing.
     const started = vi.mocked(port.startTask).mock.calls.length;
@@ -451,7 +461,7 @@ describe('worktree, merge and phone look tools', () => {
     expect(cards[0]!.title).toMatch(/main folder.*Always: for api/);
     answer = 'always';
     expect(await call(c, 'start_task', { key: 'BOB-1', checkinPaths: ['board/c1.md'] })).toMatchObject({ chatId: 'w9', checkedIn: { paths: ['board/c1.md'], changeset: 42 } });
-    expect(port.startTask).toHaveBeenLastCalledWith('BOB-1', expect.anything(), ['board/c1.md'], undefined, undefined);
+    expect(port.startTask).toHaveBeenLastCalledWith('BOB-1', expect.anything(), ['board/c1.md'], undefined, undefined, undefined);
     // Always holds for the project: the next one has no card.
     await call(c, 'start_task', { key: 'BOB-1', checkinPaths: ['board/c2.md'] });
     expect(cards).toHaveLength(2);

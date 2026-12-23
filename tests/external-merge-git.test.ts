@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { planMainWrites } from '../src/agent/main-writes.js';
 import { otherTools } from '../src/agent/other-tools.js';
 import type { Session } from '../src/core/session.js';
 import { ShareService } from '../src/core/shares.js';
@@ -76,7 +77,7 @@ async function setup() {
     const out = await callTool(tools.find((t) => t.name === 'merge_worktree')!, { worktree: ws.id }, grant, deps as never);
     return { isError: Boolean(out.isError), said: JSON.parse((out.content[0] as { text: string }).text) };
   };
-  return { root, mgr, ws, merge, ctl };
+  return { root, mgr, ws, merge, ctl, store, projectId };
 }
 
 describe('merge_worktree on a git task started with the main folder’s uncommitted files (B2-74)', () => {
@@ -92,6 +93,29 @@ describe('merge_worktree on a git task started with the main folder’s uncommit
     // Only what the task never took is still uncommitted, as it was; nothing is left in the stash.
     expect(sh(root, 'status', '--porcelain')).toBe(' M notes.txt');
     expect(read(root, 'notes.txt')).toBe('notes of mine\n');
+    expect(sh(root, 'stash', 'list')).toBe('');
+  });
+
+  it('while a chat writes in the main folder, a merge waits for its turn’s end and sets nothing aside (B22-126)', async () => {
+    const { root, mgr, ws, merge, ctl, store, projectId } = await setup();
+    write(ws.path, 'rules.txt', 'ONE\ntwo\nthree\nfour\n');
+    await mgr.commitAll(ws.id, 'The task’s work');
+    const chat = await mgr.createChat(projectId, 'Cards');
+    ctl.allowMainWrites(chat.id, planMainWrites(root, { paths: ['card.json'] }));
+    expect(ctl.place(`ws:${chat.id}`)?.askOnly?.writes?.paths).toEqual([path.join(root, 'card.json')]);
+    const turn = (event: 'started' | 'done'): void => store.dispatch({ type: 'agent_event', owner: 'me', requestId: 'r1', requester: 'me', event, text: '', ts: Date.now(), channel: `ws:${chat.id}` });
+    turn('started');
+    expect((await merge()).said).toMatchObject({ merged: false, reason: 'busy' });
+    await expect(mgr.merge(ws.id)).rejects.toThrow(/Cards.*main folder/);
+    // Straight to main waits by itself, then lands.
+    const land = mgr.land(ws.id, 'The task’s work');
+    write(root, 'card.json', '{"status":"written meanwhile"}\n');
+    expect(sh(root, 'log', '--format=%s')).toBe('init');
+    turn('done');
+    // Its own file is as the chat left it. Yours that the task took stops the land, as ever.
+    expect(await land).toMatchObject({ ok: false, reason: 'dirty', files: ['rules.txt'] });
+    expect(await merge()).toEqual({ isError: false, said: { merged: true } });
+    expect(read(root, 'card.json')).toBe('{"status":"written meanwhile"}\n');
     expect(sh(root, 'stash', 'list')).toBe('');
   });
 

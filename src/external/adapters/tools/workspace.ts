@@ -13,7 +13,7 @@ import type { ExternalToolDef, Resolved } from '../mcp-tools.js';
 import { type Run, adapt, call } from './adapt.js';
 import { PICK_SHAPE, pickOf } from './control.js';
 import { DATA_NOTICE, chatInScope, untrusted } from './read.js';
-import { BUSY, busyAt, pendingModeRefusal, plasticTools } from './plastic.js';
+import { BUSY, MAIN_BUSY, busyAt, pendingModeRefusal, plasticTools } from './plastic.js';
 import { THIS_COMPUTER } from '../../../shared/assistant.js';
 import { MAIN_CHECKIN_MAX } from '../../../workspaces/plastic-tasks.js';
 import { AUTONOMIES, TESTS_AT } from '../../../core/plans/model.js';
@@ -49,7 +49,7 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
   const worktreeTarget = (ref: unknown, grant: Grant, wants: 'open' | 'archived', merging = false): Resolved => {
     const found = port.worktree(String(ref));
     if (!found) return { denial: 'not_found', message: 'No such worktree.' };
-    if (merging && found.kind !== 'worktree') return { denial: 'invalid_request', message: 'A chat has no branch to merge.' };
+    if (merging && found.kind !== 'worktree') return { denial: 'invalid_request', message: 'A chat has no branch to merge. The worktrees it works in do: beluga_chat_list gives their ids.' };
     if (found.archived !== (wants === 'archived')) return { denial: 'invalid_request', message: wants === 'archived' ? 'This worktree is not archived.' : 'This worktree is archived.' };
     const busy = reads.chats().find((c) => c.id === found.id)?.status === 'running';
     const projectName = reads.projects().find((p) => p.id === found.projectId)?.name ?? 'this project';
@@ -155,6 +155,7 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
         checkinPaths: z.array(z.string().min(1).max(500)).max(MAIN_CHECKIN_MAX).optional().describe('Plastic projects only: paths in the main folder (relative to it, like a board\'s card files) to check in first, only those, so the task\'s branch starts from them and the update after its merge doesn\'t stop on them. Other changes there stay as they are.'),
         localChanges: z.boolean().optional().describe('The task\'s folder starts with a workspace\'s local changes: what is not committed there (git), or what is pending there (Plastic). They arrive as local changes, never as a commit or a check-in, and the workspace they come from is not touched. The task commits or checks in only the ones its own work needs. The result lists them in carried.'),
         from: z.string().max(300).optional().describe('With localChanges: the workspace they come from, by its id from list_work. Left out: the project\'s main folder. In a Plastic project, another task\'s pending changes come along only while their files are the same where the new task starts (else: fork that task).'),
+        baseRef: z.string().min(1).max(200).optional().describe('Git projects only: the branch the task starts from, as start_worktree\'s. A local branch brings its commits that were never pushed, and localChanges must apply there. Its work merges or lands on this branch. Left out: the project\'s default branch, as on origin.'),
         then: z.enum(['branch', 'land', 'pending']).optional().describe('Where the task\'s work goes, as the new task form\'s Then. branch: a branch of its own, merged when its owner likes. land: Straight to main, its work lands on the branch it began from each time its agent finishes (a person is asked). pending: Plastic projects only, its folder starts with what is pending in the main folder (so never with localChanges), its work goes in the main folder as pending changes and nothing is checked in until its owner checks in. Left out: as the project is set.'),
         wait: z.boolean().optional().describe('false: answer as soon as the start is accepted, with state preparing, while Beluga makes the worktree (startAsync). Left out or true: answer once the worktree is made and its first message went in, with chatId and runId.'),
         ...PICK_SHAPE,
@@ -167,6 +168,7 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
         if (task.starting?.state === 'preparing') return { denial: 'invalid_request', message: `${task.key} is being started already: Beluga is making its worktree. task_get ${task.key} shows its chat once its agent starts.` };
         if (args.then === 'pending' && !port.plastic.projectOf(task.projectId)) return { denial: 'invalid_request', message: 'then: pending is for a Plastic project in pending changes mode. Leave it out on this project.' };
         if (args.then === 'pending' && args.localChanges) return { denial: 'invalid_request', message: 'A task that keeps its work as pending changes in the main folder starts with the main folder\'s pending changes already. Leave localChanges out.' };
+        if (args.baseRef !== undefined && port.plastic.projectOf(task.projectId)) return { denial: 'invalid_request', message: 'baseRef is for a git project, and this is a Plastic project. Leave it out: start_worktree takes a Plastic branch.' };
         if (args.from !== undefined && !args.localChanges) return { denial: 'invalid_request', message: 'from names where local changes come from: set localChanges to true with it.' };
         if (args.from !== undefined && port.worktree(String(args.from))?.projectId !== task.projectId) return { denial: 'not_found', message: 'No such workspace in the task\'s project.' };
         const resolved = { target: `task:${task.key}`, inScope: has(grant, task.projectId) };
@@ -177,7 +179,7 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
         // Straight to main merges without a merge_worktree call: a person is asked here, as a merge asks.
         if (args.then === 'land' && !paths.length) {
           const name = untrusted(reads.projects().find((p) => p.id === task.projectId)?.name ?? 'this project', NAME_MAX).text;
-          return { ...resolved, askProject: true, project: { id: task.projectId, name }, wants: `start ${task.key} straight to main in ${name}: its work lands on the branch it began from each time its agent finishes`, detail: 'No pull request and no merge step: each turn that changes files lands them.' };
+          return { ...resolved, askProject: true, project: { id: task.projectId, name }, wants: `start ${task.key} straight to main in ${name}: its work lands on ${args.baseRef ? untrusted(String(args.baseRef), NAME_MAX).text : 'the branch it began from'} each time its agent finishes`, detail: 'No pull request and no merge step: each turn that changes files lands them.' };
         }
         if (!paths.length) return resolved;
         // Checking in main-folder files reaches teammates, as pushing main does: a card, with an Always for the project.
@@ -203,7 +205,7 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
             answer(value);
           };
           const start = async (): Promise<void> => {
-            const { ready, checkedIn, carried } = await port.startTask(String(args.key), by, args.checkinPaths as string[] | undefined, args.localChanges ? { ...(args.from !== undefined ? { from: String(args.from) } : {}) } : undefined, args.then as TaskThen | undefined);
+            const { ready, checkedIn, carried } = await port.startTask(String(args.key), by, args.checkinPaths as string[] | undefined, args.localChanges ? { ...(args.from !== undefined ? { from: String(args.from) } : {}) } : undefined, args.then as TaskThen | undefined, args.baseRef as string | undefined);
             const said = { ...(checkedIn ? { checkedIn } : {}), ...(carried ? { carried } : {}) };
             if (!waits) reply({ key, state: 'preparing', ...said, note: `task_get ${key} or list_work shows it preparing, then its chat (Worktree) once its agent starts, or why it failed.` });
             let chatId: string | undefined;
@@ -286,6 +288,7 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
           if (busyAt(reads, args.worktree) && !args.force) return { ...at, settled: { merged: false, ...BUSY } };
           return { ...at, detail: `${at.detail} It has no branch: its work goes in the main folder as pending changes, nothing checked in. Your own edits there in the same files are merged in, and its agent solves what both changed.` };
         }
+        if (port.mainWriter?.(String(args.worktree))) return { ...at, settled: { merged: false, ...MAIN_BUSY } };
         // A Plastic task's pending files are checked in first with either (B2-147): the card says so.
         const checksIn = (args.handleConflicts || args.force) && port.plastic.projectOf(String(args.worktree)) ? ' What is pending in it is checked in on its branch first.' : '';
         if (args.force) return { ...at, detail: `${at.detail} Forced: it merges even while its agent works, commits what is left uncommitted first, and on a conflict its agent resolves it and the merge follows.${checksIn}` };
@@ -298,6 +301,7 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
         const force = args.force === true;
         // Again, now: a card can wait for minutes, and the agent may have gone on since the caller looked.
         if (!force && busyAt(reads, args.worktree)) return { merged: false, ...BUSY };
+        if (port.mainWriter?.(String(args.worktree))) return { merged: false, ...MAIN_BUSY };
         // A Plastic task with pending files: said here, with the tools that check them in (the app says it in a toast).
         type Landed = { readonly landed: boolean; readonly reason?: string; readonly files?: readonly string[] | number; readonly solving?: boolean };
         // A pending changes task (resolve let it through only with handleConflicts or force): Put in the Main Folder (B2-148).

@@ -256,5 +256,10 @@ describe('the read port over a daemon', () => {
     expect(statusOf({ projects: withThread, log: [run('ws:w1', 'done'), run('ws:t1', 'started')] })).toBe('running');
     expect(statusOf({ projects: withThread, log: [run('ws:w1', 'done'), run('ws:t1', 'done')] })).toBe('idle');
     expect(statusOf({ log: [run('ws:w1', 'done')] })).toBe('idle');
+    // A chat that moved into it does the work there: a merge waits for that chat's turn.
+    const moved = [{ id: 'p1', name: 'api', root: '/x', workspaces: [workspace('w1', { chat: 'c1' }), workspace('old', { archived: true }), workspace('c1', { kind: 'chat', worktrees: ['old', 'w1'] })] }];
+    expect(statusOf({ projects: moved, log: [run('ws:c1', 'started')] })).toBe('running');
+    expect(statusOf({ projects: moved, log: [run('ws:c1', 'done')] })).toBe('idle');
+    expect(sessionReads(deps(stateWith({ projects: moved }))).chats().find((c) => c.id === 'c1')?.worktrees).toEqual(['w1']);
   });
 });

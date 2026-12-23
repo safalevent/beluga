@@ -74,6 +74,9 @@ export function segments(command: string): string[] | undefined {
       cur += ch + (command[++i] ?? '');
       continue;
     }
+    // $'…' has escapes of its own, and a quote in a comment opens nothing: where the words end can't be told.
+    if (ch === '$' && command[i + 1] === "'") return undefined;
+    if (ch === '#' && !/\S$/.test(cur) && /^[^\n]*['"]/.test(command.slice(i))) return undefined;
     if (ch === '"' || ch === "'") {
       quote = ch;
       cur += ch;
@@ -198,8 +201,8 @@ function simpleReads(segment: string): boolean {
   return !args.some((a) => banned.some((b) => a === b || a.startsWith(`${b}=`)));
 }
 
-/** True when running `command` can't change anything (files, git, processes). */
-export function isReadOnlyCommand(command: string): boolean {
+/** True when running `command` can't change anything (files, git, processes). `also`: other simple commands to take. */
+export function isReadOnlyCommand(command: string, also: (segment: string) => boolean = () => false): boolean {
   const text = command.trim();
   if (!text) return false;
   // Command and process substitution run commands we can't see; here-docs and redirects write.
@@ -207,5 +210,5 @@ export function isReadOnlyCommand(command: string): boolean {
   if (text.replace(HARMLESS_REDIRECT, '').includes('>')) return false;
   const parts = segments(text.replace(HARMLESS_REDIRECT, ''));
   if (!parts?.length) return false;
-  return parts.every(simpleReads);
+  return parts.every((part) => simpleReads(part) || also(part));
 }

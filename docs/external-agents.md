@@ -235,6 +235,24 @@ A task is done when its agent has stopped working, not when a chat looks quiet. 
 
 With no `runId`, `beluga_chat_wait` answers for the chat, so it stays `running` while a thread under the chat works.
 
+**A chat that moved into a worktree.** When `beluga_capabilities` lists `chatWorktrees` in `features`, `beluga_chat_list` gives `worktrees` on a chat that works in worktrees of its own: their ids, its agent's working folder first. A chat you start with `workspaceStrategy: "root"` gets one when its agent changes files (`work_in_project`). Give the id to `merge_worktree`. While that chat works, the worktree's `status` is `running` and `merge_worktree` answers `busy`. The chat itself has no branch to merge.
+
+**A chat that changes files in the project folder.** A project's main folder is read-only for every chat: work happens in worktrees. Some work belongs in the main folder itself, like a board's card files. When `beluga_capabilities` lists `writePaths` in `features`, `beluga_chat_launch` with `workspaceStrategy: "root"` takes the places its chat may change:
+
+```json
+{ "tool": "beluga_chat_launch", "arguments": { "project": "my-game", "workspaceStrategy": "root", "message": "Process the board.",
+  "writePaths": ["board/items", "board.json", "docs/gdd", "D:/shared/card-ids"], "writeCommands": ["python C:/tools/board/cards.py", "python C:/tools/board/checkin.py"] } }
+```
+
+- **A person approves it, at every level.** The card lists each place and command. **Always** holds for the same places and commands in that project, until Beluga quits. A remote agent asks each time. The chat keeps the approval until you archive it, and a line in the chat says what it may change.
+- `writePaths`: up to 20 files or folders, from the project folder, or a full path outside it. A link counts as where it leads. Refused: the whole project, a folder around it, your home folder, `.git`, `.claude` and other settings that run commands, and secrets.
+- `writeCommands`: up to 10 commands. The chat runs them in Bash, word for word, with any arguments after them. Each names its script by a full path, and the script is not in `writePaths`. Refused: `git`, `cm`, and shell signs like `|` or `$`.
+- Everything else there stays read-only. The chat has no git of its own: no commit, merge, reset, checkout, stash or push. To commit, name a script that does it. To delete a file, use a script too.
+- **A command can do more than it says.** Beluga cannot know what a script changes before it runs. When the turn ends, Beluga compares the folder with how it was. The chat names each file that changed outside `writePaths`, committed or not. It can also be your own edit from the same time. Beluga undoes nothing, and it does not see files that git ignores.
+- While its turn goes, nothing merges into that main folder: `merge_worktree` answers `busy`, also with `force`. A task that lands by itself waits for the end of the turn, then lands.
+- The approval holds for your own messages in that chat and for the agent that started it. For anyone else the chat only reads.
+- Claude only, and a git project only. In a Plastic project, `start_worktree` with `pendingChanges` works in the main folder. A project whose tasks take turns in the main folder refuses it.
+
 **Wait for any change.** `beluga_watch` replaces polling `beluga_chat_list`, `beluga_needs_list` and `task_list` on a timer. It returns on the first task or chat change in the projects your grant reaches, or after `timeoutMs` (default 30000, at most 120000). Pass back the `cursor` from each answer, so a change between two calls is in the next answer. An event has only keys, ids and states:
 
 - A task: `key`, `project`, `status`, `updatedAt`. `status: gone` says it left (deleted, made private, or moved out of your reach).
@@ -318,6 +336,8 @@ Below Full, a run needs Claude or Codex. OpenCode, Copilot, Antigravity and othe
 - At the merge (git), a carried file the task changed replaces your uncommitted copy in the main folder while that copy is still as it came: the task's version has your change in it. If you changed that copy again since, `merge_worktree` answers `dirty` with that file, and nothing is merged.
 - It is refused before the task is made, with the reason: no such workspace, an archived one, more than 500 files or 200 MB (git; a Plastic project's go as a shelve, with no limit), a rebase or merge in progress there, changes that do not apply where the task starts (git), or a Plastic main folder on another branch, or with a pending file that also changed on its branch since (named: update the main folder first). A Plastic main folder behind its branch, or on one of its changesets, is fine: the task starts at the branch's newest changeset with the files.
 - A git task takes only the local changes of another task, never its commits.
+
+**Another starting branch (`baseRef`).** When `beluga_capabilities` lists `startBaseRef` in `features`, `start_task` accepts `baseRef` in a git project: the branch the task starts from, as for `beluga_chat_launch`. Left out, the task starts from the default branch on `origin`, which does not have commits you never pushed. To include them, give the local branch, like `"baseRef": "main"`. `localChanges` must then apply on that branch. The task's work merges or lands on that branch. A branch that does not exist is refused, and nothing is made.
 
 `start_task` also takes `then`, the same three choices as the new task form's **Then**. Left out, the task starts as the project is set.
 
