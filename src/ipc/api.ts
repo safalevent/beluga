@@ -139,7 +139,9 @@ export const PrefsPatch = z
     // How pull request titles are written (null: no rule), and a project's own rules by project name (BLG-1033).
     prTitleRule: z.string().trim().max(PR_TITLE_RULE_MAX).nullable().optional(),
     worktreeNameRule: z.string().trim().max(WORKTREE_NAME_RULE_MAX).nullable().optional(),
-    generateChatTitles: bool,
+    nameChats: bool,
+    // Who names chats (null: Haiku, or the small model of your default agent).
+    chatNameAgent: AgentRef.nullable().optional(),
     projectNaming: z.record(z.string().min(1).max(80), NamingRules),
     // Checks after a merge whose failure doesn't fail the deploy, by project name (core/ci/deploy.ts checkKey).
     uncountedChecks: z.record(z.string().min(1).max(80), z.array(z.string().max(UNCOUNTED_CHECK_MAX)).max(UNCOUNTED_CHECKS_MAX)),
@@ -392,7 +394,7 @@ export const API = {
   'workspaces.regenerateTitle': args(id),
   // Remind Me Later: a chat or worktree stays quiet (its news, failing checks, conflicts) until then (epoch ms), then you're reminded once. Null or left out: show it again now.
   'workspaces.newWorktree': args(id, z.string().max(200), opt(z.object({ base: opt(z.string().min(1).max(250)), agent: opt(AgentRef), copy: opt(CopyKindArg) }))),
-  // `titleFrom`: the first message its title was cut from, so a small model's title may take its place (prefs.generateChatTitles; left out: the title stays).
+  // `titleFrom`: the first message its title was cut from, so a small model's title may take its place (prefs.nameChats; left out: the title stays).
   'workspaces.newChat': args(id, z.string().max(200), opt(path.nullable()), opt(z.object({ titleFrom: opt(str) }))),
   // `terminal`: you see it as its agent's terminal, so that opens on the message (BLG-553).
   'workspaces.startChat': args(id, str, opt(path.nullable()), opt(z.object({ terminal: opt(bool), plan: opt(bool), tasks: opt(bool), agent: opt(AgentRef), vars: opt(EnvRows), starters: StarterPicks, runsWith: opt(RunsWith), bring: opt(Bring), places: opt(PlaceMentions), ...OwnPick }))),

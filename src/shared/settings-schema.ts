@@ -169,8 +169,13 @@ export const Settings = z.object({
   prTitleRule: z.string().trim().max(PR_TITLE_RULE_MAX).optional().catch(undefined),
   /** How a new worktree is named from its first message, in your words (its branch follows; BLG-1230). */
   worktreeNameRule: z.string().trim().max(WORKTREE_NAME_RULE_MAX).optional().catch(undefined),
-  /** A small model titles a new chat from its first message. Off until you turn it on. */
-  generateChatTitles: z.boolean().catch(false),
+  /**
+   * A small model names a new chat from its first message, and the chat's agent may rename it. On until you turn it off.
+   * It replaces `generateChatTitles`: that one was off by default and every save wrote it, so its `false` says nothing about a choice.
+   */
+  nameChats: z.boolean().catch(true),
+  /** The agent and model that name chats (no model: that agent's own default). Unset: Haiku, or the small model of your default agent. */
+  chatNameAgent: AgentRef.optional().catch(undefined),
   /** A project's own naming rules (by project name), over the two above; a bad one is dropped. */
   projectNaming: z.record(z.string().min(1).max(80), NamingRules.catch({})).optional().catch(undefined),
   /** Checks after a merge you said not to count (by project name): their failure doesn't fail the deploy. */

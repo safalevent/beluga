@@ -65,7 +65,7 @@ const ALWAYS_OK = new Set([
   // Other chats (core/chat-links): only your own runs have them. core/chat-links/access.ts decides each read and send,
   // and guard.ts limits sends. A message approves nothing in the chat that reads it. settle_chat only sorts the run's own chat, and you can un-settle it.
   // merge_worktree, set_autopilot, and archive_chat, restore_chat, delete_chat (a delete that would lose work needs discard): Beluga controls itself, in runs you asked for only (core/chat-links/self-control.ts).
-  ...['list_chats', 'read_chat', 'search_chats', 'send_to_chat', 'wait_for_chat', 'settle_chat', 'merge_worktree', 'set_autopilot', 'archive_chat', 'restore_chat', 'delete_chat'].map((n) => `mcp__beluga_chats__${n}`),
+  ...['list_chats', 'read_chat', 'search_chats', 'send_to_chat', 'wait_for_chat', 'settle_chat', 'rename_chat', 'merge_worktree', 'set_autopilot', 'archive_chat', 'restore_chat', 'delete_chat'].map((n) => `mcp__beluga_chats__${n}`),
   // A plan's tools: only its home conversation has them (core/plans); changes to an approved plan wait for you.
   ...['plan_get', 'plan_write', 'plan_update', 'plan_gate', 'plan_review', 'plan_start_task', 'plan_message_task', 'plan_stop_task', 'plan_pause', 'plan_open', 'plan_close'].map((n) => `mcp__beluga_plan__${n}`),
   // Child threads (core/threads): only your own runs have them, with the flag on. They start, follow, archive

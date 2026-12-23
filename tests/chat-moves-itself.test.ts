@@ -94,7 +94,7 @@ describe('a chat that works in worktrees', () => {
           merged.push(id);
           return { ok: true } as never;
         },
-        setAutopilot: () => undefined,
+        rename: async (_id, name) => name, setAutopilot: () => undefined,
         archive: async () => true,
         restore: async () => undefined,
         remove: async () => true,

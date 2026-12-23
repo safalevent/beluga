@@ -1806,7 +1806,7 @@ export class WorkspaceController {
   /**
    * `quiet`: made for something else's page (a plan's conversation), so it doesn't take you there.
    * `titleFrom`: the first message, when `title` is only a quick one cut from it: a small model's
-   * title takes its place when it comes (Generate chat titles). Left out, `title` was given for itself and stays.
+   * title takes its place when it comes (Name chats automatically). Left out, `title` was given for itself and stays.
    */
   async newChat(projectId: string, title: string, inDir?: string, opts: { readonly quiet?: boolean; readonly dir?: string; readonly thread?: ThreadRecord; readonly titleFrom?: string } = {}): Promise<Workspace | undefined> {
     const ws = await this.act("Couldn't start the chat", () => this.deps.manager.createChat(projectId, title, inDir, { ...(opts.dir ? { dir: opts.dir } : {}), ...(opts.thread ? { thread: opts.thread } : {}), ...withAsker(this.askedFor(opts.thread)) }), undefined, { later: true });
@@ -1840,10 +1840,10 @@ export class WorkspaceController {
 
   /**
    * The model's title for a chat just made under a quick one (`made`), unless it was renamed meanwhile
-   * (never fails the start). Only with Generate chat titles on, and not for a word or two: they say it all.
+   * (never fails the start). Only with Name chats automatically on, and not for a word or two: they say it all.
    */
   private async titleFromMessage(made: Workspace, message: string): Promise<void> {
-    if (!this.deps.store.getState().prefs.generateChatTitles || !hasWords(withoutImageLinks(message), TITLE_FROM_WORDS)) return;
+    if (!this.deps.store.getState().prefs.nameChats || !hasWords(withoutImageLinks(message), TITLE_FROM_WORDS)) return;
     const title = await this.modelTitle(`User: ${imageLinksAsWords(message).trim()}`.slice(0, TITLE_CONTENT_MAX), `${WS_PREFIX}${made.id}`).catch(() => undefined);
     if (title && this.deps.manager.find(made.id)?.name === made.name) await this.renameChat(made.id, cutAtWord(title, CHAT_TITLE_MAX));
   }
@@ -1859,10 +1859,26 @@ export class WorkspaceController {
   async renameChat(id: string, name: string): Promise<void> {
     try {
       this.deps.manager.rename(id, name, { automatic: true });
+      // Shown at once: the scan of every project can take a while.
+      this.show();
       await this.refresh();
     } catch {
       // Keeps its name.
     }
+  }
+
+  /** The chat's own agent renames it (rename_chat): an automatic name, so one you set stays. → its new name; throws why not. */
+  async renameByAgent(id: string, name: string): Promise<string> {
+    const ws = this.deps.manager.find(id);
+    if (ws?.kind !== 'chat') throw new Error('Only a chat can be renamed. The name of a worktree is also its branch: the user can rename it in the app.');
+    if (ws.nameSetByUser) throw new Error(`The user chose the name "${ws.name}", so it stays. The user can change it in the app.`);
+    const title = cutAtWord(name.replace(/\s+/g, ' ').trim(), CHAT_TITLE_MAX);
+    if (!hasWords(title, 1)) throw new Error('Give a name with words in it.');
+    this.deps.manager.rename(id, title, { automatic: true });
+    // The scan of every project comes after: the agent's turn doesn't wait for it.
+    this.show();
+    void this.refresh().catch(() => undefined);
+    return this.deps.manager.find(id)?.name ?? title;
   }
 
   /**

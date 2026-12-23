@@ -48,7 +48,8 @@ export const SYNCED_SETTINGS = [
   'branchPrefix',
   'prTitleRule',
   'worktreeNameRule',
-  'generateChatTitles',
+  'nameChats',
+  'chatNameAgent',
   'projectNaming',
   'uncountedChecks',
   'contextMeter',
@@ -165,7 +166,8 @@ export const SETTING_LABELS: Readonly<Record<SyncedSetting, string>> = {
   branchPrefix: 'Branch prefix',
   prTitleRule: 'Pull request titles',
   worktreeNameRule: 'Worktree names',
-  generateChatTitles: 'Generate chat titles',
+  nameChats: 'Name chats automatically',
+  chatNameAgent: 'Model for chat names',
   projectNaming: 'Project naming rules',
   uncountedChecks: 'Checks not counted',
   contextMeter: 'Context meter',
@@ -562,6 +564,11 @@ export class SettingsSync {
       const now = stable(values[key]);
       if (now === base[key]) continue;
       const value = values[key];
+      // A setting this Beluga just learned, still at its default: nobody chose it, so it must not win over a choice made on another device.
+      if (!(key in base) && !next.entries[key] && now === stable(valid(key, undefined))) {
+        next = { ...next, base: { ...next.base, [key]: now } };
+        continue;
+      }
       next = { ...next, base: { ...next.base, [key]: now }, entries: { ...next.entries, [key]: { at: this.stampAfter(next.entries[key]?.at), by: self.id, name: self.name, ...(value !== undefined ? { value } : {}) } } };
     }
     if (next === this.ledger) return;

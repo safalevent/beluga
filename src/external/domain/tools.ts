@@ -1309,6 +1309,7 @@ export const NOT_EXPOSED: Readonly<Record<string, 'chat_only' | 'checker_only'>>
   send_to_chat: 'chat_only',
   wait_for_chat: 'chat_only',
   settle_chat: 'chat_only',
+  rename_chat: 'chat_only',
   // Beluga controlling itself from your own agent's chat (core/chat-links/self-control.ts): Full Autopilot is
   // only a person's to turn on for an external agent (external/coverage.ts). merge_worktree is an external tool
   // of its own, under its grant, so it is not named here.

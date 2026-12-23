@@ -1,11 +1,11 @@
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { type SelfControlDeps, selfControlFor } from '../src/core/chat-links/self-control.js';
 import { ShareService } from '../src/core/shares.js';
-import { DEFAULT_PREFS, Store, initialState, prefsFrom } from '../src/core/store.js';
+import { Store, initialState, prefsFrom } from '../src/core/store.js';
 import { WorkspaceController } from '../src/core/workspace-controller.js';
-import { PrefsPatch } from '../src/ipc/api.js';
 import { Settings } from '../src/shared/settings-schema.js';
 import { WorkspaceManager } from '../src/workspaces/manager.js';
 import { WorkspaceStore } from '../src/workspaces/store.js';
@@ -28,7 +28,7 @@ beforeEach(async () => {
   const files = new WorkspaceStore(home);
   files.saveConfig({ roots: [], projects: [], hidden: [] });
   manager = new WorkspaceManager(files);
-  store = new Store(initialState('room', 'ask', { generateChatTitles: true }));
+  store = new Store(initialState('room', 'ask'));
   asked = [];
   toasts = [];
   calls = [];
@@ -51,13 +51,12 @@ const chat = () => store.getState().projects.find((p) => p.id === 'chats')!.work
 /** Everything the answer set off has run (it only awaits promises that are settled). */
 const settled = () => new Promise((resolve) => setImmediate(resolve));
 
-it('is off until you turn it on: the first message’s start stays the title, with no call', async () => {
-  expect(DEFAULT_PREFS.generateChatTitles).toBe(false);
-  expect(Settings.parse({}).generateChatTitles).toBe(false);
-  expect(prefsFrom(Settings.parse({ generateChatTitles: true })).generateChatTitles).toBe(true);
-  expect(PrefsPatch.parse({ generateChatTitles: true })).toEqual({ generateChatTitles: true });
+it('is on by default, and off leaves the first message’s start as the name, with no call', async () => {
+  // An older file saved its default (off) for everybody under the old key: that is nobody's choice.
+  expect(prefsFrom(Settings.parse({ generateChatTitles: false })).nameChats).toBe(true);
+  expect(prefsFrom(Settings.parse({ nameChats: false })).nameChats).toBe(false);
 
-  store.dispatch({ type: 'prefs', prefs: { generateChatTitles: false } });
+  store.dispatch({ type: 'prefs', prefs: { nameChats: false } });
   await ctl.startChat('chats', MESSAGE);
   expect(chat().name).toBe(QUICK);
   expect(titleChat).not.toHaveBeenCalled();
@@ -76,6 +75,7 @@ it('sends the first message at once, and the model’s title takes the quick one
 
 it.each<[string, (id: string) => Promise<unknown>, string]>([
   ['you set', (id) => ctl.rename(id, 'My own title'), 'My own title'],
+  ['the agent gave', (id) => ctl.renameByAgent(id, 'New subject'), 'New subject'],
   ['a plan gave', (id) => ctl.renameChat(id, 'Plan title'), 'Plan title'],
   ['you regenerated', async (id) => {
     store.dispatch({ type: 'chat', id: 'm1', from: 'me', byAgent: false, text: MESSAGE, channel: `ws:${id}`, ts: 1 });
@@ -104,3 +104,29 @@ it.each<[string, (call: (typeof calls)[number]) => void]>([
   expect(toasts).toEqual([]);
 });
 
+describe('rename_chat', () => {
+  /** The run's tool in a conversation, as the host gives it. */
+  const renameIn = (id: string) =>
+    selfControlFor(`ws:${id}`, { state: () => store.getState(), selfId: () => 'me', rename: (ws, name) => ctl.renameByAgent(ws, name) } as SelfControlDeps).rename;
+
+  it('names the chat again and shows it before the projects are scanned', async () => {
+    await ctl.startChat('chats', MESSAGE);
+    vi.spyOn(manager, 'refresh').mockReturnValue(new Promise(() => undefined));
+    await renameIn(chat().id)!('Database   migration plan');
+    expect(chat().name).toBe('Database migration plan');
+  });
+
+  it('never replaces a name you typed', async () => {
+    await ctl.startChat('chats', MESSAGE);
+    await ctl.rename(chat().id, 'My own name');
+    await expect(renameIn(chat().id)!('Database migration')).rejects.toThrow('My own name');
+    expect(chat().name).toBe('My own name');
+  });
+
+  it('is not there with automatic names off, nor outside a chat', async () => {
+    await ctl.startChat('chats', MESSAGE);
+    expect(renameIn('gone')).toBeUndefined();
+    store.dispatch({ type: 'prefs', prefs: { nameChats: false } });
+    expect(renameIn(chat().id)).toBeUndefined();
+  });
+});

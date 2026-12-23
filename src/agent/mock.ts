@@ -705,6 +705,21 @@ async function mockSettleChat(input: AgentRunInput, tools: NonNullable<AgentRunI
   return 'All done. This chat settles now that my turn ends.';
 }
 
+/** Renames its chat when the words name the new subject, as a real agent does when the work turned to something else. */
+const RENAME_CHAT = /\bnow (?:let['’]s )?work on (.{3,60}?)(?: instead)?[.!]?$/i;
+
+async function mockRenameChat(input: AgentRunInput, rename: (name: string) => Promise<string>, subject: string, pace: number): Promise<string> {
+  await sleep(600 * pace, input.signal);
+  const name = cleanPlanTitle(subject) ?? subject;
+  input.onEvent('tool', `Renamed this chat to “${name}”`);
+  try {
+    await rename(name);
+  } catch (err) {
+    return `This chat keeps its name: ${err instanceof Error ? err.message : String(err)}`;
+  }
+  return `On it: ${name}. I renamed this chat, as its subject changed.`;
+}
+
 async function mockMeasure(input: AgentRunInput, tools: NonNullable<AgentRunInput['dashboardTools']>, pace: number): Promise<string> {
   const keeps = /it keeps ([^.]+)\./.exec(input.sentinelBrief ?? '')?.[1] ?? '';
   const names = [...keeps.matchAll(/([a-z0-9-]+)(?: \(([^)]+)\))?/g)].map((m) => ({ name: m[1]!, unit: m[2] }));
@@ -1145,6 +1160,8 @@ export function createMockBackend(bridge: RoomBridge, pace = 1): AgentBackend {
       await sleep(3_600_000, input.signal);
     }
     if (input.chatTools && CHAT_SEND.test(input.prompt)) return mockSendChat(input, input.chatTools, pace);
+    const turnedTo = RENAME_CHAT.exec(input.prompt)?.[1];
+    if (input.chatTools?.rename && turnedTo) return mockRenameChat(input, input.chatTools.rename, turnedTo, pace);
     if (input.chatTools && SETTLE_CHAT.test(input.prompt)) return mockSettleChat(input, input.chatTools, pace);
     // The demo's agent as a parent: "start threads: Login tests=codex:finish; Docs=claude@landing-page:keep working".
     const kids = /^start threads: (.+)$/im.exec(input.prompt);

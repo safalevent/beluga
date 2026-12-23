@@ -155,6 +155,8 @@ function belugaTool(name: string, input: Readonly<Record<string, unknown>>): Hum
       return both('Restored a chat', 'Restoring a chat');
     case 'delete_chat':
       return both('Deleted a chat', 'Deleting a chat');
+    case 'rename_chat':
+      return str(input.name) ? both(`Renamed this chat to “${clip(str(input.name), 60)}”`, `Renaming this chat to “${clip(str(input.name), 60)}”`) : both('Renamed this chat', 'Renaming this chat');
     case 'settle_chat':
       return same('Asked to settle this chat when the turn ends');
     default:

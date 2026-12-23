@@ -445,6 +445,7 @@ function selfControlParts(session: Session, ctl: WorkspaceController | undefined
         // Asked in the chat that ordered it, before anything happens (core/slack/endings.ts).
         merge: async (id, o) => (await ctl.askEndSummary(id, 'merge', channel), ctl.merge(id, o)),
         setAutopilot: (c, on) => session.setAutopilot(c, on),
+        rename: (id, name) => ctl.renameByAgent(id, name),
         archive: async (id) => (await ctl.askEndSummary(id, 'archive', channel), ctl.archive(id)),
         restore: (id, failed) => ctl.restore(id, failed, { stay: true }),
         remove: async (id, told) => (await ctl.askEndSummary(id, 'delete', channel), ctl.remove(id, { told })),
@@ -454,7 +455,7 @@ function selfControlParts(session: Session, ctl: WorkspaceController | undefined
           if (!policy) return undefined;
           // A factory holds several members' chats: the member whose message this run answers decides, by the app's own rule.
           const run = session.host.memberRun(channel);
-          return run ? policy.refuses(run.member, method, [id]) : 'On a factory, only a turn that one member started can archive, restore or delete chats.';
+          return run ? policy.refuses(run.member, method, [id]) : 'On a factory, only a turn that one member started can rename, archive, restore or delete chats.';
         },
       }),
     restoreChat: (id) => ctl.restoreForMessage(id),

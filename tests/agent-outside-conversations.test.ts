@@ -95,6 +95,34 @@ describe('side calls follow your default agent, decided per call', () => {
   });
 });
 
+describe('the model that names chats', () => {
+  it('is Haiku until you pick another, which is then the only one asked', async () => {
+    const claude = fake('claude', () => 'Webhook retry drops');
+    const codex = fake('codex', () => 'Queue retry drops');
+    const { s, store } = session([claude.rt, codex.rt]);
+    const name = (agent: AgentRef | undefined) => (store.dispatch({ type: 'prefs', prefs: { chatNameAgent: agent } }), s.titleChat('User: why do retries drop?'));
+    expect(await name(undefined)).toBe('Webhook retry drops');
+    expect(await name({ ...CLAUDE, model: 'sonnet' })).toBe('Webhook retry drops');
+    // An agent picked without a model runs its own default, not Haiku.
+    await name(CLAUDE);
+    expect(claude.asked.map((r) => r.model)).toEqual(['haiku', 'sonnet', undefined]);
+    expect(await name(CODEX)).toBe('Queue retry drops');
+    expect(codex.asked.map((r) => r.model)).toEqual(['gpt-5-codex']);
+  });
+
+  it('gives no name when the picked one fails or is not here, and asks no other', async () => {
+    const claude = fake('claude', () => 'Webhook retry drops');
+    const broken = fake('codex', () => new CompletionError('failed'));
+    for (const runtimes of [[claude.rt, broken.rt], [claude.rt]]) {
+      const { s, store } = session(runtimes);
+      store.dispatch({ type: 'prefs', prefs: { chatNameAgent: CODEX } });
+      expect(await s.titleChat('User: why do retries drop?')).toBeUndefined();
+    }
+    expect(broken.asked).toHaveLength(1);
+    expect(claude.asked).toHaveLength(0);
+  });
+});
+
 describe("a friend's ask on one of your agents", () => {
   const listed = [CODEX, CLAUDE, LOCAL];
   it('runs on the one they asked for when it runs here, else on your default and says so', () => {

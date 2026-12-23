@@ -24,7 +24,7 @@ export function sideCalls(complete: Complete, cwd: string, model?: string): Side
     // Names and titles come from the text alone: run in the room's folder, the model borrows words from that folder's name.
     nameTask: (prompt, rule) => nameTask(prompt, { cwd: os.tmpdir(), complete, ...(rule ? { rule } : {}) }),
     titlePlan: (goal) => titlePlan(goal, { cwd: os.tmpdir(), complete }),
-    titleChat: (content) => titleChat(content, { cwd: os.tmpdir(), complete }),
+    titleChat: (content, picked) => titleChat(content, { cwd: os.tmpdir(), complete, ...(picked !== undefined ? { model: picked } : {}) }),
     answerChat: (req) => answerChat(req, { cwd, complete, ...(model ? { model } : {}) }),
     fixSetup: (dir, failed, output, system) => fixSetup(dir, failed, output, { complete, ...(system ? { system } : {}) }),
     fixRun: (dir, failed, output) => fixRun(dir, failed, output, { complete }),

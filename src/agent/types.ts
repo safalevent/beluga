@@ -786,8 +786,8 @@ export interface AgentBackend {
   nameTask?(prompt: string, rule?: string): Promise<string>;
   /** A short name for a new plan from its goal (a small model names it; undefined when it couldn't). */
   titlePlan?(goal: string): Promise<string | undefined>;
-  /** A title from recent chat content. The call does not use the chat session. */
-  titleChat?(content: string): Promise<string | undefined>;
+  /** A title from recent chat content. The call does not use the chat session. `model`: the one you picked for names (empty: the agent's own default; unset: a small one). */
+  titleChat?(content: string, model?: string): Promise<string | undefined>;
   /** What a Slack thread hears when its chat's owner clicks Send: a short summary of the chat (a small model, agent/slack-summary.ts). */
   slackSummary?(content: string): Promise<string | undefined>;
   /** Answer in a friends' chat from its history (one turn, no tools; core/chat/claude.ts). */
@@ -943,6 +943,8 @@ export interface ChatTools {
   merge?(ref: string | undefined, opts: { readonly push?: boolean }): Promise<string>;
   /** Full Autopilot on or off in a chat of yours (none: this run's own). Your own runs only. */
   autopilot?(on: boolean, ref?: string): string;
+  /** Give this run's own chat another name, unless you named it yourself. Your own runs only, in a chat (a worktree's name is its branch), with automatic names on. */
+  rename?(name: string): Promise<string>;
   /** Archive any chat or worktree of yours, whatever started it (core/chat-links/put-away.ts). `stop`: also when it works. Your own runs only. */
   archive?(ref: string, opts: { readonly stop?: boolean }): Promise<string>;
   /** Bring an archived chat or worktree of yours back. Your own runs only. */

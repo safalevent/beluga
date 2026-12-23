@@ -457,8 +457,10 @@ export interface Prefs {
   readonly prTitleRule?: string;
   /** How a new worktree is named from its first message, for projects without a rule of their own. */
   readonly worktreeNameRule?: string;
-  /** A small model titles a new chat from its first message (core/workspace-controller.ts); off: the title is that message's start. */
-  readonly generateChatTitles: boolean;
+  /** A small model names a new chat from its first message (core/workspace-controller.ts) and its agent may rename it; off: the name is that message's start. */
+  readonly nameChats: boolean;
+  /** Who names chats (unset: Haiku, or the small model of your default agent). */
+  readonly chatNameAgent?: AgentRef;
   /** Your naming rules per project (by project name), over the rules above and the project's beluga.json. */
   readonly projectNaming?: Readonly<Record<string, NamingRules>>;
   /** Checks after a merge whose failure doesn't fail the deploy, per project (by project name; core/ci/deploy.ts checkKey). */
@@ -1013,7 +1015,7 @@ export const DEFAULT_PREFS: Prefs = {
   autoSetup: true,
   claudeFromPath: false,
   branchPrefix: BRANCH_PREFIX_DEFAULT,
-  generateChatTitles: false,
+  nameChats: true,
   contextMeter: true,
   autoCompact: false,
   autoCompactAt: AUTO_COMPACT_DEFAULT,
@@ -1065,7 +1067,7 @@ export const DEFAULT_PREFS: Prefs = {
 
 /** The preference fields out of saved settings. */
 export function prefsFrom(settings: Partial<Settings>): Prefs {
-  const picked = Object.fromEntries(Object.keys(DEFAULT_PREFS).concat(['model', 'effort', 'defaultAgent', 'projectAgents', 'prTitleRule', 'worktreeNameRule', 'projectNaming', 'uncountedChecks', 'shell', 'earningsCurrency']).filter((k) => settings[k as keyof Settings] !== undefined).map((k) => [k, settings[k as keyof Settings]]));
+  const picked = Object.fromEntries(Object.keys(DEFAULT_PREFS).concat(['model', 'effort', 'defaultAgent', 'projectAgents', 'prTitleRule', 'worktreeNameRule', 'chatNameAgent', 'projectNaming', 'uncountedChecks', 'shell', 'earningsCurrency']).filter((k) => settings[k as keyof Settings] !== undefined).map((k) => [k, settings[k as keyof Settings]]));
   return { ...DEFAULT_PREFS, ...picked };
 }
 

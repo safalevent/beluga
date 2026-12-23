@@ -132,8 +132,19 @@ function putAwayTools({ archive, restore, remove }: ChatTools) {
 
 /** What your own runs do that a person does in the app: only when the run has them. */
 function selfControlTools(chats: ChatTools) {
-  const { merge, autopilot } = chats;
+  const { merge, autopilot, rename } = chats;
   return [
+    ...(rename
+      ? [
+          tool(
+            'rename_chat',
+            'Give the chat that you are in another name. Use it only when the subject of the work has clearly changed, so the name in the sidebar is about something else now, or when the user asks for another name. Do not use it on each turn, or for a detail or the next step of the same subject. A name that the user chose stays: the tool then refuses, and you go on without it.',
+            { name: z.string().trim().min(1).max(200).describe('2 to 6 plain words in sentence case that say what the chat is about now, at most 40 characters. No quotes, no end punctuation') },
+            (a) => guarded(() => rename(a.name)),
+            { annotations: CHANGES_OWN_CHAT },
+          ),
+        ]
+      : []),
     ...(merge
       ? [
           tool(

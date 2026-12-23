@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -113,6 +113,19 @@ function exchange(from: Device, to: Device): void {
   const answer: SettingsFrame = JSON.parse(JSON.stringify(to.sync.frame({ id: from.id }, holderTo)));
   from.sync.merge(peerOf(to), answer, holderFrom);
 }
+
+it('a setting a newer Beluga just learned does not win over your choice on another device', () => {
+  const mac = device('aaaa000000000001', 'MacBook', 'app');
+  const box = device('bbbb000000000002', 'build-box', 'computer');
+  mac.set({ nameChats: false });
+  // The box updates later: its ledger was written before the setting was there.
+  const ledger = JSON.parse(readFileSync(box.file, 'utf8')) as { base: Record<string, string> };
+  delete ledger.base.nameChats;
+  writeFileSync(box.file, JSON.stringify(ledger));
+  box.restart();
+  exchange(box, mac);
+  expect([mac.prefs.nameChats, box.prefs.nameChats]).toEqual([false, false]);
+});
 
 describe('which settings sync', () => {
   it('every setting is either yours (syncs) or the computer’s own (never syncs)', () => {

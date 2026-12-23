@@ -44,7 +44,7 @@ export function runInstructions(input: AgentRunInput, ownerName: string, agent?:
     (lean ? '' : buildViewAppend(Boolean(input.terminal))) +
     (input.writingBrief ?? '') +
     (input.chatLink ? buildChatLinkAppend(input.chatLink) : '') +
-    (input.chatTools && !lean && !input.askChats && !input.chatTools.readsOnly ? buildChatSendAppend({ selfControl: Boolean(input.chatTools.merge) }) : '') +
+    (input.chatTools && !lean && !input.askChats && !input.chatTools.readsOnly ? buildChatSendAppend({ selfControl: Boolean(input.chatTools.merge), rename: Boolean(input.chatTools.rename) }) : '') +
     (input.taskBrief ?? '') +
     (input.planBrief ?? '') +
     (input.macBrief ?? '') +

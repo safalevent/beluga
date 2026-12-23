@@ -24,7 +24,7 @@ test('Fetch in the background: every 15 minutes by default, and it can be turned
 
   await pick(page, 'Fetch in the background', 'Never');
   await expect(select).toContainText('Never');
-  await expect(dialog.getByText(/Off: projects fetch only when you click Fetch or Update main/)).toBeVisible();
+  await expect(dialog.getByText(/Projects fetch only when you click Fetch or Update main/)).toBeVisible();
   await page.screenshot({ path: path.join(SHOTS, 'background-fetch-never.png') });
 
   await pick(page, 'Fetch in the background', 'Every hour');

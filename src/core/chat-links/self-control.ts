@@ -11,7 +11,7 @@ import { refOf } from './transcript.js';
 /**
  * Beluga controls itself: what a person does in the app that your own agent does too, from its chat
  * tools (agent/chat-tools.ts). Merge a worktree into its main folder, turn Full Autopilot on or off,
- * and archive, restore or delete any chat of yours (put-away.ts). The host gives these only to runs you
+ * rename its own chat, and archive, restore or delete any chat of yours (put-away.ts). The host gives these only to runs you
  * asked for: never a friend's, a guest's, an external agent's or a sentinel run's (core/agent-host.ts).
  */
 
@@ -21,19 +21,38 @@ export interface SelfControlDeps extends PutAwayDeps {
   /** The workspace controller's merge: undefined when it couldn't be tried, and `failed` says why. */
   readonly merge: (id: string, opts: { readonly push?: boolean; readonly failed: (why: string) => void }) => Promise<KeptMergeResult | undefined>;
   readonly setAutopilot: (channel: string, on: boolean) => void;
+  /** Rename a chat as its agent: → its new name, or throws why it keeps its own. */
+  readonly rename: (id: string, name: string) => Promise<string>;
 }
 
-export type SelfControl = Required<Pick<ChatTools, 'merge' | 'autopilot'>> & PutAway;
+export type SelfControl = Required<Pick<ChatTools, 'merge' | 'autopilot'>> & PutAway & Pick<ChatTools, 'rename'>;
 
 /** The tools of one run in `here` (its own channel: the default target of each). */
 export function selfControlFor(here: string, deps: SelfControlDeps): SelfControl {
   return {
     ...putAwayFor(here, deps),
+    ...renameFor(here, deps),
     merge: (ref, opts) => mergeWorktree(deps, here, ref, opts),
     autopilot: (on, ref) => {
       const channel = chatChannel(deps, here, ref);
       deps.setAutopilot(channel, on);
       return on ? `Full Autopilot is on in ${channel === here ? 'this chat' : 'that chat'}: a stand-in agent answers what its agent asks.` : `Full Autopilot is off in ${channel === here ? 'this chat' : 'that chat'}: what its agent asks waits for the user again.`;
+    },
+  };
+}
+
+/** Rename this run's own chat: only a chat (a worktree's name is its branch), and only with automatic names on. */
+function renameFor(here: string, deps: SelfControlDeps): Pick<ChatTools, 'rename'> {
+  const id = here.startsWith(WS) ? here.slice(WS.length) : '';
+  const state = deps.state();
+  const ws = state.projects.flatMap((p) => p.workspaces).find((w) => w.id === id);
+  if (!state.prefs.nameChats || ws?.kind !== 'chat') return {};
+  return {
+    rename: async (name) => {
+      const why = deps.refuses?.('workspaces.rename', id);
+      if (why) throw new Error(why);
+      if (!deps.state().prefs.nameChats) throw new Error('The user turned automatic chat names off, so the name stays.');
+      return `This chat is now called "${await deps.rename(id, name)}".`;
     },
   };
 }

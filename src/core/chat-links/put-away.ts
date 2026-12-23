@@ -27,7 +27,7 @@ export interface PutAwayDeps {
   readonly remove: (id: string, told: readonly string[]) => Promise<boolean>;
   readonly deleteLoss: (id: string) => Promise<DeleteLoss>;
   /** On a factory: why the member this run works for may not do that to this item. Read again at each call. */
-  readonly refuses?: (method: PutAwayMethod, id: string) => string | undefined;
+  readonly refuses?: (method: PutAwayMethod | 'workspaces.rename', id: string) => string | undefined;
 }
 
 export type PutAway = Required<Pick<ChatTools, 'archive' | 'restore' | 'remove'>>;

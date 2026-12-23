@@ -9,7 +9,9 @@ import { MODE_INFO } from '../chat/compose-mode.js';
 import { PR_TITLE_RULE_MAX, WORKTREE_NAME_RULE_MAX } from '@beluga/shared/naming.js';
 import { WRITING_STYLE_INFO, WRITING_STYLES } from '@beluga/shared/writing-style.js';
 import { FETCH_EVERY_CHOICES, FETCH_EVERY_DEFAULT, fetchEveryWords } from '@beluga/shared/background-fetch.js';
-import { agentChoices, agentForChoice, choiceForAgent } from '@beluga/ui/agent-choice.js';
+import { CLAUDE_AGENT } from '@beluga/protocol.js';
+import { LOCAL_RUNTIME } from '@beluga/shared/local-endpoints.js';
+import { agentChoiceLabel, agentChoices, agentForChoice, choiceForAgent } from '@beluga/ui/agent-choice.js';
 import { EFFORT_INFO, agentEntries, modelInfo, myModel, myRuntime, setMyAgent } from '../chat/ModelPicker.js';
 import { HIDEABLE_BUTTONS, TUNNEL_LABELS, TUNNEL_ORDER } from '@beluga/ui/settings-menus.js';
 import { Icon } from '../components/Icon.js';
@@ -655,7 +657,7 @@ function BranchPrefixRow() {
     if (ok && value !== saved) void api.session.setPrefs({ branchPrefix: value });
   };
   return (
-    <Row label="Branch prefix" detail={ok ? `New worktrees get branches like ${value}fix-login. Leave it empty for no prefix. A project can have its own in Project Settings.` : 'Use letters, digits and . _ - / only.'}>
+    <Row label="Branch prefix" detail={ok ? `New branches look like ${value}fix-login.` : 'Use letters, digits and . _ - / only.'}>
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -679,7 +681,7 @@ function WorktreeNameRow() {
     if (next !== saved) void api.session.setPrefs({ worktreeNameRule: next || null });
   };
   return (
-    <Row label="Worktree names" detail="A rule your agent follows when it names a new worktree from your message, for example “Start with fix, feat or chore”. The branch takes the same name, after the prefix. A project can have its own in Project Settings.">
+    <Row label="Worktree names" detail="Your rule for names, like “Start with fix, feat or chore”.">
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -703,7 +705,7 @@ function PrTitleRow() {
     if (next !== saved) void api.session.setPrefs({ prTitleRule: next || null });
   };
   return (
-    <Row label="Pull request titles" detail="A rule your agent follows when it titles a pull request, for example “Conventional commits: feat(scope): summary”. A project can have its own in Project Settings.">
+    <Row label="Pull request titles" detail="Your rule for titles, like “feat(scope): summary”.">
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -723,14 +725,13 @@ function DoneButtonRow() {
   const pins = useApp((st) => st.prefs.branchPins ?? {});
   const merged: string = pins.merged ?? '';
   const done = isDoneButton(merged) ? merged : 'archive';
-  const detail = DONE_BUTTON_CHOICES.find((c) => c.value === done)?.detail ?? '';
   return (
-    <Row label="Button after merging" detail={`When a worktree’s work is merged. ${detail}`}>
+    <Row label="Button after merging">
       <Select
         label="Button after merging"
         value={done}
         onChange={(v) => (isDoneButton(v) ? void api.session.setPrefs({ branchPins: { ...pins, merged: v, closed: v } }) : undefined)}
-        options={DONE_BUTTON_CHOICES.map((c) => ({ value: c.value, label: c.value === 'archive' ? `${c.label} (default)` : c.label }))}
+        options={DONE_BUTTON_CHOICES.map((c) => ({ value: c.value, label: c.value === 'archive' ? `${c.label} (default)` : c.label, description: c.detail }))}
       />
     </Row>
   );
@@ -741,7 +742,7 @@ function WhenDoneRow() {
   const api = useApi();
   const pick = useApp((st) => st.prefs.whenDone ?? 'branch');
   return (
-    <Row label="When done" detail="Where a new worktree’s work goes each time its agent finishes, when nothing else is picked: a chat that moves into a worktree, a board task, a thread. A project can have its own in Project Settings. The branch button changes it for one worktree.">
+    <Row label="When done" detail="Where a new worktree’s work goes when its agent finishes.">
       <Select
         label="When done"
         value={pick}
@@ -760,14 +761,13 @@ function ShipButtonRow() {
   const pins = useApp((st) => st.prefs.branchPins ?? {});
   const unshipped: string = pins.unshipped ?? '';
   const ship = isShipButton(unshipped) ? unshipped : 'pr';
-  const detail = SHIP_BUTTON_CHOICES.find((c) => c.value === ship)?.detail ?? '';
   return (
-    <Row label="Main button" detail={`For work with no pull request yet. ${detail}`}>
+    <Row label="Main button" detail="For work with no pull request yet.">
       <Select
         label="Main button"
         value={ship}
         onChange={(v) => (isShipButton(v) ? void api.session.setPrefs({ branchPins: { ...pins, unshipped: v, uncommitted: v } }) : undefined)}
-        options={SHIP_BUTTON_CHOICES.map((c) => ({ value: c.value, label: c.value === 'pr' ? `${c.label} (default)` : c.label }))}
+        options={SHIP_BUTTON_CHOICES.map((c) => ({ value: c.value, label: c.value === 'pr' ? `${c.label} (default)` : c.label, description: c.detail }))}
       />
     </Row>
   );
@@ -778,7 +778,7 @@ function FetchEveryRow() {
   const api = useApi();
   const every = useApp((st) => st.prefs.fetchEvery ?? FETCH_EVERY_DEFAULT);
   const choices = FETCH_EVERY_CHOICES.includes(every) ? FETCH_EVERY_CHOICES : [...FETCH_EVERY_CHOICES, every].sort((a, b) => a - b);
-  const detail = every === 0 ? 'Off: projects fetch only when you click Fetch or Update main. Handy when your git keys ask each time they’re used.' : 'Keeps each project’s “behind main” current. Slower or off if your git keys ask each time they’re used; Fetch still works.';
+  const detail = every === 0 ? 'Projects fetch only when you click Fetch or Update main.' : 'Pick Never if your git keys ask each time.';
   return (
     <Row label="Fetch in the background" detail={detail}>
       <Select
@@ -791,35 +791,57 @@ function FetchEveryRow() {
   );
 }
 
+/** Who names chats: any model of an agent that can answer one short question on its own (a local model can't yet). */
+function ChatNameModelRow() {
+  const api = useApi();
+  const p = useApp((st) => st.prefs);
+  const runtimes = useApp((st) => st.runtimes);
+  const models = useApp((st) => st.models);
+  const mine = myRuntime(p);
+  const small = mine === CLAUDE_AGENT.runtime || mine === LOCAL_RUNTIME ? 'Haiku (default)' : `${runtimes.find((r) => r.id === mine)?.label ?? mine}’s small model (default)`;
+  return (
+    <Row label="Model for chat names">
+      <Select
+        label="Model for chat names"
+        value={p.chatNameAgent ? choiceForAgent(p.chatNameAgent) : ''}
+        onChange={(v) => void api.session.setPrefs({ chatNameAgent: v ? agentForChoice(v, runtimes) : null })}
+        options={[{ value: '', label: small }, ...agentEntries(agentChoices(runtimes, models).filter((c) => c.runtime !== LOCAL_RUNTIME))]}
+        placeholder={agentChoiceLabel(p.chatNameAgent, runtimes, models)}
+      />
+    </Row>
+  );
+}
+
 function Workspaces() {
   const api = useApi();
   const p = useApp((st) => st.prefs);
   return (
     <>
       <Group>
-        <Row label="Run setup in new worktrees" detail="The project's setup command (npm install, …) runs in each new worktree.">
+        <Row label="Run setup in new worktrees" detail="Runs the project’s setup command, like npm install.">
           <Switch label="Auto setup" on={p.autoSetup} onChange={(v) => void api.session.setPrefs({ autoSetup: v })} />
         </Row>
         <WhenDoneRow />
         <BranchPrefixRow />
         <WorktreeNameRow />
-        <Row label="Generate chat titles" detail="A small, fast model of your default agent titles each new chat from your first message. A first message of one or two words stays the title. Off: the title is the start of your message.">
-          <Switch label="Generate chat titles" on={p.generateChatTitles} onChange={(v) => void api.session.setPrefs({ generateChatTitles: v })} />
+        <Row label="Name chats automatically" detail="From your first message, and again if the subject changes. Names you type stay.">
+          <Switch label="Name chats automatically" on={p.nameChats} onChange={(v) => void api.session.setPrefs({ nameChats: v })} />
         </Row>
+        {p.nameChats ? <ChatNameModelRow /> : null}
         <PrTitleRow />
         <FetchEveryRow />
         <ShipButtonRow />
         <DoneButtonRow />
-        <Row label="Update main on its own" detail="When a fetch finds new commits, Beluga fast-forwards each project’s main by itself. Only a clean fast-forward: if your commits or changes are in the way, Update main waits for you.">
+        <Row label="Update main on its own" detail="Pulls new commits into main when nothing of yours is in the way.">
           <Switch label="Update main on its own" on={p.autoUpdateMain} onChange={(v) => void api.session.setPrefs({ autoUpdateMain: v })} />
         </Row>
-        <Row label="Keep open pull requests current" detail="When your agent commits in a worktree whose pull request is open, it pushes there as its turn ends. Off: it commits here, and you push from the toolbar.">
+        <Row label="Keep open pull requests current" detail="Your agent pushes its commits to the open pull request.">
           <Switch label="Keep open pull requests current" on={p.pushToPr} onChange={(v) => void api.session.setPrefs({ pushToPr: v })} />
         </Row>
-        <Row label="Open a pull request when work is ready" detail="When a worktree's task moves to In Review, your agent opens a draft pull request for it, so you look before anyone is asked to review. Off: you click Create PR.">
+        <Row label="Open a pull request when work is ready" detail="Opens a draft when the task moves to In Review.">
           <Switch label="Open a pull request when work is ready" on={p.prOnReview} onChange={(v) => void api.session.setPrefs({ prOnReview: v })} />
         </Row>
-        <Row label="Friends may start work here" detail="They ask to start a worktree or hand work to you; you approve each one.">
+        <Row label="Friends may start work here" detail="You approve each request.">
           <Switch label="Friend worktrees" on={p.friendWorktrees === 'ask'} onChange={(v) => void api.session.setFriendWorktrees(v ? 'ask' : 'off')} />
         </Row>
       </Group>
