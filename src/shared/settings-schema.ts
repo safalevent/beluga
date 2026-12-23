@@ -252,6 +252,8 @@ export const Settings = z.object({
   planDefaults: PlanDefaultsSchema.optional().catch(undefined),
   /** Claude keeps screenshots and scratch output in the workspace's git-ignored `.beluga/scratch/` folder. */
   scratchFolder: z.boolean().default(true),
+  /** Your agent suggests your next message in the empty box after a turn you sent (BLG-1799). */
+  promptSuggestions: z.boolean().catch(true).default(true),
   /** A file previewed in the Mac app's panel (Files, Scratch) wraps its long lines. This computer's own. */
   panelWrap: z.boolean().catch(true).default(true),
   /** A project chat's agent can open and close plans of the chat's own (plan_open, plan_close). Off until you turn it on. */

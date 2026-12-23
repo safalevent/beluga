@@ -654,6 +654,19 @@
   z-index: 1;
   background: transparent;
 }
+.suggested {
+  padding-right: 56px;
+}
+/* The key that writes the suggested next message, at the end of its line; clicks go to the field. */
+.suggestedKey {
+  position: absolute;
+  top: 10px;
+  right: 14px;
+  z-index: 2;
+  line-height: 20px;
+  color: var(--text-3);
+  pointer-events: none;
+}
 .planLink {
   flex: none;
   white-space: nowrap;

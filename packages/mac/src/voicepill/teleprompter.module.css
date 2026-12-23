@@ -1,13 +1,15 @@
-/* One line of words in the open pill, fading out at its ends. */
+/* One line of words in the open pill; its older ones fade out at its start. */
 .view {
   position: relative;
-  width: 424px;
-  height: 32px;
+  width: 330px;
+  height: 22px;
   overflow: hidden;
-  mask-image: linear-gradient(to right, transparent 0, #000 24%, #000 94%, transparent 100%);
   transition:
     opacity 260ms ease,
     transform 700ms var(--ease-out);
+}
+.over {
+  mask-image: linear-gradient(to right, transparent 0, #000 72px);
 }
 .away {
   opacity: 0;
@@ -18,15 +20,15 @@
   top: 0;
   left: 0;
   color: #fff;
-  font-size: 16px;
+  font-size: 14.5px;
   font-weight: 500;
-  line-height: 32px;
+  line-height: 22px;
   letter-spacing: 0.005em;
   white-space: pre;
   will-change: transform;
 }
 .quiet .line {
-  font-size: 14px;
+  font-size: 13px;
   color: rgba(255, 255, 255, 0.78);
 }
 /* A letter rises into the line from just under it. */

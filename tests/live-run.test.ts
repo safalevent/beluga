@@ -206,6 +206,42 @@ describe('live runs', () => {
   });
 });
 
+describe('the suggested next message (BLG-1799)', () => {
+  const suggestion = (words: string) => ({ type: 'prompt_suggestion', suggestion: words, session_id: 's1' });
+  const place = { cwd: os.tmpdir(), additionalDirectories: [], autoEdit: false, resume: 's1', onSession: () => undefined };
+
+  it('comes after the run returned, which never waits for it', async () => {
+    let write: (msg: object) => void = () => undefined;
+    script.turns = [() => [text('done'), result('done'), new Promise<object>((resolve) => (write = resolve))]];
+    const said: string[] = [];
+    // Would hang here if the run waited: nothing has been suggested yet.
+    expect(await createClaudeBackend({ cwd: os.tmpdir(), autoEdit: false, additionalDirectories: [], bridge }).run(runInput({ onSuggestion: (t) => said.push(t) }))).toBe('done');
+    expect(script.options?.promptSuggestions).toBe(true);
+    expect(said).toEqual([]);
+    write(suggestion('run the tests'));
+    await vi.waitFor(() => expect(said).toEqual(['run the tests']));
+  });
+
+  it('the next message on the session drops one still being written, and waits until that Claude Code is gone', async () => {
+    let write: (msg: object) => void = () => undefined;
+    const said: string[] = [];
+    const order: string[] = [];
+    const backend = createClaudeBackend({ cwd: os.tmpdir(), autoEdit: false, additionalDirectories: [], bridge });
+    script.turns = [() => [text('one'), result('one'), new Promise<object>((resolve) => (write = resolve))]];
+    await backend.run(runInput({ place, onSuggestion: (t) => said.push(t) }));
+    script.interrupt = () => {
+      order.push('interrupted');
+      write(suggestion('too late'));
+    };
+    script.turns = [() => (order.push('next turn'), [text('two'), result('two')])];
+    expect(await backend.run(runInput({ place }))).toBe('two');
+    expect(order).toEqual(['interrupted', 'next turn']);
+    expect(said).toEqual([]);
+    // Nobody at the box: Claude Code isn't asked for one.
+    expect(script.options?.promptSuggestions).toBeUndefined();
+  });
+});
+
 describe('how long a run stays open for background work', () => {
   const MINUTE = 60_000;
   const init = { type: 'system', subtype: 'init', session_id: 's1' };

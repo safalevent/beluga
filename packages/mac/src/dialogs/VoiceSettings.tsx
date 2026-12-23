@@ -5,6 +5,7 @@ import { VOICE_LANGUAGES, VOICE_MODELS, voiceKnows, voiceSize } from '@beluga/sh
 import { Button, Kbd } from '../components/ui.js';
 import { useApi } from '../lib/beluga.js';
 import { accelLabel, accelOf, DEFAULT_SHORTCUT, microphonesOf, parseAccel, type Microphone } from '../lib/dictation-model.js';
+import { claudeCant, type ClaudeVoiceStatus } from '../lib/claude-voice-words.js';
 import { voiceModelOf } from '../lib/dictation.js';
 import { inApp } from '../lib/boot.js';
 import { setPrefs, usePrefs } from '../lib/prefs.js';
@@ -97,7 +98,7 @@ export function VoiceSettings() {
           <Select
             label="Model"
             value={prefs.voiceModel}
-            onChange={(v) => setPrefs({ voiceModel: v })}
+            onChange={(v) => setPrefs({ voiceModel: v, voicePicked: true })}
             options={[
               { value: 'suggested', label: `Suggested (${claude?.available && triesClaude({ ...its, model: 'suggested' }) ? 'Claude' : VOICE_MODELS[suggested].label})` },
               ...(inApp() || prefs.voiceModel === 'claude' ? [{ value: 'claude' as const, label: 'Claude: sent to Anthropic' }] : []),
@@ -139,7 +140,7 @@ export function VoiceSettings() {
               'Press the keys you want (esc to stop)'
             ) : keys ? (
               <>
-                Hold <Kbd>{keys}</Kbd> and talk, let go to write it in. Or tap it, talk, and press <Kbd>↩</Kbd>. <Kbd>esc</Kbd> throws it away.
+                Hold <Kbd>{keys}</Kbd> and talk, let go to write it in. Or tap it, talk, and press <Kbd>↩</Kbd>. <Kbd>esc</Kbd> stops it.
               </>
             ) : (
               'None: use the microphone beside Send.'
@@ -165,7 +166,7 @@ export function VoiceSettings() {
               !prefs.voiceAnyApp
                 ? 'The shortcut works only in Beluga.'
                 : prefs.voicePill
-                  ? 'A small pill shows your words over any app, then puts them where you’re typing, or on the clipboard when it can’t.'
+                  ? 'A small pill listens over any app. ↩ or the shortcut puts your words where you’re typing; esc stops, and asks whether to copy them.'
                   : 'The shortcut brings Beluga forward and writes into the chat you were last in.'
             }
           >
@@ -182,7 +183,7 @@ export function VoiceSettings() {
           </Row>
         ) : null}
         {inApp() && prefs.voiceAnyApp && prefs.voicePill ? (
-          <Row label="Words in the pill" detail={prefs.voicePillWords ? 'Your last words glide by as you speak, and the pill closes around them when you pause.' : 'Only the pill shows while you speak.'}>
+          <Row label="Words in the pill" detail={prefs.voicePillWords ? 'Your last words glide by as you speak, and the pill closes to its bars when you pause.' : 'Only the pill shows while you speak.'}>
             <Switch label="Words in the pill" on={prefs.voicePillWords} onChange={(v) => setPrefs({ voicePillWords: v })} />
           </Row>
         ) : null}
@@ -195,8 +196,6 @@ export function VoiceSettings() {
     </>
   );
 }
-
-type ClaudeVoiceStatus = { readonly available: boolean; readonly why?: string };
 
 /** Whether Claude Code can write down what you say here (only in the app: a browser's microphone may be elsewhere). */
 function useClaudeVoice(): ClaudeVoiceStatus | undefined {
@@ -211,17 +210,6 @@ function useClaudeVoice(): ClaudeVoiceStatus | undefined {
     };
   }, []);
   return status;
-}
-
-/** Why Claude, picked, isn't writing it down. */
-function claudeCant(status: ClaudeVoiceStatus | undefined, its: { readonly language: string; readonly locale: string }): string {
-  if (!claudeVoiceLanguage(its.language, its.locale)) return 'Claude doesn’t know that language.';
-  if (!status) return 'Looking for Claude Code…';
-  if (status.why === 'signed_out') return 'Claude Code isn’t signed in.';
-  if (status.why === 'not_subscription') return 'Claude Code’s dictation needs a claude.ai sign-in, not an API key.';
-  if (status.why === 'old') return 'This Claude Code is too old for dictation.';
-  if (status.why === 'failed') return 'Claude Code couldn’t listen a moment ago.';
-  return 'Claude Code can’t listen here.';
 }
 
 /** macOS lets an app paste into others only with Accessibility: asked for here, when the pill is on. */
@@ -296,13 +284,14 @@ function MicrophoneRow({ mics }: { readonly mics: Microphones }) {
       : gone
         ? `The one you picked isn’t plugged in: it listens to the one ${osName()} uses until it’s back.`
         : picked
-          ? 'Dictation listens to this one. Calls pick their own, beside Mute.'
-          : `The one set in ${systemSettingsName()} › Sound. Calls pick their own, beside Mute.`);
+          ? 'Dictation listens to this one.'
+          : `The one set in ${systemSettingsName()} › Sound.`);
   return (
     <Row label="Microphone" detail={detail}>
       {mics.named ? (
         <Select
           label="Microphone"
+          width="value"
           value={gone ? '' : picked}
           onChange={(v) => setPrefs({ voiceMic: v })}
           options={[{ value: '', label: `Same as ${osName()}` }, ...mics.list.map((m) => ({ value: m.id, label: m.label }))]}

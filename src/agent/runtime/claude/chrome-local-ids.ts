@@ -1,21 +1,18 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { lstat, readdir } from 'node:fs/promises';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { z } from 'zod';
-import { belugaHome } from '../../../core/home.js';
 
 /**
  * The ids of the Claude in Chrome extensions running on this computer. Each one keeps a socket here
  * (its native messaging host), and says its id when asked `get_bridge_identity`. Nothing else is
  * asked of it, and no Chrome profile is read. Older extensions don't answer: then no id is known.
+ * Only what answers now counts, and nothing is remembered: an id seen here before may be another
+ * computer's by now (a folder or a Chrome profile copied to a new computer, BLG-1789).
  */
 
 const ANSWER_MS = 800;
 const MAX_BYTES = 64 * 1024;
-/** A computer has a few Chrome profiles with the extension, not dozens. */
-const KEEP = 16;
 const ID = /^[A-Za-z0-9-]{1,64}$/;
 
 const bridgeName = (): string => `claude-mcp-browser-bridge-${os.userInfo().username}`;
@@ -73,47 +70,3 @@ function idIn(text: string): string | undefined {
     return undefined;
   }
 }
-
-/**
- * This computer's Chromes: those running now first, then those seen here before. A closed Chrome
- * says nothing, and without its id the other computer's Chrome could be taken for this one's.
- */
-export class LocalChromes {
-  private seen: readonly string[];
-
-  constructor(
-    private readonly file: string = path.join(belugaHome(), 'chrome-here.json'),
-    private readonly live: () => Promise<readonly string[]> = () => localChromeIds(),
-  ) {
-    this.seen = load(file);
-  }
-
-  async ids(): Promise<readonly string[]> {
-    const now = await this.live();
-    const all = [...new Set([...now, ...this.seen])].slice(0, KEEP);
-    if (now.some((id) => !this.seen.includes(id))) this.save(all);
-    this.seen = all;
-    return all;
-  }
-
-  private save(ids: readonly string[]): void {
-    try {
-      mkdirSync(path.dirname(this.file), { recursive: true });
-      writeFileSync(this.file, `${JSON.stringify(ids)}\n`, { mode: 0o600 });
-    } catch {
-      // Not saved: they still hold until Beluga quits.
-    }
-  }
-}
-
-function load(file: string): readonly string[] {
-  try {
-    const parsed = z.array(z.string().regex(ID)).safeParse(JSON.parse(readFileSync(file, 'utf8')));
-    return parsed.success ? parsed.data : [];
-  } catch {
-    return [];
-  }
-}
-
-let shared: LocalChromes | undefined;
-export const localChromes = (): LocalChromes => (shared ??= new LocalChromes());

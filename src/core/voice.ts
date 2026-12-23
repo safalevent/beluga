@@ -65,9 +65,13 @@ export class MacVoice {
     return { models };
   }
 
-  /** Get a model now (the phone's Settings, or its first use) → where they all stand. */
+  /** Get a model now (the phone's Settings, or its first use) → where they all stand. One that's here is loaded, so the first words don't wait for it. */
   async prepare(model: VoiceModelId): Promise<VoiceMacView> {
-    void this.fetchModel(model).catch(() => {});
+    if (await this.ready(model))
+      void this.context(model)
+        .then(() => this.letGoLater(model))
+        .catch(() => {});
+    else void this.fetchModel(model).catch(() => {});
     return this.status();
   }
 

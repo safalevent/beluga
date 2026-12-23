@@ -20,6 +20,17 @@ export function piecesOf(text: string): string[] {
   return segmenter ? Array.from(segmenter.segment(text), (s) => s.segment) : Array.from(text);
 }
 
+/** Letters that still move: a long text's beginning is drawn as plain text. Its start moves on in steps, so what's before it seldom changes. */
+const MOVING = 600;
+const STEP = 300;
+/** Where the moving end of a text starts (at a word). */
+export function movingFrom(text: string): number {
+  if (text.length <= MOVING + STEP) return 0;
+  const at = Math.floor((text.length - MOVING) / STEP) * STEP;
+  const space = text.indexOf(' ', at);
+  return space < 0 ? 0 : space;
+}
+
 /** Shorter runs than this are the same by chance ("the" in two places). */
 const RUN = 4;
 

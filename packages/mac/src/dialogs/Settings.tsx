@@ -251,6 +251,9 @@ function General() {
             ]}
           />
         </Row>
+        <Row label="Suggest your next message" detail="After Claude answers you, the empty message box shows what you may say next. Tab writes it there. Each suggestion is a short request that counts toward your usage.">
+          <Switch label="Suggest your next message" on={state.prefs.promptSuggestions} onChange={(v) => void api.session.setPrefs({ promptSuggestions: v })} />
+        </Row>
         <Row label="Open files from the chat in">
           <Select
             label="Open files from the chat in"

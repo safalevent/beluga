@@ -103,7 +103,7 @@ fn ensure<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     let builder = builder.accept_first_mouse(true);
     // WebView2 started as every Beluga window starts it (src/media_access.rs).
     let builder = builder.additional_browser_args(crate::media_access::WEBVIEW2_ARGS);
-    let window = crate::menu::without_menu_bar(app, builder).build()?;
+    let window = crate::popup::build_quietly(|| crate::menu::without_menu_bar(app, builder).build())?;
     #[cfg(target_os = "macos")]
     {
         let w = window.clone();
@@ -176,6 +176,89 @@ pub(crate) fn never_activate<R: Runtime>(window: &tauri::WebviewWindow<R>) {
         let has: Bool = msg_send![ns, respondsToSelector: prevent];
         if has.as_bool() {
             let _: () = msg_send![ns, _setPreventsActivation: Bool::YES];
+        }
+    }
+}
+
+/// Make a floating window and leave you in the app you're in. On a Mac, wry makes the whole app the
+/// active one each time it makes a webview (wry's `wkwebview/mod.rs`), even for a hidden window that
+/// never takes the keyboard: Beluga came forward, and the app you typed in lost its text box. While
+/// one of these is being made, that one request is left out.
+pub(crate) fn build_quietly<T>(build: impl FnOnce() -> T) -> T {
+    #[cfg(target_os = "macos")]
+    let _quiet = quiet::Quiet::new();
+    build()
+}
+
+#[cfg(target_os = "macos")]
+mod quiet {
+    use objc2::runtime::{AnyClass, AnyObject, Bool, Imp, Sel};
+    use objc2::sel;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::OnceLock;
+
+    /// How many floating windows are being made now.
+    static MAKING: AtomicUsize = AtomicUsize::new(0);
+    static ACTIVATE: OnceLock<Imp> = OnceLock::new();
+    static ACTIVATE_IGNORING: OnceLock<Imp> = OnceLock::new();
+
+    type Activate = unsafe extern "C-unwind" fn(&AnyObject, Sel);
+    type ActivateIgnoring = unsafe extern "C-unwind" fn(&AnyObject, Sel, Bool);
+
+    unsafe extern "C-unwind" fn activate(app: &AnyObject, cmd: Sel) {
+        if MAKING.load(Ordering::SeqCst) > 0 {
+            return;
+        }
+        if let Some(real) = ACTIVATE.get() {
+            // SAFETY: AppKit's own `-[NSApplication activate]`, with its signature.
+            unsafe { std::mem::transmute::<Imp, Activate>(*real)(app, cmd) }
+        }
+    }
+
+    unsafe extern "C-unwind" fn activate_ignoring(app: &AnyObject, cmd: Sel, others: Bool) {
+        if MAKING.load(Ordering::SeqCst) > 0 {
+            return;
+        }
+        if let Some(real) = ACTIVATE_IGNORING.get() {
+            // SAFETY: AppKit's own `-[NSApplication activateIgnoringOtherApps:]`, with its signature.
+            unsafe { std::mem::transmute::<Imp, ActivateIgnoring>(*real)(app, cmd, others) }
+        }
+    }
+
+    /// Put `ours` in the method's place, AppKit's own kept first (`-activate` came with macOS 14).
+    fn stand_in(method: Sel, real: &OnceLock<Imp>, ours: Imp) {
+        let Some(m) = AnyClass::get(c"NSApplication").and_then(|c| c.instance_method(method)) else {
+            return;
+        };
+        real.get_or_init(|| {
+            let was = m.implementation();
+            // SAFETY: `ours` has the method's signature, and passes on to `was`.
+            unsafe { m.set_implementation(ours) };
+            was
+        });
+    }
+
+    pub(super) struct Quiet;
+
+    impl Quiet {
+        pub(super) fn new() -> Self {
+            // SAFETY: only the type changes; each is called with its real signature by the runtime.
+            unsafe {
+                stand_in(sel!(activate), &ACTIVATE, std::mem::transmute::<Activate, Imp>(activate));
+                stand_in(
+                    sel!(activateIgnoringOtherApps:),
+                    &ACTIVATE_IGNORING,
+                    std::mem::transmute::<ActivateIgnoring, Imp>(activate_ignoring),
+                );
+            }
+            MAKING.fetch_add(1, Ordering::SeqCst);
+            Self
+        }
+    }
+
+    impl Drop for Quiet {
+        fn drop(&mut self) {
+            MAKING.fetch_sub(1, Ordering::SeqCst);
         }
     }
 }

@@ -145,7 +145,7 @@ fn ensure<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<bool> {
         .visible(false);
     // WebView2 started as every Beluga window starts it (src/media_access.rs).
     let builder = builder.additional_browser_args(crate::media_access::WEBVIEW2_ARGS);
-    let window = crate::menu::without_menu_bar(app, builder).build()?;
+    let window = crate::popup::build_quietly(|| crate::menu::without_menu_bar(app, builder).build())?;
     // The mouse and keyboard go through to whatever is under it.
     let _ = window.set_ignore_cursor_events(true);
     #[cfg(target_os = "macos")]

@@ -49,6 +49,8 @@ export function demoStats(projects: readonly Project[], now: number): Pick<Stats
           runs: prompts,
           tokens: Math.round(prompts * 21_000 * (agent === 'local' ? 0.6 : 1)),
           cost: agent === 'local' ? 0 : Math.round(prompts * 21_000 * 0.0000165 * 100) / 100,
+          typed: prompts * 150,
+          typingMs: Math.round(((prompts * 150) / (300 + noise(ago) * 40)) * 60_000),
           ...(noise(ago * 11 + ri) < 0.3 * f + 0.05 ? { worktrees: 1 } : {}),
           ...(noise(ago * 13 + ri) < 0.2 * f ? { archived: 1 } : {}),
           ...(noise(ago * 17 + ri) < 0.15 * f ? { chats: 1 } : {}),
@@ -110,7 +112,7 @@ function demoPlan(now: number): StatsFile['plan'] {
 
 /**
  * Someone who has all but the extras (BELUGA_DEMO_STATS=sparse): only Claude, on a plan that has a
- * week but no 5-hour session, no GitHub CLI (no pull requests), and never dictating.
+ * week but no 5-hour session, no GitHub CLI (no pull requests), and never dictating; how fast they type isn't known yet.
  */
 export function sparseDemoStats(projects: readonly Project[], now: number): Pick<StatsFile, 'days' | 'hours' | 'prs' | 'plan'> {
   const full = demoStats(projects, now);
@@ -118,7 +120,7 @@ export function sparseDemoStats(projects: readonly Project[], now: number): Pick
   for (const [key, day] of Object.entries(full.days)) {
     const kept: StatsFile['days'][string] = {};
     for (const [root, agents] of Object.entries(day)) {
-      const { dictationMs: _, ...claude } = agents.claude ?? {};
+      const { dictationMs: _, typed: _t, typingMs: _ms, ...claude } = agents.claude ?? {};
       if (agents.claude) kept[root] = { claude };
     }
     days[key] = kept;

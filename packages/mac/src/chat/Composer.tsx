@@ -89,6 +89,7 @@ import { handleInvite } from '../lib/invite-command.js';
 import { canSchedule, scheduleCommand } from './schedule-model.js';
 import { useScheduleMode } from './schedule-mode.js';
 import { usePlanBeside } from '../lib/panel.js';
+import { suggestedNext, takesSuggestion } from './next-message.js';
 import s from './composer.module.css';
 import m from './max.module.css';
 import d from './draft.module.css';
@@ -271,6 +272,7 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
       project: projectOfView(full),
       placeholder: placeholderOf(full, pending ? { pending } : {}, factoryModel),
       answering: answeringIn(full.questions, channelOf(full.view)),
+      suggestion: full.prefs.promptSuggestions ? full.suggestions?.[channelOf(full.view)] : undefined,
     }),
     sameComposer,
   );
@@ -906,6 +908,10 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
     if (picked.caret !== undefined) caretAfterDraw(ref, caretAfter(picked, written));
   }
 
+  // What your agent thinks you'll say next, as grey text in the empty box; Tab writes it there (BLG-1799).
+  const plainBox = !shared && !readOnly && !pending && !aside && !sched.on && !to && !answering && mode !== 'tasks' && !switching?.pending;
+  const next = suggestedNext({ suggestion: state.suggestion, buffer, working: compose.busy || compose.queued > 0, plainBox, waiting: commentsWaiting || att.files.length > 0 });
+
   const onKey = (e: React.KeyboardEvent<HTMLTextAreaElement>): void => {
     // Enter while an input method is composing (Japanese, Chinese…) picks the characters.
     if (e.nativeEvent.isComposing || e.keyCode === 229) return;
@@ -922,6 +928,11 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
     // A message that starts with a time: Tab makes it a schedule, esc hides the offer (BLG-1376).
     if (e.key === 'Tab' && !e.shiftKey && !modKey && !aside && !pending && sched.take()) {
       e.preventDefault();
+      return;
+    }
+    if (next && takesSuggestion(e)) {
+      e.preventDefault();
+      set(next);
       return;
     }
     if (e.key === 'Escape' && !aside && !pending && sched.decline()) return;
@@ -1083,12 +1094,12 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
           <MentionHighlighter text={buffer} world={mentionWorld} input={ref} className={s.input ?? ""} keys={keys.names} entering={keys.entering} commands={commandNames} time={sched.span} />
           <textarea
             ref={ref}
-            className={`${s.input} ${s.overHighlight} selectable`}
+            className={cx(s.input, s.overHighlight, next && s.suggested, 'selectable')}
             data-composer
             rows={1}
             value={buffer}
             disabled={readOnly}
-            placeholder={sched.on ? 'What to send into this chat then…' : aside ? `Ask ${agentHere} something on the side…` : to ? `Message ${recipientLabel(to)}` : mode === 'tasks' && !livePlan?.body && !livePlan?.draft?.milestones.length ? `Describe what to build: ${agent} plans it into milestones and tasks` : switching?.pending && switching.target ? `Your next message continues this on ${switching.target.place.name}` : state.placeholder}
+            placeholder={next ? next : sched.on ? 'What to send into this chat then…' : aside ? `Ask ${agentHere} something on the side…` : to ? `Message ${recipientLabel(to)}` : mode === 'tasks' && !livePlan?.body && !livePlan?.draft?.milestones.length ? `Describe what to build: ${agent} plans it into milestones and tasks` : switching?.pending && switching.target ? `Your next message continues this on ${switching.target.place.name}` : state.placeholder}
             onChange={(e) => {
               const before = buffer;
               set(e.target.value);
@@ -1103,6 +1114,7 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
             }}
             spellCheck
           />
+          {next ? <span className={s.suggestedKey} aria-hidden><Kbd>Tab</Kbd></span> : null}
           {keys.ghost}
         </div>
         <div className={s.bar} data-busy={queueing || compose.busy ? '' : undefined}>

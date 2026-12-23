@@ -6,16 +6,20 @@ import { belugaHome } from '../../../core/home.js';
 /**
  * The browser the user picked in a conversation (Claude in Chrome's select_browser or
  * switch_browser), by Claude Code session. Kept in a file: each turn is a new Claude Code, and the
- * pick holds for the whole conversation (BLG-1785).
+ * pick holds for the whole conversation (BLG-1785). `by` says why it may be used: it was on this
+ * computer, or the user allowed one elsewhere on a card. A pick kept before BLG-1789 has neither, as
+ * an agent may have made it by itself: it is left out.
  */
 
 const KEEP = 200;
-const File = z.array(z.object({ session: z.string().min(1).max(200), deviceId: z.string().min(1).max(64) }));
-type Kept = z.infer<typeof File>;
+const Pick = z.object({ session: z.string().min(1).max(200), deviceId: z.string().min(1).max(64), by: z.enum(['here', 'user']) });
+type Kept = readonly z.infer<typeof Pick>[];
+
+export type Picked = Omit<z.infer<typeof Pick>, 'session'>;
 
 export interface ChromePick {
-  get(): string | undefined;
-  set(deviceId: string): void;
+  get(): Picked | undefined;
+  set(picked: Picked): void;
 }
 
 export class ChromePicks {
@@ -27,9 +31,9 @@ export class ChromePicks {
 
   of(session: string): ChromePick {
     return {
-      get: () => this.picks.find((p) => p.session === session)?.deviceId,
-      set: (deviceId) => {
-        this.picks = [...this.picks.filter((p) => p.session !== session), { session, deviceId }].slice(-KEEP);
+      get: () => this.picks.find((p) => p.session === session),
+      set: ({ deviceId, by }) => {
+        this.picks = [...this.picks.filter((p) => p.session !== session), { session, deviceId, by }].slice(-KEEP);
         this.save();
       },
     };
@@ -49,8 +53,8 @@ export class ChromePicks {
 
 function load(file: string): Kept {
   try {
-    const parsed = File.safeParse(JSON.parse(readFileSync(file, 'utf8')));
-    return parsed.success ? parsed.data : [];
+    const kept = z.array(z.unknown()).safeParse(JSON.parse(readFileSync(file, 'utf8')));
+    return (kept.data ?? []).flatMap((p) => Pick.safeParse(p).data ?? []);
   } catch {
     return [];
   }

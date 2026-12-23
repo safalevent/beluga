@@ -149,6 +149,10 @@
   flex: none;
   color: var(--text-2);
 }
+/* A long name (a microphone's) is cut before it takes the words' room. */
+.control > [role='combobox'] {
+  max-width: 220px;
+}
 .note {
   padding: 12px 14px;
   color: var(--text-3);

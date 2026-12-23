@@ -212,6 +212,24 @@
   color: var(--text-2);
   font-size: 0.86rem;
 }
+.ask {
+  background: var(--bg-press);
+}
+.askText {
+  flex: 1;
+  min-width: 0;
+}
+.keptText {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.key {
+  margin-left: 4px;
+  font: inherit;
+  opacity: 0.55;
+}
 .text {
   min-width: 0;
   overflow: hidden;

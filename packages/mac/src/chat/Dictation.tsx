@@ -1,9 +1,10 @@
-import type { Glyph } from '@beluga/shared/voice-glyphs.js';
+import { type Glyph, movingFrom } from '@beluga/shared/voice-glyphs.js';
 import { memo, type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Icon } from '../components/Icon.js';
-import { Tip, cx } from '../components/ui.js';
+import { Button, Tip, cx } from '../components/ui.js';
+import { thisComputer } from '../lib/os-words.js';
 import { accelLabel } from '../lib/dictation-model.js';
-import { cancelDictation, dictatingInto, dictationWave, type DictationState, errorIn, finishDictation, gettingLine, toggleDictation, useDictation, warmDictation } from '../lib/dictation.js';
+import { askingIn, cancelDictation, clearDictationError, copyKept, dictatingInto, dictationWave, type DictationState, errorIn, finishDictation, gettingLine, keptIn, pickWriter, stopDictation, toggleDictation, useDictation, voiceModelOf, warmDictation, writerName } from '../lib/dictation.js';
 import { usePrefs } from '../lib/prefs.js';
 import { chordLabel } from '../lib/shortcuts-model.js';
 import { HarpEdge } from '../voice/HarpEdge.js';
@@ -30,8 +31,8 @@ export function MicButton({ box }: { readonly box: React.RefObject<HTMLTextAreaE
     return (
       // Send and what's beside it wait while you talk (dictation.module.css): the check has their place.
       <span className={s.controls} data-voice-keep="">
-        <Tip label="Throw it away" keys="esc">
-          <button type="button" className={s.esc} aria-label="Cancel" onMouseDown={(e) => e.preventDefault()} onClick={cancelDictation}>
+        <Tip label="Stop" keys="esc">
+          <button type="button" className={s.esc} aria-label="Stop" onMouseDown={(e) => e.preventDefault()} onClick={stopDictation}>
             esc
           </button>
         </Tip>
@@ -58,6 +59,43 @@ export function MicButton({ box }: { readonly box: React.RefObject<HTMLTextAreaE
         <Icon name="mic" size={14} />
       </button>
     </Tip>
+  );
+}
+
+/** Before the first time: who should write it down. */
+function AskWriter() {
+  const prefs = usePrefs();
+  const local = voiceModelOf(prefs);
+  return (
+    <div className={cx(s.error, s.ask)} role="group" aria-label="Who writes down what you say?">
+      <Icon name="mic" size={12} />
+      <span className={s.askText}>
+        <b>Who writes down what you say?</b> With Claude, the sound goes to Anthropic{prefs.voiceMic ? ' and it uses the system microphone, not the one you picked' : ''}. {writerName(local)} stays on {thisComputer()}. Settings › Voice changes it later.
+      </span>
+      <Button onClick={() => pickWriter(local)}>{writerName(local)}</Button>
+      <Button onClick={() => pickWriter('claude')}>Claude</Button>
+      <Button variant="quiet" onClick={clearDictationError}>
+        Not Now
+      </Button>
+    </div>
+  );
+}
+
+/** Esc stopped it: copy what you said, or let it go. */
+function Kept({ words }: { readonly words: string }) {
+  return (
+    <div className={cx(s.error, s.ask)} role="group" aria-label="Keep what you said?">
+      <Icon name="mic" size={12} />
+      <span className={cx(s.askText, s.keptText)}>
+        <b>Keep what you said?</b> {words}
+      </span>
+      <Button variant="quiet" onClick={cancelDictation}>
+        Discard <kbd className={s.key}>esc</kbd>
+      </Button>
+      <Button onClick={copyKept}>
+        Copy <kbd className={s.key}>↩</kbd>
+      </Button>
+    </div>
   );
 }
 
@@ -140,6 +178,8 @@ export function DictationStrip({ box }: { readonly box: React.RefObject<HTMLText
   const d = useDictation();
   const on = d.kind !== 'off' && dictatingInto(box.current);
   const error = errorIn(box.current);
+  const asking = askingIn(box.current);
+  const kept = keptIn(box.current);
   // The strings close into the outline after it's over.
   const [closing, setClosing] = useState(false);
   const closed = useCallback(() => setClosing(false), []);
@@ -155,6 +195,10 @@ export function DictationStrip({ box }: { readonly box: React.RefObject<HTMLText
             <Icon name="mic" size={12} />
             <span className={s.text}>{error}</span>
           </div>
+        ) : asking ? (
+          <AskWriter />
+        ) : kept ? (
+          <Kept words={kept} />
         ) : null}
       </Unfold>
       {(on || closing) && around ? <HarpEdge box={around} levels={dictationWave} listening={on} onClosed={closed} /> : null}
@@ -164,7 +208,7 @@ export function DictationStrip({ box }: { readonly box: React.RefObject<HTMLText
 }
 
 /** What the words so far are, in one text ('…' for a part that couldn't be written down). */
-const textOf = (d: DictationState): string => (d.kind === 'listening' || d.kind === 'writing' ? d.phrases.map((p) => (p.status === 'failed' ? '…' : (p.text ?? ''))).filter(Boolean).join(' ') : '');
+const textOf = (d: DictationState): string => (d.kind === 'listening' || d.kind === 'writing' ? d.phrases.map((p) => p.text ?? (p.status === 'failed' ? '…' : '')).filter(Boolean).join(' ') : '');
 
 /** The microphone gives nothing at all (unplugged, muted by the system): said, or you'd talk for nothing. */
 function useDeaf(listening: boolean): boolean {
@@ -192,6 +236,7 @@ function Spoken({ state: d, input, around }: { readonly state: DictationState; r
   const [after] = useState(() => input.value.slice(input.selectionStart ?? input.value.length));
   const deaf = useDeaf(d.kind === 'listening');
   const text = textOf(d);
+  const from = movingFrom(text);
 
   // The box is told: its field and its other buttons step back (dictation.module.css).
   useLayoutEffect(() => {
@@ -223,8 +268,10 @@ function Spoken({ state: d, input, around }: { readonly state: DictationState; r
     fit();
     const watch = new ResizeObserver(fit);
     watch.observe(words);
+    // What's over the field (a question, an error) closes meanwhile: the words go with the field.
+    watch.observe(around);
     return () => watch.disconnect();
-  }, [input]);
+  }, [input, around]);
 
   // The cursor glides after the last letter; to a new line it goes at once.
   useEffect(() => {
@@ -251,7 +298,8 @@ function Spoken({ state: d, input, around }: { readonly state: DictationState; r
       <div className={s.words}>
         {before}
         {before && text && !/\s$/.test(before) ? ' ' : null}
-        <Letters text={text} />
+        {text.slice(0, from)}
+        <Letters text={text.slice(from)} />
         <span ref={end} className={s.end} />
         <span ref={caret} className={s.caret} aria-hidden="true" />
         {!text || deaf ? <span key={hint} className={cx(s.hint, deaf && s.deaf, d.kind === 'getting' && s.late)}>{hint}</span> : null}

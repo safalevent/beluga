@@ -4,7 +4,7 @@
 //! Its page (src/voicepill) listens and gets the words. This side owns the shortcut, the floating
 //! window (it never takes the keyboard, and clicks pass through it, so the app you're in keeps
 //! both), and puts the words there: pasted on a Mac (the clipboard gets back what it had), typed
-//! on Windows. When that can't be done, or it can't tell whether you were in a text box, the words
+//! on Windows. When that can't be done, or it can't see the words arrive in a text box, they
 //! stay on the clipboard too. In Beluga's own window the shortcut talks into the message box.
 
 use std::sync::Mutex;
@@ -16,12 +16,14 @@ use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 pub const LABEL: &str = "voice-pill";
-/// The pill, its two lines of words, and see-through room for its shadow (voicepill.module.css).
+/// The pill at its widest, the card it opens into, and see-through room for its shadow (voicepill.module.css).
 const WIDTH: f64 = 500.0;
-const HEIGHT: f64 = 126.0;
+const HEIGHT: f64 = 180.0;
 /// How far its window stays from the bottom of the screen (over the Dock or the taskbar).
-const MARGIN: f64 = 14.0;
+const MARGIN: f64 = 8.0;
 const KEY: &str = "voice-pill-key";
+/// The page says it still listens every minute (VoicePillWindow.tsx): this long without, and it's gone.
+const SAID_WITHIN: std::time::Duration = std::time::Duration::from_secs(130);
 
 #[derive(Debug, Default)]
 pub struct VoicePillState(Mutex<Model>);
@@ -32,6 +34,8 @@ struct Model {
     /// The page hears its keys. Until then the press that made it waits here.
     ready: bool,
     waiting: Option<&'static str>,
+    /// Counts the times it listened, so an old one's time limit leaves a newer one alone.
+    listened: u64,
 }
 
 fn with<R: Runtime, T>(app: &AppHandle<R>, f: impl FnOnce(&mut Model) -> T) -> Option<T> {
@@ -90,9 +94,12 @@ fn ensure<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<tauri::WebviewWindow<
         .focused(false)
         .focusable(false)
         .visible(false);
+    // The card's buttons take the first click, in whatever app you are.
+    #[cfg(target_os = "macos")]
+    let builder = builder.accept_first_mouse(true);
     // WebView2 started as every Beluga window starts it (src/media_access.rs).
     let builder = builder.additional_browser_args(crate::media_access::WEBVIEW2_ARGS);
-    let window = crate::menu::without_menu_bar(app, builder).build()?;
+    let window = crate::popup::build_quietly(|| crate::menu::without_menu_bar(app, builder).build())?;
     let _ = window.set_ignore_cursor_events(true);
     #[cfg(target_os = "macos")]
     {
@@ -138,9 +145,57 @@ fn hold_escape(app: &AppHandle, on: bool) {
     }
 }
 
+/// Return is the pill's only while it listens. Whatever happens to its page, the keyboard has it
+/// back a little after its page last said it listens.
+fn hold_return(app: &AppHandle, on: bool) {
+    let keys = app.global_shortcut();
+    let turn = with(app, |m| {
+        m.listened += 1;
+        m.listened
+    });
+    if !on {
+        let _ = keys.unregister("Enter");
+        return;
+    }
+    if !keys.is_registered("Enter") {
+        let _ = keys.on_shortcut("Enter", |app, _, event| {
+            if event.state == ShortcutState::Pressed {
+                tell(app, "enter");
+            }
+        });
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(SAID_WITHIN);
+        if with(&app, |m| m.listened) == turn {
+            let _ = app.global_shortcut().unregister("Enter");
+        }
+    });
+}
+
+/// The page listens or asks (`on`), or neither. While it asks, clicks reach its buttons.
+#[tauri::command]
+pub async fn voice_pill_listening(app: AppHandle, on: bool, asks: bool) {
+    hold_return(&app, on);
+    if let Some(w) = app.get_webview_window(LABEL) {
+        let _ = w.set_ignore_cursor_events(!asks);
+    }
+}
+
+/// What you said, on the clipboard: your answer after esc.
+#[tauri::command]
+pub async fn voice_pill_copy(app: AppHandle, text: String) -> Result<(), String> {
+    hold_escape(&app, false);
+    hold_return(&app, false);
+    app.clipboard().write_text(text).map_err(|e| e.to_string())
+}
+
 fn pressed(app: &AppHandle) {
-    // In Beluga, the words go into its message box.
-    let in_beluga = app
+    // In Beluga, the words go into its message box; a pill already showing gets its own keys.
+    let showing = app
+        .get_webview_window(LABEL)
+        .is_some_and(|w| w.is_visible().unwrap_or(false));
+    let in_beluga = !showing && app
         .get_webview_window("main")
         .is_some_and(|w| w.is_focused().unwrap_or(false));
     if in_beluga {
@@ -199,6 +254,7 @@ pub fn voice_pill_ready(app: AppHandle) -> Option<&'static str> {
 #[tauri::command]
 pub fn voice_pill_hide(app: AppHandle) {
     hold_escape(&app, false);
+    hold_return(&app, false);
     if let Some(w) = app.get_webview_window(LABEL) {
         crate::popup::hide_quietly(&w);
     }
@@ -209,6 +265,7 @@ pub fn voice_pill_hide(app: AppHandle) {
 #[tauri::command]
 pub async fn voice_pill_paste(app: AppHandle, text: String) -> Result<&'static str, String> {
     hold_escape(&app, false);
+    hold_return(&app, false);
     let copy = |app: &AppHandle| {
         app.clipboard()
             .write_text(text.clone())
@@ -256,7 +313,7 @@ mod put {
     use objc2_foundation::{NSArray, NSData, NSString};
     use std::ffi::c_void;
     use std::sync::mpsc;
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
     use tauri::AppHandle;
 
     type Ref = *const c_void;
@@ -271,13 +328,33 @@ mod put {
         fn CGEventSourceCreate(state: i32) -> Ref;
         fn CGEventSourceFlagsState(state: i32) -> u64;
         fn CGEventCreateKeyboardEvent(source: Ref, key: u16, down: bool) -> Ref;
-        fn CGEventKeyboardSetUnicodeString(event: Ref, length: usize, text: *const u16);
         fn CGEventSetFlags(event: Ref, flags: u64);
         fn CGEventPost(tap: u32, event: Ref);
     }
     #[link(name = "CoreFoundation", kind = "framework")]
     extern "C" {
         fn CFRelease(cf: Ref);
+        fn CFEqual(a: Ref, b: Ref) -> u8;
+        fn CFDataGetBytePtr(data: Ref) -> *const u8;
+    }
+    #[link(name = "Carbon", kind = "framework")]
+    extern "C" {
+        static kTISPropertyUnicodeKeyLayoutData: Ref;
+        fn TISCopyCurrentKeyboardLayoutInputSource() -> Ref;
+        fn TISGetInputSourceProperty(source: Ref, key: Ref) -> Ref;
+        fn LMGetKbdType() -> u8;
+        fn UCKeyTranslate(
+            layout: *const u8,
+            key: u16,
+            action: u16,
+            modifiers: u32,
+            keyboard: u32,
+            options: u32,
+            dead: *mut u32,
+            most: usize,
+            length: *mut usize,
+            text: *mut u16,
+        ) -> i32;
     }
 
     const SOURCE_PRIVATE: i32 = -1;
@@ -287,53 +364,117 @@ mod put {
     /// Shift, Control, Option, Command.
     const MODIFIERS: u64 = (1 << 17) | (1 << 18) | (1 << 19) | COMMAND;
     const KEY_V: u16 = 9;
-    /// The app reads the clipboard after it gets the keys: this long before it gets back what it had.
-    const READS_IT: Duration = Duration::from_millis(450);
+    /// The app reads the clipboard after it gets the keys: this long for the words to show in its text box.
+    const READS_IT: Duration = Duration::from_millis(900);
+    const LOOKS_EVERY: Duration = Duration::from_millis(40);
+    /// They showed: a moment more before the clipboard gets back what it had.
+    const SETTLES: Duration = Duration::from_millis(150);
 
-    /// The focused element takes text: its selected text can be set.
-    fn in_text_box() -> bool {
-        // SAFETY: the elements are released once each; the names are live NSStrings (toll-free CFStrings).
-        unsafe {
-            let system = AXUIElementCreateSystemWide();
-            if system.is_null() {
-                return false;
-            }
-            AXUIElementSetMessagingTimeout(system, 0.25);
-            let focused = NSString::from_str("AXFocusedUIElement");
-            let mut element: Ref = std::ptr::null();
-            let got = AXUIElementCopyAttributeValue(
-                system,
-                Retained::as_ptr(&focused).cast(),
-                &mut element,
-            );
-            CFRelease(system);
-            if got != 0 || element.is_null() {
-                return false;
-            }
-            let selected = NSString::from_str("AXSelectedText");
-            let mut settable = 0u8;
-            let asked = AXUIElementIsAttributeSettable(
-                element,
-                Retained::as_ptr(&selected).cast(),
-                &mut settable,
-            );
-            CFRelease(element);
-            asked == 0 && settable != 0
+    /// A CoreFoundation object of ours, let go when dropped.
+    struct Owned(Ref);
+    impl Drop for Owned {
+        fn drop(&mut self) {
+            // SAFETY: made from a call that gave us our own reference, released once.
+            unsafe { CFRelease(self.0) }
         }
     }
 
+    fn attribute(element: &Owned, name: &str) -> Option<Owned> {
+        let name = NSString::from_str(name);
+        let mut value: Ref = std::ptr::null();
+        // SAFETY: a live element; the name is a live NSString (a toll-free CFString).
+        let got = unsafe {
+            AXUIElementCopyAttributeValue(element.0, Retained::as_ptr(&name).cast(), &mut value)
+        };
+        (got == 0 && !value.is_null()).then_some(Owned(value))
+    }
+
+    /// The text box you're in: the focused element, when its selected text can be set.
+    fn text_box() -> Option<Owned> {
+        // SAFETY: a new element of ours, checked before it's used.
+        let system = unsafe { AXUIElementCreateSystemWide() };
+        if system.is_null() {
+            return None;
+        }
+        let system = Owned(system);
+        // SAFETY: a live element.
+        unsafe { AXUIElementSetMessagingTimeout(system.0, 0.25) };
+        let element = attribute(&system, "AXFocusedUIElement")?;
+        let selected = NSString::from_str("AXSelectedText");
+        let mut settable = 0u8;
+        // SAFETY: as in `attribute`.
+        let asked = unsafe {
+            AXUIElementIsAttributeSettable(
+                element.0,
+                Retained::as_ptr(&selected).cast(),
+                &mut settable,
+            )
+        };
+        (asked == 0 && settable != 0).then_some(element)
+    }
+
+    /// How much text is in it and where its cursor is: words that arrive change one of them.
+    struct Look([Option<Owned>; 2]);
+    impl Look {
+        fn at(element: &Owned) -> Self {
+            Self(["AXNumberOfCharacters", "AXSelectedTextRange"].map(|n| attribute(element, n)))
+        }
+        /// Something both times could tell is another now.
+        fn differs(&self, now: &Self) -> bool {
+            self.0.iter().zip(&now.0).any(|(a, b)| match (a, b) {
+                // SAFETY: two live objects.
+                (Some(a), Some(b)) => unsafe { CFEqual(a.0, b.0) == 0 },
+                _ => false,
+            })
+        }
+    }
+
+    /// The key that is V with ⌘ on your keyboard's layout (on Dvorak it's another one). Main thread only.
+    fn key_v() -> u16 {
+        /// UCKeyTranslate's: a key going down, ⌘ held, no dead keys.
+        const DOWN: u16 = 0;
+        const WITH_COMMAND: u32 = 1;
+        const NO_DEAD_KEYS: u32 = 1;
+        // SAFETY: the layout's data lives as long as its source, which is released after the last use.
+        unsafe {
+            let source = TISCopyCurrentKeyboardLayoutInputSource();
+            if source.is_null() {
+                return KEY_V;
+            }
+            let source = Owned(source);
+            let data = TISGetInputSourceProperty(source.0, kTISPropertyUnicodeKeyLayoutData);
+            if data.is_null() {
+                return KEY_V;
+            }
+            let layout = CFDataGetBytePtr(data);
+            let keyboard = u32::from(LMGetKbdType());
+            let is_v = |key: u16| {
+                let (mut dead, mut length, mut text) = (0u32, 0usize, [0u16; 4]);
+                let done = UCKeyTranslate(
+                    layout, key, DOWN, WITH_COMMAND, keyboard, NO_DEAD_KEYS, &mut dead,
+                    text.len(), &mut length, text.as_mut_ptr(),
+                );
+                done == 0 && length == 1 && text[0] == u16::from(b'v')
+            };
+            if is_v(KEY_V) {
+                return KEY_V;
+            }
+            (0..50).find(|k| is_v(*k)).unwrap_or(KEY_V)
+        }
+    }
+
+    /// ⌘V, as plain keys. Never with the letter set on them (CGEventKeyboardSetUnicodeString): an app
+    /// then doesn't take them for its Paste, and nothing happens.
     fn press_paste() {
+        let key = key_v();
         // SAFETY: events and their source are created and released here.
         unsafe {
             let source = CGEventSourceCreate(SOURCE_PRIVATE);
             for down in [true, false] {
-                let event = CGEventCreateKeyboardEvent(source, KEY_V, down);
+                let event = CGEventCreateKeyboardEvent(source, key, down);
                 if event.is_null() {
                     continue;
                 }
-                // The letter too: on a keyboard where V is another key, apps still see ⌘V.
-                let v = [u16::from(b'v')];
-                CGEventKeyboardSetUnicodeString(event, 1, v.as_ptr());
                 CGEventSetFlags(event, COMMAND);
                 CGEventPost(TAP_SESSION, event);
                 CFRelease(event);
@@ -425,39 +566,42 @@ mod put {
         if !super::wait_for_keys_up(|| unsafe { CGEventSourceFlagsState(SOURCE_SESSION) } & MODIFIERS != 0) {
             return Put::No;
         }
-        let sure = in_text_box();
+        let element = text_box();
+        let before = element.as_ref().map(Look::at);
         let (done, wait) = mpsc::channel();
         let words = text.to_owned();
-        let handle = app.clone();
         let asked = app.run_on_main_thread(move || {
-            let Some((kept, count)) = swap(&words) else {
-                let _ = done.send(false);
-                return;
-            };
-            press_paste();
-            let _ = done.send(true);
-            // Kept on the main thread, where it was read: the wait is elsewhere.
-            let kept = MainOnly(kept);
-            std::thread::spawn(move || {
-                std::thread::sleep(READS_IT);
-                let _ = handle.run_on_main_thread(move || {
-                    let kept = kept;
-                    if sure {
-                        give_back(&kept.0, count);
-                    }
-                });
-            });
+            let kept = swap(&words);
+            if kept.is_some() {
+                press_paste();
+            }
+            let _ = done.send(kept.map(|(kept, count)| (MainOnly(kept), count)));
         });
-        if asked.is_err() || !wait.recv_timeout(Duration::from_secs(2)).unwrap_or(false) {
+        if asked.is_err() {
             return Put::No;
         }
-        if sure {
-            Put::Sure
-        } else {
-            // The app reads the clipboard first: the words are copied again, for you to keep, after.
-            std::thread::sleep(READS_IT);
-            Put::Unsure
+        let Ok(Some((kept, count))) = wait.recv_timeout(Duration::from_secs(2)) else {
+            return Put::No;
+        };
+        // Only words seen to arrive are sure: else they stay on the clipboard, for you to paste.
+        let end = Instant::now() + READS_IT;
+        let mut arrived = false;
+        while !arrived && Instant::now() < end {
+            std::thread::sleep(LOOKS_EVERY);
+            arrived = match (&element, &before) {
+                (Some(e), Some(b)) => b.differs(&Look::at(e)),
+                _ => false,
+            };
         }
+        if !arrived {
+            return Put::Unsure;
+        }
+        std::thread::sleep(SETTLES);
+        let _ = app.run_on_main_thread(move || {
+            let kept = kept;
+            give_back(&kept.0, count);
+        });
+        Put::Sure
     }
 
     /// Made and used on the main thread only; it just travels through the thread that waits.

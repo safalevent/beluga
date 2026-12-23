@@ -158,8 +158,22 @@ function setup(opts: { claudeArgs?: string[]; project?: boolean } = {}) {
 describe('Chrome on your agent’s runs', () => {
   it('one Beluga sent for you (a thread, a plan’s step, a follow-up) or a Sentinel run uses it as usual too', async () => {
     const { ask } = setup();
-    expect((await ask()).chrome).toEqual({});
-    expect((await ask({ channel: SENTINEL })).chrome).toEqual({});
+    for (const run of [await ask(), await ask({ channel: SENTINEL })]) {
+      expect(run.chrome).toBeDefined();
+      expect(run.chrome!.ask).toBeUndefined();
+    }
+  });
+
+  it('a Chrome on another computer asks you on a card, every time; a Sentinel run can’t (BLG-1789)', async () => {
+    const { ask, store, host } = setup();
+    expect((await ask({ channel: SENTINEL })).chrome!.askElsewhere).toBeUndefined();
+    const said = (await ask()).chrome!.askElsewhere!('"Mac mini"');
+    await waitFor(() => store.getState().approvals.length > 0);
+    const card = store.getState().approvals[0]!;
+    expect(card).toMatchObject({ once: true });
+    expect(card.detail).toContain('Mac mini');
+    host.answerApproval('no', card.id);
+    expect(await said).toBe(false);
   });
 
   it('none at all when your launch flags say --no-chrome', async () => {

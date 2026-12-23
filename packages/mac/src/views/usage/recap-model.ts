@@ -1,5 +1,6 @@
 import type { AppState } from '@beluga/core/store.js';
 import { type StatsSnapshot, streaks, totalsBy, totalsOf } from '@beluga/shared/stats.js';
+import { SPEAK_WPM } from '@beluga/shared/typing-pace.js';
 import type { IconName } from '../../components/Icon.js';
 import { duration, favouriteHour, groupOf } from './stats-model.js';
 import { type Title, titlesOf } from './titles.js';
@@ -31,7 +32,6 @@ export interface Slide {
 
 const HOUR = 3_600_000;
 const NOVEL = 450_000;
-const WORDS_PER_MIN = 130;
 const hoursOf = (ms: number): string => (ms >= HOUR ? `${Math.round(ms / HOUR).toLocaleString()} hours` : duration(ms));
 
 export function recapSlides(stats: StatsSnapshot, state: Pick<AppState, 'projects'>, name: string, now: number, worn?: Title): Slide[] {
@@ -57,7 +57,7 @@ export function recapSlides(stats: StatsSnapshot, state: Pick<AppState, 'project
       note: `${compact(all.chars)} characters, about ${Math.round(all.chars / all.prompts)} a prompt.${hour ? ` Mostly on ${hour.day} around ${hour.time}.` : ''}`,
     });
   if (all.pasted > 0) slides.push({ id: 'pasted', color: 'var(--series-4)', icon: 'clip', lead: 'You pasted', value: all.pasted, format: (n) => compact(n), after: 'characters', note: all.pasted >= NOVEL / 2 ? `That’s ${(all.pasted / NOVEL).toFixed(1)} novels’ worth. Ctrl-C, Ctrl-V, legend.` : `About ${Math.max(1, Math.round(all.pasted / 1800))} pages of text.` });
-  if (all.dictationMs > 0) slides.push({ id: 'voice', color: 'var(--series-5)', icon: 'mic', lead: 'You talked to your agents for', value: all.dictationMs, format: (n) => duration(n), note: `Around ${compact(Math.round((all.dictationMs / 60_000) * WORDS_PER_MIN))} words, no typing.` });
+  if (all.dictationMs > 0) slides.push({ id: 'voice', color: 'var(--series-5)', icon: 'mic', lead: 'You talked to your agents for', value: all.dictationMs, format: (n) => duration(n), note: `Around ${compact(Math.round((all.dictationMs / 60_000) * SPEAK_WPM))} words, no typing.` });
   if (byProject.length) {
     const top = byProject[0]!;
     const sum = byProject.reduce((n, [, t]) => n + t.agentMs, 0);

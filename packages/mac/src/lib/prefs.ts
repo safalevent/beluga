@@ -164,6 +164,8 @@ export interface UiPrefs {
   readonly menuBar: MenuBarLook;
   /** Settings › Voice (BLG-146): what writes down what you say ('suggested': Claude when it can, else the model for the language). */
   readonly voiceModel: 'suggested' | 'claude' | 'whisper-turbo' | 'parakeet';
+  /** You picked who writes it down (at the first microphone click, or in Settings): it isn't asked again. */
+  readonly voicePicked: boolean;
   /** You were told once that Claude writes it down, so what you say goes to Anthropic. */
   readonly voiceClaudeTold: boolean;
   /** The language you speak ('auto': the model tells). */
@@ -178,8 +180,6 @@ export interface UiPrefs {
   readonly voicePill: boolean;
   /** Your last words glide by in the voice pill. */
   readonly voicePillWords: boolean;
-  /** How many times the pill has said how to end it (it stops after a few). */
-  readonly voicePillHints: number;
   /** The microphone dictation listens to (a device id; '' : the one macOS uses). Calls pick their own. */
   readonly voiceMic: string;
   /** Settings › Keyboard (BLG-289): the shortcuts you gave other keys (the rest keep theirs). */
@@ -288,6 +288,7 @@ export const DEFAULT_PREFS: UiPrefs = {
   maxFire: DEFAULT_FIRE,
   menuBar: DEFAULT_MENU_BAR,
   voiceModel: 'suggested',
+  voicePicked: false,
   voiceClaudeTold: false,
   voiceLanguage: 'auto',
   voiceShortcut: 'Alt+Space',
@@ -295,7 +296,6 @@ export const DEFAULT_PREFS: UiPrefs = {
   voiceAnyApp: false,
   voicePill: false,
   voicePillWords: true,
-  voicePillHints: 0,
   voiceMic: '',
   shortcuts: {},
 };

@@ -15,6 +15,9 @@ export interface StatCounts {
   readonly pasted: number;
   /** How long you dictated (ms). */
   readonly dictationMs: number;
+  /** Characters you typed key by key, and how long that took without the pauses (ms): how fast you type. */
+  readonly typed: number;
+  readonly typingMs: number;
   /** How long your agent worked on your runs (ms). */
   readonly agentMs: number;
   /** Runs it did. */
@@ -31,7 +34,7 @@ export interface StatCounts {
 }
 
 export type StatKey = keyof StatCounts;
-export const STAT_KEYS: readonly StatKey[] = ['prompts', 'chars', 'pasted', 'dictationMs', 'agentMs', 'runs', 'worktrees', 'chats', 'archived', 'tokens', 'cost'];
+export const STAT_KEYS: readonly StatKey[] = ['prompts', 'chars', 'pasted', 'dictationMs', 'typed', 'typingMs', 'agentMs', 'runs', 'worktrees', 'chats', 'archived', 'tokens', 'cost'];
 export const ZERO: StatCounts = Object.freeze(Object.fromEntries(STAT_KEYS.map((k) => [k, 0])) as unknown as StatCounts);
 
 /** Runtimes ("claude", "codex", "local", …); "" when nobody's agent is involved (pasting, dictation outside a run). */

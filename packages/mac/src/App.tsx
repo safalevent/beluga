@@ -1,6 +1,7 @@
 import { TransferStack } from './chat/TransferStack.js';
 import type { SettingsSection } from '@beluga/ui/settings-menus.js';
 import { useDictationSetup } from './lib/dictation.js';
+import { useTypingPace } from './lib/typing-pace.js';
 import * as Tooltip from '@radix-ui/react-tooltip';
 import { useEffect } from 'react';
 import { channelOf } from '@beluga/core/store.js';
@@ -196,6 +197,8 @@ export function App() {
   useMoveHereRunner(client, ui.windowStore);
   // Speaking instead of typing: the talk shortcut, ↩ and esc while listening (Settings › Voice).
   useDictationSetup(client);
+  // How fast you type, for Usage: two numbers, never the words.
+  useTypingPace(client);
   useRememberProject();
   // When done picks this window kept before they were the project's own (BLG-973): moved to the daemon once.
   useMoveLandChoices();

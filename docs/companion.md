@@ -729,12 +729,12 @@ Advanced at the bottom. Learn it once and it works everywhere.
   or a file from the phone. The answer comes back into that conversation, with a notification if you
   left. The **microphone** beside Send (here and in a conversation's box)
   speaks instead of typing (`lib/voice.ts`, `lib/voice-session.ts`): each pause of three seconds cuts
-  a phrase that's written down at once while you go on (a pause never stops the recording) (up to two minutes), so the words are ready when you stop.
+  a phrase that's written down at once while you go on (a pause never stops the recording, however long it gets; five minutes without a word do, and the words go into the field), so the words are ready when you stop.
   **■** puts them in the field to edit; **↑** sends them as you said them once the last phrase is
   written (the conversation opens with it). While it records, the stage takes the field's place (`components/Voice.tsx`), in the field's own type:
   the words arriving phrase by phrase where they'll stay, a shimmer where one is still being written, a
-  light tick at each pause, and under them the voice pill (`components/VoicePill.tsx`, drawn on the UI
-  thread, its bars from `src/shared/voice-pill.ts` as on the desktop). The microphone opens at the tap:
+  light tick at each pause, and under them your voice as bars, with the time (`components/VoicePill.tsx`,
+  drawn on the UI thread, from `src/shared/voice-pill.ts` as on the desktop). The microphone opens at the tap:
   what you say while the model gets ready is kept and written down once it's there. Where and by which model is
   **Settings › Voice** (BLG-142): four presets (Quick or Best on this phone: Whisper Base 57 MB,
   Whisper Turbo 547 MB; Best or Fastest on your Mac: Whisper Turbo, Parakeet), the one Beluga

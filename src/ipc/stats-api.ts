@@ -14,11 +14,12 @@ export const STATS_API = {
   'stats.get': { args: z.tuple([]) },
   // You and your friends on prompt characters, merged PRs and agent time, a day at a time → LeaderboardView (BLG-904).
   'stats.leaderboard': { args: z.tuple([]) },
-  // You pasted text into the composer (its length only), or dictated for `ms`.
+  // You pasted text into the composer (its length only), dictated for `ms`, or typed `chars` characters in `ms`.
   'stats.note': {
     args: z.tuple([
       z.discriminatedUnion('kind', [
         z.object({ kind: z.literal('paste'), chars: z.number().int().min(1).max(10_000_000), channel: Channel }).strict(),
+        z.object({ kind: z.literal('typing'), chars: z.number().int().min(1).max(100_000), ms: z.number().int().min(1).max(3_600_000) }).strict(),
         z.object({ kind: z.literal('dictation'), ms: z.number().int().min(1).max(3_600_000), channel: Channel }).strict(),
       ]),
     ]),

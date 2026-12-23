@@ -1,5 +1,5 @@
-import { expect, it } from 'vitest';
-import { piecesOf, regraph } from '../src/shared/voice-glyphs.js';
+import { describe, expect, it } from 'vitest';
+import { movingFrom, piecesOf, regraph } from '../src/shared/voice-glyphs.js';
 
 it('keeps every letter that stayed when what was heard changes, wherever the change is', () => {
   let n = 0;
@@ -21,4 +21,16 @@ it('keeps every letter that stayed when what was heard changes, wherever the cha
 it('never takes apart letters that belong together', () => {
   expect(piecesOf('s\u0327o\u0308')).toEqual(['s\u0327', 'o\u0308']);
   expect(piecesOf('नमस्ते दुनिया')).toEqual(['नमस्ते', ' ', 'दुनिया']);
+});
+
+describe('a long text', () => {
+  it('moves only at its end, which starts at a word and moves on in steps', () => {
+    const words = (n: number): string => Array.from({ length: n }, (_, i) => `word${i}`).join(' ');
+    expect(movingFrom(words(50))).toBe(0);
+    const long = words(2_000);
+    const from = movingFrom(long);
+    expect(long[from]).toBe(' ');
+    expect(long.length - from).toBeLessThan(1_000);
+    expect(movingFrom(`${long} more`)).toBe(from);
+  });
 });

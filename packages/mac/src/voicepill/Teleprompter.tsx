@@ -1,28 +1,28 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { cx } from '../components/ui.js';
+import { movingFrom } from '@beluga/shared/voice-glyphs.js';
 import { useTyped } from '../voice/use-typed.js';
 import s from './teleprompter.module.css';
 
 /**
  * Your last words on one line in the open pill, like a teleprompter: each letter settling into
- * place, and the line gliding left under them, so the newest are always near the middle and the
- * older ones fade out. Nothing jumps: when letters come, go or change, the ones there stay where they
+ * place. A short line sits in the middle, under the bars; a longer one glides left, its older words fading out there. Nothing jumps: when letters come, go or change, the ones there stay where they
  * are and the whole line glides on from there.
  */
 
 /** Letters kept on the line: more than fit in view. */
 const KEPT = 110;
-/** A line shorter than this much of the width sits in the middle; a longer one keeps its end here. */
-const END = 0.86;
 /** How soon the line catches up (ms): slow enough to read. */
 const GLIDE_MS = 210;
+/** While it still fits, it keeps up with the pill growing around it (voicepill.module.css). */
+const FITS_MS = 60;
 
 const still = (): boolean => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-export function Teleprompter({ text, quiet, away }: { readonly text: string; readonly quiet?: boolean; readonly away?: boolean }) {
+export function Teleprompter({ text, quiet, away, fromStart, onWidth }: { readonly text: string; readonly quiet?: boolean; readonly away?: boolean; /** A short line starts at the left, after a mark. */ readonly fromStart?: boolean; /** How much room its line takes now (px). */ readonly onWidth?: (width: number) => void }) {
   const view = useRef<HTMLDivElement>(null);
   const line = useRef<HTMLSpanElement>(null);
-  const letters = useTyped(text, quiet || still()).slice(-KEPT);
+  const letters = useTyped(text.slice(movingFrom(text)), quiet || still()).slice(-KEPT);
   /** Where the line is, and where one of its letters was, to hold it there. */
   const x = useRef<number | undefined>(undefined);
   const held = useRef<ReadonlyMap<number, number>>(new Map());
@@ -38,17 +38,18 @@ export function Teleprompter({ text, quiet, away }: { readonly text: string; rea
       x.current = same ? x.current + held.current.get(same.id)! - now.get(same.id)! : undefined;
     }
     held.current = now;
+    onWidth?.(Math.min(el.offsetWidth, view.current!.clientWidth));
     place();
   }, [letters]);
 
   const goal = (): number => {
-    const width = line.current!.offsetWidth;
-    const room = view.current!.clientWidth;
-    return Math.min((room - width) / 2, room * END - width);
+    const free = view.current!.clientWidth - line.current!.offsetWidth;
+    return free < 0 ? free : fromStart ? 0 : free / 2;
   };
   const place = (): void => {
     if (!line.current || !view.current) return;
     x.current ??= goal();
+    view.current.classList.toggle(s.over!, x.current < -1);
     line.current.style.transform = `translate3d(${x.current.toFixed(2)}px, 0, 0)`;
   };
 
@@ -61,7 +62,7 @@ export function Teleprompter({ text, quiet, away }: { readonly text: string; rea
       before = now;
       if (line.current && view.current && x.current !== undefined) {
         const to = goal();
-        x.current = calm ? to : x.current + (to - x.current) * (1 - Math.exp(-dt / GLIDE_MS));
+        x.current = calm ? to : x.current + (to - x.current) * (1 - Math.exp(-dt / (to < 0 ? GLIDE_MS : FITS_MS)));
         place();
       }
       raf = requestAnimationFrame(step);

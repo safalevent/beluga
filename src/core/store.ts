@@ -526,6 +526,8 @@ export interface Prefs {
   readonly planDefaults?: import('../shared/plan-defaults.js').PlanDefaults;
   /** Claude keeps screenshots and scratch output in the workspace's git-ignored `.beluga/scratch/` folder (watched live in the Mac app). */
   readonly scratchFolder: boolean;
+  /** Your agent suggests your next message as grey text in the empty box, after a turn you sent (BLG-1799). Each is a short request that counts toward your usage. */
+  readonly promptSuggestions: boolean;
   /** A file previewed in the Mac app's panel (Files, Scratch) wraps its long lines; off, they scroll sideways. Kept per computer. */
   readonly panelWrap: boolean;
   /** A project chat's agent can turn the conversation into a plan of the chat's own, and close it (plan_open, plan_close). Off by default. */
@@ -794,6 +796,8 @@ export interface DomainState extends PlaceRunsSlice, CollabState, WorkState, Net
   readonly compactions: Readonly<Record<string, Compaction>>;
   /** Side questions (/btw) per conversation, while they're open. */
   readonly btw: Readonly<Record<string, Btw>>;
+  /** Your next message as your agent suggests it, per conversation: from a turn's end until the next one is asked for (BLG-1799). */
+  readonly suggestions: Readonly<Record<string, string>>;
   /** Env changes found in a worktree that's about to be archived or deleted. */
   readonly envChanges: Readonly<Record<string, readonly EnvChange[]>>;
   /** Worktrees whose env files changed and the main folder doesn't have it: copy it there, or keep it here (BLG-369). */
@@ -951,6 +955,8 @@ export type Action =
   | { type: 'context_reset'; channel: string }
   /** A conversation's side question (/btw) changed; none: it was closed. */
   | { type: 'btw'; channel: string; btw?: Btw }
+  /** Your agent suggested your next message in a conversation; none: it no longer holds. */
+  | { type: 'suggestion'; channel: string; text?: string }
   /** What the attached screens look at changed (see core/attention.ts). */
   | { type: 'attention'; attention: Attention }
   | { type: 'my_shares'; shares: readonly MyShare[] }
@@ -1048,6 +1054,7 @@ export const DEFAULT_PREFS: Prefs = {
   branchPins: {},
   autopilotWait: AUTOPILOT_WAIT_DEFAULT,
   scratchFolder: true,
+  promptSuggestions: true,
   panelWrap: true,
   chatPlans: false,
   writingStyle: WRITING_STYLE_DEFAULT,
@@ -1088,6 +1095,7 @@ export function initialState(room: string, policy: Policy = 'ask', prefs: Partia
     context: {},
     compactions: {},
     btw: {},
+    suggestions: {},
     envChanges: {},
     envAsks: {},
     envSends: [],
@@ -1237,6 +1245,13 @@ export function orderQueued(log: readonly LogItem[], owner: string, ids: readonl
   const byId = new Map(slots.map((i) => [(log[i] as Extract<LogItem, { type: 'agent' }>).requestId, log[i]!]));
   const placed = new Map(slots.map((slot, k) => [slot, byId.get(ids[k]!)!]));
   return slots.every((slot) => placed.get(slot) === log[slot]) ? log : log.map((l, i) => placed.get(i) ?? l);
+}
+
+/** A conversation's suggested next message set, or (no text) gone. The same state when nothing changes. */
+function withSuggestion(state: DomainState, channel: string, text?: string): DomainState {
+  if (state.suggestions?.[channel] === text) return state;
+  const { [channel]: _gone, ...rest } = state.suggestions ?? {};
+  return { ...state, suggestions: text ? { ...rest, [channel]: text } : rest };
 }
 
 function reduceAgent(state: DomainState, raw: Extract<Action, { type: 'agent_event' }>): DomainState {
@@ -1500,7 +1515,8 @@ export function reduceDomain(state: DomainState, action: Action): DomainState {
     case 'agent_event':
       if (action.event === 'usage') return state;
       if (action.event === 'context' || action.event === 'compact') return reduceContext(state, action);
-      return reduceAgent(state, action);
+      // Something new was asked here: the suggested next message was for the turn before it.
+      return reduceAgent(action.event === 'started' || action.event === 'queued' ? withSuggestion(state, action.channel ?? 'room') : state, action);
     case 'approval_add':
       return {
         ...state,
@@ -1679,6 +1695,8 @@ export function reduceDomain(state: DomainState, action: Action): DomainState {
       const { [action.channel]: _gone, ...rest } = state.btw ?? {};
       return { ...state, btw: action.btw ? { ...rest, [action.channel]: action.btw } : rest };
     }
+    case 'suggestion':
+      return withSuggestion(state, action.channel, action.text);
     case 'earnings':
     case 'fx_rates':
       return { ...state, ...reduceEarnings(state, action) };

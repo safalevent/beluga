@@ -14,7 +14,7 @@ import { VoicePill } from './VoicePill';
  * - The mic button morphs into a soft rose square while it listens, a ring breathing with your voice.
  * - The stage over the controls: the words arriving phrase by phrase as they're written down (each word
  *   rising in once), a shimmer where a phrase is still being written, a caret while it listens; under
- *   them the voice pill (components/VoicePill.tsx) rippling with your voice. A light tick each time a
+ *   them the bars (components/VoicePill.tsx) rippling with your voice, and the time. A light tick each time a
  *   pause cuts a phrase.
  */
 
@@ -150,9 +150,8 @@ function Caret({ height }: { readonly height: number }) {
   return <Animated.View style={[{ width: 2, height, borderRadius: 1, backgroundColor: ink.rose }, st]} />;
 }
 
-/** One quiet line: how long, and what the two buttons do. */
+/** At the end of the bars' line: how long you've talked, what's still happening, or where it's written. Nothing you'd have to read while you speak. */
 function Line({ view }: { readonly view: Extract<VoiceView, { phase: 'listening' | 'writing' }> }) {
-  // The time, twice a second while it listens.
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     if (view.phase !== 'listening') return;
@@ -160,19 +159,17 @@ function Line({ view }: { readonly view: Extract<VoiceView, { phase: 'listening'
     return () => clearInterval(t);
   }, [view.phase]);
   const secs = view.phase === 'listening' ? Math.max(0, Math.floor((now - view.since) / 1000)) : 0;
+  const line = view.note ?? (view.phase === 'listening' ? '' : view.send ? 'Sending…' : 'Finishing…');
   return (
-    <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-      {view.phase === 'listening' ? (
-        <T v="caption" c={ink.rose} style={{ fontVariant: ['tabular-nums'] }}>
-          {Math.floor(secs / 60)}:{String(secs % 60).padStart(2, '0')}
+    <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 8 }}>
+      {line ? (
+        <T v="caption" c={color.text3} numberOfLines={1} style={{ flexShrink: 1 }}>
+          {line}
         </T>
       ) : null}
-      <T v="caption" numberOfLines={1} style={{ flex: 1 }}>
-        {view.phase === 'listening' ? '■ edit · ↑ send' : view.send ? 'Sending as soon as it’s written down…' : 'Writing down the last of it…'}
-      </T>
-      {view.note ? (
-        <T v="caption" c={color.text3} numberOfLines={1} style={{ maxWidth: '45%' }}>
-          {view.note}
+      {view.phase === 'listening' ? (
+        <T v="caption" c={color.text3} style={{ fontVariant: ['tabular-nums'] }}>
+          {Math.floor(secs / 60)}:{String(secs % 60).padStart(2, '0')}
         </T>
       ) : null}
     </View>
@@ -213,7 +210,7 @@ export function VoiceNote({ voice }: { readonly voice: VoiceSession }) {
 /**
  * In place of the text field while it gets ready, listens or writes: what you'd typed followed by
  * the words arriving, in the field's own type and place, so they land where they'll stay, and under
- * them the pill and one quiet line. `box`: a conversation's box (a smaller pill); else the Ask sheet's.
+ * them the bars and the time. `box`: a conversation's box (smaller bars); else the Ask sheet's.
  */
 export function VoiceStage({ voice, before = '', box, minHeight, maxHeight }: { readonly voice: VoiceSession; readonly before?: string; readonly box?: boolean; readonly minHeight?: number; readonly maxHeight?: number }) {
   const v = voice.view;
@@ -255,7 +252,7 @@ export function VoiceStage({ voice, before = '', box, minHeight, maxHeight }: { 
         )}
       </View>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: box ? 6 : 10, marginBottom: box ? 4 : 0 }}>
-        <VoicePill level={voice.level} listening={listening} height={box ? 32 : 40} />
+        <VoicePill level={voice.level} listening={listening} height={box ? 20 : 26} />
         {v.phase === 'listening' && v.getting ? <Getting {...v.getting} /> : <Line view={v} />}
       </View>
     </Animated.View>

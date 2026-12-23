@@ -2,6 +2,7 @@ import { onPlastic } from '@beluga/core/branch-state.js';
 import type { AppState } from '@beluga/core/store.js';
 import { RUNTIME_NAMES } from '@beluga/shared/agent-label.js';
 import { type StatRange, type StatsSnapshot, type TotalKey, type Totals, dayStart, previousRange, rangeStart, shiftDay, statDay, totalsBy, totalsOf } from '@beluga/shared/stats.js';
+import { SPEAK_WPM } from '@beluga/shared/typing-pace.js';
 import type { IconName } from '../../components/Icon.js';
 import { compact, formatCost, slotOf } from './usage-model.js';
 
@@ -50,8 +51,6 @@ const about = (n: number): string => (n >= 10 ? Math.round(n).toLocaleString() :
 /** A printed page holds about this many characters; a novel about this many. */
 const PAGE = 1800;
 const NOVEL = 450_000;
-/** People speak about 130 words a minute. */
-const WORDS_PER_MIN = 130;
 const WORKDAY_MS = 8 * 3_600_000;
 
 export const METRICS: readonly MetricDef[] = [
@@ -97,7 +96,7 @@ export const METRICS: readonly MetricDef[] = [
     value: (t) => t.dictationMs,
     format: duration,
     axis: hours,
-    aside: (t) => `≈ ${compact(Math.round((t.dictationMs / 60_000) * WORDS_PER_MIN))} words spoken`,
+    aside: (t) => `≈ ${compact(Math.round((t.dictationMs / 60_000) * SPEAK_WPM))} words spoken`,
     empty: () => 'Not used yet: the mic',
     daily: 'dictationMs',
   },

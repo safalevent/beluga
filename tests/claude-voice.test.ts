@@ -7,10 +7,15 @@ const box = (...words: string[]): string[] => [' Claude Code v2.1.357', RULE, ..
 
 describe('Claude Code’s screen', () => {
   it('reads the box: its words across lines, its example as empty, and whether it records', () => {
-    expect(readVoiceScreen([...box('❯ Try "fix lint errors"'), '  auto mode on'])).toEqual({ ready: true, recording: false, words: '' });
-    expect(readVoiceScreen([...box('❯ Merhaba, lütfen', '  ayarları aç█'), '  ● REC · tap to send'])).toEqual({ ready: true, recording: true, words: 'Merhaba, lütfen ayarları aç' });
+    expect(readVoiceScreen([...box('❯ Try "fix lint errors"'), '  auto mode on'])).toEqual({ ready: true, recording: false, paused: false, words: '' });
+    expect(readVoiceScreen([...box('❯ Merhaba, lütfen', '  ayarları aç█'), '  ● REC · tap to send'])).toEqual({ ready: true, recording: true, paused: false, words: 'Merhaba, lütfen ayarları aç' });
     // Said, not shown by Claude Code: "REC" in the words isn't recording.
     expect(readVoiceScreen([...box('❯ press REC'), '  auto mode on']).recording).toBe(false);
+  });
+
+  it('knows when it stopped by itself, so it can go on after the words it has', () => {
+    expect(readVoiceScreen([...box('❯ So far so good'), '  dictation stopped at its 10m limit · Space to resume'])).toEqual({ ready: true, recording: false, paused: true, words: 'So far so good' });
+    expect(readVoiceScreen([...box('❯ dictation stopped'), '  ● REC · tap to send'])).toMatchObject({ recording: true, paused: false });
   });
 
   it('never takes the trust question for the box: Space must not answer it', () => {

@@ -40,6 +40,9 @@ export interface Cut {
   readonly speechMs: number;
 }
 
+/** The phrase still being said: samples [start, end) of everything heard so far. */
+export type Underway = Cut;
+
 /** The noise floor is the quietest frame of the last 3 s. */
 const FLOOR_FRAMES = 100;
 /** A phrase keeps this much of the quiet after it (0.36 s): a breath, not a silence. */
@@ -80,6 +83,11 @@ export class PhraseCutter {
       if (cut) cuts.push(cut);
     }
     return cuts;
+  }
+
+  /** The phrase so far, not cut yet (to write it down while it's being said). */
+  get underway(): Underway {
+    return { start: this.phraseStart, end: this.heard, speechMs: ms(this.speechFrames) };
   }
 
   /** The recording stopped: what's left is the last phrase (undefined when it holds no speech). */
@@ -144,6 +152,48 @@ export class PhraseCutter {
     return cut;
   }
 }
+
+/**
+ * A recording as long as you like, at 16 kHz: a second at a time, as 16-bit samples (what a WAV holds), and
+ * what's written down is let go (`forget`). Times are samples since it began.
+ */
+export class Recorded {
+  private readonly seconds = new Map<number, Int16Array>();
+  private kept = 0;
+  length = 0;
+
+  push(samples: ArrayLike<number>): void {
+    for (let i = 0; i < samples.length; i++) {
+      const at = this.length++;
+      const second = Math.floor(at / PHRASE_RATE);
+      let its = this.seconds.get(second);
+      if (!its) this.seconds.set(second, (its = new Int16Array(PHRASE_RATE)));
+      its[at % PHRASE_RATE] = Math.round(Math.max(-1, Math.min(1, samples[i]!)) * 32767);
+    }
+  }
+
+  /** The samples [from, to); ones let go are silence. */
+  slice(from: number, to: number): Float32Array {
+    const end = Math.min(to, this.length);
+    const out = new Float32Array(Math.max(0, end - from));
+    for (let at = from; at < end; ) {
+      const second = Math.floor(at / PHRASE_RATE);
+      const stop = Math.min(end, (second + 1) * PHRASE_RATE);
+      const its = this.seconds.get(second);
+      if (its) for (let i = at; i < stop; i++) out[i - from] = its[i % PHRASE_RATE]! / 32767;
+      at = stop;
+    }
+    return out;
+  }
+
+  /** Everything before this sample isn't needed again. */
+  forget(before: number): void {
+    for (const last = Math.floor(before / PHRASE_RATE); this.kept < last; this.kept++) this.seconds.delete(this.kept);
+  }
+}
+
+/** Nobody has spoken for this long: the microphone was forgotten, and it stops by itself. Nothing else ends a recording. */
+export const FORGOTTEN_MS = 5 * 60_000;
 
 /** The words so far, in order: written phrases joined, waiting ones left out. */
 export function joinPhrases(texts: readonly (string | undefined)[]): string {

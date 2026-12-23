@@ -29,7 +29,10 @@ import { shellQuote } from './terminal-hook.js';
 /** Tap mode came with this version. */
 const SINCE_VERSION = '2.1.116';
 const COLS = 400;
-const ROWS = 60;
+/** Room for hours of words: its box grows with them, and once its first line has scrolled away it can't be read. */
+const ROWS = 500;
+/** It stops by itself after a minute without words and after ten minutes: this long to say so, before it's taken for gone. */
+const SAYS_WHY_MS = 2_500;
 /** The box takes keys within this long, and shows it's recording within this long, or it isn't going to. */
 const READY_MS = 8_000;
 const RECORDING_MS = 4_000;
@@ -70,6 +73,8 @@ export interface VoiceScreen {
   /** The message box is there. */
   readonly ready: boolean;
   readonly recording: boolean;
+  /** It stopped by itself and says so: Space goes on after the words it has. */
+  readonly paused: boolean;
   /** What's in the message box, its lines joined. */
   readonly words: string;
 }
@@ -77,16 +82,17 @@ export interface VoiceScreen {
 /** Claude Code's screen, its lines from the top → what dictation needs from it. The box is the last ❯ line, down to the rule under it. */
 export function readVoiceScreen(lines: readonly string[]): VoiceScreen {
   const at = lines.reduce((last, l, i) => (/^\s*❯/.test(l) ? i : last), -1);
-  if (at < 0) return { ready: false, recording: false, words: '' };
+  if (at < 0) return { ready: false, recording: false, paused: false, words: '' };
   const under = lines.findIndex((l, i) => i > at && /^\s*─{10,}/.test(l));
   // A menu (the trust question, a notice) has a ❯ too, but no box's rule right above it.
   const boxed = under > at && /^\s*─{10,}/.test(lines[at - 1] ?? '');
-  if (!boxed) return { ready: false, recording: false, words: '' };
+  if (!boxed) return { ready: false, recording: false, paused: false, words: '' };
   const words = [lines[at]!.replace(/^\s*❯/, ''), ...lines.slice(at + 1, under)].map((l) => l.trim()).filter(Boolean).join(' ').replace(/\s*[▁-█]\s*$/, '');
   const recording = lines.slice(under + 1).some((l) => /\bREC\b/.test(l));
   // While it records, its cursor is a bar as high as your voice (▁ to █): not a word.
   // An empty box shows an example, grey: Try "fix lint errors".
-  return { ready: true, recording, words: /^Try "/.test(words) ? '' : words };
+  const paused = !recording && lines.slice(under + 1).some((l) => /\bdictation stopped\b/i.test(l));
+  return { ready: true, recording, paused, words: /^Try "/.test(words) ? '' : words };
 }
 
 /** The hook: keeps the prompt and blocks it. Plain Node. Whatever goes wrong, it blocks (exit 2): nothing is ever asked of a model. */
@@ -127,6 +133,10 @@ class Dictation {
   /** Listening: only then does a window have to ask for the words. */
   private listening = false;
   closed = false;
+  /** Going on after it stopped by itself. */
+  private going: Promise<boolean> | undefined;
+  /** It couldn't go on. */
+  private over = false;
 
   /** The box is there, or it never will be (false). */
   readonly opened: Promise<boolean>;
@@ -185,11 +195,26 @@ class Dictation {
     this.listening = true;
   }
 
-  /** The words so far, and whether it still listens (it ends by itself after a minute of silence). */
+  /** The words so far, and whether it still listens. When it stopped by itself, it goes on, after the words it has. */
   words(): { text: string; listening: boolean } {
     this.asked = Date.now();
     const s = this.screen();
-    return { text: s.words, listening: !this.closed && this.pty.running && s.recording };
+    const alive = !this.closed && this.pty.running;
+    if (alive && this.listening && !s.recording && !this.over && !this.going) {
+      this.going = this.goOn();
+      void this.going.then((on) => {
+        this.over = !on;
+        this.going = undefined;
+      });
+    }
+    return { text: s.words, listening: alive && (s.recording || Boolean(this.going)) };
+  }
+
+  private async goOn(): Promise<boolean> {
+    const says = (): boolean => this.screen().paused;
+    if (!(await this.until(() => says() || this.screen().recording, SAYS_WHY_MS)) || !this.listening) return false;
+    if (says()) this.pty.write(' ');
+    return this.until(() => this.screen().recording, RECORDING_MS);
   }
 
   private kept(): string | undefined {
@@ -202,6 +227,7 @@ class Dictation {
 
   async stop(): Promise<string> {
     this.listening = false;
+    await this.going;
     try {
       const has = (): boolean => this.kept() !== undefined;
       if (this.screen().recording) {

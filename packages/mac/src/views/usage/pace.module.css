@@ -1,0 +1,228 @@
+/* Typing beside speaking (PaceCard.tsx): two big figures, and a race between them. Only transforms and clips move. */
+.card {
+  padding: 26px 28px;
+}
+.fit {
+  container: pace / inline-size;
+}
+.sides {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 30px;
+}
+.side {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+}
+.savings {
+  padding-top: 26px;
+  border-top: 0.5px solid var(--card-line);
+}
+@container pace (width >= 42rem) {
+  .sides {
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+    gap: 40px;
+  }
+  .savings {
+    padding: 0 0 0 40px;
+    border-top: 0;
+    border-left: 0.5px solid var(--card-line);
+  }
+}
+.lead,
+.note,
+.quiet,
+.figure,
+.already {
+  margin: 0;
+}
+.lead {
+  color: var(--text-2);
+  font-size: 0.95rem;
+  font-weight: 550;
+}
+.figure {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 9px;
+  margin-top: 2px;
+  color: var(--text);
+  font-size: 3.4rem;
+  font-weight: 680;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.03em;
+  line-height: 1.12;
+}
+.figure small {
+  color: var(--text-2);
+  font-size: 1.05rem;
+  font-weight: 550;
+  letter-spacing: 0;
+}
+.saved > span {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  margin-right: 6px;
+}
+.note,
+.quiet {
+  color: var(--text-3);
+  font-size: 0.84rem;
+  line-height: 1.5;
+}
+.savings .note {
+  margin-top: 8px;
+}
+.quiet {
+  margin-top: 6px;
+  font-size: 0.92rem;
+}
+.already {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: auto;
+  padding-top: 20px;
+  color: var(--text-2);
+  font-size: 0.88rem;
+}
+.already :global(svg) {
+  flex: none;
+  color: var(--series-5);
+}
+
+/* The race. */
+.race {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin: 22px 0 16px;
+}
+.runner {
+  display: grid;
+  grid-template-columns: 5.2rem minmax(0, 1fr) 4.4rem;
+  align-items: center;
+  gap: 12px;
+}
+.who {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--text-2);
+  font-size: 0.86rem;
+  font-weight: 550;
+}
+.typed {
+  --c: color-mix(in srgb, var(--text) 46%, transparent);
+}
+.spoken {
+  --c: var(--series-5);
+}
+.who :global(svg) {
+  color: var(--c);
+}
+.lane {
+  position: relative;
+  height: 9px;
+}
+.words {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  gap: 5px;
+}
+.words i {
+  flex-basis: 0;
+  border-radius: 4.5px;
+  background: var(--track);
+}
+.written {
+  clip-path: inset(-1px 100% -1px 0);
+}
+.written i {
+  background: var(--c);
+}
+/* The writing hand: as wide as the lane, so moving it by its own width takes it to the end. */
+.head {
+  position: absolute;
+  inset: -4px 0;
+  opacity: 0;
+}
+.head::before {
+  content: '';
+  position: absolute;
+  left: 1px;
+  width: 2px;
+  height: 100%;
+  border-radius: 1px;
+  background: var(--text);
+}
+.time {
+  color: var(--text);
+  font-size: 0.92rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+.race[data-run] .written {
+  animation: write var(--takes) linear 250ms both;
+}
+.race[data-run] .head {
+  animation: run var(--takes) linear 250ms both;
+}
+.race[data-run] .time {
+  animation: arrive 320ms var(--ease-out) calc(var(--takes) + 250ms) both;
+}
+@keyframes write {
+  to {
+    clip-path: inset(-1px 0 -1px 0);
+  }
+}
+@keyframes run {
+  0%,
+  98% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(100%);
+  }
+}
+@keyframes arrive {
+  from {
+    opacity: 0.25;
+  }
+}
+
+/* Getting to know your speed. */
+.learning {
+  display: inline-block;
+  width: 52px;
+  height: 5px;
+  margin-right: 8px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--track);
+  vertical-align: 1px;
+}
+.learning span {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--text-2);
+  transform-origin: left;
+}
+@media (prefers-reduced-motion: reduce) {
+  .race[data-run] .written,
+  .race[data-run] .head,
+  .race[data-run] .time {
+    animation: none;
+  }
+  .written {
+    clip-path: none;
+  }
+}

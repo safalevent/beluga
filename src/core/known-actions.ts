@@ -170,6 +170,7 @@ const KNOWN = {
   shell: true,
   shell_choices: true,
   status: true,
+  suggestion: true,
   support: true,
   system: true,
   team_off: true,

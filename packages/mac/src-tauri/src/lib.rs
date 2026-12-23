@@ -354,6 +354,8 @@ pub fn run() {
             call_float::call_float_pointer,
             voice_pill::set_voice_pill,
             voice_pill::voice_pill_ready,
+            voice_pill::voice_pill_listening,
+            voice_pill::voice_pill_copy,
             voice_pill::voice_pill_hide,
             voice_pill::voice_pill_paste,
             call_overlay::set_call_overlay,

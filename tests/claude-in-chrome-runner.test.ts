@@ -13,8 +13,8 @@ import { room } from './runtime-conformance.js';
 const STEP = 'mcp__claude-in-chrome__navigate';
 
 // Claude Code behind a scripted `query`: it tries two Chrome steps and says what the hook decided.
-const sdk = vi.hoisted(() => ({ options: [] as Options[], inUse: 'here', connected: ['here'] }));
-vi.mock('../src/agent/runtime/claude/chrome-local-ids.js', () => ({ localChromes: () => ({ ids: async () => ['here'] }) }));
+const sdk = vi.hoisted(() => ({ options: [] as Options[], inUse: 'here', connected: ['here'], local: ['here'] }));
+vi.mock('../src/agent/runtime/claude/chrome-local-ids.js', () => ({ localChromeIds: async () => sdk.local }));
 /** Its Chrome server: which browsers are connected, and the one its steps go to. */
 const request = async (req: { tool?: string; arguments?: { deviceId?: string } }) => {
   if (req.tool?.endsWith('select_browser')) sdk.inUse = req.arguments!.deviceId!;
@@ -90,10 +90,15 @@ describe('Chrome steps in a Claude run', () => {
     expect(sdk.inUse).toBe('here');
   });
 
-  it('with only another computer’s browser connected, a step stops and says why (BLG-1785)', async () => {
-    Object.assign(sdk, { connected: ['other'], inUse: 'other' });
-    expect(await backend().run(input({ chrome: {} }))).toMatch(/deny: This Chrome step did not run: Chrome on this computer is not connected/);
-    Object.assign(sdk, { connected: ['here'], inUse: 'here' });
+  it('with no Chrome here and another person’s connected, no step runs, and you both hear why (BLG-1789)', async () => {
+    Object.assign(sdk, { connected: ['other'], inUse: 'other', local: [] });
+    const onMissing = vi.fn();
+    const canUseTool = vi.fn(async () => true);
+    const answer = await backend().run(input({ chrome: { onMissing }, canUseTool }));
+    expect(answer.split(' | ').every((said) => /^deny: This Chrome step did not run: no Chrome of the user’s is connected/.test(said))).toBe(true);
+    expect(canUseTool).not.toHaveBeenCalled();
+    expect(onMissing).toHaveBeenCalledTimes(1);
+    Object.assign(sdk, { connected: ['here'], inUse: 'here', local: ['here'] });
   });
 
   it('a run without Chrome never connects it, and refuses its steps', async () => {

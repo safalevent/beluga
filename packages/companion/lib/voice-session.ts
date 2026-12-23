@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { type SharedValue, useSharedValue } from 'react-native-reanimated';
 import type { VoiceChoice, VoiceModelId, VoiceWhere } from '../../../src/shared/voice-models';
-import { joinPhrases, PhraseCutter, PHRASE_RATE, promptFrom } from '../../../src/shared/voice-phrases';
-import { cleanTranscript, MAX_SECONDS, pcm16 } from './dictate';
+import { FORGOTTEN_MS, joinPhrases, PhraseCutter, promptFrom, Recorded } from '../../../src/shared/voice-phrases';
+import { cleanTranscript, pcm16 } from './dictate';
 
 /**
  * One time speaking into the phone (BLG-160, BLG-161), the same on the phone and in the web build:
@@ -76,8 +76,7 @@ export function useVoiceSession(platform: VoicePlatform, on: { readonly text: (w
     run: 0,
     source: undefined as AudioSource | undefined,
     cutter: undefined as PhraseCutter | undefined,
-    samples: new Float32Array(0),
-    heard: 0,
+    recorded: new Recorded(),
     phrases: [] as Phrase[],
     queue: Promise.resolve() as Promise<void>,
     choice: undefined as VoiceChoice | undefined,
@@ -89,7 +88,6 @@ export function useVoiceSession(platform: VoicePlatform, on: { readonly text: (w
     /** Stopped before it could: sent once written down, or put in the box. */
     send: false,
     getting: undefined as { readonly model: VoiceModelId; readonly progress: number } | undefined,
-    timer: undefined as ReturnType<typeof setTimeout> | undefined,
     view: { phase: 'off' } as VoiceView,
   }).current;
   const show = (v: VoiceView): void => {
@@ -102,8 +100,6 @@ export function useVoiceSession(platform: VoicePlatform, on: { readonly text: (w
   };
 
   const stopSource = (): void => {
-    if (s.timer) clearTimeout(s.timer);
-    s.timer = undefined;
     s.source?.stop();
     s.source = undefined;
     level.value = 0;
@@ -114,7 +110,8 @@ export function useVoiceSession(platform: VoicePlatform, on: { readonly text: (w
   const writeDown = (from: number, to: number): void => {
     const mine = s.run;
     const id = s.phrases.length;
-    const pcm = pcm16(s.samples.subarray(from, to));
+    const pcm = pcm16(s.recorded.slice(from, to));
+    s.recorded.forget(to);
     s.phrases = [...s.phrases, { id, status: 'writing' }];
     refresh();
     const choice = s.choice!;
@@ -180,8 +177,7 @@ export function useVoiceSession(platform: VoicePlatform, on: { readonly text: (w
     s.send = false;
     s.getting = undefined;
     s.phrases = [];
-    s.heard = 0;
-    s.samples = new Float32Array(PHRASE_RATE * (MAX_SECONDS + 2));
+    s.recorded = new Recorded();
     const choice = (s.choice = platform.choice());
     let source: AudioSource | undefined;
     try {
@@ -189,22 +185,23 @@ export function useVoiceSession(platform: VoicePlatform, on: { readonly text: (w
       if (mine !== s.run) return;
       s.queue = getReady(mine, choice);
       const cutter = (s.cutter = new PhraseCutter());
+      let spokeAt = Date.now();
       cutter.onFrame = (l, sp) => {
         level.value = l;
         speaking.value = sp ? 1 : 0;
+        if (sp) spokeAt = Date.now();
       };
       source = s.source = platform.source();
       await source.start((chunk) => {
         if (mine !== s.run) return;
-        const room = Math.min(chunk.length, s.samples.length - s.heard);
-        s.samples.set(chunk.subarray(0, room), s.heard);
-        s.heard += room;
+        s.recorded.push(chunk);
         // A phrase of noise (a click, a cough) isn't worth writing down.
-        for (const cut of cutter.push(chunk.subarray(0, room))) if (cut.speechMs >= 200) writeDown(cut.start, cut.end);
+        for (const cut of cutter.push(chunk)) if (cut.speechMs >= 200) writeDown(cut.start, cut.end);
+        // Forgotten: what was said goes into the box.
+        if (Date.now() - spokeAt > FORGOTTEN_MS) finish('edit');
       });
       // Cancelled (or the screen left, or no model) while the microphone was starting: let go of it.
       if (mine !== s.run) return source.stop();
-      s.timer = setTimeout(() => finish('edit'), MAX_SECONDS * 1000);
       show({ phase: 'listening', since: Date.now(), phrases: s.phrases, where: choice.where, ...(s.getting ? { getting: s.getting } : {}) });
     } catch (e) {
       source?.stop();

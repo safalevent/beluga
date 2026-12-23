@@ -24,8 +24,8 @@ export interface SelectProps<T extends string> extends TriggerProps {
   readonly placeholder?: string;
   /** docs/mac-controls.md: regular in content, small in dense rows and panels, large in the toolbar. */
   readonly size?: ControlSize;
-  /** 'fit': as wide as its longest option (like a Mac pop-up button); 'full': the row's width. */
-  readonly width?: 'fit' | 'full';
+  /** 'fit': as wide as its longest option (like a Mac pop-up button); 'value': as the one picked (options with long names of their own); 'full': the row's width. */
+  readonly width?: 'fit' | 'value' | 'full';
   /** Monospaced (branches, paths). */
   readonly mono?: boolean;
   /** A search field at the top of the menu. Default: on for lists of more than SEARCH_THRESHOLD options. */
@@ -161,7 +161,7 @@ export function Select<T extends string>(props: SelectProps<T>) {
   };
 
   // Lists of a few options size the button to the longest, so it doesn't jump when the value changes.
-  const ghosts = search || all.length > SEARCH_THRESHOLD ? [] : all.map((o) => o.short ?? o.label);
+  const ghosts = width === 'value' || search || all.length > SEARCH_THRESHOLD ? [] : all.map((o) => o.short ?? o.label);
   return (
     <Popover.Root open={open} onOpenChange={show}>
       <Popover.Anchor asChild>

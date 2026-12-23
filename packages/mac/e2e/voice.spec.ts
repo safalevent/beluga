@@ -70,7 +70,7 @@ test('Settings › Voice picks the microphone dictation listens to (BLG-766)', a
 
   await expect(page.getByRole('combobox', { name: 'Microphone' })).toHaveText(/Same as macOS/);
   await pick(page, 'Microphone', 'Yeti USB Microphone');
-  await expect(page.getByText('Dictation listens to this one. Calls pick their own, beside Mute.')).toBeVisible();
+  await expect(page.getByText('Dictation listens to this one.')).toBeVisible();
   if (shots) await page.getByRole('dialog').screenshot({ path: `${shots}/05-mac-voice-microphone.png` });
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('beluga.prefs.v1') ?? '{}').voiceMic)).toBe('usb');
 });

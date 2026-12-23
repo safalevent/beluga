@@ -182,6 +182,7 @@ export const PrefsPatch = z
     // How you plan (BLG-1366), whole; null: back to the built-in defaults.
     planDefaults: PlanDefaultsPatch.nullable().optional(),
     scratchFolder: bool,
+    promptSuggestions: bool,
     panelWrap: bool,
     chatPlans: bool,
     writingStyle: z.enum(WRITING_STYLES),

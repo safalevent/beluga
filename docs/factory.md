@@ -711,7 +711,8 @@ answer, never a token.
 - **After Stop**, no new call starts. A call that already runs can not be taken back.
 - **Your Chrome.** One Allow covers the rest of that message's work, for an hour at most. The agent can
   open web pages, read them, click and type, signed in as you. It can not run JavaScript, read the
-  network log or the console, upload a file, or open a page that is not http or https.
+  network log or the console, upload a file, or open a page that is not http or https. It only uses a
+  Chrome that is open on your computer, never another one signed in to the same Claude account.
 - **Which servers.** The ones you set up for everywhere, your plugins' servers, and the ones of a
   project you typed with @ in that chat. A server that needs a sign-in is named to the agent, and you
   sign in on your computer.

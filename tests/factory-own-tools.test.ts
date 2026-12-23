@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { McpServerStatus } from '@anthropic-ai/claude-agent-sdk';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { OwnTool, OwnTools } from '../src/agent/own-tools.js';
 import { closeAllKeptSessions } from '../src/agent/runtime/claude/kept-sessions.js';
 import { ClaudeOwnTools, type ToolsSession } from '../src/agent/runtime/claude/own-tools.js';
@@ -63,6 +63,8 @@ function computer(account: string, answer: 'yes' | 'no' | 'project' = 'yes') {
   const use = (tool: string, input: Record<string, unknown> = {}, factory = BOX) => ask({ kind: 'tool', tool, input }, factory);
   return { asks, chats, cards, calls, say, clock, at, shot, ask, use };
 }
+
+vi.mock('../src/agent/runtime/claude/chrome-local-ids.js', () => ({ localChromeIds: async () => ['mine'] }));
 
 describe('a chat two members write in', () => {
   it('each turn reaches only the accounts of the member who started it, and nobody’s turn reaches none', async () => {
@@ -277,5 +279,37 @@ describe('ClaudeOwnTools', () => {
     await expect(own.call([], false, list.tools[1]!, {}, new AbortController().signal)).rejects.toThrow('bad input');
     await expect(own.call([], false, list.tools[1]!, {}, AbortSignal.abort())).rejects.toThrow('Stopped');
     expect([asked.length, opened]).toEqual([2, 1]);
+  });
+
+  it('a member’s Chrome steps go to a Chrome on that member’s computer only (BLG-1789)', async () => {
+    const home = mkdtempSync(path.join(os.tmpdir(), 'own-tools-home-'));
+    const ran: string[] = [];
+    const browsers = [{ deviceId: 'mine', inUse: false }, { deviceId: 'theirs', inUse: true }];
+    const state = { connected: browsers };
+    const open = (): ToolsSession => ({
+      statuses: async () => [{ name: 'claude-in-chrome', status: 'connected', tools: [{ name: 'navigate' }] }],
+      definitions: async () => [{ name: 'mcp__claude-in-chrome__navigate', description: 'd', input_schema: { type: 'object' } }],
+      channel: {
+        request: async (req) => {
+          const step = String(req.tool).split('__')[2]!;
+          const { deviceId } = req.arguments as { deviceId?: string };
+          if (step === 'select_browser') state.connected = state.connected.map((b) => ({ ...b, inUse: b.deviceId === deviceId }));
+          if (step === 'navigate') ran.push(state.connected.find((b) => b.inUse)!.deviceId);
+          return { response: { content: [{ type: 'text', text: JSON.stringify(state.connected) }] } };
+        },
+      },
+      reconnect: async () => undefined,
+      close: () => undefined,
+    });
+    const own = new ClaudeOwnTools(open, { cwd: home, home, connectorsMs: 0, pollMs: 1 });
+    const { tools } = await own.list([], true);
+    const step = () => own.call([], true, tools[0]!, { url: 'https://a.b' }, new AbortController().signal);
+    expect((await step()).isError).toBeUndefined();
+    expect(ran).toEqual(['mine']);
+    state.connected = [{ deviceId: 'theirs', inUse: true }];
+    const stopped = await step();
+    expect(stopped).toMatchObject({ isError: true });
+    expect(JSON.stringify(stopped.content)).toContain('connected on the user’s computer');
+    expect(ran).toEqual(['mine']);
   });
 });

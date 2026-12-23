@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FRAME, joinPhrases, PhraseCutter, PHRASE_RATE, promptFrom, Resampler } from '../src/shared/voice-phrases.js';
+import { FRAME, joinPhrases, PhraseCutter, PHRASE_RATE, promptFrom, Recorded, Resampler } from '../src/shared/voice-phrases.js';
 
 /** Phrases while you talk (BLG-160): cut at pauses, so each is written down while you keep talking. */
 const sec = (s: number) => Math.round(s * PHRASE_RATE);
@@ -81,5 +81,22 @@ describe('the microphone at its own rate', () => {
       expect(Math.abs(n - PHRASE_RATE)).toBeLessThanOrEqual(1);
     }
     expect(new Resampler(16_000).push([0.1, 0.2])).toEqual(Float32Array.from([0.1, 0.2]));
+  });
+});
+
+describe('a recording as long as you like', () => {
+  it('gives back any part of it, across its seconds, and lets go of what is written down', () => {
+    const r = new Recorded();
+    const all = Float32Array.from({ length: sec(3.5) }, (_, i) => Math.sin(i / 50));
+    for (let i = 0; i < all.length; i += 777) r.push(all.subarray(i, i + 777));
+    expect(r.length).toBe(sec(3.5));
+    const part = r.slice(sec(0.9), sec(2.2));
+    expect(part).toHaveLength(sec(1.3));
+    expect(part.every((x, i) => Math.abs(x - all[sec(0.9) + i]!) < 0.0001)).toBe(true);
+    r.forget(sec(2.5));
+    // The second it's in the middle of stays.
+    expect(r.slice(sec(2.5), sec(9)).every((x, i) => Math.abs(x - all[sec(2.5) + i]!) < 0.0001)).toBe(true);
+    expect(r.slice(sec(3), sec(9))).toHaveLength(sec(0.5));
+    expect(r.slice(0, sec(1)).every((x) => x === 0)).toBe(true);
   });
 });

@@ -21,7 +21,7 @@ import { type StatsFile, emptyStats, loadStats, saveStats, snapshotOf, statsPath
 import { GH_PR_FIELDS, type PlanReading, addStats, belugaBranches, count, countPrompt, fromHistory, observePlan, observeReviews, observeWorkspaces, parseGhPrs, withPrs } from './tally.js';
 
 /** What the Mac reports (it alone sees the composer and the microphone). */
-export type StatsNote = { readonly kind: 'paste'; readonly chars: number; readonly channel?: string } | { readonly kind: 'dictation'; readonly ms: number; readonly channel?: string };
+export type StatsNote = { readonly kind: 'paste'; readonly chars: number; readonly channel?: string } | { readonly kind: 'dictation'; readonly ms: number; readonly channel?: string } | { readonly kind: 'typing'; readonly chars: number; readonly ms: number };
 
 export interface StatsCounterDeps {
   readonly store: Store;
@@ -109,8 +109,9 @@ export class StatsCounter {
     return this.noGitHub ? { ...snap, noGitHub: true } : snap;
   }
 
-  /** A paste or a dictation the Mac saw. */
+  /** A paste, a dictation or some typing the Mac saw. */
   note(n: StatsNote): void {
+    if (n.kind === 'typing') return this.change(count(this.data, this.now(), '', '', { typed: n.chars, typingMs: n.ms }));
     const { root, agent } = this.whereOf(n.channel);
     this.change(count(this.data, this.now(), root, agent, n.kind === 'paste' ? { pasted: n.chars } : { dictationMs: n.ms }));
   }

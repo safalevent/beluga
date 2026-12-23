@@ -1,10 +1,12 @@
 import { useMemo } from 'react';
 import type { AppState } from '@beluga/core/store.js';
-import { EMPTY_STATS, type StatRange, dailySeries } from '@beluga/shared/stats.js';
+import { EMPTY_STATS, type StatRange, dailySeries, rangeStart } from '@beluga/shared/stats.js';
+import { paceOf } from '@beluga/shared/typing-pace.js';
 import { Icon } from '../../components/Icon.js';
 import { Segmented, cx } from '../../components/ui.js';
 import { Calendar } from './Calendar.js';
 import { Highlights, Hours } from './HoursCard.js';
+import { PaceCard } from './PaceCard.js';
 import { Card, Chapter } from './parts.js';
 import { Share } from './ShareCard.js';
 import { type GroupBy, type Metric, type MetricDef, METRICS, asideOf, calendar, change, groupRows, metricsFor, rangeTotals } from './stats-model.js';
@@ -28,6 +30,7 @@ const MODES: ReadonlyArray<{ value: TrendMode; label: string; hint: string }> = 
   { value: 'share', label: 'Share', hint: 'Who did what part of each step' },
 ];
 const BEFORE: Record<StatRange, string> = { week: 'the week before', month: 'the month before', year: 'the year before', all: '' };
+const DURING: Record<StatRange, string> = { week: 'this week', month: 'this month', year: 'this year', all: 'so far' };
 const STEP: Record<StatRange, string> = { week: 'a day', month: 'a day', year: 'a week', all: 'a month' };
 
 /** One number on the strip: pressing it shows it in the calendar and the ranking. */
@@ -93,6 +96,7 @@ export function StatsSection({ state, got }: { state: AppState; got: GotStats })
   const m = metrics.find((x) => x.id === metric) ?? metrics[0]!;
   const data = stats ?? EMPTY_STATS;
   const totals = useMemo(() => rangeTotals(data, range, now), [data, range, now]);
+  const pace = useMemo(() => paceOf(data, rangeStart(range, now)), [data, range, now]);
   const trend = useMemo(() => trendOf(data, projects, by, m, range, now), [data, projects, by, m, range, now]);
   const weeks = useMemo(() => {
     const series = dailySeries(data, m.daily, now, 371);
@@ -134,6 +138,7 @@ export function StatsSection({ state, got }: { state: AppState; got: GotStats })
         >
           <TrendChart key={by} trend={trend} m={m} mode={mode} animate={`${range}|${metric}|${mode}`} {...(why ? { why } : {})} />
         </Card>
+        <PaceCard pace={pace} stretchWords={DURING[range]} />
       </Chapter>
       <Chapter title="Your rhythm" sub={`Streaks, your year and your week, and who did what part of the ${m.label.toLowerCase()}.`}>
         <Highlights stats={data} now={now} rows={rows} by={by} />

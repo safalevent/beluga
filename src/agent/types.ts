@@ -50,6 +50,11 @@ export interface AgentRunInput {
   readonly sandbox?: boolean;
   /** The request's first answer, as soon as it's there (the run may stay open for background agents). */
   readonly onAnswered?: (text: string) => void;
+  /**
+   * Someone may answer from the message box: ask the agent for the next message it expects, and say
+   * it here once a turn has ended (BLG-1799). It can come after the run returned, or never. Unset: none is asked for.
+   */
+  readonly onSuggestion?: (text: string) => void;
   /** Asked by a guest invited into one project: the room tools (other people, their files, the room chat) are off. */
   readonly guest?: boolean;
   /** A friend's run with the board (BLG-701): which board tools ask you first ('writes': changes; 'all': every one). */

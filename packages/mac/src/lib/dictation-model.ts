@@ -11,8 +11,6 @@ const isMacKeys = (): boolean => keyPlatform() === 'mac';
 
 /** Whisper's sample rate: what the Mac writes down from. */
 export const DICTATION_RATE = 16_000;
-/** The longest one recording runs before it's written down by itself (2 minutes). */
-export const DICTATION_MAX_SECONDS = 120;
 /** Held at least this long, the shortcut was push-to-talk (letting go writes it down); shorter, a tap (it keeps listening). */
 export const HOLD_MS = 350;
 export const DEFAULT_SHORTCUT = 'Alt+Space';
