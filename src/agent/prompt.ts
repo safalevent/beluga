@@ -597,13 +597,26 @@ export function buildAgentScratchNote(dir: string): string {
  * thread is only for work that runs in parallel to this chat.
  * With the board (BLG-626), its tasks are made and changed right here: they aren't files in the folder.
  */
-export function buildAskOnlyAppend(project: string, canMove: boolean, board = false, threads = false): string {
+export function buildAskOnlyAppend(project: string, canMove: boolean, board = false, threads = false, writes?: { readonly paths: readonly string[]; readonly commands: readonly string[] }): string {
   return [
     '',
-    `IMPORTANT: You're in the main folder of ${project}. It's read-only: you can read files, run read-only`,
-    'commands and answer questions, but you must not change anything here: no edits or new files, no git',
-    'commits, merges, resets, checkouts or pushes, no installs or builds that write. Beluga blocks those anyway.',
-    canMove
+    ...(writes
+      ? [
+          `IMPORTANT: You're in the main folder of ${project}. Its owner approved changes here to these places only,`,
+          'with the Write and Edit tools:',
+          ...writes.paths.map((p) => `- ${p}`),
+          ...(writes.commands.length ? ['These commands run too, in the Bash tool only, written exactly like this, with any arguments after them:', ...writes.commands.map((c) => `- ${c}`)] : []),
+          'Do that work right here, with no worktree. Everything else in this folder is read-only: other files, and git',
+          '(no commits, merges, resets, checkouts, stashes or pushes of your own). Beluga blocks those anyway.',
+        ]
+      : [
+          `IMPORTANT: You're in the main folder of ${project}. It's read-only: you can read files, run read-only`,
+          'commands and answer questions, but you must not change anything here: no edits or new files, no git',
+          'commits, merges, resets, checkouts or pushes, no installs or builds that write. Beluga blocks those anyway.',
+        ]),
+    canMove && writes
+      ? 'When the request also needs a change to any other file, finish the work you may do here first, then call mcp__beluga__work_in_project with `task` = the rest as a complete, self-contained instruction, and end your turn.'
+      : canMove
       ? [
           'When the request asks for ANY change (edit, fix, implement, add, refactor, write tests, commit, run something',
           'that writes), do not refuse and do not try it here: call mcp__beluga__work_in_project right away, as your',

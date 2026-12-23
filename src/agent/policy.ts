@@ -3,6 +3,7 @@ import path from 'node:path';
 import { isChatFile, isOwnImageFile, isHomeScratchFile, isProofFile, realPaste } from '../core/attachments.js';
 import { isDotenvPath, isNeverSent, isOnlyBelugaPrivate, isReceivedTaskFile, isSecretPath, realOf } from '../core/shares.js';
 import { expandHome } from '../core/home-path.js';
+import { type MainWrites, mayWrite, runsApproved, runsOnlyApproved } from './main-writes.js';
 import { isReadOnlyCommand } from './read-only.js';
 import { withoutSearchPatterns } from './search-pattern.js';
 import { SourceSchema } from '../shared/view-spec.js';
@@ -171,6 +172,8 @@ export interface PolicyContext {
    * branches a task starts from. Files there may be edited (nothing else changes).
    */
   readonly fixup?: string;
+  /** With askOnly: what the owner approved this chat to change in the main folder, and nothing else (main-writes.ts). */
+  readonly mainWrites?: MainWrites;
   /** With autoEdit: other worktrees this run works in too (an epic across repos), edited like `cwd`. */
   readonly alsoEdit?: readonly string[];
   /** A guest invited into one project asked: they never reach the room through your Claude. */
@@ -781,7 +784,11 @@ function decideToolPlain(toolName: string, input: Record<string, unknown>, ctx: 
   if (toolName === 'mcp__beluga__set_model' || toolName === 'mcp__beluga__set_runs_with') return ctx.yourRun ? 'allow' : 'deny';
   // Commands on a friend's computer: their Beluga decides; secrets are refused on both ends.
   if (toolName === 'mcp__beluga__run_on_peer' || toolName === 'mcp__beluga__run_on') return typeof input.command === 'string' && mentionsSecret(input.command) ? 'deny' : 'ask';
-  if (SHELL_TOOLS.has(toolName)) return typeof input.command === 'string' && mentionsSecret(input.command) && !dotenv ? 'deny' : 'ask';
+  if (SHELL_TOOLS.has(toolName)) {
+    if (typeof input.command === 'string' && mentionsSecret(input.command) && !dotenv) return 'deny';
+    // Approved when the chat was started, by name: not asked again for each call.
+    return toolName === 'Bash' && ctx.askOnly && ctx.mainWrites && typeof input.command === 'string' && runsOnlyApproved(ctx.mainWrites, input.command) ? 'allow' : 'ask';
+  }
   if (toolName === 'mcp__beluga_view__show') return decideShow(input, ctx);
   const readField = READ_TOOLS[toolName];
   if (readField) {
@@ -812,6 +819,7 @@ function decideToolPlain(toolName: string, input: Record<string, unknown>, ctx: 
     const target = resolveTarget(ctx.cwd, input[writeField]);
     if (secretAt(target) && !dotenv) return 'deny';
     const others = ctx.scope !== 'full';
+    if (ctx.askOnly && ctx.mainWrites && mayWrite(ctx.mainWrites, target)) return runsCode(target) ? 'ask' : 'allow';
     // Outside the shared folders: the owner decides when they let chats ask (not a guest's), else refused.
     if (others && !ctx.roots.some((r) => within(r, target))) return ctx.outsideAsks && !ctx.guest ? 'ask' : 'deny';
     // Someone else's request: a file that makes code run later (a git hook, npm scripts…) asks you.
@@ -867,10 +875,10 @@ function changesMain(toolName: string, input: Record<string, unknown>, ctx: Poli
     const target = resolveTarget(ctx.cwd, input[writeField]);
     // Claude Code's plan file is outside the project: planning from a main folder writes it (#607).
     if (planFileOf(toolName, input, ctx)) return false;
-    return ctx.syncMain === undefined && !(ctx.fixup && inside(path.resolve(ctx.fixup), target));
+    return ctx.syncMain === undefined && !(ctx.fixup && inside(path.resolve(ctx.fixup), target)) && !(ctx.mainWrites && mayWrite(ctx.mainWrites, target));
   }
   // Syncing main is your own run: any command (push, reset --hard, clean included).
-  if (SHELL_TOOLS.has(toolName)) return ctx.syncMain === undefined && !(typeof input.command === 'string' && isReadOnlyCommand(input.command));
+  if (SHELL_TOOLS.has(toolName)) return ctx.syncMain === undefined && !(typeof input.command === 'string' && isReadOnlyCommand(input.command, toolName === 'Bash' && ctx.mainWrites ? (part) => runsApproved(ctx.mainWrites!, part) : undefined));
   // A view whose command could change something (so the refusal says why, not "credential files").
   if (toolName === 'mcp__beluga_view__show') {
     const view = input.view && typeof input.view === 'object' ? (input.view as Record<string, unknown>) : {};
@@ -896,7 +904,7 @@ function writesInProject(toolName: string, input: Record<string, unknown>, ctx: 
 
 /** True when a call would change something (a write, or a shell command that is not clearly read-only). */
 export const changesSomething = (toolName: string, input: Record<string, unknown>, ctx: PolicyContext): boolean =>
-  changesMain(toolName, input, { ...ctx, syncMain: undefined, fixup: undefined });
+  changesMain(toolName, input, { ...ctx, syncMain: undefined, fixup: undefined, mainWrites: undefined });
 
 /** Why nothing changes any more in a turn whose work_in_project made a worktree. */
 export const TURN_OVER_REASON =
@@ -955,6 +963,11 @@ export const ASK_ONLY_REASON =
   'Start a thread (mcp__beluga_threads__thread_start) instead only for work that should run in parallel to this chat. ' +
   'If you have neither tool, tell the user what change is necessary and ask them to continue in a new worktree.';
 
+/** The same in a chat that may change some places there (MainWrites): its instructions list them. */
+export const MAIN_WRITES_REASON =
+  "Beluga blocked this: in this main folder you may change only the places your instructions list, and run only the commands they list, in Bash and word for word. Everything else here is read-only, git included. " +
+  "Don't try another way to change it here. If other files must change, finish the work you may do here first, then call mcp__beluga__work_in_project with the rest, or tell the user when you do not have it.";
+
 /** A write outside the folders this request may change (not a credential file): say so, and what to do (BLG-348). */
 export const OUTSIDE_REASON =
   'Beluga blocked this: that file is outside the shared folders this request may change, and the machine owner lets no request edit there. ' +
@@ -996,7 +1009,7 @@ export function denyReason(toolName: string, input: Record<string, unknown>, ctx
   if (ctx.plasticTask && SHELL_TOOLS.has(toolName) && typeof input.command === 'string' && runsTaskCm(input.command, false, ctx.cwd)) return PLASTIC_TASK_REASON;
   const paired = ctx.plasticTask && SHELL_TOOLS.has(toolName) && typeof input.command === 'string' ? unpairedMeta(input.command, ctx.cwd) : undefined;
   if (paired) return `Beluga blocked this: in a Unity project an asset's .meta file goes with it, or teammates get a stale GUID. Run \`${paired}\` instead.`;
-  if (ctx.askOnly && changesMain(toolName, input, ctx)) return ctx.syncMain ? (ctx.syncMain.native ? PLASTIC_MAIN_REASON : SYNC_MAIN_REASON) : ASK_ONLY_REASON;
+  if (ctx.askOnly && changesMain(toolName, input, ctx)) return ctx.syncMain ? (ctx.syncMain.native ? PLASTIC_MAIN_REASON : SYNC_MAIN_REASON) : ctx.mainWrites ? MAIN_WRITES_REASON : ASK_ONLY_REASON;
   if (writesInProject(toolName, input, ctx)) return MOVE_REASON;
   if (ctx.guest && toolName.startsWith('mcp__beluga__')) return GUEST_TOOL_REASON;
   const named = secretNameIn(commandOf(toolName, input, ctx.cwd) ?? '');

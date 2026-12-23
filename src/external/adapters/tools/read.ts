@@ -42,11 +42,16 @@ export function readTools(reads: ChatRead, opts: { readonly alsoTools?: readonly
     return { target: `project:${project.id}`, inScope: reachesProject(grant, project.id) };
   };
   const inScopeChats = (grant: Grant): readonly ChatRef[] => reads.chats().filter((c) => chatInScope(c, grant));
+  /** A chat's row. It names only the worktrees that this agent reaches. */
+  const chatView = ({ startedById: _startedById, worktrees = [], ...chat }: ChatRef, grant: Grant): Record<string, unknown> => {
+    const reached = worktrees.length ? inScopeChats(grant).filter((c) => worktrees.includes(c.id)).map((c) => c.id) : [];
+    return { ...chat, title: untrusted(chat.title, TITLE_MAX), createdBy: scrubbed(chat.createdBy).slice(0, TITLE_MAX), snoozed: false, ...(reached.length ? { worktrees: worktrees.filter((id) => reached.includes(id)) } : {}) };
+  };
 
   return [
     {
       name: 'beluga_capabilities',
-      description: 'Say what this agent may do: its level, the projects and chats it reaches, which chats with no project it reaches (standaloneChats: those it started, or all when the grant names chats), the tools it has, features, a list of names (taskData: task_get gives blockedBy and criteria as fields; wakeOnUnblock: a task\'s idle chat gets a turn when its last blocker is Done, so no outside tool needs to send one; startAsync: start_task answers at once and the task shows preparing; landHold: a task that lands on its own waits while a blocker or an acceptance criterion is open, and lands at a later turn\'s end, so no outside tool needs to merge it; watch: beluga_watch waits for any task or chat change), and the runtimes and models on this computer, with which of them it can run (available).',
+      description: 'Say what this agent may do: its level, the projects and chats it reaches, which chats with no project it reaches (standaloneChats: those it started, or all when the grant names chats), the tools it has, features, a list of names (taskData: task_get gives blockedBy and criteria as fields; wakeOnUnblock: a task\'s idle chat gets a turn when its last blocker is Done, so no outside tool needs to send one; startAsync: start_task answers at once and the task shows preparing; landHold: a task that lands on its own waits while a blocker or an acceptance criterion is open, and lands at a later turn\'s end, so no outside tool needs to merge it; watch: beluga_watch waits for any task or chat change; startBaseRef: start_task takes the branch to start from; chatWorktrees: beluga_chat_list gives the worktrees a chat works in; writePaths: beluga_chat_launch takes writePaths and writeCommands for a chat in the project folder), and the runtimes and models on this computer, with which of them it can run (available).',
       inputSchema: {},
       resolve: () => ({ target: '', inScope: true }),
       run: async (_args, grant) => ({
@@ -59,8 +64,8 @@ export function readTools(reads: ChatRead, opts: { readonly alsoTools?: readonly
         standaloneChats: reachesProject(grant, STANDALONE_CHATS) ? 'all' : 'started_by_this_agent',
         expiresAt: grant.expiresAt,
         tools: EXTERNAL_TOOLS.filter((t) => READ_TOOLS.has(t) || opts.alsoTools?.includes(t)),
-        // What this Beluga does that an older one didn't, for callers that check. taskData: task_get gives blockedBy and criteria as fields. wakeOnUnblock (B2-154): a task's idle chat gets a turn from Beluga when its last blocker is Done. startAsync (B2-155): start_task answers at once and the task shows preparing. landHold (B2-156): a task's own land waits for its blockers and criteria. watch (B2-157): beluga_watch.
-        features: ['taskData', 'wakeOnUnblock', 'startAsync', 'landHold', 'watch'],
+        // What this Beluga does that an older one didn't, for callers that check. taskData: task_get gives blockedBy and criteria as fields. wakeOnUnblock (B2-154): a task's idle chat gets a turn from Beluga when its last blocker is Done. startAsync (B2-155): start_task answers at once and the task shows preparing. landHold (B2-156): a task's own land waits for its blockers and criteria. watch (B2-157): beluga_watch. startBaseRef (B22-125): start_task takes baseRef. chatWorktrees (B22-127): beluga_chat_list gives a chat's worktrees. writePaths (B22-126): beluga_chat_launch takes writePaths and writeCommands.
+        features: ['taskData', 'wakeOnUnblock', 'startAsync', 'landHold', 'watch', 'startBaseRef', 'chatWorktrees', 'writePaths'],
         ...(opts.moreTools ? { moreTools: `${opts.moreTools} more: use beluga_find and beluga_call.` } : {}),
         runtimes: (await reads.runtimes()).map(({ asksEachStep, confined, ...r }) => {
           const available = fitsLevel(grant.level, { asksEachStep, ...(confined !== undefined ? { confined } : {}) });
@@ -77,7 +82,7 @@ export function readTools(reads: ChatRead, opts: { readonly alsoTools?: readonly
     },
     {
       name: 'beluga_chat_list',
-      description: 'List chats this agent reaches, newest first. Filter by project and status. Page with offset. status is idle, running or archived, the same words as list_work. running: an agent works for the chat (a turn queued or running, a card or a question waiting, or a thread under it at work). idle says no agent works there now. It does not say the work was finished or how a run ended: beluga_chat_wait says that.',
+      description: 'List chats this agent reaches, newest first. Filter by project and status. Page with offset. status is idle, running or archived, the same words as list_work. running: an agent works for the chat (a turn queued or running, a card or a question waiting, or a thread under it at work). idle says no agent works there now. It does not say the work was finished or how a run ended: beluga_chat_wait says that. worktrees: the ids of the worktrees a chat works in now, also when it was started in the project folder and moved. merge_worktree takes one.',
       inputSchema: {
         project: z.string().max(200).optional(),
         status: z.enum(['idle', 'running', 'archived']).optional(),
@@ -92,7 +97,7 @@ export function readTools(reads: ChatRead, opts: { readonly alsoTools?: readonly
         const found = args.snoozed === true ? [] : inScopeChats(grant).filter((c) => (!projectId || c.projectId === projectId) && (!args.status || c.status === args.status)).sort(newestFirst);
         const offset = (args.offset as number | undefined) ?? 0;
         const page = found.slice(offset, offset + ((args.limit as number | undefined) ?? LIST_DEFAULT));
-        return { chats: page.map(chatView), total: found.length, nextOffset: offset + page.length < found.length ? offset + page.length : null };
+        return { chats: page.map((c) => chatView(c, grant)), total: found.length, nextOffset: offset + page.length < found.length ? offset + page.length : null };
       },
     },
     {
@@ -109,7 +114,7 @@ export function readTools(reads: ChatRead, opts: { readonly alsoTools?: readonly
         if (!chat) return { denial: 'not_found', message: 'No such chat.' };
         return { target: `chat:${chat.id}`, inScope: chatInScope(chat, grant) };
       },
-      run: (args) => {
+      run: (args, grant) => {
         const chatId = args.chat as string;
         const chat = reads.chats().find((c) => c.id === chatId)!;
         const after = (args.afterPosition as number | undefined) ?? 0;
@@ -118,7 +123,7 @@ export function readTools(reads: ChatRead, opts: { readonly alsoTools?: readonly
         const activity = args.view === 'activity';
         const wanted = history.filter((h) => h.position > after && (!activity || h.item.role === 'agent'));
         const page = wanted.slice(0, max);
-        const base = { notice: DATA_NOTICE, chat: chatView(chat), nextPosition: page.at(-1)?.position ?? after, hasMore: wanted.length > page.length };
+        const base = { notice: DATA_NOTICE, chat: chatView(chat, grant), nextPosition: page.at(-1)?.position ?? after, hasMore: wanted.length > page.length };
         if (activity) return { ...base, activity: page.map(({ item, position: at }) => ({ position: at, id: item.id, author: untrusted(item.author, TITLE_MAX), status: item.status, ts: item.ts, ...stepsView(reads.steps(chatId, item.id), item.stepLines) })) };
         return { ...base, messages: page.map(({ item, position: at }) => ({ position: at, id: item.id, role: item.role, author: untrusted(item.author, TITLE_MAX), ts: item.ts, ...(item.status ? { status: item.status } : {}), text: untrusted(item.text, TEXT_MAX) })) };
       },
@@ -218,10 +223,6 @@ export function chatInScope(chat: Pick<ChatRef, 'kind' | 'projectId' | 'startedB
   if (chat.kind === 'group') return grant.chats.groups;
   if (chat.projectId === STANDALONE_CHATS && chat.startedById === grant.id) return true;
   return chat.projectId !== undefined && reachesProject(grant, chat.projectId);
-}
-
-function chatView({ startedById: _startedById, ...chat }: ChatRef): Record<string, unknown> {
-  return { ...chat, title: untrusted(chat.title, TITLE_MAX), createdBy: scrubbed(chat.createdBy).slice(0, TITLE_MAX), snoozed: false };
 }
 
 function stepsView(steps: readonly { title: string; tool?: string; status?: string; startedAt?: number; durationMs?: number }[] | undefined, lines: readonly string[] | undefined): { steps: unknown[]; truncated: boolean } {

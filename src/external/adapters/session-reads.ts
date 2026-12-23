@@ -56,6 +56,8 @@ const isNetwork = (chatId: string): boolean => chatId.startsWith('dm:') || chatI
 const isNetworkOrRoom = (chatId: string): boolean => chatId === ROOM || isNetwork(chatId);
 
 function workspaceChats(state: DomainState): ChatRef[] {
+  const live = new Set(state.projects.flatMap((p) => p.workspaces).filter((w) => w.kind === 'worktree' && !w.archived && !w.pending).map((w) => w.id));
+  const worksIn = (w: Workspace): readonly string[] => (w.worktrees ?? []).filter((id) => live.has(id));
   return state.projects.flatMap((p) =>
     p.workspaces
       .filter((w) => w.kind !== 'main' && !w.pending)
@@ -66,6 +68,7 @@ function workspaceChats(state: DomainState): ChatRef[] {
         projectId: p.id,
         projectName: p.name,
         ...(w.branch ? { branch: w.branch } : {}),
+        ...(worksIn(w).length ? { worktrees: worksIn(w) } : {}),
         status: statusOf(state, w),
         ...lastOf(state, `${WS_PREFIX}${w.id}`),
         createdBy: w.startedByAgent?.name ?? w.handedFrom ?? 'you',
@@ -111,7 +114,8 @@ export function watchState(state: DomainState): WatchState {
 
 function statusOf(state: DomainState, w: Workspace): ChatRef['status'] {
   if (w.archived) return 'archived';
-  return chatBusy(state, `${WS_PREFIX}${w.id}`) ? 'running' : 'idle';
+  // A worktree a chat works in has no turns of its own: that chat's are its.
+  return chatBusy(state, `${WS_PREFIX}${w.id}`) || (w.chat !== undefined && chatBusy(state, `${WS_PREFIX}${w.chat}`)) ? 'running' : 'idle';
 }
 
 /**

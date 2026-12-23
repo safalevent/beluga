@@ -17,6 +17,8 @@ export interface ChatRef {
   readonly projectId?: string;
   readonly projectName?: string;
   readonly branch?: string;
+  /** A chat: the ids of the worktrees it works in now (work_in_project), its agent's working folder first. */
+  readonly worktrees?: readonly string[];
   readonly status: 'idle' | 'running' | 'archived';
   readonly lastAt?: number;
   /** Who started it: "you", a friend's name, or an external agent's. */

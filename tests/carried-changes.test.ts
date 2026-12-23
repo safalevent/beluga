@@ -138,6 +138,25 @@ describe('a git task started with the main folder’s local changes', () => {
     expect((await manager.prepareCarry(id, other.id)).paths).toEqual(['b.txt']);
     expect(() => checkCarrySize(dir, Array.from({ length: CARRY_MAX_FILES + 1 }, (_, i) => `f${i}`))).toThrow(/Too large/);
   });
+
+  it('with a base of its own, they are checked against it: main’s commits that were never pushed come along', async () => {
+    const { dir, manager, id } = await project();
+    const origin = path.join(tmp('origin'), 'app.git');
+    sh(dir, 'init', '-q', '--bare', origin);
+    sh(dir, 'remote', 'add', 'origin', origin);
+    sh(dir, 'push', '-q', '-u', 'origin', 'main');
+    sh(dir, 'remote', 'set-head', 'origin', 'main');
+    await manager.refresh();
+    write(dir, 'a.txt', 'never pushed\ntwo\nthree\n');
+    sh(dir, 'commit', '-qam', 'local only');
+    write(dir, 'a.txt', 'never pushed, then edited\ntwo\nthree\n');
+    await expect(manager.prepareCarry(id)).rejects.toThrow(/don’t apply where the task starts \(origin\/main\)/);
+    const carry = await manager.prepareCarry(id, undefined, undefined, 'main');
+    const ws = await manager.createWorktree(id, 'the task', 'main');
+    await carry.lay(ws.id);
+    expect(sh(ws.path, 'log', '-1', '--format=%s')).toBe('local only');
+    expect(read(ws.path, 'a.txt')).toBe('never pushed, then edited\ntwo\nthree\n');
+  });
 });
 
 describe('a Plastic task started with the main folder’s pending changes (no git)', () => {

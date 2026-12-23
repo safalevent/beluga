@@ -101,6 +101,7 @@ import { copyScratch, dropSent } from './scratch.js';
 import { BRANCH_PREFIX_DEFAULT } from '../shared/settings-schema.js';
 import { envRecord, parseEnvText } from '../shared/env-vars.js';
 import type { ThreadRecord } from '../shared/threads.js';
+import type { MainWrites } from '../agent/main-writes.js';
 
 /** How long the Delete and Archive dialogs wait to learn what a worktree runs (BLG-1173) before going on without it. */
 export const LEAVE_PREVIEW_MS = 8_000;
@@ -280,6 +281,8 @@ export class WorkspaceManager {
   private toldLanded = new Set<string>();
   /** What each project's origin was forked from (by root), as gh last said. */
   private forks = new Map<string, ForkOf>();
+  /** Chats that write in a main folder (core/main-writers.ts): who does now, and when none does. `forId`: the worktree that waits, told whom it waits for. */
+  mainGate?: { writer(root: string): string | undefined; free(root: string, forId?: string): Promise<void> };
   /** A remote's default branch learned while fetching, for repos without origin/HEAD (by root). */
   private remoteDefaults = new Map<string, string>();
   /** Worktree branches (root and branch) already checked for a fork pull request's head to follow: git asked once each. */
@@ -1210,6 +1213,7 @@ export class WorkspaceManager {
     const { root } = this.repoProject(projectId);
     const base = await this.baseOf(root);
     const target = base.startsWith('origin/') ? base.slice('origin/'.length) : base === 'HEAD' ? undefined : base;
+    await this.mainGate?.free(root);
     const res = await g.mergeInto(root, branch, target);
     await this.refresh();
     return res;
@@ -2536,6 +2540,12 @@ export class WorkspaceManager {
     this.patchRecord(id, { startedByAgent: agent });
   }
 
+  /** What the owner approved a chat to change in its project's main folder (agent/main-writes.ts). */
+  setMainWrites(id: string, mainWrites: MainWrites): void {
+    if (!this.require(id).askOnly) throw new WorkspaceError('Only a chat in a main folder takes this');
+    this.patchRecord(id, { mainWrites });
+  }
+
   /** A Slack mention started this worktree (BLG-1512), in `where`. */
   setFromSlack(id: string, where: string): void {
     this.require(id);
@@ -3282,12 +3292,13 @@ export class WorkspaceManager {
   /**
    * What starting a task with a workspace's local changes would bring (start_task's `localChanges`),
    * read before anything is made. `sourceId`: a workspace of the project (unset: its main folder).
+   * `base`: the branch the task starts from (git; unset: the project's), where the changes must apply.
    * Git: any worktree or the main folder. Plastic: the main folder, on the branch tasks start from
    * and at its head, so its files are laid over the same revisions. Throws why it can't: a source it
    * can't read, too large, or changes that don't apply where the task starts.
    * → `lay`: brings them into the new task `targetId` and keeps the list on its record; `drop`: forgets what was prepared.
    */
-  async prepareCarry(projectId: string, sourceId?: string, pendingMode?: boolean): Promise<{ readonly from: string; readonly paths: readonly string[]; readonly skipped: readonly string[]; lay(targetId: string): Promise<readonly CarriedFile[]>; drop(): Promise<void> }> {
+  async prepareCarry(projectId: string, sourceId?: string, pendingMode?: boolean, base?: string): Promise<{ readonly from: string; readonly paths: readonly string[]; readonly skipped: readonly string[]; lay(targetId: string): Promise<readonly CarriedFile[]>; drop(): Promise<void> }> {
     const project = this.repoProject(projectId);
     const source = sourceId === undefined ? project.workspaces.find((w) => w.kind === 'main') : project.workspaces.find((w) => w.id === sourceId);
     if (!source || (source.kind !== 'main' && source.kind !== 'worktree')) throw new WorkspaceError('No such workspace in this project to take local changes from');
@@ -3393,12 +3404,13 @@ export class WorkspaceManager {
       // Never a secret nor Beluga's own folder: left out of the patch by name.
       await g.git(source.path, ['diff', '--binary', '--no-renames', '--no-ext-diff', '--no-textconv', `--output=${patch}`, `${snap}^`, snap, '--', '.', ...skipped.map((p) => `:(exclude,literal)${p}`)], 120_000);
       // Where the task starts: the patch must apply there (checked in an index of its own, nothing checked out).
-      const base = (await g.tryGit(project.root, ['rev-parse', '--verify', '--quiet', `${project.base}^{commit}`]))?.trim();
-      if (base) {
+      const starts = base ?? project.base;
+      const at = (await g.tryGit(project.root, ['rev-parse', '--verify', '--quiet', `${starts}^{commit}`]))?.trim();
+      if (at) {
         const env = { GIT_INDEX_FILE: index };
-        await g.git(project.root, ['read-tree', base], 60_000, env);
+        await g.git(project.root, ['read-tree', at], 60_000, env);
         await g.git(project.root, ['apply', '--cached', '--check', patch], 120_000, env).catch((err: unknown) => {
-          throw new WorkspaceError(`The local changes in ${from} don’t apply where the task starts (${project.base}): ${(err instanceof Error ? err.message : String(err)).split('\n').slice(0, 4).join('; ')}`);
+          throw new WorkspaceError(`The local changes in ${from} don’t apply where the task starts (${starts}): ${(err instanceof Error ? err.message : String(err)).split('\n').slice(0, 4).join('; ')}`);
         });
       }
     } catch (err) {
@@ -3471,6 +3483,9 @@ export class WorkspaceManager {
     if (ws.plasticTask?.pendingMode) throw new WorkspaceError(`${NO_CHANGESETS}, so there is nothing to merge: check its work in from the main folder`);
     const branch = ws.branch;
     if (ws.kind !== 'worktree' || !branch) throw new WorkspaceError('Only worktrees can be merged');
+    // Refused, not waited for: the chat that writes there may be the one that asks.
+    const writer = ws.plasticTask ? undefined : this.mainGate?.writer(ws.projectRoot);
+    if (writer) throw new WorkspaceError(`“${writer}” is changing files in the main folder now. Merge when its turn ends.`);
     // A Plastic task's numbers are cm's last answer: what's pending is asked now (hand edits since count).
     const changed = ws.carried ? (await this.carriedIn(ws)).own : ws.plasticTask ? (await pendingFiles(this.cm, ws.path)).length : (ws.status?.changed ?? 0);
     if (changed > 0 && force && !ws.plasticTask) await g.commitAll(ws.path, task ?? `Work in ${ws.name}`, { leave: (await this.carriedIn(ws)).left });
@@ -3552,6 +3567,7 @@ export class WorkspaceManager {
     const holder = this.turns.of(ws.projectRoot).holder;
     if (holder) return { ok: false, reason: 'turn', files: [], holder: this.records.find((r) => r.id === holder)?.name ?? 'a task' };
     await g.commitAll(ws.path, message, { leave: (await this.carriedIn(ws)).left });
+    await this.mainGate?.free(ws.projectRoot, id);
     const result = await landOnto(ws.projectRoot, ws.path, this.mergeTarget(ws));
     await this.refresh();
     return result;

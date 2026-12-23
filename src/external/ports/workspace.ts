@@ -50,8 +50,9 @@ export interface WorkspacePort extends Pick<FamilyReads, 'family'> {
    * the reason, before the task is made. → `carried`: what came along, and what was left behind
    * (`skipped`: secrets and Beluga's own files).
    * `then`: where the task's work goes, as the new task form's Then; unset, as the project is set.
+   * `baseRef`: the branch its worktree starts from (git; unset, as today). Refused when there is no such branch.
    */
-  startTask(key: string, by: AgentId, checkinPaths?: readonly string[], localChanges?: { readonly from?: string }, then?: TaskThen): Promise<{ readonly ready: Promise<{ readonly chatId: string; readonly message: string }>; readonly checkedIn?: { readonly paths: readonly string[]; readonly changeset?: number }; readonly carried?: CarriedResult }>;
+  startTask(key: string, by: AgentId, checkinPaths?: readonly string[], localChanges?: { readonly from?: string }, then?: TaskThen, baseRef?: string): Promise<{ readonly ready: Promise<{ readonly chatId: string; readonly message: string }>; readonly checkedIn?: { readonly paths: readonly string[]; readonly changeset?: number }; readonly carried?: CarriedResult }>;
   /** Tasks with a start preparing or failed (B2-155), for list_work. */
   starts(): ReadonlyArray<{ readonly key: string; readonly projectId: string; readonly state: 'preparing' | 'failed'; readonly why?: string }>;
   /** A start's end: its agent started (no why), or it failed (why, shown on the task) and the worktree it made (chatId) is archived. */
@@ -66,6 +67,8 @@ export interface WorkspacePort extends Pick<FamilyReads, 'family'> {
    * Where the merge would overwrite one of those, the worktree's agent merges with them set aside and back (B2-71).
    */
   merge(id: string, handleConflicts?: boolean, force?: boolean): Promise<MergeOutcome | undefined>;
+  /** The chat that changes files in this worktree's main folder now (writePaths): nothing merges there meanwhile, forced or not. */
+  mainWriter?(id: string): string | undefined;
   /** The keys of the open tasks that a worktree's task waits on (B2-156): merge_worktree notes them, and still merges. */
   openBlockers?(id: string): readonly string[];
   /** A Plastic project's own steps (its tasks are Plastic workspaces, no git). */

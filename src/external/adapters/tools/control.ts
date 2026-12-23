@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { ToolRefusal } from '../../domain/decide.js';
 import { reachesProject, type Grant } from '../../domain/grant.js';
 import { EFFORTS, type Effort } from '../../../shared/settings-schema.js';
-import type { AgentPick, ChatControl, RunSnapshot, WorkspaceStrategy } from '../../ports/chat-control.js';
+import type { AgentPick, ChatControl, PlannedWrites, RunSnapshot, WorkspaceStrategy } from '../../ports/chat-control.js';
 import type { ChatRead } from '../../ports/chat-read.js';
 import type { ExternalToolDef, Resolved } from '../mcp-tools.js';
 import { DATA_NOTICE, chatInScope, untrusted } from './read.js';
@@ -57,21 +57,27 @@ export function controlTools(reads: ChatRead, control: ChatControl, opts: { read
     return { target: `chat:${chat.id}`, inScope: chatInScope(chat, grant), ...(writes && control.startedBy(chat.id) !== grant.id ? { foreign: true } : {}) };
   };
 
+  const plannedWrites = (projectId: string, args: Record<string, unknown>): PlannedWrites => control.mainWrites(projectId, { paths: args.writePaths as string[], ...(args.writeCommands ? { commands: args.writeCommands as string[] } : {}) });
+
   return [
     {
       name: 'beluga_chat_launch',
-      description: 'Start work: a new chat in the project folder (root), a new worktree (worktree, optional baseRef), or a message in a worktree that exists (existing_worktree with chat). With no project: a new chat like the sidebar\'s New chat, in a folder of its own, and the strategy must be root or absent. This needs no project on the grant. This agent reaches the chats it started this way. It reaches other chats with no project only when the grant names \'chats\'. Modes inherit. A workspace does not. The result acknowledges the launch; use beluga_chat_wait for how it ends.',
+      description: 'Start work: a new chat in the project folder (root; it only reads there, unless writePaths names what a person lets it change), a new worktree (worktree, optional baseRef), or a message in a worktree that exists (existing_worktree with chat). With no project: a new chat like the sidebar\'s New chat, in a folder of its own, and the strategy must be root or absent. This needs no project on the grant. This agent reaches the chats it started this way. It reaches other chats with no project only when the grant names \'chats\'. Modes inherit. A workspace does not. The result acknowledges the launch; use beluga_chat_wait for how it ends.',
       inputSchema: {
         project: z.string().max(200).optional(),
         message: z.string().min(1).max(MESSAGE_MAX),
         workspaceStrategy: z.enum(['root', 'worktree', 'existing_worktree']).optional(),
         baseRef: z.string().max(200).optional(),
         chat: z.string().max(300).optional(),
+        writePaths: z.array(z.string().min(1).max(500)).min(1).max(20).optional().describe('With workspaceStrategy root, in a git project: the files and folders this chat may change in the project folder, which is read-only otherwise. From the project folder, or a full path outside it. A person is asked. Claude only.'),
+        writeCommands: z.array(z.string().min(1).max(500)).min(1).max(10).optional().describe('With writePaths: commands this chat may run there in Bash, each with any arguments after it, like "python C:/tools/cards.py". The script has its full path and is not in writePaths. No git.'),
         ...PICK_SHAPE,
         agent: z.string().max(40).optional().describe('A runtime from beluga_capabilities.'),
         clientRequestId,
       },
       resolve: (args, grant) => {
+        if (args.writeCommands && !args.writePaths) return { denial: 'invalid_request', message: 'writeCommands goes with writePaths: name the files and folders the commands change.' };
+        if (args.writePaths && (args.project === undefined || args.workspaceStrategy !== 'root')) return { denial: 'invalid_request', message: 'writePaths is for a chat in a project folder: give project, and workspaceStrategy root.' };
         if (args.project === undefined) {
           if (args.workspaceStrategy && args.workspaceStrategy !== 'root') return { denial: 'invalid_request', message: 'A worktree needs a project. With no project, leave out workspaceStrategy or use root.' };
           return { target: STANDALONE_TARGET, inScope: true, detail: 'A new chat with no project, in a folder of its own.' };
@@ -79,7 +85,22 @@ export function controlTools(reads: ChatRead, control: ChatControl, opts: { read
         const project = reads.projects().find((p) => p.id === args.project || p.name === args.project);
         if (!project) return { denial: 'not_found', message: 'No such project. beluga_project_list lists the ones this agent reaches.' };
         if (!reachesProject(grant, project.id)) return { target: `project:${project.id}`, inScope: false };
-        if (args.workspaceStrategy !== 'existing_worktree') return { target: `project:${project.id}`, inScope: true };
+        const at = { target: `project:${project.id}`, inScope: true } as const;
+        if (args.writePaths) {
+          const planned = plannedWrites(project.id, args);
+          if ('refused' in planned) return { denial: 'invalid_request', message: planned.refused };
+          const { writes, says } = planned;
+          const name = untrusted(project.name, NAME_MAX).text;
+          // An Always is for these places and commands only. A remote agent asks each time.
+          return {
+            ...at,
+            ...(grant.route === 'local' ? { askProject: true, alwaysAs: `writes ${JSON.stringify(writes)}` } : { mustAsk: true }),
+            project: { id: project.id, name },
+            wants: `start a chat that changes files in ${name}’s main folder, with no worktree`,
+            detail: [`It may change: ${says.paths.map((p) => untrusted(p, 500).text).join(', ')}`, ...(says.commands.length ? ['It may run, with any arguments:', ...says.commands.map((c) => untrusted(c, 500).text), 'A command can change other files too: Beluga says so in the chat when its turn ends.'] : []), 'The chat keeps this until you archive it.'].join('\n'),
+          };
+        }
+        if (args.workspaceStrategy !== 'existing_worktree') return at;
         const chat = reads.chats().find((c) => c.id === args.chat && c.projectId === project.id);
         if (!chat) return { denial: 'not_found', message: 'No such chat in that project.' };
         return chatTarget(chat.id, grant, true);
@@ -87,6 +108,8 @@ export function controlTools(reads: ChatRead, control: ChatControl, opts: { read
       run: (args, grant) =>
         once('launch', grant, args.clientRequestId, () => {
           const project = reads.projects().find((p) => p.id === args.project || p.name === args.project);
+          const planned = project && args.writePaths ? plannedWrites(project.id, args) : undefined;
+          if (planned && 'refused' in planned) throw new ToolRefusal('invalid_request', planned.refused);
           return control.launch({
             by: agent(grant),
             ...(project ? { projectId: project.id } : {}),
@@ -94,6 +117,7 @@ export function controlTools(reads: ChatRead, control: ChatControl, opts: { read
             strategy: (args.workspaceStrategy as WorkspaceStrategy | undefined) ?? (project ? 'worktree' : 'root'),
             ...(args.baseRef ? { baseRef: args.baseRef as string } : {}),
             ...(args.chat ? { chatId: args.chat as string } : {}),
+            ...(planned ? { writes: planned.writes } : {}),
             ...pickOf(args),
             ...(args.agent ? { runtime: args.agent as string } : {}),
           });

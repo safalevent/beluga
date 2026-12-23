@@ -2,6 +2,7 @@ import type { VarsChange } from '../core/run-vars.js';
 import type { MergeHowMethod } from '../shared/merge-how.js';
 import type { ChatRef } from '../shared/chat-ref.js';
 import type { LeanPlace, TurnPlace } from './lean-prompt.js';
+import type { MainWrites } from './main-writes.js';
 import type { CarriedPlace, PlasticTaskPlace } from './prompt.js';
 import type { ChatAnswerRequest } from '../core/chat/claude-prompt.js';
 import type { ScriptFix, SetupFix, WorkedOutScripts } from './setup-fixer.js';
@@ -645,7 +646,8 @@ export interface AgentPlace {
   readonly effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max' | null;
   /** A project's main folder: questions only, nothing may change (see policy.ts). */
   /** `stays`: a read-only thread (core/threads) stays read-only: it cannot move itself into a worktree. */
-  readonly askOnly?: { readonly project: string; readonly stays?: boolean };
+  /** `writes`: what the owner approved this chat to change there, for runs of yours or of the agent that started it (`by`). */
+  readonly askOnly?: { readonly project: string; readonly stays?: boolean; readonly writes?: MainWrites & { readonly by?: string } };
   /**
    * The conversation so far, as a handoff for an agent that can't open its session again (a runtime
    * whose load failed, or that can't load at all): put before the prompt, so nothing is lost silently.

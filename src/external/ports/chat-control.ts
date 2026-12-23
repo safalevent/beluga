@@ -1,4 +1,5 @@
 import type { ExternalDelivery, ExternalInterrupt, ExternalSendMode } from '../../core/agent-host.js';
+import type { MainWrites } from '../../agent/main-writes.js';
 import type { Effort } from '../../shared/settings-schema.js';
 
 /**
@@ -30,7 +31,12 @@ export interface LaunchRequest {
   readonly runtime?: string;
   /** A new worktree in a Plastic project: pending changes mode (no branch) or not. Left out: the project's setting. */
   readonly pending?: boolean;
+  /** With root: what the chat may change in the project folder, as `mainWrites` gave it and a person approved. */
+  readonly writes?: MainWrites;
 }
+
+/** What a chat asks to change in a project folder, resolved, with what its card says (`says`), or why it can't be asked. */
+export type PlannedWrites = { readonly writes: MainWrites; readonly says: { readonly paths: readonly string[]; readonly commands: readonly string[] } } | { readonly refused: string };
 
 /** The model and effort an agent asks for its chat's runs. Left out: the chat's own, else Settings'. */
 export interface AgentPick {
@@ -83,6 +89,8 @@ export interface QuestionRef {
 }
 
 export interface ChatControl {
+  /** What a chat in this project's folder would change (writePaths, writeCommands): nothing is made or approved yet. */
+  mainWrites(projectId: string, asked: { readonly paths: readonly string[]; readonly commands?: readonly string[] }): PlannedWrites;
   launch(request: LaunchRequest): Promise<RunReceipt & { readonly chatId: string }>;
   send(request: SendRequest): Promise<RunReceipt>;
   run(chatId: string, runId?: string): RunSnapshot;

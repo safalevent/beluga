@@ -11,6 +11,7 @@ import type { WorkspacePort } from '../ports/workspace.js';
 import { sessionPlastic } from './session-plastic.js';
 import { isSecretPath } from '../../core/shares.js';
 import { pendingFiles } from '../../workspaces/plastic-tasks.js';
+import { isCommit } from '../../workspaces/git.js';
 import { ToolRefusal } from '../domain/decide.js';
 
 /** The workspace port over a daemon's session. */
@@ -31,7 +32,7 @@ export function sessionWorkspace(session: Session): WorkspacePort {
       const workingIn = worktreeDoing(issue, (id) => { const w = session.workspaces?.manager.find(id); return !!w && !w.archived; });
       return { key: issue.key, projectId: issue.projectId, ...(issue.agent ? { runtime: issue.agent.runtime } : {}), ...(workingIn ? { workingIn } : {}), ...(issue.starting ? { starting: { state: issue.starting.state, ...(issue.starting.why ? { why: issue.starting.why } : {}) } } : {}) };
     },
-    startTask: async (key, by, checkinPaths, localChanges, then) => {
+    startTask: async (key, by, checkinPaths, localChanges, then, baseRef) => {
       const work = board();
       const issue = work.board.need(key);
       if (then === 'pending' && !session.store.getState().projects.find((p) => p.id === issue.projectId)?.plastic?.native) throw new Error('Pending changes is for a Plastic project: a git task takes branch or land.');
@@ -45,6 +46,7 @@ export function sessionWorkspace(session: Session): WorkspacePort {
       };
       // A folder in checkinPaths takes what is pending under it: a secret file there is refused, as a named one is.
       const project = session.store.getState().projects.find((p) => p.id === issue.projectId);
+      if (baseRef !== undefined && !(project && (await isCommit(project.root, baseRef)))) release(new ToolRefusal('invalid_request', `There's no branch called "${baseRef}" in this project. Use a branch of it, or leave baseRef out to start as the project does.`));
       if (checkinPaths?.length && project?.plastic?.native) {
         const named = checkinPaths.map((p) => p.trim().replace(/\\/g, '/').replace(/^\.\/+/, '').replace(/\/+$/, '').toLowerCase());
         const under = (file: string): boolean => named.some((rel) => file.toLowerCase() === rel || file.toLowerCase().startsWith(`${rel}/`));
@@ -52,12 +54,12 @@ export function sessionWorkspace(session: Session): WorkspacePort {
         if (secret) release(new ToolRefusal('capability_denied', `${secret.path} holds secrets and is pending there: name the other files instead.`));
       }
       // Read first: a source it can't read, too much, or changes that don't apply refuse before anything is made or checked in.
-      let carry = localChanges ? await controller().manager.prepareCarry(issue.projectId, localChanges.from, pending).catch(release) : undefined;
+      let carry = localChanges ? await controller().manager.prepareCarry(issue.projectId, localChanges.from, pending, baseRef).catch(release) : undefined;
       const made = checkinPaths?.length ? await controller().mainSync.checkinMain(issue.projectId, checkinPaths, `Before ${issue.key}: ${checkinPaths.join(', ')}`.slice(0, 2000)).catch(async (err: unknown) => (await carry?.drop(), release(err))) : undefined;
       // Read again after the check-in: what went in is on the task's branch, not something that comes along.
-      if (carry && made?.checkedIn.length) carry = await controller().manager.prepareCarry(issue.projectId, localChanges!.from, pending).catch(release);
+      if (carry && made?.checkedIn.length) carry = await controller().manager.prepareCarry(issue.projectId, localChanges!.from, pending, baseRef).catch(release);
       const ready = (async () => {
-        const chatId = await work.start(key, { quiet: true, preparing: true, by: work.agentActor(by), ...(pending !== undefined ? { pending } : {}), ...(then === 'land' ? { land: true } : then === 'branch' ? { land: false } : {}) }).catch(async (err: unknown) => {
+        const chatId = await work.start(key, { quiet: true, preparing: true, by: work.agentActor(by), ...(baseRef !== undefined ? { base: baseRef } : {}), ...(pending !== undefined ? { pending } : {}), ...(then === 'land' ? { land: true } : then === 'branch' ? { land: false } : {}) }).catch(async (err: unknown) => {
           await carry?.drop();
           throw err;
         });
@@ -113,6 +115,11 @@ export function sessionWorkspace(session: Session): WorkspacePort {
       if (!(result.reason === 'conflict' && (handleConflicts || force)) && !dirty) return out;
       const why = await controller().askClaudeToMerge(id, dirty ? [] : result.files, dirty ? result.files : undefined);
       return why ? { ...out, resolving: false, note: why } : { ...out, resolving: true, note: dirty ? 'Its agent merges it into the main folder in its chat, keeping your uncommitted changes there. Use beluga_chat_wait on it for how it ends.' : 'Its agent resolves the conflicts in its chat, and the merge follows when it finishes. Use beluga_chat_wait on it for how it ends.' };
+    },
+    mainWriter: (id) => {
+      const manager = session.workspaces?.manager;
+      const ws = manager?.find(id);
+      return ws && manager!.mainGate?.writer(ws.projectRoot);
     },
     openBlockers: (id) => {
       const state = boardOf(session)?.board.state();
