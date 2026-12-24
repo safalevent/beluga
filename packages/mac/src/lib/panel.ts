@@ -4,6 +4,7 @@ import type { AppState, View } from '@beluga/core/store.js';
 /** What the panel needs to know about the window: what's on screen and the projects. */
 export type PanelState = Pick<AppState, 'view' | 'projects'> & { readonly assistant?: AppState['assistant'] };
 import { chatWorktreesOf, findWorkspace, ownerChatOf, shownWorktreeOf } from '@beluga/ui/workspace-models.js';
+import { runId } from '@beluga/shared/terminal-keys.js';
 import type { Workspace } from '@beluga/workspaces/types.js';
 import type { SocketClient } from '@beluga/ipc/socket-client.js';
 import { DEFAULT_LAYOUT, type DockTab, MAIN, PANES_DEFAULT, type PanelTab, dockOpenFor, dockOpenPatch, panelFits, panelKey, panelTabsFor, rememberShown, SLOTS, shownIn, slotOf, startGroups, terminalUnderChat, viewsOf } from './panel-model.js';
@@ -89,6 +90,13 @@ const workspaceOf = (state: PanelState): Workspace | undefined => {
 export function workingWsOf(state: PanelState): string | undefined {
   const ws = state.view.kind === 'workspace' ? findWorkspace(state.projects, state.view.id) : undefined;
   return (ws?.kind === 'chat' ? chatWorktreesOf(state.projects, ws)[0] : undefined)?.id ?? ws?.id;
+}
+
+/** What Run starts and Stop ends from here: for a chat the worktree the panel shows, unless a run of the chat's own (from before it had one) still goes. */
+export function runTargetOf(state: Pick<AppState, 'projects' | 'terminals' | 'termExits'>, ws: Workspace): Workspace {
+  const own = runId(ws.id);
+  if (ws.kind !== 'chat' || (own in state.terminals && !(own in state.termExits))) return ws;
+  return shownWorktreeOf(state.projects, ws, runtime.picked[ws.id]) ?? ws;
 }
 
 /** A chat's Changes and Files show this worktree of it from now on. Nothing for a worktree no chat works in. */

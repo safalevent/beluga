@@ -822,7 +822,11 @@ export class Machines {
     try {
       stream = await dialTailnet(tailnet, this.opts.openLan ?? nodeOpenLan, keyPair, Buffer.from(r.address, 'hex'));
     } catch (err) {
-      this.aways.dialed(deviceId(r.cert), (err as { code?: unknown }).code === 'ECONNREFUSED');
+      const id = deviceId(r.cert);
+      this.aways.dialed(id, (err as { code?: unknown }).code === 'ECONNREFUSED');
+      // Its door doesn't open now: a link that still looks open is asked too, so the factory doesn't show online for nothing.
+      const link = this.factoryLinks.get(id);
+      if (link?.open) link.check();
       throw new Error(await tailnetProblem(r.name, err, this.opts.onTailnet));
     }
     const socket = fromStream(stream as unknown as Duplex, { maxBytes: MAX_LINK_BYTES, open: true, compress: true });
@@ -1260,6 +1264,11 @@ export class Machines {
       const link = this.factoryLink(deviceId(r.cert));
       if (!link.open) void link.ready().catch(() => undefined);
     }
+  }
+
+  /** This computer woke or its network changed (Tailscale off or on): each factory's link is checked, or tried again, now. */
+  networkChanged(): void {
+    for (const link of this.factoryLinks.values()) link.check();
   }
 
   /** A factory's link pushed its view (or went): kept, the book follows its name, and the screens hear at once. */

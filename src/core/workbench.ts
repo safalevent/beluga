@@ -2078,7 +2078,9 @@ export class Workbench {
       }
     }
     // The command is right; what it runs is broken: Claude fixes it, right there.
-    this.deps.askClaude(fixFailedPrompt(kind, command, code, output), `ws:${ws.id}`);
+    // A worktree a chat works in has no conversation of its own: its chat's agent does it.
+    const chat = ws.chat ? this.manager.find(ws.chat) : undefined;
+    this.deps.askClaude(fixFailedPrompt(kind, command, code, output), `ws:${chat && !chat.archived ? chat.id : ws.id}`);
   }
 
   /**
@@ -2277,10 +2279,12 @@ export class Workbench {
   /**
    * Start (or restart) the project's run command, e.g. its dev server. With none yet, Claude works
    * one out first (when it hasn't already). If it stops with an error, you're asked whether Claude
-   * should fix it.
+   * should fix it. A chat runs its working folder: the worktree has the changes, the main folder doesn't.
    */
-  run(wsId: string): PtyProcess | undefined {
-    const ws = this.manager.find(wsId);
+  run(id: string): PtyProcess | undefined {
+    const asked = this.manager.find(id);
+    const ws = asked?.kind === 'chat' ? (this.manager.primaryOf(asked) ?? asked) : asked;
+    const wsId = ws?.id ?? id;
     // A task waiting for its turn in the main folder (BLG-1068): the folder is on another task's branch.
     if (ws?.turn && ws.turnAt !== 'holding') {
       this.deps.toast(`${ws.name} runs once it has the main folder (Take It Now gives it the folder)`, 'warn');
@@ -2314,7 +2318,11 @@ export class Workbench {
     return session;
   }
 
-  stopRun(wsId: string): void {
+  stopRun(id: string): void {
+    const asked = this.manager.find(id);
+    // A chat's own, when it was started before the chat had a worktree; else its working folder's.
+    const primary = asked?.kind === 'chat' && !this.deps.terminals?.get(runId(id))?.running ? this.manager.primaryOf(asked) : undefined;
+    const wsId = primary?.id ?? id;
     const session = this.deps.terminals?.get(runId(wsId));
     if (session?.running) this.stopping.add(wsId);
     session?.kill();

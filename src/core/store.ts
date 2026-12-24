@@ -21,6 +21,7 @@ import type { EnvSendAsk } from '../shared/env-send.js';
 import type { PlaceRun, PlaceRunsSlice } from '../shared/place-runs.js';
 import type { AppUpdateAsk } from '../machines/app-update.js';
 import type { RanOn } from '../shared/factory.js';
+import { dismissedAfterHealth } from '../shared/factory-health.js';
 import type { PortForward, PortShare } from '../shared/forwards.js';
 import type { Bitmap } from '../image/bitmap.js';
 import { type CollabAction, type CollabState, initialCollab, reduceCollab } from './collab-store.js';
@@ -1626,9 +1627,10 @@ export function reduceDomain(state: DomainState, action: Action): DomainState {
       // The Shared files list updates live while you're looking at it.
       return next.browser.at ? next : { ...next, browser: { ...next.browser, rows: rootRows(next) } };
     }
+    case 'factories':
+      return { ...state, ...reduceWork(state, action), dismissedNeeds: dismissedAfterHealth(state.dismissedNeeds, action.factories) };
     case 'notice_add':
     case 'askers':
-    case 'factories':
     case 'away_threads':
     case 'notice_read':
     case 'notice_unread':

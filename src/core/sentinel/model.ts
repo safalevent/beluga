@@ -983,6 +983,10 @@ export function reduceSentinel(state: SentinelSlice, action: SentinelAction): Se
 
 export const sentinelById = (state: SentinelState, id: string): Sentinel | undefined => state.items.find((i) => i.id === id);
 
+/** Whether a run's end is told: a failure always; a good run unless its sentinel notifies nobody and no Notify me step ran. */
+export const isToldOf = (s: Pick<Sentinel, 'notify' | 'steps'>, run: { readonly state: string; readonly steps?: ReadonlyArray<Pick<StepRun, 'state'>> }): boolean =>
+  run.state === 'failed' || (run.state === 'done' && (s.notify !== 'off' || (run.steps ?? []).some((st, i) => s.steps[i]?.kind === 'notify' && st.state === 'done')));
+
 /** A sentinel's runs in the state, newest first. */
 export const runsOf = (state: SentinelState, sentinelId: string): RunSummary[] => state.runs.filter((r) => r.sentinelId === sentinelId).reverse();
 

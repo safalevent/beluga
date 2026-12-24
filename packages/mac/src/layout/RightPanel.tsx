@@ -3,8 +3,8 @@ import { type FunctionComponent, createContext, memo, Suspense, useContext, useE
 import { type View, channelOf } from '@beluga/core/store.js';
 import { planForHome } from '@beluga/core/plans/model.js';
 import { shareNameOf } from '@beluga/shared/share-names.js';
-import { runId, setupId } from '@beluga/shared/terminal-keys.js';
-import { findWorkspace } from '@beluga/ui/workspace-models.js';
+import { setupId } from '@beluga/shared/terminal-keys.js';
+import { findWorkspace, runKeysOf } from '@beluga/ui/workspace-models.js';
 import { Icon, type IconName } from '../components/Icon.js';
 import { ActionsContext, type ActionItem } from '../components/SpecMenu.js';
 import { IconButton, Segmented, cx } from '../components/ui.js';
@@ -117,7 +117,7 @@ function useBadges(): Badges {
   if (ws && (looking || !seen.current.has(ws.id))) seen.current.set(ws.id, changed);
   const fresh = ws ? changed > 0 && changed !== seen.current.get(ws.id) : false;
   const running = (k: string): boolean => k in terminals && !(k in exits);
-  const failed = ws ? [runId(ws.id), setupId(ws.id)].some((k) => (exits[k] ?? 0) !== 0) : false;
+  const failed = ws ? [...runKeysOf(projects, ws), setupId(ws.id)].some((k) => (exits[k] ?? 0) !== 0) : false;
   const background = useBackgroundRunning(ws);
   // Claude is acting on the phone right now: a dot on the Phone tab, whatever you're looking at.
   const phoneBusy = useApp((st) => st.companion.devices.some((d) => d.control?.busy === true));
@@ -143,7 +143,7 @@ function useBadges(): Badges {
           },
         }
       : {}),
-    ...(ws && (running(runId(ws.id)) || running(setupId(ws.id))) ? { terminal: { tone: 'ok' as const } } : failed ? { terminal: { tone: 'error' as const } } : {}),
+    ...(ws && [...runKeysOf(projects, ws), setupId(ws.id)].some(running) ? { terminal: { tone: 'ok' as const } } : failed ? { terminal: { tone: 'error' as const } } : {}),
     ...(waiting ? { info: { tone: 'warn' as const } } : {}),
   };
 }
@@ -439,7 +439,10 @@ function usePlanTabBridge(): void {
   useEffect(() => setPlanTab(has ? wsId : undefined), [has, wsId]);
   const owners = useShellOwners();
   const { termAutoStart } = usePrefs();
-  const started = useApp((st) => Boolean(has && wsId && startedIn(wsId, st.terminals, owners, termAutoStart)));
+  const started = useApp((st) => {
+    const ws = has && wsId ? findWorkspace(st.projects, wsId) : undefined;
+    return Boolean(ws && startedIn(ws.id, runKeysOf(st.projects, ws), st.terminals, owners, termAutoStart));
+  });
   useLayoutEffect(() => setStarted(started ? wsId : undefined), [started, wsId]);
   const seen = useRef<{ channel?: string | undefined; plan?: string | undefined }>({});
   useEffect(() => {

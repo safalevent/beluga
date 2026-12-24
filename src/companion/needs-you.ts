@@ -11,7 +11,7 @@ import type { PendingQuestion } from '../core/collab-store.js';
 import type { TaskView as GwTask } from '../core/gateway/model.js';
 import { parseDecisionQid } from '../core/plans/decisions.js';
 import { type Plan, planMainMerge, planTitle, reviewState, stuckLine, tasksWithoutProject } from '../core/plans/model.js';
-import { firstLine, sentinelById } from '../core/sentinel/model.js';
+import { firstLine, isToldOf, sentinelById } from '../core/sentinel/model.js';
 import { type PlanView as PlanProgress, planView } from '../core/plans/progress.js';
 import { type NeedsYou, Topic } from './protocol.js';
 import { withoutMirrors } from '../machines/attention.js';
@@ -794,7 +794,11 @@ export function waitingNeeds(state: DomainState): NeedsYou[] {
     ...dialogueItems(state),
     ...mainStuckItems(state),
     ...leftCopyItems(state),
-    ...factoryNeeds(state.factories),
+    ...factoryNeeds(state.factories, (n) => {
+      // An older factory sends every run: the copy of its sentinel here says whether it's told.
+      const s = n.ok ? sentinelById(state.sentinel, n.sentinel) : undefined;
+      return s !== undefined && !isToldOf(s, state.sentinel.runs.find((r) => r.id === n.id) ?? { state: 'done' });
+    }),
   ];
 }
 

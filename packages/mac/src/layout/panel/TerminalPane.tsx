@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
-import { githubId, runId, setupId, shellId, terminalLabel } from '@beluga/shared/terminal-keys.js';
-import { findWorkspace, workFolderOf } from '@beluga/ui/workspace-models.js';
+import { githubId, runId, setupId, shellId } from '@beluga/shared/terminal-keys.js';
+import { findWorkspace, runKeysOf, runTabLabel, workFolderOf } from '@beluga/ui/workspace-models.js';
 import { ActionsDropdown, type ActionItem } from '../../components/SpecMenu.js';
 import { Button, Dot, Empty, IconButton } from '../../components/ui.js';
 import { useActions } from '../../lib/actions.js';
@@ -13,6 +13,7 @@ import { takeRuns } from '../../lib/term-run-queue.js';
 import { askStart, forgetStart, takeStartNext, useStartAsks } from '../../lib/term-start.js';
 import { claimShell, extraShells, pruneShells, releaseShell, useShellOwners } from '../../lib/ws-shells.js';
 import { EnvStale, NoShells, StartShell, closeShell, useEnvStale, useHeldStart } from '../../views/TerminalView.js';
+import { RunControl } from '../../views/RunControl.js';
 import { TerminalTab } from '../../views/TerminalTab.js';
 import { TerminalComputer, TerminalOffline } from '../../machines/TerminalComputer.js';
 import { Xterm, type XtermProps } from '../../views/Xterm.js';
@@ -49,13 +50,14 @@ function useWorkspaceTerminals(wsId: string): Tabbed {
   const ws = findWorkspace(projects, wsId);
   useEffect(() => pruneShells(terminals), [terminals]);
   const extra = extraShells(owners, wsId, terminals, picked);
-  const own = [shellId(wsId), setupId(wsId), runId(wsId), githubId(wsId)].filter((k) => k in terminals || k === shellId(wsId));
+  const runs = ws ? runKeysOf(projects, ws) : [runId(wsId)];
+  const own = [shellId(wsId), setupId(wsId), ...runs, githubId(wsId)].filter((k) => k in terminals || k === shellId(wsId));
   const keys = [...own, ...extra];
   const key = picked && keys.includes(picked) && (picked in terminals || extra.includes(picked)) ? picked : shellId(wsId);
   const isExtra = (k: string): boolean => extra.includes(k);
   return {
     key,
-    tabs: keys.map((k) => ({ key: k, label: terminalLabel(k, names), running: k in terminals && !(k in exits), ...(k in exits ? { exit: exits[k] } : {}), closable: isExtra(k) || (k === shellId(wsId) && k in terminals), renamable: k === shellId(wsId) || isExtra(k) })),
+    tabs: keys.map((k) => ({ key: k, label: runTabLabel(projects, k, names), running: k in terminals && !(k in exits), ...(k in exits ? { exit: exits[k] } : {}), closable: isExtra(k) || (k === shellId(wsId) && k in terminals), renamable: k === shellId(wsId) || isExtra(k) })),
     start: (size) => {
       if (key === shellId(wsId)) void api.terminals.shell(wsId, size);
       else if (isExtra(key) && ws) void api.terminals.global(key, workFolderOf(projects, ws), size);
@@ -77,19 +79,6 @@ function useWorkspaceTerminals(wsId: string): Tabbed {
       void api.terminals.close(k);
     },
   };
-}
-
-/** The window's Run and Setup for a workspace, small enough for the terminal's bar. */
-function WorkspaceScripts({ wsId }: { wsId: string }) {
-  const actions = useActions();
-  const project = useApp((st) => st.projects.find((p) => p.workspaces.some((w) => w.id === wsId)));
-  const runOn = useApp((st) => runId(wsId) in st.terminals && !(runId(wsId) in st.termExits));
-  if (!project?.scripts?.run) return null;
-  return runOn ? (
-    <IconButton size="small" icon="stop" label="Stop running" keys={chordLabel('Cmd+R')} onClick={() => actions.run({ type: 'ws', id: wsId, action: 'stop_run' })} />
-  ) : (
-    <IconButton size="small" icon="play" label={`Run · ${project.scripts.run.command}`} keys={chordLabel('Cmd+R')} onClick={() => actions.run({ type: 'ws', id: wsId, action: 'run' })} />
-  );
 }
 
 /** The terminal's ⋯: where ⌘J shows it, moving it there now, the project's commands. */
@@ -207,7 +196,7 @@ export function TerminalPane({ where, onClose }: { where: 'drawer' | 'panel'; on
           <IconButton size="small" icon="plus" label="New shell" className={s.termAdd} onClick={tabbed.add} />
         </div>
         <TerminalComputer />
-        {wsId ? <WorkspaceScripts wsId={wsId} /> : null}
+        {wsId ? <RunControl wsId={wsId} /> : null}
         {elsewhere ? null : <FullSize wsId={wsId} />}
         <ActionsDropdown items={items}>
           <IconButton size="small" icon="more" label="Terminal options" />

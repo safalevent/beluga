@@ -56,6 +56,7 @@ import { dialTailnet } from './dial.js';
 import type { NoiseSocket } from 'hyperdht';
 import { nodeOpenLan } from '../machines/tailnet-dial.js';
 import { TaskHere } from '../factory/task-here.js';
+import { isToldOf } from '../core/sentinel/model.js';
 import { watchFactoryNews } from '../factory/follow.js';
 import { factorySentinelsOf } from '../factory/sentinels-here.js';
 import { serveFactorySentinels, startSentinelMirror } from '../factory/sentinel-launch.js';
@@ -552,6 +553,8 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
         machines.net = mesh;
         if (!mesh) return;
         mesh.duties.offer(PHONES_DUTY);
+        // Tailscale going off closes no link: the factories' are checked as soon as the network changes.
+        mesh.on('network', () => machines.networkChanged());
         // Friends who are members of a factory with you: mail for them waits there too (BLG-1561).
         mesh.setMailRoutes(() => machines.factoryMailRoutes());
         // And members who can't connect directly link through it (BLG-1562).
@@ -777,7 +780,7 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
       }
       // A sentinel's run here reaches its owner and followers (BLG-1539).
       const ran = factory;
-      if (ran) offSentinelNews = sentinelOf(opts.session)?.onRunEnd((sen, run) => ran.sentinelRan({ id: sen.id, name: sen.name }, run, Date.now()));
+      if (ran) offSentinelNews = sentinelOf(opts.session)?.onRunEnd((sen, run) => void (isToldOf(sen, run) && ran.sentinelRan({ id: sen.id, name: sen.name }, run, Date.now())));
       void sayWhere().catch((err: unknown) => opts.log?.(`machines: couldn't say where this computer is dialed: ${String(err)}`));
     })
     .catch((err: unknown) => opts.log?.(`companion: could not start: ${String(err)}`));

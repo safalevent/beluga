@@ -261,13 +261,13 @@ export function Toolbar() {
       );
     }
     const { st } = state.made;
-    const { branch: plainBranch, primary, icons, more } = state.made.tools;
+    const { branch: plainBranch, primary, more } = state.made.tools;
     const deploy = plainBranch && deployed.pr && deployed.projectId ? deployed.deploy : undefined;
     const deployFailed = deploy?.phase === 'failed';
     // Its width counts Fix Deploy when it leads.
     const branch = plainBranch && withDeploy(plainBranch, deployFailed);
-    // A narrow window: the icons that don't fit move under ⋯ first, then the branch pill (beside the
-    // name) keeps only its icon and number, then its step and the everyday action only their icons (words in their tips).
+    // A narrow window: the branch pill (beside the name)
+    // keeps only its icon and number, then its step and the everyday action only their icons (words in their tips).
     const pillW = (fold: BranchFold): number => (deploy ? deployPillWidth(deploy, fold) : branch && !pillHidden(branch, fold) ? (fold === 'none' ? branch.label.length * 5.8 + 34 : 30) + (branch.pr ? 24 : 0) : 0);
     const stepW = (fold: BranchFold): number => (branch?.steps[0] ? (fold === 'all' ? shortLabel(branch.steps[0]).length * 7.4 + 42 : branch.steps[0].label.length * 7.4 + 42) + 34 : 0);
     const primaryW = (fold: BranchFold): number => (primary ? (fold === 'all' ? shortOf(primary).length * 7.4 + 48 : primary.label.length * 7.4 + 48) : 0);
@@ -275,10 +275,7 @@ export function Toolbar() {
     const switchW = termView && terminalCapable(client.store.getState(), ws.id) ? (width >= 1180 ? SWITCH_W : SWITCH_ICONS_W) : 0;
     const fixedAt = (fold: BranchFold): number => TITLE_MIN + NAV_W + RIGHT_FIXED + switchW + pillW(fold) + stepW(fold) + primaryW(fold) + 34;
     const fold = FOLDS.find((f) => fixedAt(f) <= width) ?? 'all';
-    const fit = Math.max(0, Math.min(icons.length, Math.floor((width - fixedAt(fold)) / 30)));
-    // Icons that don't fit lead ⋯ as a section of their own.
-    const overflow = [...(fit < icons.length ? [icons.slice(fit)] : []), ...more];
-    const menu = overflow.flatMap((section, k) => section.map((a, i) => ({ a, separate: k > 0 && i === 0 })));
+    const menu = more.flatMap((section, k) => section.map((a, i) => ({ a, separate: k > 0 && i === 0 })));
     // A team project's conversation is yours alone until you share it (core/team, BLG-226).
     const teamItems = shareWithTeamItems(state, client, ws.id, project?.id);
     // Copy Link, to mention it in another chat (BLG-878).
@@ -378,10 +375,7 @@ export function Toolbar() {
               </Tip>
             ) : null}
             <span className={s.tools} role="group" aria-label="Workspace actions">
-              {icons.slice(0, fit).map((a) => (
-                <IconButton size="large" key={a.id} icon={a.icon} label={a.disabled ? `${a.label}: ${a.hint}` : (a.tip ?? `${a.label} · ${a.hint}`)} keys={a.keys} aria-disabled={a.disabled} data-tool={a.action} data-tool-ws={ws.id} className={cx(a.disabled && s.off, a.tone === 'error' && s.toolError)} onClick={() => run(a)} />
-              ))}
-              {overflow.length || teamItems.length || continueItem || linkItems.length ? (
+              {more.length || teamItems.length || continueItem || linkItems.length ? (
                 <ActionsDropdown items={[...menu.map(({ a, separate }) => ({ label: a.label, icon: a.icon, hint: a.disabled ? a.hint : undefined, keys: a.keys, disabled: a.disabled, danger: a.danger, separate, onSelect: () => requestAnimationFrame(() => run(a)) })), ...teamItems, ...(continueItem ? [continueItem] : []), ...linkItems]}>
                   <IconButton size="large" icon="more" label="More for this workspace" data-tool="more" data-tool-ws={ws.id} />
                 </ActionsDropdown>

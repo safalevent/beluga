@@ -127,5 +127,37 @@ describe('a member’s factory link over time', () => {
     expect(link.open).toBe(true);
     link.close();
   });
-});
 
+  it('checks the link when the network changes: one that answers stays, a dead one goes in seconds, and one waiting links now', async () => {
+    const states: string[] = [];
+    const far = fakeFactory(() => ({ ok: true }));
+    let away = false;
+    const open = (): Promise<MessageSocket> => (away ? Promise.reject(new Error('Tailscale is off')) : far.open());
+    const link = new FactoryLink({ open, version: '0.9.0', onView: (_v, s) => void states.push(s), backoffMs: [1_000, 30_000] });
+    const ready = link.ready();
+    await vi.advanceTimersByTimeAsync(0);
+    await ready;
+    link.check();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(link.stats.links).toBe(1);
+    expect(link.open).toBe(true);
+
+    // Tailscale goes off: nothing closes, nothing answers. Asked again meanwhile, the wait doesn't start over.
+    away = true;
+    far.sockets[0]!.send = () => undefined;
+    link.check();
+    await vi.advanceTimersByTimeAsync(2_000);
+    link.check();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(states.at(-1)).toBe('reconnecting');
+
+    // Back on while it waits out a long backoff: linked at once.
+    await vi.advanceTimersByTimeAsync(2_000);
+    away = false;
+    link.check();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(link.open).toBe(true);
+    expect(states.at(-1)).toBe('online');
+    link.close();
+  });
+});

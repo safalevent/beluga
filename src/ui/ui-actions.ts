@@ -192,7 +192,8 @@ export function runUiActionWith(c: UiActionContext, action: UiAction): void {
           return;
         case 'run':
           void api.workbench.run(ws.id);
-          void w.open(ws.id, 'terminal');
+          // A worktree a chat works in runs beside its chat.
+          void w.open(conversationIdOf(store.getState().projects, ws.id), 'terminal');
           patchUi({ termKey: runId(ws.id), terminalScroll: 0, focus: 'terminal' });
           return;
         case 'stop_run':

@@ -10,7 +10,7 @@ import { type NewPick, submitTyped } from '@beluga/ui/submit.js';
 import { sendsToTerminal } from './convo-mode.js';
 import { getPrefs } from './prefs.js';
 import { type UiActionContext, runUiActionWith } from '@beluga/ui/ui-actions.js';
-import type { UiAction } from '@beluga/ui/workspace-models.js';
+import { type UiAction, findWorkspace } from '@beluga/ui/workspace-models.js';
 import type { SocketClient } from '@beluga/ipc/socket-client.js';
 import { type UiStore, useBeluga } from './beluga.js';
 import { openExternal } from './system.js';
@@ -25,7 +25,7 @@ import { openFolderThere } from './remote-open.js';
 import { folderRoute } from './folder-route.js';
 import { openFolderInFinder, openWithDefaultApp } from './files.js';
 import { isProgram } from './link-check.js';
-import { filesWsOf, pickWorktree, showPanelTab } from './panel.js';
+import { filesWsOf, pickWorktree, runTargetOf, showPanelTab } from './panel.js';
 import { leaveStarts } from '../machines/starts.js';
 
 export interface Actions {
@@ -169,6 +169,12 @@ export function makeActions(client: SocketClient, ui: UiStore): Actions {
       if (action.type === 'ws' && asksBeforeWork(action.action)) return askBeforeWork(action.id, action.action);
       // New work always opens a fresh page: a start still on its way keeps going in its own row.
       if (action.type === 'new_worktree' || action.type === 'new_chat') leaveStarts();
+      // A chat's Run and Stop are the worktree's it shows, wherever they were asked for.
+      if (action.type === 'ws' && (action.action === 'run' || action.action === 'stop_run')) {
+        const state = client.store.getState();
+        const ws = findWorkspace(state.projects, action.id);
+        if (ws) return runUiActionWith(uiCtx, { ...action, id: runTargetOf(state, ws).id });
+      }
       runUiActionWith(uiCtx, action);
     },
     pick: (menu, index, confirmed = false) => {

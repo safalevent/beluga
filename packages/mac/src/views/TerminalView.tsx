@@ -1,5 +1,5 @@
 import { githubId, runId, setupId, shellId, terminalLabel } from '@beluga/shared/terminal-keys.js';
-import { findWorkspace, workFolderOf } from '@beluga/ui/workspace-models.js';
+import { findWorkspace, runKeysOf, runTabLabel, workFolderOf } from '@beluga/ui/workspace-models.js';
 import { useState } from 'react';
 import { Icon } from '../components/Icon.js';
 import { Button, Dot, Empty, EmptyActions, IconButton, Tip } from '../components/ui.js';
@@ -12,6 +12,7 @@ import { askStart, closeStart, holdsStart, useStartAsks } from '../lib/term-star
 import { type GlobalShells, useGlobalShells } from '../lib/shells.js';
 import { extraShells, useShellOwners } from '../lib/ws-shells.js';
 import s from './terminal.module.css';
+import { RunControl } from './RunControl.js';
 import { TerminalTab } from './TerminalTab.js';
 import { Xterm } from './Xterm.js';
 import { TerminalComputer, TerminalOffline } from '../machines/TerminalComputer.js';
@@ -41,7 +42,7 @@ export function TerminalView() {
     const project = state.projects.find((p) => p.id === ws.projectId);
     // Its shell, setup and run, and the shells added with + in the panel (lib/ws-shells.ts).
     const extra = extraShells(owners, ws.id, terminals, undefined);
-    const keys = [shellId(ws.id), setupId(ws.id), runId(ws.id), githubId(ws.id), ...extra];
+    const keys = [shellId(ws.id), setupId(ws.id), ...runKeysOf(state.projects, ws), githubId(ws.id), ...extra];
     const key = picked && keys.includes(picked) && picked in terminals ? picked : shellId(ws.id);
     const tabs = keys.filter((k) => k in terminals || k === shellId(ws.id));
     return (
@@ -51,7 +52,7 @@ export function TerminalView() {
             <TerminalTab
               key={k}
               termKey={k}
-              label={terminalLabel(k, termNames)}
+              label={runTabLabel(state.projects, k, termNames)}
               on={k === key}
               className={s.tab}
               onClassName={s.tabOn}
@@ -64,19 +65,7 @@ export function TerminalView() {
           ))}
           <span className={s.flex} />
           <TerminalComputer />
-          {project?.scripts?.run ? (
-            running(runId(ws.id)) ? (
-              <Button size="small" variant="quiet" icon="stop" onClick={() => actions.run({ type: 'ws', id: ws.id, action: 'stop_run' })}>
-                Stop
-              </Button>
-            ) : (
-              <Tip label={project.scripts.run.command}>
-                <Button size="small" variant="quiet" icon="play" onClick={() => actions.run({ type: 'ws', id: ws.id, action: 'run' })}>
-                  Run
-                </Button>
-              </Tip>
-            )
-          ) : null}
+          <RunControl wsId={ws.id} />
           {project?.scripts?.setup ? (
             <Tip label={project.scripts.setup.command}>
               <Button size="small" variant="quiet" icon="refresh" onClick={() => actions.run({ type: 'ws', id: ws.id, action: 'setup' })}>

@@ -1,5 +1,6 @@
 import type { NeedsYou } from '../companion/protocol.js';
-import { type FactoryView, meOn, pickUpNeedId } from '../shared/factory.js';
+import { type FactoryNews, type FactoryView, meOn, pickUpNeedId } from '../shared/factory.js';
+import { healthNeedId } from '../shared/factory-health.js';
 
 /**
  * What waits for you on the factories you're in, as NeedsYou items (BLG-1569), on the Mac and the
@@ -13,7 +14,8 @@ import { type FactoryView, meOn, pickUpNeedId } from '../shared/factory.js';
 
 const clip = (s: string, n: number): string => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
-export function factoryNeeds(factories: readonly FactoryView[] | undefined): NeedsYou[] {
+/** `quiet`: a result not to show (its sentinel notifies nobody), which an older factory still sends. */
+export function factoryNeeds(factories: readonly FactoryView[] | undefined, quiet: (n: FactoryNews) => boolean = () => false): NeedsYou[] {
   return (factories ?? []).flatMap((f) => {
     const nameOf = (peer: string): string => f.members.find((m) => m.peerId === peer)?.name ?? 'A member';
     const titleOf = (id: string): string => f.items.find((i) => i.item.id === id)?.title ?? 'one of your chats';
@@ -56,7 +58,7 @@ export function factoryNeeds(factories: readonly FactoryView[] | undefined): Nee
         actions: [{ label: 'Not Now', tone: 'plain', method: 'needs.dismiss', args: [id] }],
       };
     });
-    return [...knocks, ...requests, ...waiting, ...pickUp(f), ...parked(f), ...news(f), ...health(f)];
+    return [...knocks, ...requests, ...waiting, ...pickUp(f), ...parked(f), ...news(f, quiet), ...health(f)];
   });
 }
 
@@ -97,9 +99,14 @@ function parked(f: FactoryView): NeedsYou[] {
     });
 }
 
-/** Results of the factory's sentinels you follow (the five newest). */
-function news(f: FactoryView): NeedsYou[] {
-  return (f.news ?? []).slice(0, 5).map((n) => {
+/**
+ * Results of the factory's sentinels you follow (the five newest). Of a sentinel's good runs only the
+ * latest, so a frequent one doesn't pile up; every failure stays.
+ */
+function news(f: FactoryView, quiet: (n: FactoryNews) => boolean): NeedsYou[] {
+  const all = (f.news ?? []).filter((n) => !quiet(n));
+  const shown = all.filter((n, i) => !n.ok || all.findIndex((x) => x.ok && x.sentinel === n.sentinel) === i);
+  return shown.slice(0, 5).map((n) => {
     const id = `factory-news:${f.id.slice(0, 16)}:${n.id}`;
     return { id, kind: 'news', title: clip(n.title, 500), detail: clip(n.body, 2000), from: clip(f.name, 100), askedAt: n.at, actions: gotIt(id) };
   });
@@ -108,6 +115,7 @@ function news(f: FactoryView): NeedsYou[] {
 /** Admins: the factory isn't well (its disk, a runner down). */
 function health(f: FactoryView): NeedsYou[] {
   if (f.you.role !== 'admin' || !f.health || f.health.level === 'ok') return [];
-  const id = `factory-health:${f.id.slice(0, 16)}:${f.health.at}`;
-  return [{ id, kind: 'confirm', title: clip(`${f.name}: ${f.health.line}`, 500), detail: `Fix it on ${clip(f.name, 80)}’s page, in the Factories section of Beluga.`, from: clip(f.name, 100), askedAt: f.health.at, actions: gotIt(id) }];
+  // No time on it: `at` is the last check, not when it began.
+  const id = healthNeedId(f.id, f.health);
+  return [{ id, kind: 'confirm', title: clip(`${f.name}: ${f.health.line}`, 500), detail: `Fix it on ${clip(f.name, 80)}’s page, in the Factories section of Beluga.`, from: clip(f.name, 100), actions: gotIt(id) }];
 }

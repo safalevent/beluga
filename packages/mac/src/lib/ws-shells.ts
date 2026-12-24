@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { githubId, globalShellId, globalShellNumber, isGlobalShell, runId, shellId } from '@beluga/shared/terminal-keys.js';
+import { githubId, globalShellId, globalShellNumber, isGlobalShell, shellId } from '@beluga/shared/terminal-keys.js';
 
 /**
  * More shells in a workspace: + in its terminal starts one of your own shells (shell:N) in the
@@ -53,8 +53,8 @@ export function extraShells(all: Owners, wsId: string, terminals: Readonly<Recor
 }
 
 /** You started a terminal in this workspace that's still there: a Run, a shell you added, or its shell when it doesn't start by itself. */
-export const startedIn = (wsId: string, terminals: Readonly<Record<string, unknown>>, all: Owners, autoStart: boolean): boolean =>
-  [runId(wsId), githubId(wsId), ...(autoStart ? [] : [shellId(wsId)])].some((k) => k in terminals) || extraShells(all, wsId, terminals, undefined).length > 0;
+export const startedIn = (wsId: string, runs: readonly string[], terminals: Readonly<Record<string, unknown>>, all: Owners, autoStart: boolean): boolean =>
+  [...runs, githubId(wsId), ...(autoStart ? [] : [shellId(wsId)])].some((k) => k in terminals) || extraShells(all, wsId, terminals, undefined).length > 0;
 
 /** A new shell for this workspace: numbered after every open shell. */
 export function claimShell(wsId: string, terminals: Readonly<Record<string, unknown>>): string {

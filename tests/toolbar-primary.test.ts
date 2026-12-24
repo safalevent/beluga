@@ -41,3 +41,18 @@ describe('pickPrimary: a PR’s next step', () => {
     expect(toolbarActions(stateWith(pushed, pr({ number: 398 })), pushed).branch?.steps[0]).toMatchObject({ id: 'merge_pr', label: 'Squash and Merge' });
   });
 });
+
+describe('what Run starts in a chat', () => {
+  it('is the worktree it works in, but a run of its own that still goes is the one to stop', async () => {
+    const PANEL = '../packages/mac/src/lib/panel.js';
+    const { runTargetOf } = (await import(PANEL)) as { runTargetOf: (state: AppState, ws: Workspace) => Workspace };
+    const chat = ws({ id: 'c1', kind: 'chat', path: '/p', worktrees: ['w1'] });
+    const tree = ws({ chat: 'c1' });
+    const base = stateWith(chat);
+    const state: AppState = { ...base, projects: [{ ...base.projects[0]!, workspaces: [chat, tree] }] };
+    expect(runTargetOf(state, chat).id).toBe('w1');
+    const going: AppState = { ...state, terminals: { 'c1:run': 'npm run dev' } };
+    expect(runTargetOf(going, chat).id).toBe('c1');
+    expect(runTargetOf({ ...going, termExits: { 'c1:run': 0 } }, chat).id).toBe('w1');
+  });
+});

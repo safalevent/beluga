@@ -6,7 +6,8 @@ import { planTitle } from '@beluga/core/plans/model.js';
 import { type WorkspaceAction, type WorkspaceButton, workspaceButtons } from '@beluga/ui/workspace-models.js';
 import type { Workspace } from '@beluga/workspaces/types.js';
 import type { IconName } from '../components/Icon.js';
-import { runRunning } from '../lib/commands.js';
+import { runButton, runRunning } from '../lib/commands.js';
+import { runTargetOf } from '../lib/panel.js';
 import { shortcutKeys } from '../lib/shortcuts.js';
 import { mergeTargetOf } from '../lib/merge-review.js';
 import type { PlanAction } from '../lib/plan-task.js';
@@ -15,8 +16,8 @@ import { revealLabel, thisComputer } from '../lib/os-words.js';
 
 /**
  * A workspace's toolbar, the Mac way: one prominent button for what this workspace needs next
- * (chosen from its state), Run when the project has a run script, and everything else under ⋯,
- * in sections (the git steps, the conversation, the folder, putting it away). The actions are
+ * (chosen from its state), and everything else under ⋯, in sections (Run, the git steps, the
+ * conversation, the folder, putting it away). Run's own place is the terminal's bar. The actions are
  * the shared `workspaceButtons`.
  */
 export interface ToolAction {
@@ -52,8 +53,6 @@ export interface ToolbarActions {
   /** Where its branch stands, and its steps: when it has any, they lead instead of `primary` (BranchControl). */
   readonly branch?: BranchState;
   readonly primary?: ToolAction;
-  /** Icon buttons, in order (some may move under ⋯ when the window is narrow). */
-  readonly icons: readonly ToolAction[];
   /** Under ⋯, section by section (a line between sections). */
   readonly more: ReadonlyArray<readonly ToolAction[]>;
 }
@@ -196,12 +195,8 @@ export function pickPrimary(state: AppState, ws: Workspace, all: readonly ToolAc
     if (ws.plasticTask) return { ...merge, label: `Merge into ${shortBranch(into)}`, hint: `Shows what would merge into ${into} on Plastic and checks it first; nothing changes until you confirm` };
     return { ...merge, label: `Merge Locally into ${into}`, hint: `Its commits become one commit on ${into} on ${thisComputer()}: shows what would merge and checks it first; nothing changes until you confirm` };
   }
-  const run = all.find((x) => x.action === 'run' || x.action === 'stop_run');
-  return run;
+  return undefined;
 }
-
-/** The only icon on the toolbar: Run (or Stop while it runs). The rest are under ⋯. */
-const ICONS: readonly WorkspaceAction[] = ['run', 'stop_run'];
 
 /** ⋯'s sections, in order: the git steps, the conversation, the folder, putting it away. */
 const SECTIONS: ReadonlyArray<readonly ToolAction['action'][]> = [
@@ -214,7 +209,7 @@ const SECTIONS: ReadonlyArray<readonly ToolAction['action'][]> = [
 ];
 
 /** Being made: nothing to do with it yet (its folder isn't there). */
-const NONE: ToolbarActions = { icons: [], more: [] };
+const NONE: ToolbarActions = { more: [] };
 
 /** Delete…, beside Archive… (Archive keeps everything; Delete is for what you don't want back). */
 const DELETE: ToolAction = { id: 'delete', label: 'Delete…', hint: 'Delete it for good: the folder, its branch and the conversation', icon: ICON.delete, action: 'delete', danger: true };
@@ -224,20 +219,22 @@ const DELETE: ToolAction = { id: 'delete', label: 'Delete…', hint: 'Delete it 
  * so its steps (Archive, Delete…) stay, and the top bar buttons you hid still show here (B22-122).
  */
 export function rowActions(state: AppState, ws: Workspace): ToolAction[] {
-  const { primary, icons, more } = toolbarActions({ ...state, prefs: { ...state.prefs, hiddenButtons: [] } }, ws, true);
-  return [...(primary ? [primary] : []), ...icons, ...more.flat()];
+  const { primary, more } = toolbarActions({ ...state, prefs: { ...state.prefs, hiddenButtons: [] } }, ws, true);
+  return [...(primary ? [primary] : []), ...more.flat()];
 }
 
 export function toolbarActions(state: AppState, ws: Workspace, row = false): ToolbarActions {
   if (ws.pending) return NONE;
   const pr = Boolean(state.prs[ws.id]);
-  const buttons = workspaceButtons(state, ws);
+  // A chat's Run is its worktree's (its project's command there).
+  const runHere = ws.archived || state.prefs.hiddenButtons.includes('run') ? undefined : runButton(state, ws);
+  const buttons = [...(runHere ? [runHere] : []), ...workspaceButtons(state, ws).filter((b) => b.action !== 'run')];
   // Not for worktrees another tool made: those are removed on the Worktrees page (their branch kept).
   const withDelete = !ws.archived && ws.kind !== 'main' && !ws.external && !buttons.some((b) => b.action === 'delete') && !state.prefs.hiddenButtons.includes('delete');
   // A Plastic task has no pull request: Merge… and Request Plastic Review are its ways (B22-114).
   const own = [...buttons.filter((b) => !(ws.plasticTask && b.action === 'pr')).map((b) => {
     // While the run script runs, its button stops it.
-    if (b.action === 'run' && runRunning(state, ws.id)) return { ...toAction(b, pr), id: 'stop_run', action: 'stop_run' as const, label: 'Stop Running', icon: 'stop' as const, hint: 'Stop the run script', ...keysOf('stop_run') };
+    if (b.action === 'run' && runRunning(state, runTargetOf(state, ws).id)) return { ...toAction(b, pr), id: 'stop_run', action: 'stop_run' as const, label: 'Stop Running', icon: 'stop' as const, hint: 'Stop the run script', ...keysOf('stop_run') };
     return toAction(b, pr);
   }), ...(withDelete ? [ws.kind === 'worktree' ? DELETE : { ...DELETE, hint: 'Remove it from Beluga and delete the conversation' }] : [])];
   const owner = ws.archived ? undefined : planOwnerOf(state.plans, state.board, ws.id);
@@ -246,11 +243,10 @@ export function toolbarActions(state: AppState, ws: Workspace, row = false): Too
   // The branch's own steps lead (Squash and Merge, Resolve with Claude, Continue After Merge…); a plan's task keeps Open Plan.
   const primary = branch?.steps.length ? undefined : pickPrimary(state, ws, all);
   const shown = (a: ToolAction): boolean => a.action !== primary?.action || isPrStep(primary.action);
-  const icons = ICONS.flatMap((id) => all.filter((a) => a.action === id && shown(a)));
   // What the branch's own menu offers (Archive, Delete, Continue After Merge, Commit…) lives there, not twice in ⋯.
   const steps = new Set<string>(row ? [] : branch?.steps.map((step) => step.id));
-  const more = inSections(all.filter((a) => !icons.includes(a) && shown(a) && !steps.has(a.action)));
-  return { ...(branch ? { branch } : {}), ...(primary ? { primary } : {}), icons, more };
+  const more = inSections(all.filter((a) => shown(a) && !steps.has(a.action)));
+  return { ...(branch ? { branch } : {}), ...(primary ? { primary } : {}), more };
 }
 
 /** Actions in ⋯'s sections, in their order there (any section left empty is dropped). */

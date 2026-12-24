@@ -2,14 +2,14 @@ import { type AppState, channelOf, shownChannel } from '@beluga/core/store.js';
 import { isPlanHome } from '@beluga/core/plans/model.js';
 import { runId } from '@beluga/shared/terminal-keys.js';
 import { isRunning } from '@beluga/ui/format.js';
-import { type WorkspaceAction, findWorkspace, workspaceButtons } from '@beluga/ui/workspace-models.js';
+import { type WorkspaceAction, type WorkspaceButton, findWorkspace, workspaceButtons } from '@beluga/ui/workspace-models.js';
 import { worktreeOrigin } from '@beluga/workspaces/origin.js';
 import type { Workspace } from '@beluga/workspaces/types.js';
 import type { SocketClient } from '@beluga/ipc/socket-client.js';
 import type { Actions } from './actions.js';
 import type { UiStore } from './beluga.js';
 import { convoModeOf, terminalCapable, toggledMode, withConvoMode } from './convo-mode.js';
-import { fileFocused } from './panel.js';
+import { fileFocused, runTargetOf } from './panel.js';
 import { getPrefs, setPrefs } from './prefs.js';
 import { SETTINGS_FIND_EVENT } from './settings-search.js';
 
@@ -98,6 +98,10 @@ const chatShowing = (state: AppState): boolean => {
 /** A workspace's run script is running. */
 export const runRunning = (state: AppState, wsId: string): boolean => runId(wsId) in state.terminals && !(runId(wsId) in state.termExits);
 
+/** Run for a workspace, with what it starts there (none: no run command). A chat's is its worktree's project's. Hiding the button doesn't take the command away. */
+export const runButton = (state: AppState, ws: Workspace): WorkspaceButton | undefined =>
+  workspaceButtons({ ...state, prefs: { ...state.prefs, hiddenButtons: [] } }, runTargetOf(state, ws)).find((b) => b.action === 'run');
+
 /** Every live workspace in the sidebar's order: chats first, then each project's own worktrees. */
 export function workspaceOrder(state: AppState): Workspace[] {
   const visible = (w: Workspace): boolean => !w.archived && worktreeOrigin(w) !== 'agent';
@@ -141,12 +145,12 @@ export function commandState(state: AppState, id: CommandId): CommandState {
     default: {
       const action = WS_ACTION[id];
       if (!ws || !action) return OFF('Open a workspace first');
-      const button = workspaceButtons(state, ws).find((b) => b.action === action || (action === 'merge' && b.action === 'merge_claude'));
       if (id === 'ws-run') {
-        if (runRunning(state, ws.id)) return { enabled: true, label: 'Stop Running' };
-        if (!button) return { ...OFF(`${ws.name} has no run script yet (Terminal tab › Run)`), label: 'Run' };
+        if (runRunning(state, runTargetOf(state, ws).id)) return { enabled: true, label: 'Stop Running' };
+        if (!runButton(state, ws)) return { ...OFF(`${ws.name} has no run command yet (the terminal’s ⋯ › Commands…)`), label: 'Run' };
         return { enabled: true, label: 'Run' };
       }
+      const button = workspaceButtons(state, ws).find((b) => b.action === action || (action === 'merge' && b.action === 'merge_claude'));
       if (!button) return OFF(ws.kind === 'chat' ? `Not for a chat` : ws.kind === 'main' ? 'Not for the main folder' : 'Not available here');
       return button.disabled ? OFF(button.hint) : ON;
     }
@@ -263,7 +267,7 @@ export function runCommand(ctx: CommandCtx, id: CommandId): void {
     default: {
       const action = WS_ACTION[id];
       if (!ws || !action) return;
-      if (id === 'ws-run' && runRunning(state, ws.id)) return actions.run({ type: 'ws', id: ws.id, action: 'stop_run' });
+      if (id === 'ws-run' && runRunning(state, runTargetOf(state, ws).id)) return actions.run({ type: 'ws', id: ws.id, action: 'stop_run' });
       // A conflict turns Merge into "Solve conflict" (Claude finishes the merge).
       const solve = action === 'merge' && state.conflicts[ws.id]?.length;
       // Part of a plan: merging (or solving) by hand asks first, in actions.run (lib/plan-merge.ts).

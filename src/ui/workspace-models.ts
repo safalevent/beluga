@@ -1,3 +1,4 @@
+import { runId, terminalLabel } from '../shared/terminal-keys.js';
 import type { LinkTarget } from './links.js';
 import { type AppState, type LogItem, type ReviewState, type SharedTab, type WorkspaceTab, newShares } from '../core/store.js';
 import type { TrustLevel } from '../core/settings.js';
@@ -220,6 +221,11 @@ export function shownWorktreeOf(projects: readonly Project[], chat: Pick<Workspa
   return all.find((w) => w.id === picked) ?? all[0];
 }
 
+/** The Run terminals a workspace shows: its own, and for a chat one per worktree it works in (Run starts there, so its changes are what runs). */
+export function runKeysOf(projects: readonly Project[], ws: Pick<Workspace, 'id' | 'kind' | 'worktrees'>): string[] {
+  return [ws.id, ...(ws.kind === 'chat' ? chatWorktreesOf(projects, ws).map((w) => w.id) : [])].map(runId);
+}
+
 /** A chat's worktrees when it has several, each with a name that tells it from the others: its project, and its branch too where two are in one project. None for a chat with one. */
 export function severalWorktreesOf(projects: readonly Project[], chat: Pick<Workspace, 'id' | 'worktrees'>): Array<{ readonly ws: Workspace; readonly project: string; readonly name: string }> {
   const all = chatWorktreesOf(projects, chat);
@@ -235,6 +241,14 @@ export function severalWorktreesOf(projects: readonly Project[], chat: Pick<Work
 export function nameAmongWorktrees(projects: readonly Project[], ws: Workspace): string | undefined {
   const chat = ownerChatOf(projects, ws);
   return chat && severalWorktreesOf(projects, chat).find((w) => w.ws.id === ws.id)?.name;
+}
+
+/** A terminal tab's name; the Run of one of a chat's several worktrees says which. */
+export function runTabLabel(projects: readonly Project[], key: string, names: Readonly<Record<string, string>>): string {
+  const label = terminalLabel(key, names);
+  const ws = !names[key] && key.endsWith(':run') ? findWorkspace(projects, key.slice(0, -':run'.length)) : undefined;
+  const which = ws && nameAmongWorktrees(projects, ws);
+  return which ? `${label} · ${which}` : label;
 }
 
 /** What a chat's worktrees say on its row, as they have none: the first with something to say (work to land, a conflict…) and the first with commits its open pull request lacks. */

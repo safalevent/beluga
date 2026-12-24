@@ -15,7 +15,7 @@ import { mayHaveRun, safeToRepeat } from '../ipc/repeat-safe.js';
  *
  * Quiet when idle (BLG-1677): no polling, only a ping that backs off to once a minute while all is
  * well; a ping not answered (the Mac slept, the network went) drops the link, and the next link
- * starts with a fresh snapshot. A drop: the factory shows Reconnecting, it links again with backoff
+ * starts with a fresh snapshot. When the network changed, `check` asks at once. A drop: the factory shows Reconnecting, it links again with backoff
  * and jitter, and calls made meanwhile wait for it (up to their timeout). A call in flight that only reads waits with them and goes again; any other fails, saying it may have run (BLG-1724).
  */
 
@@ -66,6 +66,8 @@ const BACKOFF_MS = [1_000, 2_000, 5_000, 10_000, 30_000];
 const HEARTBEAT_MS = 15_000;
 const HEARTBEAT_MAX_MS = 60_000;
 const PONG_MS = 10_000;
+/** The same when the network just changed, or a dial just failed: the link is likely gone. */
+const CHECK_PONG_MS = 3_000;
 /** Closes that won't change by trying again: no longer a member (4010), another protocol (4004), unexpected hello (4001). The next call tries once. */
 const FINAL_CODES: ReadonlySet<number> = new Set([4001, 4004, 4010]);
 /** What a member hears once the factory let them go (4010), until a link opens again (BLG-1670). */
@@ -113,6 +115,8 @@ export class FactoryLink {
   private beat?: NodeJS.Timeout;
   private beatMs = 0;
   private pongTimer?: NodeJS.Timeout;
+  /** `check` waits for its answer. */
+  private checking = false;
   /** The factory said no for good (4010): the next call tries once, and fails with this at once if it can't link. */
   private finalWhy?: string;
 
@@ -169,6 +173,25 @@ export class FactoryLink {
       // Linking now, unless a retry is already on its way.
       if (!this.retry) void this.connect().catch(() => undefined);
     });
+  }
+
+  /**
+   * The network may have changed under this link (a wake, Tailscale off or on), which closes nothing by
+   * itself: an open link has to answer now or it's dropped, and one waiting to link again tries now.
+   */
+  check(): void {
+    if (this.closed) return;
+    const socket = this.socket;
+    if (socket?.isOpen) {
+      if (this.checking) return;
+      this.startBeat(socket);
+      this.checking = true;
+      this.ping(socket, CHECK_PONG_MS);
+      return;
+    }
+    this.failures = 0;
+    // Only when a retry waits: a dial under way goes on, and a factory that said no for good isn't asked again.
+    if (this.retry) this.connect().catch((err: unknown) => this.opts.log?.(`factory link: ${err instanceof Error ? err.message : String(err)}`));
   }
 
   /** Gone for good (a factory you left, the app stopping). */
@@ -285,6 +308,7 @@ export class FactoryLink {
     if (frame.t === 'pong') {
       clearTimeout(this.pongTimer);
       this.pongTimer = undefined;
+      this.checking = false;
       return;
     }
     if (frame.t === 'result') {
@@ -340,14 +364,7 @@ export class FactoryLink {
       this.beat = unref(
         setTimeout(() => {
           if (this.socket !== socket || !socket.isOpen) return;
-          this.stats.pings++;
-          this.out(socket, { t: 'ping', id: `hb${this.stats.pings}` });
-          this.pongTimer = unref(
-            setTimeout(() => {
-              this.opts.log?.('factory link: no answer to its heartbeat; linking again');
-              socket.terminate();
-            }, this.opts.pongMs ?? PONG_MS),
-          );
+          this.ping(socket, this.opts.pongMs ?? PONG_MS);
           this.beatMs = Math.min(this.beatMs * 2, this.opts.heartbeatMaxMs ?? HEARTBEAT_MAX_MS);
           next();
         }, this.beatMs),
@@ -356,11 +373,25 @@ export class FactoryLink {
     next();
   }
 
+  /** One ping; the link is dropped when nothing answers it in time. */
+  private ping(socket: MessageSocket, pongMs: number): void {
+    this.stats.pings++;
+    this.out(socket, { t: 'ping', id: `hb${this.stats.pings}` });
+    clearTimeout(this.pongTimer);
+    this.pongTimer = unref(
+      setTimeout(() => {
+        this.opts.log?.('factory link: no answer to its heartbeat; linking again');
+        socket.terminate();
+      }, pongMs),
+    );
+  }
+
   private stopBeat(): void {
     clearTimeout(this.beat);
     clearTimeout(this.pongTimer);
     this.beat = undefined;
     this.pongTimer = undefined;
+    this.checking = false;
   }
 
   /** The link went (or never came): calls in flight go again or fail, the factory shows Reconnecting, and it links again later (not when the factory said no for good). */

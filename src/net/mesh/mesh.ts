@@ -123,6 +123,8 @@ export type Accepted = { readonly kind: 'friend'; readonly peerId: string; reado
 interface MeshEvents {
   /** Anything in the summary changed (people, presence, groups, invitations). */
   change: [];
+  /** This computer woke, or its network changed (net-watch.ts). */
+  network: [];
   /** A message arrived, was sent, or changed status. */
   message: [MessageView];
   /** A message was deleted from a conversation (here, or by its author for both of you). */
@@ -1327,7 +1329,10 @@ export class Mesh extends EventEmitter<MeshEvents> {
       ...timing,
       isolated: () => this.links.nodeSilent,
       alone: () => this.links.isolated,
-      kick: () => this.links.redialAll(),
+      kick: () => {
+        this.links.redialAll();
+        this.emit('network');
+      },
       renew: () => this.renewNode(),
       onReach: () => this.emit('change'),
       log: (line) => blackbox.record('log', line),

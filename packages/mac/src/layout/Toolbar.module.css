@@ -220,15 +220,6 @@
   align-items: center;
   gap: 1px;
 }
-.off {
-  opacity: 0.38;
-}
-.off:hover {
-  background: transparent;
-}
-.toolError {
-  color: var(--error);
-}
 .divider {
   width: 0.5px;
   height: 18px;

@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { phoneFactories } from '../src/companion/factory-views.js';
 import { PhoneFactoryView } from '../src/companion/protocol.js';
+import { allNeeds } from '../src/companion/needs-you.js';
+import { isToldOf } from '../src/core/sentinel/model.js';
+import { Store, initialState } from '../src/core/store.js';
 import { factoryNeeds } from '../src/factory/needs.js';
 import { DEMO_FACTORY_PEOPLE, demoFactory } from '../src/machines/demo.js';
 import type { FactoryView } from '../src/shared/factory.js';
@@ -77,5 +80,32 @@ describe('the factory on the phone (BLG-1543)', () => {
     expect(needs.find((n) => n.id.startsWith('factory-health:'))).toMatchObject({ title: 'build-box: Disk 97% full' });
     // A member hears no health notice.
     expect(factoryNeeds([{ ...f, you: { ...f.you, role: 'member' } }]).some((n) => n.id.startsWith('factory-health:'))).toBe(false);
+  });
+
+  it('a health notice stays dismissed while its problems do, and shows a new or returned one', () => {
+    const store = new Store(initialState('room'));
+    const line = (text: string, at: number, level: 'ok' | 'warn' = 'warn'): void => store.dispatch({ type: 'factories', factories: [{ ...demoFactory(NOW), knocks: [], requests: [], health: { level, line: text, at } }] });
+    const shown = (): string | undefined => allNeeds(store.getState()).find((n) => n.id.startsWith('factory-health:'))?.id;
+    line('Locked · Claude (Main) signed out · 4 ports still open on the office network', 1);
+    store.dispatch({ type: 'needs_dismissed', ids: [shown()!] });
+    line('Locked · Claude (Main) signed out · 5 ports still open on the office network', 2);
+    expect(shown()).toBeUndefined();
+    // One cleared: the other stays dismissed. The cleared one back: a card again.
+    line('Locked · 5 ports still open on the office network', 3);
+    expect(shown()).toBeUndefined();
+    line('Locked · Claude (Main) signed out · 5 ports still open on the office network', 4);
+    expect(shown()).toBeDefined();
+    store.dispatch({ type: 'needs_dismissed', ids: [shown()!] });
+    line('Healthy · 80 GB free', 5, 'ok');
+    expect(store.getState().dismissedNeeds).toEqual([]);
+  });
+
+  it('shows no good run of a sentinel that notifies nobody, its failures, and only the latest good run of others', () => {
+    const news = (id: string, sentinel: string, ok = true) => ({ id, sentinel, title: id, body: '', ok, at: NOW });
+    const f: FactoryView = { ...demoFactory(NOW), news: [news('q2', 'quiet'), news('l2', 'loud'), news('q1', 'quiet', false), news('l1', 'loud')] };
+    const ids = factoryNeeds([f], (n) => n.ok && n.sentinel === 'quiet').filter((n) => n.kind === 'news').map((n) => n.title);
+    expect(ids).toEqual(['l2', 'q1']);
+    const s = { notify: 'off' as const, steps: [{ kind: 'notify' }] as never };
+    expect([isToldOf(s, { state: 'done' }), isToldOf(s, { state: 'done', steps: [{ state: 'done' }] }), isToldOf(s, { state: 'failed' }), isToldOf({ ...s, notify: 'mac' }, { state: 'done' })]).toEqual([false, true, true, true]);
   });
 });

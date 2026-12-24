@@ -6,7 +6,7 @@ import type { NoticeEvent } from '../core/notify.js';
 import { MetricFiles } from '../core/sentinel/metric-files.js';
 import type { MetricLine } from '../core/sentinel/metrics.js';
 import { OUTPUT_STEP_KINDS, outputFormat } from '../core/sentinel/dashboard-model.js';
-import { KEEP_IN_STATE, type MetricSeries, type RunDetail, type RunSummary, STEP_OUTPUT_IN_STATE, type Sentinel, type SentinelAccess, type SentinelAction, type SentinelDraft, type StepOutput, isLive } from '../core/sentinel/model.js';
+import { KEEP_IN_STATE, type MetricSeries, type RunDetail, type RunSummary, STEP_OUTPUT_IN_STATE, type Sentinel, type SentinelAccess, type SentinelAction, type SentinelDraft, type StepOutput, isLive, isToldOf } from '../core/sentinel/model.js';
 import { SYNC_RUNS_MAX, SyncEntry, type SyncEntryOf, SyncList, SyncRuns, type SyncedMetric, type SyncedRun } from '../core/sentinel/sync-model.js';
 import { SavedRunSchema } from '../core/sentinel/schema.js';
 import { readJson, writeJson } from '../net/mesh/files.js';
@@ -224,7 +224,7 @@ export class SentinelMirror implements SentinelGuests {
   private tell(factory: string, ended: ReadonlyArray<{ readonly s: Sentinel; readonly run: RunSummary; readonly mine: boolean }>): void {
     const place = this.view(factory)?.name ?? 'the factory';
     const now = this.deps.now?.() ?? Date.now();
-    const said = ended.filter(({ s, run }) => run.state === 'failed' || (run.state === 'done' && (s.notify !== 'off' || run.steps.some((st, i) => s.steps[i]?.kind === 'notify' && st.state === 'done'))));
+    const said = ended.filter(({ s, run }) => isToldOf(s, run));
     if (!said.length) return;
     if (said.length > EACH || said.some(({ run }) => now - (run.endedAt ?? now) > LATE_MS)) {
       const failed = said.filter(({ run }) => run.state === 'failed');
