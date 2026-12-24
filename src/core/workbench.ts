@@ -1979,7 +1979,8 @@ export class Workbench {
         const progress = this.setupRuns.finish(wsId, `# ended ${new Date().toISOString()}: ${endedWords(code, session.exited?.signal)}`);
         if (code === 0) {
           this.setSetup(wsId, { status: 'done', command, ...(progress ? { progress } : {}) });
-          this.deps.toast(`${project?.name ?? ws.name}'s worktree is set up${reuse.reused.length ? ', with packages reused from another checkout' : ''}`, 'success');
+          // Background tasks off in Settings → Notifications: its Setup row says it's done.
+          if (this.deps.store.getState().prefs.notify.background !== false) this.deps.toast(`${project?.name ?? ws.name}'s worktree is set up${reuse.reused.length ? ', with packages reused from another checkout' : ''}`, 'success');
           return;
         }
         // Never worse than without it: what was reused goes, and setup runs once more from scratch.
