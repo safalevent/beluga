@@ -57,11 +57,6 @@ function Beat({ st, here, item, save, onStep }: { st: Step; here: boolean; item:
   const told = st.kind === 'claude';
   return (
     <li className={s.beat} data-here={here || undefined}>
-      <span className={s.stream} aria-hidden="true">
-        <svg viewBox="0 0 20 40" preserveAspectRatio="none">
-          <path d="M10 0C2 12 18 28 10 40" />
-        </svg>
-      </span>
       <span className={s.node} aria-hidden="true">
         {here ? <CreatureFace bot={botOf(item)} mood="working" size={38} /> : <Icon name={st.kind === 'claude' ? 'eye' : STEP_ICON[st.kind]} size={17} />}
       </span>
