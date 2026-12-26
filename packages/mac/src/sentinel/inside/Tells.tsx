@@ -4,6 +4,7 @@ import { botOf } from '@beluga/core/sentinel/bot.js';
 import { computerWord } from '../../lib/os-words.js';
 import { Creature, CreatureFace } from '../bot/Creature.js';
 import { sayHi } from '../bot/speak.js';
+import { newsComes } from '../bot/visits.js';
 import s from './tells.module.css';
 
 type Way = 'corner' | 'note' | 'phone' | 'voice';
@@ -15,7 +16,9 @@ type Way = 'corner' | 'note' | 'phone' | 'voice';
  */
 export function Tells({ item, save }: { item: Sentinel; save: (patch: SentinelPatch) => void }) {
   const me = botOf(item);
-  const on: Readonly<Record<Way, boolean>> = { corner: me.visits !== false, note: item.notify === 'mac' || item.notify === 'both', phone: item.notify === 'phone' || item.notify === 'both', voice: Boolean(me.voice) };
+  const on: Readonly<Record<Way, boolean>> = { corner: newsComes(item), note: item.notify === 'mac' || item.notify === 'both', phone: item.notify === 'phone' || item.notify === 'both', voice: Boolean(me.voice) };
+  // Not turned off by you, only quiet with its notifications: a question still comes.
+  const asksOnly = !on.corner && me.visits === undefined;
   // What you point at says what it is; else, what is on.
   const [over, setOver] = useState<Way>();
   const flip = (w: Way): void => {
@@ -64,7 +67,7 @@ export function Tells({ item, save }: { item: Sentinel; save: (patch: SentinelPa
           </span>
         </Part>
       </div>
-      <p aria-live="polite">{over ? `${says[over]}: ${on[over] ? 'on' : 'off'}` : all.length ? 'Tap a part to turn it on or off. Our chat always has it.' : 'Only in our chat. Tap a part to turn it on.'}</p>
+      <p aria-live="polite">{over === 'corner' && asksOnly ? 'I swim into the corner only when I need your answer' : over ? `${says[over]}: ${on[over] ? 'on' : 'off'}` : all.length ? 'Tap a part to turn it on or off. Our chat always has it.' : asksOnly ? 'Only in our chat, and in the corner when I need your answer. Tap a part to turn it on.' : 'Only in our chat. Tap a part to turn it on.'}</p>
     </section>
   );
 }

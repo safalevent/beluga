@@ -884,7 +884,7 @@ export class WorkspaceController {
   markSentinel(id: string): void {
     const mark = actingSentinel();
     if (!mark || !this.deps.manager.find(id) || this.deps.manager.find(id)?.sentinel) return;
-    this.deps.manager.setSentinel(id, mark);
+    this.deps.manager.setSentinel(id, { ...mark, wroteIn: true });
     this.publish();
   }
 

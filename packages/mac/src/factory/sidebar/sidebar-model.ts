@@ -99,6 +99,7 @@ export interface FactoryMark extends Placed {
 }
 
 const CHATS = 'chats';
+const NO_IDS: ReadonlySet<string> = new Set();
 /** The name a computer gives its chats outside a project (src/workspaces/manager.ts): an older factory sends it as the project. */
 const CHATS_NAME = 'Chats';
 
@@ -120,17 +121,21 @@ const nameOf = (factory: Pick<FactoryView, 'members'>, peer: string): string => 
  * A factory's chats and worktrees as its computer's work (the factory is that computer): the factory's
  * own list, each with its owner and access, plus chats you started there that its list doesn't have
  * yet (yours). What the computer's screen says of a row (waiting on you, its git dot) is kept.
+ * What a sentinel had made there (`ofSentinels`, or what its screen says) is on the sentinel's page, not here, unless it needs you.
  * Projects are by name; a computer's own projects list gives their origins (remote-work.ts withOrigin).
  */
-export function factorySource(src: RemoteSource, factory: Pick<FactoryView, 'id' | 'name' | 'items' | 'members'> & Partial<Pick<FactoryView, 'you'>>, you: string | undefined): { readonly source: RemoteSource; readonly marks: ReadonlyMap<string, FactoryMark> } {
+export function factorySource(src: RemoteSource, factory: Pick<FactoryView, 'id' | 'name' | 'items' | 'members'> & Partial<Pick<FactoryView, 'you'>>, you: string | undefined, ofSentinels: ReadonlySet<string> = NO_IDS): { readonly source: RemoteSource; readonly marks: ReadonlyMap<string, FactoryMark> } {
   const there = new Map((src.snapshot?.projects ?? []).flatMap((p) => p.workspaces.map((w) => [w.id, w] as const)));
   const chatsThere = new Set((src.snapshot?.projects ?? []).filter((p) => p.id === CHATS).flatMap((p) => p.workspaces.map((w) => w.id)));
+  const said = new Set(src.snapshot?.ofSentinels);
+  const hidden = (id: string): boolean => said.has(id) || (ofSentinels.has(id) && there.get(id)?.signal?.level !== 'needs');
   const marks = new Map<string, FactoryMark>();
   const byProject = new Map<string, RemoteWorkspace[]>();
   const add = (project: string, w: RemoteWorkspace): void => void byProject.set(project, [...(byProject.get(project) ?? []), w]);
   const mark = (person: string, owner: string, ownerId: string | undefined, access: Access): FactoryMark => ({ place: factory.id, person, factory: factory.id, factoryName: factory.name, owner, ...(ownerId ? { ownerId } : {}), access });
   for (const it of factory.items) {
     if (it.item.kind !== 'chat' && it.item.kind !== 'worktree') continue;
+    if (hidden(it.item.id) || (it.chat && hidden(it.chat))) continue;
     const seen = there.get(it.item.id);
     const working = it.running && !seen?.signal ? { signal: { ...IDLE_SIGNAL, working: true, tip: 'Working' } } : {};
     // An older factory names no chat: its own screen may.
@@ -144,7 +149,7 @@ export function factorySource(src: RemoteSource, factory: Pick<FactoryView, 'id'
   }
   for (const p of src.snapshot?.projects ?? []) {
     for (const w of p.workspaces) {
-      if (w.kind !== 'chat' || marks.has(w.id)) continue;
+      if (w.kind !== 'chat' || marks.has(w.id) || hidden(w.id)) continue;
       add(p.id === CHATS ? CHATS : p.name, w);
       marks.set(w.id, mark(ME, 'You', you, 'open'));
     }

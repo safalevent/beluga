@@ -1,5 +1,5 @@
 import { isPlanOwned } from '../plans/owner.js';
-import { sentinelOfChannel } from '../sentinel/model.js';
+import { isSentinelWork } from '../sentinel/whose.js';
 import type { DomainState } from '../store.js';
 import type { Workspace } from '../../workspaces/types.js';
 
@@ -29,7 +29,7 @@ const known = new WeakMap<object, Held>();
 /**
  * Each conversation with no row (by workspace id) → the chat whose row stands for it, at the top of
  * its tree. A thread whose chat has no row itself (gone, archived, Your Mac, a main folder, a plan's
- * own, a sentinel run's) is not here: it keeps its row, so nothing is ever out of reach. A worktree a chat's agent
+ * own) is not here: it keeps its row, so nothing is ever out of reach. Nor is one of a sentinel's, which has no row (sentinel/whose.ts). A worktree a chat's agent
  * made by hand is held by a plan's chat too (the plan's row stands for it). With Agent threads off, only the
  * worktrees a chat made are: no screen shows a chat's threads then.
  */
@@ -57,7 +57,7 @@ function work(state: HolderSource, on: boolean): Pick<Held, 'holders' | 'held'> 
   const byId = new Map(state.projects.flatMap((p) => p.workspaces).map((w) => [w.id, w]));
   const homes = new Set(state.plans.plans.map((p) => p.home));
   const ofPlan = (id: string): boolean => homes.has(`${WS}${id}`) || isPlanOwned(state, id);
-  const ofSentinel = (id: string): boolean => sentinelOfChannel(state.sentinel, `${WS}${id}`) !== undefined;
+  const ofSentinel = (id: string): boolean => isSentinelWork(state, `${WS}${id}`);
   const chatOf = (w: Workspace): Workspace | undefined => {
     const thread = on ? parentIdOf(w) : undefined;
     // A worktree a chat works in is part of that chat (it has no conversation of its own).

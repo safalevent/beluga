@@ -1,6 +1,6 @@
 import type { DomainState } from '../store.js';
 import { planOf } from '../plans/owner.js';
-import { sentinelOfChannel } from '../sentinel/model.js';
+import { isSentinelWork } from '../sentinel/whose.js';
 import { rowHolders } from '../threads/holder.js';
 
 /**
@@ -82,7 +82,7 @@ const NO_RECORD: ChatTriage = {};
  */
 export function triageKey(state: TriageSource, channel: string): string | undefined {
   if (channel.startsWith('plan:')) return state.plans.plans.some((p) => `plan:${p.id}` === channel) ? channel : undefined;
-  if (!channel.startsWith('ws:') || sentinelOfChannel(state.sentinel, channel)) return undefined;
+  if (!channel.startsWith('ws:') || isSentinelWork(state, channel)) return undefined;
   const id = channel.slice(3);
   const plan = planOf(state, id);
   if (plan) return `plan:${plan.id}`;

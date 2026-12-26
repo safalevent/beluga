@@ -1,6 +1,8 @@
 // Relative, not @beluga: the root's tests and typecheck read this file too.
 import type { AppState } from '../../../../src/core/store.js';
 import { rowHolders } from '../../../../src/core/threads/holder.js';
+import { isSentinelChat, sentinelChannels } from '../../../../src/core/sentinel/model.js';
+import { isSentinelWork } from '../../../../src/core/sentinel/whose.js';
 import { filedUnder, planTitle, plansHere } from '../../../../src/core/plans/model.js';
 import { liveFrom, planView } from '../../../../src/core/plans/progress.js';
 import { planStatus } from '../plans/plans-model.js';
@@ -8,7 +10,7 @@ import type { MachineView } from '../../../../src/machines/machines.js';
 import { sameRepo } from '../../../../src/shared/repo-key.js';
 import { type WorkspaceState, ownerChatOf, stateOf } from '../../../../src/ui/workspace-models.js';
 import type { Workspace } from '../../../../src/workspaces/types.js';
-import { type CategoryPlace, type Signal, categoryPlaceOf, workspaceSignal } from '../layout/attention-model.js';
+import { type CategoryPlace, type Signal, askedIn, categoryPlaceOf, workspaceSignal } from '../layout/attention-model.js';
 import { secondLine } from '../layout/second-line.js';
 import { t } from '../i18n/index.js';
 import { type Nesting, nestingElsewhere } from '../layout/nesting.js';
@@ -71,6 +73,8 @@ export interface RemoteSnapshot {
   readonly sentinels: ReadonlyArray<{ readonly id: string; readonly name: string; readonly projectId?: string; readonly paused?: boolean }>;
   readonly tasks: ReadonlyArray<{ readonly id: string; readonly key: string; readonly title: string; readonly status: string; readonly projectId: string }>;
   readonly dashboards: ReadonlyArray<{ readonly id: string; readonly name: string }>;
+  /** The chats and worktrees its sentinels had made (ids): in no list here either, but one that asks you something. None: an older app's. */
+  readonly ofSentinels?: readonly string[];
   /** Its worktrees in a line, for the Worktrees page's place menu. None: taken by an older app. */
   readonly worktrees?: PlaceWorktrees;
 }
@@ -148,6 +152,8 @@ export function snapshotOf(state: AppState, now = Date.now()): RemoteSnapshot {
   const holders = rowHolders(state);
   const nesting = nestingElsewhere(state);
   const listed = (w: Workspace): boolean => !holders.has(w.id) || nesting.under.has(w.id);
+  // A sentinel's own work is on its page, as on that computer (core/sentinel/whose.ts).
+  const ofSentinels = new Set(state.projects.flatMap((p) => p.workspaces).filter((w) => !w.archived && isSentinelWork(state, `ws:${w.id}`) && !askedIn(state, `ws:${w.id}`)).map((w) => w.id));
   /** Part of a chat that goes along. A thread's doesn't: nothing there could hold it. */
   const withChat = (w: Workspace): boolean => {
     const chat = ownerChatOf(state.projects, w);
@@ -159,7 +165,7 @@ export function snapshotOf(state: AppState, now = Date.now()): RemoteSnapshot {
       name: p.name,
       ...(p.origin ? { origin: p.origin } : {}),
       workspaces: p.workspaces
-        .filter((w) => !w.archived && (listed(w) || withChat(w)))
+        .filter((w) => !w.archived && !ofSentinels.has(w.id) && (listed(w) || withChat(w)))
         .slice(0, LIMIT)
         .map((w) => rowOf(state, w, nesting, now)),
     })),
@@ -169,8 +175,16 @@ export function snapshotOf(state: AppState, now = Date.now()): RemoteSnapshot {
     tasks: state.board.enabled ? tasksOf(state.board.issues) : [],
     dashboards: (state.sentinel.dashboards ?? []).slice(0, 50).map((d) => ({ id: d.id, name: d.name })),
     worktrees: placeWorktrees(state, now),
+    ...(ofSentinels.size ? { ofSentinels: [...ofSentinels] } : {}),
   };
 }
+
+/**
+ * What your sentinels had made on your other computers and factories, as far as it is known here: the
+ * runs you have a copy of, and the threads they started there. Ids in one line, for a selector.
+ */
+export const sentinelIdsElsewhere = (state: Pick<AppState, 'sentinel' | 'awayThreads'>): string =>
+  [...[...sentinelChannels(state.sentinel).keys()].flatMap((c) => (c.startsWith('ws:') ? [c.slice(3)] : [])), ...state.awayThreads.flatMap((t) => (isSentinelChat(t.parent) && t.worktree ? [t.worktree] : []))].join(' ');
 
 /** A snapshot as it is kept on disk: without what people and agents wrote. */
 export const withoutWords = (snapshot: RemoteSnapshot): RemoteSnapshot => ({

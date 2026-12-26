@@ -1,6 +1,6 @@
 import type { AppState } from '../../../../src/core/store.js';
 import { isPlanOwned } from '../../../../src/core/plans/owner.js';
-import { sentinelOfChannel } from '../../../../src/core/sentinel/model.js';
+import { isSentinelWork, sentinelWork } from '../../../../src/core/sentinel/whose.js';
 import { parentIdOf, rowHolders } from '../../../../src/core/threads/holder.js';
 import { laterUntil } from '../../../../src/core/triage/facts.js';
 import type { Workspace } from '../../../../src/workspaces/types.js';
@@ -28,6 +28,8 @@ export interface Nesting {
   readonly home: ReadonlyMap<string, string>;
   /** A chat of no project that works in exactly one → that project, which lists it too. Its row in Chats or its category stays. */
   readonly alsoIn: ReadonlyMap<string, string>;
+  /** A sentinel had these made (by channel): they are on its page, in no list of yours. */
+  readonly sentinels: { has(channel: string): boolean };
 }
 
 interface Known {
@@ -55,9 +57,9 @@ export function nestingOf(state: NestSource): Nesting {
  */
 export const nestingElsewhere = (state: NestSource): Nesting => (state.prefs.chatCategories ? work({ ...state, prefs: { ...state.prefs, chatCategories: false } }) : nestingOf(state));
 
-/** Whether a worktree has a row of its own in its project's list: it is part of no chat and under none, or a filter hides the chat it is under. */
+/** Whether a worktree or chat has a row of its own in its project's list: it is no sentinel's, part of no chat and under none, or a filter hides the chat it is under. */
 export function hasOwnRow(nesting: Nesting, id: string, shows: (channel: string) => boolean = () => true): boolean {
-  if (nesting.inside.has(id)) return false;
+  if (nesting.inside.has(id) || nesting.sentinels.has(`${WS}${id}`)) return false;
   const chat = nesting.under.get(id);
   return chat === undefined || !shows(`${WS}${chat}`);
 }
@@ -86,7 +88,7 @@ function work(state: NestSource): Nesting {
   const homes = new Set(state.plans.plans.map((p) => p.home));
   // With the categories on, the chats of no project are in flat lists: nothing can sit under them.
   const flat = new Set(state.prefs.chatCategories ? state.projects.filter((p) => !p.root).map((p) => p.id) : []);
-  const ofOther = (w: Workspace): boolean => isPlanOwned(state, w.id) || homes.has(`${WS}${w.id}`) || sentinelOfChannel(state.sentinel, `${WS}${w.id}`) !== undefined || isAgentWorktree(w);
+  const ofOther = (w: Workspace): boolean => isPlanOwned(state, w.id) || homes.has(`${WS}${w.id}`) || isSentinelWork(state, `${WS}${w.id}`) || isAgentWorktree(w);
   const later = (w: Workspace): boolean => laterUntil(state, `${WS}${w.id}`) !== undefined;
   /** Drawn by the Threads panel's rule, as a thread's line: nothing sits under that. */
   const isLine = (w: Workspace): boolean => threads && parentIdOf(w) !== undefined && holders.has(w.id);
@@ -140,8 +142,8 @@ function work(state: NestSource): Nesting {
   }
   const inside = new Map(all.flatMap((w) => (isInside(w) ? [[w.id, (w.chat ?? w.inChat)!] as const] : [])));
   const alsoIn = new Map(all.flatMap((w) => {
-    const project = w.kind !== 'chat' || holders.has(w.id) || under.has(w.id) || isPlanOwned(state, w.id) || homes.has(`${WS}${w.id}`) ? undefined : onlyProjectOf(state.projects, w);
+    const project = w.kind !== 'chat' || holders.has(w.id) || under.has(w.id) || isPlanOwned(state, w.id) || homes.has(`${WS}${w.id}`) || isSentinelWork(state, `${WS}${w.id}`) ? undefined : onlyProjectOf(state.projects, w);
     return project === undefined ? [] : [[w.id, project] as const];
   }));
-  return { inside, under, children, home, alsoIn };
+  return { inside, under, children, home, alsoIn, sentinels: sentinelWork(state) };
 }

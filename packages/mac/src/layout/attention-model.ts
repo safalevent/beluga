@@ -1,7 +1,8 @@
 import { type AppState, type LogItem, isRunning } from '../../../../src/core/store.js';
 import { type Plan, planPrs, planTitle, stuckLine } from '../../../../src/core/plans/model.js';
 import { isListedPlan, isPlanOwned, isQuietPlan, planConversations, planOwnerOf, planShelf } from '../../../../src/core/plans/owner.js';
-import { type Sentinel, sentinelChannels, sentinelOfChannel } from '../../../../src/core/sentinel/model.js';
+import type { Sentinel } from '../../../../src/core/sentinel/model.js';
+import { isSentinelWork, sentinelWork } from '../../../../src/core/sentinel/whose.js';
 import { heldNews } from '../../../../src/core/threads/family.js';
 import { heldIn, rowHolders } from '../../../../src/core/threads/holder.js';
 import { guestsOf, nestingOf } from './nesting.js';
@@ -63,7 +64,7 @@ const plural = (n: number, word: string): string => `${n} new ${word}${n === 1 ?
  * An approval is one waiting in `approvals`, what the chat shows you to answer: a run that only says it
  * waits for one may wait on someone else (a friend's owner), or on one that's gone.
  */
-export function needOf(state: Source, channel: string, ws?: string): Need | undefined {
+export function needOf(state: Pick<Source, 'questions' | 'approvals' | 'conflicts' | 'prs'>, channel: string, ws?: string): Need | undefined {
   if (state.approvals.some((a) => a.channel === channel)) return 'approval';
   const asks = state.questions.filter((q) => q.channel === channel);
   if (asks.some((q) => q.question.kind === 'plan')) return 'plan';
@@ -171,15 +172,24 @@ export function tally(signals: readonly Signal[]): Tally {
 }
 
 /**
- * A conversation a sentinel's run made (its Claude step's chat or worktree): the sentinel's, not
+ * A conversation a sentinel had made (its run's chat or worktree, a thread of its chat): the sentinel's, not
  * yours. It stays out of Unread, the tallies and the Dock (Sentinel's live mark in the sidebar says
  * something ran), except while it needs you: then it's one entry, the sentinel's (sentinelEntries).
  */
-export const isSentinelOwned = (state: Pick<Source, 'sentinel'>, channel: string | undefined): boolean => sentinelOfChannel(state.sentinel, channel) !== undefined;
+export const isSentinelOwned = (state: Pick<Source, 'sentinel' | 'projects'>, channel: string | undefined): boolean => isSentinelWork(state, channel);
+
+/** Only what an agent asks there: a quiet worktree's checks or conflicts are the run page's. */
+export const askedIn = (state: Pick<Source, 'questions' | 'approvals' | 'conflicts' | 'prs'>, channel: string): Need | undefined => needOf(state, channel);
+
+/** A sentinel's conversation with no row: all of them, but one that asks you something when the sentinel that would say so is gone. */
+const rowless = (state: Pick<Source, 'sentinel' | 'projects' | 'questions' | 'approvals' | 'conflicts' | 'prs'>, channel: string): boolean => {
+  const mark = sentinelWork(state).get(channel);
+  return mark !== undefined && (state.sentinel.items.some((i) => i.id === mark.id) || askedIn(state, channel) === undefined);
+};
 
 /** The conversations a project's row stands for: its live worktrees and chats (the main folder isn't listed), a plan's own, a chat's threads and a sentinel run's not on their own. */
-const projectConversations = (state: Pick<LaterSource, 'projects' | 'plans' | 'board' | 'sentinel' | 'prefs'>, p: Project): readonly Workspace[] =>
-  p.workspaces.filter((w) => !w.archived && w.kind !== 'main' && !isPlanOwned(state, w.id) && !rowHolders(state).has(w.id) && !isSentinelOwned(state, `ws:${w.id}`));
+const projectConversations = (state: Pick<LaterSource, 'projects' | 'plans' | 'board' | 'sentinel' | 'prefs'> & Source, p: Project): readonly Workspace[] =>
+  p.workspaces.filter((w) => !w.archived && w.kind !== 'main' && !isPlanOwned(state, w.id) && !rowHolders(state).has(w.id) && !rowless(state, `ws:${w.id}`));
 
 /** The live plans whose chats are in a project, or in your chats (each one item, however many tasks and projects it runs in). */
 export const projectPlans = (state: Pick<Source, 'plans'>, p: Project): readonly Plan[] => state.plans.plans.filter((x) => planShelf(x) === p.id && isListedPlan(x) && !x.movedTo);
@@ -353,16 +363,16 @@ const counts = (x: Signal): boolean => x.level === 'needs' || x.unread > 0;
  */
 export function sentinelEntries(state: ListSource): UnreadEntry[] {
   const bySentinel = new Map<string, { channels: string[]; first?: { channel: string; runId: string; need: Need } }>();
-  for (const [channel, owner] of sentinelChannels(state.sentinel)) {
-    const e = bySentinel.get(owner.sentinel.id) ?? { channels: [] };
+  const items = new Set(state.sentinel.items.map((i) => i.id));
+  for (const [channel, { id, runId = '' }] of sentinelWork(state)) {
+    if (id === undefined || !items.has(id)) continue;
+    const e = bySentinel.get(id) ?? { channels: [] };
     e.channels.push(channel);
     if (!e.first) {
-      const ws = channel.startsWith('ws:') ? channel.slice(3) : undefined;
-      const need = needOf(state, channel, ws);
-      // Only what Claude asks there: a quiet worktree's checks or conflicts are the run page's.
-      if (need === 'approval' || need === 'question' || need === 'plan') e.first = { channel, runId: owner.runId, need };
+      const need = askedIn(state, channel);
+      if (need) e.first = { channel, runId, need };
     }
-    bySentinel.set(owner.sentinel.id, e);
+    bySentinel.set(id, e);
   }
   const out: UnreadEntry[] = [];
   for (const [id, e] of bySentinel) {

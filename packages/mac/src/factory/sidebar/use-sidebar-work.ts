@@ -1,8 +1,9 @@
 import { useMemo } from 'react';
 import type { FactoryView } from '@beluga/shared/factory.js';
+import { useApp } from '../../lib/beluga.js';
 import { usePrefs } from '../../lib/prefs.js';
 import { computerTitle } from '../../lib/os-words.js';
-import type { RemoteSource, Tagged } from '../../machines/remote-work.js';
+import { type RemoteSource, type Tagged, sentinelIdsElsewhere } from '../../machines/remote-work.js';
 import { useRemoteSources } from '../../machines/use-remote.js';
 import { useFactories } from '../join/factories.js';
 import { meOn } from '@beluga/shared/factory.js';
@@ -44,12 +45,15 @@ export function useSidebarWork(): SidebarWork {
   const filter = usePlaceFilter();
   const withMine = usePrefs().factoryWorkWithMine;
   const placeList = usePlaces();
+  // As one line: the sentinels change with every step of a run, these ids hardly ever.
+  const theirs = useApp(sentinelIdsElsewhere);
   return useMemo(() => {
+    const ofSentinels = new Set(theirs.split(' '));
     const marks = new Map<string, FactoryMark>();
     const isFactory = (machine: string): boolean => factoryOn(factories, machine) >= 0;
     const turnedAll = raw.map((src) => {
       const factory = factories[factoryOn(factories, src.machine.id)];
-      const turned = factory ? factorySource(src, factory, meOn(factory)) : undefined;
+      const turned = factory ? factorySource(src, factory, meOn(factory), ofSentinels) : undefined;
       for (const [id, m] of turned?.marks ?? []) marks.set(`${src.machine.id}/${id}`, m);
       return { src, factory, turned };
     });
@@ -76,7 +80,7 @@ export function useSidebarWork(): SidebarWork {
     // Off, no factory's rows are in your own lists: no one else to pick either.
     const people = peopleOf(factories, (f) => meOn(f));
     return { sources, projectSources, inboxSources, factorySources, marks, places, people, factories, filter };
-  }, [raw, factories, filter, withMine, placeList]);
+  }, [raw, factories, filter, withMine, placeList, theirs]);
 }
 
 /** Your computers' sources without the factories (Work and Sentinel list a factory's own items instead). */

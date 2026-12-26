@@ -516,7 +516,7 @@ export interface Bot {
   readonly tint: CreatureTint;
   /** The one small thing it has on, for its job or because you like it (none said yet: it dresses once it has a job). */
   readonly wears?: Wears;
-  /** false: it never comes by in the corner of the window; what it has is in its chat (unset: it does). */
+  /** Whether it comes by in the corner of the window. false: never, what it has is in its chat; unset: with its news unless `notify` is off, and with a question always. */
   readonly visits?: boolean;
   /** What it does when it notices something by itself (bot-notice.ts; unset: suggest). */
   readonly initiative?: Initiative;

@@ -84,6 +84,14 @@ describe('a factory’s chats and worktrees as its computer’s rows', () => {
     expect(marks.get('w-private')).toMatchObject({ access: 'private' });
     expect(marks.get('c-new')).toMatchObject({ person: ME });
   });
+
+  it('leaves out what a sentinel had made there, known from its screen or from your copy of its runs', () => {
+    const seen = factorySource({ ...src, snapshot: { ...src.snapshot, ofSentinels: ['c-mine'] } }, factory, YOU);
+    expect(seen.marks.has('c-mine')).toBe(false);
+    const { source, marks } = factorySource(src, factory, YOU, new Set(['c-new', 'w-mia']));
+    expect([...marks.keys()]).toEqual(expect.not.arrayContaining(['c-new', 'w-mia']));
+    expect(remoteChats([source])).toEqual([]);
+  });
 });
 
 describe('a member’s factory in the sidebar, with no computer of their own', () => {

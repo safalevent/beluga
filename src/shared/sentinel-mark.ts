@@ -8,4 +8,6 @@ export interface SentinelMark {
   readonly id?: string;
   /** The run of it, when a run did. */
   readonly runId?: string;
+  /** It didn't have it made, it only wrote there: what it does next is the sentinel's, the chat stays yours. */
+  readonly wroteIn?: true;
 }

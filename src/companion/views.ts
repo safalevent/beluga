@@ -23,6 +23,7 @@ import type { CcAgent } from '../core/claude-code/model.js';
 import type { PendingQuestion } from '../core/collab-store.js';
 import { heldNews } from '../core/threads/family.js';
 import { heldIn, rowHolders } from '../core/threads/holder.js';
+import { isSentinelWork } from '../core/sentinel/whose.js';
 import { chatsWithThreadsWorking } from '../core/threads/model.js';
 import { type TaskView as GwTask, isFinal, requestGist, stateLabel, stateTone, targetLabel } from '../core/gateway/model.js';
 import { parseDecisionQid } from '../core/plans/decisions.js';
@@ -782,10 +783,10 @@ function refWords(state: DomainState, text: string): string {
   });
 }
 
-/** The conversations that Home and Work list: all but the threads a chat's row stands for, as in the Mac's sidebar. The chat's Threads sheet opens those. */
-function rowsOf(state: DomainState): Conversation[] {
+/** The conversations that Home and Work list: all but the threads a chat's row stands for, as in the Mac's sidebar. The chat's Threads sheet opens those. Nor what a sentinel had made, unless it waits for you. */
+function rowsOf(state: DomainState, waiting: ReadonlySet<string>): Conversation[] {
   const holders = rowHolders(state);
-  return conversations(state).filter((c) => !c.channel.startsWith('ws:') || !holders.has(c.channel.slice(3)));
+  return conversations(state).filter((c) => !c.channel.startsWith('ws:') || (!holders.has(c.channel.slice(3)) && (!isSentinelWork(state, c.channel) || waiting.has(`conv:${c.channel}`))));
 }
 
 const waitingTopics = (items: readonly NeedsYou[]): Set<string> => new Set(items.flatMap((n) => (n.topic ? [n.topic] : [])));
@@ -796,7 +797,7 @@ export function homeView(state: DomainState, ctx: ViewContext): HomeView {
   const here = ctx.oneYou?.();
   const items = [...copyNeed(here?.copy), ...setupNeeds(here?.setups), ...needsYou(state)].slice(0, 50);
   const waiting = waitingTopics(items);
-  const convs = rowsOf(state);
+  const convs = rowsOf(state, waiting);
   const summaries = convs.flatMap((c) => summaryOf(state, c, waiting, ctx) ?? []);
   const running = summaries.filter((s) => s.status === 'working' || s.status === 'waiting').sort((a, b) => (b.lastAt ?? 0) - (a.lastAt ?? 0));
   const work = summaries.reduce((n, c) => n + (c.unread ?? 0), 0);
@@ -858,7 +859,7 @@ export function copyNeed(copy: { readonly from?: string } | undefined): NeedsYou
 
 export function workView(state: DomainState, ctx?: ViewContext): WorkView {
   const waiting = waitingTopics(needsYou(state));
-  const convs = rowsOf(state);
+  const convs = rowsOf(state, waiting);
   const byProject = new Map<string, { id: string; name: string; conversations: ConvSummary[]; icon?: string }>();
   // Your Mac has its own places (Home, the Ask sheet's first target).
   for (const c of convs) {

@@ -11,7 +11,7 @@ import { splitSaid } from './glance.js';
 import { Pond } from './Leap.js';
 import { OUT_MS } from './pond-shape.js';
 import { useSpeaksUp } from './speak.js';
-import { type Visit, amongThem, nextVisit } from './visits.js';
+import { type Visit, amongThem, nextVisit, seenHere } from './visits.js';
 import s from './visitor.module.css';
 
 /**
@@ -48,17 +48,25 @@ export function Visitor() {
   const sentinel = useApp((st) => st.sentinel);
   const view = useApp((st) => st.view);
   const next = useMemo(() => (visit || quiet || !sentinel.enabled ? undefined : nextVisit({ log, sentinel, view }, been, since, Date.now())), [visit, quiet, log, sentinel, view, been, since]);
+  const keep = (keys: readonly string[]): void => {
+    const now = [...been, ...keys].slice(-KEPT);
+    setBeen(new Set(now));
+    try {
+      localStorage.setItem(BEEN, JSON.stringify(now));
+    } catch {
+      // Not kept: it may come by once more after a restart.
+    }
+  };
+  // What you see where they are doesn't come by after you leave.
+  const seen = useMemo(() => (here ? seenHere({ log, sentinel, view }, been, since, Date.now()) : []), [here, log, sentinel, view, been, since]);
+  useEffect(() => {
+    if (seen.length) keep(seen);
+  }, [seen]);
   // It comes a moment after there is something, once somebody is here to see it.
   useEffect(() => {
     if (!next || !here || visit) return;
     const t = setTimeout(() => {
-      const now = [...been, next.key].slice(-KEPT);
-      setBeen(new Set(now));
-      try {
-        localStorage.setItem(BEEN, JSON.stringify(now));
-      } catch {
-        // Not kept: it may come by once more after a restart.
-      }
+      keep([next.key]);
       setVisit(next);
     }, BETWEEN_MS);
     return () => clearTimeout(t);
