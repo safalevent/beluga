@@ -3,6 +3,7 @@ import { FIRST_CHAT, assistantChatOf, assistantChatTitle } from '../../shared/as
 import { type ChatRef, formatChatRef, parseChatRef } from '../../shared/chat-ref.js';
 import { FIRST_SENTINEL_CHAT, sentinelChatOf, sentinelChatTitle } from '../sentinel/model.js';
 import { botOf, sentinelChatView, sentinelOfBotChannel } from '../sentinel/bot.js';
+import { isSentinelInside } from '../sentinel/whose.js';
 import { type DomainState, type View, busyChannels } from '../store.js';
 import { chatsWithThreadsWorking } from '../threads/model.js';
 
@@ -89,10 +90,10 @@ export function addressableChats(state: DomainState): Array<{ ref: string; owner
   });
 }
 
-/** What "@" offers to name in the chat `here`: your chats and the shared ones, not `here` itself and none that's gone or archived. */
+/** What "@" offers to name in the chat `here`: your chats and the shared ones, not `here` itself, none that's gone or archived, and no sentinel's own working chat. */
 export function chatsToMention(state: DomainState, here: string): Array<{ readonly title: string; readonly ref: string; readonly kind: ResolvedChat['kind']; readonly ownership: ResolvedChat['ownership'] }> {
   return addressableChats(state).flatMap((c) => {
-    if (c.owner === state.selfId && c.channel === here) return [];
+    if (c.owner === state.selfId && (c.channel === here || isSentinelInside(state, c.channel))) return [];
     const chat = resolveChat(state, { owner: c.owner, channel: c.channel });
     if (!chat.title || chat.state === 'archived' || chat.state === 'removed') return [];
     return [{ title: chat.title, ref: c.ref, kind: chat.kind, ownership: chat.ownership }];

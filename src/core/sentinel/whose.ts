@@ -60,3 +60,35 @@ function work(state: WhoseSource): ReadonlyMap<string, SentinelMark> {
 
 /** Whether a sentinel had this conversation made. */
 export const isSentinelWork = (state: WhoseSource, channel: string | undefined): boolean => channel !== undefined && sentinelWork(state).has(channel);
+
+/** Whether an agent at work in `here` is a sentinel's own (its chat, or work it set going): it finds what its runs did. */
+export const isSentinelsAgent = (state: WhoseSource, here: string | undefined): boolean => here !== undefined && (isSentinelChat(here) || isSentinelWork(state, here));
+
+/**
+ * A sentinel's own working chat: the prompt its step got, what its agent did and said. Nothing of
+ * yours finds or offers it (search, "@", the palette, your agent's lists); its run's page shows it.
+ * A worktree it opened is work you may want to go to, so that one can still be found.
+ */
+export function isSentinelInside(state: WhoseSource, channel: string): boolean {
+  if (!isSentinelWork(state, channel)) return false;
+  const id = channel.startsWith(WS) ? channel.slice(WS.length) : undefined;
+  return !state.projects.some((p) => p.workspaces.some((w) => w.id === id && w.kind === 'worktree'));
+}
+
+const yours = new WeakMap<object, { readonly sentinel: unknown; readonly projects: WhoseSource['projects'] }>();
+
+/**
+ * Your projects without the sentinels' own working chats (isSentinelInside): what a list to pick or
+ * find from reads. The same object while it leaves out the same chats, so a sentinel at work redraws nothing.
+ */
+export function projectsToFind(state: WhoseSource): WhoseSource['projects'] {
+  const hit = yours.get(state.projects);
+  if (hit?.sentinel === state.sentinel) return hit.projects;
+  const made = sentinelWork(state);
+  const inside = (w: Workspace): boolean => w.kind !== 'worktree' && made.has(`${WS}${w.id}`);
+  const next = state.projects.map((p) => (p.workspaces.some(inside) ? { ...p, workspaces: p.workspaces.filter((w) => !inside(w)) } : p));
+  const same = (a: WhoseSource['projects']): boolean => a.every((p, i) => p.workspaces.length === next[i]!.workspaces.length && p.workspaces.every((w, j) => w === next[i]!.workspaces[j]));
+  const projects = [hit?.projects, state.projects].find((a) => a !== undefined && same(a)) ?? next;
+  yours.set(state.projects, { sentinel: state.sentinel, projects });
+  return projects;
+}

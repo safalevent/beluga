@@ -63,6 +63,7 @@ import { agentName } from '../shared/agent-label.js';
 import { isSentinelChat, sentinelChatOf, sentinelChatTitle } from './sentinel/model.js';
 import type { SentinelChats } from './sentinel/chat.js';
 import { botOf, sentinelChatView, sentinelOfBotChannel } from './sentinel/bot.js';
+import { isSentinelInside } from './sentinel/whose.js';
 import { ASSISTANT_TITLE, assistantChatOf, assistantChatTitle, isAssistant, THE_COMPUTER, THIS_COMPUTER } from '../shared/assistant.js';
 import { type AgentRef, defaultAgentOf } from '../protocol.js';
 import type { RuntimeChoice } from '../shared/agent-runtimes.js';
@@ -2693,7 +2694,7 @@ export class Workbench {
 
   // ------------------------------------------------------------------ search
 
-  /** Search every conversation: open ones, saved ones and archived ones. */
+  /** Search every conversation: open ones, saved ones and archived ones. Not a sentinel's own working chats: its page has them. */
   search(query: string): void {
     const state = this.deps.store.getState();
     const loaded = new Set(state.log.map((l) => l.channel));
@@ -2709,7 +2710,7 @@ export class Workbench {
       return own ? `${botOf(own).name} · ${own.name}` : sentinelChatTitle(channel, state.log, 60);
     };
     for (const channel of loaded) {
-      if (channel === 'draft') continue;
+      if (channel === 'draft' || isSentinelInside(state, channel)) continue;
       // The room's chat is a page only while someone else is in it (BLG-871): alone, a hit there would open nothing.
       if (channel === 'room' && state.peers.length <= 1) continue;
       const ws = channel.startsWith('ws:') ? this.manager.find(channel.slice(3)) : undefined;
@@ -2723,13 +2724,13 @@ export class Workbench {
     }
     for (const ws of this.manager.list.flatMap((p) => p.workspaces)) {
       const channel = `ws:${ws.id}`;
-      if (loaded.has(channel)) continue;
+      if (loaded.has(channel) || isSentinelInside(state, channel)) continue;
       const items = this.manager.loadHistory<LogItem>(ws.id);
       // A worktree with no history yet is still found by its name.
       sources.push({ channel, place: placeOf(ws), items, archived: ws.archived, title: ws.name });
     }
     for (const { channel, items } of this.deps.savedChats?.(loaded) ?? []) {
-      if (items.length) sources.push({ channel, place: macChatPlace(channel, items), items, title: assistantChatTitle(channel, items) });
+      if (items.length && !isSentinelInside(state, channel)) sources.push({ channel, place: macChatPlace(channel, items), items, title: assistantChatTitle(channel, items) });
     }
     // The state keeps what the screens draw, not every match.
     const hits = rankChats(query, sources, this.now()).map(({ score: _score, matches: _matches, ...hit }) => hit);

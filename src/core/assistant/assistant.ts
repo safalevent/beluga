@@ -19,6 +19,7 @@ import { busyChannels } from '../board/work.js';
 import { hiddenGoes } from '../chat-links/put-away.js';
 import type { RunView } from '../chat-links/run-view.js';
 import { type DomainState, type LogItem, type Store, settleRun } from '../store.js';
+import { isSentinelsAgent, projectsToFind } from '../sentinel/whose.js';
 import { chatsWithThreadsWorking } from '../threads/model.js';
 import type { Workspace } from '../../workspaces/types.js';
 import { AgentRef, CLAUDE_AGENT } from '../../protocol.js';
@@ -614,7 +615,7 @@ export class MacAssistant {
         const info = await deviceInfo(sys);
         return `${describeDevice(info)}\n\nAs JSON:\n${JSON.stringify(info, null, 2)}`;
       },
-      listWork: () => listWork(this.seenBy(chat)),
+      listWork: () => listWork(this.seenBy(chat), chat),
       startWorktree: async ({ project, message, name, plan }) => {
         if (!this.deps.startWorktree) throw new Error('Worktrees need the Beluga app');
         const p = this.project(project);
@@ -788,11 +789,13 @@ export function chatBrief(): string {
 const ABOUT_CHARS = 1200;
 
 /** Projects, their worktrees and chats, what's running, plans: what list_work says. */
-export function listWork(state: DomainState): string {
+export function listWork(state: DomainState, here?: string): string {
   // A chat whose thread works counts as working too.
   const busy = new Set([...busyChannels(state.log), ...chatsWithThreadsWorking(state)]);
   const lines: string[] = [];
-  const projects = state.projects.filter((p) => p.root);
+  // A whale's own working chats aren't the owner's work: they are on its page. Only its own agent hears of them.
+  const mine = isSentinelsAgent(state, here) ? state.projects : projectsToFind(state);
+  const projects = mine.filter((p) => p.root);
   if (!projects.length) lines.push(`No projects yet (the owner adds them in Beluga on ${THE_COMPUTER}).`);
   for (const p of projects) {
     lines.push(`${p.name} · ${tilde(p.root)} · default branch ${p.base}`);
@@ -803,7 +806,7 @@ export function listWork(state: DomainState): string {
     for (const w of shown.slice(0, 40)) lines.push(`  - ${w.kind} "${w.name}" · id ${w.id}${w.branch && w.kind === 'worktree' ? ` · branch ${w.branch}` : ''}${busy.has(`ws:${w.id}`) ? ' · agent working' : ''}`);
     if (shown.length > 40) lines.push(`  - and ${shown.length - 40} more`);
   }
-  const chats = state.projects.find((p) => !p.root)?.workspaces.filter((w) => !w.archived) ?? [];
+  const chats = mine.find((p) => !p.root)?.workspaces.filter((w) => !w.archived) ?? [];
   if (chats.length) lines.push(`Chats (no project): ${chats.slice(0, 20).map((w) => `"${w.name}"${busy.has(`ws:${w.id}`) ? ' (agent working)' : ''}`).join(', ')}`);
   // Boards that cover several repos (boards and repos are many to many): a task on one runs in one of them.
   const repoName = (id: string): string => state.projects.find((p) => p.id === id)?.name ?? id;

@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { chatsToMention } from '@beluga/core/chat-links/resolve.js';
 import { parseChatRef } from '@beluga/shared/chat-ref.js';
 import { workspaceMentions } from '@beluga/core/mentions.js';
+import { projectsToFind } from '@beluga/core/sentinel/whose.js';
 import { roomAgentTags } from '@beluga/shared/agent-tags.js';
 import { shareNameOf } from '@beluga/shared/share-names.js';
 import { isOpen } from '@beluga/core/board/model.js';
@@ -56,7 +57,7 @@ export function useMentionWorld(channel: string | undefined, { tasks: withTasks 
   const placeList = usePlaceTags();
   const places = withTasks ? placeList : undefined;
   const peers = useApp((st) => st.peers);
-  const projects = useApp((st) => st.projects);
+  const projects = useApp(projectsToFind);
   const selfId = useApp((st) => st.selfId);
   const dirCache = useApp((st) => st.dirCache);
   const runtimes = useApp((st) => st.runtimes);

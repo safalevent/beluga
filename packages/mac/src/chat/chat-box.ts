@@ -1,4 +1,5 @@
 import { addressableChats, resolveChat } from '../../../../src/core/chat-links/resolve.js';
+import { isSentinelInside } from '../../../../src/core/sentinel/whose.js';
 import type { DomainState } from '../../../../src/core/store.js';
 import { chatMention, chatMentionsIn, parseChatRef } from '../../../../src/shared/chat-ref.js';
 import { boxLabel, plainWorktrees, worktreeNamesOf } from './worktree-box.js';
@@ -78,6 +79,7 @@ export function chatRefOf(state: DomainState): ChatRefOf {
     const last = lastPut.get(label);
     if (last) return last;
     for (const c of addressableChats(state)) {
+      if (c.owner === state.selfId && isSentinelInside(state, c.channel)) continue;
       const title = resolveChat(state, { owner: c.owner, channel: c.channel }).title;
       if (title && boxLabel(title) === label) return c.ref;
     }

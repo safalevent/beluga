@@ -38,6 +38,7 @@ import { type UsageUpdate, withUsage } from '../agent/usage.js';
 import { dialoguesOf } from './dialogues/registry.js';
 import { agentName } from '../shared/agent-label.js';
 import { parseInput, parseWorkspaceMention, workspaceMentions } from './mentions.js';
+import { projectsToFind } from './sentinel/whose.js';
 import { networkOf, networkSwitchOf } from './network.js';
 import { displayNameOf, handleOf } from '../shared/own-name.js';
 import type { SharedWorkspace } from './collab-store.js';
@@ -602,7 +603,7 @@ export class Session {
       return true;
     }
     // "@add-auth fix the test" from the main chat goes to the Claude working in that workspace.
-    const toWorkspace = parsed.kind !== 'command' ? parseWorkspaceMention(raw, workspaceMentions(state.projects)) : undefined;
+    const toWorkspace = parsed.kind !== 'command' ? parseWorkspaceMention(raw, workspaceMentions(projectsToFind(state))) : undefined;
     if (toWorkspace) {
       this.askOwnClaude(toWorkspace.prompt, `ws:${toWorkspace.id}`, urgent);
       this.store.dispatch({ type: 'chat', id: randomUUID(), from: this.selfId, text: raw.slice(0, MAX_TEXT), ts: Date.now(), byAgent: false });
