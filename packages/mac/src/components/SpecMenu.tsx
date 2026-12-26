@@ -262,12 +262,23 @@ function PinButton({ pin }: { pin: NonNullable<ActionItem['pin']> }) {
   );
 }
 
+/** The rows between the lines above and below row `i`. */
+function groupOf(items: readonly ActionItem[], i: number): readonly ActionItem[] {
+  let from = i;
+  while (from > 0 && !items[from]!.separate) from--;
+  const next = items.findIndex((it, at) => at > i && it.separate);
+  return items.slice(from, next < 0 ? undefined : next);
+}
+
 /** The rows of an action menu: a line between groups and before the first dangerous one. */
-function ActionRows({ items, Item, Separator, kit = DROPDOWN_SUB }: { items: readonly ActionItem[]; Item: AnyItem; Separator: AnySeparator; kit?: SubKit }) {
-  const icons = hasIcons(items);
+function ActionRows({ items, Item, Separator, kit = DROPDOWN_SUB, macos }: { items: readonly ActionItem[]; Item: AnyItem; Separator: AnySeparator; kit?: SubKit; macos?: boolean }) {
+  const all = hasIcons(items);
   return (
     <>
-      {items.map((it, i) => (
+      {items.map((it, i) => {
+        // macOS leaves room for icons only in the groups that have one.
+        const icons = macos ? hasIcons(groupOf(items, i)) : all;
+        return (
         <div key={`${it.label}:${i}`}>
           {i > 0 && (it.separate || (it.danger && !items[i - 1]!.danger)) ? <Separator className={s.separator} /> : null}
           {it.submenu ? (
@@ -284,8 +295,8 @@ function ActionRows({ items, Item, Separator, kit = DROPDOWN_SUB }: { items: rea
                 {it.hint ? <span className={`${s.hint} ${icons ? s.hintIndent : ''}`} data-tone={it.hintTone}>{it.hint}</span> : null}
               </kit.SubTrigger>
               <kit.Portal>
-                <kit.SubContent className={s.menu} sideOffset={2} alignOffset={-5} collisionPadding={EDGES} sticky="always">
-                  <ActionRows items={it.submenu} Item={Item} Separator={Separator} kit={kit} />
+                <kit.SubContent className={macos ? `${s.menu} ${s.macos}` : s.menu} sideOffset={2} alignOffset={-5} collisionPadding={EDGES} sticky="always">
+                  <ActionRows items={it.submenu} Item={Item} Separator={Separator} kit={kit} macos={macos} />
                 </kit.SubContent>
               </kit.Portal>
             </kit.Sub>
@@ -319,7 +330,8 @@ function ActionRows({ items, Item, Separator, kit = DROPDOWN_SUB }: { items: rea
           </Item>
           )}
         </div>
-      ))}
+        );
+      })}
     </>
   );
 }
@@ -348,17 +360,17 @@ function LazyRows({ items }: { items: readonly ActionItem[] | (() => readonly Ac
 }
 
 /**
- * `open` and `onOpenChange`: the caller decides when it opens (the Windows menu button opens it only
- * when the app's own menu didn't). Then it is always this menu, never the app's native one.
+ * `open` and `onOpenChange`: the caller decides when it opens (F10 opens the Windows menu button's).
+ * Then it is always this menu, never the app's native one. `macos`: drawn as macOS draws its menus.
  */
-export function ActionsDropdown({ items, children, align = 'end', open, onOpenChange }: { items: readonly ActionItem[]; children: ReactNode; align?: 'start' | 'end'; open?: boolean; onOpenChange?: (open: boolean) => void }) {
+export function ActionsDropdown({ items, children, align = 'end', open, onOpenChange, macos }: { items: readonly ActionItem[]; children: ReactNode; align?: 'start' | 'end'; open?: boolean; onOpenChange?: (open: boolean) => void; macos?: boolean }) {
   const controlled = open !== undefined;
   return (
     <Dropdown.Root modal={false} {...(controlled ? { open } : {})} {...(onOpenChange ? { onOpenChange } : {})}>
       <Dropdown.Trigger asChild {...(controlled ? {} : nativeDropdown(() => items))}>{children}</Dropdown.Trigger>
       <Dropdown.Portal>
-        <FitContent className={s.menu} onClick={stayInMenu} onCloseAutoFocus={keepFocus} align={align}>
-          <ActionRows items={items} Item={Dropdown.Item} Separator={Dropdown.Separator} />
+        <FitContent className={macos ? `${s.menu} ${s.macos}` : s.menu} onClick={stayInMenu} onCloseAutoFocus={keepFocus} align={align}>
+          <ActionRows items={items} Item={Dropdown.Item} Separator={Dropdown.Separator} macos={macos} />
         </FitContent>
       </Dropdown.Portal>
     </Dropdown.Root>

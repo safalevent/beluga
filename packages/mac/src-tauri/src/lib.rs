@@ -340,7 +340,7 @@ pub fn run() {
             set_menu_state,
             set_vibrancy,
             set_menu_keys,
-            window_ctl::popup_app_menu,
+            window_ctl::edit_keys,
             window_ctl::window_control,
             set_tray_status,
             set_tray_presence,

@@ -1,12 +1,12 @@
-//! Windows: the window's own Minimize, Maximize and Close, and the beluga button's menu, which the
-//! page draws because the window has no title bar there (layout/WindowControls.tsx, AppMenu.tsx).
+//! Windows: the window's own Minimize, Maximize and Close, which the page draws because the
+//! window has no title bar there (layout/WindowControls.tsx), and its menu's Edit keys (AppMenu.tsx).
 //!
 //! They were Tauri's window API called from the page (`core:window:allow-minimize` and the rest),
 //! and on a real PC they did nothing, silently (BLG-1410). These are the app's own commands: like
 //! every app command they need no permission in a capability, so neither the page's origin nor a
 //! capability's scope can stop them, and each says what went wrong, in the page and in the log.
 
-use tauri::{Manager, Window};
+use tauri::Window;
 
 /// What a window button asks for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
@@ -58,23 +58,70 @@ pub async fn window_control(window: Window, action: Action) -> Result<bool, Stri
     })
 }
 
-/// Windows: the menu bar's menus as one menu, opened at a place in the window (the beluga button).
-/// Its items run as the menu bar's do. An error (no menu, or it didn't open) goes back to the page,
-/// which opens its own copy of the menus instead.
+/// What a row of the menu button's Edit menu asks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Edit {
+    Undo,
+    Redo,
+    Cut,
+    Copy,
+    Paste,
+    SelectAll,
+}
+
+/// Windows: press an Edit row's keys (Ctrl+V…) for whatever has the keyboard in the window, as the
+/// menu bar's own Edit items do: the page can't paste by itself.
 #[tauri::command]
-pub async fn popup_app_menu(window: Window, x: f64, y: f64) -> Result<(), String> {
-    let Some(menu) = window.app_handle().menu() else {
-        let why = "the app menu didn't open: the window has no menu".to_string();
+pub fn edit_keys(action: Edit) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+            SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VK_CONTROL,
+        };
+        let letter = u16::from(match action {
+            Edit::Undo => b'Z',
+            Edit::Redo => b'Y',
+            Edit::Cut => b'X',
+            Edit::Copy => b'C',
+            Edit::Paste => b'V',
+            Edit::SelectAll => b'A',
+        });
+        let key = |vk: u16, up: bool| INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    wVk: vk,
+                    wScan: 0,
+                    dwFlags: if up { KEYEVENTF_KEYUP } else { 0 },
+                    time: 0,
+                    dwExtraInfo: 0,
+                },
+            },
+        };
+        let keys = [
+            key(VK_CONTROL, false),
+            key(letter, false),
+            key(letter, true),
+            key(VK_CONTROL, true),
+        ];
+        // SAFETY: a live array of INPUTs, its length and their size.
+        let sent = unsafe {
+            SendInput(
+                keys.len() as u32,
+                keys.as_ptr(),
+                std::mem::size_of::<INPUT>() as i32,
+            )
+        };
+        if sent as usize == keys.len() {
+            return Ok(());
+        }
+        let why = format!("Windows didn't take the keys for {action:?}");
         crate::daemon::note(&why);
-        return Err(why);
-    };
-    window
-        .popup_menu_at(&menu, tauri::LogicalPosition::new(x, y))
-        .map_err(|e| {
-            let why = format!("the app menu didn't open: {e}");
-            crate::daemon::note(&why);
-            why
-        })
+        Err(why)
+    }
+    #[cfg(not(windows))]
+    Err(format!("{action:?} is the menu bar's own here"))
 }
 
 /// Windows: the first time Close hides the window, say that Beluga is still running and where

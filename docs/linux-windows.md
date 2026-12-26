@@ -76,8 +76,9 @@ For a factory on Ubuntu, see [What the factory needs on Ubuntu](factory.md#what-
   the old menu's shortcuts (`menu::clear_keys`) before swapping it out, for the same reason.
 - Windows shows no menu bar across the main window (`menu::hide_main_bar`: hidden, not removed, so
   its shortcuts still work). The beluga with three dots at the window's top left
-  (`layout/AppMenu.tsx`), or F10, opens the same menus as one menu (`popup_app_menu`). Linux keeps
-  its menu bar.
+  (`layout/AppMenu.tsx`), or F10, opens the same menus as one menu, drawn by the page as macOS draws its menus
+  (`WINDOWS_MENU` in `lib/app-menu-model.ts`: an item added to `menu.rs` goes there too). Its Edit
+  rows give the focus back to the field, then press the keys (`edit_keys`). Linux keeps its menu bar.
 - Windows has no title bar either (`decorations: false` in `tauri.windows.conf.json`). The app
   draws minimize, maximize and close at the top right (`layout/WindowControls.tsx`). What sits
   under them keeps clear with `--window-controls-w`: the toolbar while the panel is closed, the

@@ -163,6 +163,13 @@ const PATHS = {
   sentinel: 'M8 6.2C7.2 4.3 4.8 2.9 1.6 3.1c.5 3.1 2.4 4.9 5 5.4.3 1.2.2 2.3-.3 3.4 M8 6.2c.8-1.9 3.2-3.3 6.4-3.1-.5 3.1-2.4 4.9-5 5.4-.3 1.2-.2 2.3.3 3.4 M2.3 13.3c.95-.8 1.9-.8 2.85 0s1.9.8 2.85 0 1.9-.8 2.85 0 1.9.8 2.85 0',
   /** Put back as it was. */
   undo: 'M5.5 3.5L2.5 6.5l3 3 M2.5 6.5h6.75a3.75 3.75 0 0 1 0 7.5H6',
+  /** The Edit menu's (layout/AppMenu.tsx): undo's mirror, scissors, a clipboard, a page of lines picked. */
+  redo: 'M10.5 3.5l3 3-3 3 M13.5 6.5H6.75a3.75 3.75 0 0 0 0 7.5H10',
+  cut: 'M4.5 13.5a1.75 1.75 0 1 0 0-3.5 1.75 1.75 0 0 0 0 3.5z M11.5 13.5a1.75 1.75 0 1 0 0-3.5 1.75 1.75 0 0 0 0 3.5z M5.4 10.2L10.75 2.5 M10.6 10.2L5.25 2.5',
+  paste: 'M6 3.5H4v10h8v-10h-2 M6 2.5h4v2.25H6z',
+  selectAll: 'M3 3h10v10H3z M5.5 6h5 M5.5 8h5 M5.5 10h5',
+  /** A window put away: its outline in dashes. */
+  hideWindow: 'M2.5 5.5v-2h2 M6.75 3.5h2.5 M11.5 3.5h2v2 M13.5 7.25v1.5 M13.5 10.5v2h-2 M9.25 12.5h-2.5 M4.5 12.5h-2v-2 M2.5 8.75v-1.5 M5 6h.01 M7 6h.01',
   /** Paused: two bars. */
   pause: 'M5.75 3.75v8.5 M10.25 3.75v8.5',
   /** Labels (core/board/labels.ts): a bug, an exclamation in a ring, sparkles, an open book, a bolt. */

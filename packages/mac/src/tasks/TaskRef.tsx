@@ -12,7 +12,7 @@ import { copyText } from '../lib/copy.js';
 import { planTitle } from '@beluga/core/plans/model.js';
 import { type ResolvedChat, resolveChat } from '@beluga/core/chat-links/resolve.js';
 import { type ChatRef, chatChipOf } from '@beluga/shared/chat-ref.js';
-import { openChatView } from '../lib/chat-links.js';
+import { openChatLink, openChatView } from '../lib/chat-links.js';
 import r from './task-ref.module.css';
 import { ASSISTANT_TITLE } from '../../../../src/shared/assistant.js';
 
@@ -203,17 +203,30 @@ export const CHAT_KIND: Readonly<Record<ResolvedChat['kind'], string>> = { workt
 
 /**
  * A chat by its address (`chat:<owner>/<channel>`): a pill with its current title, read from the
- * records as chats.resolve reads them; a click opens it. Until it
- * reads, `fallback`: the caller's own (an inline code span, a step's words), else the code.
+ * records as chats.resolve reads them; a click opens it. A friend's chat that isn't shared with
+ * you offers to knock, then says it waits for them (a click offers Take Back). Until it reads, `fallback`: the caller's own (an inline code span, a step's words), else the code.
  */
 export function ChatChip({ target, raw, fallback }: { target: ChatRef; raw: string; fallback?: ReactNode }) {
   // Text, not the object: a pick built fresh each time never settles (#185, as WorktreeChip above).
   const picked = useApp((s) => JSON.stringify(resolveChat(s, target)));
   const chat = useMemo(() => (picked ? (JSON.parse(picked) as ResolvedChat) : undefined), [picked]);
+  const { client } = useBeluga();
   const actions = useActions();
   if (!chat) return <>{fallback ?? <code>{raw}</code>}</>;
   const chip = chatChipOf(chat);
   const { view } = chat;
+  if (chip.knock) {
+    return (
+      <Tip label={chip.knock.waiting ? `You knocked. ${chip.knock.hint} to let you in. Click to take it back` : `On ${chat.knock?.name}’s computer, and not shared with you. Click to knock`}>
+        <button type="button" className={r.chip} onClick={() => void openChatLink(client, actions, target)} aria-label={`${chip.label}: ${chip.knock.hint}`}>
+          <Icon name={chip.knock.waiting ? 'hand' : 'lock'} size={12} />
+          <span className={r.key}>{chip.label}</span>
+          <span className={r.chipTitle}>{chip.knock.hint}</span>
+          <Icon name="arrowRight" size={10} className={r.chipGo} />
+        </button>
+      </Tip>
+    );
+  }
   if (!chip.opens || !view) {
     return (
       <Tip label={chat.ownership === 'unknown' ? 'A chat on someone else’s computer that isn’t shared with you' : chat.state === 'loading' ? 'Beluga is still finding your projects' : 'This chat is gone: deleted, or its worktree was removed'}>

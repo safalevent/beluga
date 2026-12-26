@@ -119,6 +119,14 @@ describe('what a chip shows', () => {
   it('says another person’s chat is private, with no title, and opens nothing', () => {
     expect(chatChipOf({ title: 'never shown', state: 'removed', ownership: 'unknown' })).toEqual({ label: 'Private chat', opens: false });
   });
+
+  it('offers a knock on a friend’s chat, then waits, and never in the label (it goes into messages)', () => {
+    const chat = (waiting?: string) => chatChipOf({ title: 'never shown', state: 'removed', ownership: 'unknown', knock: { name: 'mia', ...(waiting ? { waiting } : {}) } });
+    expect([chat(), chat('ck_1')].map((c) => [c.label, c.opens, c.knock?.waiting])).toEqual([['Private chat', false, false], ['Private chat', false, true]]);
+    expect(JSON.stringify([chat(), chat('ck_1')])).not.toContain('never shown');
+    // Let in: its title, and it opens.
+    expect(chatChipOf({ title: 'their-work', state: 'idle', ownership: 'shared' })).toEqual({ label: 'their-work', opens: true });
+  });
 });
 
 describe('a link arriving on the phone', () => {

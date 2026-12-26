@@ -14,6 +14,10 @@ export interface AppMenuRow {
   /** Starts a new group (a line above it). */
   readonly separate?: boolean;
   readonly submenu?: readonly AppMenuRow[];
+  /** The icon macOS gives the row (Windows' menu only). */
+  readonly icon?: 'info' | 'hideWindow' | 'undo' | 'redo' | 'cut' | 'copy' | 'paste' | 'selectAll' | 'minus' | 'square';
+  /** Its key when it's fixed: not one of Settings › Keyboard's. */
+  readonly keys?: string;
 }
 
 export type Appearance = 'system' | 'light' | 'dark';
@@ -75,8 +79,91 @@ export const APP_MENU: readonly AppMenuRow[] = [
   row('help-welcome', 'Welcome to Beluga', true),
 ];
 
-/** Every id the menu runs (a test keeps them in step with the menu bar's). */
-export const appMenuIds = (rows: readonly AppMenuRow[] = APP_MENU): string[] => rows.flatMap((r) => (r.submenu ? appMenuIds(r.submenu) : r.id ? [r.id] : []));
+/**
+ * Windows' menu button (layout/AppMenu.tsx): the whole menu bar (src-tauri/src/menu.rs) as one menu,
+ * in its order. Left out: what does nothing on Windows (Services, Hide Others, Show All, Enter Full
+ * Screen, and Window › Beluga, as the window is in front already).
+ */
+export const WINDOWS_MENU: readonly AppMenuRow[] = [
+  {
+    label: 'Beluga',
+    submenu: [
+      { ...row('about', 'About Beluga'), icon: 'info' },
+      row('check-updates', 'Check for Updates…'),
+      row('settings', 'Settings…', true),
+      { ...row('hide', 'Hide Beluga', true), icon: 'hideWindow', keys: 'Cmd+H' },
+      { ...row('quit', 'Quit Beluga', true), keys: 'Cmd+Q' },
+    ],
+  },
+  { label: 'File', submenu: [...FILE, { ...row('close-window', 'Close Window', true), keys: 'Cmd+W' }] },
+  {
+    label: 'Edit',
+    submenu: [
+      { ...row('edit-undo', 'Undo'), icon: 'undo', keys: 'Cmd+Z' },
+      { ...row('edit-redo', 'Redo'), icon: 'redo', keys: 'Cmd+Y' },
+      { ...row('edit-cut', 'Cut', true), icon: 'cut', keys: 'Cmd+X' },
+      { ...row('edit-copy', 'Copy'), icon: 'copy', keys: 'Cmd+C' },
+      { ...row('edit-paste', 'Paste'), icon: 'paste', keys: 'Cmd+V' },
+      row('paste-plain', 'Paste as Plain Text'),
+      { ...row('edit-select-all', 'Select All'), icon: 'selectAll', keys: 'Cmd+A' },
+      row('find', 'Search Conversations', true),
+      row('sidebar-search', 'Search in the Sidebar'),
+    ],
+  },
+  {
+    label: 'View',
+    submenu: [
+      row('palette', 'Find or Do Anything…'),
+      row('toggle-sidebar', 'Toggle Sidebar', true),
+      row('toggle-inspector', 'Toggle Panel'),
+      row('panel-scratch', 'Scratch'),
+      row('panel-changes', 'Changes'),
+      row('panel-files', 'Files'),
+      row('panel-info', 'Info'),
+      row('panel-terminal', 'Terminal'),
+      row('panel-history', 'History'),
+      row('panel-background', 'Background'),
+      row('panel-phone', 'Phone'),
+      row('toggle-dock', 'Toggle Terminal', true),
+      ...VIEW.slice(VIEW.findIndex((r) => r.id === 'split-open')),
+    ],
+  },
+  {
+    label: 'Conversation',
+    submenu: [
+      row('conv-stop', 'Stop Claude'),
+      row('conv-plan', 'Plan First'),
+      row('conv-find', 'Find…', true),
+      row('conv-find-next', 'Find Next'),
+      row('conv-find-prev', 'Find Previous'),
+      row('conv-terminal', 'Show as Terminal', true),
+      row('conv-copy', 'Copy Last Answer'),
+      row('conv-clear', 'Clear Conversation…'),
+    ],
+  },
+  {
+    label: 'Workspace',
+    submenu: [
+      row('ws-commit', 'Commit…'),
+      row('ws-pr', 'Pull Request…'),
+      row('ws-merge', 'Merge…'),
+      row('ws-run', 'Run', true),
+      row('ws-review', 'Ask Claude to Review…'),
+      row('ws-finder', 'Show in File Explorer', true),
+      row('ws-fork', 'Fork…'),
+      row('ws-archive', 'Archive…'),
+    ],
+  },
+  { label: 'Go', submenu: GO },
+  {
+    label: 'Window',
+    submenu: [
+      { ...row('minimize', 'Minimize'), icon: 'minus', keys: 'Cmd+M' },
+      { ...row('maximize', 'Maximize'), icon: 'square' },
+    ],
+  },
+  { label: 'Help', submenu: [row('help-welcome', 'Welcome to Beluga'), row('help-keys', 'Keys and Commands', true), row('help-log', 'Open the Log')] },
+];
 
 /** The appearance a row picks, if it's one of View › Appearance's (it shows a check when it's yours). */
 export const appearanceOf = (id: string | undefined): Appearance | undefined => {

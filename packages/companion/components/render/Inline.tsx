@@ -1,14 +1,14 @@
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import * as Clipboard from 'expo-clipboard';
-import { ArrowDownRight, ArrowRight, ArrowUpRight, GitBranch, Lock, MessageSquare, Workflow } from 'lucide-react-native';
-import { useEffect, useMemo, useState } from 'react';
+import { ArrowDownRight, ArrowRight, ArrowUpRight, GitBranch, Hand, Lock, MessageSquare, Workflow } from 'lucide-react-native';
+import { useCallback, useMemo, useState } from 'react';
 import { Text, View } from 'react-native';
 import Svg, { Polyline } from 'react-native-svg';
 import type { ChatResolveResult } from '../../../../src/companion/calls';
 import { useSupports, useView } from '../../lib/hooks';
 import { calls } from '../../lib/link/calls';
 import type { PlansView, SentinelsView, WorkView } from '../../lib/link/protocol';
-import { type ChatRef, type InlineElement, chatChipOf, formatChatRef, parseColor, readInline, relative, toneOf } from '../../lib/render';
+import { type ChatChipLook, type ChatRef, type InlineElement, chatChipOf, formatChatRef, parseColor, readInline, relative, toneOf } from '../../lib/render';
 import { store } from '../../lib/store';
 import { color, ink, tint, type } from '../../lib/theme';
 import { haptic, Press, type Tone, toneBg, toneInk } from '../ui';
@@ -180,15 +180,17 @@ function SentinelChip({ id }: { readonly id: string }) {
 
 /**
  * A chat by its address (`chat:<owner>/<channel>`, 1.44): its current title from the Mac, asked
- * again whenever Work changes (a rename); a tap opens /conv/<channel>. An older Mac, or chat links
- * off, leaves it the code it was.
+ * again whenever Work changes (a rename, a chat shared with you) and when you come back to the screen
+ * (you knocked); a tap opens /conv/<channel>. A friend's chat that isn't shared with you (1.83) goes to
+ * /chat-link, which offers to knock or to take it back. An older Mac, or chat links off, leaves it
+ * the code it was.
  */
 function ChatChip({ target }: { readonly target: ChatRef }) {
   const on = useSupports('chatLinks');
   const work = useView<WorkView>(on ? 'work' : undefined);
   const ref = formatChatRef(target) ?? '';
   const [chat, setChat] = useState<ChatResolveResult | undefined>(undefined);
-  useEffect(() => {
+  useFocusEffect(useCallback(() => {
     if (!on) return;
     let alive = true;
     store.call<ChatResolveResult>(calls.resolveChat(ref), { queue: false }).then(
@@ -200,16 +202,18 @@ function ChatChip({ target }: { readonly target: ChatRef }) {
     return () => {
       alive = false;
     };
-  }, [on, ref, work]);
+  }, [on, ref, work]));
   if (!on || chat === null) return <Text style={[type.mono, { color: color.text2, fontSize: 13 }]}>{`chat:${ref}`}</Text>;
-  const chip = chat ? chatChipOf(chat) : { label: 'Chat', opens: false };
-  const tone = chip.opens ? { bg: tint.sky, ink: ink.sky } : { bg: color.code, ink: color.text2 };
-  const Mark = chat?.ownership === 'unknown' ? Lock : chat?.kind === 'worktree' ? GitBranch : MessageSquare;
+  const chip: ChatChipLook = chat ? chatChipOf(chat) : { label: 'Chat', opens: false };
+  // The computer that was asked answers the knock too: /chat-link checks the same.
+  const knock = store.supports('chatKnock') ? chip.knock : undefined;
+  const tone = chip.opens || knock ? { bg: tint.sky, ink: ink.sky } : { bg: color.code, ink: color.text2 };
+  const Mark = knock?.waiting ? Hand : chat?.ownership === 'unknown' ? Lock : chat?.kind === 'worktree' ? GitBranch : MessageSquare;
   return (
-    <Press haptics={false} disabled={!chip.opens} onPress={() => router.push(`/conv/${encodeURIComponent(target.channel)}`)} style={[pill, { backgroundColor: tone.bg }]}>
+    <Press haptics={false} disabled={!chip.opens && !knock} onPress={() => router.push(knock ? `/chat-link?ref=${encodeURIComponent(ref)}` : `/conv/${encodeURIComponent(target.channel)}`)} style={[pill, { backgroundColor: tone.bg }]}>
       <Mark color={tone.ink} size={12} strokeWidth={1.9} />
-      <Text numberOfLines={1} style={{ ...type.caption, color: tone.ink, fontWeight: '700', maxWidth: 180 }}>
-        {chip.label}
+      <Text numberOfLines={1} style={{ ...type.caption, color: tone.ink, fontWeight: '700', maxWidth: knock ? 240 : 180 }}>
+        {knock ? `${chip.label} · ${knock.hint}` : chip.label}
       </Text>
     </Press>
   );

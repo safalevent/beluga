@@ -1,5 +1,6 @@
 import { Board } from '../board/board.js';
 import { demoRepo } from '../issues/demo.js';
+import { demoKnockFriend } from '../friend-share/knock-demo.js';
 import { Store, initialState } from '../store.js';
 import type { Mesh } from '../../net/mesh/mesh.js';
 import type { Project } from '../../workspaces/types.js';
@@ -15,6 +16,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
  * you're a team he works on "Rate-limit the login endpoint" in a worktree of his (Knock to Join on
  * its page; he lets you in as an editor), and knocks on your worktree doing "Idempotent webhook
  * retries" (its card in that worktree's chat, the bell).
+ * A direct message of his names a chat of his that isn't shared with you (BLG-1861): knock on its chip.
  *
  * The team's env (BLG-1071): bob's api has a SENTRY_DSN, the same DATABASE_URL and his own
  * STRIPE_KEY, so his Mac asks yours for the keys it lacks (he says Ask to his offer; an ask on its
@@ -49,6 +51,8 @@ export async function startDemoTeam(bob: Mesh, meId: string, dir: string): Promi
   await team.start();
   // Let in to your worktree, it's shared with him (his Mac takes it; the demo doesn't open it).
   bob.offer(['share.project'], true);
+
+  const stopKnocks = demoKnockFriend(bob, meId);
 
   const timers: NodeJS.Timeout[] = [];
   const later = (ms: number, fn: () => void): void => void timers.push(setTimeout(fn, ms).unref());
@@ -112,6 +116,7 @@ export async function startDemoTeam(bob: Mesh, meId: string, dir: string): Promi
   tick.unref();
   return () => {
     clearInterval(tick);
+    stopKnocks();
     for (const t of timers) clearTimeout(t);
     bob.off('change', sync);
     team.stop();

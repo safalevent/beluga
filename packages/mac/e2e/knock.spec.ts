@@ -67,3 +67,42 @@ test('knock on a teammate’s worktree, and a teammate knocking on yours', async
   await expect(page.getByText('You let bob in as an editor')).toBeVisible();
   await shot(page, '08-let-in-line');
 });
+
+test('knock on a friend’s chat from its chip in a message', async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.goto('/');
+  await expect(sidebar(page)).toBeVisible();
+  const card = sidebar(page).getByRole('group', { name: 'Talk with friends' });
+  if (await card.isVisible()) await card.getByRole('button', { name: 'Turn On' }).click();
+  const openDm = () => sidebar(page).getByRole('button', { name: /^bob, / }).first().click({ timeout: 60_000 });
+  await openDm();
+  const main = page.locator('main');
+  const ask = main.getByRole('button', { name: 'Private chat: Knock to join' });
+  const waits = main.getByRole('button', { name: 'Private chat: Waiting for bob' });
+  await expect(ask).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText('launch-notes', { exact: true })).toHaveCount(0);
+  await shot(page, '09-chip-knock-to-join');
+
+  // Enter knocks; the chip waits, and a click takes it back.
+  await ask.focus();
+  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: 'Knock', exact: true }).click();
+  await page.getByRole('button', { name: 'OK', exact: true }).click();
+  await expect(waits).toBeVisible();
+  await shot(page, '10-chip-waiting');
+  await waits.click();
+  await page.getByRole('button', { name: 'Take Back', exact: true }).click();
+  await expect(ask).toBeVisible();
+
+  // Knock again: bob lets you in, and the same chip has the chat's title and opens it.
+  await ask.click();
+  await page.getByRole('button', { name: 'Knock', exact: true }).click();
+  await page.getByRole('button', { name: 'OK', exact: true }).click();
+  await expect(sidebar(page).getByText('launch-notes').first()).toBeVisible({ timeout: 30_000 });
+  await openDm();
+  const open = main.getByRole('button', { name: 'Worktree launch-notes' });
+  await expect(open).toBeVisible();
+  await shot(page, '11-chip-let-in');
+  await open.click();
+  await expect(open).toBeHidden();
+});

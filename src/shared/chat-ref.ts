@@ -50,9 +50,20 @@ export function chatLinkOf(url: string): ChatRef | undefined {
   }
 }
 
+export interface ChatChipLook {
+  /** Also the chat's name in words put into a message (a paste, a drag), so nothing about knocking goes in it. */
+  readonly label: string;
+  readonly opens: boolean;
+  /** A friend's chat you can knock on: what the chip says after its label, and whether your knock waits for them. */
+  readonly knock?: { readonly hint: string; readonly waiting: boolean };
+}
+
 /** What a chat's chip shows and whether it opens, from what chats.resolve says of it now. Never a saved title. */
-export function chatChipOf(chat: { readonly title?: string | undefined; readonly state: string; readonly ownership: string }): { readonly label: string; readonly opens: boolean } {
-  if (chat.ownership === 'unknown') return { label: 'Private chat', opens: false };
+export function chatChipOf(chat: { readonly title?: string | undefined; readonly state: string; readonly ownership: string; readonly knock?: { readonly name: string; readonly waiting?: string | undefined } | undefined }): ChatChipLook {
+  if (chat.ownership === 'unknown') {
+    const { knock } = chat;
+    return { label: 'Private chat', opens: false, ...(knock ? { knock: { hint: knock.waiting ? `Waiting for ${knock.name}` : 'Knock to join', waiting: Boolean(knock.waiting) } } : {}) };
+  }
   if (chat.state === 'removed') return { label: 'Chat removed', opens: false };
   if (chat.state === 'loading') return { label: 'Chat', opens: false };
   return { label: chat.title ?? 'Chat', opens: true };

@@ -121,6 +121,17 @@ describe('resolveChat, other people’s chats', () => {
     expect(got).toEqual({ ref: { owner: FRIEND, channel: 'ws:wt-9' }, kind: 'worktree', state: 'removed', ownership: 'unknown' });
   });
 
+  it('a friend’s worktree chat can be knocked on, and only that', () => {
+    const friends = { network: { ...initialState('room').network, friends: [{ peerId: FRIEND, name: 'mia' }] } };
+    const theirs = { owner: FRIEND, channel: 'ws:wt-9' };
+    const mine = { id: 'ck_1', owner: FRIEND, name: 'mia', workspaceId: 'wt-9', at: Date.now() };
+    expect(resolveChat(stateWith(friends), theirs).knock).toEqual({ name: 'mia' });
+    expect(resolveChat(stateWith({ ...friends, myChatKnocks: [mine] }), theirs).knock).toEqual({ name: 'mia', waiting: 'ck_1' });
+    expect(resolveChat(stateWith({ ...friends, ...shared }), theirs)).toMatchObject({ title: 'their-work', ownership: 'shared' });
+    expect(resolveChat(stateWith(friends), { owner: FRIEND, channel: 'mac:assistant' }).knock).toBeUndefined();
+    expect(resolveChat(stateWith(friends), { owner: 'someone-else-entirely-0000000000', channel: 'ws:wt-9' }).knock).toBeUndefined();
+  });
+
   it('does not take your own chat for someone else’s with the same channel', () => {
     const got = resolveChat(stateWith(), { owner: FRIEND, channel: 'ws:wt-1' });
     expect(got.ownership).toBe('unknown');
