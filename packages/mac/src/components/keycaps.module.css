@@ -1,0 +1,45 @@
+/* Keys as they look on a keyboard: a raised cap with a lip under it. */
+.caps {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.cap {
+  display: inline-grid;
+  min-width: 21px;
+  height: 20px;
+  padding: 0 5px;
+  box-sizing: border-box;
+  place-items: center;
+  border-radius: 5px;
+  background: var(--bg-raised);
+  box-shadow:
+    0 0 0 0.5px var(--hairline-strong),
+    0 1.5px 0 var(--hairline-strong);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+}
+.word {
+  padding: 0 7px;
+  font-size: 11px;
+}
+.large {
+  gap: 7px;
+}
+.large .cap {
+  min-width: 42px;
+  height: 40px;
+  padding: 0 11px;
+  border-radius: 9px;
+  box-shadow:
+    0 0 0 0.5px var(--hairline-strong),
+    0 2.5px 0 var(--hairline-strong);
+  font-size: 18px;
+}
+.large .word {
+  font-size: 14px;
+}

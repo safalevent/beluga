@@ -5,7 +5,7 @@ import { replay, withDefaults } from './state-compat.js';
 import type { PtyExit } from '../terminal/pty-host.js';
 import type { AttachOptions, PtyLink } from '../terminal/emulator.js';
 import type { Args, Method } from './api.js';
-import { type ApiProxy, type ClientKind, type BelugaClient, type HelloKind, type PhoneMirror, type PhoneMirrorStatus, type PhoneTouchData, type PhoneVideoPiece, apiProxy, toastsFailure } from './client.js';
+import { type ApiProxy, type ClientKind, type BelugaClient, type HelloKind, type PhoneMirror, type PhoneMirrorStatus, type PhoneTouchData, type PhoneVideoPiece, apiProxy, failureWords, toastsFailure } from './client.js';
 import type { Result } from './handlers.js';
 import { type Cap, type ClientFrame, type DaemonFrame, IPC_VERSION, encodeFrame, parseDaemonFrame } from './protocol.js';
 
@@ -309,7 +309,7 @@ export class SocketClient implements BelugaClient {
       while (list.length && list[list.length - 1] === undefined) list.pop();
       this.send({ t: 'call', id, method, args: list });
     });
-    if (!quiet && toastsFailure(method)) promise.catch((err: unknown) => this.store.dispatch({ type: 'toast', text: `Something went wrong: ${err instanceof Error ? err.message : String(err)}`.slice(0, 200), level: 'error' }));
+    if (!quiet && toastsFailure(method)) promise.catch((err: unknown) => this.store.dispatch({ type: 'toast', text: failureWords(err), level: 'error' }));
     for (const l of [...this.callListeners]) l(method, args, promise);
     return promise;
   }

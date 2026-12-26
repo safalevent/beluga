@@ -21,6 +21,7 @@ import type { EnvSendAsk } from '../shared/env-send.js';
 import type { PlaceRun, PlaceRunsSlice } from '../shared/place-runs.js';
 import type { AppUpdateAsk } from '../machines/app-update.js';
 import type { RanOn } from '../shared/factory.js';
+import type { DockerByProject } from '../shared/docker-seen.js';
 import type { PortForward, PortShare } from '../shared/forwards.js';
 import type { Bitmap } from '../image/bitmap.js';
 import { type CollabAction, type CollabState, initialCollab, reduceCollab } from './collab-store.js';
@@ -819,6 +820,8 @@ export interface DomainState extends PlaceRunsSlice, CollabState, WorkState, Net
   readonly appUpdateAsk?: AppUpdateAsk;
   /** Your computers' dev servers open on this Mac at localhost (BLG-802). */
   readonly forwards: readonly PortForward[];
+  /** What each project has in Docker (BLG-1840). Unset: nothing, or an older Beluga. */
+  readonly docker?: DockerByProject;
   /** Ports of this Mac shared with worktrees on your computers, and which worktrees are on which computer (BLG-804). */
   readonly portShares: readonly PortShare[];
   readonly onComputers: Readonly<Record<string, string>>;
@@ -938,6 +941,7 @@ export type Action =
   | { type: 'env_sends'; asks: readonly EnvSendAsk[] }
   | { type: 'place_runs'; runs: readonly PlaceRun[] }
   | { type: 'app_update_ask'; ask: AppUpdateAsk | undefined }
+  | { type: 'docker'; docker: DockerByProject }
   | { type: 'forwards'; forwards: readonly PortForward[] }
   | { type: 'port_shares'; shares: readonly PortShare[]; onComputers: Readonly<Record<string, string>> }
   | { type: 'approval_add'; approval: Approval }
@@ -1500,6 +1504,8 @@ export function reduceDomain(state: DomainState, action: Action): DomainState {
       const { appUpdateAsk: _gone, ...rest } = state;
       return action.ask ? { ...rest, appUpdateAsk: action.ask } : rest;
     }
+    case 'docker':
+      return JSON.stringify(state.docker ?? {}) === JSON.stringify(action.docker) ? state : { ...state, docker: action.docker };
     case 'forwards':
       return { ...state, forwards: action.forwards };
     case 'port_shares':

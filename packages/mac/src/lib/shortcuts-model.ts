@@ -322,16 +322,31 @@ const KEY_WORDS: Record<string, string> = { Up: '↑', Down: '↓', Left: '←',
 const superName = (): string => (platform === 'windows' ? 'Win' : 'Super');
 
 /** Modifiers as this keyboard shows them: ⌃⌥⇧⌘ on a Mac, "Ctrl+Win+Alt+Shift+" elsewhere. */
-function modsLabel(m: { readonly ctrl: boolean; readonly alt: boolean; readonly shift: boolean; readonly cmd: boolean }): string {
-  if (onMac()) return `${m.ctrl ? '⌃' : ''}${m.alt ? '⌥' : ''}${m.shift ? '⇧' : ''}${m.cmd ? '⌘' : ''}`;
-  return [m.cmd && 'Ctrl', m.ctrl && superName(), m.alt && 'Alt', m.shift && 'Shift'].filter(Boolean).map((w) => `${w}+`).join('');
+function modsLabel(m: Mods): string {
+  return modParts(m).map((w) => (onMac() ? w : `${w}+`)).join('');
 }
+type Mods = { readonly ctrl: boolean; readonly alt: boolean; readonly shift: boolean; readonly cmd: boolean };
+const modParts = (m: Mods): string[] => (onMac() ? [m.ctrl && '⌃', m.alt && '⌥', m.shift && '⇧', m.cmd && '⌘'] : [m.cmd && 'Ctrl', m.ctrl && superName(), m.alt && 'Alt', m.shift && 'Shift']).filter((w): w is string => Boolean(w));
 
 /** A chord as this keyboard shows it: ⌃⌥⇧⌘ then the key on a Mac, "Ctrl+Shift+K" elsewhere. */
 export function chordLabel(s: string): string {
   const c = parseChord(s);
   if (!c) return s;
   return `${modsLabel(c)}${onMac() ? (KEY_GLYPHS[c.key] ?? c.key) : (KEY_WORDS[c.key] ?? c.key)}`;
+}
+
+/** The same, key by key: what each keycap says. */
+export function chordParts(s: string): readonly string[] {
+  const c = parseChord(s);
+  return c ? [...modParts(c), onMac() ? (KEY_GLYPHS[c.key] ?? c.key) : (KEY_WORDS[c.key] ?? c.key)] : [];
+}
+
+/** Every modifier this keyboard has, as its keycap says it, and whether it's held now. */
+export function heldModifiers(e: Pick<KeyPress, 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey'> | undefined): ReadonlyArray<{ readonly cap: string; readonly held: boolean }> {
+  const all = { ctrl: true, alt: true, shift: true, cmd: true };
+  const m = !e ? undefined : onMac() ? { ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey, cmd: e.metaKey } : { ctrl: e.metaKey, alt: e.altKey, shift: e.shiftKey, cmd: e.ctrlKey };
+  const held = new Set(m ? modParts(m) : []);
+  return modParts(all).map((cap) => ({ cap, held: held.has(cap) }));
 }
 
 /** The main modifier's name in words that mention it ("⌘", or "Ctrl" off a Mac). */

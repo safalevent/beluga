@@ -31,7 +31,7 @@ vi.mock('node:child_process', async (importReal) => {
   return { ...real, default: { ...real, execFile, spawn }, execFile, spawn };
 });
 // Archiving scans the computer's processes for the folder's leftovers (over a second on Windows); nothing runs here.
-vi.mock('../src/workspaces/leftovers.js', async (importReal) => ({ ...(await importReal<object>()), closeLeftovers: async () => ({ processes: 0, containers: 0, projects: [] }) }));
+vi.mock('../src/workspaces/leftovers.js', async (importReal) => ({ ...(await importReal<object>()), closeLeftovers: async () => ({ processes: 0 }) }));
 
 // Never read the developer's real ~/.claude: a fake Claude Code home for this file.
 const CLAUDE_HOME = mkdtempSync(path.join(os.tmpdir(), 'beluga-plastic-claude-'));

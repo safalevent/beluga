@@ -20,6 +20,7 @@ import { useDecoded } from '../../components/use-decoded.js';
 import { useEditSession } from './edit-store.js';
 import { FileEditor } from './FileEditor.js';
 import { doneRevealing, scrollToLine, useReveal } from './reveal.js';
+import { plainFileError } from '@beluga/shared/file-gone.js';
 import { peekFirst, useRest } from './streamed.js';
 import r from './reader.module.css';
 import { useFirstPaintMark } from '../../lib/first-paint.js';
@@ -87,7 +88,7 @@ function ImageView({ viewer, controls, version, wait = false }: { viewer: Viewer
     e.preventDefault();
     setZoom(zoom === 'fit' ? 1 : 'fit');
   };
-  if (error && !viewer.image) return <Empty icon="alert" title="Can’t show this picture" detail={error} />;
+  if (error && !viewer.image) return <Empty icon="alert" title="Can’t show this picture" detail={plainFileError(error)} />;
   const sized = zoom !== 'fit' && natural ? { width: natural.w * zoom, height: natural.h * zoom, maxWidth: 'none' } : undefined;
   return (
     <div className={r.imageView}>
@@ -115,7 +116,7 @@ function ImageView({ viewer, controls, version, wait = false }: { viewer: Viewer
 /** A video, played from its bytes (read like a picture, up to MAX_DOC_VIDEO_BYTES). */
 function VideoFile({ viewer, version, fallback, wait = false }: { viewer: ViewerState; version?: string | number | undefined; fallback?: ReactNode; wait?: boolean }) {
   const { url, error } = useImageUrl(wait ? undefined : { owner: viewer.owner, share: viewer.share, path: viewer.path }, version);
-  if (error) return <Empty icon="play" title="Can’t play this video here" detail={/too large/i.test(error) ? 'It’s too big to play here (up to 64 MB).' : error} action={fallback ? <EmptyActions>{fallback}</EmptyActions> : undefined} />;
+  if (error) return <Empty icon="play" title="Can’t play this video here" detail={/too large/i.test(error) ? 'It’s too big to play here (up to 64 MB).' : plainFileError(error)} action={fallback ? <EmptyActions>{fallback}</EmptyActions> : undefined} />;
   if (!url) return <div className={r.opening}>Opening…</div>;
   return <VideoPlayer url={url} name={viewer.path} fallback={fallback} />;
 }
@@ -185,7 +186,7 @@ export function FileContent({ viewer, variant, mode, onMode, wrap, onOpenInEdito
   }
   if (viewer.image || isImageFile(viewer.path)) return <ImageView viewer={viewer} controls={variant !== 'panel'} version={fresh} wait={waiting} />;
   if (viewer.loading && !content) return <div className={r.opening}>Opening…</div>;
-  if (viewer.error) return <Empty icon="alert" title="Can’t open this file" detail={viewer.error} />;
+  if (viewer.error) return <Empty icon="alert" title="Can’t open this file" detail={plainFileError(viewer.error)} />;
   const escape = onOpenInEditor ? (
     <Button size="small" variant="quiet" icon="external" onClick={onOpenInEditor}>
       Open in Editor
@@ -228,7 +229,7 @@ export function FileContent({ viewer, variant, mode, onMode, wrap, onOpenInEdito
         </div>
       )}
       {rest.more && !editing ? <MoreWhenNear onNear={rest.more} /> : null}
-      {rest.error ? <Notice>The rest of this file couldn’t be read: {rest.error}</Notice> : null}
+      {rest.error ? <Notice>The rest of this file couldn’t be read: {plainFileError(rest.error)}</Notice> : null}
     </div>
   );
 }

@@ -16,12 +16,20 @@ export const VOICE_API = {
   'voice.models': { args: z.tuple([]) },
   // Get one now (it comes in the background) → VoiceMacView.
   'voice.prepare': { args: z.tuple([VoiceModelId]) },
+  // Get graphics card support for them (Linux and Windows; it comes in the background) → VoiceMacView.
+  'voice.getGpu': { args: z.tuple([]) },
   // The words in a recording (a 16 kHz mono WAV, base64; written to a temporary file, deleted once
   // written down; `prompt`: the words before it, BLG-160) → TranscriptView. A model that isn't here yet starts coming, and this says how far.
   // How busy this Mac is for writing down (BLG-718): its CPU load per core, its cores, whether it's on
   // battery or in Low Power Mode. A call decides with it who writes down whose words.
   'voice.load': { args: z.tuple([]) },
   'voice.transcribe': { args: z.tuple([z.string().min(1).max(MAX_WAV_B64), z.object({ model: VoiceModelId, language: z.string().regex(/^(auto|[a-z]{2,3})$/), prompt: z.string().max(400).optional() }).strict()]) },
+  // A talk shortcut with a prompt of its own (src/agent/voice-shape.ts): open its model as you begin to speak → { id }.
+  'voice.shapeWarm': { args: z.tuple([z.object({ prompt: z.string().trim().min(1).max(4000), runtime: z.string().min(1).max(40), model: z.string().min(1).max(200).optional() }).strict()]) },
+  // What you said → { text }: what the model made of it.
+  'voice.shape': { args: z.tuple([z.string().max(40), z.string().trim().min(1).max(60_000)]) },
+  // Thrown away.
+  'voice.shapeCancel': { args: z.tuple([z.string().max(40)]) },
   // Claude Code's own dictation (src/agent/claude-voice.ts), on the computer whose microphone it is:
   // whether it can → { available, why? }.
   'voice.claude': { args: z.tuple([]) },

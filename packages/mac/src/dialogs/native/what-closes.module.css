@@ -131,10 +131,19 @@
 .more:hover {
   color: var(--text);
 }
-.note {
-  margin: 0;
-  padding: 6px 10px 8px;
-  border-top: 0.5px solid var(--hairline);
+.why {
   color: var(--text-3);
-  font-size: 0.82rem;
+  font-size: 0.8rem;
+}
+.volumes {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 7px 10px 8px;
+  border-top: 0.5px solid var(--hairline);
+}
+.volumesHead {
+  margin: 0;
+  color: var(--text-2);
+  font-size: 0.84rem;
 }

@@ -1,0 +1,39 @@
+/* Docker (BLG-1840): Background's list and output, with groups, CPU and memory, and a line about what is wrong. */
+.group {
+  padding: 6px 8px 2px;
+  color: var(--text-3);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+.stack {
+  padding: 4px 8px 0 28px;
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+}
+.use {
+  flex: none;
+  align-self: center;
+  color: var(--text-3);
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+}
+.strip {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 4px 8px 4px 12px;
+  border-bottom: 0.5px solid var(--hairline);
+  background: var(--bg-sunken);
+  font-size: 0.86rem;
+}
+.stripText {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-2);
+}
+.trouble {
+  color: var(--error);
+}

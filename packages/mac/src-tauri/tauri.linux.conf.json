@@ -33,6 +33,9 @@
           "libgtk-3-0",
           "gstreamer1.0-plugins-base",
           "gstreamer1.0-plugins-good"
+        ],
+        "recommends": [
+          "libvulkan1"
         ]
       },
       "rpm": {
@@ -42,6 +45,9 @@
         "depends": [
           "gstreamer1-plugins-base",
           "gstreamer1-plugins-good"
+        ],
+        "recommends": [
+          "vulkan-loader"
         ]
       },
       "appimage": {

@@ -1,4 +1,5 @@
 import { isGraphFence } from '../shared/graph-spec.js';
+import { humanizeTool } from '../shared/step-titles.js';
 import { TASKS_FENCE } from '../shared/task-refs.js';
 import { PREVIEW_FENCE, STILL_SCHEME, parsePreviewRef, previewTitle, stillName } from '../shared/preview/ref.js';
 import { isViewFence } from '../shared/view-spec.js';
@@ -225,6 +226,11 @@ export function stepWords(step: string): StepWords {
   if (verb) {
     const v = verb(arg);
     return w(clip(v.did, 300), clip(v.doing, 300), v.tool);
+  }
+  // The pod's tools keep their old name (sentinel_…): said in words, as on the Mac.
+  if (/^mcp__(?:beluga|klaud)\w*?__sentinel_/.test(tool)) {
+    const pod = humanizeTool(tool);
+    return w(pod.done, pod.doing, 'tool');
   }
   // MCP tools and Beluga's own: their name in words ("task define" → "Used task define").
   const name = tool.replace(/^mcp__.+?__/, '').replace(/[_-]+/g, ' ').trim();

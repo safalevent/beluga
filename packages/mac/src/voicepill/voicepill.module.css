@@ -2,11 +2,20 @@
  * The voice pill over other apps, one dark shape all along and never larger than what it says: it grows
  * out of a dot to the bars; with words, it opens one line right under them, as wide as they are; it folds into a
  * round mark when the words are where they go, and sinks away. Esc opens it upwards into a small card.
- * Dark in both themes: it sits on anything.
+ * Dark in both themes unless you pick another colour (Settings › Voice): it sits on anything.
  */
 .stage {
+  --pill-scale: 1;
+  --pill-corner: 18px;
+  --pill-bg: rgba(30, 30, 34, 0.96);
+  --pill-ink: #fff;
+  --pill-edge: rgba(255, 255, 255, 0.2);
+  --pill-from: 12px;
   display: flex;
-  height: 100vh;
+  width: calc(100vw / var(--pill-scale));
+  height: calc(100vh / var(--pill-scale));
+  transform: scale(var(--pill-scale));
+  transform-origin: 0 0;
   flex-direction: column;
   align-items: center;
   justify-content: flex-end;
@@ -15,17 +24,52 @@
   cursor: default;
   user-select: none;
 }
+/* Settings' preview: a box of its own, and in it where the look puts it. */
+.boxed {
+  position: absolute;
+  inset: 0;
+  width: calc(100% / var(--pill-scale));
+  height: calc(100% / var(--pill-scale));
+}
+.stage[data-side='top'] {
+  --pill-from: -12px;
+  justify-content: flex-start;
+  padding-top: 14px;
+  padding-bottom: 0;
+}
+.stage[data-align='left'] {
+  align-items: flex-start;
+  padding-left: 18px;
+}
+.stage[data-align='right'] {
+  align-items: flex-end;
+  padding-right: 18px;
+}
+.stage[data-color='paper'] {
+  --pill-bg: rgba(252, 252, 253, 0.97);
+  --pill-ink: #1c1c1f;
+  --pill-edge: rgba(0, 0, 0, 0.16);
+}
+.stage[data-color='accent'] {
+  --pill-bg: color-mix(in srgb, var(--accent) 88%, #14161c);
+}
 .shell {
   position: relative;
   opacity: 0;
-  transform: translateY(12px) scale(0.4);
+  transform: translateY(var(--pill-from)) scale(0.4);
   transition:
     width 260ms cubic-bezier(0.5, 0, 0.2, 1),
     height 260ms cubic-bezier(0.5, 0, 0.2, 1),
     opacity 200ms ease 60ms,
     transform 300ms cubic-bezier(0.5, 0, 0.75, 0);
 }
-.there .shell {
+.stage[data-enter='slide'] .shell {
+  transform: translateY(calc(var(--pill-from) * 3));
+}
+.stage[data-enter='fade'] .shell {
+  transform: none;
+}
+.stage.there .shell {
   opacity: 1;
   transform: none;
   transition:
@@ -33,6 +77,14 @@
     height 420ms var(--ease-out),
     opacity 120ms ease,
     transform var(--dur-spring) var(--ease-spring);
+}
+.stage.there[data-enter='slide'] .shell,
+.stage.there[data-enter='fade'] .shell {
+  transition:
+    width 420ms var(--ease-out),
+    height 420ms var(--ease-out),
+    opacity 220ms ease,
+    transform 380ms var(--ease-out);
 }
 /* Its outline (PillShape.tsx), and what's in it. */
 .shape {
@@ -44,18 +96,18 @@
   filter: drop-shadow(0 3px 7px rgba(0, 0, 0, 0.26));
 }
 .shape path {
-  fill: rgba(30, 30, 34, 0.96);
-  stroke: rgba(255, 255, 255, 0.2);
+  fill: var(--pill-bg);
+  stroke: var(--pill-edge);
   stroke-width: 0.6px;
 }
 .inside {
   position: absolute;
   inset: 0;
   overflow: hidden;
-  border-radius: 15px;
+  border-radius: min(15px, var(--pill-corner));
 }
 /* It grows as fast as the words come, so its edge never cuts the newest letter. */
-.there.open:not(.done) .shell {
+.stage.there.open:not(.done) .shell {
   transition:
     width 150ms ease-out,
     height 320ms var(--ease-out),
@@ -123,7 +175,7 @@
   height: 36px;
   margin-left: -18px;
   place-items: center;
-  color: #fff;
+  color: var(--pill-ink);
   opacity: 0;
   transform: scale(0.4) rotate(-14deg);
   transition: opacity 120ms ease;
@@ -152,6 +204,16 @@
   grid-area: 1 / 1;
 }
 
+/* A model works on what you said: its line breathes. */
+.shaping .after {
+  animation: works 1.4s ease-in-out infinite;
+}
+@keyframes works {
+  50% {
+    opacity: 0.55;
+  }
+}
+
 /* Esc: what you said, and what to do with it. */
 .asks .lead {
   opacity: 0;
@@ -166,7 +228,7 @@
   padding: 14px 14px 13px 16px;
   flex-direction: column;
   box-sizing: border-box;
-  color: #fff;
+  color: var(--pill-ink);
   animation: arrive 320ms var(--ease-out) 70ms both;
 }
 @keyframes arrive {
@@ -184,7 +246,7 @@
   display: -webkit-box;
   overflow: hidden;
   margin: 3px 0 12px;
-  color: rgba(255, 255, 255, 0.64);
+  color: color-mix(in srgb, var(--pill-ink) 64%, transparent);
   font-size: 13px;
   line-height: 18px;
   -webkit-box-orient: vertical;
@@ -202,7 +264,7 @@
   align-items: center;
   gap: 7px;
   border-radius: 14px;
-  color: #fff;
+  color: var(--pill-ink);
   font-size: 13px;
   font-weight: 500;
   transition:
@@ -218,14 +280,17 @@
   opacity: 0.55;
 }
 .answers .drop:hover {
-  background: rgba(255, 255, 255, 0.1);
+  background: color-mix(in srgb, var(--pill-ink) 10%, transparent);
 }
 .answers .copy {
-  background: #fff;
+  background: var(--pill-ink);
   color: #1c1c1f;
 }
+.stage[data-color='paper'] .answers .copy {
+  color: #fff;
+}
 .answers .copy:hover {
-  background: #e9e9ec;
+  opacity: 0.9;
 }
 .runs {
   position: absolute;
@@ -233,7 +298,7 @@
   bottom: 0;
   left: 0;
   height: 2px;
-  background: rgba(255, 255, 255, 0.28);
+  background: color-mix(in srgb, var(--pill-ink) 28%, transparent);
   transform-origin: left;
   animation: runs linear both;
 }
@@ -244,7 +309,7 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .shell,
-  .there .shell,
+  .stage[data-enter] .shell,
   .mark,
   .done .mark {
     transform: none;
@@ -254,7 +319,8 @@
   .bars canvas {
     transition: none !important;
   }
-  .keep {
+  .keep,
+  .shaping .after {
     animation: none;
   }
 }

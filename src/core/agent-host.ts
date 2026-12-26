@@ -190,7 +190,7 @@ export interface AgentHostDeps {
   /** `member`: on a factory, whose message this turn answers. `starts`: this run may start threads and tasks, for that chat (Work and Ship access). */
   /** Beluga itself as tools, for a sentinel (external/service.ts insideTools). */
   readonly appTools?: (app: NonNullable<import('./sentinel/sentinels.js').RunSentinel['app']>) => import('../agent/app-tools.js').AppTools | undefined;
-  readonly sentinel?: (channel: string, from: string, member: string | undefined, requestId: string) => (Pick<import('./sentinel/sentinels.js').RunSentinel, 'mark' | 'unasked' | 'onlyLooks' | 'app'> & { readonly tools: import('../agent/types.js').SentinelTools; readonly dashboard?: import('../agent/types.js').DashboardTools; readonly brief: string; readonly inRun: boolean; readonly access?: import('./sentinel/model.js').Access; readonly starts?: { readonly channel: string }; readonly covered?: true }) | undefined;
+  readonly sentinel?: (channel: string, from: string, member: string | undefined, requestId: string) => (Pick<import('./sentinel/sentinels.js').RunSentinel, 'mark' | 'unasked' | 'onlyLooks' | 'app' | 'stepFolder'> & { readonly tools: import('../agent/types.js').SentinelTools; readonly dashboard?: import('../agent/types.js').DashboardTools; readonly brief: string; readonly inRun: boolean; readonly access?: import('./sentinel/model.js').Access; readonly starts?: { readonly channel: string }; readonly covered?: true }) | undefined;
   /** How much a request may do in a sentinel's chat, or one that is a sentinel's work (Sentinels.rightsOf); none: a chat like any other. */
   readonly sentinelRights?: (channel: string, requestId: string) => number | undefined;
   /** A plan's home conversation (your own runs): its plan tools and what Claude is told about the plan (core/plans). */
@@ -2435,6 +2435,8 @@ export class AgentHost {
         // Only your own Claude may ask for a .env file; for anyone else it stays refused.
         ...(yours ? { canUseSecret: (toolName: string, input: Record<string, unknown>) => this.authorizeSecret(toolName, input, body.channel, place?.cwd, external) } : {}),
         ...(lane.pastes ? { pastes: lane.pastes } : {}),
+        // A whale run's conversation: its own steps' outputs, for you alone.
+        ...(yours && sentinel?.stepFolder ? { stepFolder: sentinel.stepFolder } : {}),
         // "My agent asks before commands": a runtime that doesn't ask per command on its own (Codex) asks for each.
         ...(from === this.selfId && this.store.getState().prefs.selfApproval === 'ask' ? { askBeforeCommands: true } : {}),
         ...withNight(night, this.chatRunGates(body.channel, external ? this.externalRunGates(external) : {}, { canStart: Boolean(board?.tools) && !onlyLooks && (!sentinel?.inRun || Boolean(starts)), ...(from !== this.selfId ? { askedBy: requesterName } : {}) })),

@@ -412,7 +412,11 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `external.activity` | Settings › External agents › Activity, the phone's External agents, and `beluga mcp activity` |
 | `voice.models` | Settings › Voice: the models on this Mac, here or coming |
 | `voice.prepare` | Settings › Voice › Get now |
+| `voice.getGpu` | Settings › Voice › Graphics card › Get Now (Linux and Windows, where the computer has one) |
 | `voice.load` | – asked by a call's window now and then: how busy this Mac is, to decide who writes down whose words (BLG-718) |
+| `voice.shapeWarm` | A talk shortcut of your own (Settings › Voice › Your own shortcuts): its model opens as you begin to speak |
+| `voice.shape` | The same, when you stop: what you said through its prompt, then pasted where you're typing |
+| `voice.shapeCancel` | esc in the voice pill, or nothing said |
 | `voice.claude` | Settings › Voice › Model: whether Claude Code can write down what you say here |
 | `voice.claudeWarm` | One Claude kept open, not listening, while you use it to speak (and on pointing at the composer's microphone), so speaking starts at once |
 | `voice.claudeStart` | The composer's microphone and the talk shortcut, when Claude writes it down |
@@ -457,7 +461,8 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `workspaces.archivePlan` | ✓ the Archive dialog says how much space it frees. A Plastic task: it lists the files checked in on its branch first and the changesets not merged yet (B2-85) |
 | `workspaces.deletePlan` | ✓ the Delete dialog says how many commits were never pushed or merged, and leads with Archive (the phone's Delete step says it too); the Overview's Delete for picked rows names each worktree that would lose some. A Plastic task: the changesets not merged, which stay on its branch while the task goes (B2-85) |
 | `workspaces.deleteLoss` | ✓ each Delete dialog names the threads that would lose work, uncommitted files (an archived one's too) and commits pushed nowhere, or says that Beluga could not check one |
-| `workspaces.leavePreview` | ✓ the Delete and Archive dialogs list what closes with it: servers (their ports open at a click), Docker containers, other processes and terminals |
+| `workspaces.leavePreview` | ✓ the Delete and Archive dialogs list what closes with it: servers (their ports open at a click), other processes and terminals, and its Docker containers and volumes with what happens to each. The phone's Archive and Delete follow the project's rule: a shared container stays, and so does every volume |
+| `workspaces.chooseDocker` | ✓ those dialogs' Docker card: Keep, Stop or Remove for each container (one that another chat uses, was there before or is one stack for every worktree starts on Keep and says why), a tick for each volume to delete, and Remember for this project. Sent just before the archive or delete. Not for agents: a volume goes only by a person's pick |
 | `workspaces.freeSpace` | ✓ Free Up Space on a worktree: clears its dependencies, builds and caches |
 | `workspaces.setStay` | ✓ Keep / Stop Keeping on a row of the Worktrees page, and on your own row on a factory in the sidebar: Beluga never puts a kept one away by itself |
 | `workspaces.lostFolders` | ✓ Worktrees page: the line under the list about folders that no project or chat knows (on a factory, admins) |
@@ -478,6 +483,10 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `workspaces.saveEnvInBeluga` | ✓ Save in Beluga on a worktree's env bar, and Archive/Delete's “Save them in Beluga” |
 | `workspaces.checkEnv` | ✓ when a project's page or a worktree opens |
 | `workspaces.ports` | – the ports a worktree's servers listen on, for forwarding a computer's to this Mac (the Ports tab is BLG-802) |
+| `workspaces.dockerAct` | ✓ the Docker tab, beside Terminal and Background (there while the project has containers; on a project's page too): Start, Stop and Restart a container. One that another chat uses asks first. The phone lists containers and how they are, read only (a chat's ••• › Docker) |
+| `workspaces.dockerUse` | ✓ the Docker tab: CPU and memory of what runs, read while the tab shows |
+| `workspaces.dockerLog` | ✓ the Docker tab: the log of the container you pick, followed live, secrets hidden |
+| `workspaces.dockerShell` | ✓ the Docker tab: Open a Shell in It, a terminal of the chat in the Terminal tab |
 | `workspaces.askClaudeToReview` | ✓ |
 | `workspaces.askClaudeToMerge` | ✓ a Plastic task merges by itself when the agent's turn ends; the MCP tool `merge_worktree` with `handleConflicts` does the same, and with `force` also for uncommitted files in the main folder that the merge would overwrite (kept); on Plastic, `force` starts an agent's update of a main folder that couldn't follow the merge for its own changed files |
 | `workspaces.binarySides` | Resolve Conflicts… on a Plastic task: each file that isn't text and changed on both sides, each evil twin and each divergent move (B22-95) shows both sides (size, date, or where each moved it) with **Keep the task's** and **Keep the branch's**; the picks go with `workspaces.askClaudeToMerge`. Not on the phone for a task (it says to pick on the computer, B22-73); a plan's binary files are picked from its Needs You card (`plans.pass` / `plans.mergeLocal`, B22-90) |
@@ -607,6 +616,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `projects.publishPrivate` | ✓ After Keep This Project, when it has no remote: the question "Make a private GitHub repository and push it?" › Make It (gh repo create --private) |
 | `projects.setWorkedOn` | ✓ Project Settings › General: Worked on branch, and the Add projects row's ••• (Plastic projects only) — see [plastic.md](plastic.md) |
 | `projects.setWhenDone` | ✓ Project Settings › General: When done, Same as Settings, On its branch or Straight to main (yours only); a pick in the New Worktree page's When done is saved here too. Unset: Settings › Workspaces › When done (`session.setPrefs` `whenDone`). Used by every new worktree that comes with no pick: a chat moving into a worktree (its line says Straight to main), a board task started without one (not a plan's), a thread (`shared/when-done.ts`). An external agent: `project_set_when_done`, with a card at every level |
+| `projects.setDocker` | ✓ Project Settings › General: Docker containers (yours only): what Archive and Delete do with the containers only that chat uses, and the services that always stay; Remember for this project in the Archive and Delete dialogs saves it too. Unset: Archive stops them, Delete removes them. An external agent: `project_set_docker`, with a card |
 | `projects.setPendingChanges` | ✓ Project Settings › General: A task's work (Its own branch, or Pending changes; Plastic projects only) — see [plastic.md](plastic.md#pending-changes-mode) |
 | `projects.origin` | ✓ new work sent to one of your computers: its project found there by origin, or cloned from it (BLG-788); a Plastic project answers its identity (`plastic:<rep>`) |
 | `projects.addFolder` | ✓ (a dropped folder of projects is watched) |

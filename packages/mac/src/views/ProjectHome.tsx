@@ -399,7 +399,7 @@ function HomeComposer({ project }: { project: Project }) {
   };
   sendRef.current = () => void send();
   // Speaking instead of typing (Settings › Voice), as in every chat's box.
-  useDictationTarget(ref, () => void send(), `new-chat:${project.id}`);
+  useDictationTarget(ref, () => void send(), `project-home:${project.id}`, `new-chat:${project.id}`);
   const onKey = (e: React.KeyboardEvent<HTMLTextAreaElement>): void => {
     if (e.nativeEvent.isComposing || e.keyCode === 229) return;
     if (keys.onKey(e)) return;

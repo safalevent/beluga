@@ -80,7 +80,7 @@ own names it on a line `in: <a thread's id or a worktree's name>` (`shared/previ
 finds it, by id, name or branch, or a project's main folder by the project's name, only among this
 Mac's projects); the window and the check both draw it from there, and its pictures live in that
 worktree's `.beluga/scratch/previews`. One the chat can't find says so in a quiet card. Not the
-Sentinel chat, a friend's worktree, or your conversations with friends. A main folder's chat keeps
+Pod chat, a friend's worktree, or your conversations with friends. A main folder's chat keeps
 its pictures in the project's own `.beluga/scratch/previews`, as its preview pictures always have.
 
 There are no modes to pick. Your agent shows UI only when its look matters (UI it built or changed

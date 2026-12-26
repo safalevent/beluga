@@ -10,12 +10,17 @@ import s from './voicepill.module.css';
 export const TAB = 119;
 export const LINE = 30;
 /** The corners: outside ones of a plain shape, of the tab and of the line, and the soft inside ones between them. */
-const PLAIN = 18;
-const TOP = 14;
-const SIDE = 15;
-const INNER = 11;
+interface Corners {
+  readonly plain: number;
+  readonly top: number;
+  readonly side: number;
+  readonly inner: number;
+}
+export const CORNERS = { round: { plain: 18, top: 14, side: 15, inner: 11 }, square: { plain: 9, top: 8, side: 8, inner: 7 } } as const satisfies Record<string, Corners>;
+/** The narrowest pill the curves fit in whole. Any narrower and they'd be kinks; any later and the dark beside the bars is empty. */
+export const curvesFrom = (c: Corners): number => TAB + 2 * (c.side + c.inner) + 2;
 /** How quickly the shoulders come and go (ms). */
-const EASE_MS = 70;
+const EASE_MS = 100;
 
 type Point = readonly [number, number];
 /** Points along the top left corner: enough that a line between two of them looks round. */
@@ -49,17 +54,17 @@ function even(line: readonly Point[]): Point[] {
  * The outline at this size. `shoulders`: 0 (one plain rounded shape) to 1 (the tab over the line); between
  * them each point of the one corner is on its way to the same point of the other, so it never folds over.
  */
-export function pillPath(w: number, h: number, shoulders: number): string {
+export function pillPath(w: number, h: number, shoulders: number, c: Corners = CORNERS.round): string {
   const x = (w - TAB) / 2;
   const y = h - LINE;
-  const plain = Math.min(PLAIN, h / 2, w / 2);
-  const low = plain + (Math.min(SIDE, h / 2) - plain) * shoulders;
+  const plain = Math.min(c.plain, h / 2, w / 2);
+  const low = plain + (Math.min(c.side, h / 2) - plain) * shoulders;
   const round = (): Point[] => arc(plain, plain, plain, 2, 3);
   const stepped = (): Point[] => {
-    const fits = Math.min(1, x / (SIDE + INNER));
-    const side = SIDE * fits;
-    const top = Math.min(TOP, y * 0.6);
-    const inner = Math.min(INNER * fits, y - top);
+    const fits = Math.min(1, x / (c.side + c.inner));
+    const side = c.side * fits;
+    const top = Math.min(c.top, y * 0.6);
+    const inner = Math.min(c.inner * fits, y - top);
     return [...arc(side, y + side, side, 2, 3), ...arc(x - inner, y - inner, inner, 1, 0), ...arc(x + top, top, top, 2, 3)];
   };
   let corner: readonly Point[];
@@ -75,12 +80,14 @@ export function pillPath(w: number, h: number, shoulders: number): string {
   return `M${left.join('L')}L${right.join('L')}V${h - low}A${low} ${low} 0 0 1 ${w - low} ${h}H${low}A${low} ${low} 0 0 1 0 ${h - low}Z`;
 }
 
-export function PillShape({ shoulders }: { readonly shoulders: boolean }) {
+export function PillShape({ shoulders, corners }: { readonly shoulders: boolean; readonly corners: Corners }) {
+  const its = useRef(corners);
+  its.current = corners;
   const path = useRef<SVGPathElement>(null);
   const at = useRef(0);
   const size = useRef({ w: 0, h: 0 });
   const draw = (): void => {
-    if (size.current.w > 0) path.current?.setAttribute('d', pillPath(size.current.w, size.current.h, at.current));
+    if (size.current.w > 0) path.current?.setAttribute('d', pillPath(size.current.w, size.current.h, at.current, its.current));
   };
   useLayoutEffect(() => {
     const el = path.current!.ownerSVGElement!.parentElement!;
@@ -107,7 +114,7 @@ export function PillShape({ shoulders }: { readonly shoulders: boolean }) {
     };
     raf = requestAnimationFrame(step);
     return () => cancelAnimationFrame(raf);
-  }, [shoulders]);
+  }, [shoulders, corners]);
   return (
     <svg className={s.shape} aria-hidden="true">
       <path ref={path} />

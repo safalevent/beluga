@@ -14,7 +14,7 @@ This page is for everyone on a team. Steps that only an admin can take say so. R
 
 - **One factory, many people.** Everyone works on the same computer. A new chat is private to
   the member who started it, until they let people see it or edit it.
-- **Work runs there.** A chat, a plan or a sentinel can run on the factory. It runs while your
+- **Work runs there.** A chat, a plan or a whale can run on the factory. It runs while your
   Mac is off.
 - **A queue keeps order.** When the factory is busy, new work waits its turn. The queue is fair
   to everyone.
@@ -29,7 +29,7 @@ A factory is a Beluga that runs with no window. It has:
 
 - its own name and its own key, kept on the factory;
 - a list of its members, and whether each one is an admin or a member;
-- its chats, worktrees, plans and sentinels, each with an owner;
+- its chats, worktrees, plans and whales, each with an owner;
 - a queue of work, and the sign-ins and models it can run work with;
 - its own Slack app, if an admin connects one.
 
@@ -144,7 +144,7 @@ do everything a member can do. They also manage the factory. A member does their
 | Admins can | Members can |
 |---|---|
 | Invite people, and approve or decline a join request | Join with an invite, and ask to join |
-| Make a member an admin, make an admin a member, and remove someone | Keep their own chats, plans and sentinels |
+| Make a member an admin, make an admin a member, and remove someone | Keep their own chats, plans and whales |
 | Change how much runs at once, and set the upkeep | Take tasks, and knock on work they can't edit |
 | Add or change the factory's own sign-ins, keys and local models | Add their own sign-ins there |
 | Rename the factory, connect Slack, and update Beluga on the factory | Run their own work with their own sign-ins |
@@ -207,8 +207,8 @@ A factory is not a friend. It shows in the places you already use, marked with i
   never archive it. When the owner takes the access back, it leaves your lists. The factory needs a
   version of Beluga that has this: with an older one, these chats show only under **Factories**.
 - **Runs on.** Starting work on the factory is the same as on This Mac: pick it under **Runs on**.
-- **Work and Sentinel.** The factory's plans are in **Work › Plans**, and its sentinels in
-  **Sentinel**, with the same marks. **Work › Queue** shows what runs and waits on the factory.
+- **Work and Pod.** The factory's plans are in **Work › Plans**, and its whales in
+  **Pod**, with the same marks. **Work › Queue** shows what runs and waits on the factory.
 - **Phone.** The phone shows a factory in **Work**, on a tab of its own: its people, its chats and
   worktrees with their owners, and its queue. Its Chats list has only your own computers' chats, as
   the Mac does by default.
@@ -258,7 +258,7 @@ the top:
 
 ## Who can see it, and who can edit it
 
-Every chat, worktree, plan and sentinel on a factory has an owner. A new chat or worktree is
+Every chat, worktree, plan and whale on a factory has an owner. A new chat or worktree is
 **Private**: only its owner, whom they let in, and the factory's admins see it. Its name, pull
 request and messages are not sent to anyone else's app.
 
@@ -273,7 +273,7 @@ change is for everyone.
 
 What was on the factory before this rule keeps the access it had. A thread has the access of the
 chat that started it. A chat that starts in Slack can be seen and edited by the team, because the
-people in the Slack thread answer in it. A sentinel, and the factory's own work, start that way too.
+people in the Slack thread answer in it. A whale, and the factory's own work, start that way too.
 
 The owner can also let specific people in.
 
@@ -322,7 +322,7 @@ sent it. The conversation is one: the next member's agent goes on from what was 
 
 On a factory, the model selector picks the model and the account it runs with in one click. It is
 the same selector as on your Mac, in a chat on the factory, and in **New Plan** and **New
-Sentinel**. Your pick is kept for each factory on your Mac, and the last pick is your default there.
+Pod**. Your pick is kept for each factory on your Mac, and the last pick is your default there.
 
 Each agent's models are listed under the account they use there:
 
@@ -718,7 +718,7 @@ answer, never a token.
 
 - **Always your own account.** Each member's turn reaches only that member's computer. If two members
   write in one chat, each turn uses the Slack account of the member who started it. A schedule, a
-  sentinel or another member's turn gets none of your tools.
+  whale or another member's turn gets none of your tools.
 - **You allow each call.** The card shows the tool and exactly what it is given. **Always** is there
   only for a tool that its server says only reads. It covers that tool, whatever it is asked for, for
   that one factory. If you set that server up in another way, you are asked again. A tool that sends or
@@ -774,8 +774,8 @@ Your agent can work with the factory for you. These are the things it can do:
 - see your factories, their queue, and what you may see on them;
 - say if people can see or edit one of your items, and who may come in;
 - knock on an item you can't edit, take a task, or give it back;
-- make a sentinel on a factory, change it, lock or unlock it, run it and read its results (the sentinel tools);
-- follow a factory's sentinel, or stop following it;
+- make a whale on a factory, change it, lock or unlock it, run it and read its results (the whale tools);
+- follow a factory's whale, or stop following it;
 - move or cancel one of your own waiting items;
 - run a command of your worktree on the factory;
 - let one of your items run unattended, or read how an unattended item ended;
@@ -805,16 +805,16 @@ own chats.
 
 Both your computer and the factory need a Beluga version that has this.
 
-## Sentinels and Follow
+## Whales and Follow
 
-A sentinel can live on the factory. It runs there on its own schedule and events, also while your
+A whale can live on the factory. It runs there on its own schedule and events, also while your
 computer is off.
 
-**Make one.** In **New Sentinel**, set **Runs on** to the factory. Or ask your agent: "every night on
+**Make one.** In **New Whale**, set **Runs on** to the factory. Or ask your agent: "every night on
 build-box, run the tests and read what failed with Qwen, else with my Claude". It starts paused.
 **Move To ▸** takes one you have to the factory, and **Bring It Here** takes it back.
 
-**It is on your own Sentinel page**, marked with the factory's name. You edit it, run it and pause it
+**It is on your own Pod page**, marked with the factory's name. You edit it, run it and pause it
 there as any other, and its numbers go on your dashboards. Pick **On \<factory\>** in the project
 menu to see only those.
 
@@ -835,17 +835,17 @@ sign-in there.
 | Delete it, move it, lock or unlock it | ✓ | | | delete |
 
 Beluga keeps to this table in its app, its agents and its phone. The factory is still one shared
-computer: someone who runs commands there can read its files, also a sentinel's (see
-[What a factory is not](#what-a-factory-is-not)). An unlocked sentinel's script is such a command.
+computer: someone who runs commands there can read its files, also a whale's (see
+[What a factory is not](#what-a-factory-is-not)). An unlocked whale's script is such a command.
 
 A new one is **Only me**. **Who sees it › My team** lets members follow it: it is then one folded
-line, **Shared by your team**, on their Sentinel page. Nothing else reaches them until they click
+line, **Shared by your team**, on their Pod page. Nothing else reaches them until they click
 **Follow**. Then it is with their own, they hear of its results, and can put its numbers on their
 dashboards. Take it back, and it leaves their page.
 
 **Lock and unlock.** A new one is locked: only you change it. Click **Locked** on its page (or
 **Unlock…** in its menu, or ask your agent) and every member of the factory can change it and run it,
-from their own Sentinel page once they follow it. Its page says who changed it last. Two people can
+from their own Pod page once they follow it. Its page says who changed it last. Two people can
 change it at the same time: the second one is told, and nothing is lost without a word.
 
 - **Unlocked, it uses nobody's sign-in.** Its steps run on the factory's own accounts and local
@@ -853,13 +853,13 @@ change it at the same time: the second one is told, and nothing is lost without 
   Claude; if the factory has none, that step's next fallback takes over. Anyone there may write what
   it does, so it never runs as you.
 - **What it ran before stays yours.** The team reads the runs made since you unlocked it.
-- **Sentinels that work together go together.** If one starts another, unlocking or locking one does
+- **Whales that work together go together.** If one starts another, unlocking or locking one does
   the same to the other: Beluga names it first. Taken back to your accounts, the one you looked at goes
   on, and the others wait, paused, until you turn them on. One that writes in a chat of yours stays locked.
 - **A copy** of it is its maker's own, but also stays on the factory's accounts until they take it to
   theirs.
-- **A chat it made keeps to it.** Whoever writes there, the agent reaches this sentinel only: not the
-  writer's other sentinels, and nobody's computer.
+- **A chat it made keeps to it.** Whoever writes there, the agent reaches this whale only: not the
+  writer's other whales, and nobody's computer.
 - **Locked again,** members still follow it, without its insides. A run that waited its turn doesn't
   start, and a webhook gets a new address. It stays on the factory's accounts, and on the factory,
   until you have looked over its steps and click **Use My Accounts**.
@@ -867,14 +867,14 @@ change it at the same time: the second one is told, and nothing is lost without 
 
 **When you were away.** Your computer keeps a copy of each: its runs, reports and numbers. When it is
 back, it takes what it lacks: each run once, by its id. One notice says what you missed. A factory
-keeps the last 200 runs of a sentinel, so older ones are gone from the list after a long time away;
+keeps the last 200 runs of a whale, so older ones are gone from the list after a long time away;
 its numbers are kept for two years, and all of them come. While the factory can't be reached you can
 still read the copy. A change then says that nothing changed.
 
-**When you leave the factory,** your locked sentinels there stop, and an admin gets them with their runs, paused. The
+**When you leave the factory,** your locked whales there stop, and an admin gets them with their runs, paused. The
 unlocked ones go on, as they use nothing of yours.
 
-**An older factory** (before this) runs a sentinel on its own account and shows it to everyone, so
+**An older factory** (before this) runs a whale on its own account and shows it to everyone, so
 your app doesn't make one there from an agent: an admin updates Beluga on it first.
 
 How it works: `src/factory/sentinel-rule.ts` (who may do what), `sentinels-here.ts` (the factory's
@@ -883,8 +883,8 @@ side), `sentinel-mirror.ts` (your computer's copy, in `~/.beluga/factory-sentine
 
 ### While your computer is off
 
-The factory can keep your own sentinels going while your computer sleeps or is off. Turn on **Keep
-them going when this Mac is off** at the end of the Sentinels page, and pick the factory. It is off until
+The factory can keep your own whales going while your computer sleeps or is off. Turn on **Keep
+them going when this Mac is off** at the end of the Pod page, and pick the factory. It is off until
 you do. The factory runs them on your own sign-in there, never on its shared accounts, so you have to
 be signed in to your own agent on it first.
 
@@ -908,7 +908,7 @@ along whole; a document too big to bring stays behind, and the run says so.
 
 **Something is missing on the factory.** It may not have a project, a variable, a program or a
 sign-in that your computer has. That is no failure: nothing is said, and your computer does that run
-when it is back. After two in a row the factory leaves that sentinel alone until you change it, or
+when it is back. After two in a row the factory leaves that whale alone until you change it, or
 until the factory has something new. Set the variables it needs for the project there: values never
 leave your computer.
 
@@ -917,7 +917,7 @@ and your computer does it when it is back. One that changes things is refused th
 without it. A question gets the answer that nobody is there; what only you can say, it asks you in its
 chat.
 
-**Nothing runs twice.** A time on a schedule runs on one of the two. A sentinel that changes things
+**Nothing runs twice.** A time on a schedule runs on one of the two. A whale that changes things
 (Work or Ship access) goes to the factory only when your computer says that it goes: it is quit, shut
 down, or a Mac goes to sleep. A lost network alone doesn't move it. Back on, it waits for the
 factory's word first. If the factory can't be reached then, those wait until it can, and the setting
@@ -930,7 +930,7 @@ neither, and a run's chat is deleted once your computer has the run. A worktree 
 there as yours, as any other of your worktrees on the factory. The factory is still one shared
 computer (see [What a factory is not](#what-a-factory-is-not)).
 
-With several computers of yours, the factory starts only when none that keeps the sentinel is on. A
+With several computers of yours, the factory starts only when none that keeps the whale is on. A
 computer with an older Beluga doesn't know this setting and can't tell the factory when it is on, so
 what it keeps too isn't covered, also for a week after your other computer last saw it. An older factory
 can't do this: an admin updates Beluga on it first.
@@ -938,7 +938,7 @@ can't do this: an admin updates Beluga on it first.
 How it works: `src/core/sentinel/cover.ts` (the rules: what may go, when the factory takes over, which
 side runs a slot, what is only missing), `cover-model.ts` (what the two tell each other),
 `src/factory/cover-home.ts` and `cover-kept.ts` (your computer's side) and `cover-here.ts` (the factory's: standby copies
-in a Sentinels of their own, in `~/.beluga/factory/cover`).
+in a `Sentinels` of their own, in `~/.beluga/factory/cover`).
 
 ## Slack
 
@@ -1016,7 +1016,7 @@ Your phone shows your factories under **Work**. It shows each factory's members,
 plans, its queue, and what each one runs with.
 
 Your phone also shows the things that wait for you as **Needs You** items: a knock on your item,
-a join request (for an admin), a question a run parked, a result from a sentinel, and your work
+a join request (for an admin), a question a run parked, a result from a whale, and your work
 that is **Ready to pick up**. A health problem sends no notification: it shows on the factory's page. You can answer a knock and a join request
 there, and press **Continue Here** to move your work to your computer. You can also use **Continue Here With…**
 and turn an item's **Run Unattended** switch on or off.

@@ -1,0 +1,130 @@
+/* A shortcut's keys, and the panel that takes new ones (ShortcutField.tsx). */
+.field {
+  display: inline-flex;
+  height: 30px;
+  padding: 0 8px 1px 6px;
+  align-items: center;
+  gap: 8px;
+  border-radius: 8px;
+  color: var(--text-3);
+  transition: background var(--dur-fast);
+}
+.field:hover,
+.on {
+  background: var(--bg-hover);
+  color: var(--text-2);
+}
+.none {
+  padding: 0 10px;
+  box-shadow: inset 0 0 0 0.5px var(--hairline-strong);
+  color: var(--text-2);
+}
+.panel {
+  z-index: 400;
+  width: 324px;
+  padding: 20px 12px 10px;
+  box-sizing: border-box;
+  border-radius: 13px;
+  background: var(--bg);
+  box-shadow:
+    0 0 0 0.5px var(--hairline-strong),
+    0 12px 32px rgba(0, 0, 0, 0.18);
+  color: var(--text);
+  outline: none;
+  transform-origin: var(--radix-popover-content-transform-origin);
+  animation: opens 180ms var(--ease-out);
+}
+@keyframes opens {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+.keys {
+  display: flex;
+  height: 46px;
+  align-items: center;
+  justify-content: center;
+}
+/* A modifier waits flat, and rises and fills while you hold it. */
+.modifier {
+  color: var(--text-3);
+  transition:
+    transform 110ms var(--ease-out),
+    background 110ms ease,
+    color 110ms ease;
+}
+.held {
+  background: color-mix(in srgb, var(--accent) 16%, var(--bg-raised));
+  box-shadow:
+    0 0 0 1px var(--accent),
+    0 1px 0 var(--accent) !important;
+  color: var(--text);
+  transform: translateY(1.5px);
+}
+.slot {
+  width: 42px;
+  height: 40px;
+  border: 1.5px dashed var(--hairline-strong);
+  box-sizing: border-box;
+  border-radius: 9px;
+}
+.done {
+  animation: lands 320ms var(--ease-out);
+}
+@keyframes lands {
+  40% {
+    transform: scale(1.06);
+  }
+}
+.shake {
+  animation: shake 280ms var(--ease-out);
+}
+@keyframes shake {
+  25% {
+    transform: translateX(-4px);
+  }
+  75% {
+    transform: translateX(4px);
+  }
+}
+.says {
+  min-height: 34px;
+  margin: 12px 8px 8px;
+  color: var(--text-2);
+  font-size: 0.92rem;
+  line-height: 17px;
+  text-align: center;
+  text-wrap: balance;
+}
+.bad {
+  color: var(--warn);
+}
+.foot {
+  display: flex;
+  padding-top: 8px;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  border-top: 0.5px solid var(--hairline);
+}
+.gap {
+  flex: 1;
+}
+.hint {
+  margin-left: 5px;
+  font: inherit;
+  opacity: 0.55;
+}
+:global([data-motion='reduce']) .panel,
+:global([data-motion='reduce']) .done,
+:global([data-motion='reduce']) .shake {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .panel,
+  .done,
+  .shake {
+    animation: none;
+  }
+}

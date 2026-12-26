@@ -1459,7 +1459,7 @@ export const SERVICE_PRESETS: Readonly<Record<ServicePreset, { readonly label: s
     method: 'POST',
     url: '$SLACK_WEBHOOK_URL',
     headers: { 'Content-Type': 'application/json' },
-    body: '{"text": "{{sentinel}}: {{previous}}"}',
+    body: '{"text": "{{whale}}: {{previous}}"}',
     note: 'Make an incoming webhook in Slack and keep its address in Settings › Environment as SLACK_WEBHOOK_URL.',
   },
   discord: {
@@ -1468,7 +1468,7 @@ export const SERVICE_PRESETS: Readonly<Record<ServicePreset, { readonly label: s
     method: 'POST',
     url: '$DISCORD_WEBHOOK_URL',
     headers: { 'Content-Type': 'application/json' },
-    body: '{"content": "{{sentinel}}: {{previous}}"}',
+    body: '{"content": "{{whale}}: {{previous}}"}',
     note: 'Make a webhook in the Discord channel’s settings and keep its address in Settings › Environment as DISCORD_WEBHOOK_URL.',
   },
   url: { label: 'Any URL', line: 'A web request of your own', method: 'GET', url: 'https://', headers: {} },

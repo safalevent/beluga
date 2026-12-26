@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Session } from '../core/session.js';
 import { claudeVoice } from '../agent/claude-voice.js';
+import { voiceShaper } from '../agent/voice-shape.js';
 import { sharedVoice } from '../core/voice.js';
 import { ON_MAINS, readPowerSource } from '../core/power-source.js';
 import type { Args, Method } from './api.js';
@@ -21,6 +22,7 @@ export const VOICE_HANDLERS = {
     return { cpu: Math.round((os.loadavg()[0]! / cores) * 100) / 100, cores, battery: power.battery || power.lowPower };
   },
   'voice.prepare': (_s, model) => sharedVoice().prepare(model),
+  'voice.getGpu': () => sharedVoice().getGpu(),
   'voice.transcribe': async (_s, wav, a) => {
     const bytes = Buffer.from(wav, 'base64');
     if (bytes.subarray(0, 4).toString('latin1') !== 'RIFF' || bytes.subarray(8, 12).toString('latin1') !== 'WAVE') throw new Error('That isn’t a recording');
@@ -31,6 +33,13 @@ export const VOICE_HANDLERS = {
     await writeFile(file, bytes, { mode: 0o600 });
     return sharedVoice().transcribe(file, a);
   },
+  'voice.shapeWarm': (s, { prompt, runtime, model }) => {
+    const on = s.answerOn({ runtime });
+    if (!on) throw new Error('That model can’t run on this computer');
+    return voiceShaper().warm({ prompt, model }, on);
+  },
+  'voice.shape': (_s, id, words) => voiceShaper().shape(id, words),
+  'voice.shapeCancel': (_s, id) => voiceShaper().cancel(id),
   'voice.claude': () => claudeVoice().status(),
   'voice.claudeWarm': (_s, language) => claudeVoice().warm(language),
   'voice.claudeStart': (_s, language) => claudeVoice().start(language),

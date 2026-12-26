@@ -25,7 +25,7 @@ import { fakeCm, verb } from './fake-cm.js';
  */
 
 // Archiving scans the computer's processes for the folder's leftovers (over a second on Windows); nothing runs here.
-vi.mock('../src/workspaces/leftovers.js', async (importReal) => ({ ...(await importReal<object>()), closeLeftovers: async () => ({ processes: 0, containers: 0, projects: [] }) }));
+vi.mock('../src/workspaces/leftovers.js', async (importReal) => ({ ...(await importReal<object>()), closeLeftovers: async () => ({ processes: 0 }) }));
 
 const REP = 'Cloud Repositories/game@team@example.com';
 const dirs: string[] = [];

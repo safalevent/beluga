@@ -18,13 +18,21 @@ export interface WorktreeNext {
   readonly waits?: boolean;
 }
 
+/** A step several worktrees share but take one at a time (each asks first, or some have to wait). */
+export interface SharedStep {
+  readonly step: BranchStep;
+  /** The worktrees that can take it now, out of `total`. */
+  readonly ids: readonly string[];
+  readonly total: number;
+}
+
 export type SeveralNext =
   /** The same step in `ids`, out of `total` worktrees. */
   | { readonly kind: 'together'; readonly step: BranchStep; readonly ids: readonly string[]; readonly total: number }
   /** Only this one has something to do. */
   | { readonly kind: 'one'; readonly step: BranchStep; readonly id: string }
-  /** `count` worktrees have a step and one click can't stand for them: pick in the menu. */
-  | { readonly kind: 'pick'; readonly count: number }
+  /** `count` worktrees have a step and one click can't stand for them: pick in the menu. `shared`: it is the same step in all of them. */
+  | { readonly kind: 'pick'; readonly count: number; readonly shared?: SharedStep }
   | { readonly kind: 'none' };
 
 export function nextOfSeveral(worktrees: readonly WorktreeNext[]): SeveralNext {
@@ -32,7 +40,8 @@ export function nextOfSeveral(worktrees: readonly WorktreeNext[]): SeveralNext {
   const ready = withStep.filter((w) => !w.waits);
   const first = ready[0];
   if (!first) return withStep.length ? { kind: 'pick', count: withStep.length } : { kind: 'none' };
-  const pick: SeveralNext = { kind: 'pick', count: withStep.length };
+  const same = withStep.every((w) => w.step.id === first.step.id);
+  const pick: SeveralNext = { kind: 'pick', count: withStep.length, ...(same ? { shared: { step: first.step, ids: ready.map((w) => w.id), total: worktrees.length } } : {}) };
   if (withStep.length === 1) return { kind: 'one', step: first.step, id: first.id };
   if (ready.length < 2 || !TOGETHER.has(first.step.id) || ready.some((w) => w.step.id !== first.step.id)) return pick;
   // Archiving them all puts the whole chat away: never while one is still worked in, or has nothing on it yet.
@@ -67,4 +76,42 @@ export function togetherLabel(id: BranchStepId, count: number, total: number, ow
     default:
       return `${own} ${which}`;
   }
+}
+
+/** A shared step as the button that opens the menu names it: `#` is how many can take it now. A step not here has no short way to say it. */
+const PICK_WORDS: Partial<Record<BranchStepId, string>> = {
+  merge: 'Merge #',
+  merge_push: 'Merge and Push #',
+  merge_pr: 'Merge #',
+  merge_admin: 'Merge #',
+  merge_auto: 'Merge # When Ready',
+  merge_claude: 'Resolve Conflicts in #',
+  resolve_pr: 'Resolve Conflicts in #',
+  fix_checks: 'Fix Checks in #',
+  rerun_checks: 'Re-run Checks in #',
+  commit: 'Commit in #',
+  checkin_pending: 'Check In #',
+  land: 'Land #',
+  push: 'Push #',
+  pr: 'Create # PRs',
+  open_pr: 'Open # PRs',
+  mark_ready: 'Mark # Ready',
+  update_branch: 'Update # Branches',
+  update_main: 'Update # Main Folders',
+  review_claude: 'Review #',
+  finish: 'Finish #',
+  archive: 'Archive #',
+  delete: 'Delete #',
+};
+
+/**
+ * What the button says when it only opens the menu: "Merge 3…", "Merge 2 of 3…" while one can't yet,
+ * "3 Next Steps" when they differ. The … says that a click takes no step by itself. Words longer than `letters`
+ * fall back to the number.
+ */
+export function pickLabel({ count, shared }: Extract<SeveralNext, { kind: 'pick' }>, letters = Infinity): string {
+  const words = shared && PICK_WORDS[shared.step.id];
+  const n = !words || shared.ids.length === shared.total ? String(count) : `${shared.ids.length} of ${shared.total}`;
+  const full = words ? `${words.replace('#', n)}…` : count === 1 ? 'Next Step' : `${count} Next Steps`;
+  return full.length > letters ? n : full;
 }

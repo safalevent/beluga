@@ -417,8 +417,17 @@ export const SETTINGS: readonly Entry[] = [
   ...rows('voice', 'Talk shortcut', [
     ['Shortcut', 'The key you hold to talk.', 'talk push to talk hotkey key'],
     ['From any app', 'The shortcut works wherever you are, and writes where you’re typing.', 'global system wide anywhere pill widget overlay paste clipboard'],
-    ['Words in the pill', 'Your last words glide by as you speak.', 'subtitle captions teleprompter live words'],
     ['Send right away', 'Written down, it’s sent.', 'auto send message'],
+  ]),
+
+  group('voice', 'Your own shortcuts', 'Talk, and a model changes your words before they’re pasted.', 'custom shortcut prompt haiku translate dictation format email clean up rewrite model'),
+  ...rows('voice', 'On-screen pill', [
+    ['Where it sits', 'Top or bottom, left, middle or right of the screen.', 'position place corner indicator overlay widget'],
+    ['Shape', 'Round or Square corners.', 'form round pill indicator'],
+    ['Moves with your voice', 'Bars, Wave or Dots.', 'animation waveform visualizer'],
+    ['Comes in', 'Pop, Slide or Fade.', 'animation entrance motion'],
+    ['Colour', 'Dark, Light or Accent.', 'color theme pill indicator'],
+    ['Words in the pill', 'Your last words glide by as you speak.', 'subtitle captions teleprompter live words'],
   ]),
 
   // Advanced

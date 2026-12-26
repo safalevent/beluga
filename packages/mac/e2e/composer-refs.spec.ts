@@ -259,6 +259,31 @@ test('"@" offers a chat by its title; the prompt holds the reference and the cha
   await page.screenshot({ path: path.join(import.meta.dirname, '../../../.beluga/scratch/21-chat-chip-sent.png') });
 });
 
+test('"@" keeps offering a chat as its name is typed, spaces and all (BLG-1845)', async ({ page }) => {
+  await page.goto('/');
+  const name = 'Tidy the pricing page';
+  const ref = await daemon<string>(page, `async (c) => { const s = c.store.getState(); const id = await c.api.workspaces.newChat(s.projects.find((p) => p.root).id, ${JSON.stringify(name)}); return s.selfId + '/ws:' + id; }`);
+  await sidebar(page).getByRole('button', { name: 'Group chat' }).click();
+  const box = composer(page);
+  await box.fill('');
+  const row = options(page).filter({ hasText: `@${name}` });
+  await box.pressSequentially('see @tidy');
+  await expect(row).toBeVisible();
+  for (const more of [' ', 'the', ' pri']) {
+    await box.pressSequentially(more);
+    await expect(row).toBeVisible();
+  }
+  await page.screenshot({ path: path.join(import.meta.dirname, '../../../.beluga/scratch/22-spaced-name-in-at-list.png') });
+  await box.press('Enter');
+  await expect(box).toHaveValue(`see ${short(name)} `);
+  await expect(options(page)).toHaveCount(0);
+  expect(await sentFrom(page, box)).toBe(`see @${name} (chat: ${ref}) `);
+  await page.screenshot({ path: path.join(import.meta.dirname, '../../../.beluga/scratch/23-spaced-name-picked.png') });
+  // The rest of a message after an "@" that is no chat's name offers nothing.
+  await box.fill('see @tidy the kitchen');
+  await expect(options(page)).toHaveCount(0);
+});
+
 test('a pasted chat link becomes a chip; Backspace takes the chip whole; copy keeps the ref', async ({ page }) => {
   const { name, ref, id } = await aWorktree(page);
   const link = `beluga://chat/${ref.split('/')[0]}/${encodeURIComponent(`ws:${id}`)}`;

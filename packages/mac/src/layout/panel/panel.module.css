@@ -114,6 +114,55 @@
   display: flex;
   padding: 8px 12px 0;
 }
+.worktreeRows {
+  flex: none;
+  padding: 6px 8px;
+  border-bottom: 0.5px solid var(--hairline);
+}
+.worktreesIn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 22px;
+  padding: 0 8px;
+  color: var(--text-3);
+  font-size: 0.86rem;
+  white-space: nowrap;
+}
+.worktreeRow {
+  width: 100%;
+  text-align: left;
+}
+.worktreeWork,
+.worktreeState {
+  flex: none;
+  font-size: 0.86rem;
+}
+.worktreeWork {
+  color: var(--text-3);
+}
+.worktreeState {
+  max-width: 50%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-3);
+}
+.worktreeState[data-tone='ok'] {
+  color: var(--ok);
+}
+.worktreeState[data-tone='error'] {
+  color: var(--error);
+}
+.worktreeState[data-tone='warn'],
+.worktreeState[data-tone='wait'] {
+  color: var(--warn);
+}
+.worktreeState[data-tone='info'] {
+  color: var(--info);
+}
+.worktreeState[data-tone='merged'] {
+  color: var(--merged);
+}
 .views {
   flex: none;
   display: flex;

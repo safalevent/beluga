@@ -12,6 +12,7 @@ import {
   type MentionRef,
   type MentionWorld,
   markTime,
+  mentionGoesOn,
   splitMentions,
 } from "./mentions.js";
 import m from "./mention.module.css";
@@ -156,14 +157,14 @@ function pickName(p: RefPiece): string {
 }
 
 /** Where each chip's words are in the text (the pieces, laid end to end, are the text). */
-function chipSpans(pieces: readonly MentionPiece[]): { all: ChipSpan[]; whole: ChipSpan[] } {
+function chipSpans(pieces: readonly MentionPiece[], world: MentionWorld): { all: ChipSpan[]; whole: ChipSpan[] } {
   const all: ChipSpan[] = [];
   const whole: ChipSpan[] = [];
   let at = 0;
   for (const p of pieces) {
     const length = "ref" in p ? p.raw.length : p.text.length;
     if (isChip(p)) {
-      const span = { start: at, end: at + length };
+      const span: ChipSpan = { start: at, end: at + length, ...("ref" in p && isPicked(p) ? { goesOn: (typed) => mentionGoesOn(p, typed, world) } : {}) };
       all.push(span);
       if ("ref" in p && p.ref.kind !== "image") whole.push(span);
     }
@@ -234,7 +235,7 @@ export function MentionHighlighter({
   }, [text, world, known, chatTitles, client, keys, commands, start, end, time?.pop]);
   // A chip covers its words and a time is in its own colour: the words are drawn here, not by the box.
   const inked = pieces.some((p) => isChip(p) || ("ref" in p && p.ref.kind === "time"));
-  const spans = useMemo(() => chipSpans(pieces), [pieces]);
+  const spans = useMemo(() => chipSpans(pieces, world), [pieces, world]);
   useChipCaret(input, text, spans.all, spans.whole);
   useKeyChipFit(layer, pieces);
   useWholeLinksOnCopy(input, known);

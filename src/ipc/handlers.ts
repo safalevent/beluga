@@ -88,6 +88,7 @@ import { VOICE_HANDLERS } from './voice-handlers.js';
 import { CALLS_HANDLERS } from './calls-handlers.js';
 import { TERMINAL_IMPORT_HANDLERS } from './terminal-import-handlers.js';
 import { AGENT_TERM_HANDLERS } from './agent-term-handlers.js';
+import { shellIn } from '../workspaces/docker-control.js';
 import { worktreePorts } from '../workspaces/ports.js';
 import { finishWorktree } from '../core/worktree-finish.js';
 import { readLocalImage } from '../core/local-image.js';
@@ -373,6 +374,12 @@ export const HANDLERS = {
   'workspaces.deletePlan': (s, id) => ctl(s)?.deletePlan(id),
   'workspaces.deleteLoss': (s, id) => ctl(s)?.deleteLoss(id),
   'workspaces.leavePreview': (s, id) => ctl(s)?.leavePreview(id),
+  'workspaces.chooseDocker': async (s, id, choice) => {
+    const c = ctl(s);
+    if (!c) throw new Error('No such chat');
+    await c.manager.chooseDocker(id, choice);
+    c.show();
+  },
   'workspaces.freeSpace': (s, id) => ctl(s)?.freeSpace(id),
   'workspaces.setStay': (s, id, on) => ctl(s)?.setStay(id, on),
   'workspaces.lostFolders': (s) => ctl(s)?.lostFolders() ?? [],
@@ -395,6 +402,20 @@ export const HANDLERS = {
   'workspaces.ports': (s, id) => {
     const ws = s.store.getState().projects.flatMap((p) => p.workspaces).find((w) => w.id === id);
     return ws ? worktreePorts(ws.path) : [];
+  },
+  'workspaces.dockerAct': (s, id, container, act) => ctl(s)?.dockerAct(id, container, act),
+  'workspaces.dockerUse': (s, id) => ctl(s)?.dockerUse(id) ?? {},
+  'workspaces.dockerLog': (s, id, container) => ctl(s)?.dockerLog(id, container) ?? '',
+  'workspaces.dockerShell': (s, id, container, key, size) => {
+    const c = ctl(s);
+    const ws = c?.manager.find(id);
+    if (!c || !ws) throw new Error('No such chat');
+    const row = c.dockerRow(id, container);
+    const program = shellIn(container);
+    if (!program) throw new Error('Docker isn’t installed');
+    const session = bench(s)?.openProgram(key, ws, { ...program, env: {}, title: row.service ?? row.name }, size);
+    bench(s)?.renameTerminal(key, row.service ?? row.name);
+    return started(session);
   },
   'workspaces.askClaudeToReview': (s, id) => ctl(s)?.askClaudeToReview(id),
   'workspaces.askClaudeToMerge': (s, id, keep) => ctl(s)?.askClaudeToMerge(id, undefined, undefined, keep),
@@ -659,6 +680,12 @@ export const HANDLERS = {
     const c = ctl(s);
     if (!c) throw new Error('No such project');
     c.manager.setWhenDone(projectId, pick ?? undefined);
+    c.show();
+  },
+  'projects.setDocker': async (s, projectId, rule) => {
+    const c = ctl(s);
+    if (!c) throw new Error('No such project');
+    c.manager.setDocker(projectId, rule ?? undefined);
     c.show();
   },
   // A Plastic project's tasks: Plastic workspaces (no git), or git worktrees with git kept in Beluga's folder.

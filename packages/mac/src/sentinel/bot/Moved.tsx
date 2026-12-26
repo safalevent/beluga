@@ -33,7 +33,7 @@ export function Moved({ items }: { items: readonly Sentinel[] }) {
     setGone(true);
   };
   return (
-    <section className={s.moved} style={coatStyle('lagoon', dark)} aria-label="Your sentinels are whales now">
+    <section className={s.moved} style={coatStyle('lagoon', dark)} aria-label="Your watchers are whales now">
       <Water />
       <span className={s.movedWho}>
         {theirs.slice(0, 3).map((x) => (
@@ -41,7 +41,7 @@ export function Moved({ items }: { items: readonly Sentinel[] }) {
         ))}
       </span>
       <div className={s.movedWords}>
-        <strong>Your sentinels are whales now</strong>
+        <strong>Your watchers are whales now</strong>
         <span>Same jobs, same times, everything kept. Each has a name, a face and a chat of its own.</span>
       </div>
       <Ctas>

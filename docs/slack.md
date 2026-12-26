@@ -41,7 +41,7 @@ the ask is likely about, best first (`likely.ts`):
 
 The chat then decides:
 
-- **Beluga work** ("make a task for this", "pause my sentinels", "what's running?"): it does it
+- **Beluga work** ("make a task for this", "pause my whales", "what's running?"): it does it
   with Beluga's tools.
 - **A question about code**: it reads the project and answers.
 - **Code to change**: it picks the project and starts a worktree there (a thread of the chat).

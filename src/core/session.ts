@@ -20,7 +20,7 @@ import { assistantOf } from './assistant/registry.js';
 import os from 'node:os';
 import path from 'node:path';
 import type { AgentBackend, CallFor, ChatChain, RoomBridge } from '../agent/types.js';
-import type { AgentRuntime, RuntimeCapabilities, RuntimeId, RuntimeOptions } from '../agent/runtime/types.js';
+import type { AgentRuntime, Complete, RuntimeCapabilities, RuntimeId, RuntimeOptions } from '../agent/runtime/types.js';
 import { guardedBackend } from '../agent/runtime/guard.js';
 import { type SideRoute, routeSideCall, routedBackend } from '../agent/runtime/router.js';
 import { observeRuntime } from '../telemetry/hook.js';
@@ -1182,6 +1182,18 @@ export class Session {
     const picked = this.store.getState().prefs.chatNameAgent;
     if (picked) return routeSideCall(this.pickedRoute(picked, { channel }), (on) => on.titleChat?.(content, picked.model ?? ''), undefined);
     return routeSideCall(this.sideRoute({ channel }), (on) => on.titleChat?.(content), undefined);
+  }
+
+  /**
+   * One short answer from an agent you picked, and from no other. Undefined: it isn't set up here, or
+   * can't answer on its own (a model on a local endpoint).
+   */
+  answerOn(agent: Pick<AgentRef, 'runtime'>): { readonly complete: Complete; readonly cwd: string } | undefined {
+    const rt = this.opts.runtime && agent.runtime !== LOCAL_RUNTIME ? this.runtimeOf(agent.runtime) : undefined;
+    if (!rt) return undefined;
+    // Only Claude Code can be opened before its prompt is there: the others are asked once it is.
+    const complete: Complete = agent.runtime === CLAUDE_AGENT.runtime ? rt.complete : async ({ later, ...req }) => rt.complete({ ...req, prompt: later ? await later : req.prompt });
+    return { complete, cwd: this.opts.agentCwd };
   }
 
   /** A short summary of a chat for its Slack thread (undefined without an agent to ask, or when the model couldn't). */

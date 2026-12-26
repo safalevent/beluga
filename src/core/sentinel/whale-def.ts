@@ -309,7 +309,7 @@ export interface WhaleNeeds {
 const PROGRAMS = ['gh', 'git', 'node', 'npm', 'npx', 'python3', 'ruby', 'perl', 'jq', 'curl', 'docker', 'psql', 'sqlite3', 'ffmpeg', 'bun', 'deno', 'go', 'cargo'] as const;
 const INTERPRETER: Readonly<Record<string, string>> = { python: 'python3', node: 'node', ruby: 'ruby', perl: 'perl', zsh: 'zsh', bash: 'bash' };
 /** What Beluga itself gives a step. */
-const GIVEN = /^SENTINEL_/;
+const GIVEN = /^(?:SENTINEL_|WHALE_(?:RUN_DIR|TRIGGER|PREVIOUS|PREVIOUS_FILE)$)/;
 const IN_CODE = /process\.env\.([A-Z][A-Z0-9_]{2,})|process\.env\[['"]([A-Z][A-Z0-9_]{2,})['"]\]|os\.environ(?:\.get\(|\[)\s*['"]([A-Z][A-Z0-9_]{2,})['"]|os\.getenv\(\s*['"]([A-Z][A-Z0-9_]{2,})['"]|ENV\[['"]([A-Z][A-Z0-9_]{2,})['"]\]/g;
 
 /** Names a shell always has. */

@@ -537,7 +537,7 @@ function ScriptFields({ step, change }: { step: ScriptStep; change: (patch: Part
             <span className={s.fieldLabel}>Script</span>
             <CodeEditor value={code.text} onChange={code.change} onBlur={code.flush} lang={language} minRows={8} aria-label="Script" />
             <span className={s.help}>
-              Runs with {SCRIPT_LANGUAGE_INFO[language].run} in the folder below. What it prints is what the next step reads (a number, JSON or CSV); a non-zero exit stops the run. It gets $VAR from Settings › Environment, $SENTINEL_PREVIOUS (the step before’s output), $SENTINEL_PREVIOUS_FILE and $SENTINEL_RUN_DIR.
+              Runs with {SCRIPT_LANGUAGE_INFO[language].run} in the folder below. What it prints is what the next step reads (a number, JSON or CSV); a non-zero exit stops the run. It gets $VAR from Settings › Environment, $WHALE_PREVIOUS (the step before’s output), $WHALE_PREVIOUS_FILE and $WHALE_RUN_DIR.
             </span>
           </div>
           <div className={s.field}>
@@ -549,7 +549,7 @@ function ScriptFields({ step, change }: { step: ScriptStep; change: (patch: Part
         <div className={s.field}>
           <span className={s.fieldLabel}>Command</span>
           <CodeEditor value={command.text} onChange={command.change} onBlur={command.flush} lang="bash" single placeholder="npm test" aria-label="Command" />
-          <span className={s.help}>One shell line or a script’s path; a non-zero exit stops the run. $VAR from Settings › Environment; $SENTINEL_PREVIOUS has the step before’s output, and $SENTINEL_PREVIOUS_FILE the file it’s in.</span>
+          <span className={s.help}>One shell line or a script’s path; a non-zero exit stops the run. $VAR from Settings › Environment; $WHALE_PREVIOUS has the step before’s output, and $WHALE_PREVIOUS_FILE the file it’s in.</span>
         </div>
       )}
       <div className={s.controlRow}>
@@ -580,7 +580,7 @@ function NotifyFields({ step, change }: { step: NotifyStep; change: (patch: Part
     <>
       <div className={s.field}>
         <span className={s.fieldLabel}>Title</span>
-        <TextInput value={title.text} onChange={title.change} onBlur={title.flush} placeholder="{{sentinel}} (the whale’s name)" aria-label="Title" />
+        <TextInput value={title.text} onChange={title.change} onBlur={title.flush} placeholder="{{whale}} (the whale’s name)" aria-label="Title" />
       </div>
       <div className={s.field}>
         <span className={s.fieldLabel}>Says</span>
@@ -743,7 +743,7 @@ function MessageFields({ step, change }: { step: MessageStep; change: (patch: Pa
       </div>
       <div className={s.field}>
         <span className={s.fieldLabel}>Message</span>
-        <TextArea value={text.text} onChange={text.change} onBlur={text.flush} rows={3} placeholder="{{sentinel}}: {{previous}}" aria-label="Message" />
+        <TextArea value={text.text} onChange={text.change} onBlur={text.flush} rows={3} placeholder="{{whale}}: {{previous}}" aria-label="Message" />
         <span className={s.help}>{TEMPLATE_HELP}; @name tags someone and tells them</span>
       </div>
     </>

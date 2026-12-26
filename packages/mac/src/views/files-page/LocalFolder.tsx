@@ -1,3 +1,4 @@
+import { plainFileError } from '@beluga/shared/file-gone.js';
 import { type KeyboardEvent, useCallback, useEffect, useRef, useState } from 'react';
 import type { LocalEntry, LocalListing } from '@beluga/core/local-files.js';
 import { formatBytes } from '@beluga/shared/format.js';
@@ -19,7 +20,6 @@ import s from './files-page.module.css';
 const HIDDEN_KEY = 'beluga.files.hidden';
 /** How often an open folder is read again (a cheap listing: changes from Finder and from sync show up). */
 const REFRESH_MS = 3000;
-const errorText = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 const sizeText = (n: number): string => (n < 1024 ? `${n} B` : formatBytes(n));
 
 /** A folder of this Mac (BLG-1313): its files, the everyday changes, and its sharing or sync when it has one. */
@@ -42,7 +42,7 @@ export function LocalFolder({ path, home, homeName, narrow, onGo }: { path: stri
         setListing(l);
         setError(undefined);
       },
-      (err: unknown) => setError(errorText(err)),
+      (err: unknown) => setError(plainFileError(err)),
     );
   }, [api, path, hidden]);
 
@@ -71,7 +71,7 @@ export function LocalFolder({ path, home, homeName, narrow, onGo }: { path: stri
         if (done) toast(client, done, 'success');
         load();
       },
-      (err: unknown) => toast(client, errorText(err), 'error'),
+      (err: unknown) => toast(client, plainFileError(err), 'error'),
     );
 
   const open = async (e: LocalEntry): Promise<void> => {
@@ -84,7 +84,7 @@ export function LocalFolder({ path, home, homeName, narrow, onGo }: { path: stri
       load();
       setSelected(p);
       setRenaming(p);
-    }, (err: unknown) => toast(client, errorText(err), 'error'));
+    }, (err: unknown) => toast(client, plainFileError(err), 'error'));
   const addFiles = async (): Promise<void> => {
     const picked = await pickFiles('Choose files to copy here');
     if (picked?.length) run(api.files.copyInto(picked, path), `Copied ${picked.length === 1 ? 'a file' : `${picked.length} files`} here`);

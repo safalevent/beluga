@@ -6,6 +6,11 @@
 //! both), and puts the words there: pasted on a Mac (the clipboard gets back what it had), typed
 //! on Windows. When that can't be done, or it can't see the words arrive in a text box, they
 //! stay on the clipboard too. In Beluga's own window the shortcut talks into the message box.
+//!
+//! A dictation that began in Beluga's window shows in the pill too while you're elsewhere (BLG-1833):
+//! that window listens, the pill only shows it, and the shortcut stops it there. Your own shortcuts
+//! (BLG-1836) always use the pill: a model works on the words first, so where you were typing is
+//! looked at when you stop speaking, and the words go there only while you're still there.
 
 use std::sync::Mutex;
 
@@ -19,8 +24,10 @@ pub const LABEL: &str = "voice-pill";
 /// The pill at its widest, the card it opens into, and see-through room for its shadow (voicepill.module.css).
 const WIDTH: f64 = 500.0;
 const HEIGHT: f64 = 180.0;
-/// How far its window stays from the bottom of the screen (over the Dock or the taskbar).
+/// How far its window stays at least from the edges of the screen (over the Dock or the taskbar).
 const MARGIN: f64 = 8.0;
+/// Said to the page before a shortcut's id: it began with one of your own.
+const DOWN_WITH: &str = "down:";
 const KEY: &str = "voice-pill-key";
 /// The page says it still listens every minute (VoicePillWindow.tsx): this long without, and it's gone.
 const SAID_WITHIN: std::time::Duration = std::time::Duration::from_secs(130);
@@ -28,12 +35,56 @@ const SAID_WITHIN: std::time::Duration = std::time::Duration::from_secs(130);
 #[derive(Debug, Default)]
 pub struct VoicePillState(Mutex<Model>);
 
+/// Where it sits and how large it is (Settings › Voice, src/voicepill/pill-look.ts).
+#[derive(Debug, Clone, Copy, serde::Deserialize)]
+pub struct Look {
+    top: bool,
+    /// 0: left, 0.5: the middle, 1: right.
+    across: f64,
+    /// How far from its edge, as a share of the screen's height.
+    lift: f64,
+    scale: f64,
+}
+impl Default for Look {
+    fn default() -> Self {
+        Self { top: false, across: 0.5, lift: 0.1, scale: 1.0 }
+    }
+}
+impl Look {
+    fn size(&self) -> (f64, f64) {
+        let scale = self.scale.clamp(0.5, 2.0);
+        (WIDTH * scale, HEIGHT * scale)
+    }
+    /// Its window's top left corner in an area of this size, all in logical pixels.
+    fn at(&self, width: f64, height: f64) -> (f64, f64) {
+        let (w, h) = self.size();
+        let x = MARGIN + (width - w - 2.0 * MARGIN).max(0.0) * self.across.clamp(0.0, 1.0);
+        let off = (MARGIN + height * self.lift.clamp(0.0, 0.5)).min((height - h).max(0.0));
+        (x, if self.top { off } else { height - h - off })
+    }
+}
+
+/// One of your own talk shortcuts.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+pub struct Action {
+    id: String,
+    shortcut: String,
+}
+
 #[derive(Debug, Default)]
 struct Model {
+    look: Look,
+    actions: Vec<Action>,
+    /// It shows what Beluga's window listens to. The shortcut then is that window's.
+    following: bool,
+    /// The talk shortcut, held only while it follows (it otherwise works in Beluga alone).
+    borrowed: Option<String>,
+    /// Where you were typing when you stopped speaking.
+    spot: Option<put::Spot>,
     shortcut: Option<String>,
     /// The page hears its keys. Until then the press that made it waits here.
     ready: bool,
-    waiting: Option<&'static str>,
+    waiting: Option<String>,
     /// Counts the times it listened, so an old one's time limit leaves a newer one alone.
     listened: u64,
 }
@@ -57,20 +108,23 @@ fn place<R: Runtime>(app: &AppHandle<R>, window: &tauri::WebviewWindow<R>) {
     let Some(m) = monitor else { return };
     let scale = m.scale_factor();
     let area = m.work_area();
+    let look = with(app, |m| m.look).unwrap_or_default();
+    let (width, height) = look.size();
+    let (x, y) = look.at(f64::from(area.size.width) / scale, f64::from(area.size.height) / scale);
     // Windows: in that screen's own pixels, so one at another scale gets it right (call_float.rs).
     #[cfg(windows)]
-    let _ = window.set_position(tauri::PhysicalPosition::new(
-        f64::from(area.position.x) + (f64::from(area.size.width) - WIDTH * scale) / 2.0,
-        f64::from(area.position.y) + f64::from(area.size.height) - (HEIGHT + MARGIN) * scale,
-    ));
+    {
+        let _ = window.set_position(tauri::PhysicalPosition::new(
+            f64::from(area.position.x) + x * scale,
+            f64::from(area.position.y) + y * scale,
+        ));
+        let _ = window.set_size(tauri::PhysicalSize::new(width * scale, height * scale));
+    }
     #[cfg(not(windows))]
     {
         let pos = area.position.to_logical::<f64>(scale);
-        let size = area.size.to_logical::<f64>(scale);
-        let _ = window.set_position(tauri::LogicalPosition::new(
-            pos.x + (size.width - WIDTH) / 2.0,
-            pos.y + size.height - HEIGHT - MARGIN,
-        ));
+        let _ = window.set_size(tauri::LogicalSize::new(width, height));
+        let _ = window.set_position(tauri::LogicalPosition::new(pos.x + x, pos.y + y));
     }
 }
 
@@ -114,12 +168,12 @@ fn ensure<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<tauri::WebviewWindow<
 }
 
 /// A key for the pill's page, or kept until the page can hear it.
-fn tell<R: Runtime>(app: &AppHandle<R>, key: &'static str) {
+fn tell<R: Runtime>(app: &AppHandle<R>, key: &str) {
     let ready = with(app, |m| {
         if !m.ready {
             // Let go before it loaded: it listens on, as after a tap.
-            if key == "down" {
-                m.waiting = Some(key);
+            if key.starts_with("down") {
+                m.waiting = Some(key.to_owned());
             } else if key == "escape" {
                 m.waiting = None;
             }
@@ -190,14 +244,32 @@ pub async fn voice_pill_copy(app: AppHandle, text: String) -> Result<(), String>
     app.clipboard().write_text(text).map_err(|e| e.to_string())
 }
 
-fn pressed(app: &AppHandle) {
+/// The pill, where you are now.
+fn show(app: &AppHandle) -> bool {
+    let Ok(window) = ensure(app) else { return false };
+    if !window.is_visible().unwrap_or(false) {
+        place(app, &window);
+        crate::popup::show_quietly(&window);
+    }
+    true
+}
+
+/// The talk shortcut, or one of your own (`action`).
+fn pressed(app: &AppHandle, action: Option<String>) {
+    // Beluga's window listens already: any of them ends it.
+    if with(app, |m| m.following) == Some(true) {
+        let _ = app.emit_to("main", KEY, "down");
+        return;
+    }
     // In Beluga, the words go into its message box; a pill already showing gets its own keys.
     let showing = app
         .get_webview_window(LABEL)
         .is_some_and(|w| w.is_visible().unwrap_or(false));
-    let in_beluga = !showing && app
-        .get_webview_window("main")
-        .is_some_and(|w| w.is_focused().unwrap_or(false));
+    let in_beluga = action.is_none()
+        && !showing
+        && app
+            .get_webview_window("main")
+            .is_some_and(|w| w.is_focused().unwrap_or(false));
     if in_beluga {
         let _ = app.emit_to("main", KEY, "down");
         return;
@@ -205,14 +277,85 @@ fn pressed(app: &AppHandle) {
     let app = app.clone();
     // Off the main thread: making a window there waits for itself on Windows (popup.rs).
     tauri::async_runtime::spawn(async move {
-        let Ok(window) = ensure(&app) else { return };
-        if !window.is_visible().unwrap_or(false) {
-            place(&app, &window);
-            crate::popup::show_quietly(&window);
+        if !show(&app) {
+            return;
         }
         hold_escape(&app, true);
-        tell(&app, "down");
+        match action {
+            Some(id) => tell(&app, &format!("{DOWN_WITH}{id}")),
+            None => tell(&app, "down"),
+        }
     });
+}
+
+/// A talk shortcut works from any app: it starts with `action`, or as the plain one.
+fn hold(app: &AppHandle, shortcut: &str, action: Option<String>) -> Result<(), String> {
+    app.global_shortcut()
+        .on_shortcut(shortcut, move |app, _, event| match event.state {
+            ShortcutState::Pressed => pressed(app, action.clone()),
+            ShortcutState::Released => {
+                let _ = app.emit_to("main", KEY, "up");
+                tell(app, "up");
+            }
+        })
+        .map_err(|e| e.to_string())
+}
+
+/// Where the pill sits and how large it is. One on screen moves there at once.
+#[tauri::command]
+pub async fn set_voice_look(app: AppHandle, look: Look) {
+    with(&app, |m| m.look = look);
+    if let Some(w) = app.get_webview_window(LABEL) {
+        place(&app, &w);
+    }
+}
+
+/// Your own talk shortcuts → the ids of those whose keys can't be had.
+#[tauri::command]
+pub async fn set_voice_actions(app: AppHandle, actions: Vec<Action>) -> Vec<String> {
+    let before = with(&app, |m| std::mem::take(&mut m.actions)).unwrap_or_default();
+    for old in &before {
+        let _ = app.global_shortcut().unregister(old.shortcut.as_str());
+    }
+    let (held, refused): (Vec<_>, Vec<_>) = actions
+        .into_iter()
+        .partition(|a| hold(&app, &a.shortcut, Some(a.id.clone())).is_ok());
+    with(&app, |m| m.actions = held);
+    refused.into_iter().map(|a| a.id).collect()
+}
+
+/// Beluga's window listens and you're elsewhere: the pill shows it (its words come from that window),
+/// until you're back or it's over. `shortcut`: the talk shortcut, when it isn't held for every app already.
+#[tauri::command]
+pub async fn voice_pill_follow(app: AppHandle, on: bool, shortcut: Option<String>) {
+    let (borrowed, ready) = with(&app, |m| {
+        m.following = on;
+        (m.borrowed.take(), m.ready)
+    })
+    .unwrap_or_default();
+    if let Some(old) = borrowed {
+        let _ = app.global_shortcut().unregister(old.as_str());
+    }
+    if on {
+        show(&app);
+        if let Some(new) = shortcut {
+            if hold(&app, &new, None).is_ok() {
+                with(&app, |m| m.borrowed = Some(new));
+            }
+        }
+    } else if !ready {
+        // Over before its page loaded: nobody is there to say it has faded out.
+        if let Some(w) = app.get_webview_window(LABEL) {
+            crate::popup::hide_quietly(&w);
+        }
+    }
+}
+
+/// You stopped speaking: the words go where you're typing now, if you're still there when they come.
+#[tauri::command]
+pub async fn voice_pill_mark(app: AppHandle) {
+    let spot = tauri::async_runtime::spawn_blocking(put::spot).await.ok();
+    with(&app, |m| m.spot = spot);
 }
 
 /// The shortcut that shows the pill, or none (Settings › Voice). Its error says why it can't be had.
@@ -226,23 +369,14 @@ pub async fn set_voice_pill(app: AppHandle, shortcut: Option<String>) -> Result<
         let _ = app.global_shortcut().unregister(old.as_str());
     }
     let Some(new) = shortcut else { return Ok(()) };
-    app.global_shortcut()
-        .on_shortcut(new.as_str(), |app, _, event| match event.state {
-            ShortcutState::Pressed => pressed(app),
-            ShortcutState::Released => {
-                let _ = app.emit_to("main", KEY, "up");
-                tell(app, "up");
-            }
-        })
-        .map_err(|e| {
-            with(&app, |m| m.shortcut = None);
-            e.to_string()
-        })
+    hold(&app, &new, None).inspect_err(|_| {
+        with(&app, |m| m.shortcut = None);
+    })
 }
 
 /// The page hears its keys now → the press that opened it, once.
 #[tauri::command]
-pub fn voice_pill_ready(app: AppHandle) -> Option<&'static str> {
+pub fn voice_pill_ready(app: AppHandle) -> Option<String> {
     with(&app, |m| {
         m.ready = true;
         m.waiting.take()
@@ -253,6 +387,10 @@ pub fn voice_pill_ready(app: AppHandle) -> Option<&'static str> {
 /// It has faded out.
 #[tauri::command]
 pub fn voice_pill_hide(app: AppHandle) {
+    // It fades out of one and Beluga's window already shows another in it.
+    if with(&app, |m| m.following) == Some(true) {
+        return;
+    }
     hold_escape(&app, false);
     hold_return(&app, false);
     if let Some(w) = app.get_webview_window(LABEL) {
@@ -261,9 +399,10 @@ pub fn voice_pill_hide(app: AppHandle) {
 }
 
 /// The words, where you were typing → `pasted`; `unsure` (sent, but no text box could be seen: on
-/// the clipboard too); `copied` (it may not, or can't here: on the clipboard).
+/// the clipboard too); `copied` (it may not, or can't here: on the clipboard). `marked`: only where you
+/// were when you stopped speaking (voice_pill_mark), else `moved`: on the clipboard.
 #[tauri::command]
-pub async fn voice_pill_paste(app: AppHandle, text: String) -> Result<&'static str, String> {
+pub async fn voice_pill_paste(app: AppHandle, text: String, marked: bool) -> Result<&'static str, String> {
     hold_escape(&app, false);
     hold_return(&app, false);
     let copy = |app: &AppHandle| {
@@ -271,6 +410,15 @@ pub async fn voice_pill_paste(app: AppHandle, text: String) -> Result<&'static s
             .write_text(text.clone())
             .map_err(|e| e.to_string())
     };
+    let spot = with(&app, |m| m.spot.take()).flatten();
+    if let (true, Some(then)) = (marked, spot) {
+        let still = tauri::async_runtime::spawn_blocking(move || then.same(&put::spot()))
+            .await
+            .map_err(|e| e.to_string())?;
+        if !still {
+            return copy(&app).map(|()| "moved");
+        }
+    }
     let put = {
         let (app, text) = (app.clone(), text.clone());
         tauri::async_runtime::spawn_blocking(move || put::there(&app, &text))
@@ -391,15 +539,7 @@ mod put {
 
     /// The text box you're in: the focused element, when its selected text can be set.
     fn text_box() -> Option<Owned> {
-        // SAFETY: a new element of ours, checked before it's used.
-        let system = unsafe { AXUIElementCreateSystemWide() };
-        if system.is_null() {
-            return None;
-        }
-        let system = Owned(system);
-        // SAFETY: a live element.
-        unsafe { AXUIElementSetMessagingTimeout(system.0, 0.25) };
-        let element = attribute(&system, "AXFocusedUIElement")?;
+        let element = focused()?;
         let selected = NSString::from_str("AXSelectedText");
         let mut settable = 0u8;
         // SAFETY: as in `attribute`.
@@ -411,6 +551,55 @@ mod put {
             )
         };
         (asked == 0 && settable != 0).then_some(element)
+    }
+
+    /// Where you're typing: the app in front, and in it the focused element when the app tells.
+    pub struct Spot {
+        app: Option<i32>,
+        element: Option<Owned>,
+    }
+    // SAFETY: accessibility elements may be used from any thread; each is owned by one Spot.
+    unsafe impl Send for Spot {}
+    impl std::fmt::Debug for Spot {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.debug_struct("Spot").field("app", &self.app).finish_non_exhaustive()
+        }
+    }
+    impl Spot {
+        /// The same app, and the same element in it (not told by both times: the app decides).
+        pub fn same(&self, now: &Self) -> bool {
+            self.app == now.app
+                && match (&self.element, &now.element) {
+                    // SAFETY: two live objects.
+                    (Some(a), Some(b)) => unsafe { CFEqual(a.0, b.0) != 0 },
+                    _ => true,
+                }
+        }
+    }
+
+    fn focused() -> Option<Owned> {
+        // SAFETY: a new element of ours, checked before it's used.
+        let system = unsafe { AXUIElementCreateSystemWide() };
+        if system.is_null() {
+            return None;
+        }
+        let system = Owned(system);
+        // SAFETY: a live element.
+        unsafe { AXUIElementSetMessagingTimeout(system.0, 0.25) };
+        attribute(&system, "AXFocusedUIElement")
+    }
+
+    pub fn spot() -> Spot {
+        let app = AnyClass::get(c"NSWorkspace").and_then(|class| {
+            // SAFETY: NSWorkspace's own methods with the types they return; both may be asked from any thread.
+            unsafe {
+                let space: Option<Retained<AnyObject>> = msg_send![class, sharedWorkspace];
+                let front: Option<Retained<AnyObject>> = msg_send![&*space?, frontmostApplication];
+                let pid: i32 = msg_send![&*front?, processIdentifier];
+                Some(pid)
+            }
+        });
+        Spot { app, element: focused() }
     }
 
     /// How much text is in it and where its cursor is: words that arrive change one of them.
@@ -618,7 +807,27 @@ mod put {
         GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP,
         KEYEVENTF_UNICODE, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
     };
-    use windows_sys::Win32::UI::WindowsAndMessaging::{GetGUIThreadInfo, GUITHREADINFO};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetForegroundWindow, GetGUIThreadInfo, GUITHREADINFO,
+    };
+
+    /// Where you're typing: the window in front, and the control in it with the keyboard.
+    #[derive(Debug, PartialEq, Eq)]
+    pub struct Spot(isize, isize);
+    impl Spot {
+        pub fn same(&self, now: &Self) -> bool {
+            self == now
+        }
+    }
+    pub fn spot() -> Spot {
+        // SAFETY: a zeroed GUITHREADINFO with its size set, as the call takes it; the rest only reads.
+        unsafe {
+            let mut info: GUITHREADINFO = std::mem::zeroed();
+            info.cbSize = std::mem::size_of::<GUITHREADINFO>() as u32;
+            let _ = GetGUIThreadInfo(0, &mut info);
+            Spot(GetForegroundWindow() as isize, info.hwndFocus as isize)
+        }
+    }
 
     fn key(unit: u16, up: bool) -> INPUT {
         INPUT {
@@ -684,7 +893,39 @@ mod put {
     use super::Put;
     use tauri::AppHandle;
 
+    /// Nothing is ever put there, so there's no place to keep.
+    #[derive(Debug)]
+    pub struct Spot;
+    impl Spot {
+        pub fn same(&self, _now: &Self) -> bool {
+            true
+        }
+    }
+    pub fn spot() -> Spot {
+        Spot
+    }
+
     pub fn there(_app: &AppHandle, _text: &str) -> Put {
         Put::No
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Look;
+
+    #[test]
+    fn stays_on_the_screen_wherever_it_is_put() {
+        for top in [false, true] {
+            for across in [0.0, 0.5, 1.0] {
+                for (lift, scale) in [(0.0, 0.8), (0.4, 1.6), (9.0, 9.0)] {
+                    let look = Look { top, across, lift, scale };
+                    let (w, h) = look.size();
+                    let (x, y) = look.at(1440.0, 860.0);
+                    assert!(x >= 0.0 && x + w <= 1440.0, "{look:?} x {x}");
+                    assert!(y >= 0.0 && y + h <= 860.0, "{look:?} y {y}");
+                }
+            }
+        }
     }
 }

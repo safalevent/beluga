@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { type SeveralNext, nextOfSeveral, togetherLabel } from '@beluga/core/branch-several.js';
+import { type SeveralNext, nextOfSeveral, pickLabel, togetherLabel } from '@beluga/core/branch-several.js';
 import type { BranchState, BranchStep } from '@beluga/core/branch-state.js';
 import type { AppState } from '@beluga/core/store.js';
 import { activityOf, findWorkspace } from '@beluga/ui/workspace-models.js';
@@ -50,14 +50,20 @@ function holdsOf(state: AppState, id: string): Holds {
 
 const waitsFor = (step: BranchStep | undefined, holds: Holds | undefined): boolean => Boolean(step && holds && ((holds.working && step.id !== 'open_pr') || (holds.plan && shipsBranch(step.id))));
 
-function wordsOf(next: SeveralNext, worktrees: readonly WorktreeOfChat[], method: MergeMethod, short: boolean): string {
+/** A letter's width in the button, about. */
+const LETTER_W = 7.4;
+/** When the header is narrow, a button that only opens the menu keeps words this short, while the title can give them this much of its room. Else its number. */
+const SHORT_LETTERS = 11;
+const TITLE_GIVES = 140;
+
+function wordsOf(next: SeveralNext, worktrees: readonly WorktreeOfChat[], method: MergeMethod, short: boolean, letters?: number): string {
   switch (next.kind) {
     case 'together':
       return togetherLabel(next.step.id, next.ids.length, next.total, short ? shortLabel(next.step) : stepLabel(next.step, method));
     case 'one':
       return `${(short ? shortLabel(next.step) : stepLabel(next.step, method)).replace(/…$/, '')} · ${worktrees.find((w) => w.id === next.id)?.name ?? ''}`;
     case 'pick':
-      return short ? String(next.count) : next.count === 1 ? 'Next Step' : `${next.count} Next Steps`;
+      return pickLabel(next, letters);
     case 'none':
       return short ? String(worktrees.length) : `${worktrees.length} Worktrees`;
   }
@@ -66,8 +72,9 @@ function wordsOf(next: SeveralNext, worktrees: readonly WorktreeOfChat[], method
 /**
  * The one button of a chat that works in several worktrees, however many there are. It takes the next
  * step in all of them when they share it, names the worktree when only one has a step, and else opens
- * the menu (core/branch-several.ts). The menu has a row per worktree: where it stands, its next step,
- * and under it every action that worktree's own branch button would have.
+ * the menu, named after the step they share if each has to take it on its own (core/branch-several.ts).
+ * The menu has a row per worktree: where it stands, its next step, and under it every action that
+ * worktree's own branch button would have.
  */
 export function SeveralControl({ chatId, worktrees, room }: { chatId: string; worktrees: readonly WorktreeOfChat[]; /** The width its words may take. */ room: number }) {
   const api = useApi();
@@ -138,15 +145,22 @@ export function SeveralControl({ chatId, worktrees, room }: { chatId: string; wo
 
   // The full words while they fit, else a word or two.
   const full = wordsOf(next, worktrees, method, false);
-  const words = full.length * 7.4 <= room ? full : wordsOf(next, worktrees, method, true);
+  const words = full.length * LETTER_W <= room ? full : wordsOf(next, worktrees, method, true, Math.min(SHORT_LETTERS, Math.floor((room + TITLE_GIVES) / LETTER_W)));
   const nameOf = (id: string): string => worktrees.find((w) => w.id === id)?.name ?? '';
 
   if (!step) {
-    const tip = next.kind === 'none' ? 'Nothing to do in this chat’s worktrees yet' : `Each has its own next step: ${worktrees.flatMap((w) => (w.branch?.steps[0] ? [`${w.name}: ${stepLabel(w.branch.steps[0], method).replace(/…$/, '')}`] : [])).join(' · ')}`;
+    const shared = next.kind === 'pick' ? next.shared : undefined;
+    const notYet = shared ? worktrees.filter((w) => w.branch?.steps[0] && !shared.ids.includes(w.id)).map((w) => w.name) : [];
+    const tip =
+      next.kind === 'none'
+        ? 'Nothing to do in this chat’s worktrees yet'
+        : shared
+          ? `Pick a worktree: ${shared.ids.map(nameOf).join(', ')}${notYet.length ? ` · not ready yet: ${notYet.join(', ')}` : ''}`
+          : `Each has its own next step: ${worktrees.flatMap((w) => (w.branch?.steps[0] ? [`${w.name}: ${stepLabel(w.branch.steps[0], method).replace(/…$/, '')}`] : [])).join(' · ')}`;
     return (
       <span className={s.wrap} role="group" aria-label="This chat’s worktrees" data-several={next.kind}>
         <ActionsDropdown items={items} align="end">
-          <Button ref={button} size="large" icon="branch" className={s.pickOne} title={tip} aria-label={`${full}: each worktree and its steps`} data-branch-more={chatId}>
+          <Button ref={button} size="large" icon={shared ? stepIcon(shared.step) : 'branch'} className={s.pickOne} title={tip} aria-label={`${full}: each worktree and its steps`} data-branch-more={chatId}>
             <span className={s.swap}>{busyIds.has(togetherKey(chatId)) ? 'Working…' : words}</span>
             <Icon name="chevronDown" size={11} className={s.pickArrow} />
           </Button>

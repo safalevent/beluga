@@ -3,6 +3,7 @@ import type { Intent } from '../core/intents.js';
 import type { AttachOptions, PtyLink } from '../terminal/emulator.js';
 import type { Args, Method } from './api.js';
 import type { Result } from './handlers.js';
+import { FILE_GONE, isFileGone } from '../shared/file-gone.js';
 
 /**
  * How a screen talks to Beluga, whether Beluga runs in the same process (tests) or in
@@ -91,12 +92,18 @@ export type Call = <M extends Method>(method: M, ...args: Args<M>) => Promise<Re
  * current branch, and a branch picker lists the one it knows.
  * A move onto a Dev Drive that is refused says why in its sheet.
  * Claude's own dictation: when it can't, the computer's model writes it down, and dictation says so itself.
+ * A talk shortcut's own prompt: the pill says when it failed.
+ * A file's text, read ahead under the pointer (an agent may have deleted it since it was listed), and the folders and
+ * outputs a page reads again every few seconds: each says so where the file would show, or keeps what it had.
  * What a page reads by itself, over and over, while you look at a chat: a toast each time would never end.
  */
-const QUIET_METHODS: ReadonlySet<Method> = new Set<Method>(['files.version', 'files.localImage', 'files.readImageFile', 'machines.download.preview', 'projects.plasticBranches', 'projects.moveToDevDrive', 'agent.steps', 'workspaces.scratch', 'workbench.setupLog', 'workbench.prConversation', 'workbench.excerpt', 'preview.open', 'voice.claudeWarm', 'voice.claudeStart', 'voice.claudeWords', 'voice.claudeStop', 'voice.claudeCancel']);
+const QUIET_METHODS: ReadonlySet<Method> = new Set<Method>(['files.version', 'files.localImage', 'files.readImageFile', 'files.readRange', 'files.listLocal', 'assistant.scratch', 'sharing.scratch', 'claudeCode.outputs', 'claudeCode.output', 'claudeCode.taskOutput', 'machines.download.preview', 'projects.plasticBranches', 'projects.moveToDevDrive', 'agent.steps', 'workspaces.scratch', 'workbench.setupLog', 'workbench.prConversation', 'workbench.excerpt', 'preview.open', 'voice.claudeWarm', 'voice.claudeStart', 'voice.claudeWords', 'voice.claudeStop', 'voice.claudeCancel', 'voice.shapeWarm', 'voice.shape', 'voice.shapeCancel']);
 
 /** Whether a failed call should say so in a toast (the screen shows the rest itself). */
 export const toastsFailure = (method: Method): boolean => !QUIET_METHODS.has(method);
+
+/** What the toast of a failed call says: a file that's gone in plain words, never the system's error and its path. */
+export const failureWords = (err: unknown): string => (isFileGone(err) ? FILE_GONE : `Something went wrong: ${err instanceof Error ? err.message : String(err)}`.slice(0, 200));
 
 /** Build the grouped API over a call function (calls are made lazily by name). */
 export function apiProxy(call: (method: Method, args: readonly unknown[]) => Promise<unknown>): ApiProxy {

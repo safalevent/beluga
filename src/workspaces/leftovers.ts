@@ -1,7 +1,10 @@
 import path from 'node:path';
 import { runBounded, within } from './bounded-run.js';
-import { type OpenContainer, removeWorktreeContainers, worktreeContainers } from './docker.js';
+import { worktreeContainers } from './docker.js';
+import { type LeavingVolume } from './docker-leave.js';
+import type { LeavingContainer } from './docker-rules.js';
 import { type PortScan, belongsTo, nameOf, scanPorts } from './ports.js';
+import { cwdsOf } from './proc-cwds.js';
 import { CLAUDE, type ProcRow, processRows, stopTestProcesses, testProcessesIn } from './test-procs.js';
 
 /**
@@ -9,8 +12,8 @@ import { CLAUDE, type ProcRow, processRows, stopTestProcesses, testProcessesIn }
  * archived: nothing it started outlives it. Its processes are those test-procs.ts finds for a worktree
  * that's going (everything that carries its tag), and its servers: each process listening on a port
  * from its folder, with the scripts above it that work there too (`npm run dev` over vite) and what
- * runs under them. A shell or an editor that only has its folder open is never touched. Its Docker
- * containers are in docker.ts.
+ * runs under them. A shell or an editor that only has its folder open is never touched. What
+ * it has in Docker is docker-leave.ts.
  */
 
 export interface OpenServer {
@@ -35,11 +38,14 @@ export interface OpenTerminal {
   readonly title: string;
 }
 
-/** What deleting or archiving a worktree closes. */
+/** What deleting or archiving a worktree closes, and what of Docker's it leaves. */
 export interface LeavePreview {
   readonly servers: readonly OpenServer[];
   readonly processes: readonly OpenProcess[];
-  readonly containers: readonly OpenContainer[];
+  /** The containers it made or uses, each with what happens to it (docker-leave.ts). */
+  readonly containers: readonly LeavingContainer[];
+  /** The volumes that are its alone: Delete offers them by name. */
+  readonly volumes: readonly LeavingVolume[];
   readonly terminals: readonly OpenTerminal[];
   /** The look took too long (a stuck ps, lsof or Docker): what runs is unknown, and it all stops anyway. */
   readonly unknown?: boolean;
@@ -48,7 +54,7 @@ export interface LeavePreview {
 /** How long inUse looks before it takes the folder for one that is used. */
 const IN_USE_MS = 15_000;
 
-export const NOTHING_OPEN: LeavePreview = { servers: [], processes: [], containers: [], terminals: [] };
+export const NOTHING_OPEN: LeavePreview = { servers: [], processes: [], containers: [], volumes: [], terminals: [] };
 
 /** A shell you type in (not `sh -c`, which runs a script): where a server's scripts stop going up. */
 const INTERACTIVE_SHELL = /^(-|\S*\/)?(zsh|bash|sh|fish|dash|ksh|tcsh|csh|nu|login|tmux|screen)(\s+-[a-z]*l[a-z]*)?(\s+-i)?\s*$/;
@@ -101,19 +107,6 @@ export function shortCommand(command: string, dir: string): string {
 
 const run = (cmd: string, args: readonly string[]): Promise<string> => runBounded(cmd, args, 5_000, 16 * 1024 * 1024).then((r) => r.out);
 
-/** Each process's folder (lsof), for the pids asked. */
-async function cwdsOf(pids: readonly number[]): Promise<Map<number, string>> {
-  const out = new Map<number, string>();
-  if (!pids.length || process.platform === 'win32') return out;
-  const text = await run('lsof', ['-a', '-d', 'cwd', '-Fpn', '-p', pids.join(',')]);
-  let pid = 0;
-  for (const line of text.split('\n')) {
-    if (line.startsWith('p')) pid = Number(line.slice(1));
-    else if (line.startsWith('n') && pid) out.set(pid, line.slice(1));
-  }
-  return out;
-}
-
 /** Every process above the servers (to see which of them work in the folder). */
 function above(scan: PortScan, rows: readonly ProcRow[]): number[] {
   const byPid = new Map(rows.map((r) => [r.pid, r]));
@@ -138,13 +131,13 @@ async function look(dir: string): Promise<{ rows: ProcRow[]; pids: number[]; ser
 
 /**
  * What a worktree has running now, grouped for a person: servers with their ports; the other processes
- * that aren't under one (each with how many run under it); its containers. What runs under a Claude
+ * that aren't under one (each with how many run under it). What runs under a Claude
  * Code process (its tools, its MCP servers) isn't listed unless it's a server: they stop with its run.
- * Terminals are the caller's (the daemon knows them).
+ * Containers and terminals are the caller's.
  */
 export async function openIn(dir: string): Promise<LeavePreview> {
   const root = path.resolve(dir);
-  const [{ rows, pids, servers }, containers] = await Promise.all([look(root), worktreeContainers(root)]);
+  const { rows, pids, servers } = await look(root);
   const set = new Set(pids);
   for (const pid of servers.keys()) set.add(pid);
   const byPid = new Map(rows.map((r) => [r.pid, r]));
@@ -182,7 +175,7 @@ export async function openIn(dir: string): Promise<LeavePreview> {
     .filter((pid) => !servers.has(pid) && !set.has(byPid.get(pid)?.ppid ?? 0))
     .filter((pid) => !subtree(pid).some((p) => servers.has(p)))
     .map((pid) => ({ pid, name: nameFor(pid), command: commandFor(pid), under: subtree(pid).length }));
-  return { servers: serverList, processes, containers, terminals: [] };
+  return { ...NOTHING_OPEN, servers: serverList, processes };
 }
 
 /**
@@ -192,8 +185,9 @@ export async function openIn(dir: string): Promise<LeavePreview> {
 export async function inUse(dir: string): Promise<boolean> {
   const root = path.resolve(dir);
   const look = async (): Promise<boolean> => {
-    const [open, rows] = await Promise.all([openIn(root), processRows()]);
-    if (open.servers.length || open.processes.length || open.containers.length) return true;
+    const [open, containers, rows] = await Promise.all([openIn(root), worktreeContainers(root), processRows()]);
+    // One that Archive stopped doesn't work in it any more.
+    if (open.servers.length || open.processes.length || containers.some((c) => c.running)) return true;
     const cwds = await cwdsOf([process.pid, ...rows.map((r) => r.pid)]);
     // It always knows this very process: a list without it is no answer. (Windows has no such list, and does not rename a folder in use.)
     if (process.platform !== 'win32' && !cwds.has(process.pid)) return true;
@@ -215,18 +209,13 @@ async function cleanCommands(pids: readonly number[]): Promise<Map<number, strin
 }
 
 /**
- * Stop everything a worktree has running: its processes and servers (SIGTERM, then SIGKILL), and its
- * containers. `deleting`: gone for good, so its Compose projects' volumes, networks and images go too
- * (with `projects`: those archiving it found).
- * Never throws: what can't be stopped is logged. → how many processes and containers went.
+ * Stop every process and server of a worktree (SIGTERM, then SIGKILL). Its containers are settleDocker's.
+ * Never throws: what can't be stopped is logged. → how many went.
  */
-export async function closeLeftovers(dir: string, opts: { readonly deleting?: boolean; readonly projects?: readonly string[] } = {}): Promise<{ processes: number; containers: number; projects: readonly string[] }> {
+export async function closeLeftovers(dir: string): Promise<{ processes: number }> {
   const root = path.resolve(dir);
-  const [processes, containers] = await Promise.all([
-    look(root)
-      .then(({ rows, seeds }) => stopTestProcesses(root, { leaving: true, also: seeds, rows }))
-      .catch((err: unknown) => (console.warn(`[leftovers] couldn't stop the processes of ${root}:`, err), 0)),
-    removeWorktreeContainers(root, opts).catch((err: unknown) => (console.warn(`[leftovers] couldn't remove the containers of ${root}:`, err), { containers: 0, projects: [] as string[] })),
-  ]);
-  return { processes, containers: containers.containers, projects: containers.projects };
+  const processes = await look(root)
+    .then(({ rows, seeds }) => stopTestProcesses(root, { leaving: true, also: seeds, rows }))
+    .catch((err: unknown) => (console.warn(`[leftovers] couldn't stop the processes of ${root}:`, err), 0));
+  return { processes };
 }

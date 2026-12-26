@@ -708,7 +708,7 @@ export function newStep(kind: StepKind): StepDraft {
     case 'merge':
       return { kind: 'merge', name: 'Merge if acceptable', require: { checks: true, approval: true }, method: 'squash' };
     case 'message':
-      return { kind: 'message', name: 'Message a chat', to: '', text: '{{sentinel}}: {{previous}}' };
+      return { kind: 'message', name: 'Message a chat', to: '', text: '{{whale}}: {{previous}}' };
     case 'chat':
       return { kind: 'chat', name: 'Wake one of your chats', to: '', text: '' };
     case 'friend':
@@ -811,7 +811,7 @@ export function namedLine(text: string, nameOf: (id: string) => string | undefin
   });
 }
 
-/** A tool step in plain words ("mcp__beluga_sentinel__sentinel_update" → "changing the sentinel"). */
+/** A tool step in plain words ("mcp__beluga_sentinel__sentinel_update" → "changing the whale"). */
 function toolWords(line: string): string {
   if (/sentinel_update/.test(line)) return 'changing the whale';
   if (/sentinel_get|sentinel_list/.test(line)) return 'reading the whale';

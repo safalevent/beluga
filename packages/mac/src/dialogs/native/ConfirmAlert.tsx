@@ -8,12 +8,13 @@ import { findWorkspace } from '@beluga/ui/workspace-models.js';
 import { branchState } from '@beluga/core/branch-state.js';
 import { COMPUTER_WORD } from '@beluga/shared/assistant.js';
 import { Alert, Checkbox } from '../../components/Alert.js';
-import { useApi, useApp } from '../../lib/beluga.js';
+import { toast, useApi, useApp, useBeluga } from '../../lib/beluga.js';
 import { sameDeep } from '../../lib/stable.js';
 import type { NativeMenuProps } from './index.js';
 import { count, usePick } from './pick.js';
 import { DELETE_CHECK_MS, useFamilyNotice } from './FamilyNotice.js';
 import { FamilyCloses, WhatCloses, useLeavePreview } from './WhatCloses.js';
+import { useDockerPicks } from './DockerCloses.js';
 import s from './menus.module.css';
 
 const NO_ENV: readonly EnvChange[] = [];
@@ -92,6 +93,8 @@ function useDeletePlan(id: string, worktree: boolean): DeletePlan | null | undef
  */
 export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
   const api = useApi();
+  const { client } = useBeluga();
+  const dockerPicks = useDockerPicks();
   const family = useFamilyNotice(menu.id, menu.action);
   const pick = usePick(menu);
   const pickDelete = usePick({ kind: 'confirm', action: 'delete', id: menu.id, told: family.told });
@@ -124,8 +127,8 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
     return w ? branchState(st, w)?.notOnRemote : undefined;
   });
   const lose = useDeletePlan(menu.id, menu.action === 'delete' && ws?.kind === 'worktree' && !ws.external);
-  // What it has running (servers, Docker containers, processes, terminals): all of it stops (BLG-1173).
-  const open = useLeavePreview(menu.id, ws?.kind === 'worktree');
+  // What it has running (servers, processes, terminals): all of it stops (BLG-1173). Its containers: as picked (BLG-1839).
+  const open = useLeavePreview(menu.id, ws !== undefined && ws.kind !== 'main');
   // Delete pressed before the commit check answered: it goes as soon as the check finds nothing to lose.
   const [deleteAsked, setDeleteAsked] = useState(false);
   const removed = [...new Set([...env, ...others.flatMap((o) => o.env)].flatMap((c) => c.removed))];
@@ -134,6 +137,9 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
   const all = withEnv && removeToo && env.some((c) => c.removed.length) ? '-all' : '';
   /** Carry its variables and save in Beluga first (it reads the worktree's files, so before they go), then the option. */
   const go = (option: string, from = pick): void => {
+    // Read now: the picks go with the dialog.
+    const leaving = option.startsWith('confirm-delete') ? 'delete' : 'archive';
+    const docker = [...dockerPicks.current].map(([id, choice]) => [id, choice(leaving)] as const);
     const first = [...(carry && ownVars.length ? [api.env.carryWorktree(menu.id)] : []), ...(saveEnv && env.length ? [api.workspaces.saveEnvInBeluga(menu.id)] : [])];
     void Promise.allSettled(first)
       .then(async () => {
@@ -145,10 +151,15 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
           if (copyEnv && o.env.length) await api.workspaces.applyEnvBack(o.id, removeToo, true).catch(() => undefined);
         }
       })
-      .then(() => {
-        family.answer();
-        from(option);
-      });
+      // One that could not be saved stops it: a container picked to stay must not go.
+      .then(() => Promise.all(docker.map(([id, choice]) => api.workspaces.chooseDocker(id, choice))))
+      .then(
+        () => {
+          family.answer();
+          from(option);
+        },
+        (err: unknown) => toast(client, `Nothing was ${leaving === 'delete' ? 'deleted' : 'archived'}: Beluga couldn’t save what to do with its containers. ${err instanceof Error ? err.message : String(err)}`, 'error'),
+      );
   };
   const remove = (): void => go(withEnv ? `confirm-delete-env${all}` : 'confirm-delete', pickDelete);
   useEffect(() => {
@@ -159,14 +170,14 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
   }, [deleteAsked, lose, family.checked, family.loses]);
   if (!ws) return null;
   // A worktree's lists what closes with it: wide, so its rows and commands read on one line.
-  const wide = ws.kind === 'worktree' || family.worktrees.length > 0;
+  const wide = ws.kind === 'worktree' || Boolean(open?.containers.length) || family.worktrees.length > 0;
   const action = menu.action === 'delete' ? 'delete' : 'archive';
   const closes =
-    ws.kind === 'worktree' || family.worktrees.length ? (
+    open || family.worktrees.length ? (
       <>
-        {ws.kind === 'worktree' ? <WhatCloses open={open} action={action} /> : null}
+        <WhatCloses id={ws.id} open={open} action={action} picks={dockerPicks} />
         {family.worktrees.map((w) => (
-          <FamilyCloses key={w.id} id={w.id} name={w.name} action={action} />
+          <FamilyCloses key={w.id} id={w.id} name={w.name} action={action} picks={dockerPicks} />
         ))}
       </>
     ) : null;

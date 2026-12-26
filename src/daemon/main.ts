@@ -16,6 +16,7 @@ import { openWithSystem } from '../core/local.js';
 import { IPC_VERSION, STOPPED_REASON } from '../ipc/protocol.js';
 import { type Core, buildCore } from './core.js';
 import type { Recorder } from '../core/blackbox/recorder.js';
+import { isFileGone } from '../shared/file-gone.js';
 import { blackbox } from '../core/blackbox/recorder.js';
 import { startBlackbox } from './blackbox.js';
 import { clearDaemonInfo, writeDaemonInfo } from './files.js';
@@ -298,7 +299,8 @@ export async function runDaemon(config: Config, opts: DaemonOptions): Promise<vo
   process.on('unhandledRejection', (err) => {
     log(`unhandled: ${errorText(err)}`);
     box.incident('unhandled rejection', err instanceof Error ? (err.stack ?? err.message) : String(err));
-    daemon.core.session.toast(`Something went wrong: ${errorText(err)}`.slice(0, 200), 'error');
+    // Work of its own that met a file deleted meanwhile: the log has it, nobody has to act on it.
+    if (!isFileGone(err)) daemon.core.session.toast(`Something went wrong: ${errorText(err)}`.slice(0, 200), 'error');
   });
   // Everyone's screens and the room hang off this process: log a stray throw rather than die.
   process.on('uncaughtException', (err) => {

@@ -98,6 +98,34 @@ export function resolveMention(token: string, world: MentionWorld): MentionRef |
   return pathRef(token, world);
 }
 
+/**
+ * Whether `typed`, right after a mention that already names something, may go on to a longer name
+ * ("@BLG-6" then "9", "@ata" then "k" for "@atakan", "@src/" then "a"): the mention isn't finished yet.
+ */
+export function mentionGoesOn(piece: { readonly raw: string; readonly ref: MentionRef }, typed: string, world: MentionWorld): boolean {
+  // A digit always makes another number, on the board or not: never the shorter task and a stray digit.
+  if (piece.ref.kind === 'task') return /^\d/.test(typed);
+  const token = lower(piece.raw.slice(1) + typed);
+  const friends = world.friends.map((f) => friendMention(f.name).slice(1));
+  const names = [
+    'claudes',
+    ...friends,
+    ...[...world.peers.map((p) => p.name), ...friends].map((n) => `claude:${n}`),
+    ...(world.agents ?? []).map((a) => a.tag.slice(1)),
+    ...world.workspaces.map((w) => w.label.slice(1)),
+    ...world.projects.map((p) => p.name),
+    ...(world.places ?? []).map((p) => p.tag),
+    ...(world.tasks ?? []).map((t) => t.key),
+  ];
+  if (names.some((n) => lower(n).startsWith(token))) return true;
+  if (!world.entries) return false;
+  const dir = token.includes('/') ? (piece.raw.slice(1) + typed).slice(0, token.lastIndexOf('/')) : '';
+  const entries = world.entries(dir);
+  // A folder just opened, its files not read yet: they may be what's typed.
+  if (!entries) return piece.ref.kind === 'folder';
+  return entries.some((e) => lower(`${dir ? `${dir}/` : ''}${e.name}${e.dir ? '/' : ''}`).startsWith(token));
+}
+
 export type MentionPiece = { readonly text: string } | { readonly raw: string; readonly ref: MentionRef };
 
 /** A line of text cut into plain text and the mentions it makes (only those that name something). */

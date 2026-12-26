@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
-import { isChatFile, isOwnImageFile, isHomeScratchFile, isProofFile, realPaste } from '../core/attachments.js';
+import { isChatFile, isOwnImageFile, isHomeScratchFile, isProofFile, isStepFile, realPaste } from '../core/attachments.js';
 import { isDotenvPath, isNeverSent, isOnlyBelugaPrivate, isReceivedTaskFile, isSecretPath, realOf } from '../core/shares.js';
 import { expandHome } from '../core/home-path.js';
 import { type MainWrites, mayWrite, runsApproved, runsOnlyApproved } from './main-writes.js';
@@ -211,6 +211,12 @@ export interface PolicyContext {
    * Read; other files in Beluga's folder stay secret (BLG-1248).
    */
   readonly pastes?: ReadonlySet<string>;
+  /**
+   * With yourRun, in a whale run's conversation: that run's own folder (~/.beluga/sentinel/runs/<runId>).
+   * Its prompt names its steps' outputs there, so it may Read and Grep those files, each by its path;
+   * the rest of the folder and other runs stay secret.
+   */
+  readonly stepFolder?: string;
   /**
    * A chat with no project: the main folders of your projects. It changes none of them: it moves
    * itself a worktree of one first (work_in_project).
@@ -803,6 +809,8 @@ function decideToolPlain(toolName: string, input: Record<string, unknown>, ctx: 
     if (toolName === 'Read' && ctx.yourRun && isChatFile(target) && !isSecretPath(path.basename(realOf(target)))) return 'allow';
     // A long paste Beluga kept and named in a message of this run (BLG-1248): your own run reads it.
     if (toolName === 'Read' && ctx.yourRun && namedPaste(target, ctx)) return 'allow';
+    // An earlier step's output of the whale run this conversation is: its prompt says to read that file.
+    if ((toolName === 'Read' || toolName === 'Grep') && ctx.yourRun && ctx.stepFolder && isStepFile(target, ctx.stepFolder)) return 'allow';
     // A secret a friend approved sending you (BLG-209) is your user's file now: your own Claude may read it, once you say so.
     if (ctx.dotenv && isReceivedTaskFile(target) && !namesOf(toolName, input).some(isSecretPath)) return 'ask';
     const real = realOf(target);

@@ -13,7 +13,7 @@ describe('the right panel’s dock', () => {
 
   it('a saved start layout is made whole: every tab once, nothing unknown', () => {
     expect(normalizeLayout(undefined)).toEqual(DEFAULT_LAYOUT);
-    expect(normalizeLayout({ top: ['terminal', 'nope', 'terminal'], bottom: ['terminal', 'files'] })).toEqual({ top: ['plan', 'terminal', 'sources', 'scratch', 'changes', 'info', 'phone'], bottom: ['files', 'desktop', 'background'] });
+    expect(normalizeLayout({ top: ['terminal', 'nope', 'terminal'], bottom: ['terminal', 'files'] })).toEqual({ top: ['plan', 'terminal', 'sources', 'scratch', 'changes', 'info', 'phone'], bottom: ['files', 'desktop', 'background', 'docker'] });
   });
 
   it('keeps an arrangement per set of tabs, the oldest forgotten, and only ones Dockview can read', () => {

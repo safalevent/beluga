@@ -394,7 +394,9 @@ through `companion.files.*` and `companion.terminals` / `termOpen` / `termClose`
   cuts the recording at your pauses, `src/shared/voice-phrases.ts`, and sends each as it's cut, with
   the words before it as Whisper's `prompt`). The phone `put`s a 16 kHz mono WAV (`audio/wav`, only
   that phone's ref); the Mac runs Whisper Turbo or Parakeet v3 on its GPU (whisper.cpp through
-  `@fugood/whisper.node`, `src/core/voice.ts`, one model loaded for the phone and the Mac app),
+  `@fugood/whisper.node`, `src/core/voice.ts`, one model loaded for the phone and the Mac app; on
+  Linux and Windows `src/core/voice-engine.ts` runs it in a process of its own, on the graphics card
+  (its support is a download in Settings › Voice, `voice-gpu.ts`) or the processor, whichever is faster),
   deletes the recording and answers `{text, language?, ms}`. Models (`src/shared/voice-models.ts`)
   come once, into `~/.beluga/voice`, the first time they're asked for; until one is here,
   `transcribe` starts it and says how far it is, and the phone writes it down itself.

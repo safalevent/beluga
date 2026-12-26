@@ -10,7 +10,7 @@ import { fakeCm, verb } from './fake-cm.js';
  * History finds the changesets that touched a path.
  */
 
-vi.mock('../src/workspaces/leftovers.js', async (importReal) => ({ ...(await importReal<object>()), closeLeftovers: async () => ({ processes: 0, containers: 0, projects: [] }) }));
+vi.mock('../src/workspaces/leftovers.js', async (importReal) => ({ ...(await importReal<object>()), closeLeftovers: async () => ({ processes: 0 }) }));
 
 const { WorkspaceManager } = await import('../src/workspaces/manager.js');
 const { WorkspaceStore } = await import('../src/workspaces/store.js');

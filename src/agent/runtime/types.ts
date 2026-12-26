@@ -168,6 +168,10 @@ export type SignInEnv = () => Readonly<Record<string, string>>;
  */
 export interface CompletionRequest {
   readonly prompt: string;
+  /** The prompt, once it's there, in place of `prompt`: a runtime that can opens itself meanwhile, so the answer comes sooner. */
+  readonly later?: Promise<string>;
+  /** Someone waits for this one: as little thinking as the model allows. */
+  readonly quick?: boolean;
   /** Pictures the prompt is about (a chat's pasted images), before its text. Given: the prompt streams in. */
   readonly images?: ReadonlyArray<{ readonly mime: string; readonly data: string }>;
   /** The whole system prompt (instead of the runtime's own). */

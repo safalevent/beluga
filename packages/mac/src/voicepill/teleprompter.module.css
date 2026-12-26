@@ -19,7 +19,7 @@
   position: absolute;
   top: 0;
   left: 0;
-  color: #fff;
+  color: var(--pill-ink, #fff);
   font-size: 14.5px;
   font-weight: 500;
   line-height: 22px;
@@ -29,7 +29,7 @@
 }
 .quiet .line {
   font-size: 13px;
-  color: rgba(255, 255, 255, 0.78);
+  color: color-mix(in srgb, var(--pill-ink, #fff) 78%, transparent);
 }
 /* A letter rises into the line from just under it. */
 .letter {

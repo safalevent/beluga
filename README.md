@@ -260,7 +260,7 @@ A phone app shows what Beluga on your computer is doing and lets you answer what
 </p>
 <p align="center"><sub>Your Beluga app stays on the computer in front of you. The work runs on the computer you pick.</sub></p>
 
-Your Beluga app stays on the computer in front of you, with its own windows and shortcuts. Your other computers, a Mac mini, an AWS or Azure server, a Linux box, do the work: worktrees, Claude Code runs, plans, sentinels and dev servers run there, and your desktop app and phone show it live. One setting sends all new work to a computer (Settings › Your Computers › Run New Work On, or Best Available for whichever has the most room), or pick per task with **Runs on**, beside the mode and model.
+Your Beluga app stays on the computer in front of you, with its own windows and shortcuts. Your other computers, a Mac mini, an AWS or Azure server, a Linux box, do the work: worktrees, Claude Code runs, plans, whales and dev servers run there, and your desktop app and phone show it live. One setting sends all new work to a computer (Settings › Your Computers › Run New Work On, or Best Available for whichever has the most room), or pick per task with **Runs on**, beside the mode and model.
 
 ### Set one up
 

@@ -52,6 +52,7 @@ import { type ReadyModel, choicesOf, modelWentAway, noModelWords, takeOverNote, 
 import { type Measured, keptWords, measureFrom, readOutput } from './metrics.js';
 import { asSentinel } from './acting.js';
 import { lookedAt } from './looked.js';
+import { headOf, tailOf } from '../text-cut.js';
 import { sentinelRunPrompt, stepMaterial } from './prompt.js';
 import { wallOf } from './clock.js';
 import { type RenderContext, dateText, jsonInside, render } from './render.js';
@@ -366,11 +367,13 @@ export interface ActiveRun {
 
 /** Kept on the run and in the state; the whole output is in the run's folder. */
 export const OUTPUT_KEPT = 16 * 1024;
-/** SENTINEL_PREVIOUS is cut to this. */
+/** WHALE_PREVIOUS is cut to this. */
 const PREVIOUS_MAX = 256 * 1024;
+/** Up to this it goes under its old name too (SENTINEL_PREVIOUS). */
+const PREVIOUS_TWICE_MAX = 64 * 1024;
 
 type StepEnd =
-  /** `data`: what the next steps get as $SENTINEL_PREVIOUS_FILE instead of the output (a Keep the numbers step's rows, as JSON). */
+  /** `data`: what the next steps get as $WHALE_PREVIOUS_FILE instead of the output (a Keep the numbers step's rows, as JSON). */
   | { readonly kind: 'done'; readonly output: string; readonly channel?: string; readonly ms?: number; readonly data?: unknown }
   | { readonly kind: 'failed'; readonly why: string; readonly output?: string; readonly channel?: string; readonly ms?: number }
   | { readonly kind: 'skip'; readonly reason: string; readonly output?: string; readonly channel?: string }
@@ -468,7 +471,7 @@ export class SentinelRunner {
         }
         outputs.push({ name: step.name, output, ...(file ? { file } : {}) });
       }
-      const kept = output === undefined ? {} : { output: output.slice(0, OUTPUT_KEPT) };
+      const kept = output === undefined ? {} : { output: headOf(output, OUTPUT_KEPT) };
       const channel = result.channel ? { channel: result.channel } : {};
       if (result.channel && step.kind === 'claude') set({ channel: result.channel });
       if (step.kind === 'script' && result.kind !== 'stopped') {
@@ -944,7 +947,7 @@ export class SentinelRunner {
         return spec ? { ...m, ...(spec.label ? { label: spec.label } : {}), ...(spec.unit ? { unit: spec.unit } : {}), ...(spec.better ? { better: spec.better } : {}) } : m;
       });
       missing = step.metrics.filter((m) => !said.some((x) => x.name === m.name)).map((m) => m.name);
-      if (!found.length) return { kind: 'failed', why: 'The agent kept no numbers: its step calls sentinel_measure for each one it finds' };
+      if (!found.length) return { kind: 'failed', why: 'The agent kept no numbers: its step has to keep each one it finds' };
     } else {
       let data: unknown;
       let raw: string | undefined;
@@ -1191,15 +1194,22 @@ export class SentinelRunner {
     }
     const previous = outputs.at(-1)?.output ?? '';
     const previousFile = outputs.at(-1)?.file ?? '';
-    const env = {
-      ...this.deps.envFor(cwd, s),
-      SENTINEL_RUN_DIR: this.deps.folders.folder(active.run.id) ?? '',
+    const given = {
+      WHALE_RUN_DIR: this.deps.folders.folder(active.run.id) ?? '',
       // At most 64 KB of payload (an environment variable that big fails the spawn on macOS).
-      SENTINEL_TRIGGER: JSON.stringify({ ...active.run.trigger, ...(active.run.trigger.payload !== undefined ? { payload: capPayload(active.run.trigger.payload) } : {}) }),
-      SENTINEL_PREVIOUS: previous.length > PREVIOUS_MAX ? previous.slice(0, PREVIOUS_MAX) : previous,
+      WHALE_TRIGGER: JSON.stringify({ ...active.run.trigger, ...(active.run.trigger.payload !== undefined ? { payload: capPayload(active.run.trigger.payload) } : {}) }),
+      WHALE_PREVIOUS: previous.length > PREVIOUS_MAX ? previous.slice(0, PREVIOUS_MAX) : previous,
       // The whole of it, uncut, in the run's folder ('' when there's none, or it's kept in memory).
-      SENTINEL_PREVIOUS_FILE: previousFile,
+      WHALE_PREVIOUS_FILE: previousFile,
     };
+    const env: Record<string, string> = {
+      ...this.deps.envFor(cwd, s),
+      ...given,
+      // Their names before: saved scripts still read them.
+      ...Object.fromEntries(Object.entries(given).map(([name, value]) => [name.replace(/^WHALE_/, 'SENTINEL_'), value])),
+    };
+    // Twice a big output can be more than a spawn takes: only the name its script reads has it (the old one, when it says neither).
+    if (previous.length > PREVIOUS_TWICE_MAX) delete env[/WHALE_PREVIOUS\b/.test(`${step.command}\n${code ?? ''}`) ? 'SENTINEL_PREVIOUS' : 'WHALE_PREVIOUS'];
     const remaining = Math.max(0, active.deadline - this.deps.now());
     const own = Math.min(3600, Math.max(1, step.timeoutSec)) * 1000;
     const limit = Math.min(own, remaining);
@@ -1250,7 +1260,7 @@ export class SentinelRunner {
   private notifyStep(active: ActiveRun, step: NotifyStep, outputs: Outputs): StepEnd {
     const ctx = this.context(active, outputs, step);
     // What a template fills in (the trigger's payload among it) may hold a secret: never in a notification.
-    const title = firstLine(this.clean(active.sentinel, render(step.title?.trim() || '{{sentinel}}', ctx)), 120) || active.sentinel.name;
+    const title = firstLine(this.clean(active.sentinel, render(step.title?.trim() || '{{whale}}', ctx)), 120) || active.sentinel.name;
     const body = this.clean(active.sentinel, (step.body?.trim() ? render(step.body, ctx) : firstLine(ctx.previous ?? '', 200)) || 'It ran');
     const channel = active.run.channel;
     // The run's id is the key: its end isn't told again.
@@ -1384,15 +1394,16 @@ export const runSentinelShell: SentinelShell = (command, cwd, timeoutMs, env, si
       windowsHide: true,
       env: { ...(opts?.bare ? baseEnv() : process.env), ...env, CI: '1', GIT_TERMINAL_PROMPT: '0', NO_COLOR: '1', TERM: 'dumb', PAGER: 'cat', GIT_PAGER: 'cat' },
     });
-    const take = (chunk: Buffer): void => {
-      out += chunk.toString('utf8');
+    const take = (chunk: string): void => {
+      out += chunk;
       if (out.length > MAX_OUTPUT) {
-        out = out.slice(out.length - MAX_OUTPUT);
+        out = tailOf(out, MAX_OUTPUT);
         truncated = true;
       }
     };
-    child.stdout?.on('data', take);
-    child.stderr?.on('data', take);
+    // Decoded by the stream: a character split between two chunks stays whole.
+    child.stdout?.setEncoding('utf8').on('data', take);
+    child.stderr?.setEncoding('utf8').on('data', take);
     const kill = (): void => killTree(child);
     const timer = setTimeout(() => {
       timedOut = true;

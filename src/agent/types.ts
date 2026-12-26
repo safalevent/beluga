@@ -179,6 +179,8 @@ export interface AgentRunInput {
    * adds to it as your follow-ups join the run, so the policy reads it live.
    */
   readonly pastes?: ReadonlySet<string>;
+  /** Your own run in a whale run's conversation: the folder with that run's step outputs (policy.ts PolicyContext.stepFolder). */
+  readonly stepFolder?: string;
   /** Ask the person who made the request: Claude's questions, or a plan to approve. */
   readonly askUser?: (question: ClaudeQuestion) => Promise<ClaudeAnswer>;
   /** Plan first (read-only investigation, then a plan to approve) instead of acting right away. */

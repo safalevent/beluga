@@ -8,17 +8,17 @@ import { isSentinelView } from '../sentinel/sentinel-model.js';
  * tested on its own.
  */
 
-export type PanelTab = 'changes' | 'files' | 'terminal' | 'info' | 'history' | 'scratch' | 'background' | 'phone' | 'plan' | 'sources' | 'desktop';
+export type PanelTab = 'changes' | 'files' | 'terminal' | 'info' | 'history' | 'scratch' | 'background' | 'docker' | 'phone' | 'plan' | 'sources' | 'desktop';
 
-/** Every tab in its fixed place: ⌥⌘1 is always Scratch, ⌥⌘2 Changes, ⌥⌘3 Files, ⌥⌘4 Info, ⌥⌘5 Terminal, ⌥⌘6 History, ⌥⌘7 Background, ⌥⌘8 Phone. Plan, Sources (an Ask chat's, BLG-64) and Desktop have no key of their own. */
-export const PANEL_TABS: readonly PanelTab[] = ['scratch', 'changes', 'files', 'info', 'terminal', 'history', 'background', 'phone', 'plan', 'sources', 'desktop'];
+/** Every tab in its fixed place: ⌥⌘1 is always Scratch, ⌥⌘2 Changes, ⌥⌘3 Files, ⌥⌘4 Info, ⌥⌘5 Terminal, ⌥⌘6 History, ⌥⌘7 Background, ⌥⌘8 Phone. Plan, Sources (an Ask chat's, BLG-64), Desktop and Docker have no key of their own. */
+export const PANEL_TABS: readonly PanelTab[] = ['scratch', 'changes', 'files', 'info', 'terminal', 'history', 'background', 'phone', 'plan', 'sources', 'desktop', 'docker'];
 
-export const PANEL_LABELS: Record<PanelTab, string> = { changes: 'Changes', files: 'Files', terminal: 'Terminal', info: 'Info', history: 'History', scratch: 'Scratch', background: 'Background', phone: 'Phone', plan: 'Plan', sources: 'Sources', desktop: 'Desktop' };
+export const PANEL_LABELS: Record<PanelTab, string> = { changes: 'Changes', files: 'Files', terminal: 'Terminal', info: 'Info', history: 'History', scratch: 'Scratch', background: 'Background', docker: 'Docker', phone: 'Phone', plan: 'Plan', sources: 'Sources', desktop: 'Desktop' };
 
 /**
  * The panel is a dock (Dockview): its tabs sit in groups you arrange by dragging, side by side or
  * one above the other. They start as two groups: what Claude made on top (Scratch, Changes, Files,
- * Info) and what runs below (Terminal, Background). History is Changes' second view, not a tab of its own.
+ * Info) and what runs below (Terminal, Background, Docker). History is Changes' second view, not a tab of its own.
  */
 export interface PanelLayout {
   readonly top: readonly PanelTab[];
@@ -26,8 +26,8 @@ export interface PanelLayout {
 }
 
 /** The tabs with a place of their own (every one of them is in exactly one group). */
-export const SLOTS: readonly PanelTab[] = ['plan', 'sources', 'scratch', 'changes', 'files', 'info', 'terminal', 'desktop', 'background', 'phone'];
-export const DEFAULT_LAYOUT: PanelLayout = { top: ['plan', 'sources', 'scratch', 'changes', 'files', 'info', 'phone'], bottom: ['terminal', 'desktop', 'background'] };
+export const SLOTS: readonly PanelTab[] = ['plan', 'sources', 'scratch', 'changes', 'files', 'info', 'terminal', 'desktop', 'background', 'docker', 'phone'];
+export const DEFAULT_LAYOUT: PanelLayout = { top: ['plan', 'sources', 'scratch', 'changes', 'files', 'info', 'phone'], bottom: ['terminal', 'desktop', 'background', 'docker'] };
 
 /**
  * What a dock's group can show: one of the panel's tabs, or the center's own content ('main': the
@@ -61,8 +61,8 @@ export function normalizeLayout(raw: unknown): PanelLayout {
 /** The dock's tabs for what's on screen, in their fixed order (a project's home has History in Changes' place). */
 export const slotsFor = (available: readonly PanelTab[]): PanelTab[] => SLOTS.filter((slot) => available.some((t) => slotOf(t) === slot));
 
-/** Views with the same tabs share one arrangement (a worktree's, a chat's, a project's page…). */
-export const layoutKey = (available: readonly PanelTab[]): string => slotsFor(available).join('+');
+/** Views with the same tabs share one arrangement (a worktree's, a chat's, a project's page…). Docker comes and goes with its containers, and changes none. */
+export const layoutKey = (available: readonly PanelTab[]): string => slotsFor(available).filter((t) => t !== 'docker').join('+');
 
 /**
  * How the dock starts for these tabs: the top group and the one below it, in the order of `start`
@@ -217,8 +217,10 @@ type WsKind = 'chat' | 'main' | 'worktree' | string;
  * you. Not beside a project's chats: nothing there is about the phone. A project chat with plans
  * of its own (`plan`: chatPlans on) has its Plan tab first.
  */
-export function panelTabsFor(view: View, wsKind?: WsKind, phone = false, plan = false, ask = false, desktop = false): PanelTab[] {
-  const viewTabs = tabsOfView(view, wsKind);
+export function panelTabsFor(view: View, wsKind?: WsKind, phone = false, plan = false, ask = false, desktop = false, docker = false): PanelTab[] {
+  const own = tabsOfView(view, wsKind);
+  // The project has containers (BLG-1840): beside what runs, on its chats and on its page.
+  const viewTabs: PanelTab[] = docker && (view.kind === 'workspace' || view.kind === 'project') ? [...own, 'docker'] : own;
   // On a Linux computer's page (BLG-1535): its desktop, beside the terminal.
   const tabs: PanelTab[] = desktop && viewTabs.includes('terminal') ? [...viewTabs, 'desktop'] : viewTabs;
   if (plan && view.kind === 'workspace' && wsKind === 'chat') return ['plan', ...tabs];
@@ -230,7 +232,7 @@ export function panelTabsFor(view: View, wsKind?: WsKind, phone = false, plan = 
 function tabsOfView(view: View, wsKind?: WsKind): PanelTab[] {
   // Scratch: what Claude saves to the workspace's .beluga/scratch/ while it works, live.
   // Background: the commands Claude and its agents run there in the background (dev servers, tests), live.
-  if (view.kind === 'workspace') return wsKind === 'chat' ? ['scratch', 'files', 'info', 'terminal', 'background'] : PANEL_TABS.filter((t) => t !== 'phone' && t !== 'sources' && t !== 'plan' && t !== 'desktop');
+  if (view.kind === 'workspace') return wsKind === 'chat' ? ['scratch', 'files', 'info', 'terminal', 'background'] : PANEL_TABS.filter((t) => t !== 'phone' && t !== 'sources' && t !== 'plan' && t !== 'desktop' && t !== 'docker');
   // A project's home (and its History page): its main folder's Files, and the project's history too.
   if (view.kind === 'project') return ['history', 'files', 'info', 'terminal'];
   // A plan's page is the plan and its chat, side by side; the Tasks board, a task's page and the plans have the whole window.

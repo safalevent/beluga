@@ -24,7 +24,7 @@ import { fitHeight } from '../lib/fit-height.js';
 import { useChatMentions } from '../chat/Mention.js';
 import type { MentionWorld } from '../chat/mentions.js';
 import { withChatWords } from '@beluga/shared/chat-ref.js';
-import { caretAfter, suggestAt, typedMention } from '@beluga/ui/suggest.js';
+import { caretAfter, suggestAt, typingMention } from '@beluga/ui/suggest.js';
 import { caretOnDraw, useCaret } from '../chat/use-caret.js';
 import { PendingTray } from './ChatFiles.js';
 import { addBlobs, addPaths, restorePending, takePending, usePending } from './attachments.js';
@@ -150,7 +150,7 @@ export function NetComposer({ id, placeholder, people, me, send, addPeople, note
   // Your chats and worktrees by title, only while an "@" is being typed (each title reads the log).
   // "@" typed in the middle of the words too: what's typed up to the caret.
   const caret = useCaret(text, ref);
-  const chats = useChatMentions(id, typedMention(typeof caret === 'number' ? text.slice(0, caret) : text) !== undefined);
+  const chats = useChatMentions(id, typingMention(typeof caret === 'number' ? text.slice(0, caret) : text));
   const items = useMemo(
     () => (text ? suggestAt(text, caret, (head) => channelSuggestions(head, { people, admin: Boolean(addPeople), friends, tasks, projects, chats })) : []),
     [text, caret, people, addPeople, friends, tasks, projects, chats],
@@ -245,7 +245,7 @@ export function NetComposer({ id, placeholder, people, me, send, addPeople, note
     });
   };
   // Speaking instead of typing (Settings › Voice): the words come here when this is the box you're in.
-  useDictationTarget(ref, submit);
+  useDictationTarget(ref, submit, `network:${id}`);
   const sendKeys = prefs.sendWith === 'enter' ? '↩' : chordLabel('Cmd+Enter');
   const label = ask ? `${askLabel(ask)} · ` : '';
   return (

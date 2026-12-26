@@ -37,13 +37,13 @@ test('Settings › Voice suggests a model and records the talk shortcut', async 
   await expect(page.getByText(/Suggested for English: Parakeet/)).toBeVisible();
 
   // A letter alone would type: refused. ⌃⌥V is taken.
-  await page.getByRole('button', { name: '⌥Space' }).click();
-  await expect(page.getByRole('button', { name: 'Press Keys…' })).toBeVisible();
+  await page.getByRole('button', { name: 'Talk: ⌥Space. Change' }).click();
+  await expect(page.getByText('Hold one or more of these and press a key')).toBeVisible();
   await page.keyboard.press('v');
   await expect(page.getByText(/would type: add ⌘, ⌃ or ⌥/)).toBeVisible();
   await page.keyboard.press('Control+Alt+KeyV');
-  await expect(page.getByRole('button', { name: '⌃⌥V' })).toBeVisible();
-  await page.getByRole('button', { name: 'Clear' }).click();
+  await page.getByRole('button', { name: 'Talk: ⌃⌥V. Change' }).click();
+  await page.keyboard.press('Backspace');
   await expect(page.getByText('None: use the microphone beside Send.')).toBeVisible();
 });
 

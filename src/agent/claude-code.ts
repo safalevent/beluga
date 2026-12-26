@@ -1,6 +1,5 @@
-import { createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
-import { createReadStream, createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { chmod, rename, rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -8,6 +7,7 @@ import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { promisify } from 'node:util';
 import { belugaHome } from '../core/home.js';
+import { sha512 } from '../shared/sha512.js';
 import { tarCommand } from '../shared/tar.js';
 
 /**
@@ -141,13 +141,6 @@ export function claudeCodeCommand(): string {
   } catch {
     return 'claude';
   }
-}
-
-/** The base64 sha512 of a file, as npm's integrity writes it. */
-async function sha512(file: string): Promise<string> {
-  const hash = createHash('sha512');
-  await pipeline(createReadStream(file), hash);
-  return `sha512-${hash.digest('base64')}`;
 }
 
 /** The tarball from the web, counting bytes as they come. */

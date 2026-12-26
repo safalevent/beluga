@@ -28,6 +28,12 @@ import { WorkspaceStore } from './store.js';
 import { migrateMainConversations, repairChatTitles } from './main-migration.js';
 import { within } from './bounded-run.js';
 import { type LeavePreview, NOTHING_OPEN, closeLeftovers, openIn, inUse } from './leftovers.js';
+import { type LeaveContext, NO_DOCKER, type Settled, leavingDocker, settleDocker } from './docker-leave.js';
+import type { DockerPlace } from './docker-rules.js';
+import type { DockerWatch } from './docker-watch.js';
+import { SETTLED_MS, type SeenPlace, seenByProject, unsettled } from './docker-seen.js';
+import type { DockerByProject } from '../shared/docker-seen.js';
+import type { Inspected } from './docker.js';
 import { applySnapshot, dropSnapshots, forkRef, snapshot, snapshotBase } from './snapshots.js';
 import { archivedChanges, type ArchiveManifest, type ArchivePhase, type ArchivePreview, archiveWorktree, dropArchive, freeSpace, planArchive, previewOf, readManifest, restoreWorktree, samePath, sweepArchivedLeftovers, sweepPartialArchives } from './archive.js';
 import { worktreeOrigin } from './origin.js';
@@ -96,6 +102,7 @@ import { Turns } from './turns.js';
 import { type TurnOwner, cantSwitch, forgetTurn, hand } from './turns-git.js';
 import type { CopyChoice, CopyKind, CopyMode } from '../shared/worktree-copy.js';
 import type { WhenDonePick } from '../shared/when-done.js';
+import { type DockerChoice, type DockerRule, type Leaving, rememberedRule } from '../shared/docker-choice.js';
 import { formatBytes } from '../shared/format.js';
 import { PROJECT_DIR, sentFolder } from '../shared/scratch-dir.js';
 import { copyScratch, dropSent } from './scratch.js';
@@ -108,6 +115,8 @@ import type { MainWrites } from '../agent/main-writes.js';
 export const LEAVE_PREVIEW_MS = 8_000;
 /** How long Delete and Archive wait for what a worktree runs to stop before going on anyway. */
 export const CLOSE_LEFTOVERS_MS = 20_000;
+/** A pick in the dialog counts for the archive or delete right after it, never for one much later. */
+const DOCKER_CHOICE_MS = 5 * 60_000;
 
 /** Letters with their marks taken off ("çatal ığdır" → "catal igdir"), so a name in another language keeps its letters in a slug. */
 export const plainLetters = (s: string): string => s.toLowerCase().normalize('NFKD').replace(/\p{M}/gu, '').replace(/ı/g, 'i');
@@ -286,6 +295,10 @@ export class WorkspaceManager {
   private forks = new Map<string, ForkOf>();
   /** Chats that write in a main folder (core/main-writers.ts): who does now, and when none does. `forId`: the worktree that waits, told whom it waits for. */
   mainGate?: { writer(root: string): string | undefined; free(root: string, forId?: string): Promise<void> };
+  /** Which chat made or uses what in Docker (docker-watch.ts); unset in the demo and in tests: only Docker's own words count. */
+  dockerWatch?: DockerWatch;
+  /** What was picked in the dialog for the containers of a chat that is about to go. */
+  private readonly dockerChoices = new Map<string, { readonly choice: DockerChoice; readonly at: number }>();
   /** A remote's default branch learned while fetching, for repos without origin/HEAD (by root). */
   private remoteDefaults = new Map<string, string>();
   /** Worktree branches (root and branch) already checked for a fork pull request's head to follow: git asked once each. */
@@ -1955,8 +1968,9 @@ export class WorkspaceManager {
     let gone: string | undefined;
     // What it has running (test runs, servers, Docker containers) goes first: nothing keeps running for a folder that's gone.
     // Capped like Delete's: a stuck ps, lsof or Docker never holds the archive.
-    const closed = ws.kind === 'worktree' ? await within(closeLeftovers(ws.path), CLOSE_LEFTOVERS_MS, () => undefined) : undefined;
-    // Its own Compose projects: their volumes (its data) stay while it's archived, and go when it's deleted.
+    if (ws.kind === 'worktree') await within<unknown>(closeLeftovers(ws.path), CLOSE_LEFTOVERS_MS, () => undefined);
+    const closed = await this.settleDocker(ws, 'archive');
+    // Its own Compose projects: what is left of them is offered when it's deleted.
     const dockerProjects = [...new Set([...(ws.dockerProjects ?? []), ...(closed?.projects ?? [])])];
     if (ws.plasticTask?.pendingMode) {
       // Its folder goes; what it put in the main folder stays there, pending. Work that isn't there yet would be lost.
@@ -2237,12 +2251,93 @@ export class WorkspaceManager {
     clearFolder(dir, this.projects.flatMap((p) => p.workspaces).filter((w) => w.kind === 'worktree' && !w.archived && existsSync(w.path)).map((w) => real(w.path)).filter((p) => p.startsWith(at)));
   }
 
-  /** What deleting or archiving a worktree would close: its servers, processes and Docker containers (BLG-1173). */
+  /**
+   * What deleting or archiving a worktree would close: its servers and processes (BLG-1173), and what it
+   * has in Docker, with what happens to each. A chat with no worktree has only what its agent started in Docker.
+   */
   async leavePreview(id: string): Promise<LeavePreview | undefined> {
     const ws = this.require(id);
-    if (ws.kind !== 'worktree' || !ws.path) return undefined;
+    if (ws.kind === 'main' || !ws.path) return undefined;
+    const look = async (): Promise<LeavePreview> => {
+      const [open, docker] = await Promise.all([ws.kind === 'worktree' ? openIn(ws.path) : NOTHING_OPEN, inMainFolder(ws) ? NO_DOCKER : leavingDocker(this.dockerContext(ws))]);
+      return { ...open, ...docker };
+    };
     // A slow Mac answers "couldn't tell" rather than leave the dialog looking for good.
-    return within(openIn(ws.path), LEAVE_PREVIEW_MS, () => ({ ...NOTHING_OPEN, unknown: true }));
+    return within(look(), LEAVE_PREVIEW_MS, () => ({ ...NOTHING_OPEN, unknown: true }));
+  }
+
+  /** The chats and worktrees there now, each with the folder that is its alone. */
+  dockerPlaces(): DockerPlace[] {
+    return this.projects.flatMap((p) => p.workspaces.filter((w) => w.kind !== 'main' && !w.archived && !w.pending).map((w) => this.dockerPlace(w)));
+  }
+
+  private dockerPlace(ws: Workspace): DockerPlace {
+    const alone = ws.kind === 'worktree' ? !inMainFolder(ws) : ws.projectRoot === '' && this.isChatScratch(ws.path);
+    return { id: ws.id, name: ws.name, createdAt: ws.createdAt, ...(alone && ws.path ? { dir: ws.path } : {}) };
+  }
+
+  /** What each project (and each chat with none) has in Docker, for the Docker tab. */
+  dockerSeen(containers: readonly Inspected[], now = Date.now()): DockerByProject {
+    const chat = (w: Workspace): SeenPlace['chats'][number] => ({ ...this.dockerPlace(w), archived: Boolean(w.archived) });
+    const places = this.projects.flatMap((p): SeenPlace[] => {
+      const chats = p.workspaces.filter((w) => w.kind !== 'main' && !w.pending);
+      if (!p.root) return chats.map((w) => ({ key: w.id, chats: [chat(w)] }));
+      return [{ key: p.id, main: p.root, worktrees: path.join(this.worktreesBase(p.root), `${slug(p.name)}-${p.id.slice(0, 4)}`), chats: chats.map(chat) }];
+    });
+    // One that just came up after crashes: looked at again once it had time to settle.
+    if (containers.some((c) => unsettled(c, now))) setTimeout(() => this.dockerWatch?.lookSoon(), SETTLED_MS).unref();
+    return seenByProject(containers, places, (id) => this.dockerWatch?.linksOf('container', id) ?? [], now);
+  }
+
+  private dockerContext(ws: Workspace): LeaveContext {
+    // A chat and its own worktrees go together: neither is somebody else to the other.
+    const family = new Set([ws.chat, ws.inChat].filter(Boolean));
+    const kin = new Set(this.projects.flatMap((p) => p.workspaces).filter((w) => family.has(w.id) || w.chat === ws.id || w.inChat === ws.id).map((w) => w.id));
+    const others = this.dockerPlaces().filter((p) => p.id !== ws.id && !kin.has(p.id));
+    const mains = this.projects.filter((p) => p.root).map((p) => ({ name: `${p.name}’s main folder`, dir: p.root }));
+    const watch = this.dockerWatch;
+    const rule = this.projectOf(ws)?.scripts?.docker;
+    return {
+      place: this.dockerPlace(ws),
+      others,
+      folders: [...others.flatMap((o) => (o.dir ? [{ name: o.name, dir: o.dir }] : [])), ...mains],
+      links: (id) => watch?.linksOf('container', id) ?? [],
+      ...(rule ? { rule } : {}),
+      ...(ws.dockerProjects ? { projects: ws.dockerProjects } : {}),
+    };
+  }
+
+  /** A step of an agent: its docker commands say which chat made what. One run in a worktree's folder is the worktree's. */
+  noteDockerStep(id: string, step: Parameters<DockerWatch['noteStep']>[1], cwd?: string): void {
+    if (!this.dockerWatch || step.tool !== 'Bash') return;
+    const at = cwd ? path.resolve(cwd) + path.sep : '';
+    const [there] = this.dockerPlaces()
+      .filter((p) => p.dir && at.startsWith(p.dir + path.sep))
+      .sort((a, b) => b.dir!.length - a.dir!.length);
+    this.dockerWatch.noteStep(there?.id ?? id, step, cwd);
+  }
+
+  /**
+   * What someone picked for its containers and volumes, kept for the archive or delete that follows at
+   * once. `remember` saves it as the project's rule, for the containers that are the chat's alone.
+   */
+  async chooseDocker(id: string, choice: DockerChoice): Promise<void> {
+    const ws = this.require(id);
+    this.dockerChoices.set(id, { choice, at: Date.now() });
+    const project = this.projectOf(ws);
+    if (!choice.remember || !project?.root) return;
+    const { containers } = await leavingDocker(this.dockerContext(ws));
+    const picks = containers.flatMap((c) => (c.standing === 'own' && choice.containers[c.id] ? [{ key: c.key, fate: choice.containers[c.id]! }] : []));
+    if (picks.length) this.setDocker(project.id, rememberedRule(project.scripts?.docker, picks, choice.remember));
+  }
+
+  /** What happens to its containers, done: the pick, else the project's rule. Never holds up the archive or delete for good. */
+  private async settleDocker(ws: Workspace, leaving: Leaving): Promise<Settled | undefined> {
+    const picked = this.dockerChoices.get(ws.id);
+    this.dockerChoices.delete(ws.id);
+    const choice = picked && Date.now() - picked.at < DOCKER_CHOICE_MS ? picked.choice : undefined;
+    const work = settleDocker(this.dockerContext(ws), leaving, choice).catch((err: unknown) => void console.warn(`[docker] couldn't settle the containers of ${ws.name}:`, err));
+    return (await within<Settled | void>(work, CLOSE_LEFTOVERS_MS, () => undefined)) ?? undefined;
   }
 
   /** Throw away a worktree's dependencies, builds and caches (it stays; they're made again by its setup). */
@@ -2366,15 +2461,15 @@ export class WorkspaceManager {
     // Resolved while the folder is still there, so it's filed under the same spelling Claude Code used.
     const sessionsDir = real(ws.path);
     const ours = scratch || (ws.kind === 'worktree' && !ws.external && this.inOwnFolder(sessionsDir));
+    if (!inMainFolder(ws)) await this.settleDocker(ws, 'delete');
     // A pending changes task in the main folder itself (B22-41): only its conversation goes; the main folder and what runs there stay.
     if (ws.kind === 'worktree' && !inMainFolder(ws)) {
       // Made by another tool (Conductor, Claude Code), even if you've talked in it here: never force-remove it
       // (its uncommitted work isn't ours to discard) and keep its branch.
       const foreign = ws.external || !this.inOwnFolder(sessionsDir);
-      // What it has running goes, and for good: its Compose project's volumes, networks and images too (BLG-1173).
+      // What it has running goes (BLG-1173).
       // Capped: a stuck ps, lsof or Docker never holds the delete itself (what's still running is logged and left).
-      const leftovers = closeLeftovers(ws.path, { deleting: true, ...(ws.dockerProjects ? { projects: ws.dockerProjects } : {}) });
-      await within<unknown>(leftovers, CLOSE_LEFTOVERS_MS, () => console.warn(`[workspaces] stopping what ${ws.path} runs took over ${CLOSE_LEFTOVERS_MS / 1000} s: deleting it anyway`));
+      await within<unknown>(closeLeftovers(ws.path), CLOSE_LEFTOVERS_MS, () => console.warn(`[workspaces] stopping what ${ws.path} runs took over ${CLOSE_LEFTOVERS_MS / 1000} s: deleting it anyway`));
       // A Plastic task: its workspace and folder go, and its branch when nothing was checked in on it.
       // Pending changes mode: it has no branch; what it put in the main folder stays there.
       if (ws.plasticTask?.pendingMode || (ws.plasticTask && !ws.branch)) await closeWorkspace(this.cm, ws.path);
@@ -2848,6 +2943,17 @@ export class WorkspaceManager {
     if (!project?.root) throw new WorkspaceError('Project not found');
     const { whenDone: _old, ...rest } = this.config.scripts?.[project.root] ?? {};
     const yours: ProjectScripts = pick ? { ...rest, whenDone: pick } : rest;
+    this.config = { ...this.config, scripts: { ...(this.config.scripts ?? {}), [project.root]: yours } };
+    this.store.saveConfig(this.config);
+    this.projects = this.projects.map((p) => (p.id === project.id ? { ...p, scripts: resolveScripts(p.root, yours) } : p));
+  }
+
+  /** What happens to the containers of this project's chats when they go; undefined: Archive stops them, Delete removes them. Yours only. */
+  setDocker(projectId: string, rule: DockerRule | undefined): void {
+    const project = this.projects.find((p) => p.id === projectId);
+    if (!project?.root) throw new WorkspaceError('Project not found');
+    const { docker: _old, ...rest } = this.config.scripts?.[project.root] ?? {};
+    const yours: ProjectScripts = rule && Object.keys(rule).length ? { ...rest, docker: rule } : rest;
     this.config = { ...this.config, scripts: { ...(this.config.scripts ?? {}), [project.root]: yours } };
     this.store.saveConfig(this.config);
     this.projects = this.projects.map((p) => (p.id === project.id ? { ...p, scripts: resolveScripts(p.root, yours) } : p));

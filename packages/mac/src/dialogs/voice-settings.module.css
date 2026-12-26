@@ -1,0 +1,213 @@
+/* Settings › Voice: the pill on a small screen, and your own talk shortcuts. */
+
+/* ---------- The pill ---------- */
+/* It stays in view while you change what's under it. */
+.stage {
+  position: sticky;
+  top: -16px;
+  z-index: 2;
+  padding: 10px 10px 8px;
+  border-radius: 9px 9px 0 0;
+  background: var(--bg-sunken);
+}
+.screen {
+  position: relative;
+  height: 188px;
+  overflow: hidden;
+  border-radius: 10px;
+  background: linear-gradient(160deg, #cfe0ee, #dfe3ee 55%, #e9e2e6);
+  box-shadow: inset 0 0 0 0.5px var(--hairline-strong);
+}
+:global([data-theme='dark']) .screen {
+  background: linear-gradient(160deg, #27323d, #2a2d38 55%, #322d35);
+}
+.fakeWindow {
+  position: absolute;
+  top: 22px;
+  left: 50%;
+  display: flex;
+  width: 58%;
+  height: 118px;
+  margin-left: -29%;
+  padding: 16px;
+  box-sizing: border-box;
+  flex-direction: column;
+  gap: 9px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--bg) 72%, transparent);
+  box-shadow: 0 0 0 0.5px var(--hairline);
+}
+.fakeWindow i {
+  width: 78%;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--hairline-strong);
+}
+.fakeWindow i:nth-child(2) {
+  width: 90%;
+}
+.fakeWindow i:nth-child(3) {
+  width: 46%;
+}
+.place {
+  position: absolute;
+  right: 0;
+  left: 0;
+  height: 130px;
+}
+
+/* Six places on a small screen. */
+.spots {
+  display: grid;
+  width: 108px;
+  height: 64px;
+  padding: 4px;
+  box-sizing: border-box;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 2px;
+  border-radius: 7px;
+  background: var(--bg-raised);
+  box-shadow: 0 0 0 0.5px var(--hairline-strong);
+}
+.spot {
+  display: flex;
+  padding: 5px 4px;
+  justify-content: center;
+  align-items: flex-start;
+  border-radius: 4px;
+}
+.spot:nth-child(n + 4) {
+  align-items: flex-end;
+}
+.spot span {
+  width: 18px;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--hairline-strong);
+  transition: background var(--dur-fast);
+}
+.spot:hover {
+  background: var(--bg-hover);
+}
+.spotOn span {
+  background: var(--accent);
+}
+.foot {
+  display: flex;
+  padding: 8px 10px;
+  justify-content: flex-end;
+  border-top: 0.5px solid var(--hairline);
+}
+
+/* ---------- Your own shortcuts ---------- */
+.action + .action,
+.action + .add {
+  border-top: 0.5px solid var(--hairline);
+}
+.actionHead {
+  display: flex;
+  min-height: 48px;
+  padding: 4px 10px 4px 6px;
+  align-items: center;
+  gap: 12px;
+}
+.actionName {
+  display: flex;
+  min-width: 0;
+  padding: 5px 8px;
+  flex: 1;
+  align-items: center;
+  gap: 9px;
+  border-radius: 7px;
+  text-align: left;
+}
+.actionName > svg {
+  flex: none;
+  color: var(--text-3);
+  transition: transform var(--dur-fast);
+}
+.actionName > .turned {
+  transform: rotate(90deg);
+}
+.actionName > span {
+  display: grid;
+  min-width: 0;
+}
+.actionName strong {
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.actionName small,
+.line small {
+  color: var(--text-3);
+  font-size: 0.88rem;
+}
+.actionName .missing,
+.missing {
+  color: var(--warn);
+}
+.editor {
+  display: grid;
+  padding: 4px 14px 12px 32px;
+  gap: 10px;
+}
+.line {
+  display: grid;
+  grid-template-columns: 76px minmax(0, auto) 1fr;
+  align-items: center;
+  gap: 10px;
+}
+.line > span:first-child {
+  color: var(--text-2);
+}
+.line > input,
+.line > textarea,
+.line > .try {
+  width: 100%;
+  box-sizing: border-box;
+  grid-column: 2 / -1;
+}
+.line:has(> textarea),
+.line:has(> .try) {
+  align-items: start;
+}
+.line:has(> textarea) > span:first-child,
+.line:has(> .try) > span:first-child {
+  padding-top: 5px;
+}
+.tryRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.tryRow input {
+  flex: 1;
+}
+.result {
+  display: grid;
+  margin: 8px 0 0;
+  gap: 4px;
+  user-select: text;
+  white-space: pre-wrap;
+}
+.editorFoot {
+  display: flex;
+  justify-content: flex-end;
+}
+.add {
+  display: grid;
+  padding: 11px 14px 13px;
+  gap: 9px;
+}
+.add p {
+  margin: 0;
+  color: var(--text-3);
+  font-size: 0.92rem;
+}
+.starts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}

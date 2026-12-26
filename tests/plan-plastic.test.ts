@@ -42,7 +42,7 @@ type WorkspaceController = import('../src/core/workspace-controller.js').Workspa
 type Workspace = import('../src/workspaces/types.js').Workspace;
 
 // Archiving scans the computer's processes for the folder's leftovers (over a second on Windows); nothing runs here.
-vi.mock('../src/workspaces/leftovers.js', async (importReal) => ({ ...(await importReal<object>()), closeLeftovers: async () => ({ processes: 0, containers: 0, projects: [] }) }));
+vi.mock('../src/workspaces/leftovers.js', async (importReal) => ({ ...(await importReal<object>()), closeLeftovers: async () => ({ processes: 0 }) }));
 
 const dirs: string[] = [];
 afterEach(() => {

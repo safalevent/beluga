@@ -1,5 +1,6 @@
 import { TransferStack } from './chat/TransferStack.js';
 import type { SettingsSection } from '@beluga/ui/settings-menus.js';
+import { PagePill } from './voicepill/PagePill.js';
 import { useDictationSetup } from './lib/dictation.js';
 import { useTypingPace } from './lib/typing-pace.js';
 import * as Tooltip from '@radix-ui/react-tooltip';
@@ -269,6 +270,8 @@ export function App() {
       <MessageBanner />
       <UndoKeys />
       <ErrorLine />
+      {/* In a browser: a dictation going on in a chat you left (BLG-1833). In the app, the pill over the screen shows it. */}
+      <PagePill />
       {welcome.open ? <Onboarding start={welcome.start} fade={welcome.fade} onClose={welcome.close} onArrive={welcome.arrive} onPick={welcome.picked} /> : null}
       {/*
        * Windows: the window's own minimize, maximize and close (it has no title bar there). Last on

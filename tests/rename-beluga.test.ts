@@ -9,7 +9,9 @@ import { renamedActors } from '../src/core/board/model.js';
 import { decodeInvite, encodeInvite, findInvite } from '../src/net/invite.js';
 import { codeLinkOf, linkOf, parseTicket } from '../src/net/mesh/invitations.js';
 import { isGraphFence } from '../src/shared/graph-spec.js';
-import { humanizeTool } from '../src/shared/step-titles.js';
+import { SENTINEL_TOOL_NAMES } from '../src/agent/sentinel-tools.js';
+import { stepWords } from '../src/companion/strip.js';
+import { hasOldPodWords, humanizeTool } from '../src/shared/step-titles.js';
 import { encodeKey } from '../src/net/p2p.js';
 
 /** Klaud → Beluga: everything already in the world keeps working (KLD-60). */
@@ -156,5 +158,15 @@ describe('what was saved before the rename', () => {
     expect(isGraphFence('mermaid')).toBe(false);
     for (const server of ['beluga', 'klaud']) expect(humanizeTool(`mcp__${server}__send_chat`, { message: 'hi' })).toEqual(humanizeTool('mcp__beluga__send_chat', { message: 'hi' }));
     expect(JSON.stringify(humanizeTool('mcp__klaud_board__task_get', {}))).not.toContain('klaud');
+  });
+
+  it('the pod’s tools never say their old name, on the Mac or the phone, also in steps kept before', () => {
+    for (const tool of [...SENTINEL_TOOL_NAMES, 'mcp__beluga_dashboard__sentinel_measure', 'mcp__beluga_sentinel__sentinel_not_known_yet']) {
+      expect(JSON.stringify([humanizeTool(tool), stepWords(tool)])).not.toMatch(/sentinel/i);
+    }
+    expect(hasOldPodWords('Used sentinel runs from beluga sentinel')).toBe(true);
+    // Another server's own words, and a command that names it, stay.
+    expect(humanizeTool('mcp__azure__sentinel_list').done).toBe('Used sentinel list from azure');
+    expect(hasOldPodWords('Ran grep sentinel src')).toBe(false);
   });
 });

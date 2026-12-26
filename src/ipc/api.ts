@@ -4,6 +4,7 @@ import { Bring } from '../shared/bring.js';
 import { PlaceMentions } from '../shared/place-mentions.js';
 import { EDITABLE_PROMPT_IDS } from '../shared/editable-prompts.js';
 import { COPY_KINDS, COPY_MODES } from '../shared/worktree-copy.js';
+import { DockerChoice, DockerRule } from '../shared/docker-choice.js';
 import { WHEN_DONE_PICKS } from '../shared/when-done.js';
 import { PlanDone } from '../shared/plan-done.js';
 import { AgentRef, ClaudeAnswer, GuestCan, WsRole } from '../protocol.js';
@@ -223,6 +224,7 @@ const LinkOptions = z.object({ scope: id, can: GuestCan, knock: bool, singleUse:
 const GuestPatch = z.object({ addProject: opt(id), room: opt(bool), can: opt(GuestCan) });
 /** A project (by id) or a group (by name) in the sidebar's arrangement. */
 const ArrangeTarget = z.union([z.object({ project: id }).strict(), z.object({ group: z.string().min(1).max(80) }).strict()]);
+const DockerId = z.string().regex(/^[0-9a-f]{12}$/);
 const TermSize = z.object({ cols: z.number().int().min(1).max(1000), rows: z.number().int().min(1).max(500) });
 
 export const API = {
@@ -442,8 +444,10 @@ export const API = {
   'workspaces.deletePlan': args(id),
   // The work that deleting it drops, read now → DeleteLoss: uncommitted files (an archived one's too) and commits pushed nowhere. It rejects when Beluga cannot tell.
   'workspaces.deleteLoss': args(id),
-  // What deleting or archiving would close → LeavePreview: its servers and ports, processes, Docker containers and terminals (BLG-1173).
+  // What deleting or archiving would close → LeavePreview: its servers and ports, processes and terminals (BLG-1173), and its Docker containers and volumes with what happens to each (BLG-1839).
   'workspaces.leavePreview': args(id),
+  // What was picked in that dialog for its containers and volumes, just before the archive or delete (BLG-1839).
+  'workspaces.chooseDocker': args(id, DockerChoice),
   // Throw away a worktree's dependencies, builds and caches → bytes freed.
   'workspaces.freeSpace': args(id),
   // Keep a chat or a worktree (on) or stop keeping it: Beluga never puts a kept one away by itself.
@@ -483,6 +487,12 @@ export const API = {
   'workspaces.checkEnv': args(id),
   // The ports a worktree's processes listen on now (BLG-801): [{ port, pid, name (vite, next…), host }].
   'workspaces.ports': args(id),
+  // The Docker tab (BLG-1840): one container of the workspace's project, by its short id. The list itself is in the state (`docker`).
+  'workspaces.dockerAct': args(id, DockerId, z.enum(['start', 'stop', 'restart'])),
+  'workspaces.dockerUse': args(id),
+  'workspaces.dockerLog': args(id, DockerId),
+  // A shell in it, as one of the workspace's own terminals (a global shell's key).
+  'workspaces.dockerShell': args(id, DockerId, z.string().regex(/^shell:\d+$/), opt(TermSize)),
   'workspaces.askClaudeToReview': args(id),
   // `keep`: a Plastic task's files that aren't text and changed on both sides, each with the side to keep (workspaces.binarySides lists them).
   'workspaces.askClaudeToMerge': { args: z.tuple([id]).rest(z.record(z.string().min(1).max(2000), z.enum(['task', 'branch']))) },
@@ -683,6 +693,8 @@ export const API = {
   'projects.setCopy': args(id, z.enum(COPY_MODES), opt(bool)),
   /** Where the project's new worktrees' work goes when no pick comes with one (shared/when-done.ts); null: Settings' When done. */
   'projects.setWhenDone': args(id, z.enum(WHEN_DONE_PICKS).nullish()),
+  // What happens to the containers of its chats when they go (null: Archive stops them, Delete removes them).
+  'projects.setDocker': args(id, DockerRule.nullish()),
   /** A Plastic project's tasks: Plastic workspaces (no git), or git worktrees with git kept in Beluga's folder. */
   'projects.setTasksUse': args(id, z.enum(['plastic', 'git'])),
   /** Windows Settings › Disks & volumes, where a Dev Drive is made (BLG-1062). → whether it opened (Windows only). */

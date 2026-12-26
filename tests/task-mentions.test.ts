@@ -7,9 +7,10 @@ import { AgentHost } from '../src/core/agent-host.js';
 import type { Issue } from '../src/core/board/model.js';
 import { Store, initialState } from '../src/core/store.js';
 import { waitFor } from './helpers.js';
-import { TASK_LINK_SCHEME, type TaskMention, explainTaskMentions, linkTaskKeys, matchTasks, splitTaskKeys, taskByKey, taskKeysAsMentions } from '../src/shared/task-refs.js';
+import { TASK_LINK_SCHEME, type TaskMention, explainTaskMentions, linkTaskKeys, splitTaskKeys, taskByKey, taskKeysAsMentions } from '../src/shared/task-refs.js';
 import { readInline } from '../src/shared/render/inline-model.js';
 import { stripCode } from '../src/companion/strip.js';
+import { matchTasks } from '../src/ui/mention-rank.js';
 import { suggest } from '../src/ui/suggest.js';
 
 /** "@BLG-24" names a task on the board (BLG-56): suggested as you type, a chip once it's there. */
@@ -23,7 +24,7 @@ const tasks: TaskMention[] = [
   t('BLG-9', 'Buy coffee developer option'),
   t('OPS-24', 'Rotate the deploy keys'),
 ];
-const keys = (typed: string): string[] => matchTasks(typed, tasks).map((x) => x.key);
+const keys = (typed: string): string[] => matchTasks(typed, tasks).map((x) => x.item.key);
 
 describe('which tasks a typed "@…" may mean', () => {
   it('did you mean: no dash, lower case, or the number alone', () => {

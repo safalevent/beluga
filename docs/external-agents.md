@@ -353,7 +353,7 @@ The agent stays a separate name. Its grant goes with each run, so you see the la
 
 The phone follows its own setting, as your own runs do: Off refuses, Ask shows a card, Use and Full run. Below level Full each action also shows a card.
 
-What the app keeps for you also has a tool, with a card each time at every level and no Always: setting trust, invites, settings, turning a sentinel on, approving a plan, and the like. The card says in plain words what changes, for example "GrokBot wants to set kay to full trust". A no leaves everything as it was.
+What the app keeps for you also has a tool, with a card each time at every level and no Always: setting trust, invites, settings, turning a whale on, approving a plan, and the like. The card says in plain words what changes, for example "GrokBot wants to set kay to full trust". A no leaves everything as it was.
 
 These stay refused at every level: answering an approval, reading or changing a grant, and secret values. On a factory, an agent reads the factory and acts on your own work there: your items' access, claims, knocks, the queue, running there, unattended work and Take Over. Everything about the factory itself stays with its people in the app: who is in it, roles, sign-ins, keys, runners, limits, upkeep, Set Up, Slack and the mailbox. An agent at Full has what you have on this Mac. Give Full only to an agent that you trust as you trust yourself.
 

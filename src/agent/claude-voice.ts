@@ -88,10 +88,13 @@ export function readVoiceScreen(lines: readonly string[]): VoiceScreen {
   const boxed = under > at && /^\s*─{10,}/.test(lines[at - 1] ?? '');
   if (!boxed) return { ready: false, recording: false, paused: false, words: '' };
   const words = [lines[at]!.replace(/^\s*❯/, ''), ...lines.slice(at + 1, under)].map((l) => l.trim()).filter(Boolean).join(' ').replace(/\s*[▁-█]\s*$/, '');
-  const recording = lines.slice(under + 1).some((l) => /\bREC\b/.test(l));
+  // What Claude Code says is around the box, above or below it by version and room: never the box's own words.
+  const around = lines.filter((_, i) => i < at || i > under);
+  // Its dot too (⏺ on a Mac, ● elsewhere), or "·" after it: an account or a folder can be called REC.
+  const recording = around.some((l) => /[●⏺]\s*REC\b|\bREC\s+·/.test(l));
   // While it records, its cursor is a bar as high as your voice (▁ to █): not a word.
   // An empty box shows an example, grey: Try "fix lint errors".
-  const paused = !recording && lines.slice(under + 1).some((l) => /\bdictation stopped\b/i.test(l));
+  const paused = !recording && around.some((l) => /\bdictation stopped\b/i.test(l));
   return { ready: true, recording, paused, words: /^Try "/.test(words) ? '' : words };
 }
 

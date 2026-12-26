@@ -96,7 +96,7 @@ result as SEP-1865's CallToolResult: `content`, `structuredContent`, `_meta` and
   `CLAUDE_CODE_MCP_APPS_HOST` set. Such a server may also tell your Claude, in its instructions or
   results, that you already see the data in the view, so it says less. So Beluga sets the flag
   only on runs whose apps you watch (`appsShown`, set in `src/core/agent-host.ts`; `withAppsHost`
-  in `src/agent/runtime/claude/runner.ts`): a run you sent yourself. A Sentinel run, an external
+  in `src/agent/runtime/claude/runner.ts`): a run you sent yourself. A whale run, an external
   agent's run (even at Full trust) and a friend's or a guest's run go without it: their answer
   is all anyone reads, and the app still draws from `structuredContent` as before. The Claude
   Code sessions that answer an app's own calls have it too (`claudeMcpSession` in

@@ -4,7 +4,7 @@ import { Icon } from '../components/Icon.js';
 import { Button, Tip, cx } from '../components/ui.js';
 import { thisComputer } from '../lib/os-words.js';
 import { accelLabel } from '../lib/dictation-model.js';
-import { askingIn, cancelDictation, clearDictationError, copyKept, dictatingInto, dictationRun, dictationWave, type DictationState, doneLanding, errorIn, finishDictation, gettingLine, keptIn, type Landed, landedIn, pickWriter, stopDictation, toggleDictation, useDictation, voiceModelOf, warmDictation, writerName } from '../lib/dictation.js';
+import { aroundWords, askingIn, cancelDictation, clearDictationError, copyKept, dictatingInto, dictationRun, dictationWave, type DictationState, doneLanding, errorIn, finishDictation, gettingLine, holdsItsWords, keptIn, type Landed, landedIn, pickWriter, stopDictation, toggleDictation, useDictation, voiceModelOf, warmDictation, writerName } from '../lib/dictation.js';
 import { joinPhrases } from '@beluga/shared/voice-phrases.js';
 import { usePrefs } from '../lib/prefs.js';
 import { chordLabel } from '../lib/shortcuts-model.js';
@@ -193,6 +193,7 @@ export function DictationStrip({ box }: { readonly box: React.RefObject<HTMLText
   useEffect(() => {
     if (on) setClosing(true);
   }, [on]);
+  const drawn = useItsWords(box, on || Boolean(landed));
   const around = box.current?.parentElement?.parentElement;
   return (
     <>
@@ -209,9 +210,21 @@ export function DictationStrip({ box }: { readonly box: React.RefObject<HTMLText
         ) : null}
       </Unfold>
       {(on || closing) && around ? <HarpEdge box={around} levels={dictationWave} listening={on} onClosed={closed} /> : null}
-      {(on || landed) && box.current && around ? <Spoken key={dictationRun()} state={d} landed={landed} input={box.current} around={around} /> : null}
+      {(on || landed) && drawn && box.current && around ? <Spoken key={dictationRun()} state={d} landed={landed} input={box.current} around={around} /> : null}
     </>
   );
+}
+
+/** Back in the chat, its box holds the other chat's words for one more frame: the words are drawn once it holds its own. */
+function useItsWords(box: RefObject<HTMLTextAreaElement | null>, shown: boolean): boolean {
+  const [ready, setReady] = useState(false);
+  useLayoutEffect(() => {
+    if (!shown) return setReady(false);
+    if (box.current && holdsItsWords(box.current)) return setReady(true);
+    const raf = requestAnimationFrame(() => setReady(true));
+    return () => cancelAnimationFrame(raf);
+  }, [shown, box]);
+  return ready;
 }
 
 /** What the words so far are, in one text ('…' for a part that couldn't be written down). */
@@ -248,8 +261,7 @@ function Spoken({ state: d, landed, input, around }: { readonly state: Dictation
   const caret = useRef<HTMLSpanElement>(null);
   const allAt = useRef<number | undefined>(undefined);
   const heldFrom = useRef(0);
-  const [beforeIt] = useState(() => input.value.slice(0, input.selectionStart ?? input.value.length));
-  const [afterIt] = useState(() => input.value.slice(input.selectionStart ?? input.value.length));
+  const [{ before: beforeIt, after: afterIt }] = useState(() => aroundWords(input));
   const rest = useRef<number | undefined>(undefined);
   const deaf = useDeaf(d.kind === 'listening');
   const before = landed?.before ?? beforeIt;

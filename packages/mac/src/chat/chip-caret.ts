@@ -9,6 +9,8 @@
 export interface ChipSpan {
   readonly start: number;
   readonly end: number;
+  /** Typed right after it, these words may make another, longer name ("@BLG-6" then "9"): it isn't finished yet. */
+  readonly goesOn?: (typed: string) => boolean;
 }
 
 /** A selection in the box: where it began, and the end that moves. */
@@ -57,11 +59,12 @@ const KEEPS_APART = /[\s.,;:!?)\]}'"’”]/u;
 /**
  * Words typed at a chip's edge would join its words and break it ("$API_KEY" then "x" is
  * "$API_KEYx", no longer a key). What to type instead: the words with a space between them and
- * the chip. Undefined: type them as they are (BLG-1395).
+ * the chip. Undefined: type them as they are (BLG-1395), as when they go on with a mention still
+ * being typed ("@BLG-6" on its way to "@BLG-69", BLG-1844).
  */
 export function apartFromChips(spans: readonly ChipSpan[], start: number, end: number, typed: string, before: string): string | undefined {
   if (start !== end || !typed) return undefined;
-  const after = spans.some((s) => s.end === start) && !/\s$/u.test(before) && !KEEPS_APART.test(typed[0]!);
+  const after = spans.some((s) => s.end === start && !s.goesOn?.(typed)) && !/\s$/u.test(before) && !KEEPS_APART.test(typed[0]!);
   const ahead = spans.some((s) => s.start === start) && !/\s$/u.test(typed);
   if (!after && !ahead) return undefined;
   return `${after ? ' ' : ''}${typed}${ahead ? ' ' : ''}`;

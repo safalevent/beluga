@@ -39,10 +39,10 @@ it.skipIf(process.platform === 'win32')('looking for what a worktree runs finish
   // Every step's own deadline, one after another: never "for good".
   await vi.advanceTimersByTimeAsync(30_000);
   expect(done).toBe(true);
-  expect(await look).toEqual({ servers: [], processes: [], containers: [], terminals: [] });
-  const closing = closeLeftovers('/a/worktree', { deleting: true });
+  expect(await look).toEqual({ servers: [], processes: [], containers: [], volumes: [], terminals: [] });
+  const closing = closeLeftovers('/a/worktree');
   await vi.advanceTimersByTimeAsync(30_000);
-  expect(await closing).toEqual({ processes: 0, containers: 0, projects: [] });
+  expect(await closing).toEqual({ processes: 0 });
   warn.mockRestore();
 });
 

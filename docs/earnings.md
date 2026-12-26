@@ -47,7 +47,7 @@ Beluga looks again every 10 minutes (the first look 8 seconds after it starts). 
 
 ## Privacy
 
-Keys stay on your computer: `~/.beluga/stripe.json` and `~/.beluga/revenuecat.json`, readable only by you (folder 0700, files 0600). They are never in Beluga's state, in what the app or a phone is sent, in logs or in error messages, and Sentinel cannot reach them. Beluga only talks to `api.stripe.com`, `api.revenuecat.com` and the ECB's rates. Disconnect forgets the key and everything it counted; your Stripe and RevenueCat data are untouched.
+Keys stay on your computer: `~/.beluga/stripe.json` and `~/.beluga/revenuecat.json`, readable only by you (folder 0700, files 0600). They are never in Beluga's state, in what the app or a phone is sent, in logs or in error messages, and the pod cannot reach them. Beluga only talks to `api.stripe.com`, `api.revenuecat.com` and the ECB's rates. Disconnect forgets the key and everything it counted; your Stripe and RevenueCat data are untouched.
 
 ## Trying it without a real key
 

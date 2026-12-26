@@ -4,7 +4,7 @@ import type { LogItem, Remark, SubAgent } from '@beluga/core/store.js';
 import type { TaskView } from '@beluga/core/gateway/model.js';
 import { isFinal } from '@beluga/core/gateway/model.js';
 import type { StepRecord, StepSummary } from '@beluga/shared/steps.js';
-import { humanizeLine } from '@beluga/shared/step-titles.js';
+import { hasOldPodWords, humanizeLine } from '@beluga/shared/step-titles.js';
 import { formatDuration } from '@beluga/shared/text.js';
 import { DONE_STEPS, HIDDEN_STEPS } from '@beluga/ui/format.js';
 import { Icon } from '../../components/Icon.js';
@@ -52,9 +52,9 @@ function lineStep(line: string, i: number, at: number, live: boolean): StepSumma
   return { id: `line-${i}`, kind: 'tool', title: line, label: h.done, doing: h.doing, status: live ? 'running' : 'done', startedAt: at, ...(h.person ? { person: h.person } : {}), ...(h.task ? { task: h.task } : {}), ...(h.wait ? { wait: true } : {}) };
 }
 
-/** A record kept before steps had words (or from an older Beluga): its words from its line. */
+/** A record kept before steps had words (or with the pod's old name in them): its words from its line. */
 function withWords(step: StepSummary): StepSummary {
-  if (step.label || step.kind !== 'tool') return step;
+  if (step.kind !== 'tool' || (step.label && !hasOldPodWords(step.label))) return step;
   const h = humanizeLine(step.title);
   return { ...step, label: h.done, doing: h.doing, ...(h.person ? { person: h.person } : {}), ...(h.task ? { task: h.task } : {}), ...(h.wait ? { wait: true } : {}) };
 }

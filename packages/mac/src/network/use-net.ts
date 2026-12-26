@@ -1,5 +1,6 @@
 import type { FriendView, GroupView, NetworkState } from '@beluga/net/mesh/views.js';
 import type { SocketClient } from '@beluga/ipc/socket-client.js';
+import { plainFileError } from '@beluga/shared/file-gone.js';
 import { useApp, useBeluga } from '../lib/beluga.js';
 import { dmId, groupId } from './net-model.js';
 import { getPrefs, setPrefs } from '../lib/prefs.js';
@@ -23,7 +24,7 @@ export async function quietly<T>(client: SocketClient, call: Promise<T>): Promis
     return await call;
   } catch (err) {
     const toast = client.store.getState().toast;
-    if (toast && toast.text.includes(message(err).slice(0, 60))) client.store.dispatch({ type: 'toast_clear', id: toast.id });
+    if (toast && toast.text.includes(plainFileError(err).slice(0, 60))) client.store.dispatch({ type: 'toast_clear', id: toast.id });
     throw err instanceof Error ? err : new Error(message(err));
   }
 }

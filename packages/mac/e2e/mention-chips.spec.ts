@@ -114,3 +114,28 @@ test('@ offers your factories and computers; one picked with the keyboard is a c
   await expect(page.getByRole('button', { name: 'Place build-box' })).toBeVisible({ timeout: 30_000 });
   await page.screenshot({ path: shots('06-place-pill.png') });
 });
+
+test('a task key that begins another can be typed on to the longer one (BLG-1844)', async ({ page }) => {
+  await page.goto('/');
+  await openGroupChat(page);
+  const keys = await daemon<string[]>(page, `(c) => c.store.getState().board.issues.filter((i) => !i.archivedAt).map((i) => i.key)`);
+  const long = keys.find((k) => keys.some((o) => o !== k && k.startsWith(o)))!;
+  expect(long, `a key that begins another, in ${keys.join(' ')}`).toBeTruthy();
+  const short = keys.find((k) => k !== long && long.startsWith(k))!;
+  const box = page.locator('main textarea').last();
+  const chip = (key: string) => page.getByTestId('mention-highlighter').locator(`[data-mention-chip="@${key.toLowerCase()}"]`);
+
+  await box.click();
+  await box.pressSequentially(`see @${short.toLowerCase()}`);
+  await expect(chip(short)).toHaveAttribute('data-kind', 'task');
+  await box.pressSequentially(long.slice(short.length));
+  await expect(box).toHaveValue(`see @${long.toLowerCase()}`);
+  await expect(chip(long)).toHaveAttribute('data-kind', 'task');
+  await box.screenshot({ path: shots('04-longer-key.png') });
+
+  // The short one is still a tag of its own.
+  await box.fill('');
+  await box.pressSequentially(`see @${short.toLowerCase()} now`);
+  await expect(box).toHaveValue(`see @${short.toLowerCase()} now`);
+  await expect(chip(short)).toHaveCount(1);
+});

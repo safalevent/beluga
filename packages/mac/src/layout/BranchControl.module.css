@@ -216,7 +216,7 @@
   /* Clipped, an inline-block's baseline is its bottom edge, which sat the words high beside the icon. */
   vertical-align: bottom;
 }
-/* Their steps differ, so the button takes none: a plain one that opens the menu. */
+/* One click can't take their steps, so the button takes none: a plain one that opens the menu. */
 .pickOne {
   font-weight: 600;
 }

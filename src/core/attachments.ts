@@ -492,6 +492,19 @@ export function pastesNamedIn(prompt: string, dir = pastesDir()): string[] {
   return out;
 }
 
+/** A whale step's output as its run keeps it (core/sentinel/runner.ts). */
+const STEP_FILE = /^step-\d+\.(txt|json)$/;
+
+/** A step's output right in `folder` (one whale run's), where it really is: never a link out, nor anything else there. */
+export function isStepFile(target: string, folder: string): boolean {
+  try {
+    const real = realpathSync.native(target);
+    return path.dirname(real) === realpathSync.native(folder) && STEP_FILE.test(path.basename(real)) && isFile(real);
+  } catch {
+    return false;
+  }
+}
+
 /** Put a copy where friends can fetch it; returns the file name to link to. */
 export function publishForRoom(a: Attachment, dir = roomAttachmentsDir()): string {
   const name = path.basename(a.path);

@@ -531,7 +531,7 @@ takeover). Its identity changes, and its friends would keep writing to an id nob
   together: [docs/machines.md](machines.md).
 - Several computers of one account (BLG-1482):
   - Two of your computers that can't reach each other, directly or through a friend, may both run a
-    one-runner duty (a scheduled sentinel) while apart. When they meet, the earlier claim keeps it.
+    one-runner duty (a scheduled whale) while apart. When they meet, the earlier claim keeps it.
   - A forgotten computer still holds your account key. If it was stolen, it could sign itself back in
     under a new address: move to a new identity as well.
   - A friend's shared plans, project context and `.env` state land on the computer of yours that took
@@ -581,7 +581,7 @@ messages itself, and sends yours itself. There is no main computer and no handov
   reaches your updated computers while an older Beluga of yours holds the door. Without it, the
   friend would see only that older Beluga, with its version. A friend's version and features come
   from the computer the friend's links prefer: a computer's own address over the door.
-- **Work for exactly one computer** (`duties.ts`): the door, scheduled sentinels, answering a friend's
+- **Work for exactly one computer** (`duties.ts`): the door, scheduled whales, answering a friend's
   ask. Among your computers linked to each other, one holds each duty: one with the app before a
   server, then the lowest address. When its link goes (it sleeps, quits, drops), the next one takes it
   within a round. Two computers that lost each other may both hold a duty while apart; when they meet,
@@ -595,7 +595,7 @@ messages itself, and sends yours itself. There is no main computer and no handov
 Code: `src/machines/net-start.ts` (with which key and as which computer), `src/core/network.ts`
 (starting it), `src/net/mesh/devices.ts` and `device-book.ts` (your account's list of computers),
 `duties.ts` (work that needs one runner), `src/machines/own-work.ts` and `src/core/gateway/own-asks.ts`
-(sentinels and friends' asks). BLG-1482, BLG-1486.
+(whales and friends' asks). BLG-1482, BLG-1486.
 
 - Every computer of yours runs the friends network itself. The key is always your account's:
   `identity.json` on the computer that held it before, this computer's copy of it
@@ -622,7 +622,7 @@ Code: `src/machines/net-start.ts` (with which key and as which computer), `src/c
   DHT record every 5 minutes under a key only your identity derives (`beluga-where-v1`, never the
   lease's), so a computer signed in with only your account file finds one of yours to sync with.
 - Work that needs one runner uses a duty, with a quiet takeover when its computer goes: a scheduled
-  sentinel kept on more than one computer (`sentinels`), a friend's ask (`asks`: it goes to the computer
+  whale kept on more than one computer (`sentinels`), a friend's ask (`asks`: it goes to the computer
   you used last, so it runs where you are; when it names a project, to the one used last of those
   that have it; when none can tell, to the one Run New Work On names, else the duty's holder; passed on over the
   channel between your computers, and each ask runs once), and telling your phones what friends say

@@ -11,10 +11,16 @@ describe('Claude Code’s screen', () => {
     expect(readVoiceScreen([...box('❯ Merhaba, lütfen', '  ayarları aç█'), '  ● REC · tap to send'])).toEqual({ ready: true, recording: true, paused: false, words: 'Merhaba, lütfen ayarları aç' });
     // Said, not shown by Claude Code: "REC" in the words isn't recording.
     expect(readVoiceScreen([...box('❯ press REC'), '  auto mode on']).recording).toBe(false);
+    // 2.1.358 draws it at the end of the last line on a Mac (its dot is ⏺ there), and above the box elsewhere.
+    expect(readVoiceScreen([...box('❯ ▁'), '  ⏵⏵ auto mode on (shift+tab to cycle)          ⏺ REC · tap to send'])).toEqual({ ready: true, recording: true, paused: false, words: '' });
+    expect(readVoiceScreen(['  ● REC · tap to send', ...box('❯ Merhaba')]).recording).toBe(true);
+    // An account or a folder called REC isn't recording.
+    expect(readVoiceScreen([' Claude Max · REC Studio', ' ~/REC', ...box('❯ Merhaba')]).recording).toBe(false);
   });
 
   it('knows when it stopped by itself, so it can go on after the words it has', () => {
     expect(readVoiceScreen([...box('❯ So far so good'), '  dictation stopped at its 10m limit · Space to resume'])).toEqual({ ready: true, recording: false, paused: true, words: 'So far so good' });
+    expect(readVoiceScreen(['  dictation stopped at its 10m limit · Space to resume', ...box('❯ So far so good')])).toMatchObject({ recording: false, paused: true });
     expect(readVoiceScreen([...box('❯ dictation stopped'), '  ● REC · tap to send'])).toMatchObject({ recording: true, paused: false });
   });
 

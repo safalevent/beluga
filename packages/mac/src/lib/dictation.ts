@@ -1,4 +1,4 @@
-import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 import type { TranscriptView, VoiceMacView } from '@beluga/companion/protocol.js';
 import { claudeVoiceLanguage, triesClaude } from '@beluga/shared/claude-voice.js';
 import { suggestVoice, VOICE_MODELS, type VoiceModelId, voiceKnows, voiceSize } from '@beluga/shared/voice-models.js';
@@ -9,9 +9,12 @@ import { insertText } from '../chat/paste-paths.js';
 import { inApp } from './boot.js';
 import { getPrefs, setPrefs, usePrefs, type UiPrefs } from './prefs.js';
 import { FORGOTTEN_MS, joinPhrases, PhraseCutter, promptFrom, Recorded, Resampler } from '@beluga/shared/voice-phrases.js';
+import { useDictationAway } from './dictation-away.js';
+import { pillLift, pillScale } from '../voicepill/pill-look.js';
+import { actionReady } from '../voicepill/voice-actions.js';
 import { draftWith, PhraseDraft } from './dictation-draft.js';
 import { accelLabel, cleanWords, dictationAudio, HOLD_MS, matchesAccel, parseAccel, spoken, wavFromFloats } from './dictation-model.js';
-import { isRecording } from './shortcuts.js';
+import { isRecording, useRecording } from './shortcuts.js';
 import { microphoneSettings, thisComputer } from './os-words.js';
 
 /**
@@ -30,6 +33,10 @@ import { microphoneSettings, thisComputer } from './os-words.js';
  * The shortcut: hold it and talk, let go to write it in; or tap it, talk, then ↩ (or the shortcut
  * again). ⌘↩ writes it in and sends it whatever the setting; esc throws it away. "From any app"
  * registers it with macOS, so it brings Beluga forward and listens from wherever you are.
+ *
+ * It belongs to the chat it began in, not to the text field on screen: go to another page or another
+ * app and it listens on, shown by the pill over the screen (dictation-away.ts); come back and the
+ * message box shows it again. Finished while you're away, the words wait in that chat's box.
  */
 
 /** A phrase cut at a pause: being written down, written, or not (it failed). */
@@ -55,7 +62,7 @@ export interface Landed {
 
 export type DictationState =
   /** `asking`: who should write it down, before the first time (Claude, or this computer). */
-  | { readonly kind: 'off'; readonly error?: string; readonly asking?: boolean; readonly landed?: Landed }
+  | { readonly kind: 'off'; readonly error?: string; readonly asking?: boolean; readonly landed?: Landed; /** Where the words just went: the message box, or sent. */ readonly ended?: 'box' | 'sent' }
   | { readonly kind: 'getting'; readonly model: VoiceModelId; readonly progress: number }
   | { readonly kind: 'listening'; readonly since: number; readonly phrases: readonly Phrase[] }
   /** Stopped: the last phrases are being written down (then they go in, or are sent). */
@@ -70,14 +77,13 @@ const set = (next: DictationState): void => {
   for (const f of [...subs]) f();
 };
 export const getDictation = (): DictationState => state;
+/** Hear about every change (returns the way to stop). */
+export function subscribeDictation(f: () => void): () => void {
+  subs.add(f);
+  return () => void subs.delete(f);
+}
 export function useDictation(): DictationState {
-  return useSyncExternalStore(
-    (f) => {
-      subs.add(f);
-      return () => void subs.delete(f);
-    },
-    getDictation,
-  );
+  return useSyncExternalStore(subscribeDictation, getDictation);
 }
 
 /* ---------- Where the words go: the boxes that take them ---------- */
@@ -89,18 +95,57 @@ interface Target {
   readonly send: () => void;
   /** The conversation (or project page) it writes into, for your stats. */
   readonly channel: () => string | undefined;
+  /** Whose words the box holds now: one text field shows one chat after another. */
+  readonly key: () => string | undefined;
 }
 const targets = new Set<Target>();
 let lastTarget: Target | undefined;
 /** The box the words go to while one is being written down. */
 let into: Target | undefined;
-export const dictatingInto = (el: HTMLTextAreaElement | null): boolean => state.kind !== 'off' && state.kind !== 'kept' && Boolean(el) && into?.el() === el;
+/** Where it began: the chat, what its box held and where the cursor was. */
+interface Place {
+  readonly key: string | undefined;
+  readonly channel: string | undefined;
+  readonly value: string;
+  readonly start: number;
+  readonly end: number;
+}
+let place: Place | undefined;
+function goInto(t: Target): void {
+  into = t;
+  const el = t.el();
+  place = { key: t.key(), channel: t.channel(), value: el?.value ?? '', start: el?.selectionStart ?? el?.value.length ?? 0, end: el?.selectionEnd ?? el?.value.length ?? 0 };
+}
+/** The box of the chat it began in, while that chat is on screen. */
+function home(): Target | undefined {
+  if (!into || into.take) return into;
+  if (place?.key === undefined) return into.el()?.isConnected ? into : undefined;
+  return [...targets].find((t) => t.key() === place!.key && t.el()?.isConnected);
+}
+const isHome = (el: HTMLTextAreaElement | null): boolean => Boolean(el) && home()?.el() === el;
+/** The box it writes into can be seen in this window now. */
+export const homeShows = (): boolean => (home()?.el()?.getClientRects().length ?? 0) > 0;
+/** What's before and after the words in this box. */
+export function aroundWords(el: HTMLTextAreaElement): { readonly before: string; readonly after: string } {
+  const at = placeIn(el);
+  return { before: el.value.slice(0, at.start), after: el.value.slice(at.end) };
+}
+/** Where the words go in it: where the cursor was, unless what it holds has changed since. */
+const placeIn = (el: HTMLTextAreaElement): { readonly start: number; readonly end: number } =>
+  place && place.value === el.value ? { start: place.start, end: place.end } : { start: el.selectionStart ?? el.value.length, end: el.selectionEnd ?? el.value.length };
+/** The box holds what it held when it began (going back to a chat, its own words come a moment after). */
+export const holdsItsWords = (el: HTMLTextAreaElement): boolean => place?.value === el.value;
+
+/** Words finished while their chat wasn't on screen: its box takes them when it is. */
+const waiting = new Map<string, string>();
+
+export const dictatingInto = (el: HTMLTextAreaElement | null): boolean => state.kind !== 'off' && state.kind !== 'kept' && isHome(el);
 /** What went wrong shows under the box it was meant for (or the first on screen, when there was none). */
 export const errorIn = (el: HTMLTextAreaElement | null): string | undefined =>
-  state.kind === 'off' && state.error && el && (into?.el()?.isConnected ? into.el() === el : pickTarget()?.el() === el) ? state.error : undefined;
+  state.kind === 'off' && state.error && el && (home() ? isHome(el) : pickTarget()?.el() === el) ? state.error : undefined;
 
 /** The words that just went into this box, until their last letter is there. */
-export const landedIn = (el: HTMLTextAreaElement | null): Landed | undefined => (state.kind === 'off' && state.landed && el && into?.el() === el ? state.landed : undefined);
+export const landedIn = (el: HTMLTextAreaElement | null): Landed | undefined => (state.kind === 'off' && state.landed && isHome(el) ? state.landed : undefined);
 /** Their last letter is there, or you went on: the box shows its own text again. */
 export function doneLanding(landed: Landed): void {
   if (state.kind !== 'off' || state.landed !== landed) return;
@@ -111,19 +156,21 @@ export function doneLanding(landed: Landed): void {
 export const dictationRun = (): number => run;
 
 /** The words esc stopped, asked about at this box. */
-export const keptIn = (el: HTMLTextAreaElement | null): string | undefined => (state.kind === 'kept' && el && into?.el() === el ? state.words : undefined);
+export const keptIn = (el: HTMLTextAreaElement | null): string | undefined => (state.kind === 'kept' && isHome(el) ? state.words : undefined);
 
 /** Who should write it down is asked in this box. */
-export const askingIn = (el: HTMLTextAreaElement | null): boolean => state.kind === 'off' && Boolean(state.asking) && Boolean(el) && into?.el() === el;
+export const askingIn = (el: HTMLTextAreaElement | null): boolean => state.kind === 'off' && Boolean(state.asking) && isHome(el);
 
-/** A composer takes dictated words (and Send right away sends them with its own send). */
-export function useDictationTarget(ref: React.RefObject<HTMLTextAreaElement | null>, send: () => void, channel?: string): void {
+/** A composer takes dictated words (and Send right away sends them with its own send). `key`: whose words its box holds. */
+export function useDictationTarget(ref: React.RefObject<HTMLTextAreaElement | null>, send: () => void, key: string, channel?: string): void {
   const sendRef = useRef(send);
   sendRef.current = send;
   const channelRef = useRef(channel);
   channelRef.current = channel;
-  useEffect(() => {
-    const t: Target = { el: () => ref.current, send: () => sendRef.current(), channel: () => channelRef.current };
+  const keyRef = useRef(key);
+  keyRef.current = key;
+  useLayoutEffect(() => {
+    const t: Target = { el: () => ref.current, send: () => sendRef.current(), channel: () => channelRef.current, key: () => keyRef.current };
     targets.add(t);
     const focused = (): void => void (lastTarget = t);
     const el = ref.current;
@@ -133,14 +180,35 @@ export function useDictationTarget(ref: React.RefObject<HTMLTextAreaElement | nu
       el?.removeEventListener('focus', focused);
       targets.delete(t);
       if (lastTarget === t) lastTarget = undefined;
+      moved();
     };
   }, [ref]);
+  // Another chat in the same box, or the one it began in again.
+  useLayoutEffect(moved, [key]);
+  useEffect(() => {
+    if (!waiting.has(key)) return;
+    // Once the box holds its own words again.
+    const raf = requestAnimationFrame(() => {
+      const el = ref.current;
+      const words = waiting.get(key);
+      if (!el || !words || keyRef.current !== key) return;
+      waiting.delete(key);
+      const end = el.value.length;
+      insertText(el, spoken(el.value, words), { start: end, end });
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [key, ref]);
+}
+
+/** Another box is on screen, so another one may be the one it writes into: every box looks again. */
+function moved(): void {
+  if (state.kind !== 'off' || state.landed) set({ ...state });
 }
 
 let only: Target | undefined;
 /** This window has no boxes: every word goes to `take` (the pill over other apps, src/voicepill). */
 export function dictateTo(take: (words: string) => void): void {
-  only = { el: () => null, send: () => undefined, channel: () => undefined, take };
+  only = { el: () => null, send: () => undefined, channel: () => undefined, key: () => undefined, take };
 }
 /** The way to Beluga, when it isn't there yet (the pill records first and connects meanwhile). */
 export function dictateThrough(c: SocketClient): void {
@@ -161,6 +229,10 @@ export function voiceModelOf(p: Pick<UiPrefs, 'voiceModel' | 'voiceLanguage'>): 
   const m: VoiceModelId = p.voiceModel === 'suggested' || p.voiceModel === 'claude' ? (suggestVoice({ macVoice: true, language: p.voiceLanguage }) === 'mac-fast' ? 'parakeet' : 'whisper-turbo') : p.voiceModel;
   return voiceKnows(m, p.voiceLanguage) ? m : 'whisper-turbo';
 }
+
+/** The language of this recording, when it isn't the one in Settings (a talk shortcut of your own). */
+let itsLanguage: string | undefined;
+const voicePrefs = (): UiPrefs => (itsLanguage === undefined ? getPrefs() : { ...getPrefs(), voiceLanguage: itsLanguage });
 
 let client: SocketClient | undefined;
 const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
@@ -199,6 +271,12 @@ const WAVE_KEEP = 60;
 let wave: WaveFrame[] = [];
 /** The frames so far (the newest last): the pill draws the last moment of it. */
 export const dictationWave = (): readonly WaveFrame[] => wave;
+/** Hear each bit of sound as it comes in (some 40 times a second; also in a window behind others, whose timers are slow). */
+const soundSubs = new Set<() => void>();
+export function onSound(f: () => void): () => void {
+  soundSubs.add(f);
+  return () => void soundSubs.delete(f);
+}
 
 /* ---------- Recording, cut into phrases ---------- */
 
@@ -256,7 +334,7 @@ function stopRecording(): void {
 
 /** A part of the recording, by the computer's own model. */
 async function transcribePart(from: number, to: number, prompt?: string, by?: { readonly model: VoiceModelId; readonly language: string }): Promise<string> {
-  const p = getPrefs();
+  const p = voicePrefs();
   const its = by ?? { model: voiceModelOf(p), language: p.voiceLanguage };
   const mine = run;
   const wav = wavFromFloats(recorded.slice(from, to));
@@ -275,7 +353,7 @@ function newDraft(): PhraseDraft {
   const mine = run;
   return new PhraseDraft(
     (from, to) => {
-      const p = getPrefs();
+      const p = voicePrefs();
       return transcribePart(from, to, promptAfter(phrases.length), draftWith({ model: voiceModelOf(p), language: p.voiceLanguage, told, parakeetHere }));
     },
     () => {
@@ -328,7 +406,9 @@ function localWrites(): void {
 type ClaudeLanguage = Parameters<SocketClient['api']['voice']['claudeStart']>[0];
 /** The language Claude is told, when it's Claude that should write it down. */
 function claudeLanguage(): ClaudeLanguage | undefined {
-  const p = getPrefs();
+  // Claude writes down one language at a time: a shortcut that takes any goes to Whisper, which tells them apart.
+  if (itsLanguage === 'auto') return undefined;
+  const p = voicePrefs();
   const its = { model: p.voiceModel, mic: p.voiceMic, language: p.voiceLanguage, locale: navigator.language };
   // Only in the app: a browser's microphone may be on another computer than Beluga.
   return inApp() && triesClaude(its) ? (claudeVoiceLanguage(its.language, its.locale) as ClaudeLanguage) : undefined;
@@ -421,6 +501,7 @@ async function openMicrophone(mine: number): Promise<boolean> {
     for (const cut of c.push(at16)) phraseCut(cut);
     claude?.ask();
     if (writer === 'local' && state.kind === 'listening') draft?.heard(c.underway);
+    for (const f of soundSubs) f();
     if (performance.now() - spokeAt > FORGOTTEN_MS) forgotten();
   };
   source.connect(node);
@@ -429,14 +510,16 @@ async function openMicrophone(mine: number): Promise<boolean> {
   return true;
 }
 
-/** Start listening, into the box you're in (or `prefer`). `reach`: Beluga, when it's still connecting. */
-export async function startDictation(prefer?: HTMLTextAreaElement | null, reach?: Promise<SocketClient>): Promise<void> {
+/** Start listening, into the box you're in (or `prefer`). `reach`: Beluga, when it's still connecting. `language`: spoken in this one. */
+export async function startDictation(prefer?: HTMLTextAreaElement | null, reach?: Promise<SocketClient>, language?: string): Promise<void> {
   if (state.kind !== 'off' || (!client && !reach)) return;
-  into = pickTarget(prefer);
-  if (!into) return set({ kind: 'off', error: 'Open a chat to speak into' });
+  itsLanguage = language;
+  const box = pickTarget(prefer);
+  if (!box) return set({ kind: 'off', error: 'Open a chat to speak into' });
+  goInto(box);
   const mine = ++run;
-  const model = voiceModelOf(getPrefs());
-  const language = claudeLanguage();
+  const model = voiceModelOf(voicePrefs());
+  const claudes = claudeLanguage();
   queue = Promise.resolve();
   phrases = [];
   held = [];
@@ -458,7 +541,7 @@ export async function startDictation(prefer?: HTMLTextAreaElement | null, reach?
   const beluga = async (): Promise<void> => {
     if (reach) client = await reach;
     const api = client!.api;
-    const id = language ? await (api.voice.claudeStart(language) as Promise<{ id: string }>).then((r) => r.id, () => undefined) : undefined;
+    const id = claudes ? await (api.voice.claudeStart(claudes) as Promise<{ id: string }>).then((r) => r.id, () => undefined) : undefined;
     // Esc, or stopped already, while Claude opened: its microphone closes.
     if (mine !== run || writer !== 'opening') {
       if (id && mine === run) void api.voice.claudeCancel().catch(() => undefined);
@@ -470,7 +553,7 @@ export async function startDictation(prefer?: HTMLTextAreaElement | null, reach?
       sayOnce();
       return listen();
     }
-    if (language) void sayWhyNot(model);
+    if (claudes) void sayWhyNot(model);
     if (!(await modelReady(model))) return;
     // Loaded while you begin to speak.
     void api.voice.prepare(model).catch(() => undefined);
@@ -498,7 +581,7 @@ async function startOrAsk(prefer?: HTMLTextAreaElement | null): Promise<void> {
     const its = await (client.api.voice.claude() as Promise<{ available: boolean }>).catch(() => ({ available: false }));
     if (state.kind !== 'off') return;
     if (box && its.available) {
-      into = box;
+      goInto(box);
       keyDownAt = undefined;
       return set({ kind: 'off', asking: true });
     }
@@ -523,7 +606,7 @@ export async function finishDictation(opts: { send?: boolean } = {}): Promise<vo
   stopRecording();
   // How long you spoke, and where, for your stats (the Usage tab): only the time, never the words.
   const spokeMs = Math.min(3_600_000, Math.round(Date.now() - state.since));
-  const spokeIn = into?.channel();
+  const spokeIn = place?.channel;
   if (spokeMs > 0) void client.api.stats.note({ kind: 'dictation', ms: spokeMs, ...(spokeIn ? { channel: spokeIn } : {}) }).catch(() => undefined);
   const mine = run;
   const target = into;
@@ -540,7 +623,7 @@ export async function finishDictation(opts: { send?: boolean } = {}): Promise<vo
       // Nothing from Claude, though you spoke: the recording here, by the computer's own model (it may come first).
       if (held.length) {
         try {
-          if (!(await modelReady(voiceModelOf(getPrefs()))) || mine !== run) return;
+          if (!(await modelReady(voiceModelOf(voicePrefs()))) || mine !== run) return;
         } catch (e) {
           if (mine === run) set({ kind: 'off', error: `Couldn’t write that down: ${errorText(e)}` });
           return;
@@ -563,18 +646,29 @@ export async function finishDictation(opts: { send?: boolean } = {}): Promise<vo
     set({ kind: 'off' });
     return target.take(words);
   }
-  const el = target.el();
-  if (!el?.isConnected) return set({ kind: 'off', error: 'That chat closed before it was written down' });
-  const before = el.value.slice(0, el.selectionStart ?? el.value.length);
-  const after = el.value.slice(el.selectionEnd ?? el.value.length);
+  const box = home();
+  const el = box?.el();
+  if (!box || !el) {
+    // You're somewhere else: they wait for that chat's box, unsent.
+    if (place?.key === undefined) return set({ kind: 'off', error: 'That chat closed before it was written down' });
+    const had = waiting.get(place.key);
+    waiting.set(place.key, had ? `${had} ${words}` : words);
+    return set({ kind: 'off', ended: 'box' });
+  }
+  const at = placeIn(el);
+  const before = el.value.slice(0, at.start);
+  const after = el.value.slice(at.end);
   const said = spoken(before, words);
-  insertText(el, said);
+  insertText(el, said, at);
   // All of it is in the box now; its last letters still come in over it.
   const value = before + said + after;
   const landed: Landed | undefined = el.value === value ? { value, caret: before.length + said.length, before, words, after } : undefined;
-  set({ kind: 'off', ...(landed ? { landed } : {}), ...(failed ? { error: 'A part of it couldn’t be written down: read it over.' } : {}) });
-  // After React has the words in its state; a part missing never goes unread.
-  if (now.send && !failed) requestAnimationFrame(() => target.send());
+  const sends = now.send && !failed;
+  set({ kind: 'off', ended: sends ? 'sent' : 'box', ...(landed ? { landed } : {}), ...(failed ? { error: 'A part of it couldn’t be written down: read it over.' } : {}) });
+  // After React has the words in its state; a part missing never goes unread. A window you can't see draws no frames.
+  if (!sends) return;
+  if (document.hasFocus()) requestAnimationFrame(() => box.send());
+  else setTimeout(() => box.send(), 50);
 }
 
 /** Esc: it stops. With something said, its words wait for your answer ('kept'); with nothing, or a second esc, it's gone. */
@@ -591,6 +685,11 @@ function forgotten(): void {
   if (!only) return void finishDictation({ send: false });
   waits = true;
   stopDictation();
+}
+
+/** Words finished already, asked about as esc does (you stopped what was being made of them). */
+export function askAbout(words: string): void {
+  if (state.kind === 'off') set({ kind: 'kept', words, waits: false });
 }
 
 /** Your answer to the words esc stopped: on the clipboard. (Let go: cancelDictation.) */
@@ -637,6 +736,9 @@ export const gettingLine = (s: Extract<DictationState, { kind: 'getting' }>): st
 
 /* ---------- The shortcut ---------- */
 
+/** Return and esc are the dictation's in its own chat. On another page, or in another chat's box beside it, they're what they always are there. */
+const keysAreIts = (): boolean => homeShows() && ![...targets].some((t) => t.el() && t.el() === document.activeElement && !isHome(t.el()));
+
 /** The shortcut pressed: start (and note when, for push-to-talk), or, listening already, write it in. */
 function shortcutDown(): void {
   if (state.kind === 'off') {
@@ -668,7 +770,10 @@ export function useDictationSetup(c: SocketClient): void {
   client = c;
   const prefs = usePrefs();
   const accel = prefs.voiceShortcut ? parseAccel(prefs.voiceShortcut) : undefined;
-  const global = prefs.voiceAnyApp && inApp() && Boolean(accel);
+  const everywhere = prefs.voiceAnyApp && inApp() && Boolean(accel);
+  // While Settings records a shortcut, the computer-wide ones let go: a press of one would never reach it.
+  const recording = useRecording();
+  const global = everywhere && !recording;
   useEffect(() => {
     const down = (e: KeyboardEvent): void => {
       // Settings › Keyboard is recording a shortcut: the keys are its.
@@ -678,7 +783,7 @@ export function useDictationSetup(c: SocketClient): void {
         e.stopPropagation();
         return clearDictationError();
       }
-      if (state.kind !== 'off') {
+      if (state.kind !== 'off' && (state.kind === 'getting' || keysAreIts())) {
         if (e.key === 'Escape') {
           e.preventDefault();
           e.stopPropagation();
@@ -749,7 +854,29 @@ export function useDictationSetup(c: SocketClient): void {
     if (!inApp()) return;
     const shortcut = global && prefs.voicePill ? prefs.voiceShortcut : null;
     void inTurn(async () => (await import('@tauri-apps/api/core')).invoke('set_voice_pill', { shortcut })).catch((e: unknown) => shortcut && shortcutTaken(shortcut, e));
-    if (!shortcut) return;
+  }, [global, prefs.voicePill, prefs.voiceShortcut]);
+
+  // Where the pill sits and how large it is; its page draws the rest from the same settings.
+  const look = prefs.voiceLook;
+  useEffect(() => {
+    if (!inApp()) return;
+    const its = { top: look.side === 'top', across: look.align === 'left' ? 0 : look.align === 'right' ? 1 : 0.5, lift: pillLift(look), scale: pillScale(look) };
+    void inTurn(async () => (await import('@tauri-apps/api/core')).invoke('set_voice_look', { look: its })).catch(() => undefined);
+  }, [look.side, look.align, look.lift, look.size]);
+
+  // Your own talk shortcuts: held for every app, and the pill's whatever is in front.
+  const own = JSON.stringify(recording ? [] : prefs.voiceActions.filter(actionReady).map((a) => ({ id: a.id, shortcut: a.shortcut })));
+  useEffect(() => {
+    if (!inApp()) return;
+    void inTurn(async () => {
+      const refused = await (await import('@tauri-apps/api/core')).invoke<string[]>('set_voice_actions', { actions: JSON.parse(own) as unknown });
+      for (const a of getPrefs().voiceActions) if (refused.includes(a.id)) shortcutTaken(a.shortcut, 'the system refused it');
+    }).catch(() => undefined);
+  }, [own]);
+
+  // The app's shell passes the shortcut on: pressed in this window, or anywhere while this window's dictation shows in the pill.
+  useEffect(() => {
+    if (!inApp()) return;
     let off: (() => void) | undefined;
     let gone = false;
     void import('@tauri-apps/api/event').then(async ({ listen }) => {
@@ -765,11 +892,13 @@ export function useDictationSetup(c: SocketClient): void {
       gone = true;
       off?.();
     };
-  }, [global, prefs.voicePill, prefs.voiceShortcut]);
+  }, []);
+
+  useDictationAway(everywhere ? undefined : prefs.voiceShortcut || undefined);
 
   // One Claude stays ready while you use it to speak (it holds about 180 MB): said again now and then,
   // so it goes by itself once Beluga's window has.
-  const ready = inApp() && (prefs.voiceClaudeTold || global);
+  const ready = inApp() && (prefs.voiceClaudeTold || everywhere);
   useEffect(() => {
     if (!ready) return;
     warmDictation();

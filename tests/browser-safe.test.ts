@@ -42,8 +42,8 @@ const ENTRIES = [
   'src/shared/machine-kinds.ts',
   'src/shared/copy-choice.ts',
 ];
-// Pure packages that run anywhere (string-width measures text the same way in both clients).
-const ALLOWED_PACKAGES = new Set(['zod', 'string-width']);
+// Pure packages that run anywhere (string-width measures text the same way in both clients; uFuzzy ranks the "@" list).
+const ALLOWED_PACKAGES = new Set(['zod', 'string-width', '@leeoniya/ufuzzy']);
 const NODE = new Set([...builtinModules, ...builtinModules.map((m) => `node:${m}`)]);
 
 /** Runtime imports of a file (skips `import type` and type-only specifier lists). */

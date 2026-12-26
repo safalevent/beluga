@@ -10,7 +10,7 @@ import { ActionsContext, type ActionItem } from '../components/SpecMenu.js';
 import { IconButton, Segmented, cx } from '../components/ui.js';
 import { useApp, useBeluga } from '../lib/beluga.js';
 import { ViewBoundary, lazyView } from '../lib/lazy-view.js';
-import { type DockPlace, dockOpen, filesWsOf, focusFor, groupTab, planInPanel, recentTabs, resetPanelLayout, setDock, setDockOpen, setPanelTab, setPhoneTab, setPlanTab, setStarted, showPanelTab, tabPicked, tabShowing, tabsOf, usePanelRuntime, useWorkspaceTabBridge, workingWsOf } from '../lib/panel.js';
+import { type DockPlace, dockOpen, filesWsOf, focusFor, groupTab, planInPanel, recentTabs, resetPanelLayout, setDock, setDockOpen, setDockerTab, setPanelTab, setPhoneTab, setPlanTab, setStarted, showPanelTab, tabPicked, tabShowing, tabsOf, usePanelRuntime, useWorkspaceTabBridge, workingWsOf } from '../lib/panel.js';
 import { DEFAULT_LAYOUT, DOCK_HEAD, DRAWER_MAX, DRAWER_MIN, type DockTab, MAIN, PANEL_LABELS, PANES_DEFAULT, PLAN_CENTER_MIN, type PanelTab, SPLIT_MAX, SPLIT_MIN, centerKey, centerSlots, clampShare, homeGroup, layoutKey, panelFits, placeInCenter, rememberLayout, slotOf, slotsFor, startGroups, terminalUnderChat, usableLayout, viewsOf } from '../lib/panel-model.js';
 import { getPrefs, setPrefs, usePrefs } from '../lib/prefs.js';
 import { useMaking } from '../lib/making.js';
@@ -23,6 +23,7 @@ import { TerminalPane } from './panel/TerminalPane.js';
 import { HistoryTab } from './panel/HistoryTab.js';
 import { ScratchTab } from './panel/ScratchTab.js';
 import { type ScratchOf, useScratchNewest } from './panel/use-scratch.js';
+import { DockerTab, useDockerSummary } from './panel/DockerTab.js';
 import { BackgroundTab, useBackgroundRunning } from './panel/BackgroundTab.js';
 import { FrameContext } from './frame.js';
 import s from './panel/panel.module.css';
@@ -46,6 +47,7 @@ const ICONS: Record<PanelTab, IconName> = {
   history: 'clock',
   scratch: 'pulse',
   background: 'play',
+  docker: 'container',
   phone: 'phone',
   desktop: 'screenShare',
   sources: 'link',
@@ -119,6 +121,7 @@ function useBadges(): Badges {
   const running = (k: string): boolean => k in terminals && !(k in exits);
   const failed = ws ? [...runKeysOf(projects, ws), setupId(ws.id)].some((k) => (exits[k] ?? 0) !== 0) : false;
   const background = useBackgroundRunning(ws);
+  const docker = useDockerSummary(ws?.id);
   // Claude is acting on the phone right now: a dot on the Phone tab, whatever you're looking at.
   const phoneBusy = useApp((st) => st.companion.devices.some((d) => d.control?.busy === true));
   // Something Claude saved to Scratch since you last looked: a dot until you do.
@@ -134,6 +137,7 @@ function useBadges(): Badges {
   return {
     ...(phoneBusy ? { phone: { tone: 'accent' as const } } : {}),
     ...(freshScratch ? { scratch: { tone: 'accent' as const } } : {}),
+    ...(docker.tone ? { docker: { tone: docker.tone } } : {}),
     ...(background ? { background: { tone: 'ok' as const } } : {}),
     ...(changed
       ? {
@@ -188,6 +192,7 @@ function useTabOf(slot: PanelTab): PanelTab | undefined {
   const view = useApp((st) => st.view);
   const projects = useApp((st) => st.projects);
   usePanelRuntime((r) => r.phone);
+  usePanelRuntime((r) => r.docker);
   usePanelRuntime((r) => r.planChat);
   usePrefs();
   return groupTab({ view, projects }, [slot]);
@@ -409,6 +414,10 @@ const Body = memo(function Body({ tab, wsId, projectId, mainId, sharedWs, mac, u
       return wsId ? <ScratchTab key={wsId} of={{ wsId }} /> : sharedWs ? <ScratchTab key={sharedWs.id} of={{ wsId: sharedWs.id, owner: sharedWs.owner }} /> : mac ? <MacScratch /> : null;
     case 'background':
       return wsId ? <BackgroundTab key={wsId} wsId={wsId} /> : null;
+    case 'docker': {
+      const at = wsId ?? mainId;
+      return at ? <DockerTab key={at} wsId={at} /> : null;
+    }
     case 'history': {
       const target = wsId ?? projectId;
       return target ? <HistoryTab key={target} target={target} /> : null;
@@ -458,6 +467,13 @@ function usePhoneTabBridge(): void {
   useEffect(() => setPhoneTab(paired), [paired]);
 }
 
+/** The Docker tab is there while the project on screen has containers (BLG-1840). */
+function useDockerTabBridge(): void {
+  const at = useApp((st) => (st.view.kind === 'workspace' ? st.view.id : st.view.kind === 'project' ? filesWsOf(st) : undefined));
+  const { any } = useDockerSummary(at);
+  useEffect(() => setDockerTab(any), [any]);
+}
+
 /**
  * Opening a file yourself (a link in the chat, Open File in a diff) shows it in the Files tab.
  * Not while a file is open full size: a link in it opens the next page right there.
@@ -481,6 +497,7 @@ export function usePanelBridges(): void {
   const { client } = useBeluga();
   useWorkspaceTabBridge(client);
   usePhoneTabBridge();
+  useDockerTabBridge();
   usePlanTabBridge();
   useFileFollow();
 }

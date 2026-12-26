@@ -1,3 +1,4 @@
+import { plainFileError } from '@beluga/shared/file-gone.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Location } from '@beluga/core/store.js';
 import { Empty, IconButton, cx } from '../../components/ui.js';
@@ -158,7 +159,7 @@ export function PdfView({ controls, version, ...source }: PdfSource & { controls
   // Two fingers on the trackpad zoom the pages (they stretch at once and are redrawn sharp when you stop).
   const fittedNow = first && width > 0 ? Math.min(FIT_MAX, width / first.w) : 1;
   usePinchZoom(stageEl, zoom === 'fit' ? fittedNow : zoom, setZoom, { min: 0.25, max: 6 });
-  if (error) return <Empty icon="alert" title="Can’t show this PDF" detail={error} />;
+  if (error) return <Empty icon="alert" title="Can’t show this PDF" detail={plainFileError(error)} />;
   if (!doc || !first) return <div className={r.opening}>Opening…</div>;
   const fitted = width > 0 ? Math.min(FIT_MAX, width / first.w) : 1;
   const scale = zoom === 'fit' ? fitted : zoom;

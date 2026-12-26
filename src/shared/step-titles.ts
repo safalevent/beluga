@@ -65,6 +65,40 @@ function commandOf(input: Readonly<Record<string, unknown>>): string {
 /** The words for an MCP tool's name: "query_docs" → "query docs". */
 const spaced = (name: string): string => name.replace(/[_-]+/g, ' ').trim();
 
+/**
+ * The pod's tools in words. Their names still say sentinel, the whales' old name; a person never reads it.
+ */
+const POD_TOOLS: Readonly<Record<string, readonly [done: string, doing: string]>> = {
+  sentinel_list: ['Looked at the pod', 'Looking at the pod'],
+  sentinel_get: ['Looked at how a whale is set up', 'Looking at how a whale is set up'],
+  sentinel_create: ['Added a whale to the pod', 'Adding a whale to the pod'],
+  sentinel_update: ['Changed a whale', 'Changing a whale'],
+  sentinel_run: ['Started a whale', 'Starting a whale'],
+  sentinel_test: ['Tested a whale', 'Testing a whale'],
+  sentinel_try_source: ['Tried where a number comes from', 'Trying where a number comes from'],
+  sentinel_pause: ['Paused a whale', 'Pausing a whale'],
+  sentinel_resume: ['Turned on a whale', 'Turning on a whale'],
+  sentinel_remove: ['Deleted a whale', 'Deleting a whale'],
+  sentinel_variables: ['Looked at a whale’s variables', 'Looking at a whale’s variables'],
+  sentinel_runs: ['Looked at the pod’s runs', 'Looking at the pod’s runs'],
+  sentinel_delete_runs: ['Deleted some of the pod’s runs', 'Deleting some of the pod’s runs'],
+  sentinel_measure: ['Kept a number', 'Keeping a number'],
+  sentinel_stop: ['Ended the run: nothing to do', 'Ending the run: nothing to do'],
+  sentinel_tell_user: ['Wrote to you', 'Writing to you'],
+  sentinel_ask_user: ['Left you a question', 'Leaving you a question'],
+  sentinel_conclude: ['Finished thinking', 'Finishing its thinking'],
+  sentinel_think_again: ['Set a time to look again', 'Setting a time to look again'],
+};
+
+/** Steps kept before the pod's tools had words of their own: "Used sentinel runs from beluga sentinel". */
+const OLD_POD_WORDS = /^(?:Used|Using) .*\bsentinel\b.*from beluga\b/;
+export const hasOldPodWords = (label: string): boolean => OLD_POD_WORDS.test(label);
+
+/** One of Beluga's own servers (`beluga`, `beluga_sentinel`; klaud… before the rename). */
+const OWN_SERVER = /^beluga(?=_|$)/;
+/** A pod tool that has no words yet still says pod, never its old name. */
+const podName = (words: string): string => words.replace(/\bsentinels?\b/gi, 'pod');
+
 /** Beluga's own tools (the room, and asking other people's Claudes). */
 function belugaTool(name: string, input: Readonly<Record<string, unknown>>): HumanStep | undefined {
   const person = str(input.person) || str(input.peer);
@@ -238,6 +272,11 @@ export function humanizeTool(tool: string, input: Readonly<Record<string, unknow
         const server = mcp[1]!.replace(/^klaud(?=_|$)/, 'beluga');
         const own = belugaTool(mcp[2]!, input);
         if (own && (server === 'beluga' || server === 'beluga_task' || server === 'beluga_chats')) return own;
+        if (OWN_SERVER.test(server)) {
+          const pod = POD_TOOLS[mcp[2]!];
+          if (pod) return both(...pod);
+          return both(`Used ${podName(spaced(mcp[2]!))} from ${podName(spaced(server))}`, `Using ${podName(spaced(mcp[2]!))} from ${podName(spaced(server))}`);
+        }
         return both(`Used ${spaced(mcp[2]!)} from ${spaced(server)}`, `Using ${spaced(mcp[2]!)} from ${spaced(server)}`);
       }
       return belugaTool(tool, input) ?? both(`Used ${spaced(tool)}`, `Using ${spaced(tool)}`);

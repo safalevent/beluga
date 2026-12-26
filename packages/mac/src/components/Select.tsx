@@ -31,6 +31,8 @@ export interface SelectProps<T extends string> extends TriggerProps {
   /** A search field at the top of the menu. Default: on for lists of more than SEARCH_THRESHOLD options. */
   readonly searchable?: boolean;
   readonly searchPlaceholder?: string;
+  /** A few quiet words before the chevrons that never get cut ("+2 more"). */
+  readonly note?: string;
   readonly ref?: Ref<HTMLButtonElement>;
 }
 
@@ -91,7 +93,7 @@ function Chevrons() {
  * picks the matching option, as the native one does.
  */
 export function Select<T extends string>(props: SelectProps<T>) {
-  const { value, options, onChange, label, placeholder, size = 'regular', width = 'fit', mono, searchable, searchPlaceholder, disabled, className, ref, onKeyDown, onPointerDown, onClick, ...rest } = props;
+  const { value, options, onChange, label, placeholder, size = 'regular', width = 'fit', mono, searchable, searchPlaceholder, note, disabled, className, ref, onKeyDown, onPointerDown, onClick, ...rest } = props;
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const merged = useMergedRef(trigger, ref);
@@ -204,6 +206,7 @@ export function Select<T extends string>(props: SelectProps<T>) {
               {text}
             </span>
           </span>
+          {note ? <span className={s.note}>{note}</span> : null}
           <Chevrons />
         </button>
       </Popover.Anchor>

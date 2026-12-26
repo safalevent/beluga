@@ -9,6 +9,7 @@ import type { NoticeEvent } from '../notify.js';
 import type { Action, Store } from '../store.js';
 import { filterIssues, isOpen } from '../board/model.js';
 import { describeList } from '../board/prompt.js';
+import { headOf } from '../text-cut.js';
 import { planPlaces, planTitle } from '../plans/model.js';
 import { dayStart, dueNow, nextRunAt, timeText } from './clock.js';
 import { delayWords, failedOnNetwork, MODEL_RETRY_DELAYS_MS, retryDelay, WAKE_SETTLE_MS } from './retry.js';
@@ -282,6 +283,8 @@ export interface RunSentinel {
   readonly brief: string;
   /** This conversation is a sentinel run's Claude step (it gets the task tools, even in a main folder). */
   readonly inRun: boolean;
+  /** A run's conversation, also after it ended: the folder with its steps' outputs, which it may read (policy.ts stepFolder). */
+  readonly stepFolder?: string;
   /** In a run, or in its own chat: what its sentinel may do. */
   readonly access?: Sentinel['access'];
   /** Nobody asked for this turn: a sentinel's run led to it, or it started it itself. It merges nothing by itself. */
@@ -789,7 +792,7 @@ export class Sentinels {
           trigger: { ...summary.trigger, ...(payload !== undefined ? { payload } : {}) },
           steps: summary.steps.map((s, i) => {
             const output = this.folders.read(runId, `step-${i + 1}.txt`);
-            return output === undefined ? s : { ...s, output: output.slice(0, OUTPUT_KEPT) };
+            return output === undefined ? s : { ...s, output: headOf(output, OUTPUT_KEPT) };
           }),
         };
     const report = this.folders.read(runId, 'report.md');
@@ -811,7 +814,7 @@ export class Sentinels {
     const steps = this.stepsOf(draft.steps ?? [], access);
     // Asked over a device link: that device's sentinel (BLG-1340); the draft can't say so itself.
     const askedBy = currentAsker();
-    if (askedBy?.id === NOBODY.id) throw new Error('On a factory, only a turn that one member started can make a sentinel.');
+    if (askedBy?.id === NOBODY.id) throw new Error('On a factory, only a turn that one member started can make a whale.');
     const id = short('sn');
     // Its owner's others are the ones it stands beside.
     const face = newBot(id, this.items.filter((s) => s.askedBy?.id === askedBy?.id).map(botOf), draft.steps?.length ? draft.name : undefined);
@@ -1437,6 +1440,21 @@ export class Sentinels {
 
   /** Everything a run of Claude's gets: the tools (your own runs only), and the brief of a sentinel run's Claude step. */
   forRun(channel: string, from: string, member?: string, turn: SentinelTurn = {}): RunSentinel | undefined {
+    const run = this.turnFor(channel, from, member, turn);
+    const stepFolder = run && this.stepFolderOf(channel, member);
+    return stepFolder ? { ...run, stepFolder } : run;
+  }
+
+  /** The folder of the run a conversation is: the one going there, else the newest that was there (you reply in it later). */
+  private stepFolderOf(channel: string, member: string | undefined): string | undefined {
+    const active = [...this.active.values()].find((a) => a.claude?.channel === channel);
+    if (active) return this.folders.folder(active.run.id);
+    const run = [...this.runs].reverse().find((r) => !r.ranBy && (r.channel === channel || r.steps.some((s) => s.channel === channel)));
+    const its = run && this.items.find((s) => s.id === run.sentinelId);
+    return its && this.within(its, this.deps.scope?.(member, channel)) ? this.folders.folder(run.id) : undefined;
+  }
+
+  private turnFor(channel: string, from: string, member: string | undefined, turn: SentinelTurn): RunSentinel | undefined {
     if (from !== this.deps.selfId()) return undefined;
     const active = [...this.active.values()].find((a) => a.claude?.channel === channel) ?? this.thinker.at(channel);
     // A run is its sentinel's owner's, and so is the chat where they change one; any other turn is whoever sent it.
@@ -1853,7 +1871,7 @@ export class Sentinels {
       }
       const why = p.state === 'failed' ? `the source didn’t answer: ${p.why ?? ''}` : p.missing?.length ? (p.rows ? `didn’t find ${p.missing.join(', ')}${c.found.length ? ' (the rest was kept)' : ''}` : 'no rows came back') : undefined;
       if (why) failed ??= `${st.name}: ${why}`;
-      return { id: st.id, state: why ? 'failed' : 'done', startedAt: at, endedAt: at, ...(output ? { output: output.slice(0, OUTPUT_KEPT) } : {}), ...(why ? { why } : {}) };
+      return { id: st.id, state: why ? 'failed' : 'done', startedAt: at, endedAt: at, ...(output ? { output: headOf(output, OUTPUT_KEPT) } : {}), ...(why ? { why } : {}) };
     });
     const state: Run['state'] = failed ? 'failed' : measured.length ? 'done' : 'skipped';
     const headline = `Test: ${failed ? firstLine(failed, 120) : (kept ?? 'nothing to keep')}`;
@@ -2236,7 +2254,7 @@ export class Sentinels {
   /** Run another sentinel (a step): with this run's last output as its trigger's payload. → its name. */
   private startFrom(ref: string, from: ActiveRun, output: string | undefined): string {
     const target = this.need(ref);
-    this.chained(target, from.run, from.sentinel, { kind: 'after', summary: `“${from.sentinel.name}” ran it`, payload: { sentinel: from.sentinel.name, run: from.run.id, ...(output !== undefined ? { output: output.slice(0, OUTPUT_KEPT) } : {}) } });
+    this.chained(target, from.run, from.sentinel, { kind: 'after', summary: `“${from.sentinel.name}” ran it`, payload: { sentinel: from.sentinel.name, run: from.run.id, ...(output !== undefined ? { output: headOf(output, OUTPUT_KEPT) } : {}) } });
     return target.name;
   }
 
@@ -2250,7 +2268,7 @@ export class Sentinels {
   private lastOutput(run: Pick<Run, 'id' | 'steps'>): string | undefined {
     for (let i = run.steps.length; i >= 1; i--) {
       const out = this.folders.read(run.id, `step-${i}.txt`);
-      if (out !== undefined) return out.slice(0, OUTPUT_KEPT);
+      if (out !== undefined) return headOf(out, OUTPUT_KEPT);
     }
     return undefined;
   }

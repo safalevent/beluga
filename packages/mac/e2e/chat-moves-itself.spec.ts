@@ -140,12 +140,11 @@ test('a chat with worktrees in two projects: Changes and Files show the one you 
   writeFileSync(join(second.path, 'only-in-landing.txt'), 'hello\n');
   writeFileSync(join(second.path, 'README.md'), 'Changed in landing only\n');
   await sidebar(page).getByRole('button', { name: 'Compare the two services', exact: true }).first().click();
-  const picker = page.getByRole('combobox', { name: 'Worktree', exact: true });
+  const picker = page.getByRole('radiogroup', { name: 'Worktree', exact: true });
   await page.getByRole('tab', { name: /^Files/ }).click();
-  await expect(picker).toContainText('bob-api');
+  await expect(picker.getByRole('radio', { name: /^bob-api/ })).toBeChecked();
   await expect(page.getByText('only-in-landing.txt')).toHaveCount(0);
-  await picker.click();
-  await page.getByRole('option', { name: /^landing/ }).click();
+  await picker.getByRole('radio', { name: /^landing/ }).click();
   await expect(page.getByText('only-in-landing.txt').first()).toBeVisible();
   await shot(page, '06-two-worktrees-files');
   // The header has one button for both worktrees: its menu has a row for each, with its steps and its changes.
@@ -177,9 +176,8 @@ test('a chat with worktrees in two projects: Changes and Files show the one you 
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.evaluate((view) => (window as unknown as { __belugaGo: (v: unknown) => void }).__belugaGo(view), { kind: 'machine', machine: 'de30a1c0ffee0002', view: { kind: 'workspace', id: first.id, tab: 'chat' } });
   await expect(machineTag(page, 'build-box')).toBeVisible({ timeout: 20_000 });
-  await expect(picker).toContainText('bob-api');
-  await picker.click();
-  await page.getByRole('option', { name: /^landing/ }).click();
+  await expect(picker.getByRole('radio', { name: /^bob-api/ })).toBeChecked();
+  await picker.getByRole('radio', { name: /^landing/ }).click();
   await expect(page.getByRole('option', { name: /README\.md/ })).toBeVisible({ timeout: 15_000 });
   await page.getByRole('button', { name: 'Commit', exact: true }).last().click();
   await expect(page.getByText('Commit all changes in landing?')).toBeVisible();

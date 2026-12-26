@@ -13,7 +13,7 @@ import { workspaceMentions } from '@beluga/core/mentions.js';
 import { projectsToFind } from '@beluga/core/sentinel/whose.js';
 import { composeState, queueIn } from '@beluga/ui/compose.js';
 import { isRunning } from '@beluga/ui/format.js';
-import { caretAfter, localDirOf, mentionDir, openTarget, suggest, suggestAt, type Suggestion, typedMention } from '@beluga/ui/suggest.js';
+import { caretAfter, localDirOf, mentionDir, openTarget, suggest, suggestAt, type Suggestion, typingMention } from '@beluga/ui/suggest.js';
 import { type NewPick, worktreeMode } from '@beluga/ui/submit.js';
 import { resolveChat } from '@beluga/core/chat-links/resolve.js';
 import { chatChipOf, chatLinksToMentions, chatMentionsIn, isAddressableChannel, parseChatRef, withChatWords } from '@beluga/shared/chat-ref.js';
@@ -483,7 +483,7 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
   // "@BLG-24": a task on your board (not in a workspace someone shared with you: their Claude has its own).
   const mentionWorld = useMentionWorld(channel, { tasks: !shared, project: state.project });
   // "@login": a chat of yours, or one shared with you (in a friend's worktree too: a copy of yours can go along, see send).
-  const chats = useChatMentions(channel, typedMention(typedTo) !== undefined);
+  const chats = useChatMentions(channel, typingMention(typedTo));
   // "/fron…": Claude's skills and custom commands here, beside Beluga's commands.
   const skills = useSkills(channel, !shared && buffer.startsWith('/') && !buffer.includes(' '));
   // A picked "/name " shows as a chip (BLG-1187).
@@ -872,7 +872,7 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
   resendRef.current = () => send(false);
   sendLatest.current = send;
   // Speaking instead of typing (Settings › Voice): the words come here when this is the box you're in; Send right away sends them as ↩ would.
-  useDictationTarget(ref, () => send(false), draftKey);
+  useDictationTarget(ref, () => send(false), boxKey, draftKey);
   const dictation = useDictation();
   const talking = dictation.kind !== 'off' && dictatingInto(ref.current);
   /** A queued message pulled back to edit: into the box, ahead of anything already there. */

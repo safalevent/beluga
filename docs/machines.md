@@ -2,7 +2,7 @@
 
 Your Beluga app stays on the device in front of you, with its own windows, menus and shortcuts.
 Your other computers (a Mac mini, an AWS, Google Cloud or Azure server, a Linux box under the desk,
-a Raspberry Pi) do the work: worktrees, Claude Code and Codex runs, plans, sentinels, setups and dev
+a Raspberry Pi) do the work: worktrees, Claude Code and Codex runs, plans, whales, setups and dev
 servers run there, and this Mac and your phone show it as it happens, the way you already see a
 friend's work.
 
@@ -183,7 +183,7 @@ while the app is closed. It is off on a Mac you use, and on by itself on a compu
 ### Run New Work On
 
 **Settings › Your Computers › Run New Work On** says where the worktrees, runs, plans and
-sentinels you start from now on go:
+whales you start from now on go:
 
 - **This Mac** (the computer in front of you), the default.
 - **A computer of yours**, by name.
@@ -200,7 +200,7 @@ project's), a computer with Codex signed in takes the work, Claude or not.
 ### Runs on, per task
 
 Once you have a computer, a **Runs on** chip sits beside the mode and model wherever work is made:
-the chat's box, a project's home, New Plan and New Sentinel. It starts from Run New Work On and
+the chat's box, a project's home, New Plan and New Whale. It starts from Run New Work On and
 remembers your last pick per project.
 
 Its menu lists **This Mac**, each computer with its line, and **Best Available**. The agent it
@@ -410,33 +410,33 @@ used going first). Secrets are never kept or copied. Forgetting a computer clear
   applies is kept in its scratch folder as `carried-changes.patch`). A computer that's asleep is
   listed too, and woken first. It lands paused and resumes there if it was running; the old copy
   stays as its record (**Moved to …**), and only the new one is listed and asks you things.
-- **A sentinel's ⋯ › Move To ▸** moves it, its runs, kept numbers and dashboard tiles, so an
+- **A whale's ⋯ › Move To ▸** moves it, its runs, kept numbers and dashboard tiles, so an
   always-on computer watches for you. Its sources are checked with that computer's variables, and
   it's turned on there if it was on and nothing stands in the way; otherwise it waits there,
   paused, saying why.
 
 Nothing is dropped halfway: until the copy is in, the original stays where it was as it was.
 
-## Your sentinels follow you
+## Your whales follow you
 
-Your sentinels are the same on every computer of yours that's one of you on your friends network
+Your whales are the same on every computer of yours that's one of you on your friends network
 (BLG-1499). Make one, change it, turn it on or off, or delete it on one computer, and the others
 show the same in a moment. A computer that was off catches up when it's back.
 
 - **Each run happens once.** Your linked computers pick one to run each scheduled time and each
   event (see What still has one runner). When that one sleeps, the next one takes over, and a slot
   that already ran is never run again.
-- **Its project, there.** A sentinel's project is found on the other computer by its git origin,
-  else by its name. When the project isn't there, the sentinel still shows there and says **Its
+- **Its project, there.** A whale's project is found on the other computer by its git origin,
+  else by its name. When the project isn't there, the whale still shows there and says **Its
   project … isn't on the Mac: your other computers run it**. It never runs there until you add
   the project.
 - **What stays on each computer.** Its runs, its kept numbers, how many runs failed in a row, what
   its trigger saw last and a webhook's secrets.
-- **What never goes.** A webhook sentinel (its address belongs to one computer), one that wakes a
+- **What never goes.** A webhook whale (its address belongs to one computer), one that wakes a
   chat (the chat belongs to one computer) and one another device asked for.
 - **Two changes while apart.** The later one wins. A delete wins over a change made before it.
 - **Move To** is for a computer that only does work and isn't one of you on the network. A
-  sentinel already on the other computer through the network isn't moved: it says it's there.
+  whale already on the other computer through the network isn't moved: it says it's there.
 
 ## Your settings follow you
 
@@ -468,7 +468,7 @@ and nobody picks one: friends see one of you, whichever of your computers is awa
 - **What still has one runner.** A few things must happen once, not on every computer. Your
   computers that are linked pick one for each, and when that one sleeps or quits, the next one takes
   over in a moment, with nobody seeing it:
-  - A **sentinel** kept on more than one of your computers runs each scheduled time, and each
+  - A **whale** kept on more than one of your computers runs each scheduled time, and each
     GitHub, Stripe, uptime, Sentry or Plastic event, on one of them. Run Now runs where you ask. A
     Beluga event (a task done, a pull request merged) runs on the computer where it happened.
   - A **friend's ask** runs on the computer that has the project it names, else on the one **Run New

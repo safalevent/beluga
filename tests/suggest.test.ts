@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { chatMentionsIn } from '../src/shared/chat-ref.js';
 import { placesTagged } from '../src/shared/place-mentions.js';
 import type { PeerInfo } from '../src/protocol.js';
 import { caretAfter, openTarget, peopleSuggestions, suggest, suggestAt } from '../src/ui/suggest.js';
@@ -41,7 +42,8 @@ describe('suggest', () => {
   it('suggests Claude mentions for @', () => {
     expect(values('@')).toEqual(['@claude ', '@claude:bob ', '@claudes ']);
     expect(values('hey @claude:')).toEqual(['hey @claude:bob ']);
-    expect(values('@claude')).toEqual(['@claude:bob ', '@claudes ']); // exact match is not re-suggested
+    // The very name first, so Return on a finished "@claude" never picks bob's (BLG-1843).
+    expect(values('@claude')).toEqual(['@claude ', '@claude:bob ', '@claudes ']);
     expect(values('email@x')).toEqual([]);
     expect(values('plain text')).toEqual([]);
   });
@@ -86,6 +88,34 @@ describe('an @ typed in the middle of the words', () => {
     expect(at('ask claude now', 'ask cl'.length)).toEqual([]);
     expect(at('ask @cl now', false)).toEqual([]);
     expect(at('/follow b now', '/follow b'.length)).toEqual([]);
+  });
+});
+
+describe('chats whose names have spaces after "@" (BLG-1845)', () => {
+  const chat = (title: string, id: string) => ({ title, ref: `peer-one-two/ws:${id}`, hint: 'a chat' });
+  const chats = [chat('Fix the login', 'a'), chat('Fix the logo (mobile)', 'b'), chat('Mia onboarding notes', 'c'), chat('checkout-events', 'd')];
+  const withChats = { ...ctx, chats, friends: [{ name: 'Mia', online: true }], tasks: [{ key: 'BLG-24', title: 'x', status: 'todo' }] };
+  const labels = (buffer: string) => suggest(buffer, withChats).filter((s) => s.kind === 'chat').map((s) => s.label);
+
+  it('keeps matching as the name is typed, spaces and all', () => {
+    for (const typed of ['@fix', '@Fix ', '@fix the', '@fix the lo']) expect(labels(`see ${typed}`)).toEqual(['@Fix the login', '@Fix the logo (mobile)']);
+    expect(labels('@fix the logi')).toEqual(['@Fix the login']);
+    expect(labels('@the logo (mob')).toEqual(['@Fix the logo (mobile)']);
+    expect(labels('@checkout')).toEqual(['@checkout-events']);
+  });
+
+  it('picking one fills in the whole name, and it means that chat', () => {
+    const pick = suggest('see @fix the logi', withChats)[0]!;
+    expect(pick.value).toBe('see @Fix the login (chat: peer-one-two/ws:a) ');
+    expect(chatMentionsIn(pick.value).map((c) => c.ref)).toEqual([chats[0]!.ref]);
+    expect(suggest(pick.value, withChats)).toEqual([]);
+    const mid = suggestAt('see @fix the logi now', 'see @fix the logi'.length, (head) => suggest(head, withChats))[0]!;
+    expect(mid.value).toBe('see @Fix the login (chat: peer-one-two/ws:a) now');
+  });
+
+  it('offers nothing for the words of a message, or right after a whole name', () => {
+    for (const text of ['@fix the lo now', '@fi the', '@ix the', '@mia can you', '@mia ', '@BLG-24 ', '@claude fix the login', 'mail a@fix the']) expect(labels(text)).toEqual([]);
+    expect(labels('@mia onb')).toEqual(['@Mia onboarding notes']);
   });
 });
 

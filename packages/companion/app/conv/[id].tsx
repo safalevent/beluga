@@ -1,10 +1,11 @@
 import { useLocalSearchParams } from 'expo-router';
 import { resetWords } from '../../../../src/shared/run-failure';
 import { KeyboardLift } from '../../components/KeyboardLift';
-import { Activity, Bot, CalendarClock, Rocket, Camera, ChevronRight, Map as MapIcon, CircleCheck, CircleX, Clock, Cpu, FolderTree, GitMerge, History, Images, Laptop, MessagesSquare, Monitor, Network, OctagonX, Plus, Send, Square, SquareTerminal, Trash2, Undo2, X } from 'lucide-react-native';
+import { Activity, Bot, CalendarClock, Rocket, Camera, ChevronRight, Map as MapIcon, CircleCheck, CircleX, Clock, Container, Cpu, FolderTree, GitMerge, History, Images, Laptop, MessagesSquare, Monitor, Network, OctagonX, Plus, Send, Square, SquareTerminal, Trash2, Undo2, X } from 'lucide-react-native';
 import { AgentList, Breathe, LivePanel, StepsFold } from '../../components/Live';
 import { ThreadsSheet, threadsSummary } from '../../components/ThreadsSheet';
 import { SchedulesSheet } from '../../components/ChatSchedules';
+import { DockerSheet, dockerSummary } from '../../components/DockerSheet';
 import { schedulesSummary } from '../../lib/schedules';
 import { BranchBand, MergeBand, MergeSheet } from '../../components/Merge';
 import { InlineThing } from '../../components/render/Inline';
@@ -160,6 +161,8 @@ function Conversation() {
   const [mergeOpen, setMergeOpen] = useState(false);
   const [threadsOpen, setThreadsOpen] = useState(false);
   const [schedulesOpen, setSchedulesOpen] = useState(false);
+  const [dockerOpen, setDockerOpen] = useState(false);
+  if (dockerOpen && !c?.docker?.length) setDockerOpen(false);
   // The chat's last schedule went: the sheet closes, so it doesn't open by itself when one comes back.
   if (schedulesOpen && !c?.schedules?.length) setSchedulesOpen(false);
   // What waits its turn is in the queue above the composer, not a turn of its own.
@@ -341,6 +344,7 @@ function Conversation() {
         {c?.mergeable ? <MergeSheet topic={topic} visible={mergeOpen} onClose={() => setMergeOpen(false)} /> : null}
         <EditPromptSheet turn={editing} onClose={() => setEditing(undefined)} />
         <ThreadsSheet threadFamily={c?.threadFamily} visible={threadsOpen} onClose={() => setThreadsOpen(false)} />
+        <DockerSheet list={c?.docker} visible={dockerOpen} onClose={() => setDockerOpen(false)} />
         <SchedulesSheet schedules={c?.schedules} visible={schedulesOpen} onClose={() => setSchedulesOpen(false)} />
         <Options
           visible={Boolean(reacting)}
@@ -416,6 +420,7 @@ function Conversation() {
             },
             { Icon: Square, label: askedTask ? 'Stop asking' : 'Stop the agent', tone: 'rose', hidden: !c?.working, onPress: () => void call(askedTask ? calls.cancelTask(askedTask) : calls.stop(topic)) },
             { Icon: CalendarClock, label: 'Schedules', sub: schedulesSummary(c?.schedules), tone: 'sky', hidden: !c?.schedules?.length, onPress: () => setSchedulesOpen(true) },
+            { Icon: Container, label: 'Docker', sub: dockerSummary(c?.docker), tone: 'sky', hidden: !c?.docker?.length, onPress: () => setDockerOpen(true) },
             { Icon: Network, label: 'Threads', sub: threadsSummary(c?.threadFamily), tone: 'lavender', hidden: !c?.threadFamily, onPress: () => setThreadsOpen(true) },
             { Icon: Images, label: 'Outputs', sub: all.length ? `${all.length} from this worktree` : 'Nothing yet', tone: 'sky', hidden: !all.length, onPress: () => setOutputsOpen(true) },
             { Icon: GitMerge, label: 'Merge…', sub: 'Into your main folder, checked first', tone: 'lavender', hidden: !can.merge, onPress: () => setMergeOpen(true) },

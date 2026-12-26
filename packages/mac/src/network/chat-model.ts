@@ -1,10 +1,11 @@
 import type { ChatFile, LiveClaude, MessageView, NetworkState } from '../../../../src/net/mesh/views.js';
-import { type SuggestContext, type Suggestion, chatMentions, friendMention, typedMention } from '../../../../src/ui/suggest.js';
+import { type SuggestContext, type Suggestion, chatMentions, friendMention, spacedChatMentions, typedMention } from '../../../../src/ui/suggest.js';
 import { MENTION, type MentionWorld } from '../chat/mentions.js';
 import { agentName } from '../../../../src/shared/agent-label.js';
 import { liveStepLine } from '../../../../src/shared/live-step.js';
 import { continues } from './net-model.js';
-import { type TaskMention, matchTasks } from '../../../../src/shared/task-refs.js';
+import type { TaskMention } from '../../../../src/shared/task-refs.js';
+import { bestFirst, matchTasks, rank, section } from '../../../../src/ui/mention-rank.js';
 import type { Issue } from '../../../../src/core/board/model.js';
 import { isOpen } from '../../../../src/core/board/model.js';
 import type { TeamState } from '../../../../src/core/team/model.js';
@@ -97,7 +98,7 @@ export function channelSuggestions(
       .map((f) => ({ label: f.name, hint: `/invite @${handle(f.name)} · add ${f.name} here`, value: `/invite @${handle(f.name)}`, enter: 'complete' }));
   }
   const typed = typedMention(text);
-  if (typed === undefined) return [];
+  if (typed === undefined) return spacedChatMentions(text, ctx.chats, () => ['claude', 'claudes', ...ctx.people.flatMap((p) => [handle(p.name), `claude:${handle(p.name)}`]), ...(ctx.projects ?? []).map((p) => p.name), ...(ctx.tasks ?? []).map((t) => t.key)]);
   const before = text.slice(0, text.length - typed.length - 1);
   const options = [
     { label: 'Your agent', insert: '@claude', hint: `answers here, from ${yourComputer()}` },
@@ -106,12 +107,9 @@ export function channelSuggestions(
     ...ctx.people.filter((p) => handle(p.name)).map((p) => ({ label: p.name, insert: `@${handle(p.name)}`, hint: 'the person, not their agent' })),
     ...mentionableProjects(ctx.projects ?? [], ctx.people).map((p) => ({ label: p.name, insert: `@${p.name}`, hint: 'your project' })),
   ];
-  const t = typed.toLowerCase();
-  const named: ChannelSuggestion[] = options
-    .filter((o) => o.insert.slice(1).toLowerCase().startsWith(t) || o.label.toLowerCase().startsWith(t))
-    .map((o) => ({ label: o.label, hint: `${o.insert} · ${o.hint}`, value: `${before}${o.insert} `, enter: 'complete' }));
-  const tasks: ChannelSuggestion[] = matchTasks(typed, ctx.tasks ?? []).map((task) => ({ label: `@${task.key}`, hint: task.title, value: `${before}@${task.key} `, enter: 'complete' }));
-  return [...named, ...tasks, ...chatMentions(typed, before, ctx.chats)];
+  const named = section(typed ? rank(typed, options, (o) => [o.insert.slice(1), o.label]) : options.map((item) => ({ item, tier: 1 as const })), (o): ChannelSuggestion => ({ label: o.label, hint: `${o.insert} · ${o.hint}`, value: `${before}${o.insert} `, enter: 'complete' }));
+  const tasks = section(matchTasks(typed, ctx.tasks ?? []), (task): ChannelSuggestion => ({ label: `@${task.key}`, hint: task.title, value: `${before}@${task.key} `, enter: 'complete' }));
+  return bestFirst([named, tasks, chatMentions(typed, before, ctx.chats)]);
 }
 
 /**

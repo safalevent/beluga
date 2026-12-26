@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '../components/Icon.js';
+import { KeyCaps } from '../components/KeyCaps.js';
 import { Button, cx } from '../components/ui.js';
 import { useBeluga } from '../lib/beluga.js';
 import { DEFAULT_SHORTCUT } from '../lib/dictation-model.js';
@@ -20,6 +21,8 @@ import {
   caveat,
   chordLabel,
   chordOf,
+  chordOfAccel,
+  chordParts,
   clashesWith,
   heldLabel,
   isChanged,
@@ -164,7 +167,9 @@ export function KeyboardSettings() {
         if (rec.slot < mine.length) return remove(rec.id, rec.slot);
         return stop();
       }
-      const why = refusal(rec.id, chord);
+      // One of your own talk shortcuts holds it for the whole computer.
+      const spoken = getPrefs().voiceActions.find((a) => a.shortcut && chordOfAccel(a.shortcut) === chord);
+      const why = refusal(rec.id, chord) ?? (spoken ? `${chordLabel(chord)} is ${spoken.name} in Settings › Voice: change it there first` : undefined);
       if (why) {
         setProblem({ id: rec.id, text: why });
         setShake((n) => n + 1);
@@ -256,7 +261,7 @@ export function KeyboardSettings() {
               ) : (
                 <span key={c} className={k.chipWrap}>
                   <button type="button" className={k.chip} title="Click, then press the new keys" aria-label={`${d.label}: ${chordLabel(c)}. Change`} onClick={() => start(d.id, i)}>
-                    {chordLabel(c)}
+                    <KeyCaps parts={chordParts(c)} />
                   </button>
                   <button type="button" className={k.remove} aria-label={`Remove ${chordLabel(c)}`} title="Remove" onClick={() => remove(d.id, i)}>
                     <Icon name="x" size={8} />
@@ -384,7 +389,7 @@ export function KeyboardSettings() {
                 <div className={s.rowLabel}>{label}</div>
               </div>
               <div className={k.keys}>
-                <span className={cx(k.chip, k.fixed)}>{chordLabel(chord)}</span>
+                <span className={cx(k.chip, k.fixed)}><KeyCaps parts={chordParts(chord)} /></span>
               </div>
             </div>
           ))}
@@ -395,7 +400,7 @@ export function KeyboardSettings() {
                 <div className={s.rowDetail}>{`${chordLabel(prefs.sendWith === 'enter' ? 'Shift+Enter' : 'Enter')} makes a new line`}</div>
               </div>
               <div className={k.keys}>
-                <span className={cx(k.chip, k.fixed)}>{chordLabel(prefs.sendWith === 'enter' ? 'Enter' : 'Cmd+Enter')}</span>
+                <span className={cx(k.chip, k.fixed)}><KeyCaps parts={chordParts(prefs.sendWith === 'enter' ? 'Enter' : 'Cmd+Enter')} /></span>
                 <Button size="small" variant="quiet" onClick={() => ui.patch({ settings: 'general' })}>
                   Change…
                 </Button>

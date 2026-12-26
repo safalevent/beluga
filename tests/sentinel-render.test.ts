@@ -25,7 +25,7 @@ const ctx = {
 
 describe('render', () => {
   it('fills every template', () => {
-    expect(render('{{sentinel}} on {{date}} for {{project}} ({{project.path}}): {{trigger}}', ctx)).toBe('Morning brief on Mon 26 Oct 2026 for bob-api (/code/bob-api): Every day at 7:00');
+    expect(render('{{whale}} on {{date}} for {{project}} ({{project.path}}): {{trigger}}', ctx)).toBe('Morning brief on Mon 26 Oct 2026 for bob-api (/code/bob-api): Every day at 7:00');
     expect(render('{{trigger.json}}', ctx)).toBe('{\n  "n": 1\n}');
     expect(render('before: {{ previous }}', ctx)).toBe('before: the last output');
     expect(render('{{steps.Read what changed}} / {{steps.tests}}', ctx)).toBe('three commits / all green');

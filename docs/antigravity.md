@@ -70,7 +70,7 @@ How Beluga runs it, against those terms:
 | What Beluga does | The terms | |
 |---|---|---|
 | Runs it through `agy acp`, the CLI you installed and signed in, and never reads, copies or passes on its sign-in | ACP wrapping is allowed; credentials stay inside Antigravity (§6a) | Within them |
-| Plans, the board's Start, Sentinels and other agents' requests drive it | "Calling it as a tool or a subagent from another harness" | Within them |
+| Plans, the board's Start, Whales and other agents' requests drive it | "Calling it as a tool or a subagent from another harness" | Within them |
 | Beluga's instructions go in `_meta.antigravity.systemPrompt.append`, which `agy acp` says it takes when it starts | A supported prompt extension | Within them |
 | Beluga's tools reach it as MCP servers | MCP servers are named | Within them |
 | What it asks about goes through Beluga's gate; Stop cancels the turn; a stuck or quiet run is watched, and ending it ends its process group | Nothing in it is modified or bypassed | Within them |

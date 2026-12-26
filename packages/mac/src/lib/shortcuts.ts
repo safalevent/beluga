@@ -47,8 +47,16 @@ export function setRecording(on: boolean): void {
   if (recording === on) return;
   recording = on;
   sendMenuKeys();
+  for (const f of [...recordingSubs]) f();
 }
 export const isRecording = (): boolean => recording;
+const recordingSubs = new Set<() => void>();
+/** The same, for what holds keys of the whole computer: it lets go meanwhile, or the press would never reach Settings. */
+export const useRecording = (): boolean =>
+  useSyncExternalStore((f) => {
+    recordingSubs.add(f);
+    return () => void recordingSubs.delete(f);
+  }, isRecording);
 
 /* ---------- Once, from the window or the menu bar ---------- */
 

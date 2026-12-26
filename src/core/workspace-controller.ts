@@ -15,6 +15,8 @@ import type { SentinelMark } from '../shared/sentinel-mark.js';
 import { existsSync, mkdirSync } from 'node:fs';
 import type { ArchiveManifest, ArchivePhase, ArchivePreview } from '../workspaces/archive.js';
 import { type LeavePreview, NOTHING_OPEN } from '../workspaces/leftovers.js';
+import { type DockerAct, type DockerUse, actOn, logTail, usage } from '../workspaces/docker-control.js';
+import { type DockerSeen, dockerFor } from '../shared/docker-seen.js';
 import { agentTermId, githubId, runId, setupId, shellId } from '../shared/terminal-keys.js';
 import { formatBytes } from '../workspaces/disk.js';
 import { worktreeOrigin } from '../workspaces/origin.js';
@@ -593,9 +595,11 @@ export class WorkspaceController {
     if (this.deps.manager.noteMadeWorktrees(channel.slice(WS_PREFIX.length), dirs)) this.publish();
   }
 
-  /** A step of an agent in a task's conversation: a main-folder task keeps which files its agent wrote (manager.noteMainStep). */
-  noteStep(channel: string, step: Parameters<WorkspaceManager['noteMainStep']>[1], cwd?: string): void {
-    if (channel.startsWith(WS_PREFIX) && step.tool) this.deps.manager.noteMainStep(channel.slice(WS_PREFIX.length), step, cwd);
+  /** A step of an agent in a task's conversation: a main-folder task keeps which files its agent wrote (manager.noteMainStep), and its docker commands say what is its. */
+  noteStep(channel: string, step: Parameters<WorkspaceManager['noteMainStep']>[1] & Parameters<WorkspaceManager['noteDockerStep']>[1], cwd?: string): void {
+    if (!channel.startsWith(WS_PREFIX) || !step.tool) return;
+    this.deps.manager.noteMainStep(channel.slice(WS_PREFIX.length), step, cwd);
+    this.deps.manager.noteDockerStep(channel.slice(WS_PREFIX.length), step, cwd);
   }
 
   get manager(): WorkspaceManager {
@@ -2651,6 +2655,34 @@ export class WorkspaceController {
     const mine = (key: string): boolean => [shellId(id), setupId(id), runId(id), githubId(id), agentTermId(id)].includes(key) || key.startsWith(`${id}:pane:`);
     const live = Object.entries(terminals).filter(([key]) => mine(key) && !(key in termExits));
     return { ...open, terminals: live.map(([key, title]) => ({ id: key, title: termNames[key] ?? title })) };
+  }
+
+  /** One container of this chat's project. Another's is refused: the id comes from a screen. */
+  dockerRow(id: string, container: string): DockerSeen {
+    const { docker, projects } = this.deps.store.getState();
+    const { mine, others } = dockerFor(docker, projects, id);
+    const row = [...mine, ...others].find((c) => c.id === container);
+    if (!row) throw new Error('That container is gone, or it isn’t this project’s');
+    return row;
+  }
+
+  /** Start, stop or restart it. The list follows by Docker's own events. */
+  async dockerAct(id: string, container: string, act: DockerAct): Promise<void> {
+    const row = this.dockerRow(id, container);
+    const ok = await actOn(row.id, act);
+    // A start that failed says why on the container, and Docker sends no event for it.
+    this.deps.manager.dockerWatch?.lookSoon();
+    if (!ok) throw new Error(`Docker couldn’t ${act} ${row.service ?? row.name}`);
+  }
+
+  dockerUse(id: string): Promise<Record<string, DockerUse>> {
+    const { docker, projects } = this.deps.store.getState();
+    const { mine, others } = dockerFor(docker, projects, id);
+    return usage([...mine, ...others].filter((c) => c.state === 'running').map((c) => c.id));
+  }
+
+  dockerLog(id: string, container: string): Promise<string> {
+    return logTail(this.dockerRow(id, container).id);
   }
 
   /** What Delete would lose that Archive keeps: commits pushed nowhere (the Delete dialog warns and leads with Archive). It rejects when Beluga cannot tell: that is no "nothing". */

@@ -75,6 +75,13 @@ if (!reuse) run('npm', ['ci', '--omit=dev', '--no-audit', '--no-fund', `--cpu=${
   if (!entry?.resolved || !entry?.integrity) throw new Error(`${name} isn't in package-lock.json`);
   writeFileSync(path.join(out, 'claude-code.json'), JSON.stringify({ version: entry.version, url: entry.resolved, integrity: entry.integrity }, null, 2) + '\n');
   rmSync(path.join(out, 'node_modules', name), { recursive: true, force: true });
+  // The voice models' graphics card support, the same way (src/core/voice-gpu.ts). A Mac's engine has it.
+  if (platform !== 'darwin') {
+    const gpu = `@fugood/node-whisper-${platform}-${arch}-vulkan`;
+    const it = lock.packages[`node_modules/${gpu}`];
+    if (!it?.resolved || !it?.integrity) throw new Error(`${gpu} isn't in package-lock.json`);
+    writeFileSync(path.join(out, 'voice-gpu.json'), JSON.stringify({ name: gpu, version: it.version, url: it.resolved, integrity: it.integrity }, null, 2) + '\n');
+  }
 }
 rmSync(path.join(out, 'package-lock.json'), { force: true });
 rmSync(path.join(out, 'scripts'), { recursive: true, force: true });
@@ -94,8 +101,8 @@ rmSync(path.join(out, 'scripts'), { recursive: true, force: true });
 // the relay fallback first needs it), mathjax's es5 build (math-svg.ts uses mathjax-full/js), and
 // whisper's C++ sources and wasm fallback (the native build is there).
 for (const dir of ['cloudflared/bin', 'mathjax-full/es5', '@fugood/whisper.node/src', '@fugood/node-whisper-wasm']) rmSync(path.join(out, 'node_modules', dir), { recursive: true, force: true });
-// Nor whisper's GPU builds (CUDA, Vulkan, Snapdragon): voice.ts loads its default build. On Linux
-// they're most of the app's size, and the CUDA one needs NVIDIA's libcudart, which the AppImage can't find.
+// Nor whisper's GPU builds: its CUDA one is 210 MB and needs NVIDIA's own libraries, and its Vulkan
+// one is downloaded when someone asks for it in Settings › Voice (voice-gpu.json, pinned above).
 {
   const fugood = path.join(out, 'node_modules', '@fugood');
   if (existsSync(fugood)) for (const name of readdirSync(fugood)) if (/^node-whisper-.+-(cuda|vulkan|snapdragon)$/.test(name)) rmSync(path.join(fugood, name), { recursive: true, force: true });

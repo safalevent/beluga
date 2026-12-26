@@ -109,6 +109,7 @@ export { chatTopic, convTopic, dashboardTopic, planTopic, sentinelTopic, taskTop
 export { needsYou };
 import { activeAssistantChannel, ASSISTANT_CHANNEL, ASSISTANT_TITLE, assistantChatTitle, isAssistant, macChatTarget, YOUR_COMPUTER } from '../shared/assistant.js';
 import { STEERED_IN, TAKEN_BACK, type SteeredMessage, asSent, placeSteered, steeredMessages, steerWaiting } from '../shared/claude-notices.js';
+import { dockerFor, dockerState, dockerWhose } from '../shared/docker-seen.js';
 import { slotWaitDetail } from '../shared/run-slots.js';
 import type { DocKey } from './files.js';
 import { mayHaveApps } from '../shared/mcp-apps.js';
@@ -996,6 +997,7 @@ export function convView(state: DomainState, ctx: ViewContext, topic: Topic): Co
     ...terminalOf(state, channel),
     ...(reactableChannel(channel) ? { quick: quickRow(state) } : {}),
     ...schedulesOf(state, channel),
+    ...(conv?.mine ? dockerOf(state, channel) : {}),
     ...autopilotOf(state, channel),
     ...botChatOf(state, channel),
   };
@@ -1020,6 +1022,17 @@ function autopilotOf(state: DomainState, channel: string): Pick<ConvView, 'autop
   const on = autopilotIn(state, channel);
   if (!on) return {};
   return { autopilot: on.plan && on.plan.home !== channel ? { plan: clip(planTitle(on.plan), 300) } : {} };
+}
+
+/** What your chat and its project have in Docker: names and state only. */
+function dockerOf(state: DomainState, channel: string): Pick<ConvView, 'docker'> {
+  if (!channel.startsWith('ws:') || !state.docker) return {};
+  const { mine, others, kin } = dockerFor(state.docker, state.projects, channel.slice('ws:'.length));
+  const rows = [...mine.map((c) => ({ c, here: true })), ...others.map((c) => ({ c, here: false }))].slice(0, 40).map(({ c, here }) => {
+    const whose = dockerWhose(c, kin);
+    return { id: c.id, name: clip(c.service ?? c.name, 200), state: dockerState(c), running: c.state === 'running', here, ...(c.trouble ? { trouble: clip(c.trouble, 200) } : {}), ...(whose ? { whose: clip(whose, 300) } : {}) };
+  });
+  return rows.length ? { docker: rows } : {};
 }
 
 /** The sentinels that send into this chat on a schedule (BLG-401): run and pause only. */
