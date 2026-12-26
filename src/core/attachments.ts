@@ -157,6 +157,24 @@ export function isProofFile(target: string, home = belugaHome()): boolean {
   return parts.length === 2 && parts.every((p) => p && p !== '..') && !parts[1]!.startsWith('.') && !isSecretPath(parts[1]!) && !isSecretPath(parts[1]!.replace(KEPT_PREFIX, '')) && isFile(real);
 }
 
+const PICTURE_EXT = /\.(png|jpe?g|gif|webp|svg|heic|heif|tiff?|bmp)$/i;
+
+/**
+ * A picture Beluga keeps in ~/.beluga/proof (isProofFile): your own screens may show it, though the
+ * rest of that home is private. Only for reads by your own devices: isSecretPath still says it's
+ * private, so friends, a factory's members and what is sent get nothing more. A link counts by where
+ * it leads.
+ */
+export function isProofPicture(target: string): boolean {
+  return PICTURE_EXT.test(target) && PICTURE_EXT.test(realOf(target)) && isProofFile(target);
+}
+
+/**
+ * Whether `remote`, a path on another computer of yours, reads like a proof picture there. The file
+ * isn't here to check, so this only lets the ask go out: that computer decides (isProofPicture).
+ */
+export const namesProofPicture = (remote: string): boolean => PICTURE_EXT.test(remote) && /[\\/]proof[\\/][^\\/]+[\\/][^\\/]+$/.test(remote) && isOnlyBelugaPrivate(remote);
+
 /**
  * A file in ~/.beluga/scratch: Beluga keeps nothing there. Agents make it by mistake, reading
  * `.beluga/scratch` as a folder of your home, and then couldn't open their own screenshots.

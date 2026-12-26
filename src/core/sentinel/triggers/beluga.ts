@@ -1,17 +1,18 @@
 import type { Actor } from '../../board/model.js';
 import type { Action, DomainState, Store } from '../../store.js';
 import { planPlaces, planTitle } from '../../plans/model.js';
-import { type BelugaTrigger, sentinelOfChannel } from '../model.js';
+import type { BelugaTrigger } from '../model.js';
+import { runBehind, wokenBy } from '../run-behind.js';
+import type { SentinelMark } from '../../../shared/sentinel-mark.js';
 import { agentName } from '../../../shared/agent-label.js';
-import { parseChatRef } from '../../../shared/chat-ref.js';
 import { type TriggerContext, type TriggerDeps, type TriggerEvent, clip } from './types.js';
 
 /**
  * Beluga's own events (docs/sentinel.md §1): a task is done, a pull request opens or merges, a
  * plan's milestone passes, a worktree's Claude finishes, a friend asks something. Heard from the
  * store as they happen (only changes count: a task that was done already isn't news). `projectId`
- * keeps it to one project. The loop guard: what a sentinel's own run made (its worktree, its pull
- * request, its chat), and a turn that its messages to other chats started, never starts that
+ * keeps it to one project. The loop guard: what a sentinel's own run made or started (its worktree,
+ * its pull request, its chat, its threads and tasks), and a turn that its messages to other chats started, never starts that
  * sentinel (TriggerEvent.from).
  */
 
@@ -83,30 +84,11 @@ const workspaceOf = (st: DomainState, id: string) => {
   return undefined;
 };
 
-/** The sentinel run that made this place (its chat or worktree), for the loop guard. */
-const madeBy = (st: DomainState, channel: string | undefined): TriggerEvent['from'] => {
-  const owner = sentinelOfChannel(st.sentinel, channel);
-  return owner?.runId ? { sentinelId: owner.sentinel.id, runId: owner.runId } : undefined;
-};
+/** The sentinel behind a mark, for the loop guard (none: a Sentinel chat's, whose it is not known). */
+const fromMark = (mark: SentinelMark | undefined): TriggerEvent['from'] => (mark?.id ? { sentinelId: mark.id, ...(mark.runId ? { runId: mark.runId } : {}) } : undefined);
 
-/**
- * The sentinel run that led to this turn through messages between chats: its own prompt (Wake one
- * of your chats), or a message from its agent, straight here or passed on through other chats. Each
- * of those messages keeps the chain of the first one, and its card has its origin.
- */
-const wokenBy = (st: DomainState, owner: string, requestId: string): TriggerEvent['from'] => {
-  const origins = st.log.flatMap((l) => (l.type === 'agent' && l.origin ? [{ card: l, origin: l.origin }] : []));
-  const chainId = origins.find(({ card }) => card.requestId === requestId && card.owner === owner)?.origin.chainId;
-  if (chainId === undefined) return undefined;
-  for (const { origin } of origins) {
-    if (origin.chainId !== chainId) continue;
-    if (origin.sentinel?.run) return { sentinelId: origin.sentinel.id, runId: origin.sentinel.run };
-    const source = parseChatRef(origin.ref);
-    const made = source?.owner === owner ? madeBy(st, source.channel) : undefined;
-    if (made) return made;
-  }
-  return undefined;
-};
+/** The sentinel behind this place (it made it, or started it as a thread or a task), for the loop guard. */
+const madeBy = (st: DomainState, channel: string | undefined): TriggerEvent['from'] => fromMark(runBehind(st, channel));
 
 /** One action, in Beluga's words: the event it is for this trigger (none: not this, or not news). Updates the memory. */
 export function belugaEvent(t: BelugaTrigger, a: Action, st: DomainState, mem: Memory, selfId: string): TriggerEvent | undefined {
@@ -176,7 +158,7 @@ export function belugaEvent(t: BelugaTrigger, a: Action, st: DomainState, mem: M
       const place = workspaceOf(st, a.channel.slice(3));
       if (!place || place.ws.kind !== 'worktree' || !inProject(place.project.id)) return undefined;
       // A turn that one of your sentinels' runs led to comes from that run: the chain guard stops a loop.
-      const from = wokenBy(st, a.owner, a.requestId) ?? madeBy(st, a.channel);
+      const from = fromMark(wokenBy(st, a.owner, a.requestId)) ?? madeBy(st, a.channel);
       return { summary: clip(`Beluga: ${agentName(a.agent)} finished in ${place.ws.name}`, 130), payload: { event: 'claude-finished', project: place.project.name, worktree: place.ws.name, branch: place.ws.branch, answer: clip(a.text, 2000) }, place: place.ws.id, ...(from ? { from } : {}) };
     }
     case 'gw_task': {

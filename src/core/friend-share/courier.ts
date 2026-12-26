@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { JsonFile, readJson } from '../../net/mesh/files.js';
-import { type ShareMsg, parseShareFrame } from './protocol.js';
+import { type AnyShareMsg, parseShareFrame } from './protocol.js';
 
 /**
  * How sharing messages reach a friend: over your mesh link to them. What must arrive waits in an
@@ -212,8 +212,8 @@ export class Courier<M> {
 }
 
 /** Sharing's courier: `share` frames (protocol.ts), kept in share-outbox.json. */
-export class ShareCourier extends Courier<ShareMsg> {
-  constructor(mesh: ShareMesh, file: string | undefined, onAcked?: (to: string, msg: ShareMsg) => void) {
+export class ShareCourier extends Courier<AnyShareMsg> {
+  constructor(mesh: ShareMesh, file: string | undefined, onAcked?: (to: string, msg: AnyShareMsg) => void) {
     super({ isLinked: (p) => mesh.isLinked(p), send: (p, payload) => mesh.sendShare(p, payload), parse: parseShareFrame, mail: (p, payload) => mesh.mail?.(p, 'share', payload) ?? Promise.resolve(false), mailAfterMs: () => mesh.mailAfterMs }, file, onAcked);
   }
 }

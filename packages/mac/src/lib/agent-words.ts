@@ -18,11 +18,11 @@ export function useMyAgentName(): string {
   return agentName(useMyAgent());
 }
 
-/** The name of the agent a conversation runs on: a worktree's own pick, else yours. */
+/** The name of the agent a conversation runs on: a worktree's own pick, or a Sentinel chat's, else yours. */
 export function useAgentNameIn(channel: string): string {
   const mine = useMyAgent();
   const own = useApp(
-    (s) => (channel.startsWith('ws:') ? s.projects.flatMap((p) => p.workspaces).find((w) => w.id === channel.slice(3))?.agent : undefined),
+    (s) => (channel.startsWith('ws:') ? s.projects.flatMap((p) => p.workspaces).find((w) => w.id === channel.slice(3)) : s.sentinel.chats?.chats.find((c) => c.channel === channel))?.agent,
     (a, b) => a?.runtime === b?.runtime && a?.label === b?.label,
   );
   return agentName(own ?? mine);

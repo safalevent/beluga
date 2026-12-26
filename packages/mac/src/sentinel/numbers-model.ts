@@ -295,4 +295,4 @@ export const NEW_SOURCES = [
 export type NewSourceId = (typeof NEW_SOURCES)[number]['id'];
 
 /** What Claude is asked when you pick somewhere new and say what from it. */
-export const newSourceAsk = (source: NewSourceId, words: string): string => `Add a tile from ${NEW_SOURCES.find((x) => x.id === source)!.label}: ${words.trim()}. If no sentinel fetches it yet, set one up (a draft) that does.`;
+export const newSourceAsk = (source: NewSourceId, words: string): string => `Add a tile from ${NEW_SOURCES.find((x) => x.id === source)!.label}: ${words.trim()}. If no whale fetches it yet, set one up (a draft) that does.`;

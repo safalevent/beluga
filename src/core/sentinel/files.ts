@@ -124,23 +124,26 @@ export class SentinelFile {
     this.timer.unref?.();
   }
 
-  /** Write anything waiting now (on the way out). */
-  flush(): void {
-    if (!this.timer) return;
+  /** Write anything waiting now (on the way out). → whether all of it is on disk. */
+  flush(): boolean {
     clearTimeout(this.timer);
     this.timer = undefined;
-    this.write();
+    return this.write();
   }
 
-  private write(): void {
-    const data = this.pending?.();
-    this.pending = undefined;
+  private write(): boolean {
     const file = this.file;
-    if (!data || !file) return;
+    if (!file) return true;
+    if (this.readOnly) return false;
+    const data = this.pending?.();
+    if (!data) return true;
     try {
       writeJson(file, { version: 1, runAtOnce: data.runAtOnce, items: data.items, runs: data.runs, cursors: data.cursors ?? {}, secrets: data.secrets ?? {}, signingSecrets: data.signingSecrets ?? {} });
+      this.pending = undefined;
+      return true;
     } catch {
       // A full disk or a permission problem: the next change tries again.
+      return false;
     }
   }
 }

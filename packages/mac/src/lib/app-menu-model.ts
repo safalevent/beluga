@@ -53,7 +53,7 @@ const GO: readonly AppMenuRow[] = [
   row('go-tasks', 'Tasks'),
   row('go-issues', 'Issues'),
   row('go-actions', 'Actions'),
-  row('go-sentinel', 'Sentinel'),
+  row('go-sentinel', 'Pod'),
   row('go-dashboard', 'Dashboard'),
   row('go-search', 'Search'),
   row('go-usage', 'Usage'),

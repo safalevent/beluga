@@ -14,7 +14,7 @@ export interface McpServerRow {
   readonly status: 'connected' | 'needs-auth' | 'failed' | 'pending' | 'disabled';
   /** Why it failed, in Claude Code's words. */
   readonly error?: string;
-  /** Needs a sign-in Beluga can start (a web server; claude.ai's own are signed in on claude.ai). */
+  /** Needs a sign-in Beluga can start, or may (connected, but it listed no tools) (a web server; claude.ai's own are signed in on claude.ai). */
   readonly canSignIn: boolean;
   /** How many tools it offers, when its agent says (Codex does). */
   readonly tools?: number;

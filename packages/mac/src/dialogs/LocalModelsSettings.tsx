@@ -26,7 +26,7 @@ const FORMATS: ReadonlyArray<{ value: EndpointFormat; label: string; hint: strin
 
 const TOOLS: ReadonlyArray<{ value: EndpointTools; label: string; hint: string }> = [
   { value: 'lean', label: 'Lean', hint: 'Files, commands, search, the chat and reports: a much shorter prompt, so a local model starts answering sooner' },
-  { value: 'full', label: 'Full', hint: 'Every tool a run on Claude gets: your phone, sentinels, the board, threads, your MCP servers' },
+  { value: 'full', label: 'Full', hint: 'Every tool a run on Claude gets: your phone, whales, the board, threads, your MCP servers' },
 ];
 
 const blank: Draft = { label: 'Ollama', baseUrl: OLLAMA_URL, key: '', clearKey: false, models: '', hasKey: false, format: 'anthropic', tools: 'lean' };

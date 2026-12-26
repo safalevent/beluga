@@ -45,7 +45,7 @@ export interface FilterOptions {
   readonly started: readonly FilterOption<Starter>[];
 }
 
-export const TYPE_LABELS: Readonly<Record<FilterType, string>> = { chat: 'Chat', question: 'Project question', worktree: 'Worktree', plan: 'Plan', shared: 'Shared with me', message: 'Message', sentinel: 'Sentinel run' };
+export const TYPE_LABELS: Readonly<Record<FilterType, string>> = { chat: 'Chat', question: 'Project question', worktree: 'Worktree', plan: 'Plan', shared: 'Shared with me', message: 'Message', sentinel: 'Whale run' };
 export const STATUS_LABELS: Readonly<Record<FilterStatus, string>> = { needs: 'Needs you', unread: 'Unread', working: 'Working', pr: 'Has a pull request', later: 'Later' };
 export const STARTER_LABELS: Readonly<Record<Starter, string>> = { me: 'Me', agent: 'An agent', friend: 'A friend' };
 

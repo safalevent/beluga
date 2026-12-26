@@ -6,8 +6,8 @@ import s from './home.module.css';
 export type HomeTab = 'dashboards' | 'sentinels';
 
 const TABS: ReadonlyArray<{ readonly value: HomeTab; readonly label: string; readonly icon: IconName; readonly hint: string }> = [
-  { value: 'dashboards', label: 'Dashboards', icon: 'gauge', hint: 'What your sentinels bring back, as numbers, charts, tables and words' },
-  { value: 'sentinels', label: 'Sentinels', icon: 'sentinel', hint: 'What watches and works for you' },
+  { value: 'dashboards', label: 'Dashboards', icon: 'gauge', hint: 'What your whales bring back, as numbers, charts, tables and words' },
+  { value: 'sentinels', label: 'Whales', icon: 'sentinel', hint: 'Who watches and works for you' },
 ];
 
 /** The top of Sentinel's page: its two halves as tabs, and at the end what you can do on this one. It stays put as you switch and scroll. */

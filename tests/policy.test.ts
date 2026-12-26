@@ -282,7 +282,7 @@ describe('decideTool', () => {
   });
 
   it('asks before a friend changes a file that runs code later, even in a :rw share (BLG-413)', () => {
-    for (const file of ['.git/hooks/pre-commit', '.git/config', '.git', '.claude/settings.json', '.mcp.json', '.vscode/tasks.json', '.husky/pre-push', '.envrc', 'package.json', 'apps/web/package.json', 'Makefile', '.github/workflows/ci.yml', '.zshrc', 'Library/LaunchAgents/x.plist', 'run.command']) {
+    for (const file of ['.git/hooks/pre-commit', '.git/config', '.git', '.claude/settings.json', '.mcp.json', '.vscode/tasks.json', '.husky/pre-push', '.envrc', 'beluga.json', 'conductor.json', 'package.json', 'apps/web/package.json', 'Makefile', '.github/workflows/ci.yml', '.zshrc', 'Library/LaunchAgents/x.plist', 'run.command']) {
       expect(decideTool('Write', { file_path: file }, rw), file).toBe('ask');
       expect(writesCode('Edit', { file_path: file }, '/work/proj'), file).toBe(true);
     }

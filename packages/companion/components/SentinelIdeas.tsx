@@ -114,7 +114,7 @@ const IDEAS: readonly Idea[] = [
   },
 ];
 
-const SUGGEST = 'I’m new to Sentinel. Look at my projects and what they use, and suggest three watchers that would help me, each in one plain line. Set them up, with a board for their numbers, when I say yes.';
+const SUGGEST = 'I’m new to this. Look at my projects and what they use, and suggest three watchers that would help me, each in one plain line. Set them up, with a board for their numbers, when I say yes.';
 
 export function SentinelIdeas({ chat }: { chat?: Topic | undefined }) {
   const { width } = useWindowDimensions();
@@ -139,7 +139,7 @@ export function SentinelIdeas({ chat }: { chat?: Topic | undefined }) {
         contentContainerStyle={{ paddingHorizontal: 16, gap: 10 }}
         onScroll={(e) => setAt(Math.round(e.nativeEvent.contentOffset.x / (page + 10)))}
         scrollEventThrottle={32}
-        accessibilityLabel="What Sentinel can do"
+        accessibilityLabel="What your pod can do"
       >
         {IDEAS.map((x) => (
           <Card key={x.id} style={{ width: page, padding: 16, gap: 14 }}>

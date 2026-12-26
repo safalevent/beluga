@@ -1,0 +1,147 @@
+/* Where it stops and comes to you (Reach.tsx): four things in a row, a line through them, and you on it. */
+
+.reach {
+  margin-bottom: 34px;
+}
+.reach h3 {
+  margin: 0 0 10px;
+  font-size: 14px;
+  font-weight: 620;
+  letter-spacing: -0.005em;
+}
+.reach p {
+  margin: 12px 0 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--text-2);
+  text-wrap: pretty;
+}
+.road {
+  /* How far along it is, in the row's four columns: where its colour ends, where it is, where you stand. */
+  --end: 25%;
+  --at: 12.5%;
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 2fr 1fr;
+  padding-top: 52px;
+}
+.road[data-to='work'] {
+  --end: 75%;
+  --at: 62.5%;
+}
+.road[data-to='ship'] {
+  --end: 87.5%;
+  --at: 87.5%;
+}
+.road[data-to='end'] {
+  --end: 100%;
+  --at: 87.5%;
+}
+/* The line: its part solid in its colour, the rest dotted. */
+.road::before,
+.road::after {
+  content: '';
+  position: absolute;
+  top: 70px;
+  height: 3px;
+  border-radius: 2px;
+}
+.road::before {
+  right: 12.5%;
+  left: 12.5%;
+  background: radial-gradient(circle, color-mix(in srgb, var(--text) 26%, transparent) 1.5px, transparent 1.7px) 0 50% / 9px 3px;
+}
+.road::after {
+  left: 12.5%;
+  width: calc(min(var(--end), 87.5%) - 12.5%);
+  background: var(--coat);
+  transition: width 0.7s cubic-bezier(0.34, 1.1, 0.5, 1);
+}
+.part {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: none;
+  font: inherit;
+  cursor: default;
+}
+.thing {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  color: var(--text-3);
+  transition: color 0.3s;
+}
+.thing i {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: var(--bg);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--text) 16%, transparent);
+  color: var(--text-3);
+  transition:
+    background 0.4s 0.1s,
+    color 0.4s 0.1s,
+    transform 0.3s var(--ease-spring);
+}
+.thing[data-mine] {
+  color: var(--text);
+}
+.thing[data-mine] i {
+  background: var(--coat);
+  box-shadow: inset 0 0 0 1.5px var(--coat-line);
+  color: var(--coat-ink);
+}
+.part:hover i {
+  transform: scale(1.07);
+}
+.part:focus-visible i {
+  box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--accent) 60%, transparent);
+}
+.it {
+  position: absolute;
+  top: 4px;
+  left: calc(var(--at) - 34px);
+  pointer-events: none;
+  transition: left 0.8s cubic-bezier(0.34, 1.15, 0.5, 1);
+}
+/* You: on the line where it hands over; on the last thing when all that is left for you is a tap. */
+.you {
+  position: absolute;
+  top: 71px;
+  left: var(--end);
+  z-index: 2;
+  display: grid;
+  border: 3px solid var(--bg);
+  border-radius: 50%;
+  background: var(--bg);
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+  transition:
+    left 0.8s cubic-bezier(0.34, 1.15, 0.5, 1),
+    top 0.5s,
+    opacity 0.4s;
+}
+.road[data-to='ship'] .you {
+  top: 54px;
+  left: calc(87.5% + 21px);
+}
+.road[data-to='end'] .you {
+  left: calc(100% - 12px);
+  top: 26px;
+  opacity: 0.45;
+}
+.road[data-to='ship'] .it {
+  left: calc(87.5% - 52px);
+}
+:root[data-motion='reduce'] :is(.it, .you, .road::after) {
+  transition: none;
+}

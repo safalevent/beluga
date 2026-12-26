@@ -13,6 +13,7 @@ import { agentName, useMyAgent } from '../lib/agent-words.js';
 import { keepSameLists, sameItems } from '../lib/stable.js';
 import { FindBar } from './FindBar.js';
 import { AgentCard, ChatRow, ShellCard, SystemRow } from './Items.js';
+import { BotMessage } from '../sentinel/bot/BotMessage.js';
 import { CompactDivider } from './CompactDivider.js';
 import { isCompactItem } from './context-model.js';
 import { MergedDivider, ShippedDivider } from './ShippedDivider.js';
@@ -420,6 +421,8 @@ export function ChatLog({ channel, empty, ahead, starting: startingHere = false 
                   <ThreadStartLine thread={item.thread} />
                 ) : taskRun ? (
                   <TaskRunNotice mark={taskRun} channel={item.channel} id={item.type === 'system' ? item.id : undefined} />
+                ) : item.type === 'chat' && item.bot ? (
+                  <BotMessage item={item} />
                 ) : item.type === 'chat' ? (
                   <ChatRow item={item} continued={continued(v.index)} ends={!continued(v.index + 1)} mine={item.from === selfId} yours={writerOf(item, viewer).mine} steer={steered.waiting.get(item.id)} read={steered.read.has(item.id)} />
                 ) : item.type === 'agent' ? (

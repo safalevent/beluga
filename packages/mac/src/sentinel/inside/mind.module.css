@@ -1,0 +1,212 @@
+/* What is on its mind (OnMind.tsx): a thought beside its face, the last ones as quiet lines, and how much of it you want. */
+
+.cloud {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr);
+  gap: 6px 16px;
+  align-items: start;
+}
+.cloud > button {
+  grid-column: 2;
+  justify-self: start;
+  margin-left: 14px;
+}
+.cloud > button:disabled {
+  opacity: 0.4;
+}
+.puff {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  min-width: 0;
+  padding: 11px 14px 12px;
+  border-radius: 20px;
+  background: var(--tide);
+}
+/* The two small ones that make it a thought. */
+.puff::before,
+.puff::after {
+  content: '';
+  position: absolute;
+  border-radius: 50%;
+  background: var(--tide);
+}
+.puff::before {
+  top: 17px;
+  left: -9px;
+  width: 9px;
+  height: 9px;
+}
+.puff::after {
+  top: 23px;
+  left: -15px;
+  width: 5px;
+  height: 5px;
+}
+.ahead {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  font-size: 13.5px;
+  line-height: 1.4;
+}
+.ahead small,
+.past > li > button {
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: default;
+}
+.past > li > button:is(:hover, :focus-visible, [aria-expanded='true']) {
+  color: var(--text);
+}
+.past > li > small {
+  font-size: 12px;
+  color: var(--text-3);
+}
+.ahead small {
+  color: var(--text-2);
+}
+/* Over the end of its line, so it takes no room while it is hidden. */
+.ahead > :last-child {
+  position: absolute;
+  top: 0;
+  right: -6px;
+  background: color-mix(in srgb, var(--coat) 55%, var(--bg));
+  opacity: 0;
+}
+.ahead:is(:hover, :focus-within) > :last-child {
+  opacity: 1;
+}
+.now {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 3px;
+  font-size: 13.5px;
+  color: var(--text-2);
+}
+.now i {
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: dot 1.2s infinite ease-in-out;
+}
+.now i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.now i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+@keyframes dot {
+  0%,
+  60%,
+  100% {
+    opacity: 0.25;
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(-2px);
+  }
+}
+
+.past {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.past > li {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-2);
+  text-wrap: pretty;
+}
+.past > li > small {
+  display: flex;
+  gap: 9px;
+}
+.past b {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 540;
+  color: color-mix(in srgb, var(--coat-line) 72%, var(--text));
+}
+
+.choice {
+  margin-top: 22px;
+}
+.choice > span {
+  display: block;
+  margin-bottom: 9px;
+  font-size: 13.5px;
+  color: var(--text-2);
+}
+.means {
+  margin: 9px 0 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-3);
+  text-wrap: pretty;
+}
+/* The message you would get, small. */
+.example {
+  margin: 11px 0 16px;
+}
+.example > span {
+  display: inline-block;
+  max-width: 100%;
+  padding: 9px 13px 10px;
+  border-radius: 5px 15px 15px 15px;
+  background: var(--bg-raised);
+  box-shadow: 0 0 0 1px var(--hairline);
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-2);
+  animation: comes 0.32s var(--ease-out);
+}
+@keyframes comes {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+}
+.example em {
+  display: block;
+  margin-top: 3px;
+  font-style: normal;
+  color: var(--text);
+}
+.taps {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+}
+.taps b {
+  padding: 2px 9px;
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 18%, transparent);
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text);
+}
+.taps b[data-first] {
+  background: var(--accent);
+  box-shadow: none;
+  color: var(--accent-fg, #fff);
+}
+:root[data-motion='reduce'] :is(.now i, .example > span) {
+  animation: none;
+}

@@ -150,6 +150,8 @@ export interface FactoryHostSide {
 /** What runs-here answers for unattended work and Take Over. */
 const NIGHT_METHODS: ReadonlySet<string> = new Set(['factory.unattended.set', 'factory.takeOver', 'factory.item.ending', 'factory.upkeep.set']);
 
+const FIVE_HOURS_MS = 5 * 60 * 60_000;
+
 /** A per-member ceiling of 64 is none. */
 const NO_CEILING = 64;
 
@@ -470,6 +472,23 @@ export class FactoryRuns implements FactoryExtension {
   /** FactoryExtension: what new work picked to run with, kept from its start. */
   keepRunsWith(key: string, runsWith: RunsWith): void {
     this.setRunsWith(key, runsWith);
+  }
+
+  /** FactoryExtension: the agents this member's own work here can run on now. */
+  memberAgents(peer: string): readonly string[] {
+    const { kept, book, settings } = this.context();
+    return SUBSCRIPTION_RUNTIMES.filter((agent) => memberSubscriptions(book, settings, agent, peer).some((s) => kept[stateKey(agent, s.id)]?.signedIn !== false));
+  }
+
+  /** FactoryExtension: what is used of the five-hour window this member's own work with that agent runs in. A window that ended says nothing of the one now. */
+  memberPlan(peer: string, agent: string): number | undefined {
+    if (!hasSubscriptions(agent)) return undefined;
+    const { kept, book, settings, now } = this.context();
+    const states = memberSubscriptions(book, settings, agent, peer).map((s) => kept[stateKey(agent, s.id)]);
+    const usage = states.find((s) => s?.signedIn !== false)?.usage;
+    const five = usage?.fiveHour;
+    if (!five || now - usage.updatedAt > FIVE_HOURS_MS || (five.resetsAt !== undefined && five.resetsAt <= now)) return undefined;
+    return five.pct;
   }
 
   pickedFor(key: string): RunsWith | undefined {

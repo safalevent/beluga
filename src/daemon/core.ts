@@ -34,6 +34,8 @@ import { launchBoard } from '../core/board/launch.js';
 import { launchReportBack } from '../core/chat-work/launch.js';
 import { launchDialogues } from '../core/dialogues/launch.js';
 import { launchSentinel } from '../core/sentinel/launch.js';
+import { whalesOf } from '../core/friend-share/whales.js';
+import { coverHomeOf } from '../factory/cover-home.js';
 import { sentinelOf } from '../core/sentinel/registry.js';
 import { startSentinelMirror } from '../factory/sentinel-launch.js';
 import { launchSlack } from '../core/slack/launch.js';
@@ -671,6 +673,7 @@ export async function buildCore(input: Config, hooks: CoreHooks, opts: { readonl
     stopAwake();
     closeAllTunnels();
     await stopExternal();
+    whalesOf(session)?.goodbye();
     await leaveNetwork(session);
     stopGateway();
     stopCalls();
@@ -703,7 +706,11 @@ export async function buildCore(input: Config, hooks: CoreHooks, opts: { readonl
     await room.hub?.close();
   };
 
-  /** The Mac is about to sleep (BLG-277): what friends haven't taken goes to their mailboxes now. */
-  const sleeping = (): Promise<void> => leaveNetwork(session);
+  /** The Mac is about to sleep (BLG-277): what friends haven't taken goes to their mailboxes now, and a factory that covers for this computer takes over (BLG-1810). */
+  const sleeping = async (): Promise<void> => {
+    // First, over the links that are still up: a friend's computer goes on with the whales you share.
+    whalesOf(session)?.goodbye();
+    await Promise.allSettled([leaveNetwork(session), coverHomeOf(session)?.goodbye()]);
+  };
   return { config, session, store, terminals, room: room.room, workspacesHome: workspaces.store.home, start, stop, sleeping };
 }

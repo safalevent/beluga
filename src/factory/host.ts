@@ -50,6 +50,10 @@ export interface FactoryExtension {
   readonly setRunsWith?: (workspaceId: string, runsWith: RunsWith | undefined) => void;
   /** A sentinel's model for a member's run here, looked at now (core/sentinel/fallback.ts): what it runs with, or why it can't. */
   readonly sentinelModel?: (owner: string, sentinelId: string, choice: ModelChoice, payer?: string) => Promise<ReadyModel>;
+  /** The agents a member is signed in to here themselves (never the factory's own), those known to be signed out left out. */
+  readonly memberAgents?: (peer: string) => readonly string[];
+  /** How much of a member's own five-hour window with an agent is used here, in percent (undefined: not known). */
+  readonly memberPlan?: (peer: string, agent: string) => number | undefined;
   /** What was picked for new work, by its key (`sentinel:<id>`). */
   readonly pickedFor?: (key: string) => RunsWith | undefined;
   /** A member's git name and GitHub token here, for a command run as them ('' the factory's own). */
@@ -100,6 +104,8 @@ function extensionOf(session: object): FactoryExtension | undefined {
     ...(all.some((e) => e.memberModelConnect) ? { memberModelConnect: (port: number) => all.find((e) => e.memberModelConnect)!.memberModelConnect!(port) } : {}),
     ...(all.some((e) => e.sentinelModel) ? { sentinelModel: (owner: string, id: string, choice: ModelChoice, payer?: string) => all.find((e) => e.sentinelModel)!.sentinelModel!(owner, id, choice, payer) } : {}),
     pickedFor: (key) => all.find((e) => e.pickedFor)?.pickedFor?.(key),
+    memberAgents: (peer) => all.find((e) => e.memberAgents)?.memberAgents?.(peer) ?? [],
+    memberPlan: (peer, agent) => all.find((e) => e.memberPlan)?.memberPlan?.(peer, agent),
     gitEnvOf: (owner) => all.find((e) => e.gitEnvOf)?.gitEnvOf?.(owner) ?? {},
     memberRemoved: async (peer) => void (await Promise.all(all.map((e) => e.memberRemoved?.(peer)))),
   };
@@ -165,6 +171,8 @@ export function factoryCall(session: object, method: Exclude<FactoryMethod, 'fac
 export interface MemberPolicy {
   /** Why `peer` may not make this call, or undefined. */
   readonly refuses: (peer: string, method: string, args: readonly unknown[]) => string | undefined;
+  /** Still a member here, and let in: one who left has no access of their own. */
+  readonly isMember: (peer: string) => boolean;
   /** The workspace and plan ids `peer` may not see. */
   readonly hidden: (peer: string) => ReadonlySet<string>;
   /** Whose work a worktree is: the member whose .env files it may get (undefined: nobody's). */
@@ -177,6 +185,10 @@ export interface MemberPolicy {
   readonly unlocked?: (sentinel: string) => boolean;
   /** Whose Inbox a chat or worktree is in, and how that member sorts theirs (undefined: they haven't said). */
   readonly sorter?: (workspaceId: string) => { readonly peer: string; readonly sorting?: Sorting } | undefined;
+  /** Everyone each chat and worktree is sorted for, by its id: the member it shows as, and whom they let in. */
+  readonly people?: () => ReadonlyMap<string, readonly string[]>;
+  /** How a member sorts their chats (undefined: they haven't said). */
+  readonly sortingFor?: (peer: string) => Sorting | undefined;
   /** The factory's admins (told what waits for a member who's away). */
   readonly admins: () => readonly string[];
   /** A chat's or worktree's owner and access (undefined: not here). */

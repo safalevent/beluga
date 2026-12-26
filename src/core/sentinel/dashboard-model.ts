@@ -1,4 +1,5 @@
-import type { Compare } from './metrics.js';
+import { type Compare, formatMetric } from './metrics.js';
+import type { CreatureTint } from '../../shared/creature.js';
 import type { MetricSeries, OutputFormat, SentinelState, StepOutput, StepKind } from './model.js';
 import { knownOr } from '../../shared/known-or.js';
 
@@ -10,8 +11,12 @@ import { knownOr } from '../../shared/known-or.js';
  * name a sentinel and a metric or a step, never a source: no secrets in a tile. Browser-safe.
  */
 
-/** number · series (over time, or a kept array) · table · output (a step's export) · text · divider. */
-export const TILE_KINDS = ['number', 'series', 'table', 'output', 'text', 'divider'] as const;
+/**
+ * number · series (over time, or a kept array) · table · output (a step's export) · text · divider; and
+ * goal (a number on its way to one you set) · share and rank (parts of a whole, largest first) · days (a
+ * calendar) · status (how each one's runs went) · says (a sentinel and its last words) · next (what runs next).
+ */
+export const TILE_KINDS = ['number', 'goal', 'series', 'share', 'rank', 'days', 'table', 'status', 'says', 'next', 'output', 'text', 'divider'] as const;
 export type TileKind = (typeof TILE_KINDS)[number];
 /** What a series tile was called before BLG-246 (read as `series`). */
 export const LEGACY_TILE_KINDS: Readonly<Record<string, TileKind>> = { chart: 'series' };
@@ -61,20 +66,27 @@ export interface Tile {
   readonly title?: string;
   /** A number's, table's or output's metric; a series tile's kept array (a `series` metric). */
   readonly metric?: MetricRef;
-  /** A series tile's metrics over time (one or several). */
+  /** What a goal tile's number is on its way to. */
+  readonly goal?: number;
+  /** Of rows, for a share or a rank: the column that names the parts, and the one that says how much (none: found, or counted). */
+  readonly by?: string;
+  readonly of?: string;
+  /** A series tile's metrics over time (one or several); a share's or rank's numbers. */
   readonly metrics?: readonly MetricRef[];
   readonly chart?: ChartTileKind;
   /** An output tile's step: its latest output. */
   readonly step?: StepRef;
   /** How an output tile shows it. */
   readonly show?: OutputShow;
-  /** A text tile's sentinel: its last run's headline, or its report. */
+  /** A text or says tile's sentinel; a days tile's runs, or a status tile's one (none: all of them). */
   readonly sentinelId?: string;
   readonly text?: 'headline' | 'report';
   /** Its own compare, pinned (none: the dashboard's). */
   readonly compare?: Compare;
   /** A table's columns as it shows them (BLG-347): in this order first, renamed or hidden; the rest after, as they come. */
   readonly columns?: readonly TileColumn[];
+  /** It lies on this computer's desktop too, in a small window of its own (packages/mac/src-tauri/src/desk_tiles.rs). */
+  readonly desktop?: true;
 }
 
 /** A table tile's own say over a column: its heading, or hidden from the grid (a row still shows it when opened). */
@@ -102,6 +114,8 @@ export interface Dashboard {
   /** What every tile compares with, unless it pins its own. */
   readonly compare: Compare;
   readonly tiles: readonly Tile[];
+  /** Its own colour, one of the creatures' (none: the app's). */
+  readonly tint?: CreatureTint;
   /** Made for you when the first number arrived (it changes like any other). */
   readonly auto?: boolean;
   readonly createdAt: number;
@@ -112,14 +126,21 @@ export const MAX_DASHBOARDS = 30;
 export const MAX_TILES = 60;
 
 /** The width a new tile of a kind gets. */
-export const DEFAULT_WIDTH: Readonly<Record<TileKind, TileWidth>> = { number: 1, series: 3, table: 3, output: 3, text: 2, divider: 6 };
+export const DEFAULT_WIDTH: Readonly<Record<TileKind, TileWidth>> = { number: 1, goal: 2, share: 2, rank: 2, days: 3, status: 3, says: 2, next: 2, series: 3, table: 3, output: 3, text: 2, divider: 6 };
 
 export const TILE_INFO: Readonly<Record<TileKind, { readonly label: string; readonly hint: string }>> = knownOr({
   number: { label: 'A number', hint: 'Its value and its change against the last one, with a sparkline' },
-  series: { label: 'A series', hint: 'Numbers over time, or an array a sentinel kept, as lines, areas or bars' },
-  table: { label: 'A table', hint: 'The rows a sentinel kept last' },
+  goal: { label: 'A goal', hint: 'A number on its way to the one you set' },
+  share: { label: 'Shares', hint: 'What makes up the whole, as a ring' },
+  rank: { label: 'A ranking', hint: 'The largest first, each with its bar' },
+  days: { label: 'Days', hint: 'A calendar: each day as strong as its number' },
+  status: { label: 'Status', hint: 'How the last runs of each went' },
+  says: { label: 'What it says', hint: 'A whale with its last words, and its question if it has one' },
+  next: { label: 'Coming up', hint: 'Who runs next, and when' },
+  series: { label: 'A series', hint: 'Numbers over time, or an array a whale kept, as lines, areas or bars' },
+  table: { label: 'A table', hint: 'The rows a whale kept last' },
   output: { label: 'An output', hint: 'A step’s latest export: what the agent wrote, or a service’s answer' },
-  text: { label: 'Text', hint: 'A sentinel’s last headline or report' },
+  text: { label: 'Text', hint: 'A whale’s last headline or report' },
   divider: { label: 'A divider', hint: 'A title across the grid' },
 }, (v) => ({ label: v, hint: '' }));
 
@@ -132,7 +153,7 @@ export function tileSentinels(t: Tile): string[] {
 }
 
 /** The metrics a tile reads (a series tile's over time, or the one it names). */
-export const tileRefs = (t: Pick<Tile, 'kind' | 'metric' | 'metrics'>): readonly MetricRef[] => (t.kind === 'series' && t.metrics?.length ? t.metrics : t.metric ? [t.metric] : []);
+export const tileRefs = (t: Pick<Tile, 'kind' | 'metric' | 'metrics'>): readonly MetricRef[] => ((t.kind === 'series' || t.kind === 'share' || t.kind === 'rank') && t.metrics?.length ? t.metrics : t.metric ? [t.metric] : []);
 
 /** Every step an output tile names, across dashboards (the daemon keeps their latest outputs). */
 export function outputSteps(dashboards: readonly Pick<Dashboard, 'tiles'>[]): StepRef[] {
@@ -162,7 +183,8 @@ export function tileState(
 ): TileState {
   if (t.kind === 'divider') return 'ok';
   const ids = tileSentinels(t);
-  if (!ids.length) return 'gone';
+  // Everyone's: there is always something to show.
+  if (!ids.length) return t.kind === 'status' || t.kind === 'next' ? 'ok' : 'gone';
   const items = ids.map((id) => sentinels.find((s) => s.id === id));
   if (items.every((s) => !s)) return 'gone';
   // An output tile whose step was taken out of its sentinel.
@@ -408,18 +430,34 @@ export interface MetricInfo {
   readonly kind: MetricSeries['kind'];
 }
 
-/** The first dashboard's tiles: every number as a tile, then every table, the charts after (each sentinel's numbers together). */
+/** Widths that fill each row of the six columns, the first ones wider: no row ends in a hole. */
+function filled(n: number): TileWidth[] {
+  const row = (k: number): TileWidth[] => (k === 1 ? [6] : k === 2 ? [3, 3] : Array.from({ length: k }, (_, i): TileWidth => (i < GRID_COLUMNS - k ? 2 : 1)));
+  return Array.from({ length: Math.ceil(n / GRID_COLUMNS) }, (_, r) => row(Math.min(GRID_COLUMNS, n - r * GRID_COLUMNS))).flat();
+}
+const halves = (n: number): TileWidth[] => Array.from({ length: n }, (_, i): TileWidth => (n % 2 && i === n - 1 ? 6 : 3));
+
+/** Tiles for what is kept: every number with its history in it, then what comes as days or parts, then tables. */
 export function autoTiles(metrics: readonly MetricInfo[], id: () => string): Tile[] {
-  const numbers = metrics.filter((m) => m.kind === 'number');
-  const tables = metrics.filter((m) => m.kind === 'rows');
-  const bySentinel = [...new Set(numbers.map((m) => m.sentinelId))];
+  const of = (kind: MetricInfo['kind']) => metrics.filter((m) => m.kind === kind);
+  const ref = (m: MetricInfo): MetricRef => ({ sentinelId: m.sentinelId, metric: m.name });
+  const numbers = of('number');
+  const widths = filled(numbers.length);
+  const arrays = of('series');
+  const tables = of('rows');
   return [
-    ...numbers.map((m): Tile => ({ id: id(), kind: 'number', width: 1, metric: { sentinelId: m.sentinelId, metric: m.name } })),
-    ...bySentinel.slice(0, 4).map((sid): Tile => ({ id: id(), kind: 'series', width: 3, chart: 'line', metrics: numbers.filter((m) => m.sentinelId === sid).slice(0, 4).map((m) => ({ sentinelId: sid, metric: m.name })) })),
-    ...metrics.filter((m) => m.kind === 'series').map((m): Tile => ({ id: id(), kind: 'series', width: 3, chart: 'bar', metric: { sentinelId: m.sentinelId, metric: m.name } })),
-    ...tables.map((m): Tile => ({ id: id(), kind: 'table', width: 3, metric: { sentinelId: m.sentinelId, metric: m.name } })),
-    ...metrics.filter((m) => m.kind === 'output').map((m): Tile => ({ id: id(), kind: 'output', width: 3, metric: { sentinelId: m.sentinelId, metric: m.name } })),
+    // One or two have the room to show their days.
+    ...numbers.map((m, i): Tile => (widths[i]! >= 3 ? { id: id(), kind: 'series', chart: 'area', width: widths[i]!, metrics: [ref(m)] } : { id: id(), kind: 'number', width: widths[i]!, metric: ref(m) })),
+    ...arrays.map((m, i): Tile => ({ id: id(), kind: 'series', width: halves(arrays.length)[i]!, chart: 'bar', metric: ref(m) })),
+    ...tables.map((m, i): Tile => ({ id: id(), kind: 'table', width: halves(tables.length)[i]!, metric: ref(m) })),
   ].slice(0, MAX_TILES);
+}
+
+/** The first dashboard, made for you: whether all is well, what was said last, who is next; then every number. */
+export function firstTiles(metrics: readonly MetricInfo[], id: () => string): Tile[] {
+  const who = metrics[0]?.sentinelId;
+  const wide = who ? 2 : 3;
+  return [{ id: id(), kind: 'status', width: wide }, ...(who ? [{ id: id(), kind: 'says', width: 2, sentinelId: who } satisfies Tile] : []), { id: id(), kind: 'next', width: wide }, ...autoTiles(metrics, id)].slice(0, MAX_TILES) as Tile[];
 }
 
 /** What a dashboard says as Markdown (Copy as Markdown): each tile's words, numbers as a table. */
@@ -461,7 +499,9 @@ export function tileMetrics(s: Pick<SentinelState, 'metrics'>, t: Tile): MetricS
 export function tileTitle(s: Pick<SentinelState, 'metrics' | 'items'>, t: Tile): string {
   if (t.title) return t.title;
   if (t.kind === 'divider') return '';
-  if (t.kind === 'text') return s.items.find((i) => i.id === t.sentinelId)?.name ?? 'A sentinel';
+  if (t.kind === 'next') return 'Coming up';
+  if (t.kind === 'status' && !t.sentinelId) return 'How everyone is doing';
+  if (t.kind === 'text' || t.kind === 'says' || t.kind === 'status' || (t.kind === 'days' && !t.metric)) return s.items.find((i) => i.id === t.sentinelId)?.name ?? 'A whale';
   if (t.kind === 'output' && t.step) {
     const sn = s.items.find((i) => i.id === t.step!.sentinelId);
     const st = sn?.steps.find((x) => x.id === t.step!.stepId);
@@ -489,3 +529,97 @@ export const tileStateIn = (s: Pick<SentinelState, 'metrics' | 'items'> & Partia
 
 /** The sentinel a tile draws from (its metric's, its first metric's, its step's, or its own); none for a divider. */
 export const tileSentinelOf = (tile: Pick<Tile, 'metric' | 'metrics' | 'sentinelId' | 'step'>): string | undefined => tile.metric?.sentinelId ?? tile.metrics?.[0]?.sentinelId ?? tile.sentinelId ?? tile.step?.sentinelId;
+
+// ---------------------------------------------------------------- parts, and days
+
+export interface TilePart {
+  readonly label: string;
+  readonly value: number;
+}
+const PARTS_AT_MOST = 40;
+
+/**
+ * What a share or a rank is made of, the largest first: several numbers, a kept array's points, or
+ * rows (by the column that names them; how much is a column of numbers, else how often each comes).
+ */
+export function tileParts(s: Pick<SentinelState, 'metrics'>, t: Pick<Tile, 'kind' | 'metric' | 'metrics' | 'by' | 'of'>): TilePart[] {
+  const ms = tileRefs(t).flatMap((r) => metricOf(s, r) ?? []);
+  const sorted = (parts: readonly TilePart[]): TilePart[] => parts.filter((p) => Number.isFinite(p.value)).sort((a, b) => b.value - a.value).slice(0, PARTS_AT_MOST);
+  const m = ms[0];
+  if (!m) return [];
+  if (m.kind === 'number') return sorted(ms.flatMap((x) => (x.points.length ? [{ label: x.label, value: x.points.at(-1)!.value }] : [])));
+  if (m.kind === 'series') return sorted((m.series ?? []).map((p) => ({ label: p.x, value: p.y })));
+  if (m.kind !== 'rows' || !m.rows?.length) return [];
+  const keys = m.columns?.length ? m.columns : Object.keys(m.rows[0]!);
+  const words = keys.filter((k) => m.rows!.some((r) => typeof r[k] === 'string' && r[k] !== ''));
+  const kinds = (k: string): number => new Set(m.rows!.map((r) => r[k])).size;
+  // Asked only which parts there are: how often each comes. Asked nothing: the first amounts there are.
+  const of = t.of ?? (t.by ? undefined : keys.find((k) => m.rows!.some((r) => typeof r[k] === 'number')));
+  // The name: the one asked for; with amounts the first words there are, else what repeats most.
+  const by = t.by ?? (of ? words[0] : [...words].sort((a, b) => kinds(a) - kinds(b)).find((k) => kinds(k) > 1) ?? words[0]);
+  if (!by) return [];
+  const sum = new Map<string, number>();
+  for (const r of m.rows) {
+    const label = String(r[by] ?? '').trim() || 'None';
+    const n = of ? Number(r[of]) : 1;
+    if (Number.isFinite(n)) sum.set(label, (sum.get(label) ?? 0) + n);
+  }
+  return sorted([...sum].map(([label, value]) => ({ label, value })));
+}
+
+export interface TileDay {
+  /** Midnight, here. */
+  readonly at: number;
+  /** None: nothing that day. */
+  readonly value?: number;
+  /** Of a sentinel's runs: some failed. */
+  readonly bad?: true;
+}
+
+/** Whole weeks up to today's, from Monday: a number's last value each day, or how often a sentinel ran. */
+export function tileDays(s: Pick<SentinelState, 'metrics' | 'runs'>, t: Pick<Tile, 'metric' | 'sentinelId'>, now: number, weeks: number): TileDay[] {
+  const start = (ts: number): number => new Date(ts).setHours(0, 0, 0, 0);
+  const plus = (ts: number, n: number): number => {
+    const d = new Date(ts);
+    d.setDate(d.getDate() + n);
+    return d.getTime();
+  };
+  const today = start(now);
+  const first = plus(today, -((new Date(today).getDay() + 6) % 7) - 7 * (weeks - 1));
+  const by = new Map<number, { value: number; bad: boolean }>();
+  const m = metricOf(s, t.metric);
+  if (m) for (const p of m.points) by.set(start(p.at), { value: p.value, bad: false });
+  else for (const r of s.runs) if (r.sentinelId === t.sentinelId) by.set(start(r.startedAt), { value: (by.get(start(r.startedAt))?.value ?? 0) + 1, bad: (by.get(start(r.startedAt))?.bad ?? false) || r.state === 'failed' });
+  return Array.from({ length: weeks * 7 }, (_, i): TileDay => {
+    const at = plus(first, i);
+    const d = by.get(start(at));
+    return { at, ...(d ? { value: d.value, ...(d.bad ? { bad: true as const } : {}) } : {}) };
+  });
+}
+
+/** A tile of parts, runs or words as lines, for a screen that draws none of it (the desktop, the phone, Markdown); none: another kind. */
+export function tileLines(s: Pick<SentinelState, 'metrics' | 'items' | 'runs' | 'nextAt' | 'chats'>, t: Tile, now: number): string[] | undefined {
+  if (t.kind === 'share' || t.kind === 'rank') {
+    const parts = tileParts(s, t);
+    const all = parts.reduce((n, p) => n + p.value, 0) || 1;
+    const unit = tileMetrics(s, t)[0]?.unit ?? 'plain';
+    return parts.map((p) => `${p.label}: ${t.kind === 'share' ? `${Math.round((p.value / all) * 100)}%` : formatMetric(p.value, unit)}`);
+  }
+  const name = (x: SentinelState['items'][number]): string => x.bot?.name ?? x.name;
+  if (t.kind === 'status') {
+    return s.items.filter((x) => !t.sentinelId || x.id === t.sentinelId).flatMap((x) => {
+      const runs = s.runs.filter((r) => r.sentinelId === x.id && (r.state === 'done' || r.state === 'failed')).slice(-14);
+      return runs.length ? [`${name(x)}: ${runs.filter((r) => r.state === 'done').length} of ${runs.length} went well`] : [];
+    });
+  }
+  if (t.kind === 'next') {
+    return Object.entries(s.nextAt).filter(([, at]) => at >= now).sort((a, b) => a[1] - b[1]).flatMap(([id, at]) => {
+      const x = s.items.find((i) => i.id === id && !i.paused);
+      return x ? [`${new Date(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })} ${name(x)}: ${x.name}`] : [];
+    });
+  }
+  if (t.kind !== 'says') return undefined;
+  const ask = s.chats?.chats.find((c) => c.sentinelId === t.sentinelId)?.ask;
+  const last = [...s.runs].reverse().find((r) => r.sentinelId === t.sentinelId && r.endedAt);
+  return [ask?.text ?? last?.headline ?? 'Nothing yet'];
+}

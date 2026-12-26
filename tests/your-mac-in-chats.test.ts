@@ -117,7 +117,7 @@ describe('moving Your Mac’s chats into Chats', () => {
     writeFileSync(path.join(chats, 'main', 'history.json'), JSON.stringify([item('m1', 'mac:assistant', 'What is using my CPU?')]));
     writeFileSync(path.join(chats, 'main', 'state.json'), JSON.stringify({ sessionId: 'sess-main', runtime: 'claude' }));
     writeFileSync(path.join(chats, 'b2', 'history.json'), JSON.stringify([item('b1', 'mac:assistant:b2', 'Send me a screenshot')]));
-    writeFileSync(path.join(chats, 'auto1', 'history.json'), JSON.stringify([item('s1', 'mac:assistant:auto1', 'a sentinel ran')]));
+    writeFileSync(path.join(chats, 'auto1', 'history.json'), JSON.stringify([item('s1', 'mac:assistant:auto1', 'a whale ran')]));
     // c3 never said anything.
     writeFileSync(
       path.join(dir, 'chats.json'),

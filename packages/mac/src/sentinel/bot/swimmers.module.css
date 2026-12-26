@@ -1,0 +1,258 @@
+/* All of them in the water under the pod's chat (Swimmers.tsx). Transforms and opacity only. */
+.sea {
+  --swell: 34%;
+  --water: color-mix(in srgb, var(--coat) var(--swell), var(--bg));
+  --drop: color-mix(in srgb, var(--coat) 60%, var(--bg));
+  --edge: color-mix(in srgb, var(--coat-line) 60%, transparent);
+  --scale: 0.72;
+  flex: none;
+  position: relative;
+}
+:root[data-theme='dark'] .sea {
+  --swell: 20%;
+}
+.sea[data-roomy] {
+  --scale: 1;
+}
+.strip {
+  position: relative;
+  z-index: 0;
+  height: 92px;
+  /* A leap goes over the edge, what swims off to a side doesn't. */
+  overflow-x: clip;
+  overflow-y: visible;
+  transition: height 0.5s var(--ease-out);
+}
+.sea[data-roomy] .strip {
+  height: 176px;
+}
+/* The rest of the sea: the message box floats on it. */
+.below {
+  position: relative;
+  z-index: 1;
+  padding-top: 12px;
+  background: var(--water);
+}
+
+.back,
+.front {
+  position: absolute;
+  bottom: -1px;
+  left: 0;
+  width: 200%;
+  height: 44px;
+  pointer-events: none;
+  animation: drifts 26s linear infinite;
+}
+.sea[data-roomy] :is(.back, .front) {
+  height: 58px;
+}
+.back {
+  animation-duration: 38s;
+  animation-direction: reverse;
+}
+.back path {
+  fill: color-mix(in srgb, var(--coat) calc(var(--swell) * 0.62), var(--bg));
+}
+.front {
+  z-index: 11;
+  height: 25px;
+}
+.sea[data-roomy] .front {
+  height: 34px;
+}
+.front path {
+  fill: var(--water);
+}
+/* Half of it is one round of the swell. */
+@keyframes drifts {
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+/* ---------- each on its way across ---------- */
+
+.lane {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  animation: along var(--takes) calc(var(--takes) * var(--at) * -1) linear infinite;
+}
+@keyframes along {
+  from {
+    transform: translateX(-150px);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+.lane:has(> .whale:is(:hover, :focus-visible)) {
+  z-index: 12 !important;
+  animation-play-state: paused;
+}
+.whale {
+  position: absolute;
+  bottom: calc(var(--low) * var(--scale));
+  left: 0;
+  display: block;
+  padding: 0;
+  border: 0;
+  border-radius: 24px;
+  outline: none;
+  background: none;
+  font: inherit;
+  color: var(--text);
+  cursor: default;
+  pointer-events: auto;
+  /* Drawn once at its largest, then only scaled. */
+  transform: scale(calc(var(--size) * var(--scale)));
+  transform-origin: 0 100%;
+  transition: transform 0.5s var(--ease-out);
+}
+.leap,
+.bob {
+  display: block;
+}
+.bob {
+  animation: bob var(--bob) calc(var(--bob) * var(--at) * -1) ease-in-out infinite;
+}
+@keyframes bob {
+  0%,
+  100% {
+    transform: translateY(3px) rotate(1.6deg);
+  }
+  50% {
+    transform: translateY(-4px) rotate(-2.2deg);
+  }
+}
+.whale[data-asleep] .bob {
+  animation-duration: 6.4s;
+}
+.whale:is(:hover, :focus-visible) .leap {
+  transform: translateY(-9px) rotate(-4deg);
+}
+.leap {
+  transform-origin: 50% 62%;
+  transition: transform 0.4s var(--ease-spring);
+}
+/* Under, up out of it, over, and in again nose first. The way forward is its lane, faster for as long. */
+.lane[data-leaping] .leap {
+  animation: over 1.25s both;
+}
+@keyframes over {
+  0% {
+    transform: none;
+    animation-timing-function: ease-in-out;
+  }
+  17% {
+    transform: translateY(24px) rotate(-7deg);
+    animation-timing-function: cubic-bezier(0.2, 0.65, 0.4, 1);
+  }
+  47% {
+    transform: translateY(-86px) rotate(-6deg);
+    animation-timing-function: cubic-bezier(0.55, 0, 0.8, 0.45);
+  }
+  74% {
+    transform: translateY(26px) rotate(27deg);
+    animation-timing-function: cubic-bezier(0.2, 0.6, 0.45, 1);
+  }
+  88% {
+    transform: translateY(-7px) rotate(-5deg);
+    animation-timing-function: ease-in-out;
+  }
+  100% {
+    transform: none;
+  }
+}
+.lane[data-leaping] .whale {
+  --from: 0.14s;
+  --leap: 1.02s;
+}
+
+/* ---------- who it is ---------- */
+
+/* It has a question. */
+.asks {
+  position: absolute;
+  top: -22px;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 25px;
+  height: 25px;
+  border-radius: 13px 13px 13px 4px;
+  background: var(--bg-raised);
+  box-shadow:
+    0 0 0 1px var(--hairline),
+    0 2px 6px rgb(0 0 0 / 0.1);
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text);
+  transform: scale(calc(1 / (var(--size) * var(--scale))));
+  transform-origin: 0 100%;
+  animation: bob 3.4s ease-in-out infinite;
+  animation-composition: add;
+  transition: opacity var(--dur-fast);
+}
+.whale:is(:hover, :focus-visible) .asks,
+.lane[data-leaping] .asks {
+  opacity: 0;
+}
+.tag {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  width: max-content;
+  max-width: 230px;
+  padding: 7px 12px 8px;
+  border-radius: 13px;
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-pop);
+  font-size: 12.5px;
+  line-height: 1.35;
+  text-align: center;
+  text-wrap: balance;
+  pointer-events: none;
+  opacity: 0;
+  /* As large as any other words, however far away it swims. */
+  transform: translateX(-50%) scale(calc(1 / (var(--size) * var(--scale)))) translateY(4px);
+  transform-origin: 50% 100%;
+  transition:
+    opacity var(--dur-fast),
+    transform var(--dur) var(--ease-out);
+}
+.tag b {
+  font-weight: 640;
+}
+.tag span {
+  color: var(--text-2);
+}
+.whale:is(:hover, :focus-visible) .tag {
+  opacity: 1;
+  transform: translateX(-50%) scale(calc(1 / (var(--size) * var(--scale))));
+}
+.lane[data-leaping] .tag {
+  opacity: 0;
+}
+
+/* Without motion they float side by side. */
+:root[data-motion='reduce'] .sea * {
+  animation: none !important;
+  transition: none !important;
+}
+:root[data-motion='reduce'] .lane {
+  transform: translateX(calc(100% * var(--still) - 50px));
+}
+@media (prefers-reduced-motion: reduce) {
+  .sea * {
+    animation: none !important;
+    transition: none !important;
+  }
+  .lane {
+    transform: translateX(calc(100% * var(--still) - 50px));
+  }
+}

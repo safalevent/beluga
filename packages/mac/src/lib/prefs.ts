@@ -370,6 +370,17 @@ export function setPrefs(patch: Partial<UiPrefs>): void {
   for (const l of [...listeners]) l();
 }
 
+/** A window of its own that stays for days (a tile on the desktop) takes what is picked in the main one meanwhile. */
+export function followPrefs(): void {
+  window.addEventListener('storage', (e) => {
+    if (e.key !== KEY) return;
+    current = load();
+    shown = inEffect(current);
+    apply(shown);
+    for (const l of [...listeners]) l();
+  });
+}
+
 /** Hear about every change to the preferences (returns the way to stop). */
 export function subscribePrefs(l: () => void): () => void {
   listeners.add(l);

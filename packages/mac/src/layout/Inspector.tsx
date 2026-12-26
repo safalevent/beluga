@@ -26,6 +26,8 @@ import { teammatesOf } from '@beluga/core/team/model.js';
 import { shownState } from '../network/net-model.js';
 import { openDm } from '../network/use-net.js';
 import { sameDeep, sameFields } from '../lib/stable.js';
+import { WholeDetail } from '../chat/Attention.js';
+import { readsWhole } from '../chat/read-whole.js';
 import s from './Inspector.module.css';
 import { fileManager } from '../lib/os-words.js';
 import { ThreadsSection } from '../threads/ThreadsSection.js';
@@ -66,8 +68,9 @@ function NeedsYou() {
             <Dot tone="warn" />
             {a.title}
           </div>
-          {/* A factory's agent asks (BLG-1701): exactly what for, wherever it can be allowed. */}
-          {a.factory ? <code className={s.needDetail}>{a.detail}</code> : null}
+          {/* A factory's agent asks (BLG-1701), or the yes covers this command for good: exactly what for, wherever it can be allowed. */}
+          {readsWhole(a) && a.why ? <p className={s.needWhy}>{a.why}</p> : null}
+          {readsWhole(a) ? <WholeDetail approval={a} /> : null}
           <div className={s.needActions}>
             <ApprovalActions approval={a} />
           </div>

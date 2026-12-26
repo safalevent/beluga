@@ -55,7 +55,7 @@ export function SentinelChip({ id }: { id: string }) {
   const actions = useActions();
   if (!item) {
     return (
-      <Tip label={`No sentinel ${id} here: deleted, or on someone else’s computer`}>
+      <Tip label={`No whale ${id} here: deleted, or on someone else’s computer`}>
         <span className={r.missing}>
           <span className={r.key}>{id}</span>
           <span>not found</span>
@@ -65,9 +65,9 @@ export function SentinelChip({ id }: { id: string }) {
   }
   return (
     <Tip label={`${scheduleSentence(item.trigger)}${item.paused ? ' · paused' : ''}. Click to open`}>
-      <button type="button" className={r.chip} onClick={() => actions.run({ type: 'view', view: { kind: 'sentinel_page', id } })} aria-label={`Sentinel ${item.name}${item.paused ? ', paused' : ''}`}>
+      <button type="button" className={r.chip} onClick={() => actions.run({ type: 'view', view: { kind: 'sentinel_page', id } })} aria-label={`Whale ${item.name}${item.paused ? ', paused' : ''}`}>
         <Icon name={iconOf(item.icon)} size={12} />
-        <span className={r.key}>Sentinel</span>
+        <span className={r.key}>Whale</span>
         <span className={cx(r.chipTitle)}>{item.name}</span>
         <Icon name="arrowRight" size={10} className={r.chipGo} />
       </button>

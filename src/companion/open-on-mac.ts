@@ -2,6 +2,8 @@ import type { DomainState, View } from '../core/store.js';
 import { FIRST_CHAT, assistantChatOf, macChatTarget } from '../shared/assistant.js';
 import { viewFor } from '../client/screen.js';
 import { sentinelChatOf } from '../core/sentinel/model.js';
+import { sentinelChatView } from '../core/sentinel/bot.js';
+import { giverOfNeed } from '../core/team/model.js';
 
 /**
  * "Open on your Mac" from the phone (BLG-40): what the Mac app's window shows for something the
@@ -34,7 +36,7 @@ export function macViewFor(state: DomainState, target: OpenTarget): View | undef
         return chat === FIRST_CHAT ? { kind: 'assistant' } : undefined;
       }
       const sentinelChat = sentinelChatOf(channel);
-      if (sentinelChat) return { kind: 'sentinel_chat', chat: sentinelChat };
+      if (sentinelChat) return sentinelChatView(state.sentinel.items, sentinelChat);
       if (channel.startsWith('task:')) return { kind: 'requests' };
       if (channel.startsWith('ws:')) {
         const id = channel.slice(3);
@@ -92,14 +94,27 @@ export function needView(state: DomainState, need: string): View | undefined {
     const k = state.chatKnocks.find((x) => x.id === chatKnock[1]);
     return k ? { kind: 'workspace', id: k.workspaceId, tab: 'chat' } : undefined;
   }
+  // A whale a friend offers, on the pod's page; one they changed, or a variable they ask for, on that whale.
+  const whale = /^whale-(offer|change|var):(.+)$/.exec(need);
+  if (whale) {
+    const [, what, id] = whale;
+    if (what === 'offer') return { kind: 'sentinel' };
+    const sentinelId = what === 'var' ? state.whales.asks.find((a) => a.id === id)?.sentinelId : state.whales.shares.find((x) => x.id === id)?.sentinelId;
+    return sentinelId ? { kind: 'sentinel_page', id: sentinelId } : { kind: 'sentinel' };
+  }
   const approval = /^approval:(.+)$/.exec(need);
   if (approval) return state.approvals.find((a) => a.id === approval[1])?.task ? { kind: 'requests' } : undefined;
   const join = /^join:([^:]+):/.exec(need);
   if (join) return { kind: 'conversation', id: `group:${join[1]}` };
   const team = /^team:[^:]+:(.+)$/.exec(need);
   if (team) return { kind: 'tasks', projectId: team[1]! };
-  const task = /^team-task:(.+)$/.exec(need);
-  if (task) return state.board.issues.some((i) => i.id === task[1]) ? { kind: 'task', id: task[1]! } : { kind: 'tasks' };
+  const giver = giverOfNeed(need);
+  if (giver !== undefined) {
+    const given = state.team.assigned.filter((a) => a.byId === giver);
+    const [first] = given;
+    if (given.length === 1 && state.board.issues.some((i) => i.id === first!.issueId)) return { kind: 'task', id: first!.issueId };
+    return first && given.every((a) => a.projectId === first.projectId) ? { kind: 'tasks', projectId: first.projectId } : { kind: 'tasks' };
+  }
   const shared = /^team-plan:([^:]+):([^:]+)/.exec(need);
   if (shared) return { kind: 'team_plan', owner: shared[1]!, id: shared[2]! };
   const run = /^sentinel:(.+)$/.exec(need);

@@ -32,7 +32,7 @@ function fullInput(): AgentRunInput {
     board: {} as never,
     taskBrief: 'a task',
     sentinelTools: {} as never,
-    sentinelBrief: 'a sentinel',
+    sentinelBrief: 'a whale',
     phoneTools: {} as never,
     phoneBrief: 'a phone',
     callNotesTools: {} as never,

@@ -16,22 +16,28 @@ interface ToastSource {
  * `work` returns undefined when it already showed its own answer (the GitHub trouble card).
  */
 export function attemptStep(client: ToastSource, wsId: string, step: { readonly id: string; readonly label: string }, work: () => Promise<unknown>): Promise<void> {
+  return tryStep(client, wsId, work).then(({ error, out }) => {
+    const reason = error ? reasonOf(out) : undefined;
+    if (error) openSheet({ kind: 'step_failed', wsId, step: step.id, label: step.label, error, ...(reason ? { reason } : {}) });
+  });
+}
+
+/** Run a step with its worktree busy → what it answered, and why it didn't go. It shows nothing itself. */
+export async function tryStep(client: ToastSource, wsId: string, work: () => Promise<unknown>): Promise<{ readonly error?: string; readonly out?: unknown }> {
   const before = client.store.getState().toast?.id;
   let error: string | undefined;
-  let reason: string | undefined;
-  return whileBusy(wsId, async () => {
+  let out: unknown;
+  await whileBusy(wsId, async () => {
     try {
-      const out = await work();
+      out = await work();
       error = failureOf(out);
-      reason = error ? reasonOf(out) : undefined;
     } catch (err) {
       error = errorWords(err);
     }
     const said = client.store.getState().toast;
     if (!error && said && said.id !== before && (said.level === 'warn' || said.level === 'error')) error = said.text;
-  }).then(() => {
-    if (error) openSheet({ kind: 'step_failed', wsId, step: step.id, label: step.label, error, ...(reason ? { reason } : {}) });
   });
+  return { ...(error ? { error } : {}), out };
 }
 
 /** A failed answer's reason (`rebase`, `conflicts`…): the alert may offer its own fix for it. */

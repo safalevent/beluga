@@ -87,7 +87,7 @@ export function modelsOn(factory: FactoryView, models: (agent: FactoryAgent) => 
   });
   return {
     entries: [
-      { value: '', label: 'Same as this sentinel', description: team ? `What ${factory.name} has of its own` : runsWith ? runsWithWords(runsWith, factory).replace('Its owner’s', 'Your') : `Your own sign-in on ${factory.name}, else what it has` },
+      { value: '', label: 'Same as this whale', description: team ? `What ${factory.name} has of its own` : runsWith ? runsWithWords(runsWith, factory).replace('Its owner’s', 'Your') : `Your own sign-in on ${factory.name}, else what it has` },
       ...(local.length ? [{ section: `Local models on ${factory.name}`, options: local }] : []),
       ...accounts,
       ...(gone.length ? [{ section: 'Not there now', options: gone }] : []),

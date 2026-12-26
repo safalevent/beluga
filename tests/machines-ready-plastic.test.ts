@@ -46,6 +46,7 @@ function computer(answer: (args: readonly string[], cwd: string) => string | und
     origin: async (root) => (root.endsWith('game-here') ? 'plastic:cloud repositories/my game@team@cloud' : undefined),
     addProject: async (dir) => (projects.push({ id: 'p-new', name: 'My Game', root: dir }), { id: 'p-new' }),
     workOutSetup: async () => undefined,
+    setupHeld: async () => undefined,
     gh: async () => 'missing',
     system: async () => ({ platform: 'linux', sudo: false, nvm: false }),
     cm,

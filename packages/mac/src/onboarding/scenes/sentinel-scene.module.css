@@ -1,129 +1,140 @@
-/* Sentinel at a glance (Sentinel.tsx): the sentence in three colours, and the same three as cards. */
+/* Sentinel as you meet it (Sentinel.tsx): the pod along the top, and one of them with what it says. --coat is its own colour. */
 
-.said {
-  margin: 0;
-  max-width: 520px;
-  text-align: center;
-  font-size: 16px;
-  font-weight: 550;
-  line-height: 1.5;
-  text-wrap: balance;
+.sea {
+  grid-template-rows: auto minmax(0, 1fr);
+  place-items: stretch;
+  gap: 10px;
+  width: min(100%, 620px);
+  margin-inline: auto;
 }
-.said span {
-  padding: 1px 4px;
-  border-radius: 5px;
-  -webkit-box-decoration-break: clone;
-  box-decoration-break: clone;
+.pod {
+  display: flex;
+  justify-content: space-between;
 }
-.said [data-part='when'],
-.card[data-part='when'] {
-  --part: var(--info);
+.one {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+  padding: 6px 2px 9px;
+  border-radius: 14px;
+  outline: none;
+  font-size: 12px;
+  line-height: 1.35;
 }
-.said [data-part='what'],
-.card[data-part='what'] {
-  --part: var(--claude);
+.one > svg {
+  margin-bottom: 5px;
+  transition: transform 0.3s var(--ease-spring);
 }
-.said [data-part='then'],
-.card[data-part='then'] {
-  --part: var(--ok);
+.one:hover > svg {
+  transform: translateY(-3px);
 }
-.said span {
-  background: color-mix(in srgb, var(--part) 14%, transparent);
+.one strong {
+  font-weight: 600;
+}
+.one span {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 11px;
+  color: var(--text-3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.one:focus-visible {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+.on {
+  position: absolute;
+  bottom: 0;
+  width: 26px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--coat-line);
 }
 
-.flow {
+.talk {
   display: grid;
-  grid-template-columns: 1fr 22px 1.25fr 22px 1fr;
-  align-items: stretch;
-  width: 600px;
+  grid-template-columns: minmax(0, 1fr) 176px;
+  gap: 2px;
+  min-height: 0;
 }
-.card {
+/* The newest at the bottom, as in a chat; what doesn't fit goes out under the pod. */
+.lines {
   display: flex;
   flex-direction: column;
+  justify-content: flex-end;
   gap: 8px;
-  min-height: 128px;
-  padding: 12px;
-  border-radius: 12px;
-  background: color-mix(in srgb, var(--bg-raised) 86%, transparent);
-  backdrop-filter: blur(24px);
-  -webkit-backdrop-filter: blur(24px);
+  min-height: 0;
+  margin: 0 -14px;
+  padding: 0 14px 26px;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(transparent, #000 26px);
+  mask-image: linear-gradient(transparent, #000 26px);
+}
+.said {
+  flex: none;
+  align-self: flex-end;
+  max-width: 344px;
+  padding: 9px 14px 10px;
+  border-radius: 17px 17px 5px 17px;
+  background: var(--bg-raised);
   box-shadow:
     0 0 0 0.5px var(--hairline-strong),
-    0 18px 40px -22px rgba(0, 0, 0, 0.3);
-  transition:
-    box-shadow 0.4s var(--ease-out),
-    opacity 0.4s var(--ease-out);
-  opacity: 0.62;
+    0 10px 24px -14px rgb(0 0 0 / 0.3);
+  font-size: 13.5px;
+  line-height: 1.42;
+  text-wrap: pretty;
+  transform-origin: 100% 100%;
 }
-.card[data-lit] {
-  opacity: 1;
-  box-shadow:
-    0 0 0 1.5px var(--part),
-    0 18px 40px -22px rgba(0, 0, 0, 0.3);
-}
-.cardLabel {
-  font-size: 10.5px;
-  font-weight: 650;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--part);
-}
-.cardMain {
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
-  font-weight: 550;
-  line-height: 1.35;
-}
-.cardMain svg {
-  flex: none;
-  margin-top: 1px;
-  color: var(--part);
-}
-.fired {
+.said[data-mine] {
   align-self: flex-start;
-  margin-top: auto;
-  padding: 2px 8px;
-  border-radius: 9px;
-  font-size: 10.5px;
-  font-weight: 600;
-  color: var(--part);
-  background: color-mix(in srgb, var(--part) 14%, transparent);
+  max-width: 300px;
+  border-radius: 17px 17px 17px 5px;
+  background: color-mix(in srgb, var(--coat) 34%, var(--bg-raised));
+  transform-origin: 0 100%;
 }
-.stepLine {
+.answers {
   display: flex;
-  align-items: flex-start;
-  gap: 6px;
-  line-height: 1.35;
-  color: var(--text-2);
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 9px;
 }
-.stepLine svg {
+.moment {
+  display: flex;
   flex: none;
-  margin-top: 2px;
-}
-.arrow {
-  display: grid;
-  place-items: center;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin: 3px 0;
+  font-size: 11.5px;
   color: var(--text-3);
-  opacity: 0.4;
-  transition:
-    opacity 0.3s,
-    color 0.3s;
 }
-.arrow[data-on] {
-  opacity: 1;
-  color: var(--text-2);
-}
-.report {
+.water {
   display: flex;
-  flex-direction: column;
-  gap: 3px;
-  padding: 8px 9px;
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--ok) 10%, var(--bg-raised));
-  line-height: 1.35;
+  align-items: flex-end;
+  justify-content: center;
+  filter: drop-shadow(0 7px 9px rgb(0 0 0 / 0.16));
 }
-.report span {
-  font-size: 11px;
-  color: var(--text-2);
+/* A low window: smaller ones, their names only, and room over the bar at the bottom. */
+@media (max-height: 760px) {
+  .sea {
+    gap: 2px;
+    padding-bottom: 18px;
+  }
+  .one > svg {
+    width: 46px;
+    height: auto;
+  }
+  .one span {
+    display: none;
+  }
+  .talk {
+    grid-template-columns: minmax(0, 1fr) 150px;
+  }
+  .water svg {
+    width: 142px;
+    height: auto;
+  }
 }

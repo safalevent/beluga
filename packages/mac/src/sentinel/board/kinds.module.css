@@ -1,0 +1,474 @@
+/* The tiles that are pictures (Kinds.tsx). --coat and --coat-line: the board's colour, or of who fills the tile. */
+
+.nothing {
+  margin: auto;
+  padding: 10px;
+  font-size: 12.5px;
+  color: var(--text-3);
+  text-align: center;
+}
+
+/* Its name on top, its picture in the rest. */
+.named {
+  container: named / size;
+  display: flex;
+  flex-direction: column;
+}
+.named > :first-child {
+  flex: none;
+}
+
+/* ---------- shares ---------- */
+
+.share {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  min-height: 0;
+  padding: 4px 18px 14px;
+}
+.pie {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: min(47cqw, 74cqh, 230px);
+  aspect-ratio: 1;
+}
+.pie > svg {
+  position: absolute;
+  inset: 0;
+  fill: none;
+  stroke-width: 15;
+  transform: rotate(-90deg);
+}
+.pie > span {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.pie strong {
+  font-size: 20px;
+  font-weight: 640;
+  letter-spacing: -0.025em;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+.pie small {
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+.share ul {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+.share li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.share li i {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 4px;
+}
+.share li span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.share li b {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Higher than wide: the names go under the ring. */
+@container named (max-aspect-ratio: 1.05) {
+  .share {
+    flex-direction: column;
+    justify-content: space-evenly;
+  }
+  .share .pie {
+    width: min(70cqw, 56cqh, 260px);
+  }
+  .share ul {
+    flex: none;
+    width: 100%;
+  }
+}
+
+/* ---------- a ranking ---------- */
+
+.rank {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-evenly;
+  gap: 4px;
+  min-height: 0;
+  margin: 0;
+  padding: 8px 14px 12px;
+  list-style: none;
+}
+.rank li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.rank li > span {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 12px;
+}
+.rank i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 11px;
+  background: color-mix(in srgb, oklch(from var(--coat) l calc(c * 1.4 + 0.012) h) 34%, transparent);
+  transition: width 0.7s var(--ease-out);
+}
+.rank li:first-child i {
+  background: color-mix(in srgb, oklch(from var(--coat) l calc(c * 1.4 + 0.012) h) 76%, transparent);
+}
+.rank em {
+  position: relative;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 13px;
+  font-style: normal;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rank b {
+  flex: none;
+  min-width: 30px;
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+/* It is in the lead. */
+.leads {
+  position: absolute;
+  right: 6px;
+  bottom: 1px;
+}
+
+/* ---------- days ---------- */
+
+.days {
+  position: relative;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 0;
+  padding: 14px 16px 16px;
+}
+.weekdays,
+.days > div {
+  display: grid;
+  grid-template-rows: repeat(7, 1fr);
+  gap: 3px;
+}
+.weekdays {
+  align-self: stretch;
+  font-size: 10.5px;
+  color: var(--text-3);
+}
+.weekdays i {
+  display: flex;
+  align-items: center;
+  font-style: normal;
+}
+.days > div {
+  flex: 1;
+  align-self: stretch;
+  grid-auto-flow: column;
+  grid-template-columns: repeat(var(--weeks), minmax(0, 1fr));
+}
+.days > div i {
+  min-height: 10px;
+  max-height: 26px;
+  border-radius: 28%/ 34%;
+  background: color-mix(in srgb, var(--text) 5%, transparent);
+  transition: scale var(--dur-fast) var(--ease-out);
+}
+.days > div i[data-some] {
+  background: color-mix(in srgb, color-mix(in srgb, var(--coat-line) 55%, var(--coat)) var(--much), var(--cell-bg, var(--bg-raised)));
+}
+.days > div i[data-bad] {
+  background: color-mix(in srgb, var(--error) 58%, var(--cell-bg, var(--bg-raised)));
+}
+.days > div i[data-ahead] {
+  background: none;
+}
+.days > div i[data-some]:hover {
+  scale: 1.18;
+}
+
+/* ---------- whales in their water: status, what it says, who is next ---------- */
+
+/* A strip of sea at the foot, with whoever is in it. */
+.pod {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 30px;
+  border-radius: 0 0 20px 20px;
+  /* The swell goes on past both sides, whoever is in it stands over it. */
+  clip-path: inset(-150px 0 0 round 0 0 20px 20px);
+}
+.pod > i {
+  position: absolute;
+  inset: 12px 0 0;
+  background: var(--water);
+}
+.pod > span {
+  position: absolute;
+  right: 10px;
+  bottom: 19px;
+  left: 10px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-evenly;
+}
+
+/* Who keeps them stands on today's column. */
+.keeper {
+  position: absolute;
+  top: -20px;
+  right: 34px;
+}
+
+/* ---------- status ---------- */
+
+.swims {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+/* Its last runs rise from it: the older, the higher and smaller. */
+.bubbles {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 9px;
+}
+.bubbles button {
+  --size: calc(15px - var(--age) * 1.5px);
+  width: var(--size);
+  height: var(--size);
+  padding: 0;
+  border: 1.5px solid var(--coat-line);
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--coat) 62%, var(--cell-bg));
+  opacity: calc(1 - var(--age) * 0.09);
+  translate: calc((mod(var(--age), 2) * 2 - 1) * 3px) 0;
+  transition: scale var(--dur-fast) var(--ease-out);
+}
+.bubbles button[data-bad] {
+  border-color: color-mix(in srgb, var(--error) 82%, var(--text));
+  background: color-mix(in srgb, var(--error) 74%, var(--cell-bg));
+}
+.bubbles button:hover {
+  scale: 1.35;
+}
+
+.runs {
+  display: flex;
+  gap: 4px;
+  margin-top: 8px;
+}
+.runs i {
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--ok) 72%, var(--cell-bg));
+}
+.runs i[data-bad] {
+  background: color-mix(in srgb, var(--error) 78%, var(--cell-bg));
+}
+.bad {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 10px 6px 0;
+  padding: 0;
+  list-style: none;
+}
+.bad button {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  padding: 6px 9px 7px;
+  border: 0;
+  border-radius: 11px;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--text);
+  text-align: left;
+}
+.bad button:hover {
+  background: var(--bg-hover);
+}
+.bad b {
+  font-weight: 600;
+}
+.bad span {
+  overflow: hidden;
+  max-width: 100%;
+  color: var(--text-2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------- it speaks ---------- */
+
+.says .pod > span {
+  right: auto;
+  left: 14px;
+}
+.said {
+  position: absolute;
+  inset: 0 0 0 118px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  padding: 12px 30px 26px 8px;
+}
+.says[data-tall] .said {
+  inset: 0 0 118px;
+  justify-content: flex-start;
+  padding: 16px 34px 0 20px;
+}
+.said small {
+  font-size: 12.5px;
+  font-weight: 560;
+  color: var(--text-2);
+}
+.said time {
+  margin-left: 7px;
+  font-weight: 400;
+  color: var(--text-3);
+}
+/* Its answers, as large as they need to be and no wider. */
+.said [role='group'] {
+  align-self: flex-start;
+  max-width: 100%;
+  margin-top: 7px;
+}
+.said p {
+  display: -webkit-box;
+  overflow: hidden;
+  margin: 0;
+  font-size: 17px;
+  font-weight: 640;
+  letter-spacing: -0.018em;
+  line-height: 1.28;
+  text-wrap: pretty;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.says[data-tall] .said p {
+  font-size: 23px;
+  -webkit-line-clamp: 4;
+}
+
+/* ---------- who is next ---------- */
+
+.next {
+  display: flex;
+  flex-direction: column;
+}
+.soonest {
+  position: relative;
+  flex: none;
+  height: 150px;
+}
+.soonest .pod {
+  border-radius: 0;
+  clip-path: inset(-150px 0 0);
+}
+.next:not(:has(ol)) .soonest {
+  flex: 1;
+  height: auto;
+}
+.next:not(:has(ol)) .pod {
+  border-radius: 0 0 20px 20px;
+  clip-path: inset(-150px 0 0 round 0 0 20px 20px);
+}
+.soonest .pod > span {
+  justify-content: flex-end;
+}
+.next ol {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-evenly;
+  margin: 0;
+  padding: 5px 7px 7px;
+  list-style: none;
+}
+.next li button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 3px 8px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  color: var(--text);
+  text-align: left;
+}
+.next li button:hover {
+  background: var(--bg-hover);
+}
+.next li span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.next time {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+}
+
+:root[data-motion='reduce'] .rank i {
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .rank i {
+    transition: none;
+  }
+}

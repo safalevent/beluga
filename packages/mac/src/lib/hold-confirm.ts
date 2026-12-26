@@ -34,9 +34,10 @@ export interface Hold {
 
 /**
  * Press and hold to run (pointer, Return or Space). Letting go early runs nothing and nudges.
+ * `target`: what it acts on; when that changes mid-press, the press ends and runs nothing.
  * `enabled` false: the binds do nothing, and the button's own click runs as usual.
  */
-export function useHoldToConfirm(enabled: boolean, onDone: () => void): Hold {
+export function useHoldToConfirm(enabled: boolean, onDone: () => void, target = ''): Hold {
   const [holding, setHolding] = useState(false);
   const [nudged, setNudged] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -59,6 +60,15 @@ export function useHoldToConfirm(enabled: boolean, onDone: () => void): Hold {
     setHolding(false);
     setNudged(false);
   }, [enabled]);
+
+  useEffect(
+    () => () => {
+      clearTimeout(timer.current);
+      timer.current = undefined;
+      setHolding(false);
+    },
+    [target],
+  );
 
   const start = (): void => {
     if (!enabled || timer.current) return;

@@ -97,7 +97,7 @@ export function StepProjectField({ item, step, change }: { item: Sentinel; step:
         size="small"
         value={at?.name ?? ''}
         options={[
-          { value: '', label: own ? `${own}, as the sentinel` : 'None' },
+          { value: '', label: own ? `${own}, as the whale` : 'None' },
           ...projects.map((p) => ({ value: p.name, label: p.name })),
           // One this computer lacks (it may be on the factory): still what it says.
           ...(at && !here ? [{ value: at.name, label: at.name, description: 'Not on this computer' }] : []),

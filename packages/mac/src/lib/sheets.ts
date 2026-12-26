@@ -26,7 +26,7 @@ export type NativeSheet =
   /** "Are you sure?" before a menu option that removes something; Confirm picks it. */
   | { readonly kind: 'confirm_option'; readonly menu: MenuKind; readonly index: number; readonly id: string }
   /** "Are you sure?" for something that isn't a menu option (from the palette). */
-  | { readonly kind: 'confirm'; readonly title: string; /** Instead of the warning sign, for a question that warns of nothing. */ readonly icon?: import('../components/Icon.js').IconName; readonly message: string; readonly confirm: string; /** false: no Cancel (a notice with one button). */ readonly cancel?: string | false; readonly destructive?: boolean; /** The chats an archive or a delete is about: it says what goes with them (FamilyNotice.tsx). */ readonly family?: { readonly ids: readonly string[]; readonly action: 'archive' | 'delete'; /** The picked worktrees' own losses are named too (a sidebar batch). */ readonly own?: boolean }; /** What a merge ends, when it came from Slack: a summary is offered (lib/slack-offer.tsx). With `family`, that has it. */ readonly slack?: { readonly ids: readonly string[]; readonly what: 'merge' }; /** `told`: the threads whose losses the dialog named. */ readonly run: (told: readonly string[]) => void }
+  | { readonly kind: 'confirm'; readonly title: string; /** Instead of the warning sign, for a question that warns of nothing. */ readonly icon?: import('../components/Icon.js').IconName; readonly message: string; /** Under the message, a line for each: how it went in each worktree. */ readonly list?: ReadonlyArray<{ readonly name: string; readonly text: string }>; readonly confirm: string; /** false: no Cancel (a notice with one button). */ readonly cancel?: string | false; readonly destructive?: boolean; /** The chats an archive or a delete is about: it says what goes with them (FamilyNotice.tsx). */ readonly family?: { readonly ids: readonly string[]; readonly action: 'archive' | 'delete'; /** The picked worktrees' own losses are named too (a sidebar batch). */ readonly own?: boolean }; /** What a merge ends, when it came from Slack: a summary is offered (lib/slack-offer.tsx). With `family`, that has it. */ readonly slack?: { readonly ids: readonly string[]; readonly what: 'merge' }; /** `told`: the threads whose losses the dialog named. */ readonly run: (told: readonly string[]) => void }
   /** Surface check: a program clicked in the chat, with Run, Show in its folder and Copy Path (lib/link-check.ts). */
   | { readonly kind: 'surface_check'; readonly path: string }
   /** At Send, in a chat another person owns, when the words name chats of yours: give their agent a copy, or not (BLG-152). */
@@ -64,11 +64,12 @@ export type NativeSheet =
   /** A new plan with Claude: what it's for, the project (unset: pick one), how far it runs on its own. */
   | { readonly kind: 'new_plan'; readonly projectId?: string }
   /** A new sentinel (docs/sentinel.md §3): from a recipe, or built yourself; `projectId` 'mac' is Your Mac. */
-  | { readonly kind: 'new_sentinel'; readonly projectId?: string; readonly way?: 'describe' | 'recipe' | 'build' }
+  | { readonly kind: 'new_dashboard' }
+  /** Share a whale with a friend (docs/sentinel-bots.md, Shared with a friend). */
+  | { readonly kind: 'share_whale'; readonly sentinelId: string }
   /** Make a schedule that wakes this chat (BLG-400): the message box's Schedule mode › When › Custom…. `moment`: where its time starts (an hour from now when unset). `onMade`: once it's made. */
   | { readonly kind: 'schedule'; readonly channel: string; readonly prompt?: string; readonly moment?: Moment; readonly onMade?: () => void }
   /** Add a Tile to a dashboard (docs/sentinel.md §10). */
-  | { readonly kind: 'add_tile'; readonly dashboardId: string }
   /** A kept table's document or storage object, or a run's file, in Beluga's viewer (BLG-381); `name` is the storage cell for one from Storage; for a run's file (BLG-392), `metric` is the run and `name` its file. */
   | { readonly kind: 'sentinel_document'; readonly source: 'kept' | 'storage' | 'run'; readonly sentinelId: string; readonly metric: string; readonly column: string; readonly name: string }
   /** A sentinel's kept metric, its whole history, with Export and Show in Finder (BLG-392). */

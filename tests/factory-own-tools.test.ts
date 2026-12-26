@@ -81,7 +81,7 @@ describe('a chat two members write in', () => {
     }
     let run: { member: string; signal: AbortSignal } | undefined;
     let runtime = 'opencode';
-    const session = { host: { memberRun: () => run, runModel: () => ({ runtime }) }, store: { getState: () => ({ projects: [] }), dispatch: () => undefined } } as unknown as Session;
+    const session = { host: { memberRun: () => run, runModel: () => ({ runtime }) }, store: { getState: () => ({ projects: [], sentinel: { items: [] } }), dispatch: () => undefined } } as unknown as Session;
     attachMemberAsks(session, links);
     const as = (member: string) => {
       run = { member, signal: new AbortController().signal };

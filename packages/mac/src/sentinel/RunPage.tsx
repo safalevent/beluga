@@ -14,6 +14,7 @@ import { TaskChip, WorktreeChip } from '../tasks/TaskRef.js';
 import { useSwipeBack } from '../tasks/use-swipe-back.js';
 import { SwipeBackEdge } from '../tasks/SwipeBackEdge.js';
 import { RunPill } from './marks.js';
+import { CoveredMark } from './CoveredMark.js';
 import { STEP_ICON, chatPlaceOf, durationText, headlineOf, isRunning, runLine } from './sentinel-model.js';
 import { useClock } from '../lib/window-active.js';
 import { useSentinelActions, useSentinelState } from './use-sentinel.js';
@@ -49,7 +50,7 @@ export function RunPage({ runId }: { runId: string }) {
       alive = false;
     };
   }, [runId, stamp, a]);
-  if (!state.enabled) return <Empty icon="sentinel" title="Sentinel needs the Beluga app" />;
+  if (!state.enabled) return <Empty icon="sentinel" title="Your pod needs the Beluga app" />;
   if (error && !detail) return <Empty icon="sentinel" title="This run isn’t here anymore" detail={error} />;
   if (!detail) return <Empty icon="sentinel" title="Reading the run…" />;
   return <Run detail={detail} summary={summary} />;
@@ -72,7 +73,7 @@ function Run({ detail, summary }: { detail: RunDetail; summary: RunSummary | und
   const from = sentinel?.from;
   const theirs = from?.edit === false;
   const chat = run.putAway ? undefined : (run.channel ?? run.steps.find((x) => x.channel)?.channel);
-  const keptNote = theirs ? undefined : run.chatDeleted ? 'You deleted its chat. The report and outputs stay here.' : run.chatArchived ? 'Its chat has threads, so it was archived with them. Nothing was deleted.' : run.putAway ? `Its chat was put away: ${sentinel ? `${sentinel.name} ${KEEP_CHATS_INFO[sentinel.keepChats ?? DEFAULT_KEEP_CHATS].keeps}` : 'its sentinel keeps fewer chats'}. The report and outputs stay here.` : undefined;
+  const keptNote = theirs ? undefined : run.chatDeleted ? 'You deleted its chat. The report and outputs stay here.' : run.chatArchived ? 'Its chat has threads, so it was archived with them. Nothing was deleted.' : run.putAway ? `Its chat was put away: ${sentinel ? `${sentinel.name} ${KEEP_CHATS_INFO[sentinel.keepChats ?? DEFAULT_KEEP_CHATS].keeps}` : 'its whale keeps fewer chats'}. The report and outputs stay here.` : undefined;
   const open = (channel: string): void => {
     const place = chatPlaceOf(channel);
     if (from && place?.kind === 'workspace') actions.run({ type: 'view', view: onMachine(from.factory.slice(0, 16), { kind: 'workspace', id: place.id, tab: 'chat' }) });
@@ -113,7 +114,7 @@ function Run({ detail, summary }: { detail: RunDetail; summary: RunSummary | und
           <nav className={t.crumbs} aria-label="Where this run is">
             <IconButton size="small" icon="back" label="Back" keys={shortcutKeys('page-back')} className={t.crumbBack} onClick={back} />
             <button type="button" className={t.crumb} onClick={() => a.openList()}>
-              All Sentinels
+              All Whales
             </button>
             <Icon name="chevronRight" size={10} />
             {sentinel ? (
@@ -121,9 +122,10 @@ function Run({ detail, summary }: { detail: RunDetail; summary: RunSummary | und
                 {sentinel.name}
               </button>
             ) : (
-              <span className={t.crumbPlain}>{name ?? 'A sentinel'}</span>
+              <span className={t.crumbPlain}>{name ?? 'A whale'}</span>
             )}
             <span className={t.grow} />
+            <CoveredMark run={run} size={13} />
             <RunPill state={run.state} />
             {more.length ? (
               <ActionsDropdown items={more}>

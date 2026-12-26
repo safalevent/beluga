@@ -10,19 +10,19 @@ import type { DomainState } from '../store.js';
 export function wakeRefusal(state: DomainState, to: string): string | undefined {
   const ref = to.includes('/') ? parseChatRef(to) : { owner: state.selfId, channel: to };
   if (!ref) return 'that is not a chat a ref can name';
-  if (ref.owner !== state.selfId) return 'a sentinel wakes only your own chats, not one another person shared with you';
+  if (ref.owner !== state.selfId) return 'a whale wakes only your own chats, not one another person shared with you';
   // A main checkout that moved on to a chat delivers there (chat-links targetOf): that chat is checked too.
   const ws = /^ws:(.+)$/.exec(ref.channel)?.[1];
   const moved = ws ? state.projects.flatMap((p) => p.workspaces).find((w) => w.id === ws)?.movedTo : undefined;
   const roles = [ws, moved].flatMap((id) => (id ? Object.values(state.members[id] ?? {}) : []));
-  return roles.includes('contribute') ? 'that chat is shared with a contributor, and a sentinel wakes only a chat that is yours alone' : undefined;
+  return roles.includes('contribute') ? 'that chat is shared with a contributor, and a whale wakes only a chat that is yours alone' : undefined;
 }
 
 /** What an agent writes in a chat step's `to` for the chat it is in (sentinel_create, sentinel_update). */
 export const THIS_CHAT = 'this chat';
 
 /** Why `to: "this chat"` fails where no chat can take it. */
-export const NO_THIS_CHAT = 'The "this chat" target needs a chat that has a ref. The room, a DM, a group, a draft and a sentinel run have no ref. Give the ref of one of the user’s chats ("<owner>/ws:<id>").';
+export const NO_THIS_CHAT = 'The "this chat" target needs a chat that has a ref. The room, a DM, a group, a draft and a whale run have no ref. Give the ref of one of the user’s chats ("<owner>/ws:<id>").';
 
 /**
  * Steps whose chat step says `to: "this chat"`, with the ref of `here` (the calling chat) in its

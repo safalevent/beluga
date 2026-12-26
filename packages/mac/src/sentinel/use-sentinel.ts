@@ -45,11 +45,19 @@ export function useSentinelActions() {
       /** `runsWith`: on a factory, what its runs run with there (BLG-1572). */
       create: (draft: SentinelDraft, runsWith?: RunsWith): Promise<Sentinel> => (runsWith ? api.sentinel.create(draft as Args<'sentinel.create'>[0], runsWith) : api.sentinel.create(draft as Args<'sentinel.create'>[0])),
       update: (id: string, patch: SentinelPatch): Promise<Sentinel> => api.sentinel.update(id, patch as Args<'sentinel.update'>[1]),
+      /** The page to make one (`projectId`: to work in it). */
+      openNew: (projectId?: string): void => go({ kind: 'sentinel', making: true, ...(projectId ? { projectId } : {}) }),
       openList: (projectId?: string): void => go({ kind: 'sentinel', ...(projectId ? { projectId } : {}) }),
       open: (id: string): void => go({ kind: 'sentinel_page', id }),
+      /** Its insides beside its chat: a step someone asked to see. */
+      openDetails: (id: string): void => go({ kind: 'sentinel_page', id, details: true }),
       openRun: (runId: string): void => go({ kind: 'sentinel_run', runId }),
       openChannel: (channel: string | undefined): void => openChat(chatPlaceOf(channel)),
-      runNow: (s: Pick<Sentinel, 'id' | 'name'>): Promise<RunSummary | undefined> => act(() => api.sentinel.run(s.id), `${s.name} is running`),
+      runNow: (s: Pick<Sentinel, 'id' | 'name'>): Promise<RunSummary | undefined> => act(async () => {
+          const run = await api.sentinel.run(s.id);
+          toast(client, run.id === 'asked' ? `Asked their computer to run ${s.name}` : `${s.name} is running`, 'success');
+          return run;
+        }),
       setPaused: (s: Pick<Sentinel, 'id' | 'name'>, paused: boolean): Promise<Sentinel | undefined> => act(() => api.sentinel.pause(s.id, paused), paused ? `${s.name} is paused` : `${s.name} is on`),
       duplicate: async (s: Pick<Sentinel, 'id' | 'name'>): Promise<void> => {
         const copy = await act(() => api.sentinel.duplicate(s.id), `Made a copy of ${s.name} (paused)`);
@@ -60,7 +68,7 @@ export function useSentinelActions() {
           kind: 'confirm',
           title: `Delete “${s.name}”?`,
           message: 'It stops watching, and a run going now stops. Its past runs’ reports go with the next clean-up. This can’t be undone.',
-          confirm: 'Delete Sentinel',
+          confirm: 'Delete Whale',
           destructive: true,
           run: () => void act(() => api.sentinel.remove(s.id), `Deleted ${s.name}`).then(() => after?.()),
         }),
@@ -104,7 +112,7 @@ export function sentinelMenu(s: Sentinel, last: RunSummary | undefined, a: Senti
       ? { label: s.pausedWhy && s.pausedWhy !== CLAUDE_CHANGED ? 'Resume' : 'Turn On', icon: 'play', hint: s.trigger.kind === 'schedule' ? 'It runs on its schedule from now' : undefined, onSelect: () => void a.setPaused(s, false) }
       : { label: 'Pause', icon: 'pause', hint: 'Nothing runs until you turn it on again', onSelect: () => void a.setPaused(s, true) },
     { label: 'Open Last Run', icon: 'arrowRight', disabled: !last, separate: true, onSelect: () => last && a.openRun(last.id) },
-    { label: 'Duplicate', icon: 'copy', onSelect: () => void a.duplicate(s) },
+    ...(s.friend ? [] : [{ label: 'Duplicate', icon: 'copy' as const, onSelect: () => void a.duplicate(s) }]),
     ...share,
     // Unlocked for you, it is still its owner's to delete.
     ...(s.from?.mine === false ? [] : [{ label: 'Delete…', danger: true, separate: true, onSelect: () => a.remove(s) }]),

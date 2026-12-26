@@ -8,7 +8,8 @@ import type { FactoryGroup } from './factory-groups.js';
 
 /**
  * Your chats and worktrees on the factories you're in, for the sidebar's categories (Inbox, Working,
- * Later, Settled), as plain data. Only yours: other members' stay under Factories. No DOM
+ * Later, Settled), as plain data: yours, and other members' that let you in, each by your own record
+ * there. The rest stay under Factories. No DOM
  * (tests/factory-sidebar-model.test.ts).
  */
 
@@ -30,7 +31,7 @@ export function factoryCategory(place: CategoryPlace | undefined, signal: Signal
 
 export function factoryInboxRows(groups: readonly FactoryGroup[], signalOf: (row: RemoteNode['row']) => Signal): FactoryInboxRow[] {
   return groups.flatMap((g) =>
-    g.mine.map((node) => {
+    [...g.mine, ...g.letIn].map((node) => {
       const { place } = node.row.item;
       const signal = signalWith(node, true, signalOf);
       return { key: rowKey(node.row), node, signal, category: factoryCategory(place, signal), handRaised: place?.handRaised ?? signal.level === 'needs', sortAt: place?.sortAt ?? 0 };

@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type { CallToolResult, ToolAnnotations } from '@modelcontextprotocol/sdk/types.js';
 import type { z } from 'zod';
 
@@ -32,6 +33,16 @@ export interface ToolSuite {
 
 export function toolSuite(suite: ToolSuite): ToolSuite {
   return suite;
+}
+
+/**
+ * A run's suite as it is mounted: each call is worked on as part of that run, whoever's connection or
+ * process brings it in. What a tool asks of the context (who asks, core/client-context.ts; the run,
+ * core/acting-run.ts) is then this run's, never the one's that opened the connection.
+ */
+export function inThisRun(suite: ToolSuite): ToolSuite {
+  const within = AsyncLocalStorage.snapshot();
+  return { ...suite, tools: suite.tools.map((t) => ({ ...t, handler: (args, extra) => within(() => t.handler(args, extra)) })) };
 }
 
 /**

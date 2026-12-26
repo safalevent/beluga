@@ -121,7 +121,7 @@ function QueuedFrom({ origin }: { readonly origin: { ref: string; title: string;
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 4 }}>
       <T v="caption">From</T>
       {origin.sentinel ? (
-        <T v="caption">Sentinel {origin.sentinel}</T>
+        <T v="caption">Pod {origin.sentinel}</T>
       ) : (
         <>
           {/* An older Mac has no chip: the title, never the long ref. */}

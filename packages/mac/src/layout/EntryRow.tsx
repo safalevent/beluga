@@ -199,7 +199,7 @@ function whereOf(e: UnreadEntry, ownerName: (id: string) => string): string {
     case 'plan':
       return e.project?.name ?? 'Plan';
     case 'sentinel':
-      return 'Sentinel';
+      return 'Pod';
   }
 }
 

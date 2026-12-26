@@ -89,7 +89,9 @@ function factoryChatCalls(session: ChatsSession) {
     read: (channel: string, opts: FactoryChatReadOpts): FactoryChatPage => {
       const { deps } = asking();
       seen(deps.state(), channel);
-      const { title, total, items, next } = chatPage(deps, formatChatRef({ owner: self(), channel }) ?? '', opts);
+      // Each chat they may see, also one that a list leaves out.
+      const { only: _listed, ...all } = deps;
+      const { title, total, items, next } = chatPage(all, formatChatRef({ owner: self(), channel }) ?? '', opts);
       return { ...(title ? { title } : {}), total, items, ...(next ? { next } : {}) };
     },
 

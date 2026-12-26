@@ -65,7 +65,8 @@ const RENDER_LOOP = /The result of getSnapshot should be cached|Maximum update d
 
 /** `demoLinkMs` (a project's option): the round trip added to the demo's computers' pages (the remote project: 80 ms). */
 /** `demoScene` (a file's option, test.use): the demo scene its daemons start with (src/demo.ts); its files get a worker of their own. */
-export const test = base.extend<{ demo: Demo }, { demos: Demos; demoLinkMs: number; demoScene: string | undefined }>({
+/** `visits`: a sentinel with a question may swim into the window's corner (off: it would lie over what a spec clicks there). */
+export const test = base.extend<{ demo: Demo; visits: boolean }, { demos: Demos; demoLinkMs: number; demoScene: string | undefined }>({
   demoLinkMs: [0, { scope: 'worker', option: true }],
   demoScene: [undefined, { scope: 'worker', option: true }],
   demos: [
@@ -77,8 +78,9 @@ export const test = base.extend<{ demo: Demo }, { demos: Demos; demoLinkMs: numb
     { scope: 'worker', timeout: 120_000 },
   ],
   demo: [async ({ demos }, use, info) => use(await demos.for(info.file)), { auto: true, timeout: 120_000 }],
+  visits: [false, { option: true }],
   // A view that redraws for good (BLG-905: the bell froze the window grey) fails the test it shows up in.
-  page: async ({ page }, use) => {
+  page: async ({ page, visits }, use) => {
     const loops: string[] = [];
     page.on('console', (m) => {
       if (m.type() === 'error' && RENDER_LOOP.test(m.text())) loops.push(m.text().slice(0, 500));
@@ -89,9 +91,20 @@ export const test = base.extend<{ demo: Demo }, { demos: Demos; demoLinkMs: numb
     // The specs were written with a shell starting as its terminal shows; the app waits for Start Shell
     // unless Settings › Terminal says otherwise (terminal-start.spec.ts turns this off again).
     await page.addInitScript(() => {
+      // Not before the welcome: preferences there would say you have used Beluga already, and it never shows.
+      if (!localStorage.getItem('beluga.onboarding.v1')) return;
       const prefs = JSON.parse(localStorage.getItem('beluga.prefs.v1') ?? '{}') as { termAutoStart?: boolean };
       if (prefs.termAutoStart === undefined) localStorage.setItem('beluga.prefs.v1', JSON.stringify({ ...prefs, termAutoStart: true }));
     });
+    if (!visits) {
+      await page.addInitScript(() =>
+        document.addEventListener('DOMContentLoaded', () => {
+          const off = document.createElement('style');
+          off.textContent = '[data-testid="sentinel-visit"] { display: none !important; }';
+          document.head.append(off);
+        }),
+      );
+    }
     await use(page);
     baseExpect(loops, 'A view redrew for good: React said so in the console (BLG-905)').toEqual([]);
   },

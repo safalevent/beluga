@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { categoryOf, triageKey } from '@beluga/core/triage/model.js';
+import { sortedForYou } from '@beluga/shared/factory.js';
 import { remindLabel } from '@beluga/shared/remind.js';
 import { laterUntil, triageFacts } from '@beluga/core/triage/facts.js';
 import { Button } from '../components/ui.js';
@@ -24,8 +25,8 @@ export function TriageLine({ channel }: { channel: string }) {
   const item = useFactoryItem();
   const line = useApp((state) => {
     const key = triageKey(state, channel);
-    // Another member's chat on a factory: when it's put off or settled is theirs.
-    if (!key || (item && !item.mine)) return undefined;
+    // Another member's chat on a factory: when it's put off or settled is theirs, unless you have a record of your own.
+    if (!key || (item && !item.mine && !sortedForYou(item.factory, item.item.owned))) return undefined;
     const record = state.triage[key];
     const until = laterUntil(state, channel);
     const category = categoryOf(record, triageFacts(state, key));

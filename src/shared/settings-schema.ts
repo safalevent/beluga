@@ -149,6 +149,8 @@ export const Settings = z.object({
   sameEnvOnDevices: z.boolean().default(true),
   /** Computers without the app you let on your friends network too (Be Me While My Devices Sleep, BLG-1440/1486), by device id. Synced. */
   standbyComputers: z.array(z.string().regex(/^[0-9a-f]{16}$/)).max(32).default([]),
+  /** The factory that keeps your sentinels going while your computers are off, by its id ('' none; BLG-1810). Synced. */
+  coverFactory: z.string().regex(/^(?:[0-9a-f]{64})?$/).catch('').default(''),
   /** Low Power mode: Beluga does less and shows less to save the battery (core/power-saver.ts). */
   lowPower: z.enum(LOW_POWER).default('off'),
   /** Whether your own Claude asks before shell commands and other risky actions. */

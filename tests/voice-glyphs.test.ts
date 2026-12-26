@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { movingFrom, piecesOf, regraph } from '../src/shared/voice-glyphs.js';
+import { movingFrom, piecesOf, regraph, typed } from '../src/shared/voice-glyphs.js';
 
 it('keeps every letter that stayed when what was heard changes, wherever the change is', () => {
   let n = 0;
@@ -33,4 +33,24 @@ describe('a long text', () => {
     expect(long.length - from).toBeLessThan(1_000);
     expect(movingFrom(`${long} more`)).toBe(from);
   });
+
+  it('that ends with much at once moves from where it did, at a word', () => {
+    const long = Array.from({ length: 600 }, (_, i) => `word${i}`).join(' ');
+    expect(movingFrom(long, 0)).toBe(0);
+    const from = movingFrom(long, 302);
+    expect(long[from]).toBe(' ');
+    expect(from - 302).toBeLessThan(10);
+    expect(movingFrom(long, 1e6)).toBe(movingFrom(long));
+  });
+});
+
+it('runs the rest in once you are done: letter by letter, and soon there however much it is', () => {
+  const frames = (total: number, quick: boolean): number => {
+    let n = 0;
+    for (let shown = 0; shown < total; n++) shown = typed(shown, total, 16, quick);
+    return n;
+  };
+  expect(frames(20, true)).toBeGreaterThan(5);
+  expect(frames(1_500, true) * 16).toBeLessThan(1_200);
+  expect(frames(300, true)).toBeLessThan(frames(300, false) / 2);
 });

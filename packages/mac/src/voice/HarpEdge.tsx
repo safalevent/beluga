@@ -40,6 +40,9 @@ export function HarpEdge({ box, levels, listening, onClosed }: { readonly box: H
     const g = el?.getContext('2d');
     if (!el || !g) return;
     const outline = takeOutline(box);
+    // Its own place to be drawn in, also while it closes after the box is itself again.
+    const position = box.style.position;
+    box.style.position = 'relative';
     const ink = rgba(getComputedStyle(box).color) ?? [128, 128, 128, 1];
     const radius = parseFloat(getComputedStyle(box).borderTopLeftRadius) || 0;
     const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -132,6 +135,7 @@ export function HarpEdge({ box, levels, listening, onClosed }: { readonly box: H
     return () => {
       cancelAnimationFrame(raf);
       outline.giveBack();
+      box.style.position = position;
     };
   }, [box, levels]);
   return <canvas ref={canvas} aria-hidden="true" style={{ position: 'absolute', top: -ROOM, left: -ROOM, zIndex: 3, pointerEvents: 'none' }} />;

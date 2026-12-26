@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { ChevronDown, ChevronRight, LayoutDashboard, MessagesSquare, Pin } from 'lucide-react-native';
+import { ChevronDown, ChevronRight, LayoutDashboard } from 'lucide-react-native';
 import { useMemo, useState } from 'react';
 import { ActivityIndicator, ScrollView, Text, View } from 'react-native';
 import { useSupports, useView, useComputerWords } from '../lib/hooks';
@@ -11,9 +11,11 @@ import { JsonTree } from './render/JsonTree';
 import { store } from '../lib/store';
 import { color, radius, tint, type } from '../lib/theme';
 import { ChartView } from './render/Chart';
-import { Spark } from './render/Inline';
+import { COMPARES, type CompareKey, compareOf, toneInkOf } from './tile-parts';
+import { Shore } from './Sea';
 import { ActionCell, TypedCell } from './TypedCell';
-import { Card, Hairline, haptic, Press, Row, T } from './ui';
+import { widgetOf } from './Widgets';
+import { Card, Hairline, haptic, Press, T } from './ui';
 
 /**
  * Sentinel's dashboard on the phone (BLG-244, BLG-246, docs/sentinel.md §10): the tiles a Mac works
@@ -24,22 +26,9 @@ import { Card, Hairline, haptic, Press, Row, T } from './ui';
  * Sentinel screen's Dashboards rows and its Chat row live here too.
  */
 
+export { COMPARES, type CompareKey, compareOf, toneInkOf } from './tile-parts';
 export const dashboardHref = (id: string): string => `/dashboard/${encodeURIComponent(id)}`;
 const sentinelPath = (topic: Topic): string => `/sentinel/${encodeURIComponent(topic.slice('sentinel:'.length))}`;
-
-/** The compares, in the chips' order, and how a pinned one says itself. */
-export const COMPARES = [
-  { key: 'previous', label: 'Previous', vs: 'vs the run before' },
-  { key: 'day', label: 'Yesterday', vs: 'vs yesterday' },
-  { key: 'week', label: 'Last week', vs: 'vs last week' },
-  { key: 'month', label: 'Last month', vs: 'vs last month' },
-] as const;
-export type CompareKey = (typeof COMPARES)[number]['key'];
-/** A compare the phone doesn't know reads as the run before. */
-export const compareOf = (k: string | undefined): CompareKey => (COMPARES.find((c) => c.key === k)?.key ?? 'previous');
-
-/** A change's color: mint for the good way, rose for the bad, quiet otherwise. */
-export const toneInkOf = (tone: string | undefined): string => (tone === 'good' ? color.ok : tone === 'bad' ? color.error : color.text3);
 
 /** What a tile that can't draw says, quietly. */
 const STATE_WORDS: Record<string, string> = { paused: 'paused', draft: 'a draft: turn it on', gone: 'gone', waiting: 'waiting for its first run' };
@@ -63,40 +52,7 @@ function TileHead({ t, right }: { readonly t: DashboardTileView; readonly right?
 }
 
 /** A tile's card (read at render time: the theme's colors change under it). */
-const box = () => ({ borderRadius: radius.m, backgroundColor: color.card, borderWidth: 1, borderColor: color.hairline, padding: 12, gap: 6 }) as const;
-
-// ---- a number
-
-export function NumberTile({ t, compare, width }: { readonly t: DashboardTileView; readonly compare: CompareKey; readonly width: number }) {
-  const pinned = t.pinned ? compareOf(t.pinned) : undefined;
-  const key = pinned ?? compare;
-  const d = t.deltas?.[key];
-  const open = t.topic?.startsWith('sentinel:') ? t.topic : undefined;
-  return (
-    <Press scaleTo={0.98} disabled={!open} onPress={() => open && router.push(sentinelPath(open) as never)} accessibilityLabel={`${t.title}: ${t.value ?? stateWords(t.state) ?? ''}${d?.change ? `, ${d.change}` : ''}`} style={{ width }}>
-      <View style={[box(), { minHeight: 112, opacity: t.state === 'ok' ? 1 : 0.75 }]}>
-        <TileHead t={t} />
-        <Text numberOfLines={1} adjustsFontSizeToFit style={{ ...type.title, fontSize: 24, color: t.value ? color.text : color.text3, fontVariant: ['tabular-nums'] }}>
-          {t.value ?? '–'}
-        </Text>
-        <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8 }}>
-          <Text numberOfLines={2} style={{ ...type.caption, flex: 1, fontWeight: '700', color: toneInkOf(d?.tone), fontVariant: ['tabular-nums'] }}>
-            {d?.change ?? (t.value ? 'no earlier run' : '')}
-          </Text>
-          {t.trend && t.trend.length > 1 ? <Spark values={t.trend.slice(-30)} w={44} h={18} c={d?.tone === 'bad' ? color.error : color.info} /> : null}
-        </View>
-        {pinned ? (
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-            <Pin color={color.text3} size={11} strokeWidth={1.9} />
-            <T v="caption" c={color.text3} numberOfLines={1} style={{ fontSize: 11.5 }}>
-              {COMPARES.find((c) => c.key === pinned)!.vs}
-            </T>
-          </View>
-        ) : null}
-      </View>
-    </Press>
-  );
-}
+const box = () => ({ borderRadius: 20, backgroundColor: color.card, borderWidth: 1, borderColor: color.hairline, padding: 12, gap: 6 }) as const;
 
 // ---- a chart: the views' own chart, from the tile's series
 
@@ -263,9 +219,9 @@ function TextTile({ t }: { readonly t: DashboardTileView }) {
             </T>
           )}
           {sentinel ? (
-            <Press haptics={false} onPress={() => (haptic.tap(), router.push(sentinelPath(sentinel) as never))} accessibilityLabel={`Open ${t.sentinel ?? 'the sentinel'}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start' }}>
+            <Press haptics={false} onPress={() => (haptic.tap(), router.push(sentinelPath(sentinel) as never))} accessibilityLabel={`Open ${t.sentinel ?? 'the whale'}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start' }}>
               <T v="caption" c={color.info} style={{ fontWeight: '600' }}>
-                Open {t.sentinel ?? 'the sentinel'}
+                Open {t.sentinel ?? 'the whale'}
               </T>
               <ChevronRight color={color.info} size={14} />
             </Press>
@@ -317,9 +273,9 @@ function OutputTile({ t }: { readonly t: DashboardTileView }) {
       )}
       {o?.cut ? <T v="caption">Shortened: the run on {w.your} has all of it.</T> : null}
       {sentinel ? (
-        <Press haptics={false} onPress={() => (haptic.tap(), router.push(sentinelPath(sentinel) as never))} accessibilityLabel={`Open ${t.sentinel ?? 'the sentinel'}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start' }}>
+        <Press haptics={false} onPress={() => (haptic.tap(), router.push(sentinelPath(sentinel) as never))} accessibilityLabel={`Open ${t.sentinel ?? 'the whale'}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start' }}>
           <T v="caption" c={color.info} style={{ fontWeight: '600' }}>
-            {t.sentinel ?? 'Its sentinel'}
+            {t.sentinel ?? 'Its whale'}
           </T>
           <ChevronRight color={color.info} size={14} />
         </Press>
@@ -328,7 +284,7 @@ function OutputTile({ t }: { readonly t: DashboardTileView }) {
   );
 }
 
-// ---- the tiles, two columns on the phone: numbers half width, the rest full
+// ---- the tiles, two columns on the phone: small ones half width, the rest full
 
 export function Tiles({ tiles, compare }: { readonly tiles: readonly DashboardTileView[]; readonly compare: CompareKey }) {
   const [w, setW] = useState(0);
@@ -339,7 +295,8 @@ export function Tiles({ tiles, compare }: { readonly tiles: readonly DashboardTi
       {w > 0
         ? tiles.map((t) => {
             const full = { width: w };
-            if (t.kind === 'number') return <NumberTile key={t.id} t={t} compare={compare} width={half} />;
+            const drawn = widgetOf(t, compare, w, half);
+            if (drawn) return <View key={t.id} style={{ width: drawn.full ? w : half }}>{drawn.body}</View>;
             if (t.kind === 'divider')
               return (
                 <View key={t.id} style={[full, { paddingTop: 14, paddingHorizontal: 4 }]}>
@@ -419,43 +376,53 @@ export function NumbersHome() {
   );
 }
 
-// ---- the Sentinel list's Dashboards
+// ---- the pod's page: its dashboards, a tap away
 
-export function DashboardRows() {
+export function DashboardChips() {
   const on = useSupports('dashboard');
-  const view = useView<SentinelsView>(on ? 'sentinels' : undefined);
-  const list = view?.data.dashboards ?? [];
+  const list = useView<SentinelsView>(on ? 'sentinels' : undefined)?.data.dashboards ?? [];
   if (!on || !list.length) return null;
-  const first = view?.data.numbers;
   return (
-    <View style={{ gap: 10 }}>
-      <T v="eyebrow" style={{ paddingHorizontal: 20 }}>
-        Dashboards
-      </T>
-      <Card style={{ marginHorizontal: 16 }}>
-        {list.map((d, i) => (
-          <Row key={d.id} first={i === 0} Icon={LayoutDashboard} tone="sky" label={d.name} {...(first && first.dashboard.id === d.id ? { sub: first.items.map((x) => `${x.label} ${x.value}`).join(' · ') } : {})} onPress={() => router.push(dashboardHref(d.id) as never)} />
-        ))}
-      </Card>
-    </View>
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingHorizontal: 16 }}>
+      {list.map((d) => (
+        <Press key={d.id} onPress={() => router.push(dashboardHref(d.id) as never)} accessibilityLabel={`Dashboard ${d.name}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 7, height: 38, paddingHorizontal: 14, borderRadius: 19, backgroundColor: color.card, borderWidth: 1, borderColor: color.hairline }}>
+          <LayoutDashboard color={color.text2} size={15} strokeWidth={1.9} />
+          <T v="callout" c={color.text} style={{ fontWeight: '600' }}>
+            {d.name}
+          </T>
+        </Press>
+      ))}
+    </ScrollView>
   );
 }
 
-// ---- the Sentinel screen's Chat: the Sentinel chat's open conversation (1.23, docs/sentinel.md §12)
+// ---- all of them at once: the pod chat's open conversation (1.23, docs/sentinel.md §12)
 
-export function SentinelChatRow() {
+export function AskEveryone() {
   const on = useSupports('sentinelChat');
-  const view = useView<SentinelsView>(on ? 'sentinels' : undefined);
-  const chat = view?.data.chat;
+  const v = useView<SentinelsView>(on ? 'sentinels' : undefined)?.data;
+  const [w, setW] = useState(0);
+  const chat = v?.chat;
+  const pod = (v?.sentinels ?? []).flatMap((s) => (s.bot ? [{ bot: s.bot, key: s.id, label: s.bot.name }] : []));
   if (!on || !chat) return null;
+  const h = pod.length ? 124 : 74;
   return (
-    <View style={{ gap: 10 }}>
-      <T v="eyebrow" style={{ paddingHorizontal: 20 }}>
-        Chat
-      </T>
-      <Card style={{ marginHorizontal: 16 }}>
-        <Row first Icon={MessagesSquare} tone="lavender" label={chat.title} sub={chat.working ? 'Your agent is working…' : (chat.last ?? 'Ask about your sentinels, or tell your agent what to watch')} onPress={() => router.push(convHref(chat.topic) as never)} />
-      </Card>
-    </View>
+    <Press scaleTo={0.985} onPress={() => router.push(convHref(chat.topic) as never)} accessibilityLabel={`Ask everyone. ${chat.title}`} style={{ marginHorizontal: 16 }}>
+      <View onLayout={(e) => setW(Math.floor(e.nativeEvent.layout.width))} style={{ height: h, borderRadius: 20, borderCurve: 'continuous', overflow: 'hidden', backgroundColor: color.card, borderWidth: 1, borderColor: color.hairline }}>
+        <View style={{ paddingTop: 12, paddingHorizontal: 15 }}>
+          <T v="body" style={{ fontWeight: '700' }}>
+            Ask everyone
+          </T>
+          <T v="caption" numberOfLines={1}>
+            {chat.working ? 'Looking it up…' : (chat.last ?? 'What did you all find?')}
+          </T>
+        </View>
+        {w && pod.length ? (
+          <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, top: 0 }}>
+            <Shore w={w} h={22} size={Math.min(56, Math.floor((w - 16) / Math.min(8, pod.length)) - 4)} bots={pod.slice(0, 8).map((p) => ({ ...p, bot: { ...p.bot, mood: p.bot.mood === 'asking' ? 'idle' : p.bot.mood } }))} />
+          </View>
+        ) : null}
+      </View>
+    </Press>
   );
 }

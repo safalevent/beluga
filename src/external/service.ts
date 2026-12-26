@@ -1,9 +1,12 @@
+import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import type { AppTools } from '../agent/app-tools.js';
+import type { InsideAgent } from './domain/inside.js';
 import { AuditFile } from './adapters/audit-file.js';
 import { type ClientMetadata, fetchClientMetadata } from './adapters/client-metadata.js';
 import { externalHost, externalPort, externalSigningKey, externalUrl, readExternalConfig, writeExternalConfig } from './adapters/config-file.js';
 import { GrantFile } from './adapters/grant-file.js';
 import { ExternalListener, type Turned } from './adapters/http.js';
-import { type AskOwner, dropHeldCards, type ExternalToolDef, type HeldCard, mcpServerForGrant } from './adapters/mcp-tools.js';
+import { type AskOwner, dropHeldCards, type ExternalToolDef, type HeldCard, mcpServerForGrant, callTool } from './adapters/mcp-tools.js';
 import { OTHER_ADDRESS, oauthRoutes } from './adapters/oauth-routes.js';
 import { ExternalReach, type ExternalReachOptions, type ReachRouteState } from './adapters/reach.js';
 import { type ActivityKind, activityKind, type AuditRecord } from './domain/audit.js';
@@ -48,6 +51,8 @@ export interface ExternalServiceOptions {
   readonly cardKeepMs?: number;
   /** The tools an agent can call. */
   readonly tools?: readonly ExternalToolDef[];
+  /** The tools for an agent of yours inside Beluga (domain/inside.ts): find and call, over all of them, or over those that only read. */
+  readonly inside?: { readonly all: readonly ExternalToolDef[]; readonly looks: readonly ExternalToolDef[] };
   /** Ends what this agent has going (adapters/stop.ts). True when there was any. */
   readonly stopWork?: (grantId: string) => boolean;
   /** Beluga is still loading its projects: what a tool would find is not there yet. */
@@ -181,6 +186,30 @@ export class ExternalService {
     if (paused) this.stopAll();
     this.audit.append({ agent: 'every agent', tool: paused ? 'paused' : 'unpaused', class: 'stop_own', target: '', decision: paused ? 'deny' : 'allow', decidedBy: 'person', result: 'ok', durationMs: 0, args: {}, summary: paused ? 'Its owner paused all external agents.' : 'Its owner let external agents in again.' });
     return this.status();
+  }
+
+  /** Beluga's own tools for an agent of yours that lives in it. `ask`: its card, where it talks to you. Works whether or not agents from outside may come in. */
+  insideTools(who: InsideAgent, ask: AskOwner): AppTools {
+    const looks = who.may === 'looks';
+    const tools = (looks ? this.opts.inside?.looks : this.opts.inside?.all) ?? [];
+    const now = this.opts.now ?? Date.now;
+    const grant: Grant = { id: who.id, name: who.name, clientId: 'inside', redirectHost: 'localhost', route: 'local', level: looks ? 'trusted' : (who.may as Grant['level']), projects: 'all', chats: { dms: false, groups: false }, createdAt: 0, expiresAt: Number.MAX_SAFE_INTEGER, lastSeen: 0 };
+    const deps = { audit: this.audit, ask, now, always: this.always, cards: this.cards, live: () => true, ...(this.opts.starting ? { starting: this.opts.starting } : {}) };
+    const use = async (name: string, args: Record<string, unknown>): Promise<CallToolResult> => {
+      const def = tools.find((t) => t.name === name);
+      if (!def) throw new Error('That needs the Beluga app');
+      return callTool(def, args, grant, deps);
+    };
+    const textOf = (r: CallToolResult): string => r.content.flatMap((c) => (c.type === 'text' ? [c.text] : [])).join('\n');
+    return {
+      looks,
+      find: async (query, limit) => textOf(await use('beluga_find', { query, ...(limit ? { limit } : {}) })),
+      call: async (tool, args) => {
+        const got = await use('beluga_call', { tool, arguments: args });
+        const image = got.content.find((c) => c.type === 'image');
+        return { text: textOf(got), failed: got.isError === true, ...(image?.type === 'image' ? { image: { data: image.data, mimeType: image.mimeType } } : {}) };
+      },
+    };
   }
 
   /** What agents did and who decided, newest first. */

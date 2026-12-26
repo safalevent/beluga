@@ -240,6 +240,12 @@ export const PhoneCalls = {
   // report, and Merge / Not Now on a run waiting for you.
   'sentinel.run': entry('sentinel.run', SentinelRunResult),
   'sentinel.pause': entry('sentinel.pause', done),
+  'sentinel.answer': entry('sentinel.answer', done),
+  'sentinel.putBack': entry('sentinel.putBack', done),
+  // 1.84: a whale shared with a friend: their offer, their change that waits, a variable they ask for (by name).
+  'sentinel.shareAnswer': entry('sentinel.shareAnswer', z.object({ sentinelId: z.string().optional() })),
+  'sentinel.shareUse': entry('sentinel.shareUse', done),
+  'sentinel.shareSend': entry('sentinel.shareSend', done),
   'sentinel.forChat': entry('sentinel.forChat', z.array(ChatScheduleResult)),
   'sentinel.runs': entry('sentinel.runs', z.array(SentinelRunResult)),
   'sentinel.runGet': entry('sentinel.runGet', z.object({ run: SentinelRunResult, sentinel: z.object({ id: z.string(), name: z.string() }).optional(), report: z.string().optional() }).passthrough()),

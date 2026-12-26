@@ -63,6 +63,8 @@ describe('the table of what your app may do on a computer', () => {
         'machines.outbox',
         'machines.outbox.add',
         'machines.outbox.cancel',
+        'machines.later.add',
+        'machines.later.cancel',
         // A copy held offline chooses on itself what it becomes (BLG-1328).
         'machines.copy',
         'machines.copy.keepHere',

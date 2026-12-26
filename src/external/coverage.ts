@@ -91,6 +91,7 @@ const REASONS = {
     CALL_PORT: 'It opens a local port for a call line: only the call\'s own window asks for one.',
     PHONE_SCREEN: 'The phone\'s own screen and link: the same work has its tools (chat, file, board).',
     REMOTE_VIEW: 'It brings a file of another computer to this screen for a person to open or see: an agent reads it there with its own tools.',
+    FACTORY_ROW: 'What a person does on the row of a factory that is offline, from what that row last showed: an agent settles and archives chats with its own tools.',
     MICROPHONE: 'It opens this computer’s microphone for a person speaking into Beluga’s window: an agent has no voice.',
     CHAT_DROP: 'It sends a folder a person dropped or pasted on a chat, with their message: an agent sends files with its own tools.',
   },
@@ -109,7 +110,7 @@ const { SECRET_VALUES, ENV_LIST, TEAM_ENV, FORK_SECRETS, TRACES, TURN, COMPUTER_
 const { PAIRING, SIGN_IN, COMPUTER_PAIRING, COPIED_INSTALL, DEVICE_LINK } = REASONS.sign_in;
 const { INSTALLS, VIEW_SOURCE, COMPUTER_INSTALL, KEEP_RUNNING, COMPUTER_SETUP, FACTORY_INSTALL } = REASONS.install;
 const { SUBSCRIPTIONS, ACCOUNT, GIT_IDENTITY, PUBLISH } = REASONS.account;
-const { WINDOW_LOAD, PREVIEW, MCP_APP, SAVE_PANEL, AGENT_TERM, SCREEN_REPORT, CALL_PORT, PHONE_SCREEN, REMOTE_VIEW, CHAT_DROP, MICROPHONE } = REASONS.window;
+const { WINDOW_LOAD, PREVIEW, MCP_APP, SAVE_PANEL, AGENT_TERM, SCREEN_REPORT, CALL_PORT, PHONE_SCREEN, REMOTE_VIEW, FACTORY_ROW, CHAT_DROP, MICROPHONE } = REASONS.window;
 const { MOVE, OUTBOX } = REASONS.not_yet;
 
 export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
@@ -591,6 +592,11 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'sentinel.test': 'covered',
   'sentinel.stop': 'covered',
   'sentinel.pause': 'gated',
+  // What a sentinel asked: only you answer it, in its chat.
+  'sentinel.answer': { refused: APPROVALS },
+  'sentinel.think': { refused: APPROVALS },
+  'sentinel.putBack': { refused: APPROVALS },
+  'sentinel.momentDrop': { refused: APPROVALS },
   'sentinel.forChat': 'covered',
   'sentinel.runs': 'covered',
   'sentinel.runGet': 'covered',
@@ -600,6 +606,8 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'sentinel.setRunAtOnce': 'gated',
   'sentinel.rotateSecret': { refused: SECRET_VALUES },
   'sentinel.webhookUrl': { refused: SECRET_VALUES },
+  'sentinel.envGet': 'gated',
+  'sentinel.envSet': { refused: SECRET_VALUES },
   'sentinel.metricRead': 'covered',
   'sentinel.document': 'covered',
   'sentinel.documentOpen': 'ui_only',
@@ -616,6 +624,18 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'sentinel.syncRuns': { refused: DEVICE_LINK },
   'sentinel.syncMetric': { refused: DEVICE_LINK },
   'sentinel.syncNow': { refused: DEVICE_LINK },
+  'sentinel.setCover': { refused: DEVICE_LINK },
+  'sentinel.coverSay': { refused: DEVICE_LINK },
+  'sentinel.coverTake': { refused: DEVICE_LINK },
+  'sentinel.coverChunk': { refused: DEVICE_LINK },
+  // Shared with a friend: another person's yes, a change to what runs here, and a secret's way to them are a person's to give.
+  'sentinel.shareWith': { refused: GRANTS },
+  'sentinel.shareAnswer': { refused: APPROVALS },
+  'sentinel.shareUse': { refused: APPROVALS },
+  'sentinel.shareStop': { refused: GRANTS },
+  'sentinel.shareStepIn': { refused: GRANTS },
+  'sentinel.shareAsk': { refused: SECRET_VALUES },
+  'sentinel.shareSend': { refused: SECRET_VALUES },
   'sentinel.chatNew': 'covered',
   'sentinel.chatOpen': 'covered',
   'sentinel.chatClear': 'covered',
@@ -877,6 +897,8 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'machines.outbox': { refused: OUTBOX },
   'machines.outbox.add': { refused: PHONE_SCREEN },
   'machines.outbox.cancel': { refused: OUTBOX },
+  'machines.later.add': { refused: FACTORY_ROW },
+  'machines.later.cancel': { refused: FACTORY_ROW },
   'machines.copy': { refused: COPIED_INSTALL },
   'machines.copy.keepHere': { refused: COPIED_INSTALL },
   'machines.copy.makeMine': { refused: COPIED_INSTALL },
@@ -945,6 +967,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'machines.placement': 'covered',
   'machines.ports': 'covered',
   'machines.ready.install': { refused: COMPUTER_INSTALL },
+  'machines.ready.say': { refused: COMPUTER_INSTALL },
   'machines.setup.paste': { refused: SIGN_IN },
   'machines.setup.start': { refused: COMPUTER_SETUP },
   'machines.setup.status': { refused: COMPUTER_SETUP },

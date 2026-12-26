@@ -102,7 +102,7 @@ describe('resolveChat, Your Mac', () => {
 });
 
 describe('resolveChat, the Sentinel chat', () => {
-  const sentinel = { enabled: true, chats: { chats: [{ id: 'a1', channel: 'sentinel-chat:a1', createdAt: 0 }], active: 'a1' } };
+  const sentinel = { enabled: true, items: [], chats: { chats: [{ id: 'a1', channel: 'sentinel-chat:a1', createdAt: 0 }], active: 'a1' } };
 
   it('finds a chat and opens it', () => {
     expect(resolveChat(stateWith({ sentinel }), own('sentinel-chat:a1'))).toMatchObject({ title: 'New chat', kind: 'sentinel', state: 'idle', view: { kind: 'sentinel_chat', chat: 'a1' } });

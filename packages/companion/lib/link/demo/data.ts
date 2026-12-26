@@ -405,14 +405,14 @@ export function makeWorld(now = Date.now()): DemoWorld {
   // ---- the Sentinel chat (1.23, docs/sentinel.md §12): a question about the week, and Claude's answer
   const sentinelChat: ConvView = {
     topic: 'conv:sentinel-chat:main',
-    title: 'Sentinel chat',
-    project: 'Sentinel',
+    title: 'Pod chat',
+    project: 'Pod',
     more: false,
     canSend: true,
     working: false,
     needsYou: [],
     turns: [
-      { id: 'sc1', who: 'you', name: 'You', ts: now - 50 * MIN, prose: { text: 'What did my sentinels find this week?', code: [] } },
+      { id: 'sc1', who: 'you', name: 'You', ts: now - 50 * MIN, prose: { text: 'What did my whales find this week?', code: [] } },
       {
         id: 'sc2',
         who: 'claude',
@@ -421,7 +421,7 @@ export function makeWorld(now = Date.now()): DemoWorld {
         endTs: now - 49 * MIN,
         status: 'done',
         steps: 2,
-        trail: [{ tool: 'tool', text: 'Listed your sentinels' }, { tool: 'tool', text: 'Read the numbers they keep' }],
+        trail: [{ tool: 'tool', text: 'Listed your whales' }, { tool: 'tool', text: 'Read the numbers they keep' }],
         prose: { text: 'A good week, with one thing to look at:\n\n- **Revenue** is up: $3,412 yesterday, the best day this week, and 6 new subscriptions.\n- **Site speed** slowed to about 610 ms for a day after Tuesday’s deploy, and is back near 380 ms.\n- **Nightly tests** is paused after three failures in a row: the checkout test times out on CI only.\n\nWant me to put the open pull requests on the Ops dashboard too?', code: [] },
       },
     ],

@@ -50,7 +50,7 @@ async function twoOnAFactory() {
     unlocked: (id) => box.factory!.policy.unlocked!(id),
     scope: (member) => (member ? { kind: 'member', id: member, name: member } : 'nobody'),
     wake: { refusal: () => undefined, deliver: async () => 'm', wait: async () => ({ state: 'answered' }) },
-    mayWake: (member) => (member === alice.identity.peerId ? undefined : 'a sentinel wakes only its owner’s own chats'),
+    mayWake: (member) => (member === alice.identity.peerId ? undefined : 'a whale wakes only its owner’s own chats'),
   });
   serveFactorySentinels(box.session, box.store, there, box.factory!);
   const mirrorOf = (at: typeof alice) => {
@@ -90,14 +90,14 @@ describe('two members of a factory', () => {
     // Nor by a sentinel of his own named like her run, an action button or a chained step that names hers.
     const his = await theirs.createOn('build-box', { name: run.id, steps: [] }, 'private');
     await expect(screenB.call('sentinel.runGet', run.id)).rejects.toThrow(/isn’t on this factory/);
-    await expect(screenB.call('sentinel.update', his.id, { steps: [{ kind: 'trigger', sentinelId: made.id }] } as never)).rejects.toThrow(/no sentinel/);
+    await expect(screenB.call('sentinel.update', his.id, { steps: [{ kind: 'trigger', sentinelId: made.id }] } as never)).rejects.toThrow(/no whale/);
     await expect(screenB.call('sentinel.update', his.id, { steps: [{ kind: 'chat', to: `${box.identity.peerId}/ws:her-chat`, text: 'hi' }] } as never)).rejects.toThrow(/only its owner’s own chats/);
     // An agent answering Bob reaches his, wherever he writes; one that answers nobody reaches none.
     const tools = (member?: string) => there.forRun('ws:her-chat', box.identity.peerId, member)!.tools;
     expect(tools(bob.identity.peerId).list()).not.toContain('Nightly check');
-    expect(() => tools(bob.identity.peerId).get(made.id)).toThrow(/no sentinel/);
+    expect(() => tools(bob.identity.peerId).get(made.id)).toThrow(/no whale/);
     expect(tools(alice.identity.peerId).list()).toContain('Nightly check');
-    expect(tools().list()).toBe('No sentinels yet.');
+    expect(tools().list()).toBe('No whales yet.');
     await theirs.call('sentinel.remove', [his.id]);
 
     // Shared: Bob may follow it. Until he does, it isn't on his page.
@@ -175,7 +175,7 @@ describe('two members of a factory', () => {
     await expect(theirs.call('sentinel.remove', [made.id])).rejects.toThrow(/another member’s/);
     await expect(screenB.call('factory.access.set', fid, { kind: 'sentinel', id: made.id }, 'private')).rejects.toThrow(/Only its owner locks/);
     await expect(theirs.call('sentinel.update', [made.id, { accounts: 'owner' }])).rejects.toThrow(/Lock “Our check” first/);
-    await expect(theirs.call('sentinel.update', [made.id, { steps: [{ kind: 'trigger', sentinelId: secret.id }] }])).rejects.toThrow(new RegExp(`no sentinel ${secret.id}`));
+    await expect(theirs.call('sentinel.update', [made.id, { steps: [{ kind: 'trigger', sentinelId: secret.id }] }])).rejects.toThrow(new RegExp(`no whale ${secret.id}`));
     const inIt = there.forRun('ws:x', box.identity.peerId, bob.identity.peerId)!.tools;
     expect(inIt.list()).toContain('Our check');
     expect(inIt.list()).not.toContain('Her own');

@@ -6,6 +6,7 @@ import { describePr } from "@beluga/shared/format.js";
 import { extraWhy } from "@beluga/shared/copy-choice.js";
 import { isPlanOwned } from "@beluga/core/plans/owner.js";
 import { activityOf, stateOf } from "@beluga/ui/workspace-models.js";
+import { isSentinelInside } from "@beluga/core/sentinel/whose.js";
 import type { Project, Workspace } from "@beluga/workspaces/types.js";
 import {
   AUTONOMIES,
@@ -97,6 +98,8 @@ export function ProjectHome({ id }: { id: string }) {
   const prs = useApp((st) => st.prs);
   const plansState = useApp((st) => st.plans);
   const board = useApp((st) => st.board);
+  const projects = useApp((st) => st.projects);
+  const sentinel = useApp((st) => st.sentinel);
   if (!project)
     return (
       <Empty
@@ -105,13 +108,15 @@ export function ProjectHome({ id }: { id: string }) {
         detail="It may have been hidden or moved. Pick another one in the sidebar."
       />
     );
-  // A plan is one row: its conversation and its tasks' worktrees aren't counted or listed on their own.
+  // A plan is one row: its conversation and its tasks' worktrees aren't counted or listed on their own. Nor are a sentinel's own working chats.
   const model = homeModel(
     { log, conflicts, prs },
     {
       ...project,
       workspaces: project.workspaces.filter(
-        (w) => !isPlanOwned({ plans: plansState, board }, w.id),
+        (w) =>
+          !isPlanOwned({ plans: plansState, board }, w.id) &&
+          !isSentinelInside({ projects, sentinel }, `ws:${w.id}`),
       ),
     },
   );

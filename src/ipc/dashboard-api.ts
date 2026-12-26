@@ -9,9 +9,9 @@ import { DashboardPatchSchema, TileInputSchema, TilePatchSchema } from '../core/
 const id = z.string().min(1).max(80);
 
 export const DASHBOARD_API = {
-  // A new, empty dashboard (a tab) → the dashboard.
-  'dashboard.create': { args: z.tuple([z.string().trim().min(1).max(60)]) },
-  // Rename it, or change what every tile compares with → the dashboard.
+  // A new dashboard, empty or a ready one (dashboard-recipes.ts: who fills it is made with it, asleep) → the dashboard.
+  'dashboard.create': { args: z.tuple([z.string().trim().min(1).max(60), z.string().min(1).max(40).optional()]) },
+  // Rename it, change what every tile compares with, or give it a colour (null: none) → the dashboard.
   'dashboard.update': { args: z.tuple([id, DashboardPatchSchema]) },
   'dashboard.remove': { args: z.tuple([id]) },
   // Add a Tile (at a place, or last) → { dashboard, tile }.

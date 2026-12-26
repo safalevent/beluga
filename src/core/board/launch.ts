@@ -1,3 +1,4 @@
+import { threadsOf } from '../threads/launch.js';
 import { namingFor } from '../../shared/naming.js';
 import { milestoneAway } from '../../machines/milestone-places.js';
 import { taskPlaces } from '../../machines/task-places.js';
@@ -82,6 +83,8 @@ export function launchBoard(host: BoardHost): () => void {
     selfId: () => session.selfId,
     selfName: () => store.getState().self?.name ?? store.getState().network.self?.name ?? 'You',
     askClaude: (prompt, channel, shown) => session.askOwnClaude(prompt, channel, false, shown ?? true),
+    // Started on another place from a sentinel's own chat: followed as its threads there are.
+    followAway: (t) => threadsOf(session)?.away.add(t),
     // A started task's run ended or asks (BLG-1258): Beluga's notice, never a message from you.
     notifyStarter: (prompt, channel, mark) => void session.noticeToOwnClaude(prompt, channel, mark),
     // A blocked task's last blocker is Done (B2-154): its idle chat gets a turn, the way a message you send does.
@@ -103,6 +106,7 @@ export function launchBoard(host: BoardHost): () => void {
       if (by === undefined) return 'Only a member’s own message moves a task here: say so, and leave it where it is.';
       return policy.refuses(by, 'board.moveTo', [worktreeOf(issue) ?? issue.id, 'here']);
     },
+    viewIn: (channel) => session.host.viewIn(channel),
     // Tasks whose worktree went before their pull request merged still go Done (the demo has no GitHub).
     ...(host.demo
       ? {}

@@ -103,7 +103,7 @@ function triggerFor(t: Trigger): Trigger {
 
 /** A shared sentinel as the team sees it: what it's called, when it runs and what its steps are called. */
 export function sentinelForTeam(s: Sentinel): Sentinel {
-  const { projectId: _p, askedBy: _a, recipe: _r, pausedWhy: _w, team: _t, changedBy: _b, ...rest } = s;
+  const { projectId: _p, uses: _u, askedBy: _a, recipe: _r, pausedWhy: _w, team: _t, changedBy: _b, ...rest } = s;
   return { ...rest, trigger: triggerFor(s.trigger), steps: s.steps.map(withoutInsides) };
 }
 

@@ -1,3 +1,4 @@
+import { botOf } from '../core/sentinel/bot.js';
 import { isExternalRequester } from '../core/trust.js';
 import { isQuietPlan } from '../core/plans/owner.js';
 import { quietPlanChannels } from '../core/triage/facts.js';
@@ -5,7 +6,9 @@ import type { Approval, DomainState, TransferAsk } from '../core/store.js';
 import { transmitLabel } from '../shared/transfer-policy.js';
 import { alwaysChoices } from '../core/approval-choices.js';
 import { chatKnockSees, chatKnockWords } from '../core/friend-share-store.js';
-import { OFFER_DETAIL, knockWords, offerWords } from '../core/team/model.js';
+import { offerSees, offerWords, varAskSees, varAskWords, waitsWords } from '../core/friend-share/whale-model.js';
+import { changeWords } from '../core/sentinel/mend.js';
+import { OFFER_DETAIL, type TeamAssignment, givenNeedId, knockWords, offerWords as teamUpWords } from '../core/team/model.js';
 import { teamEnvDetail, teamEnvWords, teamOfferWords, teamShareDetail, teamShareWords, wantedKeys } from '../shared/team-env.js';
 import type { PendingQuestion } from '../core/collab-store.js';
 import type { TaskView as GwTask } from '../core/gateway/model.js';
@@ -70,10 +73,10 @@ function approvalItem(state: DomainState, a: Approval): NeedsYou {
     // Agents hit a limit on messages to each other: your decision, with its own words on the buttons.
     kind: a.kind === 'chain' ? 'decision' : a.kind === 'request' ? 'request' : 'approval',
     title: clip(a.title, 500),
-    // What saying yes means comes first, in plain words; then exactly what it would touch.
-    ...(a.detail || a.why ? { detail: clip([a.why, a.detail ? (a.factory ? a.detail : plainLine(a.detail, 64_000)) : undefined, a.transfer && a.transfer.tier !== 'ask' ? 'Over 2 GB: confirm it on your computer, where you type its size.' : undefined].filter(Boolean).join('\n'), 64_000) } : {}),
-    // What a factory's agent asks for is read exactly, and whole, before a yes (BLG-1703).
-    ...(a.factory ? { readFirst: true } : {}),
+    // What saying yes means comes first, in plain words; then exactly what it would touch, as it is (no Markdown taken out).
+    ...(a.detail || a.why ? { detail: clip([a.why, a.detail || undefined, a.transfer && a.transfer.tier !== 'ask' ? 'Over 2 GB: confirm it on your computer, where you type its size.' : undefined].filter(Boolean).join('\n'), 64_000) } : {}),
+    // What a factory's agent asks for (BLG-1703), or a command the yes covers for good, is read exactly, and whole, before a yes.
+    ...(a.factory || a.whole ? { readFirst: true } : {}),
     from,
     ...(topic ? { topic } : {}),
     ...(a.askedAt !== undefined ? { askedAt: a.askedAt } : {}),
@@ -498,7 +501,7 @@ function teamOfferItems(state: DomainState): NeedsYou[] {
     .map((o) => ({
       id: `team:${o.peerId}:${o.projectId}`,
       kind: 'request' as const,
-      title: clip(`${offerWords(o)}. ${o.state === 'invited' && o.team?.length ? 'Join?' : 'Team up?'}`, 500),
+      title: clip(`${teamUpWords(o)}. ${o.state === 'invited' && o.team?.length ? 'Join?' : 'Team up?'}`, 500),
       detail: OFFER_DETAIL,
       from: clip(o.name, 100),
       askedAt: o.at,
@@ -509,22 +512,31 @@ function teamOfferItems(state: DomainState): NeedsYou[] {
     }));
 }
 
-/** A teammate gave you a task (BLG-223): it waits until you've seen it. */
+/** Tasks named in a teammate's one card; the rest are a count (opening it lists them all). */
+const GIVEN_NAMED = 5;
+
+/** The tasks teammates gave you (BLG-223), one item per teammate however many they gave: it waits until you've seen it. */
 function assignedItems(state: DomainState): NeedsYou[] {
-  return state.team.assigned.flatMap((a) => {
-    const topic = taskTopic(a.issueId);
-    return [
-      {
-        id: `team-task:${a.issueId}`,
-        kind: 'request' as const,
-        title: clip(`${a.by} gave you ${a.key}: ${a.title}`, 500),
-        detail: 'It’s in your tasks, on your board for this repository.',
-        from: clip(a.by, 100),
-        ...(topic ? { topic } : {}),
-        askedAt: a.at,
-        actions: [{ label: 'Got It', tone: 'main' as const, method: 'team.ackAssignment', args: [a.issueId] }],
-      },
-    ];
+  const byGiver = new Map<string, TeamAssignment[]>();
+  for (const a of state.team.assigned) byGiver.set(a.byId, [...(byGiver.get(a.byId) ?? []), a]);
+  return [...byGiver].map(([byId, given]) => {
+    const last = given.at(-1)!;
+    const one = given.length === 1;
+    const topic = one ? taskTopic(last.issueId) : 'tasks';
+    const id = givenNeedId(byId);
+    const named = given.slice(-GIVEN_NAMED).reverse().map((a) => `${a.key}: ${clip(a.title, 200)}`);
+    const rest = given.length - named.length;
+    return {
+      id,
+      kind: 'request' as const,
+      title: clip(one ? `${last.by} gave you ${last.key}: ${last.title}` : `${last.by} gave you ${given.length} tasks`, 500),
+      detail: one ? 'It’s in your tasks, on your board for this repository.' : [...named, ...(rest ? [`and ${rest} more`] : [])].join('\n'),
+      from: clip(last.by, 100),
+      ...(topic ? { topic } : {}),
+      askedAt: Math.max(...given.map((a) => a.at)),
+      // needs.dismiss on this id is seeing them all (ipc/put-away.ts), so the next one they give shows again.
+      actions: [{ label: 'Got It', tone: 'main' as const, method: 'needs.dismiss', args: [id] }],
+    };
   });
 }
 
@@ -568,6 +580,62 @@ function chatKnockItems(state: DomainState): NeedsYou[] {
       ],
     };
   });
+}
+
+/**
+ * Whales shared with friends: one they offer, a change of theirs that would run here, a variable they lack.
+ * No code and no value: names and words. So a yes to what would run on the computer is given there, where
+ * all of it shows; the phone tells of it, and can say no.
+ */
+const ON_THE_COMPUTER = 'Your computer shows all of what it would run:';
+function whaleItems(state: DomainState): NeedsYou[] {
+  const { offers, shares, asks } = state.whales;
+  return [
+    ...offers.map((o) => ({
+      id: `whale-offer:${o.id}`,
+      kind: 'request' as const,
+      title: clip(offerWords(o), 500),
+      detail: clip(`${offerSees(o)} ${ON_THE_COMPUTER} accept it there.`, 64_000),
+      from: clip(o.name, 100),
+      askedAt: o.at,
+      actions: [
+        { label: 'Decline', tone: 'danger' as const, method: 'sentinel.shareAnswer', args: [o.id, false, o.version] },
+      ],
+    })),
+    ...shares.flatMap((x) => {
+      const topic = sentinelTopic(x.sentinelId);
+      const whale = sentinelById(state.sentinel, x.sentinelId);
+      if (!x.waits || x.waits.later || !whale) return [];
+      return [{
+        id: `whale-change:${x.id}`,
+        kind: 'request' as const,
+        title: clip(waitsWords(x, botOf(whale).name), 500),
+        detail: clip(`They want to change ${changeWords(x.waits.changes)}. Until you say yes, your computer goes on as before. ${ON_THE_COMPUTER} say yes there.`, 64_000),
+        from: clip(x.name, 100),
+        ...(topic ? { topic } : {}),
+        askedAt: x.waits.at,
+        actions: [
+          { label: 'Not Now', tone: 'plain' as const, method: 'sentinel.shareUse', args: [x.sentinelId, false, x.waits.version] },
+        ],
+      }];
+    }),
+    ...asks.map((a) => {
+      const topic = sentinelTopic(a.sentinelId);
+      return {
+        id: `whale-var:${a.id}`,
+        kind: 'request' as const,
+        title: clip(varAskWords(a), 500),
+        detail: clip(varAskSees(a), 64_000),
+        from: clip(a.name, 100),
+        ...(topic ? { topic } : {}),
+        askedAt: a.at,
+        actions: [
+          { label: 'Send It', tone: 'main' as const, method: 'sentinel.shareSend', args: [a.id, true] },
+          { label: 'Don’t Send', tone: 'danger' as const, method: 'sentinel.shareSend', args: [a.id, false] },
+        ],
+      };
+    }),
+  ];
 }
 
 /** "Send 1 Key", "Send 14 Keys". */
@@ -664,7 +732,24 @@ function sharedPlanItems(state: DomainState): NeedsYou[] {
 function sentinelItems(state: DomainState): NeedsYou[] {
   const s = state.sentinel;
   if (!s.enabled) return [];
-  return s.runs.flatMap((r) => {
+  // What one asked you in its own chat (docs/sentinel-bots.md): each answer a button, none of them a swipe's.
+  const asked = (s.chats?.chats ?? []).flatMap(({ ask, channel, sentinelId }): NeedsYou[] => {
+    const sn = ask && sentinelId ? sentinelById(s, sentinelId) : undefined;
+    const topic = convTopic(channel);
+    if (!ask || !sn) return [];
+    return [
+      {
+        id: `sentinel-ask:${ask.id}`,
+        kind: 'decision',
+        title: clip(ask.text, 500),
+        from: clip(botOf(sn).name, 100),
+        ...(topic ? { topic } : {}),
+        askedAt: Math.round(ask.at),
+        actions: ask.choices.slice(0, 4).map((choice) => ({ label: clip(choice, 40), tone: 'plain' as const, method: 'sentinel.answer', args: [sn.id, ask.id, choice] })),
+      },
+    ];
+  });
+  const waiting = s.runs.flatMap((r) => {
     const sn = r.state === 'needs-you' ? sentinelById(s, r.sentinelId) : undefined;
     if (!sn) return [];
     const at = sn.steps.findIndex((st) => st.kind === 'merge');
@@ -687,6 +772,7 @@ function sentinelItems(state: DomainState): NeedsYou[] {
       },
     ];
   });
+  return [...waiting, ...asked];
 }
 
 /**
@@ -786,6 +872,7 @@ export function waitingNeeds(state: DomainState): NeedsYou[] {
     ...assignedItems(state),
     ...worktreeKnockItems(state),
     ...chatKnockItems(state),
+    ...whaleItems(state),
     ...teamEnvItems(state),
     ...teamEnvOfferItems(state),
     ...teamShareItems(state),
@@ -806,6 +893,17 @@ export function waitingNeeds(state: DomainState): NeedsYou[] {
 export function neededNow(state: DomainState): NeedsYou[] {
   return allNeeds(state).filter((n) => !inLater(state, n));
 }
+
+const putsAway = (a: NeedsYou['actions'][number]): boolean => a.method === 'needs.dismiss';
+
+/** Only news: every button it has just puts it away (Got It). Mark All Read takes these. */
+export const isOnlyNews = (n: Pick<NeedsYou, 'actions'>): boolean => n.actions.length > 0 && n.actions.every(putsAway);
+
+/**
+ * Has a button of its own that puts it away and answers nobody (Got It, Not Now on work ready to
+ * pick up). Clear All takes these; an approval, a question or a request stays until you answer it.
+ */
+export const canPutAway = (n: Pick<NeedsYou, 'actions'>): boolean => n.actions.some(putsAway);
 
 /**
  * What a phone hears of as new: what waits for you and wasn't `seen` before (none on the first call,

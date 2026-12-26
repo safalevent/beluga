@@ -159,8 +159,10 @@ const PATHS = {
   star: 'M8 2.25l1.75 3.55 3.9.57-2.83 2.76.67 3.89L8 11.18l-3.49 1.84.67-3.89L2.35 6.37l3.9-.57z',
   cup: 'M3 6.5h7.5v3a3.5 3.5 0 0 1-3.5 3.5h-.5A3.5 3.5 0 0 1 3 9.5z M10.5 7.5h.75a1.75 1.75 0 0 1 0 3.5h-1.1 M5.5 2.5c-.4.6.4 1.1 0 1.75 M8 2.5c-.4.6.4 1.1 0 1.75',
   heart: 'M8 13.25S2.75 10.1 2.75 6.4A2.65 2.65 0 0 1 8 5.1a2.65 2.65 0 0 1 5.25 1.3C13.25 10.1 8 13.25 8 13.25z',
-  /** Sentinel (docs/sentinel.md): a shield with a small dot at its centre, a watcher. */
-  sentinel: 'M8 2l5 1.9v4c0 3-2.1 5.1-5 6.1-2.9-1-5-3.1-5-6.1v-4z M8 7.1a.9.9 0 1 0 0 1.8.9.9 0 0 0 0-1.8z',
+  /** The pod (docs/sentinel.md): a whale's tail over the water. */
+  sentinel: 'M8 6.2C7.2 4.3 4.8 2.9 1.6 3.1c.5 3.1 2.4 4.9 5 5.4.3 1.2.2 2.3-.3 3.4 M8 6.2c.8-1.9 3.2-3.3 6.4-3.1-.5 3.1-2.4 4.9-5 5.4-.3 1.2-.2 2.3.3 3.4 M2.3 13.3c.95-.8 1.9-.8 2.85 0s1.9.8 2.85 0 1.9-.8 2.85 0 1.9.8 2.85 0',
+  /** Put back as it was. */
+  undo: 'M5.5 3.5L2.5 6.5l3 3 M2.5 6.5h6.75a3.75 3.75 0 0 1 0 7.5H6',
   /** Paused: two bars. */
   pause: 'M5.75 3.75v8.5 M10.25 3.75v8.5',
   /** Labels (core/board/labels.ts): a bug, an exclamation in a ring, sparkles, an open book, a bolt. */

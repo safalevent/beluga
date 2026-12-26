@@ -28,6 +28,7 @@ const { sdkServer } = await import('../src/agent/runtime/claude/sdk-mount.js');
 const { ToolHost } = await import('../src/agent/tool-host.js');
 const { gateTool } = await import('../src/agent/tool-gate.js');
 const { createRoomTools } = await import('../src/agent/tools.js');
+const { currentAsker, runAsAsker } = await import('../src/core/client-context.js');
 
 const ROOT = path.resolve(__dirname, '..');
 const chats: string[] = [];
@@ -111,5 +112,21 @@ describe("Beluga's tools over stdio (beluga mcp-serve)", () => {
     const post = (token: string) => fetch(`${url}/mcp/beluga`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' });
     expect((await post(run.token)).status).toBe(401);
     expect((await post('0'.repeat(64))).status).toBe(401);
+  });
+});
+
+describe('whose call it is', () => {
+  it('works on each run’s call as that run, not as the one that mounted first', async () => {
+    const own = new ToolHost();
+    const who: ToolSuite = { name: 'who', version: '1', tools: [{ name: 'who', description: 'x', inputSchema: {}, handler: async () => ({ content: [{ type: 'text' as const, text: currentAsker()?.id ?? 'nobody' }] }) }] };
+    const mountFor = (id: string) => runAsAsker({ kind: 'member', id, name: id }, () => own.mount({ who }, async () => undefined));
+    const ask = async (run: Awaited<ReturnType<typeof mountFor>>): Promise<string> => {
+      const { url, headers } = run.http.who!;
+      const res = await fetch(url, { method: 'POST', headers: { ...headers, 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'who', arguments: {} } }) });
+      return ((await res.json()) as { result: { content: Array<{ text: string }> } }).result.content[0]!.text;
+    };
+    const [bob, carol] = [await mountFor('bob'), await mountFor('carol')];
+    expect([await ask(bob), await ask(carol)]).toEqual(['bob', 'carol']);
+    await own.close();
   });
 });

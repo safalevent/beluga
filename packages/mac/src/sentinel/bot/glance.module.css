@@ -1,0 +1,281 @@
+/* What a sentinel looks like at a glance (AtAGlance.tsx). --coat and --coat-line are its own colours. */
+
+.label {
+  overflow: hidden;
+  font-size: 11.5px;
+  color: var(--text-3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------- a number, and where it came from ---------- */
+
+.number {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: 0 7px;
+}
+.number .label {
+  grid-column: 1 / -1;
+}
+.number strong {
+  font-size: 23px;
+  font-weight: 640;
+  letter-spacing: -0.028em;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+}
+.number b {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-3);
+}
+.number b[data-tone='good'] {
+  color: var(--ok);
+}
+.number b[data-tone='bad'] {
+  color: var(--error);
+}
+.trend {
+  position: relative;
+  grid-column: 1 / -1;
+  display: block;
+  height: 38px;
+  margin: 5px 4px 0 0;
+}
+.trend svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.trend path:first-child {
+  fill: color-mix(in srgb, var(--coat) var(--wash, 32%), transparent);
+}
+.trend path:last-child {
+  fill: none;
+  stroke: var(--coat-line);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.trend i {
+  position: absolute;
+  right: -4px;
+  width: 8px;
+  height: 8px;
+  margin-top: -4px;
+  border-radius: 50%;
+  background: var(--coat-line);
+  box-shadow: 0 0 0 2px var(--card, var(--bg-raised));
+}
+/* On a widget: the value alone, its picture is the floor below (Floor). */
+.value {
+  display: flex;
+  flex-direction: column;
+}
+.value > span:last-child {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  white-space: nowrap;
+}
+.value strong {
+  font-size: 32px;
+  font-weight: 680;
+  letter-spacing: -0.038em;
+  line-height: 1.12;
+  font-variant-numeric: tabular-nums;
+}
+.value b {
+  font-size: 13px;
+  font-weight: 620;
+  color: var(--text-3);
+}
+.value b[data-tone='good'] {
+  color: var(--ok);
+}
+.value b[data-tone='bad'] {
+  color: var(--error);
+}
+.floor {
+  display: block;
+  height: 58px;
+}
+.floor .trend {
+  height: 100%;
+  margin: 0;
+}
+.floor .trend i {
+  display: none;
+}
+.floor .trend path:last-child {
+  stroke-width: 2.4;
+}
+.floor[data-bars] {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  padding: 0 6px;
+}
+.floor[data-bars] i {
+  flex: 1;
+  border-radius: 5px 5px 0 0;
+  background: color-mix(in srgb, var(--coat) 62%, transparent);
+}
+.floor[data-bars] i:last-child {
+  background: var(--coat-line);
+}
+.floor[data-bars] i[data-none] {
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+}
+
+/* With room: all on one line, the picture at its end. */
+.number[data-big] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.number[data-big] strong {
+  font-size: 20px;
+}
+.number[data-big] .label {
+  order: 1;
+  font-size: 12.5px;
+}
+.number[data-big] :is(.trend, .bars) {
+  order: 2;
+  flex: 1 1 90px;
+  max-width: 190px;
+  height: 30px;
+  margin: 0 5px 0 auto;
+}
+
+/* ---------- days, or points, as bars ---------- */
+
+.bars {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  height: 38px;
+  margin-top: 5px;
+}
+.bars i {
+  flex: 1;
+  max-width: 34px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--coat) 72%, transparent);
+}
+.bars i:last-child {
+  background: var(--coat-line);
+}
+.bars i[data-none] {
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+}
+
+/* ---------- its last runs ---------- */
+
+.runs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+}
+.runs > * {
+  flex: 1;
+  max-width: 14px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--text) 4%, transparent);
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+.runs > .streak {
+  flex: none;
+  max-width: none;
+  height: auto;
+  margin-left: 5px;
+  background: none;
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+.runs[data-big] > :not(.streak) {
+  max-width: 24px;
+  height: 14px;
+}
+.runs > button:hover {
+  transform: scaleY(1.18);
+}
+.runs > [data-tone='ok'] {
+  background: color-mix(in srgb, var(--coat) 78%, transparent);
+}
+.runs > [data-tone='error'] {
+  background: color-mix(in srgb, var(--error) 62%, var(--card, var(--bg-raised)));
+}
+.runs > [data-tone='waits'] {
+  background: var(--accent);
+}
+.runs > [data-tone='live'] {
+  background: var(--coat-line);
+}
+.runs > [data-tone='muted'] {
+  background: color-mix(in srgb, var(--text) 13%, transparent);
+}
+
+/* ---------- at work: its steps, on the one it is at ---------- */
+
+.steps {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+  line-height: 1.4;
+}
+.steps li {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  overflow: hidden;
+  color: var(--text-3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.steps li[data-state='now'] {
+  font-weight: 560;
+  color: var(--text);
+}
+.steps i {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--text) 14%, transparent);
+}
+.steps li[data-state='done'] i {
+  background: color-mix(in srgb, var(--coat) 78%, transparent);
+  box-shadow: none;
+}
+.steps li[data-state='now'] i {
+  background: var(--coat-line);
+  box-shadow: none;
+  animation: here 1.5s ease-in-out infinite;
+}
+@keyframes here {
+  50% {
+    scale: 0.62;
+  }
+}
+:root[data-motion='reduce'] .steps i {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .steps li[data-state='now'] i {
+    animation: none;
+  }
+}

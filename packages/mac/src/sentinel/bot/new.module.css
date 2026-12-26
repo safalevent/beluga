@@ -1,0 +1,436 @@
+/* Where a new one starts (NewOne.tsx): it, in its water, and a box to answer it. --coat is its own colour. */
+
+.page {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  container: newone / inline-size;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding-bottom: 32px;
+  overflow: auto;
+  background: var(--bg);
+}
+
+/* ---------- who it is ---------- */
+
+.sea {
+  --sky: 20%;
+  --swell: 34%;
+  position: relative;
+  flex: none;
+  width: 100%;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--coat) var(--sky), var(--bg));
+  transition: background 0.35s var(--ease-out);
+}
+:root[data-theme='dark'] .sea {
+  --sky: 14%;
+  --swell: 19%;
+}
+.scene {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 8px;
+  max-width: 860px;
+  min-height: 264px;
+  margin: 0 auto;
+  padding: 22px 24px 34px;
+}
+.beside {
+  flex: none;
+  align-self: flex-end;
+  margin: 0 2px 5px 0;
+}
+.guest {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.swims {
+  display: block;
+  width: 236px;
+}
+.turn {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  outline: none;
+  background: none;
+  color: var(--text-2);
+  cursor: default;
+  /* There when it is. */
+  animation: there 0.3s 1.3s var(--ease-out) both;
+  transition:
+    background var(--dur-fast),
+    scale var(--dur-fast) var(--ease-out);
+}
+@keyframes there {
+  from {
+    opacity: 0;
+  }
+}
+.turn:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, var(--bg-raised) 70%, transparent);
+  color: var(--text);
+}
+.turn:active {
+  scale: 0.92;
+}
+/* What it says, out of its mouth. */
+.says {
+  position: relative;
+  z-index: 2;
+  align-self: center;
+  max-width: 370px;
+  margin-bottom: 38px;
+  padding: 16px 22px 18px;
+  border-radius: 22px 22px 22px 6px;
+  background: var(--bg-raised);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
+  animation: said 0.36s 1.3s var(--ease-spring) both;
+  transform-origin: 0 100%;
+}
+@keyframes said {
+  from {
+    opacity: 0;
+    transform: scale(0.82) translateY(8px);
+  }
+}
+.says p {
+  margin: 0;
+}
+.hello {
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--text-2);
+}
+.name {
+  max-width: 100%;
+  margin: 0 -4px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 6px;
+  outline: none;
+  background: none;
+  field-sizing: content;
+  font: inherit;
+  font-weight: 640;
+  color: var(--text);
+  text-decoration: underline dotted color-mix(in srgb, var(--text) 32%, transparent);
+  text-underline-offset: 4px;
+}
+.name:is(:hover, :focus) {
+  background: color-mix(in srgb, var(--coat) 22%, transparent);
+  text-decoration-color: transparent;
+}
+.asks {
+  font-size: 24px;
+  font-weight: 680;
+  letter-spacing: -0.024em;
+  line-height: 1.25;
+  text-wrap: balance;
+}
+.says .manner {
+  margin-top: 6px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-2);
+}
+
+/* ---------- what can be changed: all of it on one line ---------- */
+
+.looks {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  max-width: calc(100% - 32px);
+  margin-top: -21px;
+  padding: 6px;
+  border-radius: 21px;
+  background: var(--bg-raised);
+  box-shadow:
+    0 0 0 1px var(--hairline),
+    0 6px 20px -8px rgb(0 0 0 / 0.22);
+}
+.tints {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px;
+}
+.tint {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 1.5px solid;
+  border-radius: 50%;
+  outline: none;
+  cursor: default;
+  transition: scale var(--dur-fast) var(--ease-out);
+}
+.tint:hover {
+  scale: 1.18;
+}
+.tint[aria-checked='true'] {
+  scale: 1.1;
+  box-shadow:
+    0 0 0 2px var(--bg-raised),
+    0 0 0 3.5px var(--text);
+}
+.tint:focus-visible {
+  box-shadow: 0 0 0 2px var(--bg-raised), var(--focus-ring);
+}
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 13px;
+  border: 0;
+  border-radius: 15px;
+  outline: none;
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 560;
+  white-space: nowrap;
+  color: var(--text);
+  cursor: default;
+  transition:
+    background var(--dur-fast),
+    scale var(--dur-fast) var(--ease-out);
+}
+.pill b {
+  font-weight: 400;
+  color: var(--text-2);
+}
+.pill:is(:hover, [data-state='open']) {
+  background: color-mix(in srgb, var(--text) 11%, transparent);
+}
+.pill:active {
+  scale: 0.97;
+}
+.pill:focus-visible {
+  box-shadow: var(--focus-ring);
+}
+.pill[data-lead] {
+  background: color-mix(in srgb, var(--coat) 34%, var(--bg-raised));
+}
+.pill[data-lead]:hover {
+  background: color-mix(in srgb, var(--coat) 50%, var(--bg-raised));
+}
+.manners {
+  z-index: 60;
+  width: 400px;
+  max-width: calc(100vw - 32px);
+  padding: 16px;
+  border-radius: 18px;
+  outline: none;
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-pop);
+}
+
+/* ---------- you answer ---------- */
+
+.talk {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: min(720px, calc(100% - 40px));
+  margin-top: 26px;
+}
+.box {
+  width: 100%;
+  padding: 15px 11px 11px 20px;
+  border-radius: 22px;
+  background: var(--bg-raised);
+  box-shadow:
+    0 0 0 1px var(--hairline-strong),
+    0 2px 6px rgb(0 0 0 / 0.05);
+  transition: box-shadow var(--dur) var(--ease-out);
+}
+.box:focus-within {
+  box-shadow:
+    0 0 0 1.5px color-mix(in srgb, var(--accent) 62%, transparent),
+    0 12px 32px -16px rgb(0 0 0 / 0.3);
+}
+.words {
+  display: block;
+  width: 100%;
+  max-height: 220px;
+  min-height: 48px;
+  padding: 0 9px 0 0;
+  border: 0;
+  outline: none;
+  resize: none;
+  field-sizing: content;
+  background: none;
+  font: inherit;
+  font-size: 16px;
+  line-height: 24px;
+  color: var(--text);
+}
+.words::placeholder {
+  color: var(--text-3);
+}
+/* An idea pointed at, as it would be said. */
+.words[data-shown]::placeholder {
+  color: var(--text-2);
+}
+.foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+.heard {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 12px;
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--text);
+}
+.heard > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.heard > [data-quiet] {
+  color: var(--text-3);
+}
+.runsOn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.send {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  outline: none;
+  background: var(--control-accent);
+  color: var(--on-accent);
+  cursor: default;
+  transition:
+    background var(--dur-fast),
+    scale var(--dur-fast) var(--ease-out);
+}
+.send:hover:not(:disabled) {
+  background: var(--control-accent-hover);
+}
+.send:active:not(:disabled) {
+  scale: 0.94;
+}
+.send:disabled {
+  background: color-mix(in srgb, var(--text) 9%, transparent);
+  color: var(--text-3);
+}
+.send:focus-visible {
+  box-shadow: 0 0 0 2px var(--bg-raised), var(--focus-ring);
+}
+
+/* ---------- what others have theirs do ---------- */
+
+.ideasTitle {
+  margin: 26px 0 10px;
+  font-size: 12.5px;
+  font-weight: 560;
+  color: var(--text-3);
+}
+.ideas {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+.idea {
+  height: 34px;
+  padding: 0 15px;
+  border: 0;
+  border-radius: 17px;
+  outline: none;
+  background: var(--bg-raised);
+  box-shadow: 0 0 0 1px var(--hairline);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--text);
+  cursor: default;
+  transition:
+    background var(--dur-fast),
+    scale var(--dur-fast) var(--ease-out);
+}
+.idea:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, var(--coat) 24%, var(--bg-raised));
+}
+.idea:active {
+  scale: 0.97;
+}
+.more {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px 18px;
+  margin-top: 22px;
+}
+.link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--text-3);
+  cursor: default;
+}
+.link:hover {
+  color: var(--text);
+}
+.link[data-lead] {
+  color: var(--accent);
+}
+
+@container newone (max-width: 640px) {
+  .scene {
+    flex-direction: column-reverse;
+    align-items: center;
+    gap: 0;
+  }
+  .says {
+    margin-bottom: 6px;
+    border-radius: 22px;
+  }
+}
+:root[data-motion='reduce'] :is(.says, .turn) {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .says,
+  .turn {
+    animation: none;
+  }
+}

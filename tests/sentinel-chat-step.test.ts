@@ -87,7 +87,7 @@ describe('a chat step, through the runner', () => {
 describe('only a chat that is yours alone', () => {
   it('is refused at create', () => {
     const w = fakeWake();
-    w.flags.refusal = 'that chat is shared with a contributor, and a sentinel wakes only a chat that is yours alone';
+    w.flags.refusal = 'that chat is shared with a contributor, and a whale wakes only a chat that is yours alone';
     const s = setup({ wake: w.wake });
     expect(() => s.sentinels.create({ name: 'Nudge', steps: [wakeStep()] })).toThrow(/^That chat is shared with a contributor/);
   });
@@ -97,11 +97,11 @@ describe('only a chat that is yours alone', () => {
     const s = setup({ wake: w.wake });
     const made = s.sentinels.create({ name: 'Nudge', steps: [wakeStep()] });
     s.sentinels.pause(made.id, false);
-    w.flags.refusal = 'that chat is shared with a contributor, and a sentinel wakes only a chat that is yours alone';
+    w.flags.refusal = 'that chat is shared with a contributor, and a whale wakes only a chat that is yours alone';
     const run = s.sentinels.start(made.id, 'you');
     await until(() => s.sentinels.runGet(run.id).run.state === 'failed');
     expect(w.delivered).toHaveLength(0);
-    expect(s.sentinels.get(made.id)).toMatchObject({ paused: true, pausedWhy: 'Paused: that chat is shared with a contributor, and a sentinel wakes only a chat that is yours alone' });
+    expect(s.sentinels.get(made.id)).toMatchObject({ paused: true, pausedWhy: 'Paused: that chat is shared with a contributor, and a whale wakes only a chat that is yours alone' });
   });
 
   it('wakeRefusal: a contributor refuses it; a viewer, or nobody, does not', () => {
@@ -121,7 +121,7 @@ describe('the chain guard', () => {
     let s!: ReturnType<typeof setup>;
     // The turn the prompt starts, as Beluga shows it: its card carries the sentinel's origin, then it ends.
     const w = fakeWake((d) => {
-      const origin = { ref: `${ME}/sentinel:${d.sentinel.id}`, title: d.sentinel.name, agent: { runtime: 'beluga', label: 'Sentinel' }, chainId: `sentinel:${d.sentinel.id}:${d.run}`, hop: 1, messageId: d.id, sentinel: { ...d.sentinel, run: d.run } };
+      const origin = { ref: `${ME}/sentinel:${d.sentinel.id}`, title: d.sentinel.name, agent: { runtime: 'beluga', label: 'Pod' }, chainId: `sentinel:${d.sentinel.id}:${d.run}`, hop: 1, messageId: d.id, sentinel: { ...d.sentinel, run: d.run } };
       s.store.dispatch({ type: 'agent_event', owner: ME, requestId: d.id, requester: ME, event: 'started', text: '', ts: Date.now(), channel: 'ws:w1', fromChat: { origin, text: d.text } });
       setTimeout(() => {
         s.store.dispatch({ type: 'agent_event', owner: ME, requestId: d.id, requester: ME, event: 'done', text: 'Done.', ts: Date.now(), channel: 'ws:w1' });

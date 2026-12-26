@@ -1,5 +1,6 @@
 import type { AgentRef } from '../protocol.js';
 import type { WsRole } from '../protocol.js';
+import { NO_WHALES, type WhaleShares } from './friend-share/whale-model.js';
 import type { ForkGrant, ForksSaid } from '../shared/share-levels.js';
 
 /**
@@ -132,19 +133,22 @@ export interface FriendShareSlice {
   /** Friends asking to be let in to a chat of yours, and your own knocks on theirs, until answered. */
   readonly chatKnocks: readonly ChatKnock[];
   readonly myChatKnocks: readonly MyChatKnock[];
+  /** Whales shared with friends, both ways, with the offers and questions that wait for you. */
+  readonly whales: WhaleShares;
   /** Messages for a friend's worktree, by request id: waiting for their Mac, or delivered after waiting. */
   readonly delivery: Readonly<Record<string, 'waiting' | 'delivered'>>;
   /** Forks of friends' worktrees, by their worktree's id. */
   readonly forks: Readonly<Record<string, SharedFork>>;
 }
 
-export const initialFriendShare: FriendShareSlice = { sharedProjects: [], projectShares: {}, friendFolders: [], chatKnocks: [], myChatKnocks: [], delivery: {}, forks: {} };
+export const initialFriendShare: FriendShareSlice = { sharedProjects: [], projectShares: {}, friendFolders: [], chatKnocks: [], myChatKnocks: [], whales: NO_WHALES, delivery: {}, forks: {} };
 
 export type FriendShareAction =
   | { type: 'fshare_projects'; projects: readonly SharedProject[] }
   | { type: 'fshare_grants'; grants: FriendShareSlice['projectShares'] }
   | { type: 'fshare_folders'; folders: readonly FriendFolder[] }
   | { type: 'fshare_knocks'; knocks: readonly ChatKnock[]; mine: readonly MyChatKnock[] }
+  | { type: 'fshare_whales'; whales: WhaleShares }
   | { type: 'fshare_delivery'; id: string; state: 'waiting' | 'delivered' }
   | { type: 'fshare_fork'; id: string; fork: SharedFork };
 
@@ -161,6 +165,8 @@ export function reduceFriendShare(state: FriendShareSlice, action: FriendShareAc
       return { ...state, friendFolders: action.folders };
     case 'fshare_knocks':
       return { ...state, chatKnocks: action.knocks, myChatKnocks: action.mine };
+    case 'fshare_whales':
+      return { ...state, whales: action.whales };
     case 'fshare_fork':
       return { ...state, forks: { ...state.forks, [action.id]: action.fork } };
     case 'fshare_delivery': {

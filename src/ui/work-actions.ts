@@ -119,7 +119,7 @@ export function runWorkOption(ctx: MenuContext, menu: MenuKind, id: string, inde
   }
   if (id.startsWith('notice:')) {
     const notice = latest.inbox.find((n) => n.id === Number(id.slice('notice:'.length)));
-    void api.inbox.read(notice ? { id: notice.id } : {});
+    if (notice) void api.inbox.read({ id: notice.id });
     const channel = notice?.channel;
     if (channel?.startsWith('ws:')) {
       const wsId = channel.slice(3);

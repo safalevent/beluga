@@ -16,13 +16,14 @@ interface Wake {
   readonly requestId: string;
   /** What the record said when the run began. */
   readonly saved: readonly boolean[];
+  readonly member: string | undefined;
 }
 
 /** The service on a fake backend. `chats` stands for workspaces.json: a second service on it is a restart. */
 function setup(chats = new Map<string, Workspace>(), store = freshStore(), over: Partial<ThreadServiceDeps> = {}) {
   const wakes: Wake[] = [];
   const driven = new Set<string>();
-  const asks: Array<{ channel: string; id: string }> = [];
+  const asks: Array<{ channel: string; id: string; member?: string | undefined }> = [];
   let n = chats.size;
   const add = (id: string, fields: Partial<Workspace> = {}): Workspace => {
     const ws: Workspace = { id, projectRoot: '/code/app', name: id, path: `/code/app/${id}`, kind: 'worktree', createdAt: 1, projectId: 'p1', external: false, ...fields };
@@ -41,11 +42,11 @@ function setup(chats = new Map<string, Workspace>(), store = freshStore(), over:
     setAgent: () => undefined,
     followPick: () => undefined,
     setEffort: () => undefined,
-    ask: (_prompt, channel, id) => void asks.push({ channel, id }),
+    ask: (_prompt, channel, id, o) => void asks.push({ channel, id, member: o.member }),
     stopRun: () => undefined,
     runsAgent: () => true,
     canSteer: () => true,
-    wake: (channel, prompt, line, requestId) => void wakes.push({ channel, prompt, line, requestId, saved: [...chats.values()].flatMap((w) => (w.thread?.outcome ? [w.thread.outcome.delivered] : [])) }),
+    wake: (channel, prompt, line, requestId, member) => void wakes.push({ channel, prompt, line, requestId, member, saved: [...chats.values()].flatMap((w) => (w.thread?.outcome ? [w.thread.outcome.delivered] : [])) }),
     wakeMs: WAKE_MS,
     hasMacChat: () => true,
     terminalDriving: (channel) => driven.has(channel),
@@ -92,6 +93,35 @@ describe('one wake for close results', () => {
     expect(t.wakes[0]!.channel).toBe('ws:root');
     expect(t.wakes[0]!.prompt.match(/<thread_result /g)).toHaveLength(3);
     expect(t.wakes[0]!.prompt).toContain(`Result of ${kids[1]!.channel}`);
+  });
+
+  it('on a factory, a thread acts for whoever its starter acted for, and so does the wake; for nobody when they differ', async () => {
+    const acted = new Map<string, string>();
+    const t = setup(undefined, undefined, { actedFor: (id) => acted.get(id) });
+    const start = async (member: string, turnFor = member): Promise<{ channel: string; request: string }> => {
+      let now: string | undefined = member;
+      const going = t.service.forRun('ws:root', () => now)!.start({ task: member });
+      // The run that asked is no longer one member's by the time the thread is made.
+      now = undefined;
+      await going;
+      const ask = t.asks.at(-1)!;
+      expect(ask.member).toBe(member);
+      acted.set(ask.id, turnFor);
+      return { channel: ask.channel, request: ask.id };
+    };
+    const a = await start('bob');
+    t.finish(a.channel, a.request);
+    await waitFor(() => t.wakes.length === 1);
+    expect(t.wakes[0]!.member).toBe('bob');
+    const [b, c] = [await start('bob'), await start('carol')];
+    for (const k of [b, c]) t.finish(k.channel, k.request);
+    await waitFor(() => t.wakes.length === 2);
+    expect(t.wakes[1]!.member).toBeUndefined();
+    // Another member's words were in its last turn.
+    const d = await start('bob', 'carol');
+    t.finish(d.channel, d.request);
+    await waitFor(() => t.wakes.length === 3);
+    expect(t.wakes[2]!.member).toBeUndefined();
   });
 
   it('a failed turn and a stopped turn report their state', async () => {

@@ -93,7 +93,7 @@ describe('the Sentinel chat', () => {
     s.sentinels.dashboards.create('Ops');
     const run = s.sentinels.forRun('sentinel-chat:main', 'p-me')!;
     expect(run.inRun).toBe(false);
-    expect(run.brief).toContain(`Morning brief (id ${made.id}) · Every day at 7:00 · paused · Look · never ran`);
+    expect(run.brief).toContain(`Morning brief (id ${made.id}) · called ${made.bot!.name} · Every day at 7:00 · paused · Look · never ran`);
     expect(run.brief).toContain(`  - step ${made.steps[0]!.id}: claude “Read what changed”`);
     expect(run.brief).toMatch(/<dashboards>\nOps \(id db_\w+\): no tiles yet\n<\/dashboards>/);
     expect(run.tools.remove).toBeDefined();

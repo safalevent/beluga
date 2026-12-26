@@ -41,6 +41,8 @@ windows = { version = "0.62", features = ["Win32_Media_Audio", "Win32_System_Com
 [target.'cfg(target_os = "linux")'.dependencies]
 # The microphone, the camera and WebRTC on for calls (src/media_access.rs): the version Tauri itself uses.
 webkit2gtk = { version = "2.0", features = ["v2_40"] }
+# A touchpad's pinch, before WebKit takes it (src/pinch.rs): the version Tauri itself uses.
+gtk = "0.18"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

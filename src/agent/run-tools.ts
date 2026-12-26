@@ -1,3 +1,4 @@
+import { createAppTools } from './app-tools.js';
 import { createBoardTools, createLeanBoardTools } from './board-tools.js';
 import { createCallNotesTools } from './call-notes-tools.js';
 import { createChatTools } from './chat-tools.js';
@@ -49,6 +50,7 @@ export function runToolSuites(input: AgentRunInput, bridge: RoomBridge, shelf: V
     ...(input.board ? { beluga_board: createBoardTools(input.board, { checkOnly: Boolean(input.boardCheckOnly) }) } : {}),
     // Your own runs get sentinels (core/sentinel): list, set up, run, pause; inside a run, stop it.
     ...(input.sentinelTools ? { beluga_sentinel: createSentinelTools(input.sentinelTools) } : {}),
+    ...(input.appTools ? { beluga_app: createAppTools(input.appTools) } : {}),
     // Your shared folders (core/share-tools.ts): another person's run asks you before each change.
     ...(input.shareTools ? { beluga_shares: createShareTools(input.shareTools) } : {}),
     ...(input.dashboardTools ? { beluga_dashboard: createDashboardTools(input.dashboardTools) } : {}),

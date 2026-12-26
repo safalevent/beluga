@@ -82,6 +82,8 @@ export const SYNCED_SETTINGS = [
   'sameEnvOnDevices',
   // Computers without the app you let on your friends network too (BLG-1440/1486).
   'standbyComputers',
+  // The factory can only cover while none of your computers is on, so each of them tells it (BLG-1810).
+  'coverFactory',
 ] as const satisfies ReadonlyArray<keyof Settings>;
 export type SyncedSetting = (typeof SYNCED_SETTINGS)[number];
 
@@ -199,6 +201,7 @@ export const SETTING_LABELS: Readonly<Record<SyncedSetting, string>> = {
   earningsCurrency: 'Earnings currency',
   sameEnvOnDevices: 'Your devices keep the same .env files and variables',
   standbyComputers: 'Computers on your friends network while your devices sleep',
+  coverFactory: 'The factory that keeps your whales going',
 };
 
 const MAX_CONFLICTS = 20;

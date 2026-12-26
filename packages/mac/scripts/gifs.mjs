@@ -213,15 +213,15 @@ const SCENES = {
     async run(page) {
       const main = page.locator('main');
       const list = async () => {
-        await side(page).getByRole('button', { name: /^Sentinel/ }).click();
-        await page.locator('main').getByRole('tab', { name: 'Sentinels' }).click();
+        await side(page).getByRole('button', { name: /^Pod/ }).click();
+        await page.locator('main').getByRole('tab', { name: 'Whales' }).click();
         await main.locator('[data-sentinel]').first().waitFor({ timeout: 30_000 });
       };
       await list();
       await page.waitForTimeout(2200);
       // A recipe: Nightly tests in bob-api, then Turn On.
-      await main.getByRole('button', { name: 'New Sentinel' }).first().click();
-      const sheet = page.getByRole('dialog', { name: 'New Sentinel' });
+      await main.getByRole('button', { name: 'New Whale' }).first().click();
+      const sheet = page.getByRole('dialog', { name: 'New Whale' });
       await sheet.getByRole('tab', { name: /Recipe/ }).click();
       await sheet.getByRole('combobox', { name: 'Where it works' }).click();
       await page.getByRole('option', { name: 'bob-api' }).click();

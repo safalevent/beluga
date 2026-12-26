@@ -66,6 +66,8 @@ export interface WarmCopiesDeps {
   readonly file: string;
   /** The project's id here: there already (by its origin), or got ready now. */
   readonly ready: (project: { readonly name: string; readonly origin: string }) => Promise<string>;
+  /** The project's id, when it is here: `ready` was asked just before each run, so its setup isn't started twice. */
+  readonly here?: (origin: string) => Promise<string | undefined>;
   readonly rootOf: (projectId: string) => string | undefined;
   /** A worktree on `branch`, owned by who asks → its id. */
   readonly create: (projectId: string, name: string, branch: string, from: string) => Promise<string>;
@@ -140,7 +142,7 @@ export class WarmCopies {
     const pkg = parsed.data;
     const key = keyOf(owner, ask.source);
     const era = this.ended.get(key) ?? 0;
-    const projectId = await this.deps.ready(ask.project);
+    const projectId = (await this.deps.here?.(ask.project.origin)) ?? (await this.deps.ready(ask.project));
     const root = this.rootOf(projectId);
     // Held before it waits its turn: a run before it may let go of the snapshot this one builds on.
     if (pkg.git) await holdSnapshot(root, key, ask.snap, pkg.git).catch((err: unknown) => Promise.reject(/prerequisite|bad object|unresolved|missing/i.test(errorText(err)) ? new Error(COPY_AGAIN) : err));

@@ -175,7 +175,7 @@ export function stateTools(port: StatePort, control: ChatControl): ExternalToolD
       { name: 'task_attach_proof', shape: keyed, resolve: proofTarget, extra: ' A file must be in a project this agent reaches.' },
     ]),
     ...adapt(sentinelDefs, runSentinel, [
-      { name: 'sentinel_list', resolve: () => nothing, extra: ' It shows only sentinels in the projects this agent reaches.' },
+      { name: 'sentinel_list', resolve: () => nothing, extra: ' It shows only whales in the projects this agent reaches.' },
       { name: 'sentinel_get', resolve: (a, g) => sentinelTarget(a.id, g) },
       { name: 'sentinel_create', resolve: (a, g) => (a.project && !port.projectId(String(a.project)) ? notFound('project') : { target: a.project ? `project:${port.projectId(String(a.project))!}` : '', inScope: Boolean(a.project) && named(a.project, g), ...askEachTime(g) }), extra: ' An external agent must name a project it reaches.' },
       { name: 'sentinel_run', resolve: (a, g) => sentinelTarget(a.id, g) },
@@ -202,7 +202,7 @@ export function stateTools(port: StatePort, control: ChatControl): ExternalToolD
       { name: 'dashboard_update_tile', resolve: tileTarget },
       { name: 'dashboard_move_tile', resolve: (a) => dashboardTarget(a.dashboard) },
       { name: 'dashboard_remove_tile', resolve: (a) => dashboardTarget(a.dashboard) },
-      { name: 'metric_list', resolve: () => nothing, extra: ' It shows only sentinels in the projects this agent reaches.' },
+      { name: 'metric_list', resolve: () => nothing, extra: ' It shows only whales in the projects this agent reaches.' },
       { name: 'metric_read', resolve: (a, g) => sentinelTarget(a.sentinel, g) },
     ]),
     {

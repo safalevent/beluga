@@ -50,6 +50,8 @@ export interface SendCopyDeps {
   /** False once its chat was put away here: then nothing starts there. */
   readonly wanted?: () => boolean;
   readonly sendPackage: (pkg: CopyPackage) => { readonly token: string; readonly chunks: number };
+  /** Whether the owner allowed this setup command here: their yes goes along for this run (the daemon says it, never an agent). */
+  readonly allowsSetup?: (command: string) => boolean;
 }
 
 const errorText = (err: unknown): string => (err instanceof Error ? err.message : String(err));
@@ -69,6 +71,8 @@ export async function runInCopy(d: SendCopyDeps, tree: SourceTree, project: { re
       if (olderWithoutCopies(err)) return undefined;
       throw err;
     }
+    // Only a Beluga that knows machines.ready.say names a waiting setup.
+    if (there.setup && !there.setup.why) await d.remote.call('machines.ready.say', there.setup.run, there.setup.command, d.allowsSetup?.(there.setup.command) ?? false).catch(() => undefined);
     const wanted = new Set(there.scratch);
     const pkg: CopyPackage = {
       copy: 1,

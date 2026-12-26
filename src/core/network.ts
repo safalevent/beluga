@@ -260,6 +260,9 @@ export function networkOf(session: object): Mesh {
   return service.mesh;
 }
 
+/** The network of this session, when it is on. */
+export const networkOfIfOn = (session: object): Mesh | undefined => services.get(session)?.mesh;
+
 /** This session's network as screens see it, while it runs here. */
 export const networkSummaryOf = (session: object): NetworkSummary | undefined => services.get(session)?.mesh.summary();
 

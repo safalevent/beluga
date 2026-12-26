@@ -1,0 +1,48 @@
+/* One dashboard over the whole screen (Wall.tsx). */
+
+.wall {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: flex;
+  flex-direction: column;
+  padding: 34px 44px 40px;
+  overflow-y: auto;
+  background: color-mix(in srgb, var(--coat) 12%, var(--bg-sunken));
+  animation: open 0.28s var(--ease-out);
+}
+@keyframes open {
+  from {
+    opacity: 0;
+    scale: 0.985;
+  }
+}
+.head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 24px;
+}
+.head h1 {
+  margin: 0;
+  font-size: 34px;
+  font-weight: 660;
+  letter-spacing: -0.03em;
+}
+.head time {
+  font-size: 26px;
+  font-weight: 560;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+}
+.grow {
+  flex: 1;
+}
+/* Read from across the room. */
+.board {
+  zoom: 1.18;
+}
+:root[data-motion='reduce'] .wall {
+  animation: none;
+}

@@ -71,6 +71,9 @@ export function runThereWords(name: string, command: string, r: RunThereResult):
       : r.copy?.until !== undefined
         ? ` Its copy on ${name} stays ready for about ${Math.max(1, Math.round((r.copy.until - Date.now()) / 60_000))} min: after a change here, run it again and only the changes go.`
         : r.copy ? '' : ` Its copy on ${name} is gone.`;
+  const setup = r.setup
+    ? ` The project's setup there (\`${r.setup.command}\`) ${r.setup.why ? `did not run (${r.setup.why})` : `waits for a yes: your user can open ${name} in Beluga and answer the card in a chat there`}, so its dependencies can be missing or old. Tell your user.`
+    : '';
   const secrets = r.secretsLeft ? ` ${r.secretsLeft} changed secret file${r.secretsLeft === 1 ? '' : 's'} stayed here.` : '';
-  return `Ran \`${command}\` on ${name} (${how}${r.ms !== undefined ? `, ${Math.round(r.ms / 1000)} s` : ''}).${kept}${secrets}${r.truncated ? ' Only the end of its output came back.' : ''}\n\n${r.output ?? ''}`;
+  return `Ran \`${command}\` on ${name} (${how}${r.ms !== undefined ? `, ${Math.round(r.ms / 1000)} s` : ''}).${kept}${secrets}${setup}${r.truncated ? ' Only the end of its output came back.' : ''}\n\n${r.output ?? ''}`;
 }

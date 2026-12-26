@@ -148,8 +148,14 @@ test('a chat with worktrees in two projects: Changes and Files show the one you 
   await page.getByRole('option', { name: /^landing/ }).click();
   await expect(page.getByText('only-in-landing.txt').first()).toBeVisible();
   await shot(page, '06-two-worktrees-files');
-  // The header's own way in: the worktree's name shows its changes.
-  await page.getByRole('button', { name: 'Show the changes in landing' }).click();
+  // The header has one button for both worktrees: its menu has a row for each, with its steps and its changes.
+  const header = page.locator('main header').first();
+  await expect(header.locator('[data-several]')).toHaveCount(1);
+  await header.locator('[data-branch-more]').click();
+  await expect(page.getByRole('menuitem', { name: /^bob-api/ })).toBeVisible();
+  await page.getByRole('menuitem', { name: /^landing/ }).click();
+  await shot(page, '06b-two-worktrees-menu');
+  await page.getByRole('menuitem', { name: 'Show Changes' }).click();
   await expect(page.getByRole('option', { name: /only-in-landing\.txt/ })).toBeVisible({ timeout: 15_000 });
   await shot(page, '07-two-worktrees-changes');
   await page.getByRole('button', { name: 'Commit', exact: true }).last().click();
@@ -162,10 +168,10 @@ test('a chat with worktrees in two projects: Changes and Files show the one you 
   await expect(page.getByRole('region', { name: 'README.md' }).getByText('Changed in landing only')).toBeVisible();
   await shot(page, '09-diff-in-full');
   await page.keyboard.press('Escape');
-  // Too narrow for every worktree's control: the header keeps the one picked.
+  // Narrow: still the one button, and the chat keeps its title.
   await page.setViewportSize({ width: 1100, height: 800 });
-  await expect(page.getByRole('button', { name: 'Show the changes in landing' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Show the changes in bob-api' })).toHaveCount(0);
+  await expect(header.locator('[data-several]')).toBeVisible();
+  await expect(header.getByText('Compare the two services')).toBeVisible();
   await shot(page, '10-narrow');
   // On another computer's page it is the same: opening its worktree opens the chat with that worktree picked.
   await page.setViewportSize({ width: 1440, height: 900 });

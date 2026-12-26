@@ -8,7 +8,7 @@ import type { Project } from '../workspaces/types.js';
  * hashes of its env files (envSnapshot, envKept): a weak value could be guessed from its key's hash.
  */
 export function stateForMachine(state: DomainState): DomainState {
-  return { ...state, prefs: { ...state.prefs, subscriptions: {}, subscriptionPicks: {} }, subscriptionState: {}, projects: withoutPrivate(state.projects) };
+  return { ...state, prefs: { ...state.prefs, subscriptions: {}, subscriptionPicks: {} }, subscriptionState: {}, guestTriage: {}, projects: withoutPrivate(state.projects) };
 }
 
 /** The same for an action on its way there. It's still sent (its number is the next one), with nothing of them in it. */

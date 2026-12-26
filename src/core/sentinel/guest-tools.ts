@@ -22,7 +22,7 @@ export interface GuestToolsDeps {
   readonly patch: (p: ToolPatch) => SentinelPatch;
 }
 
-const NOT_WATCHED = 'A sentinel run can’t change what runs on a factory: the user does, or their agent in one of their chats';
+const NOT_WATCHED = 'A whale run can’t change what runs on a factory: the user does, or their agent in one of their chats';
 
 const whereWords = (s: Sentinel): string => `It is on ${s.from?.name ?? 'the factory'} and runs there, also while this computer is off`;
 
@@ -40,7 +40,7 @@ export function withGuests(tools: SentinelTools, d: GuestToolsDeps): SentinelToo
       if (!given.on) return tools.create(given);
       watched();
       const s = await d.guests.createOn(given.on, d.draft(given), given.unlocked ? 'open' : given.team ? 'claimed' : 'private');
-      return `Made “${s.name}” (${scheduleSentence(s.trigger)}) on ${s.from?.name ?? given.on}, paused: \`sentinel:${s.id}\`. ${whereWords(s)}; its results come back to the user’s Sentinel page. ${given.unlocked ? 'It is unlocked: everyone on that factory can change it and run it, on the factory’s own accounts.' : given.team ? 'The team there can follow it and sees its reports and numbers, never its prompts or commands.' : 'Only the user sees it.'} Its steps: ${s.steps.map((st) => `${st.name} (step ${st.id})`).join(', ')}. sentinel_test checks its sources there; it runs once it is on: the user turns it on from its page, or you do with sentinel_resume when they ask.`;
+      return `Made “${s.name}” (${scheduleSentence(s.trigger)}) on ${s.from?.name ?? given.on}, paused: \`sentinel:${s.id}\`. ${whereWords(s)}; its results come back to the user’s Pod page. ${given.unlocked ? 'It is unlocked: everyone on that factory can change it and run it, on the factory’s own accounts.' : given.team ? 'The team there can follow it and sees its reports and numbers, never its prompts or commands.' : 'Only the user sees it.'} Its steps: ${s.steps.map((st) => `${st.name} (step ${st.id})`).join(', ')}. sentinel_test checks its sources there; it runs once it is on: the user turns it on from its page, or you do with sentinel_resume when they ask.`;
     },
     run: async (ref) => {
       const s = far(ref);
@@ -68,6 +68,10 @@ export function withGuests(tools: SentinelTools, d: GuestToolsDeps): SentinelToo
       watched();
       await d.guests.call('sentinel.pause', [s.id, false]);
       return `“${s.name}” is on (\`sentinel:${s.id}\`): ${scheduleSentence(s.trigger)}. ${whereWords(s)}.`;
+    },
+    variables: (ref) => {
+      const s = far(ref);
+      return s ? `“${s.name}” runs on ${s.from?.name ?? 'a factory'} with the variables there. Its admins set them; ask one when a name is missing.` : tools.variables(ref);
     },
     get: (ref) => {
       const s = far(ref);

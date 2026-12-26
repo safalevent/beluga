@@ -99,7 +99,8 @@ Never more than one large button in a view outside the toolbar. One row never mi
   6px padding (8px in large). Code is in the monospaced face a pixel under the system text.
   A text area (`TextArea`) is at least three lines tall and grows.
 - **Segmented control** (`Segmented`): the button's height for its size; segments are 2px shorter,
-  inside the track's 1px inset.
+  inside the track's 1px inset. The chosen segment is one raised thumb that slides to the next
+  choice (`useThumb`), and holds still with Reduce Motion.
 - **Checkbox** and **switch**: by size, from the table above; the label beside them is the system text.
 
 Keyboard focus is the same everywhere: a 3px accent ring outside the control (`--focus-ring`).

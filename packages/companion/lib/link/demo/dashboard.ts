@@ -1,4 +1,6 @@
 import type { DashboardTileView, DashboardView, SentinelPageView, SentinelRunView, SentinelSummary, SentinelsView, Topic, WidgetTileView, WidgetsView } from '../protocol';
+import { faceOf } from './faces';
+
 /**
  * The demo Mac's numbers and dashboards (1.22, docs/sentinel.md §10), as src/core/sentinel/demo.ts
  * seeds the Mac's: Stripe revenue, YouTube subscribers, Site speed and Last job run (paused, its
@@ -45,6 +47,9 @@ interface Tile {
   chart?: 'line' | 'area' | 'bar';
   compare?: Compare;
   sentinelId?: string;
+  /** What it really is (1.84), beside the kind an older phone draws. */
+  look?: 'goal' | 'status' | 'says' | 'next';
+  goal?: number;
 }
 interface Dashboard {
   id: string;
@@ -146,13 +151,14 @@ export function makeNumbers(now = Date.now()): DemoNumbers {
 
   const sentinels: NumberSentinel[] = [
     {
-      summary: { id: 'sn_stripe', topic: 'sentinel:sn_stripe', name: 'Stripe revenue', icon: 'coin', projectId: 'beluga', project: 'beluga', sentence: 'Every day at 8:00', paused: false, nextAt: nextAt(now, 8) },
+      summary: { id: 'sn_stripe', topic: 'sentinel:sn_stripe', name: 'Stripe revenue', icon: 'coin', projectId: 'beluga', project: 'beluga', sentence: 'Every day at 8:00', paused: false, nextAt: nextAt(now, 8), friend: { name: 'Theo', home: true, where: 'I run on your computer. When it is off, I run on Theo’s computer instead.' } },
       steps: [
         { kind: 'http', name: 'Ask Stripe' },
         { kind: 'claude', name: 'Add it up' },
         { kind: 'measure', name: 'Keep the numbers' },
       ],
-      runs: stripeRuns,
+      // Theo has it too, and ran it while this Mac was off.
+      runs: stripeRuns.map((r, i) => (i === 1 ? { ...r, ranBy: 'Theo' } : r)),
     },
     {
       summary: { id: 'sn_yt', topic: 'sentinel:sn_yt', name: 'YouTube subscribers', icon: 'play', sentence: 'Every day at 9:00', paused: false, nextAt: nextAt(now, 9) },
@@ -193,6 +199,7 @@ export function makeNumbers(now = Date.now()): DemoNumbers {
       name: 'Revenue',
       compare: 'previous',
       tiles: [
+        t({ kind: 'number', look: 'goal', goal: 4_000, width: 2, metric: ['sn_stripe', 'revenue'], title: 'Today’s goal' }),
         t({ kind: 'number', metric: ['sn_stripe', 'revenue'] }),
         t({ kind: 'number', metric: ['sn_stripe', 'new-subscriptions'] }),
         t({ kind: 'number', metric: ['sn_stripe', 'failed-payments'] }),
@@ -201,6 +208,7 @@ export function makeNumbers(now = Date.now()): DemoNumbers {
         t({ kind: 'number', metric: ['sn_speed', 'home'], title: 'Site speed' }),
         t({ kind: 'chart', chart: 'area', metrics: [['sn_stripe', 'revenue']], title: 'Revenue this week' }),
         t({ kind: 'chart', chart: 'line', metrics: [['sn_yt', 'subscribers']] }),
+        t({ kind: 'text', look: 'says', sentinelId: 'sn_stripe' }),
         t({ kind: 'divider', title: 'What the agent said' }),
         t({ kind: 'output', sentinelId: 'sn_stripe', title: 'Add it up', output: { look: 'markdown', text: '$3,412 yesterday, 6 new subscriptions, 1 failed payment\n\n- 20 charges, the largest $348\n- 1 declined card, nothing disputed' } }),
         t({ kind: 'output', sentinelId: 'sn_yt', title: 'YouTube’s answer', output: { look: 'tree', text: JSON.stringify({ kind: 'youtube#channelListResponse', items: [{ id: 'UCdemo', statistics: { viewCount: '1482210', subscriberCount: '12304', videoCount: '213' } }] }, null, 2) } }),
@@ -213,6 +221,8 @@ export function makeNumbers(now = Date.now()): DemoNumbers {
       name: 'Ops',
       compare: 'day',
       tiles: [
+        t({ kind: 'text', look: 'status', title: 'How everyone is doing' }),
+        t({ kind: 'text', look: 'next', title: 'Coming up' }),
         t({ kind: 'number', metric: ['sn_speed', 'home'], title: 'Home page' }),
         t({ kind: 'number', metric: ['sn_stripe', 'failed-payments'] }),
         t({ kind: 'chart', chart: 'line', metrics: [['sn_speed', 'home']], title: 'Load time' }),
@@ -302,15 +312,15 @@ const tileSentinel = (t: Tile): string | undefined => t.metric?.[0] ?? t.metrics
 function tileTitle(n: DemoNumbers, t: Tile, sentinels: readonly { summary: { id: string; name: string } }[]): string {
   if (t.title) return t.title;
   if (t.kind === 'divider') return '';
-  if (t.kind === 'text') return sentinels.find((s) => s.summary.id === t.sentinelId)?.summary.name ?? 'A sentinel';
+  if (t.kind === 'text') return sentinels.find((s) => s.summary.id === t.sentinelId)?.summary.name ?? 'A whale';
   const ms = tileMetrics(n, t);
   return ms.length ? ms.map((m) => m.label).join(' and ') : (t.metric ?? t.metrics?.[0])?.[1] ?? t.kind;
 }
 
-type Sentinels = readonly { summary: { id: string; name: string; topic: Topic; paused: boolean; projectId?: string; project?: string }; runs: readonly SentinelRunView[] }[];
+type Sentinels = readonly { summary: { id: string; name: string; topic: Topic; paused: boolean; pausedWhy?: string; nextAt?: number; projectId?: string; project?: string }; runs: readonly SentinelRunView[] }[];
 
 function tileState(n: DemoNumbers, t: Tile, sentinels: Sentinels): DashboardTileView['state'] {
-  if (t.kind === 'divider') return 'ok';
+  if (t.kind === 'divider' || t.look === 'status' || t.look === 'next') return 'ok';
   const sid = tileSentinel(t);
   const s = sid ? sentinels.find((x) => x.summary.id === sid) : undefined;
   if (!s) return 'gone';
@@ -321,6 +331,42 @@ function tileState(n: DemoNumbers, t: Tile, sentinels: Sentinels): DashboardTile
 }
 
 function tileView(n: DemoNumbers, t: Tile, sentinels: Sentinels): DashboardTileView {
+  const v = plainTile(n, t, sentinels);
+  const sid = tileSentinel(t);
+  const sn = sid ? sentinels.find((x) => x.summary.id === sid) : undefined;
+  const base = { ...v, look: t.look ?? t.kind, name: v.title, ...(sn ? { bot: faceOf(sn, sentinels) } : {}) };
+  if (t.look === 'goal') {
+    const m = metricOf(n, t.metric);
+    return { ...base, goal: { share: (m?.points.at(-1)?.value ?? 0) / t.goal!, of: formatMetric(t.goal!, m?.unit ?? 'plain') } };
+  }
+  if (t.look === 'status') {
+    const wrong = sentinels.flatMap((x) => (x.summary.pausedWhy ? [{ name: x.summary.name, why: x.summary.pausedWhy, topic: x.summary.topic }] : []));
+    return { ...base, wrong, pod: sentinels.map((x) => ({ bot: faceOf(x, sentinels), topic: x.summary.topic, name: x.summary.name, runs: x.runs.filter((r) => r.state === 'done' || r.state === 'failed').slice(0, 6).map((r) => r.state === 'done').reverse() })) };
+  }
+  if (t.look === 'next') return { ...base, next: sentinels.flatMap((x) => (x.summary.nextAt && !x.summary.paused ? [{ bot: faceOf(x, sentinels), topic: x.summary.topic, name: x.summary.name, at: x.summary.nextAt }] : [])).sort((a, b) => a.at - b.at).slice(0, 6) };
+  return base;
+}
+
+/** The first number one keeps, as its row shows it. */
+export function firstNumber(n: DemoNumbers, id: string): Pick<SentinelSummary, 'number'> {
+  const m = n.metrics.find((x) => x.sentinelId === id && x.points.length);
+  if (!m) return {};
+  const d = deltaOf(m.points, 'previous', m.better);
+  const change = changeText(d, m.unit);
+  return { number: { label: m.label, value: formatMetric(m.points.at(-1)!.value, m.unit), ...(change ? { change } : {}), tone: d?.tone ?? 'none', trend: m.points.slice(-30).map((p) => p.value) } };
+}
+
+/** What one keeps, as widgets on its page. */
+export function ownTiles(n: DemoNumbers, sentinels: Sentinels, id: string): DashboardTileView[] {
+  const kept = n.metrics.filter((m) => m.sentinelId === id);
+  const numbers = kept.filter((m) => m.points.length);
+  return [
+    ...numbers.map((m, i): Tile => (i ? { id: `its-${m.name}`, kind: 'number', width: 1, metric: [id, m.name] } : { id: `its-${m.name}`, kind: 'chart', chart: 'area', width: 3, metrics: [[id, m.name]] })),
+    ...kept.filter((m) => m.rows).map((m): Tile => ({ id: `its-${m.name}`, kind: 'table', width: 3, metric: [id, m.name] })),
+  ].map((t) => tileView(n, t, sentinels));
+}
+
+function plainTile(n: DemoNumbers, t: Tile, sentinels: Sentinels): DashboardTileView {
   const state = tileState(n, t, sentinels);
   const sid = tileSentinel(t);
   const sn = sid ? sentinels.find((x) => x.summary.id === sid) : undefined;

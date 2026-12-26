@@ -1,5 +1,6 @@
 // Relative, not @beluga: the root's tests and typecheck read this file too.
-import type { Access, FactoryItem, FactoryView } from '../../../../../src/shared/factory.js';
+import { type Access, type FactoryItem, type FactoryView, sortedForYou } from '../../../../../src/shared/factory.js';
+import { takesAway } from '../../../../../src/shared/factory-later.js';
 import { keptLine } from '../page/page-model.js';
 import { KEPT_ASKED } from '../../../../../src/workspaces/put-away.js';
 import { IDLE_SIGNAL } from '../../layout/attention-model.js';
@@ -36,6 +37,8 @@ export const MINE_ONLY: PlaceFilter = { whose: 'mine', group: 'none' };
 export interface Placed {
   readonly place: string;
   readonly person: string;
+  /** Another member's, sorted in your own lists too: they let you in. */
+  readonly letIn?: true;
 }
 
 /** Whether a row shows under the filter. */
@@ -44,6 +47,9 @@ export function placeShows(filter: PlaceFilter, row: Placed): boolean {
   if (filter.person) return row.person === filter.person;
   return filter.whose === 'everyone' || row.person === ME;
 }
+
+/** The same for the categories (Inbox, Working, Later, Settled): Mine has what you were let in to too. */
+export const inboxShows = (filter: PlaceFilter, row: Placed): boolean => placeShows(filter, row) || (row.letIn === true && !filter.person && placeShows({ ...filter, whose: 'everyone' }, row));
 
 /** Whether the filter is changed from the default (the button shows it). */
 export const placeFilterOn = (filter: PlaceFilter): boolean => filter.whose !== 'mine' || !!filter.place || !!filter.person || filter.group !== 'none';
@@ -94,6 +100,7 @@ export interface FactoryMark extends Placed {
 }
 
 const CHATS = 'chats';
+const NO_IDS: ReadonlySet<string> = new Set();
 /** The name a computer gives its chats outside a project (src/workspaces/manager.ts): an older factory sends it as the project. */
 const CHATS_NAME = 'Chats';
 
@@ -115,17 +122,23 @@ const nameOf = (factory: Pick<FactoryView, 'members'>, peer: string): string => 
  * A factory's chats and worktrees as its computer's work (the factory is that computer): the factory's
  * own list, each with its owner and access, plus chats you started there that its list doesn't have
  * yet (yours). What the computer's screen says of a row (waiting on you, its git dot) is kept.
+ * What a sentinel had made there (`ofSentinels`, or what its screen says) is on the sentinel's page, not here, unless it needs you.
+ * What you did there while it was away shows as done (`later`), whatever its own screen last said.
  * Projects are by name; a computer's own projects list gives their origins (remote-work.ts withOrigin).
  */
-export function factorySource(src: RemoteSource, factory: Pick<FactoryView, 'id' | 'name' | 'items' | 'members'>, you: string | undefined): { readonly source: RemoteSource; readonly marks: ReadonlyMap<string, FactoryMark> } {
-  const there = new Map((src.snapshot?.projects ?? []).flatMap((p) => p.workspaces.map((w) => [w.id, w] as const)));
+export function factorySource(src: RemoteSource, factory: Pick<FactoryView, 'id' | 'name' | 'items' | 'members'> & Partial<Pick<FactoryView, 'you' | 'later'>>, you: string | undefined, ofSentinels: ReadonlySet<string> = NO_IDS): { readonly source: RemoteSource; readonly marks: ReadonlyMap<string, FactoryMark> } {
+  const there = withSorted((src.snapshot?.projects ?? []).flatMap((p) => p.workspaces), factory.later ?? []);
+  const gone = goneWith([...there.values()], factory.later ?? []);
   const chatsThere = new Set((src.snapshot?.projects ?? []).filter((p) => p.id === CHATS).flatMap((p) => p.workspaces.map((w) => w.id)));
+  const said = new Set(src.snapshot?.ofSentinels);
+  const hidden = (id: string): boolean => gone.has(id) || said.has(id) || (ofSentinels.has(id) && there.get(id)?.signal?.level !== 'needs');
   const marks = new Map<string, FactoryMark>();
   const byProject = new Map<string, RemoteWorkspace[]>();
   const add = (project: string, w: RemoteWorkspace): void => void byProject.set(project, [...(byProject.get(project) ?? []), w]);
   const mark = (person: string, owner: string, ownerId: string | undefined, access: Access): FactoryMark => ({ place: factory.id, person, factory: factory.id, factoryName: factory.name, owner, ...(ownerId ? { ownerId } : {}), access });
   for (const it of factory.items) {
     if (it.item.kind !== 'chat' && it.item.kind !== 'worktree') continue;
+    if (hidden(it.item.id) || (it.chat && hidden(it.chat))) continue;
     const seen = there.get(it.item.id);
     const working = it.running && !seen?.signal ? { signal: { ...IDLE_SIGNAL, working: true, tip: 'Working' } } : {};
     // An older factory names no chat: its own screen may.
@@ -133,12 +146,14 @@ export function factorySource(src: RemoteSource, factory: Pick<FactoryView, 'id'
     const under = chat ?? seen?.under;
     add(projectOf(it, chatsThere), { id: it.item.id, name: it.title, kind: it.item.kind, ...(seen?.signal ? { signal: seen.signal } : {}), ...(seen?.git ? { git: seen.git } : {}), ...(chat ? { chat } : {}), ...(under ? { under } : {}), ...(seen?.place ? { place: seen.place } : {}), ...(seen?.line ? { line: seen.line } : {}), ...working });
     const person = personOf(it.owned.owner, you);
-    const m = mark(person, person === ME ? 'You' : nameOf(factory, it.owned.owner), it.owned.owner, it.owned.access);
+    const letIn = factory.you && sortedForYou({ you: factory.you }, it.owned) ? { letIn: true as const } : {};
+    const m = { ...mark(person, person === ME ? 'You' : nameOf(factory, it.owned.owner), it.owned.owner, it.owned.access), ...letIn };
     marks.set(it.item.id, it.kept ? { ...m, kept: keptLine(factory.name, it.kept.why), ...(it.kept.why === KEPT_ASKED ? { keptAsked: true as const } : {}) } : m);
   }
   for (const p of src.snapshot?.projects ?? []) {
-    for (const w of p.workspaces) {
-      if (w.kind !== 'chat' || marks.has(w.id)) continue;
+    for (const { id } of p.workspaces) {
+      const w = there.get(id)!;
+      if (w.kind !== 'chat' || marks.has(w.id) || hidden(w.id)) continue;
       add(p.id === CHATS ? CHATS : p.name, w);
       marks.set(w.id, mark(ME, 'You', you, 'open'));
     }
@@ -146,6 +161,29 @@ export function factorySource(src: RemoteSource, factory: Pick<FactoryView, 'id'
   const projects: RemoteProject[] = [...byProject].map(([name, workspaces]) => ({ id: name === CHATS ? CHATS : `factory:${name}`, name, workspaces }));
   const snapshot = { projects, plans: [], sentinels: [], tasks: [], dashboards: [] };
   return { source: { ...src, snapshot }, marks };
+}
+
+type Later = NonNullable<FactoryView['later']>;
+
+/** Its rows by id, each in the category you put it in while the factory was away. */
+function withSorted(rows: readonly RemoteWorkspace[], later: Later): Map<string, RemoteWorkspace> {
+  const put = new Map(later.flatMap((l) => (takesAway(l.change) ? [] : [[l.id, l.change === 'settle' ? 'settled' : 'active'] as const])));
+  return new Map(
+    rows.map((w) => {
+      const category = put.get(w.id);
+      return [w.id, category ? { ...w, place: { handRaised: false, sortAt: 0, ...w.place, category } } : w];
+    }),
+  );
+}
+
+/** What you archived or deleted while it was away, with everything under it. */
+function goneWith(rows: readonly RemoteWorkspace[], later: Later): ReadonlySet<string> {
+  const gone = new Set(later.filter((l) => takesAway(l.change)).map((l) => l.id));
+  for (let size = -1; gone.size && size !== gone.size; ) {
+    size = gone.size;
+    for (const w of rows) if ((w.chat && gone.has(w.chat)) || (w.under && gone.has(w.under))) gone.add(w.id);
+  }
+  return gone;
 }
 
 /** A factory's plans or sentinels for Work and Sentinel, each with its marks. */

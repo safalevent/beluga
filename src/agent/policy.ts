@@ -40,8 +40,6 @@ const ALWAYS_OK = new Set([
   'Skill',
   // work_in_project is only offered in chats, and decides who must confirm itself.
   ...['send_chat', 'list_peers', 'list_peer_files', 'read_peer_file', 'write_report', 'work_in_project'].map((n) => `mcp__beluga__${n}`),
-  // set_project_setup: only your own worktree runs have it. An external agent's below Full trust asks you each time (agent-host's authorizeTool).
-  'mcp__beluga__set_project_setup',
   // user_computer: only a member's own run on a factory has it, and that member's computer decides each request (machines/factory-asks.ts).
   'mcp__beluga__user_computer',
   // set_checkin_message: only a Plastic task's own runs have it; it only keeps a message on the task (B22-111).
@@ -59,7 +57,9 @@ const ALWAYS_OK = new Set([
   // and a change to what one can do from a sentinel run pauses it. Deleting one, or its runs, just runs.
   // sentinel_test and sentinel_try_source only read: a database read-only, a file, an address without your
   // variables; a command (or an address carrying a $VAR) waits for your yes.
-  ...['sentinel_stop', 'sentinel_list', 'sentinel_get', 'sentinel_create', 'sentinel_update', 'sentinel_run', 'sentinel_test', 'sentinel_try_source', 'sentinel_pause', 'sentinel_resume', 'sentinel_runs', 'sentinel_remove', 'sentinel_delete_runs'].map((n) => `mcp__beluga_sentinel__${n}`),
+  ...['sentinel_stop', 'sentinel_tell_user', 'sentinel_ask_user', 'sentinel_conclude', 'sentinel_think_again', 'sentinel_list', 'sentinel_get', 'sentinel_create', 'sentinel_update', 'sentinel_run', 'sentinel_test', 'sentinel_try_source', 'sentinel_pause', 'sentinel_resume', 'sentinel_variables', 'sentinel_runs', 'sentinel_remove', 'sentinel_delete_runs'].map((n) => `mcp__beluga_sentinel__${n}`),
+  // Beluga itself, for a sentinel (external/domain/inside.ts): each tool it calls has its own rule and its own card.
+  ...['beluga_find', 'beluga_call'].map((n) => `mcp__beluga_app__${n}`),
   // Dashboards and numbers (core/sentinel, §10): only your own runs have them; they arrange your
   // dashboards' tiles and read the numbers (a tile removed takes nothing kept with it).
   ...['sentinel_measure', 'dashboard_list', 'dashboard_create', 'dashboard_update', 'dashboard_add_tile', 'dashboard_update_tile', 'dashboard_move_tile', 'dashboard_remove_tile', 'metric_list', 'metric_read', 'dashboard_remove'].map((n) => `mcp__beluga_dashboard__${n}`),
@@ -345,12 +345,12 @@ export function credentialFileOf(toolName: string, input: Record<string, unknown
 
 /**
  * Files that make something run later, as you: git hooks and config, Claude Code's settings and MCP
- * servers, editor tasks, direnv, npm scripts, make, shell start-up files, login items, CI (BLG-413).
+ * servers, editor tasks, direnv, npm scripts, a project's setup and run commands, make, shell start-up files, login items, CI (BLG-413).
  * Changing one from someone else's request asks you every time, so "may edit files" never quietly
  * becomes "may run commands".
  */
 const CODE_DIRS = new Set(['.git', '.githooks', '.husky', '.claude', '.vscode', '.idea', '.devcontainer']);
-const CODE_FILES = /^(\.mcp\.json|\.envrc|package\.json|makefile|gnumakefile|justfile|\.pre-commit-config\.ya?ml|\.zshrc|\.zshenv|\.zprofile|\.zlogin|\.bashrc|\.bash_profile|\.profile|.+\.command)$/;
+const CODE_FILES = /^(\.mcp\.json|\.envrc|package\.json|(?:beluga|klaud|conductor)\.json|makefile|gnumakefile|justfile|\.pre-commit-config\.ya?ml|\.zshrc|\.zshenv|\.zprofile|\.zlogin|\.bashrc|\.bash_profile|\.profile|.+\.command)$/;
 const CODE_PATHS = /(^|\/)(library\/launch(agents|daemons)|\.github\/workflows)(\/|$)/;
 const runsCodeAt = (p: string): boolean => {
   const segments = p.split(/[\\/]/).filter(Boolean).map((s) => s.toLowerCase());
@@ -777,6 +777,8 @@ function decideToolPlain(toolName: string, input: Record<string, unknown>, ctx: 
   if (toolName === 'mcp__beluga__continue_on') return ctx.yourRun ? 'allow' : 'deny';
   // run_there (BLG-1538): a copy of your worktree runs one command on your factory, as you; your own run only, never a secret.
   if (toolName === 'mcp__beluga__run_there') return !ctx.yourRun || (typeof input.command === 'string' && mentionsSecret(input.command)) ? 'deny' : 'allow';
+  // set_project_setup: what each new worktree runs, judged as those; only your own worktree runs have it. An external agent's below Full trust asks you each time (agent-host's authorizeTool).
+  if (toolName === 'mcp__beluga__set_project_setup') return typeof input.command === 'string' && mentionsSecret(input.command) ? 'deny' : 'allow';
   // run_on_place (BLG-1668): the same, on any place of your user's; its artifacts never a secret.
   if (toolName === 'mcp__beluga__run_on_place') return !ctx.yourRun || (typeof input.command === 'string' && mentionsSecret(input.command)) || (Array.isArray(input.artifacts) && input.artifacts.some((a) => typeof a !== 'string' || mentionsSecret(a))) ? 'deny' : 'allow';
   // Switching this chat's model or Runs With by saying so (BLG-1571): your own run, and the tools check the turn's owner again.
@@ -1035,7 +1037,7 @@ const onlyBelugaPrivate = (forms: readonly string[]): boolean => forms.some(isOn
 
 /** The command or script a tool call runs, here, on a friend's computer or for a view. */
 function commandOf(toolName: string, input: Record<string, unknown>, cwd: string): string | undefined {
-  if (SHELL_TOOLS.has(toolName) || toolName === 'mcp__beluga__run_on' || toolName === 'mcp__beluga__run_on_peer') return typeof input.command === 'string' ? input.command : undefined;
+  if (SHELL_TOOLS.has(toolName) || toolName === 'mcp__beluga__run_on' || toolName === 'mcp__beluga__run_on_peer' || toolName === 'mcp__beluga__set_project_setup') return typeof input.command === 'string' ? input.command : undefined;
   if (toolName !== 'mcp__beluga_view__show' || !input.view || typeof input.view !== 'object') return undefined;
   const { source } = input.view as Record<string, unknown>;
   const parsed = SourceSchema.safeParse(source);

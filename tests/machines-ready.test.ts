@@ -121,6 +121,7 @@ describe('a run on a pretend computer', () => {
         return { id: 'p-new' };
       },
       workOutSetup: async () => 'npm ci',
+      setupHeld: async () => undefined,
       gh: async () => 'signed_in',
       system: async () => ({ platform: 'linux', pkg: 'apt', sudo: false, nvm: false }),
       ...over,
@@ -200,6 +201,115 @@ describe('a run on a pretend computer', () => {
     expect(done.steps.find((s) => s.id === 'setup')).toMatchObject({ state: 'failed', error: 'Failed: make: command not found' });
     expect(troubles).toEqual(['`make setup` failed on build-box (make: command not found)']);
     expect(readyLine(done)).toBe('build-box is ready, without its setup');
+  });
+
+  it('is ready without its setup when that may not run there, and nothing of it runs', async () => {
+    const c = computer({ tools: { node: 'v20.1.0' }, workOutSetup: async () => 'make setup', setupHeld: async () => 'You said no to this command' });
+    const r = new Readying(c.deps);
+    const id = r.start('git@github.com:Kayra/bob-api.git').id;
+    await waitFor(() => r.status(id)!.state === 'done' && !r.status(id)!.setupRunning);
+    expect(r.status(id)!.steps.find((s) => s.id === 'setup')).toMatchObject({ state: 'skipped', detail: 'You said no to this command' });
+    expect(c.ran.some((cmd) => cmd.includes('make setup'))).toBe(false);
+  });
+
+  it('runs one setup in a folder at a time, however often and under whatever address it is asked for while the card waits', async () => {
+    let allow!: () => void;
+    const card = new Promise<undefined>((resolve) => (allow = () => resolve(undefined)));
+    let [now, most, times] = [0, 0, 0];
+    const over: Partial<ReadyDeps> = { setupHeld: () => card, origin: async (root) => (root.endsWith('bob-api') ? 'git@github.com:Kayra/bob-api.git' : undefined) };
+    const c = computer({ tools: { node: 'v20.1.0' }, ...over });
+    c.projects.push({ id: 'p-new', name: 'bob-api', root: '/home/k/projects/bob-api' });
+    const deps: ReadyDeps = {
+      ...c.deps,
+      sh: async (command, opts) => {
+        if (!command.endsWith('npm ci')) return c.deps.sh(command, opts);
+        times++;
+        most = Math.max(most, ++now);
+        await new Promise((resolve) => setImmediate(resolve));
+        now--;
+        return { code: 0, out: '' };
+      },
+    };
+    const r = new Readying(deps);
+    const ids: string[] = [];
+    for (let n = 0; n < 3; n++) {
+      ids.push(r.start('git@github.com:Kayra/bob-api.git').id);
+      await waitFor(() => r.status(ids.at(-1)!)!.state === 'done');
+    }
+    // The same project as one that is here already (sent by a member's computer): another run, the same folder.
+    ids.push(r.startHere(c.projects[0]!, 'kay').id);
+    await waitFor(() => r.status(ids.at(-1)!)!.state === 'done');
+    allow();
+    await waitFor(() => ids.every((id) => !r.status(id)!.setupRunning));
+    expect([new Set(ids).size, times, most]).toEqual([2, 1, 1]);
+  });
+
+  it('a yes from the computer that asked stands for the card, for that run; its “no yes there” shows the card at once', async () => {
+    const origin = 'git@github.com:Kayra/bob-api.git';
+    const cards: string[] = [];
+    let takes = true;
+    const c = computer({ tools: { node: 'v20.1.0' }, setupAsks: () => true, setupTakesYes: () => takes, setupHeld: async (_p, command) => (cards.push(command), 'You said no to this command') });
+    const r = new Readying(c.deps);
+    const asked = async (said: boolean | undefined, command = 'npm ci'): Promise<ReadyRun> => {
+      r.expectSay(origin);
+      const id = r.start(origin).id;
+      await waitFor(() => r.status(id)!.state === 'done');
+      expect(r.setupHeldAt(origin)).toEqual({ run: id, command: 'npm ci' });
+      if (said !== undefined) expect(r.say(id, command, said)).toBe(said && takes && command === 'npm ci');
+      if (command !== 'npm ci') r.say(id, 'npm ci', false);
+      await waitFor(() => !r.status(id)!.setupRunning);
+      return r.status(id)!;
+    };
+    expect((await asked(true)).setup).toBe('npm ci');
+    expect([cards, r.setupHeldAt(origin)]).toEqual([[], undefined]);
+    await asked(false);
+    expect(cards).toEqual(['npm ci']);
+    expect(r.setupHeldAt(origin)).toMatchObject({ command: 'npm ci', why: 'You said no to this command' });
+    // For another command it says nothing about this one.
+    await asked(true, 'npm ci && ./x.sh');
+    expect(cards).toHaveLength(2);
+    // A No here since then wins.
+    r.expectSay(origin);
+    const id = r.start(origin).id;
+    await waitFor(() => r.status(id)!.state === 'done');
+    takes = false;
+    expect(r.say(id, 'npm ci', true)).toBe(false);
+    await waitFor(() => cards.length === 3);
+  });
+
+  it('waits for that yes however long its agent looks, and under whatever address the project came before', async () => {
+    let now = 1_000;
+    const cards: string[] = [];
+    const c = computer({ tools: { node: 'v20.1.0' }, now: () => now, workOutSetup: async () => ((now += 60_000), 'npm ci'), setupAsks: () => true, setupTakesYes: () => true, setupHeld: async (_p, command) => (cards.push(command), 'no') });
+    const r = new Readying(c.deps);
+    r.expectSay('https://github.com/Kayra/bob-api.git', true);
+    const origin = 'git@github.com:Kayra/bob-api.git';
+    r.expectSay(origin);
+    const { id } = r.start(origin);
+    await waitFor(() => r.status(id)!.state === 'done');
+    r.expectSay(origin, true);
+    expect(r.say(id, 'npm ci', true)).toBe(true);
+    await waitFor(() => !r.status(id)!.setupRunning);
+    expect([cards, r.status(id)!.setup]).toEqual([[], 'npm ci']);
+  });
+
+  it('keeps a run whose card waits however many others come, and one whose shell could not start is over', async () => {
+    const origins = ['git@github.com:k/a.git', 'git@github.com:k/b.git'];
+    let allow!: () => void;
+    const card = new Promise<undefined>((resolve) => (allow = () => resolve(undefined)));
+    let fails = 0;
+    const over: Partial<ReadyDeps> = { setupHeld: (p) => (p === 'a' ? card : Promise.resolve(undefined)), origin: async (root) => origins.find((o) => o.includes(`${root.slice(-2)}.git`)) };
+    const c = computer({ tools: { node: 'v20.1.0' }, ...over });
+    for (const id of ['a', 'b']) c.projects.push({ id, name: id, root: `/w/${id}` });
+    const r = new Readying({ ...c.deps, sh: async (command, opts) => (command.endsWith('npm ci') && fails-- > 0 ? Promise.reject(new Error('spawn ENOMEM')) : c.deps.sh(command, opts)) });
+    const waits = r.start(origins[0]!).id;
+    await waitFor(() => r.status(waits)?.state === 'done');
+    for (let n = 0; n < 25; n++) await settled(r, r.start(origins[1]!).id, ['done']);
+    allow();
+    expect(await settled(r, waits, ['done'])).toMatchObject({ setup: 'npm ci' });
+    fails = 1;
+    expect((await settled(r, r.start(origins[1]!).id, ['failed'])).state).toBe('failed');
+    expect(await settled(r, r.start(origins[1]!).id, ['done'])).toMatchObject({ setup: 'npm ci' });
   });
 
   it('is ready while its setup still runs: the work starts, its setup is held for the worktree, and progress shows the step (BLG-1457)', async () => {

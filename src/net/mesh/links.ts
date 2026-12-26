@@ -179,6 +179,7 @@ export class LinkManager {
       timeoutMs: opts.timing.dialTimeoutMs,
       linkByKey: (key) => this.byKey(key),
       linkTo: (peerId, address) => this.linkTo(peerId, address) ?? (opts.relayToAnyLink ? this.get(peerId) : undefined),
+      doorLinks: (peerId, address) => (opts.contacts.doorOf?.(peerId) === address ? this.all(peerId).filter((l) => l.via === 'direct') : []),
       linkOf: (peerId) => this.get(peerId),
       whoIs: (address, door) => opts.contacts.byAddress(address, door),
       adopt: (socket, peerId, outgoing, endpoint) => this.adopt(socket, peerId, outgoing, 'relay', endpoint),

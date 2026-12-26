@@ -90,6 +90,18 @@
   color: var(--text-3);
   font-weight: 500;
 }
+.crumbTo {
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: none;
+  font-family: inherit;
+  font-size: inherit;
+  cursor: default;
+}
+.crumbTo:is(:hover, :focus-visible) {
+  color: var(--text);
+}
 .crumb::after {
   content: '›';
   margin-left: 6px;
@@ -274,16 +286,6 @@
   display: none;
 }
 .worktreeProject {
-  color: var(--text-3);
-  font-size: 0.85em;
-  white-space: nowrap;
-}
-.worktreePick {
-  min-width: 0;
-  max-width: 180px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.worktreePick:hover {
-  color: var(--text);
+  display: inline-flex;
+  flex: none;
 }

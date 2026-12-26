@@ -155,7 +155,7 @@ export function workInProjectToolDef(work: (task: string, where?: { readonly pro
 export function setProjectSetupToolDef(setup: SetupTools) {
   return tool(
     'set_project_setup',
-    "Change the setup command Beluga runs once in every new worktree of this project, when you found it incomplete (you had to install dependencies or run a step it doesn't). Give the whole command a fresh checkout needs, chained with &&.",
+    "Change the setup command Beluga runs once in every new worktree of this project, when you found it incomplete (you had to install dependencies or run a step it doesn't). Give the whole command a fresh checkout needs, chained with &&. The owner must say yes to a new command one time before it runs. A command that names a .env file, a key or another secret is refused.",
     {
       command: z.string().min(1).max(2000).describe('The full setup command, e.g. `npm install && (cd packages/app && npm install)`'),
       why: z.string().min(1).max(300).describe('What was missing, in a few words (shown to the owner)'),

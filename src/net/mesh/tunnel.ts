@@ -58,6 +58,11 @@ export interface TunnelOptions {
   readonly linkByKey: (key: string) => MeshLink | undefined;
   /** The link to one of someone's computers, by its address. */
   readonly linkTo: (peerId: string, address: string) => MeshLink | undefined;
+  /**
+   * The links a tunnel to someone's account's old address may go on when none is at that address (#1012):
+   * their computers' own links. Empty when `address` isn't their account's.
+   */
+  readonly doorLinks?: (peerId: string, address: string) => readonly MeshLink[];
   /** The best link to someone (a tunnel asked for by a Mac from before BLG-1482 names no computer). */
   readonly linkOf: (peerId: string) => MeshLink | undefined;
   /** Who an address is (on this computer's own key, or the door's). */
@@ -75,6 +80,8 @@ export class Tunnels {
   private readonly ends = new Map<string, End>();
   /** When something last went through each relayed route (by route key). */
   private readonly used = new Map<string, number>();
+  /** The link (its key) last tried for someone's old address, by who asked and for whom (`toDoor`). */
+  private readonly doorTried = new Map<string, string>();
   private readonly sweeper: NodeJS.Timeout;
   private next = 1;
 
@@ -126,6 +133,7 @@ export class Tunnels {
 
   /** A link closed: everything going through it ends. */
   dropLink(link: MeshLink): void {
+    for (const key of [...this.doorTried.keys()]) if (key.startsWith(`${link.key}|`)) this.doorTried.delete(key);
     for (const [key, end] of [...this.ends]) if (end.via === link.key) this.ends.delete(key) && end.stream.destroy();
     for (const [key, route] of [...this.routes]) {
       if (key.startsWith(`${link.key}|`)) {
@@ -141,6 +149,7 @@ export class Tunnels {
     for (const end of this.ends.values()) end.stream.destroy();
     this.ends.clear();
     this.routes.clear();
+    this.doorTried.clear();
   }
 
   private tryVia(link: MeshLink, target: string, endpoint: Endpoint): Promise<boolean> {
@@ -207,7 +216,7 @@ export class Tunnels {
 
   /** Relay: `from` wants to reach `to` (at `a`, one of their computers) through this Mac. */
   private relayOpen(from: MeshLink, tid: number, to: string, a: string | undefined): void {
-    const onward = a ? this.opts.linkTo(to, a) : this.opts.linkOf(to);
+    const onward = a ? (this.opts.linkTo(to, a) ?? this.toDoor(from, to, a)) : this.opts.linkOf(to);
     const refuse = (reason: string): void => from.send({ t: 'tun_close', tid, o: false, reason });
     if (!this.opts.relay) return refuse('not relaying');
     if (!onward || onward.key === from.key) return refuse('not linked');
@@ -219,6 +228,21 @@ export class Tunnels {
     this.routes.set(keyOf(onward.key, rid, true), { link: from.key, tid, mine: false });
     this.used.set(keyOf(from.key, tid, false), Date.now());
     onward.send({ t: 'tun_in', tid: rid, from: from.peerId, a });
+  }
+
+  /**
+   * Someone's old address, asked for by a friend who doesn't have their list of computers yet, after the
+   * link at that address went (#1012). Only one of their computers keeps it open and this Mac can't tell
+   * which, so each try goes to the next one: a computer that doesn't keep it refuses, and the asker tries
+   * again. `a` goes along unchanged, so the two ends still check each other's keys.
+   */
+  private toDoor(from: MeshLink, to: string, a: string): MeshLink | undefined {
+    const links = (this.opts.doorLinks?.(to, a) ?? []).filter((l) => l.key !== from.key);
+    const asked = `${from.key}|${to}`;
+    const last = links.findIndex((l) => l.key === this.doorTried.get(asked));
+    const next = links[(last + 1) % links.length];
+    if (next) this.doorTried.set(asked, next.key);
+    return next;
   }
 
   private dropRoute(link: string, tid: number, mine: boolean): void {

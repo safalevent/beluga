@@ -4,7 +4,8 @@ import { Icon } from '../components/Icon.js';
 import { type ActionItem, ActionsDropdown } from '../components/SpecMenu.js';
 import { IconButton, Tip, cx } from '../components/ui.js';
 import { inApp } from '../lib/boot.js';
-import { useApp, useBeluga } from '../lib/beluga.js';
+import { hiddenImage } from '../lib/clipboard-image.js';
+import { toast, useApp, useBeluga } from '../lib/beluga.js';
 import { useMyAgent } from '../lib/agent-words.js';
 import { type AgentMark, agentMark } from '@beluga/shared/agent-marks.js';
 import { handleInvite } from '../lib/invite-command.js';
@@ -276,7 +277,15 @@ export function NetComposer({ id, placeholder, people, me, send, addPeople, note
             onChange={(e) => write(e.target.value)}
             onPaste={(e) => {
               const files = [...e.clipboardData.items].flatMap((it) => (it.kind === 'file' ? [it.getAsFile()].filter((f): f is File => Boolean(f)) : []));
-              if (!files.length) return void pastePaths(e);
+              if (!files.length) {
+                if (pastePaths(e)) return;
+                // The Linux app: an image the page wasn't given.
+                hiddenImage(e)?.then(
+                  (image) => image && void addBlobs(client, id, [image]),
+                  (err: unknown) => toast(client, `Couldn’t paste the image: ${err instanceof Error ? err.message : String(err)}`, 'error'),
+                );
+                return;
+              }
               e.preventDefault();
               void addBlobs(client, id, files);
             }}

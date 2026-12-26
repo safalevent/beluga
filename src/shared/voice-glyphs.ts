@@ -23,10 +23,11 @@ export function piecesOf(text: string): string[] {
 /** Letters that still move: a long text's beginning is drawn as plain text. Its start moves on in steps, so what's before it seldom changes. */
 const MOVING = 600;
 const STEP = 300;
-/** Where the moving end of a text starts (at a word). */
-export function movingFrom(text: string): number {
+/** Where the moving end of a text starts (at a word). `held`: where it started before, to go on from there, so a long end that comes all at once still moves. */
+export function movingFrom(text: string, held = Infinity): number {
   if (text.length <= MOVING + STEP) return 0;
-  const at = Math.floor((text.length - MOVING) / STEP) * STEP;
+  const at = Math.min(held, Math.floor((text.length - MOVING) / STEP) * STEP);
+  if (at <= 0) return 0;
   const space = text.indexOf(' ', at);
   return space < 0 ? 0 : space;
 }
@@ -67,9 +68,9 @@ export function regraph(before: readonly Glyph[], text: string, nextId: () => nu
 
 /**
  * How many letters show after `dt` ms: a calm pace, quicker the more there are to come, so they're
- * never far behind your voice.
+ * never far behind your voice. `quick`: you're done speaking, so the rest runs in.
  */
-export function typed(shown: number, total: number, dt: number): number {
+export function typed(shown: number, total: number, dt: number, quick = false): number {
   if (shown >= total) return total;
-  return Math.min(total, shown + (dt / 1000) * Math.max(26, (total - shown) / 0.4));
+  return Math.min(total, shown + (dt / 1000) * (quick ? Math.max(70, (total - shown) / 0.16) : Math.max(26, (total - shown) / 0.4)));
 }

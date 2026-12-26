@@ -546,14 +546,14 @@ test('marks everything read, one unread again, and clears', async ({ page }) => 
 test('what waits for you is answered in the bell, and opens where it lives', async ({ page }) => {
   await bell(page).click();
   const waiting = centre(page).getByRole('region', { name: 'Waiting for you' });
-  await expect(bell(page)).toHaveAccessibleName(/2 waiting for you/);
-  // Someone at the door: let in right here.
+  await expect(bell(page)).toHaveAccessibleName(/4 waiting for you/);
+  // Two whales ask something too. Someone at the door: let in right here.
   const knock = waiting.getByRole('listitem').filter({ hasText: 'zoe wants to come in' });
   await expect(knock).toContainText('Room');
   if (process.env.SHOTS) await centre(page).screenshot({ path: `${process.env.SHOTS}/bell-waiting.png` });
   await knock.getByRole('button', { name: 'Let in' }).click();
   await expect(knock).toHaveCount(0);
-  await expect(bell(page)).toHaveAccessibleName(/1 waiting for you/);
+  await expect(bell(page)).toHaveAccessibleName(/3 waiting for you/);
   // A merge held for you: clicking it opens the run, where it waits.
   await waiting.getByRole('button', { name: /Merge the fix for #48\?/ }).click();
   await expect(centre(page)).toBeHidden();

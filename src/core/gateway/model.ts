@@ -96,6 +96,8 @@ export interface TaskView {
   /** file: the file asked for. */
   readonly path?: string;
   readonly by: 'agent' | 'person';
+  /** It started here (a step of a whale they share with you): nothing of it is sent to them. */
+  readonly here?: true;
   /** An external agent asked through the sender's Beluga: its name, and (sent) its id. */
   readonly via?: string;
   readonly viaId?: string;

@@ -37,7 +37,7 @@ const brief = sentinel({ id: 'sn_brief', name: 'Morning brief', projectId: 'api'
 const fix = sentinel({ id: 'sn_fix', name: 'Fix what broke', projectId: 'api', trigger: { kind: 'manual' } });
 const nightly = sentinel({ id: 'sn_night', name: 'Nightly tests', projectId: 'api', paused: true, pausedWhy: 'Paused after 3 failures in a row', failures: 3 });
 const changed = sentinel({ id: 'sn_changed', name: 'Deploy watch', projectId: 'landing', paused: true, pausedWhy: CLAUDE_CHANGED });
-const draft = sentinel({ id: 'sn_draft', name: 'Open pull requests', paused: true });
+const draft = sentinel({ id: 'sn_draft', name: 'Open pull requests', paused: true, steps: brief.steps });
 const uptime = sentinel({ id: 'sn_up', name: 'Uptime', projectId: 'landing' });
 
 const runs: RunSummary[] = [
@@ -63,5 +63,7 @@ describe('Sentinel as one page', () => {
     // One project's: only its own.
     expect(needsOf(state(), 'landing').map((x) => x.sentinel.id)).toEqual(['sn_changed', 'sn_up']);
     expect(needsOf(state(), MAC_SCOPE).map((x) => x.sentinel.id)).toEqual(['sn_draft']);
+    // One that is still being told what to do has nothing to turn on yet.
+    expect(needsOf(state({ items: [{ ...draft, steps: [] }] }))).toEqual([]);
   });
 });

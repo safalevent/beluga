@@ -3,6 +3,7 @@ import path from 'node:path';
 import { Uploads } from '../companion/uploads.js';
 import { safeFileName, uniquePath } from '../core/downloads.js';
 import { belugaHome } from '../core/home.js';
+import { isProofPicture } from '../core/attachments.js';
 import { isSecretPath } from '../core/shares.js';
 import { isEnvFileName } from '../workspaces/env.js';
 import { refusedOnThisMac } from './env-send.js';
@@ -127,7 +128,7 @@ export const PAST_THE_END = 'That download went wrong; try again';
 /** On the computer: the piece of `file` at `off` (a file, never a secret, up to MAX_UPLOAD_BYTES). */
 export async function readPieceHere(file: string, off: number): Promise<DownPiece> {
   if (!path.isAbsolute(file)) throw new Error('Name the file by its whole path');
-  if (isSecretPath(file)) throw new Error('That file is private');
+  if (isSecretPath(file) && !isProofPicture(file)) throw new Error('That file is private');
   const info = await stat(file);
   if (!info.isFile()) throw new Error('Only a file downloads (copy a folder’s path instead)');
   if (info.size > MAX_UPLOAD_BYTES) throw new Error(`That file is too big to download (up to ${MAX_UPLOAD_BYTES / 1024 / 1024} MB)`);

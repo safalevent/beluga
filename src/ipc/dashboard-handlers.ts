@@ -8,7 +8,7 @@ type DashboardMethod = Extract<Method, `dashboard.${string}`>;
 type DashboardHandlers = { readonly [M in DashboardMethod]: (s: Session, ...args: Args<M>) => unknown };
 
 export const DASHBOARD_HANDLERS = {
-  'dashboard.create': (s, name) => needSentinel(s).dashboards.create(name),
+  'dashboard.create': (s, name, recipe) => needSentinel(s).newDashboard(name, recipe),
   'dashboard.update': (s, id, patch) => needSentinel(s).dashboards.update(id, patch),
   'dashboard.remove': (s, id) => needSentinel(s).dashboards.remove(id),
   'dashboard.addTile': (s, id, tile, at) => needSentinel(s).dashboards.addTile(id, tile, at),

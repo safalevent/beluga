@@ -233,7 +233,7 @@ export function severalWorktreesOf(projects: readonly Project[], chat: Pick<Work
   return all.map((ws) => {
     const project = projects.find((p) => p.id === ws.projectId)?.name ?? '';
     const alone = all.every((w) => w === ws || w.projectId !== ws.projectId);
-    return { ws, project, name: alone ? project : `${project} · ${shortBranch(ws.branch ?? ws.name)}` };
+    return { ws, project, name: alone ? project : `${project} · ${shortBranch(ws.branch ?? ws.name).replace(/^beluga\//, '')}` };
   });
 }
 

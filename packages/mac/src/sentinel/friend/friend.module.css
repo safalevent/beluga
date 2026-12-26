@@ -1,0 +1,347 @@
+/* A whale shared with a friend: the offer, who has it, what waits for you, and where it lives. */
+
+/* ---------- who has it too ---------- */
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  max-width: 120px;
+  height: 21px;
+  padding: 0 8px 0 3px;
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  font-size: 11.5px;
+  font-weight: 540;
+  color: var(--text-2);
+}
+.tag > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ranBy {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+/* ---------- an offer ---------- */
+.offers {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.offers:empty {
+  display: none;
+}
+.offer,
+.need {
+  border-radius: 20px;
+  background: var(--bg-raised);
+  box-shadow: 0 0 0 1px var(--hairline);
+  overflow: hidden;
+}
+.meets {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  gap: 18px;
+  min-height: 158px;
+  padding: 14px 22px 0 18px;
+  overflow: hidden;
+  --swell: 34%;
+  background: color-mix(in srgb, var(--coat) 20%, var(--bg-raised));
+}
+:root[data-theme='dark'] .meets {
+  --swell: 21%;
+  background: color-mix(in srgb, var(--coat) 17%, var(--bg-raised));
+}
+.stage {
+  position: relative;
+  flex: none;
+  margin-bottom: 9px;
+}
+.says {
+  position: relative;
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  min-width: 0;
+  padding-bottom: 34px;
+}
+.from {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 4px;
+  font-size: 13px;
+  font-weight: 560;
+  color: var(--text-2);
+}
+.says strong {
+  font-size: 24px;
+  font-weight: 660;
+  letter-spacing: -0.021em;
+  line-height: 1.2;
+}
+.job {
+  font-size: 14px;
+  color: var(--text-2);
+}
+.about {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 16px 22px 4px;
+}
+.fact {
+  display: flex;
+  gap: 10px;
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.45;
+  text-wrap: pretty;
+}
+.fact svg {
+  flex: none;
+  margin-top: 3px;
+  color: var(--text-2);
+}
+.steps {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 6px -8px 0;
+  padding: 0;
+  list-style: none;
+}
+.step {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 32px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 9px;
+  outline: none;
+  background: transparent;
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 540;
+  text-align: left;
+  color: var(--text);
+  cursor: default;
+}
+.step:hover {
+  background: color-mix(in srgb, var(--text) 5%, transparent);
+}
+.step:focus-visible {
+  box-shadow: var(--focus-ring);
+}
+.step svg {
+  margin-left: auto;
+  color: var(--text-3);
+}
+.kind {
+  font-size: 12.5px;
+  font-weight: 440;
+  color: var(--text-2);
+}
+.code {
+  max-height: 220px;
+  margin: 2px 8px 8px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  overflow: auto;
+  background: var(--bg-sunken);
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.answers {
+  max-width: 420px;
+  padding: 12px 22px 20px;
+}
+/* Accepted: it falls out of the sky into your water. */
+.lands {
+  position: relative;
+  height: 264px;
+  border-radius: 20px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--coat) 20%, var(--bg-raised));
+  box-shadow: 0 0 0 1px var(--hairline);
+}
+
+/* ---------- what waits for you ---------- */
+.needs {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+/* Over the message box: as wide as it, and never the whole chat. */
+.needs[data-in-chat] {
+  flex: none;
+  width: min(100% - 40px, 760px);
+  max-height: 52%;
+  margin: 0 auto 10px;
+  padding: 1px;
+  overflow: auto;
+}
+.need {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 18px 18px;
+}
+.need header {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 15px;
+  letter-spacing: -0.01em;
+}
+.need > p {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--text-2);
+  text-wrap: pretty;
+}
+.need code,
+.lack code {
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: 0.92em;
+  overflow-wrap: anywhere;
+}
+.need > [role='group'] {
+  max-width: 360px;
+}
+.partName {
+  font-size: 12.5px;
+  font-weight: 590;
+}
+.sides {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 5px;
+}
+.side {
+  min-width: 0;
+}
+.side > span {
+  font-size: 11.5px;
+  color: var(--text-2);
+}
+.side .code {
+  margin: 3px 0 0;
+}
+.side[data-after] .code {
+  background: color-mix(in srgb, var(--accent) 9%, var(--bg-sunken));
+}
+
+/* ---------- where it lives ---------- */
+.with {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.with > p {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--text-2);
+  text-wrap: pretty;
+}
+.places {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.place {
+  min-width: 0;
+  padding-bottom: 11px;
+  border-radius: 16px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--text) 4%, transparent);
+}
+.place[data-now] {
+  background: color-mix(in srgb, var(--coat) 22%, var(--bg-raised));
+}
+.place strong {
+  display: block;
+  padding: 8px 13px 0;
+  overflow: hidden;
+  font-size: 13.5px;
+  font-weight: 620;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sky {
+  position: relative;
+  display: block;
+  height: 78px;
+  overflow: hidden;
+}
+.sky > svg {
+  height: 26px;
+}
+.place:not([data-now]) .sky > svg {
+  opacity: 0.35;
+}
+.whose {
+  position: absolute;
+  top: 11px;
+  left: 13px;
+  color: var(--text-2);
+}
+.it {
+  position: absolute;
+  right: 12px;
+  bottom: 6px;
+}
+.lack {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 40px;
+  padding: 0 8px 0 13px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--text) 4%, transparent);
+  font-size: 13px;
+}
+.ways {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.stepIn {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 13.5px;
+}
+.stays {
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--text-2);
+  text-wrap: pretty;
+}
+@container (max-width: 520px) {
+  .sides {
+    grid-template-columns: 1fr;
+  }
+}

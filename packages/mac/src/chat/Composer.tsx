@@ -1,3 +1,4 @@
+import { botOf, isNewborn } from '@beluga/core/sentinel/bot.js';
 import { AnimatePresence, motion } from 'motion/react';
 import { useStill } from '../lib/use-still.js';
 import { noteTyped } from '../lib/note-typed.js';
@@ -9,6 +10,7 @@ import { type AppState, type View, channelOf, peerName } from '@beluga/core/stor
 import { mutedChat } from '@beluga/core/triage/facts.js';
 import { localDirKey } from '@beluga/core/local-key.js';
 import { workspaceMentions } from '@beluga/core/mentions.js';
+import { projectsToFind } from '@beluga/core/sentinel/whose.js';
 import { composeState, queueIn } from '@beluga/ui/compose.js';
 import { isRunning } from '@beluga/ui/format.js';
 import { caretAfter, localDirOf, mentionDir, openTarget, suggest, suggestAt, type Suggestion, typedMention } from '@beluga/ui/suggest.js';
@@ -178,7 +180,11 @@ function placeholderOf(state: AppState, ui: { pending?: { kind: string; projectI
   if (v.kind === 'draft_worktree') return `What should ${agent} work on in the new worktree?`;
   if (v.kind === 'search') return 'Search every conversation';
   if (v.kind === 'assistant') return `Ask ${yourComputer()} anything`;
-  if (v.kind === 'sentinel_chat') return 'Ask for a dashboard, a watcher or a pipeline: “chart my signups”, “tell me when my site is down”…';
+  if (v.kind === 'sentinel_page') {
+    const own = state.sentinel.items.find((x) => x.id === v.id);
+    if (own) return isNewborn(own) ? `Tell ${botOf(own).name} what to do…` : `Message ${botOf(own).name}: “make it weekly”, “why did it fail?”…`;
+  }
+  if (v.kind === 'sentinel_chat') return 'Ask everyone: “what did you find?”, “who can watch my site?”…';
   if (v.kind === 'workspace') {
     const ws = state.projects.flatMap((x) => x.workspaces).find((w) => w.id === v.id);
     if (ws?.turn && ws.turnAt !== 'holding') return 'Write to it: its agent reads this when it gets the main folder…';
@@ -262,6 +268,7 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
       planMode: full.planMode,
       plans: full.plans,
       projects: full.projects,
+      findable: projectsToFind(full),
       prefs: full.prefs,
       shared: full.shared,
       sharedProjects: full.sharedProjects,
@@ -517,7 +524,7 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
             selfId: state.selfId,
             dirCache: state.dirCache,
             listLocalDirs: (dir) => state.dirCache[localDirKey(dir)] ?? [],
-            workspaces: state.view.kind === 'room' ? workspaceMentions(state.projects) : [],
+            workspaces: state.view.kind === 'room' ? workspaceMentions(state.findable) : [],
             // In the room: each agent by name, with its mark ("@codex", "@bob:codex", BLG-520).
             ...(state.view.kind === 'room' ? { agentTags: roomAgentTags(state.peers, state.selfId, runtimes) } : {}),
             friends: state.friends,
@@ -533,7 +540,7 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
             // This chat's keys first (BLG-965): "@" puts `$NAME` in the words, a chip.
             ...(keys.chatKeys.length ? { keys: keys.chatKeys } : {}),
           })),
-    [keys.chatKeys, buffer, caret, state.peers, state.selfId, state.dirCache, state.view.kind, state.projects, state.friends, wsId, mentionWorld.tasks, mentionWorld.places, machine, chats, skills, skillsOn, canBtw, canScheduleHere, runtimes, claudeHere?.hint, factoryHere, home],
+    [keys.chatKeys, buffer, caret, state.peers, state.selfId, state.dirCache, state.view.kind, state.projects, state.findable, state.friends, wsId, mentionWorld.tasks, mentionWorld.places, machine, chats, skills, skillsOn, canBtw, canScheduleHere, runtimes, claudeHere?.hint, factoryHere, home],
   );
   const sug = useSuggestions(suggestions, buffer, (picked) => accept(picked));
 

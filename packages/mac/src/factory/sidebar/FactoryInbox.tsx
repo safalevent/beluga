@@ -11,15 +11,15 @@ import { useSidebarWork } from './use-sidebar-work.js';
 
 export type { FactoryInboxRow } from './factory-inbox.js';
 
-/** Your factory chats for the sidebar's categories, and the one you're in. The place filter applies; while the chat filter is on, only the one you're in shows. */
+/** Your factory chats, and those you were let in to, for the sidebar's categories, and the one you're in. The place filter applies; while the chat filter is on, only the one you're in shows. */
 export function useFactoryInbox(): { readonly rows: readonly FactoryInboxRow[]; readonly here: string | undefined } {
-  const { factories, projectSources, marks } = useSidebarWork();
+  const { factories, inboxSources, marks } = useSidebarWork();
   const filtered = useChatFilter().on;
   const at = useApp((st) => {
     const { machine, view } = paneOf(st.view);
     return machine && view.kind === 'workspace' ? `${machine}/${view.id}` : undefined;
   });
-  const all = useMemo(() => factoryInboxRows(factoryGroupsOf(factories, projectSources, marks, factoryMachineId), remoteSignalOf), [factories, projectSources, marks]);
+  const all = useMemo(() => factoryInboxRows(factoryGroupsOf(factories, inboxSources, marks, factoryMachineId), remoteSignalOf), [factories, inboxSources, marks]);
   const isHere = (r: FactoryInboxRow): boolean => at !== undefined && (r.key === at || `${r.node.row.machine.id}/${r.node.row.item.chat}` === at);
   return { rows: filtered ? all.filter(isHere) : all, here: all.find(isHere)?.key };
 }

@@ -163,7 +163,7 @@ for (const size of SIZES) {
       await page.goto('/');
       await expect(page.locator('[data-layout="phone"]')).toBeVisible();
 
-      await fromDrawer(/^Sentinel/);
+      await fromDrawer(/^Pod/);
       await check('10-sentinel');
       await page.getByRole('button', { name: 'Show sidebar' }).tap();
       await sidebar(page).getByRole('button', { name: 'Usage', exact: true }).tap();

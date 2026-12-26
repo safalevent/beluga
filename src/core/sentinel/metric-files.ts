@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { readJson, safeName, writeJson } from '../../net/mesh/files.js';
 import { KEEP_MS, KEEP_POINTS, type MetricLine, prunePoints, readLine } from './metrics.js';
@@ -95,6 +95,17 @@ export class MetricFiles {
       writeJson(path.join(dir, 'meta.json'), next);
     } catch {
       // Kept for this run of Beluga; the next point tries again.
+    }
+  }
+
+  /** What a sentinel's numbers take on disk (0 in memory). */
+  bytesOf(sentinelId: string): number {
+    const dir = this.folder(sentinelId);
+    if (!dir) return 0;
+    try {
+      return readdirSync(dir).reduce((n, name) => n + statSync(path.join(dir, name)).size, 0);
+    } catch {
+      return 0;
     }
   }
 

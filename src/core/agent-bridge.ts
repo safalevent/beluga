@@ -13,6 +13,7 @@ import type { Session } from './session.js';
 import { type ResolvedPeer, noPeerMessage, resolvePeer, sharedOwnersOutsideRoom } from './peer-resolve.js';
 import { cannotTake } from '../net/mesh/features.js';
 import { PROJECT_DIR } from '../shared/scratch-dir.js';
+import { NOT_HERE } from '../factory/access.js';
 import { factoriesOf, factoryCall } from '../factory/host.js';
 import type { ItemEnding } from '../shared/factory.js';
 import { placesBridge } from '../machines/continue-on-agent.js';
@@ -123,8 +124,17 @@ export function createRoomBridge(session: Session, cwd: () => string, channel?: 
       },
     },
     factory: {
-      list: () => factoriesOf(session),
-      ending: async (factory, item) => ((await factoryCall(session, 'factory.item.ending', [factory, item])) ?? null) as ItemEnding | null,
+      list: () => {
+        const view = session.host.viewIn(conversation());
+        if (!view) return factoriesOf(session);
+        // On a factory: as its member's app is told, without the items it only counts (others' private work).
+        return view.asMember(() => factoriesOf(session)).map((f) => ({ ...f, queue: f.queue.filter((q) => view.sees(`ws:${q.id.replace(/^ws:/, '')}`)) }));
+      },
+      ending: async (factory, item) => {
+        // One this run can't see answers as one that isn't there.
+        if (session.host.viewIn(conversation())?.sees(`ws:${item}`) === false) throw new Error(NOT_HERE);
+        return ((await factoryCall(session, 'factory.item.ending', [factory, item])) ?? null) as ItemEnding | null;
+      },
     },
     places: placesBridge(session, channel),
     settings: runSettingsBridge(session, channel),

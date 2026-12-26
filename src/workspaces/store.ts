@@ -51,6 +51,9 @@ export function replaceFileSync(from: string, to: string, { platform = process.p
 }
 
 /** Small JSON-file persistence for projects, workspaces and per-workspace chat history. */
+/** Whose files a mark names. A build before 3.16 kept only that there was somebody (`true`). */
+export const nameOfMark = (mark: unknown): string => (typeof mark === 'string' ? mark : 'someone else');
+
 export class WorkspaceStore {
   constructor(readonly home: string = belugaHome()) {}
 
@@ -65,7 +68,7 @@ export class WorkspaceStore {
 
   loadConfig(): ProjectsConfig {
     const raw = readJson<Partial<ProjectsConfig>>(path.join(this.home, 'projects.json'), {});
-    return { roots: raw.roots ?? DEFAULT_ROOTS, projects: raw.projects ?? [], hidden: raw.hidden ?? [], ...(Array.isArray(raw.removed) && raw.removed.length ? { removed: raw.removed.filter((r): r is string => typeof r === 'string') } : {}), groups: raw.groups ?? [], scripts: raw.scripts ?? {}, approvedScripts: raw.approvedScripts ?? {}, ...(Array.isArray(raw.order) ? { order: raw.order.filter((k): k is string => typeof k === 'string') } : {}), ...(raw.gitDirs && typeof raw.gitDirs === 'object' ? { gitDirs: raw.gitDirs } : {}), ...(raw.movedTo && typeof raw.movedTo === 'object' ? { movedTo: raw.movedTo } : {}), ...(Array.isArray(raw.scratch) ? { scratch: scratchEntries(raw.scratch) } : {}), ...(movingOf(raw.moving) ?? {}) };
+    return { roots: raw.roots ?? DEFAULT_ROOTS, projects: raw.projects ?? [], hidden: raw.hidden ?? [], ...(Array.isArray(raw.removed) && raw.removed.length ? { removed: raw.removed.filter((r): r is string => typeof r === 'string') } : {}), groups: raw.groups ?? [], scripts: Object.fromEntries(Object.entries(raw.scripts ?? {}).map(([root, s]) => [root, s.setupAsks === undefined ? s : { ...s, setupAsks: nameOfMark(s.setupAsks) }])), approvedScripts: raw.approvedScripts ?? {}, refusedScripts: raw.refusedScripts ?? {}, ...(Array.isArray(raw.order) ? { order: raw.order.filter((k): k is string => typeof k === 'string') } : {}), ...(raw.gitDirs && typeof raw.gitDirs === 'object' ? { gitDirs: raw.gitDirs } : {}), ...(raw.movedTo && typeof raw.movedTo === 'object' ? { movedTo: raw.movedTo } : {}), ...(Array.isArray(raw.scratch) ? { scratch: scratchEntries(raw.scratch) } : {}), ...(movingOf(raw.moving) ?? {}) };
   }
 
   saveConfig(config: ProjectsConfig): void {
@@ -73,7 +76,8 @@ export class WorkspaceStore {
   }
 
   loadRecords(): WorkspaceRecord[] {
-    return readJson<{ workspaces?: WorkspaceRecord[] }>(path.join(this.home, 'workspaces.json'), {}).workspaces ?? [];
+    const kept = readJson<{ workspaces?: WorkspaceRecord[] }>(path.join(this.home, 'workspaces.json'), {}).workspaces ?? [];
+    return kept.map((r) => (r.othersFiles === undefined ? r : { ...r, othersFiles: nameOfMark(r.othersFiles) }));
   }
 
   saveRecords(records: readonly WorkspaceRecord[]): void {

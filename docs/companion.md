@@ -305,6 +305,23 @@ shows the detail, which says the link and the code; an older Mac sends none of t
 1.73 (B2-169): a task a plan made says In Plan in the phone's task list and on its page
 (`TaskSummary.inPlan`, from the board's In Plan label, which Beluga alone sets). The phone only shows it. An
 older Mac leaves it out, and an older phone drops it.
+1.84 (BLG-1790) brings the sentinels' characters to the phone (`SINCE.bots`, docs/sentinel-bots.md). A sentinel in
+`sentinels` has `bot` (its name, animal, colour, what it wears, and how it is now), `chat` (its own conversation's
+topic), `said` (the last thing it said) and `unread`. That conversation's view has `bot` too: which sentinel it is,
+its job, when it runs, and whether it is asleep (Turn On is over the message box then). A question it asked is a
+`decision` on Home, `sentinel-ask:<id>`, with its answers (`sentinel.answer`). An animal, a colour or a hat this
+phone does not know is drawn plainer. An older Mac sends none of it, and the list looks as it did.
+The phone's words are the Mac's: **Pod** and **a whale** (BLG-1819); topics, methods and ids keep `sentinel`. A tile of
+a kind this phone has no drawing for comes as a number, a chart, rows or words (`ON_THE_PHONE` in `views.ts`).
+Beside that `kind`, a tile says what it really is (`look`, BLG-1829), who keeps it (`bot`), and what a drawing needs: a
+goal's `share`, the `parts` of a ring or a ranking, the `pod` with how each one's last runs went and who is `wrong`, who is
+`next`. This phone draws it as the board does (`components/Widgets.tsx`, `Sea.tsx`; the geometry is
+`src/shared/sea-chart.ts`): a finger on a wide number's water reads what it was then. The pod's page has who needs you,
+everyone at once, and each whale in its own water with its first `number`. A whale's page has it in person, its own
+widgets (`SentinelPageView.tiles`), and its data as before. What it mended about itself has Put It Back in its chat
+(`TurnView.mended`, `sentinel.putBack`). Making a whale, its steps and its look stay on the computer.
+The Home screen widgets are the same pictures: the app works them out as plain shapes (`lib/widget-art.ts`) and Android
+only paints them (`SeaPaint.kt`), once for light and once for dark, so they also change over at night.
 1.44 (BLG-172) brings child threads to the phone (`SINCE.threads`). With Agent threads on, each row of
 Work shows its chat's harness mark (`ConvSummary.harness`). A thread has no row in Work or Home, as in the Mac's
 sidebar: its chat's row stands for it, works while it works and needs you when it does. A kept thread is a row of its
@@ -324,6 +341,9 @@ A delete that would take uncommitted files, or commits pushed nowhere, from a th
 names that work.
 - `chats` and `chat:<conversation>`: friends' DMs and channels.
 - `people`: friends, presence, their usage and what they let your agent do.
+A whale shared with a friend has `SentinelSummary.friend` (who, whether it lives here, where it runs in words) and
+`SentinelRunView.ranBy`. Three things reach Needs You: a friend's offer (Decline), their change that waits (Not Now) and a variable they ask for by name (Send It, Don’t Send). A yes to what would run on the computer is given on
+the computer, where all of its code shows: the phone never has it.
 
 A view is sent whole when it changes (by a hash), at most every 500 ms per topic: whole views are
 simpler than patches and can't drift. A conversation view carries its last 40 turns; older ones come

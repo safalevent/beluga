@@ -72,8 +72,8 @@ export function peerTools(port: PeersPort): ExternalToolDef[] {
       { name: 'check', resolve: ownTask },
       { name: 'cancel', resolve: ownTask },
     ]),
-    ...adapt([setup as AnyDef], (def, { worktree, ...rest }, grant) => {
-      const found = port.setup(String(worktree), grant.id);
+    ...adapt([setup as AnyDef], (def, { worktree, ...rest }) => {
+      const found = port.setup(String(worktree));
       if (!found) throw new Error('No such worktree.');
       return call([setProjectSetupToolDef(found.tools) as AnyDef], def.name, rest);
     }, [
@@ -81,9 +81,9 @@ export function peerTools(port: PeersPort): ExternalToolDef[] {
         name: 'set_project_setup',
         shape: { worktree: z.string().max(300).describe('A worktree of the project, from list_work.') },
         resolve: (a, g) => {
-          const found = port.setup(String(a.worktree), g.id);
+          const found = port.setup(String(a.worktree));
           if (!found) return { denial: 'not_found', message: 'No such worktree.' };
-          return { target: `project:${found.projectId}`, inScope: reachesProject(g, found.projectId), detail: `The command that runs in each new worktree: ${untrusted(String(a.command), CARD_DETAIL_MAX).text}` };
+          return { target: `project:${found.projectId}`, inScope: reachesProject(g, found.projectId), wants: 'set the setup command of new worktrees (you’re asked again before it first runs)', detail: String(a.command), whole: true };
         },
       },
     ]),

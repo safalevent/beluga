@@ -1,14 +1,14 @@
 import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
 import { isoLocal } from '../chat/schedule-model.js';
-import type { BelugaTrigger, GitHubTrigger, OnceTrigger, PlasticTrigger, Sentinel, SentryTrigger, StripeTrigger, Trigger, UptimeTrigger, WebhookAddress, WebhookTrigger } from '@beluga/core/sentinel/model.js';
+import type { BelugaTrigger, GitHubTrigger, OnceTrigger, PlasticTrigger, Sentinel, SentryTrigger, StripeTrigger, Trigger, UptimeTrigger } from '@beluga/core/sentinel/model.js';
 import { Checkbox, TextInput } from '../components/FormSheet.js';
 import { Icon } from '../components/Icon.js';
 import { Select } from '../components/Select.js';
-import { Button, Tip, cx } from '../components/ui.js';
-import { toast, useApi, useApp, useBeluga } from '../lib/beluga.js';
-import { copyText } from '../lib/copy.js';
-import { openSheet } from '../lib/sheets.js';
-import { type EventCard, GITHUB_MINUTES, SIGNATURES, UPTIME_MINUTES, WEBHOOK_MOVES, eventCards, eventSentence, looksLikeUrl, troubleOf } from './sentinel-model.js';
+import { cx } from '../components/ui.js';
+import { useApi, useApp } from '../lib/beluga.js';
+import { ComputerFields } from './ComputerFields.js';
+import { WebhookFields } from './WebhookFields.js';
+import { type EventCard, GITHUB_MINUTES, UPTIME_MINUTES, eventCards, eventSentence, looksLikeUrl, troubleOf } from './sentinel-model.js';
 import { useDraft } from './use-draft.js';
 import s from './sentinel.module.css';
 
@@ -24,7 +24,7 @@ export function EventControls({ item, save }: { item: Sentinel; save: Save }) {
   const t = item.trigger;
   const trouble = useApp((st) => troubleOf(st.sentinel, item));
   const project = useApp((st) => st.projects.find((p) => p.id === item.projectId));
-  const repo = useRepo(t.kind === 'github' ? item.projectId : undefined);
+  const repo = useRepo(t.kind === 'github' || t.kind === 'webhook' ? item.projectId : undefined);
   const set = (next: Trigger): void => save({ trigger: next });
   const cards = eventCards(t.kind);
   const sentence = eventSentence(t, { ...(project ? { project: project.name } : {}), ...(repo ? { repo } : {}), ...(project?.plastic?.branch ? { branch: project.plastic.branch } : {}) });
@@ -36,7 +36,8 @@ export function EventControls({ item, save }: { item: Sentinel; save: Save }) {
       {t.kind === 'stripe' ? <StripeFields t={t} project={project?.name} /> : null}
       {t.kind === 'uptime' ? <UptimeFields t={t} set={set} /> : null}
       {t.kind === 'sentry' ? <SentryFields t={t} set={set} /> : null}
-      {t.kind === 'webhook' ? <WebhookFields t={t} item={item} set={set} /> : null}
+      {t.kind === 'webhook' ? <WebhookFields t={t} item={item} set={set} repo={repo} /> : null}
+      {t.kind === 'computer' ? <ComputerFields t={t} set={set} /> : null}
       {t.kind === 'plastic' ? <PlasticFields t={t} set={set} branch={project?.plastic?.branch} /> : null}
       {sentence ? <p className={s.eventSentence}>{sentence}</p> : null}
       {trouble ? (
@@ -267,81 +268,5 @@ function SentryFields({ t, set }: { t: SentryTrigger; set: (t: Trigger) => void 
         <TextInput className={s.shortField} value={project.text} onChange={project.change} onBlur={project.flush} mono placeholder="project" aria-label="Sentry project" />
       </span>
     </div>
-  );
-}
-
-function WebhookFields({ t, item, set }: { t: WebhookTrigger; item: Sentinel; set: (t: Trigger) => void }) {
-  const api = useApi();
-  const { client } = useBeluga();
-  const tunnel = useApp((st) => st.sentinel.webhook);
-  const [address, setAddress] = useState<WebhookAddress>();
-  const [turn, setTurn] = useState(0);
-  useEffect(() => {
-    let alive = true;
-    api.sentinel.webhookUrl(item.id).then(
-      (a) => alive && setAddress(a),
-      (err: unknown) => alive && setAddress({ why: err instanceof Error ? err.message : String(err) }),
-    );
-    return () => {
-      alive = false;
-    };
-  }, [item.id, item.paused, tunnel?.url, tunnel?.ready, turn]);
-  const copy = (text: string, what: string): void => void copyText(text).then(() => toast(client, `Copied ${what}`, 'success'));
-  const rotate = (): void =>
-    openSheet({
-      kind: 'confirm',
-      title: `A new secret for “${item.name}”?`,
-      message: 'Its URL and its signing secret change, and the old ones stop working at once: whatever posts to it (GitHub, Stripe) needs the new URL, and GitHub the new secret.',
-      confirm: 'Rotate Secret',
-      destructive: true,
-      run: () =>
-        void api.sentinel.rotateSecret(item.id).then(
-          (a) => {
-            setAddress(a);
-            setTurn((n) => n + 1);
-            toast(client, 'A new secret: copy the new URL', 'success');
-          },
-          (err: unknown) => toast(client, err instanceof Error ? err.message : String(err), 'error'),
-        ),
-    });
-  // GitHub's form asks for the signing secret, never the one in the URL.
-  const secret = address?.signingSecret;
-  return (
-    <>
-      <div className={s.field}>
-        <span className={s.fieldLabel}>URL</span>
-        <div className={s.urlRow}>
-          <input className={cx(s.copyField, 'selectable')} readOnly value={address?.url ?? ''} placeholder={address?.why ?? 'Looking…'} aria-label="Webhook URL" data-testid="webhook-url" onFocus={(e) => e.currentTarget.select()} />
-          <Button size="small" icon="copy" disabled={!address?.url} onClick={() => address?.url && copy(address.url, 'the webhook URL')}>
-            Copy
-          </Button>
-        </div>
-        <span className={s.hintLine}>{address?.url && address.why ? `${address.why}. ` : ''}{WEBHOOK_MOVES}</span>
-      </div>
-      <div className={s.controlRow}>
-        <span className={s.controlLabel}>Signature</span>
-        <Select
-          label="Signature"
-          size="small"
-          value={t.signature ?? 'none'}
-          options={SIGNATURES}
-          onChange={(v) => {
-            const { signature: _s, ...rest } = t;
-            set(v === 'none' ? rest : { ...rest, signature: v });
-          }}
-        />
-        {t.signature === 'github' && secret ? (
-          <Tip label="GitHub’s webhook form asks for it as its Secret">
-            <Button size="small" variant="quiet" icon="copy" onClick={() => copy(secret, 'the secret')}>
-              Copy Secret
-            </Button>
-          </Tip>
-        ) : null}
-        <span className={s.grow} />
-        <Button size="small" variant="quiet" icon="refresh" onClick={rotate}>
-          Rotate Secret…
-        </Button>
-      </div>
-    </>
   );
 }

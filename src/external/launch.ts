@@ -23,7 +23,9 @@ import { sessionPeers } from './adapters/session-peers.js';
 import { sessionWorkspace } from './adapters/session-workspace.js';
 import { REMOTE_FULL_WARNING } from '../shared/remote-full.js';
 import { subscribedModels } from '../shared/subscriptions.js';
+import { insideTool, looksOnly } from './domain/inside.js';
 import { LIMITS } from './domain/limits.js';
+import type { ExternalToolDef } from './adapters/mcp-tools.js';
 import { DISCOVERY_TOOLS } from './domain/tools.js';
 import { attachExternal, detachExternal } from './registry.js';
 import { ExternalService } from './service.js';
@@ -42,14 +44,17 @@ export function launchExternal(deps: { readonly session: Session; readonly log?:
   const workspace = sessionWorkspace(deps.session);
   // A tool named for git is refused on a Plastic project, with the Plastic tool's name (B2-56).
   const others = refusedOnPlastic([...stateTools(sessionState(deps.session), chats), ...workspaceTools(reads, workspace, chats), ...peerTools(sessionPeers(deps.session)), ...methodTools(rowsHere(ALL_METHOD_ROWS), reads, methods, chats.startedBy), ...fileTools(reads, sessionFiles(deps.session), methods), ...peopleTools(methods)], workspace.plastic);
+  const shows = (def: ExternalToolDef): boolean => !isPlasticOnlyTool(def.name) || deps.session.store.getState().projects.some((p) => p.plastic);
+  const inside = others.filter((def) => insideTool(def.name));
   const service = new ExternalService({
     ...(deps.log ? { log: deps.log } : {}),
-    tools: withDiscovery([...readTools(reads, { alsoTools: [...chatControl.map((t) => t.name), ...DISCOVERY_TOOLS], moreTools: others.length }), ...chatControl], others, (def) => !isPlasticOnlyTool(def.name) || deps.session.store.getState().projects.some((p) => p.plastic)),
+    tools: withDiscovery([...readTools(reads, { alsoTools: [...chatControl.map((t) => t.name), ...DISCOVERY_TOOLS], moreTools: others.length }), ...chatControl], others, shows),
+    inside: { all: withDiscovery([], inside, shows), looks: withDiscovery([], inside.filter((def) => looksOnly(def.name)), shows) },
     // A card with no chat waits in the agent's own place, not in the group chat.
     // The agent is the card's peer: its cap on waiting cards applies and a stop finds them. The answer is only for this call, and writes no trust.
     ask: (title, detail, once, card, signal) => {
       let full = false;
-      return deps.session.host.ask('tool', title, detail, card ? externalRequester(card.agentId) : undefined, card?.chatId ? `ws:${card.chatId}` : card ? externalRequester(card.agentId) : 'room', { once, call: true, ...(card ? { asker: card.agent } : {}), ...(signal ? { signal } : {}), onFull: () => (full = true) }).then((answer) => (full ? 'full' : answer));
+      return deps.session.host.ask('tool', title, detail, card ? externalRequester(card.agentId) : undefined, card?.chatId ? `ws:${card.chatId}` : card ? externalRequester(card.agentId) : 'room', { once, call: true, ...(card ? { asker: card.agent } : {}), ...(card?.whole ? { whole: true } : {}), ...(signal ? { signal } : {}), onFull: () => (full = true) }).then((answer) => (full ? 'full' : answer));
     },
     stopWork: (grantId) => stopAgentWork(deps.session, grantId),
     starting: () => !deps.session.store.getState().projectsLoaded,

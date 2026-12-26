@@ -19,7 +19,7 @@ describe('Ask Claude, then Notify me', () => {
     // While it runs, the conversation's Claude is told it's a sentinel run (your own runs only).
     const told = s.sentinels.forRun(asked.channel, 'p-me')!;
     expect(told).toMatchObject({ inRun: true, access: 'look' });
-    expect(told.brief).toContain('This is a run of the sentinel “Morning brief”');
+    expect(told.brief).toContain('This is a run of the whale “Morning brief”');
     expect(told.brief).toContain('<sentinel_trigger>\nYou pressed Run');
     expect(told.brief).toContain('label sentinel:morning-brief');
     expect(told.tools.stop).toBeDefined();
@@ -60,7 +60,7 @@ describe('Ask Claude, then Notify me', () => {
     const made = s.sentinels.create({ name: 'Deps', projectId: 'api', access: 'work', steps: [{ kind: 'claude', where: 'worktree', prompt: 'Update' }] });
     const run = s.sentinels.start(made.id, 'you');
     await until(ended(s, run.id));
-    expect(s.made[0]).toMatchObject({ kind: 'worktree', projectId: 'api', name: expect.stringMatching(/^sentinel Deps \d{6}$/) });
+    expect(s.made[0]).toMatchObject({ kind: 'worktree', projectId: 'api', name: expect.stringMatching(/^whale Deps \d{6}$/) });
     expect(s.sentinels.runGet(run.id).run).toMatchObject({ worktreeId: 'w1', state: 'done' });
     expect(s.archived).toEqual(['w1']);
   });
@@ -136,7 +136,7 @@ describe('Run a script', () => {
 describe('steps from later phases', () => {
   it('access is checked when a step is added', () => {
     const s = setup();
-    expect(() => s.sentinels.create({ name: 'X', projectId: 'api', access: 'look', steps: [{ kind: 'claude', where: 'worktree', prompt: 'fix' }] })).toThrow('needs Work access; this sentinel has Look');
+    expect(() => s.sentinels.create({ name: 'X', projectId: 'api', access: 'look', steps: [{ kind: 'claude', where: 'worktree', prompt: 'fix' }] })).toThrow('needs Work access; this whale has Look');
     const ok = s.sentinels.create({ name: 'X', projectId: 'api', access: 'work', steps: [{ kind: 'claude', where: 'worktree', prompt: 'fix' }] });
     expect(() => s.sentinels.update(ok.id, { access: 'look' })).toThrow('needs Work access');
   });

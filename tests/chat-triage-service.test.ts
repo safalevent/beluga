@@ -5,13 +5,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type NoticeEvent, Notifier } from '../src/core/notify.js';
 import { type DomainState, type LogItem, Store, initialState } from '../src/core/store.js';
 import type { PendingQuestion } from '../src/core/collab-store.js';
+import { triageAsMember, triageInChat } from '../src/core/triage/guests.js';
 import { TriageService } from '../src/core/triage/service.js';
 import type { Issue } from '../src/core/board/model.js';
 import { normalizeBody } from '../src/core/plans/edit.js';
 import type { Plan } from '../src/core/plans/model.js';
-import { categoryOf } from '../src/core/triage/model.js';
+import { categoryOf, triageKey } from '../src/core/triage/model.js';
 import { NO_SORTING, type Sorting } from '../src/shared/sorting.js';
-import { triageFacts } from '../src/core/triage/facts.js';
+import { laterUntil, mutedChat, triageFacts } from '../src/core/triage/facts.js';
 import { encodeFailure } from '../src/shared/run-failure.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
 import type { WorktreeEvent } from '../src/core/workspace-controller.js';
@@ -820,5 +821,176 @@ describe('on a factory, where members sort their chats differently', () => {
     expect(category(store)).toBe('snoozed');
     say('ann');
     expect(category(store)).toBe('active');
+  });
+
+  describe('a member let in to a chat sorts it for themselves', () => {
+    // w1 is Ann's, and lets Cat in. Cat settles on merge and after a day; Ann's settings are above.
+    const cats: Sorting = { chatCategories: true, settleOnMerge: true, settleIdleDays: 1, archiveSettledDays: 1 };
+    let people: Map<string, readonly string[]>;
+    let asker: string | undefined;
+    let told: string[];
+    let hidden: string | undefined;
+    const archived: string[] = [];
+    const shared = (store: Store): TriageService => {
+      const service = new TriageService({
+        store,
+        file,
+        notify: (e) => notices.push(e),
+        notifyMember: (peer, e) => void told.push(`${peer} ${e.tag}`),
+        history: () => [],
+        archive: async (id) => archived.push(id) > 0,
+        now: () => Date.now(),
+        members: {
+          ownerOf: (c) => owners[c],
+          sortingOf: (c) => sorting[owners[c]!] ?? NO_SORTING,
+          guests: { people: () => people, sees: (_peer, id) => id !== hidden, sortingFor: (peer) => (peer === 'cat' ? cats : NO_SORTING), asker: () => asker, turnOf: () => asker },
+        },
+      });
+      services.push(service);
+      return service;
+    };
+    const as = (who: string | undefined, fn: () => void): void => {
+      asker = who;
+      try {
+        fn();
+      } finally {
+        asker = undefined;
+      }
+    };
+    const seen = (store: Store, peer: string) => triageAsMember(store.getState(), peer).triage[CH];
+    beforeEach(() => {
+      people = new Map([['w1', ['ann', 'cat']], ['w2', ['bob']]]);
+      told = [];
+      hidden = undefined;
+      archived.length = 0;
+    });
+
+    it('their Settle, Remind Me Later and the ways back change only their own record, also after a restart', () => {
+      const store = makeStore(false);
+      const service = shared(store);
+      service.syncGuests();
+      const anns = store.getState().triage;
+      as('cat', () => service.settle(CH));
+      expect(seen(store, 'cat')?.settled?.why).toBe('you');
+      as('cat', () => service.unsettle(CH));
+      expect(seen(store, 'cat')?.settled).toBeUndefined();
+      as('cat', () => service.snooze(CH, NOW + HOUR));
+      expect(store.getState().triage).toBe(anns);
+      as('ann', () => service.settle(CH));
+      expect(seen(store, 'cat')?.snoozed).toBeDefined();
+      service.stop();
+      const again = makeStore(false);
+      shared(again);
+      expect([seen(again, 'cat')?.snoozed?.until, seen(again, 'ann')?.settled?.why]).toEqual([NOW + HOUR, 'you']);
+    });
+
+    it('settles by itself by their settings, and never archives by them', async () => {
+      const store = makeStore(false);
+      shared(store).syncGuests();
+      vi.setSystemTime(NOW + 1.5 * 24 * HOUR);
+      vi.advanceTimersByTime(61_000);
+      expect([seen(store, 'cat')?.settled?.why, seen(store, 'ann')?.settled]).toEqual(['idle', undefined]);
+      vi.setSystemTime(NOW + 2.9 * 24 * HOUR);
+      vi.advanceTimersByTime(61_000);
+      expect(archived).toEqual([]);
+      run(store, 'started');
+      expect(seen(store, 'cat')?.settled).toBeUndefined();
+    });
+
+    it('their reminder reaches them alone, and waits until they are linked', () => {
+      const store = makeStore(false);
+      const service = shared(store);
+      as('cat', () => service.snooze(CH, NOW + HOUR));
+      vi.setSystemTime(NOW + 2 * HOUR);
+      vi.advanceTimersByTime(61_000);
+      expect([told, seen(store, 'cat')?.snoozed !== undefined]).toEqual([[], true]);
+      store.dispatch({ type: 'askers', askers: { cat: true } });
+      expect([told, notices, seen(store, 'cat')?.snoozed]).toEqual([['cat woke'], [], undefined]);
+    });
+
+    it('the owner’s answer and mute leave their record alone, on a chat with a plan too; their own answer brings it back', () => {
+      const store = makeStore(false);
+      const service = shared(store);
+      as('cat', () => service.snooze(CH, NOW + HOUR));
+      const answer = (who: string): void => {
+        store.dispatch({ type: 'question_add', question: question(who) });
+        as(who, () => store.dispatch({ type: 'question_remove', qid: who }));
+      };
+      answer('ann');
+      expect(seen(store, 'cat')?.snoozed).toBeDefined();
+      answer('cat');
+      expect(seen(store, 'cat')?.snoozed).toBeUndefined();
+
+      store.dispatch({ type: 'plan_put', plan: { id: 'pl', home: CH, status: 'active', repos: [], body: normalizeBody({ title: 'P', summary: 's' } as never), createdAt: NOW, updatedAt: NOW } as never });
+      as('ann', () => service.mute(CH));
+      expect(['cat', 'ann'].map((who) => mutedChat(triageAsMember(store.getState(), who), CH))).toEqual([false, true]);
+    });
+
+    it('let in to a thread only, its merge settles it for them, and their mute and snooze are its own', () => {
+      const store = makeStore(false, [project(ws('w1', { thread: { parent: 'ws:w2' } } as never), ws('w2', { kind: 'chat' }))]);
+      people = new Map([['w1', ['bob', 'cat']], ['w2', ['bob']]]);
+      hidden = 'w2';
+      const service = shared(store);
+      service.syncGuests();
+      store.dispatch({ type: 'pr', id: 'w1', pr: { number: 7, state: 'MERGED', title: 't', url: 'https://x' } } as never);
+      expect(seen(store, 'cat')?.settled?.why).toBe('pr_merged');
+      expect(settled(store)).toEqual([]);
+
+      as('bob', () => service.snooze('ws:w2', NOW + HOUR));
+      expect(laterUntil(triageInChat(store.getState(), 'cat', CH), CH)).toBeUndefined();
+      as('cat', () => (service.snooze(CH, NOW + 2 * HOUR), service.mute(CH)));
+      const cats = triageInChat(store.getState(), 'cat', CH);
+      expect([laterUntil(cats, CH), mutedChat(cats, CH)]).toEqual([NOW + 2 * HOUR, true]);
+      expect(store.getState().triage['ws:w2']).toMatchObject({ snoozed: { until: NOW + HOUR } });
+      expect(store.getState().triage['ws:w2']?.muted).toBeUndefined();
+
+      // The settle they ask its agent for doesn't hear the chat they can't see.
+      as('cat', () => service.wake(CH));
+      run(store, 'started', 'r1');
+      run(store, 'started', 'r2', 'ws:w2');
+      as('cat', () => service.settleAfterRun(CH, { run: 'r1', turn: 'r1' }));
+      run(store, 'text', 'r2', 'ws:w2');
+      chat(store, 'me', 'go on', { channel: 'ws:w2' });
+      run(store, 'done', 'r1');
+      expect(seen(store, 'cat')?.settled?.why).toBe('you');
+      expect(store.getState().triage['ws:w2']?.settled).toBeUndefined();
+    });
+
+    it('sees only a worktree of a plan: the owner’s mute of the plan is not theirs', () => {
+      const body = normalizeBody({ title: 'P', goal: 'g', milestones: [{ id: 'one', title: 'One', tasks: [{ id: 'a', title: 'A', issueId: 'ia' }] }] });
+      const plan = { id: 'pl', defaultProject: 'p1', perRepo: true, home: 'ws:w2', status: 'active', body, draftRev: 1, autonomy: 'gated', maxParallel: 3, paused: false, testsAt: 'end', runs: {}, activity: [], createdAt: 0, updatedAt: 0 } as Plan;
+      const base = makeStore(false).getState();
+      const store = new Store({ ...base, board: { ...base.board, issues: [{ id: 'ia', key: 'X-1', projectId: 'p1', status: 'in_progress', worktrees: ['w1'] } as unknown as Issue] }, plans: { ...base.plans, plans: [plan] } });
+      people = new Map([['w1', ['bob', 'cat']], ['w2', ['bob']]]);
+      hidden = 'w2';
+      const service = shared(store);
+      as('bob', () => service.mute('ws:w2'));
+      expect(triageKey(store.getState(), CH)).toBe('plan:pl');
+      expect(['bob', 'cat'].map((who) => mutedChat(triageInChat(store.getState(), who, CH), CH))).toEqual([true, false]);
+    });
+
+    it('becoming the owner keeps how they sorted it', () => {
+      const store = makeStore(false);
+      const service = shared(store);
+      as('ann', () => service.settle(CH));
+      as('cat', () => service.snooze(CH, NOW + HOUR));
+      owners[CH] = 'cat';
+      service.syncGuests();
+      owners[CH] = 'ann';
+      expect(store.getState().triage[CH]).toMatchObject({ snoozed: { until: NOW + HOUR } });
+      expect(store.getState().triage[CH]?.settled).toBeUndefined();
+    });
+
+    it('losing the access ends their record; whoever was never let in has none', () => {
+      const store = makeStore(false);
+      const service = shared(store);
+      as('cat', () => service.snooze(CH, NOW + HOUR));
+      people = new Map([['w1', ['ann']], ['w2', ['bob']]]);
+      service.syncGuests();
+      expect(store.getState().guestTriage).toEqual({});
+      const before = store.getState().triage;
+      for (const who of ['cat', 'bob']) expect(() => as(who, () => service.settle(CH))).toThrow(/let in/);
+      expect(store.getState().triage).toBe(before);
+    });
   });
 });

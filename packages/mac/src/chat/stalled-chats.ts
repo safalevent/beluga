@@ -36,7 +36,7 @@ function titleOf(state: StalledState, channel: string): string | undefined {
     return ws && !ws.archived ? ws.name : undefined;
   }
   if (channel.startsWith('mac:')) return assistantChatTitle(channel, state.log);
-  return 'Sentinel chat';
+  return 'Pod chat';
 }
 
 /** Every chat whose newest run is yours and stopped on a dropped connection, a failed API or a crash, with nothing running there now. */

@@ -119,7 +119,7 @@ class TilePickerActivity : Activity() {
     words.addView(text(15f, R.color.beluga_widget_text, bold = true, value = t.title).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
     val sub = when {
       t.note != null -> t.note
-      t.kind == "text" -> t.text?.lineSequence()?.firstOrNull { it.isNotBlank() } ?: "Words, after its sentinel runs"
+      t.kind == "text" -> t.text?.lineSequence()?.firstOrNull { it.isNotBlank() } ?: "Words, after its whale runs"
       t.change != null -> listOfNotNull(t.change, t.vs).joinToString(" ")
       t.kind == "chart" -> "Over time"
       else -> t.project ?: "A number"
@@ -147,7 +147,7 @@ class TilePickerActivity : Activity() {
         14f,
         R.color.beluga_widget_text2,
         value = if (neverGot) "Open Beluga on this phone while your Mac is awake: your boards' tiles come over, then add the widget again."
-        else "Put a number on a board in Beluga › Sentinel on your Mac, then add the widget again.",
+        else "Put a number on a board in Beluga › Pod on your Mac, then add the widget again.",
       ),
     )
     val open = text(15f, R.color.beluga_widget_card, bold = true, value = "Open Beluga").apply {

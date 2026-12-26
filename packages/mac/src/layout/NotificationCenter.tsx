@@ -1,14 +1,18 @@
 import { useRemoteAttention } from '../machines/remote-attention.js';
+import { canPutAway, isOnlyNews } from '@beluga/companion/needs-you.js';
+import { useFactories } from '../factory/join/factories.js';
 import { machineClientOf } from '../machines/pane-clients.js';
 import { onMachine } from '../machines/pane-model.js';
 import * as Popover from '@radix-ui/react-popover';
 import { useEffect, useState } from 'react';
 import type { View } from '@beluga/core/store.js';
+import type { ApiProxy } from '@beluga/ipc/client.js';
 import type { Method } from '@beluga/ipc/api.js';
 import type { Notice } from '@beluga/core/work-store.js';
 import { dndActive, dndLabel } from '@beluga/shared/quiet.js';
 import { type NoticeFilter, type NoticeLook, NOTICE_FILTERS, filterNotices, foldPlanNotices, groupNotices, noticeAgo, noticeLook, noticeSetting } from '@beluga/ui/notice-models.js';
 import { notifyKindLabel } from '../dialogs/NotificationSettings.js';
+import { giverOfNeed } from '@beluga/core/team/model.js';
 import { planTitle } from '@beluga/core/plans/model.js';
 import { Icon, type IconName } from '../components/Icon.js';
 import { Button, Empty as EmptyState, IconButton, Tip, cx } from '../components/ui.js';
@@ -151,12 +155,16 @@ function PlanFold({ plan, notices, now, onOpen }: { plan: string; notices: reado
   );
 }
 
+/** A card's tasks: this many at first, and this many more with each Show More. */
+const TASKS_FIRST = 5;
+const TASKS_MORE = 10;
+
 /** What a request is, for its icon. */
 function waitingIcon(w: Waiting): IconName {
   const id = w.item.id;
   if (id.startsWith('friend:') || id.startsWith('knock:') || id.startsWith('join:')) return 'person';
   if (id.startsWith('team:')) return 'people';
-  if (id.startsWith('team-task:')) return 'task';
+  if (giverOfNeed(id) !== undefined) return 'task';
   if (id.startsWith('sentinel:')) return 'merge';
   if (w.item.kind === 'question' || w.item.kind === 'confirm') return 'chat';
   if (w.item.kind === 'decision') return 'flag';
@@ -180,7 +188,9 @@ function WaitingRow({ w, now, close, on }: { w: Waiting; now: number; close: () 
   const api = useApi();
   const go = useGo();
   const [busy, setBusy] = useState(false);
-  const { item } = w;
+  /** How many of its tasks are listed (0: closed). */
+  const [listed, setListed] = useState(0);
+  const { item, tasks } = w;
   const answer = (a: WaitingAction): void => {
     setBusy(true);
     (client.call as (m: Method, ...args: unknown[]) => Promise<unknown>)(a.method as Method, ...a.args).then(
@@ -194,6 +204,8 @@ function WaitingRow({ w, now, close, on }: { w: Waiting; now: number; close: () 
   // Answered in a sheet that shows all of it (a teammate's ask for env keys: every name, to tick). Here only: one of your computers' opens its page.
   const sheet = on ? undefined : w.sheet;
   const open = (): void => {
+    // Several tasks behind one card: they're listed right here, each opening its page.
+    if (tasks) return setListed((n) => (n ? 0 : TASKS_FIRST));
     if (sheet) openSheet(sheet);
     else if (w.view) (on?.open ?? go)(w.view);
     else return;
@@ -221,7 +233,7 @@ function WaitingRow({ w, now, close, on }: { w: Waiting; now: number; close: () 
   return (
     <ActionsContext items={items}>
       <li className={cx(s.row, s.unread, s.waiting)} data-need={item.id}>
-        <button type="button" className={s.rowMain} onClick={open} disabled={!w.view && !sheet} aria-label={`${item.title}${w.place ? `, in ${w.place}` : ''}`}>
+        <button type="button" className={s.rowMain} onClick={open} disabled={!w.view && !sheet && !tasks} {...(tasks ? { 'aria-expanded': listed > 0 } : {})} aria-label={`${item.title}${w.place ? `, in ${w.place}` : ''}`}>
           <span className={cx(s.tile, s.tone_warn)}>
             <Icon name={waitingIcon(w)} size={14} />
           </span>
@@ -231,6 +243,32 @@ function WaitingRow({ w, now, close, on }: { w: Waiting; now: number; close: () 
           </span>
           <span className={s.time}>{item.askedAt ? noticeAgo(item.askedAt, now) : 'now'}</span>
         </button>
+        {tasks && listed ? (
+          <ul className={cx(s.list, s.given)}>
+            {tasks.slice(0, listed).map((t) => (
+              <li key={t.id} className={s.row}>
+                <button
+                  type="button"
+                  className={s.givenTask}
+                  onClick={() => {
+                    (on?.open ?? go)({ kind: 'task', id: t.id });
+                    close();
+                  }}
+                >
+                  <span className={s.givenKey}>{t.key}</span>
+                  <span className={s.givenTitle}>{t.title}</span>
+                </button>
+              </li>
+            ))}
+            {tasks.length > listed ? (
+              <li>
+                <button type="button" className={s.link} onClick={() => setListed((n) => n + TASKS_MORE)}>
+                  Show {Math.min(TASKS_MORE, tasks.length - listed)} more
+                </button>
+              </li>
+            ) : null}
+          </ul>
+        ) : null}
         <span className={s.answers}>
           {typed ? (
             <Button size="small" variant="primary" disabled={!w.view} onClick={open}>
@@ -285,6 +323,14 @@ function Center({ close }: { close: () => void }) {
   const groups = groupNotices(filterNotices(history, filter), now);
   const go = useGo();
   const quiet = dndActive(notify, now);
+  // Your other computers' cards are in this list too. A factory's inbox is its whole team's, so not that one.
+  const factories = useFactories();
+  const others = useRemoteAttention().filter((r) => !factories.some((f) => f.id.startsWith(r.machine.id)));
+  const shown = [...waiting, ...others.flatMap((r) => r.waiting)];
+  const everywhere = (act: (there: ApiProxy) => Promise<unknown>): void => {
+    const all = [api, ...others.flatMap((r) => machineClientOf(r.machine.id)?.api ?? [])];
+    for (const there of all) act(there).catch((e: unknown) => toast(client, e instanceof Error ? e.message : String(e), 'error'));
+  };
 
   const open = (n: Notice): void => {
     const places = client.store.getState();
@@ -307,10 +353,10 @@ function Center({ close }: { close: () => void }) {
     <>
       <header className={s.head}>
         <h2 className={s.heading}>Notifications</h2>
-        <button type="button" className={s.link} disabled={!unread} onClick={() => void api.inbox.read()}>
+        <button type="button" className={s.link} disabled={!unread && !shown.some((w) => isOnlyNews(w.item))} onClick={() => everywhere((there) => there.inbox.read())}>
           Mark all read
         </button>
-        <button type="button" className={s.link} disabled={!inbox.length} onClick={() => void api.inbox.clear()}>
+        <button type="button" className={s.link} disabled={!inbox.length && !shown.some((w) => canPutAway(w.item))} onClick={() => everywhere((there) => there.inbox.clear())}>
           Clear all
         </button>
         <IconButton

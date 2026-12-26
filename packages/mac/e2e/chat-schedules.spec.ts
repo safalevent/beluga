@@ -66,7 +66,7 @@ test('the Info panel lists the chat’s schedule; Run Now runs it and the switch
 
   // A click on the row opens the sentinel's page.
   await row.getByRole('button', { name: /Morning status/ }).first().click();
-  await expect(page.locator('main').getByRole('textbox', { name: 'Name', exact: true })).toHaveValue('Morning status');
+  await expect(page.locator('main').getByRole('textbox', { name: 'What it does' })).toHaveValue('Morning status');
 });
 
 const box = (page: Page) => page.locator('textarea[data-composer]');

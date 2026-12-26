@@ -1,5 +1,6 @@
 import { homeWidgets } from '../modules/home-widgets';
 import type { WidgetsView } from './link/protocol';
+import { drawnFor } from './widget-art';
 import { store } from './store';
 
 /**
@@ -38,7 +39,8 @@ function hand(): void {
   const tiles = JSON.stringify(v.data.tiles);
   if (tiles === last) return;
   last = tiles;
-  homeWidgets.set(JSON.stringify({ tiles: v.data.tiles, got: v.at }));
+  // Drawn here with the board's own code; the widget only paints it.
+  homeWidgets.set(JSON.stringify({ ...drawnFor(v.data.tiles), got: v.at }));
 }
 
 const waiting = new Set<string>();

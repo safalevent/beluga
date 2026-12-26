@@ -34,7 +34,7 @@ describe('the setting', () => {
 
 describe.each([
   ['Your Mac', mac, 'Your Mac chats'],
-  ['Sentinel', sentinel, 'Sentinel chats'],
+  ['Pod', sentinel, 'Pod chats'],
 ] as const)('%s chats', (_name, make, what) => {
   it('stops at the limit, pointing to Settings', () => {
     const s = store(3);

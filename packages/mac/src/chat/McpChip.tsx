@@ -5,7 +5,7 @@ import { Icon } from '../components/Icon.js';
 import { Dot, cx } from '../components/ui.js';
 import { useApp, useBeluga } from '../lib/beluga.js';
 import { myRuntime } from './ModelPicker.js';
-import { MCP_FROM, MCP_STATUS, checkMcp, mcpRuntimeOf, mcpSummary, signInMcp, useMcp } from '../lib/mcp.js';
+import { MCP_FROM, checkMcp, mcpRuntimeOf, mcpStatus, mcpSummary, signInMcp, useMcp } from '../lib/mcp.js';
 import { openExternal } from '../lib/system.js';
 import s from './mcp.module.css';
 
@@ -62,7 +62,7 @@ export function McpChip() {
           <ul className={s.list}>
             {rows.map((row) => (
               <li key={row.name} className={s.row}>
-                <Dot tone={MCP_STATUS[row.status].tone} />
+                <Dot tone={mcpStatus(row).tone} />
                 <span className={s.name}>
                   {row.label}
                   <span className={s.from}>{MCP_FROM[row.from](row.where)}</span>
@@ -77,7 +77,7 @@ export function McpChip() {
                   </button>
                 ) : (
                   <span className={s.state} title={row.error}>
-                    {MCP_STATUS[row.status].words}
+                    {mcpStatus(row).words}
                   </span>
                 )}
               </li>

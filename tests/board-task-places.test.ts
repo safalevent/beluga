@@ -26,6 +26,7 @@ function setup(places?: TaskPlaces) {
   const store = new Store(initialState('room'));
   store.dispatch({ type: 'projects', projects: [project('api', 'bob-api')] });
   const asked: string[] = [];
+  const followed: unknown[] = [];
   const calls: Array<[string, unknown[]]> = [];
   // The factory's daemon over its link: its project is there already, and it makes the worktree.
   const remote: MoveCaller = {
@@ -57,8 +58,8 @@ function setup(places?: TaskPlaces) {
     sleep: async () => undefined,
   });
   const board = new Board({ store, dir: null, projectName: (id) => store.getState().projects.find((p) => p.id === id)?.name });
-  const work = new BoardWork({ store, board, controller, selfId: () => 'p-me', selfName: () => 'Kay', askClaude: (prompt) => void asked.push(prompt), places: places ?? real });
-  return { store, board, work, calls, asked };
+  const work = new BoardWork({ store, board, controller, selfId: () => 'p-me', selfName: () => 'Kay', askClaude: (prompt) => void asked.push(prompt), places: places ?? real, followAway: (t) => void followed.push(t) });
+  return { store, board, work, calls, asked, followed };
 }
 
 /** A board whose task has a worktree here, and the real place rules over a move that lands (or does what `there` says). */
@@ -87,6 +88,15 @@ const toolCall = (work: BoardWork, name: string, channel = 'room') => {
 };
 
 describe('a board task started on a factory (BLG-1666)', () => {
+  it('started from a sentinel’s own chat it is followed there, so its result comes back to that chat', async () => {
+    const { board, work, followed } = setup();
+    const own = 'sentinel-chat:bpearl';
+    const t = board.create({ projectId: 'api', title: 'Fix login' }, work.me());
+    const { start } = work.forRun(own, 'p-me')!.tools!;
+    expect(await start(t.key, { place: 'lucebox', forChat: own })).toContain('comes back to this chat');
+    expect(followed).toMatchObject([{ parent: own, worktree: 'there-1', state: 'running', title: `${t.key} Fix login` }]);
+  });
+
   it('its first run there uses the model and Runs With asked for, and the task keeps where it runs', async () => {
     const { board, work, calls, asked } = setup();
     const t = board.create({ projectId: 'api', title: 'Fix login', brief: { goal: 'Login works again.' } }, work.me());

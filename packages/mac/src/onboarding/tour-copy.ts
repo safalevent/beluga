@@ -44,9 +44,9 @@ export const TOUR_COPY: Readonly<Partial<Record<Step, TourCopy>>> = {
     hint: 'Click Share, choose what Ada can do, then Invite.',
   },
   sentinel: {
-    title: 'Start work every morning, or when tests fail.',
-    body: 'Describe it in one sentence. When the moment comes, your agent does the work and leaves you a report.',
-    hint: 'Pick one to watch it run.',
+    title: 'Have someone keep an eye on things.',
+    body: 'Tell a whale what you want in one sentence. It works while you don’t, and comes to you when there is something to decide.',
+    hint: 'Pick one, then tap an answer.',
   },
   earnings: {
     title: 'See what each project earns.',

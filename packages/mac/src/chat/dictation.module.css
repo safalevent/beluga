@@ -25,7 +25,7 @@
 }
 /* The field keeps its place under the words, unseen; they take over in one frame, both ways. */
 :global([data-voice-field]) {
-  transition: min-height 260ms var(--ease-out);
+  transition: height 260ms var(--ease-out);
 }
 :global([data-voice-field]) > * {
   opacity: 0;
@@ -34,8 +34,13 @@
 :global([data-voice]) button {
   transition: opacity 220ms ease;
 }
-:global([data-voice]) button:not([data-voice-keep] *) {
+:global([data-voice='']) button:not([data-voice-keep] *) {
   opacity: 0.4;
+}
+/* The words are in: the microphone, Send and what's beside it come back as the last letters land. */
+:global([data-voice='landing']) .mic,
+:global([data-voice='landing']) .mic ~ * {
+  animation: appear 260ms ease both;
 }
 .controls ~ * {
   display: none;
@@ -128,6 +133,10 @@
 }
 .after {
   color: var(--text-3);
+  transition: color 260ms ease;
+}
+.landed .after {
+  color: var(--text);
 }
 .unbroken {
   white-space: nowrap;
@@ -239,6 +248,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  :global([data-voice='landing']) .mic,
+  :global([data-voice='landing']) .mic ~ *,
   .letter,
   .caret,
   .esc,
@@ -248,6 +259,7 @@
     animation: none;
   }
   .unfold,
+  .after,
   :global([data-voice-field]) {
     transition: none;
   }

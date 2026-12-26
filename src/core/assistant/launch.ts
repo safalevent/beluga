@@ -32,6 +32,7 @@ export function launchAssistant(host: { readonly session: Session; readonly stor
     startTask: async (key, chat) => {
       const board = boardOf(session);
       if (!board) throw new Error('Tasks need the Beluga app');
+      if (chat) board.checkFree(key, chat);
       const wsId = await board.start(key, { claude: true, quiet: true });
       if (chat) reportBackOf(session)?.started(wsId, { chat, key: board.board.need(key).key });
       return wsId;
@@ -41,6 +42,7 @@ export function launchAssistant(host: { readonly session: Session; readonly stor
       if (!plans) throw new Error('Plans need the Beluga app');
       return plans.create({ projectId, goal }, { quiet: true });
     },
+    viewIn: (channel) => session.host.viewIn(channel),
     archiveWorktree: async (id, chat) => {
       if (!session.workspaces) throw new Error('Archiving needs the Beluga app');
       if (chat) await session.workspaces.askEndSummary(id, 'archive', chat);

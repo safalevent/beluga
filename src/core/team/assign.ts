@@ -8,7 +8,7 @@ import type { Action } from '../store.js';
 import { agentLabel } from '../../shared/agent-label.js';
 import type { TeamBoardSync } from './board-sync.js';
 import type { Field } from './crdt.js';
-import type { TeamAssignment, TeamState } from './model.js';
+import { type TeamAssignment, type TeamState, givenNeedId } from './model.js';
 import type { TeamBoards, TeamPart } from './service.js';
 
 /**
@@ -16,7 +16,8 @@ import type { TeamBoards, TeamPart } from './service.js';
  *
  * - **To a teammate:** the assignee travels with the board. On their Mac it's in My Tasks, and a
  *   teammate's change that makes it theirs notifies them and waits in their inbox (`assigned`; the
- *   phone's NeedsYou card, Got It) until they've seen it.
+ *   phone's NeedsYou card, Got It) until they've seen it. All one teammate gave is one card and one
+ *   notification.
  * - **Not to a teammate's Claude** (BLG-262): giving one a task only pinged them to start, so it's
  *   gone (the board makes one given to someone's Claude theirs). You ask their Claude in a chat with them, @-mentioning the
  *   task. A request sent before that still lands on the task when it's answered: its summary and
@@ -29,7 +30,14 @@ export interface AssignDeps {
   readonly board: Board;
   readonly sync: TeamBoardSync;
   readonly dir: string | null;
+  /** How long a burst is waited for (tests: shorter). */
+  readonly settleMs?: number;
 }
+
+/** Tasks given one after another within this long are told as one. */
+const SETTLE_MS = 5_000;
+/** While someone's last ones still wait for your Got It, their next ones are told at most this often. */
+const GAP_MS = 10 * 60_000;
 
 interface Asked {
   readonly task: string;
@@ -41,6 +49,9 @@ interface Asked {
 export class TeamAssign implements TeamPart {
   private inbox: TeamAssignment[] = [];
   private asked: Asked[] = [];
+  /** Who gave you tasks not told yet: which, and when they're told. */
+  private readonly untold = new Map<string, { readonly ids: Set<string>; readonly timer: NodeJS.Timeout }>();
+  private readonly lastTold = new Map<string, number>();
 
   constructor(
     private readonly team: TeamBoards,
@@ -59,8 +70,22 @@ export class TeamAssign implements TeamPart {
 
   /** You've seen it (Got It): out of your inbox. */
   ack(issueId: string): void {
+    this.seen((a) => a.issueId === issueId);
+  }
+
+  /** Got It on all someone gave you: their one card goes. */
+  ackFrom(byId: string): void {
+    this.seen((a) => a.byId === byId);
+  }
+
+  stop(): void {
+    for (const { timer } of this.untold.values()) clearTimeout(timer);
+    this.untold.clear();
+  }
+
+  private seen(which: (a: TeamAssignment) => boolean): void {
     const before = this.inbox.length;
-    this.inbox = this.inbox.filter((a) => a.issueId !== issueId);
+    this.inbox = this.inbox.filter((a) => !which(a));
     if (this.inbox.length !== before) {
       this.save();
       this.team.publish();
@@ -98,7 +123,39 @@ export class TeamAssign implements TeamPart {
     this.inbox = [...this.inbox.filter((x) => x.issueId !== issue.id), { issueId: issue.id, key: issue.key, title: issue.title, projectId: issue.projectId, byId: giver, by: name, at: this.team.now() }].slice(-50);
     this.save();
     this.team.publish();
-    this.team.deps.notify?.({ kind: 'needsYou', tag: 'task', title: `${name} gave you ${issue.key}`, body: issue.title, need: `team-task:${issue.id}`, key: `team-assign:${issue.id}:${f.l}:${f.a}` });
+    this.tellSoon(giver, issue.id);
+  }
+
+  /** One notice for all someone gives you in a row, not one each. */
+  private tellSoon(giver: string, issueId: string): void {
+    const waiting = this.untold.get(giver);
+    if (waiting) return void waiting.ids.add(issueId);
+    const settle = this.deps.settleMs ?? SETTLE_MS;
+    const last = this.lastTold.get(giver);
+    const unseen = this.inbox.some((a) => a.byId === giver && a.issueId !== issueId);
+    const wait = last !== undefined && unseen ? Math.max(settle, last + GAP_MS - this.team.now()) : settle;
+    const timer = setTimeout(() => this.tell(giver), wait);
+    timer.unref?.();
+    this.untold.set(giver, { ids: new Set([issueId]), timer });
+  }
+
+  private tell(giver: string): void {
+    const ids = this.untold.get(giver)?.ids;
+    this.untold.delete(giver);
+    // Seen or taken back meanwhile: nothing to tell.
+    const given = this.inbox.filter((a) => a.byId === giver && ids?.has(a.issueId));
+    const last = given.at(-1);
+    if (!last) return;
+    const now = this.team.now();
+    this.lastTold.set(giver, now);
+    this.team.deps.notify?.({
+      kind: 'needsYou',
+      tag: 'task',
+      title: `${last.by} gave you ${given.length === 1 ? last.key : `${given.length} tasks`}`,
+      body: given.length === 1 ? last.title : `${given.slice(0, 5).map((a) => a.key).join(', ')}${given.length > 5 ? ` and ${given.length - 5} more` : ''}`,
+      need: givenNeedId(giver),
+      key: `team-assign:${giver}:${last.issueId}:${now}`,
+    });
   }
 
   /** Their Claude's answer to a request sent before BLG-262: proof and a note on the task. */

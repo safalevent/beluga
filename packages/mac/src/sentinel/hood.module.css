@@ -1,0 +1,139 @@
+/* What a sentinel is made of (HoodParts.tsx). --coat, --coat-line: its own colours. */
+.parts {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 7px;
+}
+.part {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+  padding: 11px 12px 10px;
+  border: 0;
+  border-radius: 14px;
+  outline: none;
+  background: color-mix(in srgb, var(--text) 4%, transparent);
+  font: inherit;
+  text-align: left;
+  color: var(--text);
+  cursor: default;
+  transition:
+    background var(--dur) var(--ease-out),
+    scale var(--dur-fast) var(--ease-out);
+}
+.part:hover {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+}
+.part:active {
+  scale: 0.98;
+}
+.part[aria-selected='true'] {
+  background: color-mix(in srgb, var(--coat) 30%, var(--bg-raised));
+}
+:root[data-theme='dark'] .part[aria-selected='true'] {
+  background: color-mix(in srgb, var(--coat) 26%, var(--bg-raised));
+}
+.part:focus-visible {
+  box-shadow: var(--focus-ring);
+}
+.part strong {
+  font-size: 13.5px;
+  font-weight: 620;
+  letter-spacing: -0.01em;
+  line-height: 18px;
+}
+.said {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 11.5px;
+  line-height: 15px;
+  color: var(--text-2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.picture {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 20px;
+  margin-bottom: 7px;
+  --ink: color-mix(in srgb, var(--text) 26%, transparent);
+  --faint: color-mix(in srgb, var(--text) 10%, transparent);
+}
+.part[aria-selected='true'] .picture {
+  --ink: var(--coat-line);
+  --faint: color-mix(in srgb, var(--coat-line) 26%, transparent);
+}
+.line {
+  display: flex;
+  align-items: center;
+}
+.line i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--ink);
+}
+.line i + i {
+  margin-left: 8px;
+  box-shadow: none;
+  position: relative;
+}
+.line i + i::before {
+  content: '';
+  position: absolute;
+  top: 3.5px;
+  right: 9px;
+  width: 8px;
+  height: 2px;
+  background: var(--ink);
+}
+.bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+}
+.bars i {
+  width: 5px;
+  height: 16px;
+  border-radius: 2.5px;
+  background: var(--ink);
+}
+.bars i[data-tone='none'],
+.bars i[data-tone='muted'] {
+  height: 7px;
+  background: var(--faint);
+}
+.bars i[data-tone='error'] {
+  background: var(--error);
+}
+.back {
+  display: block;
+  width: 100%;
+  max-width: 66px;
+  height: 7px;
+  border-radius: 4px;
+  background: var(--faint);
+  overflow: hidden;
+}
+.back i {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: var(--ink);
+}
+.clock {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke-width: 3;
+  transform: rotate(-90deg);
+}
+.clock circle {
+  stroke: var(--faint);
+}
+.clock circle + circle {
+  stroke: var(--ink);
+  stroke-linecap: round;
+}

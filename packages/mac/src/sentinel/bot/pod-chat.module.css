@@ -1,0 +1,65 @@
+/* The chat with all of them (PodChat.tsx): each one's page, with everybody in the water under it (swimmers.module.css). */
+.head {
+  background: none;
+  box-shadow: inset 0 -1px var(--hairline);
+}
+.name {
+  font-size: 17px;
+  font-weight: 660;
+  letter-spacing: -0.017em;
+  line-height: 22px;
+}
+.sub {
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+.pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 260px;
+  height: 24px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 9px;
+  outline: none;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  color: var(--text-2);
+  cursor: default;
+}
+.pick > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pick:is(:hover, [data-state='open'], :focus-visible) {
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+  color: var(--text);
+}
+/* Who answers here: their mark, where one's face is in its own chat. */
+.mark {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--info, var(--accent)) 16%, var(--bg-raised));
+  color: var(--text);
+}
+.meet {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: min(620px, 100%);
+  margin: auto;
+  padding: 24px 0;
+}
+.asks {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 16px;
+}

@@ -18,6 +18,16 @@ export interface PickerState extends SubscribedState {
   readonly models: readonly RuntimeModel[];
   readonly prefs: SubscribedState['prefs'] & { readonly model?: string };
   readonly projects: ReadonlyArray<{ readonly workspaces: ReadonlyArray<{ readonly id: string; readonly agent?: AgentRef; readonly model?: string; readonly subscription?: string; readonly projectId?: string }> }>;
+  /** The Sentinel chats, each with its own pick (a sentinel's own chat is one of them). */
+  readonly sentinel?: { readonly chats?: { readonly chats: readonly ChatPicked[] } };
+}
+
+/** A chat that is no workspace, and what is picked in its message box. */
+interface ChatPicked {
+  readonly channel: string;
+  readonly agent?: AgentRef;
+  readonly model?: string;
+  readonly effort?: Effort | null;
 }
 
 export interface PickerModel extends RuntimeModel {
@@ -53,15 +63,17 @@ export type PickAction = { readonly kind: 'model'; readonly value: string } | { 
 
 const DEFAULT_RUNTIME = 'claude';
 
-const workspaceOf = (state: PickerState, channel: string) => {
+/** The conversation's own pick: its workspace's, or the Sentinel chat's. */
+const workspaceOf = (state: PickerState, channel: string): { readonly agent?: AgentRef; readonly model?: string } | undefined => {
   const id = channel.startsWith('ws:') ? channel.slice(3) : undefined;
-  return id ? state.projects.flatMap((p) => p.workspaces).find((w) => w.id === id) : undefined;
+  return id ? state.projects.flatMap((p) => p.workspaces).find((w) => w.id === id) : state.sentinel?.chats?.chats.find((c) => c.channel === channel);
 };
 
 /** What the effort reads of the app's state: the default, and each conversation's own pick. */
 export interface EffortState {
   readonly prefs: { readonly effort?: Effort };
   readonly projects: ReadonlyArray<{ readonly workspaces: ReadonlyArray<{ readonly id: string; readonly effort?: Effort | null }> }>;
+  readonly sentinel?: PickerState['sentinel'];
 }
 
 /**
@@ -70,7 +82,7 @@ export interface EffortState {
  */
 export function effortIn(state: EffortState, channel: string): Effort | undefined {
   const id = channel.startsWith('ws:') ? channel.slice(3) : undefined;
-  const own = id ? state.projects.flatMap((p) => p.workspaces).find((w) => w.id === id)?.effort : undefined;
+  const own = (id ? state.projects.flatMap((p) => p.workspaces).find((w) => w.id === id) : state.sentinel?.chats?.chats.find((c) => c.channel === channel))?.effort;
   return own === null ? undefined : (own ?? state.prefs.effort);
 }
 

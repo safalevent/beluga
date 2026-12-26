@@ -110,7 +110,8 @@ export function buildSystemAppend(ownerName: string, agent: AgentRef = CLAUDE_AG
           '(Beluga shows them the request). Never repeat a secret value in chat, a report or a file; say which names you used.',
         ]),
     '',
-    'An MCP server that needs authentication ("Needs authentication", status needs-auth) is signed in from Beluga. When you',
+    'An MCP server that needs authentication ("Needs authentication", status needs-auth), or that is connected but whose tools',
+    'could not be listed, is signed in from Beluga. When you',
     'have mcp__beluga_mcp__* (your own runs), call mcp__beluga_mcp__mcp_sign_in with its name: Beluga opens the sign-in page',
     'in the user\'s browser and waits, and its tools load in this turn once they finish. Else the user signs in from the MCP',
     'chip under the message box, or Settings › Agent. Never tell them to run /mcp or to open a terminal: neither is part of Beluga.',
@@ -669,9 +670,11 @@ export const WORK_RULE: readonly string[] = [
  * How a run with the thread tools changes a project that is not its own folder: through a thread,
  * which Beluga shows, archives and restores with this chat. `worktree`: the run is in a worktree, so
  * its own task stays there. `readOnly`: a read-only thread, which cannot start a worktree.
+ * `sentinel`: a sentinel's own chat, or its run, whose threads belong to that chat.
  */
-export function buildThreadsAppend(opts: { readonly worktree?: boolean; readonly readOnly?: boolean; readonly moves?: boolean } = {}): string {
+export function buildThreadsAppend(opts: { readonly worktree?: boolean; readonly readOnly?: boolean; readonly moves?: boolean; readonly sentinel?: 'chat' | 'run' } = {}): string {
   if (opts.readOnly) return '';
+  if (opts.sentinel) return sentinelThreads(opts.sentinel);
   return [
     '',
     ...(opts.moves
@@ -713,6 +716,28 @@ export function buildChatSendAppend(opts: { readonly selfControl?: boolean; read
         'archive_chat, restore_chat and delete_chat work on any chat or worktree of the user on this computer, whatever started it (the board, a plan, a thread, the user). To clean up, archive. Delete only when the user asks for a delete. Never remove a worktree folder by hand, and never tell the user to.',
       ]
       : []),
+  ].join('\n');
+}
+
+/** The same for a sentinel (docs/sentinel-bots.md): its chat is no workspace, so it changes a project only through a thread, and a run's threads outlive it. */
+function sentinelThreads(where: 'chat' | 'run'): string {
+  return [
+    '',
+    'Threads: to change files in a project, or to give work to another agent, start a thread with mcp__beluga_threads__thread_start.',
+    'Beluga makes a git worktree and a branch in that project (where: "read" makes a chat that only reads), and another agent does the task there.',
+    '- Set `project` to the name of the project. A thread can work in each project that Beluga knows; with none named it works in yours, when you have one.',
+    '- Start several at once for work that splits up. Each may have its own agent and model.',
+    '- Do not run `git worktree add` by hand, and do not clone a project to change it. Beluga does not follow the work there.',
+    '- The user sees a thread under its project in the sidebar. Its branch waits there: it is not merged, so never say that it is.',
+    ...(where === 'run'
+      ? [
+          '- A thread belongs to your own chat with the user, not to this run. Its result comes back there, also after this run ends: say in your report what you started and why.',
+          '- To use a result in this run, wait for it with thread_status (wait_sec). You can’t put a thread away from a run: that is the user’s.',
+        ]
+      : [
+          '- A thread’s result comes back to this chat. You can end your turn and say what you started.',
+          '- To put a thread away: thread_archive keeps all of it, thread_delete deletes it for good. Do it when the user asks, or when a thread is done and merged.',
+        ]),
   ].join('\n');
 }
 

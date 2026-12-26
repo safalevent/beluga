@@ -5,8 +5,8 @@ import { searchWords } from '../src/shared/text-search.js';
 const tool = (name: string, description: string, properties: Record<string, unknown> = {}): SearchableTool => ({ name, description, inputSchema: { type: 'object', properties } });
 
 const TOOLS: readonly SearchableTool[] = [
-  tool('sentinel_remove', 'Delete a sentinel: it stops watching.', { id: { type: 'string', description: 'The sentinel' } }),
-  tool('sentinel_pause', 'Pause a sentinel until the user turns it back on.', { id: { type: 'string' } }),
+  tool('sentinel_remove', 'Delete a whale: it stops watching.', { id: { type: 'string', description: 'The whale' } }),
+  tool('sentinel_pause', 'Pause a whale until the user turns it back on.', { id: { type: 'string' } }),
   tool('task_note', 'Leave a note on a task’s activity.', { key: { type: 'string' }, text: { type: 'string' } }),
   tool('phone_screenshot', 'A screenshot of the phone’s screen.'),
   tool('worktree_stop_run', 'Stop a worktree’s run script.', { worktree: { type: 'string', enum: ['blg-12-login'] } }),
@@ -16,14 +16,14 @@ describe('tool search (BM25)', () => {
   const rank = bm25Ranking(TOOLS);
 
   it('puts the tool whose name and words match first', () => {
-    expect(rank('pause the sentinel')[0]).toBe('sentinel_pause');
-    expect(rank('delete a sentinel')[0]).toBe('sentinel_remove');
+    expect(rank('pause the whale')[0]).toBe('sentinel_pause');
+    expect(rank('delete a whale')[0]).toBe('sentinel_remove');
     expect(rank('leave a note on a task')[0]).toBe('task_note');
   });
 
   it('finds by schema words: property names, descriptions and enum values', () => {
     expect(rank('blg-12-login')).toEqual(['worktree_stop_run']);
-    expect(toolText(TOOLS[0]!)).toContain('The sentinel');
+    expect(toolText(TOOLS[0]!)).toContain('The whale');
     expect(toolText(TOOLS[0]!)).not.toMatch(/\bstring\b/);
   });
 

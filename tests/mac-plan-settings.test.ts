@@ -61,7 +61,7 @@ describe('after Save, the work', () => {
   const HAIKU: AgentRef = { runtime: 'claude', label: 'Claude', model: 'claude-haiku-5-5' };
   const SONNET: AgentRef = { runtime: 'claude', label: 'Claude', model: 'claude-sonnet-5-5' };
   const BODY: BodyInput = {
-    title: 'Sentinel',
+    title: 'Pod',
     goal: 'A settings page.',
     milestones: [
       { id: 'base', title: 'Base', criteria: ['it loads'], tasks: [{ id: 'a', title: 'Config store' }] },

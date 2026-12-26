@@ -324,3 +324,31 @@
 .broken {
   padding: 28px 18px;
 }
+
+/* The tasks behind one "gave you 6 tasks" card, lined up under its title. */
+.given {
+  padding: 0 10px 6px 42px;
+}
+.givenTask {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+  padding: 5px 8px;
+  border-radius: 6px;
+  font-size: 0.9rem;
+  line-height: 1.35;
+  text-align: left;
+}
+.givenTask:hover {
+  background: var(--bg-sunken);
+}
+.givenKey {
+  flex: none;
+  color: var(--text-3);
+}
+.givenTitle {
+  overflow: hidden;
+  color: var(--text-2);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}

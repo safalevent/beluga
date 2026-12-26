@@ -10,6 +10,7 @@ import { applyEvents, diffView } from '../src/shared/factory-events.js';
 import type { FactoryItem, FactoryView } from '../src/shared/factory.js';
 import { demoFactory } from '../src/machines/demo.js';
 import { deviceId } from '../src/companion/devices.js';
+import { launchTriage } from '../src/core/triage/launch.js';
 import { NO_SORTING } from '../src/shared/sorting.js';
 import { useFactoryNet } from './factory-net.js';
 import { waitFor } from './helpers.js';
@@ -157,5 +158,34 @@ describe('one link per factory on a test network', () => {
     expect(stats.links).toBe(1);
     expect(stats.calls).toBeGreaterThanOrEqual(11);
     expect(bob.machines.factoryLinkStats(deviceId(bob.machines.factories()[0]!.cert))!.links).toBe(1);
+  }, 120_000);
+
+  it('a member let in to a private chat gets it, and sorts it for themselves alone', async () => {
+    const { box, alice, bob, screenA, screenB, fid } = await net.factoryWithTwo();
+    net.cleanup(launchTriage({ session: box.session as never, store: box.store, demo: true, factory: true }));
+    const chat = { id: WA, name: 'Fix the login', kind: 'chat', askedBy: { kind: 'member', id: alice.identity.peerId, name: 'Alice' }, path: '/tmp/x', projectRoot: '/tmp', createdAt: Date.now() + 1_000, projectId: 'p1', external: false };
+    box.store.dispatch({ type: 'projects', projects: [{ id: 'p1', name: 'app', root: '/tmp', base: 'main', workspaces: [chat] }] } as never);
+    const on = (screen: SocketClient) => screen.store.getState();
+    const has = (screen: SocketClient): boolean => on(screen).projects.some((p) => p.workspaces.some((w) => w.id === WA));
+    const CH = `ws:${WA}`;
+    const ref = { kind: 'chat' as const, id: WA };
+    await waitFor(() => has(screenA), 10_000);
+    expect(has(screenB)).toBe(false);
+
+    await screenA.call('factory.access.set', fid, ref, 'private', [bob.identity.peerId]);
+    await waitFor(() => has(screenB) && on(screenB).triage[CH] !== undefined, 10_000);
+    const before = on(screenA).triage[CH];
+    await screenB.call('triage.settle', CH);
+    await waitFor(() => on(screenB).triage[CH]?.settled !== undefined, 10_000);
+    // Alice's own comes after his: hers would show his by now.
+    await screenA.call('triage.snooze', CH, Date.now() + 3_600_000);
+    await waitFor(() => on(screenA).triage[CH]?.snoozed !== undefined, 10_000);
+    expect(on(screenA).triage[CH]).toMatchObject(before!);
+    expect([on(screenA).triage[CH]?.settled, on(screenB).triage[CH]?.snoozed]).toEqual([undefined, undefined]);
+    expect(JSON.stringify(on(screenA).guestTriage)).toBe('{}');
+
+    await screenA.call('factory.access.set', fid, ref, 'private', []);
+    expect(box.store.getState().guestTriage).toEqual({});
+    await expect(screenB.call('triage.settle', CH)).rejects.toThrow();
   }, 120_000);
 });

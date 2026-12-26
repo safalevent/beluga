@@ -36,6 +36,7 @@ function factory() {
       return { id: p.id };
     },
     workOutSetup: async () => undefined,
+    setupHeld: async () => undefined,
     gh: async () => 'signed_in' as const,
     system: async () => ({ platform: 'linux' as const, pkg: 'apt' as const, sudo: false, nvm: false }),
     cloneEnv: (asker: string | undefined) => (envs.push(asker), { GIT_CONFIG_PARAMETERS: `'credential.helper=beluga ${asker ?? 'factory'}'` }),

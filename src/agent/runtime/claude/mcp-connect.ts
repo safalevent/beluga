@@ -12,6 +12,8 @@ import { onSignIn } from '../routing-env.js';
 
 /** How long Claude Code gets to say how each server is (a local one may take a while to start). */
 const SETTLE_MS = 12_000;
+/** How long a server that just connected gets to list its tools, before it counts as having none. */
+const TOOLS_MS = 3_000;
 /** How long a sign-in waits for you in the browser. */
 const SIGN_IN_MS = 5 * 60_000;
 const POLL_MS = 1_500;
@@ -82,6 +84,7 @@ export class McpConnect {
       readonly ownEnv?: (cwd: string) => Readonly<Record<string, string>>;
       readonly home?: string;
       readonly settleMs?: number;
+      readonly toolsMs?: number;
       readonly signInMs?: number;
       readonly pollMs?: number;
       /** How long an app's session stays open after its last use. */
@@ -272,21 +275,27 @@ export class McpConnect {
    */
   private async settle(session: McpSession, only?: string): Promise<McpServerStatus[]> {
     const until = Date.now() + (this.opts.settleMs ?? SETTLE_MS);
+    let toolsUntil: number | undefined;
     for (;;) {
       const statuses = await session.mcpServerStatus();
       const starting = only === undefined ? statuses.some((s) => s.status === 'pending') : (statuses.find((s) => s.name === only)?.status ?? 'pending') === 'pending';
-      if (!starting || Date.now() >= until) return statuses;
+      if (!starting) toolsUntil ??= Date.now() + (this.opts.toolsMs ?? TOOLS_MS);
+      const listing = only === undefined && statuses.some(withoutTools) && Date.now() < (toolsUntil ?? 0);
+      if ((!starting && !listing) || Date.now() >= until) return statuses;
       await sleep(this.opts.pollMs ?? POLL_MS);
     }
   }
 
   private async waitConnected(session: McpSession, name: string): Promise<boolean> {
     const until = Date.now() + (this.opts.signInMs ?? SIGN_IN_MS);
+    // Connected without tools before you signed in: only its tools say that you have.
+    let before: boolean | undefined;
     while (Date.now() < until) {
       await sleep(this.opts.pollMs ?? POLL_MS);
-      const status = (await session.mcpServerStatus().catch(() => [])).find((s) => s.name === name)?.status;
-      if (status === 'connected') return true;
-      if (status === undefined) return false;
+      const st = (await session.mcpServerStatus().catch(() => [])).find((s) => s.name === name);
+      if (st === undefined) return false;
+      if (st.status !== 'pending') before ??= withoutTools(st);
+      if (st.status === 'connected' && !(before && withoutTools(st))) return true;
     }
     return false;
   }
@@ -304,11 +313,20 @@ export function notListed(server: string): string {
   return `Claude Code didn’t load ${server}: it isn’t one of your MCP servers here any more, or it took too long to start. Check it in Settings › Claude, then open this chat again.`;
 }
 
+/**
+ * A web server that connected but listed no tools. Some (Granola) answer `initialize` without a
+ * sign-in and refuse only `tools/list`: Claude Code then calls it connected, with no error.
+ */
+function withoutTools(st: McpServerStatus): boolean {
+  return st.status === 'connected' && isWeb(st) && st.tools?.length === 0;
+}
+
+const isWeb = (st: McpServerStatus): boolean => st.config !== undefined && 'type' in st.config && (st.config.type === 'http' || st.config.type === 'sse');
+
 function toRow(st: McpServerStatus, entry: OwnerMcpEntry | undefined): McpServerRow {
   const claudeAi = !entry && (st.scope === 'claudeai' || st.source === 'claudeai' || st.name.startsWith(CLAUDE_AI_PREFIX));
   const from: McpServerRow['from'] = entry?.from ?? (claudeAi ? 'claude.ai' : 'user');
   const where = entry?.from === 'plugin' ? entry.plugin : entry?.from === 'project' && entry.project ? path.basename(entry.project) : undefined;
-  const kind = st.config && 'type' in st.config ? st.config.type : undefined;
   return {
     name: st.name,
     label: entry?.from === 'plugin' ? (st.name.split(':').slice(2).join(':') || st.name) : claudeAi ? st.name.replace(/^claude\.ai /, '') : st.name,
@@ -316,6 +334,6 @@ function toRow(st: McpServerStatus, entry: OwnerMcpEntry | undefined): McpServer
     ...(where ? { where } : {}),
     status: st.status,
     ...(st.error ? { error: st.error } : {}),
-    canSignIn: st.status === 'needs-auth' && from !== 'claude.ai' && (kind === 'http' || kind === 'sse'),
+    canSignIn: from !== 'claude.ai' && ((st.status === 'needs-auth' && isWeb(st)) || withoutTools(st)),
   };
 }

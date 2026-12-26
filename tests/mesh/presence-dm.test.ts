@@ -97,6 +97,13 @@ describe('direct messages', () => {
     blocked.add(eve.identity.peerId).add(fay.identity.peerId);
     await befriend(eve, gus);
     await befriend(fay, gus);
+    // The links at the account's old address go first (#1012): gus has only their computers' own links to relay on.
+    await settle(() =>
+      [eve, fay].every((p) => {
+        const links = gus.mesh['links'].all(p.identity.peerId);
+        return links.length > 0 && links.every((l) => !l.door && l.address === p.mesh.deviceAddress);
+      }),
+    );
     // eve and fay become friends: pairing works (it's its own connection), the link is relayed by gus.
     const invite = await eve.mesh.createInvite();
     await fay.mesh.accept(invite.code);

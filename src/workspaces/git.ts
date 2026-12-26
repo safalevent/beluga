@@ -4,6 +4,7 @@ import { existsSync, realpathSync } from 'node:fs';
 import { readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { dropAppImageEnv } from '../core/appimage-env.js';
 import { dropGitLocalEnv } from '../core/git-env.js';
 import { PROJECT_DIR } from '../shared/scratch-dir.js';
 import { pastHalfMade } from './half-made.js';
@@ -26,10 +27,12 @@ export const GIT_IN_ENGLISH = { LC_ALL: 'en_US.UTF-8', LANGUAGE: 'en' } as const
  * Git must never ask for a password on Beluga's screen: fail instead, and say why. Built as this
  * module loads, before the daemon or the demo can drop git's own variables (an ESM import runs
  * first), so they're left out here too: started from a hook or `git rebase -x`, GIT_DIR sent every
- * worktree and commit into that repository (git-env.ts).
+ * worktree and commit into that repository (git-env.ts). The Linux AppImage's library paths too:
+ * with them git's https helper crashes (appimage-env.ts).
  */
 const GIT_ENV: NodeJS.ProcessEnv = { ...process.env, ...GIT_IN_ENGLISH, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never', GIT_SSH_COMMAND: process.env.GIT_SSH_COMMAND ?? 'ssh -o BatchMode=yes' };
 dropGitLocalEnv(GIT_ENV);
+dropAppImageEnv(GIT_ENV);
 
 /**
  * Projects whose git folder is kept outside their folder ("side git", side-git.ts): a Plastic

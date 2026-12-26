@@ -91,8 +91,8 @@ import { AGENT_TERM_HANDLERS } from './agent-term-handlers.js';
 import { worktreePorts } from '../workspaces/ports.js';
 import { finishWorktree } from '../core/worktree-finish.js';
 import { readLocalImage } from '../core/local-image.js';
-import { waitingNeeds } from '../companion/needs-you.js';
-import { saveDismissedNeeds, withDismissed } from '../core/dismissed-needs.js';
+import { canPutAway, isOnlyNews } from '../companion/needs-you.js';
+import { putAway, putAwayAll } from './put-away.js';
 import { TeamEnv } from '../core/team/env-share.js';
 import { teamOf } from '../core/team/launch.js';
 
@@ -114,7 +114,7 @@ const keptFirst = (s: Session, runsWith: unknown): Pick<OwnPick, 'made'> => (run
 const moverIn = (s: Session): WorktreeMover => {
   const c = ctl(s);
   if (!c) throw new Error('Worktrees need the Beluga app (its daemon)');
-  return worktreeMover(s.store, c, { steps: s.host, secrets: (channel) => s.host.secretsOf(channel), ...(s.workbench ? { othersWrite: (ws) => s.workbench!.othersWrite(ws) } : {}) });
+  return worktreeMover(s.store, c, { steps: s.host, secrets: (channel) => s.host.secretsOf(channel) });
 };
 const rootOf = (s: Session, projectId: string): string | undefined => s.store.getState().projects.find((p) => p.id === projectId)?.root || undefined;
 const expandHome = (p: string): string => p.replace(/^~(?=$|\/)/, os.homedir());
@@ -227,9 +227,16 @@ export const HANDLERS = {
   'host.cancelQueued': (s, requestId) => s.host.cancelQueued(requestId),
   'host.reorderQueued': (s, requestId, index) => s.host.reorderQueued(requestId, index),
 
-  'inbox.read': (s, which) => s.store.dispatch({ type: 'notice_read', ...(which?.channel !== undefined ? { channel: which.channel } : {}), ...(which?.id !== undefined ? { id: which.id } : {}) }),
+  // All of it: what waits with only a Got It is read too. What asks for an answer never is.
+  'inbox.read': (s, which) => {
+    if (which?.channel === undefined && which?.id === undefined) putAwayAll(s, isOnlyNews);
+    s.store.dispatch({ type: 'notice_read', ...(which?.channel !== undefined ? { channel: which.channel } : {}), ...(which?.id !== undefined ? { id: which.id } : {}) });
+  },
   'inbox.unread': (s, id) => s.store.dispatch({ type: 'notice_unread', id }),
-  'inbox.clear': (s, which) => s.store.dispatch({ type: 'notice_clear', ...(which?.id !== undefined ? { id: which.id } : {}) }),
+  'inbox.clear': (s, which) => {
+    if (which?.id === undefined) putAwayAll(s, canPutAway);
+    s.store.dispatch({ type: 'notice_clear', ...(which?.id !== undefined ? { id: which.id } : {}) });
+  },
 
   'questions.answer': (s, qid, answer) => {
     s.host.answeredBy(qid);
@@ -240,10 +247,7 @@ export const HANDLERS = {
   'people.setTrust': (s, peerId, level) => s.people.setTrust(peerId, level),
   'people.dismissPrompt': (s, peerId) => s.people.dismissPrompt(peerId),
   'needs.dismiss': (s, needId) => {
-    const live = new Set(waitingNeeds(s.store.getState()).map((n) => n.id));
-    const ids = withDismissed(s.store.getState().dismissedNeeds, needId, live);
-    s.store.dispatch({ type: 'needs_dismissed', ids });
-    saveDismissedNeeds(ids);
+    putAway(s, [needId]);
     // A team env offer dismissed is Not Now: its keys aren't offered again (BLG-1363).
     if (needId.startsWith('team-env-offer:')) return teamOf(s)?.part(TeamEnv).dismissed(needId).then(() => undefined);
   },

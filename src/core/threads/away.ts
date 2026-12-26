@@ -14,10 +14,16 @@ import { randomUUID } from 'node:crypto';
 
 export type { AwayThread } from '../../shared/threads.js';
 
+/** What a turn of a sentinel's nobody asked for gets when it names another place: what runs there can't be told from your own work there. */
+export const HERE_ONLY = 'Nobody asked for this turn, so it starts work on this computer only: leave place out. The user can ask for another computer or a factory in the chat';
+
+/** Whether a place asked for is another one than this computer. */
+export const elsewhere = (place: string | undefined): boolean => Boolean(place?.trim()) && place!.trim().toLowerCase() !== 'here';
+
 /** The place a thread_start asks for: none or `here` → undefined (it runs here). */
 export function awayPlace(places: TaskPlaces | undefined, input: Pick<ThreadStartInput, 'place'>): TaskPlace | undefined {
   const want = input.place?.trim();
-  if (!want || want.toLowerCase() === 'here') return undefined;
+  if (!want || !elsewhere(want)) return undefined;
   if (!places) throw new Error('A thread on another computer or a factory needs the Beluga app with your computers or a factory.');
   const at = needPlace(places, want);
   return at === 'here' ? undefined : at;

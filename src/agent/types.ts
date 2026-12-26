@@ -239,6 +239,8 @@ export interface AgentRunInput {
   /** Your own runs: sentinels (core/sentinel), and what Claude is told (a sentinel run's brief, or a short note). */
   readonly sentinelTools?: SentinelTools;
   readonly sentinelBrief?: string;
+  /** A sentinel's: Beluga itself, to look at and change (server `beluga_app`). */
+  readonly appTools?: import('./app-tools.js').AppTools;
   /** A sentinel's own run (it acts on what it watched): every run of yours has the sentinel tools, only this one is a sentinel's. */
   readonly sentinelRun?: boolean;
   /** Your own runs: dashboards and the numbers sentinels keep (server `beluga_dashboard`; sentinel_measure inside a run). */
@@ -298,6 +300,14 @@ export interface ShareTools {
 export interface SentinelTools {
   /** Inside a sentinel run only: nothing to do this time, the run ends as skipped with the reason. */
   stop?(reason: string): string;
+  /** Inside a sentinel run only: say something in the sentinel's own chat now (docs/sentinel-bots.md). */
+  tell?(text: string, because?: string): string;
+  /** Inside a sentinel run only: ask the user one question there, with answers to tap. It never waits. */
+  askUser?(question: string, choices: readonly string[], because?: string): string;
+  /** Inside a thought only (core/sentinel/thinker.ts): what comes of it, once. */
+  decide?(decision: import('../core/sentinel/mind.js').Decision): string;
+  /** For a sentinel that thinks by itself, in its run or its chat: a moment to think again. */
+  later?(moment: import('../core/sentinel/mind.js').MomentInput): string;
   list(): string;
   /**
    * A new sentinel from a draft (it starts paused; the answer links it as `sentinel:<id>`). One with a
@@ -319,6 +329,8 @@ export interface SentinelTools {
   update(ref: string, patch: import('../core/sentinel/tool-draft.js').ToolPatch): string | Promise<string>;
   /** Delete it (through your approval: never in ALWAYS_OK). */
   remove(ref: string): string | Promise<string>;
+  /** The variables it can use, by name only: its own, its project's and yours. */
+  variables(ref: string): string | Promise<string>;
   /** Its runs, newest first: id, when, how it ended, its line, whether its agent's chat is kept (BLG-577). */
   runs(ref: string): string | Promise<string>;
   /** Delete some of its runs' chats, or the runs themselves (through your approval, always) → what was done. */
@@ -329,19 +341,25 @@ export interface SentinelTools {
 
 /** A tile as Claude gives it (dashboard_add_tile): sentinels by id or name, a step by its id or name. */
 export interface ToolTile {
-  readonly kind: 'number' | 'series' | 'table' | 'output' | 'text' | 'divider';
+  readonly kind: import('../core/sentinel/dashboard-model.js').TileKind;
   readonly width?: 1 | 2 | 3 | 4 | 6;
   readonly height?: 1 | 2;
   readonly title?: string;
   readonly sentinel?: string;
   readonly metric?: string;
   readonly metrics?: ReadonlyArray<{ readonly sentinel: string; readonly metric: string }>;
+  /** What a goal tile is on its way to; the columns a share or a rank reads. */
+  readonly goal?: number;
+  readonly by?: string;
+  readonly of?: string;
   readonly chart?: 'line' | 'area' | 'bar';
   /** An output tile's step (its id or name). */
   readonly step?: string;
   readonly show?: 'auto' | 'markdown' | 'tree' | 'table' | 'text';
   readonly text?: 'headline' | 'report';
   readonly compare?: 'previous' | 'day' | 'week' | 'month';
+  /** On this computer's desktop too. */
+  readonly desktop?: boolean;
   /** A table's own columns: in order, renamed or hidden. */
   readonly columns?: ReadonlyArray<{ readonly key: string; readonly label?: string; readonly hidden?: boolean }>;
 }
@@ -458,7 +476,7 @@ export interface BoardTools {
     readonly due?: string;
   }): string;
   /** Start a task (as the app's Start): a worktree of its own, in the repo it runs in, with your agent working it. Your own runs only. */
-  start(key: string, opts?: { /** A place's name or id (a computer of yours, a factory you're in), or `here` (BLG-1666). */ readonly place?: string; /** The model its agent runs (on a factory with a local model: that model). */ readonly model?: string }): Promise<string>;
+  start(key: string, opts?: { /** A place's name or id (a computer of yours, a factory you're in), or `here` (BLG-1666). */ readonly place?: string; /** The model its agent runs (on a factory with a local model: that model). */ readonly model?: string; /** The sentinel's own chat, which hears how the task goes: from its run, or on another place too. */ readonly forChat?: string }): Promise<string>;
   /** A board of its own covering a few repos (their names); its key prefix made from its name unless given. */
   createBoard(input: { readonly name: string; readonly repos: readonly string[]; readonly prefix?: string }): string;
   update(

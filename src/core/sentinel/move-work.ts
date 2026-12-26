@@ -33,7 +33,7 @@ export interface SentinelMovePort {
   readonly dashboards: Dashboards;
   readonly cursor: (id: string) => unknown;
   /** The variables a sentinel in this project sees here (names and values; only names leave). */
-  readonly env: (projectId: string | undefined) => Record<string, string>;
+  readonly env: (projectId: string | undefined, sentinelId: string) => Record<string, string>;
   readonly adopt: (item: Sentinel, runs: readonly RunSummary[], cursor: unknown) => void;
   readonly test: (id: string) => Promise<SentinelTest>;
   readonly setWhy: (id: string, why: string) => void;
@@ -63,7 +63,8 @@ const Package = z
  * One others could change stays on its factory: on another computer it would run there, on its
  * owner's account, and its sources are tried as it lands. Its owner looks it over first.
  */
-function onlyItsOwners(s: Pick<Sentinel, 'name' | 'team'>): void {
+function onlyItsOwners(s: Pick<Sentinel, 'name' | 'team' | 'friend'>): void {
+  if (s.friend) throw new Error(`${s.friend.name} shares this whale with you: it stays on this computer`);
   if (s.team) throw new Error(`Others could change “${s.name}”, so it stays on the factory for now: lock it, look over its steps and click Use My Accounts, then move it`);
 }
 
@@ -87,7 +88,7 @@ export class SentinelMover {
 
   private need(id: string): Sentinel {
     const s = this.port.get(id);
-    if (!s) throw new Error(`There's no sentinel ${id}`);
+    if (!s) throw new Error(`There's no whale ${id}`);
     return s;
   }
 
@@ -118,7 +119,7 @@ export class SentinelMover {
     const meta = this.port.metricFiles.meta(s.id);
     const names = this.port.metricFiles.list().find((m) => m.sentinelId === s.id)?.names ?? [];
     const metrics = names.map((name) => ({ name, ...(meta[name] ? { meta: meta[name] } : {}), lines: this.port.metricFiles.read(s.id, name) }));
-    const env = this.port.env(s.projectId);
+    const env = this.port.env(s.projectId, s.id);
     const project = await this.project(s.projectId);
     const cursor = this.port.cursor(s.id);
     return {
@@ -134,14 +135,14 @@ export class SentinelMover {
     };
   }
 
-  packOut = async (id: string): Promise<{ readonly token: string; readonly chunks: number }> => this.transfers.send(await this.pack(id), 'This sentinel');
+  packOut = async (id: string): Promise<{ readonly token: string; readonly chunks: number }> => this.transfers.send(await this.pack(id), 'This whale');
   chunk = (token: string, n: number): string => this.transfers.chunk(token, n);
   receive = (token: string, n: number, total: number, data: string): void => this.transfers.receive(token, n, total, data);
 
   /** Every piece is in: landed here (see land). */
   landIn(token: string, projectId: string | null, from: string): Promise<SentinelLanding> {
     const pkg = Package.safeParse(this.transfers.take(token));
-    if (!pkg.success) throw new Error('What came over isn’t a sentinel this Beluga can read (update Beluga on both computers)');
+    if (!pkg.success) throw new Error('What came over isn’t a whale this Beluga can read (update Beluga on both computers)');
     return this.land(pkg.data as unknown as SentinelPackage, projectId ?? undefined, from);
   }
 
@@ -153,13 +154,13 @@ export class SentinelMover {
     const was = sent.sentinel;
     onlyItsOwners(was);
     // Its own runs and files only, under names that are one sentinel's: a package can't write over what is here already.
-    if (!SENTINEL_ID.test(was.id)) throw new Error('What came over isn’t a sentinel this Beluga can read');
+    if (!SENTINEL_ID.test(was.id)) throw new Error('What came over isn’t a whale this Beluga can read');
     const runs = sent.runs.filter((r) => r.sentinelId === was.id && RUN_ID.test(r.id) && !this.port.hasRun(r.id));
     const own = new Set(runs.map((r) => r.id));
     const files = Object.fromEntries(Object.entries(sent.files).flatMap(([id, named]) => (own.has(id) ? [[id, Object.fromEntries(Object.entries(named).filter(([name]) => LANDED_FILE.test(name)))]] : [])));
     const pkg: SentinelPackage = { ...sent, runs, files };
     if (this.port.get(was.id)) throw new Error(`“${was.name}” is here already`);
-    if (this.port.count() >= this.port.max) throw new Error(`Up to ${this.port.max} sentinels here: delete one you don’t need first`);
+    if (this.port.count() >= this.port.max) throw new Error(`Up to ${this.port.max} whales here: delete one you don’t need first`);
     if (projectId && !this.store.getState().projects.some((p) => p.id === projectId)) throw new Error('That project isn’t here');
     const at = this.now();
     const { projectId: _p, pausedWhy: _w, askedBy: hadAsker, team: _t, changedBy: _b, ...rest } = was;
@@ -184,7 +185,7 @@ export class SentinelMover {
     }
     // Its sources, checked here with this computer's variables (a failed check doesn't undo the move: it waits paused).
     const test = await this.port.test(was.id).catch(() => undefined);
-    const env = this.port.env(projectId);
+    const env = this.port.env(projectId, was.id);
     const missing = pkg.needs.filter((n) => env[n] === undefined);
     const sourcesOk = !test || !test.previews.some(previewBroken);
     const why = missing.length ? `Moved here from ${from}: it needs ${missing.join(', ')} here` : !sourcesOk ? `Moved here from ${from}: its sources didn’t answer here` : undefined;

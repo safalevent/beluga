@@ -52,6 +52,8 @@ export interface MethodRow {
   readonly refused?: string;
   /** What its card says after the agent's name ("set {peer} to {level} trust"). */
   readonly wants?: string;
+  /** Its card, when the yes covers a command: the words, and that command exactly as it is (nothing taken out, nothing cut). */
+  readonly card?: (args: Record<string, unknown>, project: string) => { readonly wants: string; readonly detail: string };
   /** Only on Windows (Dev Drive): on a Mac or Linux the tool isn't listed at all. */
   readonly windowsOnly?: true;
   /**
@@ -159,7 +161,9 @@ export function methodTools(rows: readonly MethodRow[], reads: ChatRead, calls: 
         // What a dialog showed a person is for that dialog to say.
         if ((args.options as { told?: unknown } | undefined)?.told !== undefined) return { denial: 'capability_denied', message: 'Only Beluga’s own dialog can say what a person was told. Leave options.told out.' };
         const resolved = row.takes ? withFamily(target(row, args, grant), row.takes(args, calls), grant) : target(row, args, grant);
-        return 'denial' in resolved || !row.wants ? resolved : { ...resolved, wants: fill(row.wants, args, calls) };
+        if ('denial' in resolved) return resolved;
+        if (row.card) return { ...resolved, ...row.card(args, reads.projects().find((p) => p.id === args.project || p.name === args.project)?.name ?? 'a project'), whole: true };
+        return !row.wants ? resolved : { ...resolved, wants: fill(row.wants, args, calls) };
       },
       run: async (args, grant) => {
         // A card can wait for minutes: what goes along is looked at again.

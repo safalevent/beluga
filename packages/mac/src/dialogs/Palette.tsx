@@ -1,3 +1,4 @@
+import { projectsToFind } from '@beluga/core/sentinel/whose.js';
 import { kindOfCode } from '@beluga/shared/codes.js';
 import { openFactoryJoin } from '../factory/join/join-sheet.js';
 import { useEffect, useMemo, useState } from 'react';
@@ -86,7 +87,7 @@ function Overlay() {
   const places: Item[] = [
     // Each project's home (its main folder: Update main, its worktrees and chats).
     ...state.projects.filter((p) => p.root).map((p) => ({ id: `project:${p.id}`, label: p.name, hint: 'project home', icon: 'folder' as IconName, run: () => actions.run({ type: 'view', view: { kind: 'project', id: p.id } }) })),
-    ...state.projects.flatMap((p) =>
+    ...projectsToFind(state).flatMap((p) =>
       p.workspaces
         // A project's main checkout is no conversation (BLG-70): the project itself is listed instead.
         .filter((w) => !w.archived && w.kind !== 'main' && worktreeOrigin(w) !== 'agent')
@@ -320,7 +321,7 @@ function FoundRow({ row }: { row: ChatRow }) {
  */
 function useFoundChats(q: string): { rows: readonly ChatRow[]; looking: boolean } {
   const api = useApi();
-  const sources = useApp((st) => (q ? { projects: st.projects, plans: st.plans, shared: st.shared, prs: st.prs } : undefined), sameDeep);
+  const sources = useApp((st) => (q ? { projects: projectsToFind(st), plans: st.plans, shared: st.shared, prs: st.prs } : undefined), sameDeep);
   const search = useApp((st) => (q ? st.search : undefined));
   useEffect(() => {
     if (!searchesMessages(q)) return;

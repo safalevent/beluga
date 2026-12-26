@@ -22,6 +22,7 @@ import {
   type ReadyPlatform,
   type ReadyRun,
   type ReadySystem,
+  type SetupWaits,
   type StepId,
   type Tool,
   VERSION_COMMANDS,
@@ -71,8 +72,14 @@ export interface ReadyDeps {
   readonly addProject: (dir: string) => Promise<{ readonly id: string } | { readonly error: string }>;
   /** Its setup worked out for this system and kept here → the command (none: it needs none). */
   readonly workOutSetup: (projectId: string, system: string) => Promise<string | undefined>;
-  /** Setup failed here: what it should be on this system, kept here (`none`: it needs none; undefined: no answer). */
-  readonly fixSetup?: (projectId: string, failed: string, output: string, system: string) => Promise<{ readonly command: string } | { readonly none: true } | undefined>;
+  /** Asks for a yes to run that setup here, when it needs one → undefined: it may run; else why not, in words. */
+  readonly setupHeld: (projectId: string, command: string) => Promise<string | undefined>;
+  /** Whether it needs one (a card, unless a yes comes with the ask). */
+  readonly setupAsks?: (projectId: string, command: string) => boolean;
+  /** Whether a yes from the computer that asked (say) can stand for that card. */
+  readonly setupTakesYes?: (projectId: string, command: string) => boolean;
+  /** Setup failed here: what it should be on this system, kept here (`none`: it needs none; `held`: why it may not run; undefined: no answer). */
+  readonly fixSetup?: (projectId: string, failed: string, output: string, system: string) => Promise<{ readonly command: string } | { readonly none: true } | { readonly held: string } | undefined>;
   /** Setup can't be made to work here: new worktrees skip it, and their agent is told these words. */
   readonly setupTrouble?: (projectId: string, words: string) => void;
   readonly gh: () => Promise<'signed_in' | 'signed_out' | 'missing'>;
@@ -104,6 +111,8 @@ const SETUP_MS = 20 * 60_000;
 /** How often a running setup's progress is written to its run (the app polls it). */
 const PROGRESS_MS = 1000;
 const KEEP_RUNS = 20;
+/** How long the setup's card waits for the word of the computer that asked. */
+const SAY_MS = 10_000;
 
 const q = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`;
 
@@ -113,6 +122,10 @@ export class Readying {
   private readonly busy = new Set<string>();
   /** On a factory: the member who asked for each run (their GitHub token clones it). */
   private readonly askers = new Map<string, string>();
+  /** Projects (by origin) whose asker says next whether its setup is allowed, until when. */
+  private readonly expected = new Map<string, number>();
+  /** Runs whose setup waits for that word. */
+  private readonly says = new Map<string, (yes: boolean) => void>();
 
   constructor(private readonly deps: ReadyDeps) {}
 
@@ -124,8 +137,8 @@ export class Readying {
     if (asker !== undefined) name = undefined;
     if (rep === undefined && !cloneableOrigin(origin)) throw new Error('That isn’t a git address Beluga can clone');
     if (rep !== undefined && plastic && !shareableBranch(plastic.branch)) throw new Error(branchWithSpace(plastic.branch));
-    // Already getting it ready: the same run.
-    const going = [...this.runs.values()].find((r) => sameRepo(r.origin, origin) && (r.state === 'running' || r.state === 'asking'));
+    // Already getting it ready, or its setup still waits or runs: the same run.
+    const going = [...this.runs.values()].find((r) => sameRepo(r.origin, origin) && (r.state === 'running' || r.state === 'asking' || r.setupRunning));
     if (going) return going;
     const project = name?.trim() || (rep !== undefined ? repFolder(rep) : repoName(origin)) || 'project';
     const run: ReadyRun = { id: randomUUID(), computer: this.deps.name(), project, origin, ...(asker !== undefined ? { askedBy: asker } : {}), ...(rep !== undefined ? { plastic: { branch: plastic?.branch ?? '/main', ...(plastic?.codeOnly ? { codeOnly: true } : {}) } } : {}), state: 'running', steps: firstSteps(project, rep !== undefined) };
@@ -146,6 +159,35 @@ export class Readying {
     this.set(run);
     this.go(run.id, () => this.checkTools(run.id));
     return run;
+  }
+
+  /**
+   * The computer that has this project made ready here says next whether its owner allowed the setup
+   * (say): the card waits for that a moment. `answered`: it has its answer, so its word is due now
+   * (before that, a first clone and an agent that looks can take minutes).
+   */
+  expectSay(origin: string, answered = false): void {
+    for (const o of [...this.expected.keys()]) if (sameRepo(o, origin)) this.expected.delete(o);
+    this.expected.set(origin, answered ? this.now() + SAY_MS : Infinity);
+  }
+
+  /** The setup of the project at `origin` that waits for a yes, or didn't run and why. */
+  setupHeldAt(origin: string): SetupWaits | undefined {
+    const runs = [...this.runs.values()].filter((r) => sameRepo(r.origin, origin)).reverse();
+    const run = runs.find((r) => r.setupHeld && !r.setupHeld.why) ?? runs[0];
+    return run?.setupHeld && { run: run.id, ...run.setupHeld };
+  }
+
+  /**
+   * What the owner said to this exact command on the computer that asked. A yes counts for this run
+   * only, and never against a No here. → whether it counted.
+   */
+  say(id: string, command: string, yes: boolean): boolean {
+    const run = this.runs.get(id);
+    if (!run?.projectId || run.setupHeld?.command !== command || !this.says.has(id)) return false;
+    const counts = yes && this.deps.setupTakesYes?.(run.projectId, command) === true;
+    this.says.get(id)!(counts);
+    return counts;
   }
 
   /** The folder projects go in here, made if it isn't there. */
@@ -169,6 +211,24 @@ export class Readying {
     return this.runs.get(id)!;
   }
 
+  private now(): number {
+    return this.deps.now?.() ?? Date.now();
+  }
+
+  /** The word of the computer that asked, when one is expected; false when none comes. */
+  private said(id: string, origin: string): Promise<boolean> {
+    const until = [...this.expected].find(([o]) => sameRepo(o, origin))?.[1] ?? 0;
+    if (until <= this.now()) return Promise.resolve(false);
+    return new Promise<boolean>((resolve) => {
+      const timer = setTimeout(() => this.says.get(id)?.(false), SAY_MS);
+      this.says.set(id, (yes) => {
+        clearTimeout(timer);
+        this.says.delete(id);
+        resolve(yes);
+      });
+    });
+  }
+
   private go(id: string, work: () => Promise<void>): void {
     if (this.busy.has(id)) return;
     this.busy.add(id);
@@ -180,10 +240,12 @@ export class Readying {
   private set(run: ReadyRun): void {
     this.runs.delete(run.id);
     this.runs.set(run.id, run);
-    while (this.runs.size > KEEP_RUNS) {
-      const oldest = this.runs.keys().next().value!;
-      this.runs.delete(oldest);
-      this.askers.delete(oldest);
+    // One at work stays: its card can wait for minutes while other projects are used here.
+    for (const old of [...this.runs.keys()]) {
+      if (this.runs.size <= KEEP_RUNS) break;
+      if (old === run.id || this.busy.has(old)) continue;
+      this.runs.delete(old);
+      this.askers.delete(old);
     }
   }
 
@@ -196,7 +258,7 @@ export class Readying {
   private fail(id: string, step: StepId, error: string, fix?: { words: string; command?: string }): void {
     const run = this.runs.get(id);
     if (!run) return;
-    this.set({ ...withStep(run, step, { state: 'failed', error, ...(fix ? { fix } : {}) }), state: 'failed' });
+    this.set({ ...withStep(run, step, { state: 'failed', error, ...(fix ? { fix } : {}) }), state: 'failed', setupRunning: false, setupHeld: undefined });
   }
 
   /** The folder and the clone (or the project already here), then the tools. */
@@ -330,6 +392,19 @@ export class Readying {
       this.set({ ...this.step(id, 'setup', { state: 'skipped', label: 'No setup needed' }), state: 'done' });
       return;
     }
+    // One setup in a folder at a time: another run of this project (under another address) has it.
+    if ([...this.runs.values()].some((r) => r.id !== id && r.setupRunning && r.projectId === run.projectId)) {
+      this.set({ ...this.step(id, 'setup', { state: 'skipped', label: `Setup: ${command}`, detail: 'It runs here already' }), state: 'done' });
+      return;
+    }
+    // The work starts meanwhile: a card may wait for its answer, or have nobody to answer it.
+    const waits = this.deps.setupAsks?.(run.projectId!, command) ?? false;
+    this.set({ ...this.step(id, 'setup', { state: 'active', label: `Setup: ${command}`, detail: 'Waits for your yes' }), state: 'done', setupRunning: true, ...(waits ? { setupHeld: { command } } : {}) });
+    if (!waits || !this.deps.setupTakesYes?.(run.projectId!, command) || !(await this.said(id, run.origin))) {
+      const held = await this.deps.setupHeld(run.projectId!, command);
+      if (held) return this.setupNotRun(id, command, held);
+    }
+    this.set({ ...this.runs.get(id)!, setupHeld: undefined });
     let ended!: () => void;
     const done = new Promise<void>((resolve) => (ended = resolve));
     let current = command;
@@ -346,6 +421,7 @@ export class Readying {
         this.set({ ...this.step(id, 'setup', { state: 'skipped', label: 'No setup needed', detail: undefined }), state: 'done', setupRunning: false });
         return;
       }
+      if (fix && 'held' in fix) return this.setupNotRun(id, command, `It failed. For another command: ${fix.held}`);
       if (fix) {
         current = fix.command;
         const second = await this.runSetup(id, fix.command);
@@ -395,6 +471,11 @@ export class Readying {
     const out = withoutMarks(ran.out);
     const last = (lastLine(progress) ?? out.trim().split('\n').filter(Boolean).pop())?.slice(0, 200);
     return { ok: ran.code === 0, out, ...(last ? { last } : {}) };
+  }
+
+  /** Its setup may not run here: the project is ready without it, and says why. */
+  private setupNotRun(id: string, command: string, why: string): void {
+    this.set({ ...this.step(id, 'setup', { state: 'skipped', label: `Setup did not run: ${command}`, detail: why }), state: 'done', setupRunning: false, setupHeld: { command, why } });
   }
 
   private setupDone(id: string, command: string): void {
@@ -530,6 +611,9 @@ export function realReadyDeps(s: Session, name: () => string): ReadyDeps {
     },
     setCopy: (projectId, mode) => s.workspaces?.manager.setCopy(projectId, mode),
     workOutSetup: async (projectId, system) => s.workbench?.workOutFor(projectId, system),
+    setupHeld: async (projectId, command) => s.workbench?.setupHeldFor(projectId, command),
+    setupAsks: (projectId, command) => s.workbench?.setupAsksFor(projectId, command) ?? false,
+    setupTakesYes: (projectId, command) => s.workbench?.setupTakesYes(projectId, command) ?? false,
     fixSetup: async (projectId, failed, output, system) => s.workbench?.fixSetupFor(projectId, failed, output, system),
     setupTrouble: (projectId, words) => s.workbench?.setupTroubleFor(projectId, words),
     holdSetup: (projectId, setup) => s.workbench?.holdProjectSetup(projectId, setup),

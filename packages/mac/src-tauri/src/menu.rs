@@ -202,8 +202,8 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
             &item(app, "go-issues", "Issues", None)?,
             // Its GitHub Actions: runs as they go, workflows as graphs.
             &item(app, "go-actions", "Actions", None)?,
-            // Sentinel: watchers on a schedule (docs/sentinel.md).
-            &item(app, "go-sentinel", "Sentinel", None)?,
+            // The pod: watchers on a schedule (docs/sentinel.md).
+            &item(app, "go-sentinel", "Pod", None)?,
             // Its Dashboard: the numbers sentinels keep (docs/sentinel.md §10).
             &item(app, "go-dashboard", "Dashboard", None)?,
             &item(app, "go-search", "Search", Some("CmdOrCtrl+4"))?,

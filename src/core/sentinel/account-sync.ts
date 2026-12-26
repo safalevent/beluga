@@ -21,7 +21,8 @@ import { SavedSentinelSchema } from './schema.js';
  *  - the last scheduled slot: the latest one, so a computer that takes over never runs a slot again.
  *
  * Some sentinels belong to one computer and never go: a webhook's (its address is that computer's),
- * one that wakes a chat (the chat is that computer's) and one another device asked for.
+ * one that wakes a chat (the chat is that computer's), one another device asked for, and a friend's
+ * that is shared with you (it was accepted on that computer, for that computer).
  */
 
 export const SENTINELS_STORE = 'sentinels';
@@ -46,7 +47,7 @@ const TombstoneFile = z.object({ v: z.literal(1), gone: z.record(Id, Ts) });
 
 /** What a computer of yours can keep in step: never one that belongs to this computer only. */
 export function syncable(s: Sentinel): boolean {
-  return !s.askedBy && s.trigger.kind !== 'webhook' && !s.steps.some((st) => st.kind === 'chat');
+  return !s.askedBy && !s.friend && s.trigger.kind !== 'webhook' && s.trigger.kind !== 'computer' && !s.steps.some((st) => st.kind === 'chat');
 }
 
 /** The part of a sentinel that is the same everywhere: without what each computer keeps for itself. */

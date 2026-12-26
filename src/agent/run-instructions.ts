@@ -12,6 +12,7 @@ import type { AgentRunInput } from './types.js';
 import { prTitleRuleText } from '../shared/naming.js';
 import { buildChatLinkAppend, buildViewAppend } from './view-prompt.js';
 import { customPrompt } from '../workspaces/prompts.js';
+import { isSentinelChat } from '../core/sentinel/model.js';
 
 const ownInstructions = (): string | undefined => customPrompt('own-instructions');
 
@@ -22,6 +23,12 @@ function loginShell(): string | undefined {
   } catch {
     return process.env.SHELL;
   }
+}
+
+/** Whether the threads this run starts are a sentinel's: from its own chat, or its run at work. */
+function sentinelPlace(input: AgentRunInput): { readonly sentinel?: 'chat' | 'run' } {
+  if (input.sentinelRun) return { sentinel: 'run' };
+  return isSentinelChat(input.channel) ? { sentinel: 'chat' } : {};
 }
 
 /**
@@ -49,7 +56,7 @@ export function runInstructions(input: AgentRunInput, ownerName: string, agent?:
     (input.taskBrief ?? '') +
     (input.planBrief ?? '') +
     (input.macBrief ?? '') +
-    (input.threadTools && !input.planBrief && !lean ? buildThreadsAppend({ worktree: worktree && !askOnly, readOnly: Boolean(askOnly?.stays), moves: Boolean(input.continueInWorktree) }) : '') +
+    (input.threadTools && !input.planBrief && !lean ? buildThreadsAppend({ worktree: worktree && !askOnly, readOnly: Boolean(askOnly?.stays), moves: Boolean(input.continueInWorktree), ...sentinelPlace(input) }) : '') +
     (input.orchestrateBrief ?? '') +
     (input.sharedBrief ?? '') +
     (input.phoneBrief ?? '') +

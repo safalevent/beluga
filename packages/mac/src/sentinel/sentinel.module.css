@@ -35,125 +35,6 @@
 
 /* ---------- The list ---------- */
 
-.groupHead {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 16px 18px 6px;
-  font-size: 11px;
-  font-weight: 650;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--text-3);
-}
-.row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-height: 56px;
-  padding: 8px 12px 8px 18px;
-  border-bottom: 1px solid var(--hairline);
-  cursor: default;
-  outline: none;
-}
-.row:hover {
-  background: var(--bg-hover);
-}
-.row:focus-visible {
-  background: var(--bg-selected);
-}
-.row[data-paused] .rowMain,
-.row[data-paused] .rowEnd {
-  opacity: 0.6;
-}
-.rowMain {
-  flex: 1 1 240px;
-  min-width: 180px;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-.rowTop {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-.rowName {
-  flex: none;
-  max-width: 100%;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 13px;
-  font-weight: 550;
-  color: var(--text);
-}
-.pausedMark {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  font-size: 11px;
-  color: var(--text-3);
-}
-.problemMark {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 11px;
-  color: var(--error);
-}
-.rowSub {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  font-size: 11.5px;
-  color: var(--text-3);
-  white-space: nowrap;
-}
-.rowSentence {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.rowEnd {
-  flex: 0 1 360px;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.headline {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 12px;
-  color: var(--text-2);
-}
-.next {
-  flex: none;
-  width: 92px;
-  text-align: right;
-  font-size: 11.5px;
-  color: var(--text-3);
-  font-variant-numeric: tabular-nums;
-}
-.rowMore {
-  flex: none;
-  opacity: 0;
-}
-.row:hover .rowMore,
-.row:focus-within .rowMore,
-.rowMore:has([data-state='open']) {
-  opacity: 1;
-}
-
 /* ---------- New Sentinel ---------- */
 
 .ways {
@@ -165,16 +46,6 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
-}
-.laterNote {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 10px 12px;
-  border-radius: 9px;
-  font-size: 12.5px;
-  color: var(--text-2);
-  background: var(--bg-sunken);
 }
 .recipeLists {
   display: flex;
@@ -272,33 +143,6 @@
 .canvas nav {
   background: var(--bg-page);
 }
-.pageBadge {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 11px;
-  background: var(--bg-raised);
-  box-shadow: 0 0 0 1px var(--hairline);
-  color: var(--text-2);
-}
-.pageBadge[data-paused] {
-  color: var(--text-3);
-}
-.head {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 14px;
-}
-.headText {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
 .name {
   width: 100%;
   margin: 0 -6px;
@@ -319,16 +163,6 @@
   outline: none;
   background: var(--bg-sunken);
   box-shadow: inset 0 0 0 1px var(--hairline-strong);
-}
-.subtitle {
-  font-size: 12.5px;
-  color: var(--text-3);
-}
-.headActions {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 6px;
 }
 .banner {
   display: flex;
@@ -373,11 +207,10 @@
 }
 .cardTitle {
   margin: 0;
-  font-size: 11px;
-  font-weight: 650;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--text-3);
+  font-size: 14px;
+  font-weight: 620;
+  letter-spacing: -0.008em;
+  color: var(--text);
 }
 .sentence {
   margin: 0;
@@ -698,39 +531,49 @@ button.link:hover {
 }
 .run {
   display: grid;
-  grid-template-columns: 112px 120px auto minmax(0, 1fr) 72px;
-  align-items: center;
-  gap: 10px;
-  min-height: 36px;
-  padding: 4px 6px;
+  grid-template-columns: 8px minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 1px 11px;
+  padding: 9px 10px 10px;
   border: 0;
-  border-top: 1px solid var(--hairline);
+  border-radius: 10px;
+  outline: none;
   background: none;
-  text-align: left;
   font: inherit;
   font-size: 12px;
+  text-align: left;
   color: var(--text-2);
-  cursor: pointer;
-}
-.run:first-child {
-  border-top: 0;
+  cursor: default;
 }
 .run:hover {
   background: var(--bg-hover);
-  border-radius: 7px;
 }
-.runWhen {
-  color: var(--text);
-  font-variant-numeric: tabular-nums;
+.run:focus-visible {
+  box-shadow: var(--focus-ring);
 }
-.runBy {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--text-3);
+.run > i {
+  align-self: center;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--coat, var(--ok)) 85%, transparent);
+}
+.run > i[data-tone='error'] {
+  background: var(--error);
+}
+.run > i[data-tone='muted'],
+.run > i[data-tone='neutral'] {
+  background: color-mix(in srgb, var(--text) 18%, transparent);
+}
+.run > i[data-tone='claude'],
+.run > i[data-tone='info'] {
+  background: var(--accent);
 }
 .runHeadline {
   overflow: hidden;
+  font-size: 13.5px;
+  font-weight: 540;
+  color: var(--text);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -738,9 +581,16 @@ button.link:hover {
   color: var(--claude);
 }
 .runTook {
-  text-align: right;
   color: var(--text-3);
   font-variant-numeric: tabular-nums;
+}
+.runWhen {
+  grid-column: 2 / -1;
+  overflow: hidden;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .empty {
   font-size: 12.5px;
@@ -923,73 +773,6 @@ button.link:hover {
   width: 24px;
 }
 
-/* The page's box: ask Claude to change this sentinel */
-.ask {
-  margin: -4px 0 14px;
-}
-.askRow {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 4px 4px 10px;
-  border-radius: 10px;
-  background: var(--bg-raised);
-  box-shadow: inset 0 0 0 1px var(--hairline);
-}
-.askRow:focus-within {
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--claude) 45%, var(--hairline));
-}
-.askRow > .chip {
-  flex: none;
-}
-.askInput {
-  flex: 1;
-  min-width: 0;
-  height: 26px;
-  border: 0;
-  outline: none;
-  background: transparent;
-  color: var(--text);
-  font: inherit;
-  font-size: 13px;
-}
-.askInput::placeholder {
-  color: var(--text-3);
-}
-.askLine {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 6px;
-  padding: 0 4px 0 12px;
-  font-size: 12.5px;
-  color: var(--text-2);
-}
-.askLine > svg {
-  flex: none;
-  color: var(--ok);
-}
-.askLine[data-who='failed'] > svg {
-  color: var(--error);
-}
-.askText {
-  flex: 1;
-  min-width: 0;
-  white-space: pre-line;
-}
-.askLine[data-who='claude'] .askText {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.askDot {
-  flex: none;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--claude);
-}
-
 /* Events on the When card (phase 3): the kind's events as cards, like the plans' autonomy cards */
 .eventCards {
   display: grid;
@@ -1067,11 +850,6 @@ button.link:hover {
   margin-top: 2px;
   color: var(--error);
 }
-.troubleMark {
-  display: inline-flex;
-  align-items: center;
-  color: var(--error);
-}
 .staticValue {
   font-size: 12.5px;
   color: var(--text);
@@ -1079,6 +857,55 @@ button.link:hover {
 .mono {
   font-family: var(--font-mono);
   font-size: 12px;
+}
+/* Connecting something that posts: a few steps, each with what to copy or open. */
+.connect {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  margin: 2px 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+.connect > li {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px 12px;
+  min-height: 24px;
+  padding-left: 30px;
+  font-size: 12.5px;
+  counter-increment: step;
+}
+.connect > li::before {
+  content: counter(step);
+  position: absolute;
+  top: 2px;
+  left: 0;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--bg-hover);
+  color: var(--text-2);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 20px;
+  text-align: center;
+}
+.connect > li[data-wide] > :last-child {
+  flex-basis: 100%;
+}
+.heardFrom {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-3);
+}
+.heardFrom[data-heard] {
+  color: var(--ok);
 }
 .shortField {
   width: 180px;
@@ -1123,100 +950,6 @@ button.link:hover {
   grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) auto auto 26px;
   align-items: center;
   gap: 6px;
-}
-
-/* ---------------------------------------------------------------- the Sentinel chat (§12) */
-
-.chatTab {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-}
-.chatBar {
-  container: chatbar / inline-size;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-  padding: 10px 8px 10px 14px;
-  border-bottom: 1px solid var(--hairline);
-  flex-shrink: 0;
-}
-.chatName {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: var(--control-h-small);
-  padding: 0 8px;
-  border: 0;
-  border-radius: var(--control-radius-small);
-  background: none;
-  font: inherit;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text);
-  max-width: 340px;
-  min-width: 0;
-  flex: 0 1 auto;
-}
-.chatName span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-button.chatName:hover {
-  background: var(--bg-hover);
-}
-.chatName svg {
-  color: var(--text-3);
-  flex-shrink: 0;
-}
-.chatBusy {
-  flex: none;
-  font-size: 11.5px;
-  color: var(--text-3);
-  white-space: nowrap;
-}
-
-/* Ask Sentinel's name, before the chat's own (the panel beside Sentinel's page). */
-.chatTitle {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-.chatTitle svg {
-  color: var(--subagent);
-}
-.chatTitle + .chatName {
-  font-weight: 500;
-  color: var(--text-2);
-}
-/* "Your Agent" always shows (BLG-590): a narrow panel shortens the chat's name instead. */
-.chatTitle + .chatName {
-  flex-shrink: 1;
-}
-
-/* The empty chat's starts: what it makes, picked by kind, then a few examples as pills. */
-.starts {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  max-width: 520px;
-  margin-top: 14px;
-}
-.starts [role='group'] {
-  justify-content: center;
-}
-.startsLine {
-  margin: 10px 0 0;
-  font-size: 12.5px;
-  color: var(--text-2);
-  text-align: center;
 }
 
 /* ---------------------------------------------------------------- a Claude step's session, in its run (BLG-330) */
@@ -1296,16 +1029,25 @@ button.chatName:hover {
   color: var(--text-3);
   white-space: nowrap;
 }
-.sideWord[data-need='merge'] {
-  color: var(--accent);
+/* A run going now, in words; one waiting its turn is quiet. */
+.sideNow {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.85rem;
+  color: var(--text-3);
+  white-space: nowrap;
 }
-.sideWord[data-need='failing'],
-.sideWord[data-need='trouble'] {
+.sideNow[data-live] {
+  font-weight: 540;
+  color: var(--claude);
+}
+.sideFailed {
+  display: inline-flex;
   color: var(--error);
 }
-.sideWord[data-need='draft'],
-.sideWord[data-need='changed'] {
-  color: var(--merged);
+.sidePlace {
+  color: var(--text-3);
 }
 .sideOpen {
   position: absolute;
@@ -1316,7 +1058,7 @@ button.chatName:hover {
 .sideOpen:focus-visible {
   opacity: 1;
 }
-.sideRow:hover .sideTrail:has(.sideOpen) .sideWord {
+.sideRow:hover .sideTrail:has(.sideOpen) :is(.sideWord, .sideNow) {
   visibility: hidden;
 }
 /* A paused sentinel: its icon and name a step quieter. */
@@ -1330,4 +1072,17 @@ button.chatName:hover {
 }
 .sideMore {
   font-size: 0.92em;
+}
+
+/* Its face and its name, on one line. */
+.sideRow.sideRow {
+  height: 32px;
+  gap: 9px;
+  border-radius: 8px;
+}
+.sideWho {
+  font-weight: 540;
+}
+.sideRow > :first-child:has(.sideFace) {
+  width: 22px;
 }

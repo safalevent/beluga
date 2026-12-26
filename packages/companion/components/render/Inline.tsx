@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import * as Clipboard from 'expo-clipboard';
-import { ArrowDownRight, ArrowRight, ArrowUpRight, GitBranch, Lock, MessageSquare, Shield, Workflow } from 'lucide-react-native';
+import { ArrowDownRight, ArrowRight, ArrowUpRight, GitBranch, Lock, MessageSquare, Workflow } from 'lucide-react-native';
 import { useEffect, useMemo, useState } from 'react';
 import { Text, View } from 'react-native';
 import Svg, { Polyline } from 'react-native-svg';
@@ -13,6 +13,7 @@ import { store } from '../../lib/store';
 import { color, ink, tint, type } from '../../lib/theme';
 import { haptic, Press, type Tone, toneBg, toneInk } from '../ui';
 import { TaskChip } from './TaskChip';
+import { WhaleTail } from '../WhaleTail';
 
 /**
  * The inline elements of docs/views.md, inside a sentence: an inline code span the Mac draws as
@@ -169,9 +170,9 @@ function SentinelChip({ id }: { readonly id: string }) {
   const s = list?.data.sentinels.find((x) => x.id === id);
   return (
     <Press haptics={false} disabled={!on} onPress={() => router.push(`/sentinel/${encodeURIComponent(id)}`)} style={[pill, { backgroundColor: tint.sky }]}>
-      <Shield color={ink.sky} size={12} strokeWidth={1.9} />
+      <WhaleTail color={ink.sky} size={12} strokeWidth={1.9} />
       <Text numberOfLines={1} style={{ ...type.caption, color: ink.sky, fontWeight: '700', maxWidth: 180 }}>
-        {s?.name ?? 'Sentinel'}
+        {s?.name ?? 'Whale'}
       </Text>
     </Press>
   );

@@ -165,7 +165,7 @@ export const SETTINGS: readonly Entry[] = [
     ['Workers each', 'Custom: workers each run uses.', 'heavy workers threads cores'],
     ['Now', 'What is running and waiting right now.', 'heavy tests builds running waiting queue status'],
   ]),
-  ...rows('claude', 'Open chats', [['Chats kept at once', `How many chats ${ASSISTANT_TITLE} and Sentinel keep as tabs.`, 'chat limit tabs sentinel']]),
+  ...rows('claude', 'Open chats', [['Chats kept at once', `How many chats ${ASSISTANT_TITLE} and Your Pod keep as tabs.`, 'chat limit tabs whale pod sentinel']]),
   ...rows('claude', THREAD_LIMITS_GROUP, [
     ['Levels of threads', 'How deep a chat’s threads go.', 'thread depth child sub-agent limit'],
     ['Working at once in one chat’s tree', 'Threads working under one chat.', 'thread running tree limit'],
@@ -210,7 +210,7 @@ export const SETTINGS: readonly Entry[] = [
     ['Mentions and messages', 'Someone writes @you.', 'mention dm message'],
     ['People come and go', 'Someone joins, leaves, invites you, or hands work to you.', 'join leave invite'],
     ['Background tasks', 'Background work or a new worktree’s setup finishes.', 'background setup'],
-    ['Sentinels', 'A sentinel’s run ends or fails.', 'sentinel watcher'],
+    ['Pod', 'A whale’s run ends or fails.', 'whale pod sentinel watcher'],
     ['Problems', 'Errors, merge conflicts, failed setups.', 'errors failures conflicts'],
     ['Pull requests', 'Opened, checks finished, reviewed.', 'pr github checks review'],
     ['Plans: milestones only', 'A plan tells you when a milestone passes, fails or waits for you.', 'plan milestones'],
@@ -372,7 +372,7 @@ export const SETTINGS: readonly Entry[] = [
   // Phone
   group('computers', 'Where new work runs', 'This computer, one of yours, or the least busy.', 'run new work machine best available'),
   ...rows('computers', 'Where new work runs', [
-    ['Run New Work On', 'Worktrees, runs, plans and sentinels you start.', 'here best available machine computer'],
+    ['Run New Work On', 'Worktrees, runs, plans and whales you start.', 'here best available machine computer'],
     ['Let My Other Devices Run Work Here', 'Your other Macs and PCs can start work on this one.', 'peers other macs pcs devices drive remote allow work here'],
   ]),
   group('computers', 'Copied from another computer', 'A copy of Beluga stays offline as you until you choose.', 'copy copied migration assistant time machine restore backup this mac is me offline'),

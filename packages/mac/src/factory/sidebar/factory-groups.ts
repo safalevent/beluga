@@ -32,6 +32,8 @@ export interface FactoryGroup {
   readonly mine: readonly RemoteNode[];
   /** Everyone else's, one flat row each: what started what is their own business. */
   readonly others: readonly RemoteNode[];
+  /** Those of others' that let you in, as whole jobs: in your categories too, never under Mine. */
+  readonly letIn: readonly RemoteNode[];
 }
 
 /** A tree's rows, each on its own. */
@@ -47,12 +49,14 @@ export function factoryGroupsOf(
   return factories.map((factory) => {
     const machine = machineOf(factory);
     const src = sources.find((s) => s.machine.id === machine);
-    if (!src) return { factory, mine: [], others: [] };
+    if (!src) return { factory, mine: [], others: [], letIn: [] };
     // Your job is your chat with the worktrees under it. Other members' rows aren't nested.
     const jobs = nestRows(placedRows([src]));
     const isMine = (n: RemoteNode): boolean => (marks.get(rowKey(n.row))?.person ?? ME) === ME;
     const rest = jobs.filter((n) => !isMine(n)).flatMap(flat);
-    return { factory, machine, mine: [...jobs.filter(isMine), ...rest.filter(isMine)], others: rest.filter((n) => !isMine(n)) };
+    const isLetIn = (n: RemoteNode): boolean => marks.get(rowKey(n.row))?.letIn === true;
+    const letIn = jobs.filter((n) => !isMine(n)).flatMap((n) => (isLetIn(n) ? [n] : flat(n).filter(isLetIn)));
+    return { factory, machine, mine: [...jobs.filter(isMine), ...rest.filter(isMine)], others: rest.filter((n) => !isMine(n)), letIn };
   });
 }
 

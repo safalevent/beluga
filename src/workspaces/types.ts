@@ -1,4 +1,5 @@
 import type { MainWrites } from '../agent/main-writes.js';
+import type { SentinelMark } from '../shared/sentinel-mark.js';
 import type { AgentRef } from '../protocol.js';
 import type { Effort } from '../shared/settings-schema.js';
 import type { ThreadRecord } from '../shared/threads.js';
@@ -177,16 +178,18 @@ export interface WorkspaceRecord {
   readonly handedTo?: string;
   /** Came from a friend's handoff (their name). */
   readonly handedFrom?: string;
-  /** An external agent started it: its grant's id and name, for the label and for what it may do here. */
-  readonly startedByAgent?: { readonly id: string; readonly name: string };
   /** A chat in a project's main folder: what the owner approved it to change there, when it was started (agent/main-writes.ts). */
   readonly mainWrites?: MainWrites;
-  /** Its files came from someone below Full trust (a friend's handoff or fork, a fork's pull request), or it's a fork of such a worktree. */
-  readonly othersFiles?: true;
+  /** An external agent started it: its grant's id and name, for the label and for what it may do here. */
+  readonly startedByAgent?: { readonly id: string; readonly name: string };
+  /** Who below Full trust its files came from, by name (a friend's handoff or fork, a fork's pull request, who can write in it), kept by a fork of it. */
+  readonly othersFiles?: string;
   /** A mention of Beluga in Slack started it (BLG-1512): where it was asked ("#general", or a direct message), for its row's mark. */
   readonly fromSlack?: { readonly where: string };
   /** Started from a chat (BLG-1172): it reports back there, and who asked may follow it (core/chat-work). */
   readonly askedFrom?: AskedFrom;
+  /** A sentinel had it made with nobody asking (docs/sentinel-bots.md): what it does counts as the sentinel's (core/sentinel/run-behind.ts). */
+  readonly sentinel?: SentinelMark;
   /** Another of your devices asked for it, over a device link (BLG-1340): that device owns it; Take Over Here clears it. */
   readonly askedBy?: AskedBy;
   /** The chat whose agent started this task's worktree with task_start (its channel): told when a run here ends or asks. */
@@ -477,8 +480,10 @@ export interface ProjectsConfig {
   readonly order?: readonly string[];
   /** Setup / run commands you set per project (by project root), over beluga.json and guesses. */
   readonly scripts?: Readonly<Record<string, ProjectScripts>>;
-  /** Setup commands from a project's own beluga.json/conductor.json you allowed to run (by root → command hashes). */
+  /** Setup commands your agent worked out, or a project's own beluga.json/conductor.json names, that you allowed to run (by root → command hashes). */
   readonly approvedScripts?: Readonly<Record<string, readonly string[]>>;
+  /** Setup commands you said no to, kept the same way. */
+  readonly refusedScripts?: Readonly<Record<string, readonly string[]>>;
   /** Projects whose git folder Beluga keeps outside them (side-git.ts): root → git folder. */
   readonly gitDirs?: Readonly<Record<string, string>>;
   /** Projects moved onto a Dev Drive: the path each keeps (a link there) → where its files are now (manager.ts setKeptPaths). */

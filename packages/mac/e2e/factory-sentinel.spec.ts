@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test, type Page } from './fixtures.js';
+import { details, inPod, openOne } from './helpers.js';
 
 /**
  * A sentinel on a factory (docs/factory.md, Sentinels), in the demo's factory scene: yours is on your
@@ -34,16 +35,19 @@ test('yours on a factory, and one a teammate shares', async ({ page }) => {
   const sheet = page.getByRole('dialog', { name: 'Join a Factory' });
   await sheet.getByRole('button', { name: 'Join', exact: true }).click();
   await sheet.getByRole('button', { name: 'Done' }).click();
-  await sidebar.getByRole('button', { name: /^Sentinel/ }).click();
-  await main(page).getByRole('tab', { name: 'Sentinels' }).click();
-  const mine = main(page).getByRole('row', { name: /^Nightly build and tests/ });
+  await sidebar.getByRole('button', { name: /^Pod/ }).click();
+  await main(page).getByRole('tab', { name: 'Whales' }).click();
+  const mine = inPod(page, 'Nightly build and tests');
   await expect(mine).toContainText('build-box', { timeout: 8_000 });
-  await expect(main(page).getByRole('row', { name: /^Preview deploys/ })).toHaveCount(0);
+  await expect(inPod(page, 'Preview deploys')).toHaveCount(0);
+  // Only now, in a factory, it is offered to keep them going there.
+  await expect(main(page).getByRole('switch', { name: /^Keep them going/ })).toBeVisible();
   await mine.scrollIntoViewIfNeeded();
   await shoot(page, 'list');
 
   // Its page: each step's own model, and who takes over.
   await mine.click();
+  await details(page, 'Steps');
   const steps = main(page).getByRole('region', { name: 'Steps' });
   await steps.getByRole('listitem').nth(1).getByRole('button', { name: 'Show its fields' }).click();
   await expect(steps.getByRole('combobox', { name: 'Agent and model', exact: true })).toContainText('qwen3-coder:30b');
@@ -65,12 +69,16 @@ test('yours on a factory, and one a teammate shares', async ({ page }) => {
   const tile = main(page).locator('[data-tile]').filter({ hasText: 'Read what failed' });
   await tile.hover();
   await tile.getByRole('button', { name: /^More for / }).click();
-  await page.getByRole('menuitem', { name: 'Open Its Step, “Read what failed”' }).click();
+  await page.getByRole('menuitem', { name: 'More', exact: true }).focus();
+  await page.keyboard.press('ArrowRight');
+  await page.getByRole('menuitem', { name: 'Open Its Step, “Read what failed”' }).focus();
+  await page.keyboard.press('Enter');
   await expect(steps.locator('[data-fallback]')).toHaveCount(1);
   await main(page).getByRole('button', { name: 'Go back' }).click();
   await expect(main(page).getByRole('button', { name: 'Dashboard: Ops' })).toBeVisible();
   await main(page).getByRole('button', { name: 'Go back' }).click();
   // A step goes in between two others.
+  await details(page, 'Steps');
   await steps.getByRole('button', { name: 'Add a step before “Write the brief”' }).click();
   await page.getByRole('menuitem', { name: /^Notify me/ }).click();
   await expect(steps.locator('[data-step]')).toHaveCount(5);
@@ -79,6 +87,7 @@ test('yours on a factory, and one a teammate shares', async ({ page }) => {
   await shoot(page, 'pipeline');
 
   // Locked: only you change it. Unlocked, everyone there does, and it leaves your accounts; locked again, it stays off them until you say so.
+  await details(page, 'Limits');
   await expect(main(page).getByRole('combobox', { name: 'Who sees it' })).toContainText('Only me');
   await main(page).getByRole('button', { name: 'Locked', exact: true }).click();
   const ask = page.getByRole('dialog', { name: 'Unlock “Nightly build and tests”?' }).or(page.getByRole('alertdialog', { name: 'Unlock “Nightly build and tests”?' }));
@@ -87,6 +96,7 @@ test('yours on a factory, and one a teammate shares', async ({ page }) => {
   await ask.getByRole('button', { name: 'Unlock', exact: true }).click();
   await expect(main(page).getByRole('button', { name: 'Unlocked', exact: true })).toBeVisible();
   await expect(main(page).getByRole('combobox', { name: 'Who sees it' })).toContainText('My team');
+  await details(page, 'Steps');
   await expect(steps.locator('[data-step]').nth(3)).toContainText('build-box’s Claude Max');
   await shoot(page, 'unlocked');
   await main(page).getByRole('button', { name: 'Unlocked', exact: true }).click();
@@ -95,32 +105,34 @@ test('yours on a factory, and one a teammate shares', async ({ page }) => {
   await expect(steps.locator('[data-step]').nth(3)).toContainText('Your Claude');
 
   // The night its local model was down.
+  await details(page, 'Runs');
   await main(page).getByRole('region', { name: 'History' }).getByText('checkout.spec.ts was slow again').click();
   await expect(main(page).locator('[data-tried]')).toContainText('doesn’t answer');
   await shoot(page, 'run');
 
   // Mia's: one folded line until you follow it; then with yours, and nothing in it is yours to change.
-  await main(page).getByRole('button', { name: 'All Sentinels', exact: true }).click();
+  await sidebar.locator('[data-all-sentinels]').click();
   await main(page).getByRole('button', { name: /^Shared by your team/ }).click();
   const shared = (name: string) => main(page).getByRole('region', { name: 'Shared by your team' }).getByRole('listitem').filter({ hasText: name });
   await shared('Preview deploys').scrollIntoViewIfNeeded();
   await shoot(page, 'shared');
   await shared('Preview deploys').getByRole('button', { name: 'Follow' }).click();
-  await main(page).getByRole('row', { name: /^Preview deploys/ }).click();
+  await openOne(page, 'Preview deploys');
   await expect(main(page).getByTestId('sentinel-followed')).toBeVisible();
   await expect(main(page).getByRole('button', { name: 'Run Now' })).toHaveCount(0);
   await shoot(page, 'followed');
 
   // The one she unlocked is yours to change and run too, and says who changed it last; deleting it stays hers.
-  await main(page).getByRole('button', { name: 'All Sentinels', exact: true }).click();
+  await sidebar.locator('[data-all-sentinels]').click();
   if (!(await shared('Release notes').isVisible())) await main(page).getByRole('button', { name: /^Shared by your team/ }).click();
   await shared('Release notes').getByRole('button', { name: 'Follow' }).click();
-  await main(page).getByRole('row', { name: /^Release notes/ }).click();
+  await openOne(page, 'Release notes');
   await expect(main(page).getByRole('button', { name: 'Unlocked', exact: true })).toBeDisabled();
-  await expect(main(page).getByRole('complementary', { name: 'Properties' })).toContainText('by Theo');
+  await details(page, 'Limits');
+  await expect(main(page).getByRole('region', { name: 'Limits' })).toContainText('by Theo');
   await main(page).getByRole('button', { name: 'Run Now' }).click();
   await shoot(page, 'theirs-unlocked');
-  await main(page).getByRole('button', { name: 'More for Release notes' }).click();
+  await main(page).locator('[data-sentinel-page] header').getByRole('button', { name: /^More for / }).click();
   await expect(page.getByRole('menuitem', { name: 'Duplicate' })).toBeVisible();
   await expect(page.getByRole('menuitem', { name: /^Delete/ })).toHaveCount(0);
 });

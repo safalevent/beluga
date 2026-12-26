@@ -1,3 +1,5 @@
+import type { AskOwner } from '../external/adapters/mcp-tools.js';
+import { externalOf } from '../external/registry.js';
 import { TransferRegistry } from './transfer/registry.js';
 import { execFile } from 'node:child_process';
 import { removeSubscriptionHome, shareSignIns, subscriptionEnv } from '../agent/runtime/subscription-home.js';
@@ -13,6 +15,8 @@ import { threadsOf } from './threads/launch.js';
 import { selfControlFor } from './chat-links/self-control.js';
 import { factoryChatsThere } from '../factory/chats-there.js';
 import { memberPolicyOf } from '../factory/host.js';
+import { runViewOf } from '../factory/run-view.js';
+import { actsKeptOf } from '../factory/acts-book.js';
 import { needTriage } from './triage/launch.js';
 import type { ModelChoice } from './work-store.js';
 import { WorkspaceController } from './workspace-controller.js';
@@ -37,6 +41,9 @@ import { LOCAL_AGENTS, LOCAL_RUNTIME, localAgentModels, localModels, localWhy, n
 import { useViewEnv } from './views/sources.js';
 import { boardOf } from './board/registry.js';
 import { sentinelOf } from './sentinel/registry.js';
+import { coverHereOf } from '../factory/cover-here.js';
+import type { SentinelTurn } from './sentinel/sentinels.js';
+import { taskNewsIn } from './sentinel/run-behind.js';
 import { needPlans, plansOf } from './plans/registry.js';
 import { assistantOf } from './assistant/registry.js';
 import { companionOf } from '../companion/registry.js';
@@ -188,7 +195,7 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
         savedChats: (loaded) => assistantOf(session)?.savedChats(loaded) ?? [],
         loadSavedChat: (id) => assistantOf(session)?.loadSaved(id),
         setPrefs: (prefs) => session.setPrefs(prefs),
-        confirm: (title, detail, channel) => session.ask('request', title, detail, undefined, channel),
+        confirm: (title, detail, channel, more) => session.host.ask('request', title, detail, undefined, channel, more ? { why: more.why, ...(more.whole ? { whole: true } : {}), onExpired: more.onUnanswered, onFull: more.onUnanswered } : {}),
         open: opts.open,
         listModels: async () => (await session.backend?.listModels?.()) as readonly ModelChoice[] | undefined,
         ...(opts.updateAgent ? { updateAgent: opts.updateAgent } : {}),
@@ -209,6 +216,7 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
             agent,
             mode,
           ),
+        sentinelChats: () => sentinelOf(session)?.chats,
         // Your agent's runtime runs here; another, when this Beluga registers it (the demo's agent is Claude).
         listRuntimes,
         // The Sign In of a chat's failed run is its own subscription's.
@@ -270,6 +278,11 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
       downloadDir: opts.downloadDir,
       served: (from, share, p, upTo, total) => remote.files.served(from, share, p, upTo, total),
     });
+    /** A turn as the sentinels look at it: whether you sent it from a screen, and the chats and worktrees whose news it brings (threads' results, or a started task's). */
+    const turnOf = (requestId: string): SentinelTurn => {
+      const news = taskNewsIn(opts.store.getState(), requestId);
+      return { requestId, yours: (id) => session.host.isYours(id), brings: [...(threadsOf(session)?.resultsIn(requestId) ?? []), ...(news ? [news] : [])] };
+    };
     const host = new AgentHost({
       store: opts.store,
       selfId: () => session.selfId,
@@ -279,7 +292,7 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
       ...(opts.drawPreview ? { drawPreview: opts.drawPreview } : {}),
       runsAs: (channel, agent) => subscriptions.runsAs(channel, agent),
       // A local model is said by where it lives and its name ("Lucebox · Qwen3.8 Flash Next"), never as Claude.
-      agentRef: (channel) => namedLocal((channel ? workspaces?.agentOf(channel, session.agentRef) : undefined) ?? session.agentRef, local.choices()),
+      agentRef: (channel) => namedLocal((channel ? (sentinelOf(session)?.chats.agentIn(channel) ?? workspaces?.agentOf(channel, session.agentRef)) : undefined) ?? session.agentRef, local.choices()),
       // A room ask that names one of your agents (BLG-520): the ones your card lists, and whether each runs here.
       agents: () => opts.client.currentProfile.agents ?? [],
       runsAgent: (agent) => session.runsAgent(agent),
@@ -292,11 +305,23 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
       toast: (text, level) => session.toast(text, level),
       system: (text, level) => session.system(text, level),
       approvalTimeoutMs: () => session.approvalTimeoutMs,
+      nobodyAt: (channel, what) => {
+        const covering = coverHereOf(session)?.engine;
+        if (!covering?.runsIn(channel)) return false;
+        if (what !== undefined) covering.nobodyAllows(channel, what);
+        return true;
+      },
       ...(opts.movedGraceMs !== undefined ? { movedGraceMs: opts.movedGraceMs } : {}),
       refreshUsage: () => session.refreshUsage(),
       canEditIn: (peerId, channel) => invites.canEditIn(peerId, channel),
       // Claude's gh works on origin's repository, as Beluga does: a fork's own, not the original (yours win when set).
-      envFor: (channel, dir) => ({ ...ghRepoEnv(dir), ...env.envFor(channel.startsWith('ws:') ? { workspaceId: channel.slice(3), dir } : { dir }, { claude: true }) }),
+      envFor: (channel, dir) => {
+        // A sentinel's own chat gets its project's variables, and it and its runs what the sentinel holds itself.
+        const its = sentinelOf(session)?.varsIn(channel);
+        const where = channel.startsWith('ws:') ? { workspaceId: channel.slice(3), dir } : its?.projectId ? { projectId: its.projectId } : { dir };
+        const used = [...(its?.uses ?? [])].reverse().map((projectId) => env.envFor({ projectId }, { claude: true }));
+        return { ...Object.assign({}, ...used), ...ghRepoEnv(dir), ...env.envFor(where, { claude: true }), ...its?.vars };
+      },
       dotenvAccess: env.dotenvAccess,
       stopTests: (dir) => stopTestProcesses(dir),
       nameTask: (prompt, rule, project) => session.nameTask(prompt, rule, project),
@@ -304,7 +329,17 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
       commandTimes: new CommandTimes(opts.commandTimesFile ? { file: opts.commandTimesFile } : {}),
       isGuest: (peerId) => invites.isRestricted(peerId),
       board: (channel, from, o) => boardOf(session)?.forRun(channel, from, o),
-      sentinel: (channel, from, member) => sentinelOf(session)?.forRun(channel, from, member),
+      // A run of a standby copy is that Sentinels' (a factory that covers for its members' computers).
+      appTools: (app) => {
+        // Its card is in its own chat, with its name on it.
+        const ask: AskOwner = (title, detail, once, _card, signal) => {
+          let full = false;
+          return session.host.ask('tool', title, detail, undefined, app.channel, { once, call: true, asker: app.name, ...(signal ? { signal } : {}), onFull: () => (full = true) }).then((answer) => (full ? 'full' : answer));
+        };
+        return externalOf(session)?.insideTools({ id: app.id, name: app.name, may: app.may }, ask);
+      },
+      sentinel: (channel, from, member, requestId) => (coverHereOf(session)?.engine.runsIn(channel) ? coverHereOf(session)!.engine : sentinelOf(session))?.forRun(channel, from, member, turnOf(requestId)),
+      sentinelRights: (channel, requestId) => sentinelOf(session)?.rightsOf(channel, turnOf(requestId)),
       shareFolders: () => ({
         myShares: () => session.myShares,
         shareFolder: (dir, writable, only, o) => session.shareFolder(dir, writable, only, o.sync ? { sync: true } : {}),
@@ -315,8 +350,14 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
         },
       }),
       sentinelChat: (channel, from) => sentinelOf(session)?.chatPlace(channel, from),
-      plans: (channel, from, chain) => plansOf(session)?.forRun(channel, from, chain),
-      threads: (channel) => threadsOf(session)?.forRun(channel),
+      sentinelPicks: {
+        agentIn: (channel) => sentinelOf(session)?.chats.agentIn(channel),
+        withCarry: (channel, message, requestId) => sentinelOf(session)?.chats.withCarry(channel, message, requestId) ?? message,
+      },
+      plans: (channel, from, chain) => (coverHereOf(session)?.engine.runsIn(channel) ? undefined : plansOf(session)?.forRun(channel, from, chain)),
+      threads: (channel, acts, view, run) => threadsOf(session)?.forRun(channel, acts, view, run),
+      runView: (channel, acts) => runViewOf(session, channel, acts),
+      actsKept: actsKeptOf(session),
       factoryChats: factoryChatsThere(session),
       ...selfControlParts(session, workspaces),
       settleAfterRun: (channel, by) => needTriage(session).settleAfterRun(channel, by),
@@ -332,7 +373,7 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
       phone: (scratchDir) => companionOf(session)?.control.toolsFor(scratchDir),
       callNotes: () => callNotesToolsOf(session),
       phoneUse: () => companionOf(session)?.control.useLevel() ?? 'off',
-      setup: (channel, askedOf) => workbench?.setupForRun(channel.slice(3), askedOf),
+      setup: (channel) => workbench?.setupForRun(channel.slice(3)),
       terminalDriving: (channel) => agentTerms?.driving(channel) ?? false,
       // An answer's pictures from this Mac reach the friends who read it (they saw only names before).
       shareImages: answerImages({
@@ -438,12 +479,14 @@ const runsWell = (command: readonly string[] | undefined, env: Readonly<Record<s
   });
 
 /** Beluga controls itself: your own agent merges, sets Full Autopilot, puts chats away and restores a chat it messages, as you do in the app. */
-function selfControlParts(session: Session, ctl: WorkspaceController | undefined): Pick<ConstructorParameters<typeof AgentHost>[0], 'selfControl' | 'restoreChat'> {
+export function selfControlParts(session: Session, ctl: WorkspaceController | undefined): Pick<ConstructorParameters<typeof AgentHost>[0], 'selfControl' | 'restoreChat'> {
   if (!ctl) return {};
   return {
-    selfControl: (channel) =>
+    selfControl: (channel, view) =>
       selfControlFor(channel, {
-        state: () => session.store.getState(),
+        state: () => view?.state() ?? session.store.getState(),
+        whole: () => session.store.getState(),
+        ...(view ? { mayNot: view.refuses } : {}),
         selfId: () => session.selfId,
         // Asked in the chat that ordered it, before anything happens (core/slack/endings.ts).
         merge: async (id, o) => (await ctl.askEndSummary(id, 'merge', channel), ctl.merge(id, o)),

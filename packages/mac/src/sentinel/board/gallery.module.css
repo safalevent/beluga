@@ -1,0 +1,291 @@
+/* The widget gallery beside the board (WidgetGallery.tsx). */
+
+.gallery {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 12px 6px 18px;
+}
+.head h2 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 640;
+  letter-spacing: -0.015em;
+}
+
+/* ---------- whose ---------- */
+
+.rail {
+  flex: none;
+  display: flex;
+  gap: 2px;
+  padding: 4px 12px 10px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  border-bottom: 1px solid var(--hairline);
+}
+.who {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  width: 62px;
+  padding: 7px 4px 6px;
+  border: 0;
+  border-radius: 13px;
+  outline: none;
+  background: none;
+  font: inherit;
+  font-size: 11.5px;
+  color: var(--text-2);
+  cursor: default;
+  transition: background var(--dur-fast);
+}
+.who > span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.who:hover {
+  background: var(--bg-hover);
+}
+.who[aria-selected='true'] {
+  background: var(--bg-hover);
+  color: var(--text);
+  font-weight: 560;
+}
+.who:focus-visible {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 60%, transparent);
+}
+.who:active svg {
+  transform: scale(0.95);
+}
+
+/* ---------- what it offers ---------- */
+
+.body {
+  flex: 1;
+  min-height: 0;
+  padding: 14px 18px 28px;
+  overflow-y: auto;
+  background: var(--bg-sunken);
+  animation: whose 0.26s var(--ease-out);
+}
+@keyframes whose {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+.about {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.about > div {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--text-2);
+}
+.about strong {
+  font-size: 16px;
+  font-weight: 620;
+  letter-spacing: -0.01em;
+  color: var(--text);
+}
+.when {
+  font-size: 12px;
+  color: var(--text-3);
+}
+.offer {
+  margin-bottom: 22px;
+}
+.stage {
+  display: flex;
+  justify-content: center;
+}
+/* The widget as it will be, scaled to the panel. It grows and shrinks as you go through its shapes. */
+.frame {
+  position: relative;
+  border-radius: 12px;
+  outline: none;
+  cursor: grab;
+  touch-action: none;
+  transition:
+    width 0.34s var(--ease-spring),
+    height 0.34s var(--ease-spring),
+    transform 0.22s var(--ease-out),
+    opacity 0.16s;
+}
+.frame:hover {
+  transform: scale(1.018);
+}
+.frame:active {
+  transform: scale(0.985);
+}
+.frame:focus-visible {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 60%, transparent);
+}
+.frame[data-taken] {
+  opacity: 0.25;
+  transform: none;
+}
+.plus {
+  position: absolute;
+  top: -8px;
+  left: -8px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #fff;
+  opacity: 0;
+  scale: 0.7;
+  transition:
+    opacity 0.14s,
+    scale 0.22s var(--ease-spring);
+}
+.frame:is(:hover, :focus-visible):not([data-taken]) .plus {
+  opacity: 1;
+  scale: 1;
+}
+.foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 26px;
+  margin-top: 8px;
+  padding: 0 2px;
+}
+.label {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 540;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.has {
+  flex: none;
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+.shapes {
+  display: flex;
+  gap: 1px;
+  margin-left: auto;
+}
+.shape {
+  display: grid;
+  place-items: center;
+  min-width: 30px;
+  height: 26px;
+  padding: 0 5px;
+  border: 0;
+  border-radius: 8px;
+  outline: none;
+  background: none;
+  cursor: default;
+}
+.shape > span {
+  border-radius: 2.5px;
+  background: color-mix(in srgb, var(--text) 22%, transparent);
+  transition: background var(--dur-fast);
+}
+.shape:hover > span {
+  background: color-mix(in srgb, var(--text) 40%, transparent);
+}
+.shape[aria-checked='true'] > span {
+  background: var(--accent);
+}
+.shape:focus-visible {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 60%, transparent);
+}
+.nothing {
+  flex: 1;
+  margin: 0;
+  padding: 24px 20px;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--text-2);
+  text-wrap: pretty;
+}
+
+/* ---------- something else ---------- */
+
+.ask {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px 12px 18px;
+  border-top: 1px solid var(--hairline);
+}
+.ask textarea {
+  flex: 1;
+  min-width: 0;
+  max-height: 120px;
+  padding: 4px 0;
+  border: 0;
+  outline: none;
+  resize: none;
+  field-sizing: content;
+  background: none;
+  font: inherit;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--text);
+}
+.ask textarea::placeholder {
+  color: var(--text-3);
+}
+.heading {
+  flex: none;
+  padding: 3px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  font: inherit;
+  font-size: 12px;
+  color: var(--text-3);
+  cursor: default;
+}
+.heading:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+:root[data-motion='reduce'] :is(.body, .frame, .plus) {
+  animation: none;
+  transition: none;
+}
+.raw {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0 10px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+.raw:hover {
+  color: var(--text);
+}

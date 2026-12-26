@@ -4,7 +4,7 @@ import { runtimeMark } from '@beluga/shared/agent-marks.js';
 import { Button, Dot, Segmented } from '../components/ui.js';
 import { useApp, useBeluga } from '../lib/beluga.js';
 import { myRuntime } from '../chat/ModelPicker.js';
-import { MCP_FROM, MCP_STATUS, checkMcp, mcpRuntimeOf, setMcpEnabled, signInMcp, useMcp } from '../lib/mcp.js';
+import { MCP_FROM, checkMcp, mcpRuntimeOf, mcpStatus, setMcpEnabled, signInMcp, useMcp } from '../lib/mcp.js';
 import { openExternal } from '../lib/system.js';
 import { Group, Row, Switch } from './settings-controls.js';
 import s from './settings.module.css';
@@ -56,7 +56,7 @@ export function McpSettings() {
         <div className={s.note}>{words.none}</div>
       ) : (
         rows.map((row) => {
-          const status = MCP_STATUS[row.status];
+          const status = mcpStatus(row);
           const why = row.status === 'failed' && row.error ? `: ${row.error}` : '';
           const tools = row.tools !== undefined ? ` · ${row.tools} ${row.tools === 1 ? 'tool' : 'tools'}` : '';
           return (

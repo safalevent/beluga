@@ -234,8 +234,13 @@ export function useNative(client: SocketClient, ui: UiStore, actions: Actions, o
         onInvite(invite);
       };
       const b = await listen<string>('deep-link', (e) => open(e.payload));
-      if (alive) off = [a, b];
-      else [a, b].forEach((f) => f());
+      // A tile was taken off the desktop from its own window (src-tauri/src/desk_tiles.rs): its dashboard is told.
+      const c = await listen<string>('desk-tile-off', (e) => {
+        const [dashboard, tile] = e.payload.split('/');
+        if (dashboard && tile) void client.api.dashboard.updateTile(dashboard, tile, { desktop: false }).catch(() => undefined);
+      });
+      if (alive) off = [a, b, c];
+      else [a, b, c].forEach((f) => f());
       // A link that launched the app arrived before anyone was listening.
       const { invoke } = await import('@tauri-apps/api/core');
       if (alive) for (const url of await invoke<string[]>('take_pending_links')) open(url);
@@ -460,7 +465,7 @@ export function useNotificationTaps(client: SocketClient, ui: UiStore, actions: 
       // One of your computers' (BLG-790): read there, and opened there in the pane.
       const { machine, id: channel } = untag(tagged);
       if (machine) {
-        void machineClientOf(machine)?.api.inbox.read(channel ? { channel } : {});
+        if (channel) void machineClientOf(machine)?.api.inbox.read({ channel });
         const page = channel ? pageOfChannel(channel) : undefined;
         return page ? actions.run({ type: 'view', view: onMachine(machine, page) }) : ui.patch({ notices: true });
       }

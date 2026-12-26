@@ -160,9 +160,17 @@ export function setupRunningWords(run: SetupRun | undefined, now: number): strin
   return `${run.waiting ? "Waiting for this computer's main folder to finish its setup first" : `Setup is still running in this worktree (${where})`}${last ? `; its last line: ${last}` : ''}.`;
 }
 
-/** The answer to setup_status: how it is, in words, with its log. `asking`: the command that waits for the owner's yes. */
-export function setupStatusWords(run: SetupRun | undefined, now: number, stillRunning: boolean, asking?: string): string {
-  if (asking !== undefined && run?.status !== 'running') return `Setup has not started: \`${asking}\` waits for the owner to allow it. Go on with what does not need the dependencies, and call setup_status again later.`;
+/** A setup that didn't start: it waits for the owner's yes, they said no, or nobody answered (nobody may be there: a factory at night). */
+export interface SetupHeld {
+  readonly why: 'asking' | 'no' | 'unanswered';
+  readonly command: string;
+}
+
+/** The answer to setup_status: how it is, in words, with its log. `held`: why it didn't start. */
+export function setupStatusWords(run: SetupRun | undefined, now: number, stillRunning: boolean, held?: SetupHeld): string {
+  if (held && !run && held.why === 'no') return "Setup did not run: the owner said no to this project's setup command. Do not run that command. Install what your task needs another way.";
+  if (held && !run && held.why === 'unanswered') return `Setup did not run: \`${held.command}\` needs the owner's yes, and nobody answered. Go on without it: install what your task needs yourself.`;
+  if (held?.why === 'asking' && run?.status !== 'running') return `Setup has not started: \`${held.command}\` waits for the owner to allow it. Go on with what does not need the dependencies, and call setup_status again later.`;
   if (!run) return 'No setup is running in this worktree, and none ran here since Beluga started: its dependencies are as they are.';
   const log = run.progress?.log ? ` Its full output: ${run.progress.log}` : '';
   if (run.status === 'running' || stillRunning) return `${setupRunningWords(run, now) ?? 'Setup is still running.'} Call setup_status with wait: true again to keep waiting.${log}`;

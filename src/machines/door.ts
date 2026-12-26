@@ -11,6 +11,7 @@ import type { StateCache } from './cache.js';
 import { FRESH_MS, type FileCache, type RangeAsk, rangeAsk } from './files.js';
 import type { Machines } from './machines.js';
 import { type MachineOutbox, WAITS } from './outbox.js';
+import { laterOf } from '../shared/factory-later.js';
 
 /**
  * The app's door to your computers (BLG-775): a screen of this app opens
@@ -23,7 +24,8 @@ import { type MachineOutbox, WAITS } from './outbox.js';
  * hands the screen the fresh state as a snapshot and re-attaches its terminals and attention, so it
  * catches up by itself. A call the drop cut off goes again once it's back when it only reads, else it
  * says it may have run (BLG-1724). Calls made while it's down are answered at once with why, except a message
- * (outbox.ts WAITS, BLG-1333): it waits in the outbox and sends itself, in order, at the next welcome. A computer that
+ * (outbox.ts WAITS, BLG-1333): it waits in the outbox and sends itself, in order, at the next welcome; and Settle,
+ * Archive and Delete on a factory, which wait in factory-later.ts. A computer that
  * forgot this app, or speaks another protocol, closes the screen with its reason.
  *
  * What the computer may ask of this app's screen is only COMPUTER_CAPS (BLG-776): the screen's
@@ -394,7 +396,7 @@ class MachineScreen {
     const link = this.link;
     if (!link?.isOpen || !this.welcomed) {
       if (frame.t === 'call' && this.opts.outbox && WAITS.has(frame.method) && !frame.id.startsWith(OWN_CALL)) return this.wait(frame, this.opts.outbox);
-      if (frame.t === 'call') this.toScreen(encodeFrame({ t: 'result', id: frame.id, ok: false, error: `${this.name} can’t be reached right now; Beluga keeps trying` }));
+      if (frame.t === 'call' && !this.later(frame)) this.toScreen(encodeFrame({ t: 'result', id: frame.id, ok: false, error: `${this.name} can’t be reached right now; Beluga keeps trying` }));
       return;
     }
     if (frame.t === 'ping') {
@@ -452,6 +454,22 @@ class MachineScreen {
     this.starting.delete(id);
     const chat = words === undefined ? undefined : madeChat(value);
     if (chat) this.opts.onSaid?.(this.machineId, chat, words!, true);
+  }
+
+  /**
+   * Settle, Archive and Delete on a factory that's away (factory-later.ts): kept here and answered as
+   * done. Also one a drop cut off: asked there again, it changes nothing twice. False: not one of those.
+   */
+  private later(frame: CallFrame): boolean {
+    const change = this.factory && !frame.id.startsWith(OWN_CALL) ? laterOf(frame.method, frame.args) : undefined;
+    if (!change) return false;
+    try {
+      this.machines.changeLater(this.machineId, change.id, change.change);
+      this.toScreen(encodeFrame({ t: 'result', id: frame.id, ok: true, value: true }));
+    } catch (err) {
+      this.toScreen(encodeFrame({ t: 'result', id: frame.id, ok: false, error: err instanceof Error ? err.message : String(err) }));
+    }
+    return true;
   }
 
   /** A message while the computer is offline (BLG-1333): it waits, and the screen hears it does. */
@@ -528,7 +546,7 @@ class MachineScreen {
     this.failOwn(mayHaveRun(this.name), (own) => !safeToRepeat(own.frame.method));
     for (const id of this.own.keys()) this.againOwn.add(id);
     this.again.push(...cut.filter((f) => safeToRepeat(f.method)));
-    for (const f of cut) if (!safeToRepeat(f.method)) this.toScreen(encodeFrame({ t: 'result', id: f.id, ok: false, error: mayHaveRun(this.name) }));
+    for (const f of cut) if (!safeToRepeat(f.method) && !this.later(f)) this.toScreen(encodeFrame({ t: 'result', id: f.id, ok: false, error: mayHaveRun(this.name) }));
     if (this.closed) return;
     if (this.again.length && !this.againTimer) {
       this.againTimer = setTimeout(() => this.dropAgain(), AGAIN_MS);

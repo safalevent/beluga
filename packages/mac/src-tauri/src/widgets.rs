@@ -33,7 +33,7 @@ fn reload() {
     }
 }
 
-fn tiles() -> PathBuf {
+pub fn tiles() -> PathBuf {
     crate::daemon::beluga_home().join("widgets").join("tiles.json")
 }
 
@@ -103,6 +103,7 @@ pub fn start<R: Runtime>(app: &AppHandle<R>) {
             if now != seen {
                 seen = now;
                 pending = true;
+                crate::desk_tiles::refresh(&app);
             }
             let front = app.get_webview_window("main").and_then(|w| w.is_focused().ok()).unwrap_or(false);
             if due(pending, front, last.map(|t| t.elapsed())) {

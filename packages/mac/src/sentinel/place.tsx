@@ -12,6 +12,8 @@ import { useFactories } from '../factory/join/factories.js';
 import { nameIn, useFactoryCall } from '../factory/page/use-factory-call.js';
 import { useApp } from '../lib/beluga.js';
 import { PersonAvatar } from '../network/Avatars.js';
+import { FriendTag } from './friend/FriendTag.js';
+import { useFriendItems } from './friend/use-whales.js';
 import h from './home.module.css';
 import s from './sentinel.module.css';
 
@@ -21,16 +23,19 @@ import s from './sentinel.module.css';
 export const useItsFactory = (item: Pick<Sentinel, 'from'> | undefined): FactoryView | undefined => useFactories().find((f) => f.id === item?.from?.factory);
 
 /** Its place on a row and in its page's header: the factory's mark and name. Nothing for one that runs here. */
-export function PlaceTag({ item, lock = true }: { item: Pick<Sentinel, 'from'>; lock?: boolean }) {
+export function PlaceTag({ item, lock = true }: { item: Pick<Sentinel, 'from'> & { readonly id?: string }; lock?: boolean }) {
   const factory = useItsFactory(item);
-  if (!item.from) return null;
+  if (!item.from) return item.id ? <FriendTag id={item.id} /> : null;
   const { name, mine, owner } = item.from;
   const off = !factory?.online;
   return (
     <span className={h.place} data-off={off || undefined} data-place={name} title={`${mine ? 'Yours' : `${owner}’s`}, runs on ${name}${item.from.access === 'open' ? '. Unlocked: everyone there can change it' : ''}${off ? `. It can’t be reached now: this is what it last said` : ''}`}>
       <Icon name="factory" size={11} />
-      {name}
-      {mine ? null : ` · ${owner}`}
+      <span>
+        {name}
+        {mine ? null : ` · ${owner}`}
+      </span>
+      {off ? <Icon name="alert" size={10} /> : null}
       {lock && item.from.access === 'open' ? <Icon name="lockOpen" size={10} /> : null}
     </span>
   );
@@ -107,9 +112,10 @@ export function WhoSees({ item }: { item: Sentinel }) {
 export function useShareItem(): (item: Sentinel) => ActionItem[] {
   const call = useFactoryCall();
   const lockOf = useLock();
+  const friend = useFriendItems();
   return (item) => {
     const { from } = item;
-    if (!from) return [];
+    if (!from) return friend(item);
     if (!from.mine) return [{ label: 'Stop Following', icon: 'eyeOff', hint: 'It and its numbers leave your page', separate: true, onSelect: () => void call('factory.unfollow', [from.factory, item.id], `You no longer follow “${item.name}”`) }];
     const next = from.access === 'private' ? 'claimed' : 'private';
     const toggle = lockOf(item);

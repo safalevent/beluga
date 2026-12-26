@@ -31,6 +31,8 @@ export const FEATURE_NAMES = {
   'share.file': 'files sent to them',
   /** Takes a friend's knock on a chat they have the link of (core/friend-share/chat-knock.ts). */
   'share.knock': 'knocks on chats',
+  /** Takes a whale a friend shares, and keeps its copy (core/friend-share/whales.ts). Said only where the pod runs. */
+  'share.whale': 'shared whales',
   /** Team boards (core/team): friends on the same GitHub repo find each other and keep one board. */
   'team.board': 'team boards',
   /** Plan drafts shared with teammates to review (core/team). */

@@ -10,6 +10,7 @@ import { type GuardRefusal, type GuardState, NO_SENDS, checkSend, checkSentOn, c
 import { oneLine } from '../gateway/result.js';
 import { FactoryChatOutcome, FactoryChatSent, MAX_WAIT_THERE_MS } from '../../shared/factory-chats.js';
 import { type ResolvedChat, resolveChat } from './resolve.js';
+import type { RunView } from './run-view.js';
 import { REFUSAL_WORDS, refOf } from './transcript.js';
 import { wakeRefusal } from '../sentinel/wake.js';
 
@@ -111,6 +112,8 @@ export interface SendingRun {
   readonly requester: string;
   readonly chain: () => ChatChain;
   readonly signal: AbortSignal;
+  /** On a factory: what the run may see and write in (run-view.ts). */
+  readonly view?: RunView;
 }
 
 interface SentMessage {
@@ -165,12 +168,12 @@ const WORDS: Readonly<Record<SendRefusal, string>> = {
   pair_rate: 'this chat sent that shared chat too many messages in a short time. Not sent: do not retry it in this turn. Sends between your own chats have no such limit.',
   target_rate: `that shared chat got too many messages in a short time. ${STOP}`,
   queue_full: 'too many messages wait at that chat already. Not sent: do not retry it in this turn.',
-  not_yours: 'a sentinel sends only to your own chats, not to a chat another person shared with you.',
-  shared_contributor: 'that chat is shared with a contributor, and a sentinel wakes only a chat that is yours alone.',
+  not_yours: 'a whale sends only to your own chats, not to a chat another person shared with you.',
+  shared_contributor: 'that chat is shared with a contributor, and a whale wakes only a chat that is yours alone.',
 };
 
 const BELUGA_AGENT: AgentRef = { runtime: 'beluga', label: 'Beluga' };
-const SENTINEL_AGENT: AgentRef = { runtime: 'beluga', label: 'Sentinel' };
+const SENTINEL_AGENT: AgentRef = { runtime: 'beluga', label: 'Pod' };
 
 export class ChatSendService {
   private guard: GuardState = NO_SENDS;
@@ -214,12 +217,15 @@ export class ChatSendService {
   }
 
   private async send(run: SendingRun, refText: string, text: string, opts: Parameters<ChatTools['send']>[2]): Promise<string> {
-    const there = this.deps.factories && factoryAt(this.deps.factories, refOf(refText));
+    const there = this.deps.factories && !run.view && factoryAt(this.deps.factories, refOf(refText));
     if (there) return this.once(opts.requestId && `${run.channel}\n${opts.requestId}`, () => this.sendToFactory(run, there.place, there.channel, text, opts));
-    const state = this.deps.store.getState();
+    const state = run.view?.state() ?? this.deps.store.getState();
     const self = this.deps.selfId();
-    const { parsed, chat, remote, target } = this.targetOf(state, run.requester, refText, { restorable: true });
+    const { parsed, chat, remote, target } = this.targetOf(state, run.requester, refText, { restorable: true, ...(run.view ? { view: run.view } : {}) });
     if (!parseChatRef(`${self}/${run.channel}`)) throw refused('source_not_addressable');
+
+    // The sending chat shows this title to everyone who reads it.
+    const title = !remote && run.view ? run.view.titleIn(target, run.channel, chat.title ?? target) : (chat.title ?? parsed.channel);
 
     const chain = run.chain();
     if (this.stopped.has(chain.chainId)) throw refused('chain_stopped');
@@ -240,7 +246,7 @@ export class ChatSendService {
     const { state: guard, decision } = checkSend(this.guard, ask);
     this.guard = guard;
     if (!decision.allow) {
-      if (ASKS_YOU.has(decision.code)) this.askAboutChain(ask, decision.code, chat.title ?? parsed.channel);
+      if (ASKS_YOU.has(decision.code)) this.askAboutChain(ask, decision.code, title);
       throw refused(decision.code, decision.retryAt);
     }
     if (decision.repeat) {
@@ -251,7 +257,7 @@ export class ChatSendService {
     // An archived chat of yours comes back first, as the app's Restore does, then takes the message.
     if (chat.state === 'archived') await this.restore(target);
     if (!remote) this.deps.load(target);
-    const source = resolveChat(state, { owner: self, channel: run.channel });
+    const sourceTitle = resolveChat(state, { owner: self, channel: run.channel }).title ?? '';
     const request: BodyOf<'agent_request'> = {
       kind: 'agent_request',
       requestId: decision.messageId,
@@ -263,7 +269,7 @@ export class ChatSendService {
       plan: !remote && state.planMode[target] === true,
       origin: {
         ref: `${self}/${run.channel}`,
-        title: (source.title ?? '').slice(0, 200),
+        title: (!remote && run.view ? run.view.titleIn(run.channel, target, sourceTitle) : sourceTitle).slice(0, 200),
         agent: this.deps.agentIn(run.channel),
         chainId: chain.chainId,
         hop: decision.hop,
@@ -271,7 +277,7 @@ export class ChatSendService {
         ...(opts.reply === 'wanted' ? { replyWanted: true } : {}),
       },
     };
-    const message: SentMessage = { source: run.channel, owner: parsed.owner, target, title: chat.title ?? parsed.channel, delivered: { delivery: 'queued' } };
+    const message: SentMessage = { source: run.channel, owner: parsed.owner, target, title, delivered: { delivery: 'queued' } };
     this.keep(decision.messageId, message);
     // To another person: it goes now or not at all (never queued here), and its card says what became of it.
     const delivered = remote ? (this.deps.deliverTo(parsed.owner, request) ? { delivery: 'queued' as const } : undefined) : await this.deps.deliver(request, opts.mode === 'steer');
@@ -507,7 +513,7 @@ export class ChatSendService {
    * Where a message to `refText` goes, or why it can't: the checks on the target that every
    * delivery shares (who may send, archived, loading, gone, offline, a terminal driving it).
    */
-  private targetOf(state: ReturnType<ChatSendDeps['store']['getState']>, requester: string, refText: string, opts: { readonly restorable?: boolean } = {}): { readonly parsed: ChatRef; readonly chat: ResolvedChat; readonly remote: boolean; readonly target: string } {
+  private targetOf(state: ReturnType<ChatSendDeps['store']['getState']>, requester: string, refText: string, opts: { readonly restorable?: boolean; readonly view?: RunView } = {}): { readonly parsed: ChatRef; readonly chat: ResolvedChat; readonly remote: boolean; readonly target: string } {
     const ref = refOf(refText);
     const parsed = parseChatRef(ref);
     const access = chatAccessOf(state, { requester, ref, action: 'send' });
@@ -515,15 +521,17 @@ export class ChatSendService {
     const chat = parsed && resolveChat(state, parsed);
     if (!access.allow && !(access.code === 'not_found' && chat?.ownership === 'own')) throw refused(access.code);
     if (!parsed || !chat) throw refused('not_addressable');
+    if (chat.ownership === 'own' && opts.view && !opts.view.sees(parsed.channel)) throw refused('not_found');
     // A chat shared with you: its owner's computer decides the rest, with their trust in you.
     const remote = chat.ownership === 'shared';
     // `restorable`: a workspace chat of yours, which send restores (a shared chat is its owner's).
-    const restorable = opts.restorable && !remote && chat.view?.kind === 'workspace' && this.deps.restore !== undefined;
+    const restorable = opts.restorable && !remote && chat.view?.kind === 'workspace' && this.deps.restore !== undefined && !opts.view?.refuses('workspaces.restore', chat.view.id);
     if (chat.state === 'archived' && !restorable) throw refused('chat_archived');
     if (chat.state === 'loading') throw refused('chat_loading');
     // A main checkout is no conversation of its own: its chat if it moved to one, else nowhere to run.
     const target = remote ? parsed.channel : chat.view?.kind === 'workspace' ? `ws:${chat.view.id}` : chat.view?.kind === 'project' ? undefined : parsed.channel;
     if (chat.state === 'removed' || !target) throw refused('not_found');
+    if (!remote && target !== undefined && opts.view && target.startsWith('ws:') && opts.view.refuses('session.submit', target.slice('ws:'.length))) throw refused('view_only');
     if (remote && !state.peers.some((p) => p.peerId === parsed.owner)) throw refused('offline');
     if (!remote && this.deps.terminalDriving(target)) throw refused('terminal_driving');
     return { parsed, chat, remote, target };
@@ -585,12 +593,19 @@ export class ChatSendService {
   private async wait(run: SendingRun, messageId: string, timeoutSec = DEFAULT_WAIT_SEC): Promise<string> {
     const message = this.sent.get(messageId);
     // A message that this chat did not send has the same answer as one that does not exist.
-    if (!message || message.source !== run.channel) throw refused('not_found');
-    if (message.factory) return this.waitThere(run, messageId, message.factory, timeoutSec);
+    // On a factory, so has one to a chat that this run's member can't see: another member can have sent it from here.
+    const gone = (): boolean => !message || message.source !== run.channel || (message.owner === this.deps.selfId() && run.view?.sees(message.target) === false);
+    if (gone()) throw refused('not_found');
+    const there = message?.factory;
+    if (there) return this.waitThere(run, messageId, there, timeoutSec);
     const done = (): boolean => run.signal.aborted || isFinal(this.stateOf(messageId));
     if (!done()) await this.until(done, Math.min(timeoutSec, MAX_WAIT_SEC) * 1000, run.signal);
+    // They can lose sight of the chat during the wait.
+    if (gone()) throw refused('not_found');
     const state = this.stateOf(messageId);
-    const answer = this.answerOf(messageId);
+    const said = this.answerOf(messageId);
+    // As read_chat gives it: the names of what this member can't see are masked.
+    const answer = said && run.view ? run.view.clean(said) : said;
     return JSON.stringify({ message_id: messageId, state, ...(answer ? { answer } : {}), ...(state === 'answered' ? { note: ANSWER_NOTE } : {}) }, null, 2);
   }
 

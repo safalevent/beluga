@@ -17,7 +17,7 @@ describe('the time limit', () => {
     await vi.advanceTimersByTimeAsync(10);
     expect(s.asked).toHaveLength(1);
     await vi.advanceTimersByTimeAsync(10 * 60_000);
-    expect(s.cancelled).toEqual([[s.asked[0]!.requestId, 'Stopped by Beluga: the sentinel’s time limit']]);
+    expect(s.cancelled).toEqual([[s.asked[0]!.requestId, 'Stopped by Beluga: the whale’s time limit']]);
     expect(s.sentinels.runGet(run.id).run).toMatchObject({ state: 'failed', why: 'timed out', headline: 'Timed out after 10 min' });
   });
 });
@@ -90,8 +90,8 @@ describe('runs per day', () => {
 
 describe('pausing after failures', () => {
   it('three failures in a row pause it, with why and a notification', async () => {
-    const s = setup({ shell: failing });
-    const made = s.sentinels.create({ name: 'Nightly', projectId: 'api', steps: [{ kind: 'script', command: 'npm test', cwd: 'project', timeoutSec: 5 }] });
+    const s = setup({ shell: failing, planUsed: () => 100 });
+    const made = s.sentinels.create({ name: 'Nightly', bot: { thinks: 'off' }, projectId: 'api', steps: [{ kind: 'script', command: 'npm test', cwd: 'project', timeoutSec: 5 }] });
     s.sentinels.pause(made.id, false);
     for (let i = 0; i < 3; i++) {
       const run = s.sentinels.start(made.id, 'schedule');

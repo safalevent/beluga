@@ -19,6 +19,8 @@ export interface CopyReady {
   readonly snap?: string;
   /** The scratch files to send (the others are here as they are). */
   readonly scratch: readonly string[];
+  /** The project's setup waits here for a yes: the computer that asked says whether its owner allowed that command there (machines.ready.say). */
+  readonly setup?: { readonly run: string; readonly command: string; readonly why?: string };
 }
 
 export const CopyRunAsk = z

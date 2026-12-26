@@ -9,6 +9,7 @@ import { factoryOf } from '../machines/move-targets-model.js';
 import { useFactories } from '../factory/join/factories.js';
 import { thisComputer } from '../lib/os-words.js';
 import { placeMark } from '../machines/MachineMark.js';
+import type { MachineView } from '@beluga/machines/machines.js';
 
 /**
  * Move To ▸ in a sentinel's ••• (BLG-807): your other computers (This Mac from a computer's page),
@@ -17,6 +18,41 @@ import { placeMark } from '../machines/MachineMark.js';
  * missing there (the toast says what waits for you). Pause and Move To while it runs.
  */
 export function useSentinelMoveTo(item: Sentinel): ActionItem | undefined {
+  const moves = useSentinelMoves(item);
+  if (!moves) return undefined;
+  const { running, homes, elsewhere } = moves;
+  if (elsewhere) {
+    const here = homes.find((h) => !h.now)!;
+    return { label: running ? 'Pause and Bring It Here' : 'Bring It Here', icon: 'laptop', hint: `It runs on ${thisComputer()} from then on, only while that’s awake`, separate: true, onSelect: () => here.go?.() };
+  }
+  const targets = homes.filter((h) => h.go);
+  return {
+    label: running ? 'Pause and Move To' : 'Move To',
+    hint: running ? 'Its run ends first' : 'Its runs, numbers and tiles go with it',
+    separate: true,
+    disabled: !targets.length,
+    submenu: targets.map((h) => ({ label: h.name, mark: placeMark(h.machine), onSelect: () => h.go!() })),
+    onSelect: () => undefined,
+  };
+}
+
+/** A place it can live: this computer, another of yours, or a factory. */
+export interface SentinelHome {
+  readonly id: string;
+  readonly name: string;
+  readonly kind: 'here' | 'computer' | 'factory';
+  /** The computer (none: this one). */
+  readonly machine?: MachineView | undefined;
+  /** It lives there. */
+  readonly now: boolean;
+  /** Why it can't go there now. */
+  readonly off?: string;
+  /** Goes to live there (none: it does, or it can't). */
+  readonly go?: () => void;
+}
+
+/** Everywhere it can live, where it does first, and how it goes. None: there is only this computer, or it isn't yours to move. */
+export function useSentinelMoves(item: Sentinel): { readonly homes: readonly SentinelHome[]; readonly running: boolean; /** It lives on a factory, seen from here. */ readonly elsewhere: boolean } | undefined {
   const { home } = useBeluga();
   const where = useMoveTargets();
   const running = useApp((st) => st.sentinel.runs.some((r) => r.sentinelId === item.id && isLive(r.state)));
@@ -75,16 +111,21 @@ export function useSentinelMoveTo(item: Sentinel): ActionItem | undefined {
     }
   };
 
+  const kindOf = (t: MoveTarget): SentinelHome['kind'] => (!t.machine ? 'here' : factoryOf(t, factories) ? 'factory' : 'computer');
+  const to = (t: MoveTarget): SentinelHome => ({ id: t.machine?.id ?? 'here', name: t.place.name, kind: kindOf(t), machine: t.machine, now: false, go: () => void go(t, running) });
   if (back) {
-    const here: MoveTarget = { ...back, place: where.from };
-    return { label: running ? 'Pause and Bring It Here' : 'Bring It Here', icon: 'laptop', hint: `It runs on ${thisComputer()} from then on, only while that’s awake`, separate: true, onSelect: () => void go(here, running) };
+    const here: MoveTarget = { place: where.from };
+    return { running, elsewhere: true, homes: [{ id: back.machine?.id ?? 'there', name: back.place.name, kind: 'factory', machine: back.machine, now: true }, to(here)] };
   }
+  const at = where.from.id ? { id: where.from.id, name: where.from.name, kind: factories.some((f) => f.id.startsWith(where.from.id!)) ? ('factory' as const) : ('computer' as const) } : { id: 'here', name: where.from.name, kind: 'here' as const };
   return {
-    label: running ? 'Pause and Move To' : 'Move To',
-    hint: running ? 'Its run ends first' : 'Its runs, numbers and tiles go with it',
-    separate: true,
-    disabled: !where.targets.length,
-    submenu: where.targets.map((t) => ({ label: t.place.name, mark: placeMark(t.machine), onSelect: () => void go(t, running) })),
-    onSelect: () => undefined,
+    running,
+    elsewhere: false,
+    homes: [
+      { ...at, now: true },
+      ...where.targets.map(to),
+      ...where.asleep.map((t) => ({ ...to(t), go: undefined, off: 'Asleep now' })),
+      ...where.held.map((h) => ({ id: h.machine.id, name: h.machine.name, kind: 'computer' as const, machine: h.machine, now: false, off: h.why })),
+    ],
   };
 }

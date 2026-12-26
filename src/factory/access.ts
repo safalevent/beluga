@@ -71,6 +71,12 @@ export interface OwnedItem {
 
 export class AccessError extends Error {}
 
+/**
+ * A chat a sentinel's run made here while this factory covers for its owner's computer (cover-here.ts):
+ * on nobody's list, its owner's neither. What came of it goes home with the run, and the chat goes.
+ */
+export const coveredChat = (w: Pick<Workspace, 'kind' | 'askedBy'>): boolean => w.kind === 'chat' && askedByOf(w.askedBy)?.cover === true;
+
 /** A worktree's id or a chat's (`chat-1a2b3c4d`): each one a call names is checked (BLG-1653). */
 const WS_ID = /wt-[0-9a-f-]{12}|chat-[0-9a-f]{8}(?![0-9a-f])/g;
 
@@ -125,7 +131,7 @@ export class AccessBook {
   private setSentinel(by: string, ref: string, access: Access): OwnedItem {
     const s = this.sentinelOf(ref, 'sentinel');
     if (!s || (s.owner !== by && this.ownedSentinel(ref)?.access === 'private')) throw new AccessError(NOT_HERE);
-    if (s.owner !== by) throw new AccessError('Only its owner locks or unlocks a sentinel, and decides who sees it');
+    if (s.owner !== by) throw new AccessError('Only its owner locks or unlocks a whale, and decides who sees it');
     this.put(s.id, { access, letIn: [] });
     return { owner: by, access, letIn: [] };
   }
@@ -297,7 +303,7 @@ export class AccessBook {
    */
   hiddenFromAdmin(state: DomainState, peer: string): Set<string> {
     const hidden = new Set(this.othersSentinels(peer));
-    for (const w of workspacesOf(state)) if (this.sentinelsOwn(w) && !maySee(this.owned(w), peer)) hidden.add(w.id);
+    for (const w of workspacesOf(state)) if (coveredChat(w) || (this.sentinelsOwn(w) && !maySee(this.owned(w), peer))) hidden.add(w.id);
     return hidden;
   }
 
@@ -319,7 +325,7 @@ export class AccessBook {
   /** Workspace, plan and sentinel ids `peer` may not see (others' private items). */
   hiddenFrom(state: DomainState, peer: string): Set<string> {
     const hidden = new Set(this.othersSentinels(peer));
-    for (const id of workspacesOf(state).filter((w) => !maySee(this.owned(w), peer)).map((w) => w.id)) hidden.add(id);
+    for (const id of workspacesOf(state).filter((w) => coveredChat(w) || !maySee(this.owned(w), peer)).map((w) => w.id)) hidden.add(id);
     for (const p of plansOf(state)) if (hidden.has(p.home.replace(/^ws:/, ''))) hidden.add(p.id);
     return hidden;
   }
@@ -473,6 +479,8 @@ const MADE_FOR_THEM = /^(?:factory\.|sentinel\.sync)/;
 export function answerForMember(state: DomainState, method: string, value: unknown, hidden: ReadonlySet<string>, args: readonly unknown[] = []): unknown {
   // Those name another's shared sentinel on purpose, already without its insides (core/sentinel/sync-model.ts).
   // And a call on an unlocked one, which was let through (sentinel-rule.ts), answers that one only.
+  // What a member's own computer takes of its own runs is whole, whatever they say.
+  if (method.startsWith('sentinel.cover')) return value;
   const [ref] = args;
   const target = TEAM_MAY.has(method) ? (state.sentinel.items.find((s) => s.id === ref)?.id ?? state.sentinel.runs.find((r) => r.id === ref)?.sentinelId ?? state.sentinel.items.find((s) => typeof ref === 'string' && s.name.toLowerCase() === ref.trim().toLowerCase())?.id) : undefined;
   const sentinels = MADE_FOR_THEM.test(method) ? new Set(state.sentinel.items.map((s) => s.id)) : target ? new Set([target]) : undefined;

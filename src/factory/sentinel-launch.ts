@@ -45,6 +45,7 @@ export function startSentinelMirror({ store, sentinels, call, home, notify }: Mi
     showAll: () => sentinels.showAll(),
     outputsChanged: (id) => sentinels.syncOutputs(id),
     notify,
+    ran: (s, run, report) => sentinels.voice.ran(s, run, false, report),
   });
   sentinels.guests = mirror;
   mirror.also(sentinels.onChange((c) => mirror.ownChanged(c.ids)));

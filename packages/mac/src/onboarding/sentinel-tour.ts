@@ -1,99 +1,104 @@
-import type { Access, ClaudeWhere, StepKind, TriggerKind } from '../../../../src/core/sentinel/model.js';
-import { computerWord } from '../lib/os-words.js';
+import type { Bot, TriggerKind } from '../../../../src/core/sentinel/model.js';
 
 /**
- * The tour's Sentinel step (BLG-362): a few real sentinels, each said in a sentence (when, what,
- * and how you hear of it) and built from the same parts the Sentinel page has. One trigger, a
- * few steps, the access they need, and the report the run leaves. Pure, so a test can hold every
- * one to what Sentinel really allows (tests/mac-onboarding.test.ts).
+ * The tour's Sentinel step (BLG-1807): a few sentinels as you would meet them. What you tell one in
+ * a sentence, what brings it back, and what it found with something to tap. Pure words; the
+ * characters are the app's own.
  */
-
-export interface TourStep {
-  readonly kind: StepKind;
-  /** What this step does here ("Write a brief of what changed"). */
-  readonly detail: string;
-  /** Where Claude works, for an Ask Claude step (a worktree needs Work access). */
-  readonly where?: ClaudeWhere;
+export interface TourAnswer {
+  /** On its button. */
+  readonly label: string;
+  /** What it says once you tapped it. */
+  readonly then: string;
 }
 
 export interface TourSentinel {
   readonly id: string;
-  readonly name: string;
-  /** The sentence it's described in: when, what Claude does, and how you hear of it. */
-  readonly said: readonly [when: string, what: string, then: string];
+  readonly bot: Bot;
+  /** Its job, under its name. */
+  readonly job: string;
+  readonly you: string;
+  readonly gotIt: string;
   readonly trigger: TriggerKind;
-  /** The trigger in the Sentinel page's own words. */
-  readonly when: string;
-  readonly steps: readonly TourStep[];
-  readonly access: Access;
-  /** What the run left, in a line. */
-  readonly report: { readonly title: string; readonly line: string };
+  /** The moment it comes back, and why. */
+  readonly moment: string;
+  readonly found: string;
+  /** What it is about, shown with it. */
+  readonly number?: { readonly label: string; readonly value: string; readonly change: string; readonly points: readonly number[] };
+  /** What you can tap, the likeliest first. */
+  readonly answers: readonly TourAnswer[];
 }
 
 export const TOUR_SENTINELS: readonly TourSentinel[] = [
   {
     id: 'brief',
-    name: 'Morning brief',
-    said: ['Every morning at 7,', 'have my agent sum up what changed', 'and send it to my phone.'],
+    bot: { name: 'Chipper Orla', species: 'humpback', tint: 'steel', wears: 'glasses' },
+    job: 'Morning brief',
+    you: 'Every morning at 7, tell me what changed.',
+    gotIt: 'Got it. See you at 7:00.',
     trigger: 'schedule',
-    when: 'Every day at 7:00',
-    steps: [
-      { kind: 'claude', detail: 'Write a brief of what changed', where: 'project' },
-      { kind: 'notify', detail: `On the ${computerWord()} and the phone` },
+    moment: 'Tomorrow at 7:00',
+    found: 'Good morning. Three pull requests are in, and the checkout test started to fail. Shall I look into it?',
+    answers: [
+      { label: 'Look Into It', then: 'On it. I’ll be back with a fix.' },
+      { label: 'Leave It', then: 'All right. More tomorrow.' },
     ],
-    access: 'look',
-    report: { title: 'Morning brief', line: '3 pull requests merged, 1 test failing, 2 new issues' },
   },
   {
     id: 'ci',
-    name: 'Fix the build',
-    said: ['When the tests fail on GitHub,', 'have my agent fix them in a worktree', 'and merge once the checks pass.'],
+    bot: { name: 'Tinkering Bob', species: 'commerson', tint: 'coal', wears: 'hardhat' },
+    job: 'Fixes the build',
+    you: 'When the tests fail on GitHub, fix them.',
+    gotIt: 'Got it. I’m watching.',
     trigger: 'github',
-    when: 'When a workflow fails',
-    steps: [
-      { kind: 'claude', detail: 'Investigate and fix it', where: 'worktree' },
-      { kind: 'pr', detail: 'With the project’s PR instructions' },
-      { kind: 'merge', detail: 'Checks green, and you’ve approved' },
+    moment: 'Thursday, the tests fail on GitHub',
+    found: 'A test timed out. It’s fixed in #52, and every check is green. Merge it?',
+    answers: [
+      { label: 'Merge', then: 'Merged. Main is green again.' },
+      { label: 'Not Now', then: 'It waits for you in #52.' },
     ],
-    access: 'ship',
-    report: { title: '#52 merged', line: 'checkout tests: a timeout raised to 10 s' },
   },
   {
-    id: 'payment',
-    name: 'Failed payments',
-    said: ['When a Stripe payment fails,', 'turn it into a task', 'and tell the team.'],
-    trigger: 'stripe',
-    when: 'When a payment fails',
-    steps: [
-      { kind: 'claude', detail: 'Turn this into tasks', where: 'project' },
-      { kind: 'message', detail: 'To the team chat, tagging @mia' },
+    id: 'revenue',
+    bot: { name: 'Fizzy Luna', species: 'bottlenose', tint: 'lagoon' },
+    job: 'Daily revenue',
+    you: 'Tell me every day what we made.',
+    gotIt: 'Got it. I’ll keep the numbers, too.',
+    trigger: 'schedule',
+    moment: 'Friday at 8:00',
+    found: 'Your best day this month. Where do you want to see this?',
+    number: { label: 'Revenue', value: '$3,412', change: '+$232', points: [2410, 2620, 2540, 2905, 2760, 3110, 3180, 3412] },
+    answers: [
+      { label: 'On My Dashboard', then: 'Done. It changes every morning.' },
+      { label: 'On My Desktop', then: 'Done. Drag it where you like.' },
     ],
-    access: 'look',
-    report: { title: 'Task opened', line: 'Northwind’s card was declined: $480' },
   },
   {
     id: 'site',
-    name: 'Site watch',
-    said: ['When my site stops answering,', 'check the server', 'and ping Slack and my phone.'],
+    bot: { name: 'Vibing Walter', species: 'river', tint: 'rose', wears: 'headphones' },
+    job: 'Site watch',
+    you: 'Tell me the moment my site goes down.',
+    gotIt: 'Got it. I’ll keep an ear out.',
     trigger: 'uptime',
-    when: 'When example.com stops answering',
-    steps: [
-      { kind: 'script', detail: './scripts/health.sh' },
-      { kind: 'http', detail: 'Slack webhook' },
-      { kind: 'notify', detail: 'On the phone' },
+    moment: 'Sunday at 3:16, the site stops answering',
+    found: 'Down for four minutes, right after a deploy. It’s back. Shall I watch every deploy?',
+    answers: [
+      { label: 'Yes, Watch Them', then: 'Good. I’ll stay an hour after each one.' },
+      { label: 'No, Leave It', then: 'All right, I’ll leave it as it is.' },
     ],
-    access: 'look',
-    report: { title: 'Back up', line: 'Down 4 min, the database restarted at 3:16' },
   },
   {
-    id: 'numbers',
-    name: 'Daily numbers',
-    said: ['Every hour,', 'count sign-ups and revenue', 'and keep them on my board.'],
-    trigger: 'schedule',
-    when: 'Every hour',
-    steps: [{ kind: 'measure', detail: 'Sign-ups from Postgres, revenue from Stripe' }],
-    access: 'look',
-    report: { title: 'Sign-ups 35', line: 'Up 21% on yesterday, on your board and desktop' },
+    id: 'files',
+    bot: { name: 'Plumpy Pip', species: 'calf', tint: 'butter', wears: 'propeller' },
+    job: 'Sorts my files',
+    you: 'When an invoice lands in Downloads, file it.',
+    gotIt: 'Got it. I’ll keep an eye on the folder.',
+    trigger: 'computer',
+    moment: 'A file lands in Downloads',
+    found: 'invoice-0142.pdf just came in. Move it to Invoices 2026?',
+    answers: [
+      { label: 'Yes, Always', then: 'Moved. I’ll do it every time.' },
+      { label: 'Just This One', then: 'Moved. I’ll ask again next time.' },
+    ],
   },
 ];
-

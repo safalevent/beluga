@@ -26,8 +26,9 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * How a board tile looks on the Home screen (BLG-361), as the Mac's desktop widget draws it
- * (packages/mac/widgets/BelugaWidgets.swift): the project's logo and the tile's title on top, a
+ * How a board tile looks on the Home screen (BLG-361, BLG-1829): a number or days as the board draws
+ * them, over the water of the whale that keeps it (SeaPaint.kt). Without a whale (words, or an older
+ * computer) as the Mac's own widget: the project's logo and the tile's title on top, a
  * wash of the project's tint over the card; a number with its change (mint when good, rose when
  * bad) and its points as a soft area in the tint, beside it when wide; a chart's points with the
  * first and last labels; an output, a table or a headline in words. Paused or gone says so.
@@ -49,29 +50,32 @@ object TileRender {
       else -> Empty.GONE
     }
     val click = if (tile != null) openBoard(c, widgetId, tile) else openPicker(c, widgetId)
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) return sized(c, tile, state, click)
+    val look = tile?.look?.let { snap?.looks?.get(it) }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) return sized(c, tile, look, state, click)
     // Before Android 12: the size the launcher says it has (portrait: its min width and max height).
     val o = mgr.getAppWidgetOptions(widgetId)
     val w = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 150).toFloat()
     val h = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 150).toFloat()
     val size = if (h >= 220 && w >= 220) Size.LARGE else if (w >= 230) Size.WIDE else Size.SMALL
-    return one(c, tile, state, size, click, w, h)
+    return one(c, tile, look, state, size, click, w, h)
   }
 
   @RequiresApi(Build.VERSION_CODES.S)
-  private fun sized(c: Context, tile: WTile?, state: Empty?, click: PendingIntent): RemoteViews =
+  private fun sized(c: Context, tile: WTile?, look: Pair<Look, Look>?, state: Empty?, click: PendingIntent): RemoteViews =
     RemoteViews(
       mapOf(
-        SizeF(100f, 90f) to one(c, tile, state, Size.SMALL, click, 160f, 160f),
-        SizeF(230f, 90f) to one(c, tile, state, Size.WIDE, click, 320f, 150f),
-        SizeF(220f, 220f) to one(c, tile, state, Size.LARGE, click, 320f, 320f),
+        SizeF(100f, 90f) to one(c, tile, look, state, Size.SMALL, click, 160f, 160f),
+        SizeF(230f, 90f) to one(c, tile, look, state, Size.WIDE, click, 320f, 150f),
+        SizeF(220f, 220f) to one(c, tile, look, state, Size.LARGE, click, 320f, 320f),
       ),
     )
 
   private enum class Empty { NO_DATA, UNPICKED, GONE }
 
-  private fun one(c: Context, tile: WTile?, state: Empty?, size: Size, click: PendingIntent, wDp: Float, hDp: Float): RemoteViews {
+  private fun one(c: Context, tile: WTile?, look: Pair<Look, Look>?, state: Empty?, size: Size, click: PendingIntent, wDp: Float, hDp: Float): RemoteViews {
     if (tile == null) return empty(c, state ?: Empty.NO_DATA, click)
+    val scene = tile.scenes[size.name.lowercase(Locale.ROOT)]
+    if (scene != null && look != null) return drawn(c, tile, scene, look, size, click, wDp, hDp)
     val pts = tile.points
     val chartable = tile.kind != "text" && pts.size > 1
     val wide = size == Size.WIDE && chartable
@@ -96,7 +100,7 @@ object TileRender {
       v.setViewVisibility(R.id.beluga_changes, View.GONE)
       v.setViewVisibility(R.id.beluga_space, View.GONE)
       v.setViewVisibility(R.id.beluga_text, View.VISIBLE)
-      v.setTextViewText(R.id.beluga_text, tile.text ?: "Nothing yet: it shows after its sentinel runs.")
+      v.setTextViewText(R.id.beluga_text, tile.text ?: "Nothing yet: it shows after its whale runs.")
       if (tile.text == null) ink(c, v, R.id.beluga_text, R.color.beluga_widget_text2)
       v.setInt(R.id.beluga_text, "setMaxLines", when (size) { Size.SMALL -> 5; Size.WIDE -> 4; Size.LARGE -> 16 })
       return v
@@ -128,6 +132,43 @@ object TileRender {
       v.setViewVisibility(R.id.beluga_range, View.GONE)
       v.setViewVisibility(R.id.beluga_space, View.VISIBLE)
     }
+    return v
+  }
+
+  /**
+   * A number or days as the board draws them: one label, one large thing, one quiet line, over the
+   * water its whale swims in. Both pictures are there, for light and for dark; the layout the launcher
+   * picks shows the right one, also when the phone changes over at night.
+   */
+  private fun drawn(c: Context, tile: WTile, scene: Scene, look: Pair<Look, Look>, size: Size, click: PendingIntent, wDp: Float, hDp: Float): RemoteViews {
+    val v = RemoteViews(c.packageName, R.layout.beluga_tile_column)
+    v.setOnClickPendingIntent(R.id.beluga_body, click)
+    v.setOnClickPendingIntent(android.R.id.background, click)
+    v.setImageViewBitmap(R.id.beluga_sea_day, SeaPaint.picture(c, scene, look.first, wDp, hDp))
+    v.setImageViewBitmap(R.id.beluga_sea_night, SeaPaint.picture(c, scene, look.second, wDp, hDp))
+    v.setViewVisibility(R.id.beluga_wash, View.GONE)
+    v.setViewVisibility(R.id.beluga_mark, View.GONE)
+    v.setTextViewText(R.id.beluga_title, tile.title.ifEmpty { tile.board })
+    ink(c, v, R.id.beluga_title, R.color.beluga_widget_text2)
+    v.setTextViewTextSize(R.id.beluga_title, TypedValue.COMPLEX_UNIT_SP, 13f)
+    v.setViewPadding(R.id.beluga_title, 0, 0, 0, 0)
+    v.setViewVisibility(R.id.beluga_note, if (tile.note != null) View.VISIBLE else View.GONE)
+    tile.note?.let { v.setTextViewText(R.id.beluga_note, it) }
+    val value = tile.value ?: "—"
+    v.setTextViewText(R.id.beluga_value, value)
+    v.setTextViewTextSize(R.id.beluga_value, TypedValue.COMPLEX_UNIT_SP, valueSize(value, size, false))
+    // The small one says one thing: how much, in percent when there is one.
+    val change = tile.change?.let { if (size == Size.SMALL) Regex("\\(([^)]*)\\)$").find(it)?.groupValues?.get(1) ?: it else it.replace(Regex(" \\([^)]*\\)$"), "") }
+    changes(v, tile.copy(change = change, vs = tile.vs?.replace(Regex("^vs "), "from ")), size, size != Size.SMALL)
+    for (id in intArrayOf(R.id.beluga_change_good, R.id.beluga_change_bad)) {
+      v.setInt(id, "setBackgroundResource", 0)
+      v.setViewPadding(id, 0, 0, 0, 0)
+    }
+    v.setViewVisibility(R.id.beluga_text, View.GONE)
+    v.setViewVisibility(R.id.beluga_chart, View.GONE)
+    v.setViewVisibility(R.id.beluga_range, View.GONE)
+    v.setViewVisibility(R.id.beluga_at, View.GONE)
+    v.setViewVisibility(R.id.beluga_space, View.VISIBLE)
     return v
   }
 

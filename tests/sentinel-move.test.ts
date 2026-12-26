@@ -70,8 +70,8 @@ describe('Move To another computer: a sentinel (BLG-807)', () => {
     const moved = await move(a, b, s.id);
     expect(moved.on).toBe(true);
     expect(moved.notes).toEqual([]);
-    // Its tile on Growth, and the one the first number made on Everything.
-    expect(moved.landing).toMatchObject({ id: s.id, missing: [], sourcesOk: true, tiles: 2, runs });
+    // Its tile on Growth, and the two of its own the first number made on Everything (what it said, and the number).
+    expect(moved.landing).toMatchObject({ id: s.id, missing: [], sourcesOk: true, tiles: 3, runs });
 
     const there = b.sentinels.need(s.id);
     expect(there).toMatchObject({ name: 'Jobs', paused: false, projectId: 'api', trigger: s.trigger, steps: s.steps });

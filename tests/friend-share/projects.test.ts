@@ -107,6 +107,8 @@ describe('sharing a project with a friend over the network', () => {
     // It's one of kay's projects now.
     expect(kay.store.getState().projects.some((p) => p.id === copy.projectId && p.root === copy.path)).toBe(true);
 
+    // Whose it is stays with it: its guessed setup asks while ata is below Full trust.
+    expect(kay.session.workspaces!.manager.yourScripts(copy.projectId!).copiedFrom).toBe(ata.id);
     // In one of ata's worktrees, kay can run it on this Mac instead: a worktree of hers on the same branch, in her copy.
     const theirs = project.workspaces.find((w) => w.kind === 'worktree' && !w.archived && !w.external && w.branch)!;
     const localId = await kay.shares.runHere(ata.id, theirs.id, 'try it here');

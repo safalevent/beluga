@@ -49,7 +49,7 @@ const PROVIDERS: Readonly<Record<SubscriptionRuntime, ProviderHome>> = {
     from: claudeHome,
     // .claude.json says who is signed in (beside your MCP servers, which Beluga reads from yours);
     // the organization's settings and limits, and which MCP servers it still has to sign in to, are the account's.
-    account: /^(\.credentials\.json|\.claude\.json(\.backup(\.\d+)?|\.lock|\.tmp\..+)?|backups|remote-settings\.json|policy-limits\.json|mcp-needs-auth-cache\.json|cache|statsig|telemetry|\.last-cleanup)$/,
+    account: /^(\.credentials\.json|\.claude\.json(\.backup(\.\d+)?|\.lock|\.tmp\..+)?|backups|remote-settings\.json|policy-limits\.json|mcp-needs-auth-cache\.json|cache|statsig|telemetry|\.last-cleanup|\.beluga-mcp-lent)$/,
     // What you write, then what a conversation needs to go on elsewhere, then what each run makes.
     shared: ['skills', 'agents', 'commands', 'plugins', 'rules', 'output-styles', 'workflows', 'themes', 'agent-memory', 'projects', 'plans', 'tasks', 'teams', 'file-history', 'session-env', 'sessions', 'shell-snapshots'],
     env: (dir) => ({ CLAUDE_CONFIG_DIR: dir }),

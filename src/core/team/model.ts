@@ -66,6 +66,12 @@ export interface TeamAssignment {
   readonly at: number;
 }
 
+const GIVEN = 'team-tasks:';
+/** The one needs-you item for all the tasks a teammate gave you: it keeps its id as more come. */
+export const givenNeedId = (byId: string): string => `${GIVEN}${byId}`;
+/** Whose tasks a needs-you item is about (none: it isn't one of those). */
+export const giverOfNeed = (need: string): string | undefined => (need.startsWith(GIVEN) ? need.slice(GIVEN.length) : undefined);
+
 export type PlanReviewKind = 'comment' | 'approve' | 'suggest';
 
 /** A teammate's word on a shared plan draft: a comment, an approval, or changes they suggest. */

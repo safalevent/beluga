@@ -109,6 +109,12 @@
   font-weight: 600;
   color: var(--text);
 }
+/* In a widget the card is the frame: no second one in it. */
+.cell .table {
+  margin: 0 -10px;
+  border-radius: 0;
+  box-shadow: none;
+}
 .table {
   --view-surface: var(--bg);
   --view-sunken: color-mix(in srgb, var(--bg-sunken) 70%, var(--bg));
@@ -120,48 +126,6 @@
 }
 
 /* ---------- the Dashboard page */
-
-.page {
-  height: 100%;
-  overflow-y: auto;
-  padding: 18px 24px 40px;
-}
-.bar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  margin-bottom: 12px;
-}
-.tabs {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  min-width: 0;
-  overflow-x: auto;
-}
-.tab {
-  height: 28px;
-  padding: 0 11px;
-  border: 0;
-  border-radius: 8px;
-  background: none;
-  font: inherit;
-  font-size: 13px;
-  font-weight: 550;
-  color: var(--text-2);
-  white-space: nowrap;
-  cursor: pointer;
-}
-.tab:hover {
-  background: var(--bg-hover);
-  color: var(--text);
-}
-.tab[aria-selected='true'] {
-  color: var(--text);
-  background: var(--bg-raised);
-  box-shadow: inset 0 0 0 1px var(--hairline-strong);
-}
 .tabInput {
   width: 160px;
   height: 28px;
@@ -182,33 +146,6 @@
   align-items: center;
   gap: 6px;
   font-size: 12px;
-  color: var(--text-3);
-}
-
-.describe {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 14px;
-  padding: 6px 6px 6px 10px;
-  border-radius: 10px;
-  background: var(--bg-raised);
-  box-shadow: inset 0 0 0 1px var(--hairline);
-}
-.describeInput {
-  flex: 1;
-  min-width: 0;
-  height: 26px;
-  border: 0;
-  background: none;
-  font: inherit;
-  font-size: 13px;
-  color: var(--text);
-}
-.describeInput:focus {
-  outline: none;
-}
-.describeInput::placeholder {
   color: var(--text-3);
 }
 .describeLine {
@@ -239,8 +176,8 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
-  min-height: 116px;
-  border-radius: 12px;
+  min-height: 150px;
+  border-radius: 20px;
   background: var(--cell-bg);
   box-shadow: 0 0 0 1px var(--hairline);
   touch-action: none;
@@ -253,35 +190,29 @@
  * as --col and --row), spanning its width and height.
  */
 .cell,
-.gap,
 .slot,
 .addCell {
   grid-column: var(--col, auto) / span var(--w, 1);
   grid-row: var(--row, auto) / span var(--h, 1);
 }
-.cell[data-w='2'],
-.gap[data-w='2'] {
+.cell[data-w='2'] {
   --w: 2;
 }
-.cell[data-w='3'],
-.gap[data-w='3'] {
+.cell[data-w='3'] {
   --w: 3;
 }
-.cell[data-w='4'],
-.gap[data-w='4'] {
+.cell[data-w='4'] {
   --w: 4;
 }
-.cell[data-w='6'],
-.gap[data-w='6'] {
+.cell[data-w='6'] {
   --w: 6;
 }
 /* Tall: two rows (a long report, a big chart, a number with its chart beside smaller tiles). */
-.cell[data-h='2'],
-.gap[data-h='2'] {
+.cell[data-h='2'] {
   --h: 2;
 }
 .cell[data-h='2'] {
-  min-height: 242px;
+  min-height: 312px;
 }
 .cell[data-kind='divider'] {
   --w: 6;
@@ -303,14 +234,10 @@
     display: none;
   }
   .cell,
-  .gap,
   .addCell {
     --col: auto !important;
     --row: auto !important;
   }
-}
-.cell[data-lifted] {
-  opacity: 0.35;
 }
 .cell[data-state='paused'],
 .cell[data-state='draft'],
@@ -322,39 +249,68 @@
 }
 /* An empty cell of the grid: never seen, it only keeps an empty row its height (tiles snap to the cells). */
 .slot {
-  min-height: 116px;
+  min-height: 150px;
   pointer-events: none;
 }
-/* Where a lifted tile lands: a quiet dashed well its size, in the page's greys. */
-.gap {
-  border-radius: 12px;
+/* A lifted tile's place, where it would land: a quiet well its size. What was in it is in the air. */
+.cell[data-lifted] {
   background: var(--bg-hover);
   box-shadow: inset 0 0 0 1px var(--hairline-strong);
-  min-height: 110px;
-  outline: 1px dashed var(--hairline-strong);
-  outline-offset: -4px;
 }
-/* The lifted tile: picked up a little (a touch larger, a soft shadow), following the pointer. */
-.ghost {
-  position: fixed;
-  z-index: 50;
+.cell[data-lifted] > * {
+  opacity: 0;
+}
+/* A widget in the gallery, at its real size and scaled down as one picture. */
+.widgetFace {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
   pointer-events: none;
-  border-radius: 12px;
-  background: var(--bg-raised);
+  transition:
+    width 0.34s var(--ease-spring),
+    height 0.34s var(--ease-spring),
+    transform 0.34s var(--ease-spring);
+}
+.widgetFace.ghost {
+  border-radius: 14px;
+  overflow: hidden;
+}
+.widgetFace > .cell {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+/* The tile in the air: a copy of it, moved by the browser alone (board/use-tile-drag.ts). */
+.ghost.ghost {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 80;
+  margin: 0;
+  pointer-events: none;
+  transform-origin: 50% 40%;
+  will-change: transform;
   box-shadow:
     0 0 0 1px var(--hairline-strong),
-    0 14px 32px -12px rgba(0, 0, 0, 0.3);
-  transform: scale(1.02);
-  animation: lift 0.16s ease-out;
+    0 22px 44px -16px rgba(0, 0, 0, 0.34),
+    0 6px 14px -8px rgba(0, 0, 0, 0.18);
+  animation: lift 0.18s var(--ease-out);
 }
-.ghost > .cell {
-  height: 100%;
+.ghost[data-kind='divider'] {
+  background: var(--bg-raised);
 }
 @keyframes lift {
   from {
-    transform: scale(1);
     box-shadow: 0 0 0 1px var(--hairline);
   }
+}
+/* A chart under the pointer says nothing while a tile moves over it, nor does the one in the air. */
+:root[data-dragging='tile'] :global(:is(.recharts-tooltip-wrapper, .recharts-tooltip-cursor, .recharts-active-dot)) {
+  display: none;
+}
+:root[data-dragging='tile'] .cellBody {
+  pointer-events: none;
 }
 :root[data-dragging='tile'],
 :root[data-dragging='tile'] * {
@@ -365,8 +321,8 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  min-height: 30px;
-  padding: 6px 6px 0 12px;
+  min-height: 36px;
+  padding: 9px 7px 0 14px;
   cursor: grab;
 }
 .cellTitle {
@@ -374,9 +330,9 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--text);
+  font-size: 13px;
+  font-weight: 560;
+  color: var(--text-2);
 }
 .cellFrom {
   min-width: 0;
@@ -406,6 +362,17 @@
 }
 .cell[data-kind='number'] .cellBody {
   padding: 0;
+}
+/* A picture to its edges: its menu is in its corner, over it. */
+.cell[data-picture] .cellBody {
+  padding: 0;
+  border-radius: inherit;
+}
+.cellCorner {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  z-index: 2;
 }
 .cell[data-kind='number'] .tile {
   border-radius: 12px;
@@ -443,119 +410,34 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 8px 2px 0;
+  padding: 12px 4px 0;
   cursor: grab;
 }
-.divider::after {
-  content: '';
-  flex: 1;
-  height: 1px;
-  background: var(--hairline);
-}
 .dividerTitle {
-  font-size: 11px;
-  font-weight: 650;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--text-3);
+  font-size: 15px;
+  font-weight: 620;
+  letter-spacing: -0.014em;
+  color: var(--text);
+}
+
+/* On a board a number is calm: its line in the tile's colour, its change in words, no box around either. */
+.cell .delta {
+  height: auto;
+  padding: 0;
+  background: none;
+  font-size: 12px;
+}
+.cell[data-kind='number'] :global(svg[data-good]),
+.cell[data-kind='number'] .tile svg[preserveAspectRatio] {
+  --spark: var(--coat-line);
 }
 
 /* ---------- Add a Tile */
-
-.sheet {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-.kinds {
-  display: flex;
-}
-.picker {
-  display: flex;
-  flex-direction: column;
-  max-height: 240px;
-  overflow-y: auto;
-  border-radius: 10px;
-  background: var(--bg-raised);
-  box-shadow: inset 0 0 0 1px var(--hairline);
-}
-.group {
-  padding: 8px 12px 4px;
-  font-size: 10.5px;
-  font-weight: 650;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--text-3);
-}
-.pick {
-  display: grid;
-  width: 100%;
-  grid-template-columns: 16px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 10px;
-  padding: 7px 12px;
-  border: 0;
-  background: none;
-  font: inherit;
-  font-size: 13px;
-  text-align: left;
-  color: var(--text);
-  cursor: pointer;
-}
-.pick:hover {
-  background: var(--bg-hover);
-}
-.pick[aria-checked='true'] {
-  background: color-mix(in srgb, var(--accent) 9%, transparent);
-}
-.pick > svg {
-  color: var(--accent);
-}
-.pickName {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.pickName small {
-  margin-left: 6px;
-  font-size: 11.5px;
-  color: var(--text-3);
-}
-.pickValue {
-  font-size: 12px;
-  color: var(--text-2);
-  font-variant-numeric: tabular-nums;
-}
-.preview {
-  padding: 10px;
-  border-radius: 12px;
-  background: var(--bg-sunken);
-}
-.previewLabel {
-  margin-bottom: 6px;
-  font-size: 10.5px;
-  font-weight: 650;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--text-3);
-}
 .previewTile {
   border-radius: 12px;
   background: var(--bg-raised);
   box-shadow: inset 0 0 0 1px var(--hairline);
   overflow: hidden;
-}
-.row2 {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-.row2Label {
-  width: 90px;
-  flex: none;
-  font-size: 12.5px;
-  color: var(--text-2);
 }
 
 /* A tile's title, renamed in place. */
@@ -690,58 +572,6 @@
 }
 .sectionGap {
   flex: 1;
-}
-.fedBy {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-  margin-left: 6px;
-}
-.feeds {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-.feed {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: var(--bg-raised);
-  box-shadow: 0 0 0 1px var(--hairline);
-  color: var(--text-2);
-  cursor: default;
-}
-.feed:hover,
-.feed:focus-visible {
-  z-index: 1;
-  outline: none;
-  color: var(--text);
-  box-shadow: 0 0 0 1px var(--text-3);
-}
-.feed[data-paused] {
-  color: var(--text-3);
-}
-.feed[data-bad]::after {
-  content: '';
-  position: absolute;
-  top: -1px;
-  right: -1px;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--error);
-  box-shadow: 0 0 0 1.5px var(--canvas, var(--bg));
-}
-.feedMore {
-  margin-left: 6px;
-  font-size: 12px;
-  color: var(--text-3);
 }
 .fresh {
   font-size: 12px;
@@ -907,39 +737,94 @@
 .cell[data-sizing] .resize {
   color: var(--text-2);
 }
-.sizing {
+/* The other edges take a drag too; the corner is the one you see. */
+.edgeX,
+.edgeY {
   position: absolute;
-  right: 26px;
-  bottom: 6px;
-  padding: 1px 8px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 500;
-  white-space: nowrap;
-  background: var(--bg-raised);
-  box-shadow: 0 0 0 0.5px var(--hairline-strong), 0 2px 6px rgba(0, 0, 0, 0.08);
-  color: var(--text-2);
+  z-index: 2;
+}
+.edgeX {
+  top: 12px;
+  right: -5px;
+  bottom: 22px;
+  width: 10px;
+  cursor: ew-resize;
+}
+.edgeY {
+  left: 12px;
+  right: 22px;
+  bottom: -5px;
+  height: 10px;
+  cursor: ns-resize;
+}
+/* The size as the pointer has it, to the pixel, while the tile takes the nearest one there is. */
+.frame {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 5;
+  width: 100%;
+  height: 100%;
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 60%, transparent);
   pointer-events: none;
 }
-:root[data-dragging='resize'],
-:root[data-dragging='resize'] * {
+.sizing {
+  position: absolute;
+  right: 10px;
+  bottom: 9px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 540;
+  white-space: nowrap;
+  background: var(--accent);
+  color: #fff;
+}
+.cell[data-sizing] {
+  z-index: 3;
+}
+:root[data-dragging='resize-xy'] * {
   cursor: nwse-resize !important;
+}
+:root[data-dragging='resize-x'] * {
+  cursor: ew-resize !important;
+}
+:root[data-dragging='resize-y'] * {
+  cursor: ns-resize !important;
+}
+:root[data-dragging^='resize'] * {
   user-select: none;
 }
-
-/* Where a tile comes from (its project), when the board mixes projects. */
-.source {
-  display: inline-flex;
+.cell:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 60%, transparent);
+  outline-offset: 2px;
+}
+/* Who fills the tile: its small face. */
+.filler {
   flex: none;
-  align-items: center;
-  color: var(--text-3);
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 24px;
+  margin: -3px 0 -3px -4px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  outline: none;
+  cursor: default;
 }
-.sourceEnd {
-  display: inline-flex;
-  margin-left: auto;
+.filler:hover {
+  background: var(--bg-hover);
 }
-.sourceEnd + .cellMore {
-  margin-left: 0;
+.filler:focus-visible {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 60%, transparent);
+}
+.dividerMore {
+  position: absolute;
+  top: 4px;
+  right: 0;
 }
 .tileGroup + .tileGroup {
   margin-top: 14px;
@@ -952,118 +837,6 @@
   font-size: 12px;
   font-weight: 600;
   color: var(--text-2);
-}
-/* A number that fits its tile: the stat on top, its chart filling what's left; the value grows with the tile. */
-.cell[data-kind='number'] {
-  container-type: inline-size;
-}
-.numberFit {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-/* The stat keeps its height; only the chart takes (or gives up) room. */
-.numberFit > :first-child {
-  flex: none;
-}
-/* Wide and short: the chart beside the number instead of under it. */
-@container (min-width: 340px) {
-  .numberFit {
-    flex-direction: row;
-  }
-  /* As wide as its value needs (a long "TRY 8,226"), never narrower than its share. */
-  .numberFit > :first-child {
-    flex: none;
-    width: clamp(150px, 42%, 260px);
-    min-width: min-content;
-  }
-  .numberFit .fillIn {
-    inset: 10px 12px 8px 0;
-  }
-}
-/*
- * The value grows with the tile but always shows whole: it shrinks to the room it has (the tile's
- * width, or its column beside the chart, less the padding and the sparkline) by its length in
- * characters (--chars, set by NumberTile; about 0.62em each at this weight).
- */
-.numberFit [data-value] {
-  --room: 100cqi;
-  --beside: 80px;
-  --fits: calc((var(--room) - var(--beside)) / (var(--chars, 6) * 0.62));
-  font-size: max(12px, min(clamp(17px, 12cqi, 40px), var(--fits)));
-  white-space: nowrap;
-  transition: font-size 0.15s ease;
-}
-/* With its chart: bigger, but never wider than a narrow tile; no sparkline beside it. */
-.numberFit[data-look='chart'] [data-value] {
-  --beside: 30px;
-  font-size: max(12px, min(clamp(17px, 11cqi, 44px), var(--fits)));
-}
-/* Beside the chart, its column may take up to about 62% of the tile. */
-@container (min-width: 340px) {
-  .numberFit [data-value] {
-    --room: 62cqi;
-  }
-}
-.fill {
-  position: relative;
-  flex: 1;
-  min-height: 0;
-  min-width: 0;
-}
-.fillIn {
-  position: absolute;
-  inset: 4px 10px 10px;
-  overflow: hidden;
-}
-.fill[data-fits] {
-  animation: fillIn 0.2s ease;
-}
-@keyframes fillIn {
-  from {
-    opacity: 0;
-  }
-}
-/* A project's colour: on its number's line, and as a soft wash only once you picked one (Tint in the tile's ⋯). */
-.cell[data-tinted='picked'] {
-  --cell-bg: color-mix(in srgb, var(--tint) 5%, var(--bg-raised));
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--tint) 16%, var(--hairline));
-}
-.cell[data-tinted] .areaFillArea {
-  fill: color-mix(in srgb, var(--tint) 14%, transparent);
-}
-.cell[data-tinted] .areaFillLine {
-  stroke: color-mix(in srgb, var(--tint) 75%, var(--text));
-}
-.areaFill {
-  width: 100%;
-  height: 100%;
-  display: block;
-}
-.areaFillArea {
-  fill: color-mix(in srgb, var(--accent) 12%, transparent);
-}
-.areaFillLine {
-  fill: none;
-  stroke: var(--accent);
-  stroke-width: 1.5;
-}
-
-/* A narrow number: the value has the room; its sparkline steps aside, and its title may take a third line. */
-@container (max-width: 150px) {
-  .numberFit [data-value] ~ * {
-    display: none;
-  }
-  .numberFit [data-value] {
-    --beside: 30px;
-  }
-  .tileLabelText {
-    -webkit-line-clamp: 3;
-  }
-  .pct {
-    display: none;
-  }
 }
 /* Shown from its desktop widget: a ring of the accent for a moment. */
 .cell[data-shown] {

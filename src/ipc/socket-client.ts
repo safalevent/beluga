@@ -294,7 +294,12 @@ export class SocketClient implements BelugaClient {
     return this.invoke(method, args) as Promise<Result<M>>;
   }
 
-  private invoke(method: Method, args: readonly unknown[]): Promise<unknown> {
+  /** A call the screen makes by itself and has a fallback for: its failure raises no toast. */
+  quietly<M extends Method>(method: M, ...args: Args<M>): Promise<Result<M>> {
+    return this.invoke(method, args, true) as Promise<Result<M>>;
+  }
+
+  private invoke(method: Method, args: readonly unknown[], quiet = false): Promise<unknown> {
     if (this.closed) return Promise.reject(new Error('Not connected to Beluga'));
     const id = String(++this.nextId);
     const promise = new Promise<unknown>((resolve, reject) => {
@@ -304,7 +309,7 @@ export class SocketClient implements BelugaClient {
       while (list.length && list[list.length - 1] === undefined) list.pop();
       this.send({ t: 'call', id, method, args: list });
     });
-    if (toastsFailure(method)) promise.catch((err: unknown) => this.store.dispatch({ type: 'toast', text: `Something went wrong: ${err instanceof Error ? err.message : String(err)}`.slice(0, 200), level: 'error' }));
+    if (!quiet && toastsFailure(method)) promise.catch((err: unknown) => this.store.dispatch({ type: 'toast', text: `Something went wrong: ${err instanceof Error ? err.message : String(err)}`.slice(0, 200), level: 'error' }));
     for (const l of [...this.callListeners]) l(method, args, promise);
     return promise;
   }

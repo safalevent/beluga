@@ -132,10 +132,11 @@
   align-items: baseline;
   font-size: 0.94rem;
 }
-.needDetail {
+.needWhy {
+  margin: 4px 0 0;
+  color: var(--text-2);
   font-size: 0.88rem;
-  white-space: pre-wrap;
-  word-break: break-word;
+  line-height: 1.45;
 }
 .needActions {
   display: flex;

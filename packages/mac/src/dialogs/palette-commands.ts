@@ -101,10 +101,10 @@ export function paletteCommands(ctx: Ctx): PaletteCommand[] {
       : []),
     ...(state.sentinel.enabled
       ? [
-          { id: 'sentinel:open', label: 'Go to Sentinels', icon: 'sentinel' as const, hint: 'Watchers that run your agent, a script or a notification on a schedule', keywords: ['sentinel', 'schedule', 'cron', 'watch', 'every morning', 'brief', 'recurring'], run: () => ctx.actions.run({ type: 'view', view: { kind: 'sentinel' } }) },
-          { id: 'dashboard:open', label: 'Go to Dashboards', icon: 'gauge' as const, hint: 'What your sentinels bring back, as tiles', keywords: ['dashboard', 'numbers', 'metrics', 'kpi', 'stats', 'revenue', 'subscribers', 'tiles'], run: () => ctx.actions.run({ type: 'view', view: { kind: 'dashboard' } }) },
-          { id: 'sentinel:chat', label: 'Go to Sentinel Chat', icon: 'chat' as const, hint: 'Talk to your agent about all of Sentinel', keywords: ['sentinel', 'chat', 'ask', 'watchers'], run: () => ctx.actions.run({ type: 'view', view: { kind: 'sentinel_chat', ...(ctx.state.sentinel.chats?.active ? { chat: ctx.state.sentinel.chats.active } : {}) } }) },
-          { id: 'sentinel:new', label: 'New Sentinel…', icon: 'sentinel' as const, hint: 'Say what it should do, start from a recipe, or build it yourself', keywords: ['sentinel', 'schedule', 'cron', 'watch', 'recipe', 'automate'], run: () => openSheet({ kind: 'new_sentinel' }) },
+          { id: 'sentinel:open', label: 'Go to Pod', icon: 'sentinel' as const, hint: 'Your whales: each has a job, a chat and a personality', keywords: ['sentinel', 'whale', 'pod', 'bot', 'schedule', 'cron', 'watch', 'every morning', 'brief', 'recurring'], run: () => ctx.actions.run({ type: 'view', view: { kind: 'sentinel' } }) },
+          { id: 'dashboard:open', label: 'Go to Dashboards', icon: 'gauge' as const, hint: 'What your whales bring back, as tiles', keywords: ['dashboard', 'numbers', 'metrics', 'kpi', 'stats', 'revenue', 'subscribers', 'tiles'], run: () => ctx.actions.run({ type: 'view', view: { kind: 'dashboard' } }) },
+          { id: 'sentinel:chat', label: 'Go to Pod Chat', icon: 'chat' as const, hint: 'Talk to your agent about your whole pod', keywords: ['sentinel', 'whale', 'pod', 'chat', 'ask', 'watchers'], run: () => ctx.actions.run({ type: 'view', view: { kind: 'sentinel_chat', ...(ctx.state.sentinel.chats?.active ? { chat: ctx.state.sentinel.chats.active } : {}) } }) },
+          { id: 'sentinel:new', label: 'New Whale…', icon: 'sentinel' as const, hint: 'Say what it should do, start from a recipe, or build it yourself', keywords: ['sentinel', 'whale', 'bot', 'schedule', 'cron', 'watch', 'recipe', 'automate'], run: () => ctx.actions.run({ type: 'view', view: { kind: 'sentinel', making: true } }) },
         ]
       : []),
     ...(canRun ? [cmd('run', 'peer-run', 'Run a Command on a Friend’s Computer…', 'terminal', () => openSheet({ kind: 'peer_run' }), 'The output shows in the chat')] : []),

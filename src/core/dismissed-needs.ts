@@ -21,9 +21,15 @@ export function loadDismissedNeeds(file: string = dismissedNeedsPath()): string[
   }
 }
 
-/** The list after dismissing `id`: what's still waiting (`live`) and was dismissed, plus `id`. */
-export function withDismissed(was: readonly string[], id: string, live: ReadonlySet<string>): string[] {
-  return [...was.filter((d) => d !== id && live.has(d)), id].slice(-KEEP);
+/**
+ * A factory's news, by ids never used twice. They're remembered while the factory's list isn't here
+ * (it comes a while after a start), so dismissing something then doesn't bring them back.
+ */
+const ONCE = /^factory-(news|parked|pickup):/;
+
+/** The list after dismissing `ids`: what was dismissed and still waits (`live`), plus them. */
+export function withDismissed(was: readonly string[], ids: readonly string[], live: ReadonlySet<string>): string[] {
+  return [...was.filter((d) => !ids.includes(d) && (live.has(d) || ONCE.test(d))), ...ids].slice(-KEEP);
 }
 
 export function saveDismissedNeeds(ids: readonly string[], file: string = dismissedNeedsPath()): void {

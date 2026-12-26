@@ -52,7 +52,7 @@ describe('a peer forges origin.sentinel', () => {
     expect(kept.origin?.sentinel).toBeUndefined();
     const admitted = await links.admitPeer(FRIEND, kept, kept.origin!);
     expect(denied).toEqual([]);
-    expect(links.said(admitted!)).not.toContain("your user's sentinel");
+    expect(links.said(admitted!)).not.toContain("your user's whale");
     expect(links.askerOf(admitted!)).not.toContain('sentinel');
     expect(links.cardOf('r1')?.origin.sentinel).toBeUndefined();
   });

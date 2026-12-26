@@ -27,8 +27,10 @@ describe('dismissing what needs you', () => {
   });
 
   it('keeps only what is still waiting, and survives a restart', () => {
-    expect(withDismissed(['gone', 'a'], 'b', new Set(['a', 'b']))).toEqual(['a', 'b']);
-    expect(withDismissed(['a'], 'a', new Set(['a']))).toEqual(['a']);
+    expect(withDismissed(['gone', 'a'], ['b'], new Set(['a', 'b']))).toEqual(['a', 'b']);
+    // A factory's list isn't here yet after a start: what you cleared of it stays cleared.
+    expect(withDismissed(['factory-news:f1:run_1'], ['b'], new Set(['b']))).toEqual(['factory-news:f1:run_1', 'b']);
+    expect(withDismissed(['a'], ['a'], new Set(['a']))).toEqual(['a']);
     const file = path.join(mkdtempSync(path.join(os.tmpdir(), 'beluga-dismissed-')), 'dismissed-needs.json');
     expect(loadDismissedNeeds(file)).toEqual([]);
     saveDismissedNeeds(['a', 'b'], file);

@@ -1,3 +1,4 @@
+import type { Manner } from './personality.js';
 import type { AgentRef } from '../../protocol.js';
 import { KNOWN_RUNTIMES } from '../../shared/agent-runtimes.js';
 import { EFFORTS, type Effort } from '../../shared/settings-schema.js';
@@ -8,7 +9,9 @@ import { ASSISTANT_TITLE, THE_COMPUTER } from '../../shared/assistant.js';
 import { chatMentionsAsTitles } from '../../shared/chat-ref.js';
 import { knownOr } from '../../shared/known-or.js';
 import type { AskedBy } from '../../shared/asked-by.js';
+import type { CreatureTint, Species, Wears } from '../../shared/creature.js';
 import type { RunsWith } from '../../shared/factory.js';
+import type { CoverView } from './cover.js';
 
 /**
  * Sentinel (docs/sentinel.md): watchers that run on a schedule, by hand, or when something
@@ -18,7 +21,7 @@ import type { RunsWith } from '../../shared/factory.js';
 
 // ---------------------------------------------------------------- triggers
 
-export const TRIGGER_KINDS = ['schedule', 'once', 'manual', 'after', 'beluga', 'github', 'stripe', 'uptime', 'sentry', 'webhook', 'plastic'] as const;
+export const TRIGGER_KINDS = ['schedule', 'once', 'manual', 'after', 'beluga', 'github', 'stripe', 'uptime', 'sentry', 'webhook', 'plastic', 'computer'] as const;
 export type TriggerKind = (typeof TRIGGER_KINDS)[number];
 
 export const SCHEDULE_EVERY = ['minutes', 'hours', 'day', 'other-day', 'week', 'month'] as const;
@@ -124,7 +127,34 @@ export interface PlasticTrigger {
   readonly skipOwn?: boolean;
 }
 
-export type Trigger = ScheduleTrigger | OnceTrigger | ManualTrigger | AfterTrigger | BelugaTrigger | GitHubTrigger | StripeTrigger | UptimeTrigger | SentryTrigger | WebhookTrigger | PlasticTrigger;
+export const COMPUTER_EVENTS = ['wakes', 'file-added', 'app-opened', 'app-quit', 'battery-low', 'plugged-in', 'unplugged', 'disk-low'] as const;
+export type ComputerEvent = (typeof COMPUTER_EVENTS)[number];
+
+/** Something happens on this computer (triggers/computer.ts). It stays here: it listens to the computer it was made on. */
+export interface ComputerTrigger {
+  readonly kind: 'computer';
+  readonly what: ComputerEvent;
+  /** file-added: the folder ("~/Downloads"), and what the name must match ("*.pdf"; none: any file). */
+  readonly folder?: string;
+  readonly match?: string;
+  /** app-opened, app-quit: the app's name ("Figma"). */
+  readonly app?: string;
+  /** battery-low: at this percent or under (20). disk-low: with less than this many GB free (10). */
+  readonly percent?: number;
+  readonly freeGb?: number;
+}
+export const BATTERY_LOW = 20;
+export const DISK_LOW_GB = 10;
+/** The kinds of file a folder is watched for, by the names they match (several patterns: commas between). */
+export const FILE_KINDS: ReadonlyArray<{ readonly match: string; readonly label: string; readonly one: string }> = [
+  { match: '*.pdf', label: 'PDFs', one: 'a PDF file' },
+  { match: '*.png, *.jpg, *.jpeg, *.heic, *.webp, *.gif', label: 'Pictures', one: 'a picture' },
+  { match: '*.mov, *.mp4, *.webm, *.mkv', label: 'Videos', one: 'a video' },
+  { match: '*.csv, *.xlsx, *.xls, *.numbers', label: 'Spreadsheets', one: 'a spreadsheet' },
+  { match: '*.zip, *.dmg, *.pkg, *.gz, *.7z', label: 'Archives and installers', one: 'an archive' },
+];
+
+export type Trigger = ComputerTrigger | ScheduleTrigger | OnceTrigger | ManualTrigger | AfterTrigger | BelugaTrigger | GitHubTrigger | StripeTrigger | UptimeTrigger | SentryTrigger | WebhookTrigger | PlasticTrigger;
 
 // ---------------------------------------------------------------- steps
 
@@ -136,6 +166,11 @@ export interface StepProject {
   readonly name: string;
   readonly origin?: string;
 }
+
+/** Whether two mean the same project: by origin when both have one, else by name. */
+export const sameProject = (a: StepProject, b: StepProject): boolean => (a.origin && b.origin ? a.origin === b.origin : a.name === b.name);
+/** The most projects one may use the variables of. */
+export const USES_AT_MOST = 20;
 
 interface StepBase {
   readonly id: string;
@@ -197,7 +232,9 @@ export function stepAgent(step: Pick<ModelChoice, 'runtime' | 'model'>): AgentRe
  * The thinking effort a step's run takes: its own, when it's one Beluga knows and its model takes
  * it (`efforts`: the model's levels, when known). Undefined: Settings' effort, as any run.
  */
-export function stepEffort(step: Pick<ClaudeStep, 'effort'>, efforts: readonly string[] | undefined): Effort | undefined {
+export function stepEffort(step: Pick<ClaudeStep, 'effort'>, efforts: readonly string[] | undefined): Effort | null | undefined {
+  // Auto was chosen: it decides, whatever Settings say.
+  if (step.effort === 'auto') return null;
   const effort = EFFORTS.find((e) => e === step.effort);
   return effort && (!efforts || efforts.includes(effort)) ? effort : undefined;
 }
@@ -424,13 +461,127 @@ export interface SentinelFrom {
   readonly runsWith?: RunsWith;
 }
 
+/** It notices something: it only tells you, offers what it could do, or goes and looks into it at once. */
+export const INITIATIVES = ['tell', 'suggest', 'act'] as const;
+export type Initiative = (typeof INITIATIVES)[number];
+
+/** How often a sentinel thinks by itself (mind.ts): never, a few times a day at most, or whenever it has a reason. */
+export const THINKS = ['off', 'calm', 'free'] as const;
+export type Thinks = (typeof THINKS)[number];
+
+/** A moment it set itself to think again: a time, or a number it keeps going over or under a value. */
+export interface Moment {
+  readonly id: string;
+  /** What it wants to look at then, in its words. */
+  readonly why: string;
+  readonly setAt: number;
+  readonly at?: number;
+  readonly when?: { readonly metric: string; readonly is: 'above' | 'below'; readonly value: number };
+  /** It came out of your chat with it: a friend it is shared with never hears of it. */
+  readonly own?: true;
+}
+
+export const THOUGHT_DID = ['nothing', 'tell', 'ask', 'run', 'mend', 'failed'] as const;
+/** One time it thought: why it did, the thought in a line, and what came of it. */
+export interface Thought {
+  readonly id: string;
+  readonly at: number;
+  readonly about: string;
+  readonly words: string;
+  readonly did: (typeof THOUGHT_DID)[number];
+  /** What it looked at before it decided, one line each (looked.ts). */
+  readonly looked?: readonly string[];
+  /** How long it took. */
+  readonly ms?: number;
+  /** It meant to look earlier. */
+  readonly late?: Late;
+  /** For a moment out of your chat with it (Moment.own). */
+  readonly own?: true;
+}
+
+/** What is on its mind: the moments ahead, and its last thoughts (the newest last). */
+export interface Mind {
+  readonly moments: readonly Moment[];
+  readonly thoughts: readonly Thought[];
+}
+
+/** What a sentinel knows about you: how many lines, and how long each may be. */
+export const LEARNED_AT_MOST = 20;
+export const LEARNED_MAX = 160;
+
+/** Who a sentinel is to you (bot.ts): what you call it, and which animal it is. Its `name` says what it does. */
+export interface Bot {
+  readonly name: string;
+  readonly species: Species;
+  readonly tint: CreatureTint;
+  /** The one small thing it has on, for its job or because you like it (none said yet: it dresses once it has a job). */
+  readonly wears?: Wears;
+  /** Whether it comes by in the corner of the window. false: never, what it has is in its chat; unset: with its news unless `notify` is off, and with a question always. */
+  readonly visits?: boolean;
+  /** What it does when it notices something by itself (bot-notice.ts; unset: suggest). */
+  readonly initiative?: Initiative;
+  /** How it is with you: one of the ready personalities (personality.ts; unset: friendly). */
+  readonly manner?: Manner;
+  /** How often it thinks by itself (unset: never, as one from before it could). */
+  readonly thinks?: Thinks;
+  /** It says the start of what it writes to you aloud, on your computer (unset: it doesn't). */
+  readonly voice?: boolean;
+  /** What it thinks with (minds.ts): its own thoughts, and its work (its steps and what it starts). Unset: as its chat, else as Beluga. */
+  readonly minds?: { readonly thoughts?: ModelChoice; readonly work?: ModelChoice };
+}
+
+/** A question a sentinel asked you in its chat, with what you can answer in one tap. */
+export interface BotAsk {
+  readonly id: string;
+  readonly text: string;
+  readonly choices: readonly string[];
+  readonly at: number;
+  /** The run that asked. */
+  readonly runId?: string;
+  /** Beluga's own offer: the first choice does this at once, with no agent. `mend`: the change it wants to make to itself. */
+  /** `whale`: a friend's whale lacks something here (core/friend-share/whales.ts). */
+  readonly offer?: 'tile' | 'mend' | 'whale';
+  /** Something it noticed: what its agent is asked, by the answer you tap; an answer that isn't here is only an answer. */
+  readonly does?: Readonly<Record<string, string>>;
+  /** The number it is about, shown with it. */
+  readonly metric?: string;
+  /** The thought that led to it, in a line. */
+  readonly thought?: string;
+}
+
+/** On a message a sentinel wrote in its own chat (not an answer to you): what it is about. */
+export interface BotMark {
+  readonly kind: 'hello' | 'run' | 'ask' | 'note';
+  readonly runId?: string;
+  readonly askId?: string;
+  /** The number it is about, shown with it. */
+  readonly metric?: string;
+  /** The thought that led to it, in a line: why you hear this now. */
+  readonly thought?: string;
+  /** That thought, while it is kept (Mind.thoughts): how it got there. */
+  readonly thoughtId?: string;
+  /** It put itself right, and says so: this undoes it, while nothing else changed it. */
+  readonly mended?: string;
+}
+
 export interface Sentinel {
   readonly id: string;
+  /** What it does ("Morning brief"). */
   readonly name: string;
+  /** None: from an older Beluga (botOf works one out). */
+  readonly bot?: Bot;
+  /** The sentinel whose chat made it. */
+  readonly madeBy?: string;
+  /** Days it keeps its runs and their files (none or 0: everything, as before it could be chosen). */
+  readonly remember?: number;
+  /** What it learned about you, one line each: how you like things, when you are away. Yours to read and take back. */
+  readonly learned?: readonly string[];
   /** An icon name the screens know ("calendar", "wrench"…). */
   readonly icon: string;
-  /** The project it works in; none: Your Mac. */
+  /** Where a step works that names no project itself; none: Your Mac. */
   readonly projectId?: string;
+  /** More projects whose environment variables it may use, as any computer finds them. */
+  readonly uses?: readonly StepProject[];
   /** Another of your devices asked for it, over a device link (BLG-1340): that device owns it. */
   readonly askedBy?: AskedBy;
   /**
@@ -448,6 +599,12 @@ export interface Sentinel {
   readonly away?: { readonly name: string; readonly origin?: string };
   /** It lives and runs on a factory you're in (factory/sentinel-mirror.ts): this is this computer's copy of it. */
   readonly from?: SentinelFrom;
+  /**
+   * A friend's, shared with you (core/friend-share/whales.ts): this is your live copy of it. It runs
+   * here only while their computer is away, and never with a variable of yours but its own. It stays
+   * on the copy also after the sharing ended.
+   */
+  readonly friend?: { readonly id: string; readonly name: string };
   readonly trigger: Trigger;
   readonly steps: readonly Step[];
   readonly access: Access;
@@ -497,6 +654,8 @@ export interface SentinelDraft {
   readonly name: string;
   readonly icon?: string;
   readonly projectId?: string | null;
+  /** More projects whose variables it may use, the whole list. */
+  readonly uses?: readonly StepProject[];
   readonly trigger?: Trigger;
   readonly steps?: readonly StepDraft[];
   readonly access?: Access;
@@ -504,10 +663,16 @@ export interface SentinelDraft {
   readonly keepChats?: KeepChats;
   readonly notify?: NotifyWhere;
   readonly recipe?: string;
+  /** What you call it and how it looks (the rest is picked for it). */
+  readonly bot?: Partial<Bot>;
+  /** Days it keeps its runs (0: everything; none: what suits how often it runs). */
+  readonly remember?: number;
 }
 
 /** sentinel.update: what changes (projectId null: Your Mac). */
 export type SentinelPatch = Partial<Omit<SentinelDraft, 'recipe'>> & {
+  /** What it knows about you, all of it. */
+  readonly learned?: readonly string[];
   /** The `updatedAt` this change was made from: someone else's change since then refuses it, instead of being lost. */
   readonly base?: number;
   /** Its owner takes it back to their own sign-ins, once it's locked. */
@@ -546,8 +711,18 @@ export interface StepRun {
   readonly why?: string;
   /** The model that did it, by name ("Qwen3 Coder on lucebox"), when Beluga knows it. */
   readonly ranWith?: string;
+  /** What its agent looked at and did, one line each (looked.ts): how it got there, after its chat is gone too. */
+  readonly looked?: readonly string[];
   /** The models before it that could not. */
   readonly tried?: readonly TriedModel[];
+}
+
+/** It came later than it was meant to (late.ts): when that was, how many times it missed if more than one, and why. */
+export interface Late {
+  readonly at: number;
+  readonly times?: number;
+  /** `away`: the computer was off or asleep. `held`: it was on, and something else kept it (your plan, a question still open). */
+  readonly why: 'away' | 'held';
 }
 
 export interface RunTrigger {
@@ -555,6 +730,14 @@ export interface RunTrigger {
   /** What fired, in words ("Every day at 7:00", "you pressed Run"). */
   readonly summary: string;
   readonly payload?: unknown;
+  /** It started itself: the thought that led to it. */
+  readonly thought?: string;
+  /** The failed run it tries again, once: a retry isn't tried again itself. */
+  readonly retryOf?: string;
+  /** The schedule's slot it ran for: a slot runs once, on whichever computer (cover.ts). */
+  readonly slot?: number;
+  /** It should have run earlier. */
+  readonly late?: Late;
 }
 
 export interface Run {
@@ -596,6 +779,10 @@ export interface Run {
   readonly chain?: readonly string[];
   /** Its conversations were put away, as its sentinel keeps them (or it was the oldest of 200). */
   readonly putAway?: true;
+  /** A factory ran it while this computer was off (cover.ts). */
+  readonly on?: { readonly factory: string; /** Documents that stayed there: too big to come along. */ readonly without?: readonly string[] };
+  /** A friend's computer ran it (a whale shared with them, or theirs): who. */
+  readonly ranBy?: { readonly id: string; readonly name: string };
   /** You deleted its conversations (BLG-577): put away too, and its page says you did. */
   readonly chatDeleted?: true;
   /** You asked to delete it, and a conversation of it has threads: those were archived, and the run stays. */
@@ -710,6 +897,16 @@ export interface SentinelState {
   readonly outputs?: Readonly<Record<string, Readonly<Record<string, StepOutput>>>>;
   /** The Sentinel chat's conversations (§12), and the one open. */
   readonly chats?: SentinelChats;
+  /** The factory that covers for this computer while it is off (none: off). */
+  readonly cover?: CoverView;
+  /** The ones thinking now, and where (the conversation nobody needs to read). */
+  readonly thinking?: Readonly<Record<string, Thinking>>;
+}
+
+/** A thought going on. */
+export interface Thinking {
+  readonly since: number;
+  readonly channel?: string;
 }
 
 /** What a step said last, as an output tile shows it: Markdown (a Claude step), JSON (a service's answer) or text. */
@@ -733,7 +930,22 @@ export interface SentinelChat {
   readonly id: string;
   readonly channel: string;
   readonly createdAt: number;
+  /** This sentinel's own conversation (bot.ts); none: a general one. */
+  readonly sentinelId?: string;
+  /** What it waits for you to answer. */
+  readonly ask?: BotAsk;
+  /** What is on its mind (it thinks by itself). */
+  readonly mind?: Mind;
+  /** The agent picked in its message box (none: your default agent). */
+  readonly agent?: AgentRef;
+  /** The model picked there (none: the agent's own default, or Settings'). */
+  readonly model?: string;
+  /** How hard it thinks there (null: Auto picked; none: Settings'). */
+  readonly effort?: Effort | null;
 }
+
+/** What is picked in a Sentinel chat's message box. */
+export type SentinelChatPick = Pick<SentinelChat, 'agent' | 'model' | 'effort'>;
 
 export interface SentinelChats {
   readonly chats: readonly SentinelChat[];
@@ -883,9 +1095,13 @@ export type SentinelAction =
   | { type: 'sentinel_output'; sentinelId: string; stepId: string; output?: StepOutput }
   /** The Sentinel chat's conversations changed. */
   | { type: 'sentinel_chats'; chats: SentinelChats }
+  /** One began to think, or is done (none). */
+  | { type: 'sentinel_thinking'; id: string; thinking?: Thinking }
+  /** How the factory that covers for this computer stands (none: off). */
+  | { type: 'sentinel_cover'; cover?: CoverView }
   | { type: 'sentinel_off' };
 
-export const SENTINEL_ACTIONS: ReadonlySet<string> = new Set(['sentinel_init', 'sentinel_put', 'sentinel_remove', 'sentinel_run', 'sentinel_ask', 'sentinel_trouble', 'sentinel_webhook', 'sentinel_metric', 'sentinel_dashboards', 'sentinel_refresh', 'sentinel_dashboard_ask', 'sentinel_output', 'sentinel_chats', 'sentinel_off']);
+export const SENTINEL_ACTIONS: ReadonlySet<string> = new Set(['sentinel_init', 'sentinel_put', 'sentinel_remove', 'sentinel_run', 'sentinel_ask', 'sentinel_trouble', 'sentinel_webhook', 'sentinel_metric', 'sentinel_dashboards', 'sentinel_refresh', 'sentinel_dashboard_ask', 'sentinel_output', 'sentinel_chats', 'sentinel_thinking', 'sentinel_off']);
 
 /** The step a live run is on: the running one, else the first still waiting. */
 const liveStep = (run: RunSummary): string | undefined => (run.steps.find((s) => s.state === 'running') ?? run.steps.find((s) => s.state === 'waiting'))?.id;
@@ -945,6 +1161,10 @@ export function reduceSentinel(state: SentinelSlice, action: SentinelAction): Se
     }
     case 'sentinel_chats':
       return { sentinel: { ...s, chats: action.chats } };
+    case 'sentinel_thinking': {
+      const { [action.id]: _was, ...thinking } = s.thinking ?? {};
+      return { sentinel: { ...s, thinking: action.thinking ? { ...thinking, [action.id]: action.thinking } : thinking } };
+    }
     case 'sentinel_dashboard_ask': {
       const { [action.id]: _was, ...asks } = s.dashboardAsks ?? {};
       return { sentinel: { ...s, dashboardAsks: action.ask ? { ...asks, [action.id]: action.ask } : asks } };
@@ -971,6 +1191,10 @@ export function reduceSentinel(state: SentinelSlice, action: SentinelAction): Se
       const step = liveStep(run);
       const live = isLive(run.state) ? { ...rest, [run.id]: { ...(step ? { stepId: step } : {}), state: run.state } } : rest;
       return { sentinel: { ...s, runs, live } };
+    }
+    case 'sentinel_cover': {
+      const { cover: _was, ...rest } = s;
+      return { sentinel: action.cover ? { ...rest, cover: action.cover } : rest };
     }
     case 'sentinel_off':
       return { sentinel: NO_SENTINEL };
@@ -1047,6 +1271,11 @@ export function sentinelChannels(state: SentinelState): ReadonlyMap<string, Sent
     const sentinel = items.get(id);
     if (sentinel && !map.has(ask.channel)) map.set(ask.channel, { sentinel, runId: '' });
   }
+  // Where one thinks now: gone with the thought.
+  for (const [id, { channel }] of Object.entries(state.thinking ?? {})) {
+    const sentinel = items.get(id);
+    if (sentinel && channel && !map.has(channel)) map.set(channel, { sentinel, runId: '' });
+  }
   owned.set(state, map);
   return map;
 }
@@ -1069,7 +1298,7 @@ export const TRIGGER_INFO: Readonly<Record<TriggerKind, { readonly label: string
   schedule: { label: 'On a schedule', phase: 1 },
   once: { label: 'One time', phase: 1 },
   manual: { label: 'Only when you press Run', phase: 1 },
-  after: { label: 'After another sentinel', phase: 2 },
+  after: { label: 'After another whale', phase: 2 },
   beluga: { label: 'When something happens in Beluga', phase: 3 },
   github: { label: 'When something happens on GitHub', phase: 3 },
   stripe: { label: 'When something happens in Stripe', phase: 3 },
@@ -1077,6 +1306,7 @@ export const TRIGGER_INFO: Readonly<Record<TriggerKind, { readonly label: string
   sentry: { label: 'When Sentry sees something', phase: 3 },
   webhook: { label: 'When something posts to its URL', phase: 3 },
   plastic: { label: 'When someone checks in on Plastic', phase: 3 },
+  computer: { label: `When something happens on ${THE_COMPUTER}`, phase: 3 },
 }, (v) => ({ label: v, phase: 3 }));
 
 export const STEP_INFO: Readonly<Record<StepKind, { readonly label: string; readonly hint: string; readonly needs: Access; readonly phase: 1 | 2 | 3 | 5 }>> = knownOr({
@@ -1089,7 +1319,7 @@ export const STEP_INFO: Readonly<Record<StepKind, { readonly label: string; read
   message: { label: 'Message a chat', hint: 'A friend or a group, as you', needs: 'look', phase: 2 },
   chat: { label: 'Wake one of your chats', hint: 'Sends a prompt into one of your own chats and keeps the answer’s first line', needs: 'look', phase: 5 },
   friend: { label: 'Ask a friend’s agent', hint: 'As you; their trust applies', needs: 'look', phase: 2 },
-  trigger: { label: 'Run another sentinel', hint: 'Starts it with this run’s last output', needs: 'look', phase: 2 },
+  trigger: { label: 'Run another whale', hint: 'Starts it with this run’s last output', needs: 'look', phase: 2 },
   measure: { label: 'Keep the numbers', hint: 'Numbers or rows from the step before, a source, or the agent, kept over time', needs: 'look', phase: 5 },
 }, (v) => ({ label: v, hint: '', needs: 'ship', phase: 5 }));
 
@@ -1100,8 +1330,8 @@ export const triggerAvailable = (kind: TriggerKind): boolean => TRIGGER_INFO[kin
 
 export const ACCESS_INFO: Readonly<Record<Access, { readonly label: string; readonly sentence: string }>> = knownOr({
   look: { label: 'Look', sentence: 'Your agent can look and tell you' },
-  work: { label: 'Work', sentence: 'Your agent can change code in a worktree and open pull requests' },
-  ship: { label: 'Ship', sentence: 'Your agent can change code in a worktree, open pull requests, and merge when the checks pass and you’ve approved' },
+  work: { label: 'Work', sentence: 'Your agent can change code in a worktree, open pull requests, and start other agents on work' },
+  ship: { label: 'Ship', sentence: 'Your agent can change code in a worktree, open pull requests, start other agents on work, and merge when the checks pass and you’ve approved' },
 }, (v) => ({ label: v, sentence: '' }));
 
 /** Access ranked: Look < Work < Ship. */
@@ -1120,7 +1350,7 @@ export function pausedWords(s: Pick<Sentinel, 'paused' | 'pausedWhy'>): string |
 }
 
 /** The banner on a sentinel Claude changed. */
-export const CLAUDE_CHANGED_BANNER = 'Your agent changed what this sentinel can do. Turn On to let it run.';
+export const CLAUDE_CHANGED_BANNER = 'Your agent changed what this whale can do. Turn On to let it run.';
 
 /** Steps whose change by Claude pauses the sentinel (they run things, call out, or ship). */
 export const GUARDED_STEPS: ReadonlySet<StepKind> = new Set(['script', 'http', 'pr', 'merge', 'chat']);
@@ -1181,6 +1411,8 @@ const triggerTarget = (t: Trigger): string => {
       return stable({ k: t.kind, signature: t.signature });
     case 'plastic':
       return stable({ k: t.kind, branch: t.branch?.trim() || undefined });
+    case 'computer':
+      return stable({ k: t.kind, what: t.what, folder: t.folder?.trim() || undefined, app: t.app?.trim().toLowerCase() || undefined });
   }
 };
 
@@ -1191,9 +1423,11 @@ const triggerTarget = (t: Trigger): string => {
  * another kind or target. A change to the name, the schedule's times, a prompt or Notify doesn't;
  * removing a step doesn't either.
  */
-export function claudeWidened(was: Pick<Sentinel, 'steps' | 'access'> & Partial<Pick<Sentinel, 'projectId' | 'trigger'>>, next: Pick<Sentinel, 'steps' | 'access'> & Partial<Pick<Sentinel, 'projectId' | 'trigger'>>): boolean {
+export function claudeWidened(was: Pick<Sentinel, 'steps' | 'access'> & Partial<Pick<Sentinel, 'projectId' | 'trigger' | 'uses'>>, next: Pick<Sentinel, 'steps' | 'access'> & Partial<Pick<Sentinel, 'projectId' | 'trigger' | 'uses'>>): boolean {
   if (RANK[next.access] > RANK[was.access]) return true;
   if ((next.projectId ?? '') !== (was.projectId ?? '')) return true;
+  // One more project's keys in its hands.
+  if (next.uses?.some((u) => !was.uses?.some((x) => sameProject(x, u)))) return true;
   if (was.trigger && next.trigger && triggerTarget(was.trigger) !== triggerTarget(next.trigger)) return true;
   const before = new Set(was.steps.filter(isGuarded).map(stepContent));
   if (next.steps.some((st) => isGuarded(st) && !before.has(stepContent(st)))) return true;
@@ -1358,7 +1592,7 @@ export function scheduleSentence(trigger: Trigger, nameOf: (id: string) => strin
       return 'Only when you press Run';
     case 'after': {
       const name = nameOf(trigger.sentinelId);
-      const other = name ? `“${name}”` : 'another sentinel';
+      const other = name ? `“${name}”` : 'another whale';
       return trigger.on === 'success' ? `After ${other} succeeds` : trigger.on === 'failure' ? `After ${other} fails` : `After ${other} runs`;
     }
     case 'beluga':
@@ -1375,6 +1609,35 @@ export function scheduleSentence(trigger: Trigger, nameOf: (id: string) => strin
       return trigger.signature === 'github' ? 'When GitHub posts to its URL' : trigger.signature === 'stripe' ? 'When Stripe posts to its URL' : 'When something posts to its URL';
     case 'plastic':
       return `When someone checks in to ${trigger.branch?.trim() ? `Plastic ${trigger.branch.trim()}` : 'the project’s Plastic branch'}`;
+    case 'computer':
+      return computerSentence(trigger);
+  }
+}
+
+/** "When a PDF lands in Downloads" for a computer event. */
+function computerSentence(t: ComputerTrigger): string {
+  const app = t.app?.trim() || 'an app';
+  switch (t.what) {
+    case 'wakes':
+      return `When ${THE_COMPUTER} wakes up`;
+    case 'file-added': {
+      const folder = t.folder?.trim().replace(/[\\/]+$/, '').split(/[\\/]/).at(-1);
+      const kind = /^\*\.([a-z0-9]{1,8})$/i.exec(t.match?.trim() ?? '')?.[1];
+      const known = FILE_KINDS.find((k) => k.match === t.match?.trim())?.one;
+      return `When ${known ? known : kind ? `a ${kind.toUpperCase()} file` : t.match?.trim() ? `a file like ${t.match.trim()}` : 'a file'} lands in ${folder || 'a folder'}`;
+    }
+    case 'app-opened':
+      return `When ${app} opens`;
+    case 'app-quit':
+      return `When ${app} quits`;
+    case 'battery-low':
+      return `When the battery is at ${t.percent ?? BATTERY_LOW}% or less`;
+    case 'plugged-in':
+      return 'When the charger is plugged in';
+    case 'unplugged':
+      return 'When the charger is unplugged';
+    case 'disk-low':
+      return `When less than ${t.freeGb ?? DISK_LOW_GB} GB is free`;
   }
 }
 
@@ -1442,7 +1705,7 @@ export function stepSentence(step: Step, nameOf: (id: string) => string | undefi
     }
     case 'trigger': {
       const name = nameOf(step.sentinelId);
-      return name ? `Runs “${name}”` : 'Runs another sentinel';
+      return name ? `Runs “${name}”` : 'Runs another whale';
     }
     case 'measure': {
       const names = step.metrics.map((m) => m.label || m.name).filter(Boolean);

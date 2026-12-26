@@ -591,6 +591,15 @@ describe('the views of a known Mac', () => {
     expect(calm.note).toBeUndefined();
   });
 
+  it('a widget says what it is and who keeps it; an older phone still gets a kind it can draw', () => {
+    const boards = [{ ...SENTINELS.dashboards![0]!, tiles: [{ id: 'a', kind: 'status', width: 3 }, { id: 'b', kind: 'next', width: 2 }, { id: 'c', kind: 'says', width: 2, sentinelId: 'sn_brief' }] }] as unknown as NonNullable<typeof SENTINELS.dashboards>;
+    const [status, next, says] = DashboardView.parse(viewOf({ ...state, sentinel: { ...SENTINELS, dashboards: boards } }, ctx, 'dashboard:db_rev')).tiles;
+    expect([status!.kind, next!.kind, says!.kind]).toEqual(['text', 'text', 'text']);
+    expect(status).toMatchObject({ look: 'status', pod: expect.arrayContaining([expect.objectContaining({ topic: 'sentinel:sn_brief', runs: expect.any(Array) })]) });
+    expect(says).toMatchObject({ look: 'says', bot: { species: expect.any(String) } });
+    expect(next!.next!.every((x, i, all) => !i || x.at >= all[i - 1]!.at)).toBe(true);
+  });
+
   it('dashboard: a typed table’s documents go as refs the phone streams, never a path; each column’s key, max and button (BLG-386)', async () => {
     const typed = { ...SENTINELS, metrics: { sn_brief: { ...SENTINELS.metrics!.sn_brief!, jobs: { ...SENTINELS.metrics!.sn_brief!.jobs!, rows: [{ who: 'lena@x.com', job: 'deploy', log: 'deploy.html', done: 40 }, { who: 'bob', job: 'tests', log: null, done: 100 }], columns: ['who', 'job', 'log', 'done'], columnTypes: [{ key: 'who', type: 'person' as const }, { key: 'log', type: 'html' as const, button: 'Open log' }, { key: 'done', type: 'progress' as const, max: 100, label: 'Done' }] } } } };
     const refs = new RefTable(() => 'docref0001');

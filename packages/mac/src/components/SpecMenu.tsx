@@ -2,6 +2,7 @@ import * as Context from '@radix-ui/react-context-menu';
 import * as Dropdown from '@radix-ui/react-dropdown-menu';
 import { type ComponentPropsWithoutRef, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode, useLayoutEffect, useRef, useState } from 'react';
 import { type MenuKind, menuSpec } from '@beluga/ui/menus.js';
+import type { BranchTone } from '@beluga/core/branch-state.js';
 import { useActions } from '../lib/actions.js';
 import { useBeluga } from '../lib/beluga.js';
 import { Icon, type IconName } from './Icon.js';
@@ -183,6 +184,10 @@ export interface ActionItem {
   readonly icon?: IconName;
   /** Drawn where the icon goes, instead of one of the app's icons (a computer's own mark). */
   readonly mark?: ReactNode;
+  /** Quiet words at its right end, before a submenu's arrow: what a worktree's next step is. */
+  readonly note?: string;
+  /** Its hint in a state's colour (Conflicts in red, Merged in purple), as the branch pill has it. */
+  readonly hintTone?: BranchTone;
   /** Starts a new group (a line above it). */
   readonly separate?: boolean;
   /** A checkmark in front (the group a project is in); with `toggle`, whether its switch is on. */
@@ -271,11 +276,12 @@ function ActionRows({ items, Item, Separator, kit = DROPDOWN_SUB }: { items: rea
                 <span className={s.line}>
                   {icons ? <span className={s.icon} aria-hidden="true">{it.mark ?? (it.icon ? <Icon name={it.icon} size={13} /> : it.checked ? <Icon name="check" size={12} /> : null)}</span> : null}
                   <span className={s.label}>{it.label}</span>
+                  {it.note ? <span className={s.note}>{it.note}</span> : null}
                   {/* The submenu that holds the pick (the agent whose model is in use) is checked too. */}
                   {it.checked && (it.icon || it.mark) ? <Icon name="check" size={12} className={s.trailingCheck} /> : null}
                   <Icon name="chevronRight" size={10} className={s.subArrow} />
                 </span>
-                {it.hint ? <span className={`${s.hint} ${icons ? s.hintIndent : ''}`}>{it.hint}</span> : null}
+                {it.hint ? <span className={`${s.hint} ${icons ? s.hintIndent : ''}`} data-tone={it.hintTone}>{it.hint}</span> : null}
               </kit.SubTrigger>
               <kit.Portal>
                 <kit.SubContent className={s.menu} sideOffset={2} alignOffset={-5} collisionPadding={EDGES} sticky="always">

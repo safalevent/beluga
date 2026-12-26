@@ -271,7 +271,7 @@ describe('the project’s .env files, from the member’s computer', () => {
   /** Ada's app beside the factory: her projects, what she is asked, and her calls there as the door makes them. */
   function withApp(f: Awaited<ReturnType<typeof factory>>, mine: string, opts: { online?: () => boolean; waitMs?: number } = {}) {
     const book = new AccessBook(path.join(base, 'access.json'));
-    attachMemberPolicy(f.session, { refuses: () => undefined, hidden: () => new Set(), admins: () => [], workOwner: (id) => workOwner(f.state(), book, id) });
+    attachMemberPolicy(f.session, { refuses: () => undefined, isMember: () => true, hidden: () => new Set(), admins: () => [], workOwner: (id) => workOwner(f.state(), book, id) });
     let asks: readonly EnvSendAsk[] = [];
     let ever = 0;
     const app = new EnvSend({

@@ -5,7 +5,10 @@ import { COLUMN_ENCODINGS, COLUMN_KINDS, FILES_KEEP_MAX } from './columns.js';
 import { COMPARE } from './metrics.js';
 import { MAX_FALLBACKS } from './fallback.js';
 import { RunsWith } from '../../shared/factory.js';
-import { ACCESS, BELUGA_EVENTS, KEEP_CHATS, BETTER, SCRIPT_CODE_MAX, SCRIPT_LANGUAGES, GITHUB_EVENTS, MEASURE_FROM, METRIC_KINDS, NOTIFY_WHERE, ROWS_KEPT, SCHEDULE_EVERY, SENTRY_EVENTS, STRIPE_EVENTS } from './model.js';
+import { ACCESS, BELUGA_EVENTS, INITIATIVES, LEARNED_AT_MOST, LEARNED_MAX, THINKS, USES_AT_MOST, KEEP_CHATS, BETTER, SCRIPT_CODE_MAX, SCRIPT_LANGUAGES, GITHUB_EVENTS, MEASURE_FROM, METRIC_KINDS, NOTIFY_WHERE, ROWS_KEPT, SCHEDULE_EVERY, SENTRY_EVENTS, STRIPE_EVENTS, COMPUTER_EVENTS } from './model.js';
+import { CREATURE_TINTS, SPECIES, WEARS, lookOf } from '../../shared/creature.js';
+import { BOT_NAME_MAX } from './bot.js';
+import { MANNERS } from './personality.js';
 
 /**
  * Sentinels as zod checks: what the API takes (sentinel-api.ts), what sentinel.json holds, and
@@ -40,6 +43,17 @@ export function pastOnce(trigger: { readonly kind: string; readonly at?: string 
   return Date.parse(trigger.at) <= now ? `That moment has passed (${trigger.at}): pick a time to come` : undefined;
 }
 
+/** Its folder or app may be filled in later (empty: the page says to). */
+export const ComputerTriggerSchema = z.object({
+  kind: z.literal('computer'),
+  what: z.enum(COMPUTER_EVENTS),
+  folder: z.string().max(1000).optional(),
+  match: z.string().max(200).optional(),
+  app: z.string().max(100).optional(),
+  percent: z.number().int().min(1).max(95).optional(),
+  freeGb: z.number().min(1).max(10_000).optional(),
+});
+
 export const TriggerSchema = z.discriminatedUnion('kind', [
   ScheduleTriggerSchema,
   OnceTriggerSchema,
@@ -54,6 +68,7 @@ export const TriggerSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('sentry'), org: text(100), project: text(100), what: z.enum(SENTRY_EVENTS) }),
   z.object({ kind: z.literal('webhook'), signature: z.enum(['github', 'stripe']).optional() }),
   z.object({ kind: z.literal('plastic'), branch: text(200).optional(), minutes: z.number().int().min(1).max(60).optional(), skipOwn: z.boolean().optional() }),
+  ComputerTriggerSchema,
 ]);
 
 const stepId = z.string().min(1).max(40).optional();
@@ -138,10 +153,29 @@ export const LimitsSchema = z.object({
   pauseAfter: z.number().int().min(0).max(50),
 });
 
+/** What a sentinel is called and how it looks. */
+/** What it thinks with (minds.ts). */
+const MindsSchema = z.object({ thoughts: ModelChoiceSchema.optional().catch(undefined), work: ModelChoiceSchema.optional().catch(undefined) });
+export const BotSchema = z.object({ name: z.string().trim().min(1).max(BOT_NAME_MAX), species: z.enum(SPECIES), tint: z.enum(CREATURE_TINTS), wears: z.enum(WEARS).optional(), voice: z.boolean().optional(), visits: z.boolean().optional(), initiative: z.enum(INITIATIVES).optional(), thinks: z.enum(THINKS).optional(), manner: z.enum(MANNERS).optional(), minds: MindsSchema.optional() });
+/** One that was kept, here or by a newer Beluga: a look this one doesn't know is drawn plainer, and its name stays. */
+export const SavedBotSchema = z.object({ name: BotSchema.shape.name, species: z.string(), tint: z.string(), wears: z.string().optional(), voice: z.boolean().optional().catch(undefined), visits: z.boolean().optional().catch(undefined), initiative: z.enum(INITIATIVES).optional().catch(undefined), thinks: z.enum(THINKS).optional().catch(undefined), manner: z.enum(MANNERS).optional().catch(undefined), minds: MindsSchema.optional().catch(undefined) }).transform(({ name, wears, voice, visits, initiative, thinks, manner, minds, ...look }) => {
+  const known = lookOf({ ...look, wears });
+  return { name, species: known.species, tint: known.tint, ...(wears === undefined ? {} : { wears: known.wears }), ...(voice ? { voice } : {}), ...(visits === undefined ? {} : { visits }), ...(initiative === undefined ? {} : { initiative }), ...(thinks === undefined ? {} : { thinks }), ...(manner === undefined ? {} : { manner }), ...(minds === undefined ? {} : { minds }) };
+});
+/** Days it keeps its runs; 0: everything. */
+const remember = z.number().int().min(0).max(3650);
+
+/** Projects whose variables it may use. */
+const uses = z.array(z.object({ name: z.string().min(1).max(200), origin: z.string().max(500).optional() })).max(USES_AT_MOST);
+
+/** What it learned about you, one line each. */
+const learned = z.array(z.string().trim().min(1).max(LEARNED_MAX)).max(LEARNED_AT_MOST);
+
 export const SentinelDraftSchema = z.object({
   name: z.string().trim().min(1).max(80),
   icon: z.string().min(1).max(40).optional(),
   projectId: id.nullable().optional(),
+  uses: uses.optional(),
   trigger: TriggerSchema.optional(),
   steps: z.array(StepInputSchema).max(20).optional(),
   access: z.enum(ACCESS).optional(),
@@ -149,17 +183,27 @@ export const SentinelDraftSchema = z.object({
   keepChats: z.enum(KEEP_CHATS).optional(),
   notify: z.enum(NOTIFY_WHERE).optional(),
   recipe: z.string().min(1).max(40).optional(),
+  bot: BotSchema.partial().optional(),
+  remember: remember.optional(),
 });
 
-export const SentinelPatchSchema = SentinelDraftSchema.omit({ recipe: true }).partial().extend({ base: z.number().optional(), accounts: z.literal('owner').optional() });
+export const SentinelPatchSchema = SentinelDraftSchema.omit({ recipe: true }).partial().extend({ learned: learned.optional(), base: z.number().optional(), accounts: z.literal('owner').optional() });
 
 /** A sentinel as saved in sentinel.json: checked (it's our own file), the rest kept as it is. */
 export const SavedSentinelSchema = z
   .object({
     id,
     name: z.string().min(1).max(80),
+    // One a newer Beluga drew in a way this one doesn't know gets a face of its own again.
+    bot: SavedBotSchema.optional().catch(undefined),
+    madeBy: id.optional().catch(undefined),
+    remember: remember.optional().catch(undefined),
+    learned: learned.optional().catch(undefined),
     icon: z.string().default('eye'),
     projectId: id.optional(),
+    uses: uses.optional().catch(undefined),
+    // Never dropped when it doesn't read: without it, a friend's whale would run with all your variables.
+    friend: z.object({ id: z.string().min(1).max(80), name: z.string().max(200) }).optional(),
     trigger: TriggerSchema,
     steps: z.array(StepInputSchema.and(z.object({ id: z.string().min(1), name: z.string() }))).default([]),
     access: z.enum(ACCESS).default('look'),
@@ -226,12 +270,17 @@ export const TileInputSchema = z.object({
   title: z.string().max(80).optional(),
   metric: MetricRefSchema.optional(),
   metrics: z.array(MetricRefSchema).max(8).optional(),
+  goal: z.number().positive().finite().optional(),
+  by: z.string().min(1).max(80).optional(),
+  of: z.string().min(1).max(80).optional(),
   chart: z.enum(CHART_TILE_KINDS).optional(),
   step: StepRefSchema.optional(),
   show: z.enum(OUTPUT_SHOWS).optional(),
   sentinelId: id.optional(),
   text: z.enum(['headline', 'report']).optional(),
   compare: z.enum(COMPARE).optional(),
+  // On this computer's desktop too.
+  desktop: z.boolean().optional(),
   // A table's own columns (BLG-347): in order, renamed or hidden.
   columns: z.array(z.object({ key: z.string().min(1).max(80), label: z.string().max(80).optional(), hidden: z.boolean().optional() })).max(40).optional(),
 });
@@ -239,7 +288,7 @@ export const TileInputSchema = z.object({
 /** A tile's change: anything but its id and kind (compare null: the dashboard's again). */
 export const TilePatchSchema = TileInputSchema.omit({ id: true, kind: true }).extend({ compare: z.enum(COMPARE).nullable().optional() }).partial();
 
-export const DashboardPatchSchema = z.object({ name: z.string().trim().min(1).max(60).optional(), compare: z.enum(COMPARE).optional() });
+export const DashboardPatchSchema = z.object({ name: z.string().trim().min(1).max(60).optional(), compare: z.enum(COMPARE).optional(), tint: z.enum(CREATURE_TINTS).nullable().optional() });
 
 export const SavedDashboardSchema = z
   .object({
@@ -247,6 +296,7 @@ export const SavedDashboardSchema = z
     name: z.string().min(1).max(60),
     compare: z.enum(COMPARE).default('previous'),
     tiles: z.array(TileInputSchema.extend({ id: z.string().min(1).max(40), width: TileWidthSchema.default(1) })).default([]),
+    tint: z.enum(CREATURE_TINTS).optional().catch(undefined),
     auto: z.boolean().optional(),
     createdAt: z.number(),
     updatedAt: z.number(),

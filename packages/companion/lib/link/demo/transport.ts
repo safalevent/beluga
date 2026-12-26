@@ -28,7 +28,7 @@ import type { ViewQuery } from '../../render';
 import { DEMO_IMAGES } from './images.generated';
 import { DemoShell, demoAttach, demoFind, demoFolder, demoRead } from './worktree';
 import { DEMO_FACTORY_CHAT, DEMO_FACTORY_ID, demoFactoryNeeds, demoPhoneFactory } from './factory';
-import { makeSentinels, runOf, sentinelNeeds, sentinelOf, sentinelPage, sentinelsView } from './sentinel';
+import { botConvs, makeSentinels, runOf, sentinelNeeds, sentinelOf, sentinelPage, sentinelsView } from './sentinel';
 import { dashboardSentinels, dashboardView, widgetsView } from './dashboard';
 import { questionSteps } from '../../../../../src/companion/question-steps';
 import { askedMark, askedText, completeAnswer } from '../../../../../src/shared/question-group';
@@ -1072,7 +1072,7 @@ export class DemoTransport implements Transport {
       // ---- Sentinel (1.21): Run Now, Pause / Turn On, a run's report, Merge / Not Now
       case 'sentinel.run': {
         const s = sentinelOf(this.sentinels, str(0));
-        if (!s) return this.frames.emit({ t: 'result', id, ok: false, error: 'No such sentinel' });
+        if (!s) return this.frames.emit({ t: 'result', id, ok: false, error: 'No such whale' });
         const run = { id: `run_${Math.random().toString(36).slice(2, 10)}`, by: 'your phone', state: 'running', headline: '', startedAt: Date.now(), step: s.steps[0]?.name ?? 'Starting' };
         s.runs.unshift(run);
         this.touch(s.summary.topic, 'sentinels');
@@ -1141,7 +1141,7 @@ export class DemoTransport implements Transport {
       // ---- Kept data (BLG-392): each number's history as CSV, each run's report, streamed by ref as the Mac does
       case 'sentinel.dataList': {
         const sn = this.sentinels.items.find((x) => x.summary.id === str(0));
-        if (!sn) return this.frames.emit({ t: 'result', id, ok: false, error: 'No such sentinel' });
+        if (!sn) return this.frames.emit({ t: 'result', id, ok: false, error: 'No such whale' });
         const offer = (ref: string, name: string, mime: string, text: string): string => (this.world.files.set(ref, { view: { ref, name, kind: 'text' }, mime, text }), ref);
         const metrics = this.sentinels.numbers.metrics
           .filter((m) => m.sentinelId === sn.summary.id)
@@ -1169,6 +1169,8 @@ export class DemoTransport implements Transport {
 
   private seedSentinels() {
     const d = makeSentinels();
+    // Each one's own conversation (1.84).
+    for (const c of botConvs(d)) this.world.convs.set(c.topic, c);
     // build-box, the team's factory (BLG-1543): a knock and a join request wait on you there.
     this.world.needs = [...this.world.needs, ...sentinelNeeds(d), ...demoFactoryNeeds(Date.now())];
     return d;

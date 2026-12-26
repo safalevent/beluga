@@ -1,5 +1,8 @@
 import { z } from 'zod';
 import { AgentRef } from '../../protocol.js';
+import { isZone } from '../sentinel/clock.js';
+import { Left, Moment, Thought } from '../sentinel/cover-model.js';
+import { StampsSchema, WHALE_DEF_MAX, WhaleDefSchema } from '../sentinel/whale-def.js';
 import { shareableBranch } from '../../workspaces/plastic-tasks.js';
 
 /**
@@ -32,6 +35,14 @@ import { shareableBranch } from '../../workspaces/plastic-tasks.js';
  * - `chat_knock`: a friend has the link of a chat of yours and asks to be let in (chat-knock.ts); `ws` is
  *   the id in that link. `chat_knock_answer`: the role they got, or `no` (declined, or the
  *   chat went meanwhile). A chat that isn't there gets no answer. `chat_knock_cancel`: they took it back.
+ * - `whale_*`: a whale shared with this friend (whales.ts), named by the share's `id`, only to a Beluga that
+ *   says `share.whale`. `whale_offer`: what it is and needs; `whale_answer`: theirs, or not. `whale_def`:
+ *   the definition as this side has it, each field with who changed it when; `uses`: this side goes by all
+ *   of it. `whale_here`: which computer is there and which may step in, `n` later than any before;
+ *   `whale_part`: a piece of a run that ended here (its report, outputs and numbers), `whale_got`: taken.
+ *   `whale_mind`: what is on its mind. `whale_run`: they pressed Run. `whale_ask`: they lack a variable, by
+ *   name; `whale_var`: its value, after a yes, over the live link only and never through the outbox or a
+ *   mailbox. `whale_stop`: one of the two ended it.
  */
 
 const id = z.string().regex(/^[\w:.-]{1,80}$/);
@@ -110,9 +121,59 @@ export const ShareMsg = z.discriminatedUnion('k', [
   z.object({ k: z.literal('folder'), name: z.string().regex(/^[\w.-]{1,64}$/), label: text(200), writable: z.boolean(), active: z.boolean(), sync: z.boolean().optional(), at: z.number().int().min(0).optional() }),
 ]);
 export type ShareMsg = z.infer<typeof ShareMsg>;
+/** Anything a `share` frame carries. */
+export type AnyShareMsg = ShareMsg | WhaleMsg;
+
+const whaleId = z.string().regex(/^wh_[\w-]{8,40}$/);
+const count = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
+const VarName = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,127}$/);
+const Def = WhaleDefSchema.refine((d) => JSON.stringify(d).length <= WHALE_DEF_MAX, 'Too big');
+/** A piece of a run's package, and how many there may be. */
+export const WHALE_PIECE = 128 * 1024;
+export const WHALE_PIECES = 160;
+/** What a trigger saw last, as JSON, at most. */
+export const WHALE_CURSOR_MAX = 64 * 1024;
+const Cursor = z.unknown().refine((c) => (JSON.stringify(c) ?? '').length <= WHALE_CURSOR_MAX, 'Too big');
+
+export const WhaleMsg = z.discriminatedUnion('k', [
+  z.object({ k: z.literal('whale_offer'), id: whaleId, def: Def, stamps: StampsSchema, at: count }),
+  z.object({ k: z.literal('whale_answer'), id: whaleId, yes: z.boolean() }),
+  z.object({ k: z.literal('whale_def'), id: whaleId, def: Def, stamps: StampsSchema, uses: z.boolean() }),
+  z.object({
+    k: z.literal('whale_here'),
+    id: whaleId,
+    n: count,
+    state: z.enum(['here', 'leaves']),
+    /** Answer at once: this side waits for it before it starts anything. */
+    asks: z.boolean().optional(),
+    /** Nothing else of theirs runs it while they are away (another computer, a factory). */
+    alone: z.boolean().optional(),
+    /** The home's time zone, and the last word of the home the friend's side has heard. */
+    tz: z.string().max(80).refine(isZone, 'Not a time zone').optional(),
+    saw: count.optional(),
+    going: z.boolean().optional(),
+    slot: count.optional(),
+    cursor: Cursor.optional(),
+    /** It ran, or watched, there while the other was away: slot and cursor are its own. */
+    stood: z.boolean().optional(),
+    can: z.boolean().optional(),
+    lacks: z.array(z.string().max(200)).max(20).optional(),
+    left: z.array(Left).max(5).optional(),
+    took: z.array(z.string().max(80)).max(50).optional(),
+  }),
+  z.object({ k: z.literal('whale_part'), id: whaleId, pack: z.string().regex(/^[\w-]{8,40}$/), i: z.number().int().min(0).max(WHALE_PIECES - 1), of: z.number().int().min(1).max(WHALE_PIECES), data: z.string().max(WHALE_PIECE) }),
+  z.object({ k: z.literal('whale_got'), id: whaleId, pack: z.string().regex(/^[\w-]{8,40}$/) }),
+  z.object({ k: z.literal('whale_mind'), id: whaleId, moments: z.array(Moment).max(20), thoughts: z.array(Thought).max(40) }),
+  z.object({ k: z.literal('whale_run'), id: whaleId }),
+  z.object({ k: z.literal('whale_ask'), id: whaleId, q: z.string().regex(/^[\w-]{8,40}$/), name: VarName }),
+  z.object({ k: z.literal('whale_var'), id: whaleId, q: z.string().regex(/^[\w-]{8,40}$/), value: z.string().max(32_000).optional() }),
+  z.object({ k: z.literal('whale_stop'), id: whaleId, why: z.enum(['stopped', 'gone', 'declined']) }),
+]);
+export type WhaleMsg = z.infer<typeof WhaleMsg>;
+export const isWhaleMsg = (m: { readonly k: string }): m is WhaleMsg => m.k.startsWith('whale_');
 
 const frameId = z.string().regex(/^[\w-]{8,40}$/);
-export const ShareFrame = z.union([z.object({ f: frameId, m: ShareMsg }), z.object({ ack: frameId })]);
+export const ShareFrame = z.union([z.object({ f: frameId, m: z.union([ShareMsg, WhaleMsg]) }), z.object({ ack: frameId })]);
 export type ShareFrame = z.infer<typeof ShareFrame>;
 
 export function parseShareFrame(raw: unknown): ShareFrame | undefined {

@@ -19,6 +19,7 @@
     android:scaleType="fitXY"
     android:src="@drawable/beluga_widget_wash"
     android:visibility="gone" />
+  <include layout="@layout/beluga_sea" />
   <LinearLayout
     android:id="@+id/beluga_body"
     android:layout_width="match_parent"

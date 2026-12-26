@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
+import { namesProofPicture } from '../core/attachments.js';
 import { isSecretPath } from '../core/shares.js';
 import { NotSaved, copyTroubleWords, keptWontDo } from './copy-errors.js';
 import { type DownPiece, PAST_THE_END } from './uploads.js';
@@ -154,7 +155,7 @@ export class FileCopies {
   async fetch(machine: string, name: string, remote: string, call: Call, opts?: CopyOptions): Promise<Copy | TooBig>;
   async fetch(machine: string, name: string, remote: string, call: Call, opts: CopyOptions = {}): Promise<Copy | TooBig> {
     const file = path.basename(remote.replace(/\\/g, '/'));
-    if (isSecretPath(remote)) throw new Error(`${file} holds secrets, so it stays on ${name}`);
+    if (isSecretPath(remote) && !namesProofPicture(remote)) throw new Error(`${file} holds secrets, so it stays on ${name}`);
     const to = copyPathOf(this.opts.dir, machine, remote);
     if (!to) throw new Error(`Name the file on ${name} by its whole path`);
     const running = this.inFlight.get(to);
@@ -223,7 +224,7 @@ export class FileCopies {
    */
   async preview(machine: string, name: string, remote: string, px: number, call: Call): Promise<PreviewCopy> {
     const file = path.basename(remote.replace(/\\/g, '/'));
-    if (isSecretPath(remote)) throw new Error(`${file} holds secrets, so it stays on ${name}`);
+    if (isSecretPath(remote) && !namesProofPicture(remote)) throw new Error(`${file} holds secrets, so it stays on ${name}`);
     const base = previewPathOf(this.opts.dir, machine, remote);
     const key = `${base}.preview`;
     const running = this.previewing.get(key);

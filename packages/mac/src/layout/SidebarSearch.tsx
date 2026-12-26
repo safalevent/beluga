@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { projectsToFind } from '@beluga/core/sentinel/whose.js';
 import type { SearchHit } from '@beluga/core/work-store.js';
 import { Icon } from '../components/Icon.js';
 import { IconButton, cx } from '../components/ui.js';
@@ -31,7 +32,7 @@ export function SidebarSearch({ children }: { children: React.ReactNode }) {
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const q = query.trim();
-  const sources = useApp((st) => (q ? { projects: st.projects, plans: st.plans, shared: st.shared, prs: st.prs } : undefined), sameDeep);
+  const sources = useApp((st) => (q ? { projects: projectsToFind(st), plans: st.plans, shared: st.shared, prs: st.prs } : undefined), sameDeep);
   const search = useApp((st) => (q ? st.search : undefined));
   // Your computers too (BLG-785): their chats by name from what they have, their messages asked of each.
   const remote = useRemoteSources();

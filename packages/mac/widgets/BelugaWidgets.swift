@@ -219,7 +219,7 @@ struct TileView: View {
             switch tile.kind {
             case "text":
                 if let v = tile.value { Text(v).font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary) }
-                Text(tile.text ?? "Nothing yet: it shows after its sentinel runs.")
+                Text(tile.text ?? "Nothing yet: it shows after its whale runs.")
                     .font(.system(size: family == .systemSmall ? 12 : 13))
                     .foregroundStyle(tile.text == nil ? .secondary : .primary)
                     .lineLimit(family == .systemLarge ? 18 : family == .systemMedium ? 6 : 5)
@@ -266,7 +266,7 @@ struct EmptyView2: View {
         VStack(alignment: .leading, spacing: 6) {
             Image(systemName: "shield.lefthalf.filled").font(.system(size: 18)).foregroundStyle(.secondary)
             Text(empty ? "No tiles yet" : "Choose a tile").font(.system(size: 13, weight: .semibold))
-            Text(empty ? "Put a number on a board in Beluga › Sentinel, then pick it here." : "Right-click › Edit Widget to pick one of your board's tiles.")
+            Text(empty ? "Put a number on a board in Beluga › Pod, then pick it here." : "Right-click › Edit Widget to pick one of your board's tiles.")
                 .font(.system(size: 11)).foregroundStyle(.secondary)
             Spacer(minLength: 0)
         }
@@ -290,7 +290,7 @@ struct TileWidget: Widget {
             .widgetURL(URL(string: entry.tile?.url ?? "beluga://sentinel"))
         }
         .configurationDisplayName("Board tile")
-        .description("A number, a chart or what a sentinel said, from your Beluga boards.")
+        .description("A number, a chart or what a whale said, from your Beluga boards.")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
     }
 }

@@ -20,17 +20,6 @@
   --canvas: var(--bg-sunken);
   background: var(--canvas);
 }
-/* Nothing set up yet: the conversation is the page, in a column down its middle (BLG-590). */
-.middle {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  width: 100%;
-  min-width: 0;
-  max-width: 860px;
-  min-height: 0;
-  margin: 0 auto;
-}
 .panel {
   position: relative;
   flex: none;
@@ -164,42 +153,8 @@
 
 /* ---------- the list's filters ---------- */
 
-.bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 12px;
-}
-/* The picker keeps its words; the find field gives way. */
-.bar > * {
-  flex-shrink: 0;
-}
-.bar > .find {
+.find {
   flex-shrink: 1;
-}
-.pick {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: var(--control-h-small);
-  padding: 0 8px;
-  border: 0;
-  border-radius: var(--control-radius-small);
-  background: var(--control);
-  box-shadow: var(--control-bezel);
-  font: inherit;
-  font-size: var(--control-text-small);
-  color: var(--text);
-  white-space: nowrap;
-  cursor: default;
-}
-.pick:hover {
-  background: var(--control-hover);
-}
-.pick[data-state='open'],
-.pick:active {
-  background: var(--control-press);
 }
 .count {
   color: var(--text-3);
@@ -208,15 +163,14 @@
 .find {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  flex: 1000 1 120px;
-  max-width: 220px;
-  min-width: 0;
-  height: 26px;
-  padding: 0 9px;
-  border: 1px solid var(--hairline);
-  border-radius: 7px;
+  gap: 7px;
+  flex: 0 1 210px;
+  min-width: 130px;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 9px;
   background: var(--bg-raised);
+  box-shadow: 0 0 0 1px var(--hairline);
   color: var(--text-3);
 }
 .find input {
@@ -230,301 +184,12 @@
   color: var(--text);
 }
 .find:focus-within {
-  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent);
 }
 
 .nothing {
   padding: 14px 10px;
   color: var(--text-3);
-}
-
-/* ---------- the first visit ---------- */
-
-.first {
-  max-width: 780px;
-  margin: 0 auto;
-  padding-top: 30px;
-}
-.firstTitle {
-  margin: 0;
-  font-size: 22px;
-  font-weight: 650;
-  letter-spacing: -0.01em;
-}
-.lede {
-  margin: 6px 0 18px;
-  font-size: 14px;
-  color: var(--text-2);
-}
-.composer {
-  border-radius: 12px;
-  background: var(--bg-raised);
-  box-shadow: inset 0 0 0 1px var(--hairline), 0 1px 2px rgba(0, 0, 0, 0.04), 0 6px 20px rgba(0, 0, 0, 0.04);
-  padding: 12px 14px 8px;
-}
-.composer:focus-within {
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 50%, transparent), 0 1px 2px rgba(0, 0, 0, 0.04), 0 6px 20px rgba(0, 0, 0, 0.04);
-}
-.composerText {
-  width: 100%;
-  border: 0;
-  outline: none;
-  resize: none;
-  background: none;
-  font: inherit;
-  font-size: 15px;
-  line-height: 1.45;
-  color: var(--text);
-}
-.composerText::placeholder {
-  color: var(--text-3);
-}
-.composerRow {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 4px;
-}
-.composerHint {
-  font-size: 12px;
-  color: var(--text-3);
-}
-.send:not(:disabled) {
-  background: var(--accent);
-  color: white;
-  border-radius: 50%;
-}
-.flow {
-  display: grid;
-  grid-template-columns: 1fr 26px 1fr 26px 1fr;
-  align-items: start;
-  margin: 26px 0 4px;
-}
-.flowCol {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.flowTitle {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-bottom: 6px;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--text-3);
-}
-.flowItem {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 3px 0;
-  color: var(--text-2);
-}
-.flowItem svg {
-  color: var(--text-3);
-}
-.arrow {
-  padding-top: 30px;
-  text-align: center;
-  color: var(--hairline-strong);
-}
-.starts {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-  gap: 6px 28px;
-}
-.startGroup {
-  display: flex;
-  flex-direction: column;
-}
-.startLabel {
-  margin: 4px 0 2px;
-  padding: 0 8px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-2);
-}
-.start {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 7px 8px;
-  border: 0;
-  border-radius: 8px;
-  background: none;
-  font: inherit;
-  text-align: left;
-  color: var(--text);
-  cursor: default;
-}
-.start:hover:not(:disabled) {
-  background: var(--bg-hover);
-}
-.start > svg {
-  margin-top: 2px;
-  color: var(--text-2);
-  flex: none;
-}
-.startText {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-}
-.startText strong {
-  font-weight: 560;
-}
-.startText span {
-  font-size: 12px;
-  color: var(--text-3);
-}
-.startWhen {
-  flex: none;
-  max-width: 130px;
-  padding-top: 2px;
-  font-size: 11px;
-  color: var(--text-3);
-  text-align: right;
-}
-/* One-tap ideas under the box: soft pills; the first (Claude suggests) in a light wash of the accent. */
-.ideas {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 10px;
-}
-.idea {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 28px;
-  padding: 0 12px 0 10px;
-  border: 0;
-  border-radius: 14px;
-  background: var(--bg-raised);
-  box-shadow: 0 0 0 0.5px var(--hairline-strong);
-  font: inherit;
-  font-size: 12.5px;
-  font-weight: 500;
-  color: var(--text-2);
-  cursor: default;
-  transition: background var(--dur-fast), color var(--dur-fast);
-}
-.idea svg {
-  color: var(--text-3);
-}
-.idea:hover {
-  background: var(--bg-hover);
-  color: var(--text);
-}
-.idea[data-lead] {
-  background: color-mix(in srgb, var(--accent) 9%, var(--bg-raised));
-  box-shadow: 0 0 0 0.5px color-mix(in srgb, var(--accent) 28%, transparent);
-  color: color-mix(in srgb, var(--accent) 80%, var(--text));
-}
-.idea[data-lead] svg {
-  color: inherit;
-}
-.first .composer {
-  margin-top: 18px;
-}
-.firstFoot {
-  display: flex;
-  gap: 16px;
-  margin-top: 18px;
-  font-size: 12px;
-  color: var(--text-3);
-}
-.link {
-  border: 0;
-  padding: 0;
-  background: none;
-  font: inherit;
-  color: var(--accent);
-  cursor: default;
-}
-.link:hover {
-  text-decoration: underline;
-}
-
-/* ---------- what came back ---------- */
-
-.latest {
-  margin-top: 16px;
-}
-.messages {
-  /* Columns, not a grid: a short report leaves no hole beside a long one. */
-  columns: 360px;
-  column-gap: 12px;
-}
-.message {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 10px 12px;
-  border-radius: 12px;
-  background: var(--bg-raised);
-  box-shadow: inset 0 0 0 1px var(--hairline);
-  min-width: 0;
-  margin-bottom: 12px;
-  break-inside: avoid;
-}
-.messageHead {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  min-width: 0;
-  border: 0;
-  padding: 0;
-  background: none;
-  font: inherit;
-  text-align: left;
-  color: var(--text);
-  cursor: default;
-}
-.messageHead > svg {
-  flex: none;
-  color: var(--text-2);
-}
-.messageHead strong {
-  font-weight: 590;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.messageHead:hover strong {
-  text-decoration: underline;
-  text-decoration-color: var(--hairline-strong);
-}
-.messageWhen {
-  font-size: 11.5px;
-  color: var(--text-3);
-  white-space: nowrap;
-}
-.messageLine {
-  color: var(--text);
-}
-.messageBody {
-  max-height: 150px;
-  overflow: hidden;
-  font-size: 12.5px;
-  color: var(--text-2);
-}
-.messageBody[data-open] {
-  max-height: none;
-}
-.messageMore {
-  align-self: flex-start;
-  border: 0;
-  padding: 0;
-  background: none;
-  font: inherit;
-  font-size: 12px;
-  color: var(--accent);
-  cursor: default;
 }
 
 /* A phone (BLG-8): one column. Ask Sentinel covers the page while it's open (its × brings the page back). */
@@ -560,13 +225,25 @@
   flex: none;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
+  max-width: 180px;
+  height: 21px;
+  padding: 0 8px 0 7px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--text) 8%, transparent);
   font-size: 11.5px;
-  color: var(--text-3);
+  font-weight: 540;
+  color: var(--text-2);
   white-space: nowrap;
 }
+.place > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* It can't be heard now: said by the mark, not only by a paler colour. */
 .place[data-off] {
-  opacity: 0.6;
+  background: color-mix(in srgb, var(--warn) 14%, transparent);
+  color: var(--warn);
 }
 .shared {
   margin-top: 14px;
@@ -615,4 +292,13 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* Keep them going when this computer is off: one quiet row under all of them. */
+.cover:not(:empty) {
+  max-width: 720px;
+  margin: 34px 0 8px;
+  border-radius: 14px;
+  background: var(--bg-raised);
+  box-shadow: 0 0 0 1px var(--hairline);
 }

@@ -21,6 +21,8 @@ export interface SelfControlDeps extends PutAwayDeps {
   /** The workspace controller's merge: undefined when it couldn't be tried, and `failed` says why. */
   readonly merge: (id: string, opts: { readonly push?: boolean; readonly failed: (why: string) => void }) => Promise<KeptMergeResult | undefined>;
   readonly setAutopilot: (channel: string, on: boolean) => void;
+  /** On a factory: why the member this run acts for may not merge that worktree or set Full Autopilot in that chat. */
+  readonly mayNot?: (method: 'workspaces.merge' | 'session.setAutopilot', id: string) => string | undefined;
   /** Rename a chat as its agent: → its new name, or throws why it keeps its own. */
   readonly rename: (id: string, name: string) => Promise<string>;
 }
@@ -35,6 +37,8 @@ export function selfControlFor(here: string, deps: SelfControlDeps): SelfControl
     merge: (ref, opts) => mergeWorktree(deps, here, ref, opts),
     autopilot: (on, ref) => {
       const channel = chatChannel(deps, here, ref);
+      const why = channel.startsWith(WS) ? deps.mayNot?.('session.setAutopilot', channel.slice(WS.length)) : undefined;
+      if (why) throw new Error(why);
       deps.setAutopilot(channel, on);
       return on ? `Full Autopilot is on in ${channel === here ? 'this chat' : 'that chat'}: a stand-in agent answers what its agent asks.` : `Full Autopilot is off in ${channel === here ? 'this chat' : 'that chat'}: what its agent asks waits for the user again.`;
     },
@@ -59,6 +63,8 @@ function renameFor(here: string, deps: SelfControlDeps): Pick<ChatTools, 'rename
 
 async function mergeWorktree(deps: SelfControlDeps, here: string, ref: string | undefined, opts: { readonly push?: boolean }): Promise<string> {
   const ws = ownWorktree(deps, here, ref);
+  const refused = deps.mayNot?.('workspaces.merge', ws.id);
+  if (refused) throw new Error(refused);
   let why: string | undefined;
   const result = await deps.merge(ws.id, { ...(opts.push ? { push: true } : {}), failed: (w) => (why = w) });
   if (!result) throw new Error(`Not merged: ${why ?? 'Beluga could not try it.'}`);

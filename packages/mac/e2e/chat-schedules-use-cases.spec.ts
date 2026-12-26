@@ -94,7 +94,7 @@ test('use case 1: "Send XYZ every day at 9:00" wakes the chat and its agent answ
   await row.getByRole('button', { name: /^Run .* now$/ }).click();
   const main = page.locator('main');
   await expect(main.getByText('Send XYZ', { exact: true }).first()).toBeVisible({ timeout: 30_000 });
-  await expect(main.getByText(/Sentinel/).first()).toBeVisible();
+  await expect(main.getByText('From a Whale').first()).toBeVisible();
   await expect.poll(() => runStateOf(demo, ref), { timeout: 60_000 }).toBe('done');
   await shoot(page, '1-woken');
 });

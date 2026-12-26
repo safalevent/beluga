@@ -4,12 +4,15 @@ import type { AgentPlace, AgentRunInput, ChatTools } from '../src/agent/types.js
 import { AgentHost } from '../src/core/agent-host.js';
 import { MAX_CHAIN_MESSAGES, MAX_HOPS, MAX_PAIR_MESSAGES } from '../src/core/chat-links/guard.js';
 import type { LogItem, Store } from '../src/core/store.js';
+import type { FactoryChats } from '../src/core/chat-links/factories.js';
+import { actsBook } from '../src/factory/acts-book.js';
 import { serveFactoryChats } from '../src/factory/chats-here.js';
 import { factoryChatsThere } from '../src/factory/chats-there.js';
+import { runViewOf } from '../src/factory/run-view.js';
 import { turnByOf } from '../src/factory/turns.js';
 import type { BodyOf, ChatOrigin } from '../src/protocol.js';
 import { useFactoryNet } from './factory-net.js';
-import { runAsAsker } from '../src/core/client-context.js';
+import { currentAsker, runAsAsker } from '../src/core/client-context.js';
 import { waitFor } from './helpers.js';
 
 /**
@@ -26,6 +29,8 @@ const VIEW_ONLY = 'chat-0000000d';
 const SECRET = 'chat-0000000e';
 const LET_IN = 'chat-0000000f';
 const SOURCE = 'chat-000000aa';
+/** Another factory's peer id. */
+const FAR = 'f'.repeat(32);
 
 type Install = Awaited<ReturnType<typeof net.install>>;
 const by = (who: Install) => ({ kind: 'member', id: who.identity.peerId, name: who.name });
@@ -33,8 +38,8 @@ const chat = (id: string, name: string, askedBy?: unknown, extra: object = {}) =
 const said = (channel: string, text: string): LogItem => ({ id: `m-${channel}`, type: 'chat', channel, from: 'x', name: 'Someone', text, ts: 5000, byAgent: false }) as LogItem;
 
 /** An agent host on an install: its agent keeps each prompt, and answers when told (or at once). */
-function hostOn(at: Install, answers = true) {
-  const prompts: Array<{ channel: string; prompt: string }> = [];
+function hostOn(at: Install, answers = true, factoryChats: FactoryChats = factoryChatsThere(at.session)) {
+  const prompts: Array<{ channel: string; prompt: string; asker: string | undefined }> = [];
   const tools = new Map<string, ChatTools>();
   const finish = new Map<string, (text: string) => void>();
   const store: Store = at.store;
@@ -51,7 +56,7 @@ function hostOn(at: Install, answers = true) {
     send: send as never,
     agent: () => ({
       run: (input: AgentRunInput) => {
-        prompts.push({ channel: input.channel!, prompt: input.prompt });
+        prompts.push({ channel: input.channel!, prompt: input.prompt, asker: currentAsker()?.id });
         if (input.chatTools) tools.set(input.channel!, input.chatTools);
         if (answers) return Promise.resolve(`done in ${input.channel}`);
         return new Promise<string>((resolve, reject) => {
@@ -69,8 +74,10 @@ function hostOn(at: Install, answers = true) {
     system: () => undefined,
     approvalTimeoutMs: () => 60_000,
     refreshUsage: async () => undefined,
-    workspaces: { place: (channel: string) => ({ cwd: `/c/${channel}`, additionalDirectories: [], autoEdit: true, onSession: () => undefined }) as unknown as AgentPlace, ensureLoaded: () => undefined, inChannel: () => undefined, agentIn: () => undefined, refreshWorkspace: async () => undefined, manager: { list: [] } } as never,
-    factoryChats: factoryChatsThere(at.session),
+    workspaces: { place: (channel: string) => ({ cwd: `/c/${channel}`, additionalDirectories: [], autoEdit: true, onSession: () => undefined }) as unknown as AgentPlace, savedHistory: () => undefined, ensureLoaded: () => undefined, inChannel: () => undefined, agentIn: () => undefined, refreshWorkspace: async () => undefined, manager: { list: [] } } as never,
+    factoryChats,
+    runView: (channel, acts) => runViewOf(at.session, channel, acts),
+    actsKept: actsBook(at.dir, () => 1),
   });
   Object.assign(at.session, { host, selfId: self });
   return { host, prompts, tools, finish };
@@ -80,9 +87,9 @@ const data = <T>(text: string): T => JSON.parse(/<chat_data>\n([\s\S]*)\n<\/chat
 interface Listed { readonly chats: Array<{ ref: string; title: string; factory?: string; canSend?: boolean }>; readonly notRead?: Array<{ factory: string; why: string }> }
 
 /** A factory, Alice (its admin) and Bob, with chats of both; Bob's own agent is at work in a chat on his computer. */
-async function scene(opts: { answers?: boolean; older?: boolean } = {}) {
+async function scene(opts: { answers?: boolean; older?: boolean; elsewhere?: FactoryChats } = {}) {
   const { box, alice, bob, fid } = await net.factoryWithTwo();
-  const there = hostOn(box, opts.answers ?? true);
+  const there = hostOn(box, opts.answers ?? true, opts.elsewhere);
   if (!opts.older) serveFactoryChats(box.session as never);
   box.store.dispatch({ type: 'projects', projects: [{ id: 'chats', name: 'Chats', root: '/c', workspaces: [
     chat(MINE, 'test chat', by(bob)),
@@ -235,5 +242,53 @@ describe('the chat tools on a factory’s chats', () => {
     const tools = await t.start();
     await expect(tools.send(t.ref(MINE), 'hi', {})).rejects.toThrow(/^factory_older:.*build-box/);
     expect(data<Listed>(await tools.list({})).notRead).toEqual([{ factory: 'build-box', why: expect.stringContaining('older') }]);
+  }, 60_000);
+
+  it('the run a send starts there acts for the member who sent it, whoever’s chat it is in', async () => {
+    const asked: string[] = [];
+    // The factory's own user is in a factory too: no member's run reaches it.
+    const elsewhere: FactoryChats = { places: () => [{ id: 'far', owner: FAR, name: 'far-box', state: 'online' }], call: async (_place, method) => (asked.push(method), { chats: [] }) as never };
+    const t = await scene({ answers: false, elsewhere });
+    const tools = await t.start();
+    const titles = async (): Promise<string[]> => data<Listed>(await t.there.tools.get(`ws:${OPEN}`)!.list({})).chats.map((c) => c.title).sort();
+    const bobSees = ['claimed chat', 'let in chat', 'open chat', 'test chat', 'watched chat'];
+    const alices = async (): Promise<void> => {
+      t.there.finish.delete(`ws:${OPEN}`);
+      await runAsAsker(by(t.alice) as never, async () => {
+        const requestId = randomUUID();
+        t.there.host.markYours(requestId);
+        await t.there.host.onAgentRequest(t.box.identity.peerId, { kind: 'agent_request', requestId, prompt: 'mine', viaAgent: false, channel: `ws:${OPEN}`, urgent: false, plan: false });
+      });
+      await waitFor(() => t.there.finish.has(`ws:${OPEN}`));
+    };
+    const end = async (answer: string): Promise<void> => (t.there.finish.get(`ws:${OPEN}`)!(answer), t.there.host.idle(`ws:${OPEN}`));
+
+    // Alice, whose chat it is, had the last turn, and hers sees her private chat.
+    await alices();
+    expect(await titles()).toContain('layoffs plan');
+    await end('done');
+    t.there.finish.clear();
+    const { message_id } = JSON.parse(await tools.send(t.ref(OPEN), 'what is going on here?', {})) as { message_id: string };
+    await waitFor(() => t.there.finish.has(`ws:${OPEN}`));
+    expect(t.there.prompts.at(-1)!.asker).toBe(t.bob.identity.peerId);
+    expect(await titles()).toEqual(bobSees);
+    const run = t.there.tools.get(`ws:${OPEN}`)!;
+    expect(await run.search('quince', {})).not.toMatch(/layoffs|chat-0000000e/);
+    const why = (work: () => unknown) => Promise.resolve().then(work).then(() => 'allowed', (e: Error) => e.message);
+    for (const does of [(id: string) => run.read(t.ref(id), {}), (id: string) => run.send(t.ref(id), 'hi', {})]) {
+      expect(await why(() => does(SECRET))).toMatch(/^not_found:/);
+      expect(await why(() => does(SECRET))).toBe(await why(() => does('chat-0000dead')));
+    }
+    expect(await why(() => run.send(`${FAR}/ws:chat-00000001`, 'hi', {}))).toMatch(/^not_found:/);
+    expect(asked).toEqual([]);
+    // Its answer reaches Bob as his app would show it.
+    await end(`it began in ${SECRET}`);
+    expect(JSON.parse(await tools.wait(message_id, 20))).toMatchObject({ state: 'answered', answer: 'it began in private' });
+
+    // Into a turn of Alice's, it leaves that turn to neither of them.
+    await alices();
+    await tools.send(t.ref(OPEN), 'and this', { mode: 'steer' });
+    expect(await titles()).not.toContain('layoffs plan');
+    expect(await titles()).not.toContain('test chat');
   }, 60_000);
 });

@@ -10,6 +10,6 @@ export const sentinelOf = (session: object): Sentinels | undefined => all.get(se
 /** The session's sentinels, or a clear error where there are none (the terminal on its own). */
 export function needSentinel(session: object): Sentinels {
   const s = all.get(session);
-  if (!s) throw new Error('Sentinel needs the Beluga app (its daemon): it is not available here.');
+  if (!s) throw new Error('Your pod needs the Beluga app (its daemon): it is not available here.');
   return s;
 }

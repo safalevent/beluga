@@ -20,7 +20,7 @@ import { scrubbed } from './tools/read.js';
 /** What a call acts on, once its arguments are checked against what exists. */
 export type Resolved =
   /** `target`: the resolved id ("chat:abc"), empty when it touches no one thing. */
-  | { readonly target: string; readonly inScope: boolean; /** A chat this agent didn't start: at level ask, each call has a card with no Always. */ readonly foreign?: boolean; /** A setting of yours wants a card here, at every level. */ readonly mustAsk?: boolean; /** This call does more than its tool's class: a card at every level, whose Always holds for `project` until Beluga quits. */ readonly askProject?: boolean; /** What its card shows, when the target alone doesn't say. */ readonly detail?: string; /** What the card says the agent wants, in plain words. */ readonly wants?: string; /** The project it acts in: what an ask-project Always holds for. */ readonly project?: { readonly id: string; readonly name: string }; /** A card of its own kind within the tool: its Always holds only for calls with the same word. */ readonly alwaysAs?: string; /** It cannot go now, for no fault of the agent (the worktree is busy): this is the result, with no card and no run, and it counts as no refusal. Read only once the scope allowed the call. */ readonly settled?: unknown }
+  | { readonly target: string; readonly inScope: boolean; /** Every screen shows the card's detail as it is and in full (Approval.whole). */ readonly whole?: true; /** A chat this agent didn't start: at level ask, each call has a card with no Always. */ readonly foreign?: boolean; /** A setting of yours wants a card here, at every level. */ readonly mustAsk?: boolean; /** This call does more than its tool's class: a card at every level, whose Always holds for `project` until Beluga quits. */ readonly askProject?: boolean; /** What its card shows, when the target alone doesn't say. */ readonly detail?: string; /** What the card says the agent wants, in plain words. */ readonly wants?: string; /** The project it acts in: what an ask-project Always holds for. */ readonly project?: { readonly id: string; readonly name: string }; /** A card of its own kind within the tool: its Always holds only for calls with the same word. */ readonly alwaysAs?: string; /** It cannot go now, for no fault of the agent (the worktree is busy): this is the result, with no card and no run, and it counts as no refusal. Read only once the scope allowed the call. */ readonly settled?: unknown }
   | { readonly denial: Denial; readonly message: string };
 
 /** A result with more than data in it, like a picture. */
@@ -54,6 +54,7 @@ export interface CardFor {
   readonly agentId: string;
   readonly agent: string;
   readonly chatId?: string;
+  readonly whole?: true;
 }
 
 /** The owner's card for this call. `once`: no Always on it. `signal`: it stops being asked, and the card goes as a no. */
@@ -181,7 +182,7 @@ async function gatedCall(def: ExternalToolDef, args: Record<string, unknown>, gr
   if (decision.outcome !== 'allow' && !((decision.outcome === 'ask' || perProject) && deps.always.has(key))) {
     const once = decision.outcome === 'ask-once';
     const always = perProject ? ` (Always: for ${perProject.name}, until Beluga quits)` : '';
-    const ask = (signal: AbortSignal): Promise<AskAnswer> => deps.ask(`${grant.name} wants to ${resolved.wants ?? `use ${def.name}`}${always}`, resolved.detail ?? cardDetail(target, args), once, { agentId: grant.id, agent: grant.name, ...(target.startsWith(CHAT_TARGET) ? { chatId: target.slice(CHAT_TARGET.length) } : {}) }, signal).catch(() => 'no' as const);
+    const ask = (signal: AbortSignal): Promise<AskAnswer> => deps.ask(`${grant.name} wants to ${resolved.wants ?? `use ${def.name}`}${always}`, resolved.detail ?? cardDetail(target, args), once, { agentId: grant.id, agent: grant.name, ...(resolved.whole ? { whole: true as const } : {}), ...(target.startsWith(CHAT_TARGET) ? { chatId: target.slice(CHAT_TARGET.length) } : {}) }, signal).catch(() => 'no' as const);
     const answer = await cardAnswer(`${grant.id} ${def.name} ${argumentsKey(args)}`, target ? `${grant.id} ${def.name} ${target}` : '', ask, deps);
     if (answer === 'waiting') return refuse(target, 'waiting_for_owner', WAITING, 'rule', decision.outcome);
     // No person's no: it doesn't count toward a suspension.

@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { expect, test, type Page } from './fixtures.js';
+import { details, openOne } from './helpers.js';
 
 /**
  * Sentinel's code fields in color (BLG-372): a Postgres query, a shell command and a Python script,
@@ -16,16 +17,17 @@ async function shoot(page: Page, el: ReturnType<Page['locator']>, name: string) 
   }
   await page.emulateMedia({ colorScheme: 'light' });
 }
-async function open(page: Page, name: RegExp) {
+async function open(page: Page, job: string) {
   await page.goto('/');
-  await page.getByRole('group', { name: 'Places' }).getByRole('button', { name: /^Sentinel/ }).click();
-  await main(page).getByRole('tab', { name: 'Sentinels' }).click();
+  await page.getByRole('group', { name: 'Places' }).getByRole('button', { name: /^Pod/ }).click();
+  await main(page).getByRole('tab', { name: 'Whales' }).click();
   await expect(main(page).locator('[data-sentinel]').first()).toBeVisible({ timeout: 20_000 });
-  await main(page).getByRole('row', { name }).click();
+  await openOne(page, job);
+  await details(page, 'Steps');
 }
 
 test('query, script and command editors are colored; Tidy lays out SQL', async ({ page }) => {
-  await open(page, /^Last job run/);
+  await open(page, 'Last job run');
   const steps = main(page).getByRole('region', { name: 'Steps' });
   const measure = steps.locator('[data-step="measure"]');
   await measure.getByRole('button', { name: 'Show its fields' }).click();
@@ -44,7 +46,7 @@ test('query, script and command editors are colored; Tidy lays out SQL', async (
   await page.keyboard.type(' -- typed');
   await expect(q).toHaveValue(/-- typed$/);
 
-  await open(page, /^Site speed/);
+  await open(page, 'Site speed');
   const script = main(page).getByRole('region', { name: 'Steps' }).locator('[data-step="script"]').first();
   await script.getByRole('button', { name: 'Show its fields' }).click();
   await shoot(page, script, 'command');

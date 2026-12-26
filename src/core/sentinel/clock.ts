@@ -15,7 +15,7 @@ export const LATE_MS = 5 * 60 * 1000;
 /** How far a day's wall clock can move against the real one (the biggest daylight-saving change is an hour). */
 const SHIFT_MIN = 60;
 
-interface Wall {
+export interface Wall {
   readonly y: number;
   /** 0–11. */
   readonly m: number;
@@ -35,7 +35,7 @@ function formatter(tz: string): Intl.DateTimeFormat {
 }
 
 /** The wall clock at `ms`, here or in `tz`. */
-function wallOf(ms: number, tz?: string): Wall {
+export function wallOf(ms: number, tz?: string): Wall {
   if (!tz) {
     const d = new Date(ms);
     return { y: d.getFullYear(), m: d.getMonth(), d: d.getDate(), h: d.getHours(), min: d.getMinutes() };
@@ -67,8 +67,40 @@ const addDays = (y: number, m: number, d: number, n: number): { y: number; m: nu
   const t = new Date(Date.UTC(y, m, d + n));
   return { y: t.getUTCFullYear(), m: t.getUTCMonth(), d: t.getUTCDate() };
 };
-const weekday = (y: number, m: number, d: number): number => new Date(Date.UTC(y, m, d)).getUTCDay();
+export const weekday = (y: number, m: number, d: number): number => new Date(Date.UTC(y, m, d)).getUTCDay();
 const epochDay = (y: number, m: number, d: number): number => Math.round(Date.UTC(y, m, d) / DAY);
+
+/** The first moment of the day `ms` is in, here or in `tz`. */
+export function dayStart(ms: number, tz?: string): number {
+  const w = wallOf(ms, tz);
+  return atWall(w.y, w.m, w.d, 0, 0, tz);
+}
+
+/** The next day at that hour. */
+export function nextDayAt(ms: number, hour: number, tz?: string): number {
+  const w = wallOf(ms, tz);
+  const d = addDays(w.y, w.m, w.d, 1);
+  return atWall(d.y, d.m, d.d, hour, 0, tz);
+}
+
+/** A time as an agent writes it ("2026-01-31T09:00"), on the wall clock of `tz`; one with an offset is that moment. Undefined: it doesn't read. */
+export function wallTime(text: string, tz?: string): number | undefined {
+  const m = tz ? /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::\d{2}(?:\.\d+)?)?)?$/.exec(text.trim()) : null;
+  const at = m ? atWall(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4] ?? 0), Number(m[5] ?? 0), tz) : Date.parse(text);
+  return Number.isNaN(at) ? undefined : at;
+}
+
+/** Whether this computer knows a time zone by that name. */
+export function isZone(tz: string): boolean {
+  try {
+    return Boolean(formatter(tz));
+  } catch {
+    return false;
+  }
+}
+
+/** A moment as text, on the wall clock of `tz` (none: here). */
+export const timeText = (ms: number, tz?: string): string => new Date(ms).toLocaleString(undefined, tz ? { timeZone: tz } : undefined);
 
 function parseAt(at: string): [number, number] {
   const m = /^(\d{1,2}):(\d{2})$/.exec(at);

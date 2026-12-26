@@ -8,11 +8,13 @@ import { toast } from '../../lib/beluga.js';
 import { machineClientOf } from '../../machines/pane-clients.js';
 import type { RemoteWorkspace, Tagged } from '../../machines/remote-work.js';
 import type { FactoryMark } from './sidebar-model.js';
+import { awayFactory, changeLater } from './change-later.js';
 
 /**
- * What you do to your own chat or worktree on a factory from its row, as on this computer's rows:
+ * What you do to a chat or worktree on a factory from its row (your own, or one you were let in to,
+ * for you alone), as on this computer's rows:
  * Remind Me Later, Settle and their way back, and Keep. Done and saved on the factory, so it's the
- * same after a restart and on your other computers.
+ * same after a restart and on your other computers. While it's away, Settle waits here (change-later.ts).
  */
 
 type Row = Tagged<RemoteWorkspace>;
@@ -25,7 +27,13 @@ function ask(home: SocketClient, t: Row, what: (api: Api, channel: string) => Pr
   void what(there.api, `ws:${t.item.chat ?? t.item.id}`).catch((err: unknown) => toast(home, err instanceof Error ? err.message : String(err), 'error'));
 }
 
-const reachable = (t: Row): boolean => !t.offline && machineClientOf(t.machine.id) !== undefined;
+const reachable = (t: Row): boolean => !t.offline && !awayFactory(t.machine.id) && machineClientOf(t.machine.id) !== undefined;
+
+/** Settle or Un-settle: there now, or kept here until the factory is back. */
+function sort(home: SocketClient, t: Row, change: 'settle' | 'unsettle'): void {
+  if (reachable(t)) ask(home, t, DO[change]);
+  else changeLater(home, t.machine.id, t.item.chat ?? t.item.id, change);
+}
 
 const DO = {
   settle: (api: Api, channel: string) => api.triage.settle(channel),
@@ -37,10 +45,10 @@ const laterItems = (home: SocketClient, t: Row): ActionItem[] => laterTimes((unt
 
 /** The row's buttons on hover, in the Inbox and the lists beside it. */
 export function FactoryTriageTools({ t, category, home }: { readonly t: Row; readonly category: ChatCategory; readonly home: SocketClient }) {
-  if (!reachable(t)) return null;
-  const tools = toolsOf(category);
+  // Away: Settle and its way back wait for it here; a reminder is the factory's to ring.
+  const tools = toolsOf(category).filter((x) => reachable(t) || x === 'settle' || x === 'unsettle');
   const button = (kind: keyof typeof DO, icon: 'check' | 'eye' | 'inbox', label: string) =>
-    tools.includes(kind) ? <IconButton size="small" icon={icon} label={label} onClick={(e) => (e.stopPropagation(), ask(home, t, DO[kind]))} /> : null;
+    tools.includes(kind) ? <IconButton size="small" icon={icon} label={label} onClick={(e) => (e.stopPropagation(), kind === 'wake' ? ask(home, t, DO.wake) : sort(home, t, kind))} /> : null;
   return (
     <span className={side.hoverTools}>
       {tools.includes('snooze') ? (
@@ -57,16 +65,17 @@ export function FactoryTriageTools({ t, category, home }: { readonly t: Row; rea
 
 /** The same in its right-click menu, wherever the row shows. Settle only while you sort your chats (Settings › Sidebar categories): else no list shows it. */
 export function factoryTriageItems(home: SocketClient, t: Row, category: ChatCategory): ActionItem[] {
-  if (!reachable(t)) return [];
   const settle: ActionItem =
     category === 'settled'
-      ? { label: 'Un-settle', icon: 'inbox', onSelect: () => ask(home, t, DO.unsettle) }
-      : { label: 'Settle', icon: 'check', ...(category === 'working' ? { disabled: true, hint: 'Settle it when its turn ends' } : {}), onSelect: () => ask(home, t, DO.settle) };
+      ? { label: 'Un-settle', icon: 'inbox', onSelect: () => sort(home, t, 'unsettle') }
+      : { label: 'Settle', icon: 'check', ...(category === 'working' ? { disabled: true, hint: 'Settle it when its turn ends' } : {}), onSelect: () => sort(home, t, 'settle') };
+  const sorts = home.store.getState().prefs.chatCategories ? [settle] : [];
+  if (!reachable(t)) return sorts;
   return [
     category === 'snoozed'
       ? { label: 'Show Again Now', icon: 'eye', separate: true, onSelect: () => ask(home, t, DO.wake) }
       : { label: 'Remind Me Later', icon: 'clock', separate: true, submenu: laterItems(home, t), onSelect: () => undefined },
-    ...(home.store.getState().prefs.chatCategories ? [settle] : []),
+    ...sorts,
   ];
 }
 

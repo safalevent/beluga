@@ -3,13 +3,14 @@ import { z } from 'zod';
 import { writeJson } from '../../workspaces/store.js';
 import { type NoticeEvent, mentionOf, placeName } from '../notify.js';
 import { planById, planPrs, planTitle } from '../plans/model.js';
-import type { Sorting } from '../../shared/sorting.js';
+import { NO_SORTING, type Sorting } from '../../shared/sorting.js';
 import type { Action, DomainState, LogItem, Store } from '../store.js';
 import { rowHolders } from '../threads/holder.js';
 import type { WorktreeEvent } from '../workspace-controller.js';
 import { autoArchive } from './auto-archive.js';
 import { autoSettle } from './auto-settle.js';
 import { channelsOf, handSourceOf, lastLogAt, muteKeys, triageFacts } from './facts.js';
+import type { TriageGuests } from './guests.js';
 import { type ChatTriage, type TriageEvent, applyTriage, handRaisedOf, settleRefusal, triageKey } from './model.js';
 import { type AskingRun, askRefusal, askedAfter, canSettleNow } from './settle-asked.js';
 
@@ -20,7 +21,9 @@ import { type AskingRun, askRefusal, askedAfter, canSettleNow } from './settle-a
  * Everything else (settling, by you or by itself) is off with the setting: no change, and no file
  * or timer unless something is put off. What was saved stays, so turning it on again restores it.
  * On a factory the setting is each member's own (`members`): the records are always kept there, and
- * a chat settles or archives by itself only as its owner chose.
+ * a chat settles or archives by itself only as its owner chose. Members its owner let in each have a
+ * record of their own beside the owner's (guests.ts): the same rules, by their own settings, except
+ * that theirs never archives the chat and never marks it as read (the unread count is everyone's).
  */
 
 export interface MemberSorting {
@@ -28,6 +31,16 @@ export interface MemberSorting {
   readonly ownerOf: (channel: string) => string | undefined;
   /** What settles and archives by itself for the owner of this chat (or plan's home). */
   readonly sortingOf: (channel: string) => Sorting;
+  /** The members let in to each other's chats; left out: only owners sort. */
+  readonly guests?: TriageGuests;
+}
+
+/** Whose record: a member let in to the chat, or undefined for the chat's owner (and you, on your own computer). */
+type Who = string | undefined;
+
+interface Book {
+  readonly who: Who;
+  readonly key: string;
 }
 
 export interface TriageServiceDeps {
@@ -36,6 +49,8 @@ export interface TriageServiceDeps {
   readonly file: string;
   /** Raise a notification (a snooze ending by itself). */
   readonly notify: (event: NoticeEvent) => void;
+  /** On a factory: ring one member's app only (their own reminder about another's chat). */
+  readonly notifyMember?: (peer: string, event: NoticeEvent) => void;
   /** A workspace's saved chat, to seed when it was last active. */
   readonly history: (workspaceId: string) => readonly LogItem[];
   /** Worktree events (a merge into main here). */
@@ -53,6 +68,7 @@ const TICK_MAX_MS = 30_000;
 const AUTO_SETTLE_MS = 60_000;
 const SAVE_DELAY_MS = 1_000;
 const FINAL: ReadonlySet<string> = new Set(['done', 'error', 'denied']);
+const NOT_LET_IN = 'Only its owner and the members they let in can sort this chat.';
 const OFF_MESSAGE = 'Chat categories are off. Turn them on in Settings.';
 
 const Record_ = z.object({
@@ -72,6 +88,7 @@ export class TriageService {
   private on = false;
   private prev: DomainState;
   private saved?: DomainState['triage'];
+  private savedGuests?: DomainState['guestTriage'];
   private saveTimer?: NodeJS.Timeout;
   private tickTimer?: NodeJS.Timeout;
   /** Deleted conversations go once, at load, when the projects are known. */
@@ -84,13 +101,16 @@ export class TriageService {
   private readonly carried = new Set<string>();
   /** Workspaces archived by themselves since the daemon started: each is tried once, so a refused archive doesn't repeat each minute. */
   private readonly archiving = new Set<string>();
-  /** Chats whose agent asked to settle them when its run ends, by record. Never saved (see settle-asked.ts). */
-  private readonly asked = new Map<string, AskingRun>();
+  /** Chats whose agent asked to settle them when its run ends, by the record it is for (askedId). Never saved (see settle-asked.ts). */
+  private readonly asked = new Map<string, Book & { readonly by: AskingRun }>();
 
   constructor(private readonly deps: TriageServiceDeps) {
-    for (const [key, record] of Object.entries(this.load())) deps.store.dispatch({ type: 'triage_set', channel: key, record });
+    const { chats, guests } = this.load();
+    for (const [key, record] of Object.entries(chats)) deps.store.dispatch({ type: 'triage_set', channel: key, record });
+    for (const [member, records] of Object.entries(guests)) for (const [key, record] of Object.entries(records)) deps.store.dispatch({ type: 'triage_set', channel: key, record, member });
     this.prev = deps.store.getState();
     this.saved = this.prev.triage;
+    this.savedGuests = this.prev.guestTriage;
     this.offs.push(deps.store.onAction((action) => this.onAction(action)));
     if (deps.onWorktree) this.offs.push(deps.onWorktree((event) => this.onWorktree(event)));
     if (this.wanted(this.prev)) this.enable();
@@ -105,52 +125,55 @@ export class TriageService {
   }
 
   settle(channel: string): void {
-    const key = this.keyOf(channel);
-    const state = this.state();
+    const { who, key } = this.bookOf(channel);
+    const state = this.stateOf(who);
     const refusal = settleRefusal(state.triage[key], triageFacts(state, key), 'you');
     if (refusal) throw new Error(refusal);
-    this.apply(key, { kind: 'settle', at: this.now(), why: 'you' }, channelsOf(state, key));
+    this.apply(key, { kind: 'settle', at: this.now(), why: 'you' }, who, channelsOf(state, key));
   }
 
   /** The chat's own agent asks, in the middle of its run: the chat settles when that run ends well. Throws why it can't. */
   settleAfterRun(channel: string, by: AskingRun): void {
     const key = this.keyOf(channel);
-    const refusal = askRefusal(this.state(), key, channel, by);
+    const book = this.bookOf(channel, 'categories', this.deps.members?.guests?.turnOf(channel));
+    const refusal = askRefusal(this.state(), book.key, channel, by);
     if (refusal) throw new Error(refusal);
-    this.asked.set(key, by);
+    this.asked.set(askedId(book), { ...book, by });
   }
 
   unsettle(channel: string): void {
-    const key = this.keyOf(channel);
-    this.asked.delete(key);
-    this.apply(key, { kind: 'unsettle' });
+    const { who, key } = this.bookOf(channel);
+    this.dropAsked(key, who);
+    this.apply(key, { kind: 'unsettle' }, who);
   }
 
   /** Remind Me Later: quiet until then, and a reminder then. With the categories on or off. */
   snooze(channel: string, until: number): void {
-    const key = this.keyOf(channel, 'any');
+    const { who, key } = this.bookOf(channel, 'any');
     const at = this.now();
     if (until <= at) throw new Error('Pick a time in the future.');
-    this.asked.delete(key);
-    this.apply(key, { kind: 'snooze', at, until, seen: handSourceOf(this.state(), key).openIds });
+    this.dropAsked(key, who);
+    this.apply(key, { kind: 'snooze', at, until, seen: handSourceOf(this.state(), key).openIds }, who);
     this.arm();
   }
 
   /** Show Again Now: the snooze ends early, with no reminder. */
   wake(channel: string): void {
-    this.apply(this.keyOf(channel, 'any'), { kind: 'wake', at: this.now() });
+    const { who, key } = this.bookOf(channel, 'any');
+    this.apply(key, { kind: 'wake', at: this.now() }, who);
   }
 
   /** Mute (BLG-76): the chat's asks leave the card above the box and go quiet everywhere, until unmute. With the categories on or off. */
   mute(channel: string): void {
-    for (const key of this.keysToMute(channel)) this.apply(key, { kind: 'mute', at: this.now() });
+    const { who, keys } = this.mutes(channel);
+    for (const key of keys) this.apply(key, { kind: 'mute', at: this.now() }, who);
   }
 
   unmute(channel: string): void {
-    const keys = this.keysToMute(channel);
+    const { who, keys } = this.mutes(channel);
     // Its chat's finished plans keep a record of their own: a mute left there would hush their tasks, with nowhere to end it.
     const plans = this.state().plans.plans.filter((p) => keys.includes(p.home)).map((p) => `plan:${p.id}`);
-    for (const key of new Set([...keys, ...plans])) this.apply(key, { kind: 'unmute' });
+    for (const key of new Set([...keys, ...plans])) this.apply(key, { kind: 'unmute' }, who);
   }
 
   private keysToMute(channel: string): readonly string[] {
@@ -160,7 +183,8 @@ export class TriageService {
   }
 
   setAutoSettle(channel: string, on: boolean): void {
-    this.apply(this.keyOf(channel), { kind: 'auto_settle', on });
+    const { who, key } = this.bookOf(channel);
+    this.apply(key, { kind: 'auto_settle', on }, who);
   }
 
   /** Runs `send`, a prompt Beluga sends in your name by itself: its message doesn't end a snooze or a settle. Its turn still counts. */
@@ -200,18 +224,19 @@ export class TriageService {
       case 'question_add':
         return this.handCheck(action.question.channel, prev);
       case 'plan_put':
+        this.syncGuests();
         this.handCheck(`plan:${action.plan.id}`, prev);
         return this.settleWhatCan();
       case 'approval_remove': {
         const gone = prev.approvals.find((a) => a.id === action.id);
         // One that ran out of time was never answered.
-        if (gone?.channel && !(gone.askedAt !== undefined && gone.timeoutMs !== undefined && gone.askedAt + gone.timeoutMs <= this.now())) this.applyIn(gone.channel, { kind: 'answer', at: this.now() });
+        if (gone?.channel && !(gone.askedAt !== undefined && gone.timeoutMs !== undefined && gone.askedAt + gone.timeoutMs <= this.now())) this.answered(gone.channel);
         this.settleWhatCan();
         return;
       }
       case 'question_remove': {
         const gone = prev.questions.find((q) => q.qid === action.qid);
-        if (gone?.channel && !action.unanswered) this.applyIn(gone.channel, { kind: 'answer', at: this.now() });
+        if (gone?.channel && !action.unanswered) this.answered(gone.channel);
         this.settleWhatCan();
         return;
       }
@@ -219,9 +244,22 @@ export class TriageService {
         this.prune();
         this.carryOver();
         if (this.on) this.seed();
-        return;
+        return this.syncGuests();
+      case 'askers':
+        // A member's app linked: a reminder that waited for it.
+        return this.wakeEnded();
       default:
         return;
+    }
+  }
+
+  /** An answer brings the chat back for whoever gave it. To the other people sorting it, it's only news: what they put off stays. */
+  private answered(channel: string): void {
+    const at = this.now();
+    const by = this.deps.members?.guests?.asker();
+    for (const { who, key } of this.booksOf(channel)) {
+      const theirs = by === undefined ? who === undefined : by === (who ?? this.deps.members?.ownerOf(this.homeOf(key)));
+      if (who !== undefined || this.heard(key)) this.apply(key, { kind: theirs ? 'answer' : 'agent_text', at }, who);
     }
   }
 
@@ -232,9 +270,11 @@ export class TriageService {
       this.archiving.delete(event.id);
       this.applyIn(`ws:${event.id}`, { kind: 'unsettle' });
     } else if (event.kind === 'merged') {
-      // A thread's merge is a step of its chat's work: the chat settles on its own.
-      if (rowHolders(this.state()).has(event.id)) return;
-      if (this.sortingOf(`ws:${event.id}`).chatCategories) this.applyIn(`ws:${event.id}`, { kind: 'merged_here' });
+      // A thread's merge is a step of its chat's work: the chat settles on its own. For a member who sees only the thread, it's the whole work.
+      const thread = rowHolders(this.state()).has(event.id);
+      const books = this.booksOf(`ws:${event.id}`).filter((b) => !thread || b.key === `ws:${event.id}`);
+      if (!books.length) return;
+      for (const { who, key } of books) if (this.sortingIn(who, key).chatCategories && (who !== undefined || this.heard(key))) this.apply(key, { kind: 'merged_here' }, who);
       this.settleWhatCan();
     } else return;
     this.saveSoon();
@@ -245,11 +285,21 @@ export class TriageService {
     if (!this.on) return;
     const now = this.now();
     this.lastAuto = now;
-    for (const { key, why, pr } of autoSettle(this.state(), now, this.sortingOf)) this.apply(key, { kind: 'settle', at: now, why, ...(pr !== undefined ? { pr } : {}) });
+    for (const who of this.everyone()) {
+      const state = this.stateOf(who);
+      const keyOf = (channel: string): string | undefined => {
+        const key = triageKey(state, channel);
+        return who === undefined || !key ? key : this.guestBook(who, key, channel)?.key;
+      };
+      for (const { key, why, pr } of autoSettle(state, now, (k) => this.sortingIn(who, k), keyOf)) {
+        // Only the chats they were let in to, by the record that speaks for each.
+        if (who === undefined || keyOf(key) === key) this.apply(key, { kind: 'settle', at: now, why, ...(pr !== undefined ? { pr } : {}) }, who);
+      }
+    }
     this.archiveWhatCan(now);
   }
 
-  /** Chats settled for `archiveSettledDays` go to the archive, the same lossless one as the row's Archive. */
+  /** Chats their owner's record has settled for `archiveSettledDays` go to the archive, the same lossless one as the row's Archive. */
   private archiveWhatCan(now: number): void {
     const archive = this.deps.archive;
     if (!archive) return;
@@ -261,19 +311,23 @@ export class TriageService {
   }
 
   private onChat(action: Extract<Action, { type: 'chat' }>): void {
+    for (const { who, key } of this.booksOf(action.channel ?? 'room')) this.hear(action, who, key);
+  }
+
+  /** What a message says to one person's record: their own, someone else's, or an agent's. */
+  private hear(action: Extract<Action, { type: 'chat' }>, who: Who, key: string): void {
     const state = this.state();
-    const key = triageKey(state, action.channel ?? 'room');
     // An old message arriving again (a friend coming back) isn't news.
-    if (!key || !this.heard(key) || action.ts < (state.triage[key]?.lastAt ?? 0)) return;
+    if ((who === undefined && !this.heard(key)) || action.ts < (this.recordsOf(who)[key]?.lastAt ?? 0)) return;
     const self = state.self;
-    // On a factory every message is from the factory: who wrote it is beside it, and only the chat's owner's is "yours".
-    const mine = this.deps.members && action.by ? action.by.id === this.deps.members.ownerOf(this.homeOf(key)) : action.from === (self?.peerId ?? state.selfId);
+    // On a factory every message is from the factory: who wrote it is beside it, and only this record's person's is "yours".
+    const mine = this.deps.members && action.by ? action.by.id === (who ?? this.deps.members.ownerOf(this.homeOf(key))) : who === undefined && action.from === (self?.peerId ?? state.selfId);
     const at = action.ts;
-    if (action.byAgent) return this.apply(key, { kind: 'agent_text', at });
+    if (action.byAgent) return this.apply(key, { kind: 'agent_text', at }, who);
     if (mine && this.unprompted) return;
-    this.asked.delete(key);
-    if (mine) return this.apply(key, { kind: 'own_message', at });
-    this.apply(key, { kind: self && mentionOf(self.name).test(action.text) ? 'mention' : 'person_message', at });
+    this.dropAsked(key, who);
+    if (mine) return this.apply(key, { kind: 'own_message', at }, who);
+    this.apply(key, { kind: self && mentionOf(self.name).test(action.text) ? 'mention' : 'person_message', at }, who);
   }
 
   /**
@@ -303,25 +357,25 @@ export class TriageService {
 
   /** The settle its agent asked for happens when that run ends. Not marked as read: its final answer is news. */
   private settleAsked(action: Extract<Action, { type: 'agent_event' }>): void {
-    const state = this.state();
-    const key = action.channel && triageKey(state, action.channel);
-    const by = key ? this.asked.get(key) : undefined;
-    if (!key || !by) return;
-    const then = askedAfter(by, action.requestId, action.event);
-    if (then === 'keep') return;
-    this.asked.delete(key);
-    if (then === 'end' && canSettleNow(state, key)) this.apply(key, { kind: 'settle', at: this.now(), why: 'you' });
+    if (!action.channel) return;
+    for (const { who, key } of this.booksOf(action.channel)) {
+      const asked = this.asked.get(askedId({ who, key }));
+      const then = asked ? askedAfter(asked.by, action.requestId, action.event) : 'keep';
+      if (then === 'keep') continue;
+      this.dropAsked(key, who);
+      if (then === 'end' && canSettleNow(this.state(), key)) this.apply(key, { kind: 'settle', at: this.now(), why: 'you' }, who);
+    }
   }
 
   /** A hand went up just now: it ends a settle (what was already up doesn't). A snooze waits for its time (BLG-74). */
   private handCheck(channel: string | undefined, prev: DomainState): void {
     if (!channel) return;
     const state = this.state();
-    const key = triageKey(state, channel);
-    if (!key) return;
-    const record = state.triage[key];
-    if (record?.snoozed || !(this.on && record?.settled)) return;
-    if (handRaisedOf(record, handSourceOf(state, key)) && !handRaisedOf(record, handSourceOf(prev, key))) this.apply(key, { kind: 'hand_raised', at: this.now() });
+    for (const { who, key } of this.booksOf(channel)) {
+      const record = this.recordsOf(who)[key];
+      if (record?.snoozed || !(this.on && record?.settled)) continue;
+      if (handRaisedOf(record, handSourceOf(state, key)) && !handRaisedOf(record, handSourceOf(prev, key))) this.apply(key, { kind: 'hand_raised', at: this.now() }, who);
+    }
   }
 
   private enable(): void {
@@ -352,6 +406,7 @@ export class TriageService {
   private watchLater(): void {
     this.prune();
     this.carryOver();
+    this.syncGuests();
     this.wakeEnded();
     this.arm();
   }
@@ -367,6 +422,121 @@ export class TriageService {
     if (!members) return this.state().prefs;
     return members.sortingOf(this.homeOf(key));
   };
+
+  /** The same for one person's record. */
+  private sortingIn(who: Who, key: string): Sorting {
+    return who === undefined ? this.sortingOf(key) : (this.deps.members?.guests?.sortingFor(who) ?? NO_SORTING);
+  }
+
+  // ---- whose record (a factory's members, guests.ts)
+
+  /**
+   * A record for each member let in to a chat, from now on, and none for one who no longer is. Runs
+   * when an access, a member, a chat or a plan changed (launch.ts, react), and before a member's own action.
+   */
+  syncGuests(): void {
+    const { members } = this.deps;
+    const guests = members?.guests;
+    if (!members || !guests) return;
+    const state = this.state();
+    const people = guests.people();
+    if (!people.size) return;
+    /** Each member's records, and whether each speaks for its chat now. */
+    const due = new Map<string, Map<string, boolean>>();
+    for (const ws of state.projects.flatMap((p) => p.workspaces)) {
+      const key = triageKey(state, `ws:${ws.id}`);
+      if (!key) continue;
+      const home = this.homeOf(key);
+      const owner = members.ownerOf(home);
+      for (const peer of people.get(ws.id) ?? []) {
+        // The owner of the chat a thread works for has the chat's own record.
+        if (peer === owner) continue;
+        // Their app can't see what this one works for: there it stands on its own.
+        const seen = home === `ws:${ws.id}` || guests.sees(peer, home.slice(3));
+        // A plan's chat has a record beside the plan's (facts.ts muteKeys): without one of theirs, the owner's mute would be theirs.
+        const theirs = due.get(peer) ?? new Map<string, boolean>();
+        if (seen && !theirs.has(home)) theirs.set(home, false);
+        due.set(peer, theirs.set(seen ? key : `ws:${ws.id}`, true));
+      }
+    }
+    for (const [member, records] of Object.entries(state.guestTriage)) {
+      for (const channel of Object.keys(records)) {
+        const home = this.homeOf(channel);
+        const there = people.get(home.slice(3));
+        // Not here (yet), or put away while they're still let in: kept, as an owner's is.
+        const owns = members.ownerOf(home) === member;
+        if (due.get(member)?.has(channel) || !there || (there.includes(member) && !owns)) continue;
+        // It's theirs now: how they sorted it goes on, not how the owner before them did.
+        if (owns) this.deps.store.dispatch({ type: 'triage_set', channel, record: records[channel]! });
+        this.deps.store.dispatch({ type: 'triage_set', channel, member });
+      }
+    }
+    // Being let in is news: an idle rule counts from now.
+    for (const [member, keys] of due) {
+      for (const [channel, speaks] of keys) {
+        const was = state.guestTriage[member]?.[channel];
+        if (was && (!speaks || was.lastAt !== undefined)) continue;
+        this.deps.store.dispatch({ type: 'triage_set', channel, member, record: { ...was, ...(speaks ? { lastAt: this.now() } : {}) } });
+      }
+    }
+  }
+
+  /** Whose records there are: the owners', and each member's who was let in somewhere. */
+  private everyone(): readonly Who[] {
+    return [undefined, ...Object.keys(this.state().guestTriage)];
+  }
+
+  private recordsOf(who: Who): DomainState['triage'] {
+    const state = this.state();
+    return who === undefined ? state.triage : (state.guestTriage[who] ?? {});
+  }
+
+  /** The state with this person's records as the ones the rules read. */
+  private stateOf(who: Who): DomainState {
+    const state = this.state();
+    return who === undefined ? state : { ...state, triage: this.recordsOf(who) };
+  }
+
+  /** Every record a conversation has: its owner's, and each let-in member's. */
+  private booksOf(channel: string): readonly Book[] {
+    const state = this.state();
+    const key = triageKey(state, channel);
+    if (!key) return [];
+    return [{ who: undefined, key }, ...Object.keys(state.guestTriage).flatMap((who) => this.guestBook(who, key, channel) ?? [])];
+  }
+
+  private guestBook(who: string, key: string, channel: string): Book | undefined {
+    const theirs = this.recordsOf(who);
+    const at = [key, channel].find((k) => theirs[k]);
+    return at === undefined ? undefined : { who, key: at };
+  }
+
+  /** The record a member's own action is about: the owner's for its owner, else theirs. Throws for one who wasn't let in. */
+  private bookOf(channel: string, needs: 'categories' | 'any' = 'categories', by = this.deps.members?.guests?.asker()): Book {
+    const key = this.keyOf(channel, needs);
+    const { members } = this.deps;
+    if (!members?.guests || !by || by === members.ownerOf(this.homeOf(key))) return { who: undefined, key };
+    this.syncGuests();
+    const book = this.guestBook(by, key, channel);
+    if (!book) throw new Error(NOT_LET_IN);
+    return book;
+  }
+
+  /** Whose mute it is: a let-in member's own. Anyone else's is the chat's, as any member may mute it. */
+  private mutes(channel: string): { readonly who: Who; readonly keys: readonly string[] } {
+    const keys = this.keysToMute(channel);
+    const by = this.deps.members?.guests?.asker();
+    if (!by) return { who: undefined, keys };
+    this.syncGuests();
+    const book = this.booksOf(channel).find((b) => b.who === by);
+    // A thread whose chat they can't see has one record of theirs, its own.
+    return book ? { who: by, keys: keys.includes(book.key) ? keys : [book.key] } : { who: undefined, keys };
+  }
+
+  /** The settle an agent asked for goes when the person it was for puts the chat elsewhere. */
+  private dropAsked(key: string, who: Who): void {
+    this.asked.delete(askedId({ who, key }));
+  }
 
   /** The conversation a record is for: a plan's is its home. */
   private homeOf(key: string): string {
@@ -385,22 +555,15 @@ export class TriageService {
     this.saveTimer = undefined;
   }
 
-  private load(): Readonly<Record<string, ChatTriage>> {
+  private load(): { readonly chats: Readonly<Record<string, ChatTriage>>; readonly guests: DomainState['guestTriage'] } {
     let raw: unknown;
     try {
       raw = JSON.parse(readFileSync(this.deps.file, 'utf8'));
     } catch {
-      return {};
+      return { chats: {}, guests: {} };
     }
-    const chats = (raw as { chats?: unknown } | null)?.chats;
-    if (typeof chats !== 'object' || chats === null) return {};
-    const out: Record<string, ChatTriage> = {};
-    // One bad record doesn't cost the others.
-    for (const [key, value] of Object.entries(chats)) {
-      const record = Record_.safeParse(value);
-      if (record.success) out[key] = record.data as ChatTriage;
-    }
-    return out;
+    const { chats, guests } = (raw ?? {}) as { chats?: unknown; guests?: unknown };
+    return { chats: recordsIn(chats), guests: this.deps.members?.guests ? Object.fromEntries(entriesOf(guests).map(([member, records]) => [member, recordsIn(records)])) : {} };
   }
 
   /** Records of chats that were deleted. A friend's chat may only be away, and an empty list means the projects aren't in yet. */
@@ -409,11 +572,9 @@ export class TriageService {
     if (this.pruned || !state.projects.length) return;
     this.pruned = true;
     const ids = new Set(state.projects.flatMap((p) => p.workspaces).map((w) => w.id));
-    for (const [key, record] of Object.entries(state.triage)) {
-      if (record.shared) continue;
-      const known = key.startsWith('plan:') ? !state.plans.plans.length || planById(state.plans, key.slice(5)) !== undefined : ids.has(key.slice(3));
-      if (!known) this.deps.store.dispatch({ type: 'triage_set', channel: key });
-    }
+    const known = (key: string): boolean => (key.startsWith('plan:') ? !state.plans.plans.length || planById(state.plans, key.slice(5)) !== undefined : ids.has(key.slice(3)));
+    for (const [key, record] of Object.entries(state.triage)) if (!record.shared && !known(key)) this.deps.store.dispatch({ type: 'triage_set', channel: key });
+    for (const [member, records] of Object.entries(state.guestTriage)) for (const key of Object.keys(records)) if (!known(key)) this.deps.store.dispatch({ type: 'triage_set', channel: key, member });
   }
 
   /**
@@ -434,6 +595,7 @@ export class TriageService {
 
   private tick(): void {
     this.tickTimer = undefined;
+    this.syncGuests();
     this.wakeEnded();
     if (this.now() - this.lastAuto >= AUTO_SETTLE_MS) this.settleWhatCan();
     this.saveSoon();
@@ -448,7 +610,7 @@ export class TriageService {
     clearTimeout(this.tickTimer);
     this.tickTimer = undefined;
     const now = this.now();
-    const ends = Object.values(this.state().triage).flatMap((r) => r.snoozed?.until ?? []);
+    const ends = this.everyone().flatMap((who) => (this.reachable(who) ? Object.values(this.recordsOf(who)).flatMap((r) => r.snoozed?.until ?? []) : []));
     if (!this.on && !ends.length) return;
     const delay = Math.max(0, Math.min(TICK_MAX_MS, ...ends.map((until) => until - now)));
     this.tickTimer = setTimeout(() => this.tick(), delay);
@@ -457,30 +619,41 @@ export class TriageService {
 
   private wakeEnded(): void {
     const now = this.now();
-    for (const [key, record] of Object.entries(this.state().triage)) {
-      if (record.snoozed && record.snoozed.until <= now) {
-        this.apply(key, { kind: 'wake', at: now });
-        this.tell(key, record.snoozed.until);
+    for (const who of this.everyone()) {
+      if (!this.reachable(who)) continue;
+      for (const [key, record] of Object.entries(this.recordsOf(who))) {
+        if (!record.snoozed || record.snoozed.until > now) continue;
+        this.apply(key, { kind: 'wake', at: now }, who);
+        this.tell(key, record.snoozed.until, who);
       }
     }
   }
 
+  /** A let-in member's reminder waits until their app is linked: nothing else here would tell them later. */
+  private reachable(who: Who): boolean {
+    return who === undefined || this.state().askers[who] === true;
+  }
+
   /** The reminder: "Reminder: <name>", and what waits there. */
-  private tell(key: string, until: number): void {
+  private tell(key: string, until: number, who: Who): void {
     const state = this.state();
     const plan = key.startsWith('plan:') ? planById(state.plans, key.slice(5)) : undefined;
     const channel = plan?.home ?? key;
     const name = plan ? planTitle(plan) : placeName(state, channel);
-    this.deps.notify({ kind: state.prefs.notify.needsYou === false ? 'background' : 'needsYou', tag: 'woke', title: `Reminder: ${name}`, body: waitingWords(state, key), channel, key: `woke:${key}:${until}` });
+    const event: NoticeEvent = { kind: state.prefs.notify.needsYou === false ? 'background' : 'needsYou', tag: 'woke', title: `Reminder: ${name}`, body: waitingWords(state, key), channel, key: `woke:${key}:${until}` };
+    if (who === undefined) this.deps.notify(event);
+    else this.deps.notifyMember?.(who, event);
   }
 
   private applyIn(channel: string, event: TriageEvent): void {
-    const key = triageKey(this.state(), channel);
-    if (key && this.heard(key)) this.apply(key, event);
+    for (const { who, key } of this.booksOf(channel)) if (who !== undefined || this.heard(key)) this.apply(key, event, who);
   }
 
-  private apply(key: string, event: TriageEvent, read?: readonly string[]): void {
-    this.set(key, applyTriage(this.state().triage[key], event), read);
+  private apply(key: string, event: TriageEvent, who?: Who, read?: readonly string[]): void {
+    const was = this.recordsOf(who)[key];
+    const next = applyTriage(was, event);
+    if (who === undefined) this.set(key, next, read);
+    else if (next !== was) this.deps.store.dispatch({ type: 'triage_set', channel: key, record: next, member: who });
   }
 
   private set(key: string, record: ChatTriage, read?: readonly string[]): void {
@@ -500,14 +673,16 @@ export class TriageService {
   }
 
   private saveSoon(): void {
-    if (this.state().triage !== this.saved) this.queueSave();
+    const { triage, guestTriage } = this.state();
+    if (triage !== this.saved || guestTriage !== this.savedGuests) this.queueSave();
   }
 
   private save(): void {
-    const chats = this.state().triage;
-    if (chats === this.saved) return;
-    writeJson(this.deps.file, { chats });
+    const { triage: chats, guestTriage: guests } = this.state();
+    if (chats === this.saved && guests === this.savedGuests) return;
+    writeJson(this.deps.file, { chats, ...(Object.keys(guests).length ? { guests } : {}) });
     this.saved = chats;
+    this.savedGuests = guests;
   }
 
   /** The record that speaks for this chat, or why it can't be sorted. `any`: Remind Me Later, which needs no categories. */
@@ -520,6 +695,20 @@ export class TriageService {
 
   private state = (): DomainState => this.deps.store.getState();
   private now = (): number => this.deps.now?.() ?? Date.now();
+}
+
+const askedId = ({ who, key }: Book): string => `${who ?? ''} ${key}`;
+
+const entriesOf = (value: unknown): Array<[string, unknown]> => (typeof value === 'object' && value !== null ? Object.entries(value) : []);
+
+/** The saved records that can be read: one bad record doesn't cost the others. */
+function recordsIn(saved: unknown): Record<string, ChatTriage> {
+  const out: Record<string, ChatTriage> = {};
+  for (const [key, value] of entriesOf(saved)) {
+    const record = Record_.safeParse(value);
+    if (record.success) out[key] = record.data as ChatTriage;
+  }
+  return out;
 }
 
 /** What a reminder says waits in a chat: a merge conflict, failing checks, news; or that you asked. */

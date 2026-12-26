@@ -1,9 +1,11 @@
 import { NEEDS_GITHUB } from '@beluga/shared/copy-choice.js';
 import {
+  type BotAsk,
   type Access,
   type AfterTrigger,
   type BelugaTrigger,
   type GitHubTrigger,
+  type ComputerEvent,
   type SentryTrigger,
   type StripeTrigger,
   type UptimeTrigger,
@@ -42,12 +44,13 @@ import {
   stepRefusal,
   triggerAvailable,
 } from '../../../../src/core/sentinel/model.js';
+import { botOf, isNewborn } from '../../../../src/core/sentinel/bot.js';
 import { agentForChoice } from '../../../../src/ui/agent-choice.js';
 import type { IconName } from '../components/Icon.js';
 import { dateLocale } from '../i18n/index.js';
 import { ago } from '../tasks/tasks-model.js';
 import { ASSISTANT_TITLE } from '../../../../src/shared/assistant.js';
-import { computerTitle, computerWord } from '../lib/os-words.js';
+import { computerTitle, computerWord, thisComputer } from '../lib/os-words.js';
 import { isoLocal, nextWholeHour } from '../chat/schedule-model.js';
 
 /**
@@ -82,6 +85,7 @@ export const TRIGGER_ICON: Readonly<Record<TriggerKind, IconName>> = {
   sentry: 'alert',
   webhook: 'link',
   plastic: 'commit',
+  computer: 'laptop',
 };
 
 export const STEP_ICON: Readonly<Record<StepKind, IconName>> = {
@@ -168,14 +172,14 @@ export const inScope = (s: Pick<Sentinel, 'projectId' | 'from'>, scope: string |
 export const ON_FACTORY = 'on:';
 
 /** The list's sentinels: in the scope, watching or paused, matching the filter (name, trigger, steps). */
-export function filterSentinels(items: readonly Sentinel[], opts: { readonly scope?: string; readonly show: Show; readonly query?: string }): Sentinel[] {
+export function filterSentinels(items: readonly Sentinel[], opts: { readonly scope?: string; readonly show: Show; readonly query?: string; /** More words it is found by (the projects it works in). */ readonly alsoBy?: (s: Sentinel) => readonly string[] }): Sentinel[] {
   const q = opts.query?.trim().toLowerCase();
   return items.filter((s) => {
     if (!inScope(s, opts.scope)) return false;
     if (opts.show === 'watching' && s.paused) return false;
     if (opts.show === 'paused' && !s.paused) return false;
     if (!q) return true;
-    const words = [s.name, scheduleSentence(s.trigger), ...s.steps.map((st) => `${st.name} ${STEP_INFO[st.kind].label}`)].join(' ').toLowerCase();
+    const words = [botOf(s).name, s.name, ...(opts.alsoBy?.(s) ?? []), scheduleSentence(s.trigger), ...s.steps.map((st) => `${st.name} ${STEP_INFO[st.kind].label}`)].join(' ').toLowerCase();
     return words.includes(q);
   });
 }
@@ -284,7 +288,7 @@ export function byWords(run: Pick<RunSummary, 'by' | 'trigger'>, state: Pick<Sen
     default: {
       const before = state.runs.find((r) => r.id === run.by.slice('after:'.length));
       const name = before ? state.items.find((s) => s.id === before.sentinelId)?.name : undefined;
-      return name ? `after ${name}` : 'after another sentinel';
+      return name ? `after ${name}` : 'after another whale';
     }
   }
 }
@@ -292,7 +296,7 @@ export function byWords(run: Pick<RunSummary, 'by' | 'trigger'>, state: Pick<Sen
 /** Under a run's title: "Nightly tests · ran by schedule · Fri 2:00 · 4 min 12 s". */
 export function runLine(run: RunSummary, name: string | undefined, state: Pick<SentinelState, 'items' | 'runs'>, now: number): string {
   const took = run.endedAt !== undefined ? durationText(run.endedAt - run.startedAt) : `${durationText(now - run.startedAt)} so far`;
-  return [name ?? 'A sentinel', `ran by ${byWords(run, state)}`, whenText(run.startedAt, now), took].join(' · ');
+  return [name ?? 'A whale', `ran by ${byWords(run, state)}`, whenText(run.startedAt, now), took].join(' · ');
 }
 
 /** The history's dot strip: up to the last 30 runs, oldest first, each with its tone. */
@@ -397,7 +401,7 @@ const TRIGGER_HINT: Readonly<Record<TriggerKind, string>> = {
   schedule: 'Every few minutes or hours, every day, week or month',
   once: 'One time, at a moment you pick',
   manual: 'Run Now, here or from your phone',
-  after: 'When another sentinel’s run ends',
+  after: 'When another whale’s run ends',
   beluga: 'A task is done, a pull request opens, an agent finishes…',
   github: 'An issue, a pull request, a failed workflow or deployment',
   stripe: 'A failed payment, a subscription, a dispute, a refund',
@@ -405,6 +409,7 @@ const TRIGGER_HINT: Readonly<Record<TriggerKind, string>> = {
   sentry: 'A new issue, a regression, a spike',
   webhook: 'Its own URL: GitHub, Stripe or anything that posts',
   plastic: 'A new changeset on a Plastic branch',
+  computer: 'It wakes, a file lands in a folder, an app opens, the battery is low',
 };
 
 /** A trigger of another kind, with what it needs filled in (an uptime starts on the project's site when it has one; one time, at the next whole hour). */
@@ -433,6 +438,8 @@ export function triggerOfKind(kind: TriggerKind, was: Trigger, now = Date.now())
       return { kind: 'webhook' };
     case 'plastic':
       return { kind: 'plastic', minutes: 2, skipOwn: true };
+    case 'computer':
+      return { kind: 'computer', what: 'file-added', folder: '~/Downloads' };
   }
 }
 
@@ -475,6 +482,17 @@ export const SENTRY_CARDS: ReadonlyArray<EventCard<SentryTrigger['what']>> = [
   { value: 'spike', label: 'A spike', line: 'Escalating, or 5× the hour before', icon: 'chartLine' },
 ];
 
+export const COMPUTER_CARDS: ReadonlyArray<EventCard<ComputerEvent>> = [
+  { value: 'file-added', label: 'A file lands', line: 'In a folder you pick', icon: 'folder' },
+  { value: 'app-opened', label: 'An app opens', line: 'Like Figma, or Xcode', icon: 'play' },
+  { value: 'app-quit', label: 'An app quits', line: 'You closed it, or it crashed', icon: 'stop' },
+  { value: 'wakes', label: 'It wakes up', line: 'After it was asleep', icon: 'eye' },
+  { value: 'battery-low', label: 'The battery is low', line: 'And the charger is out', icon: 'bolt' },
+  { value: 'plugged-in', label: 'The charger goes in', line: 'Time for the heavy work', icon: 'power' },
+  { value: 'unplugged', label: 'The charger comes out', line: 'You’re on the move', icon: 'x' },
+  { value: 'disk-low', label: 'The disk is nearly full', line: 'Less free than you say', icon: 'alert' },
+];
+
 /** The cards each event kind shows (uptime and webhook have fields, not choices). */
 export function eventCards(kind: TriggerKind): ReadonlyArray<EventCard> | undefined {
   switch (kind) {
@@ -486,6 +504,8 @@ export function eventCards(kind: TriggerKind): ReadonlyArray<EventCard> | undefi
       return STRIPE_CARDS;
     case 'sentry':
       return SENTRY_CARDS;
+    case 'computer':
+      return COMPUTER_CARDS;
     default:
       return undefined;
   }
@@ -495,7 +515,7 @@ export const GITHUB_MINUTES: readonly number[] = [1, 2, 5, 15, 30, 60];
 export const UPTIME_MINUTES: ReadonlyArray<UptimeTrigger['minutes']> = [1, 5, 15];
 export const SIGNATURES: ReadonlyArray<{ readonly value: 'none' | NonNullable<WebhookTrigger['signature']>; readonly label: string; readonly description: string }> = [
   { value: 'none', label: 'None', description: 'The secret in the URL is the check' },
-  { value: 'github', label: 'GitHub', description: 'X-Hub-Signature-256, with this sentinel’s signing secret (Copy Secret)' },
+  { value: 'github', label: 'GitHub', description: 'X-Hub-Signature-256, with this whale’s signing secret (Copy Secret)' },
   { value: 'stripe', label: 'Stripe', description: 'Stripe-Signature, with STRIPE_WEBHOOK_SECRET from Settings › Environment' },
 ];
 
@@ -533,13 +553,21 @@ export function eventSentence(t: Trigger, where: { readonly project?: string; re
         ? `Beluga reads ${t.org}/${t.project}’s unresolved issues every 2 minutes with $SENTRY_TOKEN. ${t.what === 'spike' ? 'An issue Sentry calls escalating, or with 5 times the events of the hour before (10 at least), starts a run once.' : t.what === 'regression' ? 'An issue that came back after it was resolved starts a run once.' : 'An issue first seen after it was turned on starts a run.'}`
         : 'Say which Sentry organization and project, as in the address of its issues page (sentry.io/organizations/<org>/projects/<project>).';
     case 'webhook':
-      return t.signature === 'github'
-        ? 'Point GitHub’s webhook at this URL with Copy Secret’s secret as its Secret; it’s live while this sentinel is on. Each post starts a run with what was posted.'
-        : t.signature === 'stripe'
-          ? 'Point a Stripe webhook endpoint at this URL and keep its signing secret (whsec_…) in Settings › Environment as STRIPE_WEBHOOK_SECRET; it’s live while this sentinel is on.'
-          : 'Point GitHub’s webhook (or anything that posts) at this URL; it’s live while this sentinel is on. Each post starts a run with what was posted.';
+      return 'Each post starts a run with what was posted, while this whale is on.';
     case 'plastic':
       return `Beluga asks Plastic about ${t.branch?.trim() || where.branch || 'the project’s branch'} ${every(t.minutes ?? 2)} with cm. Each new changeset starts a run with its number, who checked it in and its comment. What was there before it was on never fires.`;
+    case 'computer':
+      return t.what === 'file-added'
+        ? `It looks in the folder every 10 seconds. Each file that has finished arriving starts a run with its name and where it is; what is there already never does. It only reads the folder.`
+        : t.what === 'app-opened' || t.what === 'app-quit'
+          ? 'It looks at which apps are open every 5 seconds. It never sees what is in them.'
+          : t.what === 'wakes'
+            ? `Once each time ${thisComputer()} wakes.`
+            : t.what === 'disk-low'
+              ? 'It looks every 10 minutes, and says it once until there is room again.'
+              : t.what === 'battery-low'
+                ? 'Once, until it has been charged again.'
+                : undefined;
     default:
       return undefined;
   }
@@ -686,7 +714,7 @@ export function newStep(kind: StepKind): StepDraft {
     case 'friend':
       return { kind: 'friend', name: 'Ask a friend’s agent', peerId: '', prompt: '' };
     case 'trigger':
-      return { kind: 'trigger', name: 'Run another sentinel', sentinelId: '' };
+      return { kind: 'trigger', name: 'Run another whale', sentinelId: '' };
     case 'measure':
       return { kind: 'measure', name: 'Keep the numbers', from: 'previous', metrics: [] };
   }
@@ -756,7 +784,7 @@ export function describedName(text: string): string {
     .slice(0, 5)
     .join(' ')
     .replace(/(\s+(and|or|the|a|an|to|of|with|for))+$/i, '');
-  return words ? (words.charAt(0).toUpperCase() + words.slice(1)).slice(0, 80) : 'New sentinel';
+  return words ? (words.charAt(0).toUpperCase() + words.slice(1)).slice(0, 80) : 'New whale';
 }
 
 export interface AskLine {
@@ -785,8 +813,8 @@ export function namedLine(text: string, nameOf: (id: string) => string | undefin
 
 /** A tool step in plain words ("mcp__beluga_sentinel__sentinel_update" → "changing the sentinel"). */
 function toolWords(line: string): string {
-  if (/sentinel_update/.test(line)) return 'changing the sentinel';
-  if (/sentinel_get|sentinel_list/.test(line)) return 'reading the sentinel';
+  if (/sentinel_update/.test(line)) return 'changing the whale';
+  if (/sentinel_get|sentinel_list/.test(line)) return 'reading the whale';
   return line.replace(/^mcp__\w+__/, '').slice(0, 120);
 }
 
@@ -903,10 +931,11 @@ export function dotsOf(state: Pick<SentinelState, 'runs'>, id: string, now: numb
 /** Something on Sentinel's page that waits for you, with what you'd do about it. */
 export type Need =
   | { readonly kind: 'merge'; readonly key: string; readonly sentinel: Sentinel; readonly run: RunSummary; readonly title: string; readonly detail: string }
+  | { readonly kind: 'ask'; readonly key: string; readonly sentinel: Sentinel; readonly ask: BotAsk; readonly title: string; readonly detail: string }
   | { readonly kind: 'draft' | 'changed' | 'failing' | 'trouble'; readonly key: string; readonly sentinel: Sentinel; readonly title: string; readonly detail: string };
 
 /**
- * What needs you, first on the page: runs waiting for your Merge, sentinels Claude changed (they
+ * What needs you, first on the page: runs waiting for your Merge, questions they asked you, sentinels Claude changed (they
  * wait to be turned on again), ones paused after failures, ones that can't watch, and drafts (made,
  * never turned on nor run). Each once, the most pressing first.
  */
@@ -918,17 +947,22 @@ export function needsOf(state: SentinelState, scope?: string): Need[] {
     if (run.state !== 'needs-you') continue;
     const s = items.find((i) => i.id === run.sentinelId);
     if (!s) continue;
-    out.push({ kind: 'merge', key: `run:${run.id}`, sentinel: s, run, title: run.pr ? `${s.name} wants to merge #${run.pr.number}` : `${s.name} waits for you`, detail: headlineOf(run) });
+    out.push({ kind: 'merge', key: `run:${run.id}`, sentinel: s, run, title: run.pr ? `${botOf(s).name} wants to merge #${run.pr.number}` : `${botOf(s).name} waits for you`, detail: headlineOf(run) });
+  }
+  for (const { ask, sentinelId } of state.chats?.chats ?? []) {
+    const s = ask && items.find((i) => i.id === sentinelId);
+    if (s && !out.some((n) => n.sentinel.id === s.id)) out.push({ kind: 'ask', key: `ask:${ask.id}`, sentinel: s, ask, title: `${botOf(s).name} asks`, detail: ask.text });
   }
   for (const s of items) {
     // A teammate's: theirs to see to.
     if (s.from && !s.from.edit) continue;
-    if (s.paused && s.pausedWhy === CLAUDE_CHANGED) out.push({ kind: 'changed', key: `s:${s.id}`, sentinel: s, title: `Your agent changed what “${s.name}” can do`, detail: 'Look it over, then turn it on again' });
-    else if (s.paused && s.pausedWhy) out.push({ kind: 'failing', key: `s:${s.id}`, sentinel: s, title: `${s.name}: ${pausedWords(s) ?? 'paused'}`, detail: headlineOf(lastRunOf(state, s.id) ?? { headline: '', state: 'failed' }) });
-    else if (!s.paused && troubleOf(state, s)) out.push({ kind: 'trouble', key: `s:${s.id}`, sentinel: s, title: `${s.name} can’t watch`, detail: troubleOf(state, s)! });
+    if (s.paused && s.pausedWhy === CLAUDE_CHANGED) out.push({ kind: 'changed', key: `s:${s.id}`, sentinel: s, title: `What ${botOf(s).name} may do has changed`, detail: 'Look it over, then turn it on again' });
+    else if (s.paused && s.pausedWhy) out.push({ kind: 'failing', key: `s:${s.id}`, sentinel: s, title: `${botOf(s).name}: ${pausedWords(s) ?? 'paused'}`, detail: headlineOf(lastRunOf(state, s.id) ?? { headline: '', state: 'failed' }) });
+    else if (!s.paused && troubleOf(state, s)) out.push({ kind: 'trouble', key: `s:${s.id}`, sentinel: s, title: `${botOf(s).name} can’t watch`, detail: troubleOf(state, s)! });
   }
   for (const s of items) {
-    if (s.from?.edit !== false && s.paused && !s.pausedWhy && !lastRunOf(state, s.id)) out.push({ kind: 'draft', key: `s:${s.id}`, sentinel: s, title: `“${s.name}” is ready: look it over`, detail: [scheduleSentence(s.trigger, nameOf), doesLine(s)].join(' · ') });
+    // Without a job there is nothing to turn on: it is still being told, in its chat.
+    if (s.from?.edit !== false && s.paused && !s.pausedWhy && !isNewborn(s) && !lastRunOf(state, s.id)) out.push({ kind: 'draft', key: `s:${s.id}`, sentinel: s, title: `${botOf(s).name} is ready: look it over`, detail: [scheduleSentence(s.trigger, nameOf), doesLine(s)].join(' · ') });
   }
   return out;
 }
@@ -962,10 +996,10 @@ export function startingPoints(recipes: readonly Recipe[], per = 4): Array<{ rea
   return START_GROUPS.map((g) => ({ label: g.label, recipes: g.ids.flatMap((id) => recipes.filter((r) => r.id === id)).slice(0, per) })).filter((g) => g.recipes.length);
 }
 
-/** The toolbar's line under Sentinel: how it's doing ("8 watching · next at 7:00 · 2 need you"), or what it is. */
-export function sentinelSubtitle(state: SentinelState): string {
+/** The toolbar's line under Sentinel: how it's doing ("8 watching · next at 7:00 · 2 need you"), or what it is. `friends`: what friends wait for. */
+export function sentinelSubtitle(state: SentinelState, friends = 0): string {
   if (!state.items.length) return 'Things Beluga keeps an eye on for you';
-  const needs = needsOf(state).length;
+  const needs = needsOf(state).length + friends;
   const on = state.items.filter((s) => !s.paused);
   const soonest = on.map((s) => state.nextAt[s.id]).filter((n): n is number => n !== undefined).sort((a, b) => a - b)[0];
   return [on.length ? `${on.length} watching` : 'Nothing watching', ...(soonest !== undefined ? [`next at ${clockOf(soonest)}`] : []), ...(needs ? [`${needs} ${needs === 1 ? 'needs' : 'need'} you`] : [])].join(' · ');

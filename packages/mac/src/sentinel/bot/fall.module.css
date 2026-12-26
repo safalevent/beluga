@@ -1,0 +1,230 @@
+/* A whale and a bowl of petunias, out of the sky (Fall.tsx). How they come down is in leap.module.css; here is what they fall through. Transforms only. */
+
+.sky {
+  --cloud: color-mix(in srgb, #fff 58%, transparent);
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+:root[data-theme='dark'] .sky {
+  --cloud: color-mix(in srgb, var(--coat) 13%, transparent);
+}
+.sky[data-on='always'] {
+  /* Not over the words under them. */
+  bottom: 38px;
+  --cloud: color-mix(in srgb, var(--coat) 26%, transparent);
+  mask: linear-gradient(transparent, #000 26% 74%, transparent);
+}
+.far,
+.near,
+.rests {
+  position: absolute;
+  inset: 0;
+}
+.way {
+  position: relative;
+  display: block;
+}
+.far .way {
+  height: 620px;
+}
+.near .way {
+  height: 1100px;
+}
+.cloud,
+.wind {
+  position: absolute;
+  translate: -50% 0;
+}
+.cloud {
+  overflow: visible;
+}
+.cloud path {
+  fill: var(--cloud);
+}
+.far .cloud {
+  opacity: 0.6;
+}
+.wind {
+  width: 2.5px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--coat) 46%, transparent);
+}
+
+/* Once: up and past, as fast as they fall, until the sea is there. */
+.sky[data-on='once'] .far {
+  animation: past 1.06s linear both;
+  --down: 620px;
+}
+.sky[data-on='once'] .near {
+  animation: past 1.06s linear both;
+  --down: 1100px;
+}
+.sky[data-on='once'] :is(.far, .near) .way {
+  top: calc(var(--down) * -1 - 80px);
+}
+@keyframes past {
+  from {
+    transform: translateY(calc(var(--down) + 344px));
+  }
+}
+.rests {
+  animation: rest 0.34s 0.74s cubic-bezier(0.2, 0.6, 0.4, 1) both;
+}
+@keyframes rest {
+  from {
+    transform: translateY(300px);
+  }
+}
+
+/* Always. */
+.sky[data-on='always'] .far {
+  animation: onwards 2.6s linear infinite;
+  --down: 620px;
+}
+.sky[data-on='always'] .near {
+  animation: onwards 1.9s linear infinite;
+  --down: 1100px;
+}
+@keyframes onwards {
+  to {
+    transform: translateY(calc(var(--down) * -1));
+  }
+}
+
+/* ---------- the sea, coming up ---------- */
+
+.back,
+.shore {
+  position: absolute;
+  right: 0;
+  bottom: -1px;
+  left: 0;
+  width: 100%;
+  pointer-events: none;
+  animation: comes 0.42s 0.8s cubic-bezier(0.25, 0.7, 0.4, 1) both;
+}
+.back {
+  height: 78px;
+}
+.shore {
+  z-index: 1;
+  height: 52px;
+  animation-delay: 0.84s;
+}
+.back path {
+  fill: color-mix(in srgb, var(--coat) calc(var(--swell) + 6%), var(--bg));
+}
+.shore path {
+  fill: color-mix(in srgb, var(--coat) calc(var(--swell) + 20%), var(--bg));
+}
+@keyframes comes {
+  0% {
+    transform: translateY(170%);
+  }
+  70% {
+    transform: translateY(-9%);
+    animation-timing-function: ease-in-out;
+  }
+}
+
+/* ---------- who lands in it ---------- */
+
+.lands,
+.bowl {
+  /* Drops are the sea's own colour, deeper: they are seen against the sky. */
+  --drop: color-mix(in srgb, var(--coat) 68%, var(--bg));
+  --edge: color-mix(in srgb, var(--coat-line) 70%, transparent);
+  position: relative;
+  display: block;
+  --hits: 1.06s;
+}
+.lands[data-again] {
+  --hits: 0.3s;
+}
+.bowl {
+  --late: 0.13s;
+  --hits: 1.19s;
+  --dip: 21px;
+}
+
+/* ---------- on its way still ---------- */
+
+.falling {
+  position: relative;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  height: 208px;
+  overflow: hidden;
+  animation: appear 0.4s var(--ease-out) both;
+}
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+.pair {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+.rocks {
+  display: block;
+  animation: rocks 2.3s ease-in-out infinite alternate;
+}
+.rocks[data-small] {
+  margin-top: -34px;
+  animation: tumbles 1.7s ease-in-out infinite alternate;
+}
+@keyframes rocks {
+  0% {
+    transform: translate(-5px, 4px) rotate(-9deg);
+  }
+  45% {
+    transform: translate(2px, -6px) rotate(4deg);
+  }
+  100% {
+    transform: translate(6px, 3px) rotate(11deg);
+  }
+}
+@keyframes tumbles {
+  0% {
+    transform: translate(3px, -7px) rotate(19deg);
+  }
+  100% {
+    transform: translate(-4px, 9px) rotate(-17deg);
+  }
+}
+.words {
+  position: relative;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+/* Without motion they are where they would end up. */
+:root[data-motion='reduce'] :is(.far, .near, .rests, .back, .shore, .falling, .rocks) {
+  animation: none !important;
+}
+:root[data-motion='reduce'] .sky[data-on='always'] .near {
+  display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .far,
+  .near,
+  .rests,
+  .back,
+  .shore,
+  .falling,
+  .rocks {
+    animation: none !important;
+  }
+  .sky[data-on='always'] .near {
+    display: none;
+  }
+}

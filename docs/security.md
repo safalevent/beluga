@@ -8,8 +8,9 @@ Inviting someone exposes your agent, with your permissions, to other people. Bel
 - **Nobody can speak for someone else.** Everyone has their own signing key (kept in `~/.beluga/identity.json`), their id comes from it, and **every message is signed**. Not even the host relaying the room can forge a message from you, so a trust level you gave someone can't be borrowed. Requests that act on your computer must be fresh: an old one replayed later is dropped. If `identity.json` is there but can't be read, Beluga leaves it as it is (a new key would make you someone else to your friends) and runs on a temporary identity, saying so in its log: restore the file from a backup, or move it aside to get a new identity.
 - **You decide how much each person may do**: can't use your agent, ask each time, trusted, or full trust (see *Working with people*). Unanswered approvals are declined after 5 minutes.
 - **Reaching outside your shared folders asks you.** Friends' requests use your shared folders; reading anything else, shell commands, web requests and edits outside a `:rw` folder ask you first, even ones Claude Code would normally auto-approve. Only **full trust** skips these. An edit outside every shared folder gets its own card: Allow once, Always (that one folder, the git repository the file is in, for that person, until Beluga quits) or Deny. Settings › People & access › Edits outside shared folders set to Never refuses these edits instead, as before. Guests are always refused there. Folders are checked where they really are: a link inside a shared folder can't reach a file outside it, and a harmlessly named link to a key is still refused as the key.
-- **Editing files never quietly becomes running commands.** A friend's change to a file that makes code run later (git hooks and `.git/config`, `.claude/` and `.mcp.json`, `.vscode/`, `.husky/`, `.envrc`, `package.json`, `Makefile`, CI workflows, shell start-up files, login items, `.command` files) asks you every time, even in a `:rw` folder, with only **Allow once** and **Decline**. Only **full trust** skips it.
+- **Editing files never quietly becomes running commands.** A friend's change to a file that makes code run later (git hooks and `.git/config`, `.claude/` and `.mcp.json`, `.vscode/`, `.husky/`, `.envrc`, `package.json`, `beluga.json`, `Makefile`, CI workflows, shell start-up files, login items, `.command` files) asks you every time, even in a `:rw` folder, with only **Allow once** and **Decline**. Only **full trust** skips it.
 - **Commands from friends are yours to approve.** A friend (or their agent) asking to run a command on your computer always shows you the exact command first, unless you fully trust them. It runs with no input, a time limit and capped output, and you get a notice afterwards.
+- **A setup command asks before it first runs.** Your agent finds a project's setup command in files that other people can write: a README, a pull request, a friend's branch. So Beluga never starts one before you say yes to that exact command, whatever **My agent asks before commands** says, and your No holds. When Beluga knows that someone below Full trust can have shaped the files, the card names them and a plain yes counts one time. It can miss that, so the card doesn't depend on it. An external agent's own card, which lets it save a setup command, is not that yes: the setup's card still asks, with the whole command. With `set_project_setup`, the command can't name a `.env` file or a key, and an unattended run on a factory can't set one that it may not run itself. Your yes covers the command, not the files it runs: `make setup` follows the Makefile in that worktree. See "Setup asks once for each new command" in [docs/how-it-works.md](how-it-works.md).
 - **A chat run never makes a worktree by hand.** Runs in the room, a DM or a group, and a friend's request in your project, may not run `git worktree add` or `git clone`: code work starts in a worktree Beluga makes in its own folder (`task_start`). Whoever asked follows that worktree as a viewer only at Trusted or Full trust.
 - **A friend's request can't run on and on.** It stops after 30 minutes unless you allow more time on the card it shows you 5 minutes before (there is no turn limit), after asking you to approve 8 steps, or when you decline 2 in a row, and the friend is told why. It takes at most 4 screenshots, commands like `screencapture` included.
 - **Secrets stay put unless you send one yourself.** `.env` files, keys, `.ssh`, `.aws` and similar are never shared or readable by friends' requests, and commands or asks to their agent that touch them are refused, whatever the trust level. A friend can only ask for one secret file at a time (`get_file`): you then get a separate approval that says what it is ("kay's agent wants your private SSH key id_ed25519"), every time, with only **Allow once** and **Decline**. Trust, rules and Always never cover it. If you allow it, Beluga sends that one file (no agent reads it), and their agent is told you approved it. Beluga's own private files in `~/.beluga` (your identity, settings, rules) and the keychains are never sent, whoever approves.
@@ -260,6 +261,24 @@ The Antigravity CLI (`agy acp`) asks before its commands, its writes and its MCP
 - It signs in with what the Antigravity CLI already has (your Google account, in the system keychain). Beluga never sees or stores that sign-in.
 - Its own notes for a conversation (`~/.gemini/antigravity-cli/brain/<conversation>`) are written without asking you. Nothing else outside the run's folders is.
 
+## A whale shared with a friend (BLG-1825)
+
+A friend's whale may run on your computer while theirs is away, once you accepted it ([the pod](sentinel-bots.md#11-shared-with-a-friend), `src/core/friend-share/whales.ts`). A friend wrote what it does, so it is held to what a friend may do here:
+
+- **Nothing before your yes.** The card shows every step, all of what each would run, the project it works in, its limits, its access and what is missing. **Accept** and **Use It** are on the computer only: the phone never has the code, so it tells you and can say no.
+- **None of your variables.** Its scripts, service calls, sources and triggers get the variables the whale holds itself and the basics (`PATH`, `HOME`, language, temp folder, its time zone). Your shell's, your projects', Settings' and Beluga's connections' stay out. The mark that says so is on the whale itself, not only in the list of shares: without the list it runs nothing.
+- **Its agent steps are a friend's request.** They run through the gateway (`TaskServer.runHere`) with your trust in that friend, your capabilities and rules, the approval cards, the folder limits and the scrubbed environment. When a step needs a yes and nobody is there, the run is left for their computer. Its Sentinel tools reach that one whale only. It gets no Beluga tools, no board and no threads.
+- **No secrets by file.** A script or a command that names a credential file is refused.
+- **What your computer executes changes only by your hand.** A friend's change to a script, a prompt, an address, a trigger, the access or the project waits for **Use It**, and so does running more often, longer or without a limit (it is your plan it uses), unless you trust them fully (`whaleLine`: anything it doesn't know to be harmless waits). A yes is to the version you saw. A name a friend gives it counts at once on the screen, but an agent of yours is told only a name you agreed to.
+- **A variable goes once, after a yes.** Only a name the whale uses, in the version you agreed to, can be asked for. The value goes over the live encrypted link, into the whale's own variables there. It waits in no outbox and no mailbox, and no chat, notification, log, state or report has it. It goes when the sharing ends.
+- **What leaves is cleaned.** Reports, outputs and numbers go without the values of its variables, without values of yours that look like credentials by their name, and without what looks like a key. A definition with a key written in it isn't sent.
+- **What stays private.** Your chat with it, and what it knows about you, go into nothing the other one reads: its runs and thoughts work without them. What it reported and thought before you shared it stays with you; only its numbers go, once. A thought that started a run doesn't go with that run.
+- **What arrives is data.** Each message counts only from the friend of that share, and is checked and bounded. A run counts at its home only when it began while the two computers were apart, and can't take the place of one of yours. An event the friend's computer couldn't handle counts only for that absence, five at most, and only for a whale that watches one. A run or a number from there starts no other whale and no thought. Numbers fill no column that opens a path, runs a whale or signs a file, a row from there starts nothing, and how yours are shown stays. Your agent is told that a report from there is another person's words. A friend's words are shown without views, pictures, HTML and other blocks that would act on your computer (`inert.ts`).
+- **Not twice.** One that changes something steps in only after a goodbye, counted from when it was said, and its home waits for the friend's word before it starts it again.
+- **It doesn't mend itself alone.** On the friend's computer a whale asks before it changes itself: a change there counts as that person's.
+
+A script step you accepted runs as you, as a command from a friend you approved does. It can read the files you can read. Read the steps before you accept, and give Full trust only to someone who may run anything on your computer.
+
 ## Machines: your computers
 
 Your Beluga app can drive your other computers (a Mac mini, a cloud server, a Linux box): see
@@ -478,6 +497,22 @@ worktree, plan, sentinel or task, the daemon checks if people can see it and edi
 the people the owner lets in, or an admin may act on one that people can't edit. A message runs on its sender's own sign-in, never on the owner's. The access book
 is kept in the factory's folder, readable only by its user. A member's screen never gets another
 member's Private item.
+
+**The tools of an agent on a factory.** A run there acts for one member, and its tools find, read and
+search the chats that this member's app shows, no others (`src/factory/run-view.ts`). Sending, merging,
+archiving, restoring, deleting, settling and Full Autopilot pass the same check as the member's own
+click. A chat the member can't see has the same answer as one that does not exist. The daemon sets the
+member, and no argument of a tool changes it:
+
+- A message that a member wrote, or that their own agent sent from their computer: that member.
+- A message or a thread that an agent sent: the member that agent's run acted for.
+- A run that goes on, or a notice from Beluga: the member the last run in that chat acted for, also after a
+  restart (`src/factory/acts-book.ts`). Nobody, when another member's work or click set it going.
+- A sentinel's step: the sentinel's owner. An unlocked sentinel's: nobody.
+- A run with the words of two members in it: nobody.
+
+A run that acts for nobody sees what isn't Private, and its own chat. These rules are for Beluga's
+own tools: every run on a factory is one Linux user (see the next paragraph).
 
 **A member's agent and the factory's chats.** The chat tools of a member's own agent (`list_chats`,
 `read_chat`, `search_chats`, `send_to_chat`) reach the factory's chats over the member's link. They show no

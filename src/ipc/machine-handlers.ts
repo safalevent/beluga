@@ -179,6 +179,7 @@ export const MACHINE_HANDLERS = {
   'machines.ready.start': (s, origin, name, plastic) => readyingOf(s, () => machinesOf(s)?.hereName() ?? os.hostname()).start(origin, name, plastic, memberAsking()),
   'machines.ready.status': (s, id) => readyingOf(s).status(id) ?? null,
   'machines.ready.install': (s, id) => readyingOf(s).install(id),
+  'machines.ready.say': (s, id, command, yes) => readyingOf(s).say(id, command, yes),
   // Whose it is comes from the link's certificate, as above.
   'machines.bring.next': (s, id) => bringReceiverOf(s).next(memberAsking(), id),
   'machines.bring.put': (s, id, piece) => bringReceiverOf(s).put(memberAsking(), id, piece),
@@ -248,6 +249,8 @@ export const MACHINE_HANDLERS = {
   'machines.outbox': (s, id, channel) => needMachines(s).outbox.list(id, channel),
   'machines.outbox.add': (s, id, call) => leaveForMachine(needMachines(s), id, call.method, call.args),
   'machines.outbox.cancel': (s, id) => needMachines(s).outbox.cancel(id),
+  'machines.later.add': (s, id, item, change) => needMachines(s).changeLater(id, item, change),
+  'machines.later.cancel': (s, id, item) => needMachines(s).undoLater(id, item),
   'machines.copy': (s) => copyViewOf(s),
   'machines.copy.keepHere': (s) => keepHere(s, belugaHome()),
   'machines.copy.makeMine': (s) => makeItMine(s, belugaHome(), { name: computerName(), platform: platformHere(), mark: hardwareMarkHere() }),

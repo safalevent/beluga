@@ -40,6 +40,8 @@ export interface RunThereResult extends ShellReply, ArtifactsAnswer {
   readonly copy?: CopyLeft;
   /** Changed files that stayed here: secrets never travel. */
   readonly secretsLeft?: number;
+  /** The project's setup there waits for a yes, or didn't run (`why`). */
+  readonly setup?: { readonly command: string; readonly why?: string };
 }
 
 /** Short-lived worktrees made for run_there and run_on_place, until they're removed (~/.beluga/factory/run-there.json on a factory, ~/.beluga/run-on-place.json on your computers). */

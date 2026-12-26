@@ -103,7 +103,7 @@ export function sentinelGraph(s: Sentinel, opts: WorkflowOptions = {}): Graph {
     if (!edges.some((x) => x.id === id)) edges.push({ id, ...e });
   };
   const other = (id: string): string =>
-    node({ id: cleanId(`sentinel:${id}`), type: 'service', label: (nameOf(id) ?? 'Another sentinel').slice(0, 80), sublabel: 'Another sentinel', links: [{ label: 'Open it', href: `sentinel:${id}` }] });
+    node({ id: cleanId(`sentinel:${id}`), type: 'service', label: (nameOf(id) ?? 'Another whale').slice(0, 80), sublabel: 'Another whale', links: [{ label: 'Open it', href: `sentinel:${id}` }] });
 
   // What starts it (another sentinel, for `after`).
   const on = node({ id: 'on', type: 'milestone', label: scheduleSentence(s.trigger, nameOf).slice(0, 80), sublabel: s.paused ? 'Paused' : 'Watching', ...(s.paused ? { status: 'idle' as const } : {}), details: `**Starts** ${scheduleSentence(s.trigger, nameOf)}\n\n**Access** ${ACCESS_INFO[s.access].label}: ${ACCESS_INFO[s.access].sentence}.` });

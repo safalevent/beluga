@@ -1,0 +1,696 @@
+/* A sentinel's own page (BotChat.tsx): its face and name on top, its chat, and Details beside it. */
+
+.grow {
+  flex: 1;
+}
+.talk {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.theirs {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  padding: 0 24px 40px;
+}
+.theirs > * + * {
+  margin-top: 14px;
+}
+
+/* ---------- who it is ---------- */
+
+.head {
+  container: bothead / inline-size;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  position: relative;
+  min-height: 60px;
+  padding: 4px 14px 5px 14px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--coat) var(--sky, 18%), var(--bg));
+}
+:root[data-theme='dark'] .head {
+  --sky: 15%;
+  --swell: 19%;
+}
+.head > svg {
+  height: 24px;
+}
+.head > :not(svg) {
+  position: relative;
+}
+.theirs > .head {
+  margin: 0 -24px;
+}
+.portrait {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 66px;
+  height: 50px;
+  margin-right: 4px;
+  padding: 0;
+  border: 0;
+  border-radius: 16px;
+  background: none;
+  outline: none;
+  cursor: default;
+  transition: background var(--dur-fast);
+}
+.portrait:not(:disabled):hover,
+.portrait[data-state='open'] {
+  background: var(--bg-hover);
+}
+.portrait:focus-visible {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 60%, transparent);
+}
+/* It fell all the way here. */
+.dropsIn {
+  display: block;
+  --sky-high: -84px;
+  --dip: 11px;
+}
+/* It can look otherwise: always there, small. */
+.brush {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--bg-raised);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.18);
+  color: var(--text-2);
+}
+.portrait:not(:disabled):hover .brush {
+  color: var(--text);
+}
+.who {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.name,
+.jobName {
+  max-width: 100%;
+  margin-left: -5px;
+  padding: 0 5px;
+  border: 0;
+  border-radius: 6px;
+  outline: none;
+  background: none;
+  font: inherit;
+  color: var(--text);
+  text-overflow: ellipsis;
+  field-sizing: content;
+}
+.name {
+  /* Not of the line under it, which may be shorter. */
+  max-width: min(340px, 56cqw);
+  align-self: flex-start;
+  font-size: 17px;
+  font-weight: 660;
+  letter-spacing: -0.017em;
+  line-height: 22px;
+}
+.jobName {
+  flex: none;
+  min-width: 0;
+  margin-right: -5px;
+  font-weight: 560;
+  color: var(--text);
+}
+.name:not(:read-only):is(:hover, :focus),
+.jobName:not(:read-only):is(:hover, :focus) {
+  background: var(--bg-hover);
+}
+.job {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12.5px;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.job > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.job > * + span::before {
+  content: '·';
+  margin-right: 6px;
+}
+.head > :is(button, span):not(.portrait, .grow) {
+  flex: none;
+}
+
+/* The number it keeps, where you see it from its chat. */
+.glance {
+  width: 270px;
+  margin-right: 12px;
+}
+
+@container bothead (max-width: 960px) {
+  .glance {
+    display: none;
+  }
+}
+@container bothead (max-width: 700px) {
+  .where {
+    display: none;
+  }
+}
+
+@container bothead (max-width: 460px) {
+  .job > span {
+    display: none;
+  }
+}
+
+/* ---------- its chat ---------- */
+
+/* In the chat's 26 pt gutter: a little wider than it, so it isn't smaller than a person's face. */
+.face {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+}
+.said[data-folded] {
+  max-height: 260px;
+  overflow: hidden;
+}
+.link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 12px;
+  color: var(--accent);
+  cursor: default;
+}
+.link:hover {
+  text-decoration: underline;
+}
+.foot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 5px;
+  font-size: 12px;
+  color: var(--text-3);
+}
+/* A thought behind its words: two small bubbles going up to it, and the line itself, quiet. */
+.thought {
+  position: relative;
+  margin: 1px 0 5px;
+  padding-left: 19px;
+  font-size: 12.5px;
+  font-style: italic;
+  line-height: 1.45;
+  color: color-mix(in srgb, var(--text-2) 70%, var(--text-3));
+  text-wrap: pretty;
+}
+.thought button {
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: default;
+}
+.thought button svg {
+  margin-left: 5px;
+  opacity: 0.6;
+}
+.thought button:is(:hover, :focus-visible, [aria-expanded='true']) {
+  color: var(--text);
+}
+.thought i,
+.thought i::before {
+  position: absolute;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--text) 22%, transparent);
+}
+.thought i {
+  top: 4px;
+  left: 5px;
+  width: 8px;
+  height: 8px;
+}
+.thought i::before {
+  content: '';
+  top: 7px;
+  left: -5px;
+  width: 4px;
+  height: 4px;
+}
+/* A report from before the newest: one line of it, the rest a click away. */
+.past.past {
+  padding-block: 0;
+}
+.older {
+  flex: 1;
+  min-width: 0;
+  max-width: 760px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 30px;
+  margin-left: -10px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 9px;
+  outline: none;
+  background: none;
+  font: inherit;
+  font-size: 13.5px;
+  text-align: left;
+  color: var(--text-2);
+  cursor: default;
+  transition: background var(--dur-fast);
+}
+.older:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.older:focus-visible {
+  box-shadow: var(--focus-ring);
+}
+.older i {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--coat);
+}
+.older i[data-tone='error'] {
+  background: var(--error);
+}
+.older span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.older time {
+  flex: none;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-3);
+}
+.older svg {
+  flex: none;
+  color: var(--text-3);
+}
+/* What a report comes down to. */
+.point {
+  margin: 2px 0 4px;
+  font-size: 18px;
+  font-weight: 640;
+  letter-spacing: -0.017em;
+  line-height: 1.3;
+  color: var(--text);
+}
+.point.point * {
+  font-weight: inherit;
+  font-size: inherit;
+  line-height: inherit;
+}
+
+/* Where it asks in its chat: large, but not across a wide window. */
+.taps {
+  max-width: 460px;
+  margin-top: 10px;
+}
+.taps:empty {
+  display: none;
+}
+.answers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 9px;
+}
+.waking {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 var(--composer-inset, 24px) 8px;
+  padding: 9px 10px 9px 16px;
+  border-radius: 14px;
+  background: var(--bg-sunken);
+  box-shadow: 0 0 0 1px var(--hairline);
+  font-size: 14px;
+  color: var(--text-2);
+}
+.waking[data-tone='error'] {
+  background: color-mix(in srgb, var(--error) 7%, var(--bg));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--error) 22%, transparent);
+}
+.wakingText {
+  flex: 1;
+  min-width: 0;
+}
+.wakingText strong {
+  font-weight: 580;
+  color: var(--text);
+}
+
+/* What a new one is going to do, before it is turned on. */
+.plan {
+  flex: none;
+  margin: 0 var(--composer-inset, 24px) 8px;
+  padding: 13px 10px 10px 16px;
+  border-radius: 16px;
+  background: var(--bg-raised);
+  box-shadow: 0 0 0 1px var(--hairline-strong);
+  font-size: 13.5px;
+  animation: meet 0.36s var(--ease-out) both;
+}
+.planLines {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: 0;
+}
+.planLines > div {
+  display: flex;
+  gap: 12px;
+}
+.planLines dt {
+  flex: none;
+  width: 62px;
+  color: var(--text-3);
+}
+.planLines dd {
+  min-width: 0;
+  margin: 0;
+  color: var(--text);
+}
+.planFoot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 11px;
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+
+/* ---------- before anything was said ---------- */
+
+.meet {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  max-width: 560px;
+  margin: 0 auto;
+  padding: 24px;
+  text-align: center;
+  animation: meet 0.5s var(--ease-out) both;
+}
+@keyframes meet {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+.meetTitle {
+  margin: 18px 0 0;
+  font-size: 21px;
+  font-weight: 640;
+  letter-spacing: -0.017em;
+  color: var(--text);
+  text-wrap: balance;
+}
+.meetLine {
+  max-width: 420px;
+  margin: 6px 0 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--text-2);
+  text-wrap: pretty;
+}
+.starts {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  margin-top: 18px;
+}
+.start {
+  padding: 7px 14px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--bg-raised);
+  box-shadow: 0 0 0 1px var(--hairline);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--text);
+  cursor: default;
+  transition: background var(--dur-fast);
+}
+.start:not(:disabled):hover {
+  background: var(--bg-hover);
+}
+
+/* ---------- how it looks ---------- */
+
+.look {
+  z-index: 60;
+  padding: 10px;
+  border-radius: 14px;
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-pop);
+  animation: look 0.16s var(--ease-out);
+  transform-origin: var(--radix-popover-content-transform-origin);
+}
+@keyframes look {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+/* What you call it: a field like the one over its chat, and another name one click away. */
+.lookName {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.lookName input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 9px;
+  outline: none;
+  background: var(--bg-hover);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+}
+.lookName input:focus {
+  box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--accent) 60%, transparent);
+}
+.lookHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+/* Five across; what there is more of scrolls under the colours. */
+.lookSpecies {
+  display: grid;
+  grid-template-columns: repeat(5, 84px);
+  gap: 4px;
+  max-height: 292px;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+:is(.lookSpecies, .lookTints)[hidden] {
+  display: none;
+}
+.lookOne {
+  display: grid;
+  place-items: center;
+  height: 70px;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  outline: none;
+  cursor: default;
+}
+.lookOne:hover {
+  background: var(--bg-hover);
+}
+/* Chosen: a ring, so the animal keeps its own ground. */
+.lookOne[aria-checked='true'] {
+  background: var(--bg-hover);
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+.lookTints {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 8px;
+  padding: 9px 6px 2px;
+  border-top: 1px solid var(--hairline);
+}
+.lookTint {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 2px solid;
+  border-radius: 50%;
+  outline: none;
+  cursor: default;
+}
+.lookTint[aria-checked='true'] {
+  box-shadow:
+    0 0 0 2px var(--bg-raised),
+    0 0 0 4px var(--accent);
+}
+:is(.lookOne, .lookTint):focus-visible {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 60%, transparent);
+}
+
+/* ---------- Details ---------- */
+
+.details {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.detailsHead {
+  flex: none;
+  padding: 10px 14px 12px;
+  border-bottom: 1px solid var(--hairline);
+}
+.detailsTitle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 -4px 10px;
+}
+.detailsTitle h2 {
+  flex: 1;
+  margin: 0;
+  font-size: 15px;
+  font-weight: 640;
+  letter-spacing: -0.014em;
+}
+.detailsBody {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 14px;
+  background: var(--bg-sunken);
+}
+.detailsBody > * + * {
+  margin-top: 12px;
+}
+.limits {
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--bg-raised);
+  box-shadow: 0 0 0 1px var(--hairline);
+}
+
+/* ---------- Memory ---------- */
+
+.size {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-2);
+}
+.size strong {
+  font-size: 22px;
+  font-weight: 620;
+  letter-spacing: -0.015em;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.sizeBar {
+  display: flex;
+  gap: 2px;
+  height: 10px;
+  margin-top: 10px;
+  border-radius: 5px;
+  overflow: hidden;
+}
+.sizeBar > i {
+  min-width: 3px;
+}
+:is(.sizeBar, .sizeKey) i {
+  background: #7da9d6;
+}
+:is(.sizeBar, .sizeKey) i[data-kind='documents'] {
+  background: #e0b06c;
+}
+:is(.sizeBar, .sizeKey) i[data-kind='numbers'] {
+  background: #7fbfa3;
+}
+:is(.sizeBar, .sizeKey) i[data-kind='chat'] {
+  background: #a9a2cf;
+}
+.sizeKey {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  color: var(--text-2);
+}
+.sizeKey > li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.sizeKey i {
+  width: 8px;
+  height: 8px;
+  border-radius: 3px;
+}
+.sizeKey span {
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.remember {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--hairline);
+  font-size: 13px;
+}
+.rememberHint {
+  margin: 6px 0 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-3);
+}

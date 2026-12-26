@@ -1,0 +1,82 @@
+/* What a sentinel wants you to tap (Ctas.tsx): on its card, in its chat, when it comes by. */
+.ctas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.cta {
+  flex: 1 1 0;
+  min-width: max-content;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 40px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 12px;
+  outline: none;
+  background: color-mix(in srgb, var(--text) 9%, transparent);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 590;
+  letter-spacing: -0.008em;
+  white-space: nowrap;
+  color: var(--text);
+  cursor: default;
+  transition:
+    background var(--dur-fast),
+    scale var(--dur-fast) var(--ease-out);
+}
+:root[data-theme='dark'] .cta {
+  background: color-mix(in srgb, var(--text) 15%, transparent);
+}
+.cta:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--text) 14%, transparent);
+}
+:root[data-theme='dark'] .cta:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--text) 21%, transparent);
+}
+.cta:active:not(:disabled) {
+  scale: 0.975;
+}
+.cta.main {
+  flex-grow: 1.35;
+  background: var(--control-accent);
+  color: var(--on-accent);
+}
+:root[data-theme='dark'] .cta.main {
+  background: var(--control-accent);
+}
+.cta.main:hover:not(:disabled),
+:root[data-theme='dark'] .cta.main:hover:not(:disabled) {
+  background: var(--control-accent-hover);
+}
+.cta.main[data-tone='merge'],
+:root[data-theme='dark'] .cta.main[data-tone='merge'] {
+  background: var(--merge);
+  color: #fff;
+}
+.cta.main[data-tone='merge']:hover:not(:disabled),
+:root[data-theme='dark'] .cta.main[data-tone='merge']:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--merge) 88%, #000);
+}
+.cta:disabled {
+  opacity: 0.5;
+}
+.cta:focus-visible {
+  box-shadow: 0 0 0 2px var(--bg-raised), var(--focus-ring);
+}
+.ctas[data-slim] {
+  gap: 6px;
+}
+.ctas[data-slim] .cta {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 8px;
+  font-size: 12.5px;
+}
+.ctas[data-slim] .cta svg {
+  width: 12px;
+  height: 12px;
+}

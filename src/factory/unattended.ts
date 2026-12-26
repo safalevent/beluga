@@ -92,7 +92,8 @@ export function unattendedVeto(toolName: string, input: Record<string, unknown>,
   }
   if (SENDS.has(toolName)) return refuse('sending something out of the factory');
   if (PUTS_AWAY.has(toolName)) return refuse('archiving or deleting a chat');
-  if (toolName !== 'Bash' && toolName !== 'PowerShell') return undefined;
+  // A setup command runs in each new worktree: judged as if it ran here.
+  if (toolName !== 'Bash' && toolName !== 'PowerShell' && toolName !== 'mcp__beluga__set_project_setup') return undefined;
   const command = typeof input.command === 'string' ? input.command : '';
   if (MERGE.test(command)) return refuse('a merge');
   if (DELETE_BRANCH.test(command)) return refuse('deleting a branch');

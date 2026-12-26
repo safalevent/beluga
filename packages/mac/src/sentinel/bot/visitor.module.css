@@ -1,0 +1,121 @@
+/* One of them comes by (Visitor.tsx): in from the right edge, over the message box, and out again. */
+.visitor {
+  position: fixed;
+  right: 18px;
+  bottom: 116px;
+  z-index: 70;
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  pointer-events: none;
+}
+.visitor > * {
+  pointer-events: auto;
+}
+.body {
+  flex: none;
+  margin: 0 -14px -14px -22px;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: none;
+  cursor: default;
+}
+.says {
+  width: 344px;
+  margin-bottom: 62px;
+  padding: 12px 12px 13px 16px;
+  border-radius: 18px 18px 5px 18px;
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-pop);
+  transform-origin: 100% 100%;
+  animation: says 0.36s 0.76s var(--ease-spring) both;
+}
+@keyframes says {
+  from {
+    opacity: 0;
+    transform: scale(0.72) translateY(8px);
+  }
+}
+.head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 22px;
+}
+.head strong {
+  font-size: 13.5px;
+  font-weight: 640;
+}
+.head span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 12px;
+  color: var(--text-3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.head button {
+  opacity: 0;
+  transition: opacity var(--dur-fast);
+}
+.visitor:hover .head button,
+.head button:focus-visible {
+  opacity: 1;
+}
+.words {
+  display: -webkit-box;
+  margin: 3px 6px 0 0;
+  overflow: hidden;
+  font-size: 17.5px;
+  font-weight: 650;
+  letter-spacing: -0.018em;
+  line-height: 1.24;
+  color: var(--text);
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.why {
+  display: -webkit-box;
+  margin: 5px 6px 0 0;
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--text-2);
+  text-wrap: pretty;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.says > [role='group'] {
+  margin-top: 11px;
+}
+/* It has said it, and dives (Leap.tsx). */
+.visitor[data-leaving] .says {
+  animation: hush 0.15s var(--ease-out) forwards;
+}
+@keyframes hush {
+  to {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+}
+:root[data-motion='reduce'] .says {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .says {
+    animation: none;
+  }
+}
+@media (max-width: 620px) {
+  .visitor {
+    right: 8px;
+    bottom: 128px;
+  }
+  .says {
+    width: min(270px, calc(100vw - 140px));
+  }
+}

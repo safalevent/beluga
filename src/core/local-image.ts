@@ -1,5 +1,6 @@
 import { readFile, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
+import { isProofPicture } from './attachments.js';
 import { isSecretPath } from './shares.js';
 
 /**
@@ -34,7 +35,7 @@ export async function readLocalImage(file: string, have?: ImageVersion): Promise
   const mediaType = PICTURE_TYPES[path.extname(file).toLowerCase()];
   if (!mediaType) throw new Error('Not an image');
   // A link to a secret is refused like the secret itself.
-  if (isSecretPath(file) || isSecretPath(await realpath(file))) throw new Error('That file is private');
+  if ((isSecretPath(file) || isSecretPath(await realpath(file))) && !isProofPicture(file)) throw new Error('That file is private');
   const info = await stat(file);
   if (!info.isFile()) throw new Error('Not an image');
   const version = { size: info.size, mtime: info.mtimeMs };

@@ -15,6 +15,7 @@ const ROWS: McpServerRow[] = [
   { name: 'plugin:vercel:vercel', label: 'vercel', from: 'plugin', where: 'vercel', status: 'needs-auth', canSignIn: true },
   { name: 'claude.ai Gmail', label: 'Gmail', from: 'claude.ai', status: 'needs-auth', canSignIn: false },
   { name: 'linear', label: 'linear', from: 'user', status: 'connected', canSignIn: false },
+  { name: 'granola', label: 'granola', from: 'user', status: 'connected', canSignIn: true },
   { name: 'broken', label: 'broken', from: 'user', status: 'failed', error: 'timed out', canSignIn: false },
 ];
 
@@ -51,6 +52,14 @@ describe('mcp_sign_in', () => {
     expect(await answer).toEqual({ ok: true, text: expect.stringContaining('Signed in to figma') });
     expect(opened).toEqual([PAGE]);
     expect(started).toEqual([{ projects: ['/p/a', '/p/b'], name: 'figma' }]);
+  });
+
+  it('starts a sign-in for a server that is connected without tools', async () => {
+    const { agent, started, finish } = backend();
+    const answer = tools(agent, [], 1_000).signIn('granola');
+    setTimeout(() => finish('granola'), 5);
+    expect((await answer).ok).toBe(true);
+    expect(started.map((s) => s.name)).toEqual(['granola']);
   });
 
   it('still waiting: says the page is open, and a second call waits again without a new page', async () => {

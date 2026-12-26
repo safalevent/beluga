@@ -32,11 +32,23 @@ import { existsSync } from 'node:fs';
 import { runAsAsker } from '../client-context.js';
 import { factoriesOf, factoryExtensionOf, memberPolicyOf } from '../../factory/host.js';
 import { accountOf, askerFor, memberOf, teamBehind } from '../../factory/sentinel-rule.js';
+import { coverFile, launchCoverHere } from '../../factory/cover-launch.js';
+import { readKept, stillThere } from '../../factory/cover-kept.js';
+import { coverHomeOf } from '../../factory/cover-home.js';
+import { COVER_HOLD_MS } from './cover.js';
 import { CHATS_PROJECT } from '../../workspaces/manager.js';
-import { stepAgent } from './model.js';
+import { type Sentinel, stepAgent } from './model.js';
+import { launchWhales, sharedWhaleDeps } from '../friend-share/whale-launch.js';
 import { ownWorkOf } from '../../machines/own-work.js';
 import { keepWidgetSnapshot } from './widgets.js';
 import path from 'node:path';
+import { homedir } from 'node:os';
+import { isSecretPath } from '../shares.js';
+import { computerProbe } from './triggers/computer-probe.js';
+import { folderPath } from './triggers/computer.js';
+
+/** Somebody sits at this computer: Linux without a screen is a server. */
+const hasDesktop = process.platform !== 'linux' || Boolean(process.env.DISPLAY || process.env.WAYLAND_DISPLAY);
 
 /**
  * Start Sentinel for the daemon (the Mac app's Beluga): sentinels in ~/.beluga/sentinel.json,
@@ -56,28 +68,44 @@ export function launchSentinel(host: SentinelHost): () => void {
   let back = 0;
   const claude = ownClaude(session, store);
   const services = host.demo ? demoServices() : undefined;
-  const sentinels = new Sentinels({
+  const onAFactory = !host.demo && existsSync(path.join(belugaHome(), 'factory', 'factory.json'));
+  const parts: SentinelsDeps = {
     store,
     dir: host.demo ? null : belugaHome(),
     now: () => Date.now() - back,
     selfId: () => session.selfId,
     // Kept on more than one computer of yours: one of them runs each slot (BLG-1486).
     scheduledHere: (id) => ownWorkOf(session)?.scheduledHere(id) ?? true,
+    // The five-hour window of your Claude: thinking gives way to your own work when it runs out.
+    ...(host.demo ? {} : { planUsed: () => store.getState().self?.usage?.fiveHour?.pct }),
     claude,
     places: sentinelPlaces(session),
     // A script step's gh works on origin's repository (a fork's own, not the original), as Beluga does.
     envFor: (cwd) => ({ ...ghRepoEnv(cwd), ...commandEnv(cwd) }),
     ready: modelHere(store),
-    ...(!host.demo && existsSync(path.join(belugaHome(), 'factory', 'factory.json')) ? onFactory(session, store) : {}),
+    ...(onAFactory ? onFactory(session, store) : {}),
     notify: (e) => session.notifier.notify(e),
     // The demo's pull requests open, pass and merge without GitHub.
     github: host.demo ? demoGitHub() : github(session, store),
     chat: chat(session, store),
+    folderRefusal,
+    desktop: hasDesktop,
+    stopChat: (channel) => {
+      if (busyChannels(store.getState().log).has(channel)) session.host.stopRun(channel);
+      session.host.forgetContext(channel);
+    },
     wake: wake(session, store),
     friends: friends(session),
     // The demo's GitHub, Stripe, Sentry, sites and tunnel answer without the network.
     triggers: host.demo ? demoTriggers(store) : triggers(session, store),
     fetchSource: sourceRows,
+    // Its own variables, kept beside your others in env.json: never in the state, nor on another computer.
+    vars: {
+      of: (id) => session.env.sentinelVars(id),
+      names: (id, projectId, opts) => session.env.sentinelNames(id, projectId, opts),
+      set: (id, key, value) => session.env.setSentinelVar(id, key, value),
+      forget: (id) => session.env.forgetSentinel(id),
+    },
     ...(services ? { fetch: services.fetch } : {}),
     // The Stripe revenue recipe calls Stripe with the key Earnings keeps for the project.
     serviceEnv: (projectId) => {
@@ -86,14 +114,27 @@ export function launchSentinel(host: SentinelHost): () => void {
       const key = root && !host.demo ? loadStripeFile().projects[root]?.key : undefined;
       return key ? { STRIPE_EARNINGS_KEY: key } : {};
     },
+  };
+  const shared = sharedWhaleDeps(session);
+  const factoryHas = host.demo || onAFactory ? undefined : heldAtFirst(session, belugaHome());
+  const sentinels = new Sentinels({
+    ...parts,
+    // A factory that covers for this computer may have run what is due (BLG-1810): asked first. Until its part here is up, for a moment, all wait.
+    ...(onAFactory ? {} : { held: (s: Sentinel) => (factoryHas?.(s) ?? false) || shared.held(s), sharedIn: shared.sharedIn }),
   });
   attachSentinel(session, sentinels);
+  // Whales shared with friends: yours that a friend has too, and theirs you accepted. A factory's are its members', never a friend's.
+  const stopWhales = onAFactory ? () => undefined : launchWhales({ session, store, sentinels, demo: host.demo });
+  // On a factory: standby copies of its members' own sentinels, for while their computers are off.
+  const stopCover = onAFactory ? launchCoverHere(session, parts, belugaHome()) : () => undefined;
   // The same sentinels on every computer of yours (BLG-1499): never the demo's.
   const stopSync = host.demo ? () => undefined : keepInStep(session, sentinels);
   const stopSeed = host.demo && !sentinels.list().length ? seedDemoSentinel(store, sentinels, (ms) => (back = ms)) : () => undefined;
-  // The boards' tiles for the Mac's desktop widgets (BLG-309): never the demo's.
-  const stopWidgets = !host.demo && process.platform === 'darwin' ? keepWidgetSnapshot(store, path.join(belugaHome(), 'widgets'), (id) => store.getState().projects.find((p) => p.id === id)?.root) : () => undefined;
+  // The boards' tiles for the desktop: macOS's widgets (BLG-309) and the tiles that lie there. Never the demo's.
+  const stopWidgets = !host.demo && hasDesktop ? keepWidgetSnapshot(store, path.join(belugaHome(), 'widgets'), (id) => store.getState().projects.find((p) => p.id === id)?.root) : () => undefined;
   return () => {
+    stopWhales();
+    stopCover();
     stopSync();
     stopWidgets();
     stopSeed();
@@ -102,6 +143,18 @@ export function launchSentinel(host: SentinelHost): () => void {
     sentinels.stopAll();
     store.dispatch({ type: 'sentinel_off' });
   };
+}
+
+/**
+ * Whether a sentinel waits because a factory may have it (factory/cover-home.ts). Until that part is up
+ * here (never, while you are signed out) by what was written down: all for a moment, and what may
+ * change something for as long as the factory may still run it.
+ */
+function heldAtFirst(session: Session, home: string): NonNullable<SentinelsDeps['held']> {
+  const startedAt = Date.now();
+  const { kept, lost } = readKept(coverFile(home));
+  const covered = lost || kept.factory !== '' || kept.before.length > 0;
+  return (s) => coverHomeOf(session)?.held(s) ?? (covered && (Date.now() - startedAt < COVER_HOLD_MS || (s.access !== 'look' && stillThere(kept, Date.now()).has(s.id))));
 }
 
 /** A step's model on this computer: an agent that isn't here or isn't signed in gives way at once; the rest is tried. */
@@ -140,7 +193,7 @@ function onFactory(session: Session, store: Store): Pick<SentinelsDeps, 'as' | '
     // Only its owner's own work, or work they were let in to: every chat here looks like this Beluga's own.
     mayWake: (member, to) => {
       const id = /ws:([\w-]+)$/.exec(to)?.[1];
-      return !member || (id && memberPolicyOf(session)?.worksIn?.(member, id)) ? undefined : 'a sentinel wakes only its owner’s own chats';
+      return !member || (id && memberPolicyOf(session)?.worksIn?.(member, id)) ? undefined : 'a whale wakes only its owner’s own chats';
     },
     // Whose it is hears of it on their own computer (factory/sentinel-mirror.ts): never on whichever app is linked here.
     notify: (e, s) => {
@@ -193,11 +246,23 @@ function keepInStep(session: Session, sentinels: Sentinels): () => void {
  * read-only by itself (a database, a file, an address without your variables); a command, or an
  * address that would carry one of your variables, waits for your yes (Run Now, or a view's Run).
  */
-async function sourceRows(source: Source, cwd: string, _signal: AbortSignal, opts?: { readonly byClaude?: boolean }): Promise<{ readonly rows: readonly import('../../shared/view-spec.js').Row[]; readonly columns: readonly string[] } | { readonly needsYes: string } | string> {
-  const got = await fetchSource(source, { offset: 0, limit: 5000 }, { cwd, confirm: !opts?.byClaude, fresh: true });
+async function sourceRows(source: Source, cwd: string, _signal: AbortSignal, opts?: { readonly byClaude?: boolean; readonly vars?: Readonly<Record<string, string>>; readonly bare?: boolean }): Promise<{ readonly rows: readonly import('../../shared/view-spec.js').Row[]; readonly columns: readonly string[] } | { readonly needsYes: string } | string> {
+  // Its own variables, and its project's that an address names: only then is what comes back its alone.
+  if (opts?.bare && 'cwd' in source && source.cwd) return 'a friend’s whale reads nothing from a folder it names here';
+  const vars = { ...(opts?.bare ? {} : namedVars(source, cwd)), ...opts?.vars };
+  const got = await fetchSource(source, { offset: 0, limit: 5000 }, { cwd, confirm: !opts?.byClaude, fresh: true, ...(Object.keys(vars).length ? { vars } : {}), ...(opts?.bare ? { bare: true } : {}) });
   if ('needsApproval' in got) return opts?.byClaude ? { needsYes: got.what } : `it needs your yes first: ${got.what}`;
   if ('notKept' in got) return 'nothing came back';
   return { rows: got.rows, columns: got.columns };
+}
+
+/** Your project's variables that an address's headers name ($API_TOKEN), where they differ from yours: a view knows only yours. */
+function namedVars(source: Source, cwd: string): Record<string, string> {
+  if (source.kind !== 'http') return {};
+  const here = commandEnv(cwd);
+  const yours = commandEnv();
+  const names = Object.values(source.headers ?? {}).flatMap((v) => [...v.matchAll(/\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?/g)].map((m) => m[1]!));
+  return Object.fromEntries(names.flatMap((n) => (here[n] !== undefined && here[n] !== yours[n] ? [[n, here[n]]] : [])));
 }
 
 /** Where the event triggers look: gh, the web, Earnings' Stripe keys, your variables, a Cloudflare quick tunnel. */
@@ -220,9 +285,17 @@ function triggers(session: Session, store: Store): Omit<TriggerDeps, 'store' | '
     },
     env: (id) => commandEnv(rootOf(id)),
     tunnel: cloudflareTunnel,
+    computer: computerProbe,
+    folderRefusal,
     // The daemon's start replays tasks, pull requests and plans: none of that is news.
     warmupMs: 20_000,
   };
+}
+
+/** A folder a sentinel may not watch: one that keeps secrets, or Beluga's own. */
+function folderRefusal(folder: string): string | undefined {
+  const dir = folderPath(folder, homedir());
+  return isSecretPath(dir) || isSecretPath(path.join(dir, 'x')) ? `${path.basename(dir)} keeps private files: a whale can’t watch it` : undefined;
 }
 
 /** A Cloudflare quick tunnel to the webhook server, handed out once its name answers. */
@@ -248,7 +321,16 @@ function ownClaude(session: Session, store: Store): SentinelClaude & { close(): 
     else w.reject(new Error(a.text || a.event));
   });
   return {
-    ask: (prompt, channel, shown) => session.askOwnClaude(prompt, channel, false, shown),
+    ask: (prompt, channel, shown, step) => session.askOwnClaude(prompt, channel, false, shown, undefined, undefined, step ? { member: accountOf(step) || undefined } : undefined),
+    quietly: (prompt, channel, requestId, itself) => session.askOwnClaude(prompt, channel, false, false, requestId, undefined, { member: accountOf(itself) || undefined }),
+    steps: (requestId) => {
+      const { log } = store.getState();
+      for (let i = log.length - 1; i >= 0; i--) {
+        const l = log[i]!;
+        if (l.type === 'agent' && l.requestId === requestId) return l.steps;
+      }
+      return [];
+    },
     wait: (requestId) => new Promise<string>((resolve, reject) => void waits.set(requestId, { resolve, reject })),
     // The wait stays until the request ends (its done or error event), so the run can wait for it
     // before archiving its worktree; one that never says so is let go after a while.

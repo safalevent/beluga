@@ -1,3 +1,4 @@
+import { ShareWhaleSheet } from './ShareWhaleSheet.js';
 import { shortBranch } from '@beluga/shared/branch-label.js';
 import { NewLabelSheet } from '../../tasks/NewLabelSheet.js';
 import { ProjectContextSheet } from '../../tasks/ProjectContextSheet.js';
@@ -5,9 +6,8 @@ import { PipelineSheet } from '../../tasks/PipelineSheet.js';
 import { EnvironmentSheet, WorktreeEnvSheet } from '../EnvironmentSheet.js';
 import { NewTaskSheet } from '../../tasks/NewTaskSheet.js';
 import { BoardSheet } from '../../tasks/boards.js';
-import { NewSentinelSheet } from '../../sentinel/NewSentinelSheet.js';
+import { NewDashboardSheet } from '../../sentinel/board/NewDashboardSheet.js';
 import { ScheduleSheet } from '../../chat/ScheduleSheet.js';
-import { AddTileSheet } from '../../sentinel/AddTileSheet.js';
 import { DocumentSheet } from '../../sentinel/DocumentSheet.js';
 import { DataSheet } from '../../sentinel/DataSheet.js';
 import { ShareProjectSheet } from './ShareProjectSheet.js';
@@ -35,6 +35,7 @@ import { ImportConversationSheet } from './ImportConversationSheet.js';
 import { CleanUpWorktreesAlert } from './CleanUpWorktrees.js';
 import { DeleteProjectAlert } from './DeleteProjectAlert.js';
 import { WorkConfirm } from './WorkConfirm.js';
+import menus from './menus.module.css';
 import { useFamilyNotice } from './FamilyNotice.js';
 import { GitTroubleSheet } from './GitTroubleSheet.js';
 import { SurfaceCheckAlert } from './SurfaceCheckAlert.js';
@@ -233,12 +234,12 @@ export function NativeSheets() {
       return <WorktreeEnvSheet key={sheet.workspaceId} workspaceId={sheet.workspaceId} close={close} />;
     case 'new_plan':
       return <NewPlanSheet {...(sheet.projectId ? { projectId: sheet.projectId } : {})} close={close} />;
-    case 'new_sentinel':
-      return <NewSentinelSheet {...(sheet.projectId ? { projectId: sheet.projectId } : {})} {...(sheet.way ? { way: sheet.way } : {})} close={close} />;
+    case 'share_whale':
+      return <ShareWhaleSheet key={sheet.sentinelId} sentinelId={sheet.sentinelId} close={close} />;
+    case 'new_dashboard':
+      return <NewDashboardSheet close={close} />;
     case 'schedule':
       return <ScheduleSheet channel={sheet.channel} {...(sheet.prompt ? { prompt: sheet.prompt } : {})} {...(sheet.moment ? { moment: sheet.moment } : {})} {...(sheet.onMade ? { onMade: sheet.onMade } : {})} close={close} />;
-    case 'add_tile':
-      return <AddTileSheet key={sheet.dashboardId} dashboardId={sheet.dashboardId} close={close} />;
     case 'sentinel_data':
       return <DataSheet key={`${sheet.sentinelId}:${sheet.metric}`} sentinelId={sheet.sentinelId} metric={sheet.metric} close={close} />;
     case 'sentinel_document':
@@ -293,8 +294,17 @@ function ConfirmSheet({ sheet, close }: { sheet: Extract<NativeSheet, { kind: 'c
       {...(sheet.cancel !== undefined ? { cancel: sheet.cancel } : {})}
       onCancel={close}
     >
-      {family.box || slack.box ? (
+      {family.box || slack.box || sheet.list ? (
         <>
+          {sheet.list ? (
+            <ul className={menus.results}>
+              {sheet.list.map((x) => (
+                <li key={x.name}>
+                  <strong>{x.name}</strong>: {x.text}
+                </li>
+              ))}
+            </ul>
+          ) : null}
           {family.box}
           {slack.box}
         </>

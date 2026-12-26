@@ -1,3 +1,4 @@
+import { botChannel } from '../src/core/sentinel/bot.js';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
@@ -184,6 +185,12 @@ describe('setup and run scripts', () => {
     kay.bench.setScript(id, 'setup', 'echo nope && exit 2');
     await waitFor(() => projectOf(kay.workspaces).scripts?.setup?.command === 'echo nope && exit 2', 4000);
     const ws = await kay.session.workspaces!.newWorktree(id, 'learn');
+    // A new command: it asks, and yours stays until you say yes.
+    await waitFor(() => kay.state().approvals.length === 1, 8000);
+    expect(kay.state().approvals[0]?.detail).toBe('touch .ready');
+    expect(kay.state().setup[ws!.id]?.status).toBe('failed');
+    expect(kay.workspaces.scripts(id).setup).toEqual({ command: 'echo nope && exit 2', source: 'yours' });
+    kay.session.answerApproval('yes');
     await waitFor(() => kay.state().setup[ws!.id]?.status === 'done', 8000);
     expect(kay.state().setup[ws!.id]?.command).toBe('touch .ready');
     expect(asked).toEqual(['echo nope && exit 2|true']);
@@ -211,42 +218,19 @@ describe('setup and run scripts', () => {
     answer();
     await waitFor(() => projectOf(kay.workspaces).scripts?.run?.source === 'claude', 4000);
     expect(projectOf(kay.workspaces).scripts).toMatchObject({ setup: { command: 'touch .ready', source: 'claude' }, run: { command: 'echo serving; sleep 30', source: 'claude' } });
-    // Your agent asks you nothing before commands (the default), so its setup starts by itself.
+    // It came from reading the repository, so it asks once, for both worktrees.
+    await waitFor(() => kay.state().approvals.length === 1, 4000);
+    expect(kay.state().approvals[0]?.title).toBe("Claude worked out app's setup for new worktrees");
+    expect([`ws:${one!.id}`, `ws:${two!.id}`]).toContain(kay.state().approvals[0]?.channel);
+    kay.session.answerApproval('yes');
     // Flaky on CI's runners only (BLG-268 PR): if it hangs again, say how far each worktree got.
     await waitFor(() => kay.state().setup[one!.id]?.status === 'done' && kay.state().setup[two!.id]?.status === 'done', 20_000).catch((err: unknown) => {
       const at = (id: string) => ({ setup: kay.state().setup[id], listed: Boolean(kay.workspaces.find(id)), exited: terminals.get(setupId(id))?.exited, terminal: terminals.get(setupId(id))?.backlog().slice(-300) });
       throw new Error(`${String(err)}: ${JSON.stringify({ one: at(one!.id), two: at(two!.id), approvals: kay.state().approvals.map((a) => a.title) })}`);
     });
-    expect(kay.state().approvals).toEqual([]);
-    expect(kay.state().setup[one!.id]?.command).toBe('touch .ready');
-    // Told to ask from now on: the same command asks, as its start without a card was no yes to remember.
-    kay.session.setPrefs({ selfApproval: 'ask' });
+    // That yes counts from then on: the next worktree just sets up, without asking you or Claude again.
     const three = await kay.session.workspaces!.newWorktree(id, 'three');
-    await waitFor(() => kay.state().approvals.length === 1, 4000);
-    expect(kay.state().approvals[0]).toMatchObject({ title: "Claude worked out app's setup for new worktrees", channel: `ws:${three!.id}` });
-    expect(await kay.bench.setupForRun(three!.id)!.status!(true)).toContain('waits for the owner');
-    expect(kay.state().setup[three!.id]).toBeUndefined();
-    kay.session.answerApproval('always');
     await waitFor(() => kay.state().setup[three!.id]?.status === 'done', 20_000);
-    // Remembered: the next worktree just sets up, without asking you or Claude again.
-    const four = await kay.session.workspaces!.newWorktree(id, 'four');
-    await waitFor(() => kay.state().setup[four!.id]?.status === 'done', 20_000);
-    expect(kay.state().approvals).toEqual([]);
-    // Set by your agent among files of someone below Full trust (a fork of theirs too): it asks, though you're asked nothing else.
-    kay.session.setPrefs({ selfApproval: 'never' });
-    const theirs = await kay.workspaces.createWorktree(id, 'theirs');
-    kay.workspaces.setOthersFiles(theirs.id);
-    const forked = await kay.workspaces.fork(theirs.id, 'forked');
-    kay.bench.setupForRun(forked.id)!.set('touch .theirs', 'more');
-    const five = await kay.session.workspaces!.newWorktree(id, 'five');
-    await waitFor(() => kay.state().approvals.length === 1, 4000);
-    expect(kay.state().approvals[0]?.detail).toContain('touch .theirs');
-    expect(kay.state().setup[five!.id]).toBeUndefined();
-    kay.session.answerApproval('no');
-    // Set in a worktree of yours, it starts.
-    kay.bench.setupForRun(five!.id)!.set('touch .mine', 'more');
-    const six = await kay.session.workspaces!.newWorktree(id, 'six');
-    await waitFor(() => kay.state().setup[six!.id]?.command === 'touch .mine', 20_000);
     expect(kay.state().approvals).toEqual([]);
     expect(looked).toHaveLength(1);
     // Setting one yourself makes it yours.
@@ -365,6 +349,16 @@ describe('models, usage, space and search', () => {
     await kay.session.workspaces!.archive(b!.id);
     kay.bench.search('docs');
     expect(kay.state().search.hits[0]).toMatchObject({ channel: `ws:${b!.id}`, title: 'docs', archived: true, count: 0 });
+  });
+
+  it('names a sentinel’s own chat by who it is and what it does', async () => {
+    hub = await startHub({ keys });
+    const kay = await solo(repo());
+    const item = { id: 'sn_1', name: 'Nightly tests', bot: { name: 'Misty', species: 'beluga', tint: 'sage' }, icon: 'eye', trigger: { kind: 'manual' }, steps: [], access: 'look', limits: { minutes: 30, pauseAfter: 3 }, notify: 'mac', paused: false, failures: 0, createdAt: 1, updatedAt: 1 } as const;
+    kay.store.dispatch({ type: 'sentinel_put', item });
+    kay.store.dispatch({ type: 'log_upsert', channel: botChannel(item.id), items: [{ id: 'm', type: 'chat', channel: botChannel(item.id), from: 'k', name: 'kay', text: 'The checkout test is flaky', ts: 5, byAgent: true }] });
+    kay.bench.search('flaky');
+    expect(kay.state().search.hits[0]).toMatchObject({ place: 'Pod › Misty · Nightly tests', title: 'Misty · Nightly tests' });
   });
 
   it("doesn't find a deleted workspace's conversation, even one still open", async () => {

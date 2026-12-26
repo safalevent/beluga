@@ -18,7 +18,7 @@ describe('likely projects', () => {
   it('puts a named project first, then the channel’s, and lists nothing when nothing fits', () => {
     const got = likelyProjects({ ...base, ask: 'fix the docs page in ratel-website', channels: { C1: 'ratel-platform' } });
     expect(got.slice(0, 2).map((g) => g.name)).toEqual(['ratel-website', 'ratel-platform']);
-    expect(likelyProjects({ ...base, ask: 'pause my sentinels' })).toEqual([]);
+    expect(likelyProjects({ ...base, ask: 'pause my whales' })).toEqual([]);
   });
 });
 

@@ -2,9 +2,10 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Store } from '../store.js';
 import { readProjectIcon } from '../project-icons.js';
-import { type Dashboard, type Tile, metricOf, tileCompare, tileMetrics, tileOutput, tileStateIn, tileTitle, TILE_STATE_WORDS } from './dashboard-model.js';
+import { type Dashboard, type Tile, metricOf, tileCompare, tileMetrics, tileOutput, tileStateIn, tileTitle, TILE_STATE_WORDS, tileDays, tileLines } from './dashboard-model.js';
 import { formatMetric, metricWords } from './metrics.js';
-import type { SentinelState } from './model.js';
+import { botOf } from './bot.js';
+import type { Bot, SentinelState } from './model.js';
 
 /**
  * Board tiles as macOS widgets (BLG-309), and the phone's Home-screen widgets (BLG-361: the same
@@ -35,6 +36,10 @@ export interface WidgetTile {
   readonly vs?: string;
   /** Its points, oldest first (at most 40). */
   readonly points?: readonly number[];
+  /** A goal: how much of it is reached (1: all of it). Drawn as a tank that fills. */
+  readonly share?: number;
+  /** Its points stand beside each other (a day each, say): bars, not a line. */
+  readonly bars?: true;
   /** Under a chart: the first and the last label ("Oct 21", "Oct 28" or the series' own). */
   readonly from?: string;
   readonly to?: string;
@@ -47,6 +52,10 @@ export interface WidgetTile {
   readonly icon?: string;
   /** Its tint (the hue its project's letter tile has), as #rrggbb. */
   readonly tint?: string;
+  /** Who fills it: its sentinel's name and look. */
+  readonly bot?: Bot;
+  /** It lies on this computer's desktop (packages/mac/src-tauri/src/desk_tiles.rs opens and closes its window). */
+  readonly desktop?: true;
   /** Opens the board on that tile. */
   readonly url: string;
   /** When what it shows came (ms). */
@@ -124,6 +133,8 @@ function widgetTile(s: SentinelState, d: Dashboard, t: Tile, projectOf: (project
     title: tileTitle(s, t),
     tone: 'none' as const,
     ...(state !== 'ok' ? { note: TILE_STATE_WORDS[state] } : {}),
+    ...(item ? { bot: botOf(item) } : {}),
+    ...(t.desktop ? { desktop: true as const } : {}),
     ...(p ? { project: p.name, tint: tintOf(p.name), ...(p.icon ? { icon: p.icon } : {}) } : {}),
     url: `beluga://board/${encodeURIComponent(d.id)}?tile=${encodeURIComponent(t.id)}`,
   };
@@ -132,7 +143,7 @@ function widgetTile(s: SentinelState, d: Dashboard, t: Tile, projectOf: (project
     if (!m) return { ...base, kind: t.kind === 'number' ? 'number' : 'chart' };
     if (m.kind === 'series' && m.series?.length) {
       const last = m.series.at(-1)!;
-      return { ...base, kind: 'chart', value: formatMetric(last.y, m.unit), points: thin(m.series.map((x) => x.y)), from: m.series[0]!.x, to: last.x, ...(m.points.at(-1) ? { at: m.points.at(-1)!.at } : {}) };
+      return { ...base, kind: 'chart', bars: true, value: formatMetric(last.y, m.unit), points: thin(m.series.map((x) => x.y)), from: m.series[0]!.x, to: last.x, ...(m.points.at(-1) ? { at: m.points.at(-1)!.at } : {}) };
     }
     const words = metricWords(m, tileCompare(d, t));
     const pts = m.points.slice(-40);
@@ -147,6 +158,17 @@ function widgetTile(s: SentinelState, d: Dashboard, t: Tile, projectOf: (project
       ...(pts.length ? { from: day(pts[0]!.at), to: day(pts.at(-1)!.at), at: pts.at(-1)!.at } : {}),
     };
   }
+  if (t.kind === 'goal') {
+    const m = metricOf(s, t.metric);
+    const now = m?.points.at(-1);
+    return { ...base, kind: 'number', ...(m && now ? { value: formatMetric(now.value, m.unit), change: `${Math.round((now.value / t.goal!) * 100)}% of ${formatMetric(t.goal!, m.unit)}`, points: m.points.slice(-40).map((p) => p.value), share: Math.round((now.value / t.goal!) * 1000) / 1000, at: now.at } : {}) };
+  }
+  if (t.kind === 'days') {
+    const days = tileDays(s, t, Date.now(), 4).filter((x) => x.at <= Date.now());
+    return { ...base, kind: 'chart', bars: true, points: days.map((x) => x.value ?? 0), ...(days.length ? { from: day(days[0]!.at), to: day(days.at(-1)!.at) } : {}) };
+  }
+  const told = tileLines(s, t, Date.now());
+  if (told) return { ...base, kind: 'text', text: told.slice(0, 8).join('\n') };
   if (t.kind === 'table') {
     const m = metricOf(s, t.metric);
     const rows = m?.rows ?? [];

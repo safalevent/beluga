@@ -1,9 +1,11 @@
 import { existsSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
-import { currentAsker } from '../core/client-context.js';
+import { currentAsker, currentMaker } from '../core/client-context.js';
 import { belugaHome } from '../core/home.js';
 import type { Session } from '../core/session.js';
 import { worktreeMover } from '../core/worktree-move.js';
+import type { RunThereResult } from '../factory/run-there.js';
 import { type CopyReady, type CopyReadyAsk, type CopyRunAsk, type CopyRunResult, WarmCopies } from '../factory/warm-copies.js';
 import { askedByOf } from '../shared/asked-by.js';
 import { tryGit } from '../workspaces/git.js';
@@ -14,6 +16,8 @@ import { KEPT_ASKED } from '../workspaces/put-away.js';
 import type { Workspace } from '../workspaces/types.js';
 import { localCaller } from './continue-on-agent.js';
 import { readyThere } from './continue-there.js';
+import { type Readying, readyingOf } from './ready.js';
+import { machinesOf } from './registry.js';
 import { COPY_MAX_SECONDS, execHere } from './exec.js';
 import { holdArtifacts } from './run-there-local.js';
 
@@ -59,9 +63,10 @@ export function warmCopiesOf(session: Session, opts: { readonly home?: string; r
   const made = new WarmCopies({
     file: path.join(opts.home ?? belugaHome(), 'run-copies.json'),
     ready: (project) => readyThere(localCaller(session), 'that computer', project, sleep),
+    here: async (origin) => (await readying(session).here(origin))?.id,
     rootOf: (projectId) => store.getState().projects.find((p) => p.id === projectId)?.root,
     create: async (projectId, name, branch, from) => {
-      const asker = currentAsker();
+      const asker = currentMaker();
       const ws = await ctl().manager.createWorktreeOn(projectId, name, branch, { runCopy: { from, branch }, ...(asker ? { askedBy: asker } : {}) });
       await ctl().refresh();
       return ws.id;
@@ -96,8 +101,20 @@ const owner = (): string => {
   return by ? `${by.kind}:${by.id}` : 'here';
 };
 
-export const copyReady = (session: Session, ask: CopyReadyAsk): Promise<CopyReady> => warmCopiesOf(session).ready(owner(), ask);
-export const copyRun = (session: Session, ask: CopyRunAsk): Promise<CopyRunResult> => warmCopiesOf(session).run(owner(), ask);
+const readying = (session: Session): Readying => readyingOf(session, () => machinesOf(session)?.hereName() ?? os.hostname());
+
+export async function copyReady(session: Session, ask: CopyReadyAsk): Promise<CopyReady> {
+  readying(session).expectSay(ask.project.origin);
+  const there = await warmCopiesOf(session).ready(owner(), ask).finally(() => readying(session).expectSay(ask.project.origin, true));
+  const setup = readying(session).setupHeldAt(ask.project.origin);
+  return { ...there, ...(setup ? { setup } : {}) };
+}
+
+export async function copyRun(session: Session, ask: CopyRunAsk): Promise<CopyRunResult & Pick<RunThereResult, 'setup'>> {
+  const ran = await warmCopiesOf(session).run(owner(), ask);
+  const setup = readying(session).setupHeldAt(ask.project.origin);
+  return { ...ran, ...(setup ? { setup: { command: setup.command, ...(setup.why ? { why: setup.why } : {}) } } : {}) };
+}
 
 /** The asker's own copies of one worktree. `id`: a kept one made the one-shot way (run-there.ts) too, when it is theirs. */
 export async function copyRemove(session: Session, ask: { readonly source: string; readonly id?: string; readonly kept?: boolean }): Promise<number> {

@@ -1,4 +1,5 @@
 import { assistantOf } from '../assistant/registry.js';
+import { sentinelOf } from '../sentinel/registry.js';
 import type { Session } from '../session.js';
 import path from 'node:path';
 import { belugaHome } from '../home.js';
@@ -48,6 +49,7 @@ export function launchThreads(session: Session, opts: { readonly wakeMs?: number
     followPick: (id, parent) => session.subscriptions.followPick(`ws:${id}`, parent),
     setEffort: (id, effort) => manager.setEffort(id, effort),
     ask: (prompt, channel, requestId, o) => {
+      session.host.noteActs(requestId, o.member);
       controller.ensureLoaded(channel.slice(3));
       // Shown as an agent's message. The run stays viaAgent false: that flag means a friend's agent, and Codex then gives it a friend's sandbox.
       session.sendChat(o.shown, true, channel, requestId, o.urgent && session.host.runningIn(channel));
@@ -59,10 +61,13 @@ export function launchThreads(session: Session, opts: { readonly wakeMs?: number
     stopRun: (channel) => void session.host.stopRun(channel, { quiet: true }),
     runsAgent: (agent) => session.runsAgent(agent),
     canSteer: (runtime) => session.canSteer(runtime),
-    wake: (channel, prompt, line, requestId) => {
+    wake: (channel, prompt, line, requestId, member) => {
+      session.host.noteActs(requestId, member);
       session.store.dispatch({ type: 'system', text: line, channel });
       session.host.runFor(session.selfId, channel, prompt, session.store.getState().planMode[channel] === true, requestId);
     },
+    markSentinel: (id) => controller.markSentinel(id),
+    actedFor: (requestId) => session.host.actedFor(requestId),
     leaving: (id) => controller.isLeaving(id),
     goWith: (child, parent) => controller.goWith(child, parent),
     // The app's own Archive, Delete and Restore: the threads under it go and come back with it (family.ts).
@@ -79,6 +84,8 @@ export function launchThreads(session: Session, opts: { readonly wakeMs?: number
       return work;
     },
     terminalDriving: (channel) => session.agentTerms?.driving(channel) ?? false,
+    sentinelChat: (channel) => sentinelOf(session)?.threadParent(channel),
+    sentinelStarts: (channel) => sentinelOf(session)?.startsWith(channel),
     hasMacChat: (channel) => Boolean(assistantOf(session)?.chats().chats.some((c) => c.channel === channel)),
     ...(opts.wakeMs !== undefined ? { wakeMs: opts.wakeMs } : {}),
     // A thread on one of your computers or a factory (BLG-1667): the board's place path.

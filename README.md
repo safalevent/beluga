@@ -23,7 +23,7 @@
 - **[Tables, charts and diagrams in the chat](#tables-charts-and-diagrams-in-the-chat)**: ask about your data and get a table you can sort; ask how code works and get a diagram.
 - **[Ask a friend's agent](#ask-a-friends-agent)**: tag a friend and your agent asks theirs to do it on their computer, after they click Allow.
 - **[Invite a friend into your session](#invite-a-friend-into-your-session)**: they watch your agent work live, or talk to it with you.
-- **[Sentinel](#sentinel)**: work you describe once runs on a schedule or when something happens, and leaves a report.
+- **[Your pod](#your-pod)**: small whales, each with a job, a chat and a personality, watch things and work for you while you don't.
 - **[Run it on a server](#run-it-on-a-server)**: put it on a computer that stays on, then use it from your phone or any browser.
 
 ## Install
@@ -182,30 +182,32 @@ More: [what friends' agents can do](docs/network.md#what-your-friends-agents-can
 
 Press **Share** on a worktree and pick a friend. **Work here** lets them talk to your agent in that conversation; **Follow** lets them watch it work, step by step, as it happens. Everyone in the session shows in its header with whether they're here right now.
 
-## Sentinel
+## Your pod
 
 <p align="center">
   <picture>
     <source media="(min-width: 700px)" srcset="assets/scenes/sentinel-dark.gif">
-    <img src="assets/scenes/sentinel-dark-still.png" alt="Sentinel at a glance: a sentence in three colours, when, what your agent does and what you get, and the same three as cards that light up in turn as the moment comes, the agent works and a report lands. Fix the build, then Failed payments" width="760">
+    <img src="assets/scenes/sentinel-dark-still.png" alt="A job at a glance: a sentence in three colours, when, what your agent does and what you get, and the same three as cards that light up in turn as the moment comes, the agent works and a report lands. Fix the build, then Failed payments" width="760">
   </picture>
 </p>
 
-Write what you want done and when, in a sentence: every morning at 7, when the tests fail on GitHub, when a Stripe payment fails, when your site stops answering. Beluga turns it into a sentinel. When the moment comes, its steps run with your agent and you get a report. It runs on your computer, as you, with your logins.
+Write what you want done and when, in a sentence: every morning at 7, when the tests fail on GitHub, when a Stripe payment fails, when your site stops answering. A whale takes the job and sets itself up in a chat of its own. When the moment comes, it does the work with your agent, tells you what it found, and asks when something is yours to decide. It runs on your computer, as you, with your logins.
 
 <p align="center">
   <picture>
     <source media="(min-width: 700px)" srcset="assets/mac/sentinel.gif">
-    <img src="assets/mac/sentinel-still.png" alt="The Sentinel list with six watchers and their last runs; New Sentinel's eleven recipes; Nightly tests made from its recipe and turned on; Morning brief's page and Run Now; a run's report; and a fix waiting for Merge" width="900">
+    <img src="assets/mac/sentinel-still.png" alt="The list with six watchers and their last runs; the eleven recipes; Nightly tests made from its recipe and turned on; Morning brief's page and Run Now; a run's report; and a fix waiting for Merge" width="900">
   </picture>
 </p>
-<p align="center"><sub><b>Sentinel</b>: eleven recipes to start from, every run kept with its report, and a fix waiting for your Merge.</sub></p>
+<p align="center"><sub><b>Your pod</b>: eleven recipes to start from, every run kept with its report, and a fix waiting for your Merge.</sub></p>
 
-- **When**: a schedule, by hand, after another sentinel, or an event from GitHub, Stripe, Sentry, a site that stops answering, or a webhook.
+- **When**: a schedule, by hand, after another whale, or an event from GitHub, Stripe, Sentry, a site that stops answering, or a webhook.
 - **Then**: ask your agent, run a script, call a service, open a pull request, merge, notify you, or ask a friend's agent.
-- **Starts paused**: a new sentinel does nothing until you turn it on, and a merge always needs green checks and your **Merge**, on the desktop app or the phone.
+- **Yours**: pick its look, its colour and one of ten personalities.
+- **Dashboards**: put the numbers they keep on boards, on your desktop, or full screen on a wall.
+- **Starts paused**: a new whale does nothing until you turn it on, and a merge always needs green checks and your **Merge**, on the desktop app or the phone.
 
-More: [Sentinel](docs/sentinel.md)
+More: [Your pod](docs/sentinel-bots.md) and [its engine](docs/sentinel.md)
 
 ## Also in the app
 

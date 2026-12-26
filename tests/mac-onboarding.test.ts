@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PREFS_KEY, resumeAt, saveMark, savePlace, shouldShow } from '../packages/mac/src/onboarding/onboarding-model.js';
 import { TOUR_SENTINELS } from '../packages/mac/src/onboarding/sentinel-tour.js';
-import { accessAllows, stepAvailable, triggerAvailable } from '../src/core/sentinel/model.js';
+import { triggerAvailable } from '../src/core/sentinel/model.js';
 
 /** The Mac app's first-run welcome (packages/mac/src/onboarding): when it shows, and how it steps. */
 
@@ -32,20 +32,9 @@ describe('coming back after macOS asks to quit and reopen', () => {
   });
 });
 
-describe('Sentinel in the tour (BLG-362)', () => {
-  it('builds only sentinels Sentinel really allows', () => {
-    expect(new Set(TOUR_SENTINELS.map((x) => x.id)).size).toBe(TOUR_SENTINELS.length);
-    // Different triggers and steps each time: the point is how far the same parts go.
-    expect(new Set(TOUR_SENTINELS.map((x) => x.trigger)).size).toBeGreaterThanOrEqual(4);
-    expect(new Set(TOUR_SENTINELS.flatMap((x) => x.steps.map((st) => st.kind))).size).toBeGreaterThanOrEqual(7);
-    for (const x of TOUR_SENTINELS) {
-      expect(triggerAvailable(x.trigger)).toBe(true);
-      expect(x.said).toHaveLength(3);
-      expect(x.steps.length).toBeGreaterThan(0);
-      for (const st of x.steps) {
-        expect(stepAvailable(st.kind)).toBe(true);
-        expect(accessAllows(x.access, st.kind, st.where), `${x.id}: ${st.kind} with ${x.access}`).toBe(true);
-      }
-    }
+describe('Sentinel in the tour (BLG-1807)', () => {
+  it('shows only what a sentinel can wait for, each a character of its own with an answer to tap', () => {
+    for (const of of [(x: (typeof TOUR_SENTINELS)[number]) => x.id, (x: (typeof TOUR_SENTINELS)[number]) => x.bot.name, (x: (typeof TOUR_SENTINELS)[number]) => x.bot.species]) expect(new Set(TOUR_SENTINELS.map(of)).size).toBe(TOUR_SENTINELS.length);
+    expect(TOUR_SENTINELS.every((x) => triggerAvailable(x.trigger) && x.answers.length >= 2)).toBe(true);
   });
 });

@@ -5,7 +5,8 @@ import { belugaHome } from '../home.js';
 import type { Session } from '../session.js';
 import type { LogItem, Store } from '../store.js';
 import type { WorktreeEvent } from '../workspace-controller.js';
-import { memberPolicyOf } from '../../factory/host.js';
+import { factoryExtensionOf, memberPolicyOf, onFactoryChanged } from '../../factory/host.js';
+import { currentAsker } from '../client-context.js';
 import { NO_SORTING } from '../../shared/sorting.js';
 import { type MemberSorting, TriageService } from './service.js';
 
@@ -29,11 +30,15 @@ export function launchTriage(host: TriageHost): () => void {
     file: path.join(dir, 'triage.json'),
     ...(host.factory ? { members: membersOf(session) } : {}),
     notify: (e) => session.notifier.notify(e),
+    notifyMember: (peer, e) => session.notifier.notifyMember(peer, e),
     history: (id) => session.workspaces?.manager.loadHistory<LogItem>(id) ?? [],
     ...(session.workspaces ? { onWorktree: (listener: (event: WorktreeEvent) => void) => session.workspaces!.onWorktree(listener), forgetReminders: (ids: readonly string[]) => session.workspaces!.forgetReminders(ids), archive: (id: string) => session.workspaces!.archive(id, false, { quiet: true, auto: true }) } : {}),
   });
   services.set(session, service);
+  // An access, a knock answered or a member gone changes who sorts which chat.
+  const offChanged = host.factory ? onFactoryChanged(session, () => service.syncGuests()) : undefined;
   return () => {
+    offChanged?.();
     services.delete(session);
     service.stop();
     if (host.demo) rmSync(dir, { recursive: true, force: true });
@@ -44,6 +49,16 @@ export function launchTriage(host: TriageHost): () => void {
 const membersOf = (session: Session): MemberSorting => ({
   ownerOf: (channel) => memberPolicyOf(session)?.sorter?.(channel.slice(3))?.peer,
   sortingOf: (channel) => memberPolicyOf(session)?.sorter?.(channel.slice(3))?.sorting ?? NO_SORTING,
+  guests: {
+    people: () => memberPolicyOf(session)?.people?.() ?? new Map(),
+    sees: (peer, id) => !memberPolicyOf(session)?.hidden(peer).has(id),
+    sortingFor: (peer) => memberPolicyOf(session)?.sortingFor?.(peer) ?? NO_SORTING,
+    asker: () => {
+      const by = currentAsker();
+      return by?.kind === 'member' ? by.id : undefined;
+    },
+    turnOf: (channel) => factoryExtensionOf(session)?.turnOf?.(channel) || undefined,
+  },
 });
 
 /** The session's triage service, or a clear error where there is none (the terminal on its own). */

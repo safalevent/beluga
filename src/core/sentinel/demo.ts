@@ -1,7 +1,7 @@
 import type { LogItem, Store } from '../store.js';
 import { demoRepo } from '../issues/demo.js';
 import type { MetricColumn } from './columns.js';
-import { FIRST_SENTINEL_CHAT, type StepRun, presetFields, sentinelChatChannel } from './model.js';
+import { type Mind, FIRST_SENTINEL_CHAT, type StepRun, presetFields, sentinelChatChannel } from './model.js';
 import type { SentinelGitHub } from './runner.js';
 import type { Sentinels } from './sentinels.js';
 import type { FetchLike, TriggerDeps } from './triggers/types.js';
@@ -170,7 +170,7 @@ function seed(sentinels: Sentinels, travel: (msAgo: number) => void, api: string
         endedAt: start + 2 * MIN + i * 7_000,
         headline,
         // The latest run's Claude session, to watch from its run (BLG-330).
-        steps: steps(brief.steps.map((s) => s.id), 'done', start, MIN, i === BRIEFS.length - 1 ? [{ channel: BRIEF_SESSION }] : []).map((s, n) => (quiet && n === 1 ? { ...s, state: 'skipped' } : s)),
+        steps: steps(brief.steps.map((s) => s.id), 'done', start, MIN, [{ ranWith: 'Opus 5.6', looked: BRIEF_LOOKED, ...(i === BRIEFS.length - 1 ? { channel: BRIEF_SESSION } : {}) }]).map((s, n) => (quiet && n === 1 ? { ...s, state: 'skipped' } : s)),
         tasks: [],
         ...(quiet ? { why: 'Nothing changed since Friday' } : {}),
       },
@@ -206,7 +206,7 @@ function seed(sentinels: Sentinels, travel: (msAgo: number) => void, api: string
       startedAt: t1,
       endedAt: t1 + 11 * MIN,
       headline: 'Fixed the checkout test that timed out on CI · opened #52',
-      steps: steps(ids, 'done', t1, 3 * MIN),
+      steps: steps(ids, 'done', t1, 3 * MIN, [{ ranWith: 'Opus 5.6', looked: ['Looked at the checks on GitHub', 'Read tests/checkout.test.ts', 'Searched for ‘payment_intent.succeeded’', 'Edited tests/checkout.test.ts (+6 −11)', 'Ran the tests'] }]),
       pr: { number: 52, url: 'https://github.com/acme/bob-api/pull/52' },
       tasks: [],
     },
@@ -225,7 +225,7 @@ function seed(sentinels: Sentinels, travel: (msAgo: number) => void, api: string
       startedAt: t2,
       headline: 'Merge the fix for #48?',
       steps: [
-        { id: ids[0]!, state: 'done', startedAt: t2, endedAt: t2 + 9 * MIN },
+        { id: ids[0]!, state: 'done', startedAt: t2, endedAt: t2 + 9 * MIN, ranWith: 'Opus 5.6', looked: ['Looked at the checks on GitHub', 'Read src/users.ts', 'Read src/routes/login.ts', 'Edited src/users.ts (+3 −4)', 'Wrote tests/login-plus-email.test.ts', 'Ran the tests'] },
         { id: ids[1]!, state: 'done', startedAt: t2 + 9 * MIN, endedAt: t2 + 10 * MIN },
         { id: ids[2]!, state: 'running', startedAt: t2 + 10 * MIN, why: 'Checks passed · The agent’s review: ship, a two-line fix with a test' },
         { id: ids[3]!, state: 'waiting' },
@@ -371,6 +371,7 @@ function seed(sentinels: Sentinels, travel: (msAgo: number) => void, api: string
   );
 
   seedNumbers(sentinels, travel, api, landing, now, { sentinelId: brief.id, stepId: brief.steps[0]!.id });
+  seedVoices(sentinels, travel, guard.id);
 
   travel(0);
   // The schedules start from now: the clock's first look catches nothing up (the history above is
@@ -389,6 +390,83 @@ function seed(sentinels: Sentinels, travel: (msAgo: number) => void, api: string
   }, 90_000 * Math.min(1, Number(process.env.KLAUD_DEMO_PACE) || 1));
 }
 
+
+const BRIEF_LOOKED = ['Read what changed in the code', 'Looked at the pull requests', 'Looked at the checks on GitHub', 'Looked through your tasks', 'Read src/routes/checkout.ts', 'Looked back at my last runs'];
+const NIGHTLY_THOUGHT = 'It’s the third night with the same test, so it isn’t luck. I looked at what changed.';
+
+/** What each one said in its own chat (docs/sentinel-bots.md): its last few runs, as it would have then; and one question that waits. */
+function seedVoices(sentinels: Sentinels, travel: (msAgo: number) => void, asking: string): void {
+  for (const s of sentinels.list()) {
+    // The newest failed night has more to say, below.
+    const runs = sentinels.runsOf(s.id).filter((r) => r.state !== 'running').slice(s.recipe === 'nightly-tests' ? 1 : 0, 4).reverse();
+    for (const r of runs) {
+      travel(Math.max(0, Date.now() - (r.endedAt ?? r.startedAt)));
+      sentinels.voice.ran(s, r);
+    }
+  }
+  // The last night that failed: it looked into it, and says what is wrong instead of the error.
+  const nightly = sentinels.list().find((x) => x.recipe === 'nightly-tests');
+  const lastNight = nightly && sentinels.runsOf(nightly.id)[0];
+  const broke = (lastNight?.endedAt ?? Date.now()) + 38_000;
+  if (nightly && lastNight) {
+    travel(Date.now() - broke);
+    sentinels.voice.thought(nightly, 'Since Tuesday, a webhook that is sent twice charges twice. The other 23 tests pass.\n\nI’m off until that is fixed. The place is `src/webhooks.ts`, where it no longer looks for the event’s id before it charges.', NIGHTLY_THOUGHT, 'th_5', undefined, lastNight.id);
+  }
+  travel(6 * MIN);
+  const s = sentinels.need(asking);
+  sentinels.voice.asks(s, { text: 'The site went down twice this week, each time right after a deploy. Shall I watch it closely after each deploy?', choices: ['Yes, Watch Deploys', 'No, Leave It'], thought: 'A closer look right after a deploy would catch it early.' });
+  // One thought along: what it found, and what it could do about it.
+  const money = sentinels.list().find((x) => x.recipe === 'stripe-revenue');
+  if (money) {
+    travel(2 * MIN);
+    sentinels.demoSet(money.id, { learned: ['Wants the number first, then why', 'Is off on Fridays'] });
+    sentinels.voice.asks(money, { text: 'Two of the declined cards this week are the same customer, and they renew tomorrow. Shall I write to that customer?', choices: ['Draft the Note', 'Show Me Who', 'Leave It'], metric: 'failed-payments', thoughtId: 'th_3', thought: 'The same card twice, and it renews tomorrow. Better a note today than a lost customer.' });
+  }
+  // One that put itself right this morning.
+  const signups = sentinels.list().find((x) => x.name === 'Signups by day');
+  const worked = signups && sentinels.runsOf(signups.id)[0];
+  if (signups && worked) {
+    travel(Math.max(0, Date.now() - (worked.endedAt ?? worked.startedAt) - 1_000));
+    sentinels.voice.mended(signups, worked.id, 'The query was stopped after 30 seconds, because there are more signups now. I give it two minutes.', worked.id);
+    const { steps, trigger, limits, updatedAt } = sentinels.need(signups.id);
+    sentinels.chats.setMending(signups.id, { is: 'done', runId: worked.id, say: '', was: { steps, trigger, limits }, at: updatedAt });
+  }
+  travel(0);
+  // What is on their minds (mind.ts): the moments they set themselves, and what they thought lately.
+  const now = Date.now();
+  const at = (days: number, hour: number): number => new Date(new Date(now).setHours(hour, 0, 0, 0) + days * 24 * HOUR).getTime();
+  const minds: ReadonlyArray<readonly [string | undefined, Mind]> = [
+    [
+      money?.id,
+      {
+        moments: [
+          { id: 'mo_renews', why: 'See if that customer’s card went through', setAt: now, at: at(1, 14) },
+          { id: 'mo_failed', why: 'Too many cards declined at once', setAt: now, when: { metric: 'failed-payments', is: 'above', value: 5 } },
+        ],
+        thoughts: [
+          { id: 'th_1', at: now - 26 * HOUR, about: 'See how the week began', words: 'Revenue moves as it does every week. Nothing they need to hear.', did: 'nothing' },
+          { id: 'th_2', at: now - 5 * HOUR, about: 'A big plan ended', words: 'One large plan ended, two small ones began. It evens out, I’ll put it in tomorrow’s report.', did: 'nothing' },
+          { id: 'th_3', at: now - 2 * MIN, about: 'The same card was declined twice', words: 'The same card twice, and it renews tomorrow. Better a note today than a lost customer.', did: 'ask', ms: 21_000, looked: ['Looked back at my last runs', 'Looked at the numbers I keep', 'Read stripe.com/docs/declines/codes'] },
+        ],
+      },
+    ],
+    [
+      sentinels.list().find((x) => x.recipe === 'morning-brief')?.id,
+      {
+        moments: [{ id: 'mo_review', why: 'See if the review they put off is done', setAt: now, at: at(1, 16) }],
+        thoughts: [{ id: 'th_4', at: now - 3 * HOUR, about: 'After my run', words: 'Bob’s review waits since yesterday, but they are in it right now. No need to say it.', did: 'nothing', ms: 14_000, looked: ['Looked back at my last runs', 'Looked at the pull requests'] }],
+      },
+    ],
+    [
+      nightly?.id,
+      {
+        moments: [],
+        thoughts: [{ id: 'th_5', at: broke, about: 'My run didn’t work: FAIL tests/webhooks.test.ts › retries a webhook once', words: NIGHTLY_THOUGHT, did: 'tell', ms: 38_000, looked: ['Looked back at my last runs', 'Read tests/webhooks.test.ts', 'Read src/webhooks.ts', 'Read what changed in the code'] }],
+      },
+    ],
+  ];
+  for (const [id, mind] of minds) if (id) sentinels.chats.setMind(id, mind);
+}
 
 const NUMBER_RECIPES: ReadonlySet<string> = new Set(['stripe-revenue', 'youtube-subscribers', 'site-speed', 'last-job-run']);
 
@@ -450,7 +528,7 @@ function seedChat(store: Store): void {
   const channel = sentinelChatChannel(FIRST_SENTINEL_CHAT);
   const asked = Date.now() - 50 * MIN;
   const items: LogItem[] = [
-    { id: 'demo-sentinel-chat-asked', type: 'chat', channel, from: selfId, name: me, text: 'What did my sentinels find this week?', ts: asked, byAgent: false },
+    { id: 'demo-sentinel-chat-asked', type: 'chat', channel, from: selfId, name: me, text: 'What did my whales find this week?', ts: asked, byAgent: false },
     {
       id: 'demo-sentinel-chat-answer',
       type: 'agent',
@@ -569,7 +647,7 @@ function seedNumbers(sentinels: Sentinels, travel: (msAgo: number) => void, api:
   });
   sentinels.pause(signups.id, false);
 
-  // ---- The dashboards, before the numbers come (so none is made for you): Overview (every kind of tile), Revenue, Ops
+  // ---- The dashboards, before the numbers come (so none is made for you): one with a bit of everything, one for the money, one to keep an eye on things
   const d = sentinels.dashboards;
   const add = (id: string, tile: Parameters<typeof d.addTile>[1]): void => void d.addTile(id, tile);
   const m = (sentinelId: string, metric: string) => ({ sentinelId, metric });
@@ -579,32 +657,29 @@ function seedNumbers(sentinels: Sentinels, travel: (msAgo: number) => void, api:
   add(overview.id, { kind: 'number', metric: m(yt.id, 'subscribers'), compare: 'week' });
   add(overview.id, { kind: 'number', metric: m(speed.id, 'home'), title: 'Site speed' });
   add(overview.id, { kind: 'number', metric: m(stripe.id, 'failed-payments') });
-  add(overview.id, { kind: 'number', metric: m(stripe.id, 'new-subscriptions') });
-  add(overview.id, { kind: 'number', metric: m(yt.id, 'views') });
+  add(overview.id, { kind: 'goal', width: 2, metric: m(stripe.id, 'revenue'), goal: 4000, title: 'Today’s goal' });
   add(overview.id, { kind: 'series', width: 3, chart: 'area', metrics: [m(stripe.id, 'revenue')], title: 'Revenue over time' });
   add(overview.id, { kind: 'series', width: 3, chart: 'bar', metric: m(signups.id, 'signups-by-day') });
-  add(overview.id, { kind: 'divider', title: 'What came back' });
-  add(overview.id, { kind: 'output', width: 3, height: 2, step: briefStep, title: 'This morning’s brief' });
-  add(overview.id, { kind: 'output', width: 3, height: 2, step: { sentinelId: yt.id, stepId: yt.steps[0]!.id }, title: 'YouTube’s answer' });
-  add(overview.id, { kind: 'table', width: 4, metric: m(jobs.id, 'last-jobs') });
-  add(overview.id, { kind: 'text', width: 2, sentinelId: stripe.id });
-  const revenue = d.create('Revenue', [], { compare: 'previous' });
-  add(revenue.id, { kind: 'number', metric: m(stripe.id, 'revenue') });
-  add(revenue.id, { kind: 'number', metric: m(stripe.id, 'new-subscriptions') });
-  add(revenue.id, { kind: 'number', metric: m(stripe.id, 'failed-payments') });
-  add(revenue.id, { kind: 'number', metric: m(yt.id, 'subscribers'), compare: 'week' });
-  add(revenue.id, { kind: 'number', metric: m(yt.id, 'views') });
-  add(revenue.id, { kind: 'number', metric: m(speed.id, 'home'), title: 'Site speed' });
-  add(revenue.id, { kind: 'series', width: 3, chart: 'area', metrics: [m(stripe.id, 'revenue')], title: 'Revenue this week' });
-  add(revenue.id, { kind: 'series', width: 3, chart: 'line', metrics: [m(yt.id, 'subscribers')] });
-  add(revenue.id, { kind: 'divider', title: 'What the agent said' });
-  add(revenue.id, { kind: 'text', width: 3, sentinelId: stripe.id, text: 'report' });
-  add(revenue.id, { kind: 'table', width: 3, metric: m(jobs.id, 'last-jobs') });
-  const ops = d.create('Ops', [], { compare: 'day' });
-  add(ops.id, { kind: 'number', metric: m(speed.id, 'home'), title: 'Home page' });
-  add(ops.id, { kind: 'number', metric: m(stripe.id, 'failed-payments') });
-  add(ops.id, { kind: 'series', width: 3, chart: 'line', metrics: [m(speed.id, 'home')], title: 'Load time' });
-  add(ops.id, { kind: 'table', width: 3, metric: m(jobs.id, 'last-jobs') });
+  add(overview.id, { kind: 'divider', title: 'Everyone at work' });
+  add(overview.id, { kind: 'status', width: 4, height: 2 });
+  add(overview.id, { kind: 'next', width: 2, height: 2 });
+  add(overview.id, { kind: 'share', width: 2, height: 2, metric: m(jobs.id, 'last-jobs'), by: 'status', title: 'How jobs end' });
+  add(overview.id, { kind: 'rank', width: 2, height: 2, metric: m(signups.id, 'signups-by-day'), title: 'Best days' });
+  add(overview.id, { kind: 'days', width: 2, height: 2, metric: m(speed.id, 'home'), title: 'Speed, day by day' });
+  add(overview.id, { kind: 'says', width: 6, sentinelId: briefStep.sentinelId });
+  const revenue = d.create('Revenue', [], { compare: 'previous', tint: 'sage' });
+  add(revenue.id, { kind: 'goal', width: 2, metric: m(stripe.id, 'revenue'), goal: 5000, title: 'Today’s goal' });
+  add(revenue.id, { kind: 'number', width: 2, metric: m(stripe.id, 'new-subscriptions') });
+  add(revenue.id, { kind: 'number', width: 2, metric: m(stripe.id, 'failed-payments') });
+  add(revenue.id, { kind: 'series', width: 4, chart: 'area', metrics: [m(stripe.id, 'revenue')], title: 'Revenue this week' });
+  add(revenue.id, { kind: 'rank', width: 2, metric: m(signups.id, 'signups-by-day'), title: 'Best days for signups' });
+  add(revenue.id, { kind: 'says', width: 6, sentinelId: stripe.id });
+  const ops = d.create('Ops', [], { compare: 'day', tint: 'lagoon' });
+  add(ops.id, { kind: 'number', width: 2, metric: m(speed.id, 'home'), title: 'Home page' });
+  add(ops.id, { kind: 'series', width: 4, chart: 'line', metrics: [m(speed.id, 'home')], title: 'Load time' });
+  add(ops.id, { kind: 'table', width: 4, metric: m(jobs.id, 'last-jobs') });
+  add(ops.id, { kind: 'share', width: 2, height: 2, metric: m(jobs.id, 'last-jobs'), by: 'status', title: 'How jobs end' });
+  add(ops.id, { kind: 'status', width: 4, height: 2 });
 
   const st = stripe.steps.map((x) => x.id);
   const ys = yt.steps.map((x) => x.id);

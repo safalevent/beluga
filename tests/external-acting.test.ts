@@ -154,10 +154,10 @@ describe('your agent, started by a tool call', () => {
     }
   });
 
-  it.each([['trusted', true, true], ['full', true, undefined], ['trusted', false, undefined]] as const)('a setup read in a worktree made at %s (by the agent: %s) asks the owner first: %s', async (level, byAgent, asks) => {
+  it.each([['trusted', true, AGENT.name], ['full', true, undefined], ['trusted', false, undefined]] as const)('a setup read in a worktree made at %s (by the agent: %s) names whose files are behind it: %s', async (level, byAgent, who) => {
     const { workspaces, ws } = await started(level, byAgent);
     await waitFor(() => workspaces.yourScripts(ws.projectId).setup === 'make deps', 4000);
-    expect(workspaces.yourScripts(ws.projectId).setupAsks).toBe(asks);
+    expect(workspaces.yourScripts(ws.projectId).setupAsks).toBe(who);
   });
 
   it('a revoked agent starts nothing', async () => {

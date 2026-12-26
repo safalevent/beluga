@@ -42,7 +42,7 @@ export const COMMANDS: readonly CommandSpec[] = [
   { name: 'shell', args: '<path>|default|login on|off|args …', desc: 'the shell for the built-in terminal, and how it starts' },
   { name: 'env', args: '[project] KEY=value', desc: 'set an environment variable for your shells, scripts and your agent (KEY= removes it)' },
   { name: 'visualize', args: '[what]', desc: 'your agent draws it as an interactive graph: architecture, a flow, what changed' },
-  { name: 'schedule', args: '[prompt]', desc: 'send a prompt into this chat on a schedule, as from Sentinel (Beluga’s app)' },
+  { name: 'schedule', args: '[prompt]', desc: 'send a prompt into this chat on a schedule, as a whale does (Beluga’s app)' },
   { name: 'btw', args: '<question>', desc: 'a side question: Claude answers beside the chat, without stopping or remembering it' },
   { name: 'compact', args: '[focus]', desc: "shrink this conversation's context (your agent keeps what matters)" },
   { name: 'merge', desc: 'merge this worktree into the main folder' },
@@ -285,6 +285,8 @@ export function runCommand(session: Session, name: string, args: readonly string
     case 'a':
     case 'always': {
       const answer = name.startsWith('y') ? 'yes' : name.startsWith('n') ? 'no' : 'always';
+      // It names no card, and the first one can be another chat's: a command to read whole first is allowed from its card only.
+      if (answer !== 'no' && (state.approvals[0]?.whole || state.approvals[0]?.factory)) return session.toast('Open its card to allow this command', 'warn');
       if (!session.answerApproval(answer)) session.toast('Nothing to approve');
       return;
     }

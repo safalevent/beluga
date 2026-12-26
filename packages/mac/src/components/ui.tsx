@@ -1,5 +1,5 @@
 import * as Tooltip from '@radix-ui/react-tooltip';
-import { type ButtonHTMLAttributes, type ReactNode, forwardRef } from 'react';
+import { type ButtonHTMLAttributes, type ReactNode, type RefObject, forwardRef, useLayoutEffect, useRef } from 'react';
 import type { AgentRef } from '@beluga/protocol.js';
 import { agentMark, runtimeMark } from '../../../../src/shared/agent-marks.js';
 import { useAvatarUrl } from '../lib/avatars.js';
@@ -76,10 +76,38 @@ export const IconButton = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTM
  */
 /** `radio`: a choice of how to show one thing (a radio group), not tabs of their own. */
 /** `count`: a number after the label, in a quieter tone (`data-count`, so a narrow toolbar can drop it). */
+/**
+ * Slides the switch's thumb under the chosen segment: where it is and how wide, as two variables on
+ * the track (ui.module.css moves it). Before it is measured, and with none chosen, there is no thumb.
+ */
+export function useThumb(track: RefObject<HTMLDivElement | null>, value: string, count: number): void {
+  useLayoutEffect(() => {
+    const el = track.current;
+    if (!el) return;
+    const place = (): void => {
+      const on = el.querySelector<HTMLElement>('[aria-selected="true"], [aria-checked="true"]');
+      if (!on || !on.offsetWidth) return void el.removeAttribute('data-thumb');
+      el.style.setProperty('--thumb-x', `${on.offsetLeft}px`);
+      el.style.setProperty('--thumb-w', `${on.offsetWidth}px`);
+      // The first time it is simply there: it slides only from one to another.
+      if (!el.hasAttribute('data-thumb')) requestAnimationFrame(() => el.setAttribute('data-thumb', 'slides'));
+      if (!el.hasAttribute('data-thumb')) el.setAttribute('data-thumb', '');
+    };
+    place();
+    const seen = new ResizeObserver(place);
+    seen.observe(el);
+    for (const x of el.children) seen.observe(x);
+    return () => seen.disconnect();
+  }, [value, count]);
+}
+
 /** `mark`: a brand's own mark before the label, in place of an icon (Linear's, Jira's). */
 export function Segmented<T extends string>({ value, options, onChange, label, iconOnly, radio, size = 'regular' }: { value: T; options: ReadonlyArray<{ value: T; label: string; hint?: string; icon?: IconName; mark?: ReactNode; keys?: string; count?: number }>; onChange: (v: T) => void; label: string; iconOnly?: boolean; radio?: boolean; size?: ControlSize }) {
+  const track = useRef<HTMLDivElement>(null);
+  useThumb(track, value, options.length);
   return (
-    <div className={cx(s.segmented, size === 'small' && s.segmentedSmall, size === 'large' && s.segmentedLarge)} role={radio ? 'radiogroup' : 'tablist'} aria-label={label}>
+    <div ref={track} className={cx(s.segmented, size === 'small' && s.segmentedSmall, size === 'large' && s.segmentedLarge)} role={radio ? 'radiogroup' : 'tablist'} aria-label={label}>
+      <span className={s.thumb} aria-hidden="true" />
       {options.map((o) => {
         const bare = iconOnly && o.icon;
         return (

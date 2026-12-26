@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The water of a widget, painted for light and for dark: this file, or its twin in layout-night, shows the right one (SeaPaint.kt). -->
+<merge xmlns:android="http://schemas.android.com/apk/res/android">
+  <ImageView
+    android:id="@+id/beluga_sea_day"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:importantForAccessibility="no"
+    android:scaleType="fitXY"
+    android:visibility="gone" />
+  <ImageView
+    android:id="@+id/beluga_sea_night"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:importantForAccessibility="no"
+    android:scaleType="fitXY"
+    android:visibility="visible" />
+</merge>

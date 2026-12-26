@@ -126,7 +126,7 @@ export function QueueTray({ queue, selfName, onEdit, channel: given }: { queue: 
               {q.origin ? (
                 <span className={s.fromChat} data-queue-from={q.origin.ref}>
                   {q.origin.sentinel ? (
-                    <>From Sentinel {q.origin.sentinel.name}</>
+                    <>From a Whale {q.origin.sentinel.name}</>
                   ) : (
                     <>
                       From <InlineCode text={`chat:${q.origin.ref}`} fallback={q.origin.title} /> · {q.origin.agent.label}, an agent

@@ -31,6 +31,8 @@ export function fakeClaude(reply?: (asked: Asked) => string | undefined, opts: {
     if (ok) w.resolve(text);
     else w.reject(new Error(text));
   };
+  /** What a sentinel started itself, with nothing said by you. */
+  const quietly: { prompt: string; channel: string; requestId: string }[] = [];
   const claude: SentinelClaude = {
     ask: (prompt, channel) => {
       const requestId = `rq${++n}`;
@@ -38,6 +40,10 @@ export function fakeClaude(reply?: (asked: Asked) => string | undefined, opts: {
       asked.push(a);
       const said = reply?.(a);
       if (said !== undefined) queueMicrotask(() => a.answer(said));
+      return requestId;
+    },
+    quietly: (prompt, channel, requestId) => {
+      quietly.push({ prompt, channel, requestId });
       return requestId;
     },
     wait: (requestId) =>
@@ -55,7 +61,7 @@ export function fakeClaude(reply?: (asked: Asked) => string | undefined, opts: {
       if (!opts.holdCancel) settle(requestId, false, 'Stopped');
     },
   };
-  return { claude, asked, cancelled };
+  return { claude, asked, quietly, cancelled };
 }
 
 export function fakePlaces(opts: { readonly changes?: boolean } = {}) {

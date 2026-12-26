@@ -186,6 +186,7 @@ describe('what an unattended run may do', () => {
     expect(unattendedVeto('Bash', { command: 'echo x > /etc/motd' }, place)).toMatch(/outside this worktree/);
     expect(unattendedVeto('Bash', { command: 'git push -u origin beluga/fix-flaky' }, place)).toBeUndefined();
     expect(unattendedVeto('Bash', { command: 'npm test > /tmp/out.log' }, place)).toBeUndefined();
+    expect(unattendedVeto('mcp__beluga__set_project_setup', { command: 'npm ci && git push origin HEAD:main' }, place)).toMatch(/default branch/);
     expect(unattendedVeto('mcp__beluga_chats__delete_chat', { ref: 'x' }, place)).toMatch(/deleting a chat/);
     expect(unattendedVeto('mcp__beluga__send_file', { path: '/srv/wt/a/x' }, place)).toMatch(/sending something out/);
   });

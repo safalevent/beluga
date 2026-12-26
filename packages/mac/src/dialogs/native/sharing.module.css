@@ -140,13 +140,35 @@
   font-size: 0.86rem;
 }
 
-/* A segmented control, Regular (docs/mac-controls.md): the shared track and raised segment. */
+/* A switch, Regular (docs/mac-controls.md): the same track and sliding thumb as Segmented (components/ui.module.css). */
 .choice {
+  position: relative;
   display: inline-flex;
-  padding: 1px;
-  border-radius: calc(var(--control-radius) + 1px);
+  padding: 2px;
+  border-radius: calc(var(--control-h) / 2.6);
   background: var(--segment-track);
-  box-shadow: inset 0 0 0 0.5px var(--hairline);
+}
+.thumb {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: 0;
+  width: var(--thumb-w, 0);
+  border-radius: calc(var(--control-h) / 2.6 - 2px);
+  background: var(--segment-on);
+  box-shadow:
+    0 0 0 0.5px rgb(0 0 0 / 0.06),
+    0 1px 3px rgb(0 0 0 / 0.14);
+  transform: translateX(var(--thumb-x, 0));
+  opacity: 0;
+}
+.choice[data-thumb] .thumb {
+  opacity: 1;
+}
+.choice[data-thumb='slides'] .thumb {
+  transition:
+    transform var(--dur-spring) var(--ease-spring),
+    width var(--dur-spring) var(--ease-spring);
 }
 .choiceWide {
   display: flex;
@@ -156,14 +178,15 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  position: relative;
   gap: 5px;
   min-width: 64px;
-  height: calc(var(--control-h) - 2px);
+  height: calc(var(--control-h) - 4px);
   padding: 0 12px;
-  border-radius: var(--control-radius);
-  color: var(--text);
+  border-radius: calc(var(--control-h) / 2.6 - 2px);
+  color: var(--text-2);
   font-size: var(--control-text);
-  font-weight: 400;
+  font-weight: 500;
   transition: background var(--dur-fast), color var(--dur-fast);
 }
 .choiceWide .segment {
@@ -175,9 +198,10 @@
   color: var(--text);
 }
 .segmentOn {
-  background: var(--segment-on);
   color: var(--text);
-  box-shadow: var(--control-bezel);
+}
+.choice:not([data-thumb]) .segmentOn {
+  background: var(--segment-on);
 }
 
 .input {

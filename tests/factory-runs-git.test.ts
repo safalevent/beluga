@@ -132,6 +132,7 @@ describe('git and GitHub as the work’s owner', () => {
       origin: async () => undefined,
       addProject: async () => ({ id: 'p' }),
       workOutSetup: async () => undefined,
+      setupHeld: async () => undefined,
       gh: async () => 'signed_in' as const,
       system: async () => ({ platform: 'linux' as const, pkg: 'apt' as const, sudo: false, nvm: false }),
       cloneEnv: (asker: string | undefined) => cloneGitEnv(asker, b, helper),

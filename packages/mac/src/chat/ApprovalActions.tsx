@@ -3,6 +3,7 @@ import { alwaysChoices } from '@beluga/core/approval-choices.js';
 import { offersAlways, transmitLabel } from '@beluga/shared/transfer-policy.js';
 import { Button, Tip } from '../components/ui.js';
 import { useApi } from '../lib/beluga.js';
+import { useUnread } from './read-whole.js';
 import s from './approval-actions.module.css';
 
 /** Hints on the Always buttons that had them; any other Always has none. */
@@ -21,6 +22,7 @@ const TIPS = {
 export function ApprovalActions({ approval: a, primary = true }: { approval: Approval; primary?: boolean }) {
   const api = useApi();
   const answer = (to: 'yes' | 'no' | 'always' | 'project' | 'message') => () => void api.host.answerApproval(to, a.id);
+  const waits = useUnread(a);
   const t = a.transfer;
   if (t) {
     // A big file (BLG-1294): over 2 GB it is confirmed on its own card (size typed), never from a row.
@@ -47,13 +49,13 @@ export function ApprovalActions({ approval: a, primary = true }: { approval: App
   const [yes, no] = a.words ? [a.words.yes, a.words.no] : a.kind === 'chain' ? ['Continue', 'Stop'] : a.kind === 'secret' ? ['Allow once', 'Don’t allow'] : a.once ? ['Allow once', 'Decline'] : ['Allow', 'Deny'];
   return (
     <>
-      <Button size="small" variant={primary ? 'primary' : 'plain'} onClick={answer('yes')}>
+      <Button size="small" variant={primary ? 'primary' : 'plain'} disabled={waits} onClick={answer('yes')}>
         {yes}
       </Button>
       {alwaysChoices(a).map((c) => {
         const tip = a.kind === 'secret' ? (c.answer === 'project' ? TIPS.secretProject : TIPS.secretAll) : c.answer === 'message' ? TIPS.message : a.factory ? TIPS.factory : asked ? TIPS.chrome : undefined;
         const button = (
-          <Button key={c.answer} size="small" variant={a.kind === 'secret' && c.answer === 'always' ? 'quiet' : 'plain'} className={s.always} aria-label={c.label} {...(tip ? {} : { title: c.label })} onClick={answer(c.answer)}>
+          <Button key={c.answer} size="small" variant={a.kind === 'secret' && c.answer === 'always' ? 'quiet' : 'plain'} className={s.always} aria-label={c.label} disabled={waits} {...(tip ? {} : { title: c.label })} onClick={answer(c.answer)}>
             {c.label}
           </Button>
         );

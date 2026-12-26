@@ -44,9 +44,18 @@ export interface Phrase {
 /** Who writes down what you say: Claude, or a model on this computer. */
 export type VoiceWriter = 'claude' | VoiceModelId;
 
+/** The words just went into the box: all of `value` is in it, while the last letters still come in over it (chat/Dictation.tsx). */
+export interface Landed {
+  readonly value: string;
+  readonly caret: number;
+  readonly before: string;
+  readonly words: string;
+  readonly after: string;
+}
+
 export type DictationState =
   /** `asking`: who should write it down, before the first time (Claude, or this computer). */
-  | { readonly kind: 'off'; readonly error?: string; readonly asking?: boolean }
+  | { readonly kind: 'off'; readonly error?: string; readonly asking?: boolean; readonly landed?: Landed }
   | { readonly kind: 'getting'; readonly model: VoiceModelId; readonly progress: number }
   | { readonly kind: 'listening'; readonly since: number; readonly phrases: readonly Phrase[] }
   /** Stopped: the last phrases are being written down (then they go in, or are sent). */
@@ -89,6 +98,17 @@ export const dictatingInto = (el: HTMLTextAreaElement | null): boolean => state.
 /** What went wrong shows under the box it was meant for (or the first on screen, when there was none). */
 export const errorIn = (el: HTMLTextAreaElement | null): string | undefined =>
   state.kind === 'off' && state.error && el && (into?.el()?.isConnected ? into.el() === el : pickTarget()?.el() === el) ? state.error : undefined;
+
+/** The words that just went into this box, until their last letter is there. */
+export const landedIn = (el: HTMLTextAreaElement | null): Landed | undefined => (state.kind === 'off' && state.landed && el && into?.el() === el ? state.landed : undefined);
+/** Their last letter is there, or you went on: the box shows its own text again. */
+export function doneLanding(landed: Landed): void {
+  if (state.kind !== 'off' || state.landed !== landed) return;
+  const { landed: _, ...rest } = state;
+  set(rest);
+}
+/** Which recording this is. */
+export const dictationRun = (): number => run;
 
 /** The words esc stopped, asked about at this box. */
 export const keptIn = (el: HTMLTextAreaElement | null): string | undefined => (state.kind === 'kept' && el && into?.el() === el ? state.words : undefined);
@@ -545,8 +565,14 @@ export async function finishDictation(opts: { send?: boolean } = {}): Promise<vo
   }
   const el = target.el();
   if (!el?.isConnected) return set({ kind: 'off', error: 'That chat closed before it was written down' });
-  insertText(el, spoken(el.value.slice(0, el.selectionStart ?? el.value.length), words));
-  set(failed ? { kind: 'off', error: 'A part of it couldn’t be written down: read it over.' } : { kind: 'off' });
+  const before = el.value.slice(0, el.selectionStart ?? el.value.length);
+  const after = el.value.slice(el.selectionEnd ?? el.value.length);
+  const said = spoken(before, words);
+  insertText(el, said);
+  // All of it is in the box now; its last letters still come in over it.
+  const value = before + said + after;
+  const landed: Landed | undefined = el.value === value ? { value, caret: before.length + said.length, before, words, after } : undefined;
+  set({ kind: 'off', ...(landed ? { landed } : {}), ...(failed ? { error: 'A part of it couldn’t be written down: read it over.' } : {}) });
   // After React has the words in its state; a part missing never goes unread.
   if (now.send && !failed) requestAnimationFrame(() => target.send());
 }

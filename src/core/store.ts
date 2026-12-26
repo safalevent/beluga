@@ -21,7 +21,6 @@ import type { EnvSendAsk } from '../shared/env-send.js';
 import type { PlaceRun, PlaceRunsSlice } from '../shared/place-runs.js';
 import type { AppUpdateAsk } from '../machines/app-update.js';
 import type { RanOn } from '../shared/factory.js';
-import { dismissedAfterHealth } from '../shared/factory-health.js';
 import type { PortForward, PortShare } from '../shared/forwards.js';
 import type { Bitmap } from '../image/bitmap.js';
 import { type CollabAction, type CollabState, initialCollab, reduceCollab } from './collab-store.js';
@@ -37,7 +36,8 @@ import { type GatewayAction, type GatewaySlice, initialGateway, reduceGateway } 
 import { type FriendShareAction, type FriendShareSlice, initialFriendShare, reduceFriendShare } from './friend-share-store.js';
 import { type SyncAction, type SyncSlice, initialSync, reduceSync } from './sync/sync-store.js';
 import { type BoardAction, type BoardSlice, initialBoard, reduceBoard } from './board/model.js';
-import { FIRST_SENTINEL_CHAT, type SentinelAction, type SentinelSlice, initialSentinel, reduceSentinel, sentinelChatChannel } from './sentinel/model.js';
+import { botChannel } from './sentinel/bot.js';
+import { type BotMark, FIRST_SENTINEL_CHAT, type SentinelAction, type SentinelSlice, initialSentinel, reduceSentinel, sentinelChatChannel } from './sentinel/model.js';
 import { type PlansAction, type PlansSlice, initialPlans, isPlanHome, reducePlans } from './plans/model.js';
 import { type DialoguesAction, type DialoguesSlice, initialDialogues, reduceDialogues } from './dialogues/model.js';
 import { type TeamAction, type TeamSlice, initialTeam, reduceTeam } from './team/model.js';
@@ -55,6 +55,7 @@ import type { ReactionEvent } from '../shared/reactions.js';
 import type { WrittenBy } from '../shared/written-by.js';
 import { INBOX_NEW_CHATS_DEFAULT, type InboxNewChats } from '../shared/inbox-order.js';
 import { WRITING_STYLE_DEFAULT } from '../shared/writing-style.js';
+import { exactCommand, exactText } from '../shared/exact-text.js';
 import { type ChatReactAction, reactOnLog } from './chat-reactions.js';
 
 export type { CompactMark, ContextInfo } from './context-log.js';
@@ -124,6 +125,8 @@ export type LogItem =
       readonly dialogue?: DialogueMark;
       /** An MCP App in this chat sent it for you (ui/message): its tool's name. Only on this computer. */
       readonly fromApp?: string;
+      /** One of your sentinels wrote it in its own chat (docs/sentinel-bots.md): what it is about. */
+      readonly bot?: BotMark;
       /** Emoji reactions on it (BLG-702): each person's latest change per emoji (core/chat-reactions.ts draws the chips). */
       readonly reacts?: readonly ReactionEvent[];
     }
@@ -326,6 +329,8 @@ export interface Approval {
   readonly detail: string;
   /** In plain words, what saying yes means (a secret: what the file is, what your agent would see); shown above `detail`. */
   readonly why?: string;
+  /** Every screen shows `detail` as it is and in full: the yes covers exactly that command. */
+  readonly whole?: true;
   /** A secret's project, or the project your agent wants your Chrome in, by name: "Always for <project>" is offered. */
   readonly project?: string;
   /** When it was asked, and how long it waits before it's declined (screens show a countdown). */
@@ -435,6 +440,8 @@ export interface Prefs {
   readonly sameEnvOnDevices: boolean;
   /** Computers without the app you let on your friends network too (Be Me While My Devices Sleep, BLG-1440/1486), by device id: synced. */
   readonly standbyComputers: readonly string[];
+  /** The factory that keeps your sentinels going while your computers are off, by its id ('' none; core/sentinel/cover.ts): synced. */
+  readonly coverFactory: string;
   /** Run New Work On (BLG-780): `here`, `best`, or one of your computers by id (src/machines/placement.ts). */
   readonly runOn: Settings['runOn'];
   /** Low Power mode: when Beluga saves power (core/power-saver.ts). */
@@ -651,8 +658,9 @@ export type View =
   /** Every worktree in your projects (Mac app): who made it, whether it's done, the space it takes; archive or clean them. */
   | { readonly kind: 'worktrees'; readonly projectId?: string }
   /** Sentinel (Mac app, docs/sentinel.md): every sentinel (one project's, or Your Mac's: `projectId` 'mac'), one sentinel's page, and one run. */
-  | { readonly kind: 'sentinel'; readonly projectId?: string }
-  | { readonly kind: 'sentinel_page'; readonly id: string }
+  | { readonly kind: 'sentinel'; readonly projectId?: string; /** Making a new one: who you get, and a box to say what it should do. */ readonly making?: true }
+  /** A sentinel: its own chat, and with `details` its steps, runs, data and limits beside it. */
+  | { readonly kind: 'sentinel_page'; readonly id: string; readonly details?: boolean }
   | { readonly kind: 'sentinel_run'; readonly runId: string }
   /** Sentinel › Dashboard (docs/sentinel.md §10): your dashboards, one open (none: the first). */
   | { readonly kind: 'dashboard'; readonly id?: string }
@@ -717,6 +725,8 @@ export const channelOf = (view: View): string =>
         : activeAssistantChannel(NO_ASSISTANT_CHATS)
       : view.kind === 'sentinel_chat'
         ? sentinelChatChannel(view.chat ?? FIRST_SENTINEL_CHAT)
+        : view.kind === 'sentinel_page'
+          ? botChannel(view.id)
         : view.kind === 'draft' || view.kind === 'draft_worktree'
           ? 'draft'
           : 'room';
@@ -730,7 +740,7 @@ export function busyChannels(log: readonly LogItem[]): Set<string> {
 
 /** The conversation a view shows, if any (Overview, Search, Terminal… show none, so the chat's unread count stays). */
 export const shownChannel = (view: View): string | undefined =>
-  view.kind === 'conversation' ? view.id : view.kind === 'room' || view.kind === 'workspace' || view.kind === 'shared' || view.kind === 'assistant' || view.kind === 'sentinel_chat' ? channelOf(view) : undefined;
+  view.kind === 'conversation' ? view.id : view.kind === 'room' || view.kind === 'workspace' || view.kind === 'shared' || view.kind === 'assistant' || view.kind === 'sentinel_chat' || view.kind === 'sentinel_page' ? channelOf(view) : undefined;
 
 /** What the screens attached to this computer's Beluga are looking at (all of them together). */
 export interface Attention {
@@ -853,6 +863,8 @@ export interface DomainState extends PlaceRunsSlice, CollabState, WorkState, Net
   readonly assistant: AssistantChats;
   /** Each chat's category record, by channel (core/triage), for you only: it never leaves this computer. */
   readonly triage: Readonly<Record<string, ChatTriage>>;
+  /** On a factory: the records of members let in to another's chat, by member, then channel (core/triage/guests.ts). */
+  readonly guestTriage: Readonly<Record<string, Readonly<Record<string, ChatTriage>>>>;
 }
 
 /** What one screen shows: where it is, its tabs and dialogs, and its own cursors and scroll positions. */
@@ -904,7 +916,7 @@ export type Action =
   | { type: 'hosting'; hosting: Hosting }
   | { type: 'welcome'; self: PeerInfo }
   | { type: 'peers'; peers: readonly PeerInfo[] }
-  | { type: 'chat'; id: string; from: string; text: string; ts: number; byAgent: boolean; channel?: string; request?: string; steer?: true; queued?: true; agent?: AgentRef; via?: MessageVia; dialogue?: DialogueMark; fromApp?: string; by?: WrittenBy }
+  | { type: 'chat'; id: string; from: string; text: string; ts: number; byAgent: boolean; channel?: string; request?: string; steer?: true; queued?: true; agent?: AgentRef; via?: MessageVia; dialogue?: DialogueMark; fromApp?: string; by?: WrittenBy; bot?: BotMark }
   | ChatReactAction
   /** `id`/`ts` are stamped before reducing (see stampAction). */
   | { type: 'system'; text: string; level?: 'info' | 'warn' | 'error'; channel?: string; id?: string; ts?: number; said?: SaidBy; shipped?: ShippedMark; merged?: MergedMark; deployed?: DeployedMark; plan?: PlanMark; asked?: AskedMark; dialogue?: DialogueMark; taskRun?: TaskRunMark }
@@ -971,8 +983,8 @@ export type Action =
   | { type: 'needs_dismissed'; ids: readonly string[] }
   | { type: 'task_run_dismiss'; channel: string; id: string }
   | { type: 'main_stuck'; projectId: string; stuck?: MainStuck }
-  /** One chat's category record changed (none: removed). `read`: the conversations whose unread count clears too (you settled it). */
-  | { type: 'triage_set'; channel: string; record?: ChatTriage; read?: readonly string[] }
+  /** One chat's category record changed (none: removed). `read`: the conversations whose unread count clears too (you settled it). `member`: whose it is, on a factory, when it isn't the chat's owner's. */
+  | { type: 'triage_set'; channel: string; record?: ChatTriage; read?: readonly string[]; member?: string }
   | CollabAction
   | WorkAction
   | NetworkAction
@@ -1016,6 +1028,7 @@ export const DEFAULT_PREFS: Prefs = {
   othersRunHere: true,
   sameEnvOnDevices: true,
   standbyComputers: [],
+  coverFactory: '',
   runOn: 'here',
   lowPower: 'off',
   selfApproval: 'never',
@@ -1143,6 +1156,7 @@ export function initialState(room: string, policy: Policy = 'ask', prefs: Partia
     companion: { devices: [] },
     assistant: NO_ASSISTANT_CHATS,
     triage: {},
+    guestTriage: {},
   };
 }
 
@@ -1443,6 +1457,7 @@ export function reduceDomain(state: DomainState, action: Action): DomainState {
           ...(action.queued ? { queued: true as const } : {}),
           ...(action.dialogue ? { dialogue: action.dialogue } : {}),
           ...(action.fromApp ? { fromApp: action.fromApp.slice(0, 80) } : {}),
+          ...(action.bot ? { bot: action.bot } : {}),
         }),
       }, action.channel ?? 'room', action.byAgent || !isSelf(state, action.from)); // What you wrote yourself is never news to you.
     case 'chat_react': {
@@ -1521,7 +1536,7 @@ export function reduceDomain(state: DomainState, action: Action): DomainState {
     case 'approval_add':
       return {
         ...state,
-        approvals: [...state.approvals, { ...action.approval, title: clean(action.approval.title), detail: clean(action.approval.detail) }],
+        approvals: [...state.approvals, { ...action.approval, title: clean(action.approval.title), detail: (action.approval.whole ? exactCommand : action.approval.factory ? exactText : clean)(action.approval.detail) }],
       };
     case 'approval_remove':
       return { ...state, approvals: state.approvals.filter((a) => a.id !== action.id) };
@@ -1628,7 +1643,6 @@ export function reduceDomain(state: DomainState, action: Action): DomainState {
       return next.browser.at ? next : { ...next, browser: { ...next.browser, rows: rootRows(next) } };
     }
     case 'factories':
-      return { ...state, ...reduceWork(state, action), dismissedNeeds: dismissedAfterHealth(state.dismissedNeeds, action.factories) };
     case 'notice_add':
     case 'askers':
     case 'away_threads':
@@ -1734,6 +1748,7 @@ export function reduceDomain(state: DomainState, action: Action): DomainState {
     case 'fshare_projects':
     case 'fshare_grants':
     case 'fshare_knocks':
+    case 'fshare_whales':
     case 'fshare_delivery':
     case 'fshare_fork':
       return { ...state, ...reduceFriendShare(state, action) };
@@ -1758,6 +1773,8 @@ export function reduceDomain(state: DomainState, action: Action): DomainState {
     case 'sentinel_dashboard_ask':
     case 'sentinel_output':
     case 'sentinel_chats':
+    case 'sentinel_thinking':
+    case 'sentinel_cover':
     case 'sentinel_off':
       return { ...state, ...reduceSentinel(state, action) };
     case 'plans_init':
@@ -1787,11 +1804,21 @@ export function reduceDomain(state: DomainState, action: Action): DomainState {
 }
 
 function reduceTriage(state: DomainState, action: Extract<Action, { type: 'triage_set' }>): DomainState {
+  if (action.member !== undefined) return reduceGuestTriage(state, action.member, action.channel, action.record);
   const { [action.channel]: was, ...rest } = state.triage;
   if (!action.record && !was) return state;
   const read = action.read ?? [];
   const unread = read.length ? Object.fromEntries(Object.entries(state.unread).filter(([c]) => !read.includes(c))) : state.unread;
   return { ...state, triage: action.record ? { ...state.triage, [action.channel]: action.record } : rest, unread };
+}
+
+/** A member's record of another's chat (none: removed, and the member with the last one). */
+function reduceGuestTriage(state: DomainState, member: string, channel: string, record: ChatTriage | undefined): DomainState {
+  const { [member]: theirs = {}, ...others } = state.guestTriage;
+  const { [channel]: was, ...rest } = theirs;
+  if (!record && !was) return state;
+  const next = record ? { ...theirs, [channel]: record } : rest;
+  return { ...state, guestTriage: Object.keys(next).length ? { ...others, [member]: next } : others };
 }
 
 /**

@@ -78,7 +78,7 @@ test('joins by a link, chats, uses a terminal, and locks at once when revoked', 
   await rm(out, { force: true });
 
   // The main screens, with nothing wrong in the console since joining (BLG-672).
-  for (const screen of ['Overview', 'Work', 'Sentinel', 'Files', 'Group chat']) {
+  for (const screen of ['Overview', 'Work', 'Pod', 'Files', 'Group chat']) {
     await sidebar(page).getByText(screen, { exact: true }).first().click();
     await page.waitForTimeout(400);
   }

@@ -29,10 +29,13 @@ data class WTile(
   val icon: String?,
   val tint: String?,
   val at: Long?,
+  /** Its picture, by size ("small", "wide", "large"), and whose look it is in. None: words, or an app from before it. */
+  val scenes: Map<String, Scene>,
+  val look: String?,
 )
 
 /** What the phone last got from the Mac: every tile, and when it came. */
-data class Snapshot(val tiles: List<WTile>, val got: Long)
+data class Snapshot(val tiles: List<WTile>, val got: Long, val looks: Map<String, Pair<Look, Look>>)
 
 /**
  * What the widgets read (BLG-361): the app hands over the Mac's `widgets` view whenever it comes
@@ -140,10 +143,21 @@ object WidgetStore {
           icon = t.str("icon"),
           tint = t.str("tint"),
           at = if (t.has("at")) t.optLong("at") else null,
+          scenes = t.optJSONObject("scenes")?.let { s -> s.keys().asSequence().mapNotNull { k -> SeaPaint.scene(s.optJSONObject(k))?.let { k to it } }.toMap() } ?: emptyMap(),
+          look = t.str("look"),
         ),
       )
     }
-    return Snapshot(tiles, o.optLong("got", 0))
+    // Each look in light and in dark, once for all its tiles.
+    val looks = o.optJSONObject("looks")?.let { all ->
+      all.keys().asSequence().mapNotNull { k ->
+        val l = all.optJSONObject(k)
+        val light = SeaPaint.look(l?.optJSONObject("light"))
+        val dark = SeaPaint.look(l?.optJSONObject("dark"))
+        if (light != null && dark != null) k to (light to dark) else null
+      }.toMap()
+    } ?: emptyMap()
+    return Snapshot(tiles, o.optLong("got", 0), looks)
   }
 
   private fun JSONObject.str(key: String): String? = if (has(key) && !isNull(key)) optString(key).takeIf { it.isNotEmpty() } else null

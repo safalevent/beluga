@@ -50,6 +50,8 @@ export function projectsOf(item: Pick<Sentinel, 'projectId' | 'steps'>, projects
 /** The step a page opens on (a tile's way back), read once. */
 let wanted: { readonly sentinelId: string; readonly stepId: string } | undefined;
 export const goToStep = (sentinelId: string, stepId: string): void => void (wanted = { sentinelId, stepId });
+/** Whether a step was asked for, still to be read. */
+export const wantsStep = (sentinelId: string): boolean => wanted?.sentinelId === sentinelId;
 export function takeStep(sentinelId: string): string | undefined {
   const id = wanted?.sentinelId === sentinelId ? wanted.stepId : undefined;
   if (id) wanted = undefined;

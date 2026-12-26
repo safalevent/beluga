@@ -1,5 +1,6 @@
 import { type AppState, channelOf, shownChannel } from '@beluga/core/store.js';
 import { isPlanHome } from '@beluga/core/plans/model.js';
+import { projectsToFind } from '@beluga/core/sentinel/whose.js';
 import { runId } from '@beluga/shared/terminal-keys.js';
 import { isRunning } from '@beluga/ui/format.js';
 import { type WorkspaceAction, type WorkspaceButton, findWorkspace, workspaceButtons } from '@beluga/ui/workspace-models.js';
@@ -105,10 +106,11 @@ export const runButton = (state: AppState, ws: Workspace): WorkspaceButton | und
 /** Every live workspace in the sidebar's order: chats first, then each project's own worktrees. */
 export function workspaceOrder(state: AppState): Workspace[] {
   const visible = (w: Workspace): boolean => !w.archived && worktreeOrigin(w) !== 'agent';
-  const chats = state.projects.filter((p) => !p.root);
+  const projects = projectsToFind(state);
+  const chats = projects.filter((p) => !p.root);
   const grouped = new Set(state.projectGroups.flatMap((g) => g.projects));
-  const loose = state.projects.filter((p) => p.root && !grouped.has(p.root));
-  const inGroups = state.projectGroups.flatMap((g) => state.projects.filter((p) => p.root && g.projects.includes(p.root)));
+  const loose = projects.filter((p) => p.root && !grouped.has(p.root));
+  const inGroups = state.projectGroups.flatMap((g) => projects.filter((p) => p.root && g.projects.includes(p.root)));
   return [...chats, ...loose, ...inGroups].flatMap((p) => p.workspaces.filter(visible));
 }
 

@@ -99,7 +99,7 @@ function ComputersSettings() {
   return (
     <>
       <Group title="Where new work runs">
-        <Row label="Run New Work On" detail={placement?.why ?? 'Worktrees, runs, plans and sentinels you start from now on.'}>
+        <Row label="Run New Work On" detail={placement?.why ?? 'Worktrees, runs, plans and whales you start from now on.'}>
           <Select label="Run New Work On" value={runOn === 'best' || places.some((m) => m.id === runOn) ? runOn : 'here'} onChange={(v) => void client.api.session.setPrefs({ runOn: v })} options={runOnOptions(here, places)} />
         </Row>
         {machines?.some((m) => m.peer) ? (

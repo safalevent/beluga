@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { FactoryAway } from './factory-away.js';
+import { LaterView } from './factory-later.js';
 
 /**
  * A factory (BLG-1521): one always-on computer that runs Beluga and that a team works on together.
@@ -523,6 +524,8 @@ export const FactoryView = z
     reconnecting: z.boolean().optional(),
     /** Why it can't be reached, once your Beluga knows (shared/factory-away.ts). Said here, never by the factory. */
     away: FactoryAway.optional(),
+    /** What you settled, archived or deleted there while it couldn't be reached, until it has it. Said here, never by the factory. */
+    later: z.array(LaterView).max(400).optional(),
     version: z.string().max(40),
     you: z
       .object({
@@ -531,6 +534,8 @@ export const FactoryView = z
         role: Role,
         /** Your own sign-ins there (agents you signed in to on the factory). */
         signIns: z.array(FactoryAgent),
+        /** Chats you were let in to have a record of your own there, so your app may sort them. An older factory leaves it out: a settle there would be the owner's. */
+        sortsLetIn: z.literal(true).optional(),
         /** BLG-1646: per agent, your account there and the factory's own, with their names. An older daemon leaves it out. */
         accounts: z.array(AgentAccounts).max(3).optional(),
         /** BLG-1746: your commit name there, whether you're signed in to GitHub there, and whether work of yours just needed that. An older factory leaves it out. */
@@ -626,6 +631,12 @@ export interface OwnedLike {
 
 /** May `peer` see an item (private: only its owner and whom they let in). */
 export const maySee = (item: OwnedLike, peer: string): boolean => item.access !== 'private' || item.owner === peer || item.letIn.includes(peer);
+
+/** Whether another member's item is in your own lists too (Inbox, Working, Later, Settled): its owner let you in, and the factory keeps a record of yours for it. */
+export function sortedForYou(f: Pick<FactoryView, 'you'>, item: OwnedLike): boolean {
+  const you = meOn(f);
+  return f.you.sortsLetIn === true && you !== undefined && item.owner !== you && item.letIn.includes(you);
+}
 
 /**
  * Whether you see an item on this factory (BLG-1639): the factory's own rule (service.ts items): an

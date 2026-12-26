@@ -119,7 +119,7 @@ export function startSentry(t: SentryTrigger, ctx: TriggerContext<SentryCursor>,
   return startPolling(
     ctx,
     async () => {
-      const token = deps.env?.(ctx.sentinel.projectId).SENTRY_TOKEN?.trim();
+      const token = deps.env?.(ctx.sentinel.projectId, ctx.sentinel.id).SENTRY_TOKEN?.trim();
       if (!token) return NO_SENTRY_TOKEN;
       if (!deps.fetch) return 'Sentry needs the Beluga app';
       if (!t.org || !t.project) return 'Say which Sentry organization and project to watch';

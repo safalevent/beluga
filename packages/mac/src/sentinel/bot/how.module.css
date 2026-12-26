@@ -1,0 +1,158 @@
+/* How it got there (How.tsx): the way it went, top to bottom, under what it said. */
+
+.how {
+  max-width: 560px;
+  margin: 9px 0 4px;
+  padding: 15px 16px 12px 14px;
+  border-radius: 14px;
+  background: var(--bg-sunken);
+  animation: unfold 0.24s var(--ease-out);
+}
+@keyframes unfold {
+  from {
+    opacity: 0;
+    transform: translateY(-5px);
+  }
+}
+.beats {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.beat {
+  display: grid;
+  grid-template-columns: 34px 9px minmax(0, 1fr);
+  gap: 0 11px;
+  padding-bottom: 13px;
+}
+.beat:last-child {
+  padding-bottom: 4px;
+}
+.beat time {
+  padding-top: 1px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+  color: var(--text-3);
+}
+/* A bubble for each, on a thread that goes down to the next. */
+.beat > i {
+  --water: color-mix(in srgb, var(--accent) 46%, var(--bg-sunken));
+  position: relative;
+}
+.beat > i::before {
+  content: '';
+  position: absolute;
+  top: 5px;
+  left: 0;
+  z-index: 1;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--water);
+}
+.beat[data-mark='woke'] > i::before {
+  background: var(--bg-sunken);
+  box-shadow: inset 0 0 0 2px var(--water);
+}
+.beat[data-mark='failed'] > i::before {
+  background: color-mix(in srgb, var(--error) 62%, var(--bg-sunken));
+}
+.beat:not(:last-child) > i::after {
+  content: '';
+  position: absolute;
+  top: 14px;
+  bottom: -18px;
+  left: 3.5px;
+  width: 2px;
+  background: color-mix(in srgb, var(--accent) 17%, var(--bg-sunken));
+}
+.beat p {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--text);
+  text-wrap: pretty;
+}
+.beat small {
+  margin-left: 8px;
+  font-size: 12px;
+  color: var(--text-3);
+}
+.beat q {
+  display: block;
+  margin-top: 1px;
+  quotes: none;
+  font-size: 13px;
+  font-style: italic;
+  line-height: 1.45;
+  color: var(--text-2);
+  text-wrap: pretty;
+}
+.beat p.why {
+  margin-top: 1px;
+  font-size: 13px;
+  color: color-mix(in srgb, var(--error) 78%, var(--text));
+}
+.looked {
+  margin: 3px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--text-2);
+}
+.looked li {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.printed {
+  margin: 6px 0 0;
+  padding: 8px 11px;
+  overflow-x: auto;
+  border-radius: 8px;
+  background: var(--bg-raised);
+  box-shadow: 0 0 0 1px var(--hairline);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--text-2);
+}
+.acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  margin-top: 9px;
+  padding-top: 11px;
+  border-top: 1px solid var(--hairline);
+}
+.grow {
+  flex: 1;
+}
+.more {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 12px;
+  color: var(--accent);
+  cursor: default;
+}
+.more:hover {
+  text-decoration: underline;
+}
+
+:root[data-motion='reduce'] .how {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .how {
+    animation: none;
+  }
+}

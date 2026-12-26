@@ -53,7 +53,7 @@ export const PARITY_ROWS: readonly MethodRow[] = [
   { name: 'plastic_binary_sides', method: 'workspaces.binarySides', params: ['chat'], scope: chat, description: 'A Plastic task\'s files that are not text and changed both in the task and on the branch it merges into: each side\'s size and time.' },
   { name: 'computer_heavy_work', method: 'session.heavyWork', params: [], scope: everything, description: 'What this computer\'s tests and builds get: how many may run at once, and what runs now.' },
   { name: 'worktree_ports', method: 'workspaces.ports', params: ['chat'], scope: chat, description: 'The ports a worktree\'s processes listen on now: port, pid, name, host.' },
-  { name: 'chat_schedules', method: 'sentinel.forChat', params: ['channel'], scope: channel, description: 'A chat\'s schedules: the sentinels whose chat step wakes it (channel: ws:<chat id>).' },
+  { name: 'chat_schedules', method: 'sentinel.forChat', params: ['channel'], scope: channel, description: 'A chat\'s schedules: the whales whose chat step wakes it (channel: ws:<chat id>).' },
   { name: 'chat_plans', method: 'plans.ofHome', params: ['channel'], scope: channel, description: 'Every plan of a chat, closed and done ones too, newest first (channel: ws:<chat id>).' },
   { name: 'chat_link_resolve', method: 'chats.resolve', params: ['ref'], scope: none, wants: 'look up the chat link {ref}', description: 'What a chat link (<owner>/<channel>) points at. A person is asked each time.' },
   { name: 'chat_link_snapshot', method: 'chats.snapshot', params: ['ref'], scope: none, wants: 'copy the conversation of your chat {ref}', description: 'A copy of one of the owner\'s chats by its link, to send with a message. A person is asked each time.' },

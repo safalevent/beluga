@@ -1,0 +1,102 @@
+/* The words of a widget, over what it draws (NumberWidget.tsx, Kinds.tsx, Sea.tsx). One label, one large thing, one quiet line. */
+.number,
+.goal {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  container-type: inline-size;
+}
+.words {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 12px 14px 0;
+  /* The water behind them can be pointed at. */
+  pointer-events: none;
+}
+.words input {
+  pointer-events: auto;
+}
+.label {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  max-width: 100%;
+  font-size: 13px;
+  font-weight: 560;
+  line-height: 17px;
+  color: var(--text-2);
+}
+.label > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.label em {
+  flex: none;
+  font-size: 11.5px;
+  font-style: normal;
+  font-weight: 400;
+  color: var(--text-3);
+}
+/* As large as the room lets the whole of it be (--chars: how long it is). */
+.value {
+  --most: 31px;
+  max-width: 100%;
+  font-size: max(17px, min(var(--most), calc((100cqi - 28px) / (var(--chars, 6) * 0.6))));
+  font-weight: 680;
+  letter-spacing: -0.034em;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.value small {
+  margin-left: 0.18em;
+  font-size: 0.56em;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--text-2);
+}
+[data-room='wide'] .value {
+  --most: 38px;
+}
+[data-room='large'] .value {
+  --most: 52px;
+}
+[data-room='large'] .words {
+  padding: 16px 20px 0;
+}
+[data-room='large'] .label {
+  font-size: 14px;
+}
+.change {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 17px;
+  font-size: 12.5px;
+  line-height: 17px;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.change b {
+  font-weight: 640;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+.change[data-tone='good'] :is(b, svg) {
+  color: var(--ok);
+}
+.change[data-tone='bad'] :is(b, svg) {
+  color: var(--error);
+}
+.down {
+  transform: rotate(180deg);
+}
+/* Against what: when there is room beside the water. */
+@container (max-width: 290px) {
+  .since {
+    display: none;
+  }
+}

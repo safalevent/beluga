@@ -3,7 +3,7 @@ import { type BranchState, boardOptions, branchState, notOnPr, notOnPrLabel, onG
 import type { AppState } from '@beluga/core/store.js';
 import { type PlanOwner, planOwnerOf } from '@beluga/core/plans/owner.js';
 import { planTitle } from '@beluga/core/plans/model.js';
-import { type WorkspaceAction, type WorkspaceButton, workspaceButtons } from '@beluga/ui/workspace-models.js';
+import { type WorkspaceAction, type WorkspaceButton, nameAmongWorktrees, workspaceButtons } from '@beluga/ui/workspace-models.js';
 import type { Workspace } from '@beluga/workspaces/types.js';
 import type { IconName } from '../components/Icon.js';
 import { runButton, runRunning } from '../lib/commands.js';
@@ -232,11 +232,14 @@ export function toolbarActions(state: AppState, ws: Workspace, row = false): Too
   // Not for worktrees another tool made: those are removed on the Worktrees page (their branch kept).
   const withDelete = !ws.archived && ws.kind !== 'main' && !ws.external && !buttons.some((b) => b.action === 'delete') && !state.prefs.hiddenButtons.includes('delete');
   // A Plastic task has no pull request: Merge… and Request Plastic Review are its ways (B22-114).
+  // A chat with several worktrees runs the one its panel shows: the row says which.
+  const runs = nameAmongWorktrees(state.projects, runTargetOf(state, ws));
+  const named = (a: ToolAction): ToolAction => (runs && (a.action === 'run' || a.action === 'stop_run') ? { ...a, label: `${a.label} · ${runs}` } : a);
   const own = [...buttons.filter((b) => !(ws.plasticTask && b.action === 'pr')).map((b) => {
     // While the run script runs, its button stops it.
-    if (b.action === 'run' && runRunning(state, runTargetOf(state, ws).id)) return { ...toAction(b, pr), id: 'stop_run', action: 'stop_run' as const, label: 'Stop Running', icon: 'stop' as const, hint: 'Stop the run script', ...keysOf('stop_run') };
+    if (b.action === 'run' && runRunning(state, runTargetOf(state, ws).id)) return { ...toAction(b, pr), id: 'stop_run', action: 'stop_run' as const, label: 'Stop Running', icon: 'stop' as const, hint: 'Stop the run script', ...keysOf('stop_run') } as ToolAction;
     return toAction(b, pr);
-  }), ...(withDelete ? [ws.kind === 'worktree' ? DELETE : { ...DELETE, hint: 'Remove it from Beluga and delete the conversation' }] : [])];
+  }).map(named), ...(withDelete ? [ws.kind === 'worktree' ? DELETE : { ...DELETE, hint: 'Remove it from Beluga and delete the conversation' }] : [])];
   const owner = ws.archived ? undefined : planOwnerOf(state.plans, state.board, ws.id);
   const all = owner ? asPlanTask(own, owner, pr) : own;
   const branch = branchState(state, ws, { planned: Boolean(owner), task: worktreeTasks(state.board.issues, ws.id).length > 0, ...boardOptions(state.board, ws), pins: state.prefs.branchPins });

@@ -237,7 +237,9 @@ tools:
    private GitHub repository needs it).
 3. The tools the project's own files ask for (a Node version, Python, Go…). What's missing is named
    first; **Install Them** installs it the system's own way, as your user when it can.
-4. Its setup, worked out for that system and kept there for the next worktree.
+4. Its setup, worked out for that system and kept there for the next worktree. A command your agent
+   worked out asks you there first; the project is ready meanwhile, and the step says when setup didn't run. For `run_on_place`, a yes you
+   gave to the same command on your own computer counts for that run.
 
 Errors are said in plain words, and nothing installs without your say. The next worktree in that
 project starts at once.

@@ -16,6 +16,16 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* How a step went in each worktree: why it didn't is read whole, never cut. */
+.results {
+  margin: 0;
+  padding-left: 1.2em;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.results li + li {
+  margin-top: 4px;
+}
 .keys {
   display: flex;
   flex-wrap: wrap;

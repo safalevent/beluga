@@ -21,6 +21,7 @@ import type { AskedBy } from '../shared/asked-by.js';
 import { factoriesOf, memberPolicyOf, onFactoryChanged } from '../factory/host.js';
 import { FactoryFeed } from '../factory/feed.js';
 import { MemberAsks, attachMemberAsks } from '../factory/ask-member.js';
+import { triageActionAsMember, triageAsMember } from '../core/triage/guests.js';
 import { actionForMember, answerForMember, messageHidden, stateForMember } from '../factory/access.js';
 import { MEMBER_REFUSED } from '../factory/member-coverage.js';
 import { LOCK_REFUSED, isLockMethod } from '../shared/factory.js';
@@ -60,6 +61,8 @@ interface TermStream {
 const errorText = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 /** What a member's factory link gets as its welcome's state: nothing (it hears the factory's view as a feed, BLG-1640). */
 const NO_STATE: DomainState = initialState('');
+/** A chat category change that changes nothing. */
+const NO_RECORD = { type: 'triage_set', channel: '' } as const;
 
 const byteLength = (raw: Buffer | ArrayBuffer | Buffer[]): number => (Array.isArray(raw) ? raw.reduce((n, b) => n + b.length, 0) : raw.byteLength);
 
@@ -94,6 +97,8 @@ export class DaemonServer {
   /** A factory's member links that asked for its view as a feed (BLG-1640): no domain state or actions go to them. */
   readonly feed: FactoryFeed;
   private readonly fed = new Set<string>();
+  /** What each member's screen was not sent, by screen. */
+  private readonly unseen = new Map<string, ReadonlySet<string>>();
   /** What agents here ask of the computers of the members they work for, over those same links (BLG-1701). */
   private readonly memberAsks = new MemberAsks();
 
@@ -131,8 +136,24 @@ export class DaemonServer {
     const state = this.session.store.getState();
     if (client.kind !== 'machine') return state;
     const peer = memberOf(client);
-    // A factory's member (BLG-1523): without other members' private items.
-    return peer === undefined ? stateForMachine(state) : stateForMember(stateForMachine(state), this.hiddenFrom(peer));
+    if (peer === undefined) return stateForMachine(state);
+    // A factory's member (BLG-1523): without other members' private items, and with their own chat categories.
+    const hidden = this.hiddenFrom(peer);
+    this.unseen.set(client.id, hidden);
+    return stateForMember(stateForMachine(triageAsMember(state, peer)), hidden);
+  }
+
+  /** A member was let in to something their app was never sent: a fresh snapshot has it. */
+  private sendRevealed(): void {
+    const ids = this.session.store.getState().projects.flatMap((p) => p.workspaces.map((w) => w.id));
+    for (const c of this.clients.list()) {
+      const peer = memberOf(c);
+      const before = this.unseen.get(c.id);
+      if (peer === undefined || !before) continue;
+      const hidden = this.hiddenFrom(peer);
+      if (ids.some((id) => before.has(id) && !hidden.has(id))) this.clients.send({ t: 'snapshot', snapshot: this.stateFor(c), seq: this.seq }, c.id);
+      else this.unseen.set(c.id, hidden);
+    }
   }
 
   private hiddenFrom(peer: string): ReadonlySet<string> {
@@ -145,11 +166,17 @@ export class DaemonServer {
     for (const c of this.clients.list()) {
       if (c.kind !== 'machine' || this.fed.has(c.id)) continue;
       const peer = memberOf(c);
+      const state = this.session.store.getState();
+      const said = triageActionAsMember(state, forMachine, peer);
       if (peer === undefined) {
-        this.clients.send({ t: 'action', seq: this.seq, action: forMachine }, c.id);
+        this.clients.send({ t: 'action', seq: this.seq, action: said }, c.id);
         continue;
       }
-      const theirs = actionForMember(this.session.store.getState(), forMachine, this.hiddenFrom(peer));
+      const hidden = this.hiddenFrom(peer);
+      // New private work of others: known as not sent, so letting them in later sends it.
+      if (action.type === 'projects' && this.unseen.has(c.id)) this.unseen.set(c.id, new Set([...this.unseen.get(c.id)!, ...hidden]));
+      // A record of a chat they can't see: an empty change keeps the count, with no snapshot for it.
+      const theirs = actionForMember(state, said, hidden) ?? (said.type === 'triage_set' ? NO_RECORD : undefined);
       this.clients.send(theirs ? { t: 'action', seq: this.seq, action: theirs } : { t: 'snapshot', snapshot: this.stateFor(c), seq: this.seq }, c.id);
     }
   }
@@ -191,7 +218,10 @@ export class DaemonServer {
         if (this.feed.size) this.feed.changed();
       }),
       // A factory method that changed what members see without an action (an access, a knock, a member).
-      onFactoryChanged(this.session, () => this.feed.changed()),
+      onFactoryChanged(this.session, () => {
+        this.sendRevealed();
+        this.feed.changed();
+      }),
       this.session.intents.subscribe((intent, target) => {
         // Caused by one screen: only it hears. Otherwise everyone does.
         // A message for a screen that has since closed still reaches the others; a move doesn't.
@@ -491,6 +521,7 @@ export class DaemonServer {
       detachAll();
       if (!client) return;
       this.fed.delete(client.id);
+      this.unseen.delete(client.id);
       // What it was asked won't be answered now.
       for (const [id, c] of this.capCalls) {
         if (c.client !== client.id) continue;

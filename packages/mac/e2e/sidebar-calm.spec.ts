@@ -13,11 +13,11 @@ test('Your Mac is pinned at the top, and Chats, Work, Sentinel and Files are a b
   // Running plans keep a row under Your Mac (KLD-18, BLG-197); the places have none.
   const top = sidebar(page).locator('section').first();
   await expect(top.getByRole('button').first()).toHaveAccessibleName(/^Your (Mac|Windows|Linux)/);
-  for (const gone of ['Overview', 'Work', 'Sentinel', 'Files', 'Search', 'Usage', 'Terminal']) await expect(top.getByRole('button', { name: gone, exact: true })).toHaveCount(0);
+  for (const gone of ['Overview', 'Work', 'Pod', 'Files', 'Search', 'Usage', 'Terminal']) await expect(top.getByRole('button', { name: gone, exact: true })).toHaveCount(0);
   const places = sidebar(page).getByRole('group', { name: 'Places' });
   await expect(places.getByRole('button')).toHaveCount(4);
   // Each one opens its page, puts its list in the sidebar and is marked, from the keyboard too; the Overview is a row in Chats.
-  for (const [name, title, mode] of [['Files', 'Files', 'files'], ['Sentinel', 'Sentinel', 'sentinel'], ['Chats', 'Overview', 'chats']] as const) {
+  for (const [name, title, mode] of [['Files', 'Files', 'files'], ['Pod', 'Pod', 'sentinel'], ['Chats', 'Overview', 'chats']] as const) {
     const place = places.getByRole('button', { name: new RegExp(`^${name}`) });
     await place.focus();
     await page.keyboard.press('Enter');

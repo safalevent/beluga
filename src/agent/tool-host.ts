@@ -3,7 +3,7 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
-import { type ToolSuite, toolName } from './tool-kit.js';
+import { type ToolSuite, inThisRun, toolName } from './tool-kit.js';
 
 /** Whether one call may run (agent/tool-gate.ts): undefined allows, a string denies and says why. */
 export type ToolGate = (toolName: string, input: Record<string, unknown>) => Promise<string | undefined>;
@@ -69,9 +69,11 @@ export class ToolHost {
 
   /** Mount a run's suites behind a new token; close() unmounts it (calls with the token fail from then). */
   async mount(suites: Readonly<Record<string, ToolSuite>>, gate: ToolGate, hook?: HookAnswer): Promise<MountedRun> {
+    // Bound before the first await: the server that takes the calls belongs to whichever run came first.
+    const bound = Object.fromEntries(Object.entries(suites).map(([name, suite]) => [name, inThisRun(suite)]));
     const url = await this.listen();
     const token = randomBytes(32).toString('hex');
-    this.runs.set(token, { suites, gate, ...(hook ? { hook } : {}) });
+    this.runs.set(token, { suites: bound, gate, ...(hook ? { hook } : {}) });
     const servers = Object.fromEntries(
       Object.keys(suites).map((suite) => [suite, { type: 'stdio' as const, command: this.serve.command, args: [...this.serve.args, 'mcp-serve', suite], env: { BELUGA_TOOLS_URL: url, BELUGA_TOOLS_TOKEN: token } }]),
     );

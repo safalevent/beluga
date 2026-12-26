@@ -107,14 +107,14 @@ describe('Open a pull request', () => {
 
   it('access: a pull request needs Work, a merge Ship, when added and when it runs', async () => {
     const s = setup();
-    expect(() => s.sentinels.create({ name: 'X', access: 'look', steps: [{ kind: 'pr' }] })).toThrow('needs Work access; this sentinel has Look');
-    expect(() => s.sentinels.create({ name: 'X', access: 'work', steps: [{ kind: 'merge' }] as never })).toThrow('needs Ship access; this sentinel has Work');
+    expect(() => s.sentinels.create({ name: 'X', access: 'look', steps: [{ kind: 'pr' }] })).toThrow('needs Work access; this whale has Look');
+    expect(() => s.sentinels.create({ name: 'X', access: 'work', steps: [{ kind: 'merge' }] as never })).toThrow('needs Ship access; this whale has Work');
     // A sentinel whose access was lowered by hand in its file: the runner refuses in words.
     const runner = new SentinelRunner({ now: Date.now, shell: async () => ({ output: '', truncated: false, timedOut: false, ms: 0 }), envFor: () => ({}), notify: () => undefined, folders: new RunFolders(null), project: () => undefined, beluga: () => ({ tasks: '', worktrees: '', plans: '' }), home: '/', claudeTurn: async () => () => undefined });
     const sentinel = { id: 'sn', name: 'Low', icon: 'eye', trigger: { kind: 'manual' }, steps: [{ id: 'm', name: 'Merge', kind: 'merge', require: { checks: true, approval: true }, method: 'squash' }], access: 'work', limits: { minutes: 5, pauseAfter: 3 }, notify: 'mac', paused: false, failures: 0, createdAt: 0, updatedAt: 0 } as Sentinel;
     const active: ActiveRun = { run: { id: 'r', sentinelId: 'sn', by: 'you', trigger: { kind: 'manual', summary: 'x' }, state: 'running', startedAt: Date.now(), headline: '', steps: [{ id: 'm', state: 'waiting' }], tasks: [] }, sentinel, abort: new AbortController(), deadline: Date.now() + 60_000, places: {} };
     const out = await runner.execute(active, () => undefined);
-    expect(out).toMatchObject({ state: 'failed', why: 'it needs Ship access, and this sentinel has Work' });
+    expect(out).toMatchObject({ state: 'failed', why: 'it needs Ship access, and this whale has Work' });
   });
 });
 
@@ -282,12 +282,12 @@ describe('Merge after Beluga was closed (decide on a run nobody runs)', () => {
     const two = closedUnder(s2);
     // Its access lowered (by hand in its file) while the run waited.
     s2.sentinels.demoSet(two.made.id, { access: 'work' } as never);
-    await expect(s2.sentinels.decide(two.run.id, 'merge')).rejects.toThrow('It needs Ship access, and this sentinel has Work');
+    await expect(s2.sentinels.decide(two.run.id, 'merge')).rejects.toThrow('It needs Ship access, and this whale has Work');
     expect(s2.sentinels.runGet(two.run.id).run.state).toBe('failed');
 
     const three = closedUnder(s2);
     s2.sentinels.update(three.made.id, { steps: three.made.steps.filter((st) => st.kind !== 'merge') });
-    await expect(s2.sentinels.decide(three.run.id, 'merge')).rejects.toThrow('This sentinel has no merge step anymore');
+    await expect(s2.sentinels.decide(three.run.id, 'merge')).rejects.toThrow('This whale has no merge step anymore');
     expect(gh.merged).toEqual([]);
   });
 

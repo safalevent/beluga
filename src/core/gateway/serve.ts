@@ -141,6 +141,8 @@ export interface ServeContext {
   readonly chatOf?: (from: string, chat: string | undefined) => string | undefined;
 }
 
+/** What a whale's step may say to its agent here. */
+const HERE_ASK_MAX = 120_000;
 /** Received tasks one person may have open here at once. */
 const MAX_OPEN_PER_PERSON = 5;
 /** Friends' tasks your Claude works on at the same time. */
@@ -206,10 +208,33 @@ export function agentForFriend(picked: { readonly agent: AgentRef; readonly note
 }
 const SKIP: ClaudeAnswer = { kind: 'skip' };
 
+/**
+ * Work for a friend that starts on this computer: a step of a whale they share with you, which you
+ * accepted (core/friend-share/whales.ts). It is held to all a friend's task is held to (their trust, your
+ * capabilities and rules, the folders, an environment without your keys); only its answer stays here.
+ */
+export interface HereAsk {
+  readonly from: string;
+  readonly ask: string;
+  /** A few words for the card and the list. */
+  readonly summary: string;
+  /** Its name, beside theirs. */
+  readonly via: string;
+  readonly project?: string;
+  /** A worktree Beluga made for it: it may change files there. */
+  readonly worktree?: string;
+  readonly tools: Pick<import('../../agent/types.js').AgentRunInput, 'sentinelTools' | 'dashboardTools'>;
+  readonly signal: AbortSignal;
+}
+/** Nobody was here to say yes to something it needed, or they said no. */
+export class NotAllowedHere extends Error {}
+
 type QuestionWaiter = { readonly task: string; readonly from: string; readonly resolve: (a: ClaudeAnswer) => void };
 
 export class TaskServer {
   private readonly queue: Array<{ task: TaskView; req: TaskRequest; facts: RequestFacts }> = [];
+  /** Tasks that started here (runHere): their end is heard here, and nothing of them is sent. */
+  private readonly here = new Map<string, { readonly ask: HereAsk; readonly end: (status: ResultStatus, summary: string) => void }>();
   private running = 0;
   private readonly controllers = new Map<string, AbortController>();
   private readonly approvals = new Map<string, () => void>();
@@ -309,6 +334,38 @@ export class TaskServer {
       // Whatever went wrong here, the requester hears it (nothing is left waiting).
       if (!this.isOver(task.id)) this.finish(this.current(task), 'failed', `${me}'s Beluga couldn't take it: ${errorText(err)}`);
     }
+  }
+
+  /** A friend's work that starts here (HereAsk) → its answer; it throws when it failed or wasn't let. */
+  runHere(ask: HereAsk): Promise<string> {
+    const { ctx } = this;
+    const now = ctx.now();
+    if (ctx.trustFor(ask.from) === 'blocked') return Promise.reject(new NotAllowedHere('You blocked them'));
+    // As a request is decided, but that your yes to the whale stands for the yes to this one. What each tool needs is decided as it is used.
+    const admits = ctx.access.decide({ peerId: ask.from, kind: 'task', needs: ask.project ? ['project'] : [], ...(ask.project ? { project: ask.project } : {}) }, ctx.trustFor(ask.from));
+    if (admits.verdict === 'decline') return Promise.reject(new NotAllowedHere(declineReason(admits, ctx.selfName())));
+    const id = `t_${randomBytes(12).toString('base64url')}`;
+    const needs: Need[] = ['shell', 'files', ...(ask.project ? (['project'] as const) : [])];
+    const req: TaskRequest = { t: 'task_request', id, from: ask.from, to: '', kind: 'ask', ask: ask.ask.slice(0, HERE_ASK_MAX), needs, by: 'agent', ts: now, ...(ask.project ? { project: ask.project } : {}) } as TaskRequest;
+    const task = ctx.put({ id, direction: 'received', peerId: ask.from, peerName: ctx.nameOf(ask.from), kind: 'ask', ask: req.ask, summary: oneLine(ask.summary, 140), needs, by: 'agent', via: ask.via, state: 'queued', steps: [], createdAt: now, updatedAt: now, allowedBy: 'you accepted this whale', here: true, ...(ask.project ? { project: ask.project } : {}) });
+    return new Promise<string>((resolve, reject) => {
+      const stop = (): void => {
+        const t = ctx.book.get(id);
+        if (t && !isFinal(t.state)) this.halt(t, 'Stopped');
+      };
+      this.here.set(id, {
+        ask,
+        end: (status, summary) => {
+          ask.signal.removeEventListener('abort', stop);
+          if (status === 'done') resolve(summary);
+          else reject(status === 'declined' ? new NotAllowedHere(summary) : new Error(summary));
+        },
+      });
+      if (ask.signal.aborted) return stop();
+      ask.signal.addEventListener('abort', stop, { once: true });
+      this.queue.push({ task, req, facts: { peerId: ask.from, kind: 'task', needs, ...(ask.project ? { project: ask.project } : {}) } });
+      void this.pump();
+    });
   }
 
   /** Decide a request that's now on the book, ask you if need be, and start it. */
@@ -530,6 +587,8 @@ export class TaskServer {
   private place(task: TaskView, req: TaskRequest): { place: AgentPlace; where: string; folders: string[] } {
     const caps = this.ctx.access.capabilities();
     const folders = req.needs.includes('files') && capFor(caps, 'files', this.ctx.trustFor(task.peerId)) !== 'off' ? caps.folders.filter((f) => !isSecretPath(f)) : [];
+    const made = this.here.get(task.id)?.ask.worktree;
+    if (made) return { place: { cwd: made, additionalDirectories: folders, autoEdit: true, onSession: () => undefined }, where: 'in a worktree made for it', folders };
     const root = req.project ? this.ctx.projectRoot(req.project) : undefined;
     if (root) return { place: { cwd: root, additionalDirectories: folders, autoEdit: false, onSession: () => undefined }, where: `in ${req.project}`, folders };
     const dir = this.ctx.book.workDir(task.id, this.ctx.scratch);
@@ -582,10 +641,12 @@ export class TaskServer {
     const trust = ctx.trustFor(task.peerId);
     const full = trust === 'full';
     const tools = this.toolsFor(task, req);
+    const started = this.here.get(task.id)?.ask;
     // Working in one of your projects, a friend you trust gets its board too (BLG-701): Full trust
     // freely, Trusted with each change asking you (a talk dialogue only looks: none).
     const talking = Boolean(task.dialogue && task.dialogue.mode !== 'work');
-    const inProject = Boolean(req.project) && found.where !== 'in a scratch folder';
+    // A whale's step has its own whale's tools, and none of your board's.
+    const inProject = Boolean(req.project) && found.where !== 'in a scratch folder' && !started;
     const board = req.project && inProject && (full || trust === 'trusted') && !talking ? ctx.board?.(req.project, { id: task.peerId, name: task.peerName }, task.chat) : undefined;
     // In one of your projects it orchestrates (BLG-1172): code changes start a worktree of their own,
     // which reports back to them; never a worktree or a clone made by hand (a scratch folder may clone).
@@ -662,12 +723,14 @@ export class TaskServer {
         canUseTool: (tool, input) => this.authorizeTool(task, tool, input, full, place.cwd, [place.cwd, ...folders]),
         askUser: (question) => this.askRequester(task, question, controller.signal),
         ...(toolNames.length ? { taskTools: tools } : {}),
+        ...(started?.tools ?? {}),
         ...(orchestrate ? { orchestrateBrief: orchestrate } : {}),
         ...(board?.tools ? { board: board.tools, ...(board.brief ? { taskBrief: board.brief } : {}), ...(full ? {} : { boardAsks: 'writes' as const }) } : {}),
         ...runModel,
       });
       clearTimeout(timer);
       if (controller.signal.aborted || this.isOver(task.id)) return;
+      if (started) return this.finish(this.current(task), 'done', final || '(done)');
       const parsed = parseAnswer(final || '(done)', req.expects);
       const shots = this.artifacts.get(task.id) ?? [];
       const wanted = [...shots, ...parsed.files.filter((f) => !shots.includes(f))].slice(0, MAX_FILES);
@@ -704,7 +767,8 @@ export class TaskServer {
    * Claude answers first, from what it knows, else they do). No answer in time: it goes on.
    */
   private async askRequester(task: TaskView, question: ClaudeQuestion, signal: AbortSignal): Promise<ClaudeAnswer> {
-    if (question.kind !== 'question' || this.isOver(task.id)) return SKIP;
+    // Nobody sits behind a whale's step: it goes by its best judgment, and asks in its chat.
+    if (question.kind !== 'question' || this.isOver(task.id) || this.here.has(task.id)) return SKIP;
     const count = this.asked.get(task.id) ?? 0;
     if (count >= MAX_QUESTIONS) return SKIP;
     this.asked.set(task.id, count + 1);
@@ -917,7 +981,7 @@ export class TaskServer {
 
   private sendUpdate(id: string, state: 'queued' | 'awaiting_approval' | 'working', step?: string): void {
     const t = this.ctx.book.get(id);
-    if (!t) return;
+    if (!t || this.here.has(id)) return;
     this.ctx.courier.send(t.peerId, { t: 'task_update', id, state, ...(step ? { step: step.slice(0, 300) } : {}), ts: this.ctx.now() }, false);
   }
 
@@ -940,6 +1004,12 @@ export class TaskServer {
     };
     this.ranOn.delete(t.id);
     const done = this.ctx.put({ ...t, state: status, result, endedAt: this.ctx.now(), updatedAt: this.ctx.now() });
+    const started = this.here.get(t.id);
+    if (started) {
+      this.here.delete(t.id);
+      started.end(status, result.summary);
+      return;
+    }
     this.sendResult(done, result, files);
     if (done.dialogue) this.ctx.dialogues?.turn(done);
   }

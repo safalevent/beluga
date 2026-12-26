@@ -40,6 +40,8 @@ export const OwnHere = z.object({
   used: z.number().int().nonnegative().optional(),
   /** It shows what waits for you on your other computers (BLG-1786); none: an older Beluga. */
   shows: z.boolean().optional(),
+  /** It tells the factory that covers for your computers when it is on (BLG-1810); none: it doesn't, so the factory can't know. */
+  covers: z.boolean().optional(),
 });
 export type OwnHere = z.infer<typeof OwnHere>;
 

@@ -17,9 +17,9 @@ export function sessionPeers(session: Session): PeersPort {
       const project = projects().find((p) => p.id === id);
       return project ? [project.root, ...project.workspaces.map((w) => w.path)].filter(Boolean) : [];
     },
-    setup: (worktree, agentId) => {
+    setup: (worktree) => {
       const found = projects().flatMap((p) => p.workspaces).find((w) => w.id === worktree);
-      const tools = found ? session.workbench?.setupForRun(found.id, externalRequester(agentId)) : undefined;
+      const tools = found ? session.workbench?.setupForRun(found.id) : undefined;
       return found && tools ? { projectId: found.projectId, tools } : undefined;
     },
   };

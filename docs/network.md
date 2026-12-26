@@ -172,6 +172,8 @@ another member of it, before any shared friend. It is on the network as a relay 
 1. Direct over the DHT: the same Wi-Fi, or a hole punched through both routers.
 2. A tunnel through a factory you're both in. A factory locked to a tailnet is reached at its tailnet door.
 3. A tunnel through someone linked directly to both of you: a shared group first, then any friend.
+   When you only know the other person's account address, the tunnel goes on a link to one of their
+   computers. Each try takes the next computer, until one that keeps the account address open answers.
 
 A relayed link tries a direct one every minute, and moves to it without going offline. So two people on
 phone hotspots or strict networks need one thing they share: a factory, or a friend who is online.
@@ -1405,6 +1407,14 @@ steps of a run that matter (queued, started, waiting for approval, done, failed,
 `~/.beluga/share-outbox.json` until the friend's Mac acknowledges them: sent again every 20 s while you're linked, at
 once when a link comes up, for 7 days. An agent's streamed steps and file pieces only go to someone linked now. Frames
 are de-duplicated by id, and a message handed on is remembered by the replay guard, so a resend never acts twice.
+
+**A whale shared with a friend** (`whales.ts`, feature `share.whale`, said only where the pod runs; [the pod](sentinel-bots.md#11-shared-with-a-friend)).
+`whale_offer` and `whale_answer`: nothing is there before the yes. `whale_def`: the definition as one side has it, each field
+with who changed it and when, and whether that side goes by all of it. `whale_here`: a computer is there, or goes (`n` rises with
+each, so one that comes late out of a mailbox says nothing; `saw` is the last word of the home the friend's side heard). `whale_part`
+and `whale_got`: a run's package in 128 KB pieces, 160 at most, one package at a time, over the link only. `whale_mind`, `whale_run`,
+`whale_ask` (a variable, by name), `whale_var` (its value: over the live link or not at all, never the outbox or a mailbox) and
+`whale_stop`. A friend's message about a share that another computer of yours keeps is passed to it (`share.whale` between your computers).
 
 **Knocking on a chat** (`chat-knock.ts`, feature `share.knock`). A chat's link (`beluga://chat/…`, the one Beluga posts in
 Slack) opens nothing on another person's computer. For a friend it says whose computer the chat is on and offers **Knock**

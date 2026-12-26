@@ -8,7 +8,7 @@ import { asActingAgent } from '../src/core/acting-agent.js';
 import { Session } from '../src/core/session.js';
 import { ShareService } from '../src/core/shares.js';
 import { Store, initialState } from '../src/core/store.js';
-import { runAsAsker } from '../src/core/client-context.js';
+import { currentAsker, runAsAsker } from '../src/core/client-context.js';
 import { HANDLERS } from '../src/ipc/handlers.js';
 import { deriveKeys, generateSecret } from '../src/net/crypto.js';
 import { PeerClient } from '../src/net/peer-client.js';
@@ -33,6 +33,8 @@ async function setup() {
   const manager = new WorkspaceManager(files);
   const store = new Store(initialState('demo'));
   const runs: AgentRunInput[] = [];
+  /** Whose the work of each run is. */
+  const askers: Array<string | undefined> = [];
   const session = new Session({
     client: new PeerClient({ url: 'ws://127.0.0.1:1', keys: deriveKeys(generateSecret()), profile: { name: 'kay', shares: [], agent: true } }),
     store,
@@ -41,7 +43,7 @@ async function setup() {
     agentCwd: home,
     createAgent: (bridge) => ({
       ...createMockBackend(bridge, 0),
-      run: async (input: AgentRunInput) => (runs.push(input), 'ok'),
+      run: async (input: AgentRunInput) => (runs.push(input), askers.push(currentAsker()?.id), 'ok'),
     }),
   });
   const client = attach(session);
@@ -60,7 +62,7 @@ async function setup() {
     await waitFor(() => runs.length > before);
     return runs.at(-1)!;
   };
-  return { session, channel, next };
+  return { session, channel, next, askers };
 }
 
 it('an external agent sending through the same action is never taken for you', async () => {
@@ -83,4 +85,11 @@ it('on a factory, a member’s message keeps who wrote it, and what Beluga sends
   const said = session.store.getState().log.flatMap((l) => (l.type === 'chat' && l.channel === channel ? [{ text: l.text, name: l.name, by: l.by }] : []));
   expect(said[0]).toEqual({ text: 'look at my pull requests', name: 'Mia', by: { id: 'mia', name: 'Mia' } });
   expect(said[1]!.by).toBeUndefined();
+});
+
+it('on a computer that is no factory, a run keeps the device that asked, and what nobody typed is this computer’s own', async () => {
+  const { session, channel, next, askers } = await setup();
+  await next(() => session.askOwnClaude('Fix the failed deploy', channel));
+  await next(() => runAsAsker({ kind: 'device', id: '0123456789abcdef', name: 'Laptop' }, () => HANDLERS['session.submit'](session, 'start it', { channel })));
+  expect(askers).toEqual([undefined, '0123456789abcdef']);
 });

@@ -78,7 +78,7 @@ describe('Sentinel on the Mac', () => {
   it('offers only what this Beluga runs: the rest is shown for a later update, or refused by the access', () => {
     const triggers = triggerChoices();
     // Every kind runs now (phase 3): nothing is left for a later update.
-    expect(triggers.filter((c) => !c.disabled).map((c) => c.value)).toEqual(['schedule', 'once', 'manual', 'after', 'beluga', 'github', 'stripe', 'uptime', 'sentry', 'webhook']);
+    expect(triggers.filter((c) => !c.disabled).map((c) => c.value)).toEqual(['schedule', 'once', 'manual', 'after', 'beluga', 'github', 'stripe', 'uptime', 'sentry', 'webhook', 'computer']);
     // Plastic only for a Plastic project, or a sentinel already on it.
     expect(triggerChoices({ plastic: true }).map((c) => c.value)).toContain('plastic');
     expect(triggerChoices({ current: 'plastic' }).map((c) => c.value)).toContain('plastic');

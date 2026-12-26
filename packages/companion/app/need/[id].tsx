@@ -1,7 +1,7 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { openOnMac } from '../../lib/mac';
 import { KeyboardLift } from '../../components/KeyboardLift';
-import { Infinity as Always, CircleSlash, EyeOff, MessageSquare, Monitor, Shield, Workflow } from 'lucide-react-native';
+import { Infinity as Always, CircleSlash, EyeOff, ListTodo, MessageSquare, Monitor, Workflow } from 'lucide-react-native';
 import { useState } from 'react';
 import { Platform, ScrollView, TextInput, View } from 'react-native';
 import { chatHref, convHref } from '../../components/Conv';
@@ -13,6 +13,7 @@ import { calls } from '../../lib/link/calls';
 import type { HomeView } from '../../lib/link/protocol';
 import { store } from '../../lib/store';
 import { color } from '../../lib/theme';
+import { WhaleTail } from '../../components/WhaleTail';
 
 /**
  * One needs-you item, read whole: the "•••" of a card. Approve and Decline on top; then the
@@ -27,6 +28,7 @@ export default function Need() {
   // One of your computers' (its conversations open over its link; its plans and sentinels, and Open on Mac, are your Mac's).
   const on = n ? store.needOn(n.id) : undefined;
   const opens = n?.topic && (!on || n.topic.startsWith('conv:')) ? n.topic : undefined;
+  const aboutTasks = opens === 'tasks' || opens?.startsWith('task:') === true;
   const [visible, setVisible] = useState(true);
   // What you type on this question: the words you gave before, until you change them (not ones with images: a new answer replaces them).
   const [typed, setTyped] = useState<{ readonly on: string; readonly text: string }>();
@@ -58,12 +60,12 @@ export default function Need() {
               {opens ? (
                 <Row
                   first={!always}
-                  Icon={opens.startsWith('plan:') ? Workflow : opens.startsWith('sentinel:') ? Shield : MessageSquare}
+                  Icon={aboutTasks ? ListTodo : opens.startsWith('plan:') ? Workflow : opens.startsWith('sentinel:') ? WhaleTail : MessageSquare}
                   tone="sky"
-                  label={opens.startsWith('plan:') ? 'Open the plan' : opens.startsWith('sentinel:') ? 'Open the sentinel' : 'Open the conversation'}
+                  label={aboutTasks ? (opens === 'tasks' ? 'Open your tasks' : 'Open the task') : opens.startsWith('plan:') ? 'Open the plan' : opens.startsWith('sentinel:') ? 'Open the whale' : 'Open the conversation'}
                   onPress={() => {
                     const t = opens;
-                    close(() => router.push(t.startsWith('plan:') ? `/plan/${t.slice(5)}` : t.startsWith('sentinel:') ? `/sentinel/${encodeURIComponent(t.slice(9))}` : t.startsWith('chat:') ? chatHref(t) : (convHref(t, on) as never)));
+                    close(() => router.push(t === 'tasks' ? '/tasks' : t.startsWith('task:') ? `/task/${encodeURIComponent(t.slice(5))}` : t.startsWith('plan:') ? `/plan/${t.slice(5)}` : t.startsWith('sentinel:') ? `/sentinel/${encodeURIComponent(t.slice(9))}` : t.startsWith('chat:') ? chatHref(t) : (convHref(t, on) as never)));
                   }}
                 />
               ) : null}

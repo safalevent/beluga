@@ -142,6 +142,19 @@ describe('thread_start', () => {
     expect(t.chats.get(id)!.thread).toMatchObject({ parent: 'mac:assistant', root: 'mac:assistant', depth: 1 });
   });
 
+  it('a sentinel’s own chat starts them in its project, and its run for that chat, never putting one away', async () => {
+    const own = 'sentinel-chat:bpearl';
+    const t = setup({ sentinelChat: (channel) => (channel === own ? { title: 'Pearl', projectId: 'p1' } : undefined) });
+    const id = idOf(await t.tools(own).start({ task: 'Fix it' }));
+    expect(t.chats.get(id)!.thread).toMatchObject({ parent: own, parentTitle: 'Pearl', root: own, depth: 1 });
+    const run = t.service.forRun(own, undefined, undefined, { inRun: true, hereOnly: true })!;
+    const second = idOf(await run.start({ task: 'And this' }));
+    await expect(run.archive({ id: second })).rejects.toThrow('does not archive');
+    // Work nobody asked for stays on this computer, where it can be told from yours.
+    await expect(run.start({ task: 'There', place: 'lucebox' })).rejects.toThrow('this computer only');
+    expect(t.service.forRun('sentinel-chat:other')).toBeUndefined();
+  });
+
   it('an unknown project, runtime or model is a clear error and creates nothing', async () => {
     const t = setup();
     await expect(t.tools().start({ task: 'x', project: 'nope' })).rejects.toThrow(/"nope".*app/);
@@ -611,11 +624,15 @@ describe('who gets the tools', () => {
     expect(t.runs[0]!.threadTools).toBeUndefined();
   });
 
-  it('sentinel chat has no thread tools', async () => {
-    const t = host({ sentinelChat: { cwd: '/tmp', additionalDirectories: [], autoEdit: false, onSession: () => undefined } });
-    await t.ask(ME, 'sentinel:chat');
-    await waitFor(() => t.runs.length === 1);
-    expect(t.runs[0]!.threadTools).toBeUndefined();
+  it('a sentinel run that may start work has them, and so does a sentinel’s own chat', async () => {
+    const run = host({ sentinel: { tools: {}, brief: 'b', inRun: true, access: 'work', starts: { channel: 'sentinel-chat:bpearl' } } });
+    await run.ask(ME);
+    await waitFor(() => run.runs.length === 1);
+    expect(run.runs[0]!.threadTools).toBeDefined();
+    const chat = host({ sentinelChat: { cwd: '/tmp', additionalDirectories: [], autoEdit: false, onSession: () => undefined } });
+    await chat.ask(ME, 'sentinel-chat:bpearl');
+    await waitFor(() => chat.runs.length === 1);
+    expect(chat.runs[0]!.threadTools).toBeDefined();
   });
 
   it('sync-main run has no thread tools', async () => {

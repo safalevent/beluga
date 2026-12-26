@@ -158,3 +158,21 @@ export async function holdToRun(page: Page, button: Locator): Promise<void> {
 
 /** The computer an open page runs on, by its title. Not the sidebar rows' chip, whose tooltip starts with the same words. */
 export const machineTag = (page: Page, name: string) => page.locator(`[data-link][title^="Runs on ${name}"]`);
+
+/** A sentinel in the pod, by what it does ("Morning brief"); its own name is whatever it was given. */
+export const inPod = (page: Page, job: string): Locator => page.locator('main').getByRole('listitem', { name: new RegExp(`: ${job}$`) });
+
+/** Open its chat: on its character, never on an answer in what it said. */
+export const openOne = (page: Page, job: string): Promise<void> => inPod(page, job).click({ position: { x: 40, y: 50 } });
+
+/** A sentinel's insides, beside its chat: its steps, its runs, what it remembers, or its limits. */
+export async function details(page: Page, part: 'Steps' | 'Runs' | 'Memory' | 'Limits'): Promise<void> {
+  const main = page.locator('main');
+  const parts = main.getByRole('tablist', { name: 'Details' });
+  if (!(await parts.isVisible())) {
+    const inside = main.getByTestId('sentinel-inside');
+    if (!(await inside.isVisible())) await main.getByRole('button', { name: 'Details', exact: true }).click();
+    await inside.getByRole('button', { name: /^Under the Hood/ }).click();
+  }
+  await parts.getByRole('tab', { name: part }).click();
+}

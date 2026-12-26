@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { AskedBy } from '../shared/asked-by.js';
+import { outsideRun } from './acting-run.js';
 
 /**
  * Which client's request the core is working on right now (kept across awaits), so what it
@@ -25,7 +26,17 @@ export const fromMachine = (): boolean => currentClient()?.startsWith('machine:'
  */
 const asker = new AsyncLocalStorage<AskedBy | undefined>();
 
-export const runAsAsker = <T>(by: AskedBy | undefined, fn: () => T): T => asker.run(by, fn);
+/** A run (core/acting-run.ts) isn't the asker of what is done for someone it names. */
+export const runAsAsker = <T>(by: AskedBy | undefined, fn: () => T): T => asker.run(by, () => outsideRun(fn));
+
+/**
+ * On a factory: the asker of what a run does that acts for no one member. No member has this id, so it is
+ * refused as a stranger is. Undefined would be the factory's own terminal, which may do anything.
+ */
+export const NOBODY: AskedBy = { kind: 'member', id: 'nobody', name: '' };
 
 /** The device that asked for what is being handled now, or undefined (this computer's own screens, or nothing asked). */
 export const currentAsker = (): AskedBy | undefined => asker.getStore();
+
+/** Whose the work being made now is: the asker, when that is somebody. */
+export const currentMaker = (): AskedBy | undefined => (currentAsker()?.id === NOBODY.id ? undefined : currentAsker());

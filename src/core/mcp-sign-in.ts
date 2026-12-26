@@ -38,7 +38,7 @@ export function mcpSignInTools(agent: McpBackend, deps: McpSignInDeps): McpTools
       if (!row) return { ok: false, text: `No MCP server named ${name}. Yours: ${list.map((r) => r.name).join(', ') || 'none'}.` };
       // A sign-in already waiting for the browser (an earlier call, run, or the MCP chip): wait on it, never start over.
       if (agent.mcpSigningIn?.(row.name)) return wait(agent, row, deps);
-      if (row.status === 'connected') return { ok: true, text: `${row.label} is already connected.` };
+      if (row.status === 'connected' && !row.canSignIn) return { ok: true, text: `${row.label} is already connected.` };
       if (row.from === 'claude.ai') {
         const shown = await show(deps, CLAUDE_AI_CONNECTORS_URL);
         return { ok: true, text: `${row.label} is a claude.ai connector: it is signed in on claude.ai, not here. ${shown} Its tools load in the next turn once the user connects it there.` };
@@ -57,6 +57,7 @@ export function mcpSignInTools(agent: McpBackend, deps: McpSignInDeps): McpTools
 function describe(r: McpServerRow): string {
   const name = r.label === r.name ? r.name : `${r.label} (${r.name})`;
   if (r.status === 'needs-auth') return `${name}: ${r.from === 'claude.ai' ? 'needs sign-in on claude.ai (mcp_sign_in opens it)' : r.canSignIn ? 'needs sign-in (mcp_sign_in)' : 'needs sign-in, not from Beluga'}`;
+  if (r.status === 'connected' && r.canSignIn) return `${name}: connected, but no tools loaded: it may need sign-in (mcp_sign_in)`;
   return `${name}: ${r.status}${r.error ? ` (${r.error})` : ''}`;
 }
 
@@ -67,6 +68,8 @@ async function wait(agent: McpBackend, row: McpServerRow, deps: McpSignInDeps): 
   const done = await Promise.race([agent.mcpSignedIn?.(row.name) ?? Promise.resolve(undefined), late]).finally(() => clearTimeout(timer));
   if (done === 'waiting') return { ok: true, text: `The sign-in page is open in the browser. Still waiting for the user to finish signing in to ${row.label}: ask them to, then call mcp_sign_in again.` };
   if (done) return signedIn(row);
+  // It was connected before: without tools after a sign-in either, it may have none, and trying again would never end.
+  if (row.status === 'connected') return { ok: false, text: `${row.label} is connected but still lists no tools: the sign-in wasn’t finished, or it has no tools. Don’t start another one unless the user asks.` };
   return { ok: false, text: `The sign-in to ${row.label} didn’t finish (it timed out or was closed). Call mcp_sign_in again to start over.` };
 }
 

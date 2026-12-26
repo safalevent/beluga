@@ -1,0 +1,180 @@
+/* A sentinel's character (Creature.tsx). Only its working and sleeping states move on their own; the
+   rest are short turns given out one at a time (life.ts). Transforms only. */
+
+.creature {
+  display: block;
+  flex: none;
+  overflow: visible;
+}
+/* Close up, in a little water of its own colour. */
+.face {
+  display: block;
+  flex: none;
+  border-radius: 30%;
+  background: color-mix(in srgb, var(--coat) 30%, var(--bg));
+}
+.body,
+.tail,
+.far,
+.near,
+.eye {
+  transform-box: view-box;
+}
+.body {
+  transform-origin: 57px 36px;
+  transition: transform 0.45s var(--ease-spring);
+}
+.tail,
+.near,
+.far {
+  transition: transform 0.45s var(--ease-spring);
+}
+.eyes {
+  transition: transform 0.3s var(--ease-out);
+}
+
+/* ---------- working: it swims ---------- */
+
+.creature[data-mood='working']:not([data-still]) .body {
+  animation: swim 2.6s ease-in-out infinite;
+}
+.creature[data-mood='working']:not([data-still]) .tail {
+  animation: tail 1.3s ease-in-out infinite;
+}
+.creature[data-mood='working']:not([data-still]) .near {
+  animation: paddle 1.3s ease-in-out infinite;
+}
+@keyframes swim {
+  0%,
+  100% {
+    transform: translateY(1.6px) rotate(1.2deg);
+  }
+  50% {
+    transform: translateY(-1.6px) rotate(-1.6deg);
+  }
+}
+@keyframes tail {
+  0%,
+  100% {
+    transform: rotate(-7deg);
+  }
+  50% {
+    transform: rotate(8deg);
+  }
+}
+@keyframes paddle {
+  0%,
+  100% {
+    transform: rotate(-6deg);
+  }
+  50% {
+    transform: rotate(12deg);
+  }
+}
+
+/* ---------- asleep: long breaths, a bubble now and then ---------- */
+
+.creature[data-mood='asleep'] .body {
+  transform: translateY(2px) rotate(3deg);
+}
+.creature[data-mood='asleep']:not([data-still]) .sleep > circle {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: bubble 5.6s ease-in-out infinite;
+}
+.creature[data-mood='asleep']:not([data-still]) .sleep > circle:nth-child(2) {
+  animation-delay: 0.7s;
+}
+@keyframes bubble {
+  0%,
+  8% {
+    opacity: 0;
+    transform: translateY(4px) scale(0.4);
+  }
+  30%,
+  55% {
+    opacity: 0.7;
+    transform: none;
+  }
+  75%,
+  100% {
+    opacity: 0;
+    transform: translateY(-6px) scale(1.15);
+  }
+}
+
+/* ---------- it asks: a tilt of the head ---------- */
+
+.creature[data-mood='asking'] .body {
+  transform: rotate(-5deg);
+}
+
+/* ---------- a turn (life.ts) ---------- */
+
+.creature[data-turn='blink'] .eye {
+  animation: blink 0.24s ease-in-out;
+}
+@keyframes blink {
+  45%,
+  60% {
+    transform: scaleY(0.08);
+  }
+}
+.creature[data-turn='flick'] .tail {
+  animation: flick 0.85s ease-in-out;
+}
+@keyframes flick {
+  25% {
+    transform: rotate(-10deg);
+  }
+  55% {
+    transform: rotate(9deg);
+  }
+  80% {
+    transform: rotate(-3deg);
+  }
+}
+.creature[data-turn='peek'] .eyes {
+  transform: translateX(-1.6px);
+}
+
+/* ---------- pointed at (it, or the row it stands in): it perks up ---------- */
+
+@media (hover: hover) {
+  :is(.creature:hover, [data-perk]:hover .creature):not([data-still], [data-mood='asleep'], [data-mood='working']) .body {
+    transform: translateY(-2px) rotate(-3deg);
+  }
+  :is(.creature:hover, [data-perk]:hover .creature):not([data-still], [data-mood='asleep'], [data-mood='working']) .tail {
+    transform: rotate(10deg);
+  }
+  :is(.creature:hover, [data-perk]:hover .creature):not([data-still], [data-mood='asleep'], [data-mood='working']) .near {
+    transform: rotate(14deg);
+  }
+}
+
+:root[data-motion='reduce'] .creature,
+:root[data-motion='reduce'] .creature * {
+  animation: none !important;
+  transition: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .creature,
+  .creature * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* Its water (Water.tsx), at the foot of a card or a page's head. */
+.water {
+  position: absolute;
+  right: 0;
+  bottom: -1px;
+  left: 0;
+  width: 100%;
+  height: 46px;
+  pointer-events: none;
+}
+.water path {
+  fill: color-mix(in srgb, var(--coat) var(--swell, 26%), transparent);
+}

@@ -67,7 +67,7 @@ export function runOnCopy(session: Session, ask: RunAsk): Promise<RunThereResult
     const check = (await local.call('workspaces.moveCheck', ws.id)) as WorktreeCheck;
     if (!copyable(check)) return ask.oneShot();
     const mover = worktreeMover(session.store, ctl);
-    const done = await runInCopy({ local, remote: ask.remote, placeName: ask.place.name, from: ask.from, wanted: () => placeRunsOf(session).has(ask.place.id, tree.id), sendPackage: (pkg) => mover.sendPackage(pkg, 'This worktree') }, tree, { name: check.project.name, origin: check.project.origin }, ask.command, ask.opts);
+    const done = await runInCopy({ local, remote: ask.remote, placeName: ask.place.name, from: ask.from, wanted: () => placeRunsOf(session).has(ask.place.id, tree.id), sendPackage: (pkg) => mover.sendPackage(pkg, 'This worktree'), allowsSetup: (command) => session.workbench?.allowsSetup(tree.projectId, command) ?? false }, tree, { name: check.project.name, origin: check.project.origin }, ask.command, ask.opts);
     return done ?? ask.oneShot();
   });
 }

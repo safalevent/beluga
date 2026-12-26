@@ -33,3 +33,18 @@ export function useDraft(value: string, save: (v: string) => void, ms = 400): { 
     flush,
   };
 }
+
+/** The same for a name. Its spaces are tidied once you are done with it, never while you go on to the next word. */
+export function useNameDraft(value: string, save: (v: string) => void): ReturnType<typeof useDraft> {
+  const draft = useDraft(value, (v) => {
+    const said = v.replace(/\s+/g, ' ').trim();
+    if (said && said !== value && !/\s$/.test(v)) save(said);
+  });
+  return {
+    ...draft,
+    flush: () => {
+      if (draft.text !== draft.text.trim()) draft.change(draft.text.trim());
+      draft.flush();
+    },
+  };
+}

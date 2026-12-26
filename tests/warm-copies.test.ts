@@ -10,6 +10,7 @@ import { waitingNeeds } from '../src/companion/needs-you.js';
 import { MEMBER_REFUSED } from '../src/factory/member-coverage.js';
 import { type CopyReadyAsk, type CopyRunAsk, WARM_MS, WarmCopies } from '../src/factory/warm-copies.js';
 import type { MoveCaller } from '../src/machines/move-plan.js';
+import { runThereWords } from '../src/factory/run-there-here.js';
 import { PlaceRuns, type RunOpts, runInCopy } from '../src/machines/place-runs.js';
 import { waitFor } from './helpers.js';
 
@@ -99,7 +100,7 @@ function setup() {
     runInCopy({ local, remote: remoteFor(owner), placeName: 'lucebox', from: 'Kay', sendPackage: (pkg) => (sent.push(JSON.stringify(pkg).length), outgoing.send(pkg)) }, { id: 'w1', name: 'Fix it', path: here }, { name: 'app', origin }, 'npm test', opts);
   const copy = (id = 'wt-1'): string => live.get(id)!;
   const list = (dir: string): string[] => readdirSync(dir).filter((f) => f !== '.git').sort();
-  return { origin, here, there, write, place, live, clock, at, open, sent, run, copy, list };
+  return { local, remoteFor, outgoing, origin, here, there, write, place, live, clock, at, open, sent, run, copy, list };
 }
 
 describe('a rerun in the warm copy', () => {
@@ -207,6 +208,28 @@ describe('a rerun in the warm copy', () => {
       const remote: MoveCaller = { call: () => Promise.reject(new Error(said)) };
       expect(await runInCopy({ local: remote, remote, placeName: 'lucebox', from: 'Kay', sendPackage: () => Promise.reject(new Error('sent')) as never }, { id: 'w1', name: 'x', path: s.here }, { name: 'app', origin: s.origin }, 'ls', {})).toBeUndefined();
     }
+  });
+});
+
+describe('the setup that waits for a yes there', () => {
+  it('hears whether the owner allowed that command here, only when the place names one, and the answer says it still waits', async () => {
+    const s = setup();
+    const said: unknown[][] = [];
+    let names = true;
+    const remote: MoveCaller = {
+      call: async (method, ...args) => {
+        if (method === 'machines.ready.say') return void said.push(args);
+        const reply = (await s.remoteFor('member:kay').call(method, ...args)) as object;
+        return names && method === 'machines.copies.ready' ? { ...reply, setup: { run: 'r1', command: './x.sh' } } : reply;
+      },
+    };
+    const go = () => runInCopy({ local: s.local, remote, placeName: 'lucebox', from: 'Kay', sendPackage: (pkg) => s.outgoing.send(pkg), allowsSetup: (c) => c === './x.sh' }, { id: 'w1', name: 'x', path: s.here }, { name: 'app', origin: s.origin }, 'ls', {});
+    await go();
+    expect(said).toEqual([['r1', './x.sh', true]]);
+    names = false;
+    await go();
+    expect(said).toHaveLength(1);
+    expect(runThereWords('lucebox', 'ls', { ok: true, exitCode: 0, output: '', setup: { command: './x.sh' } })).toContain('`./x.sh`');
   });
 });
 

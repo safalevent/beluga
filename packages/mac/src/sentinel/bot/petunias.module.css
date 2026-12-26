@@ -1,0 +1,169 @@
+/* A bowl of petunias (Petunias.tsx). */
+.petunias {
+  display: block;
+  flex: none;
+  overflow: visible;
+  --clay: #d9977a;
+  --clayPale: #e2a88d;
+  --clayLine: #9d5f47;
+  --leaf: #a6c398;
+  --leafLine: #66865a;
+}
+:root[data-theme='dark'] .petunias {
+  --clay: #c4836a;
+  --clayPale: #cf937a;
+  --clayLine: #7d4836;
+  --leaf: #8caa7f;
+  --leafLine: #4f6b47;
+}
+.petunias path {
+  stroke-width: 1.9;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.bowl {
+  fill: var(--clay);
+  stroke: var(--clayLine);
+}
+.petunias .shade {
+  fill: none;
+  stroke: var(--clayLine);
+  stroke-width: 1.5;
+  opacity: 0.28;
+}
+.rim {
+  fill: var(--clayPale);
+  stroke: var(--clayLine);
+}
+.leaf path {
+  fill: var(--leaf);
+  stroke: var(--leafLine);
+}
+.leaf path + path {
+  fill: none;
+  stroke-width: 1.3;
+  opacity: 0.6;
+}
+.petunias .stem {
+  fill: none;
+  stroke: var(--leafLine);
+  stroke-width: 2.4;
+}
+.flower path:first-child {
+  fill: var(--petal);
+  stroke: var(--petalLine);
+}
+.petunias .flower path:nth-child(2) {
+  fill: var(--star);
+  stroke: var(--star);
+  stroke-width: 1.1;
+}
+.flower circle {
+  fill: #dcbf6d;
+}
+.flower[data-tint='violet'] {
+  --petal: #b3a0d0;
+  --petalLine: #6f5b8e;
+  --star: #f3eee0;
+}
+.flower[data-tint='pink'] {
+  --petal: #e7a5b9;
+  --petalLine: #a5647c;
+  --star: #f9ebe4;
+}
+.flower[data-tint='cream'] {
+  --petal: #f6eed9;
+  --petalLine: #a0927a;
+  --star: #dfd2b2;
+}
+:root[data-theme='dark'] .flower[data-tint='violet'] {
+  --petal: #a18dc0;
+  --petalLine: #5b4878;
+}
+:root[data-theme='dark'] .flower[data-tint='pink'] {
+  --petal: #d391a6;
+  --petalLine: #8b4e65;
+}
+:root[data-theme='dark'] .flower[data-tint='cream'] {
+  --petal: #e9dfc6;
+  --petalLine: #86795f;
+}
+
+/* Falling, the air comes from below: what is soft goes up, and a petal is lost now and then. */
+.behind,
+.before {
+  transform-box: view-box;
+  transform-origin: 40px 46px;
+}
+.petunias[data-does='falls'] .behind {
+  animation: blown 0.46s ease-in-out infinite alternate;
+}
+.petunias[data-does='falls'] .before {
+  animation: lifted 0.46s 0.12s ease-in-out infinite alternate;
+}
+@keyframes blown {
+  from {
+    transform: translateY(-2px) scale(0.93, 1.1) rotate(-4deg);
+  }
+  to {
+    transform: translateY(-3px) scale(0.89, 1.2) rotate(4deg);
+  }
+}
+@keyframes lifted {
+  from {
+    transform: translateY(-2px) rotate(-1.5deg);
+  }
+  to {
+    transform: translateY(-4.5px) rotate(2deg);
+  }
+}
+.petals path {
+  fill: #e7a5b9;
+  stroke: #a5647c;
+  opacity: 0;
+  animation: lost 1.5s linear infinite;
+}
+.petunias .petals path {
+  stroke-width: 1.2;
+}
+.petals path:nth-child(2) {
+  animation-delay: 0.55s;
+}
+.petals path:nth-child(3) {
+  animation-delay: 0.95s;
+}
+@keyframes lost {
+  0% {
+    opacity: 0;
+    translate: 0 14px;
+  }
+  15%,
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    translate: 9px -90px;
+    rotate: 240deg;
+  }
+}
+.petunias[data-does='floats'] .behind {
+  animation: sways 4.2s ease-in-out infinite;
+}
+@keyframes sways {
+  0%,
+  100% {
+    transform: rotate(-1.6deg);
+  }
+  50% {
+    transform: rotate(2deg);
+  }
+}
+:root[data-motion='reduce'] .petunias * {
+  animation: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .petunias * {
+    animation: none !important;
+  }
+}

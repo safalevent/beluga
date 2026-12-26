@@ -4,7 +4,8 @@ import type { Sentinel, SentinelDraft, SentinelPatch } from '../src/core/sentine
 import { Sentinels, type SentinelsDeps } from '../src/core/sentinel/sentinels.js';
 import { Store, initialState } from '../src/core/store.js';
 import { answerForMember } from '../src/factory/access.js';
-import { accountOf, actorOf, askerFor } from '../src/factory/sentinel-rule.js';
+import { botChannel } from '../src/core/sentinel/bot.js';
+import { accountOf, actorOf, askerFor, openChatBehind } from '../src/factory/sentinel-rule.js';
 import { askedByOfChannel } from '../src/machines/attention.js';
 import { waitFor } from './helpers.js';
 import { fakeClaude, fakePlaces, project } from './sentinel-fakes.js';
@@ -117,7 +118,7 @@ describe('locking and unlocking a sentinel', () => {
     // No link across, whichever names the other; and a teammate learns nothing of what is locked.
     expect(() => f.change(alice, alone.id, { trigger: { kind: 'after', sentinelId: shared.id, on: 'success' } })).toThrow(/can’t work together/);
     expect(() => f.change(alice, shared.id, { trigger: { kind: 'after', sentinelId: alone.id, on: 'success' } })).toThrow(/can’t work together/);
-    expect(() => f.change(bob, shared.id, { trigger: { kind: 'after', sentinelId: alone.id, on: 'success' } })).toThrow(/no sentinel/);
+    expect(() => f.change(bob, shared.id, { trigger: { kind: 'after', sentinelId: alone.id, on: 'success' } })).toThrow(/no whale/);
 
     f.lock(after.id);
     f.change(alice, feeds.id, { accounts: 'owner' });
@@ -200,4 +201,13 @@ describe('locking and unlocking a sentinel', () => {
     expect(seen).toContain(one.id);
     expect(seen).not.toContain(other.id);
   });
+});
+
+it('an unlocked whale’s own chat, and a thread from it, are open: anyone may have written there; a locked one’s are not', () => {
+  const at = (team: boolean): boolean[] => {
+    const items = [{ id: 'sn_1', askedBy: alice, ...(team ? { team: true } : {}) }] as unknown as Sentinel[];
+    const state = { sentinel: { items }, projects: [{ workspaces: [{ id: 'th', thread: { parent: botChannel('sn_1') } }, { id: 'mine' }] }] };
+    return [botChannel('sn_1'), 'ws:th', 'ws:mine'].map((c) => openChatBehind(state, c));
+  };
+  expect([at(true), at(false)]).toEqual([[true, true, false], [false, false, false]]);
 });

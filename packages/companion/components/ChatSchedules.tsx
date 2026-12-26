@@ -35,7 +35,7 @@ export function SchedulesSheet({ schedules, visible, onClose }: { readonly sched
             <T v="title" style={{ fontSize: 20 }}>
               Schedules
             </T>
-            <T v="caption">Sentinels that send into this chat. Make or change them on {w.your}.</T>
+            <T v="caption">Whales that send into this chat. Make or change them on {w.your}.</T>
           </View>
         </View>
       }

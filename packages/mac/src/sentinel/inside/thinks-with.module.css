@@ -1,0 +1,26 @@
+/* What it thinks with (ThinksWith.tsx): three rows, each with the picker every chat has. */
+.rows {
+  display: flex;
+  flex-direction: column;
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 42px;
+}
+.row + .row {
+  border-top: 1px solid var(--hairline);
+}
+.label {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  font-size: 13px;
+  line-height: 1.35;
+}
+.label small {
+  font-size: 11.5px;
+  color: var(--text-3);
+}

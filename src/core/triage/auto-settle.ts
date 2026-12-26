@@ -16,12 +16,17 @@ export interface AutoSettled {
   readonly pr?: number;
 }
 
+type KeyOf = (channel: string) => string | undefined;
+
 const DAY_MS = 86_400_000;
 
-/** `sortingOf`: how the person a record is for sorts (a factory's members each have their own); left out: yours. */
-export function autoSettle(state: DomainState, now: number, sortingOf: (key: string) => Sorting = () => state.prefs): readonly AutoSettled[] {
+/**
+ * `sortingOf`: how the person a record is for sorts (a factory's members each have their own); left out: yours.
+ * `keyOf`: which record speaks for a conversation, for them.
+ */
+export function autoSettle(state: DomainState, now: number, sortingOf: (key: string) => Sorting = () => state.prefs, keyOf: KeyOf = (channel) => triageKey(state, channel)): readonly AutoSettled[] {
   const out = new Map<string, AutoSettled>();
-  for (const settled of [...mergedHere(state), ...mergedPrs(state), ...mergedPlanPrs(state), ...doneChats(state)]) {
+  for (const settled of [...mergedHere(state), ...mergedPrs(state, keyOf), ...mergedPlanPrs(state), ...doneChats(state, keyOf)]) {
     const s = sortingOf(settled.key);
     if (s.chatCategories && s.settleOnMerge) out.set(settled.key, settled);
   }
@@ -47,13 +52,13 @@ function mergedHere(state: DomainState): readonly AutoSettled[] {
 }
 
 /** A worktree's PR speaks only for a chat with its own row: a plan's later tasks can still wait after one of its tasks' PRs. */
-function mergedPrs(state: DomainState): readonly AutoSettled[] {
+function mergedPrs(state: DomainState, keyOf: KeyOf): readonly AutoSettled[] {
   const out: AutoSettled[] = [];
   for (const ws of state.projects.flatMap((p) => p.workspaces)) {
     const pr = state.prs[ws.id];
     if (pr?.state !== 'MERGED' || ws.prDone === pr.number) continue;
     const key = `ws:${ws.id}`;
-    if (triageKey(state, key) === key && mergeSettles(state, key, pr.number)) out.push({ key, why: 'pr_merged', pr: pr.number });
+    if (keyOf(key) === key && mergeSettles(state, key, pr.number)) out.push({ key, why: 'pr_merged', pr: pr.number });
   }
   return out;
 }
@@ -62,7 +67,7 @@ function mergedPrs(state: DomainState): readonly AutoSettled[] {
  * A chat that works in worktrees settles once each of them is merged (its PR) or archived, and at
  * least one PR merged: the newest one is the one it settled on.
  */
-function doneChats(state: DomainState): readonly AutoSettled[] {
+function doneChats(state: DomainState, keyOf: KeyOf): readonly AutoSettled[] {
   const all = state.projects.flatMap((p) => p.workspaces);
   const out: AutoSettled[] = [];
   for (const chat of all) {
@@ -72,7 +77,7 @@ function doneChats(state: DomainState): readonly AutoSettled[] {
     if (!merged.length || !mine.every((w) => w.archived || state.prs[w.id]?.state === 'MERGED')) continue;
     const pr = Math.max(...merged.map((p) => p!.number));
     const key = `ws:${chat.id}`;
-    if (triageKey(state, key) === key && mergeSettles(state, key, pr)) out.push({ key, why: 'pr_merged', pr });
+    if (keyOf(key) === key && mergeSettles(state, key, pr)) out.push({ key, why: 'pr_merged', pr });
   }
   return out;
 }

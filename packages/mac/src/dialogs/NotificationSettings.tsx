@@ -20,7 +20,7 @@ const KINDS: ReadonlyArray<readonly [Toggle, string, string]> = [
   ['mentions', 'Mentions and messages', 'Someone writes @you, or to you when it’s just the two of you'],
   ['people', 'People come and go', 'Someone joins, leaves, invites you, or hands work to you'],
   ['background', 'Background tasks', 'Something your agent runs in the background, or a new worktree’s setup, finishes'],
-  ['sentinels', 'Sentinels', 'A sentinel’s run ends or fails. One that waits for you, like a merge to allow, still tells you. Each sentinel can also go quiet on its own page'],
+  ['sentinels', 'Pod', 'A whale’s run ends or fails. One that waits for you, like a merge to allow, still tells you. Each whale can also go quiet on its own page'],
   ['problems', 'Problems', 'Errors, merge conflicts, failed setups'],
   ['pr', 'Pull requests', 'Opened, checks finished, reviewed'],
   ['planMilestones', 'Plans: milestones only', 'A plan tells you when a milestone passes, fails or waits for you, and when its agent asks you something. Its tasks finishing go quietly into the bell'],

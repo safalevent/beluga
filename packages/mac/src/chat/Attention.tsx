@@ -18,6 +18,7 @@ import { Markdown } from './Markdown.js';
 import { EDIT_ANSWER_EVENT, GivenAnswer, QuestionHeadActions, SendGroup, useAskAt } from './QuestionGroup.js';
 import { useNow } from './Items.js';
 import { approvalsHere } from './waiting-here.js';
+import { markRead, readsWhole, useUnread } from './read-whole.js';
 import { TransferAsk } from './TransferAsk.js';
 import { ApprovalActions } from './ApprovalActions.js';
 import { AskGate, useMutedChat } from './AskGate.js';
@@ -106,7 +107,7 @@ export function ApprovalCard({ approvals, lead, button }: { approvals: readonly 
         {button}
       </div>
       {first.why ? <p className={s.why}>{first.why}</p> : null}
-      {first.detail && first.kind !== 'transfer' ? <Detail key={first.id} text={first.detail} whole={Boolean(first.factory)} /> : null}
+      {first.detail && first.kind !== 'transfer' ? readsWhole(first) ? <WholeDetail key={first.id} approval={first} /> : <Detail key={first.id} text={first.detail} /> : null}
       {first.kind === 'secret' && !first.once ? <div className={s.hint}>Beluga asks this even when your agent skips permissions. Change it in Settings › Environment.</div> : null}
       {first.kind === 'transfer' ? (
         // A big file (BLG-1294): its own card, keyed so a typed confirm never carries over to the next one.
@@ -122,7 +123,7 @@ export function ApprovalCard({ approvals, lead, button }: { approvals: readonly 
             <li key={a.id} className={s.other}>
               <span className={s.otherText}>
                 <span className={s.otherTitle}>{brandText(a.title)}</span>
-                {a.detail && a.factory ? <Detail text={a.detail} whole /> : a.detail ? <code className={s.otherDetail}>{a.detail}</code> : null}
+                {a.detail && readsWhole(a) ? <WholeDetail approval={a} /> : a.detail ? <code className={s.otherDetail}>{a.detail}</code> : null}
               </span>
               <ApprovalActions approval={a} primary={false} />
             </li>
@@ -155,11 +156,10 @@ export function FactoryAsksHere({ channel }: { channel: string }) {
 const SHORT_DETAIL = 160;
 
 /** Exactly what the approval would touch (a path, a command): short, so the words above it are what you read first. */
-function Detail({ text, whole = false }: { text: string; whole?: boolean }) {
+function Detail({ text }: { text: string }) {
   const [open, setOpen] = useState(false);
   const firstLine = text.split('\n')[0] ?? '';
-  // `whole`: what a factory's agent asks for is never cut, so nothing you allow is out of sight (BLG-1701).
-  const long = !whole && (text.length > SHORT_DETAIL || text.includes('\n'));
+  const long = text.length > SHORT_DETAIL || text.includes('\n');
   const shown = open || !long ? text : `${firstLine.slice(0, SHORT_DETAIL)}…`;
   return (
     <div className={s.detailWrap}>
@@ -170,6 +170,32 @@ function Detail({ text, whole = false }: { text: string; whole?: boolean }) {
           <Icon name={open ? 'chevronUp' : 'chevronDown'} size={10} />
         </button>
       ) : null}
+    </div>
+  );
+}
+
+/**
+ * What a factory's agent asks for (BLG-1701), or a command the yes covers for good: never cut.
+ * One taller than its box scrolls, and there is no yes until its end was in view.
+ */
+export function WholeDetail({ approval: a }: { approval: Approval }) {
+  const box = useRef<HTMLPreElement>(null);
+  const waits = useUnread(a);
+  const look = (): void => {
+    const el = box.current;
+    if (el?.clientHeight && el.scrollTop + el.clientHeight >= el.scrollHeight - 4) markRead(a.id);
+  };
+  useLayoutEffect(() => {
+    const sizes = new ResizeObserver(look);
+    if (box.current) sizes.observe(box.current);
+    return () => sizes.disconnect();
+  }, [a.id]);
+  return (
+    <div className={s.detailWrap}>
+      <pre ref={box} tabIndex={waits ? 0 : undefined} className={cx(s.detail, 'selectable')} onScroll={look}>
+        {a.detail}
+      </pre>
+      {waits ? <span className={s.hint}>There is more below. Scroll to the end to allow it.</span> : null}
     </div>
   );
 }

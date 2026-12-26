@@ -4,6 +4,9 @@ import path from 'node:path';
 import { WorkspaceError } from './manager.js';
 import { git, tryGit } from './git.js';
 import { FIRST_COMMIT_MS } from './side-git.js';
+import { rememberSshRoute, sshArgsFor } from './ssh-routes.js';
+import { classifyFetchError } from './sync.js';
+import { HTTPS_BROKEN } from '../shared/git-trouble.js';
 import { cloneableOrigin, repoName } from '../shared/repo-key.js';
 import { THIS_COMPUTER, upFirst } from '../shared/assistant.js';
 
@@ -130,6 +133,7 @@ function freeFolder(parent: string, name: string): string {
 
 /** git's trouble cloning `address`, in plain words. */
 export function cloneError(output: string, address: string): string {
+  if (HTTPS_BROKEN.test(output)) return `git can't use https on ${THIS_COMPUTER} (its https helper fails, usually mismatched libraries). Try the repository's SSH address, with a key ${THIS_COMPUTER} has.`;
   if (/permission denied \(publickey\)|host key verification failed/i.test(output)) return `${upFirst(THIS_COMPUTER)}'s SSH key can't get at that repository. Try its https address, or add your key where it's hosted.`;
   if (/could not read username|authentication failed|terminal prompts disabled|denied to|403/i.test(output)) {
     return "That repository needs a sign-in git doesn't have here. If it's on GitHub, run gh auth login and gh auth setup-git in a terminal, then try again.";
@@ -139,6 +143,33 @@ export function cloneError(output: string, address: string): string {
   if (/no space left/i.test(output)) return `${upFirst(THIS_COMPUTER)} is out of disk space.`;
   const last = output.trim().split('\n').filter(Boolean).pop();
   return last ? `Cloning failed: ${last.replace(/^fatal:\s*/, '').slice(0, 200)}` : 'Cloning failed';
+}
+
+/**
+ * `git clone`, and when https can't get into a GitHub, GitLab or Bitbucket repository (no sign-in,
+ * or git's https helper is broken), once more over SSH, as fetch does (sync.ts). origin stays the
+ * address given. Rejects with what https said when neither works, and leaves no folder behind.
+ */
+async function cloneInto(home: string, address: string, dir: string): Promise<void> {
+  const clone = async (extra: readonly string[] = []): Promise<void> => {
+    try {
+      await git(home, [...extra, 'clone', '--quiet', '--', address, dir], CLONE_MS);
+    } catch (e) {
+      rmSync(dir, { recursive: true, force: true });
+      throw e;
+    }
+  };
+  try {
+    await clone();
+  } catch (e) {
+    const { reason } = classifyFetchError(e instanceof Error ? e.message : String(e));
+    const ssh = sshArgsFor(address);
+    if (!ssh || (reason !== 'auth' && reason !== 'https_broken')) throw e;
+    await clone(ssh).catch(() => {
+      throw e;
+    });
+    rememberSshRoute(address, reason === 'https_broken');
+  }
 }
 
 /**
@@ -156,9 +187,8 @@ export async function cloneProject(url: string, parent?: string): Promise<string
   mkdirSync(home, { recursive: true });
   const dir = freeFolder(home, name);
   try {
-    await git(home, ['clone', '--quiet', '--', address, dir], CLONE_MS);
+    await cloneInto(home, address, dir);
   } catch (e) {
-    rmSync(dir, { recursive: true, force: true });
     throw new WorkspaceError(cloneError(e instanceof Error ? e.message : String(e), address));
   }
   if (!(await tryGit(dir, ['rev-parse', '--verify', '--quiet', 'HEAD']))) {

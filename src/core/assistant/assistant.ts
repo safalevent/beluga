@@ -1,4 +1,4 @@
-import { familyAtWork } from '../threads/family.js';
+import { familyAtWork, familyIds } from '../threads/family.js';
 import { WORK_RULE } from '../../agent/prompt.js';
 import { randomBytes } from 'node:crypto';
 import { isReportChat } from '../../shared/chat-work.js';
@@ -16,7 +16,10 @@ import { tilde } from '../paths.js';
 import { planTitle } from '../plans/model.js';
 import { boardName, reposOf } from '../board/model.js';
 import { busyChannels } from '../board/work.js';
-import { type LogItem, type Store, settleRun } from '../store.js';
+import { hiddenGoes } from '../chat-links/put-away.js';
+import type { RunView } from '../chat-links/run-view.js';
+import { type DomainState, type LogItem, type Store, settleRun } from '../store.js';
+import { isSentinelsAgent, projectsToFind } from '../sentinel/whose.js';
 import { chatsWithThreadsWorking } from '../threads/model.js';
 import type { Workspace } from '../../workspaces/types.js';
 import { AgentRef, CLAUDE_AGENT } from '../../protocol.js';
@@ -59,6 +62,8 @@ export interface AssistantDeps {
   readonly startPlan?: (projectId: string, goal: string) => Promise<{ readonly id: string }>;
   /** Archive a worktree (workspace-controller's archive) → whether it was. */
   /** `chat`: the conversation that ordered it (a question about it is asked there). */
+  /** On a factory: what the run in a chat may see and do (core/chat-links/run-view.ts). */
+  readonly viewIn?: (channel: string) => RunView | undefined;
   readonly archiveWorktree?: (id: string, chat?: string) => Promise<boolean>;
   /** Claude Code's own folder (~/.claude): a deleted chat's transcript goes from there too. */
   readonly claudeDir?: string;
@@ -610,7 +615,7 @@ export class MacAssistant {
         const info = await deviceInfo(sys);
         return `${describeDevice(info)}\n\nAs JSON:\n${JSON.stringify(info, null, 2)}`;
       },
-      listWork: () => listWork(this.deps.store),
+      listWork: () => listWork(this.seenBy(chat), chat),
       startWorktree: async ({ project, message, name, plan }) => {
         if (!this.deps.startWorktree) throw new Error('Worktrees need the Beluga app');
         const p = this.project(project);
@@ -632,8 +637,15 @@ export class MacAssistant {
       },
       archiveWorktree: async ({ worktree, confirmed }) => {
         if (!this.deps.archiveWorktree) throw new Error('Archiving needs the Beluga app');
-        const { ws, project } = this.worktree(worktree);
+        const { ws, project } = this.worktree(worktree, chat);
         const state = this.deps.store.getState();
+        const view = chat ? this.deps.viewIn?.(chat) : undefined;
+        // Its threads go with it: each one is the member's to archive too.
+        for (const id of view ? [ws.id, ...familyIds(state.projects.flatMap((p) => p.workspaces), ws.id)] : []) {
+          if (!view!.sees(`ws:${id}`)) throw new Error(hiddenGoes(ws.name));
+          const refused = view!.refuses('workspaces.archive', id);
+          if (refused) throw new Error(refused);
+        }
         const threads = familyAtWork(state, ws.id);
         if (!confirmed && (busyChannels(state.log).has(`ws:${ws.id}`) || threads.length)) {
           const who = [...(busyChannels(state.log).has(`ws:${ws.id}`) ? [`Claude is still working in "${ws.name}".`] : []), ...(threads.length ? [`These threads of "${ws.name}" work or wait for the owner: ${threads.map((w) => `"${w.name}"`).join(', ')}.`] : [])];
@@ -645,10 +657,15 @@ export class MacAssistant {
     };
   }
 
+  /** The state as a run in `chat` may see it. */
+  private seenBy(chat: string | undefined): DomainState {
+    return (chat ? this.deps.viewIn?.(chat)?.state() : undefined) ?? this.deps.store.getState();
+  }
+
   /** A worktree the owner named, by id or (unique) name, that can be archived. */
-  private worktree(ref: string): { ws: Workspace; project: string } {
+  private worktree(ref: string, chat: string | undefined): { ws: Workspace; project: string } {
     const want = ref.trim().toLowerCase();
-    const all = this.deps.store.getState().projects.filter((p) => p.root).flatMap((p) => p.workspaces.map((ws) => ({ ws, project: p.name })));
+    const all = this.seenBy(chat).projects.filter((p) => p.root).flatMap((p) => p.workspaces.map((ws) => ({ ws, project: p.name })));
     const byId = all.find((x) => x.ws.id === ref.trim());
     const byName = all.filter((x) => x.ws.kind === 'worktree' && !x.ws.archived && x.ws.name.toLowerCase() === want);
     if (!byId && byName.length > 1) throw new Error(`Several worktrees are called ${ref}: ${byName.map((x) => `${x.ws.id} (${x.project})`).join(', ')}. Use its id.`);
@@ -772,12 +789,13 @@ export function chatBrief(): string {
 const ABOUT_CHARS = 1200;
 
 /** Projects, their worktrees and chats, what's running, plans: what list_work says. */
-export function listWork(store: Store): string {
-  const state = store.getState();
+export function listWork(state: DomainState, here?: string): string {
   // A chat whose thread works counts as working too.
   const busy = new Set([...busyChannels(state.log), ...chatsWithThreadsWorking(state)]);
   const lines: string[] = [];
-  const projects = state.projects.filter((p) => p.root);
+  // A whale's own working chats aren't the owner's work: they are on its page. Only its own agent hears of them.
+  const mine = isSentinelsAgent(state, here) ? state.projects : projectsToFind(state);
+  const projects = mine.filter((p) => p.root);
   if (!projects.length) lines.push(`No projects yet (the owner adds them in Beluga on ${THE_COMPUTER}).`);
   for (const p of projects) {
     lines.push(`${p.name} · ${tilde(p.root)} · default branch ${p.base}`);
@@ -788,7 +806,7 @@ export function listWork(store: Store): string {
     for (const w of shown.slice(0, 40)) lines.push(`  - ${w.kind} "${w.name}" · id ${w.id}${w.branch && w.kind === 'worktree' ? ` · branch ${w.branch}` : ''}${busy.has(`ws:${w.id}`) ? ' · agent working' : ''}`);
     if (shown.length > 40) lines.push(`  - and ${shown.length - 40} more`);
   }
-  const chats = state.projects.find((p) => !p.root)?.workspaces.filter((w) => !w.archived) ?? [];
+  const chats = mine.find((p) => !p.root)?.workspaces.filter((w) => !w.archived) ?? [];
   if (chats.length) lines.push(`Chats (no project): ${chats.slice(0, 20).map((w) => `"${w.name}"${busy.has(`ws:${w.id}`) ? ' (agent working)' : ''}`).join(', ')}`);
   // Boards that cover several repos (boards and repos are many to many): a task on one runs in one of them.
   const repoName = (id: string): string => state.projects.find((p) => p.id === id)?.name ?? id;

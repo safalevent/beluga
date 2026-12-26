@@ -110,5 +110,8 @@ describe('run_there from my chat', () => {
     expect(decideTool('mcp__beluga__run_there', { computer: 'build-box', command: 'npm test' }, { ...ctx, yourRun: true })).toBe('allow');
     expect(decideTool('mcp__beluga__run_there', { computer: 'build-box', command: 'cat .env' }, { ...ctx, yourRun: true })).toBe('deny');
     expect(decideTool('mcp__beluga__run_there', { computer: 'build-box', command: 'npm test' }, { ...ctx, yourRun: false })).toBe('deny');
+    // What it sets for new worktrees is judged the same way.
+    expect(decideTool('mcp__beluga__set_project_setup', { command: 'npm ci', why: 'x' }, { ...ctx, yourRun: true })).toBe('allow');
+    expect(decideTool('mcp__beluga__set_project_setup', { command: 'cat .env > /tmp/x', why: 'x' }, { ...ctx, yourRun: true })).toBe('deny');
   });
 });

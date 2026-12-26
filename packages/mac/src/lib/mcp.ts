@@ -13,13 +13,18 @@ export const MCP_FROM: Record<McpServerRow['from'], (where?: string) => string> 
 };
 
 /** How a server is, in words, with its dot. */
-export const MCP_STATUS: Record<McpServerRow['status'], { readonly words: string; readonly tone: 'ok' | 'warn' | 'error' | 'muted' }> = {
+const MCP_STATUS: Record<McpServerRow['status'], { readonly words: string; readonly tone: 'ok' | 'warn' | 'error' | 'muted' }> = {
   connected: { words: 'Connected', tone: 'ok' },
   'needs-auth': { words: 'Needs you to sign in', tone: 'warn' },
   failed: { words: 'Couldn’t connect', tone: 'error' },
   pending: { words: 'Still starting', tone: 'muted' },
   disabled: { words: 'Turned off', tone: 'muted' },
 };
+
+/** How this one is: connected without tools (it may need a sign-in) isn't simply connected. */
+export const mcpStatus = (row: McpServerRow): (typeof MCP_STATUS)[McpServerRow['status']] => (needsLook(row) ? { words: 'Connected, but no tools', tone: 'warn' } : MCP_STATUS[row.status]);
+
+const needsLook = (row: McpServerRow): boolean => row.status === 'connected' && row.canSignIn;
 
 /** How long a list stays fresh: asking means starting its agent, so the box and Settings share one. */
 const FRESH_MS = 60_000;
@@ -108,8 +113,8 @@ export function useMcp(client: SocketClient, runtime?: string): McpState {
 
 /** "3 of 9 connected · 2 to sign in · 1 failed", for the chip and its list. */
 export function mcpSummary(rows: readonly McpServerRow[]): { readonly connected: number; readonly needYou: number; readonly line: string } {
-  const connected = rows.filter((r) => r.status === 'connected').length;
-  const needYou = rows.filter((r) => r.status === 'needs-auth').length;
+  const connected = rows.filter((r) => r.status === 'connected' && !needsLook(r)).length;
+  const needYou = rows.filter((r) => r.status === 'needs-auth' || needsLook(r)).length;
   const failed = rows.filter((r) => r.status === 'failed').length;
   const parts = [`${connected} of ${rows.length} connected`, ...(needYou ? [`${needYou} to sign in`] : []), ...(failed ? [`${failed} failed`] : [])];
   return { connected, needYou, line: parts.join(' · ') };

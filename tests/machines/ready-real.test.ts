@@ -89,6 +89,7 @@ describe.skipIf(!real)('Get Ready on this computer, for real', () => {
         },
         // The setup agent isn't under test: the setup its lockfile says.
         workOutSetup: async () => 'npm ci',
+      setupHeld: async () => undefined,
       };
       const r = new Readying(deps);
       const steps = (run: ReadyRun): string => run.steps.map((s) => `${s.label}: ${s.state}${s.detail ? ` (${s.detail})` : ''}${s.error ? ` ! ${s.error}` : ''}`).join(' | ');

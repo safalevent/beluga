@@ -53,7 +53,7 @@ describe('ChatSendService.deliverFromSentinel', () => {
     const receipt = await deliver(`${ME}/ws:tgt`);
     expect(receipt).toMatchObject({ channel: 'ws:tgt', delivery: 'started' });
     expect(delivered).toHaveLength(1);
-    expect(delivered[0]).toMatchObject({ channel: 'ws:tgt', prompt: 'Check the build', requestId: receipt.messageId, origin: { title: 'Morning nudge', hop: 1, sentinel: { ...SENTINEL, run: 'run-1000000' }, agent: { runtime: 'beluga', label: 'Sentinel' } } });
+    expect(delivered[0]).toMatchObject({ channel: 'ws:tgt', prompt: 'Check the build', requestId: receipt.messageId, origin: { title: 'Morning nudge', hop: 1, sentinel: { ...SENTINEL, run: 'run-1000000' }, agent: { runtime: 'beluga', label: 'Pod' } } });
   });
 
   it('delivers once per run', async () => {
@@ -132,7 +132,7 @@ describe('ChatSendService.outcome', () => {
 });
 
 describe('the prompt a sentinel sends', () => {
-  const origin = { ref: `${ME}/sentinel:snt-1`, title: 'Morning nudge', agent: { runtime: 'beluga', label: 'Sentinel' }, chainId: 'c', hop: 1, messageId: 'm', sentinel: SENTINEL } as const;
+  const origin = { ref: `${ME}/sentinel:snt-1`, title: 'Morning nudge', agent: { runtime: 'beluga', label: 'Pod' }, chainId: 'c', hop: 1, messageId: 'm', sentinel: SENTINEL } as const;
 
   it('defuses a $skill in the text it passes on', () => {
     expect(chatMessagePrompt(origin, '/review the $deploy')).toContain('/review the $\u200bdeploy');

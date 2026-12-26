@@ -1,7 +1,13 @@
 import { AnimatePresence, motion } from 'motion/react';
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { Icon } from '../../components/Icon.js';
-import { STEP_ICON, TRIGGER_ICON } from '../../sentinel/sentinel-model.js';
+import { Button } from '../../components/ui.js';
+import { Spark } from '../../components/views/Stats.js';
+import type { Mood } from '@beluga/shared/creature.js';
+import { useDark } from '../../lib/use-dark.js';
+import { Creature, coatStyle } from '../../sentinel/bot/Creature.js';
+import f from '../../sentinel/bot/found.module.css';
+import { TRIGGER_ICON } from '../../sentinel/sentinel-model.js';
 import { SPRING } from '../fx.js';
 import { TOUR_SENTINELS } from '../sentinel-tour.js';
 import { useBeatControl } from './use-beats.js';
@@ -9,93 +15,110 @@ import t from './tour-scenes.module.css';
 import n from './sentinel-scene.module.css';
 
 /**
- * Sentinel at a glance (BLG-362, simplified in BLG-989): a sentence in three colours (when, what,
- * and what you get), and under it the same three as cards that light up in turn: the moment
- * comes, the agent works through its steps, the report lands. Pick a use case along the top;
- * left alone they take turns. A picture of the idea, simpler than the Sentinel page itself.
+ * Sentinel as you meet it (BLG-1807): a few of them along the top, and one in the water. You tell it
+ * what you want in a sentence, it swims off to do it, and when its moment comes it is back with
+ * what it found and something to tap. Pick another, or tap an answer; left alone they take turns.
+ * The characters, the bubble and the number are the app's own.
  */
 
-// Beats: the sentence · the moment comes · the work · the report, held.
-const BEATS = [900, 1100, 1500, 3200] as const;
-const FIRED = 1;
-const WORKING = 2;
-const REPORTED = 3;
+// Beats: what you say · it has it · off to work, the moment comes · back with something · your tap · what it says.
+const BEATS = [1300, 1500, 1900, 4600, 900, 2600] as const;
+const [GOT_IT, AWAY, FOUND, TAPPED, DONE] = [1, 2, 3, 4, 5] as const;
+const MOODS: readonly Mood[] = ['idle', 'happy', 'working', 'asking', 'working', 'happy'];
 
-/** A part of the run: its colour and label, lit once its beat has come. */
-function Card({ part, label, lit, live, children }: { readonly part: 'when' | 'what' | 'then'; readonly label: string; readonly lit: boolean; readonly live?: boolean; readonly children: React.ReactNode }) {
+/** Something said: yours from the left, its from its side. */
+function Said({ mine, children }: { readonly mine?: boolean; readonly children: ReactNode }) {
   return (
-    <motion.div className={n.card} data-part={part} data-lit={lit ? '' : undefined} animate={{ scale: live ? 1.03 : 1 }} transition={SPRING}>
-      <span className={n.cardLabel}>{label}</span>
+    <motion.div layout="position" className={n.said} data-mine={mine ? '' : undefined} initial={{ opacity: 0, y: 14, scale: 0.9 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={SPRING}>
       {children}
     </motion.div>
   );
 }
 
-/** Steps that tell you rather than do the work: they belong under "You get". */
-const TELLS_YOU: ReadonlySet<string> = new Set(['notify', 'message']);
-
-const Arrow = ({ on }: { readonly on: boolean }) => (
-  <span className={n.arrow} data-on={on ? '' : undefined} aria-hidden="true">
-    <Icon name="arrowRight" size={12} />
-  </span>
-);
-
 export function Sentinel() {
   const [at, setAt] = useState(0);
-  const { beat, go } = useBeatControl(BEATS, { rest: REPORTED, onLoop: () => setAt((a) => (a + 1) % TOUR_SENTINELS.length) });
+  const [tapped, setTapped] = useState(0);
+  // It waits while you look for the answer you want.
+  const [held, setHeld] = useState(false);
+  const { beat, go, still } = useBeatControl(BEATS, { rest: FOUND, paused: held, onLoop: () => (setAt((a) => (a + 1) % TOUR_SENTINELS.length), setTapped(0)) });
+  const dark = useDark();
   const x = TOUR_SENTINELS[at]!;
   const pick = (i: number): void => {
     setAt(i);
-    go(0);
+    setTapped(0);
+    setHeld(false);
+    go(still ? FOUND : 0);
+  };
+  const answer = (i: number): void => {
+    setTapped(i);
+    setHeld(false);
+    go(still ? DONE : TAPPED);
   };
   return (
-    <div className={t.stage} style={{ alignContent: 'center', gap: 18 }}>
-      <div className={t.picks} role="radiogroup" aria-label="Sentinels" style={{ justifyContent: 'center' }}>
-        {TOUR_SENTINELS.map((s, i) => (
-          <button key={s.id} type="button" role="radio" aria-checked={i === at} className={t.pick} onClick={() => pick(i)}>
-            {i === at ? <motion.span layoutId="sentinel-pick" className={t.pickOn} transition={SPRING} /> : null}
-            <span className={t.pickLabel}>
-              <Icon name={TRIGGER_ICON[s.trigger]} size={11} /> {s.name}
-            </span>
+    <div className={`${t.stage} ${n.sea}`} style={coatStyle(x.bot.tint, dark)}>
+      <div className={n.pod} role="radiogroup" aria-label="Pod">
+        {TOUR_SENTINELS.map((one, i) => (
+          <button key={one.id} type="button" role="radio" aria-checked={i === at} aria-label={`${one.bot.name}: ${one.job}`} className={n.one} onClick={() => pick(i)}>
+            <Creature bot={one.bot} size={58} mood={i === at ? 'happy' : 'idle'} still />
+            <strong>{one.bot.name}</strong>
+            <span>{one.job}</span>
+            {i === at ? <motion.i layoutId="sentinel-pick" className={n.on} transition={SPRING} /> : null}
           </button>
         ))}
       </div>
-      <AnimatePresence mode="wait">
-        <motion.p key={x.id} className={n.said} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.35 }}>
-          <span data-part="when">{x.said[0]}</span> <span data-part="what">{x.said[1]}</span> <span data-part="then">{x.said[2]}</span>
-        </motion.p>
-      </AnimatePresence>
-      <div className={n.flow}>
-        <Card part="when" label="When" lit={beat >= FIRED} live={beat === FIRED}>
-          <span className={n.cardMain}>
-            <Icon name={TRIGGER_ICON[x.trigger]} size={14} /> {x.when}
-          </span>
-          {beat >= FIRED ? <span className={n.fired}>Now</span> : <span className={t.dim}>Waiting</span>}
-        </Card>
-        <Arrow on={beat >= WORKING} />
-        <Card part="what" label="Your agent" lit={beat >= WORKING} live={beat === WORKING}>
-          {x.steps.filter((st) => !TELLS_YOU.has(st.kind)).slice(0, 2).map((st) => (
-            <span key={st.detail} className={n.stepLine}>
-              <Icon name={beat === WORKING ? 'refresh' : beat > WORKING ? 'check' : STEP_ICON[st.kind]} size={11} className={beat === WORKING ? t.spin : beat > WORKING ? t.ok : undefined} />
-              {st.detail}
-            </span>
-          ))}
-        </Card>
-        <Arrow on={beat >= REPORTED} />
-        <Card part="then" label="You get" lit={beat >= REPORTED} live={beat === REPORTED}>
-          <AnimatePresence mode="wait">
-            {beat >= REPORTED ? (
-              <motion.span key={`r-${x.id}`} className={n.report} initial={{ opacity: 0, y: 10, scale: 0.94 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0 }} transition={SPRING}>
-                <strong>{x.report.title}</strong>
-                <span>{x.report.line}</span>
-              </motion.span>
-            ) : (
-              <motion.span key="wait" className={t.dim} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-                A report
-              </motion.span>
+      <div className={n.talk}>
+        <div key={x.id} className={n.lines}>
+          <Said mine>{x.you}</Said>
+          {beat >= GOT_IT ? <Said>{x.gotIt}</Said> : null}
+          {beat >= AWAY ? (
+            <motion.p layout="position" className={n.moment} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ layout: SPRING, opacity: { duration: 0.5, delay: still ? 0 : 0.7 } }}>
+              <Icon name={TRIGGER_ICON[x.trigger]} size={11} /> {x.moment}
+            </motion.p>
+          ) : null}
+          {beat >= FOUND ? (
+            <Said>
+              {x.found}
+              {x.number ? (
+                <div className={f.found}>
+                  <div className={f.one}>
+                    <span className={f.label}>{x.number.label}</span>
+                    <span className={f.value}>{x.number.value}</span>
+                    <span className={f.change} data-tone="good">
+                      {x.number.change}
+                    </span>
+                    <Spark values={x.number.points} good />
+                  </div>
+                </div>
+              ) : null}
+              {beat === FOUND ? (
+                <div className={n.answers} onPointerEnter={() => setHeld(true)} onPointerLeave={() => setHeld(false)}>
+                  {x.answers.map((a, i) => (
+                    <Button key={a.label} size="small" {...(i ? {} : { variant: 'primary' as const })} onClick={() => answer(i)}>
+                      {a.label}
+                    </Button>
+                  ))}
+                </div>
+              ) : null}
+            </Said>
+          ) : null}
+          {beat >= TAPPED ? <Said mine>{x.answers[tapped]!.label}</Said> : null}
+          {beat >= DONE ? <Said>{x.answers[tapped]!.then}</Said> : null}
+        </div>
+        <div className={n.water}>
+          <AnimatePresence mode="wait" initial={false}>
+            {/* It looks at what it says. Off to work it turns round and swims away; back it comes the same way. */}
+            {beat === AWAY && !still ? null : (
+              <motion.div
+                key={x.id}
+                initial={{ x: 230, scaleX: -1, rotate: -7 }}
+                animate={{ x: 0, scaleX: -1, rotate: 0, transition: { type: 'spring', stiffness: 70, damping: 14 } }}
+                exit={{ x: [0, 0, 250], scaleX: [-1, 1, 1], rotate: [0, -3, 4], transition: { duration: 0.95, times: [0, 0.26, 1], ease: ['easeOut', 'easeIn'] } }}
+              >
+                <Creature bot={x.bot} size={168} mood={MOODS[beat]!} />
+              </motion.div>
             )}
           </AnimatePresence>
-        </Card>
+        </div>
       </div>
     </div>
   );

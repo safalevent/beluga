@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useMemo } from 'react';
 import { type View, readView } from '@beluga/shared/view-spec.js';
 import type { MetricSeries } from '@beluga/core/sentinel/model.js';
 import type { TileColumn } from '@beluga/core/sentinel/dashboard-model.js';
@@ -66,11 +66,11 @@ export function NumberTile({ w, note, selected, onClick, className, spark = true
 }
 
 /** Some metrics over time, as the chat's chart; a click on a point hears its run. */
-export function MetricChart({ series, kind = 'line', height = 220, onRun }: { series: readonly MetricSeries[]; kind?: 'line' | 'area' | 'bar'; height?: number; onRun?: (runId: string) => void }) {
+export function MetricChart({ series, kind = 'line', height = 220, colors, onRun }: { series: readonly MetricSeries[]; kind?: 'line' | 'area' | 'bar'; height?: number; colors?: readonly string[] | undefined; onRun?: (runId: string) => void }) {
   const view = useMemo(() => {
-    const r = readView(chartViewOf(series, kind, height));
+    const r = readView({ ...chartViewOf(series, kind, height), ...(colors ? { colors } : {}) });
     return r.ok ? r.view : undefined;
-  }, [series, kind, height]);
+  }, [series, kind, height, colors]);
   if (!view) return null;
   return <ChartBody view={view} kind={kind} {...(onRun ? { onRun } : {})} />;
 }
@@ -87,11 +87,11 @@ function ChartBody({ view, kind, onRun }: { view: View; kind: 'line' | 'area' | 
 }
 
 /** A series metric's latest array, as the chat's chart (each point's label along the bottom). */
-export function SeriesChart({ metric, kind = 'bar', height = 220 }: { metric: MetricSeries; kind?: 'line' | 'area' | 'bar'; height?: number }) {
+export function SeriesChart({ metric, kind = 'bar', height = 220, colors }: { metric: MetricSeries; kind?: 'line' | 'area' | 'bar'; height?: number; colors?: readonly string[] | undefined }) {
   const view = useMemo(() => {
-    const r = readView(seriesViewOf(metric, kind, height));
+    const r = readView({ ...seriesViewOf(metric, kind, height), ...(colors ? { colors } : {}) });
     return r.ok ? r.view : undefined;
-  }, [metric, kind, height]);
+  }, [metric, kind, height, colors]);
   if (!view) return null;
   return <ChartBody view={view} kind={kind} />;
 }
@@ -116,62 +116,5 @@ function TableBody({ view, cell }: { view: View; cell?: DrawCell }) {
     <div className={n.table}>
       <DataTable view={view} data={data} full={false} {...(cell ? { cell } : {})} />
     </div>
-  );
-}
-
-/** From this width a chart has room for its axes. */
-const AXES_FROM = 260;
-
-/**
- * A chart that takes whatever room is left under it (a board tile grown tall or wide): it measures
- * its box and draws to fit, and draws nothing when there's too little room for a chart to read.
- * `onFit` hears whether it drew, so the tile can drop its sparkline then.
- */
-export function FillChart({ series, kind = 'area', onRun, onFit, min = 64 }: { series: readonly MetricSeries[]; kind?: 'line' | 'area' | 'bar'; onRun?: (runId: string) => void; onFit?: (fits: boolean) => void; min?: number }) {
-  const box = useRef<HTMLDivElement>(null);
-  const [height, setHeight] = useState(0);
-  const [narrow, setNarrow] = useState(false);
-  useLayoutEffect(() => {
-    const el = box.current;
-    if (!el) return;
-    const measure = (): void => {
-      const r = el.getBoundingClientRect();
-      setHeight(Math.floor(r.height));
-      setNarrow(r.width < AXES_FROM);
-    };
-    measure();
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-  const fits = height >= min && series.some((m) => m.points.length > 1);
-  // The chart engine draws 120 px and up (with its axes); less room than that gets a clean area of the points.
-  // So does a narrow one, where the axes would leave the line no room.
-  const small = height < 138 || narrow;
-  useEffect(() => onFit?.(fits), [fits, onFit]);
-  // Steps of 8 px: a drag across the grid redraws the chart a few times, not on every pixel.
-  const drawn = Math.max(min - 18, Math.floor((height - 18) / 8) * 8);
-  return (
-    <div ref={box} className={n.fill} data-fits={fits || undefined}>
-      {/* Laid over its box, so the chart never makes the tile taller than its row. */}
-      {fits ? (
-        <div className={n.fillIn}>{small ? <AreaFill values={series[0]!.points.map((p) => p.value)} /> : <MetricChart series={series} kind={kind} height={drawn} {...(onRun ? { onRun } : {})} />}</div>
-      ) : null}
-    </div>
-  );
-}
-
-/** A number's points as a soft area that stretches to its box (no axes: for a tile with a little room). */
-function AreaFill({ values }: { values: readonly number[] }) {
-  if (values.length < 2) return null;
-  const lo = Math.min(...values);
-  const hi = Math.max(...values);
-  const span = hi - lo || 1;
-  const pts = values.map((v, i) => `${(i / (values.length - 1)) * 100},${100 - ((v - lo) / span) * 86 - 7}`);
-  return (
-    <svg className={n.areaFill} viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-      <polygon points={`0,100 ${pts.join(' ')} 100,100`} className={n.areaFillArea} />
-      <polyline points={pts.join(' ')} className={n.areaFillLine} vectorEffect="non-scaling-stroke" />
-    </svg>
   );
 }

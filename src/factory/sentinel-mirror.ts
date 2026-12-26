@@ -58,6 +58,8 @@ export interface SentinelMirrorDeps {
   /** The steps the boards show changed what they said. */
   readonly outputsChanged: (sentinelId: string) => void;
   readonly notify: (e: NoticeEvent) => void;
+  /** A run ended there: the sentinel says so in its own chat here, with its report. */
+  readonly ran?: (s: Sentinel, run: RunSummary, report: string | undefined) => void;
   readonly now?: () => number;
 }
 
@@ -169,6 +171,8 @@ export class SentinelMirror implements SentinelGuests {
     if (actions.length > BULK || (!had.size && next.size)) this.deps.showAll();
     else for (const a of actions) this.deps.dispatch(a);
     for (const id of [...next.keys(), ...gone]) this.deps.outputsChanged(id);
+    // After a week away: each one's newest few, not every run it had.
+    for (const { s, run, mine } of ended.filter((e, i) => e.mine && ended.slice(i + 1).filter((x) => x.s.id === e.s.id).length < EACH)) if (mine) this.deps.ran?.(s, run, this.readRun(factory, run.id)?.report);
     this.tell(factory, ended);
   }
 
@@ -230,7 +234,7 @@ export class SentinelMirror implements SentinelGuests {
       const failed = said.filter(({ run }) => run.state === 'failed');
       const names = [...new Set((failed.length ? failed : said).map(({ s }) => s.name))];
       const body = `${said.length === 1 ? '1 run' : `${said.length} runs`}${failed.length ? `, ${failed.length} failed` : ', all fine'}: ${names.slice(0, 3).join(', ')}${names.length > 3 ? ` and ${names.length - 3} more` : ''}`;
-      this.deps.notify({ kind: failed.length ? 'problems' : 'done', tag: 'sentinel', title: `Your sentinels ran on ${place} while you were away`, body, key: `factory-sentinels:${said.at(-1)!.run.id}` });
+      this.deps.notify({ kind: failed.length ? 'problems' : 'done', tag: 'sentinel', title: `Your whales ran on ${place} while you were away`, body, key: `factory-sentinels:${said.at(-1)!.run.id}` });
       return;
     }
     for (const { s, run } of said) {
@@ -325,7 +329,7 @@ export class SentinelMirror implements SentinelGuests {
   async call<M extends SentinelMethod>(method: M, args: Args<M>): Promise<unknown> {
     const ref = String((args as readonly unknown[])[0]);
     const at = this.whereIs(ref);
-    if (!at) throw new Error(`There's no sentinel ${ref}`);
+    if (!at) throw new Error(`There's no whale ${ref}`);
     const { factory, copy, run } = at;
     const view = this.view(factory);
     const place = view?.name ?? 'the factory';
@@ -370,11 +374,11 @@ export class SentinelMirror implements SentinelGuests {
     const f = views.find((x) => x.name.toLowerCase() === name.trim().toLowerCase()) ?? views.find((x) => x.id === name);
     if (!f) throw new Error(views.length ? `You’re not in a factory called ${name}. Yours: ${views.map((x) => x.name).join(', ')}` : 'You’re not in a factory yet: join one first');
     if (!f.online) throw new Error(`${f.name} can’t be reached now. Nothing was made.`);
-    if (!f.sentinels) throw new Error(`${f.name} runs a Beluga from before sentinels ran there for each member: an admin updates it first (its page, ••• › Update Beluga)`);
+    if (!f.sentinels) throw new Error(`${f.name} runs a Beluga from before whales ran there for each member: an admin updates it first (its page, ••• › Update Beluga)`);
     const { projectId } = draft;
     const project = projectId ? this.projectThere(projectId) : undefined;
     const made = (await this.deps.call(f.id, 'sentinel.create', [{ ...draft, ...(project ? { projectId: project } : {}) }]).catch((err: unknown) => {
-      if (project && err instanceof Error && err.message.includes('no project')) throw new Error(`${f.name} doesn’t have the project ${project} yet. New Sentinel with Runs on ${f.name} gets it ready there; or an admin adds it on its page, under Set Up`);
+      if (project && err instanceof Error && err.message.includes('no project')) throw new Error(`${f.name} doesn’t have the project ${project} yet. New Whale with Runs on ${f.name} gets it ready there; or an admin adds it on its page, under Set Up`);
       throw err;
     })) as Sentinel;
     if (access !== 'private') await this.deps.call(f.id, 'factory.access.set', [f.id, { kind: 'sentinel', id: made.id }, access]);
@@ -384,7 +388,7 @@ export class SentinelMirror implements SentinelGuests {
 
   async setLock(id: string, unlocked: boolean): Promise<void> {
     const at = this.whereIs(id);
-    if (!at) throw new Error(`There's no sentinel ${id}`);
+    if (!at) throw new Error(`There's no whale ${id}`);
     await this.deps.call(at.factory, 'factory.access.set', [at.factory, { kind: 'sentinel', id: at.copy.entry.sentinel.id }, unlocked ? 'open' : 'claimed']);
     await this.sync(at.factory).catch(() => this.later(at.factory));
   }

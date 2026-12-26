@@ -1,11 +1,12 @@
 import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import { type DocumentLook, type DocumentRead, documentLook, documentMime, kindWords, quietHtml, sizeWords } from '@beluga/core/sentinel/columns.js';
+import { inertText } from '@beluga/core/sentinel/inert.js';
 import { Markdown } from '../chat/Markdown.js';
 import { FormSheet } from '../components/FormSheet.js';
 import { Icon } from '../components/Icon.js';
 import { Button } from '../components/ui.js';
 import { useActions } from '../lib/actions.js';
-import { useApi } from '../lib/beluga.js';
+import { useApi, useApp } from '../lib/beluga.js';
 import { ago } from '../tasks/tasks-model.js';
 import { jsonFence } from './numbers-model.js';
 import { useSentinelActions } from './use-sentinel.js';
@@ -31,6 +32,7 @@ export function DocumentSheet({ source, sentinelId, metric, column, name, close 
   const api = useApi();
   const a = useSentinelActions();
   const actions = useActions();
+  const theirs = useApp((st) => st.sentinel.items.some((x) => x.id === sentinelId && x.friend !== undefined) || st.sentinel.runs.some((r) => r.sentinelId === sentinelId && r.ranBy !== undefined));
   const [doc, setDoc] = useState<Read>();
   const [error, setError] = useState<string>();
   useEffect(() => {
@@ -56,7 +58,7 @@ export function DocumentSheet({ source, sentinelId, metric, column, name, close 
       const { url } = await api.sentinel.signStorage(sentinelId, metric, column, name);
       actions.openLink({ kind: 'url', url });
     });
-  const shown = doc ? body(doc, look, title, blob) : undefined;
+  const shown = doc ? body(doc, theirs, look, title, blob) : undefined;
   // A page, a picture, a PDF or a video gets most of the window; while it loads, its name says which.
   const tall = !error && (doc ? shown !== undefined && TALL.has(look ?? 'other') : TALL.has(documentLook(documentMime(name))));
   const buttons = (
@@ -122,8 +124,8 @@ export function DocumentSheet({ source, sentinelId, metric, column, name, close 
   );
 }
 
-/** The document drawn, when Beluga shows its kind (nothing: say what it is instead). */
-function body(doc: Read, look: ReturnType<typeof documentLook> | undefined, title: string, blob: string | undefined): React.ReactNode | undefined {
+/** The document drawn, when Beluga shows its kind (nothing: say what it is instead). `theirs`: a friend may have written it, so nothing in it acts here. */
+function body(doc: Read, theirs: boolean, look: ReturnType<typeof documentLook> | undefined, title: string, blob: string | undefined): React.ReactNode | undefined {
   const text = doc.text;
   switch (look) {
     case 'html':
@@ -131,7 +133,7 @@ function body(doc: Read, look: ReturnType<typeof documentLook> | undefined, titl
     case 'markdown':
       return text !== undefined ? (
         <div className={n.docPage}>
-          <Markdown text={text} />
+          <Markdown text={theirs ? inertText(text) : text} />
         </div>
       ) : undefined;
     case 'json':

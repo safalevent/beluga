@@ -14,7 +14,7 @@ import { type DialogueEnvelope, type Expects, type GatewayMsg, MAX_QUESTIONS, MA
 import { describeForClaude, oneLine, questionPrompt, resumePrompt } from './result.js';
 import { RuleBook, type RuleInput } from './rule-book.js';
 import { validate } from './schema.js';
-import { type ApproveOpts, type Pending, type ServeContext, type ServeShell, type ShellReply, TaskServer, codeBlock, defaultScratch } from './serve.js';
+import { type ApproveOpts, type HereAsk, type Pending, type ServeContext, type ServeShell, type ShellReply, TaskServer, codeBlock, defaultScratch } from './serve.js';
 import { DEVICE_PREFIX, type DeviceJob, type DevicePort, type OwnDevice, isDevicePeer } from './devices.js';
 import { resolveChat } from '../chat-links/resolve.js';
 import { isSecretPath } from '../shares.js';
@@ -320,7 +320,8 @@ export class Gateway {
     // Received ones that were running here stopped with it.
     for (const t of this.book.all()) {
       // And the friend who asked hears it, or their copy would wait on "working" for good.
-      if (t.direction === 'received' && !isFinal(t.state)) this.server.sendResult(this.put({ ...t, state: 'failed', result: { status: 'failed', summary: 'Beluga quit before it finished', files: [], log: t.steps }, endedAt: this.now(), updatedAt: this.now() }), { status: 'failed', summary: 'Beluga quit before it finished', files: [], log: t.steps });
+      if (t.here && !isFinal(t.state)) this.put({ ...t, state: 'failed', result: { status: 'failed', summary: 'Beluga quit before it finished', files: [], log: t.steps }, endedAt: this.now(), updatedAt: this.now() });
+      else if (t.direction === 'received' && !isFinal(t.state)) this.server.sendResult(this.put({ ...t, state: 'failed', result: { status: 'failed', summary: 'Beluga quit before it finished', files: [], log: t.steps }, endedAt: this.now(), updatedAt: this.now() }), { status: 'failed', summary: 'Beluga quit before it finished', files: [], log: t.steps });
       if (t.direction === 'sent' && isDevicePeer(t.peerId) && !isFinal(t.state)) this.finishLocal(t, 'failed', `Beluga quit before ${t.peerName} answered`);
       if (t.direction === 'sent' && t.state === 'confirm') this.put({ ...t, state: 'cancelled', result: { status: 'cancelled', summary: 'Not sent (Beluga quit before you answered)', files: [], log: [] }, endedAt: this.now(), updatedAt: this.now() });
     }
@@ -337,6 +338,9 @@ export class Gateway {
     this.ticker.unref();
     this.ready = true;
   }
+
+  /** A step of a whale a friend shares with you, worked on here as their request would be (serve.ts HereAsk) → its answer. */
+  runHere = (ask: HereAsk): Promise<string> => this.server.runHere(ask);
 
   stop(): void {
     if (this.stopped) return;

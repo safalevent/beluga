@@ -17,6 +17,12 @@ export function choicesOf(step: Pick<ClaudeStep, 'runtime' | 'model' | 'effort' 
   return [{ ...(runtime ? { runtime } : {}), ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(runsWith ? { runsWith } : {}) }, ...(step.fallbacks ?? [])];
 }
 
+/** A step that names no agent, model or way to run takes the pick of its sentinel's own chat, when there is one: the model you gave it there does its work too. */
+export function withPick(step: ClaudeStep, pick: ModelChoice | undefined): ClaudeStep {
+  if (!pick || step.runtime || step.model || step.runsWith) return step;
+  return { ...step, ...(pick.runtime ? { runtime: pick.runtime } : {}), ...(pick.model ? { model: pick.model } : {}), ...(!step.effort && pick.effort ? { effort: pick.effort } : {}) };
+}
+
 /** One choice, looked at right before it's used. */
 export interface ReadyModel {
   /** What the run's page calls it ("Qwen3 Coder on lucebox", "Your Claude"). */

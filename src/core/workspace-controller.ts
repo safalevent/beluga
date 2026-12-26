@@ -8,7 +8,10 @@ import { namingFor } from '../shared/naming.js';
 import { hasWords } from '../shared/words.js';
 import type { CopyKind } from '../shared/worktree-copy.js';
 import type { AskedBy } from '../shared/asked-by.js';
-import { currentAsker } from './client-context.js';
+import { actingRun } from './acting-run.js';
+import { currentAsker, currentMaker } from './client-context.js';
+import { actingSentinel } from './sentinel/acting.js';
+import type { SentinelMark } from '../shared/sentinel-mark.js';
 import { existsSync, mkdirSync } from 'node:fs';
 import type { ArchiveManifest, ArchivePhase, ArchivePreview } from '../workspaces/archive.js';
 import { type LeavePreview, NOTHING_OPEN } from '../workspaces/leftovers.js';
@@ -863,10 +866,26 @@ export class WorkspaceController {
    * thread of another device's work is that device's too.
    */
   private askedFor(thread?: ThreadRecord): AskedBy | undefined {
-    const asker = currentAsker();
+    const asker = currentMaker();
     if (asker) return asker;
+    // A run that acts for nobody (a factory's): what it makes belongs with the chat it runs in.
+    const run = currentAsker() ? actingRun() : undefined;
+    if (run && !thread) return this.deps.manager.find(run.channel.slice(WS_PREFIX.length))?.askedBy;
     if (!thread?.parent.startsWith(WS_PREFIX)) return undefined;
     return this.deps.manager.find(thread.parent.slice(WS_PREFIX.length))?.askedBy;
+  }
+
+  /** The sentinel work made now is of (docs/sentinel-bots.md): the one whose turn or run makes it, with nobody asking, else its thread's parent's. */
+  private sentinelFor(thread?: ThreadRecord): SentinelMark | undefined {
+    return actingSentinel() ?? (thread?.parent.startsWith(WS_PREFIX) ? this.deps.manager.find(thread.parent.slice(WS_PREFIX.length))?.sentinel : undefined);
+  }
+
+  /** A turn nobody asked for sent this chat a message: from now on it counts as the sentinel's too. */
+  markSentinel(id: string): void {
+    const mark = actingSentinel();
+    if (!mark || !this.deps.manager.find(id) || this.deps.manager.find(id)?.sentinel) return;
+    this.deps.manager.setSentinel(id, { ...mark, wroteIn: true });
+    this.publish();
   }
 
   /** Take Over Here (BLG-1340): work another device asked for becomes this computer's own. */
@@ -1727,12 +1746,13 @@ export class WorkspaceController {
   async newWorktree(projectId: string, name: string, opts: { base?: string; quiet?: boolean; agent?: AgentRef; id?: string; thread?: ThreadRecord; land?: boolean; pending?: boolean; copy?: CopyKind; resume?: boolean; failed?: (why: string) => void } = {}): Promise<Workspace | undefined> {
     const project = this.deps.manager.list.find((p) => p.root !== '' && (p.id === projectId || p.root === projectId));
     const id = opts.id ?? this.deps.manager.newWorktreeId();
+    const mark = this.sentinelFor(opts.thread);
     if (project) {
       this.ahead.making.set(id, pendingWorktree({ id, project, name: slugify(name) || 'worktree', ...(opts.base ? { base: opts.base } : {}), ...(opts.copy ? { copying: opts.copy } : {}), ...(opts.thread ? { thread: opts.thread } : {}), ...(opts.agent ? { agent: opts.agent } : {}) }));
       this.publish();
       if (!opts.quiet) this.deps.intend({ type: 'navigate', view: { kind: 'workspace', id, tab: 'chat' } });
     }
-    const ws = await this.act("Couldn't create the worktree", async () => (opts.resume ? await this.deps.manager.takeHalfMade(projectId, name, id, opts.base) : undefined) ?? this.deps.manager.createWorktree(projectId, name, opts.base, { id, ...(opts.agent ? { agent: opts.agent } : {}), ...(opts.thread ? { thread: opts.thread } : {}), ...(opts.land ? { landOnBase: true } : {}), ...(opts.pending !== undefined ? { pendingMode: opts.pending } : {}), ...(opts.copy ? { copy: opts.copy } : {}), ...withAsker(this.askedFor(opts.thread)) }), undefined, { later: true, ...(opts.failed ? { failed: opts.failed } : {}) });
+    const ws = await this.act("Couldn't create the worktree", async () => (opts.resume ? await this.deps.manager.takeHalfMade(projectId, name, id, opts.base) : undefined) ?? this.deps.manager.createWorktree(projectId, name, opts.base, { id, ...(opts.agent ? { agent: opts.agent } : {}), ...(opts.thread ? { thread: opts.thread } : {}), ...(opts.land ? { landOnBase: true } : {}), ...(opts.pending !== undefined ? { pendingMode: opts.pending } : {}), ...(opts.copy ? { copy: opts.copy } : {}), ...withAsker(this.askedFor(opts.thread)), ...withMark(mark) }), undefined, { later: true, ...(opts.failed ? { failed: opts.failed } : {}) });
     const shown = this.ahead.making.delete(id);
     this.publish();
     if (ws) {
@@ -1849,7 +1869,8 @@ export class WorkspaceController {
    * title takes its place when it comes (Name chats automatically). Left out, `title` was given for itself and stays.
    */
   async newChat(projectId: string, title: string, inDir?: string, opts: { readonly quiet?: boolean; readonly dir?: string; readonly thread?: ThreadRecord; readonly titleFrom?: string } = {}): Promise<Workspace | undefined> {
-    const ws = await this.act("Couldn't start the chat", () => this.deps.manager.createChat(projectId, title, inDir, { ...(opts.dir ? { dir: opts.dir } : {}), ...(opts.thread ? { thread: opts.thread } : {}), ...withAsker(this.askedFor(opts.thread)) }), undefined, { later: true });
+    const mark = this.sentinelFor(opts.thread);
+    const ws = await this.act("Couldn't start the chat", () => this.deps.manager.createChat(projectId, title, inDir, { ...(opts.dir ? { dir: opts.dir } : {}), ...(opts.thread ? { thread: opts.thread } : {}), ...withAsker(this.askedFor(opts.thread)), ...withMark(mark) }), undefined, { later: true });
     if (ws && !opts.quiet) this.open(ws.id);
     if (ws && opts.titleFrom) void this.titleFromMessage(ws, opts.titleFrom);
     return ws;
@@ -2137,7 +2158,8 @@ export class WorkspaceController {
     const fromName = this.nameIn(source.id);
     // No pick comes with a chat's move: When done is the project's default, else Settings' (shared/when-done.ts).
     const land = this.landsByDefault(project.id);
-    const made = await this.act("Couldn't create the worktree", () => this.deps.manager.attachWorktree(source.id, name, { base: opts.base ?? project.base, project: project.id, ...(land ? { landOnBase: true } : {}) }), undefined, { failed: (why) => this.deps.store.dispatch({ type: 'system', channel, text: `Couldn’t make this chat a worktree: ${why}` }) });
+    const mark = actingSentinel();
+    const made = await this.act("Couldn't create the worktree", () => this.deps.manager.attachWorktree(source.id, name, { base: opts.base ?? project.base, project: project.id, ...(land ? { landOnBase: true } : {}), ...withMark(mark) }), undefined, { failed: (why) => this.deps.store.dispatch({ type: 'system', channel, text: `Couldn’t make this chat a worktree: ${why}` }) });
     if (!made) return undefined;
     // Started with another agent (BLG-506): it goes on from the next turn.
     if (opts.agent) this.deps.manager.setAgent(source.id, opts.agent);
@@ -3975,6 +3997,9 @@ function recentChatContent(log: readonly LogItem[], channel: string): string {
   }
   return parts.join('\n\n');
 }
+
+/** The sentinel field for a record, when one had it made. */
+const withMark = (sentinel: SentinelMark | undefined): { readonly sentinel?: SentinelMark } => (sentinel ? { sentinel } : {});
 
 /** The askedBy field for a record, when someone asked (BLG-1340). */
 const withAsker = (askedBy: AskedBy | undefined): { readonly askedBy?: AskedBy } => (askedBy ? { askedBy } : {});

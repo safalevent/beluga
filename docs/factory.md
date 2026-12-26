@@ -190,10 +190,22 @@ A factory is not a friend. It shows in the places you already use, marked with i
   \<factory\>** pins it (a chat's worktrees stay with it), and **Stop Keeping** takes that back.
   **Remind Me Later** and **Settle** work as on your own computer's chats, also from the row's buttons in
   the Inbox. The factory saves them, so they stay after a restart and on your other computers.
+- **While the factory is offline.** **Settle**, **Un-settle**, **Archive…** and **Delete…** still work on its
+  rows and in its chats. The row changes at once, and Beluga sends the change when the factory is
+  back, also after a restart of Beluga. Under the factory's name, "2 changes wait"
+  lists them, each with **Undo**. Before it sends one, Beluga looks at the chat again. If an agent
+  works in it or something new happened, the chat stays and you get a notification. If a delete would
+  lose work that is nowhere else, or the factory can't check it, the factory archives it instead.
 - **Each member's own Sidebar categories.** One member can have **Settings › Sidebar categories** on
   and another off. Your app tells the factory your choice, with **Settle when a pull request merges**,
-  **Settle idle chats** and the days until a settled chat is archived. They apply to your chats there
-  and never to another member's. A member whose app is too old to say has nothing settled by itself.
+  **Settle idle chats** and the days until a settled chat is archived. They apply to your chats there,
+  and to your own lists only. A member whose app is too old to say has nothing settled by itself.
+- **Chats you were let in to.** Another member's chat or worktree that lets you in is in your **Inbox**,
+  **Working**, **Later** and **Settled** too, by your own settings, with its owner's avatar. It stays in
+  **Others'** under **Factories**. **Settle**, **Un-settle**, **Remind Me Later** and **Show Again Now**
+  there are for you alone: the owner's lists, reminders and notifications don't change. Your settings
+  never archive it. When the owner takes the access back, it leaves your lists. The factory needs a
+  version of Beluga that has this: with an older one, these chats show only under **Factories**.
 - **Runs on.** Starting work on the factory is the same as on This Mac: pick it under **Runs on**.
 - **Work and Sentinel.** The factory's plans are in **Work › Plans**, and its sentinels in
   **Sentinel**, with the same marks. **Work › Queue** shows what runs and waits on the factory.
@@ -271,6 +283,9 @@ The owner can also let specific people in.
 2. The owner clicks **Allow** to let you in, or **Not Now** to say no.
 
 Admins see every knock. An admin can also answer it.
+
+**Agents on the factory** follow the same permissions. When you write in a chat, its agent finds and reads
+the chats that you can see, and writes in, merges or archives only what you can.
 
 Only the owner, the people the owner lets in, or an admin can stop, archive, merge, move or type
 in a terminal on an item. The other buttons stay, and their tooltip says who can use them.
@@ -866,6 +881,65 @@ How it works: `src/factory/sentinel-rule.ts` (who may do what), `sentinels-here.
 side), `sentinel-mirror.ts` (your computer's copy, in `~/.beluga/factory-sentinels`, never in
 `sentinel.json`) and `src/core/sentinel/sync-model.ts` (what goes over, and what a teammate gets).
 
+### While your computer is off
+
+The factory can keep your own sentinels going while your computer sleeps or is off. Turn on **Keep
+them going when this Mac is off** at the end of the Sentinels page, and pick the factory. It is off until
+you do. The factory runs them on your own sign-in there, never on its shared accounts, so you have to
+be signed in to your own agent on it first.
+
+You don't have to do anything else. When your computer is back, what they did is there as if your
+computer had done it: the runs with their reports in each history, what they said in their chats at
+the time they said it, and their numbers on your charts. A small factory mark on a run says where it
+ran. You hear of it in one line. A question, or a merge that waits for your yes, waits for you.
+
+Its 9:00 stays yours: a schedule and a day go by the time zone of your computer, wherever the factory
+is. Runs per day count on both together. One that thinks by itself does so there too, but only looks,
+and not when your own five-hour window there is nearly used up or can't be read. A run's files come
+along whole; a document too big to bring stays behind, and the run says so.
+
+**Some wait for your computer.** The setting lists them, each with why:
+
+- one that listens to your computer, that a webhook starts, or that watches what happens in Beluga;
+- one that writes in your chats or to people, or works with your tasks;
+- one that reads files on your computer, or uses something that runs on it;
+- one whose model runs on your computer only;
+- one that works together with one of these.
+
+**Something is missing on the factory.** It may not have a project, a variable, a program or a
+sign-in that your computer has. That is no failure: nothing is said, and your computer does that run
+when it is back. After two in a row the factory leaves that sentinel alone until you change it, or
+until the factory has something new. Set the variables it needs for the project there: values never
+leave your computer.
+
+**Nobody is there to say yes.** When an agent there needs a permission, a run that only looks stops,
+and your computer does it when it is back. One that changes things is refused that step and goes on
+without it. A question gets the answer that nobody is there; what only you can say, it asks you in its
+chat.
+
+**Nothing runs twice.** A time on a schedule runs on one of the two. A sentinel that changes things
+(Work or Ship access) goes to the factory only when your computer says that it goes: it is quit, shut
+down, or a Mac goes to sleep. A lost network alone doesn't move it. Back on, it waits for the
+factory's word first. If the factory can't be reached then, those wait until it can, and the setting
+says so. The same when you turn the setting off, or pick another factory, while the first one may still
+have them: they wait until it has answered. A factory that hears nothing from your computer for thirty
+days lets go of them, so they never wait longer than that. **Run Now** always works.
+
+**Who sees it.** Nobody there: the copies are on no list and no page of the factory, for its admins
+neither, and a run's chat is deleted once your computer has the run. A worktree with work in it stays
+there as yours, as any other of your worktrees on the factory. The factory is still one shared
+computer (see [What a factory is not](#what-a-factory-is-not)).
+
+With several computers of yours, the factory starts only when none that keeps the sentinel is on. A
+computer with an older Beluga doesn't know this setting and can't tell the factory when it is on, so
+what it keeps too isn't covered, also for a week after your other computer last saw it. An older factory
+can't do this: an admin updates Beluga on it first.
+
+How it works: `src/core/sentinel/cover.ts` (the rules: what may go, when the factory takes over, which
+side runs a slot, what is only missing), `cover-model.ts` (what the two tell each other),
+`src/factory/cover-home.ts` and `cover-kept.ts` (your computer's side) and `cover-here.ts` (the factory's: standby copies
+in a Sentinels of their own, in `~/.beluga/factory/cover`).
+
 ## Slack
 
 A factory can run your Slack mentions. If your team has a factory, a mention can run there. Say
@@ -942,8 +1016,8 @@ Your phone shows your factories under **Work**. It shows each factory's members,
 plans, its queue, and what each one runs with.
 
 Your phone also shows the things that wait for you as **Needs You** items: a knock on your item,
-a join request (for an admin), a question a run parked, a result from a sentinel, and a health
-problem, and your work that is **Ready to pick up**. You can answer a knock and a join request
+a join request (for an admin), a question a run parked, a result from a sentinel, and your work
+that is **Ready to pick up**. A health problem sends no notification: it shows on the factory's page. You can answer a knock and a join request
 there, and press **Continue Here** to move your work to your computer. You can also use **Continue Here With…**
 and turn an item's **Run Unattended** switch on or off.
 

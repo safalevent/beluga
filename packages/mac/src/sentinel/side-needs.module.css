@@ -1,0 +1,165 @@
+/* Who waits for you, in the sidebar (SideNeeds.tsx). */
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.list + .list {
+  margin-top: 5px;
+}
+.one {
+  --card: var(--bg-raised);
+  position: relative;
+  border-radius: 12px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--coat) 11%, var(--card));
+  box-shadow: 0 0 0 1px var(--hairline);
+}
+.one[data-open] {
+  background: color-mix(in srgb, var(--coat) 17%, var(--card));
+}
+.one[data-selected] {
+  box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--accent) 70%, transparent);
+}
+.head {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  gap: 9px;
+  width: 100%;
+  padding: 7px 10px 8px 8px;
+  border: 0;
+  outline: none;
+  background: none;
+  font: inherit;
+  text-align: left;
+  color: var(--text);
+  cursor: default;
+}
+.head:focus-visible {
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 60%, transparent);
+  border-radius: 12px;
+}
+.one:not([data-open]):hover {
+  background: color-mix(in srgb, var(--coat) 17%, var(--card));
+}
+.face {
+  flex: none;
+  display: grid;
+  margin-top: 1px;
+}
+.text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.who {
+  overflow: hidden;
+  font-size: 11.5px;
+  font-weight: 560;
+  line-height: 15px;
+  color: var(--text-2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.who > span {
+  margin-left: 5px;
+  font-weight: 400;
+  color: var(--text-3);
+}
+.asks {
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 560;
+  display: -webkit-box;
+  letter-spacing: -0.006em;
+  line-height: 16.5px;
+  text-wrap: pretty;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.one[data-open] .asks {
+  font-size: 13.5px;
+  font-weight: 640;
+  line-height: 17.5px;
+  -webkit-line-clamp: 3;
+}
+.one:not([data-open]) .head {
+  padding-right: 30px;
+}
+.turn {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: none;
+  color: var(--text-3);
+  cursor: default;
+}
+.turn:is(:hover, :focus-visible) {
+  color: var(--text);
+}
+.fold {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 0.3s cubic-bezier(0.3, 0.9, 0.3, 1);
+}
+.one[data-open] .fold {
+  grid-template-rows: 1fr;
+}
+.fold > div {
+  min-height: 0;
+  overflow: hidden;
+}
+.more {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 1px 9px 9px 43px;
+}
+.more > [role='group']:last-child {
+  margin-left: -34px;
+}
+.why {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--text-2);
+}
+.done {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--text-2);
+}
+.done svg {
+  color: var(--ok);
+}
+.water {
+  height: 26px;
+}
+:root[data-theme='dark'] .one {
+  --swell: 18%;
+}
+.one:not([data-open]) .water {
+  display: none;
+}
+:root[data-motion='reduce'] .fold {
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .fold {
+    transition: none;
+  }
+}

@@ -18,7 +18,7 @@ export function ChatLimitSettings() {
     <Group title="Open chats">
       <Row
         label="Chats kept at once"
-        detail={saved === CHAT_LIMIT_NONE ? `${ASSISTANT_TITLE} and Sentinel keep as many chats as you start.` : `${ASSISTANT_TITLE} and Sentinel each keep up to ${saved}. Past that, delete one or raise this.`}
+        detail={saved === CHAT_LIMIT_NONE ? `${ASSISTANT_TITLE} and Your Pod keep as many chats as you start.` : `${ASSISTANT_TITLE} and Your Pod each keep up to ${saved}. Past that, delete one or raise this.`}
       >
         <Select
           label="Open chats"

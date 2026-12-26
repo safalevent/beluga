@@ -1,0 +1,260 @@
+/* What a widget draws in its whale's water (Sea.tsx). --coat, --coat-line: its colour. Flat colours; transforms only move. */
+.sea {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+}
+/* Its coat, a little clearer: over so much room a quiet colour would read as grey. */
+.sea,
+.tank,
+.pod {
+  --clear: oklch(from var(--coat) max(l, 0.74) calc(c * 1.45 + 0.012) h);
+  --behind: color-mix(in srgb, var(--clear) 26%, var(--cell-bg));
+  --water: color-mix(in srgb, var(--clear) 52%, var(--cell-bg));
+}
+:root[data-theme='dark'] :is(.sea, .tank, .pod) {
+  --clear: oklch(from var(--coat) clamp(0.6, l, 0.8) calc(c * 1.45 + 0.012) h);
+  --behind: color-mix(in srgb, var(--clear) 19%, var(--cell-bg));
+  --water: color-mix(in srgb, var(--clear) 38%, var(--cell-bg));
+}
+.layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.behind {
+  fill: var(--behind);
+}
+.water {
+  fill: var(--water);
+}
+.surface {
+  fill: none;
+  stroke: var(--coat-line);
+  stroke-width: 1.75;
+  stroke-linecap: round;
+}
+.plumb {
+  stroke: color-mix(in srgb, var(--coat-line) 60%, transparent);
+  stroke-width: 1;
+  stroke-dasharray: 2 3;
+}
+.drop {
+  fill: var(--cell-bg);
+  stroke: var(--coat-line);
+  stroke-width: 2.25;
+}
+
+/* ---------- the whale in it ---------- */
+
+.floats {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  transform-origin: 50% 80%;
+  transition: opacity var(--dur-fast);
+}
+/* The pointer is where it swims: it lets you see. */
+.floats[data-away] {
+  opacity: 0.25;
+}
+.filler {
+  position: relative;
+  display: block;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  outline: none;
+  background: none;
+  color: var(--text);
+  cursor: inherit;
+}
+.filler:focus-visible {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 60%, transparent);
+}
+.asks {
+  position: absolute;
+  top: -11px;
+  right: -9px;
+  display: grid;
+  place-items: center;
+  width: 19px;
+  height: 19px;
+  border-radius: 10px 10px 10px 3px;
+  background: var(--bg-raised);
+  box-shadow:
+    0 0 0 1px var(--hairline-strong),
+    0 1px 4px rgb(0 0 0 / 0.12);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+/* ---------- words in it ---------- */
+
+.high {
+  position: absolute;
+  padding: 0 6px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--cell-bg) 78%, transparent);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.day {
+  position: absolute;
+  bottom: 9px;
+  translate: -50% 0;
+  font-size: 11.5px;
+  color: color-mix(in srgb, var(--text) 66%, transparent);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.day[data-first] {
+  translate: 0 0;
+}
+
+/* ---------- bars ---------- */
+
+.bar {
+  fill: color-mix(in srgb, var(--clear) 58%, var(--cell-bg));
+  transition: fill var(--dur-fast);
+}
+.bar[data-newest] {
+  fill: var(--clear);
+}
+.bar[data-on] {
+  fill: color-mix(in srgb, var(--coat-line) 72%, var(--coat));
+}
+:root[data-theme='dark'] .bar {
+  fill: color-mix(in srgb, var(--coat) 44%, var(--cell-bg));
+}
+:root[data-theme='dark'] .bar[data-newest] {
+  fill: color-mix(in srgb, var(--coat) 80%, var(--cell-bg));
+}
+:root[data-theme='dark'] .bar[data-on] {
+  fill: var(--coat);
+}
+.floor {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 30px;
+  background: var(--behind);
+  pointer-events: none;
+}
+
+/* ---------- a tank ---------- */
+
+.tank {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+}
+.filled {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  transition: height 0.9s var(--ease-out);
+  animation: fills 1s cubic-bezier(0.2, 0.75, 0.3, 1);
+}
+@keyframes fills {
+  from {
+    transform: translateY(100%);
+  }
+}
+.filled > i {
+  position: absolute;
+  inset: 12px 0 0;
+  background: var(--water);
+}
+.waveBack,
+.waveFront {
+  position: absolute;
+  top: -10px;
+  left: 0;
+  width: 200%;
+  height: 26px;
+  pointer-events: none;
+  animation: drifts 22s linear infinite;
+}
+.waveBack {
+  top: -16px;
+  animation-duration: 34s;
+  animation-direction: reverse;
+}
+.waveBack path {
+  fill: var(--behind);
+}
+.waveFront path {
+  fill: var(--water);
+}
+@keyframes drifts {
+  to {
+    transform: translateX(-50%);
+  }
+}
+.rises {
+  position: absolute;
+  right: 26%;
+  bottom: 100%;
+  margin-bottom: -10px;
+}
+.rises[data-small] {
+  right: 9px;
+}
+/* From past the words: through the number it would look crossed out. */
+.goal {
+  position: absolute;
+  right: 0;
+  left: 54%;
+  border-top: 1.5px dashed color-mix(in srgb, var(--coat-line) 62%, transparent);
+}
+.goal b {
+  position: absolute;
+  right: 12px;
+  bottom: 3px;
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+}
+
+/* Too narrow for all of it: the number has the room. */
+@container (max-width: 156px) {
+  .asks {
+    display: none;
+  }
+}
+@container (max-width: 300px) {
+  .rises {
+    right: 9px;
+  }
+  .goal b {
+    display: none;
+  }
+}
+
+/* In a preview, in the air, and without motion it holds still. */
+:is([data-widget-face], [data-ghost]) :is(.filled, .waveBack, .waveFront) {
+  animation: none;
+}
+:root[data-motion='reduce'] :is(.filled, .waveBack, .waveFront) {
+  animation: none;
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .filled,
+  .waveBack,
+  .waveFront {
+    animation: none;
+    transition: none;
+  }
+}

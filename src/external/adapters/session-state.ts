@@ -13,7 +13,7 @@ import { planChangesOf } from './plan-changes.js';
 export function sessionState(session: Session): StatePort {
   const projects = () => session.store.getState().projects;
   const board = () => boardOf(session) ?? missing('The task board');
-  const sentinels = () => sentinelOf(session) ?? missing('Sentinels');
+  const sentinels = () => sentinelOf(session) ?? missing('Pod');
   const plans = () => plansOf(session) ?? missing('Plans');
   const repoName = (id: string): string | undefined => projects().find((p) => p.id === id)?.name;
 
