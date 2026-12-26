@@ -10,6 +10,7 @@ mod audio_name;
 mod call_float;
 mod call_overlay;
 mod clipboard_image;
+mod clipboard_read;
 mod daemon;
 mod desk_tiles;
 #[cfg(target_os = "macos")]
@@ -376,6 +377,7 @@ pub fn run() {
             focus_window,
             export::save_export,
             clipboard_image::copy_image_data,
+            clipboard_read::read_clipboard_image,
             sounds::sound_install,
             sounds::sound_prune,
             sounds::sound_play_system,
