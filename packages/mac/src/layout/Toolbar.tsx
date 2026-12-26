@@ -235,7 +235,7 @@ export function Toolbar() {
   const { client } = beluga;
   const state = useApp(toolbarPick, sameToolbar);
   // Drawn again when a preference it reads changes (the Chat · Terminal · Both switch follows Settings › Terminal).
-  const termView = usePrefs().termView;
+  const { termView, rowColors } = usePrefs();
   usePanelRuntime((r) => r.picked);
   const view = state.view;
   // Continue On ▸ another computer of yours (BLG-808).
@@ -346,14 +346,18 @@ export function Toolbar() {
             {/* Friends you shared it with over the network, each with how they're doing; nothing while it's only yours. */}
             <PeopleHere wsId={ws.id} />
             {plainBranch ? <BranchControl wsId={ws.id} branch={plainBranch} fold={fold} deployFailed={deployFailed} deployLive={deploy ? deployLive(deploy) : false} {...(ws.afterDeploy ? { afterDeploy: ws.afterDeploy.then } : {})} /> : null}
-            {/* A chat's worktree: its project's name (unless the title already says it) and its branch control (pull request, merge, archive). */}
+            {/* A chat's worktree: its project's icon, the name in its tip (unless the title already says it) and its branch control (pull request, merge, archive). */}
             {several.length ? (
               <SeveralControl chatId={ws.id} worktrees={several} room={severalRoom} />
             ) : (
               state.worktrees.map((w) =>
                 w.branch ? (
                   <span key={w.ws.id} className={s.worktreeOfChat} data-worktree={w.ws.id} title={`${w.project}: worktree ${w.ws.name} (${w.ws.branch ?? w.ws.base ?? ''})`}>
-                    {project?.root && w.ws.projectId === project.id ? null : <span className={s.worktreeProject}>{w.project}</span>}
+                    {project?.root && w.ws.projectId === project.id ? null : (
+                      <span className={s.worktreeProject} role="img" aria-label={w.project}>
+                        <ProjectIcon id={w.ws.projectId} name={w.project} size={16} color={projectColor(rowColors, w.ws.projectId)} />
+                      </span>
+                    )}
                     <BranchPill wsId={w.ws.id} branch={w.branch} />
                     <BranchControl wsId={w.ws.id} branch={w.branch} fold="all" />
                   </span>

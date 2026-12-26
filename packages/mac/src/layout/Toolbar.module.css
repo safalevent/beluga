@@ -286,7 +286,6 @@
   display: none;
 }
 .worktreeProject {
-  color: var(--text-3);
-  font-size: 0.85em;
-  white-space: nowrap;
+  display: inline-flex;
+  flex: none;
 }
