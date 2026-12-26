@@ -299,7 +299,7 @@ async function here<T extends Loadable>(api: Api, image: T, size: ImageSize): Pr
   if (!on) return { api, image };
   try {
     if (size === 'full') {
-      const copy = await on.home.call('machines.download.copy', on.id, image.local);
+      const copy = await on.home.quietly('machines.download.copy', on.id, image.local);
       return { api: on.home.api, image: { ...image, local: copy.path } };
     }
     const preview = await on.home.call('machines.download.preview', on.id, image.local);
