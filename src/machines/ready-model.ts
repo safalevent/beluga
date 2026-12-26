@@ -6,6 +6,7 @@
  * tested on its own (tests/machines-ready.test.ts). Browser-safe: the app draws the same steps.
  */
 
+import { HTTPS_BROKEN } from '../shared/git-trouble.js';
 import { NO_ACCESS } from '../shared/plastic-access.js';
 import type { SetupProgress } from '../shared/setup-progress.js';
 
@@ -273,6 +274,7 @@ export function cloneTarget(folder: string, name: string, taken: (dir: string) =
 
 /** git's or gh's trouble cloning, in plain words, with the fix when there's one. */
 export function cloneTrouble(output: string, computer: string, gh: 'signed_in' | 'signed_out' | 'missing'): { readonly words: string; readonly fix?: { readonly words: string; readonly command: string } } {
+  if (HTTPS_BROKEN.test(output)) return { words: `git can’t use https on ${computer}: its https helper fails, usually mismatched libraries` };
   const signIn = gh !== 'signed_in' ? { fix: { words: 'Sign In There', command: 'gh auth login' } } : {};
   if (/permission denied \(publickey\)|could not read username|authentication failed|terminal prompts disabled|403|denied to/i.test(output)) {
     return { words: gh === 'signed_in' ? `${computer} can’t get at the repository: its GitHub sign-in has no access to it` : `${computer} isn’t signed in to GitHub, so it can’t get the repository`, ...signIn };
