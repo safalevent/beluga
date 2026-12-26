@@ -14,7 +14,7 @@ import { botOf, isNewborn } from '@beluga/core/sentinel/bot.js';
 import { CreatureFace } from './bot/Creature.js';
 import { DashGlyph } from './DashGlyph.js';
 import { ago } from '../tasks/tasks-model.js';
-import { brokenWords, clockOf, headlineOf, needsOf, nextText } from './sentinel-model.js';
+import { brokenWords, clockOf, headlineOf, isRunning, needsOf, nextText } from './sentinel-model.js';
 import { SideFriends, useFriendWaits } from './friend/SideFriends.js';
 import { SideNeeds } from './SideNeeds.js';
 import { useSentinelActions, useShownDashboard } from './use-sentinel.js';
@@ -37,8 +37,8 @@ const PAUSED_OPEN = 'sentinel-paused-open';
 
 /**
  * The sidebar in Sentinel mode: your dashboards first (each with its tiles as its icon), then what
- * needs you with its answers (SideNeeds.tsx), then each sentinel with its job, or what it is at now,
- * and when it runs next; the paused ones folded at the end.
+ * needs you with its answers (SideNeeds.tsx), then each sentinel by its name (its job is in the hint),
+ * with Running or when it runs next; the paused ones folded at the end.
  * A sentinel's name opens its page. Its runs show when you open it (the chevron, on hover); a run
  * opens its chat (its page when it had none).
  */
@@ -81,7 +81,8 @@ export function SentinelSidebar() {
               onClick={() => setPrefs({ folded: pausedOpen ? folded.filter((f) => f !== PAUSED_OPEN) : [...folded, PAUSED_OPEN] })}
             />
           ) : null}
-          {pausedOpen ? paused.map(row) : null}
+          {/* Folded, one you ran by hand still shows while it runs. */}
+          {(pausedOpen ? paused : paused.filter((g) => runNow(g.runs))).map(row)}
         </div>
       </Section>
     </>
@@ -117,6 +118,9 @@ export function sentinelSummary(sentinel: Sentinel, last: RunSummary | undefined
   return nextPart ? `${lastText} · ${nextPart}` : lastText;
 }
 
+/** The run it is at now: the one going, else one that waits its turn. */
+const runNow = (runs: readonly RunSummary[]): RunSummary | undefined => runs.find((r) => r.state === 'running') ?? runs.find((r) => isRunning(r.state));
+
 /** What the end of a sentinel's row says: when it runs next. */
 function sideWord(sentinel: Sentinel, next: number | undefined, now: number): string | undefined {
   if (sentinel.paused || next === undefined) return undefined;
@@ -134,19 +138,33 @@ function SentinelGroup({ sentinel, runs, next }: { sentinel: Sentinel; runs: rea
     const rest = getPrefs().openSentinels.filter((id) => id !== sentinel.id);
     setPrefs({ openSentinels: open ? rest : [...rest, sentinel.id] });
   };
-  const live = last?.state === 'running';
-  // At work it says at what; else its job.
-  const step = useApp((s) => (live ? s.sentinel.live[last.id]?.stepId : undefined));
-  const doing = live ? `${(sentinel.steps.find((x) => x.id === step) ?? sentinel.steps[0])?.name ?? 'Working'}…` : isNewborn(sentinel) ? 'New' : sentinel.name;
-  const word = live ? undefined : sideWord(sentinel, next, Date.now());
-  // Quiet while all is well: a dot only for a run going now or one that failed.
-  const dot = live ? <Dot tone="claude" live /> : last?.state === 'failed' ? <Dot tone="error" /> : null;
+  const current = runNow(runs);
+  const live = current?.state === 'running';
+  // The row is its name alone: its job, or the step it is at, is in the row's hint.
+  const step = useApp((s) => (live ? s.sentinel.live[current.id]?.stepId : undefined));
+  const doing = live ? (sentinel.steps.find((x) => x.id === step) ?? sentinel.steps[0])?.name : undefined;
+  const now = Date.now();
+  const word = current ? undefined : sideWord(sentinel, next, now);
+  const nextHint = next === undefined ? undefined : `Next run ${nextText(next, now)}`;
+  // Quiet while all is well. A run going now says so in words; one that failed is a mark of another shape, as the two colors are close.
+  const mark = current ? (
+    <span className={x.sideNow} data-live={live || undefined}>
+      {live ? <Dot tone="claude" live /> : null}
+      {RUN_STATE_INFO[current.state].label}
+    </span>
+  ) : last?.state === 'failed' ? (
+    <span className={x.sideFailed} role="img" title="Last run failed" aria-label="Last run failed">
+      <Icon name="alert" size={12} />
+    </span>
+  ) : null;
   const trailing = (
     <span className={x.sideTrail}>
       {sentinel.from ? <Icon name="factory" size={11} className={x.sidePlace} /> : null}
-      {dot}
+      {mark}
       {word ? (
-        <span className={x.sideWord}>{word}</span>
+        <span className={x.sideWord} role="img" title={nextHint} aria-label={nextHint}>
+          {word}
+        </span>
       ) : null}
       {runs.length ? <IconButton size="small" className={x.sideOpen} icon={open ? 'chevronDown' : 'chevronRight'} label={open ? `Hide ${me.name}’s runs` : `Show ${me.name}’s runs`} aria-expanded={open} onClick={(e) => (e.stopPropagation(), toggle())} /> : null}
     </span>
@@ -154,17 +172,12 @@ function SentinelGroup({ sentinel, runs, next }: { sentinel: Sentinel; runs: rea
   return (
     <div className={x.sideGroup}>
       <Row
-        icon={<CreatureFace bot={me} mood={sentinel.paused ? 'asleep' : live ? 'working' : 'idle'} size={28} className={x.sideFace} />}
-        label={
-          <span className={x.sideWho}>
-            <span>{me.name}</span>
-            <span className={x.sideJob} data-live={live || undefined}>{doing}</span>
-          </span>
-        }
+        icon={<CreatureFace bot={me} mood={live ? 'working' : sentinel.paused ? 'asleep' : 'idle'} size={22} className={x.sideFace} />}
+        label={<span className={x.sideWho}>{me.name}</span>}
         selected={selected}
         className={cx(x.sideRow, sentinel.paused && x.sidePaused)}
         data-sentinel-row={sentinel.id}
-        detail={[sentinel.name, sentinelSummary(sentinel, last, next, Date.now()), sentinel.from ? `runs on ${sentinel.from.name}` : undefined].filter(Boolean).join(' · ')}
+        detail={[isNewborn(sentinel) ? 'New' : sentinel.name, doing ? `${doing}…` : undefined, sentinelSummary(sentinel, last, next, Date.now()), sentinel.from ? `runs on ${sentinel.from.name}` : undefined].filter(Boolean).join(' · ')}
         onClick={() => a.open(sentinel.id)}
         trailing={trailing}
       />

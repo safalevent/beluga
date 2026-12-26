@@ -1029,6 +1029,23 @@ button.link:hover {
   color: var(--text-3);
   white-space: nowrap;
 }
+/* A run going now, in words; one waiting its turn is quiet. */
+.sideNow {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.85rem;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+.sideNow[data-live] {
+  font-weight: 540;
+  color: var(--claude);
+}
+.sideFailed {
+  display: inline-flex;
+  color: var(--error);
+}
 .sidePlace {
   color: var(--text-3);
 }
@@ -1041,7 +1058,7 @@ button.link:hover {
 .sideOpen:focus-visible {
   opacity: 1;
 }
-.sideRow:hover .sideTrail:has(.sideOpen) .sideWord {
+.sideRow:hover .sideTrail:has(.sideOpen) :is(.sideWord, .sideNow) {
   visibility: hidden;
 }
 /* A paused sentinel: its icon and name a step quieter. */
@@ -1057,34 +1074,15 @@ button.link:hover {
   font-size: 0.92em;
 }
 
-/* Its name, and its job (or what it is at now) under it. */
+/* Its face and its name, on one line. */
 .sideRow.sideRow {
-  height: 42px;
+  height: 32px;
   gap: 9px;
-  border-radius: 9px;
+  border-radius: 8px;
 }
 .sideWho {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  min-width: 0;
-}
-.sideWho > span {
-  overflow: hidden;
-  line-height: 16px;
-  text-overflow: ellipsis;
-}
-.sideWho > span:first-child {
   font-weight: 540;
 }
-.sideWho > .sideJob {
-  font-size: 0.88em;
-  line-height: 15px;
-  color: var(--text-3);
-}
-.sideJob[data-live] {
-  color: var(--claude, var(--accent));
-}
 .sideRow > :first-child:has(.sideFace) {
-  width: 28px;
+  width: 22px;
 }

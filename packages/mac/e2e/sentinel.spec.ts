@@ -79,7 +79,7 @@ test('a sentinel opens on its chat; it is renamed, answers, and Run Now brings b
   await expect(said.last()).toContainText('3 commits landed');
   await name.fill('Quillfin');
   await name.press('Enter');
-  await expect(sidebar(page).locator('[data-sentinel-row]').filter({ hasText: 'Quillfin' })).toContainText('Morning brief');
+  await expect(sidebar(page).locator('[data-sentinel-row]').filter({ hasText: 'Quillfin' })).toHaveAttribute('title', /Morning brief/);
   await shoot(page, 'page');
   const box = main(page).getByRole('textbox', { name: /Message/ }).last();
   await box.fill('What did you find last?');
@@ -658,7 +658,7 @@ test('the Sentinel chat: its own conversation about all of Sentinel; a delete yo
   await expect(chat).toContainText('Deleted “Site speed”.', { timeout: 30_000 });
   await expect(chat.getByRole('alertdialog', { name: 'Approval needed' })).toHaveCount(0);
   // It's gone from the sidebar beside the chat too.
-  await expect(sidebar(page).locator('[data-sentinel-row]').filter({ hasText: 'Site speed' })).toHaveCount(0);
+  await expect(sidebar(page).locator('[data-sentinel-row][title*="Site speed"]')).toHaveCount(0);
   // Clear empties it (the chat stays); New Chat makes another beside it, the picker goes between them.
   await chat.getByRole('button', { name: 'More for this chat' }).click();
   await page.getByRole('menuitem', { name: /^Clear/ }).click();
