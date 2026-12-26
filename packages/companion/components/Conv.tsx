@@ -8,6 +8,7 @@ import { openOutput } from './Outputs';
 import { Block } from './render/Block';
 import { CodeChip } from './render/CodeChip';
 import { InlineThing, useWorktreeIds } from './render/Inline';
+import { copy } from './render/parts';
 import { ViewCard } from './render/ViewCard';
 import { TASK_LINK_SCHEME, codeChatRefs, codeWorktreeRefs, linkTaskKeys, readInline, splitInlineMath, tableView } from '../lib/render';
 import { TaskChip, type TaskRef, useTaskIndex } from './render/TaskChip';
@@ -80,7 +81,7 @@ function pieces(s: string, base: Base, math: MathMap | undefined, tasks: Readonl
       );
     } else {
       const el = readInline(tok.slice(1, -1));
-      out.push(el ? <InlineThing key={i++} el={el} /> : <Text key={i++} style={[base, type.mono, { fontSize: 13.5, color: color.claude, backgroundColor: tint.claude }]}>{` ${tok.slice(1, -1)} `}</Text>);
+      out.push(el ? <InlineThing key={i++} el={el} /> : <Text key={i++} accessibilityHint="Copies this code" onPress={() => copy(tok.slice(1, -1))} style={[base, type.mono, { fontSize: 13.5, color: color.claude, backgroundColor: tint.claude }]}>{` ${tok.slice(1, -1)} `}</Text>);
     }
     last = m.index + tok.length;
   }

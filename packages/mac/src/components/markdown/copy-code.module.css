@@ -1,0 +1,104 @@
+/* Inline code you copy with a click (CopyCode.tsx), and the pill that floats over it. */
+
+.code {
+  cursor: pointer;
+  /* A wrapped piece keeps its rounded ends and padding on every line. */
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  transition: background-color var(--dur) var(--ease-out);
+}
+.code:hover {
+  background-color: color-mix(in srgb, var(--text) 13%, transparent);
+}
+.code[data-copied] {
+  background-color: color-mix(in srgb, var(--ok) 20%, transparent);
+}
+.code:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* A point on the window; the pill hangs from it. It never takes the pointer from the code. */
+.at {
+  position: fixed;
+  z-index: 100;
+  width: 0;
+  height: 0;
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  pointer-events: none;
+}
+.at[data-below] {
+  align-items: flex-start;
+}
+.pill {
+  --from: 4px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  margin: 5px 0;
+  padding: 3px 9px 3px 7px;
+  border-radius: 999px;
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-pop);
+  color: var(--text-2);
+  font: 500 11.5px/1.4 var(--font);
+  white-space: nowrap;
+  user-select: none;
+  -webkit-user-select: none;
+  transform-origin: 50% 100%;
+  animation: in var(--dur) var(--ease-out);
+  transition: opacity var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out), color var(--dur-fast);
+}
+.at[data-below] .pill {
+  --from: -4px;
+  transform-origin: 50% 0;
+}
+.pill[data-out] {
+  opacity: 0;
+  transform: scale(0.96);
+}
+.pill[data-state='copied'] {
+  color: var(--ok);
+}
+.pill[data-state='failed'] {
+  color: var(--error);
+}
+
+.icon {
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.sheets {
+  transform-origin: center;
+  transition: opacity var(--dur-fast), transform var(--dur) var(--ease-out);
+}
+.check {
+  stroke-width: 1.8;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  opacity: 0;
+  transition: stroke-dashoffset var(--dur) var(--ease-out), opacity var(--dur-fast);
+}
+.pill[data-state='copied'] .sheets {
+  opacity: 0;
+  transform: scale(0.7);
+}
+.pill[data-state='copied'] .check {
+  stroke-dashoffset: 0;
+  opacity: 1;
+}
+
+@keyframes in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--from)) scale(0.94);
+  }
+}

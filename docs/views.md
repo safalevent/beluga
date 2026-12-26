@@ -41,7 +41,7 @@ A JSON block still being written shows as code until it's whole.
 
 ### Inline elements
 
-Small ones sit inside a sentence. The agent writes them as inline code, and the window draws what they stand for. Anything that doesn't read as one stays code.
+Small ones sit inside a sentence. The agent writes them as inline code, and the window draws what they stand for. Anything that doesn't read as one stays code, and a click on it copies it (a Copy pill shows as you point at it; a tap on the phone).
 
 | The agent writes | You see |
 |---|---|
