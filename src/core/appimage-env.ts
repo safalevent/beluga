@@ -53,8 +53,8 @@ export function dropAppImageEnv(env: NodeJS.ProcessEnv = process.env): string[] 
     // LD_PRELOAD may also separate with spaces; the rest are colon lists.
     const sep = k === 'LD_PRELOAD' && !value.includes(':') ? ' ' : ':';
     const parts = value.split(sep);
-    const kept = parts.filter((p) => p !== '' && !insideApp(p, appDir));
-    if (kept.length === parts.filter((p) => p !== '').length) return false;
+    const kept = parts.filter((p: string) => p !== '' && !insideApp(p, appDir));
+    if (kept.length === parts.filter((p: string) => p !== '').length) return false;
     if (kept.length) env[k] = kept.join(sep);
     else delete env[k];
     return true;
