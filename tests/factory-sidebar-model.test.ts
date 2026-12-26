@@ -85,6 +85,14 @@ describe('a factory’s chats and worktrees as its computer’s rows', () => {
     expect(marks.get('c-new')).toMatchObject({ person: ME });
   });
 
+  it('shows what you did while it was away, whatever its screen last said: a deleted chat goes with its worktrees, a settled one is Settled', () => {
+    const row = (id: string, under?: string) => ({ id, name: id, kind: 'chat' as const, place: { category: 'active' as const, handRaised: false, sortAt: 1 }, ...(under ? { under } : {}) });
+    const seen = { ...src, snapshot: { ...src.snapshot, projects: [{ id: 'chats', name: 'Chats', workspaces: [row('c-del'), row('w-under', 'c-del'), row('c-set'), row('c-stay')] }] } };
+    const later = [{ id: 'c-del', name: 'x', change: 'delete' as const }, { id: 'c-set', name: 'y', change: 'settle' as const, sent: true as const }];
+    const rows = factorySource(seen, { ...factory, items: [], later }, YOU).source.snapshot!.projects.flatMap((p) => p.workspaces);
+    expect(rows.map((w) => [w.id, w.place?.category])).toEqual([['c-set', 'settled'], ['c-stay', 'active']]);
+  });
+
   it('leaves out what a sentinel had made there, known from its screen or from your copy of its runs', () => {
     const seen = factorySource({ ...src, snapshot: { ...src.snapshot, ofSentinels: ['c-mine'] } }, factory, YOU);
     expect(seen.marks.has('c-mine')).toBe(false);

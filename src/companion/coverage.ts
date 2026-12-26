@@ -885,6 +885,8 @@ export const PHONE: Record<Method, Side> = {
   'machines.outbox': 'mac',
   'machines.outbox.add': 'phone',
   'machines.outbox.cancel': 'phone',
+  'machines.later.add': 'mac',
+  'machines.later.cancel': 'mac',
   'machines.copy': 'mac',
   'machines.copy.keepHere': 'mac',
   'machines.copy.makeMine': 'phone',

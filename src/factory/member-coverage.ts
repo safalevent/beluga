@@ -948,6 +948,8 @@ export const MEMBER: Record<Method, MemberSide> = {
   'machines.outbox': 'refuse',
   'machines.outbox.add': 'refuse',
   'machines.outbox.cancel': 'refuse',
+  'machines.later.add': 'refuse',
+  'machines.later.cancel': 'refuse',
   'machines.keepRunning.set': 'refuse',
   'machines.desktop.start': 'admin',
   'machines.desktop.stop': 'admin',

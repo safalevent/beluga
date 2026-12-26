@@ -938,6 +938,8 @@ export const MACHINE: Record<Method, MachineSide> = {
   'machines.outbox': 'refuse',
   'machines.outbox.add': 'refuse',
   'machines.outbox.cancel': 'refuse',
+  'machines.later.add': 'refuse',
+  'machines.later.cancel': 'refuse',
   // A copy is held offline: nothing drives it, and who it is is chosen on it (BLG-1328).
   'machines.copy': 'refuse',
   'machines.copy.keepHere': 'refuse',

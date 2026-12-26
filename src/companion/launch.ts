@@ -436,6 +436,7 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
     onSaid: (id, chat, words, made) => factoryChats[made ? 'made' : 'said'](id, chat, typedWords.take(words)),
     onStopped: (id, chat) => factoryAsks.stopped(id, chat),
     onLeft: (id) => factoryAsks.left(id),
+    onLaterNews: (news) => opts.session.notifier.notify({ kind: 'problems', ...news }),
     offered: (machineId, offers) => courier.follow(machineId, offers),
     offerEnv: (machineId, workspaceId, wait) => (envSend ? (wait ? envSend.answered(machineId, workspaceId) : envSend.offerNow(machineId, workspaceId)) : Promise.reject(new Error('Beluga is starting'))),
     mentionedPlaces: (text, machineId) => {

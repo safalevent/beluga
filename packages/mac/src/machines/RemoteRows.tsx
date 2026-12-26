@@ -3,6 +3,7 @@ import { IDLE_SIGNAL, type Signal } from '../layout/attention-model.js';
 import { DotMark, LaterMark, SignalMark, nameClass, signalClass } from '../layout/signal-marks.js';
 import { type ReactNode, useMemo } from 'react';
 import type { MachineView } from '@beluga/machines/machines.js';
+import type { SocketClient } from '@beluga/ipc/socket-client.js';
 import { Icon } from '../components/Icon.js';
 import { cx } from '../components/ui.js';
 import { Row, type SecondLine } from '../layout/sidebar-parts.js';
@@ -22,6 +23,7 @@ import { RemoteTree } from './RemoteTree.js';
 import { useSidebarWork } from '../factory/sidebar/use-sidebar-work.js';
 import { AccessMark, FactoryChip, KeptMark, OwnerLead } from '../factory/sidebar/FactoryMarks.js';
 import { factoryCategory } from '../factory/sidebar/factory-inbox.js';
+import { askLater, awayFactory } from '../factory/sidebar/change-later.js';
 import { factoryTriageItems, keepItem } from '../factory/sidebar/factory-row-actions.js';
 import { type FactoryMark, ME, factoryRowName } from '../factory/sidebar/sidebar-model.js';
 import c from './machines.module.css';
@@ -55,14 +57,19 @@ function useOnPage(machine: string, id: string): boolean {
 
 /**
  * The right-click menu of a chat or worktree there (BLG-795): Open, and Archive… and Delete… as on
- * this computer's rows, asked and done there with its own screen. Offline: Open only.
+ * this computer's rows, asked and done there with its own screen. Offline: Open only, and on a factory
+ * Archive… and Delete… too, which wait for it.
  */
-function remoteItems(t: Tagged<{ readonly id: string; readonly kind: string }>, open: () => void, factory?: ActionItem[]): ActionItem[] {
+function remoteItems(t: Tagged<{ readonly id: string; readonly name: string; readonly kind: string }>, open: () => void, home: SocketClient, factory?: ActionItem[]): ActionItem[] {
   const items: ActionItem[] = [{ label: 'Open', icon: 'chevronRight', onSelect: open }, ...(factory ?? [])];
   const client = machineClientOf(t.machine.id);
   const ui = machineUiOf(t.machine.id);
-  if (t.offline || !client || !ui) return items;
-  const run = (action: 'archive' | 'delete') => () => makeActions(client, ui).run({ type: 'ws', id: t.item.id, action });
+  const away = awayFactory(t.machine.id);
+  if (!away && (t.offline || !client || !ui)) return items;
+  const run = (action: 'archive' | 'delete') => () => {
+    if (away) askLater(home, t.machine.id, away.name, t.item, action);
+    else makeActions(client!, ui!).run({ type: 'ws', id: t.item.id, action });
+  };
   return [
     ...items,
     { label: 'Archive…', icon: 'archive', hint: 'Keeps your work; restore it any time', separate: true, onSelect: run('archive') },
@@ -119,7 +126,7 @@ export function RemoteWorkRow({ t, indent, mark, inProject, signal, worksIn = []
   // The second line is what people wrote: its tooltip sits on the name, where i18n/dom.ts leaves it as written.
   const nameTip = second ? { title: `${translate(detail)}\n${[second.where, second.line].filter(Boolean).join(' · ')}`, translate: 'no' as const } : {};
   return (
-    <ActionsContext items={() => remoteItems(t, open, factory())}>
+    <ActionsContext items={() => remoteItems(t, open, home, factory())}>
       <Row
         indent={indent}
         selected={here}

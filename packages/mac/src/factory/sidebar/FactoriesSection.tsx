@@ -23,6 +23,8 @@ import { openFactorySettings } from '../settings/open-settings.js';
 import { FACTORIES_SECTION, type FactoryGroup, factoryFoldKey, factoryGroupsOf, othersOpen, othersOpenKey, presenceLine, toggled } from './factory-groups.js';
 import type { FactoryMark } from './sidebar-model.js';
 import { useSidebarWork } from './use-sidebar-work.js';
+import { undoLater } from './change-later.js';
+import { laterLine } from '@beluga/shared/factory-later.js';
 
 /**
  * The sidebar's Factories section (BLG-1629): one group per factory you're in, between Projects and
@@ -61,6 +63,32 @@ function FactoryPresence({ factory, words }: { readonly factory: FactoryView; re
       {away ? awayWords(away, factory.name, thisComputer()).label : 'Reconnecting'}
       {away === 'unknown' ? <PresenceDot state="offline" size={7} label={words} /> : <Icon name={away ? 'plug' : 'refresh'} size={12} />}
     </span>
+  );
+}
+
+/** What you settled, archived or deleted while it was away and it doesn't have yet, each with its Undo. */
+function LaterRow({ factory }: { readonly factory: FactoryView }) {
+  const { home } = useBeluga();
+  const waiting = (factory.later ?? []).filter((l) => !l.sent);
+  if (!waiting.length) return null;
+  const items: ActionItem[] = waiting.map((l) => ({ label: `Undo: ${laterLine(l)}`, icon: 'undo', onSelect: () => undoLater(home, factoryMachineId(factory), l.id) }));
+  // Under the factory's own name, so a narrow sidebar cuts nothing off.
+  const label = waiting.length === 1 ? '1 change waits' : `${waiting.length} changes wait`;
+  return (
+    <ActionsContext items={() => items}>
+      <Row
+        indent={1}
+        data-factory-later={factory.id}
+        icon={<Icon name="clock" size={13} />}
+        label={label}
+        detail={`${label} for ${factory.name}. Beluga sends ${waiting.length === 1 ? 'it' : 'them'} when ${factory.name} is back.\n${waiting.map(laterLine).join('\n')}`}
+        trailing={
+          <ActionsDropdown items={items}>
+            <IconButton size="small" icon="more" label={`What waits for ${factory.name}`} onClick={(e) => e.stopPropagation()} />
+          </ActionsDropdown>
+        }
+      />
+    </ActionsContext>
   );
 }
 
@@ -115,6 +143,7 @@ function FactoryGroupView({ group, marks }: { readonly group: FactoryGroup; read
           }
         />
       </ActionsContext>
+      <LaterRow factory={factory} />
       {shut ? null : (
         <>
           {mine.map((n) => (

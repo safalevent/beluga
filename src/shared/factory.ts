@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { FactoryAway } from './factory-away.js';
+import { LaterView } from './factory-later.js';
 
 /**
  * A factory (BLG-1521): one always-on computer that runs Beluga and that a team works on together.
@@ -523,6 +524,8 @@ export const FactoryView = z
     reconnecting: z.boolean().optional(),
     /** Why it can't be reached, once your Beluga knows (shared/factory-away.ts). Said here, never by the factory. */
     away: FactoryAway.optional(),
+    /** What you settled, archived or deleted there while it couldn't be reached, until it has it. Said here, never by the factory. */
+    later: z.array(LaterView).max(400).optional(),
     version: z.string().max(40),
     you: z
       .object({

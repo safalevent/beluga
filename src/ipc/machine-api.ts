@@ -3,6 +3,7 @@ import { AppUpdateReport } from '../machines/app-update.js';
 import { BringPiece, SentId } from '../shared/bring.js';
 import { CopyReadyAsk, CopyRunAsk } from '../shared/copy-ask.js';
 import { MACHINE_ICONS } from '../shared/settings-schema.js';
+import { LaterChange } from '../shared/factory-later.js';
 import { PHONE_WAITS } from '../machines/outbox-words.js';
 import { MAX_ENV_SEND_BYTES, MAX_ENV_SEND_FILES } from '../shared/env-send.js';
 import { MAX_UPLOAD_BYTES, UPLOAD_PIECE } from '../shared/uploads.js';
@@ -204,6 +205,10 @@ export const MACHINE_API = {
   'machines.outbox.add': { args: z.tuple([deviceId, z.object({ method: z.enum(PHONE_WAITS), args: z.array(z.unknown()).max(8) })]) },
   // Cancel a waiting message: it won't be sent → whether it was waiting.
   'machines.outbox.cancel': { args: z.tuple([z.string().uuid()]) },
+  // A chat or worktree on a factory that's offline: settled, un-settled, archived or deleted here now, and there when it's back.
+  'machines.later.add': { args: z.tuple([deviceId, z.string().min(1).max(200), LaterChange]) },
+  // Undo one that still waits → whether it did.
+  'machines.later.cancel': { args: z.tuple([deviceId, z.string().min(1).max(200)]) },
   'machines.keepRunning.set': { args: z.tuple([z.enum(['on', 'off', 'default'])]) },
   // ---- a factory's computer (BLG-1521): its desktop, SSH, and local models. Not built yet: each answers that it isn't ready.
   // A computer's desktop on this screen: start, stop, how it is, and take or give back control.
