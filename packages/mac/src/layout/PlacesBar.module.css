@@ -49,14 +49,41 @@
 /* A count or a mark at the icon's corner; it takes no room, so nothing moves as it comes and goes. */
 .mark {
   position: absolute;
-  left: calc(100% - 6px);
-  top: -4px;
+  left: 14px;
+  top: -6.5px;
+  /* A count's pill (Badge) is see-through; here it lies over the icon and the tile's edge, so it is solid. */
+  --bg-press: color-mix(in srgb, var(--text) 15%, var(--bg-sidebar-solid));
   display: inline-flex;
   transform: scale(0.85);
   transform-origin: left center;
 }
+/* The icon is cut away around a count's round left end (17px at 0.85, centred at 21.2px, 2px), for a clean gap. */
+.icon:not(.marked):has(.mark:not(:empty)) > svg {
+  mask-image: radial-gradient(circle at 20.2px 1px, transparent 8.5px, #000 9px);
+}
+/* A mark (not a count) is centred just off the icon's corner, where the tail's fluke ends. The problem's badge is bigger, so the icon is cut away around it. A mask, so the gap shows whatever tile is behind. */
+.marked {
+  --mark-x: 20px;
+  --mark-y: 1px;
+}
+.marked:has(.problem) > svg {
+  /* The icon is 16px in an 18px box: 1px in from its corner. */
+  mask-image: radial-gradient(circle at calc(var(--mark-x) - 1px) calc(var(--mark-y) - 1px), transparent 6.25px, #000 6.75px);
+}
+.marked .mark {
+  left: var(--mark-x);
+  top: var(--mark-y);
+  transform: translate(-50%, -50%);
+}
 .problem {
-  color: var(--error);
+  display: block;
+  fill: var(--error-fill);
+}
+.problem path {
+  fill: none;
+  stroke: var(--on-error-fill);
+  stroke-width: 1.4;
+  stroke-linecap: round;
 }
 .breathe {
   display: inline-flex;

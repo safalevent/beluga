@@ -119,7 +119,7 @@ function Place({ icon, label, hint, selected, said, mark, onClick, children }: {
   return (
     <Tip label={hint} side="top">
       <button type="button" className={cx(s.place, selected && s.selected)} aria-label={said ? `${label}, ${said}` : label} aria-current={selected ? 'page' : undefined} data-place-mark={mark} onClick={onClick}>
-        <span className={s.icon}>
+        <span className={cx(s.icon, mark && s.marked)}>
           <Icon name={icon} size={16} />
           <span className={s.mark}>{children}</span>
         </span>
@@ -130,7 +130,15 @@ function Place({ icon, label, hint, selected, said, mark, onClick, children }: {
 }
 
 function Mark({ mark }: { mark: PlaceMark }) {
-  if (mark === 'problem') return <Icon name="alert" size={11} className={s.problem} />;
+  // Solid, like the counts beside it: an outlined triangle this small tangled with the whale's tail.
+  if (mark === 'problem') {
+    return (
+      <svg className={s.problem} width={10} height={10} viewBox="0 0 10 10" aria-hidden="true">
+        <circle cx="5" cy="5" r="5" />
+        <path d="M5 2.5v2.9M5 7.4v.01" />
+      </svg>
+    );
+  }
   // Running: a small breathing dot. The 13px dot matrix was too big for the icon's corner and sat on the icon.
   if (mark === 'live') return <span className={s.breathe}><Dot tone="claude" /></span>;
   return <Dot tone="warn" />;
