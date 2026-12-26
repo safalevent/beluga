@@ -29,6 +29,11 @@ body {
   overflow: hidden;
 }
 
+/* WebView2 may pinch (lib/touchpad-pinch.ts), but fingers on a touch screen never zoom the window itself. */
+:root[data-os='windows'][data-app] {
+  touch-action: pan-x pan-y;
+}
+
 button,
 input,
 textarea,

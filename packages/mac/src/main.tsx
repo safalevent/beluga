@@ -18,6 +18,7 @@ import { BelugaProvider } from './lib/beluga.js';
 import { apply, zoom } from './lib/prefs.js';
 import { useClock, watchWindow } from './lib/window-active.js';
 import { watchPreloadErrors } from './lib/lazy-view.js';
+import { installTouchpadPinch } from './lib/touchpad-pinch.js';
 import { pinWindow } from './lib/scroll-within.js';
 import { Button } from './components/ui.js';
 import { DotMatrix } from './components/DotMatrix.js';
@@ -40,6 +41,7 @@ if (inApp()) document.documentElement.dataset.app = 'tauri';
 watchWindow();
 watchPreloadErrors();
 pinWindow();
+installTouchpadPinch(inApp());
 
 /** Attach to Beluga, and keep trying while it starts (or comes back). */
 function Root() {

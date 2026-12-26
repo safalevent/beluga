@@ -25,6 +25,7 @@ mod menu;
 mod native_menu;
 #[cfg(windows)]
 mod page_failed;
+mod pinch;
 mod popup;
 #[cfg(target_os = "macos")]
 mod power;
@@ -419,11 +420,15 @@ pub fn run() {
                 page_failed::install(&window);
                 // The microphone and camera for calls and dictation (src/media_access.rs).
                 media_access::install(&window);
+                // A touchpad's pinch reaches the page (src/pinch.rs).
+                pinch::install(&window);
             }
             #[cfg(target_os = "linux")]
             if let Some(window) = app.get_webview_window("main") {
                 // The microphone, the camera and WebRTC for calls (src/media_access.rs).
                 media_access::install(&window);
+                // A touchpad's pinch reaches the page (src/pinch.rs).
+                pinch::install(&window);
             }
             menu::hide_main_bar(&handle);
             menu::tray(&handle)?;
