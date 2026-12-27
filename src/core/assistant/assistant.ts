@@ -7,7 +7,8 @@ import path from 'node:path';
 import { dropAgentSession } from '../../agent/runtime/drop-session.js';
 import type { AgentPlace, MacTools } from '../../agent/types.js';
 import { ASSISTANT_CHANNEL, ASSISTANT_TITLE, assistantChannel, assistantChatOf, assistantChatTitle, CHAT_ID, COMPUTER_WORD, FIRST_CHAT, THE_COMPUTER, THIS_COMPUTER, type AssistantChats } from '../../shared/assistant.js';
-import { SCRATCH_DIR, type ScratchFile, type ScratchTotal, dropSent, listScratch, scratchTotalSoon, tidyScratch } from '../../workspaces/scratch.js';
+import { SCRATCH_DIR, type ScratchFile, type ScratchTotal, dropSent, scratchTotalSoon, tidyScratch } from '../../workspaces/scratch.js';
+import { scratchListing } from '../../workspaces/scratch-listing.js';
 import { isSentPath, sentFolder } from '../../shared/scratch-dir.js';
 import { moveToTrash } from '../../workspaces/trash.js';
 import { type SystemPort, captureScreen, describeDevice, deviceInfo, realSystem } from '../gateway/device.js';
@@ -540,16 +541,16 @@ export class MacAssistant {
 
   /** Its scratch folder for the Mac's Scratch tab: what's in it, newest first, and how much it holds. */
   /** `chat`: the chat whose folder it is (each has its own); none, or one that's gone: the open one's. */
-  async scratch(chat?: string): Promise<{ root: string; dir: string; files: ScratchFile[]; total?: ScratchTotal }> {
+  async scratch(chat?: string): Promise<{ root: string; dir: string; files: readonly ScratchFile[]; total?: ScratchTotal }> {
     const root = this.dirOf(chat && this.has(chat) ? chat : this.chats().active);
     // A folder too big to count in a moment is listed now, its total coming with a later look.
-    const [files, total] = await Promise.all([listScratch(root), scratchTotalSoon(root, undefined, this.now)]);
+    const [files, total] = await Promise.all([scratchListing(root), scratchTotalSoon(root, undefined, this.now)]);
     return { root, dir: path.join(root, SCRATCH_DIR), files, ...(total ? { total } : {}) };
   }
 
   /** Its outputs (what's in its scratch folder), newest first: what the phone shows with it. */
   async outputs(): Promise<Array<{ path: string; size: number; ts: number; cwd: string }>> {
-    const each = await Promise.all(this.workDirs().map(async (dir) => (await listScratch(dir).catch((): ScratchFile[] => [])).map((f) => ({ f, dir }))));
+    const each = await Promise.all(this.workDirs().map(async (dir) => (await scratchListing(dir).catch((): readonly ScratchFile[] => [])).map((f) => ({ f, dir }))));
     // What you sent it (sent/) is yours, not one of its outputs.
     return each
       .flat()

@@ -43,7 +43,7 @@ async function excludeFile(dir: string): Promise<string | undefined> {
 }
 
 /** Each part of a folder's path inside the workspace is a real folder (or not there yet), never a link out. */
-async function noLinks(dir: string, rel: string = SCRATCH_DIR): Promise<boolean> {
+export async function noLinks(dir: string, rel: string = SCRATCH_DIR): Promise<boolean> {
   let at = dir;
   for (const part of rel.split('/')) {
     at = path.join(at, part);
