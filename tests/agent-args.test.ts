@@ -4,7 +4,7 @@ import { agentArgsProblem } from '../src/shared/agent-args.js';
 import { claudeLaunch } from '../src/agent/runtime/claude/launch-args.js';
 import { modeArgs } from '../src/agent/runtime/claude/terminal.js';
 
-/** Your own flags for `claude` and `codex` (Settings › Agents › Launch flags), Conductor-style. */
+/** Your own flags for `claude` and `codex` (Settings › Advanced › Launch flags), Conductor-style. */
 describe('agentArgsProblem', () => {
   it('takes flags Beluga leaves to you', () => {
     expect(agentArgsProblem('claude', [])).toBeUndefined();

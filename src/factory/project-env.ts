@@ -1,5 +1,6 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { unquoteEnv } from '../shared/env-vars.js';
 
 /**
  * A project's variables on the factory (BLG-1574), set once by an admin so members' work doesn't each
@@ -12,7 +13,7 @@ import path from 'node:path';
 const KEY = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const MAX_VARS = 500;
 
-/** A .env's lines as variables (comments, blanks and `export ` left out; quotes taken off). */
+/** A .env's lines as variables (comments, blanks and `export ` left out; quotes and escapes read as the app does). */
 export function parseDotenv(text: string): Record<string, string> {
   const out: Record<string, string> = {};
   for (const raw of text.split(/\r?\n/)) {
@@ -22,15 +23,12 @@ export function parseDotenv(text: string): Record<string, string> {
     if (eq <= 0) continue;
     const key = line.slice(0, eq).trim();
     if (!KEY.test(key)) continue;
-    let value = line.slice(eq + 1).trim();
-    if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) value = value.slice(1, -1);
-    out[key] = value;
+    out[key] = unquoteEnv(line.slice(eq + 1));
   }
   return out;
 }
 
 const quote = (v: string): string => (/^[A-Za-z0-9_./:@-]*$/.test(v) ? v : `"${v.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n')}"`);
-const unquoteNewlines = (vars: Record<string, string>): Record<string, string> => Object.fromEntries(Object.entries(vars).map(([k, v]) => [k, v.replace(/\\n/g, '\n').replace(/\\"/g, '"').replace(/\\\\/g, '\\')]));
 
 export class ProjectEnv {
   constructor(private readonly dir: string) {}
@@ -41,7 +39,7 @@ export class ProjectEnv {
 
   private read(projectId: string): Record<string, string> {
     try {
-      return unquoteNewlines(parseDotenv(readFileSync(this.file(projectId), 'utf8')));
+      return parseDotenv(readFileSync(this.file(projectId), 'utf8'));
     } catch {
       return {};
     }

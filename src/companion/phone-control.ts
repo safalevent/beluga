@@ -224,7 +224,7 @@ export class PhoneControl {
     this.deps.log?.(`phone-control: ${line}`);
   }
 
-  /** How this Mac's adb stands, and a phone on its cable, for Settings › Phone. */
+  /** How this Mac's adb stands, and a phone on its cable, for Settings › Devices › Phone. */
   adbView(): AdbView {
     const cable = this.cable ? { cable: this.cable } : {};
     if (this.adb) return { path: this.adb.path, version: this.adb.version, ...cable };
@@ -352,7 +352,7 @@ export class PhoneControl {
     return id ? this.howUsed(id) : 'off';
   }
 
-  /** Set how freely Claude may use a phone (Settings › Phone). */
+  /** Set how freely Claude may use a phone (Settings › Devices › Phone). */
   setUse(deviceId: string, use: PhoneUse): void {
     this.deps.devices.update(deviceId, { use });
     this.deps.onChange();
@@ -373,7 +373,7 @@ export class PhoneControl {
    *    gave over the link, and only once the device there proves it's that phone: it reads back a
    *    one-time code the phone was sent over the link. Nobody else on the network can pass for it
    *    (and a name announced over mDNS is never trusted). Many networks (dorms, campuses, cafés)
-   *    keep devices apart: then it's `blocked` there, said in Settings › Phone, and tried again on
+   *    keep devices apart: then it's `blocked` there, said in Settings › Devices › Phone, and tried again on
    *    another network or a while later;
    *  - through the link: a local tunnel the phone's own app carries, end-to-end encrypted to its
    *    keys, to its own debugging port. Works from anywhere.
@@ -431,7 +431,7 @@ export class PhoneControl {
   }
 
   /**
-   * Wireless debugging on or off, from the Mac (BLG-187, Settings › Phone). On needs the phone on a
+   * Wireless debugging on or off, from the Mac (BLG-187, Settings › Devices › Phone). On needs the phone on a
    * cable: it's turned on there, the phone's app says its port over the link, and the Mac checks it
    * can reach it through the link, so Claude and the mirror carry on unplugged. Android asks "Allow
    * wireless debugging on this network?" on the phone. Turned on here, it goes off again after
@@ -1097,7 +1097,7 @@ export class PhoneControl {
   /** The reach for an action of this kind, after the use level has allowed it (reused a few seconds: finding it runs adb). */
   private async need(deviceId: string, kind: 'look' | 'act' | 'shell'): Promise<Reach> {
     const use = this.howUsed(deviceId);
-    if (use === 'off') throw new Error('This phone is off for your agent (turn it on in Settings › Phone).');
+    if (use === 'off') throw new Error('This phone is off for your agent (turn it on in Settings › Devices › Phone).');
     if (this.phoneSaidNo(deviceId)) throw new Error(`The phone said Stop: “Let ${YOUR_COMPUTER} use this phone” is off in its Beluga.`);
     this.lastUsed.set(deviceId, Date.now());
     const kept = this.reached.get(deviceId);

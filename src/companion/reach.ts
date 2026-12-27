@@ -37,7 +37,7 @@ const LAN_MAX = 4;
 /** RFC 1918: the addresses a phone on the same network can dial. */
 const PRIVATE_V4 = /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/;
 
-/** How the relay is, for Settings › Phone: ready (its URL answers), starting (or restarting), off (not used here). */
+/** How the relay is, for Settings › Devices › Phone: ready (its URL answers), starting (or restarting), off (not used here). */
 export type RelayState = 'ready' | 'starting' | 'off';
 
 export interface ReachOptions {

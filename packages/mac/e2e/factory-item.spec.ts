@@ -16,7 +16,7 @@ async function joinAndOpen(page: Page): Promise<void> {
   await page.goto('/');
   await expect(page.getByRole('navigation', { name: 'Sidebar' })).toBeVisible();
   await page.keyboard.press('ControlOrMeta+,');
-  await page.getByRole('button', { name: 'Your Computers' }).click();
+  await page.getByRole('button', { name: 'Devices', exact: true }).click();
   await page.getByRole('button', { name: 'Add a Computer…' }).click();
   await page.getByRole('button', { name: 'More ways to add a computer' }).click();
   await page.getByRole('menuitem', { name: 'Join a Factory…' }).click();

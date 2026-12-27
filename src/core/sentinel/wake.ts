@@ -1,4 +1,5 @@
 import { parseChatRef } from '../../shared/chat-ref.js';
+import { assistantChatOf } from '../../shared/assistant.js';
 import type { DomainState } from '../store.js';
 
 /**
@@ -13,7 +14,9 @@ export function wakeRefusal(state: DomainState, to: string): string | undefined 
   if (ref.owner !== state.selfId) return 'a whale wakes only your own chats, not one another person shared with you';
   // A main checkout that moved on to a chat delivers there (chat-links targetOf): that chat is checked too.
   const ws = /^ws:(.+)$/.exec(ref.channel)?.[1];
-  const moved = ws ? state.projects.flatMap((p) => p.workspaces).find((w) => w.id === ws)?.movedTo : undefined;
+  // So does a Your Mac chat that moved into Chats.
+  const mac = assistantChatOf(ref.channel);
+  const moved = ws ? state.projects.flatMap((p) => p.workspaces).find((w) => w.id === ws)?.movedTo : mac ? state.assistant.moved?.[mac] : undefined;
   const roles = [ws, moved].flatMap((id) => (id ? Object.values(state.members[id] ?? {}) : []));
   return roles.includes('contribute') ? 'that chat is shared with a contributor, and a whale wakes only a chat that is yours alone' : undefined;
 }

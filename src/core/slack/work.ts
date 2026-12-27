@@ -207,7 +207,7 @@ export async function startHere(p: WorkPorts, m: MentionRef, v: Verified): Promi
   const place = placeFor(ask, m.channel, p, projects, Boolean(p.chat));
   if (!place) {
     const list = projects.slice(0, 8).map((x) => `\`${esc(x)}\``).join(', ');
-    await say(projects.length ? `Which project? Mention me again with its name, like “@Beluga fix this in ${esc(projects[0]!)}”. Projects on ${on}: ${list}. To skip this question, set a default project in Beluga › Settings › Slack.` : `${on} has no projects in Beluga yet. Add one in Beluga, then mention me again.`);
+    await say(projects.length ? `Which project? Mention me again with its name, like “@Beluga fix this in ${esc(projects[0]!)}”. Projects on ${on}: ${list}. To skip this question, set a default project in Beluga › Settings › Connections › Slack.` : `${on} has no projects in Beluga yet. Add one in Beluga, then mention me again.`);
     return { where, text: line, state: 'waiting', why: 'Asked which project' };
   }
 

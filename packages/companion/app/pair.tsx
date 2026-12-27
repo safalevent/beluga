@@ -121,7 +121,7 @@ export default function Pair() {
               </Animated.View>
               <View style={{ gap: 14 }}>
                 <Step n={1} text="Open Beluga on your computer" delay={260} />
-                <Step n={2} text="Settings › Phone › Pair a Phone (on a server: beluga pair)" delay={340} />
+                <Step n={2} text="Settings › Devices › Phone › Pair a Phone (on a server: beluga pair)" delay={340} />
                 <Step n={3} text="Scan the code, or type it here" delay={420} />
               </View>
             </ScrollView>
@@ -155,7 +155,7 @@ export default function Pair() {
                 <T v="title" style={{ marginTop: 6 }}>
                   Type the code
                 </T>
-                <T v="callout">It's under the QR on your computer, in Settings › Phone. It works for ten minutes.</T>
+                <T v="callout">It's under the QR on your computer, in Settings › Devices › Phone. It works for ten minutes.</T>
               </Animated.View>
               <Animated.View entering={FadeInDown.delay(120).duration(420).easing(EASE)} style={{ gap: 12 }}>
                 <CodeBoxes value={code} onChange={(v) => (setCode(v), setCodeError(false))} onDone={sendCode} error={codeError} />
@@ -380,7 +380,7 @@ function Scan({ onBack, onCode, onLink }: { onBack: () => void; onCode: () => vo
           Scan your computer's code
         </T>
         <T v="callout" style={{ textAlign: 'center' }}>
-          Settings › Phone › Pair a Phone
+          Settings › Devices › Phone › Pair a Phone
         </T>
         <View style={{ width: 276, height: 276, marginTop: 22, borderRadius: 32, overflow: 'hidden', backgroundColor: color.sunken }}>
           {live ? (

@@ -11,7 +11,7 @@ import { copySheetWords } from './copy-sheet-model.js';
 /**
  * A copied Beluga asks once (BLG-1339): over the window until you choose. Make It One of My Devices
  * (the main action) signs this computer in as one more device of yours; Start Fresh keeps the copied
- * account aside and starts a new one. Settings › Your Computers keeps This Mac Is Me for the rare case.
+ * account aside and starts a new one. Settings › Devices keeps This Mac Is Me for the rare case.
  */
 export function CopySheet() {
   const beluga = useMaybeBeluga();

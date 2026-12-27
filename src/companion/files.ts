@@ -31,14 +31,15 @@ const MAX_REFS = 5_000;
 /**
  * What a document ref names: a typed cell of a kept table (a sentinel's metric, its column and the
  * cell's value), a run's file (BLG-392: its report, a step's output, a document), or a metric's whole
- * history as CSV, made when it's fetched.
+ * history as CSV, made when it's fetched; or a file in a whale's own folder.
  */
 export type DocKey =
-  | { readonly sentinelId: string; readonly metric: string; readonly column: string; readonly value: string; readonly run?: undefined; readonly history?: undefined }
-  | { readonly run: string; readonly name: string; readonly sentinelId?: undefined; readonly history?: undefined }
-  | { readonly history: string; readonly sentinelId: string; readonly run?: undefined };
+  | { readonly sentinelId: string; readonly metric: string; readonly column: string; readonly value: string; readonly run?: undefined; readonly history?: undefined; readonly file?: undefined }
+  | { readonly run: string; readonly name: string; readonly sentinelId?: undefined; readonly history?: undefined; readonly file?: undefined }
+  | { readonly history: string; readonly sentinelId: string; readonly run?: undefined; readonly file?: undefined }
+  | { readonly file: string; readonly sentinelId: string; readonly run?: undefined; readonly history?: undefined };
 
-const docKeyOf = (doc: DocKey): string => (doc.run !== undefined ? `run\u0000${doc.run}\u0000${doc.name}` : doc.history !== undefined ? `history\u0000${doc.sentinelId}\u0000${doc.history}` : `doc\u0000${doc.sentinelId}\u0000${doc.metric}\u0000${doc.column}\u0000${doc.value}`);
+const docKeyOf = (doc: DocKey): string => (doc.run !== undefined ? `run\u0000${doc.run}\u0000${doc.name}` : doc.file !== undefined ? `file\u0000${doc.sentinelId}\u0000${doc.file}` : doc.history !== undefined ? `history\u0000${doc.sentinelId}\u0000${doc.history}` : `doc\u0000${doc.sentinelId}\u0000${doc.metric}\u0000${doc.column}\u0000${doc.value}`);
 
 type RefEntry = { readonly path: string; readonly cwd?: string; readonly doc?: undefined } | { readonly doc: DocKey; readonly path?: undefined; readonly cwd?: undefined };
 

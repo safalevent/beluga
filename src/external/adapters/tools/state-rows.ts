@@ -81,6 +81,7 @@ export const STATE_ROWS: readonly MethodRow[] = [
   { name: 'sentinel_document', method: 'sentinel.document', params: ['sentinel', 'metric', 'column', 'cell'], scope: sentinel, description: 'A document that a whale keeps in a column.' },
   { name: 'sentinel_storage_document', method: 'sentinel.storageDocument', params: ['sentinel', 'metric', 'column', 'cell'], scope: sentinel, description: 'A stored object that a whale\'s column names.' },
   { name: 'sentinel_data', method: 'sentinel.dataList', params: ['sentinel'], scope: sentinel, description: 'What a whale keeps: its metrics and its runs\' files.' },
+  { name: 'sentinel_file', method: 'sentinel.file', params: ['sentinel', 'name', 'max'], scope: sentinel, description: 'A file in a whale\'s own folder (sentinel_data lists them), with secrets redacted.' },
   { name: 'sentinel_run_file', method: 'sentinel.runFile', params: ['run', 'name'], scope: none, description: 'A run\'s file, with secrets redacted.' },
   { name: 'sentinel_data_export', method: 'sentinel.dataExport', params: ['sentinel', 'what'], scope: sentinel, description: 'Write a metric\'s history or a run\'s files to the Downloads folder.' },
   { name: 'sentinel_run_row', method: 'sentinel.runRow', params: ['sentinel', 'metric', 'column', 'row'], scope: sentinel, description: 'Run the whale that an action column names, with this row.' },

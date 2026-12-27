@@ -30,7 +30,7 @@ export interface ChromeLaunchFacts {
 }
 
 export function chromeLaunch(facts: ChromeLaunchFacts): ChromeLaunch {
-  if (facts.noChromeFlag) return { on: false, why: 'the owner’s Claude launch flags say --no-chrome (Settings › Agents › Launch flags). Removing it there brings Claude in Chrome back from the next message on, in this same chat.' };
+  if (facts.noChromeFlag) return { on: false, why: 'the owner’s Claude launch flags say --no-chrome (Settings › Advanced › Launch flags). Removing it there brings Claude in Chrome back from the next message on, in this same chat.' };
   if (!facts.allowed) return { on: false, why: 'this kind of run doesn’t get Claude in Chrome (only the owner’s own runs, and runs they approve, do).' };
   if (facts.signIn) {
     const where = facts.signInFromPlace

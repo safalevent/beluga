@@ -23,7 +23,7 @@ import f from './factory.module.css';
 /**
  * Join a Factory (BLG-1527): paste the link or type the code a teammate sent, Join, and then Sign In
  * There: work you start on the factory runs with your own Claude, Codex or OpenCode sign-in there.
- * Drawn as a sheet (a link, an invite card) and inside Settings › Your Computers › Add a Computer.
+ * Drawn as a sheet (a link, an invite card) and inside Settings › Devices › Add a Computer.
  */
 
 const words = (err: unknown): string => (err instanceof Error ? err.message : String(err)).replace(/^Error:\s*/, '');

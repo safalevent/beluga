@@ -1,6 +1,6 @@
 import type { Options, PermissionMode } from '@anthropic-ai/claude-agent-sdk';
 
-/** A run's launch, with your flags (Settings › Agents › Launch flags) in the SDK's words. */
+/** A run's launch, with your flags (Settings › Advanced › Launch flags) in the SDK's words. */
 export interface ClaudeLaunch {
   readonly permissionMode: PermissionMode;
   readonly allowDangerouslySkipPermissions?: true;

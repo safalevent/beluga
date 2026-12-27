@@ -157,7 +157,7 @@ export const THREAD_LIMITS_DEFAULT: ThreadLimits = { depth: 3, treeRunning: 8, t
 export const THREAD_LIMITS_MAX: ThreadLimits = { depth: 8, treeRunning: 64, treeLive: 500, macRunning: 128 };
 
 /** Where a person raises a limit. */
-export const THREAD_LIMITS_WHERE = 'Settings › Agent › Thread limits';
+export const THREAD_LIMITS_WHERE = 'Settings › Advanced › Limits';
 
 /** The rows of that place, with the values each one offers. A refusal names the row. */
 export const THREAD_LIMIT_ROWS: ReadonlyArray<{ readonly key: keyof ThreadLimits; readonly label: string; readonly detail: string; readonly presets: readonly number[] }> = [

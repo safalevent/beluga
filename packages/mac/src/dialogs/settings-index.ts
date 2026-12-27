@@ -8,32 +8,93 @@ import { HIDEABLE_BUTTONS } from '../../../../src/ui/settings-menus.js';
 import { EXPERIMENTS, EXPERIMENT_INFO } from '../../../../src/shared/experiments.js';
 import { TRACE_PROVIDERS } from '../../../../src/shared/trace-destinations.js';
 
-/** Settings' panes, in sidebar order, with other words people use for them. */
-export const PANES: ReadonlyArray<PaneInfo<SettingsPane> & { icon: IconName; keywords?: string }> = [
-  { id: 'general', label: 'General', icon: 'gear', keywords: 'profile' },
-  { id: 'account', label: 'Account', icon: 'person', keywords: 'account file sign out sign in switch log out save backup passphrase identity' },
-  { id: 'appearance', label: 'Appearance', icon: 'eye', keywords: 'look themes colors colours display' },
-  { id: 'claude', label: 'Agent', icon: 'spark', keywords: 'claude codex model ai' },
-  { id: 'starters', label: 'Starter Prompts', icon: 'fileText', keywords: 'prompt prompts system prompt first message instructions rules every chat worktree project always send' },
-  { id: 'traces', label: 'Traces', icon: 'pulse', keywords: 'observability opentelemetry otel otlp telemetry export monitoring tracing' },
-  { id: 'notifications', label: 'Notifications', icon: 'bell', keywords: 'alerts sounds' },
-  { id: 'workspaces', label: 'Workspaces', icon: 'branch', keywords: 'worktrees projects git' },
-  { id: 'terminal', label: 'Terminal', icon: 'terminal', keywords: 'shell console xterm' },
-  { id: 'fire', label: 'Fire & Confetti', icon: 'flame', keywords: 'flames effects celebration' },
-  { id: 'menubar', label: trayName(), icon: 'laptop', keywords: 'menu bar tray status icon whale' },
-  { id: 'environment', label: 'Environment', icon: 'lock', keywords: 'env .env variables secrets api keys' },
-  { id: 'people', label: 'People & access', icon: 'people', keywords: 'friends trust network permissions' },
-  { id: 'phone', label: 'Phone', icon: 'phone', keywords: 'android iphone mobile companion' },
-  { id: 'external', label: 'External agents', icon: 'bot', keywords: 'mcp grokbot claude code codex pairing code token oauth remote' },
-  { id: 'computers', label: 'Your Computers', icon: 'server', keywords: 'machines servers mac mini aws cloud ssh remote linux pair' },
-  { id: 'factory', label: 'Factory', icon: 'factory', keywords: 'device lock tailscale company domain firewall harden unlock' },
-  { id: 'voice', label: 'Voice', icon: 'mic', keywords: 'dictation speech microphone talk transcribe' },
-  { id: 'keyboard', label: 'Keyboard', icon: 'command', keywords: 'shortcuts keys hotkeys bindings' },
-  { id: 'advanced', label: 'Advanced', icon: 'wrench', keywords: 'web access browser claude code path' },
-  { id: 'experimental', label: 'Experimental', icon: 'flask', keywords: 'labs beta early preview features try' },
-  { id: 'about', label: 'About', icon: 'globe', keywords: 'version logs support' },
-  { id: 'slack', label: 'Slack', icon: 'slack', keywords: 'slack bot mention team workspace channel app' },
+/** A page of the sidebar: one section, or a few under tabs. */
+export interface SettingsPage {
+  readonly label: string;
+  readonly icon: IconName;
+  readonly sections: readonly SettingsPane[];
+}
+
+/** The sidebar: its groups, top to bottom. */
+export const PAGE_GROUPS: ReadonlyArray<{ readonly title?: string; readonly pages: readonly SettingsPage[] }> = [
+  {
+    pages: [
+      { label: 'General', icon: 'gear', sections: ['general'] },
+      { label: 'Account', icon: 'person', sections: ['account'] },
+      { label: 'Appearance', icon: 'eye', sections: ['appearance', 'layout', 'menubar', 'fire'] },
+      { label: 'Notifications', icon: 'bell', sections: ['notifications'] },
+      { label: 'Voice', icon: 'mic', sections: ['voice'] },
+      { label: 'Keyboard', icon: 'command', sections: ['keyboard'] },
+    ],
+  },
+  {
+    title: 'Work',
+    pages: [
+      { label: 'Agent', icon: 'spark', sections: ['claude', 'agents', 'starters'] },
+      { label: 'Workspaces', icon: 'branch', sections: ['workspaces'] },
+      { label: 'Environment', icon: 'key', sections: ['environment'] },
+      { label: 'Terminal', icon: 'terminal', sections: ['terminal'] },
+    ],
+  },
+  {
+    title: 'People and devices',
+    pages: [
+      { label: 'People & access', icon: 'people', sections: ['people'] },
+      { label: 'Devices', icon: 'server', sections: ['computers', 'phone', 'factory'] },
+      { label: 'Connections', icon: 'plug', sections: ['slack', 'external', 'traces'] },
+    ],
+  },
+  {
+    title: 'More',
+    pages: [
+      { label: 'Advanced', icon: 'wrench', sections: ['advanced', 'limits', 'experimental'] },
+      { label: 'About', icon: 'globe', sections: ['about'] },
+    ],
+  },
 ];
+
+export const PAGES: readonly SettingsPage[] = PAGE_GROUPS.flatMap((g) => g.pages);
+
+/** The page a section is on. */
+export const pageOf = (id: SettingsPane): SettingsPage => PAGES.find((p) => p.sections.includes(id)) ?? PAGES[0]!;
+
+/** A section's name, the words on its tab, and other words people use for it. */
+const SECTIONS: Readonly<Record<SettingsPane, { readonly label: string; readonly tab?: string; readonly keywords?: string }>> = {
+  general: { label: 'General', keywords: 'preferences language updates' },
+  account: { label: 'Account', keywords: 'profile name picture account file sign out sign in switch log out save backup passphrase identity' },
+  appearance: { label: 'Appearance', tab: 'Theme', keywords: 'look themes colors colours display' },
+  layout: { label: 'Layout', keywords: 'appearance sidebar toolbar chat density' },
+  menubar: { label: 'Menu Bar', keywords: 'tray whale icon badge count spout appearance' },
+  fire: { label: 'Fire & Confetti', keywords: 'flames effects animation max appearance' },
+  notifications: { label: 'Notifications', keywords: 'alerts sounds' },
+  voice: { label: 'Voice', keywords: 'dictation speech microphone talk transcribe' },
+  keyboard: { label: 'Keyboard', keywords: 'shortcuts keys hotkeys bindings' },
+  claude: { label: 'Agent', tab: 'Your Agent', keywords: 'claude codex model ai' },
+  agents: { label: 'Agents & Accounts', keywords: 'agent claude codex sign in subscriptions mcp local models acp' },
+  starters: { label: 'Starter Prompts', tab: 'Prompts', keywords: 'agent prompt prompts system prompt first message instructions rules every chat worktree project always send' },
+  workspaces: { label: 'Workspaces', keywords: 'worktrees projects git' },
+  environment: { label: 'Environment', keywords: 'env variables secrets api keys' },
+  terminal: { label: 'Terminal', keywords: 'shell console xterm' },
+  people: { label: 'People & access', keywords: 'friends trust network permissions' },
+  computers: { label: 'Your Computers', keywords: 'devices machines servers mac mini aws cloud ssh remote linux pair' },
+  phone: { label: 'Phone', keywords: 'devices android iphone mobile companion' },
+  factory: { label: 'Factory', keywords: 'devices device lock tailscale company domain firewall harden unlock' },
+  slack: { label: 'Slack', keywords: 'connections slack bot mention team workspace channel app' },
+  external: { label: 'External agents', tab: 'External Agents', keywords: 'connections mcp grokbot claude code codex pairing code token oauth remote' },
+  traces: { label: 'Traces', keywords: 'connections observability opentelemetry otel otlp telemetry export monitoring tracing' },
+  advanced: { label: 'Advanced', tab: 'Options', keywords: 'web access browser claude code path flags' },
+  limits: { label: 'Limits', keywords: 'advanced parallel at once context threads tests builds' },
+  experimental: { label: 'Experimental', keywords: 'advanced labs beta early preview features try' },
+  about: { label: 'About', keywords: 'version logs support' },
+};
+
+export const tabLabel = (id: SettingsPane): string => SECTIONS[id].tab ?? SECTIONS[id].label;
+
+/** Every section in the sidebar's order, as the search knows it. */
+export const PANES: ReadonlyArray<PaneInfo<SettingsPane> & { icon: IconName }> = PAGES.flatMap((p) => p.sections.map((id) => ({ id, label: SECTIONS[id].label, icon: p.icon, ...(SECTIONS[id].keywords ? { keywords: SECTIONS[id].keywords } : {}) })));
+
+/** Your own choices for what Beluga decides by itself now (changed-settings.ts); shown while there are any. */
+export const CHANGED_GROUP = 'Changed by you';
 
 type Entry = SettingEntry<SettingsPane>;
 
@@ -56,17 +117,14 @@ const group = (pane: SettingsPane, label: string, detail?: string, keywords?: st
 export const SETTINGS: readonly Entry[] = [
   // General
   ...rows('general', undefined, [
-    ['Your name', 'What friends see in the room.', 'profile display name'],
-    ['Your picture', 'Friends and people in your groups see it.', 'avatar photo profile image'],
     ['Language', 'The language of Beluga’s windows and menus. Beluga reloads to switch.', 'language locale chinese english translation 语言 中文 简体'],
     ['Start Beluga when I sign in', 'Beluga starts without its window, so plans go on after a restart.', 'login startup autostart boot restart launch background'],
-    ["Friends' requests for your agent", "For people you haven't picked a trust level for.", 'default policy trust sharing allow private'],
+    ['Show earnings in', 'Every total from Stripe and RevenueCat, in the sidebar and the Usage view.', 'currency money stripe revenuecat usd eur dollars'],
+    ['Import conversations', 'Bring in chats from Claude Code, Codex, Gemini CLI, claude.ai, ChatGPT and Gemini.', 'import bring in migrate move conversations sessions history chatgpt openai codex gemini google takeout claude.ai export'],
   ]),
-  ...rows('general', 'Other AI apps', [['Import conversations', 'Bring in chats from Claude Code, Codex, Gemini CLI, claude.ai, ChatGPT and Gemini.', 'import bring in migrate move conversations sessions history chatgpt openai codex gemini google takeout claude.ai export']]),
-  group('general', 'Updates', 'Update automatically, check for updates.', 'update upgrade version new release'),
+  group('general', 'Updates', 'How new versions arrive.', 'update upgrade version new release'),
   ...rows('general', 'Updates', [
-    ['Update automatically', 'Install new versions as they come.', 'auto update upgrade'],
-    ['Check for updates', 'At launch and every few hours.', 'update version check now'],
+    ['New versions', 'Install by themselves, tell me first, or only when I check.', 'auto update upgrade automatically check for updates download'],
   ]),
   group('general', 'Usage statistics', 'Off, Essential or On.', 'telemetry analytics privacy statistics share data improve'),
   ...rows('general', 'Usage statistics', [
@@ -76,13 +134,14 @@ export const SETTINGS: readonly Entry[] = [
   ...rows('general', 'Writing', [
     ['Send with', 'Return or Command-Return sends a message.', 'enter return send message newline new line keyboard'],
     ['Send during a turn', 'Queue waits for the turn to finish. Steer sends to the current turn.', 'queue steer enter return send message running busy interrupt default'],
-    ['Open files from the chat in', undefined, 'file viewer path click open default app editor external'],
-    ['Show times next to messages', undefined, 'timestamps time clock'],
-    ["The agent's steps once it answers", 'Fold them away, or keep them showing.', 'fold steps tools collapse expand show steps'],
+    ['Suggest your next message', 'Tab writes it.', 'suggestion autocomplete ghost prompt next tab'],
   ]),
-  ...rows('general', 'Earnings', [['Show earnings in', 'Every total from Stripe and RevenueCat, in the sidebar and the Usage view.', 'currency money stripe revenuecat usd eur dollars']]),
 
   // Account (BLG-1346)
+  ...rows('account', 'You', [
+    ['Your name', 'What friends see in the room.', 'profile display name'],
+    ['Your picture', 'Friends and people in your groups see it.', 'avatar photo profile image'],
+  ]),
   group('account', 'Your account', 'Save My Account…, Sign Out… and Forget This Account….', 'account file save backup sign out log out passphrase identity key'),
   group('account', 'Accounts on this computer', 'The other accounts kept here, each with Switch.', 'switch accounts sign in another account'),
   ...rows('account', 'Accounts on this computer', [['No other accounts', 'Sign out, then sign in with another account file.', 'switch']]),
@@ -91,22 +150,22 @@ export const SETTINGS: readonly Entry[] = [
     ['Appearance', 'Match the system, light or dark.', 'dark mode light mode night theme system'],
     ['Accent', 'Selection, focus and buttons.', 'color colour highlight tint'],
     ['Style', 'Beluga’s own look, or macOS 26’s round buttons and glass panes.', 'look shape corners rounded round capsule pill buttons liquid glass macos native panes'],
+    ['Text size', 'Bigger and smaller text, everywhere.', 'font size zoom bigger smaller scale'],
   ]),
   group('appearance', 'Light theme', 'The window’s colours by day.', 'theme day colors colours palette latte'),
   group('appearance', 'Dark theme', 'The window’s colours at night.', 'theme night colors colours palette oled black'),
-  ...rows('appearance', 'Low Power', [
+  ...rows('appearance', 'Motion and power', [
+    ['Reduce motion', undefined, 'animation motion accessibility'],
+    ['Reduce transparency', 'A solid sidebar, with no blur behind the window.', 'blur vibrancy translucent solid accessibility'],
     ['Low Power mode', 'Beluga does less and shows less to save the battery.', 'battery energy save power performance slow'],
     ['Stay awake while agents work', 'The display still turns off.', 'sleep awake caffeinate lid power idle'],
   ]),
-  ...rows('appearance', 'Chats side by side', [
+  ...rows('layout', 'Chats side by side', [
     ['Project colour on headers', 'Each chat’s header takes a faint tint of its project’s colour.', 'split side by side panes header tint color colour project'],
     ['Chats without the focus', 'As they are, a little greyed, or greyed.', 'split side by side panes dim grey gray greyed focus'],
-    ['Headers', 'Compact or roomy.', 'split side by side panes header compact roomy height'],
   ]),
-  ...rows('appearance', 'Layout', [
-    ['Text size', 'Bigger and smaller text, everywhere.', 'font size zoom bigger smaller scale'],
+  ...rows('layout', 'Sidebar', [
     ['Density', 'Comfortable or compact.', 'compact comfortable spacing'],
-    ['Conversation width', 'Narrow, wide or the full window.', 'chat width narrow wide full'],
     ['Unread in the sidebar', 'Conversations that finished or need you, at the top.', 'unread finished section'],
     ['Sidebar categories', 'Sort chats into Inbox, Working, Later and Settled, in place of Unread and Chats.', 'inbox working later remind snoozed snooze settled settle triage chats'],
     ['New chats in the Inbox', 'At the top, or at the bottom so the one that waited longest is first. Shows when Sidebar categories is on.', 'inbox order sort oldest newest first fifo queue top bottom waiting'],
@@ -114,10 +173,21 @@ export const SETTINGS: readonly Entry[] = [
     ['Settle when a pull request merges', 'The chat moves to Settled when its pull request merges. Shows when Sidebar categories is on.', 'auto settle merge merged pr automatic'],
     ['Settle idle chats', 'A chat with no activity moves to Settled. Shows when Sidebar categories is on.', 'auto settle idle inactive days automatic'],
     ['Archive settled chats', 'A chat in Settled for this many days is archived. 0 means never. Shows when Sidebar categories is on.', 'auto archive settled old days automatic clean up'],
-    ['Sidebar width', undefined, 'sidebar size'],
-    ['Reduce motion', undefined, 'animation motion accessibility'],
-    ['Reduce transparency', 'A solid sidebar, with no blur behind the window.', 'blur vibrancy translucent solid accessibility'],
   ]),
+
+  ...rows('layout', 'In the chat', [
+    ['Conversation width', 'Narrow, wide or the full window.', 'chat width narrow wide full'],
+    ['Show times next to messages', undefined, 'timestamps time clock'],
+    ["The agent's steps once it answers", 'Fold them away, or keep them showing.', 'fold steps tools collapse expand show steps'],
+    ['Sub-agents', 'Every step, one line each, or just a count.', 'subagents task tool agents'],
+    ['Open files from the chat in', undefined, 'file viewer path click open default app editor external'],
+  ]),
+  group('layout', 'Toolbar buttons', 'Which buttons show in the toolbar.', 'toolbar buttons hide show'),
+  ...rows(
+    'layout',
+    'Toolbar buttons',
+    HIDEABLE_BUTTONS.map(([, label]) => [label, 'A toolbar button.', 'toolbar button hide show'] as const),
+  ),
 
   // Agent
   ...rows('claude', undefined, [
@@ -126,29 +196,34 @@ export const SETTINGS: readonly Entry[] = [
     ['Start new work in', 'How every new chat and worktree starts: Act, Plan First or Advanced Planning.', 'mode act plan first planning advanced tasks default new chat worktree'],
     ['Writing style', 'How your agents write their answers, summaries and reports in English: Plain English, Strict or Off.', 'writing style voice tone plain english simplified technical english ste asd-ste100 concise readable prose'],
     ['Ask before running commands', 'Your own agent. Secrets stay blocked either way.', 'approval permission self approval bash'],
+    ['When a chat needs to change files', 'The chat gets a worktree of the project right away, or asks you first.', 'move worktree chat change files ask project'],
+    ['Let your agents start threads', 'Child chats, each with its own agent, for parallel work.', 'threads child sub-agent family orchestrate parallel'],
   ]),
   ...rows('claude', 'Autopilot', [['Wait for your answer', 'How long Autopilot waits for your answer to a question or plan before your agent carries on without it.', 'autopilot question plan timeout unanswered skip wait minutes step by step check-ins']]),
-  group('claude', 'Your agents', 'Each agent Beluga can run, and how to set it up.', 'sign in install login claude code codex'),
-  ...rows('claude', 'Your agents', [['Signed in or installed one just now?', 'Check Again looks for your agents now.', 'check again refresh']]),
+  ...rows('claude', 'Plans', [
+    ['How new plans run', 'Every new plan starts this way.', 'plan autonomy autopilot step by step check-ins full'],
+    ['Milestones at once', 'How many work side by side.', 'plan parallel milestones'],
+    ['When to run tests', 'When a plan runs its tests.', 'plan tests milestone'],
+  ]),
+  group('agents', 'Your agents', 'Each agent Beluga can run, and how to set it up.', 'sign in install login claude code codex'),
+  ...rows('agents', 'Your agents', [['Signed in or installed one just now?', 'Check Again looks for your agents now.', 'check again refresh']]),
   // agent-wording: claude (the providers that can hold several accounts, by name)
-  group('claude', 'Subscriptions', 'Several Claude or Codex accounts, and which one is the default.', 'subscription account accounts sign in login work personal multiple second switch default claude codex'),
-  group('claude', 'Launch flags', 'Your own flags for claude and codex.', 'args arguments cli flags dangerously skip permissions'),
-  ...rows('claude', 'Launch flags', [
+  group('agents', 'Subscriptions', 'Several Claude or Codex accounts, and which one is the default.', 'subscription account accounts sign in login work personal multiple second switch default claude codex'),
+  group('advanced', 'Launch flags', 'Your own flags for claude and codex.', 'args arguments cli flags dangerously skip permissions'),
+  ...rows('advanced', 'Launch flags', [
     ['Claude Code', 'Your own flags for claude.', 'flags arguments cli'],
     ['Codex', 'Your own flags for codex.', 'flags arguments cli'],
   ]),
-  group('claude', 'MCP servers', 'The servers your agent uses.', 'mcp tools servers connectors'),
-  ...rows('claude', 'Local models', [['Run on your own models', 'Ollama or another server on your computer.', 'ollama lm studio local llm offline']]),
-  group('claude', 'ACP agents', 'Antigravity, Cursor, Gemini CLI and other Agent Client Protocol agents, added by you.', 'acp agent client protocol antigravity cursor gemini qwen kimi goose grok kiro registry'),
-  ...rows('claude', 'ACP agents', [
+  group('agents', 'MCP servers', 'The servers your agent uses.', 'mcp tools servers connectors'),
+  ...rows('agents', 'Local models', [['Run on your own models', 'Ollama or another server on your computer.', 'ollama lm studio local llm offline']]),
+  group('agents', 'ACP agents', 'Antigravity, Cursor, Gemini CLI and other Agent Client Protocol agents, added by you.', 'acp agent client protocol antigravity cursor gemini qwen kimi goose grok kiro registry'),
+  ...rows('agents', 'ACP agents', [
     ['Agents that speak ACP', 'One you add is in the agent box you type in.', 'acp antigravity cursor gemini add'],
     ['Add an agent', 'Beluga’s own list: Antigravity, Cursor, Gemini CLI, Qwen Code…', 'add antigravity cursor gemini qwen kimi goose install'],
     ['ACP Registry', 'Search and install an agent from agentclientprotocol.com.', 'registry install download search browse'],
     ['A command of yours', 'Any program that speaks ACP, by its command.', 'command custom local own add'],
   ]),
-  ...rows('claude', 'In the chat', [['Sub-agents', 'Every step, one line each, or just a count.', 'subagents task tool agents']]),
-  ...rows('claude', 'Context', [
-    ['Context meter', 'How full each conversation is, beside the send button.', 'context window tokens usage'],
+  ...rows('limits', 'Context', [
     ['Auto-compact when the context is nearly full', 'Your agent summarizes and carries on.', 'compact compaction summarize context'],
     ['Compact at', 'How full a conversation gets before it compacts.', 'compact threshold percent context'],
   ]),
@@ -158,26 +233,27 @@ export const SETTINGS: readonly Entry[] = [
     ['Skipped this session', 'Nothing continues on its own until the limit resets.', 'usage limit skip session resume continue'],
     ['Chats it’s off in', 'Chats that wait for you to press Continue.', 'usage limit chats off resume continue'],
   ]),
-  ...rows('claude', 'Working at once', [['Conversations your agent works in at once', 'Past it, a message waits its turn.', 'parallel concurrency limit queue simultaneous runs']]),
-  ...rows('claude', 'Tests and builds', [
+  ...rows('limits', 'Working at once', [['Conversations your agent works in at once', 'Past it, a message waits its turn.', 'parallel concurrency limit queue simultaneous runs']]),
+  ...rows('limits', 'Tests and builds', [
     [takeTurnsLabel(), 'Tests, builds and type checks wait for a free turn: Auto, Gentle, Fast, Custom or Off.', 'heavy tests builds typecheck memory cpu workers swap slow parallel vitest'],
     ['At once', 'Custom: test or build runs at the same time.', 'heavy runs parallel limit'],
     ['Workers each', 'Custom: workers each run uses.', 'heavy workers threads cores'],
     ['Now', 'What is running and waiting right now.', 'heavy tests builds running waiting queue status'],
   ]),
-  ...rows('claude', 'Open chats', [['Chats kept at once', `How many chats ${ASSISTANT_TITLE} and Your Pod keep as tabs.`, 'chat limit tabs whale pod sentinel']]),
-  ...rows('claude', THREAD_LIMITS_GROUP, [
+  ...rows('limits', 'Open chats', [['Chats kept at once', 'How many chats Your Pod keeps as tabs.', 'chat limit tabs whale pod sentinel']]),
+  ...rows('limits', THREAD_LIMITS_GROUP, [
     ['Levels of threads', 'How deep a chat’s threads go.', 'thread depth child sub-agent limit'],
     ['Working at once in one chat’s tree', 'Threads working under one chat.', 'thread running tree limit'],
     ['Kept in one chat’s tree', 'Threads under one chat that are not archived.', 'thread archived tree limit'],
     ['Working at once on this computer', 'Threads working in all your chats.', 'thread running mac computer limit'],
   ]),
-  ...rows('claude', 'Scratch folder', [
-    ['Give your agent a scratch folder', 'Screenshots, logs and notes go to .beluga/scratch/.', 'scratch screenshots logs notes'],
-    ['Show the Scratch tab', 'Watch that folder live in the right panel.', 'scratch tab panel'],
+  ...rows('advanced', 'Chats', [['A chat can run its own plan', 'The chat writes and runs a plan in its Plan tab.', 'plan chat close earlier plans tab']]),
+  ...rows('advanced', 'Chats', [
+    ['Model for chat names', 'Which model writes the name of a new chat.', 'chat title name naming model haiku agent'],
   ]),
-  ...rows('claude', 'Chat plans', [['A chat can run its own plan', 'The chat writes and runs a plan in its Plan tab.', 'plan chat close earlier plans tab']]),
-  ...rows('claude', 'Prompts', EDITABLE_PROMPTS.map((p): [string, string, string] => [p.name, p.detail, `prompt prompts instructions system edit reset ${p.id.replaceAll('-', ' ')}`])),
+  // Only those you changed show (SettingsSearch).
+  ...['Context meter', 'Scratch folder for your agent', 'Scratch tab', 'Mute chats in Later', 'Main button', 'Button after merging', 'Headers of chats side by side'].map((label): Entry => ({ pane: 'advanced', group: CHANGED_GROUP, label })),
+  ...rows('starters', 'Beluga’s prompts', EDITABLE_PROMPTS.map((p): [string, string, string] => [p.name, p.detail, `prompt prompts instructions system edit reset ${p.id.replaceAll('-', ' ')}`])),
 
   // Starter Prompts (BLG-1510): a group per place; projects' are made from your projects.
   group('starters', 'Everywhere', 'Prompts for every new chat and worktree, in every project.', 'starter prompt all projects global system prompt'),
@@ -190,10 +266,9 @@ export const SETTINGS: readonly Entry[] = [
   ...rows('notifications', undefined, [
     ['Desktop notifications', 'The bell in the toolbar lists everything either way.', 'alerts banners notify'],
     ['Show on-screen popups when something needs me', 'A card in the corner of the screen, on top of other apps.', 'popup pop-up overlay corner card'],
-    ['See the pop-up', 'A pretend request in the corner of the screen.', 'preview popup test'],
     ['Show the card above the message box', 'What your agent asks in a chat. Off: a small chip opens it.', 'ask card question plan approval mute hide chip attention'],
-    ['Mute chats in Later', 'A chat put off with Remind Me Later stays quiet till its time, its agent’s asks too.', 'later snooze remind mute quiet defer'],
     ['Only when Beluga isn’t in front', 'Stay quiet while you’re using Beluga.', 'focus background away'],
+    ['Do Not Disturb', 'Pause desktop notifications for a while.', 'dnd quiet mute silence snooze focus'],
   ]),
   ...rows('notifications', 'Sound', [
     ['Sounds', undefined, 'sound chime audio mute'],
@@ -201,7 +276,6 @@ export const SETTINGS: readonly Entry[] = [
     ['Volume', undefined, 'sound loud quiet audio'],
     ['Test notification', 'Send one now to see it arrive.', 'try test notification'],
   ]),
-  ...rows('notifications', undefined, [['Do Not Disturb', 'Pause desktop notifications for a while.', 'dnd quiet mute silence snooze focus']]),
   group('notifications', 'Tell me when', 'Which events notify you.', 'events notify alerts'),
   ...rows('notifications', 'Tell me when', [
     ['Your agent needs you', 'A question, a plan, or an approval.', 'question approval needs you'],
@@ -219,25 +293,17 @@ export const SETTINGS: readonly Entry[] = [
   // Workspaces
   ...rows('workspaces', undefined, [
     ['Run setup in new worktrees', 'The project’s setup command runs in each new worktree.', 'npm install setup command auto setup'],
+    ['Worktree names', 'Your rule for names.', 'worktree name naming rule prefix'],
+    ['When done', 'Where the work goes when its agent finishes.', 'land straight to main branch finish merge'],
     ['Branch prefix', 'What new worktrees’ branches start with.', 'git branch name prefix naming rule worktree'],
     ['Name chats automatically', 'A small, fast model names each new chat from your first message.', 'chat title name naming automatic auto generate haiku summary rename'],
-    ['Model for chat names', 'Which model writes the name of a new chat.', 'chat title name naming model haiku agent'],
     ['Pull request titles', 'A rule your agent follows when it titles a pull request.', 'pr title naming rule conventional commits format'],
     ['Fetch in the background', 'How often Beluga fetches each project’s remote on its own, or never.', 'git fetch remote origin interval minutes ssh key vault password prompt popup off'],
     ['Update main on its own', 'After a fetch finds new commits, main fast-forwards by itself.', 'auto automatic update pull fast-forward main default branch behind origin sync'],
     ['Keep open pull requests current', 'Your agent pushes its commits to an open pull request when its turn ends.', 'push pr pull request git agent commits'],
-    ['Button after merging', 'What the branch button does once a worktree’s work is merged: Archive, Delete or Continue After Merge.', 'archive delete continue merged done button default primary branch'],
-    ['Main button', 'What the branch button does for work with no pull request: Create PR, or merge into main.', 'main button create pr squash merge push origin default primary branch'],
     ['Open a pull request when work is ready', 'When a worktree’s task moves to In Review, your agent opens a draft pull request.', 'auto pr pull request draft create review task automatic'],
-    ['Friends may start work here', 'They ask to start a worktree or hand work to you.', 'friend worktrees'],
   ]),
   group('workspaces', 'Hidden projects', 'Projects you hid from the sidebar.', 'hide show unhide project sidebar'),
-  group('workspaces', 'Toolbar buttons', 'Which buttons show in the toolbar.', 'toolbar buttons hide show'),
-  ...rows(
-    'workspaces',
-    'Toolbar buttons',
-    HIDEABLE_BUTTONS.map(([, label]) => [label, 'A toolbar button.', 'toolbar button hide show'] as const),
-  ),
 
   // Terminal
   ...rows('terminal', 'Shell', [
@@ -315,10 +381,14 @@ export const SETTINGS: readonly Entry[] = [
     ['Friends of friends can find you', 'They can find you by name through a friend you share.', 'find search friends of friends discover privacy'],
     ['Help friends find your friends', 'Your computer answers their searches, never with your whole list.', 'find search friends of friends discover privacy'],
   ]),
+  ...rows('people', 'Requests from people', [
+    ["Friends' requests for your agent", "For people you haven't picked a trust level for.", 'default policy trust sharing allow private'],
+    ['Friends may start work here', 'They ask to start a worktree or hand work to you.', 'friend worktrees'],
+    ['When a request wants to edit outside your shared folders', 'Ask me, or never.', 'edit write outside shared folders permission allow always ask refuse blocked'],
+  ]),
   group('people', 'What your friends’ agents can do here', 'What each trust level allows.', 'trust capabilities permissions access folders ask me for'),
   group('people', 'Rules for people’s requests', 'Answers you gave once and for all.', 'rules allow always decline'),
   group('people', 'Your Chrome', 'Projects your agent uses Chrome in without asking, and your answers.', 'chrome browser claude in chrome always allow decline answers privacy'),
-  ...rows('people', 'Edits outside shared folders', [['When a request wants to edit outside your shared folders', 'Ask me, or never.', 'edit write outside shared folders permission allow always ask refuse blocked']]),
   group('people', 'In the room', 'Who’s here and how much you trust them.', 'peers trust room people'),
   group('people', 'Remembered from before', 'People you set a trust level for.', 'forget trust remembered'),
   ...rows('people', 'Remote access', [
@@ -438,20 +508,15 @@ export const SETTINGS: readonly Entry[] = [
     ['Address', 'Where the browser opens Beluga.', 'url address link'],
     ['Let a browser in', 'A link that works once, for 10 minutes.', 'link browser login'],
   ]),
-  ...rows('claude', 'Agent threads', [
-    ['When a chat needs to change files', 'The chat gets a worktree of the project right away, or asks you first.', 'move worktree chat change files ask project'],
-    ['Let your agents start threads', 'Child chats, each with its own agent, for parallel work.', 'threads child sub-agent family orchestrate parallel'],
-  ]),
 
   // Experimental: one group per experiment, its switch the row (made from shared/experiments.ts).
   ...EXPERIMENTS.flatMap((id) => rows('experimental', EXPERIMENT_INFO[id].title, [[EXPERIMENT_INFO[id].title, EXPERIMENT_INFO[id].summary, `${id} experimental early ${EXPERIMENT_INFO[id].keywords}`]])),
 
   // About
   ...rows('about', undefined, [
-    ['The Beluga app', 'Its version.', 'version build'],
+    ['Version', 'Its version.', 'version build'],
     ['Updates', 'Check Now, and when Beluga last looked.', 'update upgrade version check now'],
-    ['Beluga (the part that runs your room)', 'The daemon’s version.', 'daemon version'],
-    ['Windows attached', 'Beluga windows connected to the room right now.', 'clients windows'],
+    ['Background service', 'The daemon’s version.', 'daemon version'],
     ['Log', '~/.beluga/logs/daemon.log', 'logs console daemon log debug'],
     ['Report a Problem', undefined, 'bug report issue feedback'],
   ]),

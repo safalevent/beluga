@@ -18,7 +18,7 @@ export function telemetryOf(session: object): TelemetryService {
   return s;
 }
 
-/** This session's own trace destinations (Settings › Traces), or a clear error where there are none. */
+/** This session's own trace destinations (Settings › Connections › Traces), or a clear error where there are none. */
 export function tracesOf(session: object): TraceDestinations {
   const t = services.get(session)?.traces;
   if (!t) throw new Error('Your own traces live in the Beluga app (its daemon).');

@@ -18,6 +18,9 @@ export interface SentinelPackage {
   readonly runs: readonly RunSummary[];
   /** Each run's report and step outputs (by run id, then file name). */
   readonly files: Readonly<Record<string, Readonly<Record<string, string>>>>;
+  /** Its own folder's files (whale-files.ts), and how many were too big to come. */
+  readonly own?: ReadonlyArray<{ readonly name: string; readonly base64: string }>;
+  readonly stayed?: number;
   readonly metrics: ReadonlyArray<{ readonly name: string; readonly meta?: MetricMeta; readonly lines: readonly MetricLine[] }>;
   /** Its tiles, by the dashboard they're on (by name: dashboards are each computer's own). */
   readonly tiles: ReadonlyArray<{ readonly dashboard: string; readonly compare: Dashboard['compare']; readonly tiles: readonly Tile[] }>;
@@ -42,6 +45,8 @@ export interface SentinelLanding {
   /** How many tiles came with it, and runs. */
   readonly tiles: number;
   readonly runs: number;
+  /** Files of its own that didn't come along: they stay in its folder on the computer it left. */
+  readonly stayed?: number;
 }
 
 /** Whether a sentinel can move now: what's running, and its project. */

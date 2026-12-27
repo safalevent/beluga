@@ -1,11 +1,11 @@
 import type { Session } from '../core/session.js';
-import { type ContentResults, type NameResults, formatWithPrettier, formatterFor, searchContents, searchNames, writeWorkspaceFile } from '../core/workspace-files.js';
+import { type ContentResults, type FileNames, type NameResults, formatWithPrettier, formatterFor, listNames, searchContents, searchNames, writeWorkspaceFile } from '../core/workspace-files.js';
 import type { Args } from './api.js';
 import { THIS_COMPUTER } from '../shared/assistant.js';
 
 /** What each method in files-api.ts does: on your own workspaces' folders, on this Mac. */
 
-type FilesEditMethod = 'files.searchContent' | 'files.searchNames' | 'files.save' | 'files.formatter' | 'files.format';
+type FilesEditMethod = 'files.searchContent' | 'files.searchNames' | 'files.listNames' | 'files.save' | 'files.formatter' | 'files.format';
 type FilesEditHandlers = { readonly [M in FilesEditMethod]: (s: Session, ...args: Args<M>) => unknown };
 
 /** The workspace's folder, and its project's main folder (where Prettier may be installed instead). */
@@ -43,6 +43,7 @@ export const FILES_EDIT_HANDLERS = {
     const { root } = foldersOf(s, wsId);
     return inSlot(s, `${wsId}\0names\0${opts?.slot ?? ''}`, (signal) => searchNames(root, query, flagsOf(opts), signal));
   },
+  'files.listNames': (s, wsId): Promise<FileNames> => listNames(foldersOf(s, wsId).root),
   'files.save': (s, wsId, rel, content, opts) => writeWorkspaceFile(foldersOf(s, wsId).root, rel, content, opts ?? {}),
   'files.formatter': (s, wsId, rel) => {
     const { root, more } = foldersOf(s, wsId);

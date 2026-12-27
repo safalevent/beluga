@@ -104,7 +104,7 @@ export function PlanChat({
     document.addEventListener("beluga:focus-composer", focus);
     return () => document.removeEventListener("beluga:focus-composer", focus);
   }, []);
-  // The box burns here as in every message box (Settings › Fire & Confetti).
+  // The box burns here as in every message box (Settings › Appearance › Fire & Confetti).
   const form = useRef<HTMLFormElement>(null);
   const fire = usePrefs().maxFire;
   const effort = useApp((st) => effortIn(st, channel));

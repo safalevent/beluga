@@ -9,7 +9,7 @@ import './styles/tokens.css';
 import './styles/base.css';
 
 /**
- * What a Live preview of one of the window's parts draws inside (Settings › Experimental › Live
+ * What a Live preview of one of the window's parts draws inside (Settings › Advanced › Experimental › Live
  * previews finds this file by its name): Beluga's context with a client that has no daemon behind
  * it. Its state is a fresh one (no chats, no friends) and every call waits (as from a busy
  * daemon), so a part draws as it does on a new Mac while it loads. A scene can wrap a part in a store of its own for richer data.

@@ -4,7 +4,7 @@ import { z } from 'zod';
  * Heavy work (BLG-1212): tests, builds and type checks your agents start take turns, machine-wide,
  * so ten worktrees testing at once don't push the Mac into swap. How many run at once, and with how
  * many workers each, follows the Mac's memory and cores (Auto), a preset, or your own numbers
- * (Settings › Claude › Working at once). While memory is tight, only one starts at a time.
+ * (Settings › Advanced › Limits). While memory is tight, only one starts at a time.
  * Browser-safe: zod only. The gate itself is src/workspaces/heavy-work.ts.
  */
 

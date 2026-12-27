@@ -16,7 +16,7 @@ import { tracesProto } from './otlp-proto.js';
 import { type TurnFacts, turnSpans } from './turn.js';
 
 /**
- * Your own traces (BLG-1014): the tools you connected in Settings › Traces (shared/trace-destinations.ts),
+ * Your own traces (BLG-1014): the tools you connected in Settings › Connections › Traces (shared/trace-destinations.ts),
  * each with an exporter of its own that gets every turn of every runtime as `gen_ai` spans, as OTLP
  * protobuf. This is apart from usage statistics. It doesn't care about their level, and it works in a
  * build from source too.

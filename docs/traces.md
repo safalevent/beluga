@@ -2,7 +2,7 @@
 
 Send your agents' traces to your own observability tools. Every turn, model request, tool call, token and cost goes there as OpenTelemetry, from every agent Beluga runs: Claude, Codex, OpenCode, Copilot, Antigravity and local models.
 
-It's set up in **Settings › Traces**, and it's off until you connect a tool. It's separate from Beluga's [usage statistics](telemetry.md). Those go to Beluga's own projects at the level you chose. These go to your accounts, with your keys, whatever that level is. A build from source can send them too.
+It's set up in **Settings › Connections › Traces**, and it's off until you connect a tool. It's separate from Beluga's [usage statistics](telemetry.md). Those go to Beluga's own projects at the level you chose. These go to your accounts, with your keys, whatever that level is. A build from source can send them too.
 
 ## The tools
 

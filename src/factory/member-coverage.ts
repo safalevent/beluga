@@ -624,6 +624,9 @@ export const MEMBER: Record<Method, MemberSide> = {
   'sentinel.webhookUrl': 'owner',
   'sentinel.envGet': 'admin',
   'sentinel.envSet': 'admin',
+  // The pod's are for every whale on a computer, whoever owns it: no member of a factory sets them.
+  'sentinel.podEnvGet': 'refuse',
+  'sentinel.podEnvSet': 'refuse',
   'sentinel.metricRead': 'owner',
   'sentinel.document': 'owner',
   'sentinel.documentOpen': 'owner',
@@ -633,6 +636,9 @@ export const MEMBER: Record<Method, MemberSide> = {
   'sentinel.dataList': 'owner',
   'sentinel.runFile': 'owner',
   'sentinel.runFileOpen': 'owner',
+  'sentinel.file': 'owner',
+  'sentinel.fileOpen': 'owner',
+  'sentinel.filesReveal': 'owner',
   'sentinel.dataExport': 'owner',
   'sentinel.dataReveal': 'owner',
   'sentinel.runRow': 'owner',
@@ -800,6 +806,7 @@ export const MEMBER: Record<Method, MemberSide> = {
   // ---- files
   'files.searchContent': 'owner',
   'files.searchNames': 'owner',
+  'files.listNames': 'owner',
   'files.save': 'owner',
   'files.formatter': 'owner',
   'files.format': 'owner',

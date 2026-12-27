@@ -55,7 +55,7 @@ export interface SlackView {
   readonly error?: string;
   /**
    * A Connect link was opened and a teammate's Beluga offered the team's app: nothing is kept until
-   * you confirm it (Settings › Slack shows who offered it, the workspace, and you in it).
+   * you confirm it (Settings › Connections › Slack shows who offered it, the workspace, and you in it).
    */
   readonly offer?: { readonly team: string; readonly me: string; readonly from: string };
   /**

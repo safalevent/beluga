@@ -5,7 +5,7 @@ import type { MachineView } from './machines.js';
 import { whyNot } from './words.js';
 
 /**
- * Where new work runs (BLG-780, Settings › Your Computers › Run New Work On): this computer, one of
+ * Where new work runs (BLG-780, Settings › Devices › Run New Work On): this computer, one of
  * yours by name, or Best Available: the least busy of your computers that is online, on this app's
  * version and has the work's agent signed in, when it's less busy than this one. A computer that
  * isn't ready means this one, said in words, so new work always has somewhere to go.

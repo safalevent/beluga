@@ -9,7 +9,7 @@ import { pretendSystem } from '../src/core/gateway/demo-system.js';
 import { isSecretPath } from '../src/core/shares.js';
 import { Body } from '../src/protocol.js';
 import { Store, initialState } from '../src/core/store.js';
-import { ASSISTANT_CHANNEL } from '../src/shared/assistant.js';
+import { ASSISTANT_CHANNEL, assistantChannel } from '../src/shared/assistant.js';
 import { waitFor } from './helpers.js';
 
 /**
@@ -114,15 +114,17 @@ describe('Your Mac’s folder', () => {
   it('keeps its Claude session and its history across restarts', async () => {
     const dir = tmp();
     const first = assistant(undefined, dir);
-    first.a.place().onSession('sess-1');
-    first.store.dispatch({ type: 'chat', id: 'c1', from: ME, text: 'hello Mac', ts: 1, byAgent: false, channel: ASSISTANT_CHANNEL });
-    await waitFor(() => existsSync(path.join(dir, 'chats', 'main', 'history.json')));
+    const id = first.a.newChat({ ask: true });
+    const channel = assistantChannel(id);
+    first.a.place(channel).onSession('sess-1');
+    first.store.dispatch({ type: 'chat', id: 'c1', from: ME, text: 'hello Mac', ts: 1, byAgent: false, channel });
+    await waitFor(() => existsSync(path.join(dir, 'chats', id, 'history.json')));
     first.a.stop();
     const again = assistant(undefined, dir);
-    expect(again.a.place().resume).toBe('sess-1');
-    expect(again.store.getState().log.filter((l) => l.channel === ASSISTANT_CHANNEL).map((l) => l.id)).toEqual(['c1']);
-    again.a.forget();
-    expect(again.a.place().resume).toBeUndefined();
+    expect(again.a.place(channel).resume).toBe('sess-1');
+    expect(again.store.getState().log.filter((l) => l.channel === channel).map((l) => l.id)).toEqual(['c1']);
+    again.a.forget(channel);
+    expect(again.a.place(channel).resume).toBeUndefined();
     again.a.stop();
   });
 });
@@ -173,9 +175,10 @@ describe('a run in Your Mac', () => {
   it('runs in its own folder with its tools and brief, as your own Claude', async () => {
     const { a, store } = assistant();
     const { h, runs } = host(a, store);
-    await h.onAgentRequest(ME, { kind: 'agent_request', requestId: 'r1', prompt: 'screenshot please', viaAgent: false, channel: ASSISTANT_CHANNEL, urgent: false, plan: false });
+    const id = a.newChat({ auto: true });
+    await h.onAgentRequest(ME, { kind: 'agent_request', requestId: 'r1', prompt: 'screenshot please', viaAgent: false, channel: assistantChannel(id), urgent: false, plan: false });
     await waitFor(() => runs.length === 1);
-    expect(runs[0]!.place?.cwd).toBe(a.dirOf('main'));
+    expect(runs[0]!.place?.cwd).toBe(a.dirOf(id));
     expect(runs[0]!.place?.cwd).not.toBe(a.workDir);
     expect(runs[0]!.place?.askOnly).toBeUndefined();
     expect(runs[0]!.macTools?.screenshot).toBeTypeOf('function');

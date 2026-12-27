@@ -63,7 +63,7 @@ export function NetworkSettings() {
         </Row>
       ) : null}
       {net.enabled ? (
-        <Row label="Who can ask your agent in chats" detail="Your agent answers only messages that ask for it, on your own sign-in, from that chat’s history. You can always ask it yourself; people who aren’t your friends need your trust.">
+        <Row label="Who can ask your agent in chats" detail="It uses your own sign-in. People who aren’t your friends need your trust.">
           <Select<'everyone' | 'trusted' | 'off'>
             label="Who can ask your agent in chats"
             value={chatClaude}
@@ -77,7 +77,7 @@ export function NetworkSettings() {
         </Row>
       ) : null}
       {net.enabled ? (
-        <Row label="Who sees your usage" detail="How much of your Claude Code, Codex and other plans you have left, and when it resets, on your profile. Never your conversations or code.">
+        <Row label="Who sees your usage" detail="How much of your plans is left. Never your chats or code.">
           <Select<'trusted' | 'everyone' | 'off'>
             label="Who sees your usage"
             value={shareUsage}
@@ -91,17 +91,17 @@ export function NetworkSettings() {
         </Row>
       ) : null}
       {net.enabled ? (
-        <Row label="Say when you’ve seen a message" detail="Friends see Seen under their message once it was on your screen here or on your phone. Off, they only see Delivered.">
+        <Row label="Say when you’ve seen a message" detail="Off, friends only see Delivered.">
           <Switch label="Say when you’ve seen a message" on={readReceipts} onChange={(v) => void client.api.session.setPrefs({ readReceipts: v })} />
         </Row>
       ) : null}
       {net.enabled ? (
-        <Row label="Friends of friends can find you" detail="In Add a Friend, they can type your name and send you a friend request through a friend you share. They see only your name.">
+        <Row label="Friends of friends can find you" detail="They can ask to be your friend. They see only your name.">
           <Switch label="Friends of friends can find you" on={findable} onChange={(v) => void client.api.session.setPrefs({ findable: v })} />
         </Row>
       ) : null}
       {net.enabled ? (
-        <Row label="Help friends find your friends" detail="When a friend looks for someone by name, your computer names the friends of yours who match and let themselves be found, and passes their request on. Never your whole list.">
+        <Row label="Help friends find your friends" detail="By name, one at a time. Never your whole list.">
           <Switch label="Help friends find your friends" on={friendSearch} onChange={(v) => void client.api.session.setPrefs({ friendSearch: v })} />
         </Row>
       ) : null}

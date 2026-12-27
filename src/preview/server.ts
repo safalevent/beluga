@@ -8,7 +8,7 @@ import { isSecretPath } from '../core/shares.js';
 import { hostName } from '../daemon/web.js';
 
 /**
- * Where preview frames load from (Settings › Experimental › Live previews): a server of its own
+ * Where preview frames load from (Settings › Advanced › Experimental › Live previews): a server of its own
  * on 127.0.0.1 at a port the system picks, apart from the daemon's socket and the web port, that
  * serves nothing but previews. Each preview is at /p/<id>/, an id nobody can guess; only the
  * Beluga window may frame it, and only under a loopback host name (no DNS rebinding).

@@ -18,11 +18,11 @@ export const DeviceRecord = z.object({
   pairedAt: z.number().int().min(0),
   lastSeen: z.number().int().min(0).optional(),
   app: z.string().max(40).optional(),
-  /** How its last link came, and that in words (Settings › Phone). */
+  /** How its last link came, and that in words (Settings › Devices › Phone). */
   path: LinkPath.optional(),
   note: z.string().max(300).optional(),
   push: z.object({ platform: z.enum(['fcm', 'apns']), token: z.string().max(4096), relayKey: z.string().max(200) }).optional(),
-  /** How freely your Claude may use this phone (BLG-150, Settings › Phone); off by default. */
+  /** How freely your Claude may use this phone (BLG-150, Settings › Devices › Phone); off by default. */
   use: z.enum(PHONE_USE).optional(),
   /** The phone's own switch was off when it last said (its Stop): every route is refused until it says yes (BLG-187). */
   stopped: z.boolean().optional(),

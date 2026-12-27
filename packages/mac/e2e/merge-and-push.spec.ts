@@ -124,10 +124,10 @@ test('Squash, Merge and Push asks first, then main is on origin', async ({ page 
   await page.keyboard.press('Escape');
   await expect(mainStep(page)).toHaveAttribute('data-branch-step', 'merge_push');
 
-  // The same choice in Settings › Workspaces.
+  // The same choice in Settings › Advanced › Changed by you.
   await page.keyboard.press('ControlOrMeta+,');
-  await page.getByRole('button', { name: 'Workspaces' }).click();
-  const row = page.getByLabel('Main button').first();
+  await page.getByRole('button', { name: 'Advanced', exact: true }).click();
+  const row = page.locator('[data-setting="main-button"]');
   await row.scrollIntoViewIfNeeded();
   await expect(row).toBeVisible();
   await page.waitForTimeout(300);

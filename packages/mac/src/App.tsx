@@ -159,7 +159,7 @@ function useShortcuts() {
   }, []);
 }
 
-const PANE_OF: Record<SettingsSection, SettingsPane> = { claude: 'claude', notify: 'notifications', workspaces: 'workspaces', buttons: 'workspaces', people: 'people', display: 'appearance', terminal: 'terminal', env: 'environment' };
+const PANE_OF: Record<SettingsSection, SettingsPane> = { claude: 'claude', notify: 'notifications', workspaces: 'workspaces', buttons: 'layout', people: 'people', display: 'appearance', terminal: 'terminal', env: 'environment' };
 
 /** The shared code opens the settings menu (from a person's menu, onboarding…): here it's the Settings window. */
 function useSettingsWindow() {

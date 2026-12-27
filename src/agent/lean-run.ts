@@ -18,7 +18,7 @@ import { buildChatLinkAppend } from './view-prompt.js';
  *    finds and calls the member's one at a time, BLG-1703),
  *    sentinels and dashboards, the board's admin tools and long task brief, threads, other chats, call notes, shares, previews, views,
  *    and the briefs about them (graphs, views, orchestrating, the project's setup).
- * An endpoint set to Full tools (Settings › Local models) gets everything a run on Claude gets.
+ * An endpoint set to Full tools (Settings › Agent › Local models) gets everything a run on Claude gets.
  */
 
 /** Claude Code's built-in tools a lean run leaves out (as `disallowedTools` spells them). */

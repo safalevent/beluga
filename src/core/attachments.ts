@@ -169,6 +169,21 @@ export function isProofPicture(target: string): boolean {
   return PICTURE_EXT.test(target) && PICTURE_EXT.test(realOf(target)) && isProofFile(target);
 }
 
+/** A picture in a whale's own folder (~/.beluga/sentinel/files/<id>): your own screens show it in what the whale says. As isProofPicture: private to everyone else. */
+export function isWhalePicture(target: string, home = belugaHome()): boolean {
+  let real: string;
+  let root: string;
+  try {
+    real = realpathSync.native(target);
+    root = realpathSync.native(path.join(home, 'sentinel', 'files'));
+  } catch {
+    return false;
+  }
+  const rel = path.relative(root, real);
+  const parts = rel.split(path.sep);
+  return PICTURE_EXT.test(target) && PICTURE_EXT.test(real) && !path.isAbsolute(rel) && parts.length >= 2 && parts.every((p) => p && !p.startsWith('.')) && !isSecretPath(rel) && isFile(real);
+}
+
 /**
  * Whether `remote`, a path on another computer of yours, reads like a proof picture there. The file
  * isn't here to check, so this only lets the ask go out: that computer decides (isProofPicture).

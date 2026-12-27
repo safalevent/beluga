@@ -1099,7 +1099,7 @@
   width: 100%;
   max-width: 340px;
 }
-/* The real pairing panel (Settings › Phone's), on a quiet card. */
+/* The real pairing panel (Settings › Devices › Phone's), on a quiet card. */
 .pairCard {
   margin-top: 20px;
   padding: 4px 16px 14px;

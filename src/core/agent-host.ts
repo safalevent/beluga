@@ -190,7 +190,7 @@ export interface AgentHostDeps {
   /** `member`: on a factory, whose message this turn answers. `starts`: this run may start threads and tasks, for that chat (Work and Ship access). */
   /** Beluga itself as tools, for a sentinel (external/service.ts insideTools). */
   readonly appTools?: (app: NonNullable<import('./sentinel/sentinels.js').RunSentinel['app']>) => import('../agent/app-tools.js').AppTools | undefined;
-  readonly sentinel?: (channel: string, from: string, member: string | undefined, requestId: string) => (Pick<import('./sentinel/sentinels.js').RunSentinel, 'mark' | 'unasked' | 'onlyLooks' | 'app' | 'stepFolder'> & { readonly tools: import('../agent/types.js').SentinelTools; readonly dashboard?: import('../agent/types.js').DashboardTools; readonly brief: string; readonly inRun: boolean; readonly access?: import('./sentinel/model.js').Access; readonly starts?: { readonly channel: string }; readonly covered?: true }) | undefined;
+  readonly sentinel?: (channel: string, from: string, member: string | undefined, requestId: string) => (Pick<import('./sentinel/sentinels.js').RunSentinel, 'mark' | 'unasked' | 'onlyLooks' | 'app' | 'stepFolder' | 'whaleFolder'> & { readonly tools: import('../agent/types.js').SentinelTools; readonly dashboard?: import('../agent/types.js').DashboardTools; readonly brief: string; readonly inRun: boolean; readonly access?: import('./sentinel/model.js').Access; readonly starts?: { readonly channel: string }; readonly covered?: true }) | undefined;
   /** How much a request may do in a sentinel's chat, or one that is a sentinel's work (Sentinels.rightsOf); none: a chat like any other. */
   readonly sentinelRights?: (channel: string, requestId: string) => number | undefined;
   /** A plan's home conversation (your own runs): its plan tools and what Claude is told about the plan (core/plans). */
@@ -210,14 +210,14 @@ export interface AgentHostDeps {
   readonly factoryChats?: import('./chat-links/factories.js').FactoryChats;
   /** Settle a chat when the run that asks ends (core/triage); throws why it can't. */
   readonly settleAfterRun?: (channel: string, by: { readonly run: string; readonly turn: string }) => void;
-  /** MCP Apps (Settings › Experimental): what apps in this conversation told the model since its last turn, taken by this one. */
+  /** MCP Apps (Settings › Advanced › Experimental): what apps in this conversation told the model since its last turn, taken by this one. */
   readonly appContext?: (channel: string) => ReadonlyArray<{ readonly app: string; readonly text: string }>;
   /**
    * "Your Mac" (core/assistant), your own runs in its conversation: where it runs, its tools, what Claude is told.
    * `threadsBrief`: what Claude is told in a run with the thread tools (project work goes to a thread), when it differs.
    */
   readonly assistant?: (channel: string, from: string) => { readonly place: AgentPlace; readonly tools: MacTools; readonly brief: string; readonly threadsBrief?: string; readonly ask?: true } | undefined;
-  /** A chat with no project, with `yourMacInChats` on: Your Mac's tools and brief, in its own place (core/assistant). */
+  /** A chat with no project: Your Mac's tools and brief, in its own place (core/assistant). */
   readonly plainChatMac?: (channel: string, from: string) => { readonly tools: MacTools; readonly brief: string; readonly threadsBrief?: string } | undefined;
   /** Your own agent asked in a friend's worktree (your "@claude" there): where it runs here, and what it's told about theirs. */
   readonly guestRun?: (channel: string, from: string) => { readonly place: AgentPlace; readonly brief: string } | undefined;
@@ -1866,7 +1866,7 @@ export class AgentHost {
     }
   }
 
-  /** How many conversations your Claude may work in at once (Settings › Claude). */
+  /** How many conversations your Claude may work in at once (Settings › Agent). */
   private slotLimit(): number {
     return clampParallelRuns(this.store.getState().prefs.parallelRuns);
   }
@@ -2152,7 +2152,7 @@ export class AgentHost {
     // A friend's request in your project gets a fresh conversation in its main folder: questions only.
     // "Your Mac": its own folder and session, and its tools (your runs only: nobody else can write there).
     const mac = root ? undefined : this.deps.assistant?.(body.channel, from);
-    // A chat with no project gets Your Mac's tools too (the `yourMacInChats` proposal), and keeps its own place.
+    // A chat with no project gets Your Mac's tools too, and keeps its own place.
     const macHere = root || mac ? undefined : this.deps.plainChatMac?.(body.channel, from);
     // The Sentinel chat: its own folder and session (your runs only).
     const sentinelChat = root || mac ? undefined : this.deps.sentinelChat?.(body.channel, from);
@@ -2237,7 +2237,7 @@ export class AgentHost {
       // Your MCP servers: runs you asked for sign in to one from the chat (never a friend's, a guest's or an external agent's); its page opens on your screen.
       const openPage = this.deps.openPage;
       const mcpTools = from === this.selfId && !external && openPage && agent.mcpSignIn && !this.deps.nobodyAt?.(body.channel) ? mcpSignInTools(agent.forCall?.({ channel: body.channel }) ?? agent, { roots: () => this.store.getState().projects.map((p) => p.root), openPage }) : undefined;
-      // Live previews (Settings › Experimental): your own runs in a project's folder learn to show what they build.
+      // Live previews (Settings › Advanced › Experimental): your own runs in a project's folder learn to show what they build.
       // In a project's conversations (a worktree, its main folder, its chats), a chat of your own
       // (which works in worktrees through its threads) and Your Mac: the chat draws previews there, a
       // chat's, a sentinel's and Your Mac's of the worktree a block names. Not a friend's worktree.
@@ -2388,7 +2388,8 @@ export class AgentHost {
         requesterName: this.askerOf(body, from),
         viaAgent: body.viaAgent,
         context: this.recentChat(body.channel),
-        ...(runPlace ? { place: runPlace } : {}),
+        // Named as a folder of the run too, where it may write: a sandboxed runtime opens only those.
+        ...(runPlace ? { place: yours && sentinel?.whaleFolder && !runPlace.askOnly ? { ...runPlace, additionalDirectories: [...runPlace.additionalDirectories, sentinel.whaleFolder] } : runPlace } : {}),
         channel: body.channel,
         scope: external ? this.trustIn(external).reach : from === this.selfId ? 'full' : this.trustIn(from).reach,
         outsideEdits: this.store.getState().prefs.outsideEdits,
@@ -2437,9 +2438,11 @@ export class AgentHost {
         ...(lane.pastes ? { pastes: lane.pastes } : {}),
         // A whale run's conversation: its own steps' outputs, for you alone.
         ...(yours && sentinel?.stepFolder ? { stepFolder: sentinel.stepFolder } : {}),
+        // Its whale's own folder: its scripts, its notes, and what it makes for you.
+        ...(yours && sentinel?.whaleFolder ? { whaleFolder: sentinel.whaleFolder } : {}),
         // "My agent asks before commands": a runtime that doesn't ask per command on its own (Codex) asks for each.
         ...(from === this.selfId && this.store.getState().prefs.selfApproval === 'ask' ? { askBeforeCommands: true } : {}),
-        ...withNight(night, this.chatRunGates(body.channel, external ? this.externalRunGates(external) : {}, { canStart: Boolean(board?.tools) && !onlyLooks && (!sentinel?.inRun || Boolean(starts)), ...(from !== this.selfId ? { askedBy: requesterName } : {}) })),
+        ...withNight(night, this.chatRunGates(body.channel, external ? this.externalRunGates(external) : {}, { canStart: Boolean(board?.tools) && !onlyLooks && (!sentinel?.inRun || Boolean(starts)), ...(from !== this.selfId ? { askedBy: requesterName } : {}) }), yours ? sentinel?.whaleFolder : undefined),
         askUser: night ? async (question) => night!.question(question) : this.deps.nobodyAt?.(body.channel) ? async (question) => nobodyAnswers(question) : (question) => this.deps.questions.ask(askTo, body.requestId, body.channel, question),
         plan: body.plan,
         // A plan's conversation plans; it doesn't move to a worktree.
@@ -2917,7 +2920,7 @@ export class AgentHost {
     return found ? { root: found.root, name: found.name } : undefined;
   }
 
-  /** Your launch flags per runtime (Settings › Agents › Launch flags), when you set any. */
+  /** Your launch flags per runtime (Settings › Advanced › Launch flags), when you set any. */
   private launchArgs(): Pick<AgentRunInput, 'launchArgs'> {
     const { claudeArgs, codexArgs } = this.store.getState().prefs;
     return claudeArgs.length || codexArgs.length ? { launchArgs: { claude: claudeArgs, codex: codexArgs } } : {};
@@ -3231,9 +3234,16 @@ const NOBODY_HERE = 'Nobody is here to answer. Decide what is most reasonable an
 const nobodyAnswers = (q: ClaudeQuestion): ClaudeAnswer =>
   q.kind === 'plan' ? { kind: 'plan', approve: false, feedback: NOBODY_HERE } : { kind: 'answers', answers: Object.fromEntries(q.questions.map((x) => [x.question.slice(0, 1000), NOBODY_HERE])) };
 
-/** An unattended run's gates (BLG-1541): its own refusals first, then the chat's; nothing asks first. */
-function withNight<G extends Pick<AgentRunInput, 'vetTool' | 'asksFirst'>>(night: NightRun | undefined, gates: G): G {
+/** A file tool that writes in `folder`, by the file's whole path, where it really is. */
+function writesIn(folder: string, tool: string, input: Record<string, unknown>): boolean {
+  const field = WRITE_TOOLS[tool];
+  const target = field ? input[field] : undefined;
+  return typeof target === 'string' && path.isAbsolute(target) && insideFolder(realOf(folder), realOf(path.resolve(target)));
+}
+
+/** An unattended run's gates (BLG-1541): its own refusals first, then the chat's; nothing asks first. A whale's own folder isn't outside its work. */
+function withNight<G extends Pick<AgentRunInput, 'vetTool' | 'asksFirst'>>(night: NightRun | undefined, gates: G, whaleFolder?: string): G {
   if (!night) return gates;
   const before = gates.vetTool;
-  return { ...gates, vetTool: (tool: string, input: Record<string, unknown>) => night.vet(tool, input) ?? before?.(tool, input), asksFirst: () => false };
+  return { ...gates, vetTool: (tool: string, input: Record<string, unknown>) => (whaleFolder && writesIn(whaleFolder, tool, input) ? undefined : night.vet(tool, input)) ?? before?.(tool, input), asksFirst: () => false };
 }

@@ -109,7 +109,7 @@ describe('the sentinel.* API', () => {
 
   it('the phone may run, pause, put a change back, read runs, list a chat’s schedules, decide, and answer a friend; the rest is the Mac’s', () => {
     const methods = Object.keys(API).filter((m) => m.startsWith('sentinel.'));
-    expect(methods.filter((m) => PHONE[m as keyof typeof PHONE] === 'phone').sort()).toEqual(['sentinel.answer', 'sentinel.dataList', 'sentinel.decide', 'sentinel.document', 'sentinel.documentOpen', 'sentinel.forChat', 'sentinel.metricRead', 'sentinel.pause', 'sentinel.putBack', 'sentinel.run', 'sentinel.runFileOpen', 'sentinel.runGet', 'sentinel.runRow', 'sentinel.runs', 'sentinel.shareAnswer', 'sentinel.shareSend', 'sentinel.shareUse', 'sentinel.signStorage', 'sentinel.storageOpen']);
+    expect(methods.filter((m) => PHONE[m as keyof typeof PHONE] === 'phone').sort()).toEqual(['sentinel.answer', 'sentinel.dataList', 'sentinel.decide', 'sentinel.document', 'sentinel.documentOpen', 'sentinel.fileOpen', 'sentinel.forChat', 'sentinel.metricRead', 'sentinel.pause', 'sentinel.putBack', 'sentinel.run', 'sentinel.runFileOpen', 'sentinel.runGet', 'sentinel.runRow', 'sentinel.runs', 'sentinel.shareAnswer', 'sentinel.shareSend', 'sentinel.shareUse', 'sentinel.signStorage', 'sentinel.storageOpen']);
   });
 });
 

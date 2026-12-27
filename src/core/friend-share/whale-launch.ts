@@ -33,7 +33,7 @@ export function sharedWhaleDeps(session: Session): Required<Pick<SentinelsDeps, 
       tapped: (id, choice) => whales()?.tapped(id, choice),
       agent: async ({ sentinel: s, prompt, projectId, workspaceId, signal, tools }) => {
         const gateway = gatewayOf(session);
-        if (!gateway || !s.friend) throw new Error('A friend’s whale needs the Beluga network for its agent steps: turn it on in Settings › Network');
+        if (!gateway || !s.friend) throw new Error('A friend’s whale needs the Beluga network for its agent steps: turn it on in Settings › People & access');
         const project = projectId ? session.store.getState().projects.find((p) => p.id === projectId)?.name : undefined;
         const worktree = workspaceId ? session.workspaces?.manager.find(workspaceId)?.path : undefined;
         if (workspaceId && !worktree) throw new Error('Its worktree is gone');
@@ -66,7 +66,7 @@ export function launchWhales({ session, store, sentinels, demo }: { readonly ses
     // One that says nothing of itself is from before this: it isn't sent one.
     cannot: (p) => {
       const m = mesh();
-      if (!m) return 'Sharing a whale needs the Beluga network: turn it on in Settings › Network';
+      if (!m) return 'Sharing a whale needs the Beluga network: turn it on in Settings › People & access';
       const name = m.nameFor(p);
       const info = m.belugaOf(p);
       return info ? cannotTake(name, info, FEATURE, m.isLinked(p)) : `Beluga hasn’t met ${name}’s computer yet. Try again when ${name} is online`;
@@ -74,7 +74,7 @@ export function launchWhales({ session, store, sentinels, demo }: { readonly ses
     send: (to, m, opts) => friendSharesOf(session)?.sendWhale(to, m, opts) ?? false,
     pass: (payload) => mesh()?.sendOwn(WHALE_CHANNEL, payload) ?? 0,
     others: () => (mesh()?.ownDevices() ?? []).some((d) => !d.self),
-    vars: { of: (id) => session.env.sentinelVars(id), set: (id, name, value) => session.env.setSentinelVar(id, name, value) },
+    vars: { of: (id) => session.env.sentinelVars(id), set: (id, name, value) => session.env.setSentinelVar(id, name, value), pod: () => session.env.podVars() },
     elsewhere: (id) => {
       const s = sentinels.get(id);
       const { cover } = st().sentinel;

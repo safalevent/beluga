@@ -12,7 +12,7 @@ import { machinesOf } from './registry.js';
  * phone still reach it. The Mac app joins that daemon when it opens and hands its own daemon over
  * to it when it quits (packages/mac/src-tauri/src/daemon.rs).
  *
- * Your own app Mac quits as before unless you turn it on in Settings › Your Computers. Your choice
+ * Your own app Mac quits as before unless you turn it on in Settings › Devices. Your choice
  * is kept in ~/.beluga/keep-running.json, on this device only. `auto`: Beluga installed the
  * service by itself (it was a computer), so it takes it out again by itself when it no longer is
  * one. A service you installed with `beluga service install` is never taken out unless you say Off.
@@ -100,7 +100,7 @@ export async function syncKeepRunning(deps: KeepRunningDeps): Promise<KeepRunnin
   return viewOf(deps, readKeepRunning(deps.dir));
 }
 
-/** Settings › Your Computers › Keep Running When You Quit: on, off, or as Beluga decides. */
+/** Settings › Devices › Keep Running When You Quit: on, off, or as Beluga decides. */
 export async function setKeepRunning(deps: KeepRunningDeps, choice: KeepRunningChoice): Promise<KeepRunningView> {
   const state = readKeepRunning(deps.dir);
   writeKeepRunning(deps.dir, { v: 1, ...(choice === 'default' ? {} : { choice }), ...(state.auto ? { auto: true } : {}) });

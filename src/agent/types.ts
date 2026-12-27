@@ -181,6 +181,8 @@ export interface AgentRunInput {
   readonly pastes?: ReadonlySet<string>;
   /** Your own run in a whale run's conversation: the folder with that run's step outputs (policy.ts PolicyContext.stepFolder). */
   readonly stepFolder?: string;
+  /** Your own run of a whale, or in its own chat: the whale's own folder (policy.ts PolicyContext.whaleFolder). */
+  readonly whaleFolder?: string;
   /** Ask the person who made the request: Claude's questions, or a plan to approve. */
   readonly askUser?: (question: ClaudeQuestion) => Promise<ClaudeAnswer>;
   /** Plan first (read-only investigation, then a plan to approve) instead of acting right away. */
@@ -234,7 +236,7 @@ export interface AgentRunInput {
   readonly phoneBrief?: string;
   /** Names of variables kept for this chat alone (keys pasted and kept out of the chat, BLG-965). */
   readonly chatVars?: readonly string[];
-  /** Live previews are on (Settings › Experimental): what Claude is told about showing them. */
+  /** Live previews are on (Settings › Advanced › Experimental): what Claude is told about showing them. */
   readonly previewBrief?: string;
   /** How the owner wants the agent to write (Settings › Agent › Writing style; shared/writing-style.ts). */
   readonly writingBrief?: string;

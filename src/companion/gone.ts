@@ -16,10 +16,8 @@ export function goneTopics(state: DomainState, topics: readonly string[]): strin
     const channel = topic.slice(5);
     const chat = assistantChatOf(channel);
     if (chat) {
-      // Moved into Chats (`yourMacInChats`): there while its plain chat is; Ask your Mac always is.
-      const to = macChatTarget(state, channel);
-      if (to) return to === 'new' && chat !== FIRST_CHAT;
-      return chat !== FIRST_CHAT && !state.assistant.chats.some((c) => c.id === chat);
+      // There while Your Mac has it, or its plain chat is; Ask your Mac always is.
+      return chat !== FIRST_CHAT && macChatTarget(state, channel) === 'new';
     }
     if (!channel.startsWith('ws:')) return false;
     const id = channel.slice(3);

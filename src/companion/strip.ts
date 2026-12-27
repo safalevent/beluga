@@ -116,7 +116,7 @@ export function stripCode(markdown: string): ProseView {
       if (close && close[1]![0] === fence[0] && close[1]!.length >= fence.length) break;
       n++;
     }
-    // A live preview (Settings › Experimental) runs only on the Mac: the phone says what it is, in words.
+    // A live preview (Settings › Advanced › Experimental) runs only on the Mac: the phone says what it is, in words.
     if (lang === PREVIEW_FENCE) {
       const ref = parsePreviewRef(lines.slice(i + 1, i + 1 + n).join('\n'));
       // Its newest picture where the Mac drew one (views.ts withPictures), else these words.
@@ -242,7 +242,7 @@ export function stepWords(step: string): StepWords {
 
 /**
  * A step as the phone says it, from its record's summary: a step whose tool has an MCP App
- * (Settings › Experimental › MCP Apps) is drawn on the Mac only, so the phone says where
+ * (Settings › Advanced › Experimental › MCP Apps) is drawn on the Mac only, so the phone says where
  * ("Get time app, on your Mac"); any other step reads as stepWords says.
  */
 export function summaryWords(step: { readonly title: string; readonly hasApp?: boolean }): StepWords {

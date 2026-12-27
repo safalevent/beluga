@@ -23,11 +23,12 @@ The repo moved from `kayraucklnc/beluga` to `beluga-labs/beluga`. Copies built b
 
     Beluga then reopens quietly. If its window wasn't in front, it stays hidden in the menu bar and doesn't take focus.
   - **Later** installs the update the next time you quit Beluga.
-- **The Updates settings** (Settings › General › Updates) are two switches:
-  - **Update automatically** (on for a new install; earlier installs keep what they had, which was off unless you turned it on): a downloaded update installs by itself once you're idle (as with *Update When Idle* above), and Beluga reopens in the background. When it's off, you get the pill and choose.
-  - **Check for updates** (on by default): when it's off, Beluga checks only when you click **Check Now**. Turning it off turns Update automatically off too, and turning Update automatically on turns it back on.
+- **The Updates settings** (Settings › General › Updates) are one pick, **New versions**, which is the shell's `mode` in `updates.json`:
+  - **Install by themselves** (`idle`; the pick of a new install, while earlier installs keep what they had): a downloaded update installs once you're idle (as with *Update When Idle* above), and Beluga reopens in the background.
+  - **Tell me first** (`ask`): you get the pill and choose.
+  - **Only when I check** (`off`): Beluga checks only when you click **Check Now**.
 
-  Together they are the shell's `mode` in `updates.json`: `idle` (both on), `ask` (only checking) or `off`. The sheet's "Update automatically from now on" box is the first switch. A new install (no `updates.json`, and nothing else in its Application Support folder yet, such as `.window-state.json`) starts on `idle` and writes it right away; an existing `updates.json` is read as it is (no `mode` in it still means `ask`), and an earlier install that never wrote one stays on `ask`.
+  The sheet's "Update automatically from now on" box picks the first. A new install (no `updates.json`, and nothing else in its Application Support folder yet, such as `.window-state.json`) starts on `idle` and writes it right away; an existing `updates.json` is read as it is (no `mode` in it still means `ask`), and an earlier install that never wrote one stays on `ask`.
 - **Quitting.** A downloaded update always installs when you quit, unless updates are *Off*. Quitting still means quitting: Beluga doesn't reopen afterwards (on Windows the installer is told not to, #426), and the new version starts the next time you open Beluga.
 - **After an update.** The pill says "Updated to 0.5 · What's new" once.
 
@@ -111,7 +112,7 @@ in a terminal) it says what, and you choose to update once that's done or now.
 
 Your other Mac or PC with the app has **Update It** too. It asks first in the same way. Then that
 device's own app looks for the update, downloads it and installs it, and comes back without its
-window. Settings › Your Computers shows how far it is ("downloading Beluga 0.8.0: 40%"), and once it
+window. Settings › Devices shows how far it is ("downloading Beluga 0.8.0: 40%"), and once it
 runs your version it is back in Runs on. Beluga's window must be open on that device: it is what
 runs the app's updater. A device whose Beluga is older than this feature says "open Beluga there
 and update it" instead.

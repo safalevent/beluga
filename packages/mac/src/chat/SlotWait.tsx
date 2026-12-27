@@ -11,7 +11,7 @@ const STARTING_MS = 15_000;
 
 /**
  * A message that waits only because your Claude already works in as many conversations as it may
- * at once (Settings › Claude › Working at once): says so, shows them as busy pills, and offers to
+ * at once (Settings › Advanced › Limits): says so, shows them as busy pills, and offers to
  * start it anyway or change the limit. On a factory (`wait.why`) its queue decides: no pills, and not
  * this computer's limit. `requestId`: yours to start now (else just the words).
  */
@@ -62,7 +62,7 @@ export function SlotWaitNotice({ wait, requestId }: { wait: SlotWait; requestId?
               {starting ? 'Starting…' : 'Start now'}
             </Button>
             {wait.why ? null : (
-              <Button size="small" variant="quiet" icon="gear" onClick={() => ui.patch({ settings: 'claude' })} title="Settings › Agent › Working at once">
+              <Button size="small" variant="quiet" icon="gear" onClick={() => ui.patch({ settings: 'limits' })} title="Settings › Advanced › Limits">
                 Change the limit
               </Button>
             )}

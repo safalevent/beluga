@@ -10,7 +10,7 @@ import type { BtwRequest } from '../btw.js';
 import { THIS_COMPUTER } from '../../shared/assistant.js';
 import { leanRun, stableStart } from '../lean-run.js';
 
-const GONE = `That local model isn't set up on ${THIS_COMPUTER} any more. Pick another in Settings › Local models.`;
+const GONE = `That local model isn't set up on ${THIS_COMPUTER} any more. Pick another in Settings › Agent › Local models.`;
 
 /** The endpoint a picked model value names (core/local-endpoints.ts resolves it). */
 export interface LocalTarget {

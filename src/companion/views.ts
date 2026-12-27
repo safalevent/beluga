@@ -107,7 +107,7 @@ import { familyOf, threadFamilyOf, threadRowOf } from './thread-family.js';
 
 export { chatTopic, convTopic, dashboardTopic, planTopic, sentinelTopic, taskTopic } from './needs-you.js';
 export { needsYou };
-import { activeAssistantChannel, ASSISTANT_CHANNEL, ASSISTANT_TITLE, assistantChatTitle, isAssistant, macChatTarget, YOUR_COMPUTER } from '../shared/assistant.js';
+import { ASSISTANT_CHANNEL, ASSISTANT_TITLE, assistantChatTitle, isAssistant, macChatTarget, YOUR_COMPUTER } from '../shared/assistant.js';
 import { STEERED_IN, TAKEN_BACK, type SteeredMessage, asSent, placeSteered, steeredMessages, steerWaiting } from '../shared/claude-notices.js';
 import { dockerFor, dockerState, dockerWhose } from '../shared/docker-seen.js';
 import { slotWaitDetail } from '../shared/run-slots.js';
@@ -262,50 +262,28 @@ interface Conversation {
 }
 
 /**
- * "Your Mac" (BLG-47, core/assistant): your Claude for the whole Mac, not in any project. Since
- * BLG-102 it has chats (the Mac's tabs): each its own conversation, named by its tab when there
- * are more than one; the open one is Home's Ask your Mac.
+ * Home's Ask your Mac (BLG-47, core/assistant): your Claude for the whole Mac, not in any project. Your
+ * chats are in Chats, so it is the plain chat it goes on in (none yet: an empty one, made when you ask).
  */
-function assistantConversations(state: DomainState): Conversation[] {
-  // Your chats are in Chats (`yourMacInChats`): Your Mac is only Ask your Mac, the chat it goes to.
-  if (state.prefs.yourMacInChats) return [];
-  const chats = state.assistant.chats;
-  if (!chats.length) return [{ channel: ASSISTANT_CHANNEL, title: ASSISTANT_TITLE, mine: true }];
-  return chats.map((c) => ({ channel: c.channel, title: chats.length > 1 ? `${ASSISTANT_TITLE} · ${assistantChatTitle(c.channel, state.log)}` : ASSISTANT_TITLE, mine: true }));
-}
+const askYourMac = (state: DomainState): Conversation => ({ channel: phoneChannel(state, ASSISTANT_CHANNEL), title: ASSISTANT_TITLE, mine: true });
 
-/** The open chat of Your Mac: Home's Ask your Mac. */
-const openAssistant = (state: DomainState): Conversation => {
-  if (state.prefs.yourMacInChats) {
-    // The plain chat Ask your Mac goes on in (none yet: an empty one, made when you ask).
-    const channel = phoneChannel(state, ASSISTANT_CHANNEL);
-    return { channel, title: ASSISTANT_TITLE, mine: true };
-  }
-  const channel = activeAssistantChannel(state.assistant);
-  return assistantConversations(state).find((c) => c.channel === channel) ?? { channel, title: ASSISTANT_TITLE, mine: true };
-};
-
-/** Your Mac's chats for the phone's list (1.14): in tab order, each titled by its tab; a sentinel run's are on its run (BLG-566). */
+/** The chats Your Mac still has, for the phone's list (1.14): Ask chats, each titled by its question; a sentinel run's are on its run (BLG-566). */
 function macChatSummaries(state: DomainState, waiting: ReadonlySet<string>, ctx?: ViewContext): ConvSummary[] {
   return state.assistant.chats.filter((c) => !c.auto).slice(0, 40).flatMap((c) => summaryOf(state, { channel: c.channel, title: assistantChatTitle(c.channel, state.log, 60), mine: true }, waiting, ctx) ?? []);
 }
 
 /**
- * The conversation a channel the phone names is: an older phone knows only `mac:assistant`, so
- * once that first chat is deleted it means the chat open on the Mac. With `yourMacInChats` on, a
- * channel of Your Mac's is the plain chat it moved to, else the plain chat you used last (none: it
- * stays, and asking there starts one). Anything else as it is.
+ * The conversation a channel the phone names is: one of Your Mac's (`mac:assistant`, all an older
+ * phone knows) is the plain chat it moved to, else the plain chat you used last (none: it stays, and
+ * asking there starts one). Anything else as it is.
  */
 export function phoneChannel(state: DomainState, channel: string): string {
-  // Your chats moved into Chats (`yourMacInChats`): the plain chat it became, else the one you used last.
   const target = macChatTarget(state, channel, { newest: true });
-  if (target) return target === 'new' ? channel : target;
-  if (channel !== ASSISTANT_CHANNEL || !state.assistant.chats.length || state.assistant.chats.some((c) => c.channel === channel)) return channel;
-  return activeAssistantChannel(state.assistant);
+  return target === undefined || target === 'new' ? channel : target;
 }
 
 /**
- * Every conversation the phone can open: Your Mac, your workspaces (not archived), the ones shared
+ * Every conversation the phone lists: your workspaces (not archived), the ones shared
  * with you, and the room's. A project's main checkout is none (BLG-70): its conversations are the
  * chats and worktrees you started (an old main conversation became one of its chats).
  */
@@ -321,7 +299,7 @@ export function conversations(state: DomainState): Conversation[] {
     .slice(-TASKS_SHOWN)
     .map((t) => ({ channel: `task:${t.id}`, title: plainLine(t.summary ?? t.ask, 300) || 'A question', project: 'Asked of friends', projectId: 'asked', mine: false }));
   const seen = new Set<string>();
-  return [...assistantConversations(state), ...own, ...shared, ...room, ...asked].filter((c) => !seen.has(c.channel) && Boolean(seen.add(c.channel)));
+  return [...own, ...shared, ...room, ...asked].filter((c) => !seen.has(c.channel) && Boolean(seen.add(c.channel)));
 }
 
 const itemsOf = (state: DomainState, channel: string): LogItem[] => state.log.filter((l) => l.channel === channel);
@@ -805,13 +783,13 @@ export function homeView(state: DomainState, ctx: ViewContext): HomeView {
   const chats = state.network.friends.reduce((n, f) => n + f.unread, 0) + state.network.groups.reduce((n, g) => n + g.unread, 0);
   const review = boardIssues(state).filter((i) => i.status === 'in_review');
   const first = review[0] ? taskTopic(review[0].id) : undefined;
-  const assistant = summaryOf(state, openAssistant(state), waiting, ctx);
+  const assistant = summaryOf(state, askYourMac(state), waiting, ctx);
   const macChats = macChatSummaries(state, waiting, ctx);
   return {
     mac: { name: clip(ctx.mac.name, 100), version: clip(ctx.mac.version, 40), keepAwake: state.prefs.keepAwake ?? 'off', ...(state.telemetry.available ? { telemetry: state.telemetry.level ? { level: state.telemetry.level } : {} } : {}) },
     // 1.5: Your Mac, for Home's "Ask your Mac" (its last line, whether it works).
     ...(assistant ? { assistant } : {}),
-    // 1.14: all of Your Mac's chats, for the phone's chat list.
+    // 1.14: the chats Your Mac still has, for the phone's chat list.
     ...(macChats.length ? { macChats } : {}),
     me: { name: clip(myName(state), 64), peerId: myId(state) },
     // Yours: only the agents ready on this Mac, as on the Mac's Usage tab.
@@ -958,9 +936,9 @@ function sentinelChatConversation(state: DomainState, channel: string): Conversa
 
 export function convView(state: DomainState, ctx: ViewContext, topic: Topic): ConvView {
   const channel = phoneChannel(state, channelOf(topic) ?? '');
-  // Ask your Mac with your chats in Chats and none yet (`yourMacInChats`): you write, and a chat starts.
-  const askYourMac: Conversation | undefined = state.prefs.yourMacInChats && isAssistant(channel) ? { channel, title: ASSISTANT_TITLE, mine: true } : undefined;
-  const conv = conversations(state).find((c) => c.channel === channel) ?? sentinelChatConversation(state, channel) ?? askYourMac;
+  // Ask your Mac with no chat yet (you write, and one starts), or a chat Your Mac still has.
+  const mac: Conversation | undefined = isAssistant(channel) ? { channel, title: ASSISTANT_TITLE, mine: true } : undefined;
+  const conv = conversations(state).find((c) => c.channel === channel) ?? sentinelChatConversation(state, channel) ?? mac;
   const { turns, more } = convTurns(state, ctx, channel);
   const real = convTopic(channel);
   // The plan it's the home of: its decisions (approve, pass a milestone) are asked here too, as on the Mac.

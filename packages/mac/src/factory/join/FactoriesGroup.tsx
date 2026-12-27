@@ -17,7 +17,7 @@ import c from '../../machines/machines.module.css';
 import f from './factory.module.css';
 
 /**
- * Settings › Your Computers › Factories (BLG-1527): each factory you're in, with its icon, name, your
+ * Settings › Devices › Factories (BLG-1527): each factory you're in, with its icon, name, your
  * role, its members and its line; Leave… behind its •••. Join… and Set Up… behind New…. Not drawn at
  * all while you're in no factory (the ways in then are Add a Computer › ••• and an invite).
  * Not in the settings search for the same reason: a Beluga in no factory finds nothing of it.

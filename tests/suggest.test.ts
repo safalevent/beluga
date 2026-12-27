@@ -21,6 +21,23 @@ const ctx = { peers, selfId: 'me', dirCache };
 const values = (buffer: string) => suggest(buffer, ctx).map((s) => s.value);
 
 describe('suggest', () => {
+  it('finds a file by its name in any folder, the closest name first, under people and what is right here', () => {
+    const files = ['suggestions.md', 'dist.ts', 'src/ui/suggest.ts', 'src/ui/suggest-more.ts', 'src/bobby.ts', 'src/a/index.ts', 'src/b/index.ts'];
+    const at = (buffer: string, truncated = false) => suggest(buffer, { ...ctx, entries: () => [{ name: 'dist', dir: true, size: 0 }], files: { files, truncated } }).map((s) => s.value);
+    expect(at('see @suggest')).toEqual(['see @suggestions.md ', 'see @src/ui/suggest.ts ', 'see @src/ui/suggest-more.ts ']);
+    expect(at('@index')).toEqual(['@src/a/index.ts ', '@src/b/index.ts ']);
+    expect(at('@bob')).toEqual(['@claude:bob ', '@src/bobby.ts ']);
+    expect(at('@src/')).toEqual(['@src/ui/', '@src/a/', '@src/b/', '@src/bobby.ts ']);
+    // A typo, when no name has the words.
+    expect(at('@sugest')).toContain('@src/ui/suggest.ts ');
+    // Very many names that match: the very name is still first.
+    const many = [...Array.from({ length: 5000 }, (_, i) => `a/player${i}.cs`), 'z/player.cs'];
+    expect(suggest('@player', { ...ctx, entries: () => [], files: { files: many, truncated: false } })[0]?.value).toBe('@z/player.cs ');
+    // The folder's own listing has what git ignores: used only while the list isn't whole.
+    expect(at('@dist')).toEqual(['@dist.ts ']);
+    expect(at('@dist', true)).toEqual(['@dist/']);
+  });
+
   it('autocompletes files and folders inside a share for /open', () => {
     expect(values('/open bob:api/')).toEqual(['/open bob:api/src/', '/open bob:api/README.md', '/open bob:api/NOTES.md']);
     expect(values('/open bob:api/re')).toEqual(['/open bob:api/README.md']);

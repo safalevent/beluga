@@ -271,7 +271,7 @@ export async function joinRoom(invite: string): Promise<void> {
 export const TRAY_GAP_MS = 1000;
 export const TRAY_GAP_AWAY_MS = 5000;
 
-/** Everything the menu-bar number can count (Settings › Menu Bar picks one). */
+/** Everything the menu-bar number can count (Settings › Appearance › Menu Bar picks one). */
 export function menuBarCounts(st: ReturnType<SocketClient['store']['getState']>): MenuBarCounts {
   return {
     new: dockCount(st),

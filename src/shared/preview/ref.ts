@@ -1,5 +1,5 @@
 /**
- * A live preview Claude shows in chat (Settings › Experimental › Live previews), as a fenced block:
+ * A live preview Claude shows in chat (Settings › Advanced › Experimental › Live previews), as a fenced block:
  *
  *   ```beluga-preview
  *   src/components/PriceCard.tsx

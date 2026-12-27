@@ -1,17 +1,18 @@
 import { expect, test } from './fixtures.js';
 
 /**
- * Settings › Claude › MCP servers (BLG-251): the servers your Claude gets from Claude Code, where
+ * Settings › Agent › MCP servers (BLG-251): the servers your Claude gets from Claude Code, where
  * each comes from and how it is, and Sign In for one that needs it. The demo has one of each
  * (src/agent/mock.ts) and is "back from the browser" a moment after you sign in.
  */
 
-test('Settings › Claude lists your MCP servers and signs you in to one', async ({ page }) => {
+test('Settings › Agent lists your MCP servers and signs you in to one', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('navigation', { name: 'Sidebar' })).toBeVisible();
   await page.keyboard.press('Meta+,');
   const settings = page.getByRole('dialog');
   await settings.getByRole('button', { name: 'Agent', exact: true }).click();
+  await settings.getByRole('tab', { name: 'Agents & Accounts', exact: true }).click();
   await expect(settings.getByText('Servers your Claude uses')).toBeVisible();
   await expect(settings.getByText('Yours, in every project · Needs you to sign in')).toBeVisible();
   await expect(settings.getByText('From the context7 plugin · Connected')).toBeVisible();

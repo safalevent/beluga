@@ -21,7 +21,7 @@ export function PlanDefaultsSettings() {
   const warning = parallelWarning(d.maxParallel);
   return (
     <Group title="Plans">
-      <Row label="How new plans run" detail="Every new plan starts this way. New Plan and Plan Settings change it when you save there.">
+      <Row label="How new plans run" detail="New Plan and Plan Settings change it too.">
         <Select
           label="How new plans run"
           value={runs}
@@ -29,7 +29,7 @@ export function PlanDefaultsSettings() {
           options={[...AUTONOMIES.map((a) => ({ value: a as string, label: AUTONOMY_INFO[a].label, description: AUTONOMY_INFO[a].summary })), { value: FULL, label: FULL_AUTOPILOT_INFO.label, description: FULL_AUTOPILOT_INFO.summary }]}
         />
       </Row>
-      <Row label="Milestones at once" detail={warning ?? 'How many milestones work side by side. The rest wait their turn.'}>
+      <Row label="Milestones at once" detail={warning ?? 'The rest wait their turn.'}>
         <Select label="Milestones at once" value={String(d.maxParallel)} onChange={(v) => remember({ maxParallel: Number(v) })} options={parallelOptions(d.maxParallel)} />
       </Row>
       <Row label="When to run tests" detail={`${TESTS_AT_INFO[d.testsAt].hint}.`}>

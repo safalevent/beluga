@@ -43,7 +43,7 @@ export function HeavyWait({ toolUseId }: { toolUseId: string }) {
       .catch((err: unknown) => toast(client, err instanceof Error ? err.message : String(err), 'error'))
       .finally(() => setStarting(false));
   };
-  return <HeavyWaitView status={status} wait={wait} now={now} starting={starting} onRunNow={runNow} onSettings={() => ui.patch({ settings: 'claude' })} />;
+  return <HeavyWaitView status={status} wait={wait} now={now} starting={starting} onRunNow={runNow} onSettings={() => ui.patch({ settings: 'limits' })} />;
 }
 
 interface HeavyWaitViewProps {
@@ -110,7 +110,7 @@ export function HeavyWaitView({ status, wait, now, starting, onRunNow, onSetting
           <Button size="small" variant="primary" icon="play" onClick={onRunNow} disabled={starting} title={`Starts it now, past the limit. The ${computerWord()} works harder for a while.`}>
             {starting ? 'Starting…' : 'Run now'}
           </Button>
-          <Button size="small" variant="quiet" icon="gear" onClick={onSettings} title="Settings › Claude › Working at once">
+          <Button size="small" variant="quiet" icon="gear" onClick={onSettings} title="Settings › Advanced › Limits">
             Change the limit
           </Button>
         </div>

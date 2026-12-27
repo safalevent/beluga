@@ -25,7 +25,8 @@ const shot = async (page: Page, name: string): Promise<void> => {
 async function signIn(page: Page, request: APIRequestContext): Promise<{ url: string; token: string }> {
   await page.keyboard.press('Meta+,');
   const settings = page.getByRole('dialog');
-  await settings.getByRole('button', { name: 'External agents' }).click();
+  await settings.getByRole('button', { name: 'Connections', exact: true }).click();
+  await settings.getByRole('tab', { name: 'External Agents', exact: true }).click();
   await settings.getByRole('switch', { name: 'Let other agents connect' }).click();
   const url = await settings.getByText(/^http:\/\/127\.0\.0\.1:\d+\/mcp$/).innerText();
   const origin = new URL(url).origin;

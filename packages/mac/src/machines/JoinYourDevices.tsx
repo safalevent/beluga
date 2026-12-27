@@ -119,7 +119,7 @@ export function JoinYourDevices({ onJoined, onAccountFile, onClose }: { readonly
   const intro = waiting
     ? `Allowed. Waiting for you to press Join on ${waiting.name}…`
     : typing
-      ? 'On your other Mac or PC, open Settings › Your Computers › Add a Computer…, and click Show a Code Here Instead. Type that code here.'
+      ? 'On your other Mac or PC, open Settings › Devices › Add a Computer…, and click Show a Code Here Instead. Type that code here.'
       : 'Open Beluga on your other Mac or PC. On the same Wi-Fi, it offers to add this one by itself. Or type the code below there.';
   return (
     <FormSheet
@@ -179,7 +179,7 @@ export function JoinYourDevices({ onJoined, onAccountFile, onClose }: { readonly
           <div className={c.joinHint}>
             {!pairing.codeReady
               ? 'Getting the code ready…'
-              : 'Not on the same Wi-Fi? On your other device, open Settings › Your Computers › Add a Computer…, and type this code there.'}
+              : 'Not on the same Wi-Fi? On your other device, open Settings › Devices › Add a Computer…, and type this code there.'}
           </div>
           {status.ownFriends ? (
             <div className={c.joinHint} role="note">

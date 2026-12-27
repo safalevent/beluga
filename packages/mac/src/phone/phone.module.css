@@ -1,4 +1,4 @@
-/* Your phone: Settings › Phone (Phone.tsx). */
+/* Your phone: Settings › Devices › Phone (Phone.tsx). */
 
 .dim {
   color: var(--text-3);
@@ -159,7 +159,7 @@
   padding: 4px 12px 12px;
 }
 
-/* Settings › Phone: whether phones on other networks reach this Mac (BLG-126). */
+/* Settings › Devices › Phone: whether phones on other networks reach this Mac (BLG-126). */
 .relayDot {
   display: inline-block;
   width: 9px;

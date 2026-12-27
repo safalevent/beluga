@@ -154,7 +154,7 @@ fn set_menu_keys(app: tauri::AppHandle, keys: HashMap<String, Option<String>>) {
 
 /// What the menu-bar icon and the Dock icon say: how many things are new for you (unread
 /// notifications and what waits on you), and how many Claudes are working. `title` is what the
-/// menu bar shows beside the whale (Settings › Menu Bar picks it; "" shows nothing); without
+/// menu bar shows beside the whale (Settings › Appearance › Menu Bar picks it; "" shows nothing); without
 /// one, the count of what's new.
 #[tauri::command]
 fn set_tray_status(

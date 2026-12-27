@@ -1,4 +1,5 @@
 import { expect, test, type Page } from './fixtures.js';
+import { pick } from './helpers.js';
 
 /**
  * Beluga's own updates. The browser build has no app shell (the updater lives in
@@ -88,25 +89,16 @@ test('after an update installed: What’s new, once', async ({ page }) => {
   expect(await calls(page)).toEqual(['update_dismiss_news']);
 });
 
-test('Settings › General: Update automatically, Check for updates, Check Now and when Beluga last looked', async ({ page }) => {
+test('Settings › General: New versions, Check Now and when Beluga last looked', async ({ page }) => {
   await open(page, { ...READY, available: null, choice: null, phase: 'idle' });
   await page.keyboard.press('Meta+,');
   const settings = page.getByRole('dialog', { name: 'Settings' });
   await expect(settings.getByText('Last checked: 5 minutes ago')).toBeVisible();
-  const auto = settings.getByRole('switch', { name: 'Update automatically' });
-  const check = settings.getByRole('switch', { name: 'Check for updates' });
-  await expect(auto).toHaveAttribute('aria-checked', 'false');
-  await expect(check).toHaveAttribute('aria-checked', 'true');
-  await auto.click();
-  await expect(auto).toHaveAttribute('aria-checked', 'true');
-  await expect(settings.getByText(/installs once you step away/)).toBeVisible();
-  // Not looking at all can't update automatically.
-  await check.click();
-  await expect(auto).toHaveAttribute('aria-checked', 'false');
-  await expect(settings.getByText(/only looks when you click Check Now/)).toBeVisible();
-  // Updating automatically looks again.
-  await auto.click();
-  await expect(check).toHaveAttribute('aria-checked', 'true');
+  await pick(settings, 'New versions', 'Install by themselves');
+  await expect(settings.getByText(/Once you step away/)).toBeVisible();
+  await pick(settings, 'New versions', 'Only when I check');
+  await expect(settings.getByText(/looks only when you click Check Now/)).toBeVisible();
+  await pick(settings, 'New versions', 'Install by themselves');
   await settings.getByRole('button', { name: 'Check Now' }).first().click();
   await expect(settings.getByText(/Beluga is up to date\. · Last checked: Just now/).first()).toBeVisible();
   expect(await calls(page)).toEqual(['update_set_mode {"mode":"idle"}', 'update_set_mode {"mode":"off"}', 'update_set_mode {"mode":"idle"}', 'update_check']);

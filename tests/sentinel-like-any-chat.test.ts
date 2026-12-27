@@ -264,7 +264,7 @@ describe('its own variables', () => {
     dirs.push(dir);
     return new EnvVars({ store, file: path.join(dir, 'vars.json') });
   };
-  const varsOf = (env: EnvVars): SentinelVars => ({ of: (id) => env.sentinelVars(id), names: (id, p, o) => env.sentinelNames(id, p, o), set: (id, k, v) => env.setSentinelVar(id, k, v), forget: (id) => env.forgetSentinel(id) });
+  const varsOf = (env: EnvVars): SentinelVars => ({ of: (id) => env.sentinelVars(id), names: (id, p, o) => env.sentinelNames(id, p, o), set: (id, k, v) => env.setSentinelVar(id, k, v), forget: (id) => env.forgetSentinel(id), pod: () => env.podVars(), setPod: (k, v) => env.setPodVar(k, v) });
 
   it('lie over the project’s for its scripts and its chat, show names only, and go with it', async () => {
     const holder: { env?: EnvVars } = {};
@@ -284,6 +284,28 @@ describe('its own variables', () => {
     expect(() => s.sentinels.envSet(made.id, 'not a name', 'x')).toThrow('letters, digits and _');
     s.sentinels.remove(made.id);
     expect(env.sentinelVars(made.id)).toEqual({});
+  });
+
+  it('the pod’s reach every whale, over the project’s and under its own, by name only', async () => {
+    const holder: { env?: EnvVars } = {};
+    const live = (): SentinelVars => varsOf(holder.env!);
+    const s = setup({ envFor: () => ({ A: 'project', B: 'project', C: 'project' }), vars: { of: (id) => live().of(id), names: (...a) => live().names(...a), set: (...a) => live().set(...a), forget: (id) => live().forget(id), pod: () => live().pod!(), setPod: (...a) => live().setPod!(...a) } });
+    const env = (holder.env = kept(s.store));
+    const made = s.sentinels.create({ name: 'Script', projectId: 'api', steps: [{ kind: 'script', name: 'Run', command: 'true', timeoutSec: 60 }] as never });
+    expect(s.sentinels.podEnvSet('A', 'pod-secret-a')).toEqual(['A']);
+    expect(s.sentinels.podEnvSet('B', 'pod-secret-b')).toEqual(['A', 'B']);
+    s.sentinels.envSet(made.id, 'A', 'its-secret');
+    s.sentinels.start(made.id, 'you');
+    await until(() => s.ran.length > 0);
+    expect(s.ran[0]!.env).toMatchObject({ A: 'its-secret', B: 'pod-secret-b', C: 'project' });
+    expect(s.sentinels.varsIn(botChannel(made.id))!.vars).toEqual({ A: 'its-secret', B: 'pod-secret-b' });
+    const said = [s.store.getState(), s.sentinels.envNames(made.id), await s.sentinels.forRun(botChannel(made.id), ME)!.tools.variables(made.id)];
+    expect(said[1]).toMatchObject({ own: ['A'], pod: ['A', 'B'] });
+    expect(JSON.stringify(said)).not.toContain('pod-secret');
+    expect(env.secretValues()).toContain('pod-secret-b');
+    // They stay when a whale goes.
+    s.sentinels.remove(made.id);
+    expect(s.sentinels.podEnvSet('A', null)).toEqual(['B']);
   });
 
   it('it is tied to no project: it may use the variables of any, its own project’s first; on a factory it may not', async () => {

@@ -48,6 +48,8 @@ const WINDOW_ONLY: readonly Method[] = [
   'sentinel.storageOpen',
   'sentinel.runFileOpen',
   'sentinel.dataReveal',
+  'sentinel.fileOpen',
+  'sentinel.filesReveal',
   'plans.showConflict',
   'companion.openOnMac',
   'issues.openPull',

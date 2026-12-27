@@ -129,7 +129,7 @@ export function diagnose(input: DiagnoseInput): Diagnosis {
     case 'expired':
     case 'used':
     case 'cancelled':
-      return make({ problem: 'pairing-gone', title: 'That pairing is closed', body: input.refusal === 'used' ? 'Each pairing works for one phone, and that one was used.' : 'Pairings work for 10 minutes, and this one was closed or ran out.', tryThis: `On ${your}, open Settings › Phone › Pair a Phone… and scan the new code.`, retry: false, action: 'pair-again' });
+      return make({ problem: 'pairing-gone', title: 'That pairing is closed', body: input.refusal === 'used' ? 'Each pairing works for one phone, and that one was used.' : 'Pairings work for 10 minutes, and this one was closed or ran out.', tryThis: `On ${your}, open Settings › Devices › Phone › Pair a Phone… and scan the new code.`, retry: false, action: 'pair-again' });
     case 'unverified':
     case 'tries':
       return make({ problem: 'pairing-wrong', title: 'That code didn’t work', body: input.refusal === 'tries' ? 'There were too many tries with it.' : `The code or link didn’t match the pairing on ${your}.`, tryThis: `Check the code, or start a new pairing on ${your}.`, retry: false, action: 'pair-again' });
@@ -144,12 +144,12 @@ export function diagnose(input: DiagnoseInput): Diagnosis {
   if (input.online === false) return make({ problem: 'offline', title: 'This phone is offline', body: `It can’t reach the internet right now, so it can’t reach ${your} either.`, tryThis: 'Turn on Wi-Fi or mobile data, then try again.', retry: true, action: 'open-settings' });
 
   const r = input.report;
-  if (r?.removed) return make({ problem: 'removed', title: `${Your} doesn’t know this phone any more`, body: `It was removed on ${the} (Settings › Phone › Remove), or signed out.`, tryThis: `On ${your}, open Settings › Phone › Pair a Phone…, then pair again here.`, retry: false, action: 'pair-again' });
+  if (r?.removed) return make({ problem: 'removed', title: `${Your} doesn’t know this phone any more`, body: `It was removed on ${the} (Settings › Devices › Phone › Remove), or signed out.`, tryThis: `On ${your}, open Settings › Devices › Phone › Pair a Phone…, then pair again here.`, retry: false, action: 'pair-again' });
   if (r) {
     const relayTried = r.tried.some((t) => t.way === 'relay' && t.outcome !== 'skipped');
     // A pairing key nobody listens on: the pairing is closed (or the code is wrong).
     if (input.stage === 'pair' && r.found === 'no')
-      return make({ problem: 'pairing-gone', title: `${Your} isn’t offering that pairing`, body: 'Pairings work for 10 minutes and for one phone. This one may have run out, been used, or the code may be off.', tryThis: `On ${your}, open Settings › Phone › Pair a Phone… and scan the new code.`, retry: true, action: 'pair-again' });
+      return make({ problem: 'pairing-gone', title: `${Your} isn’t offering that pairing`, body: 'Pairings work for 10 minutes and for one phone. This one may have run out, been used, or the code may be off.', tryThis: `On ${your}, open Settings › Devices › Phone › Pair a Phone… and scan the new code.`, retry: true, action: 'pair-again' });
     const p2pFailed = r.tried.some((t) => t.way === 'p2p' && (t.outcome === 'unreachable' || t.outcome === 'refused' || t.outcome === 'timeout'));
     const relayDown = r.tried.some((t) => t.way === 'relay' && (t.outcome === 'unreachable' || t.outcome === 'not-found' || (t.outcome === 'skipped' && t.code === 'NO_RELAY')));
     if (r.found === 'yes' && p2pFailed && relayDown)

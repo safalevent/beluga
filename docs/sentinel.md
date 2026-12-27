@@ -239,6 +239,18 @@ Built in, each `{ id, name, icon, line, sentinel: SentinelDraft, then? }` (`then
 
 ---
 
+## Its own folder
+
+Each whale has one folder that stays from run to run: `~/.beluga/sentinel/files/<id>/` (`src/core/sentinel/whale-files.ts`). A run's own folder (`runs/<runId>/`) goes with the run; this one is never swept.
+
+- **What goes where.** `work/` is the whale's own: scripts it runs again, `notes.md`, saved data. Everything else in the folder is for the user.
+- **Who reaches it.** A script step gets the path as `$WHALE_FILES`. An agent step, and the whale's own chat, are told the path and what is in it, and may read and write there without asking, a Look whale too (`whaleFolder` in `src/agent/policy.ts`: links followed, secret names refused, other whales' folders stay private). In a project's main folder, where commands only read, it saves documents and notes there but no program, so nothing it writes can run in a later script step. A thought and a turn that only looks don't get the folder. A friend's whale gets it in its script steps only.
+- **What you see.** What a run made or changed outside `work/` is kept with the run (`Run.made`, 12 at most) and shows as cards with a preview under its message and on the run's page; a turn of its chat does the same (`BotMark.made`). About › My files has them all, with its scripts and notes folded. Hidden files, links and names that look like a secret's are never listed.
+- **Deleting.** The files are never deleted with the whale: they go to `Downloads/Beluga/<name>/Files`. On a factory the folder stays there.
+- **On a factory** its files are there. Their previews and contents come over the link when you look (20 MB at most each), and Save to Downloads brings one here. Only its owner reads them.
+- **Moving** takes them along, up to 20 MB each and 100 MB in all; the move says how many stayed, and the old folder is left where it was.
+- **Not done yet:** a factory that covers while your computer is off, another computer of yours that keeps the same whale, and a friend who shares it each have a folder of their own. Files made there don't come here.
+
 ## 7. Safety and limits
 
 - A sentinel is **yours**: made, changed and run only by you, your phone or your own agent. `forRun` gives friends nothing; a friend's agent never sees the tools or the state.
@@ -444,6 +456,6 @@ A sentinel can send a prompt into one of your own chats: "Send XYZ every day at 
 - **Only a chat that is yours alone (owner-only).** A woken turn runs with your whole scope, so `wakeRefusal` refuses a chat of another person and a chat you share with a contributor (a viewer is fine). At create it is an error; at run time (shared after) the run is refused and the sentinel pauses with the reason.
 - **The loop guard.** Each run starts its own chain (`sentinel:<id>:<run>`) and delivers once per run. A `claude-finished` sentinel never starts again from a turn its own prompt started, or one that the woken chat's messages to other chats started, so a sentinel that wakes the chat it watches does not wake it again; your own turn there still starts it.
 - **Usage limits.** The woken turn is the chat's own, not the run's conversation: it stays in Unread, and when it stops on your usage limit, auto-continue (`core/auto-continue.ts`) sends "Continue where you left off." once the limit resets, with its own guards (off everywhere, in this chat or this session, too late, once per stop, and no second send on a guessed reset). The sentinel's run fails on that stop; its next time comes as scheduled.
-- **No switch.** Chat schedules left Settings › Experimental (BLG-1023). An off mark an older Beluga saved (`-chat-schedules` in `experiments`) is ignored. Only a Beluga with no way to wake a chat (no `SentinelWake` wired) refuses chat steps; there a sentinel with one waits, its trigger starting nothing.
+- **No switch.** Chat schedules left Settings › Advanced › Experimental (BLG-1023). An off mark an older Beluga saved (`-chat-schedules` in `experiments`) is ignored. Only a Beluga with no way to wake a chat (no `SentinelWake` wired) refuses chat steps; there a sentinel with one waits, its trigger starting nothing.
 - **Only a chat that is yours alone, where it lands.** A main checkout that moved on to a chat delivers there, so that chat is checked too (`wakeRefusal`, and again in `deliverFromSentinel`). A friend's message never carries `origin.sentinel` (it is dropped as it arrives), so only your own sentinels' prompts read as your user's.
 - **A one-time trigger.** Turning one on after its moment is refused (it would never run); after it ran, `missed` alone can still change.

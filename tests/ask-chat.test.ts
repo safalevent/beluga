@@ -35,7 +35,7 @@ describe('assistant.ask', () => {
     const { a, session } = make();
     const id = ask(session, 'what broke the build?');
     expect(a.forRun(assistantChannel(id), ME)?.ask).toBe(true);
-    expect(a.forRun(assistantChannel(a.newChat()), ME)?.ask).toBeUndefined();
+    expect(a.forRun(assistantChannel(a.newChat({ auto: true })), ME)?.ask).toBeUndefined();
   });
 
   it('keeps only the newest ASK_CHATS_KEPT Ask chats', async () => {

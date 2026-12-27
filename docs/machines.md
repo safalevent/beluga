@@ -10,7 +10,7 @@ It isn't the browser version: nothing about the app comes from the computer. Onl
 what it shows cross your end-to-end link, so the app feels like a Mac app because it is one. When
 to use which: [Beluga on a server](headless.md#a-computer-of-yours-or-a-browser).
 
-Everything here is in **Settings › Your Computers**.
+Everything here is in **Settings › Devices**.
 
 ## Adding a computer
 
@@ -133,7 +133,7 @@ copy, so there is never a second you on the network. The copy asks once what it 
 - **Start Fresh.** The copied account goes into a folder in `~/.beluga` (it is kept, not deleted),
   and this computer starts as someone new.
 
-**This Mac Is Me**, in Settings › Your Computers, is for one case only: the computer the copy came
+**This Mac Is Me**, in Settings › Devices, is for one case only: the computer the copy came
 from no longer runs Beluga as you (you replaced it). Then this computer becomes you on the network.
 From a terminal: `beluga computers make-mine` or `beluga computers start-fresh`.
 
@@ -174,7 +174,7 @@ chat's final answer comes back into the conversation that asked, as a friend's a
 
 ## When you quit Beluga
 
-**Keep Running**, in Settings › Your Computers, keeps Beluga running on this Mac after you quit the
+**Keep Running**, in Settings › Devices, keeps Beluga running on this Mac after you quit the
 app, and starts it again when you log in. Your other devices and your phone still reach this Mac
 while the app is closed. It is off on a Mac you use, and on by itself on a computer of yours.
 
@@ -182,7 +182,7 @@ while the app is closed. It is off on a Mac you use, and on by itself on a compu
 
 ### Run New Work On
 
-**Settings › Your Computers › Run New Work On** says where the worktrees, runs, plans and
+**Settings › Devices › Run New Work On** says where the worktrees, runs, plans and
 whales you start from now on go:
 
 - **This Mac** (the computer in front of you), the default.
@@ -304,7 +304,7 @@ a sync replaces or removes a file, the old copy stays in `~/.beluga/env-replaced
 readable only by you; it is never sent. New worktrees copy the files from the main folder as always.
 Your variables from **Settings › Environment** go the same way.
 
-**Settings › Your Computers › Keep the Same .env Files and Variables** says so, and turning it off
+**Settings › Devices › Keep the Same .env Files and Variables** says so, and turning it off
 on one device turns it off on all of them. Values are never logged, never in a message, and never on
 the phone. Keys, certificates, anything in `.ssh` or `.aws`, links, and Beluga's own files are never
 sent, and the receiving device checks this again.
@@ -321,7 +321,7 @@ the project's page) asks with **their names only**:
 - **••• › Always for This Project**: sent without asking from then on, to your own computers. A
   factory has its own Always (`docs/factory.md`).
 
-**Settings › Your Computers › Env files sent without asking** lists the projects you said always
+**Settings › Devices › Env files sent without asking** lists the projects you said always
 for, and **Ask Again** takes it back. Values are never logged, never in an ask, and never on the
 phone. Templates (`.env.example`…) are ordinary files and aren't asked about. Keys, certificates,
 anything in `.ssh` or `.aws`, and Beluga's own files are never sent, whatever you choose.

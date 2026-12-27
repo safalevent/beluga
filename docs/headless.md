@@ -99,7 +99,7 @@ beluga service install
 - **The Beluga app on a computer of yours**: the app puts the same service in place by itself, so
   Beluga keeps running when you quit the app and starts when you log in. When the app opens, it
   joins that Beluga; when it quits, it hands its own Beluga over to the service. On your own app
-  Mac it's off until you turn it on. Settings › Your Computers › When You Quit Beluga › Keep
+  Mac it's off until you turn it on. Settings › Devices › When You Quit Beluga › Keep
   Running turns it on or off; off stops Beluga fully when you quit (BLG-1329).
 - **A container, or no systemd**: run `beluga up --foreground` as the container's command, or
   `beluga up`, which runs until the computer restarts.
@@ -148,7 +148,7 @@ your identity. From then on the server lets in the Beluga apps you signed, and n
 phones. `beluga computers forget <name>` forgets one, on any of them: it's cut off there at once,
 and on your other devices as soon as they hear.
 
-If you can already `ssh` into the server, you can skip all of this: Settings › Your Computers ›
+If you can already `ssh` into the server, you can skip all of this: Settings › Devices ›
 Add a Computer… › Over SSH installs Beluga there, starts it and pairs it in one step. Everything a
 computer of yours does (Run New Work On, Runs on, .env files, ports, moving work, being on your
 friends network):

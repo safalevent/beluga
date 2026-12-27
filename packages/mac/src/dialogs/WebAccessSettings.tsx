@@ -116,10 +116,9 @@ export function WebAccessSettings() {
     ...(ways.tailscale || way === 'tailscale' ? [{ value: 'tailscale' as const, label: 'Tailscale' }] : []),
     { value: 'public' as const, label: 'Public link' },
   ];
-  const intro = 'The whole app in any browser: on this computer, over SSH, on your tailnet or through a public link.';
   return (
     <Group title="Web access">
-      <Row label="Open Beluga in a browser" detail={manage ? `${intro} Each browser is let in once by its own link, and you can remove it any time.` : `${intro} Browsers are let in and removed from the Beluga app, or with beluga web on the computer Beluga runs on.`}>
+      <Row label="Open Beluga in a browser" detail={manage ? 'Each browser gets in with its own link. You can remove it any time.' : 'Browsers are let in and removed from the Beluga app, or with beluga web on the computer Beluga runs on.'}>
         {manage ? <Switch on={on} onChange={(v) => void turn(v)} label="Open Beluga in a browser" /> : <span />}
       </Row>
       {manage && on ? (
@@ -172,34 +171,36 @@ export function WebAccessSettings() {
         </div>
       ) : null}
       {error ? <div className={p.error}>{error}</div> : null}
-      <div className={p.inSettings}>
-        <div className={p.devices} aria-label="Browsers let in" role="list">
-          {sessions.length === 0 ? (
-            <div className={p.empty}>No browsers yet.</div>
-          ) : (
-            sessions.map((b) => (
-              <div key={b.id} className={p.device} role="listitem">
-                <div className={p.deviceHead}>
-                  <span className={p.deviceMark} aria-hidden="true">
-                    <Icon name="globe" size={16} />
-                  </span>
-                  <span className={p.deviceText}>
-                    <span className={p.deviceName}>{b.name}</span>
-                    <span className={p.dim}>
-                      Let in {ago(b.createdAt, now)} · seen {ago(b.lastSeenAt, now)}
+      {on || sessions.length ? (
+        <div className={p.inSettings}>
+          <div className={p.devices} aria-label="Browsers let in" role="list">
+            {sessions.length === 0 ? (
+              <div className={p.empty}>No browsers yet.</div>
+            ) : (
+              sessions.map((b) => (
+                <div key={b.id} className={p.device} role="listitem">
+                  <div className={p.deviceHead}>
+                    <span className={p.deviceMark} aria-hidden="true">
+                      <Icon name="globe" size={16} />
                     </span>
-                  </span>
-                  {manage ? (
-                    <Button size="small" variant="quiet" disabled={!!busy} aria-label={`Remove ${b.name}`} onClick={() => void run('Removing…', () => client.api.web['sessions.revoke'](b.id))}>
-                      Remove
-                    </Button>
-                  ) : null}
+                    <span className={p.deviceText}>
+                      <span className={p.deviceName}>{b.name}</span>
+                      <span className={p.dim}>
+                        Let in {ago(b.createdAt, now)} · seen {ago(b.lastSeenAt, now)}
+                      </span>
+                    </span>
+                    {manage ? (
+                      <Button size="small" variant="quiet" disabled={!!busy} aria-label={`Remove ${b.name}`} onClick={() => void run('Removing…', () => client.api.web['sessions.revoke'](b.id))}>
+                        Remove
+                      </Button>
+                    ) : null}
+                  </div>
                 </div>
-              </div>
-            ))
-          )}
+              ))
+            )}
+          </div>
         </div>
-      </div>
+      ) : null}
     </Group>
   );
 }

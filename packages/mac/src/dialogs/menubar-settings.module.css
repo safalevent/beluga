@@ -1,4 +1,4 @@
-/* Settings › Menu Bar: the whale in a light and a dark menu bar, twice its real size. */
+/* Settings › Appearance › Menu Bar: the whale in a light and a dark menu bar, twice its real size. */
 .stage {
   display: grid;
   grid-template-columns: 1fr 1fr;

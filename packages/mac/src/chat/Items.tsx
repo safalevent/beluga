@@ -653,7 +653,7 @@ function TurnCard({
               </div>
             ))}
           </StepsFold>
-          {/* MCP Apps (Settings › Experimental): a UI tool's page, kept in sight when the steps fold. */}
+          {/* MCP Apps (Settings › Advanced › Experimental): a UI tool's page, kept in sight when the steps fold. */}
           <McpApps item={item} running={running} />
           {/* What it still waits on from other people's Claudes, before its answer (which comes last). */}
           {openTasks.map((t) => (

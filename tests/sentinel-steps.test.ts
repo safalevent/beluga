@@ -321,7 +321,7 @@ describe('Message a chat', () => {
     const told: Array<[string, string]> = [];
     const chat: SentinelChat = {
       post: (to, text) => {
-        if (opts.off) throw new Error('The Beluga network is off: turn it on in Settings › Network');
+        if (opts.off) throw new Error('The Beluga network is off: turn it on in Settings › People & access');
         posted.push([to, text]);
       },
       nameOf: (to) => (to === 'group:g1' ? 'Launch crew' : undefined),

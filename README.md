@@ -128,7 +128,7 @@ Plain Markdown gets the same care: tables sort and turn into charts, JSON folds,
     <img src="assets/mac/fire-still.png" alt="On Max effort the dark message box burns with red pixel fire: pixels fly from the caret as you type, the fire flares gold when you type fast, and the words you delete burst into falling pixels" width="600">
   </picture>
 </p>
-<p align="center"><sub><b>Max effort</b> puts fire around the message box, so you can see at a glance which effort you're on: pixels fly as you type, it flares when you type fast, and what you delete bursts. Choose pixel fire or smooth flames, or turn it off, in <b>Settings › Fire &amp; Confetti</b>.</sub></p>
+<p align="center"><sub><b>Max effort</b> puts fire around the message box, so you can see at a glance which effort you're on: pixels fly as you type, it flares when you type fast, and what you delete bursts. Choose pixel fire or smooth flames, or turn it off, in <b>Settings › Appearance › Fire &amp; Confetti</b>.</sub></p>
 
 ## Ask a friend's agent
 
@@ -260,13 +260,13 @@ A phone app shows what Beluga on your computer is doing and lets you answer what
 </p>
 <p align="center"><sub>Your Beluga app stays on the computer in front of you. The work runs on the computer you pick.</sub></p>
 
-Your Beluga app stays on the computer in front of you, with its own windows and shortcuts. Your other computers, a Mac mini, an AWS or Azure server, a Linux box, do the work: worktrees, Claude Code runs, plans, whales and dev servers run there, and your desktop app and phone show it live. One setting sends all new work to a computer (Settings › Your Computers › Run New Work On, or Best Available for whichever has the most room), or pick per task with **Runs on**, beside the mode and model.
+Your Beluga app stays on the computer in front of you, with its own windows and shortcuts. Your other computers, a Mac mini, an AWS or Azure server, a Linux box, do the work: worktrees, Claude Code runs, plans, whales and dev servers run there, and your desktop app and phone show it live. One setting sends all new work to a computer (Settings › Devices › Run New Work On, or Best Available for whichever has the most room), or pick per task with **Runs on**, beside the mode and model.
 
 ### Set one up
 
 If you can `ssh` into it, it's two steps:
 
-1. In Beluga, **Settings › Your Computers › Add a Computer… › Over SSH**: pick the host from your ssh config (or type `you@host`) and press **Add**. Beluga installs itself there and starts.
+1. In Beluga, **Settings › Devices › Add a Computer… › Over SSH**: pick the host from your ssh config (or type `you@host`) and press **Add**. Beluga installs itself there and starts.
 2. Check that the four pictures match and press **Join**.
 
 Without SSH, run `beluga pair --computer` on the computer and use **Link or Code** instead. If Claude isn't signed in there yet, its row says so: [sign it in once](docs/headless.md#signing-claude-in-on-a-server).

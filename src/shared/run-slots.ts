@@ -1,5 +1,5 @@
 /**
- * How many conversations your Claude works in at once (Settings › Claude › Working at once). A
+ * How many conversations your Claude works in at once (Settings › Advanced › Limits). A
  * message past the limit waits for one of them to finish, and its card says so (see slotWait).
  */
 export const PARALLEL_RUNS_DEFAULT = 10;

@@ -1,4 +1,5 @@
 import { fromPhone } from '../core/client-context.js';
+import { documentMime } from '../core/sentinel/columns.js';
 import { busyChannels } from '../core/board/work.js';
 import { type RunSummary, sentinelChatChannel } from '../core/sentinel/model.js';
 import { needWhales, whalesOf } from '../core/friend-share/whales.js';
@@ -71,6 +72,8 @@ const HERE = {
   // Names only; a value goes in and never comes back out. Its own are this computer's, for one on a factory too.
   'sentinel.envGet': (s, id) => needSentinel(s).envNames(id),
   'sentinel.envSet': (s, id, key, value) => needSentinel(s).envSet(id, key, value ?? null),
+  'sentinel.podEnvGet': (s) => needSentinel(s).podEnvNames(),
+  'sentinel.podEnvSet': (s, key, value) => needSentinel(s).podEnvSet(key, value ?? null),
   'sentinel.metricRead': (s, id, name, since) => needSentinel(s).metricRead(id, name, since),
   // The phone gets what fits a frame of its link (text cut, bigger bytes refused).
   'sentinel.document': (s, id, metric, column, name) => needSentinel(s).document(id, metric, column, name, fromPhone() ? DOCUMENT_TO_PHONE : undefined),
@@ -87,6 +90,15 @@ const HERE = {
   'sentinel.runFile': (s, runId, name) => needSentinel(s).runFile(runId, name, fromPhone() ? DOCUMENT_TO_PHONE : undefined),
   'sentinel.runFileOpen': (s, runId, name, how) => {
     (how === 'reveal' ? revealInFinder : systemOpen)(needSentinel(s).runFilePath(runId, name));
+  },
+  'sentinel.file': (s, id, name, max) => needSentinel(s).whaleFile(id, name, fromPhone() ? Math.min(max ?? DOCUMENT_TO_PHONE, DOCUMENT_TO_PHONE) : max),
+  'sentinel.fileOpen': async (s, id, name, how) => {
+    // A script, or a kind Beluga doesn't know, is shown in its folder: opening it could run it.
+    const reveal = how === 'reveal' || documentMime(name) === 'application/octet-stream';
+    (reveal ? revealInFinder : systemOpen)(await needSentinel(s).whaleFileHere(id, name));
+  },
+  'sentinel.filesReveal': (s, id) => {
+    systemOpen(needSentinel(s).whaleFolder(id));
   },
   'sentinel.dataExport': (s, id, what) => {
     revealInFinder(needSentinel(s).dataExport(id, what));
@@ -131,8 +143,8 @@ const HERE = {
   },
 } satisfies SentinelHandlers;
 
-/** Those whose first argument isn't a sentinel or a run, and the variables: never sent to a factory. */
-const NO_SENTINEL: ReadonlySet<string> = new Set(['sentinel.shareAnswer', 'sentinel.shareSend', 'sentinel.envGet', 'sentinel.envSet', 'sentinel.create', 'sentinel.answer', 'sentinel.recipes', 'sentinel.forChat', 'sentinel.setRunAtOnce', 'sentinel.syncList', 'sentinel.syncRuns', 'sentinel.syncNow', 'sentinel.setCover', 'sentinel.coverSay', 'sentinel.coverTake', 'sentinel.coverChunk', 'sentinel.moveChunk', 'sentinel.moveReceive', 'sentinel.moveLand', 'sentinel.chatNew', 'sentinel.chatOpen', 'sentinel.chatClear', 'sentinel.chatDelete']);
+/** Those whose first argument isn't a sentinel or a run, the variables, and opening a file of its own (which brings it here): never sent to a factory. */
+const NO_SENTINEL: ReadonlySet<string> = new Set(['sentinel.fileOpen', 'sentinel.shareAnswer', 'sentinel.shareSend', 'sentinel.envGet', 'sentinel.envSet', 'sentinel.podEnvGet', 'sentinel.podEnvSet', 'sentinel.create', 'sentinel.answer', 'sentinel.recipes', 'sentinel.forChat', 'sentinel.setRunAtOnce', 'sentinel.syncList', 'sentinel.syncRuns', 'sentinel.syncNow', 'sentinel.setCover', 'sentinel.coverSay', 'sentinel.coverTake', 'sentinel.coverChunk', 'sentinel.moveChunk', 'sentinel.moveReceive', 'sentinel.moveLand', 'sentinel.chatNew', 'sentinel.chatOpen', 'sentinel.chatClear', 'sentinel.chatDelete']);
 
 /** A call about a sentinel that lives on a factory you're in goes there (core/sentinel/guests.ts); the rest is done here. */
 const orThere = <M extends SentinelMethod>(method: M, here: (s: Session, ...args: Args<M>) => unknown) =>

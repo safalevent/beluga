@@ -23,7 +23,7 @@ import { leanRun, stableStart } from '../lean-run.js';
 export const LOCAL_PROVIDER = 'beluga-local';
 export const LOCAL_KEY_VAR = 'BELUGA_LOCAL_MODEL_KEY';
 
-const GONE = `That local model isn't set up on ${THIS_COMPUTER} any more. Pick another in Settings › Local models.`;
+const GONE = `That local model isn't set up on ${THIS_COMPUTER} any more. Pick another in Settings › Agent › Local models.`;
 
 /** Where the tool sends OpenAI-format requests, and the token it sends. */
 export interface AgentWire {

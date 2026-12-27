@@ -9,6 +9,7 @@ import { type AgentRuntime, CompletionError, type CompletionRequest, type Runtim
 import { sideCalls } from '../src/agent/side-calls.js';
 import type { AgentBackend } from '../src/agent/types.js';
 import { MacAssistant } from '../src/core/assistant/assistant.js';
+import { assistantChannel } from '../src/shared/assistant.js';
 import { agentForAsk } from '../src/core/gateway/serve.js';
 import { Session } from '../src/core/session.js';
 import { ShareService } from '../src/core/shares.js';
@@ -138,13 +139,14 @@ describe('Your Mac runs on your default agent', () => {
   it('puts it on the place, and resumes only a session of that same agent', () => {
     const store = new Store(initialState('room'));
     const a = new MacAssistant({ store, dir: tmp(), selfId: () => 'me' });
-    const place = a.place();
+    const channel = assistantChannel(a.newChat({ ask: true }));
+    const place = a.place(channel);
     expect(place.agent).toEqual(CLAUDE);
     place.onSession('claude-session');
-    expect(a.place().resume).toBe('claude-session');
+    expect(a.place(channel).resume).toBe('claude-session');
     store.dispatch({ type: 'prefs', prefs: { defaultAgent: CODEX } });
-    expect(a.place().agent).toEqual(CODEX);
-    expect(a.place().resume).toBeUndefined();
+    expect(a.place(channel).agent).toEqual(CODEX);
+    expect(a.place(channel).resume).toBeUndefined();
     expect(a.forChat('dm:bob', 'me')?.place.agent).toEqual(CODEX);
     a.stop();
   });

@@ -82,6 +82,3 @@
 .close:focus-visible {
   opacity: 1;
 }
-.add {
-  flex: none;
-}

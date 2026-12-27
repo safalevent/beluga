@@ -22,7 +22,7 @@ async function openThere(page: Page, box = true): Promise<void> {
   await expect(sidebar(page)).toBeVisible();
   await page.keyboard.press('Meta+,');
   const settings = page.getByRole('dialog', { name: 'Settings' });
-  await settings.getByRole('button', { name: 'Your Computers', exact: true }).click();
+  await settings.getByRole('button', { name: 'Devices', exact: true }).click();
   await settings.getByRole('button', { name: 'Open webhook-retries on build-box' }).click();
   await expect(settings).toBeHidden();
   await expect(tag(page)).toBeVisible();

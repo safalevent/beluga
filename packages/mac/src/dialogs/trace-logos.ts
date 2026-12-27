@@ -1,7 +1,7 @@
 import type { TraceProviderId } from '@beluga/shared/trace-destinations.js';
 
 /**
- * Each trace tool's own mark (Settings › Traces), as SVG paths: Simple Icons (CC0) for PostHog,
+ * Each trace tool's own mark (Settings › Connections › Traces), as SVG paths: Simple Icons (CC0) for PostHog,
  * LangChain, Pydantic, Sentry, New Relic, Datadog, Databricks and OpenTelemetry; Braintrust's,
  * Langfuse's and Arize's from their own repos; Ratel's from its brand kit. `fill` is the brand's colour,
  * `currentColor` where the mark is black (it follows the text); `dark` is used in dark mode when the

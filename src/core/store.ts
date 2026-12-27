@@ -508,7 +508,6 @@ export interface Prefs {
   /** Sort chats into Inbox, Working, Later and Settled (core/triage). Off: nothing settles, and triage.json only keeps Remind Me Later. */
   readonly chatCategories: boolean;
   /** A proposal (core/assistant): every chat with no project can use this computer's tools, and Your Mac's chats move into Chats. */
-  readonly yourMacInChats: boolean;
   /** Where a chat that newly comes to the Inbox goes, with the categories on (shared/inbox-order.ts). */
   readonly inboxNewChats: InboxNewChats;
   /** A merged PR settles its chat. */
@@ -1060,7 +1059,6 @@ export const DEFAULT_PREFS: Prefs = {
   whenDone: WHEN_DONE_DEFAULT,
   threadLimits: THREAD_LIMITS_DEFAULT,
   chatCategories: false,
-  yourMacInChats: false,
   inboxNewChats: INBOX_NEW_CHATS_DEFAULT,
   settleOnMerge: true,
   settleIdleDays: SETTLE_IDLE_DAYS_DEFAULT,

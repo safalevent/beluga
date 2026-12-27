@@ -24,12 +24,14 @@ test('start a worktree on Antigravity, approve a command, answer its question, s
   await page.keyboard.press('Meta+,');
   const settings = page.getByRole('dialog');
   await settings.getByRole('button', { name: 'Agent', exact: true }).click();
+  await settings.getByRole('tab', { name: 'Agents & Accounts', exact: true }).click();
   await expect(settings.getByTestId('settings-agent-antigravity')).toHaveCount(0);
   await expect(settings.getByTestId('acp-agent-antigravity')).toContainText('Ready', { timeout: 15_000 });
   if (shots) {
     await settings.getByTestId('acp-agent-antigravity').scrollIntoViewIfNeeded();
     await page.screenshot({ path: `${shots}/antigravity-01-settings-agent.png` });
   }
+  await settings.getByRole('tab', { name: 'Your Agent', exact: true }).click();
   const ask = settings.getByRole('switch', { name: 'Self approval' });
   if ((await ask.getAttribute('aria-checked')) !== 'true') await ask.click();
   await expect(ask).toHaveAttribute('aria-checked', 'true');

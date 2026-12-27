@@ -13,11 +13,11 @@ import { Sheet } from './Sheet';
 import { haptic, IconBadge, Pill, Press, T } from './ui';
 
 /**
- * Your Mac's chats on the phone (1.14, BLG-102's tabs): every one in the Mac's tab order, New chat
- * on top, and a chat deleted for good after asking. Opening one here doesn't move the Mac's tab.
+ * Your Mac's chats on the phone (1.14): the ones it still has (Ask chats; an older Mac lists all of
+ * its tabs), New chat on top, and a chat deleted for good after asking. Opening one here doesn't move the Mac's tab.
  */
 
-/** A new empty chat on your Mac (its tab opens there too), opened here. */
+/** A new empty chat on your Mac (in its Chats), opened here. */
 export function newMacChat(open: (href: string) => void = (h) => router.push(h as never)): void {
   haptic.commit();
   void store.call<string>(calls.newMacChat(), { queue: false }).then(
@@ -84,7 +84,7 @@ export function MacChatsSheet({ visible, onClose, current, window = false }: { r
             <T v="title" style={{ fontSize: 20 }}>
               {w.Your}’s chats
             </T>
-            <T v="caption">The same chats as the tabs on {w.your}</T>
+            <T v="caption">The chats with {w.your}</T>
           </View>
         </View>
       }

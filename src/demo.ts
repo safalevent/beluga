@@ -372,7 +372,7 @@ export async function createDemoWorkspaces(): Promise<WorkspaceManager> {
       'README.md': '# Landing page\n\nMarketing site for the launch. Built with Astro.\n\n## Develop\n\n- `npm run dev` to preview\n- Copy lives in `content/`\n- The brand brief is in `docs/brand-brief.pdf`\n\n| Page | Status |\n| --- | --- |\n| Hero | **new** |\n| Pricing | draft |\n',
       'public/hero-shot.png': demoScreenshot(),
       'docs/brand-brief.pdf': demoPdf(),
-      // A component for live previews (Settings › Experimental), drawn with the Mac app's own React.
+      // A component for live previews (Settings › Advanced › Experimental), drawn with the Mac app's own React.
       'src/components/Hero.tsx': DEMO_HERO_TSX,
       'src/components/hero.css': DEMO_HERO_CSS,
       'src/components/Badges.tsx': DEMO_BADGES_TSX,

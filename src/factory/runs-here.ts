@@ -301,7 +301,7 @@ export class FactoryRuns implements FactoryExtension {
     const token = !git.book.hasToken(owner) && !git.book.hasToken(FACTORY_GIT);
     if (!name && !token) return undefined;
     this.gitNoted.add(noted);
-    const where = `Settings › Your Computers › ${this.deps.name()} › Accounts`;
+    const where = `Settings › Devices › ${this.deps.name()} › Accounts`;
     return [
       name ? `[Beluga: the member this turn works for has no commit name on this factory yet, so git commit may say “Author identity unknown”. Their Beluga asks them for it, or they set it in ${where}; it counts from the next message. Never make up an author or take one from the git log.]` : '',
       token ? `[Beluga: the member this turn works for is not signed in to GitHub on this factory, so git push and gh do not work here. Use user_computer with push_branch (their computer pushes it), or they sign in at ${where}.]` : '',

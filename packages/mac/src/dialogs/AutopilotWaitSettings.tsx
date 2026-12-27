@@ -16,8 +16,8 @@ export function AutopilotWaitSettings() {
   const values = AUTOPILOT_WAIT_CHOICES.includes(saved) ? AUTOPILOT_WAIT_CHOICES : [...AUTOPILOT_WAIT_CHOICES, saved].sort((a, b) => (a || Infinity) - (b || Infinity));
   const detail =
     saved === AUTOPILOT_WAIT_NEVER
-      ? 'Questions and plans your agent asks you wait until you answer, on Autopilot too.'
-      : `On Autopilot, a question or plan you leave for ${autopilotWaitWords(saved)} is skipped and your agent carries on. Step by Step, Check-ins and chats always wait for you.`;
+      ? 'Questions and plans wait until you answer.'
+      : 'After that, your agent carries on without it. Chats always wait for you.';
   return (
     <Group title="Autopilot">
       <Row label="Wait for your answer" detail={detail}>
@@ -38,7 +38,7 @@ function StandInNote() {
   const note = useStandInNote();
   return (
     <>
-      <Row label={STAND_IN_NOTE_LABEL} detail="Optional. On Full Autopilot, another agent answers your agents' questions for you. Tell it what to favour, like “prefer small changes” or “pick Postgres over SQLite”. It still never allows deleting, spending or publishing.">
+      <Row label={STAND_IN_NOTE_LABEL} detail="For Full Autopilot, like “prefer small changes”. It never allows deleting, spending or publishing.">
         {note.shown ? (
           <Button size="small" onClick={note.remove}>
             Remove

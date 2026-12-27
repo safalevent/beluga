@@ -27,7 +27,7 @@ export interface SignInPage {
 }
 
 /** Where the owner makes a pairing code for a sign-in that came by this route. */
-export const howToPair = (route: Route): string => `Settings › External agents › Make a Code, or \`beluga mcp pair${route === 'remote' ? ' --remote' : ''}\` in a terminal`;
+export const howToPair = (route: Route): string => `Settings › Connections › External agents › Make a Code, or \`beluga mcp pair${route === 'remote' ? ' --remote' : ''}\` in a terminal`;
 
 /** A sign-in that stopped: a short title, then one sentence on what to do next. */
 export interface SignInStop {

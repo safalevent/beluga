@@ -6,6 +6,7 @@ import { Avatar, Button, IconButton } from '../components/ui.js';
 import { asksPassphrase, chooseOpenPath, chooseSavePath, refreshAccount, takeAccount, useAccount, whenWords } from '../lib/account.js';
 import { toast, useBeluga } from '../lib/beluga.js';
 import { thisComputer } from '../lib/os-words.js';
+import { NameRow, PictureRow } from './ProfileRows.js';
 import { Group, Row } from './settings-controls.js';
 import s from './settings.module.css';
 
@@ -24,7 +25,21 @@ export function AccountSettings() {
   const { client } = useBeluga();
   const account = useAccount(client);
   const [sheet, setSheet] = useState<Sheet>();
-  if (!account) return <Group title="Your account"><Row label="Your account" detail="Accounts are kept by the Beluga app on this computer." /></Group>;
+  const you = (
+    <Group title="You">
+      <NameRow />
+      <PictureRow />
+    </Group>
+  );
+  if (!account)
+    return (
+      <>
+        {you}
+        <Group title="Your account">
+          <Row label="Your account" detail="Accounts are kept by the Beluga app on this computer." />
+        </Group>
+      </>
+    );
   const me = account.accounts.find((a) => a.active);
   const others = account.accounts.filter((a) => !a.active);
   const menu: ActionItem[] = [
@@ -33,6 +48,7 @@ export function AccountSettings() {
   ];
   return (
     <>
+      {you}
       <Group title="Your account">
         <Row
           name
@@ -52,7 +68,7 @@ export function AccountSettings() {
         {others.length ? (
           others.map((a) => <OtherAccount key={a.peerId} account={a} onForget={() => setSheet({ kind: 'forget', account: a })} />)
         ) : (
-          <Row label="No other accounts" detail={`Sign out, then sign in with another account file: each account keeps its own friends, chats and devices on ${thisComputer()}.`} />
+          <Row label="No other accounts" detail="Sign out, then sign in with another account file." />
         )}
       </Group>
       {sheet?.kind === 'save' ? <SaveAccountSheet name={account.name ?? 'My account'} onDone={() => setSheet(undefined)} /> : null}

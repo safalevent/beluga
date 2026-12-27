@@ -8,7 +8,7 @@ import { z } from 'zod';
  * each can be left out of that one message.
  *
  * Data and pure rules only: the daemon applies them (core/workspace-controller.ts, core/board/work.ts),
- * and the screens show them (the box, the chat, Settings › Starter Prompts).
+ * and the screens show them (the box, the chat, Settings › Agent › Prompts).
  */
 
 export const STARTERS_MAX = 40;

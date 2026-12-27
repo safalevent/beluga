@@ -14,7 +14,7 @@ export function PromptsGroup() {
   const api = useApi();
   const prompts = useApp((st) => st.prompts);
   return (
-    <Group title="Prompts">
+    <Group title="Beluga’s prompts">
       {EDITABLE_PROMPTS.map((prompt) => {
         const state = prompts.find((p) => p.id === prompt.id);
         return (

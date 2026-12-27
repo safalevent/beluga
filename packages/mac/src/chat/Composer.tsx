@@ -74,6 +74,7 @@ import { useChatMentions, useMentionWorld, worktreeOf } from './Mention.js';
 import { taggableProjects } from './mentions.js';
 import { offeredPlaces } from '../machines/use-place-tags.js';
 import { useSkills } from './use-skills.js';
+import { useWorktreeFiles } from './use-worktree-files.js';
 import { BELUGA_COMMAND_NAMES } from './command-chip.js';
 import { caretAfterDraw, useDraftChips } from './draft-chips.js';
 import { useCaret } from './use-caret.js';
@@ -398,7 +399,7 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
     }
     leave();
   };
-  // The box's effects (Settings › Fire & Confetti): on Max effort by default, or everywhere.
+  // The box's effects (Settings › Appearance › Fire & Confetti): on Max effort by default, or everywhere.
   // `burning` is the fire itself; without it, only the confetti and pixels fly.
   // This conversation's own effort: another chat's pick never sets this box alight.
   const effortHere = effortIn(state, channel);
@@ -480,6 +481,7 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
   useEffect(() => {
     if (wsId && atDir !== undefined) void api.files.loadDir({ owner: state.selfId, share: shareNameOf(wsId), path: atDir });
   }, [wsId, atDir, state.selfId]);
+  const files = useWorktreeFiles(wsId, atDir !== undefined);
   // "@BLG-24": a task on your board (not in a workspace someone shared with you: their Claude has its own).
   const mentionWorld = useMentionWorld(channel, { tasks: !shared, project: state.project });
   // "@login": a chat of yours, or one shared with you (in a friend's worktree too: a copy of yours can go along, see send).
@@ -529,7 +531,7 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
             ...(state.view.kind === 'room' ? { agentTags: roomAgentTags(state.peers, state.selfId, runtimes) } : {}),
             friends: state.friends,
             projects: taggableProjects(state.projects, factoryHere ? home.store.getState().projects : []),
-            ...(wsId ? { entries: (dir: string) => state.dirCache[`${state.selfId}:${shareNameOf(wsId)}/${dir}`] } : {}),
+            ...(wsId ? { entries: (dir: string) => state.dirCache[`${state.selfId}:${shareNameOf(wsId)}/${dir}`], files } : {}),
             ...(mentionWorld.tasks ? { tasks: mentionWorld.tasks } : {}),
             ...(mentionWorld.places ? { places: offeredPlaces(mentionWorld.places, machine) } : {}),
             chats,
@@ -540,7 +542,7 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
             // This chat's keys first (BLG-965): "@" puts `$NAME` in the words, a chip.
             ...(keys.chatKeys.length ? { keys: keys.chatKeys } : {}),
           })),
-    [keys.chatKeys, buffer, caret, state.peers, state.selfId, state.dirCache, state.view.kind, state.projects, state.findable, state.friends, wsId, mentionWorld.tasks, mentionWorld.places, machine, chats, skills, skillsOn, canBtw, canScheduleHere, runtimes, claudeHere?.hint, factoryHere, home],
+    [keys.chatKeys, buffer, caret, state.peers, state.selfId, state.dirCache, state.view.kind, state.projects, state.findable, state.friends, wsId, files, mentionWorld.tasks, mentionWorld.places, machine, chats, skills, skillsOn, canBtw, canScheduleHere, runtimes, claudeHere?.hint, factoryHere, home],
   );
   const sug = useSuggestions(suggestions, buffer, (picked) => accept(picked));
 
@@ -911,6 +913,9 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
     // A chat picked: its mention written short, a chip with its title.
     const written = picked.kind === 'chat' ? boxChats(picked.value) : picked.value;
     set(written);
+    // A file found in another folder: that folder's listing makes its words a chip.
+    const folder = picked.kind === 'file' ? mentionDir(written.slice(0, caretAfter(picked, written)).trimEnd()) : undefined;
+    if (wsId && folder) void api.files.loadDir({ owner: state.selfId, share: shareNameOf(wsId), path: folder });
     // Picked in the middle of the words: the caret right after it, the rest as it was.
     if (picked.caret !== undefined) caretAfterDraw(ref, caretAfter(picked, written));
   }

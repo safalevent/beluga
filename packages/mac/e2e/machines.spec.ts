@@ -3,7 +3,7 @@ import { expect, test, type Page } from './fixtures.js';
 import { machineTag, newWorktreeNoChat } from './helpers.js';
 
 /**
- * Settings › Your Computers (BLG-780), on the demo's two computers (BLG-779): where new work runs,
+ * Settings › Devices (BLG-780), on the demo's two computers (BLG-779): where new work runs,
  * one main action to add a computer, and each computer with its icon, name, kind, status, load and
  * health, with the fix for what isn't ready.
  */
@@ -16,7 +16,7 @@ test('Your Computers lists the demo’s Mac mini and build-box, with Run New Wor
   await expect(page.getByRole('navigation', { name: 'Sidebar' })).toBeVisible();
   await page.keyboard.press('Meta+,');
   const pane = settings(page);
-  await pane.getByRole('button', { name: 'Your Computers', exact: true }).click();
+  await pane.getByRole('button', { name: 'Devices', exact: true }).click();
 
   await expect(pane.getByText('Run New Work On', { exact: true })).toBeVisible();
   await expect(pane.getByRole('button', { name: 'Add a Computer…' })).toBeVisible();
@@ -45,7 +45,7 @@ test('a factory’s invite pasted in Add a Computer opens Join a Factory with it
   await expect(page.getByRole('navigation', { name: 'Sidebar' })).toBeVisible();
   await page.keyboard.press('Meta+,');
   const pane = settings(page);
-  await pane.getByRole('button', { name: 'Your Computers', exact: true }).click();
+  await pane.getByRole('button', { name: 'Devices', exact: true }).click();
   await pane.getByRole('button', { name: 'Add a Computer…' }).click();
   const box = pane.getByRole('textbox', { name: 'The code your other device shows' });
   // A link of Beluga Pre's (BLG-1649) is a factory's too: Join a Factory opens, filled in (BLG-1652).
@@ -69,7 +69,7 @@ test('Set Up installs and signs a computer in from this Mac, each step shown', a
   await expect(page.getByRole('navigation', { name: 'Sidebar' })).toBeVisible();
   await page.keyboard.press('Meta+,');
   const pane = settings(page);
-  await pane.getByRole('button', { name: 'Your Computers', exact: true }).click();
+  await pane.getByRole('button', { name: 'Devices', exact: true }).click();
   const aws = pane.locator('[data-machine="de30a1c0ffee0002"]');
   await expect(aws.getByTestId('setup-needed')).toHaveText('gh isn’t ready on build-box');
   await expect(aws.getByText('gh auth login')).toHaveCount(0);
@@ -108,7 +108,7 @@ test('a computer’s worktree opens in the pane, tagged, and keeps its own state
   // The build-box's, from Your Computers.
   await page.keyboard.press('Meta+,');
   const pane = settings(page);
-  await pane.getByRole('button', { name: 'Your Computers', exact: true }).click();
+  await pane.getByRole('button', { name: 'Devices', exact: true }).click();
   await pane.getByRole('button', { name: 'Open webhook-retries on build-box' }).click();
   await expect(pane).toBeHidden();
   await expect(tag).toBeVisible();
@@ -264,7 +264,7 @@ test('a chat outside a project starts on the picked computer, and on Run New Wor
   await page.evaluate(() => localStorage.removeItem('beluga.runsOn.v1'));
   await page.keyboard.press('Meta+,');
   const settings = page.getByRole('dialog', { name: 'Settings' });
-  await settings.getByRole('button', { name: 'Your Computers', exact: true }).click();
+  await settings.getByRole('button', { name: 'Devices', exact: true }).click();
   await settings.getByRole('combobox', { name: 'Run New Work On' }).click();
   await page.getByRole('option', { name: 'Mac mini at home' }).click();
   await page.keyboard.press('Escape');
@@ -279,7 +279,7 @@ test('a chat outside a project starts on the picked computer, and on Run New Wor
 
   // Back to This Mac for what comes after.
   await page.keyboard.press('Meta+,');
-  await settings.getByRole('button', { name: 'Your Computers', exact: true }).click();
+  await settings.getByRole('button', { name: 'Devices', exact: true }).click();
   await settings.getByRole('combobox', { name: 'Run New Work On' }).click();
   await page.getByRole('option', { name: 'This Mac' }).click();
   await page.keyboard.press('Escape');

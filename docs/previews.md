@@ -2,7 +2,7 @@
 
 Your agent can show a component or a web page it built drawn live in its answer, and you can
 change its props beside it. It's Beluga's first experimental feature: off until you turn it on in
-**Settings › Experimental**, which explains what it changes and what it costs this computer. The
+**Settings › Advanced › Experimental**, which explains what it changes and what it costs this computer. The
 list of experiments is `src/shared/experiments.ts`; turning one on saves its id in
 `settings.experiments`.
 

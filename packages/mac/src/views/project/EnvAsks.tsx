@@ -19,7 +19,7 @@ const NO_SENDS: readonly EnvSendAsk[] = [];
 /**
  * A worktree made on one of your computers whose project folder there lacks .env files this Mac has
  * (BLG-800): their names only, then Send Once, Don't Send, or behind ••• Always for This Project
- * (Settings › Your Computers takes it back). Sent over the encrypted link, written 0600 there.
+ * (Settings › Devices takes it back). Sent over the encrypted link, written 0600 there.
  */
 function EnvSendRow({ ask }: { ask: EnvSendAsk }) {
   const { client } = useBeluga();
@@ -54,7 +54,7 @@ function EnvSendRow({ ask }: { ask: EnvSendAsk }) {
       <Button size="small" variant="quiet" disabled={busy} onClick={() => decide('never')}>
         Don’t Send
       </Button>
-      <ActionsDropdown items={[{ label: 'Always for This Project', hint: 'Settings › Your Computers takes it back', onSelect: () => decide('always') }]}>
+      <ActionsDropdown items={[{ label: 'Always for This Project', hint: 'Settings › Devices takes it back', onSelect: () => decide('always') }]}>
         <IconButton size="small" icon="more" label="More for sending env files" disabled={busy} />
       </ActionsDropdown>
     </div>

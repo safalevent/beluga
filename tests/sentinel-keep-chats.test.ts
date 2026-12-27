@@ -29,17 +29,6 @@ function store(chatLimit: number): Store {
 
 const mac = (s: Store, dir = tmp()): MacAssistant => new MacAssistant({ store: s, dir, selfId: () => 'me', system: pretendSystem(), claudeDir: tmp() });
 
-describe('Your Mac: a sentinel run’s chat', () => {
-  it('is never refused by Open chats, nor counted against yours', () => {
-    const s = store(30);
-    const m = mac(s);
-    for (let i = 0; i < 45; i++) m.newChat({ auto: true });
-    // 29 of your own still fit beside the first.
-    for (let i = 0; i < 29; i++) m.newChat();
-    expect(() => m.newChat()).toThrow(/30 Your Mac chats are open/);
-  });
-});
-
 describe('keepsChat', () => {
   const run = (id: string, state: 'done' | 'failed' | 'stopped' | 'running' | 'needs-you') => ({ id, state });
   it('every run; failed (and stopped) only; the latest only; never one still going', () => {
@@ -149,7 +138,7 @@ describe('a deleted chat takes its agent’s record with it', () => {
     const mine = rollout(codex, 'thread-mine');
     const other = rollout(codex, 'thread-other');
     const m = new MacAssistant({ store: codexStore(), dir: tmp(), selfId: () => 'me', system: pretendSystem(), claudeDir: tmp(), codexDir: codex });
-    const id = m.newChat();
+    const id = m.newChat({ auto: true });
     m.place(`mac:assistant:${id}`).onSession?.('thread-mine');
     await m.deleteChat(id);
     expect(existsSync(mine)).toBe(false);

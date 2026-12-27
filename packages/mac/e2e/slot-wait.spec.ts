@@ -1,7 +1,7 @@
 import { expect, test, type Page } from './fixtures.js';
 
 /**
- * Past the limit of conversations your Claude works in at once (Settings › Claude › Working at
+ * Past the limit of conversations your Claude works in at once (Settings › Agent › Working at
  * once), a message says it waits for a free Claude instead of "the current task", and offers to
  * start it now or change the limit.
  */
@@ -21,7 +21,8 @@ test('a message past the limit waits for a free Claude, and says so', async ({ p
   await expect(sidebar(page)).toBeVisible();
   await page.keyboard.press('Meta+,');
   const settings = page.getByRole('dialog');
-  await settings.getByRole('button', { name: 'Agent', exact: true }).click();
+  await settings.getByRole('button', { name: 'Advanced', exact: true }).click();
+  await settings.getByRole('tab', { name: 'Limits', exact: true }).click();
   const slider = settings.getByRole('slider', { name: 'Conversations at once' });
   await expect(slider).toHaveValue('10');
   await slider.scrollIntoViewIfNeeded();

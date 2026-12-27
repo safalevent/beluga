@@ -24,7 +24,7 @@ async function snap(page: Page, name: string): Promise<void> {
 
 async function openPane(page: Page): Promise<void> {
   await page.keyboard.press('ControlOrMeta+,');
-  await page.getByRole('button', { name: 'Your Computers' }).click();
+  await page.getByRole('button', { name: 'Devices', exact: true }).click();
   await page.locator('[data-factory]').getByRole('button', { name: 'Settings…' }).click();
   await expect(page.locator('[data-factory-settings]')).toBeVisible();
 }

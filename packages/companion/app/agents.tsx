@@ -37,7 +37,7 @@ const SHOWN: ReadonlyArray<{ key: Kind | 'all'; label: string }> = [
   { key: 'refused', label: 'Refused' },
 ];
 
-/** Settings › External agents (BLG-122): who holds a grant, stopping or revoking them, and what they did with who decided. */
+/** Settings › Connections › External agents (BLG-122): who holds a grant, stopping or revoking them, and what they did with who decided. */
 export default function Agents() {
   const w = useComputerWords();
   const { scrolled, onScroll } = useScrolled();

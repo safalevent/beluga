@@ -31,7 +31,7 @@ import s from '../../dialogs/settings.module.css';
 import c from '../../machines/machines.module.css';
 
 /**
- * Settings › Your Computers › a factory (BLG-1588): its own page, built with Settings' rows and
+ * Settings › Devices › a factory (BLG-1588): its own page, built with Settings' rows and
  * groups. New Chat on it is the one main action (BLG-1639); then Work (how much is there, what runs now),
  * People (presence, role as a value, Invite People… for admins, join requests,
  * Make Admin or Member and Remove… behind •••), My Sign-Ins There, and for admins its own sign-ins

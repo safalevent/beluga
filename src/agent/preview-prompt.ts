@@ -1,7 +1,7 @@
 import { PREVIEW_FENCE } from '../shared/preview/ref.js';
 
 /**
- * Teaching Claude live previews (Settings › Experimental › Live previews, src/preview): only told
+ * Teaching Claude live previews (Settings › Advanced › Experimental › Live previews, src/preview): only told
  * while the experiment is on, on your own runs, and never in its terminal (the fence would print
  * as text there).
  */

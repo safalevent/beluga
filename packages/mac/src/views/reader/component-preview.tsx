@@ -7,7 +7,7 @@ import { Segmented } from '../../components/ui.js';
 import { useApp } from '../../lib/beluga.js';
 
 /**
- * Files' Preview view of a component file (Settings › Experimental › Live previews): offered for a
+ * Files' Preview view of a component file (Settings › Advanced › Experimental › Live previews): offered for a
  * .tsx, .jsx, .vue or .svelte file of your own worktree that holds a component, beside its Source. Off: the
  * file shows as it always has.
  */

@@ -12,6 +12,7 @@ import { baseEnv } from '../peer-run.js';
 import type { NoticeEvent } from '../notify.js';
 import { type Named, mentionNote, personMentions } from '../person-mentions.js';
 import type { RunFolders } from './files.js';
+import type { WhaleFiles } from './whale-files.js';
 import type { AgentRef } from '../../protocol.js';
 import type { Effort } from '../../shared/settings-schema.js';
 import {
@@ -53,7 +54,7 @@ import { type Measured, keptWords, measureFrom, readOutput } from './metrics.js'
 import { asSentinel } from './acting.js';
 import { lookedAt } from './looked.js';
 import { headOf, tailOf } from '../text-cut.js';
-import { sentinelRunPrompt, stepMaterial } from './prompt.js';
+import { type RunBriefInput, sentinelRunPrompt, stepMaterial } from './prompt.js';
 import { wallOf } from './clock.js';
 import { type RenderContext, dateText, jsonInside, render } from './render.js';
 import { ASSISTANT_TITLE, COMPUTER_WORD, THE_COMPUTER } from '../../shared/assistant.js';
@@ -250,6 +251,8 @@ export interface RunnerDeps {
   readonly as?: <T>(sentinel: Sentinel, make: () => T) => T;
   readonly notify: (e: NoticeEvent, sentinel: Sentinel) => void;
   readonly folders: RunFolders;
+  /** Each whale's own folder (none: not told, not made). */
+  readonly whaleFiles?: WhaleFiles;
   readonly project: (id: string) => { readonly name: string; readonly root: string } | undefined;
   /** The time zone a sentinel's days and dates are in (none: this computer's). */
   readonly tz?: (sentinelId: string) => string | undefined;
@@ -828,7 +831,7 @@ export class SentinelRunner {
 
   private messageStep(active: ActiveRun, step: MessageStep, outputs: Outputs): StepEnd {
     const chat = this.deps.chat;
-    if (!chat) return { kind: 'failed', why: 'messages need the Beluga network: turn it on in Settings › Network' };
+    if (!chat) return { kind: 'failed', why: 'messages need the Beluga network: turn it on in Settings › People & access' };
     if (!step.to) return { kind: 'failed', why: 'pick the chat it writes in' };
     // What a template fills in may hold a secret: never in a chat.
     const text = this.clean(active.sentinel, render(step.text, this.context(active, outputs, step))).trim();
@@ -888,7 +891,7 @@ export class SentinelRunner {
 
   private async friendStep(active: ActiveRun, step: FriendStep, outputs: Outputs): Promise<StepEnd> {
     const friends = this.deps.friends;
-    if (!friends) return { kind: 'failed', why: 'asking a friend’s agent needs the Beluga network: turn it on in Settings › Network' };
+    if (!friends) return { kind: 'failed', why: 'asking a friend’s agent needs the Beluga network: turn it on in Settings › People & access' };
     if (!step.peerId) return { kind: 'failed', why: 'pick whose agent it asks' };
     // It goes to someone else's Mac: nothing that looks like a secret goes with it, and outputs go
     // whole (a path on this Mac means nothing there).
@@ -1068,6 +1071,12 @@ export class SentinelRunner {
     }
   }
 
+  /** Its own folder, for its agent's brief. */
+  private filesOf(s: Sentinel): Partial<Pick<RunBriefInput, 'files'>> {
+    const folder = this.deps.whaleFiles?.make(s.id);
+    return folder ? { files: { folder, list: this.deps.whaleFiles!.list(s.id) } } : {};
+  }
+
   private async claudeStep(active: ActiveRun, step: ClaudeStep, outputs: Outputs, reports: boolean, live: Live): Promise<StepEnd> {
     if (active.sentinel.friend) return this.friendsStep(active, step, outputs, reports);
     const claude = this.deps.claude;
@@ -1090,7 +1099,7 @@ export class SentinelRunner {
     }
     const release = turn.value;
     try {
-      const brief = active.brief ?? sentinelRunPrompt({ sentinel: this.told(active.sentinel), trigger: active.run.trigger, now: this.deps.now(), tz: this.deps.tz?.(active.sentinel.id), steps: outputs, minutesLeft: remaining() / 60_000, reports, variables: Object.keys(this.deps.ownVars?.(active.sentinel.id)?.vars ?? {}) });
+      const brief = active.brief ?? sentinelRunPrompt({ sentinel: this.told(active.sentinel), trigger: active.run.trigger, now: this.deps.now(), tz: this.deps.tz?.(active.sentinel.id), steps: outputs, minutesLeft: remaining() / 60_000, reports, variables: Object.keys(this.deps.ownVars?.(active.sentinel.id)?.vars ?? {}), ...this.filesOf(active.sentinel) });
       // Known before the run starts, so the run is told what it is (Sentinels.forRun).
       active.claude = { stepId: step.id, channel, brief };
       // On the run from now, not from the step's end: what its agent causes while it works is the run's
@@ -1196,6 +1205,8 @@ export class SentinelRunner {
     const previousFile = outputs.at(-1)?.file ?? '';
     const given = {
       WHALE_RUN_DIR: this.deps.folders.folder(active.run.id) ?? '',
+      // Its own folder, the same at every run ('' in memory).
+      WHALE_FILES: this.deps.whaleFiles?.make(s.id) ?? '',
       // At most 64 KB of payload (an environment variable that big fails the spawn on macOS).
       WHALE_TRIGGER: JSON.stringify({ ...active.run.trigger, ...(active.run.trigger.payload !== undefined ? { payload: capPayload(active.run.trigger.payload) } : {}) }),
       WHALE_PREVIOUS: previous.length > PREVIOUS_MAX ? previous.slice(0, PREVIOUS_MAX) : previous,

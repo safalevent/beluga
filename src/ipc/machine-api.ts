@@ -170,7 +170,7 @@ export const MACHINE_API = {
   'machines.unshare': { args: z.tuple([z.string().min(1).max(200), z.number().int().min(1).max(65535)]) },
   // In the app: answer an ask (Send Once, Always for This Project, Don't Send) → { sent } (file names).
   'machines.env.decide': { args: z.tuple([z.string().uuid(), z.enum(['once', 'always', 'never'])]) },
-  // The projects whose env files go to your computers without asking (Settings › Your Computers).
+  // The projects whose env files go to your computers without asking (Settings › Devices).
   'machines.env.always': { args: z.tuple([]) },
   // Take Always back for a project (by its folder; for a factory: its id too): asked again next time → the list now.
   'machines.env.forget': { args: z.tuple([z.string().min(1).max(4096), z.string().min(1).max(200).optional()]) },
@@ -190,7 +190,7 @@ export const MACHINE_API = {
   'machines.standIn': { args: z.tuple([deviceId, z.boolean()]) },
   // Keep running when the app quits (BLG-1329): on for a computer of yours, off for your app Mac unless you say → on, why, your choice.
   'machines.keepRunning': { args: z.tuple([]) },
-  // Settings › Your Computers › Keep Running When You Quit: on, off (stops fully when you quit), or as Beluga decides → the same.
+  // Settings › Devices › Keep Running When You Quit: on, off (stops fully when you quit), or as Beluga decides → the same.
   // A copied ~/.beluga (BLG-1328): whether this install is a copy held offline, and from where → { copied, since?, from? }.
   'machines.copy': { args: z.tuple([]) },
   // The copy is you (Move My Account Here, a new logic board): this hardware is written down and it goes online → the same.

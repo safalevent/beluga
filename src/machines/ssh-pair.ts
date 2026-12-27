@@ -5,7 +5,7 @@ import path from 'node:path';
 
 /**
  * Adding a computer you can already SSH into (BLG-781): a host name and one click, from the app
- * (Settings › Your Computers › Add Over SSH) or `beluga connect you@host --pair`. Over your own ssh
+ * (Settings › Devices › Add Over SSH) or `beluga connect you@host --pair`. Over your own ssh
  * (your keys, your agent, ~/.ssh/config; BatchMode, so it never asks for or keeps a password), it
  * installs Beluga there when it's missing, starts it, and runs `beluga pair --computer --json`
  * there. Its link is joined here as any pairing is, and the four pictures it prints over SSH must

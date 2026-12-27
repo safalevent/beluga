@@ -78,6 +78,41 @@ export function rank<T>(typed: string, items: readonly T[], textsOf: (item: T) =
 export const rankTitles = <T>(typed: string, items: readonly T[], titleOf: (item: T) => string): Match<T>[] =>
   typed.length < 2 || /^[\d-]+$/.test(typed) ? [] : rank(typed, items, (i) => [titleOf(i)]);
 
+/** A worktree's files, made ready once so that each key only looks through them. */
+export interface FileIndex {
+  readonly paths: readonly string[];
+  /** Each path's file name, as it's searched. */
+  readonly names: readonly string[];
+}
+
+export const nameOf = (file: string): string => file.slice(file.lastIndexOf('/') + 1);
+export const indexFiles = (paths: readonly string[]): FileIndex => ({ paths, names: paths.map((p) => plain(nameOf(p)).toLowerCase()) });
+
+/** `rank` sees at most this many names: the shortest ones, those that start with what's typed first. */
+const MAX_RANKED = 2000;
+/** Above this many files, no typos: looking for them reads every name slowly (13 ms a key here, 139 ms at ten times more). */
+const MAX_TYPO_FILES = 50_000;
+
+/** As `rankTitles`, for the names of very many files: `rank` gets only the names that have the words, or all of them for a typo when none does. */
+export function rankFiles(typed: string, index: FileIndex): Match<string>[] {
+  const words = plain(typed).toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  if (typed.length < 2 || !words.length || /^[\d-]+$/.test(typed)) return [];
+  // By name length, as the list is sorted: no sorting of a hundred thousand hits.
+  const starts: string[][] = [];
+  const has: string[][] = [];
+  index.names.forEach((name, i) => {
+    if (!words.every((w) => name.includes(w))) return;
+    ((name.startsWith(words[0]!) ? starts : has)[name.length] ??= []).push(index.paths[i]!);
+  });
+  const hits: string[] = [];
+  for (const some of [...starts, ...has]) {
+    if (hits.length >= MAX_RANKED) break;
+    if (some) hits.push(...some.slice(0, MAX_RANKED));
+  }
+  const from = hits.length ? hits : index.paths.length <= MAX_TYPO_FILES ? index.paths : [];
+  return rankTitles(typed, from, nameOf).sort((a, b) => a.tier - b.tier || nameOf(a.item).length - nameOf(b.item).length || a.item.length - b.item.length);
+}
+
 /** Rows of one kind, and how good the best of them is. */
 export interface Section<R> {
   readonly tier: Tier;

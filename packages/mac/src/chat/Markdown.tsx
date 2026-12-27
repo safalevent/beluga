@@ -196,7 +196,7 @@ function MessageView({ code, type, local }: { code: string; type: NonNullable<Re
   return <ViewBlock code={code} type={type} live={live} local={local} />;
 }
 
-/** A live preview (Settings › Experimental): built only for your own Claude's, once the text is all there. */
+/** A live preview (Settings › Advanced › Experimental): built only for your own Claude's, once the text is all there. */
 // Loaded only when a message has a preview: with the experiment off, none of it is ever loaded.
 const PreviewBlock = lazy(() => import('../components/preview/PreviewBlock.js').then((m) => ({ default: m.PreviewBlock })));
 

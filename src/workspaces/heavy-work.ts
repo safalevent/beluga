@@ -295,7 +295,7 @@ for (;;) {
   const waited = (Date.now() - started) / 1000;
   if (maxWait && waited >= maxWait) {
     say('gave up after ' + Math.round(waited) + ' s: this computer is busy with other tests and builds (' + now.map((s) => s.label).join('; ') + ').');
-    say('Do other work and run it again in a few minutes, or run it in the background (it then waits its turn). The limit is in Beluga: Settings › Claude › Working at once.');
+    say('Do other work and run it again in a few minutes, or run it in the background (it then waits its turn). The limit is in Beluga: Settings › Advanced › Limits.');
     process.exit(${GAVE_UP});
   }
   if (Date.now() - told > 30000) {

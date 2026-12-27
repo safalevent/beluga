@@ -79,7 +79,7 @@ describe('/invite @friend in a worktree, read by the daemon (BLG-340)', () => {
     const { session, calls } = fake(false);
     runCommand(session, 'invite', ['@ata', '@cy'], 'ws:w1');
     expect(calls.room).toEqual([['w1', ata.peerId, 'contribute']]);
-    expect(calls.toasts).toEqual(['Turn on the Beluga network in Settings › Network to share add-auth with cy']);
+    expect(calls.toasts).toEqual(['Turn on the Beluga network in Settings › People & access to share add-auth with cy']);
   });
 });
 

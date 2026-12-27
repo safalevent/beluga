@@ -162,7 +162,7 @@ export interface UiPrefs {
   readonly planTaskChats: readonly string[];
   /** How the message box burns on Max effort (Settings › Max Fire). */
   readonly maxFire: FireLook;
-  /** The menu-bar whale: what its number counts and when it spouts (Settings › Menu Bar). */
+  /** The menu-bar whale: what its number counts and when it spouts (Settings › Appearance › Menu Bar). */
   readonly menuBar: MenuBarLook;
   /** Settings › Voice (BLG-146): what writes down what you say ('suggested': Claude when it can, else the model for the language). */
   readonly voiceModel: 'suggested' | 'claude' | 'whisper-turbo' | 'parakeet';

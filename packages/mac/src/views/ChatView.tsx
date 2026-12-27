@@ -123,26 +123,6 @@ function OfChat({ chat }: { readonly chat: Workspace }) {
   );
 }
 
-/** First things to ask Your Mac. */
-function AssistantStarters() {
-  const actions = useActions();
-  return (
-    <EmptyActions>
-      {ASSISTANT_STARTERS.map((t) => (
-        <Button size="small" key={t.label} icon={t.icon} onClick={() => actions.submit(t.prompt)}>
-          {t.label}
-        </Button>
-      ))}
-    </EmptyActions>
-  );
-}
-
-const ASSISTANT_STARTERS = [
-  { label: 'Take a Screenshot', icon: 'image', prompt: 'Take a screenshot of my screen and send it to me.' },
-  { label: 'What’s Using My CPU', icon: 'gauge', prompt: 'What’s using my CPU and memory right now?' },
-  { label: 'What’s Running', icon: 'pulse', prompt: 'What’s running in Beluga right now, across my projects?' },
-] as const;
-
 const STARTERS = [
   { label: 'Explain This Project', icon: 'eye', prompt: 'Explain how this project is organized: the main parts, how they fit together, and where to start reading.' },
   { label: 'Find a Bug', icon: 'search', prompt: 'Look through the code for a likely bug, explain it, and fix it with a test.' },
@@ -164,7 +144,6 @@ export function ChatView() {
   // A chat's worktree: the chat its conversation is in, archived or not.
   const ofChat = useApp((st) => (ws?.kind === 'worktree' && ws.chat ? findWorkspace(st.projects, ws.chat) : undefined));
   const change = useChangeWords();
-  const macInChats = useApp((st) => st.prefs.yourMacInChats);
   // Another device's work, watch-only here (BLG-1342): no starters to send.
   const asked = useAskedPage();
   const draftWords = useDraftWords(view.kind === 'draft_worktree' ? view.projectId : undefined);
@@ -183,10 +162,8 @@ export function ChatView() {
       <Empty icon="eye" title={`Ask about ${projectName ?? 'this project'}`} detail={`Your agent reads the main folder and answers. ${change}`} action={<Starters />} />
     ) : view.kind === 'draft_worktree' ? (
       <Empty icon="branch" title="A new worktree" detail={draftWords.detail} />
-    ) : view.kind === 'assistant' && macInChats ? (
-      <Empty icon="laptop" title={`Ask ${yourComputer()}`} detail={`Every chat with no project can use this ${computerWord()} now: screenshots, what’s using the CPU, starting a worktree or a task. Write here and a new chat starts in Chats.`} />
     ) : view.kind === 'assistant' ? (
-      <Empty icon="laptop" title={`Ask ${yourComputer()}`} detail={`Your agent for this whole ${computerWord()}, not one project: screenshots, what’s using the CPU, starting a worktree or a task. Keep several chats as tabs above; the open one is the one on your phone.`} action={<AssistantStarters />} />
+      <Empty icon="laptop" title={`Ask ${yourComputer()}`} detail={`Every chat with no project can use this ${computerWord()} now: screenshots, what’s using the CPU, starting a worktree or a task. Write here and a new chat starts in Chats.`} />
     ) : view.kind === 'room' ? (
       <Empty icon="claude" title="Say hi to the room" detail="Everyone here sees this chat. Mention @claude to ask your agent." action={<Starters />} />
     ) : (

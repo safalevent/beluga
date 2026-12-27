@@ -13,6 +13,7 @@ import { RanBy } from '../friend/FriendTag.js';
 import { CreatureFace, coatStyle } from './Creature.js';
 import { Cta, Ctas } from './Ctas.js';
 import { Found } from './Found.js';
+import { MadeFiles } from '../files/FileCard.js';
 import { splitSaid } from './glance.js';
 import { HowIDidIt, HowIThought } from './How.js';
 import c from '../../chat/chat.module.css';
@@ -103,6 +104,7 @@ export const BotMessage = memo(function BotMessage({ item }: { item: Said }) {
           </Folded>
         ) : null}
         {report || item.bot?.metric ? <Found item={sentinel} {...(item.bot?.runId ? { runId: item.bot.runId } : {})} {...(item.bot?.metric ? { metric: item.bot.metric } : {})} /> : null}
+        <MadeFiles item={sentinel} made={item.bot?.made ?? (report ? run?.made : undefined)} stamp={item.ts} />
         {item.bot?.kind === 'ask' ? (
           <div className={s.taps}>
             <Answers sentinel={sentinel} askId={item.bot.askId} />

@@ -24,6 +24,7 @@ afterEach(() => stops.splice(0).forEach((stop) => stop()));
 
 function person(name: string, clock: { t: number }, dir: string | null, over: Partial<SentinelsDeps> = {}) {
   const vars: Record<string, Record<string, string>> = {};
+  const pod: { v: Record<string, string> } = { v: {} };
   const trust: { v: TrustLevel } = { v: 'ask' };
   const programs: { missing: string[] } = { missing: [] };
   const friend = { v: true };
@@ -34,7 +35,7 @@ function person(name: string, clock: { t: number }, dir: string | null, over: Pa
     now: () => clock.t,
     tz: 'UTC',
     shell: async (_c, _cwd, _ms, env, _s, opts) => (ran.push({ env, bare: opts?.bare === true }), { exitCode: 0, output: '{"n": 7}', truncated: false, timedOut: false, ms: 5 }),
-    vars: { of: (id) => vars[id] ?? {}, names: () => ({ own: [], yours: [] }), set: (id, k, v) => { const { [k]: _k, ...rest } = vars[id] ?? {}; vars[id] = v === undefined ? rest : { ...rest, [k]: v }; }, forget: () => undefined },
+    vars: { of: (id) => vars[id] ?? {}, names: () => ({ own: [], yours: [] }), set: (id, k, v) => { const { [k]: _k, ...rest } = vars[id] ?? {}; vars[id] = v === undefined ? rest : { ...rest, [k]: v }; }, forget: () => undefined, pod: () => pod.v },
     held: (s) => whales?.held(s) ?? s.friend !== undefined,
     sharedIn: { told: (s) => whales?.told(s), stays: (s) => whales?.stays(s), tz: (id) => whales?.tz(id), lacked: (s, r, why) => whales?.lacked(s, r, why), tapped: (id, x) => whales?.tapped(id, x), agent: async () => 'ok' },
     ...over,
@@ -42,13 +43,13 @@ function person(name: string, clock: { t: number }, dir: string | null, over: Pa
   const ran: Array<{ env: Record<string, string>; bare: boolean }> = [];
   const sync = c.sentinels.syncPort();
   return {
-    ...c, name, vars, trust, programs, friend, ran,
+    ...c, name, vars, pod, trust, programs, friend, ran,
     get whales() { return whales!; },
     restart: () => boot(),
     share: () => shown.shares[0], offers: () => shown.offers, asks: () => shown.asks,
     said: (id: string) => c.store.getState().log.flatMap((l) => (l.type === 'chat' && l.channel === botChannel(id) ? [l.text] : [])),
     connect: (deps: Pick<WhalesDeps, 'send' | 'isLinked' | 'cannot'>, other: string) => {
-      boot = () => (whales?.stop(), (whales = new Whales({ dir, self: () => name, port: c.sentinels.whalePort(), projectRef: (id) => sync.projectRef(id), findProject: (r) => sync.findProject(r), online: () => true, isFriend: (p) => friend.v && p === other, nameFor: (p) => p, trust: () => trust.v, vars: { of: (id) => vars[id] ?? {}, set: (id, k, v) => { const { [k]: _k, ...rest } = vars[id] ?? {}; vars[id] = v === undefined ? rest : { ...rest, [k]: v }; } }, look: async () => ({ programs: programs.missing, github: true }), tz: () => 'UTC', show: (s) => (shown = s), notify: (e) => void c.notices.push(e), now: () => clock.t, tickMs: 0, ...deps })), whales.start());
+      boot = () => (whales?.stop(), (whales = new Whales({ dir, self: () => name, port: c.sentinels.whalePort(), projectRef: (id) => sync.projectRef(id), findProject: (r) => sync.findProject(r), online: () => true, isFriend: (p) => friend.v && p === other, nameFor: (p) => p, trust: () => trust.v, vars: { of: (id) => vars[id] ?? {}, set: (id, k, v) => { const { [k]: _k, ...rest } = vars[id] ?? {}; vars[id] = v === undefined ? rest : { ...rest, [k]: v }; }, pod: () => pod.v }, look: async () => ({ programs: programs.missing, github: true }), tz: () => 'UTC', show: (s) => (shown = s), notify: (e) => void c.notices.push(e), now: () => clock.t, tickMs: 0, ...deps })), whales.start());
       c.sentinels.onRunEnd((s, r) => whales!.ran(s, r));
       c.sentinels.onChange((x) => !x.removed && whales!.onLocal(x.ids));
       c.store.onAction((a) => a.type === 'sentinel_remove' && whales!.removed(a.id));
@@ -353,8 +354,19 @@ describe('one changes it, both have it', () => {
 });
 
 describe('variables', () => {
+  it('what a whale says to a friend has none of the pod’s values in it', async () => {
+    const w = await two(undefined, { theo: { shell: async () => ({ exitCode: 0, output: '{"n": 7, "who": "plain-pod-words"}', truncated: false, timedOut: false, ms: 5 }) } });
+    w.theo.pod.v = { REGION: 'plain-pod-words' };
+    await w.shared();
+    await w.on(at('02T09:05'));
+    expect(w.wire.some((x) => x.from === 'theo')).toBe(true);
+    expect(JSON.stringify(w.wire)).not.toContain('plain-pod-words');
+  });
+
   it('asked for by name and sent after a yes, over the live link only; then it steps in, with that variable and no other', async () => {
     const w = await two(undefined, { mia: { envFor: () => ({ MIAS_KEY: 'never-theirs' }) } });
+    // Her pod's variables are for her own whales.
+    w.mia.pod.v = { MIAS_POD: 'never-theirs' };
     const { his, hers } = await w.shared(script('curl -H "$ORDERS_KEY"'), { ORDERS_KEY: 'theos-value-123' });
     expect(w.mia.share()?.lacks?.variables).toEqual(['ORDERS_KEY']);
     w.mia.whales.tapped(hers, 'Ask theo for It');
@@ -373,7 +385,7 @@ describe('variables', () => {
     w.cut();
     await w.on(at('02T09:10'), [w.mia]);
     const { env, bare } = w.mia.ran[0]!;
-    expect([bare, env.ORDERS_KEY, env.MIAS_KEY, env.GREETING]).toEqual([true, 'theos-value-123', undefined, undefined]);
+    expect([bare, env.ORDERS_KEY, env.MIAS_KEY, env.MIAS_POD, env.GREETING]).toEqual([true, 'theos-value-123', undefined, undefined, undefined]);
     // Its value was in the one frame that carried it, never in one that waits in an outbox or a mailbox, nor in a chat.
     const carries = w.wire.filter((x) => JSON.stringify(x.m).includes('theos-value-123'));
     expect(carries.map((x) => [x.m.k, x.kept])).toEqual([['whale_var', false]]);

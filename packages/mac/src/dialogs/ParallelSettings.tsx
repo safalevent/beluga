@@ -5,7 +5,7 @@ import { Group, Row } from './settings-controls.js';
 import s from './settings.module.css';
 
 /**
- * Settings › Claude › Working at once: how many conversations your Claude works in at the same
+ * Settings › Advanced › Limits › Working at once: how many conversations your Claude works in at the same
  * time. A message past it waits for one to finish, and its card says so.
  */
 export function ParallelSettings() {
@@ -21,7 +21,7 @@ export function ParallelSettings() {
     <Group title="Working at once">
       <Row
         label="Conversations your agent works in at once"
-        detail={`Up to ${n} at the same time. Past that, a message waits its turn and says so.`}
+        detail={`Up to ${n}. Past that, a message waits its turn.`}
       >
         <span className={s.sliderEnds}>
           <span>Fewer</span>

@@ -1,4 +1,4 @@
-/* Settings › Starter Prompts (BLG-1510): a slim card per place, one line per prompt. */
+/* Settings › Agent › Prompts (BLG-1510): a slim card per place, one line per prompt. */
 .pane {
   display: flex;
   flex-direction: column;

@@ -21,7 +21,7 @@ import { previewsStarted } from './off.js';
 import { COMPONENT_CSP, PAGE_CSP, PreviewServer, pageFile, send, sendFile } from './server.js';
 
 /**
- * Live previews (Settings › Experimental): each component or page that's on screen somewhere is
+ * Live previews (Settings › Advanced › Experimental): each component or page that's on screen somewhere is
  * built once, served to its frame, and rebuilt when its files change, the frame told at once (a
  * server-sent event) so it swaps the new build in with the same props. Nothing runs for a preview
  * nobody is looking at: one with no frame open for IDLE_MS is let go (its build, its watcher), and
@@ -312,7 +312,7 @@ export class PreviewManager {
 
   /** A preview of `spec`, in the worktree at `root`: built (or the one built already) and where its frame loads it. */
   async open(root: string, spec: OpenSpec): Promise<PreviewResult> {
-    if (this.closed) return problem('off', 'Live previews are off', 'Turn them on in Settings › Experimental.');
+    if (this.closed) return problem('off', 'Live previews are off', 'Turn them on in Settings › Advanced › Experimental.');
     const t = spec.target;
     if (t.kind === 'url') {
       const trouble = await probePage(t.url, this.opts.fetcher);
@@ -325,7 +325,7 @@ export class PreviewManager {
       const key = `html\0${found.abs}`;
       const live = (this.byKey.get(key) as LivePage | undefined) ?? this.keep(new LivePage(key, root, found.abs));
       live.lastUsed = Date.now();
-      if (this.closed) return problem('off', 'Live previews are off', 'Turn them on in Settings › Experimental.');
+      if (this.closed) return problem('off', 'Live previews are off', 'Turn them on in Settings › Advanced › Experimental.');
       return { ok: true, id: live.id, url: `${await this.server.origin()}/p/${live.id}/`, kind: 'html', version: live.version };
     }
     const info = await stat(found.abs);
@@ -370,7 +370,7 @@ export class PreviewManager {
     }
     await live.settled();
     // Closed meanwhile: nothing is handed out (handing out an address would start the server again).
-    if (this.closed) return problem('off', 'Live previews are off', 'Turn them on in Settings › Experimental.');
+    if (this.closed) return problem('off', 'Live previews are off', 'Turn them on in Settings › Advanced › Experimental.');
     live.lastUsed = Date.now();
     live.props = sampleProps(comp.props, spec.props);
     live.elements = Object.fromEntries(components.map((c) => [c.isDefault ? 'default' : c.name, c.props.filter((f) => f.shape.kind === 'node' && f.shape.element).map((f) => f.name)]));

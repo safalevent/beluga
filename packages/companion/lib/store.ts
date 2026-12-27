@@ -437,7 +437,7 @@ class Store {
   /**
    * Sign out: the Mac removes this phone's certificate (companion.signOut), then the phone forgets
    * its keys, the pairing and every cached view. Away from the Mac, the local part still happens
-   * (remove the phone on the Mac too: Settings › Phone).
+   * (remove the phone on the Mac too: Settings › Devices › Phone).
    */
   async signOut(): Promise<{ onMac: boolean }> {
     let onMac = false;

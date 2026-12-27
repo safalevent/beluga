@@ -9,7 +9,7 @@ import { useBeluga } from '../../lib/beluga.js';
 import { type DeviceLockAction, type DeviceLockStatus, NOT_AT_DEVICE, actionsFor, deviceLockOffered, lockSentences, parseStatus, suggestedDomain, whatChanges } from './device-lock-model.js';
 
 /**
- * Settings › Factory › Device Lock (BLG-1585), only in the app on the factory's own computer. It
+ * Settings › Devices › Factory › Device Lock (BLG-1585), only in the app on the factory's own computer. It
  * runs `beluga factory lock` through the app's native shell (src-tauri/src/factory_lock.rs): reads
  * as this user, changes under the system's own administrator prompt. Beluga never sees the
  * password, the daemon gets no method, and the command itself refuses a session that isn't at the

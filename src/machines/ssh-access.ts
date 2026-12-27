@@ -231,7 +231,7 @@ const PROXY_WAIT_MS = 10_000;
  */
 export async function openProxy(d: SshDeps, target: string): Promise<{ readonly port: number; readonly token: string }> {
   const id = computerOf(d, target);
-  if (!id) throw new Error(`${target} isn’t one of your computers. Set up SSH for it from Settings › Your Computers › •••.`);
+  if (!id) throw new Error(`${target} isn’t one of your computers. Set up SSH for it from Settings › Devices › •••.`);
   const name = d.computer(id)?.name ?? target;
   const token = randomBytes(24).toString('hex');
   const want = Buffer.from(`${token}\n`);

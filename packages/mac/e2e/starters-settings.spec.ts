@@ -3,7 +3,7 @@ import { SocketClient } from '../../../src/ipc/socket-client.js';
 import { expect, test } from './fixtures.js';
 
 /**
- * Settings › Starter Prompts: "Add a project" opens a menu of the projects not listed yet (Return
+ * Settings › Agent › Prompts: "Add a project" opens a menu of the projects not listed yet (Return
  * opens it, Escape closes it, a pick adds that project's section). In the box, a starter prompt is a
  * toggle button: pressed when it's sent, not when it's left out.
  */

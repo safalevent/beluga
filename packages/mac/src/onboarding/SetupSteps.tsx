@@ -195,7 +195,7 @@ export function AllSettings({ pane, label, delay = 0.55 }: { readonly pane: Sett
 }
 
 /**
- * When the fire burns, in one choice (Settings › Fire & Confetti keeps these as two, Where and
+ * When the fire burns, in one choice (Settings › Appearance › Fire & Confetti keeps these as two, Where and
  * When it burns): all the time on Max, all the time on every effort, or only while you type.
  */
 type When = 'max' | 'everywhere' | 'typing';

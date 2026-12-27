@@ -1,12 +1,13 @@
 import { expect, test, type Page } from './fixtures.js';
 
-/** Settings › Fire & Confetti: a preset sets the look, your own colours keep their name, and both stay after a reload. */
+/** Settings › Appearance › Fire & Confetti: a preset sets the look, your own colours keep their name, and both stay after a reload. */
 
 async function openFire(page: Page): Promise<void> {
   await page.getByRole('navigation', { name: 'Sidebar' }).waitFor();
   await page.locator('main').click({ position: { x: 300, y: 200 } });
   await page.keyboard.press('Meta+,');
-  await page.getByRole('button', { name: 'Fire & Confetti' }).click();
+  await page.getByRole('button', { name: 'Appearance', exact: true }).click();
+  await page.getByRole('tab', { name: 'Fire & Confetti', exact: true }).click();
 }
 
 test('a preset sets the fire, your own colours are named, and both are kept', async ({ page }) => {

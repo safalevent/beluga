@@ -131,7 +131,7 @@ export function handoffProblem(reason: HandoffReason | undefined, error: string 
     case 'no_repo':
       return `${who} doesn't have ${project || 'this repository'} on their computer. Ask them to ${getIt(what.remote)} and add it to Beluga, then hand it off again`;
     case 'off':
-      return `${who} has turned off work from friends (Settings › Workspaces › Friends may start work here)`;
+      return `${who} has turned off work from friends (Settings › People & access › Friends may start work here)`;
     case 'bad_branch':
       return `${who}'s Beluga didn't accept this branch's name. Rename the branch, then hand it off again`;
     case 'declined':
@@ -638,7 +638,7 @@ export class RemoteWork {
     if (this.state.peers.some((p) => p.peerId === peerId)) return undefined;
     const friend = this.state.network.friends.find((f) => f.peerId === peerId);
     if (!friend) return `${this.name(peerId)} isn't in your room or your friends`;
-    if (!this.deps.sharing.friends) return 'Handing off to a friend outside your room needs the Beluga network: turn it on in Settings › Network';
+    if (!this.deps.sharing.friends) return 'Handing off to a friend outside your room needs the Beluga network: turn it on in Settings › People & access';
     return cannotTake(friend.name, friend.beluga, 'share.handoff', friend.online);
   }
 

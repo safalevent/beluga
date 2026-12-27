@@ -177,7 +177,8 @@ describe('before the first scan of the projects', () => {
   });
 
   it('is sure of what the records already say', () => {
-    expect(resolveChat(scanning(), own('mac:assistant')).state).toBe('idle');
+    const state = { ...scanning(), assistant: { chats: [{ id: 'a1', channel: 'mac:assistant:a1', createdAt: 0 }], active: 'a1' } };
+    expect(resolveChat(state, own('mac:assistant:a1')).state).toBe('idle');
   });
 
   it('says removed once the scan is done', () => {

@@ -11,7 +11,7 @@ import { Select, Switch } from './settings-controls.js';
 import st from './starters.module.css';
 
 /**
- * Settings › Starter Prompts (BLG-1510): what goes with the first message of each new chat or
+ * Settings › Agent › Prompts (BLG-1510): what goes with the first message of each new chat or
  * worktree, grouped by where it goes (everywhere, Chats, each project). Each can be on (it goes
  * along unless you leave it out in the box) or off (kept, and offered in the box), edited in place,
  * or moved to another place.
@@ -29,7 +29,7 @@ interface Intent {
 }
 let intent: Intent | undefined;
 
-/** Open Settings › Starter Prompts at a place (from a new chat's or worktree's box). */
+/** Open Settings › Agent › Prompts at a place (from a new chat's or worktree's box). */
 export function openStarters(patch: (p: { settings: 'starters' }) => void, next: Intent): void {
   intent = next;
   patch({ settings: 'starters' });

@@ -140,7 +140,7 @@ export const tabsOf = (state: PanelState): PanelTab[] => panelTabsFor(state.view
 /** Your Mac's chat on screen is an Ask chat (BLG-63): it has a Sources tab. */
 const isAskChat = (state: PanelState): boolean => {
   if (state.view.kind !== 'assistant' || !state.assistant) return false;
-  const id = state.view.chat ?? state.assistant.active;
+  const id = state.view.chat;
   return Boolean(state.assistant.chats.find((c) => c.id === id)?.ask);
 };
 

@@ -33,7 +33,7 @@ test('Update It on your PC with an older Beluga runs its updater there and bring
   await settleCopy(page);
   await page.keyboard.press('Meta+,');
   const pane = page.getByRole('dialog', { name: 'Settings' });
-  await pane.getByRole('button', { name: 'Your Computers', exact: true }).click();
+  await pane.getByRole('button', { name: 'Devices', exact: true }).click();
   const pc = pane.locator(`[data-machine="${PC}"]`);
   await pc.scrollIntoViewIfNeeded();
   const updateIt = pc.getByRole('button', { name: 'Update It' });

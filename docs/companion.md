@@ -66,7 +66,7 @@ Beluga has no accounts: you are your Ed25519 identity (`~/.beluga/identity.json`
 private key never leaves the Mac. The phone gets its own key and a **device certificate** your
 identity signs, so it can prove it speaks for you without being able to sign as you.
 
-1. **Mac › Settings › Phone › Pair a Phone** opens a one-time pairing (`beluga://device#<secret>`,
+1. **Mac › Settings › Devices › Phone › Pair a Phone** opens a one-time pairing (`beluga://device#<secret>`,
    128 bits, 10 minutes, one use) as a QR code, plus a short code to type (`K7QM-4XPA-R2TD`, as
    friend codes, but stretched with Argon2id at 64 MiB so the phone can do it with sodium; works
    for 10 minutes).
@@ -92,7 +92,7 @@ From then on the phone dials your Mac's **companion address** (stable, HKDF of y
 the Mac's firewall lets in only link keys of certificates it issued and hasn't revoked. The Noise IK
 handshake pins both ends: the phone knows it reached your Mac, the Mac knows which phone it is.
 
-**Removing a phone** (Settings › Phone, or Sign Out on the phone) deletes the certificate: the link
+**Removing a phone** (Settings › Devices › Phone, or Sign Out on the phone) deletes the certificate: the link
 drops at once and the key is refused from then on. A lost phone is cut off from the Mac in one click.
 Up to 4 phones.
 
@@ -322,6 +322,9 @@ widgets (`SentinelPageView.tiles`), and its data as before. What it mended about
 (`TurnView.mended`, `sentinel.putBack`). Making a whale, its steps and its look stay on the computer.
 The Home screen widgets are the same pictures: the app works them out as plain shapes (`lib/widget-art.ts`) and Android
 only paints them (`SeaPaint.kt`), once for light and once for dark, so they also change over at night.
+1.86 brings a whale's own files: `DataListView.files` (`sentinel.dataList`), what it made for you in its folder, as refs the phone
+streams, and `sentinel.fileOpen` (Open on your computer). Its scripts, its notes and any file of an unknown kind are never listed.
+An older Mac sends none; an older phone drops them.
 1.44 (BLG-172) brings child threads to the phone (`SINCE.threads`). With Agent threads on, each row of
 Work shows its chat's harness mark (`ConvSummary.harness`). A thread has no row in Work or Home, as in the Mac's
 sidebar: its chat's row stands for it, works while it works and needs you when it does. A kept thread is a row of its
@@ -588,35 +591,36 @@ this Mac but couldn't connect directly on its network, so it used the relay." Th
 Settings › Advanced shows "Connected directly · same network / over the internet" or "Connected
 through the relay (end-to-end encrypted)". Raw codes never reach the surface.
 
-On the Mac, Settings › Phone › Reaching your Mac says whether phones on other networks get through
+On the Mac, Settings › Devices › Phone › Reaching your Mac says whether phones on other networks get through
 (`companion.relay`: ready, starting, off), and the footer popover says so when it isn't ready.
 
-## Your Mac in Chats (a proposal)
+## Your Mac in Chats
 
-With the Mac's setting **Your Mac in Chats** on (`yourMacInChats`, off by default and never synced),
-every chat with no project can use the Mac's tools (screenshot, device info, list work, start a
-worktree, a task or a plan, archive a worktree), and Your Mac's own chats move into Chats once:
-each becomes a plain chat with its title, history and agent session, working on in the folder
-it worked in (its own `~/.beluga/assistant/chat-work/<id>/`, or the shared `work/` for a chat from
-before chats had their own). Their old files stay where they were. Beluga's own chats (a sentinel's
-run) stay Your Mac's.
+Your Mac has no row or chats of its own on the Mac (BLG-1862). Every chat with no project can use
+the Mac's tools (screenshot, device info, list work, start a worktree, a task or a plan, archive a
+worktree). The chats an older Beluga kept in Your Mac move into Chats once, at the first start: each
+becomes a plain chat with its title, history and agent session, working on in the folder it worked in
+(its own `~/.beluga/assistant/chat-work/<id>/`, or the shared `work/` for a chat from before chats had
+their own). Its threads, its schedules and the worktrees that report back to it name the plain chat
+from then on. The old history files stay where they were. Beluga's own chats (a whale's run, an Ask
+chat) stay Your Mac's. There is no setting for this; a `yourMacInChats` saved by an older Beluga is
+ignored.
 
 The link's frames do not change, so no protocol bump: phones of every version keep working.
 
 - `conv:mac:assistant` and `conv:mac:assistant:<id>` still answer. A chat that moved is the plain
   chat it became; any other is the plain chat you used last (`phoneChannel`, `macChatTarget`).
   With no plain chat yet, asking there (`ask` with that topic) starts one, and its topic comes back.
-- Home's `assistant` (Ask your Mac) is that same chat, titled Your Mac. `macChats` is empty.
+- Steer and Queue in such a topic (`session.submit`) go to that same chat.
+- Home's `assistant` (Ask your Mac) is that same chat, titled Your Mac. `macChats` lists only Ask chats.
 - `assistant.newChat` (1.14) makes a plain chat and answers a Your Mac name for it, so an older
   phone opens it. `assistant.deleteChat` on such a name does nothing: delete the chat on the Mac.
 - Open on your Mac for an old topic opens the plain chat, or a new chat when there is none.
 
-Off again, Your Mac shows the moved chats as before. The plain chats stay in Chats.
-
 ## Keeping your Mac awake
 
 A sleeping Mac can't be reached, and it can't be woken over the internet (Wake-on-LAN needs the same
-network, and isolating Wi-Fi drops it). So Settings › Phone › Keep this Mac awake (Never, On power,
+network, and isolating Wi-Fi drops it). So Settings › Devices › Phone › Keep this Mac awake (Never, On power,
 Always; the phone's Settings › Advanced has the same, `companion.keepAwake`, since 1.13) keeps it
 from sleeping while a phone is paired: `caffeinate -s` (on power) or `-i`, tied to the daemon's pid
 (`src/companion/awake.ts`). The display still sleeps, and closing a laptop's lid still sleeps it.
@@ -794,33 +798,24 @@ model's name for it follows (the id stays).
 
 ## Your Mac (BLG-47)
 
-One conversation with your own agent for the whole Mac, not one project or worktree: "Take a
-screenshot and send it to me", "What's using my CPU?", "Start a worktree in beluga for the login
-bug", "Open a task to fix X". The same conversation on both screens: the Ask sheet's first target
-and Home's compact **Ask your Mac** row on the phone (`conv:mac:assistant`, live steps, Steer and
-Queue, outputs, as any conversation), the sidebar's top row on the Mac (the `assistant` view).
+Your own agent for the whole Mac, not one project or worktree: "Take a screenshot and send it to
+me", "What's using my CPU?", "Start a worktree in beluga for the login bug", "Open a task to fix X".
+On the phone it is the Ask sheet's first target and Home's compact **Ask your Mac** row
+(`conv:mac:assistant`, live steps, Steer and Queue, outputs, as any conversation); it goes on in the
+chat with no project you used last. On the Mac it is any chat in Chats (see Your Mac in Chats).
 
-- **Its chats (BLG-102).** Several at once, tabs on its page on the Mac: + starts one, × deletes
-  one for good after asking (its messages here and on the phone, its folder, its agent's transcript;
-  there's no archive; deleting the last leaves a fresh one). Each is its own conversation: the first
-  keeps `conv:mac:assistant`, the others are `conv:mac:assistant:<id>` (`isMacTopic`). The tab open
-  on the Mac is Home's `assistant` (its topic), so Ask your Mac talks to it; the others are listed
-  by name ("Your Mac · …") wherever conversations are (working now, what needs you). An older
-  phone, knowing only `conv:mac:assistant`, reaches the open chat once the first one is deleted
-  (`phoneChannel`), and a message it sends there brings the first chat back as a tab.
-- **Its chats on the phone (1.14, `SINCE.macChats`).** Home's `macChats` lists every chat in tab
-  order, each titled by its tab. Ask your Mac's chats button (or a long-press) and the chats button
-  in a Your Mac conversation open the list: New chat on top (`assistant.newChat`, a new tab on the
-  Mac too, opened on the phone), a chat to switch to, a long-press to delete one for good after
-  asking (`assistant.deleteChat`; also under •••). Opening a chat on the phone doesn't move the
-  Mac's open tab (`assistant.openChat` stays the Mac's).
-- **Where it runs.** Each chat's agent works in its own folder, `~/.beluga/assistant/chat-work/<id>/`
-  (its scratch folder is `.beluga/scratch/` in it; the Mac's Scratch tab shows the open chat's).
+- **The chats it still has.** Beluga's own keep `conv:mac:assistant:<id>` (`isMacTopic`): a whale
+  run's, and Ask chats, which Home's `macChats` lists (1.14, `SINCE.macChats`) so the phone can open
+  one or delete it for good after asking (`assistant.deleteChat`). New chat in that list
+  (`assistant.newChat`) makes a plain chat.
+- **Where it runs.** A plain chat works in its own folder. Each of Beluga's own works in
+  `~/.beluga/assistant/chat-work/<id>/` (its scratch folder is `.beluga/scratch/` in it; the Mac's
+  Scratch tab shows the open chat's).
   Deleting a chat deletes that folder with it. A chat made before chats had their own folders
   (no `own` in `chats.json`) keeps the shared `work/`, where its agent session is filed. Each
   chat's agent session id and history sit in `chats/<id>/` (`state.json`, `history.json`;
   `chats.json` lists them in tab order with the one open). The one chat from before BLG-102 (`state.json`, `history.json`) moves into `chats/main/`
-  on the first start. Everything in Beluga's home is secret to the phone (`isSecretPath`) except the folders
+  on the first start, then into Chats. Everything in Beluga's home is secret to the phone (`isSecretPath`) except the folders
   the agent works in (`workspaces`, `chats`, `tasks/work`…): `assistant/work` and `assistant/chat-work` join them, narrowly, the
   way friends' tasks' `tasks/work` did, and nothing beside it does. Credentials are secret anywhere,
   so a `.env` in it still never leaves. Outside the home (`~/Beluga Assistant`) would have put a
@@ -851,7 +846,7 @@ only your own runs; never a friend's agent, never a guest. Off by default.
   or, when debugging is off, the app's **Accessibility service**. Each tool picks the best route it
   has; the ones that need adb (shell, logs, install) say so plainly when only Accessibility is there.
 - **adb** (`src/companion/phone-adb.ts`). Found at `~/Library/Android/sdk/platform-tools/adb`, on
-  `PATH`, or in Homebrew; Settings › Phone says whether it's there. Taps and typing become
+  `PATH`, or in Homebrew; Settings › Devices › Phone says whether it's there. Taps and typing become
   `input tap`/`input text`, a screenshot `screencap -p`, the screen `uiautomator dump`.
 - **From anywhere (the tunnel).** The Mac's adb connects to `127.0.0.1:<port>` on the Mac; a byte
   tunnel (`tun_open`/`tun_data`/`tun_ack`/`tun_close`, 1.16) carries it through the link, and the
@@ -877,7 +872,7 @@ only your own runs; never a friend's agent, never a guest. Off by default.
   carries it as `Beluga-Link.apk` (no version in the name, so `releases/latest/download/` always
   finds it). Its icon is Beluga's beluga in ink on a soft pastel with a link badge
   (`scripts/make-link-icon.mjs`), so it never looks like a second Beluga.
-- **Setting up Beluga Link from the Mac** (BLG-391). Settings › Phone › **Set Up Beluga Link**
+- **Setting up Beluga Link from the Mac** (BLG-391). Settings › Devices › Phone › **Set Up Beluga Link**
   (`companion.phone.setUpLink`), or the agent's `phone_setup_link`: with adb reaching the phone (a
   cable or Wireless debugging), the Mac downloads the latest `Beluga-Link.apk`, installs it
   (`adb install --user 0`, which Play Protect doesn't block), and adds its service to
@@ -899,7 +894,7 @@ only your own runs; never a friend's agent, never a guest. Off by default.
   Mac reads it back with `adb shell cat` over the new connection (again each minute); or **through
   the link**: a local tunnel the paired phone's app carries, end-to-end encrypted to its keys, to its
   own debugging port. Many networks (dorms, campuses, cafés) keep devices apart: the straight way is
-  then `blocked`, Settings › Phone says so in a sentence ("this Wi‑Fi keeps devices apart, so through
+  then `blocked`, Settings › Devices › Phone says so in a sentence ("this Wi‑Fi keeps devices apart, so through
   Beluga's link instead"), and it's tried again on another network or after 5 minutes. Settings ›
   Phone › Over Wi‑Fi: **Use over Wi‑Fi** (on a cable: `settings put global adb_wifi_enabled 1`;
   Android asks "Allow wireless debugging on this network?", behind the lock screen if it's locked;
@@ -908,7 +903,7 @@ only your own runs; never a friend's agent, never a guest. Off by default.
   Mac keeps that no on the device record (`DeviceRecord.stopped`). adb in the agent's Bash only at Full.
 - **A phone on the cable** (BLG-190). The daemon looks at macOS's own USB list every 4 s
   (`ioreg -p IOUSB`, read-only; Android vendors or "Android" in the name) and asks adb only once a
-  phone is there. Settings › Phone › **On the cable** says what's next: USB debugging is off (the
+  phone is there. Settings › Devices › Phone › **On the cable** says what's next: USB debugging is off (the
   steps, and **Open on the Phone**, which shows its Developer options or About phone through its
   Beluga, `open {settings}`, 1.19); "tap Allow on Allow USB debugging?"; or ready. A phone with
   Beluga that isn't paired with this Mac (matched by its device name) gets **Pair over the Cable**:
@@ -942,7 +937,7 @@ only your own runs; never a friend's agent, never a guest. Off by default.
   `phone_type`, `phone_key`, `phone_scroll`, `phone_open`, `phone_apps`, `phone_info`,
   `phone_install`, `phone_shell`, `phone_logcat`. Given only to the owner's own runs (like
   `beluga_mac`). Looking is always allowed; acting follows the phone's level.
-- **The level, per phone** (Settings › Phone on the Mac): **Off**, **Ask each time**, **Use** (taps,
+- **The level, per phone** (Settings › Devices › Phone on the Mac): **Off**, **Ask each time**, **Use** (taps,
   typing, opening, installs without asking), **Full** (shell too). Kept on the device record
   (`DeviceRecord.use`); the owner-approval gate honours it (`agent-host.ts` `authorizeTool`).
 - **On the phone**: one switch, **Let your Mac use this phone**, which turns on Stay connected and
@@ -958,10 +953,10 @@ only your own runs; never a friend's agent, never a guest. Off by default.
 - **The sidebar's footer** shows a phone mark when a phone is paired: lit with a dot while it's
   linked, outlined when it's away ("Pixel 9 · last seen 12 min ago" on hover). Click: the Phone
   popover (the devices, Pair a Phone…, Remove).
-- **Settings › Phone › Let your agent use your phone** (BLG-150): the adb line, and each phone with its
+- **Settings › Devices › Phone › Let your agent use your phone** (BLG-150): the adb line, and each phone with its
   route and an **Off · Ask · Use · Full** preset, plus **Connect** when Wireless debugging needs the
   pairing code. Nothing shows here when no phone is paired.
-- **Settings › Phone**: pair (QR and code), the devices (name, platform, app version, last seen,
+- **Settings › Devices › Phone**: pair (QR and code), the devices (name, platform, app version, last seen,
   notifications on or off), Remove, and Beluga Push (on by default once set up).
 - **Shared state**: `companion: { devices: DeviceView[] }` (`linked`, `lastSeen`, `push`), never keys.
 
@@ -991,7 +986,7 @@ The Mac app changes quickly; the phone must not fall behind silently.
 ## Phases
 
 1. **This branch**: the contract (`protocol.ts`, `coverage.ts`), the Mac side (pairing, devices,
-   `CompanionHost`, views, the footer mark, Settings › Phone), the app with Home, Work, a
+   `CompanionHost`, views, the footer mark, Settings › Devices › Phone), the app with Home, Work, a
    conversation, outputs, Needs you, Ask, Chats and People against a demo Mac, and the link worklet.
 2. **Notifications**: Beluga Push (the Worker, a Firebase project), notification actions, Done and
    Mentions.

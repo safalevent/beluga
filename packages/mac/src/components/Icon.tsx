@@ -153,7 +153,7 @@ const PATHS = {
   gantt: 'M2.5 2.5v11 M4.5 4.5h4.5 M6.5 8h6.5 M5.5 11.5h3.5',
   /** A heatmap: a grid of cells, some filled. */
   heat: 'M2.5 2.5h11v11h-11z M2.5 8h11 M8 2.5v11 M4.5 4.5h1.5v1.5h-1.5z M10 10h1.5v1.5H10z',
-  /** Your phone (the companion): the sidebar footer's mark, Settings › Phone. */
+  /** Your phone (the companion): the sidebar footer's mark, Settings › Devices › Phone. */
   phone: 'M5.5 1.75h5a1 1 0 0 1 1 1v10.5a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1V2.75a1 1 0 0 1 1-1z M7.25 12.25h1.5',
   /** Supporting Beluga (a star on GitHub), a cup (Food & Drink emoji), and a heart. */
   star: 'M8 2.25l1.75 3.55 3.9.57-2.83 2.76.67 3.89L8 11.18l-3.49 1.84.67-3.89L2.35 6.37l3.9-.57z',

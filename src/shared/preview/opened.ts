@@ -6,7 +6,7 @@ import type { Field } from './shape.js';
  */
 
 export type ProblemKind =
-  /** Live previews are off (Settings › Experimental). */
+  /** Live previews are off (Settings › Advanced › Experimental). */
   | 'off'
   /** The file isn't in the worktree, or may hold secrets. */
   | 'missing'

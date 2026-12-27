@@ -3,7 +3,7 @@ import { SocketClient } from '../../../src/ipc/socket-client.js';
 import { expect, test } from './fixtures.js';
 
 /**
- * Settings › Traces (BLG-1014): your own observability tools, Ratel first, each with its own mark.
+ * Settings › Connections › Traces (BLG-1014): your own observability tools, Ratel first, each with its own mark.
  * Connecting one asks only for its fields, Send Test says it took the trace (the demo's sends all
  * succeed, on this computer), and its key is never shown again: only "Saved".
  */
@@ -17,7 +17,8 @@ test('connect Ratel, test it, and see it under Connected without its key', async
   await expect(page.getByRole('navigation', { name: 'Sidebar' })).toBeVisible();
   await page.keyboard.press('Meta+,');
   const dialog = page.getByRole('dialog', { name: 'Settings' });
-  await dialog.getByRole('button', { name: 'Traces' }).click();
+  await dialog.getByRole('button', { name: 'Connections', exact: true }).click();
+  await dialog.getByRole('tab', { name: 'Traces', exact: true }).click();
 
   const names = dialog.locator('[data-setting] > div > div:first-child');
   await expect(names.first()).toContainText('Ratel Cloud');

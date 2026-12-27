@@ -15,15 +15,15 @@ type Toggle = 'desktop' | 'onlyAway' | 'planMilestones' | 'needsYou' | 'done' | 
 
 const KINDS: ReadonlyArray<readonly [Toggle, string, string]> = [
   ['needsYou', 'Your agent needs you', 'A question, a plan, or an approval'],
-  ['done', 'Your agent finished', 'In a conversation you’re not looking at'],
-  ['doneHere', 'Your agent finished where I’m looking', 'A run of yours that took 20 seconds or more, once nothing else is running or queued there, so you notice it ended'],
-  ['mentions', 'Mentions and messages', 'Someone writes @you, or to you when it’s just the two of you'],
+  ['done', 'Your agent finished', 'In a chat you’re not looking at'],
+  ['doneHere', 'Your agent finished where I’m looking', 'A run of 20 seconds or more'],
+  ['mentions', 'Mentions and messages', 'Someone writes @you, or to you alone'],
   ['people', 'People come and go', 'Someone joins, leaves, invites you, or hands work to you'],
-  ['background', 'Background tasks', 'Something your agent runs in the background, or a new worktree’s setup, finishes'],
-  ['sentinels', 'Pod', 'A whale’s run ends or fails. One that waits for you, like a merge to allow, still tells you. Each whale can also go quiet on its own page'],
+  ['background', 'Background tasks', 'Background work or a worktree’s setup finishes'],
+  ['sentinels', 'Pod', 'A whale’s run ends or fails'],
   ['problems', 'Problems', 'Errors, merge conflicts, failed setups'],
   ['pr', 'Pull requests', 'Opened, checks finished, reviewed'],
-  ['planMilestones', 'Plans: milestones only', 'A plan tells you when a milestone passes, fails or waits for you, and when its agent asks you something. Its tasks finishing go quietly into the bell'],
+  ['planMilestones', 'Plans: milestones only', 'Its tasks finish quietly, in the bell'],
 ];
 
 /** The label of the row in Tell me when with this switch (where a notice's "turn off" lands). */
@@ -49,24 +49,18 @@ export function NotificationSettings() {
         <Row label="Desktop notifications" detail="The bell in the toolbar lists everything either way.">
           <Switch label="Desktop notifications" on={n.desktop} onChange={(v) => save({ desktop: v })} />
         </Row>
-        <Row label="Show on-screen popups when something needs me" detail="A question, an approval, a decision of yours in a plan, or a milestone to pass: a card in the corner of the screen, on top of other apps, as friends’ requests get. Not on Do Not Disturb.">
+        <Row label="Show on-screen popups when something needs me" detail="A card in the corner of the screen, on top of other apps.">
+          <Button size="small" variant="quiet" onClick={previewRequestPopup}>
+            Preview Pop-up
+          </Button>
           <Switch label="Show on-screen popups when something needs me" on={n.popup !== false} onChange={(v) => save({ popup: v })} />
         </Row>
-        <Row label="See the pop-up" detail="A pretend friend’s request and a pretend decision, in the corner of the screen for a minute. Their buttons do nothing.">
-          <Button onClick={previewRequestPopup}>Preview Pop-up</Button>
-        </Row>
-        <Row label="Show the card above the message box" detail="What your agent asks in a chat: a question, a plan or an approval. Off: a small chip takes its place, and opens the card when you click it. Mute on a card does this for one chat, and stops its notifications too.">
+        <Row label="Show the card above the message box" detail="What your agent asks. Off: a small chip opens it.">
           <Switch label="Show the card above the message box" on={n.askCard !== false} onChange={(v) => save({ askCard: v })} />
         </Row>
-        <Row label="Mute chats in Later" detail="A chat you put off with Remind Me Later stays quiet till its time, also when your agent asks you something there: no notification, no pop-up, no phone push. When its time comes it is back in the Inbox, and what it asked is waiting there.">
-          <Switch label="Mute chats in Later" on={n.muteLater !== false} onChange={(v) => save({ muteLater: v })} />
-        </Row>
-        <Row label="Only when Beluga isn’t in front" detail="Stay quiet while you’re using Beluga. In the conversation you’re looking at, only a long run of yours finishing is announced.">
+        <Row label="Only when Beluga isn’t in front" detail="Stay quiet while you use Beluga.">
           <Switch label="Only when Beluga isn’t in front" on={n.onlyAway} onChange={(v) => save({ onlyAway: v })} />
         </Row>
-      </Group>
-      <SoundSettings n={n} save={save} test={<TestNotification n={n} onChecked={recheck} onAction={act} />} />
-      <Group>
         <Row label="Do Not Disturb" detail={quiet ? `On ${dndLabel(n)}. The bell still fills.` : 'Pause desktop notifications for a while.'}>
           {quiet ? (
             <Button onClick={() => save({ dnd: null })}>Turn off</Button>
@@ -87,6 +81,7 @@ export function NotificationSettings() {
           </Row>
         ))}
       </Group>
+      <SoundSettings n={n} save={save} test={<TestNotification n={n} onChecked={recheck} onAction={act} />} />
     </>
   );
 }

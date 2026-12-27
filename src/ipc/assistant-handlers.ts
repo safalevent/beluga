@@ -19,9 +19,8 @@ const mac = (s: Session): MacAssistant => {
 };
 
 export const ASSISTANT_HANDLERS = {
-  // Your chats are in Chats (the `yourMacInChats` proposal): an older phone's new Your Mac chat is a plain chat, by a name it knows.
+  // Your chats are in Chats: an older phone's new Your Mac chat is a plain chat, by a name it knows.
   'assistant.newChat': async (s) => {
-    if (!s.store.getState().prefs.yourMacInChats) return mac(s).newChat();
     const ws = await s.workspaces?.newChat('chats', 'From my phone', undefined, { quiet: true });
     if (!ws) throw new Error('Couldn’t start the chat');
     return mac(s).alias(ws.id);

@@ -134,6 +134,14 @@ const BRIEFS: ReadonlyArray<readonly [string, string]> = [
   ['3 commits landed, 1 review waits on you, CI is green', '- bob asked for your review on the webhook retries `task:BOB-4`\n- Sign-in with a `+` in the email is fixed (#52)\n- Checkout refuses expired sessions `task:BOB-3`'],
 ];
 
+/** What the Morning brief has in its own folder: a page and a table for you, its script and its notes. */
+const BRIEF_FILES: ReadonlyArray<readonly [string, string]> = [
+  ['work/collect.py', 'import json, subprocess\n\nout = subprocess.run(["gh", "pr", "list", "--json", "number,title,updatedAt"], capture_output=True, text=True)\nfor pr in json.loads(out.stdout or "[]"):\n    print(pr["number"], pr["title"])\n'],
+  ['work/notes.md', '# Notes\n\n- bob asks for reviews in the morning: put those first\n- The checkout test fails on CI only, since Tuesday\n'],
+  ['Commits this week.svg', `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 340" font-family="system-ui" font-size="15"><rect width="640" height="340" fill="#fff"/><text x="36" y="44" font-size="19" font-weight="600" fill="#1d2430">Commits this week</text>${[4, 7, 2, 9, 6, 1, 3].map((v, i) => `<rect x="${44 + i * 82}" y="${290 - v * 23}" width="52" height="${v * 23}" rx="6" fill="#5b8bb5"/><text x="${70 + i * 82}" y="316" text-anchor="middle" fill="#6b7482">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][i]}</text><text x="${70 + i * 82}" y="${280 - v * 23}" text-anchor="middle" fill="#1d2430">${v}</text>`).join('')}</svg>`],
+  ['Open pull requests.csv', 'Number,Title,Author,Days open\n54,Webhook retries back off,bob,1\n53,Refund emails in German,lena,2\n51,Checkout refuses expired sessions,kayra,3\n47,Move prices to cents,bob,6\n'],
+];
+
 function seed(sentinels: Sentinels, travel: (msAgo: number) => void, api: string, landing: string, after: (fn: () => void, ms: number) => void): void {
   const now = Date.now();
   travel(9 * DAY);
@@ -155,6 +163,8 @@ function seed(sentinels: Sentinels, travel: (msAgo: number) => void, api: string
     ],
   });
   sentinels.pause(brief.id, false);
+  for (const [name, text] of BRIEF_FILES) sentinels.whaleFiles.write(brief.id, name, new TextEncoder().encode(text));
+  const made = sentinels.whaleFiles.list(brief.id).filter((f) => !f.work).map(({ name, size }) => ({ name, size }));
   BRIEFS.forEach(([headline, body], i) => {
     const day = BRIEFS.length - i;
     const start = at(day, 7);
@@ -172,6 +182,7 @@ function seed(sentinels: Sentinels, travel: (msAgo: number) => void, api: string
         // The latest run's Claude session, to watch from its run (BLG-330).
         steps: steps(brief.steps.map((s) => s.id), 'done', start, MIN, [{ ranWith: 'Opus 5.6', looked: BRIEF_LOOKED, ...(i === BRIEFS.length - 1 ? { channel: BRIEF_SESSION } : {}) }]).map((s, n) => (quiet && n === 1 ? { ...s, state: 'skipped' } : s)),
         tasks: [],
+        ...(i === BRIEFS.length - 1 && made.length ? { made } : {}),
         ...(quiet ? { why: 'Nothing changed since Friday' } : {}),
       },
       { outputs: [report, quiet ? undefined : `Told you (${COMPUTER_WORD} and phone): Morning brief · ${headline}`], ...(quiet ? {} : { report }) },

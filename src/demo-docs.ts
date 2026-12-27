@@ -412,7 +412,7 @@ app.get('/api/${r}/:id', requireUser, async (req, res) => {
 app.listen(3000);
 `;
 
-/** The demo's landing hero, as a React component for live previews (Settings › Experimental). */
+/** The demo's landing hero, as a React component for live previews (Settings › Advanced › Experimental). */
 export const DEMO_HERO_TSX = `import './hero.css';
 
 type Tone = 'lavender' | 'mint' | 'peach';

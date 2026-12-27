@@ -21,7 +21,7 @@ export const teamOf = (session: object): TeamBoards | undefined => services.get(
 /** This session's team boards, or a clear error while the network is off. */
 export function needTeam(session: object): TeamBoards {
   const service = services.get(session);
-  if (!service) throw new Error('Team boards need the Beluga network: turn it on in Settings › Network');
+  if (!service) throw new Error('Team boards need the Beluga network: turn it on in Settings › People & access');
   return service;
 }
 

@@ -10,7 +10,7 @@ import s from './approval-actions.module.css';
 const TIPS = {
   secretProject: 'Your agent does this in this project without asking. Change it in Settings › Environment.',
   secretAll: 'In every project. Change it in Settings › Environment.',
-  factory: 'Only what the card says, for this factory. Take it back in Settings › Your Computers.',
+  factory: 'Only what the card says, for this factory. Take it back in Settings › Devices.',
   message: 'Any command in this project, as you, until you write there again, press Stop, or an hour passes.',
   chrome: 'Your agent uses Chrome in this project without asking. Change it in Settings › People & access.',
 } as const;

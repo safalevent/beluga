@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 
 /**
- * Which factory's pane Settings › Your Computers shows (BLG-1588): none (the list), or one factory's.
+ * Which factory's pane Settings › Devices shows (BLG-1588): none (the list), or one factory's.
  * Kept in this window while Settings is open; opening it from a card or a row's menu sets it first.
  */
 
@@ -19,7 +19,7 @@ export const useFactoryPane = (): string | undefined =>
     () => open,
   );
 
-/** Open Settings › Your Computers › this factory. */
+/** Open Settings › Devices › this factory. */
 export function openFactorySettings(ui: { patch: (p: { settings: 'computers' }) => void }, id: string): void {
   setFactoryPane(id);
   ui.patch({ settings: 'computers' });
@@ -28,7 +28,7 @@ export function openFactorySettings(ui: { patch: (p: { settings: 'computers' }) 
 let shown = 0;
 
 /**
- * Settings › Your Computers is on screen: the pane stays while it is, and goes back to the list once
+ * Settings › Devices is on screen: the pane stays while it is, and goes back to the list once
  * it isn't (another pane, Settings closed). A remount in the same tick (React's strict mode) keeps it.
  */
 export function keepFactoryPane(): () => void {

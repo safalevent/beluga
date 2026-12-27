@@ -23,7 +23,7 @@ export function ownerMcpServers(cwd: string, env: NodeJS.ProcessEnv = process.en
   return Object.fromEntries(ownerMcpEntries([cwd], env, home).map((e) => [e.name, e.config]));
 }
 
-/** Where one of your servers comes from (Settings › Claude says so beside it). */
+/** Where one of your servers comes from (Settings › Agent says so beside it). */
 export interface OwnerMcpEntry {
   readonly name: string;
   readonly config: McpServerConfig;

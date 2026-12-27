@@ -30,7 +30,7 @@ import { laterLine } from '@beluga/shared/factory-later.js';
  * The sidebar's Factories section (BLG-1629): one group per factory you're in, between Projects and
  * your friends. A group is the factory's work: yours (Mine), then other members' (Others', folded
  * until you open it). Invite and Settings are behind its •••. The section's + joins one more. In no
- * factory there is no section at all: the ways in are an invite and Settings › Your Computers › Add a Computer… › •••.
+ * factory there is no section at all: the ways in are an invite and Settings › Devices › Add a Computer… › •••.
  */
 export function FactoriesSection() {
   const { factories, factorySources, marks } = useSidebarWork();

@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -22,6 +22,7 @@ import {
   ripgrepArgs,
   searchContents,
   searchNames,
+  listNames,
   writeWorkspaceFile,
 } from '../src/core/workspace-files.js';
 
@@ -201,6 +202,34 @@ describe('searching names', () => {
       expect(res.files[1]!.ranges).toEqual([[9, 14]]);
     });
   }
+
+  it('lists for "@" every file but ignored, secret and hidden ones, once each', async () => {
+    put('.env', 'KEY=1');
+    put('certs/server.pem', '');
+    put('.github/ci.yml', '');
+    for (const engine of ['node', 'auto'] as const) {
+      expect(await listNames(dir, engine)).toEqual({ files: ['README.md', 'src/auth/login.test.ts', 'src/auth/login.ts', 'src/server.ts'], truncated: false });
+    }
+    expect(await listNames(dir, 'node', 1)).toEqual({ files: ['README.md'], truncated: true });
+  });
+
+  it('lists a Plastic workspace without what its ignore.conf leaves out, and writes nothing in it', async () => {
+    rmSync(path.join(dir, '.git'), { recursive: true, force: true });
+    put('.plastic/plastic.workspace', '');
+    put('ignore.conf', 'Library\n*.log\n^.*regex$\n');
+    put('Library/cache/login.cs', '');
+    put('Assets/run.log', '');
+    put('Assets/build/Player.cs', '');
+    const before = process.env.BELUGA_HOME;
+    process.env.BELUGA_HOME = path.join(dir, '.home');
+    try {
+      expect((await listNames(dir)).files).toEqual(['Assets/build/Player.cs', 'README.md', 'dist/login.js', 'ignore.conf', 'src/auth/login.test.ts', 'src/auth/login.ts', 'src/server.ts']);
+    } finally {
+      if (before === undefined) delete process.env.BELUGA_HOME;
+      else process.env.BELUGA_HOME = before;
+    }
+    expect(existsSync(path.join(dir, '.git'))).toBe(false);
+  });
 
   it('takes a regular expression over the whole path, and says when one doesn’t parse', async () => {
     expect((await searchNames(dir, '^src/.*\\.test\\.ts$', { regex: true }, undefined, 'node')).files.map((f) => f.path)).toEqual(['src/auth/login.test.ts']);

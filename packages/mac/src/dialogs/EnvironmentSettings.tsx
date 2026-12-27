@@ -62,7 +62,7 @@ export function EnvAgentGroups({ projectId }: { projectId: string }) {
             error ??
             (projectId
               ? 'In this project, and it gets the .env values too. Off: it asks you each time it wants one. A friend’s request never gets them.'
-              : 'In every project. Off: your agent asks you each time (or as each project says). A friend’s request never gets them.')
+              : 'In every project. A friend’s request never gets them.')
           }
         >
           <Switch label="Your agent reads .env files without asking" on={claudeDotenv} onChange={setClaudeDotenv} />
@@ -73,7 +73,7 @@ export function EnvAgentGroups({ projectId }: { projectId: string }) {
             keysError ??
             (projectId
               ? 'In this project: commands that mention SSH keys, npm or cloud logins and the like. Off: it asks you each time. Opening a key file itself stays blocked.'
-              : 'In every project. Off: your agent asks you each time (or as each project says). Opening a key file itself stays blocked.')
+              : 'In every project. Opening a key file itself stays blocked.')
           }
         >
           <Switch label="Your agent runs commands that name credential files without asking" on={claudeKeys} onChange={setClaudeKeys} />

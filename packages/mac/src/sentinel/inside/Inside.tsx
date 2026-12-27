@@ -7,6 +7,7 @@ import { VariablesCard } from '../VariablesCard.js';
 import { coatStyle } from '../bot/Creature.js';
 import { HowITalk } from '../bot/HowITalk.js';
 import { useDark } from '../../lib/use-dark.js';
+import { Files } from '../files/Files.js';
 import { Days } from './Days.js';
 import { Keeps } from './Keeps.js';
 import { Knows } from './Knows.js';
@@ -35,6 +36,7 @@ export function Inside({ item, save, close, onHood }: { item: Sentinel; save: (p
       <div className={s.body}>
         <AccountsBanner item={item} save={save} />
         <Story item={item} save={save} onStep={(id) => onHood('steps', id)} />
+        <Files item={item} />
         <Days item={item} />
         <section className={s.block} aria-label="How I am">
           <h3 className={s.title}>How I am</h3>

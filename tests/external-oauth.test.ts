@@ -170,7 +170,7 @@ describe('the pairing code decides what the agent gets', () => {
     const expired = await fetch(`${origin}/authorize`, form({ pending: pendingOf(await page2.text()), code: late, action: 'approve' }));
     const expiredText = await expired.text();
     expect(expiredText).toContain('wrong, used or expired');
-    expect(expiredText).toContain('Settings › External agents › Make a Code');
+    expect(expiredText).toContain('Settings › Connections › External agents › Make a Code');
     expect(service.grants.list()).toHaveLength(1);
   });
 

@@ -31,7 +31,7 @@ test('Runs on lists build-box under Factory, and a chat started there shows with
 
   // Join with the code.
   await page.keyboard.press('ControlOrMeta+,');
-  await page.getByRole('button', { name: 'Your Computers' }).click();
+  await page.getByRole('button', { name: 'Devices', exact: true }).click();
   await page.getByRole('button', { name: 'Add a Computer…' }).click();
   await page.getByRole('button', { name: 'More ways to add a computer' }).click();
   await page.getByRole('menuitem', { name: 'Join a Factory…' }).click();

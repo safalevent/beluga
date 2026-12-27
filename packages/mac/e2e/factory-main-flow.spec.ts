@@ -26,7 +26,7 @@ test('join from the invite, run a chat there on its local model, see it queued, 
   // At first: no factory in the sidebar, in Runs on or in Settings.
   await expect(sidebar(page).locator('[data-factory-row]')).toHaveCount(0);
   await page.keyboard.press('ControlOrMeta+,');
-  await page.getByRole('button', { name: 'Your Computers' }).click();
+  await page.getByRole('button', { name: 'Devices', exact: true }).click();
   await expect(page.getByText('Where new work runs').first()).toBeVisible();
   await expect(page.locator('[data-factory]')).toHaveCount(0);
   await page.keyboard.press('Escape');

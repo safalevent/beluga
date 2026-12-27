@@ -2,7 +2,7 @@ import { expect, test, type Page } from './fixtures.js';
 
 /**
  * A factory's people and settings where they already are (BLG-1588), against the demo's factory
- * scene: Settings › Your Computers › build-box is its own pane (people, sign-ins, an admin's
+ * scene: Settings › Devices › build-box is its own pane (people, sign-ins, an admin's
  * controls; inviting, approving a request and changing a role work there); the factory is one row
  * under friends that opens a card; Work has a Queue view. No factory page opens anywhere.
  */
@@ -26,7 +26,7 @@ async function join(page: Page): Promise<void> {
 
 async function openComputers(page: Page): Promise<void> {
   await page.keyboard.press('ControlOrMeta+,');
-  await page.getByRole('button', { name: 'Your Computers' }).click();
+  await page.getByRole('button', { name: 'Devices', exact: true }).click();
 }
 
 test('a factory’s people and settings in Settings, its card under friends, and Work › Queue, light and dark', async ({ page }) => {
@@ -34,7 +34,7 @@ test('a factory’s people and settings in Settings, its card under friends, and
   await page.goto('/');
   await join(page);
 
-  // Settings › Your Computers › build-box: its own pane.
+  // Settings › Devices › build-box: its own pane.
   await openComputers(page);
   await page.locator('[data-factory]').getByRole('button', { name: 'Settings…' }).click();
   const pane = page.locator('[data-factory-settings]');
@@ -61,7 +61,7 @@ test('a factory’s people and settings in Settings, its card under friends, and
     await page.locator('[data-factory]').getByRole('button', { name: 'Settings…' }).click();
     await expect(page.locator('[data-factory-settings]')).toBeVisible();
     await page.screenshot({ path: shot(`02-factory-pane-${scheme}`) });
-    await page.getByRole('button', { name: 'Your Computers', exact: true }).last().click();
+    await page.getByRole('button', { name: 'Devices', exact: true }).last().click();
     await page.keyboard.press('Escape');
 
     // The factory's group's ••• under Factories (BLG-1629), and a friend's card.
@@ -118,7 +118,7 @@ test('the factory’s page: its work as a count, people, health and models, and 
     await expect(pane.locator('[data-factory-desktop]')).not.toHaveAttribute('data-factory-desktop', 'checking');
     await pane.locator('[data-factory-desktop]').scrollIntoViewIfNeeded();
     await page.screenshot({ path: shot(`23-factory-page-files-desktop-${scheme}`) });
-    await page.getByRole('button', { name: 'Your Computers', exact: true }).last().click();
+    await page.getByRole('button', { name: 'Devices', exact: true }).last().click();
     await page.keyboard.press('Escape');
   }
   // New Chat: Settings closes, a new chat whose Runs on is build-box.

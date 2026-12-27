@@ -514,7 +514,7 @@ export const PHONE: Record<Method, Side> = {
   // The install id and Reset ID are Settings › General on the Mac (settings stay off the phone).
   'telemetry.installId': 'mac',
   'telemetry.resetId': 'mac',
-  // ---- your own traces: Settings › Traces, with keys (settings stay off the phone)
+  // ---- your own traces: Settings › Connections › Traces, with keys (settings stay off the phone)
   'traces.list': 'mac',
   'traces.save': 'mac',
   'traces.remove': 'mac',
@@ -773,6 +773,7 @@ export const PHONE: Record<Method, Side> = {
   'apps.context': 'mac',
   'files.searchContent': 'mac',
   'files.searchNames': 'mac',
+  'files.listNames': 'mac',
   'files.save': 'mac',
   'files.formatter': 'mac',
   'files.format': 'mac',
@@ -1026,6 +1027,8 @@ export const PHONE: Record<Method, Side> = {
   // A sentinel's own variables are secrets set on the computer it runs on: neither they nor their names go to the phone.
   'sentinel.envGet': 'mac',
   'sentinel.envSet': 'mac',
+  'sentinel.podEnvGet': 'mac',
+  'sentinel.podEnvSet': 'mac',
   // Numbers and dashboards (docs/sentinel.md §10): the phone reads a number over time and pulls a
   // dashboard to refresh it (Run Now on its sentinels); arranging dashboards is the Mac's.
   'sentinel.metricRead': 'phone',
@@ -1039,6 +1042,9 @@ export const PHONE: Record<Method, Side> = {
   'sentinel.dataList': 'phone',
   'sentinel.runFile': 'mac',
   'sentinel.runFileOpen': 'phone',
+  'sentinel.file': 'mac',
+  'sentinel.fileOpen': 'phone',
+  'sentinel.filesReveal': 'mac',
   'sentinel.dataExport': 'mac',
   'sentinel.dataReveal': 'mac',
   // An action cell's button runs a sentinel with its row, as Run Now does from the phone.

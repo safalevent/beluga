@@ -77,7 +77,7 @@ export function placesBridge(session: Session, channel?: string): PlacesBridge {
       const places = elsewhere(machines.places());
       const wanted = named;
       const place = places.find((p) => p.name.toLowerCase() === wanted) ?? places.find((p) => p.name.toLowerCase().startsWith(wanted));
-      if (!place) throw new Error(`None of your computers or factories is called ${computer}.${places.length || theirs.length ? ` Yours: ${[...theirs, ...places.map((p) => p.name)].join(', ')}.` : ' Add one in Settings › Your Computers.'}`);
+      if (!place) throw new Error(`None of your computers or factories is called ${computer}.${places.length || theirs.length ? ` Yours: ${[...theirs, ...places.map((p) => p.name)].join(', ')}.` : ' Add one in Settings › Devices.'}`);
       const own = port.list().find((d) => d.id === place.id);
       if (own?.cannot) throw new Error(own.cannot);
       if (!own && !place.online) throw new Error(`${place.name} is offline now. Try again when it’s back.`);

@@ -19,7 +19,7 @@ export const NOT_A_SHARED_FOLDER = 'That folder isn’t one you can see on this 
 export const HOLDS_A_SECRET = 'That file holds a secret, so it stays on the factory.';
 
 /** The file calls that list or search folders: only inside items and projects. */
-const LISTS = new Set(['files.browseTo', 'files.enter', 'files.loadDir', 'files.listLocal', 'files.searchNames', 'files.searchContent', 'files.setStartFolder', 'files.places']);
+const LISTS = new Set(['files.browseTo', 'files.enter', 'files.loadDir', 'files.listLocal', 'files.searchNames', 'files.listNames', 'files.searchContent', 'files.setStartFolder', 'files.places']);
 
 /**
  * What opening a file an agent named asks for: what is at a path, and the file's bytes. They take any

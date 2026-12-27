@@ -36,7 +36,7 @@ import { keyPlatform } from '../lib/shortcuts-model.js';
 import { oneAtATime } from '../lib/one-at-a-time.js';
 
 /**
- * Settings › Your Computers (BLG-780): where new work runs, adding a computer (over SSH, or with
+ * Settings › Devices (BLG-780): where new work runs, adding a computer (over SSH, or with
  * the link or code `beluga pair --computer` printed there, after the four pictures match), and
  * each computer: its icon, name, kind, status, load and health with the fix for what isn't ready.
  * Renaming and the icon are kept on the computer, so every device shows the same. Forget is
@@ -98,6 +98,17 @@ function ComputersSettings() {
   const here = upFirst(thisComputer());
   return (
     <>
+      <CopiedHere here={here} />
+      <Group title="Your computers">
+        <AddComputer onAdded={refresh} addsHere={adds.here} why={adds.why} />
+        {machines?.length ? <HereComputer here={here} /> : null}
+        {machines?.some((m) => m.peer) ? (
+          <Row label="Keep the Same .env Files and Variables" detail={sameEnv ? 'They stay in step with no ask. Keys and certificates never go.' : 'Each device keeps its own .env files and variables; they go only when you say so.'}>
+            <Switch on={sameEnv} onChange={(on) => void client.api.session.setPrefs({ sameEnvOnDevices: on })} label="Keep the Same .env Files and Variables" />
+          </Row>
+        ) : null}
+        {machines === undefined ? <div className={s.note}>Looking…</div> : machines.length === 0 ? <div className={s.note}>None yet. A Mac mini, a cloud server or a Linux box: add one, and your work can run there.</div> : machines.map((mc) => <Computer key={mc.id} machine={mc} onChange={refresh} />)}
+      </Group>
       <Group title="Where new work runs">
         <Row label="Run New Work On" detail={placement?.why ?? 'Worktrees, runs, plans and whales you start from now on.'}>
           <Select label="Run New Work On" value={runOn === 'best' || places.some((m) => m.id === runOn) ? runOn : 'here'} onChange={(v) => void client.api.session.setPrefs({ runOn: v })} options={runOnOptions(here, places)} />
@@ -108,19 +119,8 @@ function ComputersSettings() {
           </Row>
         ) : null}
       </Group>
-      <CopiedHere here={here} />
-      <WhenYouQuit here={here} />
-      <Group title="Your computers">
-        <AddComputer onAdded={refresh} addsHere={adds.here} why={adds.why} />
-        {machines?.length ? <HereComputer here={here} /> : null}
-        {machines?.some((m) => m.peer) ? (
-          <Row label="Keep the Same .env Files and Variables" detail={sameEnv ? 'Your Macs and PCs with the app keep each project’s .env files and your variables in step, with no ask. Keys and certificates never go.' : 'Each device keeps its own .env files and variables; they go only when you say so.'}>
-            <Switch on={sameEnv} onChange={(on) => void client.api.session.setPrefs({ sameEnvOnDevices: on })} label="Keep the Same .env Files and Variables" />
-          </Row>
-        ) : null}
-        {machines === undefined ? <div className={s.note}>Looking…</div> : machines.length === 0 ? <div className={s.note}>None yet. A Mac mini, a cloud server or a Linux box: add one, and your work can run there.</div> : machines.map((mc) => <Computer key={mc.id} machine={mc} onChange={refresh} />)}
-      </Group>
       <FactoriesGroup />
+      <WhenYouQuit here={here} />
       <EnvSentAlways />
       <FactoryAlwaysRows />
       {machines?.length ? <YourSettings sync={sync} onClear={() => void client.call('machines.settingsSync.clear').then(refresh, () => undefined)} /> : null}
@@ -164,9 +164,9 @@ function CopiedHere({ here }: { here: string }) {
 /** What Settings says about quitting, by what's in place (BLG-1329). */
 export function keepRunningWords(v: KeepRunningView, here: string): string {
   if (v.problem) return `Beluga couldn’t set this up: ${v.problem}`;
-  if (!v.on) return `Quitting the app stops Beluga on ${here}. Turn this on to keep ${here} reachable from your other devices and your phone while the app is closed.`;
+  if (!v.on) return `Off: your other devices and your phone can’t reach ${here} while the app is closed.`;
   const lead = v.why === 'computer' ? `${here} is one of your computers, so Beluga keeps running when you quit the app` : 'Beluga keeps running when you quit the app';
-  return `${lead}, and starts when you log in: your other devices and your phone still reach ${here}, and the app shows what happened when you open it again. Turn this off to stop Beluga fully when you quit.`;
+  return `${lead}, and starts when you log in. Turn this off to stop Beluga fully when you quit.`;
 }
 
 /** When You Quit Beluga (BLG-1329): keep running for your other devices, or stop fully. */
@@ -238,7 +238,7 @@ function YourSettings({ sync, onClear }: { sync: SettingsSyncView | undefined; o
   const conflicts = sync?.conflicts ?? [];
   return (
     <Group title="Your settings">
-      <Row label="Your settings on every computer" detail="Models, effort, notifications, Run New Work On and the rest follow you by themselves. Each computer keeps its own paths, shell, service, web access and phones.">
+      <Row label="Your settings on every computer" detail="They follow you by themselves. Each computer keeps its own paths, shell, web access and phones.">
         <span className={c.kind}>{sync ? `${sync.synced} in sync` : ''}</span>
       </Row>
       {conflicts.length ? (
@@ -275,7 +275,7 @@ function AddComputer({ onAdded, addsHere, why }: { onAdded: () => void; addsHere
   if (!addsHere)
     return (
       <div className={c.head}>
-        <div className={c.headText}>{why ?? 'New devices join from the Beluga you set up first: open Settings › Your Computers › Add a Computer… there. Once added, they work from here too.'}</div>
+        <div className={c.headText}>{why ?? 'New devices join from the Beluga you set up first: open Settings › Devices › Add a Computer… there. Once added, they work from here too.'}</div>
       </div>
     );
   return (

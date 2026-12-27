@@ -87,10 +87,10 @@ export default function Link() {
               {section(`Install it from ${w.your} (easiest)`)}
               <Card>
                 <Row first Icon={Cable} tone="sky" label={`1. Connect it to ${w.your}`} sub="With a USB cable" chevron={false} />
-                <Row Icon={Monitor} tone="sky" label={`2. Set up Beluga Link on ${w.the}`} sub="Settings › Phone" chevron={false} />
+                <Row Icon={Monitor} tone="sky" label={`2. Set up Beluga Link on ${w.the}`} sub="Settings › Devices › Phone" chevron={false} />
                 <Row Icon={Hand} tone="sky" label="3. Tap Allow if the phone asks" sub="“Allow USB debugging?”" chevron={false} />
               </Card>
-              {note(`Or ask your agent on ${w.your}: “set up Beluga Link on my phone”. ${w.Your} installs Link and turns it on, with nothing else to do here. It needs USB debugging on; Settings › Phone on ${w.your} shows how if it’s off.`)}
+              {note(`Or ask your agent on ${w.your}: “set up Beluga Link on my phone”. ${w.Your} installs Link and turns it on, with nothing else to do here. It needs USB debugging on; Settings › Devices › Phone on ${w.your} shows how if it’s off.`)}
 
               {section('Or download it yourself')}
               {note(`Download it, open it from your notifications and tap Install. If Android blocks it, use ${w.your} instead. Then come back here to turn it on.`)}

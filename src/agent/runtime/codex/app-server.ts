@@ -26,7 +26,7 @@ export interface ConnectOptions {
   readonly env?: Readonly<Record<string, string | undefined>>;
   /** Codex's own executable; unset: findCodex(). */
   readonly bin?: string;
-  /** Your own `codex` flags (Settings › Agents › Launch flags), on your own runs only. */
+  /** Your own `codex` flags (Settings › Advanced › Launch flags), on your own runs only. */
   readonly args?: readonly string[];
 }
 

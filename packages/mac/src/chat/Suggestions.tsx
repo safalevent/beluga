@@ -57,6 +57,25 @@ export function SuggestionBody({ sug, asking = false }: { sug: Suggestion; askin
 }
 
 /**
+ * Rows that come late (a worktree's files) never change which one is picked: the highlight stays on
+ * its row while the words are the same.
+ */
+export function useHeldPick(items: readonly Suggestion[], text: string, pick: number, select: (i: number) => void): void {
+  const held = useRef<{ items: readonly Suggestion[]; text: string; value: string | undefined }>(undefined);
+  useLayoutEffect(() => {
+    const was = held.current;
+    if (was && was.items !== items && was.text === text && was.value !== undefined && items[pick]?.value !== was.value) {
+      const at = items.slice(0, MAX_LISTED).findIndex((sug) => sug.value === was.value);
+      if (at >= 0) {
+        held.current = { items, text, value: was.value };
+        return select(at);
+      }
+    }
+    held.current = { items, text, value: items[pick]?.value };
+  }, [items, text, pick]);
+}
+
+/**
  * The list above a message box as you type / or @ (the worktree chat's and a channel's): the
  * arrows move the highlight, Tab or Return picks, Escape hides it until the words change.
  * `reset` after the words change; `onKeyDown` says whether it took the key.
@@ -68,6 +87,7 @@ export function useSuggestions<T extends Suggestion>(items: readonly T[], text: 
   /** Only the first MAX_LISTED are listed, so the arrows move within those. */
   const listed = Math.min(shown.length, MAX_LISTED);
   const pick = Math.min(selected, Math.max(0, listed - 1));
+  useHeldPick(shown, text, pick, setSelected);
   const ref = useRef<HTMLDivElement>(null);
   /** The arrow keys moved the highlight (the pointer hovering an item doesn't scroll the list). */
   const byKeys = useRef(false);

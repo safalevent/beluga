@@ -67,7 +67,7 @@ function InstallIdRow({ level }: { readonly level: TelemetryLevel }) {
       label="Install ID"
       detail={
         <>
-          <span className={s.installId}>{id}</span> Include it in a privacy request. Reset ID starts a new one: what was sent before stays linked to the old ID.
+          <span className={s.installId}>{id}</span> Include it in a privacy request.
         </>
       }
     >

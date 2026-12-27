@@ -409,7 +409,7 @@ function Conversation() {
             ...(filed ? triageOptions(filed).map((o) => ({ ...TRIAGE_LOOK[o], label: o === 'snooze' ? 'Remind Me Later' : TRIAGE_LOOK[o].label, onPress: () => (o === 'snooze' ? setReminding(true) : (triage(filed, o), o === 'settle' ? leave() : undefined)) })) : []),
             { Icon: History, label: 'Its Steps and Runs', sub: c?.bot?.sentence, tone: 'sky', hidden: !c?.bot, onPress: () => c?.bot && router.push(sentinelHref(c.bot.id) as never) },
             { Icon: c?.agent ? markIcon(runtimeMark(c.agent.runtime)) : Bot, label: `Agent · ${c?.agent?.label ?? ''}`, sub: 'Pick the agent and model for this conversation', tone: 'lavender', hidden: !can.agentPicker, onPress: () => setPicking(true) },
-            { Icon: Plus, label: 'New chat', sub: `A fresh chat with ${w.your}, a new tab there too`, tone: 'sky', hidden: !macChats, onPress: () => newMacChat((h) => router.replace(h as never)) },
+            { Icon: Plus, label: 'New chat', sub: `A fresh chat with ${w.your}`, tone: 'sky', hidden: !macChats, onPress: () => newMacChat((h) => router.replace(h as never)) },
             {
               Icon: Rocket,
               label: c?.autopilot ? 'Full Autopilot · On' : 'Full Autopilot',

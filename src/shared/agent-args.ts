@@ -1,4 +1,4 @@
-// Your own flags for the agents' command lines (Settings › Agents › Launch flags), as `claude` or
+// Your own flags for the agents' command lines (Settings › Advanced › Launch flags), as `claude` or
 // `codex` would take them in Terminal. Browser-safe: the Mac app checks them as you type.
 
 /** The runtimes that take launch flags: the ones Beluga starts as a program of yours. */

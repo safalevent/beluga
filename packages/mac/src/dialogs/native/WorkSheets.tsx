@@ -10,6 +10,7 @@ import { NewDashboardSheet } from '../../sentinel/board/NewDashboardSheet.js';
 import { ScheduleSheet } from '../../chat/ScheduleSheet.js';
 import { DocumentSheet } from '../../sentinel/DocumentSheet.js';
 import { DataSheet } from '../../sentinel/DataSheet.js';
+import { PodVariablesSheet } from '../../sentinel/PodVariables.js';
 import { ShareProjectSheet } from './ShareProjectSheet.js';
 import { SyncSheet } from '../../tasks/SyncSheet.js';
 import { NewPlanSheet, PlanModeSheet, PlanStyleSheet, SendBackSheet } from '../../plans/PlanSheets.js';
@@ -240,6 +241,8 @@ export function NativeSheets() {
       return <NewDashboardSheet close={close} />;
     case 'schedule':
       return <ScheduleSheet channel={sheet.channel} {...(sheet.prompt ? { prompt: sheet.prompt } : {})} {...(sheet.moment ? { moment: sheet.moment } : {})} {...(sheet.onMade ? { onMade: sheet.onMade } : {})} close={close} />;
+    case 'pod_env':
+      return <PodVariablesSheet close={close} />;
     case 'sentinel_data':
       return <DataSheet key={`${sheet.sentinelId}:${sheet.metric}`} sentinelId={sheet.sentinelId} metric={sheet.metric} close={close} />;
     case 'sentinel_document':

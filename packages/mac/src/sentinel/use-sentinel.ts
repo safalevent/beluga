@@ -63,11 +63,13 @@ export function useSentinelActions() {
         const copy = await act(() => api.sentinel.duplicate(s.id), `Made a copy of ${s.name} (paused)`);
         if (copy) go({ kind: 'sentinel_page', id: copy.id });
       },
-      remove: (s: Pick<Sentinel, 'id' | 'name'>, after?: () => void): void =>
+      remove: (s: Pick<Sentinel, 'id' | 'name' | 'from'>, after?: () => void): void =>
         openSheet({
           kind: 'confirm',
           title: `Delete “${s.name}”?`,
-          message: 'It stops watching, and a run going now stops. Its past runs’ reports go with the next clean-up. This can’t be undone.',
+          message: s.from
+            ? `It stops watching, and a run going now stops. Its past runs’ reports go with the next clean-up. The files in its folder stay on ${s.from.name}, but you can’t open them from here any more: save the ones you want first. This can’t be undone.`
+            : 'It stops watching, and a run going now stops. Its past runs’ reports go with the next clean-up. The files in its folder are kept: you find them in Downloads › Beluga. The rest can’t be undone.',
           confirm: 'Delete Whale',
           destructive: true,
           run: () => void act(() => api.sentinel.remove(s.id), `Deleted ${s.name}`).then(() => after?.()),

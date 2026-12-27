@@ -1,5 +1,5 @@
 import { KNOCK_TTL_MS } from '../friend-share-store.js';
-import { FIRST_CHAT, assistantChatOf, assistantChatTitle } from '../../shared/assistant.js';
+import { assistantChatOf, assistantChatTitle } from '../../shared/assistant.js';
 import { type ChatRef, formatChatRef, parseChatRef } from '../../shared/chat-ref.js';
 import { FIRST_SENTINEL_CHAT, sentinelChatOf, sentinelChatTitle } from '../sentinel/model.js';
 import { botOf, sentinelChatView, sentinelOfBotChannel } from '../sentinel/bot.js';
@@ -124,8 +124,9 @@ function ownChat(state: DomainState, channel: string): Found | undefined {
   if (channel.startsWith(WS)) return ownWorkspace(state, channel.slice(WS.length));
   const assistant = assistantChatOf(channel);
   if (assistant) {
-    const { chats } = state.assistant;
-    if (!chats.some((c) => c.channel === channel) && (chats.length || assistant !== FIRST_CHAT)) return undefined;
+    // One that moved into Chats is its plain chat.
+    const { chats, moved } = state.assistant;
+    if (!chats.some((c) => c.channel === channel)) return moved?.[assistant] ? ownWorkspace(state, moved[assistant]) : undefined;
     return { title: assistantChatTitle(channel, state.log, 60), kind: 'assistant', view: { kind: 'assistant', chat: assistant } };
   }
   const sentinel = sentinelChatOf(channel);

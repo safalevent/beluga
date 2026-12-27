@@ -165,21 +165,6 @@ test('a row dropped on another row: that row lights up, its chat opens with the 
   await box.fill('');
 });
 
-test('Your Mac’s row is a target and a source', async ({ page }) => {
-  const { self, a } = await setUp(page);
-  await rowOf(page, a).click();
-  const mac = sidebar(page).locator('[data-chat-row^="mac:assistant"]');
-  await lift(page, rowOf(page, a), mac);
-  await page.mouse.up();
-  const macBox = page.getByRole('textbox', { name: 'Ask your Mac anything' });
-  await expect.poll(() => sentFrom(page, macBox)).toBe(`${chip(self, a)} `);
-  await macBox.fill('');
-  await lift(page, mac, rowOf(page, a));
-  await page.mouse.up();
-  await expect.poll(() => sentFrom(page, boxIn(page, a))).toMatch(new RegExp(`\\(chat: ${self}/mac:assistant[^)]*\\) $`));
-  await boxIn(page, a).fill('');
-});
-
 test('a plan’s row takes a drop in its own chat, on its page, and can be dragged', async ({ page }) => {
   const { self, a } = await setUp(page);
   const home = await daemon<string>(page, `(c) => c.store.getState().plans.plans.find((x) => x.status === 'active' && x.home.startsWith('ws:')).home`);

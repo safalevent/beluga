@@ -50,6 +50,7 @@ export function SentinelSidebar() {
   const { items, runs, nextAt } = state;
   const groups = useMemo(() => sentinelRunGroups({ items, runs }), [items, runs]);
   const list = useApp((s) => s.view.kind === 'sentinel' && !s.view.making);
+  const chatting = useApp((s) => s.view.kind === 'sentinel_chat');
   const folded = usePrefs().folded;
   const waits = useFriendWaits();
   if (!enabled) return <div className={x.sideNone}>Your pod needs the Beluga app</div>;
@@ -71,6 +72,7 @@ export function SentinelSidebar() {
       <Section id="sentinel-list" title="Pod" count={groups.length} action={<IconButton size="small" icon="plus" label="New Whale" onClick={() => actions.run({ type: 'view', view: { kind: 'sentinel', making: true } })} />}>
         <div role="group" aria-label="Whales and their runs">
           <Row icon={<Icon name="rows" size={14} />} label="All Whales" selected={list} data-all-sentinels="" onClick={() => actions.run({ type: 'view', view: { kind: 'sentinel' } })} />
+          <Row icon={<Icon name="chat" size={14} />} label="Pod Chat" detail="Talk to all your whales at once" selected={chatting} data-pod-chat="" onClick={() => actions.run({ type: 'view', view: { kind: 'sentinel_chat', ...(state.chats?.active ? { chat: state.chats.active } : {}) } })} />
           {on.map(row)}
           {paused.length ? (
             <Row

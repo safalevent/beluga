@@ -4,7 +4,7 @@ Other agents can control Beluga through one MCP server: a Claude Code or Codex i
 
 The server is off until you turn it on. Read [the risks](security.md#external-agents) before you connect an agent.
 
-Everything here is in **Settings › External agents** on the Mac. The `beluga` command does the same. It is the engine's command line (`node dist/cli.js` in a build of this repository).
+Everything here is in **Settings › Connections › External agents** on the Mac. The `beluga` command does the same. It is the engine's command line (`node dist/cli.js` in a build of this repository).
 
 ## Get the URL
 
@@ -48,7 +48,7 @@ For an agent outside this computer, add `--remote`:
 beluga mcp pair --remote --level trusted --project my-project
 ```
 
-You can also make a code in **Settings › External agents › Make a Code**. The code works once, for 10 minutes. It sets what the agent may do and what it reaches. With no flags, a code gives what you reach in the app: level `full`, all projects (also later ones), your chats with no project, direct messages and groups. With `--remote` and no level, the level is `trusted`. Each flag restricts it: `--level ask` or `trusted`, `--project <name>` (repeat; only these, and `--project chats` adds your chats with no project), `--no-dms` and `--no-groups`. The sign-in page cannot raise them. An agent that signs in through a route, or with a `--remote` code, is remote.
+You can also make a code in **Settings › Connections › External agents › Make a Code**. The code works once, for 10 minutes. It sets what the agent may do and what it reaches. With no flags, a code gives what you reach in the app: level `full`, all projects (also later ones), your chats with no project, direct messages and groups. With `--remote` and no level, the level is `trusted`. Each flag restricts it: `--level ask` or `trusted`, `--project <name>` (repeat; only these, and `--project chats` adds your chats with no project), `--no-dms` and `--no-groups`. The sign-in page cannot raise them. An agent that signs in through a route, or with a `--remote` code, is remote.
 
 A remote agent gets `full` only by your explicit choice for that one code:
 
@@ -274,7 +274,7 @@ With no `runId`, `beluga_chat_wait` answers for the chat, so it stays `running` 
 beluga mcp agents
 ```
 
-**Settings › External agents** lists each agent with its level and when it was last seen, and **Activity** shows what it did and who decided, and also when you stopped, paused or revoked it. A chat that an agent drives shows a strip with its name and **Stop**, and each of its messages says who sent it. The phone can also list, stop and revoke agents.
+**Settings › Connections › External agents** lists each agent with its level and when it was last seen, and **Activity** shows what it did and who decided, and also when you stopped, paused or revoked it. A chat that an agent drives shows a strip with its name and **Stop**, and each of its messages says who sent it. The phone can also list, stop and revoke agents.
 
 - **Stop** ends what the agent has going. Its grant stays.
 - **Pause all agents** refuses every agent, stops what they had going (as **Stop all**), and keeps their grants. Each call then gets 403 (`paused`), so a client does not sign in again.
@@ -398,7 +398,7 @@ A Plastic project is a folder with `.plastic` and no `.git`, whose tasks use Pla
 
 The other tools work as in any project: the chat tools, the board tools, the file tools, `chat_fork`, `project_branches` (the server's branches) and `worktree_info`.
 
-**Cards.** A check-in and a merge reach the Plastic server, so teammates see them. `plastic_checkin`, `plastic_land` and `merge_worktree` ask you with a card at every level, Full too. The card of `plastic_checkin` lists the paths, and only those paths go in. An Always on these cards holds for that project until Beluga quits. The cards of `merge_worktree` and `archive_worktree` have this Always at every level for an agent on this computer, in git projects too. The Always of `merge_worktree` also covers a merge with `force` where an agent works now. Like every Always, it holds until Beluga quits. **Stop** or **Revoke** on the agent in Settings › External agents takes it back. The card of an archive where an agent works now says that it stops that agent, and has the Always too. The read tools and `plastic_update_main` follow the level, as the git tools do.
+**Cards.** A check-in and a merge reach the Plastic server, so teammates see them. `plastic_checkin`, `plastic_land` and `merge_worktree` ask you with a card at every level, Full too. The card of `plastic_checkin` lists the paths, and only those paths go in. An Always on these cards holds for that project until Beluga quits. The cards of `merge_worktree` and `archive_worktree` have this Always at every level for an agent on this computer, in git projects too. The Always of `merge_worktree` also covers a merge with `force` where an agent works now. Like every Always, it holds until Beluga quits. **Stop** or **Revoke** on the agent in Settings › Connections › External agents takes it back. The card of an archive where an agent works now says that it stops that agent, and has the Always too. The read tools and `plastic_update_main` follow the level, as the git tools do.
 
 **The tools named for git are refused in a Plastic project.** The refusal is `invalid_request`, and its message names the tool to use:
 

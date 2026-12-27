@@ -17,6 +17,7 @@ const unfold = async (page: Page, title: string): Promise<void> => {
 async function setCategories(page: Page, on: boolean): Promise<void> {
   await page.keyboard.press('ControlOrMeta+,');
   await page.getByRole('button', { name: 'Appearance' }).click();
+  await page.getByRole('tab', { name: 'Layout', exact: true }).click();
   const toggle = page.getByRole('switch', { name: 'Sidebar categories' });
   if ((await toggle.getAttribute('aria-checked')) !== String(on)) await toggle.click();
   await expect(toggle).toHaveAttribute('aria-checked', String(on));
@@ -150,16 +151,6 @@ test.describe('with the setting on', () => {
     await expect(asked.locator('[data-status="need"]')).toHaveText('Input', { timeout: 15_000 });
     await page.screenshot({ path: test.info().outputPath('04-back-in-inbox-with-input.png') });
     await answer();
-  });
-
-  test('Settings › Notifications › Mute chats in Later is on by default (BLG-74)', async ({ page }) => {
-    await page.keyboard.press('ControlOrMeta+,');
-    await page.getByRole('button', { name: 'Notifications', exact: true }).click();
-    const mute = page.getByRole('switch', { name: 'Mute chats in Later' });
-    await mute.scrollIntoViewIfNeeded();
-    await expect(mute).toHaveAttribute('aria-checked', 'true');
-    await page.screenshot({ path: test.info().outputPath('05-setting-mute-later.png') });
-    await page.keyboard.press('Escape');
   });
 
   test('settles a chat from its row, sends a message there and sees it in Working', async ({ page }) => {

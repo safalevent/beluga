@@ -14,6 +14,7 @@ import { TaskChip, WorktreeChip } from '../tasks/TaskRef.js';
 import { useSwipeBack } from '../tasks/use-swipe-back.js';
 import { SwipeBackEdge } from '../tasks/SwipeBackEdge.js';
 import { RunPill } from './marks.js';
+import { MadeFiles } from './files/FileCard.js';
 import { CoveredMark } from './CoveredMark.js';
 import { STEP_ICON, chatPlaceOf, durationText, headlineOf, isRunning, runLine } from './sentinel-model.js';
 import { useClock } from '../lib/window-active.js';
@@ -174,6 +175,17 @@ function Run({ detail, summary }: { detail: RunDetail; summary: RunSummary | und
               </header>
               <div className={cx(s.report, 'selectable')}>
                 <Markdown text={detail.report} tasks />
+              </div>
+            </section>
+          ) : null}
+
+          {sentinel && run.made?.length ? (
+            <section className={s.card} aria-label="Files it made">
+              <header className={s.cardHead}>
+                <h3 className={s.cardTitle}>Files it made</h3>
+              </header>
+              <div className={s.report}>
+                <MadeFiles item={sentinel} made={run.made} {...(run.endedAt !== undefined ? { stamp: run.endedAt } : {})} />
               </div>
             </section>
           ) : null}

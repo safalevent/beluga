@@ -81,7 +81,7 @@ function Slider({ label, value, max, onCommit }: { label: string; value: number;
 }
 
 /**
- * Settings › Claude › Working at once › Tests and builds (BLG-1212): how your agents' heavy commands
+ * Settings › Advanced › Limits (BLG-1212): how your agents' heavy commands
  * take turns on this computer. A preset, or your own numbers; what this computer gets and what runs now.
  */
 export function HeavyWorkSettings() {

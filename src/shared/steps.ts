@@ -81,7 +81,7 @@ export interface StepRecord extends StepSummary {
   readonly exitCode?: number;
   /** The runtime's own name for the tool, when Beluga shows it under Claude Code's ("commandExecution" for Bash). */
   readonly native?: string;
-  /** What its MCP App needs (only with Settings › Experimental › MCP Apps on). */
+  /** What its MCP App needs (only with Settings › Advanced › Experimental › MCP Apps on). */
   readonly app?: StepApp;
 }
 

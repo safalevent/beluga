@@ -163,7 +163,6 @@ export const PrefsPatch = z
     whenDone: z.enum(WHEN_DONE_PICKS),
     threadLimits: ThreadLimitsSchema,
     chatCategories: bool,
-    yourMacInChats: bool,
     inboxNewChats: z.enum(INBOX_NEW_CHATS),
     settleOnMerge: bool,
     settleIdleDays: z.number().int().min(0).max(SETTLE_IDLE_DAYS_MAX),

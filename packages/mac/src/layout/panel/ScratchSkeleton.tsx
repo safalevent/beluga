@@ -43,7 +43,7 @@ export function ScratchSkeleton() {
 
 interface ScratchEmptyProps {
   readonly working: boolean;
-  /** Claude is given no scratch folder (Settings › Claude). */
+  /** Claude is given no scratch folder (Settings › Agent). */
   readonly off: boolean;
   /** Beluga's own folder (where Show in Finder goes). */
   readonly dir: string;

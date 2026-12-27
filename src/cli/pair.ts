@@ -288,7 +288,7 @@ export async function pairComputer(link: ComputerPairLink, io: Io, opts: Compute
     io.out(
       [
         'Add this computer to your devices.',
-        'In the Beluga app, open Settings › Your Computers › Add a Computer, and paste this link:',
+        'In the Beluga app, open Settings › Devices › Add a Computer, and paste this link:',
         '',
         `  ${info.link}`,
         '',

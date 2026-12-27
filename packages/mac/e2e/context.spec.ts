@@ -44,11 +44,12 @@ test('the meter shows how full the conversation is, with the details on hover', 
   await expect(page.locator('header').getByText(/\d+% context/)).toBeVisible();
 });
 
-/** Auto-compact is off by default (Claude 5 has a 1M window); Settings › Claude turns it on or off. */
+/** Auto-compact is off by default (Claude 5 has a 1M window); Settings › Advanced › Limits turns it on or off. */
 async function setAutoCompact(page: Page, on: boolean): Promise<void> {
   await page.keyboard.press('Meta+,');
   const settings = page.getByRole('dialog');
-  await settings.getByRole('button', { name: 'Agent', exact: true }).click();
+  await settings.getByRole('button', { name: 'Advanced', exact: true }).click();
+  await settings.getByRole('tab', { name: 'Limits', exact: true }).click();
   const auto = settings.getByRole('switch', { name: 'Auto-compact' });
   if ((await auto.getAttribute('aria-checked')) !== String(on)) await auto.click();
   await expect(auto).toHaveAttribute('aria-checked', String(on));
@@ -99,19 +100,19 @@ test('Compact now leaves a divider that opens to show what Claude kept', async (
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
 });
 
-test('Settings › Claude has auto-compact with its threshold', async ({ page }) => {
+test('Settings › Advanced › Limits has auto-compact with its threshold', async ({ page }) => {
   await page.keyboard.press('Meta+,');
   const settings = page.getByRole('dialog');
-  await settings.getByRole('button', { name: 'Agent', exact: true }).click();
+  await settings.getByRole('button', { name: 'Advanced', exact: true }).click();
+  await settings.getByRole('tab', { name: 'Limits', exact: true }).click();
   const auto = settings.getByRole('switch', { name: 'Auto-compact' });
   // Off by default: Claude 5 models have a 1M context window.
   await expect(auto).toHaveAttribute('aria-checked', 'false');
   const slider = settings.getByRole('slider', { name: 'Compact at' });
-  await expect(slider).toHaveValue('85');
-  await expect(slider).toBeDisabled();
+  await expect(slider).toHaveCount(0);
   await auto.click();
-  await expect(slider).toBeEnabled();
+  await expect(slider).toHaveValue('85');
   await expect(settings.getByText('When a conversation is 85% full')).toBeVisible();
   await auto.click();
-  await expect(slider).toBeDisabled();
+  await expect(slider).toHaveCount(0);
 });

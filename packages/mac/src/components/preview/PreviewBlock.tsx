@@ -20,7 +20,7 @@ import { PIN_STATES, type PinState, usePreview } from './use-preview.js';
 import s from './preview.module.css';
 
 /**
- * A live preview (Settings › Experimental › Live previews): a component or page of the worktree,
+ * A live preview (Settings › Advanced › Experimental › Live previews): a component or page of the worktree,
  * built on this computer (src/preview) and drawn in a frame of its own, beside the props it was
  * given, which you can change. It's built only once it scrolls into view, follows the file as it
  * changes, and says what's wrong in plain words when it can't draw (the details go to your agent).

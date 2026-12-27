@@ -9,7 +9,7 @@ import { z } from 'zod';
  * ignores what it doesn't know. A breaking change bumps the major, and the Mac keeps answering the
  * previous major for a release.
  */
-export const COMPANION_PROTO = { major: 1, minor: 85 } as const;
+export const COMPANION_PROTO = { major: 1, minor: 86 } as const;
 
 /**
  * What came in which minor, for a phone talking to an older Mac: it subscribes to a topic (and
@@ -219,6 +219,8 @@ export const COMPANION_PROTO = { major: 1, minor: 85 } as const;
  * shows the sentinel by its job, and the question as any decision.
  * 1.85 (BLG-1840): `ConvView.docker`: the containers of a chat and its project, their state and what is wrong, read only. An older
  * Mac sends none; an older phone drops them.
+ * 1.86: `DataListView.files`: what a whale made for you in its own folder, as refs, and `sentinel.fileOpen`. Its scripts and
+ * notes are never listed. An older Mac sends none; an older phone drops them.
  */
 export const SINCE = { tasks: 4, openOnMac: 4, icon: 4, merge: 4, draftTask: 4, viewFetch: 4, assistant: 5, askModes: 5, files: 7, terminal: 7, branchSteps: 8, subAgent: 10, gone: 11, worktreePhotos: 12, keepAwake: 13, awayBeat: 13, macChats: 14, voice: 16, control: 17, video: 18, proof: 19, sentinel: 21, dashboard: 22, sentinelChat: 23, severalTasks: 24, documents: 25, widgets: 26, forget: 27, dismiss: 27, editPrompt: 28, docRefs: 29, keptData: 29, chatEdits: 30, agentPicker: 32, providers: 33, dialogues: 34, workAgents: 35, terminalView: 36, reactions: 41, cancelSteer: 43, triage: 44, draftReview: 45, threads: 47, threadAgents: 47, seen: 48, computers: 49, externalAgents: 50, chatLinks: 51, chatOrigin: 52, queuedOrigin: 53, telemetry: 54, sharedMark: 55, chatSchedules: 57, autopilot: 58, planRoles: 58, chatPlans: 65, oneYou: 69, setup: 70, outboxAdd: 71, rename: 72, factories: 74, chatKnock: 83, bots: 84, docker: 85 } as const;
 
@@ -315,6 +317,8 @@ export const DataListView = z.object({
   metrics: z.array(z.object({ name: z.string().max(80), label: z.string().max(100), kind: z.string().max(10), unit: z.string().max(40), lines: z.number().int().min(0), first: ts.optional(), last: ts.optional(), rows: z.number().int().min(0).optional(), ref: OutputView.shape.ref }).passthrough()).max(200),
   runs: z.array(z.object({ runId: z.string().max(200), at: ts, headline: z.string().max(2000), state: z.string().max(20), files: z.array(z.object({ name: z.string().max(220), label: z.string().max(200), kind: z.string().max(10), size: z.number().int().min(0), ref: OutputView.shape.ref, mime: z.string().max(100) }).passthrough()).max(60) }).passthrough()).max(200),
   keepsDays: z.number().int().min(0),
+  /** 1.86: the files in its own folder that it made for you, newest first. */
+  files: z.array(z.object({ name: z.string().max(500), label: z.string().max(256), size: z.number().int().min(0), at: ts, ref: OutputView.shape.ref, mime: z.string().max(100) }).passthrough()).max(200).optional(),
 });
 export type DataListView = z.infer<typeof DataListView>;
 
@@ -2141,7 +2145,7 @@ export interface DeviceView {
 }
 
 /**
- * How freely your Claude uses a phone (Settings › Phone, per phone): `off`; `ask` before each
+ * How freely your Claude uses a phone (Settings › Devices › Phone, per phone): `off`; `ask` before each
  * action (looking at it never asks); `use`: taps, typing, opening apps and installs without asking,
  * its shell asks; `full`: its shell too.
  */
@@ -2179,7 +2183,7 @@ export interface PhoneControlView {
   readonly note?: string;
 }
 
-/** adb on this Mac (Settings › Phone): where it is, or that it isn't, and a download under way. */
+/** adb on this Mac (Settings › Devices › Phone): where it is, or that it isn't, and a download under way. */
 export interface AdbView {
   readonly path?: string;
   readonly version?: string;
@@ -2201,6 +2205,6 @@ export interface CableView {
 }
 
 export interface CompanionSlice {
-  /** `relay`: how phones on other networks reach this Mac now (reach.ts), for Settings › Phone (BLG-126). */
+  /** `relay`: how phones on other networks reach this Mac now (reach.ts), for Settings › Devices › Phone (BLG-126). */
   readonly companion: { readonly devices: readonly DeviceView[]; readonly relay?: 'ready' | 'starting' | 'off'; readonly pairing?: { readonly link: string; readonly code: string; readonly expiresAt: number; readonly waiting?: { readonly name: string; readonly fingerprint: string } }; readonly adb?: AdbView };
 }

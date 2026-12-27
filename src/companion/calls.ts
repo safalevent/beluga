@@ -263,6 +263,8 @@ export const PhoneCalls = {
   // 1.29 (BLG-392): what a sentinel keeps, its files and histories as refs; a run's file opened on the Mac.
   'sentinel.dataList': entry('sentinel.dataList', DataListView),
   'sentinel.runFileOpen': entry('sentinel.runFileOpen', done),
+  // 1.86: a file in a whale's own folder, opened on the computer.
+  'sentinel.fileOpen': entry('sentinel.fileOpen', done),
   // 1.69 (BLG-1352): one you on every device: Take Over Here on work another device asked for, Cancel
   // on a message waiting for an offline computer, and a copied Beluga's two choices (its Needs You item).
   'workspaces.takeOver': entry('workspaces.takeOver', done),

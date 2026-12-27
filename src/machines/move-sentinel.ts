@@ -90,6 +90,7 @@ export async function moveSentinel(input: MoveSentinelInput): Promise<SentinelMo
   if (landing.missing.length) notes.push(`It needs ${landing.missing.join(', ')} on ${toPlace.name}: it waits paused there until ${landing.missing.length === 1 ? 'it’s' : 'they’re'} set`);
   else if (!landing.sourcesOk) notes.push(`Its sources didn’t answer on ${toPlace.name}: it waits paused there (its test run says why)`);
   if (landing.webhook) notes.push(`Its webhook has a new address on ${toPlace.name}: paste it where it posts`);
+  if (landing.stayed) notes.push(`${landing.stayed} of its files ${landing.stayed === 1 ? 'is' : 'are'} still on ${fromPlace.name}: too big or too many to come along`);
   // It ran before the move and nothing stands in the way: it runs on there (one you'd paused stays paused).
   let on = false;
   if (pausedByMove && !landing.missing.length && landing.sourcesOk) {

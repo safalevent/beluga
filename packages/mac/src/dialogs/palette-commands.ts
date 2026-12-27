@@ -110,7 +110,7 @@ export function paletteCommands(ctx: Ctx): PaletteCommand[] {
     ...(canRun ? [cmd('run', 'peer-run', 'Run a Command on a Friend’s Computer…', 'terminal', () => openSheet({ kind: 'peer_run' }), 'The output shows in the chat')] : []),
     ...(following ? [cmd('unfollow', 'unfollow', `Stop Following ${following.name}`, 'eye', () => void api.session.follow(undefined))] : []),
     ...(state.myShares.length ? [cmd('unshare', 'unshare', 'Stop Sharing a Folder…', 'share', () => ui.openMenu({ kind: 'share_folder', launchDir: client.launchDir, mine: state.myShares }))] : []),
-    cmd('name', 'name', 'Change Your Name…', 'person', () => openSettings(ui, 'general', 'settings-name'), state.self?.name ? `Now: ${state.self.name}` : undefined),
+    cmd('name', 'name', 'Change Your Name…', 'person', () => openSettings(ui, 'account', 'settings-name'), state.self?.name ? `Now: ${state.self.name}` : undefined),
     cmd('people', 'people', 'People & Access…', 'people', () => openSettings(ui, 'people'), 'Who can use your agent, and how'),
     earningsCommand(state),
     { id: 'cmd:support', label: 'Star Beluga on GitHub…', icon: 'star', hint: 'Stars are how other developers find Beluga', keywords: ['support', 'star', 'github', 'sponsor'], run: () => openSupport() },

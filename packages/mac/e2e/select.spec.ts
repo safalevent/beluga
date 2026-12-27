@@ -93,6 +93,7 @@ test('a pop-up opens over itself with a checkmark on the choice; the keyboard mo
 
 test('press on a pop-up, drag to an option and let go: it is picked', async ({ page }) => {
   await openAppearance(page);
+  await page.getByRole('tab', { name: 'Layout', exact: true }).click();
   const density = page.getByRole('combobox', { name: 'Density' });
   await pick(page, 'Density', 'Comfortable');
   const box = (await density.boundingBox())!;

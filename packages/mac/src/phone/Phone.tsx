@@ -17,7 +17,7 @@ import { computerWord, thisComputer, upFirst, yourComputer } from '../lib/os-wor
 /**
  * Your phone on the Mac (docs/companion.md, "On the Mac"): a small mark in the sidebar's footer
  * while a phone is paired (lit with a dot while it's linked, outlined while it's away), its
- * popover with the phones and Pair a Phone…, and Settings › Phone with the same.
+ * popover with the phones and Pair a Phone…, and Settings › Devices › Phone with the same.
  */
 
 /** A clock for "last seen 12 min ago" (it rests while you look away). */
@@ -342,7 +342,7 @@ function OnTheCable() {
   return <Row label="On the cable" detail={`${name} is plugged in: your agent and the mirror use the cable, the fastest way.`}><span /></Row>;
 }
 
-/** Settings › Phone. */
+/** Settings › Devices › Phone. */
 export function PhoneSettings() {
   const now = useMinute();
   const cable = useAdb()?.cable;

@@ -139,7 +139,7 @@ export function AcpAgentsSettings() {
       <Row
         label="Agents that speak ACP"
         /* agent-wording: claude (friends’ tasks and guests go to the Claude runtime, by name) */
-        detail="Antigravity, Cursor, Gemini CLI and any other Agent Client Protocol agent, each with its own sign-in and models. One you add here is in the agent box you type in. They can run some steps without asking, so friends’ tasks and guests stay with Claude."
+        detail="Antigravity, Cursor, Gemini CLI and more. They can run some steps without asking, so friends’ tasks stay with Claude."
       />
       {added === undefined ? <div className={s.note}>Looking…</div> : null}
       {added?.length === 0 ? <div className={s.note}>None added yet: add one below.</div> : null}
@@ -187,7 +187,7 @@ export function AcpAgentsSettings() {
           </Button>
         </Row>
       ) : null}
-      <Row label="ACP Registry" detail="The agents listed at agentclientprotocol.com. They’re other people’s code: look at an agent’s source and license before you install it.">
+      <Row label="ACP Registry" detail="The agents listed at agentclientprotocol.com. They’re other people’s code: look at the source and license first.">
         <input
           className={s.text}
           aria-label="Search the ACP Registry"

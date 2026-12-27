@@ -1,13 +1,16 @@
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { accessSync, constants, existsSync, readFileSync, realpathSync } from 'node:fs';
+import { accessSync, constants, existsSync, mkdirSync, readFileSync, realpathSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { isUtf8 } from 'node:buffer';
 import { MAX_FILE_BYTES } from '../protocol.js';
 import { gitEnv } from '../workspaces/git.js';
+import { userIgnoreConf } from '../workspaces/plastic-tasks.js';
+import { gitIgnoresOf, sideGitExcludes } from '../workspaces/side-git.js';
 import { windowsFileName } from '../shared/os-path.js';
+import { belugaHomeDir, isSecretPath } from './shares.js';
 
 /**
  * Your own workspace's files, from the Mac app's Files tab: searching their contents (ripgrep
@@ -272,9 +275,11 @@ export function matchLines(text: string, re: RegExp, max = MAX_PER_FILE): LineMa
 /**
  * The workspace's files the way git sees them (tracked and new, not ignored), or undefined outside a repository. Never a bare one: files an agent
  * writes in a folder without .git (HEAD, config…) would make git take it for one, and run what its config names. */
-function gitFiles(root: string): Promise<string[] | undefined> {
+const gitFiles = (root: string): Promise<string[] | undefined> => lsFiles(root, ['--cached', '--others', '--exclude-standard'], gitEnv(root));
+
+function lsFiles(root: string, args: readonly string[], env: Readonly<Record<string, string>>): Promise<string[] | undefined> {
   return new Promise((resolve) => {
-    const child = spawn('git', ['-c', 'safe.bareRepository=explicit', 'ls-files', '-z', '--cached', '--others', '--exclude-standard'], { windowsHide: true, cwd: root, env: { ...process.env, ...gitEnv(root) }, stdio: ['ignore', 'pipe', 'ignore'] });
+    const child = spawn('git', ['-c', 'safe.bareRepository=explicit', 'ls-files', '-z', ...args], { windowsHide: true, cwd: root, env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'ignore'] });
     const chunks: Buffer[] = [];
     child.stdout.on('data', (c: Buffer) => chunks.push(c));
     child.on('error', () => resolve(undefined));
@@ -282,7 +287,43 @@ function gitFiles(root: string): Promise<string[] | undefined> {
   });
 }
 
-async function walk(root: string, signal: AbortSignal | undefined, limit = 50_000): Promise<string[]> {
+/** A workspace that is Plastic's alone: git knows nothing of it, and ripgrep doesn't read its ignore.conf. */
+const isPlasticOnly = (root: string): boolean => existsSync(path.join(root, '.plastic')) && !existsSync(path.join(root, '.git')) && !Object.keys(gitEnv(root)).length;
+
+/**
+ * A Plastic workspace's files, without what its ignore.conf and the user's own leave out. git reads
+ * the rules and the folders, through an empty git folder in Beluga's home: nothing is written in the workspace.
+ */
+async function plasticFiles(root: string): Promise<string[] | undefined> {
+  const gitDir = path.join(belugaHomeDir(), 'cache', 'plastic-names.git');
+  try {
+    const own = userIgnoreConf();
+    const rules = [...(existsSync(own) ? gitIgnoresOf(readFileSync(own, 'utf8')) : []), ...sideGitExcludes(root)];
+    if (!existsSync(path.join(gitDir, 'HEAD'))) {
+      mkdirSync(gitDir, { recursive: true });
+      await new Promise<void>((resolve, reject) => {
+        const init = spawn('git', ['init', '-q', '--bare', '--template=', gitDir], { windowsHide: true, stdio: 'ignore' });
+        init.on('error', reject);
+        init.on('close', () => resolve());
+      });
+    }
+    // Rules as one file: a long list doesn't fit a Windows command line.
+    const file = path.join(gitDir, `rules-${randomBytes(6).toString('hex')}`);
+    await fs.writeFile(file, rules.join('\n'));
+    try {
+      return await lsFiles(root, ['--others', `--exclude-from=${file}`], { GIT_DIR: gitDir, GIT_WORK_TREE: root });
+    } finally {
+      await fs.rm(file, { force: true });
+    }
+  } catch {
+    return undefined;
+  }
+}
+
+/** `walk` stops at this many files. */
+const MAX_WALKED = 50_000;
+
+async function walk(root: string, signal: AbortSignal | undefined, limit = MAX_WALKED): Promise<string[]> {
   const out: string[] = [];
   const queue = [''];
   while (queue.length && out.length < limit && !signal?.aborted) {
@@ -378,6 +419,53 @@ function rgFiles(rg: string, root: string, signal: AbortSignal | undefined): Pro
   });
 }
 
+/** Every file in the workspace, by its path in it: what ripgrep lists (never in Plastic's), else what git knows about, else a walk (`partial`: it stopped early). */
+async function allFiles(root: string, signal: AbortSignal | undefined, engine: 'auto' | 'node'): Promise<{ readonly paths: string[]; readonly partial: boolean }> {
+  const plastic = isPlasticOnly(root);
+  const rg = !plastic && engine === 'auto' ? findRipgrep() : undefined;
+  const listed = rg ? await rgFiles(rg, root, signal) : undefined;
+  if (signal?.aborted) return { paths: [], partial: false };
+  const known = listed ?? (await (plastic ? plasticFiles(root) : gitFiles(root)));
+  const all = known ?? (await walk(root, signal));
+  return { paths: all.map((p) => (path.sep === '\\' ? p.replaceAll('\\', '/') : p).replace(/^\.\//, '')), partial: !known && all.length >= MAX_WALKED };
+}
+
+export interface FileNames {
+  /** Relative to the workspace, with `/`. */
+  readonly files: readonly string[];
+  /** There are more files than these. */
+  readonly truncated: boolean;
+}
+
+/** At most this many files for the "@" list: a key still takes less than a frame. */
+export const MAX_LISTED_NAMES = 200_000;
+/**
+ * And this much text, so the answer fits a link to another computer (ipc/link-limits.ts MAX_LINK_BYTES).
+ * shortcut: a member's link to a factory takes half: past that "@" offers only the folder typed there; send the list in parts if one needs it.
+ */
+const MAX_NAMES_BYTES = 7.5 * 1024 * 1024;
+/** Checked in pieces of this many: the daemon answers others in between. */
+const NAMES_AT_ONCE = 5_000;
+
+/** Every file "@" may offer: not what git ignores, nor secrets, nor dotfiles and what's in dot folders. */
+export async function listNames(root: string, engine: 'auto' | 'node' = 'auto', max = MAX_LISTED_NAMES): Promise<FileNames> {
+  // A file in a merge conflict is listed by git once for each side.
+  const all = await allFiles(root, undefined, engine);
+  const paths = [...new Set(all.paths)].sort();
+  const files: string[] = [];
+  let bytes = 0;
+  const full = (): boolean => files.length > max || bytes > MAX_NAMES_BYTES;
+  for (let at = 0; at < paths.length && !full(); at += NAMES_AT_ONCE) {
+    if (at) await new Promise((r) => setImmediate(r));
+    for (const p of paths.slice(at, at + NAMES_AT_ONCE)) {
+      if (/(^|\/)\./.test(p) || isSecretPath(p)) continue;
+      files.push(p);
+      bytes += Buffer.byteLength(p) + 3;
+    }
+  }
+  return { files: files.slice(0, max), truncated: all.partial || full() };
+}
+
 /**
  * Files whose path matches the query (plain text, or a regular expression with `regex`), anywhere
  * in the workspace: what ripgrep lists, else what git knows about, else a walk. The query runs
@@ -391,14 +479,11 @@ export async function searchNames(root: string, query: string, opts: ContentSear
   } catch (err) {
     return { files: [], truncated: false, error: `Not a valid pattern: ${(err as Error).message.replace(/^Invalid regular expression:\s*/i, '')}` };
   }
-  const rg = engine === 'auto' ? findRipgrep() : undefined;
-  const listed = rg ? await rgFiles(rg, root, signal) : undefined;
-  if (signal?.aborted) return { files: [], truncated: false, cancelled: true };
-  const all = listed ?? (await gitFiles(root)) ?? (await walk(root, signal));
+  const { paths: all, partial } = await allFiles(root, signal, engine);
   if (signal?.aborted) return { files: [], truncated: false, cancelled: true };
   const files: NameMatch[] = [];
-  let truncated = false;
-  for (const rel of all.map((p) => p.replace(/^\.\//, '')).sort((a, b) => a.localeCompare(b))) {
+  let truncated = partial;
+  for (const rel of all.sort((a, b) => a.localeCompare(b))) {
     if (rel.split('/').includes('.git')) continue;
     re.lastIndex = 0;
     const ranges: Array<[number, number]> = [];

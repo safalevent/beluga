@@ -13,7 +13,7 @@ import s from './settings.module.css';
 import t from './traces.module.css';
 
 /**
- * Settings › Traces (BLG-1014): your own observability tools, which get your agents' turns as
+ * Settings › Connections › Traces (BLG-1014): your own observability tools, which get your agents' turns as
  * OpenTelemetry spans (src/telemetry/destinations.ts). Ratel first. Each tool asks only for what it
  * needs; its keys are kept on this Mac with your other secrets and never shown again, only "saved".
  * Apart from usage statistics (Settings › General), which this never changes.

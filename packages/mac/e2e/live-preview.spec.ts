@@ -1,7 +1,7 @@
 import { expect, test, type Page } from './fixtures.js';
 
 /**
- * Live previews (Settings › Experimental, BLG-769): off until you turn them on in a pane that
+ * Live previews (Settings › Advanced › Experimental, BLG-769): off until you turn them on in a pane that
  * says what they change; then your agent's answer draws the component it built, live, with its
  * props filled in from its types, controls that redraw it at once, and the callbacks it fires.
  * The demo's new-hero worktree has a Hero component, built with the Mac app's own React.
@@ -18,7 +18,7 @@ async function openHero(page: Page): Promise<void> {
   await expect(composer(page)).toHaveAttribute('placeholder', /new-hero/);
 }
 
-/** Settings › Experimental › Live previews on (found through Settings' search). */
+/** Settings › Advanced › Experimental › Live previews on (found through Settings' search). */
 async function turnOn(page: Page): Promise<void> {
   await page.keyboard.press('ControlOrMeta+,');
   const settings = page.getByRole('dialog', { name: 'Settings' });
@@ -31,7 +31,7 @@ async function turnOn(page: Page): Promise<void> {
   await expect(settings).toHaveCount(0);
 }
 
-test('Off, a preview says how to turn it on; Settings › Experimental says what it changes and turns it on', async ({ page }) => {
+test('Off, a preview says how to turn it on; Settings › Advanced › Experimental says what it changes and turns it on', async ({ page }) => {
   await page.goto('/');
   await expect(sidebar(page)).toBeVisible();
   await openHero(page);
@@ -42,8 +42,8 @@ test('Off, a preview says how to turn it on; Settings › Experimental says what
 
   await block.getByRole('button', { name: 'Turn On…' }).click();
   const settings = page.getByRole('dialog', { name: 'Settings' });
-  await expect(settings.getByRole('heading', { name: 'Experimental' })).toBeVisible();
-  await expect(settings).toContainText('haven’t been tested as fully');
+  await expect(settings.getByRole('tab', { name: 'Experimental', selected: true })).toBeVisible();
+  await expect(settings).toContainText('Early features that may still change');
   await expect(settings).toContainText('What changes');
   await page.screenshot({ path: shot('20-experimental-settings.png') });
   const toggle = settings.getByRole('switch', { name: 'Live previews' });

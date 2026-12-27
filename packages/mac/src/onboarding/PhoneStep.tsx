@@ -38,7 +38,7 @@ function PhoneShot() {
 
 /**
  * The step's one action: Pair a Phone… in the welcome's own look. Once a pairing is open (or a
- * phone waits to be approved) it's the real panel from Settings › Phone: the QR, the code, Pair.
+ * phone waits to be approved) it's the real panel from Settings › Devices › Phone: the QR, the code, Pair.
  */
 function PairHere() {
   const { client } = useBeluga();

@@ -33,6 +33,8 @@ export const FILES_EDIT_API = {
         .optional(),
     ]),
   },
+  // Every file "@" may offer in a workspace's folder → FileNames: not ignored, secret or hidden ones.
+  'files.listNames': { args: z.tuple([id]) },
   // Save a file you edited → { ok, hash } or { ok: false, conflict } (it changed since `expect`, the hash of the text you started from; `force` saves anyway).
   'files.save': {
     args: z.tuple([

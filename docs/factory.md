@@ -91,7 +91,7 @@ the first invite. The setup stops, and changes nothing, when:
 
 ### What Set Up checks
 
-After setup, an admin opens **Settings › Your Computers**, clicks the factory's row, and clicks **Set Up…**.
+After setup, an admin opens **Settings › Devices**, clicks the factory's row, and clicks **Set Up…**.
 This shows the Set Up checklist. Every member can read it. It has five lines:
 
 1. **Tools.** Beluga checks these: git, GitHub CLI, Node.js, Python, Docker, SSH server, Claude
@@ -117,7 +117,7 @@ Beluga shows only the names afterwards, never the values.
 
 You can join with an invite link or with its code. Beluga guides you through it.
 
-1. Click **Join a Factory…** in Beluga. You can also find it in **Settings › Your Computers › Add a
+1. Click **Join a Factory…** in Beluga. You can also find it in **Settings › Devices › Add a
    Computer**.
 2. Paste the link (it starts with `beluga://factory#`), or type the code. The code looks like
    `BUIL-DBOX-2468`: 12 letters and digits. Spaces and dashes don't matter.
@@ -153,7 +153,7 @@ do everything a member can do. They also manage the factory. A member does their
 The factory keeps at least one admin. The last admin can't be removed, can't leave, and can't be
 made a member.
 
-To change a member's role, an admin opens **Settings › Your Computers**, and clicks the factory's
+To change a member's role, an admin opens **Settings › Devices**, and clicks the factory's
 row. Its pane lists **People**, and **Asking to Join** above it when someone asked. The admin
 clicks **•••** beside a name, then **Make Admin** or **Make Member**. To remove someone, the admin
 clicks **Remove…** and confirms. **Invite People…** is at the top of the pane.
@@ -163,7 +163,7 @@ clicks **Remove…** and confirms. **Invite People…** is at the top of the pan
 A factory is not a friend. It shows in the places you already use, marked with its name.
 
 - **Factories.** The section is under **Projects** in the sidebar, only while you're in a factory.
-  To join or set up your first one, open an invite, or use Settings › Your Computers ›
+  To join or set up your first one, open an invite, or use Settings › Devices ›
   **Add a Computer…** › •••. Each factory you're in is one
   group: its mark, its name and a dot for whether it is online. Hover its name for your role, who
   is online ("2 of 3 online", you included while you reach it) and its line. Click the name to fold
@@ -180,7 +180,7 @@ A factory is not a friend. It shows in the places you already use, marked with i
   beside your own work in it, with the factory's mark. Your work on This Mac and on the factory
   shows in one list.
 - **Your chats.** A factory chat that is not in a project is under **Factories** only. To see those
-  in **Chats** too, turn on **Settings › Your Computers › Factories › Show factory work with my
+  in **Chats** too, turn on **Settings › Devices › Factories › Show factory work with my
   own**. The filter beside search has **Whose** (Mine, Everyone's, or one person), **Place** (This
   Mac, a computer or a factory) and **Group By** (nothing, place or person).
 - **Marks.** Someone else's item shows their avatar at the start of its row. An eye means people
@@ -232,7 +232,7 @@ request, when it was last active, and its size.
 
 ### The factory's page
 
-Open **Settings › Your Computers**, and click the factory's row. Its page has these sections, from
+Open **Settings › Devices**, and click the factory's row. Its page has these sections, from
 the top:
 
 1. **The header.** Its name, your role and its line, with **New Chat on \<factory\>**, the one main
@@ -377,7 +377,7 @@ Each of the factory's own sign-ins says whether it is signed in, and as which ac
 
 **Admins sign out the factory's own Claude or Codex:**
 
-1. Open **Settings › Your Computers** › the factory's row.
+1. Open **Settings › Devices** › the factory's row.
 2. In **Accounts**, click **Sign Out…** on the agent's **The factory's own** row.
 3. Click **Sign Out** to confirm. The factory runs the provider's own logout there. Work that runs
    with it waits until someone signs it in again or picks another account.
@@ -498,7 +498,7 @@ is yours. It has a branch of its own, and it runs with your model and account. T
 the factory as it is. Files that hold secrets stay there too, and Beluga takes the tokens it knows out
 of the conversation. You can copy each chat that you can see.
 
-**Board tasks.** A task starts where **Settings › Your Computers › Run New Work On** says. Set it to
+**Board tasks.** A task starts where **Settings › Devices › Run New Work On** says. Set it to
 the factory, and **Start** on a task starts its worktree there, with your pick of what it runs with.
 To move a started task, open its **•••** › **Move To ▸**, and pick the factory, another computer, or
 **This Mac**. Its worktree moves as Continue On moves it, and the task stays yours.
@@ -604,7 +604,7 @@ made it from a chat.
 3. The agent waits for your answer. Then it starts, with the files in its worktree.
 
 - **Always for This Project** counts for that one factory. A yes for your own computers does not
-  count for a factory. **Settings › Your Computers › Env files sent without asking** takes it back.
+  count for a factory. **Settings › Devices › Env files sent without asking** takes it back.
 - **The work is not blocked.** The agent starts without the files if you choose **Don't Send**, or if
   you do not answer in two minutes. It is told which files are missing, by name. You can still
   answer later, and the files then go to the worktree.
@@ -670,7 +670,7 @@ you mentioned: it checks its own record of what you sent from there.
   command, it covers exactly that command, word for word, in that project. It is not a permission for
   other commands. A command with shell signs such as `;`, `|` or `>` has no Always. One with `*` or `$` is refused, because you would not see what really runs. Each Always is
   for one factory. The command still runs what your project says it runs: `npm test` runs the test
-  script in your folder. Take an Always back in **Settings › Your Computers › What factories take
+  script in your folder. Take an Always back in **Settings › Devices › What factories take
   without asking**.
 - **Allow for this message.** On a command's card. The agent then runs any command in that project,
   as you, without asking. It ends after an hour, when you write in that chat again, or when you press
@@ -1070,7 +1070,7 @@ fails, it tries that release again a day later, and says why in the factory's ro
 
 If the factory's computer is on but Beluga there stopped, an admin can start it again from the app:
 
-1. Open **Settings › Your Computers**, then the factory.
+1. Open **Settings › Devices**, then the factory.
 2. Click **Repair Over SSH…**. It shows while the factory is offline.
 3. Check who to sign in as, for example `admin@build-box`. Use an account that may use `sudo`, or the
    one Beluga runs as. Beluga remembers it for next time.
@@ -1128,7 +1128,7 @@ On macOS and Windows, `check` works the same, and `harden` gives the lines to ru
 When a screen and keyboard are plugged into the device and the Beluga app runs there, you can do
 steps 6 to 9 without typing a command:
 
-1. In the app on the device, open **Settings › Factory**.
+1. In the app on the device, open **Settings › Devices › Factory**.
 2. Check the company domain. Beluga suggests the one from this device's Tailscale login.
 3. Click **Lock This Factory…**. Read what changes, and click **Lock**.
 4. Type an administrator's password in your system's own prompt. Beluga never sees it.
@@ -1178,7 +1178,7 @@ terminal on the device or over ssh. Whoever holds that password is the root of t
 
 To leave a factory:
 
-1. Open **Settings › Your Computers** › the factory's row, click **•••**, and click **Leave \<name\>…**.
+1. Open **Settings › Devices** › the factory's row, click **•••**, and click **Leave \<name\>…**.
 2. Click **Leave** to confirm.
 
 You stop seeing the factory's chats, plans and queue, and your work there stops. A teammate can

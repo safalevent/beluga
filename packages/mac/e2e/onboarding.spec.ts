@@ -37,7 +37,7 @@ test('a fresh install walks through the welcome, picks a look, and never sees it
   await welcome.getByRole('button', { name: 'Continue', exact: true }).click();
 
   // The fire (BLG-989): the pixel fire and the flame side by side, the default (Flame) picked,
-  // typing in a box picks it, the switch turns it off, and Settings › Fire & Confetti is a click away.
+  // typing in a box picks it, the switch turns it off, and Settings › Appearance › Fire & Confetti is a click away.
   const fire = (): Promise<{ preset: string; show: string; typing: string }> => page.evaluate(() => JSON.parse(localStorage.getItem('beluga.prefs.v1') ?? '{}').maxFire);
   await expect(welcome.getByRole('heading', { name: 'Pick a fire for your message box.' })).toBeVisible();
   await expect(welcome.getByRole('radio', { name: /^Flame/ })).toHaveAttribute('aria-checked', 'true');

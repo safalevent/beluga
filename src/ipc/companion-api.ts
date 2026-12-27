@@ -41,7 +41,7 @@ export const COMPANION_API = {
   'companion.pair.cancel': { args: z.tuple([]) },
   // Remove a phone: its certificate goes, its link drops at once and its key is refused from then on.
   'companion.devices.remove': { args: z.tuple([z.string().regex(/^[0-9a-f]{16}$/)]) },
-  // How freely your Claude may use a phone (BLG-150, Settings › Phone): off · ask · use · full.
+  // How freely your Claude may use a phone (BLG-150, Settings › Devices › Phone): off · ask · use · full.
   'companion.phone.use': { args: z.tuple([z.string().regex(/^[0-9a-f]{16}$/), z.enum(PHONE_USE)]) },
   // Pair this Mac's adb with the phone, using the code it sent (Wireless debugging › Pair with code).
   'companion.phone.pairAdb': { args: z.tuple([z.string().regex(/^[0-9a-f]{16}$/)]) },
@@ -49,7 +49,7 @@ export const COMPANION_API = {
   'companion.phone.wifi': { args: z.tuple([z.string().regex(/^[0-9a-f]{16}$/), z.boolean()]) },
   // The phone on the USB cable (BLG-190): pair it over the cable, or show a linked phone its Developer options / About phone.
   'companion.phone.pairCable': { args: z.tuple([]) },
-  // Beluga Link on the phone over adb, its Accessibility turned on (BLG-391, Settings › Phone › Beluga Link).
+  // Beluga Link on the phone over adb, its Accessibility turned on (BLG-391, Settings › Devices › Phone › Beluga Link).
   'companion.phone.setUpLink': { args: z.tuple([z.string().regex(/^[0-9a-f]{16}$/)]) },
   'companion.phone.settings': { args: z.tuple([z.string().regex(/^[0-9a-f]{16}$/), z.enum(['developer', 'about'])]) },
   // One action on the phone from the Mac UI (the live mirror's tap/type, a button): op + its args.
@@ -91,7 +91,7 @@ export const COMPANION_API = {
   'companion.askPerson': { args: z.tuple([z.object({ peerId: z.string().regex(/^[\w-]{8,64}$/), text: z.string().min(1).max(16_000), needs: z.array(z.enum(NEEDS)).max(5).optional(), project: z.string().min(1).max(80).optional() }).strict()]) },
   // The phone signs out: its own certificate goes (only the calling phone's), and the link closes.
   'companion.signOut': { args: z.tuple([]) },
-  // Keep the Mac awake for the phone (Settings › Phone's own switch, from the phone): off, on power, always (BLG-127).
+  // Keep the Mac awake for the phone (Settings › Devices › Phone's own switch, from the phone): off, on power, always (BLG-127).
   'companion.keepAwake': { args: z.tuple([z.enum(KEEP_AWAKE)]) },
   // Make one of your providers the default agent, from the phone's usage cards, by its runtime (BLG-459).
   'companion.defaultAgent': { args: z.tuple([z.string().regex(/^[a-z][\w-]{0,31}$/)]) },

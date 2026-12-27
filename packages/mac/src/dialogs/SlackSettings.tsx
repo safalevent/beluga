@@ -12,7 +12,7 @@ import s from './settings.module.css';
 import k from './slack.module.css';
 
 /**
- * Settings › Slack (docs/slack.md): one Slack app per team, made from Beluga's manifest. Whoever
+ * Settings › Connections › Slack (docs/slack.md): one Slack app per team, made from Beluga's manifest. Whoever
  * makes it pastes its two tokens here; everyone else connects from Slack, with the Connect link the
  * bot sends them (beluga://slack/connect…, lib/native.ts). Tokens go in once and never come back.
  */

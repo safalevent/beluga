@@ -14,11 +14,11 @@ type PreviewMethod = Extract<Method, `preview.${string}`>;
 type PreviewHandlers = { readonly [M in PreviewMethod]: (s: Session, ...args: Args<M>) => unknown };
 
 async function open(s: Session, wsId: string, spec: Args<'preview.open'>[1]): Promise<PreviewResult> {
-  if (!experimentOn(s.store.getState().prefs.experiments, 'previews')) return problem('off', 'Live previews are off', 'They’re an experimental feature: turn them on in Settings › Experimental.');
+  if (!experimentOn(s.store.getState().prefs.experiments, 'previews')) return problem('off', 'Live previews are off', 'They’re an experimental feature: turn them on in Settings › Advanced › Experimental.');
   // Loaded only now: with the experiment off, nothing of previews is ever loaded.
   const { previews } = await import('../preview/manager.js');
   // Turned off while it loaded: still off.
-  if (!experimentOn(s.store.getState().prefs.experiments, 'previews')) return problem('off', 'Live previews are off', 'They’re an experimental feature: turn them on in Settings › Experimental.');
+  if (!experimentOn(s.store.getState().prefs.experiments, 'previews')) return problem('off', 'Live previews are off', 'They’re an experimental feature: turn them on in Settings › Advanced › Experimental.');
   const root = s.workbench?.folderOf(wsId);
   if (!root) return problem('missing', 'This worktree is gone', 'Previews show for worktrees that are still here.');
   const target = spec.target;
@@ -43,7 +43,7 @@ const slug = (name: string): string => name.replace(/[^\w.-]+/g, '-').replace(/^
 const stamp = (d = new Date()): string => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${[d.getHours(), d.getMinutes(), d.getSeconds()].map((n) => String(n).padStart(2, '0')).join('.')}`;
 
 async function snapshot(s: Session, wsId: string, shot: Args<'preview.snapshot'>[1]): Promise<{ readonly ok: true; readonly path: string } | PreviewProblem> {
-  if (!experimentOn(s.store.getState().prefs.experiments, 'previews')) return problem('off', 'Live previews are off', 'Turn them on in Settings › Experimental.');
+  if (!experimentOn(s.store.getState().prefs.experiments, 'previews')) return problem('off', 'Live previews are off', 'Turn them on in Settings › Advanced › Experimental.');
   const root = s.workbench?.folderOf(wsId);
   if (!root) return problem('missing', 'This worktree is gone', 'Pictures are saved in a worktree that’s still here.');
   if (!shot.png.startsWith(PNG)) return problem('build', 'That isn’t a picture', 'Try Save as Picture again.');

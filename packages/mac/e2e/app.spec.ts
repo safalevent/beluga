@@ -228,6 +228,7 @@ test('picks how the shell starts and how terminals look', async ({ page }) => {
   await expect(page.locator('.xterm')).toBeVisible();
   await page.keyboard.press('Meta+,');
   await page.getByRole('dialog').getByRole('button', { name: 'Terminal', exact: true }).click();
+  await page.getByText('More options').first().click();
   const login = page.getByRole('switch', { name: 'Login shell' });
   await login.click();
   await expect(login).toHaveAttribute('aria-checked', 'false');
@@ -244,6 +245,7 @@ test('picks how the shell starts and how terminals look', async ({ page }) => {
   await expect(sidebar(page)).toBeVisible();
   await page.keyboard.press('Meta+,');
   await page.getByRole('dialog').getByRole('button', { name: 'Terminal', exact: true }).click();
+  await page.getByText('More options').first().click();
   await expect(page.getByRole('switch', { name: 'Login shell' })).toHaveAttribute('aria-checked', 'false');
   await page.getByRole('switch', { name: 'Login shell' }).click();
   await page.getByLabel('Extra arguments').fill('');

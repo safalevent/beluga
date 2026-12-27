@@ -34,7 +34,6 @@ describe('the Mac tools after the move', () => {
   const make = () => {
     const store = new Store(initialState('room', 'auto'));
     store.dispatch({ type: 'identity', selfId: ME, isHost: true, home: '/Users/k' });
-    store.dispatch({ type: 'prefs', prefs: { yourMacInChats: true } });
     const a = new MacAssistant({ store, dir: mkdtempSync(path.join(os.tmpdir(), 'beluga-move-')), selfId: () => ME, system: pretendSystem(), tidy: false });
     return { a, store };
   };

@@ -90,7 +90,7 @@ export function McpChip() {
               className={s.quiet}
               onClick={() => {
                 setOpen(false);
-                ui.patch({ settings: 'claude' });
+                ui.patch({ settings: 'agents' });
               }}
             >
               Settings

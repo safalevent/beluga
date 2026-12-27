@@ -1,3 +1,4 @@
+import type { RunMade } from './whale-file-model.js';
 import type { Manner } from './personality.js';
 import type { AgentRef } from '../../protocol.js';
 import { KNOWN_RUNTIMES } from '../../shared/agent-runtimes.js';
@@ -560,6 +561,8 @@ export interface BotMark {
   readonly thought?: string;
   /** That thought, while it is kept (Mind.thoughts): how it got there. */
   readonly thoughtId?: string;
+  /** Files it made for the user in this turn of its chat, shown under it. */
+  readonly made?: readonly RunMade[];
   /** It put itself right, and says so: this undoes it, while nothing else changed it. */
   readonly mended?: string;
 }
@@ -777,6 +780,8 @@ export interface Run {
    * done later) still can't start a loop.
    */
   readonly chain?: readonly string[];
+  /** Files it made or changed for the user in its whale's own folder (whale-files.ts), newest first. */
+  readonly made?: readonly RunMade[];
   /** Its conversations were put away, as its sentinel keeps them (or it was the oldest of 200). */
   readonly putAway?: true;
   /** A factory ran it while this computer was off (cover.ts). */

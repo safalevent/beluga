@@ -100,7 +100,7 @@ export const modelsOfEndpoint = (e: Pick<EndpointChoice, 'models' | 'found'>): r
 /** Why an endpoint can't be picked now, in plain words (no URL: the picker is seen in chat). */
 export function endpointWhy(e: EndpointChoice): string | undefined {
   if (e.reachable === false) return isOllama(e) ? "Ollama isn't answering. Start it (OLLAMA_CONTEXT_LENGTH=32768 ollama serve)." : `${e.label} isn't answering.`;
-  if (!modelsOfEndpoint(e).length) return isOllama(e) ? 'No models yet. Pull one in Ollama (ollama pull qwen3-coder).' : `List ${e.label}'s models in Settings › Local models.`;
+  if (!modelsOfEndpoint(e).length) return isOllama(e) ? 'No models yet. Pull one in Ollama (ollama pull qwen3-coder).' : `List ${e.label}'s models in Settings › Agent › Local models.`;
   return undefined;
 }
 
@@ -126,7 +126,7 @@ export function localModels(endpoints: readonly EndpointChoice[]): RuntimeModel[
 
 /** Why the Local group can't be used at all (nothing set up), or undefined when some endpoint is there. */
 export function localWhy(endpoints: readonly EndpointChoice[]): string | undefined {
-  if (!endpoints.length) return `Start Ollama on ${THIS_COMPUTER}, or add an endpoint in Settings › Local models`;
+  if (!endpoints.length) return `Start Ollama on ${THIS_COMPUTER}, or add an endpoint in Settings › Agent › Local models`;
   return undefined;
 }
 

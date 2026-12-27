@@ -34,7 +34,8 @@ test('a plan reopens from its row the way you last saw it in the chats, and from
   await page.goto('/');
   await expect(sidebar(page)).toBeVisible();
   await page.keyboard.press('ControlOrMeta+,');
-  await page.getByRole('button', { name: 'Agent', exact: true }).click();
+  await page.getByRole('button', { name: 'Advanced', exact: true }).click();
+  await page.getByRole('tab', { name: 'Options', exact: true }).click();
   const toggle = page.getByRole('switch', { name: 'Chat plans' });
   if ((await toggle.getAttribute('aria-checked')) !== 'true') await toggle.click();
   await expect(toggle).toHaveAttribute('aria-checked', 'true');

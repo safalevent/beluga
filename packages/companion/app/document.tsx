@@ -27,8 +27,8 @@ const PAGE_MAX = 4 * 1024 * 1024;
 export default function DocumentScreen() {
   const w = useComputerWords();
   const insets = useSafeAreaInsets();
-  // A table's cell (sentinelId, metric, column, value), or a run's file (run, file: BLG-392).
-  const p = useLocalSearchParams<{ ref: string; name: string; mime: string; sentinelId?: string; metric?: string; column?: string; value?: string; storage?: string; run?: string; file?: string }>();
+  // A table's cell (sentinelId, metric, column, value), or a run's file (run, file: BLG-392), or one in a whale's own folder (sentinelId, own).
+  const p = useLocalSearchParams<{ ref: string; name: string; mime: string; sentinelId?: string; metric?: string; column?: string; value?: string; storage?: string; run?: string; file?: string; own?: string }>();
   const look = documentLook(p.mime ?? '');
   const svg = p.mime === 'image/svg+xml';
   const page = look === 'html' || svg;
@@ -46,7 +46,7 @@ export default function DocumentScreen() {
     return quietHtml(`<meta name="viewport" content="width=device-width, initial-scale=1">${text.text}`);
   }, [page, svg, text?.status, text?.text, more]);
   const openOnMac = () =>
-    void store.call(p.run ? calls.runFileOpen(p.run, p.file ?? p.name, p.name) : calls.documentOpen(p.sentinelId ?? '', p.metric ?? '', p.column ?? '', p.value ?? '', p.storage === '1', p.name)).then(
+    void store.call(p.own ? calls.whaleFileOpen(p.sentinelId ?? '', p.own, p.name) : p.run ? calls.runFileOpen(p.run, p.file ?? p.name, p.name) : calls.documentOpen(p.sentinelId ?? '', p.metric ?? '', p.column ?? '', p.value ?? '', p.storage === '1', p.name)).then(
       () => store.toast({ text: `${p.name} is open on ${w.your}`, tone: 'ok' }),
       (e: Error) => store.toast({ text: e.message, tone: 'error' }),
     );

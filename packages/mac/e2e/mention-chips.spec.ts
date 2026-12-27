@@ -83,7 +83,7 @@ test('@ offers your factories and computers; one picked with the keyboard is a c
   await expect(page.getByRole('navigation', { name: 'Sidebar' })).toBeVisible();
   // Join the demo's factory, build-box.
   await page.keyboard.press('ControlOrMeta+,');
-  await page.getByRole('button', { name: 'Your Computers' }).click();
+  await page.getByRole('button', { name: 'Devices', exact: true }).click();
   await page.getByRole('button', { name: 'Add a Computer…' }).click();
   await page.getByRole('button', { name: 'More ways to add a computer' }).click();
   await page.getByRole('menuitem', { name: 'Join a Factory…' }).click();

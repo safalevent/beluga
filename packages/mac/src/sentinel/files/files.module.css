@@ -1,0 +1,176 @@
+/* A whale's own files: each as it looks, under its words and on its page. */
+.made,
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(188px, 1fr));
+  gap: 10px;
+}
+.made {
+  max-width: 620px;
+  margin: 11px 0 4px;
+}
+.made[data-one] {
+  grid-template-columns: minmax(0, 360px);
+}
+.card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--hairline);
+  border-radius: 12px;
+  font: inherit;
+  text-align: left;
+  color: var(--text);
+  background: var(--bg);
+  cursor: default;
+}
+.card:hover .preview {
+  background: var(--bg-hover);
+}
+.card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.preview {
+  position: relative;
+  display: block;
+  height: 124px;
+  overflow: hidden;
+  border-bottom: 1px solid var(--hairline);
+  pointer-events: none;
+}
+.made[data-one] .preview {
+  height: 190px;
+}
+.preview[data-look='none'] {
+  display: grid;
+  place-items: center;
+  color: var(--text-3);
+}
+.preview img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+/* A page at half its size, as a sheet of paper. */
+.preview iframe {
+  width: 250%;
+  height: 250%;
+  border: 0;
+  background: #fff;
+  transform: scale(0.4);
+  transform-origin: 0 0;
+}
+.preview[data-look='markdown'],
+.preview[data-look='json'],
+.preview[data-look='text'] {
+  padding: 10px 13px 0;
+  font-size: 11px;
+  line-height: 1.45;
+}
+.preview pre {
+  margin: 0;
+  font: 10.5px/1.5 var(--font-mono);
+  color: var(--text-2);
+}
+.preview table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.preview th,
+.preview td {
+  max-width: 110px;
+  padding: 5px 10px;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--hairline);
+}
+.preview th {
+  font-weight: 600;
+  color: var(--text-2);
+}
+.about {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  padding: 8px 12px 9px;
+}
+.name {
+  overflow: hidden;
+  font-size: 12.5px;
+  font-weight: 560;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kind {
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+.more {
+  grid-column: 1 / -1;
+  justify-self: start;
+  padding: 0;
+  border: 0;
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--accent);
+  background: none;
+}
+.head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+.grid + button {
+  margin-top: 10px;
+}
+.fold {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 14px;
+  padding: 0;
+  border: 0;
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--text-2);
+  background: none;
+}
+.fold span {
+  color: var(--text-3);
+}
+.list {
+  margin-top: 6px;
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 7px;
+  font: inherit;
+  text-align: left;
+  color: var(--text);
+  background: none;
+}
+.row:hover {
+  background: var(--bg-hover);
+}
+.row .name {
+  flex: 1;
+  min-width: 0;
+  font-weight: 450;
+}
+.row .kind {
+  flex: none;
+}

@@ -52,7 +52,7 @@ The easiest way needs no file and no password.
 4. Look at the new computer's screen, and pick the same four pictures.
 5. On the new computer, click **Allow**.
 
-Not on the same Wi-Fi? In step 3, open **Settings › Your Computers › Add a Computer…** on the Mac or
+Not on the same Wi-Fi? In step 3, open **Settings › Devices › Add a Computer…** on the Mac or
 PC you already use, and type the code the new one shows. Or the other way round: click **Show a Code
 Here Instead** there, then **Type a Code** on the new computer, and type that code.
 

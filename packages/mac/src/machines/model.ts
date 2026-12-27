@@ -8,7 +8,7 @@ import type { LinuxDistro } from '../../../../src/machines/kind.js';
 export { type Brand, machineLook } from '../../../../src/machines/look.js';
 
 /**
- * How Settings › Your Computers says and draws a computer (BLG-780): its kind in words, its icon
+ * How Settings › Devices says and draws a computer (BLG-780): its kind in words, its icon
  * (the one kept on it, else its kind's brand mark or a fitting glyph), a line of what it has free,
  * and what isn't ready there with its fix. Pure, so it's tested without a window.
  */

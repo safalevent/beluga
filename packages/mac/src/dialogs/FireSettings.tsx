@@ -69,7 +69,7 @@ function Swatch({ colors }: { colors: readonly string[] }) {
 }
 
 /**
- * Settings › Fire & Confetti: the message box's effects (on Max effort by default, or everywhere). A preset sets everything; the
+ * Settings › Appearance › Fire & Confetti: the message box's effects (on Max effort by default, or everywhere). A preset sets everything; the
  * sliders, colours and switches fine-tune it. The preview at the top burns as you change it: type
  * or delete there to try it.
  */

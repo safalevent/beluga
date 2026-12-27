@@ -10,9 +10,10 @@ import { useApi, useApp, useBeluga, useMachine } from '../lib/beluga.js';
 import { offeredPlaces, usePlaceTags } from '../machines/use-place-tags.js';
 import { sameDeep } from '../lib/stable.js';
 import { handleInvite } from '../lib/invite-command.js';
-import { MAX_LISTED, SuggestionBody, sectionOf } from './Suggestions.js';
+import { MAX_LISTED, SuggestionBody, sectionOf, useHeldPick } from './Suggestions.js';
 import { caretOnDraw, useCaret } from './use-caret.js';
 import { useSkills } from './use-skills.js';
+import { useWorktreeFiles } from './use-worktree-files.js';
 import { BELUGA_COMMAND_NAMES } from './command-chip.js';
 import s from './composer.module.css';
 
@@ -59,6 +60,7 @@ export function useBoxSuggestions({
   useEffect(() => {
     if (share && atDir !== undefined) void api.files.loadDir({ owner: state.selfId, share, path: atDir });
   }, [share, atDir, state.selfId]);
+  const files = useWorktreeFiles(filesOf, atDir !== undefined);
   useEffect(() => {
     setHidden(false);
     setSelected(0);
@@ -78,13 +80,14 @@ export function useBoxSuggestions({
             friends: state.network.friends,
             projects: state.projects.filter((p) => p.root),
             places: offeredPlaces(placeTags, machine),
-            ...(share ? { entries: (dir: string) => state.dirCache[`${state.selfId}:${share}/${dir}`] } : {}),
+            ...(share ? { entries: (dir: string) => state.dirCache[`${state.selfId}:${share}/${dir}`], files } : {}),
             ...(skills.length ? { skills } : {}),
           })),
-    [text, caret, hidden, people, state.peers, state.selfId, state.dirCache, state.projects, state.findable, state.network.friends, share, skills, placeTags, machine],
+    [text, caret, hidden, people, state.peers, state.selfId, state.dirCache, state.projects, state.findable, state.network.friends, share, files, skills, placeTags, machine],
   );
   const listed = Math.min(suggestions.length, MAX_LISTED);
   const pick = Math.min(selected, Math.max(0, listed - 1));
+  useHeldPick(suggestions, text, pick, setSelected);
   const ref = useRef<HTMLDivElement>(null);
   const byKeys = useRef(false);
   useLayoutEffect(() => {

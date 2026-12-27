@@ -75,7 +75,7 @@ export function callsFor(session: object, conversation: string): CallService {
   const calls = sessions.get(session);
   if (!calls) throw new Error('Calls aren’t running here');
   if (conversation === ROOM_CONVERSATION) return calls.room;
-  if (!calls.friends) throw new Error('Calls with friends need the Beluga network: turn it on in Settings › Network');
+  if (!calls.friends) throw new Error('Calls with friends need the Beluga network: turn it on in Settings › People & access');
   return calls.friends;
 }
 

@@ -2,7 +2,7 @@ import path from 'node:path';
 import { expect, test, type Page } from './fixtures.js';
 
 /**
- * Settings › Phone › Pair a Phone… while the pairing opens (BLG-73): one clear button, the same
+ * Settings › Devices › Phone › Pair a Phone… while the pairing opens (BLG-73): one clear button, the same
  * size, with a small spinner and "Opening…" at full contrast. (It used to go 40% see-through and
  * narrower, and WebKit left the wider, hovered "Pair a Phone…" showing past its left edge: what
  * looked like a second square with a phone icon.)
@@ -18,7 +18,8 @@ for (const scheme of ['light', 'dark'] as const) {
     await page.goto('/');
     await expect(sidebar(page)).toBeVisible();
     await page.keyboard.press('Meta+,');
-    await settings(page).getByRole('button', { name: 'Phone', exact: true }).click();
+    await settings(page).getByRole('button', { name: 'Devices', exact: true }).click();
+    await settings(page).getByRole('tab', { name: 'Phone', exact: true }).click();
     const pair = settings(page).getByRole('button', { name: 'Pair a Phone…' });
     await expect(pair).toBeVisible();
     const before = (await pair.boundingBox())!;

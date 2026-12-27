@@ -169,13 +169,13 @@ export class WorkspaceSharing {
    * with your avatar, its worktrees under it, and stays there while either of you is offline.
    */
   shareWithFriend(share: FriendShareInput): void {
-    if (!this.friends) throw new Error('Sharing with friends needs the Beluga network: turn it on in Settings › Network');
+    if (!this.friends) throw new Error('Sharing with friends needs the Beluga network: turn it on in Settings › People & access');
     this.friends.shareWithFriend(share);
   }
 
   /** Stop sharing a project (or one worktree) with a friend. */
   unshareFriend(share: Omit<FriendShareInput, 'role'>): void {
-    if (!this.friends) throw new Error('Sharing with friends needs the Beluga network: turn it on in Settings › Network');
+    if (!this.friends) throw new Error('Sharing with friends needs the Beluga network: turn it on in Settings › People & access');
     this.friends.unshareFriend(share);
   }
 

@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { BookOpen, ChartLine, ChevronRight, FileText, Table2, Terminal } from 'lucide-react-native';
+import { BookOpen, ChartLine, ChevronRight, FileText, Image as ImageIcon, Table2, Terminal } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 import { useSupports, useComputerWords } from '../lib/hooks';
@@ -7,11 +7,13 @@ import { calls } from '../lib/link/calls';
 import type { DataListView } from '../lib/link/protocol';
 import { store } from '../lib/store';
 import { color, type } from '../lib/theme';
+import { kindWords } from '../../../src/shared/typed-cells';
 import { openDocument } from './TypedCell';
 import { Card, Hairline, haptic, Press, T } from './ui';
 
 const KIND_WORDS: Readonly<Record<string, string>> = { number: 'a number', rows: 'a table', series: 'a list of points', output: 'an output' };
 const FIRST_RUNS = 5;
+const FIRST_FILES = 4;
 const ago = (at: number): string => {
   const m = Math.round((Date.now() - at) / 60_000);
   return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 48 * 60 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`;
@@ -28,6 +30,7 @@ export function KeptData({ sentinelId, at }: { readonly sentinelId: string; read
   const can = useSupports('keptData');
   const [data, setData] = useState<DataListView>();
   const [all, setAll] = useState(false);
+  const [allFiles, setAllFiles] = useState(false);
   useEffect(() => {
     if (!can) return;
     let alive = true;
@@ -39,13 +42,51 @@ export function KeptData({ sentinelId, at }: { readonly sentinelId: string; read
       alive = false;
     };
   }, [can, sentinelId, at]);
-  if (!data || (!data.metrics.length && !data.runs.length)) return null;
+  if (!data || (!data.metrics.length && !data.runs.length && !data.files?.length)) return null;
+  const files = data.files ?? [];
+  const shownFiles = allFiles ? files : files.slice(0, FIRST_FILES);
   const runs = all ? data.runs : data.runs.slice(0, FIRST_RUNS);
   return (
     <View style={{ gap: 8 }}>
-      <T v="eyebrow" style={{ paddingHorizontal: 20 }}>
+      {files.length ? (
+        <>
+          <T v="eyebrow" style={{ paddingHorizontal: 20 }}>
+            Files it made
+          </T>
+          <Card style={{ marginHorizontal: 16 }}>
+            {shownFiles.map((f, i) => {
+              const Icon = f.mime.startsWith('image/') ? ImageIcon : f.mime === 'text/csv' || f.mime === 'text/tab-separated-values' ? Table2 : FileText;
+              return (
+                <View key={f.name}>
+                  {i ? <Hairline style={{ marginLeft: 46 }} /> : null}
+                  <Press onPress={() => openDocument({ ref: f.ref, name: f.label, mime: f.mime }, { own: sentinelId, name: f.name })} accessibilityLabel={`Open ${f.label}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 11, paddingHorizontal: 14 }}>
+                    <Icon size={18} color={color.text3} />
+                    <View style={{ flex: 1, gap: 2 }}>
+                      <T v="body" style={{ fontWeight: '500' }} numberOfLines={1}>
+                        {f.label}
+                      </T>
+                      <T v="caption" numberOfLines={1}>
+                        {`${kindWords(f.label, f.mime)}  ·  ${ago(f.at)}`}
+                      </T>
+                    </View>
+                    <ChevronRight size={18} color={color.text3} />
+                  </Press>
+                </View>
+              );
+            })}
+            {files.length > FIRST_FILES ? (
+              <Press haptics={false} onPress={() => (haptic.tap(), setAllFiles((x) => !x))} accessibilityLabel={allFiles ? 'Fewer files' : 'All files'} style={{ paddingVertical: 10, paddingHorizontal: 14 }}>
+                <T v="callout" c={color.info} style={{ fontWeight: '600' }}>
+                  {allFiles ? 'Fewer' : `All ${files.length} files`}
+                </T>
+              </Press>
+            ) : null}
+          </Card>
+        </>
+      ) : null}
+      {data.metrics.length || data.runs.length ? <T v="eyebrow" style={{ paddingHorizontal: 20 }}>
         Kept data
-      </T>
+      </T> : null}
       {data.metrics.length ? (
         <Card style={{ marginHorizontal: 16 }}>
           {data.metrics.map((m, i) => {
@@ -106,7 +147,7 @@ export function KeptData({ sentinelId, at }: { readonly sentinelId: string; read
         </Card>
       ) : null}
       <T v="caption" style={{ paddingHorizontal: 20 }}>
-        Files are kept {data.keepsDays} days. Export to a file from {w.the}.
+        Files from its runs are kept {data.keepsDays} days. Export to a file from {w.the}.
       </T>
     </View>
   );

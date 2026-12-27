@@ -56,7 +56,7 @@ function Preview({ look, title, still, kick }: { look: MenuBarLook; title: strin
 }
 
 /**
- * Settings › Menu Bar (BLG-280): what the number beside the whale up in the menu bar counts, how
+ * Settings › Appearance › Menu Bar (BLG-280): what the number beside the whale up in the menu bar counts, how
  * it reads, and when the whale spouts. A preset sets it all; the rest fine-tunes it, with a live
  * preview at the top.
  */

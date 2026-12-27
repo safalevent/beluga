@@ -1,7 +1,7 @@
 import { dockName } from '../lib/os-words.js';
 
 /**
- * Settings › Menu Bar (BLG-280): what the number beside the menu-bar whale counts, how it reads,
+ * Settings › Appearance › Menu Bar (BLG-280): what the number beside the menu-bar whale counts, how it reads,
  * and when the whale spouts. Kept on this Mac (UiPrefs.menuBar).
  */
 

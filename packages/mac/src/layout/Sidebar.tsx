@@ -43,7 +43,6 @@ import { WorkSidebar } from '../work/WorkSidebar.js';
 import { SentinelSidebar } from '../sentinel/SentinelSidebar.js';
 import { FilesSidebar } from '../views/files-page/FilesSidebar.js';
 import { NoMatchRow, useFilterView } from './ChatFilter.js';
-import { AssistantNav } from './AssistantNav.js';
 import { LaterRows, laterOf, notLater, useLater } from './later-rows.js';
 import { footerStatus } from '../views/room/connection-model.js';
 import { WorktreesNav } from '../views/worktrees/WorktreesNav.js';
@@ -60,7 +59,7 @@ const CHATS_PROJECT = { name: 'Chats' } as const;
 
 /**
  * The sidebar lists what the tile picked in its bar of places (PlacesBar.tsx) is for: Chats (the
- * conversations: Your Mac, pinned at the top, then yours, then the Overview), Work's plans and boards,
+ * conversations: running plans, then your chats, then the Overview), Work's plans and boards,
  * Sentinel's runs, or Files' folders. The rest are a click away:
  * Search in the toolbar (⇧⌘F), Usage as an icon in the same card, the terminal in the right panel (⌘J),
  * folders friends share under Files (projects they share are in Projects); Requests shows up only while there's something
@@ -158,8 +157,6 @@ export function Sidebar() {
 function ChatsSidebar() {
   const actions = useActions();
   // Only what the sidebar itself shows: drawn again when that changes, not on every streamed event (KLD-48).
-  // With `yourMacInChats` on (#831), Your Mac's chats are plain chats in the lists: no row of its own.
-  const macInChats = useApp((state) => state.prefs.yourMacInChats);
   const { liveChats, chatPlans, categories } = useApp((state) => {
     const chats = state.projects.find((p) => !p.root);
     return {
@@ -186,8 +183,7 @@ function ChatsSidebar() {
       <SidebarSearch>
       <div className={s.scroll}>
         <section className={s.section}>
-          {/* Your Mac's chats are in Chats (the `yourMacInChats` proposal): no row of its own. Running plans and Requests stay here. */}
-          {macInChats ? null : <AssistantNav />}
+          {/* Your Mac's chats are plain chats in Chats: no row of its own. */}
           <PlanSideRows categories={categories} />
           {/* Chats side by side (BLG-1498): each split, to come back to as one. */}
           <SplitRows />

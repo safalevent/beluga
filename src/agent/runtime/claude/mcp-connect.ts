@@ -63,7 +63,7 @@ export function claudeMcpSession(claudePath?: string, signInEnv?: SignInEnv): Op
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms).unref());
 
 /**
- * Your MCP servers for Settings › Claude (BLG-251): how each is (connected, needs you to sign in,
+ * Your MCP servers for Settings › Agent (BLG-251): how each is (connected, needs you to sign in,
  * failed), and signing in to one, the way `/mcp` does in Claude Code. The tokens go where Claude
  * Code keeps them, so a server signed in here is signed in for your runs and for Claude Code.
  */
@@ -310,7 +310,7 @@ export function notListed(server: string): string {
     const label = server.slice(CLAUDE_AI_PREFIX.length);
     return `Claude Code didn’t load ${label}, your claude.ai connector. Check that ${label} is still connected on claude.ai and that Claude Code is signed in with your claude.ai account (not an API key), then open this chat again. If one of your own MCP servers has the same address, Claude Code uses that one instead: call the tool again to see its app.`;
   }
-  return `Claude Code didn’t load ${server}: it isn’t one of your MCP servers here any more, or it took too long to start. Check it in Settings › Claude, then open this chat again.`;
+  return `Claude Code didn’t load ${server}: it isn’t one of your MCP servers here any more, or it took too long to start. Check it in Settings › Agent, then open this chat again.`;
 }
 
 /**

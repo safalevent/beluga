@@ -1,7 +1,8 @@
 /**
  * "Your Mac" (BLG-47): your own Claude that isn't tied to any project or worktree, the same on the
- * phone and the Mac (core/assistant). Since BLG-102 it holds several chats, shown as tabs on the
- * Mac: each its own conversation (channel) and Claude session, deletable for good. Browser-safe:
+ * phone and the Mac (core/assistant). Your chats with it are plain chats in Chats (BLG-1862); what
+ * keeps these channels is Beluga's own (a whale run's chats, Ask chats), and older phones, which
+ * still name Your Mac by them. Browser-safe:
  * the screens, the phone's views and the daemon all name them by these channels.
  */
 import { chatMentionsAsTitles } from './chat-ref.js';
@@ -83,15 +84,12 @@ export interface AssistantChat {
   readonly ask?: true;
 }
 
-/** Your own chats, the tabs: Beluga's own are shown only while open (Open Chat on a sentinel's run). */
-export const tabChats = (a: AssistantChats): readonly AssistantChat[] => a.chats.filter((c) => !c.auto || c.id === a.active);
-
 /** Your Mac's chats, in tab order, and the one open (persisted in ~/.beluga/assistant/chats.json). */
 export interface AssistantChats {
   readonly chats: readonly AssistantChat[];
   readonly active: string;
   /**
-   * With `yourMacInChats` on: each of your chats that moved into Chats → the plain chat it became
+   * Each of your chats that moved into Chats → the plain chat it became
    * (its workspace id; '' for one that had nothing in it). An old channel of one goes there.
    */
   readonly moved?: Readonly<Record<string, string>>;
@@ -110,24 +108,22 @@ export function assistantChatTitle(channel: string, log: ReadonlyArray<{ readonl
   return line.length > max ? `${line.slice(0, max - 1).trimEnd()}…` : line;
 }
 
-/** What macChatTarget reads: the proposal's switch, Your Mac's chats, the plain chats and when each last spoke. */
+/** What macChatTarget reads: Your Mac's chats, the plain chats and when each last spoke. */
 interface TargetSource {
-  readonly prefs: { readonly yourMacInChats?: boolean };
   readonly assistant: AssistantChats;
   readonly projects: ReadonlyArray<{ readonly id: string; readonly root: string; readonly workspaces: ReadonlyArray<{ readonly id: string; readonly kind: string; readonly archived?: boolean; readonly pending?: boolean; readonly createdAt: number }> }>;
   readonly log: ReadonlyArray<{ readonly channel: string; readonly ts: number }>;
 }
 
 /**
- * Where a message to one of Your Mac's channels goes with `yourMacInChats` on (its chats moved into
- * Chats): a moved chat's plain chat (`ws:<id>`), or `new` for a new plain chat. `newest`: the phone's
+ * Where a message to one of Your Mac's channels goes, now that your chats are in
+ * Chats: a moved chat's plain chat (`ws:<id>`), or `new` for a new plain chat. `newest`: the phone's
  * Ask your Mac, which goes on in the plain chat you used last (a new one when there is none).
- * Undefined: as it is (the proposal is off, it isn't Your Mac's, or it is a chat Your Mac still has,
- * as a sentinel's run's).
+ * Undefined: as it is (it isn't Your Mac's, or it is a chat Your Mac still has, as a sentinel's run's).
  */
 export function macChatTarget(state: TargetSource, channel: string, opts: { readonly newest?: boolean } = {}): string | undefined {
   const id = assistantChatOf(channel);
-  if (!state.prefs.yourMacInChats || id === undefined || state.assistant.chats.some((c) => c.id === id)) return undefined;
+  if (id === undefined || state.assistant.chats.some((c) => c.id === id)) return undefined;
   const plain = state.projects.find((p) => p.id === 'chats' && !p.root)?.workspaces.filter((w) => w.kind === 'chat' && !w.archived && !w.pending) ?? [];
   const moved = state.assistant.moved?.[id];
   if (moved && plain.some((w) => w.id === moved)) return `ws:${moved}`;

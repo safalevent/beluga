@@ -359,7 +359,7 @@ export class SlackService {
       } catch (e) {
         // Its author was told to mention Beluga again: it must not start later by itself.
         if (e instanceof HandOffFailed) return this.log(`mention ${mentionId(m)}: ${e.message}`);
-        // New tokens were made in Slack: this Beluga says so in Settings › Slack instead of standing by.
+        // New tokens were made in Slack: this Beluga says so in Settings › Connections › Slack instead of standing by.
         if (e instanceof SlackError && STALE.has(e.code)) {
           this.knownTo.clear();
           this.standingFor = undefined;
@@ -472,9 +472,9 @@ export class SlackService {
     };
     try {
       const { app, me } = await this.askWelcome(net, parsed.from, parsed.code);
-      if (saved && saved.team !== app.team) throw new Error(`This Beluga is connected to ${saved.teamName}. Disconnect it in Settings › Slack first`);
+      if (saved && saved.team !== app.team) throw new Error(`This Beluga is connected to ${saved.teamName}. Disconnect it in Settings › Connections › Slack first`);
       await this.checkApp(app);
-      // Nothing is kept until you confirm it in Settings › Slack: a link from anyone could otherwise wire this Beluga to their workspace.
+      // Nothing is kept until you confirm it in Settings › Connections › Slack: a link from anyone could otherwise wire this Beluga to their workspace.
       this.offer = { app, me, from: parsed.from, fromName: net.friendName(parsed.from) ?? 'A teammate', unfriend: !wasFriend, mentions: [], expires: this.now + CODE_TTL_MS };
       this.publish();
       return { team: app.teamName, me: me.name, confirm: true };
@@ -788,7 +788,7 @@ export class SlackService {
       url = `${CONNECT_PREFIX}?${new URLSearchParams({ code, from: net.peerId, ...(invite ? { invite } : {}) }).toString()}`;
       this.pending.set(code, { m, expires: this.now + CODE_TTL_MS, url });
     }
-    const text = `Connect your Beluga to start this. <${url}|Connect Beluga>. If it doesn’t open, copy the link into Beluga › Settings › Slack. It works once, for an hour.`;
+    const text = `Connect your Beluga to start this. <${url}|Connect Beluga>. If it doesn’t open, copy the link into Beluga › Settings › Connections › Slack. It works once, for an hour.`;
     const blocks = [
       { type: 'section', text: { type: 'mrkdwn', text: 'Connect your Beluga, and it starts on this right away. Only you see this.' } },
       { type: 'actions', elements: [{ type: 'button', text: { type: 'plain_text', text: 'Connect Beluga' }, style: 'primary', url, action_id: 'beluga_connect' }] },
@@ -1047,7 +1047,7 @@ export class SlackService {
   private async refusePaused(m: MentionRef, until = this.saved.pausedUntil ?? 0): Promise<void> {
     const msg: SlackMsg = { channel: m.channel, ts: m.ts };
     const when = until >= SLACK_PAUSE_FOREVER ? 'until you turn it back on' : `until ${new Date(until).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' })}`;
-    const words = `Your Beluga is paused for Slack ${when}, so this didn’t start. Turn it back on in Beluga › Settings › Slack, then mention me again.`;
+    const words = `Your Beluga is paused for Slack ${when}, so this didn’t start. Turn it back on in Beluga › Settings › Connections › Slack, then mention me again.`;
     await this.web?.postEphemeral(m.channel, m.user, words, m.thread ? { thread: m.thread } : {}).catch(() => undefined);
     void this.reactions.set(msg, 'failed');
     const where = await this.channelName(m.channel).catch(() => m.channel);
@@ -1069,7 +1069,7 @@ export class SlackService {
 
   /**
    * Whether the app has every permission the manifest asks for now (Slack lists the token's with
-   * each answer). An app made before one was added shows "Update the Slack app" in Settings › Slack.
+   * each answer). An app made before one was added shows "Update the Slack app" in Settings › Connections › Slack.
    */
   private checkScopes(): void {
     const missing = missingScopes(this.web?.scopes());

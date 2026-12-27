@@ -100,6 +100,7 @@ test("Claude's question makes the row need you until it's answered; Unread comes
   // Settings › Appearance can leave the section out.
   await page.keyboard.press('Meta+,');
   await page.getByRole('button', { name: 'Appearance' }).click();
+  await page.getByRole('tab', { name: 'Layout', exact: true }).click();
   const toggle = page.getByRole('switch', { name: 'Unread in the sidebar' });
   await toggle.click();
   await expect(unreadSection(page)).toHaveCount(0);

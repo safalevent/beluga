@@ -56,23 +56,25 @@ test('Typing finds a setting, and Return opens its pane at the row', async ({ pa
 
 test('↑/↓ move through the results, a row lower in its pane scrolls into view', async ({ page }) => {
   const { dialog, field } = await openSettings(page);
-  await field.fill('scratch');
+  await field.fill('height');
   const options = dialog.getByRole('option');
   await expect(options).toHaveCount(2);
   await expect(options.nth(0)).toHaveAttribute('aria-selected', 'true');
   await page.keyboard.press('ArrowDown');
   await expect(options.nth(1)).toHaveAttribute('aria-selected', 'true');
-  await expect(options.nth(1)).toHaveAccessibleName('Agent › Show the Scratch tab');
+  await expect(options.nth(1)).toHaveAccessibleName('Fire & Confetti › The flames');
   await page.keyboard.press('ArrowDown');
   // Past the last, back to the first; and up again.
   await expect(options.nth(0)).toHaveAttribute('aria-selected', 'true');
   await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
 
-  await expect(dialog.getByRole('heading', { name: 'Agent', level: 2 })).toBeVisible();
-  const row = dialog.locator('[data-setting="show-the-scratch-tab"]');
+  await expect(dialog.getByRole('heading', { name: 'Terminal', level: 2 })).toBeVisible();
+  // Folded under More options: opened by the jump.
+  const row = dialog.locator('[data-setting="line-height"]');
   await expect(row).toBeInViewport();
-  await expect(row.getByRole('switch', { name: 'Scratch tab' })).toBeFocused();
+  await expect(row.getByRole('slider', { name: 'Terminal line height' })).toBeFocused();
 });
 
 test('A click opens a result; a group with no row of that name opens at the group', async ({ page }) => {
@@ -84,7 +86,7 @@ test('A click opens a result; a group with no row of that name opens at the grou
 
   await field.fill('launch flags');
   await page.keyboard.press('Enter');
-  await expect(dialog.getByRole('heading', { name: 'Agent', level: 2 })).toBeVisible();
+  await expect(dialog.getByRole('heading', { name: 'Advanced', level: 2 })).toBeVisible();
   const group = dialog.locator('[data-setting-group="launch-flags"]');
   await expect(group).toBeInViewport();
   await expect(group).toBeFocused();

@@ -217,6 +217,8 @@ export const calls = {
   /** 1.29 (BLG-392): what a sentinel keeps (its metrics' histories and runs' files, as refs), and a run's file opened on the Mac. */
   dataList: (sentinelId: string): Call => make('sentinel.dataList', [sentinelId], 'Read what it keeps'),
   runFileOpen: (runId: string, name: string, label: string): Call => make('sentinel.runFileOpen', [runId, name], `Open ${short(label)} on your computer`),
+  /** 1.86: a file in a whale's own folder, opened on the computer. */
+  whaleFileOpen: (sentinelId: string, name: string, label: string): Call => make('sentinel.fileOpen', [sentinelId, name], `Open ${short(label)} on your computer`),
   documentOpen: (sentinelId: string, metric: string, column: string, value: string, storage: boolean, name: string): Call => make(storage ? 'sentinel.storageOpen' : 'sentinel.documentOpen', [sentinelId, metric, column, value], `Open ${short(name)} on your computer`),
   /** This phone signs out on the Mac (its certificate goes). */
   signOut: (): Call => make('companion.signOut', [], 'Sign out'),

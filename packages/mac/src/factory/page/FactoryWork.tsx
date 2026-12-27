@@ -18,7 +18,7 @@ import { workCounts, workLine } from './page-model.js';
  * (BLG-1664) and Accounts (the accounts milestone) sit between them in FactorySettings.
  */
 
-/** Close Settings and go to a view (the page lives in Settings › Your Computers). */
+/** Close Settings and go to a view (the page lives in Settings › Devices). */
 function useLeaveTo(): (run: () => void) => void {
   const { ui } = useBeluga();
   return (run) => {

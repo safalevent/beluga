@@ -75,7 +75,7 @@ const errorText = (err: unknown): string => (err instanceof Error ? err.message 
 const seenWords = (at: number): string => new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
 /**
- * Settings › External agents: other agents (a Claude Code in your terminal, GrokBot, a local model)
+ * Settings › Connections › External agents: other agents (a Claude Code in your terminal, GrokBot, a local model)
  * reaching Beluga through its MCP server. Turn it on, hand over its URL, make a pairing code (what it
  * gives is chosen here, and the sign-in page only spends it), see who connected, and revoke them.
  */

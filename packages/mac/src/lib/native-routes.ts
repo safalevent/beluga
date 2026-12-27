@@ -71,7 +71,7 @@ export function routeTyped(ctx: RouteContext, text: string): boolean {
       if (wsId) openSheet({ kind: 'continue_worktree', wsId });
       return true;
     case 'name':
-      openSettings(ui, 'general', 'settings-name');
+      openSettings(ui, 'account', 'settings-name');
       return true;
     case 'pr':
       if (wsId) ui.openMenu({ kind: 'pr', id: wsId });
@@ -121,7 +121,7 @@ export function routeOption(ctx: RouteContext, menu: MenuKind, id: string): bool
       return Boolean(peer);
     }
     case 'set-name':
-      openSettings(ui, 'general', 'settings-name');
+      openSettings(ui, 'account', 'settings-name');
       return true;
     case 'pr-create-note':
       if (menu.kind === 'pr') ui.openMenu(menu);

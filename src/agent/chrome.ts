@@ -37,7 +37,7 @@ export type ChromeVerdict = { readonly kind: 'allow' } | { readonly kind: 'deny'
 export const CHROME_OFF = 'Claude in Chrome isn’t available in this run. Don’t try another way to reach the browser.';
 export const CHROME_DECLINED = 'The machine owner declined letting you use their Chrome for this request. Don’t use Chrome again in this request; carry on without it and say what you couldn’t do.';
 
-/** Your `claude` flags turned it off for every run (Settings › Agents › Launch flags). */
+/** Your `claude` flags turned it off for every run (Settings › Advanced › Launch flags). */
 export const chromeOffByFlags = (claudeArgs: readonly string[] | undefined): boolean => Boolean(claudeArgs?.includes('--no-chrome'));
 
 /**

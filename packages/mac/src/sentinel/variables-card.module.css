@@ -20,7 +20,8 @@
   padding: 0;
   list-style: none;
 }
-.chip {
+.chip,
+.pod {
   display: inline-flex;
   align-items: center;
   gap: 7px;
@@ -31,10 +32,19 @@
   font-size: 13px;
   color: var(--text);
 }
-.chip small {
+.chip small,
+.pod small {
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   color: var(--text-3);
+}
+.pod {
+  border: 0;
+  font: inherit;
+  font-size: 13px;
+}
+.pod:is(:hover, :focus-visible) {
+  background: var(--bg-press);
 }
 .chip button {
   display: grid;
@@ -155,6 +165,19 @@
 .add:hover {
   background: var(--bg-hover);
   color: var(--text);
+}
+
+/* Asked in the sheet itself: one sheet shows at a time. */
+.asking {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-2);
+  font-size: 13px;
+}
+.asking p {
+  flex: 1;
+  margin: 0;
 }
 
 .form {

@@ -3,7 +3,7 @@ import { expect, test, type Page } from './fixtures.js';
 /**
  * Joining a factory (BLG-1527) against the demo's factory scene (src/core/network-demo.ts: bob's DM
  * carries Theo's invite to build-box). Before joining, nothing of the factory shows in Settings; the
- * invite card's Join… walks through to Sign In There; Settings › Your Computers then lists build-box
+ * invite card's Join… walks through to Sign In There; Settings › Devices then lists build-box
  * under Factories; Leave takes all of it away again.
  */
 
@@ -16,7 +16,7 @@ const shot = (name: string): string => `../../.beluga/scratch/factory-join/${nam
 
 async function computersSettings(page: Page): Promise<void> {
   await page.keyboard.press('ControlOrMeta+,');
-  await page.getByRole('button', { name: 'Your Computers' }).click();
+  await page.getByRole('button', { name: 'Devices', exact: true }).click();
   await expect(page.getByText('Where new work runs').first()).toBeVisible();
 }
 
@@ -57,7 +57,7 @@ test('the invite card joins build-box, and Leave takes it away again', async ({ 
   await factoriesSection(page).scrollIntoViewIfNeeded();
   await page.screenshot({ path: shot('03b-in-a-factory') });
 
-  // Settings › Your Computers lists it under Factories.
+  // Settings › Devices lists it under Factories.
   await computersSettings(page);
   const row = page.locator('[data-factory]');
   await expect(row).toContainText('build-box', { timeout: 15_000 });

@@ -20,7 +20,8 @@ test('The switch and the limits are in Settings', async ({ page }) => {
   await search.fill('Levels of threads');
   await expect(dialog.getByRole('option', { name: /Levels of threads/ })).toHaveCount(0);
   await search.fill('');
-  await dialog.getByRole('button', { name: 'Agent', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Advanced', exact: true }).click();
+  await dialog.getByRole('tab', { name: 'Limits', exact: true }).click();
   await expect(dialog.getByText('Open chats', { exact: true })).toBeVisible();
   await expect(dialog.getByText('Thread limits', { exact: true })).toHaveCount(0);
   await page.screenshot({ path: path.join(SHOTS, 'agent-threads-off-no-limits.png') });

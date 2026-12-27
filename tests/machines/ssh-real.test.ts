@@ -27,7 +27,7 @@ describe.skipIf(!real)('ssh through Beluga, for real', () => {
     rmSync(path.join(os.homedir(), '.ssh'), { recursive: true, force: true });
     const { mac, added } = await paired('linux-box');
 
-    // Settings › Your Computers › linux-box › ••• › Let ssh Use Beluga's Hosts (no screen of it open).
+    // Settings › Devices › linux-box › ••• › Let ssh Use Beluga's Hosts (no screen of it open).
     const access = await setUpSsh({ ...sshDepsOf(mac.session as never), proxy: { argv: [process.execPath, '--import', 'tsx', path.join(ROOT, 'src/cli.ts')], platform: process.platform } }, added.id, true);
     expect(access).toMatchObject({ host: 'linux-box.beluga', user: os.userInfo().username, sshd: true, included: true, command: 'ssh linux-box.beluga' });
     expect(readFileSync(path.join(os.homedir(), '.ssh', 'beluga', 'known_hosts'), 'utf8')).toMatch(/^linux-box\.beluga ssh-ed25519 /m);

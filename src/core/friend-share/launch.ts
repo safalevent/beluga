@@ -20,7 +20,7 @@ export const friendSharesOf = (session: object): FriendShares | undefined => ser
 /** This session's sharing with friends, or a clear error while the network is off. */
 export function needFriendShares(session: object): FriendShares {
   const service = services.get(session);
-  if (!service) throw new Error('Sharing with friends needs the Beluga network: turn it on in Settings › Network');
+  if (!service) throw new Error('Sharing with friends needs the Beluga network: turn it on in Settings › People & access');
   return service;
 }
 

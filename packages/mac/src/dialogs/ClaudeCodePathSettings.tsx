@@ -11,7 +11,7 @@ export function ClaudeCodePathSettings() {
   const on = useApp((st) => st.prefs.claudeFromPath);
   return (
     <Group title="Claude Code">
-      <Row label="Use Claude Code from PATH" detail="Run the claude you installed yourself instead of the copy Beluga downloads. Beluga checks that it starts first; if it doesn’t, Beluga’s own copy runs and you’re told why.">
+      <Row label="Use Claude Code from PATH" detail="Run the claude you installed, not Beluga’s copy. If it doesn’t start, Beluga’s copy runs.">
         <Switch label="Use Claude Code from PATH" on={on} onChange={(v) => void api.session.setPrefs({ claudeFromPath: v })} />
       </Row>
     </Group>

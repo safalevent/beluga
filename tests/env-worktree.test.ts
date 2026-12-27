@@ -28,6 +28,9 @@ describe('.env.example placeholders (BLG-925)', () => {
     expect(placeholderFor('API_URL', 'http://localhost:4000/v1')).toBe('http://localhost:4000/v1');
     expect(placeholderFor('DATABASE_URL', 'postgres://admin:hunter2@db.internal.example.com:5432/app')).toBe('postgres://USER:PASSWORD@db.internal.example.com:5432/…');
     expect(placeholderFor('DATABASE_URL', 'postgres://postgres:postgres@localhost:5432/app')).toBe('postgres://USER:PASSWORD@localhost:5432/app');
+    expect(placeholderFor('DATABASE_URL', 'postgres://admin:p@ssw0rd@db.example.com:5432/app')).toBe('postgres://USER:PASSWORD@db.example.com:5432/…');
+    // A password with an unescaped / ? or #: nothing after the scheme is safe to keep.
+    for (const pass of ['12/ssw0rd', 'p#ss', '1?x', 'p@x/y']) expect(placeholderFor('DATABASE_URL', `postgres://admin:${pass}@db.example.com/app`)).toBe('postgres://…');
     expect(placeholderFor('SUPABASE_URL', 'https://abcdefghijklmnopqrst.supabase.co')).toBe('https://your-project.supabase.co');
     expect(placeholderFor('SLACK_WEBHOOK', 'https://hooks.slack.com/services/T000/B000/XXXX')).toBe('https://hooks.slack.com/…');
     expect(placeholderFor('FROM_EMAIL', 'kayra@example.org')).toBe('you@example.com');

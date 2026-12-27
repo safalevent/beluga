@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 /**
- * Live previews (Settings › Experimental › Live previews; src/preview): a component or page of a
+ * Live previews (Settings › Advanced › Experimental › Live previews; src/preview): a component or page of a
  * worktree, built on this computer for the window's preview frame. Refused while the experiment
  * is off. Browser-safe.
  */

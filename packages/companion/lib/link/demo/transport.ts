@@ -1153,7 +1153,9 @@ export class DemoTransport implements Transport {
         const runs = sn.runs
           .filter((r) => r.text)
           .map((r) => ({ runId: r.id, at: r.endedAt ?? r.startedAt, headline: r.headline, state: r.state, files: [{ name: 'report.md', label: 'Report', kind: 'report', size: r.text!.length, mime: 'text/markdown', ref: offer(`out:demo-report-${r.id}`, 'Report.md', 'text/markdown', r.text!) }] }));
-        return ok({ metrics, runs, keepsDays: 14 });
+        const table = 'Number,Title,Days open\n54,Webhook retries back off,1\n53,Refund emails in German,2\n51,Checkout refuses expired sessions,3\n';
+        const files = runs.length ? [{ name: 'Open pull requests.csv', label: 'Open pull requests.csv', size: table.length, at: runs[0]!.at, mime: 'text/csv', ref: offer(`out:demo-own-${sn.summary.id}`, 'Open pull requests.csv', 'text/csv', table) }] : [];
+        return ok({ metrics, runs, keepsDays: 14, files });
       }
       // ---- saved files (BLG-124): the demo's conversations are never archived
       case 'companion.gone':

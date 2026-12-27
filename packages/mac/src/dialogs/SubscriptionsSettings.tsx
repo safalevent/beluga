@@ -88,7 +88,7 @@ function Provider({ runtime }: { runtime: SubscriptionRuntime }) {
         <Icon name={runtimeMark(runtime)} size={18} />
         <div className={s.rowText}>
           <div className={s.rowLabel}>{label}</div>
-          <div className={s.rowDetail}>{several ? 'A chat uses the default one, unless its project has its own (Project Settings) or you pick another in its agent menu.' : 'Add another account, such as one for work. Settings, skills and conversations are shared. Only the sign-in is its own.'}</div>
+          <div className={s.rowDetail}>{several ? 'Chats use the default one, unless you or the project pick another.' : 'Add another account, such as one for work.'}</div>
         </div>
         <div className={s.control}>
           <Button size="small" icon="plus" disabled={busy} onClick={() => open({ kind: 'add' })}>

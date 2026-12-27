@@ -3,7 +3,9 @@ import { Icon } from '../components/Icon.js';
 import { cx } from '../components/ui.js';
 import { type SettingsPane, useApp, useBeluga, useUi } from '../lib/beluga.js';
 import { type PaneResults, SETTINGS_FIND_EVENT, type SettingHit, flatHits, hitAnchors, searchSettings } from '../lib/settings-search.js';
-import { PANES, SETTINGS, THREAD_LIMITS_GROUP } from './settings-index.js';
+import { useChosenPrefs } from '../lib/prefs.js';
+import { changedSettings } from './changed-settings.js';
+import { CHANGED_GROUP, PANES, SETTINGS, THREAD_LIMITS_GROUP, pageOf } from './settings-index.js';
 import s from './settings.module.css';
 import { locale, t } from '../i18n/index.js';
 
@@ -52,10 +54,14 @@ export function useSettingsSearch(panes: readonly Pane[], pane: SettingsPane, op
   const [jump, setJump] = useState<{ hit: Hit; at: number }>();
   // Thread limits show with agent threads on, in the pane and here.
   const threadsOn = useApp((st) => st.prefs.agentThreads ?? false);
+  // And what Beluga decides by itself, only where you chose otherwise.
+  const daemon = useApp((st) => st.prefs);
+  const local = useChosenPrefs();
   const results = useMemo(() => {
-    const entries = threadsOn ? SETTINGS : SETTINGS.filter((e) => e.group !== THREAD_LIMITS_GROUP);
+    const changed = new Set(changedSettings(daemon, local).map((c) => c.label));
+    const entries = SETTINGS.filter((e) => (e.group !== THREAD_LIMITS_GROUP || threadsOn) && (e.group !== CHANGED_GROUP || changed.has(e.label)));
     return searchSettings(query, entries.map(inLanguage), panes.map(inLanguage));
-  }, [query, panes, threadsOn]);
+  }, [query, panes, threadsOn, daemon, local]);
   const hits = useMemo(() => flatHits(results), [results]);
   const matched = useMemo(() => new Set(results.map((r) => r.pane.id)), [results]);
 
@@ -74,8 +80,10 @@ export function useSettingsSearch(panes: readonly Pane[], pane: SettingsPane, op
   const at = useUi((u) => u.settingAt);
   useEffect(() => {
     if (!at) return;
-    const entry = SETTINGS.find((e) => e.pane === pane && e.label === at);
-    if (entry) setJump({ hit: { key: `at:${at}`, pane, label: at, entry, score: 0 }, at: Date.now() });
+    // A row that moved to another section since: that section opens.
+    const entry = SETTINGS.find((e) => e.pane === pane && e.label === at) ?? SETTINGS.find((e) => e.label === at);
+    if (entry && entry.pane !== pane) open(entry.pane);
+    if (entry) setJump({ hit: { key: `at:${at}`, pane: entry.pane, label: at, entry, score: 0 }, at: Date.now() });
     ui.patch({ settingAt: undefined });
   }, [at]);
 
@@ -138,6 +146,8 @@ export function revealSetting(container: HTMLElement, hit: Hit): () => void {
       return;
     }
     const still = document.documentElement.dataset.motion === 'reduce';
+    // Folded away under More options: opened first.
+    for (let d = el.closest('details'); d; d = d.parentElement?.closest('details') ?? null) d.open = true;
     el.scrollIntoView({ block: 'center', behavior: still ? 'auto' : 'smooth' });
     el.setAttribute('data-found', '');
     // Rows above it that load late push it down: while it's lit, it's scrolled to again.
@@ -237,12 +247,13 @@ export function SettingsSearchResults({ search, panes }: { search: SettingsSearc
       <div ref={list} id={LIST_ID} role="listbox" aria-label="Settings found" className={s.results} hidden={!count}>
         {results.map((r) => {
           const icon = panes.find((p) => p.id === r.pane.id)?.icon ?? 'gear';
+          const page = pageOf(r.pane.id).label;
           const headId = `${LIST_ID}-${r.pane.id}`;
           return (
             <div key={r.pane.id} role="group" aria-labelledby={headId} className={s.resultGroup}>
               <div id={headId} className={s.resultPane}>
                 <Icon name={icon} size={12} />
-                {r.pane.label}
+                {page === r.pane.label ? page : `${page} › ${r.pane.label}`}
               </div>
               {r.hits.map((hit) => {
                 const i = hits.indexOf(hit);

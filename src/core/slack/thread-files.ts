@@ -169,7 +169,7 @@ export interface FilePorts {
 }
 
 /** Why an image couldn't be read, in words for the brief. */
-const NOT_READ = 'Slack didn’t give it to Beluga (the Slack app may need the files:read permission: Settings › Slack › Update the Slack app)';
+const NOT_READ = 'Slack didn’t give it to Beluga (the Slack app may need the files:read permission: Settings › Connections › Slack › Update the Slack app)';
 
 /** The image's own file, else Slack's smaller copy when the original is too big for the agent. */
 function imageUrls(f: SlackFile, max: number): string[] {

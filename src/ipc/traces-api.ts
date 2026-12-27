@@ -3,7 +3,7 @@ import { TRACE_FIELD_KEY, TRACE_FIELD_MAX, TRACE_PROVIDER_IDS } from '../shared/
 
 /**
  * Your own traces (BLG-1014, shared/trace-destinations.ts): the observability tools you connect in
- * Settings › Traces, which get your agents' turns as OpenTelemetry spans. Apart from usage
+ * Settings › Connections › Traces, which get your agents' turns as OpenTelemetry spans. Apart from usage
  * statistics. Screens never get a key back, only which are saved. Browser-safe: zod only.
  */
 

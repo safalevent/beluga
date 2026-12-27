@@ -117,7 +117,7 @@ function inviteCommand(session: Session, args: readonly string[], channel: strin
   const inRoom = route.friends.filter((f) => state.peers.some((p) => p.peerId === f.peerId && !p.guest));
   for (const f of inRoom) session.sharing.invite(workspaceId, f.peerId, 'contribute');
   const away = route.friends.filter((f) => !inRoom.includes(f));
-  if (away.length) session.toast(`Turn on the Beluga network in Settings › Network to share ${route.where} with ${namesLine(away.map((f) => f.name))}`, 'warn');
+  if (away.length) session.toast(`Turn on the Beluga network in Settings › People & access to share ${route.where} with ${namesLine(away.map((f) => f.name))}`, 'warn');
 }
 
 /**

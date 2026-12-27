@@ -729,7 +729,7 @@ export function factoryHost(here: FactoryHere | undefined, mine: Memberships | u
         // Connect Slack (an admin, BLG-1540): the team's app this Beluga is connected to goes to the factory, which keeps it in its own slack.json.
         if (method === 'factory.slack.connect') {
           const tokens = teamSlack?.();
-          if (!tokens) throw new Error('Connect this Beluga to your team’s Slack first (Settings › Slack), then connect the factory.');
+          if (!tokens) throw new Error('Connect this Beluga to your team’s Slack first (Settings › Connections › Slack), then connect the factory.');
           const done = (await mine.callFactory(deviceId(membership.cert), 'slack.setup', [tokens.botToken, tokens.appToken])) as { ok: boolean; error?: string; team?: string };
           if (!done.ok) throw new Error(done.error ?? 'The factory couldn’t connect to Slack');
           void mine.refreshFactories().catch(() => undefined);

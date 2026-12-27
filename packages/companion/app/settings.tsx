@@ -239,7 +239,7 @@ export default function Settings() {
                   return;
                 }
                 const r = await store.signOut();
-                if (link.mode === 'bare' && !r.onMac) store.toast({ text: `Signed out here. ${w.Your} was away: remove this phone there too (Settings › Phone).`, tone: 'warn' });
+                if (link.mode === 'bare' && !r.onMac) store.toast({ text: `Signed out here. ${w.Your} was away: remove this phone there too (Settings › Devices › Phone).`, tone: 'warn' });
                 router.replace('/pair');
               }}
               chevron={false}

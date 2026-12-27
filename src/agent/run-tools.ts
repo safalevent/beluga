@@ -69,7 +69,7 @@ export function runToolSuites(input: AgentRunInput, bridge: RoomBridge, shelf: V
     // Your own runs, when you turned agent threads on (core/threads).
     ...(input.threadTools ? { beluga_threads: createThreadTools(input.threadTools) } : {}),
     beluga_view: createViewTools(shelf, cwd),
-    // Live previews on (Settings › Experimental): a preview checked before it's shown.
+    // Live previews on (Settings › Advanced › Experimental): a preview checked before it's shown.
     ...(input.previewTools ? { beluga_preview: createPreviewTools(input.previewTools) } : {}),
   };
 }

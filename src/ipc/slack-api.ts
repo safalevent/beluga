@@ -17,7 +17,7 @@ export const SLACK_API = {
   'slack.setup': { args: z.tuple([token, token]) },
   // A Connect link from Slack (beluga://slack/connect?…): → { ok: true, team } or { ok: false, error }.
   'slack.connectLink': { args: z.tuple([z.string().min(1).max(8_000)]) },
-  // Keep (true) or turn down the team's app a Connect link brought (shown in Settings › Slack until you answer).
+  // Keep (true) or turn down the team's app a Connect link brought (shown in Settings › Connections › Slack until you answer).
   'slack.answerLink': { args: z.tuple([z.boolean()]) },
   'slack.disconnect': { args: z.tuple([]) },
   // Where mentions go: channel id → project, and the project for the rest (null: none).

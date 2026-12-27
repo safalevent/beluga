@@ -159,7 +159,7 @@ export interface WhalesDeps {
   readonly pass?: (payload: unknown) => number;
   /** You have other computers, linked now or not. */
   readonly others?: () => boolean;
-  readonly vars: { readonly of: (sid: string) => Readonly<Record<string, string>>; readonly set: (sid: string, name: string, value: string | undefined) => void };
+  readonly vars: { readonly of: (sid: string) => Readonly<Record<string, string>>; readonly set: (sid: string, name: string, value: string | undefined) => void; /** The pod's, which each whale of yours gets too. */ readonly pod?: () => Readonly<Record<string, string>> };
   /** Another computer of yours, or a factory, goes on with it while this one is away. */
   readonly elsewhere?: (sid: string) => boolean;
   /** Of these programs, the ones that aren't here; and whether gh is signed in, when it is asked. */
@@ -1156,13 +1156,13 @@ export class Whales {
     if (s && text) this.deps.port.voice.says(s, text, { kind: 'note' });
   }
 
-  /** Values that must not leave with what it did: its own variables, and what looks like a key among the ones its steps get here. */
+  /** Values that must not leave with what it did: its own variables, the pod's, and what looks like a key among the ones its steps get here. */
   private secrets(sid: string): Readonly<Record<string, string>> {
     const s = this.item(sid);
     const own = this.deps.vars.of(sid);
     if (!s || s.friend) return own;
     const all = Object.entries(this.deps.port.env(s.projectId, sid)).filter(([k, v]) => SECRET_NAME.test(k) || /:\/\/[^/\s:@]*:[^/\s@]+@/.test(v));
-    return { ...Object.fromEntries(all), ...own };
+    return { ...Object.fromEntries(all), ...this.deps.vars.pod?.(), ...own };
   }
 
   private masked = (text: string, secrets: Readonly<Record<string, string>>): string => Object.values(secrets).filter((v) => v.length >= MASK_MIN).reduce((t, v) => t.split(JSON.stringify(v).slice(1, -1)).join('[redacted]'), redactTokens(text));
@@ -1245,6 +1245,6 @@ export const attachWhales = (session: object, w: Whales | undefined): void => vo
 export const whalesOf = (session: object): Whales | undefined => services.get(session);
 export function needWhales(session: object): Whales {
   const w = services.get(session);
-  if (!w) throw new Error('Sharing a whale needs the Beluga network: turn it on in Settings › Network');
+  if (!w) throw new Error('Sharing a whale needs the Beluga network: turn it on in Settings › People & access');
   return w;
 }

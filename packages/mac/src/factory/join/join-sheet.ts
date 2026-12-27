@@ -4,7 +4,7 @@ import { kindOfCode } from '@beluga/shared/codes.js';
 
 /**
  * The Join a Factory sheet (BLG-1527), opened from anywhere: a beluga://factory#… link, a friend's
- * invite card in a DM, or Settings › Your Computers. `accept`: the link that came in, ready to join.
+ * invite card in a DM, or Settings › Devices. `accept`: the link that came in, ready to join.
  */
 export interface FactoryJoinAsk {
   readonly accept?: string;

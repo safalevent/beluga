@@ -1,5 +1,5 @@
 /**
- * Experimental features (Settings › Experimental): early work that's off until you turn it on,
+ * Experimental features (Settings › Advanced › Experimental): early work that's off until you turn it on,
  * except the ones in DEFAULT_ON, which are on until you turn them off. One list for the daemon (what Claude is told, what the API allows) and the screens (the pane
  * that explains each one). Browser-safe: data only.
  */

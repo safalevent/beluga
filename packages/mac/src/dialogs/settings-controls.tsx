@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { Icon } from '../components/Icon.js';
 import { cx } from '../components/ui.js';
 import { settingAnchor } from '../lib/settings-search.js';
 import s from './settings.module.css';
@@ -36,5 +37,18 @@ export function Group({ title, children }: { title?: string; children: ReactNode
       {title ? <h3 className={s.groupTitle}>{title}</h3> : null}
       <div className={s.groupBox}>{children}</div>
     </section>
+  );
+}
+
+/** What few people need, folded inside a group under one row. Settings' search opens it by itself. */
+export function More({ label = 'More options', children }: { label?: string; children: ReactNode }) {
+  return (
+    <details className={s.more}>
+      <summary className={s.moreHead}>
+        <Icon name="chevronRight" size={11} />
+        {label}
+      </summary>
+      {children}
+    </details>
   );
 }

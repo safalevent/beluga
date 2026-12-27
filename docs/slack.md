@@ -6,14 +6,14 @@ the project and starts the worktree. Anyone in the
 workspace can mention it. Each mention runs only on the Beluga of the person who wrote it, with their
 Claude and their subscription. There is no Beluga server.
 
-Code: `src/core/slack/`. Screens: Settings › Slack (`packages/mac/src/dialogs/SlackSettings.tsx`).
+Code: `src/core/slack/`. Screens: Settings › Connections › Slack (`packages/mac/src/dialogs/SlackSettings.tsx`).
 API: `slack.*` (`src/ipc/slack-api.ts`). State: `slack` (`src/core/slack/model.ts`).
 
 ## Setting it up
 
 **Once per team.** One person makes the team's Slack app:
 
-1. In Beluga, open **Settings › Slack** and click **Create the Slack App**. Slack opens with
+1. In Beluga, open **Settings › Connections › Slack** and click **Create the Slack App**. Slack opens with
    Beluga's manifest filled in (`manifest.ts`). Pick the workspace and click **Create**.
 2. In the app's page in Slack, click **Install to Workspace** and allow it.
 3. Copy two tokens into Beluga:
@@ -25,7 +25,7 @@ API: `slack.*` (`src/ipc/slack-api.ts`). State: `slack` (`src/core/slack/model.t
    Open it to link yourself.
 
 **Once per person.** Everyone else does nothing in advance. Their first mention gets a reply that
-only they see, with a **Connect Beluga** link. Opening it shows **Settings › Slack** with who sent
+only they see, with a **Connect Beluga** link. Opening it shows **Settings › Connections › Slack** with who sent
 the link, the workspace, and who they are in it. They click **Connect**, and their mention starts.
 Only the workspace's full members can connect (not guests, people from another organization, or
 bots).
@@ -34,7 +34,7 @@ bots).
 the ask is likely about, best first (`likely.ts`):
 
 1. A project the ask names (`fix the login in beluga`, `[beluga]`, or `ratel sdk` for `ratel-sdk`).
-2. The channel's project, then the default project. Set them in **Settings › Slack › Where
+2. The channel's project, then the default project. Set them in **Settings › Connections › Slack › Where
    mentions go**.
 3. Projects whose name's words are in the ask or the thread (`sdk` → `ratel-sdk`). A word that is
    in many names (`ratel` in all the Ratel projects) counts for less.
@@ -63,7 +63,7 @@ there. You don't need to set anything:
 - **Say it in the mention.** Start with the place: "@Beluga on build-box fix the login", "on the
   factory", "on my Mac" or "here". A place later in the sentence ("look at the crash on build-box")
   doesn't count. The place words don't go to the agent.
-- **Or set it once.** **Settings › Slack › Where mentions go › Run mentions on**: My computers (the
+- **Or set it once.** **Settings › Connections › Slack › Where mentions go › Run mentions on**: My computers (the
   default), a factory, or Ask me. With Ask me, the bot shows you two buttons that only you see. No
   click in 10 minutes and it runs on your computer.
 - **When your computers can't be reached** (off, asleep, or their friends network down), the factory
@@ -80,7 +80,7 @@ The bot's reply says where it runs ("On it for Mia, on build-box (3rd in the que
 runs on your computer has a **Run on build-box instead** button. Work on the factory has no button in
 Slack: it comes back to your computer in Beluga, with **Continue Here** (Ready to pick up, or
 Continue On in the chat's ••• menu). A later mention in that thread goes to the same chat, unless it
-names another place. The pause in Settings › Slack stops your mentions on the factory too. A
+names another place. The pause in Settings › Connections › Slack stops your mentions on the factory too. A
 mention that says "on my Mac" while your Mac is off waits for it, and the bot offers the factory.
 
 Work on the factory is yours: you own the chat, the team can see and edit it (the people in
@@ -175,7 +175,7 @@ to. Opening it:
 3. That Beluga checks the person is a full member, writes the link record, and answers with the
    team's app (the tokens) and who they are in Slack.
 4. The new member's Beluga checks the app with Slack: the bot token is for the workspace and bot it
-   names, and the app token works. It keeps nothing yet: Settings › Slack asks them to confirm
+   names, and the app token works. It keeps nothing yet: Settings › Connections › Slack asks them to confirm
    (`slack.answerLink`). Without this step, a link from anyone could wire a Beluga to the sender's
    own workspace, and the sender's mentions would start work on it. **Not Now** undoes the
    friendship the link made. A Beluga already connected to one workspace refuses another.
@@ -319,13 +319,13 @@ secret. An answer that holds a key (`shared/key-detect.ts`) is never posted: the
 **An app made before reactions or files.** Reactions need the `reactions:write` permission, and
 the thread's images and files need `files:read`. Slack lists a
 token's permissions with each answer. When the team's app lacks one that the manifest asks for now,
-Settings › Slack shows **Update the Slack app**. One person on the team copies the new manifest,
+Settings › Connections › Slack shows **Update the Slack app**. One person on the team copies the new manifest,
 pastes it in the app's **App Manifest** page in Slack, saves, and clicks **Reinstall to
 Workspace**. The tokens stay the same. Until then, the replies still say how it went.
 
 ### Pausing
 
-**Settings › Slack › Mentions** pauses Slack on all your computers: for an hour, until tomorrow
+**Settings › Connections › Slack › Mentions** pauses Slack on all your computers: for an hour, until tomorrow
 morning, or until you turn it back on. While paused, a mention of yours starts nothing (no worktree,
 no Beluga chat, no follow-up). The bot tells only you why, in a message only you see, and the
 mention gets ❌. Chats that started before the pause still report to their threads. Your Beluga
@@ -361,7 +361,7 @@ The team's app and your Slack link pass to your other computers over your own en
 - **New tokens** reach only someone Slack still lists as a full member, and only a Beluga that asked
   for them, for the same workspace and bot.
 - **Remove someone**: make new tokens in Slack (the old ones stop working), then connect again in
-  Settings › Slack. A linked teammate's Beluga finds its tokens stopped working at their next
+  Settings › Connections › Slack. A linked teammate's Beluga finds its tokens stopped working at their next
   mention. It asks the listener that passed the mention on (`stale`), and that listener sends the
   new app (`rekey`) after it checks in Slack that the person is still linked to that Beluga. The
   Beluga takes the new app only when it asked for it, only for the same workspace, and only after

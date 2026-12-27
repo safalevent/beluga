@@ -46,17 +46,18 @@ const clamp = (n: number, max: number): number => Math.min(Math.max(0, max), Mat
 
 /**
  * A project's main checkout is no conversation (BLG-70): going to it goes to the chat its old
- * conversation became, else to the project's home. Your Mac without a chat named goes to the one
- * open (its tabs, BLG-102), and a chat that was deleted to that one too. Anything else as it is.
+ * conversation became, else to the project's home. A Your Mac chat that moved into Chats goes to its
+ * plain chat, and one that is gone to Your Mac's own page, where you write and a new chat starts.
+ * Anything else as it is.
  */
 export function viewFor(view: View, domain: Pick<DomainState, 'projects'> & Partial<Pick<DomainState, 'assistant'>>): View {
   if (view.kind === 'assistant') {
-    // Moved into Chats (the `yourMacInChats` proposal): its page is the plain chat it became.
-    const moved = view.chat ? domain.assistant?.moved?.[view.chat] : undefined;
+    if (!view.chat) return view;
+    const moved = domain.assistant?.moved?.[view.chat];
     if (moved && domain.projects.some((p) => p.workspaces.some((w) => w.id === moved))) return { kind: 'workspace', id: moved, tab: 'chat' };
     const chats = domain.assistant?.chats ?? [];
-    if (!chats.length || (view.chat && chats.some((c) => c.id === view.chat))) return view;
-    return { kind: 'assistant', chat: chats.some((c) => c.id === domain.assistant?.active) ? domain.assistant!.active : chats[0]!.id };
+    // None known yet: the state is still on its way.
+    return !chats.length && moved === undefined ? view : chats.some((c) => c.id === view.chat) ? view : { kind: 'assistant' };
   }
   if (view.kind !== 'workspace') return view;
   for (const p of domain.projects) {
@@ -118,12 +119,11 @@ export function reconcileScreen(prev: DomainState, next: DomainState, screen: Sc
   if (!sameLoc(prev.viewer, next.viewer)) out = { ...out, viewerScroll: 0 };
   if (prev.review?.workspaceId !== next.review?.workspaceId || prev.review?.selected !== next.review?.selected) out = { ...out, diffScroll: 0 };
   if (prev.search.hits !== next.search.hits) out = { ...out, searchCursor: 0 };
-  // Your Mac's tabs: another chat opened (a new one, one picked on another window) shows here too; a deleted one leaves.
+  // One of Your Mac's chats on screen was deleted, or moved into Chats: its page goes with it.
   const v = out.view;
-  if (v.kind === 'assistant' && prev.assistant !== next.assistant && next.assistant.chats.length) {
-    const moved = prev.assistant.active !== next.assistant.active;
-    const gone = !next.assistant.chats.some((c) => c.id === v.chat);
-    if ((moved || gone) && v.chat !== next.assistant.active) out = { ...out, view: viewFor({ kind: 'assistant', chat: next.assistant.active }, next) };
+  if (v.kind === 'assistant' && v.chat && prev.assistant !== next.assistant && prev.assistant.chats.some((c) => c.id === v.chat) && !next.assistant.chats.some((c) => c.id === v.chat)) {
+    const to = viewFor(v, next);
+    out = { ...out, view: to === v ? { kind: 'assistant' } : to };
   }
   return out;
 }

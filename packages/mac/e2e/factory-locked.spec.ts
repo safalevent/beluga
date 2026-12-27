@@ -23,7 +23,7 @@ async function snap(page: Page, name: string): Promise<void> {
 
 async function openComputers(page: Page): Promise<void> {
   await page.keyboard.press('ControlOrMeta+,');
-  await page.getByRole('button', { name: 'Your Computers' }).click();
+  await page.getByRole('button', { name: 'Devices', exact: true }).click();
 }
 
 /** The app's native shell, as far as the Device Lock page needs: its daemon, and `factory_lock status` on a locked device. */

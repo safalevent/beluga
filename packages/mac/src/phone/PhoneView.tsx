@@ -116,7 +116,7 @@ function SetUp({ phone }: { phone: DeviceView }) {
       <Empty
         icon="phone"
         title={`Let your agent use ${phone.name}`}
-        detail="Pick how freely your agent can act on this phone. You can always change it in Settings › Phone, and Stop it from the phone any time."
+        detail="Pick how freely your agent can act on this phone. You can always change it in Settings › Devices › Phone, and Stop it from the phone any time."
         action={
           <div className={s.levels}>
             {LEVELS.filter((l) => l.value !== 'off').map((l) => (
