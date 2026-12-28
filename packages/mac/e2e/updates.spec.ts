@@ -72,10 +72,10 @@ test('Later closes the sheet and leaves the update for when you quit', async ({ 
 
 test('with the sidebar hidden the pill waits in the corner', async ({ page }) => {
   await open(page, READY);
-  await page.keyboard.press('Control+Meta+KeyS');
+  await page.keyboard.press(process.platform === 'darwin' ? 'Control+Meta+KeyS' : 'Control+KeyB');
   await expect(sidebar(page)).toBeHidden();
   await expect(page.locator('[data-update-pill="ready"]')).toBeVisible();
-  await page.keyboard.press('Control+Meta+KeyS');
+  await page.keyboard.press(process.platform === 'darwin' ? 'Control+Meta+KeyS' : 'Control+KeyB');
 });
 
 test('after an update installed: What’s new, once', async ({ page }) => {
@@ -91,7 +91,7 @@ test('after an update installed: What’s new, once', async ({ page }) => {
 
 test('Settings › General: New versions, Check Now and when Beluga last looked', async ({ page }) => {
   await open(page, { ...READY, available: null, choice: null, phase: 'idle' });
-  await page.keyboard.press('Meta+,');
+  await page.keyboard.press('ControlOrMeta+,');
   const settings = page.getByRole('dialog', { name: 'Settings' });
   await expect(settings.getByText('Last checked: 5 minutes ago')).toBeVisible();
   await pick(settings, 'New versions', 'Install by themselves');

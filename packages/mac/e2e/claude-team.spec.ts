@@ -13,7 +13,7 @@ const SID = '9a2b3c4d-1111-4c3e-9a8b-0123456789cd';
 const sidebar = (page: Page) => page.getByRole('navigation', { name: 'Sidebar' });
 /** Activity has no sidebar row: ⌘K › Go to Activity opens it. */
 async function openActivity(page: Page): Promise<void> {
-  await page.keyboard.press('Meta+k');
+  await page.keyboard.press('ControlOrMeta+k');
   await page.keyboard.type('Go to Activity');
   await page.keyboard.press('Enter');
   await expect(page.getByRole('heading', { name: /agent.* running|working|Nothing running/ })).toBeVisible({ timeout: 20_000 });

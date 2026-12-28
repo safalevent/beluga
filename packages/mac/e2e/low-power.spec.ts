@@ -7,7 +7,7 @@ test('Low Power mode turns motion and blur off while it saves, and leaves your c
   await expect(page.getByRole('navigation', { name: 'Sidebar' })).toBeVisible();
   const html = page.locator('html');
   await expect(html).toHaveAttribute('data-motion', 'full');
-  await page.keyboard.press('Meta+,');
+  await page.keyboard.press('ControlOrMeta+,');
   await page.getByRole('button', { name: 'Appearance' }).click();
   await pick(page, 'Low Power mode', 'Always');
   await expect(html).toHaveAttribute('data-power', 'save');

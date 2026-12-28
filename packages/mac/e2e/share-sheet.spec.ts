@@ -15,7 +15,7 @@ test('a worktree is shared by picking a friend: they’re in at once, and their 
   const row = sidebar(page).getByRole('button', { name: 'webhook-retries', exact: true });
   if (!(await row.isVisible())) await sidebar(page).getByRole('button', { name: 'bob-api' }).first().click({ position: { x: 60, y: 10 } });
   await row.click();
-  await page.keyboard.press('Meta+Alt+4');
+  await page.keyboard.press('ControlOrMeta+Alt+4');
   await page.getByRole('button', { name: 'Share this worktree' }).click();
   const sheet = page.getByRole('dialog', { name: /^Share “webhook-retries”/ });
   const people = sheet.getByRole('list', { name: 'People with access' });
@@ -44,7 +44,7 @@ test('a shared worktree has a green dot in the sidebar; changing access from the
   await expect(dot('webhook-retries')).toHaveCount(0);
 
   await row.click();
-  await page.keyboard.press('Meta+Alt+4');
+  await page.keyboard.press('ControlOrMeta+Alt+4');
   await page.getByRole('button', { name: 'Share this worktree' }).click();
   const sheet = page.getByRole('dialog', { name: /^Share “webhook-retries”/ });
   await pick(sheet, 'Add a friend', 'bob');
@@ -83,7 +83,7 @@ test('Hand off lives in Share: Send a Copy is the sheet’s other page, one pick
   if (!(await row.isVisible())) await sidebar(page).getByRole('button', { name: 'bob-api' }).first().click({ position: { x: 60, y: 10 } });
   await row.click();
   // No Hand Off of its own any more: ⌘K's "handoff" opens Share's Send a Copy page.
-  await page.keyboard.press('Meta+k');
+  await page.keyboard.press('ControlOrMeta+k');
   await page.keyboard.type('handoff');
   await expect(page.getByRole('option', { name: /Hand Off to Someone/ })).toHaveCount(0);
   await page.getByRole('option', { name: /Send Someone a Copy/ }).click();
@@ -132,7 +132,7 @@ test('one ladder of what a friend can do: see, chat, fork, with a switch for sec
   const row = sidebar(page).getByRole('button', { name: 'webhook-retries', exact: true });
   if (!(await row.isVisible())) await sidebar(page).getByRole('button', { name: 'bob-api' }).first().click({ position: { x: 60, y: 10 } });
   await row.click();
-  await page.keyboard.press('Meta+Alt+4');
+  await page.keyboard.press('ControlOrMeta+Alt+4');
   await page.getByRole('button', { name: 'Share this worktree' }).click();
   const sheet = page.getByRole('dialog', { name: /^Share “webhook-retries”/ });
   // bob may have it from the test before: mia, the one who doesn't.

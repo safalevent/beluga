@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
-import { readJson, safeName, writeJson } from '../../net/mesh/files.js';
+import { readJson, safeName, writeJson, writeJsonSoon } from '../../net/mesh/files.js';
 import { KEEP_TASKS, type PeerCard, type TaskView, isFinal } from './model.js';
 import { type Frame, MAX_FILE_TOTAL, type ResultFile, TaskResult } from './protocol.js';
 
@@ -209,7 +209,7 @@ export class TaskBook {
   }
 
   private save(): void {
-    if (this.dir) writeJson(path.join(this.dir, 'tasks.json'), { version: 1, tasks: this.tasks, cards: this.cards, pending: this.pendingResults, handled: this.handledRequests });
+    if (this.dir) writeJsonSoon(path.join(this.dir, 'tasks.json'), { version: 1, tasks: this.tasks, cards: this.cards, pending: this.pendingResults, handled: this.handledRequests });
   }
 
   private saveOutbox(next: readonly Outgoing[]): void {

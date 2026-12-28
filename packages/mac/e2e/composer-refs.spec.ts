@@ -162,11 +162,11 @@ test('⌘⇧V keeps a pasted path as words', async ({ page }) => {
   const box = composer(page);
   await box.fill('');
   await box.focus();
-  await page.keyboard.down('Meta');
+  await page.keyboard.down('ControlOrMeta');
   await page.keyboard.down('Shift');
   await page.keyboard.press('KeyV');
   await page.keyboard.up('Shift');
-  await page.keyboard.up('Meta');
+  await page.keyboard.up('ControlOrMeta');
   // The page's paste right after the keys (Playwright can't reach the system clipboard).
   await box.evaluate((el, t) => {
     const data = new DataTransfer();

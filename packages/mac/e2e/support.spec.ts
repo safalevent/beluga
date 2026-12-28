@@ -10,7 +10,7 @@ test('the palette opens the Star sheet, with no coffee or payment anywhere', asy
   test.skip(process.env.BELUGA_DEMO_ASKS === 'star', 'the ask is forced on');
   await page.goto('/');
   await expect(page.getByRole('navigation', { name: 'Sidebar' })).toBeVisible();
-  await page.keyboard.press('Meta+K');
+  await page.keyboard.press('ControlOrMeta+K');
   await page.keyboard.type('Star Beluga');
   await page.keyboard.press('Enter');
   const sheet = page.getByRole('dialog', { name: 'Enjoying Beluga?' });
@@ -28,7 +28,7 @@ test('the palette opens the Star sheet, with no coffee or payment anywhere', asy
   }
   await sheet.getByRole('button', { name: 'Close' }).last().click();
   await expect(sheet).toBeHidden();
-  await page.keyboard.press('Meta+K');
+  await page.keyboard.press('ControlOrMeta+K');
   await page.keyboard.type('coffee');
   await expect(page.getByRole('option', { name: /coffee/i })).toHaveCount(0);
 });

@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { z } from 'zod';
+import { readNewest } from '../core/place-file.js';
 import { writeJson } from '../net/mesh/files.js';
 
 /**
@@ -118,7 +119,7 @@ export const noteTyped = (session: object, typed: string, sent: string): void =>
 
 function read(file: string): Record<string, Entry> {
   try {
-    const parsed = Kept.safeParse(JSON.parse(readFileSync(file, 'utf8')));
+    const parsed = Kept.safeParse(JSON.parse(readNewest(file)));
     return parsed.success ? parsed.data.chats : {};
   } catch {
     return {};

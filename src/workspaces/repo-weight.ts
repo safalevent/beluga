@@ -1,4 +1,5 @@
-import { execFile } from 'node:child_process';
+import { readNewest } from '../core/place-file.js';
+import { execFile } from '../core/proc.js';
 import { existsSync, readFileSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
 import path from 'node:path';
@@ -99,7 +100,7 @@ export class RepoWeights {
     private readonly measureDeps: (dir: string) => Promise<number | undefined> = depsSize,
   ) {
     try {
-      this.kept = JSON.parse(readFileSync(file, 'utf8')) as Record<string, Kept>;
+      this.kept = JSON.parse(readNewest(file)) as Record<string, Kept>;
     } catch {
       this.kept = {};
     }

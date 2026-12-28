@@ -17,7 +17,7 @@ for (const scheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: scheme });
     await page.goto('/');
     await expect(sidebar(page)).toBeVisible();
-    await page.keyboard.press('Meta+,');
+    await page.keyboard.press('ControlOrMeta+,');
     await settings(page).getByRole('button', { name: 'Devices', exact: true }).click();
     await settings(page).getByRole('tab', { name: 'Phone', exact: true }).click();
     const pair = settings(page).getByRole('button', { name: 'Pair a Phone…' });

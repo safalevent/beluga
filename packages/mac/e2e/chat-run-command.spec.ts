@@ -73,7 +73,7 @@ test('Run on a shell block opens the terminal in the right panel and runs it the
 test('Run uses the terminal under the chat when that is where it lives, and only runs the commands of a session', async ({ page }) => {
   await openWorkspace(page);
   // Keep the terminal under the chat (its ••• menu).
-  await page.keyboard.press('Meta+J');
+  await page.keyboard.press('ControlOrMeta+J');
   const inPanel = page.getByRole('complementary', { name: 'Panel' }).getByRole('region', { name: 'Terminal' });
   await expect(inPanel).toBeVisible();
   await inPanel.getByRole('button', { name: 'Terminal options' }).click();

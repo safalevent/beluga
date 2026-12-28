@@ -93,7 +93,7 @@ test('an archived worktree is under Archived, and one click restores it as it wa
 
 test('search (⌘F) finds by name, branch and project; Esc clears it', async ({ page }) => {
   await segment(page, 'All').click();
-  await page.keyboard.press('Meta+F');
+  await page.keyboard.press('ControlOrMeta+F');
   const search = page.getByRole('searchbox', { name: 'Search workspaces' });
   await expect(search).toBeFocused();
   await search.fill('webhook');
@@ -158,7 +158,7 @@ test('deleting an archived worktree asks first, in red; reading it changes nothi
 
   // ⌘⌫ asks the same.
   await row(page, 'new-hero').focus();
-  await page.keyboard.press('Meta+Backspace');
+  await page.keyboard.press('ControlOrMeta+Backspace');
   await expect(alert).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(alert).toBeHidden();
@@ -230,7 +230,7 @@ test('⌘-click and Shift-click pick several rows; Delete asks once for all of t
   await expect(bar).toBeHidden();
 
   // ⌘-click picks a row without opening it; Shift-click picks every row down to another.
-  await rows.nth(0).click({ modifiers: ['Meta'] });
+  await rows.nth(0).click({ modifiers: ['ControlOrMeta'] });
   await expect(rows.nth(0)).toHaveAttribute('data-picked', 'true');
   await expect(page.getByRole('tablist', { name: 'Show' })).toBeVisible();
   await rows.nth(2).click({ modifiers: ['Shift'] });
@@ -238,7 +238,7 @@ test('⌘-click and Shift-click pick several rows; Delete asks once for all of t
   await expect(bar).toContainText('selected');
 
   // ⌘-click again takes one away.
-  await rows.nth(1).click({ modifiers: ['Meta'] });
+  await rows.nth(1).click({ modifiers: ['ControlOrMeta'] });
   await expect(pickedRows).toHaveCount(2);
 
   // One question for the lot, in red, and nothing goes until you say so.
@@ -252,7 +252,7 @@ test('⌘-click and Shift-click pick several rows; Delete asks once for all of t
 
   // ⌘⌫ asks the same; Esc in the list lets them all go.
   await rows.nth(0).focus();
-  await page.keyboard.press('Meta+Backspace');
+  await page.keyboard.press('ControlOrMeta+Backspace');
   await expect(alert).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(alert).toBeHidden();
@@ -262,7 +262,7 @@ test('⌘-click and Shift-click pick several rows; Delete asks once for all of t
 
   // ⌘A picks every row shown that can be deleted.
   await rows.nth(0).focus();
-  await page.keyboard.press('Meta+a');
+  await page.keyboard.press('ControlOrMeta+a');
   await expect(pickedRows).toHaveCount(await rows.count());
   await expect(page.locator('[data-plan-item][data-picked="true"]')).toHaveCount(0);
   // A plain click opens a row and lets the others go.
@@ -286,7 +286,7 @@ test('deleting picked chats deletes every one of them', async ({ page }) => {
   const rows = page.locator('[data-row]');
   await expect(rows).toHaveCount(2);
   await rows.nth(0).focus();
-  await page.keyboard.press('Meta+a');
+  await page.keyboard.press('ControlOrMeta+a');
   const bar = page.getByRole('toolbar', { name: 'Selected workspaces' });
   await expect(bar).toContainText('2 chats selected');
   await bar.getByRole('button', { name: 'Delete…' }).click();

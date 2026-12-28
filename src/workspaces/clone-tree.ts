@@ -1,6 +1,6 @@
-import { execFile } from 'node:child_process';
+import { execFile } from '../core/proc.js';
 import { existsSync, readdirSync, realpathSync, rmSync, statSync, statfsSync, writeFileSync } from 'node:fs';
-import { copyFile, cp, rm } from 'node:fs/promises';
+import { copyFile, cp, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 /**
@@ -96,7 +96,7 @@ async function windowsClones(dir: string): Promise<boolean> {
     return st.bavail * st.bsize;
   };
   try {
-    writeFileSync(probe, Buffer.alloc(PROBE_BYTES, 1));
+    await writeFile(probe, Buffer.alloc(PROBE_BYTES, 1));
     const before = free();
     await copyFile(probe, `${probe}-2`);
     return before - free() < PROBE_BYTES / 8;

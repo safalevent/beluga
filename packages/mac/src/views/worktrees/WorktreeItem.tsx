@@ -211,7 +211,7 @@ export function ArchivedItem({ row, ticked, onTick, act, busy: working, whose }:
   const text = archivedText(row, formatBytes);
   const items: ActionItem[] = [
     { label: 'Restore', icon: 'refresh', disabled: !mayAct || !a.restorable, hint: text.restore, onSelect: () => act.restore([row]) },
-    { label: 'Delete Permanently…', icon: 'x', danger: true, separate: true, disabled: !mayAct, hint: text.remove, onSelect: () => act.remove([row]) },
+    { label: 'Delete Permanently…', icon: 'x', danger: true, separate: true, disabled: !mayAct || Boolean(w.driveAway), hint: text.remove, onSelect: () => act.remove([row]) },
   ];
   const onKey = (e: KeyboardEvent): void => {
     if (e.target !== e.currentTarget) return;
@@ -235,7 +235,7 @@ export function ArchivedItem({ row, ticked, onTick, act, busy: working, whose }:
           {a.at ? agoText(a.at) : '–'}
         </span>
         <span role="cell" className={cx(s.comesBack, !a.restorable && s.cannot)} title={`${text.restore}. ${text.remove}`}>
-          {a.restorable ? (w.archive ? 'As it was' : 'From its branch') : 'Can’t come back'}
+          {a.restorable ? (w.archive ? 'As it was' : 'From its branch') : w.driveAway ? `Connect ${w.driveAway}` : 'Can’t come back'}
         </span>
         <span role="cell" className={s.archivedActions}>
           {a.restorable ? (
@@ -244,7 +244,7 @@ export function ArchivedItem({ row, ticked, onTick, act, busy: working, whose }:
             </Button>
           ) : null}
           <Tip label={text.remove}>
-            <Button size="small" variant="quiet" disabled={busy} onClick={() => act.remove([row])}>
+            <Button size="small" variant="quiet" disabled={busy || Boolean(w.driveAway)} onClick={() => act.remove([row])}>
               Delete…
             </Button>
           </Tip>

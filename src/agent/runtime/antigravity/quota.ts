@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { execFile } from '../../../core/proc.js';
 import os from 'node:os';
 import type { NamedUsageWindow } from '../../../protocol.js';
 import type { UsageUpdate } from '../../usage.js';

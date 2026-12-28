@@ -5,7 +5,7 @@ test('Reduce transparency makes the window solid, and is remembered', async ({ p
   await page.goto('/');
   await expect(page.getByRole('navigation', { name: 'Sidebar' })).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('data-transparency', 'full');
-  await page.keyboard.press('Meta+,');
+  await page.keyboard.press('ControlOrMeta+,');
   await page.getByRole('button', { name: 'Appearance' }).click();
   const reduce = page.getByRole('switch', { name: 'Reduce transparency' });
   await expect(reduce).not.toBeChecked();

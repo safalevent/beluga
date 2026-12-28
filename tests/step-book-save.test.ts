@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -38,7 +38,7 @@ afterEach(() => {
 });
 
 describe('saving a run’s steps (BLG-407)', () => {
-  it('writes while a run goes on without blocking, once per change, and a run’s end is written in full at once', async () => {
+  it('writes while a run goes on without blocking, once per change, and a run’s end is written in full right after it', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const book = new StepBook(dir);
     book.put('k', rec('a', { status: 'running', output: undefined }));
@@ -53,12 +53,13 @@ describe('saving a run’s steps (BLG-407)', () => {
     book.flush('k');
     expect(writes).toEqual({ sync: 0, async: 1 });
 
-    // A change, its write in flight, then the run ends: the end is written there and then, and stays.
+    // A change, its write in flight, then the run ends: the end is written right after it, and stays. Read meanwhile, it is all there.
     book.put('k', rec('b'));
     vi.advanceTimersByTime(2_000);
     book.put('k', rec('c'));
     book.flush('k');
-    expect(saved(dir).steps.map((s) => s.id)).toEqual(['a', 'b', 'c']);
+    expect(new StepBook(dir).page('k').steps).toHaveLength(3);
+    await until(() => saved(dir).steps.length === 3);
     for (let i = 0; i < 200; i++) await tick();
     expect(saved(dir).steps.map((s) => s.id)).toEqual(['a', 'b', 'c']);
     // The write in flight is let go: its file goes (a moment later on Windows, whose scanner can hold it).
@@ -93,19 +94,22 @@ describe('saving a run’s steps (BLG-407)', () => {
     const first = new StepBook(dir);
     first.put('k', rec('a'));
     first.flush('k');
+    await until(() => readdirSync(dir).some((f) => f.endsWith('.json')));
     const file = path.join(dir, readdirSync(dir)[0]!);
     const text = readFileSync(file, 'utf8');
     utimesSync(file, new Date(1_000), new Date(1_000));
-    writes.sync = 0;
+    writes.async = 0;
     const again = new StepBook(dir);
     expect(again.page('k').steps).toHaveLength(1);
     again.flush('k');
-    expect(writes.sync).toBe(0);
+    await until(() => statSync(file).mtimeMs > 1_000);
+    expect(writes.async).toBe(0);
     expect(readFileSync(file, 'utf8')).toBe(text);
     expect(statSync(file).mtimeMs).toBeGreaterThan(Date.now() - 60_000);
     // Gone meanwhile: written again.
     rmSync(file);
     again.flush('k');
+    await until(() => existsSync(file));
     expect(readFileSync(file, 'utf8')).toBe(text);
   });
 

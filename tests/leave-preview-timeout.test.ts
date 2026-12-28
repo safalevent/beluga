@@ -5,6 +5,8 @@ const { child, execFile } = vi.hoisted(() => {
   const child = { kill: vi.fn(), unref: vi.fn(), on: vi.fn(), stdout: { destroy: vi.fn() }, stderr: { destroy: vi.fn() } };
   return { child, execFile: vi.fn((..._args: unknown[]) => child) };
 });
+// What the engine starts on Windows goes through another thread, where this mock isn't.
+vi.mock('../src/core/proc.js', () => import('node:child_process'));
 vi.mock('node:child_process', () => ({ execFile }));
 // Linux finds ports in /proc with real file reads, which fake time can't hurry: on a busy CI runner the walk
 // over every process's fds outlasted the 30 s of fake time. Here /proc answers nothing, at once.

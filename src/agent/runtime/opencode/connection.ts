@@ -1,4 +1,5 @@
-import { type ChildProcess, execFile, spawn } from 'node:child_process';
+import type { ChildProcess } from 'node:child_process';
+import { execFile, spawn } from '../../../core/proc.js';
 import { accessSync, constants } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

@@ -40,13 +40,18 @@ describe('identity moves for computers that joined before moves existed', () => 
     saveIdentity(path.join(dir, 'identity-before-enrol.json'), before.identity);
     writeJson(path.join(dir, 'self-enrol.json'), { v: 1, device: 'a'.repeat(64), at: 1_000 });
     friendsFile(path.join(dir, 'friends.json'), [{ keys: mia, name: 'Mia', addedAt: 500 }, { keys: ann, name: 'Ann', addedAt: 2_000 }]);
-    new DmBook(dir).receive({ id: 'mia-0000001', from: mia.card.peerId, to: before.card.peerId, text: 'hi old you', ts: 1 });
+    // Written by an earlier run: on the disk before this start.
+    const here = new DmBook(dir);
+    here.receive({ id: 'mia-0000001', from: mia.card.peerId, to: before.card.peerId, text: 'hi old you', ts: 1 });
     // A kept account no longer in the list (it can't be signed into): its own friends and chats.
     const goneDir = path.join(dir, 'accounts', gone.card.peerId);
     mkdirSync(goneDir, { recursive: true });
     saveIdentity(path.join(goneDir, 'identity.json'), gone.identity);
     friendsFile(path.join(goneDir, 'friends.json'), [{ keys: hal, name: 'Hal', addedAt: 1 }]);
-    new DmBook(goneDir).receive({ id: 'hal-0000001', from: hal.card.peerId, to: gone.card.peerId, text: 'from the kept one', ts: 1 });
+    await here.kept(mia.card.peerId);
+    const there = new DmBook(goneDir);
+    there.receive({ id: 'hal-0000001', from: hal.card.peerId, to: gone.card.peerId, text: 'from the kept one', ts: 1 });
+    await there.kept(hal.card.peerId);
     // A kept account still in the list: you may sign back into it.
     const keptDir = path.join(dir, 'accounts', kept.card.peerId);
     mkdirSync(keptDir, { recursive: true });

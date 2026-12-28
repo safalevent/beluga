@@ -1,4 +1,4 @@
-import { execFile, spawn } from 'node:child_process';
+import { execFile, spawn } from '../core/proc.js';
 import { randomUUID } from 'node:crypto';
 import { accessSync, constants } from 'node:fs';
 import os from 'node:os';

@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { execFile } from '../core/proc.js';
 import { createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { chmod, rename, rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';

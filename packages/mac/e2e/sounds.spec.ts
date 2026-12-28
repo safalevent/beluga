@@ -9,7 +9,7 @@ const picker = (page: Page) => settings(page).getByRole('radiogroup', { name: /s
 async function openSoundSettings(page: Page): Promise<Locator> {
   await page.goto('/');
   await expect(sidebar(page)).toBeVisible();
-  await page.keyboard.press('Meta+,');
+  await page.keyboard.press('ControlOrMeta+,');
   await settings(page).getByRole('button', { name: 'Notifications', exact: true }).click();
   const group = settings(page).getByRole('heading', { name: 'Sound' });
   await expect(group).toBeVisible();
@@ -40,7 +40,7 @@ test('picks an 8-bit sound, with a ▶ preview for each, and keeps it', async ({
   // Saved with your settings: still chosen after a reload.
   await page.reload();
   await expect(sidebar(page)).toBeVisible();
-  await page.keyboard.press('Meta+,');
+  await page.keyboard.press('ControlOrMeta+,');
   await settings(page).getByRole('button', { name: 'Notifications', exact: true }).click();
   await expect(settings(page).getByText('8-bit · Coin', { exact: true })).toBeVisible();
   await expect(settings(page).getByRole('slider', { name: 'Volume of Beluga’s sounds' })).toBeVisible();

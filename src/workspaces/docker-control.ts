@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawn } from '../core/proc.js';
 import { stripVTControlCharacters } from 'node:util';
 import { redactSecrets } from '../shared/steps.js';
 import { LOOK_MS, REMOVE_MS, docker, dockerBin } from './docker.js';

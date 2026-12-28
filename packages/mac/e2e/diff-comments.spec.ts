@@ -44,7 +44,7 @@ test('a comment on a changed line waits above the message box as a card, and goe
   await expect(box).toBeFocused();
   await box.fill('Can this say it more plainly?');
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/01-comment-box.png` });
-  await box.press('Meta+Enter');
+  await box.press('ControlOrMeta+Enter');
   await expect(box).toBeHidden();
 
   // A card above the box, not text in it.

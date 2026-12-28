@@ -20,6 +20,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import type { IPty } from '@lydell/node-pty';
+import { fork } from '../core/proc.js';
 import { windowsTerminalShell } from './windows-terminal.js';
 
 export type { IPty };
@@ -66,7 +67,40 @@ export interface SpawnOptions {
   readonly rows: number;
 }
 
+/** What node-pty asks when a terminal closes on Windows, to end each program in its console. */
+interface WindowsAgent {
+  readonly innerPid: number;
+  _getConsoleProcessList?: () => Promise<number[]>;
+}
+
+/** The programs in the console of `pid`: node-pty's own helper, started off the engine's thread. */
+const consolePrograms = (pid: number): Promise<number[]> =>
+  new Promise((resolve) => {
+    if (pid <= 0) return resolve([]);
+    const lib = path.dirname(require.resolve(`@lydell/node-pty-win32-${process.arch}`));
+    const helper = fork(path.join(lib, 'conpty_console_list_agent.js'), [String(pid)], { windowsHide: true });
+    const done = (pids: number[]): void => {
+      clearTimeout(timer);
+      resolve(pids);
+    };
+    // As node-pty does when it gets no list: at least the shell.
+    const timer = setTimeout(() => {
+      helper.kill();
+      done([pid]);
+    }, 5000);
+    helper.once('message', (m) => done((m as { consoleProcessList: number[] }).consoleProcessList));
+    helper.once('error', () => done([pid]));
+  });
+
 export function spawnPty(opts: SpawnOptions): IPty {
+  const pty = openPty(opts);
+  // node-pty starts that helper with Node's own fork, which holds the thread for as long as Windows takes to start a program.
+  const agent = (pty as { _agent?: WindowsAgent })._agent;
+  if (process.platform === 'win32' && agent?._getConsoleProcessList) agent._getConsoleProcessList = () => consolePrograms(agent.innerPid);
+  return pty;
+}
+
+function openPty(opts: SpawnOptions): IPty {
   return loadPty().spawn(opts.file, [...opts.args], {
     name: opts.env.TERM ?? 'xterm-256color',
     cols: opts.cols,

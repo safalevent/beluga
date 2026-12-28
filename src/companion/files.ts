@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { execFile } from '../core/proc.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdirSync, realpathSync } from 'node:fs';
 import { mkdtemp, open, readdir, rm, stat } from 'node:fs/promises';

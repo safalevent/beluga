@@ -1,4 +1,5 @@
 import { closeSync, openSync, readSync, readdirSync, statSync } from 'node:fs';
+import { readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
 import type { Store } from '../store.js';
 import type { CcSession } from './model.js';
@@ -55,6 +56,14 @@ const CHUNK = 1 << 20;
  * several looks, so the daemon is never held up for long; what's left is read on the next ones.
  */
 const SCAN_BUDGET = 4 * CHUNK;
+
+/** A session file, as its folder lists it. */
+interface Found {
+  readonly file: string;
+  readonly mtimeMs: number;
+  readonly size: number;
+}
+const isRollout = (name: string): boolean => name.startsWith('rollout-') && name.endsWith('.jsonl');
 const TITLE_MAX = 80;
 
 /** The words a step shows ("Ran npm test", "Edited files"): Codex's tool calls in Activity's terms. */
@@ -127,7 +136,8 @@ export function readRolloutLine(r: Rollout, line: string): void {
 
 export class CodexSessionsWatcher {
   private readonly files = new Map<string, Rollout>();
-  private timer?: NodeJS.Timeout;
+  private timer: NodeJS.Timeout | undefined;
+  private looking = false;
   private lastPublished = '';
 
   constructor(private readonly opts: CodexWatcherOptions) {}
@@ -140,45 +150,62 @@ export class CodexSessionsWatcher {
     this.scan();
     const every = this.opts.pollMs ?? 5_000;
     if (every > 0) {
-      this.timer = setInterval(paced(every, () => this.opts.store.getState().powerSaving, () => this.scan()), every);
+      this.timer = setInterval(paced(every, () => this.opts.store.getState().powerSaving, () => void this.scanAside()), every);
       this.timer.unref();
     }
   }
 
   stop(): void {
     clearInterval(this.timer);
+    this.timer = undefined;
   }
 
   /** Look for sessions written lately, read what they added, and publish the picture. */
   scan(): void {
-    const now = this.now;
-    const activeMs = this.opts.activeMs ?? ACTIVE_MS;
-    const listed = new Set<string>();
-    let budget = SCAN_BUDGET;
-    for (const dir of this.dayDirs(now)) {
-      let names: string[];
+    const found: Found[] = [];
+    for (const dir of this.dayDirs(this.now)) {
       try {
-        names = readdirSync(dir).filter((n) => n.startsWith('rollout-') && n.endsWith('.jsonl'));
+        for (const name of readdirSync(dir).filter(isRollout)) {
+          const file = path.join(dir, name);
+          const st = statSync(file, { throwIfNoEntry: false });
+          if (st) found.push({ file, mtimeMs: st.mtimeMs, size: st.size });
+        }
       } catch {
         continue;
       }
-      for (const name of names) {
+    }
+    this.take(found);
+  }
+
+  /** scan with the folders read off the thread: a busy disk holds even a small one for seconds. */
+  private async scanAside(): Promise<void> {
+    if (this.looking) return;
+    this.looking = true;
+    const found: Found[] = [];
+    for (const dir of this.dayDirs(this.now)) {
+      for (const name of (await readdir(dir).catch(() => [])).filter(isRollout)) {
         const file = path.join(dir, name);
-        let st: { mtimeMs: number; size: number };
-        try {
-          st = statSync(file);
-        } catch {
-          continue;
-        }
-        listed.add(file);
-        if (now - st.mtimeMs > activeMs) continue;
-        const r = this.files.get(file) ?? { offset: 0, rest: '', steps: 0, final: false, lastAt: st.mtimeMs };
-        this.files.set(file, r);
-        r.lastAt = st.mtimeMs;
-        if (st.size > r.offset && budget > 0) budget -= this.readMore(file, r, Math.min(st.size, r.offset + budget));
+        const st = await stat(file).catch(() => undefined);
+        if (st) found.push({ file, mtimeMs: st.mtimeMs, size: st.size });
       }
     }
+    this.looking = false;
+    if (this.timer) this.take(found);
+  }
+
+  private take(found: readonly Found[]): void {
+    const now = this.now;
+    const activeMs = this.opts.activeMs ?? ACTIVE_MS;
+    let budget = SCAN_BUDGET;
+    for (const { file, mtimeMs, size } of found) {
+      if (now - mtimeMs > activeMs) continue;
+      const r = this.files.get(file) ?? { offset: 0, rest: '', steps: 0, final: false, lastAt: mtimeMs };
+      this.files.set(file, r);
+      r.lastAt = mtimeMs;
+      if (size > r.offset && budget > 0) budget -= this.readMore(file, r, Math.min(size, r.offset + budget));
+    }
     // Kept while the file is still there: a session resumed after a quiet half hour goes on from where it was read.
+    const listed = new Set(found.map((f) => f.file));
     for (const file of [...this.files.keys()]) if (!listed.has(file)) this.files.delete(file);
     this.publish();
   }

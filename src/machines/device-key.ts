@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { z } from 'zod';
+import { readNewest } from '../core/place-file.js';
 import { type DeviceKeys, deviceKeys, fromHex, hex, newSeed } from '../companion/device-crypto.js';
 import { writeJson } from '../net/mesh/files.js';
 
@@ -17,7 +18,7 @@ const KeyFile = z.object({ v: z.literal(1), seed: z.string().regex(/^[0-9a-f]{64
 export function loadDeviceSeed(file: string): Uint8Array {
   let raw: unknown;
   try {
-    raw = JSON.parse(readFileSync(file, 'utf8'));
+    raw = JSON.parse(readNewest(file));
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw new Error(`This computer's device key (${file}) can't be read; move it aside to make a new one`);
   }

@@ -104,7 +104,7 @@ test('a commit shows its message, files and diff, and what to do with it', async
 
 test('the panel’s History tab lists commits and opens one in place', async ({ page }) => {
   await openLanding(page);
-  await page.keyboard.press('Alt+Meta+Digit5');
+  await page.keyboard.press('Alt+ControlOrMeta+Digit5');
   const panel = page.getByRole('complementary', { name: 'Panel' });
   await expect(panel.getByRole('tab', { name: 'History' })).toHaveAttribute('aria-selected', 'true');
   const list = panel.getByRole('listbox', { name: 'Commits' });

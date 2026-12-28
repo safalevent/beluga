@@ -56,17 +56,21 @@ export function runtimeFor(id: RuntimeId = DEFAULT_RUNTIME): AgentRuntime | unde
 export type SignInEnvOf = (id: RuntimeId) => SignInEnv | undefined;
 
 /** Every runtime but the default one (your ACP agents too), with whether it's ready here (Codex: installed, signed in) and its models. */
-export async function otherRuntimes(signInEnv: SignInEnvOf = () => undefined): Promise<Array<{ readonly id: RuntimeId; readonly label: string } & RuntimeStatus>> {
-  const others = [...RUNTIMES.values(), ...acpRuntimes()].filter((rt) => rt.id !== DEFAULT_RUNTIME && rt.status);
+export async function otherRuntimes(signInEnv: SignInEnvOf = () => undefined, only?: readonly string[]): Promise<Array<{ readonly id: RuntimeId; readonly label: string } & RuntimeStatus>> {
+  const others = [...RUNTIMES.values(), ...acpRuntimes()].filter((rt) => rt.id !== DEFAULT_RUNTIME && rt.status && (!only || only.includes(rt.id)));
   return Promise.all(others.map(async (rt) => ({ id: rt.id, label: rt.label, ...(await rt.status!(signInEnv(rt.id))) })));
 }
 
 /**
  * Every runtime that can say whether it's ready here, Claude Code included (BLG-507: signed in?),
- * asked all at once. One that fails to answer is left out (it keeps what it said before).
+ * asked all at once. One that fails to answer is left out (it keeps what it said before). `only`: just these,
+ * as each one asked is a process or two started.
  */
-export async function runtimeStatuses(deps: { readonly claude?: () => Promise<RuntimeStatus>; readonly others?: typeof otherRuntimes; readonly signInEnv?: SignInEnvOf } = {}): Promise<Array<{ readonly id: RuntimeId } & RuntimeStatus>> {
-  const [claude, others] = await Promise.all([(deps.claude ?? (() => claudeStatus({ signInEnv: deps.signInEnv?.(claudeRuntime.id) })))().catch(() => undefined), (deps.others ?? otherRuntimes)(deps.signInEnv).catch(() => [])]);
+export async function runtimeStatuses(deps: { readonly claude?: () => Promise<RuntimeStatus>; readonly others?: typeof otherRuntimes; readonly signInEnv?: SignInEnvOf; readonly only?: readonly string[] } = {}): Promise<Array<{ readonly id: RuntimeId } & RuntimeStatus>> {
+  const [claude, others] = await Promise.all([
+    deps.only && !deps.only.includes(claudeRuntime.id) ? undefined : (deps.claude ?? (() => claudeStatus({ signInEnv: deps.signInEnv?.(claudeRuntime.id) })))().catch(() => undefined),
+    (deps.others ?? otherRuntimes)(deps.signInEnv, deps.only).catch(() => []),
+  ]);
   return [...(claude ? [{ id: claudeRuntime.id, ...claude }] : []), ...others];
 }
 

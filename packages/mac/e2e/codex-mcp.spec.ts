@@ -17,7 +17,7 @@ test('Settings › Agent lists Codex’s MCP servers, turns one off and signs in
   test.setTimeout(90_000);
   await page.goto('/');
   await expect(sidebar(page)).toBeVisible();
-  await page.keyboard.press('Meta+,');
+  await page.keyboard.press('ControlOrMeta+,');
   const settings = page.getByRole('dialog');
   await settings.getByRole('button', { name: 'Agent', exact: true }).click();
   await settings.getByRole('tab', { name: 'Agents & Accounts', exact: true }).click();

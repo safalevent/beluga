@@ -1,4 +1,4 @@
-import { execFile, spawn } from 'node:child_process';
+import { execFile, spawn } from '../proc.js';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

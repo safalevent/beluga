@@ -15,7 +15,7 @@ describe('the black box on disk', () => {
   });
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-  it('sets the last run aside, saves on exit, and freezes one copy per burst of problems', () => {
+  it('sets the last run aside, saves on exit, and freezes one copy per burst of problems', async () => {
     const paths = blackboxPaths(dir);
     writeFileSync(paths.current, '{"version":"9.9.8","pid":1,"startedAt":1}\n');
     const r = new Recorder(50);
@@ -23,6 +23,7 @@ describe('the black box on disk', () => {
     expect(readJournal(paths.previous)?.version).toBe('9.9.8');
     box.incident('uncaught exception', 'Error: boom\n    at x.js:1');
     box.incident('uncaught exception', 'Error: boom again');
+    await waitFor(() => readdirSync(paths.incidents).some((f) => f.endsWith('.json')), 5_000);
     const frozen = readdirSync(paths.incidents);
     expect(frozen).toHaveLength(1);
     const snap = JSON.parse(readFileSync(path.join(paths.incidents, frozen[0] ?? ''), 'utf8')) as Snapshot;

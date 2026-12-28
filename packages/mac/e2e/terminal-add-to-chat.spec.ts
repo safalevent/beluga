@@ -14,7 +14,7 @@ test('a terminal selection waits as a chip and goes with the message', async ({ 
   if (!(await row.isVisible())) await sidebar(page).getByRole('button', { name: 'bob-api' }).first().click({ position: { x: 60, y: 10 } });
   await row.click();
   await expect(composer(page)).toHaveAttribute('placeholder', /add-auth/);
-  await page.keyboard.press('Meta+J');
+  await page.keyboard.press('ControlOrMeta+J');
   const term = page.getByRole('complementary', { name: 'Panel' }).getByRole('region', { name: 'Terminal' });
   await expect(term).toBeVisible();
   await term.locator('.xterm').click();

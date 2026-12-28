@@ -17,7 +17,8 @@ import { chosenAgent } from '../settings.js';
 import type { Action, DomainState, LogItem, Store } from '../store.js';
 import { usagesOf } from '../../agent/usage.js';
 import { demoStats, sparseDemoStats } from './demo.js';
-import { type StatsFile, emptyStats, loadStats, saveStats, snapshotOf, statsPath } from './file.js';
+import { JsonFile } from '../../net/mesh/files.js';
+import { type StatsFile, emptyStats, loadStats, snapshotOf, statsPath } from './file.js';
 import { GH_PR_FIELDS, type PlanReading, addStats, belugaBranches, count, countPrompt, fromHistory, observePlan, observeReviews, observeWorkspaces, parseGhPrs, withPrs } from './tally.js';
 
 /** What the Mac reports (it alone sees the composer and the microphone). */
@@ -61,7 +62,8 @@ export class StatsCounter {
   private data: StatsFile;
   private readonly offs: Array<() => void> = [];
   private readonly timers = new Set<ReturnType<typeof setTimeout>>();
-  private saveTimer?: ReturnType<typeof setTimeout>;
+  /** Off the engine's thread: a busy disk holds a save up for seconds. */
+  private readonly saved: JsonFile | undefined;
   private observeTimer?: ReturnType<typeof setTimeout>;
   /** Runs started and not finished: requestId → when. */
   private readonly running = new Map<string, number>();
@@ -77,7 +79,9 @@ export class StatsCounter {
   constructor(private readonly deps: StatsCounterDeps) {
     this.noGitHub = Boolean(deps.noGitHub);
     const now = this.now();
-    this.data = deps.file === null ? emptyStats(now) : loadStats(deps.file ?? statsPath(), now);
+    const file = deps.file === null ? undefined : (deps.file ?? statsPath());
+    this.data = file ? loadStats(file, now) : emptyStats(now);
+    this.saved = file ? new JsonFile(file, () => this.data, SAVE_MS) : undefined;
   }
 
   private now(): number {
@@ -97,9 +101,10 @@ export class StatsCounter {
     this.timers.clear();
     if (this.observeTimer) clearTimeout(this.observeTimer);
     if (this.mergeTimer) clearTimeout(this.mergeTimer);
-    if (this.saveTimer) {
-      clearTimeout(this.saveTimer);
-      this.saveNow();
+    try {
+      this.saved?.flush();
+    } catch {
+      // A full disk or a locked folder: quitting goes on.
     }
   }
 
@@ -265,21 +270,7 @@ export class StatsCounter {
   private change(next: StatsFile): void {
     if (this.stopped) return;
     this.data = next;
-    if (this.deps.file === null || this.saveTimer) return;
-    this.saveTimer = setTimeout(() => {
-      this.saveTimer = undefined;
-      this.saveNow();
-    }, SAVE_MS);
-    this.saveTimer.unref?.();
-  }
-
-  private saveNow(): void {
-    if (this.deps.file === null) return;
-    try {
-      saveStats(this.data, this.deps.file ?? statsPath());
-    } catch {
-      // A full disk or a locked folder: kept in memory, written with the next change.
-    }
+    this.saved?.changed();
   }
 
   private later(ms: number, run: () => void): void {

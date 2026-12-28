@@ -39,7 +39,7 @@ test('a conversation from outside Beluga comes in as a chat', async ({ page }) =
 
   const sheet = page.getByRole('dialog', { name: 'Import Conversations' });
   const openSheet = async (): Promise<void> => {
-    await page.keyboard.press('Meta+,');
+    await page.keyboard.press('ControlOrMeta+,');
     const settings = page.getByRole('dialog', { name: 'Settings' });
     await settings.getByRole('button', { name: 'Import…' }).click();
     await expect(sheet).toBeVisible();

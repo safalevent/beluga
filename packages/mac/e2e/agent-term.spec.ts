@@ -47,7 +47,7 @@ test('only who turns the terminal view on gets it: the chat has no switch until 
   await openWorkspace(page, 'webhook-retries');
   await expect(modes(page)).toHaveCount(0);
   await page.screenshot({ path: '../../.beluga/scratch/terminal-real/09-normal-chat-no-switch.png' });
-  await page.keyboard.press('Meta+,');
+  await page.keyboard.press('ControlOrMeta+,');
   await page.getByRole('dialog').getByRole('button', { name: 'Terminal', exact: true }).click();
   await page.getByRole('switch', { name: 'Use Claude Code’s own terminal' }).scrollIntoViewIfNeeded();
   await page.getByRole('switch', { name: 'Use Claude Code’s own terminal' }).click();
@@ -83,7 +83,7 @@ test('a conversation as its agent’s terminal: links open visuals beside it, an
   // A table: ⌘↩ opens the newest visual, a tab of its own.
   await typeInTerminal(page, 'show the customers table');
   await expect(page.locator('[data-visual]').filter({ hasText: 'Customers by revenue' })).toBeVisible({ timeout: 15_000 });
-  await page.keyboard.press('Meta+Enter');
+  await page.keyboard.press('ControlOrMeta+Enter');
   await expect(panel.getByRole('tab', { name: 'Customers by revenue' })).toHaveAttribute('aria-selected', 'true');
   // The live table, as the chat draws it: its controls work without the agent.
   await expect(panel.getByRole('figure', { name: 'Table: Customers by revenue' })).toBeVisible();
@@ -118,9 +118,9 @@ test('shells split beside the agent’s terminal', async ({ page }) => {
   await modes(page).getByRole('tab', { name: 'Terminal' }).click();
   await expect.poll(() => screen(page, /:agent$/), { timeout: 20_000 }).toContain('Claude Code');
   await page.locator('[data-pane="agent"] .xterm').click();
-  await page.keyboard.press('Meta+d');
+  await page.keyboard.press('ControlOrMeta+d');
   await expect(page.locator('[data-pane="shell"] .xterm')).toBeVisible();
-  await page.keyboard.press('Meta+Shift+d');
+  await page.keyboard.press('ControlOrMeta+Shift+d');
   await expect(page.locator('[data-pane="shell"]')).toHaveCount(2);
   await page.screenshot({ path: '../../.beluga/scratch/terminal-real/04-splits.png' });
   // A shell closes; the agent's terminal stays.
@@ -168,9 +168,9 @@ test('a preset theme (Dracula) is the agent’s terminal’s, links in its colou
   await expect(page.locator('[data-visual]').filter({ hasText: 'Customers by revenue' }).last()).toBeVisible({ timeout: 15_000 });
   await page.screenshot({ path: '../../.beluga/scratch/terminal-real/05-dracula.png' });
   // The right panel in and out: the terminal is fitted once it settles, and nothing it said is lost.
-  await page.keyboard.press('Alt+Meta+0');
+  await page.keyboard.press('Alt+ControlOrMeta+0');
   await page.waitForTimeout(450);
-  await page.keyboard.press('Alt+Meta+0');
+  await page.keyboard.press('Alt+ControlOrMeta+0');
   await page.waitForTimeout(450);
   const after = await screen(page, /:agent$/);
   expect(after).toContain('Your top customers by revenue:');
@@ -215,7 +215,7 @@ test('a preset theme (Dracula) is the agent’s terminal’s, links in its colou
   await page.locator('[data-tab-shown="true"] [data-pane="shell"] .xterm').hover();
   for (let i = 0; i < 12; i++) await page.mouse.wheel(0, -400);
   await expect.poll(() => page.evaluate(() => { const t = Object.entries((window as unknown as { __belugaTerms: Record<string, { buffer: { active: { baseY: number; viewportY: number } } }> }).__belugaTerms).find(([k]) => k.includes(':pane:'))?.[1]; return t ? t.buffer.active.baseY - t.buffer.active.viewportY : 0; })).toBeGreaterThan(20);
-  await page.keyboard.press('Meta+1');
+  await page.keyboard.press('ControlOrMeta+1');
   await expect(tabs.getByRole('tab').first()).toHaveAttribute('aria-selected', 'true');
 });
 

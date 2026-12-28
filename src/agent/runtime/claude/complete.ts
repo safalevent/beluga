@@ -3,6 +3,7 @@ import { CompletionError, type CompletionRequest } from '../types.js';
 import { PromptQueue } from './live-run.js';
 import { sdkServers } from './sdk-mount.js';
 import { claudeExecutable } from '../../claude-code.js';
+import { shortCallSpawn } from './claude-process.js';
 import { onSubscription } from './sign-in-env.js';
 
 /**
@@ -61,7 +62,7 @@ export async function claudeComplete(req: CompletionRequest, claudePath?: string
             }
           : {}),
         ...(env ? { env: { ...env } } : {}),
-        ...claudeExecutable(claudePath),
+        ...claudeExecutable(claudePath), ...shortCallSpawn(),
       },
     });
     for await (const msg of q) {

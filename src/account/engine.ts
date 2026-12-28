@@ -3,6 +3,7 @@ import path from 'node:path';
 import type { SwappableIdentity } from '../core/identity.js';
 import { DeviceRoster } from '../companion/protocol.js';
 import { CARRIED_SETTINGS, IDENTITY_FILE, NETWORK_DIRS, NETWORK_FILES } from '../machines/network-files.js';
+import { landWaiting } from '../core/place-file.js';
 import { generateIdentity, type Identity, identityFromPem, saveIdentity } from '../net/crypto.js';
 import { readJson } from '../net/mesh/files.js';
 import type { AccountStatus, SignedIn } from './views.js';
@@ -140,6 +141,7 @@ function settingsHere(home: string): Record<string, unknown> {
 
 /** What an account file of the account in place holds: identity, network files, carried settings, roster. */
 export function accountContentsHere(home: string, now = Date.now()): AccountContents {
+  landWaiting(home);
   const files: AccountFileEntry[] = [];
   const own = accountIdentityFile(home);
   const add = (rel: string): void => {

@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { execFile } from '../core/proc.js';
 import { access, readFile } from 'node:fs/promises';
 
 /**

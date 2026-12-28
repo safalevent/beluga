@@ -43,7 +43,7 @@ async function openReceived(page: Page): Promise<void> {
 }
 
 async function openPeopleSettings(page: Page): Promise<void> {
-  await page.keyboard.press('Meta+,');
+  await page.keyboard.press('ControlOrMeta+,');
   await page.getByRole('button', { name: 'People & access' }).click();
 }
 

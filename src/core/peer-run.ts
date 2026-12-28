@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawn } from './proc.js';
 import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';

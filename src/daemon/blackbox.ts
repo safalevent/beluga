@@ -1,6 +1,7 @@
 import { appendFileSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { appendFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { saveSoon, savedFile } from '../core/place-file.js';
 import { type BlackboxPaths, blackboxPaths, pruneFolder } from '../core/blackbox/paths.js';
 import { type Entry, type Recorder, type Snapshot, blackbox } from '../core/blackbox/recorder.js';
 
@@ -120,12 +121,10 @@ export function startBlackbox(opts: BlackboxOptions): Blackbox {
       const now = Date.now();
       if (now - lastIncident < INCIDENT_GAP_MS) return;
       lastIncident = now;
-      try {
-        writeFileSync(path.join(paths.incidents, `${stamp(now)}-${slug(reason)}.json`), snapshot(reason), { mode: 0o600 });
-        pruneFolder(paths.incidents, KEEP_INCIDENTS);
-      } catch {
-        // Kept in memory anyway, and in the next save.
-      }
+      const text = snapshot(reason);
+      const file = path.join(paths.incidents, `${stamp(now)}-${slug(reason)}.json`);
+      saveSoon(file, () => text);
+      savedFile(file).then(() => pruneFolder(paths.incidents, KEEP_INCIDENTS), () => undefined);
     },
     saveNow(reason) {
       recorder.record('stop', reason);

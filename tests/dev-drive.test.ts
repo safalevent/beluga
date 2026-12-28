@@ -4,7 +4,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { hasDevDrives } from '../src/shared/copy-choice.js';
 import { type DevDriveFacts, type DevDrivePlan, type Volume, planDevDrive } from '../src/shared/dev-drive.js';
-import { type Ps, makeDevDrive, makeScript, FolderInUse, moveOnto, movedAside, readVolumes, runningIn, usersOf } from '../src/workspaces/dev-drive.js';
+import { type Ps, makeDevDrive, makeScript, FolderInUse, moveOnto, movedAside, onDevDrive, readVolumes, runningIn, usersOf } from '../src/workspaces/dev-drive.js';
 
 /** Beluga makes a Dev Drive itself and moves a project onto it. No disk work here: PowerShell, the copy and the Recycle Bin are stood in for. */
 
@@ -20,6 +20,18 @@ describe('where a Dev Drive is offered', () => {
     expect(hasDevDrives('linux', '6.8.0')).toBe(false);
     expect(planDevDrive(facts({ platform: 'darwin' })).kind).toBe('cant');
     expect(planDevDrive(facts({ release: '10.0.19045' })).kind).toBe('cant');
+  });
+});
+
+describe('whether a folder is on a Dev Drive', () => {
+  it('by its drive, asked of Windows once; never for the drive Windows runs from, or off Windows', async () => {
+    const volumes = vi.fn(async () => ({ volumes: [vol('Q', 'ReFS', 100), vol('R', 'NTFS', 100), vol('S', 'ReFS', 100, false)], letters: [] }));
+    const on = (dir: string, platform: NodeJS.Platform = 'win32') => onDevDrive(dir, volumes, platform);
+    expect([await on('C:\\work\\a'), await on('/work/a', 'linux')]).toEqual([false, false]);
+    expect(volumes).not.toHaveBeenCalled();
+    expect([await on('q:\\work\\a'), await on('Q:\\work\\b')]).toEqual([true, true]);
+    expect(volumes).toHaveBeenCalledTimes(1);
+    expect([await on('R:\\a'), await on('S:\\a'), await on('T:\\a')]).toEqual([false, false, false]);
   });
 });
 

@@ -39,7 +39,7 @@ test('■ Stop stops Claude here, and what was queued comes back to the box', as
   await composer(page).fill('Take a deep dive into the codebase');
   await composer(page).press('Enter');
   await expect(stop).toBeVisible();
-  await page.keyboard.press('Meta+.');
+  await page.keyboard.press('ControlOrMeta+.');
   await expect(stop).toBeHidden();
   await expect(page.getByText('Stopped by you')).toHaveCount(2);
 });
@@ -108,7 +108,7 @@ test('⌘F finds in this conversation; Return goes to the next match; Escape clo
   await composer(page).fill('remember the word pineapple');
   await composer(page).press('Enter');
   await expect(page.getByText('remember the word pineapple').last()).toBeVisible();
-  await page.keyboard.press('Meta+f');
+  await page.keyboard.press('ControlOrMeta+f');
   const find = page.getByRole('search', { name: 'Find in this conversation' });
   await expect(find).toBeVisible();
   await page.keyboard.type('pineapple');

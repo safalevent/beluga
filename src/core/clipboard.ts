@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawn } from './proc.js';
 
 export interface ClipboardTool {
   readonly cmd: string;

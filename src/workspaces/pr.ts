@@ -1,5 +1,6 @@
-import { execFile } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { execFile } from '../core/proc.js';
+import { existsSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { PrCheck, PrFork, PullRequest } from '../core/work-store.js';
 import { GIT_IN_ENGLISH, gitEnv, pullHeadRef } from './git.js';
@@ -728,20 +729,14 @@ export async function deleteRemoteBranch(dir: string, branch: string, remote = '
  * from the repository without running git. It changes when the branch is pushed (or fetched after
  * someone else pushed): the moment a PR is worth looking at again.
  */
-export function remoteRef(dir: string, branch: string, remote = 'origin'): string | undefined {
-  const read = (file: string): string | undefined => {
-    try {
-      return readFileSync(file, 'utf8').trim() || undefined;
-    } catch {
-      return undefined;
-    }
-  };
+export async function remoteRef(dir: string, branch: string, remote = 'origin'): Promise<string | undefined> {
+  const read = (file: string): Promise<string | undefined> => readFile(file, 'utf8').then((text) => text.trim() || undefined, () => undefined);
   const common = gitCommonDir(dir);
   const name = `refs/remotes/${remote}/${branch}`;
-  const loose = read(path.join(common, ...name.split('/')));
+  const loose = await read(path.join(common, ...name.split('/')));
   if (loose) return loose;
   // `git gc` / `git pack-refs` moves refs into packed-refs: "<sha> <ref>" lines (^ lines peel tags).
-  for (const line of read(path.join(common, 'packed-refs'))?.split('\n') ?? []) {
+  for (const line of (await read(path.join(common, 'packed-refs')))?.split('\n') ?? []) {
     const [sha, ref] = line.trim().split(' ');
     if (ref === name && sha && /^[0-9a-f]{40,64}$/.test(sha)) return sha;
   }

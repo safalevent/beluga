@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { execFile } from '../core/proc.js';
 import { statfs } from 'node:fs/promises';
 import os from 'node:os';
 import { z } from 'zod';

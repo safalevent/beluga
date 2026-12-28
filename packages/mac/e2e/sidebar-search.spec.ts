@@ -108,16 +108,16 @@ test('Esc clears the query and the sections come back with their folds', async (
 test('⌥⌘F focuses the field, also from a hidden sidebar, and is in the shortcuts list', async ({ page }) => {
   await page.goto('/');
   await sidebar(page).getByRole('button', { name: 'bob-api' }).first().waitFor();
-  await page.keyboard.press('Alt+Meta+F');
+  await page.keyboard.press('Alt+ControlOrMeta+F');
   await expect(field(page)).toBeFocused();
   await field(page).press('Escape');
 
   await sidebar(page).getByRole('button', { name: 'Hide sidebar' }).click();
   await expect(sidebar(page)).toHaveCount(0);
-  await page.keyboard.press('Alt+Meta+F');
+  await page.keyboard.press('Alt+ControlOrMeta+F');
   await expect(field(page)).toBeFocused();
 
-  await page.keyboard.press('Meta+/');
+  await page.keyboard.press('ControlOrMeta+/');
   await page.getByRole('textbox', { name: 'Search shortcuts' }).fill('Search in the Sidebar');
   await expect(page.getByText('Search in the Sidebar', { exact: true })).toBeVisible();
 });

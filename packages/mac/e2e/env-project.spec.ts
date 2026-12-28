@@ -97,7 +97,7 @@ test("the Database row shows only where the project's variables point at a datab
 test('a project opened from Settings › Environment comes up above Settings, and closing it goes back there (BLG-970)', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('navigation', { name: 'Sidebar' }).getByRole('button', { name: 'bob-api' }).first()).toBeVisible();
-  await page.keyboard.press('Meta+,');
+  await page.keyboard.press('ControlOrMeta+,');
   await page.getByRole('button', { name: 'Environment', exact: true }).click();
   await page.getByRole('button', { name: /^bob-api\b/ }).click();
   const sheet = page.getByRole('dialog', { name: 'bob-api Settings' });

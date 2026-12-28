@@ -47,7 +47,7 @@ test('chats side by side: open beside, focus, type, close', async ({ page }) => 
   await shot(page, '03-focus-left');
 
   // Full Screen: no sidebar, no toolbar; and back.
-  await page.keyboard.press('Shift+Meta+Enter');
+  await page.keyboard.press('Shift+ControlOrMeta+Enter');
   await expect(sidebar(page)).toBeHidden();
   await shot(page, '04-full');
   await page.getByRole('button', { name: 'Exit Full Screen' }).click();
@@ -109,8 +109,8 @@ test('chats side by side: open beside, focus, type, close', async ({ page }) => 
   await page.waitForTimeout(600);
   await shot(page, '15-back-together');
   // The sidebar's selection: ⌘-click two rows, then Actions.
-  await sidebar(page).getByText('add-auth', { exact: true }).click({ modifiers: ['Meta'] });
-  await sidebar(page).getByText('How do deploys work?', { exact: true }).click({ modifiers: ['Meta'] });
+  await sidebar(page).getByText('add-auth', { exact: true }).click({ modifiers: ['ControlOrMeta'] });
+  await sidebar(page).getByText('How do deploys work?', { exact: true }).click({ modifiers: ['ControlOrMeta'] });
   await page.getByRole('button', { name: 'Actions for the selection' }).click();
   await page.waitForTimeout(400);
   await shot(page, '11-selection-actions');
@@ -124,7 +124,7 @@ test('chats side by side: open beside, focus, type, close', async ({ page }) => 
   await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
   await page.waitForTimeout(500);
   await shot(page, '09-live-dark');
-  await page.keyboard.press('Shift+Meta+Enter');
+  await page.keyboard.press('Shift+ControlOrMeta+Enter');
   await page.waitForTimeout(800);
   await shot(page, '10-full-dark');
 });

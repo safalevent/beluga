@@ -14,7 +14,7 @@ test('Share › What Forks Bring: pick a git-ignored folder, tick its key, see w
   const row = sidebar(page).getByRole('button', { name: 'webhook-retries', exact: true });
   if (!(await row.isVisible())) await sidebar(page).getByRole('button', { name: 'bob-api' }).first().click({ position: { x: 60, y: 10 } });
   await row.click();
-  await page.keyboard.press('Meta+Alt+4');
+  await page.keyboard.press('ControlOrMeta+Alt+4');
   await page.getByRole('button', { name: 'Share this worktree' }).click();
   const share = page.getByRole('dialog', { name: /^Share “webhook-retries”/ });
   // Behind the sheet's ••• (BLG-1086).
@@ -51,7 +51,7 @@ test('Share › What Forks Bring: pick a git-ignored folder, tick its key, see w
   await expect(sheet).toBeHidden();
 
   // Kept: opening it again shows the same picks.
-  await page.keyboard.press('Meta+Alt+4');
+  await page.keyboard.press('ControlOrMeta+Alt+4');
   await page.getByRole('button', { name: 'Share this worktree' }).click();
   await page.getByRole('dialog', { name: /^Share “webhook-retries”/ }).getByRole('button', { name: 'More sharing options' }).click();
   await page.getByRole('menuitem', { name: 'What Forks Bring…' }).click();

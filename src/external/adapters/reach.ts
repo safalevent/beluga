@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { execFile } from '../../core/proc.js';
 import { existsSync } from 'node:fs';
 import { belugaEnv } from '../../core/beluga-env.js';
 import { openTunnel, type Tunnel, waitUntilReachable } from '../../net/tunnel.js';

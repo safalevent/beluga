@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { execFile } from '../core/proc.js';
 
 /** What a bounded command gave: its output, whether it exited cleanly, and whether its deadline ran out first. */
 export interface BoundedRun {

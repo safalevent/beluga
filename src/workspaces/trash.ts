@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { execFile } from '../core/proc.js';
 import { existsSync } from 'node:fs';
 
 const run = (cmd: string, args: readonly string[]): Promise<void> =>

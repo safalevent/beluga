@@ -87,7 +87,11 @@ export const NETWORK_HANDLERS = {
   'network.friends.ask': (s, peerId) => askFriend(s, net(s), peerId),
   'network.friends.search': (s, q) => net(s).asks.find(q),
   'network.friends.askThrough': (s, peerId, via, name) => askFriendThrough(s, net(s), peerId, via, name),
-  'network.dm.send': (s, peerId, text) => net(s).sendDm(peerId, outgoing(s, `dm:${peerId}`, text)),
+  'network.dm.send': async (s, peerId, text) => {
+    const sent = net(s).sendDm(peerId, outgoing(s, `dm:${peerId}`, text));
+    await net(s).dmKept(peerId);
+    return sent;
+  },
   'network.dm.history': (s, peerId, page) => incoming(s, net(s).dmHistory(peerId, { ...(page?.before !== undefined ? { before: page.before } : {}), ...(page?.limit !== undefined ? { limit: page.limit } : {}) })),
   'network.groups.list': (s) => net(s).summary().groups,
   'network.groups.create': (s, name, members) => net(s).createGroup(name, members ?? []),

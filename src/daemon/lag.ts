@@ -1,4 +1,5 @@
 import { monitorEventLoopDelay } from 'node:perf_hooks';
+import { type Stall, watchStalls } from './stall.js';
 
 type IntervalHistogram = ReturnType<typeof monitorEventLoopDelay>;
 
@@ -46,6 +47,10 @@ export interface WatchOptions {
   readonly summaryEveryMs?: number;
   /** Every period's delays, logged or not (the black box keeps them all, in memory). */
   readonly onPeriod?: (stats: LagStats) => void;
+  /** Each long block of the main thread, with what caused it (stall.ts). */
+  readonly onStall?: (stall: Stall) => void;
+  /** Override STALL_MS. */
+  readonly stallMs?: number;
 }
 
 const delays = (s: LagStats): string => `p50 ${s.p50.toFixed(1)} ms, p95 ${s.p95.toFixed(1)} ms, max ${s.max.toFixed(1)} ms`;
@@ -78,25 +83,48 @@ export function take(h: Pick<IntervalHistogram, 'count' | 'percentile' | 'max' |
   return stats;
 }
 
+const withLongest = (s: LagStats | undefined, longest: number): LagStats | undefined => (s || longest > 0 ? { p50: s?.p50 ?? 0, p95: s?.p95 ?? 0, max: Math.max(s?.max ?? 0, longest) } : undefined);
+
 /** Measure the event loop and log its slow periods and an hourly summary; returns a stop. */
 export function watchEventLoop(log: (line: string) => void, opts: WatchOptions = {}): () => void {
   const everyMs = opts.everyMs ?? LAG_EVERY_MS;
   const periodsPerSummary = Math.max(1, Math.round((opts.summaryEveryMs ?? SUMMARY_EVERY_MS) / everyMs));
   const period = monitor();
   const span = monitor();
+  // The histogram drops the first tick after a reset, and with it a block that crosses the end of a period. This doesn't.
+  let lastBeat = performance.now();
+  let longest = 0;
+  let longestInSpan = 0;
+  const stalls = opts.onStall ? watchStalls(opts.onStall, opts.stallMs) : undefined;
+  const beat = (): void => {
+    const now = performance.now();
+    const gap = now - lastBeat;
+    lastBeat = now;
+    longest = Math.max(longest, gap - RESOLUTION_MS);
+    // Asleep, not stuck.
+    stalls?.beat(gap < ASLEEP_MS ? gap : 0);
+  };
+  const heart = setInterval(beat, RESOLUTION_MS);
+  heart.unref();
   let periods = 0;
   const timer = setInterval(() => {
-    const stats = take(period);
+    beat();
+    const stats = withLongest(take(period), longest);
+    longestInSpan = Math.max(longestInSpan, longest);
+    longest = 0;
     if (stats) opts.onPeriod?.(stats);
     if (stats && (opts.all || isSlow(stats))) log(lagLine(stats));
     if (opts.all || ++periods < periodsPerSummary) return;
     periods = 0;
-    const whole = take(span);
+    const whole = withLongest(take(span), longestInSpan);
+    longestInSpan = 0;
     if (whole) log(summaryLine(whole));
   }, everyMs);
   timer.unref?.();
   return () => {
     clearInterval(timer);
+    clearInterval(heart);
+    stalls?.stop();
     period.disable();
     span.disable();
   };

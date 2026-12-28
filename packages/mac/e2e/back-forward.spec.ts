@@ -35,14 +35,14 @@ test('back and forward go between pages and bring back the sidebar and the panel
 
   await openWorkspace(page, 'add-auth');
   // Info in the panel on this worktree.
-  await page.keyboard.press('Meta+Alt+4');
+  await page.keyboard.press('ControlOrMeta+Alt+4');
   await expect(tab(page, 'Info')).toHaveAttribute('aria-selected', 'true');
   await expect(backButton(page)).toBeEnabled();
 
   // Overview, with the sidebar hidden there.
-  await page.keyboard.press('Meta+1');
+  await page.keyboard.press('ControlOrMeta+1');
   await onOverview(page);
-  await page.keyboard.press('Control+Meta+s');
+  await page.keyboard.press(process.platform === 'darwin' ? 'Control+Meta+s' : 'Control+b');
   await expect(sidebar(page)).toBeHidden();
   await page.screenshot({ path: info.outputPath('01-overview-no-sidebar.png') });
 
@@ -61,25 +61,25 @@ test('back and forward go between pages and bring back the sidebar and the panel
   await expect(forwardButton(page)).toBeDisabled();
 
   // The keys do the same.
-  await page.keyboard.press('Meta+BracketLeft');
+  await page.keyboard.press('ControlOrMeta+BracketLeft');
   await expect(composer(page)).toHaveAttribute('placeholder', /add-auth/);
   await expect(sidebar(page)).toBeVisible();
-  await page.keyboard.press('Meta+BracketRight');
+  await page.keyboard.press('ControlOrMeta+BracketRight');
   await onOverview(page);
   await expect(sidebar(page)).toBeHidden();
   // Leave the sidebar showing for the next tests.
-  await page.keyboard.press('Control+Meta+s');
+  await page.keyboard.press(process.platform === 'darwin' ? 'Control+Meta+s' : 'Control+b');
   await expect(sidebar(page)).toBeVisible();
 });
 
 test('Scratch and a closed panel come back with their worktree, and going somewhere new clears forward', async ({ page }, info) => {
   await openWorkspace(page, 'add-auth');
-  await page.keyboard.press('Meta+Alt+1');
+  await page.keyboard.press('ControlOrMeta+Alt+1');
   await expect(tab(page, 'Scratch')).toHaveAttribute('aria-selected', 'true');
 
   // Another worktree, with the panel hidden.
   await openWorkspace(page, 'webhook-retries');
-  await page.keyboard.press('Meta+Alt+0');
+  await page.keyboard.press('ControlOrMeta+Alt+0');
   await expect(panel(page)).toBeHidden();
 
   // Back: add-auth with the panel open on Scratch.
@@ -97,15 +97,15 @@ test('Scratch and a closed panel come back with their worktree, and going somewh
   await backButton(page).click();
   await expect(composer(page)).toHaveAttribute('placeholder', /add-auth/);
   await expect(forwardButton(page)).toBeEnabled();
-  await page.keyboard.press('Meta+1');
+  await page.keyboard.press('ControlOrMeta+1');
   await onOverview(page);
   await expect(forwardButton(page)).toBeDisabled();
   // Clicking the same place again adds nothing: one Back is add-auth.
-  await page.keyboard.press('Meta+1');
+  await page.keyboard.press('ControlOrMeta+1');
   await backButton(page).click();
   await expect(composer(page)).toHaveAttribute('placeholder', /add-auth/);
   // Leave the panel showing for other tests.
-  await page.keyboard.press('Meta+Alt+4');
+  await page.keyboard.press('ControlOrMeta+Alt+4');
   await expect(panel(page)).toBeVisible();
 });
 
@@ -114,7 +114,7 @@ test('a worktree archived since is skipped: Back goes to the page before it, nev
   await openGroupChat(page);
   await expect(composer(page)).toBeVisible();
   await openWorkspace(page, 'add-auth');
-  await page.keyboard.press('Meta+1');
+  await page.keyboard.press('ControlOrMeta+1');
   await onOverview(page);
   // Archive add-auth from the Overview.
   await page.getByRole('tab', { name: /^All, \d+$/ }).click();

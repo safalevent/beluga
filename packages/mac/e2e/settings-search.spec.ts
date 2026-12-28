@@ -14,7 +14,7 @@ const settings = (page: Page) => page.getByRole('dialog', { name: 'Settings' });
 async function openSettings(page: Page) {
   await page.goto('/');
   await expect(page.getByRole('navigation', { name: 'Sidebar' })).toBeVisible();
-  await page.keyboard.press('Meta+,');
+  await page.keyboard.press('ControlOrMeta+,');
   const dialog = settings(page);
   const field = dialog.getByRole('combobox', { name: 'Search settings' });
   await expect(field).toBeFocused();
@@ -103,7 +103,7 @@ test('Nothing matching says so; ⌘F comes back to the field, Esc clears it, a s
   await dialog.getByRole('button', { name: 'Voice', exact: true }).click();
   await expect(dialog.getByRole('heading', { name: 'Voice', level: 2 })).toBeVisible();
   await expect(field).not.toBeFocused();
-  await page.keyboard.press('Meta+f');
+  await page.keyboard.press('ControlOrMeta+f');
   await expect(field).toBeFocused();
 
   await page.keyboard.press('Escape');

@@ -9,7 +9,7 @@
  * increment. One entry per call only when it failed or was slow.
  */
 
-export type EntryKind = 'start' | 'stop' | 'log' | 'error' | 'call' | 'period' | 'incident';
+export type EntryKind = 'start' | 'stop' | 'log' | 'error' | 'call' | 'period' | 'stall' | 'incident';
 
 export interface Entry {
   /** When, in ms since the epoch. */

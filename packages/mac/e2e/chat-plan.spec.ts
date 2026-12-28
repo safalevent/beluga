@@ -31,7 +31,7 @@ const zoomOf = (page: Page) => panel(page).locator('.react-flow__viewport').eval
 async function chatPlans(page: Page, on: boolean): Promise<void> {
   // The window takes keys once its sidebar is there.
   await expect(page.getByRole('navigation', { name: 'Sidebar' })).toBeVisible();
-  await page.keyboard.press('Meta+,');
+  await page.keyboard.press('ControlOrMeta+,');
   await page.getByRole('button', { name: 'Advanced', exact: true }).click();
   await page.getByRole('tab', { name: 'Options', exact: true }).click();
   const toggle = page.getByRole('switch', { name: 'Chat plans' });

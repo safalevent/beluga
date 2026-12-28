@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -77,6 +77,14 @@ describe('accounts kept on this device (BLG-1344)', () => {
     expect(rest1).toEqual(rest0);
     expect(JSON.parse(s1 ?? '')).toEqual(JSON.parse(s0 ?? ''));
     expect(isParked(home, PEER)).toBe(false);
+  });
+
+  it.runIf(process.platform === 'win32')('a save that waited beside a held file goes with its account, and is never read as the next one’s', () => {
+    utimesSync(path.join(home, 'friends.json'), 1, 1);
+    put('friends.json.next', '{"friends":["newest"]}');
+    parkAccount(home, info);
+    expect(readFileSync(path.join(parkedDir(home, PEER), 'friends.json'), 'utf8')).toContain('newest');
+    expect(readdirSync(home).filter((f) => f.startsWith('friends.json'))).toEqual([]);
   });
 
   it('keeps parked folders 0700 and files 0600', () => {

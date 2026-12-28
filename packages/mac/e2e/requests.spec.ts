@@ -94,7 +94,7 @@ test('Requests lists what you sent, and Not now never sends', async ({ page }) =
 });
 
 test('turning the network off again', async ({ page }) => {
-  await page.keyboard.press('Meta+,');
+  await page.keyboard.press('ControlOrMeta+,');
   await page.getByRole('button', { name: 'People & access' }).click();
   const on = page.getByRole('switch', { name: 'Talk with friends directly' });
   if ((await on.getAttribute('aria-checked')) === 'true') await on.click();

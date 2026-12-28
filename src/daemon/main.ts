@@ -21,6 +21,7 @@ import { blackbox } from '../core/blackbox/recorder.js';
 import { startBlackbox } from './blackbox.js';
 import { clearDaemonInfo, writeDaemonInfo } from './files.js';
 import { FROZEN_EVERY_MS, type LagStats, isFrozen, lagLine, watchEventLoop } from './lag.js';
+import type { Stall } from './stall.js';
 import { keepLogSmall } from './log-size.js';
 import type { Readable } from 'node:stream';
 import { stopWhenInputEnds } from './stop-on-input.js';
@@ -69,6 +70,8 @@ export interface DaemonOptions {
   readonly record?: Recorder;
   /** The main thread froze for a while (lag.ts isFrozen): keep a copy of what it was doing. */
   readonly onFrozen?: (lag: LagStats) => void;
+  /** The main thread was blocked for STALL_MS or more, and by what (stall.ts). */
+  readonly onStall?: (stall: Stall) => void;
   /** Stop once this ends: the app's pipe on Windows, which has no signals (stop-on-input.ts). */
   readonly stopWithInput?: Readable;
   /** Also serve the UI to browsers on the web port (`beluga web`, daemon/web.ts). */
@@ -227,7 +230,7 @@ export async function startDaemon(config: Config, opts: DaemonOptions): Promise<
     record?.period(lag, process.memoryUsage());
     if (isFrozen(lag)) opts.onFrozen?.(lag);
   };
-  const stopWatch = watchEventLoop(log, { ...(opts.lagEveryMs ? { everyMs: opts.lagEveryMs, all: true } : {}), onPeriod });
+  const stopWatch = watchEventLoop(log, { ...(opts.lagEveryMs ? { everyMs: opts.lagEveryMs, all: true } : {}), onPeriod, onStall: opts.onStall });
   stopLag = () => {
     stopWatch();
     stopActions();
@@ -241,10 +244,18 @@ export async function runDaemon(config: Config, opts: DaemonOptions): Promise<vo
   dropGitLocalEnv();
   // Started from the Linux AppImage: what it runs uses the system's libraries, not the app's (appimage-env.ts).
   dropAppImageEnv();
-  const log = (line: string): void => {
-    blackbox.record('log', line);
+  const write = (line: string): void => {
     if (opts.log) opts.log(line);
     else process.stderr.write(`${new Date().toISOString()} ${line}\n`);
+  };
+  const log = (line: string): void => {
+    blackbox.record('log', line);
+    write(line);
+  };
+  const onStall = ({ ms, cause }: Stall): void => {
+    const line = `blocked for ${ms} ms by ${cause}`;
+    blackbox.record('stall', line, { ms });
+    write(line);
   };
   // Once the terminal or pipe it was started from is gone (EIO, EPIPE), every write fails: drop those lines.
   // Unheard, each failed write was an uncaught error whose log line failed again, spinning a core (BLG-365).
@@ -259,7 +270,7 @@ export async function runDaemon(config: Config, opts: DaemonOptions): Promise<vo
   };
   // An older Beluga still running here after an update (BLG-1503) stops first: one Beluga per computer.
   if (config.mode !== 'demo') await stopStaleDaemons(runningIn(belugaHome()), systemDeps(opts.version, log));
-  const daemon = await startDaemon(config, { ...opts, log, record: blackbox, onFrozen });
+  const daemon = await startDaemon(config, { ...opts, log, record: blackbox, onFrozen, onStall });
   keepLogSmall(opts.logFd ?? 2, log);
   if (opts.web && opts.announce && daemon.webUrl) {
     const { url, expiresAt } = daemon.web.sessions.link(daemon.webUrl);

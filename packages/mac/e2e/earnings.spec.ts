@@ -20,7 +20,7 @@ async function paste(field: Locator, text: string): Promise<void> {
 
 /** The sheet from the palette, on the project you name, and its Stripe form. */
 async function openStripeForm(page: Page, project: string): Promise<Locator> {
-  await page.keyboard.press('Meta+K');
+  await page.keyboard.press('ControlOrMeta+K');
   await page.keyboard.type('Connect Earnings');
   await page.keyboard.press('Enter');
   const home = page.getByRole('dialog', { name: /^Connect Earnings to/ });
@@ -202,7 +202,7 @@ test('every total shows in one currency you choose, in Settings or the Stripe sh
   await expect(rows.getByRole('button', { name: /^landing: \$[\d,]+\.\d\d, \d+% of the total$/ })).toBeVisible();
 
   // Settings › General › Show earnings in: euros, everywhere at once.
-  await page.keyboard.press('Meta+,');
+  await page.keyboard.press('ControlOrMeta+,');
   const settings = page.getByRole('dialog', { name: 'Settings' });
   await expectPicked(popup(settings, 'Show earnings in'), '');
   await expect(popup(settings, 'Show earnings in')).toHaveText(/Automatic \(USD\)/);
@@ -224,7 +224,7 @@ test('every total shows in one currency you choose, in Settings or the Stripe sh
   await expect(total).toHaveText(/^₺[\d.,]+[KM]?$/);
 
   // Back to automatic, and landing disconnected (the daemon is shared by every test).
-  await page.keyboard.press('Meta+,');
+  await page.keyboard.press('ControlOrMeta+,');
   await pick(settings, 'Show earnings in', /^Automatic/);
   await page.keyboard.press('Escape');
   await expect(total).toHaveAttribute('data-earnings-total', 'usd');

@@ -1,9 +1,11 @@
-import { execFile } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { readFile, readdir, rename, rm, stat } from 'node:fs/promises';
+import { execFile } from '../core/proc.js';
+import { existsSync } from 'node:fs';
+import { readFile, readdir, rename, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { belugaEnv } from '../core/beluga-env.js';
+import { readNewest, saveSoon } from '../core/place-file.js';
 import * as g from './git.js';
+import { removeTree } from './remove-tree.js';
 
 /**
  * Facts about a worktree Beluga didn't make (from Conductor, Claude Code, a script): when it
@@ -139,7 +141,7 @@ function deleteInBackground(dir: string): void {
         : process.platform === 'darwin'
           ? run('/usr/sbin/taskpolicy', ['-b', '/bin/rm', '-rf', dir])
           : run('nice', ['-n', '19', 'rm', '-rf', dir])
-    ).catch(() => rm(dir, { recursive: true, force: true, maxRetries: 3 }));
+    ).catch(() => removeTree(dir));
   const job: Promise<void> = rmrf()
     .catch(() => writable(dir).then(rmrf))
     .catch((err: unknown) => keepTrying(dir, err))
@@ -150,10 +152,9 @@ function deleteInBackground(dir: string): void {
 /** Read-only files (some package caches) made writable: attrib on Windows, chmod elsewhere. */
 const writable = (dir: string): Promise<void> => (process.platform === 'win32' ? run('attrib', ['-R', `${dir}\\*`, '/S', '/D']) : run('chmod', ['-R', 'u+w', dir])).catch(() => undefined);
 
-/** Delete a folder now, waiting through a held file a few times (Windows): node's rm retries EBUSY, EPERM and ENOTEMPTY. */
+/** Delete a folder now, waiting through a held file a few times (Windows). */
 async function deleteNow(dir: string): Promise<void> {
-  const opts = { recursive: true, force: true, maxRetries: 3, retryDelay: 100 } as const;
-  await rm(dir, opts).catch(() => writable(dir).then(() => rm(dir, opts)));
+  await removeTree(dir).catch(() => writable(dir).then(() => removeTree(dir)));
 }
 
 /**
@@ -169,12 +170,7 @@ const RETRY_MS = [500, 2_000, 10_000, 60_000, 600_000];
 
 function saveLeftovers(): void {
   if (!leftoversFile) return;
-  try {
-    mkdirSync(path.dirname(leftoversFile), { recursive: true });
-    writeFileSync(leftoversFile, `${JSON.stringify([...leftovers], null, 2)}\n`);
-  } catch (err) {
-    console.warn(`[worktrees] couldn't write the list of folders still to delete (${leftoversFile}):`, err);
-  }
+  saveSoon(leftoversFile, () => `${JSON.stringify([...leftovers], null, 2)}\n`);
 }
 
 function scheduleRetry(): void {
@@ -239,7 +235,7 @@ export const leftoverFolders = (): string[] => [...leftovers];
 export function trackLeftovers(file: string): Promise<string[]> {
   leftoversFile = file;
   try {
-    for (const dir of JSON.parse(readFileSync(file, 'utf8')) as unknown[]) if (typeof dir === 'string') leftovers.add(dir);
+    for (const dir of JSON.parse(readNewest(file)) as unknown[]) if (typeof dir === 'string') leftovers.add(dir);
   } catch {
     // No list yet (or unreadable): nothing to try.
   }

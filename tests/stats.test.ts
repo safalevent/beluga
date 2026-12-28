@@ -206,7 +206,7 @@ describe('the counter', () => {
       const t = totalsOf(counter.snapshot(), '');
       expect(t).toMatchObject({ prompts: 1, chars: 6, agentMs: 60_000, runs: 1, pasted: 1200, dictationMs: 30_000 });
       await vi.advanceTimersByTimeAsync(5000);
-      expect(totalsOf(snapshotOf(loadStats(file, NOW), false), '').worktrees).toBe(1);
+      await vi.waitFor(() => expect(totalsOf(snapshotOf(loadStats(file, NOW), false), '').worktrees).toBe(1));
       expect(JSON.parse(readFileSync(file, 'utf8')).v).toBe(1);
       counter.stop();
     } finally {

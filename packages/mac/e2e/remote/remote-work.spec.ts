@@ -20,7 +20,7 @@ const tag = (page: Page) => page.getByTitle(/Runs on build-box/);
 async function openThere(page: Page, box = true): Promise<void> {
   await page.goto('/');
   await expect(sidebar(page)).toBeVisible();
-  await page.keyboard.press('Meta+,');
+  await page.keyboard.press('ControlOrMeta+,');
   const settings = page.getByRole('dialog', { name: 'Settings' });
   await settings.getByRole('button', { name: 'Devices', exact: true }).click();
   await settings.getByRole('button', { name: 'Open webhook-retries on build-box' }).click();
@@ -69,7 +69,7 @@ test('a computer’s worktree 80 ms away: tagged without a slow badge, and chatt
 
 test('changes, a diff and a file streamed from the computer; its folder’s button copies the path', async ({ page }) => {
   await openThere(page);
-  if (!(await panel(page).isVisible())) await page.keyboard.press('Meta+Alt+b');
+  if (!(await panel(page).isVisible())) await page.keyboard.press('ControlOrMeta+Alt+b');
   await tab(page, 'Changes').click();
   const first = panel(page).getByRole('option').first();
   await expect(first).toBeVisible({ timeout: 15_000 });

@@ -62,10 +62,12 @@ describe('what an archive could not remove', () => {
     await once(holder.stdout!, 'data');
     const m = await archiveWorktree({ repo, dir: wt, id: 'held', archivesDir: archives });
     expect(m.leftover).toBe(true);
-    expect(m.leftoverBytes).toBeGreaterThan(0);
+    // Every file went: only the folder it works in stays, and what leads there.
+    expect(m.leftoverBytes).toBe(0);
     expect(archivedText(m)).toMatch(/still on disk/);
     expect(sh(repo, 'worktree', 'list')).not.toContain('held');
     // Recorded, so the next start tries it too.
+    await waitFor(() => existsSync(list));
     expect(JSON.parse(readFileSync(list, 'utf8'))).toEqual([wt]);
     holder.kill();
     await once(holder, 'exit');
@@ -81,12 +83,14 @@ describe('what an archive could not remove', () => {
     const plastic = path.join(base, 'plastic-task');
     put(path.join(plastic, '.plastic', 'plastic.workspace'), 'x');
     put(path.join(plastic, 'player.gd'), 'x');
-    writeFileSync(list, JSON.stringify([left, back, plastic]));
-    expect(await trackLeftovers(list)).toEqual([]);
+    // A list of its own: the other one can still have a save on its way.
+    const earlier = path.join(base, 'earlier.json');
+    writeFileSync(earlier, JSON.stringify([left, back, plastic]));
+    expect(await trackLeftovers(earlier)).toEqual([]);
     expect(existsSync(left)).toBe(false);
     expect(existsSync(path.join(back, 'package.json'))).toBe(true);
     expect(existsSync(path.join(plastic, 'player.gd'))).toBe(true);
-    expect(JSON.parse(readFileSync(list, 'utf8'))).toEqual([]);
+    await waitFor(() => existsSync(earlier) && readFileSync(earlier, 'utf8').trim() === '[]');
   });
 
   it('old leftovers of an archive go; a folder in use, a worktree, or one with no archive never does', async () => {

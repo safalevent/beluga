@@ -32,7 +32,7 @@ test('what moves while Claude works rests while you look away, and moves again w
   const row = sidebar(page).getByRole('button', { name: 'add-auth', exact: true });
   if (!(await row.isVisible())) await sidebar(page).getByRole('button', { name: 'bob-api' }).first().click({ position: { x: 60, y: 10 } });
   await row.click();
-  await composer(page).fill('Add rate limiting to the login endpoint, write tests, then run the whole suite');
+  await composer(page).fill('deep dive, take your time'); // A long demo turn: it still works at the last check.
   await composer(page).press('Enter');
   await expect(progress(page)).toBeVisible();
 
@@ -44,20 +44,17 @@ test('what moves while Claude works rests while you look away, and moves again w
   // Another app in front: the window says it's idle, and nothing moves.
   await lookAway(page, true);
   await expect(page.locator('html')).toHaveAttribute('data-window', 'idle');
-  if (await progress(page).isVisible()) {
-    const resting = await travel(page);
-    // A fixed wait, on purpose: it shows that nothing moves for a while.
-    await page.waitForTimeout(500);
-    expect(await travel(page)).toBe(resting);
-  }
+  const resting = await travel(page);
+  // A fixed wait, on purpose: it shows that nothing moves for a while.
+  await page.waitForTimeout(500);
+  expect(await travel(page)).toBe(resting);
 
   // Back: moving again at once.
   await lookAway(page, false);
   await expect(page.locator('html')).toHaveAttribute('data-window', 'active');
-  if (await progress(page).isVisible()) {
-    const back = await travel(page);
-    await expect.poll(() => travel(page), { timeout: 1000 }).not.toBe(back);
-  }
+  const back = await travel(page);
+  await expect.poll(() => travel(page), { timeout: 1000 }).not.toBe(back);
+  await page.getByRole('button', { name: 'Stop Claude' }).first().click();
 });
 
 test('while you look away, CSS animations pause, and looking back resumes them', async ({ page }) => {

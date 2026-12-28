@@ -27,7 +27,7 @@ async function openWorkspace(page: Page): Promise<void> {
 test('a terminal waits for Start Shell, starts on the button, and is just shown once it runs', async ({ page }) => {
   await asShipped(page);
   await openWorkspace(page);
-  await page.keyboard.press('Meta+J');
+  await page.keyboard.press('ControlOrMeta+J');
   const term = panelTerm(page);
   await expect(term).toBeVisible();
   await expect(term.getByText('No shell running')).toBeVisible();
@@ -54,7 +54,7 @@ test('Settings › Terminal turns starting by itself back on', async ({ page }) 
   await asShipped(page);
   await page.goto('/');
   await expect(sidebar(page).getByRole('button', { name: 'bob-api' }).first()).toBeVisible();
-  await page.keyboard.press('Meta+J');
+  await page.keyboard.press('ControlOrMeta+J');
   const term = panelTerm(page);
   await expect(term.getByText('No shell running')).toBeVisible();
   await term.getByRole('button', { name: 'Terminal Settings…' }).click();

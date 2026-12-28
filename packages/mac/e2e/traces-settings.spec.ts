@@ -15,7 +15,7 @@ test('connect Ratel, test it, and see it under Connected without its key', async
   await page.setViewportSize({ width: 1280, height: 860 });
   await page.goto('/');
   await expect(page.getByRole('navigation', { name: 'Sidebar' })).toBeVisible();
-  await page.keyboard.press('Meta+,');
+  await page.keyboard.press('ControlOrMeta+,');
   const dialog = page.getByRole('dialog', { name: 'Settings' });
   await dialog.getByRole('button', { name: 'Connections', exact: true }).click();
   await dialog.getByRole('tab', { name: 'Traces', exact: true }).click();

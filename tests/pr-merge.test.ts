@@ -19,6 +19,8 @@ type ExecCb = (err: Error | null, stdout: string, stderr: string) => void;
 const exec = vi.hoisted(() => ({ impl: undefined as undefined | ((cmd: string, args: string[]) => { err?: Error; stdout?: string; stderr?: string }), calls: [] as Array<{ cmd: string; args: string[]; cwd?: string }> }));
 
 // gh stubbed at the process boundary: what `gh pr merge` is run with, and what it answers.
+// What the engine starts on Windows goes through another thread, where this mock isn't.
+vi.mock('../src/core/proc.js', () => import('node:child_process'));
 vi.mock('node:child_process', async (orig) => ({
   ...(await orig<typeof import('node:child_process')>()),
   execFile: (cmd: string, args: string[], opts: { cwd?: string }, cb: ExecCb) => {

@@ -1,4 +1,5 @@
-import { type ChildProcess, spawn } from 'node:child_process';
+import type { ChildProcess } from 'node:child_process';
+import { endTree } from './proc.js';
 
 /**
  * Commands that start commands of their own (`npm run dev` → node → esbuild) are stopped whole.
@@ -13,8 +14,8 @@ export const ownGroup = (platform: NodeJS.Platform = process.platform): boolean 
 /** Kill a child and everything it started, at once. Never throws (it may be gone already). */
 export function killTree(child: Pick<ChildProcess, 'pid' | 'kill'>, platform: NodeJS.Platform = process.platform): void {
   try {
-    if (!child.pid) child.kill('SIGKILL');
-    else if (platform === 'win32') spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }).on('error', () => child.kill('SIGKILL'));
+    if (platform === 'win32') endTree(child);
+    else if (!child.pid) child.kill('SIGKILL');
     else process.kill(-child.pid, 'SIGKILL');
   } catch {
     // Already gone.

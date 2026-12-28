@@ -39,8 +39,8 @@ test('Search from the toolbar, Usage from the icon in the sidebar’s bottom car
   await expect(page.locator('header').first()).toContainText('Search');
   await sidebar(page).getByRole('button', { name: 'Usage', exact: true }).click();
   await expect(page.locator('header').first()).toContainText('Usage');
-  await page.keyboard.press('Meta+Digit2');
+  await page.keyboard.press('ControlOrMeta+Digit2');
   await expect(page.getByRole('tablist', { name: 'Show' })).toBeVisible();
-  await page.keyboard.press('Meta+Digit1');
+  await page.keyboard.press('ControlOrMeta+Digit1');
   await expect(page.locator('header').first()).toContainText('Overview');
 });

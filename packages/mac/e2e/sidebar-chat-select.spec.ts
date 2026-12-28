@@ -84,8 +84,8 @@ test('Cmd+click picks a chat and a worktree together, and the bar offers only wh
   await expect(row('mixed-tree')).toBeVisible({ timeout: 20_000 });
   const status = sidebar(page).getByRole('status').filter({ hasText: /selected/ });
 
-  await row('mixed-chat').click({ modifiers: ['Meta'] });
-  await row('mixed-tree').click({ modifiers: ['Meta'] });
+  await row('mixed-chat').click({ modifiers: ['ControlOrMeta'] });
+  await row('mixed-tree').click({ modifiers: ['ControlOrMeta'] });
   await expect(status).toContainText('2 selected');
   await expect(status.locator('[title="1 chat and 1 worktree selected"]')).toBeVisible();
   await shot(page, 'mixed-select-1-bar');
@@ -108,9 +108,9 @@ test('Cmd+click picks a chat and a worktree together, and the bar offers only wh
   await daemon(page, `async (c, { project }) => { await c.api.workspaces.newChat(project, 'mixed-again'); }`, { project });
   // The batch stays busy a moment after its rows are archived, and a click while busy picks nothing.
   await expect(async () => {
-    await row('mixed-again').click({ modifiers: ['Meta'] });
+    await row('mixed-again').click({ modifiers: ['ControlOrMeta'] });
     await expect(status).toContainText('1 chat selected', { timeout: 1_000 });
   }).toPass({ timeout: 15_000 });
-  await row('mixed-again').click({ modifiers: ['Meta'] });
+  await row('mixed-again').click({ modifiers: ['ControlOrMeta'] });
   await expect(status).toBeHidden();
 });

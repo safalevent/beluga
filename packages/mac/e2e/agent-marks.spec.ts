@@ -15,7 +15,7 @@ test('your agent can be any runtime, and pickers show each one by its mark', asy
   await page.goto('/');
   await expect(sidebar(page)).toBeVisible();
 
-  await page.keyboard.press('Meta+,');
+  await page.keyboard.press('ControlOrMeta+,');
   const settings = page.getByRole('dialog');
   await settings.getByRole('button', { name: 'Agent', exact: true }).click();
   const yours = settings.getByRole('combobox', { name: 'Your agent' });

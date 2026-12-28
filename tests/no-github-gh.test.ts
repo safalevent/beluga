@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Every program pr.ts would start is written down, and none runs (each fails as if missing).
 const ran = vi.hoisted(() => [] as string[][]);
+// What the engine starts on Windows goes through another thread, where this mock isn't.
+vi.mock('../src/core/proc.js', () => import('node:child_process'));
 vi.mock('node:child_process', async (real) => ({
   ...(await real<typeof import('node:child_process')>()),
   execFile: (cmd: string, args: readonly string[], _opts: unknown, done: (err: Error) => void) => {

@@ -115,7 +115,7 @@ test('a fresh install walks through the welcome, picks a look, and never sees it
   await expect(welcome).toHaveCount(0);
 
   // The level picked in the welcome stands after it closes: closing sends Off only when nothing was picked here.
-  await page.keyboard.press('Meta+,');
+  await page.keyboard.press('ControlOrMeta+,');
   const settings = page.getByRole('dialog', { name: 'Settings' });
   await settings.getByRole('combobox', { name: 'Search settings' }).fill('usage statistics');
   await page.keyboard.press('Enter');
@@ -129,7 +129,7 @@ test('Skip Setup leaves at once, and the palette brings the welcome back', async
   await expect(welcome).toHaveCount(0);
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('beluga.onboarding.v1') ?? '{}').how)).toBe('skipped');
 
-  await page.keyboard.press('Meta+k');
+  await page.keyboard.press('ControlOrMeta+k');
   await page.keyboard.type('Onboard Again');
   // Chats that say "again" may come before it.
   await page.getByRole('option', { name: /^Onboard Again/ }).click();

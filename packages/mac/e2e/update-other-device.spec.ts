@@ -31,7 +31,7 @@ test('Update It on your PC with an older Beluga runs its updater there and bring
   writeFileSync(OLDER(), '');
   await page.goto('/');
   await settleCopy(page);
-  await page.keyboard.press('Meta+,');
+  await page.keyboard.press('ControlOrMeta+,');
   const pane = page.getByRole('dialog', { name: 'Settings' });
   await pane.getByRole('button', { name: 'Devices', exact: true }).click();
   const pc = pane.locator(`[data-machine="${PC}"]`);

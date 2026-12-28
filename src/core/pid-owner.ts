@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { execFile } from './proc.js';
 import { readFileSync, statSync } from 'node:fs';
 import { isBelugaDaemon } from './stale-daemons.js';
 
@@ -42,9 +43,13 @@ function linuxFacts(pid: number): ProcessFacts {
   return { ...(Number.isFinite(ticks) && Number.isFinite(up) ? { startedAt: Date.now() - (up - ticks / 100) * 1000 } : {}), ...(command ? { command } : {}) };
 }
 
-function windowsFacts(pid: number): ProcessFacts {
+const windowsAsk = (pid: number): [string, string[]] => {
   const script = `$p = Get-CimInstance Win32_Process -Filter 'ProcessId=${pid}'; @{ command = $p.CommandLine; ran = ((Get-Date) - $p.CreationDate).TotalMilliseconds } | ConvertTo-Json -Compress`;
-  const said = JSON.parse(execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', timeout: 10_000, windowsHide: true })) as { command?: unknown; ran?: unknown };
+  return ['powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script]];
+};
+
+function windowsSaid(text: string): ProcessFacts {
+  const said = JSON.parse(text) as { command?: unknown; ran?: unknown };
   return { ...(typeof said.ran === 'number' ? { startedAt: Date.now() - said.ran } : {}), ...(typeof said.command === 'string' ? { command: said.command } : {}) };
 }
 
@@ -52,7 +57,7 @@ function windowsFacts(pid: number): ProcessFacts {
 export function processFacts(pid: number): ProcessFacts {
   try {
     if (process.platform === 'linux') return linuxFacts(pid);
-    if (process.platform === 'win32') return windowsFacts(pid);
+    if (process.platform === 'win32') return windowsSaid(execFileSync(...windowsAsk(pid), { encoding: 'utf8', timeout: 10_000, windowsHide: true }));
     const said = execFileSync('/bin/ps', ['-o', 'etime=,command=', '-p', String(pid)], { encoding: 'utf8', timeout: 2_000 }).trim();
     const [etime = '', ...command] = said.split(/\s+/);
     const ran = elapsedMs(etime);
@@ -80,4 +85,26 @@ export function stillWriter(pid: number, file: string): boolean {
   const is = wrote(writtenAt, processFacts(pid));
   known.set(key, is);
   return is;
+}
+
+/** Ask ahead for stillWriter, off the engine's thread: on Windows the answer takes a second, and starting the network must not wait on it. */
+export async function askWriter(pid: number, file: string): Promise<void> {
+  if (process.platform !== 'win32' || pid === process.pid) return;
+  try {
+    const writtenAt = statSync(file).mtimeMs;
+    const key = `${pid}:${writtenAt}:${file}`;
+    if (known.has(key)) return;
+    const facts = await new Promise<ProcessFacts>((resolve) => {
+      execFile(...windowsAsk(pid), { encoding: 'utf8', timeout: 10_000, windowsHide: true }, (err, out) => {
+        try {
+          resolve(err ? {} : windowsSaid(out));
+        } catch {
+          resolve({});
+        }
+      });
+    });
+    known.set(key, wrote(writtenAt, facts));
+  } catch {
+    // No such file: nobody holds it.
+  }
 }

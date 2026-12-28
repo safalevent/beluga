@@ -6,6 +6,7 @@ import { type ControlChannel, sdkMcpCall } from '../../../mcp-apps/adapters/sdk-
 import { normalizeServer, splitMcpToolName } from '../../../mcp-apps/domain/tool-name.js';
 import type { AppToolResult } from '../../../shared/mcp-apps.js';
 import { claudeExecutable } from '../../claude-code.js';
+import { shortCallSpawn } from './claude-process.js';
 import type { OwnTool, OwnToolList, OwnTools } from '../../own-tools.js';
 import { onSignIn } from '../routing-env.js';
 import type { SignInEnv } from '../types.js';
@@ -69,7 +70,7 @@ export function claudeToolsSession(claudePath?: string, signInEnv?: SignInEnv): 
     let closed = false;
     const started = api.url.then((url) => {
       if (closed) throw new Error('Closed.');
-      q = query({ prompt: messages, options: { cwd, settingSources: [], persistSession: false, tools: [], mcpServers: withRealApi(mcpServers, env), ...(chrome ? { extraArgs: { chrome: null } } : {}), env: apiHere(env, signInEnv?.(), url), ...claudeExecutable(claudePath) } }) as ReturnType<typeof query> & ControlChannel;
+      q = query({ prompt: messages, options: { cwd, settingSources: [], persistSession: false, tools: [], mcpServers: withRealApi(mcpServers, env), ...(chrome ? { extraArgs: { chrome: null } } : {}), env: apiHere(env, signInEnv?.(), url), ...claudeExecutable(claudePath), ...shortCallSpawn() } }) as ReturnType<typeof query> & ControlChannel;
       // Read to its end, or its answers don't come; how it ends says nothing.
       void (async () => {
         for await (const _ of q!) void _;

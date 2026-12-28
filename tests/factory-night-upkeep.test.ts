@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -123,7 +123,10 @@ describe('backup', () => {
     mkdirSync(dir, { recursive: true });
     const put = (name: string, body: unknown): void => writeFileSync(path.join(dir, name), JSON.stringify(body));
     put('factory.json', { name: 'build-box' });
-    put('members.json', { v: 1, members: [{ peerId: BO, name: 'Bo', role: 'member', joinedAt: 1 }] });
+    // The newest save still waits for another program to let go of the file (Windows: core/place-file.ts).
+    put('members.json', { v: 1, members: [] });
+    utimesSync(path.join(dir, 'members.json'), 1, 1);
+    put(process.platform === 'win32' ? 'members.json.next' : 'members.json', { v: 1, members: [{ peerId: BO, name: 'Bo', role: 'member', joinedAt: 1 }] });
     put('access.json', { v: 1, items: { 'wt-0123456789ab': { owner: BO, access: 'open', letIn: [] } }, knocks: [], tasks: {} });
     put('runners.json', { local: [{ id: 'local-0123abcd', endpoint: 'http://127.0.0.1:11434', model: 'qwen3', apiKey: 'sk-local-123' }] });
     put('sign-ins.json', { owners: { 'claude:sub-0000000b': BO } });
@@ -140,6 +143,8 @@ describe('backup', () => {
     for (const secret of ['gho_bosTokenValue', 'ghp_factoryToken', 'sk-local-123', 'invite-secret-1', 'xoxb-slack', 'sign-ins.json', 'claude:sub-0000000b']) expect(text).not.toContain(secret);
     expect(Object.keys(backup.files).sort()).toEqual(['access.json', 'factory.json', 'members.json', 'queue.json', 'runners.json']);
     expect(text).toContain('qwen3');
+    expect(text).toContain(BO);
+    expect(backup.files['members.json']).toMatchObject({ members: [{ name: 'Bo' }] });
 
     const file = path.join(tmp(), 'backup.json');
     saveBackup(file, backup);

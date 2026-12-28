@@ -91,7 +91,7 @@ test('makes a task, then works on its page', async ({ page }) => {
   await page.getByRole('button', { name: 'Acceptance criteria' }).click();
   const area = page.getByRole('textbox', { name: 'Acceptance criteria' });
   await area.fill('- [ ] Rates are at most an hour old\n- [ ] One request an hour');
-  await area.press('Meta+Enter');
+  await area.press('ControlOrMeta+Enter');
   const criteria = page.getByRole('region', { name: 'Acceptance criteria' });
   await criteria.getByRole('checkbox').first().click();
   await expect(criteria).toContainText('1 of 2');
@@ -232,7 +232,7 @@ test('"@" in a task\'s comment box names someone, and the comment shows them as 
   await expect(box).toHaveValue(`thoughts ${first} `);
   await expect(page.getByTestId('mention-highlighter').locator('mark')).toHaveAttribute('data-mention', first);
   await box.pressSequentially('on the copy?');
-  await box.press('Meta+Enter');
+  await box.press('ControlOrMeta+Enter');
   const activity = page.getByRole('region', { name: 'Activity' });
   await expect(activity).toContainText('on the copy?');
   await expect(box).toHaveValue('');
@@ -308,7 +308,7 @@ test('out of a task: Back stays at the top while scrolling; Esc, ⌘[ and a two-
   // ⌘[ too.
   await row.click();
   await expect(title).toBeVisible();
-  await page.keyboard.press('Meta+BracketLeft');
+  await page.keyboard.press('ControlOrMeta+BracketLeft');
   await expect(list).toBeVisible();
   // A two-finger swipe right (horizontal wheel, deltaX < 0): an arrow comes in, and letting go goes back.
   await row.click();
@@ -371,7 +371,7 @@ test('a file proof opens over the task page within 300 ms; ⌘-click and Show in
   await expect(title).toBeVisible();
 
   // ⌘-click: no sheet, the Files view on the file.
-  await proof.click({ modifiers: ['Meta'] });
+  await proof.click({ modifiers: ['ControlOrMeta'] });
   await expect(page.getByRole('region', { name: 'hero.md' })).toBeVisible();
   await expect(sheet).toHaveCount(0);
   await expect(title).toBeHidden();

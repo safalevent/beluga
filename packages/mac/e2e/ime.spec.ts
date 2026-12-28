@@ -83,6 +83,6 @@ test('New Task: ⌘↩ that picks an IME’s words doesn’t create it; a plain 
   await imeEnter(box, { metaKey: true });
   await expect(sheet).toBeVisible();
   await expect(box).toHaveValue('Check the IME guard on the new task sheet');
-  await box.press('Meta+Enter');
+  await box.press('ControlOrMeta+Enter');
   await expect(sheet).toBeHidden({ timeout: 20_000 });
 });

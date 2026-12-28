@@ -238,7 +238,7 @@ test('reactions: the demo’s show under their messages; hover to add yours, cli
 });
 
 test('Settings has who may ask your Claude; turning the network off brings the Friends card back', async ({ page }) => {
-  await page.keyboard.press('Meta+,');
+  await page.keyboard.press('ControlOrMeta+,');
   await page.getByRole('button', { name: 'People & access' }).click();
   await expect(page.getByText('Who can ask your agent in chats')).toBeVisible();
   const on = page.getByRole('switch', { name: 'Talk with friends directly' });

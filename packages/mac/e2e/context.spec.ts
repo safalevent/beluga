@@ -46,7 +46,7 @@ test('the meter shows how full the conversation is, with the details on hover', 
 
 /** Auto-compact is off by default (Claude 5 has a 1M window); Settings › Advanced › Limits turns it on or off. */
 async function setAutoCompact(page: Page, on: boolean): Promise<void> {
-  await page.keyboard.press('Meta+,');
+  await page.keyboard.press('ControlOrMeta+,');
   const settings = page.getByRole('dialog');
   await settings.getByRole('button', { name: 'Advanced', exact: true }).click();
   await settings.getByRole('tab', { name: 'Limits', exact: true }).click();
@@ -101,7 +101,7 @@ test('Compact now leaves a divider that opens to show what Claude kept', async (
 });
 
 test('Settings › Advanced › Limits has auto-compact with its threshold', async ({ page }) => {
-  await page.keyboard.press('Meta+,');
+  await page.keyboard.press('ControlOrMeta+,');
   const settings = page.getByRole('dialog');
   await settings.getByRole('button', { name: 'Advanced', exact: true }).click();
   await settings.getByRole('tab', { name: 'Limits', exact: true }).click();

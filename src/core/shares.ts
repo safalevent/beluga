@@ -69,10 +69,36 @@ export function realOf(p: string): string {
 }
 
 /** Beluga's home in every form it can be reached by: as named, really, and the old ~/.klaud and ~/.klaude. */
-function belugaHomes(): string[] {
-  const named = belugaHomeDir();
-  const legacy = ['.beluga', '.klaud', '.klaude'].map((name) => path.resolve(userHome(), name));
-  return [...new Set([named, realOf(named), ...legacy.flatMap((p) => [p, realOf(p)])].map(fold))];
+function belugaHomes(): readonly string[] {
+  const named = [belugaHomeDir(), ...['.beluga', '.klaud', '.klaude'].map((name) => path.resolve(userHome(), name))];
+  const key = named.join('\n');
+  const formsOf = (real: readonly string[]): string[] => [...new Set([...named, ...real].map(fold))];
+  if (homes?.key !== key) homes = { key, forms: formsOf(named.map(realOf)), at: Date.now() };
+  else if (Date.now() - homes.at > HOMES_MS) {
+    // Asked again off the thread: every path checked for a secret comes here, and a busy disk can take seconds.
+    const known = homes;
+    known.at = Date.now();
+    void Promise.all(named.map(realOfAside)).then((real) => void (known.forms = formsOf(real)));
+  }
+  return homes.forms;
+}
+const HOMES_MS = 10_000;
+let homes: { readonly key: string; forms: readonly string[]; at: number } | undefined;
+
+/** realOf, off the thread. */
+async function realOfAside(p: string): Promise<string> {
+  const real = await fs.realpath(p).catch(() => undefined);
+  if (real !== undefined) return real;
+  const up = path.dirname(p);
+  return up === p ? p : path.join(await realOfAside(up), path.basename(p));
+}
+
+/**
+ * Ask the disk about these paths off the thread, before a check that asks on it (realOf): a busy disk, or a
+ * network folder that doesn't answer, holds this up and not everybody, and the check finds the answer ready.
+ */
+export async function lookAhead(cwd: string, paths: readonly unknown[]): Promise<void> {
+  await Promise.all(paths.map((p) => (typeof p === 'string' && p ? fs.realpath(path.resolve(cwd, p)).catch(() => undefined) : undefined)));
 }
 
 /**
@@ -99,9 +125,13 @@ function throughSubscription(abs: string): boolean {
   return !homes.some((home) => real === home || real.startsWith(home + path.sep));
 }
 
+/** The archives a drive of its own keeps (workspaces/archive-place.ts): your ignored files, as ~/.beluga/archives has them. */
+const DRIVE_ARCHIVES = /^[a-z]:[\\/]\.beluga[\\/]archives([\\/]|$)/i;
+
 function secretInHome(abs: string): boolean {
   if (throughSubscription(abs)) return false;
   for (const candidate of new Set([fold(abs), fold(realOf(abs))])) {
+    if (DRIVE_ARCHIVES.test(candidate)) return true;
     for (const home of belugaHomes()) {
       if (candidate === home) return true;
       if (!candidate.startsWith(home + path.sep)) continue;
@@ -232,6 +262,13 @@ export function resolveInShare(share: ShareConfig, relPath: string, owner = fals
   return real;
 }
 
+/** resolveInShare, with the disk asked off the thread first. */
+async function resolveAhead(share: ShareConfig, relPath: string, owner: boolean): Promise<string> {
+  // Joined, never resolved: a friend's path stays under the root here too.
+  if (!relPath.split(/[\\/]/).includes('..')) await lookAhead(share.root, [path.join(share.root, relPath)]);
+  return resolveInShare(share, relPath, owner);
+}
+
 function realRoot(root: string): string {
   try {
     return realpathSync(root);
@@ -305,7 +342,7 @@ export class ShareService {
   /** `owner`: you, looking at your own files (your .env files show too). */
   async list(shareName: string, relPath: string, owner = false, times = false): Promise<FsEntry[]> {
     const share = this.find(shareName);
-    const dir = resolveInShare(share, relPath, owner);
+    const dir = await resolveAhead(share, relPath, owner);
     const dirents = await fs.readdir(dir, { withFileTypes: true });
     const base = relPath.replace(/^\/+|\/+$/g, '');
     const rel = (name: string): string => (base ? `${base}/${name}` : name);
@@ -332,7 +369,7 @@ export class ShareService {
 
   async read(shareName: string, relPath: string, owner = false): Promise<{ content: string; truncated: boolean }> {
     const share = this.find(shareName);
-    const file = resolveInShare(share, relPath, owner);
+    const file = await resolveAhead(share, relPath, owner);
     const stat = await fs.stat(file);
     if (stat.isDirectory()) throw new ShareError('That is a directory');
     const handle = await fs.open(file, 'r');
@@ -352,7 +389,7 @@ export class ShareService {
    * a whole character, with where the next piece starts. The same files are refused as for read().
    */
   async readRange(shareName: string, relPath: string, offset: number, length: number, owner = false): Promise<TextRange> {
-    const file = resolveInShare(this.find(shareName), relPath, owner);
+    const file = await resolveAhead(this.find(shareName), relPath, owner);
     const stat = await fs.stat(file);
     if (stat.isDirectory()) throw new ShareError('That is a directory');
     const mtime = Math.round(stat.mtimeMs);
@@ -373,14 +410,14 @@ export class ShareService {
 
   /** A file's size and when it last changed (ms), without reading it: a picture's cache asks whether it was rewritten. */
   async stat(shareName: string, relPath: string, owner = false): Promise<{ size: number; mtime: number }> {
-    const stat = await fs.stat(resolveInShare(this.find(shareName), relPath, owner));
+    const stat = await fs.stat(await resolveAhead(this.find(shareName), relPath, owner));
     if (stat.isDirectory()) throw new ShareError('That is a folder; pick a file');
     return { size: stat.size, mtime: Math.round(stat.mtimeMs) };
   }
 
   /** Read one chunk of any file (binary-safe) for downloads. */
   async readChunk(shareName: string, relPath: string, offset: number, length: number, owner = false): Promise<{ data: Buffer; total: number }> {
-    const file = resolveInShare(this.find(shareName), relPath, owner);
+    const file = await resolveAhead(this.find(shareName), relPath, owner);
     const stat = await fs.stat(file);
     if (stat.isDirectory()) throw new ShareError('That is a folder; pick a file');
     // No size limit (BLG-1294): it goes a piece at a time, and the receiver is asked about a big one.

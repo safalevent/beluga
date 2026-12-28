@@ -13,6 +13,8 @@ import { waitFor } from './helpers.js';
  */
 
 const ran = vi.hoisted(() => [] as string[]);
+// What the engine starts on Windows goes through another thread, where this mock isn't.
+vi.mock('../src/core/proc.js', () => import('node:child_process'));
 vi.mock('node:child_process', async (importReal) => {
   const real = await importReal<typeof import('node:child_process')>();
   const { promisify } = await import('node:util');

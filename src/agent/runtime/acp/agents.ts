@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
+import { readNewest } from '../../../core/place-file.js';
 import { belugaHome } from '../../../core/home.js';
 import { writeJson } from '../../../workspaces/store.js';
 import { BUILTIN_ACP_AGENTS, builtinAcpAgent } from './catalog.js';
@@ -51,7 +52,7 @@ export class AcpAgents {
 
   private read(): AgentsFile & { readonly exists: boolean } {
     try {
-      return { ...File.parse(JSON.parse(readFileSync(this.file, 'utf8'))), exists: true };
+      return { ...File.parse(JSON.parse(readNewest(this.file))), exists: true };
     } catch {
       return { added: [], exists: false };
     }

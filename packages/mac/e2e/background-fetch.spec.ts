@@ -13,7 +13,7 @@ test('Fetch in the background: every 15 minutes by default, and it can be turned
   await page.setViewportSize({ width: 1280, height: 820 });
   await page.goto('/');
   await expect(page.getByRole('navigation', { name: 'Sidebar' })).toBeVisible();
-  await page.keyboard.press('Meta+,');
+  await page.keyboard.press('ControlOrMeta+,');
   const dialog = page.getByRole('dialog', { name: 'Settings' });
   await dialog.getByRole('button', { name: 'Workspaces', exact: true }).click();
 

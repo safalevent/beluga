@@ -73,7 +73,7 @@ test('Share a Folder: share with one person, see it listed, stop sharing', async
   const dir = path.join(mkdtempSync(path.join(os.tmpdir(), 'beluga-e2e-share-')), 'sketches');
   mkdirSync(dir);
   writeFileSync(path.join(dir, 'idea.md'), '# idea\n');
-  await page.keyboard.press('Meta+K');
+  await page.keyboard.press('ControlOrMeta+K');
   await page.keyboard.type('Share a folder');
   await page.getByRole('option', { name: /^Share a folder/ }).first().click();
   const sheet = page.getByRole('dialog', { name: 'Share a Folder' });

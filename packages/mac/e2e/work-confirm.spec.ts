@@ -42,7 +42,7 @@ test("Review (under ⋯) says what it does and starts only when you say so", asy
   await page.waitForTimeout(300);
   await expect(page.getByText(REVIEW_SENT)).toHaveCount(sent);
   // ⇧⌘R (the menu bar's item) asks the same way.
-  await page.keyboard.press('Meta+Shift+R');
+  await page.keyboard.press('ControlOrMeta+Shift+R');
   await expect(pop).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(pop).toBeHidden();
@@ -57,7 +57,7 @@ test("Review (under ⋯) says what it does and starts only when you say so", asy
 
 test('the palette asks too, and a right-click on another workspace asks with an alert', async ({ page }) => {
   await openWorkspace(page, 'landing', 'new-hero');
-  await page.keyboard.press('Meta+K');
+  await page.keyboard.press('ControlOrMeta+K');
   const search = page.getByPlaceholder('Find a chat, or go to, do or start anything…');
   await search.fill('Review');
   await page.getByRole('option', { name: /^Review…/ }).first().click();

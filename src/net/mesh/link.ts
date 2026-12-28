@@ -1,4 +1,5 @@
 import { EventEmitter } from 'node:events';
+import { LateWatch } from '../../core/awake-clock.js';
 import type { MessageSocket, RouteKind } from '../transport.js';
 import { type LinkMessage, parseLink } from './wire.js';
 
@@ -107,7 +108,10 @@ export class MeshLink extends EventEmitter<LinkEvents> {
     socket.on('pong', () => (this.heard = Date.now()));
     socket.on('close', (code) => this.finish(code));
     socket.on('error', () => undefined);
+    const late = new LateWatch(pingMs);
     this.beat = setInterval(() => {
+      // A stall of this engine isn't their silence: what they sent meanwhile is read right after this.
+      this.heard = Math.min(Date.now(), this.heard + late.look().stalled);
       if (Date.now() - this.heard > pingMs * 3) socket.terminate();
       else socket.ping();
     }, pingMs);

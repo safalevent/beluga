@@ -257,7 +257,7 @@ test('a friend’s right-click menu: Message, Add to Channel, Copy Name, Remove�
 });
 
 test('Settings › People & access turns it off again: the Friends card comes back', async ({ page }) => {
-  await page.keyboard.press('Meta+,');
+  await page.keyboard.press('ControlOrMeta+,');
   await page.getByRole('button', { name: 'People & access' }).click();
   const on = page.getByRole('switch', { name: 'Talk with friends directly' });
   await expect(on).toHaveAttribute('aria-checked', 'true');

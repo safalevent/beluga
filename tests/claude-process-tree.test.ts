@@ -22,14 +22,16 @@ const until = async (test: () => boolean, ms = 15_000): Promise<boolean> => {
 
 /** B22-83: a stopped run's shells (a `sleep` the turn started) end with it, so they hold no task folder. */
 describe.skipIf(process.platform !== 'win32')('stopping Claude Code on Windows', () => {
-  it('ends what it started too', async () => {
+  it('ends what it started too, though the SDK closes its input and kills it at once', async () => {
     const abort = new AbortController();
-    // Stands in for Claude Code: it starts a long-lived child (the turn's shell) and prints its pid.
-    const script = "const c = require('node:child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 120000)'], { stdio: 'ignore' }); console.log(c.pid); setInterval(() => {}, 1000);";
+    // Stands in for Claude Code: it starts a long-lived child (the turn's shell) and prints its pid, and ends once its input does.
+    const script = "const c = require('node:child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 120000)'], { stdio: 'ignore' }); console.log(c.pid); process.stdin.on('end', () => process.exit()).resume();";
     const child = trackedSpawn(() => undefined).spawn({ command: process.execPath, args: ['-e', script], env: process.env, signal: abort.signal } as unknown as SpawnOptions) as unknown as import('node:child_process').ChildProcess;
     const shell = await new Promise<number>((resolve) => child.stdout!.once('data', (d: Buffer) => resolve(Number(String(d).trim()))));
     expect(alive(shell)).toBe(true);
     abort.abort();
+    child.stdin!.end();
+    child.kill('SIGTERM');
     expect(await until(() => !alive(shell))).toBe(true);
   });
 });

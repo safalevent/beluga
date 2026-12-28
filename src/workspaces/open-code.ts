@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawn } from '../core/proc.js';
 import { realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { findTool } from './pr.js';

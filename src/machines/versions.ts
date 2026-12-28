@@ -1,4 +1,4 @@
-import { execFile, spawn } from 'node:child_process';
+import { execFile, spawn } from '../core/proc.js';
 import { z } from 'zod';
 import { belugaEnv } from '../core/beluga-env.js';
 import { type DomainState, isRunning } from '../core/store.js';

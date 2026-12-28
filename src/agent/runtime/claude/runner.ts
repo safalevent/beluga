@@ -7,7 +7,8 @@ import { runInstructions } from '../../run-instructions.js';
 import { SECRET_DECLINED, confineSearch, declinedReason, decideTool, denyReason, isYourRun, planFileOf } from '../../policy.js';
 import { NO_PLAN_TEXT, claudePlansDir, planText } from './plan-text.js';
 import { baseEnv } from '../../../core/peer-run.js';
-import { gateTool, turnOverVeto } from '../../tool-gate.js';
+import { lookAhead } from '../../../core/shares.js';
+import { gateTool, pathsNamed, turnOverVeto } from '../../tool-gate.js';
 import { syncProbes } from '../../sync-main.js';
 import { fromRateLimitEvent, fromUsageResponse, toMs } from './usage.js';
 import { FableLimit } from './fable-limit.js';
@@ -44,13 +45,14 @@ import { ownerMcpServers } from './owner-mcp.js';
 import { ClaudeOwnTools, claudeToolsSession } from './own-tools.js';
 import { MCP_APPS_HOST_ENV, McpConnect, claudeMcpSession } from './mcp-connect.js';
 import type { AgentBackend, AgentRunInput, FollowUp, HarnessFacts, LiveStatus, RoomBridge, RunProcess, Steer } from '../../types.js';
-import { keepLines, trackedSpawn } from './claude-process.js';
+import { keepLines, shortCallSpawn, trackedSpawn } from './claude-process.js';
 import { heavyBashInput } from '../../../workspaces/heavy-work.js';
 import { keptBashInput } from '../../../workspaces/test-procs.js';
 import { SCRATCH_DIR } from '../../../shared/scratch-dir.js';
 import { type AgentRef, CLAUDE_AGENT, type ClaudeAnswer, ClaudeQuestion } from '../../../protocol.js';
 import type { PlanUsage } from '../../usage.js';
 import { claudeCodeReady, claudeExecutable } from '../../claude-code.js';
+import { takeTurns } from '../../../core/take-turns.js';
 import { claudeHome } from '../../../core/claude-code/launch.js';
 import { belugaHome } from '../../../core/home.js';
 import { expandCommand, mayBeCommand, skillOptions } from './skill-plugins.js';
@@ -317,6 +319,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
   const mcp = opts.mcp ?? new McpConnect(claudeMcpSession(opts.claudePath, opts.signInEnv), opts.ownEnv ? { ownEnv: opts.ownEnv } : {});
   const ownTools = new ClaudeOwnTools(claudeToolsSession(opts.claudePath, opts.signInEnv), { cwd: opts.cwd, ...(opts.ownEnv ? { ownEnv: opts.ownEnv } : {}) });
   mcp.onSignedIn(() => ownTools.fresh());
+  const turn = takeTurns();
   // Every Claude Code query running now with your servers: a sign-in that connects reaches each of them.
   const live = new Set<Query>();
   mcp.onSignedIn((name) => {
@@ -366,7 +369,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
       // Claude Code's process, so a run that won't end can be told dead and killed (see AgentRunInput.onProcess).
       // The SDK reads no stderr from a process we spawn: ours feeds the same lines a crash is told by.
       let proc: RunProcess | undefined;
-      const tracked = input.onProcess
+      const tracked = input.onProcess || process.platform === 'win32'
         ? trackedSpawn((p) => {
             proc = p;
             input.onProcess?.(p);
@@ -387,6 +390,8 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
       const own = Boolean(input.ownerMcp && !input.guest);
       const home = claudeHome();
       const skills = await skillOptions(own, cwd, home, path.join(belugaHome(), 'claude-plugins'));
+      // From here to the start is one long piece of work (every tool's schema): runs that begin together take turns.
+      await turn();
       /** A message as Claude gets it: a custom command (`/fruit apples`) filled in first, on your own runs. */
       const content = (msg: Pick<FollowUp, 'prompt' | 'requesterName' | 'viaAgent' | 'context'>): PromptContent | Promise<PromptContent> => {
         const build = (prompt: string): PromptContent => imageContent(buildPrompt({ ...msg, prompt }), linkedImages(msg.prompt));
@@ -455,6 +460,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
                   if (hookInput.tool_name === 'Bash') vars?.refresh();
                   if (INTERACTIVE.has(hookInput.tool_name)) return {}; // answered in canUseTool
                   const toolInput = (hookInput.tool_input ?? {}) as Record<string, unknown>;
+                  await lookAhead(policy.cwd, pathsNamed(toolInput));
                   const veto = input.vetTool?.(hookInput.tool_name, toolInput);
                   if (veto) return verdict('deny', veto);
                   const over = turnOverVeto(hookInput.tool_name, toolInput, input, policy);
@@ -1036,7 +1042,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
       const idle = (async function* () {
         await new Promise(() => undefined);
       })() as AsyncIterable<never>;
-      const q = query({ prompt: idle, options: { cwd: opts.cwd, settingSources: [], ...ownCallEnv(), ...claudeExecutable(opts.claudePath) } });
+      const q = query({ prompt: idle, options: { cwd: opts.cwd, settingSources: [], ...ownCallEnv(), ...claudeExecutable(opts.claudePath), ...shortCallSpawn() } });
       try {
         const timeout = new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), USAGE_TIMEOUT_MS).unref());
         const models = await Promise.race([q.supportedModels(), timeout]);
@@ -1059,7 +1065,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
       })() as AsyncIterable<never>;
       const q = query({
         prompt: idle,
-        options: { cwd: opts.cwd, settingSources: [], ...ownCallEnv(), ...claudeExecutable(opts.claudePath) },
+        options: { cwd: opts.cwd, settingSources: [], ...ownCallEnv(), ...claudeExecutable(opts.claudePath), ...shortCallSpawn() },
       });
       const getUsage = (q as unknown as Record<string, unknown>).usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET;
       try {

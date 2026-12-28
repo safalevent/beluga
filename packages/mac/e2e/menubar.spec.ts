@@ -7,7 +7,7 @@ test.use({ video: process.env.MENUBAR_VIDEO ? { mode: 'on', size: { width: 1440,
 test('picks what the menu-bar number counts and when the whale spouts', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('navigation', { name: 'Sidebar' })).toBeVisible();
-  await page.keyboard.press('Meta+,');
+  await page.keyboard.press('ControlOrMeta+,');
   const settings = page.getByRole('dialog');
   await settings.getByRole('button', { name: 'Appearance', exact: true }).click();
   await settings.getByRole('tab', { name: 'Menu Bar', exact: true }).click();
@@ -29,7 +29,7 @@ test('picks what the menu-bar number counts and when the whale spouts', async ({
   // Kept on this Mac.
   await page.reload();
   await expect(page.getByRole('navigation', { name: 'Sidebar' })).toBeVisible();
-  await page.keyboard.press('Meta+,');
+  await page.keyboard.press('ControlOrMeta+,');
   await page.getByRole('dialog').getByRole('button', { name: 'Appearance', exact: true }).click();
   await page.getByRole('dialog').getByRole('tab', { name: 'Menu Bar', exact: true }).click();
   await expect(page.getByRole('dialog').getByRole('radio', { name: 'Never' })).toHaveAttribute('aria-checked', 'true');

@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import type { Mesh } from '../../net/mesh/mesh.js';
+import { LateWatch } from '../awake-clock.js';
 import { dmConversation, groupConversation } from '../../net/mesh/views.js';
 import { type CallPersonView, type CallView, type CallsView, GONE_MS, HEARTBEAT_MS, type MissedCallView, RING_CONFIRM_MS, RING_MS, SIGNAL_MAX, keeps } from '../../shared/calls.js';
 import { CallBridge, PACKET_MAX, bridgeKey } from './bridge.js';
@@ -172,8 +173,10 @@ export class CallService {
   private readonly past = new Map<string, PastCall>();
   private readonly packets = new Map<string, { second: number; bytes: number }>();
   private readonly bridge: CallBridge;
+  private readonly late: LateWatch;
 
   constructor(private readonly host: CallHost) {
+    this.late = new LateWatch(HEARTBEAT_MS, () => this.now());
     this.bridge = new CallBridge({
       send: (id, peerId, packet) => {
         const call = [...this.calls.values()].find((c) => c.id === id);
@@ -387,8 +390,12 @@ export class CallService {
   /** Every `HEARTBEAT_MS`: say you're still here, drop who went quiet, stop ringing nobody answered. */
   tick(): void {
     const now = this.now();
+    // Stalled, this engine heard nobody: what they and your window said meanwhile is still to be read.
+    const { stalled } = this.late.look();
     let changed = false;
     for (const call of [...this.calls.values()]) {
+      if (stalled) for (const p of call.people.values()) p.seen = Math.min(now, p.seen + stalled);
+      if (stalled && call.me) call.me.kept = Math.min(now, call.me.kept + stalled);
       for (const [peerId, p] of call.people) {
         if (now - p.seen > GONE_MS) {
           call.people.delete(peerId);

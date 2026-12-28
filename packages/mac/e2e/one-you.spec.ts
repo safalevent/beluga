@@ -61,7 +61,7 @@ test('Your Computers lists your MacBook Air as a peer beside your computers', as
   await page.goto('/');
   await expect(sidebar(page)).toBeVisible();
   await settleCopy(page);
-  await page.keyboard.press('Meta+,');
+  await page.keyboard.press('ControlOrMeta+,');
   const pane = settings(page);
   await pane.getByRole('button', { name: 'Devices', exact: true }).click();
   const air = pane.locator('[data-machine="de30a1c0ffee0003"]');

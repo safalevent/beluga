@@ -26,7 +26,7 @@ test('the chat box has a microphone beside Send', async ({ page }) => {
 });
 
 test('Settings › Voice suggests a model and records the talk shortcut', async ({ page }) => {
-  await page.keyboard.press('Meta+Comma');
+  await page.keyboard.press('ControlOrMeta+Comma');
   await page.getByRole('button', { name: 'Voice', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Voice' })).toBeVisible();
   await expect(page.getByText(/Suggested for your language: Whisper Turbo/)).toBeVisible();
@@ -63,7 +63,7 @@ test('Settings › Voice picks the microphone dictation listens to (BLG-766)', a
   });
   await page.goto('/');
   await expect(sidebar(page)).toBeVisible();
-  await page.keyboard.press('Meta+Comma');
+  await page.keyboard.press('ControlOrMeta+Comma');
   await page.getByRole('button', { name: 'Voice', exact: true }).click();
   await expect(page.getByText(/Show them by name to pick one/)).toBeVisible();
   await page.getByRole('button', { name: 'Show Microphones' }).click();

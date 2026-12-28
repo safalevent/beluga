@@ -349,6 +349,15 @@ describe('a smart archive', () => {
     expect(existsSync(wt)).toBe(true);
   });
 
+  it('packs what is kept when it can’t be cloned whole, so nothing is lost', async () => {
+    const before = files();
+    const half = async (_from: string, to: string) => (writeFileSync(path.join(to, 'half'), 'x'), { ok: true });
+    const m = await archiveWorktree({ repo, dir: wt, id: 'w1', archivesDir: archives, clone: half });
+    expect([m.keptDir, m.keptFile?.startsWith('kept.tar'), existsSync(path.join(archives, 'w1', 'kept'))]).toEqual([undefined, true, false]);
+    await restoreWorktree({ repo, dir: wt, id: 'w1', archivesDir: archives });
+    expect(files()).toEqual(before);
+  });
+
   it('one archive of a worktree at a time', async () => {
     const first = archiveWorktree({ repo, dir: wt, id: 'c1', archivesDir: archives });
     await expect(archiveWorktree({ repo, dir: wt, id: 'c1', archivesDir: archives })).rejects.toThrow(/already/);

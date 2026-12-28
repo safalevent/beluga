@@ -7,7 +7,7 @@ test('A theme picked in Settings repaints the window and is remembered', async (
   await page.setViewportSize({ width: 1280, height: 820 });
   await page.goto('/');
   await expect(page.getByRole('navigation', { name: 'Sidebar' })).toBeVisible();
-  await page.keyboard.press('Meta+,');
+  await page.keyboard.press('ControlOrMeta+,');
   await page.getByRole('button', { name: 'Appearance' }).click();
   const dark = page.getByRole('radiogroup', { name: 'Dark theme' });
   await expect(dark.getByRole('radio', { name: 'Dark', exact: true })).toHaveAttribute('aria-checked', 'true');
@@ -35,7 +35,7 @@ test('A theme picked in Settings repaints the window and is remembered', async (
   await expect(html).toHaveAttribute('data-palette', 'latte');
   await expect(page.getByRole('navigation', { name: 'Sidebar' })).toBeVisible();
   // Back to dark, the dark theme you picked is still OLED.
-  await page.keyboard.press('Meta+,');
+  await page.keyboard.press('ControlOrMeta+,');
   await page.getByRole('button', { name: 'Appearance' }).click();
   await page.getByRole('combobox', { name: 'Appearance' }).click();
   await page.getByRole('option', { name: 'Dark', exact: true }).click();

@@ -1,4 +1,5 @@
-import { spawn, type ChildProcess } from 'node:child_process';
+import type { ChildProcess } from 'node:child_process';
+import { spawn } from '../core/proc.js';
 import { existsSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { belugaHome } from '../core/home.js';

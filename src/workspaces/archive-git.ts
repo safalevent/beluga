@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { execFile } from '../core/proc.js';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { lstat, readdir } from 'node:fs/promises';
@@ -132,12 +132,13 @@ export async function untrackedDirs(dir: string): Promise<string[]> {
  * Walked with fs promises, one entry at a time (BLG-1322): a kept node_modules no longer holds up
  * the daemon, nor fills the fs thread pool the rest of Beluga reads through.
  */
-export async function fingerprint(dir: string, rels: readonly string[]): Promise<string> {
+export async function fingerprint(dir: string, rels: readonly string[], filesOnly = false): Promise<string> {
   const h = createHash('sha1');
   const walk = async (rel: string): Promise<void> => {
     const st = await lstat(path.join(dir, rel)).catch(() => undefined);
     if (!st) return void h.update(`${rel}\0gone\n`);
-    h.update(`${rel}\0${st.size}\0${st.mtimeMs}\0${st.mode}\n`);
+    // A copied folder has a time of its own.
+    h.update(filesOnly && st.isDirectory() ? `${rel}\0folder\n` : `${rel}\0${st.size}\0${st.mtimeMs}\0${st.mode}\n`);
     if (st.isDirectory()) for (const name of (await readdir(path.join(dir, rel))).sort()) await walk(path.join(rel, name));
   };
   for (const rel of [...rels].sort()) await walk(rel.replace(/\/$/, ''));

@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
+import { readNewest, saveSoon } from './place-file.js';
 import type { CommandEstimate, StepRecord } from '../shared/steps.js';
 import { type FileTimes, type TestRun, cleanFiles, fileTimesOf, filesEstimate, testRunOf, trimFiles, withFileRun } from './test-file-times.js';
 
@@ -623,9 +624,9 @@ export class CommandTimes {
 
   private load(): Book {
     const file = this.opts.file;
-    if (!file || !existsSync(file)) return {};
+    if (!file) return {};
     try {
-      const data = JSON.parse(readFileSync(file, 'utf8')) as { projects?: unknown };
+      const data = JSON.parse(readNewest(file)) as { projects?: unknown };
       return data && typeof data.projects === 'object' && data.projects ? trimBook(cleanBook(data.projects as Record<string, unknown>), this.now()) : {};
     } catch {
       return {};
@@ -645,10 +646,7 @@ export class CommandTimes {
     const file = this.opts.file;
     if (!file) return;
     try {
-      mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-      const tmp = `${file}.${process.pid}.tmp`;
-      writeFileSync(tmp, JSON.stringify({ version: 1, projects: this.book }), { mode: 0o600 });
-      renameSync(tmp, file);
+      saveSoon(file, () => JSON.stringify({ version: 1, projects: this.book }));
     } catch {
       // Times are a nicety: a full disk must not stop Claude.
     }

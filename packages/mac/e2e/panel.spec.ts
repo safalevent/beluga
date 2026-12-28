@@ -54,19 +54,19 @@ test('a workspace has what Claude made on top and what runs below; the keys pick
   await expect(panel(page).getByRole('tablist', { name: 'Panel bottom' }).getByRole('tab')).toHaveText(['Terminal', 'Background']);
   // Scratch is where it starts.
   await expect(tab(page, 'Scratch')).toHaveAttribute('aria-selected', 'true');
-  await page.keyboard.press('Meta+Alt+2');
+  await page.keyboard.press('ControlOrMeta+Alt+2');
   await expect(tab(page, 'Changes')).toHaveAttribute('aria-selected', 'true');
-  await page.keyboard.press('Meta+Alt+4');
+  await page.keyboard.press('ControlOrMeta+Alt+4');
   await expect(tab(page, 'Info')).toHaveAttribute('aria-selected', 'true');
   await expect(panel(page).getByRole('complementary', { name: 'Inspector' })).toContainText('This workspace');
-  await page.keyboard.press('Meta+Alt+7');
+  await page.keyboard.press('ControlOrMeta+Alt+7');
   await expect(tab(page, 'Background')).toHaveAttribute('aria-selected', 'true');
   await expect(panel(page)).toContainText('No background commands');
-  await page.keyboard.press('Meta+Alt+3');
+  await page.keyboard.press('ControlOrMeta+Alt+3');
   await expect(tab(page, 'Files')).toHaveAttribute('aria-selected', 'true');
   // Another workspace has its own tab; coming back finds Files again.
   await openWorkspace(page, 'webhook-retries');
-  await page.keyboard.press('Meta+Alt+4');
+  await page.keyboard.press('ControlOrMeta+Alt+4');
   await openWorkspace(page, 'add-auth');
   await expect(tab(page, 'Files')).toHaveAttribute('aria-selected', 'true');
   // The group chat has no workspace: just Info, and the terminal below.
@@ -79,7 +79,7 @@ test('⌥⌘0 hides and shows the panel, and the toolbar button does too', async
   // Hidden, it's out of the accessibility tree too, so it's found by its label here.
   const aside = page.locator('aside[aria-label="Panel"]');
   await expect(aside).toHaveAttribute('aria-hidden', 'false');
-  await page.keyboard.press('Meta+Alt+0');
+  await page.keyboard.press('ControlOrMeta+Alt+0');
   await expect(aside).toHaveAttribute('aria-hidden', 'true');
   await expect(panel(page)).toHaveCount(0);
   await expect.poll(async () => (await aside.boundingBox())?.width ?? 0).toBeLessThan(2);
@@ -102,7 +102,7 @@ test('Changes: a file’s diff right in the panel, closed with Esc, and in full 
   await panel(page).getByRole('listbox', { name: 'Changed files' }).focus();
   await page.keyboard.press('ArrowDown');
   await expect(panel(page).getByRole('region', { name: 'Changes in auth.ts' })).toBeVisible();
-  await page.keyboard.press('Meta+Enter');
+  await page.keyboard.press('ControlOrMeta+Enter');
   await expect(page.getByRole('button', { name: 'Back to Chat' })).toBeVisible();
   await expect(page.getByRole('main').getByRole('listbox', { name: 'Files' })).toBeVisible();
   await page.keyboard.press('Escape');
@@ -184,12 +184,12 @@ test('Terminal in the panel: + adds a shell for this workspace, and it runs ther
 });
 
 test('⌘J opens the terminal under the chat when that’s your choice (Settings › Terminal), and it remembers its height', async ({ page }) => {
-  await page.keyboard.press('Meta+,');
+  await page.keyboard.press('ControlOrMeta+,');
   await page.getByRole('dialog').getByRole('button', { name: 'Terminal', exact: true }).click();
   await page.getByRole('dialog').getByRole('tab', { name: 'Bottom Drawer' }).click();
   await page.keyboard.press('Escape');
   await openWorkspace(page);
-  await page.keyboard.press('Meta+J');
+  await page.keyboard.press('ControlOrMeta+J');
   const drawer = page.getByRole('main').getByRole('region', { name: 'Terminal' });
   await expect(drawer).toBeVisible();
   // ⌘J puts the keyboard in it.
@@ -215,13 +215,13 @@ test('⌘J opens the terminal under the chat when that’s your choice (Settings
   // It's in one place: the panel has no Terminal tab while it's under the chat.
   await expect(tab(page, 'Terminal')).toHaveCount(0);
   // ⌘J puts the keyboard in it; typing there, ⌘J puts it away.
-  await page.keyboard.press('Meta+J');
+  await page.keyboard.press('ControlOrMeta+J');
   await expect(drawer.locator('.xterm-helper-textarea')).toBeFocused();
-  await page.keyboard.press('Meta+J');
+  await page.keyboard.press('ControlOrMeta+J');
   await expect(drawer).toBeHidden();
   await expect(composer(page)).toBeFocused();
   // Its ⋯ menu moves it to the panel, where ⌘J shows it from then on.
-  await page.keyboard.press('Meta+J');
+  await page.keyboard.press('ControlOrMeta+J');
   await drawer.getByRole('button', { name: 'Terminal options' }).click();
   await page.getByRole('menuitem', { name: 'Move to the Right Panel' }).click();
   await expect(panel(page).getByRole('region', { name: 'Terminal' })).toBeVisible();
@@ -252,15 +252,15 @@ test('dragging the panel’s edge resizes it, and the width is kept', async ({ p
 
 test('Run shows the terminal without taking the keyboard from the message box', async ({ page }) => {
   await openWorkspace(page);
-  await page.keyboard.press('Meta+Alt+4');
+  await page.keyboard.press('ControlOrMeta+Alt+4');
   await composer(page).click();
-  await page.keyboard.press('Meta+R');
+  await page.keyboard.press('ControlOrMeta+R');
   await expect(tab(page, 'Terminal')).toHaveAttribute('aria-selected', 'true');
   await expect(panel(page).getByRole('region', { name: 'Terminal' }).getByRole('tab', { name: /^Run/ })).toBeVisible({ timeout: 15_000 });
   await expect(composer(page)).toBeFocused();
   // The center never left the conversation.
   await expect(composer(page)).toHaveAttribute('placeholder', /add-auth/);
-  await page.keyboard.press('Meta+R');
+  await page.keyboard.press('ControlOrMeta+R');
 });
 
 test('a tab moves beside the chat and back; the chat keeps what you were typing', async ({ page }) => {
@@ -277,9 +277,9 @@ test('a tab moves beside the chat and back; the chat keeps what you were typing'
   await expect(page.getByRole('main').getByRole('tree', { name: 'Files' })).toBeVisible();
   await expect(composer(page)).toHaveValue('still here');
   // It shows whether the panel does or not.
-  await page.keyboard.press('Meta+Alt+0');
+  await page.keyboard.press('ControlOrMeta+Alt+0');
   await expect(page.getByRole('main').getByRole('tree', { name: 'Files' })).toBeVisible();
-  await page.keyboard.press('Meta+Alt+0');
+  await page.keyboard.press('ControlOrMeta+Alt+0');
   // After a reload it's still beside the chat.
   await page.reload();
   await openWorkspace(page);

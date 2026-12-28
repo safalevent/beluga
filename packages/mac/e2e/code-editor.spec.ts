@@ -42,7 +42,7 @@ test('query, script and command editors are colored; Tidy lays out SQL', async (
   await page.waitForTimeout(600);
   await shoot(page, measure, 'query-tidy');
   await q.click();
-  await page.keyboard.press('Meta+ArrowDown'); await page.keyboard.press('End');
+  await page.keyboard.press(process.platform === 'darwin' ? 'Meta+ArrowDown' : 'Control+End'); await page.keyboard.press('End');
   await page.keyboard.type(' -- typed');
   await expect(q).toHaveValue(/-- typed$/);
 
@@ -53,7 +53,7 @@ test('query, script and command editors are colored; Tidy lays out SQL', async (
   await script.getByRole('tab', { name: 'Its own script' }).click();
   const code = script.getByRole('textbox', { name: 'Script' });
   await code.click();
-  await page.keyboard.press('Meta+End');
+  await page.keyboard.press('ControlOrMeta+End');
   await page.keyboard.type('\nfor i in range(3):\n');
   await page.keyboard.press('Tab');
   await page.keyboard.type('print(f"run {i}", os.environ.get("SENTINEL_PREVIOUS"))  # a comment');

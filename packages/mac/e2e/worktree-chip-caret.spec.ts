@@ -65,7 +65,7 @@ test('a pasted worktree link is a chip as wide as its name, and one piece', asyn
   // Backspace takes it whole, and ⌘Z brings it back.
   await page.keyboard.press('Backspace');
   await expect(box).toHaveValue('see  and');
-  await page.keyboard.press('Meta+z');
+  await page.keyboard.press('ControlOrMeta+z');
   await expect(box).toHaveValue(`see ${short} and`);
 
   // Sent, it's the whole link: the message shows the worktree's chip.

@@ -22,7 +22,7 @@ test('Settings › General has the level', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 860 });
   await page.goto('/');
   await expect(page.getByRole('navigation', { name: 'Sidebar' })).toBeVisible();
-  await page.keyboard.press('Meta+,');
+  await page.keyboard.press('ControlOrMeta+,');
   const dialog = page.getByRole('dialog', { name: 'Settings' });
   const search = dialog.getByRole('combobox', { name: 'Search settings' });
   await search.fill('usage statistics');

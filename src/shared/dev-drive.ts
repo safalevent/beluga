@@ -76,6 +76,9 @@ export interface DevDriveFacts {
   readonly projectDrive: string;
 }
 
+// shortcut: any fixed ReFS drive counts as a Dev Drive (asking Windows needs an administrator); if one doesn't clone, the project's copies stay full after the move, and it's time to ask `fsutil devdrv query`.
+export const isDevDrive = (v: Volume): boolean => v.fixed && v.fileSystem.toUpperCase() === 'REFS';
+
 /**
  * What Beluga would do for a project on a drive that can't clone: use the Dev Drive there is, make
  * one (on the drive with the most room: half its free space, three times the project and 50 GB at
@@ -87,10 +90,9 @@ export function planDevDrive(f: DevDriveFacts): DevDrivePlan {
   const up = (s: string): string => s.toUpperCase();
   const fixed = f.volumes.filter((v) => v.fixed && /^[A-Za-z]$/.test(v.letter)).sort((a, b) => b.freeBytes - a.freeBytes);
   const need = f.projectBytes + DEV_DRIVE_MARGIN;
-  // shortcut: any fixed ReFS drive counts as a Dev Drive (asking Windows needs an administrator); if one doesn't clone, the project's copies stay full after the move, and it's time to ask `fsutil devdrv query`.
   const home = fixed.find((v) => up(v.letter) === up(f.projectDrive));
-  if (home && up(home.fileSystem) === 'REFS') return { kind: 'on', drive: `${up(home.letter)}:\\` };
-  const there = fixed.filter((v) => up(v.fileSystem) === 'REFS' && up(v.letter) !== up(f.projectDrive));
+  if (home && isDevDrive(home)) return { kind: 'on', drive: `${up(home.letter)}:\\` };
+  const there = fixed.filter((v) => isDevDrive(v) && up(v.letter) !== up(f.projectDrive));
   if (there[0]) {
     const v = there[0];
     if (v.freeBytes >= need) return { kind: 'use', drive: `${up(v.letter)}:\\`, freeBytes: v.freeBytes };

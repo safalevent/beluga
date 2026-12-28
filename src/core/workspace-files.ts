@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawn } from './proc.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { accessSync, constants, existsSync, mkdirSync, readFileSync, realpathSync } from 'node:fs';
 import fs from 'node:fs/promises';

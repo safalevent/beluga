@@ -1,4 +1,5 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 /** Messages that make this computer do something must be this fresh (sender's clock, signed). */
@@ -12,6 +13,8 @@ export const FRESH_MS = 10 * 60_000;
 export class ReplayGuard {
   private seen = new Map<string, number>();
   private timer?: NodeJS.Timeout;
+  /** Counts the writes: an older one that ends late is dropped. */
+  private writes = 0;
 
   constructor(
     private readonly file?: string,
@@ -51,24 +54,47 @@ export class ReplayGuard {
 
   private schedule(): void {
     if (!this.file || this.timer) return;
-    this.timer = setTimeout(() => this.flush(), 500);
+    this.timer = setTimeout(() => void this.flushAside(), 500);
     this.timer.unref?.();
   }
 
-  flush(): void {
+  /** What to write now, and where to first; undefined: nowhere. */
+  private next(): { readonly file: string; readonly tmp: string; readonly text: string } | undefined {
     clearTimeout(this.timer);
     this.timer = undefined;
-    if (!this.file) return;
+    if (!this.file) return undefined;
     // Another Beluga with your identity (in another room) writes the same file: keep what it saw too.
     this.readFile();
     this.prune();
+    mkdirSync(path.dirname(this.file), { recursive: true });
+    return { file: this.file, tmp: `${this.file}.${process.pid}.${++this.writes}.tmp`, text: JSON.stringify(Object.fromEntries(this.seen)) };
+  }
+
+  /** Write it now, before going on (quitting). */
+  flush(): void {
     try {
-      mkdirSync(path.dirname(this.file), { recursive: true });
-      const tmp = `${this.file}.${process.pid}.tmp`;
-      writeFileSync(tmp, JSON.stringify(Object.fromEntries(this.seen)), { mode: 0o600 });
-      renameSync(tmp, this.file);
+      const w = this.next();
+      if (!w) return;
+      writeFileSync(w.tmp, w.text, { mode: 0o600 });
+      renameSync(w.tmp, w.file);
     } catch {
       // Best effort: the freshness window still applies.
+    }
+  }
+
+  /** The same off the engine's thread: a busy disk holds a small write up for a second. */
+  private async flushAside(): Promise<void> {
+    try {
+      const w = this.next();
+      if (!w) return;
+      const mine = this.writes;
+      await writeFile(w.tmp, w.text, { mode: 0o600 });
+      if (mine !== this.writes) return void (await rm(w.tmp, { force: true }));
+      await rename(w.tmp, w.file);
+      // A newer one went meanwhile, and this may have landed on it.
+      if (mine !== this.writes) this.schedule();
+    } catch {
+      // As in flush.
     }
   }
 }

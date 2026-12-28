@@ -1,5 +1,5 @@
-import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
-import { readdir, stat } from 'node:fs/promises';
+import { appendFileSync, constants, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { readdir, rm, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { mergeThree, unifiedDiff } from '../shared/text-merge.js';
@@ -295,7 +295,7 @@ async function cloneWorkspace(cm: CmRunner, o: { readonly source: string; readon
     mkdirSync(o.dir, { recursive: true });
     const cloned = await o.clone(o.source, o.dir, readdirSync(o.source).filter((e) => e !== '.plastic' && e !== '.beluga' && !skip.includes(e)));
     if (!cloned.ok) throw new Error(cloned.error ?? 'the copy failed');
-    for (const rel of skip) rmSync(path.join(o.dir, ...rel.split('/')), { recursive: true, force: true });
+    for (const rel of skip) await rm(path.join(o.dir, ...rel.split('/')), { recursive: true, force: true });
     await cm(path.dirname(o.dir), ['workspace', 'create', o.name, o.dir, `rep:${o.rep}`]);
     await cm(o.dir, ['switch', `br:${o.branch}`]);
     for (const f of await statusFiles(cm, o.dir)) {
@@ -314,7 +314,7 @@ async function cloneWorkspace(cm: CmRunner, o: { readonly source: string; readon
 /** Take a task's workspace away: unregistered in Plastic, its folder deleted. */
 export async function closeWorkspace(cm: CmRunner, dir: string): Promise<void> {
   if (existsSync(path.join(dir, '.plastic'))) await cm(path.dirname(dir), ['workspace', 'delete', dir]).catch(() => undefined);
-  rmSync(dir, { recursive: true, force: true });
+  await rm(dir, { recursive: true, force: true });
 }
 
 export interface MadeTask {
@@ -969,7 +969,8 @@ export function layPending(files: readonly PendingFile[], from: string, to: stri
     if (f.state === 'deleted') rmSync(target, { recursive: true, force: true });
     else if (existsSync(path.join(from, f.path))) {
       mkdirSync(path.dirname(target), { recursive: true });
-      cpSync(path.join(from, f.path), target, { recursive: true });
+      // A disk that clones (APFS, ReFS) makes this copy at no cost.
+      cpSync(path.join(from, f.path), target, { recursive: true, mode: constants.COPYFILE_FICLONE });
     }
   }
 }

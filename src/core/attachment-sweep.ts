@@ -38,7 +38,7 @@ const PHONE_FOLDER = 'phone';
 const SKIP_IN_HOME = new Set(['attachments', 'workspaces', 'archives', 'claude-code', 'voice', 'bin', 'logs', 'steps', 'proof', 'e2e', 'tests']);
 const SKIP_ANYWHERE = new Set(['node_modules', '.git']);
 /** Files that can hold a message's text. */
-const TEXT_FILE = /\.(json|jsonl|md|txt)$/i;
+const TEXT_FILE = /\.(json|jsonl|md|txt)(\.next)?$/i;
 /** Bigger files are not read (nothing Beluga keeps a message in is near this). */
 const MAX_TEXT_BYTES = 32 * 1024 * 1024;
 const MAX_DEPTH = 6;

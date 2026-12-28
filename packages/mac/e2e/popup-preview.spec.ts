@@ -12,7 +12,7 @@ test('Preview Request Pop-up shows a friend’s request and a decision of yours,
   const popup = await page.context().newPage();
   await popup.goto('/popup.html');
   await page.bringToFront();
-  await page.keyboard.press('Meta+K');
+  await page.keyboard.press('ControlOrMeta+K');
   await page.keyboard.type('Preview Request Pop-up');
   await page.keyboard.press('Enter');
   const cards = popup.getByTestId('request-popup-card');

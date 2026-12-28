@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { execFile } from '../core/proc.js';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { insideFolder } from '../agent/policy.js';

@@ -1,6 +1,7 @@
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
+import { readJson } from '../net/mesh/files.js';
 
 /**
  * A factory's backup (BLG-1542): its own state in one file, to bring it back on a new computer
@@ -46,14 +47,6 @@ export function scrub(value: unknown, depth = 0): unknown {
   }
   return value;
 }
-
-const readJson = (file: string): unknown => {
-  try {
-    return JSON.parse(readFileSync(file, 'utf8'));
-  } catch {
-    return undefined;
-  }
-};
 
 /** The backup of a factory whose folder is `dir` (~/.beluga/factory); `identity`: the factory's own identity file. */
 export function makeBackup(dir: string, identity?: string, now = Date.now()): Backup {

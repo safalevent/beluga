@@ -11,7 +11,7 @@ const sidebar = (page: Page) => page.getByRole('navigation', { name: 'Sidebar' }
 const activeRow = (page: Page): Locator => popupMenu(page).locator('[role="option"][data-active]');
 
 async function openAppearance(page: Page): Promise<Locator> {
-  await page.keyboard.press('Meta+,');
+  await page.keyboard.press('ControlOrMeta+,');
   await page.getByRole('button', { name: 'Appearance' }).click();
   return page.getByRole('combobox', { name: 'Appearance' });
 }

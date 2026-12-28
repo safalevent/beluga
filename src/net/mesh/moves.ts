@@ -1,6 +1,7 @@
 import { existsSync, renameSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
+import { newestOf } from '../../core/place-file.js';
 import type { Identity } from '../crypto.js';
 import { readLines, safeName, writeLines } from './files.js';
 import { type Card, signText, verifyCard, verifyText } from './keys.js';
@@ -63,7 +64,8 @@ export function checkMove(raw: unknown): string | undefined {
  * replaced (an old peer id by the new one), then `dst`'s. `src` is kept beside as `.moved`, never deleted.
  */
 export function mergeDmLog(src: string, dst: string, swap: Readonly<Record<string, string>>): number {
-  if (!existsSync(src)) return 0;
+  // With the lines still on their way to it.
+  if (!existsSync(newestOf(src))) return 0;
   const renamed = readLines(src).map((line) => swapIds(line, swap));
   const theirs = readLines(dst);
   const known = new Set(theirs.map((l) => JSON.stringify(l)));

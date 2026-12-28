@@ -73,7 +73,7 @@ test('Decline answers it too, and × only hides the card', async ({ page }) => {
 test('turning the network off again', async ({ page }) => {
   await page.goto('/');
   await expect(sidebar(page)).toBeVisible();
-  await page.keyboard.press('Meta+,');
+  await page.keyboard.press('ControlOrMeta+,');
   await page.getByRole('button', { name: 'People & access' }).click();
   const on = page.getByRole('switch', { name: 'Talk with friends directly' });
   if ((await on.getAttribute('aria-checked')) === 'true') await on.click();

@@ -9,7 +9,7 @@ test('an epic is a deck on the board; labels are picked from the set, and a new 
   await page.goto('/');
   await expect(sidebar(page).getByRole('button', { name: 'bob-api', exact: true })).toBeVisible();
   // ⌘K › Go to Tasks.
-  await page.keyboard.press('Meta+K');
+  await page.keyboard.press('ControlOrMeta+K');
   await page.keyboard.type('Go to Tasks');
   await page.keyboard.press('Enter');
   await expect(page.getByRole('tablist', { name: 'Show' })).toBeVisible();
@@ -54,7 +54,7 @@ test('an epic is a deck on the board; labels are picked from the set, and a new 
 test('sub-tasks start tucked under their epic; the eye pops them out one by one, and Show All opens every epic (BLG-396)', async ({ page }) => {
   await page.goto('/');
   await expect(sidebar(page).getByRole('button', { name: 'bob-api', exact: true })).toBeVisible();
-  await page.keyboard.press('Meta+K');
+  await page.keyboard.press('ControlOrMeta+K');
   await page.keyboard.type('Go to Tasks');
   await page.keyboard.press('Enter');
   await page.getByRole('tablist', { name: 'Show' }).getByRole('tab', { name: /^All/ }).click();

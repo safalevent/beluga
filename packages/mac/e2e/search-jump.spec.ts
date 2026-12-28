@@ -27,7 +27,7 @@ function macFolder(): string {
 }
 
 async function searchFor(page: Page, word: string): Promise<void> {
-  await page.keyboard.press('Meta+Shift+F');
+  await page.keyboard.press('ControlOrMeta+Shift+F');
   const box = page.getByPlaceholder('Search every conversation');
   await box.fill(word);
   await expect(page.getByRole('option').first()).toContainText(word);
@@ -115,7 +115,7 @@ test('a hit in a chat shared with you opens that chat at its message', async ({ 
   await page.goto('/');
   await expect(sidebar(page).getByRole('button', { name: 'bob-api, shared by bob' })).toBeVisible();
   // Its history lands just after the invite: search again until bob's words are in the hits.
-  await page.keyboard.press('Meta+Shift+F');
+  await page.keyboard.press('ControlOrMeta+Shift+F');
   const box = page.getByPlaceholder('Search every conversation');
   const hit = page.getByRole('option').filter({ hasText: 'idempotency key check' });
   await expect(async () => {

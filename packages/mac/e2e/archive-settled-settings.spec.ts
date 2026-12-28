@@ -15,7 +15,7 @@ test('Archive settled chats takes any whole number of days', async ({ page, demo
   await page.setViewportSize({ width: 1280, height: 820 });
   await page.goto('/');
   await expect(page.getByRole('navigation', { name: 'Sidebar' })).toBeVisible();
-  await page.keyboard.press('Meta+,');
+  await page.keyboard.press('ControlOrMeta+,');
   const dialog = page.getByRole('dialog', { name: 'Settings' });
   await dialog.getByRole('combobox', { name: 'Search settings' }).fill('Archive settled chats');
   await page.keyboard.press('Enter');

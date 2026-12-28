@@ -1107,7 +1107,7 @@ export async function startFactoryRuns(session: SessionLike, home: string, name:
     import('./git-owner.js'),
     import('./github-sign-in.js'),
     import('../machines/ready.js'),
-    import('node:child_process'),
+    import('../core/proc.js'),
     import('./health.js'),
     import('./upkeep-run.js'),
   ]);

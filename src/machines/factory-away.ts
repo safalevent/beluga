@@ -1,4 +1,4 @@
-import { execFile, spawn } from 'node:child_process';
+import { execFile, spawn } from '../core/proc.js';
 import { existsSync } from 'node:fs';
 import { INSTALL_TAILSCALE, TailscaleReach } from '../daemon/reach/tailscale.js';
 import { TAILSCALE_UP } from '../external/adapters/reach.js';

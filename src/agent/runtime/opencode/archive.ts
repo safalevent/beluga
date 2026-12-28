@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawn } from '../../../core/proc.js';
 import { existsSync } from 'node:fs';
 import { endProcess } from '../claude/claude-process.js';
 import { codexCommand } from '../codex/app-server.js';

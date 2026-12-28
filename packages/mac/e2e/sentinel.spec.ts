@@ -435,7 +435,7 @@ test('the pod chat is a page of its own; the old Dashboard link still lands on t
   await page.getByTitle('All Whales').click();
   await expect(main(page).locator('[data-sentinel-chat]')).toHaveCount(0);
   await expect(main(page).locator('[data-sentinel]').first()).toBeVisible();
-  await page.keyboard.press('Meta+k');
+  await page.keyboard.press('ControlOrMeta+k');
   await page.keyboard.type('Go to Dashboard');
   await page.keyboard.press('Enter');
   await expect(main(page).getByRole('region', { name: 'Dashboard' })).toBeVisible();
@@ -443,7 +443,7 @@ test('the pod chat is a page of its own; the old Dashboard link still lands on t
 
 /** ⌘K › Go to Pod Chat: the chat about all of them. */
 async function askSentinel(page: Page): Promise<void> {
-  await page.keyboard.press('Meta+k');
+  await page.keyboard.press('ControlOrMeta+k');
   await page.keyboard.type('Go to Pod Chat');
   await page.keyboard.press('Enter');
 }

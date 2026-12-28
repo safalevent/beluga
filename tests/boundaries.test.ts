@@ -40,3 +40,28 @@ describe('core boundaries', () => {
     expect(offenders).toEqual([]);
   });
 });
+
+/** On Windows a process start holds its thread up, for seconds at worst: the engine's own must never do it (src/core/proc.ts). */
+describe('the engine starts programs through core/proc.ts', () => {
+  const DIRECT: Readonly<Record<string, string>> = {
+    'src/core/proc.ts': 'the runner itself',
+    'src/core/proc-worker.ts': 'the thread that starts them',
+    'src/daemon/stall.ts': 'times the starts that go around the runner',
+    'src/core/computer-name.ts': 'macOS only',
+    'src/core/pid-owner.ts': 'while the engine starts, before it serves anyone; later askWriter asks ahead',
+    'src/core/stale-daemons.ts': 'macOS and Linux only, while the engine starts',
+    'src/factory/drop/supervisor.ts': 'a process of its own, on Linux',
+    'src/factory/lock.ts': "only where an administrator's lock file is: who may come in must be known at once",
+    'src/factory/pressure.ts': 'macOS only',
+    'src/factory/update-here.ts': 'a Linux factory only',
+    'src/machines/hardware.ts': 'once, while the engine starts',
+    'src/workspaces/heavy-work.ts': 'macOS only, and the script it writes for a shell',
+  };
+
+  it('no other file starts one itself', () => {
+    // The command line and the demo's setup aren't the engine.
+    const files = sources('src').filter((f) => !/^src[\\/](cli[\\/]|cli\.ts|demo)/.test(path.relative(process.cwd(), f)));
+    const direct = files.filter((f) => /import\s+(?!type\b)(?!\{(\s*type\s+\w+\s*,?)+\s*\})[^;]*from\s+'(node:)?child_process'|(import|require)\(\s*'(node:)?child_process'/.test(readFileSync(f, 'utf8'))).map((f) => path.relative(process.cwd(), f).replaceAll('\\', '/'));
+    expect(direct.sort()).toEqual(Object.keys(DIRECT).sort());
+  });
+});

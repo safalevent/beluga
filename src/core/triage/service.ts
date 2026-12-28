@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { z } from 'zod';
+import { readNewest } from '../place-file.js';
 import { writeJson } from '../../workspaces/store.js';
 import { type NoticeEvent, mentionOf, placeName } from '../notify.js';
 import { planById, planPrs, planTitle } from '../plans/model.js';
@@ -558,7 +559,7 @@ export class TriageService {
   private load(): { readonly chats: Readonly<Record<string, ChatTriage>>; readonly guests: DomainState['guestTriage'] } {
     let raw: unknown;
     try {
-      raw = JSON.parse(readFileSync(this.deps.file, 'utf8'));
+      raw = JSON.parse(readNewest(this.deps.file));
     } catch {
       return { chats: {}, guests: {} };
     }

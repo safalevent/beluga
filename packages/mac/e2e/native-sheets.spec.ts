@@ -19,7 +19,7 @@ async function openWorkspace(page: Page, name = 'add-auth'): Promise<void> {
 }
 
 async function palette(page: Page, text: string, option: string | RegExp): Promise<void> {
-  await page.keyboard.press('Meta+K');
+  await page.keyboard.press('ControlOrMeta+K');
   await page.getByPlaceholder('Find a chat, or go to, do or start anything…').fill(text);
   await page.getByRole('option', { name: option }).first().click();
 }
@@ -81,7 +81,7 @@ test("a project's Setup and Run commands are edited in a sheet and saved", async
   await openWorkspace(page);
   // The workspace's details (the inspector) are the right panel's Info tab.
   await expect(composer(page)).toHaveAttribute('placeholder', /add-auth/);
-  await page.keyboard.press('Meta+Alt+4');
+  await page.keyboard.press('ControlOrMeta+Alt+4');
   await page.getByRole('button', { name: 'Commands', exact: true }).click();
   const sheet = page.getByRole('dialog', { name: /bob-api Settings/ });
   await expect(sheet).toBeVisible();
@@ -108,7 +108,7 @@ test('forking asks for the name in a sheet, prefilled', async ({ page }) => {
 
 test('palette commands open sheets and never prefill the message box', async ({ page }) => {
   await openWorkspace(page);
-  await page.keyboard.press('Meta+K');
+  await page.keyboard.press('ControlOrMeta+K');
   await page.getByPlaceholder('Find a chat, or go to, do or start anything…').fill('/pr');
   await expect(page.getByRole('option', { name: /<|\[/ })).toHaveCount(0);
   await page.keyboard.press('Escape');
@@ -131,7 +131,7 @@ test('hiding a project, then ⌘Z, brings it back', async ({ page }) => {
   await expect(page.getByRole('menuitem', { name: /Hide this project/ })).toHaveCount(0);
   await page.getByRole('menuitem', { name: 'Hide Project' }).click();
   await expect(sidebar(page).getByRole('button', { name: 'landing' })).toHaveCount(0);
-  await page.keyboard.press('Meta+z');
+  await page.keyboard.press('ControlOrMeta+z');
   await expect(sidebar(page).getByRole('button', { name: 'landing' }).first()).toBeVisible();
   await expect(page.getByRole('alertdialog')).toHaveCount(0);
 });

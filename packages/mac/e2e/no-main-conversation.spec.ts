@@ -55,7 +55,7 @@ test('a project lists its chats and worktrees, with no main row, and ⌘K offers
   await expect(sidebar(page).getByRole('button', { name: 'main', exact: true })).toHaveCount(0);
   await expect(sidebar(page).getByRole('button', { name: 'add-auth', exact: true })).toBeVisible();
   await expect(sidebar(page).getByRole('button', { name: 'How do deploys work?', exact: true })).toBeVisible();
-  await page.keyboard.press('Meta+k');
+  await page.keyboard.press('ControlOrMeta+k');
   const palette = page.getByRole('dialog').filter({ has: page.getByRole('combobox') }).first();
   await expect(palette).toBeVisible();
   await page.keyboard.type('bob-api');
@@ -83,7 +83,7 @@ test('New Chat twice makes two separate chats on main', async ({ page }) => {
 test('⌘N in a project starts a new chat there', async ({ page }) => {
   await projectRow(page, 'bob-api').click();
   await expect(page.getByRole('heading', { level: 1, name: 'bob-api' })).toBeVisible();
-  await page.keyboard.press('Meta+n');
+  await page.keyboard.press('ControlOrMeta+n');
   await expect(page.locator('main').getByText('New Chat', { exact: true }).first()).toBeVisible();
   await composer(page).fill('Is there a health check route?');
   await expect(composer(page)).toHaveValue('Is there a health check route?');

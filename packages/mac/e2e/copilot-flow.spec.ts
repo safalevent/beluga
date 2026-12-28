@@ -20,7 +20,7 @@ test('start a worktree on Copilot, run a task, approve a command, stop mid-turn'
   await expect(sidebar(page)).toBeVisible();
 
   // Settings › Agent lists Copilot, ready; and your agent asks before commands.
-  await page.keyboard.press('Meta+,');
+  await page.keyboard.press('ControlOrMeta+,');
   const settings = page.getByRole('dialog');
   await settings.getByRole('button', { name: 'Agent', exact: true }).click();
   await settings.getByRole('tab', { name: 'Agents & Accounts', exact: true }).click();

@@ -2,6 +2,7 @@ import { cpSync, existsSync, mkdirSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 import { type Identity, saveIdentity } from '../net/crypto.js';
+import { landWaiting } from '../core/place-file.js';
 import { readJson, writeJson } from '../net/mesh/files.js';
 import { FriendBook, type FriendRecord } from '../net/mesh/friends.js';
 import { dmLogOf, mergeDmLog } from '../net/mesh/moves.js';
@@ -59,6 +60,7 @@ export function parkIdentity(dir: string, next: string): Identity | undefined {
 
 /** Copy the friends network's files and folders of `from` (a ~/.beluga, or a kept account's) into `to`. */
 export function copyNetwork(from: string, to: string): void {
+  landWaiting(from);
   mkdirSync(to, { recursive: true, mode: 0o700 });
   for (const f of NETWORK_FILES) if (existsSync(path.join(from, f))) cpSync(path.join(from, f), path.join(to, f));
   for (const d of NETWORK_DIRS) if (existsSync(path.join(from, d))) cpSync(path.join(from, d), path.join(to, d), { recursive: true });

@@ -45,7 +45,7 @@ test('a project’s home starts a chat: no New Worktree there', async ({ page })
 test('a worktree with no chat is still there: the project’s ••• menu and the palette', async ({ page }) => {
   await newWorktreeNoChat(page, 'bob-api');
   await expect(page.getByRole('group', { name: 'New worktree' })).toBeVisible();
-  await page.keyboard.press('Meta+K');
+  await page.keyboard.press('ControlOrMeta+K');
   await page.keyboard.type('New worktree (no chat) in bob-api');
   await expect(page.getByRole('option', { name: /New worktree \(no chat\) in bob-api/ }).first()).toBeVisible();
 });

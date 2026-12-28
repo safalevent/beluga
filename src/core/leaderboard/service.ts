@@ -1,4 +1,4 @@
-import { readJson, writeJson } from '../../net/mesh/files.js';
+import { readJson, writeJsonSoon } from '../../net/mesh/files.js';
 import type { BoardDays, BoardTokens } from '../../shared/leaderboard.js';
 import { boardFrame, parseBoardFrame } from './protocol.js';
 
@@ -135,7 +135,7 @@ export class Leaderboard {
   private save(): void {
     if (!this.deps.file) return;
     try {
-      writeJson(this.deps.file, Object.fromEntries(this.theirs));
+      writeJsonSoon(this.deps.file, Object.fromEntries(this.theirs));
     } catch (err) {
       console.warn(`[leaderboard] couldn't save friends' numbers: ${err instanceof Error ? err.message : String(err)}`);
     }

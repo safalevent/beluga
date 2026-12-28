@@ -381,6 +381,8 @@ export const stuckInArchive = (ws: Workspace): boolean => ws.kind === 'worktree'
 /** A workspace as shown in the UI: record + live git status. */
 export interface Workspace extends WorkspaceRecord {
   readonly projectId: string;
+  /** Archived on a drive that isn't connected now ("E:"): it can't be restored or deleted until it is. */
+  readonly driveAway?: string;
   /** A worktree that exists in git but wasn't created by Beluga (e.g. by another tool). */
   readonly external: boolean;
   /**

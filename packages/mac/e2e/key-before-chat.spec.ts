@@ -45,6 +45,6 @@ test('on the project’s page', async ({ page }) => {
 test('on a new chat’s page', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('navigation', { name: 'Sidebar' }).waitFor();
-  await page.keyboard.press('Meta+n');
+  await page.keyboard.press('ControlOrMeta+n');
   await keepAndStart(page, page.locator('textarea[data-composer]'), 'DRAFT_TEST');
 });

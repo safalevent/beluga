@@ -14,7 +14,7 @@ const settings = (page: Page) => page.getByRole('dialog', { name: 'Settings' });
 test('Your Computers lists the demo’s Mac mini and build-box, with Run New Work On and Add a Computer', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('navigation', { name: 'Sidebar' })).toBeVisible();
-  await page.keyboard.press('Meta+,');
+  await page.keyboard.press('ControlOrMeta+,');
   const pane = settings(page);
   await pane.getByRole('button', { name: 'Devices', exact: true }).click();
 
@@ -43,7 +43,7 @@ test('Your Computers lists the demo’s Mac mini and build-box, with Run New Wor
 test('a factory’s invite pasted in Add a Computer opens Join a Factory with it filled', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('navigation', { name: 'Sidebar' })).toBeVisible();
-  await page.keyboard.press('Meta+,');
+  await page.keyboard.press('ControlOrMeta+,');
   const pane = settings(page);
   await pane.getByRole('button', { name: 'Devices', exact: true }).click();
   await pane.getByRole('button', { name: 'Add a Computer…' }).click();
@@ -67,7 +67,7 @@ test('a factory’s invite pasted in Add a Computer opens Join a Factory with it
 test('Set Up installs and signs a computer in from this Mac, each step shown', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('navigation', { name: 'Sidebar' })).toBeVisible();
-  await page.keyboard.press('Meta+,');
+  await page.keyboard.press('ControlOrMeta+,');
   const pane = settings(page);
   await pane.getByRole('button', { name: 'Devices', exact: true }).click();
   const aws = pane.locator('[data-machine="de30a1c0ffee0002"]');
@@ -106,7 +106,7 @@ test('a computer’s worktree opens in the pane, tagged, and keeps its own state
   await expect(tag).toHaveCount(0);
 
   // The build-box's, from Your Computers.
-  await page.keyboard.press('Meta+,');
+  await page.keyboard.press('ControlOrMeta+,');
   const pane = settings(page);
   await pane.getByRole('button', { name: 'Devices', exact: true }).click();
   await pane.getByRole('button', { name: 'Open webhook-retries on build-box' }).click();
@@ -262,7 +262,7 @@ test('a chat outside a project starts on the picked computer, and on Run New Wor
   await page.getByRole('button', { name: /^Runs on / }).click();
   await page.getByRole('menu', { name: 'Runs on' }).getByRole('menuitem', { name: /^This Mac/ }).click();
   await page.evaluate(() => localStorage.removeItem('beluga.runsOn.v1'));
-  await page.keyboard.press('Meta+,');
+  await page.keyboard.press('ControlOrMeta+,');
   const settings = page.getByRole('dialog', { name: 'Settings' });
   await settings.getByRole('button', { name: 'Devices', exact: true }).click();
   await settings.getByRole('combobox', { name: 'Run New Work On' }).click();
@@ -278,7 +278,7 @@ test('a chat outside a project starts on the picked computer, and on Run New Wor
   await expect(machineTag(page, 'Mac mini at home')).toBeVisible({ timeout: 20_000 });
 
   // Back to This Mac for what comes after.
-  await page.keyboard.press('Meta+,');
+  await page.keyboard.press('ControlOrMeta+,');
   await settings.getByRole('button', { name: 'Devices', exact: true }).click();
   await settings.getByRole('combobox', { name: 'Run New Work On' }).click();
   await page.getByRole('option', { name: 'This Mac' }).click();

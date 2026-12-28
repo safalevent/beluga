@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { execFile } from './proc.js';
 import { copyFileSync, existsSync, mkdirSync, promises as fs, realpathSync, statSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

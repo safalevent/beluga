@@ -19,7 +19,7 @@ async function open(page: Page, name: string, project = 'bob-api'): Promise<void
 test('a message past the limit waits for a free Claude, and says so', async ({ page }) => {
   await page.goto('/');
   await expect(sidebar(page)).toBeVisible();
-  await page.keyboard.press('Meta+,');
+  await page.keyboard.press('ControlOrMeta+,');
   const settings = page.getByRole('dialog');
   await settings.getByRole('button', { name: 'Advanced', exact: true }).click();
   await settings.getByRole('tab', { name: 'Limits', exact: true }).click();

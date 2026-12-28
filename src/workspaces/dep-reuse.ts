@@ -57,6 +57,15 @@ function readdirSafe(dir: string): string[] {
   }
 }
 
+/** The real folders in it (no links), from the listing alone: one lstat for each file held the engine up for a second in a big checkout. */
+function foldersIn(dir: string): string[] {
+  try {
+    return readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? [e.name] : []));
+  } catch {
+    return [];
+  }
+}
+
 const read = (file: string): string | undefined => {
   try {
     return readFileSync(file, 'utf8');
@@ -79,8 +88,8 @@ function foldersOf(root: string, depth = DEPTH): string[] {
   let level = [''];
   for (let d = 0; d < depth; d++) {
     level = level.flatMap((rel) =>
-      readdirSafe(path.join(root, rel))
-        .filter((n) => !SKIP.has(n) && !n.startsWith('.') && isRealDir(path.join(root, rel, n)))
+      foldersIn(path.join(root, rel))
+        .filter((n) => !SKIP.has(n) && !n.startsWith('.'))
         .map((n) => (rel ? `${rel}/${n}` : n)),
     );
     out.push(...level);
@@ -114,9 +123,9 @@ function nodeModulesOf(source: string, rel: string, otherRoots: readonly string[
   const walk = (at: string, depth: number): void => {
     if (has(join(source, at, 'node_modules')) && isRealDir(join(source, at, 'node_modules'))) out.push(at ? `${at}/node_modules` : 'node_modules');
     if (depth >= DEPTH + 1) return;
-    for (const n of readdirSafe(join(source, at))) {
+    for (const n of foldersIn(join(source, at))) {
       const child = at ? `${at}/${n}` : n;
-      if (SKIP.has(n) || n.startsWith('.') || otherRoots.includes(child) || !isRealDir(join(source, child))) continue;
+      if (SKIP.has(n) || n.startsWith('.') || otherRoots.includes(child)) continue;
       walk(child, depth + 1);
     }
   };

@@ -1,4 +1,5 @@
 import { networkInterfaces } from 'node:os';
+import { LateWatch } from '../../core/awake-clock.js';
 import type { NetReach } from './views.js';
 
 /**
@@ -10,7 +11,7 @@ import type { NetReach } from './views.js';
  * hours, while it still announces itself. Nothing else notices: each link only sees its own dials fail.
  *
  * This watch notices three things, every `tickMs`:
- * - the Mac woke (a tick came much later than planned),
+ * - the Mac woke (a tick came much later than planned, and not because the engine was stalled),
  * - the network interfaces changed (their addresses),
  * - nobody this Mac wants to be linked with is linked, for a long time.
  * After a wake or a change it redials everyone at once (`kick`). When still nobody is linked a little
@@ -46,7 +47,7 @@ export interface NetWatchOptions {
   readonly now?: () => number;
 }
 
-/** A tick this many times later than planned means the Mac slept. */
+/** A tick this many times its period after the last one means the Mac slept, or the engine was stalled. */
 const LATE = 3;
 
 /** The addresses of the interfaces that are up, sorted: what a change of network changes. */
@@ -66,7 +67,7 @@ export class NetWatch {
   private readonly now: () => number;
   private readonly fingerprint: () => string;
   private timer: NodeJS.Timeout | undefined;
-  private lastTick: number;
+  private late: LateWatch;
   private lastPrint: string;
   /** When to check whether a kick worked (after a wake or a change). */
   private checkAt: number | undefined;
@@ -81,14 +82,14 @@ export class NetWatch {
   constructor(private readonly opts: NetWatchOptions) {
     this.now = opts.now ?? Date.now;
     this.fingerprint = opts.fingerprint ?? interfaceFingerprint;
-    this.lastTick = this.now();
+    this.late = new LateWatch(opts.tickMs, this.now);
     this.lastPrint = this.safePrint();
     this.stuckWait = opts.stuckMs;
   }
 
   start(): void {
     if (this.timer || this.stopped) return;
-    this.lastTick = this.now();
+    this.late = new LateWatch(this.opts.tickMs, this.now);
     this.timer = setInterval(() => this.tick(), this.opts.tickMs);
     this.timer.unref?.();
   }
@@ -108,8 +109,10 @@ export class NetWatch {
   tick(): void {
     if (this.stopped) return;
     const now = this.now();
-    const woke = now - this.lastTick > this.opts.tickMs * LATE;
-    this.lastTick = now;
+    const { slept, stalled } = this.late.look();
+    const tooLate = this.opts.tickMs * (LATE - 1);
+    const woke = slept > tooLate;
+    if (stalled > this.opts.tickMs) this.opts.log?.(`network: the engine was stalled for ${Math.round(stalled / 1000)} s (the computer didn’t sleep): links stay`);
     const print = this.safePrint();
     const changed = print !== this.lastPrint;
     this.lastPrint = print;

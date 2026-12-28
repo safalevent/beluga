@@ -1,4 +1,5 @@
-import { type ChildProcess, spawn } from 'node:child_process';
+import type { ChildProcess } from 'node:child_process';
+import { spawn } from '../core/proc.js';
 import { existsSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { COMPILE_CHILD } from './compile-child.js';

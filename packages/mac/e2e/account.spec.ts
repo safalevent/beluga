@@ -27,7 +27,7 @@ test('Save, Sign Out, Sign In, Switch and Forget each work from the window and s
   await page.setViewportSize({ width: 1280, height: 820 });
   await page.goto('/');
   await expect(page.getByRole('navigation', { name: 'Sidebar' })).toBeVisible();
-  await page.keyboard.press('Meta+,');
+  await page.keyboard.press('ControlOrMeta+,');
   const settings = page.getByRole('dialog', { name: 'Settings' });
   await settings.getByRole('button', { name: 'Account', exact: true }).click();
   await expect(settings.getByText('Kayra', { exact: true })).toBeVisible();
@@ -84,7 +84,7 @@ test('Save, Sign Out, Sign In, Switch and Forget each work from the window and s
   await expect(screen).toHaveCount(0);
 
   // Forget the other account, from its •••.
-  await page.keyboard.press('Meta+,');
+  await page.keyboard.press('ControlOrMeta+,');
   await settings.getByRole('button', { name: 'Account', exact: true }).click();
   await settings.getByRole('button', { name: 'More for Kayra at Ratel' }).click();
   await page.getByRole('menuitem', { name: 'Forget This Account…' }).click();
@@ -96,7 +96,7 @@ test('Save, Sign Out, Sign In, Switch and Forget each work from the window and s
 test('a changed account file is refused with its own words, and you stay signed out', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('navigation', { name: 'Sidebar' })).toBeVisible();
-  await page.keyboard.press('Meta+,');
+  await page.keyboard.press('ControlOrMeta+,');
   const settings = page.getByRole('dialog', { name: 'Settings' });
   await settings.getByRole('button', { name: 'Account', exact: true }).click();
   await settings.getByRole('button', { name: 'More for your account' }).click();

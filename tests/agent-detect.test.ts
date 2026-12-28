@@ -69,7 +69,7 @@ describe('the runtimes as the pickers have them', () => {
 
   const bench = (found: Array<{ id: string } & RuntimeStatus>, local: { on: boolean }) => {
     const store = new Store(initialState('t', 'ask'));
-    const status = vi.fn(async () => found);
+    const status = vi.fn(async (_only?: readonly string[]) => found);
     const wb = new Workbench({
       store,
       controller: { manager: { list: [], find: () => undefined }, refresh: async () => undefined, open: () => undefined } as unknown as WorkspaceController,
@@ -107,6 +107,20 @@ describe('the runtimes as the pickers have them', () => {
     expect(again.find((r) => r.id === 'codex')).toMatchObject({ available: true, state: 'ready' });
     expect(again.find((r) => r.id === 'claude')).toMatchObject({ available: false, state: 'signed_out' });
     wb.stop();
+  });
+
+  it('asks again only those not ready, and waits longer each time', async () => {
+    vi.useFakeTimers();
+    const { wb, status } = bench([{ id: 'claude', state: 'ready', models: [] }, { id: 'codex', state: 'signed_out', fix: CODEX_SIGN_IN, models: [] }], { on: false });
+    await wb.checkAgents();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(status.mock.calls).toEqual([[undefined], [['codex']]]);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(status).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(status).toHaveBeenCalledTimes(3);
+    wb.stop();
+    vi.useRealTimers();
   });
 
   const signInBench = (platform: NodeJS.Platform, extra: Partial<ConstructorParameters<typeof Workbench>[0]> = {}) => {

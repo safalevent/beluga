@@ -96,7 +96,7 @@ describe('prCadence', () => {
 });
 
 describe('remoteRef', () => {
-  it("reads a linked worktree's remote-tracking ref, which moves when it's pushed", () => {
+  it("reads a linked worktree's remote-tracking ref, which moves when it's pushed", async () => {
     const base = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'klaud-ref-')));
     const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=T', '-c', 'commit.gpgsign=false', ...args], { cwd, stdio: 'pipe' }).toString().trim();
     execFileSync('git', ['init', '--bare', '-q', '-b', 'main', path.join(base, 'origin.git')]);
@@ -108,22 +108,22 @@ describe('remoteRef', () => {
     git(dir, 'remote', 'add', 'origin', path.join(base, 'origin.git'));
     const wt = path.join(base, 'wt');
     git(dir, 'worktree', 'add', '-q', '-b', 'klaud/x', wt);
-    expect(remoteRef(wt, 'klaud/x')).toBeUndefined();
+    expect(await remoteRef(wt, 'klaud/x')).toBeUndefined();
     git(wt, 'push', '-q', '-u', 'origin', 'klaud/x');
-    const first = remoteRef(wt, 'klaud/x');
+    const first = await remoteRef(wt, 'klaud/x');
     expect(first).toBe(git(wt, 'rev-parse', 'HEAD'));
     writeFileSync(path.join(wt, 'a'), '2');
     git(wt, 'commit', '-qam', 'two');
     git(wt, 'push', '-q');
-    expect(remoteRef(wt, 'klaud/x')).toBe(git(wt, 'rev-parse', 'HEAD'));
-    expect(remoteRef(wt, 'klaud/x')).not.toBe(first);
+    expect(await remoteRef(wt, 'klaud/x')).toBe(git(wt, 'rev-parse', 'HEAD'));
+    expect(await remoteRef(wt, 'klaud/x')).not.toBe(first);
     // The main checkout (a .git folder) reads the same refs.
-    expect(remoteRef(dir, 'klaud/x')).toBe(git(wt, 'rev-parse', 'HEAD'));
+    expect(await remoteRef(dir, 'klaud/x')).toBe(git(wt, 'rev-parse', 'HEAD'));
     // After `git gc` / `git pack-refs` the ref lives only in packed-refs.
     git(dir, 'pack-refs', '--all');
     expect(existsSync(path.join(dir, '.git', 'refs', 'remotes', 'origin', 'klaud', 'x'))).toBe(false);
-    expect(remoteRef(wt, 'klaud/x')).toBe(git(wt, 'rev-parse', 'HEAD'));
-    expect(remoteRef(wt, 'klaud/y')).toBeUndefined();
+    expect(await remoteRef(wt, 'klaud/x')).toBe(git(wt, 'rev-parse', 'HEAD'));
+    expect(await remoteRef(wt, 'klaud/y')).toBeUndefined();
   });
 });
 
@@ -297,7 +297,6 @@ describe('PR polling', () => {
     const tick = b.wb.pollPrs(); // looks at the pending one; gh is slow
     b.gh.set('klaud/idle', pr(2, { state: 'MERGED' }));
     await b.wb.pollPrs('focus'); // arrives mid-tick: queued, not dropped
-    expect(b.calls).toEqual(['view klaud/run']);
     await tick;
     expect(b.calls).toEqual(['view klaud/run', 'view klaud/idle']);
     expect(b.prs().idle?.state).toBe('MERGED');

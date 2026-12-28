@@ -51,7 +51,7 @@ describe('sweepAttachments', () => {
   });
 
   it('any place Beluga keeps a message keeps the image: DMs, groups, the board, sentinels, queued messages', async () => {
-    const places = ['dms/bob.json', 'groups/g1/log.jsonl', 'board.json', 'sentinel/chat/chats/x/history.json', 'outbox.json', 'tasks/tasks.json'];
+    const places = ['dms/bob.json', 'groups/g1/log.jsonl', 'board.json', 'sentinel/chat/chats/x/history.json', 'outbox.json', 'tasks/tasks.json', 'history/wt-2.json.next'];
     const imgs = places.map((rel, i) => {
       const name = `20261101-09000${i}-dddd.png`;
       save(rel, `{"text":"${link(name).replace(/"/g, '\\"')}"}`);

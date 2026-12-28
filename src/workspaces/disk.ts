@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { execFile } from '../core/proc.js';
 import { lstat, readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
 export { formatBytes } from '../shared/format.js';

@@ -84,7 +84,7 @@ test('full size: no second copy in the panel, the panel steps aside and comes ba
 
 test('showing the panel yourself while a file is full size: the tree, without the file again', async ({ page }) => {
   await openGuide(page);
-  await page.keyboard.press('Meta+Alt+0');
+  await page.keyboard.press('ControlOrMeta+Alt+0');
   await expect(aside(page)).toHaveAttribute('aria-hidden', 'false');
   await expect(panel(page).getByRole('treeitem', { name: 'GUIDE.md' })).toBeVisible();
   await expect(panel(page).getByRole('region', { name: 'GUIDE.md' })).toHaveCount(0);
@@ -220,7 +220,7 @@ test('a long code file full size: line numbers, scrolling, wrap, and ⌘F', asyn
   await expect(file.getByRole('button', { name: 'Don’t wrap long lines' })).toHaveAttribute('aria-pressed', 'true');
   await file.getByRole('button', { name: 'Don’t wrap long lines' }).click();
   // Find: every match counted, Return goes to the next.
-  await page.keyboard.press('Meta+F');
+  await page.keyboard.press('ControlOrMeta+F');
   const find = page.getByRole('search', { name: 'Find in this file' });
   await expect(find.getByRole('textbox')).toBeFocused();
   await find.getByRole('textbox').fill('PaymentError');
@@ -242,7 +242,7 @@ test('a diff full size: the panel steps aside, with no second copy of it', async
   await diff.getByRole('button', { name: 'Open in full', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Back to Chat' })).toBeVisible();
   await expect(aside(page)).toHaveAttribute('aria-hidden', 'true');
-  await page.keyboard.press('Meta+Alt+0');
+  await page.keyboard.press('ControlOrMeta+Alt+0');
   await expect(panel(page).getByRole('listbox', { name: 'Changed files' })).toBeVisible();
   await expect(panel(page).getByRole('region', { name: 'Changes in server.ts' })).toHaveCount(0);
   await page.keyboard.press('Escape');

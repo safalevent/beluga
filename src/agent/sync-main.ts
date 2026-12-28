@@ -1,7 +1,7 @@
-import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { gitEnv } from '../workspaces/git.js';
+import { unmergedFiles } from '../workspaces/git-index.js';
 import { mergeComment } from '../workspaces/plastic-tasks.js';
 import { HARMLESS_REDIRECT, isReadOnlyCommand, segments, words } from './read-only.js';
 import { THIS_COMPUTER } from '../shared/assistant.js';
@@ -385,16 +385,7 @@ export function syncProbes(cwd: string, target: { branch: string; upstream: stri
     conflicted: (absPath) => {
       // Plastic's conflicts aren't git's: a file of the main folder with conflict markers in it.
       if (target.plastic && path.resolve(absPath).startsWith(path.resolve(cwd) + path.sep) && hasMarkers(absPath)) return true;
-      try {
-        // -z: a name git would quote (non-ASCII, core.quotepath) comes as it is.
-        const out = execFileSync('git', ['--no-optional-locks', 'diff', '--name-only', '-z', '--diff-filter=U'], { windowsHide: true, cwd, env: { ...process.env, ...gitEnv(cwd) }, encoding: 'utf8', timeout: 10_000, stdio: ['ignore', 'pipe', 'ignore'] });
-        return out
-          .split('\0')
-          .filter(Boolean)
-          .some((f) => path.resolve(cwd, f) === path.resolve(cwd, absPath));
-      } catch {
-        return false;
-      }
+      return unmergedFiles(gitDir).has(path.relative(root, path.resolve(cwd, absPath)).split(path.sep).join('/'));
     },
   };
 }

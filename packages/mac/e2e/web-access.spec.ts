@@ -30,7 +30,7 @@ function ask(port: number, method: string, urlPath: string, headers: Record<stri
 test('Web access: off by default, then this computer, Tailscale, the join link as a QR, and Remove', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('navigation', { name: 'Sidebar' })).toBeVisible();
-  await page.keyboard.press('Meta+,');
+  await page.keyboard.press('ControlOrMeta+,');
   const pane = settings(page);
   await pane.getByRole('button', { name: 'Advanced', exact: true }).click();
 

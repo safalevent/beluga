@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, renameSync } from 'node:fs';
 import path from 'node:path';
+import { landWaiting } from '../core/place-file.js';
 import { type Identity, generateIdentity, saveIdentity } from '../net/crypto.js';
 import { LEASE_FOLDERS, NETWORK_DIRS, NETWORK_FILES } from './network-files.js';
 import { type CopyView, acceptHardware, copyViewOf, takeHeld } from './copy-check.js';
@@ -78,6 +79,7 @@ export function startFresh(session: object, dir: string, here: CopyHere): CopyCh
   if (!copyViewOf(session).copied) return { copied: false };
   const at = new Date((here.now ?? Date.now)()).toISOString().slice(0, 19).replace(/[:T]/g, '-');
   const keptIn = path.join(dir, `copied-account-${at}`);
+  landWaiting(dir);
   mkdirSync(keptIn, { recursive: true, mode: 0o700 });
   for (const name of ACCOUNT_FILES) {
     const from = path.join(dir, name);

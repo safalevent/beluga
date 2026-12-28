@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawn } from './proc.js';
 import path from 'node:path';
 
 /** What to run to open or reveal something: the program, its arguments, and whether they go to it as written. */

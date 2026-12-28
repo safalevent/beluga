@@ -5,6 +5,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 /** Every start of `git`, by any way a process is started: a Plastic project must never make one (B2-98). */
 const gitCalls = vi.hoisted(() => [] as string[][]);
+// What the engine starts on Windows goes through another thread, where this mock isn't.
+vi.mock('../src/core/proc.js', () => import('node:child_process'));
 vi.mock('node:child_process', async (original) => {
   const real = await original<typeof import('node:child_process')>();
   const guard = <F extends (...a: never[]) => unknown>(fn: F): F =>

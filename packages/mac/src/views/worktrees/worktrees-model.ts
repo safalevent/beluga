@@ -145,7 +145,7 @@ export function archivedRows(state: State): WorktreeRow[] {
         // Who made it still matters (deleting another tool's keeps its branch); not the sub-agent's conversation.
         const by = worktreeOrigin(ws);
         const made: MadeBy = by === 'beluga' ? { kind: 'beluga', label: 'Beluga' } : by === 'agent' ? { kind: 'agent', label: 'Sub-agent' } : { kind: 'outside', label: 'Made outside Beluga' };
-        return { ws, project, madeBy: made, work: { done: true, label: 'Archived' }, archived: { ...kept, restorable: Boolean(a || ws.branch) } };
+        return { ws, project, madeBy: made, work: { done: true, label: 'Archived' }, archived: { ...kept, restorable: !ws.driveAway && Boolean(a || ws.branch) } };
       }),
   );
   return rows.sort((a, b) => (b.archived?.at ?? b.ws.createdAt) - (a.archived?.at ?? a.ws.createdAt) || a.ws.name.localeCompare(b.ws.name));
@@ -162,7 +162,7 @@ export const putAwayLately = (rows: readonly WorktreeRow[], now: number): Worktr
 export function archivedText(r: WorktreeRow, format: (bytes: number) => string): { restore: string; remove: string } {
   const a = r.archived;
   if (!a) return { restore: '', remove: '' };
-  const restore = !a.restorable ? 'Can’t come back: there’s no archive and no branch to make it from' : r.ws.archive ? 'Restore brings it back as it was, uncommitted work included' : `Restore makes it again from its branch ${r.ws.branch ?? ''}`.trim();
+  const restore = r.ws.driveAway ? `Its archive is on drive ${r.ws.driveAway}, which isn’t connected. Connect it to restore or delete it` : !a.restorable ? 'Can’t come back: there’s no archive and no branch to make it from' : r.ws.archive ? 'Restore brings it back as it was, uncommitted work included' : `Restore makes it again from its branch ${r.ws.branch ?? ''}`.trim();
   const saved = r.ws.archive ? `its archive (uncommitted work and files of yours${a.keptBytes ? `, ${format(a.keptBytes)}` : ''})` : '';
   const branch = r.ws.branch && r.madeBy.kind === 'beluga' ? `its branch ${r.ws.branch} (commits only there)` : '';
   const lost = [saved, branch, 'its conversation'].filter(Boolean);

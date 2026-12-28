@@ -1,7 +1,7 @@
 import type { AskOwner } from '../external/adapters/mcp-tools.js';
 import { externalOf } from '../external/registry.js';
 import { TransferRegistry } from './transfer/registry.js';
-import { execFile } from 'node:child_process';
+import { execFile } from './proc.js';
 import { removeSubscriptionHome, shareSignIns, subscriptionEnv } from '../agent/runtime/subscription-home.js';
 import { onSignIn } from '../agent/runtime/routing-env.js';
 import type { SignInEnv } from '../agent/runtime/types.js';
@@ -224,11 +224,11 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
         // Your agents (Claude Code signed in? Codex installed and signed in?): only with the real runtimes (never the demo's or a test's).
         ...(opts.runtime
           ? {
-              runtimeStatus: async () => (await import('../agent/runtime/registry.js')).runtimeStatuses({ signInEnv: (id) => subscriptions.defaultEnv(id) }),
+              runtimeStatus: async (only?: readonly string[]) => (await import('../agent/runtime/registry.js')).runtimeStatuses({ signInEnv: (id) => subscriptions.defaultEnv(id), ...(only ? { only } : {}) }),
               signInCommand: async (id: string, its?: Readonly<Record<string, string>>) => (await import('../agent/runtime/registry.js')).signInCommand(id, its),
             }
           : opts.alsoRuntimes?.some((r) => r.status)
-            ? { runtimeStatus: () => Promise.all(opts.alsoRuntimes!.filter((r) => r.status).map(async (r) => ({ id: r.id, ...(await r.status!()) }))) }
+            ? { runtimeStatus: (only?: readonly string[]) => Promise.all(opts.alsoRuntimes!.filter((r) => r.status && (!only || only.includes(r.id))).map(async (r) => ({ id: r.id, ...(await r.status!()) }))) }
             : {}),
         findPr: opts.findPr,
         hasGh: opts.hasGh,

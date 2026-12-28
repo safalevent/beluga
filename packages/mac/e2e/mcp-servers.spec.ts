@@ -9,7 +9,7 @@ import { expect, test } from './fixtures.js';
 test('Settings › Agent lists your MCP servers and signs you in to one', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('navigation', { name: 'Sidebar' })).toBeVisible();
-  await page.keyboard.press('Meta+,');
+  await page.keyboard.press('ControlOrMeta+,');
   const settings = page.getByRole('dialog');
   await settings.getByRole('button', { name: 'Agent', exact: true }).click();
   await settings.getByRole('tab', { name: 'Agents & Accounts', exact: true }).click();

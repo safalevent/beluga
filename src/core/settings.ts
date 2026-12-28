@@ -1,8 +1,9 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { type AgentRef, CLAUDE_AGENT } from '../protocol.js';
 import { belugaHome } from './home.js';
+import { placeFile, readNewest } from './place-file.js';
 
 export { THEMES, TRUST_LEVELS, EFFORTS, NotifySettings, Settings } from '../shared/settings-schema.js';
 export type { ThemeName, TrustLevel, Effort } from '../shared/settings-schema.js';
@@ -13,7 +14,7 @@ export const settingsPath = (): string => path.join(belugaHome(), 'settings.json
 export function loadSettings(file: string = settingsPath()): Settings {
   let raw: unknown;
   try {
-    raw = JSON.parse(readFileSync(file, 'utf8'));
+    raw = JSON.parse(readNewest(file));
   } catch {
     return Settings.parse({});
   }
@@ -44,7 +45,7 @@ export function saveSettings(patch: Partial<Settings>, file: string = settingsPa
   mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
   writeFileSync(tmp, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 });
-  renameSync(tmp, file);
+  placeFile(tmp, file);
   return next;
 }
 

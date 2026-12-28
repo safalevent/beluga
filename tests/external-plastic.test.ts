@@ -12,6 +12,8 @@ import { fakeCm, fakeShelve } from './fake-cm.js';
 
 // git and gh are written down if anything runs them (nothing should).
 const ran = vi.hoisted(() => [] as string[]);
+// What the engine starts on Windows goes through another thread, where this mock isn't.
+vi.mock('../src/core/proc.js', () => import('node:child_process'));
 vi.mock('node:child_process', async (importReal) => {
   const real = await importReal<typeof import('node:child_process')>();
   const { promisify } = await import('node:util');

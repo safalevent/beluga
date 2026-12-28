@@ -2,7 +2,8 @@ import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { z } from 'zod';
 import { ExtrasSchema, parseExtras } from './extras.js';
-import { appendLine, readJson, readLines, safeName, writeJson } from './files.js';
+import { savedFile, savedLines } from '../../core/place-file.js';
+import { appendLine, appendLineSoon, readJson, readLines, safeName, writeJson, writeJsonSoon } from './files.js';
 import { mergeDmLog } from './moves.js';
 import type { ChatExtras } from './views.js';
 
@@ -189,7 +190,7 @@ export class DmBook {
     this.saveOutbox(this.outbox.filter((o) => o !== waiting));
     const c = this.load(peerId);
     c.delivered.add(id);
-    appendLine(this.file(peerId), { ack: id });
+    appendLineSoon(this.file(peerId), { ack: id });
     return c.messages.find((m) => m.id === id);
   }
 
@@ -200,7 +201,7 @@ export class DmBook {
   seenBy(peerId: string, id: string): Dm[] {
     const c = this.load(peerId);
     const fresh = this.markSeen(c, peerId, id);
-    if (fresh.length) appendLine(this.file(peerId), { seen: id });
+    if (fresh.length) appendLineSoon(this.file(peerId), { seen: id });
     return fresh;
   }
 
@@ -340,7 +341,17 @@ export class DmBook {
     c.messages.push(dm);
     c.byId.set(dm.id, dm);
     c.ids.add(dm.id);
-    appendLine(this.file(peerId), lineOf(dm));
+    appendLineSoon(this.file(peerId), lineOf(dm));
+  }
+
+  /** Once this conversation's messages so far are on the disk: before the friend is told theirs arrived, and drops it. */
+  kept(peerId: string): Promise<void> {
+    return savedLines(this.file(peerId));
+  }
+
+  /** Once what you wrote to them is on the disk: in the conversation, and in the outbox until they have it. */
+  async sentKept(peerId: string): Promise<void> {
+    await Promise.all([this.kept(peerId), savedFile(path.join(this.dir, 'outbox.json'))]);
   }
 
   private drop(c: Conversation, id: string): void {
@@ -539,7 +550,7 @@ export class DmBook {
 
   private saveOutbox(next: readonly Outgoing[]): void {
     this.outbox = next;
-    writeJson(path.join(this.dir, 'outbox.json'), next);
+    writeJsonSoon(path.join(this.dir, 'outbox.json'), next);
   }
 
   private saveChanges(next: readonly DmChange[]): void {

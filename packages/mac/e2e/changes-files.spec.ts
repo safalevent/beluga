@@ -105,7 +105,7 @@ test('Files opens a PDF (no more “binary file”), and in full it has zoom', a
 test('the full-size diff has Preview next to Unified and Split', async ({ page }) => {
   await openHero(page);
   await pickChange(page, /README\.md/);
-  await page.keyboard.press('Meta+Enter');
+  await page.keyboard.press('ControlOrMeta+Enter');
   const main = page.getByRole('main');
   await expect(main.getByRole('tablist', { name: 'Layout' }).getByRole('tab')).toHaveText(['Unified', 'Split', 'Preview']);
   await main.getByRole('tab', { name: 'Preview' }).click();

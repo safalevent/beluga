@@ -109,7 +109,7 @@ test('dragging a project reorders it, and the order stays after a reload', async
   expect(await top(project(page, 'arr-two'))).toBeLessThan(await top(project(page, 'arr-one')));
   // And with the keyboard: ⌃⌘↓ moves it back down past arr-one.
   await project(page, 'arr-two').focus();
-  await page.keyboard.press('Control+Meta+ArrowDown');
+  await page.keyboard.press(process.platform === 'darwin' ? 'Control+Meta+ArrowDown' : 'Alt+Shift+ArrowDown');
   await expect.poll(async () => (await top(project(page, 'arr-one'))) < (await top(project(page, 'arr-two')))).toBe(true);
 });
 

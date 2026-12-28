@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, utimesSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -27,6 +27,7 @@ const sh = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.
 
 let store: Store;
 let ctl: WorkspaceController;
+let wsStore: WorkspaceStore;
 
 beforeEach(async () => {
   const base = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'beluga-asked-')));
@@ -36,7 +37,7 @@ beforeEach(async () => {
   writeFileSync(path.join(repo, 'a.txt'), 'one\n');
   sh(repo, 'add', '.');
   sh(repo, 'commit', '-m', 'init');
-  const wsStore = new WorkspaceStore(path.join(base, 'home'));
+  wsStore = new WorkspaceStore(path.join(base, 'home'));
   wsStore.saveConfig({ roots: [path.join(base, 'code')], projects: [], hidden: [] });
   store = new Store(initialState('room'));
   ctl = new WorkspaceController({
@@ -68,7 +69,14 @@ describe('askedBy on work', () => {
 
   it('a fork and a thread of asked work keep it', async () => {
     const tree = await runAsAsker(MAC, () => ctl.newWorktree(projectId(), 'asked-tree', { quiet: true }));
+    // Its newest history still waits for another program to let go of the file (Windows: core/place-file.ts).
+    const said = wsStore.historyFile(tree!.id);
+    mkdirSync(path.dirname(said), { recursive: true });
+    writeFileSync(said, '["old"]');
+    utimesSync(said, 1, 1);
+    writeFileSync(process.platform === 'win32' ? `${said}.next` : said, '["old","new"]');
     const fork = await ctl.fork(tree!.id, 'its-fork');
+    expect(readFileSync(wsStore.historyFile(fork!.id), 'utf8')).toBe('["old","new"]');
     expect(shown(fork!.id)?.askedBy).toEqual(MAC);
     const thread = { parent: `ws:${tree!.id}`, parentTitle: 'asked-tree', root: `ws:${tree!.id}`, depth: 1, task: 't', startedAt: 1, owed: [] };
     const child = await ctl.newChat(projectId(), 'a thread', undefined, { quiet: true, thread });

@@ -17,7 +17,7 @@ const timings: Record<string, number> = {};
 async function openThere(page: Page): Promise<void> {
   await page.goto('/');
   await expect(page.getByRole('navigation', { name: 'Sidebar' })).toBeVisible();
-  await page.keyboard.press('Meta+,');
+  await page.keyboard.press('ControlOrMeta+,');
   const settings = page.getByRole('dialog', { name: 'Settings' });
   await settings.getByRole('button', { name: 'Devices', exact: true }).click();
   await settings.getByRole('button', { name: 'Open webhook-retries on build-box' }).click();

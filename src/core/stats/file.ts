@@ -2,11 +2,12 @@
  * ~/.beluga/stats.json: your stats (shared/stats.ts), plus what the counter needs to count only
  * what's new: each workspace's tokens when last seen, and what was already backfilled.
  */
-import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 import { STAT_KEYS, type StatsSnapshot, dayStart, isRealTime } from '../../shared/stats.js';
 import { belugaHome } from '../home.js';
+import { readNewest } from '../place-file.js';
 
 const Counts = z.object(Object.fromEntries(STAT_KEYS.map((k) => [k, z.number().min(0).optional()])) as Record<(typeof STAT_KEYS)[number], z.ZodOptional<z.ZodNumber>>);
 const Day = z.record(z.string(), z.record(z.string(), Counts));
@@ -48,7 +49,7 @@ export function loadStats(file: string, now: number): StatsFile {
   if (!existsSync(file)) return emptyStats(now);
   let raw: unknown;
   try {
-    raw = JSON.parse(readFileSync(file, 'utf8'));
+    raw = JSON.parse(readNewest(file));
   } catch {
     keepCopy(file, now);
     return emptyStats(now);
@@ -107,13 +108,6 @@ export function salvage(raw: unknown, now: number): StatsFile {
     prsAt: goodEntries(o.prsAt, z.number()),
     plan,
   };
-}
-
-export function saveStats(data: StatsFile, file: string): void {
-  mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, JSON.stringify(data), { mode: 0o600 });
-  renameSync(tmp, file);
 }
 
 /**

@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { readNewest } from '../core/place-file.js';
 import { writeJson } from './store.js';
 
 /**
@@ -21,7 +22,7 @@ export class Turns {
 
   constructor(private readonly file: string) {
     try {
-      const raw = JSON.parse(readFileSync(file, 'utf8')) as Record<string, TurnLine>;
+      const raw = JSON.parse(readNewest(file)) as Record<string, TurnLine>;
       this.lines = Object.fromEntries(Object.entries(raw).filter(([, l]) => l && Array.isArray(l.waiting)));
     } catch {
       this.lines = {};

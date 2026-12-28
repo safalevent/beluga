@@ -81,6 +81,10 @@ describe('the Worktrees page', () => {
     // Another tool's branch is never deleted.
     expect(archivedText(of('theirs'), fmt).remove).toBe('Deleting loses its conversation.');
     expect(archivedText(of('lost'), fmt).restore).toMatch(/Can’t come back/);
+    // On a drive that isn't connected: it's said, and nothing is offered that would lose it.
+    const [away] = archivedRows({ ...state, projects: [{ ...project, workspaces: [ws('far', { archived: true, driveAway: 'E:', archive: { freedBytes: 0, keptBytes: 1, remake: [], at: 5 } })] }] } as never);
+    expect(away!.archived?.restorable).toBe(false);
+    expect(archivedText(away!, fmt).restore).toMatch(/drive E:, which isn’t connected/);
     // Only under Archived, and only they are.
     const both = [...rows, ...put];
     expect(filterRows(both, 'archived').map((r) => r.ws.id).sort()).toEqual(['lost', 'old', 'smart', 'theirs']);

@@ -4,6 +4,7 @@ import { constants, promises as fs, readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { z } from 'zod';
+import { readNewest } from '../core/place-file.js';
 import { isChromeTool } from '../agent/chrome.js';
 import type { OwnTool, OwnTools } from '../agent/own-tools.js';
 import { insideFolder, mentionsSecret } from '../agent/policy.js';
@@ -242,7 +243,7 @@ export class FactoryAsks {
 
   always(): FactoryAlways[] {
     try {
-      const kept = Kept.safeParse(JSON.parse(readFileSync(this.deps.file, 'utf8')));
+      const kept = Kept.safeParse(JSON.parse(readNewest(this.deps.file)));
       return kept.success ? kept.data.always : [];
     } catch {
       return [];

@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -6,48 +6,29 @@ import type { ProjectsConfig, ScratchEntry, WorkspaceRecord } from './types.js';
 
 export { belugaHome } from '../core/home.js';
 import { belugaHome } from '../core/home.js';
+import { placeFile, readNewest, saveNow, saveSoon, savedFile } from '../core/place-file.js';
 
 export const DEFAULT_ROOTS = ['Projects', 'projects', 'code', 'Code', 'dev', 'src', 'Developer', 'GitHub', 'repos', 'workspace'].map((d) => path.join(os.homedir(), d));
 
 function readJson<T>(file: string, fallback: T): T {
   try {
-    return JSON.parse(readFileSync(file, 'utf8')) as T;
+    return JSON.parse(readNewest(file)) as T;
   } catch {
     return fallback;
   }
 }
 
+/** Whole or not at all; while another program holds the file, the save waits beside it (place-file.ts). */
 export function writeJson(file: string, value: unknown): void {
   mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.tmp`;
+  const tmp = `${file}.${process.pid}.${++writes}.tmp`;
   writeFileSync(tmp, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
   try {
-    replaceFileSync(tmp, file);
+    placeFile(tmp, file);
   } catch (err) {
     rmSync(tmp, { force: true });
     throw err;
   }
-}
-
-/** Windows refuses to replace a file for a moment while another process reads it (Defender, the indexer, another reader). */
-const HELD = new Set(['EPERM', 'EACCES', 'EBUSY']);
-const REPLACE_WAITS_MS = [20, 50, 100, 200, 400, 800];
-const pause = (ms: number): void => void Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-
-/**
- * Put `from` in place of `to`. On Windows, a held file is tried again a few times (as graceful-fs
- * does): without this, a save (an archive's `archived: true`) could be lost and come back on restart.
- */
-export function replaceFileSync(from: string, to: string, { platform = process.platform, move = renameSync, wait = pause }: { platform?: NodeJS.Platform; move?: (a: string, b: string) => void; wait?: (ms: number) => void } = {}): void {
-  for (const ms of platform === 'win32' ? REPLACE_WAITS_MS : []) {
-    try {
-      return move(from, to);
-    } catch (err) {
-      if (!HELD.has((err as NodeJS.ErrnoException).code ?? '')) throw err;
-      wait(ms);
-    }
-  }
-  move(from, to);
 }
 
 /** Small JSON-file persistence for projects, workspaces and per-workspace chat history. */
@@ -71,8 +52,23 @@ export class WorkspaceStore {
     return { roots: raw.roots ?? DEFAULT_ROOTS, projects: raw.projects ?? [], hidden: raw.hidden ?? [], ...(Array.isArray(raw.removed) && raw.removed.length ? { removed: raw.removed.filter((r): r is string => typeof r === 'string') } : {}), groups: raw.groups ?? [], scripts: Object.fromEntries(Object.entries(raw.scripts ?? {}).map(([root, s]) => [root, s.setupAsks === undefined ? s : { ...s, setupAsks: nameOfMark(s.setupAsks) }])), approvedScripts: raw.approvedScripts ?? {}, refusedScripts: raw.refusedScripts ?? {}, ...(Array.isArray(raw.order) ? { order: raw.order.filter((k): k is string => typeof k === 'string') } : {}), ...(raw.gitDirs && typeof raw.gitDirs === 'object' ? { gitDirs: raw.gitDirs } : {}), ...(raw.movedTo && typeof raw.movedTo === 'object' ? { movedTo: raw.movedTo } : {}), ...(Array.isArray(raw.scratch) ? { scratch: scratchEntries(raw.scratch) } : {}), ...(movingOf(raw.moving) ?? {}) };
   }
 
-  saveConfig(config: ProjectsConfig): void {
-    writeJson(path.join(this.home, 'projects.json'), config);
+  private get configFile(): string {
+    return path.join(this.home, 'projects.json');
+  }
+
+  private get recordsFile(): string {
+    return path.join(this.home, 'workspaces.json');
+  }
+
+  /** Off the thread (saveSoon); `now`: on the disk before going on, for a mark the next step needs. */
+  saveConfig(config: ProjectsConfig, now = false): void {
+    saveSoon(this.configFile, () => `${JSON.stringify(config, null, 2)}\n`);
+    if (now) saveNow(this.configFile);
+  }
+
+  /** Once the records and the projects are on the disk: before a step that deletes, or that a restart undoes by them. */
+  async saved(): Promise<void> {
+    await Promise.all([savedFile(this.recordsFile), savedFile(this.configFile)]);
   }
 
   loadRecords(): WorkspaceRecord[] {
@@ -81,7 +77,7 @@ export class WorkspaceStore {
   }
 
   saveRecords(records: readonly WorkspaceRecord[]): void {
-    writeJson(path.join(this.home, 'workspaces.json'), { workspaces: records });
+    saveSoon(this.recordsFile, () => `${JSON.stringify({ workspaces: records }, null, 2)}\n`);
   }
 
   historyFile(id: string): string {
@@ -103,14 +99,15 @@ export class WorkspaceStore {
   async saveHistoryAsync(id: string, items: readonly unknown[], current: () => boolean = () => true): Promise<void> {
     const file = this.historyFile(id);
     await mkdir(path.dirname(file), { recursive: true });
-    const tmp = `${file}.${process.pid}.${++asyncWrites}.tmp`;
+    const tmp = `${file}.${process.pid}.${++writes}.tmp`;
     await writeFile(tmp, `${JSON.stringify(items, null, 2)}\n`, { mode: 0o600 });
     if (!current()) return void (await rm(tmp, { force: true }));
-    replaceFileSync(tmp, file);
+    placeFile(tmp, file);
   }
 }
 
-let asyncWrites = 0;
+/** Names the temp files apart. */
+let writes = 0;
 
 /** The scratch projects as projects.json has them (checked: an older Beluga, or a hand edit, may have written it). */
 function scratchEntries(raw: readonly unknown[]): ScratchEntry[] {

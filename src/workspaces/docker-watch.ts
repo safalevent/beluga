@@ -1,4 +1,6 @@
-import { type ChildProcess, spawn } from 'node:child_process';
+import type { ChildProcess } from 'node:child_process';
+import { readNewest } from '../core/place-file.js';
+import { spawn } from '../core/proc.js';
 import { type FSWatcher, existsSync, readFileSync, watch } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -372,7 +374,7 @@ function parsed(line: string): DockerEvent | undefined {
 
 function load(file: string): Book {
   try {
-    const raw = JSON.parse(readFileSync(file, 'utf8')) as Partial<Book>;
+    const raw = JSON.parse(readNewest(file)) as Partial<Book>;
     const engines = Object.entries(raw.engines ?? {}).filter(([, things]) => Array.isArray(things) && things.every((t) => typeof t?.id === 'string' && Array.isArray(t.links)));
     return { engines: Object.fromEntries(engines) };
   } catch {

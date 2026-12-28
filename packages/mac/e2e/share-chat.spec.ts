@@ -18,7 +18,7 @@ test('a plain chat is shared with a friend from its Share sheet, in words that f
   await page.goto('/');
   await expect(sidebar(page)).toBeVisible();
   await sidebar(page).getByRole('button', { name: 'trip plans' }).first().click();
-  await page.keyboard.press('Meta+Alt+4');
+  await page.keyboard.press('ControlOrMeta+Alt+4');
   await page.getByRole('button', { name: 'Share this chat' }).click();
   const sheet = page.getByRole('dialog', { name: /^Share “trip plans”/ });
   await expect(sheet).toContainText('People you add see this chat and can ask your agent.');

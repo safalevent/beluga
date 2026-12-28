@@ -17,7 +17,7 @@ async function openTerminalPage(page: Page): Promise<void> {
   await expect(sidebar(page)).toBeVisible();
   // (Right after a reload the window may not be listening yet: try again.)
   await expect(async () => {
-    await page.keyboard.press('Meta+Digit6');
+    await page.keyboard.press('ControlOrMeta+Digit6');
     await expect(page.locator('header').first()).toContainText('Terminal', { timeout: 1000 });
   }).toPass({ timeout: 10_000 });
 }
@@ -38,7 +38,7 @@ test('the room’s chat is no place of its own: Overview first, its group chat u
   await expect(page.locator('header').first()).toContainText('Overview');
   // No Chat row at the top, nor in the Go menu's keys: ⌘3 goes nowhere.
   await expect(sidebar(page).getByRole('button', { name: 'Chat', exact: true })).toHaveCount(0);
-  await page.keyboard.press('Meta+Digit3');
+  await page.keyboard.press('ControlOrMeta+Digit3');
   await expect(page.locator('header').first()).toContainText('Overview');
   // bob is in the room: its group chat is the first of Channels, with the room's call.
   await openGroupChat(page);
@@ -70,7 +70,7 @@ test('shows what changed, file by file: in the panel, then in full', async ({ pa
 });
 
 test('the palette goes anywhere', async ({ page }) => {
-  await page.keyboard.press('Meta+K');
+  await page.keyboard.press('ControlOrMeta+K');
   await page.keyboard.type('usage');
   await page.keyboard.press('Enter');
   // The Usage page: its title, or its space hero (both, once its numbers are in).
@@ -78,7 +78,7 @@ test('the palette goes anywhere', async ({ page }) => {
 });
 
 test('switches to dark from Settings', async ({ page }) => {
-  await page.keyboard.press('Meta+,');
+  await page.keyboard.press('ControlOrMeta+,');
   await page.getByRole('button', { name: 'Appearance' }).click();
   await pick(page, 'Appearance', 'Dark');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
@@ -90,20 +90,20 @@ test('⌘J shows the terminal in the right panel and runs a command in it', asyn
   await openWorkspace(page);
   // Each place has its own panel tab: wait until the workspace is the one showing.
   await expect(composer(page)).toHaveAttribute('placeholder', /add-auth/);
-  await page.keyboard.press('Meta+J');
+  await page.keyboard.press('ControlOrMeta+J');
   const term = page.getByRole('complementary', { name: 'Panel' }).getByRole('region', { name: 'Terminal' });
   await expect(term).toBeVisible();
   await term.locator('.xterm').click();
   await page.keyboard.type('echo dock-$((6*7))\n');
   await expect.poll(() => termText(term), { timeout: 15_000 }).toContain('dock-42');
-  await page.keyboard.press('Meta+J');
+  await page.keyboard.press('ControlOrMeta+J');
   await expect(term).toBeHidden();
 });
 
 test("the dock terminal takes the shell's keys: Tab completes after a click in its padding, ⌘← goes to the line's start", async ({ page }) => {
   await openWorkspace(page);
   await expect(composer(page)).toHaveAttribute('placeholder', /add-auth/);
-  await page.keyboard.press('Meta+J');
+  await page.keyboard.press('ControlOrMeta+J');
   const term = page.getByRole('complementary', { name: 'Panel' }).getByRole('region', { name: 'Terminal' });
   await expect(term).toBeVisible();
   await expect.poll(() => termText(term), { timeout: 15_000 }).toMatch(/\S/);
@@ -121,7 +121,7 @@ test("the dock terminal takes the shell's keys: Tab completes after a click in i
   // Emacs keys, whatever the test's environment says (an EDITOR=vi there puts zsh in vi mode).
   await page.keyboard.type('bindkey -e 2>/dev/null; clear\n');
   await page.keyboard.type('cho line-$((6*7))');
-  await page.keyboard.press('Meta+ArrowLeft');
+  await page.keyboard.press(process.platform === 'darwin' ? 'Meta+ArrowLeft' : 'Home');
   await page.keyboard.type('e');
   await page.keyboard.press('Enter');
   await expect.poll(() => termText(term), { timeout: 15_000 }).toContain('line-42');
@@ -200,7 +200,7 @@ test('renames a shell, for every screen, and Escape cancels', async ({ page }) =
 });
 
 test('sets an environment variable that new shells get', async ({ page }) => {
-  await page.keyboard.press('Meta+,');
+  await page.keyboard.press('ControlOrMeta+,');
   await page.getByRole('button', { name: 'Environment', exact: true }).click();
   await page.getByRole('button', { name: 'Add variable' }).click();
   await page.getByLabel('Name', { exact: true }).last().fill('bad-name');
@@ -226,7 +226,7 @@ test('sets an environment variable that new shells get', async ({ page }) => {
 test('picks how the shell starts and how terminals look', async ({ page }) => {
   await openTerminalPage(page);
   await expect(page.locator('.xterm')).toBeVisible();
-  await page.keyboard.press('Meta+,');
+  await page.keyboard.press('ControlOrMeta+,');
   await page.getByRole('dialog').getByRole('button', { name: 'Terminal', exact: true }).click();
   await page.getByText('More options').first().click();
   const login = page.getByRole('switch', { name: 'Login shell' });
@@ -243,7 +243,7 @@ test('picks how the shell starts and how terminals look', async ({ page }) => {
   // The shell settings are Beluga's (shared); they're still there after a reload.
   await page.reload();
   await expect(sidebar(page)).toBeVisible();
-  await page.keyboard.press('Meta+,');
+  await page.keyboard.press('ControlOrMeta+,');
   await page.getByRole('dialog').getByRole('button', { name: 'Terminal', exact: true }).click();
   await page.getByText('More options').first().click();
   await expect(page.getByRole('switch', { name: 'Login shell' })).toHaveAttribute('aria-checked', 'false');

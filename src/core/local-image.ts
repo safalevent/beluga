@@ -35,7 +35,8 @@ export async function readLocalImage(file: string, have?: ImageVersion): Promise
   const mediaType = PICTURE_TYPES[path.extname(file).toLowerCase()];
   if (!mediaType) throw new Error('Not an image');
   // A link to a secret is refused like the secret itself.
-  if ((isSecretPath(file) || isSecretPath(await realpath(file))) && !isProofPicture(file) && !isWhalePicture(file)) throw new Error('That file is private');
+  const real = await realpath(file).catch(() => file);
+  if ((isSecretPath(file) || isSecretPath(real)) && !isProofPicture(file) && !isWhalePicture(file)) throw new Error('That file is private');
   const info = await stat(file);
   if (!info.isFile()) throw new Error('Not an image');
   const version = { size: info.size, mtime: info.mtimeMs };

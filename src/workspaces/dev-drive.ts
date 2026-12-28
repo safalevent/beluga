@@ -1,9 +1,9 @@
-import { execFile, spawn } from 'node:child_process';
+import { execFile, spawn } from '../core/proc.js';
 import { existsSync, lstatSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statfsSync, symlinkSync, writeFileSync } from 'node:fs';
-import { readdir, stat } from 'node:fs/promises';
+import { readdir, realpath, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { DECLINED, DEV_DRIVE_MARGIN, type DevDriveMade, type DevDriveMoved, type DevDrivePlan, type DevDriveUser, type Volume } from '../shared/dev-drive.js';
+import { DECLINED, DEV_DRIVE_MARGIN, isDevDrive, type DevDriveMade, type DevDriveMoved, type DevDrivePlan, type DevDriveUser, type Volume } from '../shared/dev-drive.js';
 import { formatBytes } from '../shared/format.js';
 import { moveToTrash } from './trash.js';
 import type { Project } from './types.js';
@@ -31,6 +31,23 @@ export async function readVolumes(ps: Ps = powershell): Promise<{ volumes: Volum
   const out = await ps("ConvertTo-Json -Compress @{ volumes = @(Get-Volume | Where-Object DriveLetter | ForEach-Object { @{ letter = [string]$_.DriveLetter; fileSystem = [string]$_.FileSystem; fixed = ([string]$_.DriveType -eq 'Fixed'); freeBytes = [double]$_.SizeRemaining } }); letters = @((Get-PSDrive -PSProvider FileSystem).Name) }");
   const read = JSON.parse(out) as { volumes?: Volume[]; letters?: string[] };
   return { volumes: read.volumes ?? [], letters: (read.letters ?? []).filter((l) => l.length === 1) };
+}
+
+/** What each drive is, by its letter, asked of Windows once: PowerShell takes a second. */
+const kinds = new Map<string, boolean>();
+
+/** Whether `dir` really is on a Dev Drive (a project moved onto one keeps its old path as a junction). Not known: no. */
+export async function onDevDrive(dir: string, volumes: typeof readVolumes = readVolumes, platform: NodeJS.Platform = process.platform): Promise<boolean> {
+  if (platform !== 'win32') return false;
+  const at = path.win32.resolve(await realpath(dir).catch(() => dir));
+  const letter = /^([a-z]):/i.exec(at)?.[1]?.toUpperCase();
+  // The drive Windows runs from can't be one, so nothing is asked for it.
+  if (!letter || letter === (process.env.SystemDrive ?? 'C:')[0]!.toUpperCase()) return false;
+  if (!kinds.has(letter)) {
+    const read = await volumes().catch(() => undefined);
+    if (read) kinds.set(letter, read.volumes.some((v) => v.letter.toUpperCase() === letter && isDevDrive(v)));
+  }
+  return kinds.get(letter) ?? false;
 }
 
 /** The scheduled task that attaches the disk at every start (one per drive that holds one). */

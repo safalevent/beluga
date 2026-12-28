@@ -1,4 +1,4 @@
-import { type FSWatcher, mkdirSync, readFileSync, readdirSync, renameSync, statSync, watch, writeFileSync } from 'node:fs';
+import { type FSWatcher, readdirSync, statSync, watch } from 'node:fs';
 import { readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
 import type { Project } from '../../workspaces/types.js';
@@ -14,6 +14,7 @@ import type { StepRecord } from '../../shared/steps.js';
 import type { Facts } from './transcript.js';
 import { isUnder } from '../../shared/path-inside.js';
 import { paced } from '../power-saver.js';
+import { readNewest, saveSoon } from '../place-file.js';
 
 /**
  * Watches the transcripts Claude Code writes (~/.claude/projects/<folder>/<session>.jsonl, and
@@ -220,12 +221,12 @@ export class ClaudeCodeWatcher {
   }
 
   start(): void {
-    void this.scan().then(() => this.poll());
+    void this.scan().then(() => this.pollAside());
     // Low Power mode (BLG-621): both run less often (a write still wakes a look through the folder watch).
     const saving = (): boolean => this.opts.store.getState().powerSaving;
     const pollMs = this.opts.pollMs ?? 2000;
     const scanMs = this.opts.scanMs ?? 10_000;
-    this.timers.push(setInterval(paced(pollMs, saving, () => this.poll()), pollMs), setInterval(paced(scanMs, saving, () => this.requestScan()), scanMs));
+    this.timers.push(setInterval(paced(pollMs, saving, () => void this.pollAside()), pollMs), setInterval(paced(scanMs, saving, () => this.requestScan()), scanMs));
     for (const t of this.timers) t.unref?.();
     // Projects found or changed: sessions map to their workspaces again.
     let projects = this.opts.store.getState().projects;
@@ -261,7 +262,7 @@ export class ClaudeCodeWatcher {
         }
         clearTimeout(this.pollSoon);
         this.pollSoon = setTimeout(() => {
-          this.poll();
+          void this.pollAside();
         }, 120);
         this.pollSoon.unref?.();
       });
@@ -292,7 +293,7 @@ export class ClaudeCodeWatcher {
     if (!this.remembered) {
       this.remembered = new Set();
       try {
-        if (this.opts.ownFile) for (const id of JSON.parse(readFileSync(this.opts.ownFile, 'utf8')) as unknown[]) if (typeof id === 'string') this.remembered.add(id);
+        if (this.opts.ownFile) for (const id of JSON.parse(readNewest(this.opts.ownFile)) as unknown[]) if (typeof id === 'string') this.remembered.add(id);
       } catch {
         // none yet
       }
@@ -308,14 +309,7 @@ export class ClaudeCodeWatcher {
     }
     if (added && this.opts.ownFile) {
       const ids = [...this.remembered].slice(-MAX_OWN);
-      try {
-        mkdirSync(path.dirname(this.opts.ownFile), { recursive: true });
-        const tmp = `${this.opts.ownFile}.${process.pid}.tmp`;
-        writeFileSync(tmp, JSON.stringify(ids));
-        renameSync(tmp, this.opts.ownFile);
-      } catch {
-        // kept in memory for this run
-      }
+      saveSoon(this.opts.ownFile, () => JSON.stringify(ids));
     }
     return this.remembered;
   }
@@ -501,6 +495,28 @@ export class ClaudeCodeWatcher {
     if (!named.length && !fromAgents) return undefined;
     const members = new Set([...named, ...messages.flatMap((m) => [m.from, m.to]).filter((id) => ids.has(id))]);
     return { members: shown.filter((a) => members.has(a.id)).map((a) => a.id), messages: messages.slice(-TEAM_MESSAGES) };
+  }
+
+  private polling = false;
+  private pollAgain = false;
+
+  /** poll, with the files read off the thread first. One at a time; asked for meanwhile, once more after it. */
+  private async pollAside(): Promise<void> {
+    if (this.polling) {
+      this.pollAgain = true;
+      return;
+    }
+    this.polling = true;
+    try {
+      do {
+        this.pollAgain = false;
+        const trackers = [...this.sessions.values()].flatMap((s) => [s.tracker, ...[...s.agents.values()].map((a) => (a.tracker ??= new TranscriptTracker(a.file)))]);
+        await Promise.all(trackers.map((t) => t.fetch()));
+        this.poll();
+      } while (this.pollAgain && !this.stopped);
+    } finally {
+      this.polling = false;
+    }
   }
 
   /** Read what was added to every watched transcript. */

@@ -40,7 +40,7 @@ async function settleCopy(page: Page): Promise<void> {
 }
 
 async function yourComputers(page: Page) {
-  await page.keyboard.press('Meta+,');
+  await page.keyboard.press('ControlOrMeta+,');
   const pane = settings(page);
   await pane.getByRole('button', { name: 'Devices', exact: true }).click();
   return pane;

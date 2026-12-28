@@ -131,7 +131,7 @@ test('a word you pick: Keep as Key over it, named on the card, kept as $NAME', a
   await composer(page).fill('token abcDEF123456ghi');
   await pick(page, 'abcDEF123456ghi');
   await expect(page.locator('[data-key-pick]')).toBeVisible();
-  await page.keyboard.press('Alt+Meta+K');
+  await page.keyboard.press('Alt+ControlOrMeta+K');
   await expect(card(page)).toHaveAttribute('data-kind', 'picked');
 
   // Prose picked (spaces): no pill.

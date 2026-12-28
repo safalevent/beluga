@@ -24,7 +24,7 @@ test('a PR title rule in Settings, and a project rule of its own over it', async
   const sidebar = page.getByRole('navigation', { name: 'Sidebar' });
   await expect(sidebar).toBeVisible();
 
-  await page.keyboard.press('Meta+,');
+  await page.keyboard.press('ControlOrMeta+,');
   const dialog = page.getByRole('dialog', { name: 'Settings' });
   await dialog.getByRole('button', { name: 'Workspaces', exact: true }).click();
   const title = dialog.getByRole('textbox', { name: 'Pull request titles' });

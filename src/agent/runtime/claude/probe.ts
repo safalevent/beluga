@@ -1,5 +1,6 @@
 import os from 'node:os';
 import { query } from '@anthropic-ai/claude-agent-sdk';
+import { shortCallSpawn } from './claude-process.js';
 
 const PROBE_MS = 30_000;
 
@@ -11,7 +12,7 @@ export async function claudeCodeWorks(bin: string, deps: { readonly query?: type
   const idle = (async function* () {
     await new Promise(() => undefined);
   })() as AsyncIterable<never>;
-  const q = (deps.query ?? query)({ prompt: idle, options: { cwd: os.tmpdir(), settingSources: [], pathToClaudeCodeExecutable: bin } });
+  const q = (deps.query ?? query)({ prompt: idle, options: { cwd: os.tmpdir(), settingSources: [], pathToClaudeCodeExecutable: bin, ...shortCallSpawn() } });
   try {
     const timeout = new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), PROBE_MS).unref());
     const models = await Promise.race([q.supportedModels(), timeout]);

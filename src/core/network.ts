@@ -19,7 +19,7 @@ import type { Lease } from '../machines/lease.js';
 import { blackbox } from './blackbox/recorder.js';
 import { handleOf } from '../shared/own-name.js';
 import type { NetworkSummary } from '../net/mesh/views.js';
-import { stillWriter } from './pid-owner.js';
+import { askWriter, stillWriter } from './pid-owner.js';
 import { writeHolder } from './stale-daemons.js';
 
 /**
@@ -97,8 +97,18 @@ function dropStale(file: string, holder: number | undefined): void {
   }
 }
 
+const lockFile = (dir: string): string => path.join(dir, 'network.lock');
+
+function lockHolder(dir: string): number | undefined {
+  try {
+    return Number(readFileSync(lockFile(dir), 'utf8').trim()) || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function lock(dir: string): () => void {
-  const file = path.join(dir, 'network.lock');
+  const file = lockFile(dir);
   if (held.has(file)) throw new Error('This Beluga is already on the network');
   let holder: number | undefined;
   let exists = false;
@@ -134,6 +144,8 @@ function lock(dir: string): () => void {
 
 /** Start the network and keep the store's `network` in step with it. */
 export async function startNetwork(opts: NetworkOptions): Promise<NetworkService> {
+  const holder = lockHolder(opts.dir);
+  if (holder && isAlive(holder)) await askWriter(holder, lockFile(opts.dir));
   const unlock = lock(opts.dir);
   let mesh: Mesh;
   let moves: PendingMove[] = [];

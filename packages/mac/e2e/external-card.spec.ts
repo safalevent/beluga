@@ -23,7 +23,7 @@ const shot = async (page: Page, name: string): Promise<void> => {
 
 /** The whole sign-in, as in external-agents.spec.ts → a token for the first project at level ask. */
 async function signIn(page: Page, request: APIRequestContext): Promise<{ url: string; token: string }> {
-  await page.keyboard.press('Meta+,');
+  await page.keyboard.press('ControlOrMeta+,');
   const settings = page.getByRole('dialog');
   await settings.getByRole('button', { name: 'Connections', exact: true }).click();
   await settings.getByRole('tab', { name: 'External Agents', exact: true }).click();

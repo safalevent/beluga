@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { z } from 'zod';
+import { readNewest } from '../core/place-file.js';
 import { writeJson } from '../net/mesh/files.js';
 import type { FactoryView } from '../shared/factory.js';
 
@@ -32,7 +33,7 @@ export function gitNameAsk(deps: GitNameAskDeps): (factories: readonly FactoryVi
   const now = new Set<string>();
   const asked = (): string[] => {
     try {
-      const kept = Kept.safeParse(JSON.parse(readFileSync(deps.file, 'utf8')));
+      const kept = Kept.safeParse(JSON.parse(readNewest(deps.file)));
       return kept.success ? kept.data.asked : [];
     } catch {
       return [];

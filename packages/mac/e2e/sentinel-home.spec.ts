@@ -35,7 +35,7 @@ const place = (page: Page) => sidebar(page).getByRole('group', { name: 'Places' 
 const show = (page: Page, what: 'Whales' | 'Dashboards') => main(page).getByRole('tablist', { name: 'Show', exact: true }).getByRole('tab', { name: what }).click();
 /** ⌘K › Go to Sentinel Chat: the chat about all of them. */
 async function ask(page: Page): Promise<void> {
-  await page.keyboard.press('Meta+k');
+  await page.keyboard.press('ControlOrMeta+k');
   await page.keyboard.type('Go to Pod Chat');
   await page.keyboard.press('Enter');
   await expect(main(page).getByTestId('sentinel-pod-chat')).toBeVisible();

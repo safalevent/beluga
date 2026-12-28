@@ -32,7 +32,7 @@ async function askedIn(page: Page, name: string): Promise<void> {
 }
 
 async function setCard(page: Page, on: boolean): Promise<void> {
-  await page.keyboard.press('Meta+,');
+  await page.keyboard.press('ControlOrMeta+,');
   await settings(page).getByRole('button', { name: 'Notifications', exact: true }).click();
   const toggle = settings(page).getByRole('switch', { name: 'Show the card above the message box' });
   await expect(toggle).toBeVisible();

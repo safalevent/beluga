@@ -119,6 +119,11 @@ export class TranscriptTracker {
     return s;
   }
 
+  /** Read what was added off the thread, for the next update. */
+  fetch(): Promise<void> {
+    return this.tail.fetch();
+  }
+
   /** Read what was added. Returns the facts of the new lines (callers react to launches, notices…). */
   update(): Facts[] {
     if (!this.headRead) this.readHead();

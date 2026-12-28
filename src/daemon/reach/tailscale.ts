@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { execFile } from '../../core/proc.js';
 import { existsSync } from 'node:fs';
 import type { IncomingMessage } from 'node:http';
 import { belugaEnv } from '../../core/beluga-env.js';

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import path from 'node:path';
+import { readNewest } from '../core/place-file.js';
 import { MAIL_TTL_MS, type MailItem, type MailStore, handleMailbox } from '../net/mailbox/handler.js';
 import { readJson, writeJson } from '../net/mesh/files.js';
 import type { MailAction, MailRoute } from '../net/mesh/mailbox.js';
@@ -109,7 +110,7 @@ export class DiskMailStore implements MailStore {
       .slice(0, limit)
       .flatMap((e) => {
         try {
-          return [JSON.parse(readFileSync(path.join(this.dir, e.file), 'utf8')) as MailItem];
+          return [JSON.parse(readNewest(path.join(this.dir, e.file))) as MailItem];
         } catch {
           return [];
         }

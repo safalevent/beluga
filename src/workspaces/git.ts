@@ -1,5 +1,5 @@
 import { gitAs } from './git-as.js';
-import { execFile } from 'node:child_process';
+import { execFile } from '../core/proc.js';
 import { existsSync, realpathSync } from 'node:fs';
 import { readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';

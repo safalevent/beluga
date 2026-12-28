@@ -8,6 +8,7 @@ import type { CatalogTool } from '../../../mcp-apps/ports/tool-catalog.js';
 import { KeptSessions } from './kept-sessions.js';
 import { type OwnerMcpEntry, ownerMcpEntries } from './owner-mcp.js';
 import { claudeExecutable } from '../../claude-code.js';
+import { shortCallSpawn } from './claude-process.js';
 import { onSignIn } from '../routing-env.js';
 
 /** How long Claude Code gets to say how each server is (a local one may take a while to start). */
@@ -56,7 +57,7 @@ export function claudeMcpSession(claudePath?: string, signInEnv?: SignInEnv): Op
     })() as AsyncIterable<never>;
     const its = signInEnv?.();
     const whole = env ?? process.env;
-    return query({ prompt: idle, options: { cwd, settingSources: [], mcpServers, env: { ...(its ? onSignIn('claude', whole, its) : whole), ...MCP_APPS_HOST_ENV }, ...claudeExecutable(claudePath) } }) as unknown as McpSession;
+    return query({ prompt: idle, options: { cwd, settingSources: [], mcpServers, env: { ...(its ? onSignIn('claude', whole, its) : whole), ...MCP_APPS_HOST_ENV }, ...claudeExecutable(claudePath), ...shortCallSpawn() } }) as unknown as McpSession;
   };
 }
 

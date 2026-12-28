@@ -3,6 +3,7 @@ import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync
 import path from 'node:path';
 import { z } from 'zod';
 import { CARRIED_SETTINGS } from '../machines/network-files.js';
+import { landWaiting } from '../core/place-file.js';
 import { readJson, writeJson } from '../net/mesh/files.js';
 import { ACCOUNT_ENTRIES, CARRIED_FILE, MANIFEST_FILE, avatarsDir, checkPeerId, entryPath, journalFile, listFile, parkStaging, parkedDir, restoreStaging, settingsFile } from './paths.js';
 
@@ -111,6 +112,7 @@ export function parkAccount(home: string, info: AccountInfo, crash: Crash = () =
   recoverAccountMove(home);
   checkPeerId(info.peerId);
   if (!accountInPlace(home)) throw new Error('No account is signed in here to park.');
+  landWaiting(home);
   const staging = parkStaging(home);
   rmSync(staging, { recursive: true, force: true });
   secureMkdir(staging);
@@ -158,6 +160,7 @@ export function restoreAccount(home: string, peerId: string, crash: Crash = () =
   if (accountInPlace(home)) throw new Error('An account is signed in here. Sign out first.');
   const manifest = readManifest(parked);
   if (!manifest || manifest.peerId !== peerId) throw new Error('This account is not kept on this device.');
+  landWaiting(home);
   if (JSON.stringify(hashes(parked, manifest.entries)) !== JSON.stringify(manifest.files)) throw new Error('The copy of this account kept on this device is damaged.');
   const staging = restoreStaging(home);
   rmSync(staging, { recursive: true, force: true });

@@ -5,7 +5,7 @@ import { expect, test, type Page } from './fixtures.js';
 async function openFire(page: Page): Promise<void> {
   await page.getByRole('navigation', { name: 'Sidebar' }).waitFor();
   await page.locator('main').click({ position: { x: 300, y: 200 } });
-  await page.keyboard.press('Meta+,');
+  await page.keyboard.press('ControlOrMeta+,');
   await page.getByRole('button', { name: 'Appearance', exact: true }).click();
   await page.getByRole('tab', { name: 'Fire & Confetti', exact: true }).click();
 }

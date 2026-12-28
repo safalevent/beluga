@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { execFile } from '../proc.js';
 import { belugaEnv, runnable } from '../beluga-env.js';
 import type { GhRunner, GitHubRepo } from '../../workspaces/github.js';
 import type { GhCloseReason, GhComment, GhIssue, GhIssueFull, GhIssueState, GhLabel, GhPull } from './model.js';

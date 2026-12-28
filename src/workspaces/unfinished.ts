@@ -1,5 +1,5 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import path from 'node:path';
+import { existsSync } from 'node:fs';
+import { readNewest, saveNow, saveSoon } from '../core/place-file.js';
 
 /**
  * Task folders being made, kept on disk until their record is saved (B22-71): a Beluga stopped in
@@ -14,10 +14,14 @@ export class UnfinishedFolders {
     this.dirs = new Set(read(file));
   }
 
+  has(dir: string): boolean {
+    return this.dirs.has(dir);
+  }
+
   start(dir: string): void {
     if (this.dirs.has(dir)) return;
     this.dirs.add(dir);
-    this.write();
+    this.write(true);
   }
 
   done(dir: string): void {
@@ -46,10 +50,11 @@ export class UnfinishedFolders {
     return gone;
   }
 
-  private write(): void {
+  /** `now`: on the disk before the folder is made. */
+  private write(now = false): void {
     try {
-      mkdirSync(path.dirname(this.file), { recursive: true });
-      writeFileSync(this.file, JSON.stringify([...this.dirs]));
+      saveSoon(this.file, () => JSON.stringify([...this.dirs]));
+      if (now) saveNow(this.file);
     } catch {
       // Unwritable home: a stop mid-create leaves its folder, as before.
     }
@@ -58,7 +63,7 @@ export class UnfinishedFolders {
 
 function read(file: string): string[] {
   try {
-    const list = JSON.parse(readFileSync(file, 'utf8')) as unknown;
+    const list = JSON.parse(readNewest(file)) as unknown;
     return Array.isArray(list) ? list.filter((d): d is string => typeof d === 'string') : [];
   } catch {
     return [];

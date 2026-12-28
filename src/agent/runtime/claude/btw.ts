@@ -1,6 +1,7 @@
 import { query } from '@anthropic-ai/claude-agent-sdk';
 import { type BtwRequest, btwPrompt } from '../../btw.js';
 import { claudeExecutable } from '../../claude-code.js';
+import { shortCallSpawn } from './claude-process.js';
 
 /** How long a side question may take before it's given up. */
 const BTW_TIMEOUT_MS = 3 * 60_000;
@@ -39,7 +40,7 @@ export async function askBtw(req: BtwRequest, opts: { claudePath?: string; env?:
         includePartialMessages: true,
         abortController,
         ...(req.model ? { model: req.model } : {}),
-        ...claudeExecutable(opts.claudePath),
+        ...claudeExecutable(opts.claudePath), ...shortCallSpawn(),
         ...(opts.env ? { env: { ...opts.env } } : {}),
       },
     });

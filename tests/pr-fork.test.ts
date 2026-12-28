@@ -8,6 +8,8 @@ type ExecCb = (err: Error | null, stdout: string, stderr: string) => void;
 const exec = vi.hoisted(() => ({ calls: [] as Array<{ cmd: string; args: string[]; env?: NodeJS.ProcessEnv }> }));
 
 // gh stubbed at the process boundary (which repository each call was told to work on); git runs for real, but never pushes.
+// What the engine starts on Windows goes through another thread, where this mock isn't.
+vi.mock('../src/core/proc.js', () => import('node:child_process'));
 vi.mock('node:child_process', async (orig) => {
   const real = await orig<typeof import('node:child_process')>();
   return {

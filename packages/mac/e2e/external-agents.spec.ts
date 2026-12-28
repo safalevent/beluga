@@ -15,7 +15,7 @@ test.use({ video: 'on' });
 test('an agent connects with only this screen, and Revoke ends it', async ({ page, request }) => {
   await page.goto('/');
   await expect(page.getByRole('navigation', { name: 'Sidebar' })).toBeVisible();
-  await page.keyboard.press('Meta+,');
+  await page.keyboard.press('ControlOrMeta+,');
   const settings = page.getByRole('dialog');
   await settings.getByRole('button', { name: 'Connections', exact: true }).click();
   await settings.getByRole('tab', { name: 'External Agents', exact: true }).click();

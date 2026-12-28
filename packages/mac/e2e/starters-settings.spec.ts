@@ -14,7 +14,7 @@ test('Add a project opens a menu from the keyboard and adds its section', async 
   await page.setViewportSize({ width: 1280, height: 820 });
   await page.goto('/');
   await expect(page.getByRole('navigation', { name: 'Sidebar' })).toBeVisible();
-  await page.keyboard.press('Meta+,');
+  await page.keyboard.press('ControlOrMeta+,');
   const dialog = page.getByRole('dialog', { name: 'Settings' });
   await dialog.getByRole('combobox', { name: 'Search settings' }).fill('Starter Prompts');
   await page.keyboard.press('Enter');
@@ -45,7 +45,7 @@ test('a starter prompt in the box is a toggle button', async ({ page, demo }) =>
   await page.setViewportSize({ width: 1280, height: 820 });
   await page.goto('/');
   await expect(page.getByRole('navigation', { name: 'Sidebar' })).toBeVisible();
-  await page.keyboard.press('Meta+n');
+  await page.keyboard.press('ControlOrMeta+n');
 
   const chip = page.getByRole('button', { name: /^A test rule: sent/ }).first();
   await expect(chip).toBeVisible();

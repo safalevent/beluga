@@ -60,7 +60,7 @@ test('merge into main here, then the missing half leads', async ({ page }) => {
   await page.setViewportSize({ width: 1680, height: 900 });
   await page.goto('/');
   await expect(sidebar(page)).toBeVisible();
-  await page.keyboard.press('Meta+,');
+  await page.keyboard.press('ControlOrMeta+,');
   await page.getByRole('button', { name: 'Appearance' }).click();
   await pick(page, 'Appearance', 'Dark');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');

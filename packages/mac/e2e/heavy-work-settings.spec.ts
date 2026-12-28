@@ -13,7 +13,7 @@ test('Tests and builds: presets, Custom’s sliders and Off', async ({ page }) =
   await page.setViewportSize({ width: 1280, height: 860 });
   await page.goto('/');
   await expect(page.getByRole('navigation', { name: 'Sidebar' })).toBeVisible();
-  await page.keyboard.press('Meta+,');
+  await page.keyboard.press('ControlOrMeta+,');
   const dialog = page.getByRole('dialog', { name: 'Settings' });
   const search = dialog.getByRole('combobox', { name: 'Search settings' });
   await search.fill('Take turns on this Mac');
@@ -56,7 +56,7 @@ test('Now: what runs and waits in plain words, and Run now (BLG-1427)', async ({
   file('slot-1.json', { id: 'toolu_b', label: 'beluga: npm run build', since: at + 60_000, what: { kind: 'build', targets: [], where: 'beluga' } });
   file('wait-toolu_c.json', { id: 'toolu_c', label: 'blg-1422: npm test', since: Date.now() - 40_000, reason: 'turns', what: { kind: 'tests', targets: [], where: 'blg-1422-task-s-update' } });
 
-  await page.keyboard.press('Meta+,');
+  await page.keyboard.press('ControlOrMeta+,');
   const dialog = page.getByRole('dialog', { name: 'Settings' });
   await dialog.getByRole('combobox', { name: 'Search settings' }).fill('Take turns on this Mac');
   await page.keyboard.press('Enter');

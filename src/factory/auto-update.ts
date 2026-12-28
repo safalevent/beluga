@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { z } from 'zod';
+import { readNewest } from '../core/place-file.js';
 import type { UpdateStatus } from '../shared/factory-update.js';
 import { writeJson } from '../net/mesh/files.js';
 
@@ -40,7 +41,7 @@ export class FactoryAutoUpdate {
 
   private tried(): z.infer<typeof Tried> | undefined {
     try {
-      return Tried.parse(JSON.parse(readFileSync(this.deps.file, 'utf8')));
+      return Tried.parse(JSON.parse(readNewest(this.deps.file)));
     } catch {
       return undefined;
     }
