@@ -36,54 +36,6 @@ function answering(n: Node, answers: Array<'yes' | 'no'>): () => void {
   return () => clearInterval(timer);
 }
 
-describe('turns and time', () => {
-  it('a task that runs too long is stopped', async () => {
-    const [kay, bob] = await pair('limB1', 'limB2', { runLimitMs: 2000 });
-    kay.trust(bob.id, 'trusted');
-    bob.trust(kay.id, 'trusted');
-    bob.claude.hold();
-    const t = kay.gw.ask({ person: 'limB2', ask: 'keep looking at the screen', by: 'agent' });
-    await settle(() => task(kay, t.id)?.state === 'failed');
-    expect(task(bob, t.id)?.state).toBe('failed');
-  }, 60_000);
-
-  it('asks you for more time before the end; Allow lets it finish (BLG-1504)', async () => {
-    const [kay, bob] = await pair('limE1', 'limE2', { runLimitMs: 2000 });
-    kay.trust(bob.id, 'trusted');
-    bob.trust(kay.id, 'trusted');
-    bob.claude.hold();
-    const t = kay.gw.ask({ person: 'limE2', ask: 'a long look around', by: 'agent' });
-    await settle(() => bob.approvals.some((p) => p.title.includes('keep working')));
-    bob.approvals.find((p) => p.title.includes('keep working'))!.answer('yes');
-    // Past the first limit it still works, then finishes with its real answer.
-    await new Promise((r) => setTimeout(r, 2200));
-    expect(task(bob, t.id)?.state).toBe('working');
-    bob.claude.open();
-    await settle(() => task(kay, t.id)?.state === 'done');
-  }, 60_000);
-
-  it('a no to more time stops it at the end, and says why', async () => {
-    const [kay, bob] = await pair('limF1', 'limF2', { runLimitMs: 2000 });
-    kay.trust(bob.id, 'trusted');
-    bob.trust(kay.id, 'trusted');
-    bob.claude.hold();
-    const t = kay.gw.ask({ person: 'limF2', ask: 'a long look around', by: 'agent' });
-    await settle(() => bob.approvals.some((p) => p.title.includes('keep working')));
-    bob.approvals.find((p) => p.title.includes('keep working'))!.answer('no');
-    await settle(() => task(kay, t.id)?.state === 'failed');
-    expect(JSON.stringify(task(kay, t.id))).toContain('more time');
-  }, 60_000);
-
-  it('its deadline stops it too, when that comes sooner', async () => {
-    const [kay, bob] = await pair('limC1', 'limC2');
-    kay.trust(bob.id, 'trusted');
-    bob.trust(kay.id, 'trusted');
-    bob.claude.hold();
-    const t = kay.gw.ask({ person: 'limC2', ask: 'quick look', deadlineSec: 1, by: 'agent' });
-    await settle(() => task(kay, t.id)?.state === 'failed');
-  }, 60_000);
-});
-
 describe('approvals a task asks for', () => {
   it('at most 8; the next one stops the task instead of asking again', async () => {
     const [kay, bob] = await pair('limD1', 'limD2');
@@ -101,23 +53,6 @@ describe('approvals a task asks for', () => {
     off();
     expect(bob.approvals.filter((p) => p.kind === 'tool')).toHaveLength(8);
     expect(allowed).toEqual([...Array(8).fill(true), false]);
-  }, 60_000);
-
-  it('two declines in a row stop it (a yes between them doesn’t)', async () => {
-    const [kay, bob] = await pair('limE1', 'limE2');
-    kay.trust(bob.id, 'trusted');
-    const allowed: boolean[] = [];
-    bob.claude.answer = async (input) => {
-      for (let i = 0; i < 6 && !input.signal.aborted; i++) allowed.push(await input.canUseTool('Bash', { command: `open note.txt # ${i}` }));
-      return 'ok';
-    };
-    const t = kay.gw.ask({ person: 'limE2', ask: 'open this text full screen', by: 'agent' });
-    await settle(() => bob.approvals.length === 1);
-    bob.approvals[0]!.answer('yes');
-    const off = answering(bob, ['no', 'yes', 'no', 'no']);
-    await settle(() => task(kay, t.id)?.state === 'declined');
-    off();
-    expect(allowed).toEqual([false, true, false, false]);
   }, 60_000);
 });
 

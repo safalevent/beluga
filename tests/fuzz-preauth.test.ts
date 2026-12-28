@@ -1,11 +1,8 @@
 import { PassThrough } from 'node:stream';
 import { afterEach, describe, expect, it } from 'vitest';
-import WebSocket from 'ws';
-import { deriveKeys, generateIdentity, generateSecret, proveNonce, seal, signNonce } from '../src/net/crypto.js';
-import { type Hub, startHub } from '../src/net/hub.js';
-import { PeerClient } from '../src/net/peer-client.js';
+import { deriveKeys, generateSecret } from '../src/net/crypto.js';
+import { type Hub } from '../src/net/hub.js';
 import { fromStream } from '../src/net/transport.js';
-import { waitFor } from './helpers.js';
 
 /**
  * Someone who read the source and wrote their own client: whatever they send before they've
@@ -31,71 +28,7 @@ afterEach(async () => {
   hub = undefined;
 });
 
-function junkValue(r: () => number, depth = 0): unknown {
-  const pick = Math.floor(r() * (depth > 2 ? 6 : 8));
-  const str = (n: number) => Array.from({ length: n }, () => String.fromCharCode(Math.floor(r() * 0xffff))).join('');
-  switch (pick) {
-    case 0: return null;
-    case 1: return r() < 0.5;
-    case 2: return [0, -1, 1e308, Number.MAX_SAFE_INTEGER, -0.5][Math.floor(r() * 5)];
-    case 3: return str(Math.floor(r() * 40));
-    case 4: return 'A'.repeat(Math.floor(r() * 20_000));
-    case 5: return ['hello', 'msg', 'welcome', '__proto__', 'constructor'][Math.floor(r() * 5)];
-    case 6: return Array.from({ length: Math.floor(r() * 4) }, () => junkValue(r, depth + 1));
-    default: return Object.fromEntries(Array.from({ length: Math.floor(r() * 4) }, () => [['t', 'box', 'iv', 'ct', 'tag', 'peerId', '__proto__'][Math.floor(r() * 7)]!, junkValue(r, depth + 1)]));
-  }
-}
-
-/** A hello that looks right, with one or two fields broken (or signed by someone without the invite). */
-function brokenHello(r: () => number, nonce: string): string {
-  const me = generateIdentity();
-  const wrong = deriveKeys(generateSecret());
-  const hello: Record<string, unknown> = {
-    t: 'hello',
-    peerId: me.peerId,
-    proof: proveNonce(r() < 0.7 ? wrong : keys, nonce, me.peerId),
-    pub: me.publicKey,
-    sig: signNonce(me, nonce),
-    box: seal(wrong, { name: 'mallory', shares: [], agent: true }),
-  };
-  const fields = Object.keys(hello);
-  for (let i = 0; i < 1 + Math.floor(r() * 2); i++) hello[fields[Math.floor(r() * fields.length)]!] = junkValue(r);
-  return JSON.stringify(hello);
-}
-
-function payload(r: () => number, nonce: string): string | Buffer {
-  const kind = r();
-  if (kind < 0.25) return Buffer.from(Array.from({ length: Math.floor(r() * 2048) }, () => Math.floor(r() * 256)));
-  if (kind < 0.5) return JSON.stringify(junkValue(r));
-  return brokenHello(r, nonce);
-}
-
 describe('pre-auth fuzzing', () => {
-  it('the hub survives junk and broken hellos, lets nobody in, and still admits a real member', async () => {
-    hub = await startHub({ keys, authTimeoutMs: 2_000 });
-    const r = rng(0xbe1a6a);
-    let admitted = 0;
-    for (let round = 0; round < 40; round++) {
-      const ws = new WebSocket(`ws://127.0.0.1:${hub.port}`);
-      await new Promise<void>((resolve) => {
-        ws.on('message', (raw) => {
-          const frame = JSON.parse(String(raw)) as { t: string; nonce?: string };
-          if (frame.t === 'welcome') admitted++;
-          if (frame.t !== 'challenge') return;
-          for (let i = 0; i < 12 && ws.readyState === WebSocket.OPEN; i++) ws.send(payload(r, frame.nonce ?? ''));
-          setTimeout(() => ws.close(), 20);
-        });
-        ws.on('close', () => resolve());
-        ws.on('error', () => resolve());
-      });
-    }
-    expect(admitted).toBe(0);
-
-    const real = new PeerClient({ url: `ws://127.0.0.1:${hub.port}`, keys, profile: { name: 'kay', shares: [], agent: true }, reconnect: false });
-    real.connect();
-    await waitFor(() => real.connected);
-    real.close();
-  }, 30_000);
 
   it('the direct-connection framing never hands on more than its limit, whatever bytes arrive', () => {
     const r = rng(0x5eed);

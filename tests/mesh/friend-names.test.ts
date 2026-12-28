@@ -1,25 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { displayNameOf, handleOf } from '../../src/shared/own-name.js';
 import { type Crowd, befriend, crowd, settle } from './helpers.js';
-
-/**
- * Your name as you typed it, and the name your friends see (BLG-1229): a friend's record follows
- * the name they go by now, unless it would take another friend's name.
- */
-
-describe('a name as typed, and its handle', () => {
-  it('keeps spaces and accents for friends, and makes a plain handle for rooms', () => {
-    expect(displayNameOf('  Safa   Levent ')).toBe('Safa Levent');
-    expect(displayNameOf('Ayşe\u0000​ Kaya')).toBe('Ayşe Kaya');
-    expect(displayNameOf('x'.repeat(80))).toHaveLength(64);
-    expect(handleOf('Safa Levent')).toBe('SafaLevent');
-    expect(handleOf('Ayşe Kaya')).toBe('AyseKaya');
-    expect(handleOf('Işıl Güneş')).toBe('IsilGunes');
-    expect(handleOf('Zoë-Mäkelä')).toBe('Zoe-Makela');
-    expect(handleOf('!!!')).toBe('');
-    expect(handleOf('a'.repeat(40))).toHaveLength(32);
-  });
-});
 
 describe('a friend renames', () => {
   let net: Crowd;

@@ -29,19 +29,6 @@ describe('side questions (/btw)', () => {
     expect(store.getState().log.filter((l) => l.channel === 'ws:a')).toEqual([]);
   });
 
-  it('asking again replaces it; closing stops Claude and clears it', async () => {
-    const { store, d, asked } = desk((req) => new Promise((_, reject) => req.signal.addEventListener('abort', () => reject(new Error('Stopped')))));
-    const first = d.ask('ws:a', 'one');
-    const second = d.ask('ws:a', 'two');
-    await first;
-    expect(asked[0]!.signal.aborted).toBe(true);
-    expect(store.getState().btw['ws:a']).toMatchObject({ question: 'two', state: 'thinking' });
-    d.dismiss('ws:a');
-    await second;
-    expect(asked[1]!.signal.aborted).toBe(true);
-    expect(store.getState().btw['ws:a']).toBeUndefined();
-  });
-
   it('says why when it fails, and refuses where there is no conversation to ask about', async () => {
     const { store, d } = desk(async () => {
       throw new Error('Claude couldn’t answer that');

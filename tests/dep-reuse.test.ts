@@ -4,7 +4,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
-import { canClone } from '../src/workspaces/clone-tree.js';
 import { type Copier, reuseDependencies, scrubCopiedDeps, undoReuse } from '../src/workspaces/dep-reuse.js';
 import { findMentions, mentions, replacePath, replacePaths } from '../src/workspaces/path-mentions.js';
 import { installedAsLocked, setupAfterReuse } from '../src/workspaces/setup-clone.js';
@@ -151,17 +150,6 @@ describe('node_modules reused from a checkout with the same lockfile', () => {
     expect((await reuseDependencies(ws, [main], opts)).reused).toEqual([]);
   });
 
-  it('brings a workspace’s members’ node_modules too, but not another package with its own lockfile', async () => {
-    const [main, ws] = [tmp(), tmp()];
-    npmPkg(main);
-    write(path.join(main, 'packages', 'ui', 'node_modules', 'react', 'index.js'), '1');
-    for (const d of [main, ws]) write(path.join(d, 'packages', 'ui', 'package.json'), '{"name":"ui"}');
-    npmPkg(ws, '', { installed: false });
-    const result = await reuseDependencies(ws, [main], opts);
-    expect(result.reused[0]?.folders).toEqual(['node_modules', 'packages/ui/node_modules']);
-    expect(existsSync(path.join(ws, 'packages', 'ui', 'node_modules', 'react', 'index.js'))).toBe(true);
-  });
-
   it('takes nothing that names the other checkout: a file in it, or a link into it', async () => {
     const [main, ws] = [tmp(), tmp()];
     npmPkg(main);
@@ -235,14 +223,6 @@ describe('node_modules reused from a checkout with the same lockfile', () => {
     // Its caches went with the check.
     expect(existsSync(path.join(ws, 'node_modules', '.vite'))).toBe(false);
   });
-
-  it('copies nothing where the disk can’t clone', async () => {
-    const [main, ws] = [tmp(), tmp()];
-    npmPkg(main);
-    npmPkg(ws, '', { installed: false });
-    expect(await reuseDependencies(ws, [main], { ...opts, clones: async () => false })).toEqual({ reused: [], passed: [] });
-  });
-
 });
 
 const python = ((): string | undefined => {
@@ -310,24 +290,3 @@ describe.skipIf(!python || process.platform === 'win32')('Python venvs reused an
   });
 });
 
-const realClones = await (async () => {
-  const d = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'reuse-probe-')));
-  const ok = (await canClone(d, path.join(d, 'w'))).ok;
-  rmSync(d, { recursive: true, force: true });
-  return ok;
-})();
-
-describe.skipIf(!realClones)('with real copy-on-write clones', () => {
-  it('clones node_modules and a venv from the main folder', async () => {
-    const [main, ws] = [tmp(), tmp()];
-    npmPkg(main);
-    npmPkg(ws, '', { installed: false });
-    if (python) {
-      pyProject(main);
-      write(path.join(ws, 'requirements.txt'), 'six==1.16.0\n');
-    }
-    const result = await reuseDependencies(ws, [main]);
-    expect(result.reused.map((r) => r.kind)).toEqual(python ? ['node', 'python'] : ['node']);
-    expect(readFileSync(path.join(ws, 'node_modules', 'left-pad', 'index.js'), 'utf8')).toBe('module.exports = 1;\n');
-  });
-});

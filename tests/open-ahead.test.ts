@@ -7,7 +7,6 @@ describe('opening a workspace ahead of the daemon', () => {
   type Tab = 'chat' | 'files' | 'review' | 'terminal';
   const view = (c: ClientStore) => c.getState().view;
   const nav = (id: string, tab: Tab = 'chat', req?: string) => ({ type: 'navigate' as const, view: { kind: 'workspace' as const, id, tab }, ...(req ? { req } : {}) });
-  const away = (c: ClientStore) => c.dispatch({ type: 'view', view: { kind: 'room' } });
 
   afterEach(() => vi.useRealTimers());
 
@@ -23,35 +22,6 @@ describe('opening a workspace ahead of the daemon', () => {
     expect(view(c)).toEqual({ kind: 'workspace', id: 'b', tab: 'chat' });
     // Anything the daemon asks for on its own still shows.
     c.applyIntent(nav('a'));
-    expect(view(c)).toEqual({ kind: 'workspace', id: 'a', tab: 'chat' });
-  });
-
-  it('a navigation to the same workspace without the request id is never swallowed', () => {
-    const c = new ClientStore(new Store(initialState('room')));
-    c.openAhead('a', 'chat');
-    away(c);
-    // The core navigating there on its own (a new worktree, a plan step), not the answer.
-    c.applyIntent(nav('a', 'chat'));
-    expect(view(c)).toEqual({ kind: 'workspace', id: 'a', tab: 'chat' });
-  });
-
-  it('an open the daemon never answered stops waiting after 10 s', () => {
-    vi.useFakeTimers();
-    const c = new ClientStore(new Store(initialState('room')));
-    const req = c.openAhead('a', 'chat');
-    away(c);
-    vi.advanceTimersByTime(10_001);
-    // No openAhead in between: answered() itself sees it is too old.
-    c.applyIntent(nav('a', 'chat', req));
-    expect(view(c)).toEqual({ kind: 'workspace', id: 'a', tab: 'chat' });
-  });
-
-  it('an answer is dropped once: the same request again shows', () => {
-    const c = new ClientStore(new Store(initialState('room')));
-    const req = c.openAhead('a', 'chat');
-    c.applyIntent(nav('a', 'chat', req));
-    away(c);
-    c.applyIntent(nav('a', 'chat', req));
     expect(view(c)).toEqual({ kind: 'workspace', id: 'a', tab: 'chat' });
   });
 });

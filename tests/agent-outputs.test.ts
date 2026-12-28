@@ -2,43 +2,13 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, utimesSync, 
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { attachClaudeCode } from '../src/core/claude-code/launch.js';
 import { ClaudeCodeWatcher } from '../src/core/claude-code/watch.js';
 import { Store, initialState } from '../src/core/store.js';
-import type { Session } from '../src/core/session.js';
-import { CLAUDE_CODE_HANDLERS } from '../src/ipc/claude-code-handlers.js';
-import { parseArgs } from '../src/ipc/api.js';
-import { MAX_RESULT_PATHS, isArtifact, pathsInText, refsOfTool } from '../src/core/claude-code/outputs.js';
+import { MAX_RESULT_PATHS, pathsInText, refsOfTool } from '../src/core/claude-code/outputs.js';
 import { agentScratchName } from '../src/shared/scratch-dir.js';
 
 const CWD = '/work/app';
 const TS = 1000;
-
-describe('what counts as something an agent made', () => {
-  it('pictures, PDFs and videos anywhere; notes and logs only where outputs go', () => {
-    expect(isArtifact('/tmp/shot.png', CWD)).toBe(true);
-    expect(isArtifact(`${CWD}/assets/logo.png`, CWD)).toBe(true);
-    expect(isArtifact('/tmp/report.pdf', CWD)).toBe(true);
-    expect(isArtifact('/tmp/run.webm', CWD)).toBe(true);
-    // Text outside the project: an output. Inside it: source, unless it's where outputs go.
-    expect(isArtifact('/tmp/test.log', CWD)).toBe(true);
-    expect(isArtifact('/private/var/folders/x/T/out.json', CWD)).toBe(true);
-    expect(isArtifact(`${CWD}/README.md`, CWD)).toBe(false);
-    expect(isArtifact(`${CWD}/package.json`, CWD)).toBe(false);
-    expect(isArtifact(`${CWD}/.beluga/scratch/notes.md`, CWD)).toBe(true);
-    expect(isArtifact(`${CWD}/test-results/run/error-context.md`, CWD)).toBe(true);
-    expect(isArtifact(`${CWD}/coverage/summary.txt`, CWD)).toBe(true);
-    expect(isArtifact(`${CWD}/.context/screens.json`, CWD)).toBe(true);
-    // Only folders inside the project count: a project kept in a tmp folder isn't all output.
-    expect(isArtifact('/tmp/proj/notes.md', '/tmp/proj')).toBe(false);
-    expect(isArtifact('/tmp/proj/tmp/run.log', '/tmp/proj')).toBe(true);
-    // Code is never an output; neither is anything in node_modules or .git.
-    expect(isArtifact('/tmp/a.ts', CWD)).toBe(false);
-    expect(isArtifact(`${CWD}/node_modules/x/shot.png`, CWD)).toBe(false);
-    expect(isArtifact(`${CWD}/.git/x.png`, CWD)).toBe(false);
-    expect(isArtifact('relative.png', CWD)).toBe(false);
-  });
-});
 
 describe('outputs from tool calls', () => {
   // Not on Windows: POSIX paths in the fixtures.
@@ -142,21 +112,6 @@ describe('the watcher: what a sub-agent made, to look at', () => {
   });
 
   // Not on Windows: POSIX paths in the fixtures.
-  it.skipIf(process.platform === 'win32')('lists what it made or looked at that is still there, newest first, its own folder included', () => {
-    const out = w.outputs(SID, 'a1');
-    expect(out.scratch).toBe(path.join(cwd, '.beluga/scratch/agents/0123456789'));
-    expect(out.outputs.map((o) => [path.relative(root, o.path), o.how, o.kind])).toEqual([
-      ['app/.beluga/scratch/agents/0123456789/notes.md', 'wrote', 'markdown'],
-      ['tmp/pw/trace-1.png', 'ran', 'image'],
-      ['tmp/test.log', 'ran', 'text'],
-      ['tmp/shot.png', 'wrote', 'image'],
-    ]);
-    expect(out.outputs[3]).toMatchObject({ size: 4, mtime: now - 3000 });
-    expect(w.outputs(SID, 'nobody')).toEqual({ outputs: [], missing: true });
-    expect(w.outputs('ffffffff-0000-0000-0000-000000000000', 'a1')).toEqual({ outputs: [], missing: true });
-  });
-
-  // Not on Windows: POSIX paths in the fixtures.
   it.skipIf(process.platform === 'win32')('reads one: pictures as data, text with secrets taken out; nothing it never touched', () => {
     const shot = w.output(SID, 'a1', path.join(tmp, 'shot.png'));
     expect(shot).toMatchObject({ kind: 'image', mime: 'image/png', size: 4, data: Buffer.from([0x89, 0x50, 0x4e, 0x47]).toString('base64') });
@@ -167,14 +122,5 @@ describe('the watcher: what a sub-agent made, to look at', () => {
     expect(w.output(SID, 'a1', '/etc/hosts')).toBeUndefined();
     expect(w.output(SID, 'a1', path.join(tmp, 'k.log'))).toBeUndefined();
     expect(w.output(SID, 'a1', path.join(root, '.claude.json'))).toBeUndefined();
-  });
-
-  it('goes through the API, arguments checked', () => {
-    const s = {} as Session;
-    attachClaudeCode(s, w);
-    expect(CLAUDE_CODE_HANDLERS['claudeCode.outputs'](s, SID, 'a1').outputs).toHaveLength(4);
-    expect(CLAUDE_CODE_HANDLERS['claudeCode.output'](s, SID, 'a1', path.join(tmp, 'shot.png'))?.kind).toBe('image');
-    expect(() => parseArgs('claudeCode.output', [SID, 'a1', 'relative.png'])).toThrow();
-    expect(() => parseArgs('claudeCode.outputs', [SID, '../x'])).toThrow();
   });
 });

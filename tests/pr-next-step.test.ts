@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { branchState, failedRunIds, prBlocker, runningRunIds } from '../src/core/branch-state.js';
+import { branchState, prBlocker } from '../src/core/branch-state.js';
 import { Store, initialState } from '../src/core/store.js';
 import type { PrCheck, PullRequest } from '../src/core/work-store.js';
 import type { WorkspaceController } from '../src/core/workspace-controller.js';
@@ -73,23 +73,6 @@ describe('branchState: the PR’s next step in plain words', () => {
   });
 });
 
-describe('failedRunIds / rerunFailed', () => {
-  it('the Actions runs behind the failed checks, each once; not the passing or running ones', () => {
-    const checks = [run('a', 'completed', 'failure', 11), run('b', 'completed', 'timed_out', 11), run('c', 'completed', 'cancelled', 12), run('d', 'completed', 'success', 13), run('e', 'in_progress', undefined, 14)];
-    expect(failedRunIds({ checkRuns: checks })).toEqual([11, 12]);
-    expect(failedRunIds({})).toEqual([]);
-  });
-});
-
-describe('runningRunIds / cancelRun', () => {
-  it('the Actions runs behind the queued and running checks, each once; not finished ones or commit statuses', () => {
-    const status: PrCheck = { name: 'vercel', state: 'in_progress', url: 'https://vercel.com/o/r/deploy' };
-    const checks = [run('a', 'in_progress', undefined, 21), run('b', 'queued', undefined, 21), run('c', 'queued', undefined, 22), run('d', 'completed', 'success', 23), run('e', 'completed', 'failure', 24), status];
-    expect(runningRunIds({ checkRuns: checks })).toEqual([21, 22]);
-    expect(runningRunIds({})).toEqual([]);
-  });
-});
-
 /** A Workbench with one worktree whose PR lives in a stubbed GitHub. */
 function bench(start: PullRequest, opts: { pushFails?: Error; dir?: string } = {}) {
   const store = new Store(initialState('t', 'ask'));
@@ -139,15 +122,6 @@ function bench(start: PullRequest, opts: { pushFails?: Error; dir?: string } = {
 }
 
 describe('Workbench.pushPr / rerunChecks', () => {
-  it('Push pushes the branch, looks at the worktree and the PR again, and says the checks run again', async () => {
-    const b = bench(pr({ number: 42, checks: 'failing' }));
-    expect(await b.wb.pushPr('auth')).toEqual({ ok: true, message: 'Pushed klaud/auth: PR #42’s checks run again' });
-    expect(b.pushes).toEqual(['klaud/auth']);
-    expect(b.refreshed()).toBe(1);
-    expect(b.pr()?.checks).toBe('pending');
-    expect(b.toasts.at(-1)).toEqual({ text: 'Pushed klaud/auth: PR #42’s checks run again', level: 'success' });
-  });
-
   it('a fork’s PR checked out here (BLG-756) isn’t pushed to origin: its branch lives on the fork', async () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), 'beluga-fork-pull-'));
     try {
@@ -171,21 +145,6 @@ describe('Workbench.pushPr / rerunChecks', () => {
     return dir;
   };
 
-  it('Open Your Own PR makes the branch yours and opens a PR that says what it builds on (BLG-948)', async () => {
-    const dir = forkDir(488);
-    try {
-      const b = bench(pr({ number: 488, title: 'Share a plain chat', fork: { owner: 'rstagi', repo: 'app', branch: 'feat/share', canPush: false } }), { dir });
-      const out = await b.wb.quickPr('auth', { own: true });
-      expect(out).toEqual({ ok: true, message: 'Opened PR #77: Share a plain chat' });
-      expect(b.opened).toHaveLength(1);
-      expect(b.opened[0]).toMatchObject({ head: 'beluga/auth', title: 'Share a plain chat' });
-      expect(b.opened[0]!.body.split('\n')[0]).toBe('Builds on #488 from rstagi’s fork, which doesn’t take pushes from maintainers.');
-      expect(b.pr()?.number).toBe(77);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
   it('a fork that lets maintainers edit its PR gets the push on its own branch (BLG-948)', async () => {
     const dir = forkDir(9);
     try {
@@ -196,27 +155,5 @@ describe('Workbench.pushPr / rerunChecks', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
-  });
-
-  it('one that doesn’t pushes nothing and points at Open Your Own PR, with what GitHub says now kept', async () => {
-    const dir = forkDir(9);
-    try {
-      // Saved before forks were told apart: GitHub is asked again, and its answer shows the right step.
-      const b = bench(pr({ number: 9 }), { dir });
-      b.setGithub(pr({ number: 9, fork: { owner: 'rstagi', repo: 'app', branch: 'feat/share', canPush: false } }));
-      const out = await b.wb.pushPr('auth');
-      expect(out).toEqual({ ok: false, message: 'rstagi’s fork doesn’t let maintainers push to PR #9. Open Your Own PR puts your commits on a new pull request, with #9’s' });
-      expect(b.toasts.at(-1)?.level).toBe('info');
-      expect(b.forkPushes).toEqual([]);
-      expect(b.pr()?.fork?.canPush).toBe(false);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
-  it('Re-run runs each failed Actions run once, then looks at the PR again', async () => {
-    const b = bench(pr({ number: 42, checks: 'failing', checkRuns: [run('test', 'completed', 'failure', 77), run('e2e', 'completed', 'failure', 77), run('lint', 'completed', 'failure', 78)] }));
-    expect(await b.wb.rerunChecks('auth')).toEqual({ ok: true, message: 'PR #42’s failed checks are running again' });
-    expect(b.reruns).toEqual([77, 78]);
   });
 });

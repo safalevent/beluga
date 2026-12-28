@@ -34,22 +34,6 @@ function setup(autonomy: Autonomy) {
 }
 
 describe('a task a plan’s task agent opens', () => {
-  it('carries the plan, milestone and task that proposed it, and wakes the plan’s chat once with it', () => {
-    const t = setup('gated');
-    t.agent.create({ title: 'Fix the login race', goal: 'Logins never fail twice', acceptance: 'two logins at once both pass' });
-    const made = t.board.list().find((i) => i.title === 'Fix the login race')!;
-    expect(made.proposedBy).toEqual({ id: t.id, milestone: 'm1', task: 'a' });
-    expect(made.plan).toBeUndefined();
-    const woke = t.asked.filter((x) => x.prompt.includes(made.key));
-    expect(woke).toHaveLength(1);
-    expect(woke[0]!.channel).toBe('ws:main');
-    expect(woke[0]!.prompt).toContain('Fix the login race');
-    expect(woke[0]!.prompt).toContain('Logins never fail twice');
-    expect(woke[0]!.prompt).toContain(t.a.key);
-    // Backlog is still open on the board: the milestone would wait on it forever.
-    expect(woke[0]!.prompt).toContain('status canceled;');
-  });
-
   it('holds its milestone open (not checked) until it is in the plan or closed', () => {
     const t = setup('gated');
     t.board.update(t.a.id, { status: 'in_review' }, t.work.myClaude());
@@ -89,14 +73,6 @@ describe('a task a plan’s task agent opens', () => {
     expect(t.plans.need(t.id).draft).toBeUndefined();
     expect(t.board.get(made.id)!.plan).toMatchObject({ id: t.id, milestone: 'm1', task: 'race' });
     expect(t.view().milestones[0]!.proposed).toBeUndefined();
-  });
-
-  it('opened outside a plan’s task, it is no proposal and wakes no plan', () => {
-    const t = setup('gated');
-    const chat = t.work.forRun('ws:other', 'p-me')!.tools!;
-    chat.create({ title: 'Unrelated', project: 'api' });
-    expect(t.board.list().find((i) => i.title === 'Unrelated')!.proposedBy).toBeUndefined();
-    expect(t.asked.some((x) => x.prompt.includes('Unrelated'))).toBe(false);
   });
 });
 

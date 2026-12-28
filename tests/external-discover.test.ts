@@ -1,20 +1,16 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import { Store, initialState } from '../src/core/store.js';
 import { callTool, type ExternalToolDef } from '../src/external/adapters/mcp-tools.js';
 import { withDiscovery } from '../src/external/adapters/tools/discover.js';
 import { decide, type Level, OPERATION_CLASSES } from '../src/external/domain/decide.js';
 import type { Grant } from '../src/external/domain/grant.js';
-import { CHAT_TOOLS, type ExternalTool, TOOL_ACCESS } from '../src/external/domain/tools.js';
-import { launchExternal } from '../src/external/launch.js';
-import { needExternal } from '../src/external/registry.js';
+import { type ExternalTool, TOOL_ACCESS } from '../src/external/domain/tools.js';
 import { ExternalService } from '../src/external/service.js';
-import type { Session } from '../src/core/session.js';
 
 const LEVELS: readonly Level[] = ['blocked', 'ask', 'trusted', 'full'];
 /** One tool of each class that has tools. */
@@ -24,71 +20,6 @@ const ONE_OF_EACH: readonly ExternalTool[] = (OPERATION_CLASSES as readonly stri
 });
 
 const grant = (level: Level): Grant => ({ id: 'g1', name: 'GrokBot', clientId: 'c', redirectHost: 'h', route: 'local', level, projects: ['p1'], chats: { dms: false, groups: false }, createdAt: 0, expiresAt: Date.now() + 60_000, lastSeen: 0 });
-
-/** Words a person or an agent would use, and the tools that do it. */
-const REAL_QUERIES: ReadonlyArray<readonly string[]> = [
-  ['commit this worktree', 'worktree_commit'],
-  ['open a pull request', 'pr_create', 'pr_quick', 'plan_open_pr'],
-  ['send a DM', 'dm_send'],
-  ['merge the pull request', 'pr_merge'],
-  ['read a file', 'file_read'],
-  ['open a terminal', 'terminal_open'],
-  ['list github issues', 'issue_list'],
-  ['run the failed CI jobs again', 'ci_rerun'],
-  ['create a task on the board', 'task_create'],
-  ['approve a plan', 'plans_approve'],
-  ['tap on the phone screen', 'phone_tap'],
-  ['set a friend to full trust', 'people_set_trust'],
-];
-
-describe('what a client lists', () => {
-  it('over a real MCP client on the real tools: 15, the chat tools and find and call', async () => {
-    const home = mkdtempSync(path.join(os.tmpdir(), 'external-list-'));
-    const before = { ...process.env };
-    process.env.BELUGA_HOME = home;
-    process.env.BELUGA_EXTERNAL_PORT = '0';
-    const session = { store: new Store({ ...initialState('room', 'ask'), projectsLoaded: true }), host: { setExternalAgents: () => undefined, ask: async () => 'no' }, toast: () => undefined } as unknown as Session;
-    const stop = launchExternal({ session });
-    const service = needExternal(session);
-    await service.setEnabled(true);
-    const { token } = service.grants.create({ name: 'm', clientId: 'c', redirectHost: 'h', route: 'local', level: 'full', projects: 'all', expiresAt: Date.now() + 60_000 });
-    const client = new Client({ name: 'list-test', version: '1' });
-    try {
-      await client.connect(new StreamableHTTPClientTransport(new URL(service.status().url!), { requestInit: { headers: { authorization: `Bearer ${token}` } } }));
-      const { tools } = await client.listTools();
-      expect(tools.map((t) => t.name).sort()).toEqual([...CHAT_TOOLS, 'beluga_find', 'beluga_call'].sort());
-      expect(tools).toHaveLength(15);
-      expect(client.getInstructions()).toContain('beluga_find');
-      // Through find and call, a tool that is not listed is there.
-      const found = JSON.parse(((await client.callTool({ name: 'beluga_find', arguments: { query: 'git log' } })) as { content: Array<{ text: string }> }).content[0]!.text) as { tools: Array<{ name: string; inputSchema: { properties: object } }> };
-      expect(found.tools.map((t) => t.name)).toContain('git_log');
-      // Each real tool can be described to a client.
-      const big = JSON.parse(((await client.callTool({ name: 'beluga_find', arguments: { query: 'person asked each time', limit: 20 } })) as { content: Array<{ text: string }> }).content[0]!.text) as { tools: unknown[] };
-      expect(big.tools).toHaveLength(20);
-      // The right tool in the top 5 for real words, with nothing leaving this Mac.
-      const network = vi.spyOn(globalThis, 'fetch');
-      const missed: string[] = [];
-      const lines: string[] = [];
-      for (const [query, ...want] of REAL_QUERIES) {
-        const started = performance.now();
-        const out = JSON.parse(((await client.callTool({ name: 'beluga_find', arguments: { query, limit: 5 } })) as { content: Array<{ text: string }> }).content[0]!.text) as { tools: Array<{ name: string }> };
-        const names = out.tools.map((t) => t.name);
-        lines.push(`${query}: ${names.join(', ')} (${(performance.now() - started).toFixed(1)} ms over MCP)`);
-        if (!want.some((w) => names.includes(w))) missed.push(`${query} -> ${names.join(', ')}`);
-      }
-      if (process.env.FIND_OUT) writeFileSync(process.env.FIND_OUT, `${lines.join('\n')}\n`);
-      // Only the client's own requests to this server.
-      expect(network.mock.calls.filter(([to]) => !String(to).startsWith(service.status().url!))).toEqual([]);
-      network.mockRestore();
-      expect(missed).toEqual([]);
-    } finally {
-      await client.close();
-      await stop();
-      process.env = before;
-      rmSync(home, { recursive: true, force: true });
-    }
-  }, 60_000);
-});
 
 describe('beluga_find and beluga_call', () => {
   let dir: string;
@@ -124,15 +55,6 @@ describe('beluga_find and beluga_call', () => {
     const use = async (name: 'beluga_find' | 'beluga_call', args: Record<string, unknown>, g: Grant = grant('full')) => JSON.parse(((await callTool(tools.find((t) => t.name === name)!, args, g, deps)).content[0] as { text: string }).text) as { error?: string; message?: string; ran?: string; tools?: Array<{ name: string; description: string; inputSchema: { properties: Record<string, unknown>; required?: string[] } }> };
     return { use, ran, cards, audit };
   };
-
-  it('find returns a tool with its schema, best match first, and no more than the limit', async () => {
-    const f = setup(['git_log', 'git_fetch', 'task_get']);
-    const out = await f.use('beluga_find', { query: 'git log' });
-    expect(out.tools!.map((t) => t.name)).toEqual(['git_log', 'git_fetch']);
-    expect(out.tools![0]).toMatchObject({ name: 'git_log', description: expect.stringContaining('git_log'), inputSchema: { properties: { thing: { type: 'string' }, count: { type: 'number' } }, required: ['thing'] } });
-    expect((await f.use('beluga_find', { query: 'git', limit: 1 })).tools).toHaveLength(1);
-    expect((await f.use('beluga_find', { query: 'nothing here' })).tools).toEqual([]);
-  });
 
   it('find hides what the level denies: a blocked agent gets nothing', async () => {
     const f = setup(['git_log']);

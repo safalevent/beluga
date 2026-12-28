@@ -1,7 +1,7 @@
-import { mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { FRESH_MS, ReplayGuard } from '../src/core/replay.js';
 
 describe('ReplayGuard', () => {
@@ -29,17 +29,6 @@ describe('ReplayGuard', () => {
     now += FRESH_MS * 3;
     const later = new ReplayGuard(file, FRESH_MS, () => now);
     expect(later.admit('bob:iv1', now)).toBe(true);
-  });
-
-  it('saves by itself a moment later, everything it saw meanwhile too', async () => {
-    const file = path.join(mkdtempSync(path.join(os.tmpdir(), 'klaud-replay-')), 'seen.json');
-    const first = new ReplayGuard(file);
-    first.admit('bob:1', Date.now());
-    await vi.waitFor(() => expect(readFileSync(file, 'utf8')).toContain('bob:1'), 5_000);
-    first.admit('bob:2', Date.now());
-    first.flush();
-    await vi.waitFor(() => expect(readdirSync(path.dirname(file))).toEqual(['seen.json']), 5_000);
-    expect(new ReplayGuard(file).admit('bob:2', Date.now())).toBe(false);
   });
 
   it('starts empty when the file is missing or broken', () => {

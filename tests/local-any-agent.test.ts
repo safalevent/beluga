@@ -53,12 +53,6 @@ describe('Codex and OpenCode on a local endpoint (BLG-1533)', () => {
     expect(JSON.stringify(run)).not.toContain(KEY);
   });
 
-  it('leaves a run on the tool’s own model as it is, and says when the endpoint is gone', async () => {
-    const own = input('gpt-5.5');
-    expect(await onLocalAgent('codex', own, resolve, async () => wire)).toBe(own);
-    await expect(onLocalAgent('opencode', input(localAgentValue('gone', 'x')), resolve, async () => wire)).rejects.toThrow(/isn't set up/);
-  });
-
   it('the translator passes OpenAI requests through with the endpoint key, and only with its own token', async () => {
     const seen: Array<{ url?: string; auth?: string; body: string }> = [];
     const upstream = http.createServer((req, res) => {

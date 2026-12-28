@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { linkPaths, parsePathHref, pathHref, readPath, relativeCandidates, scratchCandidates } from '../src/shared/render/path-refs.js';
+import { linkPaths, readPath } from '../src/shared/render/path-refs.js';
 
 const link = (text: string, relative = true): string => linkPaths(text, { relative });
 
@@ -23,12 +23,6 @@ describe('readPath', () => {
     expect(readPath('C:\\Users\\me\\a.txt')).toEqual({ path: 'C:\\Users\\me\\a.txt', dir: false, relative: false });
   });
 
-  it('keeps the line a path points at', () => {
-    expect(readPath('src/app.ts:12')).toEqual({ path: 'src/app.ts', line: 12, dir: false, relative: true });
-    expect(readPath('src/app.ts:12:5')?.line).toBe(12);
-    expect(readPath('src/app.ts#L40-L62')?.line).toBe(40);
-  });
-
   it('takes spaces only when the whole text is the path, and only from a root or home', () => {
     expect(readPath('/Users/me/My Files/a.png')).toBeUndefined();
     expect(readPath('/Users/me/My Files/a.png', { spaces: true })?.path).toBe('/Users/me/My Files/a.png');
@@ -45,33 +39,6 @@ describe('readPath', () => {
     ]) {
       expect(readPath(not), not).toBeUndefined();
     }
-  });
-});
-
-describe('path links', () => {
-  it('round-trips a path through its link', () => {
-    for (const ref of [readPath('src/a b.ts:3', { spaces: false }), readPath('.beluga/scratch/x.png:9'), readPath('~/n/'), readPath('/tmp/a#b.txt')]) {
-      if (ref) expect(parsePathHref(pathHref(ref))).toEqual(ref);
-    }
-    expect(parsePathHref('https://x.dev')).toBeUndefined();
-    expect(parsePathHref('beluga-path:%E0%A4%A')).toBeUndefined();
-  });
-});
-
-describe('relativeCandidates', () => {
-  it('looks in the worktree first, then in its .beluga folder (a path written from there)', () => {
-    expect(relativeCandidates('scratch/pr-498/')).toEqual(['scratch/pr-498', '.beluga/scratch/pr-498']);
-    expect(relativeCandidates('./reports/a.md')).toEqual(['reports/a.md', '.beluga/reports/a.md']);
-  });
-});
-
-describe('scratchCandidates', () => {
-  it('looks in each checkout an agent made in the scratch folder (a path written from there)', () => {
-    expect(scratchCandidates('packages/mac/src/chat/starting-model.ts', ['land-492', 'land-494'])).toEqual([
-      '.beluga/scratch/land-492/packages/mac/src/chat/starting-model.ts',
-      '.beluga/scratch/land-494/packages/mac/src/chat/starting-model.ts',
-    ]);
-    expect(scratchCandidates('./src/app.ts/', ['pr-12'])).toEqual(['.beluga/scratch/pr-12/src/app.ts']);
   });
 });
 

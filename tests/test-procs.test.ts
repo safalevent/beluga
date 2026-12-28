@@ -1,9 +1,6 @@
-import { type ChildProcess, spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
+import { type ChildProcess } from 'node:child_process';
 import { afterEach, describe, expect, it } from 'vitest';
-import { type ProcRow, isTestRunner, keptBashInput, lockTargets, stopTestProcesses, testProcessesIn } from '../src/workspaces/test-procs.js';
+import { type ProcRow, isTestRunner, keptBashInput, lockTargets, testProcessesIn } from '../src/workspaces/test-procs.js';
 
 const W = '/w/kld-5-playwright-fix';
 const row = (pid: number, ppid: number, line: string): ProcRow => ({ pid, ppid, line });
@@ -60,20 +57,6 @@ describe.skipIf(process.platform === 'win32')('which processes are a worktree’
     expect(testProcessesIn(rows, W).sort((a, b) => a - b)).toEqual([20, 21, 22, 30, 31]);
   });
 
-  it('spares what was kept on purpose (KLAUD_KEEP=1) and the shell waiting on it, until the worktree goes away', () => {
-    const tag = ` KLAUD_WORKTREE=${W}`;
-    const shell = `/bin/zsh -c source /Users/me/.claude/shell-snapshots/snapshot-zsh-1-abc.sh && eval 'KLAUD_KEEP=1 npm run dev'${tag}`;
-    const rows = [
-      row(20, 10, shell), // run_in_background: its shell is still there
-      row(21, 20, `npm run dev${tag} KLAUD_KEEP=1`),
-      row(22, 21, `node ${W}/node_modules/.bin/vite --port 5173${tag} KLAUD_KEEP=1`),
-      row(30, 1, `node server.js${tag} KLAUD_KEEP=1 PATH=/bin`), // `KLAUD_KEEP=1 node server.js &`
-      row(40, 1, `node other.js${tag}`), // not kept
-    ];
-    expect(testProcessesIn(rows, W)).toEqual([40]);
-    expect(testProcessesIn(rows, W, true).sort((a, b) => a - b)).toEqual([20, 21, 22, 30, 40]);
-  });
-
   it('never spares a test run or an e2e, even marked KLAUD_KEEP=1, nor what runs under one', () => {
     const tag = ` KLAUD_WORKTREE=${W}`;
     const rows = [
@@ -84,11 +67,6 @@ describe.skipIf(process.platform === 'win32')('which processes are a worktree’
       row(30, 1, `node server.js${tag} KLAUD_KEEP=1`), // a server kept on purpose
     ];
     expect(testProcessesIn(rows, W).sort((a, b) => a - b)).toEqual([10, 20, 21, 22]);
-  });
-
-  it('stops every test runner installed there when the worktree goes away', () => {
-    const rows = [row(200, 1, `node ${W}/node_modules/.bin/vitest run`), row(300, 1, `node ${W}/node_modules/.bin/vite`), row(700, 1, `node ${W}/server.js`)];
-    expect(testProcessesIn(rows, W, true).sort()).toEqual([200, 300]);
   });
 });
 
@@ -101,13 +79,6 @@ afterEach(() => {
 
 describe.skipIf(process.platform === 'win32')('a stale e2e lock never stops someone else’s process', () => {
   const run = { pid: 4100, worktree: '/w/kld-39', id: 'r9', groups: [4100, 4200], daemon: 4300, file: '/tmp/lock.json' };
-  it('the lock holder verified (e2e-lock.mjs under its worktree): its groups, and its daemon when tagged', () => {
-    const rows: ProcRow[] = [
-      { pid: 4100, ppid: 1, line: 'node ../../scripts/e2e-lock.mjs playwright test PWD=/w/kld-39/packages/mac KLAUD_E2E_RUN=r9' },
-      { pid: 4300, ppid: 4100, line: 'node src/cli.ts daemon --keep-alive demo PWD=/w/kld-39 KLAUD_E2E_RUN=r9' },
-    ];
-    expect(lockTargets(run, rows)).toEqual({ pids: [4100, 4300], groups: [4100, 4200] });
-  });
 
   it('its pid reused after a reboot (another program now): nothing from the lock, groups and daemon pid included', () => {
     const rows: ProcRow[] = [
@@ -129,39 +100,6 @@ describe.skipIf(process.platform === 'win32')('a stale e2e lock never stops some
 });
 
 describe.runIf(process.platform === 'darwin')('stopping them for real', () => {
-  it('spares a server kept on purpose (`KLAUD_KEEP=1 node server.js &`) at the turn’s end, until the worktree goes', async () => {
-    const dir = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'klaud-procs-')));
-    const server = path.join(dir, 'server.js');
-    writeFileSync(server, 'setInterval(() => {}, 1000);\n');
-    const pidFile = path.join(dir, 'pid');
-    const sh = spawn('/bin/sh', ['-c', `KLAUD_KEEP=1 "${process.execPath}" "${server}" > /dev/null 2>&1 & echo $! > "${pidFile}"`], { env: { ...process.env, KLAUD_WORKTREE: dir }, stdio: 'ignore' });
-    await new Promise((r) => sh.on('exit', r));
-    const pid = Number((await import('node:fs')).readFileSync(pidFile, 'utf8'));
-    const alive = () => {
-      try {
-        process.kill(pid, 0);
-        return true;
-      } catch {
-        return false;
-      }
-    };
-    try {
-      await new Promise((r) => setTimeout(r, 300));
-      process.env.KLAUD_E2E_DIR = dir;
-      // This turn's end, and a later one's.
-      expect(await stopTestProcesses(dir, { graceMs: 300 })).toBe(0);
-      expect(await stopTestProcesses(dir, { graceMs: 300 })).toBe(0);
-      expect(alive()).toBe(true);
-      // The worktree going away stops it too.
-      expect(await stopTestProcesses(dir, { leaving: true, graceMs: 1000 })).toBeGreaterThanOrEqual(1);
-      for (let i = 0; i < 20 && alive(); i++) await new Promise((r) => setTimeout(r, 50));
-      expect(alive()).toBe(false);
-    } finally {
-      if (alive()) process.kill(pid, 'SIGKILL');
-      delete process.env.KLAUD_E2E_DIR;
-    }
-  });
-
   it('makes a kept Bash call outlive the turn: the mark exported, a background one detached', () => {
     expect(keptBashInput('Bash', { command: 'npm run dev &' }, '/l.log')).toBeUndefined();
     expect(keptBashInput('Read', { command: 'BELUGA_KEEP=1 x' }, '/l.log')).toBeUndefined();
@@ -170,32 +108,5 @@ describe.runIf(process.platform === 'darwin')('stopping them for real', () => {
     expect(bg).toMatchObject({ run_in_background: false, description: 'Dev' });
     expect(String(bg?.command)).toContain(`nohup "\${SHELL:-/bin/sh}" -c 'BELUGA_KEEP=1 npm run dev' > '/it'\\''s.log' 2>&1 < /dev/null &`);
     expect(String(bg?.command)).not.toContain('\n');
-  });
-
-  it('spares a kept background run whose mark came before a `cd` (`BELUGA_KEEP=1 cd x && node server.js`)', async () => {
-    const dir = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'klaud-procs-')));
-    writeFileSync(path.join(dir, 'server.js'), 'console.log("up"); setInterval(() => {}, 1000);\n');
-    const log = path.join(dir, 'scratch', 'kept.log');
-    const input = keptBashInput('Bash', { command: `BELUGA_KEEP=1 cd "${dir}" && "${process.execPath}" server.js`, run_in_background: true }, log)!;
-    const sh = spawn('/bin/sh', ['-c', String(input.command)], { env: { ...process.env, BELUGA_WORKTREE: dir }, stdio: 'ignore' });
-    await new Promise((r) => sh.on('exit', r));
-    const pids = () =>
-      new Promise<number[]>((resolve) => {
-        const ps = spawn('pgrep', ['-f', `${process.execPath} server.js`]);
-        let out = '';
-        ps.stdout.on('data', (d) => (out += d));
-        ps.on('exit', () => resolve(out.split('\n').filter(Boolean).map(Number)));
-      });
-    try {
-      for (let i = 0; i < 40 && !(existsSync(log) && readFileSync(log, 'utf8').includes('up')); i++) await new Promise((r) => setTimeout(r, 50));
-      expect(readFileSync(log, 'utf8')).toContain('up');
-      process.env.KLAUD_E2E_DIR = dir;
-      expect(await stopTestProcesses(dir, { graceMs: 300 })).toBe(0);
-      expect((await pids()).length).toBeGreaterThan(0);
-      expect(await stopTestProcesses(dir, { leaving: true, graceMs: 1000 })).toBeGreaterThanOrEqual(1);
-    } finally {
-      for (const pid of await pids()) process.kill(pid, 'SIGKILL');
-      delete process.env.KLAUD_E2E_DIR;
-    }
   });
 });

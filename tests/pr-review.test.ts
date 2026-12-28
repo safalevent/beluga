@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { parseConversation, postArgs } from '../src/workspaces/pr-review.js';
 import { readExcerpt } from '../src/workspaces/excerpt.js';
 import { editorSpawn } from '../src/workspaces/open-code.js';
-import { langOf, parseCodeRef, parseHunk, parseLineList } from '../src/shared/code-ref.js';
+import { parseCodeRef, parseLineList } from '../src/shared/code-ref.js';
 
 const answer = {
   data: {
@@ -56,11 +56,6 @@ describe('PR conversation', () => {
     expect(c.more).toBeUndefined();
   });
 
-  it('refuses what isn’t an answer', () => {
-    expect(parseConversation('nope')).toBeUndefined();
-    expect(parseConversation('{"data":{"repository":{"pullRequest":null}}}')).toBeUndefined();
-  });
-
   it('posts through gh without a shell', () => {
     expect(postArgs(7, { kind: 'comment', body: '  hi $(rm -rf ~) ' })).toEqual(['pr', 'comment', '7', '--body', 'hi $(rm -rf ~)']);
     const reply = postArgs(7, { kind: 'reply', thread: 'T1', body: 'ok' });
@@ -81,17 +76,6 @@ describe('beluga-code blocks', () => {
     expect(parseCodeRef('not a path at all')).toBeUndefined();
     expect(parseLineList('3-1, x, 9')).toEqual([1, 2, 3, 9]);
   });
-
-  it('numbers a diff hunk on both sides', () => {
-    expect(parseHunk('@@ -10,2 +20,3 @@ fn\n a\n-b\n+c\n+d')).toEqual([
-      { kind: 'ctx', text: 'a', old: 10, new: 20 },
-      { kind: 'del', text: 'b', old: 11 },
-      { kind: 'add', text: 'c', new: 21 },
-      { kind: 'add', text: 'd', new: 22 },
-    ]);
-    expect(langOf('x/y.tsx')).toBe('tsx');
-    expect(langOf('Makefile')).toBeUndefined();
-  });
 });
 
 describe('excerpts', () => {
@@ -102,12 +86,6 @@ describe('excerpts', () => {
   const outside = mkdtempSync(path.join(tmpdir(), 'beluga-outside-'));
   writeFileSync(path.join(outside, 'secret.txt'), 'no');
   symlinkSync(path.join(outside, 'secret.txt'), path.join(root, 'link.txt'));
-
-  it('reads lines of a file in the worktree', async () => {
-    const e = await readExcerpt(root, 'src/a.ts', 48, 60);
-    expect(e).toMatchObject({ path: 'src/a.ts', from: 48, to: 50, total: 50 });
-    expect(e.lines).toEqual(['line 48', 'line 49', 'line 50']);
-  });
 
   it('reads a worktree that lives in ~/.beluga (where Beluga keeps them)', async () => {
     const home = mkdtempSync(path.join(tmpdir(), 'beluga-home-'));

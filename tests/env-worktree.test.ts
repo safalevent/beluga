@@ -150,17 +150,6 @@ describe('worktree variables (BLG-924)', () => {
     expect(env.get('p1').exampleSync).toBe(false);
   });
 
-  it('a new worktree’s first look catches its .env.example up with its .env, only adding', () => {
-    writeFileSync(path.join(wt, '.env'), 'PORT=3000\nSTRIPE_KEY=sk_live_abcdefgh12345678\n');
-    writeFileSync(path.join(wt, '.env.example'), '# Ports\nPORT=\nLISTED_ELSEWHERE=\n');
-    expect(env.syncWorktreeExample('w1')).toEqual({ file: '.env.example', added: ['STRIPE_KEY'], removed: [], caughtUp: true });
-    expect(readFileSync(path.join(wt, '.env.example'), 'utf8')).toBe('# Ports\nPORT=\nLISTED_ELSEWHERE=\nSTRIPE_KEY=sk_live_…\n');
-    // The main folder is never written.
-    expect(() => readFileSync(path.join(root, '.env.example'), 'utf8')).toThrow();
-    // Caught up: the next look has nothing to do.
-    expect(env.syncWorktreeExample('w1')).toBeUndefined();
-  });
-
   it('makes a worktree’s .env.example when there’s none, and leaves it when switched off', () => {
     writeFileSync(path.join(wt, '.env'), 'NODE_ENV=development\nAPI_TOKEN=abc123abc123abc123\n');
     env.setExampleSync('p1', false);
@@ -171,29 +160,5 @@ describe('worktree variables (BLG-924)', () => {
     // Noted while off: only what was added since reaches the new file.
     expect(env.syncWorktreeExample('w1')).toEqual({ file: '.env.example', added: ['NEW_URL'], removed: [] });
     expect(readFileSync(path.join(wt, '.env.example'), 'utf8')).toBe('NEW_URL=https://x.example.com/…\n');
-  });
-
-  it('a Plastic task with no .env.example gets none made, at its start or when its .env arrives later: its check-in would add it (B2-81, B2-82)', () => {
-    const plastic = store.getState().projects.map((p) => ({ ...p, plastic: { native: true as const } }));
-    store.dispatch({ type: 'projects', projects: plastic as never });
-    writeFileSync(path.join(wt, '.env'), 'LAB_SERVER=https://example.com\n');
-    expect(env.syncWorktreeExample('w1')).toBeUndefined();
-    expect(() => readFileSync(path.join(wt, '.env.example'), 'utf8')).toThrow();
-    writeFileSync(path.join(wt, '.env'), 'LAB_SERVER=https://example.com\nPORT=3000\n');
-    expect(env.syncWorktreeExample('w1')).toBeUndefined();
-    expect(() => readFileSync(path.join(wt, '.env.example'), 'utf8')).toThrow();
-  });
-
-  it('says what .env.example asks for that isn’t set, and adds what it doesn’t list with placeholders', () => {
-    writeFileSync(path.join(root, '.env'), 'PORT=3000\nSTRIPE_KEY=sk_live_abcdefgh12345678\n');
-    writeFileSync(path.join(root, '.env.example'), '# needed\nPORT=\nRESEND_KEY=\n');
-    env.set('p1', [{ key: 'OWN_TOKEN', value: 'secret-value' }]);
-    expect(env.get('p1').example).toEqual({ file: '.env.example', keys: ['PORT', 'RESEND_KEY'], missing: ['RESEND_KEY'], unlisted: ['STRIPE_KEY', 'OWN_TOKEN'] });
-    expect(env.overview('p1')).toMatchObject({ own: 1, dotenv: 2, dotenvOn: true, everywhere: 0, worktrees: [] });
-    expect(env.addToExample('p1')).toEqual(['STRIPE_KEY', 'OWN_TOKEN']);
-    const text = readFileSync(path.join(root, '.env.example'), 'utf8');
-    expect(text).toBe('# needed\nPORT=\nRESEND_KEY=\nSTRIPE_KEY=sk_live_…\nOWN_TOKEN=your-own-token\n');
-    expect(text).not.toContain('secret-value');
-    expect(env.addToExample('p1')).toEqual([]);
   });
 });

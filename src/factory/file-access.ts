@@ -76,7 +76,7 @@ export function fileRefuses(state: Pick<DomainState, 'projects'>, c: FileCheck):
   const named = namedPaths(c.args);
   const paths = whole ? [...new Set([...named, ...named.map(realOf)])] : named;
   if (!paths.length) return undefined;
-  if (BYTES.has(c.method) && paths.some((p) => isSecretPath(p) || isNeverSent(p))) return HOLDS_A_SECRET;
+  if (BYTES.has(c.method) && paths.some((p) => isSecretPath(p, realOf(p)) || isNeverSent(p, realOf(p)))) return HOLDS_A_SECRET;
   const items = state.projects.flatMap((p) => p.workspaces).filter((w) => w.path);
   const roots = state.projects.map((p) => p.root).filter(Boolean);
   for (const file of paths) {

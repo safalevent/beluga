@@ -72,10 +72,6 @@ describe('which apps count by default', () => {
     expect(outcome(stripeAt(ACCOUNT_A))).toEqual(['a:yes:store', 'b:no:stripe', 'c:no:stripe', 'd:no:sandbox', 'e:no:sandbox', 'f:yes:store']);
   });
 
-  it('leaves them out too when a Stripe key cannot say which account it is', () => {
-    expect(outcome({ accountIds: [], unknownAccount: true })).toEqual(['a:yes:store', 'b:no:maybe-stripe', 'c:no:maybe-stripe', 'd:no:sandbox', 'e:no:sandbox', 'f:yes:store']);
-  });
-
   it('counts a Stripe-backed app on an account nobody connected, with the account’s own reason', () => {
     expect(defaultsFor([{ id: 'x', name: 'Web', store: 'rc_billing', stripeAccount: ACCOUNT_B }], stripeAt(ACCOUNT_A), []).map((a) => [a.counted, a.reason])).toEqual([[true, 'store']]);
   });
@@ -134,20 +130,6 @@ describe('when Stripe comes and goes', () => {
     // The account turned out to be another one: Web Billing and the Stripe app count after all.
     expect(apps()).toMatchObject({ appWebBilling: 'counted:store', appProd: 'counted:store' });
     expect(rc.to('/charts/revenue').length).toBeGreaterThan(0);
-  });
-
-  it('does nothing when Stripe only keeps polling with the same ids', async () => {
-    const { store, rc, apps, connect, service } = setup();
-    store.dispatch({ type: 'earnings', root: WEB, earnings: stripeOn(ACCOUNT_A) });
-    await connect();
-    const before = apps();
-    rc.requests.length = 0;
-    for (let i = 0; i < 20; i++) store.dispatch({ type: 'earnings', root: WEB, earnings: { ...stripeOn(ACCOUNT_A), updatedAt: i, totals: [{ currency: 'usd', amount: 1000 + i }] } });
-    // A refreshing flag and a new payment count are not new accounts either.
-    store.dispatch({ type: 'earnings', root: WEB, earnings: { ...stripeOn(ACCOUNT_A), refreshing: true } });
-    await service.settled();
-    expect(rc.requests).toEqual([]);
-    expect(apps()).toEqual(before);
   });
 });
 

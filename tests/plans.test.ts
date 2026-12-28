@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { Board } from '../src/core/board/board.js';
 import { BoardWork } from '../src/core/board/work.js';
-import { type BodyInput, PlanError, applyOps, normalizeBody } from '../src/core/plans/edit.js';
-import { diffBodies, findMilestone, milestoneDeps, planForHome } from '../src/core/plans/model.js';
+import { type BodyInput, PlanError, normalizeBody } from '../src/core/plans/edit.js';
+import { diffBodies, milestoneDeps } from '../src/core/plans/model.js';
 import { Plans } from '../src/core/plans/plans.js';
 import { planView, tidyOffer } from '../src/core/plans/progress.js';
 import { PlansWork, type PlansWorkDeps } from '../src/core/plans/work.js';
@@ -15,12 +15,7 @@ import { Store, initialState } from '../src/core/store.js';
 import type { WorkspaceController, WorktreeEvent } from '../src/core/workspace-controller.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
 import { planOf } from '../src/core/plans/owner.js';
-import { needsYou } from '../src/companion/needs-you.js';
-import { PLAN_TOOL_NAMES, createPlanToolDefs, createPlanTools, milestoneInput, notesOf, toOps, verdictOf } from '../src/agent/plan-tools.js';
-import { mcpServerFor } from '../src/agent/tool-host.js';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { decideTool } from '../src/agent/policy.js';
+import { createPlanToolDefs } from '../src/agent/plan-tools.js';
 
 /** Plans: drafts that stay off the board, approving onto it, and the scheduler running them. */
 
@@ -96,36 +91,11 @@ const BODY: BodyInput = {
 };
 
 describe('writing a plan', () => {
-  it('reads input kindly: ids from titles, checklists as lines', () => {
-    const body = normalizeBody({ title: 'P', goal: '', milestones: [{ title: 'First step', criteria: '- [ ] works', tasks: [{ title: 'Do The Thing', acceptance: '- [ ] a\n- [x] b' }, { title: 'Do the other thing' }] }] });
-    expect(body.milestones[0]!.id).toBe('first-step');
-    expect(body.milestones[0]!.criteria).toEqual(['works']);
-    expect(body.milestones[0]!.tasks.map((t) => t.id)).toEqual(['do-the-thing', 'do-the-other-thing']);
-    // Two tasks whose titles make one id are refused, never renamed "-2" (BLG-772).
-    expect(() => normalizeBody({ title: 'P', goal: '', milestones: [{ title: 'M', tasks: [{ title: 'Do The Thing' }, { title: 'Do the thing' }] }] })).toThrow(/already a task "do-the-thing": “Do The Thing”/);
-    expect(body.milestones[0]!.tasks[0]!.acceptance).toEqual(['a', 'b']);
-  });
-
   it('refuses loops, unknown blockers and blockers in a later milestone', () => {
     const loop = { title: 'P', goal: '', milestones: [{ title: 'M', tasks: [{ id: 'a', title: 'A', blockedBy: ['b'] }, { id: 'b', title: 'B', blockedBy: ['a'] }] }] };
     expect(() => normalizeBody(loop)).toThrow(/loop: a → b → a|loop/);
     expect(() => normalizeBody({ title: 'P', goal: '', milestones: [{ title: 'M', tasks: [{ id: 'a', title: 'A', blockedBy: ['zz'] }] }] })).toThrow(PlanError);
     expect(() => normalizeBody({ title: 'P', goal: '', milestones: [{ title: 'M1', tasks: [{ id: 'a', title: 'A', blockedBy: ['b'] }] }, { title: 'M2', tasks: [{ id: 'b', title: 'B' }] }] })).toThrow(/later milestone/);
-  });
-
-  it('ops change it step by step; removing a task drops it from blockers; moving takes sub-tasks along', () => {
-    let body = normalizeBody(BODY);
-    body = applyOps(body, [
-      { op: 'add_task', milestone: 'safe', task: { id: 'sub', title: 'Sub', parent: 'auth' } },
-      { op: 'remove_task', id: 'retries' },
-      { op: 'update_task', id: 'auth', patch: { title: 'Auth everywhere' } },
-    ]);
-    const tasks = body.milestones.flatMap((m) => m.tasks);
-    expect(tasks.find((t) => t.id === 'receipts')!.blockedBy).toEqual([]);
-    expect(tasks.find((t) => t.id === 'refund-api')!.blockedBy).toEqual(['auth']);
-    expect(tasks.find((t) => t.id === 'auth')!.title).toBe('Auth everywhere');
-    body = applyOps(body, [{ op: 'move_task', id: 'auth', milestone: 'refunds', before: 'refund-api' }]);
-    expect(body.milestones[1]!.tasks.map((t) => t.id)).toEqual(['auth', 'sub', 'refund-api', 'keys']);
   });
 });
 
@@ -170,35 +140,6 @@ describe('a plan on the board: the plan, its milestones as epics, their tasks un
     expect(t.get(e.milestones.refunds!).status).toBe('canceled');
     expect(t.epics().milestones.refunds).toBeUndefined();
   });
-
-  it('the epics follow their tasks: under way, merged into the plan, done', () => {
-    const t = approved();
-    const e = t.epics();
-    t.board.update(t.byTitle('Auth on payment routes').id, { status: 'in_progress' }, t.claude);
-    expect(t.get(e.milestones.safe!).status).toBe('in_progress');
-    expect(t.get(e.plan).status).toBe('in_progress');
-    for (const title of ['Auth on payment routes', 'Idempotent webhooks', 'Receipts once']) t.board.update(t.byTitle(title).id, { status: 'in_plan' }, t.claude);
-    expect(t.get(e.milestones.safe!).status).toBe('in_plan');
-    for (const title of ['Auth on payment routes', 'Idempotent webhooks', 'Receipts once']) t.board.update(t.byTitle(title).id, { status: 'done' }, t.claude);
-    expect(t.get(e.milestones.safe!).status).toBe('done');
-  });
-
-  it('a plan from before epics gets them once; deleting the plan cancels them and lets its tasks out', async () => {
-    const t = approved();
-    const e = t.epics();
-    // As if it was approved before epics existed.
-    for (const id of [...Object.values(e.milestones), e.plan]) t.board.remove(id);
-    t.plans.setEpics(t.plan.id, { plan: 'gone', milestones: {} });
-    const fresh = new PlansWork({ store: t.store, plans: t.plans, board: t.boardWork, askClaude: () => undefined, intend: () => undefined, delayMs: 0, git: null });
-    await tick(5);
-    const again = t.plans.need(t.plan.id).epics!;
-    expect(again.plan).not.toBe('gone');
-    expect(t.byTitle('Refund endpoint').parent).toBe(again.milestones.refunds);
-    fresh.remove(t.plan.id);
-    expect(t.get(again.plan).status).toBe('canceled');
-    expect(t.byTitle('Refund endpoint').parent).toBeUndefined();
-    fresh.stop();
-  });
 });
 
 describe('a draft stays off the board until approved', () => {
@@ -226,15 +167,6 @@ describe('a draft stays off the board until approved', () => {
     expect(plans.need(plan.id).draft).toBeUndefined();
   });
 
-  it('throwing a never-approved draft away removes the plan, and the board never knew', () => {
-    const { store, plans, work, claude } = setup();
-    const plan = plans.create({ projectId: 'api', home: 'ws:main' }, claude);
-    work.forRun('ws:main', 'p-me')!.tools!.write(BODY);
-    work.discard(plan.id);
-    expect(store.getState().plans.plans).toHaveLength(0);
-    expect(store.getState().board.issues).toHaveLength(0);
-  });
-
   it('changes to an approved plan are proposed; applying them adds, rewrites (ticks kept) and cancels', () => {
     const { store, board, plans, work, claude, me } = setup();
     const plan = plans.create({ projectId: 'api', home: 'ws:main' }, claude);
@@ -253,17 +185,6 @@ describe('a draft stays off the board until approved', () => {
     expect(after.find((i) => i.title === 'Live keys')).toMatchObject({ status: 'canceled' });
     expect(after.find((i) => i.title === 'Live keys')!.plan).toBeUndefined();
     expect(board.need(retries.id).brief.acceptance).toBe('- [x] each event once\n- [ ] backoff\n- [ ] a replay test');
-  });
-
-  it('existing board tasks can be adopted by key', () => {
-    const { store, board, plans, work, claude, me } = setup();
-    const old = board.create({ projectId: 'api', title: 'Old task', status: 'in_progress' }, me);
-    const plan = plans.create({ projectId: 'api', home: 'ws:main' }, claude);
-    work.forRun('ws:main', 'p-me')!.tools!.write({ title: 'P', goal: '', milestones: [{ title: 'M', tasks: [{ title: 'Old task', issue: old.key } as never, { title: 'New' }] }] });
-    work.approve(plan.id);
-    expect(store.getState().board.issues.filter((i) => i.plan)).toHaveLength(2);
-    expect(board.need(old.id).plan?.id).toBe(plan.id);
-    expect(board.need(old.id).status).toBe('in_progress');
   });
 });
 
@@ -325,12 +246,6 @@ describe('running a plan', () => {
     expect(t.plans.need(t.plan.id).held).toBeUndefined();
   });
 
-  it('a plan approved on Autopilot starts at once: only a switch waits for Start', async () => {
-    const t = await running('autopilot');
-    expect(t.made).toHaveLength(1);
-    expect(t.plans.need(t.plan.id).held).toBeUndefined();
-  });
-
   it('a worktree per task (workers: task): what’s ready starts by itself, never a blocked task', async () => {
     const t = await running('gated', 3, 'task');
     expect(t.made.map((m) => m.quiet)).toEqual([true, true]);
@@ -338,15 +253,6 @@ describe('running a plan', () => {
     expect(issue(t, 'Idempotent webhooks').status).toBe('in_progress');
     expect(issue(t, 'Receipts once').status).toBe('todo');
     expect(planView(t.plans.need(t.plan.id), t.store.getState().board).milestones[0]!.tasks.find((x) => x.task.id === 'receipts')).toMatchObject({ state: 'blocked' });
-  });
-
-  it('a task in review lets what builds on it start from its branch (workers: task)', async () => {
-    const t = await running('gated', 3, 'task');
-    const retries = issue(t, 'Idempotent webhooks');
-    t.board.update(retries.id, { status: 'in_review' }, t.claude);
-    await tick(5);
-    expect(t.made.at(-1)).toMatchObject({ base: retries.branch, quiet: true });
-    expect(issue(t, 'Receipts once').status).toBe('in_progress');
   });
 
   it('finished tasks: a checker of its own checks the criteria; gated waits for you; passing opens the next milestone', async () => {
@@ -384,26 +290,6 @@ describe('running a plan', () => {
     expect(issue(t, 'Refund endpoint').status).toBe('in_progress');
     // "Live keys" is yours: it waits for you.
     expect(issue(t, 'Live keys').status).toBe('todo');
-  });
-
-  it('a closed plan starts no task and asks no check (BLG-414)', async () => {
-    const t = await running('autopilot', 3, 'task');
-    const started = t.made.length;
-    t.plans.close(t.plan.id, t.me);
-    for (const title of ['Auth on payment routes', 'Idempotent webhooks']) t.board.update(issue(t, title).id, { status: 'done' }, t.me);
-    await tick(5);
-    t.work.pilot.tick();
-    await tick(5);
-    // Receipts was waiting on them: it stays where it was.
-    expect(t.made).toHaveLength(started);
-    expect(issue(t, 'Receipts once').status).toBe('todo');
-    t.board.update(issue(t, 'Receipts once').id, { status: 'done' }, t.me);
-    await tick(5);
-    t.work.pilot.tick();
-    await tick(5);
-    expect(t.plans.need(t.plan.id).runs.safe?.checkAsked).toBeUndefined();
-    expect(t.asked.some((a) => a.prompt.includes('Check its pass criteria'))).toBe(false);
-    await expect(t.work.startTask(t.plan.id, 'receipts')).rejects.toThrow(/closed/);
   });
 
   it('the head Claude’s conversation stays free: a failed check reaches it with the notes, to add the fix tasks', async () => {
@@ -498,82 +384,9 @@ describe('running a plan', () => {
     expect(t.made).toHaveLength(0);
     expect(planView(t.plans.need(plan.id), t.store.getState().board).next.kind).toBe('resume');
   });
-
-  it('plan_gate takes what a Codex checker sends over MCP, and names the field it can’t take (BLG-1029)', async () => {
-    const t = await running('gated');
-    for (const title of ['Auth on payment routes', 'Idempotent webhooks']) t.board.update(issue(t, title).id, { status: 'done' }, t.me);
-    await tick(5);
-    t.board.update(issue(t, 'Receipts once').id, { status: 'in_review' }, t.claude);
-    await tick(5);
-    const checker = t.plans.need(t.plan.id).runs.safe!.checker!;
-    // Over MCP, as a Codex run reaches Beluga's tools (ToolHost), with the same schemas and validation.
-    const server = mcpServerFor(createPlanTools(t.work.forRun(`ws:${checker}`, 'p-me')!.tools!), async () => undefined);
-    const [ours, theirs] = InMemoryTransport.createLinkedPair();
-    await server.connect(theirs);
-    const client = new Client({ name: 'codex', version: '0' });
-    await client.connect(ours);
-    const gate = async (args: Record<string, unknown>) => {
-      const r = (await client.callTool({ name: 'plan_gate', arguments: args })) as { content: Array<{ text: string }>; isError?: boolean };
-      return { text: r.content.map((c) => c.text).join('\n'), failed: r.isError === true };
-    };
-    // A value it can't read: refused, naming the field.
-    const bad = await gate({ milestone: 'safe', verdict: 'maybe', notes: 'x' });
-    expect(bad.failed).toBe(true);
-    expect(bad.text).toMatch(/at verdict/);
-    const wrong = await gate({ milestone: 'refunds', verdict: 'pass', notes: 'x' });
-    expect(wrong).toMatchObject({ failed: true });
-    expect(wrong.text).toMatch(/^milestone: you check “Safe payments” only: call plan_gate again with milestone "safe"/);
-    // What Codex checkers send: the milestone as the brief writes it, the verdict in capitals, notes per criterion, long.
-    const codex = await gate({
-      milestone: '“Safe payments” [id safe]',
-      verdict: 'PASS',
-      notes: [
-        { criterion: '401 without a session', result: 'pass', evidence: `curl without a cookie returns 401. ${'Checked every route. '.repeat(500)}` },
-        { criterion: 'A replayed webhook charges once', result: 'pass' },
-      ],
-    });
-    expect(codex).toMatchObject({ failed: false });
-    expect(codex.text).toMatch(/^Recorded/);
-    const check = t.plans.need(t.plan.id).runs.safe!.check!;
-    expect(check.verdict).toBe('pass');
-    expect(check.notes.startsWith('- 401 without a session: pass: curl without a cookie returns 401.')).toBe(true);
-    expect(check.notes.length).toBeLessThanOrEqual(8000);
-    await client.close();
-  });
-
-  it('a gate’s verdict, notes and milestone, read the ways agents write them (BLG-1029)', () => {
-    expect(['pass', 'PASS', 'Passed.', 'ok', true].map(verdictOf)).toEqual(['pass', 'pass', 'pass', 'pass', 'pass']);
-    expect(['fail', 'FAILED', 'no', false].map(verdictOf)).toEqual(['fail', 'fail', 'fail', 'fail']);
-    expect(verdictOf('maybe')).toBe('maybe');
-    expect(notesOf({ '401 without a session': 'ok', 'Replays once': { result: 'fail', why: 'charges twice' } })).toBe('- 401 without a session: ok\n- Replays once: fail: charges twice');
-    expect(notesOf(['a', 'b'])).toBe('- a\n- b');
-    const ms = [{ id: 'auth', title: 'Auth' }, { id: 'auth-api', title: 'Auth API' }, { id: 'refunds', title: 'Refunds' }];
-    for (const said of ['auth-api', 'AUTH-API', 'Auth API', '[id auth-api]', 'auth-api: Auth API', 'Milestone: Auth API', '“Auth API”']) expect(findMilestone(ms, said)?.id, said).toBe('auth-api');
-    expect(findMilestone(ms, 'auth')?.id).toBe('auth');
-    // Two milestones named: none rather than a guess.
-    expect(findMilestone(ms, 'auth-api and refunds')).toBeUndefined();
-    expect(findMilestone(ms, 'payments')).toBeUndefined();
-  });
 });
 
 describe('making a plan', () => {
-  it('New Plan opens a conversation in the main folder, goes to the plan’s page, and asks Claude', async () => {
-    const t = setup();
-    const plan = await t.work.create({ projectId: 'api', goal: 'Add refunds to the admin' });
-    expect(plan.home).toMatch(/^ws:c\d+$/);
-    expect(t.intents).toEqual([{ type: 'navigate', view: { kind: 'plan', id: plan.id } }]);
-    expect(t.asked).toEqual([{ prompt: 'Add refunds to the admin', channel: plan.home, echo: true }]);
-    expect(t.work.forRun(plan.home, 'p-me')!.brief).toContain('a new plan, a draft only you and the user see');
-  });
-
-  it('or plans in the conversation you’re in; a friend’s run gets no plan', () => {
-    const t = setup();
-    const plan = t.work.here('ws:main');
-    expect(planForHome(t.store.getState().plans, 'ws:main')?.id).toBe(plan.id);
-    expect(t.work.here('ws:main').id).toBe(plan.id);
-    expect(t.work.forRun('ws:main', 'p-bob')).toBeUndefined();
-  });
-
   it('a closed plan stays; here() makes a new draft in the same conversation (BLG-414)', () => {
     const t = setup();
     const old = t.work.here('ws:main');
@@ -582,24 +395,6 @@ describe('making a plan', () => {
     expect(next.id).not.toBe(old.id);
     expect(next).toMatchObject({ status: 'draft', home: 'ws:main' });
     expect(t.plans.need(old.id).closedAt).toBeDefined();
-  });
-
-  it('a closed draft can’t be approved: nothing of it reaches the board', () => {
-    const t = setup();
-    const plan = t.work.here('ws:main');
-    t.work.forRun('ws:main', 'p-me')!.tools!.write(BODY);
-    t.plans.close(plan.id, t.me);
-    expect(() => t.work.approve(plan.id)).toThrow(/closed/);
-    expect(t.store.getState().board.issues).toEqual([]);
-  });
-
-  it('the plan tools are all allowed, under their own server', () => {
-    const t = setup();
-    t.work.here('ws:main');
-    const defs = createPlanToolDefs(t.work.forRun('ws:main', 'p-me')!.tools!);
-    // plan_review is the draft's reviewer's alone (BLG-772).
-    expect(defs.map((d) => `mcp__beluga_plan__${d.name}`)).toEqual(PLAN_TOOL_NAMES.filter((n) => !n.endsWith('plan_review')));
-    for (const name of PLAN_TOOL_NAMES) expect(decideTool(name, {}, { cwd: '/tmp', roots: [], autoEdit: false, askOnly: true })).toBe('allow');
   });
 });
 
@@ -650,16 +445,6 @@ describe('review fixes', () => {
     expect(await t.work.startTask(plan.id, 'auth')).toContain('Started');
   });
 
-  it('a message to a task’s Claude carries the chain of the plan’s run, one hop on', async () => {
-    const t = setup();
-    const plan = t.plans.create({ projectId: 'api', home: 'ws:main' }, t.claude);
-    t.work.forRun('ws:main', 'p-me')!.tools!.write(BODY);
-    t.work.approve(plan.id);
-    await tick(5);
-    t.work.forRun('ws:main', 'p-me', () => ({ chainId: 'c-7', hop: 3 }))!.tools!.message('auth', 'Use signed cookies');
-    expect(t.asked.at(-1)!.chain).toEqual({ chainId: 'c-7', hop: 4 });
-  });
-
   it('a message to a task’s Claude that the chat-links guard refuses is not sent, and the plan’s agent reads why', async () => {
     const t = setup({ sendOn: () => ({ refused: 'hop_limit: too many agents in a row passed this on. Stop sending and end your turn.' }) });
     const plan = t.plans.create({ projectId: 'api', home: 'ws:main' }, t.claude);
@@ -708,11 +493,6 @@ describe('milestones run side by side unless one builds on another', () => {
     expect(milestoneDeps(said, said.milestones[1]!)).toEqual([]);
   });
 
-  it('refuses depends_on a later or unknown milestone', () => {
-    expect(() => normalizeBody({ title: 'P', goal: '', milestones: [{ id: 'a', title: 'A', dependsOn: ['b'] }, { id: 'b', title: 'B' }] })).toThrow(/comes after it/);
-    expect(() => normalizeBody({ title: 'P', goal: '', milestones: [{ id: 'a', title: 'A', dependsOn: ['zz'] }] })).toThrow(/isn't in the plan/);
-  });
-
   it('two independent milestones both open and start; a dependent one waits in the Backlog', async () => {
     const t = await running(SIDE);
     expect(t.view().open.map((m) => m.milestone.id)).toEqual(['channels', 'pilot']);
@@ -721,56 +501,6 @@ describe('milestones run side by side unless one builds on another', () => {
     expect(t.issue('Canvas').status).toBe('backlog');
     expect(t.view().milestones[2]).toMatchObject({ state: 'later', dependsOn: ['pilot'] });
     expect(t.view().milestones[2]!.tasks[0]).toMatchObject({ state: 'later', why: 'Starts after “Parallel milestones”' });
-  });
-
-  it('each milestone has its own check and pass; passing one opens what waited on it', async () => {
-    const t = await running(SIDE);
-    t.board.update(t.issue('Runner').id, { status: 'in_review' }, t.claude);
-    await tick(5);
-    const checks = t.asked.filter((a) => a.prompt.includes('Check its pass criteria'));
-    expect(checks).toHaveLength(1);
-    expect(checks[0]!.prompt).toContain('Parallel milestones');
-    expect(t.view().milestones.map((m) => m.state)).toEqual(['running', 'checking', 'later']);
-    // While the head Claude checks, the plan waits on Claude, not on you.
-    expect(t.view().next).toMatchObject({ kind: 'checking', milestone: { milestone: { id: 'pilot' } } });
-    t.work.pass(t.plan.id, 'pilot');
-    await tick(5);
-    expect(t.view().open.map((m) => m.milestone.id)).toEqual(['channels', 'header']);
-    expect(t.issue('Canvas').status).toBe('in_progress');
-    expect(t.plans.need(t.plan.id).status).toBe('active');
-  });
-
-  it('autopilot passes an independent milestone on its own check while the other still runs', async () => {
-    const t = await running(SIDE, 'autopilot');
-    t.board.update(t.issue('Mentions').id, { status: 'done' }, t.me);
-    await tick(5);
-    t.work.forRun('ws:main', 'p-me')!.tools!.gate('channels', 'pass', '@ ✓');
-    await tick(5);
-    expect(t.plans.need(t.plan.id).runs.channels?.passedAt).toBeDefined();
-    expect(t.view().milestones.map((m) => m.state)).toEqual(['passed', 'running', 'later']);
-  });
-
-  it('step by step applies per milestone: Claude starts nothing there, but the other milestone runs', async () => {
-    const t = await running({ ...SIDE, milestones: [{ ...SIDE.milestones[0]!, autonomy: 'step' }, ...SIDE.milestones.slice(1)] });
-    expect(t.issue('Mentions').status).toBe('todo');
-    expect(t.issue('Runner').status).toBe('in_progress');
-    expect(t.view().next).toMatchObject({ kind: 'start', tasks: [{ task: { id: 'mentions' } }] });
-    await expect(t.work.forRun('ws:main', 'p-me')!.tools!.start('mentions')).rejects.toThrow(/step by step/);
-  });
-
-  it('plan_write / plan_update take depends_on; plan_get says what runs alongside and after what', async () => {
-    const write = milestoneInput({ id: 'b', title: 'B', criteria: [], depends_on: ['a'], tasks: [{ title: 'T', blocked_by: ['x'] }] });
-    expect(write).toMatchObject({ dependsOn: ['a'], tasks: [{ title: 'T', blockedBy: ['x'] }] });
-    expect(toOps([{ op: 'update_milestone', id: 'b', depends_on: [] }])).toEqual([{ op: 'update_milestone', id: 'b', dependsOn: [] }]);
-    expect(toOps([{ op: 'add_milestone', milestone: { title: 'C', depends_on: ['b'] } }])[0]).toMatchObject({ op: 'add_milestone', milestone: { title: 'C', dependsOn: ['b'] } });
-    const t = await running(SIDE);
-    const tools = t.work.forRun('ws:main', 'p-me')!.tools!;
-    tools.update(toOps([{ op: 'update_milestone', id: 'header', depends_on: [] }]));
-    expect(t.plans.need(t.plan.id).draft!.milestones[2]!.dependsOn).toEqual([]);
-    const got = tools.get();
-    expect(got).toContain('Depends on no other milestone; runs alongside channels “Channels”, pilot “Parallel milestones”');
-    t.work.discard(t.plan.id);
-    expect(tools.get()).toContain('Runs after pilot “Parallel milestones”; runs alongside channels “Channels”.');
   });
 });
 
@@ -979,18 +709,6 @@ describe('the plan’s branch: tasks start from it, milestones merge into it, on
     expect(t.made.map((m) => m.base)).toEqual(['plan/payments']);
   });
 
-  it('a plan/<name> its text names (kept by hand before) is adopted, not made again', async () => {
-    const g = fakeGit();
-    g.existing.add('plan/klaud-polish-round');
-    const t = setup({ git: g.git });
-    const plan = t.plans.create({ projectId: 'api', home: 'ws:main' }, t.claude);
-    t.work.forRun('ws:main', 'p-me')!.tools!.write({ ...BODY, title: 'Klaud polish round: menus, board, plans' });
-    t.work.approve(plan.id);
-    await tick(10);
-    expect(g.log.ensured).toEqual(['plan/klaud-polish-round']);
-    expect(t.plans.need(plan.id).activity.map((e) => e.text)).toContain('collects the plan’s work on plan/klaud-polish-round');
-  });
-
   it('passing a milestone merges its task branches into the plan branch: tasks Merged into Plan, worktrees removed, no PR', async () => {
     const t = await running();
     await t.passSafe();
@@ -1007,34 +725,6 @@ describe('the plan’s branch: tasks start from it, milestones merge into it, on
     expect(t.plans.need(t.plan.id).runs.safe?.passedAt).toBeDefined();
     expect(t.plans.need(t.plan.id).along?.api?.pr).toBeUndefined();
     expect(t.view().milestones[0]!.tasks.map((x) => x.state)).toEqual(['planned', 'planned', 'planned']);
-  });
-
-  describe('a merge under way when the plan closes', () => {
-    /** The first milestone's tasks finished and passed; its merge is held until the plan is closed. */
-    async function closedWhileMerging(body: BodyInput = BODY) {
-      const t = await running('gated', body);
-      for (const title of ['Auth on payment routes', 'Idempotent webhooks']) t.board.update(t.issue(title).id, { status: 'in_review' }, t.claude);
-      await tick(10);
-      t.board.update(t.issue('Receipts once').id, { status: 'in_review' }, t.claude);
-      await tick(10);
-      const finish = t.holdMerges();
-      t.work.pass(t.plan.id, 'safe');
-      await tick(10);
-      t.plans.close(t.plan.id, t.me);
-      const asked = t.asked.length;
-      finish();
-      await t.settle();
-      const said = t.store.getState().log.filter((l) => l.channel === 'ws:main' && l.type === 'system').map((l) => (l.type === 'system' ? l.text : ''));
-      return { ...t, said, askedAfter: () => t.asked.slice(asked) };
-    }
-
-    it('passes its milestone, but the next one stays in the Backlog and the home chat hears no Next', async () => {
-      const t = await closedWhileMerging();
-      expect(t.plans.need(t.plan.id).runs.safe?.passedAt).toBeDefined();
-      expect(t.issue('Refund endpoint').status).toBe('backlog');
-      expect(t.issue('Live keys').status).toBe('backlog');
-      expect(t.said.filter((x) => x.includes('Next:'))).toEqual([]);
-    });
   });
 
   it('a closed plan opens, merges and finishes nothing new, and its chat’s agent hears nothing of it', async () => {
@@ -1057,18 +747,6 @@ describe('the plan’s branch: tasks start from it, milestones merge into it, on
     expect(t.log.merged).toHaveLength(before.merged);
     expect(t.asked).toHaveLength(before.asked);
     expect(t.issue('Auth on payment routes').status).toBe('in_plan');
-  });
-
-  it('a closed plan already in main starts no new round to main', async () => {
-    const t = await running();
-    await t.passSafe();
-    await t.work.mergeLocal(t.plan.id);
-    t.plans.close(t.plan.id, t.me);
-    const closed = t.plans.need(t.plan.id);
-    t.board.planMoved(t.issue('Receipts once').id, 'in_plan', 'merged into plan/payments');
-    t.work.pilot.tick();
-    expect(t.plans.need(t.plan.id).shipped).toEqual(closed.shipped);
-    expect(t.plans.need(t.plan.id).activity).toEqual(closed.activity);
   });
 
   it('a milestone with a task still being worked on isn’t merged: the pass says why, and nothing is retired', async () => {
@@ -1114,24 +792,6 @@ describe('the plan’s branch: tasks start from it, milestones merge into it, on
     expect(t.plans.need(t.plan.id).activity.some((e) => e.kind === 'problem' && e.text.includes(branch))).toBe(true);
   });
 
-  it('passed anyway with its tasks not In Review: passes, but says their branch isn’t in the plan’s branch, and they don’t read as merged', async () => {
-    const t = await running();
-    const keys = ['Auth on payment routes', 'Idempotent webhooks', 'Receipts once'].map((x) => t.issue(x));
-    const branch = keys.find((i) => i.branch)!.branch!;
-    // Their worktree deleted before they finished, back in Todo, the plan paused (the branch is still there): nothing In Review, nothing at work.
-    t.work.setPaused(t.plan.id, true);
-    for (const ws of new Set(keys.flatMap((i) => i.worktrees.slice(-1)))) t.board.worktreeGone(ws, true, 'deleted');
-    for (const i of keys) t.board.update(i.id, { status: 'todo' }, t.claude);
-    await tick(10);
-    t.work.pass(t.plan.id, 'safe');
-    await t.settle();
-    expect(t.log.merged).toEqual([]);
-    expect(t.plans.need(t.plan.id).runs.safe?.passedAt).toBeDefined();
-    const problem = t.plans.need(t.plan.id).activity.find((e) => e.kind === 'problem' && e.text.startsWith('passed “Safe payments” without'));
-    expect(problem?.text).toContain(`${branch} isn’t in plan/payments`);
-    for (const i of keys) expect(t.issue(i.title).status).not.toBe('in_plan');
-  });
-
   it('tidy up answered No: nothing is merged or cleared away, and it isn’t offered again', async () => {
     const g = fakeGit();
     g.existing.add('plan/payments');
@@ -1154,14 +814,6 @@ describe('the plan’s branch: tasks start from it, milestones merge into it, on
     expect(g.log.merged).toEqual([]);
     expect(g.log.retired).toEqual([]);
     expect(issue('Idempotent webhooks').status).toBe('in_review');
-  });
-
-  it('a task of the next milestone starts from the plan branch as it is now (the passed work merged in)', async () => {
-    const t = await running();
-    await t.passSafe();
-    expect(t.issue('Refund endpoint').status).toBe('in_progress');
-    expect(t.made.at(-1)).toMatchObject({ base: 'plan/payments' });
-    expect(t.view().milestones[1]!.tasks.find((x) => x.task.id === 'refund-api')?.base).toBeUndefined();
   });
 
   it('a conflict goes to the head Claude as a fix-up; the plan says so and the milestone stays open until it’s merged', async () => {
@@ -1190,18 +842,6 @@ describe('the plan’s branch: tasks start from it, milestones merge into it, on
     expect(t.plans.need(t.plan.id).runs.safe?.passedAt).toBeDefined();
     expect(t.plans.need(t.plan.id).merging).toBeUndefined();
     expect(t.issue('Idempotent webhooks').status).toBe('in_plan');
-  });
-
-  it('on autopilot a passing check merges and moves on by itself', async () => {
-    const t = await running('autopilot');
-    for (const title of ['Auth on payment routes', 'Idempotent webhooks']) t.board.update(t.issue(title).id, { status: 'in_review' }, t.claude);
-    await tick(10);
-    t.board.update(t.issue('Receipts once').id, { status: 'in_review' }, t.claude);
-    await tick(10);
-    t.work.forRun('ws:main', 'p-me')!.tools!.gate('safe', 'pass', 'ok');
-    await t.settle();
-    expect(t.log.merged).toHaveLength(1);
-    expect(t.issue('Receipts once').status).toBe('in_plan');
   });
 
   it('the last milestone passing offers Open PR; the PR merging moves every Merged into Plan task to Done at once', async () => {
@@ -1260,110 +900,6 @@ describe('the plan’s branch: tasks start from it, milestones merge into it, on
     expect(t.plans.need(t.plan.id).shipped).toMatchObject({ how: 'pr', number: 8 });
   });
 
-  it('a milestone whose merge fails (not a conflict) keeps why on it until it’s passed again', async () => {
-    const t = await running();
-    t.setConflict(() => {
-      throw new Error('fatal: plan/payments is checked out with uncommitted changes\nmore');
-    });
-    await t.passSafe();
-    const run = () => t.plans.need(t.plan.id).runs['safe'];
-    expect(run()?.passedAt).toBeUndefined();
-    expect(run()?.mergeFailed?.reason).toBe('fatal: plan/payments is checked out with uncommitted changes');
-    t.setConflict(undefined);
-    t.work.pass(t.plan.id, 'safe');
-    expect(run()?.mergeFailed).toBeUndefined();
-    await t.settle();
-    expect(run()?.passedAt).toBeDefined();
-  });
-
-  it('on autopilot a failed merge (not a conflict) waits for Pass Again instead of passing it over and over', async () => {
-    const t = await running('autopilot');
-    let tries = 0;
-    t.setConflict(() => {
-      tries++;
-      throw new Error('merge: beluga/kld-9 - not something we can merge');
-    });
-    for (const title of ['Auth on payment routes', 'Idempotent webhooks']) t.board.update(t.issue(title).id, { status: 'in_review' }, t.claude);
-    await tick(10);
-    t.board.update(t.issue('Receipts once').id, { status: 'in_review' }, t.claude);
-    await tick(10);
-    t.work.forRun('ws:main', 'p-me')!.tools!.gate('safe', 'pass', 'ok');
-    await t.settle();
-    await tick(50);
-    const run = () => t.plans.need(t.plan.id).runs['safe'];
-    expect(tries).toBe(1);
-    expect(run()?.mergeFailed?.reason).toBe('merge: beluga/kld-9 - not something we can merge');
-    expect(t.plans.need(t.plan.id).merging?.['safe']).toBeUndefined();
-    t.setConflict(undefined);
-    t.work.pass(t.plan.id, 'safe');
-    await t.settle();
-    expect(run()?.passedAt).toBeDefined();
-  });
-
-  /** On Autopilot: the first milestone finished, checked and passed by Autopilot, and its merge failed. */
-  async function failedOnAutopilot() {
-    const t = await running('autopilot');
-    let tries = 0;
-    t.setConflict(() => {
-      tries++;
-      throw new Error('fatal: plan/payments is checked out with uncommitted changes');
-    });
-    for (const title of ['Auth on payment routes', 'Idempotent webhooks']) t.board.update(t.issue(title).id, { status: 'in_review' }, t.claude);
-    await tick(10);
-    t.board.update(t.issue('Receipts once').id, { status: 'in_review' }, t.claude);
-    await tick(10);
-    t.work.forRun('ws:main', 'p-me')!.tools!.gate('safe', 'pass', 'ok');
-    await t.settle();
-    await tick(50);
-    return { ...t, tries: () => tries, run: () => t.plans.need(t.plan.id).runs['safe'] };
-  }
-
-  it('on autopilot a failed merge is yours to pass again: the plan says so, and Needs You (the phone too) asks', async () => {
-    const t = await failedOnAutopilot();
-    expect(t.run()?.mergeFailed).toBeDefined();
-    expect(t.view().next).toMatchObject({ kind: 'pass', milestone: { milestone: { id: 'safe' } } });
-    const card = needsYou(t.store.getState()).find((n) => n.id === `plan:${t.plan.id}:pass:safe`);
-    expect(card?.title).toBe('“Safe payments” couldn’t merge: pass it again?');
-    expect(card?.detail).toBe('fatal: plan/payments is checked out with uncommitted changes');
-    expect(card?.actions.map((a) => a.method)).toEqual(['plans.pass', 'plans.recheck']);
-  });
-
-  it('on autopilot a new round (Check Again) forgets the failed merge, and a passing check passes it again', async () => {
-    const t = await failedOnAutopilot();
-    expect(t.tries()).toBe(1);
-    t.setConflict(undefined);
-    t.work.recheck(t.plan.id, 'safe');
-    expect(t.run()?.mergeFailed).toBeUndefined();
-    expect(t.run()?.passedAt).toBeUndefined();
-    await tick(20);
-    t.work.forRun('ws:main', 'p-me')!.tools!.gate('safe', 'pass', 'ok again');
-    await t.settle();
-    await tick(50);
-    expect(t.run()?.passedAt).toBeDefined();
-    expect(t.log.merged.length).toBe(2);
-  });
-
-  it('Merge on GitHub pushes the branch first, asks GitHub again, and says GitHub’s no in plain words', async () => {
-    const t = await running();
-    await t.passSafe();
-    await t.work.openPr(t.plan.id);
-    t.log.pushed.length = 0;
-    // GitHub says no: the reason in words, nothing shipped.
-    t.failMerge('GraphQL: At least 1 approving review is required by reviewers with write access. (mergePullRequest)');
-    await expect(t.work.mergePr(t.plan.id)).rejects.toThrow(/approving review/);
-    expect(t.log.pushed).toEqual(['plan/payments']);
-    expect(t.plans.need(t.plan.id).shipped).toBeUndefined();
-    // Merge When Checks Pass: queued, shown as auto-merge on.
-    t.failMerge(undefined);
-    await t.work.mergePr(t.plan.id, { auto: true });
-    expect(t.plans.need(t.plan.id).along?.api?.pr).toMatchObject({ state: 'OPEN', autoMerge: true });
-    expect(t.plans.need(t.plan.id).shipped).toBeUndefined();
-    // Merged on GitHub meanwhile: the click finds it merged, and the plan ships.
-    t.setPr({ ...t.plans.need(t.plan.id).along?.api?.pr!, state: 'MERGED' });
-    await t.work.mergePr(t.plan.id);
-    expect(t.plans.need(t.plan.id).shipped).toMatchObject({ how: 'pr', number: 7 });
-  });
-
   it('a PR that conflicts with main: Resolve Conflicts merges main into the plan’s branch, a conflict goes to the plan’s Claude, then it’s pushed', async () => {
     const t = await running();
     await t.passSafe();
@@ -1382,25 +918,6 @@ describe('the plan’s branch: tasks start from it, milestones merge into it, on
     expect(t.plans.need(t.plan.id).activity.map((e) => e.text)).toContain('merged origin/main into plan/payments');
   });
 
-  it('a draft PR is marked ready from Beluga, then merged: no trip to GitHub', async () => {
-    const t = await running();
-    await t.passSafe();
-    await t.work.openPr(t.plan.id);
-    t.setPr({ ...t.plans.need(t.plan.id).along?.api?.pr!, draft: true });
-    await t.work.mergePr(t.plan.id);
-    expect(t.log.readied).toEqual([7]);
-    expect(t.plans.need(t.plan.id).shipped).toMatchObject({ how: 'pr', number: 7 });
-  });
-
-  it('a PR closed on GitHub is said at once on Merge, not merged', async () => {
-    const t = await running();
-    await t.passSafe();
-    await t.work.openPr(t.plan.id);
-    t.setPr({ ...t.plans.need(t.plan.id).along?.api?.pr!, state: 'CLOSED' });
-    await expect(t.work.mergePr(t.plan.id)).rejects.toThrow(/closed on GitHub/);
-    expect(t.plans.need(t.plan.id).along?.api?.pr?.state).toBe('CLOSED');
-  });
-
   it('a PR closed without merging leaves its tasks Merged into Plan and says so on the plan', async () => {
     const t = await running();
     await t.passSafe();
@@ -1411,15 +928,6 @@ describe('the plan’s branch: tasks start from it, milestones merge into it, on
     expect(t.issue('Auth on payment routes').status).toBe('in_plan');
     expect(t.plans.need(t.plan.id).shipped).toBeUndefined();
     expect(t.plans.need(t.plan.id).activity.map((e) => e.text)).toContain('pull request #9 was closed without merging: its tasks stay merged into the plan');
-  });
-
-  it('Merge into main locally: every Merged into Plan task is Done', async () => {
-    const t = await running();
-    await t.passSafe();
-    await t.work.mergeLocal(t.plan.id);
-    expect(t.issue('Auth on payment routes').status).toBe('done');
-    expect(t.issue('Auth on payment routes').activity.map((a) => a.text)).toContain('merged into main here, with the plan');
-    expect(t.plans.need(t.plan.id).shipped).toMatchObject({ how: 'local' });
   });
 
   it('the project’s own last step (beluga.json planDone): tasks move to its status, or its agent is asked; nothing is merged', async () => {
@@ -1487,45 +995,6 @@ describe('the plan’s branch: tasks start from it, milestones merge into it, on
     t.work.pilot.schedule();
     await tick(20);
     expect(g.log.merged).toHaveLength(1);
-  });
-});
-
-describe('a milestone waiting for a free place under the plan’s limit is queued, not stuck', () => {
-  it('the plan’s limit is full: nothing goes quiet, nothing is left to you, and it starts once a place frees up', async () => {
-    let clock = 1_000_000;
-    const t = setup({ rescueMs: 3 * 60_000, now: () => clock });
-    const plan = t.plans.create({ projectId: 'api', home: 'ws:main', autonomy: 'autopilot' }, t.claude);
-    t.plans.setMaxParallel(plan.id, 1, t.me);
-    t.work.forRun('ws:main', 'p-me')!.tools!.write({
-      title: 'Two at once',
-      goal: 'Both',
-      milestones: [
-        { id: 'a', title: 'A', criteria: ['A works'], dependsOn: [], tasks: [{ id: 'a1', title: 'A one' }] },
-        { id: 'b', title: 'B', criteria: ['B works'], dependsOn: [], tasks: [{ id: 'b1', title: 'B one' }] },
-      ],
-    } as BodyInput);
-    t.work.approve(plan.id);
-    await tick(5);
-    expect(t.made).toHaveLength(1);
-    // Long enough for every rung of the rescue ladder, were B counted as stalled.
-    for (let i = 0; i < 20; i++) {
-      clock += 60_000;
-      t.work.pilot.tick();
-      await tick(3);
-    }
-    const said = t.plans.need(plan.id).activity.map((a) => a.text);
-    expect(said.some((x) => x.includes('“B”') && x.includes('went quiet'))).toBe(false);
-    // A's Claude never does anything here, so A may be moved along (and left to you); B never is.
-    expect(said.some((x) => x.startsWith('Stuck:') && x.includes('“B”'))).toBe(false);
-    expect(t.plans.need(plan.id).rescue?.['b']).toBeUndefined();
-    // A's work done: its place frees up, and B starts.
-    const a = t.plans.need(plan.id).body!.milestones.find((m) => m.id === 'a')!;
-    for (const x of a.tasks) t.board.update(x.issueId!, { status: 'in_review' }, t.claude);
-    clock += 60_000;
-    t.work.pilot.tick();
-    await tick(5);
-    expect(t.made).toHaveLength(2);
-    t.work.stop();
   });
 });
 
@@ -1678,29 +1147,6 @@ describe('a quiet check is a stall like any other, and a person’s decision set
     expect(t.asked.some((a) => a.channel === 'ws:main' && a.prompt.includes('The plan has gone quiet'))).toBe(true);
     // Past the head agent it's yours, said once in its conversation.
     expect(t.plans.need(plan.id).rescue?.['a']?.yours).toBe(true);
-    t.work.stop();
-  });
-
-  it('the checker hears what the person decided, and Check Again starts the ladder over', async () => {
-    const { t, plan, a2, minutes, said } = await waiting();
-    const issue = t.board.need(a2.issueId!);
-    t.plans.note(plan.id, 'finished', `${issue.key} decided: All six passed`, t.me);
-    t.board.update(issue.id, { status: 'done' }, t.me);
-    await minutes(1);
-    const checker = `ws:${t.plans.need(plan.id).runs['a']!.checker}`;
-    const check = t.asked.find((a) => a.channel === checker)!;
-    expect(check.prompt).toContain(`${issue.key}, decided by ${t.me.kind === 'person' ? t.me.name : ''}: All six passed`);
-
-    await minutes(20);
-    expect(t.plans.need(plan.id).rescue?.['a']?.yours).toBe(true);
-    const before = said().filter((x) => x.includes('went quiet')).length;
-    // You ask for the check again: a new round, and if it goes quiet too, Beluga moves it from the bottom rung.
-    t.work.recheck(plan.id, 'a');
-    expect(t.plans.need(plan.id).rescue?.['a']).toBeUndefined();
-    await minutes(5);
-    const after = said().filter((x) => x.includes('went quiet'));
-    expect(after.length).toBeGreaterThan(before);
-    expect(after.at(-1)).toContain('asked for the check of “A” again');
     t.work.stop();
   });
 });

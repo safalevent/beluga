@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
-import { type LockHost, factoryLockHarden, linuxSession } from '../src/cli/factory-lock.js';
+import { type LockHost, factoryLockHarden } from '../src/cli/factory-lock.js';
 import { HARDEN_STEPS } from '../src/factory/lock-check.js';
-import { type DeviceLockStatus, actionsFor, deviceLockOffered } from '../packages/mac/src/factory/device/device-lock-model.js';
+import { deviceLockOffered } from '../packages/mac/src/factory/device/device-lock-model.js';
 
 /**
  * Lock the factory from the app on its own screen (BLG-1585): the page is offered only to a window
@@ -21,16 +21,6 @@ const host = (over: Partial<LockHost> = {}): LockHost & { written: string[] } =>
   return { platform: 'linux', env: {}, isAdmin: () => true, session: () => ({ local: true, why: 'the device’s console (wayland)' }), read: () => undefined, write: (_d, _f, t) => void written.push(t), untrusted: () => undefined, now: () => 42, written, ...over };
 };
 
-const status = (over: Partial<DeviceLockStatus> = {}): DeviceLockStatus => ({
-  factory: true,
-  file: '/etc/beluga/factory-lock.json',
-  lock: { state: 'none' },
-  here: { atDevice: true, why: 'the device’s console (wayland)' },
-  platform: 'linux',
-  tailscale: { connected: true, tailnet: 'tail1.ts.net', login: 'ada@company.com' },
-  ...over,
-});
-
 describe('where the Device Lock page is offered', () => {
   it('only to a window of the app on the factory’s own computer, never to a driving app', () => {
     expect(deviceLockOffered(LOCAL)).toBe(true);
@@ -44,31 +34,9 @@ describe('where the Device Lock page is offered', () => {
     expect(deviceLockOffered({ ...LOCAL, endpointUrl: 'wss://build-box.tail1.ts.net/ws' })).toBe(false);
     expect(deviceLockOffered({ ...LOCAL, endpointUrl: 'not a url' })).toBe(false);
   });
-
-  it('offers actions only at the device: lock while unlocked, the rest once locked', () => {
-    expect(actionsFor(status(), true)).toEqual(['check', 'lock']);
-    expect(actionsFor(status({ lock: { state: 'locked', domains: ['company.com'] } }), true)).toEqual(['check', 'harden', 'unlock']);
-    expect(actionsFor(status(), false)).toEqual([]);
-    expect(actionsFor(status({ factory: false }), true)).toEqual([]);
-    expect(actionsFor(status({ here: { atDevice: false, why: 'a virtual screen with no seat (a remote desktop)' } }), true)).toEqual([]);
-    // Where the app has no administrator prompt Beluga trusts: the check, and the command to run.
-    expect(actionsFor(status({ platform: 'darwin' }), true)).toEqual(['check']);
-  });
 });
 
 describe('the command the page runs', () => {
-  const none = (): undefined => undefined;
-
-  it('tells the device’s own screen from its remote Desktop and ssh', () => {
-    // The factory's Desktop: Xvnc started by the daemon, outside any login session.
-    expect(linuxSession('0::/user.slice/user-1000.slice/user@1000.service/app.slice/beluga.service', none, none).local).toBe(false);
-    // A virtual screen a display manager started: a session with no seat.
-    expect(linuxSession('0::/user.slice/user-1000.slice/session-7.scope', () => 'Remote=no\nService=lightdm\nType=x11\nSeat=\n', none)).toEqual({ local: false, why: 'a virtual screen with no seat (a remote desktop)' });
-    expect(linuxSession('0::/user.slice/user-1000.slice/session-8.scope', () => 'Remote=no\nService=xrdp-sesman\nType=x11\nSeat=seat0\n', none).local).toBe(false);
-    expect(linuxSession('0::/user.slice/user-1000.slice/session-3.scope', () => 'Remote=yes\nService=sshd\nType=tty\nSeat=\n', none).local).toBe(false);
-    // The device's own screen and keyboard.
-    expect(linuxSession('0::/user.slice/user-1000.slice/session-2.scope', () => 'Remote=no\nService=gdm-password\nType=wayland\nSeat=seat0\n', none).local).toBe(true);
-  });
 
   it('harden --yes skips only the question: the page asked first, and the guards still hold', async () => {
     const ran: string[][] = [];

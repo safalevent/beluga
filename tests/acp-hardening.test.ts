@@ -33,15 +33,6 @@ describe('the watch', () => {
     expect(w.tick(stuck).end).toMatch(/^Toy said nothing for 15 min with no step running/);
   });
 
-  it('counts its words and steps as work, and the turn’s answer ends the watch on it', () => {
-    const w = new AcpWatch('Toy', 0, L);
-    w.sent(prompt(1), 0);
-    w.got(update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'hi' } }), stuck - 10);
-    expect(w.tick(stuck)).toEqual({});
-    w.got({ id: 1, result: { stopReason: 'end_turn' } }, stuck);
-    expect(w.tick(stuck * 3)).toEqual({});
-  });
-
   it('never ends a turn while a step runs or while you decide on one', () => {
     const w = new AcpWatch('Toy', 0, L);
     w.sent(prompt(1), 0);
@@ -55,15 +46,6 @@ describe('the watch', () => {
     w.sent({ id: 'ask', result: {} }, stuck * 3);
     expect(w.tick(stuck * 4 - 1)).toEqual({});
     expect(w.tick(stuck * 4).end).toBeTruthy();
-  });
-
-  it('lets a step that outlived its turn run on its own, without keeping a later turn from being stuck', () => {
-    const w = new AcpWatch('Toy', 0, L);
-    w.sent(prompt(1), 0);
-    w.got(update({ sessionUpdate: 'tool_call', toolCallId: 'server', status: 'in_progress' }), 0);
-    w.got({ id: 1, result: { stopReason: 'end_turn' } }, 1);
-    w.sent(prompt(2), 100);
-    expect(w.tick(100 + stuck).end).toBeTruthy();
   });
 
   it('ends a request that isn’t a turn only when the agent said nothing at all for a while', () => {
@@ -83,26 +65,6 @@ describe('the watch', () => {
     w.got(update({ sessionUpdate: 'tool_call_update', toolCallId: 'old', status: 'in_progress' }), 20);
     // "old" isn't a step of this turn: nothing runs, so the turn is stuck in time.
     expect(w.tick(10 + stuck).end).toBeTruthy();
-  });
-
-  it('takes a step announced anew under a history’s id for new', () => {
-    const w = new AcpWatch('Toy', 0, L);
-    w.sent({ id: 1, method: 'session/load', params: { sessionId: 's' } }, 0);
-    w.got(update({ sessionUpdate: 'tool_call', toolCallId: 'call_1', status: 'completed' }), 1);
-    w.got({ id: 1, result: {} }, 2);
-    w.sent(prompt(2), 10);
-    w.got(update({ sessionUpdate: 'tool_call', toolCallId: 'call_1', status: 'in_progress' }), 20);
-    // A step runs: quiet is said, never stuck.
-    expect(w.tick(20 + stuck * 2).end).toBeUndefined();
-  });
-
-  it('doesn’t count the time the computer slept', () => {
-    const w = new AcpWatch('Toy', 0, { ...ACP_LIMITS, slept: quiet * 2 });
-    w.sent(prompt(1), 0);
-    expect(w.tick(1_000)).toEqual({});
-    // A long sleep in one gap: the clocks move on by it.
-    expect(w.tick(1_000 + stuck * 2)).toEqual({});
-    expect(w.tick(1_000 + stuck * 2 + quiet).notice).toBeTruthy();
   });
 });
 

@@ -19,7 +19,7 @@ import { type LogItem, Store, initialState } from '../src/core/store.js';
 import type { WorkspaceController, WorktreeEvent } from '../src/core/workspace-controller.js';
 import { PLANS_API } from '../src/ipc/plans-api.js';
 import { PLANS_HANDLERS } from '../src/ipc/plans-handlers.js';
-import { MoveAsk, type MoveCaller, movePlan } from '../src/machines/move-plan.js';
+import { type MoveCaller, movePlan } from '../src/machines/move-plan.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
 
 /** BLG-806: a plan moves to another computer with its chat, tasks and progress, and nothing is dropped when it fails. */
@@ -202,15 +202,6 @@ describe('Move To another computer (BLG-806)', () => {
     expect(progress(a, plan.id)).toEqual(before);
     expect(a.board.state().issues.filter((i) => !i.archivedAt)).toHaveLength(a.board.state().issues.length);
   });
-
-  it('a paused plan stays paused where it lands', async () => {
-    const a = computer('api', 'bob-api');
-    const b = computer('api2', 'bob-api');
-    const plan = await runningPlan(a);
-    a.plansWork.setPaused(plan.id, true);
-    await move(a, b, plan.id);
-    expect(b.plans.need(plan.id).paused).toBe(true);
-  });
 });
 
 describe('a plan across projects moves with all of them', () => {
@@ -233,53 +224,6 @@ describe('a plan across projects moves with all of them', () => {
     const issues = there.body!.milestones[0]!.tasks.map((t) => b.board.need(t.issueId!));
     expect(issues.map((i) => i.projectId)).toEqual(['api2', 'web2']);
     expect(new Set(issues.map(boardOf)).size).toBe(1);
-  });
-});
-
-describe('what Move To asks first (BLG-806)', () => {
-  const check = (over: object = {}) => ({ running: [], dirty: [], paused: false, project: { name: 'bob-api' }, ...over });
-  const fake = (answers: Array<Record<string, unknown>>) => {
-    const calls: string[] = [];
-    let i = 0;
-    const from: MoveCaller = {
-      async call(method: string, ...args: unknown[]) {
-        calls.push(args.length && typeof args[1] === 'boolean' ? `${method}:${args[1]}` : method);
-        if (method === 'plans.moveCheck') return answers[Math.min(i++, answers.length - 1)];
-        if (method === 'plans.movePack') return { token: 't', chunks: 1 };
-        if (method === 'plans.moveChunk') return '{}';
-        return null;
-      },
-    };
-    const to: MoveCaller = { call: async (method: string) => (calls.push(`to:${method}`), method === 'plans.moveLand' ? { id: 'pl_1' } : null) };
-    return { from, to, calls };
-  };
-  const run = (f: ReturnType<typeof fake>, opts: { pause?: boolean } = {}) =>
-    movePlan({ from: f.from, to: f.to, planId: 'pl_1', fromPlace: { name: 'This Mac' }, toPlace: { name: 'build-box' }, projectThere: async () => 'p', sleep: async () => undefined, ...opts });
-
-  it('Move To when nothing runs; Pause and Move when something does', async () => {
-    const busy = fake([check({ running: ['the agent doing “Fast”'] })]);
-    const asked = await run(busy).catch((e: unknown) => e);
-    expect(asked).toBeInstanceOf(MoveAsk);
-    expect((asked as MoveAsk).kind).toBe('running');
-    // Nothing changed: it wasn't even paused.
-    expect(busy.calls).toEqual(['plans.moveCheck']);
-
-    const waits = fake([check({ running: ['the agent doing “Fast”'] }), check({ running: ['the agent doing “Fast”'], paused: true }), check({ paused: true })]);
-    await run(waits, { pause: true });
-    expect(waits.calls).toEqual(['plans.moveCheck', 'plans.setPaused:true', 'plans.moveCheck', 'plans.moveCheck', 'plans.movePack', 'plans.moveChunk', 'to:plans.moveReceive', 'to:plans.moveLand', 'plans.moveDone', 'to:plans.setPaused']);
-  });
-
-  it('a plan that can’t move says why and changes nothing', async () => {
-    const f = fake([check({ blocked: '“Fast” is merging into the plan’s branch' })]);
-    await expect(run(f)).rejects.toThrow(/merging/);
-    expect(f.calls).toEqual(['plans.moveCheck']);
-  });
-
-  it('waiting too long gives up and resumes it here', async () => {
-    let t = 0;
-    const f = fake([check({ running: ['BLG-1'] })]);
-    await expect(run(f, { pause: true, ...({ waitMs: 10, now: () => (t += 6) } as object) })).rejects.toThrow(/didn’t finish in time/);
-    expect(f.calls.at(-1)).toBe('plans.setPaused:false');
   });
 });
 

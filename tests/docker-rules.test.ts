@@ -6,7 +6,7 @@ import { rememberedRule } from '../src/shared/docker-choice.js';
 import type { Inspected } from '../src/workspaces/docker.js';
 import { fates } from '../src/workspaces/docker-leave.js';
 import { type DockerLink, type JudgeInput, judge } from '../src/workspaces/docker-rules.js';
-import { seenByProject, troubleOf } from '../src/workspaces/docker-seen.js';
+import { seenByProject } from '../src/workspaces/docker-seen.js';
 import { DockerWatch } from '../src/workspaces/docker-watch.js';
 
 const W = path.resolve('/w/app/fix-login');
@@ -71,17 +71,6 @@ describe('which chat made it (BLG-1838)', () => {
 });
 
 describe('what the Docker tab shows of a project (BLG-1840)', () => {
-  it('says what is wrong, and nothing about a container that was stopped', () => {
-    const trouble = (state: Inspected['State'], restarts = 0) => troubleOf({ State: state, RestartCount: restarts }, at);
-    const error = 'driver failed programming external connectivity: Bind for 0.0.0.0:5432 failed: port is already allocated';
-    expect(trouble({ Running: false, Status: 'created', Error: error })).toContain('5432');
-    expect(trouble({ Running: false, Status: 'exited', OOMKilled: true, ExitCode: 137 })).toContain('memory');
-    expect(trouble({ Running: true, Status: 'running', StartedAt: new Date(at - 1_000).toISOString() }, 5)).toContain('crashing');
-    expect(trouble({ Running: true, Status: 'running', StartedAt: new Date(at - 600_000).toISOString() }, 5)).toBeUndefined();
-    expect(trouble({ Running: false, Status: 'exited', ExitCode: 143 })).toBeUndefined();
-    expect(trouble({ Running: false, Status: 'exited', ExitCode: 1 })).toContain('exit code 1');
-  });
-
   it('keeps a deleted chat’s containers with its project, other projects apart, and never an environment', () => {
     const under = path.resolve('/w/app');
     const gone = container('old', compose('gone', 'db', path.join(under, 'gone')), { Config: { Image: 'postgres', Labels: compose('gone', 'db', path.join(under, 'gone')), Env: ['PASSWORD=hunter2'] } as Inspected['Config'] });

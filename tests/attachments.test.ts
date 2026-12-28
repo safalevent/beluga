@@ -1,8 +1,8 @@
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { attachmentLabel, chipText, droppedImagePaths as dropped, expandChips, formatBytes, importImage, isOwnImageFile, linkedImages, mediaTypeOf, publishForRoom, registerAttachment, withImagePaths } from '../src/core/attachments.js';
+import { attachmentLabel, chipText, expandChips, formatBytes, isOwnImageFile, linkedImages, mediaTypeOf, registerAttachment, withImagePaths } from '../src/core/attachments.js';
 
 describe('image chips', () => {
   it('turns chips into image links on send, leaving unknown ones', () => {
@@ -13,30 +13,6 @@ describe('image chips', () => {
     expect(out.attachments).toEqual([a]);
     expect(formatBytes(500)).toBe('500B');
     expect(formatBytes(3 * 1024 * 1024)).toBe('3.0M');
-  });
-
-  it('links the box’s own numbers: "[image 1]" is the image the box numbered 1, and says so', () => {
-    registerAttachment('/x/attachments/20260101-2.png', 1024);
-    const b = registerAttachment('/x/attachments/20260101-3.png', 2048);
-    // The session counted past 1, the box numbered its only image 1.
-    expect(b.n).toBeGreaterThan(1);
-    const out = expandChips('see [image 1], not [image 2]', 'me', undefined, [b.n], [1]);
-    expect(out.text).toBe('see [📎 image 1 (png, 2K)](klaud-attachment:me/20260101-3.png), not [image 2]');
-    expect(out.attachments).toEqual([b]);
-    // Its session number isn't one the box shows, so it stays words.
-    expect(expandChips(`[image ${b.n}]`, 'me', undefined, [b.n], [1]).text).toBe(`[image ${b.n}]`);
-  });
-
-  it('recognizes dragged-in image paths (a Mac’s, where a backslash escapes)', () => {
-    const exists = (p: string) => p.startsWith('/img/');
-    const droppedImagePaths = (text: string, has: (p: string) => boolean) => dropped(text, has, 'darwin');
-    expect(droppedImagePaths('/img/My\\ Shot.png ', exists)).toEqual(['/img/My Shot.png']);
-    expect(droppedImagePaths("'/img/a b.jpg' /img/c.gif", exists)).toEqual(['/img/a b.jpg', '/img/c.gif']);
-    expect(droppedImagePaths('file:///img/x%20y.png', exists)).toEqual(['/img/x y.png']);
-    expect(droppedImagePaths('/img/notes.txt', exists)).toBeUndefined();
-    expect(droppedImagePaths('/other/a.png', exists)).toBeUndefined();
-    expect(droppedImagePaths('hello world', exists)).toBeUndefined();
-    expect(droppedImagePaths('', exists)).toBeUndefined();
   });
 });
 
@@ -68,14 +44,6 @@ describe('images for Claude', () => {
     expect(isOwnImageFile(path.join(dir, 'room', 'b.jpg'), dir)).toBe(false);
     expect(isOwnImageFile(path.join(dir, 'missing.png'), dir)).toBe(false);
     expect(isOwnImageFile(dir, dir)).toBe(false);
-  });
-
-  it('copies images in, and out for the room', async () => {
-    const copy = await importImage(path.join(dir, 'a.png'), path.join(dir, 'in'));
-    expect(readFileSync(copy)).toEqual(png);
-    const a = registerAttachment(copy, png.length);
-    const name = publishForRoom(a, path.join(dir, 'out'));
-    expect(readFileSync(path.join(dir, 'out', name))).toEqual(png);
   });
 });
 

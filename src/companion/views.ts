@@ -108,6 +108,7 @@ import { familyOf, threadFamilyOf, threadRowOf } from './thread-family.js';
 export { chatTopic, convTopic, dashboardTopic, planTopic, sentinelTopic, taskTopic } from './needs-you.js';
 export { needsYou };
 import { ASSISTANT_CHANNEL, ASSISTANT_TITLE, assistantChatTitle, isAssistant, macChatTarget, YOUR_COMPUTER } from '../shared/assistant.js';
+import { cardsOf, joinMovedTurns } from '../shared/joined-turns.js';
 import { STEERED_IN, TAKEN_BACK, type SteeredMessage, asSent, placeSteered, steeredMessages, steerWaiting } from '../shared/claude-notices.js';
 import { dockerFor, dockerState, dockerWhose } from '../shared/docker-seen.js';
 import { slotWaitDetail } from '../shared/run-slots.js';
@@ -495,7 +496,8 @@ function withSteers(state: DomainState, all: readonly LogItem[]): Array<{ item: 
   const steered = steeredMessages(items);
   // As on the Mac: one not read yet waits last; one read mid-turn is where Claude read it.
   const { rows, pending } = placeSteered(items.filter((l) => !steered.notes.has(l.id)), steered);
-  return [...rows, ...pending].map((item) => ({ item, ...(steered.waiting.has(item.id) ? { steer: steered.waiting.get(item.id)! } : {}) }));
+  // A request that moved into a worktree is one turn, not one per run (shared/joined-turns.ts).
+  return [...joinMovedTurns(rows), ...pending].map((item) => ({ item, ...(steered.waiting.has(item.id) ? { steer: steered.waiting.get(item.id)! } : {}) }));
 }
 
 /** Your message, editable from the phone (BLG-387): in a worktree or chat of yours, its words whole as shown (no code taken out). */
@@ -587,7 +589,7 @@ function turnOf(state: DomainState, item: LogItem, outputs: readonly OutputView[
   const mineOut = outputs.filter((o) => o.ts !== undefined && o.ts >= item.ts && o.ts <= end && !(o.by && theirs.has(o.by)));
   const agents = [...subs.map((s) => subView(s, outputs, cc.get(s.id))), ...extra.map((a) => ccSubView(a, outputs.filter((o) => o.by === (a.toolUseId ?? a.id))))].slice(-40);
   // Only a card with an MCP step can have an app: the others never ask.
-  const apps = appSteps && mayHaveApps(item.steps) ? appSteps(item.channel, item.id) : undefined;
+  const apps = appSteps && mayHaveApps(item.steps) ? new Set(cardsOf(item).flatMap((c) => [...appSteps(item.channel, c.id)])) : undefined;
   const trail = trailOf(item.steps, 40, apps);
   return {
     id: item.id,
@@ -914,7 +916,9 @@ export function convTurns(state: DomainState, ctx: ViewContext, named: string, o
   const turned = task ? taskTurns(state, ctx, task) : withLateOutputs(withSteers(state, itemsOf(state, channel)).flatMap(({ item, steer }) => (turnOf(state, item, outputs, cc, steer, pictures, ctx.appSteps, ctx.member) ?? [])), outputs);
   // A run stopped by your usage limit: when it continues on its own (1.42).
   const resume = task ? undefined : resumeOf(state, channel, Date.now());
-  const all = resume ? turned.map((t) => (t.id === resume.id ? { ...t, resumesAt: resume.at } : t)) : turned;
+  // A joined turn goes by its first run's id; the limit stopped its last one.
+  const stopped = resume ? (joinMovedTurns(itemsOf(state, channel)).find((l) => l.type === 'agent' && cardsOf(l).some((c) => c.id === resume.id))?.id ?? resume.id) : undefined;
+  const all = resume ? turned.map((t) => (t.id === stopped ? { ...t, resumesAt: resume.at } : t)) : turned;
   const end = opts.before ? all.findIndex((t) => t.id === opts.before) : all.length;
   const upto = end < 0 ? all.length : end;
   const limit = opts.limit ?? VIEW_TURNS;

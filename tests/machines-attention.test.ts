@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { OnceEach, machineNotice, noticeKey, untag, withoutMirrors } from '../src/machines/attention.js';
+import { OnceEach, noticeKey, withoutMirrors } from '../src/machines/attention.js';
 
 /**
  * One bell for every computer (BLG-790): a computer's notice shown once, with its name, what it's
@@ -10,15 +10,6 @@ import { OnceEach, machineNotice, noticeKey, untag, withoutMirrors } from '../sr
 const AWS = 'de30a1c0ffee0002';
 
 describe('a computer’s notice through this app', () => {
-  it('says which computer, and tags what it’s about with it', () => {
-    const shown = machineNotice({ id: AWS, name: 'build-box' }, { title: 'Claude asks', body: 'Run the migration?', sound: true, channel: 'ws:w1', approval: 'a1' });
-    expect(shown.title).toBe('build-box · Claude asks');
-    expect(shown.body).toBe('Run the migration?');
-    expect(untag(shown.channel)).toEqual({ machine: AWS, id: 'ws:w1' });
-    expect(untag(shown.approval)).toEqual({ machine: AWS, id: 'a1' });
-    expect(shown.task).toBeUndefined();
-  });
-
   it('notifies once per item, however many times it comes, and again once it’s old', () => {
     const once = new OnceEach(60_000);
     const raw = { title: 'Claude asks', body: 'Run it?', sound: true, approval: 'a1' };

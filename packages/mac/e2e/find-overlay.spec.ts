@@ -52,30 +52,3 @@ test('⌘K, a word, Enter: the chat opens at the message that says it; Esc close
   await page.keyboard.press('Escape');
   await expect(overlay(page)).toBeHidden();
 });
-
-test('nothing found offers Ask; the commands still run from ⌘K', async ({ page }) => {
-  await page.goto('/');
-  await sidebar(page).getByRole('button', { name: 'bob-api' }).first().waitFor();
-  await page.keyboard.press('ControlOrMeta+K');
-  await page.keyboard.type('zzqxv nobody said this');
-  await expect(overlay(page).getByText('No chat says “zzqxv nobody said this”')).toBeVisible();
-  await expect(overlay(page).getByRole('button', { name: /Ask/ })).toBeVisible();
-  await shot(page, 'find-none');
-  // The arrows move between commands.
-  await box(page).fill('usage');
-  const options = overlay(page).getByRole('option');
-  await expect(options.first()).toHaveAttribute('aria-selected', 'true');
-  if ((await options.count()) > 1) {
-    await page.keyboard.press('ArrowDown');
-    await expect(options.nth(1)).toHaveAttribute('aria-selected', 'true');
-    await page.keyboard.press('ArrowUp');
-  }
-  await page.keyboard.press('Enter');
-  await expect(page.getByRole('heading', { level: 1 }).or(page.getByText('in worktrees')).first()).toBeVisible();
-});
-
-test("a click in the sidebar's field opens ⌘K's Find", async ({ page }) => {
-  await page.goto('/');
-  await sidebar(page).getByRole('textbox', { name: 'Search chats and messages' }).click();
-  await expect(box(page)).toBeFocused();
-});

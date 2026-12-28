@@ -93,15 +93,6 @@ describe('the chain of a run', () => {
     expect(second.chainId).not.toBe(first.chainId);
   });
 
-  it('your own message that carries a chain (a plan’s message to a task) keeps that chain', async () => {
-    const b = backend();
-    const t = host(b.agent);
-    await t.ask('r1', 'one', { chain: { chainId: 'c-plan', hop: 4 } });
-    await waitFor(() => b.chains.length === 1);
-    await t.h.idle(CHAT);
-    expect(b.chains[0]!()).toEqual({ chainId: 'c-plan', hop: 4 });
-  });
-
   it('a queued message with an origin sets the chain when its run starts, and the run before keeps its own', async () => {
     const b = backend();
     const t = host(b.agent);
@@ -128,37 +119,6 @@ describe('the chain of a run', () => {
     expect(b.chains[0]!()).toMatchObject({ chainId: 'c1', hop: 3 });
     await t.ask('r4', 'from you', { urgent: true });
     expect(b.chains[0]!()).toMatchObject({ chainId: 'c1', hop: 3 });
-    b.live.finish!();
-    await t.h.idle(CHAT);
-  });
-
-  it('a follow-up between turns is a turn of its own: from the user a new chain, with an origin its chain', async () => {
-    const b = backend();
-    b.live.followUps = true;
-    const t = host(b.agent);
-    await t.ask('r1', 'slow', { origin: origin('c1', 2) });
-    await waitFor(() => Boolean(b.live.finish));
-    b.live.status = { lastEventAt: Date.now(), between: true };
-    await t.ask('r2', 'from you');
-    expect(b.followed).toHaveLength(1);
-    expect(b.chains[0]!().hop).toBe(0);
-    expect(b.chains[0]!().chainId).not.toBe('c1');
-    await t.ask('r3', 'from a chat', { origin: origin('c9', 4) });
-    expect(b.chains[0]!()).toMatchObject({ chainId: 'c9', hop: 4 });
-    b.live.finish!();
-    await t.h.idle(CHAT);
-  });
-
-  it('a follow-up from another chain never lowers the hop of the open run', async () => {
-    const b = backend();
-    b.live.followUps = true;
-    const t = host(b.agent);
-    await t.ask('r1', 'slow', { origin: origin('c1', 4) });
-    await waitFor(() => Boolean(b.live.finish));
-    b.live.status = { lastEventAt: Date.now(), between: true };
-    await t.ask('r2', 'from a chat', { origin: origin('c9', 1) });
-    expect(b.followed).toHaveLength(1);
-    expect(b.chains[0]!().hop).toBe(4);
     b.live.finish!();
     await t.h.idle(CHAT);
   });

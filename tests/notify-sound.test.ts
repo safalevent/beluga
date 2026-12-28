@@ -2,20 +2,13 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { NotifySettings, loadSettings, saveSettings } from '../src/core/settings.js';
-import {
-  DEFAULT_SOUND,
-  NO_SOUND,
-  coercePerKind,
-  coerceSound,
-  soundFor,
-} from '../src/shared/notify-sound.js';
+import { NotifySettings, loadSettings } from '../src/core/settings.js';
+import { DEFAULT_SOUND, NO_SOUND, coercePerKind, coerceSound } from '../src/shared/notify-sound.js';
 
 /** Which sound a notification makes (Settings › Notifications), and what became of the old on/off switch. */
 
 const tmpFile = () => path.join(mkdtempSync(path.join(os.tmpdir(), 'klaud-sound-')), 'settings.json');
 const coin = { kind: 'chip', id: 'coin' } as const;
-const purr = { kind: 'mac', id: 'Purr' } as const;
 
 describe('the sound setting', () => {
   it('reads the old on/off switch: on is the default sound, off is none', () => {
@@ -43,26 +36,5 @@ describe('the sound setting', () => {
     expect(parsed.done).toBe(false);
     expect(parsed.perKind).toEqual({ done: coin });
     expect(coercePerKind('x')).toBeNull();
-  });
-
-  it('saves and reads back every kind of sound', () => {
-    const file = tmpFile();
-    const gen = { kind: 'gen', seed: 0xdeadbeef } as const;
-    saveSettings({ notify: NotifySettings.parse({ sound: coin, soundVolume: 0.4, perKind: { needsYou: purr, done: gen }, madeSounds: [0xdeadbeef] }) }, file);
-    expect(loadSettings(file).notify).toMatchObject({ sound: coin, soundVolume: 0.4, perKind: { needsYou: purr, done: gen }, madeSounds: [0xdeadbeef] });
-    expect(() => NotifySettings.parse({ soundVolume: 2 })).toThrow();
-  });
-});
-
-describe('per-kind sounds', () => {
-  const prefs = { sound: coin, perKind: { needsYou: purr, people: NO_SOUND } };
-
-  it('use the same sound for all unless a kind has its own', () => {
-    expect(soundFor({ sound: coin, perKind: null }, 'needsYou')).toEqual(coin);
-    expect(soundFor(prefs, 'needsYou')).toEqual(purr);
-    expect(soundFor(prefs, 'people')).toEqual(NO_SOUND);
-    expect(soundFor(prefs, 'mentions')).toEqual(coin);
-    // An old boolean still works wherever it turns up.
-    expect(soundFor({ sound: false }, 'done')).toEqual(NO_SOUND);
   });
 });

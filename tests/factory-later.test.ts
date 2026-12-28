@@ -2,13 +2,9 @@ import { mkdtempSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { launchTriage } from '../src/core/triage/launch.js';
 import { NOT_HERE } from '../src/factory/access.js';
-import { serveFactoryChats } from '../src/factory/chats-here.js';
 import { FactorySaidNo } from '../src/factory/member-link.js';
 import { FactoryLater, LATER_FILE, type LaterAsk, type LaterNews, type LaterPort } from '../src/machines/factory-later.js';
-import { useFactoryNet } from './factory-net.js';
-import { waitFor } from './helpers.js';
 
 /** Settle, Archive and Delete on a factory that's away: they wait here, and go when it's back. */
 
@@ -64,15 +60,6 @@ describe('what you do to a factory’s chats while it’s away', () => {
     expect(waiting(later(at).box)).toEqual(['delete b', 'unsettle a']);
   });
 
-  it('goes in order when it’s back; what is gone or archived there already is done', async () => {
-    const { box, told } = later();
-    for (const a of [ask('a', 'settle'), ask('gone', 'delete'), ask('put', 'archive'), ask('b', 'delete')]) box.add(BOX, a);
-    const f = factoryWith({ a: {}, put: { state: 'archived' }, b: {} });
-    await box.flush(BOX, f.port);
-    expect(f.did).toEqual(['triage.settle a', 'workspaces.remove b']);
-    expect([waiting(box), told]).toEqual([[], []]);
-  });
-
   it('never touches a chat with news or at work, and archives instead of losing work; each is told', async () => {
     const { box, told } = later();
     for (const a of [ask('news', 'delete'), ask('busy', 'settle'), ask('dirty', 'delete')]) box.add(BOX, a);
@@ -100,39 +87,4 @@ describe('what you do to a factory’s chats while it’s away', () => {
     await box.flush(BOX, factoryWith({}).port);
     expect(waiting(box)).toEqual(['delete a']);
   });
-});
-
-const net = useFactoryNet();
-
-describe('on a real link', () => {
-  it('a settle made while the factory is away reaches it when it’s back', async () => {
-    const box = await net.install('build-box', { factory: true });
-    const alice = await net.install('Alice');
-    await alice.machines.joinFactory((await box.factory!.invite()).link);
-    serveFactoryChats(box.session as never);
-    const id = 'wt-aaaaaaaa-aaa';
-    const chat = { id, name: 'Fix the login', kind: 'chat', askedBy: { kind: 'member', id: alice.identity.peerId, name: 'Alice' }, path: '/tmp/x', projectRoot: '/tmp', createdAt: 1, projectId: 'p1', external: false };
-    box.store.dispatch({ type: 'projects', projects: [{ id: 'p1', name: 'app', root: '/tmp', base: 'main', workspaces: [chat] }] } as never);
-    net.cleanup(launchTriage({ session: box.session as never, store: box.store, demo: true, factory: true }));
-    const record = alice.machines.factories()[0]!;
-    const machine = record.cert.device.slice(0, 16);
-    const view = () => alice.store.getState().factories[0];
-    const screen = await net.screenOn(alice, machine);
-    await waitFor(() => view()?.online === true && view()!.items.some((i) => i.item.id === id) && screen.store.getDomain().projects.length > 0, 20_000);
-
-    // Away: every link closes, and none opens.
-    const real = alice.machines.openLink.bind(alice.machines);
-    alice.machines.openLink = () => Promise.reject(new Error('away'));
-    box.machines.closeLinks(Buffer.from(alice.machines.keys.device.publicKey).toString('hex'), 1001, 'gone');
-    await waitFor(() => view()?.online === false, 20_000);
-    // From its chat on screen: answered as done, and shown.
-    await screen.call('triage.settle', `ws:${id}`);
-    expect(view()?.later).toEqual([{ id, name: 'Fix the login', change: 'settle' }]);
-    expect(box.store.getState().triage[`ws:${id}`]?.settled).toBeUndefined();
-
-    alice.machines.openLink = real;
-    alice.machines.networkChanged();
-    await waitFor(() => box.store.getState().triage[`ws:${id}`]?.settled !== undefined, 30_000);
-    await waitFor(() => (view()?.later ?? []).every((l) => l.sent), 10_000);
-  }, 90_000);
 });

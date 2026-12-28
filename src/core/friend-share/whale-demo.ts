@@ -5,7 +5,7 @@ import { type WhaleMsg, isWhaleMsg, parseShareFrame } from './protocol.js';
 
 /**
  * The demo's friends with a whale to share: each accepts yours after a moment, and with `offers` one of
- * theirs waits for your yes. Once you accept, it brings back what it found on their computer.
+ * theirs waits for your yes: one for both of you, or (`clone`) one to be yours alone. Once you accept, it brings back what it found on their computer.
  */
 
 const DEF: WhaleDef = readDef({
@@ -23,13 +23,25 @@ const DEF: WhaleDef = readDef({
   paused: false,
 });
 
+/** One to be yours alone, with a place to fill in. */
+const CLONE: WhaleDef = readDef({
+  name: 'Morning mail',
+  icon: 'eye',
+  look: { name: 'Mellow Fitz', species: 'narwhal', tint: 'lilac', manner: 'careful' },
+  trigger: { kind: 'schedule', every: 'day', at: '08:00', missed: 'catch-up' },
+  steps: [{ kind: 'claude', id: 'st-read', name: 'Read the mail', prompt: 'Read the new mail of [your email address]. List only what I must act on, most urgent first.', where: 'mac' }],
+  access: 'look',
+  limits: { minutes: 30, pauseAfter: 3 },
+  paused: true,
+});
+
 const REPORT = `Two changes went live since yesterday, and one waits
 
 - **Refunds in one step.** Support no longer needs the second screen.
 - **Faster checkout.** The payment page opens in half the time.
 - *Invoices as PDF* is merged and goes out with the next deploy.`;
 
-export function demoWhaleFriend(mesh: Mesh, you: string, pace: number, offers: boolean): () => void {
+export function demoWhaleFriend(mesh: Mesh, you: string, pace: number, offers: false | 'mirror' | 'clone'): () => void {
   const timers = new Set<NodeJS.Timeout>();
   const later = (ms: number, fn: () => void): void => {
     const t = setTimeout(() => (timers.delete(t), fn()), ms * pace);
@@ -75,7 +87,7 @@ export function demoWhaleFriend(mesh: Mesh, you: string, pace: number, offers: b
     // Said again until it is taken, as a real one is.
     const offer = (): void => {
       if (taken) return;
-      mesh.sendShare(you, { f: offered, m: { k: 'whale_offer', id: mine, def: wireDef(DEF), stamps: {}, at: Date.now() } });
+      mesh.sendShare(you, { f: offered, m: offers === 'clone' ? { k: 'whale_clone', id: mine, def: wireDef(CLONE), at: Date.now() } : { k: 'whale_offer', id: mine, def: wireDef(DEF), stamps: {}, at: Date.now() } });
       later(1_000, offer);
     };
     later(2_500, offer);

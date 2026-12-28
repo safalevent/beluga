@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { request } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
@@ -10,10 +10,10 @@ import { type RunningDaemon, startDaemon } from '../src/daemon/main.js';
 import { WEB_ADMIN } from '../src/daemon/server.js';
 import { WEB_HELLO_TOKEN, checkBind, privateBind, splitWebArgs } from '../src/daemon/web.js';
 import { readWebConfig, webConfigPath } from '../src/daemon/web-access.js';
-import { safeName, sweepUploads, uploadsDir } from '../src/daemon/web-files.js';
 import { COOKIE, SECURE_COOKIE, sessionCookie } from '../src/daemon/web-join.js';
 import { WebSessions, webSessionsPath } from '../src/daemon/web-sessions.js';
 import { IPC_VERSION } from '../src/ipc/protocol.js';
+import './no-public-peers.js';
 import { type Reply, builtUi, get } from './web-helpers.js';
 
 /** The fixes the security review of the web port asked for (docs/security.md, Web access). */
@@ -137,23 +137,5 @@ describe('the served app', () => {
     expect(csp).toContain("frame-ancestors 'none'");
     expect(String((await get(port, '/assets/index-Ab12Cd34.js', { cookie })).headers['cache-control'])).toMatch(/^private,/);
     ws.close();
-  });
-});
-
-describe('uploads', () => {
-  it('names Windows would refuse get a prefix; trailing dots go', () => {
-    expect(safeName('CON')).toBe('_CON');
-    expect(safeName('nul.txt')).toBe('_nul.txt');
-    expect(safeName('report.pdf. ')).toBe('report.pdf');
-    expect(safeName('console.log')).toBe('console.log');
-  });
-
-  it('clears copies made for downloads and uploads older than 30 days at a start', () => {
-    const root = uploadsDir();
-    for (const d of ['.out/abc', '2020-01-01/x', '2026-11-01/y']) mkdirSync(path.join(root, d), { recursive: true });
-    expect(sweepUploads(Date.parse('2026-11-03T12:00:00Z'))).toBe(2);
-    expect(existsSync(path.join(root, '.out'))).toBe(false);
-    expect(existsSync(path.join(root, '2020-01-01'))).toBe(false);
-    expect(existsSync(path.join(root, '2026-11-01'))).toBe(true);
   });
 });

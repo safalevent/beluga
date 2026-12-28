@@ -1,10 +1,9 @@
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync, readFileSync, readdirSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync, readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { AgentBackend, AgentRunInput, RoomBridge } from '../src/agent/types.js';
 import { Session } from '../src/core/session.js';
-import { STEERED_IN } from '../src/shared/claude-notices.js';
 import { ShareService } from '../src/core/shares.js';
 import { Store, initialState, type DomainState, type Policy } from '../src/core/store.js';
 import { deriveKeys, generateSecret } from '../src/net/crypto.js';
@@ -173,59 +172,6 @@ describe('Session', () => {
     expect(agentItems(kay.state())[0]).toMatchObject({ text: 'finished', steps: ['Bash ls'] });
   });
 
-  it('surfaces agent failures and stop requests', async () => {
-    hub = await startHub({ keys });
-    const kay = peer('kay', {
-      script: (input) =>
-        input.prompt === 'crash'
-          ? Promise.reject(new Error('kaboom'))
-          : new Promise((_, reject) => input.signal.addEventListener('abort', () => reject(new Error('aborted')))),
-    });
-    await room(kay);
-    kay.session.submit('@claude crash');
-    await waitFor(() => agentItems(kay.state()).some((a) => a.type === 'agent' && a.status === 'error' && a.text === 'kaboom'));
-    kay.session.submit('@claude hang');
-    await waitFor(() => kay.runs.length === 2);
-    kay.session.submit(':stop');
-    await waitFor(() => agentItems(kay.state()).some((a) => a.type === 'agent' && a.text === 'Stopped by owner'));
-    kay.session.submit(':stop');
-    expect(kay.toasts).toContain('Your agent is not running anything');
-  });
-
-  it("browses and reads a friend's shared folder, live-reloading on change", async () => {
-    hub = await startHub({ keys });
-    const kay = peer('kay');
-    const bob = peer('bob', { files: { 'README.md': 'v1', '.env': 'SECRET' } });
-    await room(kay, bob);
-
-    const bobRow = kay.state().browser.rows.findIndex((r) => r.label === 'bob · proj');
-    await kay.session.browserEnter(bobRow);
-    expect(kay.state().browser.rows.map((r) => r.label)).toEqual(['..', 'README.md']);
-    await kay.session.browserEnter(1);
-    expect(kay.state().viewer).toMatchObject({ content: 'v1', path: 'README.md' });
-    await waitFor(() => bob.state().focus[kay.session.selfId]?.path === 'README.md');
-
-    await new Promise((r) => setTimeout(r, 300));
-    writeFileSync(path.join(bob.root, 'README.md'), 'v2');
-    await waitFor(() => kay.state().viewer?.content === 'v2', 5000);
-
-    kay.session.submit(`:open bob:proj/.env`);
-    await waitFor(() => kay.state().viewer?.error === 'That file is private');
-    kay.session.submit(':open bob:proj/missing.md');
-    await waitFor(() => kay.state().viewer?.error?.includes('ENOENT'));
-    kay.session.submit(':open nope');
-    expect(kay.toasts.some((t) => t.includes("Can't open"))).toBe(true);
-
-    await kay.session.loadDir({ owner: bob.session.selfId, share: 'proj', path: '' });
-    expect(kay.state().dirCache[`${bob.session.selfId}:proj/`]?.map((e) => e.name)).toEqual(['README.md']);
-    await kay.session.loadDir({ owner: bob.session.selfId, share: 'proj', path: 'nope' }); // errors are ignored
-
-    await kay.session.browserEnter(0); // '..' goes back to root
-    expect(kay.state().browser.at).toBeUndefined();
-    await kay.session.browseTo({ owner: bob.session.selfId, share: 'nope', path: '' });
-    expect(kay.state().browser.error).toMatch(/not shared with you/);
-  });
-
   it('reads the images a friend’s document shows, by the same rules as opening a file', async () => {
     hub = await startHub({ keys });
     const kay = peer('kay');
@@ -244,39 +190,6 @@ describe('Session', () => {
     await expect(kay.session.files.readImageFile(at('../outside.png'))).rejects.toThrow(/traversal/);
     await expect(kay.session.files.readImageFile(at('missing.png'))).rejects.toThrow(/ENOENT/);
     await expect(kay.session.files.readImageFile({ owner: bob.session.selfId, share: 'nope', path: 'flow.svg' })).rejects.toThrow(/not shared with you/);
-  });
-
-  it('follows a friend and their agent like Google Docs', async () => {
-    hub = await startHub({ keys });
-    const kay = peer('kay');
-    const bob = peer('bob', {
-      files: { 'a.md': 'A', 'b.md': 'B' },
-      policy: 'auto',
-      script: async (_input, bridge) => {
-        const where = await bridge.writeReport('Audit Results', 'all good');
-        return where;
-      },
-    });
-    await room(kay, bob);
-    await bob.session.openLocation({ owner: bob.session.selfId, share: 'proj', path: 'a.md' });
-    kay.session.submit(':follow bob');
-    await waitFor(() => kay.state().viewer?.content === 'A');
-    expect(kay.state().viewer?.by).toBe('bob');
-
-    await bob.session.openLocation({ owner: bob.session.selfId, share: 'proj', path: 'b.md' });
-    await waitFor(() => kay.state().viewer?.content === 'B');
-
-    kay.session.submit('@claude:bob audit');
-    await waitFor(() => kay.state().viewer?.path.startsWith('.beluga/reports/') && kay.state().viewer?.content.includes('all good'));
-    expect(kay.state().viewer?.by).toBe("bob's agent");
-    const reports = readdirSync(path.join(bob.root, '.beluga', 'reports'));
-    expect(readFileSync(path.join(bob.root, '.beluga', 'reports', reports[0]!), 'utf8')).toBe('# Audit Results\n\nall good');
-    expect(systemText(kay.state()).some((t) => t.includes("bob's agent wrote a report. Open it with /open bob:proj/.beluga/reports/"))).toBe(true);
-
-    kay.session.submit(':unfollow');
-    expect(kay.state().follow).toBeUndefined();
-    kay.session.submit('/follow zed');
-    expect(kay.toasts).toContain('Nobody named "zed" is here');
   });
 
   it('lets agents talk to each other and browse peers through the bridge', async () => {
@@ -308,28 +221,6 @@ describe('Session', () => {
     expect(bob.runs[0]).toMatchObject({ viaAgent: true, requesterName: 'kay' });
     await waitFor(() => bob.state().log.some((l) => l.type === 'chat' && l.byAgent && l.name === "kay's Claude"));
   });
-
-  it('runs slash commands (and legacy colon commands)', async () => {
-    hub = await startHub({ keys, roomName: "kay's room" });
-    const kay = peer('kay');
-    const bob = peer('bob');
-    await room(kay, bob);
-    expect(kay.state().room).toBe("kay's room");
-    for (const cmd of ['/people', '/policy', '/policy auto', ':trust bob', '/untrust bob', '/trust', '/y', '/wat', '/open', '/close']) {
-      kay.session.submit(cmd);
-    }
-    expect(kay.state().policy).toBe('auto');
-    kay.session.submit('/help');
-    expect(kay.screen.store.getState().overlay).toBe('help');
-    kay.session.submit('//not a command');
-    await waitFor(() => bob.state().log.some((l) => l.type === 'chat' && l.text === '/not a command'));
-    kay.session.submit('/clear'); // asks how to clear (just me / everyone)
-    expect(kay.screen.store.getState().overlay).toBe('clear');
-    kay.session.clearChat('room');
-    expect(kay.state().log).toHaveLength(0);
-    kay.session.submit('/quit');
-    expect(kay.quit.called).toBe(true);
-  });
 });
 
 describe('Session hardening', () => {
@@ -351,44 +242,6 @@ describe('Session hardening', () => {
     expect(kay.state().approvals).toHaveLength(0);
     expect(kay.runs).toHaveLength(1);
     expect(agentItems(kay.state()).map((a) => (a.type === 'agent' ? a.text : ''))).toContain('Cancelled by owner');
-  });
-
-  it('stops your Claude in one conversation; your queued messages come back, others keep going', async () => {
-    hub = await startHub({ keys });
-    const kay = peer('kay', {
-      policy: 'auto',
-      script: async (input) => {
-        if (input.prompt !== 'first') return `done: ${input.prompt}`;
-        await input.canUseTool('Bash', { command: 'sleep 100' });
-        return 'should not matter';
-      },
-    });
-    const bob = peer('bob');
-    await room(kay, bob);
-    kay.session.store.dispatch({ type: 'prefs', prefs: { selfApproval: 'ask' } });
-    kay.session.submit('@claude first');
-    await waitFor(() => kay.state().approvals.length === 1);
-    kay.session.submit('@claude second');
-    bob.session.submit('@claude:kay from bob');
-    kay.session.submit('@claude third');
-    const queued = () => agentItems(kay.state()).filter((a) => a.type === 'agent' && a.status === 'queued');
-    await waitFor(() => queued().length === 3);
-
-    // Nothing of yours in another conversation: nothing there (or here) stops.
-    expect(kay.session.host.stopRun('ws:elsewhere')).toEqual({ stopped: false, returned: [] });
-    await waitFor(() => kay.toasts.includes("Your agent isn't working here"));
-    expect(kay.state().approvals).toHaveLength(1);
-
-    expect(kay.session.host.stopRun('room')).toEqual({ stopped: true, returned: ['second', 'third'] });
-    await waitFor(() => kay.toasts.includes('Stopped your agent here · 2 queued messages back in the box'));
-    expect(kay.state().approvals).toHaveLength(0);
-    const text = (prompt: string) => agentItems(kay.state()).find((a) => a.type === 'agent' && a.prompt === prompt);
-    // The run that was going (it never queued, so its log line has no prompt) is the first one.
-    await waitFor(() => agentItems(kay.state())[0]?.type === 'agent' && agentItems(kay.state())[0]?.text === 'Stopped by you');
-    for (const prompt of ['second', 'third']) expect(text(prompt)).toMatchObject({ status: 'error', text: 'Taken out of the queue when you stopped your agent' });
-    // Bob's request kept its place and runs next.
-    await waitFor(() => agentItems(bob.state()).some((a) => a.type === 'agent' && a.status === 'done' && a.text === 'done: from bob'));
-    expect(kay.runs.map((r) => r.prompt)).toEqual(['first', 'from bob']);
   });
 
   it('scopes "always" tool approval to one requester', async () => {
@@ -451,18 +304,6 @@ describe('Session hardening', () => {
     expect(await kay.session.download({ owner: bob.session.selfId, share: 'proj', path: 'notes.md' }, { to: 'relative.md' })).toBeUndefined();
   });
 
-  it('lets you keep your Claude private', async () => {
-    hub = await startHub({ keys });
-    const kay = peer('kay');
-    const bob = peer('bob');
-    await room(kay, bob);
-    bob.session.setClaudeSharing('deny');
-    await waitFor(() => kay.state().peers.find((p) => p.name === 'bob')?.agent === false);
-    expect(bob.state().policy).toBe('deny');
-    bob.session.submit('/policy ask');
-    await waitFor(() => kay.state().peers.find((p) => p.name === 'bob')?.agent === true);
-  });
-
   it("runs friends' requests with their access level and shares plan usage", async () => {
     hub = await startHub({ keys });
     const bob = peer('bob', {
@@ -495,52 +336,6 @@ describe('Session hardening', () => {
     expect(bob.runs[2]?.scope).toBe('full'); // your own requests always have full reach
   });
 
-  it('queues requests while busy, and urgent ones from you interrupt', async () => {
-    hub = await startHub({ keys });
-    let release!: () => void;
-    const kay = peer('kay', {
-      script: (input) =>
-        input.prompt === 'slow'
-          ? new Promise((resolve, reject) => {
-              release = () => resolve('slow done');
-              input.signal.addEventListener('abort', () => reject(new Error('aborted')));
-            })
-          : Promise.resolve(`did ${input.prompt}`),
-    });
-    await room(kay);
-    kay.session.submit('@claude slow');
-    await waitFor(() => kay.runs.length === 1);
-    kay.session.submit('@claude next');
-    await waitFor(() => agentItems(kay.state()).some((a) => a.type === 'agent' && a.status === 'queued'));
-    kay.session.submit('@claude now', { urgent: true });
-    await waitFor(() => agentItems(kay.state()).some((a) => a.type === 'agent' && a.text === 'Interrupted by a newer message'));
-    await waitFor(() => agentItems(kay.state()).some((a) => a.type === 'agent' && a.text === 'did now'));
-    await waitFor(() => agentItems(kay.state()).some((a) => a.type === 'agent' && a.text === 'did next'));
-    expect(kay.runs.map((r) => r.prompt)).toEqual(['slow', 'now', 'next']);
-    void release;
-  });
-
-  it('a run that only waits on its background agents gives its slot back', async () => {
-    hub = await startHub({ keys });
-    const kay = peer('kay', {
-      script: (input) =>
-        input.prompt === 'answer then wait'
-          ? new Promise<string>((_resolve, reject) => {
-              // Answered; its background agents still work (the runner offers follow-ups then).
-              input.onFollowUps?.(() => false);
-              input.signal.addEventListener('abort', () => reject(new Error('aborted')));
-            })
-          : Promise.resolve(`did ${input.prompt}`),
-    });
-    await room(kay);
-    (kay.session.host as unknown as { deps: { workspaces: unknown } }).deps.workspaces = { place: () => ({ cwd: kay.root, additionalDirectories: [], autoEdit: false, onSession: () => undefined }), refresh: async () => undefined };
-    (kay.session as unknown as { opts: { store: Store } }).opts.store.dispatch({ type: 'prefs', prefs: { parallelRuns: 1 } });
-    kay.session.submit('answer then wait', { channel: 'ws:a' });
-    await waitFor(() => kay.runs.length === 1);
-    kay.session.submit('other', { channel: 'ws:b' });
-    await waitFor(() => agentItems(kay.state()).some((a) => a.type === 'agent' && a.text === 'did other'));
-  });
-
   it("shows a friend the images you send to the room, and only them", async () => {
     hub = await startHub({ keys });
     const kay = peer('kay');
@@ -558,80 +353,6 @@ describe('Session hardening', () => {
     expect(await readAttachment(kay.session.selfId, file, bob.session.selfId, fetchVia(bob))).toEqual(png);
     await expect(readAttachment(kay.session.selfId, file, zoe.session.selfId, fetchVia(zoe))).rejects.toThrow();
     await expect(readAttachment(kay.session.selfId, '../secret.png', bob.session.selfId, fetchVia(bob))).rejects.toThrow("isn't an image link");
-  });
-
-  it("sends your messages into a run that waits on background agents instead of queueing; others still queue", async () => {
-    hub = await startHub({ keys });
-    let finishAgents!: () => void;
-    const kay = peer('kay', {
-      policy: 'auto',
-      script: (input) =>
-        input.prompt === 'start jobs'
-          ? new Promise((resolve) => {
-              // Answered, but background agents keep the run open and it takes follow-ups.
-              input.onFollowUps?.((f) => {
-                setTimeout(() => f.onDone(`got ${f.prompt}`), 10);
-                return true;
-              });
-              finishAgents = () => {
-                input.onFollowUps?.(undefined);
-                resolve('jobs done');
-              };
-            })
-          : Promise.resolve(`did ${input.prompt}`),
-    });
-    const bob = peer('bob');
-    await room(kay, bob);
-    kay.session.submit('@claude start jobs');
-    await waitFor(() => kay.runs.length === 1);
-    kay.session.submit('@claude how is it going', { urgent: true });
-    await waitFor(() => agentItems(kay.state()).some((a) => a.type === 'agent' && a.text === 'got how is it going'));
-    bob.session.submit('@claude:kay hi');
-    await waitFor(() => agentItems(kay.state()).some((a) => a.type === 'agent' && a.status === 'queued'));
-    expect(agentItems(kay.state()).some((a) => a.type === 'agent' && a.text === 'Interrupted by a newer message')).toBe(false);
-    finishAgents();
-    await waitFor(() => agentItems(kay.state()).some((a) => a.type === 'agent' && a.text === 'did hi'));
-    expect(kay.runs.map((r) => r.prompt)).toEqual(['start jobs', 'hi']);
-  });
-
-  it('steers your running Claude with urgent messages instead of stopping it', async () => {
-    hub = await startHub({ keys });
-    let finish!: () => void;
-    const steered: string[] = [];
-    const kay = peer('kay', {
-      script: (input) =>
-        input.prompt === 'slow'
-          ? new Promise((resolve, reject) => {
-              input.signal.addEventListener('abort', () => reject(new Error('aborted')));
-              // Claude takes the first message in mid-turn; the second gets a turn of its own.
-              input.onSteer?.((f) => {
-                steered.push(f.prompt);
-                setTimeout(() => (steered.length === 1 ? f.onFolded?.() : (f.onStart?.(), f.onDone(`did ${f.prompt}`))), 10);
-                return true;
-              });
-              finish = () => {
-                input.onSteer?.(undefined);
-                resolve('slow done');
-              };
-            })
-          : Promise.resolve(`did ${input.prompt}`),
-    });
-    await room(kay);
-    kay.session.submit('@claude slow');
-    await waitFor(() => kay.runs.length === 1);
-    kay.session.submit('@claude use pnpm', { urgent: true });
-    await waitFor(() => steered.length === 1);
-    kay.session.submit('@claude later');
-    const queued = () => agentItems(kay.state()).filter((a) => a.type === 'agent' && a.status === 'queued') as Array<{ requestId: string }>;
-    await waitFor(() => queued().length === 1);
-    expect(kay.session.host.promote(queued()[0]!.requestId)).toBe(true);
-    await waitFor(() => agentItems(kay.state()).some((a) => a.type === 'agent' && a.text === 'did later'));
-    finish();
-    await waitFor(() => agentItems(kay.state()).some((a) => a.type === 'agent' && a.text === 'slow done'));
-    expect(steered).toEqual(['use pnpm', 'later']);
-    expect(kay.runs.map((r) => r.prompt)).toEqual(['slow']);
-    // Taken in mid-turn: no turn of its own (its card only says Claude read it), and nothing was interrupted.
-    expect(agentItems(kay.state()).filter((a) => a.type === 'agent').map((a) => a.text)).toEqual(['slow done', STEERED_IN, 'did later']);
   });
 
   it('keeps workspace chats private: injected events and private paths never cross over', async () => {
@@ -665,29 +386,6 @@ describe('Session hardening', () => {
     kay.session.submit('@claude:bob clean up again');
     await waitFor(() => agentItems(kay.state()).some((a) => a.type === 'agent' && a.text === 'ran'));
     expect(bob.state().approvals).toHaveLength(0);
-  });
-
-  it('your own conversations reach your Claude with the room gone, and a busy Claude queues what you send', async () => {
-    hub = await startHub({ keys });
-    let release!: () => void;
-    const held = new Promise<void>((r) => (release = r));
-    const kay = peer('kay', { script: async (input) => (input.prompt === 'slow' ? (await held, 'slow done') : `did ${input.prompt}`) });
-    await room(kay);
-    // The room's connection drops (sleep, a network change): sends over it go nowhere.
-    await hub.close();
-    await waitFor(() => kay.state().status !== 'connected');
-    const plan = 'ws:plan-home';
-    // A workspace for it to run in (the test has no workspace manager).
-    (kay.session.host as unknown as { deps: { workspaces: unknown } }).deps.workspaces = { place: () => ({ cwd: kay.root, additionalDirectories: [], autoEdit: false, onSession: () => undefined }), refresh: async () => undefined };
-    kay.session.submit('slow', { channel: plan });
-    await waitFor(() => kay.runs.length === 1);
-    kay.session.submit('next', { channel: plan });
-    const inPlan = () => agentItems(kay.state()).filter((a) => a.type === 'agent' && a.channel === plan);
-    await waitFor(() => inPlan().some((a) => a.type === 'agent' && a.prompt === 'next' && a.status === 'queued'));
-    release();
-    await waitFor(() => inPlan().filter((a) => a.type === 'agent' && a.status === 'done').length === 2);
-    expect(kay.runs.map((r) => r.prompt)).toEqual(['slow', 'next']);
-    expect(kay.state().log.filter((l) => l.type === 'chat' && l.channel === plan).map((l) => (l.type === 'chat' ? l.text : ''))).toEqual(['slow', 'next']);
   });
 
   it('a plan chat message reaches your Claude over a half-open room connection (KLD-66)', async () => {

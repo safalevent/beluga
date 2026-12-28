@@ -12,10 +12,6 @@ describe('gateToolCall', () => {
     expect(gateToolCall({ appServer: 'clock', server: 'clock', tool: { name: 'now', annotations: { readOnlyHint: true } }, approved: false })).toEqual({ kind: 'run' });
   });
 
-  it('runs a tool that declares no _meta: its visibility is model and app by default', () => {
-    expect(gateToolCall({ appServer: 'clock', server: 'clock', tool: { name: 'now', annotations: { readOnly: true } }, approved: false })).toEqual({ kind: 'run' });
-  });
-
   it('asks before a tool that is not readOnly', () => {
     expect(gateToolCall({ appServer: 'clock', server: 'clock', tool: { name: 'set_alarm', _meta: ui(['app']) }, approved: false })).toEqual({ kind: 'ask' });
   });

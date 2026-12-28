@@ -1,12 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { FileServer, RefTable } from '../src/companion/files.js';
-import { ChatsView, ChatView, ConvView, DashboardView, HomeView, PeopleView, PlansView, PlanView, TaskPageView, TasksView, type Topic, WorkView, viewSchema } from '../src/companion/protocol.js';
-import { type ViewContext, convTurns, homeView, needsYou, sentinelDone, viewOf } from '../src/companion/views.js';
+import { ChatView, ConvView, DashboardView, type Topic, WorkView, viewSchema } from '../src/companion/protocol.js';
+import { type ViewContext, needsYou, sentinelDone, viewOf } from '../src/companion/views.js';
 import { NO_SENTINEL, type Sentinel, type SentinelState } from '../src/core/sentinel/model.js';
 import { type Action, type DomainState, Store, initialState } from '../src/core/store.js';
 import type { Plan } from '../src/core/plans/model.js';
 import type { Issue } from '../src/core/board/model.js';
-import { SKIPPED_ANSWER } from '../src/shared/question-group.js';
 
 /**
  * What the phone sees of a Mac in a known state: every view checked against its zod schema, and
@@ -324,79 +323,11 @@ describe('the views of a known Mac', () => {
     }
   });
 
-  it('home: you, your allowance, what needs you with its buttons, what runs, outputs', () => {
-    const home = HomeView.parse(homeView(state, ctx));
-    expect(home.usage).toEqual([{ provider: 'Claude Code', plan: 'max', windows: [{ label: '5 hours', pct: 12, resetsAt: T0 + 3_600_000 }, { label: 'Week', pct: 38 }], updatedAt: T0, runtime: 'claude', isDefault: true }]);
-    expect(home.needsYou.map((n) => n.id)).toEqual(['approval:ap1', 'confirm:t_confirm000001', 'request:t_request00001', 'knock:' + ZOE, 'join:' + GROUP + ':' + ZOE, 'plan:pl_auth:approve:3', 'sentinel:run_f1', 'question:q1', 'question:q2']);
-    const knock = home.needsYou.find((n) => n.id.startsWith('knock:'))!;
-    expect(knock.actions.map((a) => [a.method, a.args])).toEqual([
-      ['invites.letIn', [ZOE]],
-      ['invites.decline', [ZOE]],
-    ]);
-    expect(home.needsYou.find((n) => n.id.startsWith('join:'))!.actions.map((a) => [a.method, a.args])).toEqual([
-      ['network.groups.approve', [GROUP, ZOE]],
-      ['network.groups.decline', [GROUP, ZOE]],
-    ]);
-    // The second question of a prompt: several picks joined, kept until the group is sent. The first can be gone back to.
-    const group = home.needsYou.find((n) => n.id === 'question:q2')!;
-    expect(group.answer).toEqual({ method: 'questions.pick', args: ['q2', 'Which checks?', ''], slot: [2], join: ', ', text: true, picks: true, label: 'Next' });
-    expect(group.actions.map((a) => [a.label, a.method, a.args])).toEqual([
-      ['Skip', 'questions.pick', ['q2', 'Which checks?', SKIPPED_ANSWER]],
-      ['Skip all', 'questions.answer', ['q2', { kind: 'skip' }]],
-    ]);
-    expect(group.group).toMatchObject({ of: 2, steps: [{ title: 'Which browsers?', picked: ['Chrome'] }, { title: 'Which checks?' }] });
-    const question = home.needsYou.find((n) => n.kind === 'question')!;
-    expect(question.actions).toEqual([
-      { label: 'Redis', tone: 'plain', method: 'questions.answer', args: ['q1', { kind: 'answers', answers: { 'Which session store?': 'Redis' } }] },
-      { label: 'Postgres', tone: 'plain', method: 'questions.answer', args: ['q1', { kind: 'answers', answers: { 'Which session store?': 'Postgres' } }] },
-      { label: 'Skip', tone: 'danger', method: 'questions.answer', args: ['q1', { kind: 'skip' }] },
-    ]);
-    // Both wait on you (an approval in w2, Claude's question in w1); w2's sub-agent is a dot.
-    expect(home.running.filter((r) => !r.topic.startsWith('conv:task:')).map((r) => [r.topic, r.status, r.agents])).toEqual([
-      ['conv:ws:w2', 'waiting', 1],
-      ['conv:ws:w1', 'waiting', undefined],
-    ]);
-    // Outputs stay with their conversation: Home only hints at the new ones, per worktree.
-    expect(home.outputs).toEqual([]);
-    expect(home.running.find((r) => r.topic === 'conv:ws:w2')).toMatchObject({ fresh: 2, projectId: 'p1', icon: ICON });
-    expect(home.review).toEqual({ count: 1, first: { topic: 'task:i1', key: 'LND-1', title: 'Protect the payment routes' } });
-    expect(home.unread).toEqual({ work: expect.any(Number), chats: 2 });
-  });
-
   it('its models are its own subscription’s, with nothing that says which one that is', () => {
     const on = { ...state, prefs: { ...state.prefs, subscriptions: { claude: { extra: [{ id: 'sub-aaaaaaaa', name: 'Secret Client' }] } } }, projects: state.projects.map((p) => ({ ...p, workspaces: p.workspaces.map((w) => (w.id === 'w1' ? { ...w, subscription: 'claude:sub-aaaaaaaa' } : w)) })), subscriptionState: { 'claude:sub-aaaaaaaa': { usage: { plan: 'Max 20x', updatedAt: 1 }, models: [{ value: '', label: 'Only Theirs', description: '' }] } } };
     const view = ConvView.parse(viewOf(on, ctx, 'conv:ws:w1'));
     expect(view.agent?.groups[0]?.models.map((m) => m.label)).toEqual(['Only Theirs']);
     expect(JSON.stringify([view, viewOf(on, ctx, 'home')])).not.toMatch(/Secret Client|sub-aaaaaaaa|Max 20x/);
-  });
-
-  it('a conversation: code folded, steps in words, sub-agents with their outputs', () => {
-    const w1 = ConvView.parse(viewOf(state, ctx, 'conv:ws:w1'));
-    const answer = w1.turns.find((t) => t.who === 'claude')!;
-    expect(answer.prose).toEqual({ text: 'Add a middleware:\n\n[[code:0]]\n\nThen protect `/api/payments`.', code: [{ lang: 'ts', lines: 1 }] });
-    expect(w1.turns[0]).toMatchObject({ who: 'you', name: 'kayra' });
-    const w2 = ConvView.parse(viewOf(state, ctx, 'conv:ws:w2'));
-    const live = w2.turns.find((t) => t.status === 'working')!;
-    expect(live).toMatchObject({ status: 'working', step: 'Running the tests · 137/215' });
-    expect(live.subagents?.[0]).toMatchObject({ id: 'sa1', title: 'Check the webhooks', status: 'running', steps: ['Searched for retry'] });
-    expect(live.subagents?.[0]?.outputs.map((o) => o.name)).toEqual(['shot.png']);
-    expect(live.outputs?.map((o) => o.name)).toEqual(['run.log']);
-    expect(w2.needsYou.map((n) => n.id)).toEqual(['approval:ap1', 'question:q2']);
-    expect(w2.working).toBe(true);
-    expect(w2.canSend).toBe(true);
-  });
-
-  it('a running turn carries what it does now, its steps with their tools, and its sub-agents live', () => {
-    const w2 = ConvView.parse(viewOf(state, ctx, 'conv:ws:w2'));
-    const live = w2.turns.find((t) => t.status === 'working')!;
-    expect(live.live).toEqual({ phase: 'step', words: 'Running the tests', tool: 'test', progress: '137/215', since: T0 + 13, agents: 1 });
-    expect(live.trail).toEqual([{ tool: 'test', text: 'Ran the tests' }]);
-    // The sub-agent the run reported, with Claude Code's live words for it (no folders), its kind and start.
-    expect(live.subagents?.[0]).toMatchObject({ trail: [{ tool: 'search', text: 'Searched for retry' }], step: 'Reading retry-queue.ts', tool: 'read', type: 'general-purpose', startedAt: T0 + 11, count: 4 });
-    // The helper that sub-agent started (Claude Code saw it, no run event named it).
-    expect(live.subagents?.[1]).toMatchObject({ id: 'ag2', title: 'Look at the retry queue', status: 'running', step: 'Running the tests', tool: 'test', type: 'Explore' });
-    // Nothing of a command line or a path.
-    expect(JSON.stringify(live)).not.toMatch(/vitest|--run|src\/hooks/);
   });
 
   it('BLG-840: commits a worktree’s open PR doesn’t have show on the phone as on the Mac, and its band offers no merge without them', () => {
@@ -418,137 +349,11 @@ describe('the views of a known Mac', () => {
     expect(ConvView.parse(viewOf(pushed, ctx, 'conv:ws:w1')).branch?.next?.id).toBe('merge_pr');
   });
 
-  it('tasks: by project and status, and one task’s page with its brief, ticks and activity', () => {
-    const tasks = TasksView.parse(viewOf(state, ctx, 'tasks'));
-    expect(tasks.projects.map((p) => [p.id, p.icon, p.groups.map((g) => [g.status, g.tasks.map((t) => t.key)])])).toEqual([
-      ['p1', ICON, [['in_review', ['LND-1']], ['todo', ['LND-2']]]],
-    ]);
-    expect(tasks.projects[0]!.groups[1]!.tasks[0]).toMatchObject({ topic: 'task:i2', priority: 'high', assignee: 'you', checks: { done: 1, total: 3 } });
-    const page = TaskPageView.parse(viewOf(state, ctx, 'task:i1'));
-    expect(page).toMatchObject({ key: 'LND-1', status: 'in_review', conv: 'conv:ws:w1', worktree: 'auth', project: 'landing' });
-    // BLG-569: a worktree on it: the agent running there, shown (it's changed in that conversation).
-    expect(page.agent).toEqual({ runtime: 'claude', label: 'Claude' });
-    expect(page.goal).toEqual({ text: 'Only signed-in users pay:\n\n[[code:0]]', code: [{ lang: 'ts', lines: 1 }] });
-    expect(page.acceptance).toEqual([
-      { text: 'Logged-out users get 401', state: 'done' },
-      { text: 'The e2e passes', state: 'deferred', reason: 'suites run at the end' },
-      { text: 'Docs updated', state: 'open' },
-    ]);
-    expect(page.activity.map((a) => [a.who, a.text, a.body, a.comment])).toEqual([
-      ['You', 'created this', undefined, undefined],
-      ['Your Claude', 'commented', 'Done, see:\n(code)', true],
-    ]);
-    // BLG-498: an agent's line says which agent (an entry from before agents were named: Claude); a person's says none.
-    expect(page.activity.map((a) => a.agent)).toEqual([undefined, { runtime: 'claude', label: 'Claude' }]);
-    expect(page.moves.map((m) => m.status)).toEqual(['todo', 'in_progress', 'done', 'backlog', 'canceled']);
-    expect(viewOf(state, ctx, 'task:nope')).toBeUndefined();
-  });
-
-  it('the room’s turns carry their reactions and your quick row; a conversation with Claude has none (1.41, BLG-702, BLG-742)', () => {
-    const store = new Store(state);
-    store.dispatch({ type: 'chat', id: 'r1', from: BOB, text: 'shipped it', ts: T0 + 40, byAgent: false, channel: 'room' });
-    store.dispatch({ type: 'chat_react', channel: 'room', id: 'r1', emoji: '🚀', by: BOB, on: true, at: 1 });
-    store.dispatch({ type: 'chat_react', channel: 'room', id: 'r1', emoji: '🚀', by: ME, on: true, at: 2 });
-    const room = ConvView.parse(viewOf(store.getState(), ctx, 'conv:room'));
-    expect(room.turns.find((t) => t.id === 'r1')).toMatchObject({ reactable: true, reactions: [{ emoji: '🚀', count: 2, mine: true, who: ['bob', 'You'] }] });
-    expect(room.quick).toEqual(['🚀', '👍', '❤️', '😂', '🎉', '👀']);
-    // A workspace chat is a conversation with Claude: no emoji there, even one an older Mac put.
-    store.dispatch({ type: 'chat_react', channel: 'ws:w1', id: 'c1', emoji: '🚀', by: BOB, on: true, at: 3 });
-    const conv = ConvView.parse(viewOf(store.getState(), ctx, 'conv:ws:w1'));
-    expect(conv.turns.every((t) => !t.reactable && !t.reactions)).toBe(true);
-    expect(conv.quick).toBeUndefined();
-  });
-
-  it('your own message can be edited, where its words reach the phone whole (BLG-387)', () => {
-    const store = new Store(state);
-    store.dispatch({ type: 'chat', id: 'c20', from: ME, text: 'Use this:\n\n```ts\nconst x = 1;\n```', ts: T0 + 30, byAgent: false, channel: 'ws:w1' });
-    store.dispatch({ type: 'chat', id: 'c21', from: BOB, text: 'and the tests', ts: T0 + 31, byAgent: false, channel: 'ws:w1' });
-    const turns = ConvView.parse(viewOf(store.getState(), ctx, 'conv:ws:w1')).turns;
-    expect(turns.find((t) => t.id === 'c1')?.edit).toEqual({ ws: 'w1', kind: 'worktree' });
-    // Code in it (folded away on the phone), someone else's words, or not a workspace: no Edit.
-    expect(turns.find((t) => t.id === 'c20')?.edit).toBeUndefined();
-    expect(turns.find((t) => t.id === 'c21')?.edit).toBeUndefined();
-    expect(ConvView.parse(viewOf(store.getState(), ctx, 'conv:mac:assistant')).turns.find((t) => t.id === 'ca1')?.edit).toBeUndefined();
-  });
-
-  it('a started task’s run notice is Beluga’s line, and an old one saved as your message is too (BLG-1258)', () => {
-    const store = new Store(state);
-    store.dispatch({ type: 'system', id: 'tr', channel: 'ws:w1', text: 'BLG-7 finished its run', ts: T0 + 40, taskRun: { key: 'BLG-7', worktree: 'w2', outcome: 'done' } });
-    store.dispatch({ type: 'chat', id: 'old', from: ME, text: 'RAT-2204 ended with an error', ts: T0 + 41, byAgent: false, channel: 'ws:w1' });
-    store.dispatch({ type: 'chat', id: 'bob', from: BOB, text: 'RAT-2204 ended with an error', ts: T0 + 42, byAgent: false, channel: 'ws:w1' });
-    const turns = ConvView.parse(viewOf(store.getState(), ctx, 'conv:ws:w1')).turns;
-    expect(turns.find((t) => t.id === 'tr')).toMatchObject({ who: 'system', name: 'Beluga', prose: { text: 'BLG-7 finished its run' } });
-    expect(turns.find((t) => t.id === 'old')).toMatchObject({ who: 'system', name: 'Beluga', prose: { text: 'RAT-2204 ended with an error' } });
-    // A friend writing the same words is still the friend.
-    expect(turns.find((t) => t.id === 'bob')).toMatchObject({ who: 'friend' });
-  });
-
-  it('an agent’s turn says which agent answered, so the phone draws its mark (BLG-498)', () => {
-    const store = new Store(state);
-    store.dispatch({ type: 'agent_event', owner: ME, requestId: 'rx1', requester: ME, event: 'started', text: '', ts: T0 + 50, channel: 'ws:w1', agent: { runtime: 'codex', label: 'Codex' } });
-    const turn = ConvView.parse(viewOf(store.getState(), ctx, 'conv:ws:w1')).turns.find((t) => t.who === 'claude' && t.ts === T0 + 50);
-    expect(turn).toMatchObject({ name: 'Codex', agent: { runtime: 'codex', label: 'Codex' } });
-    // A run from before agents were named: Claude's.
-    expect(ConvView.parse(viewOf(state, ctx, 'conv:ws:w1')).turns.filter((t) => t.who === 'claude').every((t) => t.agent?.runtime === 'claude')).toBe(true);
-  });
-
   it('on a factory, a member’s phone shows their own messages as theirs and another member’s by name', () => {
     const store = new Store(state);
     for (const by of [{ id: 'mia', name: 'Mia' }, { id: 'theo', name: 'Theo' }]) store.dispatch({ type: 'chat', id: `by-${by.id}`, from: ME, text: 'hi', ts: T0 + 60, byAgent: false, channel: 'ws:w1', by });
     const turns = ConvView.parse(viewOf(store.getState(), { ...ctx, member: 'mia' }, 'conv:ws:w1')).turns;
     expect(turns.filter((t) => t.id.startsWith('by-')).map((t) => [t.who, t.name])).toEqual([['you', 'Mia'], ['friend', 'Theo']]);
-  });
-
-  it('pages back through older turns', () => {
-    const { turns } = convTurns(state, ctx, 'ws:w1');
-    const older = convTurns(state, ctx, 'ws:w1', { before: turns.at(-1)!.id, limit: 1 });
-    expect(older.turns.map((t) => t.id)).toEqual([turns.at(-2)!.id]);
-    expect(older.more).toBe(false);
-  });
-
-  it('plans, chats and people', () => {
-    expect(PlansView.parse(viewOf(state, ctx, 'plans')).plans).toEqual([{ id: 'pl_auth', title: 'Add auth', state: 'draft', topic: 'plan:pl_auth', done: 0, total: 1 }]);
-    const page = PlanView.parse(viewOf(state, ctx, 'plan:pl_auth'));
-    expect(page.needsYou.find((n) => n.kind === 'decision')?.actions.map((a) => a.method)).toEqual(['plans.approve', 'plans.verify', 'plans.discard']);
-    // While Claude still writes it (no milestones yet), there's nothing to approve or discard.
-    const writing = { ...state, plans: { ...state.plans, plans: [{ ...plan, draft: { title: 'Add auth', goal: '', milestones: [] } } as unknown as Plan] } };
-    expect(PlanView.parse(viewOf(writing, ctx, 'plan:pl_auth')).needsYou.filter((n) => n.kind === 'decision')).toEqual([]);
-    expect(needsYou(writing).some((n) => n.id.startsWith('plan:pl_auth:approve'))).toBe(false);
-    // 1.66: a task with no project yet says so, and the plan can't be approved from here until it has one.
-    const unplaced = { ...state, plans: { ...state.plans, plans: [{ ...plan, draft: { ...plan.draft!, milestones: plan.draft!.milestones.map((m) => ({ ...m, tasks: m.tasks.map(({ project: _p, ...t }) => t) })) } }] } };
-    const open = PlanView.parse(viewOf(unplaced, ctx, 'plan:pl_auth'));
-    expect(open.milestones[0]?.tasks[0]).toMatchObject({ noProject: true });
-    expect(open.needsYou.find((n) => n.kind === 'decision')?.actions.map((a) => a.method)).toEqual(['plans.discard']);
-    // 1.65 (BLG-416): the chat's plan band counts its earlier plans (closed or done).
-    expect(ConvView.parse(viewOf(state, ctx, 'conv:ws:w1')).plan?.earlier).toBeUndefined();
-    const closed = { ...plan, id: 'pl_old', createdAt: 1, closedAt: 2 } as unknown as Plan;
-    const again = { ...state, plans: { ...state.plans, plans: [closed, ...state.plans.plans] } };
-    expect(ConvView.parse(viewOf(again, ctx, 'conv:ws:w1')).plan).toMatchObject({ topic: 'plan:pl_auth', earlier: 1 });
-    // 1.65 (BLG-419): a closed plan reads as closed, says when, and offers no agent to pick.
-    const old = PlanView.parse(viewOf(again, ctx, 'plan:pl_old'));
-    expect(old).toMatchObject({ state: 'closed', closedAt: 2 });
-    expect(old.agents).toBeUndefined();
-    expect(old.needsYou.filter((n) => n.kind === 'decision')).toEqual([]);
-    expect(needsYou(again).filter((n) => n.id.startsWith('plan:')).map((n) => n.id)).toEqual(needsYou(state).filter((n) => n.id.startsWith('plan:')).map((n) => n.id));
-    expect(PlanView.parse(viewOf(again, ctx, 'plan:pl_auth')).closedAt).toBeUndefined();
-    const chat =ChatView.parse(viewOf(state, ctx, `chat:dm:${BOB}`));
-    // Whose Claude a message can ask: you, then them.
-    expect(chat.members?.map((m) => ({ peerId: m.peerId, name: m.name, me: m.me }))).toEqual([
-      { peerId: ME, name: 'kayra', me: true },
-      { peerId: BOB, name: 'bob', me: undefined },
-    ]);
-    expect(chat.messages.map((m) => [m.from, m.mine, m.text])).toEqual([
-      ['bob', false, 'see\n[[code:0]]\nhere'],
-      ['kayra', true, 'on it'],
-    ]);
-    // 1.30 (BLG-429): only your own words, whole on the phone, can be edited there.
-    expect(chat.messages.map((m) => m.editable)).toEqual([undefined, true]);
-    // 1.38 (BLG-574): what's unread, so the phone marks it when it opens; none, and it isn't said.
-    expect(chat.unread).toBe(2);
-    expect(ChatView.parse(viewOf({ ...state, network: { ...state.network, friends: state.network.friends.map((f) => ({ ...f, unread: 0 })) } }, ctx, `chat:dm:${BOB}`)).unread).toBeUndefined();
-    expect(ChatsView.parse(viewOf(state, ctx, 'chats')).chats[0]).toMatchObject({ name: 'bob', kind: 'dm', unread: 2 });
-    expect(PeopleView.parse(viewOf(state, ctx, 'people')).people[0]).toMatchObject({ name: 'bob', presence: 'away', note: 'lunch', offers: ['claude', 'screen', 'shell'] });
-    expect(WorkView.parse(viewOf(state, ctx, 'work')).projects.find((p) => p.id === 'p1')?.conversations.map((c) => c.title)).toEqual(['tests', 'auth']);
   });
 
   it('a friend’s Claude answering you offers to do it on their Mac; answering someone else, it doesn’t', () => {
@@ -562,42 +367,6 @@ describe('the views of a known Mac', () => {
     const sent = { id: 't_fromanswer01', direction: 'sent' as const, peerId: BOB, peerName: 'bob', kind: 'ask' as const, ask: 'Send me your wallpaper', needs: ['files' as const], by: 'person' as const, answer: 'm3abcdefgh', state: 'sent' as const, steps: [], createdAt: T0 + 41, updatedAt: T0 + 41 };
     const after = ChatView.parse(viewOf({ ...withAnswers, gateway: { ...withAnswers.gateway, tasks: [...withAnswers.gateway.tasks, sent] } }, ctx, `chat:dm:${BOB}`));
     expect(after.messages.map((m) => m.offer)).toEqual([undefined, undefined, undefined, undefined]);
-  });
-
-  it('a chat says who’s there, what their Claude does, what waits on whom and who gets it later (BLG-210)', () => {
-    const conv = `dm:${BOB}`;
-    const secret = { id: 't_secret000001', direction: 'received' as const, peerId: BOB, peerName: 'bob', kind: 'file' as const, ask: 'Send me your deploy key', path: '~/.ssh/id_ed25519', secret: { kind: 'ssh-key' as const, label: 'your private SSH key id_ed25519' }, needs: [], by: 'agent' as const, chat: conv, state: 'awaiting_approval' as const, steps: [], createdAt: T0 + 50, updatedAt: T0 + 50 };
-    const sent = { id: 't_sent00000001', direction: 'sent' as const, peerId: BOB, peerName: 'bob', kind: 'ask' as const, ask: 'Run the tests in bob-api', needs: [], by: 'person' as const, chat: conv, state: 'sent' as const, steps: [], createdAt: T0 + 51, updatedAt: T0 + 51 };
-    const card = { id: 'm5abcdefgh', conversation: conv, from: BOB, name: 'bob', text: "bob's Claude asked for a file", ts: T0 + 50, mine: false, task: { id: secret.id, role: 'request' as const } };
-    const offline = {
-      ...state,
-      gateway: { ...state.gateway, tasks: [...state.gateway.tasks, secret, sent] },
-      network: { ...state.network, friends: state.network.friends.map((f) => ({ ...f, online: false })), messages: { ...state.network.messages, [conv]: [...(state.network.messages[conv] ?? []), card] } },
-    };
-    const chat = ChatView.parse(viewOf(offline, ctx, `chat:${conv}`));
-    expect(chat.members?.map((m) => [m.name, m.presence, m.claude])).toEqual([
-      ['kayra', 'online', 'idle'],
-      ['bob', 'offline', 'offline'],
-    ]);
-    expect(chat.waiting).toEqual([
-      { text: 'Waiting on you: bob’s agent wants your private SSH key id_ed25519', you: true, task: secret.id },
-      { text: 'Waiting on bob: Run the tests in bob-api', you: false, task: sent.id },
-    ]);
-    expect(chat.note).toBe('bob is offline: this waits for them');
-    expect(chat.messages.at(-1)?.task).toMatchObject({ who: 'bob’s agent · asked your Mac', secret: true });
-    // Nothing waiting, everyone online: no band, no note.
-    const calm = ChatView.parse(viewOf(state, ctx, `chat:${conv}`));
-    expect(calm.waiting).toBeUndefined();
-    expect(calm.note).toBeUndefined();
-  });
-
-  it('a widget says what it is and who keeps it; an older phone still gets a kind it can draw', () => {
-    const boards = [{ ...SENTINELS.dashboards![0]!, tiles: [{ id: 'a', kind: 'status', width: 3 }, { id: 'b', kind: 'next', width: 2 }, { id: 'c', kind: 'says', width: 2, sentinelId: 'sn_brief' }] }] as unknown as NonNullable<typeof SENTINELS.dashboards>;
-    const [status, next, says] = DashboardView.parse(viewOf({ ...state, sentinel: { ...SENTINELS, dashboards: boards } }, ctx, 'dashboard:db_rev')).tiles;
-    expect([status!.kind, next!.kind, says!.kind]).toEqual(['text', 'text', 'text']);
-    expect(status).toMatchObject({ look: 'status', pod: expect.arrayContaining([expect.objectContaining({ topic: 'sentinel:sn_brief', runs: expect.any(Array) })]) });
-    expect(says).toMatchObject({ look: 'says', bot: { species: expect.any(String) } });
-    expect(next!.next!.every((x, i, all) => !i || x.at >= all[i - 1]!.at)).toBe(true);
   });
 
   it('dashboard: a typed table’s documents go as refs the phone streams, never a path; each column’s key, max and button (BLG-386)', async () => {

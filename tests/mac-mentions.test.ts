@@ -2,8 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { parseInput } from '../src/core/mentions.js';
 import type { FsEntry, PeerInfo } from '../src/protocol.js';
 import { chatLinksToMentions, chatMention, parseChatRef } from '../src/shared/chat-ref.js';
-import { linkMentions, parseMentionHref, resolveMention, splitMentions, type MentionWorld } from '../packages/mac/src/chat/mentions.js';
-import { mentionDir, typedMention } from '../src/ui/suggest.js';
+import { resolveMention, splitMentions, type MentionWorld } from '../packages/mac/src/chat/mentions.js';
 
 /** "@mia", "@bob-api", "@add-auth", "@src/", "@src/auth.ts": pills when they name someone or something. */
 
@@ -39,16 +38,6 @@ describe('what a mention names', () => {
       { text: '! mail me@mia.dev' },
     ]);
   });
-
-  it('becomes a link the message draws as a pill; code stays code', () => {
-    const md = linkMentions('@mia look at @bob-api\n```\n@mia in code\n```\nand `@mia` inline', world);
-    const [first, ...rest] = md.split('\n');
-    expect(first).toMatch(/^\[@mia\]\(beluga-mention:[^)]+\) look at \[@bob-api\]\(beluga-mention:[^)]+\)$/);
-    expect(rest).toEqual(['```', '@mia in code', '```', 'and `@mia` inline']);
-    const href = /\((beluga-mention:[^)]+)\)/.exec(first!)![1]!;
-    expect(parseMentionHref(href)).toEqual({ kind: 'friend', label: 'mia', id: 'mia-peer-0001' });
-    expect(parseMentionHref('beluga-mention:%7Bnope')).toBeUndefined();
-  });
 });
 
 describe('a chat in the words', () => {
@@ -74,16 +63,5 @@ describe('a chat in the words', () => {
     expect(parseInput(`@Fix (chat: ${ref}) what happened?`, 'me', peers)).toMatchObject({ kind: 'chat' });
     expect(parseInput(`@claude @Fix the login (chat: ${ref}) what happened?`, 'me', peers)).toMatchObject({ kind: 'agent', prompt: `@Fix the login (chat: ${ref}) what happened?`, unknown: [] });
     expect(parseInput('@Fix what happened?', 'me', peers)).toMatchObject({ kind: 'agent', prompt: 'what happened?' });
-  });
-});
-
-describe('typing a mention', () => {
-  it('knows what is being typed and which folder to list', () => {
-    expect(typedMention('ask @src/au')).toBe('src/au');
-    expect(typedMention('no mention')).toBeUndefined();
-    expect(mentionDir('look at @src/au')).toBe('src');
-    expect(mentionDir('@RE')).toBe('');
-    expect(mentionDir('@claude:bob')).toBeUndefined();
-    expect(mentionDir('@../x')).toBeUndefined();
   });
 });

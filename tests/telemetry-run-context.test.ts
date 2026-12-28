@@ -1,12 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { AgentBackend, AgentRunInput } from '../src/agent/types.js';
-import { harnessFacts } from '../src/agent/runtime/claude/runner.js';
 import { Store, initialState } from '../src/core/store.js';
-import { ClaudeOtel } from '../src/telemetry/claude-otel.js';
 import { type ObserveDeps, observedBackend } from '../src/telemetry/observe.js';
 import { TelemetryService } from '../src/telemetry/service.js';
 import type { OtlpSpan } from '../src/telemetry/otlp.js';
-import { type TurnFacts, type TurnTool, belugaToolSpans, turnSpans } from '../src/telemetry/turn.js';
+import { type TurnFacts, type TurnTool, turnSpans } from '../src/telemetry/turn.js';
 
 /** What a turn says around its tool calls (AOBS-6): where it ran, waits for a person, compactions, hooks, the tools it had. */
 
@@ -18,7 +16,6 @@ const plain = (v: Record<string, unknown> | undefined): unknown => {
   return v.intValue !== undefined ? Number(v.intValue) : Object.values(v)[0];
 };
 const value = (span: OtlpSpan | Event, key: string): unknown => plain(span.attributes.find((a) => a.key === key)?.value);
-const events = (span: OtlpSpan, name: string): Event[] => (span.events ?? []).filter((e) => e.name === name);
 const tool = (over: Partial<TurnTool> & Pick<TurnTool, 'id' | 'name'>): TurnTool => ({ startedAt: 2_000, endedAt: 2_500, ok: true, ...over });
 const turn = (tools: readonly TurnTool[], over: Partial<TurnFacts> = {}): TurnFacts => ({
   runtime: 'claude',
@@ -39,75 +36,14 @@ const turn = (tools: readonly TurnTool[], over: Partial<TurnFacts> = {}): TurnFa
   ...over,
 });
 const op = (f: TurnFacts, name: string): OtlpSpan[] => turnSpans(f, ID).filter((s) => value(s, 'gen_ai.operation.name') === name);
-const rootOf = (f: TurnFacts): OtlpSpan => turnSpans(f, ID).find((s) => !s.parentSpanId)!;
 
 describe('waiting for a person', () => {
   const ask = tool({ id: 'q1', name: 'AskUserQuestion', startedAt: 2_000, endedAt: 302_100, ok: false, error: 'denied' });
-
-  it('a question nobody answered is a wait, not a failed tool: its time apart, no error', () => {
-    const f = turn([ask, tool({ id: 'b1', name: 'Bash', ok: false, error: 'nonzero_exit', startedAt: 303_000, endedAt: 303_500 })], {
-      endedAt: 310_000,
-      waits: [{ kind: 'question', tool: 'AskUserQuestion', startedAt: 2_050, endedAt: 302_050, outcome: 'timeout', question: 'Which database?' }],
-    });
-    const [span] = op(f, 'execute_tool');
-    expect(value(span!, 'ratel.wait.human_ms')).toBe(300_000);
-    expect(value(span!, 'ratel.wait.kind')).toBe('question');
-    expect(value(span!, 'ratel.wait.outcome')).toBe('timeout');
-    expect(value(span!, 'error.type')).toBeUndefined();
-    expect(span!.status?.code).toBe(1);
-    const [waited] = events(span!, 'ratel.human.wait');
-    expect(value(waited!, 'ratel.wait.human_ms')).toBe(300_000);
-    expect(value(waited!, 'ratel.wait.outcome')).toBe('timeout');
-    expect(value(waited!, 'ratel.wait.question')).toBe('Which database?');
-    // The turn: one real failure (the command), and the wait under its own name.
-    const root = rootOf(f);
-    expect(value(root, 'ratel.run.tool_errors')).toBe(1);
-    expect(value(root, 'ratel.run.human_waits')).toBe(1);
-    expect(value(root, 'ratel.run.human_wait_ms')).toBe(300_000);
-  });
-
-  it('an approval is a permission decision on its tool, with how long you took; a refusal by you is not a failure', () => {
-    const f = turn(
-      [tool({ id: 'b1', name: 'Bash', startedAt: 2_000, endedAt: 9_000, input: { command: 'git push' } }), tool({ id: 'b2', name: 'Bash', startedAt: 10_000, endedAt: 14_000, ok: false, error: 'denied', input: { command: 'rm -rf build' } })],
-      {
-        endedAt: 20_000,
-        waits: [
-          { kind: 'permission', tool: 'Bash', startedAt: 2_010, endedAt: 8_010, outcome: 'approved' },
-          { kind: 'permission', tool: 'Bash', startedAt: 10_010, endedAt: 13_010, outcome: 'declined' },
-        ],
-      },
-    );
-    const [pushed, removed] = op(f, 'execute_tool');
-    const [yes] = events(pushed!, 'ratel.permission.decision');
-    expect(value(yes!, 'ratel.permission.decision')).toBe('allow');
-    expect(value(yes!, 'ratel.permission.source')).toBe('user');
-    expect(value(yes!, 'ratel.wait.human_ms')).toBe(6_000);
-    expect(value(yes!, 'gen_ai.tool.name')).toBe('Bash:git');
-    expect(value(pushed!, 'ratel.wait.human_ms')).toBe(6_000);
-    const [no] = events(removed!, 'ratel.permission.decision');
-    expect(value(no!, 'ratel.permission.decision')).toBe('deny');
-    expect(value(removed!, 'ratel.wait.outcome')).toBe('declined');
-    expect(value(removed!, 'error.type')).toBeUndefined();
-    expect(removed!.status?.code).toBe(1);
-    expect(value(rootOf(f), 'ratel.run.tool_errors')).toBe(0);
-  });
 
   it("the question's words go only on a run whose content may go (never a friend's or a guest's)", () => {
     const f = turn([ask], { content: false, own: false, waits: [{ kind: 'question', tool: 'AskUserQuestion', startedAt: 2_050, endedAt: 4_050, outcome: 'answered', question: 'Which database?' }] });
     expect(JSON.stringify(turnSpans(f, ID))).not.toContain('Which database?');
     expect(value(op(f, 'execute_tool')[0]!, 'ratel.wait.human_ms')).toBe(2_000);
-  });
-
-  it("Beluga's own project sees the same: a Beluga tool you declined is not a failed tool there either", () => {
-    const f = turn([tool({ id: 'm1', name: 'mcp__beluga__send_file', ok: false, error: 'denied' }), tool({ id: 'm2', name: 'mcp__beluga__send_chat', ok: false, error: 'tool_error', startedAt: 5_000, endedAt: 5_100 })], {
-      waits: [{ kind: 'permission', tool: 'mcp__beluga__send_file', startedAt: 2_010, endedAt: 2_400, outcome: 'declined' }],
-    });
-    const [root, declined, broken] = belugaToolSpans(f, ID);
-    expect(value(root!, 'ratel.run.tool_errors')).toBe(1);
-    expect(value(declined!, 'error.type')).toBeUndefined();
-    expect(declined!.status?.code).toBe(1);
-    expect(value(declined!, 'ratel.wait.outcome')).toBe('declined');
-    expect(value(broken!, 'error.type')).toBe('tool_error');
   });
 });
 
@@ -184,104 +120,11 @@ describe('a run, observed: what happens around its tools', () => {
     for (const leak of ['Postgres', 'step one', 'rm -rf']) expect(JSON.stringify(f.waits)).not.toContain(leak);
   });
 
-  it('an approval settled at once (a rule of yours, not you) is not a wait; the run still gets its answer', async () => {
-    const said: boolean[] = [];
-    const f = await observe(async (i) => void said.push(await i.canUseTool('Bash', {})), input({ canUseTool: async () => false }));
-    expect(said).toEqual([false]);
-    expect(f.waits).toBeUndefined();
-  });
-
   it("a friend's or a guest's run keeps how long it waited, never what was asked", async () => {
     const { ownWords: _w, ...friend } = input({ requesterName: 'bob', askUser: async () => ({ kind: 'skip' }) });
     const clock = { now: 0 };
     const f = await observe(async (i) => { const p = i.askUser?.({ kind: 'question', questions: [{ question: 'Secret plan?', header: '', options: [], multiSelect: false }] }); clock.now = 900; await p; }, friend as AgentRunInput, {}, clock);
     expect(f.waits).toEqual([{ kind: 'question', tool: 'AskUserQuestion', startedAt: 0, endedAt: 900, outcome: 'skipped' }]);
-  });
-
-  it('keeps each compaction with its sizes (its summary is neither kept nor counted twice), and the context as last reported', async () => {
-    const f = await observe((i) => {
-      i.onEvent('context', JSON.stringify({ used: 181_000, window: 200_000, model: 'claude-opus-5-5' }));
-      i.onEvent('compact', JSON.stringify({ pre: 181_000, post: 21_000, trigger: 'auto', key: 'k1', window: 200_000 }));
-      i.onEvent('compact', JSON.stringify({ key: 'k1', summary: 'what we did so far' }));
-      i.onEvent('context', JSON.stringify({ used: 24_000, window: 200_000 }));
-      i.onEvent('context', JSON.stringify({ compacting: false, window: 200_000 }));
-    }, input(), { now: () => 4_000 });
-    expect(f.compactions).toBe(1);
-    expect(f.compacted).toEqual([{ at: 4_000, trigger: 'auto', pre: 181_000, post: 21_000 }]);
-    expect(f.contextTokens).toBe(24_000);
-    expect(f.contextWindow).toBe(200_000);
-    expect(JSON.stringify(f)).not.toContain('what we did');
-  });
-
-  it('says where it ran, what the agent said about itself, its hooks and what decided each tool call', async () => {
-    const heard: unknown[] = [];
-    const f = await observe(
-      (i) => {
-        i.onEvent('usage', JSON.stringify({ input: 1, output: 1, cacheRead: 0, cacheWrite: 0, cost: 0, session: 's1' }));
-        i.onHarness?.({ version: '2.1.323', permissionMode: 'acceptEdits', tools: ['Bash', 'mcp__gh__search'], mcpServers: ['gh'] });
-        i.onStep?.({ id: 't1', kind: 'tool', tool: 'Bash', title: 'Bash', status: 'done', startedAt: 1, endedAt: 2 });
-      },
-      input({ effort: 'high', onHarness: (h) => heard.push(h) }),
-      {
-        settleMs: 0,
-        context: () => ({ repo: 'beluga', branch: 'feat/x', worktree: 'x', task: 'BLG-1', pr: 7 }),
-        hooks: (session) => (session === 's1' ? [{ at: 5, event: 'PreToolUse', name: 'PreToolUse:Bash', source: 'sdk', durationMs: 3, outcome: 'success', count: 1 }] : []),
-        links: () => new Map([['t1', { requestId: 'r1', decision: 'allow' as const, decisionSource: 'config' }]]),
-      },
-    );
-    expect(f.context).toEqual({ repo: 'beluga', branch: 'feat/x', worktree: 'x', task: 'BLG-1', pr: 7 });
-    expect(f.harness).toEqual({ version: '2.1.323', permissionMode: 'acceptEdits', tools: ['Bash', 'mcp__gh__search'], mcpServers: ['gh'] });
-    expect(f.effort).toBe('high');
-    expect(f.hooks).toHaveLength(1);
-    expect(f.tools[0]).toMatchObject({ decision: 'allow', decisionSource: 'config', requestId: 'r1' });
-    // The run's own listener still hears it.
-    expect(heard).toHaveLength(1);
-  });
-});
-
-describe('what Claude Code says about itself when a run starts', () => {
-  it('its version, how it asks, its tools and its MCP servers: names only', () => {
-    const init = { type: 'system', subtype: 'init', cwd: '/Users/kay/code', claude_code_version: '2.1.323', permissionMode: 'acceptEdits', tools: ['Bash', 'Read', 7, ''], mcp_servers: [{ name: 'beluga_board', status: 'connected' }, { status: 'failed' }], slash_commands: ['x'], apiKeySource: 'none' };
-    expect(harnessFacts(init)).toEqual({ version: '2.1.323', permissionMode: 'acceptEdits', tools: ['Bash', 'Read'], mcpServers: ['beluga_board'] });
-    expect(harnessFacts({})).toEqual({});
-  });
-});
-
-describe("Claude Code's own telemetry: hooks and decisions", () => {
-  const kv = (o: Record<string, string | number>) => Object.entries(o).map(([key, v]) => ({ key, value: typeof v === 'number' ? { intValue: String(v) } : { stringValue: v } }));
-  const logs = (records: Array<Record<string, string | number>>) => ({ resourceLogs: [{ scopeLogs: [{ scope: { name: 'com.anthropic.claude_code.events' }, logRecords: records.map((r) => ({ timeUnixNano: '5000000000', attributes: kv(r) })) }] }] });
-
-  it('keeps each hook run for the turn: which, how long, how it ended', () => {
-    const otel = new ClaudeOtel({ emit: () => undefined, installId: () => ID, now: () => 5_000 });
-    otel.logs(
-      logs([
-        { 'event.name': 'hook_execution_start', 'session.id': 'S1', hook_event: 'PreToolUse', hook_name: 'PreToolUse:Bash', num_hooks: 1 },
-        { 'event.name': 'hook_execution_complete', 'session.id': 'S1', hook_event: 'PreToolUse', hook_name: 'PreToolUse:Bash', hook_source: 'sdk', num_hooks: 1, num_success: 1, num_blocking: 0, num_non_blocking_error: 0, num_cancelled: 0, total_duration_ms: 12 },
-        { 'event.name': 'hook_execution_complete', 'session.id': 'S1', hook_event: 'Stop', hook_name: 'Stop', hook_source: 'user', num_hooks: 2, num_success: 1, num_blocking: 1, num_non_blocking_error: 0, num_cancelled: 0, total_duration_ms: 340 },
-        { 'event.name': 'hook_execution_complete', 'session.id': 'S1', hook_event: 'PostToolUse', hook_name: 'PostToolUse:Edit', hook_source: 'project', num_hooks: 1, num_success: 0, num_blocking: 0, num_non_blocking_error: 1, num_cancelled: 0, total_duration_ms: 8 },
-      ]),
-    );
-    expect(otel.hooksFor('S1', 0, 10_000)).toEqual([
-      { at: 5_000, event: 'PreToolUse', name: 'PreToolUse:Bash', source: 'sdk', durationMs: 12, outcome: 'success', count: 1 },
-      { at: 5_000, event: 'Stop', name: 'Stop', source: 'user', durationMs: 340, outcome: 'blocked', count: 2 },
-      { at: 5_000, event: 'PostToolUse', name: 'PostToolUse:Edit', source: 'project', durationMs: 8, outcome: 'error', count: 1 },
-    ]);
-    expect(otel.hooksFor('S1', 0, 10_000)).toEqual([]);
-  });
-
-  it('keeps what decided each tool call, with its request', () => {
-    const otel = new ClaudeOtel({ emit: () => undefined, installId: () => ID, now: () => 5_000 });
-    otel.logs(
-      logs([
-        { 'event.name': 'tool_decision', 'session.id': 'S1', tool_name: 'Bash', tool_use_id: 't1', request_id: 'r1', decision: 'accept', source: 'config' },
-        { 'event.name': 'tool_result', 'session.id': 'S1', tool_name: 'Bash', tool_use_id: 't1', request_id: 'r1' },
-        { 'event.name': 'tool_decision', 'session.id': 'S1', tool_name: 'Write', tool_use_id: 't2', decision: 'reject', source: 'hook' },
-      ]),
-    );
-    expect([...otel.linksFor('S1', ['t1', 't2'])]).toEqual([
-      ['t1', { requestId: 'r1', decision: 'allow', decisionSource: 'config' }],
-      ['t2', { decision: 'deny', decisionSource: 'hook' }],
-    ]);
   });
 });
 

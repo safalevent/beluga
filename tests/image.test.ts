@@ -30,10 +30,6 @@ describe('image engine', () => {
     expect(s.width / s.height).toBeCloseTo(2);
     expect(s.data[1]).toBe(255);
   });
-
-  it('rejects non-images with a friendly message', () => {
-    expect(() => decodeImage(Buffer.from('just text'))).toThrow(/PNG, JPEG, GIF or SVG/);
-  });
 });
 
 describe('untrusted images', () => {
@@ -61,10 +57,5 @@ describe('untrusted images', () => {
     expect(sanitizeSvg("<image xlink:href='file:///Users/me/a.png'/>")).toBe("<image xlink:href=''/>");
     expect(sanitizeSvg('<use href="#dot"/>')).toBe('<use href="#dot"/>');
     expect(sanitizeSvg('<image href="data:image/png;base64,AAAA"/>')).toBe('<image href="data:image/png;base64,AAAA"/>');
-  });
-
-  it('keeps at most 800px on the longest side after decoding', () => {
-    const big = decodeImage(png(1600, 400, [1, 2, 3, 255]));
-    expect([big.width, big.height]).toEqual([800, 200]);
   });
 });

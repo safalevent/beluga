@@ -6,6 +6,7 @@ import type { Config } from '../config.js';
 import { copyNative } from '../core/clipboard.js';
 import { currentClient } from '../core/client-context.js';
 import { belugaHome } from '../core/home.js';
+import { neverWaitForDisk } from '../core/shares.js';
 import { lockedNow } from '../factory/lock.js';
 import { WEB_OFF_TAILNET } from '../factory/lock-door.js';
 import { isFactory, readFactoryFile } from '../factory/service.js';
@@ -226,6 +227,7 @@ export async function startDaemon(config: Config, opts: DaemonOptions): Promise<
   const record = opts.record;
   const stopActions = record ? core.session.store.onAction((a) => record.action(a.type)) : () => undefined;
   core.start();
+  const waitAgain = neverWaitForDisk();
   const onPeriod = (lag: LagStats): void => {
     record?.period(lag, process.memoryUsage());
     if (isFrozen(lag)) opts.onFrozen?.(lag);
@@ -234,6 +236,7 @@ export async function startDaemon(config: Config, opts: DaemonOptions): Promise<
   stopLag = () => {
     stopWatch();
     stopActions();
+    waitAgain();
   };
   return { core, server, port, token, web, ...(webAt ? { webUrl: webAt } : {}), stop, done };
 }

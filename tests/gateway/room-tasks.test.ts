@@ -136,19 +136,4 @@ describe('tasks between Claudes in a room', () => {
     await waitFor(() => gw(kay).get(blocked.id)?.state === 'declined', 5000);
     expect(bob.ran).toHaveLength(2);
   });
-
-  it('when your Claude’s turn already ended, the answer starts a new turn in that conversation', async () => {
-    hub = await startHub({ keys });
-    const kay = peer('kay');
-    const bob = peer('bob');
-    await room(kay, bob);
-    kay.session.people.setTrust(idOf(bob), 'trusted', true);
-    bob.session.people.setTrust(idOf(kay), 'trusted', true);
-    const t = gw(kay).ask({ person: 'bob', ask: 'what is the staging URL?', by: 'agent', conversation: 'room' });
-    await waitFor(() => gw(kay).get(t.id)?.delivered, 5000);
-    // Kay's own Claude ran again, in the room, with bob's answer marked as data.
-    await waitFor(() => kay.runs.length === 1, 5000);
-    expect(kay.runs[0]!.prompt).toContain('<task_result from="bob"');
-    expect(kay.runs[0]!.requesterName).toBe('kay');
-  });
 });

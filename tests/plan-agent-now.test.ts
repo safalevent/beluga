@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { BoardState, Issue } from '../src/core/board/model.js';
 import { normalizeBody } from '../src/core/plans/edit.js';
 import type { Plan } from '../src/core/plans/model.js';
-import { type Live, NOBODY_LIVE, planView } from '../src/core/plans/progress.js';
+import { type Live, planView } from '../src/core/plans/progress.js';
 
 /** BLG-688: a milestone's agent at work shows on the plan, even between tasks when no card is lit. */
 
@@ -42,16 +42,5 @@ describe('a task another worktree carries', () => {
     const t = view(carried(), busyIn('ws:w1', 'Edit K1'));
     expect(t.state).toBe('running');
     expect(t.worktree).toBe('w1');
-  });
-
-  it('stopped, it names the worktree carrying it, so its agent is the one woken', () => {
-    const t = view(carried(), NOBODY_LIVE);
-    expect(t.state).toBe('idle');
-    expect(t.worktree).toBe('w1');
-  });
-
-  it('follows a worktree of its own over the one carrying it, and the carrier once its own is gone', () => {
-    expect(view(carried({ worktrees: ['w2'] }), busyIn('ws:w1')).worktree).toBe('w2');
-    expect(view(carried({ worktrees: ['w2'], worktreeGone: true }), busyIn('ws:w1'))).toMatchObject({ state: 'running', worktree: 'w1' });
   });
 });

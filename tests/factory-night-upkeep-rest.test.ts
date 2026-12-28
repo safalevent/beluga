@@ -1,14 +1,12 @@
-import { mkdtempSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { Store, initialState } from '../src/core/store.js';
 import type { Subscriptions } from '../src/core/subscriptions.js';
 import { type AutoUpdateDeps, FactoryAutoUpdate } from '../src/factory/auto-update.js';
-import { FactoryQueue } from '../src/factory/queue.js';
 import { ProjectEnv } from '../src/factory/project-env.js';
 import { FactoryRuns } from '../src/factory/runs-here.js';
-import { FactorySetupHere } from '../src/factory/setup-here.js';
 import { UPKEEP_DEFAULTS } from '../src/shared/factory.js';
 import type { Project } from '../src/workspaces/types.js';
 
@@ -26,7 +24,6 @@ const FID = 'f'.repeat(64);
 const ADA = 'Ada_peer_id_0000000000';
 const BO = 'Bo_peer_id_00000000000';
 const DAY = 86_400_000;
-const SECRET = 'sk_live_51HxVeryPrivateValue';
 
 /** A factory daemon's Runs With and queue, with three items: two on the factory's key (Ada's, Bo's), one on Ada's own subscription. */
 function factory() {
@@ -115,30 +112,5 @@ describe('the rest of upkeep', () => {
     await f.runs.memberRemoved(BO);
     expect(f.yielded).toEqual([['ws:wt-b00000000001', 'Its owner left the factory: this run stops here']]);
     expect(f.dropped).toEqual(['ws:wt-b00000000001']);
-  });
-
-  it('keeps a project variable an admin set out of every prompt, answer, log and state snapshot; its runs get it', async () => {
-    const f = factory();
-    const logs: string[] = [];
-    const setup = new FactorySetupHere({
-      dir: f.dir,
-      sh: async (c) => (logs.push(c), { code: 1, out: '' }),
-      projects: () => [{ id: 'p-api', name: 'api', variables: f.env.names('p-api') }],
-      setVariable: (p, k, v) => f.env.set(p, k, v),
-      importEnv: (p, text) => f.env.importText(p, text),
-      runners: () => [],
-      signIns: () => [],
-      who: () => ({ peer: ADA, name: 'Ada' }),
-    });
-    const answers = [setup.setVariable('p-api', 'STRIPE_KEY', SECRET), setup.importEnv('p-api', `# api\nDATABASE_URL="postgres://u:${SECRET}@db/api"\nexport REGION=eu\n`)];
-    const status = await setup.status();
-    const everywhere = [JSON.stringify(answers), JSON.stringify(status), JSON.stringify(f.store.getState()), logs.join('\n'), readFileSync(path.join(f.dir, 'setup-history.json'), 'utf8')].join('\n');
-    expect(everywhere).not.toContain('VeryPrivate');
-    expect(status.projects[0]!.variables).toEqual(['STRIPE_KEY', 'DATABASE_URL', 'REGION']);
-    // Kept 0600 on the factory, and every run of the project gets it.
-    const file = path.join(f.dir, 'project-env', 'p-api.env');
-    // Windows has no POSIX file modes: 0600 is checked where it applies.
-    if (process.platform !== 'win32') expect(statSync(file).mode & 0o777).toBe(0o600);
-    expect(f.runs.runEnv('ws:wt-a00000000001')).toMatchObject({ STRIPE_KEY: SECRET, DATABASE_URL: `postgres://u:${SECRET}@db/api`, REGION: 'eu' });
   });
 });

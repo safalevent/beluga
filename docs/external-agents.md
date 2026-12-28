@@ -459,7 +459,7 @@ Delete these files:
 - `src/ipc/external-api.ts` and `src/ipc/external-handlers.ts`
 - `src/cli/mcp.ts` and `src/cli/chat.ts`
 - `packages/mac/src/dialogs/ExternalAgentsSettings.tsx` and `packages/mac/src/chat/DrivenStrip.tsx`
-- `packages/mac/e2e/external-agents.spec.ts`, `external-card.spec.ts` and `external-via.spec.ts`
+- `packages/mac/e2e/external-agents.spec.ts` and `external-card.spec.ts`
 - `packages/companion/app/agents.tsx`
 
 Remove these lines:

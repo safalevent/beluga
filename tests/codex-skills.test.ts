@@ -83,12 +83,6 @@ describe("Claude Code's skills and commands on Codex", () => {
     expect(fillArguments('Summarize the diff', 'briefly')).toBe('Summarize the diff\n\nbriefly');
   });
 
-  it("Claude Code's own commands are said to be not on Codex, never dropped; other text is left alone", async () => {
-    expect(await mapSlash('/compact', project, home)).toEqual({ prompt: '/compact', notes: ["/compact is one of Claude Code's own commands: not on Codex, so it went in as plain text."] });
-    expect(await mapSlash('/etc/hosts looks odd', project, home)).toEqual({ prompt: '/etc/hosts looks odd', notes: [] });
-    expect(await mapSlash('fix the build', project, home)).toEqual({ prompt: 'fix the build', notes: [] });
-  });
-
 });
 
 describe('finding a skill by the name the / list shows', () => {

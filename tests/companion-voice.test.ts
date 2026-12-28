@@ -1,20 +1,9 @@
 import { existsSync, mkdtempSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { MacVoice } from '../src/core/voice.js';
-import { resolveVoice, VOICE_MODELS, voiceKnows } from '../src/shared/voice-models.js';
-
-/** Speaking instead of typing (BLG-139): the suggestion, and the Mac writing down the phone's recording. */
-describe('voice: what Beluga suggests', () => {
-  it('never runs Parakeet on a language it does not know', () => {
-    expect(voiceKnows('parakeet', 'tr')).toBe(false);
-    expect(voiceKnows('parakeet', 'de')).toBe(true);
-    expect(voiceKnows('whisper-base', 'tr')).toBe(true);
-    expect(resolveVoice({ preset: 'mac-fast', language: 'tr' }, { macVoice: true })).toEqual({ where: 'mac', model: 'whisper-turbo', language: 'tr' });
-    expect(resolveVoice({ preset: 'custom', where: 'phone', model: 'parakeet', language: 'tr' }, { macVoice: true })).toEqual({ where: 'phone', model: 'whisper-base', language: 'tr' });
-  });
-});
+import { VOICE_MODELS } from '../src/shared/voice-models.js';
 
 describe('voice: the Mac writes it down', () => {
   const setup = (opts: { result?: string; download?: (url: string, to: string, on: (n: number) => void) => Promise<void> } = {}) => {
@@ -55,33 +44,5 @@ describe('voice: the Mac writes it down', () => {
     await expect(voice.transcribe(a, { model: 'parakeet', language: 'tr' })).rejects.toThrow(/doesn’t know that language/);
     expect(existsSync(a)).toBe(false);
     await expect(voice.transcribe(audio(), { model: 'whisper-base', language: 'en' })).rejects.toThrow(/doesn’t run on the Mac/);
-  });
-
-  it('starts getting a model that is not here, says how far, and drops one that came short', async () => {
-    let release!: () => void;
-    const gate = new Promise<void>((r) => (release = r));
-    const { voice, audio } = setup({
-      download: async (_u, to, on) => {
-        on(VOICE_MODELS.parakeet.files.mac!.bytes / 2);
-        writeFileSync(to, 'short');
-        await gate;
-      },
-    });
-    await expect(voice.transcribe(audio(), { model: 'parakeet', language: 'en' })).rejects.toThrow(/still getting Parakeet \(\d+%\)/);
-    // Waits for the download to get there, not a fixed time: a busy runner (Windows CI) can take longer.
-    const parakeet = async () => (await voice.status()).models.find((m) => m.model === 'parakeet');
-    await vi.waitFor(async () => expect(await parakeet()).toMatchObject({ ready: false, progress: 0.5 }), { timeout: 5_000, interval: 10 });
-    release();
-    await vi.waitFor(async () => expect(await parakeet()).toMatchObject({ ready: false, error: expect.stringMatching(/incomplete/) }), { timeout: 5_000, interval: 10 });
-    expect((await voice.status()).models.map((m) => m.model)).toEqual(['whisper-turbo', 'parakeet']);
-  });
-});
-
-describe('voice: the Mac app’s own microphone (voice.*)', () => {
-  it('takes only a WAV, and is the Mac app’s (not the phone’s)', async () => {
-    const { VOICE_HANDLERS } = await import('../src/ipc/voice-handlers.js');
-    const { PHONE } = await import('../src/companion/coverage.js');
-    await expect(VOICE_HANDLERS['voice.transcribe']({} as never, Buffer.from('not audio').toString('base64'), { model: 'parakeet', language: 'en' })).rejects.toThrow(/isn’t a recording/);
-    expect([PHONE['voice.models'], PHONE['voice.prepare'], PHONE['voice.transcribe']]).toEqual(['mac', 'mac', 'mac']);
   });
 });

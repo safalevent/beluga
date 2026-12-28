@@ -3,6 +3,7 @@ import { ACCESS_INFO, type Access, type Late, type Recipe, type Sentinel, STEP_I
 import { ASSISTANT_TITLE, COMPUTER_WORD, THE_COMPUTER } from '../../shared/assistant.js';
 import { headOf } from '../text-cut.js';
 import { botRunLines } from './bot-prompt.js';
+import { GET_WORDS, REACH_LINES, phoneLines } from './bot-tips.js';
 import { botOf } from './bot.js';
 import { lateLines } from './late.js';
 import { type WhaleFile, whaleFilesLines } from './whale-file-model.js';
@@ -228,8 +229,8 @@ export function dashboardAskBrief(d: Dashboard, metrics: string, items: readonly
  */
 const LEAD_LINES = [
   'Lead; don’t wait to be told how. Most people don’t know what a pod can do or what to ask, and words like trigger, step or metric',
-  'mean nothing to them. Talk about what they get (“a note on your phone each morning”, “a number on your board that goes up when',
-  'sales do”), never the machinery. When they’re vague, new, or ask what this is for, look first: their projects, what those use (a',
+  `mean nothing to them. ${GET_WORDS}`,
+  'When they’re vague, new, or ask what this is for, look first: their projects, what those use (a',
   'GitHub remote, Stripe, a website, Sentry, tests), their whales and boards; then offer two or three concrete watchers that fit',
   'them, each in one line, and offer to set them up. When they say yes, build it all: the whales (paused, for them to turn on) and',
   'a dashboard with their numbers on it, then say in a line what each will do and that nothing runs until they turn it on.',
@@ -259,7 +260,7 @@ const BUILD_LINES = [
  * What your Claude is told in the Sentinel chat (§12): what Sentinel is and how it works, what's
  * safe, the sentinels, dashboards and numbers as they are now (material), and its tools.
  */
-export function sentinelChatBrief(items: readonly Sentinel[], dashboards: readonly Dashboard[], metrics: string, recipes: readonly Recipe[], line: (s: Sentinel) => string = () => ''): string {
+export function sentinelChatBrief(items: readonly Sentinel[], dashboards: readonly Dashboard[], metrics: string, recipes: readonly Recipe[], line: (s: Sentinel) => string = () => '', phone?: boolean): string {
   const boards = dashboards.length
     ? dashboards.map((d) => `${fence(d.name)} (id ${d.id}): ${d.tiles.length ? d.tiles.map((t) => `${t.kind}${t.title ? ` “${fence(t.title)}”` : ''} [${t.id}]`).join(', ') : 'no tiles yet'}`).join('\n')
     : 'No dashboards yet.';
@@ -270,6 +271,8 @@ export function sentinelChatBrief(items: readonly Sentinel[], dashboards: readon
     ...CALLED_LINES,
     ...BUILD_LINES,
     ...LEAD_LINES,
+    ...REACH_LINES,
+    ...phoneLines(phone),
     'The pod watches so the user doesn’t have to. A whale is one watcher: it runs when something is due or happens (a schedule, an',
     'event, a webhook, by hand, or after another whale), does a short list of steps in order, and leaves a report (its last agent',
     `step’s final message; its first line is the run’s headline). It runs on the user’s ${COMPUTER_WORD}, as them, with their agent and logins.`,

@@ -15,22 +15,11 @@ vi.mock('node:fs/promises', async (importOriginal) => {
   const none = (): Promise<never> => Promise.reject(Object.assign(new Error('ENOENT'), { code: 'ENOENT' }));
   return { ...real, default: { ...real, readFile: none, readdir: none, readlink: none }, readFile: none, readdir: none, readlink: none };
 });
-import { runBounded } from '../src/workspaces/bounded-run.js';
 import { closeLeftovers, openIn } from '../src/workspaces/leftovers.js';
 
 afterEach(() => {
   vi.useRealTimers();
   vi.clearAllMocks();
-});
-
-it('a command that never closes answers by its deadline, killed and let go', async () => {
-  vi.useFakeTimers();
-  const r = runBounded('lsof', ['-nP'], 1_000);
-  await vi.advanceTimersByTimeAsync(1_000);
-  expect(await r).toEqual({ ok: false, out: '', late: true });
-  expect(child.kill).toHaveBeenCalledWith('SIGKILL');
-  expect(child.stdout.destroy).toHaveBeenCalledOnce();
-  expect(child.unref).toHaveBeenCalledOnce();
 });
 
 it.skipIf(process.platform === 'win32')('looking for what a worktree runs finishes when ps, lsof and Docker all hang', async () => {

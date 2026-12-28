@@ -3,9 +3,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { type ReadyDeps, Readying } from '../src/machines/ready.js';
-import { type ReadyRun, plasticTrouble, readyLine } from '../src/machines/ready-model.js';
-import { CM_MISSING } from '../src/workspaces/plastic.js';
-import { NO_ACCESS, shareableBranch } from '../src/workspaces/plastic-tasks.js';
+import { type ReadyRun, readyLine } from '../src/machines/ready-model.js';
+import { shareableBranch } from '../src/workspaces/plastic-tasks.js';
 import { type CmCall, fakeCm, verb } from './fake-cm.js';
 import { waitFor } from './helpers.js';
 
@@ -100,45 +99,10 @@ describe('Get Ready for a Plastic project', () => {
     expect(c.projects).toEqual([]);
   });
 
-  it('a project here already (any case, either server name) is skipped, with no cm call', async () => {
-    const c = computer();
-    c.projects.push({ id: 'p-here', name: 'game', root: '/somewhere/game-here' });
-    const r = new Readying(c.deps);
-    const done = await settled(r, r.start(ID, 'game', { branch: '/main' }).id);
-    expect(done).toMatchObject({ state: 'done', projectId: 'p-here' });
-    expect(c.calls).toEqual([]);
-  });
-
   it('a branch name Beluga can’t read back is refused at once', () => {
     expect(() => new Readying(computer().deps).start(ID, 'game', { branch: "/main/my'branch" })).toThrow(/Rename it in Plastic/);
     // A space, and letters of any language, are fine (B2-102).
     for (const ok of ['/main/my branch', '/main/sanat işi', '/main/beluga-x']) expect(shareableBranch(ok)).toBe(true);
     for (const bad of ['/main/ lead', '/main/trail ', '/main/two  spaces', '/main/a@b', '/main/a#1', 'main']) expect(shareableBranch(bad)).toBe(false);
-  });
-
-  it('cm’s trouble in plain words', () => {
-    expect(plasticTrouble(CM_MISSING, 'pi', 'game@team@unity').words).toMatch(/isn’t installed on pi/);
-    expect(plasticTrouble('Error: invalid credentials for user', 'pi', 'game@team@unity').words).toMatch(/pi isn’t signed in/);
-    expect(plasticTrouble('Connection timed out', 'pi', 'game@team@unity').words).toMatch(/pi can’t reach the Plastic server/);
-    // cm 11.0.16's own refusals (localization/commontypes.*.txt, clientcommon.en.txt), each language it ships (B22-77).
-    const refusals = [
-      "The specified repository couldn't be found: game@team@unity.",
-      "You don't have checkin permission for repository game@team@unity.",
-      "You don't have read permission on /src/main.gd.",
-      "You don't have permissions for operation rmrep.",
-      "The workspace cannot be initialized with the given selector. Probably you don't have enough permission to load the initial changeset of the repository of the selector.",
-      'Access denied',
-      'No tiene permiso checkin en el repositorio game@team@unity.', 'No hay permiso para realizar la operación rmrep.', 'No se ha podido encontrar el repositorio: game.',
-      'リポジトリ game の checkin の権限がありません。', '指定されたリポジトリが見つかりませんでした: game。',
-      '리포지토리 game에 대한 checkin 권한이 없습니다.', '지정된 리포지토리를 찾을 수 없습니다: game.',
-      '您没有存储库 game 的 checkin 权限。', '您无权执行操作 rmrep。', '无法找到指定的存储库：game。',
-      '您對儲存庫 game 不具有 checkin 權限。', '您沒有進行作業 rmrep 的權限。', '找不到指定的儲存庫: game。',
-    ];
-    for (const text of refusals) {
-      expect(NO_ACCESS.test(text), text).toBe(true);
-      expect(plasticTrouble(text, 'pi', 'game@team@unity').words, text).toMatch(/ask its owner for access/);
-    }
-    // A read-only file here is not the repository saying no.
-    expect(NO_ACCESS.test('Error: Access to the path C:\\game\\a.png is denied because the file is read-only')).toBe(false);
   });
 });

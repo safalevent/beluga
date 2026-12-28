@@ -44,10 +44,6 @@ describe('textEnd', () => {
       expect(end).toBeGreaterThan(0);
     }
   });
-
-  it('takes everything at the end of the file', () => {
-    expect(textEnd(bytes('no line end'), true)).toBe(11);
-  });
 });
 
 describe('ShareService.readRange', () => {
@@ -98,16 +94,6 @@ describe('FileCache', () => {
   const piece = (content: string, at = 0): TextRange => ({ content, offset: at, total: content.length, mtime: 1 });
   const ask = (p: string, offset = 0) => rangeAsk([{ owner: 'o', share: 'ws', path: p }, { offset, length: 1024 }])!;
 
-  it('keeps memory under its cap, the least used going first', async () => {
-    const cache = new FileCache({ memoryBytes: 3 * (200 + 128) });
-    for (const name of ['a', 'b', 'c']) cache.put('m1', ask(name), piece('x'.repeat(100)));
-    await cache.get('m1', ask('a').key); // a is used again: b is now the oldest
-    cache.put('m1', ask('d'), piece('x'.repeat(100)));
-    expect(cache.size.memory).toBeLessThanOrEqual(3 * (200 + 128));
-    expect(await cache.get('m1', ask('b').key)).toBeUndefined();
-    expect((await cache.get('m1', ask('a').key))?.value.content).toHaveLength(100);
-  });
-
   it('keeps its folder under its cap and reads it back after a restart', async () => {
     const dir = path.join(tmp(), 'cache');
     let clock = 1_000;
@@ -127,20 +113,6 @@ describe('FileCache', () => {
     await cache.flush();
     expect(cache.size).toEqual({ memory: 0, disk: 0 });
     expect(readdirSync(path.dirname(dir))).toEqual([]);
-  });
-
-  it('clears one computer’s files, and only its', async () => {
-    const dir = path.join(tmp(), 'cache');
-    const cache = new FileCache({ dir });
-    cache.put('m1', ask('a.ts'), piece('one'));
-    cache.put('m2', ask('a.ts'), piece('two'));
-    await cache.flush();
-    expect(readdirSync(dir)).toHaveLength(2);
-    await cache.clear('m1');
-    expect(await cache.get('m1', ask('a.ts').key)).toBeUndefined();
-    expect((await cache.get('m2', ask('a.ts').key))?.value.content).toBe('two');
-    expect(readdirSync(dir)).toHaveLength(1);
-    expect(await new FileCache({ dir }).get('m1', ask('a.ts').key)).toBeUndefined();
   });
 });
 

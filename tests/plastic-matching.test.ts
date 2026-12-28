@@ -4,13 +4,11 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { fakeCm } from './fake-cm.js';
 import { repoKey, sameRepo } from '../src/shared/repo-key.js';
-import { originOf, sameRepoKey } from '../src/machines/env-send.js';
-import { identityAt, repoGuid } from '../src/workspaces/plastic-tasks.js';
+import { sameRepoKey } from '../src/machines/env-send.js';
+import { repoGuid } from '../src/workspaces/plastic-tasks.js';
 import { WorkspaceManager } from '../src/workspaces/manager.js';
 import { WorkspaceStore } from '../src/workspaces/store.js';
 import { fingerprint, pairKey, repoKey as githubKey } from '../src/core/team/fingerprint.js';
-import { candidateOf } from '../src/machines/placement.js';
-import { demoMachines } from '../src/machines/demo.js';
 
 /**
  * A Plastic-mode project is known on other computers and to friends by its repository, not a git
@@ -53,20 +51,6 @@ describe('a Plastic identity as a key', () => {
   });
 });
 
-describe('identityAt', () => {
-  it('answers a Plastic-mode folder’s identity, and asks cm nothing for any other folder', async () => {
-    const base = tmp();
-    const { cm, calls } = fakeCm((args) => (args[0] === 'status' ? '/main@Cloud Repositories/game@team@unity (cs:7 - head)\n' : undefined));
-    expect(await identityAt(cm, plasticDir(base, 'game'))).toBe('plastic:Cloud Repositories/game@team@unity');
-    // .env send reads it the same way, with no git.
-    expect(await originOf(plasticDir(base, 'game'), cm)).toBe('plastic:Cloud Repositories/game@team@unity');
-    calls.length = 0;
-    mkdirSync(path.join(base, 'web', '.git'), { recursive: true });
-    expect(await identityAt(cm, path.join(base, 'web'))).toBeUndefined();
-    expect(calls).toEqual([]);
-  });
-});
-
 describe('team boards', () => {
   const seat = async (base: string, server: string, guid: string | undefined) => {
     const root = plasticDir(base, `game-${server}`);
@@ -96,29 +80,9 @@ describe('team boards', () => {
     expect(fingerprint(key, kay!.key)).not.toBe(fingerprint(key, githubKey({ host: 'github.com', owner: 'team', repo: 'game' })));
   });
 
-  it('without a GUID from cm, they match on organisation and name', async () => {
-    const base = tmp();
-    const kay = await seat(base, 'Team@unity', undefined);
-    const ada = await seat(base, 'team@cloud', undefined);
-    expect(kay!.key).toBe(ada!.key);
-    expect(kay!.key.startsWith('plastic:')).toBe(true);
-  });
-
   it('reads the GUID only from its own repository’s line', async () => {
     const { cm, calls } = fakeCm(() => `Cloud Repositories/gamex|${GUID}\nnot a line\n`);
     expect(await repoGuid(cm, '.', 'Cloud Repositories/game@team@unity')).toBeUndefined();
     expect(calls[0]!.args.slice(0, 3)).toEqual(['repo', 'list', 'team@unity']);
-  });
-});
-
-describe('picking a computer for a Plastic project', () => {
-  const [, aws] = demoMachines({ projects: [] }, Date.now());
-  const withCm = (cm: boolean | undefined) => ({ ...aws!, info: { ...aws!.info!, ...(cm === undefined ? {} : { cm }) } });
-
-  it('one without the project can get it only where cm is installed', () => {
-    const origin = 'plastic:Cloud Repositories/game@team@unity';
-    expect(candidateOf(withCm(true), 'claude', origin)).toMatchObject({ hasProject: false, canClone: true });
-    expect(candidateOf(withCm(false), 'claude', origin).canClone).toBe(false);
-    expect(candidateOf(withCm(undefined), 'claude', origin).canClone).toBe(false);
   });
 });

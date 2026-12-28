@@ -2,7 +2,7 @@ import { YOUR_COMPUTER } from '../shared/assistant.js';
 import { createHash } from 'node:crypto';
 import { statSync } from 'node:fs';
 import path from 'node:path';
-import { coverAgent } from '../core/sentinel/cover.js';
+import { coverAgent, ownFactory } from '../core/sentinel/cover.js';
 import type { Session } from '../core/session.js';
 import type { NoticeEvent } from '../core/notify.js';
 import type { ModelChoice, Sentinel } from '../core/sentinel/model.js';
@@ -82,6 +82,9 @@ function programs(): number[] {
   });
 }
 
+/** A factory of yours that couldn't cover is asked again after this long. */
+const AGAIN_MS = 5 * 60_000;
+
 /** What a computer remembers of the factory that covers for it. */
 export const coverFile = (home: string): string => path.join(home, 'sentinel-cover.json');
 
@@ -105,13 +108,15 @@ export function startCoverHome({ session, store, sentinels, home, call, joined, 
     port,
     file: coverFile(home),
     factory: () => store.getState().prefs.coverFactory ?? '',
-    setFactory: (id) => void session.setPrefs({ coverFactory: id }),
+    // Turned off by hand, it stays off: no factory comes back by itself.
+    setFactory: (id) => void session.setPrefs({ coverFactory: id, coverAuto: id !== '' }),
     factories: () => store.getState().factories ?? [],
     joined,
     call,
     computer,
     projectRef: (id) => sync.projectRef(id),
     pick: (s) => defaultPick(store, s),
+    lacks: (id) => store.getState().sentinel.lacks?.[id],
     plastic: (id) => Boolean(id && store.getState().projects.find((p) => p.id === id)?.plastic),
     tz: () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
     others: () => [...(ownWorkOf(session)?.heardFrom() ?? [])].map(([id, h]) => ({ id, sentinels: h.sentinels, tells: h.covers === true })),
@@ -120,8 +125,25 @@ export function startCoverHome({ session, store, sentinels, home, call, joined, 
   });
   attachCoverHome(session, cover);
   port.heldChanged();
+  // Your own factory does it without being asked to (cover.ts ownFactory), until you turn it off (coverAuto).
+  let trying = false;
+  const byItself = (): void => {
+    const { prefs, factories, sentinel } = store.getState();
+    if (trying || prefs.coverFactory || prefs.coverAuto === false || !sentinel.items.length) return;
+    const id = ownFactory(factories ?? []);
+    const name = factories?.find((f) => f.id === id)?.name;
+    if (!id || !name) return;
+    trying = true;
+    void cover
+      .choose(id)
+      .then(() => notify({ kind: 'done', tag: 'sentinel', title: `${name} keeps your whales going`, body: 'When all your computers are off, your factory runs them. You can change this at the end of the Pod page.', key: `sentinel-cover-on:${id}`, quiet: true }))
+      .catch((err: unknown) => log?.(`sentinel cover: ${name} doesn't cover yet: ${err instanceof Error ? err.message : String(err)}`))
+      // Not at every change of the state when it says no.
+      .finally(() => setTimeout(() => (trying = false), AGAIN_MS).unref());
+  };
   // What a copy is made of changed: the sentinels, their numbers, what is on their minds. And the pick, or a factory that came back.
   let seen: readonly unknown[] = [];
+  let had: unknown;
   const off = store.subscribe(() => {
     const { sentinel, factories, prefs } = store.getState();
     const now = [sentinel.items, sentinel.metrics, sentinel.chats];
@@ -130,6 +152,8 @@ export function startCoverHome({ session, store, sentinels, home, call, joined, 
     const turned = talks.some((x, i) => x !== seen[now.length + i]);
     seen = [...now, ...talks];
     if (turned) queueMicrotask(() => void cover.beat());
+    if (factories !== had) queueMicrotask(byItself);
+    had = factories;
   });
   return () => {
     off();

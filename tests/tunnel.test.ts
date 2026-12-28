@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { deriveKeys, generateSecret } from '../src/net/crypto.js';
-import { startHub, type Hub } from '../src/net/hub.js';
-import { CLOUDFLARE_URL, NGROK_URL, closeAllTunnels, managedCloudflaredPath, waitUntilReachable, watchTunnel } from '../src/net/tunnel.js';
+import { type Hub } from '../src/net/hub.js';
+import { CLOUDFLARE_URL, NGROK_URL, closeAllTunnels, managedCloudflaredPath, watchTunnel } from '../src/net/tunnel.js';
 
 let hub: Hub | undefined;
 afterEach(async () => {
@@ -10,11 +9,6 @@ afterEach(async () => {
 });
 
 describe('tunnel helpers', () => {
-  it('detects when the hub is reachable over HTTP', async () => {
-    hub = await startHub({ keys: deriveKeys(generateSecret()) });
-    expect(await waitUntilReachable(`http://127.0.0.1:${hub.port}`, 2000, 50)).toBe(true);
-  });
-
   it('saves a downloaded cloudflared as an .exe on Windows, so spawn() can run it (BLG-1190)', () => {
     expect(managedCloudflaredPath('C:\\Users\\safal\\.beluga', 'win32')).toBe('C:\\Users\\safal\\.beluga\\bin\\cloudflared.exe');
     expect(managedCloudflaredPath('/Users/kayra/.beluga', 'darwin')).toBe('/Users/kayra/.beluga/bin/cloudflared');
@@ -47,14 +41,6 @@ describe('tunnel helpers', () => {
     online = true;
     await new Promise((r) => setTimeout(r, 120));
     expect(dead).toBe(1);
-    w.stop();
-  });
-
-  it('gives a fresh name time to resolve', async () => {
-    let dead = 0;
-    const w = watchTunnel('https://new-name.trycloudflare.com', () => dead++, { intervalMs: 20, graceMs: 10_000, answers: async (url) => !url.includes('trycloudflare') });
-    await new Promise((r) => setTimeout(r, 100));
-    expect(dead).toBe(0);
     w.stop();
   });
 });

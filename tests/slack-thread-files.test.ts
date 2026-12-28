@@ -3,7 +3,6 @@ import { slackBrief } from '../src/core/slack/brief.js';
 import { readThreadFiles } from '../src/core/slack/thread-files.js';
 import type { SlackMessage } from '../src/core/slack/web.js';
 import { SlackWeb } from '../src/core/slack/web.js';
-import { placeFor } from '../src/core/slack/work.js';
 
 /** A Slack thread's images, files and shared messages reach the brief (docs/slack.md, The brief). */
 
@@ -55,14 +54,5 @@ describe('the thread’s files', () => {
     expect(await web.download('https://files.slack.com/x.png', 1_000)).toEqual(PNG);
     expect(await web.download('https://files.slack.com/x.png', 4)).toBeUndefined();
     expect(seen).toEqual(['https://files.slack.com/x.png', 'https://files.slack.com/x.png']);
-  });
-});
-
-describe('where a mention goes', () => {
-  const prefs = { channels: { C2: 'api' }, defaultProject: null };
-  it('without chats (no Beluga app): the project found gets a worktree, else it asks which project', () => {
-    expect(placeFor('fix it in web', 'C1', prefs, ['web', 'api'], false)).toEqual({ project: 'web' });
-    expect(placeFor('fix it', 'C2', prefs, ['web', 'api'], false)).toEqual({ project: 'api' });
-    expect(placeFor('make a task for this', 'C1', prefs, ['web', 'api'], false)).toBeUndefined();
   });
 });

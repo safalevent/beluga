@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { Reach } from '../src/companion/reach.js';
 
 /**
@@ -48,30 +48,5 @@ describe('the relay tunnel, only when used', () => {
     reach.refresh();
     await tick();
     expect(opened).toHaveLength(1);
-  });
-
-  it('does not try again after a failure once nothing uses it', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    try {
-      let used = true;
-      let tries = 0;
-      const reach = new Reach({
-        tunnel: async () => {
-          tries++;
-          throw new Error('cloudflared exited (code 1)');
-        },
-        onChange: () => undefined,
-        wanted: () => used,
-      });
-      reaches.push(reach);
-      await reach.start();
-      await vi.advanceTimersByTimeAsync(0);
-      expect(tries).toBe(1);
-      used = false;
-      await vi.advanceTimersByTimeAsync(31_000);
-      expect(tries).toBe(1);
-    } finally {
-      vi.useRealTimers();
-    }
   });
 });

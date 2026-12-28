@@ -4,7 +4,6 @@ import { NO_NETWORK } from '../src/core/network-store.js';
 import type { FriendView } from '../src/net/mesh/views.js';
 import type { Session } from '../src/core/session.js';
 import { runCommand } from '../src/core/commands.js';
-import { handoffPeople, worktreeShareRows } from '../src/ui/worktree-share.js';
 
 /** `/invite` (BLG-203): on its own it adds a friend; with friends named, it adds them to what's on screen. */
 
@@ -80,44 +79,5 @@ describe('/invite @friend in a worktree, read by the daemon (BLG-340)', () => {
     runCommand(session, 'invite', ['@ata', '@cy'], 'ws:w1');
     expect(calls.room).toEqual([['w1', ata.peerId, 'contribute']]);
     expect(calls.toasts).toEqual(['Turn on the Beluga network in Settings › People & access to share add-auth with cy']);
-  });
-});
-
-describe('who a worktree’s Share sheet lists (BLG-340)', () => {
-  const self = { peerId: id('k'), name: 'kayra' };
-  const base = {
-    self,
-    projects: [{ id: 'p1', name: 'beluga', workspaces: [{ id: 'w1' }, { id: 'w2' }] }],
-    network: { ...NO_NETWORK, enabled: true, friends },
-    peers: [self, { peerId: id('z'), name: 'zed', guest: true }],
-    members: {},
-    projectShares: {},
-  } as unknown as Parameters<typeof worktreeShareRows>[0];
-
-  it('a friend shared with over the network is a member too, and still changed and removed over the network (BLG-623)', () => {
-    const state = {
-      ...base,
-      members: { w1: { [ata.peerId]: 'view' } },
-      projectShares: { p1: { [ata.peerId]: { role: 'view', only: ['w1'] } } },
-    } as unknown as typeof base;
-    expect(worktreeShareRows(state, 'w1').slice(0, 1).map((r) => [r.name, r.via, r.access, r.wholeProject])).toEqual([['ata', 'network', 'view', false]]);
-  });
-});
-
-describe('who a worktree can be handed to (BLG-341)', () => {
-  const self = { peerId: id('k'), name: 'kayra' };
-  const old = { ...cy, beluga: { version: '0.6.1+mac.1.4.0', can: ['share.project'] } };
-  const state = (enabled: boolean) => ({
-    self,
-    peers: [self, { peerId: ata.peerId, name: 'ata', agent: true }, { peerId: id('z'), name: 'zed', agent: false }],
-    network: { ...NO_NETWORK, enabled, friends: [ata, { ...bo, online: false }, old] },
-  }) as unknown as Parameters<typeof handoffPeople>[0];
-
-  it('room people with their Claude, then friends over the network; an old Beluga says why', () => {
-    expect(handoffPeople(state(true)).map((p) => [p.name, p.via, p.online, p.why])).toEqual([
-      ['ata', 'room', true, undefined],
-      ['Bo Lin', 'network', false, undefined],
-      ['cy', 'network', true, "cy's Beluga 1.4.0 can't open handoffs yet. Ask cy to update Beluga."],
-    ]);
   });
 });

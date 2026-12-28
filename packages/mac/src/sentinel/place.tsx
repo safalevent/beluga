@@ -14,6 +14,7 @@ import { useApp } from '../lib/beluga.js';
 import { PersonAvatar } from '../network/Avatars.js';
 import { FriendTag } from './friend/FriendTag.js';
 import { useFriendItems } from './friend/use-whales.js';
+import { useHideItem } from './HiddenHere.js';
 import h from './home.module.css';
 import s from './sentinel.module.css';
 
@@ -113,9 +114,10 @@ export function useShareItem(): (item: Sentinel) => ActionItem[] {
   const call = useFactoryCall();
   const lockOf = useLock();
   const friend = useFriendItems();
+  const hide = useHideItem();
   return (item) => {
     const { from } = item;
-    if (!from) return friend(item);
+    if (!from) return [...friend(item), ...hide(item)];
     if (!from.mine) return [{ label: 'Stop Following', icon: 'eyeOff', hint: 'It and its numbers leave your page', separate: true, onSelect: () => void call('factory.unfollow', [from.factory, item.id], `You no longer follow “${item.name}”`) }];
     const next = from.access === 'private' ? 'claimed' : 'private';
     const toggle = lockOf(item);

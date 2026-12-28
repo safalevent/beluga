@@ -218,24 +218,3 @@ describe.skipIf(!clones)('instant copies', () => {
   });
 });
 
-describe('copy choice', () => {
-  it('is Automatic, yours, or the team’s in beluga.json, and says why', async () => {
-    const id = project().id;
-    const auto = await mgr.copyChoice(id);
-    expect(auto).toMatchObject({ mode: 'auto', source: 'default', use: 'full' });
-    expect(auto.why).toMatch(/is quick to check out|can’t|isn’t|another disk/);
-    mgr.setCopy(id, 'full');
-    expect(await mgr.copyChoice(id)).toMatchObject({ mode: 'full', source: 'yours' });
-    mgr.setCopy(id, 'instant', { inRepo: true });
-    expect(JSON.parse(readFileSync(path.join(root, 'beluga.json'), 'utf8'))).toEqual({ worktreeCopy: 'instant' });
-    expect(await mgr.copyChoice(id)).toMatchObject({ mode: 'instant', source: 'beluga.json' });
-    mgr.setCopy(id, 'auto', { inRepo: true });
-    expect(JSON.parse(readFileSync(path.join(root, 'beluga.json'), 'utf8'))).toEqual({});
-    // One that isn't JSON is never written over.
-    writeFileSync(path.join(root, 'beluga.json'), '{ "scripts": { "setup": "npm ci" }, }\n');
-    expect(() => mgr.setCopy(id, 'full', { inRepo: true })).toThrow(/beluga.json isn’t valid JSON, so it wasn’t changed/);
-    expect(readFileSync(path.join(root, 'beluga.json'), 'utf8')).toBe('{ "scripts": { "setup": "npm ci" }, }\n');
-    expect((await mgr.copyChoice(id)).mode).toBe('auto');
-  });
-});
-

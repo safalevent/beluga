@@ -7,7 +7,7 @@ import { MAX_CARRIED_FILE, MAX_CARRIED_FILES } from './board/moved.js';
 import { PROOF_FOLDER, dropProofFolder, isInside, proofFolder } from './board/proof-files.js';
 import { belugaHome } from './home.js';
 import { expandHome } from './home-path.js';
-import { isOnlyBelugaPrivate, isSecretPath } from './shares.js';
+import { isOnlyBelugaPrivate, isSecretPath, realOf } from './shares.js';
 
 /**
  * Files one agent hands to another. An agent names what it made as it sees it
@@ -74,8 +74,9 @@ function placesOf(named: string, from: readonly string[]): string[] {
 function mayHand(file: string, home: string): boolean {
   if (!EVIDENCE.test(file) || isInside(file, path.join(home, PROOF_FOLDER))) return false;
   // A scratch folder may be in Beluga's own folder; anything secret by its name or place is not evidence.
-  if (SCRATCH.test(path.dirname(file))) return !isSecretPath(file) || isOnlyBelugaPrivate(file);
-  return IMAGE.test(file) && inTemp(file) && !isSecretPath(file);
+  const real = realOf(file);
+  if (SCRATCH.test(path.dirname(file))) return !isSecretPath(file, real) || isOnlyBelugaPrivate(file, real);
+  return IMAGE.test(file) && inTemp(file) && !isSecretPath(file, real);
 }
 
 /** `text` for another agent: the scratch files it names are kept, and named by the copies. */

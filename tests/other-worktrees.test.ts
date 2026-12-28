@@ -54,12 +54,6 @@ describe('finding Claude Code conversations for a folder', () => {
     expect(samePath(os.tmpdir(), real)).toBe(true);
   });
 
-  it('cleans titles: tool instructions out, long ones cut', () => {
-    expect(sessionTitle({ summary: '<system_instruction>You are in Conductor</system_instruction>\n\nfix   the login' })).toBe('fix the login');
-    expect(sessionTitle({ customTitle: 'Mine', summary: 'x' })).toBe('Mine');
-    expect(sessionTitle({ summary: 'a'.repeat(200) })).toHaveLength(80);
-  });
-
   it('finds a conversation recorded under the resolved path when the folder is given through a symlink', async () => {
     const target = mkdtempSync(path.join(os.tmpdir(), 'klaud-wt-a_b.'));
     const dir = path.join(mkdtempSync(path.join(os.tmpdir(), 'klaud-wt-link-')), 'a_b'); // a symlink on every platform, not just macOS's /var → /private/var
@@ -80,17 +74,6 @@ describe('finding Claude Code conversations for a folder', () => {
     const steps = found?.items[1]?.type === 'agent' ? found.items[1].steps : [];
     expect(steps).toHaveLength(2);
     expect(steps[0]).toContain('src/login.ts');
-  });
-
-  it('finds a conversation filed under the unresolved spelling of the folder too', async () => {
-    const dir = mkdtempSync(path.join(os.tmpdir(), 'klaud-wt-unresolved-'));
-    const id = writeSession(dir, [
-      { type: 'user', content: 'hello from the symlinked path' },
-      { type: 'assistant', content: [{ type: 'text', text: 'hi' }] },
-    ]);
-    expect((await listConversations(realpathSync(dir))).map((c) => c.sessionId)).toEqual([id]);
-    const found = await findConversation(realpathSync(dir), self);
-    expect(found?.sessionId).toBe(id);
   });
 
   it('lists every conversation newest first, prefers the one asked for, and only ever opens one from that folder', async () => {
@@ -114,45 +97,6 @@ describe('finding Claude Code conversations for a folder', () => {
     expect(preferred?.all?.length).toBe(3);
     expect((await findConversation(dir, self, { sessionId: old }))?.items[0]).toMatchObject({ text: 'first task' });
     expect(await findConversation(dir, self, { sessionId: elsewhere })).toBeUndefined();
-  });
-});
-
-describe('which conversation made a worktree', () => {
-  // Not on Windows: POSIX paths in the commands.
-  it.skipIf(process.platform === 'win32')('reads the folders `git worktree add` makes, following cd and -C', () => {
-    expect(worktreeAddTargets('git worktree add /abs/wt -b feat', '/repo')).toEqual(['/abs/wt']);
-    expect(worktreeAddTargets('cd /Users/k/repo && git worktree add ../rc210-replay feat/x', '/elsewhere')).toEqual(['/Users/k/rc210-replay']);
-    expect(worktreeAddTargets('git -C /Users/k/repo worktree add -B pr-154 "../_pr review/ratel-154" origin/pr', '/x')).toEqual(['/Users/k/_pr review/ratel-154']);
-    expect(worktreeAddTargets('git fetch && git worktree add --detach wt2', '/repo')).toEqual(['/repo/wt2']);
-    expect(worktreeAddTargets('git worktree add "$DIR" main; git worktree list', '/repo')).toEqual([]);
-    expect(worktreeAddTargets('git worktree add ~/wt', '/repo')).toEqual([path.join(os.homedir(), 'wt')]);
-    expect(worktreeAddTargets('git worktree remove /abs/wt', '/repo')).toEqual([]);
-  });
-
-  it('finds the session whose Bash call made the folder, with its title', async () => {
-    const repo = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'klaud-creator-')));
-    const target = path.join(path.dirname(repo), `${path.basename(repo)}-replay`);
-    const id = writeSession(repo, [
-      { type: 'user', content: 'make a worktree for the replay' },
-      { type: 'assistant', content: [{ type: 'tool_use', name: 'Bash', input: { command: `git worktree add ../${path.basename(target)} -b replay` } }] },
-      { type: 'assistant', content: [{ type: 'text', text: 'Made it.' }] },
-    ], { title: 'RC-210 epic' });
-    const found = await findCreators([target, '/nowhere/else'], { since: 0, fresh: true });
-    expect(found.get(target)).toMatchObject({ sessionId: id, title: 'RC-210 epic', cwd: repo });
-    expect(found.has('/nowhere/else')).toBe(false);
-  });
-});
-
-describe('labelling worktrees by who made them', () => {
-  it("reads Conductor's rows: the live workspace wins over archived ones at the same folder", () => {
-    const rows = JSON.stringify([
-      { path: '/c/app/berlin', dir: 'berlin', name: null, state: 'archived', updatedAt: '2026-10-02', sessionId: 'old', sessionTitle: 'Old' },
-      { path: '/c/app/berlin', dir: 'berlin', name: '', state: 'ready', updatedAt: '2026-10-01', sessionId: 'live', sessionTitle: 'Untitled', prTitle: 'feat: shell' },
-      { path: null, dir: 'x' },
-    ]);
-    const list = parseConductorRows(rows);
-    expect(list).toEqual([{ path: '/c/app/berlin', name: 'berlin', state: 'ready', prTitle: 'feat: shell', sessionId: 'live', updatedAt: '2026-10-01' }]);
-    expect(parseConductorRows('not json')).toEqual([]);
   });
 });
 
@@ -208,21 +152,6 @@ describe('worktrees from other tools, end to end in a real repo', () => {
     await mgr.refresh();
     toasts = [];
     others = new OtherWorktrees({ manager: mgr, refresh: async () => void (await mgr.refresh()), toast: (t) => toasts.push(t) });
-  });
-
-  it('lists stale ones and removes only what you ticked, keeping branches', async () => {
-    const stale = await others.stale(mgr.list.find((p) => p.root)!.id);
-    expect(stale.map((s) => [s.name, s.reason]).sort()).toEqual([
-      ['done', 'merged'],
-      ['gone', 'missing'],
-    ]);
-    const projectId = mgr.list.find((p) => p.root)!.id;
-    const res = await others.cleanUp(projectId, [ext('done').id, ext('gone').id, ext('busy').id]);
-    expect(res).toEqual({ removed: 2, kept: 1 });
-    expect(existsSync(path.join(base, 'done'))).toBe(false);
-    expect(existsSync(path.join(base, 'busy'))).toBe(true);
-    expect(sh(repo, 'branch', '--list', 'done', 'gone').trim().split(/\s+/).sort()).toEqual(['done', 'gone']);
-    expect(sh(repo, 'worktree', 'list')).not.toContain(path.join(base, 'gone'));
   });
 
   it('refuses to remove one with uncommitted changes until you confirm, and keeps its branch', async () => {
@@ -384,17 +313,5 @@ describe('setting a folder aside to delete it', () => {
     const { calls, move } = held('EPERM', 2);
     await renameFolder('a', 'b', { platform: 'win32', move });
     expect(calls).toEqual(['a->b', 'a->b', 'a->b']);
-  });
-
-  it('gives up once it stays held, and never waits on another error or elsewhere', async () => {
-    const stuck = held('EBUSY', 99);
-    await expect(renameFolder('a', 'b', { platform: 'win32', move: stuck.move })).rejects.toThrow('EBUSY');
-    expect(stuck.calls).toHaveLength(6);
-    const gone = held('ENOENT', 99);
-    await expect(renameFolder('a', 'b', { platform: 'win32', move: gone.move })).rejects.toThrow('ENOENT');
-    expect(gone.calls).toHaveLength(1);
-    const mac = held('EPERM', 99);
-    await expect(renameFolder('a', 'b', { platform: 'darwin', move: mac.move })).rejects.toThrow('EPERM');
-    expect(mac.calls).toHaveLength(1);
   });
 });

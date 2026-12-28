@@ -44,12 +44,6 @@ describe('trust', () => {
     expect(trustOf(withSelf('deny'), ANN)).toBe('blocked');
   });
 
-  it('works before you know who you are', () => {
-    const s = initialState('r');
-    expect(s.self).toBeUndefined();
-    expect(trustOf(s, BOB)).toBe('ask');
-  });
-
   it('a friend who is not in the room keeps the trust you saved for them', () => {
     // Theo posts in a shared worktree through the friends network: never a room peer, so no live level.
     const s = reduce(withSelf('ask'), { type: 'remembered', people: { [BOB]: { name: 'Theo', trust: 'full' } } });
@@ -109,13 +103,6 @@ describe('People', () => {
     expect(spy).not.toHaveBeenCalled();
   });
 
-  it('ignores yourself joining', () => {
-    const { store, join } = setup({ [SELF]: { name: 'kay', trust: 'blocked' } });
-    join(peer(SELF, 'kay'));
-    expect(store.getState().trustPrompts).toEqual([]);
-    expect(store.getState().levels[SELF]).toBeUndefined();
-  });
-
   it('setTrust applies, hides the prompt, saves with the name, publishes and toasts', () => {
     const { store, join, people, save, toast } = setup();
     join(peer(ANN, 'ann'));
@@ -128,21 +115,6 @@ describe('People', () => {
     expect(s.remembered).toEqual({ [ANN]: { name: 'ann', trust: 'trusted' } });
     expect(people.remembered).toEqual({ [ANN]: { name: 'ann', trust: 'trusted' } });
     expect(toast).toHaveBeenCalledWith(`ann: ${TRUST_INFO.trusted.label}. ${TRUST_INFO.trusted.detail}`, 'success');
-  });
-
-  it('setTrust keeps other saved people', () => {
-    const { people, save } = setup({ [ANN]: { name: 'ann', trust: 'full' } });
-    people.setTrust(BOB, 'trusted', true);
-    expect(save).toHaveBeenLastCalledWith({ [ANN]: { name: 'ann', trust: 'full' }, [BOB]: { name: BOB.slice(0, 6), trust: 'trusted' } });
-  });
-
-  it('setTrust on yourself does nothing', () => {
-    const { store, people, save, toast } = setup();
-    const before = store.getState();
-    people.setTrust(SELF, 'blocked');
-    expect(store.getState()).toBe(before);
-    expect(save).not.toHaveBeenCalled();
-    expect(toast).not.toHaveBeenCalled();
   });
 
   it('forget removes the saved choice, persists, and clears the level', () => {

@@ -134,7 +134,8 @@ export const SENTINEL_API = {
   'sentinel.coverChunk': { args: z.tuple([z.string().uuid(), z.number().int().min(0).max(1000)]) },
   // Shared with a friend (docs/sentinel-bots.md, Shared with a friend; core/friend-share/whales.ts). Offer one of yours to
   // a friend, by their id: nothing is theirs before they accept.
-  'sentinel.shareWith': { args: z.tuple([id, z.string().regex(/^[\w-]{32}$/)]) },
+  // `clone`: one like it that is theirs alone, nothing linked. What is yours in its steps is taken out, but for the texts in `keep`.
+  'sentinel.shareWith': { args: z.tuple([id, z.string().regex(/^[\w-]{32}$/), z.object({ clone: z.literal(true), keep: z.array(z.string().max(400)).max(200) }).optional()]) },
   // Your answer to a friend's offer, by the offer's id → { sentinelId? }, the whale here once you accepted.
   // `version`: the one the card showed (WhaleOffer.version); another one isn't taken.
   'sentinel.shareAnswer': { args: z.tuple([id, z.boolean(), z.string().max(40)]) },

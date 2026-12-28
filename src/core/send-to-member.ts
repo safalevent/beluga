@@ -53,7 +53,7 @@ export async function fileWant(session: Session, channel: string, asked: { reado
   if (!real) throw new Error('There is no such file here.');
   const mine = await Promise.all(dirs.map((d) => fs.realpath(d).catch(() => d)));
   if (!mine.some((d) => insideFolder(d, real))) throw new Error('Only a file of this chat’s own folders goes. Copy it to your scratch folder first.');
-  if (isSecretPath(real) || isNeverSent(real)) throw new Error('That file holds a secret, so it is not sent.');
+  if (isSecretPath(real, real) || isNeverSent(real, real)) throw new Error('That file holds a secret, so it is not sent.');
   const info = await fs.stat(real);
   if (!info.isFile()) throw new Error('Only one file goes at a time. Pack a folder into one first.');
   if (info.size > MAX_SENT_BYTES) throw new Error(`It is over ${MB} MB, too much to send this way. The user can open it from this chat instead.`);

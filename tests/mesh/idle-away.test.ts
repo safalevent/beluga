@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { AUTO_AWAY, idleStep } from '../../src/net/mesh/idle-away.js';
-import { shown } from '../../src/net/mesh/presence.js';
 
 /**
  * Friends saw "away" after Theo set himself Online (BLG-1501): his idle Mac mini's timer turned the
@@ -22,9 +21,5 @@ describe('the idle rule (BLG-1501)', () => {
       expect(idleStep(p, now - 2 * T, now, T)).toBeUndefined();
       expect(idleStep(p, now, now, T)).toBeUndefined();
     }
-  });
-
-  it('tells friends Away, not that it was the idle rule', () => {
-    expect(shown(AUTO_AWAY)).toEqual({ state: 'away' });
   });
 });

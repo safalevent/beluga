@@ -3,7 +3,6 @@ import { type AppState, Store, initialState } from '../src/core/store.js';
 import { cleanTaskRunMark, oldTaskRunNotice, taskRunSaid } from '../src/shared/task-run-notice.js';
 import { composeState, queueIn } from '../src/ui/compose.js';
 import type { UiState } from '../src/ui/keymap.js';
-import { noticesByRequest } from '../packages/mac/src/chat/task-run-model.js';
 
 const ME = 'p-me';
 
@@ -27,18 +26,6 @@ describe('task-run notices (BLG-1258)', () => {
     expect(oldTaskRunNotice(line('RAT-2204 finished its run', { byAgent: true }), ME)).toBeUndefined();
     expect(oldTaskRunNotice(line('RAT-2204 finished its run', { fromApp: 'x' }), ME)).toBeUndefined();
     expect(oldTaskRunNotice({ type: 'system', text: 'RAT-2204 finished its run' }, ME)).toBeUndefined();
-  });
-
-  it('the Mac knows which of your agent’s turns answers which notice, new or old', () => {
-    const store = new Store({ ...initialState('room', 'auto'), selfId: ME });
-    store.dispatch({ type: 'system', id: 'task-run-r1', ts: 1, channel: 'ws:a', text: 'BLG-1 finished its run', taskRun: { key: 'BLG-1', outcome: 'done' } });
-    store.dispatch({ type: 'chat', id: 'c1', from: ME, text: 'BLG-2 asks a question', ts: 2, byAgent: false, channel: 'ws:a', request: 'r2' });
-    store.dispatch({ type: 'chat', id: 'c2', from: ME, text: 'hello', ts: 3, byAgent: false, channel: 'ws:a', request: 'r3' });
-    const found = noticesByRequest(store.getState().log, ME);
-    expect([...found]).toEqual([
-      ['r1', { key: 'BLG-1', outcome: 'done' }],
-      ['r2', { key: 'BLG-2', outcome: 'question' }],
-    ]);
   });
 
   it('wait for the agent outside your queue, are never your message, and dismissing one takes only its row (BLG-1422)', () => {

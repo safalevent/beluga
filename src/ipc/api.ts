@@ -123,6 +123,8 @@ export const PrefsPatch = z
     awakeWhileWorking: bool,
     othersRunHere: bool,
     sameEnvOnDevices: bool,
+    coverAuto: bool,
+    hiddenWhales: z.array(z.string().max(80)).max(500),
     runOn: z.string().regex(RUN_ON),
     lowPower: z.enum(LOW_POWER),
     selfApproval: z.enum(['never', 'ask']),
@@ -436,7 +438,8 @@ export const API = {
   // `children`: from a screen of before threads followed their chat; "keep" is refused (core/threads/family.ts).
   // `quiet`: no success toast; a batch says it once for all its chats (the sidebar's chat selection).
   'workspaces.archive': args(id, opt(bool), opt(z.object({ children: opt(z.enum(['with', 'keep'])), quiet: opt(bool) }).strict())),
-  'workspaces.restore': args(id),
+  // `undo`: it takes back your archive, so its chats sit where they did (Settled, Later). `stay`: the window doesn't go to it.
+  'workspaces.restore': args(id, opt(z.object({ undo: opt(bool), stay: opt(bool) }).strict())),
   // What archiving (or freeing space) would throw away and keep → ArchivePreview (none: not a worktree that's there).
   'workspaces.archivePlan': args(id),
   // What deleting would lose that archiving keeps → DeletePlan (none: nothing pushed nowhere, or not a worktree of ours).

@@ -5,7 +5,6 @@ import path from 'node:path';
 import type { SessionMessage } from '@anthropic-ai/claude-agent-sdk';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { findPrompt } from '../src/agent/runtime/claude/session-rewind.js';
-import { PromptQueue } from '../src/agent/runtime/claude/live-run.js';
 import { applySnapshot, dropSnapshots, promptRef, restoreSnapshot, snapshot, snapshotAt, snapshotBase } from '../src/workspaces/snapshots.js';
 
 /** Editing a message you sent (BLG-385): a worktree's files as they were then, and Claude's session cut there. */
@@ -100,14 +99,5 @@ describe('the session cut', () => {
     expect(findPrompt(messages, { id: 'gone', text: 'Now add a test' })).toBe(2);
     expect(findPrompt(messages, { text: 'Add a health check' })).toBe(0);
     expect(findPrompt(messages, { text: 'Done.' })).toBe(-1);
-  });
-
-  it('gives a prompt the id it is asked to (the message’s request id)', async () => {
-    const q = new PromptQueue();
-    expect(q.push('hi', { uuid: '6f1c1a2e-0000-4000-8000-000000000002' })).toBe('6f1c1a2e-0000-4000-8000-000000000002');
-    q.close();
-    const sent = [];
-    for await (const m of q) sent.push(m.uuid);
-    expect(sent).toEqual(['6f1c1a2e-0000-4000-8000-000000000002']);
   });
 });

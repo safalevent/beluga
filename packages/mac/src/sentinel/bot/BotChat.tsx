@@ -185,6 +185,7 @@ export function BotHead({ item }: { item: Sentinel }) {
           <RunsOnLabel tip="It lives on this computer until you move it." inBox />
         </span>
       )}
+      {theirs || isNewborn(item) ? null : <IconButton icon="bulb" label="What can you do for me?" disabled={mood === 'working'} onClick={() => actions.submit(WHAT_CAN_YOU_DO)} />}
       {theirs || isNewborn(item) ? null : (
         <Tip label={item.paused ? 'Once now, even though it sleeps' : 'Once now, whatever its schedule'}>
           <Button size="regular" icon="play" disabled={mood === 'working'} onClick={() => void a.runNow(item)}>
@@ -278,8 +279,9 @@ function Plan({ item }: { item: Sentinel }) {
 }
 
 /** What it could be asked first, by what it is. */
-const FIRST_JOBS = ['Every weekday morning, tell me what changed in my projects and what needs me first', 'Tell me the moment my website stops answering', 'When a PDF lands in Downloads, tell me in one line what it is', 'Every Friday, write a short report of the week'];
-const FIRST_ASKS = ['What did you find last?', 'Run at another time', 'What do you remember?'];
+const FIRST_JOBS = ['Every weekday morning, tell me what changed in my projects and what needs me first', 'Tell me the moment my website stops answering', 'When a PDF lands in Downloads, tell me in one line what it is', 'Every Friday, write a short report of the week', 'I don’t know yet. What can you do for me?'];
+const WHAT_CAN_YOU_DO = 'What can you do for me?';
+const FIRST_ASKS = [WHAT_CAN_YOU_DO, 'What did you find last?', 'Run at another time', 'What do you remember?'];
 
 /** The chat before anyone wrote in it: it introduces itself. */
 function Meet({ item }: { item: Sentinel }) {

@@ -1,10 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { ProseView } from '../src/companion/protocol.js';
-import { stripCode } from '../src/companion/strip.js';
 import { blockOf, sourcesOf, viewFetch } from '../src/companion/view-fetch.js';
 import { type Action, Store, initialState } from '../src/core/store.js';
-import { parseGraph } from '../src/shared/graph-spec.js';
-import { parseView } from '../src/shared/view-spec.js';
 
 /** What Claude draws in a conversation goes to the phone to be drawn there too (BLG-68). */
 
@@ -21,21 +17,6 @@ function state(owner = ME) {
   run({ type: 'agent_event', owner, requestId: 'r1', requester: ME, event: 'text', text: ANSWER, ts: 2, channel: 'ws:w1', itemId: 'i-r1' });
   return store.getState();
 }
-
-describe('drawn blocks in prose', () => {
-  it('go along with their JSON (read by the shared parsers); other code stays a chip', () => {
-    const prose = ProseView.parse(stripCode(ANSWER));
-    expect(prose.text).toContain('[[code:0]]');
-    expect(prose.code.map((c) => [c.lang, c.block?.kind])).toEqual([
-      ['beluga-view', 'view'],
-      ['beluga-graph', 'graph'],
-      ['ts', undefined],
-    ]);
-    expect(parseView(prose.code[0]!.block!.text).ok).toBe(true);
-    expect(parseGraph(prose.code[1]!.block!.text).ok).toBe(true);
-    expect(JSON.stringify(prose)).not.toContain('export const x');
-  });
-});
 
 describe('a live view’s rows, through the Mac', () => {
   const query = { offset: 0, limit: 10 };

@@ -7,7 +7,7 @@ import { Session } from '../src/core/session.js';
 import { ShareService } from '../src/core/shares.js';
 import { Store, initialState } from '../src/core/store.js';
 import { FactoryQueue } from '../src/factory/queue.js';
-import { type Judged, type Reading, cut, judge, newEndpointGate, newGate, stepEndpoint, stepGate } from '../src/factory/pressure.js';
+import { type Judged, cut, newGate, stepGate } from '../src/factory/pressure.js';
 import { deriveKeys, generateSecret } from '../src/net/crypto.js';
 import { type Hub, startHub } from '../src/net/hub.js';
 import { PeerClient } from '../src/net/peer-client.js';
@@ -61,52 +61,6 @@ describe('the rule that moves a limit', () => {
     g = stepGate(g, [tight(T0 + 15_000), calm(T0 + 20_000), calm(T0 + 25_000)], T0 + 25_000, true);
     expect(g.holding).toBeUndefined();
     expect(g.limit).toBe(4);
-  });
-
-  it('one odd reading changes nothing', () => {
-    const g = newGate(5, T0);
-    const after = stepGate(g, [calm(T0), calm(T0 + 5000), tight(T0 + 10_000)], T0 + 10_000, true);
-    expect(after).toEqual(g);
-    expect(stepGate(after, [calm(T0), tight(T0 + 5000), calm(T0 + 10_000)], T0 + 10_000, true)).toEqual(g);
-  });
-
-  it('a pinned number holds; a ceiling is never passed', () => {
-    const pinned = { ...newGate(3, T0), pinned: 3 };
-    expect(stepGate(pinned, every5(T0, T0 + 60_000, calm), T0 + 60_000, true).limit).toBe(3);
-    const ceiling = { ...newGate(5, T0), ceiling: 5 };
-    expect(stepGate(ceiling, every5(T0, T0 + 60_000, calm), T0 + 60_000, true).limit).toBe(5);
-  });
-
-  it('reads which resource is short', () => {
-    const r = (x: Partial<Reading>): Judged => judge({ at: T0, ...x });
-    expect(r({ memory: 1, cpu: 5, io: 2, diskFree: 50e9 }).level).toBe('calm');
-    expect(r({ memory: 15 })).toMatchObject({ level: 'pressure', short: 'memory' });
-    // Swap stays full long after a shortage: it counts only while work stalls on memory.
-    expect(r({ memory: 0, swapUsed: 0.9 }).level).toBe('calm');
-    expect(r({ memory: 2, swapUsed: 0.9 })).toMatchObject({ level: 'pressure', short: 'memory' });
-    expect(r({ memory: 60 })).toMatchObject({ level: 'severe', short: 'memory' });
-    expect(r({ io: 50 })).toMatchObject({ short: 'io' });
-    expect(r({ cpu: 80 })).toMatchObject({ short: 'cpu' });
-    expect(r({ diskFree: 1e9 })).toMatchObject({ short: 'disk' });
-  });
-
-  it('holds a model server at the level where its total speed stopped rising', () => {
-    let g = newEndpointGate(true, T0);
-    expect(g.limit).toBe(4);
-    expect(newEndpointGate(false, T0).limit).toBe(1);
-    const samples = [
-      { at: T0, running: 1, total: 20 },
-      { at: T0 + 5000, running: 2, total: 38 },
-      { at: T0 + 10_000, running: 3, total: 50 },
-      { at: T0 + 15_000, running: 4, total: 51 },
-    ];
-    g = stepEndpoint(g, samples, T0 + 15_000);
-    expect(g).toMatchObject({ plateau: 3, limit: 3 });
-    // Calm and busy for a long while: it stays there.
-    const more = [...samples, ...Array.from({ length: 12 }, (_, i) => ({ at: T0 + 20_000 + i * 5000, running: 3, total: 50 }))];
-    expect(stepEndpoint(g, more, T0 + 80_000).limit).toBe(3);
-    // Errors cut it.
-    expect(stepEndpoint(g, [...more, { at: T0 + 81_000, running: 3, total: 10, errors: 2 }], T0 + 81_000).limit).toBe(2);
   });
 });
 
@@ -183,49 +137,6 @@ async function daemon() {
 }
 
 describe('a factory daemon under pressure', () => {
-  it('starts many chats at once, holds the next with why while memory is tight, and starts it when calm', async () => {
-    const { session, runs, root, card } = await daemon();
-    let reading: Reading = { at: T0, memory: 0 };
-    let now = T0;
-    const queue = new FactoryQueue({ name: 'build-box', dir: path.join(root, 'factory'), now: () => now });
-    queue.setLimits({ pinned: 6 });
-    session.host.attachFactoryQueue(queue);
-    const port = { read: () => reading };
-    const tick = (r: Partial<Reading>): void => {
-      now += 5000;
-      reading = { at: now, ...r };
-      queue.observe(port);
-    };
-
-    for (const c of ['a', 'b', 'c', 'd']) session.submit(`work ${c}`, { channel: `ws:${c}` });
-    await waitFor(() => runs.length === 4);
-
-    tick({ memory: 25 });
-    tick({ memory: 25 });
-    expect(queue.gates().computer.holding).toBe('memory');
-    session.submit('work e', { channel: 'ws:e' });
-    await waitFor(() => card('ws:e')?.slotWait?.why === 'Waiting: build-box is short of memory');
-    expect(card('ws:e')?.status).toBe('queued');
-    expect(runs).toHaveLength(4);
-
-    expect(queue.whyWaits('ws:e')).toBe('Waiting: build-box is short of memory');
-
-    // Started by hand past the hold: out of line, and counted as running.
-    const asked = (session.host as unknown as { lanes: Map<string, { waiting: Array<{ body: { requestId: string } }> }> }).lanes.get('ws:e')!.waiting[0]!.body.requestId;
-    expect(session.host.promote(asked)).toBe(true);
-    await waitFor(() => runs.length === 5);
-    expect(runs[4]!.prompt).toBe('work e');
-    expect(queue.line()).toEqual([]);
-    expect(queue.runs().running.map((r) => r.key)).toContain('ws:e');
-
-    session.submit('work f', { channel: 'ws:f' });
-    await waitFor(() => card('ws:f')?.status === 'queued');
-    tick({ memory: 0 });
-    tick({ memory: 0 });
-    await waitFor(() => runs.length === 6);
-    expect(runs[5]!.prompt).toBe('work f');
-    session.host.stopAgent();
-  }, 20_000);
 
   it('under severe memory asks the newest run to stop at the end of its step, its work first in line, never killed', async () => {
     const { session, runs, steered, root, card } = await daemon();

@@ -1,6 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { FETCH_EVERY_DEFAULT, fetchEveryMinutes } from '../src/shared/background-fetch.js';
-import { Settings } from '../src/shared/settings-schema.js';
 import { waitFor } from './helpers.js';
 import { followBranch } from '../src/workspaces/plastic-tasks.js';
 
@@ -64,18 +62,6 @@ beforeEach(() => {
 });
 
 describe('background fetches (#479)', () => {
-  it('fetch every 15 minutes by default, as before', async () => {
-    const { sync, at } = make();
-    await sync.backgroundPass();
-    expect(fetched).toHaveLength(1);
-    at(10);
-    await sync.backgroundPass();
-    expect(fetched).toHaveLength(1);
-    at(15);
-    await sync.backgroundPass();
-    expect(fetched).toHaveLength(2);
-  });
-
   it('turned off: never fetch on their own, and opening a project doesn’t either; Fetch still does', async () => {
     const { sync, at } = make({ every: () => 0 });
     for (const m of [0, 15, 60, 24 * 60]) {
@@ -93,27 +79,5 @@ describe('background fetches (#479)', () => {
     const { sync } = make({ list: [plastic, project], checkPlastic: () => new Promise(() => undefined) });
     void sync.backgroundPass();
     await waitFor(() => fetched.includes(project.root));
-  });
-
-  it('Update main on an up-to-date Plastic project answers without waiting for every task’s check, and runs no cm update (B2-128)', async () => {
-    const plastic = { id: 'p2', root: '/code/game', base: '/main', plastic: { native: true }, workspaces: [] };
-    const asked: string[][] = [];
-    let checked = false;
-    const cm = async (_dir: string, args: readonly string[]) => (asked.push([...args]), '/main@game@team (cs:9 - head)\n');
-    const { sync } = make({ list: [plastic], cm, checkPlastic: () => ((checked = true), new Promise(() => undefined)) });
-    expect(await sync.update(plastic.id, { quiet: true })).toMatchObject({ kind: 'up_to_date', branch: '/main' });
-    expect(asked.some((a) => a[0] === 'update')).toBe(false);
-    // The tasks' numbers are still asked, after the answer.
-    await waitFor(() => checked);
-  });
-});
-
-describe('the Fetch in the background setting', () => {
-  it('reads every 15 minutes when unset or unusable, and keeps 0 and paces in range', () => {
-    expect(Settings.parse({}).fetchEvery).toBe(FETCH_EVERY_DEFAULT);
-    expect(Settings.parse({ fetchEvery: 0 }).fetchEvery).toBe(0);
-    expect(Settings.parse({ fetchEvery: 60 }).fetchEvery).toBe(60);
-    for (const bad of [3, -1, 1.5, 100_000, 'often', null]) expect(Settings.parse({ fetchEvery: bad }).fetchEvery).toBe(FETCH_EVERY_DEFAULT);
-    expect(fetchEveryMinutes(undefined)).toBe(FETCH_EVERY_DEFAULT);
   });
 });

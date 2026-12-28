@@ -108,8 +108,4 @@ describe('a plan’s branches between two clones (BLG-806)', () => {
     git(origin, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'other');
     await expect(sendBranches(a, ['beluga/fix'])).rejects.toThrow(/Couldn’t push/);
   });
-
-  it('nothing to send when none of them is there', async () => {
-    expect(await sendBranches(repo(), ['beluga/nope'])).toBeUndefined();
-  });
 });

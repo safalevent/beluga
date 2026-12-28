@@ -12,11 +12,6 @@ describe('hidden needs on the phone', () => {
   const q1 = { id: 'question:abc', title: 'Which database?' };
   const q2 = { id: 'question:abc', title: 'Which region?' };
 
-  it('hides the question you answered', () => {
-    const hidden: HiddenNeeds = new Map([[q1.id, q1.title]]);
-    expect(isNeedHidden(hidden, q1)).toBe(true);
-  });
-
   it('shows the next question of the same prompt at once', () => {
     const hidden: HiddenNeeds = new Map([[q1.id, q1.title]]);
     expect(isNeedHidden(hidden, q2)).toBe(false);

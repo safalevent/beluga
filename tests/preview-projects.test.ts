@@ -2,11 +2,8 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, 
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { PreviewManager } from '../src/preview/manager.js';
-import { PreviewServer } from '../src/preview/server.js';
-import { aliasesOf, findWrapper, resolveImport, sourceLoader, stripJsonc } from '../src/preview/project.js';
+import { aliasesOf, resolveImport, sourceLoader, stripJsonc } from '../src/preview/project.js';
 import { componentsOf } from '../src/shared/preview/components.js';
-import { parsePreviewRef } from '../src/shared/preview/ref.js';
 import type { Field, Shape } from '../src/shared/preview/shape.js';
 
 /**
@@ -67,48 +64,6 @@ describe('Vue and Svelte components', () => {
     const [c] = componentsOf('src/price-card.vue', vue);
     expect(c!.name).toBe('PriceCard');
     expect(props(c!.props)).toEqual({ title: 'string', 'size?': '"sm"|"md" = "md"', 'onSelect?': 'function' });
-  });
-
-  it('reads Vue’s runtime props, the Options API’s too', () => {
-    expect(props(componentsOf('A.vue', '<script setup>defineProps({ title: String, count: { type: Number, default: 3 } })</script>')[0]!.props)).toEqual({ 'title?': 'string', 'count?': 'number = 3' });
-    expect(props(componentsOf('B.vue', '<script>export default { props: { open: { type: Boolean, required: true } } }</script>')[0]!.props)).toEqual({ open: 'boolean' });
-  });
-
-  it('reads Svelte 5’s $props() and Svelte 4’s export let', () => {
-    const five = `<script lang="ts">interface Props { label: string; tone?: 'mint' | 'peach' }\nlet { label, tone = 'mint' }: Props = $props();</script>`;
-    expect(props(componentsOf('Badge.svelte', five)[0]!.props)).toEqual({ label: 'string', 'tone?': '"mint"|"peach" = "mint"' });
-    expect(props(componentsOf('Old.svelte', '<script lang="ts">\nexport let name: string;\nexport let count: number = 2;\n</script>')[0]!.props)).toEqual({ name: 'string', 'count?': 'number = 2' });
-  });
-});
-
-describe('the project’s setup', () => {
-  it('finds the wrapper by name, or the one named in the block', () => {
-    expect(findWrapper(root)).toBeUndefined();
-    writeFileSync(path.join(root, 'preview-wrapper.tsx'), "import { ThemeProvider } from './src/theme';\nexport default function W({ children }: { children: React.ReactNode }) { return <ThemeProvider>{children}</ThemeProvider> }\n");
-    expect(findWrapper(root)).toMatch(/preview-wrapper\.tsx$/);
-    expect(findWrapper(root, '../elsewhere.tsx')).toBeUndefined();
-    expect(parsePreviewRef('src/Card.tsx\nwrap: src/test/Providers.tsx')?.wrap).toBe('src/test/Providers.tsx');
-  });
-});
-
-describe.skipIf(!haveReact)('built with the project', () => {
-  const manager = new PreviewManager(new PreviewServer(0), { idleMs: 0 });
-  afterAll(() => manager.close());
-  const bundleOf = async (url: string): Promise<string> => (await fetch(`${url.split('?')[0]}bundle.js`)).text();
-
-  it('draws a component inside the project’s wrapper', async () => {
-    const out = await manager.open(root, { target: { kind: 'component', file: 'src/Themed.tsx' } });
-    if (!out.ok) throw new Error(out.title);
-    expect(out.component?.wrapper).toBe('preview-wrapper.tsx');
-    expect(await bundleOf(out.url)).toContain('ThemeProvider');
-  });
-
-  it('builds a Next.js component without Next, its modules standing in', async () => {
-    const out = await manager.open(root, { target: { kind: 'component', file: 'src/NextCard.tsx' } });
-    if (!out.ok) throw new Error(`${out.title}\n${out.forClaude}`);
-    const js = await bundleOf(out.url);
-    expect(js).toContain('Inter');
-    expect(js).toContain('navigate');
   });
 });
 

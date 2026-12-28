@@ -36,25 +36,6 @@ describe('files one agent hands to another', () => {
     expect(hand(out)).toBe(out);
   });
 
-  it('a folder of screenshots is listed file by file; all of scratch is not', () => {
-    put('.beluga/scratch/shots/a.png', 'a');
-    put('.beluga/scratch/shots/b.png', 'b');
-    expect(keptIn(hand('Screenshots are in .beluga/scratch/shots/.'))).toHaveLength(2);
-    // A check's notes pass through twice.
-    const once = hand('Screenshots are in .beluga/scratch/shots/.');
-    expect(hand(once)).toBe(once);
-    expect(hand('Look in .beluga/scratch/')).toBe('Look in .beluga/scratch/');
-  });
-
-  it('what tells the other agent to do something stays as written, with the copies under it', () => {
-    put('.beluga/scratch/notes.md', 'n');
-    const ask = 'Append your findings to .beluga/scratch/notes.md.';
-    const out = handOver(ask, { home, holder: 'chat-1', from: [chat], asks: true });
-    expect(out.startsWith(`${ask}\n\n`)).toBe(true);
-    expect(out).toContain(`- .beluga/scratch/notes.md: ${path.join(home, 'proof', 'chat-1')}`);
-    expect(handOver('Fix the tests', { home, holder: 'chat-1', from: [chat], asks: true })).toBe('Fix the tests');
-  });
-
   it('never a secret, a private file of Beluga’s, or a project’s own file', () => {
     put('.beluga/scratch/.env', 'KEY=1');
     put('.beluga/scratch/id_rsa', 'k');

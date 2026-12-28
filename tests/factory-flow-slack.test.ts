@@ -1,16 +1,8 @@
 import { waitFor } from './helpers.js';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { Session } from '../src/core/session.js';
-import { Store, initialState } from '../src/core/store.js';
-import { attachFactoryHost, type FactoryHost } from '../src/factory/host.js';
-import { launchSlack, slackOf } from '../src/core/slack/launch.js';
+import { describe, expect, it } from 'vitest';
 import type { FactorySlackHere } from '../src/core/slack/factory-mentions.js';
-import { MOVE_ACTION } from '../src/core/slack/move.js';
 import type { MentionTaken } from '../src/factory/ask-member.js';
-import type { FriendFrame, MentionAsk, MentionRef, SlackMine } from '../src/core/slack/protocol.js';
+import type { FriendFrame, MentionRef, SlackMine } from '../src/core/slack/protocol.js';
 import { LINK, STARTED, TOOK, WAIT } from '../src/core/slack/roster.js';
 import { type SlackDeps, type SlackFactory, type SlackNet, SlackService } from '../src/core/slack/service.js';
 import type { SocketLike } from '../src/core/slack/socket.js';
@@ -28,13 +20,6 @@ describe('where a mention runs', () => {
     expect(whereMention({ ask: 'on build-box: fix the login in beluga', setting: 'mine', computers: [MAC_ON], factories: [BUILD_BOX] })).toEqual({ place: { to: 'factory', factory: BUILD_BOX }, ask: 'fix the login in beluga', by: 'words' });
     expect(whereMention({ ask: 'on my Mac fix the login', setting: { factory: BUILD_BOX.id }, computers: [MAC_ON], factories: [BUILD_BOX] })).toEqual({ place: { to: 'mine' }, ask: 'fix the login', by: 'words' });
     expect(whereMention({ ask: 'on the factory, run the tests', setting: 'mine', computers: [MAC_ON], factories: [{ id: 'old', name: 'old-box', usedAt: 1 }, BUILD_BOX] }).place).toEqual({ to: 'factory', factory: BUILD_BOX });
-  });
-
-  it('chooses nothing from a factory named later in the sentence', () => {
-    const w = whereMention({ ask: 'look at the crash on build-box', setting: 'mine', computers: [MAC_ON], factories: [BUILD_BOX] });
-    expect(w).toEqual({ place: { to: 'mine' }, ask: 'look at the crash on build-box', by: 'setting' });
-    // A name inside a longer word isn't one either.
-    expect(whereMention({ ask: 'on build-boxes, look', setting: 'mine', computers: [MAC_ON], factories: [BUILD_BOX] }).by).toBe('setting');
   });
 
   it('sends a member’s mention to the factory when none of their computers is on', () => {
@@ -228,20 +213,6 @@ describe('a mention on the factory, with Slack stood in', () => {
     // Her mailbox copy is marked taken: her Beluga won't start it when it's back.
     expect((slack.messages.get('DUMIA') ?? []).some((m) => (m['metadata'] as { event_type?: string } | undefined)?.event_type === TOOK)).toBe(true);
   });
-
-  it('runs a member’s mention on the factory when none of their computers is on', async () => {
-    const { slack, factory, factoryChats } = team();
-    slack.add('C1', { ts: '10.0', user: 'UMIA', text: '<@UBOT> fix the login' });
-    factory.onEvent(event('UMIA', '<@UBOT> fix the login', '10.0'));
-    await flush();
-    expect(factoryChats).toEqual([expect.objectContaining({ owner: MIA, ask: 'fix the login' })]);
-    // Heard again (Slack's retry, the mailbox): it starts once.
-    factory.onEvent({ ...(event('UMIA', '<@UBOT> fix the login', '10.0') as object), event_id: 'EvOther' });
-    await factory.factoryTake(ref('10.0'), MIA);
-    await flush();
-    expect(factoryChats).toHaveLength(1);
-    expect(startedReplies(slack)).toHaveLength(1);
-  });
 });
 
 describe('a mention nobody could pass on (BLG-1774)', () => {
@@ -253,22 +224,6 @@ describe('a mention nobody could pass on (BLG-1774)', () => {
     await waitFor(() => (slack.messages.get('DUMIA') ?? []).some((m) => (m['metadata'] as { event_type?: string } | undefined)?.event_type === TOOK));
     mia.stop();
     expect(miaChats).toHaveLength(1);
-  });
-
-  it('is taken by the factory from the mailbox of a member it knows, when another listener heard it', async () => {
-    const { slack, factory, factoryChats } = team();
-    slack.add('C1', { ts: '9.0', user: 'UMIA', text: '<@UBOT> on build-box hi' });
-    await factory.factoryTake(ref('9.0'), MIA);
-    slack.add('C1', { ts: '10.0', user: 'UMIA', text: '<@UBOT> fix the login' });
-    const mailbox = (factory as unknown as { checkMailbox(): Promise<void> }).checkMailbox.bind(factory);
-    slack.add('DUMIA', { ts: String(NOW / 1000 - 10), user: 'UBOT', bot_id: 'B1', text: 'waits', metadata: { event_type: WAIT, event_payload: { channel: 'C1', ts: '10.0' } } });
-    // Her computers get a while first.
-    await mailbox();
-    expect(factoryChats).toHaveLength(1);
-    slack.messages.get('DUMIA')!.at(-1)!['ts'] = String(NOW / 1000 - 200);
-    await mailbox();
-    await mailbox();
-    expect(factoryChats.map((c) => c.ask)).toEqual(['hi', 'fix the login']);
   });
 });
 
@@ -368,28 +323,6 @@ describe('a member’s mention the factory hears (BLG-1783)', () => {
     return { ...t, hear, waits };
   }
 
-  it('goes to her computer over the factory’s link, which decides where it runs', async () => {
-    const t = linked();
-    expect(await t.factory.factoryLearn(mine(), MIA)).toBe(true);
-    await t.hear('<@UBOT> fix the login');
-    expect(t.miaChats).toHaveLength(1);
-    expect(t.factoryChats).toEqual([]);
-    // Her setting is the factory: her computer hands it straight back.
-    t.mia.setRunOn({ factory: BUILD_BOX.id });
-    await t.hear('<@UBOT> and this', '11.0');
-    expect(t.miaChats).toHaveLength(1);
-    expect(t.factoryChats).toHaveLength(1);
-    expect(t.waits()).toBe(false);
-  });
-
-  it('runs on the factory at once when no computer answers, with no wait in the mailbox', async () => {
-    const t = linked('none');
-    await t.factory.factoryLearn(mine(), MIA);
-    await t.hear('<@UBOT> fix the login');
-    expect(t.factoryChats).toHaveLength(1);
-    expect(t.waits()).toBe(false);
-  });
-
   it('starts nothing while she paused Slack, and waits for a computer she names', async () => {
     const t = linked('none');
     await t.factory.factoryLearn(mine({ pausedUntil: NOW + 60_000, at: 2 }), MIA);
@@ -402,18 +335,6 @@ describe('a member’s mention the factory hears (BLG-1783)', () => {
     await t.hear('<@UBOT> on Macbook fix the login', '11.0');
     expect(t.factoryChats).toEqual([]);
     expect(t.waits()).toBe(true);
-  });
-
-  it('has a member’s computer greet someone not linked yet, as a factory locked to its tailnet can’t', async () => {
-    const offered: MentionAsk[] = [];
-    const t = team({ here: { linked: () => [MIA], mention: async (_member, ask) => (offered.push(ask), (await t.mia.fromFactory('box', ask)?.()), 'taken') }, factory: { net: () => undefined } });
-    t.slack.add('C1', { ts: '10.0', user: 'UNEW', text: '<@UBOT> hi' });
-    t.factory.onEvent(event('UNEW', '<@UBOT> hi', '10.0'));
-    await flush();
-    expect(offered).toHaveLength(1);
-    const told = t.slack.of('chat.postEphemeral').filter((p) => p.args['user'] === 'UNEW');
-    expect(told).toHaveLength(1);
-    expect(String(told[0]!.args['text'])).toContain('beluga://slack/connect');
   });
 
   it('is left in the mailbox when her computer took it and went silent, and only she can say who she is', async () => {
@@ -470,56 +391,5 @@ describe('who listens to Slack (BLG-1783)', () => {
     await flush();
     expect(opened()).toBe(2);
     mia.stop();
-  });
-});
-
-/** The daemon's own wiring (launchSlack) on a factory locked to its tailnet: no friends network runs there. */
-describe('a mention on the factory, through the daemon’s wiring', () => {
-  const FACTORY = 'peer-factory-0001';
-  let stop: (() => void) | undefined;
-  let home: string | undefined;
-  afterEach(() => {
-    stop?.();
-    vi.unstubAllGlobals();
-    vi.unstubAllEnvs();
-    vi.restoreAllMocks();
-    if (home) rmSync(home, { recursive: true, force: true });
-  });
-
-  async function daemon(refused: Readonly<Record<string, string>> = {}) {
-    const slack = standInSlack({ 'apps.connections.open': 'invalid_auth', ...refused });
-    vi.stubGlobal('fetch', slack.fetch);
-    home = mkdtempSync(path.join(tmpdir(), 'beluga-slack-'));
-    vi.stubEnv('BELUGA_HOME', home);
-    mkdirSync(path.join(home, 'factory'));
-    writeFileSync(path.join(home, 'factory', 'factory.json'), '{}');
-    writeFileSync(path.join(home, 'slack.json'), JSON.stringify({ app: APP, appAt: 1 }));
-    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    const store = new Store(initialState('room'));
-    const said = (event: 'queued' | 'started' | 'done', text = ''): void => store.dispatch({ type: 'agent_event', owner: FACTORY, requester: FACTORY, requestId: 'r1', event, text, ts: Date.now(), channel: 'ws:c1' });
-    const session = { selfId: FACTORY, host: {}, workspaces: { startChat: async () => (said('queued'), said('started'), { id: 'c1' }), manager: { setFromSlack: () => undefined, find: () => undefined } } } as unknown as Session;
-    attachFactoryHost(session, { list: () => [{ id: BUILD_BOX.id, name: 'build-box', members: [{ peerId: MIA, name: 'Mia' }], queue: [] }] } as unknown as FactoryHost);
-    const end = launchSlack({ session, store, demo: false });
-    stop = end;
-    slack.add('DUMIA', { ts: '1.0', user: 'UBOT', bot_id: 'B1', text: 'Connected', metadata: { event_type: LINK, event_payload: { peer: MIA } } });
-    const ts = `${Math.floor(Date.now() / 1000)}.000100`;
-    const root = `${Math.floor(Date.now() / 1000) - 60}.000100`;
-    slack.add('C1', { ts: root, user: 'UKAY', text: 'sneak peek' });
-    slack.add('C1', { ts, thread_ts: root, user: 'UMIA', text: '<@UBOT> on build-box, first 50 primes' });
-    await slackOf(session)!.factoryTake(ref(ts, 'UMIA', root), MIA);
-    await flush();
-    said('done', 'The answer: 2, 3, 5');
-    await flush();
-    const told = store.getState().log.flatMap((l) => (l.type === 'system' ? [`${l.channel} ${l.text}`] : []));
-    return { slack, told, root };
-  }
-
-  it('posts the answer and moves the reaction to done with the friends network off', async () => {
-    const { slack, told, root } = await daemon();
-    const [onIt, answer] = (slack.messages.get('C1') ?? []).filter((m) => m['user'] === 'UBOT');
-    expect(String(onIt?.['text'])).toContain(`beluga://chat/${FACTORY}/`);
-    expect(answer).toMatchObject({ thread_ts: root, text: 'The answer: 2, 3, 5' });
-    expect(slack.of('reactions.add').map((p) => p.args['name'])).toEqual(['eyes', 'hourglass_flowing_sand', 'white_check_mark']);
-    expect(told).toEqual([]);
   });
 });

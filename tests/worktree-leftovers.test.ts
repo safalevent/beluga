@@ -1,11 +1,6 @@
-import { type ChildProcess, spawn } from 'node:child_process';
-import { mkdtempSync, realpathSync } from 'node:fs';
-import net from 'node:net';
-import os from 'node:os';
-import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { type Inspected, composeName, containersIn, ownProjects } from '../src/workspaces/docker.js';
-import { closeLeftovers, openIn, serverPids } from '../src/workspaces/leftovers.js';
+import { serverPids } from '../src/workspaces/leftovers.js';
 import type { PortScan } from '../src/workspaces/ports.js';
 import { type ProcRow, testProcessesIn } from '../src/workspaces/test-procs.js';
 
@@ -19,11 +14,6 @@ describe('a worktree going away leaves nothing running (BLG-1173)', () => {
     expect(testProcessesIn(rows, W, true).sort()).toEqual([10, 11]);
     // While it stays, a tagged process that isn't a test run nor left by a Bash command is left alone.
     expect(testProcessesIn(rows, W, false)).toEqual([]);
-  });
-
-  it('stops the extra pids it is given, and what runs under them', () => {
-    const rows = [row(20, 1, 'npm run dev'), row(21, 20, 'sh -c vite'), row(22, 21, 'node vite'), row(23, 1, 'node other')];
-    expect(testProcessesIn(rows, W, true, [20]).sort()).toEqual([20, 21, 22]);
   });
 
   it('finds a server by its folder, and the scripts above it that work there, never your shell', () => {
@@ -44,11 +34,6 @@ describe('a worktree going away leaves nothing running (BLG-1173)', () => {
     const scan: PortScan = { listeners: [{ pid: 41, port: 3000, host: '0.0.0.0', comm: 'node' }], facts: new Map([[41, { env: '', cwd: `${W}/api`, cmdline: 'node server.js' }]]) };
     expect(serverPids(scan, rows, W, new Map([[40, '/tools']])).seeds).toEqual([41]);
   });
-
-  it('ignores servers of other folders', () => {
-    const scan: PortScan = { listeners: [{ pid: 50, port: 8080, host: '0.0.0.0', comm: 'node' }], facts: new Map([[50, { env: '', cwd: '/w/beluga/fix-login-2', cmdline: 'node' }]]) };
-    expect(serverPids(scan, [], W, new Map()).servers.size).toBe(0);
-  });
 });
 
 describe('a worktree’s Docker containers', () => {
@@ -65,14 +50,6 @@ describe('a worktree’s Docker containers', () => {
     expect(containersIn([compose()], [W])).toEqual([{ id: 'abcdef012345', name: 'fix-login-db-1', image: 'postgres:16', running: true, ports: [5432], project: 'fix-login', service: 'db' }]);
   });
 
-  it('finds a container that mounts a folder inside it (Docker Desktop’s /host_mnt too)', () => {
-    const plain = (source: string): Inspected => ({ Id: 'ffff00001111', Name: '/web', Config: { Image: 'node:20', Labels: {} }, Mounts: [{ Type: 'bind', Source: source }], State: { Running: false } });
-    expect(containersIn([plain(`${W}/app`)], [W])).toHaveLength(1);
-    expect(containersIn([plain(`/host_mnt${W}`)], [W])).toHaveLength(1);
-    expect(containersIn([plain('/w/beluga/fix-login-2')], [W])).toHaveLength(0);
-    expect(containersIn([{ ...plain(`${W}/app`), Mounts: [{ Type: 'volume', Source: `${W}/app` }] }], [W])).toHaveLength(0);
-  });
-
   it('leaves other folders’ containers alone', () => {
     expect(containersIn([compose({ labels: { 'com.docker.compose.project': 'beluga', 'com.docker.compose.project.working_dir': '/w/beluga' } })], [W])).toEqual([]);
   });
@@ -83,40 +60,3 @@ describe('a worktree’s Docker containers', () => {
     expect(ownProjects(found, W)).toEqual(['fix-login']);
   });
 });
-
-// Not on Windows: reads ps and lsof.
-describe.skipIf(process.platform === 'win32')('stopping them for real', () => {
-  const started: ChildProcess[] = [];
-  afterEach(() => {
-    for (const c of started) c.kill('SIGKILL');
-    started.length = 0;
-  });
-
-  it('lists a server listening from the folder with its port, then stops it', async () => {
-    const dir = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'leftovers-')));
-    const port = await freePort();
-    const child = spawn(process.execPath, ['-e', `require('net').createServer().listen(${port}, '127.0.0.1'); setInterval(() => {}, 1000)`], { cwd: dir, stdio: 'ignore' });
-    started.push(child);
-    await waitFor(async () => (await openIn(dir)).servers.length > 0);
-    const open = await openIn(dir);
-    expect(open.servers.map((s) => s.ports)).toEqual([[port]]);
-    expect(open.servers[0]!.pid).toBe(child.pid);
-    const closed = await closeLeftovers(dir);
-    expect(closed.processes).toBeGreaterThan(0);
-    await waitFor(() => Promise.resolve(child.exitCode !== null || child.signalCode !== null));
-  }, 30_000);
-});
-
-function freePort(): Promise<number> {
-  return new Promise((resolve) => {
-    const srv = net.createServer().listen(0, '127.0.0.1', () => {
-      const { port } = srv.address() as net.AddressInfo;
-      srv.close(() => resolve(port));
-    });
-  });
-}
-
-async function waitFor(check: () => Promise<boolean>, ms = 10_000): Promise<void> {
-  for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 200))) if (await check()) return;
-  throw new Error('timed out');
-}

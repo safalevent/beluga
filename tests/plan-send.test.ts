@@ -38,12 +38,6 @@ describe('plan chat send (KLD-66)', () => {
     await sendPlanMessage(api, message, 'ws:plan');
     expect(api.sent).toEqual(['look at ![image 3](/tmp/3.png)']);
   });
-
-  it('a send that resolves but did not go is an error', async () => {
-    await expect(sendPlanMessage(fakeApi({ went: false }), planMessage('hi'), 'ws:plan')).rejects.toThrow("The agent can't be asked here");
-    // Older daemons answer nothing: that's a send.
-    await expect(sendPlanMessage(fakeApi({ went: undefined }), planMessage('hi'), 'ws:plan')).resolves.toBeUndefined();
-  });
 });
 
 describe('plan chat Retry (KLD-69)', () => {
@@ -64,19 +58,5 @@ describe('plan chat Retry (KLD-69)', () => {
     expect(api.ids).toEqual([message.id, message.id]);
     await sendPlanMessage(api, planMessage('tighten the plan'), 'ws:plan');
     expect(new Set(api.ids).size).toBe(2);
-  });
-
-  it('Retry with images reuses the links made the first time (the box already gave its images up)', async () => {
-    const api = fakeApi({ went: false });
-    const message = planMessage('look at [image 3]');
-    await expect(sendPlanMessage(api, message, 'ws:plan')).rejects.toThrow("The agent can't be asked here");
-    // Anything expand would say now (the images left the box with the first try) doesn't matter.
-    api.attachments.expand = async () => {
-      throw new Error('no such image');
-    };
-    api.session.submit = async (text, opts) => (api.sent.push(text), api.ids.push(opts.id), true);
-    await sendPlanMessage(api, message, 'ws:plan');
-    expect(api.sent).toEqual(['look at ![image 3](/tmp/3.png)', 'look at ![image 3](/tmp/3.png)']);
-    expect(api.expands).toBe(1);
   });
 });

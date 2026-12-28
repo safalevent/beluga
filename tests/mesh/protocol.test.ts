@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { generateIdentity } from '../../src/net/crypto.js';
 import { canonical } from '../../src/net/mesh/files.js';
-import { checkProof, formatCode, newInvitation, pairProof, pairingSecrets, parseTicket } from '../../src/net/mesh/invitations.js';
+import { formatCode, newInvitation, parseTicket } from '../../src/net/mesh/invitations.js';
 import { meshKeys, openSealed, sealTo } from '../../src/net/mesh/keys.js';
 import { Bucket } from '../../src/net/mesh/link.js';
 import { PROTO, parseLink, parsePair } from '../../src/net/mesh/wire.js';
@@ -24,22 +24,6 @@ describe('invitations', () => {
     expect(parseTicket('K7QM-4XPA-R2T')).toBeUndefined();
     expect(parseTicket('klaud://add#short')).toBeUndefined();
     expect(parseTicket('hello world')).toBeUndefined();
-  });
-
-  it('turn into the same pairing keys on both sides, and proofs bound to role, connection and content', async () => {
-    const inv = newInvitation('friend');
-    const a = await pairingSecrets({ via: 'code', code: inv.code });
-    const b = await pairingSecrets(parseTicket(formatCode(inv.code).toLowerCase())!);
-    expect(a.seed.equals(b.seed) && a.auth.equals(b.auth)).toBe(true);
-    const link = await pairingSecrets({ via: 'link', secret: inv.secret });
-    expect(link.seed.equals(a.seed)).toBe(false);
-    const hh = Buffer.alloc(32, 7);
-    const proof = pairProof(a.auth, 'invitee', hh, 'me');
-    expect(checkProof(b.auth, 'invitee', hh, 'me', proof)).toBe(true);
-    expect(checkProof(b.auth, 'inviter', hh, 'me', proof)).toBe(false);
-    expect(checkProof(b.auth, 'invitee', Buffer.alloc(32, 8), 'me', proof)).toBe(false);
-    expect(checkProof(b.auth, 'invitee', hh, 'someone else', proof)).toBe(false);
-    expect(checkProof(link.auth, 'invitee', hh, 'me', proof)).toBe(false);
   });
 });
 

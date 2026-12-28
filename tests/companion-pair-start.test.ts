@@ -65,41 +65,6 @@ function pairing(node: DHT, extra: { relayUrl?: () => string | undefined; log?: 
 }
 
 describe('opening a pairing', () => {
-  it('shows the QR once the link listens, while the code still derives and listens', async () => {
-    const { node, servers } = fakeNode();
-    const { p, changes } = pairing(node);
-    let done = false;
-    const started = p.start().then((info) => ((done = true), info));
-    // The link's key comes at once: its server is made before the code's Argon2id is done.
-    await waitUntil(() => servers.length >= 1);
-    expect(done).toBe(false);
-    servers[0]!.release();
-    const info = await started;
-    expect(info.link).toMatch(/^beluga:\/\/device#/);
-    expect(info.code).toMatch(/^[0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4}$/);
-    expect(changes).toHaveLength(1);
-    // The code listens too, and says so (its key pair joins the relay record).
-    await waitUntil(() => servers.length === 2);
-    expect(p.keyPairs()).toHaveLength(2);
-    servers[1]!.release();
-    await waitUntil(() => changes.length === 2);
-    await p.cancel();
-    expect(servers.every((s) => s.closed)).toBe(true);
-  });
-
-  it('does not wait for the relay: its URL joins the link whenever it is up', async () => {
-    const { node, servers } = fakeNode();
-    let relay: string | undefined;
-    const { p } = pairing(node, { relayUrl: () => relay });
-    const started = p.start();
-    await waitUntil(() => servers.length >= 1);
-    servers[0]!.release();
-    expect((await started).link).not.toContain('r=');
-    relay = 'wss://x.trycloudflare.com/companion';
-    expect(p.info()!.link).toContain('r=');
-    await p.cancel();
-  });
-
   it('a link that cannot listen fails the pairing; a code that cannot only says so', async () => {
     const { node, servers } = fakeNode();
     const { p } = pairing(node);

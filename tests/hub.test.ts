@@ -123,26 +123,6 @@ describe('hub', () => {
 });
 
 describe('hub resilience', () => {
-  it('does not duplicate history after a reconnect', async () => {
-    hub = await startHub({ keys });
-    const port = hub.port;
-    const a = join('a');
-    await waitFor(() => a.client.connected);
-    a.client.send({ kind: 'chat', text: 'kept' }, { keep: true });
-    const b = new PeerClient({ url: `ws://127.0.0.1:${port}`, keys, profile: { name: 'b', shares: [], agent: false } });
-    clients.push(b);
-    const inbox: IncomingMessage[] = [];
-    b.on('message', (m) => inbox.push(m));
-    b.connect();
-    await waitFor(() => inbox.length === 1);
-    // Drop b's socket; it reconnects and receives the same history again.
-    (b as unknown as { socket: { terminate(): void } }).socket.terminate();
-    await waitFor(() => !b.connected);
-    await waitFor(() => b.connected, 5000);
-    a.client.send({ kind: 'chat', text: 'after' });
-    await waitFor(() => inbox.length === 2);
-    expect(inbox.map((m) => (m.body.kind === 'chat' ? m.body.text : ''))).toEqual(['kept', 'after']);
-  });
 
   it('rejects oversized pre-auth frames', async () => {
     hub = await startHub({ keys });

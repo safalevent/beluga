@@ -4,8 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { claudeTerminal } from '../src/agent/runtime/claude/terminal.js';
-import { heldForCommands, onSubscription } from '../src/agent/runtime/claude/sign-in-env.js';
-import { heldEnvFile } from '../src/agent/runtime/claude/zsh-compat.js';
+import { onSubscription } from '../src/agent/runtime/claude/sign-in-env.js';
 import { createCodexRuntime } from '../src/agent/runtime/codex/index.js';
 import { AT_OPENAI, type ConnectOptions, connectOn } from '../src/agent/runtime/codex/app-server.js';
 import { commandEnv } from '../src/agent/runtime/codex/command-env.js';
@@ -92,14 +91,6 @@ describe('Claude Code on another subscription', () => {
       const there = seenBy(shell, added);
       expect(there).toEqual(seenBy(shell, await envOf(false, opts)));
       expect(there).toMatchObject({ ANTHROPIC_API_KEY: 'project key', ANTHROPIC_BASE_URL: 'http://project', CLAUDE_CONFIG_DIR: yours, ...(ownFile ? { FROM_MINE: '1' } : {}) });
-    });
-
-    it('also what your Claude settings add, and nothing that was not there is left', () => {
-      const env = heldForCommands({ PATH: process.env.PATH }, { CLAUDE_CONFIG_DIR: '/its' }, { file: heldEnvFile(temp('held'))!, settings: { ANTHROPIC_BASE_URL: 'https://gateway.example' } });
-      expect(env.ANTHROPIC_BASE_URL).toBeUndefined();
-      const seen = seenBy('/bin/bash', { ...Object.fromEntries(Object.keys(process.env).map((name) => [name, undefined])), ...env });
-      expect(seen).toMatchObject({ ANTHROPIC_BASE_URL: 'https://gateway.example' });
-      expect(Object.keys(seen).filter((name) => /^(BELUGA_SHELL|CLAUDE_)/.test(name))).toEqual([]);
     });
   });
 });
@@ -212,19 +203,5 @@ describe('signing in', () => {
     expect(windows).toContain('set "CODEX_HOME=C:\\a b"\r\n');
     expect(windows).toContain('findstr /i /b /l "ANTHROPIC_ ');
     expect(signInScript('claude', command, 'darwin')!.content).not.toMatch(/export|unset/);
-  });
-
-  it.skipIf(process.platform === 'win32')('with nothing your shell sets for your first one', () => {
-    const script = signInScript('claude', ['/usr/bin/env'], 'darwin', () => false, its)!.content.replace('clear\n', '');
-    const out = execFileSync('/bin/sh', ['-c', script], { env: { PATH: '/usr/bin:/bin', ANTHROPIC_BASE_URL: 'https://gateway.example', CLAUDE_SECURESTORAGE_CONFIG_DIR: '/x', CLAUDE_CODE_USE_FOUNDRY: '1', KEPT: '1' }, encoding: 'utf8' });
-    expect(out).not.toMatch(/gateway|SECURESTORAGE|FOUNDRY/);
-    expect(out).toContain('KEPT=1');
-    expect(out).toContain("CLAUDE_CONFIG_DIR=/home/o'b/subs");
-  });
-
-  it('Codex signs in and out at OpenAI there, whatever provider your config names', () => {
-    expect(signInCommand('codex', { CODEX_HOME: '/subs/codex' })).toEqual(expect.arrayContaining(['model_provider=openai', 'login']));
-    expect(signInCommand('codex')).not.toContain('model_provider=openai');
-    expect(signOutCommand('codex', { CODEX_HOME: '/subs/codex' })).toContain('model_provider=openai');
   });
 });

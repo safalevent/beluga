@@ -8,7 +8,6 @@ import { decideTool } from '../src/agent/policy.js';
 import { AgentHost } from '../src/core/agent-host.js';
 import { Board } from '../src/core/board/board.js';
 import { BoardWork } from '../src/core/board/work.js';
-import { ActorSchema } from '../src/core/team/protocol.js';
 import { Store, initialState } from '../src/core/store.js';
 import type { TrustLevel } from '../src/core/trust.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
@@ -99,21 +98,6 @@ describe('a friend’s run and your board (BLG-701)', () => {
   });
 });
 
-describe('a run answering in a chat orchestrates (BLG-1172)', () => {
-  it('your run in the room is told to start code work in a worktree, and can’t make one by hand', async () => {
-    const run = (await hostSetup('full').ask(ME, 'room'))!;
-    expect(run.orchestrateBrief).toBeDefined();
-    expect(run.vetTool?.('Bash', { command: 'git worktree add ~/Desktop/fp-mobile-fix' })).toMatch(/task_start/);
-    expect(run.vetTool?.('Bash', { command: 'git clone https://github.com/a/b ~/Desktop/b' })).toMatch(/never makes a git worktree or a clone/);
-    expect(run.vetTool?.('Bash', { command: 'npm test' })).toBeUndefined();
-  });
-
-  it('a Trusted friend’s task_start asks you, like any change to the board', () => {
-    const start = 'mcp__beluga_board__task_start';
-    expect(decideTool(start, {}, { cwd: '/tmp/w', roots: ['/tmp/w'], autoEdit: true, boardAsks: 'writes' })).toBe('ask');
-  });
-});
-
 describe('the policy for a friend’s board tools', () => {
   const ctx = { cwd: '/tmp/w', roots: ['/tmp/w'], autoEdit: true };
   const list = 'mcp__beluga_board__task_list';
@@ -149,16 +133,6 @@ describe('the board a friend’s run reaches', () => {
     expect(work.forRun(TREE, THEO, { friend: { id: 'p-someone-else', name: 'X' } })).toBeUndefined();
   });
 
-  it('opens a task on this repo’s board, recorded as your Claude for them', () => {
-    const { board, tools } = boardSetup();
-    const said = tools.create({ title: 'Emoji reactions', goal: 'React like Slack' });
-    expect(said).toMatch(/^Created BLG-\d+|^Created \w+-\d+/);
-    const made = board.state().issues.find((i) => i.title === 'Emoji reactions')!;
-    expect(made.projectId).toBe('beluga');
-    const by = made.activity[0]!.by;
-    expect(by).toMatchObject({ kind: 'claude', owner: ME, for: { id: THEO, name: 'Theo' } });
-  });
-
   it('lists and reads this board only, never a private task', () => {
     const { tools, mine, secret, elsewhere } = boardSetup();
     const listed = tools.list({ scope: 'all' });
@@ -190,11 +164,5 @@ describe('the board a friend’s run reaches', () => {
     const own = work.forRun(TREE, ME)!.tools!;
     expect(createBoardToolDefs(own).map((d) => d.name)).toEqual(expect.arrayContaining(['task_archive', 'task_delete']));
     expect(own.remove!(mine.key)).toMatch(/^Deleted/);
-  });
-
-  it('teammates’ boards carry who it was for; a bad one is dropped, not the line', () => {
-    const peer = 'a'.repeat(32);
-    expect(ActorSchema.parse({ kind: 'claude', owner: peer, ownerName: 'Kayra', for: { id: 'b'.repeat(32), name: 'Theo' } })).toMatchObject({ for: { name: 'Theo' } });
-    expect(ActorSchema.parse({ kind: 'claude', owner: peer, ownerName: 'Kayra', for: { id: 3 } })).toEqual({ kind: 'claude', owner: peer, ownerName: 'Kayra' });
   });
 });

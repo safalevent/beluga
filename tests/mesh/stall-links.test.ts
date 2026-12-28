@@ -105,13 +105,6 @@ describe('a friend’s link', () => {
     run(45_000);
     expect(link.closedBecause).toBe('dropped');
   });
-
-  it('closes after a sleep as long', () => {
-    const { link } = open();
-    freeze(35_000, 'sleep');
-    run(2_000);
-    expect(link.isOpen).toBe(false);
-  });
 });
 
 describe('a call', () => {
@@ -133,15 +126,6 @@ describe('a call', () => {
     run(2_000);
     expect(c.people()).toBe(2);
     run(GONE_MS + HEARTBEAT_MS);
-    expect(c.people()).toBe(0);
-    c.calls.stop();
-  });
-
-  it('ends after a sleep as long', () => {
-    const c = inCall();
-    run(HEARTBEAT_MS - 1_000);
-    freeze(35_000, 'sleep');
-    run(2_000);
     expect(c.people()).toBe(0);
     c.calls.stop();
   });

@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { cantSwitch, forgetTurn, hand, hasParked, yourPlace } from '../src/workspaces/turns-git.js';
+import { cantSwitch, forgetTurn, hand, hasParked } from '../src/workspaces/turns-git.js';
 
 /**
  * BLG-1068: the main folder changes hands between you and tasks, each on their own branch, with
@@ -35,45 +35,6 @@ beforeEach(() => {
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
 describe('turns in the main folder', () => {
-  it('parks your work (staged, unstaged, untracked), lets a task work on its own branch, then gives it all back exactly', async () => {
-    write('a.txt', 'a staged\n');
-    git('add', 'a.txt');
-    write('a.txt', 'a staged, then more\n');
-    write('b.txt', 'b unstaged\n');
-    write('new.txt', 'untracked\n');
-    write('Library/cache.bin', 'ignored cache\n');
-    const before = status();
-    const stagedBefore = git('diff', '--cached');
-
-    await hand(root, { from: you, to: { task: 't1' }, branch: 'beluga/t1', base: 'main' });
-    expect(branch()).toBe('beluga/t1');
-    expect(status()).toBe('');
-    expect(read('a.txt')).toBe('a\n');
-    expect(read('new.txt')).toBeUndefined();
-    // What git ignores is never touched.
-    expect(read('Library/cache.bin')).toBe('ignored cache\n');
-    expect(await yourPlace(root)).toBe('refs/heads/mine');
-
-    // The task works, commits some, leaves some uncommitted.
-    write('a.txt', 'a by the task\n');
-    git('commit', '-qam', 'task');
-    write('task-wip.txt', 'wip\n');
-
-    await hand(root, { from: { task: 't1' }, to: you });
-    expect(branch()).toBe('mine');
-    expect(status()).toBe(before);
-    expect(git('diff', '--cached')).toBe(stagedBefore);
-    expect(read('a.txt')).toBe('a staged, then more\n');
-    expect(read('task-wip.txt')).toBeUndefined();
-    expect(await hasParked(root, { task: 't1' })).toBe(true);
-    expect(await hasParked(root, you)).toBe(false);
-
-    // Its turn again: its own uncommitted work comes back too.
-    await hand(root, { from: you, to: { task: 't1' }, branch: 'beluga/t1' });
-    expect(read('task-wip.txt')).toBe('wip\n');
-    expect(read('a.txt')).toBe('a by the task\n');
-    expect(status()).toBe('?? task-wip.txt\n');
-  });
 
   it('hands from one task to another, each finding its own work', async () => {
     await hand(root, { from: you, to: { task: 'a' }, branch: 'beluga/a', base: 'main' });

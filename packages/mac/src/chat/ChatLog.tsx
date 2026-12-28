@@ -34,6 +34,7 @@ import { JUMP_LOST_TEXT, JUMP_MARK_MS, JUMP_TTL_MS, chatJumpState } from '@belug
 import { meOn } from '@beluga/shared/factory.js';
 import { writerOf } from '@beluga/shared/written-by.js';
 import { useFactoryHere, useFactoryItem } from '../factory/item/use-factory-item.js';
+import { cardsOf, joinMovedTurns } from '@beluga/shared/joined-turns.js';
 import { asSent, placeSteered, steeredMessages } from '@beluga/shared/claude-notices.js';
 import { inYourQueue } from '@beluga/ui/compose.js';
 import { type ThreadStart, threadStarts } from '../threads/threads-model.js';
@@ -220,7 +221,9 @@ export function ChatLog({ channel, empty, ahead, starting: startingHere = false 
   // One Claude hasn't read yet waits at the very bottom, below the working line; once read, it's where Claude read it.
   const around = useMemo(() => placeSteered(steered.notes.size ? sent.filter((l) => !steered.notes.has(l.id)) : sent, steered), [sent, steered]);
   const tasks = useApp((st) => tasksIn(st, channel), sameItems);
-  const placed = useMemo(() => placeTasks(around.rows, tasks), [around, tasks]);
+  // A request that moved into a worktree is one card, not one per run (shared/joined-turns.ts).
+  const joined = useMemo(() => joinMovedTurns(around.rows), [around]);
+  const placed = useMemo(() => placeTasks(joined, tasks), [joined, tasks]);
   // A card's tasks stay the same list while they're the same tasks, so its memo holds.
   const turnTasks = useRef<ReadonlyMap<string, readonly TaskView[]>>(undefined);
   const inTurn = useMemo(() => (turnTasks.current = keepSameLists(turnTasks.current, placed.inTurn)), [placed]);
@@ -328,7 +331,7 @@ export function ChatLog({ channel, empty, ahead, starting: startingHere = false 
   const [marked, setMarked] = useState<React.Key | undefined>(undefined);
   const [waited, setWaited] = useState(0);
   // Which part of a split turn each row is: a hit on a turn goes to its answer, in the tail.
-  const jumpRows = useMemo(() => shown.map((x) => ({ id: x.row.id, ts: x.row.ts, side: x.part?.side })), [shown]);
+  const jumpRows = useMemo(() => shown.map((x) => ({ id: x.row.id, ts: x.row.ts, side: x.part?.side, ...(x.row.type === 'agent' && x.row.joined ? { runs: cardsOf(x.row) } : {}) })), [shown]);
   useEffect(() => {
     const next = chatJumpState(jump, channel, jumpRows, Date.now());
     if (next.state === 'none') return;
@@ -394,7 +397,7 @@ export function ChatLog({ channel, empty, ahead, starting: startingHere = false 
   const go = (index: number): void => {
     stick.current = false;
     const id = items[index]?.id;
-    virtualizer.scrollToIndex(Math.max(0, rows.findIndex((r) => r.id === id)), { align: 'center' });
+    virtualizer.scrollToIndex(Math.max(0, rows.findIndex((r) => r.id === id || (r.type === 'agent' && cardsOf(r).some((c) => c.id === id)))), { align: 'center' });
   };
 
   return (
@@ -426,7 +429,7 @@ export function ChatLog({ channel, empty, ahead, starting: startingHere = false 
                 ) : item.type === 'chat' ? (
                   <ChatRow item={item} continued={continued(v.index)} ends={!continued(v.index + 1)} mine={item.from === selfId} yours={writerOf(item, viewer).mine} steer={steered.waiting.get(item.id)} read={steered.read.has(item.id)} />
                 ) : item.type === 'agent' ? (
-                  <AgentCard item={item} answering={notices.get(item.requestId)} tasks={part?.side === 'head' || part?.side === 'live' ? undefined : inTurn.get(item.id)} latest={item.id === latest} part={part} working={shown[v.index]?.working} subs={shown[v.index]?.subs} />
+                  <AgentCard item={item} answering={notices.get(cardsOf(item)[0]!.requestId)} tasks={part?.side === 'head' || part?.side === 'live' ? undefined : inTurn.get(item.id)} latest={cardsOf(item).at(-1)!.id === latest} part={part} working={shown[v.index]?.working} subs={shown[v.index]?.subs} />
                 ) : item.type === 'shell' ? (
                   <ShellCard item={item} />
                 ) : isCompactItem(item) ? (

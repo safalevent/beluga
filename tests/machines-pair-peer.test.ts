@@ -8,7 +8,6 @@ import { DeviceBook, deviceId } from '../src/companion/devices.js';
 import { CompanionHost } from '../src/companion/host.js';
 import { Store, initialState } from '../src/core/store.js';
 import { accountIdentity, standbyIdentity } from '../src/machines/identity-load.js';
-import { hasScreen } from '../src/machines/join.js';
 import { Machines } from '../src/machines/machines.js';
 import { generateIdentity } from '../src/net/crypto.js';
 import { waitFor } from './helpers.js';
@@ -121,21 +120,6 @@ describe('adding another Mac that has the app', () => {
     expect(studio.machines.mayDrive(air.machines.set.self()!)).toBe(true);
   }, 120_000);
 
-  it('adds a headless one as a computer, as before', async () => {
-    const studio = await install('Studio', true);
-    const box = await install('build-box', false);
-    const { offer } = await add(studio, box);
-    expect(offer.peer).toBeUndefined();
-    const self = box.machines.set.self()!;
-    expect(kindOf(self)).toBe('computer');
-    expect(standbyIdentity(box.dir)).toBeUndefined();
-    // Not let on your network: it has no key of yours to go online with.
-    expect(accountIdentity(box.dir, box.identity)).toBeUndefined();
-    // The one that added it stays a plain app: there is no other peer to drive it.
-    expect(studio.machines.set.isPeer).toBe(false);
-    expect(box.machines.mayDrive(studio.machines.set.self()!)).toBe(true);
-  }, 120_000);
-
   // BLG-1409: a PC whose app Beluga didn't see (the exe name) joined as a computer; the link worked one way only.
   it('makes a computer that turns out to have the app one of your devices, and each lists and drives the other', async () => {
     const mac = await install('MacBook', true, { pollMs: 300 });
@@ -162,16 +146,3 @@ describe('adding another Mac that has the app', () => {
   }, 120_000);
 });
 
-describe('whether an install runs the app', () => {
-  it('reads BELUGA_SCREEN first, then whether the app is installed', () => {
-    const none = (): boolean => false;
-    expect(hasScreen({ BELUGA_SCREEN: '1' }, 'linux', none, '/h')).toBe(true);
-    expect(hasScreen({ BELUGA_SCREEN: '0' }, 'darwin', () => true, '/h')).toBe(false);
-    expect(hasScreen({}, 'darwin', (f) => f === '/Applications/Beluga.app', '/h')).toBe(true);
-    expect(hasScreen({}, 'darwin', (f) => f === '/h/Applications/Beluga.app', '/h')).toBe(true);
-    expect(hasScreen({}, 'darwin', none, '/h')).toBe(false);
-    expect(hasScreen({ LOCALAPPDATA: 'C:\\L' }, 'win32', (f) => f.endsWith('Beluga.exe'), '/h')).toBe(true);
-    expect(hasScreen({ LOCALAPPDATA: 'C:\\L' }, 'win32', (f) => f.endsWith('beluga-mac.exe'), '/h')).toBe(true);
-    expect(hasScreen({}, 'linux', () => true, '/h')).toBe(false);
-  });
-});

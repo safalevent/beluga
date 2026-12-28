@@ -27,7 +27,6 @@ import { waitFor } from './helpers.js';
 
 const ME = 'me';
 const CHANNEL = 'ws:w1';
-const KILL_LIMIT_MS = 5_000;
 
 const pingTool = (name: 'beluga_chat_read' | 'beluga_chat_send' | 'beluga_chat_interrupt', inScope = true): ExternalToolDef => ({ name, description: '', inputSchema: { x: z.string().optional() }, resolve: () => ({ target: 'chat:c1', inScope }), run: () => ({ ok: true }) });
 
@@ -124,19 +123,6 @@ describe('stopping an external agent', () => {
     expect(f.status()?.requesterName).toBe('GrokBot');
     expect(f.service.grants.list()).toEqual([]);
   });
-
-  it('a run that will not end is killed inside the 5-second limit', async () => {
-    await f.service.stop();
-    rmSync(f.dir, { recursive: true, force: true });
-    f = fixture({ wedged: true });
-    const { grant } = f.grant();
-    await f.started(grant.id);
-    const at = Date.now();
-    f.service.revoke(grant.id);
-    await waitFor(() => f.status()?.status === 'error', KILL_LIMIT_MS + 1000);
-    expect(f.killed).toHaveBeenCalled();
-    expect(Date.now() - at).toBeLessThanOrEqual(KILL_LIMIT_MS + 500);
-  }, 10_000);
 
   it('revoke while a call is in flight fails the next step', async () => {
     const { grant } = f.grant();

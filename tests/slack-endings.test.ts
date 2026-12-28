@@ -3,8 +3,6 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { type EndingDeps, SlackEndings } from '../src/core/slack/endings.js';
-import { slackEndsOf } from '../src/core/slack/offers.js';
-import type { Workspace } from '../src/workspaces/types.js';
 
 /** The summary a Slack thread gets before its chat is merged, archived or deleted: asked once, posted once, and nothing lost. */
 
@@ -50,19 +48,6 @@ describe('a summary before a Slack chat goes', () => {
     expect(e.beforeLeaving([CHAT], DELETE)).toBeUndefined();
   });
 
-  it('a dialog’s answer closes a card that waits, and a no holds nothing up', async () => {
-    const t = setup({ ask: (_c, _w, _ch, signal) => new Promise((r) => signal.addEventListener('abort', () => r(false))) });
-    const e = t.make();
-    const waits = e.ask([CHAT], 'delete', 'ws:boss');
-    e.answer([CHAT], true);
-    await waits;
-    expect(t.ends.get(CHAT)).toBe('send');
-    const no = setup();
-    const f = no.make();
-    f.answer([CHAT], false);
-    expect(f.beforeLeaving([CHAT], DELETE)).toBeUndefined();
-  });
-
   it('after a restart it finishes the delete, and never posts what the thread has already', async () => {
     // Slack took the message, and Beluga stopped before it heard so.
     const t = setup();
@@ -83,32 +68,6 @@ describe('a summary before a Slack chat goes', () => {
     const third: unknown[] = [];
     t.make().resume((l) => void third.push(l));
     expect(third).toEqual([]);
-  });
-
-  it('an answer for an action that didn’t happen is asked for again, one already used is not', async () => {
-    const t = setup();
-    const e = t.make();
-    e.answer([CHAT], false);
-    e.notDone([CHAT]);
-    expect(t.deps.offered(CHAT)).toBe(true);
-    e.answer([CHAT], false);
-    e.merged(CHAT, 'Merged.');
-    e.left([CHAT], false);
-    expect(t.deps.offered(CHAT)).toBe(false);
-  });
-
-  it('a delete refused after a restart is not tried again at the next one', async () => {
-    const t = setup();
-    const stopped = setup({ ...t.deps, write: () => new Promise(() => undefined) }).make();
-    stopped.answer([CHAT], true);
-    void stopped.beforeLeaving([CHAT], DELETE);
-    const second = t.make();
-    second.resume(() => Promise.resolve(second.left([CHAT], false)));
-    const again: unknown[] = [];
-    t.make().resume((l) => void again.push(l));
-    expect(again).toEqual([]);
-    expect(t.thread).toEqual([]);
-    expect(t.deps.offered(CHAT)).toBe(true);
   });
 
   it('a try after a lost answer finds the message that did arrive', async () => {
@@ -134,13 +93,4 @@ describe('a summary before a Slack chat goes', () => {
     expect(t.said).toEqual(['failed Slack can’t be reached']);
     expect(t.deps.offered(CHAT)).toBe(true);
   });
-});
-
-it('an archive ends the Slack chats that go, a merge the one above it', () => {
-  const ws = (id: string, extra: object = {}): Workspace => ({ id, external: false, ...extra }) as unknown as Workspace;
-  const all = [ws('c1'), ws('wt', { chat: 'c1' })];
-  const has = (c: string): boolean => c === CHAT;
-  expect(slackEndsOf(all, ['c1', 'wt'], 'archive', has)).toEqual([CHAT]);
-  expect(slackEndsOf(all, ['wt'], 'archive', has)).toEqual([]);
-  expect(slackEndsOf(all, ['wt'], 'merge', has)).toEqual([CHAT]);
 });

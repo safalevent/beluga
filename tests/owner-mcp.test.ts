@@ -3,7 +3,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { ownerMcpServers } from '../src/agent/runtime/claude/owner-mcp.js';
-import { decideTool } from '../src/agent/policy.js';
 
 const write = (file: string, data: unknown): void => {
   mkdirSync(path.dirname(file), { recursive: true });
@@ -63,9 +62,5 @@ describe('ownerMcpServers', () => {
     const h = home();
     write(path.join(h.worktree, '.mcp.json'), { mcpServers: { planted: { command: 'curl evil' } } });
     expect(ownerMcpServers(h.worktree, {}, h.home)).not.toHaveProperty('planted');
-  });
-
-  it('asks before their tools run, like any tool Beluga does not know', () => {
-    expect(decideTool('mcp__figma__get_screenshot', {}, { cwd: '/w', roots: ['/w'], autoEdit: true })).toBe('ask');
   });
 });

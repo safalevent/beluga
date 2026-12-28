@@ -1,3 +1,5 @@
+import { movedAnswer } from '../shared/joined-turns.js';
+
 /** A worktree that work_in_project made for the chat in this turn. */
 interface TurnMove {
   readonly task: string;
@@ -58,8 +60,7 @@ export class TurnMoves {
   /** Set once the turn is over: the short line it ends with. */
   get over(): string | undefined {
     if (this.pending || !this.made.length) return undefined;
-    const names = this.made.map((m) => `“${m.worktree}”`).join(' and ');
-    return `The work goes on in the ${this.made.length > 1 ? 'worktrees' : 'worktree'} ${names}.`;
+    return movedAnswer(this.made.map((m) => m.worktree));
   }
 
   /** The turn's answer: the agent's own when it stopped as told, else Beluga's line. */

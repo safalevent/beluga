@@ -62,11 +62,17 @@ export interface CoverView {
 }
 
 /** Why this factory can't cover for you, in words; undefined: it can. */
-export function cantCover(f: Pick<FactoryView, 'name' | 'you' | 'sentinels'>): string | undefined {
-  if (!f.sentinels) return `${f.name} runs an older Beluga: an admin updates it first`;
-  // Your own sign-in there only: never the factory's shared accounts.
-  if (!f.you.signIns.some((a) => COVER_AGENTS.has(a))) return `Sign in to your own agent on ${f.name} first`;
-  return undefined;
+export function cantCover(f: Pick<FactoryView, 'name' | 'sentinels'>): string | undefined {
+  return f.sentinels ? undefined : `${f.name} runs an older Beluga: an admin updates it first`;
+}
+
+/**
+ * The factory that covers without being asked to: the only one you run yourself. What goes there is
+ * then on a computer of yours. A team's factory, where another admin could read it, waits for your pick.
+ */
+export function ownFactory(all: ReadonlyArray<Pick<FactoryView, 'id' | 'name' | 'you' | 'members' | 'sentinels' | 'online'>>): string | undefined {
+  const mine = all.filter((f) => f.you.role === 'admin' && !f.members.some((m) => m.role === 'admin' && m.peerId !== f.you.peerId));
+  return mine.length === 1 && mine[0]!.online && !cantCover(mine[0]!) ? mine[0]!.id : undefined;
 }
 
 /** The agents a member can have a sign-in of their own for on a factory. */
@@ -82,6 +88,8 @@ export interface CoverContext {
   readonly plastic?: (projectId: string | undefined) => boolean;
   /** Another computer of yours runs it too, and doesn't tell the factory when it is on (an older Beluga, or it isn't in that factory). */
   readonly elsewhere?: (id: string) => boolean;
+  /** What this computer lacks for one, in words (can-run-here.ts): another of yours runs it, and tells the factory of it. */
+  readonly lacks?: (id: string) => string | undefined;
 }
 
 export const LOCAL_FILE: ReadonlySet<string> = new Set(['file', 'folder', 'sqlite']);
@@ -115,6 +123,8 @@ export function whyStays(s: Sentinel, ctx: Omit<CoverContext, 'items'>): string 
     default:
   }
   if (s.askedBy || s.from || s.team || s.friend) return 'It is not one of your own here';
+  const lacks = ctx.lacks?.(s.id);
+  if (lacks) return `Another computer of yours runs it: ${lacks} isn’t on this one`;
   if (ctx.elsewhere?.(s.id)) return 'Another computer of yours runs it too, and can’t tell the factory when it is on';
   for (const st of s.steps) {
     const why = whyStepStays(s, st, ctx, mine);
@@ -269,6 +279,8 @@ const MISSING: readonly RegExp[] = [
   /\$[A-Za-z_][A-Za-z0-9_]*(?:, \$[A-Za-z_][A-Za-z0-9_]*)* (?:isn[’']t|aren[’']t) set/,
   /\b(?:variable|environment variable) [\w$]+ (?:is not|isn[’']t) set|\b[A-Z][A-Z0-9_]{2,}: (?:unbound variable|parameter not set)/i,
   /^exit 127\b/,
+  // The project's database is named by a variable (views/database-url.ts).
+  /No database found: set /,
   /command not found|is not recognized as an internal|\bspawn \S+ ENOENT/i,
   /no such file or directory|\bENOENT\b|cannot find the (?:file|path) specified/i,
   /cannot find module|ModuleNotFoundError|no module named|ERR_MODULE_NOT_FOUND/i,

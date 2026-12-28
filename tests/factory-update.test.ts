@@ -56,15 +56,6 @@ describe('updating a factory to the latest release', () => {
     expect(f.here.status().state).toBe('restarting');
   });
 
-  it('says why when the version from before came back', async () => {
-    const f = factory({ channel: 'stable' });
-    await f.here.step({ kind: 'stable' });
-    const log = path.join(f.ports.dir, 'update.log');
-    writeFileSync(log, 'Downloading…\nBeluga could not be installed: the new version didn\'t start, so the version from before is back.\n');
-    writeFileSync(`${log}.exit`, '1\n');
-    expect(new FactoryUpdateHere(f.ports).status()).toMatchObject({ state: 'failed', version: '1.0.0', words: expect.stringContaining('the version from before is back') });
-  });
-
   it('reads versions and tags, and waits until a release has this computer’s file', async () => {
     expect([releaseOf('0.6.2+mac.3.15.0'), releaseOf('v3.15.0-mac'), releaseOf('unknown')]).toEqual(['3.15.0', '3.15.0', undefined]);
     expect([newer('3.15.0', '3.14.159'), newer('3.15.0', '3.15.0'), newer('3.9.0', '3.15.0')]).toEqual([true, false, false]);

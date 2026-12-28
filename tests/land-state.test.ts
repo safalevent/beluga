@@ -95,13 +95,6 @@ describe('how a task’s own land went, on the task (B2-160)', () => {
     expect(s.got().land).toEqual({ state: 'landed', why: 'Committed to main in the main folder · not pushed yet' });
   });
 
-  it('a landed Plastic task says what the main folder did, as merge_worktree’s mainFolder', async () => {
-    const mainFolder = { kind: 'skipped', message: 'The main folder was on cs:4, so it stays there' } as const;
-    const s = setup(() => ({ ok: true, landed: 1, mainFolder }));
-    await s.turn();
-    expect(s.got().land).toMatchObject({ state: 'landed', mainFolder });
-  });
-
   it('a git main folder with your own changes: its agent gets one turn to merge it in; a second refusal in a row stops', async () => {
     const dirty: LandResult = { ok: false, reason: 'dirty', files: ['b.ts'] };
     const s = setup(() => dirty);

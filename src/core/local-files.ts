@@ -2,7 +2,7 @@ import { existsSync, promises as fs, statSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { readJson, writeJson } from '../net/mesh/files.js';
-import { isDotenvPath, isNeverSent, isSecretPath } from './shares.js';
+import { isDotenvPath, isNeverSent, isSecretPath, lookAhead } from './shares.js';
 import { freeName, moveToTrash } from './sync/fs-ops.js';
 import { THIS_COMPUTER } from '../shared/assistant.js';
 
@@ -67,9 +67,10 @@ export class LocalFiles {
     private readonly home?: string,
   ) {}
 
-  private checked(abs: string): string {
+  private async checked(abs: string): Promise<string> {
     if (!path.isAbsolute(abs)) throw new Error('Give a whole path');
     const resolved = path.resolve(abs);
+    await lookAhead('', [resolved]);
     if (offLimits(resolved, this.home)) throw new Error(`That is private to ${THIS_COMPUTER}`);
     return resolved;
   }
@@ -101,16 +102,17 @@ export class LocalFiles {
   }
 
   /** Files opens here from now on. */
-  setStart(abs: string): void {
-    const dir = this.checked(abs);
+  async setStart(abs: string): Promise<void> {
+    const dir = await this.checked(abs);
     if (!statSync(dir).isDirectory()) throw new Error('Pick a folder');
     this.startPicked = dir;
     if (this.dir) writeJson(path.join(this.dir, 'browser.json'), { start: dir });
   }
 
   async list(abs: string, opts: { hidden?: boolean } = {}): Promise<LocalListing> {
-    const dir = this.checked(abs);
+    const dir = await this.checked(abs);
     const dirents = await fs.readdir(dir, { withFileTypes: true });
+    await lookAhead(dir, dirents.map((d) => d.name));
     const shown = dirents.filter((d) => (opts.hidden || !d.name.startsWith('.')) && !offLimits(path.join(dir, d.name), this.home));
     const entries = await Promise.all(
       shown.slice(0, MAX_ENTRIES).map(async (d): Promise<LocalEntry | undefined> => {
@@ -131,35 +133,35 @@ export class LocalFiles {
 
   /** A new folder in `parent` (named "untitled folder 2" when the name is taken): → its path. */
   async newFolder(parent: string, name = 'untitled folder'): Promise<string> {
-    const at = await freeName(this.checked(parent), checkName(name));
+    const at = await freeName(await this.checked(parent), checkName(name));
     await fs.mkdir(at);
     return at;
   }
 
   /** Give a file or folder another name in the same folder: → its new path. */
   async rename(abs: string, name: string): Promise<string> {
-    const from = this.checked(abs);
+    const from = await this.checked(abs);
     const to = path.join(path.dirname(from), checkName(name));
     if (to === from) return to;
     if (existsSync(to) && to.toLowerCase() !== from.toLowerCase()) throw new Error(`${path.basename(to)} is already there`);
-    this.checked(to);
+    await this.checked(to);
     await fs.rename(from, to);
     return to;
   }
 
   /** To the Trash (it can be put back from there): → where it went. */
   async trash(abs: string): Promise<string> {
-    const at = this.checked(abs);
+    const at = await this.checked(abs);
     if (at === path.parse(at).root || at === this.userHome()) throw new Error('That can’t go to the Trash from here');
     return moveToTrash(at);
   }
 
   /** Copies of files or folders put in `dest` (a taken name gets a number): → the new paths. */
   async copyInto(sources: readonly string[], dest: string): Promise<string[]> {
-    const into = this.checked(dest);
+    const into = await this.checked(dest);
     const out: string[] = [];
     for (const src of sources) {
-      const from = this.checked(src);
+      const from = await this.checked(src);
       if (into === from || into.startsWith(from + path.sep)) throw new Error(`Can’t copy ${path.basename(from)} into itself`);
       const to = await freeName(into, path.basename(from));
       await fs.cp(from, to, { recursive: true, preserveTimestamps: true, errorOnExist: true });

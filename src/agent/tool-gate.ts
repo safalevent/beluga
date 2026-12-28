@@ -1,5 +1,4 @@
-import { OWNER_DECLINED, type PolicyContext, SECRET_DECLINED, TURN_OVER_REASON, changesSomething, declinedReason, decideTool, denyReason } from './policy.js';
-import { lookAhead } from '../core/shares.js';
+import { OWNER_DECLINED, type PolicyContext, SECRET_DECLINED, TURN_OVER_REASON, changesSomething, declinedReason, decideTool, denyReason, lookAtCall } from './policy.js';
 import { signInStoreVeto } from './sign-in-stores.js';
 import { lockWriteVeto } from '../factory/lock.js';
 import type { AgentRunInput } from './types.js';
@@ -10,9 +9,6 @@ export { OWNER_DECLINED };
 export const turnOverVeto = (toolName: string, toolInput: Record<string, unknown>, input: Pick<AgentRunInput, 'turnOver'>, policy: PolicyContext): string | undefined =>
   input.turnOver?.() && changesSomething(toolName, toolInput, policy) ? TURN_OVER_REASON : undefined;
 
-/** The paths a file tool's call names, to look at before it is judged. */
-export const pathsNamed = (toolInput: Record<string, unknown>): unknown[] => [toolInput.file_path, toolInput.notebook_path, toolInput.path];
-
 /**
  * Whether one tool call may run, the way every runtime asks it: the run's vetTool first (a
  * friend's limits), then Beluga's policy, then you (canUseSecret for a .env file, canUseTool for
@@ -20,7 +16,7 @@ export const pathsNamed = (toolInput: Record<string, unknown>): unknown[] => [to
  * does the stdio tool server (agent/tool-host.ts), so a call denied one way is denied the other.
  */
 export async function gateTool(toolName: string, toolInput: Record<string, unknown>, input: Pick<AgentRunInput, 'vetTool' | 'turnOver' | 'canUseTool' | 'canUseSecret' | 'asksFirst'>, policy: PolicyContext): Promise<string | undefined> {
-  await lookAhead(policy.cwd, pathsNamed(toolInput));
+  await lookAtCall(toolName, toolInput, policy);
   // Sign-in stores (yours, a teammate's on a factory): refused first, whoever would approve (BLG-1541).
   const store = signInStoreVeto(toolName, toolInput, policy.cwd);
   if (store) return store;

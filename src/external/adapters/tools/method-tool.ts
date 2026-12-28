@@ -1,5 +1,5 @@
 import type { z } from 'zod';
-import { isSecretPath } from '../../../core/shares.js';
+import { isSecretHere } from '../../../core/shares.js';
 import { isExternalRequester } from '../../../core/trust.js';
 import { API, type Method } from '../../../ipc/api.js';
 import { reachesProject, type Grant } from '../../domain/grant.js';
@@ -50,6 +50,8 @@ export interface MethodRow {
   readonly takes?: (args: Record<string, unknown>, calls: MethodCalls) => readonly FamilyMember[];
   /** It answers false when it did nothing: what the agent is told then. */
   readonly refused?: string;
+  /** What it answers is for Beluga's own window (which change to undo): the agent is told only that it's done. */
+  readonly answerIsOurs?: true;
   /** What its card says after the agent's name ("set {peer} to {level} trust"). */
   readonly wants?: string;
   /** Its card, when the yes covers a command: the words, and that command exactly as it is (nothing taken out, nothing cut). */
@@ -157,7 +159,7 @@ export function methodTools(rows: readonly MethodRow[], reads: ChatRead, calls: 
         // What a tool reads or writes by name: a secret stays out, whatever the method does with it.
         // A grant is no person: no tool sets trust on it, or names it anywhere.
         if (Object.values(args).some((v) => typeof v === 'string' && isExternalRequester(v))) return { denial: 'capability_denied', message: 'An agent never changes a grant.' };
-        if ([args.file, args.target, args.path, ...(Array.isArray(args.paths) ? args.paths : [])].some((p) => typeof p === 'string' && isSecretPath(p))) return { denial: 'capability_denied', message: 'That file holds secrets.' };
+        if ([args.file, args.target, args.path, ...(Array.isArray(args.paths) ? args.paths : [])].some((p) => typeof p === 'string' && isSecretHere(p))) return { denial: 'capability_denied', message: 'That file holds secrets.' };
         // What a dialog showed a person is for that dialog to say.
         if ((args.options as { told?: unknown } | undefined)?.told !== undefined) return { denial: 'capability_denied', message: 'Only Beluga’s own dialog can say what a person was told. Leave options.told out.' };
         const resolved = row.takes ? withFamily(target(row, args, grant), row.takes(args, calls), grant) : target(row, args, grant);
@@ -174,7 +176,7 @@ export function methodTools(rows: readonly MethodRow[], reads: ChatRead, calls: 
         while (values.length && values.at(-1) === undefined) values.pop();
         const result = await calls.call(row.method, values);
         if (result === false && row.refused) throw new Error(row.refused);
-        return result === undefined ? { done: true } : { notice: DATA_NOTICE, result: untrusted(typeof result === 'string' ? result : JSON.stringify(withoutSecrets(result)), RESULT_MAX) };
+        return result === undefined || row.answerIsOurs ? { done: true } : { notice: DATA_NOTICE, result: untrusted(typeof result === 'string' ? result : JSON.stringify(withoutSecrets(result)), RESULT_MAX) };
       },
     };
   });
@@ -189,7 +191,7 @@ export function withoutSecrets(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(withoutSecrets);
   if (value === null || typeof value !== 'object') return value;
   const held = value as Record<string, unknown>;
-  const secret = typeof held.path === 'string' && isSecretPath(held.path);
+  const secret = typeof held.path === 'string' && isSecretHere(held.path);
   return Object.fromEntries(Object.entries(held).filter(([key]) => !(secret && key === 'diff')).map(([key, v]) => [key, withoutSecrets(v)]));
 }
 

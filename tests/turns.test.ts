@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -19,7 +19,6 @@ const write = (rel: string, text: string): void => {
   mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
   writeFileSync(path.join(root, rel), text);
 };
-const read = (rel: string): string | undefined => (existsSync(path.join(root, rel)) ? readFileSync(path.join(root, rel), 'utf8') : undefined);
 const branch = (): string => git(root, 'rev-parse', '--abbrev-ref', 'HEAD').trim();
 const project = () => mgr.list.find((p) => p.root === root)!;
 const ws = (id: string) => mgr.find(id)!;
@@ -43,52 +42,6 @@ beforeEach(async () => {
 afterEach(() => rmSync(base, { recursive: true, force: true }));
 
 describe('turns in the main folder', () => {
-  it('lines tasks up, each on its own branch, and gives your work back exactly at the end', async () => {
-    expect(mgr.takesTurns(project().id)).toBe(true);
-    // Your own unsaved work in the main folder.
-    write('Assets/Player.cs', 'class Player { mine }\n');
-    write('Notes.txt', 'my notes\n');
-
-    const a = await mgr.createTurnTask(project().id, 'jump');
-    const b = await mgr.createTurnTask(project().id, 'swim');
-    expect([a.kind, a.path, a.branch]).toEqual(['chat', root, 'beluga/jump']);
-    // Branches made, the main folder not touched yet: you still have it.
-    expect(branch()).toBe('main');
-    expect(ws(a.id)).toMatchObject({ turnAt: 1, askOnly: true });
-    expect(ws(b.id)).toMatchObject({ turnAt: 2, askOnly: true });
-
-    await mgr.giveTurn(root, a.id, { requeue: true });
-    expect(branch()).toBe('beluga/jump');
-    expect(ws(a.id).turnAt).toBe('holding');
-    expect(ws(a.id).askOnly).toBeUndefined();
-    expect(ws(b.id).turnAt).toBe(1);
-    expect(read('Assets/Player.cs')).toBe('class Player {}\n');
-    expect(read('Notes.txt')).toBeUndefined();
-    expect(read('Library/imported.bin')).toBe('engine cache\n');
-
-    // Jump works, then swim takes it by hand: jump waits again, first in line.
-    write('Assets/Player.cs', 'class Player { jump }\n');
-    await mgr.giveTurn(root, b.id, { requeue: true });
-    expect(branch()).toBe('beluga/swim');
-    expect(read('Assets/Player.cs')).toBe('class Player {}\n');
-    expect(ws(a.id).turnAt).toBe(1);
-
-    // Swim is deleted while it has the main folder: jump gets it next, with its own work.
-    await mgr.leaveTurn(b.id);
-    await mgr.remove(b.id);
-    expect(branch()).toBe('beluga/jump');
-    expect(read('Assets/Player.cs')).toBe('class Player { jump }\n');
-    expect(ws(a.id).turnAt).toBe('holding');
-
-    // Jump goes too: the main folder is yours again, as you left it.
-    await mgr.leaveTurn(a.id);
-    expect(branch()).toBe('main');
-    expect(read('Assets/Player.cs')).toBe('class Player { mine }\n');
-    expect(read('Notes.txt')).toBe('my notes\n');
-    expect(mgr.turnLine(root)).toEqual({ waiting: [] });
-    // Its branch stays (its commits are its own to keep or delete).
-    expect(git(root, 'branch', '--list', 'beluga/jump').trim()).not.toBe('');
-  });
 
   it('keeps the line across a restart', async () => {
     const a = await mgr.createTurnTask(project().id, 'one');

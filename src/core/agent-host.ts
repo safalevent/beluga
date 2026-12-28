@@ -30,7 +30,7 @@ import type { QuestionBroker } from './questions.js';
 import { OutsideGrants, editFolderOf, outsideEditTitle } from './outside-edits.js';
 import { CHATS_PROJECT } from '../workspaces/manager.js';
 import { MOVE_NEW_PROJECT, moveConfirmQuestion, moveConfirmed, movePick, moveQuestion } from './move-question.js';
-import { type ShareService, realOf } from './shares.js';
+import { lookAhead, type ShareService, realOf } from './shares.js';
 import type { DotenvAccess } from './env-vars.js';
 import { confirmPhrase, typedConfirmOk } from '../shared/transfer-policy.js';
 import { type Approval, type LogItem, type Store, type TransferAsk, peerName, viaName, viaRequester } from './store.js';
@@ -509,6 +509,8 @@ export class AgentHost {
   /** The conversation whose run started last: only a fallback, each run's tools post to their own (agent-bridge.ts). */
   currentChannel = 'room';
   private readonly approvals = new Map<string, (answer: ApprovalAnswer) => void>();
+  /** Setup cards that Full Autopilot's stand-in may allow (Approval.ownSetup): whether it still may, asked as it says yes. */
+  private readonly ownSetups = new Map<string, () => boolean>();
   private readonly alwaysTools = new Set<string>();
   /** Always on an edit outside the shared folders: one requester, one folder (BLG-1244). */
   private readonly outsideGrants = new OutsideGrants();
@@ -981,6 +983,11 @@ export class AgentHost {
     this.store.dispatch({ type: 'approval_remove', id: target });
     resolve(answer);
     return true;
+  }
+
+  /** Full Autopilot's stand-in allows a setup card (Approval.ownSetup). → false: it may not (any more), or the card is gone. Nothing is answered then. */
+  allowSetupAsStandIn(id: string): boolean {
+    return Boolean(this.ownSetups.get(id)?.()) && this.answerApproval('yes', id);
   }
 
   stopAgent(): void {
@@ -2059,7 +2066,7 @@ export class AgentHost {
   }
 
   /** Ask you to approve something; `peer` is who it's for (each person can have a few waiting at most). */
-  ask(kind: 'request' | 'tool', title: string, detail: string, peer?: string, channel = 'room', meta: { task?: string; once?: boolean; why?: string; whole?: true; asker?: string; call?: boolean; signal?: AbortSignal; onExpired?: () => void; onFull?: () => void; words?: Approval['words']; mirror?: string } = {}): Promise<'yes' | 'no' | 'always'> {
+  ask(kind: 'request' | 'tool', title: string, detail: string, peer?: string, channel = 'room', meta: { task?: string; once?: boolean; why?: string; whole?: true; ownSetup?: () => boolean; asker?: string; call?: boolean; signal?: AbortSignal; onExpired?: () => void; onFull?: () => void; words?: Approval['words']; mirror?: string } = {}): Promise<'yes' | 'no' | 'always'> {
     // Only a secret offers "for this project": anywhere else it's a plain yes. `once` offers no Always: one that comes anyway is a yes.
     return this.pose(kind, title, detail, peer, channel, meta).then((answer) => (answer === 'project' || answer === 'message' || (meta.once && answer === 'always') ? 'yes' : answer));
   }
@@ -2073,7 +2080,7 @@ export class AgentHost {
     return this.pose('transfer', title, detail, peer, channel, { transfer: info, ...(big ? { once: true } : {}), ...(signal ? { signal } : {}) }).then((a) => (a === 'project' || a === 'message' || (big && a === 'always') ? 'yes' : a));
   }
 
-  private pose(kind: Approval['kind'], title: string, detail: string, peer?: string, channel = 'room', meta: { task?: string; project?: string; once?: boolean; why?: string; whole?: true; asker?: string; call?: boolean; signal?: AbortSignal; onExpired?: () => void; onFull?: () => void; transfer?: TransferAsk; words?: Approval['words']; factory?: Approval['factory']; message?: boolean; mirror?: string } = {}): Promise<ApprovalAnswer> {
+  private pose(kind: Approval['kind'], title: string, detail: string, peer?: string, channel = 'room', meta: { task?: string; project?: string; once?: boolean; why?: string; whole?: true; ownSetup?: () => boolean; asker?: string; call?: boolean; signal?: AbortSignal; onExpired?: () => void; onFull?: () => void; transfer?: TransferAsk; words?: Approval['words']; factory?: Approval['factory']; message?: boolean; mirror?: string } = {}): Promise<ApprovalAnswer> {
     if (this.deps.nobodyAt?.(channel, title)) return Promise.resolve('no');
     // Too many cards waiting: no card is shown, and the caller hears it is not a person's no.
     const full = this.approvals.size >= MAX_PENDING_APPROVALS || (peer && peer !== this.selfId && (this.approvalsBy.get(peer) ?? 0) >= MAX_APPROVALS_PER_PERSON);
@@ -2082,6 +2089,7 @@ export class AgentHost {
     const id = randomUUID();
     if (kind !== 'request') this.toolApprovals.set(id, channel);
     if (meta.call) this.callCards.add(id);
+    if (meta.ownSetup) this.ownSetups.set(id, meta.ownSetup);
     return new Promise((resolve) => {
       // Nobody should be stuck waiting forever on an approval you didn't see.
       const expiry = setTimeout(() => {
@@ -2095,10 +2103,11 @@ export class AgentHost {
         clearTimeout(expiry);
         this.toolApprovals.delete(id);
         this.callCards.delete(id);
+        this.ownSetups.delete(id);
         if (peer) this.approvalsBy.set(peer, Math.max(0, (this.approvalsBy.get(peer) ?? 1) - 1));
         resolve(answer);
       });
-      this.store.dispatch({ type: 'approval_add', approval: { id, kind, title, detail, askedAt: Date.now(), timeoutMs: this.approvalTimeoutMs, ...(peer && peer !== this.selfId ? { peer } : {}), ...(meta.task ? { task: meta.task } : {}), ...(meta.project ? { project: meta.project } : {}), ...(meta.once ? { once: true } : {}), ...(meta.why ? { why: meta.why } : {}), ...(meta.whole ? { whole: true } : {}), ...(meta.asker ? { asker: meta.asker } : {}), ...(meta.transfer ? { transfer: meta.transfer } : {}), ...(meta.words ? { words: meta.words } : {}), ...(meta.factory ? { factory: meta.factory } : {}), ...(meta.message ? { message: true } : {}), ...(meta.mirror ? { mirror: meta.mirror } : {}), ...(channel !== 'room' ? { channel } : {}) } });
+      this.store.dispatch({ type: 'approval_add', approval: { id, kind, title, detail, askedAt: Date.now(), timeoutMs: this.approvalTimeoutMs, ...(peer && peer !== this.selfId ? { peer } : {}), ...(meta.task ? { task: meta.task } : {}), ...(meta.project ? { project: meta.project } : {}), ...(meta.once ? { once: true } : {}), ...(meta.why ? { why: meta.why } : {}), ...(meta.whole ? { whole: true } : {}), ...(meta.ownSetup ? { ownSetup: true } : {}), ...(meta.asker ? { asker: meta.asker } : {}), ...(meta.transfer ? { transfer: meta.transfer } : {}), ...(meta.words ? { words: meta.words } : {}), ...(meta.factory ? { factory: meta.factory } : {}), ...(meta.message ? { message: true } : {}), ...(meta.mirror ? { mirror: meta.mirror } : {}), ...(channel !== 'room' ? { channel } : {}) } });
     });
   }
 
@@ -3094,6 +3103,7 @@ export class AgentHost {
    */
   private async authorizeSecret(toolName: string, input: Record<string, unknown>, channel = 'room', cwd?: string, external?: string): Promise<boolean> {
     const access = this.deps.dotenvAccess;
+    await lookAhead(cwd ?? process.cwd(), [input.file_path, input.notebook_path, input.path]);
     const command = typeof input.command === 'string' ? input.command : undefined;
     const project = access?.project(cwd);
     // A credential file itself (a key, a cloud login, a token file): Allow once or not, every time; no Always covers it.

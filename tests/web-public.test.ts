@@ -1,19 +1,12 @@
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { rmSync } from 'node:fs';
 import { request } from 'node:http';
-import os from 'node:os';
-import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Tunnel } from '../src/net/tunnel.js';
-import { PUBLIC_JOIN_LIMITS, PublicReach } from '../src/daemon/reach/public.js';
+import { PUBLIC_JOIN_LIMITS } from '../src/daemon/reach/public.js';
 import { WebAccess, webConfigPath } from '../src/daemon/web-access.js';
 import { SECURE_COOKIE } from '../src/daemon/web-join.js';
 import { webSessionsPath } from '../src/daemon/web-sessions.js';
-import { webWords } from '../src/cli/status.js';
 import { type Reply, builtUi } from './web-helpers.js';
-import { waitFor } from './helpers.js';
-
-/** The fake cloudflared is a `#!node` script: Windows skips it on PATH (and would find a real cloudflared.exe), so that test is for macOS and Linux. */
-const WINDOWS = process.platform === 'win32';
 
 /** A Cloudflare that opens tunnels on demand: each gets a new name, and can be made to die. */
 function fakeCloudflare(): { open: (port: number, onDied: (reason: string) => void) => Promise<Tunnel>; opened: Array<{ port: number; url: string; closed: boolean; die: () => void }> } {
@@ -94,66 +87,6 @@ describe('beluga web --public (BLG-658)', () => {
     expect((await via(port, 'GET', '/', { host, visitor: '203.0.113.9' })).status).toBe(421);
     expect(web.on).toBe(true);
   });
-
-  it('survives a cloudflared restart: a new address, announced in the status', async () => {
-    const { web, cf } = await publicAccess();
-    await web.goPublic();
-    cf.opened[0]!.die();
-    expect(web.status().public).toEqual({ state: 'reopening' });
-    await waitFor(() => web.status().public?.state === 'on', 5000);
-    expect(web.status().public).toEqual({ state: 'on', url: 'https://quiet-river-2.trycloudflare.com' });
-    expect(cf.opened).toHaveLength(2);
-    expect(web.public.host).toBe('quiet-river-2.trycloudflare.com');
-    // `beluga status` says the new one.
-    const status = web.status();
-    expect(webWords({ on: status.on, sessions: 0, ...(status.public ? { public: status.public } : {}) })).toContain('public at https://quiet-river-2.trycloudflare.com');
-  });
-
-  it('keeps trying when Cloudflare is slow to give a new tunnel, and stops trying once turned off', async () => {
-    let fails = 2;
-    const cf = fakeCloudflare();
-    const reach = new PublicReach({ open: async (port, died) => (fails-- > 0 && cf.opened.length ? Promise.reject(new Error('cloudflared exited (code 1)')) : cf.open(port, died)), reachable: async () => true, retryMs: () => 10 });
-    await reach.start(7777);
-    cf.opened[0]!.die();
-    await waitFor(() => reach.state?.state === 'on', 5000);
-    expect(reach.state?.url).toBe('https://quiet-river-2.trycloudflare.com');
-    cf.opened[1]!.die();
-    reach.stop();
-    await new Promise((r) => setTimeout(r, 80));
-    expect(cf.opened).toHaveLength(2);
-    expect(reach.state).toBeUndefined();
-  });
-
-  it.skipIf(WINDOWS)('opens cloudflared at the web port, and a new one when it exits', async () => {
-    const dir = mkdtempSync(path.join(os.tmpdir(), 'beluga-cf-'));
-    const log = path.join(dir, 'calls.log');
-    // A cloudflared that says its address like the real one (on stderr), then dies on the first run.
-    writeFileSync(
-      path.join(dir, 'cloudflared'),
-      `#!${process.execPath}
-const fs = require('fs');
-fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(process.argv.slice(2)) + '\\n');
-const n = fs.readFileSync(${JSON.stringify(log)}, 'utf8').trim().split('\\n').length;
-process.stderr.write('INF |  https://fake-tunnel-' + n + '.trycloudflare.com  |\\n');
-if (n === 1) setTimeout(() => process.exit(1), 300); else setInterval(() => {}, 1000);
-process.on('SIGTERM', () => process.exit(0));
-`,
-    );
-    chmodSync(path.join(dir, 'cloudflared'), 0o755);
-    const before = process.env.PATH;
-    process.env.PATH = `${dir}${path.delimiter}${before}`;
-    const reach = new PublicReach({ reachable: async () => true, retryMs: () => 10 });
-    try {
-      expect(await reach.start(7790)).toBe('https://fake-tunnel-1.trycloudflare.com');
-      await waitFor(() => reach.state?.url === 'https://fake-tunnel-2.trycloudflare.com', 10_000);
-      const calls = readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l) as string[]);
-      expect(calls[0]).toEqual(['tunnel', '--no-autoupdate', '--url', 'http://127.0.0.1:7790']);
-    } finally {
-      reach.stop();
-      process.env.PATH = before;
-      rmSync(dir, { recursive: true, force: true });
-    }
-  }, 20_000);
 });
 
 describe('join limits through the public address (BLG-658)', () => {

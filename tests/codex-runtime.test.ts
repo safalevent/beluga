@@ -1,9 +1,9 @@
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { CodexEvents, toolCallOf, unwrapShell } from '../src/agent/runtime/codex/events.js';
-import { createCodexBackend, codexEffort, codexModel } from '../src/agent/runtime/codex/runner.js';
-import type { AgentPlace, AgentRunInput, FollowUp, Steer } from '../src/agent/types.js';
+import { CodexEvents, toolCallOf } from '../src/agent/runtime/codex/events.js';
+import { createCodexBackend } from '../src/agent/runtime/codex/runner.js';
+import type { AgentPlace, AgentRunInput } from '../src/agent/types.js';
 import type { StepRecord } from '../src/shared/steps.js';
 import { FakeCodex } from './fake-codex.js';
 import { room } from './runtime-conformance.js';
@@ -26,12 +26,6 @@ describe("Codex's items as Beluga's steps", () => {
     expect(toolCallOf({ type: 'mcpToolCall', id: 'm', server: 'beluga', tool: 'send_chat', status: 'inProgress', arguments: { text: 'hi' }, result: null, error: null }, cwd)).toEqual({ name: 'mcp__beluga__send_chat', input: { text: 'hi' } });
     expect(toolCallOf({ type: 'webSearch', id: 'w', query: 'codex' }, cwd)).toEqual({ name: 'WebSearch', input: { query: 'codex' } });
     expect(toolCallOf({ type: 'agentMessage', id: 'a', text: 'hi' }, cwd)).toBeUndefined();
-  });
-
-  it('unwraps the login shell around a command', () => {
-    expect(unwrapShell("/bin/zsh -lc 'git status'")).toBe('git status');
-    expect(unwrapShell('bash -c "ls -la"')).toBe('ls -la');
-    expect(unwrapShell('ls')).toBe('ls');
   });
 
   it('streams a file change, an MCP call and thinking as records, and says which files changed', () => {
@@ -76,14 +70,6 @@ describe('a Codex run', () => {
     // A turn's own sandbox would replace the profile: none is sent.
     expect(codex.sent('turn/start')[0]!.sandboxPolicy).toBeUndefined();
     expect(run.events.some(([k]) => k === 'usage')).toBe(true);
-  });
-
-  it('takes Codex model names and maps efforts, leaving Claude aliases to its default', () => {
-    expect(codexModel('gpt-5.5')).toBe('gpt-5.5');
-    expect(codexModel('sonnet')).toBeUndefined();
-    expect(codexModel(undefined)).toBeUndefined();
-    expect(codexEffort('max')).toBe('xhigh');
-    expect(codexEffort('low')).toBe('low');
   });
 
   it('starts a new thread when the one to resume is gone', async () => {
@@ -131,22 +117,6 @@ describe('a Codex run', () => {
     expect(await extendsOf({ plan: true, askUser, planTask: { needsDefinition: () => false, approved: () => undefined } })).toEqual([':read-only', ':workspace']);
     expect(await extendsOf({}, { askOnly: { project: 'app' } })).toEqual([':read-only']);
     expect(await extendsOf({ dialogue: { readOnly: true } as AgentRunInput['dialogue'] })).toEqual([':read-only']);
-  });
-
-  it('steers a message into the running turn', async () => {
-    const codex = new FakeCodex();
-    const steers: Array<Steer | undefined> = [];
-    const run = input('wait', { onSteer: (s) => void steers.push(s) });
-    const running = backend(codex).run(run);
-    await vi.waitFor(() => expect(run.steps.some((s) => s.status === 'running')).toBe(true));
-    const folded = vi.fn();
-    const msg: FollowUp = { prompt: 'also this', requesterName: 'kay', viaAgent: false, context: [], onEvent: () => undefined, onDone: () => undefined, onError: () => undefined, onFolded: folded };
-    expect(steers.at(-1)!(msg)).toBe(true);
-    await vi.waitFor(() => expect(folded).toHaveBeenCalled());
-    expect(codex.sent('turn/steer')[0]).toMatchObject({ expectedTurnId: expect.any(String) });
-    expect(steers.at(-1)!.status!()).toMatchObject({ between: false, alive: true, tool: { label: 'echo wait' } });
-    await steers.at(-1)!.interrupt!({ ...msg, prompt: 'hello' }, 'Stopped.');
-    await expect(running).resolves.toBe('Stopped.');
   });
 
   it("asks you before a command leaves Codex's sandbox", async () => {

@@ -1,6 +1,6 @@
 name: CI
 
-# Every pull request: the types check and the tests pass on Linux, in two halves (about 4 minutes).
+# Every pull request: the types check and the tests pass on Linux, in four parts at once.
 # PRs merge on a local pass (the Mac, and Linux in Docker), so a PR doesn't wait on macOS and
 # Windows too. Those run on every push to main, so a test that only fails there shows on the commit
 # that broke it, and on a PR that changes how the tests run (this file, vitest.config.ts, the test
@@ -21,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1/2, 2/2]
+        shard: [1/4, 2/4, 3/4, 4/4]
     name: test (ubuntu-latest, ${{ matrix.shard }})
     runs-on: ubuntu-latest
     steps:
@@ -38,7 +38,7 @@ jobs:
       - run: npm ci
         working-directory: packages/mac
       - run: npm run typecheck
-        if: matrix.shard == '1/2'
+        if: matrix.shard == '1/4'
       - run: npm test -- --shard=${{ matrix.shard }}
 
   # The lines a PR adds name the computer it runs on, never "this Mac" (#895). Old lines don't count.

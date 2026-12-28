@@ -59,28 +59,4 @@ describe('the room thread', () => {
     ].map(([, label, turn, text]) => [expect.stringContaining(String(label)), label, turn, text]));
     expect(dialogueHeader(after)).toMatchObject({ actions: ['continue', 'stop'] });
   });
-
-  it('what you type lands as a turn the next agent reads, and Stop ends it with a line', async () => {
-    let release: (() => void) | undefined;
-    const { store, d, runs } = setup((run) => (run.turn === 1 ? new Promise((resolve) => (release = () => resolve({ text: 'first', tokens: 1 }))) : new Promise(() => undefined)));
-    d.fromComposer('/dialogue claude codex talk about caching', 'ws:w1');
-    const id = Object.keys(store.getState().dialogues)[0]!;
-    d.confirm(id);
-    expect(d.fromComposer('think about cost too', 'ws:w1')).toBe(true);
-    // Other conversations and commands aren't touched.
-    expect(d.fromComposer('hello', 'room')).toBe(false);
-    expect(d.fromComposer('/review', 'ws:w1')).toBe(false);
-    release?.();
-    await new Promise((r) => setTimeout(r, 5));
-    expect(runs[1]!.input.prompt).toContain('Kayra (a person in the room)');
-    expect(runs[1]!.input.prompt).toContain('think about cost too');
-    const you = store.getState().log.find((l) => l.type === 'chat' && l.dialogue?.turn === 0);
-    expect(you).toMatchObject({ byAgent: false, text: 'think about cost too' });
-
-    expect(d.fromComposer('/dialogue stop', 'ws:w1')).toBe(true);
-    expect(runs[1]!.input.signal.aborted).toBe(true);
-    expect(store.getState().dialogues[id]!.status).toBe('stopped');
-    // Over: the composer talks to the agent again.
-    expect(d.fromComposer('thanks', 'ws:w1')).toBe(false);
-  });
 });

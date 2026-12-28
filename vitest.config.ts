@@ -1,9 +1,14 @@
 import { fileURLToPath } from 'node:url';
-import { defineConfig } from 'vitest/config';
+import { configDefaults, defineConfig } from 'vitest/config';
+import { BalancedSequencer } from './scripts/test-balance.mjs';
 import { workerCount } from './scripts/test-lock.mjs';
+import { simpleFiles } from './scripts/test-simple-files.mjs';
 
 // Windows starts processes and runs git several times slower than a Mac, on a runner or a desk.
 const SLOW_RUNNER = process.platform === 'win32';
+
+const ALL = ['tests/**/*.test.ts'];
+const SIMPLE = simpleFiles(fileURLToPath(new URL('.', import.meta.url)));
 
 export default defineConfig({
   // The tests load a few of the phone app's files (packages/companion, an Expo app): read them with
@@ -12,7 +17,13 @@ export default defineConfig({
   // The Mac app's alias for the core (packages/mac/vite.config.ts), so a test can load its models.
   resolve: { alias: [{ find: /^@beluga\//, replacement: `${fileURLToPath(new URL('./src/', import.meta.url))}` }] },
   test: {
-    include: ['tests/**/*.test.ts'],
+    // Simple files share one load of the app's code (scripts/test-simple-files.mjs); the rest run alone.
+    projects: [
+      { extends: true, test: { name: 'simple', include: SIMPLE, isolate: false } },
+      { extends: true, test: { name: 'alone', include: ALL, exclude: [...configDefaults.exclude, ...SIMPLE] } },
+    ],
+    // CI's parts (--shard) take about the same time each.
+    sequence: { sequencer: BalancedSequencer },
     setupFiles: ['tests/setup.ts'],
     // Ten worktrees testing at once leave the Mac usable: half the cores per run (KLAUD_TEST_WORKERS
     // overrides it), and a few runs at a time machine-wide (scripts/test-lock.mjs, KLAUD_TEST_SLOTS).

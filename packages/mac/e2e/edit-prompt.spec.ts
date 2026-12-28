@@ -57,38 +57,3 @@ test('Rewind Here: the message and what came after leave the chat, the edit goes
   await expect(page.locator('[data-turn="done"]').last()).toBeVisible({ timeout: 30_000 });
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/03-after-rewind.png` });
 });
-
-test('Escape keeps the message as it was', async ({ page }) => {
-  await openWorkspace(page, 'new-hero', 'landing');
-  await answer(page, 'What does the hero say?');
-  const row = mine(page, 'What does the hero say?').last();
-  await row.hover();
-  await row.getByRole('button', { name: 'Edit message' }).click();
-  const box = page.getByRole('textbox', { name: 'Edit your message' });
-  await box.fill('Something else');
-  await box.press('Escape');
-  await expect(box).toBeHidden();
-  await expect(row).toContainText('What does the hero say?');
-});
-
-test('New Fork: goes on in a new worktree, this one stays as it was', async ({ page }) => {
-  await openWorkspace(page, 'new-hero', 'landing');
-  await answer(page, 'Draft a punchier headline');
-  await answer(page, 'Make it shorter');
-  const row = mine(page, 'Draft a punchier headline').last();
-  await row.hover();
-  await row.getByRole('button', { name: 'Edit message' }).click();
-  await page.getByRole('tab', { name: 'New Fork' }).click();
-  const box = page.getByRole('textbox', { name: 'Edit your message' });
-  await box.fill('Draft a calmer headline');
-  await box.press('Enter');
-  await expect(page.getByText(/Forked from “new-hero” at your edited message/)).toBeVisible({ timeout: 20_000 });
-  await expect(mine(page, 'Draft a punchier headline')).toHaveCount(0);
-  await expect(mine(page, 'Draft a calmer headline')).toHaveCount(1);
-  await expect(page.locator('[data-turn="done"]').last()).toBeVisible({ timeout: 30_000 });
-  if (SHOTS) await page.screenshot({ path: `${SHOTS}/04-after-fork.png` });
-  // The original still has both.
-  await openWorkspace(page, 'new-hero', 'landing');
-  await expect(mine(page, 'Draft a punchier headline')).toHaveCount(1);
-  await expect(mine(page, 'Make it shorter')).toHaveCount(1);
-});

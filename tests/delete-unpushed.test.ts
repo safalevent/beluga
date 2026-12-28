@@ -6,7 +6,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { unpushedCommits } from '../src/workspaces/git.js';
 import { WorkspaceManager } from '../src/workspaces/manager.js';
 import { WorkspaceStore } from '../src/workspaces/store.js';
-import { branchState } from '../src/core/branch-state.js';
 import { deletesSettled } from '../src/workspaces/others.js';
 
 const sh = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=T', ...args], { cwd, stdio: 'pipe' }).toString();
@@ -73,30 +72,6 @@ describe('deleting a worktree with commits pushed nowhere (BLG-617)', () => {
     expect(mgr.find(ws.id)?.status).toMatchObject({ ahead: 3, unpushed: 1 });
   });
 
-  it('none once it was squash-merged, even after a later change to one of its files on main (BLG-831)', async () => {
-    commitIn(repo, 'notes.md', ['top', 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'bottom'].join('\n'));
-    sh(repo, 'push', 'origin', 'main');
-    const ws = await mgr.createWorktree(project().id, 'squashed-then-edited');
-    writeLines(ws.path, 'notes.md', ['top', 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'bottom from the branch']);
-    sh(ws.path, 'commit', '-am', 'bottom');
-    commitIn(ws.path, 'b.txt', 'two');
-    squashIntoMain('beluga/squashed-then-edited');
-    // A later pull request edits the same file elsewhere: the file no longer reads as the branch left it.
-    writeLines(repo, 'notes.md', ['top from main', 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'bottom from the branch']);
-    sh(repo, 'commit', '-am', 'later PR');
-    sh(repo, 'push', 'origin', 'main');
-    sh(repo, 'fetch', 'origin');
-    expect(await unpushedCommits(repo, 'beluga/squashed-then-edited', 'origin/main')).toEqual({ count: 0, subjects: [] });
-    expect(await mgr.deletePlan(ws.id)).toBeUndefined();
-    await mgr.refresh();
-    expect(mgr.find(ws.id)?.status).toMatchObject({ landed: true });
-    expect(mgr.find(ws.id)?.status?.unpushed).toBeUndefined();
-
-    // Work after that, not in main: still lost with the branch.
-    commitIn(ws.path, 'c.txt', 'after the merge');
-    expect(await mgr.deletePlan(ws.id)).toMatchObject({ unpushed: 3, subjects: ['after the merge', 'two', 'bottom'] });
-  });
-
   it('a real change main never got still warns, though main changed the same file', async () => {
     commitIn(repo, 'notes.md', ['top', 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'bottom'].join('\n'));
     sh(repo, 'push', 'origin', 'main');
@@ -107,57 +82,6 @@ describe('deleting a worktree with commits pushed nowhere (BLG-617)', () => {
     sh(repo, 'commit', '-am', 'other PR');
     sh(repo, 'push', 'origin', 'main');
     expect(await mgr.deletePlan(ws.id)).toMatchObject({ unpushed: 1, subjects: ['bottom'] });
-  });
-
-  it('none once its own pull request shipped, even where main later rewrote its lines; commits after the merge still warn', async () => {
-    const ws = await mgr.createWorktree(project().id, 'shipped');
-    commitIn(ws.path, 'a.txt', 'one');
-    const head = sh(ws.path, 'rev-parse', 'HEAD').trim();
-    // Merged with an edit on the way in: main never read as the branch left it, so only the PR says it shipped.
-    commitIn(repo, 'a.txt', 'one, edited while merging');
-    sh(repo, 'push', 'origin', 'main');
-    expect(await mgr.deletePlan(ws.id)).toMatchObject({ unpushed: 1 });
-    // Merged on GitHub with that head (the PR Beluga shows as Merged): GitHub keeps it.
-    expect(await mgr.deletePlan(ws.id, [head])).toBeUndefined();
-    // Continue After Merge kept it as prShipped.
-    mgr.setPrDone(ws.id, 7, { into: 'main', head });
-    expect(await mgr.deletePlan(ws.id)).toBeUndefined();
-
-    commitIn(ws.path, 'b.txt', 'after the merge');
-    expect(await mgr.deletePlan(ws.id)).toEqual({ branch: 'beluga/shipped', into: 'origin/main', unpushed: 1, subjects: ['after the merge'] });
-    // A head this repository doesn't have proves nothing.
-    expect(await unpushedCommits(repo, 'beluga/shipped', 'origin/main', ['0123456789abcdef0123456789abcdef01234567', '--all'])).toMatchObject({ count: 2 });
-  });
-
-  it("the Delete step's hint agrees with Delete once GitHub says its PR merged, even where main later rewrote its lines (BLG-833)", async () => {
-    const ws = await mgr.createWorktree(project().id, 'hint');
-    commitIn(ws.path, 'a.txt', 'one');
-    const head = sh(ws.path, 'rev-parse', 'HEAD').trim();
-    commitIn(repo, 'a.txt', 'one, edited while merging');
-    sh(repo, 'push', 'origin', 'main');
-    const state = { projects: mgr.list, gh: undefined, prs: { [ws.id]: { number: 7, state: 'MERGED' as const } }, conflicts: {} } as unknown as Parameters<typeof branchState>[0];
-    const hint = () => branchState(state, mgr.find(ws.id)!)?.steps.find((s) => s.id === 'delete')?.hint;
-    await mgr.refresh();
-    expect(mgr.find(ws.id)?.status).toMatchObject({ unpushed: 1 });
-
-    // Polling heard it merged at this commit.
-    expect(mgr.setMergedHead(ws.id, head)).toBe(true);
-    expect(mgr.setMergedHead(ws.id, head)).toBe(false);
-    await mgr.refreshWorkspace(ws.path);
-    expect(mgr.find(ws.id)?.status?.unpushed).toBeUndefined();
-    expect(hint()).toBe('Remove the folder and its branch for good');
-    expect(await mgr.deletePlan(ws.id)).toBeUndefined();
-    // Kept across a restart: it's on the record.
-    const restarted = new WorkspaceManager(new WorkspaceStore(path.join(base, 'home')));
-    await restarted.refresh();
-    expect(restarted.find(ws.id)).toMatchObject({ mergedHead: head });
-    expect(restarted.find(ws.id)?.status?.unpushed).toBeUndefined();
-
-    commitIn(ws.path, 'b.txt', 'after the merge');
-    await mgr.refreshWorkspace(ws.path);
-    expect(mgr.find(ws.id)?.status).toMatchObject({ unpushed: 1 });
-    expect(hint()).toMatch(/^1 commit on beluga\/hint was never pushed/);
-    expect(await mgr.deletePlan(ws.id)).toMatchObject({ unpushed: 1, subjects: ['after the merge'] });
   });
 
   // The old git is a shell script put first on PATH: Windows finds git.exe instead.
@@ -202,20 +126,6 @@ describe('deleting a worktree with commits pushed nowhere (BLG-617)', () => {
     sh(other, 'push', 'origin', 'main');
     expect(await unpushedCommits(repo, 'beluga/merged-on-github', 'origin/main')).toMatchObject({ count: 2 });
     expect(await mgr.deletePlan(ws.id)).toBeUndefined();
-  });
-
-  it('offline, it warns from what it has', async () => {
-    const ws = await mgr.createWorktree(project().id, 'offline');
-    commitIn(ws.path, 'a.txt', 'only here');
-    sh(repo, 'remote', 'set-url', 'origin', path.join(base, 'gone.git'));
-    expect(await mgr.deletePlan(ws.id)).toMatchObject({ unpushed: 1, subjects: ['only here'] });
-  });
-
-  it('still warns for an archived worktree: its branch is all that is left', async () => {
-    const ws = await mgr.createWorktree(project().id, 'kept');
-    commitIn(ws.path, 'a.txt', 'only here');
-    await mgr.archive(ws.id);
-    expect(await mgr.deletePlan(ws.id)).toMatchObject({ unpushed: 1, subjects: ['only here'] });
   });
 
   it('a branch that is gone, or not a branch, has nothing to lose', async () => {

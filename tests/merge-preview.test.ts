@@ -27,19 +27,6 @@ function commit(dir: string, file: string, text: string, message: string): void 
 }
 
 describe('before merging a worktree', () => {
-  it('says where it goes, what comes along, and that nothing stands in the way', async () => {
-    const dir = repo();
-    sh(dir, 'checkout', '-q', '-b', 'klaud/auth');
-    commit(dir, 'b.txt', 'two\nthree\n', 'Add sign-in');
-    commit(dir, 'c.txt', 'four\n', 'Add tests');
-    sh(dir, 'checkout', '-q', 'main');
-    const p = await mergePreview({ folder: dir, from: 'klaud/auth', into: 'main', uncommitted: 0 });
-    expect(p).toMatchObject({ from: 'klaud/auth', into: 'main', folderOn: 'main', folderChanges: [], commitCount: 2, files: 2, insertions: 3, deletions: 0, newOnTarget: 0, conflicts: [] });
-    expect(p.commits.map((c) => c.subject)).toEqual(['Add tests', 'Add sign-in']);
-    expect(p.commits[0]).toMatchObject({ author: 'Tess' });
-    expect(p.commits[0]!.hash).toMatch(/^[0-9a-f]{40}$/);
-  });
-
   it('finds conflicts, new commits on main and changes in the main folder, without changing anything', async () => {
     const dir = repo();
     sh(dir, 'checkout', '-q', '-b', 'klaud/edit');

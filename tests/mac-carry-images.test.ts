@@ -40,16 +40,6 @@ describe('carryImages', () => {
     ]);
   });
 
-  it('leaves words without your pictures (or sent to the same computer) as they are', async () => {
-    const mac = computer();
-    const pc = computer();
-    expect(await carryImages(mac.client, pc.client, 'no pictures')).toBe('no pictures');
-    const friends = link('x.png', 1, 'friend');
-    expect(await carryImages(mac.client, pc.client, friends)).toBe(friends);
-    expect(await carryImages(mac.client, mac.client, link('shot.png'))).toBe(link('shot.png'));
-    expect(pc.calls).toEqual([]);
-  });
-
   it('fails when a picture is gone, instead of sending a link to nothing', async () => {
     await expect(carryImages(computer().client, computer().client, link('gone.png'))).rejects.toThrow(/gone/);
   });

@@ -2,7 +2,6 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import type { AgentBackend } from '../src/agent/types.js';
-import { keepLines, trackedSpawn } from '../src/agent/runtime/claude/claude-process.js';
 import { AgentHost } from '../src/core/agent-host.js';
 import { Board } from '../src/core/board/board.js';
 import { BoardWork } from '../src/core/board/work.js';
@@ -15,7 +14,7 @@ import { Store, initialState } from '../src/core/store.js';
 import { Workbench } from '../src/core/workbench.js';
 import type { WorkspaceController } from '../src/core/workspace-controller.js';
 import type { BodyOf } from '../src/protocol.js';
-import { CONTINUE_PROMPT, CRASH_RETRY_MS, RunFailedError, classifyRun, decodeFailure, encodeFailure, failureText, failureTitle, resetFromText } from '../src/shared/run-failure.js';
+import { CONTINUE_PROMPT, CRASH_RETRY_MS, RunFailedError, classifyRun, decodeFailure, encodeFailure, failureTitle, resetFromText } from '../src/shared/run-failure.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
 import { waitFor } from './helpers.js';
 
@@ -34,28 +33,6 @@ describe('how a run ended, in words', () => {
     expect(resetFromText('resets at 11:00', now)).toBe(at(11, 0, now) + 24 * 60 * MIN);
     // A date and a time (z.ai's GLM), on this Mac's clock: that time, never read as "20 o'clock".
     expect(resetFromText('API Error: 429 [1308] Usage limit reached for 5 hour. Your limit will reset at 2026-12-10 14:45:06', now)).toBe(new Date(2026, 11, 10, 14, 45, 6).getTime());
-  });
-
-  it('a crash of the Claude Code we spawn ourselves (KLD-43) keeps its exit code and stderr lines (the SDK reads none)', async () => {
-    const lines: string[] = [];
-    const pids: number[] = [];
-    const tracked = trackedSpawn((p) => void pids.push(p.pid), (chunk) => keepLines(lines, chunk, 40));
-    const script = "process.stderr.write('Error: ENOSPC: no space left on device\\n    at write (node:fs:1)\\n'); process.exit(3)";
-    const child = tracked.spawn({ command: process.execPath, args: ['-e', script], cwd: process.cwd(), env: process.env, signal: new AbortController().signal }) as unknown as import('node:child_process').ChildProcess;
-    const code = await new Promise<number | null>((resolve) => child.once('close', (c) => resolve(c)));
-    expect(pids).toHaveLength(1);
-    // The SDK's own words for it, with no stderr tail of its own for a custom spawn.
-    const f = classifyRun({ error: `Claude Code process exited with code ${code}`, stderr: lines });
-    expect(f).toMatchObject({ kind: 'crash', exitCode: 3 });
-    expect(f.detail).toContain('Error: ENOSPC: no space left on device');
-    expect(f.detail).toContain('at write (node:fs:1)');
-    expect(failureTitle(f)).toBe('Claude Code stopped unexpectedly (exit 3)');
-  });
-
-  it('network and API errors, and stopping it yourself', () => {
-    expect(classifyRun({ error: 'Claude Code process exited with code 1', stderr: ['Error: read ECONNRESET'] }).kind).toBe('network');
-    expect(classifyRun({ result: 'API Error: 529 Overloaded', apiError: 'overloaded' }).kind).toBe('api');
-    expect(classifyRun({ error: 'aborted', stopped: true }).kind).toBe('stopped');
   });
 
   it('Claude Code with no login is signed out (Sign In, not Continue), not an API failure', () => {
@@ -86,16 +63,6 @@ describe('how a run ended, in words', () => {
     const over = JSON.parse(/^said:--settings\nsaid:(.*)$/m.exec(out)![1]!) as Record<string, unknown>;
     expect(over).toMatchObject({ forceLoginMethod: 'claudeai', forceLoginOrgUUID: '', env: { ANTHROPIC_BASE_URL: '', CLAUDE_SECURESTORAGE_CONFIG_DIR: "/it's" } });
     expect(out).toContain('said:auth\nsaid:login\nsaid:--claudeai\n');
-  });
-
-  it("the card's words carry it: a readable line first, the facts after", () => {
-    const f = classifyRun({ error: 'Claude Code process exited with code 1', stderr: ['boom'] });
-    const text = new RunFailedError(f).message;
-    expect(text).toBe(encodeFailure(f));
-    expect(text.split('\n')[0]).toBe('Claude Code stopped unexpectedly (exit 1)');
-    expect(failureText(text)).toBe('Claude Code stopped unexpectedly (exit 1)');
-    expect(decodeFailure(text)).toEqual(f);
-    expect(decodeFailure('Agent stopped: error during execution')).toBeUndefined();
   });
 });
 

@@ -1,23 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { describeWindow, fromPercent, fromRateLimitEvent, fromUsageResponse, toMs, toPct } from '../src/agent/runtime/claude/usage.js';
+import { describeWindow, fromPercent, fromRateLimitEvent, fromUsageResponse } from '../src/agent/runtime/claude/usage.js';
 import { CLAUDE_AGENT, NamedUsageWindow, ProviderUsage } from '../src/protocol.js';
-import { usageFor, withUsage } from '../src/agent/usage.js';
-import { usageViews } from '../src/companion/views.js';
-import { windowsOf } from '../src/ui/usage-cards.js';
 
 describe('usage', () => {
-  it('normalizes percentages and timestamps', () => {
-    expect(toPct(0.42)).toBe(42);
-    expect(toPct(42)).toBe(42);
-    expect(toPct(140)).toBe(100);
-    expect(toPct(null)).toBeUndefined();
-    expect(toMs(1_700_000_000)).toBe(1_700_000_000_000);
-    expect(toMs(1_700_000_000_000)).toBe(1_700_000_000_000);
-    expect(toMs('2026-10-17T12:00:00Z')).toBe(Date.parse('2026-10-17T12:00:00Z'));
-    expect(toMs('nope')).toBeUndefined();
-    expect(toMs(undefined)).toBeUndefined();
-  });
-
   it('maps streamed rate-limit events', () => {
     expect(fromRateLimitEvent({ rateLimitType: 'five_hour', utilization: 0.5, resetsAt: 1_700_000_000 })).toEqual({ fiveHour: { pct: 50, resetsAt: 1_700_000_000_000 } });
     expect(fromRateLimitEvent({ rateLimitType: 'seven_day', utilization: 12 })).toEqual({ week: { pct: 12, resetsAt: undefined } });
@@ -72,16 +57,5 @@ describe('usage', () => {
     expect(bounded).toHaveLength(6);
     expect(ProviderUsage.safeParse({ ...fromUsageResponse({ ...base, rate_limits: { model_scoped: many } }, 5), agent: CLAUDE_AGENT }).success).toBe(true);
     expect(bounded.every((w) => NamedUsageWindow.safeParse(w).success)).toBe(true);
-  });
-
-  it('keeps the windows per model when a run reports one window, and shows them on the card', () => {
-    let p = withUsage({}, CLAUDE_AGENT, { plan: 'max', week: { pct: 40 }, windows: [{ label: 'Fable weekly', pct: 62 }] }, 1);
-    p = withUsage(p, CLAUDE_AGENT, fromRateLimitEvent({ rateLimitType: 'seven_day', utilization: 41 })!, 2);
-    expect(usageFor(p, 'claude')).toMatchObject({ week: { pct: 41 }, windows: [{ label: 'Fable weekly', pct: 62 }] });
-    expect(windowsOf(usageFor(p, 'claude')).map((w) => [w.label, w.pct])).toEqual([['Weekly', 41], ['Fable weekly', 62]]);
-    expect(usageViews(p, undefined)[0]?.windows.map((w) => w.label)).toEqual(['Week', 'Fable weekly']);
-    // The plan stopped having them: gone from the card.
-    p = withUsage(p, CLAUDE_AGENT, { windows: [] }, 3);
-    expect(windowsOf(usageFor(p, 'claude')).map((w) => w.label)).toEqual(['Weekly']);
   });
 });

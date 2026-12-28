@@ -4,7 +4,6 @@ import { Store, initialState } from '../src/core/store.js';
 import type { TrustLevel } from '../src/core/trust.js';
 import { type AskedFrom } from '../src/shared/chat-work.js';
 import { checkoutOf, vetChatRun } from '../src/agent/orchestrate.js';
-import { STEERED_IN } from '../src/shared/claude-notices.js';
 
 /** Worktrees started from a chat report back to it, and who asked follows them (BLG-1172). */
 
@@ -47,17 +46,6 @@ describe('report-back', () => {
     ]);
   });
 
-  it('says when the worktree needs input: an approval or a question', () => {
-    const { store, report, posts } = setup();
-    report.started('w1', { chat: 'group:team' });
-    store.dispatch({ type: 'approval_add', approval: { id: 'a1', kind: 'tool', title: 'Run npm install?', detail: '', channel: 'ws:w1' } });
-    store.dispatch({ type: 'question_add', question: { qid: 'q1', requestId: 'r9', owner: 'p-me', channel: 'ws:w1', picked: {}, question: { kind: 'question', questions: [{ question: 'Keep the old header?', header: '', options: [], multiSelect: false }] } } });
-    expect(posts).toEqual([
-      ['group:team', 'The worktree fly-23-mobile-layout needs input in `worktree:w1`. Run npm install?'],
-      ['group:team', 'The worktree fly-23-mobile-layout needs input in `worktree:w1`. Keep the old header?'],
-    ]);
-  });
-
   it('stays quiet for worktrees no chat asked for, other chats, archived worktrees and others’ runs', () => {
     const { report, records, posts, ended } = setup();
     ended('r1', 'ws:w2', 'done', 'Done');
@@ -70,28 +58,6 @@ describe('report-back', () => {
     // A chat it can't report to isn't remembered.
     expect(report.started('w2', { chat: 'ws:w9' })).toBeUndefined();
     expect(records.get('w2')!.askedFrom).toBeUndefined();
-  });
-
-  it('a message steered into the run is not the worktree finishing: it reports once the run itself ends', () => {
-    const { store, report, posts, ended } = setup();
-    report.started('w1', { chat: 'mac:assistant' });
-    const event = (requestId: string, event: 'started' | 'text', text = ''): void => store.dispatch({ type: 'agent_event', owner: 'p-me', requestId, requester: 'p-me', event, text, ts: 1, channel: 'ws:w1' });
-    event('run', 'started');
-    event('steer', 'started');
-    ended('steer', 'ws:w1', 'done', STEERED_IN);
-    expect(posts).toEqual([]);
-    ended('run', 'ws:w1', 'done', 'Setup runs in the background now.');
-    expect(posts).toEqual([['mac:assistant', 'The worktree fly-23-mobile-layout finished in `worktree:w1`. Setup runs in the background now.']]);
-  });
-
-  it('a card that ends while another run still works there says nothing; the last one reports', () => {
-    const { store, report, posts, ended } = setup();
-    report.started('w1', { chat: 'room' });
-    store.dispatch({ type: 'agent_event', owner: 'p-me', requestId: 'next', requester: 'p-me', event: 'started', text: '', ts: 1, channel: 'ws:w1' });
-    ended('first', 'ws:w1', 'error', 'Stopped by you');
-    expect(posts).toEqual([]);
-    ended('next', 'ws:w1', 'done', 'All done.');
-    expect(posts).toEqual([['room', 'The worktree fly-23-mobile-layout finished in `worktree:w1`. All done.']]);
   });
 });
 

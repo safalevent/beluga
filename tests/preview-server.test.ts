@@ -2,37 +2,12 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, 
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { SERVER_MOCK_JS } from '../src/preview/server-mock.js';
 import { makeBundler } from '../src/preview/bundle.js';
 
 /**
  * Whole pages in a preview (BLG-1269): server components drawn as they wait, and server data
  * (databases, Supabase, Prisma, Stripe) answered with sample records shaped like each client's.
  */
-
-/** The stand-in as a module, the way a preview's bundle loads it. */
-function stand(): any {
-  const module = { exports: {} as unknown };
-  new Function('module', 'exports', SERVER_MOCK_JS)(module, module.exports);
-  return module.exports;
-}
-
-describe('server data, mocked', () => {
-  it('a Supabase client: a signed-in user, rows, and one row', async () => {
-    const supabase = stand().createServerClient('url', 'key', {});
-    // The client itself isn't an answer: awaiting it gives it back, as a real one.
-    expect(await supabase).toBe(supabase);
-    const { data: auth } = await supabase.auth.getUser();
-    expect(auth.user.email).toBe('mia@example.com');
-    const { data: rows, error } = await supabase.from('projects').select('*').eq('owner', 'x').order('created_at');
-    expect(error).toBeNull();
-    expect(rows).toHaveLength(3);
-    expect(rows[1].name).toBe('Leo Park');
-    expect(typeof rows[0].created_at).toBe('string');
-    const { data: one } = await supabase.from('profiles').select('*').eq('id', 1).maybeSingle();
-    expect(one.id).toBe('item-1');
-  });
-});
 
 const REACT = path.resolve('packages/mac/node_modules');
 const haveReact = existsSync(path.join(REACT, 'react'));

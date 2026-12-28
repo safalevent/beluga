@@ -96,7 +96,7 @@ export const TOOL_DRAFT_SHAPE = {
   trigger: TOOL_TRIGGER,
   steps: z.array(TOOL_STEP).min(1).max(12),
   access: z.enum(ACCESS).optional().describe('look (default): read and report; work: change code in a worktree, open pull requests, start threads and tasks; ship: also merge after checks and approval'),
-  notify: z.enum(NOTIFY_WHERE).optional().describe('Where the run’s end is told (mac by default)'),
+  notify: z.enum(NOTIFY_WHERE).optional().describe('Where the run’s end is told (mac by default): mac (a notification on the computer), phone, both, off (only its chat). Only when the user said where; leave out otherwise: Beluga asks them when they turn it on'),
   keepChats: z.enum(KEEP_CHATS).optional().describe('Which runs’ agent conversations it keeps: all (default), failed (only failed or stopped runs’: right for frequent whales the user only checks when something breaks), latest (only the newest run’s). The rest are put away when a run ends; reports and outputs stay on each run'),
   called: z.string().trim().min(1).max(BOT_NAME_MAX).optional().describe('What the user calls it, only when they said ("call it Kona"). Leave out: it gets a name of its own'),
   personality: z.enum(MANNERS).optional().describe(`How it is with the user, only when they say something about it (“be funnier”, “just the facts”): ${MANNERS.map((m) => `${m} (${PERSONALITY[m].me.replace(/^I(’m)? /, '')})`).join('; ')}. Leave out: a new one gets its own`),
@@ -132,6 +132,8 @@ export const TOOL_PATCH_SHAPE = {
     .describe('What it thinks with, only when the user says so (“think harder”, “use a small model for your thoughts”, “Opus for the work”): talk (its chat with the user, from the next message), thoughts (what it thinks by itself in the background, also about a failed run), work (its steps that name no model, and the threads it starts). Each: agent, model and effort by name, only what they said; null: Beluga’s default again'),
   thinks: z.enum(THINKS).optional().describe('How often it thinks by itself, only when the user says so: off (never), calm (three times a day at most), free (twelve at most)'),
   on_its_own: z.enum(INITIATIVES).optional().describe('What it does when it notices something by itself, only when the user says so: tell, suggest (asks what to do), act (goes ahead, within its access)'),
+  aloud: z.boolean().optional().describe('Whether the computer reads out the start of what it writes to the user, only when the user says so (“say it out loud”, “be quiet”)'),
+  comes_by: z.boolean().optional().describe('Whether it swims into the corner of Beluga’s window with its news, only when the user says so (“stop popping up”: false)'),
   learned: z.array(z.string().trim().min(1).max(LEARNED_MAX)).max(LEARNED_AT_MOST).optional().describe('What this whale knows about the user, the whole list, one short line each (“Wants short reports”, “Off on Fridays”). Only what the user said or showed in a chat, never what a run read'),
 };
 

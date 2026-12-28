@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ACCESS_THERE, type WhaleOffer, lacksAny, lacksWords, offerWords } from '@beluga/core/friend-share/whale-model.js';
+import { ACCESS_THERE, type WhaleOffer, cloneWords, lacksAny, lacksWords, offerWords } from '@beluga/core/friend-share/whale-model.js';
 import { STEP_INFO, scheduleSentence } from '@beluga/core/sentinel/model.js';
 import { limitsWords, stepText, whaleNeeds } from '@beluga/core/sentinel/whale-def.js';
 import { Icon, type IconName } from '../../components/Icon.js';
@@ -59,7 +59,7 @@ function Offer({ offer, onAnswer }: { offer: WhaleOffer; onAnswer: (yes: boolean
   const dark = useDark();
   const [sent, setSent] = useState(false);
   const { def } = offer;
-  const works = offer.only ? [] : whaleNeeds(def).projects.map((p) => (p.origin ? `${p.name} (${p.origin})` : p.name));
+  const works = offer.only && !offer.clone ? [] : whaleNeeds(def).projects.map((p) => (p.origin ? `${p.name} (${p.origin})` : p.name));
   const tap = (yes: boolean) => () => {
     setSent(true);
     void onAnswer(yes).finally(() => setSent(false));
@@ -74,7 +74,7 @@ function Offer({ offer, onAnswer }: { offer: WhaleOffer; onAnswer: (yes: boolean
         <div className={s.says}>
           <span className={s.from}>
             <PersonAvatar name={offer.name} id={offer.peerId} size={18} />
-            {offer.name} shares a whale with you
+            {offer.clone ? `${offer.name} has a whale for you` : `${offer.name} shares a whale with you`}
           </span>
           <strong>{def.look.name}</strong>
           <span className={s.job}>{def.name}</span>
@@ -83,10 +83,11 @@ function Offer({ offer, onAnswer }: { offer: WhaleOffer; onAnswer: (yes: boolean
       <div className={s.about}>
         <Fact icon={TRIGGER_ICON[def.trigger.kind]} text={scheduleSentence(def.trigger)} />
         <Fact icon={def.access === 'look' ? 'eye' : 'branch'} text={ACCESS_THERE[def.access]} />
-        <Fact icon="laptop" text={offer.only ? `It runs on ${offer.name}’s computer only: it ${offer.only}. You get what it finds.` : `It runs on ${offer.name}’s computer. When that one is off, it runs on yours instead, with its own variables and none of yours.`} />
+        <Fact icon="laptop" text={offer.clone ? cloneWords(offer) : offer.only ? `It runs on ${offer.name}’s computer only: it ${offer.only}. You get what it finds.` : `It runs on ${offer.name}’s computer. When that one is off, it runs on yours instead, with its own variables and none of yours.`} />
+        {offer.blanks?.length ? <Fact icon="pencil" text={`It asks you for ${offer.blanks.join(', ')} in its chat before it starts.`} /> : null}
         {works.length ? <Fact icon="folder" text={`It works in ${works.join(' and ')} on your computer, with your sign-ins there.`} /> : null}
         <Fact icon="gauge" text={limitsWords(def.limits)} />
-        {!offer.only && lacksAny(offer.lacks) ? <Fact icon="alert" text={`Missing on your computer: ${lacksWords(offer.lacks)}. You can accept now and see to that later.`} /> : null}
+        {(offer.clone || !offer.only) && lacksAny(offer.lacks) ? <Fact icon="alert" text={`Missing on your computer: ${lacksWords(offer.lacks)}. You can accept now and see to that later.`} /> : null}
         <ol className={s.steps} aria-label="What it does, step by step">
           {def.steps.map((st) => (
             <StepLine key={st.id} name={st.name} kind={STEP_INFO[st.kind].label} text={stepText(st)} />

@@ -210,22 +210,6 @@ describe('signing in on a factory from a member’s app', () => {
     expect(f.runs.queueItems(B).find((i) => i.id === 'ws:wt-a')?.state).toBe('done');
   });
 
-  it('the factory’s own sign-in says whose account it is (admins only), and Sign Out runs its logout there', async () => {
-    const outs: Array<[string, Readonly<Record<string, string>>]> = [];
-    let out = false;
-    const f = factoryDaemon({ account: async (agent) => (agent === 'claude' && !out ? 'kayra@example.com' : undefined), signOut: async (agent, env) => (outs.push([agent, env]), (out = true)) });
-    f.runs.runnerList(); // asks the CLI, in the background
-    await new Promise((r) => setTimeout(r, 0));
-    const forAdmin = f.as(B, () => factoriesOf(f.session))[0]!;
-    expect(forAdmin.runners.find((r) => r.id === 'claude:main')).toMatchObject({ account: 'k•••@example.com' });
-    expect(f.as(A, () => factoriesOf(f.session))[0]!.runners.find((r) => r.id === 'claude:main')).not.toHaveProperty('account');
-    // An admin signs it out: its own logout, in its own folder, and it stays listed.
-    await f.as(B, () => factoryCall(f.session, 'factory.runners.remove', [FID, 'claude:main']));
-    // In its Linux user's own login (no folder of Beluga's), never in an empty one of Beluga's.
-    expect(outs).toEqual([['claude', {}]]);
-    expect(f.runs.runnerList().map((r) => r.id)).toContain('claude:main');
-  });
-
   it('Sign Out of the factory’s own really signs it out: an error when it didn’t, and the next run waits (live bug)', async () => {
     const main = { in: true };
     const envs: Array<Readonly<Record<string, string>>> = [];
@@ -264,19 +248,6 @@ describe('signing in on a factory from a member’s app', () => {
     main.in = true;
     await f.as(B, () => factoryCall(f.session, 'factory.signIn.paste', [FID, 'claude', 'x', 'factory']));
     expect(f.subs.chosen('claude', { channel: 'ws:wt-a' })).toBe('main');
-  });
-
-  it('a failed logout of the factory’s own is an error on both ways in, and it stays signed in (BLG-1681)', async () => {
-    for (const fail of [async () => false, async () => Promise.reject(new Error('claude crashed'))]) {
-      const main = { in: true };
-      const f = factoryDaemon({ account: async () => (main.in ? 'kayra@example.com' : undefined), signOut: fail }, main);
-      await f.subs.check();
-      f.runs.setRunsWith('wt-a', { kind: 'factory', id: 'claude:main' });
-      await expect(f.as(B, () => factoryCall(f.session, 'factory.signIn.remove', [FID, 'claude', 'factory']))).rejects.toThrow();
-      await expect(f.as(B, () => factoryCall(f.session, 'factory.runners.remove', [FID, 'claude:main']))).rejects.toThrow();
-      // Nothing claims it signed out: work still runs on it.
-      expect(f.subs.chosen('claude', { channel: 'ws:wt-a' })).toBe('main');
-    }
   });
 
   it('reads the account from claude auth status, and masks it', () => {

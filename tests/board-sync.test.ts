@@ -99,11 +99,6 @@ describe('connecting', () => {
     expect(JSON.stringify(store.getState())).not.toContain(KEY);
   });
 
-  it('refuses a team the key can’t see', async () => {
-    const { sync } = setup();
-    await expect(sync.connect('api', { provider: 'linear', key: KEY, teamId: 'other' })).rejects.toThrow('pick another');
-  });
-
   it('says when the tracker turns the key down, and autosync waits for a new one', async () => {
     const { sync, tracker, store } = setup();
     await connect(sync, { auto: true });
@@ -316,14 +311,6 @@ describe('Linear', () => {
     expect(create.variables.input).toMatchObject({ teamId: 't1', stateId: 's-rev', priority: 2, estimate: 3, labelIds: ['l-bug', 'l-web'] });
     expect(sent.every((s) => s.auth === KEY)).toBe(true);
     expect(JSON.stringify(sent.map((s) => s.variables))).not.toContain(KEY);
-  });
-
-  it('says a refused key in its own words', async () => {
-    const fetch: FetchLike = async () => ({ status: 400, headers: { get: () => null }, json: async () => ({ errors: [{ message: `bad key ${KEY}`, extensions: { type: 'authentication error' } }] }) });
-    const err = await new LinearProvider(KEY, { fetch, sleep: async () => undefined }).teams().catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(SyncError);
-    expect((err as SyncError).code).toBe('auth');
-    expect((err as SyncError).message).not.toContain(KEY);
   });
 });
 

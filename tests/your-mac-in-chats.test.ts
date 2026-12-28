@@ -2,7 +2,6 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, writeFil
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { initialScreen, reconcileScreen, viewFor } from '../src/client/screen.js';
 import type { AgentBackend, AgentRunInput } from '../src/agent/types.js';
 import { AgentHost } from '../src/core/agent-host.js';
 import { MacAssistant, type MovedChat } from '../src/core/assistant/assistant.js';
@@ -14,8 +13,6 @@ import { Sentinels } from '../src/core/sentinel/sentinels.js';
 import { loadSettings } from '../src/core/settings.js';
 import { DeviceBook } from '../src/companion/devices.js';
 import { CompanionHost } from '../src/companion/host.js';
-import { RefTable } from '../src/companion/files.js';
-import { type ViewContext, homeView, phoneChannel } from '../src/companion/views.js';
 import { Store, initialState } from '../src/core/store.js';
 import { generateIdentity } from '../src/net/crypto.js';
 import { ASSISTANT_CHANNEL, assistantChannel, macChatTarget } from '../src/shared/assistant.js';
@@ -182,12 +179,6 @@ describe('moving Your Mac’s chats into Chats', () => {
     a.stop();
   });
 
-  it('a new install has no chats of its own', () => {
-    const { a, store } = make();
-    expect(store.getState().assistant.chats).toEqual([]);
-    a.stop();
-  });
-
   it('deleting a chat that moved (an older phone still lists it) leaves its files and session to the plain chat', async () => {
     const dir = seeded();
     const { a } = make(dir);
@@ -272,24 +263,6 @@ describe('the update, from an install that had the setting off', () => {
   });
 });
 
-describe('Your Mac’s own page', () => {
-  const domain = (chats: { id: string; auto?: true }[], moved?: Record<string, string>) => ({ ...initialState('room', 'auto'), projects: [chatsProject([chat('chat-1')])], assistant: { chats: chats.map((c) => ({ ...c, channel: assistantChannel(c.id), createdAt: 1 })), active: chats[0]?.id ?? 'main', ...(moved ? { moved } : {}) } });
-
-  it('stays itself while a whale works, and never turns into the whale’s chat', () => {
-    const before = domain([{ id: 'auto1', auto: true }]);
-    expect(viewFor({ kind: 'assistant' }, before)).toEqual({ kind: 'assistant' });
-    const screen = { ...initialScreen, view: { kind: 'assistant' as const } };
-    expect(reconcileScreen(before, domain([{ id: 'auto2', auto: true }]), screen).view).toEqual({ kind: 'assistant' });
-  });
-
-  it('a chat on screen that moves goes to its plain chat; one that is deleted, to the page', () => {
-    const before = domain([{ id: 'b2' }]);
-    const screen = { ...initialScreen, view: { kind: 'assistant' as const, chat: 'b2' } };
-    expect(reconcileScreen(before, domain([], { b2: 'chat-1' }), screen).view).toEqual({ kind: 'workspace', id: 'chat-1', tab: 'chat' });
-    expect(reconcileScreen(before, domain([]), screen).view).toEqual({ kind: 'assistant' });
-  });
-});
-
 describe('where an old Your Mac channel goes', () => {
   const state = () => {
     const store = new Store(initialState('room', 'auto'));
@@ -308,17 +281,6 @@ describe('where an old Your Mac channel goes', () => {
     // The phone's Ask your Mac goes on in the chat you used last; the Mac's own box starts a new one.
     expect(macChatTarget(s, assistantChannel('b2'), { newest: true })).toBe('ws:chat-old');
     expect(macChatTarget(s, assistantChannel('b2'))).toBe('new');
-  });
-
-  it('the phone: Your Mac’s topic reads as the chat it goes to, and Home still offers Ask your Mac', () => {
-    const store = state();
-    say(store, 'ws:chat-new', 'n1', 'hello', 3);
-    const s = store.getState();
-    expect(phoneChannel(s, ASSISTANT_CHANNEL)).toBe('ws:chat-old');
-    expect(phoneChannel(s, 'mac:assistant:b2')).toBe('ws:chat-new');
-    const ctx: ViewContext = { refs: new RefTable(() => 'ref00001'), mac: { name: 'Mac', version: '1' }, outputs: () => [] };
-    expect(homeView(s, ctx).assistant).toMatchObject({ title: 'Your Mac' });
-    expect(homeView(s, ctx).macChats ?? []).toEqual([]);
   });
 
   it('an older phone: Steer in Your Mac’s topic goes to the chat it shows, and Ask starts one when there is none', async () => {

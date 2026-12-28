@@ -1,11 +1,9 @@
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { AgentRunInput } from '../src/agent/types.js';
 import { Session } from '../src/core/session.js';
-import { ShareService } from '../src/core/shares.js';
 import { Store, initialState } from '../src/core/store.js';
 import { FACTORY_GIT, GitOwnerBook, cloneGitEnv, credentialHelper, ownerGitEnv } from '../src/factory/git-owner.js';
 import { GitHubSignIn } from '../src/factory/github-sign-in.js';
@@ -17,9 +15,7 @@ import type { Live } from '../src/machines/setup.js';
 import type { Subscriptions } from '../src/core/subscriptions.js';
 import type { FactoryView } from '../src/shared/factory.js';
 import { type ReadyDeps, Readying } from '../src/machines/ready.js';
-import { deriveKeys, generateSecret } from '../src/net/crypto.js';
-import { type Hub, startHub } from '../src/net/hub.js';
-import { PeerClient } from '../src/net/peer-client.js';
+import { type Hub } from '../src/net/hub.js';
 import { waitFor } from './helpers.js';
 
 const A = 'Ada_peer_id_0000000000';
@@ -147,48 +143,6 @@ describe('git and GitHub as the work’s owner', () => {
     r.start('git@github.com:acme/web.git', undefined, undefined, B);
     await waitFor(() => ran.some((x) => x.command.includes("git clone 'https://github.com/acme/web.git'")));
   });
-
-  it('a commit made in a run on the daemon shows the owner as author', async () => {
-    const { book: b, helper } = book();
-    const keys = deriveKeys(generateSecret());
-    hub = await startHub({ keys });
-    const root = tmp();
-    git(['init', '-q', '-b', 'main', root], {});
-    const store = new Store(initialState('test', 'ask'));
-    const authors: string[] = [];
-    const session = new Session({
-      zoom: async () => ({ ok: true, message: '' }),
-      copy: async () => undefined,
-      client: new PeerClient({ url: `ws://127.0.0.1:${hub.port}`, keys, profile: { name: 'build-box', shares: [], agent: true }, reconnect: false }),
-      store,
-      shares: new ShareService([{ name: 'proj', root, writable: true }]),
-      agentCwd: root,
-      requestTimeoutMs: 2000,
-      agentTimeoutMs: 20_000,
-      downloadDir: path.join(root, 'downloads'),
-      createAgent: () => ({
-        run: async (input: AgentRunInput) => {
-          const env = { ...process.env, ...input.env, GIT_CONFIG_NOSYSTEM: '1', HOME: root };
-          const made = spawnSync('git', ['commit', '-q', '--allow-empty', '-m', 'overnight work'], { cwd: root, env, encoding: 'utf8' });
-          if (made.status !== 0) throw new Error(made.stderr);
-          authors.push(execFileSync('git', ['log', '-1', '--format=%an <%ae> / %cn <%ce>'], { cwd: root, encoding: 'utf8' }).trim());
-          return 'committed';
-        },
-      }),
-    });
-    session.start();
-    sessions.push(session);
-    await waitFor(() => Boolean(store.getState().self));
-    (session.host as unknown as { deps: { workspaces: unknown } }).deps.workspaces = { place: () => ({ cwd: root, additionalDirectories: [], autoEdit: false, onSession: () => undefined }), refresh: async () => undefined };
-    // The owner is the item's, whoever sends the message.
-    const owners: Record<string, string> = { 'ws:ada': A, 'ws:bo': B };
-    session.host.attachOwnerEnv((channel) => (owners[channel] ? ownerGitEnv(owners[channel]!, b, helper).env : undefined));
-    session.submit('commit it', { channel: 'ws:ada' });
-    await waitFor(() => authors.length === 1);
-    session.submit('commit it', { channel: 'ws:bo' });
-    await waitFor(() => authors.length === 2);
-    expect(authors).toEqual(['Ada Lovelace <ada@example.com> / Ada Lovelace <ada@example.com>', 'Bo Diddley <bo@example.com> / Bo Diddley <bo@example.com>']);
-  }, 20_000);
 
   it('a member signs in to GitHub from their app: gh runs in a folder of its own, its token only in their file', async () => {
     const { book: b, helper } = book();

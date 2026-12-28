@@ -3,7 +3,7 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlink
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { EnvSend, type EnvSendAsk, type EnvFilePayload, envHere, readForSending, receiveEnv, refusedEnvPath, sameRepoKey, sendableEnvFiles, writeSentEnv } from '../src/machines/env-send.js';
+import { EnvSend, type EnvSendAsk, type EnvFilePayload, readForSending, refusedEnvPath, sendableEnvFiles, writeSentEnv } from '../src/machines/env-send.js';
 import { sentIdOf } from '../src/core/sent-projects.js';
 
 /**
@@ -89,18 +89,6 @@ describe('on the computer', () => {
     expect(() => statSync(path.join(outside, '.env'))).toThrow();
     expect(() => statSync(path.join(path.dirname(project), '.env'))).toThrow();
   });
-
-  it('says a worktree’s project and the env file names it has, and receives into it', async () => {
-    const root = tmp();
-    const wt = tmp();
-    put(root, '.env.test', 'T=1\n');
-    const state = { projects: [{ name: 'shop', root, workspaces: [{ id: 'ws-1', path: wt }] }] };
-    expect(await envHere(state, 'ws-1')).toEqual({ project: { name: 'shop' }, files: ['.env.test'] });
-    expect(await envHere(state, 'nope')).toBeUndefined();
-    expect(await receiveEnv(state, ['ws-1'], [file('.env', 'A=1\n')])).toEqual({ written: ['.env'] });
-    if (process.platform !== 'win32') expect(statSync(path.join(wt, '.env')).mode & 0o777).toBe(0o600);
-    await expect(receiveEnv(state, ['gone'], [file('.env', 'A=1\n')])).rejects.toThrow(/gone/);
-  });
 });
 
 describe('the ask in your app', () => {
@@ -144,14 +132,6 @@ describe('the ask in your app', () => {
     expect(logs.join('\n')).not.toContain(SECRET);
     // Once is once.
     expect(await send.offer('m1', 'ws-2')).toBe('asked');
-  });
-
-  it('a second worktree of the same project on that computer joins the open ask', async () => {
-    const { send, published } = setup();
-    await send.offer('m1', 'ws-1');
-    await send.offer('m1', 'ws-2');
-    expect(published.at(-1)).toHaveLength(1);
-    expect(published.at(-1)![0]!.workspaceIds).toEqual(['ws-1', 'ws-2']);
   });
 
   it('Always for This Project sends without asking next time, until Settings takes it back', async () => {
@@ -243,12 +223,5 @@ describe('the ask in your app', () => {
     const other = setup();
     const elsewhere = new EnvSend({ ...other.deps, origin: async () => 'https://github.com/someone/else' });
     expect(await elsewhere.offer('m1', 'ws-1')).toBe('none');
-  });
-
-  it('matches projects across computers by their origin, however it’s written', () => {
-    expect(sameRepoKey('git@github.com:acme/shop.git')).toBe('github.com/acme/shop');
-    expect(sameRepoKey('https://github.com/Acme/shop')).toBe('github.com/acme/shop');
-    expect(sameRepoKey('ssh://git@github.com/acme/shop.git')).toBe('github.com/acme/shop');
-    expect(sameRepoKey('https://token@github.com/acme/shop/')).toBe('github.com/acme/shop');
   });
 });

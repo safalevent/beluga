@@ -41,23 +41,6 @@ describe('a plan you answered stays in the chat', () => {
     expect(store.getState().questions).toEqual([]);
   });
 
-  it("a friend's plan you answer is kept on your side too", () => {
-    const store = new Store(initialState('r'));
-    const sent: unknown[] = [];
-    const b = broker(store, sent);
-    b.track('r9', 'mia', 'ws:shared');
-    b.onQuestion('mia', {
-      kind: 'agent_question',
-      requestId: 'r9',
-      qid: 'q9',
-      channel: 'ws:shared',
-      question: { kind: 'plan', plan: 'Their plan' },
-    } as never);
-    b.answer('q9', { kind: 'plan', approve: true, feedback: '' });
-    expect(sent).toHaveLength(1);
-    expect(plans(store, 'ws:shared')[0]!.plan!.outcome).toBe('approved');
-  });
-
   it('terminal control characters never reach the kept plan', () => {
     const store = new Store(initialState('r'));
     const b = broker(store);

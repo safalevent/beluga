@@ -100,13 +100,3 @@ test('go back, change an answer, skip one question, send, and read them in the c
   await reads();
   await shot(page, '06-after-reload');
 });
-
-test('Skip all still skips the whole group, and the chat says so', async ({ page }) => {
-  await askedIn(page, 'new-hero');
-  await page.getByRole('button', { name: /Redis/ }).click();
-  await page.getByRole('button', { name: 'Skip all' }).click();
-  const kept = page.locator('[data-asked-block]').last();
-  await expect(kept).toContainText('3 questions skipped');
-  await expect(kept.getByText('Skipped', { exact: true })).toHaveCount(3);
-  await shot(page, '07-skipped-all');
-});

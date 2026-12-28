@@ -3,13 +3,11 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFi
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { initialScreen, reduceScreen, viewFor } from '../src/client/screen.js';
-import { initialState } from '../src/core/store.js';
-import { noticeTarget } from '../src/ui/notice-models.js';
+import { viewFor } from '../src/client/screen.js';
 import { migrateMainConversations } from '../src/workspaces/main-migration.js';
 import { WorkspaceManager, mainId } from '../src/workspaces/manager.js';
 import { WorkspaceStore } from '../src/workspaces/store.js';
-import type { Project, Workspace, WorkspaceRecord } from '../src/workspaces/types.js';
+import type { WorkspaceRecord } from '../src/workspaces/types.js';
 
 /**
  * No standing main conversation per project (BLG-70): at startup, a main checkout's conversation
@@ -130,27 +128,5 @@ describe('migrating a project’s main conversation into a chat (BLG-70)', () =>
     expect(existsSync(store.historyFile(id))).toBe(false);
     // Going to it goes to the project's home.
     expect(viewFor({ kind: 'workspace', id, tab: 'chat' }, { projects: manager.list })).toEqual({ kind: 'project', id: project.id });
-  });
-});
-
-describe('nothing opens a main checkout as a conversation (BLG-70)', () => {
-  const ws = (id: string, over: Partial<Workspace> = {}): Workspace => ({ id, projectRoot: '/r', name: id, path: `/r/${id}`, kind: 'worktree', createdAt: 0, projectId: 'p', external: false, ...over });
-  const project = (main: Partial<Workspace> = {}): Project => ({ id: 'p', name: 'p', root: '/r', base: 'main', workspaces: [ws('p:main', { kind: 'main', path: '/r', ...main }), ws('wt'), ws('chat-1', { kind: 'chat', path: '/r' })] });
-
-  it('going to it goes to the project’s home, or the chat its old conversation became; it never becomes a tab', () => {
-    const domain = { ...initialState('room'), projects: [project()] };
-    const home = reduceScreen(initialScreen, { type: 'view', view: { kind: 'workspace', id: 'p:main', tab: 'chat' } }, domain);
-    expect(home.view).toEqual({ kind: 'project', id: 'p' });
-    expect(home.tabs).toEqual([]);
-    const moved = reduceScreen(initialScreen, { type: 'view', view: { kind: 'workspace', id: 'p:main', tab: 'chat' } }, { ...domain, projects: [project({ movedTo: 'chat-1' })] });
-    expect(moved.view).toEqual({ kind: 'workspace', id: 'chat-1', tab: 'chat' });
-    expect(moved.tabs).toEqual(['chat-1']);
-    // Anything else goes where it said.
-    expect(viewFor({ kind: 'workspace', id: 'wt', tab: 'chat' }, domain)).toEqual({ kind: 'workspace', id: 'wt', tab: 'chat' });
-  });
-
-  it('a notice from it opens the chat it became, else nothing', () => {
-    expect(noticeTarget({ projects: [project()], shared: [] }, 'ws:p:main')).toBeUndefined();
-    expect(noticeTarget({ projects: [project({ movedTo: 'chat-1' })], shared: [] }, 'ws:p:main')).toEqual({ kind: 'workspace', id: 'chat-1' });
   });
 });

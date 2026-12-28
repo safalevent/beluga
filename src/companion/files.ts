@@ -4,7 +4,7 @@ import { mkdirSync, realpathSync } from 'node:fs';
 import { mkdtemp, open, readdir, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { isArtifact, outputKind } from '../core/claude-code/outputs.js';
-import { isSecretPath } from '../core/shares.js';
+import { isSecretPath, namesSecret } from '../core/shares.js';
 import { redactSecrets } from '../shared/steps.js';
 import { COMPANION_PIECE, type OutputView } from './protocol.js';
 import { THE_COMPUTER } from '../shared/assistant.js';
@@ -83,9 +83,10 @@ const realOf = (p: string): string => {
 
 /** May the phone see this file at all: an output, and no secret by its path or where it leads. */
 export function allowed(p: string, cwd?: string): boolean {
-  if (!isArtifact(p, cwd) || isSecretPath(p)) return false;
+  if (!isArtifact(p, cwd)) return false;
   const real = realOf(p);
-  return real === p || (!isSecretPath(real) && isArtifact(real, cwd ? realOf(cwd) : undefined));
+  if (isSecretPath(p, real)) return false;
+  return real === p || (!isSecretPath(real, real) && isArtifact(real, cwd ? realOf(cwd) : undefined));
 }
 
 /** Paths handed out as refs: the same path keeps its ref, so a view that didn't change hashes the same. */
@@ -97,7 +98,7 @@ export class RefTable {
 
   /** The ref for a path, or undefined when it may not go to the phone (checked only by name here; again when it's fetched). */
   refFor(p: string, cwd?: string): string | undefined {
-    if (!isArtifact(p, cwd) || isSecretPath(p)) return undefined;
+    if (!isArtifact(p, cwd) || namesSecret(p)) return undefined;
     const known = this.byPath.get(p);
     if (known) return known;
     const ref = `out:${this.random()}`;

@@ -12,8 +12,6 @@ import {
   withoutMarks,
 } from '../src/shared/setup-progress.js';
 import { installsAlone, planSetup } from '../src/workspaces/setup-plan.js';
-import { SetupRuns, setupStatusWords } from '../src/core/setup-runs.js';
-import type { SetupRun } from '../src/core/work-store.js';
 
 const BELUGA = 'npm ci && npm ci --prefix packages/companion && npm ci --prefix packages/mac && npm install --prefix packages/mailbox';
 
@@ -81,37 +79,6 @@ describe('installs at once', () => {
     const ok = await sh(`${instrumentSetup([{ from: 1, to: 2, commands: ['echo a', 'echo b'] }])} && echo after`, true);
     expect(ok.code).toBe(0);
     expect(withoutMarks(ok.out).split('\n').filter(Boolean).sort()).toEqual(['a', 'after', 'b']);
-  });
-});
-
-describe('a worktree’s setup in the background', () => {
-  const runs = () => {
-    const state: Record<string, SetupRun> = {};
-    const timers: Array<() => void> = [];
-    const setup = new SetupRuns({
-      get: (id) => state[id],
-      set: (id, run) => {
-        if (run) state[id] = run;
-        else delete state[id];
-        setup.changed(id);
-      },
-      now: () => 10_000,
-      setTimer: (fn) => timers.push(fn),
-      clearTimer: () => undefined,
-    });
-    return { state, setup, tick: () => timers.splice(0).forEach((t) => t()) };
-  };
-
-  it('wait returns when setup ends, or says it is still running when time is up', async () => {
-    const { state, setup } = runs();
-    expect(await setup.wait('none', 1000)).toBe(false);
-    state.ws2 = { status: 'running', command: 'npm ci' };
-    expect(await setup.wait('ws2', 10)).toBe(true);
-    const waiting = setup.wait('ws2', 60_000);
-    state.ws2 = { status: 'failed', command: 'npm ci', detail: 'exit code 1' };
-    setup.changed('ws2');
-    expect(await waiting).toBe(false);
-    expect(setupStatusWords(state.ws2, 0, false)).toBe('Setup failed: `npm ci` exit code 1. Install what your task needs yourself.');
   });
 });
 

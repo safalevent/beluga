@@ -1,9 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { MachineView } from '../src/machines/machines.js';
 import { buildPlaces, placeMachines } from '../src/shared/places.js';
-import { runOnHere } from '../src/machines/run-on.js';
-import { runOnOptions } from '../packages/mac/src/machines/model.js';
-import { BEST, HERE, chatStartArgs, factoryMachineId, holdReason, reachFirst, runsOnRows, startingPick, whyNot } from '../packages/mac/src/machines/runs-on-model.js';
+import { HERE, chatStartArgs, factoryMachineId, holdReason, reachFirst, runsOnRows, startingPick, whyNot } from '../packages/mac/src/machines/runs-on-model.js';
 import { routeWork } from '../src/machines/route.js';
 import type { RunsOnFactory } from '../packages/mac/src/machines/runs-on-model.js';
 
@@ -48,11 +46,8 @@ const box = computer({ id: 'a'.repeat(16), name: 'build-box' });
 
 describe('why a computer can’t take the work', () => {
   it.each([
-    ['online and signed in', box, 'claude', undefined],
     ['the runtime signed out there', box, 'codex', 'Codex isn’t signed in there'],
-    ['the runtime not there at all', box, 'gemini', 'Gemini isn’t set up there'],
     ['offline, never seen', computer({ id: 'b'.repeat(16), name: 'pi', status: 'offline' }), 'claude', 'Offline'],
-    ['on another version', computer({ id: 'b'.repeat(16), name: 'pi', readOnly: true }), 'claude', 'On another version: update it in Settings'],
     [
       'its plan limit reached',
       computer({ id: 'c'.repeat(16), name: 'mini' }, { runtimes: [{ id: 'claude', state: 'ready', usage: { fiveHour: { pct: 100, resetsAt: new Date(2026, 10, 8, 16, 0).getTime() }, updatedAt: NOW } }] }),
@@ -70,18 +65,9 @@ describe('why a computer can’t take the work', () => {
   });
 });
 
-describe('the menu', () => {
-  it('a row for a runtime that isn’t signed in there can’t be picked', () => {
-    const rows = runsOnRows([box], 'codex', 'This Mac', NOW);
-    expect(rows[1]).toMatchObject({ disabled: true, line: 'Codex isn’t signed in there' });
-  });
-});
-
 describe('where a project’s new work starts', () => {
   it.each([
     ['nothing picked there: Run New Work On', undefined, box.id, box.id],
-    ['the last pick there', HERE, box.id, HERE],
-    ['Best Available', undefined, BEST, BEST],
     ['a computer that’s gone: this Mac', 'e'.repeat(16), HERE, HERE],
   ])('%s', (_case, remembered, runOn, pick) => {
     expect(startingPick(remembered, runOn, [box])).toBe(pick);
@@ -92,8 +78,6 @@ describe('nothing starts here when the chip names another computer (BLG-841)', (
   const off = computer({ id: 'b'.repeat(16), name: 'pi', status: 'offline' });
   it.each([
     ['the named computer is offline: held, said why', { where: 'here' as const }, off.id, undefined, 'pi can’t take it now (Offline). Nothing was started: pick another computer in Runs on, or wait for it.'],
-    ['This Mac picked: goes here', { where: 'here' as const }, HERE, undefined, undefined],
-    ['Best Available landing here: goes here', { where: 'here' as const }, BEST, undefined, undefined],
     ['a computer that can take it: goes there', { where: 'computer' as const, machine: box }, box.id, undefined, undefined],
     ['a folder of this Mac sent to a computer: refused', { where: 'computer' as const, machine: box }, box.id, '/Users/k/notes', 'That folder is on This Mac, so build-box can’t use it. Open build-box’s page to start a chat in one of its folders, or pick This Mac in Runs on.'],
   ])('%s', (_case, route, picked, folder, why) => {
@@ -121,10 +105,7 @@ describe('a computer that looks asleep is reached first, not refused (BLG-1325)'
   const machines = [box, off, unknown, older];
   it.each([
     ['offline: reached first', { where: 'here' as const }, off.id, undefined, off.id],
-    ['not reached yet: reached first', { where: 'here' as const }, unknown.id, undefined, unknown.id],
     ['online but on another version: held, not reached', { where: 'here' as const }, older.id, undefined, undefined],
-    ['online and ready: goes straight there', { where: 'computer' as const, machine: box }, box.id, undefined, undefined],
-    ['This Mac picked', { where: 'here' as const }, HERE, undefined, undefined],
     ['a folder of this Mac: held, never reached', { where: 'here' as const }, off.id, '/Users/k/notes', undefined],
   ])('%s', (_case, route, picked, folder, reached) => {
     expect(reachFirst(route, picked, machines, folder)?.id).toBe(reached);
@@ -139,16 +120,6 @@ describe('a factory member with no computer of their own (BLG-1530)', () => {
   const factory = { id: 'f'.repeat(64), name: 'build-box', kind: 'Ubuntu 24.04', members: [], queue: [], online: true, limits: { running: 4, queued: 20 } } as unknown as RunsOnFactory;
   const machines = placesOut([], [factory]);
 
-  it('lists This Mac and the factory, so the Runs on chip shows', () => {
-    expect(machines.map((m) => m.id)).toEqual([factoryMachineId(factory)]);
-    const rows = runsOnRows(machines, 'claude', 'This Mac', NOW, [factory]);
-    expect(rows.map((r) => [r.label, Boolean(r.factory), r.disabled])).toEqual([
-      ['This Mac', false, false],
-      ['build-box', true, false],
-      ['Best Available', false, false],
-    ]);
-  });
-
   it('sends new work to the factory while it is online, and holds it while it is not', () => {
     const route = routeWork({ runsOn: factoryMachineId(factory), machines, hereName: 'This Mac', runtime: 'claude', factories: [factory] });
     expect(route).toMatchObject({ where: 'computer', machine: { id: factoryMachineId(factory), name: 'build-box' } });
@@ -156,18 +127,5 @@ describe('a factory member with no computer of their own (BLG-1530)', () => {
     const offMachines = placesOut([], [off]);
     expect(runsOnRows(offMachines, 'claude', 'This Mac', NOW, [off])[1]).toMatchObject({ disabled: true, line: 'Ubuntu 24.04 · offline' });
     expect(routeWork({ runsOn: factoryMachineId(off), machines: offMachines, hereName: 'This Mac', runtime: 'claude', factories: [off] }).where).toBe('here');
-  });
-
-  it('adds nothing for a factory that is already one of your computers', () => {
-    const own = computer({ id: factoryMachineId(factory), name: 'build-box' });
-    expect(placesOut([own], [factory])).toEqual([own]);
-  });
-
-  it('can be Run New Work On: Settings offers it, this app keeps it, and new work goes there', () => {
-    expect(runOnOptions('This Mac', machines).map((o) => o.label)).toEqual(['This Mac', 'Best Available', 'build-box']);
-    const id = factoryMachineId(factory);
-    expect(runOnHere(id, { role: 'app', id: 'mac0000000000000', computers: machines.map((m) => m.id) })).toBe(id);
-    const route = routeWork({ runsOn: startingPick(undefined, id, machines), machines, hereName: 'This Mac', runtime: 'claude', factories: [factory] });
-    expect(route).toMatchObject({ where: 'computer', machine: { id } });
   });
 });

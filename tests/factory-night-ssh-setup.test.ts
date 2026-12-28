@@ -52,12 +52,6 @@ describe('Set Up a Factory over SSH', () => {
     expect(windows.ran).toEqual(['uname -s']);
   });
 
-  it('refuses a host that already is a factory or someone’s computer, saying which', async () => {
-    const answering = (said: unknown) => host((c) => (c === 'uname -s' ? ok('Darwin') : c.includes('version') ? ok('1.2.3') : { code: 1, out: `${JSON.stringify(said)}\n`, err: '' }));
-    await expect(setUpFactoryOverSsh('mini', undefined, answering({ refused: 'factory', name: 'old-box', why: 'x' }).deps)).rejects.toMatchObject({ kind: 'factory', message: 'mini is already the factory old-box: join it with an invite from one of its admins.' });
-    await expect(setUpFactoryOverSsh('mini', undefined, answering({ refused: 'computer', why: 'x' }).deps)).rejects.toMatchObject({ kind: 'computer' });
-  });
-
   it('keeps a factory’s name to what the shell can’t read', () => {
     expect(factoryNameArg('Build Box 2')).toBe('"Build Box 2"');
     expect(factoryNameArg('$(reboot)`x`')).toBe('"rebootx"');

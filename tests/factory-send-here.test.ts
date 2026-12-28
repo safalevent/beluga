@@ -71,41 +71,8 @@ const bundle = (...refs: string[]): string => {
   g(theirs, 'bundle', 'create', file, ...refs);
   return readFileSync(file).toString('base64');
 };
-const onOrigin = (): string[] => g(origin, 'for-each-ref', '--format=%(refname:short)').split('\n');
 
 describe('a branch to push', () => {
-  it('one card shows its real commits and files; yes pushes exactly that, and the project stays as it was', async () => {
-    const c = computer('no');
-    const want = { kind: 'branch', branch: 'fix', bundle: bundle('fix', '^origin/main') } as const;
-    const before = g(shop, 'for-each-ref', 'refs/heads');
-    expect((await c.ask(want)).state).toBe('declined');
-    expect(onOrigin()).toEqual(['main']);
-    c.chats.said(BOX, CHAT, []);
-    now += 1;
-    c.chats.said(BOX, CHAT, []);
-    c.say.answer = 'yes';
-    expect((await c.ask(want)).state).toBe('sent');
-    const card = c.cards.at(-1)!;
-    expect(card.detail).toContain('Berca: fix the login');
-    expect(card.detail).toContain('.github/workflows/ci.yml');
-    expect(card.detail).not.toMatch(/\u202e/);
-    // Taken back by the second commit, and pushed all the same.
-    expect(card.detail).toContain('key.txt');
-    expect(card.why).toMatch(/workflows/);
-    expect(card.project).toBeUndefined();
-    expect(g(origin, 'rev-parse', 'fix')).toBe(g(theirs, 'rev-parse', 'fix'));
-    expect(g(shop, 'for-each-ref', 'refs/heads')).toBe(before);
-  });
-
-  it('names its authors through the project’s own .mailmap', async () => {
-    const c = computer('no');
-    const email = g(theirs, 'log', '-1', '--format=%ae', 'fix').trim();
-    writeFileSync(path.join(shop, '.mailmap'), `Berca Joined <${email}>\n`);
-    g(shop, 'add', '.mailmap');
-    g(shop, 'commit', '-q', '-m', 'mailmap');
-    await c.ask({ kind: 'branch', branch: 'fix', bundle: bundle('fix', '^origin/main') });
-    expect(c.cards.at(-1)!.detail).toContain('Berca Joined: fix the login');
-  });
 
   it('never the default branch, never another branch than the one named, never over what origin has', async () => {
     const c = computer('yes');

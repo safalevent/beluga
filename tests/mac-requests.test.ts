@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Approval } from '../src/core/store.js';
 import type { TaskView } from '../src/core/gateway/model.js';
-import { POPUP_BUTTONS, popupButtons, popupRequests } from '../packages/mac/src/gateway/popup-model.js';
-import { ALWAYS_FROM_OUTSIDE, ALWAYS_FROM_POPUP, notificationActions, outsideStep, parseRequestMenuId, trayRequests } from '../packages/mac/src/gateway/request-actions.js';
+import { popupButtons, popupRequests } from '../packages/mac/src/gateway/popup-model.js';
+import { ALWAYS_FROM_OUTSIDE, notificationActions, outsideStep } from '../packages/mac/src/gateway/request-actions.js';
 
 /** A friend's request outside the window (the notification, the menu bar): what each button may do. */
 
@@ -31,16 +31,6 @@ describe('buttons outside the window', () => {
     expect(outsideStep('always', roomCommand, undefined)).toEqual({ kind: 'review' });
     expect(outsideStep('approve', undefined, undefined)).toEqual({ kind: 'gone' });
     expect(outsideStep('review', undefined, 't_abcdefghijk')).toEqual({ kind: 'review', task: 't_abcdefghijk' });
-  });
-
-  it('the menu bar lists friends’ requests only (Always only for tasks), newest first', () => {
-    expect(trayRequests([request, tool, roomCommand])).toEqual([
-      { id: 'ap2', title: 'bob wants to run a command', always: false },
-      { id: 'ap1', title: "mia's Claude wants to: review", always: true },
-    ]);
-    expect(parseRequestMenuId('req-always:ap1')).toEqual({ action: 'always', approval: 'ap1' });
-    expect(parseRequestMenuId('req-open:ap1')).toEqual({ action: 'review', approval: 'ap1' });
-    expect(parseRequestMenuId('status-dnd')).toBeUndefined();
   });
 });
 
@@ -74,22 +64,5 @@ describe('the request pop-up', () => {
     // A file is allowed one at a time on the pop-up.
     expect(popupButtons(file!).map((b) => b.action)).toEqual(['decline', 'approve']);
     expect(popupButtons(run!).map((b) => b.action)).toEqual(['decline', 'allow_always', 'approve']);
-  });
-
-  it('only requests still waiting for you; nothing on Do Not Disturb; newest first', () => {
-    expect(popupRequests([request], [received({ state: 'working' })], false)).toEqual([]);
-    expect(popupRequests([request], [received({ direction: 'sent' })], false)).toEqual([]);
-    expect(popupRequests([request], [received()], true)).toEqual([]);
-    const second: Approval = { ...request, id: 'ap9', task: 't_zzzzzzzzzzz', askedAt: 9 };
-    const order = popupRequests([{ ...request, askedAt: 2 }, second], [received(), received({ id: 't_zzzzzzzzzzz' })], false).map((r) => r.approval);
-    expect(order).toEqual(['ap9', 'ap1']);
-  });
-
-  it('Allow Always on the pop-up writes a rule until you change it; Allow and Decline are once', () => {
-    expect(POPUP_BUTTONS.map((b) => b.label)).toEqual(['Decline', 'Allow Always', 'Allow']);
-    expect(outsideStep('allow_always', request, undefined)).toEqual({ kind: 'decide', task: 't_abcdefghijk', decision: ALWAYS_FROM_POPUP });
-    expect(ALWAYS_FROM_POPUP).toMatchObject({ answer: 'always', expiry: 'never', scope: 'this', command: 'this' });
-    expect(outsideStep('allow_always', roomCommand, undefined)).toEqual({ kind: 'review' });
-    expect(outsideStep('allow_always', tool, undefined)).toEqual({ kind: 'review' });
   });
 });

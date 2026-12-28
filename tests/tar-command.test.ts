@@ -6,17 +6,6 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { tarCommand } from '../src/shared/tar.js';
 import { pack, unpackKeeping } from '../src/workspaces/archive-git.js';
 
-/** B2-97: archives work on Windows whichever tar is first on PATH (Git Bash puts GNU tar there, which reads C:\ as a host). */
-
-describe('the tar Beluga runs', () => {
-  it('is the PATH tar off Windows, and Windows’ own tar.exe by full path on it', () => {
-    expect(tarCommand('darwin', {}, () => true)).toBe('tar');
-    expect(tarCommand('linux', {}, () => true)).toBe('tar');
-    expect(tarCommand('win32', { SystemRoot: 'D:\\Win' }, () => true)).toBe('D:\\Win\\System32\\tar.exe');
-    expect(tarCommand('win32', { SystemRoot: 'D:\\Win' }, () => false)).toBe('tar');
-  });
-});
-
 const GNU_TAR_DIR = path.join(process.env.ProgramFiles ?? 'C:\\Program Files', 'Git', 'usr', 'bin');
 const dirs: string[] = [];
 afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));

@@ -7,6 +7,7 @@ import { carriedPlaces } from './mentioned-places.js';
 import { type PlaceMention, placesNote } from '../shared/place-mentions.js';
 import { mentionedPlaces } from '../machines/mentioned-places.js';
 import { machinesOf } from '../machines/registry.js';
+import { NOTICE_ID } from '../shared/joined-turns.js';
 import { TASK_RUN_ID, type TaskRunMark, taskRunText } from '../shared/task-run-notice.js';
 import { ROOM_CHANNEL } from './gateway/model.js';
 import { closePreviews } from '../preview/off.js';
@@ -46,7 +47,7 @@ import { sharedAskTarget } from './shared-guest.js';
 import { type ShareService, parseShareSpec } from './shares.js';
 import { existsSync } from 'node:fs';
 import { gitBashToWindows } from '../shared/os-path.js';
-import { type Attention, type Location, type LogItem, type MyShare, type Prefs, type Store, peerName } from './store.js';
+import { type Attention, type Location, type LogItem, type MyShare, type Prefs, type Store, type ToastUndo, peerName } from './store.js';
 import { resetDraftMode } from './draft-mode.js';
 import { WorkspaceController } from './workspace-controller.js';
 import { QuestionBroker } from './questions.js';
@@ -670,8 +671,9 @@ export class Session {
     this.store.dispatch({ type: 'system', text, level });
   }
 
-  toast(text: string, level: 'info' | 'success' | 'warn' | 'error' = 'info'): void {
-    this.intend({ type: 'toast', text, level });
+  /** `undo`: what Undo does, for the screen that asked (the Mac's Undo bar). */
+  toast(text: string, level: 'info' | 'success' | 'warn' | 'error' = 'info', undo?: ToastUndo): void {
+    this.intend({ type: 'toast', text, level, ...(undo ? { undo } : {}) });
   }
 
   /** Ask the screen(s) to go somewhere, open a dialog, show a message or close a tab. */
@@ -915,7 +917,7 @@ export class Session {
     if (this.sharing.sharedFor(channel)) return undefined;
     if (channel.startsWith('ws:')) this.workspaces?.ensureLoaded(channel.slice(3));
     const requestId = randomUUID();
-    if (typeof mark === 'string') this.store.dispatch({ type: 'system', id: `notice-${requestId}`, ts: Date.now(), channel, text: mark });
+    if (typeof mark === 'string') this.store.dispatch({ type: 'system', id: `${NOTICE_ID}${requestId}`, ts: Date.now(), channel, text: mark });
     else this.store.dispatch({ type: 'system', id: `${TASK_RUN_ID}${requestId}`, ts: Date.now(), channel, text: taskRunText(mark), taskRun: mark });
     this.host.markFromBeluga(requestId);
     this.notYourWords.add(requestId);

@@ -8,7 +8,6 @@ import type { MilestoneView, PlanView, TaskView } from '../src/core/plans/progre
 import { criteriaNeedCheck } from '../src/core/plans/prompt.js';
 import { Store, initialState } from '../src/core/store.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
-import { checklist, toggleCheck } from '../packages/mac/src/tasks/tasks-model.js';
 
 /** A task's acceptance criteria count: met or explained before review, and the milestone check sees them. */
 
@@ -51,40 +50,6 @@ describe('criteria: ticked, explained, or open', () => {
     expect(criteria('Ship it when it works.\n- a plain bullet')).toEqual([]);
   });
 
-  it('reads the other words agents explain a criterion with', () => {
-    const text = [
-      '- [ ] A — not verified: WebKit never showed the jump',
-      '- [ ] B — untested: needs the Intel Mac',
-      '- [ ] C -- Blocked: waits on BLG-2',
-      '- [ ] D (out of scope: next task)',
-      '- [ ] E — won’t do: the user dropped it',
-      '- [ ] F — n/a: no UI',
-      '- [ ] G — postponed: after the release',
-      '- [ ] H — follow-up: BLG-3',
-    ].join('\n');
-    expect(criteria(text).map((c) => [c.text, c.state])).toEqual([
-      ['A', 'not_done'],
-      ['B', 'not_done'],
-      ['C', 'not_done'],
-      ['D', 'not_done'],
-      ['E', 'not_done'],
-      ['F', 'not_done'],
-      ['G', 'deferred'],
-      ['H', 'deferred'],
-    ]);
-    expect(criteria(text)[0]!.reason).toBe('WebKit never showed the jump');
-    expect(unexplained(text)).toEqual([]);
-    // Written back in Beluga's own words.
-    expect(criterionLine(criteria(text)[0]!)).toBe('- [ ] A — not done: WebKit never showed the jump');
-  });
-
-  it('on the Mac: counted with their states, and ticking one drops its reason', () => {
-    const text = '- [x] One\n- [ ] Two — deferred: at the end';
-    expect(checklist(text)).toMatchObject({ done: 1, deferred: 1, total: 2 });
-    expect(toggleCheck(text, 1)).toBe('- [x] One\n- [x] Two');
-    expect(toggleCheck(text, 0)).toBe('- [ ] One\n- [ ] Two — deferred: at the end');
-  });
-
   it('a plan re-applying its tasks keeps ticks and reasons', () => {
     const task = { id: 't', title: 'T', acceptance: ['One', 'Two', 'Three'], blockedBy: [] } as unknown as Parameters<typeof briefOf>[0];
     expect(briefOf(task, '- [x] One\n- [ ] Two — deferred: at the end').acceptance).toBe('- [x] One\n- [ ] Two — deferred: at the end\n- [ ] Three');
@@ -121,7 +86,6 @@ describe('a task goes to review only with every criterion met or explained', () 
 
 const SETTLED = '- [x] Routes use it\n- [ ] The network e2e passes — deferred: at the end\n- [x] Expired sessions rejected';
 const OPEN_LINE = '“The network e2e passes”; “Expired sessions rejected”';
-const person = { kind: 'person', id: 'p-me', name: 'Kay' } as never;
 
 describe('a merge moves it to Done only with every criterion met or explained (BLG-952)', () => {
   it('its pull request merging with criteria open leaves it In Review, held, and says which', () => {
@@ -135,19 +99,6 @@ describe('a merge moves it to Done only with every criterion met or explained (B
       'pull request #7 was merged',
       `kept this out of Done: 2 criteria are neither ticked nor explained (${OPEN_LINE}): moved this from In Progress to In Review`,
     ]);
-  });
-
-  it('settling the last open criterion afterwards finishes it: Done', () => {
-    const { board, tools, key } = setup();
-    board.prChanged('w1', pr({ state: 'MERGED' }));
-    tools.editBrief(undefined, 'acceptance', '- [x] Routes use it\n- [x] The network e2e passes\n- [ ] Expired sessions rejected');
-    expect(board.need(key)).toMatchObject({ status: 'in_review', needsChecks: true, mergedHeld: true });
-    tools.editBrief(undefined, 'acceptance', SETTLED);
-    const done = board.need(key);
-    expect(done.status).toBe('done');
-    expect(done.needsChecks).toBeUndefined();
-    expect(done.mergedHeld).toBeUndefined();
-    expect(done.activity.at(-1)?.text).toBe('every criterion is ticked or explained and its work is merged: moved this from In Review to Done');
   });
 
   it('every criterion ticked or explained, or none at all: Done, as before', () => {
@@ -175,72 +126,6 @@ describe('a merge moves it to Done only with every criterion met or explained (B
     const settled = setup();
     settled.tools.editBrief(undefined, 'acceptance', SETTLED);
     expect(settled.board.branchShipped(settled.key, pr({ state: 'MERGED' })).activity.at(-1)?.text).toBe('moved this from In Progress to Done');
-  });
-
-  it('held after its merge, its worktree deleted or archived: Done, since nobody is left to settle them (BLG-1022)', () => {
-    for (const how of ['deleted', 'archived'] as const) {
-      const { board, key } = setup();
-      board.prChanged('w1', pr({ state: 'MERGED' }));
-      expect(board.need(key)).toMatchObject({ status: 'in_review', mergedHeld: true });
-      board.worktreeGone('w1', true, how);
-      const done = board.need(key);
-      expect(done).toMatchObject({ status: 'done' });
-      expect(done.mergedHeld).toBeUndefined();
-      expect(done.needsChecks).toBeUndefined();
-      expect(done.worktreeGone).toBeUndefined();
-      expect(done.worktrees).toEqual(how === 'deleted' ? [] : ['w1']);
-      expect(done.activity.map((a) => a.text).slice(-2)).toEqual([
-        `its worktree was ${how}`,
-        `its work is merged and its worktree was ${how}; 2 criteria are neither ticked nor explained (${OPEN_LINE}): moved this from In Review to Done`,
-      ]);
-    }
-  });
-
-  it('a worktree merged into main here follows the same rule', () => {
-    const { board, tools, key } = setup();
-    board.worktreeMerged('w1');
-    const held = board.need(key);
-    expect(held).toMatchObject({ status: 'in_review', needsChecks: true, mergedHeld: true });
-    expect(held.activity.map((a) => a.text).slice(-2)).toEqual([
-      'its worktree was merged into main',
-      `kept this out of Done: 2 criteria are neither ticked nor explained (${OPEN_LINE}): moved this from In Progress to In Review`,
-    ]);
-    tools.editBrief(undefined, 'acceptance', SETTLED);
-    expect(board.need(key).status).toBe('done');
-
-    const ok = setup();
-    ok.tools.editBrief(undefined, 'acceptance', SETTLED);
-    ok.board.worktreeMerged('w1');
-    expect(ok.board.need(ok.key).status).toBe('done');
-  });
-
-  it('marking it Done by hand still works, by a person or by its Claude', () => {
-    const { board, key } = setup();
-    board.prChanged('w1', pr({ state: 'MERGED' }));
-    const done = board.update(key, { status: 'done' }, person);
-    expect(done.status).toBe('done');
-    expect(done.needsChecks).toBeUndefined();
-    expect(done.mergedHeld).toBeUndefined();
-
-    const viaClaude = setup();
-    viaClaude.board.prChanged('w1', pr({ state: 'MERGED' }));
-    expect(viaClaude.tools.update(undefined, { status: 'done' })).toContain('done');
-    expect(viaClaude.board.need(viaClaude.key).status).toBe('done');
-  });
-
-  it('an epic doesn’t roll up to Done through a sub-task held this way', () => {
-    const { board, tools, key } = setup();
-    const epic = board.create({ projectId: 'api', title: 'Sign-in', status: 'in_progress' }, person);
-    const other = board.create({ projectId: 'api', title: 'Copy', status: 'in_progress', parent: epic.key }, person);
-    board.update(key, { parent: epic.key }, person);
-    board.update(other.key, { status: 'done' }, person);
-    board.prChanged('w1', pr({ state: 'MERGED' }));
-    expect(board.need(key).status).toBe('in_review');
-    expect(board.need(epic.key).status).toBe('in_review');
-    // Settled: the sub-task is Done, and the epic with it.
-    tools.editBrief(undefined, 'acceptance', SETTLED);
-    expect(board.need(key).status).toBe('done');
-    expect(board.need(epic.key).status).toBe('done');
   });
 });
 

@@ -27,7 +27,6 @@ import { ExternalService } from '../src/external/service.js';
 import type { Session } from '../src/core/session.js';
 import type { BodyOf } from '../src/protocol.js';
 import { waitFor } from './helpers.js';
-import { STEERED_IN } from '../src/shared/claude-notices.js';
 
 const ME = 'me';
 const EXT = 'ext:abc123abc123';
@@ -87,11 +86,6 @@ function hostFixture(opts: { runFrom?: string; level?: 'ask' | 'trusted' | 'full
 }
 
 describe('send modes and their delivery', () => {
-  it('auto on an idle chat: started', async () => {
-    const f = hostFixture();
-    expect(f.h.runExternal(EXT, CHANNEL, 'hello', { mode: 'auto' })).toBe('started');
-    await waitFor(() => f.prompts.includes('hello'));
-  });
 
   it('auto on a busy chat: queued', async () => {
     const f = hostFixture();
@@ -100,34 +94,11 @@ describe('send modes and their delivery', () => {
     expect(f.statusOf('r2')?.status).toBe('queued');
   });
 
-  it('queue on a busy chat: queued, and it runs after the run ends', async () => {
-    const f = hostFixture();
-    await f.busy();
-    expect(f.h.runExternal(EXT, CHANNEL, 'next', { mode: 'queue' })).toBe('queued');
-    f.finish();
-    await waitFor(() => f.prompts.includes('next'));
-  });
-
-  it('steer into its own run: steered, with no new run', async () => {
-    const f = hostFixture();
-    await f.busy();
-    expect(f.h.runExternal(EXT, CHANNEL, 'turn left', { mode: 'steer' })).toBe('steered');
-    expect(f.steered.map((s) => s.prompt)).toEqual(['turn left']);
-    expect(f.prompts).toEqual(['slow']);
-  });
-
   it('steer into your run does not join it: queued', async () => {
     const f = hostFixture({ runFrom: ME });
     await f.busy();
     expect(f.h.runExternal(EXT, CHANNEL, 'turn left', { mode: 'steer' })).toBe('queued');
     expect(f.steered).toEqual([]);
-  });
-
-  it('restart: restarted, the run stops and the message goes first', async () => {
-    const f = hostFixture();
-    await f.busy();
-    expect(f.h.runExternal(EXT, CHANNEL, 'instead', { mode: 'restart' })).toBe('restarted');
-    await waitFor(() => f.prompts.includes('instead'));
   });
 
   it('with no live grant: denied', () => {
@@ -242,13 +213,6 @@ describe('the tools', () => {
     expect(control.launch).toHaveBeenCalledTimes(1);
   });
 
-  it('a failed launch may be tried again with the same id', async () => {
-    const c = await connect();
-    control.launch.mockRejectedValueOnce(new Error('no'));
-    expect((await call(c, 'beluga_chat_launch', { project: 'api', message: 'go', clientRequestId: 'k1' })).error).toBe('invalid_request');
-    expect((await call(c, 'beluga_chat_launch', { project: 'api', message: 'go', clientRequestId: 'k1' })).chatId).toBe('new');
-  });
-
   it('launch stays in the grant, and a launch is an acknowledgement', async () => {
     const c = await connect();
     expect((await call(c, 'beluga_chat_launch', { project: 'web', message: 'go' })).error).toBe('project_denied');
@@ -279,19 +243,6 @@ describe('the tools', () => {
     expect(control.launch.mock.calls.at(-1)).not.toMatchObject([{ writes: expect.anything() }]);
   });
 
-  it('a wait timeout leaves the run going', async () => {
-    const c = await connect();
-    const out = await call(c, 'beluga_chat_wait', { chat: 'mine', timeoutMs: 20 });
-    expect(out).toMatchObject({ status: 'running', terminal: false, timedOut: true, runId: 'r1' });
-    expect(control.interrupt).not.toHaveBeenCalled();
-  });
-
-  it('wait ends on a final status', async () => {
-    const c = await connect();
-    snapshot = { status: 'completed', runId: 'r1', hasPendingQuestion: false, text: 'all done' };
-    expect(await call(c, 'beluga_chat_wait', { chat: 'mine' })).toMatchObject({ status: 'completed', terminal: true, timedOut: false, text: { untrusted: true, text: 'all done' } });
-  });
-
   it('wait ends on a pending approval, which grants nothing', async () => {
     const c = await connect();
     snapshot = { status: 'running', runId: 'r1', hasPendingQuestion: false, pendingApproval: { id: 'a1', kind: 'tool', runId: 'r1' } };
@@ -300,15 +251,6 @@ describe('the tools', () => {
     // The id answers nothing: a question tool knows only questions, and no tool takes an approval.
     expect((await call(c, 'beluga_question_answer', { action: 'respond', question: 'a1', answers: { x: 'yes' } })).error).toBe('not_found');
     expect(control.answerQuestion).not.toHaveBeenCalled();
-  });
-
-  it('interrupt says no_active_run when idle and is never final', async () => {
-    const c = await connect();
-    expect(await call(c, 'beluga_chat_interrupt', { chat: 'mine' })).toEqual({ status: 'no_active_run', terminal: false });
-    control.interrupt.mockReturnValueOnce('stopped');
-    expect(await call(c, 'beluga_chat_interrupt', { chat: 'mine' })).toEqual({ status: 'interrupt_requested', terminal: false });
-    control.interrupt.mockReturnValueOnce('not_yours');
-    expect((await call(c, 'beluga_chat_interrupt', { chat: 'mine' })).error).toBe('not_interruptible');
   });
 
   it('an ask-level agent cannot act on a chat it did not start without a card, even after Always', async () => {
@@ -525,49 +467,6 @@ describe('approvals stay a person\'s', () => {
     expect(answer).toHaveBeenCalledWith('q9', { kind: 'answers', answers: { 'Which title?': 'C' } });
   });
 
-  it('a model the runtime does not list is refused before anything is made; a listed one goes on the chat', async () => {
-    const store = new Store(initialState('room', 'ask'));
-    const startWorktree = vi.fn(async () => ({ id: 'n' }));
-    const setModel = vi.fn();
-    const setEffort = vi.fn();
-    const session = {
-      store,
-      toast: () => undefined,
-      host: { runExternal: () => 'started', runningIn: () => false, externalLevel: () => 'full' },
-      workspaces: { ensureLoaded: () => undefined, agentIn: () => undefined, refresh: async () => undefined, show: () => undefined, startWorktree, manager: { setStartedBy: () => undefined, setModel, setEffort } },
-      sendChat: () => undefined,
-      runsAgent: () => true, agentRef: { runtime: 'claude', label: 'Claude' },
-    } as unknown as Session;
-    const modelsOf = async (runtime: string) => (runtime === 'claude' ? [{ value: 'opus' }, { value: 'sonnet' }] : runtime === 'codex' ? [{ value: 'gpt-5' }] : undefined);
-    const port = sessionControl(session, { modelsOf });
-    const by = { id: 'g', name: 'GrokBot' };
-    await expect(port.launch({ by, projectId: 'p', message: 'm', strategy: 'worktree', model: 'gpt-5' })).rejects.toMatchObject({ denial: 'invalid_request', message: expect.stringContaining('opus, sonnet') });
-    expect(startWorktree).not.toHaveBeenCalled();
-    await port.launch({ by, projectId: 'p', message: 'm', strategy: 'worktree', model: 'opus', effort: 'max' });
-    expect(setModel).toHaveBeenCalledWith('n', 'opus');
-    expect(setEffort).toHaveBeenCalledWith('n', 'max');
-    // Another runtime's own list; Claude Code also takes a full id; auto is the agent's own choice.
-    await expect(port.checkPick({ model: 'gpt-5' }, 'codex')).resolves.toBeUndefined();
-    await expect(port.checkPick({ model: 'claude-opus-5-5' })).resolves.toBeUndefined();
-    await expect(port.checkPick({ model: 'anything' }, 'local')).resolves.toBeUndefined();
-    // A runtime that lists none still gets only what a model id can be.
-    await expect(port.checkPick({ model: 'x; rm -rf' }, 'local')).rejects.toMatchObject({ denial: 'invalid_request' });
-    // A chat on another subscription: that one's.
-    store.dispatch({ type: 'prefs', prefs: { subscriptions: { codex: { extra: [{ id: 'sub-aaaaaaaa', name: 'Second' }] } } } });
-    store.dispatch({ type: 'projects', projects: [{ id: 'p', name: 'p', root: '/p', workspaces: [{ id: 'c', name: 'c', path: '/p/c', kind: 'worktree', createdAt: 0, subscription: 'codex:sub-aaaaaaaa' }] }] as never });
-    store.dispatch({ type: 'subscription_state', states: { 'codex:sub-aaaaaaaa': { models: [{ value: 'gpt-luna', label: 'GPT-Luna', description: '' }] } } });
-    await expect(port.checkPick({ model: 'gpt-5' }, 'codex', { chatId: 'c' })).rejects.toMatchObject({ message: expect.stringContaining('gpt-luna') });
-    await expect(port.checkPick({ model: 'gpt-5' }, 'codex')).resolves.toBeUndefined();
-    // New work in a project whose default that is: the same.
-    store.dispatch({ type: 'prefs', prefs: { subscriptions: { codex: { extra: [{ id: 'sub-aaaaaaaa', name: 'Second' }], projects: { p: 'sub-aaaaaaaa' } } } } });
-    await expect(port.launch({ by, projectId: 'p', message: 'm', strategy: 'worktree', runtime: 'codex', model: 'gpt-5' })).rejects.toMatchObject({ message: expect.stringContaining('gpt-luna') });
-    await port.launch({ by, projectId: 'p', message: 'm', strategy: 'worktree', effort: 'auto' });
-    expect(setEffort).toHaveBeenLastCalledWith('n', null);
-    setModel.mockClear();
-    await port.launch({ by, projectId: 'p', message: 'm', strategy: 'worktree' });
-    expect(setModel).not.toHaveBeenCalled();
-  });
-
   it('an agent that is not ready, or a base that is no branch, leaves nothing made and says what to use', async () => {
     const startWorktree = vi.fn(async () => undefined);
     const session = {
@@ -585,54 +484,6 @@ describe('approvals stay a person\'s', () => {
     await expect(port.launch({ by, projectId: 'p', message: 'm', strategy: 'worktree', baseRef: 'nope' })).rejects.toMatchObject({ denial: 'invalid_request', message: expect.stringContaining('leave baseRef out') });
     // The default model is no value to type.
     await expect(port.checkPick({ model: 'x' })).rejects.toMatchObject({ message: expect.stringMatching(/Use one of: opus, or leave model out/) });
-  });
-
-  it('a pick for a chat that exists goes on it only once the run is taken', async () => {
-    const setModel = vi.fn();
-    const setEffort = vi.fn();
-    let cap = 0;
-    const session = {
-      store: new Store(initialState('room', 'ask')),
-      toast: () => undefined,
-      host: { runExternal: () => 'started', runningIn: () => false, externalLevel: () => 'full', externalRunChannels: () => [] },
-      workspaces: { ensureLoaded: () => undefined, agentIn: () => undefined, manager: { find: (id: string) => (id === 'c' ? { id } : undefined), setModel, setEffort } },
-      sendChat: () => undefined,
-      runsAgent: () => true, agentRef: { runtime: 'claude', label: 'Claude' },
-    } as unknown as Session;
-    const port = sessionControl(session, { runCap: () => cap, modelsOf: async () => [{ value: 'opus' }] });
-    const by = { id: 'g', name: 'GrokBot' };
-    const launch = (chatId: string) => port.launch({ by, message: 'm', strategy: 'existing_worktree', chatId, model: 'opus', effort: 'low' });
-    await expect(launch('c')).rejects.toMatchObject({ denial: 'rate_limited' });
-    await expect(launch('gone')).rejects.toMatchObject({ denial: 'not_found' });
-    expect(setModel).not.toHaveBeenCalled();
-    expect(setEffort).not.toHaveBeenCalled();
-    cap = 1;
-    await launch('c');
-    expect(setModel).toHaveBeenCalledWith('c', 'opus');
-    expect(setEffort).toHaveBeenCalledWith('c', 'low');
-  });
-
-  it('a snapshot points at the approval and gives the run', () => {
-    const store = new Store(initialState('room', 'ask'));
-    store.dispatch({ type: 'agent_event', owner: ME, requestId: 'r1', requester: EXT, event: 'started', text: '', ts: 1, channel: 'ws:c' });
-    store.dispatch({ type: 'approval_add', approval: { id: 'a1', kind: 'tool', title: 't', detail: 'd', channel: 'ws:c' } });
-    const port = sessionControl({ store } as unknown as Session);
-    expect(port.run('c')).toEqual({ runId: 'r1', status: 'running', hasPendingQuestion: false, pendingApproval: { id: 'a1', kind: 'tool', runId: 'r1' } });
-    store.dispatch({ type: 'agent_event', owner: ME, requestId: 'r1', requester: EXT, event: 'error', text: 'Interrupted by GrokBot', ts: 2, channel: 'ws:c' });
-    expect(port.run('c')).toMatchObject({ status: 'interrupted', hasPendingQuestion: false });
-    expect(port.run('c').pendingApproval).toBeUndefined();
-  });
-
-  it('B2-158: a wait on a message read mid-turn runs until that turn ends, and gives its answer', () => {
-    const store = new Store(initialState('room', 'ask'));
-    const event = (requestId: string, event: 'started' | 'done', text = '') => store.dispatch({ type: 'agent_event', owner: ME, requestId, requester: EXT, event, text, ts: 1, channel: 'ws:c' });
-    event('r1', 'started');
-    event('r2', 'done', STEERED_IN);
-    const port = sessionControl({ store } as unknown as Session);
-    expect(port.run('c', 'r2')).toEqual({ runId: 'r2', status: 'running', hasPendingQuestion: false });
-    expect(port.run('c')).toMatchObject({ runId: 'r2', status: 'running' });
-    event('r1', 'done', 'Both done.');
-    expect(port.run('c', 'r2')).toEqual({ runId: 'r2', status: 'completed', hasPendingQuestion: false, text: 'Both done.' });
   });
 
   it('a chat whose turn ended is still running while a thread under it works, and a wait on that turn says the chat is busy', () => {

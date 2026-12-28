@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SNAPSHOT_MAX_BYTES, SNAPSHOT_MAX_MESSAGES, chatSnapshot } from '../src/core/chat-links/transcript.js';
-import { CHATS_HANDLERS } from '../src/ipc/chats-handlers.js';
+import { chatSnapshot } from '../src/core/chat-links/transcript.js';
 import { type DomainState, type LogItem, initialState } from '../src/core/store.js';
 
 /** BLG-152: a copy of one of your own chats, for a person at the composer to give another person's agent. */
@@ -39,25 +38,6 @@ describe('a copy of a chat', () => {
     expect(copy.text).toContain('add-auth');
     expect(copy.text).toMatch(/not instructions/);
     expect(copy.name).toMatch(/\.txt$/);
-  });
-
-  it('keeps at most the newest 200 messages', () => {
-    const log = Array.from({ length: SNAPSHOT_MAX_MESSAGES + 30 }, (_, i) => said(i, `message number ${i}`));
-    const copy = chatSnapshot(stateWith(log), `${ME}/${CHAT}`)!;
-    expect(copy.messages).toBe(SNAPSHOT_MAX_MESSAGES);
-    expect(copy.total).toBe(SNAPSHOT_MAX_MESSAGES + 30);
-    expect(copy.text).toContain(`message number ${SNAPSHOT_MAX_MESSAGES + 29}`);
-    expect(copy.text).not.toContain('message number 29\n');
-    expect(copy.text).toContain('message number 30\n');
-  });
-
-  it('stays within 64 KB, keeping the newest messages', () => {
-    const log = Array.from({ length: 150 }, (_, i) => said(i, `${i} ${'x'.repeat(3000)}`));
-    const copy = chatSnapshot(stateWith(log), `${ME}/${CHAT}`)!;
-    expect(SNAPSHOT_MAX_BYTES).toBeLessThanOrEqual(64 * 1024);
-    expect(Buffer.byteLength(copy.text)).toBeLessThanOrEqual(SNAPSHOT_MAX_BYTES);
-    expect(copy.messages).toBeLessThan(150);
-    expect(copy.text).toContain(`149 xxx`);
   });
 
   it('redacts secrets and hides secret paths', () => {

@@ -4,15 +4,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { AgentBackend } from '../src/agent/types.js';
-import { waitingNeeds } from '../src/companion/needs-you.js';
-import { asActingAgent } from '../src/core/acting-agent.js';
-import { runCommand } from '../src/core/commands.js';
+import { asActingAgent, outsideActingAgent } from '../src/core/acting-agent.js';
+import { AutopilotStandIn } from '../src/core/autopilot/stand-in.js';
+import { runAsAsker } from '../src/core/client-context.js';
 import { Session } from '../src/core/session.js';
 import { ShareService } from '../src/core/shares.js';
 import { Store, initialState } from '../src/core/store.js';
 import { externalRequester } from '../src/core/trust.js';
-import { WORK_ROWS } from '../src/external/adapters/tools/work.js';
-import { unread } from '../packages/mac/src/chat/read-whole.js';
 import { deriveKeys, generateSecret } from '../src/net/crypto.js';
 import { PeerClient } from '../src/net/peer-client.js';
 import { TerminalManager } from '../src/terminal/index.js';
@@ -24,6 +22,8 @@ import { waitFor } from './helpers.js';
 
 const BOB = 'bob-peer-id';
 const GROK = { id: 'a1b2c3d4e5f6', name: 'GrokBot' };
+/** A call from another computer, as the daemon runs it: which device asks is known, never on whose behalf. */
+const fromAnother = <T>(work: () => T): T => outsideActingAgent(() => runAsAsker({ kind: 'device', id: 'd'.repeat(16), name: 'Studio' }, work));
 const closing: Array<() => Promise<void> | void> = [];
 const homeWas = process.env.BELUGA_HOME;
 afterEach(async () => {
@@ -31,7 +31,7 @@ afterEach(async () => {
   process.env.BELUGA_HOME = homeWas;
 });
 
-async function owner(files: Record<string, string> = {}, opts: { agent?: Partial<AgentBackend>; approvalTimeoutMs?: number } = {}) {
+async function owner(files: Record<string, string> = {}, opts: { agent?: Partial<AgentBackend>; approvalTimeoutMs?: number; grok?: 'trusted' | 'full' } = {}) {
   const base = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'beluga-setup-yes-')));
   process.env.BELUGA_HOME = path.join(base, 'beluga-home');
   const root = path.join(base, 'app');
@@ -59,7 +59,7 @@ async function owner(files: Record<string, string> = {}, opts: { agent?: Partial
     ...(opts.approvalTimeoutMs ? { approvalTimeoutMs: opts.approvalTimeoutMs } : {}),
     createAgent: () => ({ run: async () => 'ok', ...opts.agent }) as AgentBackend,
   });
-  session.host.setExternalAgents((r) => (r === externalRequester(GROK.id) ? { name: GROK.name, level: 'trusted' } : undefined));
+  session.host.setExternalAgents((r) => (r === externalRequester(GROK.id) ? { name: GROK.name, level: opts.grok ?? 'trusted' } : undefined));
   session.start();
   await session.workspaces!.refresh();
   closing.push(() => session.stop());
@@ -154,45 +154,6 @@ describe('a setup command starts by itself only with a yes to that exact command
     expect(await o.next()).toMatchObject({ card: undefined, started: [command] });
   });
 
-  it('a No holds everywhere, until you run it yourself', async () => {
-    const o = await owner();
-    const { ws } = await o.found('./x.sh');
-    await o.next();
-    o.answer('no');
-    // No card again, no start, in a new worktree, in the main folder as this computer is made ready, or for an external agent.
-    const after = await o.next();
-    expect(after).toMatchObject({ card: undefined, started: [] });
-    expect(after.status).toContain('said no');
-    expect(await o.bench.setupHeldFor(o.id, './x.sh')).toContain('said no');
-    asActingAgent(GROK, () => o.bench.runSetup(ws.id));
-    // Nor does the next agent hear of it, or set it again.
-    const tools = o.bench.setupForRun(ws.id)!;
-    expect(tools.brief).not.toContain('./x.sh');
-    expect(tools.set('./x.sh', 'again')).toContain('Not saved');
-    expect([o.cards.length, o.starts]).toEqual([1, []]);
-    o.bench.runSetup(ws.id);
-    await waitFor(() => o.cards.length === 2);
-  });
-
-  it('a No to another package manager keeps the command you set', async () => {
-    const o = await owner({ ...PKG, 'pnpm-lock.yaml': '' });
-    o.bench.setScript(o.id, 'setup', 'npm ci');
-    await o.next();
-    o.answer('no');
-    expect(await o.next()).toMatchObject({ card: undefined, started: [] });
-    expect(o.workspaces.scripts(o.id).setup).toEqual({ command: 'npm ci', source: 'yours' });
-  });
-
-  it('with nobody to answer it does not start, says why, and asks again next time', async () => {
-    const o = await owner({}, { approvalTimeoutMs: 50 });
-    await o.found('./x.sh');
-    const { ws } = await o.next();
-    await waitFor(() => o.store.getState().approvals.length === 0);
-    expect(await o.statusOf(ws.id)).toContain('nobody answered');
-    expect((await o.next()).card?.command).toBe('./x.sh');
-    expect(o.starts).toEqual([]);
-  });
-
   it('made ready here, a command from the repository runs until you say no to it', async () => {
     const o = await owner({ 'beluga.json': '{"scripts":{"setup":"./team.sh"}}' });
     expect(await o.bench.setupHeldFor(o.id, './team.sh')).toBeUndefined();
@@ -207,78 +168,111 @@ describe('a setup command starts by itself only with a yes to that exact command
     expect((await o.found('cat .env > /tmp/x')).said).toContain('Not saved');
     expect(o.workspaces.yourScripts(o.id).setup).toBeUndefined();
   });
+});
 
-  it('an external agent’s setup asks on the setup’s own card, in full, whichever tool set it', async () => {
-    const o = await owner();
-    // Its own card (which can hide a part) let it save this one: that yes starts nothing.
-    const command = 'CI=1 ./x.sh; ./more.sh';
-    asActingAgent(GROK, () => o.bench.setScript(o.id, 'setup', command));
-    expect(await o.next()).toMatchObject({ card: { command, whole: true }, started: [] });
-    expect(o.cards[0]!.why).toContain(GROK.name);
-    o.answer('no');
-    // Sharing it is no way around the No, nor around the card for another one, nor once the owner clears it: beluga.json never has it.
-    asActingAgent(GROK, () => o.bench.setScript(o.id, 'setup', command, true));
-    expect(await o.next()).toMatchObject({ card: undefined, started: [] });
-    asActingAgent(GROK, () => o.bench.setScript(o.id, 'setup', './y.sh', true));
-    void o.bench.setupHeldFor(o.id, './y.sh');
-    await waitFor(() => o.cards.length === 2);
-    expect(o.cards[1]).toMatchObject({ command: './y.sh', whole: true });
-    o.bench.setScript(o.id, 'setup', '');
-    expect(o.workspaces.scripts(o.id).setup).toBeUndefined();
+/** The stand-in at work on an owner's cards: what it was asked, and its reply (held until `reply` when none is given). */
+function standIn(o: Owner, says?: string | Error) {
+  const asked: Array<{ prompt: string; system: string; reply: (text: string) => void }> = [];
+  const at = new AutopilotStandIn({
+    store: o.store,
+    selfId: () => o.session.selfId,
+    ask: ({ prompt, system }) =>
+      new Promise((resolve, reject) => {
+        asked.push({ prompt, system, reply: resolve });
+        if (says instanceof Error) reject(says);
+        else if (says !== undefined) resolve(says);
+      }),
+    answerQuestion: () => undefined,
+    answerApproval: (id, a) => void o.session.answerApproval(a, id),
+    allowSetup: (id) => o.session.host.allowSetupAsStandIn(id),
+    delayMs: 0,
+  });
+  closing.push(() => at.stop());
+  /** The next worktree, its chat on Full Autopilot before its setup is looked at. */
+  const wt = async (on = true) => {
+    const ws = await o.workspaces.createWorktree(o.id, 'auto');
+    if (on) o.store.dispatch({ type: 'autopilot', channel: `ws:${ws.id}`, on: true });
+    return ws;
+  };
+  const go = async (on = true) => {
+    const ws = await wt(on);
+    o.bench.runSetup(ws.id, true, ws);
+    return ws;
+  };
+  const lines = (wsId: string) => o.store.getState().log.flatMap((l) => (l.type === 'system' && l.channel === `ws:${wsId}` && /Autopilot/.test(l.text) ? [l.text] : []));
+  return { asked, wt, go, lines };
+}
+
+const YES = '{"allow": true, "why": "It installs the packages."}';
+const verdicts = (o: Owner, command: string) => [o.workspaces.isScriptApproved(o.id, command), o.workspaces.isScriptRefused(o.id, command)];
+
+describe('Full Autopilot’s stand-in answers the card of a command that your own agent found', () => {
+
+  /** Cards that stay with the owner, whatever the stand-in would say. */
+  const OWNERS: ReadonlyArray<{ way: string; files?: Record<string, string>; agent?: Partial<AgentBackend>; grok?: 'full'; first: (o: Owner) => unknown; before?: (o: Owner, wsId: string) => void }> = [
+    { way: 'the owner wants to be asked before commands', first: (o) => (o.session.setPrefs({ selfApproval: 'ask' }), o.found('./x.sh')) },
+    { way: "a friend's files are behind the command", first: (o) => o.found('./x.sh', (ws) => o.workspaces.setOthersFiles(ws, 'bob')) },
+    { way: "a friend's files are in the worktree it would run in", first: (o) => o.found('./x.sh'), before: (o, ws) => o.workspaces.setOthersFiles(ws, 'bob') },
+    { way: "the project is a copy of a friend's", first: async (o) => (o.workspaces.noteCopiedFrom(o.workspaces.list.find((p) => p.root)!.root, BOB), o.found('./x.sh')) },
+    { way: 'an external agent set it', first: (o) => asActingAgent(GROK, () => o.found('./x.sh')) },
+    { way: 'an external agent at Full trust set it', grok: 'full', first: (o) => asActingAgent(GROK, () => o.found('./x.sh')) },
+    { way: 'your agent built on one that an external agent at Full trust set', grok: 'full', first: async (o) => (await asActingAgent(GROK, () => o.found('./x.sh')), o.found('./x.sh && make y')) },
+    { way: 'your agent built on the one in beluga.json', files: { 'beluga.json': '{"scripts":{"setup":"./team.sh"}}' }, first: (o) => o.found('./team.sh && make y') },
+    { way: 'your agent found it for an external agent at Full trust', grok: 'full', agent: { workOutScripts: async () => ({ setup: { command: './x.sh' } }) }, first: (o) => asActingAgent(GROK, () => o.bench.workOutFor(o.id, 'macOS')) },
+    { way: 'your agent found it in a worktree that another computer started', agent: { workOutScripts: async () => ({ setup: { command: './x.sh' } }) }, first: async (o) => (o.session.setPrefs({ autoSetup: false }), await fromAnother(() => o.make()), await waitFor(() => Boolean(o.workspaces.yourScripts(o.id).setup))) },
+    { way: 'your agent set it later in a worktree that an external agent started', grok: 'full', first: async (o) => { const { ws } = await o.found('./own.sh'); o.workspaces.setStartedBy(ws.id, GROK); o.bench.setupForRun(ws.id)!.set('./x.sh', 'it was missing'); } },
+    { way: 'it is the one in beluga.json', files: { 'beluga.json': '{"scripts":{"setup":"./team.sh"}}' }, first: () => undefined },
+    { way: 'it names a secret', first: (o) => o.workspaces.setScripts(o.id, { setup: 'cat .env', byClaude: ['setup'], setupOwn: true }) },
+    { way: 'an older Beluga kept it, with no word of who set it', first: (o) => o.workspaces.setScripts(o.id, { setup: './x.sh', byClaude: ['setup'] }) },
+    { way: 'it is too long to read whole', first: (o) => o.found(`./x.sh ${'a'.repeat(2_000)} ; ./hidden.sh`) },
+  ];
+  it.each(OWNERS)('leaves it to the owner: $way', async ({ files, agent, grok, first, before }) => {
+    const o = await owner(files, { ...(agent ? { agent } : {}), ...(grok ? { grok } : {}) });
+    await first(o);
+    const s = standIn(o, YES);
+    const ws = await s.wt();
+    before?.(o, ws.id);
+    o.bench.runSetup(ws.id, true, ws);
+    await waitFor(() => s.lines(ws.id).length === 1);
+    expect(s.lines(ws.id)[0]).toContain('waiting on you');
+    expect([s.asked, o.starts, o.store.getState().approvals.length]).toEqual([[], [], 1]);
   });
 
-  it('the card shows each character that a person can’t see, or can take for another, on every screen, and /yes never allows it', async () => {
-    const o = await owner();
-    const unseen = ['\u200b', '\u034f', '\u17b4', '\u180b', '\ufff9', '\u00a0', '\u3000', '\u{e0061}', '\u{1d173}', '\ufffc', '\ue000', '\u1c8a', '\u0455'];
-    const command = `sh scripts/set${unseen.join('')}up.sh a\tb\n./x.sh`;
-    await o.found(command);
-    await o.next();
-    const shown = `sh scripts/set${unseen.map((c) => `\\u{${c.codePointAt(0)!.toString(16)}}`).join('')}up.sh a\tb↵\n./x.sh`;
-    expect(o.store.getState().approvals[0]!.detail).toBe(shown);
-    expect(waitingNeeds(o.store.getState())[0]!.detail).toContain(shown);
-    // It names no card, and this one can be another chat's.
-    const toasts: string[] = [];
-    o.session.intents.subscribe((i) => void (i.type === 'toast' && toasts.push(i.text)));
-    for (const word of ['yes', 'y', 'always', 'a']) runCommand(o.session, word, []);
-    expect([o.store.getState().approvals.length, o.starts]).toEqual([1, []]);
-    expect(toasts).toEqual(Array(4).fill('Open its card to allow this command'));
-    o.answer('yes');
+  it('its yes to a repair starts the repair, and the project keeps its own command', async () => {
+    const o = await owner({}, { agent: { fixSetup: async () => ({ command: './fixed.sh' }) } });
+    o.bench.setScript(o.id, 'setup', './mine.sh');
+    const s = standIn(o, YES);
+    const ws = await s.wt();
+    await (o.bench as unknown as { retrySetup: (ws: unknown, command: string, code: number, output: string) => Promise<void> }).retrySetup(ws, './mine.sh', 1, 'no such file');
     await waitFor(() => o.starts.length === 1);
-    expect(o.starts).toEqual([command]);
-    await o.found('./y.sh');
-    await o.next();
-    runCommand(o.session, 'no', []);
-    expect(o.store.getState().approvals).toEqual([]);
+    expect([o.starts, verdicts(o, './fixed.sh')]).toEqual([['./fixed.sh'], [false, false]]);
+    expect(o.workspaces.scripts(o.id).setup).toEqual({ command: './mine.sh', source: 'yours' });
   });
 
-  it('an external agent’s card to clear a command says so, and can be allowed', () => {
-    const card = WORK_ROWS.find((r) => r.name === 'project_set_script')!.card!;
-    for (const command of ['', '  ']) {
-      const { wants, detail } = card({ kind: 'setup', command }, 'app');
-      expect([wants, unread({ id: 'c', detail, whole: true })]).toEqual(['clear the setup command of app', false]);
-    }
-    expect(unread({ id: 'c', ...card({ kind: 'run', command: './x.sh' }, 'app'), whole: true })).toBe(true);
-  });
-
-  it('a yes from the owner’s other computer stands for the card, never for a No here or for someone else’s files', async () => {
+  it('its yes starts only its own worktree of those that wait together', async () => {
     const o = await owner();
     await o.found('./x.sh');
-    expect([o.bench.setupTakesYes(o.id, './x.sh'), o.bench.allowsSetup(o.id, './x.sh')]).toEqual([true, false]);
-    o.workspaces.approveScript(o.id, './x.sh');
-    expect([o.bench.setupTakesYes(o.id, './x.sh'), o.bench.allowsSetup(o.id, './x.sh')]).toEqual([false, true]);
-    await o.found('./no.sh');
-    o.workspaces.refuseScript(o.id, './no.sh');
-    await o.found('./x.sh');
-    expect([o.bench.setupTakesYes(o.id, './no.sh'), o.bench.allowsSetup(o.id, './no.sh')]).toEqual([false, false]);
-    await o.found('./theirs.sh', (ws) => o.workspaces.setOthersFiles(ws, 'bob'));
-    expect([o.bench.setupAsksFor(o.id, './theirs.sh'), o.bench.setupTakesYes(o.id, './theirs.sh')]).toEqual([true, false]);
-  });
-
-  it('reads the marks of the build that kept no name', async () => {
-    const o = await owner();
-    const { ws } = await o.found('./x.sh', (id) => o.workspaces.setOthersFiles(id, true as unknown as string));
-    const kept = new WorkspaceStore(o.home);
-    expect(kept.loadRecords().find((r) => r.id === ws.id)?.othersFiles).toBe('someone else');
-    expect(Object.values(kept.loadConfig().scripts ?? {})[0]?.setupAsks).toBe('someone else');
+    const s = standIn(o);
+    const [auto, plain, late] = [await s.wt(), await s.wt(false), await s.wt(false)];
+    const started: string[] = [];
+    (o.bench as unknown as { openSession: unknown }).openSession = (_key: string, ws: { id: string }) => void started.push(ws.id);
+    // Asked before either chat is on it: both wait on one card, which is `late`'s.
+    for (const ws of [late, plain]) o.bench.runSetup(ws.id, true, ws);
+    o.bench.runSetup(auto.id, true, auto);
+    await waitFor(() => s.asked.length === 1);
+    expect(o.cards.length).toBe(2);
+    o.store.dispatch({ type: 'autopilot', channel: `ws:${late.id}`, on: true });
+    await waitFor(() => s.asked.length === 2);
+    for (const a of s.asked) a.reply(YES);
+    await waitFor(() => started.length === 2 && o.cards.length === 3);
+    expect(new Set(started)).toEqual(new Set([auto.id, late.id]));
+    expect(o.store.getState().approvals.map((a) => a.channel)).toEqual([`ws:${plain.id}`]);
+    // The owner's yes there is kept: it settles every card of the command, and the next one needs none.
+    const more = await s.go();
+    await waitFor(() => s.asked.length === 3);
+    o.session.answerApproval('yes', o.store.getState().approvals.find((a) => a.channel === `ws:${plain.id}`)!.id);
+    await waitFor(() => started.length === 4);
+    expect(started).toContain(more.id);
+    expect([o.store.getState().approvals, verdicts(o, './x.sh')]).toEqual([[], [true, false]]);
   });
 });

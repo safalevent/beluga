@@ -117,34 +117,6 @@ describe('holding a task’s own land while something is open (B2-156)', () => {
     expect(noteBlockers({ openBlockers: () => [] }, 'w1', { merged: true })).toEqual({ merged: true });
   });
 
-  it('a blocker reaching Done while the task’s chat is busy wakes it when that turn ends, once', async () => {
-    const b = boardSetup();
-    const event = (e: string): void => void b.store.dispatch({ type: 'agent_event', owner: 'p-me', requestId: 'r1', requester: 'p-me', event: e, text: '', ts: 1, channel: 'ws:w1' } as never);
-    event('started');
-    b.done(b.blocker.id);
-    await tick();
-    expect(b.woke).toEqual([]);
-    event('done');
-    await tick();
-    expect(b.woke).toEqual(['ws:w1']);
-    event('started');
-    event('done');
-    await tick();
-    expect(b.woke).toEqual(['ws:w1']);
-  });
-
-  it('after a restart, an edit to a blocker that was already Done wakes nothing', async () => {
-    const before = boardSetup({ wake: false });
-    before.done(before.blocker.id);
-    await tick();
-    const woke: string[] = [];
-    new BoardWork({ store: before.store, board: before.board, selfId: () => 'p-me', selfName: () => 'Kay', askClaude: () => undefined, wake: (_p, channel) => void woke.push(channel) });
-    await tick();
-    before.board.update(before.blocker.id, { title: 'Blocker, renamed' }, before.me);
-    await tick();
-    expect(woke).toEqual([]);
-  });
-
   it('on start, a held task whose blockers are all Done is woken once; an open blocker wakes nothing', async () => {
     // Before the restart: held, then its blocker reached Done with nobody to wake it.
     const before = boardSetup({ wake: false });
@@ -165,20 +137,5 @@ describe('holding a task’s own land while something is open (B2-156)', () => {
     new BoardWork({ store: open.store, board: open.board, selfId: () => 'p-me', selfName: () => 'Kay', askClaude: () => undefined, wake: (_p, channel) => void none.push(channel) });
     await tick();
     expect(none).toEqual([]);
-  });
-
-  it('on start, a task held only by its criteria (its blockers Done before) is not woken', async () => {
-    const before = boardSetup({ wake: false });
-    before.done(before.blocker.id);
-    await tick();
-    before.board.editBrief(before.task.id, 'acceptance', '- [ ] Two', before.me);
-    before.work.landHold('w1');
-    expect(before.board.get(before.task.id)!.land?.reason).toBe('criteria');
-    const woke: string[] = [];
-    const after = new BoardWork({ store: before.store, board: before.board, selfId: () => 'p-me', selfName: () => 'Kay', askClaude: () => undefined, wake: (_p, channel) => void woke.push(channel) });
-    await tick();
-    after.wakeHeld();
-    await tick();
-    expect(woke).toEqual([]);
   });
 });

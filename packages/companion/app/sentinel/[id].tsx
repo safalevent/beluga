@@ -1,5 +1,5 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { ChevronDown, ChevronRight, CirclePause, FileText, MessageSquare, Monitor, Play, Power, TriangleAlert } from 'lucide-react-native';
+import { ChevronDown, ChevronRight, CirclePause, FileText, Lightbulb, MessageSquare, Monitor, Play, Power, TriangleAlert } from 'lucide-react-native';
 import { useMemo, useState } from 'react';
 import { ActivityIndicator, ScrollView, Text, View } from 'react-native';
 import Animated, { FadeIn, LinearTransition } from 'react-native-reanimated';
@@ -128,6 +128,11 @@ export default function SentinelPage() {
       () => store.toast({ text: paused ? `${s.name} is paused` : `${s.name} is on`, tone: 'ok' }),
       (e: Error) => store.toast({ text: e.message, tone: 'error' }),
     );
+  };
+  const whatCanYouDo = () => {
+    if (!s?.chat) return;
+    void store.call(calls.send(s.chat, 'What can you do for me?')).catch((e: Error) => store.toast({ text: e.message, tone: 'error' }));
+    router.push(convHref(s.chat) as never);
   };
   const openRun = (r: SentinelRunView) => {
     // Going now: its Claude's conversation, to watch it work (BLG-330).
@@ -301,6 +306,7 @@ export default function SentinelPage() {
         title={s?.name}
         options={[
           { Icon: MessageSquare, label: 'Open Its Chat', sub: s?.bot ? `Tell ${s.bot.name} anything` : undefined, tone: 'sky', hidden: !s?.chat, onPress: () => s?.chat && router.push(convHref(s.chat) as never) },
+          { Icon: Lightbulb, label: 'What Can You Do?', sub: s?.bot ? `Ask ${s.bot.name} for ideas that fit you` : undefined, tone: 'butter', hidden: !s?.chat || !s.bot || Boolean(s.sharedBy && !s.unlocked), onPress: whatCanYouDo },
           { Icon: Power, label: 'Turn On', sub: s?.sentence, tone: 'mint', hidden: !s?.paused || Boolean(s.sharedBy && !s.unlocked), onPress: () => pause(false) },
           { Icon: CirclePause, label: 'Pause', sub: 'Nothing runs until you turn it on', tone: 'butter', hidden: !s || s.paused || Boolean(s.sharedBy && !s.unlocked), onPress: () => pause(true) },
           { Icon: Monitor, label: `Open on ${w.your}`, sub: 'Its steps, properties and history', tone: 'plain', onPress: () => void openOnMac({ topic }) },

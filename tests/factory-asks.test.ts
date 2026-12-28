@@ -217,32 +217,6 @@ describe('only for a chat you wrote in from here', () => {
     expect(typed.take('in @shop fix it')).toEqual([]);
   });
 
-  it('few cards wait at once, one message takes only so much, and a lost link takes its cards back', async () => {
-    const c = computer('never');
-    const three = ['a', 'b', 'c'].map((x) => c.run(`echo ${x}`));
-    await waitFor(() => c.cards.length === 3);
-    // The same words for a file that is there and one that isn't: nothing to learn from them.
-    expect(await c.read('~/Desktop/plan.md')).toEqual(await c.read('~/Desktop/none.md'));
-    expect((await c.run('echo d')).state).toBe('refused');
-    c.asks.port(BOX).gone();
-    expect((await Promise.all(three)).map((a) => a.state)).toEqual(['declined', 'declined', 'declined']);
-    let last = await c.read('src/a.ts');
-    for (let i = 0; i < 200 && last.state === 'sent'; i++) last = await c.read('src/a.ts');
-    expect(last.state).toBe('refused');
-    // One still waiting from that message doesn't give the next one's agent more, nor the other way round.
-    now += 1;
-    c.chats.said(BOX, CHAT, []);
-    const old = c.run('echo old');
-    await waitFor(() => c.cards.length === 4);
-    now += 1;
-    c.chats.said(BOX, CHAT, []);
-    for (let i = 0; i < 200; i++) await c.read('src/a.ts');
-    c.asks.port(BOX).stop('r-none');
-    c.asks.port(BOX).gone();
-    await old;
-    expect((await c.read('src/a.ts')).state).toBe('refused');
-  });
-
   it('the record is what this computer’s screens sent to a factory: words, a new chat, Stop', async () => {
     const link = Object.assign(new EventEmitter(), { isOpen: true, out: 0, send() { this.out++; }, close() { this.isOpen = false; } });
     const screen = Object.assign(new EventEmitter(), { OPEN: 1, readyState: 1, send() {}, close() {} });

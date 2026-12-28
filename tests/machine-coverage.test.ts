@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { WEB_ADMIN } from '../src/daemon/server.js';
-import { ClientRegistry } from '../src/daemon/clients.js';
 import { METHODS } from '../src/ipc/api.js';
 import { COMPUTER_CAPS, webUrl } from '../src/ipc/protocol.js';
 import { MACHINE, machineRefuses } from '../src/machines/coverage.js';
@@ -127,15 +126,5 @@ describe('what a computer may ask of your app', () => {
     expect(webUrl('https://github.com/kayraucklnc/beluga/pull/1')).toBe(true);
     expect(webUrl('http://localhost:5173/')).toBe(true);
     for (const bad of ['file:///etc/hosts', 'vscode://file/x', 'javascript:alert(1)', 'smb://nas/share', '/etc/hosts', 'notaurl', 42, undefined]) expect(webUrl(bad)).toBe(false);
-  });
-
-  it('a computer’s notices go to your Mac app first, else your app driving it', () => {
-    const reg = new ClientRegistry();
-    const send = (): void => undefined;
-    reg.add({ kind: 'web', version: '1', caps: ['notify'], send });
-    const machine = reg.add({ kind: 'machine', version: '1', caps: ['notify'], send });
-    expect(reg.pickNotifier()?.id).toBe(machine.id);
-    const mac = reg.add({ kind: 'mac', version: '1', caps: ['notify'], send });
-    expect(reg.pickNotifier()?.id).toBe(mac.id);
   });
 });

@@ -458,9 +458,9 @@ export function Toolbar() {
     );
   }
 
-  // The pod's two halves say Pod, with how it's doing.
+  // The pod's tabs say Pod, with how it's doing.
   const making = view.kind === 'sentinel' && Boolean(view.making);
-  if ((view.kind === 'sentinel' && !making) || view.kind === 'dashboard') {
+  if ((view.kind === 'sentinel' && !making) || view.kind === 'dashboard' || (view.kind === 'sentinel_chat' && !view.about)) {
     return <Shell headerRef={headerRef} title={<span className={s.name}>Pod</span>} subtitle={<span className={s.meta}>{sentinelSubtitle(state.sentinel, friendWaits(state.whales, state.sentinel.items).length)}</span>} />;
   }
 

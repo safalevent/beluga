@@ -1,7 +1,6 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import vm from 'node:vm';
 import { build } from 'esbuild';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { fencePlugin } from '../src/preview/bundle.js';
@@ -53,18 +52,6 @@ async function bundle(entry: string): Promise<string> {
 }
 
 describe('SvelteKit’s modules in a preview', () => {
-  it('builds a component that uses $app, $env and $lib, and stands them in', async () => {
-    const js = await bundle(path.join(app, 'src', 'lib', 'ui', 'Nav.ts'));
-    const notes: Array<[string, string]> = [];
-    const ctx: Record<string, unknown> = { window: { __belugaPreview: { note: (what: string, to: string) => notes.push([what, to]) } }, URL, URLSearchParams };
-    ctx.globalThis = ctx;
-    vm.runInNewContext(js, ctx);
-    const M = ctx.M as { out: Record<string, unknown>; go: () => Promise<void> };
-    expect(M.out).toEqual({ title: 'HI', name: 'kit', path: '/', fromStore: '/', navigating: null, browser: true, dev: false, building: false, base: '', to: '/blog/a', site: '', env: {}, destroy: 'function' });
-    await M.go();
-    expect(notes).toEqual([['navigate', '/next'], ['refresh', '']]);
-  });
-
   it('never stands in $env’s private values: a component can’t read them', async () => {
     writeFileSync(path.join(app, 'src', 'lib', 'Secret.ts'), "import { API_KEY } from '$env/static/private';\nexport const k = API_KEY;\n");
     await expect(bundle(path.join(app, 'src', 'lib', 'Secret.ts'))).rejects.toThrow(/server/i);

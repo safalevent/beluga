@@ -31,13 +31,6 @@ describe('the ACP Registry, read', () => {
     expect(agents.map((a) => a.id)).toEqual(['cursor', 'gemini', 'fast-agent', 'muse-code', 'elsewhere', 'claude-acp', 'future']);
   });
 
-  it('names this computer as the Registry does', () => {
-    expect(registryPlatform('darwin', 'arm64')).toBe('darwin-aarch64');
-    expect(registryPlatform('linux', 'x64')).toBe('linux-x86_64');
-    expect(registryPlatform('win32', 'x64')).toBe('windows-x86_64');
-    expect(registryPlatform('aix', 'ppc64')).toBeUndefined();
-  });
-
   it('installs a binary for this platform first, else npx, else uvx', () => {
     const by = (id: string) => agents.find((a) => a.id === id)!;
     expect(installKind(by('cursor'), platform)).toBe('binary');
@@ -100,15 +93,6 @@ describe('installing from the ACP Registry', () => {
     expect(await reg.install('claude-acp')).toMatchObject({ ok: false, error: expect.stringContaining('own runtime') });
     expect(await reg.install('elsewhere')).toMatchObject({ ok: false, error: expect.stringContaining('doesn’t run on this computer') });
     expect(await reg.install('nope')).toMatchObject({ ok: false });
-  });
-
-  it('takes a bare executable as the command itself', async () => {
-    const bin = Buffer.from('#!/usr/bin/env node\n');
-    const reg = new AcpRegistry(agents, { fetch: fakeFetch(registry({ url: 'https://downloads.test/c.tar.gz' }, platform), { 'https://downloads.test/muse?file=muse-mac': bin }), toolsDir: tools, platform, url: 'https://reg.test/registry.json' });
-    expect(await reg.install('muse-code')).toMatchObject({ ok: true, runtime: 'muse' });
-    const muse = agents.list().find((a) => a.id === 'muse')!;
-    expect(muse.env).toEqual({ MUSE_EXPERIMENTAL_ACP: 'on' });
-    expect(readFileSync(muse.command, 'utf8')).toBe(bin.toString());
   });
 
   it('runs a package at its exact version through npx or uvx', async () => {

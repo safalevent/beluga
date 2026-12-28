@@ -643,6 +643,30 @@ export class EnvVars {
     if (id in this.data.sentinels) this.saveSentinel(id, {});
   }
 
+  /**
+   * What your whales hold, for your other devices (machines/env-sync.ts): one text for the pod and one
+   * for each whale. `yours`: whether a whale is one your devices share (a friend's never goes).
+   */
+  whaleVarFiles(yours: (id: string) => boolean): ReadonlyMap<string, string> {
+    const text = (vars: Readonly<Record<string, string>>): string => JSON.stringify(Object.fromEntries(Object.entries(vars).sort(([a], [b]) => (a < b ? -1 : 1))));
+    const pod = Object.keys(this.data.pod).length ? [['.env.pod', text(this.data.pod)] as const] : [];
+    return new Map([...pod, ...Object.entries(this.data.sentinels).flatMap(([id, s]) => (yours(id) ? [[`.env.${id}`, text(s.vars)] as const] : []))]);
+  }
+
+  /** The same from another device: the pod's or that whale's variables are these now. */
+  takeWhaleVarFile(name: string, text: string | undefined, yours: (id: string) => boolean): boolean {
+    const vars = checkedVars(toRows(z.record(z.string(), z.string()).parse(text === undefined ? {} : JSON.parse(text))));
+    if (name === '.env.pod') {
+      this.data = { ...this.data, pod: vars };
+      this.save();
+      return true;
+    }
+    const id = /^\.env\.(sn_[\w-]+)$/.exec(name)?.[1];
+    if (!id || !yours(id)) return false;
+    this.saveSentinel(id, vars);
+    return true;
+  }
+
   private saveSentinel(id: string, vars: Readonly<Record<string, string>>): void {
     const { [id]: _before, ...others } = this.data.sentinels;
     this.data = { ...this.data, sentinels: Object.keys(vars).length ? { ...others, [id]: { vars } } : others };

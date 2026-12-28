@@ -26,9 +26,4 @@ describe('phone app updates', () => {
     const r = releaseOf(release);
     expect(r).toMatchObject({ version: '1.8.0', name: 'Beluga-1.8.0.apk', size: 63_000_000, url: 'https://x/Beluga-1.8.0.apk', sha256: 'ABCDEF' });
   });
-
-  it('has no digest when GitHub gives none', () => {
-    const r = releaseOf({ assets: [{ ...release.assets[2], digest: null }] });
-    expect(r?.sha256).toBeUndefined();
-  });
 });

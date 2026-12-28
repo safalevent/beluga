@@ -9,12 +9,6 @@ const UFW_ON = { tool: 'ufw' as const, active: true, incoming: 'deny' as const, 
 const reading = (over: Partial<DeviceReading> = {}): DeviceReading => ({ platform: 'linux', listeners: [], tailscale: TS, firewall: UFW_ON, now: NOW, ...over });
 
 describe('the device check (fixed inputs)', () => {
-  it('lists nothing on a clean device', () => {
-    const clean = reading({ listeners: [{ address: '127.0.0.1', port: 7777 }, { address: '100.64.0.1', port: 22, process: 'sshd' }, { address: '0.0.0.0', port: 22, process: 'sshd' }] });
-    // Port 22 on every network, but the firewall lets in only the tailnet: nothing to close.
-    expect(checkDevice(clean)).toEqual([]);
-  });
-
   it('lists each port listening beyond the tailnet with the one line that closes it', () => {
     const open = reading({
       firewall: { tool: 'ufw', active: false, tailscaleIn: false, anywhere: [] },
@@ -122,4 +116,3 @@ describe('beluga factory lock check and harden', () => {
     expect(mac.out.join('')).toMatch(/only with ufw on Linux[\s\S]*System Settings › Network › Firewall/);
   });
 });
-

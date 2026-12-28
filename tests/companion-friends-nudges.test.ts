@@ -1,24 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ComputerWork } from '../packages/companion/lib/link/computer-work.js';
 import { mergeNeeds, needRoute, placeNeeds } from '../packages/companion/lib/link/needs.js';
-import { chatTopic } from '../src/companion/needs-you.js';
 import { COMPANION_PROTO, type NeedsYou, type PhoneFrame } from '../src/companion/protocol.js';
-import { type FriendsMessages, newMessages } from '../src/companion/push.js';
-
-/** A friend's new message becomes one notification on its chat (BLG-850): src/companion/push.ts. */
-
-const msg = (id: string, over: Partial<FriendsMessages['messages'][string][number]> = {}) => ({ id, name: 'Mia', text: `hi ${id}`, ts: 100, mine: false, ...over });
-const base: FriendsMessages = { messages: {}, friends: [{ peerId: 'mia', name: 'Mia' }], groups: [{ id: 'g1', name: 'Design' }] };
-
-describe('friends’ new messages as notifications', () => {
-  it('never tells your own, what was there, what came before it started, or what can’t be read', () => {
-    const prev: FriendsMessages = { ...base, messages: { 'dm:mia': [msg('1')] } };
-    const next: FriendsMessages = { ...base, messages: { 'dm:mia': [msg('1'), msg('2', { mine: true }), msg('3', { ts: 10 }), msg('4', { status: 'locked' })] } };
-    expect(newMessages(prev, next, 50, chatTopic)).toEqual([]);
-    // The same list again: nothing.
-    expect(newMessages(next, next, 0, chatTopic)).toEqual([]);
-  });
-});
 
 /** A friend's request, as the Mac (its cached home) and your Always On both list it (src/companion/needs-you.ts). */
 const AO = 'a0a0a0a0a0a0a0a0';

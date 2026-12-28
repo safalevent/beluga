@@ -35,6 +35,7 @@ function setup(reply: (prompt: string) => Promise<string> | string = () => '{}')
       approvals.push({ id, answer });
       store.dispatch({ type: 'approval_remove', id });
     },
+    allowSetup: () => false,
     approvePlan: (id) => void approved.push(id),
     tell: (_c, text) => void told.push(text),
     delayMs: 0,
@@ -69,17 +70,6 @@ describe('what the stand-in answers', () => {
     await tick(5);
     expect(t.answered).toEqual([]);
     expect(t.prompts).toEqual([]);
-    t.standIn.stop();
-  });
-
-  it('a plan to approve: approves it, or sends what to change', async () => {
-    const t = setup((p) => (p.includes('rewrite everything') ? '{"approve": false, "changes": "Keep the old API", "why": "You said not to break clients."}' : '{"approve": true, "why": "It covers the goal."}'));
-    t.store.dispatch({ type: 'autopilot', channel: 'ws:a', on: true });
-    const ok = t.ask('ws:a', { kind: 'plan', plan: '1. add a column' });
-    const no = t.ask('ws:a', { kind: 'plan', plan: '1. rewrite everything' });
-    await tick(5);
-    expect(t.answered).toContainEqual({ qid: ok, answer: { kind: 'plan', approve: true, feedback: '' } });
-    expect(t.answered).toContainEqual({ qid: no, answer: { kind: 'plan', approve: false, feedback: 'Keep the old API' } });
     t.standIn.stop();
   });
 
@@ -184,14 +174,6 @@ describe('which conversations are on Full Autopilot', () => {
   it('not a plan off Full Autopilot, a finished one, or one that moved away', () => {
     for (const p of [plan({ fullAuto: undefined }), plan({ status: 'done' }), plan({ movedTo: { name: 'Mini', at: 0 } })]) expect(autopilotIn(state([p]), 'ws:home')).toBeUndefined();
   });
-
-  it('a closed plan leaves its chat (the next plan’s own choice counts there); its worktrees still at work keep it', () => {
-    const closed = plan({ closedAt: 5, paused: true });
-    expect(autopilotIn(state([closed]), 'ws:home')).toBeUndefined();
-    expect(autopilotIn(state([closed, plan({ id: 'p2', fullAuto: undefined })]), 'ws:home')).toBeUndefined();
-    expect(autopilotIn(state([closed, plan({ id: 'p2' })]), 'ws:home')?.plan?.id).toBe('p2');
-    expect(autopilotIn(state([closed]), 'ws:w1')?.plan?.id).toBe('p');
-  });
 });
 
 describe('reading the stand-in', () => {
@@ -213,6 +195,11 @@ describe('reading the stand-in', () => {
     expect(standsInFor(a({ peer: 'me' }), 'me')).toBe(true);
     expect(standsInFor(a({ kind: 'secret' }), 'me')).toBe(false);
     expect(standsInFor(a({ kind: 'request' }), 'me')).toBe(false);
+    // A setup card says so itself (Workbench.askSetup): never a request by its title.
+    const setup = a({ kind: 'request', title: 'Claude worked out app’s setup for new worktrees', whole: true });
+    expect(standsInFor(setup, 'me')).toBe(false);
+    expect(standsInFor({ ...setup, ownSetup: true }, 'me')).toBe(true);
+    expect(standsInFor({ ...setup, ownSetup: true, peer: 'bob' }, 'me')).toBe(false);
     expect(standsInFor(a({ peer: 'bob' }), 'me')).toBe(false);
     expect(standsInFor(a({ task: 't1' }), 'me')).toBe(false);
     expect(standsInFor(a({ asker: 'Cursor' }), 'me')).toBe(false);

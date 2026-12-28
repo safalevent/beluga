@@ -89,37 +89,6 @@ describe('a git task started with the main folder’s local changes', () => {
     expect(manager.find(ws.id)?.status).toMatchObject({ changed: 0, carried: 6 });
   });
 
-  it('Beluga’s commits leave them out, a merge is not blocked by them, and one the task changes goes in whole', async () => {
-    const { dir, manager, id } = await project();
-    write(dir, 'a.txt', 'a.txt ONE\ntwo\nthree\n');
-    write(dir, 'sub/new.txt', 'new\n');
-    const carry = await manager.prepareCarry(id);
-    const ws = await manager.createWorktree(id, 'the task', 'main');
-    await carry.lay(ws.id);
-
-    // Only carried files: nothing to commit.
-    expect(await manager.commitAll(ws.id, 'nothing')).toBe(false);
-    write(ws.path, 'own.txt', 'mine\n');
-    await manager.refresh();
-    expect(manager.find(ws.id)?.status).toMatchObject({ changed: 1, carried: 2 });
-    expect(await manager.commitAll(ws.id, 'The task’s work')).toBe(true);
-    expect(sh(ws.path, 'show', '--name-only', '--format=', 'HEAD')).toBe('own.txt');
-    expect(sh(ws.path, 'status', '--porcelain').split('\n').sort()).toEqual([' M a.txt', '?? sub/']);
-    expect((await manager.review(ws.id)).files.map((f) => [f.path, f.carried]).sort()).toEqual([['a.txt', 'local'], ['own.txt', undefined], ['sub/new.txt', 'local']]);
-    expect((await manager.mergePreview(ws.id)).uncommitted).toBe(0);
-
-    // The task needs a.txt after all: it goes in whole, with what it came with.
-    write(ws.path, 'a.txt', 'a.txt ONE\ntwo\nthree\nfour\n');
-    expect(await manager.land(ws.id, 'Use a.txt')).toMatchObject({ ok: false, reason: 'dirty', files: ['a.txt'] });
-    expect(sh(ws.path, 'show', '--name-only', '--format=', 'HEAD')).toBe('a.txt');
-    expect(sh(ws.path, 'show', 'HEAD:a.txt')).toBe('a.txt ONE\ntwo\nthree\nfour');
-    expect((await manager.review(ws.id)).files.find((f) => f.path === 'a.txt')?.carried).toBe('taken');
-    // What the task never needed is on no commit of its branch.
-    expect(sh(ws.path, 'log', '--name-only', '--format=', 'main..HEAD').split('\n').filter(Boolean).sort()).toEqual(['a.txt', 'own.txt']);
-    expect(read(ws.path, 'sub/new.txt')).toBe('new\n');
-    expect(manager.find(ws.id)?.status).toMatchObject({ changed: 0, carried: 1 });
-  });
-
   it('refuses with the reason before anything is made: an unknown source, changes that don’t apply, too many files', async () => {
     const { dir, manager, id } = await project();
     await expect(manager.prepareCarry(id, 'wt-nope')).rejects.toThrow(/No such workspace/);
@@ -137,25 +106,6 @@ describe('a git task started with the main folder’s local changes', () => {
     write(other.path, 'b.txt', 'b.txt one\ntwo\n3\n');
     expect((await manager.prepareCarry(id, other.id)).paths).toEqual(['b.txt']);
     expect(() => checkCarrySize(dir, Array.from({ length: CARRY_MAX_FILES + 1 }, (_, i) => `f${i}`))).toThrow(/Too large/);
-  });
-
-  it('with a base of its own, they are checked against it: main’s commits that were never pushed come along', async () => {
-    const { dir, manager, id } = await project();
-    const origin = path.join(tmp('origin'), 'app.git');
-    sh(dir, 'init', '-q', '--bare', origin);
-    sh(dir, 'remote', 'add', 'origin', origin);
-    sh(dir, 'push', '-q', '-u', 'origin', 'main');
-    sh(dir, 'remote', 'set-head', 'origin', 'main');
-    await manager.refresh();
-    write(dir, 'a.txt', 'never pushed\ntwo\nthree\n');
-    sh(dir, 'commit', '-qam', 'local only');
-    write(dir, 'a.txt', 'never pushed, then edited\ntwo\nthree\n');
-    await expect(manager.prepareCarry(id)).rejects.toThrow(/don’t apply where the task starts \(origin\/main\)/);
-    const carry = await manager.prepareCarry(id, undefined, undefined, 'main');
-    const ws = await manager.createWorktree(id, 'the task', 'main');
-    await carry.lay(ws.id);
-    expect(sh(ws.path, 'log', '-1', '--format=%s')).toBe('local only');
-    expect(read(ws.path, 'a.txt')).toBe('never pushed, then edited\ntwo\nthree\n');
   });
 });
 

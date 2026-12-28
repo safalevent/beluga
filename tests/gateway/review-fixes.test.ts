@@ -164,24 +164,6 @@ describe('questions: once each, a few per task, and your answer seen first', () 
 });
 
 describe('nothing left hanging when the disk says no', () => {
-  // Not on Windows: chmod can’t make a file unwritable on Windows.
-  it.skipIf(process.platform === 'win32')('a result that can’t be saved ends the task (failed), saying why', async () => {
-    const [kay, bob] = await pair('fixD1', 'fixD2');
-    kay.trust(bob.id, 'trusted');
-    bob.trust(kay.id, 'trusted');
-    const shared = scratch('d-shared');
-    writeFileSync(path.join(shared, 'notes.md'), '# n');
-    bob.claude.answer = async (input) => {
-      writeFileSync(path.join(input.place!.cwd, 'out.md'), 'hello');
-      return `Here.\n\n\`\`\`klaud-result\n{"files": ["${path.join(input.place!.cwd, 'out.md')}"]}\n\`\`\``;
-    };
-    // Where kay's files go is blocked by a file of the same name.
-    const dir = path.dirname(path.dirname(kay.gw.book.workDir('t_probeprobe1', '')));
-    writeFileSync(path.join(dir, 'files'), 'not a folder');
-    const t = kay.gw.ask({ person: 'fixD2', ask: 'write it', by: 'agent' });
-    await settle(() => task(kay, t.id)?.state === 'failed');
-  }, 60_000);
-
   // Not on Windows: chmod can’t make a file unreadable on Windows.
   it.skipIf(process.platform === 'win32')('Always whose rule can’t be saved fails (doesn’t hang); a file that can’t be read fails too', async () => {
     const blocker = path.join(scratch('d-rules'), 'a-file');

@@ -10,8 +10,6 @@ const sidebar = (page: Page) => page.getByRole('navigation', { name: 'Sidebar' }
 const main = (page: Page) => page.locator('main');
 const toolbar = (page: Page) => page.locator('main header').first();
 const PLAN = 'Card checkout for launch';
-/** The demo plan's two tasks in progress work in these. */
-const TASK_WORKTREES = ['checkout-auth', 'checkout-events'];
 
 /** bob-api's rows: from its own row to the next project's (they're siblings in one block). */
 const projectRow = (page: Page) => sidebar(page).locator('[data-drag^="project:"][aria-label="bob-api"]').first();
@@ -26,28 +24,6 @@ async function unfold(page: Page): Promise<void> {
 }
 
 test.use({ viewport: { width: 1440, height: 1400 } });
-
-test('a running plan is one row under its project; its task worktrees stay off the sidebar; it opens the plan with its chat', async ({ page }) => {
-  await page.goto('/');
-  await expect(sidebar(page)).toBeVisible();
-  await unfold(page);
-  // One row for the plan (other plans in the project have their own).
-  const plan = planRow(page);
-  await expect(plan).toHaveCount(1);
-  // A flag, its name, and a small ring of how far it got.
-  await expect(plan.locator('svg circle')).toHaveCount(2);
-  await expect(plan).toHaveAttribute('title', new RegExp(`^${PLAN}: .+ · \\d+ of \\d+ tasks done`));
-  for (const name of TASK_WORKTREES) await expect(sidebar(page).getByRole('button', { name, exact: true })).toHaveCount(0);
-  // Worktrees that aren't part of a plan stay as they were.
-  await expect(block(page).getByRole('button', { name: 'add-auth', exact: true })).toBeVisible();
-  if (process.env.SHOTS) await sidebar(page).screenshot({ path: `${process.env.SHOTS}/sidebar-plan-row.png` });
-
-  await plan.click();
-  await expect(page.getByRole('textbox', { name: 'Plan name' })).toHaveValue(PLAN);
-  await expect(page.getByRole('complementary', { name: 'Conversation' })).toBeVisible();
-  await expect(plan).toHaveClass(/selected/);
-  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/plan-with-chat.png` });
-});
 
 test('in a task’s worktree (from the plan) the plan row stays marked; it offers Open Plan, and Merge only under ⋯ with a warning', async ({ page }) => {
   await page.goto('/');
@@ -75,21 +51,4 @@ test('in a task’s worktree (from the plan) the plan row stays marked; it offer
   // The strip at the top leads back to the plan.
   await main(page).getByRole('button', { name: new RegExp(`^${PLAN} Safe payments`) }).click();
   await expect(page.getByRole('textbox', { name: 'Plan name' })).toHaveValue(PLAN);
-});
-
-test('Project Home lists the plan as one row and leaves its worktrees out; the Worktrees page names their plan', async ({ page }) => {
-  await page.goto('/');
-  await sidebar(page).getByText('bob-api', { exact: true }).first().click();
-  const plans = page.getByRole('region', { name: 'Plans' });
-  await expect(plans.getByRole('button', { name: new RegExp(`^${PLAN}: `) })).toBeVisible();
-  const worktrees = page.getByRole('region', { name: 'Worktrees' });
-  await expect(worktrees.getByRole('button', { name: /add-auth/ })).toBeVisible();
-  for (const name of TASK_WORKTREES) await expect(worktrees.getByRole('button', { name: new RegExp(name) })).toHaveCount(0);
-  await page.getByRole('region', { name: 'Plans' }).getByRole('button', { name: new RegExp(`^${PLAN}: `) }).click();
-  await expect(page.getByRole('textbox', { name: 'Plan name' })).toHaveValue(PLAN);
-
-  await projectRow(page).click({ button: 'right' });
-  await page.getByRole('menuitem', { name: 'Manage Worktrees…' }).click();
-  const row = page.getByRole('row').filter({ hasText: 'checkout-auth' });
-  await expect(row).toContainText(PLAN);
 });

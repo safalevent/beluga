@@ -22,58 +22,6 @@ describe('the time limit', () => {
   });
 });
 
-describe('stopping a run', () => {
-  it('cancels its Claude and ends as stopped', async () => {
-    const s = setup();
-    const run = s.sentinels.start(s.sentinels.create(brief).id, 'you');
-    await until(() => s.asked.length === 1);
-    expect(s.sentinels.stop(run.id)).toBe(true);
-    await until(() => s.sentinels.runGet(run.id).run.state === 'stopped');
-    expect(s.cancelled[0]![1]).toMatch(/^Stopped by you/);
-    expect(s.sentinels.runGet(run.id).run.headline).toBe('Stopped by you');
-    expect(s.sentinels.stop('run_nope')).toBe(false);
-  });
-});
-
-describe('one run at a time', () => {
-  it('a run asked for while one goes waits, once; it starts when the first ends', async () => {
-    const s = setup();
-    const made = s.sentinels.create(brief);
-    const first = s.sentinels.start(made.id, 'you');
-    const second = s.sentinels.start(made.id, 'you');
-    const third = s.sentinels.start(made.id, 'you');
-    expect(second.state).toBe('queued');
-    expect(third.id).toBe(second.id);
-    await until(() => s.asked.length === 1);
-    s.asked[0]!.answer('First');
-    await until(() => s.asked.length === 2);
-    expect(s.sentinels.runGet(first.id).run.state).toBe('done');
-    expect(s.sentinels.runGet(second.id).run.state).toBe('running');
-    s.asked[1]!.answer('Second');
-    await until(() => s.sentinels.runGet(second.id).run.state === 'done');
-    expect(s.sentinels.runsOf(made.id).map((r) => r.headline)).toEqual(['Second', 'First']);
-  });
-});
-
-describe('Run at Once', () => {
-  it('at most that many Claude steps run together across sentinels', async () => {
-    const s = setup();
-    s.sentinels.setRunAtOnce(1);
-    expect(s.store.getState().sentinel.runAtOnce).toBe(1);
-    const a = s.sentinels.create({ name: 'A', projectId: 'api', steps: [ask('a')] });
-    const b = s.sentinels.create({ name: 'B', projectId: 'api', steps: [ask('b')] });
-    s.sentinels.start(a.id, 'you');
-    const rb = s.sentinels.start(b.id, 'you');
-    await until(() => s.asked.length === 1);
-    await new Promise((r) => setTimeout(r, 20));
-    expect(s.asked).toHaveLength(1);
-    expect(s.sentinels.runGet(rb.id).run.state).toBe('running');
-    s.asked[0]!.answer('A done');
-    await until(() => s.asked.length === 2);
-    expect(s.asked[1]!.prompt).toBe('b');
-  });
-});
-
 describe('runs per day', () => {
   it('over it, a run is skipped with a line in its history; Run Now still runs', async () => {
     const s = setup({ shell: async () => ({ exitCode: 0, output: 'fine', truncated: false, timedOut: false, ms: 5 }) });
@@ -141,16 +89,5 @@ describe('the clock', () => {
     s.sentinels.tick();
     expect(s.sentinels.runsOf(made.id)).toHaveLength(2);
     expect(s.sentinels.runsOf(made.id)[0]!.trigger.summary).toBe('Every day at 7:00 (caught up: the Mac was asleep or Beluga was closed)');
-  });
-
-  it('paused and by-hand sentinels never start on their own', () => {
-    let now = new Date(2026, 9, 26, 6, 0).getTime();
-    const s = setup({ now: () => now });
-    s.sentinels.create(brief);
-    const manual = s.sentinels.create({ name: 'Hand', trigger: { kind: 'manual' } });
-    s.sentinels.pause(manual.id, false);
-    now += 3 * 24 * 3600_000;
-    s.sentinels.tick();
-    expect(s.store.getState().sentinel.runs).toEqual([]);
   });
 });

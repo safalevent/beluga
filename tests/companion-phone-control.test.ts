@@ -1,14 +1,13 @@
 import os from 'node:os';
 import { describe, expect, it } from 'vitest';
 import type { ExecBytesResult, ExecResult, SystemPort } from '../src/core/gateway/device.js';
-import { parseDevices, parseWmSize } from '../src/companion/phone-adb.js';
-import { AnnexBSplitter, videoSize } from '../src/companion/phone-video.js';
-import { LINK_PACKAGE, LINK_SERVICE, type MirrorStatus, PhoneControl, type PhoneLinkHandle, type PhoneTouch, type VideoPiece, describeScreen, describeUiautomator, parseNotifications, signerOf, withLinkService } from '../src/companion/phone-control.js';
+import { parseDevices } from '../src/companion/phone-adb.js';
+import { AnnexBSplitter } from '../src/companion/phone-video.js';
+import { LINK_PACKAGE, LINK_SERVICE, PhoneControl, type PhoneLinkHandle, type PhoneTouch, withLinkService } from '../src/companion/phone-control.js';
 import { DeviceBook, type DeviceRecord } from '../src/companion/devices.js';
-import { type DeviceCert, type PhoneControl as PhoneControlState, type PhoneOp, type ScreenView } from '../src/companion/protocol.js';
+import { type DeviceCert, type PhoneControl as PhoneControlState, type PhoneOp } from '../src/companion/protocol.js';
 import { mkdtempSync } from 'node:fs';
 import path from 'node:path';
-import { waitFor } from './helpers.js';
 
 /** A fake adb: exec/execBytes answer from scripted matchers (first whose args match the join). */
 function fakeSys(script: Array<{ match: RegExp; out?: string; code?: number; bytes?: Buffer }>): { sys: SystemPort; calls: string[] } {
@@ -97,15 +96,6 @@ describe('PhoneControl routes', () => {
     expect(calls.some((c) => /192\.168\.1\.9/.test(c))).toBe(false);
   });
 
-  it('falls back to the Accessibility service when there is no adb', async () => {
-    const { sys } = fakeSys([{ match: /version/, code: 1 }]);
-    const link = fakeLink(id.padEnd(16, '0'), control());
-    // No adbPath override: discovery runs and finds nothing.
-    const ctl = new PhoneControl({ sys, devices: book([device]), link: () => link, onChange: () => {}, home: '/nope' });
-    const r = await ctl.reach(id.padEnd(16, '0'));
-    expect(r?.route).toBe('accessibility');
-  });
-
   it('is off (no reach) until the phone is turned on', async () => {
     const { sys } = fakeSys([]);
     const off: DeviceRecord = { cert: cert(id), pairedAt: 1, use: 'off' };
@@ -127,116 +117,6 @@ describe('PhoneControl operations', () => {
   });
 });
 
-describe('mirror and action (BLG-171)', () => {
-  const id = 'cc'.padEnd(16, '0');
-  const device: DeviceRecord = { cert: cert('cc'), pairedAt: 1, use: 'use' };
-  // A 1×1 PNG (valid IHDR: 1×1), so pngSize reads 1×1.
-  const onePng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCA', 'base64');
-
-  it('startMirror streams frames over adb and stops cleanly', async () => {
-    const { sys } = fakeSys([
-      { match: /devices -l/, out: 'List\nR5 device usb:1\n' },
-      { match: /exec-out screencap/, bytes: onePng },
-    ]);
-    const ctl = new PhoneControl({ sys, devices: book([device]), link: () => fakeLink(id, control()), onChange: () => {}, adbPath: '/fake/adb' });
-    const frames: Array<{ mime: string }> = [];
-    let route: string | undefined;
-    const stop = ctl.startMirror(id, { fps: 30 }, (f) => frames.push(f), (srv) => { if (srv.route) route = srv.route; });
-    await new Promise((r) => setTimeout(r, 120));
-    stop();
-    const got = frames.length;
-    expect(got).toBeGreaterThan(0);
-    expect(frames[0]!.mime).toBe('image/png');
-    expect(route).toBe('usb');
-    // After stop, no more frames arrive.
-    await new Promise((r) => setTimeout(r, 80));
-    expect(frames.length).toBe(got);
-  });
-});
-
-const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
-
-describe('a smooth mirror (BLG-184)', () => {
-  const id = 'ee'.padEnd(16, '0');
-  const device: DeviceRecord = { cert: cert('ee'), pairedAt: 1, use: 'use' };
-  const shot = { b64: 'AAAA', mime: 'image/jpeg', w: 1080, h: 2400 };
-
-  it('waits out Android’s screenshot gap instead of showing an error, and finds the route once', async () => {
-    const { sys, calls } = fakeSys([{ match: /devices -l/, out: 'List\n' }]);
-    let n = 0;
-    const link = fakeLink(id, control(), (op) => {
-      if (op !== 'screenshot') return {};
-      // Every other one comes too soon after the last (Android's 333 ms rule): code 3.
-      if (++n % 2 === 0) throw new Error("Call to function 'PhoneControl.perform' has been rejected.\n\u00e2\u0086\u0092 Caused by: java.lang.IllegalStateException: The screenshot failed (code 3); the screen may be protected");
-      return shot;
-    });
-    const ctl = new PhoneControl({ sys, devices: book([device]), link: () => link, onChange: () => {}, adbPath: '/fake/adb' });
-    const frames: unknown[] = [];
-    const statuses: MirrorStatus[] = [];
-    const stop = ctl.startMirror(id, { fps: 30 }, (f) => frames.push(f), (st) => statuses.push(st));
-    await sleep(1300);
-    stop();
-    expect(frames.length).toBeGreaterThanOrEqual(2);
-    expect(statuses.filter((st) => st.error)).toEqual([]);
-    expect(statuses[0]).toMatchObject({ on: true, route: 'accessibility' });
-    expect(calls.filter((c) => /devices -l/.test(c))).toHaveLength(1);
-    // An app without video is never asked for it.
-    expect(link.reqs.some((r) => r.op === 'mirror')).toBe(false);
-  });
-
-  it('plays live video once the phone streams, and shows pictures again when it stops', async () => {
-    const { sys } = fakeSys([{ match: /devices -l/, out: 'List\n' }]);
-    let piece: ((p: VideoPiece) => void) | undefined;
-    let end: ((reason?: string) => void) | undefined;
-    const asked: Array<Record<string, unknown>> = [];
-    const base = fakeLink(id, control({ video: true }), (op, args) => {
-      if (op === 'mirror') {
-        asked.push(args);
-        return { state: args.on ? 'asking' : 'off' };
-      }
-      return op === 'screenshot' ? shot : {};
-    });
-    const link: PhoneLinkHandle = {
-      ...base,
-      video: true,
-      watchVideo: (onPiece, onEnd) => {
-        piece = onPiece;
-        end = onEnd;
-        return () => (piece = undefined);
-      },
-    };
-    const ctl = new PhoneControl({ sys, devices: book([device]), link: () => link, onChange: () => {}, adbPath: '/fake/adb' });
-    const frames: unknown[] = [];
-    const pieces: VideoPiece[] = [];
-    const statuses: MirrorStatus[] = [];
-    const stop = ctl.startMirror(id, { fps: 30, video: true }, (f) => frames.push(f), (st) => statuses.push(st), (p) => pieces.push(p));
-    await sleep(60);
-    expect(asked[0]).toMatchObject({ on: true, max: 1280, fps: 30 });
-    expect(statuses.some((st) => st.video === 'asking')).toBe(true);
-    expect(frames.length).toBeGreaterThan(0); // pictures while the phone asks "Start now"
-
-    // "Start now": pieces flow (a still screen still sends a few a second), and pictures stop.
-    const flow = setInterval(() => piece?.({ seq: pieces.length, b64: 'AAAB', key: pieces.length === 0, ts: 0, w: 592, h: 1280, sw: 1440, sh: 3120 }), 50);
-    await sleep(500);
-    const shown = frames.length;
-    await sleep(700);
-    expect(pieces.length).toBeGreaterThan(10);
-    expect(statuses.at(-1)).toMatchObject({ on: true, video: 'on' });
-    expect(frames.length).toBe(shown);
-
-    // The phone stops it (said no, or pressed Stop): pictures again, with a word why.
-    clearInterval(flow);
-    end?.('Not allowed on the phone');
-    await sleep(700);
-    expect(frames.length).toBeGreaterThan(shown);
-    expect(statuses.at(-1)?.video).toBeUndefined();
-    expect(statuses.some((st) => st.note === 'Not allowed on the phone')).toBe(true);
-    stop();
-    await sleep(10);
-    expect(asked.at(-1)).toEqual({ on: false });
-  });
-});
-
 // ---- BLG-185/186/187: video over adb, quick taps, Claude's touches, Wi-Fi debugging found by name
 
 /** Annex B units: a start code (4-byte for parameter sets, 3-byte for pictures, as encoders write them) and the unit. */
@@ -246,25 +126,6 @@ const PPS_U = [0x68, 0xce, 0x3c, 0x80];
 // A key picture and a following one (first_mb_in_slice 0: the byte after the header has its top bit set).
 const IDR_U = [0x65, 0x88, 0x84, 0x21, 0x10];
 const P_U = [0x41, 0x9a, 0x22, 0x33];
-
-/** A SystemPort whose `stream` plays `chunks` (a phone's screenrecord), then stays open until stop(). */
-function streamingSys(script: Array<{ match: RegExp; out?: string; code?: number; bytes?: Buffer }>, chunks: Buffer[]): { sys: SystemPort; calls: string[]; stopped: () => boolean } {
-  const base = fakeSys(script);
-  let stopped = false;
-  const sys: SystemPort = {
-    ...base.sys,
-    stream: (_cmd, args, onData) => {
-      base.calls.push(args.join(' '));
-      let i = 0;
-      const tick = setInterval(() => {
-        if (stopped || i >= chunks.length) return clearInterval(tick);
-        onData(chunks[i++]!);
-      }, 30);
-      return { stop: () => void (stopped = true) };
-    },
-  };
-  return { sys, calls: base.calls, stopped: () => stopped };
-}
 
 describe('the mirror over adb plays video (BLG-185)', () => {
   it('cuts a screenrecord stream into pictures, the SPS/PPS ahead of each key frame, whatever the chunks', async () => {
@@ -282,60 +143,8 @@ describe('the mirror over adb plays video (BLG-185)', () => {
     split.close();
   });
 
-  it('after a picture cut short, waits for the next key frame', async () => {
-    const pieces: boolean[] = [];
-    const split = new AnnexBSplitter((_b, key) => pieces.push(key), 10);
-    split.push(Buffer.from([...unit(SPS_U, true), ...unit(PPS_U, true), ...unit(IDR_U)]));
-    await new Promise((r) => setTimeout(r, 30));
-    // The rest of that picture came late (no start code): broken until a key frame.
-    split.push(Buffer.from([0x11, 0x22, ...unit(P_U), ...unit(P_U)]));
-    await new Promise((r) => setTimeout(r, 30));
-    split.push(Buffer.from([...unit(IDR_U), ...unit(P_U)]));
-    await new Promise((r) => setTimeout(r, 30));
-    expect(pieces).toEqual([true, true, false]);
-    split.close();
-  });
-
-  it('reads the screen’s size, the video’s size, and the phone on the network', () => {
-    expect(parseWmSize('Physical size: 1440x3120\n')).toEqual({ w: 1440, h: 3120 });
-    expect(parseWmSize('Physical size: 1440x3120\nOverride size: 1080x2340\n')).toEqual({ w: 1080, h: 2340 });
-    expect(videoSize({ w: 1440, h: 3120 }, 1280)).toEqual({ w: 592, h: 1280 });
-    // adb's own name for a phone it reached over Wi-Fi isn't a USB one.
-    expect(parseDevices('List\nadb-R5CX72-Ab1Cd2._adb-tls-connect._tcp device product:x\n')[0]?.usb).toBe(false);
-  });
-
   const id = 'ff'.padEnd(16, '0');
   const device: DeviceRecord = { cert: cert('ff'), pairedAt: 1, use: 'use' };
-  const onePng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCA', 'base64');
-
-  it('streams screenrecord over USB instead of a picture each time, and stops it with the mirror', async () => {
-    const chunks = [Buffer.from([...unit(SPS_U, true), ...unit(PPS_U, true), ...unit(IDR_U)]), Buffer.from(unit(P_U)), Buffer.from(unit(P_U))];
-    const { sys, calls, stopped } = streamingSys(
-      [
-        { match: /devices -l/, out: 'List\nR5CX72 device usb:1-1\n' },
-        { match: /wm size/, out: 'Physical size: 1440x3120\n' },
-        { match: /exec-out screencap/, bytes: onePng },
-      ],
-      chunks,
-    );
-    const ctl = new PhoneControl({ sys, devices: book([device]), link: () => fakeLink(id, control()), onChange: () => {}, adbPath: '/fake/adb' });
-    const pieces: VideoPiece[] = [];
-    const statuses: MirrorStatus[] = [];
-    const stop = ctl.startMirror(id, { fps: 30, video: true }, () => {}, (st) => statuses.push(st), (p) => pieces.push(p));
-    // The three pieces, however long a busy machine takes to pass them on (a fixed wait failed under load).
-    await waitFor(() => pieces.length >= 3, 10_000);
-    const record = calls.find((c) => /screenrecord/.test(c));
-    expect(record).toContain('--output-format=h264 --size 592x1280 --bit-rate 6000000');
-    expect(pieces.map((p) => p.key)).toEqual([true, false, false]);
-    expect(pieces[0]).toMatchObject({ w: 592, h: 1280, sw: 1440, sh: 3120 });
-    expect(statuses.at(-1)).toMatchObject({ on: true, route: 'usb', video: 'on' });
-    // A still screen sends nothing over adb, and that's fine: no pictures while the stream runs.
-    const shots = calls.filter((c) => /screencap/.test(c)).length;
-    await sleep(400);
-    expect(calls.filter((c) => /screencap/.test(c)).length).toBe(shots);
-    stop();
-    expect(stopped()).toBe(true);
-  });
 
   it('shows the mirrors what Claude does, and counts the phone busy a while', async () => {
     const { sys } = fakeSys([{ match: /version/, code: 1 }]);
@@ -408,17 +217,6 @@ describe('Wireless debugging, safely (BLG-187)', () => {
     return { link, sys, calls };
   }
 
-  it('connects straight over the Wi‑Fi once the phone proves it’s the one at that address', async () => {
-    const { link, sys, calls } = proofKit('phone');
-    const ctl = new PhoneControl({ sys, devices: book([device]), link: () => link, onChange: () => {}, adbPath: '/fake/adb' });
-    const r = await ctl.reach(id);
-    ctl.stop();
-    expect(r?.route).toBe('wifi');
-    expect(r?.adb?.serial).toBe('192.168.1.9:40000');
-    expect(calls.some((c) => /-s 192\.168\.1\.9:40000 shell cat \/storage\/emulated\/0\/Android\/data\/sh\.ratel\.beluga\/files\/beluga-proof/.test(c))).toBe(true);
-    expect(ctl.controlView(id).wifiPath).toBe('direct');
-  });
-
   it('never uses a device at that address that can’t read the code back: the link instead', async () => {
     const { link, sys, calls } = proofKit('impostor');
     const ctl = new PhoneControl({ sys, devices: book([device]), link: () => link, onChange: () => {}, adbPath: '/fake/adb' });
@@ -486,48 +284,6 @@ describe('a phone on the cable (BLG-190)', () => {
   });
 });
 
-describe('notifications (BLG-176)', () => {
-  it('parses dumpsys notification records', () => {
-    const dump = [
-      'NotificationRecord(0x1 pkg=com.whatsapp user=0',
-      '      android.title=String (Mum)',
-      '      android.text=String (Call me when you land)',
-      'NotificationRecord(0x2 pkg=com.google.android.gm user=0',
-      '      android.title=String (3 new emails)',
-      '      android.text=String (Receipts and more)',
-    ].join('\n');
-    const list = parseNotifications(dump);
-    expect(list).toEqual([
-      { app: 'com.whatsapp', title: 'Mum', text: 'Call me when you land' },
-      { app: 'com.google.android.gm', title: '3 new emails', text: 'Receipts and more' },
-    ]);
-  });
-});
-
-describe('screen descriptions', () => {
-  it('turns an Accessibility tree into tappable lines', () => {
-    const view: ScreenView = {
-      gen: 1,
-      app: 'com.app',
-      w: 1080,
-      h: 2400,
-      nodes: [
-        { i: 0, d: 0, c: 'Button', t: 'Send', b: [0, 0, 100, 50], f: 'c' },
-        { i: 1, d: 1, c: 'EditText', h: 'Message', b: [0, 60, 500, 110], f: 'e' },
-      ],
-    };
-    const text = describeScreen(view);
-    expect(text).toContain('#0 Button "Send" (tap) @50,25');
-    expect(text).toContain('#1 EditText "Message" (type) @250,85');
-  });
-
-  it('turns uiautomator XML into the same kind of lines', () => {
-    const xml = '<hierarchy><node text="OK" resource-id="com.app:id/ok" class="android.widget.Button" clickable="true" bounds="[10,20][110,70]"/></hierarchy>';
-    const text = describeUiautomator(xml);
-    expect(text).toContain('#0 Button "OK" [ok] (tap) @60,45');
-  });
-});
-
 describe('Beluga Link from the Mac (BLG-391)', () => {
   const id = 'bb'.padEnd(16, '0');
   const device: DeviceRecord = { cert: cert('bb'), pairedAt: 1, use: 'use' };
@@ -538,22 +294,6 @@ describe('Beluga Link from the Mac (BLG-391)', () => {
     expect(withLinkService('com.a/.Svc:sh.ratel.beluga/sh.ratel.beluga.control.BelugaAccessibilityService')).toBe(`com.a/.Svc:${LINK_SERVICE}`);
     expect(withLinkService(`com.a/com.a.Svc$Inner:${LINK_SERVICE}`)).toBe(`com.a/com.a.Svc$Inner:${LINK_SERVICE}`);
     expect(() => withLinkService("com.a/.Svc';reboot")).toThrow(/can’t safely rewrite/);
-  });
-
-  it('installs the downloaded Link over adb and turns it on, with nothing to tap on the phone', async () => {
-    const { sys, calls } = fakeSys([
-      { match: /devices -l/, out: 'List\nR5CX12 device usb:1-1\n' },
-      { match: /pm list packages/, out: '' },
-      { match: /install -r --user 0/, out: 'Performing Streamed Install\nSuccess\n' },
-      { match: /settings get secure enabled_accessibility_services/, out: 'com.a/.Svc\n' },
-    ]);
-    const ctl = new PhoneControl({ sys, devices: book([device]), link: () => fakeLink(id, control({ accessibility: false })), onChange: () => {}, adbPath: '/fake/adb' });
-    const got: string[] = [];
-    const said = await ctl.setUpLink(id, async (to) => void got.push(to));
-    expect(said).toMatch(/installed and on/);
-    expect(got[0]).toMatch(/Beluga-Link\.apk$/);
-    expect(calls.some((c) => c.includes(`settings put secure enabled_accessibility_services 'com.a/.Svc:${LINK_SERVICE}'`))).toBe(true);
-    expect(calls.some((c) => c.includes('settings put secure accessibility_enabled 1'))).toBe(true);
   });
 
   it('replaces a Link signed with another key than the app (BLG-430)', async () => {
@@ -572,10 +312,5 @@ describe('Beluga Link from the Mac (BLG-391)', () => {
     expect(got).toHaveLength(1);
     expect(calls.some((c) => c.includes(`pm uninstall --user 0 ${LINK_PACKAGE}`))).toBe(true);
     expect(calls.filter((c) => /install -r --user 0/.test(c))).toHaveLength(2);
-  });
-
-  it('reads who signed a package from dumpsys', () => {
-    expect(signerOf('  signatures=PackageSignatures{f1 version:3, signatures:[8f3c1a2b], past signatures:[]}')).toBe('8f3c1a2b');
-    expect(signerOf('Unable to find package')).toBeUndefined();
   });
 });

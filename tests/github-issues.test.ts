@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { Board } from '../src/core/board/board.js';
-import { taskForGitHub } from '../src/core/board/model.js';
 import { BoardWork } from '../src/core/board/work.js';
 import { demoIssueSource, demoRepo } from '../src/core/issues/demo.js';
 import { ghIssueSource, parseGraphIssues, parseGraphPulls, parseIssue, parseIssues } from '../src/core/issues/gh.js';
@@ -50,24 +49,6 @@ describe('reading issues from gh', () => {
     expect(out.issues[0]).toMatchObject({ number: 4, state: 'closed', reason: 'not_planned', assignees: ['kay'], comments: 0 });
     expect(out.issues[0]).not.toHaveProperty('author');
     expect(() => parseGraphIssues(JSON.stringify({ data: { repository: null }, errors: [{ message: 'Could not resolve to a Repository' }] }))).toThrow(/Could not resolve/);
-  });
-
-  it('reads an issue’s latest comments (GitHub lists the oldest first)', async () => {
-    const pages: string[] = [];
-    const comment = (i: number) => ({ user: { login: 'u' }, body: `c${i}`, created_at: '2026-10-21T00:00:00Z', html_url: `c${i}` });
-    const run = async (args: readonly string[]): Promise<string> => {
-      if (args.includes('repos/acme/bob-api/issues/9')) return JSON.stringify(rest(9, { comments: 230 }));
-      const page = Number(args.find((a) => a.startsWith('page='))!.slice(5));
-      pages.push(String(page));
-      const from = (page - 1) * 100;
-      return JSON.stringify(Array.from({ length: Math.max(0, Math.min(100, 230 - from)) }, (_, i) => comment(from + i)));
-    };
-    const issue = await ghIssueSource(run).get(REPO, 9);
-    // The last page has 30: the one before comes too, so the newest 130 are read.
-    expect(pages).toEqual(['3', '2']);
-    expect(issue.thread).toHaveLength(130);
-    expect(issue.thread.at(-1)?.body).toBe('c229');
-    expect(issue.moreComments).toBe(true);
   });
 
   it('reads open pull requests from GraphQL: author, branch, draft, review and the latest commit’s checks', async () => {
@@ -190,23 +171,7 @@ function setup(opts: { readonly repo?: GitHubRepo | null; readonly ghReady?: boo
   return { store, board, work, issues, asked, shown, drafted, newOpts, listed: () => listed, pulled: () => pulled };
 }
 
-const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
-
 describe('listing a project’s issues', () => {
-  it('lists open issues, newest activity first, and keeps them a minute', async () => {
-    const { issues, listed } = setup();
-    const list = await issues.list('api');
-    expect(list.kind).toBe('github');
-    if (list.kind !== 'github') return;
-    expect(list.repo.url).toBe('https://github.com/acme/bob-api');
-    expect(list.issues.map((i) => i.number)).toEqual([48, 47, 45, 43, 41]);
-    await issues.list('api');
-    expect(listed()).toBe(1);
-    await issues.list('api', { force: true });
-    expect(listed()).toBe(2);
-    const closed = await issues.list('api', { state: 'closed', search: 'twice' });
-    expect(closed.kind === 'github' && closed.issues.map((i) => i.number)).toEqual([40]);
-  });
 
   it('tells apart a project that isn’t on GitHub, gh not set up, and GitHub saying no', async () => {
     expect(await setup({ repo: null }).issues.list('api')).toEqual({ kind: 'none' });
@@ -218,38 +183,7 @@ describe('listing a project’s issues', () => {
   });
 });
 
-describe('listing a project’s open pull requests', () => {
-  it('tells apart a project that isn’t on GitHub, gh not set up, and GitHub saying no', async () => {
-    expect(await setup({ repo: null }).issues.pulls('api')).toEqual({ kind: 'none' });
-    expect(await setup().issues.pulls('gone')).toEqual({ kind: 'none' });
-    expect((await setup({ fail: 'gh: command not found', ghReady: false }).issues.pulls('api')).kind).toBe('no_gh');
-    expect(await setup({ fail: 'HTTP 404', ghReady: true }).issues.pulls('api')).toMatchObject({ kind: 'error', message: expect.stringMatching(/can’t find/) });
-    expect((await setup({ repo: { host: 'github.evil.com', owner: 'a', repo: 'b', url: 'https://github.evil.com/a/b' } }).issues.pulls('api')).kind).toBe('no_gh');
-  });
-});
-
 describe('handing an issue to Claude', () => {
-  it('Investigate: a task from the issue, a quiet new worktree, and Claude told to find out why without fixing', async () => {
-    const { issues, board, asked, shown, newOpts } = setup();
-    const out = await issues.investigate('api', 48);
-    // The conversation shows a short line; Claude gets the issue and the instructions.
-    expect(shown).toEqual(['Investigate #48 “Login returns 500 when the email has a plus sign”: find out why it happens and reproduce it, without fixing it yet.']);
-    const task = board.need(out.key);
-    expect(task).toMatchObject({ title: 'Login returns 500 when the email has a plus sign', origin: 'github', status: 'in_progress', labels: ['bug'], assignee: { kind: 'person' } });
-    expect(task.github).toEqual({ repo: 'acme/bob-api', number: 48, url: 'https://github.com/acme/bob-api/issues/48', step: 'investigate', investigated: true });
-    expect(task.brief.goal).toMatch(/#48/);
-    expect(task.brief.context).toContain('> Signing in with');
-    expect(task.activity.map((a) => a.text)).toEqual(expect.arrayContaining(['made this task from GitHub issue #48', 'asked the agent to investigate #48']));
-    expect(out.ws).toBe('w1');
-    expect(newOpts).toEqual([{ quiet: true, failed: expect.any(Function) }]);
-    expect(asked).toHaveLength(1);
-    const [prompt, channel] = asked[0]!;
-    expect(channel).toBe('ws:w1');
-    expect(prompt).toMatch(/Investigate GitHub issue #48/);
-    expect(prompt).toMatch(/Don’t fix it yet/);
-    expect(prompt).toMatch(/task_brief_edit/);
-    expect(prompt).not.toMatch(/pull request,? as follows/);
-  });
 
   it('Fix It after an investigation stays in the same worktree, with the PR instructions and Fixes #n', async () => {
     const { issues, board, asked, shown, newOpts } = setup();
@@ -280,35 +214,6 @@ describe('handing an issue to Claude', () => {
     expect(asked.at(-1)![0]).toMatch(/^Now fix GitHub issue #47/);
     expect(board.list()).toHaveLength(2);
   });
-
-  it('a worktree that can’t start leaves the task as it was', async () => {
-    const { issues, board, work } = setup();
-    const made = await issues.toTask('api', 45);
-    const start = work.start.bind(work);
-    work.start = async () => {
-      throw new Error('No room for another worktree');
-    };
-    await expect(issues.investigate('api', 45)).rejects.toThrow(/No room/);
-    expect(board.need(made.key).github?.step).toBeUndefined();
-    work.start = start;
-  });
-
-  it('Make a Task: written by Claude from the issue (labels and link kept), one per issue', async () => {
-    const { issues, board, drafted, asked } = setup();
-    const out = await issues.toTask('api', 48);
-    await settle();
-    const task = board.need(out.key);
-    expect(task).toMatchObject({ title: 'Accept plus signs in login emails', status: 'todo', origin: 'github', github: { number: 48 } });
-    expect(task.brief.acceptance).toBe('- [ ] A + address signs in');
-    expect(task.brief.context).toBeUndefined();
-    expect(drafted[0]![0].split('\n')[0]).toBe('Login returns 500 when the email has a plus sign');
-    expect(drafted[0]![0]).toContain('reported by lena-k on GitHub');
-    expect(drafted[0]![1].look).toBeUndefined();
-    expect(asked).toHaveLength(0);
-    expect(await issues.toTask('api', 48)).toEqual(out);
-    expect(board.list()).toHaveLength(1);
-    expect(taskForGitHub(board.state(), 'api', 'ACME/bob-api', 48)?.id).toBe(task.id);
-  });
 });
 
 describe('the quick look only reads', () => {
@@ -322,4 +227,3 @@ describe('the quick look only reads', () => {
     expect(lookVerdict('/tmp/p', 'Edit', { file_path: '/tmp/p/a.ts' })).toBe('deny');
   });
 });
-

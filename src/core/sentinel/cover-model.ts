@@ -33,10 +33,16 @@ const Ts = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
 const ComputerId = z.string().regex(/^[0-9a-f]{8,64}$/);
 const ProjectRef = z.object({ name: z.string().min(1).max(200), origin: z.string().max(500).optional() });
 const Choice = z.object({ runtime: z.string().max(60).optional(), model: z.string().max(100).optional(), effort: z.string().max(20).optional(), runsWith: RunsWith.optional() });
-const Line = z.object({ at: z.number(), runId: z.string().max(80) }).passthrough();
+export const Line = z.object({ at: z.number(), runId: z.string().max(80) }).passthrough();
 export const Moment = z.object({ id, why: z.string().max(400), setAt: z.number(), at: z.number().optional(), when: z.object({ metric: z.string().max(80), is: z.enum(['above', 'below']), value: z.number() }).optional(), own: z.literal(true).optional().catch(undefined) });
 export const Thought = z.object({ id, at: z.number(), about: z.string().max(400), words: z.string().max(2000), did: z.enum(THOUGHT_DID), looked: z.array(z.string().max(400)).max(40).optional().catch(undefined), ms: z.number().optional().catch(undefined), own: z.literal(true).optional().catch(undefined) });
 const Numbers = z.object({ name: z.string().min(1).max(200), meta: z.unknown().optional(), lines: z.array(Line).max(20_000) });
+
+/** A file of a whale's own folder. */
+const WhaleFileIn = z.object({ name: z.string().min(1).max(300), at: Ts, data: z.string() });
+export type CoverFile = Readonly<z.infer<typeof WhaleFileIn>>;
+/** What a whale works with (`work/` in its folder) goes along up to this many bytes. */
+export const COVER_FILES_MAX = 2 * 1024 * 1024;
 
 /** A standby copy: the sentinel, and what its next run needs. Variables by name only. */
 export const CoverItem = z.object({
@@ -56,6 +62,8 @@ export const CoverItem = z.object({
   mind: z.object({ moments: z.array(Moment).max(20), thoughts: z.array(Thought).max(40) }).optional(),
   /** Since when a question of its waits for you here: it brings no second one. */
   asks: Ts.optional(),
+  /** Its scripts, notes and data. An older factory leaves them out, and the runs that need them to the computer. */
+  files: z.array(WhaleFileIn).max(500).optional(),
 });
 
 export const CoverSay = z.object({
@@ -129,17 +137,18 @@ const RunHome = z.object({
   putAway: z.literal(true).optional().catch(undefined),
 });
 const RunIn = z.object({ run: RunHome, files: z.record(z.string(), z.string()), documents: z.record(z.string(), z.string()), without: z.array(cut(200)).max(200).catch([]), said: z.array(z.unknown()).catch([]) });
-const Package = z.object({ v: z.literal(1), has: z.array(id).max(COVER_RUNS_MAX), runs: z.array(z.unknown()).max(COVER_RUNS_MAX), numbers: z.array(z.unknown()).max(COVER_ITEMS_MAX).catch([]) });
+const Package = z.object({ v: z.literal(1), has: z.array(id).max(COVER_RUNS_MAX), runs: z.array(z.unknown()).max(COVER_RUNS_MAX), numbers: z.array(z.unknown()).max(COVER_ITEMS_MAX).catch([]), files: z.array(z.unknown()).max(COVER_ITEMS_MAX).catch([]) });
 
 /** What came in a package, each run and number read by itself. */
 export function packageIn(raw: unknown): CoverPackageOf {
-  const { has, runs, numbers } = Package.parse(raw);
+  const { has, runs, numbers, files } = Package.parse(raw);
   const each = <T,>(list: readonly unknown[], one: z.ZodType): T[] => list.flatMap((x) => { const r = one.safeParse(x); return r.success ? [r.data as T] : []; });
   return {
     v: 1,
     has,
     runs: each<z.infer<typeof RunIn>>(runs, RunIn).map((r) => ({ ...r, run: { ...r.run, tasks: [] } as unknown as RunSummary, said: each<CoverSaid>(r.said, Said).slice(-COVER_SAID_MAX) })),
     numbers: each(numbers, z.object({ id, numbers: z.array(Numbers).max(200) })),
+    files: each(files, z.object({ id, files: z.array(WhaleFileIn).max(500) })),
   };
 }
 
@@ -161,6 +170,7 @@ export interface CoverItemOf {
   readonly numbers?: readonly CoverNumbers[];
   readonly mind?: Mind;
   readonly asks?: number;
+  readonly files?: readonly CoverFile[];
 }
 export interface CoverSayOf {
   readonly v: 1;
@@ -220,4 +230,6 @@ export interface CoverPackageOf {
   readonly has: readonly string[];
   readonly runs: readonly CoverRun[];
   readonly numbers: ReadonlyArray<{ readonly id: string; readonly numbers: readonly CoverNumbers[] }>;
+  /** What they made or changed in their folders. */
+  readonly files?: ReadonlyArray<{ readonly id: string; readonly files: readonly CoverFile[] }>;
 }

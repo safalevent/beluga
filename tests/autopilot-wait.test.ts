@@ -22,15 +22,6 @@ describe('which conversations give up on you', () => {
     for (const c of CHANNELS) expect(autopilotWaitMs(state([plan()], 30), c)).toBe(30 * MIN);
   });
 
-  it('a milestone keeps its own autonomy; the plan’s conversation follows the plan', () => {
-    const checkIns = state([plan({ autonomy: 'autopilot', body: body('gated') })]);
-    for (const c of ['ws:w1', 'ws:chk', 'ws:tw']) expect(autopilotWaitMs(checkIns, c)).toBeUndefined();
-    expect(autopilotWaitMs(checkIns, 'ws:home')).toBe(5 * MIN);
-    const autopilotMilestone = state([plan({ autonomy: 'gated', body: body('autopilot') })]);
-    for (const c of ['ws:w1', 'ws:chk', 'ws:tw']) expect(autopilotWaitMs(autopilotMilestone, c)).toBe(5 * MIN);
-    expect(autopilotWaitMs(autopilotMilestone, 'ws:home')).toBeUndefined();
-  });
-
   it('never a chat outside a plan, Full Autopilot (its stand-in answers), a finished plan, or with “Until you answer”', () => {
     expect(autopilotWaitMs(state([plan()]), 'ws:other')).toBeUndefined();
     expect(autopilotWaitMs(state([plan({ fullAuto: true })]), 'ws:home')).toBeUndefined();

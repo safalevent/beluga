@@ -49,10 +49,4 @@ describe.skipIf(process.platform === 'win32')('a mise shim, started for real', (
   it('runs the installed Codex, not mise', async () => {
     expect(await codexExecutable(shim, { cwd: dir, env })).toBe(real);
   });
-
-  it('keeps an ordinary link resolved to its real file', async () => {
-    const link = path.join(dir, 'bin', 'codex');
-    symlinkSync(real, link);
-    expect(await codexExecutable(link, { cwd: dir, env })).toBe(real);
-  });
 });

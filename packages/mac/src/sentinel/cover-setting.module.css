@@ -35,6 +35,7 @@
 }
 .list li {
   display: flex;
+  align-items: center;
   gap: 8px;
 }
 .name {
@@ -54,4 +55,12 @@
   display: inline-flex;
   align-items: center;
   color: var(--text-3);
+}
+
+/* Whales hidden on this computer (HiddenHere.tsx). */
+.hidden {
+  margin-top: 14px;
+}
+.hidden .list li {
+  align-items: center;
 }

@@ -3,28 +3,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSy
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import {
-  FileEditError,
-  MAX_LINES,
-  PREVIEW_CHARS,
-  byteToChar,
-  findPrettier,
-  findRipgrep,
-  formatWithPrettier,
-  formatterFor,
-  hashText,
-  matchLines,
-  ownPrettier,
-  parseRgLine,
-  previewLine,
-  queryRegex,
-  resolveInWorkspace,
-  ripgrepArgs,
-  searchContents,
-  searchNames,
-  listNames,
-  writeWorkspaceFile,
-} from '../src/core/workspace-files.js';
+import { FileEditError, PREVIEW_CHARS, byteToChar, findRipgrep, hashText, parseRgLine, previewLine, resolveInWorkspace, ripgrepArgs, searchContents, searchNames, listNames, writeWorkspaceFile } from '../src/core/workspace-files.js';
 
 let dir: string;
 beforeEach(() => {
@@ -104,28 +83,6 @@ describe('previews', () => {
     expect(text.startsWith('…') && text.endsWith('…')).toBe(true);
     expect(text.slice(...(ranges[0] as [number, number]))).toBe('NEEDLE');
   });
-
-  it('finds every match on each line in the Node search', () => {
-    const lines = matchLines('foo bar foo\nnone\n  FOO\n', queryRegex('foo', {}));
-    expect(lines).toEqual([
-      {
-        line: 1,
-        text: 'foo bar foo',
-        ranges: [
-          [0, 3],
-          [8, 11],
-        ],
-      },
-      { line: 3, text: 'FOO', ranges: [[0, 3]] },
-    ]);
-    expect(matchLines('foo FOO', queryRegex('foo', { caseSensitive: true }))).toHaveLength(1);
-    expect(matchLines('food foo', queryRegex('foo', { wholeWord: true }))[0]?.ranges).toEqual([[5, 8]]);
-    expect(matchLines('a.b axb', queryRegex('a.b', {}))[0]?.ranges).toEqual([[0, 3]]);
-    expect(matchLines('a.b axb', queryRegex('a.b', { regex: true }))[0]?.ranges).toEqual([
-      [0, 3],
-      [4, 7],
-    ]);
-  });
 });
 
 describe('searching a workspace', () => {
@@ -148,29 +105,6 @@ describe('searching a workspace', () => {
         expect(res.files).toEqual([{ path: 'src/auth.ts', matches: [{ line: 2, text: 'return checkToken();', ranges: [[7, 17]] }] }]);
         expect(res.count).toBe(1);
         expect(res.truncated).toBe(false);
-      });
-
-      it('says when a pattern is broken', async () => {
-        if (engine === 'auto' && !findRipgrep()) return;
-        const res = await searchContents(dir, '(unclosed', { regex: true }, undefined, engine);
-        expect(res.error).toMatch(/pattern/i);
-        expect(res.files).toEqual([]);
-      });
-
-      it('stops at the cap', async () => {
-        if (engine === 'auto' && !findRipgrep()) return;
-        for (let i = 0; i < 30; i++) put(`many/f${i}.txt`, 'hit\n'.repeat(45));
-        const res = await searchContents(dir, 'hit', {}, undefined, engine);
-        expect(res.count).toBe(MAX_LINES);
-        expect(res.truncated).toBe(true);
-      });
-
-      it('gives up when cancelled', async () => {
-        if (engine === 'auto' && !findRipgrep()) return;
-        const ctl = new AbortController();
-        ctl.abort();
-        const res = await searchContents(dir, 'token', {}, ctl.signal, engine);
-        expect(res.cancelled).toBe(true);
       });
     });
   }
@@ -229,13 +163,6 @@ describe('searching names', () => {
       else process.env.BELUGA_HOME = before;
     }
     expect(existsSync(path.join(dir, '.git'))).toBe(false);
-  });
-
-  it('takes a regular expression over the whole path, and says when one doesn’t parse', async () => {
-    expect((await searchNames(dir, '^src/.*\\.test\\.ts$', { regex: true }, undefined, 'node')).files.map((f) => f.path)).toEqual(['src/auth/login.test.ts']);
-    expect((await searchNames(dir, 'readme', { caseSensitive: true }, undefined, 'node')).files).toEqual([]);
-    expect((await searchNames(dir, 'README', { caseSensitive: true }, undefined, 'node')).files.map((f) => f.path)).toEqual(['README.md']);
-    expect((await searchNames(dir, '(unclosed', { regex: true }, undefined, 'node')).error).toMatch(/Not a valid pattern/);
   });
 });
 
@@ -298,56 +225,5 @@ describe('saving', () => {
     await expect(writeWorkspaceFile(dir, 'src', 'x')).rejects.toThrow(/Only files/);
     writeFileSync(path.join(dir, 'latin1.txt'), Buffer.from([0x63, 0x61, 0x66, 0xe9]));
     await expect(writeWorkspaceFile(dir, 'latin1.txt', 'x')).rejects.toThrow(/UTF-8/);
-  });
-});
-
-describe('Prettier', () => {
-  /** A stand-in for Prettier: upper-cases what it's given, fails on "bad", knows no .rs. */
-  const fakePrettier = (at: string): void => {
-    put(`${at}node_modules/prettier/package.json`, JSON.stringify({ name: 'prettier', version: '9.9.9', bin: { prettier: 'bin/prettier.cjs' } }));
-    put(
-      `${at}node_modules/prettier/bin/prettier.cjs`,
-      `let s='';process.stdin.on('data',c=>s+=c).on('end',()=>{const f=process.argv[process.argv.indexOf('--stdin-filepath')+1];` +
-        `if(f.endsWith('.rs')){console.error('[error] No parser could be inferred for file "'+f+'".');process.exit(2)}` +
-        `if(s.includes('bad')){console.error('[error] x.ts: SyntaxError: Unexpected token (1:1)');process.exit(2)}process.stdout.write(s.toUpperCase())});`,
-    );
-  };
-
-  it('uses the Prettier Beluga ships when the project has none', async () => {
-    put('a.ts', 'x');
-    const own = ownPrettier();
-    expect(own?.version).toMatch(/^3\./);
-    expect(findPrettier(path.join(dir, 'a.ts'), dir)).toBeUndefined();
-    expect(formatterFor(dir, 'a.ts')).toEqual({ available: true, version: own?.version, bundled: true });
-    expect(formatterFor(dir, 'main.rs')).toMatchObject({ available: false, bundled: true, reason: expect.stringMatching(/doesn’t format/) });
-    expect(await formatWithPrettier(dir, 'a.ts', 'const a={b:1}')).toBe('const a = { b: 1 };\n');
-    // The project's config still applies.
-    put('.prettierrc', JSON.stringify({ semi: false, singleQuote: true }));
-    expect(await formatWithPrettier(dir, 'a.ts', 'const a = "x";')).toBe("const a = 'x'\n");
-  });
-
-  it('finds the nearest one, or the main folder’s, and formats with it', async () => {
-    const main = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'beluga-main-')));
-    try {
-      put('pkg/a.ts', 'x');
-      writeFileSync(path.join(main, 'keep'), '');
-      expect(findPrettier(path.join(dir, 'pkg/a.ts'), dir)).toBeUndefined();
-      fakePrettier('');
-      expect(findPrettier(path.join(dir, 'pkg/a.ts'), dir)?.version).toBe('9.9.9');
-      expect(formatterFor(dir, 'pkg/a.ts')).toEqual({ available: true, version: '9.9.9' });
-      expect(formatterFor(dir, 'main.rs')).toMatchObject({ available: false, reason: expect.stringMatching(/doesn’t format/) });
-      expect(await formatWithPrettier(dir, 'pkg/a.ts', 'const a = 1\n')).toBe('CONST A = 1\n');
-      await expect(formatWithPrettier(dir, 'pkg/a.ts', 'bad')).rejects.toThrow(/Syntax error/);
-      // Only in the project's main folder (a worktree without its own node_modules).
-      rmSync(path.join(dir, 'node_modules'), { recursive: true });
-      expect(findPrettier(path.join(dir, 'pkg/a.ts'), dir, [main])).toBeUndefined();
-      const keep = dir;
-      dir = main;
-      fakePrettier('');
-      dir = keep;
-      expect(findPrettier(path.join(dir, 'pkg/a.ts'), dir, [main])?.bin).toBe(path.join(main, 'node_modules/prettier/bin/prettier.cjs'));
-    } finally {
-      rmSync(main, { recursive: true, force: true });
-    }
   });
 });

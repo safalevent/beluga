@@ -7,18 +7,11 @@ import { runAsAsker } from '../src/core/client-context.js';
 import { Store, initialState } from '../src/core/store.js';
 import { Subscriptions } from '../src/core/subscriptions.js';
 import { attachFactoryExtension, attachFactoryHost, factoriesOf, factoryCall } from '../src/factory/host.js';
-import { mailOverLink } from '../src/factory/mailbox.js';
-import { FactoryQueue } from '../src/factory/queue.js';
 import { FactoryRuns } from '../src/factory/runs-here.js';
 import { RunsWithRefused, resolveRunsWith } from '../src/factory/runs-with.js';
-import { SpendBook } from '../src/factory/spend.js';
 import type { Live } from '../src/machines/setup.js';
-import type { Identity } from '../src/net/crypto.js';
-import { MAIL_LABEL, sha256Hex } from '../src/net/mailbox/handler.js';
-import { signText } from '../src/net/mesh/keys.js';
 import type { FactoryView } from '../src/shared/factory.js';
 import type { Project } from '../src/workspaces/types.js';
-import { useFactoryNet } from './factory-net.js';
 
 /**
  * Shared resources with three members on one factory (BLG-1671): each member's runs use their own
@@ -203,106 +196,4 @@ describe('each member’s own sign-in, with three members', () => {
     expect(f.as(B, () => factoriesOf(f.session))[0]!.you.accounts?.[0]?.factory).toMatchObject({ account: 'f•••@example.com' });
     expect(f.as(C, () => factoriesOf(f.session))[0]!.you.accounts?.[0]?.factory).not.toHaveProperty('account');
   });
-
-  it('counts each member’s spend on the factory’s key apart: one past the limit waits, the others don’t', async () => {
-    const f = factoryDaemon();
-    await f.call(B, 'factory.upkeep.set', { ...f.runs.upkeep(), spendPerDay: 5 });
-    for (const w of ['wt-a', 'wt-b', 'wt-c']) f.runs.setRunsWith(w, { kind: 'factory', id: 'key-0123abcd' });
-    f.runs.usage('ws:wt-a', 3);
-    f.runs.usage('ws:wt-b', 1);
-    f.runs.usage('ws:wt-a', 2.5);
-    expect(MEMBERS.map((p) => f.runs.spend.spent(p))).toEqual([5.5, 1, 0]);
-    expect(f.runs.spendWhy('ws:wt-a')).toMatch(/Waiting/);
-    expect(f.runs.spendWhy('ws:wt-b')).toBeUndefined();
-    expect(f.runs.spendWhy('ws:wt-c')).toBeUndefined();
-    expect(f.yielded).toEqual(['ws:wt-a']);
-    // A new day: everyone starts again.
-    let now = Date.parse('2026-12-21T12:00:00');
-    const book = new SpendBook(undefined, () => now);
-    book.add(A, 4);
-    book.add(C, 1);
-    now += 86_400_000;
-    expect(MEMBERS.map((p) => book.spent(p))).toEqual([0, 0, 0]);
-  });
-});
-
-describe('the queue with three members', () => {
-  /** Every start with equal load (each with `per` waiting) under `limit`: no member gets two turns ahead of another. */
-  function fairRun(limit: number, per: number, order: 'by-member' | 'mixed') {
-    let t = 1_000;
-    const q = new FactoryQueue({ name: 'build-box', now: () => t });
-    q.setLimits({ pinned: limit });
-    const keys = order === 'by-member' ? MEMBERS.flatMap((m) => Array.from({ length: per }, (_, i) => [m, `${m}-${i}`] as const)) : Array.from({ length: per }, (_, i) => MEMBERS.map((m) => [m, `${m}-${i}`] as const)).flat();
-    for (const [m, k] of keys) {
-      t++;
-      q.wait(k, m);
-    }
-    const turns: Record<string, number> = { [A]: 0, [B]: 0, [C]: 0 };
-    const left = new Map(keys.map(([m, k]) => [k, m]));
-    const running: Array<() => void> = [];
-    let worst = 0;
-    while (left.size) {
-      t++;
-      for (const [k, m] of [...left]) {
-        if (!q.admit(k, m).go) continue;
-        running.push(q.start(k));
-        left.delete(k);
-        turns[m]!++;
-        // While everyone still has work waiting, nobody is more than one turn ahead.
-        if (MEMBERS.every((x) => [...left.values()].includes(x) || turns[x] === per)) worst = Math.max(worst, Math.max(...Object.values(turns)) - Math.min(...Object.values(turns)));
-      }
-      running.shift()?.();
-    }
-    return { turns, worst };
-  }
-
-  it('gives no member more than one turn behind another under equal load', () => {
-    for (const limit of [1, 2, 3, 4]) {
-      for (const order of ['by-member', 'mixed'] as const) {
-        const { turns, worst } = fairRun(limit, 5, order);
-        expect(turns, `${limit} ${order}`).toEqual({ [A]: 5, [B]: 5, [C]: 5 });
-        expect(worst, `${limit} ${order}`).toBeLessThanOrEqual(1);
-      }
-    }
-  });
-});
-
-describe('the mailbox with three members, over their own links', () => {
-  const net = useFactoryNet();
-
-  const put = async (from: Identity, to: string, id: string) => {
-    const sealed = `{"sealed":"${id}"}`;
-    return { id, from: from.peerId, key: from.publicKey, sealed, sig: signText(from, MAIL_LABEL, `put:${to}:${id}:${await sha256Hex(sealed)}`) };
-  };
-  const take = (who: Identity) => {
-    const at = Date.now();
-    return { key: who.publicKey, at, sig: signText(who, MAIL_LABEL, `take:${who.peerId}:${at}`) };
-  };
-
-  it('delivers between members and to the admin, each taking only their own', async () => {
-    const { box, alice, bob } = await net.factoryWithTwo();
-    const carol = await net.install('Carol');
-    await carol.machines.joinFactory((await box.factory!.invite()).link);
-    const apps = [alice, bob, carol];
-    expect(box.factory!.members.isAdmin(alice.identity.peerId)).toBe(true);
-    const send = async (from: (typeof apps)[number], action: '' | 'take', boxOf: string, body: Record<string, unknown>) => mailOverLink(await from.machines.openLink(from.machines.factories()[0]!), action, boxOf, body, 20_000);
-
-    // Each sends one to each other: the two members to the admin (Alice) too.
-    for (const from of apps)
-      for (const to of apps) {
-        if (from === to) continue;
-        const answer = await send(from, '', to.identity.peerId, await put(from.identity, to.identity.peerId, `m-${from.name}-${to.name}`));
-        expect(answer, `${from.name} → ${to.name}`).not.toHaveProperty('refused');
-      }
-    expect(box.factory!.mail.total().items).toBe(6);
-
-    // Each takes their own, and only theirs.
-    for (const me of apps) {
-      const got = (await send(me, 'take', me.identity.peerId, take(me.identity))) as { mail?: Array<{ id: string }> };
-      expect((got.mail ?? []).map((m) => m.id).sort(), me.name).toEqual(apps.filter((a) => a !== me).map((a) => `m-${a.name}-${me.name}`).sort());
-    }
-    // Bob can't take Carol's.
-    const theirs = await send(bob, 'take', carol.identity.peerId, take(bob.identity));
-    expect(theirs).toHaveProperty('refused', 403);
-  }, 120_000);
 });

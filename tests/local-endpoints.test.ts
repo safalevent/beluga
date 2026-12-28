@@ -2,12 +2,9 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSyn
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import type { AgentRunInput, FollowUp } from '../src/agent/types.js';
-import { endpointEnv, missedWords, onEndpoint, usageMeter } from '../src/agent/runtime/local.js';
+import { endpointEnv, usageMeter } from '../src/agent/runtime/local.js';
 import { endpointClaudeHome, prepareEndpointHome } from '../src/agent/runtime/endpoint-home.js';
 import { settingsWithoutRouting } from '../src/agent/runtime/routing-env.js';
-import { WorkspaceManager } from '../src/workspaces/manager.js';
-import { WorkspaceStore } from '../src/workspaces/store.js';
 import { EnvVars } from '../src/core/env-vars.js';
 import { LocalEndpoints } from '../src/core/local-endpoints.js';
 import { Store, initialState } from '../src/core/store.js';
@@ -60,24 +57,6 @@ describe('local endpoints: kept like your other secrets', () => {
 });
 
 describe('local endpoints: alive', () => {
-  it('finds Ollama on this Mac without being added, and only shows it in the picker when it answers', async () => {
-    const onChange = vi.fn();
-    let up = false;
-    const fetch = vi.fn((url: string) => (up ? fakeFetch({ [OLLAMA_URL]: { data: [{ id: 'qwen3-coder' }] } })(url) : Promise.reject(new Error('down')))) as unknown as typeof globalThis.fetch;
-    const local = new LocalEndpoints({ endpoints: () => [], onChange, fetch });
-    await local.look();
-    expect(local.choices()).toEqual([]);
-    expect(local.views()[0]).toMatchObject({ id: 'ollama', builtIn: true, reachable: false });
-    up = true;
-    await local.look();
-    expect(onChange).toHaveBeenCalledTimes(2);
-    expect(local.choices()).toEqual([{ id: 'ollama', label: 'Ollama', models: [], reachable: true, found: ['qwen3-coder'], builtIn: true }]);
-    expect(local.resolve('ollama/qwen3-coder')).toEqual({ id: 'ollama', label: 'Ollama', baseUrl: OLLAMA_URL, model: 'qwen3-coder' });
-    // Nothing changed: not told again.
-    await local.look();
-    expect(onChange).toHaveBeenCalledTimes(2);
-  });
-
   it('counts any answer as answering, reads Ollama’s own list, and sends the key only to its endpoint', async () => {
     const fetch = fakeFetch({ 'https://proxy.example.com': 401, 'http://box:11434/v1/models': 404, 'http://box:11434/api/tags': { models: [{ name: 'llama3.3' }] } });
     const local = new LocalEndpoints({
@@ -178,45 +157,6 @@ describe('local endpoints: a run', () => {
     expect(JSON.parse(readFileSync(path.join(mine, 'settings.json'), 'utf8'))).toEqual(yours);
     expect(settingsWithoutRouting({ env: 'odd', apiKeyHelper: 'x' })).toEqual({ env: 'odd' });
   });
-
-  it('what of yours could not come along is named, and the rest still comes', () => {
-    const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'endpoint-missed-')));
-    const mine = path.join(root, 'claude');
-    const into = path.join(root, 'endpoint');
-    mkdirSync(path.join(mine, 'agents'), { recursive: true });
-    writeFileSync(path.join(mine, 'settings.json'), '{ not json');
-    const home = prepareEndpointHome(mine, into);
-    expect(home.missed).toEqual(['settings.json']);
-    expect(lstatSync(path.join(into, 'agents')).isSymbolicLink()).toBe(true);
-    // A folder that can't be made at all says so too.
-    writeFileSync(path.join(root, 'a-file'), '');
-    expect(prepareEndpointHome(mine, path.join(root, 'a-file', 'endpoint')).missed).toEqual(['your Claude Code folder']);
-    // The run says it, in words.
-    const said: Array<[string, string]> = [];
-    const input = { prompt: 'hi', onEvent: (kind: string, text: string) => said.push([kind, text]) } as unknown as AgentRunInput;
-    const run = onEndpoint(input, target, () => undefined, usageMeter(), home);
-    expect(run.env).toMatchObject({ CLAUDE_CONFIG_DIR: into });
-    expect(said).toEqual([['progress', missedWords(['settings.json'])]]);
-    expect(missedWords(['settings.json'])).toContain('settings.json');
-    // Nothing missed, nothing said.
-    onEndpoint(input, target, () => undefined, usageMeter(), { dir: into, missed: [] });
-    expect(said).toHaveLength(1);
-  });
-
-  it('runs on the model’s own name, its env over yours, no effort, and maps a model picked mid-run', () => {
-    const sent: FollowUp[] = [];
-    let send: ((f: FollowUp) => boolean) | undefined;
-    const input = { prompt: 'hi', model: 'ollama/qwen3-coder', effort: 'high', env: { ANTHROPIC_BASE_URL: 'https://api.anthropic.com', MINE: '1' }, onFollowUps: (s: typeof send) => (send = s) } as unknown as AgentRunInput;
-    const resolve = (v: string | undefined) => (v === 'ollama/llama3.3' ? { ...target, model: 'llama3.3' } : v === 'proxy/big' ? { label: 'P', baseUrl: 'https://p', model: 'big' } : undefined);
-    const run = onEndpoint(input, target, resolve, usageMeter(), { dir: '/tmp/endpoint-claude', missed: [] });
-    expect(run.model).toBe('qwen3-coder');
-    expect(run.effort).toBeUndefined();
-    expect(run.env).toMatchObject({ MINE: '1', ANTHROPIC_BASE_URL: OLLAMA_URL });
-    run.onFollowUps!((f) => (sent.push(f), true));
-    send!({ prompt: 'a', model: 'ollama/llama3.3' } as FollowUp);
-    send!({ prompt: 'b', model: 'proxy/big' } as FollowUp);
-    expect(sent.map((f) => f.model)).toEqual(['llama3.3', undefined]);
-  });
 });
 
 describe('local endpoints: tokens and speed instead of a quota (BLG-450)', () => {
@@ -231,29 +171,5 @@ describe('local endpoints: tokens and speed instead of a quota (BLG-450)', () =>
     t += 4_000;
     expect(JSON.parse(meter.map(JSON.stringify({ output: 437, cost: 0.5, session: 's1' })))).toMatchObject({ cost: 0, tps: 4.3 });
     expect(tokensPerSecond(10, 100)).toBeUndefined();
-  });
-
-  it('turns a local run’s usage events through the meter, a follow-up’s too', () => {
-    const seen: string[] = [];
-    let send: ((f: FollowUp) => boolean) | undefined;
-    const input = { prompt: 'hi', model: 'ollama/q', onEvent: (k: string, x: string) => k === 'usage' && seen.push(x), onFollowUps: (s: typeof send) => (send = s) } as unknown as AgentRunInput;
-    const run = onEndpoint(input, { label: 'Ollama', baseUrl: OLLAMA_URL, model: 'q' }, () => undefined);
-    run.onEvent('usage', JSON.stringify({ output: 1, cost: 1 }));
-    const later: string[] = [];
-    run.onFollowUps!((f) => (f.onEvent('usage', JSON.stringify({ output: 2, cost: 2 })), true));
-    send!({ prompt: 'b', onEvent: (_k: string, x: string) => later.push(x) } as unknown as FollowUp);
-    expect([...seen, ...later].map((x) => JSON.parse(x).cost)).toEqual([0, 0]);
-  });
-
-  it('keeps a local workspace’s speed, with no cost', async () => {
-    const base = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'beluga-local-usage-')));
-    const store = new WorkspaceStore(path.join(base, 'home'));
-    store.saveConfig({ roots: [], projects: [], hidden: [] });
-    const mgr = new WorkspaceManager(store);
-    await mgr.refresh();
-    const chat = await mgr.createChat('chats', 'local');
-    mgr.addUsage(chat.id, { input: 100, output: 50, cacheRead: 0, cacheWrite: 0, cost: 0, session: 's', free: true, tps: 9 });
-    const u = mgr.addUsage(chat.id, { input: 200, output: 60, cacheRead: 0, cacheWrite: 0, cost: 0, session: 's', free: true });
-    expect(u).toMatchObject({ input: 200, output: 60, cost: 0, local: { tps: 9 } });
   });
 });

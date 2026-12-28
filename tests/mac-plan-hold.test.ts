@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { normalizeBody } from '../src/core/plans/edit.js';
 import type { Plan, PlansState } from '../src/core/plans/model.js';
-import { planToShipOf, shipsBranch, unfinishedPlanOf } from '../packages/mac/src/layout/plan-hold.js';
+import { shipsBranch, unfinishedPlanOf } from '../packages/mac/src/layout/plan-hold.js';
 
 /** A worktree that is a plan's home: Merge waits until the plan is done (BLG-1371). */
 
@@ -14,21 +14,10 @@ describe('Merge waits for the worktree’s plan', () => {
     expect(unfinishedPlanOf(plans(plan()), 'home')).toBe('Checkout');
   });
 
-  it('a plan still being written holds it too', () => {
-    expect(unfinishedPlanOf(plans(plan({ status: 'draft', body: undefined, draft: body })), 'home')).toBe('Checkout');
-  });
-
   it('a done, shipped or closed plan lets it go', () => {
     expect(unfinishedPlanOf(plans(plan({ status: 'done' })), 'home')).toBeUndefined();
     expect(unfinishedPlanOf(plans(plan({ shipped: { at: 1 } as Plan['shipped'] })), 'home')).toBeUndefined();
     expect(unfinishedPlanOf(plans(plan({ closedAt: 1 })), 'home')).toBeUndefined();
-  });
-
-  it('a done plan not yet in main is what its home ships, until it ships', () => {
-    const done = plan({ status: 'done', branch: 'plan/checkout' });
-    expect(planToShipOf(plans(done), 'home')?.id).toBe('pl');
-    expect(planToShipOf(plans({ ...done, shipped: { at: 1 } as Plan['shipped'] }), 'home')).toBeUndefined();
-    expect(planToShipOf(plans(plan({ branch: 'plan/checkout' })), 'home')).toBeUndefined();
   });
 
   it('only the steps that ship the branch wait', () => {

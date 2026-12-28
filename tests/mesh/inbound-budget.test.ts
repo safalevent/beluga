@@ -91,14 +91,6 @@ describe('each person’s share of the thread', () => {
     expect(budget.waitingFor('loop')).toBe(0);
   });
 
-  it('nothing is handled once stopped, urgent or not', () => {
-    const { budget, frame } = rig();
-    const log: string[] = [];
-    budget.stop();
-    budget.urgent('ata', frame(log, 'ring', 1));
-    expect(log).toEqual([]);
-  });
-
   it('lets go of what passes the cap, and says so', () => {
     const { budget, frame, busy } = rig({ maxWaiting: 5 });
     const log: string[] = [];

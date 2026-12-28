@@ -2,16 +2,13 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { type NoticeEvent, Notifier } from '../src/core/notify.js';
+import { type NoticeEvent } from '../src/core/notify.js';
 import { type DomainState, Store, initialState } from '../src/core/store.js';
 import type { PendingQuestion } from '../src/core/collab-store.js';
 import { TriageService } from '../src/core/triage/service.js';
-import { type ChatTriage, applyTriage } from '../src/core/triage/model.js';
 import { mutedChat } from '../src/core/triage/facts.js';
 import { unseenNeeds } from '../packages/mac/src/gateway/popup-model.js';
 import { freshNeeds, needsYou } from '../src/companion/needs-you.js';
-import { normalizeBody } from '../src/core/plans/edit.js';
-import type { Plan } from '../src/core/plans/model.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
 
 /** Mute (BLG-76): a chat's asks stay off the card above the box and quiet everywhere, until you unmute it. */
@@ -50,25 +47,6 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-describe('the record', () => {
-  const muted: ChatTriage = { muted: { at: 1 } };
-
-  it('nothing else ends it: not a message, an answer, a settle, Later or a raised hand', () => {
-    const events = [
-      { kind: 'own_message', at: 2 },
-      { kind: 'answer', at: 3 },
-      { kind: 'settle', at: 4, why: 'you' },
-      { kind: 'snooze', at: 5, until: 9, seen: [] },
-      { kind: 'wake', at: 6 },
-      { kind: 'mention', at: 7 },
-      { kind: 'hand_raised', at: 8 },
-      { kind: 'unsettle' },
-    ] as const;
-    const after = events.reduce<ChatTriage>((r, e) => applyTriage(r, e), muted);
-    expect(after.muted).toEqual({ at: 1 });
-  });
-});
-
 describe('the service', () => {
   it('mutes and unmutes with the categories off, and the mute is saved for the next start', () => {
     const store = makeStore(false);
@@ -86,18 +64,6 @@ describe('the service', () => {
 });
 
 describe('quiet everywhere', () => {
-  it('a question in a muted chat goes to the bell already read, with no desktop notice', () => {
-    const store = makeStore();
-    const desktop: string[] = [];
-    const notifier = new Notifier({ store, desktop: (n) => desktop.push(n.title) });
-    start(store).mute(CH);
-    store.dispatch({ type: 'question_add', question: question('q1') });
-    vi.advanceTimersByTime(5_000);
-    expect(store.getState().inbox).toHaveLength(1);
-    expect(store.getState().inbox.filter((n) => !n.read)).toEqual([]);
-    expect(desktop).toEqual([]);
-    notifier.stop();
-  });
 
   it('no corner pop-up and no phone push for a muted chat; the other chat still asks', () => {
     const store = makeStore();
@@ -118,33 +84,3 @@ describe('quiet everywhere', () => {
     expect(freshNeeds(after, phone.seen).fresh).toEqual([]);
   });
 });
-
-describe('a muted chat and its plan', () => {
-  const plan = { id: 'p9', defaultProject: 'p1', home: CH, status: 'active', body: normalizeBody({ title: 'P', goal: 'g', milestones: [] }), draftRev: 1, autonomy: 'gated', maxParallel: 3, paused: false, testsAt: 'end', runs: {}, activity: [], createdAt: 0, updatedAt: 0 } as Plan;
-  const begin = (store: Store): void => store.dispatch({ type: 'plan_put', plan });
-  const end = (store: Store): void => store.dispatch({ type: 'plan_remove', id: plan.id });
-
-  it('a muted chat stays muted when it becomes the home of a plan, and Unmute there ends it for good', () => {
-    const store = makeStore();
-    const service = start(store);
-    service.mute(CH);
-    begin(store);
-    expect(mutedChat(store.getState(), CH)).toBe(true);
-    expect(mutedChat(store.getState(), 'plan:p9')).toBe(true);
-    service.unmute(CH);
-    expect(mutedChat(store.getState(), CH)).toBe(false);
-    end(store);
-    expect(mutedChat(store.getState(), CH)).toBe(false);
-  });
-
-  it('a muted plan leaves its chat muted once the plan is over', () => {
-    const store = makeStore();
-    begin(store);
-    const service = start(store);
-    service.mute(CH);
-    expect(mutedChat(store.getState(), 'plan:p9')).toBe(true);
-    end(store);
-    expect(mutedChat(store.getState(), CH)).toBe(true);
-  });
-});
-

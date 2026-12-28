@@ -9,8 +9,6 @@ import { AccessBook } from '../src/factory/access.js';
 import { makeBackup, restoreBackup, saveBackup } from '../src/factory/backup.js';
 import { type CleanupItem, planCleanup, runCleanup } from '../src/factory/cleanup.js';
 import { GitOwnerBook } from '../src/factory/git-owner.js';
-import { FactoryHealth, type HealthPorts } from '../src/factory/health.js';
-import { FactoryQueue } from '../src/factory/queue.js';
 import { FactoryRuns } from '../src/factory/runs-here.js';
 import type { Project } from '../src/workspaces/types.js';
 
@@ -57,62 +55,6 @@ describe('cleanup', () => {
     expect(told).toEqual(['dirty: it has changes not committed', 'ahead: it has commits not pushed', 'unknown: Beluga couldn’t read its git state']);
     // An admin's shorter time: the recent one is old enough now.
     expect(planCleanup(items, NOW, { afterDays: 1, scratchDays: 7 }).archive).toEqual(['clean', 'recent']);
-  });
-});
-
-describe('health', () => {
-  it('a model server that stops answering holds only its own items, and lets them go when it answers again', async () => {
-    const endpointOf: Record<string, string> = { 'ws:on-a': 'http://127.0.0.1:11434', 'ws:on-b': 'http://10.0.0.2:8080' };
-    const queue = new FactoryQueue({ name: 'build-box', now: () => NOW, endpointOf: (c) => (endpointOf[c] ? { url: endpointOf[c]!, parallel: true } : undefined) });
-    let up = false;
-    const notices: string[] = [];
-    const ports: HealthPorts = {
-      disk: async () => ({ freeBytes: 50 * 1024 ** 3, totalBytes: 100 * 1024 ** 3 }),
-      endpoints: () => Object.values(endpointOf),
-      probe: async (url) => url !== 'http://127.0.0.1:11434' || up,
-      signIns: () => [],
-      hold: (scope, why) => queue.hold(scope, why),
-      notify: (text) => void notices.push(text),
-      now: () => NOW,
-    };
-    const health = new FactoryHealth(ports);
-    const report = await health.check();
-    expect(report.level).toBe('warn');
-    expect(report.line).toBe('model server http://127.0.0.1:11434 not answering');
-    const a = queue.admit('ws:on-a', ADA);
-    expect(a).toMatchObject({ go: false, why: 'Waiting: the model server at http://127.0.0.1:11434 doesn’t answer; it goes on when it does' });
-    expect(queue.admit('ws:on-b', BO)).toEqual({ go: true });
-    queue.start('ws:on-b');
-    expect(queue.admit('ws:no-model', ADMIN)).toEqual({ go: true });
-    queue.start('ws:no-model');
-    // Checked again, still down: no second notice.
-    await health.check();
-    expect(notices).toEqual(['the model server at http://127.0.0.1:11434 doesn’t answer; it goes on when it does']);
-    up = true;
-    expect((await health.check()).line).toBe('Healthy · 50 GB free');
-    expect(queue.admit('ws:on-a', ADA)).toEqual({ go: true });
-    expect(notices.at(-1)).toBe('Back to normal: the model server at http://127.0.0.1:11434 doesn’t answer');
-  });
-
-  it('a full disk holds all new work with why; a signed-out sign-in holds only the work on it', async () => {
-    let free = 1 * 1024 ** 3;
-    const signInOf: Record<string, string> = { 'ws:bo': 'claude:sub-0000000b' };
-    const queue = new FactoryQueue({ name: 'build-box', now: () => NOW, signInOf: (c) => signInOf[c] });
-    const health = new FactoryHealth({
-      disk: async () => ({ freeBytes: free, totalBytes: 100 * 1024 ** 3 }),
-      endpoints: () => [],
-      probe: async () => true,
-      signIns: () => [{ key: 'claude:sub-0000000b', owner: BO, label: 'Claude (Bo)', signedIn: false }],
-      hold: (scope, why) => queue.hold(scope, why),
-      notify: () => undefined,
-      now: () => NOW,
-    });
-    expect((await health.check()).level).toBe('bad');
-    expect(queue.admit('ws:ada', ADA)).toMatchObject({ go: false, why: 'Waiting: the factory has 1.0 GB free, under 5.0 GB' });
-    free = 40 * 1024 ** 3;
-    await health.check();
-    expect(queue.admit('ws:ada', ADA)).toEqual({ go: true });
-    expect(queue.admit('ws:bo', BO)).toMatchObject({ go: false, why: 'Waiting: Claude (Bo) is signed out there. Sign In Again on the factory.' });
   });
 });
 

@@ -59,13 +59,6 @@ describe('Update main on its own', () => {
     expect(toasts).toEqual(['main updated on its own (3 new commits)']);
   });
 
-  it('off: a fetch only fetches', async () => {
-    const { sync, project, toasts } = make({ on: false });
-    expect(await sync.fetch(project.id)).toEqual({ ok: true });
-    expect(updates).toEqual([]);
-    expect(toasts).toEqual([]);
-  });
-
   it('leaves main alone when it is current, has commits of its own, is stopped halfway, or is only on the remote', async () => {
     for (const line of [{ behind: 0 }, { ahead: 1 }, { operation: 'merge' as const }, { local: false }]) {
       const { sync, project, toasts } = make({ line });

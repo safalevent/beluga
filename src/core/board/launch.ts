@@ -250,6 +250,7 @@ export function launchBoard(host: BoardHost): () => void {
     ask: ({ prompt, system, plan, channel }) => session.standIn({ prompt, system }, plan ? roleAgent(plan, 'planner') : undefined, { channel }),
     answerQuestion: (qid, answer) => session.questions.answer(qid, answer),
     answerApproval: (id, answer) => void session.answerApproval(answer, id),
+    allowSetup: (id) => session.host.allowSetupAsStandIn(id),
     approvePlan: (planId) => void planWork.approve(planId),
     tell: (channel, text) => void session.askOwnClaude(text, channel, false, false),
   });

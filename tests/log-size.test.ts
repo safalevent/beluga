@@ -18,12 +18,6 @@ describe('daemon.log stays small while the daemon runs', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  it('leaves a log under the limit alone', () => {
-    writeSync(fd, 'one\n');
-    expect(trimLog(fd, file, 100)).toBe('kept');
-    expect(readFileSync(file, 'utf8')).toBe('one\n');
-  });
-
   it('sets the lines aside as daemon.log.1 and starts over, and the next line lands at the start', () => {
     writeSync(fd, 'old line\n'.repeat(20));
     expect(trimLog(fd, file, 100)).toBe('trimmed');

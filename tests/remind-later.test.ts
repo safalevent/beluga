@@ -20,15 +20,12 @@ import {
   unreadEntries,
   workspaceSignal,
 } from '../packages/mac/src/layout/attention-model.js';
-import { remindTime } from '../src/shared/remind.js';
 import { launchTriage } from '../src/core/triage/launch.js';
-import { needsYou } from '../src/companion/needs-you.js';
 
 /** Quiet while your agent fixes it, and Remind Me Later on a conversation (BLG-748, kept in the triage records since BLG-770). */
 
 const NOW = new Date(2026, 10, 7, 11, 0).getTime(); // a Saturday, 11:00 local
 const HOUR = 3_600_000;
-const MINUTE = 60_000;
 
 const ws = (over: Partial<Workspace>): Workspace => ({
   id: 'w', projectRoot: '/p', name: 'w', path: '/wt/w', kind: 'worktree', branch: 'beluga/w', base: 'origin/main',
@@ -45,19 +42,6 @@ const overview: ScreenAction = { type: 'view', view: { kind: 'overview' } };
 
 afterEach(() => vi.useRealTimers());
 
-describe('Remind Me Later choices', () => {
-  it('reminds you 5 or 15 minutes on, an hour or three on, tomorrow morning, or next Monday morning', () => {
-    expect(remindTime('minutes5', NOW)).toBe(NOW + 5 * MINUTE);
-    expect(remindTime('minutes15', NOW)).toBe(NOW + 15 * MINUTE);
-    expect(remindTime('hour', NOW)).toBe(NOW + HOUR);
-    expect(remindTime('hours', NOW)).toBe(NOW + 3 * HOUR);
-    expect(remindTime('tomorrow', NOW)).toBe(new Date(2026, 10, 8, 8, 0).getTime());
-    expect(remindTime('week', NOW)).toBe(new Date(2026, 10, 9, 8, 0).getTime());
-    // From a Monday: the Monday after.
-    expect(remindTime('week', new Date(2026, 10, 9, 10, 0).getTime())).toBe(new Date(2026, 10, 16, 8, 0).getTime());
-  });
-});
-
 describe('a conversation put off till later', () => {
   const later = ws({ id: 'auth', name: 'add-auth' });
   const putOff = (s: AppState, until = NOW + HOUR): AppState => apply(s, { type: 'triage_set', channel: 'ws:auth', record: { snoozed: { at: NOW, until, seen: [] } } });
@@ -71,17 +55,6 @@ describe('a conversation put off till later', () => {
     expect(unreadEntries(s)).toEqual([]);
     expect(projectTally(s, s.projects[0]!)).toMatchObject({ unread: 0, needs: 0 });
     expect(dockCount(s)).toBe(0);
-  });
-
-  it("leaves the phone's Needs You list till its time, whatever the setting (BLG-74)", () => {
-    vi.useFakeTimers({ now: NOW });
-    const ask: Action = { type: 'approval_add', approval: { id: 'a1', kind: 'tool', title: 'Bash', detail: '', channel: `ws:${later.id}` } };
-    const asks = apply(stateWith(later), ask);
-    expect(needsYou(asks).map((n) => n.id)).toEqual([]);
-    const loud = { ...asks, prefs: { ...asks.prefs, notify: { ...asks.prefs.notify, muteLater: false } } };
-    expect(needsYou(loud).map((n) => n.id)).toEqual([]);
-    vi.setSystemTime(NOW + 2 * HOUR);
-    expect(needsYou(asks).map((n) => n.id)).toEqual(['approval:a1']);
   });
 });
 

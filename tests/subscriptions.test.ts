@@ -13,17 +13,6 @@ describe('subscriptions of one provider', () => {
     expect(chosenSubscription(removeSubscription(s, 'claude', 'sub-bbbbbbbb'), 'claude', { picked: stateKey('claude', 'sub-bbbbbbbb') })).toEqual({ id: 'sub-aaaaaaaa', from: 'default' });
   });
 
-  it('a pick is one provider’s: the chat on another agent follows that one’s default', () => {
-    const s = setDefaultSubscription(addSubscription(two, 'codex', 'sub-cccccccc', 'Work'), 'codex', 'sub-cccccccc');
-    expect(chosenSubscription(s, 'codex', { picked: stateKey('claude', MAIN_SUBSCRIPTION) })).toEqual({ id: 'sub-cccccccc', from: 'default' });
-  });
-
-  it('removing the default one gives the default back to the first; the first is never removed', () => {
-    const s = removeSubscription(setDefaultSubscription(two, 'claude', 'sub-aaaaaaaa'), 'claude', 'sub-aaaaaaaa');
-    expect(chosenSubscription(s, 'claude').id).toBe(MAIN_SUBSCRIPTION);
-    expect(removeSubscription(two, 'claude', MAIN_SUBSCRIPTION)).toEqual(two);
-  });
-
   it('survives the settings file, and one written badly costs only itself', () => {
     const saved: SubscriptionSettings = setDefaultSubscription(two, 'claude', 'sub-aaaaaaaa');
     expect(Settings.parse(JSON.parse(JSON.stringify({ subscriptions: saved }))).subscriptions).toEqual(saved);

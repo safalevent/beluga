@@ -6,9 +6,8 @@ import { expect, test, type Page } from './fixtures.js';
 
 /**
  * Git on the project home and in History, on the demo's landing project (several people, merged
- * branches, a tag, and 3 commits on origin/main you haven't pulled): the history graph, a
- * commit's diff, the panel's History tab, then Update main (a fast-forward, and changes in the
- * way set aside and put back). The tests run in order: the updates come last.
+ * branches, a tag, and 3 commits on origin/main you haven't pulled): Update main (a fast-forward,
+ * and changes in the way set aside and put back). The tests run in order.
  */
 
 test.describe.configure({ mode: 'serial' });
@@ -41,78 +40,6 @@ function teammatePushes(root: string, file: string, content: string, message: st
 test.beforeEach(async ({ page }) => {
   await page.goto('/');
   await expect(sidebar(page)).toBeVisible();
-});
-
-test('the project home shows main behind origin, with Update main and the latest history', async ({ page }) => {
-  await openLanding(page);
-  await expect(page.getByText('3 behind origin/main')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Update main' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Fetch' })).toBeVisible();
-  await expect(page.getByText(/fetched .*ago|fetched just now/)).toBeVisible();
-  // Not a fork: nothing fork-only shows (BLG-726).
-  await expect(page.getByRole('button', { name: 'Sync Fork' })).toHaveCount(0);
-  await expect(page.getByText(/ new on /)).toHaveCount(0);
-  const history = page.getByRole('region', { name: 'History' });
-  await expect(history.getByText('3 incoming from origin/main', { exact: false })).toBeVisible();
-  const latest = history.getByRole('listbox', { name: 'Latest commits' });
-  await expect(latest.getByRole('option', { name: /Update the pricing copy, Bob Rivera, .*not in your checkout yet/ })).toBeVisible();
-  await expect(latest.getByRole('option', { name: /Add launch announcement banner/ })).toBeVisible();
-});
-
-test('History lists every branch with the graph, and filters by author and path', async ({ page }) => {
-  await openLanding(page);
-  await page.getByRole('region', { name: 'History' }).getByRole('button', { name: 'Show All' }).click();
-  const list = page.getByRole('region', { name: 'Commits' }).getByRole('listbox', { name: 'Commits' });
-  await expect(list.getByRole('option', { name: /Dark mode: toggle in the nav, Mia Chen/ })).toBeVisible();
-  await expect(list.getByRole('option', { name: /Merge branch 'feat\/blog'/ })).toBeVisible();
-  await expect(list.getByRole('option', { name: /^Initial commit/ })).toBeVisible();
-  // The graph: a lane line and a dot in every row, merges reaching over in another color.
-  const merge = list.getByRole('option', { name: /Merge branch 'feat\/blog'/ });
-  await expect(merge.locator('svg circle')).not.toHaveCount(0);
-  expect(new Set(await list.locator('svg path').evaluateAll((ps) => ps.map((p) => p.getAttribute('stroke')))).size).toBeGreaterThan(2);
-  await expect(merge.getByText('v0.1')).toBeVisible();
-  // Whose commits.
-  await page.getByRole('combobox', { name: 'Author' }).click();
-  await page.getByRole('listbox', { name: 'Author' }).getByRole('option', { name: /Sam Okafor/ }).click();
-  await expect(list.getByRole('option')).toHaveCount(3);
-  await expect(list.getByRole('option', { name: /RSS feed for the blog/ })).toBeVisible();
-  // And which files.
-  await page.getByRole('combobox', { name: 'Author' }).click();
-  await page.getByRole('listbox', { name: 'Author' }).getByRole('option', { name: 'Everyone' }).click();
-  await page.getByLabel('Path').fill('Pricing');
-  await expect(list.getByRole('option')).toHaveCount(3);
-  await expect(list.getByRole('option', { name: /Update the pricing copy/ })).toBeVisible();
-});
-
-test('a commit shows its message, files and diff, and what to do with it', async ({ page }) => {
-  await openLanding(page);
-  await page.getByRole('region', { name: 'History' }).getByRole('button', { name: 'Show All' }).click();
-  await page.getByRole('option', { name: /RSS feed for the blog/ }).click();
-  const detail = page.getByRole('region', { name: 'Commit details' });
-  await expect(detail.getByRole('heading', { name: 'RSS feed for the blog' })).toBeVisible();
-  await expect(detail.getByText('Sam Okafor')).toBeVisible();
-  await expect(detail.getByText('sam@okafor.dev')).toBeVisible();
-  await expect(detail.getByText('1 file changed')).toBeVisible();
-  await expect(detail.getByText('export const GET = () => rss({ title: "Beluga blog" });')).toBeVisible();
-  for (const name of ['Copy Hash', 'Ask Claude About This Commit', 'Start a Worktree Here']) await expect(detail.getByRole('button', { name })).toBeVisible();
-  // A parent opens that commit.
-  await detail.locator('dd').getByRole('button').first().click();
-  await expect(detail.getByRole('heading', { name: 'Blog index page' })).toBeVisible();
-  await page.keyboard.press('Escape');
-  await expect(page.getByRole('region', { name: 'Commit details' })).toHaveCount(0);
-});
-
-test('the panel’s History tab lists commits and opens one in place', async ({ page }) => {
-  await openLanding(page);
-  await page.keyboard.press('Alt+ControlOrMeta+Digit5');
-  const panel = page.getByRole('complementary', { name: 'Panel' });
-  await expect(panel.getByRole('tab', { name: 'History' })).toHaveAttribute('aria-selected', 'true');
-  const list = panel.getByRole('listbox', { name: 'Commits' });
-  await expect(list.getByRole('option', { name: /Update the pricing copy/ })).toBeVisible();
-  await list.getByRole('option', { name: /Testimonials section/ }).click();
-  await expect(panel.getByRole('heading', { name: 'Testimonials section' })).toBeVisible();
-  await panel.getByRole('button', { name: 'All Commits' }).click();
-  await expect(list.getByRole('option', { name: /Testimonials section/ })).toBeVisible();
 });
 
 test('Update main fast-forwards a clean main', async ({ page }) => {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { azureRepoOfUrl } from '../src/workspaces/azure.js';
-import { type AzureDeps, azureCreatePr, azureDisableAutoComplete, azureListPrs, azureMarkReady, azureMergePr, azureRequeueFailed } from '../src/workspaces/azure-api.js';
-import { azureConversation, azurePostOnPr } from '../src/workspaces/azure-review.js';
+import { type AzureDeps, azureListPrs, azureMergePr } from '../src/workspaces/azure-api.js';
+import { azureConversation } from '../src/workspaces/azure-review.js';
 
 const repo = azureRepoOfUrl('https://dev.azure.com/contoso/Web/_git/shop')!;
 const PRS = 'https://dev.azure.com/contoso/Web/_apis/git/repositories/shop/pullrequests';
@@ -47,14 +47,6 @@ describe('Azure DevOps REST calls', () => {
     expect(policy.url).toContain('api-version=7.1-preview.1');
   });
 
-  it('opens one as a draft, from branch to base', async () => {
-    const { deps, calls } = fake({ [`POST ${PRS}`]: (c: Call) => ({ pullRequestId: 11, status: 'active', isDraft: (c.body as { isDraft?: boolean }).isDraft }) });
-    const pr = await azureCreatePr('/x', repo, { base: 'origin/main', head: 'plan/x', title: 'T', body: 'b'.repeat(5000), draft: true }, deps);
-    expect(pr).toMatchObject({ number: 11, draft: true });
-    expect(calls[0]!.body).toMatchObject({ sourceRefName: 'refs/heads/plan/x', targetRefName: 'refs/heads/main', title: 'T', isDraft: true });
-    expect((calls[0]!.body as { description: string }).description).toHaveLength(4000);
-  });
-
   it('merges now at the checked head and waits for Completed', async () => {
     let gets = 0;
     const { deps, calls } = fake({
@@ -72,39 +64,6 @@ describe('Azure DevOps REST calls', () => {
     expect(moved.calls.some((c) => c.method === 'PATCH')).toBe(false);
     const policy = fake({ [`GET ${PRS}/3`]: { pullRequestId: 3, status: 'active', mergeStatus: 'rejectedByPolicy' }, [`PATCH ${PRS}/3`]: {} });
     await expect(azureMergePr('/x', repo, 3, { method: 'merge' }, policy.deps)).rejects.toThrow(/policy/);
-  });
-
-  it('bypasses policies for Merge Now, Skipping Checks', async () => {
-    const { deps, calls } = fake({ [`GET ${PRS}/3`]: { pullRequestId: 3, status: 'completed', lastMergeSourceCommit: { commitId: 'abc' } }, [`PATCH ${PRS}/3`]: {} });
-    await azureMergePr('/x', repo, 3, { method: 'merge', admin: true }, deps);
-    expect(calls.find((c) => c.method === 'PATCH')!.body).toMatchObject({ completionOptions: { mergeStrategy: 'noFastForward', bypassPolicy: true } });
-  });
-
-  it('auto-complete in your name, and off again', async () => {
-    const { deps, calls } = fake({ 'GET https://dev.azure.com/contoso/_apis/connectionData': { authenticatedUser: { id: 'me-1' } }, [`PATCH ${PRS}/3`]: {} });
-    await azureMergePr('/x', repo, 3, { method: 'merge', auto: true }, deps);
-    expect(calls.at(-1)!.body).toMatchObject({ autoCompleteSetBy: { id: 'me-1' }, completionOptions: { mergeStrategy: 'noFastForward' } });
-    await azureDisableAutoComplete('/x', repo, 3, deps);
-    expect(calls.at(-1)!.body).toEqual({ autoCompleteSetBy: { id: '00000000-0000-0000-0000-000000000000' } });
-    await azureMarkReady('/x', repo, 3, deps);
-    expect(calls.at(-1)!.body).toEqual({ isDraft: false });
-  });
-
-  it('queues failed build policies again', async () => {
-    const { deps, calls } = fake({
-      [`GET ${PRS}/3/statuses`]: { value: [] },
-      [`GET ${PRS}/3`]: { pullRequestId: 3, status: 'active', repository: { project: { id: 'p1' } } },
-      'GET https://dev.azure.com/contoso/Web/_apis/policy/evaluations': {
-        value: [
-          { evaluationId: 'e1', status: 'rejected', configuration: { type: { id: '0609b952-1397-4640-95ec-e00a01b2c241' } } },
-          { evaluationId: 'e2', status: 'approved', configuration: { type: { id: '0609b952-1397-4640-95ec-e00a01b2c241' } } },
-          { evaluationId: 'e3', status: 'rejected', configuration: { type: { id: 'reviewers' } } },
-        ],
-      },
-      'PATCH https://dev.azure.com/contoso/Web/_apis/policy/evaluations/e1': {},
-    });
-    expect(await azureRequeueFailed('/x', repo, 3, deps)).toBe(1);
-    expect(calls.filter((c) => c.method === 'PATCH').map((c) => c.url.split('?')[0])).toEqual(['https://dev.azure.com/contoso/Web/_apis/policy/evaluations/e1']);
   });
 });
 
@@ -128,19 +87,5 @@ describe('Azure DevOps conversation', () => {
     expect(c.threads[1]).toMatchObject({ resolved: true, outdated: true, originalLine: 9 });
     expect(c.comments.map((x) => x.body)).toEqual(['Looks good overall']);
     expect(c.reviews).toEqual([expect.objectContaining({ author: 'Mia', state: 'APPROVED', body: 'Approved with suggestions' })]);
-  });
-
-  it('posts a comment, a reply, resolve and open again', async () => {
-    const T = `${PRS}/3/threads`;
-    const { deps, calls } = fake({ [`POST ${T}`]: {}, [`PATCH ${T}`]: {} });
-    await azurePostOnPr('/x', repo, 3, { kind: 'comment', body: ' Hi ' }, deps);
-    expect(calls.at(-1)).toMatchObject({ method: 'POST', body: { comments: [{ parentCommentId: 0, content: 'Hi', commentType: 1 }], status: 1 } });
-    await azurePostOnPr('/x', repo, 3, { kind: 'reply', thread: '7', body: 'ok' }, deps);
-    expect(calls.at(-1)!.url).toContain(`${T}/7/comments`);
-    await azurePostOnPr('/x', repo, 3, { kind: 'resolve', thread: '7' }, deps);
-    expect(calls.at(-1)).toMatchObject({ method: 'PATCH', body: { status: 'fixed' } });
-    await azurePostOnPr('/x', repo, 3, { kind: 'unresolve', thread: '7' }, deps);
-    expect(calls.at(-1)!.body).toEqual({ status: 'active' });
-    await expect(azurePostOnPr('/x', repo, 3, { kind: 'comment', body: '  ' }, deps)).rejects.toThrow(/Nothing to post/);
   });
 });

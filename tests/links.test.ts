@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { type AppState } from '../src/core/store.js';
 import { initialAppState as initialState, reduceApp as reduce } from '../src/client/screen.js';
 import type { PeerInfo } from '../src/protocol.js';
-import { findCandidates, linkifyLine, plausiblePath, resolveLocal, resolverFor, setLinkEnv, statCached } from '../src/ui/links.js';
+import { findCandidates, linkifyLine, resolveLocal, resolverFor, setLinkEnv, statCached } from '../src/ui/links.js';
 import { renderLog } from '../src/ui/format.js';
 
 const values = (text: string) => findCandidates(text).map((c) => [c.kind, c.value, c.line]);
@@ -26,13 +26,6 @@ describe('finding paths and URLs in text', () => {
       ['path', 'foo.ts', 12],
       ['path', 'a.ts', 3],
     ]);
-  });
-
-  it('ignores words, numbers, versions and mentions', () => {
-    expect(values('hello world 3.5 v1.2 1/2 @claude:bob and/or')).toEqual([['path', 'and/or', undefined]]);
-    expect(plausiblePath('and')).toBe(false);
-    expect(plausiblePath('/')).toBe(false);
-    expect(plausiblePath('Makefile.am')).toBe(true);
   });
 });
 

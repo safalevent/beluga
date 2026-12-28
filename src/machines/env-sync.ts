@@ -23,6 +23,10 @@ import { originOf, readForSending, refusedEnvPath, sameRepoKey, sendableEnvFiles
  * refuses (keys, certificates, .ssh, .aws, ~/.beluga, links), checked on both sides. Values are never
  * logged: names and counts only. Never to a phone.
  *
+ * Your whales' own variables and the pod's go the same way, as files of a project that no disk has
+ * (`WHALES`): a whale is on all your devices, and needs its keys where it runs. An older Beluga
+ * knows no such project and passes over it.
+ *
  * Kept in ~/.beluga/env-sync.json (0600, hashes only).
  */
 
@@ -74,11 +78,23 @@ export interface EnvSyncProject {
   readonly root: string;
 }
 
+/** The project key of what whales hold: no repository and no name makes one like it. */
+const WHALES = 'beluga:whales';
+
+/** The variables your whales hold, each whale's (and the pod's) as one text. */
+export interface WhaleVars {
+  /** By name (".env.pod", ".env.<whale id>"). Undefined: not known now, which says nothing of what is gone. */
+  readonly read: () => ReadonlyMap<string, string> | undefined;
+  /** As another device has it now; undefined: it has none any more. → whether it was taken. */
+  readonly write: (name: string, text: string | undefined) => boolean;
+}
+
 export interface EnvSyncDeps {
   readonly file: string;
   readonly projects: () => readonly EnvSyncProject[];
   /** Your Devices Keep the Same .env Files and Variables (the sameEnvOnDevices setting). */
   readonly on: () => boolean;
+  readonly whales?: WhaleVars;
   readonly origin?: (root: string) => Promise<string | undefined>;
   /** Where nothing is ever read from or written to (~/.beluga). */
   readonly home?: string;
@@ -256,6 +272,11 @@ export class EnvSync {
       const files = (await sendableEnvFiles(root).catch(() => [] as string[])).slice(0, MAX_ENV_SEND_FILES);
       for (const f of await readForSending(root, files, this.deps.home).catch(() => [])) data.set(keyOf(project, f.path), { data: f.data, hash: hashOf(Buffer.from(f.data, 'base64')) });
     }
+    const whales = this.deps.whales?.read();
+    if (whales) {
+      roots.set(WHALES, '');
+      for (const [name, text] of whales) if (!refusedEnvPath(name)) data.set(keyOf(WHALES, name), { data: Buffer.from(text).toString('base64'), hash: hashOf(Buffer.from(text)) });
+    }
     this.local = { roots, data };
     this.scanned = Date.now();
     this.noteLocal();
@@ -291,25 +312,26 @@ export class EnvSync {
       const key = keyOf(theirs.project, theirs.path);
       told[key] = theirs.hash ?? '';
       const root = this.local.roots.get(theirs.project);
-      if (!root) continue;
+      if (root === undefined) continue;
       const ours = this.ledger.files[key];
       if (!newer(theirs, ours)) continue;
       const stamp: Stamp = { at: theirs.at, by: theirs.by, name: theirs.name, ...(theirs.hash ? { hash: theirs.hash } : {}) };
       const here = this.local.data.get(key);
+      const whale = theirs.project === WHALES;
       if (here && here.hash !== theirs.hash) await this.keepReplaced(theirs.project, theirs.path, here.data);
       if (theirs.hash && here?.hash !== theirs.hash) {
         // The bytes come once it knows this device lacks them.
         if (!theirs.data) continue;
         const bytes = Buffer.from(theirs.data, 'base64');
         if (hashOf(bytes) !== theirs.hash) continue;
-        const ok = await writeSyncedEnv(root, theirs.path, bytes, this.deps.home).catch((err: unknown) => {
+        const ok = await (whale ? Promise.resolve().then(() => this.deps.whales!.write(theirs.path, bytes.toString('utf8'))) : writeSyncedEnv(root, theirs.path, bytes, this.deps.home)).catch((err: unknown) => {
           this.deps.log?.(`env-sync: couldn't write ${theirs.path} from ${peer.name}: ${err instanceof Error ? err.message : 'refused'}`);
           return false;
         });
         if (!ok) continue;
         took.push(theirs.path);
       } else if (!theirs.hash && here) {
-        const gone = await removeSyncedEnv(root, theirs.path).catch(() => false);
+        const gone = await (whale ? Promise.resolve().then(() => this.deps.whales!.write(theirs.path, undefined)) : removeSyncedEnv(root, theirs.path)).catch(() => false);
         if (!gone) continue;
         took.push(`${theirs.path} (removed)`);
       }

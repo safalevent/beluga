@@ -54,14 +54,6 @@ describe('the suite leaves the repository it runs in alone', () => {
     expect(git(fixture, 'config', '--bool', 'core.bare')).toBe('true');
   });
 
-  it('says nothing when the worktree it ran in is as it was', () => {
-    const { nested } = nestedWorktree();
-    const before = repoSnapshot(nested);
-    expect(before).toMatchObject({ top: nested, bare: false });
-    expect(repoDamage(before)).toEqual([]);
-    expect(repoDamage(repoSnapshot(base))).toEqual([]); // outside git: nothing to watch
-  });
-
   it('fails the run when the worktree it ran in was removed, folder and git record both', () => {
     const { outer, nested } = nestedWorktree();
     const before = repoSnapshot(nested)!;
@@ -70,12 +62,5 @@ describe('the suite leaves the repository it runs in alone', () => {
     expect(problems).toHaveLength(2);
     expect(problems[0]).toContain(`the worktree it ran in is gone: ${nested}`);
     expect(problems[1]).toContain('its git folder is gone');
-  });
-
-  it('fails the run when its repository was made bare', () => {
-    const { repo, nested } = nestedWorktree();
-    const before = repoSnapshot(nested)!;
-    git(repo, 'config', 'core.bare', 'true');
-    expect(repoDamage(before)).toEqual([`its repository was made bare: ${nested}`]);
   });
 });

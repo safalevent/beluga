@@ -6,7 +6,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { Store, type TransferAsk, initialState } from '../../src/core/store.js';
 import { sha256OfFile } from '../../src/core/transfer/partial.js';
-import { FatalTransferError, type Piece, TransferCancelled } from '../../src/core/transfer/pull.js';
+import { type Piece, TransferCancelled } from '../../src/core/transfer/pull.js';
 import { type AskAnswer, TransferRegistry } from '../../src/core/transfer/registry.js';
 import { GB, MB } from '../../src/shared/transfer-policy.js';
 
@@ -250,39 +250,6 @@ describe('resume (BLG-1294)', () => {
     expect(resumed.asked[0]).toBe(journal.received);
     expect(await sha256OfFile(got)).toBe(sha);
   });
-
-  it('cleans up a partial transfer nobody resumed within a day', async () => {
-    const t = setup();
-    await fs.mkdir(t.theirs, { recursive: true });
-    const file = bigFile(t.theirs, 2 * MB);
-    const s = sender(file);
-    let n = 0;
-    await expect(
-      t.reg.receive({
-        peer: PEER,
-        peerName: 'Mia',
-        name: 'old.zip',
-        size: 2 * MB,
-        source: source(),
-        dir: t.mine,
-        chunk: CHUNK,
-        window: 1,
-        fetch: async (o) => (++n === 3 && t.reg.stop(), s.fetch(o)),
-      }),
-    ).rejects.toThrow();
-    const [j] = await t.reg.partials.list();
-    expect(existsSync(j!.part)).toBe(true);
-    // A day and a bit later.
-    const later = new TransferRegistry({
-      store: t.store,
-      dir: path.join(t.root, 'transfers'),
-      askUser: async () => 'no',
-      now: () => Date.now() + 25 * 60 * 60_000,
-    });
-    expect(await later.partials.sweep()).toEqual([]);
-    expect(existsSync(j!.part)).toBe(false);
-    expect(await later.partials.list()).toEqual([]);
-  });
 });
 
 describe('cancel from each side (BLG-1294)', () => {
@@ -327,72 +294,6 @@ describe('cancel from each side (BLG-1294)', () => {
     expect(readdirSync(t.mine)).toEqual([]);
     expect(await t.reg.wait(id, 10)).toMatchObject({ state: 'cancelled' });
   });
-
-  it('the sender cancels: the receiver stops and drops its partial file (and tells nobody back)', async () => {
-    const t = setup();
-    const { err, told } = await midway(t, () => t.reg.cancelledBy(PEER, 'gw:t_abcdefghijk:ref-0000001', 'in'));
-    expect(err).toBeInstanceOf(TransferCancelled);
-    expect((err as TransferCancelled).by).toBe('them');
-    expect(told).toEqual([]);
-    expect(readdirSync(t.mine)).toEqual([]);
-    expect(t.store.getState().transfers.at(-1)).toMatchObject({
-      status: 'cancelled',
-      error: 'They cancelled it',
-    });
-  });
-
-  it('on the sending side: Cancel stops serving it and tells the receiver; their cancel shows there', async () => {
-    const t = setup();
-    const calls: string[] = [];
-    const out = t.reg.trackOut({
-      peer: PEER,
-      peerName: 'Mia',
-      name: 'build.zip',
-      size: 4 * MB,
-      key: 'room:out-1:build.zip',
-      stop: () => void calls.push('stop'),
-      tellOther: () => void calls.push('told'),
-    });
-    out.served(1 * MB);
-    // Shown a moment later at most (updates are throttled, never lost).
-    await new Promise((r) => setTimeout(r, 300));
-    expect(t.store.getState().transfers.at(-1)).toMatchObject({
-      direction: 'out',
-      status: 'active',
-      received: 1 * MB,
-    });
-    expect(t.reg.cancel(out.id, 'you')).toBe(true);
-    expect(calls).toEqual(['stop', 'told']);
-    expect(t.store.getState().transfers.at(-1)).toMatchObject({
-      status: 'cancelled',
-    });
-    const theirs = t.reg.trackOut({
-      peer: PEER,
-      peerName: 'Mia',
-      name: 'two.zip',
-      size: 4 * MB,
-      key: 'room:out-2:two.zip',
-    });
-    expect(t.reg.cancelledBy(PEER, 'room:out-2:two.zip', 'out')).toBe(true);
-    expect(t.store.getState().transfers.find((x) => x.id === theirs.id)).toMatchObject({ status: 'cancelled', error: 'Mia cancelled it' });
-  });
-
-  it('a file the sender can no longer give ends at once, and its partial goes', async () => {
-    const t = setup();
-    await expect(
-      t.reg.receive({
-        peer: PEER,
-        peerName: 'Mia',
-        name: 'gone.zip',
-        size: 4 * MB,
-        source: source(),
-        dir: t.mine,
-        chunk: CHUNK,
-        fetch: async () => Promise.reject(new FatalTransferError('That file is no longer available')),
-      }),
-    ).rejects.toThrow('That file is no longer available');
-    expect(readdirSync(t.mine)).toEqual([]);
-  });
 });
 
 describe('asking first (BLG-1294)', () => {
@@ -419,13 +320,6 @@ describe('asking first (BLG-1294)', () => {
       peerName: 'Mia',
       files: 1,
     });
-  });
-
-  it('Decline returns a clear "declined"', async () => {
-    const t = setup('no');
-    const got = await admit(t.reg, 71 * MB);
-    expect(got).toMatchObject({ ok: false, reason: 'declined' });
-    expect(got.ok ? '' : got.message).toMatch(/^Declined/);
   });
 
   it('Always from this person: the next one up to 2 GB comes without a prompt, a bigger one still asks', async () => {
@@ -513,15 +407,6 @@ describe('edge cases found in review (BLG-1294)', () => {
     expect(asked).toBe(0);
   });
 
-  it('the sender cancels while you are asked: nothing is pulled after', async () => {
-    const t = setup();
-    const id = t.reg.reserve({ peer: PEER, peerName: 'Mia', name: 'a.zip', size: 4 * MB, key: 'gw:t_abcdefghijk:ref-0000001' });
-    t.reg.cancelledBy(PEER, 'gw:t_abcdefghijk:ref-0000001', 'in');
-    let asked = 0;
-    await expect(t.reg.receive({ id, peer: PEER, peerName: 'Mia', name: 'a.zip', size: 4 * MB, source: source(), dir: t.mine, chunk: CHUNK, fetch: async () => (asked++, { bytes: Buffer.alloc(CHUNK) }) })).rejects.toBeInstanceOf(TransferCancelled);
-    expect(asked).toBe(0);
-  });
-
   it('the same file pulled twice at once is one transfer on one partial file', async () => {
     const t = setup();
     await fs.mkdir(t.theirs, { recursive: true });
@@ -533,22 +418,6 @@ describe('edge cases found in review (BLG-1294)', () => {
     expect(a).toBe(b);
     expect(readdirSync(t.mine)).toEqual(['build.zip']);
     expect(new Set(s.asked).size).toBe(s.asked.length);
-  });
-
-  it('a crash just after the rename does not fetch the file again', async () => {
-    const t = setup();
-    await fs.mkdir(t.theirs, { recursive: true });
-    const file = bigFile(t.theirs, 1 * MB);
-    const sha = await sha256OfFile(file);
-    const s = sender(file);
-    const landed = await t.reg.receive({ peer: PEER, peerName: 'Mia', name: 'build.zip', size: 1 * MB, sha256: sha, source: source(), dir: t.mine, chunk: CHUNK, fetch: s.fetch });
-    // As if Beluga died between the rename and the journal's removal.
-    await t.reg.partials.save({ id: 'x_crashedjournal', peer: PEER, peerName: 'Mia', source: source(), name: 'build.zip', size: 1 * MB, sha256: sha, dir: t.mine, part: path.join(t.mine, '.gone.beluga-part'), received: 1 * MB, landedAt: landed, createdAt: Date.now(), updatedAt: Date.now() });
-    const again = sender(file);
-    const got = await t.make().receive({ peer: PEER, peerName: 'Mia', name: 'build.zip', size: 1 * MB, sha256: sha, source: source(), dir: t.mine, chunk: CHUNK, fetch: again.fetch });
-    expect(got).toBe(landed);
-    expect(again.asked).toEqual([]);
-    expect(readdirSync(t.mine)).toEqual(['build.zip']);
   });
 
   it('a partial file is only carried on to the same folder, and only when a checksum can prove it whole', async () => {

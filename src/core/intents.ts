@@ -11,7 +11,7 @@ export type Intent =
   /** `req`: the request id a screen sent with its own open (workspaces.open), echoed so it knows its answer. */
   | { readonly type: 'navigate'; readonly view: View; readonly unless?: View['kind']; readonly req?: string }
   | { readonly type: 'overlay'; readonly overlay: Overlay }
-  | { readonly type: 'toast'; readonly text: string; readonly level: Toast['level'] }
+  | { readonly type: 'toast'; readonly text: string; readonly level: Toast['level']; readonly undo?: Toast['undo'] }
   /** A workspace (yours, or one shared with you) is gone: close its tab, and leave it if it's showing. */
   | { readonly type: 'close_tab'; readonly id: string }
   /** WebRTC setup for the window in a call (BLG-706, core/calls): from `from`'s window, for this Mac's. */

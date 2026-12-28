@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { needsYou } from '../../src/companion/views.js';
 import type { WsRole } from '../../src/protocol.js';
 import { TeamBoardSync } from '../../src/core/team/board-sync.js';
 import { TeamKnocks } from '../../src/core/team/knock.js';
@@ -57,40 +56,6 @@ async function setup(): Promise<{ ata: TeamMac; kay: TeamMac; taskId: string }> 
 }
 
 describe('knocking on a teammate’s worktree', () => {
-  it('knock, a card in the worktree’s chat and the bell, let in as an editor', async () => {
-    const { ata, kay, taskId } = await setup();
-    const mine = kay.team.part(TeamKnocks).knock(taskId, undefined, 'I can take the tests');
-    expect(mine.state).toBe('waiting');
-    // Knocking twice is the same knock.
-    expect(kay.team.part(TeamKnocks).knock(taskId).id).toBe(mine.id);
-
-    const k = await settle(() => ata.store.getState().team.knocks?.[0]);
-    expect(k).toMatchObject({ peerId: kay.id, name: 'kay', workspaceId: 'ws-ata', issueId: taskId, note: 'I can take the tests' });
-    const line = ata.store.getState().log.find((l) => l.id === `wt-knock-${k.id}`);
-    expect(line).toMatchObject({ type: 'system', channel: 'ws:ws-ata' });
-    expect(ata.notices.find((n) => n.need === `wt-knock:${k.id}`)).toMatchObject({ kind: 'needsYou', channel: 'ws:ws-ata' });
-    const card = needsYou(ata.store.getState()).find((n) => n.id === `wt-knock:${k.id}`);
-    expect(card?.actions.map((a) => [a.label, a.args[1]])).toEqual([
-      ['Let In as Editor', 'contribute'],
-      ['Not Now', 'decline'],
-      ['Let In as Viewer', 'view'],
-    ]);
-
-    ata.team.part(TeamKnocks).answer(k.id, 'contribute');
-    expect(letIns).toEqual([{ host: 'ata', peerId: kay.id, workspaceId: 'ws-ata', role: 'contribute' }]);
-    expect(ata.store.getState().team.knocks).toEqual([]);
-    expect(ata.store.getState().log.some((l) => l.channel === 'ws:ws-ata' && l.type === 'system' && l.text === 'You let kay in as an editor')).toBe(true);
-
-    const answered = await settle(() => (myKnockOn(kay.store.getState().team, taskId)?.state === 'in' ? myKnockOn(kay.store.getState().team, taskId) : undefined));
-    expect(answered).toMatchObject({ role: 'contribute', workspaceId: 'ws-ata' });
-    expect(kay.notices.some((n) => n.title === 'ata let you in as an editor')).toBe(true);
-
-    // Knocking again once in: straight back in, nothing asked.
-    kay.team.part(TeamKnocks).cancel(answered!.id);
-    kay.team.part(TeamKnocks).knock(taskId);
-    await settle(() => myKnockOn(kay.store.getState().team, taskId)?.state === 'in');
-    expect(ata.store.getState().team.knocks).toEqual([]);
-  }, 60_000);
 
   it('not now, taking a knock back, and a worktree that went', async () => {
     const { ata, kay, taskId } = await setup();

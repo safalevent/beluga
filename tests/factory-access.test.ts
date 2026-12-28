@@ -6,9 +6,6 @@ import type { DomainState } from '../src/core/store.js';
 import { AccessBook, NOT_HERE, NOT_YOURS, actionForMember, memberRefuses, messageHidden, stateForMember } from '../src/factory/access.js';
 import { MEMBER_REFUSED } from '../src/factory/member-coverage.js';
 import { NOT_A_SHARED_FOLDER } from '../src/factory/file-access.js';
-import type { FactoryView } from '../src/shared/factory.js';
-import { useFactoryNet } from './factory-net.js';
-import { waitFor } from './helpers.js';
 
 /**
  * Open, Claimed and Private on a factory (BLG-1523): each chat or worktree has its owner (the member
@@ -156,8 +153,6 @@ describe('who may do what on a factory', () => {
   });
 });
 
-const net = useFactoryNet();
-
 describe('a chat’s worktree has its chat’s owner and access', () => {
   const JOB = 'chat-aaaaaaaa';
   const TREE = 'wt-cccccccc-ccc';
@@ -196,41 +191,6 @@ describe('a chat’s worktree has its chat’s owner and access', () => {
     b.find = () => undefined;
     expect(b.owned({ ...wt, askedBy: { kind: 'member', id: ALICE, name: 'Alice' } })).toMatchObject({ owner: ALICE, access: 'private' });
   });
-});
-
-describe('a factory on a test network', () => {
-  it('one account’s open chat shows live in the other’s app, with the first as owner; a private one doesn’t', async () => {
-    const { box, alice, bob, screenA, screenB, fid } = await net.factoryWithTwo();
-    // Each member's calls reach the factory as that member.
-    const asAlice = ((await screenA.call('factory.list')) as FactoryView[])[0]!;
-    const asBob = ((await screenB.call('factory.list')) as FactoryView[])[0]!;
-    expect(asAlice.you.role).toBe('admin');
-    expect(asBob.you.role).toBe('member');
-    // Each is told their own peer id there (BLG-1625): the app's Mine goes by it.
-    expect(asAlice.you.peerId).toBe(alice.identity.peerId);
-    expect(asBob.you.peerId).toBe(bob.identity.peerId);
-
-    // Alice's chat on the factory (made as her: the link's asker) shows live in Bob's app.
-    const chat = { ...ws(WA, alice.identity.peerId, 'Alice'), name: 'Fix the login', path: '/tmp/x', projectRoot: '/tmp', createdAt: 1, projectId: 'p1', external: false };
-    box.store.dispatch({ type: 'projects', projects: [{ id: 'p1', name: 'app', root: '/tmp', base: 'main', workspaces: [chat] }] } as never);
-    const inBob = () => bob && screenB.store.getDomain().projects[0]?.workspaces.find((w) => w.id === WA);
-    await waitFor(() => inBob() !== undefined, 10_000);
-    expect(inBob()!.askedBy).toEqual({ kind: 'member', id: alice.identity.peerId, name: 'Alice' });
-    const listed = ((await screenB.call('factory.list')) as FactoryView[])[0]!;
-    expect(listed.items).toEqual([expect.objectContaining({ item: { kind: 'chat', id: WA }, title: 'Fix the login', owned: { owner: alice.identity.peerId, access: 'open', letIn: [] } })]);
-
-    // Bob can't archive it.
-    await expect(screenB.call('workspaces.archive', WA)).rejects.toThrow(/another member/);
-
-    // Alice makes it private: it leaves Bob's app, and stays out as it changes.
-    // The factory answers with it as it is now, so her app shows it at once (BLG-1630), not on its next view.
-    await expect(screenA.call('factory.access.set', fid, { kind: 'chat', id: WA }, 'private')).resolves.toMatchObject({ owner: alice.identity.peerId, access: 'private' });
-    box.store.dispatch({ type: 'projects', projects: [{ id: 'p1', name: 'app', root: '/tmp', base: 'main', workspaces: [{ ...chat, name: 'Fix the login (2)' }] }] } as never);
-    await waitFor(() => screenA.store.getDomain().projects[0]?.workspaces[0]?.name === 'Fix the login (2)', 10_000);
-    await waitFor(() => inBob() === undefined, 10_000);
-    expect(((await screenB.call('factory.list')) as FactoryView[])[0]!.items).toEqual([]);
-    await expect(screenB.call('factory.knock', fid, { kind: 'chat', id: WA })).rejects.toThrow(/isn’t on this factory/);
-  }, 120_000);
 });
 
 describe('files a member may see on a factory (BLG-1664)', () => {

@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
-import { isSecretPath } from '../core/shares.js';
+import { namesSecret } from '../core/shares.js';
 import { MAX_RANGE, type TextRange } from '../shared/text-range.js';
 
 /**
@@ -120,7 +120,7 @@ export class FileCache {
 
   /** Keep a piece a computer sent (a secret's never is). */
   put(machine: string, ask: Pick<RangeAsk, 'key' | 'path'>, value: TextRange): void {
-    if (isSecretPath(ask.path)) return;
+    if (namesSecret(ask.path)) return;
     const id = `${machine}\0${ask.key}`;
     const hit = { value: value.stale ? (({ stale: _s, ...rest }) => rest)(value) : value, at: this.now() };
     this.remember(id, hit);

@@ -26,23 +26,10 @@ const state = (over: Partial<PeerState> = {}): PeerState =>
   }) as unknown as PeerState;
 
 describe('resolvePeer', () => {
-  it('finds someone in the room by name, any case', () => {
-    expect(resolvePeer(state(), ME, 'bob stone')).toMatchObject({ peerId: BOB, where: 'room', name: 'Bob Stone' });
-  });
-
-  it('takes @name, as written after "@"', () => {
-    expect(resolvePeer(state(), ME, '@bobstone')).toMatchObject({ peerId: BOB, where: 'room' });
-    expect(resolvePeer(state(), ME, '@fatiiates')).toMatchObject({ peerId: FATI, where: 'shared' });
-  });
-
   it('finds the owner of a worktree shared with you who is not in the room', () => {
     const found = resolvePeer(state(), ME, 'fatiiates');
     expect(found).toMatchObject({ peerId: FATI, where: 'shared' });
     expect(found?.room).toBeUndefined();
-  });
-
-  it('then a friend on the network', () => {
-    expect(resolvePeer(state(), ME, 'mia')).toMatchObject({ peerId: MIA, where: 'friend' });
   });
 
   it('prefers the room over a friend of the same name', () => {

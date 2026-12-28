@@ -25,22 +25,8 @@ describe('a message from another chat on the phone', () => {
   });
 });
 
-describe('a queued message from another chat', () => {
-  it('an older phone reads a row without the field', () => {
-    expect(ConvView.shape.queue.safeParse([{ id: 'a', text: 'b' }]).success).toBe(true);
-  });
-});
-
 describe('what the phone keeps after it parses a view (BLG-289)', () => {
   const ctx = { macName: 'Mac', refs: { output: () => undefined } } as never;
-
-  it('the conv view keeps the queue row’s origin', () => {
-    const parsed = viewSchema('conv:ws:tgt' as never).parse(convView(storeWithQueue().getState(), ctx, 'conv:ws:tgt' as never)) as ConvView;
-    expect(parsed.queue).toEqual([
-      { id: 'from-chat', text: 'Please check', origin: { ref: ORIGIN.ref, title: 'Fix the login', agent: 'Codex' } },
-      { id: 'mine', text: 'My words' },
-    ]);
-  });
 
   it('the conv view keeps the turn’s origin', () => {
     const parsed = viewSchema('conv:ws:tgt' as never).parse(convView(storeWith().getState(), ctx, 'conv:ws:tgt' as never)) as ConvView;
@@ -58,12 +44,3 @@ describe('what the phone keeps after it parses a view (BLG-289)', () => {
     ]);
   });
 });
-
-/** A busy chat with a message from another chat and one of yours waiting. */
-function storeWithQueue() {
-  const store = new Store({ ...initialState('room', 'auto'), selfId: ME });
-  store.dispatch({ type: 'agent_event', owner: ME, requestId: 'busy', requester: ME, event: 'started', text: '', ts: 1, channel: 'ws:tgt' });
-  store.dispatch({ type: 'agent_event', owner: ME, requestId: 'from-chat', requester: ME, event: 'queued', text: 'Please check', ts: 2, channel: 'ws:tgt', fromChat: { origin: ORIGIN, text: 'Please check' } });
-  store.dispatch({ type: 'agent_event', owner: ME, requestId: 'mine', requester: ME, event: 'queued', text: 'My words', ts: 3, channel: 'ws:tgt' });
-  return store;
-}

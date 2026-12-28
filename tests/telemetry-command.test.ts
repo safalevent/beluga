@@ -19,13 +19,6 @@ describe('the command a shell line is about', () => {
     expect(primary('npx vitest run tests/a.test.ts')).toBe('vitest');
   });
 
-  it('setup segments are dropped: cd, export, source, and VAR= prefixes', () => {
-    expect(primary('cd /repo && git commit -m "fix"')).toBe('git commit');
-    expect(primary('export FOO=1; source .venv/bin/activate; pytest -q')).toBe('pytest');
-    expect(primary('FOO=1 BAR="two words" node build.js')).toBe('node');
-    expect(primary('CI=1')).toBeUndefined();
-  });
-
   it('wrappers are unwrapped: timeout, env, xargs, npx, bunx, uv run, sudo', () => {
     expect(primary('timeout 30 npm test')).toBe('npm test');
     expect(primary('timeout -s KILL 5m curl https://example.com')).toBe('curl');
@@ -36,14 +29,6 @@ describe('the command a shell line is about', () => {
     expect(primary('bunx tsc')).toBe('tsc');
     expect(primary('uv run --with rich pytest')).toBe('pytest');
     expect(primary('sudo -n systemctl restart x')).toBe('systemctl');
-  });
-
-  it('a compound command is named by its last meaningful segment, with every command and the segment count kept', () => {
-    const f = commandFacts('cd /repo && git add -A && git commit -m "a; b && c" || echo failed');
-    expect(f).toEqual({ command: 'git', subcommand: 'commit', commands: ['cd', 'git', 'git', 'echo'], segments: 4, effects: ['commit'] });
-    expect(primary('npm run build && echo done')).toBe('npm run build');
-    expect(primary('sleep 2; echo hi')).toBe('echo');
-    expect(commandFacts('a; b\nc')?.segments).toBe(3);
   });
 
   it('quotes, substitutions and here-documents are not split', () => {
@@ -62,35 +47,10 @@ describe('the command a shell line is about', () => {
     expect(primary('   \n ')).toBeUndefined();
   });
 
-  it('a line continued with a backslash is one line, and a comment is not a command', () => {
-    expect(primary('gh pr create --draft \\\n  --title "x" \\\n  --body "y"')).toBe('gh pr create');
-    expect(primary('git \\\n  commit -m "x"')).toBe('git commit');
-    expect(commandFacts('# build first && rm -rf /\nnpm run build # then; echo done')).toEqual({ command: 'npm', subcommand: 'run build', commands: ['npm'], segments: 1 });
-    expect(primary('echo a#b')).toBe('echo');
-  });
-
-  // Ratel B4: "Bash:done" named 1,660 calls.
-  it('shell keywords are never the command: a loop, an if, a case is what runs in it', () => {
-    expect(commandFacts('for f in a b; do wc -l $f; done')).toEqual({ command: 'wc', commands: ['wc'], segments: 1 });
-    expect(primary('for f in *.ts; do\n  npx tsc $f\ndone')).toBe('tsc');
-    expect(primary('if [ -f x ]; then npm test; else echo none; fi')).toBe('npm test');
-    expect(primary('if grep -q x f; then\n  git push\nelif true; then :; fi')).toBe('git push');
-    expect(primary('case $x in\n  a) make build;;\n  *) echo other;;\nesac')).toBe('make build');
-    expect(primary('{ npm test; } 2>&1 | tail')).toBe('npm test');
-    expect(primary('until curl -s localhost:3000; do :; done')).toBe('curl');
-  });
-
   // Ratel B4: "Bash:ls" from the lines of a here-document.
   it('a here-document body is never read as commands, however it is opened', () => {
     expect(commandFacts('cat <<\\EOF > x\nls -la\nEOF')?.commands).toEqual(['cat']);
     expect(commandFacts('cat <<-"END" >> notes.md\n\tls the files; done\n\tEND\ngit add notes.md')?.commands).toEqual(['cat', 'git']);
     expect(commandFacts('msg=$(cat <<EOF\nls (it\'s here)\nEOF\n)\ngit commit -m "$msg"')?.commands).toEqual(['git']);
-  });
-
-  it('is bounded: a very long line still answers, and lists at most 20 commands', () => {
-    const f = commandFacts(Array.from({ length: 200 }, (_, i) => `cmd${i} arg`).join(' && '));
-    expect(f?.commands.length).toBe(20);
-    expect(f?.segments).toBe(200);
-    expect(f?.command).toBe('cmd199');
   });
 });

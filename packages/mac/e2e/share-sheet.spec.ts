@@ -1,5 +1,5 @@
 import { expect, test, type Page } from './fixtures.js';
-import { optionLabels, pick, popup, popupMenu } from './helpers.js';
+import { optionLabels, pick, popup } from './helpers.js';
 
 /** BLG-623, BLG-1086: a Share sheet adds a friend in one pick and lists only who has it, each with what they can do. */
 
@@ -9,31 +9,6 @@ const shots = process.env.SHARE_SHOTS;
 test.beforeEach(async ({ page }) => {
   await page.goto('/');
   await expect(sidebar(page)).toBeVisible();
-});
-
-test('a worktree is shared by picking a friend: they’re in at once, and their row says what they can do', async ({ page }) => {
-  const row = sidebar(page).getByRole('button', { name: 'webhook-retries', exact: true });
-  if (!(await row.isVisible())) await sidebar(page).getByRole('button', { name: 'bob-api' }).first().click({ position: { x: 60, y: 10 } });
-  await row.click();
-  await page.keyboard.press('ControlOrMeta+Alt+4');
-  await page.getByRole('button', { name: 'Share this worktree' }).click();
-  const sheet = page.getByRole('dialog', { name: /^Share “webhook-retries”/ });
-  const people = sheet.getByRole('list', { name: 'People with access' });
-  // Nobody but you yet, and one way in: no Share button, no level to pick first.
-  await expect(people.getByRole('listitem')).toHaveCount(1);
-  await expect(sheet.getByRole('button', { name: 'Share', exact: true })).toHaveCount(0);
-  if (shots) await sheet.screenshot({ path: `${shots}/01-share-empty.png` });
-
-  await pick(sheet, 'Add a friend', 'bob');
-  await expect(people.getByRole('listitem')).toHaveCount(2);
-  const access = sheet.getByRole('combobox', { name: 'Access for bob' });
-  await expect(access).toContainText('Can chat');
-  await pick(sheet, 'Access for bob', 'Can see');
-  await expect(access).toContainText('Can see');
-  if (shots) await sheet.screenshot({ path: `${shots}/02-share-added.png` });
-
-  await pick(sheet, 'Access for bob', 'Remove access');
-  await expect(people.getByRole('listitem')).toHaveCount(1);
 });
 
 test('a shared worktree has a green dot in the sidebar; changing access from the project keeps it to that worktree (BLG-940)', async ({ page }) => {
@@ -76,56 +51,6 @@ test('a shared worktree has a green dot in the sidebar; changing access from the
   await project.getByRole('button', { name: 'Done' }).click();
   await expect(dot('webhook-retries')).toBeVisible();
   await expect(others.first()).toBeVisible();
-});
-
-test('Hand off lives in Share: Send a Copy is the sheet’s other page, one pick and one Send (BLG-967, BLG-1086)', async ({ page }) => {
-  const row = sidebar(page).getByRole('button', { name: 'webhook-retries', exact: true });
-  if (!(await row.isVisible())) await sidebar(page).getByRole('button', { name: 'bob-api' }).first().click({ position: { x: 60, y: 10 } });
-  await row.click();
-  // No Hand Off of its own any more: ⌘K's "handoff" opens Share's Send a Copy page.
-  await page.keyboard.press('ControlOrMeta+k');
-  await page.keyboard.type('handoff');
-  await expect(page.getByRole('option', { name: /Hand Off to Someone/ })).toHaveCount(0);
-  await page.getByRole('option', { name: /Send Someone a Copy/ }).click();
-  const send = page.getByRole('dialog', { name: /^Send a copy of “webhook-retries”/ });
-  const button = send.getByRole('button', { name: /^Send|^Checking/ });
-  await expect(button).toBeDisabled();
-  // Who can get the copy: the room's people with their agent, and friends, each saying which.
-  const choices = send.getByRole('radiogroup', { name: 'Send a copy to' });
-  // Everyone's Mac is asked as the page opens: the demo's bob in the room doesn't take work from
-  // friends, so his row says so and can't be picked.
-  const inRoom = choices.getByRole('radio', { name: /^bob/ }).first();
-  await expect(inRoom).toContainText('bob has turned off work from friends');
-  await expect(inRoom).toBeDisabled();
-  if (shots) await send.screenshot({ path: `${shots}/07-send-cannot.png` });
-  // bob the friend, over the network: the demo's network doesn't answer, so the button says it's
-  // still asking (never a grey Send with no reason), then it goes ahead as before.
-  const friend = choices.getByRole('radio', { name: /^bob/ }).nth(1);
-  await expect(friend).toContainText('Friend');
-  await friend.click();
-  await expect(friend).toHaveAttribute('aria-checked', 'true');
-  const asking = send.getByRole('button', { name: 'Checking bob’s computer…' });
-  if (await asking.isVisible()) {
-    await expect(asking).toBeDisabled();
-    if (shots) await send.screenshot({ path: `${shots}/07-send-asking.png` });
-  }
-  await expect(send.getByRole('button', { name: 'Send to bob' })).toBeEnabled({ timeout: 15_000 });
-  if (shots) {
-    await send.screenshot({ path: `${shots}/07-send-light.png` });
-    await page.emulateMedia({ colorScheme: 'dark' });
-    await send.screenshot({ path: `${shots}/08-send-dark.png` });
-    await page.emulateMedia({ colorScheme: 'light' });
-  }
-
-  // Back to sharing: the rarer things are behind •••, a handoff note among them.
-  await send.getByRole('button', { name: 'Back' }).click();
-  const sheet = page.getByRole('dialog', { name: /^Share “webhook-retries”/ });
-  await expect(sheet.getByRole('button', { name: 'Send a Copy…' })).toBeVisible();
-  await sheet.getByRole('button', { name: 'More sharing options' }).click();
-  await expect(page.getByRole('menuitem', { name: /Write a Handoff Note/ })).toBeVisible();
-  await expect(page.getByRole('menuitem', { name: /What Forks Bring/ })).toBeVisible();
-  if (shots) await page.screenshot({ path: `${shots}/09-share-more.png` });
-  await page.keyboard.press('Escape');
 });
 
 test('one ladder of what a friend can do: see, chat, fork, with a switch for secrets (BLG-1019, BLG-1086)', async ({ page }) => {

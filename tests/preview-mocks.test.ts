@@ -2,9 +2,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ownProvidersFor } from '../src/preview/own-providers.js';
 import { envPlaceholder, expandPublicEnv } from '../src/preview/vite.js';
-import { findComponents } from '../src/shared/preview/props.js';
 
 /**
  * What a preview mocks so a component of a real app draws without a wrapper: the app's own
@@ -33,45 +31,6 @@ export const useProject = () => { const p = useContext(Ctx); if (!p) throw new E
 });
 
 afterAll(() => rmSync(root, { recursive: true, force: true }));
-
-describe('the app’s own providers', () => {
-  it('wrap the component with sample values, a provider that uses another inside it', () => {
-    const list = ownProvidersFor(['app/src/Panel.tsx', 'app/src/project.tsx', 'app/src/toast.tsx'], root, path.join(root, 'app'));
-    expect(list.map((p) => p.pkg)).toEqual(['own:ToastProvider', 'own:ProjectProvider']);
-    const project = list[1]!;
-    expect(project.imports[0]).toContain(`import { ProjectProvider as __Own1 } from ${JSON.stringify(path.join(root, 'app/src/project.tsx'))}`);
-    expect(project.wrap('children')).toContain('"initial":{"name":"Mia Chen","panels":');
-  });
-});
-
-describe('props typed by a Zod schema', () => {
-  const src = `import { z } from 'zod';
-const Link = z.object({ id: z.string(), email: z.string().default('') });
-export const ProjectSchema = z.object({
-  name: z.string().default('My panel'),
-  rotation: z.union([z.literal(0), z.literal(90)]).default(0),
-  kind: z.enum(['clock', 'weather']),
-  links: z.preprocess((v) => (Array.isArray(v) ? v : []), z.array(Link)).default([]),
-  stripe: z.object({ key: z.string() }).nullable().default(null),
-  tags: z.string().array().optional(),
-}).extend({ size: z.number().int().min(1) });
-type Project = z.infer<typeof ProjectSchema>;
-export function Card({ project }: { project: Project }) { return null; }
-`;
-  const fields = findComponents(src)[0]!.props;
-
-  it('read as the shape the schema gives, its defaults kept', () => {
-    const project = fields[0]!.shape;
-    expect(project.kind).toBe('object');
-    const byName = Object.fromEntries((project as unknown as { fields: Array<{ name: string; optional: boolean; fallback?: unknown; shape: { kind: string } }> }).fields.map((f) => [f.name, f]));
-    expect(byName.name).toMatchObject({ optional: true, fallback: 'My panel', shape: { kind: 'string' } });
-    expect(byName.kind!.shape).toEqual({ kind: 'union', of: [{ kind: 'literal', value: 'clock' }, { kind: 'literal', value: 'weather' }] });
-    expect(byName.links!.shape.kind).toBe('array');
-    expect(byName.stripe).toMatchObject({ optional: true, shape: { kind: 'object' } });
-    expect(byName.tags!.shape.kind).toBe('array');
-    expect(byName.size!.shape.kind).toBe('number');
-  });
-});
 
 describe('samples the code can use as it does', () => {
   it('public env values are placeholders, never read', () => {

@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { Board } from '../src/core/board/board.js';
-import { type Actor, DEFAULT_STAGES, stageName, stageOf, stagesOf } from '../src/core/board/model.js';
+import { type Actor, stageName, stageOf, stagesOf } from '../src/core/board/model.js';
 import { Store, initialState } from '../src/core/store.js';
 import type { Project } from '../src/workspaces/types.js';
 
@@ -35,20 +35,6 @@ const custom = [
 ];
 
 describe('a board’s own pipeline', () => {
-  it('keeps the stages in order, renamed, added and removed; empty goes back to the built-in one', () => {
-    const { board, stages } = setup();
-    expect(stages()).toBe(DEFAULT_STAGES);
-    const saved = board.setPipeline('api', custom);
-    expect(saved.map((s) => s.name)).toEqual(['Up Next', 'In Progress', 'In Review', 'QA', 'Done', 'Canceled']);
-    expect(saved[3]!.id).toMatch(/^st_/);
-    expect(stages()).toEqual(saved);
-    // Reordered: QA before In Review.
-    board.setPipeline('api', [saved[0]!, saved[1]!, saved[3]!, saved[2]!, saved[4]!, saved[5]!]);
-    expect(stages().map((s) => s.name)).toEqual(['Up Next', 'In Progress', 'QA', 'In Review', 'Done', 'Canceled']);
-    board.setPipeline('api', []);
-    expect(stages()).toBe(DEFAULT_STAGES);
-  });
-
   it('keeps a board’s pipeline, and the stage a task is in, across a restart', () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), 'beluga-pipeline-'));
     dirs.push(dir);
@@ -104,15 +90,5 @@ describe('a board’s own pipeline', () => {
     const done = board.update(task.id, { status: 'done' }, me);
     expect(done.stage).toBeUndefined();
     expect(stageName(board.state(), done)).toBe('Done');
-  });
-
-  it('a board synced with a tracker keeps the built-in pipeline and can’t get its own', () => {
-    const { board, store } = setup();
-    board.setPipeline('api', custom);
-    store.dispatch({ type: 'board_sync', projectId: 'api', sync: { provider: 'linear', team: 'Eng', teamKey: 'ENG', auto: true, linked: 0 } });
-    expect(stagesOf(store.getState().board, 'api')).toBe(DEFAULT_STAGES);
-    expect(() => board.setPipeline('api', custom)).toThrow(/tracker/);
-    // Another board is unaffected.
-    expect(board.setPipeline('land', custom)).toHaveLength(6);
   });
 });

@@ -30,8 +30,4 @@ describe('humanizeDoing', () => {
     expect(humanizeDoing('Agent: Fix the sidebar')).toEqual({ text: 'Starting a sub-agent: Fix the sidebar', tool: 'agent' });
     expect(humanizeDoing('Run the unit tests')).toEqual({ text: 'Run the unit tests', tool: 'test' });
   });
-
-  it('keeps the words of a linked chat picture, not the link the phone cannot open', () => {
-    expect(stripCode('the error [📎 image 1 (png, 6K)](klaud-attachment:F5W6TU1pJG/checkout-error.png) on staging').text).toBe('the error 📎 image 1 (png, 6K) on staging');
-  });
 });

@@ -63,7 +63,7 @@ export function planMainWrites(root: string, asked: { readonly paths: readonly s
     const from = (p: string, base: string): string => (inside(base, p) ? path.relative(base, p) : p);
     if (!raw.trim() || inside(real, main) || inside(real, home)) throw new Error(`"${raw}" is the whole project or a folder around it: name the files and folders the chat changes.`);
     // As a friend's request: what git, an editor or Claude Code runs by itself is no plain file.
-    if ([named, real].some(isSecretPath) || [from(named, root), from(real, main)].some((p) => p.split(/[\\/]/).some((s) => /^\.(git|claude|vscode|husky|githooks)$/i.test(s)))) throw new Error(`"${raw}" holds secrets or settings that run commands: no chat may change it in the main folder.`);
+    if ([named, real].some((p) => isSecretPath(p, real)) || [from(named, root), from(real, main)].some((p) => p.split(/[\\/]/).some((s) => /^\.(git|claude|vscode|husky|githooks)$/i.test(s)))) throw new Error(`"${raw}" holds secrets or settings that run commands: no chat may change it in the main folder.`);
     return real;
   });
   const commands = (asked.commands ?? []).map((raw) => {

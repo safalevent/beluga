@@ -12,7 +12,7 @@ import { pickStarters, withStarters } from '../../shared/starters.js';
 import { onPlastic } from '../branch-state.js';
 import { isHomeScratchFile, isProofFile } from '../attachments.js';
 import { handOver } from '../handed-files.js';
-import { isSecretPath, realOf } from '../shares.js';
+import { realOf, isSecretHere } from '../shares.js';
 import { isAssistant } from '../../shared/assistant.js';
 import { threadEndOf } from '../threads/model.js';
 import { type Action, type LogItem, type Store, busyChannels, workEnded } from '../store.js';
@@ -1538,7 +1538,7 @@ export class BoardWork {
         // Where it really is counts too: a link with a harmless name could lead to a key.
         // One Beluga keeps already belongs to another task, plan or chat: attached twice, removing one would take the other's file.
         if (proof.path && isProofFile(proof.path)) throw new Error('Beluga keeps that file already, and your user’s agents can open it: name its path in the brief or a note instead');
-        if (proof.path && !(isHomeScratchFile(proof.path) && !home && !external) && [proof.path, realOf(proof.path)].some(isSecretPath)) throw new Error('That file holds secrets: it can’t be attached');
+        if (proof.path && !(isHomeScratchFile(proof.path) && !home && !external) && [proof.path, realOf(proof.path)].some(isSecretHere)) throw new Error('That file holds secrets: it can’t be attached');
         const next = board.addProof(pick(key).id, proof, by());
         return `Attached “${proof.title}” to ${next.key}`;
       },

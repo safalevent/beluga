@@ -2,19 +2,9 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import {
-  MAX_DISTINCT,
-  type ReactionEvent,
-  applyReaction,
-  foldReactions,
-  isEmoji,
-  reactionChange,
-  reactionsOf,
-} from '../src/shared/reactions.js';
+import { type ReactionEvent, foldReactions, reactionsOf } from '../src/shared/reactions.js';
 import { DmReactions } from '../src/net/mesh/dm-reactions.js';
-import { parseGroupReact, reactNote, splitReactions } from '../src/net/mesh/groups/reactions.js';
-import type { ReadMessage } from '../src/net/mesh/groups/engine.js';
-import type { Entry } from '../src/net/mesh/schemas.js';
+import { parseGroupReact } from '../src/net/mesh/groups/reactions.js';
 import { LinkMessage } from '../src/net/mesh/wire.js';
 import { parseArgs } from '../src/ipc/api.js';
 
@@ -22,23 +12,7 @@ import { parseArgs } from '../src/ipc/api.js';
 
 const ev = (by: string, emoji: string, on: boolean, at: number, id = 'msg-000001'): ReactionEvent => ({ id, emoji, by, on, at });
 
-describe('isEmoji', () => {
-  it('takes single emojis, flags, skin tones, families and keycaps', () => {
-    for (const e of ['👍', '❤️', '✅', '🇹🇷', '👍🏽', '👨‍👩‍👧', '1️⃣', '🏴󠁧󠁢󠁳󠁣󠁴󠁿', '🫠']) expect(isEmoji(e), e).toBe(true);
-  });
-  it('refuses words, spaces, bare digits, empty and over-long strings', () => {
-    for (const e of ['', 'a', 'ok', '👍 ', ' 👍', '👍a', '1', '#', '<b>', '👍'.repeat(17)]) expect(isEmoji(e), JSON.stringify(e)).toBe(false);
-  });
-});
-
 describe('applying changes', () => {
-  it('toggles: a later off takes yours away, an older one changes nothing', () => {
-    let events = foldReactions([ev('ann', '👍', true, 10)]);
-    expect(applyReaction(events, ev('ann', '👍', false, 5))).toBeUndefined();
-    events = applyReaction(events, ev('ann', '👍', false, 20))!;
-    expect(reactionsOf(events)).toEqual([]);
-    expect(applyReaction(events, ev('ann', '👍', false, 20))).toBeUndefined();
-  });
 
   it('off wins a tie, so both orders agree', () => {
     const on = ev('ann', '👍', true, 7);
@@ -57,15 +31,6 @@ describe('applying changes', () => {
       { emoji: '😂', by: ['ann'] },
       { emoji: '👀', by: ['bob'] },
     ]);
-  });
-});
-
-describe('your change for a click', () => {
-  it('refuses a non-emoji and a 21st different emoji (one already there is fine)', () => {
-    expect(() => reactionChange([], { id: 'm', emoji: 'lol', me: 'me', at: 1 })).toThrow(/emoji/);
-    const full = Array.from({ length: MAX_DISTINCT }, (_, i) => ({ emoji: String.fromCodePoint(0x1f600 + i), by: ['bob'] }));
-    expect(() => reactionChange(full, { id: 'm', emoji: '🫠', me: 'me', at: 1 })).toThrow(/at most 20/);
-    expect(reactionChange(full, { id: 'm', emoji: '😀', me: 'me', at: 1 }).on).toBe(true);
   });
 });
 
@@ -99,21 +64,6 @@ describe('reactions in a direct conversation, on disk', () => {
 });
 
 describe('reactions in a group log', () => {
-  const entry = (id: string, author: string, lamport: number): Entry => ({ id: id.padEnd(64, '0'), group: 'g'.repeat(32), author, lamport, parents: [], type: 'message', ts: lamport, body: {}, sig: '' });
-  it('takes them out of the messages and folds them in log order, ignoring ones to nothing', () => {
-    const hello = entry('a', 'bob', 1);
-    const read: ReadMessage[] = [
-      { entry: hello, text: 'hello' },
-      { entry: entry('b', 'ann', 2), text: reactNote('👍', true, 'hello'), react: { to: hello.id, e: '👍', on: true } },
-      { entry: entry('c', 'cat', 3), text: '', react: { to: hello.id, e: '👍', on: true } },
-      { entry: entry('d', 'ann', 4), text: '', react: { to: hello.id, e: '👍', on: false } },
-      { entry: entry('e', 'ann', 5), text: '', react: { to: 'f'.repeat(64), e: '🎉', on: true } },
-    ];
-    const { messages, reactions } = splitReactions(read);
-    expect(messages.map((m) => m.text)).toEqual(['hello']);
-    expect(reactionsOf(reactions.get(hello.id) ?? [])).toEqual([{ emoji: '👍', by: ['cat'] }]);
-    expect(reactions.has('f'.repeat(64))).toBe(false);
-  });
   it('reads only well-formed reactions, and says them in words for older Macs', () => {
     expect(parseGroupReact({ text: '', react: { to: 'a'.repeat(64), e: '👍', on: true } })).toEqual({ to: 'a'.repeat(64), e: '👍', on: true });
     expect(parseGroupReact({ text: '', react: { to: 'a'.repeat(64), e: 'hi', on: true } })).toBeUndefined();

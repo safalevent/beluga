@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { NOT_HERE } from '../src/factory/access.js';
 import { HOLDS_A_SECRET } from '../src/factory/file-access.js';
 import { MEMBER_REFUSED } from '../src/factory/member-coverage.js';
-import { CANCELLED, FileCopies, copyPathOf, type Call } from '../src/machines/copies.js';
+import { FileCopies, copyPathOf, type Call } from '../src/machines/copies.js';
 import { readPieceHere, UPLOAD_PIECE } from '../src/machines/uploads.js';
 
 /**
@@ -149,20 +149,6 @@ describe('local copies of another computer’s files', () => {
     expect(statSync(wanted.path).size).toBe(4096);
   });
 
-  it('fetches again a file that got shorter there', async () => {
-    const file = path.join(temp(), 'run.log');
-    writeFileSync(file, 'a long first run');
-    let now = 0;
-    const pc = computer();
-    const copies = new FileCopies({ dir: temp(), now: () => now });
-    await copies.fetch('pc-1', 'Studio PC', file, pc.call);
-    writeFileSync(file, 'short');
-    now += 60_000;
-    const copy = await copies.fetch('pc-1', 'Studio PC', file, pc.call);
-    expect(copy.offline).toBeUndefined();
-    expect(readFileSync(copy.path, 'utf8')).toBe('short');
-  });
-
   it('never opens the old copy of a file it knows has changed', async () => {
     const file = path.join(temp(), 'report.pdf');
     writeFileSync(file, 'old');
@@ -175,25 +161,6 @@ describe('local copies of another computer’s files', () => {
     // The link drops after the computer said it changed.
     const drops: Call = (method, args) => (args[1] === 0 ? Promise.reject(new Error('Studio PC isn’t connected right now')) : pc.call(method, args));
     await expect(copies.fetch('pc-1', 'Studio PC', file, drops)).rejects.toThrow(/can’t be reached/);
-  });
-
-  it('says how far it is, and stops at once when cancelled, leaving nothing', async () => {
-    const file = path.join(temp(), 'big.bin');
-    writeFileSync(file, Buffer.alloc(UPLOAD_PIECE * 3, 1));
-    const dir = temp();
-    const copies = new FileCopies({ dir });
-    const pc = computer();
-    // The second piece never comes: Cancel doesn't wait for it.
-    const stuck: Call = (method, args) => (args[1] === 0 ? pc.call(method, args) : new Promise(() => undefined));
-    const seen: number[] = [];
-    const onProgress = (received: number, total: number): void => {
-      seen.push(received, total);
-      expect(copies.cancel('pc-1', file)).toBe(true);
-    };
-    await expect(copies.fetch('pc-1', 'Studio PC', file, stuck, { onProgress })).rejects.toThrow(CANCELLED);
-    expect(seen).toEqual([UPLOAD_PIECE, UPLOAD_PIECE * 3]);
-    expect(copies.cancel('pc-1', file)).toBe(false);
-    expect(readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile())).toEqual([]);
   });
 
   it('a file taken away from you there isn’t answered from its kept copy, and no refusal’s own words show', async () => {

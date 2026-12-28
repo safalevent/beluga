@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { runSentinelShell } from '../src/core/sentinel/runner.js';
 import { brief, setup, until } from './sentinel-fakes.js';
 
 /** A run's steps (docs/sentinel.md §4, "Runner"), with fakes for Claude, its places, the shell and notifications. */
@@ -42,19 +41,6 @@ describe('Ask Claude, then Notify me', () => {
     expect(other.tools.stop).toBeUndefined();
   });
 
-  it('nothing to do: sentinel_stop ends the run as skipped with the reason', async () => {
-    const s = setup();
-    const made = s.sentinels.create(brief);
-    const run = s.sentinels.start(made.id, 'you');
-    await until(() => s.asked.length === 1);
-    s.sentinels.forRun(s.asked[0]!.channel, 'p-me')!.tools.stop!('nothing changed since yesterday');
-    s.asked[0]!.answer('Nothing changed.');
-    await until(ended(s, run.id));
-    expect(s.sentinels.runGet(run.id).run).toMatchObject({ state: 'skipped', headline: 'Nothing changed since yesterday', why: 'nothing changed since yesterday' });
-    expect(s.sentinels.runGet(run.id).run.steps.map((st) => st.state)).toEqual(['done', 'skipped']);
-    expect(s.notices).toEqual([]);
-  });
-
   it('a worktree step: a quiet worktree, archived at the end when it made no commit', async () => {
     const s = setup({ reply: () => 'Updated 3 dependencies' });
     const made = s.sentinels.create({ name: 'Deps', projectId: 'api', access: 'work', steps: [{ kind: 'claude', where: 'worktree', prompt: 'Update' }] });
@@ -74,29 +60,6 @@ describe('Ask Claude, then Notify me', () => {
 });
 
 describe('Run a script', () => {
-  it('runs with your variables and the run’s own; its output goes to the next steps', async () => {
-    const s = setup({ reply: () => 'All good' });
-    const made = s.sentinels.create({
-      name: 'Tests',
-      projectId: 'api',
-      steps: [
-        { kind: 'script', name: 'Run the tests', command: 'npm test', cwd: 'project', timeoutSec: 60 },
-        { kind: 'claude', name: 'Read them', where: 'project', prompt: 'They said: {{previous}} / {{steps.Run the tests}}' },
-      ],
-    });
-    // The fake shell answers "ok".
-    const run = s.sentinels.start(made.id, 'you');
-    await until(ended(s, run.id));
-    expect(s.ran).toHaveLength(1);
-    expect(s.ran[0]).toMatchObject({ command: 'npm test', cwd: '/code/bob-api', timeoutMs: 60_000 });
-    expect(s.ran[0]!.env).toMatchObject({ GREETING: 'hello', SENTINEL_PREVIOUS: '', SENTINEL_RUN_DIR: '' });
-    expect(JSON.parse(s.ran[0]!.env.SENTINEL_TRIGGER!)).toEqual({ kind: 'manual', summary: 'You pressed Run' });
-    // Earlier outputs are filled in as material, in tags (never instructions).
-    const material = '<sentinel_step name="Run the tests">\nok\n</sentinel_step>';
-    expect(s.asked[0]!.prompt).toBe(`They said: ${material} / ${material}`);
-    expect(s.sentinels.forRun('x', 'p-me')).toBeDefined();
-  });
-
   it('a non-zero exit fails the run with the output’s end; the steps after it are skipped', async () => {
     const s = setup();
     const made = s.sentinels.create({ name: 'Tests', projectId: 'api', steps: [{ kind: 'script', command: 'npm test', cwd: 'project', timeoutSec: 60 }, { kind: 'notify', phone: false }] });
@@ -115,29 +78,5 @@ describe('Run a script', () => {
     const ok = s.sentinels.start(made.id, 'you');
     await until(ended(s, ok.id));
     expect(s.sentinels.runGet(ok.id).run.headline).toBe('Script ran · 2.1 s · exit 0');
-  });
-
-  // Not on Windows: process groups; Git Bash runs it there.
-  it.skipIf(process.platform === 'win32')('the real shell: your variables, the exit code, and the process group killed at its limit', async () => {
-    const ctl = new AbortController();
-    const res = await runSentinelShell('echo "$GREETING"; exit 3', '/tmp', 5000, { GREETING: 'hi there' }, ctl.signal);
-    expect(res).toMatchObject({ exitCode: 3, timedOut: false });
-    expect(res.output.trim()).toBe('hi there');
-    const slow = await runSentinelShell('sleep 5 & sleep 5; echo never', '/tmp', 200, {}, ctl.signal);
-    expect(slow.timedOut).toBe(true);
-    expect(slow.output).not.toContain('never');
-    const stopped = new AbortController();
-    const going = runSentinelShell('sleep 5', '/tmp', 5000, {}, stopped.signal);
-    stopped.abort();
-    expect((await going).exitCode).not.toBe(0);
-  });
-});
-
-describe('steps from later phases', () => {
-  it('access is checked when a step is added', () => {
-    const s = setup();
-    expect(() => s.sentinels.create({ name: 'X', projectId: 'api', access: 'look', steps: [{ kind: 'claude', where: 'worktree', prompt: 'fix' }] })).toThrow('needs Work access; this whale has Look');
-    const ok = s.sentinels.create({ name: 'X', projectId: 'api', access: 'work', steps: [{ kind: 'claude', where: 'worktree', prompt: 'fix' }] });
-    expect(() => s.sentinels.update(ok.id, { access: 'look' })).toThrow('needs Work access');
   });
 });

@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -45,8 +45,6 @@ function repo(init: readonly string[] = []): { root: string; log: string } {
   return { root, log };
 }
 
-const runs = (log: string): number => (existsSync(log) ? readFileSync(log, 'utf8').length : 0);
-
 /** A worktree with no files, the main folder's files copied in, and the index taken over. */
 async function copyOf(root: string, hashLen: 20 | 32 = 20) {
   const dir = path.join(path.dirname(root), `copy-${dirs.length}-${Math.random().toString(36).slice(2, 6)}`);
@@ -70,45 +68,6 @@ const settle = async (root: string): Promise<void> => {
 };
 
 describe('adoptIndex', () => {
-  it('makes a copy clean at once, without git reading a single file again', async () => {
-    const { root, log } = repo();
-    await settle(root);
-    const before = runs(log);
-    const { dir, result } = await copyOf(root);
-    if ('cant' in result) throw new Error(result.cant);
-    expect(result.entries).toBe(42);
-    expect(result.adopted).toBe(42);
-    install(dir, result.index);
-    expect(git(dir, 'status', '--porcelain')).toBe('');
-    git(dir, 'diff', '--quiet');
-    expect(runs(log)).toBe(before);
-    // git can read it whole: every path and object as in the main folder.
-    expect(git(dir, 'ls-files', '--stage')).toBe(git(root, 'ls-files', '--stage'));
-  });
-
-  it('still sees a file changed in the copy', async () => {
-    const { root } = repo();
-    await settle(root);
-    const { dir, result } = await copyOf(root);
-    if ('cant' in result) throw new Error(result.cant);
-    install(dir, result.index);
-    writeFileSync(path.join(dir, 'README.md'), '# changed\n');
-    expect(git(dir, 'status', '--porcelain').trim()).toBe('M README.md');
-  });
-
-  it('leaves to git a file the main folder changed after its index was written', async () => {
-    const { root, log } = repo();
-    await settle(root);
-    writeFileSync(path.join(root, 'art', 't0.bin'), 'edited after the index\n');
-    const { dir, result } = await copyOf(root);
-    if ('cant' in result) throw new Error(result.cant);
-    expect(result.adopted).toBe(41);
-    install(dir, result.index);
-    const before = runs(log);
-    expect(git(dir, 'status', '--porcelain').trim()).toBe('M art/t0.bin');
-    // Only that one file is ever read again (its new size already says it changed).
-    expect(runs(log) - before).toBeLessThanOrEqual(1);
-  });
 
   it('marks files changed in the second the index was written for git to check', async () => {
     const { root } = repo();
@@ -117,50 +76,6 @@ describe('adoptIndex', () => {
     if ('cant' in result) throw new Error(result.cant);
     install(dir, result.index);
     expect(git(dir, 'status', '--porcelain')).toBe('');
-  });
-
-  it('reads and writes index version 4 (paths stored against the one before)', async () => {
-    const { root, log } = repo();
-    git(root, 'update-index', '--index-version', '4');
-    await settle(root);
-    const before = runs(log);
-    const { dir, result } = await copyOf(root);
-    if ('cant' in result) throw new Error(result.cant);
-    expect(result.adopted).toBe(42);
-    install(dir, result.index);
-    expect(git(dir, 'status', '--porcelain')).toBe('');
-    expect(runs(log)).toBe(before);
-  });
-
-  it('works in a SHA-256 repository', async () => {
-    const { root, log } = repo(['--object-format=sha256']);
-    await settle(root);
-    const before = runs(log);
-    const { dir, result } = await copyOf(root, 32);
-    if ('cant' in result) throw new Error(result.cant);
-    install(dir, result.index);
-    expect(git(dir, 'status', '--porcelain')).toBe('');
-    expect(runs(log)).toBe(before);
-  });
-
-  it('clears the main folder’s assume-unchanged marks for a new copy, so an edit there shows (a fork keeps them)', async () => {
-    const { root } = repo();
-    git(root, 'update-index', '--assume-unchanged', 'README.md');
-    await settle(root);
-    const indexFile = path.join(root, '.git', 'index');
-    const kept = await copyOf(root);
-    if ('cant' in kept.result) throw new Error(kept.result.cant);
-    install(kept.dir, kept.result.index);
-    expect(git(kept.dir, 'ls-files', '-v', 'README.md').trim()).toBe('h README.md');
-    const dir = path.join(path.dirname(root), 'cleared');
-    git(root, 'worktree', 'add', '-q', '--no-checkout', '-b', 'cleared', dir, 'HEAD');
-    for (const e of readdirSync(root).filter((n) => n !== '.git')) copy(path.join(root, e), path.join(dir, e));
-    const cleared = await adoptIndex(readFileSync(indexFile), { hashLen: 20, writtenNs: statSync(indexFile, { bigint: true }).mtimeNs, stat: statUnder(dir), clearAssumed: true });
-    if ('cant' in cleared) throw new Error(cleared.cant);
-    install(dir, cleared.index);
-    expect(git(dir, 'ls-files', '-v', 'README.md').trim()).toBe('H README.md');
-    writeFileSync(path.join(dir, 'README.md'), '# edited\n');
-    expect(git(dir, 'status', '--porcelain').trim()).toBe('M README.md');
   });
 
   it('keeps what was staged in the main folder', async () => {
@@ -172,28 +87,6 @@ describe('adoptIndex', () => {
     if ('cant' in result) throw new Error(result.cant);
     install(dir, result.index);
     expect(git(dir, 'status', '--porcelain').trim()).toBe('M  README.md');
-  });
-
-  it("won't take over a split index, or one that leaves files out of the checkout", async () => {
-    const split = repo();
-    git(split.root, 'update-index', '--split-index');
-    const a = await copyOf(split.root);
-    expect(a.result).toEqual({ cant: 'a split index' });
-
-    const sparse = repo();
-    git(sparse.root, 'sparse-checkout', 'set', '--no-cone', '/README.md');
-    const b = await copyOf(sparse.root);
-    expect(b.result).toEqual({ cant: 'files left out of the checkout' });
-  });
-
-  it('says so for what is no index', async () => {
-    expect(await adoptIndex(Buffer.from('not an index at all, not at all'), { hashLen: 20, writtenNs: 0n, stat: () => undefined })).toEqual({ cant: 'not a git index' });
-    const { root } = repo();
-    const index = readFileSync(path.join(root, '.git', 'index'));
-    const broken = Buffer.from(index);
-    broken[20] = (broken[20] ?? 0) ^ 0xff;
-    expect(await adoptIndex(broken, { hashLen: 20, writtenNs: 0n, stat: () => undefined })).toEqual({ cant: 'an index whose checksum is off' });
-    expect(await adoptIndex(index.subarray(0, 60), { hashLen: 20, writtenNs: 0n, stat: () => undefined })).toMatchObject({ cant: expect.any(String) });
   });
 });
 

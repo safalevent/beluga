@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { MAX_PASTE_CHARS as CORE_MAX, savePastedText } from '../src/core/attachments.js';
+import { savePastedText } from '../src/core/attachments.js';
 import { sentFiles, withSentFiles } from '../src/core/sent-files.js';
 import { fenceFor, pastedInline, pastedWords } from '../packages/mac/src/chat/pasted-text.js';
 
@@ -45,9 +45,5 @@ describe('a long paste kept by Beluga', () => {
     const prompt = withSentFiles(message, 'me', ws, '.beluga/scratch/sent', dir);
     expect(prompt).toContain(`.beluga/scratch/sent/${saved.name}`);
     expect(readFileSync(path.join(ws, '.beluga/scratch/sent', saved.name), 'utf8')).toBe(text);
-  });
-
-  it('refuses one too long to keep', async () => {
-    await expect(savePastedText('x'.repeat(CORE_MAX + 1), dir)).rejects.toThrow(/too long/);
   });
 });

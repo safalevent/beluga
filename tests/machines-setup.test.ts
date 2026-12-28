@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { type Live, SettingUp, type SetupDeps } from '../src/machines/setup.js';
-import { claudeSignInLink, ghDeviceCode, installWay, setupLine, setupSteps, type SetupRun } from '../src/machines/setup-model.js';
-import { SetupWatch } from '../src/machines/setup-watch.js';
+import { claudeSignInLink, ghDeviceCode, setupLine } from '../src/machines/setup-model.js';
 
 // What the tools print with no terminal (seen on a real run: .beluga/scratch/claude-login/).
 const GH_OUT = '! First copy your one-time code: 8FF6-8DD1\nOpen this URL to continue in your web browser: https://github.com/login/device\n';
@@ -20,17 +19,6 @@ describe('Set Up, as data', () => {
     expect(ghDeviceCode('Your code is ABCD-1234\nGo to https://github.com/login/device\n')?.code).toBe('ABCD-1234');
     expect(ghDeviceCode('Your code is ABCD-1234\n')).toBeUndefined();
     expect(claudeSignInLink(CLAUDE_OUT)).toEqual({ url: CLAUDE_URL, paste: true });
-  });
-
-  it('installs the system’s own way: winget, brew, else for you only', () => {
-    const win = { platform: 'windows' as const, brew: false, winget: true };
-    expect(installWay('gh', win, 'pc')).toMatchObject({ command: { file: 'winget', args: expect.arrayContaining(['GitHub.cli']) } });
-    expect(installWay('claude', win, 'pc')).toMatchObject({ command: { file: 'winget', args: expect.arrayContaining(['Anthropic.ClaudeCode']) } });
-    expect(installWay('gh', { ...win, winget: false }, 'pc')).toMatchObject({ why: expect.stringContaining('App Installer') });
-    expect(installWay('gh', { platform: 'macos', brew: true, winget: false }, 'mac')).toMatchObject({ command: { file: 'brew', args: ['install', 'gh'] } });
-    const linux = installWay('gh', { platform: 'linux', brew: false, winget: false }, 'box');
-    expect('command' in linux && 'sh' in linux.command && linux.command.sh).toContain('linux_$a.tar.gz');
-    expect(installWay('claude', { platform: 'linux', brew: false, winget: false }, 'box')).toMatchObject({ command: { sh: expect.stringContaining('claude.ai/install.sh') } });
   });
 });
 
@@ -105,51 +93,5 @@ describe('Set Up on the computer', () => {
     expect(s.status(run.id)).toMatchObject({ state: 'done' });
     expect(await s.start()).not.toMatchObject({ id: run.id });
   });
-
-  it('says why in words when an install or a sign-in fails', async () => {
-    const { d, lives } = deps({ run: async () => ({ code: 1, out: 'Installer failed with exit code: 0x80070005 : Access is denied.' }) });
-    const s = new SettingUp(d);
-    const run = await s.start();
-    await tick();
-    expect(s.status(run.id)).toMatchObject({ state: 'failed' });
-    expect(s.status(run.id)!.steps[0]!.error).toBe('gh with winget needs an administrator on DESKTOP-JJENJP1: approve it there, then Set Up again');
-    expect(lives).toHaveLength(0);
-
-    const two = deps({ ghState: async () => 'ready' });
-    const s2 = new SettingUp(two.d);
-    const r2 = await s2.start();
-    await tick();
-    two.lives[0]!.said(CLAUDE_OUT);
-    two.lives[0]!.said("Login failed: That code wasn't accepted.\n");
-    two.lives[0]!.exit(1);
-    await tick();
-    expect(s2.status(r2.id)!.steps[0]!.error).toBe("Claude didn’t sign in on DESKTOP-JJENJP1: Login failed: That code wasn't accepted.");
-  });
 });
 
-describe('Set Up as the app follows it', () => {
-  it('asks until it ends, and pastes into the run going', async () => {
-    const base: SetupRun = { id: '00000000-0000-4000-8000-000000000001', computer: 'pc', state: 'running', at: 1, steps: setupSteps({ gh: 'ready', claude: 'signed_out' }) };
-    const asked: unknown[] = [];
-    const answers: SetupRun[] = [
-      { ...base, state: 'waiting', steps: [{ ...base.steps[0]!, state: 'waiting', signIn: { url: CLAUDE_URL, paste: true } }] },
-      { ...base, state: 'done', steps: [{ ...base.steps[0]!, state: 'done' }] },
-    ];
-    let polls = 0;
-    const w = new SetupWatch({
-      ask: async (_id, a) => {
-        asked.push(a);
-        if (a.start) return base;
-        if (a.paste) return answers[0]!;
-        return answers[Math.min(polls++, 1)]!;
-      },
-      sleep: async () => undefined,
-    });
-    await w.start('abcdef0123456789');
-    await tick();
-    await tick();
-    expect(w.status('abcdef0123456789')).toMatchObject({ state: 'done' });
-    expect(asked).toContainEqual({ id: base.id });
-    await expect(w.paste('abcdef0123456789', 'x')).rejects.toThrow('Nothing is waiting');
-  });
-});

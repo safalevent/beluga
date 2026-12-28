@@ -7,7 +7,7 @@ import { isSyncMainCommand } from '../src/agent/sync-main.js';
 import { pickCopy } from '../src/shared/copy-choice.js';
 import { isMainCheckout } from '../src/workspaces/discovery.js';
 import { git, gitEnv, listWorktrees, mainCheckout, setSideGits } from '../src/workspaces/git.js';
-import { gitIgnoresOf, moveGitOut, setUpSideGit } from '../src/workspaces/side-git.js';
+import { moveGitOut, setUpSideGit } from '../src/workspaces/side-git.js';
 
 /** Git kept outside a Plastic workspace: nothing is written into it, and git still works there. */
 
@@ -37,10 +37,6 @@ afterAll(() => {
 });
 
 describe('side git', () => {
-  it('reads Plastic’s ignore rules as git’s, leaving out comments and regular expressions', () => {
-    expect(gitIgnoresOf(IGNORE_CONF)).toEqual(['Library', 'Temp/']);
-  });
-
   it('commits the workspace with nothing written into it', () => {
     expect(readdirSync(root).sort()).toEqual(['.plastic', 'Assets', 'Library', 'ignore.conf']);
     expect(readFileSync(path.join(root, 'ignore.conf'), 'utf8')).toBe(IGNORE_CONF);

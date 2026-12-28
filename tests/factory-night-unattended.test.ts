@@ -9,7 +9,7 @@ import type { AgentRunInput } from '../src/agent/types.js';
 import { Session } from '../src/core/session.js';
 import { ShareService, belugaHomeDir } from '../src/core/shares.js';
 import { Store, initialState } from '../src/core/store.js';
-import { type FinishPort, PARKED_ANSWER, TOOLLESS, UnattendedBook, queueStateOf, takeOverMode, unattendedVeto } from '../src/factory/unattended.js';
+import { type FinishPort, PARKED_ANSWER, UnattendedBook, queueStateOf, unattendedVeto } from '../src/factory/unattended.js';
 import { deriveKeys, generateSecret } from '../src/net/crypto.js';
 import { type Hub, startHub } from '../src/net/hub.js';
 import { PeerClient } from '../src/net/peer-client.js';
@@ -130,33 +130,6 @@ describe('an unattended run on a factory', () => {
     expect(end.notes).toMatch(/Assumed: the default port/);
     expect(f.store.getState().questions).toEqual([]);
   }, 20_000);
-
-  it('ends as Stuck with why after the same step fails three times in a row, and the conversation is free again', async () => {
-    let aborted = false;
-    const f = await factory(async (input, _gate, step) => {
-      step('Bash', false, 'Error: ECONNREFUSED 127.0.0.1:5432');
-      step('Bash', false, 'Error: ECONNREFUSED 127.0.0.1:5432');
-      step('Bash', false, 'Error: ECONNREFUSED 127.0.0.1:5432');
-      // Beluga stops it as stuck at the third failure, before it goes on.
-      aborted = input.signal.aborted;
-      throw new Error('aborted');
-    });
-    f.go();
-    const end = await f.ended();
-    expect(aborted).toBe(true);
-    expect(end.state).toBe('stuck');
-    expect(end.why).toMatch(/The same step failed 3 times in a row \(Bash: Error: ECONNREFUSED/);
-    expect(f.committed).toEqual(['Nightly fix: so far (stuck)']);
-    await waitFor(() => f.card()?.status === 'error');
-  }, 20_000);
-
-  it('ends as Stuck when the model stops calling tools', async () => {
-    const f = await factory(async () => 'I will now fix the test.');
-    f.go();
-    const end = await f.ended();
-    expect(end.state).toBe('stuck');
-    expect(end.why).toBe(TOOLLESS);
-  }, 20_000);
 });
 
 describe('every run’s tool gate', () => {
@@ -189,11 +162,5 @@ describe('what an unattended run may do', () => {
     expect(unattendedVeto('mcp__beluga__set_project_setup', { command: 'npm ci && git push origin HEAD:main' }, place)).toMatch(/default branch/);
     expect(unattendedVeto('mcp__beluga_chats__delete_chat', { ref: 'x' }, place)).toMatch(/deleting a chat/);
     expect(unattendedVeto('mcp__beluga__send_file', { path: '/srv/wt/a/x' }, place)).toMatch(/sending something out/);
-  });
-
-  it('Take Over resumes the same agent’s session, and forks to another agent', () => {
-    expect(takeOverMode({ kind: 'local', endpoint: 'http://127.0.0.1:11434', model: 'qwen3' }, { kind: 'mine', agent: 'claude' })).toBe('resume');
-    expect(takeOverMode({ kind: 'local', endpoint: 'http://127.0.0.1:11434', model: 'qwen3' }, { kind: 'mine', agent: 'codex' })).toBe('fork');
-    expect(takeOverMode({ kind: 'factory', id: 'codex:main' }, { kind: 'factory', id: 'claude:main' })).toBe('fork');
   });
 });

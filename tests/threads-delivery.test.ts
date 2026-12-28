@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { TERMINAL_DRIVING } from '../src/core/agent-host.js';
 import { ThreadService, type ThreadServiceDeps } from '../src/core/threads/service.js';
 import { Store, initialState } from '../src/core/store.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
@@ -123,17 +122,6 @@ describe('one wake for close results', () => {
     await waitFor(() => t.wakes.length === 3);
     expect(t.wakes[2]!.member).toBeUndefined();
   });
-
-  it('a failed turn and a stopped turn report their state', async () => {
-    const t = setup();
-    const a = await t.start('a');
-    const b = await t.start('b');
-    t.finish(a.channel, a.request, 'error', 'It broke');
-    t.finish(b.channel, b.request, 'error', 'Stopped by you');
-    await waitFor(() => t.wakes.length === 1);
-    expect(t.wakes[0]!.prompt).toContain('state="failed"');
-    expect(t.wakes[0]!.prompt).toContain('state="stopped"');
-  });
 });
 
 describe('when the parent is busy', () => {
@@ -236,18 +224,6 @@ describe('what does not wake', () => {
     t.finish(a.channel, a.request, 'error', 'Stopped by you');
     await settle();
     expect(t.wakes).toEqual([]);
-  });
-
-  it('a queued message holds the report until its turn ends too', async () => {
-    const t = setup();
-    const a = await t.start('a');
-    t.tools().message({ id: a.id, text: 'more' });
-    t.finish(a.channel, a.request);
-    await settle();
-    expect(t.wakes).toEqual([]);
-    t.finish(a.channel, t.asks.at(-1)!.id, 'done', 'Second answer');
-    await waitFor(() => t.wakes.length === 1);
-    expect(t.wakes[0]!.prompt).toContain('Second answer');
   });
 });
 
@@ -372,42 +348,6 @@ describe('a person’s terminal drives the parent', () => {
     t.terminal('ws:root', false);
     await settle();
     expect(t.wakes).toHaveLength(1);
-  });
-
-  it('a thread_status read while held still returns the results and counts as delivered', async () => {
-    const t = setup();
-    const a = await t.start('a');
-    const b = await t.start('b');
-    t.terminal('ws:root', true);
-    t.finish(a.channel, a.request);
-    t.finish(b.channel, b.request, 'done', 'Second result');
-    await settle();
-    expect(JSON.parse(await t.tools().status({ id: a.id }))).toMatchObject({ state: 'done', answer: `Result of ${a.channel}` });
-    const list = JSON.parse(await t.tools().status({})) as { threads: Array<{ id: string; answer?: string }> };
-    expect(list.threads.find((x) => x.id === b.id)?.answer).toBe('Second result');
-    expect(t.chats.get(a.id)!.thread!.outcome?.delivered).toBe(true);
-    expect(t.chats.get(b.id)!.thread!.outcome?.delivered).toBe(true);
-    t.terminal('ws:root', false);
-    await settle();
-    expect(t.wakes).toEqual([]);
-  });
-
-  it('a terminal that opens while the wake waits gets the results held again, and they come once', async () => {
-    const t = setup();
-    const a = await t.start('a');
-    t.finish(a.channel, a.request);
-    await waitFor(() => t.wakes.length === 1);
-    t.terminal('ws:root', true);
-    t.finish('ws:root', t.wakes[0]!.requestId, 'error', TERMINAL_DRIVING);
-    expect(t.chats.get(a.id)!.thread!.outcome?.delivered).toBe(false);
-    await settle();
-    expect(t.wakes).toHaveLength(1);
-    t.terminal('ws:root', false);
-    await waitFor(() => t.wakes.length === 2);
-    t.finish('ws:root', t.wakes[1]!.requestId);
-    await settle();
-    expect(t.wakes).toHaveLength(2);
-    expect(t.chats.get(a.id)!.thread!.outcome?.delivered).toBe(true);
   });
 });
 

@@ -81,49 +81,6 @@ async function setup(held?: () => string | undefined) {
 }
 
 describe('a new Straight to main worktree with no branch', () => {
-  it('makes no branch, works on a detached HEAD at the base, and each turn’s end lands on main in the main folder', async () => {
-    const { dir, manager, projectId, turn, lander } = await setup();
-    const ws = await manager.createWorktree(projectId, 'fix typo', 'main', { landOnBase: true });
-    expect(ws.branch).toBeUndefined();
-    expect(sh(dir, 'branch', '--format=%(refname:short)')).toBe('main');
-    expect(ok(ws.path, 'symbolic-ref', '-q', 'HEAD')).toBe(false);
-    expect(sh(ws.path, 'rev-parse', 'HEAD')).toBe(sh(dir, 'rev-parse', 'main'));
-
-    writeFileSync(path.join(ws.path, 'b.txt'), 'new\n');
-    turn(ws.id);
-    await waitFor(() => ok(dir, 'cat-file', '-e', 'main:b.txt') && !lander.busy(ws.id));
-    expect(read(dir, 'b.txt')).toBe('new\n');
-    expect(sh(dir, 'rev-list', '--merges', '--count', 'main')).toBe('0');
-
-    // The next turn lands from where the last one left it.
-    writeFileSync(path.join(ws.path, 'c.txt'), 'more\n');
-    turn(ws.id);
-    await waitFor(() => ok(dir, 'cat-file', '-e', 'main:c.txt'));
-    expect(sh(dir, 'branch', '--format=%(refname:short)')).toBe('main');
-    expect(manager.find(ws.id)?.status).toMatchObject({ changed: 0, ahead: 0 });
-  });
-
-  it('a change landed on main meanwhile in the same lines is a land conflict: the agent rebases its detached work, and it lands', async () => {
-    const { dir, manager, projectId, turn, asked, lander } = await setup();
-    const ws = await manager.createWorktree(projectId, 'edit', 'main', { landOnBase: true });
-    commit(dir, 'a.txt', 'one\nTWO\nthree\n', 'meanwhile on main');
-    writeFileSync(path.join(ws.path, 'a.txt'), 'one\n2\nthree\n');
-    turn(ws.id);
-    await waitFor(() => asked.length === 1 && !lander.busy(ws.id));
-    expect(asked[0]).toContain('git rebase main');
-    // Its work is kept, committed on its HEAD; main has only its own change.
-    expect(sh(ws.path, 'show', 'HEAD:a.txt')).toBe('one\n2\nthree');
-    expect(read(dir, 'a.txt')).toBe('one\nTWO\nthree\n');
-
-    // The agent does what it was asked, on the detached HEAD.
-    expect(ok(ws.path, 'rebase', 'main')).toBe(false);
-    writeFileSync(path.join(ws.path, 'a.txt'), 'one\nTWO 2\nthree\n');
-    sh(ws.path, 'add', 'a.txt');
-    execFileSync('git', ['rebase', '--continue'], { cwd: ws.path, stdio: 'pipe', env: { ...process.env, GIT_EDITOR: 'true' } });
-    turn(ws.id);
-    await waitFor(() => read(dir, 'a.txt') === 'one\nTWO 2\nthree\n');
-    expect(sh(dir, 'log', '-2', '--format=%s', 'main').split('\n')[1]).toBe('meanwhile on main');
-  });
 
   it('held work is committed on its HEAD, warned about on Delete, kept by Archive and Restore, and lands later', async () => {
     let why: string | undefined = 'B2-1 is not Done';

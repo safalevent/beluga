@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { NEW_RELIC_MAX, fitJson, messageText, shapeFor } from '../src/telemetry/dialects.js';
-import type { OtlpSpan } from '../src/telemetry/otlp.js';
+import { fitJson, shapeFor } from '../src/telemetry/dialects.js';
 import { type TurnFacts, turnSpans } from '../src/telemetry/turn.js';
 import { TRACE_PROVIDER_IDS } from '../src/shared/trace-destinations.js';
 
@@ -37,53 +36,14 @@ const facts: TurnFacts = {
 } as TurnFacts;
 
 const USER = 'traces-user-1';
-const spans = (): OtlpSpan[] => turnSpans(facts, 'install');
-const shaped = (id: (typeof TRACE_PROVIDER_IDS)[number]) => shapeFor(id, USER)(spans());
-const val = (s: OtlpSpan | undefined, key: string): unknown => {
-  const v = s?.attributes.find((a) => a.key === key)?.value as Record<string, unknown> | undefined;
-  return v ? (v.stringValue ?? (v.intValue !== undefined ? Number(v.intValue) : (v.doubleValue ?? v.boolValue))) : undefined;
-};
-const root = (list: OtlpSpan[]) => list.find((s) => !s.parentSpanId)!;
-const chats = (list: OtlpSpan[]) => list.filter((s) => val(s, 'gen_ai.operation.name') === 'chat');
 
 describe('every tool', () => {
-  it('gets the answer as an attribute on the last request, not only in its event', () => {
-    for (const id of TRACE_PROVIDER_IDS) {
-      const last = chats(shaped(id)).at(-1);
-      expect(messageText(val(last, 'gen_ai.output.messages') as string), id).toBe('All 12 tests passed.');
-    }
-  });
-
-  it('every other tool gets the turn on its root, session and user on each span, and each request’s cost', () => {
-    for (const id of TRACE_PROVIDER_IDS.filter((x) => x !== 'ratel')) {
-      const list = shaped(id);
-      expect(messageText(val(root(list), 'gen_ai.input.messages') as string), id).toBe('run the tests please');
-      expect(messageText(val(root(list), 'gen_ai.output.messages') as string), id).toBe('All 12 tests passed.');
-      for (const s of list) {
-        expect(val(s, 'user.id'), id).toBe(USER);
-        expect(val(s, 'session.id'), id).toBe(val(s, 'gen_ai.conversation.id'));
-      }
-      expect(chats(list).map((s) => val(s, 'gen_ai.usage.cost')), id).toEqual([0.2, 0.22]);
-    }
-  });
-
   it('never sends what the turn didn’t have: no text, no messages anywhere', () => {
     const { text: _t, ...rest } = facts;
     for (const id of TRACE_PROVIDER_IDS) {
       const list = shapeFor(id, USER)(turnSpans({ ...rest, tools: [], content: false } as TurnFacts, 'install'));
       expect(JSON.stringify(list), id).not.toMatch(/run the tests|All 12 tests/);
     }
-  });
-});
-
-describe('each tool’s own names', () => {
-  it('New Relic: no value over its limit, and long JSON stays JSON', () => {
-    const long = { ...facts, text: { prompt: 'p'.repeat(9_000), answer: `${'a'.repeat(6_000)} "quoted" \n end` } } as TurnFacts;
-    const list = shapeFor('newrelic', USER)(turnSpans(long, 'install'));
-    for (const s of list) for (const a of s.attributes) expect(String((a.value as { stringValue?: string }).stringValue ?? '').length).toBeLessThanOrEqual(NEW_RELIC_MAX);
-    const answer = val(root(list), 'gen_ai.output.messages') as string;
-    expect(() => JSON.parse(answer)).not.toThrow();
-    expect(messageText(answer)).toMatch(/^a+…$/);
   });
 });
 

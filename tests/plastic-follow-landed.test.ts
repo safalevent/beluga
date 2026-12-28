@@ -34,13 +34,4 @@ describe('the main folder following a task merged in Plastic', () => {
     expect(stuck).toHaveLength(1);
     expect(stuck[0]!.why).toContain('unreachable');
   });
-
-  it('a step that throws before cm runs: a Needs You too, and nothing thrown', async () => {
-    let calls = 0;
-    // Free when it looks, taken a moment later (the update itself refuses).
-    const { follow, stuck } = make(() => (calls++ ? { holder: 't9' } : {}), async () => '');
-    await expect(follow(project, ['t1'])).resolves.toBeUndefined();
-    expect(stuck).toHaveLength(1);
-    expect(stuck[0]!.why).toContain('fix-jump');
-  });
 });

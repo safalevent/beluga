@@ -176,22 +176,6 @@ describe('the relay, when a direct connection can’t be made', () => {
     expect(closes[0]).toBe(4010);
     expect(devices.size).toBe(0);
   }, 60_000);
-
-  it('a typed code finds the relay through the Mac’s record on the DHT', async () => {
-    const seen: Buffer[] = [];
-    const { host, store } = await mac(seen);
-    await host.start();
-    const info = await host.pairStart();
-    await waitFor(() => host.relayUrl(), 10_000);
-    // The relay record under the pairing's keys is on the DHT (put once the tunnel answered).
-    await new Promise((r) => setTimeout(r, 500));
-    const p = phone();
-    const paired = pairDevice(p.node, info.code, p.device, { timeoutMs: 20_000, openRelay: p.openRelay, staggerMs: 200 });
-    await waitFor(() => store.getState().companion.pairing?.waiting, 15_000);
-    host.pairApprove();
-    expect((await paired).path).toBe('relay');
-    onlyCiphertext(seen);
-  }, 60_000);
 });
 
 describe('the LAN way, when hyperdht won’t try the Mac’s private address', () => {

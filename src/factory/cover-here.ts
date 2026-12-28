@@ -2,8 +2,8 @@ import { createHash, randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { FILES_DIR } from '../core/sentinel/columns.js';
 import type { CoverEngine, CoverPort, LeftThere } from '../core/sentinel/cover-port.js';
-import { COVER_ITEMS_MAX, COVER_RUNS_MAX, COVER_SAID_MAX, type CoverBack, type CoverHeardOf, type CoverItemOf, type CoverLeft, type CoverPackageOf, type CoverRun, type CoverSaid, type CoverSayOf } from '../core/sentinel/cover-model.js';
-import { COVER_AGENTS, COVER_KEEP_MS, COVER_TRIES, coverAgent, coverChoices, coversNow, mindMoved, whyStays } from '../core/sentinel/cover.js';
+import { COVER_ITEMS_MAX, COVER_RUNS_MAX, COVER_SAID_MAX, type CoverBack, type CoverFile, type CoverHeardOf, type CoverItemOf, type CoverLeft, type CoverPackageOf, type CoverRun, type CoverSaid, type CoverSayOf } from '../core/sentinel/cover-model.js';
+import { COVER_KEEP_MS, COVER_TRIES, coverAgent, coverChoices, coversNow, mindMoved, whyStays } from '../core/sentinel/cover.js';
 import { EMPTY_MIND, mindIn } from '../core/sentinel/mind.js';
 import { type Mind, type ModelChoice, type RunSummary, type Sentinel, capPayload, isLive } from '../core/sentinel/model.js';
 import type { Sentinels, SentinelsDeps } from '../core/sentinel/sentinels.js';
@@ -42,6 +42,8 @@ const Copy = z.object({
   said: z.record(z.string(), z.array(z.unknown())),
   /** Its mind as it came, as it is now, and what its thoughts said. */
   given: z.unknown(),
+  /** Its files as they came, by name: what differs was changed here. */
+  files: z.record(z.string(), z.string()).optional(),
   mind: z.unknown(),
   thought: z.array(z.unknown()),
 });
@@ -64,6 +66,7 @@ interface CopyOf {
   readonly stuck?: { readonly has: string; readonly why: string } | undefined;
   readonly said: Readonly<Record<string, readonly CoverSaid[]>>;
   readonly given: Mind;
+  readonly files?: Readonly<Record<string, string>> | undefined;
   readonly mind: Mind;
   readonly thought: readonly CoverSaid[];
 }
@@ -177,7 +180,7 @@ export class CoverHere {
   /** Why nothing of this member runs here, in words. */
   private cant(peer: string): string | undefined {
     if (!this.deps.member(peer)) return 'You are not a member of this factory';
-    return this.deps.agents(peer).some((a) => COVER_AGENTS.has(a)) ? undefined : `Sign in to your own agent on ${this.deps.place()} first`;
+    return undefined;
   }
 
   /** Each half minute: whose computers went, what the copies lack here now, then the clock. */
@@ -299,15 +302,35 @@ export class CoverHere {
         stuck: had?.does === does ? had.stuck : undefined,
         given: mind,
         mind,
+        files: Object.fromEntries((item.files ?? []).map((f) => [f.name, digest(f.data)])),
       },
     };
     this.port.put(
       { ...rest, askedBy: { kind: 'member', id: peer, name }, ...(projectId ? { projectId } : item.project ? { away: item.project } : {}), paused: false, ...(slot !== undefined ? { lastScheduledAt: slot } : {}) },
       { value: item.cursor },
     );
+    this.takeFiles(id, item);
     this.port.chats.setMind(id, mind);
     this.port.chats.setAsk(id, item.asks === undefined ? undefined : { id: 'at-home', text: ' ', choices: [], at: item.asks });
     this.takeNumbers(id, item);
+  }
+
+  /** Its folder as its computer has it now. */
+  private takeFiles(id: string, item: CoverItemOf): void {
+    this.port.files.clear(id);
+    for (const f of item.files ?? []) this.port.files.write(id, f.name, new Uint8Array(Buffer.from(f.data, 'base64')));
+  }
+
+  /** What it made or changed here, while it fits: its computer gets it with the runs. */
+  private filesFrom(id: string, c: CopyOf, room: number): CoverFile[] {
+    let left = room;
+    return this.port.files.list(id).flatMap((f) => {
+      const got = f.size <= left ? this.port.files.read(id, f.name) : undefined;
+      const data = got && Buffer.from(got.bytes).toString('base64');
+      if (!got || !data || c.files?.[f.name] === digest(data)) return [];
+      left -= f.size;
+      return [{ name: f.name, at: got.at, data }];
+    });
   }
 
   /** Its last numbers, for an agent that reads them; what a run here kept meanwhile stays. */
@@ -418,7 +441,12 @@ export class CoverHere {
       });
       return own.length ? [{ id, numbers: own }] : [];
     });
-    const pkg: CoverPackageOf = { v: 1, has: [...packed], runs, numbers };
+    const files = [...new Set(runs.map((r) => r.run.sentinelId))].flatMap((id) => {
+      const made = this.filesFrom(id, this.copies[id]!, this.packageMax - full);
+      full += made.reduce((n, f) => n + f.data.length, 0);
+      return made.length ? [{ id, files: made }] : [];
+    });
+    const pkg: CoverPackageOf = { v: 1, has: [...packed], runs, numbers, files };
     return this.transfers.send(pkg, 'What your whales did');
   }
 
@@ -462,6 +490,7 @@ export class CoverHere {
   private drop(id: string): void {
     for (const r of this.port.runsOf(id)) this.port.letGo(r.id);
     this.port.drop(id);
+    this.port.files.clear(id);
     const { [id]: _gone, ...rest } = this.copies;
     this.copies = rest;
   }

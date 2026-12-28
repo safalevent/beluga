@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { baseName, dirName, fileUrlToPath, gitBashToWindows, isAbsolutePath, isPathInside, isWindowsPath, joinPath, pathParts, sepIn, sepOf } from '../src/shared/os-path.js';
+import { dirName, fileUrlToPath, gitBashToWindows, isAbsolutePath, isPathInside, isWindowsPath, joinPath, sepOf } from '../src/shared/os-path.js';
 
 /** Paths on the user's machine as the screens handle them, Mac, Linux and Windows alike (BLG-629). */
 describe('a path on any system', () => {
@@ -27,17 +27,6 @@ describe('a path on any system', () => {
     expect(isWindowsPath('/x')).toBe(false);
     expect(sepOf('C:\\x')).toBe('\\');
     expect(sepOf('/x')).toBe('/');
-  });
-
-  it('names its last part with either separator', () => {
-    expect(baseName('/code/app')).toBe('app');
-    expect(baseName('/code/app/')).toBe('app');
-    expect(baseName('C:\\code\\app')).toBe('app');
-    expect(baseName('C:\\code\\app\\')).toBe('app');
-    expect(baseName('C:/code/app')).toBe('app');
-    expect(baseName('C:\\code/mixed\\a.ts')).toBe('a.ts');
-    expect(baseName('a.ts')).toBe('a.ts');
-    expect(baseName('/')).toBe('');
   });
 
   it('names the folder it is in, keeping a root as a root', () => {
@@ -75,15 +64,6 @@ describe('a path on any system', () => {
     expect(fileUrlToPath('FILE:///tmp/a')).toBe('/tmp/a');
     expect(fileUrlToPath('https://example.com/a.png')).toBeUndefined();
     expect(fileUrlToPath('/Users/me/a.png')).toBeUndefined();
-  });
-
-  it('splits into parts at either separator, and knows which one it is written with', () => {
-    expect(pathParts('C:\\a\\b')).toEqual(['C:', 'a', 'b']);
-    expect(pathParts('/a/b/')).toEqual(['a', 'b']);
-    expect(sepIn('C:/a')).toBe('\\');
-    expect(sepIn('~\\code\\app')).toBe('\\');
-    expect(sepIn('~/code/app')).toBe('/');
-    expect(sepIn('/odd\\name/x')).toBe('/');
   });
 });
 

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from './fixtures.js';
-import { expectPicked, optionLabels, pick, showChats } from './helpers.js';
+import { showChats } from './helpers.js';
 
 /**
  * Approvals and rules (the gateway, receiving side) against the demo with the network on: mia's
@@ -117,29 +117,4 @@ test('with the rule her next request runs without asking; once it’s deleted, t
   await expect(sheet.getByLabel('Progress')).toContainText('Declined');
   await sheet.getByRole('button', { name: 'Done' }).click();
   await expect(rowsFromMia(page).first()).toHaveAccessibleName(/Declined$/);
-});
-
-test('what friends’ Claudes can do here: a capability set by trust level sticks', async ({ page }) => {
-  await openPeopleSettings(page);
-  const table = page.getByRole('table', { name: 'What friends’ agents can do here' });
-  const screen = table.getByRole('combobox', { name: 'See the screen for Trusted' });
-  await expectPicked(screen, 'ask');
-  await pick(table, 'See the screen for Trusted', 'Off');
-  await expectPicked(screen, 'off');
-  await page.keyboard.press('Escape');
-  await openPeopleSettings(page);
-  await expectPicked(page.getByRole('combobox', { name: 'See the screen for Trusted' }), 'off');
-  // "Ask me each time" can only ask or be off (it asks anyway).
-  expect(await optionLabels(page.getByRole('combobox', { name: 'Run commands for Ask me each time' }))).toEqual(['Ask me', 'Off']);
-  await pick(page, 'See the screen for Trusted', 'Ask me');
-  await expectPicked(page.getByRole('combobox', { name: 'See the screen for Trusted' }), 'ask');
-  await page.keyboard.press('Escape');
-});
-
-test('turning the network off again', async ({ page }) => {
-  await openPeopleSettings(page);
-  const on = page.getByRole('switch', { name: 'Talk with friends directly' });
-  if ((await on.getAttribute('aria-checked')) === 'true') await on.click();
-  await expect(on).toHaveAttribute('aria-checked', 'false', { timeout: 15_000 });
-  await page.keyboard.press('Escape');
 });

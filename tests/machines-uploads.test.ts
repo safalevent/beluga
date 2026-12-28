@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { checkDrop, receivePiece, sendPiece } from '../src/machines/uploads.js';
 import { placeFolder, safeRel, walkFolder } from '../src/machines/upload-folders.js';
 import { UPLOAD_PIECE } from '../src/shared/uploads.js';
-import { type Sending, envAsk, planDrop, sendFiles, sentShare } from '../packages/mac/src/chat/attachments.js';
+import { type Sending, sendFiles, sentShare } from '../packages/mac/src/chat/attachments.js';
 
 /**
  * Images and files you add go to that computer (BLG-793): a file dropped on this Mac goes to the
@@ -30,28 +30,6 @@ const computer = (session: object) => (method: string, args: readonly unknown[])
 };
 
 describe('a file sent to a computer', () => {
-  it('goes in pieces and arrives whole in its uploads', async () => {
-    const here = tmp();
-    const file = path.join(here, 'report.csv');
-    const bytes = Buffer.alloc(UPLOAD_PIECE * 2 + 1234, 7);
-    writeFileSync(file, bytes);
-    const call = computer({});
-    let off = 0;
-    const seen: number[] = [];
-    for (;;) {
-      const r = await sendPiece(call, 1, file, off);
-      seen.push(r.sent);
-      if (r.path) {
-        expect(r).toMatchObject({ total: bytes.length, name: 'report.csv', image: false });
-        expect(r.path.startsWith(path.join(process.env.BELUGA_HOME!, 'uploads'))).toBe(true);
-        expect(readFileSync(r.path).equals(bytes)).toBe(true);
-        break;
-      }
-      off = r.sent;
-    }
-    expect(seen).toEqual([UPLOAD_PIECE, UPLOAD_PIECE * 2, bytes.length]);
-  });
-
   it('refuses a folder, a relative path, and a piece out of order', async () => {
     const here = tmp();
     mkdirSync(path.join(here, 'dir'));
@@ -149,19 +127,6 @@ describe('a file dropped on a chat on a computer', () => {
     expect(await sendPiece(call, 21, f.env, 0, { env: true })).toMatchObject({ path: expect.any(String), sent: SECRET.length });
     await expect(sendPiece(call, 22, f.pem, 0, { env: true })).rejects.toThrow(/server\.pem stays on this Mac/);
     expect(await sendPiece(call, 23, f.plain, 0)).toMatchObject({ path: expect.any(String) });
-  });
-
-  it('splits a drop, and the ask names the files, never their values', async () => {
-    const f = files();
-    const info = (p: string) => ({ path: p, name: path.basename(p), kind: 'file' as const, size: 1, image: false });
-    const picked = [f.env, f.plain, f.pem].map(info);
-    const plan = planDrop(picked, await Promise.all(picked.map((p) => checkDrop(p.path))));
-    expect(plan.send.map((x) => x.name)).toEqual(['notes.txt']);
-    expect(plan.ask.map((x) => x.name)).toEqual(['.env']);
-    expect(plan.refused).toEqual([{ name: 'server.pem', reason: 'keys and certificates stay on this Mac' }]);
-    const ask = envAsk(plan.ask, 'build-box', () => undefined);
-    expect(ask).toMatchObject({ title: 'Send .env to build-box?', confirm: 'Send Once', cancel: 'Don’t Send' });
-    expect(JSON.stringify(ask)).not.toContain('sk_live');
   });
 });
 

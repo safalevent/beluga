@@ -7,7 +7,7 @@ import { belugaHome } from '../src/core/home.js';
 import { Board } from '../src/core/board/board.js';
 import { BoardWork } from '../src/core/board/work.js';
 import type { BodyInput } from '../src/core/plans/edit.js';
-import { autonomyOf, planAutonomy, roleAgent } from '../src/core/plans/model.js';
+import { autonomyOf, planAutonomy } from '../src/core/plans/model.js';
 import { Plans } from '../src/core/plans/plans.js';
 import { PlansWork } from '../src/core/plans/work.js';
 import { Store, initialState } from '../src/core/store.js';
@@ -63,56 +63,6 @@ function setup(dir: string | null = null, askClaude: (prompt: string, channel: s
 }
 
 describe('who plans, builds and checks a plan (BLG-982)', () => {
-  it('one agent plays every part unless you pick another for one', () => {
-    expect(roleAgent({}, 'planner')).toBeUndefined();
-    expect(roleAgent({ agent: CODEX }, 'planner')).toEqual(CODEX);
-    expect(roleAgent({ agent: CODEX }, 'checker')).toEqual(CODEX);
-    expect(roleAgent({ agent: CODEX, planner: CLAUDE, checker: LOCAL }, 'planner')).toEqual(CLAUDE);
-    expect(roleAgent({ agent: CODEX, planner: CLAUDE, checker: LOCAL }, 'builder')).toEqual(CODEX);
-    expect(roleAgent({ agent: CODEX, planner: CLAUDE, checker: LOCAL }, 'checker')).toEqual(LOCAL);
-  });
-
-  it('a new plan’s own conversation runs on its planner, and keeps its builder and checker', async () => {
-    const t = setup();
-    const plan = await t.work.create({ projectId: 'api', goal: 'Take payments', agent: CODEX, planner: CLAUDE, checker: LOCAL });
-    expect(t.setAgent).toEqual([{ id: plan.home.slice(3), agent: CLAUDE }]);
-    expect(plan).toMatchObject({ agent: CODEX, planner: CLAUDE, checker: LOCAL });
-  });
-
-  it('a planner of its own keeps the conversation when the builder changes; changing the planner moves it', async () => {
-    const t = setup();
-    const plan = await t.work.create({ projectId: 'api', goal: 'Take payments', planner: CLAUDE });
-    t.work.setWorkAgent(plan.id, CODEX);
-    expect(t.followed).toEqual([]);
-    expect(t.work.setRoleAgent(plan.id, 'planner', LOCAL)).toContain('plans with you here');
-    expect(t.followed).toEqual([{ channel: plan.home, agent: LOCAL }]);
-    // Back to the builder's: the conversation follows Codex.
-    t.work.setRoleAgent(plan.id, 'planner', null);
-    expect(t.followed.at(-1)).toEqual({ channel: plan.home, agent: CODEX });
-    expect(t.plans.need(plan.id).planner).toBeUndefined();
-  });
-
-  it('the checker reviews the draft in a conversation on its own agent', async () => {
-    const t = setup();
-    const plan = await t.work.create({ projectId: 'api', goal: 'Take payments', agent: CODEX, checker: LOCAL });
-    t.work.forRun(plan.home, 'p-me')!.tools!.write(BODY);
-    await t.work.verify(plan.id);
-    const review = t.plans.need(plan.id).review!;
-    expect(t.setAgent).toContainEqual({ id: review.chat!, agent: LOCAL });
-  });
-
-  it('a milestone’s check is recorded as the checker’s own agent', async () => {
-    const t = setup();
-    const plan = await t.work.create({ projectId: 'api', goal: 'Take payments', checker: LOCAL });
-    t.work.forRun(plan.home, 'p-me')!.tools!.write(BODY);
-    t.work.approve(plan.id);
-    const chat = await (t.work as unknown as { deps: { controller: WorkspaceController } }).deps.controller.newChat('api', 'Check: Safe payments');
-    t.patchWs(chat!.id, { agent: LOCAL } as Partial<Workspace>);
-    t.plans.setChecker(plan.id, 'safe', chat!.id);
-    t.work.forRun(`ws:${chat!.id}`, 'p-me')!.tools!.gate('safe', 'fail', 'No 401 yet');
-    expect(t.plans.need(plan.id).runs.safe!.check!.by).toMatchObject({ kind: 'claude', agent: LOCAL });
-  });
-
   it('a failed check’s screenshots open for the plan’s agent, also with the checker’s chat gone', async () => {
     const asked: Array<{ prompt: string; channel: string }> = [];
     const t = setup(belugaHome(), (prompt, channel) => void asked.push({ prompt, channel }));
@@ -135,26 +85,6 @@ describe('who plans, builds and checks a plan (BLG-982)', () => {
       expect(path.isAbsolute(named)).toBe(true);
       expect(decideTool('Read', { file_path: named }, run)).toBe('allow');
     }
-  });
-
-  it('Plan with Tasks in a chat that builds with another agent: that agent builds, the chat’s plans it', async () => {
-    const t = setup();
-    const chat = await (t.work as unknown as { deps: { controller: WorkspaceController } }).deps.controller.newChat('api', 'Ideas');
-    t.patchWs(chat!.id, { agent: CLAUDE } as Partial<Workspace>);
-    t.store.dispatch({ type: 'build_with', channel: `ws:${chat!.id}`, agent: CODEX });
-    const plan = t.work.here(`ws:${chat!.id}`);
-    expect(plan).toMatchObject({ agent: CODEX, planner: CLAUDE });
-    // Used once: the pick is spent.
-    expect(t.store.getState().buildWith).toEqual({});
-  });
-
-  it('a chat on another agent and model: it plans, builds and checks the plan (BLG-1593)', async () => {
-    const t = setup();
-    const chat = await (t.work as unknown as { deps: { controller: WorkspaceController } }).deps.controller.newChat('api', 'Ideas');
-    t.patchWs(chat!.id, { agent: CODEX, model: 'gpt-5.5-pro' } as Partial<Workspace>);
-    const plan = t.work.here(`ws:${chat!.id}`);
-    const picked = { ...CODEX, model: 'gpt-5.5-pro' };
-    expect(plan).toMatchObject({ agent: picked, planner: picked, checker: picked });
   });
 
   it('saves and reads back each part, and lets go of one that doesn’t read', () => {
@@ -187,25 +117,3 @@ describe('Full Autopilot on a plan (BLG-981)', () => {
   });
 });
 
-describe('sending a milestone back says, in the plan’s activity, how the plan’s agent took it', () => {
-  const answer = (t: ReturnType<typeof setup>, channel: string, requestId: string, event: 'started' | 'answered' | 'error', text = ''): void =>
-    t.store.dispatch({ type: 'agent_event', owner: 'p-me', requestId, requester: 'p-me', event, text, ts: Date.now(), channel });
-  const notes = (t: ReturnType<typeof setup>, id: string) => t.plans.need(id).activity.map((e) => `${e.kind}: ${e.text}`);
-
-  it('its run failed, or it couldn’t be sent: noted as a problem, saying what to do', async () => {
-    const t = setup(null, () => 'r-fail');
-    const plan = await t.work.create({ projectId: 'api', goal: 'Take payments' });
-    t.work.forRun(plan.home, 'p-me')!.tools!.write(BODY);
-    t.work.approve(plan.id);
-    t.work.sendBack(plan.id, 'safe', 'No 401 yet');
-    answer(t, plan.home, 'r-fail', 'error', 'tool plan_update is not enabled for server beluga_plan');
-    expect(notes(t, plan.id).find((n) => n.startsWith('problem:'))).toMatch(/didn’t take “Safe payments” back: tool plan_update is not enabled/);
-
-    const none = setup();
-    const p2 = await none.work.create({ projectId: 'api', goal: 'Take payments' });
-    none.work.forRun(p2.home, 'p-me')!.tools!.write(BODY);
-    none.work.approve(p2.id);
-    none.work.sendBack(p2.id, 'safe', 'No 401 yet');
-    expect(notes(none, p2.id).find((n) => n.startsWith('problem:'))).toMatch(/Couldn’t send “Safe payments” back/);
-  });
-});

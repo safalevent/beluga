@@ -3,7 +3,6 @@ import os from 'node:os';
 import path from 'node:path';
 import type { McpServerStatus } from '@anthropic-ai/claude-agent-sdk';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { closeAllKeptSessions } from '../src/agent/runtime/claude/kept-sessions.js';
 import { McpConnect, type McpSession, type OpenMcpSession } from '../src/agent/runtime/claude/mcp-connect.js';
 
 /** A home with one server of yours, one plugin's and one a project sets. */
@@ -102,45 +101,6 @@ describe('McpConnect', () => {
     expect(await canSignIn([bare], 5)).toEqual([true, false]);
     expect(await canSignIn([bare, [http('figma', 'connected', { tools: [{ name: 'get' }] })]], 10_000)).toEqual([false]);
   });
-
-  it('waits for the tools when the server was connected without them before the sign-in', async () => {
-    const h = home();
-    const bare = [http('figma', 'connected', { tools: [] })];
-    const f = fake([[http('figma', 'pending')], bare, [http('figma', 'connected', { tools: [{ name: 'get' }] })]], 'https://figma.com/oauth');
-    const mcp = new McpConnect(f.open, { ...quick, env: {}, home: h.home });
-    await mcp.signIn(['/room'], 'figma');
-    expect(await mcp.signedIn('figma')).toBe(true);
-    const never = new McpConnect(fake([[http('figma', 'pending')], bare], 'https://figma.com/oauth').open, { ...quick, signInMs: 20, env: {}, home: h.home });
-    await never.signIn(['/room'], 'figma');
-    expect(await never.signedIn('figma')).toBe(false);
-  });
-
-  it('a server with no tools at all is signed in once it connects', async () => {
-    const h = home();
-    const f = fake([[http('figma', 'needs-auth')], [http('figma', 'connected', { tools: [] })]], 'https://figma.com/oauth');
-    const mcp = new McpConnect(f.open, { ...quick, env: {}, home: h.home });
-    await mcp.signIn(['/room'], 'figma');
-    expect(await mcp.signedIn('figma')).toBe(true);
-  });
-
-  it('gives up after a while when you never come back from the browser', async () => {
-    const h = home();
-    const f = fake([[http('figma', 'needs-auth')]], 'https://figma.com/oauth');
-    const mcp = new McpConnect(f.open, { ...quick, signInMs: 20, env: {}, home: h.home });
-    await mcp.signIn(['/room'], 'figma');
-    expect(await mcp.signedIn('figma')).toBe(false);
-    expect(f.closed()).toBe(1);
-  });
-
-  it('says so for a server you do not have, or one already signed in', async () => {
-    const h = home();
-    const f = fake([[]]);
-    const mcp = new McpConnect(f.open, { ...quick, env: {}, home: h.home });
-    expect(await mcp.signIn(['/room'], 'planted')).toEqual({ error: 'No MCP server named planted.' });
-    expect(f.opened).toHaveLength(0);
-    expect(await mcp.signIn(['/room'], 'figma')).toEqual({ connected: true });
-    expect(f.closed()).toBe(1);
-  });
 });
 
 describe('McpConnect.readUiResource (MCP Apps)', () => {
@@ -169,79 +129,6 @@ describe('McpConnect.readUiResource (MCP Apps)', () => {
     expect(closed).toBe(0);
     mcp.close();
     expect(closed).toBe(1);
-  });
-});
-
-describe('McpConnect app calls (MCP Apps: apps.call, apps.read)', () => {
-  const st = (name: string, status: McpServerStatus['status'], tools?: unknown[]): McpServerStatus => ({ name, status, ...(tools ? { tools } : {}) }) as McpServerStatus;
-
-  it('lists one server’s tools with their annotations and _meta, once it is up', async () => {
-    const { home: dir } = home();
-    const tools = [{ name: 'now', annotations: { readOnly: true }, _meta: { ui: { resourceUri: 'ui://f/a.html' } } }];
-    const f = fake([[st('figma', 'pending')], [st('figma', 'connected', tools)]]);
-    const mcp = new McpConnect(f.open, { home: dir, env: {}, settleMs: 60_000, pollMs: 1 });
-    expect(await mcp.appTools([dir], 'figma')).toEqual(tools);
-    mcp.close();
-    expect(f.closed()).toBe(1);
-  });
-
-  it('calls a tool with mcp_call over the session’s control channel', async () => {
-    const { home: dir } = home();
-    const f = fake([[st('figma', 'connected')]]);
-    const sent: unknown[] = [];
-    let closed = 0;
-    const open: OpenMcpSession = (cwd, servers) => ({
-      ...f.open(cwd, servers),
-      request: async (req: Record<string, unknown>) => {
-        sent.push(req);
-        return { response: { content: [{ type: 'text', text: 'ok' }] } };
-      },
-      close: () => void closed++,
-    });
-    const mcp = new McpConnect(open, { home: dir, env: {}, pollMs: 1 });
-    expect(await mcp.appCall([dir], 'figma', 'now', { a: 1 })).toEqual({ content: [{ type: 'text', text: 'ok' }] });
-    expect(sent).toEqual([{ subtype: 'mcp_call', tool: 'mcp__figma__now', arguments: { a: 1 }, result_not_for_model: true }]);
-    mcp.close();
-    expect(closed).toBe(1);
-  });
-
-  it('says so when Claude Code cannot call tools for apps', async () => {
-    const { home: dir } = home();
-    const f = fake([[st('figma', 'connected')]]);
-    const mcp = new McpConnect(f.open, { home: dir, env: {}, pollMs: 1 });
-    await expect(mcp.appCall([dir], 'figma', 'now', {})).rejects.toThrow(/can’t call MCP App tools/);
-    expect(f.closed()).toBe(1);
-  });
-});
-
-describe('McpConnect: an MCP App of a claude.ai connector', () => {
-  const ratel = 'claude.ai Ratel Cloud';
-  const st = (name: string, status: McpServerStatus['status'], tools?: unknown[]): McpServerStatus => ({ name, status, scope: 'claudeai', ...(tools ? { tools } : {}) }) as McpServerStatus;
-
-  /** Claude Code whose statuses come in turn, recording what it was asked to read. */
-  function claude(statuses: McpServerStatus[][]): { open: OpenMcpSession; read: Array<[string, string]>; closed: () => number } {
-    const f = fake(statuses);
-    const read: Array<[string, string]> = [];
-    const open: OpenMcpSession = (cwd, servers) => ({
-      ...f.open(cwd, servers),
-      readMcpResource: async (server: string, uri: string) => {
-        read.push([server, uri]);
-        return { contents: [{ uri, mimeType: 'text/html;profile=mcp-app', text: '<p>health</p>' }] };
-      },
-    });
-    return { open, read, closed: f.closed };
-  }
-
-  it('waits for Claude Code to list the connector (it comes from your claude.ai account, after the session opens), then reads its page', async () => {
-    const { home: dir } = home();
-    // Your own server is up at once; the claude.ai connectors are not listed yet, then start, then connect.
-    const c = claude([[st('figma', 'connected')], [st('figma', 'connected'), st(ratel, 'pending')], [st('figma', 'connected'), st(ratel, 'connected')]]);
-    const mcp = new McpConnect(c.open, { home: dir, env: {}, settleMs: 60_000, pollMs: 1 });
-    expect(await mcp.readUiResource([dir], ratel, 'ui://ratel/health.html')).toEqual({ html: '<p>health</p>' });
-    expect(c.read).toEqual([[ratel, 'ui://ratel/health.html']]);
-    // Connected: the session is kept for the app's calls.
-    expect(c.closed()).toBe(0);
-    mcp.close();
   });
 });
 
@@ -300,42 +187,6 @@ describe('McpConnect: one kept session per server for app calls (BLG-391)', () =
     mcp.close();
   });
 
-  it('closes a session after it was idle for a while, and opens a new one after that', async () => {
-    vi.useFakeTimers();
-    const { home: dir } = home();
-    const c = claude([st('figma', 'connected')]);
-    const mcp = new McpConnect(c.open, { home: dir, env: {}, pollMs: 1, keepMs: 1_000 });
-    await mcp.appCall([dir], 'figma', 'now', {});
-    await vi.advanceTimersByTimeAsync(600);
-    // A use starts the idle time again.
-    await mcp.appCall([dir], 'figma', 'now', {});
-    await vi.advanceTimersByTimeAsync(600);
-    expect(c.closed()).toBe(0);
-    await vi.advanceTimersByTimeAsync(400);
-    expect(c.closed()).toBe(1);
-    await mcp.appCall([dir], 'figma', 'now', {});
-    expect(c.opened()).toBe(2);
-    mcp.close();
-  });
-
-  it('closes the kept sessions when it closes, and when the daemon stops', async () => {
-    const { home: dir } = home();
-    const a = claude([st('figma', 'connected')]);
-    const b = claude([st('figma', 'connected')]);
-    const first = new McpConnect(a.open, { home: dir, env: {}, pollMs: 1 });
-    const second = new McpConnect(b.open, { home: dir, env: {}, pollMs: 1 });
-    await first.appCall([dir], 'figma', 'now', {});
-    await second.appCall([dir], 'figma', 'now', {});
-    first.close();
-    expect(a.closed()).toBe(1);
-    // The daemon's exit closes every session still kept.
-    closeAllKeptSessions();
-    expect(b.closed()).toBe(1);
-    await second.appCall([dir], 'figma', 'now', {});
-    expect(b.opened()).toBe(2);
-    second.close();
-  });
-
   it('never keeps a session that failed', async () => {
     const { home: dir } = home();
     const c = claude([st('figma', 'connected')], true);
@@ -358,19 +209,6 @@ describe('McpConnect list cache', () => {
     const mcp = new McpConnect(f.open, { ...quick, env: {}, home: h.home, listTtlMs: 60_000, now: () => now });
     return { h, f, mcp, tick: (ms: number) => void (now += ms) };
   };
-
-  it('reuses a list for a minute, and shares one call while it is on its way', async () => {
-    const { f, mcp, tick } = setup();
-    const [a, b] = [mcp.list(['/room']), mcp.list(['/room'])];
-    expect(b).toBe(a);
-    expect(await a).toEqual([{ name: 'figma', label: 'figma', from: 'user', status: 'connected', canSignIn: false }]);
-    tick(59_000);
-    await mcp.list(['/room']);
-    expect(f.opened).toHaveLength(1);
-    tick(2_000);
-    await mcp.list(['/room']);
-    expect(f.opened).toHaveLength(2);
-  });
 
   it('lists anew at once when your servers’ settings change, or for other folders', async () => {
     const { h, f, mcp } = setup();

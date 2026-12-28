@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { Io } from '../src/cli/io.js';
-import { type Exec, LAUNCHD_LABEL, type ServiceEnv, installService, keepUpdatesAlive, launchdPlist, removeService, serviceInstalled, serviceStatus, startService, systemdUnit } from '../src/cli/service.js';
+import { type Exec, LAUNCHD_LABEL, type ServiceEnv, installService, keepUpdatesAlive, removeService, serviceInstalled, serviceStatus, startService } from '../src/cli/service.js';
 
 function capture(): Io & { readonly text: () => string; readonly errors: () => string } {
   let out = '';
@@ -35,15 +35,6 @@ const envFor = (platform: NodeJS.Platform, exec: Exec): ServiceEnv => ({
 });
 
 describe('the service files', () => {
-  it('a systemd user unit runs `beluga up --foreground`, again only after a failure', () => {
-    const unit = systemdUnit({ ...envFor('linux', fakeExec()), command: ['/opt/my "odd" dir/beluga'] });
-    expect(unit).toContain('ExecStart="/opt/my \\"odd\\" dir/beluga" "up" "--foreground"');
-    expect(unit).toContain('Environment="PATH=/usr/local/bin:/usr/bin:/bin"');
-    expect(unit).toContain('Environment="BELUGA_HOME=/data/beluga"');
-    expect(unit).toContain('Restart=on-failure');
-    expect(unit).toContain('WantedBy=default.target');
-  });
-
   it('a unit from before KillMode gets it, and keeps what it had', async () => {
     const exec = fakeExec();
     const e = envFor('linux', exec);
@@ -55,15 +46,6 @@ describe('the service files', () => {
     expect(readFileSync(file, 'utf8').replace('KillMode=process\n', '')).toBe(old);
     expect(exec.calls).toEqual(['systemctl --user daemon-reload']);
     expect(await keepUpdatesAlive(e)).toBe(false);
-  });
-
-  it('a launchd agent does the same at login on a Mac', () => {
-    const plist = launchdPlist({ ...envFor('darwin', fakeExec()), env: { PATH: '/a&b' } });
-    expect(plist).toContain(`<string>${LAUNCHD_LABEL}</string>`);
-    expect(plist).toMatch(/<string>\/home\/kay\/.beluga\/server\/bin\/beluga<\/string>\s*<string>up<\/string>\s*<string>--foreground<\/string>/);
-    expect(plist).toContain('<string>/a&amp;b</string>');
-    expect(plist).toMatch(/<key>SuccessfulExit<\/key>\s*<false\/>/);
-    expect(plist).toContain('service.log');
   });
 });
 

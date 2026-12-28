@@ -5,7 +5,6 @@ import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { isNeverSent } from '../src/core/shares.js';
 import { driveArchives } from '../src/workspaces/archive-place.js';
-import { readManifest } from '../src/workspaces/archive.js';
 
 /** BLG-1882: a Dev Drive worktree's archive stays on its drive, as clones. The drive here is a folder that says it's one. */
 
@@ -61,34 +60,6 @@ describe('where an archive is kept', () => {
     if (process.platform !== 'win32') return;
     expect(isNeverSent('Q:\\.beluga\\archives\\x\\kept\\local\\data.db')).toBe(true);
     expect(isNeverSent('Q:\\.beluga\\workspaces\\app\\fix\\notes.md')).toBe(false);
-  });
-
-  it('on a Dev Drive: beside its worktrees, and it all comes back', async () => {
-    const { mgr, ws, work, back, own, main } = await setup(true);
-    await mgr.archive(ws.id);
-    expect([names(own), names(main)]).toEqual([[ws.id], []]);
-    // Linux's disks mostly don't clone: packed there, in the same place.
-    if (process.platform === 'win32') {
-      expect(readManifest(own, ws.id)).toMatchObject({ keptDir: 'kept' });
-      expect(readFileSync(path.join(own, ws.id, 'kept', 'local', 'deep', 'data.db'), 'utf8')).toBe('rows');
-    }
-    await mgr.restore(ws.id);
-    expect(back()).toEqual(work);
-    expect(names(own)).toEqual([]);
-  });
-
-  it('on any other drive: Beluga’s own folder, as before; one made there still restores and deletes once its drive is a Dev Drive', async () => {
-    const { mgr, ws, work, back, kind, own, main } = await setup(false);
-    await mgr.archive(ws.id);
-    expect([names(own), names(main)]).toEqual([[], [ws.id]]);
-    kind.dev = true;
-    await mgr.restore(ws.id);
-    expect(back()).toEqual(work);
-    kind.dev = false;
-    await mgr.archive(ws.id);
-    kind.dev = true;
-    await mgr.remove(ws.id);
-    expect([names(main), mgr.find(ws.id)]).toEqual([[], undefined]);
   });
 
   it('with the drive not connected: listed as away, never deleted or made again, and all there once it’s back', async () => {

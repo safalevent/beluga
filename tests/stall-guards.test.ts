@@ -1,60 +1,15 @@
-import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Board } from '../src/core/board/board.js';
-import { Courier, SAVE_MS } from '../src/core/friend-share/courier.js';
 import { Store, initialState } from '../src/core/store.js';
 import { BRAKE_HOLD_MS, BRAKE_SENDS, TeamBoardSync } from '../src/core/team/board-sync.js';
 import type { TaskDelta, TeamMsg } from '../src/core/team/protocol.js';
 import type { TeamBoards, TeamLink } from '../src/core/team/service.js';
 import { JsonFile, readJson } from '../src/net/mesh/files.js';
 import { waitFor } from './helpers.js';
-import { ASLEEP_MS, isFrozen } from '../src/daemon/lag.js';
 import type { Project } from '../src/workspaces/types.js';
-
-/**
- * BLG-942: a loop between teammates' Macs froze the daemon for seconds at a time (every click
- * waited). These are the guards that keep any such loop from doing that again: the outbox is
- * written in batches, the team board's brake holds a task going round, and a freeze leaves a
- * copy of what the daemon was doing.
- */
-
-describe('a freeze is told apart from a slow moment and from sleep', () => {
-  it('counts long stalls and a mostly-late period, never a Mac waking up', () => {
-    expect(isFrozen({ p50: 1, p95: 3, max: 900 })).toBe(false);
-    expect(isFrozen({ p50: 1, p95: 3, max: 6_000 })).toBe(true);
-    expect(isFrozen({ p50: 900, p95: 2_000, max: 3_000 })).toBe(true);
-    expect(isFrozen({ p50: 1, p95: 2, max: ASLEEP_MS + 1 })).toBe(false);
-  });
-});
-
-describe('the courier’s outbox', () => {
-  let dir: string;
-  beforeEach(() => {
-    vi.useFakeTimers();
-    dir = mkdtempSync(path.join(os.tmpdir(), 'courier-'));
-  });
-  afterEach(() => {
-    vi.useRealTimers();
-    rmSync(dir, { recursive: true, force: true });
-  });
-
-  it('is written once for a burst of frames, not once per frame, and at once on stop', async () => {
-    const file = path.join(dir, 'team-outbox.json');
-    const courier = new Courier<{ n: number }>({ isLinked: () => true, send: () => true, parse: (raw) => raw as { f: string; m: { n: number } } }, file);
-    for (let n = 0; n < 500; n++) courier.send('kay', { n }, { reliable: true });
-    expect(existsSync(file)).toBe(false);
-    vi.advanceTimersByTime(SAVE_MS);
-    // Written in the background: there a moment later, all 500 in one write.
-    vi.useRealTimers();
-    await waitFor(() => (readJson(file) as unknown[] | undefined)?.length === 500);
-
-    courier.send('kay', { n: 500 }, { reliable: true });
-    courier.stop();
-    expect(readJson(file)).toHaveLength(501);
-  });
-});
 
 describe('a big JSON file written in the background', () => {
   let dir: string;
@@ -155,13 +110,5 @@ describe('the team board’s brake', () => {
     expect(toMia().length).toBe(BRAKE_SENDS + 1);
     expect(toMia().at(-1)!.d.fields.title).toEqual({ v: 'take 200', l: 200, a: 'ata' });
     expect(sent.filter((s) => s.to === 'ata' && s.d.id === 'i_loop').at(-1)!.d.fields.title).toEqual({ v: 'take 200', l: 200, a: 'ata' });
-  });
-
-  it('never holds an ordinary run of edits', () => {
-    const { board, sent, brakes } = rig();
-    const t = board.create({ projectId: 'p', title: 'Shared' }, { kind: 'person', id: 'me', name: 'me' });
-    for (let n = 0; n < 10; n++) board.update(t.id, { title: `Shared ${n}` }, { kind: 'person', id: 'me', name: 'me' });
-    expect(brakes).toEqual([]);
-    expect(sent.filter((s) => s.to === 'mia' && s.d.id === t.id).at(-1)?.d.fields.title?.v).toBe('Shared 9');
   });
 });

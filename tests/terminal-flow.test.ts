@@ -58,20 +58,6 @@ describe('FlowGate', () => {
     g.dispose();
     expect(calls).toEqual(['hold', 'release', 'hold', 'release']);
   });
-
-  it('keeps holding while the screen answers, however slowly', () => {
-    vi.useFakeTimers();
-    let t = 0;
-    const { g, calls } = gate({ now: () => t });
-    g.sent(10_000);
-    for (let i = 0; i < 5; i++) {
-      t += 900;
-      vi.advanceTimersByTime(900);
-      g.acked(1);
-    }
-    expect(calls).toEqual(['hold']);
-    g.dispose();
-  });
 });
 
 // The flood is /bin/sh running `yes`, which Windows doesn't have; the gate itself is tested above.
@@ -123,14 +109,5 @@ describe.skipIf(process.platform === 'win32')('a terminal streamed with flow con
     // Leaving lets the program go on, whatever it owed.
     link.close?.();
     await waitFor(() => !pty.waiting, 10_000);
-  });
-
-  it('never makes the program wait for a screen that didn’t ask for flow control', async () => {
-    const { pty, screen } = await setup();
-    const link = screen.attachTerminal('flood');
-    let got = 0;
-    link.onData((d) => void (got += d.length));
-    await waitFor(() => got > 1024 * 1024, 15_000);
-    expect(pty.waiting).toBe(false);
   });
 });

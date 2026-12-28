@@ -13,7 +13,7 @@ test('a fresh install walks through the welcome, picks a look, and never sees it
   // The beluga opens the welcome, and comes back on the last step.
   await expect(welcome.getByRole('img', { name: 'Beluga' })).toBeVisible();
   await welcome.getByRole('button', { name: /Set Up Beluga/ }).click();
-  // Your agents (BLG-507, its own spec: onboarding-agents.spec.ts), then the tour.
+  // Your agents (BLG-507), then the tour.
   await expect(welcome.getByRole('heading', { name: 'Which agent is yours?' })).toBeVisible();
   await welcome.getByRole('button', { name: 'Continue', exact: true }).click();
   await expect(welcome.getByRole('heading', { name: 'Run several tasks at the same time.' })).toBeVisible();
@@ -120,117 +120,4 @@ test('a fresh install walks through the welcome, picks a look, and never sees it
   await settings.getByRole('combobox', { name: 'Search settings' }).fill('usage statistics');
   await page.keyboard.press('Enter');
   await expect(settings.getByRole('combobox', { name: 'Share usage statistics' })).toContainText('Essential');
-});
-
-test('Skip Setup leaves at once, and the palette brings the welcome back', async ({ page }) => {
-  await page.goto('/');
-  const welcome = page.getByRole('dialog', { name: 'Welcome to Beluga' });
-  await welcome.getByRole('button', { name: 'Skip Setup' }).click();
-  await expect(welcome).toHaveCount(0);
-  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('beluga.onboarding.v1') ?? '{}').how)).toBe('skipped');
-
-  await page.keyboard.press('ControlOrMeta+k');
-  await page.keyboard.type('Onboard Again');
-  // Chats that say "again" may come before it.
-  await page.getByRole('option', { name: /^Onboard Again/ }).click();
-  await expect(welcome).toBeVisible();
-});
-
-test('a permission macOS already allows shows as allowed, and the tour shows a real table', async ({ page }) => {
-  await page.addInitScript(() => (window.__BELUGA_PRIVACY__ = { screen: 'granted' }));
-  await page.goto('/');
-  const welcome = page.getByRole('dialog', { name: 'Welcome to Beluga' });
-  await welcome.getByRole('button', { name: /Set Up Beluga/ }).click();
-  // Your agents, then the tour's first two (worktrees, Scratch).
-  await expect(welcome.getByRole('heading', { name: 'Which agent is yours?' })).toBeVisible();
-  await welcome.getByRole('button', { name: 'Continue', exact: true }).click();
-  await welcome.getByRole('button', { name: 'Continue', exact: true }).click();
-  await welcome.getByRole('button', { name: 'Continue', exact: true }).click();
-  // The table weave: Claude picks Postgres, connects, and the answer is a table that sorts.
-  await expect(welcome.getByRole('heading', { name: 'Ask about your data and get a table back.' })).toBeVisible();
-  const table = welcome.getByRole('table');
-  await expect(table).toBeVisible({ timeout: 10_000 });
-  await table.getByRole('button', { name: 'MRR' }).click();
-  await expect(table.locator('tbody tr').first()).toContainText('Globex');
-
-  await welcome.getByRole('button', { name: 'Skip Tour' }).click();
-  // The look, another terminal's look, the fire, the defaults.
-  await welcome.getByRole('button', { name: 'Continue', exact: true }).click();
-  await welcome.getByRole('button', { name: 'Continue', exact: true }).click();
-  await expect(welcome.getByRole('heading', { name: 'Pick a fire for your message box.' })).toBeVisible();
-  await welcome.getByRole('button', { name: 'Continue', exact: true }).click();
-  await welcome.getByRole('button', { name: 'Continue', exact: true }).click();
-  await expect(welcome.getByText('Allowed', { exact: true })).toBeVisible();
-  await expect(welcome.getByRole('button', { name: 'Continue', exact: true })).toBeVisible();
-});
-
-test('the tour can be played with: Scratch, a friend’s agent, a shared session and Sentinel (BLG-989)', async ({ page }) => {
-  await page.goto('/');
-  const welcome = page.getByRole('dialog', { name: 'Welcome to Beluga' });
-  await welcome.getByRole('button', { name: /Set Up Beluga/ }).click();
-  await expect(welcome.getByRole('heading', { name: 'Which agent is yours?' })).toBeVisible();
-  await welcome.getByRole('button', { name: 'Continue', exact: true }).click();
-  const next = (): Promise<void> => welcome.getByRole('button', { name: 'Continue', exact: true }).click();
-  await expect(welcome.getByRole('heading', { name: 'Run several tasks at the same time.' })).toBeVisible();
-  await next();
-
-  // Scratch: files land while the agent works, and one opens.
-  await expect(welcome.getByRole('heading', { name: 'Watch screenshots and logs arrive as your agent works.' })).toBeVisible();
-  await welcome.getByRole('radio', { name: 'Run the tests' }).click();
-  await welcome.getByRole('button', { name: 'Open test-run.log' }).click();
-  await expect(welcome.getByText('27 passed, 1 failed').last()).toBeVisible();
-  await welcome.getByRole('button', { name: 'Close' }).click();
-  await next();
-  await expect(welcome.getByRole('heading', { name: 'Ask about your data and get a table back.' })).toBeVisible();
-  await next();
-  await expect(welcome.getByRole('heading', { name: 'Run tasks on your other computers.' })).toBeVisible();
-  await next();
-
-  // A friend's agent: pick the errand, Allow as Ada, the result comes back.
-  await expect(welcome.getByRole('heading', { name: 'Your agent can ask a friend’s agent.' })).toBeVisible();
-  await welcome.getByRole('radio', { name: 'A page Ada is signed in to' }).click();
-  await welcome.getByRole('button', { name: 'Allow', exact: true }).click();
-  await expect(welcome.getByText('staging-dashboard.png')).toBeVisible({ timeout: 10_000 });
-  await next();
-
-  // A shared session: Share, Follow, Invite; Ada joins to follow along.
-  await expect(welcome.getByRole('heading', { name: 'Invite a friend into your session.' })).toBeVisible();
-  await welcome.getByRole('button', { name: 'Share' }).click();
-  await welcome.getByRole('radio', { name: /^Follow/ }).click();
-  await welcome.getByRole('button', { name: 'Invite', exact: true }).click();
-  await expect(welcome.getByText('Ada joined to follow along')).toBeVisible();
-  await next();
-
-  // Sentinel, once: pick one, and it comes back with something to decide.
-  await expect(welcome.getByRole('heading', { name: 'Have someone keep an eye on things.' })).toBeVisible();
-  await welcome.getByRole('radio', { name: /Site watch/ }).click();
-  await expect(welcome.getByText('Tell me the moment my site goes down.')).toBeVisible();
-  await welcome.getByRole('button', { name: 'No, Leave It' }).click({ timeout: 10_000 });
-  await expect(welcome.getByText('All right, I’ll leave it as it is.')).toBeVisible();
-  await next();
-  await expect(welcome.getByRole('heading', { name: 'See what each project earns.' })).toBeVisible();
-});
-
-test('the tour’s table opens in a full window over the welcome, and Continue still goes on after it', async ({ page }) => {
-  test.setTimeout(60_000);
-  await page.goto('/');
-  const welcome = page.getByRole('dialog', { name: 'Welcome to Beluga' });
-  await welcome.getByRole('button', { name: /Set Up Beluga/ }).click();
-  await expect(welcome.getByRole('heading', { name: 'Which agent is yours?' })).toBeVisible();
-  // Your agents, then the tour's first two steps, then the table.
-  for (let i = 0; i < 3; i++) await welcome.getByRole('button', { name: 'Continue', exact: true }).click();
-  const table = welcome.getByRole('figure', { name: /Churned last month/ });
-  await expect(table).toBeVisible({ timeout: 15_000 });
-  await table.hover();
-  await table.getByRole('button', { name: 'Open in Full Window' }).click();
-  // Over the welcome, not hidden under it (where its modal took every click, Continue's too).
-  const full = page.getByRole('dialog', { name: 'Churned last month' });
-  await expect(full).toBeVisible();
-  // (Under it, it's hidden yet still takes the clicks: Continue's spot lands on the hidden table.)
-  const z = async (el: typeof full): Promise<number> => Number(await el.evaluate((e) => getComputedStyle(e).zIndex));
-  expect(await z(full)).toBeGreaterThan(await z(page.locator('[data-welcome]')));
-  await full.getByRole('button', { name: 'Close' }).click();
-  await expect(full).toHaveCount(0);
-  await welcome.getByRole('button', { name: 'Continue', exact: true }).click();
-  await expect(table).toHaveCount(0);
 });

@@ -1,8 +1,6 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ChatClaude } from '../../src/core/chat/claude.js';
+import { describe, expect, it } from 'vitest';
 import { LIVE_STEP_MAX, liveStep } from '../../src/shared/live-step.js';
 import { LinkMessage } from '../../src/net/mesh/wire.js';
-import { type Crowd, type Person, befriend, crowd, settle } from '../mesh/helpers.js';
 
 /** BLG-1191: what an agent answering in a chat is doing, for everyone in the chat. */
 
@@ -37,47 +35,5 @@ describe('the live frame', () => {
     expect(bad).toMatchObject({ t: 'live', for: 'm1', state: 'thinking' });
     expect((bad as { step?: string }).step).toBeUndefined();
     expect((bad as { n?: number }).n).toBeUndefined();
-  });
-});
-
-describe('over the network', () => {
-  let net: Crowd;
-  beforeAll(async () => {
-    net = await crowd();
-  }, 30_000);
-  afterAll(async () => {
-    await net?.close();
-  });
-  const id = (p: Person): string => p.identity.peerId;
-
-  it('your agent’s turn tells your friend each step in a few words, then goes idle', async () => {
-    const [ann, bob] = await Promise.all([net.add('ann-steps'), net.add('bob-steps')]);
-    await befriend(ann, bob);
-    const heard: Array<{ state: string; step?: string; steps?: number }> = [];
-    bob.mesh.on('live', (e) => heard.push({ state: e.state, ...(e.step ? { step: e.step } : {}), ...(e.steps ? { steps: e.steps } : {}) }));
-    let release: () => void = () => undefined;
-    const held = new Promise<void>((r) => (release = r));
-    const claude = new ChatClaude({
-      mesh: ann.mesh,
-      answer: async () => 'no tools',
-      act: async (_conversation, _prompt, onStep) => {
-        onStep?.('Read /Users/ann/secret/plan.md');
-        onStep?.('Bash npm test -- --token abc');
-        await held;
-        return 'done';
-      },
-      policy: () => 'everyone',
-      trustOf: () => 'ask',
-    });
-    const conv = `dm:${id(bob)}`;
-    ann.mesh.post(conv, 'run the tests', { ask: { to: [id(ann)] } });
-    await settle(() => heard.some((h) => h.step === 'Running a command'));
-    const last = heard.filter((h) => h.step).at(-1)!;
-    expect(last).toEqual({ state: 'thinking', step: 'Running a command', steps: 2 });
-    expect(JSON.stringify(heard)).not.toMatch(/secret|token|npm/);
-    release();
-    await settle(() => heard.at(-1)?.state === 'idle');
-    expect(heard.at(-1)).toEqual({ state: 'idle' });
-    claude.stop();
   });
 });

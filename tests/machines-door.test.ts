@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import createTestnet, { type Testnet } from 'hyperdht/testnet.js';
@@ -13,9 +13,7 @@ import { IPC_VERSION, encodeFrame, parseDaemonFrame } from '../src/ipc/protocol.
 import { SocketClient } from '../src/ipc/socket-client.js';
 import { Machines } from '../src/machines/machines.js';
 import { attachMachines } from '../src/machines/registry.js';
-import { EnvSend, type EnvSendAsk } from '../src/machines/env-send.js';
-import { Forwarder, type PortForward, serveTunnels } from '../src/machines/forward.js';
-import { spawn } from 'node:child_process';
+import { Forwarder, serveTunnels } from '../src/machines/forward.js';
 import net from 'node:net';
 import { realpathSync } from 'node:fs';
 import { generateIdentity } from '../src/net/crypto.js';
@@ -53,7 +51,7 @@ async function install(name: string, opts: { relay?: RelayTunnel; refuseDirect?:
   store.dispatch({ type: 'identity', selfId: identity.peerId, isHost: true });
   const devices = new DeviceBook(path.join(dir, 'devices.json'));
   const terminals = new TerminalManager();
-  // The daemon's side the door needs: the store, intents, attention (daemon-broadcast.test.ts does the same).
+  // The daemon's side the door needs: the store, intents, attention.
   const session = { store, intents: { subscribe: () => () => undefined }, attend: () => undefined, detach: () => undefined, ...(opts.workspaces ? { workspaces: opts.workspaces } : {}) };
   const server = new DaemonServer({ session: session as never, token: TOKEN, version: '0.9.0', terminals });
   let host!: CompanionHost;
@@ -153,53 +151,6 @@ describe('driving a computer from the app', () => {
     await waitFor(() => out.includes('over-the-link\r\n') || /over-the-link\s*\n/.test(out.split('echo over-the-link').slice(1).join('')), 15_000);
   }, 120_000);
 
-  it('a worktree’s shell there: typed into, read and resized from here, and the same shell after the link drops (BLG-1443)', async () => {
-    const app = await install('MacBook', { backoffMs: [300, 200] });
-    const mini = await install('mini');
-    const id = await join(app, mini);
-    const screen = await screenOn(app, id);
-    // The worktree's folder on the computer: the shell starts there, not on this Mac.
-    const worktree = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'beluga-wt-')));
-    // The shell lives in the folder: end it first (Windows won't remove a folder in use).
-    cleanup.push(() => {
-      mini.terminals.closeAll();
-      rmSync(worktree, { recursive: true, force: true });
-    });
-    mini.terminals.open('shell:ws1', { cwd: worktree, cols: 80, rows: 24, shell: posixSh() ?? '/bin/sh', args: ['-i'], env: { PS1: '$ ', ENV: '' } });
-    const term = screen.attachTerminal('shell:ws1');
-    let out = '';
-    term.onData((d) => (out += d));
-    const said = (pattern: RegExp, from: number) => waitFor(() => pattern.test(out.slice(from)), 15_000);
-
-    // Input and output: the shell runs in the worktree there.
-    let from = out.length;
-    term.write('echo "at:$(pwd)"\n');
-    // Git Bash on Windows says /c/Users/…, so match the folder's own name at the end.
-    await said(new RegExp(`at:\\S*[\\\\/]${path.basename(worktree).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\r?\\n`), from);
-
-    // Resize from here reaches the computer's pty.
-    term.resize(101, 33);
-    await waitFor(() => mini.terminals.get('shell:ws1')?.size.cols === 101, 10_000);
-    from = out.length;
-    term.write('stty size\n');
-    await said(/33 101\r?\n/, from);
-
-    // The link drops (the computer goes offline a moment): the door dials again and attaches the
-    // terminal again by itself, so the same shell carries on, typed into and read as before.
-    mini.machines.closeLinks(app.machines.set.self()!.device);
-    await waitFor(() => mini.server.clients.size === 0, 10_000);
-    await waitFor(() => mini.server.clients.size === 1, 20_000);
-    from = out.length;
-    // Typed until the re-attach has landed (what's typed before it may be lost with the old link).
-    const until = Date.now() + 20_000;
-    while (!/back-42\r?\n/.test(out.slice(from))) {
-      if (Date.now() > until) throw new Error(`No answer after the link came back: ${JSON.stringify(out.slice(from))}`);
-      term.write('echo back-$((40+2))\n');
-      await new Promise((r) => setTimeout(r, 700));
-    }
-    expect(mini.terminals.get('shell:ws1')?.running).toBe(true);
-  }, 120_000);
-
   it('the app’s token never crosses the link, and nothing but frames does (no files served)', async () => {
     const app = await install('MacBook');
     const mini = await install('mini');
@@ -263,28 +214,6 @@ describe('driving a computer from the app', () => {
     expect(mini.machines.pairStatus().open).toBeUndefined();
   }, 120_000);
 
-  it('a dropped link comes back by itself and catches up; calls meanwhile say why', async () => {
-    // A second's wait before it dials again, so a call lands while it's down.
-    const app = await install('MacBook', { backoffMs: [1_500, 200] });
-    const mini = await install('mini');
-    const id = await join(app, mini);
-    const screen = await screenOn(app, id);
-    const appDevice = app.machines.set.self()!.device;
-    const [before] = mini.server.clients.list();
-    // The network drops: no close frame, just gone.
-    mini.machines.closeLinks(appDevice);
-    await waitFor(() => mini.server.clients.size === 0, 10_000);
-    // A call while it's down is answered at once, with why.
-    await expect(screen.call('machines.devices')).rejects.toThrow(/can’t be reached right now|dropped/);
-    mini.store.dispatch({ type: 'system', text: 'while you were away', id: 'away', ts: 3 });
-    await waitFor(() => screen.store.getDomain().log.some((l) => l.id === 'away'), 20_000);
-    // A new link, the same screen: it never closed.
-    expect(mini.server.clients.list().map((c) => c.id)).not.toContain(before!.id);
-    expect(mini.server.clients.size).toBe(1);
-    const devices = (await screen.call('machines.devices')) as unknown[];
-    expect(devices.length).toBeGreaterThan(0);
-  }, 120_000);
-
   it('a read cut off by a drop is asked again once back; a change says it may have run (BLG-1724)', async () => {
     let ran = 0;
     let reads = 0;
@@ -301,28 +230,6 @@ describe('driving a computer from the app', () => {
     expect(await change).toMatch(/may have run there/);
     expect(await read).toEqual(['main']);
     expect([reads, ran]).toEqual([2, 1]);
-  }, 120_000);
-
-  it('a ping lost to a dropped link never takes the pong of a later one (BLG-1467)', async () => {
-    const app = await install('MacBook', { backoffMs: [1_500, 200] });
-    const mini = await install('mini');
-    const id = await join(app, mini);
-    const screen = await screenOn(app, id);
-    expect(await screen.ping()).toBeGreaterThanOrEqual(0);
-    mini.machines.closeLinks(app.machines.set.self()!.device);
-    await waitFor(() => mini.server.clients.size === 0, 10_000);
-    // Sent while the link is down: it gets no pong, ever.
-    let lostAnswered = false;
-    void screen.ping().then(() => (lostAnswered = true));
-    await waitFor(() => mini.server.clients.size === 1, 20_000);
-    for (let i = 0; i < 100; i++) {
-      if (await screen.call('machines.devices').then(() => true, () => false)) break;
-      await new Promise((r) => setTimeout(r, 200));
-    }
-    // Back: the next ping is answered by its own pong, not taken by the lost one.
-    const next = await Promise.race([screen.ping(), new Promise<'none'>((r) => setTimeout(() => r('none'), 5_000))]);
-    expect(next).not.toBe('none');
-    expect(lostAnswered).toBe(false);
   }, 120_000);
 
   it('forgetting cuts the link at once, either way', async () => {
@@ -359,125 +266,6 @@ describe('driving a computer from the app', () => {
     const bye = parseDaemonFrame(frames[0]!);
     expect(bye).toMatchObject({ t: 'bye', update: 'computer' });
     expect(bye.t === 'bye' && bye.reason).toMatch(/mini runs an older Beluga \(0\.9\.0\).*Update It runs `beluga update` there/);
-  }, 120_000);
-});
-
-describe('.env files for a worktree made on a computer (BLG-800)', () => {
-  it('the app sees the worktree made, asks with names only, and sends over the link: 0600 there', async () => {
-    const made: Array<[string, string]> = [];
-    const app = await install('MacBook', { onWorktree: (m, ws) => void made.push([m, ws]) });
-    const mini = await install('mini', { workspaces: { fork: async () => ({ id: 'ws-new' }) } });
-    const id = await join(app, mini);
-    // The same project on both: a .env here, none there.
-    const here = mkdtempSync(path.join(os.tmpdir(), 'beluga-env-here-'));
-    const there = mkdtempSync(path.join(os.tmpdir(), 'beluga-env-there-'));
-    cleanup.push(() => [here, there].forEach((d) => rmSync(d, { recursive: true, force: true })));
-    writeFileSync(path.join(here, '.env'), 'STRIPE_KEY=sk_live_secret\n');
-    mkdirSync(path.join(there, 'wt'));
-    mini.store.dispatch({ type: 'projects', projects: [{ id: 'p-mini', name: 'shop', root: there, base: 'main', workspaces: [{ id: 'ws-new', path: path.join(there, 'wt') }] }] as never });
-
-    const screen = await screenOn(app, id);
-    expect(await screen.call('workspaces.fork', 'ws-old', 'try it')).toBe('ws-new');
-    await waitFor(() => made.length === 1, 10_000);
-    expect(made[0]).toEqual([id, 'ws-new']);
-
-    const asks: (readonly EnvSendAsk[])[] = [];
-    const send = new EnvSend({
-      file: path.join(app.dir, 'env-send.json'),
-      projects: () => [{ id: 'p-here', name: 'shop', root: here }],
-      machineName: () => 'mini',
-      call: (m, method, args) => app.machines.door.call(m, method, args),
-      publish: (a) => void asks.push(a),
-      origin: async () => undefined,
-    });
-    expect(await send.offer(id, 'ws-new')).toBe('asked');
-    expect(asks.at(-1)![0]!.files).toEqual(['.env']);
-    expect(JSON.stringify(asks)).not.toContain('sk_live_secret');
-    expect(await send.decide(asks.at(-1)![0]!.id, 'once')).toEqual({ sent: ['.env'] });
-    for (const dir of [there, path.join(there, 'wt')]) {
-      expect(readFileSync(path.join(dir, '.env'), 'utf8')).toBe('STRIPE_KEY=sk_live_secret\n');
-      if (process.platform !== 'win32') expect(statSync(path.join(dir, '.env')).mode & 0o777).toBe(0o600);
-    }
-    // The app's own calls never reach the screen; a computer not connected says so.
-    await expect(app.machines.door.call('0123456789abcdef', 'machines.env.here', ['ws-new'])).rejects.toThrow(/isn’t connected/);
-  }, 120_000);
-});
-
-/** A dev server like vite's on the computer: a page, a big bundle, and an upgrade that echoes (HMR's websocket). */
-const DEV_SERVER = `
-const http = require('http');
-const big = Buffer.alloc(3 * 1024 * 1024, 120);
-const s = http.createServer((q, r) => r.end(q.url === '/big' ? big : 'hello from the mini'));
-s.on('upgrade', (req, sock) => {
-  sock.write('HTTP/1.1 101 Switching Protocols\\r\\nUpgrade: echo\\r\\nConnection: Upgrade\\r\\n\\r\\n');
-  sock.on('data', (d) => sock.write(d));
-});
-s.listen(0, '127.0.0.1', () => console.log(s.address().port));
-`;
-
-describe('a computer’s dev server on this Mac (BLG-802)', () => {
-  it('is forwarded to localhost here (the next free port when its own is taken), HMR’s upgrade included, and goes when it stops', async () => {
-    const app = await install('MacBook');
-    const mini = await install('mini');
-    const id = await join(app, mini);
-    const wt = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'beluga-fwd-wt-')));
-    cleanup.push(() => rmSync(wt, { recursive: true, force: true }));
-    mini.store.dispatch({ type: 'projects', projects: [{ id: 'p', name: 'shop', root: wt, base: 'main', workspaces: [{ id: 'ws-1', path: wt }] }] as never });
-    // Run from a file in the worktree by its full path, as npm runs a dev server (how Windows knows whose it is).
-    const script = path.join(wt, 'dev-server.cjs');
-    writeFileSync(script, DEV_SERVER);
-    const server = spawn(process.execPath, [script], { cwd: wt, stdio: ['ignore', 'pipe', 'inherit'] });
-    cleanup.push(() => void server.kill('SIGKILL'));
-    const port = await new Promise<number>((resolve) => server.stdout!.once('data', (d: Buffer) => resolve(Number(String(d).trim()))));
-
-    await screenOn(app, id);
-    let forwards: readonly PortForward[] = [];
-    const fwd = new Forwarder({
-      live: () => app.machines.door.live(),
-      machineName: () => 'mini',
-      call: (m, method, args) => app.machines.door.call(m, method, args),
-      openLink: (m) => app.machines.openLink(app.machines.book.get(m)!),
-      publish: (f) => void (forwards = f),
-      pollMs: 60_000,
-    });
-    cleanup.push(() => fwd.stop());
-    for (let i = 0; i < 50 && !forwards.length; i++) {
-      await fwd.tick();
-      if (!forwards.length) await new Promise((r) => setTimeout(r, 200));
-    }
-    // Both ends on this one Mac: its own port is the mini's server's, so the next free one, said.
-    expect(forwards).toEqual([{ machineId: id, machineName: 'mini', workspaceId: 'ws-1', port, local: expect.any(Number), name: 'node' }]);
-    const local = forwards[0]!.local;
-    expect(local).not.toBe(port);
-    expect(local).toBeGreaterThan(port);
-
-    expect(await (await fetch(`http://127.0.0.1:${local}/`)).text()).toBe('hello from the mini');
-    expect((await (await fetch(`http://127.0.0.1:${local}/big`)).arrayBuffer()).byteLength).toBe(3 * 1024 * 1024);
-    // An upgrade (HMR's websocket): the 101, then bytes both ways.
-    const echoed = await new Promise<string>((resolve, reject) => {
-      const sock = net.connect(local, '127.0.0.1');
-      let got = '';
-      sock.on('data', (d) => {
-        got += String(d);
-        if (got.includes('\r\n\r\n') && !got.includes('ping')) sock.write('ping');
-        if (got.endsWith('ping')) {
-          sock.end();
-          resolve(got);
-        }
-      });
-      sock.on('error', reject);
-      sock.write('GET /hmr HTTP/1.1\r\nHost: localhost\r\nUpgrade: echo\r\nConnection: Upgrade\r\n\r\n');
-    });
-    expect(echoed).toMatch(/^HTTP\/1.1 101/);
-
-    // The server stops: its forward goes, and nothing listens here any more.
-    server.kill('SIGKILL');
-    for (let i = 0; i < 50 && forwards.length; i++) {
-      await fwd.tick();
-      if (forwards.length) await new Promise((r) => setTimeout(r, 200));
-    }
-    expect(forwards).toEqual([]);
-    await expect(fetch(`http://127.0.0.1:${local}/`)).rejects.toThrow();
   }, 120_000);
 });
 

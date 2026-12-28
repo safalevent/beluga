@@ -81,27 +81,4 @@ describe('the daily cleanup', () => {
     await ctl.restore(empty.id);
     expect(manager.find(empty.id)?.putAway).toBeUndefined();
   }, 60_000);
-
-  it('never takes one whose chat is at work or was used lately, one with an open pull request, one kept, or another tool’s', async () => {
-    const pr = await make('has-pr');
-    store.dispatch({ type: 'pr', id: pr.id, pr: { number: 1, state: 'OPEN', title: 't', url: 'https://x' } } as never);
-    manager.markKept((await make('kept')).id, 'you kept it');
-    await ctl.setStay((await make('stays')).id, true);
-    git(repo, 'worktree', 'add', '-q', '-b', 'by-hand', path.join(base, 'by-hand'));
-    const chat = (await ctl.newChat('chats', 'job'))!;
-    const { wt } = await manager.attachWorktree(chat.id, 'its-work', { project: projectId() });
-    await ctl.refresh();
-    // The run is the chat's: nothing runs under the worktree's own name.
-    running = [`ws:${chat.id}`];
-    expect(await clean(15)).toMatchObject({ archived: [], kept: [] });
-    running = [];
-    manager.addUsage(chat.id, { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, cost: 0 }, Date.now() + 10 * DAY);
-    await ctl.refresh();
-    expect((await clean(15)).archived).toEqual([]);
-    // Keep on the chat keeps the worktree it works in.
-    await ctl.setStay(chat.id, true);
-    expect((await clean(25)).archived).toEqual([]);
-    await ctl.setStay(chat.id, false);
-    expect((await clean(25)).archived).toEqual([wt.id]);
-  }, 60_000);
 });

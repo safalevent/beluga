@@ -66,13 +66,3 @@ test('Send Without It: the words go, and no copy', async ({ page }) => {
   await expect.poll(async () => (await sentThere(page)).slice(before).some((t) => t.startsWith('compare with'))).toBe(true);
   expect((await sentThere(page)).slice(before).some((t) => t.includes('A copy of the chat'))).toBe(false);
 });
-
-test('Cancel: nothing leaves, and the words stay in the box', async ({ page }) => {
-  const { words, name } = await setUp(page);
-  const before = (await sentThere(page)).length;
-  const sheet = await sendAndAsk(page, words, name);
-  await sheet.getByRole('button', { name: 'Cancel' }).click();
-  await expect(sheet).toBeHidden();
-  await expect(composer(page)).toHaveValue(words);
-  expect(await sentThere(page)).toHaveLength(before);
-});

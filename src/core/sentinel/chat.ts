@@ -17,6 +17,7 @@ import { chatFits, chatLimitMessage } from '../../shared/chat-limit.js';
 import { SENTINEL_CHAT_DIR, SENTINEL_CHAT_WORK_DIR } from './chat-folder.js';
 import { type BotAsk, FIRST_SENTINEL_CHAT, type Mind, type ModelChoice, SENTINEL_CHAT_ID, type SentinelChatPick, type SentinelChats as ChatsState, sentinelChatChannel, sentinelChatOf } from './model.js';
 import { botChatId } from './bot.js';
+import { type Tips, keptForGood } from './bot-tips.js';
 import { EMPTY_MIND, mindIn } from './mind.js';
 
 /**
@@ -87,6 +88,8 @@ interface Entry {
 interface ChatsFile {
   readonly chats: readonly Entry[];
   readonly active: string;
+  /** The tips given in the whole pod (bot-tips.ts). */
+  readonly tips?: Tips;
 }
 
 /** The most items kept of each chat's history. */
@@ -179,7 +182,8 @@ export class SentinelChats {
       const mind = mindIn(c.mind);
       return { id: c.id, createdAt: typeof c.createdAt === 'number' ? c.createdAt : 0, ...(typeof c.bot === 'string' ? { bot: c.bot } : {}), ...(ask ? { ask } : {}), ...(c.offered ? { offered: true as const } : {}), ...(mind ? { mind } : {}), ...noticedIn(c.noticed), ...pickIn(c), ...(typeof c.acting === 'string' ? { acting: c.acting } : {}), ...(typeof c.owed === 'string' ? { owed: c.owed } : {}), ...mendingIn(c.mending) };
     });
-    return withGeneral(chats, listed?.active, this.now);
+    const tips = listed?.tips;
+    return { ...withGeneral(chats, listed?.active, this.now), ...(typeof tips?.at === 'number' && typeof tips.no === 'number' ? { tips: { at: tips.at, no: tips.no } } : {}) };
   }
 
   private readState(id: string): Saved {
@@ -189,8 +193,8 @@ export class SentinelChats {
   }
 
   private save(list: ChatsFile): void {
-    this.list = list;
-    if (this.root) writeJson(path.join(this.root, 'chats.json'), list);
+    this.list = { ...(this.list.tips ? { tips: this.list.tips } : {}), ...list };
+    if (this.root) writeJson(path.join(this.root, 'chats.json'), this.list);
     this.deps.store.dispatch({ type: 'sentinel_chats', chats: this.state() });
   }
 
@@ -264,8 +268,25 @@ export class SentinelChats {
   /** It said this about itself now; the oldest of many are let go. */
   notice(sentinelId: string, key: string): void {
     this.own(sentinelId);
-    const all = Object.entries({ ...this.noticedOf(sentinelId), [key]: this.now }).sort((a, b) => b[1] - a[1]).slice(0, NOTICED_KEPT);
-    this.change(sentinelId, (c) => ({ ...c, noticed: Object.fromEntries(all) }));
+    const all = Object.entries({ ...this.noticedOf(sentinelId), [key]: this.now }).sort((a, b) => b[1] - a[1]);
+    const kept = [...all.filter(([k]) => keptForGood(k)), ...all.filter(([k]) => !keptForGood(k)).slice(0, NOTICED_KEPT)];
+    this.change(sentinelId, (c) => ({ ...c, noticed: Object.fromEntries(kept) }));
+  }
+
+  /** The tips given so far, by any of them. */
+  get tips(): Tips | undefined {
+    return this.list.tips;
+  }
+
+  /** One gave a tip now, or (`no`) you turned one down. */
+  tipped(no = false): void {
+    const was = this.list.tips;
+    this.save({ ...this.list, tips: no ? { at: was?.at ?? this.now, no: (was?.no ?? 0) + 1 } : { at: this.now, no: was?.no ?? 0 } });
+  }
+
+  /** One of them waits for you to say where it tells you. */
+  get asksReach(): boolean {
+    return this.list.chats.some((c) => c.ask?.offer === 'reach');
   }
 
   /** It starts a turn itself now, under this request: kept before it goes, across restarts too. */
@@ -531,7 +552,7 @@ function askIn(raw: BotAsk | undefined): BotAsk | undefined {
   if (!raw || typeof raw.id !== 'string' || typeof raw.text !== 'string' || typeof raw.at !== 'number' || !Array.isArray(raw.choices)) return undefined;
   const choices = raw.choices.filter((c) => typeof c === 'string' && c.trim());
   const does = Object.entries(raw.does ?? {}).filter((e): e is [string, string] => typeof e[1] === 'string' && choices.includes(e[0]));
-  return choices.length ? { id: raw.id, text: raw.text, choices, at: raw.at, ...(typeof raw.runId === 'string' ? { runId: raw.runId } : {}), ...(raw.offer === 'tile' || raw.offer === 'mend' ? { offer: raw.offer } : {}), ...(raw.does ? { does: Object.fromEntries(does) } : {}), ...(typeof raw.metric === 'string' ? { metric: raw.metric } : {}), ...(typeof raw.thought === 'string' ? { thought: raw.thought } : {}) } : undefined;
+  return choices.length ? { id: raw.id, text: raw.text, choices, at: raw.at, ...(typeof raw.runId === 'string' ? { runId: raw.runId } : {}), ...(raw.offer === 'tile' || raw.offer === 'mend' || raw.offer === 'reach' ? { offer: raw.offer } : {}), ...(raw.tip ? { tip: true as const } : {}), ...(raw.does ? { does: Object.fromEntries(does) } : {}), ...(typeof raw.metric === 'string' ? { metric: raw.metric } : {}), ...(typeof raw.thought === 'string' ? { thought: raw.thought } : {}) } : undefined;
 }
 
 function readJson<T>(file: string, fallback: T): T {

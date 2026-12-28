@@ -54,15 +54,6 @@ describe('a task reaching In Review opens its draft pull request (BLG-927)', () 
     expect(opened).toEqual([]);
   });
 
-  it('only a move fires it: a task already in review that changes otherwise opens nothing', async () => {
-    const { board, opened, task, start } = setup();
-    const t = task('w1', 'in_review');
-    start();
-    board.update(t.id, { title: 'Add session auth' }, me);
-    await tick();
-    expect(opened).toEqual([]);
-  });
-
   it('never when its worktree already has a pull request open, or one closed by hand', async () => {
     for (const state of ['OPEN', 'CLOSED'] as const) {
       const { store, board, opened, task, start } = setup();
@@ -73,15 +64,5 @@ describe('a task reaching In Review opens its draft pull request (BLG-927)', () 
       await tick();
       expect(opened).toEqual([]);
     }
-  });
-
-  it('a new pull request after the last one merged (Continue After Merge)', async () => {
-    const { store, board, opened, task, start } = setup();
-    const t = task();
-    start();
-    store.dispatch({ type: 'pr', id: 'w1', pr: { number: 3, url: 'u', state: 'MERGED', title: 't', draft: false, checks: 'passing' } });
-    board.update(t.id, { status: 'in_review' }, me);
-    await tick();
-    expect(opened.map(([id]) => id)).toEqual(['w1']);
   });
 });

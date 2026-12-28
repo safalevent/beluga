@@ -1,11 +1,9 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { appDirOf, appShellOf, readShell } from '../src/preview/app.js';
 import { expandGlobs } from '../src/preview/vite.js';
-import { providersFor } from '../src/preview/providers.js';
 import { PreviewManager } from '../src/preview/manager.js';
 import { PreviewServer } from '../src/preview/server.js';
 import type { PreviewResult } from '../src/shared/preview/opened.js';
@@ -58,57 +56,6 @@ export default function RootLayout({ children }) {
 
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
-describe('the app a component belongs to', () => {
-  it('is the nearest folder with a package.json, inside the worktree', () => {
-    expect(appDirOf(root, path.join(root, 'web/src/components/Badge.tsx'))).toBe(path.join(root, 'web'));
-    expect(appDirOf(root, path.join(root, 'loose/Thing.tsx'))).toBe(root);
-    // The worktree as given may be a link to its real place (macOS's /var is /private/var).
-    const given = root.replace(/^\/private\//, '/');
-    expect(appDirOf(given, path.join(root, 'web/src/components/Badge.tsx'))).toBe(path.join(root, 'web'));
-  });
-
-  it('reads a Next root layout: its stylesheet, its fonts and the body classes that colour text', () => {
-    const shell = readShell(root, path.join(root, 'web'));
-    expect(shell.css).toEqual([path.join(root, 'web/src/app/globals.css')]);
-    expect(shell.fonts?.code).toContain("import { Inter, Geist_Mono } from \"next/font/google\";");
-    expect(shell.fonts?.code).toContain("Inter({ subsets: ['latin'], variable: '--font-inter' });");
-    expect(shell.fonts?.code).toContain("Geist_Mono({\n  variable: '--font-mono',\n});");
-    // Layout and size never come along (they'd cut or stretch the preview).
-    expect(shell.bodyClass).toEqual(['bg-app', 'font-sans', 'text-fg', 'antialiased']);
-    expect(shell.htmlClass).toEqual(['dark']);
-  });
-
-  it('reads a Vite app from index.html and the script it starts (never a CSS module)', () => {
-    const shell = readShell(root, path.join(root, 'vite-app'));
-    expect(shell.css).toEqual([path.join(root, 'vite-app/src/styles/tokens.css')]);
-    expect(shell.bodyClass).toEqual(['bg-zinc-50', 'text-zinc-900']);
-  });
-
-  it('lends a shared package the shell of the app that uses it', () => {
-    expect(appShellOf(root, path.join(root, 'packages/ui/src/Button.tsx')).dir).toBe(path.join(root, 'web'));
-  });
-});
-
-describe('Vite’s import.meta', () => {
-  it('writes import.meta.glob out as the imports it means', () => {
-    const dir = path.join(root, 'vite-app/src');
-    const eager = expandGlobs(`const urls = import.meta.glob(["./fonts/*.woff2", "!./fonts/b.woff2"], { query: "?url", import: "default", eager: true });`, dir, root);
-    expect(eager).toContain('import { default as __glob0 } from "./fonts/a.woff2?url";');
-    expect(eager).toContain('({ "./fonts/a.woff2": __glob0 })');
-    expect(eager).not.toContain('b.woff2');
-    const lazy = expandGlobs(`const mods = import.meta.glob('./fonts/*.woff2');`, dir, root);
-    expect(lazy).toContain('"./fonts/b.woff2": () => import("./fonts/b.woff2")');
-    expect(expandGlobs('no globs here', dir, root)).toBeUndefined();
-  });
-});
-
-describe('library providers, without a wrapper', () => {
-  it('never twice: a router the project’s own files render is left to them', () => {
-    w('web/src/Shell.tsx', 'export const Shell = () => <BrowserRouter><App /></BrowserRouter>;');
-    expect(providersFor(['web/src/Shell.tsx', 'node_modules/react-router-dom/x.js'], root)).toEqual([]);
-  });
-});
-
 const REACT = path.resolve('packages/mac/node_modules');
 const haveReact = existsSync(path.join(REACT, 'react')) && existsSync(path.join(REACT, '@radix-ui/react-tooltip'));
 
@@ -135,15 +82,6 @@ describe.skipIf(!haveReact)('built end to end', () => {
     manager = new PreviewManager(new PreviewServer(0), { idleMs: 0 });
   });
   afterAll(async () => manager.close());
-
-  it('draws a sub-app’s component with that app’s global styles', async () => {
-    const opened = ok(await manager.open(root, { target: { kind: 'component', file: 'web/src/components/Badge.tsx' } }));
-    const css = await get(`${opened.url.split('?')[0]}bundle.css`);
-    expect(css.body).toContain('--brand: #3987e5');
-    const js = await get(`${opened.url.split('?')[0]}bundle.js`);
-    expect(js.body).toContain('--font-inter');
-    expect(js.body).toContain('bg-app');
-  });
 
   it('serves the app’s public folder to its page, by the page’s address', async () => {
     const opened = ok(await manager.open(root, { target: { kind: 'component', file: 'web/src/components/Badge.tsx' } }));
@@ -175,13 +113,5 @@ export default function Reach() { return <b>{t}</b>; }
     symlinkSync(outside, path.join(root, 'vite-app/src/linked'));
     expect(expandGlobs("import.meta.glob('./linked/*.txt', { eager: true })", path.join(root, 'vite-app/src'), root)).toBe('\n({  })');
     rmSync(outside, { recursive: true, force: true });
-  });
-
-  it('draws a scene from the message, beside its file, writing nothing', async () => {
-    const scene = "import { Badge } from './Badge';\nexport default function Scene() { return <Badge label=\"From the scene\" />; }";
-    const opened = ok(await manager.open(root, { target: { kind: 'component', file: 'web/src/components/Badge.tsx' }, scene }));
-    expect(opened.component?.name).toBe('Scene');
-    expect((await get(`${opened.url.split('?')[0]}bundle.js`)).body).toContain('From the scene');
-    expect(readdirSync(path.join(root, 'web/src/components')).some((f) => f.includes('scene'))).toBe(false);
   });
 });

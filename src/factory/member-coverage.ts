@@ -766,6 +766,7 @@ export const MEMBER: Record<Method, MemberSide> = {
   'triage.unsettle': 'owner',
   'triage.snooze': 'owner',
   'triage.wake': 'owner',
+  'triage.undo': 'owner',
   'triage.setAutoSettle': 'owner',
   'triage.mute': 'all',
   'triage.unmute': 'all',

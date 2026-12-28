@@ -1,7 +1,7 @@
 import { constants, copyFileSync, lstatSync, mkdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { ATTACHMENT_SCHEME, attachmentsDir, isPasteFile, ownAttachment } from './attachments.js';
-import { isSecretPath } from './shares.js';
+import { isSecretHere } from './shares.js';
 
 /**
  * What you sent your agent with a message, kept where it works: each image linked in it and each
@@ -40,7 +40,7 @@ export function sentFiles(prompt: string, selfId: string, dir = attachmentsDir()
   for (const m of prompt.matchAll(/^`([^`\n]+)`$/gm)) {
     const p = m[1]!;
     // A paste Beluga kept lives in its own folder (secret by place, not by what it holds): it's copied too (BLG-1248).
-    if (!path.isAbsolute(p) || (isSecretPath(p) && !isPasteFile(p, pastes))) continue;
+    if (!path.isAbsolute(p) || (isSecretHere(p) && !isPasteFile(p, pastes))) continue;
     const st = statSync(p, { throwIfNoEntry: false });
     if (st?.isFile() && st.size <= MAX_SENT_BYTES) add(path.basename(p), p);
   }

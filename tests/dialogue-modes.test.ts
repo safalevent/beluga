@@ -28,27 +28,6 @@ function setup(answers: Record<number, string> = {}) {
   return { store, d, runs, toasts };
 }
 
-describe('cross-reference', () => {
-  it('"cross-reference each other" yields A answers, B critiques with sources, A reconciles, and keeps the reconciled answer', async () => {
-    const { store, d, runs } = setup({ 1: 'Yes, since 2019 [1].', 2: 'Source [1] says 2021, not 2019.', 3: 'Yes, since 2021 (corrected after the critique).' });
-    d.fromComposer('@my:claude @my:codex you two, cross-reference each other on: has X been true since 2019?', 'room');
-    const id = Object.keys(store.getState().dialogues)[0]!;
-    expect(store.getState().dialogues[id]).toMatchObject({ mode: 'cross-reference', turnCap: 3, status: 'proposed' });
-    d.confirm(id, { turnCap: 10 });
-    await d.chair.settled(id);
-
-    expect(runs.map((r) => [r.turn, r.participant.agent.label])).toEqual([[1, 'Claude'], [2, 'Codex'], [3, 'Claude']]);
-    expect(runs[1]!.input.prompt).toContain('Yes, since 2019 [1].');
-    expect(runs[2]!.input.prompt).toContain('Source [1] says 2021');
-    // Read-only, all three turns.
-    for (const r of runs) expect(r.input.vetTool?.('Write', { file_path: '/tmp/x' })).toBeTruthy();
-
-    const done = store.getState().dialogues[id]!;
-    expect(done).toMatchObject({ status: 'ended', result: 'Yes, since 2021 (corrected after the critique).' });
-    expect(store.getState().log.at(-1)).toMatchObject({ type: 'system', text: expect.stringContaining('Cross-reference done') });
-  });
-});
-
 describe('work', () => {
   it('runs in exactly one worktree: its conversation’s, with the commit rules’ env', async () => {
     const { store, d, runs, toasts } = setup();

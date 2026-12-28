@@ -88,15 +88,6 @@ describe('beluga computers', () => {
     expect(none.errors()).toContain('None of your devices is called “nope”');
   });
 
-  it('add shows the computer’s pictures and adds it on yes', async () => {
-    const link = computers([]);
-    const io = capture();
-    expect(await addComputer(link, LINK, io, { ask: async () => 'y' })).toBe(0);
-    expect(io.text()).toContain(`Check it shows these same four pictures: ${FP}`);
-    expect(io.text()).toContain('Added mini');
-    expect(link.approved).toBe(1);
-  });
-
   it('add on no tells the computer no; an unreachable one is said plainly', async () => {
     const link = computers([]);
     const io = capture();

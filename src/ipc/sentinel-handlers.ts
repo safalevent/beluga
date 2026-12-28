@@ -119,7 +119,10 @@ const HERE = {
   'sentinel.coverSay': (s, msg) => needCoverHere(s).say(member(), memberName(), msg as unknown as CoverSayOf),
   'sentinel.coverTake': (s, runs) => needCoverHere(s).take(member(), runs),
   'sentinel.coverChunk': (s, token, n) => needCoverHere(s).chunk(token, n),
-  'sentinel.shareWith': (s, id, peer) => needWhales(s).share(needSentinel(s).need(id).id, peer),
+  'sentinel.shareWith': (s, id, peer, own) => {
+    const { id: sid } = needSentinel(s).need(id);
+    return own ? needWhales(s).giveOne(sid, peer, own.keep) : needWhales(s).share(sid, peer);
+  },
   'sentinel.shareAnswer': (s, offer, yes, version) => needWhales(s).answer(offer, yes, version),
   'sentinel.shareStop': (s, id) => needWhales(s).end(id),
   'sentinel.shareUse': (s, id, yes, version) => needWhales(s).use(id, yes, version),

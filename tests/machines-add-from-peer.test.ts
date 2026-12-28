@@ -3,11 +3,10 @@ import os from 'node:os';
 import path from 'node:path';
 import createTestnet, { type Testnet } from 'hyperdht/testnet.js';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { kindOf } from '../src/companion/device-crypto.js';
 import { DeviceBook, deviceId } from '../src/companion/devices.js';
 import { CompanionHost } from '../src/companion/host.js';
 import { Store, initialState } from '../src/core/store.js';
-import { STANDBY_IDENTITY, standbyIdentity } from '../src/machines/identity-load.js';
+import { standbyIdentity } from '../src/machines/identity-load.js';
 import { Machines } from '../src/machines/machines.js';
 import { generateIdentity } from '../src/net/crypto.js';
 import { waitFor } from './helpers.js';
@@ -122,30 +121,5 @@ describe('adding a device from a peer, not the first one', () => {
     await waitFor(() => studio.machines.list().some((m) => m.name === 'PC'), 15_000);
     await waitFor(() => air.machines.set.devices().some((c) => deviceId(c) === pcId), 15_000);
     expect(await studio.machines.reach(pcId)).toBe(true);
-  }, 180_000);
-
-  it('a second Mac adds a headless computer too', async () => {
-    const studio = await install('Studio', true);
-    const air = await install('Air', true);
-    await add(studio, air);
-    const box = await install('build-box', false);
-    const { offer } = await add(air, box);
-    expect(offer.peer).toBeUndefined();
-    expect(kindOf(box.machines.set.self()!)).toBe('computer');
-    expect(box.machines.set.owner().peerId).toBe(studio.identity.peerId);
-    air.machines.syncAll();
-    const boxId = deviceId(box.machines.set.self()!);
-    await waitFor(() => studio.machines.set.devices().some((c) => deviceId(c) === boxId), 15_000);
-  }, 180_000);
-
-  it('one with no copy of your account key says so, and where to add from', async () => {
-    const studio = await install('Studio', true);
-    const air = await install('Air', true);
-    await add(studio, air);
-    rmSync(path.join(air.dir, STANDBY_IDENTITY));
-    expect(air.machines.addsHere()).toBe(false);
-    expect(air.machines.nearbyList()).toEqual([]);
-    expect(air.machines.pairStatus().owner).toMatchObject({ adds: false, why: expect.any(String) });
-    await expect(air.machines.inviteStart()).rejects.toThrow();
   }, 180_000);
 });

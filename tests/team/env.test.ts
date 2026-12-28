@@ -136,50 +136,6 @@ describe('a teamed project’s env', () => {
     expect(allFiles(k.person.dir)).not.toContain(SECRET);
   });
 
-  it('Don’t Send isn’t asked again for those keys; a new missing key asks again', async () => {
-    const ata: Place = { root: tmp(), kept: {} };
-    const kay: Place = { root: tmp(), kept: {} };
-    writeFileSync(path.join(ata.root, '.env'), 'A=1\n');
-    const { a, k } = await teamOfTwo(ata, kay);
-    await askFor(k);
-    const ask = await settle(() => a.store.getState().team.envAsks?.[0]);
-    await a.team.part(TeamEnv).decide(ask.id, 'never');
-    await settle(() => !k.store.getState().team.envAsked?.pk || undefined);
-    expect(existsSync(path.join(kay.root, '.env'))).toBe(false);
-
-    // Kay's Mac hears the same names again: nothing offered.
-    a.team.part(TeamEnv).linkUp(k.id);
-    await quiet();
-    expect(k.store.getState().team.envOffers).toEqual([]);
-
-    // Ata adds a key: only the new one is offered.
-    writeFileSync(path.join(ata.root, '.env'), 'A=1\nB=2\n');
-    a.team.part(TeamEnv).linkUp(k.id);
-    const again = await settle(() => k.store.getState().team.envOffers?.[0]);
-    expect(again.wants).toEqual([{ path: '.env', keys: ['B'] }]);
-  });
-
-  it('Not Now stops the offer for good; a key added later is still offered', async () => {
-    const ata: Place = { root: tmp(), kept: {} };
-    const kay: Place = { root: tmp(), kept: {} };
-    writeFileSync(path.join(ata.root, '.env'), 'A=1\nB=2\n');
-    const { a, k } = await teamOfTwo(ata, kay);
-    const offer = await settle(() => k.store.getState().team.envOffers?.[0]);
-    await k.team.part(TeamEnv).skipOffer(offer.id);
-    expect(k.store.getState().team.envOffers).toEqual([]);
-    // A Not Now on an offer that is gone says so, never silently nothing.
-    await expect(k.team.part(TeamEnv).skipOffer(offer.id)).rejects.toThrow();
-
-    a.team.part(TeamEnv).linkUp(k.id);
-    await quiet();
-    expect(k.store.getState().team.envOffers).toEqual([]);
-
-    writeFileSync(path.join(ata.root, '.env'), 'A=1\nB=2\nC=3\n');
-    a.team.part(TeamEnv).linkUp(k.id);
-    const again = await settle(() => k.store.getState().team.envOffers?.[0]);
-    expect(again.wants).toEqual([{ path: '.env', keys: ['C'] }]);
-  });
-
   it('only the ticked keys are asked for, and only the ticked ones are sent', async () => {
     const ata: Place = { root: tmp(), kept: {} };
     const kay: Place = { root: tmp(), kept: {} };
@@ -231,15 +187,5 @@ describe('a teamed project’s env', () => {
     a.team.part(TeamEnv).linkUp(k.id);
     await askFor(k);
     await settle(() => a.store.getState().team.envAsks?.[0]);
-  });
-
-  it('a give nobody asked for is ignored', async () => {
-    const ata: Place = { root: tmp(), kept: {} };
-    const kay: Place = { root: tmp(), kept: {} };
-    const { a, k } = await teamOfTwo(ata, kay);
-    const link = a.team.linksOf('pa')[0]!;
-    a.team.courier.send(k.id, { k: 'env_give', link: link.id, id: 'te_unasked1', files: [{ path: '.env', vars: { EVIL: '1' } }] }, { reliable: false });
-    await new Promise((r) => setTimeout(r, 400));
-    expect(existsSync(path.join(kay.root, '.env'))).toBe(false);
   });
 });

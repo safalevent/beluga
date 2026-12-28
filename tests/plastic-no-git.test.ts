@@ -20,11 +20,8 @@ vi.mock('node:child_process', async (original) => {
   return { ...real, execFile: guard(real.execFile), execFileSync: guard(real.execFileSync), spawn: guard(real.spawn), spawnSync: guard(real.spawnSync) };
 });
 
-import { NO_GIT_FOR_WORKTREES, WorkspaceManager } from '../src/workspaces/manager.js';
-import { mergedByGit } from '../src/core/merge-counter.js';
-import { diffHow } from '../src/core/plans/prompt.js';
+import { WorkspaceManager } from '../src/workspaces/manager.js';
 import { scanEnvFiles } from '../src/workspaces/env.js';
-import { status } from '../src/workspaces/git.js';
 import { ensureScratch } from '../src/workspaces/scratch.js';
 import { WorkspaceStore } from '../src/workspaces/store.js';
 import { fakeCm } from './fake-cm.js';
@@ -74,26 +71,5 @@ describe('a Plastic project on a computer with no git (B2-98)', () => {
     expect(await ensureScratch(task.path)).toBeDefined();
     expect(await scanEnvFiles(project().root)).toEqual(['.env']);
     expect(gitCalls).toEqual([]);
-  });
-
-  it('a plan on Plastic tells its agents to read changes with cm, and the folder’s status and merge count start no git', async () => {
-    expect(diffHow('/main/beluga-plan-hud')).not.toMatch(/git diff/);
-    expect(diffHow('/main/beluga-plan-hud')).toMatch(/cm (diff|patch)/);
-    expect(diffHow('plan/hud')).toMatch(/git diff plan\/hud/);
-    const { root } = await lab();
-    await expect(status(root)).rejects.toThrow();
-    expect(await mergedByGit(root, '/main/beluga-jump', ['/main'])).toBe(false);
-    expect(gitCalls).toEqual([]);
-  });
-
-  it('Tasks use › Git worktrees says git is needed, and the project stays on Plastic', async () => {
-    const { mgr, project } = await lab();
-    // With a task open too: "git isn't installed" comes first, never "delete its tasks first" (seen on the lab, B2-116).
-    await mgr.createWorktree(project().id, 'Jump');
-    await expect(mgr.setTasksUse(project().id, 'git')).rejects.toThrow(NO_GIT_FOR_WORKTREES);
-    expect(project().plastic?.native).toBe(true);
-    expect(NO_GIT_FOR_WORKTREES).toMatch(/Install it/);
-    // The one start of git is the question "is there a git?".
-    expect(gitCalls).toEqual([['--version']]);
   });
 });

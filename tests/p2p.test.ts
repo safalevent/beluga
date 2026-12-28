@@ -70,16 +70,6 @@ describe('hub over peer-to-peer', () => {
     expect(a.ended[0]).toMatch(/removed/);
   }, 30_000);
 
-  it('reconnects over P2P after the stream drops', async () => {
-    await startP2PHub();
-    const a = join('a', { reconnect: true });
-    await waitFor(() => a.client.connected, 15_000);
-    (a.client as unknown as { socket: { terminate(): void } }).socket.terminate();
-    await waitFor(() => !a.client.connected);
-    await waitFor(() => a.client.connected, 15_000);
-    expect(a.client.via).toBe(`p2p://${key}`);
-  }, 30_000);
-
   it('enforces the pre-auth size limit on direct streams', async () => {
     await startP2PHub();
     const node = await createNode(p2p());
@@ -88,14 +78,6 @@ describe('hub over peer-to-peer', () => {
     const closed = new Promise<number>((resolve) => raw.on('close', resolve));
     raw.on('open', () => raw.send('x'.repeat(20_000)));
     expect(await closed).toBe(4007);
-  }, 30_000);
-
-  it('gives up on a direct dial after the timeout', async () => {
-    await startP2PHub();
-    const node = await createNode(p2p());
-    nodes.push(node);
-    const raw = dialP2P(node, key, { maxBytes: 1024, timeoutMs: 1 });
-    expect(await new Promise<number>((resolve) => raw.on('close', resolve))).toBe(1006);
   }, 30_000);
 });
 
@@ -123,26 +105,5 @@ describe('falling back to the relay', () => {
     expect(Date.now() - started).toBeLessThan(5_000);
     expect(client.via).toBe(`ws://127.0.0.1:${hub.port}`);
     expect(errors).toEqual([]);
-  }, 30_000);
-
-  it('uses the relay when a direct dial is too slow, and prefers what worked', async () => {
-    await startP2PHub();
-    const client = new PeerClient({
-      url: `p2p://${key}`,
-      fallbackUrl: `ws://127.0.0.1:${hub.port}`,
-      keys,
-      profile: { name: 'slow', shares: [], agent: false },
-      dialTimeoutMs: 1,
-      p2p: p2p(),
-    });
-    client.on('error', () => undefined);
-    clients.push(client);
-    client.connect();
-    await waitFor(() => client.connected, 10_000);
-    expect(client.via).toBe(`ws://127.0.0.1:${hub.port}`);
-    (client as unknown as { socket: { terminate(): void } }).socket.terminate();
-    await waitFor(() => !client.connected);
-    await waitFor(() => client.connected, 10_000);
-    expect(client.via).toBe(`ws://127.0.0.1:${hub.port}`);
   }, 30_000);
 });

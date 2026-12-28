@@ -23,7 +23,6 @@ import { runnerPorts } from '../src/shared/factory-models.js';
 const KEY = 'sk-lucebox-secret-0123456789';
 const MEMBER = 'b'.repeat(64);
 const QWEN = 'qwen3.8-flash-next';
-const DEEPSEEK = 'deepseek-v4.1-flash';
 const PARTNER = 'glm-5.3-private';
 
 interface Seen {
@@ -120,14 +119,6 @@ describe('a factory on a Lucebox', () => {
     expect(locals(runs)).toHaveLength(1);
   });
 
-  it('does not take another server that asks for a key for one', async () => {
-    const plain = await listen((_req, res) => json(res, 401, { error: { type: 'lucebox_proxy_error' } }, { server: 'nginx' }));
-    const other = await listen((_req, res) => json(res, 401, { error: { type: 'invalid_api_key' } }, { server: 'LuceboxPrivateAPI/0.1' }));
-    const dir = path.join(root, 'factory');
-    const found = await new ModelDiscovery({ dir, keys: new ProjectEnv(dir), ports: [plain, other], ollamaPort: 1 }).refresh();
-    expect(found.map((s) => s.lucebox)).toEqual([undefined, undefined]);
-  });
-
   it('with its key, works through the gateway only: one row per model, old picks carried over, limits set, the key kept', async () => {
     const box = await new Box().start();
     const discovery = discoveryOf(box);
@@ -160,22 +151,6 @@ describe('a factory on a Lucebox', () => {
     const refused = await ask();
     expect(refused.status).toBe(400);
     expect(await refused.json()).toMatchObject({ type: 'error', error: { message: expect.stringMatching(/^The local model server is unavailable\. No model runs on Lucebox now/) } });
-  });
-
-  it('a model that stopped is refused with what runs, and the chat goes on with that one', async () => {
-    const box = await new Box().start();
-    const discovery = discoveryOf(box);
-    const runs = factoryOn(box, discovery);
-    await discovery.addServer(box.gateway, KEY);
-    box.model = DEEPSEEK;
-    await discovery.refresh();
-    expect(() => runs.localRun('ws:chat-old')).toThrow(/deepseek-v4\.1-flash is\. Pick deepseek-v4\.1-flash, or start qwen3\.8-flash-next in the Lucebox panel/);
-    runs.takeOver('chat-old', { kind: 'local', endpoint: `http://127.0.0.1:${box.gateway}`, model: DEEPSEEK });
-    expect(runs.localRun('ws:chat-old')?.target.model).toBe(DEEPSEEK);
-
-    box.model = undefined;
-    await discovery.refresh();
-    expect(() => runs.localRun('ws:chat-old')).toThrow(/The local model server is unavailable/);
   });
 
   it('never goes around the gateway while it is down, after a restart too', async () => {

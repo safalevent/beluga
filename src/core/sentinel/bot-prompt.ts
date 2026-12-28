@@ -6,6 +6,7 @@ import { mannerLines } from './personality.js';
 import { isChoice } from './minds.js';
 import { type WhaleFile, whaleFilesLines } from './whale-file-model.js';
 import type { ModelChoice, Recipe, Sentinel } from './model.js';
+import { GET_WORDS, REACH_LINES, phoneLines, reachWords } from './bot-tips.js';
 import { FETCH_LINES, TILE_LINES, fence, howSentinelsWork, sentinelMaterial } from './prompt.js';
 
 /**
@@ -24,6 +25,8 @@ export interface BotBriefInput {
   readonly dashboards: string;
   /** It thinks by itself: the moments it set, one a line. */
   readonly ahead?: readonly string[];
+  /** A phone of the user's is paired (none said: not known here). */
+  readonly phone?: boolean;
   /** The names of the variables it holds itself. */
   readonly variables?: readonly string[];
   /** The user did not ask for this turn: it only looks (`look`), or it goes on with work that was asked for or set going (`work`). */
@@ -43,6 +46,12 @@ const CHAT_CAN: readonly string[] = [
   'You can do what any other chat of the user’s can: read their projects, run commands, search the web, use their tasks and the board (task_create, task_start), read and message their other chats, make and change other whales, and give work to other agents.',
   'You can also look at Beluga itself and change it: its settings and look, projects, worktrees, git, pull requests, CI, files, usage and more. Find the tool with beluga_find in plain words, then use it with beluga_call (mcp__beluga_app__*). Something risky shows the user a card first; a no is their answer. Say in a line what you changed.',
   'This chat is not in a project’s folder, so you don’t change a project’s files here. When something needs code changes, start a thread in that project (thread_start): it gets a worktree and an agent of its own, and its result comes back to you here.',
+];
+
+/** Asked what it can do: a few things that fit, not a list of everything. */
+const CAN_LINES: readonly string[] = [
+  'When they ask what you can do, or seem not to know, don’t list features. Look first, quickly: your job, your runs, their projects and what those use. Then say in one line what you do for them now, and offer two or three things that fit, one line each: something more in your own job, and something another whale could take on.',
+  `${GET_WORDS} End with sentinel_ask_user and those things as the answers to tap: what they pick, you set up at once, and then say in a line what they get. You don’t know their projects yet? Offer what suits your job.`,
 ];
 
 /** A turn the user did not ask for: what it can't do, said before it tries. */
@@ -80,6 +89,9 @@ export function botChatBrief(input: BotBriefInput): string {
     sentinelMaterial(s),
     `What you think with is theirs to choose, and it uses their plan: when they say so (“think harder”, “use a small model for your thoughts”, “Opus for the work”, “think by yourself more often”), set it with sentinel_update of your own id (thinks_with, thinks, on_its_own) and say in one line what it is now. ${mindWords(s)}`,
     ...learnedLines(s, true),
+    `You reach the user in: ${reachWords(s)}.`,
+    ...phoneLines(input.phone),
+    ...(input.nobodyAsked ? [] : [...REACH_LINES, ...CAN_LINES]),
     ...(input.ahead ? thinksLines(input.ahead) : []),
     `You remember your runs for: ${rememberWords(s.remember).toLowerCase()} (remember: days, 0 for everything). Pick what suits the job when you set yourself up: 7 for something that runs every few minutes, 30 for every hour, 90 for the rest, more only when they want the history.`,
     `<your_runs>\n${fence(input.runs).replace(/<\/?your_runs>/gi, '')}\n</your_runs>`,

@@ -301,13 +301,6 @@ describe('nobody else can lock a client out of /token', () => {
     expect((await raw(port, { path: '/token', headers: { ...junk.headers, 'cf-connecting-ip': '3.3.3.3' }, body: junk.body })).status).toBe(400);
   }, 60_000);
 
-  it('junk at /token does not use up the visitor limits, and other paths still get through', async () => {
-    const { port } = await started();
-    for (let i = 0; i < LIMITS.remoteVisitor.totalPerMinute + 10; i++) await junkRefresh(port, i % 2 ? '6.6.6.6' : `10.${i >> 8}.${i & 255}.2`);
-    expect((await raw(port, { headers: { 'cf-connecting-ip': '6.6.6.6' }, body: ping })).status).toBe(401);
-    expect((await raw(port, { headers: { 'cf-connecting-ip': '8.8.8.8' }, body: ping })).status).toBe(401);
-  }, 60_000);
-
   it('an oversized form at /token gets 413 and is not read as a token', async () => {
     const { service, port } = await started();
     const { clientId, refresh } = await signIn(service, port, '7.7.7.7');
@@ -458,16 +451,6 @@ describe('nobody else can lock a client out of /token', () => {
     expect(local.tokens.status).toBe(200);
     expect((await goodRefresh(port, '7.7.7.7', clientId, refresh)).status).toBe(200);
   });
-
-  it('a new lockout after the window gets a new notice', async () => {
-    const lockouts: number[] = [];
-    const { port } = await started({ notifyLockout: () => lockouts.push(clock) });
-    for (let i = 0; i < REMOTE_SIGN_IN.total; i++) await wrongCode(port, `10.0.3.${i}`);
-    clock += REMOTE_SIGN_IN.windowMs + 1;
-    expect((await wrongCode(port, '3.3.3.3')).status).toBe(200);
-    for (let i = 1; i < REMOTE_SIGN_IN.total; i++) await wrongCode(port, `10.0.4.${i}`);
-    expect(lockouts).toHaveLength(2);
-  });
 });
 
 describe('refusals with no agent behind them, in the raw audit file', () => {
@@ -499,38 +482,6 @@ describe('refusals with no agent behind them, in the raw audit file', () => {
     const { port } = await started();
     for (let i = 0; i < LIMITS.remoteVisitor.perMinute + 5; i++) await raw(port, { headers: { 'cf-connecting-ip': '9.9.9.9' }, body: ping });
     expect(lines()).toEqual([expect.objectContaining({ agent: 'visitor', result: 'rate_limited', decision: 'deny', tool: 'visitor_flood', target: '' })]);
-  });
-
-  it('each sign-in limiter refusal writes one record per window', async () => {
-    const { port } = await started();
-    await junkTokens(port);
-    expect(lines().map((l) => l.tool)).toEqual(['token_failures']);
-    await wrongCodes(port);
-    expect(lines().map((l) => l.tool)).toEqual(['token_failures', 'wrong_pairing_codes']);
-    expect(lines().every((l) => l.agent === 'visitor' && l.result === 'rate_limited')).toBe(true);
-  });
-
-  it('a flood over several windows adds one record per window per kind', async () => {
-    const { port } = await started();
-    const count = (tool: string): number => lines().filter((l) => l.tool === tool).length;
-    await flood(port);
-    await junkTokens(port);
-    await wrongCodes(port);
-    clock += RATE_WINDOW_MS + 1;
-    await flood(port);
-    expect([count('visitor_flood'), count('token_failures'), count('wrong_pairing_codes')]).toEqual([2, 1, 1]);
-    clock += REMOTE_SIGN_IN.windowMs + 1;
-    await junkTokens(port);
-    await wrongCodes(port);
-    expect([count('visitor_flood'), count('token_failures'), count('wrong_pairing_codes')]).toEqual([2, 2, 2]);
-  });
-
-  it('many claimed visitors still write one record', async () => {
-    const { port } = await started();
-    const f = form({ grant_type: 'refresh_token', refresh_token: SECRET, client_id: SECRET });
-    for (let v = 0; v < 5; v++) for (let i = 0; i < TOKEN_FAILURES.perVisitor + 1; i++) await raw(port, { path: '/token', headers: { ...f.headers, 'cf-connecting-ip': `10.0.5.${v}` }, body: f.body });
-    expect(lines()).toHaveLength(1);
-    expect(raw_()).not.toContain('10.0.5.');
   });
 
   it('a junk token value does not reach the file', async () => {

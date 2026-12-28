@@ -24,7 +24,7 @@ import {
   totalOf,
 } from '../../shared/view-spec.js';
 import { mentionsSecret } from '../../agent/policy.js';
-import { isSecretPath } from '../shares.js';
+import { isSecretPath, lookAhead } from '../shares.js';
 import { loadEnvFile } from '../env-vars.js';
 import { baseEnv } from '../peer-run.js';
 import { type FoundDatabase, databaseUrl, databaseUrlOf } from './database-url.js';
@@ -129,7 +129,7 @@ function askFor(source: Source): string | undefined {
 /** Why a source may never run here, if it may not. */
 export function refusal(source: Source, cwd?: string): string | undefined {
   const paths = 'path' in source ? [resolvePath(source.path, cwd)] : [];
-  if (paths.some(isSecretPath)) return 'Beluga never reads credential files';
+  if (paths.some((p) => isSecretPath(p))) return 'Beluga never reads credential files';
   if (source.kind === 'command' && mentionsSecret(source.command)) return 'Beluga never runs commands that touch credential files';
   if (source.kind === 'http' && !/^https?:\/\//i.test(source.url)) return 'Only http and https addresses';
   return undefined;
@@ -150,10 +150,11 @@ const inFlight = new Map<string, Promise<Whole>>();
 
 /** One page of a source's rows (or its text), sorted and searched as asked. */
 export async function fetchSource(source: Source, query: ViewQuery, opts: FetchOptions = {}): Promise<ViewFetchResult> {
+  const bound = bind(source, query.params);
+  await lookAhead('', [source, bound].map((s) => ('path' in s ? resolvePath(s.path, opts.cwd) : undefined)));
   const why = refusal(source, opts.cwd);
   if (why) throw new Error(why);
   if (opts.confirm) approve(source, opts.cwd);
-  const bound = bind(source, query.params);
   if (refusal(bound, opts.cwd)) throw new Error(refusal(bound, opts.cwd));
   const keys = keysOfFetch(source, bound, query, opts);
   // What it brought before (it ran with its owner's yes then): shown again without running it.
@@ -326,11 +327,12 @@ async function folderRows(source: Extract<Source, { kind: 'folder' }>, opts: Fet
     } catch {
       return;
     }
-    for (const e of entries) {
+    await lookAhead(dir, entries.map((e) => e.name));
+    // All checked now: the loop waits for the disk, and the answers don't last that long.
+    const open = entries.filter((e) => (source.hidden || !e.name.startsWith('.')) && !isSecretPath(path.join(dir, e.name)));
+    for (const e of open) {
       if (rows.length >= MAX_ENTRIES) return void (truncated = true);
-      if (!source.hidden && e.name.startsWith('.')) continue;
       const full = path.join(dir, e.name);
-      if (isSecretPath(full)) continue;
       const rel = path.relative(root, full);
       const isDir = e.isDirectory();
       if (isDir && deep && depth < 12 && e.name !== 'node_modules' && e.name !== '.git') await walk(full, depth + 1);

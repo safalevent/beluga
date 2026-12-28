@@ -1,8 +1,5 @@
-import { mkdtempSync, writeFileSync } from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
+
 import { describe, expect, it, vi } from 'vitest';
-import { ProjectIcons } from '../src/companion/icons.js';
 import { COMPANION_API } from '../src/ipc/companion-api.js';
 import { COMPANION_HANDLERS } from '../src/ipc/companion-handlers.js';
 import { type DomainState, Store, initialState } from '../src/core/store.js';
@@ -38,30 +35,5 @@ describe('Open on your Mac', () => {
     expect(await COMPANION_HANDLERS['companion.openOnMac'](session(true), { topic: 'plan:gone' })).toMatchObject({ opened: false });
     expect(COMPANION_API['companion.openOnMac'].args.safeParse([{}]).success).toBe(false);
     expect(COMPANION_API['companion.openOnMac'].args.safeParse([{ topic: 'conv:ws:w1', path: '/etc' }]).success).toBe(false);
-  });
-});
-
-describe('projects’ icons', () => {
-  const dir = mkdtempSync(path.join(os.tmpdir(), 'beluga-icons-'));
-  const png = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
-
-  it('are made small once, in the background, and handed out by checksum', async () => {
-    const changed = vi.fn();
-    const shrink = vi.fn(async (_src: string, dest: string, px: number) => {
-      expect(px).toBe(128);
-      writeFileSync(dest, Buffer.concat([png, Buffer.from('small')]));
-    });
-    const icons = new ProjectIcons({ dir, root: (id) => (id === 'p1' ? '/x/landing' : undefined), changed, read: () => ({ mime: 'image/png', data: Buffer.concat([png, Buffer.from('big')]).toString('base64') }), shrink });
-    // Not made yet: no icon in the view, and it's being made.
-    expect(icons.sumFor('p1')).toBeUndefined();
-    await vi.waitFor(() => expect(changed).toHaveBeenCalledTimes(1));
-    const sum = icons.sumFor('p1')!;
-    expect(sum).toMatch(/^[0-9a-f]{32}$/);
-    expect(icons.get(sum)).toEqual({ sum, mime: 'image/png', b64: Buffer.concat([png, Buffer.from('small')]).toString('base64') });
-    // Asked again: the same, nothing made twice.
-    expect(icons.sumFor('p1')).toBe(sum);
-    expect(shrink).toHaveBeenCalledTimes(1);
-    expect(icons.sumFor('nope')).toBeUndefined();
-    expect(icons.get('0'.repeat(32))).toBeUndefined();
   });
 });

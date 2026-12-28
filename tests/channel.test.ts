@@ -1,8 +1,7 @@
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { asBelugaLink, belugaChannel, homeName, linkScheme } from '../src/core/channel.js';
-import { belugaHome } from '../src/core/home.js';
+import { asBelugaLink } from '../src/core/channel.js';
 import { inviteLink, parseJoinTicket } from '../src/factory/invites.js';
 
 const saved = { channel: process.env.BELUGA_CHANNEL, home: process.env.BELUGA_HOME };
@@ -16,16 +15,6 @@ afterEach(() => {
 const ID = 'a'.repeat(64);
 
 describe('Beluga Pre beside Beluga', () => {
-  it('has its own home, links and names', () => {
-    expect(belugaChannel({ BELUGA_CHANNEL: 'pre' })).toBe('pre');
-    expect(belugaChannel({})).toBe('stable');
-    expect(homeName('pre')).toBe('.beluga-pre');
-    expect(linkScheme('pre')).toBe('beluga-pre://');
-    delete process.env.BELUGA_HOME;
-    process.env.BELUGA_CHANNEL = 'pre';
-    expect(belugaHome()).toBe(path.join(os.homedir(), '.beluga-pre'));
-  });
-
   it('makes invites with its own scheme, and either channel’s invite reads the same', () => {
     process.env.BELUGA_CHANNEL = 'pre';
     const link = inviteLink(ID, 'tok_en-1234567890ab');

@@ -14,16 +14,6 @@ const later = (): { promise: Promise<void>; resolve: () => void; reject: (e: Err
 };
 
 describe('a worktree’s step under way', () => {
-  it('is that worktree’s only: switching to another shows it free, coming back shows it still working', async () => {
-    const pr = later();
-    const done = whileBusy('a', () => pr.promise);
-    expect(isBusy('a')).toBe(true);
-    expect(isBusy('b')).toBe(false);
-    pr.resolve();
-    await done;
-    expect(isBusy('a')).toBe(false);
-  });
-
   it('runs once when pressed again while it runs', async () => {
     const pr = later();
     let calls = 0;

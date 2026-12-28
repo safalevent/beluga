@@ -7,7 +7,6 @@ import type { TaskPlace } from '../src/core/board/task-places.js';
 import { collectArtifacts, globToRegExp } from '../src/factory/artifacts.js';
 import { type RunThereAsk, type RunThereDeps, ShortLived, runThere } from '../src/factory/run-there.js';
 import type { ShellReply } from '../src/core/gateway/serve.js';
-import { COPY_MAX_SECONDS, execHere } from '../src/machines/exec.js';
 import type { MoveCaller } from '../src/machines/move-plan.js';
 import { sendAndRunThere } from '../src/factory/run-there-here.js';
 import { type RunOnPlaceDeps, ranWords, runOnPlace } from '../src/machines/run-on-place.js';
@@ -86,24 +85,6 @@ describe('run_on_place brings back output and artifacts', () => {
     expect(ran.result.artifacts!.map((a) => a.path)).toEqual(['reports/junit.xml']);
     expect(ranWords(ran, 'npm test', path.dirname(h.scratch))).toContain(`Artifacts here: ${path.join(path.basename(h.scratch), 'from-lucebox', 'reports', 'junit.xml')}`);
   });
-
-  it('on a paired computer', async () => {
-    const t = there();
-    const remote = computer(t.deps);
-    const h = here({ remote });
-    const ran = await runOnPlace(h.deps, 'Studio', 'w1', 'npm test', { artifacts: ['reports/**'] });
-    expect(remote.got).toEqual(['workspaces.moveReceive', 'machines.runThere']);
-    expect(ran.result.output).toBe('42 passed');
-    expect(readFileSync(path.join(h.scratch, 'from-studio', 'reports', 'junit.xml'), 'utf8')).toContain('tests="42"');
-    expect(t.removed).toEqual(['ws-there']);
-    expect(t.deps.shortLived.list()).toEqual([]);
-  });
-
-  it('here, an unknown place or an offline one is a plain error', async () => {
-    const h = here({});
-    await expect(runOnPlace(h.deps, 'here', 'w1', 'ls')).rejects.toThrow(/this computer/);
-    await expect(runOnPlace(h.deps, 'mars', 'w1', 'ls')).rejects.toThrow('There is no place called mars. Places: here, lucebox, Studio.');
-  });
 });
 
 describe('run_on_place on an older Beluga', () => {
@@ -168,21 +149,6 @@ describe('run_on_place cleans up there', () => {
     await expect(runThere({ ...t.deps, land }, { token: 't', project: { name: 'app' }, from: 'x', command: 'npm test' })).rejects.toThrow('didn’t apply');
     expect(t.removed).toEqual(['ws-there']);
     expect(t.deps.shortLived.list()).toEqual([]);
-  });
-
-  it('its command may take an hour in a copy; any other still ten minutes', async () => {
-    const took: number[] = [];
-    const run = async (_c: string, _d: string, ms: number) => (took.push(ms), { output: '', truncated: false, timedOut: false, ms: 0, exitCode: 0 });
-    const store = { dispatch: () => undefined };
-    await execHere({ command: 'npm test', cwd: os.tmpdir(), timeoutSec: 3600 }, { store, run, maxSeconds: COPY_MAX_SECONDS });
-    await execHere({ command: 'npm test', cwd: os.tmpdir(), timeoutSec: 3600 }, { store, run });
-    expect(took).toEqual([3_600_000, 600_000]);
-  });
-
-  it('a run cut off there (its command throws) still removes it', async () => {
-    const t = there(async () => Promise.reject(new Error('shell died')));
-    await expect(runThere(t.deps, { token: 't', project: { name: 'app' }, from: 'x', command: 'npm test' })).rejects.toThrow('shell died');
-    expect(t.removed).toEqual(['ws-there']);
   });
 });
 

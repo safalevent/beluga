@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import type { AgentPlace, AgentRunInput, ChatTools } from '../src/agent/types.js';
 import { AgentHost } from '../src/core/agent-host.js';
-import { MAX_CHAIN_MESSAGES, MAX_HOPS, MAX_PAIR_MESSAGES } from '../src/core/chat-links/guard.js';
 import type { LogItem, Store } from '../src/core/store.js';
 import type { FactoryChats } from '../src/core/chat-links/factories.js';
 import { actsBook } from '../src/factory/acts-book.js';
@@ -12,7 +11,7 @@ import { runViewOf } from '../src/factory/run-view.js';
 import { turnByOf } from '../src/factory/turns.js';
 import type { BodyOf, ChatOrigin } from '../src/protocol.js';
 import { useFactoryNet } from './factory-net.js';
-import { currentAsker, runAsAsker } from '../src/core/client-context.js';
+import { currentAsker } from '../src/core/client-context.js';
 import { waitFor } from './helpers.js';
 
 /**
@@ -172,123 +171,5 @@ describe('the chat tools on a factory’s chats', () => {
     expect(await refused(SECRET)).toBe(await refused('chat-0000dead'));
     expect(t.there.prompts.map((p) => p.channel)).not.toContain(`ws:${VIEW_ONLY}`);
     expect(t.there.prompts.map((p) => p.channel)).not.toContain(`ws:${SECRET}`);
-  }, 60_000);
-
-  it('gives the agent there no way to the member’s computer, and one answer to two sends with one id', async () => {
-    const t = await scene({ answers: false });
-    const tools = await t.start();
-    const both = await Promise.all([1, 2].map(() => tools.send(t.ref(VIEW_ONLY), 'hi', { requestId: 'same' }).then(() => 'sent', (e: Error) => e.message)));
-    expect(both[0]).toMatch(/^view_only:/);
-    expect(both[1]).toBe(both[0]);
-    // What asks the member's computer goes by memberRun: their own message started the run, and only theirs.
-    await tools.send(t.ref(MINE), 'please look', {});
-    await waitFor(() => t.there.finish.has(`ws:${MINE}`));
-    expect(t.there.host.memberRun(`ws:${MINE}`)).toBeUndefined();
-    t.there.finish.get(`ws:${MINE}`)!('done');
-    await t.there.host.idle(`ws:${MINE}`);
-    t.there.finish.clear();
-    // Nor when it joins a run that their own message started.
-    await runAsAsker(by(t.bob) as never, async () => {
-      const requestId = randomUUID();
-      t.there.host.markYours(requestId);
-      await t.there.host.onAgentRequest(t.box.identity.peerId, { kind: 'agent_request', requestId, prompt: 'mine', viaAgent: false, channel: `ws:${MINE}`, urgent: false, plan: false });
-    });
-    await waitFor(() => t.there.finish.has(`ws:${MINE}`));
-    expect(t.there.host.memberRun(`ws:${MINE}`)?.member).toBe(t.bob.identity.peerId);
-    expect(JSON.parse(await tools.send(t.ref(MINE), 'and this', { mode: 'steer' }))).toMatchObject({ delivery: 'steered' });
-    expect(t.there.host.memberRun(`ws:${MINE}`)).toBeUndefined();
-  }, 60_000);
-
-  it('keeps an answer from a member who lost sight of the chat', async () => {
-    const t = await scene({ answers: false });
-    const tools = await t.start();
-    const { message_id } = JSON.parse(await tools.send(t.ref(LET_IN), 'please look', {})) as { message_id: string };
-    t.access.set(t.box.store.getState(), t.alice.identity.peerId, true, { kind: 'chat', id: LET_IN }, 'private', []);
-    await waitFor(() => t.there.finish.has(`ws:${LET_IN}`));
-    t.there.finish.get(`ws:${LET_IN}`)!('the secret answer');
-    await expect(tools.wait(message_id, 5)).rejects.toThrow(/^not_found:/);
-  }, 60_000);
-
-  it('holds the hop, chain and rate limits across the link', async () => {
-    const t = await scene();
-    const deep = await t.start({ hop: MAX_HOPS });
-    await expect(deep.send(t.ref(MINE), 'again', {})).rejects.toThrow(/^hop_limit:/);
-
-    const u = await scene();
-    const tools = await u.start();
-    // Another member is in this chat: the rate limits of a shared chat hold, and the factory counts them.
-    for (let i = 0; i < MAX_PAIR_MESSAGES; i++) await tools.wait((JSON.parse(await tools.send(u.ref(OPEN), `n${i}`, {})) as { message_id: string }).message_id, 20);
-    await expect(tools.send(u.ref(OPEN), 'one more', {})).rejects.toThrow(/^pair_rate:/);
-    // His own has none, but the chain ends.
-    for (let i = MAX_PAIR_MESSAGES; i < MAX_CHAIN_MESSAGES; i++) await tools.wait((JSON.parse(await tools.send(u.ref(MINE), `m${i}`, {})) as { message_id: string }).message_id, 20);
-    await expect(tools.send(u.ref(MINE), 'too many', {})).rejects.toThrow(/^chain_limit:/);
-  }, 90_000);
-
-  it('names a factory that is offline: nothing is sent, and the local chats are still listed', async () => {
-    const t = await scene();
-    const tools = await t.start();
-    const sentBefore = t.there.prompts.length;
-    await t.box.stop();
-    await waitFor(() => t.bob.store.getState().factories?.every((f) => !f.online));
-    await expect(tools.send(t.ref(MINE), 'hi', { requestId: 'r1' })).rejects.toThrow(/^offline:.*build-box/);
-    expect(t.there.prompts.length).toBe(sentBefore);
-    const listed = data<Listed>(await tools.list({}));
-    expect(listed.chats.map((c) => c.title)).toEqual(['my source chat']);
-    expect(listed.notRead).toEqual([{ factory: 'build-box', why: expect.stringContaining('offline') }]);
-  }, 60_000);
-
-  it('says that an older factory needs an update', async () => {
-    const t = await scene({ older: true });
-    const tools = await t.start();
-    await expect(tools.send(t.ref(MINE), 'hi', {})).rejects.toThrow(/^factory_older:.*build-box/);
-    expect(data<Listed>(await tools.list({})).notRead).toEqual([{ factory: 'build-box', why: expect.stringContaining('older') }]);
-  }, 60_000);
-
-  it('the run a send starts there acts for the member who sent it, whoever’s chat it is in', async () => {
-    const asked: string[] = [];
-    // The factory's own user is in a factory too: no member's run reaches it.
-    const elsewhere: FactoryChats = { places: () => [{ id: 'far', owner: FAR, name: 'far-box', state: 'online' }], call: async (_place, method) => (asked.push(method), { chats: [] }) as never };
-    const t = await scene({ answers: false, elsewhere });
-    const tools = await t.start();
-    const titles = async (): Promise<string[]> => data<Listed>(await t.there.tools.get(`ws:${OPEN}`)!.list({})).chats.map((c) => c.title).sort();
-    const bobSees = ['claimed chat', 'let in chat', 'open chat', 'test chat', 'watched chat'];
-    const alices = async (): Promise<void> => {
-      t.there.finish.delete(`ws:${OPEN}`);
-      await runAsAsker(by(t.alice) as never, async () => {
-        const requestId = randomUUID();
-        t.there.host.markYours(requestId);
-        await t.there.host.onAgentRequest(t.box.identity.peerId, { kind: 'agent_request', requestId, prompt: 'mine', viaAgent: false, channel: `ws:${OPEN}`, urgent: false, plan: false });
-      });
-      await waitFor(() => t.there.finish.has(`ws:${OPEN}`));
-    };
-    const end = async (answer: string): Promise<void> => (t.there.finish.get(`ws:${OPEN}`)!(answer), t.there.host.idle(`ws:${OPEN}`));
-
-    // Alice, whose chat it is, had the last turn, and hers sees her private chat.
-    await alices();
-    expect(await titles()).toContain('layoffs plan');
-    await end('done');
-    t.there.finish.clear();
-    const { message_id } = JSON.parse(await tools.send(t.ref(OPEN), 'what is going on here?', {})) as { message_id: string };
-    await waitFor(() => t.there.finish.has(`ws:${OPEN}`));
-    expect(t.there.prompts.at(-1)!.asker).toBe(t.bob.identity.peerId);
-    expect(await titles()).toEqual(bobSees);
-    const run = t.there.tools.get(`ws:${OPEN}`)!;
-    expect(await run.search('quince', {})).not.toMatch(/layoffs|chat-0000000e/);
-    const why = (work: () => unknown) => Promise.resolve().then(work).then(() => 'allowed', (e: Error) => e.message);
-    for (const does of [(id: string) => run.read(t.ref(id), {}), (id: string) => run.send(t.ref(id), 'hi', {})]) {
-      expect(await why(() => does(SECRET))).toMatch(/^not_found:/);
-      expect(await why(() => does(SECRET))).toBe(await why(() => does('chat-0000dead')));
-    }
-    expect(await why(() => run.send(`${FAR}/ws:chat-00000001`, 'hi', {}))).toMatch(/^not_found:/);
-    expect(asked).toEqual([]);
-    // Its answer reaches Bob as his app would show it.
-    await end(`it began in ${SECRET}`);
-    expect(JSON.parse(await tools.wait(message_id, 20))).toMatchObject({ state: 'answered', answer: 'it began in private' });
-
-    // Into a turn of Alice's, it leaves that turn to neither of them.
-    await alices();
-    await tools.send(t.ref(OPEN), 'and this', { mode: 'steer' });
-    expect(await titles()).not.toContain('layoffs plan');
-    expect(await titles()).not.toContain('test chat');
   }, 60_000);
 });

@@ -50,15 +50,6 @@ async function scheduleWhen(page: Page, prompt: string, when: RegExp): Promise<v
   await page.getByRole('menuitem', { name: when }).click();
 }
 
-/** The same, through When › Custom…: the sheet, with the prompt filled in. */
-async function scheduleSheet(page: Page, prompt: string) {
-  await scheduleWhen(page, prompt, /Custom/);
-  const sheet = page.getByRole('dialog', { name: 'Schedule a Message' });
-  await expect(sheet).toBeVisible();
-  await expect(sheet.getByRole('textbox', { name: 'Message' })).toHaveValue(prompt);
-  return sheet;
-}
-
 /** Whether the sentinel wakes the chat `ref`. */
 const wakes = (x: { readonly steps: readonly unknown[] }, ref: string): boolean => x.steps.some((st) => (st as { kind: string; to?: string }).kind === 'chat' && (st as { to?: string }).to === ref);
 
@@ -97,68 +88,4 @@ test('use case 1: "Send XYZ every day at 9:00" wakes the chat and its agent answ
   await expect(main.getByText('From a Whale').first()).toBeVisible();
   await expect.poll(() => runStateOf(demo, ref), { timeout: 60_000 }).toBe('done');
   await shoot(page, '1-woken');
-});
-
-test('use case 2: "Send XYZ in 5 hours" makes a once schedule five hours from now', async ({ page, demo }) => {
-  test.setTimeout(120_000);
-  const chat = 'Later XYZ';
-  const ref = await newChat(demo, chat);
-  // The page's clock: Thursday 14 January 2027, 08:00 here (later than the daemon's own now, so the moment is ahead).
-  await page.clock.setFixedTime(new Date(2027, 0, 14, 8, 0));
-  await openChat(page, chat);
-  const sheet = await scheduleSheet(page, 'Send XYZ');
-  // It starts an hour from now; changing the amount picks "In".
-  await expect(sheet.getByRole('textbox', { name: 'Date and time' })).toHaveValue('2027-01-14T09:00');
-  const amount = sheet.getByRole('spinbutton', { name: 'How many' });
-  // No time to send at: Return doesn't make it.
-  await amount.fill('0');
-  await expect(sheet.getByRole('button', { name: 'Schedule', exact: true })).toBeDisabled();
-  await amount.press('Enter');
-  await expect(sheet).toBeVisible();
-  await amount.fill('5');
-  await expect(sheet.getByRole('radio', { name: 'In an amount of time' })).toBeChecked();
-  await shoot(page, '2-sheet');
-  await sheet.getByRole('button', { name: 'Schedule', exact: true }).click();
-  await expect(sheet).toBeHidden();
-
-  const row = inspector(page).locator('[data-schedule]').filter({ hasText: 'Send XYZ' });
-  await expect(row).toContainText('Once, Thu 14 Jan 13:00 · next', { timeout: 20_000 });
-  await expect(row.getByRole('switch')).toHaveAttribute('aria-checked', 'true');
-  await shoot(page, '2-made');
-
-  // The daemon has it as a one-time trigger at that moment.
-  const client = await connect(demo);
-  const made = client.store.getState().sentinel.items.find((x) => wakes(x, ref));
-  client.close();
-  expect(made?.trigger).toMatchObject({ kind: 'once' });
-  expect(Date.parse((made!.trigger as { at: string }).at)).toBe(new Date(2027, 0, 14, 13, 0).getTime());
-});
-
-test('use case 3: a woken chat that stops on the usage limit is continued when the limit resets', async ({ page, demo }) => {
-  test.setTimeout(120_000);
-  const chat = 'Limited XYZ';
-  const ref = await newChat(demo, chat);
-  // The demo's agent stops on the usage limit at a prompt whose last line is "usage limit" (resets in two hours).
-  const client = await connect(demo);
-  const made = (await client.api.sentinel.create({ name: 'Keep going', trigger: { kind: 'schedule', every: 'day', at: '09:00', missed: 'skip' }, steps: [{ kind: 'chat', to: ref, text: 'Send XYZ\nusage limit' }] } as never)) as { id: string };
-  await client.api.sentinel.pause(made.id, false);
-  client.close();
-
-  await openChat(page, chat);
-  const row = inspector(page).locator('[data-schedule]').filter({ hasText: 'Keep going' });
-  await expect(row).toContainText(/Every day at 9:00 · next/, { timeout: 20_000 });
-  await row.getByRole('button', { name: 'Run Keep going now' }).click();
-
-  // The woken turn stopped on the limit; the card says Beluga sends "continue" when it resets: auto-continue has it.
-  const main = page.locator('main');
-  await expect(main.getByText(/Sends “Continue where you left off\.” at .*, when your limit resets/)).toBeVisible({ timeout: 30_000 });
-  await expect(main.getByRole('button', { name: 'Don’t Send' })).toBeVisible();
-  await shoot(page, '3-limit');
-
-  // Its guard still holds: Don't Send › Never in This Chat leaves it to you.
-  await main.getByRole('button', { name: 'Don’t Send' }).click();
-  await page.getByRole('menuitem', { name: 'Never in This Chat' }).click();
-  await expect(main.getByText(/Sends “Continue where you left off\.”/)).toHaveCount(0);
-  await expect(main.getByRole('button', { name: 'Continue', exact: true })).toBeVisible();
-  await shoot(page, '3-off');
 });

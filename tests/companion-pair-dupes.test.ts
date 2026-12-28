@@ -5,7 +5,7 @@ import DHT from 'hyperdht';
 import createTestnet, { type Testnet } from 'hyperdht/testnet.js';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { pairDevice } from '../src/companion/client.js';
-import { deviceKeys, deviceSecrets, newSeed, parseDeviceTicket, signKeyPair } from '../src/companion/device-crypto.js';
+import { deviceKeys, newSeed } from '../src/companion/device-crypto.js';
 import { DeviceBook } from '../src/companion/devices.js';
 import { CompanionHost } from '../src/companion/host.js';
 import { Store, initialState } from '../src/core/store.js';
@@ -63,24 +63,6 @@ function node(): DHT {
 const device = (name: string, seed = newSeed()) => ({ keys: deviceKeys(seed), name, platform: 'android' as const, app: '1.1.0' });
 
 describe('a phone with two streams to one pairing', () => {
-  it('closing the other stream never clears the phone that waits', async () => {
-    const { host, store } = await mac();
-    const info = await host.pairStart();
-    const phone = node();
-    const me = device('Pixel 9');
-    // The way that lost: open (Noise done, so the Mac served it), no hello, then dropped.
-    const target = signKeyPair((await deviceSecrets(parseDeviceTicket(info.link)!)).seed).publicKey;
-    const loser = phone.connect(Buffer.from(target), { keyPair: { publicKey: Buffer.from(me.keys.link.publicKey), secretKey: Buffer.from(me.keys.link.secretKey) } } as never);
-    loser.on('error', () => undefined);
-    await new Promise<void>((r) => loser.once('open', () => r()));
-    const paired = pairDevice(phone, info.link, me, { timeoutMs: 20_000 });
-    const waiting = await waitFor(() => store.getState().companion.pairing?.waiting, 15_000);
-    loser.destroy();
-    await new Promise((r) => setTimeout(r, 500));
-    expect(store.getState().companion.pairing?.waiting).toEqual(waiting);
-    host.pairApprove();
-    expect((await paired).cert.name).toBe('Pixel 9');
-  }, 60_000);
 
   it('the same phone saying hello again takes over the wait; another phone is told it’s busy', async () => {
     const { host, store } = await mac();

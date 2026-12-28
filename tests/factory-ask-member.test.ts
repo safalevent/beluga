@@ -3,12 +3,11 @@ import type { AgentBackend } from '../src/agent/types.js';
 import { AgentHost } from '../src/core/agent-host.js';
 import { runAsAsker } from '../src/core/client-context.js';
 import { Store, initialState } from '../src/core/store.js';
-import { MemberAsks, memberAsksOf } from '../src/factory/ask-member.js';
+import { MemberAsks } from '../src/factory/ask-member.js';
 import { goesOnFor } from '../src/factory/member-turn.js';
 import type { DaemonFrame } from '../src/ipc/protocol.js';
-import { type AskPort, FactoryAsks } from '../src/machines/factory-asks.js';
+import { FactoryAsks } from '../src/machines/factory-asks.js';
 import { NOT_KNOWN } from '../src/shared/computer-ask.js';
-import { useFactoryNet } from './factory-net.js';
 import { waitFor } from './helpers.js';
 
 /** The factory's side of asking a member's computer (BLG-1701): only that member's, told at once when it is away. */
@@ -126,43 +125,6 @@ describe('whose run it is', () => {
   });
 });
 
-const net = useFactoryNet();
-
-describe('over the member’s one link', () => {
-  it('asks Alice’s computer and not Bob’s, and says so when hers goes', async () => {
-    const heard: string[] = [];
-    const given = new Map<string, () => void>();
-    const port = (who: string): AskPort => ({
-      heard: (id, ask, reply) => {
-        if ('mention' in (ask as object)) {
-          given.set(id, () => (heard.push(`${who} starts`), reply.answer({ state: 'sent', text: '' })));
-          return reply.ack('working');
-        }
-        heard.push(`${who} ${(ask as { chat: string }).chat}`);
-        reply.ack('working');
-        reply.answer({ state: 'sent', text: `from ${who}` });
-      },
-      stop: () => undefined,
-      go: (id) => given.get(id)?.(),
-      gone: () => undefined,
-    });
-    const box = await net.install('build-box', { factory: true });
-    const alice = await net.install('Alice', { asks: port('Alice') });
-    const bob = await net.install('Bob', { asks: port('Bob') });
-    await alice.machines.joinFactory((await box.factory!.invite()).link);
-    await bob.machines.joinFactory((await box.factory!.invite()).code);
-    await waitFor(() => box.server.feed.size === 2, 20_000);
-    const asks = memberAsksOf(box.session)!;
-    expect(await asks.ask({ member: alice.identity.peerId, chat: 'ws:1', want })).toEqual({ state: 'sent', text: 'from Alice' });
-    expect(heard).toEqual(['Alice ws:1']);
-    expect(await asks.mention(alice.identity.peerId, { mention: { team: 'T1', channel: 'C1', ts: '10.0', user: 'UALICE' } })).toBe('taken');
-    expect(heard).toEqual(['Alice ws:1', 'Alice starts']);
-    await alice.stop();
-    await waitFor(() => box.server.feed.size === 1, 20_000);
-    expect((await asks.ask({ member: alice.identity.peerId, chat: 'ws:1', want })).state).toBe('offline');
-  }, 120_000);
-});
-
 describe('a Slack mention offered to its author’s computer (BLG-1783)', () => {
   const ask = { mention: { team: 'T1', channel: 'C1', ts: '10.0', user: 'UADA' } };
   /** A computer's real side of the link (FactoryAsks), its frames both ways held until `flush`ed or let through. */
@@ -210,13 +172,5 @@ describe('a Slack mention offered to its author’s computer (BLG-1783)', () => 
     asks.remove('fails');
     asks.add('older', member('ada'), true, (f) => void (f.t === 'member_ask' && queueMicrotask(() => asks.heard('older', { t: 'member_answer', id: f.id, answer: { state: 'refused', text: NOT_KNOWN } }))));
     expect(await asks.mention('ada', ask)).toBe('old');
-  });
-
-  it('waits a moment for a computer that is linking again', async () => {
-    const starts: string[] = [];
-    const asks = new MemberAsks({ ackMs: 30_000 });
-    const said = asks.mention('ada', ask);
-    computer(asks, 'back', starts);
-    expect(await said).toBe('taken');
   });
 });

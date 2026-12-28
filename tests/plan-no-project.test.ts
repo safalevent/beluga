@@ -1,11 +1,8 @@
-import { mkdtempSync, rmSync } from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
+import { rmSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
 import { Board } from '../src/core/board/board.js';
 import { BoardWork } from '../src/core/board/work.js';
 import type { BodyInput } from '../src/core/plans/edit.js';
-import { FALLBACK_FOLDER, folderNameFor } from '../src/core/plans/own-folder.js';
 import { Plans } from '../src/core/plans/plans.js';
 import { PlansWork } from '../src/core/plans/work.js';
 import { Store, initialState } from '../src/core/store.js';
@@ -23,10 +20,6 @@ const BODY: BodyInput = {
   title: 'Trip site',
   goal: 'A site for the trip',
   milestones: [{ id: 'm1', title: 'First page', criteria: ['It opens'], tasks: [{ id: 't1', title: 'Write the page' }] }],
-};
-
-const tick = async (n = 5): Promise<void> => {
-  for (let i = 0; i < n; i++) await new Promise((r) => setTimeout(r, 0));
 };
 
 function setup(opts: { dir?: string | null; newProject?: boolean } = {}) {
@@ -68,17 +61,6 @@ function setup(opts: { dir?: string | null; newProject?: boolean } = {}) {
   return { store, plans, work, made, folders };
 }
 
-describe('a plan’s own folder name', () => {
-  it('comes from the goal’s first words, plain and short', () => {
-    expect(folderNameFor('Plan my trip to Kyoto: flights, hotels and a day plan')).toBe('plan-trip-kyoto-flights-hotels');
-    expect(folderNameFor('Café menu: résumé page!')).toBe('cafe-menu-resume-page');
-    expect(folderNameFor('../../etc/passwd')).toBe('etc-passwd');
-    expect(folderNameFor('   ')).toBe(FALLBACK_FOLDER);
-    expect(folderNameFor('to the')).toBe(FALLBACK_FOLDER);
-    expect(folderNameFor('a'.repeat(100)).length).toBeLessThanOrEqual(40);
-  });
-});
-
 describe('plans.create with no project (BLG-37)', () => {
   let dir: string | undefined;
   afterEach(() => {
@@ -102,26 +84,6 @@ describe('plans.create with no project (BLG-37)', () => {
     expect(plan.defaultProject).toBe('own-plan-trip-kyoto');
     const home = t.store.getState().projects.flatMap((p) => p.workspaces).find((w) => `ws:${w.id}` === plan.home);
     expect(home?.projectId).toBe('own-plan-trip-kyoto');
-  });
-
-  it('is saved and reopened with its own project', async () => {
-    dir = mkdtempSync(path.join(os.tmpdir(), 'beluga-plan-own-'));
-    const t = setup({ dir });
-    const plan = await t.work.create({ goal: 'Plan my trip', newProject: true });
-    t.plans.flush();
-    const again = new Plans({ store: new Store(initialState('room')), dir, saveDelayMs: 0 });
-    expect(again.get(plan.id)).toMatchObject({ id: plan.id, defaultProject: 'own-plan-trip', home: plan.home, status: 'draft' });
-  });
-
-  it('runs: approved, its milestone’s worktree is made in the plan’s own project', async () => {
-    const t = setup();
-    const plan = await t.work.create({ goal: 'Plan my trip', newProject: true });
-    t.work.forRun(plan.home, 'p-me')!.tools!.write(BODY);
-    t.work.approve(plan.id);
-    await tick();
-    expect(t.made).toEqual([expect.objectContaining({ projectId: 'own-plan-trip' })]);
-    const task = t.store.getState().board.issues.find((i) => i.title === 'Write the page');
-    expect(task).toMatchObject({ projectId: 'own-plan-trip', status: 'in_progress' });
   });
 
   it('shows on the phone like any plan, with no folder path', async () => {

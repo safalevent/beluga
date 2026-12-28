@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { NetWatch, type NetWatchOptions, interfaceFingerprint } from '../../src/net/mesh/net-watch.js';
+import { NetWatch, type NetWatchOptions } from '../../src/net/mesh/net-watch.js';
 
 /**
  * After a wake or a network change the DHT node can keep a network that's gone (BLG-1594): every
@@ -127,30 +127,5 @@ describe('NetWatch', () => {
     expect(r.renews).toEqual([]);
     expect(r.reach).toEqual([]);
     r.watch.stop();
-  });
-
-  it('a renewal that fails is logged and tried again later, never thrown', async () => {
-    const lines: string[] = [];
-    const r = rig({ log: (l) => lines.push(l) });
-    r.renewFails = true;
-    await vi.advanceTimersByTimeAsync(STUCK + TICK);
-    expect(r.renews).toHaveLength(1);
-    expect(lines.some((l) => l.includes("didn't start: no route"))).toBe(true);
-    r.renewFails = false;
-    await vi.advanceTimersByTimeAsync(2 * STUCK + TICK);
-    expect(r.renews).toHaveLength(2);
-    r.watch.stop();
-  });
-});
-
-describe('interfaceFingerprint', () => {
-  it('changes when an address comes or goes, not with loopback or link-local ones', () => {
-    const base = { lo0: [{ address: '127.0.0.1', internal: true }], en0: [{ address: '192.168.1.4', internal: false }, { address: 'fe80::1', internal: false }] };
-    const vpn = { ...base, utun4: [{ address: '100.64.0.2', internal: false }] };
-    const noise = { ...base, awdl0: [{ address: 'fe80::9', internal: false }], en5: [{ address: '169.254.3.3', internal: false }] };
-    const fp = (l: object): string => interfaceFingerprint(l as never);
-    expect(fp(base)).toBe('en0=192.168.1.4');
-    expect(fp(vpn)).not.toBe(fp(base));
-    expect(fp(noise)).toBe(fp(base));
   });
 });

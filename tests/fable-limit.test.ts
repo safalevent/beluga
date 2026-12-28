@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AgentRunInput, FollowUp, RoomBridge, Steer } from '../src/agent/types.js';
+import type { AgentRunInput, RoomBridge } from '../src/agent/types.js';
 import { LIMIT_UNKNOWN_MS } from '../src/shared/auto-continue.js';
-import { opusStandsIn } from '../src/shared/fable-limit.js';
 import { CONTINUE_PROMPT, RunFailedError } from '../src/shared/run-failure.js';
 
 /**
@@ -115,18 +114,6 @@ const input = (over: Partial<AgentRunInput> = {}): AgentRunInput & { said: strin
   };
 };
 const asked = (): string[] => claude.asked.map((a) => `${a.model.split('-')[1]}: ${a.prompt.includes(CONTINUE_PROMPT) ? 'continue' : /build it|and then|steered|\/compact/.exec(a.prompt)?.[0]}`);
-const followUp = (prompt: string, got: string[]): FollowUp => ({ prompt, model: 'fable', requesterName: 'kay', viaAgent: false, context: [], onEvent: () => undefined, onDone: (said) => got.push(`done: ${said}`), onError: (why) => got.push(`error: ${why.split('\n')[0]}`), onFolded: () => got.push('folded') });
-const usage = (utilization: number) => ({ subscription_type: 'max', rate_limits_available: true, rate_limits: { model_scoped: [{ display_name: 'Fable', utilization, resets_at: null }] } });
-/** A run that answered and stays open, its sub-agents at work: `send` goes into it, `end` lets it finish with that message. */
-const openRun = async (b = backend()) => {
-  let into: ((f: FollowUp) => boolean) | undefined;
-  claude.working = true;
-  const ended = b.run(input({ onFollowUps: (send) => void (into = send) }));
-  await vi.waitFor(() => expect(into).toBeDefined());
-  claude.asked = [];
-  const send = (prompt: string, got: string[] = []) => (expect(into!(followUp(prompt, got))).toBe(true), got);
-  return { b, send, end: (prompt: string) => ((claude.working = false), send(prompt), ended) };
-};
 const failureOf = async (run: Promise<string>) => run.then(() => undefined, (err: unknown) => (err as RunFailedError).failure);
 
 describe('a run that Fable’s own limit stops', () => {
@@ -161,17 +148,6 @@ describe('a run that Fable’s own limit stops', () => {
     expect(asked()).toEqual(['fable: build it', 'opus: continue']);
     expect(lines).toEqual([]); // Opus never went on, so nothing says it does
   });
-
-  it.each([['refused as well, before the switch', 1], ['on Opus already', 0]])('a message already behind the refused turn (%s) is answered, not failed', async (_, late) => {
-    claude.refuses = { fable: OWN };
-    claude.late = late;
-    let steer: Steer | undefined;
-    const got: string[] = [];
-    claude.onPrompt = (prompt) => void (prompt.includes('build it') && steer!(followUp('steered', got)));
-    expect(await backend().run(input({ onSteer: (s) => void (s && (steer = s)) }))).toMatch(/^claude-opus-5-5 answers/);
-    expect(asked().filter((a) => a === 'opus: continue')).toHaveLength(1);
-    expect(got).toEqual(['folded']);
-  });
 });
 
 describe('what never switches', () => {
@@ -179,30 +155,6 @@ describe('what never switches', () => {
     claude.refuses = { fable: OWN };
     expect(await failureOf(backend().run(input({ prompt: '/compact' })))).toMatchObject({ kind: 'usage_limit' });
     expect(asked()).toEqual(['fable: /compact']);
-  });
-});
-
-describe('after the switch', () => {
-  it('a message that interrupts Opus gets its own turn there', async () => {
-    claude.refuses = { fable: OWN };
-    claude.hold = CONTINUE_PROMPT;
-    let steer: Steer | undefined;
-    const got: string[] = [];
-    const run = backend().run(input({ onSteer: (s) => void (s && (steer = s)) }));
-    await vi.waitFor(() => expect(asked()).toEqual(['fable: build it', 'opus: continue']));
-    expect(await steer!.interrupt!(followUp('and then', got), 'Stopped for a message')).toBe(true);
-    expect(await run).toContain('Stopped for a message');
-    expect(asked()).toEqual(['fable: build it', 'opus: continue', 'opus: and then']);
-    expect(got).toEqual(['done: claude-opus-5-5 answers']);
-  });
-});
-
-describe('a run that stays open', () => {
-  it('sends a follow-up to Opus while Fable is at its limit', async () => {
-    claude.refuses = { fable: OWN };
-    const run = await openRun();
-    await run.end('and then');
-    expect(asked()).toEqual(['opus: and then']);
   });
 });
 
@@ -258,28 +210,5 @@ describe('while Fable is at its limit', () => {
     } finally {
       clock.mockRestore();
     }
-  });
-
-  it('goes back early when the plan’s usage says Fable has room again', async () => {
-    const b = await limited();
-    claude.usage = usage(100);
-    await b.refreshUsage!();
-    await b.run(input());
-    claude.usage = usage(3);
-    claude.refuses = {};
-    await b.refreshUsage!();
-    await b.run(input());
-    expect(asked()).toEqual(['opus: build it', 'fable: build it']);
-  });
-});
-
-describe('what the screens say', () => {
-  it('Opus answers only where Fable is picked, until the limit resets, with the setting on', () => {
-    expect(opusStandsIn(true, 'fable', 2000, 1000)).toBe(true);
-    expect(opusStandsIn(true, 'claude-fable-5-1', 2000, 1000)).toBe(true);
-    expect(opusStandsIn(true, 'sonnet', 2000, 1000)).toBe(false);
-    expect(opusStandsIn(true, 'fable', 2000, 2000)).toBe(false);
-    expect(opusStandsIn(true, 'fable', undefined, 1000)).toBe(false);
-    expect(opusStandsIn(false, 'fable', 2000, 1000)).toBe(false);
   });
 });

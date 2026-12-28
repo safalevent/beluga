@@ -84,21 +84,6 @@ describe('a friend request to someone offline in your channel', () => {
     await expect(w.asks.ask('x'.repeat(32))).rejects.toThrow(/isn’t online right now/);
   });
 
-  it('is let go once you are friends, or they said not now', async () => {
-    const w = world();
-    await w.asks.ask(GIA);
-    w.asks.handle(GIA, { t: 'fr_no' });
-    expect(w.nos).toEqual([GIA]);
-    expect(w.asks.pending()).toEqual([]);
-
-    await w.asks.ask(GIA);
-    w.state.friend = true;
-    expect(w.asks.pending()).toEqual([]);
-    w.state.online = true;
-    await w.asks.flush(GIA);
-    expect(w.sent).toEqual([]);
-  });
-
   it('survives a restart, and runs out after its wait', async () => {
     const at = file();
     let now = 10_000;

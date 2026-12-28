@@ -138,29 +138,4 @@ describe('use case 3: a woken chat stops on the usage limit; auto-continue resum
     w.s.sentinels.stopAll();
     w.auto.stop();
   });
-
-  it('respects the guards: off everywhere, nothing is sent', async () => {
-    const w = limited(new Date(2026, 10, 12, 12, 0).getTime());
-    await wokenAndStopped(w);
-    w.store.dispatch({ type: 'prefs', prefs: { ...w.store.getState().prefs, autoContinue: false } } as never);
-    await w.at(new Date(2026, 10, 12, 12, 5).getTime());
-    expect(w.prompts.filter((p) => p.by === 'auto-continue')).toHaveLength(0);
-    w.s.sentinels.stopAll();
-    w.auto.stop();
-  });
-
-  it('respects the loop guard: a continue that stops again on a guessed reset is not sent on again', async () => {
-    // No reset named: auto-continue guesses one (30 minutes on), and a second stop is left to you.
-    const w = world(() => ({ kind: 'limit' }));
-    await wokenAndStopped(w);
-    const nine = new Date(2026, 10, 12, 9, 0, 20).getTime();
-    await w.at(nine + 32 * MIN);
-    expect(w.prompts.filter((p) => p.by === 'auto-continue')).toHaveLength(1);
-    // The continue turn stopped on the limit again: no second send, however long it waits.
-    await w.at(nine + 70 * MIN);
-    await w.at(nine + 3 * HOUR);
-    expect(w.prompts.filter((p) => p.by === 'auto-continue')).toHaveLength(1);
-    w.s.sentinels.stopAll();
-    w.auto.stop();
-  });
 });

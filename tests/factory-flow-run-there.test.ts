@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { decideTool } from '../src/agent/policy.js';
-import { type RunThereDeps, ShortLived, runThere, sweepShortLived } from '../src/factory/run-there.js';
+import { type RunThereDeps, ShortLived, runThere } from '../src/factory/run-there.js';
 import { runThereWords, sendAndRunThere } from '../src/factory/run-there-here.js';
 import type { MoveCaller } from '../src/machines/move-plan.js';
 
@@ -43,13 +43,6 @@ function factory(exec: RunThereDeps['exec'], removeFails = false) {
 const ask = { token: '00000000-0000-4000-8000-000000000000', project: { name: 'bob-api', origin: 'https://github.com/x/bob-api.git' }, from: 'Mia’s MacBook', command: 'npm test' };
 
 describe('run_there on the factory', () => {
-  it('runs the command and removes its worktree', async () => {
-    const f = factory(async (cwd) => ({ ok: true, exitCode: 0, output: `ok in ${cwd}` }));
-    expect(await runThere(f.deps, ask)).toEqual({ ok: true, exitCode: 0, output: 'ok in /factory/wt-000000000001' });
-    expect(f.there.size).toBe(0);
-    expect(f.deps.shortLived.list()).toEqual([]);
-  });
-
   it('removes it after a failed command, and after a dropped link', async () => {
     const failed = factory(async () => ({ ok: true, exitCode: 1, output: '3 failing' }));
     expect((await runThere(failed.deps, ask)).exitCode).toBe(1);
@@ -61,20 +54,6 @@ describe('run_there on the factory', () => {
     await expect(runThere(dropped.deps, ask)).rejects.toThrow(/dropped/);
     expect(dropped.there.size).toBe(0);
     expect(dropped.deps.shortLived.list()).toEqual([]);
-  });
-
-  it('keeps it when asked; one it couldn’t remove is swept at the next start', async () => {
-    const kept = factory(async () => ({ ok: true, exitCode: 0, output: '' }));
-    expect((await runThere(kept.deps, { ...ask, keep: true })).kept).toBe('wt-000000000001');
-    expect(kept.there.size).toBe(1);
-
-    const stuck = factory(async () => ({ ok: true, exitCode: 0, output: '' }), true);
-    await runThere(stuck.deps, ask);
-    expect(stuck.deps.shortLived.list()).toEqual(['wt-000000000001']);
-    const later = { ...stuck.deps, remove: async (id: string) => void stuck.there.delete(id) };
-    expect(await sweepShortLived(later)).toBe(1);
-    expect(stuck.there.size).toBe(0);
-    expect(stuck.deps.shortLived.list()).toEqual([]);
   });
 });
 

@@ -14,6 +14,9 @@ import {
   readApproval,
   readPlan,
   readQuestion,
+  readSetup,
+  setupPrompt,
+  setupSystem,
   standInContext,
   standInSystem,
   standsInFor,
@@ -32,6 +35,8 @@ export interface AutopilotDeps {
   readonly answerQuestion: (qid: string, answer: ClaudeAnswer) => void;
   /** Allow or decline your own agent's approval (AgentHost.answerApproval). */
   readonly answerApproval: (id: string, answer: 'yes' | 'no') => void;
+  /** Allow a setup card once, as the stand-in (AgentHost.allowSetupAsStandIn). → false: it may not any more, and the card stays. */
+  readonly allowSetup: (id: string) => boolean;
   /** Approve a plan's draft (PlansWork.approve). */
   readonly approvePlan?: (planId: string) => void;
   /** Tell a plan's head agent what to change in its draft (queued, not echoed as yours). */
@@ -105,7 +110,7 @@ export class AutopilotStandIn {
     for (const a of state.approvals) {
       const on = autopilotIn(state, a.channel);
       if (!on || !a.channel) continue;
-      if (standsInFor(a, self)) this.add(`a:${a.id}`, a.channel, () => this.approval(a, on.plan));
+      if (standsInFor(a, self)) this.add(`a:${a.id}`, a.channel, () => (a.ownSetup ? this.setup(a, on.plan) : this.approval(a, on.plan)));
       else this.waitsOnYou(a);
     }
     let again = false;
@@ -136,9 +141,9 @@ export class AutopilotStandIn {
   }
 
   /** The stand-in's reply, or why it couldn't give one. */
-  private async decide(prompt: string, channel: string, plan: Plan | undefined): Promise<{ readonly raw?: string; readonly trouble?: string }> {
+  private async decide(prompt: string, channel: string, plan: Plan | undefined, system = standInSystem): Promise<{ readonly raw?: string; readonly trouble?: string }> {
     try {
-      return { raw: await this.deps.ask({ prompt, system: standInSystem(this.deps.store.getState().prefs.standInNote), channel, ...(plan ? { plan } : {}) }) };
+      return { raw: await this.deps.ask({ prompt, system: system(this.deps.store.getState().prefs.standInNote), channel, ...(plan ? { plan } : {}) }) };
     } catch (err) {
       return { trouble: err instanceof Error ? err.message : String(err) };
     }
@@ -172,6 +177,18 @@ export class AutopilotStandIn {
     this.say(channel, d, trouble);
   }
 
+  /** A setup command your own agent found: only a clear yes answers it, for that worktree. Anything else leaves the card to you. */
+  private async setup(a: Approval, plan: Plan | undefined): Promise<void> {
+    const channel = a.channel!;
+    const { raw, trouble } = await this.decide(setupPrompt(a), channel, plan, setupSystem);
+    // Turned off meanwhile: its answer is dropped, and turned on again, the card is read anew.
+    if (!this.still(channel, () => this.deps.store.getState().approvals.some((x) => x.id === a.id))) return void this.done.delete(`a:${a.id}`);
+    const read = readSetup(raw, a, trouble);
+    if ('left' in read) return this.waitsOnYou(a, read.left);
+    if (!this.deps.allowSetup(a.id)) return this.waitsOnYou(a, 'its stand-in may not answer this one any more');
+    this.say(channel, read.yes);
+  }
+
   /** Once per card: a plan task only you can do waits for you, and the chat says so. */
   private yoursToDo(q: PendingQuestion, title: string): void {
     if (this.told.has(q.qid)) return;
@@ -180,10 +197,10 @@ export class AutopilotStandIn {
   }
 
   /** Once per card: what autopilot leaves to you, and why. */
-  private waitsOnYou(a: Approval): void {
+  private waitsOnYou(a: Approval, why = yoursWhy(a)): void {
     if (this.told.has(a.id)) return;
     this.told.add(a.id);
-    this.deps.store.dispatch({ type: 'system', channel: a.channel!, text: `Autopilot is waiting on you for “${a.title}”: ${yoursWhy(a)}.`, level: 'warn' });
+    this.deps.store.dispatch({ type: 'system', channel: a.channel!, text: `Autopilot is waiting on you for “${a.title}”: ${why}.`, level: 'warn' });
   }
 
   /**

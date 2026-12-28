@@ -19,6 +19,7 @@ import { WHALE_CHANNEL, Whales, attachWhales, whalesOf } from './whales.js';
 /** Whales shared with friends, for the daemon (whales.ts): beside Sentinel for as long as it runs, over the network whenever that is on. */
 
 const FEATURE: Feature = 'share.whale';
+const FEATURES: readonly Feature[] = [FEATURE, 'share.whale.clone'];
 
 /** What Sentinels asks about a friend's whale here (SentinelsDeps). Until this part is up, one of a friend's waits. */
 export function sharedWhaleDeps(session: Session): Required<Pick<SentinelsDeps, 'held' | 'sharedIn'>> {
@@ -64,12 +65,13 @@ export function launchWhales({ session, store, sentinels, demo }: { readonly ses
     nameFor: (p) => mesh()?.nameFor(p) ?? st().remembered[p]?.name ?? 'A friend',
     trust: (p) => trustOf(st(), p),
     // One that says nothing of itself is from before this: it isn't sent one.
-    cannot: (p) => {
+    names: () => [st().self?.name, st().network.self?.name].filter((n): n is string => Boolean(n)),
+    cannot: (p, feature = 'share.whale') => {
       const m = mesh();
       if (!m) return 'Sharing a whale needs the Beluga network: turn it on in Settings › People & access';
       const name = m.nameFor(p);
       const info = m.belugaOf(p);
-      return info ? cannotTake(name, info, FEATURE, m.isLinked(p)) : `Beluga hasn’t met ${name}’s computer yet. Try again when ${name} is online`;
+      return info ? cannotTake(name, info, feature, m.isLinked(p)) : `Beluga hasn’t met ${name}’s computer yet. Try again when ${name} is online`;
     },
     send: (to, m, opts) => friendSharesOf(session)?.sendWhale(to, m, opts) ?? false,
     pass: (payload) => mesh()?.sendOwn(WHALE_CHANNEL, payload) ?? 0,
@@ -114,13 +116,13 @@ export function launchWhales({ session, store, sentinels, demo }: { readonly ses
       };
       m.on('link', linked);
       m.on('own', own);
-      m.offer([FEATURE], true);
+      m.offer(FEATURES, true);
     }),
   ];
   whales.start();
   return () => {
     for (const off of offs) off();
-    mesh()?.offer([FEATURE], false);
+    mesh()?.offer(FEATURES, false);
     attachWhales(session, undefined);
     whales.stop();
   };

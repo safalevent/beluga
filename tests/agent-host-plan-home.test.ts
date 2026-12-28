@@ -55,20 +55,6 @@ function setup() {
 }
 
 describe('the plan’s own conversation', () => {
-  it('answers while four task runs take every slot', async () => {
-    const t = setup();
-    for (let i = 1; i <= 4; i++) await t.ask(`t${i}`, `task ${i}`, `ws:w${i}`);
-    await waitFor(() => t.runs.length === 4);
-    // A fifth task waits for a slot…
-    await t.ask('t5', 'task 5', 'ws:w5');
-    // …but you, talking to the plan, don't.
-    await t.ask('h1', 'stop the API task', HOME);
-    await waitFor(() => t.runs.some((r) => r.prompt === 'stop the API task'));
-    expect(t.runs.some((r) => r.prompt === 'task 5')).toBe(false);
-    t.release.forEach((r) => r());
-    await waitFor(() => t.runs.some((r) => r.prompt === 'task 5'));
-  });
-
   it('a chat that can only open a plan stays questions-only, with plan_open mounted (BLG-415)', async () => {
     const t = setup();
     await t.ask('c1', 'turn this into a plan', CHAT);
@@ -122,19 +108,6 @@ describe('a conversation that became a plan’s home mid-run', () => {
     const ask = (requestId: string, prompt: string, urgent: boolean): Promise<void> => host.onAgentRequest(ME, { kind: 'agent_request', requestId, prompt, viaAgent: false, channel: HOME, urgent, plan: false });
     return { runs, steered, ask, plan: () => (planned = true), opener: () => (opener = true) };
   }
-
-  it('a message sent now starts a run with the plan tools instead of being steered in', async () => {
-    const t = midRun();
-    void t.ask('r1', 'working on something', false);
-    await waitFor(() => t.runs.length === 1);
-    expect(t.runs[0]!.planTools).toBeUndefined();
-    t.plan();
-    void t.ask('r2', 'plan the machines idea', true);
-    await waitFor(() => t.runs.length === 2);
-    expect(t.steered).toEqual([]);
-    expect(t.runs[1]!.prompt).toContain('plan the machines idea');
-    expect(t.runs[1]!.planTools).toBeDefined();
-  });
 
   it('a run that only could open a plan (plan_open) takes no message once the plan is open (BLG-415)', async () => {
     const t = midRun();

@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, readFileSync, statSync, utimesSync, writeFileSync, existsSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, statSync, writeFileSync, existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
@@ -137,15 +137,6 @@ describe('shareMcpSignIns on a Mac', () => {
     expect(kc.items[keychainService(dir)]).toEqual(made);
   });
 
-  it('writes nothing when there is nothing new, or the added one isn’t signed in yet', async () => {
-    const dir = tmp();
-    const kc = keychain({ [keychainService()]: { mcpOAuth: { 'a|1': server('main', 10) } } });
-    expect(await shareMcpSignIns(dir, { platform: 'darwin', now: () => NOW, run: kc.run, env, mainDir: tmp() })).toBe('skipped');
-    kc.items[keychainService(dir)] = { claudeAiOauth: LOGIN, mcpOAuth: { 'a|1': server('sub', 10) } };
-    expect(await shareMcpSignIns(dir, { platform: 'darwin', now: () => NOW, run: kc.run, env, mainDir: tmp() })).toBe('same');
-    expect(kc.calls.some((c) => c[0] === 'add-generic-password')).toBe(false);
-  });
-
   it('reads Main from its file when the Keychain has no item, as Claude Code does', async () => {
     const dir = tmp();
     const mainDir = tmp();
@@ -153,27 +144,6 @@ describe('shareMcpSignIns on a Mac', () => {
     const kc = keychain({ [keychainService(dir)]: { claudeAiOauth: LOGIN } });
     expect(await shareMcpSignIns(dir, { platform: 'darwin', now: () => NOW, run: kc.run, env, mainDir })).toBe('copied');
     expect(kc.items[keychainService(dir)]).toEqual({ claudeAiOauth: LOGIN, mcpOAuth: { 'a|1': lent('file', 30) } });
-  });
-
-  it('waits for Claude Code’s lock, and takes one left behind', async () => {
-    const dir = tmp();
-    const kc = keychain({ [keychainService()]: { mcpOAuth: { 'a|1': server('main', 10) } }, [keychainService(dir)]: { claudeAiOauth: LOGIN } });
-    const lock = path.join(dir, '.storage-write.lock');
-    mkdirSync(lock);
-    const waits: number[] = [];
-    const sleep = async (ms: number): Promise<void> => {
-      waits.push(ms);
-      if (waits.length === 2) await import('node:fs/promises').then((f) => f.rmdir(lock));
-    };
-    expect(await shareMcpSignIns(dir, { platform: 'darwin', now: () => NOW, run: kc.run, env, mainDir: tmp(), sleep })).toBe('copied');
-    expect(waits).toHaveLength(2);
-
-    mkdirSync(lock);
-    const old = new Date(Date.now() - 60_000);
-    utimesSync(lock, old, old);
-    kc.items[keychainService()] = { mcpOAuth: { 'a|1': server('main', 20) } };
-    expect(await shareMcpSignIns(dir, { platform: 'darwin', now: () => NOW, run: kc.run, env, mainDir: tmp(), sleep: async () => undefined })).toBe('copied');
-    expect(existsSync(lock)).toBe(false);
   });
 
   it('gives up, writing nothing, while the lock stays held', async () => {

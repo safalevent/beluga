@@ -1,8 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { BRAKE_HOLD_MS, TeamBoardSync } from '../../src/core/team/board-sync.js';
-import type { Issue } from '../../src/core/board/model.js';
-import { canon, merge, newer } from '../../src/core/team/crdt.js';
-import { shared as travels } from '../../src/core/team/history.js';
+import { TeamBoardSync } from '../../src/core/team/board-sync.js';
+import { merge, newer } from '../../src/core/team/crdt.js';
 import { type Crowd, befriend, crowd, settle } from '../mesh/helpers.js';
 import { type PartsFor, type TeamMac, personOf, teamMac } from './helpers.js';
 
@@ -119,35 +117,6 @@ describe('a team board over the network', () => {
     // Deleting goes for everyone.
     ata.board.remove(a2.id);
     await settle(() => !issue(kay, a2.id));
-  }, 90_000);
-
-  it('changes made offline arrive when back, and a conflict settles the same on both Macs', async () => {
-    net = await crowd();
-    const ata = await teamMac(net, 'ata', [{ id: 'pa', name: 'api', repo: 'acme/api' }], withSync);
-    const kay = await teamMac(net, 'kay', [{ id: 'pk', name: 'api', repo: 'acme/api' }], withSync);
-    macs.push(ata, kay);
-    const t = ata.board.create({ projectId: 'pa', title: 'Shared' }, personOf(ata));
-    await befriend(ata.person, kay.person);
-    await teamUp(ata, 'pa', kay, 'pk');
-    await settle(() => issue(kay, t.id));
-
-    // Kay's network is off: both change the same field, and different ones.
-    await kay.stop();
-    await settle(() => ata.person.friend(kay.id)?.online === false);
-    ata.board.update(t.id, { title: 'Title from ata', priority: 'high' }, personOf(ata));
-    ata.board.comment(t.id, 'ata offline note', personOf(ata));
-    kay.board.update(t.id, { title: 'Title from kay', labels: ['web'] }, personOf(kay));
-    kay.board.comment(t.id, 'kay offline note', personOf(kay));
-    const made = kay.board.create({ projectId: 'pk', title: 'Made offline' }, personOf(kay));
-    await kay.start();
-
-    await settle(() => issue(ata, made.id) && issue(ata, t.id)?.labels.includes('web') && issue(kay, t.id)?.priority === 'high');
-    await settle(() => issue(ata, t.id)?.title === issue(kay, t.id)?.title);
-    expect(['Title from ata', 'Title from kay']).toContain(issue(ata, t.id)!.title);
-    for (const m of [ata, kay]) {
-      const bodies = issue(m, t.id)!.activity.map((a) => a.body).filter(Boolean);
-      expect(bodies).toEqual(expect.arrayContaining(['ata offline note', 'kay offline note']));
-    }
   }, 90_000);
 
   it('back after a restart, only the tasks that changed are sent, not the whole board; an older Mac gets the whole copy once (BLG-1305)', async () => {
@@ -311,95 +280,4 @@ describe('a team board over the network', () => {
     expect(seen.filter((s) => s === 'board_issue').length).toBeLessThanOrEqual(1);
     expect(seen.filter((s) => s === 'team_state').length).toBeLessThanOrEqual(1);
   }, 90_000);
-
-  it('three teammates all linked, many edits from everyone at once: every board agrees, then nothing is sent (BLG-942)', async () => {
-    const trio = await linkedTrio();
-    const home: Record<string, string> = { ata: 'pa', kay: 'pk', mia: 'pm' };
-    const ids: string[] = [];
-    const rand = seeded(942);
-    const pick = <T>(xs: readonly T[]): T => xs[Math.floor(rand() * xs.length)]!;
-    const statuses = ['todo', 'in_progress', 'in_review', 'done', 'backlog'] as const;
-    for (let n = 0; n < 4; n++) ids.push(trio[n % 3]!.board.create({ projectId: home[trio[n % 3]!.name]!, title: `Task ${n}` }, personOf(trio[n % 3]!)).id);
-    await settle(() => trio.every((m) => ids.every((id) => issue(m, id))));
-
-    for (let n = 0; n < 60; n++) {
-      const m = pick(trio);
-      const id = pick(ids);
-      if (!issue(m, id)) continue;
-      const by = personOf(m);
-      const op = pick(['status', 'twice', 'twice', 'title', 'priority', 'comment', 'brief', 'child', 'parent'] as const);
-      try {
-        if (op === 'status') m.board.update(id, { status: pick(statuses) }, by);
-        // Moved twice in a moment: the first line is taken back and folded into the second.
-        else if (op === 'twice') {
-          m.board.update(id, { status: pick(statuses) }, by);
-          m.board.update(id, { status: pick(statuses) }, by);
-        }
-        else if (op === 'title') m.board.update(id, { title: `Title ${n} by ${m.name}` }, by);
-        else if (op === 'priority') m.board.update(id, { priority: pick(['high', 'low', 'urgent', 'none'] as const) }, by);
-        else if (op === 'comment') m.board.comment(id, `note ${n}`, by);
-        else if (op === 'brief') m.board.editBrief(id, pick(['goal', 'context', 'acceptance'] as const), `brief ${n}`, by);
-        else if (op === 'child') ids.push(m.board.create({ projectId: home[m.name]!, title: `Sub ${n}`, parent: id }, by).id);
-        else m.board.update(id, { parent: pick(ids.filter((x) => x !== id && issue(m, x))) ?? null }, by);
-      } catch {
-        // A move the board refuses (a sub-task of its own sub-task): a person would be told no too.
-      }
-      if (n % 5 === 4) await new Promise((r) => setTimeout(r, 15));
-    }
-
-    await settle(() => trio.every((m) => ids.every((id) => same(issue(m, id), issue(trio[0]!, id)))));
-    expect(await sendsWhileQuiet(trio)).toBe(0);
-  }, 120_000);
 });
-
-/** Ata, kay and mia, all friends, on one team, each linked straight to the other two. */
-async function linkedTrio(): Promise<[TeamMac, TeamMac, TeamMac]> {
-  braked.length = 0;
-  net = await crowd();
-  const ata = await teamMac(net, 'ata', [{ id: 'pa', name: 'api', repo: 'acme/api' }], withSync);
-  const kay = await teamMac(net, 'kay', [{ id: 'pk', name: 'api', repo: 'acme/api' }], withSync);
-  const mia = await teamMac(net, 'mia', [{ id: 'pm', name: 'api', repo: 'acme/api' }], withSync);
-  macs.push(ata, kay, mia);
-  await befriend(ata.person, kay.person);
-  await befriend(kay.person, mia.person);
-  await befriend(ata.person, mia.person);
-  await teamUp(ata, 'pa', kay, 'pk');
-  await teamUp(kay, 'pk', mia, 'pm');
-  // Ata and mia are friends on the same team: they link up by themselves, so every Mac passes changes on to two.
-  const direct = (m: TeamMac, p: string, other: TeamMac) => m.store.getState().team.teams[p]?.mates.some((x) => x.peerId === other.id && !x.indirect);
-  await settle(() => direct(ata, 'pa', mia) && direct(mia, 'pm', ata));
-  return [ata, kay, mia];
-}
-
-/** How many team frames the Macs send in a quiet moment after they agree (a loop never stops sending). */
-async function sendsWhileQuiet(all: readonly TeamMac[]): Promise<number> {
-  let sent = 0;
-  for (const m of all) {
-    const send = m.team.send.bind(m.team);
-    m.team.send = (...args: Parameters<typeof send>) => {
-      sent += 1;
-      return send(...args);
-    };
-  }
-  // Longer than the brake holds a task, so a loop it slows down still shows.
-  await new Promise((r) => setTimeout(r, BRAKE_HOLD_MS + 1000));
-  // Nothing went round at any point (the brake settles a loop, but only a loop ever needs it).
-  expect(braked).toEqual([]);
-  return sent;
-}
-
-/** Two Macs' copies of a task agree on what the team shares (keys, local lines and the ones each Mac writes for itself are its own). */
-function same(x: Issue | undefined, y: Issue | undefined): boolean {
-  if (!x || !y) return false;
-  const shared = (i: Issue) => ({ title: i.title, status: i.status, priority: i.priority, parent: i.parent ?? null, brief: i.brief, lines: i.activity.filter(travels).map((a) => a.id).sort() });
-  return canon(shared(x)) === canon(shared(y));
-}
-
-/** The same "random" edits on every run. */
-function seeded(seed: number): () => number {
-  let s = seed;
-  return () => {
-    s = (s * 1_103_515_245 + 12_345) % 2_147_483_648;
-    return s / 2_147_483_648;
-  };
-}

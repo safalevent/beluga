@@ -94,6 +94,7 @@ const REASONS = {
     FACTORY_ROW: 'What a person does on the row of a factory that is offline, from what that row last showed: an agent settles and archives chats with its own tools.',
     MICROPHONE: 'It opens this computer’s microphone for a person speaking into Beluga’s window: an agent has no voice.',
     CHAT_DROP: 'It sends a folder a person dropped or pasted on a chat, with their message: an agent sends files with its own tools.',
+    UNDO: 'Undo takes back what a person just did on the screen (the Undo bar or ⌘Z): an agent settles and snoozes chats with its own tools.',
   },
   not_yet: {
     MOVE: 'Moving work between your computers is a protocol the app drives between two computers: no tool yet (B2-123).',
@@ -110,7 +111,7 @@ const { SECRET_VALUES, ENV_LIST, TEAM_ENV, FORK_SECRETS, TRACES, TURN, COMPUTER_
 const { PAIRING, SIGN_IN, COMPUTER_PAIRING, COPIED_INSTALL, DEVICE_LINK } = REASONS.sign_in;
 const { INSTALLS, VIEW_SOURCE, COMPUTER_INSTALL, KEEP_RUNNING, COMPUTER_SETUP, FACTORY_INSTALL } = REASONS.install;
 const { SUBSCRIPTIONS, ACCOUNT, GIT_IDENTITY, PUBLISH } = REASONS.account;
-const { WINDOW_LOAD, PREVIEW, MCP_APP, SAVE_PANEL, AGENT_TERM, SCREEN_REPORT, CALL_PORT, PHONE_SCREEN, REMOTE_VIEW, FACTORY_ROW, CHAT_DROP, MICROPHONE } = REASONS.window;
+const { WINDOW_LOAD, PREVIEW, MCP_APP, SAVE_PANEL, AGENT_TERM, SCREEN_REPORT, CALL_PORT, PHONE_SCREEN, REMOTE_VIEW, FACTORY_ROW, CHAT_DROP, MICROPHONE, UNDO } = REASONS.window;
 const { MOVE, OUTBOX } = REASONS.not_yet;
 
 export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
@@ -840,6 +841,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'triage.unsettle': 'covered',
   'triage.snooze': 'covered',
   'triage.wake': 'covered',
+  'triage.undo': { refused: UNDO },
   'triage.setAutoSettle': 'covered',
   'triage.mute': { refused: MUTE },
   'triage.unmute': { refused: MUTE },

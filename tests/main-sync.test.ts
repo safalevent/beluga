@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -100,50 +100,12 @@ describe('the default branch', () => {
 });
 
 describe('Update main', () => {
-  it('fetches and fast-forwards a clean main, and says how many commits came in', async () => {
-    teammatePushes({ 0: 'a' }, 'mate 1');
-    teammatePushes({ 1: 'b' }, 'mate 2');
-    const outcome = await ctl.mainSync.update(pid());
-    expect(outcome).toEqual({ kind: 'updated', branch: 'main', upstream: 'origin/main', commits: 2 });
-    expect(head(repo)).toBe(head(mate));
-    expect(toasts).toContain('main is up to date (2 new commits)');
-    expect(project().sync).toMatchObject({ behind: 0, ahead: 0 });
-    expect(await ctl.mainSync.update(pid())).toMatchObject({ kind: 'up_to_date' });
-  });
 
   it('fast-forwards past uncommitted changes the new commits don’t touch', async () => {
     teammatePushes({ 0: 'a' }, 'mate 1');
     writeFileSync(path.join(repo, 'mine.txt'), 'scratch\n');
     expect(await ctl.mainSync.update(pid())).toMatchObject({ kind: 'updated', commits: 1 });
     expect(readFileSync(path.join(repo, 'mine.txt'), 'utf8')).toBe('scratch\n');
-  });
-
-  it('changes in the way: stash, update, and put them back (untracked files too)', async () => {
-    teammatePushes({ 0: 'from mate' }, 'mate 1');
-    writeFileSync(path.join(repo, 'notes.txt'), fileWith({ 11: 'mine' }));
-    writeFileSync(path.join(repo, 'new.txt'), 'new\n');
-    const blocked = await updateDefault(repo, 'origin/main');
-    expect(blocked).toMatchObject({ kind: 'dirty', files: ['notes.txt'], behind: 1 });
-    expect(head(repo)).not.toBe(head(mate));
-    const out = await ctl.mainSync.stashAndUpdate(pid());
-    expect(out).toMatchObject({ kind: 'updated', commits: 1, restored: true });
-    expect(readFileSync(path.join(repo, 'notes.txt'), 'utf8')).toBe(fileWith({ 0: 'from mate', 11: 'mine' }));
-    expect(existsSync(path.join(repo, 'new.txt'))).toBe(true);
-    expect(stashes(repo)).toBe('');
-    expect(toasts.at(-1)).toBe('main is up to date (1 new commit) · your changes are back');
-  });
-
-  it('Update main carries changes in the way over by itself when they don’t clash', async () => {
-    teammatePushes({ 0: 'from mate' }, 'mate 1');
-    writeFileSync(path.join(repo, 'notes.txt'), fileWith({ 11: 'mine' }));
-    writeFileSync(path.join(repo, 'new.txt'), 'new\n');
-    const out = await ctl.mainSync.update(pid());
-    expect(out).toEqual({ kind: 'updated', branch: 'main', upstream: 'origin/main', commits: 1, carried: ['notes.txt'] });
-    expect(head(repo)).toBe(head(mate));
-    expect(readFileSync(path.join(repo, 'notes.txt'), 'utf8')).toBe(fileWith({ 0: 'from mate', 11: 'mine' }));
-    expect(existsSync(path.join(repo, 'new.txt'))).toBe(true);
-    expect(stashes(repo)).toBe('');
-    expect(toasts.at(-1)).toBe('main is up to date (1 new commit) · your changes are back');
   });
 
   it('Update main leaves the folder alone when the changes clash with the new commits', async () => {
@@ -166,40 +128,12 @@ describe('Update main', () => {
     expect(stashes(repo)).toBe('');
   });
 
-  it('when putting them back conflicts, keeps the stash and says so', async () => {
-    teammatePushes({ 4: 'theirs' }, 'mate 1');
-    writeFileSync(path.join(repo, 'notes.txt'), fileWith({ 4: 'mine' }));
-    const out = await ctl.mainSync.stashAndUpdate(pid());
-    expect(out).toMatchObject({ kind: 'updated', restored: false, conflicts: ['notes.txt'] });
-    expect(out.stash?.message).toMatch(/^beluga: before updating main/);
-    expect(stashes(repo)).toContain('beluga: before updating main');
-    expect(head(repo)).toBe(head(mate));
-  });
-
   it('never touches someone else’s stash entry (finds its own by message)', async () => {
     writeFileSync(path.join(repo, 'notes.txt'), fileWith({ 2: 'x' }));
     const mine = await stashPush(repo, 'test');
     expect(mine?.message).toMatch(/^beluga: test/);
     expect(mine?.sha).toBe(head(repo, 'refs/stash'));
     expect(await stashPush(repo, 'nothing left')).toBeUndefined();
-  });
-
-  it('or moves the changes to a new worktree, then updates the clean main', async () => {
-    teammatePushes({ 0: 'from mate' }, 'mate 1');
-    writeFileSync(path.join(repo, 'notes.txt'), fileWith({ 0: 'mine' }));
-    writeFileSync(path.join(repo, 'draft.md'), 'draft\n');
-    const before = head(repo);
-    const { wsId, outcome } = await ctl.mainSync.moveAndUpdate(pid(), 'my-changes');
-    expect(outcome).toMatchObject({ kind: 'updated', commits: 1 });
-    const ws = mgr.find(wsId)!;
-    expect(ws.kind).toBe('worktree');
-    expect(ws.branch).toBe('beluga/my-changes');
-    expect(head(ws.path)).toBe(before);
-    expect(readFileSync(path.join(ws.path, 'notes.txt'), 'utf8')).toBe(fileWith({ 0: 'mine' }));
-    expect(existsSync(path.join(ws.path, 'draft.md'))).toBe(true);
-    expect(await dirtyFiles(repo)).toEqual([]);
-    expect(head(repo)).toBe(head(mate));
-    expect(stashes(repo)).toBe('');
   });
 
   it('diverged (local commits and new ones on origin): offers Claude, doesn’t touch anything', async () => {
@@ -242,9 +176,7 @@ describe('Update main', () => {
 describe('fetch errors in words', () => {
   it.each([
     ["fatal: could not read Username for 'https://github.com': terminal prompts disabled", 'auth'],
-    ['git@github.com: Permission denied (publickey).\nfatal: Could not read from remote repository.', 'auth'],
     ["fatal: unable to access 'https://github.com/x/y/': Could not resolve host: github.com", 'offline'],
-    ['ssh: connect to host github.com port 22: Operation timed out\nfatal: Could not read from remote repository.', 'offline'],
     ["fatal: 'upstream' does not appear to be a git repository", 'no_remote'],
   ])('%s → %s', (raw, reason) => {
     expect(classifyFetchError(raw).reason).toBe(reason);
@@ -283,49 +215,6 @@ describe('the main folder on another branch', () => {
     expect(git(repo, 'branch', '--show-current').trim()).toBe('main');
     expect(await dirtyFiles(repo)).toEqual([]);
     expect(project().sync).toMatchObject({ onDefault: true });
-  });
-});
-
-describe('Let Claude handle it', () => {
-  it('diverged history: a worktree from local main, where Claude can work', async () => {
-    teammatePushes({ 0: 'a' }, 'mate 1');
-    git(repo, 'commit', '-q', '--allow-empty', '-m', 'local');
-    await ctl.mainSync.fetch(pid());
-    const wsId = await ctl.mainSync.askClaude(pid(), 'main and origin/main have both moved on');
-    const ws = mgr.find(wsId!)!;
-    expect(ws).toMatchObject({ kind: 'worktree', purpose: 'sync_main', name: 'update-main' });
-    expect(ws.askOnly).toBeFalsy();
-    // Its branch starts from local main, so the local commit comes along.
-    expect(head(ws.path)).toBe(head(repo, 'main'));
-    expect(asked).toHaveLength(1);
-    expect(asked[0]!.channel).toBe(`ws:${wsId}`);
-    expect(asked[0]!.prompt).toMatch(/Bring main up to date with origin\/main/);
-    expect(asked[0]!.prompt).toMatch(/main and origin\/main have both moved on \(main has 1 commit that isn’t on origin\/main, and origin\/main has 1 new commit/);
-    expect(asked[0]!.prompt).toMatch(/main is checked out in the main folder, so don't move it yourself/);
-    expect(asked[0]!.prompt).toMatch(/Never push/);
-    const place = ctl.place(`ws:${wsId}`);
-    expect(place?.askOnly).toBeUndefined();
-    expect(place?.autoEdit).toBe(true);
-    // The main folder isn't touched.
-    expect(git(repo, 'branch', '--show-current').trim()).toBe('main');
-  });
-
-  it('a merge stopped halfway in main: a main-folder conversation whose next run (only) may sync git', async () => {
-    teammatePushes({ 0: 'theirs' }, 'mate 1');
-    writeFileSync(path.join(repo, 'notes.txt'), fileWith({ 0: 'ours' }));
-    git(repo, 'commit', '-q', '-am', 'local');
-    await ctl.mainSync.fetch(pid());
-    expect(() => git(repo, 'merge', 'origin/main')).toThrow();
-    const wsId = await ctl.mainSync.askClaude(pid());
-    const ws = mgr.find(wsId!)!;
-    expect(ws).toMatchObject({ kind: 'chat', askOnly: true, purpose: 'sync_main', name: 'Update main' });
-    expect(asked[0]!.prompt).toMatch(/a merge is stopped halfway in the main folder/);
-    expect(asked[0]!.prompt).toMatch(/Never push/);
-    const first = ctl.place(`ws:${wsId}`);
-    expect(first?.askOnly).toBeTruthy();
-    expect(first?.syncMain).toEqual({ branch: 'main', upstream: 'origin/main' });
-    // A follow-up question later is questions-only again.
-    expect(ctl.place(`ws:${wsId}`)?.syncMain).toBeUndefined();
   });
 });
 

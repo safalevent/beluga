@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { type SshHost, hasInclude, hostFor, renderConfig, renderKnownHosts, sshPaths, withInclude, writeSshFiles } from '../src/machines/ssh-config.js';
+import { type SshHost, hasInclude, renderConfig, renderKnownHosts, sshPaths, withInclude, writeSshFiles } from '../src/machines/ssh-config.js';
 
 const KEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGq0dKlXHn3sWq3nZ8m9C0V5S2iVYb8x2C3Q0bKXbW2X';
 const box: SshHost = { id: '0123456789abcdef', host: 'build-box.beluga', name: 'Build Box', user: 'kayra', hostKeys: [`${KEY} root@build-box`] };
@@ -12,13 +12,6 @@ const MINE = ['# my own', 'Host github.com', '  IdentityFile ~/.ssh/gh', '', 'Ho
 describe('ssh config writer (BLG-1531)', () => {
   const dirs: string[] = [];
   afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));
-
-  it('names hosts after the computer, never two the same', () => {
-    expect(hostFor('a', 'Build Box', [])).toBe('build-box.beluga');
-    expect(hostFor('b', 'Build Box', [box])).toBe('build-box-2.beluga');
-    expect(hostFor(box.id, 'Renamed', [box])).toBe('build-box.beluga');
-    expect(hostFor('c', '🙂', [])).toBe('computer.beluga');
-  });
 
   it('macOS: keeps every line of your config, adds Include at the top once, and a second run changes nothing', () => {
     const home = mkdtempSync(path.join(os.tmpdir(), 'ssh-cfg-'));

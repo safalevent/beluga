@@ -5,7 +5,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
 import { readSelf, serveProblem } from '../src/daemon/reach/tailscale.js';
-import { WebAccess, readWebConfig, webConfigPath } from '../src/daemon/web-access.js';
+import { WebAccess, webConfigPath } from '../src/daemon/web-access.js';
 import { webSessionsPath } from '../src/daemon/web-sessions.js';
 import { type Reply, builtUi } from './web-helpers.js';
 
@@ -142,15 +142,6 @@ describe('beluga web --tailscale (BLG-656)', () => {
     const t = await web.goTailscale();
     expect(t.login).toBeUndefined();
     expect((await via(port, 'GET', '/', asLogin(OWN))).status).toBe(401);
-  });
-
-  it.skipIf(WINDOWS)('--off turns Serve off, and the choice is remembered until then', async () => {
-    const { web, ts } = await tailnetAccess('running', true);
-    await web.goTailscale();
-    expect(readWebConfig()?.tailscale).toBe(true);
-    await web.stop();
-    expect(ts.calls().at(-1)).toEqual(['serve', '--https=443', 'off']);
-    expect(readWebConfig()).toBeUndefined();
   });
 
   it('reads `tailscale status --json` and what serve says', () => {

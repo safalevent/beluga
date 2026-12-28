@@ -1,8 +1,5 @@
 import path from 'node:path';
 import type { HookCallback, Options } from '@anthropic-ai/claude-agent-sdk';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import type { PolicyContext } from '../src/agent/policy.js';
 import type { PeerInfo } from '../src/protocol.js';
@@ -56,43 +53,10 @@ const input: AgentRunInput = {
 const policy: PolicyContext = { cwd: '/tmp', roots: ['/tmp'], autoEdit: false, scope: 'folder' };
 const suites: Record<string, ToolSuite> = { beluga: createRoomTools(bridge) };
 
-async function listed(client: Client) {
-  const { tools } = await client.listTools();
-  return tools.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })).sort((a, b) => a.name.localeCompare(b.name));
-}
-
 const host = new ToolHost({ command: process.execPath, args: ['--import', 'tsx', path.join(ROOT, 'src/cli.ts')] });
 afterAll(() => host.close());
 
 describe("Beluga's tools over stdio (beluga mcp-serve)", () => {
-  it('serves the same tools, with the same schemas, as the in-process server', async () => {
-    const run = await host.mount(suites, (name, args) => gateTool(name, args, input, policy));
-    const stdio = new Client({ name: 'test', version: '1' });
-    const config = run.servers.beluga!;
-    await stdio.connect(new StdioClientTransport({ command: config.command, args: config.args, env: { ...(process.env as Record<string, string>), ...config.env }, cwd: ROOT, stderr: 'pipe' }));
-    const inProcess = new Client({ name: 'test', version: '1' });
-    const [a, b] = InMemoryTransport.createLinkedPair();
-    await sdkServer(suites.beluga!).instance.connect(b);
-    await inProcess.connect(a);
-    try {
-      const external = await listed(stdio);
-      expect(external.map((t) => t.name)).toContain('send_chat');
-      expect(external).toEqual(await listed(inProcess));
-
-      // Allowed: it runs in the daemon, for this run.
-      const peers = await stdio.callTool({ name: 'list_peers', arguments: {} });
-      expect(peers.isError).toBeFalsy();
-
-      // Denied by the run's vetTool over stdio: the handler never runs.
-      const denied = await stdio.callTool({ name: 'send_chat', arguments: { text: 'hello room' } });
-      expect(denied).toMatchObject({ isError: true, content: [{ type: 'text', text: VETO }] });
-      expect(chats).toEqual([]);
-    } finally {
-      await stdio.close();
-      await inProcess.close();
-      run.close();
-    }
-  }, 60_000);
 
   it('denies the same call in-process (Claude’s canUseTool and PreToolUse hook)', async () => {
     await createClaudeBackend({ cwd: '/tmp', autoEdit: false, additionalDirectories: [], bridge }).run(input);

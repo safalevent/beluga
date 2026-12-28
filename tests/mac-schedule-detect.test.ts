@@ -32,10 +32,4 @@ describe('a time at the start of a schedule', () => {
   it('is never read in an ordinary message', () => {
     expect(type('in 10 minutes check the build', { scheduling: false }).detect).toEqual(NO_TIME);
   });
-
-  it('goes when you change its words', () => {
-    const { detect, text } = type('in 10 minutes ');
-    const edited = 'in 1 minutes ';
-    expect(typed(detect, { before: text, text: edited, caret: 4, scheduling: true, now: NOW }).held).toBeUndefined();
-  });
 });

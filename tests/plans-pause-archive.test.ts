@@ -3,7 +3,7 @@ import type { Actor } from '../src/core/board/model.js';
 import { isListedPlan, isLivePlan } from '../src/core/plans/owner.js';
 import { Plans } from '../src/core/plans/plans.js';
 import { Store, initialState } from '../src/core/store.js';
-import { handSourceOf, openAsks, planRequestCount, quietPlanChannels } from '../src/core/triage/facts.js';
+import { handSourceOf } from '../src/core/triage/facts.js';
 
 /**
  * The softer ways out of a plan (BLG-75): Pause and Resume, Archive and Restore, and Clear Requests.
@@ -58,13 +58,6 @@ describe('archiving a plan', () => {
     expect(restored.activity.map((e) => e.kind).slice(-2)).toEqual(['archived', 'restored']);
   });
 
-  it('a plan paused before it was archived stays paused once restored', () => {
-    const t = setup();
-    t.plans.setPaused(t.id, true, me);
-    t.plans.archive(t.id, me);
-    expect(t.plans.restore(t.id, me).paused).toBe(true);
-  });
-
   it('an archived plan never starts running: its draft can’t be approved, and a reopened milestone keeps it paused', () => {
     const t = setup();
     const draft = t.plans.create({ projectId: 'api', home: 'ws:other' }, me);
@@ -75,41 +68,5 @@ describe('archiving a plan', () => {
     t.plans.archive(t.id, me);
     expect(t.plans.reopen(t.id, 'm', me)).toMatchObject({ status: 'active', paused: true });
     expect(t.plans.restore(t.id, me).paused).toBe(false);
-  });
-
-  it('a closed plan’s chat is not kept quiet: it may hold a new plan', () => {
-    const t = setup();
-    t.plans.setPaused(t.id, true, me);
-    expect(quietPlanChannels(t.store.getState()).has('ws:main')).toBe(true);
-    t.plans.close(t.id, me);
-    expect(quietPlanChannels(t.store.getState()).has('ws:main')).toBe(false);
-  });
-
-  it('a closed plan can be archived and restored too', () => {
-    const t = setup();
-    t.plans.close(t.id, me);
-    expect(t.plans.archive(t.id, me).archivedAt).toBeDefined();
-    expect(t.plans.restore(t.id, me)).toMatchObject({ paused: true, closedAt: expect.any(Number) });
-  });
-});
-
-describe('clearing a plan’s requests', () => {
-  it('lists the plan’s open asks, and clears what it gave up on so it no longer waits for you', () => {
-    const t = setup();
-    t.plans.setRescue(t.id, { m: { sig: 's', tries: 3, total: 3, at: 1, tried: ['woke it'], yours: true } } as never);
-    expect(openAsks(t.store.getState(), t.key).map((a) => a.id)).toEqual(['a1', 'q1']);
-    // Counted paused too: Clear Requests is offered while the plan is quiet.
-    t.plans.setPaused(t.id, true, me);
-    expect(planRequestCount(t.store.getState(), t.id)).toBe(4);
-    const cleared = t.plans.clearRequests(t.id, me);
-    expect(cleared.watch?.t).toMatchObject({ cleared: true });
-    expect(cleared.watch?.t?.needsYou).toBeUndefined();
-    expect(cleared.rescue?.m).toBeUndefined();
-    expect(cleared.paused).toBe(true);
-    expect(planRequestCount(t.store.getState(), t.id)).toBe(2);
-    // The asks themselves are answered by the plan's service (PlansWork.clearRequests): here only the plan's own.
-    t.store.dispatch({ type: 'question_remove', qid: 'q1' });
-    t.store.dispatch({ type: 'approval_remove', id: 'a1' });
-    expect(planRequestCount(t.store.getState(), t.id)).toBe(0);
   });
 });

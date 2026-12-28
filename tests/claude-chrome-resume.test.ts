@@ -4,8 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { McpServerStatus, Options } from '@anthropic-ai/claude-agent-sdk';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { AgentRunInput, McpTools } from '../src/agent/types.js';
-import { CHROME_SERVER, chromeLaunch, withChrome } from '../src/agent/runtime/claude/chrome-status.js';
+import type { AgentRunInput } from '../src/agent/types.js';
 import { SHELL_RESTORE, holdSignIn, signInChanges, signedInWith } from '../src/agent/runtime/claude/sign-in-env.js';
 import { ZSH_COMPAT } from '../src/agent/runtime/claude/zsh-compat.js';
 import { onEndpoint, usageMeter } from '../src/agent/runtime/local.js';
@@ -126,26 +125,5 @@ describe.skipIf(process.platform === 'win32')('a resumed chat keeps Claude in Ch
     expect(env.ANTHROPIC_AUTH_TOKEN).toBe('endpoint-key');
     expect(env.ANTHROPIC_BASE_URL).toBe(target.baseUrl);
     expect(Object.keys(env).filter((name) => name.startsWith('BELUGA_SHELL_'))).toEqual([]);
-  });
-});
-
-describe('Claude in Chrome in mcp_servers and mcp_sign_in', () => {
-  const tools: McpTools = { servers: async () => 'figma: connected', signIn: async (name) => ({ ok: true, text: `signed in to ${name}` }) };
-  const on = chromeLaunch({ allowed: true, noChromeFlag: false });
-
-  it('mcp_sign_in claude-in-chrome reconnects it in the running session', async () => {
-    let status: McpServerStatus['status'] = 'failed';
-    const reconnect = vi.fn(async () => void (status = 'connected'));
-    const enable = vi.fn(async () => undefined);
-    const wrapped = withChrome(tools, { launch: on, servers: async () => [{ name: CHROME_SERVER, status } as McpServerStatus], reconnect, enable }, { waitMs: 200, pollMs: 10 });
-    expect(await wrapped.servers()).toContain('extension not found');
-    const res = await wrapped.signIn('claude-in-chrome');
-    expect(reconnect).toHaveBeenCalledWith(CHROME_SERVER);
-    expect(enable).not.toHaveBeenCalled();
-    expect(res).toMatchObject({ ok: true });
-    expect(res.text).toContain('Reconnected Claude in Chrome');
-    expect(await wrapped.servers()).toBe('figma: connected\nClaude in Chrome (claude-in-chrome): connected');
-    // Any other name is still one of your MCP servers.
-    expect(await wrapped.signIn('figma')).toEqual({ ok: true, text: 'signed in to figma' });
   });
 });

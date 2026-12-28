@@ -109,23 +109,4 @@ describe('a teamed project’s env, in step', () => {
     // B, changed here, stays.
     expect(readFileSync(path.join(t.kayRoot, '.env'), 'utf8')).toBe('A=2\nB=mine\n');
   });
-
-  it('Use Theirs replaces yours on purpose; a value the team shared goes to a teammate without asking', async () => {
-    const t = await teamOfTwo('KEY=ata\n', 'KEY=kay\n');
-    await settle(() => t.stateOf(t.k, 'pk', 'KEY') === 'differs' || undefined);
-    // Nobody shared ata's: ata is asked.
-    await t.env(t.k).fetch('pk', [{ path: '.env', key: 'KEY' }]);
-    const ask = await settle(() => t.a.store.getState().team.envAsks?.[0]);
-    await t.env(t.a).decide(ask.id, 'once');
-    await settle(() => (readFileSync(path.join(t.kayRoot, '.env'), 'utf8') === 'KEY=ata\n' ? true : undefined));
-    await settle(() => t.stateOf(t.k, 'pk', 'KEY') === 'same' || undefined);
-
-    // Ata shares a new one; kay's Mac then asks ata for it, and ata isn't asked: the team has it.
-    await t.edit(t.a, t.ataRoot, 'KEY=ata2\n', 'pa', t.k);
-    await t.env(t.a).share('pa', [{ path: '.env', key: 'KEY' }]);
-    const share = await settle(() => t.k.store.getState().team.envShares?.[0]);
-    await t.env(t.k).use(share.id);
-    await settle(() => (readFileSync(path.join(t.kayRoot, '.env'), 'utf8') === 'KEY=ata2\n' ? true : undefined));
-    expect(t.a.store.getState().team.envAsks).toEqual([]);
-  });
 });

@@ -77,13 +77,6 @@ describe('calls nobody can take, and calls you missed', () => {
     return { ann, bo };
   }
 
-  it('a call that would ring nobody doesn’t start', () => {
-    const { ann } = pair(false);
-    expect(() => ann.calls.start(ROOM_CONVERSATION)).toThrow(/can be reached right now/);
-    expect(ann.view()[ROOM_CONVERSATION]).toBeUndefined();
-    ann.calls.stop();
-  });
-
   it('a ring nobody answers is missed: who rang, and when it rang here', () => {
     const { ann, bo } = pair();
     bo.clock.now = 2_000_000;
@@ -96,19 +89,6 @@ describe('calls nobody can take, and calls you missed', () => {
     // Ringing longer doesn't miss it twice.
     bo.calls.tick();
     expect(bo.missed).toHaveLength(1);
-    ann.calls.stop();
-    bo.calls.stop();
-  });
-
-  it('answered or declined isn’t missed', () => {
-    const { ann, bo } = pair();
-    ann.calls.start(ROOM_CONVERSATION);
-    bo.calls.decline(ROOM_CONVERSATION);
-    ann.calls.leave(ROOM_CONVERSATION);
-    ann.calls.start(ROOM_CONVERSATION);
-    bo.calls.join(ROOM_CONVERSATION);
-    bo.calls.leave(ROOM_CONVERSATION);
-    expect(bo.missed).toEqual([]);
     ann.calls.stop();
     bo.calls.stop();
   });

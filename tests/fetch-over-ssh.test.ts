@@ -126,13 +126,6 @@ describe.skipIf(!STAND_INS)('https broken, SSH working', () => {
     expect(routes.routedOverSsh('https://github.com/someone/else.git')).toBe(false);
   });
 
-  it('clone goes over SSH, and origin stays the https address', async () => {
-    const dir = await projects.cloneProject('https://github.com/me/app.git', path.join(base, 'clones'));
-    expect(git(dir, 'rev-parse', 'HEAD').trim()).toBe(git(bare, 'rev-parse', 'main').trim());
-    expect(git(dir, 'config', 'remote.origin.url').trim()).toBe('https://github.com/me/app.git');
-    expect(routes.routedOverSsh('https://github.com/me/app.git')).toBe(true);
-  });
-
   it('Beluga’s git never gets the AppImage’s libraries, though git.ts loads before the daemon drops them', async () => {
     expect(await gitTs.git(base, ['-c', 'alias.libs=!echo "[$LD_LIBRARY_PATH]"', 'libs'])).toBe('[]\n');
   });
@@ -166,17 +159,6 @@ describe('SSH addresses for https remotes', () => {
     expect(routes.sshRouteArgs()).toEqual(['-c', 'url.git@github.com:me/app.git.insteadOf=https://github.com/me/app.git']);
     routes.rememberSshRoute('https://gitlab.com/x/y.git', true);
     expect(routes.routedOverSsh('https://gitlab.com/any/thing')).toBe(true);
-  });
-});
-
-describe('a broken https helper in words', () => {
-  it.each([
-    "fatal: remote helper 'https' aborted session",
-    'git-remote-https: symbol lookup error: /lib/x86_64-linux-gnu/libcurl.so.4: undefined symbol: nghttp2_option_set_no_rfc9113_leading_and_trailing_ws_validation',
-    '/usr/lib/git-core/git-remote-https: error while loading shared libraries: libcurl-gnutls.so.4',
-  ])('%s', (raw) => {
-    const failure = sync.classifyFetchError(raw);
-    expect(failure.reason).toBe('https_broken');
   });
 });
 

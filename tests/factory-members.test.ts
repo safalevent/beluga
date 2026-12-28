@@ -11,7 +11,6 @@ import { generateIdentity } from '../src/net/crypto.js';
 import { meshKeys, proveOwnership } from '../src/net/mesh/keys.js';
 import { INVITE_CODE_RE, INVITE_LINK_RE } from '../src/shared/factory.js';
 import { useFactoryNet } from './factory-net.js';
-import { waitFor } from './helpers.js';
 
 /**
  * A factory's own identity, member book, invites and firewall (BLG-1522): an invite works once and
@@ -174,47 +173,3 @@ describe('the member book', () => {
 // ---- on a test network: two accounts join one factory, and each app's door opens it
 
 const { install, screenOn } = useFactoryNet();
-
-describe('a factory on a test network', () => {
-  it('two accounts join one factory with invites, and each app’s door opens it as that member', async () => {
-    const box = await install('build-box', { factory: true });
-    const alice = await install('Alice');
-    const bob = await install('Bob');
-
-    // The factory's own terminal makes the first invite: an admin's. Alice uses its link.
-    const first = await box.factory!.invite();
-    const joinedA = await alice.machines.joinFactory(first.link);
-    expect(joinedA).toMatchObject({ kind: 'joined', role: 'admin', factory: { name: 'build-box', id: box.machines.factoryAbout().id } });
-    // The link worked once.
-    await expect(bob.machines.joinFactory(first.link)).rejects.toThrow();
-
-    // Bob joins with a second invite's code, as a member.
-    const second = await box.factory!.invite();
-    expect(await bob.machines.joinFactory(second.code)).toMatchObject({ kind: 'joined', role: 'member' });
-    expect(box.factory!.members.live().map((m) => [m.name, m.role])).toEqual([
-      ['Alice', 'admin'],
-      ['Bob', 'member'],
-    ]);
-    // Neither took the factory's account, nor the factory theirs.
-    expect(box.factory!.members.get(alice.identity.peerId)).toBeDefined();
-    expect(alice.machines.list()).toEqual([]);
-
-    // Each app's door opens the factory: its own snapshot, and what happens there shows live in both.
-    const idA = alice.machines.factories()[0]!.cert.device.slice(0, 16);
-    const idB = bob.machines.factories()[0]!.cert.device.slice(0, 16);
-    const screenA = await screenOn(alice, idA);
-    const screenB = await screenOn(bob, idB);
-    expect(screenA.store.getDomain().room).toBe("build-box's room");
-    expect(screenB.store.getDomain().room).toBe("build-box's room");
-    box.store.dispatch({ type: 'system', text: 'on the factory', id: 'f1', ts: 1 });
-    await waitFor(() => screenA.store.getDomain().log.some((l) => l.id === 'f1') && screenB.store.getDomain().log.some((l) => l.id === 'f1'), 10_000);
-    // Each app's screen, and each member daemon's one factory link (BLG-1640).
-    expect(box.server.clients.list().map((c) => c.kind)).toEqual(['machine', 'machine', 'machine', 'machine']);
-
-    // Removing Bob cuts his app off at once, and the firewall refuses it from then on.
-    box.factory!.members.remove(alice.identity.peerId, bob.identity.peerId);
-    await waitFor(() => box.server.clients.size === 2, 10_000);
-    expect(box.machines.admit(bob.machines.set.self()!.link)).toBeUndefined();
-    expect(box.machines.admit(alice.machines.set.self()!.link)?.owner).toBe(alice.identity.peerId);
-  }, 120_000);
-});

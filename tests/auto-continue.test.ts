@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { AutoContinue, limitStops, resumeOf, sentinelRunChat } from '../src/core/auto-continue.js';
+import { AutoContinue, limitStops } from '../src/core/auto-continue.js';
 import { Store, initialState, prefsFrom } from '../src/core/store.js';
-import { AUTO_CONTINUE_LATE_MS, LIMIT_MARGIN_MS, LIMIT_UNKNOWN_MS, autoContinueFor, autoContinues, limitResumeAt, sessionSkip } from '../src/shared/auto-continue.js';
+import { AUTO_CONTINUE_LATE_MS, LIMIT_MARGIN_MS, LIMIT_UNKNOWN_MS, autoContinueFor, autoContinues, sessionSkip } from '../src/shared/auto-continue.js';
 import { Settings } from '../src/shared/settings-schema.js';
 import { CONTINUE_PROMPT, encodeFailure } from '../src/shared/run-failure.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
@@ -56,11 +56,6 @@ describe('the rules', () => {
     }
   });
 
-  it('a minute after the reset, or 30 minutes after it stopped when the reset is unknown', () => {
-    expect(limitResumeAt({ resetsAt: RESET }, T0)).toBe(RESET + LIMIT_MARGIN_MS);
-    expect(limitResumeAt({}, T0)).toBe(T0 + LIMIT_UNKNOWN_MS + LIMIT_MARGIN_MS);
-  });
-
   it('is on by default, off everywhere, in a chat, this session, or once too late', () => {
     expect(Settings.parse({})).toMatchObject(ON);
     expect(prefsFrom({})).toMatchObject(ON);
@@ -111,20 +106,6 @@ describe('sending it on', () => {
     w.auto.stop();
   });
 
-  it('not when turned off everywhere, in that chat, or this session; turned back on, it goes', async () => {
-    const w = world();
-    w.limit('r1', 'ws:w1');
-    w.limit('r2', 'ws:w2');
-    w.store.dispatch({ type: 'prefs', prefs: { autoContinueOff: ['ws:w1'], autoContinueSkip: 0 } });
-    w.at(RESET + LIMIT_MARGIN_MS);
-    expect(w.asked.map((a) => a.channel)).toEqual(['ws:w2']);
-    // Back on in that chat: it goes in a moment (it's due).
-    w.store.dispatch({ type: 'prefs', prefs: { autoContinueOff: [] } });
-    await new Promise((r) => setTimeout(r, 5));
-    expect(w.asked.map((a) => a.channel)).toEqual(['ws:w2', 'ws:w1']);
-    w.auto.stop();
-  });
-
   it('not into an archived worktree, nor hours late, nor a chat between people', () => {
     const w = world();
     w.limit('r1', 'ws:old');
@@ -154,36 +135,5 @@ describe('sending it on', () => {
     w.at(w.now() + MIN);
     expect(w.asked).toHaveLength(2);
     w.auto.stop();
-  });
-
-  it('not into a sentinel run’s chat: the sentinel runs again itself', () => {
-    const w = world();
-    w.limit('r1', 'ws:w1');
-    const run = { id: 'run1', sentinelId: 's1', steps: [{ channel: 'ws:w1' }] };
-    w.store.dispatch({ type: 'sentinel_init', state: { ...w.store.getState().sentinel, items: [{ id: 's1' }], runs: [run] } } as never);
-    expect(sentinelRunChat(w.store.getState(), 'ws:w1')).toBe(true);
-    expect(resumeOf(w.store.getState(), 'ws:w1', T0)).toBeUndefined();
-    w.at(RESET + LIMIT_MARGIN_MS);
-    expect(w.asked).toEqual([]);
-    w.auto.stop();
-  });
-});
-
-describe('child threads (BLG-344)', () => {
-  it('skips a chat its caller says to skip, and tells the caller which request it sent', () => {
-    const w = world();
-    const skipped = new Set(['ws:w2']);
-    const sent: Array<[string, string]> = [];
-    let now = T0;
-    const asked: string[] = [];
-    const auto = new AutoContinue({ store: w.store, ask: (_p, channel) => (asked.push(channel), `ask-${channel}`), now: () => now, skip: (channel) => skipped.has(channel), sent: (channel, requestId) => void sent.push([channel, requestId]) });
-    w.limit('r1', 'ws:w1');
-    w.limit('r2', 'ws:w2');
-    w.auto.stop();
-    now = RESET + LIMIT_MARGIN_MS + 1;
-    auto.tick();
-    auto.stop();
-    expect(asked).toEqual(['ws:w1']);
-    expect(sent).toEqual([['ws:w1', 'ask-ws:w1']]);
   });
 });

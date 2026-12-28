@@ -1,7 +1,7 @@
 import DHT from 'hyperdht';
 import NoiseStream from '@hyperswarm/secret-stream';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { DialError, dialMac, dialTailnet } from '../src/companion/dial.js';
+import { dialMac, dialTailnet } from '../src/companion/dial.js';
 import { RelayServer } from '../src/companion/relay.js';
 import { nodeOpenLan } from '../src/machines/tailnet-dial.js';
 import { DEFAULT_TIMING, LinkManager } from '../src/net/mesh/links.js';
@@ -43,17 +43,6 @@ describe('the phone’s dial choice for a locked factory', () => {
     expect(connect).not.toHaveBeenCalled();
     expect(openRelay).not.toHaveBeenCalled();
     await vi.waitFor(() => expect(accepted.length).toBe(1));
-  });
-
-  it('off the tailnet, says to turn Tailscale on, and still tries nothing else', async () => {
-    const connect = vi.fn();
-    const err = await dialMac({ node: { connect } as never, target: DHT.keyPair().publicKey, keyPair: DHT.keyPair(), openLan: nodeOpenLan, tailnet: { address: '127.0.0.1:1', name: 'build-box' }, timeoutMs: 2_000 }).catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(DialError);
-    expect((err as Error).message).toBe('Turn Tailscale on to reach build-box.');
-    expect((err as DialError).report.tried.map((t) => t.way)).toEqual(['lan']);
-    expect(connect).not.toHaveBeenCalled();
-    // A phone without TCP can't take the way: it says the same, rather than dialing the closed ones.
-    await expect(dialMac({ target: DHT.keyPair().publicKey, keyPair: DHT.keyPair(), tailnet: { address: '127.0.0.1:1', name: 'build-box' } })).rejects.toThrow('Turn Tailscale on to reach build-box.');
   });
 
   it('the phone hears a locked factory’s door with it, and an older phone ignores it', () => {

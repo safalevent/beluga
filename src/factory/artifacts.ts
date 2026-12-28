@@ -1,6 +1,6 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import { isSecretPath } from '../core/shares.js';
+import { isSecretPath, lookAhead } from '../core/shares.js';
 
 /**
  * Artifacts of a command run on another place (BLG-1668): the files it made that you asked for
@@ -82,6 +82,7 @@ export async function collectArtifacts(root: string, patterns: readonly string[]
   let total = 0;
   for (const rel of all.filter((f) => res.some((r) => r.test(f))).sort()) {
     const full = path.join(root, rel);
+    await lookAhead('', [full]);
     if (isSecretPath(full)) {
       skipped.push({ path: rel, why: 'a secret' });
       continue;

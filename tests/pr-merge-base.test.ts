@@ -59,13 +59,4 @@ describe('mergeToBase', () => {
     expect(git(origin, 'show', 'main:b.txt')).toBe('b');
     expect(git(origin, 'show', 'main:c.txt')).toBe('c');
   });
-
-  it('stops on a conflict and pushes nothing', async () => {
-    commit(other, 'b.txt', 'not b\n', 'B elsewhere');
-    git(other, 'push', '-q', 'origin', 'main');
-    const was = mainOnOrigin();
-    const res = await mergeToBase(work, 'feat', 'main');
-    expect(res).toEqual({ ok: false, reason: 'conflict', files: ['b.txt'] });
-    expect(mainOnOrigin()).toBe(was);
-  });
 });

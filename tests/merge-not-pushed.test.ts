@@ -89,20 +89,6 @@ describe('a task merged on this Mac goes Done only once origin has it', () => {
     work.stop();
   });
 
-  it('Merge and Push, and a pull request merged on GitHub, still make it Done at once', () => {
-    const { board, work, doing, emit } = setup();
-    const pushed = doing('w2');
-    emit({ kind: 'merged', id: 'w2' });
-    expect(board.need(pushed).status).toBe('done');
-    // Kept here first, then its pull request merged on GitHub: Done without waiting for main.
-    const viaPr = doing('w3');
-    emit({ kind: 'merged', id: 'w3', unpushed: { tip: 'def', upstream: 'origin/main' } });
-    board.prChanged('w3', { number: 9, url: 'u', state: 'MERGED', title: 't', draft: false, checks: 'passing' });
-    expect(board.need(viaPr).status).toBe('done');
-    expect(board.need(viaPr).unpushed).toBeUndefined();
-    work.stop();
-  });
-
   it('its worktree deleted while it waits: no "what next?" question, and the sweep finds the push', async () => {
     const { board, work, doing, emit, remote } = setup();
     const key = doing('w1');

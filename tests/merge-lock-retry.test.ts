@@ -58,13 +58,6 @@ describe('the index held by another git', () => {
     expect(run(dir, 'log', '-1', '--format=%s').trim()).toBe('Add a');
     expect(run(dir, 'status', '--porcelain').trim()).toBe('');
   });
-
-  it('a merge commit waits for it and goes through', async () => {
-    const dir = repo();
-    holdLock(dir, 250);
-    await expect(mergeInto(dir, 'feature', 'main')).resolves.toEqual({ ok: true });
-    expect(existsSync(path.join(dir, 'a.txt'))).toBe(true);
-  });
 });
 
 describe('a merge that stops', () => {

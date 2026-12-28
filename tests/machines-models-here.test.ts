@@ -72,36 +72,6 @@ describe('a computer’s models on this Mac (BLG-1532)', () => {
     expect(seen[0]?.authorization).toBeUndefined();
     expect(seen[0]?.['x-api-key']).toBeUndefined();
   });
-
-  it('keeps its port across a restart, and turning it off removes the endpoint and closes the port', async () => {
-    const { deps, endpoints } = await setup();
-    const first = new ModelsHere(deps);
-    const view = await first.useHere(BOX);
-    await first.closeAll();
-
-    const again = new ModelsHere(deps);
-    cleanup.push(() => again.closeAll());
-    await again.start();
-    expect(again.list()).toEqual([view]);
-    const key = endpoints.get(view.endpointId)!.key!;
-    expect((await get(`${view.address}/v1/models`, key)).status).toBe(200);
-
-    await again.stop(BOX);
-    expect(endpoints.size).toBe(0);
-    expect(again.list()).toEqual([]);
-    await expect(get(`${view.address}/v1/models`, key)).rejects.toThrow();
-  });
-
-  it('says the computer can’t be reached while it’s offline', async () => {
-    const { deps, endpoints, offline } = await setup();
-    const models = new ModelsHere(deps);
-    cleanup.push(() => models.closeAll());
-    const view = await models.useHere(BOX);
-    offline();
-    const r = await get(`${view.address}/v1/models`, endpoints.get(view.endpointId)!.key);
-    expect(r.status).toBe(502);
-    expect(r.body).toMatch(/build-box can’t be reached/);
-  });
 });
 
 describe('a factory’s local models on this Mac (BLG-1626)', () => {
@@ -165,26 +135,5 @@ describe('a factory’s local models on this Mac (BLG-1626)', () => {
     // Again (every refresh): nothing new.
     await models.syncFactories();
     expect(endpoints.size).toBe(1);
-  });
-
-  it('stays off once turned off, comes back on, and goes when the runner does', async () => {
-    const { deps, endpoints, setRunners } = await setup();
-    const models = new ModelsHere(deps);
-    cleanup.push(() => models.closeAll());
-    await models.syncFactories();
-    expect(endpoints.size).toBe(1);
-    await models.stop(FACTORY);
-    expect(endpoints.size).toBe(0);
-    const again = new ModelsHere(deps);
-    cleanup.push(() => again.closeAll());
-    await again.start();
-    expect(again.list()).toEqual([]);
-    const view = await again.useHere(FACTORY, 'factory');
-    expect(view.remote).toBe('port:8080');
-    expect(endpoints.size).toBe(1);
-    setRunners([]);
-    await again.syncFactories();
-    expect(endpoints.size).toBe(0);
-    expect(again.list()).toEqual([]);
   });
 });

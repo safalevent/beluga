@@ -52,6 +52,10 @@ export interface WhaleOffer {
   readonly only?: string;
   readonly lacks: WhaleLacks;
   readonly at: number;
+  /** Yours alone once you accept: your accounts, your data, and nothing goes back. */
+  readonly clone?: true;
+  /** What you fill in yourself, in words ("your email address"). */
+  readonly blanks?: readonly string[];
 }
 
 /** A friend's computer lacks a variable of a whale you share. */
@@ -76,7 +80,9 @@ const list = (words: readonly string[]): string => (words.length < 2 ? (words[0]
 
 export const lacksWords = (l: WhaleLacks): string => list([...l.variables, ...l.others]);
 export const lacksAny = (l: WhaleLacks | undefined): boolean => Boolean(l && (l.variables.length || l.others.length));
-export const offerWords = (o: Pick<WhaleOffer, 'name' | 'def'>): string => `${o.name} wants to share ${o.def.look.name} with you`;
+export const offerWords = (o: Pick<WhaleOffer, 'name' | 'def' | 'clone'>): string => (o.clone ? `${o.name} gives you a whale like ${o.def.look.name}` : `${o.name} wants to share ${o.def.look.name} with you`);
+/** What a whale of your own from a friend means, before you accept. */
+export const cloneWords = (o: Pick<WhaleOffer, 'name'>): string => `It is yours alone. It runs on your computers, with your accounts and your data. ${o.name} never sees what it finds. It sleeps until you wake it.`;
 export const varAskWords = (a: Pick<WhaleVarAsk, 'name' | 'variable' | 'whale'>): string => `${a.name} asks for ${a.variable}, for ${a.whale}`;
 export const varAskSees = (a: Pick<WhaleVarAsk, 'name' | 'whale'>): string => `${a.whale} needs it on ${a.name}’s computer when it steps in there. The value goes straight to that computer, for this whale only.`;
 export const waitsWords = (s: Pick<WhaleShare, 'name'>, whale: string): string => `${s.name} changed ${whale}`;
@@ -91,6 +97,7 @@ export const ACCESS_THERE: Readonly<Record<Access, string>> = {
 /** The offer in words, for a screen without room for the whole card: what it does, when, with what power, and what is missing. */
 export function offerSees(o: WhaleOffer): string {
   const steps = o.def.steps.map((x) => x.name).join(', ');
+  if (o.clone) return `${o.def.name}. ${scheduleSentence(o.def.trigger)}: ${steps}. ${ACCESS_THERE[o.def.access]} ${cloneWords(o)}`;
   const lacks = lacksAny(o.lacks) ? ` To step in on your computer it lacks ${lacksWords(o.lacks)}.` : '';
   const where = o.only ? `It runs on ${o.name}’s computer only: it ${o.only}.` : `It runs on ${o.name}’s computer. When that one is off, it runs on yours instead.${lacks}`;
   return `${o.def.name}. ${scheduleSentence(o.def.trigger)}: ${steps}. ${ACCESS_THERE[o.def.access]} ${where} You both get what it finds.`;

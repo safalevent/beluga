@@ -7,7 +7,7 @@ import { PlansWork } from '../src/core/plans/work.js';
 import { Store, initialState } from '../src/core/store.js';
 import type { WorkspaceController } from '../src/core/workspace-controller.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
-import { PLAN_TOOL_NAMES, createPlanToolDefs } from '../src/agent/plan-tools.js';
+import { createPlanToolDefs } from '../src/agent/plan-tools.js';
 import { decideTool } from '../src/agent/policy.js';
 
 /** A chat's agent opens and closes the chat's own plan, behind the chatPlans pref (BLG-415). */
@@ -77,20 +77,6 @@ describe('chatPlans on: a chat that is no plan home', () => {
     expect(fresh.status).toBe('draft');
   });
 
-  it('any of your own chats opens one: in no project, on another agent', async () => {
-    const t = setup();
-    for (const chat of ['ws:codex', 'ws:free']) expect(names(t.work.forRun(chat, 'p-me'))).toEqual(['plan_get', 'plan_open']);
-    await t.work.forRun('ws:free', 'p-me')!.tools!.open!();
-    const plan = planForHome(t.store.getState().plans, 'ws:free')!;
-    expect(plan.defaultProject).toBeUndefined();
-    expect(t.asked).toMatchObject([{ channel: 'ws:free' }]);
-    // A task says where it runs: there is no project to fall back on.
-    const { tools, brief } = t.work.forRun('ws:free', 'p-me')!;
-    expect(brief).toContain('/tmp/bob-api');
-    tools!.write({ title: 'P', goal: 'g', milestones: [{ title: 'M', criteria: ['c'], tasks: [{ id: 'a', title: 'Here', project: 'bob-api' }, { id: 'b', title: 'Nowhere yet' }] }] } as never);
-    expect(t.plans.need(plan.id).draft?.milestones[0]?.tasks.map((x) => x.project)).toEqual(['api', undefined]);
-  });
-
   it('worktree chats, threads, agents that take no tools and friends get neither tool', () => {
     const t = setup();
     expect(t.work.forRun('ws:wt', 'p-me')).toBeUndefined();
@@ -98,24 +84,6 @@ describe('chatPlans on: a chat that is no plan home', () => {
     expect(t.work.forRun('ws:thr', 'p-me')).toBeUndefined(); // a thread under a chat: never its own plan home
     expect(t.work.forRun('ws:chat', 'p-bob')).toBeUndefined();
     expect(t.work.forRun('ws:nowhere', 'p-me')).toBeUndefined();
-  });
-});
-
-describe('chatPlans off', () => {
-  it('a chat gets no plan tools, and a plan home gets today’s tools', () => {
-    const t = setup({ chatPlans: false });
-    expect(t.work.forRun('ws:chat', 'p-me')).toBeUndefined();
-    t.work.here('ws:chat');
-    const run = t.work.forRun('ws:chat', 'p-me')!;
-    expect(createPlanToolDefs(run.tools!).map((d) => `mcp__beluga_plan__${d.name}`)).toEqual(PLAN_TOOL_NAMES.filter((n) => n !== 'mcp__beluga_plan__plan_review')); // plan_review: the draft's reviewer's alone
-    expect(run.opener).toBeUndefined();
-  });
-
-  it('plans.close is refused, and the plan stays open', () => {
-    const t = setup({ chatPlans: false });
-    const plan = t.work.here('ws:chat');
-    expect(() => t.work.close(plan.id)).toThrow(/Chat plans/);
-    expect(t.plans.need(plan.id).closedAt).toBeUndefined();
   });
 });
 

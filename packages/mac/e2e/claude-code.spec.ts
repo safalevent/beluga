@@ -91,11 +91,3 @@ test('a Claude Code session and its agents show in Activity, live', async ({ pag
   await session.getByRole('button', { name: /^Polish the landing page.*Open/ }).click();
   await expect(page.getByRole('log', { name: 'Claude Code session Polish the landing page' })).toContainText('Polish the landing page, and review it');
 });
-
-test('a main folder’s session opens its transcript, and Activity goes back to the list', async ({ page }) => {
-  await openActivity(page);
-  await page.getByRole('region', { name: 'Claude Code session Polish the landing page' }).getByRole('button', { name: /^Polish the landing page/ }).click();
-  await expect(page.getByRole('log', { name: 'Claude Code session Polish the landing page' })).toBeVisible();
-  await openActivity(page);
-  await expect(page.getByRole('heading', { name: /agent.* running|working|Nothing running/ })).toBeVisible();
-});

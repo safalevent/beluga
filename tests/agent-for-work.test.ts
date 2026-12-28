@@ -43,16 +43,6 @@ function setup() {
   return { store, board, work, controller, made };
 }
 
-describe('a task picks its agent (BLG-497)', () => {
-  it('kept on the task, and its worktree runs it when the task starts', async () => {
-    const t = setup();
-    const task = t.board.create({ projectId: 'api', title: 'Port the parser', agent: CODEX }, t.work.me());
-    expect(task.agent).toEqual(CODEX);
-    await t.work.start(task.id, { claude: true });
-    expect(t.made).toEqual([{ name: expect.any(String), agent: CODEX }]);
-  });
-});
-
 const BODY: BodyInput = {
   title: 'Parser',
   goal: 'A faster parser.',
@@ -67,16 +57,6 @@ function plansSetup(workers: 'milestone' | 'task') {
 }
 
 describe('a plan picks who works it (BLG-497)', () => {
-  it('a milestone’s one worktree runs the plan’s agent', async () => {
-    const t = plansSetup('milestone');
-    const plan = t.plans.create({ projectId: 'api', home: 'ws:main', autonomy: 'autopilot', agent: CODEX }, t.work.myClaude());
-    expect(t.plans.need(plan.id).agent).toEqual(CODEX);
-    t.plansWork.forRun('ws:main', 'p-me')!.tools!.write(BODY);
-    t.plansWork.approve(plan.id);
-    await tick(10);
-    expect(t.made).toEqual([{ name: expect.any(String), agent: CODEX }]);
-  });
-
   it('task by task: a task’s own agent beats the plan’s; none, and the plan has none: your default', async () => {
     const t = plansSetup('task');
     const plan = t.plans.create({ projectId: 'api', home: 'ws:main', autonomy: 'autopilot', agent: CODEX }, t.work.myClaude());

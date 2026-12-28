@@ -780,6 +780,7 @@ export const MACHINE: Record<Method, MachineSide> = {
   'triage.unsettle': 'drive',
   'triage.snooze': 'drive',
   'triage.wake': 'drive',
+  'triage.undo': 'drive',
   'triage.setAutoSettle': 'drive',
   'triage.mute': 'drive',
   'triage.unmute': 'drive',

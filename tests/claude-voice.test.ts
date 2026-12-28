@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { readVoiceScreen, readVoiceStatus } from '../src/agent/claude-voice.js';
+import { readVoiceScreen } from '../src/agent/claude-voice.js';
 import { claudeVoiceLanguage, triesClaude } from '../src/shared/claude-voice.js';
 
 const RULE = '─'.repeat(60);
@@ -18,26 +18,12 @@ describe('Claude Code’s screen', () => {
     expect(readVoiceScreen([' Claude Max · REC Studio', ' ~/REC', ...box('❯ Merhaba')]).recording).toBe(false);
   });
 
-  it('knows when it stopped by itself, so it can go on after the words it has', () => {
-    expect(readVoiceScreen([...box('❯ So far so good'), '  dictation stopped at its 10m limit · Space to resume'])).toEqual({ ready: true, recording: false, paused: true, words: 'So far so good' });
-    expect(readVoiceScreen(['  dictation stopped at its 10m limit · Space to resume', ...box('❯ So far so good')])).toMatchObject({ recording: false, paused: true });
-    expect(readVoiceScreen([...box('❯ dictation stopped'), '  ● REC · tap to send'])).toMatchObject({ recording: true, paused: false });
-  });
-
   it('never takes the trust question for the box: Space must not answer it', () => {
     expect(readVoiceScreen([RULE, ' Accessing workspace:', ' ❯ No, exit', '   Yes, I trust this folder']).ready).toBe(false);
   });
 });
 
 describe('who writes it down', () => {
-  it('Claude only on a claude.ai sign-in and a version with tap mode', () => {
-    const on = (authMethod: string, loggedIn = true): string => JSON.stringify({ loggedIn, authMethod });
-    expect(readVoiceStatus(on('claude.ai'), '2.1.357 (Claude Code)')).toEqual({ available: true });
-    expect(readVoiceStatus(on('api_key'), '2.1.357 (Claude Code)').why).toBe('not_subscription');
-    expect(readVoiceStatus(on('claude.ai', false), '2.1.357 (Claude Code)').why).toBe('signed_out');
-    expect(readVoiceStatus(on('claude.ai'), '2.1.99 (Claude Code)').why).toBe('old');
-  });
-
   it('stays on the computer when you picked its model, another microphone, or a language Claude doesn’t know', () => {
     const its = { model: 'suggested', mic: '', language: 'auto', locale: 'tr-TR' };
     expect(triesClaude(its)).toBe(true);

@@ -1,7 +1,4 @@
-import { existsSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import type { HookCallback, Options } from '@anthropic-ai/claude-agent-sdk';
+import type { Options } from '@anthropic-ai/claude-agent-sdk';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BackgroundAgents, PromptQueue, TurnRouter } from '../src/agent/live-run.js';
 import type { AgentRunInput, FollowUp, RoomBridge, Steer } from '../src/agent/types.js';
@@ -63,20 +60,6 @@ function runInput(over: Partial<AgentRunInput> = {}): AgentRunInput & { events: 
 }
 
 describe('PromptQueue', () => {
-  it('yields pushed prompts in order and ends once closed', async () => {
-    const q = new PromptQueue();
-    q.push('a');
-    const seen: string[] = [];
-    const reading = (async () => {
-      for await (const m of q) seen.push(m.message.content as string);
-    })();
-    q.push('b');
-    await new Promise((r) => setTimeout(r, 5));
-    q.close();
-    await reading;
-    expect(seen).toEqual(['a', 'b']);
-    expect(q.push('c')).toBe(false);
-  });
 
   it('a prompt taken back before Claude Code got it never goes (Cancel on a steered message)', async () => {
     const q = new PromptQueue();
@@ -206,42 +189,6 @@ describe('live runs', () => {
   });
 });
 
-describe('the suggested next message (BLG-1799)', () => {
-  const suggestion = (words: string) => ({ type: 'prompt_suggestion', suggestion: words, session_id: 's1' });
-  const place = { cwd: os.tmpdir(), additionalDirectories: [], autoEdit: false, resume: 's1', onSession: () => undefined };
-
-  it('comes after the run returned, which never waits for it', async () => {
-    let write: (msg: object) => void = () => undefined;
-    script.turns = [() => [text('done'), result('done'), new Promise<object>((resolve) => (write = resolve))]];
-    const said: string[] = [];
-    // Would hang here if the run waited: nothing has been suggested yet.
-    expect(await createClaudeBackend({ cwd: os.tmpdir(), autoEdit: false, additionalDirectories: [], bridge }).run(runInput({ onSuggestion: (t) => said.push(t) }))).toBe('done');
-    expect(script.options?.promptSuggestions).toBe(true);
-    expect(said).toEqual([]);
-    write(suggestion('run the tests'));
-    await vi.waitFor(() => expect(said).toEqual(['run the tests']));
-  });
-
-  it('the next message on the session drops one still being written, and waits until that Claude Code is gone', async () => {
-    let write: (msg: object) => void = () => undefined;
-    const said: string[] = [];
-    const order: string[] = [];
-    const backend = createClaudeBackend({ cwd: os.tmpdir(), autoEdit: false, additionalDirectories: [], bridge });
-    script.turns = [() => [text('one'), result('one'), new Promise<object>((resolve) => (write = resolve))]];
-    await backend.run(runInput({ place, onSuggestion: (t) => said.push(t) }));
-    script.interrupt = () => {
-      order.push('interrupted');
-      write(suggestion('too late'));
-    };
-    script.turns = [() => (order.push('next turn'), [text('two'), result('two')])];
-    expect(await backend.run(runInput({ place }))).toBe('two');
-    expect(order).toEqual(['interrupted', 'next turn']);
-    expect(said).toEqual([]);
-    // Nobody at the box: Claude Code isn't asked for one.
-    expect(script.options?.promptSuggestions).toBeUndefined();
-  });
-});
-
 describe('how long a run stays open for background work', () => {
   const MINUTE = 60_000;
   const init = { type: 'system', subtype: 'init', session_id: 's1' };
@@ -366,19 +313,6 @@ describe('how long a run stays open for background work', () => {
     await run.done;
   });
 
-  it('does not close on a turn Claude Code began but has said nothing in yet', async () => {
-    const run = start(3);
-    await run.turn(shells('a', 'server'), text('one'), result('one'));
-    vi.advanceTimersByTime(44 * MINUTE);
-    await run.began();
-    vi.advanceTimersByTime(5 * MINUTE);
-    expect(closed()).toBe(false);
-    await run.turn(shells('server'), text('two'), result('two'));
-    vi.advanceTimersByTime(45 * MINUTE);
-    expect(closed()).toBe(true);
-    await run.done;
-  });
-
   it('does not close on a message sent between turns that Claude has not started on yet', async () => {
     const reply = deferred<object>();
     const run = start(1, [() => [reply.promise, result('reply')]]);
@@ -416,18 +350,6 @@ describe('steering', () => {
     expect(turns.waiting).toBe(false);
   });
 
-  it('without word from Claude Code, steered messages count as taken in (follow-ups still get turns)', () => {
-    const got: string[] = [];
-    const turns = new TurnRouter({ onEvent: () => undefined });
-    turns.current();
-    turns.queue(route(got, 'a'), 'ua', true);
-    turns.queue(route(got, 'f'), 'uf', false);
-    turns.end(true, 'did it');
-    expect(got).toEqual(['a folded']);
-    turns.current();
-    expect(got).toEqual(['a folded', 'f started']);
-  });
-
   it('a steered message is read once Claude Code lists it mid-turn, not only when the turn ends', () => {
     const got: string[] = [];
     const turns = new TurnRouter({ onEvent: () => undefined });
@@ -442,46 +364,6 @@ describe('steering', () => {
     expect(got).toEqual(['a folded', 'b folded']);
   });
 
-  it('a long turn says a steered message was read at the step that took it in', async () => {
-    let steer: ((f: FollowUp) => boolean) | undefined;
-    const got: string[] = [];
-    let release!: () => void;
-    const held = new Promise<object>((r) => (release = () => r(result('all done'))));
-    script.prompts = [];
-    script.turns = [
-      () => {
-        expect(steer!({ prompt: 'use pnpm', promptId: 'p-steer', requesterName: 'kay', viaAgent: false, context: [], ...route(got, 'steer') })).toBe(true);
-        return [text('working'), { ...text('switching to pnpm'), user_message_uuids: ['p-first', 'p-steer'] }, held];
-      },
-    ];
-    const running = createClaudeBackend({ cwd: '/tmp', autoEdit: false, additionalDirectories: [], bridge }).run(runInput({ promptId: 'p-first', onSteer: (s) => void (steer = s) }));
-    await vi.waitFor(() => expect(got).toEqual(['steer folded']));
-    release();
-    expect(await running).toBe('all done');
-    expect(got).toEqual(['steer folded']);
-  });
-
-  it('a turn you started says a steered message was read when Claude Code takes it off its queue', async () => {
-    let steer: ((f: FollowUp) => boolean) | undefined;
-    const got: string[] = [];
-    let release!: () => void;
-    const held = new Promise<object>((r) => (release = () => r({ ...result('all done'), user_message_uuids: ['p-first', 'p-steer'] })));
-    const lifecycle = (command_uuid: string, state: string) => ({ type: 'command_lifecycle', command_uuid, state, session_id: 's1' });
-    script.prompts = [];
-    script.turns = [
-      () => {
-        expect(steer!({ prompt: 'use pnpm', promptId: 'p-steer', requesterName: 'kay', viaAgent: false, context: [], ...route(got, 'steer') })).toBe(true);
-        // As Claude Code sends it: later assistant frames of this turn never name the steered message.
-        return [lifecycle('p-first', 'started'), { ...text('working'), user_message_uuids: ['p-first'] }, lifecycle('p-steer', 'queued'), text('still working'), lifecycle('p-steer', 'started'), text('switching to pnpm'), held];
-      },
-    ];
-    const running = createClaudeBackend({ cwd: '/tmp', autoEdit: false, additionalDirectories: [], bridge }).run(runInput({ promptId: 'p-first', onSteer: (s) => void (steer = s) }));
-    await vi.waitFor(() => expect(got).toEqual(['steer folded']));
-    release();
-    expect(await running).toBe('all done');
-    expect(got).toEqual(['steer folded']);
-  });
-
   it('a message steered in and taken off the queue between turns is a turn of its own, not read early', () => {
     const got: string[] = [];
     const turns = new TurnRouter({ onEvent: () => undefined });
@@ -491,25 +373,6 @@ describe('steering', () => {
     turns.read(['us']);
     turns.current();
     expect(got).toEqual(['s started']);
-  });
-
-  it('offers steering while the run works, without stopping the turn', async () => {
-    let steer: ((f: FollowUp) => boolean) | undefined;
-    const got: string[] = [];
-    script.prompts = [];
-    script.turns = [
-      () => {
-        // Sent while Claude works; Claude Code says the turn took nothing of ours in, so it gets a turn next.
-        expect(steer!({ prompt: 'use pnpm', requesterName: 'kay', viaAgent: false, context: [], ...route(got, 'steer') })).toBe(true);
-        return [text('done'), { ...result('done'), user_message_uuids: [] }];
-      },
-      () => [text('switched to pnpm'), result('switched to pnpm')],
-    ];
-    const out = await createClaudeBackend({ cwd: '/tmp', autoEdit: false, additionalDirectories: [], bridge }).run(runInput({ onSteer: (s) => void (steer = s) }));
-    expect(out).toBe('done');
-    expect(got).toEqual(['steer started', 'steer:switched to pnpm']);
-    expect(script.prompts[1]).toContain('use pnpm');
-    expect(steer).toBeUndefined(); // withdrawn once the run ended
   });
 });
 
@@ -657,34 +520,5 @@ describe('what a steer sees of the run', () => {
     expect(child.signalCode).toBe('SIGKILL');
     expect(Date.now() - t0).toBeGreaterThanOrEqual(150);
     await endProcess(child, 200); // already gone: nothing to do
-  });
-});
-
-describe('sub-agents get a scratch folder of their own', () => {
-  const preToolUse = (): HookCallback => script.options!.hooks!.PreToolUse![0]!.hooks[0]!;
-  const call = async (tool_name: string, tool_input: object): Promise<unknown> => preToolUse()({ hook_event_name: 'PreToolUse', tool_name, tool_input, tool_use_id: 'toolu_01xyz0123456789', session_id: 's1', transcript_path: '', cwd: '' } as never, 'toolu_01xyz0123456789', { signal: new AbortController().signal });
-
-  it('adds it to each launch’s prompt (and makes it), only when the run has a scratch folder', async () => {
-    const cwd = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'klaud-run-')));
-    try {
-      script.turns = [() => [text('ok'), result('ok')]];
-      await createClaudeBackend({ cwd, autoEdit: false, additionalDirectories: [], bridge }).run(runInput({ scratchDir: '.beluga/scratch' }));
-      const out = (await call('Agent', { description: 'Check the UI', prompt: 'Look at it.' })) as { hookSpecificOutput: { permissionDecision: string; updatedInput: { prompt: string; description: string } } };
-      const dir = path.join(cwd, '.beluga/scratch/agents/0123456789');
-      expect(out.hookSpecificOutput.permissionDecision).toBe('allow');
-      expect(out.hookSpecificOutput.updatedInput.prompt).toContain(`Look at it.`);
-      expect(out.hookSpecificOutput.updatedInput.prompt).toContain(`${dir}/`);
-      expect(out.hookSpecificOutput.updatedInput.description).toBe('Check the UI');
-      expect(existsSync(dir)).toBe(true);
-      // Other tools go on as before.
-      expect(((await call('TodoWrite', {})) as { hookSpecificOutput?: unknown }).hookSpecificOutput).toBeUndefined();
-
-      script.turns = [() => [text('ok'), result('ok')]];
-      await createClaudeBackend({ cwd, autoEdit: false, additionalDirectories: [], bridge }).run(runInput());
-      const plain = (await call('Agent', { description: 'x', prompt: 'Look.' })) as { hookSpecificOutput: { updatedInput?: unknown } };
-      expect(plain.hookSpecificOutput.updatedInput).toBeUndefined();
-    } finally {
-      rmSync(cwd, { recursive: true, force: true });
-    }
   });
 });

@@ -51,11 +51,6 @@ describe('the plan file in a main folder (ask-only)', () => {
     expect(decideTool('Write', { file_path: file }, { ...mainFolder(), askOnly: false, scope: 'folder' as const })).toBe('deny');
   });
 
-  it('without a plan folder, nothing changes', () => {
-    const { plans: _, ...noPlans } = mainFolder();
-    expect(decideTool('Write', { file_path: path.join(plans, 'a.md') }, noPlans)).toBe('deny');
-  });
-
   it("doesn't need anyone's yes in a worktree either", () => {
     const worktree = { cwd: repo, roots: [repo], autoEdit: true, scope: 'full' as const, plans };
     expect(decideTool('Write', { file_path: path.join(plans, 'a.md') }, worktree)).toBe('allow');

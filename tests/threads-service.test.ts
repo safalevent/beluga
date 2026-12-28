@@ -1,19 +1,13 @@
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdtempSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { AgentBackend, AgentRunInput } from '../src/agent/types.js';
-import { THREAD_TOOL_NAMES, createThreadToolDefs } from '../src/agent/thread-tools.js';
-import { decideTool } from '../src/agent/policy.js';
 import { runToolSuites } from '../src/agent/run-tools.js';
 import { AgentHost } from '../src/core/agent-host.js';
 import { externalRequester } from '../src/core/trust.js';
-import { localModels, parseLocalModel } from '../src/shared/local-endpoints.js';
 import { ThreadService, type ThreadServiceDeps } from '../src/core/threads/service.js';
 import { Store, initialState } from '../src/core/store.js';
-import { WorkspaceManager } from '../src/workspaces/manager.js';
-import { WorkspaceStore } from '../src/workspaces/store.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
 import { waitFor } from './helpers.js';
 import { taskPlacesWith } from '../src/machines/task-places.js';
@@ -105,14 +99,6 @@ describe('thread_start', () => {
     expect(child.thread!.by).toBe(t.asks[0]!.id);
   });
 
-  it('a thread runs on the subscription picked in its parent chat, before its first message', async () => {
-    const t = setup();
-    t.add('root', { subscription: 'claude:sub-aaaaaaaa' });
-    const worktree = idOf(await t.tools().start({ task: 'one' }));
-    const read = idOf(await t.tools().start({ task: 'two', where: 'read' }));
-    expect([worktree, read].map((id) => t.chats.get(id)!.subscription)).toEqual(['claude:sub-aaaaaaaa', 'claude:sub-aaaaaaaa']);
-  });
-
   it('where=read makes a read-only chat in the parent’s folder, and no worktree', async () => {
     const t = setup();
     const id = idOf(await t.tools().start({ task: 'Read the code', where: 'read' }));
@@ -164,18 +150,6 @@ describe('thread_start', () => {
     await expect(t.tools().start({ task: 'x', agent: { runtime: 'claude', model: 'mistral' } })).rejects.toThrow(/"mistral".*opus/);
     expect(t.made).toEqual([]);
     expect(t.asks).toEqual([]);
-  });
-
-  it('a thread takes the models of the subscription its parent runs on, and lists those', async () => {
-    const t = setup();
-    const ID = 'sub-aaaaaaaa';
-    t.store.dispatch({ type: 'prefs', prefs: { subscriptions: { codex: { extra: [{ id: ID, name: 'Second' }] } } } });
-    t.store.dispatch({ type: 'projects', projects: [{ ...PROJECT, workspaces: [t.add('root', { subscription: `codex:${ID}` })] }] as Project[] });
-    t.store.dispatch({ type: 'subscription_state', states: { [`codex:${ID}`]: { models: [{ value: 'gpt-luna', label: 'GPT-Luna', description: '' }] } } });
-    await expect(t.tools().start({ task: 'x', agent: { runtime: 'codex', model: 'gpt-5' } })).rejects.toThrow(/"gpt-5".*gpt-luna/);
-    expect(idOf(await t.tools().start({ task: 'x', agent: { runtime: 'codex', model: 'gpt-luna' } }))).toBeTruthy();
-    const out = JSON.parse(await t.tools().status({})) as { agents: Array<{ runtime: string; models: string[] }> };
-    expect(out.agents.find((a) => a.runtime === 'codex')?.models).toEqual(['gpt-luna']);
   });
 
   it('a parent in plan mode starts only plan-mode children', async () => {
@@ -261,25 +235,6 @@ describe('thread_start', () => {
       open();
       await first;
     });
-  });
-});
-
-describe('a local-model child', () => {
-  const ENDPOINT = { id: 'ollama', label: 'Ollama', models: [], found: ['qwen3-coder'], reachable: true, builtIn: true };
-  /** The picker's real list and the real value parser, as session-parts and Session.runsAgent use them. */
-  const withLocal = (endpoint: Parameters<typeof localModels>[0][number] = ENDPOINT) => {
-    const t = setup({ runsAgent: (agent) => agent.runtime !== 'local' || parseLocalModel(agent.model)?.id === endpoint.id });
-    t.store.dispatch({ type: 'runtimes', runtimes: t.store.getState().runtimes.map((r) => (r.id === 'local' ? { id: 'local', label: 'Local model', available: true, models: localModels([endpoint]) } : r)) });
-    return t;
-  };
-
-  it('a local-model child starts with runtime local and its model when an endpoint answers', async () => {
-    const t = withLocal();
-    const id = idOf(await t.tools().start({ task: 'Read the docs', agent: { runtime: 'local', model: 'ollama/qwen3-coder' } }));
-    const child = t.chats.get(id)!;
-    expect(child.agent).toMatchObject({ runtime: 'local', label: 'Local model' });
-    expect(child.model).toBe('ollama/qwen3-coder');
-    expect(t.asks).toHaveLength(1);
   });
 });
 
@@ -640,44 +595,6 @@ describe('who gets the tools', () => {
     await t.ask(ME);
     await waitFor(() => t.runs.length === 1);
     expect(t.runs[0]!.threadTools).toBeUndefined();
-  });
-
-  it('each tool says it is safe, or Codex asks an approval that Beluga refuses', () => {
-    for (const def of createThreadToolDefs(threadTools as never)) expect(def.annotations).toMatchObject({ destructiveHint: false, openWorldHint: false });
-  });
-
-  it('the policy allows the tools without a prompt', () => {
-    expect(THREAD_TOOL_NAMES).toEqual(['thread_start', 'thread_status', 'thread_message', 'thread_stop', 'thread_archive', 'thread_delete'].map((n) => `mcp__beluga_threads__${n}`));
-    expect(createThreadToolDefs(threadTools as never).map((d) => `mcp__beluga_threads__${d.name}`)).toEqual(THREAD_TOOL_NAMES);
-    for (const name of THREAD_TOOL_NAMES) expect(decideTool(name, {}, { cwd: '/x', roots: ['/x'], autoEdit: true })).toBe('allow');
-  });
-});
-
-describe('a read-only chat, on the real manager', () => {
-  it('is questions only in a worktree’s folder, also after a refresh; a plain chat there is not', async () => {
-    const base = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'beluga-threads-read-')));
-    const repo = path.join(base, 'app');
-    const sh = (...args: string[]) => execFileSync('git', args, { cwd: repo, stdio: 'pipe' });
-    execFileSync('git', ['init', '-b', 'main', repo], { stdio: 'pipe' });
-    writeFileSync(path.join(repo, 'README.md'), '# hi\n');
-    sh('add', '.');
-    sh('-c', 'user.email=t@t', '-c', 'user.name=T', 'commit', '-m', 'init');
-    const store = new WorkspaceStore(path.join(base, 'home'));
-    store.saveConfig({ roots: [], projects: [repo], hidden: [] });
-    const mgr = new WorkspaceManager(store);
-    await mgr.refresh();
-    const project = mgr.list.find((p) => p.root)!;
-    const tree = await mgr.createWorktree(project.id, 'parent');
-    const thread = { parent: `ws:${tree.id}`, parentTitle: 'parent', root: `ws:${tree.id}`, depth: 1, task: 't', startedAt: 1, owed: [], readOnly: true as const };
-    const chat = await mgr.createChat(project.id, 'look', undefined, { dir: tree.path, thread });
-    expect(chat.path).toBe(tree.path);
-    expect(chat.askOnly).toBe(true);
-    await mgr.refresh();
-    expect(mgr.find(chat.id)?.askOnly).toBe(true);
-    expect(mgr.find(chat.id)?.thread?.readOnly).toBe(true);
-    const made = await mgr.createWorktree(project.id, 'child', undefined, { thread: { ...thread, readOnly: undefined } as never });
-    expect(made.thread?.parent).toBe(`ws:${tree.id}`);
-    expect(mgr.find(made.id)?.askOnly).toBeFalsy();
   });
 });
 

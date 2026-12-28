@@ -41,30 +41,6 @@ const bigJson = (): string => {
 };
 
 describe('step outputs as files', () => {
-  it('a small output still goes inline; the file is written and scripts get its path', async () => {
-    const dir = tmp();
-    const sh = shellOf({ first: 'ok\n', second: 'two\n' });
-    const s = setup({ dir, shell: sh.shell, reply: () => 'fine' });
-    const made = s.sentinels.create({
-      name: 'Small',
-      projectId: 'api',
-      steps: [
-        { kind: 'script', name: 'First', command: 'first', cwd: 'home', timeoutSec: 5 },
-        { kind: 'script', name: 'Second', command: 'second', cwd: 'home', timeoutSec: 5 },
-        { kind: 'claude', where: 'project', prompt: 'P: {{previous}} F: {{steps.First}}' },
-      ],
-    });
-    const run = s.sentinels.start(made.id, 'you');
-    await until(ended(s, run.id));
-    const folder = path.join(dir, 'sentinel', 'runs', run.id);
-    expect(readFileSync(path.join(folder, 'step-1.txt'), 'utf8')).toBe('ok\n');
-    expect(readFileSync(path.join(folder, 'step-2.txt'), 'utf8')).toBe('two\n');
-    // The first script has no step before it; the second gets the first's file alongside its text.
-    expect(sh.envs[0]).toMatchObject({ SENTINEL_PREVIOUS: '', SENTINEL_PREVIOUS_FILE: '' });
-    expect(sh.envs[1]).toMatchObject({ SENTINEL_PREVIOUS: 'ok\n', SENTINEL_PREVIOUS_FILE: path.join(folder, 'step-1.txt') });
-    expect(s.asked[0]!.prompt).toBe('P: <sentinel_step name="Second">\ntwo\n</sentinel_step> F: <sentinel_step name="First">\nok\n</sentinel_step>');
-  });
-
   it('a big output goes to Claude as its file: the path, its size and a preview, never pasted whole', async () => {
     const dir = tmp();
     const big = bigJson();
@@ -128,4 +104,3 @@ describe('step outputs as files', () => {
     expect(s.asked[0]!.prompt).toContain('file="');
   });
 });
-

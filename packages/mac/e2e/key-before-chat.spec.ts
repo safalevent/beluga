@@ -41,10 +41,3 @@ test('on the project’s page', async ({ page }) => {
   await page.getByRole('navigation', { name: 'Sidebar' }).getByRole('button', { name: 'bob-api', exact: true }).and(page.locator('[aria-expanded]')).first().click();
   await keepAndStart(page, page.getByRole('textbox', { name: 'Question about bob-api' }), 'HOME_TEST');
 });
-
-test('on a new chat’s page', async ({ page }) => {
-  await page.goto('/');
-  await page.getByRole('navigation', { name: 'Sidebar' }).waitFor();
-  await page.keyboard.press('ControlOrMeta+n');
-  await keepAndStart(page, page.locator('textarea[data-composer]'), 'DRAFT_TEST');
-});

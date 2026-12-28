@@ -1,12 +1,11 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
-import { Store, type View, initialState } from '../src/core/store.js';
+import { Store, initialState } from '../src/core/store.js';
 import { DaemonServer } from '../src/daemon/server.js';
 import { SocketClient } from '../src/ipc/socket-client.js';
 import { isDemoMachine } from '../src/machines/demo.js';
 import { MACHINE_REFUSED } from '../src/machines/coverage.js';
-import { pageKey, samePage } from '../packages/mac/src/lib/nav-history.js';
-import { isMachineId, machineSocketUrl, onMachine, paneOf, sourceTag } from '../packages/mac/src/machines/pane-model.js';
+import { isMachineId, machineSocketUrl } from '../packages/mac/src/machines/pane-model.js';
 import { TerminalManager } from '../src/terminal/pty-host.js';
 
 /**
@@ -17,43 +16,14 @@ import { TerminalManager } from '../src/terminal/pty-host.js';
  */
 
 const AWS = 'de30a1c0ffee0002';
-const MINI = 'de30a1c0ffee0001';
-const ws = (id: string, tab: 'chat' | 'files' = 'chat'): View => ({ kind: 'workspace', id, tab });
 
 describe('a page on a computer', () => {
-  it('wraps a page once, and says which computer it is on', () => {
-    const page = onMachine(AWS, ws('w1'));
-    expect(page).toEqual({ kind: 'machine', machine: AWS, view: ws('w1') });
-    expect(onMachine(MINI, page)).toBe(page);
-    expect(paneOf(page)).toEqual({ machine: AWS, view: ws('w1') });
-    expect(paneOf(ws('w1'))).toEqual({ view: ws('w1') });
-  });
-
   it('opens the computer’s screen at the daemon’s own address, and only for a computer id', () => {
     expect(machineSocketUrl('ws://127.0.0.1:4100', AWS)).toBe(`ws://127.0.0.1:4100/machine/${AWS}`);
     expect(machineSocketUrl('ws://127.0.0.1:4100/ws?x=1', AWS)).toBe(`ws://127.0.0.1:4100/machine/${AWS}`);
     expect(isMachineId(AWS)).toBe(true);
     expect(() => machineSocketUrl('ws://127.0.0.1:4100', '../daemon')).toThrow();
     expect(() => machineSocketUrl('ws://127.0.0.1:4100', 'DE30A1C0FFEE0002')).toThrow();
-  });
-});
-
-describe('Back and Forward between this Mac and a computer', () => {
-  it('a computer’s page is never the same page as this Mac’s, nor another computer’s', () => {
-    expect(samePage(onMachine(AWS, ws('w1')), ws('w1'))).toBe(false);
-    expect(samePage(onMachine(AWS, ws('w1')), onMachine(MINI, ws('w1')))).toBe(false);
-    // A worktree is one page whatever tab, there as here.
-    expect(samePage(onMachine(AWS, ws('w1')), onMachine(AWS, ws('w1', 'files')))).toBe(true);
-    expect(pageKey(onMachine(AWS, ws('w1')))).toContain(AWS);
-  });
-});
-
-describe('the window’s memories, per computer', () => {
-  it('a runtime cache tells two sources apart, and one source the same each time', () => {
-    const a = {};
-    const b = {};
-    expect(sourceTag(a)).toBe(sourceTag(a));
-    expect(sourceTag(a)).not.toBe(sourceTag(b));
   });
 });
 

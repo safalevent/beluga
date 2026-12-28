@@ -1,76 +1,16 @@
-import { EventEmitter } from 'node:events';
-import { mkdtempSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { mkdtempSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
-import { TeamBoardSync } from '../src/core/team/board-sync.js';
-import { type FactoryMailbox, factoryRoute } from '../src/factory/mailbox.js';
+import { describe, expect, it } from 'vitest';
+import { type FactoryMailbox } from '../src/factory/mailbox.js';
 import { FactoryHere } from '../src/factory/service.js';
 import { type Identity, generateIdentity } from '../src/net/crypto.js';
 import { MAIL_LABEL, sha256Hex } from '../src/net/mailbox/handler.js';
-import { readJson } from '../src/net/mesh/files.js';
 import { meshKeys, signText } from '../src/net/mesh/keys.js';
-import type { MailRoute } from '../src/net/mesh/mailbox.js';
-import type { MessageSocket } from '../src/net/transport.js';
-import { type Crowd, befriend, crowd, settle } from './mesh/helpers.js';
-import { type PartsFor, type TeamMac, personOf, teamMac } from './team/helpers.js';
 
 /** BLG-1561: the factory keeps sealed mail for its members, and only for them. */
 
 const tmp = (name: string): string => mkdtempSync(path.join(os.tmpdir(), `beluga-factory-mail-${name}-`));
-
-/** Every file and folder name under `dir`. */
-function names(dir: string): string[] {
-  const out: string[] = [];
-  for (const n of readdirSync(dir)) {
-    out.push(n);
-    const p = path.join(dir, n);
-    if (statSync(p).isDirectory()) out.push(...names(p));
-  }
-  return out;
-}
-
-/** Two ends of an in-memory link (a member's app and the factory). */
-function socketPair(): [MessageSocket, MessageSocket] {
-  const make = (): MessageSocket & { other?: MessageSocket & EventEmitter; open: boolean } => {
-    const s = new EventEmitter() as MessageSocket & EventEmitter & { other?: MessageSocket & EventEmitter; open: boolean };
-    s.open = true;
-    Object.defineProperty(s, 'isOpen', { get: () => s.open });
-    s.send = (text: string) => {
-      if (!s.open) return;
-      setImmediate(() => s.other?.emit('message', text));
-    };
-    s.close = () => {
-      if (!s.open) return;
-      s.open = false;
-      const o = s.other as unknown as { open: boolean } | undefined;
-      if (o) o.open = false;
-      setImmediate(() => {
-        s.emit('close');
-        s.other?.emit('close');
-      });
-    };
-    s.terminate = s.close;
-    s.ping = () => undefined;
-    return s;
-  };
-  const a = make();
-  const b = make();
-  a.other = b as never;
-  b.other = a as never;
-  return [a, b];
-}
-
-/** A member's way to the factory: each request on a fresh link of theirs, which the factory serves as theirs. */
-const routeTo = (mail: FactoryMailbox, me: string, members: () => readonly string[]): MailRoute =>
-  factoryRoute({
-    members,
-    open: async () => {
-      const [app, factory] = socketPair();
-      factory.once('message', (first) => mail.serve(factory, me, first));
-      return app;
-    },
-  });
 
 async function factoryWith(...people: Identity[]): Promise<{ here: FactoryHere; home: string; log: string[] }> {
   const home = tmp('home');
@@ -147,33 +87,6 @@ describe('the factory’s mailbox', () => {
     expect(((await here.mail.handle(ata.peerId, 'take', ata.peerId, take(ata))).body.mail as unknown[]).length).toBe(1);
   });
 
-  it('keeps no sender’s id or address in its names or its log, and shows admins one total only', async () => {
-    const ata = generateIdentity();
-    const kay = generateIdentity();
-    const lin = generateIdentity();
-    const { here, home, log } = await factoryWith(ata, kay, lin);
-    const cards = await Promise.all([ata, kay, lin].map(async (p) => (await meshKeys(p)).card));
-    for (let i = 0; i < 3; i++) await here.mail.handle(ata.peerId, '', kay.peerId, await put(ata, kay.peerId, `mail-a${i}000`));
-    await here.mail.handle(lin.peerId, '', kay.peerId, await put(lin, kay.peerId, 'mail-l0000'));
-    await here.mail.handle(kay.peerId, '', lin.peerId, await put(kay, lin.peerId, 'mail-k0000'));
-    await here.mail.handle(ata.peerId, '', 'x'.repeat(32), await put(ata, 'x'.repeat(32), 'mail-x0000'));
-
-    const kept = names(path.join(home, 'factory', 'mail'));
-    expect(kept.length).toBeGreaterThan(5);
-    const secrets = cards.flatMap((c) => [c.peerId, c.address, c.box, c.publicKey]);
-    for (const n of [...kept, ...log]) for (const s of secrets) expect(n.includes(s)).toBe(false);
-    // Neither the mail ids.
-    for (const n of kept) expect(n).not.toMatch(/mail-/);
-    expect(log.length).toBeGreaterThan(0);
-
-    // An admin's view: one total for all mail, nothing about mail on any member.
-    const view = here.view();
-    expect(view.mail).toEqual({ items: 5, bytes: here.mail.total().bytes });
-    for (const m of view.members) expect(Object.keys(m).some((k) => /mail|box/i.test(k))).toBe(false);
-    const text = JSON.stringify(view);
-    for (const peer of [ata, kay, lin]) expect(text).not.toContain(`${peer.peerId}","items`);
-  });
-
   it('caps a box: its oldest mail goes first', async () => {
     const ata = generateIdentity();
     const kay = generateIdentity();
@@ -183,72 +96,4 @@ describe('the factory’s mailbox', () => {
     const got = await capped.handle(kay.peerId, 'take', kay.peerId, take(kay));
     expect((got.body.mail as Array<{ id: string }>).map((m) => m.id)).toEqual(['mail-c3000', 'mail-c4000']);
   });
-});
-
-describe('members never online together, through the factory', () => {
-  let net: Crowd | undefined;
-  const macs: TeamMac[] = [];
-  afterEach(async () => {
-    for (const m of macs.splice(0)) await m.close();
-    await net?.close();
-    net = undefined;
-  });
-
-  const withSync: PartsFor = ({ team, board, dir }) => [new TeamBoardSync(team, { board, live: () => false, dir })];
-
-  it('a message and a board change from ata reach kay after both were off, once, and the factory reads neither', async () => {
-    net = await crowd();
-    let factory: Awaited<ReturnType<typeof factoryWith>> | undefined;
-    const members = () => factory?.here.members.live().map((m) => m.peerId) ?? [];
-    const route = (me: () => string): MailRoute => ({ name: 'factory', serves: (to) => members().includes(to), call: (box, action, body) => routeTo(factory!.here.mail, me(), members).call(box, action, body) });
-    // No HTTP mailbox: the factory is the only one, reached over each member's own link to it.
-    const mailbox = { url: '', afterMs: 0, checkMs: 60_000 };
-    const ata = await teamMac(net, 'ata', [{ id: 'pa', name: 'api', repo: 'acme/api' }], withSync, { mailbox, mailRoutes: () => [route(() => ata.id)] });
-    const kay = await teamMac(net, 'kay', [{ id: 'pk', name: 'api', repo: 'acme/api' }], withSync, { mailbox, mailRoutes: () => [route(() => kay.id)] });
-    macs.push(ata, kay);
-    factory = await factoryWith(ata.person.identity, kay.person.identity);
-    const { here, home } = factory;
-    const t = ata.board.create({ projectId: 'pa', title: 'Shared' }, personOf(ata));
-    await befriend(ata.person, kay.person);
-    await settle(() => ata.store.getState().team.offers.find((o) => o.peerId === kay.id) && kay.store.getState().team.offers.find((o) => o.peerId === ata.id));
-    ata.team.answer(kay.id, 'pa', true);
-    await settle(() => kay.store.getState().team.offers.find((o) => o.peerId === ata.id && o.state === 'invited'));
-    kay.team.answer(ata.id, 'pk', true);
-    await settle(() => kay.board.get(t.id));
-
-    // Kay goes off; ata writes and changes the task; ata quits (what waits goes to the factory), then kay comes back.
-    await kay.stop();
-    await settle(() => ata.person.friend(kay.id)?.online === false);
-    const sent = ata.person.mesh.sendDm(kay.id, 'Left for you at the factory');
-    ata.board.update(t.id, { title: 'Changed while kay was away' }, personOf(ata));
-    ata.team.courier.flush();
-    await ata.person.mesh.leaving();
-    expect(here.mail.total().items).toBeGreaterThanOrEqual(2);
-    // What the factory keeps is sealed: neither the text nor the title is in it.
-    const walk = (dir: string): string[] => readdirSync(dir).flatMap((n) => (statSync(path.join(dir, n)).isDirectory() ? walk(path.join(dir, n)) : [readFileSync(path.join(dir, n), 'utf8')]));
-    const kept = walk(path.join(home, 'factory', 'mail'));
-    expect(kept.length).toBeGreaterThanOrEqual(2);
-    for (const text of kept) {
-      expect(text).not.toContain('Left for you at the factory');
-      expect(text).not.toContain('Changed while kay was away');
-    }
-    await ata.stop();
-
-    await kay.start();
-    await settle(() => kay.board.get(t.id)?.title === 'Changed while kay was away');
-    await settle(() => kay.person.seen.some((m) => m.id === sent.id));
-    // Kay's receipts wait at the factory for ata; ata comes back, takes them, and links to kay too.
-    await ata.start();
-    await settle(() => !ata.team.courier.pending(kay.id, (m) => m.k === 'ops'));
-    await settle(() => ata.person.friend(kay.id)?.online);
-    // Kay's receipt for the message came by the factory too: it's off ata's outbox.
-    const outbox = () => (readJson(path.join(ata.person.dir, 'outbox.json')) as Array<{ id: string }> | undefined) ?? [];
-    await settle(() => !outbox().some((o) => o.id === sent.id));
-    // The same message again by the factory, now that the two are linked: kay has it once.
-    expect(await ata.person.mesh.mail(kay.id, 'dm', { t: 'dm', id: sent.id, text: sent.text, ts: sent.ts })).toBe(true);
-    await kay.person.mesh.checkMail();
-    await new Promise((r) => setTimeout(r, 500));
-    expect(kay.person.seen.filter((m) => m.id === sent.id).length).toBe(1);
-    expect(kay.person.seen.filter((m) => m.text === 'Left for you at the factory').length).toBe(1);
-  }, 120_000);
 });

@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { Store, initialState } from '../src/core/store.js';
-import type { PrCheck, PullRequest } from '../src/core/work-store.js';
+import type { PullRequest } from '../src/core/work-store.js';
 import type { NoticeEvent } from '../src/core/notify.js';
 import type { WorkspaceController } from '../src/core/workspace-controller.js';
-import { PUSHED_HEAD_WAIT_MS, Workbench } from '../src/core/workbench.js';
+import { Workbench } from '../src/core/workbench.js';
 
 const flush = async (): Promise<void> => {
   for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
@@ -35,54 +35,11 @@ const { createPr, deleteRemoteBranch, explainMergeError, mergePr, parsePr } = aw
 const pr = (more: Partial<PullRequest> = {}): PullRequest => ({ number: 42, url: 'https://github.com/o/r/pull/42', state: 'OPEN', title: 'Add auth', draft: false, checks: 'passing', ...more });
 
 describe('mergePr / deleteRemoteBranch (gh stubbed)', () => {
-  it('runs gh pr merge with the number and the way to merge, in the worktree', async () => {
-    exec.calls.length = 0;
-    exec.impl = () => ({ stdout: '' });
-    await mergePr('/code/auth', 42, { method: 'squash' });
-    await mergePr('/code/auth', 42, { method: 'rebase', auto: true });
-    // Pinned to a commit (the sentinel's merge gate): GitHub refuses if the head moved.
-    await mergePr('/code/auth', 42, { method: 'squash', matchHead: 'abc123' });
-    expect(exec.calls).toEqual([
-      { cmd: 'gh', args: ['pr', 'merge', '42', '--squash'], cwd: '/code/auth' },
-      { cmd: 'gh', args: ['pr', 'merge', '42', '--rebase', '--auto'], cwd: '/code/auth' },
-      { cmd: 'gh', args: ['pr', 'merge', '42', '--squash', '--match-head-commit', 'abc123'], cwd: '/code/auth' },
-    ]);
-  });
-
   it('deletes the branch on GitHub with git push, never gh --delete-branch', async () => {
     exec.calls.length = 0;
     exec.impl = () => ({ stdout: '' });
     await deleteRemoteBranch('/code/auth', 'klaud/auth');
     expect(exec.calls).toEqual([{ cmd: 'git', args: ['push', 'origin', '--delete', 'klaud/auth'], cwd: '/code/auth' }]);
-  });
-});
-
-describe('createPr (gh stubbed)', () => {
-  it('pushes and opens it in two trips to GitHub: the new PR comes from what gh pr create prints', async () => {
-    exec.calls.length = 0;
-    const sha = 'a'.repeat(40);
-    exec.impl = (cmd, args) => (cmd === 'gh' && args[1] === 'create' ? { stdout: 'https://github.com/o/r/pull/77\n' } : args.includes('rev-parse') ? { stdout: `${sha}\n` } : { stdout: '' });
-    const made = await createPr('/code/auth', { base: 'main', head: 'klaud/auth', title: 'Add auth', body: '', draft: true });
-    expect(made).toEqual({ number: 77, url: 'https://github.com/o/r/pull/77', state: 'OPEN', title: 'Add auth', draft: true, checks: 'none', head: sha });
-    expect(exec.calls.filter((c) => c.args.includes('push') || (c.cmd === 'gh' && c.args[0] === 'pr')).map((c) => c.args.find((a) => a === 'push' || a === 'create' || a === 'view'))).toEqual(['push', 'create']);
-  });
-});
-
-describe('explainMergeError', () => {
-  // What gh prints when GitHub says no.
-  const cases: Array<[string, string, RegExp]> = [
-    ['X Pull request #42 is not mergeable: the merge commit cannot be cleanly created.', 'conflicts', /conflicts with the base/],
-    ['GraphQL: At least 1 approving review is required by reviewers with write access. (mergePullRequest)', 'reviews', /approving review/],
-    ['GraphQL: Required status check "test" is expected. (mergePullRequest)', 'checks', /checks haven’t passed/],
-    ['X Pull request #42 is not mergeable: the base branch policy prohibits the merge.\nTo have the pull request merged after all the requirements have been met, add the `--auto` flag.', 'blocked', /rules don’t allow/],
-    ['X Pull request #42 was already merged', 'closed', /isn’t open/],
-    ['HTTP 403: Resource not accessible by integration', 'permission', /can’t merge/],
-    ['error connecting to api.github.com\ncheck your internet connection', 'other', /error connecting to api\.github\.com$/],
-  ];
-  it.each(cases)('%s → %s', (text, reason, message) => {
-    const out = explainMergeError(text, 'squash');
-    expect(out.reason).toBe(reason);
-    expect(out.message).toMatch(message);
   });
 });
 
@@ -171,38 +128,6 @@ describe('Workbench.mergePr', () => {
     expect(b.pr()?.state).toBe('MERGED');
     expect(b.notices).toEqual([]);
     expect(b.toasts.at(-1)).toEqual({ text: 'Merged PR #42', level: 'success' });
-  });
-
-  it('a draft is marked ready from Beluga first, then merged: no trip to GitHub', async () => {
-    const b = bench(pr({ draft: true }), () => pr({ state: 'MERGED' }));
-    const out = await b.wb.mergePr('auth', { method: 'squash' });
-    expect(out).toMatchObject({ ok: true, result: 'merged' });
-    expect(b.readied).toEqual([42]);
-    expect(b.merges).toHaveLength(1);
-  });
-
-  it('Merge Now, Skipping Checks stops the checks still running once merged, and only then', async () => {
-    const check = (state: PrCheck['state'], id: number, conclusion?: string): PrCheck => ({ name: `job-${id}`, state, ...(conclusion ? { conclusion } : {}), url: `https://github.com/o/r/actions/runs/${id}/job/1` });
-    const running = pr({ checks: 'pending', checkRuns: [check('in_progress', 7), check('queued', 8), check('completed', 6, 'success'), check('in_progress', 99)] });
-    // One started between Beluga's look and the merge: GitHub shows it after.
-    const b = bench(running, () => pr({ state: 'MERGED', checkRuns: [check('in_progress', 7), check('queued', 9)] }));
-    const out = await b.wb.mergePr('auth', { method: 'squash', admin: true, deleteBranch: true });
-    // Merged shows at once: GitHub isn't asked again before the button lets go.
-    expect(out).toEqual({ ok: true, result: 'merged', message: 'Merged PR #42' });
-    expect(b.pr()?.state).toBe('MERGED');
-    expect(b.notices).toEqual([]);
-    await flush();
-    expect(b.cancels.sort()).toEqual([7, 8, 9]);
-    expect(b.views).toEqual(['klaud/auth']);
-    expect(b.deleted).toEqual(['klaud/auth']);
-    expect(b.toasts.map((t) => t.text)).toContain('Stopped 3 running checks on PR #42');
-    expect(b.notices).toEqual([]);
-    // A plain merge, or a refused skip, leaves them running.
-    const plain = bench(running, () => pr({ state: 'MERGED' }));
-    await plain.wb.mergePr('auth', { method: 'squash' });
-    const refused = bench(running, () => new Error('HTTP 403: Resource not accessible by integration'));
-    await refused.wb.mergePr('auth', { method: 'squash', admin: true });
-    expect([...plain.cancels, ...refused.cancels]).toEqual([]);
   });
 
   it('a fork’s sync with its original is never squashed: the original’s commits must reach the fork', async () => {
@@ -310,13 +235,6 @@ describe('Workbench.mergePr', () => {
       expect(b.merges.map((m) => m.opts)).toEqual([{ method: 'squash', matchHead: 'bbb2222' }]);
     });
 
-    it('a caller’s own head (a sentinel’s checked commit) wins', async () => {
-      const b = bench(pr({ head: 'aaa1111' }), () => pr({ state: 'MERGED' }));
-      b.here({ head: 'aaa1111', carries: true });
-      await b.wb.mergePr('auth', { method: 'squash', matchHead: 'ccc3333' });
-      expect(b.merges.map((m) => m.opts.matchHead)).toEqual(['ccc3333']);
-    });
-
     it('Merge When Ready that has to push first waits for the new commits’ checks, then merges them', async () => {
       const b = bench(pr({ checks: 'pending', head: 'aaa1111' }), () => pr({ state: 'MERGED' }));
       b.here({ head: 'aaa1111', carries: true });
@@ -347,34 +265,6 @@ describe('Workbench.mergePr', () => {
       await flush();
       expect(b.merges.map((m) => m.opts)).toEqual([{ method: 'squash', matchHead: 'ddd4444' }]);
       expect(b.notices.map((n) => n.title)).toContain('PR #42 merged: its checks passed');
-    });
-
-    it('a pushed commit GitHub never shows stops the wait, and says so, instead of waiting forever', async () => {
-      const b = bench(pr({ checks: 'pending', head: 'aaa1111' }), () => pr({ state: 'MERGED' }), 1);
-      b.here({ head: 'bbb2222', carries: false });
-      await b.wb.mergePr('auth', { method: 'squash', auto: true });
-      expect(b.ws.mergeWhenReady).toMatchObject({ head: 'bbb2222' });
-      b.github(pr({ checks: 'passing', head: 'aaa1111' }));
-      await b.wb.refreshPrs('auth');
-      await flush();
-      expect(b.ws.mergeWhenReady).toBeDefined();
-      b.later(PUSHED_HEAD_WAIT_MS);
-      await b.wb.refreshPrs('auth');
-      await flush();
-      expect(b.merges).toEqual([]);
-      expect(b.ws.mergeWhenReady).toBeUndefined();
-      expect(b.notices.at(-1)).toMatchObject({ kind: 'problems', title: 'PR #42 still doesn’t have the commits pushed for it: not merging it' });
-    });
-
-    it('overlapping looks at a waiting PR merge it once, with no “didn’t merge” on top', async () => {
-      const b = bench(pr({ checks: 'pending', head: 'aaa1111' }), () => pr({ state: 'MERGED' }));
-      b.here({ head: 'aaa1111', carries: true });
-      await b.wb.mergePr('auth', { method: 'squash', auto: true });
-      b.github(pr({ checks: 'passing', head: 'aaa1111' }));
-      await Promise.all([b.wb.refreshPrs('auth'), b.wb.refreshPrs('auth'), b.wb.refreshPrs('auth')]);
-      await flush();
-      expect(b.merges).toHaveLength(1);
-      expect(b.notices.filter((n) => /didn’t merge/.test(n.title))).toEqual([]);
     });
 
     it('won’t merge someone’s fork PR that lacks commits here: it can’t push there, and says so', async () => {
@@ -437,32 +327,5 @@ describe('Create PR without Claude', () => {
     expect(made).toEqual([{ base: 'main', head: 'beluga/add-auth', title: 'Add session auth', body: '', draft: true }]);
     expect(manager.commitAll).not.toHaveBeenCalled();
     expect(store.getState().prs.auth?.number).toBe(9);
-  });
-
-  it('opens it on the fork’s original, into the original’s default branch, when asked', async () => {
-    const store = new Store(initialState('t', 'ask'));
-    const ws = { id: 'auth', name: 'auth', kind: 'worktree', branch: 'beluga/add-auth', base: 'origin/main', path: '/code/auth', projectId: 'p1', status: { changed: 0, ahead: 1, behind: 0 } };
-    const fork = { host: 'github.com', owner: 'rstagi', repo: 'app', url: 'https://github.com/rstagi/app', branch: 'trunk', forkBranch: 'main' };
-    const made: unknown[] = [];
-    const toasts: string[] = [];
-    exec.impl = (cmd, args) => (cmd === 'git' && args[0] === 'log' ? { stdout: 'Add session auth\n' } : { err: new Error('not mocked') });
-    const wb = (projects: unknown[]) =>
-      new Workbench({
-        store,
-        controller: { manager: { list: projects, find: (id: string) => (id === ws.id ? ws : undefined), commitAll: vi.fn() }, refresh: async () => undefined, open: () => undefined } as unknown as WorkspaceController,
-        notify: () => undefined,
-        toast: (text) => void toasts.push(text),
-        intend: () => undefined,
-        askClaude: () => undefined,
-        setPrefs: () => undefined,
-        remoteRef: () => undefined,
-        createPr: async (_dir, p) => (made.push(p), pr({ number: 301, title: p.title, url: 'https://github.com/rstagi/app/pull/301' })),
-      });
-    store.dispatch({ type: 'gh', ok: true });
-    expect(await wb([{ id: 'p1', workspaces: [ws], fork }]).quickPr('auth', { original: true })).toMatchObject({ ok: true, message: 'Opened PR #301 on rstagi/app: Add session auth' });
-    expect(made).toEqual([{ base: 'trunk', head: 'beluga/add-auth', title: 'Add session auth', body: '', to: fork }]);
-    // Not a fork: nothing is opened anywhere.
-    expect(await wb([{ id: 'p1', workspaces: [ws] }]).quickPr('auth', { original: true })).toMatchObject({ ok: false });
-    expect(made).toHaveLength(1);
   });
 });

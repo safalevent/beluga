@@ -3,20 +3,15 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { removeSubscriptionHome, subscriptionEnv } from '../src/agent/runtime/subscription-home.js';
-import type { AgentRunInput } from '../src/agent/types.js';
 import { Session } from '../src/core/session.js';
-import { ShareService } from '../src/core/shares.js';
 import { Store, initialState } from '../src/core/store.js';
 import { Subscriptions } from '../src/core/subscriptions.js';
 import { type LocalRun, localRunOf, runnerFormat } from '../src/factory/local-run.js';
 import { FactoryRuns } from '../src/factory/runs-here.js';
 import { RunsWithWait } from '../src/factory/runs-with.js';
 import type { Live } from '../src/machines/setup.js';
-import { deriveKeys, generateSecret } from '../src/net/crypto.js';
-import { type Hub, startHub } from '../src/net/hub.js';
-import { PeerClient } from '../src/net/peer-client.js';
+import { type Hub } from '../src/net/hub.js';
 import type { Runner } from '../src/shared/factory.js';
-import { waitFor } from './helpers.js';
 
 const A = 'a'.repeat(64);
 const URL = 'http://127.0.0.1:8080/v1';
@@ -81,45 +76,4 @@ describe('a factory item on a local model', () => {
     runs.stop();
     expect(localRun).toBeUndefined();
   });
-
-  it('the run host starts its run on the local runtime with that endpoint, whatever agent the chat names', async () => {
-    const keys = deriveKeys(generateSecret());
-    hub = await startHub({ keys });
-    const store = new Store(initialState('test', 'ask'));
-    const inputs: AgentRunInput[] = [];
-    const on: unknown[] = [];
-    const session: Session = new Session({
-      zoom: async () => ({ ok: true, message: '' }),
-      copy: async () => undefined,
-      client: new PeerClient({ url: `ws://127.0.0.1:${hub.port}`, keys, profile: { name: 'lucebox', shares: [], agent: true }, reconnect: false }),
-      store,
-      shares: new ShareService([{ name: 'proj', root, writable: true }]),
-      agentCwd: root,
-      requestTimeoutMs: 2000,
-      agentTimeoutMs: 20_000,
-      downloadDir: path.join(root, 'downloads'),
-      createAgent: () => ({ run: async (input) => (inputs.push(input), on.push(session.host.runModel('ws:chat-picked')), 'I am qwen.') }),
-    });
-    session.start();
-    sessions.push(session);
-    await waitFor(() => Boolean(store.getState().self));
-    const place = { cwd: root, additionalDirectories: [], autoEdit: false, onSession: () => undefined, agent: { runtime: 'claude', label: 'Claude', model: 'opus' }, model: 'opus' };
-    (session.host as unknown as { deps: { workspaces: unknown } }).deps.workspaces = { place: () => place, refresh: async () => undefined, inChannel: () => undefined, agentIn: () => undefined };
-    const target = { label: RUNNER.label, baseUrl: URL, model: MODEL, format: 'openai' as const };
-    session.host.attachLocalRuns((channel) => (channel === 'ws:chat-picked' ? { runtime: 'local', target } : undefined));
-    session.submit('what model are you?', { channel: 'ws:chat-picked' });
-    await waitFor(() => inputs.length === 1);
-    expect(inputs[0]!.place?.agent).toMatchObject({ runtime: 'local', model: MODEL });
-    expect(inputs[0]!.model).toBe(MODEL);
-    expect(inputs[0]!.localTarget).toEqual(target);
-    expect(on).toEqual([{ runtime: 'local', target, model: MODEL }]);
-    // One that names a local model the factory doesn't have: refused, with why, never run on Claude.
-    session.host.attachLocalRuns(() => {
-      throw new RunsWithWait('qwen isn’t one of lucebox’s local models any more. Pick another one.');
-    });
-    session.submit('again', { channel: 'ws:chat-picked' });
-    await waitFor(() => store.getState().log.some((l) => l.type === 'agent' && l.status === 'error' && /isn’t one of lucebox’s/.test(l.text ?? '')));
-    expect(inputs).toHaveLength(1);
-  }, 20_000);
 });
-

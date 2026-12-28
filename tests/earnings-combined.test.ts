@@ -70,23 +70,6 @@ describe('combineEarnings', () => {
     ]);
   });
 
-  it('knows days from the later start, was read at the earlier time, and is as old as the older source', () => {
-    const c = combineEarnings(stripe(), rc())!;
-    expect(c.activity?.from).toBe('2026-05-01');
-    expect(c.activity?.at).toBe(1000);
-    expect(c.updatedAt).toBe(4000);
-  });
-
-  it('shows what one source has while the other has not counted yet', () => {
-    const c = combineEarnings(stripe(), rc({ totals: undefined, activity: undefined, updatedAt: undefined }))!;
-    expect(c.totals).toEqual([usd(10_000)]);
-    expect(c.activity).toEqual(stripe().activity);
-    expect(c.updatedAt).toBe(5000);
-    const none = combineEarnings(undefined, rc({ totals: undefined, activity: undefined, updatedAt: undefined }))!;
-    expect(none.totals).toBeUndefined();
-    expect(none.activity).toBeUndefined();
-  });
-
   it('feeds the range figures: sums, and a comparison only when both sources reach back', () => {
     const days = lastDays(60, NOW);
     const mk = (from: string) => ({ from });

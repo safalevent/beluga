@@ -12,7 +12,7 @@ import { autoArchive } from './auto-archive.js';
 import { autoSettle } from './auto-settle.js';
 import { channelsOf, handSourceOf, lastLogAt, muteKeys, triageFacts } from './facts.js';
 import type { TriageGuests } from './guests.js';
-import { type ChatTriage, type TriageEvent, applyTriage, handRaisedOf, settleRefusal, triageKey } from './model.js';
+import { type ChatTriage, type TriageEvent, type TriagePlace, applyTriage, handRaisedOf, placeOf, settleRefusal, triageKey } from './model.js';
 import { type AskingRun, askRefusal, askedAfter, canSettleNow } from './settle-asked.js';
 
 /**
@@ -85,6 +85,24 @@ const Record_ = z.object({
   muted: z.object({ at: z.number() }).optional(),
 });
 
+/** Longer than any screen offers Undo. */
+const UNDO_KEPT_MS = 60_000;
+
+interface Undoable {
+  readonly change: number;
+  readonly was: TriagePlace;
+  /** The settle or the snooze it made: still that very one, or something else moved the chat. */
+  readonly made: ChatTriage['settled'] | ChatTriage['snoozed'];
+  readonly unread: Readonly<Record<string, number>>;
+  readonly at: number;
+}
+
+/** What a change does to the unread counts: conversations read by it, or counts it brings back. */
+interface UnreadChange {
+  readonly read?: readonly string[];
+  readonly unread?: Readonly<Record<string, number>>;
+}
+
 export class TriageService {
   private on = false;
   private prev: DomainState;
@@ -104,6 +122,10 @@ export class TriageService {
   private readonly archiving = new Set<string>();
   /** Chats whose agent asked to settle them when its run ends, by the record it is for (askedId). Never saved (see settle-asked.ts). */
   private readonly asked = new Map<string, Book & { readonly by: AskingRun }>();
+
+  /** What each chat's last settle or snooze by hand changed, by the record it is in: what Undo puts back. Never saved. */
+  private readonly undoable = new Map<string, Undoable>();
+  private changes = 0;
 
   constructor(private readonly deps: TriageServiceDeps) {
     const { chats, guests } = this.load();
@@ -125,12 +147,13 @@ export class TriageService {
     this.halt();
   }
 
-  settle(channel: string): void {
+  /** → which change it was, for `undo`. */
+  settle(channel: string): number {
     const { who, key } = this.bookOf(channel);
     const state = this.stateOf(who);
     const refusal = settleRefusal(state.triage[key], triageFacts(state, key), 'you');
     if (refusal) throw new Error(refusal);
-    this.apply(key, { kind: 'settle', at: this.now(), why: 'you' }, who, channelsOf(state, key));
+    return this.undoably({ who, key }, () => this.apply(key, { kind: 'settle', at: this.now(), why: 'you' }, who, { read: channelsOf(state, key) }));
   }
 
   /** The chat's own agent asks, in the middle of its run: the chat settles when that run ends well. Throws why it can't. */
@@ -148,14 +171,15 @@ export class TriageService {
     this.apply(key, { kind: 'unsettle' }, who);
   }
 
-  /** Remind Me Later: quiet until then, and a reminder then. With the categories on or off. */
-  snooze(channel: string, until: number): void {
+  /** Remind Me Later: quiet until then, and a reminder then. With the categories on or off. → which change it was, for `undo`. */
+  snooze(channel: string, until: number): number {
     const { who, key } = this.bookOf(channel, 'any');
     const at = this.now();
     if (until <= at) throw new Error('Pick a time in the future.');
     this.dropAsked(key, who);
-    this.apply(key, { kind: 'snooze', at, until, seen: handSourceOf(this.state(), key).openIds }, who);
+    const change = this.undoably({ who, key }, () => this.apply(key, { kind: 'snooze', at, until, seen: handSourceOf(this.state(), key).openIds }, who));
     this.arm();
+    return change;
   }
 
   /** Show Again Now: the snooze ends early, with no reminder. */
@@ -181,6 +205,37 @@ export class TriageService {
     const keys = muteKeys(this.state(), channel);
     if (!keys.length) throw new Error("This conversation can't be muted. Turn off the card above the message box in Settings › Notifications.");
     return keys;
+  }
+
+  /**
+   * Undo of a settle or a snooze (`change`: which one; unset: the last): the chat sits exactly where it did,
+   * its unread count too. → false, and nothing changes, when something moved it since (a message, another choice).
+   */
+  undo(channel: string, change?: number): boolean {
+    const { who, key } = this.bookOf(channel, 'any');
+    const last = this.undoable.get(askedId({ who, key }));
+    const now = this.recordsOf(who)[key];
+    if (!last || (change !== undefined && change !== last.change) || (now?.settled ?? now?.snoozed) !== last.made) return false;
+    this.undoable.delete(askedId({ who, key }));
+    this.apply(key, { kind: 'restore', was: last.was }, who, { unread: last.unread });
+    this.arm();
+    return true;
+  }
+
+  /** Runs `act`, a settle or a snooze by hand, and keeps for a moment what Undo puts back. */
+  private undoably({ who, key }: Book, act: () => void): number {
+    const was = placeOf(this.recordsOf(who)[key]);
+    const { unread } = this.state();
+    act();
+    const now = this.recordsOf(who)[key];
+    const made = now?.settled ?? now?.snoozed;
+    const at = this.now();
+    for (const [id, old] of this.undoable) if (at - old.at > UNDO_KEPT_MS) this.undoable.delete(id);
+    const left = this.state().unread;
+    const cleared = Object.fromEntries(Object.entries(unread).filter(([c, n]) => n > 0 && left[c] === undefined));
+    const change = ++this.changes;
+    if (made) this.undoable.set(askedId({ who, key }), { change, was, made, unread: cleared, at });
+    return change;
   }
 
   setAutoSettle(channel: string, on: boolean): void {
@@ -268,6 +323,8 @@ export class TriageService {
   private onWorktree(event: WorktreeEvent): void {
     if (!this.on) return;
     if (event.kind === 'restored') {
+      // An archive taken back: every record is as it was, a chat you had settled too.
+      if (event.undo) return;
       this.archiving.delete(event.id);
       this.applyIn(`ws:${event.id}`, { kind: 'unsettle' });
     } else if (event.kind === 'merged') {
@@ -650,18 +707,18 @@ export class TriageService {
     for (const { who, key } of this.booksOf(channel)) if (who !== undefined || this.heard(key)) this.apply(key, event, who);
   }
 
-  private apply(key: string, event: TriageEvent, who?: Who, read?: readonly string[]): void {
+  private apply(key: string, event: TriageEvent, who?: Who, counts: UnreadChange = {}): void {
     const was = this.recordsOf(who)[key];
     const next = applyTriage(was, event);
-    if (who === undefined) this.set(key, next, read);
+    if (who === undefined) this.set(key, next, counts);
     else if (next !== was) this.deps.store.dispatch({ type: 'triage_set', channel: key, record: next, member: who });
   }
 
-  private set(key: string, record: ChatTriage, read?: readonly string[]): void {
+  private set(key: string, record: ChatTriage, { read, unread }: UnreadChange = {}): void {
     const state = this.state();
     if (!read?.length && (record === state.triage[key] || (!state.triage[key] && !Object.keys(record).length))) return;
     const shared = state.shared.some((w) => `ws:${w.id}` === key);
-    this.deps.store.dispatch({ type: 'triage_set', channel: key, record: shared ? { ...record, shared: true } : record, ...(read?.length ? { read } : {}) });
+    this.deps.store.dispatch({ type: 'triage_set', channel: key, record: shared ? { ...record, shared: true } : record, ...(read?.length ? { read } : {}), ...(unread && Object.keys(unread).length ? { unread } : {}) });
   }
 
   private queueSave(): void {

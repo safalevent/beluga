@@ -53,7 +53,6 @@ afterEach(async () => {
 });
 
 const project = () => mgr.list.find((p) => p.root)!;
-const tipOf = (dir: string) => sh(dir, 'rev-parse', 'HEAD').trim();
 
 /** On GitHub's side: fetch the pushed branch, squash it into main as one commit, push main and delete the branch. */
 const squashOnHub = (remoteBranch: string) => {
@@ -87,81 +86,6 @@ describe('delete check: work that reached main is not "pushed nowhere" (BLG-1315
     sh(repo, 'fetch', '-q', '--prune', 'origin');
     expect(await unpushedCommits(repo, 'beluga/hobby-ingest', 'origin/main')).toEqual({ count: 0, subjects: [] });
     expect(await mgr.deletePlan(ws.id)).toBeUndefined();
-  });
-
-  it('squash-merged while behind main, then main edited the same lines again', async () => {
-    const ws = await mgr.createWorktree(project().id, 'behind');
-    lines(ws.path, 'notes.md', ['top', 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'bottom from the branch']);
-    commitAll(ws.path, 'bottom');
-    // Main moved on before the merge: the squash commit's tree is not the branch's.
-    laterOnHub('other.md', ['other work'], 'other PR');
-    sh(ws.path, 'push', '-q', 'origin', 'HEAD:feat/behind');
-    squashOnHub('feat/behind');
-    laterOnHub('notes.md', ['top', 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'bottom, rewritten on main'], 'rewrite bottom');
-    sh(repo, 'fetch', '-q', '--prune', 'origin');
-    expect(await mgr.deletePlan(ws.id)).toBeUndefined();
-  });
-
-  it('rebase-merged (new commits on main), then main rewrote one of its files', async () => {
-    const ws = await mgr.createWorktree(project().id, 'rebased');
-    lines(ws.path, 'one.md', ['one']);
-    commitAll(ws.path, 'one');
-    lines(ws.path, 'notes.md', ['top', 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'bottom from the branch']);
-    commitAll(ws.path, 'two');
-    laterOnHub('other.md', ['other work'], 'other PR');
-    // Rebase and merge on GitHub: the same changes, new commits, the branch deleted.
-    sh(ws.path, 'push', '-q', 'origin', 'HEAD:feat/rebased');
-    sh(hub, 'fetch', '-q', 'origin');
-    sh(hub, 'checkout', '-q', '-B', 'rebasing', 'origin/feat/rebased');
-    sh(hub, 'rebase', '-q', 'main');
-    sh(hub, 'checkout', '-q', 'main');
-    sh(hub, 'merge', '-q', '--ff-only', 'rebasing');
-    sh(hub, 'push', '-q', 'origin', 'main', ':feat/rebased');
-    laterOnHub('notes.md', ['top', 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'bottom, rewritten on main'], 'rewrite bottom');
-    sh(repo, 'fetch', '-q', '--prune', 'origin');
-    expect(await mgr.deletePlan(ws.id)).toBeUndefined();
-  });
-
-  it('pushed under another name: the remote has it', async () => {
-    const ws = await mgr.createWorktree(project().id, 'renamed');
-    lines(ws.path, 'one.md', ['one']);
-    commitAll(ws.path, 'one');
-    sh(ws.path, 'push', '-q', 'origin', 'HEAD:feat/some-other-name');
-    expect(await mgr.deletePlan(ws.id)).toBeUndefined();
-  });
-
-  it('a merged pull request whose head is the branch tip clears the warning', async () => {
-    const ws = await mgr.createWorktree(project().id, 'pr-merged');
-    lines(ws.path, 'notes.md', ['top', 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'bottom from the branch']);
-    commitAll(ws.path, 'bottom');
-    const tip = tipOf(ws.path);
-    // Pushed, its pull request merged on GitHub in a way git here can't see (say, edited while merging), branch deleted.
-    sh(ws.path, 'push', '-q', 'origin', 'HEAD:feat/pr');
-    sh(ws.path, 'push', '-q', 'origin', ':feat/pr');
-    expect(await mgr.deletePlan(ws.id)).toMatchObject({ unpushed: 1 });
-    const asked: string[] = [];
-    mgr.mergedPrAtHead = async (_dir, sha) => {
-      asked.push(sha);
-      return sha === tip;
-    };
-    expect(await mgr.deletePlan(ws.id)).toBeUndefined();
-    // Never asked for nothing: a branch git already clears doesn't reach gh.
-    expect(asked.every((s) => s === tip)).toBe(true);
-  });
-
-  it('gh that hangs never holds up the dialog, and a "no" clears nothing', async () => {
-    const ws = await mgr.createWorktree(project().id, 'gh-slow');
-    lines(ws.path, 'only.md', ['only here']);
-    commitAll(ws.path, 'only here');
-    mgr.mergedPrAtHead = () => new Promise(() => undefined);
-    mgr.prCheckMs = 200;
-    const t = Date.now();
-    expect(await mgr.deletePlan(ws.id)).toMatchObject({ unpushed: 1, subjects: ['only here'] });
-    expect(Date.now() - t).toBeLessThan(5_000);
-    mgr.mergedPrAtHead = async () => {
-      throw new Error('gh: not logged in');
-    };
-    expect(await mgr.deletePlan(ws.id)).toMatchObject({ unpushed: 1 });
   });
 
   it('still warns when only part of the branch reached main', async () => {

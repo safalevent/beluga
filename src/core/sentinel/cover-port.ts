@@ -4,6 +4,7 @@ import type { CoverSaid } from './cover-model.js';
 import type { CoverView } from './cover.js';
 import type { RunFolders } from './files.js';
 import type { MetricFiles } from './metric-files.js';
+import type { WhaleFiles } from './whale-files.js';
 import type { MetricSeries, ModelChoice, RunBy, RunSummary, RunTrigger, Sentinel } from './model.js';
 
 /**
@@ -19,6 +20,8 @@ export interface CoverPort {
   readonly cursor: (id: string) => unknown;
   readonly folders: RunFolders;
   readonly metricFiles: MetricFiles;
+  /** Each whale's own folder. */
+  readonly files: WhaleFiles;
   readonly voice: BotVoice;
   /** Its mind and its open question (it thinks by itself, mind.ts). */
   readonly chats: Pick<SentinelChats, 'mindOf' | 'setMind' | 'askOf' | 'setAsk'>;

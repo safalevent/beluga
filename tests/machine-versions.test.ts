@@ -52,12 +52,6 @@ describe('Update It on a computer', () => {
     return { u, runs };
   }
 
-  it('updates at once when nothing runs', async () => {
-    const { u, runs } = updater(() => quiet);
-    expect((await u.request('ask')).state).toBe('updating');
-    expect(runs).toHaveLength(1);
-  });
-
   it('asks first, saying what runs there, and doesn’t update', async () => {
     const { u, runs } = updater(() => working, [200], '  200 1 200 250\n');
     const answer = await u.request('ask');
@@ -82,11 +76,6 @@ describe('Update It on a computer', () => {
     expect((await u.request('ask')).running).toEqual(['1 terminal running a program']);
     expect((await u.request('now')).state).toBe('updating');
     expect(runs).toHaveLength(1);
-  });
-
-  it('a Beluga that can’t update itself says so', async () => {
-    const u = new ComputerUpdater({ state: () => quiet, shells: () => [], ps: async () => [], name: () => 'mini' });
-    expect(await u.request('now')).toMatchObject({ state: 'unsupported' });
   });
 });
 

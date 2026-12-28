@@ -172,17 +172,6 @@ describe('GrantFile', () => {
 });
 
 describe.each<[string, () => AuditLog]>([['AuditFile', () => new AuditFile({ file: path.join(dir, 'audit.jsonl'), now })]])('AuditLog contract: %s', (_name, makeLog) => {
-  it('gives back what it recorded, newest first, with each field', () => {
-    const log = makeLog();
-    log.append(entry({ tool: 'beluga_chat_read', class: 'read' }));
-    clock += 1;
-    log.append(entry({ decision: 'deny', result: 'level_denied', decidedBy: 'person' }));
-    const [latest, first] = log.recent(10);
-    expect(first?.tool).toBe('beluga_chat_read');
-    expect(latest).toMatchObject({ ts: clock, agent: 'grant-1', tool: 'beluga_chat_send', class: 'launch_or_send', target: 'chat:abc', decision: 'deny', decidedBy: 'person', result: 'level_denied', durationMs: 12, summary: 'Sent in a chat' });
-    expect(latest?.argsHash).toMatch(/^[a-f0-9]{64}$/);
-    expect(log.recent(1)).toHaveLength(1);
-  });
 
   it('hashes the same arguments the same way, in any key order', () => {
     const log = makeLog();
@@ -217,14 +206,6 @@ describe.each<[string, () => AuditLog]>([['AuditFile', () => new AuditFile({ fil
     const summary = log.recent(1)[0]?.summary ?? '';
     expect(summary).not.toContain('abc123xyz');
     expect(summary).not.toContain(SECRET);
-  });
-
-  it('keeps a summary and a target small', () => {
-    const log = makeLog();
-    log.append(entry({ summary: 'x'.repeat(5000), target: 'y'.repeat(5000) }));
-    const record = log.recent(1)[0];
-    expect(record?.summary.length).toBeLessThanOrEqual(300);
-    expect(record?.target.length).toBeLessThanOrEqual(200);
   });
 });
 

@@ -10,6 +10,7 @@ import { COVER_HOLD_MS, COVER_SAY_MS, COVER_SKEW_MS, COVER_WAKE_MS, coversNow, s
 import { Left, Moment, Thought } from '../sentinel/cover-model.js';
 import type { WhalePort } from '../sentinel/cover-port.js';
 import { MASK_MIN } from '../sentinel/mask.js';
+import { blanksIn, cloneOf } from '../sentinel/clone.js';
 import { changeWords } from '../sentinel/mend.js';
 import { CLAUDE_CHANGED, type Mind, type Run, type RunSummary, type RunTrigger, type Sentinel, capPayload, isLive, sameProject } from '../sentinel/model.js';
 import { type Stamps, StampsSchema, WHALE_DEF_MAX, WhaleDefSchema, type WhaleDef, type WhaleField, WHALE_FIELDS, type WhaleNeeds, beforeAfter, changesIn, defOf, differs, mergeWhale, onlyAtHome, readDef, same, stamped, whaleLine, whaleNeeds, wireDef, withFields } from '../sentinel/whale-def.js';
@@ -74,8 +75,8 @@ const leaveIt = (name: string): string => `Leave It to ${name}`;
 const LOOK_AGAIN = 'Look Again';
 
 const id = z.string().min(1).max(80);
-const Offer = z.object({ id, peer: id, def: WhaleDefSchema, stamps: StampsSchema, at: z.number() });
-type Offer = { readonly id: string; readonly peer: string; readonly def: WhaleDef; readonly stamps: Stamps; readonly at: number };
+const Offer = z.object({ id, peer: id, def: WhaleDefSchema, stamps: StampsSchema, at: z.number(), clone: z.literal(true).optional() });
+type Offer = { readonly id: string; readonly peer: string; readonly def: WhaleDef; readonly stamps: Stamps; readonly at: number; readonly clone?: true };
 const There = z.object({ n: z.number(), seen: z.number(), left: z.number().optional(), alone: z.boolean(), going: z.boolean(), can: z.boolean(), lacks: z.array(z.string()) });
 type There = Readonly<z.infer<typeof There>>;
 const NOBODY: There = { n: 0, seen: 0, alone: false, going: false, can: false, lacks: [] };
@@ -152,7 +153,9 @@ export interface WhalesDeps {
   readonly nameFor: (peer: string) => string;
   readonly trust: (peer: string) => TrustLevel;
   /** Why their Beluga can't take one (undefined: it said it can). */
-  readonly cannot: (peer: string) => string | undefined;
+  readonly cannot: (peer: string, feature?: 'share.whale' | 'share.whale.clone') => string | undefined;
+  /** What you are called, to find in a whale you give away (sentinel/clone.ts). */
+  readonly names?: () => readonly string[];
   /** `reliable`: it waits for them, in the outbox and their mailbox. → whether it left now. */
   readonly send: (to: string, m: WhaleMsg, opts: { readonly reliable: boolean; readonly key?: string }) => boolean;
   /** To your other computers: one of them may keep the share. */
@@ -368,14 +371,35 @@ export class Whales {
     this.changed();
   }
 
-  private onOffer(from: string, m: Extract<WhaleMsg, { k: 'whale_offer' }>): void {
+  /**
+   * Give a friend one like it, theirs alone (sentinel/clone.ts). Nothing links the two: no run, number
+   * or word of either reaches the other. `keep`: what was found of yours in its steps that you leave in.
+   */
+  giveOne(sid: string, peer: string, keep: readonly string[]): void {
+    const s = this.item(sid);
+    if (!s) throw new Error('That whale is gone');
+    if (s.friend) throw new Error(`${s.friend.name} shares this whale with you: they can give it, you can’t pass it on`);
+    if (s.from || s.askedBy || s.team) throw new Error('This whale lives on another computer. Move it here first, then share it');
+    if (!this.deps.isFriend(peer)) throw new Error('You can share a whale with a friend only. Add them as a friend first');
+    if (this.deps.trust(peer) === 'blocked') throw new Error(`You blocked ${this.deps.nameFor(peer)}`);
+    const cannot = this.deps.cannot(peer, 'share.whale.clone');
+    if (cannot) throw new Error(cannot);
+    const { def } = cloneOf(this.defHere(s), this.deps.names?.() ?? [], keep);
+    if (!def.steps.length) throw new Error('Nothing in it would work for someone else: its steps use your chats and your people');
+    if (this.hasKey(sid, def)) throw new Error('One of its steps has a key written in it. Put the key in a variable of the whale and name it there, like $API_KEY. Then share it');
+    if (JSON.stringify(def).length > WHALE_DEF_MAX) throw new Error('Its steps are too long to share');
+    const id = `wh_${newId()}`;
+    this.deps.send(peer, { k: 'whale_clone', id, def: wireDef(def), at: this.now() }, { reliable: true, key: `whale:${id}` });
+  }
+
+  private onOffer(from: string, m: Extract<WhaleMsg, { k: 'whale_offer' | 'whale_clone' }>): void {
     const now = this.now();
     if (now - m.at > OFFER_TTL_MS || this.byId(m.id) || this.offers.some((o) => o.id === m.id)) return;
     if (this.offers.filter((o) => o.peer === from).length >= OFFERS_FROM_ONE || this.links.length >= SHARES_MAX) return;
-    const offer: Offer = { id: m.id, peer: from, def: readDef(m.def), stamps: m.stamps as Stamps, at: now };
+    const offer: Offer = { id: m.id, peer: from, def: readDef(m.def), at: now, ...(m.k === 'whale_clone' ? { stamps: {}, clone: true as const } : { stamps: m.stamps as Stamps }) };
     this.offers = [...this.offers, offer];
     this.look(offer.id, offer.def);
-    const view = { name: this.deps.nameFor(from), def: offer.def };
+    const view = { name: this.deps.nameFor(from), def: offer.def, ...(offer.clone ? { clone: true as const } : {}) };
     this.deps.notify({ kind: 'needsYou', tag: 'invited', title: offerWords(view), body: 'See what it does, then accept or decline.', need: `whale-offer:${offer.id}`, key: `whale-offer:${offer.id}` });
     this.changed();
   }
@@ -393,6 +417,7 @@ export class Whales {
     }
     if (yes && this.deps.port.items().length >= 200) throw new Error('Up to 200 whales: delete one you don’t need first');
     this.offers = this.offers.filter((o) => o !== offer);
+    if (offer.clone) return this.mineNow(offer, yes, name);
     this.deps.send(offer.peer, { k: 'whale_answer', id: offer.id, yes }, { reliable: true });
     if (!yes) {
       this.changed();
@@ -408,6 +433,23 @@ export class Whales {
     this.say(link, `Hi, I’m ${offer.def.look.name}. ${name} shares me with you. What I find comes to both of you, and this chat is only yours.`);
     this.look(link.id, link.agreed);
     this.changed();
+    return { sentinelId: sid };
+  }
+
+  /** One a friend gave you to be yours: from here on it is like any you made, asleep until you wake it. */
+  private mineNow(offer: Offer, yes: boolean, name: string): { readonly sentinelId?: string } {
+    this.changed();
+    if (!yes) return {};
+    const { def } = offer;
+    const now = this.now();
+    // The same id on each computer of yours that says yes: they come to one whale, not two.
+    const sid = `sn_${createHash('sha256').update(offer.id).digest('hex').slice(0, 12)}`;
+    if (this.item(sid)) return { sentinelId: sid };
+    const item: Sentinel = { id: sid, name: def.name, icon: def.icon, bot: { ...def.look, thinks: 'calm' }, trigger: def.trigger, steps: [], access: def.access, limits: def.limits, notify: 'mac', paused: true, failures: 0, remember: 90, lastScheduledAt: now, createdAt: now, updatedAt: now };
+    this.put(this.with(item, { ...def, paused: true }));
+    const lacks = this.lacking(def, {}, undefined);
+    const needs = [...blanksIn(def), ...lacks.variables.map((v) => `the variable ${v}`), ...lacks.others, ...cloneOf(def, []).files.map((f) => `the file ${f}`)];
+    this.say({ sid }, `Hi, I’m ${def.look.name}, and I’m yours alone. ${name} gave me my job. I use your accounts, and ${name} never sees what I find.${needs.length ? ` Before you wake me, I need this from you:\n\n${needs.map((n) => `- ${n}`).join('\n')}\n\nTell me here, and I put it in my steps.` : ' Wake me when you want me to start.'}`);
     return { sentinelId: sid };
   }
 
@@ -1074,7 +1116,7 @@ export class Whales {
   /** A friend's message, over their own link (`passed`: another computer of yours heard it, and passed it here). */
   receive(from: string, m: WhaleMsg, passed = false): void {
     if (this.closed || !this.deps.isFriend(from) || this.deps.trust(from) === 'blocked') return;
-    if (m.k !== 'whale_offer' && !this.from(from, m.id) && !this.offers.some((o) => o.id === m.id && o.peer === from)) {
+    if (m.k !== 'whale_offer' && m.k !== 'whale_clone' && !this.from(from, m.id) && !this.offers.some((o) => o.id === m.id && o.peer === from)) {
       // Another computer of yours may keep it.
       const kept = passed || m.k === 'whale_stop' ? 1 : (this.deps.pass?.({ f: from, m }) ?? 0);
       // Nobody of yours keeps it any more (its list was lost): theirs ends too, or it would wait for a word for ever.
@@ -1083,6 +1125,7 @@ export class Whales {
     }
     switch (m.k) {
       case 'whale_offer':
+      case 'whale_clone':
         return this.onOffer(from, m);
       case 'whale_answer':
         return this.onAnswer(from, m);
@@ -1217,7 +1260,7 @@ export class Whales {
       shares,
       offers: this.offers.map((o): WhaleOffer => {
         const only = onlyAtHome(o.def);
-        return { id: o.id, version: versionOf(o.def), peerId: o.peer, name: this.deps.nameFor(o.peer), def: o.def, ...(only ? { only } : {}), lacks: this.lacking(o.def, {}, this.missing.get(o.id)), at: o.at };
+        return { id: o.id, version: versionOf(o.def), peerId: o.peer, name: this.deps.nameFor(o.peer), def: o.def, ...(only ? { only } : {}), lacks: this.lacking(o.def, {}, this.missing.get(o.id)), at: o.at, ...(o.clone ? { clone: true as const, blanks: blanksIn(o.def) } : {}) };
       }),
       asks: this.asks.flatMap((a): WhaleVarAsk[] => {
         const l = this.byId(a.share);

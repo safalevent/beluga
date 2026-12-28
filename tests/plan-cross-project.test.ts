@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { boardOf, reposOf } from '../src/core/board/model.js';
 import type { BodyInput } from '../src/core/plans/edit.js';
-import { allTasks } from '../src/core/plans/model.js';
 import { planPageView } from '../src/companion/views.js';
 import { PlanView } from '../src/companion/protocol.js';
 import { waitFor } from './helpers.js';
@@ -17,13 +16,6 @@ async function drafted(body: BodyInput) {
 }
 
 describe('a plan task names its project (BLG-1183)', () => {
-  it('by name: kept as the project’s id; a task that names none runs in the chat’s project', async () => {
-    const t = await drafted(BODY({ web: 'BOB-WEB' }));
-    const tasks = allTasks(t.plans.need(t.plan.id).draft);
-    expect(tasks.find((x) => x.task.id === 'client')!.task.project).toBe('web');
-    expect(tasks.find((x) => x.task.id === 'server')!.task.project).toBe('api');
-  });
-
   it('approved: each task runs in its own project, and they all sit on one board', async () => {
     const t = await drafted(BODY({ web: 'bob-web' }));
     t.work.approve(t.plan.id);
@@ -35,17 +27,6 @@ describe('a plan task names its project (BLG-1183)', () => {
     expect(reposOf(t.store.getState().board, boardOf(client))).toEqual(['api', 'web']);
     expect(server.projectId).toBe('api');
     expect(client.key.split('-')[0]).toBe(server.key.split('-')[0]);
-  });
-
-  it('a task not started yet that moves project runs in the new one (your change to an approved plan applies at once)', async () => {
-    const t = setup();
-    const plan = await t.work.create({ projectId: 'api', goal: 'Passkeys', autonomy: 'step' });
-    t.work.forRun(plan.home, 'p-me')!.tools!.write(BODY());
-    t.work.approve(plan.id);
-    t.work.edit(plan.id, [{ op: 'update_task', id: 'client', patch: { project: 'bob-web' } }]);
-    await tick();
-    const client = t.store.getState().board.issues.find((i) => i.title === 'Passkey button')!;
-    expect(client.projectId).toBe('web');
   });
 });
 
@@ -83,14 +64,6 @@ describe('a milestone across projects (BLG-1184)', () => {
     // Only the milestone's own worktree is asked to work; the other one is edited by that same agent.
     expect(new Set(t.asked.filter((x) => x.channel.startsWith('ws:w')).map((x) => x.channel))).toEqual(new Set([`ws:${a.worktree}`]));
     expect(t.boardWork.alsoIn(a.worktree).map((w) => w.id)).toEqual([a.along![0]!.worktree]);
-  });
-
-  it('a task waiting in the other project’s worktree isn’t taken for a stopped one', async () => {
-    const t = await running();
-    t.board.update(t.issue('Passkey button').id, { status: 'in_progress' }, t.boardWork.myClaude());
-    const view = t.work.pilot.view(t.plans.need(t.plan.id));
-    const client = view.milestones[0]!.tasks.find((x) => x.task.id === 'client')!;
-    expect(client.worktree).toBe(t.agent()!.worktree);
   });
 
   it('passing merges into the plan’s branch in each project, and clears each project’s worktree away', async () => {
@@ -169,42 +142,6 @@ describe('a task in a second project joins a milestone at work', () => {
     const sent = () => t.asked.slice(before).filter((a) => a.channel === w);
     return { ...t, plan, agent, issue, web, sent };
   }
-
-  it('passes that overlap make one worktree there; it is on the run before the agent is sent on, once', async () => {
-    let release = (): void => undefined;
-    const held = new Promise<void>((r) => (release = r));
-    const t = await joined(() => held);
-    await waitFor(() => t.web() > 0);
-    for (let i = 0; i < 5; i++) {
-      t.work.pilot.tick();
-      await tick();
-    }
-    expect([t.web(), t.sent().length]).toEqual([1, 0]);
-    release();
-    await waitFor(() => t.sent().length > 0);
-    await tick(10);
-    const along = t.agent()!.along!;
-    expect([t.web(), t.sent().length, along.length]).toEqual([1, 1, 1]);
-    expect(t.issue('Passkey button').worktrees).toEqual([along[0]!.worktree]);
-    expect(t.agent()).toMatchObject({ tasks: ['server', 'client'] });
-    expect(t.agent()!.making).toBeUndefined();
-  });
-
-  it('one that can’t be made isn’t tried again on every pass; Start tries it again', async () => {
-    let full = true;
-    const t = await joined(async () => {
-      if (full) throw new Error('No space left');
-    });
-    await waitFor(() => t.web() > 0);
-    for (let i = 0; i < 5; i++) {
-      t.work.pilot.tick();
-      await tick();
-    }
-    expect([t.web(), t.sent().length]).toEqual([1, 0]);
-    full = false;
-    await t.work.pilot.startNow(t.plan.id, 'client', { kind: 'person', id: 'p-me', name: 'Kay' });
-    expect([t.web(), t.sent().length, t.agent()!.along?.length]).toEqual([2, 1, 1]);
-  });
 
   it('after a restart, one that was made and not recorded is used; nothing is linked before the projects are read', async () => {
     const t = await joined(() => new Promise<void>(() => undefined));

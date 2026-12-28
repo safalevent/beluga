@@ -32,7 +32,7 @@ const ASKS: ReadonlyArray<{ readonly label: string; readonly say: string; readon
 ];
 
 /**
- * The chat with all of them at once, a page like each one's own (BotChat.tsx): the conversation, and
+ * The chat with all of them at once, the pod's Chat tab (SentinelHome.tsx): the conversation, and
  * under it the sea they all swim in, with the message box afloat on it (Swimmers.tsx). Your agent
  * answers for the pod: it knows each one and what they found, and can make, change and turn on
  * whichever you ask it to.
@@ -56,7 +56,6 @@ export function PodChat() {
   const busy = useApp((st) => activityOf(st.log, channel).running);
   return (
     <div className={b.talk} data-sentinel-chat={id} data-testid="sentinel-pod-chat">
-      <Head id={id} channel={channel} count={items.length} has={has} busy={busy} />
       <SpeakerContext.Provider value={speaker}>
         <div className={v.chat} data-drop-zone>
           <ChatLog key={channel} channel={channel} empty={<Meet someone={items.length > 0} />} />
@@ -70,7 +69,11 @@ export function PodChat() {
   );
 }
 
-function Head({ id, channel, count, has, busy }: { id: string; channel: string; count: number; has: boolean; busy: boolean }) {
+/** What you can do with this chat, at the end of the page's tabs: another chat, a new one, clear or delete it. */
+export function PodChatTools() {
+  const channel = channelOf(useApp((st) => st.view));
+  const id = sentinelChatOf(channel) ?? FIRST_SENTINEL_CHAT;
+  const has = useApp((st) => st.log.some((l) => l.channel === channel));
   const actions = useActions();
   const api = useApi();
   const a = useSentinelActions();
@@ -105,12 +108,7 @@ function Head({ id, channel, count, has, busy }: { id: string; channel: string; 
     },
   ];
   return (
-    <header className={`${b.head} ${s.head}`}>
-      <div className={b.who}>
-        <span className={s.name}>Everyone</span>
-        <span className={s.sub}>{busy ? 'Thinking…' : count ? `Ask all ${count} at once` : 'Nobody here yet'}</span>
-      </div>
-      <span className={b.grow} />
+    <>
       {chats.length > 1 ? (
         <PickMenu<string>
           label="Chats"
@@ -125,14 +123,14 @@ function Head({ id, channel, count, has, busy }: { id: string; channel: string; 
         </PickMenu>
       ) : null}
       {has ? (
-        <Button size="regular" icon="plus" onClick={() => void fresh()}>
+        <Button size="small" icon="plus" onClick={() => void fresh()}>
           New Chat
         </Button>
       ) : null}
       <ActionsDropdown items={more}>
         <IconButton size="small" icon="more" label="More for this chat" />
       </ActionsDropdown>
-    </header>
+    </>
   );
 }
 

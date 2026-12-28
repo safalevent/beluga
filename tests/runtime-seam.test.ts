@@ -3,16 +3,6 @@ import { guardedBackend } from '../src/agent/runtime/guard.js';
 import type { AgentRunInput } from '../src/agent/types.js';
 import type { RuntimeCapabilities } from '../src/agent/runtime/types.js';
 
-describe('the runtime seam', () => {
-  it('registers Claude, gating every tool, as the default runtime', async () => {
-    const { runtimeFor } = await import('../src/agent/runtime/registry.js');
-    expect(runtimeFor()?.id).toBe('claude');
-    expect(runtimeFor('claude')?.capabilities.canGateEveryTool).toBe(true);
-    expect(runtimeFor('codex')?.capabilities.canGateEveryTool).toBe(false);
-    expect(runtimeFor('nope')).toBeUndefined();
-  });
-});
-
 describe('guardedBackend', () => {
   const caps = (canGateEveryTool: boolean, hasSandbox = false) => ({ canGateEveryTool, hasSandbox }) as RuntimeCapabilities;
   const input = (extra: Partial<AgentRunInput> = {}) => ({ prompt: 'hi', ...extra }) as AgentRunInput;

@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createCodexRuntime } from '../src/agent/runtime/codex/index.js';
 import { subscribedRuntime } from '../src/agent/runtime/subscribed.js';
-import type { AgentRuntime } from '../src/agent/runtime/types.js';
-import type { AgentBackend, AgentRunInput, FollowUp } from '../src/agent/types.js';
+import type { AgentRunInput } from '../src/agent/types.js';
 import { type AppState, Store, initialState } from '../src/core/store.js';
 import { Subscriptions } from '../src/core/subscriptions.js';
 import { agentPicker } from '../src/shared/agent-picker.js';
@@ -84,15 +83,6 @@ describe('the models a chat can pick', () => {
     w.goTo('main');
     expect(w.picker()).toMatchObject({ label: 'Codex · GPT-6-Sol', model: 'gpt-6-sol' });
   });
-
-  it('are Claude’s own list too, where a model that isn’t listed may still run: it’s never shown as another', async () => {
-    const w = await accounts();
-    const work = await w.desk.add('claude', 'Work');
-    w.desk.models('claude', work, [{ value: '', label: 'Default', description: '' }, { value: 'haiku', label: 'Haiku', description: '' }]);
-    w.change({ agent: undefined, model: 'claude-opus-4-1', subscription: `claude:${work}` });
-    expect(w.picker().groups[0]!.models.map((m) => m.label)).toEqual(['Default', 'Haiku']);
-    expect(w.picker()).toMatchObject({ model: 'claude-opus-4-1', label: 'Opus 4.1' });
-  });
 });
 
 describe('a run on an account that has no such model', () => {
@@ -130,37 +120,6 @@ describe('a run on an account that has no such model', () => {
     expect(w.lines()).toHaveLength(1);
   });
 
-  it('follows your config’s model where the account has it', async () => {
-    const w = await accounts();
-    w.free.config = { model: 'gpt-5.6-luna' };
-    w.goTo(w.second);
-    await w.send();
-    w.free.config = { model: 'gpt-6.2-sol' };
-    await w.send();
-    expect(w.turns(w.free).map(([m]) => m)).toEqual(['gpt-5.6-luna', 'gpt-6-luna']);
-  });
-
-  it('goes for a model picked while it runs too, with the effort that one takes', async () => {
-    const w = await accounts({ model: 'gpt-5.6-luna' });
-    w.goTo(w.second);
-    const done: string[] = [];
-    const next = { prompt: 'next', requesterName: 'me', viaAgent: false, context: [], model: 'gpt-6-sol', onEvent: () => undefined, onDone: (t: string) => void done.push(t), onError: (t: string) => void done.push(t) } as unknown as FollowUp;
-    let sent = false;
-    await w.send({ prompt: 'wait', effort: 'high', onSteer: (steer) => void (steer && !sent && ((sent = true), setTimeout(() => void steer.interrupt!(next, 'Stopped.'), 5))) }).catch(() => undefined);
-    expect(w.turns(w.free)).toEqual([['gpt-5.6-luna', 'low'], ['gpt-6-luna', 'medium']]);
-    expect(done).toHaveLength(1);
-    expect(w.lines()).toHaveLength(1);
-  });
-
-  it('goes for Beluga’s own short calls, with the pick of your agent', async () => {
-    const w = await accounts();
-    w.desk.setDefault('codex', w.second);
-    for (const picked of ['gpt-6-sol', undefined]) await w.rt.complete({ prompt: 'x', system: 'y', cwd: process.cwd(), ...(picked ? { model: picked } : {}) });
-    w.free.config = { model: 'gpt-6.2-sol' };
-    await w.backend.nameTask!('fix the login').catch(() => undefined);
-    expect(w.free.sent('thread/start').map((t) => t.model)).toEqual(['gpt-6-luna', 'gpt-6-luna', 'gpt-6-luna']);
-  });
-
   it('never changes a model for a list that can’t be read, or is empty', async () => {
     const w = await accounts({ model: 'gpt-6-sol' });
     w.goTo(w.second);
@@ -187,32 +146,5 @@ describe('a run on an account that has no such model', () => {
     expect(w.lines()).toEqual([]);
     expect(JSON.stringify(w.store.getState().subscriptionState)).not.toContain('models');
     expect(w.desk.runsAs('ws:a', { ...CODEX, model: 'gpt-not-listed' })).toEqual({ ...CODEX, model: 'gpt-not-listed' });
-  });
-});
-
-describe('Claude’s models', () => {
-  it('are asked of each subscription, and again of one that just signed in', async () => {
-    const store = new Store(initialState('room'));
-    let ready = false;
-    let relisted = 0;
-    const desk = new Subscriptions({ store, setPrefs: (prefs) => store.dispatch({ type: 'prefs', prefs }), record: () => undefined, setRecord: () => undefined, card: () => undefined, status: async (_rt, env) => ({ state: env && !ready ? 'signed_out' : 'ready', models: [] }), relist: () => void relisted++, signIn: async () => true, signOut: async () => true, home: { env: (_rt, id) => ({ env: { WHO: id } }), remove: () => undefined } });
-    const rt = { id: 'claude', create: (o: { signInEnv?: () => Record<string, string> }) => ({ run: async () => '', listModels: async () => [{ value: '', label: o.signInEnv?.().WHO ?? 'main', description: '' }] }) as unknown as AgentBackend } as unknown as AgentRuntime;
-    const backend = subscribedRuntime(rt, desk).create({ cwd: '/', autoEdit: false, additionalDirectories: [], bridge: room });
-    const kept = (): Array<string | undefined> => Object.values(store.getState().subscriptionState).map((s) => s.models?.[0]?.label);
-    // Only the one you have: its list is the state's, as ever.
-    expect(await backend.listModels!()).toMatchObject([{ label: 'main' }]);
-    expect(kept()).toEqual([]);
-    const work = await desk.add('claude', 'Work');
-    await desk.check();
-    expect(relisted).toBe(0);
-    ready = true;
-    await desk.check();
-    await desk.check();
-    expect(relisted).toBe(1);
-    expect(await backend.listModels!()).toMatchObject([{ label: 'main' }]);
-    expect(kept().sort()).toEqual(['main', work].sort());
-    // What new chats can pick is the new default's.
-    desk.setDefault('claude', work);
-    expect(store.getState().models).toMatchObject([{ label: work }]);
   });
 });

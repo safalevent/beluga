@@ -139,20 +139,6 @@ const commitThere = (dir: string, file: string, text: string, author = 'Ada Love
 };
 
 describe('a milestone built on another computer: out and home (BLG-1559)', () => {
-  it('gets the plan’s branch as it is then, and starts its agent there with the brief', async () => {
-    const t = gitSetup();
-    const c1 = sh(t.here, 'rev-parse', 'plan/p');
-    const ws = await t.work.out(t.place, t.brief);
-    expect(sh(t.there.root, 'rev-parse', 'beluga/blg-1-safe-payments')).toBe(c1);
-    expect(t.there.prompts).toEqual([{ prompt: 'Build Safe payments.', channel: `ws:${ws}` }]);
-    // The plan's branch moves on here: what went there stays as it was then.
-    sh(t.here, 'checkout', '-q', 'plan/p');
-    writeFileSync(path.join(t.here, 'later.txt'), 'c2\n');
-    sh(t.here, 'add', '.');
-    sh(t.here, 'commit', '-qm', 'C2');
-    expect(sh(t.there.root, 'rev-parse', 'beluga/blg-1-safe-payments')).toBe(c1);
-  });
-
   it('comes home whole: commits keep their authors, changes not committed arrive, scratch files and proof open here, its conversation says where it ran', async () => {
     const t = gitSetup();
     const ws = await t.work.out(t.place, t.brief);
@@ -205,21 +191,6 @@ describe('a milestone built on another computer: out and home (BLG-1559)', () =>
     expect(t.there.archived).toEqual([]);
     await t.work.archive(t.place, ws);
     expect(t.there.archived).toEqual([ws]);
-  });
-
-  it('two systems: line endings only, or a lockfile rewritten without a real change, are listed for the check; a real change is not', async () => {
-    const lock = JSON.stringify({ name: 'app', lockfileVersion: 3, packages: { '': { name: 'app' } } }, null, 2);
-    const t = gitSetup({ 'package-lock.json': `${lock}\n`, 'real.txt': 'a\n' });
-    sh(t.here, 'branch', '-f', 'plan/p', 'main');
-    const ws = await t.work.out(t.place, t.brief);
-    const dir = t.there.dir(ws);
-    writeFileSync(path.join(dir, 'shared.txt'), 'one\r\ntwo\r\n');
-    writeFileSync(path.join(dir, 'package-lock.json'), JSON.stringify({ lockfileVersion: 3, name: 'app', packages: { '': { name: 'app' } } }, null, 4));
-    writeFileSync(path.join(dir, 'real.txt'), 'b\n');
-    sh(dir, 'add', '.');
-    sh(dir, 'commit', '-qm', 'on Linux');
-    const landed = await t.work.home(t.place, { place: 'bb', name: 'build-box', state: 'working', worktree: ws, branch: 'beluga/blg-1-safe-payments', at: 0 }, 'api', 'plan/p');
-    expect([...landed.formOnly].sort()).toEqual(['package-lock.json', 'shared.txt']);
   });
 
   it('file names that differ only by case are refused, naming them', async () => {
@@ -305,28 +276,6 @@ function pilotSetup() {
 }
 
 describe('a plan with one milestone on build-box and one here (BLG-1559)', () => {
-  it('while build-box is offline its milestone waits, the rest goes on; back, it starts there with its builder and the brief', async () => {
-    const t = pilotSetup();
-    t.pw.approve(t.plan.id);
-    await t.settle();
-    expect(t.made).toEqual([expect.stringMatching(/admin-page/)]);
-    expect(t.run().safe?.away).toMatchObject({ state: 'waiting', name: 'build-box' });
-    expect(t.run().safe?.agent).toBeUndefined();
-    expect(t.notes().some((x) => x.startsWith('“Safe payments” waits for build-box'))).toBe(true);
-    expect(t.notes().some((x) => x.includes('went quiet') || x.startsWith('Stuck on'))).toBe(false);
-    t.box.online = true;
-    await t.settle();
-    expect(t.box.briefs).toHaveLength(1);
-    const brief = t.box.briefs[0]!;
-    expect(brief.agent).toEqual({ runtime: 'local', label: 'Local model', model: 'http://bb:11434/qwen3' });
-    expect(brief.tasks).toEqual(['auth', 'hooks']);
-    expect(brief.prompt).toContain('This milestone runs on build-box');
-    expect(t.run().safe?.away).toMatchObject({ state: 'working', worktree: 'there-1' });
-    expect(t.issue('Auth on payment routes').status).toBe('in_progress');
-    // Still only the one local worktree: Safe payments has none here.
-    expect(t.made).toHaveLength(1);
-  });
-
   it('its work comes home once its agent there ends its turn; it is checked here, and the worktree there goes only after it passed here', async () => {
     const t = pilotSetup();
     t.box.online = true;

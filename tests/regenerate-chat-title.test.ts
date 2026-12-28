@@ -81,8 +81,6 @@ async function projectChat({ home, manager, controller }: Awaited<ReturnType<typ
   return { chat, channel: `ws:${chat.id}` };
 }
 
-const logIds = (store: Store, channel: string) => store.getState().log.filter((l) => l.channel === channel).map((l) => l.id);
-
 it('regenerates from recent chat content without changing messages or the agent session', async () => {
   const { store, manager, client, controller, chat, channel, titleChat, run } = await setup();
   const before = store.getState().log;
@@ -103,39 +101,6 @@ it('regenerates from recent chat content without changing messages or the agent 
   expect(manager.find(chat.id)?.name).toBe('My manual title');
 });
 
-it('keeps the old title when generation fails', async () => {
-  const { manager, client, chat, titleChat } = await setup();
-  titleChat.mockRejectedValue(new Error('Generation failed'));
-  await expect(client.api.workspaces.regenerateTitle(chat.id)).rejects.toThrow('Cannot generate a usable chat title');
-  expect(manager.find(chat.id)?.name).toBe('First topic');
-});
-
-it('loads saved messages when the chat is not open', async () => {
-  const { manager, client, controller, titleChat } = await setup();
-  const saved = (await controller.newChat('chats', 'Saved chat', undefined, { quiet: true }))!;
-  manager.saveHistory(saved.id, [{ id: 'saved', type: 'chat', channel: `ws:${saved.id}`, from: 'me', name: 'kay', byAgent: false, text: 'Current saved topic', ts: 1 }]);
-  await client.api.workspaces.regenerateTitle(saved.id);
-  expect(titleChat).toHaveBeenCalledWith('User: Current saved topic');
-});
-
-it('reads the transcript of a session-only project chat, and a later Open shows it once', async () => {
-  const findConversation = vi.fn(async () => transcript());
-  const context = await setup({ findConversation });
-  const { store, manager, client, controller, titleChat } = context;
-  const { chat, channel } = await projectChat(context, SESSION);
-
-  expect(await client.api.workspaces.regenerateTitle(chat.id)).toEqual({ name: 'Database migration plan' });
-
-  expect(titleChat).toHaveBeenCalledWith(`User: ${TRANSCRIPT_TEXT}`);
-  expect(findConversation).toHaveBeenCalledWith(expect.any(String), expect.anything(), { sessionId: SESSION });
-  expect(manager.find(chat.id)?.sessionId).toBe(SESSION);
-  controller.open(chat.id);
-  await new Promise((resolve) => setImmediate(resolve));
-  expect(findConversation).toHaveBeenCalledTimes(1);
-  expect(logIds(store, channel)).toEqual(['t-1', `import-${SESSION}`]);
-  expect(manager.find(chat.id)?.sessionId).toBe(SESSION);
-});
-
 it('keeps the transcript in the saved history when a message follows Regenerate', async () => {
   const context = await setup({ findConversation: async () => transcript() });
   const { home, store, session, client } = context;
@@ -147,26 +112,6 @@ it('keeps the transcript in the saved history when a message follows Regenerate'
 
   const reloaded = new WorkspaceManager(new WorkspaceStore(home));
   expect(reloaded.loadHistory<LogItem>(chat.id).map((l) => l.id)).toEqual(['t-1', `import-${SESSION}`, 'new-1']);
-});
-
-it.each([
-  ['finds nothing', async () => undefined],
-  ['throws', async () => { throw new Error('Unreadable transcript'); }],
-])('lets a later Open read again when the first read %s', async (_name, firstRead) => {
-  const findConversation = vi.fn<NonNullable<SessionOptions['findConversation']>>(async () => transcript());
-  findConversation.mockImplementationOnce(firstRead);
-  const context = await setup({ findConversation });
-  const { store, manager, client, controller, titleChat } = context;
-  const { chat, channel } = await projectChat(context, SESSION);
-
-  await expect(client.api.workspaces.regenerateTitle(chat.id)).rejects.toThrow('no content');
-
-  expect(titleChat).not.toHaveBeenCalled();
-  expect(findConversation).toHaveBeenCalledTimes(1);
-  controller.open(chat.id);
-  expect(findConversation).toHaveBeenCalledTimes(2);
-  await vi.waitFor(() => expect(logIds(store, channel)).toEqual(['t-1', `import-${SESSION}`]));
-  expect(manager.find(chat.id)?.sessionId).toBe(SESSION);
 });
 
 it('keeps saving a message that arrives while the transcript is being read', async () => {

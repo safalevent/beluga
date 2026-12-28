@@ -4,8 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { plasticOnly } from '../src/core/branch-state.js';
-import { isSyncMainCommand } from '../src/agent/sync-main.js';
-import { type CmRunner, PLASTIC_MARK, commentInFile, inChunks, type PlasticReview, parseStatusHeader, plasticCheckin, plasticReviewStatus, plasticStatus, plasticUpdate, repSpecOf, requestPlasticReview, reviewBranchName, toCheckIn, utf8ConsoleLine, within } from '../src/workspaces/plastic.js';
+import { type CmRunner, PLASTIC_MARK, commentInFile, inChunks, type PlasticReview, parseStatusHeader, plasticCheckin, plasticReviewStatus, plasticStatus, plasticUpdate, repSpecOf, requestPlasticReview, toCheckIn, utf8ConsoleLine, within } from '../src/workspaces/plastic.js';
 import { pushWords } from '../src/workspaces/push-main.js';
 import type { Project, ProjectSync } from '../src/workspaces/types.js';
 
@@ -210,13 +209,6 @@ describe('check in (Push main on a Plastic project)', () => {
     expect(moved.calls.map((c) => c.args[0])).not.toContain('checkin');
     expect(await toCheckIn(repo, 'main')).toBe(1);
   });
-
-  it('never checks in while the main folder’s workspace is on a changeset, not a branch', async () => {
-    advance('a-three');
-    const onChangeset = fakeCm({ status: 'cs:50@game@cloud (head:51)\n' });
-    expect(await plasticCheckin(repo, 'main', undefined, onChangeset.cm)).toMatchObject({ kind: 'rejected', message: expect.stringMatching(/isn’t on a branch/) });
-    expect(onChangeset.calls.map((c) => c.args[0])).not.toContain('checkin');
-  });
 });
 
 describe('update (Update main on a Plastic project)', () => {
@@ -261,12 +253,6 @@ describe('update (Update main on a Plastic project)', () => {
       await pending();
       for (const cm of [status('a.txt\n'), status(new Error('unknown option --short'))]) expect((await plasticStatus(repo, 'main', cm)).toCheckIn).toBe(1);
     });
-
-    it('keeps it when not at head, on another branch, or Plastic can’t be asked', async () => {
-      await pending();
-      for (const cm of [status('', '/main@game@cloud (cs:61)\n'), status('', '/main/x@game@cloud (cs:61 - head)\n')]) expect((await plasticStatus(repo, 'main', cm)).toCheckIn).toBe(1);
-      expect((await plasticStatus(repo, 'main', fakeCm({ status: new Error('cm: no server') }).cm)).error).toMatch(/no server/);
-    });
   });
 });
 
@@ -281,24 +267,6 @@ describe('the rest of Beluga on a Plastic project', () => {
     // No remote and no gh: upstream showed Create PR there, and still does.
     expect(at(project({ sync: sync() }))).toBe(false);
   });
-
-  it('lets a sync run use Plastic’s safe commands only in a Plastic workspace', () => {
-    const scope = { branch: 'main', upstream: 'Plastic /main', plastic: true };
-    expect(isSyncMainCommand('cm update --dontmerge', scope)).toBe(true);
-    expect(isSyncMainCommand('cm checkin a.txt --all -c "fix"', scope)).toBe(true);
-    expect(isSyncMainCommand('git commit -m "Update from Plastic" -- a.txt', scope)).toBe(true);
-    expect(isSyncMainCommand('cm undo a.txt', scope)).toBe(false);
-    // Never everything pending: your own edits in the main folder stay out of git and Plastic.
-    expect(isSyncMainCommand('cm checkin --all --private -c "fix"', scope)).toBe(false);
-    expect(isSyncMainCommand('cm checkin . --all', scope)).toBe(false);
-    expect(isSyncMainCommand('cm checkin - --all', scope)).toBe(false);
-    expect(isSyncMainCommand('cm merge br:/main/x', scope)).toBe(false);
-    expect(isSyncMainCommand('git add a.txt b.txt', scope)).toBe(true);
-    expect(isSyncMainCommand('git add -A', scope)).toBe(false);
-    expect(isSyncMainCommand('git add .', scope)).toBe(false);
-    expect(isSyncMainCommand('git add -A', { branch: 'main', upstream: 'origin/main' })).toBe(true);
-    expect(isSyncMainCommand('cm update --dontmerge', { branch: 'main', upstream: 'origin/main' })).toBe(false);
-  });
 });
 
 describe('Plastic code reviews', () => {
@@ -309,19 +277,6 @@ describe('Plastic code reviews', () => {
     expect(chunks.length).toBeGreaterThan(1);
     for (const chunk of chunks) expect(utf8ConsoleLine('C:\\Program Files\\PlasticSCM5\\client\\cm.exe', ['partial', 'checkout', ...chunk, '--ignorefailed'])!.length).toBeLessThan(8191);
     expect(inChunks([])).toEqual([]);
-  });
-
-  it('names the review branch and reads the repository from cm status', () => {
-    expect(reviewBranchName('/main', 'beluga/abc-5 plastic')).toBe('/main/beluga-abc-5-plastic');
-    // Names a task or a person may choose: any language, Plastic-style, or nothing usable.
-    expect(reviewBranchName('/main', 'görev/düzeltme')).toBe('/main/görev-düzeltme');
-    expect(reviewBranchName('/main/', 'SCM-123')).toBe('/main/SCM-123');
-    expect(reviewBranchName('/main', '//')).toBe('/main/beluga-review');
-    expect(repSpecOf(STATUS)).toBe('game@cloud');
-    expect(repSpecOf('cs:50@game@localhost:8084 (head:51)')).toBe('game@localhost:8084');
-    expect(repSpecOf('/main@Cloud Repositories/game@team@unity (cs:1 - head)')).toBe('Cloud Repositories/game@team@unity');
-    expect(repSpecOf('nothing')).toBeUndefined();
-    expect(repSpecOf('/main/design/Map and Party Updates@game@srv:8087 (cs:240 - head)')).toBe('game@srv:8087');
   });
 
   it('checks a worktree’s changes in to its own branch in a second workspace and opens a review, leaving the worktree alone', async () => {

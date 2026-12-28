@@ -3,6 +3,9 @@ import type { FactoryView } from '@beluga/shared/factory.js';
 import type { LaterChange } from '@beluga/shared/factory-later.js';
 import { openSheet } from '../../lib/sheets.js';
 import { toast } from '../../lib/beluga.js';
+import { showUndo } from '../../lib/undo.js';
+import { MOVED, archivedWords } from '../../lib/undo-away.js';
+import { machineClientOf } from '../../machines/pane-clients.js';
 import { currentFactories } from '../join/factories.js';
 
 /**
@@ -19,6 +22,25 @@ export const changeLater = (home: SocketClient, machine: string, id: string, cha
 
 export const undoLater = (home: SocketClient, machine: string, id: string): void => void home.call('machines.later.cancel', machine, id).catch(say(home));
 
+/** Settle or Archive kept for it, with Undo for a few seconds: what waited before waits again. */
+export function putAwayLater(home: SocketClient, machine: string, id: string, change: 'settle' | 'archive', text: string): void {
+  const waited = awayFactory(machine)?.later?.find((l) => l.id === id && !l.sent)?.change;
+  changeLater(home, machine, id, change);
+  offerCancel(home, machine, id, change, text, waited);
+}
+
+/** Undo of a change that waits here for the factory. If it came back and took it, it's undone there. */
+export function offerCancel(home: SocketClient, machine: string, id: string, change: 'settle' | 'archive', text: string, waited?: LaterChange): void {
+  const undo = async (): Promise<void> => {
+    if ((await home.call('machines.later.cancel', machine, id)) === true) return waited && changeLater(home, machine, id, waited);
+    const there = machineClientOf(machine);
+    if (!there) return toast(home, 'The factory took it already, and it can’t be reached now.', 'warn');
+    if (change === 'archive') await there.api.workspaces.restore(id, { undo: true, stay: true });
+    else if ((await there.api.triage.undo(`ws:${id}`)) !== true) toast(home, MOVED, 'warn');
+  };
+  showUndo(text, () => void undo().catch(say(home)), { bar: true });
+}
+
 /** Archive… or Delete… while it's away: its files can't be looked at now, so the question says what happens when it's back. */
 export function askLater(home: SocketClient, machine: string, factory: string, item: { readonly id: string; readonly name: string }, action: 'archive' | 'delete'): void {
   const news = `If something new happened in it by then, ${factory} leaves it and Beluga tells you.`;
@@ -32,6 +54,6 @@ export function askLater(home: SocketClient, machine: string, factory: string, i
         : `It goes from your lists now, and ${factory} archives it when it’s back. ${news}`,
     confirm: action === 'delete' ? 'Delete' : 'Archive',
     destructive: action === 'delete',
-    run: () => changeLater(home, machine, item.id, action),
+    run: () => (action === 'archive' ? putAwayLater(home, machine, item.id, action, archivedWords(item.name)) : changeLater(home, machine, item.id, action)),
   });
 }

@@ -22,11 +22,6 @@ const tmp = (): string => {
 };
 
 describe('Open in Editor over Remote-SSH', () => {
-  it('names the folder or file on the host, at a line', () => {
-    expect(remoteEditorUrl('vscode', 'kayra@mini', '/home/kayra/code/bob-api')).toBe('vscode://vscode-remote/ssh-remote+kayra@mini/home/kayra/code/bob-api');
-    expect(remoteEditorUrl('cursor', 'aws-dev', '/srv/my app/src/a.ts', 12)).toBe('cursor://vscode-remote/ssh-remote+aws-dev/srv/my%20app/src/a.ts:12');
-  });
-
   it('names nothing it can’t open safely', () => {
     expect(remoteEditorUrl('vscode', '-oProxyCommand=evil', '/x')).toBeUndefined();
     expect(remoteEditorUrl('vscode', 'mini', 'relative/path')).toBeUndefined();

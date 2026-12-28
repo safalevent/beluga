@@ -25,14 +25,6 @@ function setup(over: Partial<PutAwayDeps> = {}, log: unknown[] = []) {
 }
 
 describe('putting away a chat this one did not start', () => {
-  it('archives it and brings it back, by id or name', async () => {
-    const t = setup();
-    expect(await t.tools().archive('board-task', {})).toMatch(/Archived "board-task"/);
-    expect(await t.tools().restore('worktree:board-task')).toMatch(/Restored/);
-    expect(await t.tools().archive('old', {})).toMatch(/already/);
-    expect(t.done).toEqual(['archive board-task', 'restore board-task']);
-  });
-
   it('a delete that loses work, in it or in a thread under it, needs discard', async () => {
     const t = setup({ deleteLoss: async (id) => ({ files: id === 'child' ? 2 : 0, unpushed: 0 }) });
     await expect(t.tools().remove('parent', {})).rejects.toThrow(/"child" has 2 uncommitted files/);

@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { StepRecord, StepSummary } from '@beluga/shared/steps.js';
+import type { LogItem } from '@beluga/core/store.js';
 import { useApi, useScopedKey } from '../../lib/beluga.js';
 import { useOwnerReadWhy } from '../../factory/item/use-factory-item.js';
 import { useWindowActive } from '../../lib/window-active.js';
@@ -87,6 +88,39 @@ export function useAgentSteps(channel: string, itemId: string, running: boolean,
   }, [load, running, enabled, looking, every]);
 
   return state.key === key ? { steps: state.steps, missing: state.missing } : { steps: undefined, missing: false };
+}
+
+const NO_RUNS: ReadonlyMap<string, readonly StepSummary[]> = new Map();
+
+/**
+ * The steps of a joined turn's runs before its last (shared/joined-turns.ts), by run: they have
+ * ended, so each is read once (what the card already showed of a run is there from the start).
+ */
+export function useEarlierSteps(channel: string, runs: readonly Pick<Extract<LogItem, { type: 'agent' }>, 'id'>[], wanted: boolean): ReadonlyMap<string, readonly StepSummary[]> {
+  const api = useApi();
+  const enabled = !useOwnerReadWhy('agent.steps', channel) && wanted;
+  const scope = useScopedKey(channel);
+  const ids = runs.slice(0, -1).map((r) => r.id).join(' ');
+  const [read, setRead] = useState<{ readonly key: string; readonly steps: ReadonlyMap<string, readonly StepSummary[]> }>({ key: '', steps: NO_RUNS });
+  const key = `${scope} ${ids}`;
+  useEffect(() => {
+    if (!enabled || !ids) return;
+    let alive = true;
+    void Promise.all(
+      ids.split(' ').map(async (id) => {
+        const page = await api.agent.steps(channel, id).catch(() => undefined);
+        return [id, page && !page.missing ? page.steps : (seen.get(`${scope}/${id}`)?.steps ?? [])] as const;
+      }),
+    ).then((pages) => alive && setRead({ key, steps: new Map(pages) }));
+    return () => {
+      alive = false;
+    };
+  }, [api, channel, scope, ids, key, enabled]);
+  return useMemo(() => {
+    if (!ids) return NO_RUNS;
+    if (read.key === key) return read.steps;
+    return new Map(ids.split(' ').flatMap((id) => { const known = seen.get(`${scope}/${id}`)?.steps; return known ? [[id, known] as const] : []; }));
+  }, [ids, key, read, scope]);
 }
 
 /**

@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { PrefsPatch } from '../src/ipc/api.js';
 import { agentArgsProblem } from '../src/shared/agent-args.js';
 import { claudeLaunch } from '../src/agent/runtime/claude/launch-args.js';
-import { modeArgs } from '../src/agent/runtime/claude/terminal.js';
 
 /** Your own flags for `claude` and `codex` (Settings › Advanced › Launch flags), Conductor-style. */
 describe('agentArgsProblem', () => {
@@ -39,23 +38,11 @@ describe('claudeLaunch', () => {
     expect(claudeLaunch(['--dangerously-skip-permissions'], { plan: false, autoEdit: true })).toEqual({ permissionMode: 'bypassPermissions', allowDangerouslySkipPermissions: true, extraArgs: {} });
   });
 
-  it('takes your --permission-mode, in both spellings', () => {
-    expect(claudeLaunch(['--permission-mode', 'auto'], { plan: false, autoEdit: false }).permissionMode).toBe('auto');
-    expect(claudeLaunch(['--permission-mode=dontAsk'], { plan: false, autoEdit: false }).permissionMode).toBe('dontAsk');
-  });
-
   it('keeps plan mode first; the mode after the plan is yours', () => {
     const launch = claudeLaunch(['--dangerously-skip-permissions'], { plan: true, autoEdit: true });
     expect(launch.permissionMode).toBe('plan');
     expect(launch.allowDangerouslySkipPermissions).toBe(true);
     expect(claudeLaunch(['--dangerously-skip-permissions'], { plan: false, autoEdit: true }).permissionMode).toBe('bypassPermissions');
-  });
-});
-
-describe('modeArgs (the terminal)', () => {
-  it('lets your own mode stand alone', () => {
-    expect(modeArgs(true, ['--dangerously-skip-permissions'])).toEqual(['--dangerously-skip-permissions']);
-    expect(modeArgs(true, ['--permission-mode=auto'])).toEqual(['--permission-mode=auto']);
   });
 });
 

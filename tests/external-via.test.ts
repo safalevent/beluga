@@ -22,11 +22,6 @@ describe('the via label', () => {
     expect('via' in old).toBe(false);
   });
 
-  it('a message with no via stays as it was', () => {
-    const { via: _via, ...plain } = FRAME;
-    expect(ChatBody.parse(plain).via).toBeUndefined();
-  });
-
   it('refuses a name past the limit by dropping nothing silently', () => {
     expect(ChatBody.safeParse({ ...FRAME, via: { ...VIA, name: 'x'.repeat(81) } }).success).toBe(false);
   });

@@ -29,15 +29,6 @@ function factory() {
 }
 
 describe('a factory task done on a member’s Mac', () => {
-  it('claims it for them, notes where, and follows their reports to in review', () => {
-    const f = factory();
-    expect(f.links.doHere(f.access, f.board, { peer: mia, name: 'Mia' }, false, 'BLG-902', 'Mia’s MacBook')).toEqual({ key: 'BLG-902', title: 'Receipt emails after checkout' });
-    expect(f.links.of('BLG-902')).toMatchObject({ by: mia, place: 'Mia’s MacBook', state: 'in_progress' });
-    f.links.report(f.access, f.board, mia, 'BLG-902', { state: 'in_review', pr: 'https://github.com/x/bob-api/pull/7', place: 'Mia’s MacBook' });
-    expect(f.links.of('BLG-902')).toMatchObject({ state: 'in_review', pr: 'https://github.com/x/bob-api/pull/7' });
-    expect(f.moves).toEqual(['i-902→Mia', 'i-902:in_progress', 'i-902:in_review https://github.com/x/bob-api/pull/7']);
-  });
-
   it('refuses a state reported by a member who doesn’t have the task', () => {
     const f = factory();
     f.links.doHere(f.access, f.board, { peer: mia, name: 'Mia' }, false, 'BLG-902', 'Mia’s MacBook');

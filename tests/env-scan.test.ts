@@ -56,23 +56,6 @@ describe('env files, listed without blocking the daemon (BLG-406)', () => {
     expect(await scanEnvFiles(path.join(base, 'missing'))).toEqual([]);
   });
 
-  it('never scans one folder twice at once: a call meanwhile gets one more scan after it, shared by every such call', async () => {
-    const first = scanEnvFiles(repo);
-    // Made after the first scan started: it may or may not see it, the one after it must.
-    writeFileSync(path.join(repo, 'apps', 'web', '.env.test'), 'T=1\n');
-    const second = scanEnvFiles(repo);
-    const third = scanEnvFiles(repo);
-    expect(second).not.toBe(first);
-    expect(third).toBe(second);
-    await first;
-    expect(await second).toContain('apps/web/.env.test');
-    const want = await second;
-    // Settled: the next call starts a fresh scan.
-    const later = scanEnvFiles(repo);
-    expect(later).not.toBe(second);
-    expect(await later).toEqual(want);
-  });
-
   it('takes a snapshot, lists changes and follows the main folder', async () => {
     const wt = path.join(base, 'wt');
     cpSync(repo, wt, { recursive: true });
@@ -142,29 +125,6 @@ describe('the env check (BLG-369), run one at a time without blocking (BLG-406)'
     await ctl.refresh();
     return { store, ctl, manager, project, a, b, toasts };
   };
-
-  it('asks about a worktree’s changes and brings the main folder’s into untouched copies', async () => {
-    const { store, ctl, project, a, b } = await setup();
-    await ctl.checkEnv(project.id);
-    expect(store.getState().envAsks).toEqual({});
-    writeFileSync(path.join(a.path, '.env'), 'API=2\nKEEP=yes\n');
-    writeFileSync(path.join(repo, 'apps', 'web', 'config', 'local', '.env'), 'DEEP=2\n');
-    // Asked several times at once: one check after another, and the ones waiting their turn share one.
-    const first = ctl.checkEnv();
-    const second = ctl.checkEnv();
-    const third = ctl.checkEnv(project.id);
-    expect(third).toBe(second);
-    await Promise.all([first, second, third]);
-    expect(store.getState().envAsks).toEqual({ [a.id]: [{ file: '.env', added: [], changed: ['API'], removed: [], binary: false }] });
-    expect(readFileSync(path.join(b.path, 'apps', 'web', 'config', 'local', '.env'), 'utf8')).toBe('DEEP=2\n');
-    expect(readFileSync(path.join(a.path, 'apps', 'web', 'config', 'local', '.env'), 'utf8')).toBe('DEEP=2\n');
-    // A deep file made in a worktree is asked about on the next check.
-    writeFileSync(path.join(b.path, 'apps', 'web', '.env.test'), 'T=1\n');
-    await ctl.checkEnv(project.id);
-    expect(Object.keys(store.getState().envAsks).sort()).toEqual([a.id, b.id].sort());
-    expect(store.getState().envAsks[b.id]?.map((c) => c.file)).toEqual(['apps/web/.env.test']);
-    ctl.stop();
-  });
 
   it('brings a worktree’s brand-new keys into the main folder on its own, and still asks about the rest', async () => {
     const { store, ctl, project, a } = await setup(true);

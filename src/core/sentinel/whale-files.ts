@@ -12,7 +12,7 @@ import { WORK_DIR, type WhaleFile } from './whale-file-model.js';
  */
 
 /** Files listed at most, and how deep: a folder a script filled doesn't slow a run or the page. */
-const MOST = 500;
+export const WHALE_FILES_MOST = 500;
 const DEEPEST = 6;
 /** Folders tools fill for themselves: nobody's files. */
 const TOOLS_OWN = new Set(['node_modules', '__pycache__', 'venv']);
@@ -63,7 +63,7 @@ export class WhaleFiles {
       }
       // The user's own before its work folder, so a full work folder never hides them.
       for (const e of [...names].sort((a, b) => Number(!prefix && a.name === WORK_DIR) - Number(!prefix && b.name === WORK_DIR))) {
-        if (out.length >= MOST) return;
+        if (out.length >= WHALE_FILES_MOST) return;
         const name = `${prefix}${e.name}`;
         if (!partsOf(name)) continue;
         if (e.isDirectory()) {
@@ -128,6 +128,28 @@ export class WhaleFiles {
     } catch {
       return false;
     }
+  }
+
+  /** Whether its folder is there and can be looked into: an empty list of one that can't says nothing. */
+  readable(id: string): boolean {
+    const root = this.folder(id);
+    try {
+      return root !== undefined && Array.isArray(readdirSync(root));
+    } catch {
+      return false;
+    }
+  }
+
+  /** All of it goes: a copy that was only here for a while. */
+  clear(id: string): void {
+    const root = this.folder(id);
+    if (root) rmSync(root, { recursive: true, force: true });
+  }
+
+  /** One of its files was deleted on another computer of yours. */
+  remove(id: string, name: string): void {
+    const file = this.pathOf(id, name);
+    if (file) rmSync(file, { force: true });
   }
 
   seen(id: string): FilesSeen {

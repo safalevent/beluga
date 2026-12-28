@@ -1,7 +1,8 @@
-import { existsSync, readdirSync, statSync } from 'node:fs';
+import { type Dirent, existsSync, readdirSync, statSync } from 'node:fs';
+import { readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { isChatFile, isOwnImageFile, isHomeScratchFile, isProofFile, isStepFile, realPaste } from '../core/attachments.js';
-import { isDotenvPath, isNeverSent, isOnlyBelugaPrivate, isReceivedTaskFile, isSecretPath, realOf } from '../core/shares.js';
+import { isDotenvPath, isNeverSent, isOnlyBelugaPrivate, isReceivedTaskFile, isSecretPath, lookAhead, placeOf as realOf, realOfAside } from '../core/shares.js';
 import { expandHome } from '../core/home-path.js';
 import { type MainWrites, mayWrite, runsApproved, runsOnlyApproved } from './main-writes.js';
 import { isReadOnlyCommand } from './read-only.js';
@@ -350,8 +351,8 @@ export function credentialFileOf(toolName: string, input: Record<string, unknown
   const target = resolveTarget(ctx.cwd, raw);
   const both = [target, realOf(target)];
   // A secret a friend sent you (isReceivedTaskFile) has its own ask below.
-  if (both.some(isNeverSent) || both.every(isDotenvPath) || isReceivedTaskFile(target)) return undefined;
-  return both.some(isSecretPath) ? target : undefined;
+  if (both.some((p) => isNeverSent(p)) || both.every((p) => isDotenvPath(p)) || isReceivedTaskFile(target)) return undefined;
+  return both.some((p) => isSecretPath(p)) ? target : undefined;
 }
 
 /**
@@ -464,18 +465,16 @@ interface SearchHit {
   readonly kind: 'hard' | 'dotenv';
 }
 
-const secretKindAt = (p: string): SearchHit['kind'] | undefined => {
-  if (!isSecretPath(p)) return undefined;
-  return isDotenvPath(p) ? 'dotenv' : 'hard';
+const secretKindAt = (p: string, real: string): SearchHit['kind'] | undefined => {
+  if (!isSecretPath(p, real)) return undefined;
+  return isDotenvPath(p, real) ? 'dotenv' : 'hard';
 };
 
 /** A file's own name, or where a link really points (a harmless name for a key is still the key). */
-function hitKind(abs: string, link: boolean): SearchHit['kind'] | undefined {
-  const named = secretKindAt(abs);
-  if (named === 'hard' || !link) return named;
-  const real = realOf(abs);
-  if (real === abs) return named;
-  const linked = secretKindAt(real);
+function hitKind(abs: string, real: string, link: boolean): SearchHit['kind'] | undefined {
+  const named = secretKindAt(abs, real);
+  if (named === 'hard' || !link || real === abs) return named;
+  const linked = secretKindAt(real, real);
   if (linked === 'hard') return 'hard';
   return linked ?? named;
 }
@@ -501,13 +500,30 @@ export function limitSearchScanForTest(n: number): () => void {
 }
 
 /**
- * {@link walkSearch}, kept for {@link SEARCH_SCAN_TTL_MS} per folder (the newest
+ * {@link walkNow}, kept for {@link SEARCH_SCAN_TTL_MS} per folder (the newest
  * {@link SEARCH_SCAN_KEEP} folders). `now` is passed in by tests.
  */
 export function scanSearch(root: string, now: number = Date.now()): SearchScan | undefined {
   const kept = scans.get(root);
   if (kept && now >= kept.at && now - kept.at < SEARCH_SCAN_TTL_MS) return kept.scan;
-  const scan = walkSearch(root);
+  return keepScan(root, walkNow(root), now);
+}
+
+/**
+ * What a check of this call will ask the disk, asked before it and off the thread: where the paths it names and
+ * the folders of its run lead, and for a directory search its walk. Await it right before the check.
+ */
+export async function lookAtCall(toolName: string, input: Record<string, unknown>, ctx: Pick<PolicyContext, 'cwd' | 'roots' | 'alsoEdit' | 'plans' | 'fixup' | 'whaleFolder' | 'movesFor'>): Promise<void> {
+  const field = READ_TOOLS[toolName];
+  if (SEARCH_TOOLS.has(toolName) && field) {
+    const root = resolveTarget(ctx.cwd, input[field]);
+    keepScan(root, await walkAside(root), Date.now());
+  }
+  // Last: a long walk would outlast these answers.
+  await lookAhead(ctx.cwd, [input.file_path, input.notebook_path, input.path, ...namesOf(toolName, input), ctx.cwd, ...ctx.roots, ...(ctx.alsoEdit ?? []), ...(ctx.movesFor ?? []), ctx.plans, ctx.fixup, ctx.whaleFolder]);
+}
+
+function keepScan(root: string, scan: SearchScan | undefined, now: number): SearchScan | undefined {
   scans.delete(root);
   scans.set(root, { at: now, scan });
   for (const [key, entry] of scans) {
@@ -522,41 +538,65 @@ export function scanSearch(root: string, now: number = Date.now()): SearchScan |
  * entries (a whole checkout still searches; named secrets are excluded either way). Symlink
  * directories are not descended: ripgrep doesn't follow them unless asked.
  */
-function walkSearch(root: string): SearchScan | undefined {
-  try {
-    if (!statSync(root).isDirectory()) return undefined;
-  } catch {
-    return undefined;
-  }
+function* walkSearch(root: string): Generator<{ readonly list: string } | { readonly real: string }, SearchScan | undefined, Dirent[] | string | undefined> {
   const hits: SearchHit[] = [];
   const seen = new Set<string>();
-  const stack = [root];
+  const stack = [{ dir: root, realDir: (yield { real: root }) as string }];
   let n = 0;
   while (stack.length) {
-    const dir = stack.pop()!;
-    const realDir = realOf(dir);
+    const { dir, realDir } = stack.pop()!;
     if (seen.has(realDir)) continue;
     seen.add(realDir);
-    let entries;
-    try {
-      entries = readdirSync(dir, { withFileTypes: true });
-    } catch {
-      continue;
-    }
+    const entries = (yield { list: dir }) as Dirent[] | undefined;
+    // A file, or not there: no directory to search.
+    if (!entries && dir === root) return undefined;
+    if (!entries) continue;
     for (const ent of entries) {
       if (ent.name === 'node_modules' || ent.name === '.git') continue;
       if (++n > scanLimit) return { hits, truncated: true };
       const abs = path.join(dir, ent.name);
       const rel = path.relative(root, abs).split(path.sep).join('/');
-      const kind = hitKind(abs, ent.isSymbolicLink());
+      const real = ent.isSymbolicLink() ? ((yield { real: abs }) as string) : path.join(realDir, ent.name);
+      const kind = hitKind(abs, real, ent.isSymbolicLink());
       if (kind) {
         hits.push({ rel, kind });
         continue;
       }
-      if (!ent.isSymbolicLink() && ent.isDirectory()) stack.push(abs);
+      if (!ent.isSymbolicLink() && ent.isDirectory()) stack.push({ dir: abs, realDir: real });
     }
   }
   return { hits, truncated: false };
+}
+
+/** The walk, on this thread. */
+function walkNow(root: string): SearchScan | undefined {
+  const walk = walkSearch(root);
+  let step = walk.next();
+  while (!step.done) {
+    const ask = step.value;
+    let answer: Dirent[] | string | undefined;
+    if ('real' in ask) answer = realOf(ask.real);
+    else {
+      try {
+        answer = readdirSync(ask.list, { withFileTypes: true });
+      } catch {
+        // Not a folder, or not ours to read.
+      }
+    }
+    step = walk.next(answer);
+  }
+  return step.value;
+}
+
+/** The walk, off the thread. */
+async function walkAside(root: string): Promise<SearchScan | undefined> {
+  const walk = walkSearch(root);
+  let step = walk.next();
+  while (!step.done) {
+    const ask = step.value;
+    step = walk.next('real' in ask ? await realOfAside(ask.real) : await readdir(ask.list, { withFileTypes: true }).catch(() => undefined));
+  }
+  return step.value;
 }
 
 /** Ripgrep brace expansion, one level deep, so one exclusion of several names is one glob per name. */
@@ -740,7 +780,7 @@ function touchesDotenv(toolName: string, input: Record<string, unknown>, ctx: Po
   if (SHELL_TOOLS.has(toolName)) return typeof input.command === 'string' && mentionsAskableSecret(input.command);
   const field = READ_TOOLS[toolName] ?? WRITE_TOOLS[toolName];
   if (field !== undefined && isDotenvPath(resolveTarget(ctx.cwd, input[field]))) return true;
-  if (READ_TOOLS[toolName] !== undefined && namesOf(toolName, input).some(isDotenvPath)) return true;
+  if (READ_TOOLS[toolName] !== undefined && namesOf(toolName, input).some((p) => isDotenvPath(p))) return true;
   return Boolean(opened?.dotenv && !opened.hard);
 }
 
@@ -818,9 +858,9 @@ function decideToolPlain(toolName: string, input: Record<string, unknown>, ctx: 
     // An earlier step's output of the whale run this conversation is: its prompt says to read that file.
     if ((toolName === 'Read' || toolName === 'Grep') && ctx.yourRun && ctx.stepFolder && isStepFile(target, ctx.stepFolder)) return 'allow';
     // A secret a friend approved sending you (BLG-209) is your user's file now: your own Claude may read it, once you say so.
-    if (ctx.dotenv && isReceivedTaskFile(target) && !namesOf(toolName, input).some(isSecretPath)) return 'ask';
+    if (ctx.dotenv && isReceivedTaskFile(target) && !namesOf(toolName, input).some((p) => isSecretPath(p))) return 'ask';
     const real = realOf(target);
-    if (!dotenv && (isSecretPath(target) || isSecretPath(real) || namesOf(toolName, input).some(isSecretPath))) return 'deny';
+    if (!dotenv && (isSecretPath(target) || isSecretPath(real) || namesOf(toolName, input).some((p) => isSecretPath(p)))) return 'deny';
     if ([target, real, ...namesOf(toolName, input)].some((n) => isSecretPath(n) && !isDotenvPath(n))) return 'deny';
     // A directory Grep, Glob or LS opens credential files it finds, not only the path it was given.
     if (opened?.hard || (opened?.dotenv && !ctx.dotenv)) return 'deny';
@@ -1062,13 +1102,13 @@ export function denyReason(toolName: string, input: Record<string, unknown>, ctx
     const target = resolveTarget(ctx.cwd, input[readField]);
     const real = realOf(target);
     const names = namesOf(toolName, input);
-    if (!names.some(isSecretPath) && onlyBelugaPrivate([target, real])) return BELUGA_FOLDER_REASON;
+    if (!names.some((p) => isSecretPath(p)) && onlyBelugaPrivate([target, real])) return BELUGA_FOLDER_REASON;
   }
   return DENY_REASON;
 }
 
 /** A file refused only for being in Beluga's own folder: one of its forms is there, and none is a credential by itself. */
-const onlyBelugaPrivate = (forms: readonly string[]): boolean => forms.some(isOnlyBelugaPrivate) && !forms.some((p) => isSecretPath(p) && !isOnlyBelugaPrivate(p));
+const onlyBelugaPrivate = (forms: readonly string[]): boolean => forms.some((p) => isOnlyBelugaPrivate(p)) && !forms.some((p) => isSecretPath(p) && !isOnlyBelugaPrivate(p));
 
 /** The command or script a tool call runs, here, on a friend's computer or for a view. */
 function commandOf(toolName: string, input: Record<string, unknown>, cwd: string): string | undefined {

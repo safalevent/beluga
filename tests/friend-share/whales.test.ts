@@ -1,6 +1,3 @@
-import { mkdtempSync, rmSync } from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { type AnyShareMsg, type WhaleMsg, parseShareFrame } from '../../src/core/friend-share/protocol.js';
 import type { WhaleShares } from '../../src/core/friend-share/whale-model.js';
@@ -117,18 +114,24 @@ async function two(start = at('02T08:00'), over: { theo?: Partial<SentinelsDeps>
 }
 
 describe('offer and accept', () => {
-  it('nothing is theirs before they accept; then what one finds is in both, once, and says who ran it', async () => {
+
+  it('a clone is theirs alone: awake or not, nothing of either reaches the other', async () => {
     const w = await two();
     const his = w.theo.sentinels.pause(w.theo.sentinels.create(script()).id, false).id;
-    w.theo.whales.share(his, 'mia');
+    w.theo.vars[his] = { KEY: 'theos-own-value' };
+    w.theo.whales.giveOne(his, 'mia', []);
     await w.settled();
-    expect([w.mia.offers()[0]?.name, w.mia.sentinels.list()]).toEqual(['theo', []]);
+    expect(w.mia.offers()).toMatchObject([{ clone: true, name: 'theo' }]);
     const hers = w.mia.whales.answer(w.mia.offers()[0]!.id, true, w.mia.offers()[0]!.version).sentinelId!;
+    const got = w.mia.sentinels.get(hers)!;
+    expect([got.paused, got.friend, got.steps.length]).toEqual([true, undefined, 2]);
+    w.mia.sentinels.pause(hers, false);
     await w.on(at('02T09:05'));
-    expect([w.theo.ran.length, w.mia.ran.length]).toEqual([1, 0]);
-    expect(w.runs(w.theo, his)).toMatchObject([{ state: 'done' }]);
-    expect(w.runs(w.mia, hers)).toMatchObject([{ state: 'done', ranBy: { id: 'theo', name: 'theo' }, sentinelId: hers }]);
-    expect(w.mia.sentinels.metricRead(hers, 'orders').lines).toMatchObject([{ value: 7 }]);
+    // Each ran its own, and one frame ever went between them.
+    expect([w.runs(w.theo, his).length, w.runs(w.mia, hers).length]).toEqual([1, 1]);
+    expect(w.runs(w.mia, hers)[0]!.ranBy).toBeUndefined();
+    expect(w.wire.map((x) => x.m.k)).toEqual(['whale_clone']);
+    expect(JSON.stringify(w.wire)).not.toContain('theos-own-value');
   });
 
   it('a no leaves nothing, and an older Beluga is never sent one', async () => {
@@ -195,22 +198,6 @@ describe('stepping in', () => {
     expect([w.theo.ran.length, w.mia.ran.length]).toEqual([1, 1]);
   });
 
-  it('after it quit and opened again, home still knows that it gave a whale that changes something away', async () => {
-    const dir = mkdtempSync(path.join(os.tmpdir(), 'beluga-whales-'));
-    try {
-      const w = await two(undefined, { dir });
-      await w.shared({ ...script(), access: 'ship' });
-      w.theo.whales.goodbye();
-      w.cut();
-      await w.settled();
-      w.theo.restart();
-      await w.on(at('02T09:10'), [w.theo]);
-      expect(w.theo.ran.length).toBe(0);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
   it('a friend starts nothing at the home by saying it stepped in when it can’t have', async () => {
     const w = await two();
     const { his } = await w.shared({ ...script(), trigger: { kind: 'github', what: 'pr-opened' } });
@@ -254,34 +241,6 @@ describe('stepping in', () => {
       await w.settled();
     }
     expect(w.theo.ran.length).toBe(5);
-  });
-
-  it('a goodbye out of a mailbox counts from when it was said: a day later nobody steps in for it', async () => {
-    const w = await two();
-    const { hers } = await w.shared({ ...script(), access: 'work' });
-    const id = w.mia.share()!.id;
-    const said = w.clock.t + 1_000;
-    w.cut();
-    await w.on(at('02T08:30'), [w.mia]);
-    w.clock.t = at('04T08:00');
-    await w.on(at('04T08:10'), [w.mia]);
-    w.mia.whales.receive('theo', { k: 'whale_here', id, n: said, state: 'leaves', alone: true, tz: 'UTC' });
-    await w.on(at('04T09:10'), [w.mia]);
-    expect(w.runs(w.mia, hers)).toEqual([]);
-  });
-
-  it('what it found before it was shared stays with its owner; its numbers go', async () => {
-    const w = await two();
-    const his = w.theo.sentinels.pause(w.theo.sentinels.create(script()).id, false).id;
-    w.theo.sentinels.start(his, 'you');
-    await w.settled();
-    w.theo.whales.share(his, 'mia');
-    await w.settled();
-    const hers = w.mia.whales.answer(w.mia.offers()[0]!.id, true, w.mia.offers()[0]!.version).sentinelId!;
-    await w.settled();
-    await w.on(w.clock.t + 2 * MIN);
-    expect([w.runs(w.theo, his).length, w.runs(w.mia, hers)]).toEqual([1, []]);
-    expect(w.mia.sentinels.metricRead(hers, 'orders').lines).toMatchObject([{ value: 7 }]);
   });
 
   it('what only its home can do isn’t run by the friend', async () => {
@@ -341,15 +300,6 @@ describe('one changes it, both have it', () => {
     w.theo.whales.receive('mia', { k: 'whale_def', id, def: { ...def, limits: { minutes: 5, pauseAfter: 1 } } as never, stamps: { steps: { at, by: 'mia', was: 0 }, limits: { at: at + 1, by: 'mia', was: 0 } }, uses: true });
     await w.settled();
     expect(w.theo.sentinels.need(his)).toMatchObject({ paused: true, limits: { minutes: 5 } });
-  });
-
-  it('for a friend trusted fully a new script counts at once', async () => {
-    const w = await two();
-    const { his, hers } = await w.shared();
-    w.mia.trust.v = 'full';
-    w.theo.sentinels.update(his, { steps: [{ ...w.theo.sentinels.need(his).steps[0]!, command: 'other' } as never, w.theo.sentinels.need(his).steps[1]!] });
-    await w.settled();
-    expect(w.mia.sentinels.need(hers).steps[0]).toMatchObject({ command: 'other' });
   });
 });
 

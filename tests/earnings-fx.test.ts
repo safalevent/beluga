@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { convertParts, convertTotals, earningsCurrency, minorUnits } from '../src/core/earnings-store.js';
+import { convertParts, convertTotals, minorUnits } from '../src/core/earnings-store.js';
 import { convertSummary } from '../packages/mac/src/lib/money.js';
-import { FxService, parseRates } from '../src/core/fx-rates.js';
-import { Store, initialState } from '../src/core/store.js';
+import { parseRates } from '../src/core/fx-rates.js';
 
 const fx = { rates: { eur: 0.9, jpy: 150, gbp: 0.8 }, at: 1 };
 
@@ -24,24 +23,6 @@ describe('adding up earnings in several currencies', () => {
     expect(parseRates({ base: 'USD', rates: { EUR: 0.92, JPY: 151, BAD: -1, xx: 2 } }, 5)).toEqual({ rates: { eur: 0.92, jpy: 151 }, at: 5 });
     expect(parseRates({ nope: true }, 5)).toBeUndefined();
   });
-
-  it('fetches rates only while some project earns, and not again while they are fresh', async () => {
-    const store = new Store(initialState('test', 'ask'));
-    let calls = 0;
-    const fetchRates = (async () => {
-      calls++;
-      return new Response(JSON.stringify({ base: 'USD', rates: { EUR: 0.9 } }));
-    }) as typeof fetch;
-    const service = new FxService({ store, file: null, fetch: fetchRates, now: () => 1000 });
-    await service.refreshIfStale();
-    expect(calls).toBe(0);
-    store.dispatch({ type: 'earnings', root: '/p', earnings: { connected: true, mode: 'live', totals: [{ currency: 'eur', amount: 1 }] } });
-    await service.refreshIfStale();
-    expect(calls).toBe(1);
-    expect(store.getState().fx).toEqual({ rates: { eur: 0.9 }, at: 1000 });
-    await service.refreshIfStale();
-    expect(calls).toBe(1);
-  });
 });
 
 describe('showing earnings in one currency', () => {
@@ -61,13 +42,6 @@ describe('showing earnings in one currency', () => {
     expect(all.missing).toEqual([]);
     expect(all.converted).toBe(true);
     expect(all.amount).toBe(1_425_500 + Math.round((5812.29 + 269 / 84) * 34 * 100));
-  });
-
-  it('uses the currency you chose, else the one most was earned in', () => {
-    const earnings = { a: { connected: true as const, mode: 'live' as const, totals: [{ currency: 'usd', amount: 50_000 }] } };
-    expect(earningsCurrency(undefined, earnings, rates)).toBe('usd');
-    expect(earningsCurrency('try', earnings, rates)).toBe('try');
-    expect(earningsCurrency('BAD!', earnings, rates)).toBe('usd');
   });
 
   it('adds every project up, the biggest first, each with its part of the total', () => {

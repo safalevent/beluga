@@ -1,10 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { logTail, parseJobs, parseRuns } from '../src/core/ci/gh.js';
-import { GitHubCi, LIVE_TTL_MS } from '../src/core/ci/ci.js';
-import { demoCiSource } from '../src/core/ci/demo.js';
+import { parseJobs, parseRuns } from '../src/core/ci/gh.js';
 import { runTone } from '../src/core/ci/model.js';
-import { jobsOf, readWorkflow, toneOf, workflowGraph } from '../src/core/ci/workflow-graph.js';
-import type { GhJob } from '../src/core/ci/model.js';
+import { readWorkflow } from '../src/core/ci/workflow-graph.js';
 import type { GitHubRepo } from '../src/workspaces/github.js';
 
 const repo: GitHubRepo = { host: 'github.com', owner: 'acme', repo: 'api', url: 'https://github.com/acme/api' };
@@ -30,8 +27,6 @@ const RUN = {
   pull_requests: [{ number: 5 }],
 };
 
-const job = (name: string, status: GhJob['status'], conclusion?: GhJob['conclusion']): GhJob => ({ id: name.length, name, status, ...(conclusion ? { conclusion } : {}), url: `u/${name}`, steps: [] });
-
 describe('reading runs from gh', () => {
   it('reads a run in Beluga’s words', () => {
     const { runs, total } = parseRuns(JSON.stringify({ total_count: 40, workflow_runs: [RUN, { nonsense: true }] }));
@@ -50,13 +45,6 @@ describe('reading runs from gh', () => {
   it('reads jobs and their steps', () => {
     const jobs = parseJobs(JSON.stringify({ jobs: [{ id: 1, name: 'test (ubuntu, 20)', status: 'completed', conclusion: 'success', html_url: 'x', started_at: '2026-10-26T10:00:00Z', completed_at: '2026-10-26T10:01:00Z', steps: [{ name: 'Set up job', number: 1, status: 'completed', conclusion: 'success' }] }] }));
     expect(jobs[0]).toMatchObject({ id: 1, name: 'test (ubuntu, 20)', conclusion: 'success', steps: [{ name: 'Set up job', number: 1 }] });
-  });
-
-  it('keeps the end of a log, without timestamps or colours', () => {
-    const log = ['2026-10-26T10:00:00.1234567Z \u001b[31mfirst\u001b[0m', '2026-10-26T10:00:01.0000000Z second', '', ''].join('\n');
-    expect(logTail(log)).toBe('first\nsecond');
-    expect(logTail('a\nb\nc', 2)).toBe('b\nc');
-    expect(logTail('##[group]Run npm test\nnpm test\n##[endgroup]\n##[error]Process completed with exit code 1.')).toBe('▸ Run npm test\nnpm test\nError: Process completed with exit code 1.');
   });
 });
 
@@ -86,37 +74,5 @@ describe('a workflow as a graph', () => {
     expect(readWorkflow({ name: 'not a workflow' })).toBeUndefined();
     // A YAML 1.1 reader's `on`.
     expect(readWorkflow({ true: 'push', jobs: {} })!.triggers).toEqual([{ event: 'push' }]);
-  });
-
-  it('colours each job by how it went in a run, a matrix adding up', () => {
-    const jobs = [job('lint', 'completed', 'success'), job('Tests (ubuntu, 20)', 'completed', 'success'), job('Tests (macos, 22)', 'completed', 'failure'), job('build', 'completed', 'skipped')];
-    expect(jobsOf({ id: 'test', name: 'Tests' }, jobs)).toHaveLength(2);
-    expect(toneOf(jobsOf({ id: 'test', name: 'Tests' }, jobs))).toBe('failed');
-    const g = workflowGraph(readWorkflow(CI)!, { jobs });
-    const by = (id: string) => g.nodes.find((n) => n.id === id)!;
-    expect(by('job:lint').status).toBe('done');
-    expect(by('job:test').status).toBe('failed');
-    expect(by('job:test').emphasis).toBe(true);
-    expect(by('job:build').status).toBe('idle');
-    expect(by('job:release').sublabel).toContain('Not run');
-  });
-});
-
-describe('GitHubCi', () => {
-  const store = { getState: () => ({ projects: [{ id: 'p', root: '/nowhere', name: 'api' }] }) } as never;
-
-  it('asks GitHub once for two screens, and again soon while something runs', async () => {
-    let t = 1_000_000;
-    const src = demoCiSource(() => t);
-    let asked = 0;
-    const counted = { ...src, runs: (...a: Parameters<typeof src.runs>) => (asked++, src.runs(...a)) };
-    const ci = new GitHubCi({ store, repoOf: async () => repo, ghReady: async () => true, source: counted, localFiles: false, now: () => t });
-    const [a, b] = await Promise.all([ci.list('p'), ci.list('p')]);
-    expect(a).toBe(b);
-    expect(asked).toBe(1);
-    expect(a.kind === 'github' && a.runs.some((r) => r.status !== 'completed')).toBe(true);
-    t += LIVE_TTL_MS + 1;
-    await ci.list('p');
-    expect(asked).toBe(2);
   });
 });

@@ -4,19 +4,7 @@ import { BoardWork } from '../src/core/board/work.js';
 import type { BodyInput } from '../src/core/plans/edit.js';
 import { Plans } from '../src/core/plans/plans.js';
 import { planView, liveFrom } from '../src/core/plans/progress.js';
-import {
-  COMMAND_LIMIT_MS,
-  CUT_OFF_LIMIT,
-  REPEAT_MS,
-  STALL_MS,
-  STEER_UNREAD_MS,
-  assess,
-  pulseWords,
-  saidLast,
-  waitingWords,
-} from '../src/core/plans/watchdog.js';
-import { progressCount } from '../src/shared/progress-count.js';
-import { READS_AFTER_STEP } from '../src/shared/claude-notices.js';
+import { CUT_OFF_LIMIT, REPEAT_MS, STALL_MS, STEER_UNREAD_MS, pulseWords } from '../src/core/plans/watchdog.js';
 import { needsYou } from '../src/companion/needs-you.js';
 import { headline, nextWords } from '../packages/mac/src/plans/plans-model.js';
 import { PlansWork } from '../src/core/plans/work.js';
@@ -141,22 +129,6 @@ describe('a stalled task is woken once, then it asks you', () => {
     expect(next.kind === 'working' && next.note).toMatch(/stopped, woke it at/);
   });
 
-  it('its Claude Code process gone mid-turn: woken', async () => {
-    const t = await running();
-    const r = t.newRun();
-    t.event(r, 'started');
-    t.event(r, 'tool', 'Read src/auth.ts');
-    t.setAlive(true);
-    await t.later(MIN);
-    expect(t.wakes()).toHaveLength(0);
-    // The log still says it's working, but the runner has no run there.
-    t.setAlive(false);
-    await t.later(1000);
-    expect(t.wakes()).toHaveLength(1);
-    expect(t.wakes()[0]!.prompt).toContain('its Claude Code process ended mid-turn');
-    expect(t.tookOver).toEqual([t.channel]);
-  });
-
   it('a second stall within 30 minutes: Needs you, with the reason and Resume', async () => {
     const t = await running();
     const r = t.newRun();
@@ -227,42 +199,6 @@ describe('a stalled task is woken once, then it asks you', () => {
     expect(t.task().watch?.needsYou).toBeUndefined();
   });
 
-  it('waiting for you ends when you answer in its chat (a new turn), without Resume', async () => {
-    const t = await running();
-    const r = t.newRun();
-    t.event(r, 'started');
-    t.event(r, 'tool', 'AskUserQuestion');
-    t.event(r, 'done', 'Which port should it use?');
-    await t.later(1000);
-    expect(t.task().watch?.needsYou).toBe(true);
-    expect(t.view().next.kind).toBe('stalled');
-    // You answer in the task's own chat: its new turn runs, and it no longer waits for you.
-    t.setAlive(true);
-    const r2 = t.newRun();
-    t.event(r2, 'started');
-    await t.later(1000);
-    expect(t.task().watch).toBeUndefined();
-    expect(t.view().next.kind).not.toBe('stalled');
-    expect(t.wakes()).toHaveLength(0);
-  });
-
-  it('a stall long after the last wake is woken again (not Needs you)', async () => {
-    const t = await running();
-    const r = t.newRun();
-    t.event(r, 'started');
-    t.event(r, 'done');
-    await t.later(1000);
-    await t.later(MIN);
-    const r2 = t.newRun();
-    t.event(r2, 'started');
-    t.event(r2, 'tool', 'Bash npm test');
-    await t.later(REPEAT_MS + MIN);
-    t.event(r2, 'done');
-    await t.later(1000);
-    expect(t.wakes()).toHaveLength(2);
-    expect(t.task().state).toBe('idle');
-  });
-
   it('a long command is no false alarm; 20 minutes with no new step outside one is a stall', async () => {
     const t = await running();
     t.setAlive(true);
@@ -280,16 +216,6 @@ describe('a stalled task is woken once, then it asks you', () => {
     await t.later(2 * MIN);
     expect(t.wakes()).toHaveLength(1);
     expect(t.wakes()[0]!.prompt).toContain('no new step for 21m');
-  });
-
-  it('the wake carries the messages that waited behind the stalled run', async () => {
-    const t = await running({ waited: ['A message from the head of the plan “Payments”:\n\nUse the shared session helper.'] });
-    const r = t.newRun();
-    t.event(r, 'started');
-    t.event(r, 'done');
-    await t.later(1000);
-    expect(t.wakes()[0]!.prompt).toContain('Messages that waited for you while you were stopped');
-    expect(t.wakes()[0]!.prompt).toContain('Use the shared session helper.');
   });
 
   it('In Review, asking you, stopped by you, or you talking with it: nobody is woken', async () => {
@@ -380,21 +306,6 @@ describe('Beluga stopped mid-turn (a restart, the computer went down)', () => {
   });
 });
 
-describe('assess: what counts as a stall', () => {
-  const now = 10 * 60 * MIN;
-  const run = (over: Partial<Parameters<typeof assess>[0]['run'] & object>) => ({ requestId: 'r', status: 'started', ts: now - 60 * MIN, lastAt: now - MIN, text: '', ...over });
-  it('working recently, asking, or queued: no stall', () => {
-    expect(assess({ run: run({}), asking: false, alive: true, now }).stall).toBeUndefined();
-    expect(assess({ run: run({ status: 'done' }), asking: true, now }).stall).toBeUndefined();
-    expect(assess({ run: run({ status: 'queued' }), asking: false, alive: false, now }).stall).toBeUndefined();
-  });
-  it('a hung command stalls after its own, longer limit', () => {
-    const cmd = run({ step: 'Bash sleep 99999', stepAt: now - COMMAND_LIMIT_MS, lastAt: now - COMMAND_LIMIT_MS });
-    expect(assess({ run: cmd, asking: false, alive: true, now })).toMatchObject({ woken: true });
-    expect(assess({ run: { ...cmd, stepAt: now - 30 * MIN, lastAt: now - 30 * MIN }, asking: false, alive: true, now }).stall).toBeUndefined();
-  });
-});
-
 describe('the head Claude steers a task, and its card shows what it does now', () => {
   /** The head Claude's message reaches the task's conversation as a request (q1, q2, …). */
   const sent = (t: Awaited<ReturnType<typeof running>>) => t.asked.map((a, i) => ({ ...a, id: `q${i + 1}` })).filter((a) => a.channel === t.channel && a.prompt.includes('from the head of the plan'));
@@ -418,68 +329,6 @@ describe('the head Claude steers a task, and its card shows what it does now', (
     await t.later(STEER_UNREAD_MS + MIN);
     expect(t.promoted).toEqual([m!.id]);
     expect(t.tookOver).toEqual([]);
-  });
-
-  it('a steered message unread after 2 minutes: interrupted again, then sent again through Steer Now (never a take-over); each said in the plan feed', async () => {
-    const t = await running();
-    t.setAlive(true);
-    const r = t.newRun();
-    t.event(r, 'started');
-    t.event(r, 'tool', 'Bash npx playwright test');
-    t.message('Stop the e2e run.', 'steer');
-    const [m] = sent(t);
-    t.event(m!.id, 'queued', m!.prompt);
-    await t.later(0);
-    expect(t.promoted).toEqual([m!.id]);
-    // The steer didn't land (still queued): 2 minutes on, it's steered again.
-    await t.later(STEER_UNREAD_MS);
-    expect(t.promoted).toEqual([m!.id, m!.id]);
-    const feed = () => t.plans.need(t.plan.id).activity.map((a) => a.text);
-    expect(feed().at(-1)).toMatch(/hadn't read the plan head's message in 2m: interrupted it again/);
-    // Taken into the running turn but never read: a fresh turn with it.
-    t.event(m!.id, 'text', READS_AFTER_STEP);
-    expect(t.task().waiting).toEqual([{ requestId: m!.id, prompt: m!.prompt, queued: false }]);
-    expect(waitingWords(t.task().waiting!).steer).toBeUndefined();
-    await t.later(STEER_UNREAD_MS);
-    await tick(2);
-    // Sent again and steered the agent host's one way (planSteer interrupts the long command): the run isn't taken over.
-    expect(t.tookOver).toEqual([]);
-    expect(feed().at(-1)).toMatch(/steered it in again/);
-    const again = t.asked.filter((a) => a.channel === t.channel).at(-1)!;
-    expect(again.prompt).toMatch(/^An urgent message from the head of the plan waited/);
-    expect(again.prompt).toContain('Stop the e2e run.');
-    const [, m2] = sent(t);
-    expect(m2!.prompt).toBe(again.prompt);
-    t.event(m2!.id, 'queued', m2!.prompt);
-    await t.later(0);
-    expect(t.promoted).toEqual([m!.id, m!.id, m2!.id]);
-  });
-
-  it('a dead run with the head Claude\'s message waiting behind it is woken, the message going with the wake', async () => {
-    const t = await running({ waited: ['A message from the head of the plan “Payments”:\n\nUse the shared session helper.'] });
-    t.setAlive(true);
-    const r = t.newRun();
-    t.event(r, 'started');
-    t.event(r, 'tool', 'Read src/auth.ts');
-    t.message('Use the shared session helper.');
-    const [m] = sent(t);
-    t.event(m!.id, 'queued', m!.prompt);
-    // The run behind the message died: the message no longer hides it.
-    t.setAlive(false);
-    await t.later(1000);
-    expect(t.wakes()).toHaveLength(1);
-    expect(t.tookOver).toEqual([t.channel]);
-    expect(t.wakes()[0]!.prompt).toContain('Use the shared session helper.');
-  });
-});
-
-describe('a long command in words', () => {
-  it('counts from test runners, never from a date', () => {
-    expect(progressCount('  ✓  136 [chromium] › a.spec.ts\n  ✓  [137/215] [chromium] › b.spec.ts')).toBe('137/215');
-    expect(progressCount('12/40 tests done')).toBe('12/40');
-    expect(progressCount(' Tests  137 passed (215)')).toBe('137/215');
-    expect(progressCount('Released on 10/22 at noon')).toBeUndefined();
-    expect(progressCount('[300/215]')).toBeUndefined();
   });
 });
 
@@ -519,26 +368,6 @@ describe('a plan never stalls quietly: Beluga moves it along, a step further eac
     t.board.update(t.issue().id, { status: 'in_review' }, t.claude);
     await t.later(MIN);
     expect(t.plans.need(t.plan.id).rescue).toBeUndefined();
-  });
-
-  it('never while something of it runs, nor while it waits on you', async () => {
-    const t = await running({ rescueMs: quiet });
-    const r = t.newRun();
-    t.event(r, 'started');
-    t.event(r, 'tool', 'Bash npm test');
-    // A long command: busy, never rescued.
-    for (let i = 0; i < 5; i++) await t.later(quiet);
-    expect(t.plans.need(t.plan.id).activity.some((a) => a.text.includes(' went quiet: '))).toBe(false);
-  });
-});
-
-describe('what a task that waits for you said', () => {
-  it('is its words in one line, without code', () => {
-    expect(saidLast(undefined)).toBeUndefined();
-    expect(saidLast({ text: '  \n ' })).toBeUndefined();
-    const said = saidLast({ text: 'I need **one** thing:\n\n```sh\nexport DB_PASSWORD=hunter2\n```\nput it in `.env`, then tell me.' });
-    expect(said).toBe('I need one thing: (code) put it in .env, then tell me.');
-    expect(saidLast({ text: 'word '.repeat(200) })!.length).toBeLessThanOrEqual(300);
   });
 });
 

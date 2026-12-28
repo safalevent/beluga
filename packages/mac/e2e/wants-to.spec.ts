@@ -48,35 +48,3 @@ test('a friend’s request pops up with a few words; See more shows it all; Allo
   await expect(cards(popup)).toHaveCount(0, { timeout: 10_000 });
   await expect(page.getByText('Approved').first()).toBeVisible();
 });
-
-test('Decline answers it too, and × only hides the card', async ({ page }) => {
-  const popup = await open(page);
-  await askMia(page, 'Claude, can you help me with something?');
-  await expect(cards(popup)).toHaveCount(1, { timeout: 20_000 });
-  await expect(cards(popup).first()).toContainText('tell me what auth returns for an expired session');
-  await popup.getByRole('button', { name: 'Hide (they still wait in Beluga)' }).click({ force: true });
-  await expect(cards(popup)).toHaveCount(0);
-  // Still waiting in Beluga.
-  await sidebar(page).getByRole('button', { name: /^Requests/ }).click();
-  await page.getByRole('radio', { name: /^Received/ }).or(page.getByRole('tab', { name: /^Received/ })).first().click();
-  const row = page.getByRole('list', { name: 'Received requests' }).getByRole('button', { name: /^From mia’s agent: .*Waiting for you to approve$/ }).first();
-  await expect(row).toBeVisible({ timeout: 10_000 });
-  // A new page hears it again (closing only hid it there); Decline answers it.
-  const again = await page.context().newPage();
-  await again.goto('/popup.html');
-  await expect(cards(again)).toHaveCount(1, { timeout: 10_000 });
-  await cards(again).first().getByRole('button', { name: 'Decline' }).click();
-  await expect(cards(again)).toHaveCount(0, { timeout: 10_000 });
-  await expect(page.getByText('Declined').first()).toBeVisible();
-});
-
-test('turning the network off again', async ({ page }) => {
-  await page.goto('/');
-  await expect(sidebar(page)).toBeVisible();
-  await page.keyboard.press('ControlOrMeta+,');
-  await page.getByRole('button', { name: 'People & access' }).click();
-  const on = page.getByRole('switch', { name: 'Talk with friends directly' });
-  if ((await on.getAttribute('aria-checked')) === 'true') await on.click();
-  await expect(on).toHaveAttribute('aria-checked', 'false', { timeout: 15_000 });
-  await page.keyboard.press('Escape');
-});

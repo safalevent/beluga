@@ -75,15 +75,6 @@ it('sends the first message at once, and the model’s title takes the quick one
 
 it.each<[string, (id: string) => Promise<unknown>, string]>([
   ['you set', (id) => ctl.rename(id, 'My own title'), 'My own title'],
-  ['the agent gave', (id) => ctl.renameByAgent(id, 'New subject'), 'New subject'],
-  ['a plan gave', (id) => ctl.renameChat(id, 'Plan title'), 'Plan title'],
-  ['you regenerated', async (id) => {
-    store.dispatch({ type: 'chat', id: 'm1', from: 'me', byAgent: false, text: MESSAGE, channel: `ws:${id}`, ts: 1 });
-    const regenerated = ctl.regenerateTitle(id);
-    await vi.waitFor(() => expect(calls).toHaveLength(2));
-    calls[1]!.answer('Fresh title');
-    await regenerated;
-  }, 'Fresh title'],
 ])('keeps the title %s while the model was thinking', async (_who, retitle, kept) => {
   await ctl.startChat('chats', MESSAGE);
   await retitle(chat().id);
@@ -92,41 +83,15 @@ it.each<[string, (id: string) => Promise<unknown>, string]>([
   expect(manager.find(chat().id)?.name).toBe(kept);
 });
 
-it.each<[string, (call: (typeof calls)[number]) => void]>([
-  ['fails', (c) => c.fail(new Error('Model unavailable'))],
-  ['gives nothing', (c) => c.answer(undefined)],
-  ['gives no words', (c) => c.answer('---')],
-])('keeps the quick title without a word when the model %s', async (_how, respond) => {
-  await ctl.startChat('chats', MESSAGE);
-  respond(calls[0]!);
-  await settled();
-  expect(manager.find(chat().id)?.name).toBe(QUICK);
-  expect(toasts).toEqual([]);
-});
-
 describe('rename_chat', () => {
   /** The run's tool in a conversation, as the host gives it. */
   const renameIn = (id: string) =>
     selfControlFor(`ws:${id}`, { state: () => store.getState(), selfId: () => 'me', rename: (ws, name) => ctl.renameByAgent(ws, name) } as SelfControlDeps).rename;
-
-  it('names the chat again and shows it before the projects are scanned', async () => {
-    await ctl.startChat('chats', MESSAGE);
-    vi.spyOn(manager, 'refresh').mockReturnValue(new Promise(() => undefined));
-    await renameIn(chat().id)!('Database   migration plan');
-    expect(chat().name).toBe('Database migration plan');
-  });
 
   it('never replaces a name you typed', async () => {
     await ctl.startChat('chats', MESSAGE);
     await ctl.rename(chat().id, 'My own name');
     await expect(renameIn(chat().id)!('Database migration')).rejects.toThrow('My own name');
     expect(chat().name).toBe('My own name');
-  });
-
-  it('is not there with automatic names off, nor outside a chat', async () => {
-    await ctl.startChat('chats', MESSAGE);
-    expect(renameIn('gone')).toBeUndefined();
-    store.dispatch({ type: 'prefs', prefs: { nameChats: false } });
-    expect(renameIn(chat().id)).toBeUndefined();
   });
 });

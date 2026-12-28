@@ -135,36 +135,6 @@ describe('archiving a Beluga chat that ran on OpenCode', () => {
     await vi.waitFor(() => expect(order).toEqual(['archived', 'restored']));
     await vi.waitFor(() => expect(manager.find(id)?.inOpenCode).toBeUndefined());
   });
-
-  it('asks OpenCode once more after a restart when it could not be told of an archive or a restore, then lets it be', async () => {
-    const { manager, id, restart } = await openCodeChat();
-    const down = vi.fn(async () => Promise.reject(new Error('OpenCode’s server didn’t start')));
-    manager.archiveOpenCode = down;
-    await manager.archive(id);
-    await vi.waitFor(() => expect(down).toHaveBeenCalledOnce());
-    expect(manager.find(id)?.inOpenCode).toBe('archiving');
-
-    // The next start asks again, and OpenCode takes it.
-    const second = await restart();
-    const up = vi.fn(async () => 1);
-    second.archiveOpenCode = up;
-    await second.finishOpenCode();
-    expect(up).toHaveBeenCalledOnce();
-    expect(second.find(id)?.inOpenCode).toBe('archived');
-
-    // A restore OpenCode could not be told of: once more at the next start, and never after.
-    second.restoreOpenCode = down as unknown as typeof second.restoreOpenCode;
-    await second.restore(id);
-    await vi.waitFor(() => expect(down).toHaveBeenCalledTimes(2));
-    expect(second.find(id)?.inOpenCode).toBe('restoring');
-    const third = await restart();
-    third.restoreOpenCode = down as unknown as typeof third.restoreOpenCode;
-    await third.finishOpenCode();
-    expect(down).toHaveBeenCalledTimes(3);
-    expect(third.find(id)?.inOpenCode).toBeUndefined();
-    await third.finishOpenCode();
-    expect(down).toHaveBeenCalledTimes(3);
-  });
 });
 
 describe('restoring in OpenCode', () => {

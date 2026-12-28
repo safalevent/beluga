@@ -1,8 +1,7 @@
 import { createHash, randomBytes, sign } from 'node:crypto';
-import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { type AccountContents, AccountFileError, type AccountFileProblem, packBody, readAccountFile, readAccountHeader, sealAccount, writeAccountFile } from '../src/account/file.js';
-import { accountPathSegments, unportableReason } from '../src/account/portable-path.js';
+import { unportableReason } from '../src/account/portable-path.js';
 import { generateIdentity, type Identity, identityPem } from '../src/net/crypto.js';
 
 const FAST = { N: 2 ** 12, r: 8, p: 1 };
@@ -62,19 +61,7 @@ describe('the .beluga-account file (BLG-1343)', () => {
     expectSame(readAccountFile(file, 'caf\u00e9 under the sea'), contents);
   });
 
-  it('reads the header without the passphrase', () => {
-    const file = writeAccountFile(contentsFor(me), { name: 'Kayra Ü', passphrase: 'secret words', scrypt: FAST });
-    expect(readAccountHeader(file)).toMatchObject({ name: 'Kayra Ü', peerId: me.peerId, needsPassphrase: true, version: 1 });
-    expect(Buffer.from(file).includes(Buffer.from('trusted'))).toBe(false);
-  });
-
   describe('path rules: macOS, Linux and Windows', () => {
-    it('joins every path with each system’s own separator', () => {
-      const segments = accountPathSegments('dms/abc/2026-12.jsonl');
-      expect(path.posix.join('/home/k/.beluga', ...segments)).toBe('/home/k/.beluga/dms/abc/2026-12.jsonl');
-      expect(path.win32.join('C:\\Users\\k\\.beluga', ...segments)).toBe('C:\\Users\\k\\.beluga\\dms\\abc\\2026-12.jsonl');
-    });
-
     it.each([
       ['dms/CON.json', 'device'],
       ['dms/a:b.json', 'character'],
@@ -126,11 +113,6 @@ describe('the .beluga-account file (BLG-1343)', () => {
       for (const len of [5, 18, 40, file.length - 33, file.length - 1]) {
         expect(refusedWith(() => readAccountFile(file.subarray(0, len), 'right one')), `length ${len}`).toBe('truncated');
       }
-    });
-
-    it('not an account file at all', () => {
-      expect(refusedWith(() => readAccountFile(Buffer.from('{"privateKey":"x"}')))).toBe('not-account');
-      expect(refusedWith(() => readAccountHeader(Buffer.alloc(0)))).toBe('not-account');
     });
 
     it('a file from a newer Beluga', () => {

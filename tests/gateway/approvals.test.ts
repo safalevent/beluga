@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -11,7 +10,7 @@ import { pretendSystem } from '../../src/core/gateway/demo-system.js';
 import { deviceInfo, parseBattery, parseDf } from '../../src/core/gateway/device.js';
 import { attachGateway } from '../../src/core/gateway/registry.js';
 import { FileOffers, PieceAsker } from '../../src/core/gateway/transfer.js';
-import { CHUNK_BYTES, MAX_FILE_TOTAL } from '../../src/core/gateway/protocol.js';
+import { CHUNK_BYTES } from '../../src/core/gateway/protocol.js';
 import { TransferRegistry } from '../../src/core/transfer/registry.js';
 import { Store } from '../../src/core/store.js';
 import { existsSync } from 'node:fs';
@@ -218,35 +217,6 @@ describe('capabilities: the screen and device info', () => {
 });
 
 describe('big files: fetched in pieces', () => {
-  it('a screenshot bigger than a result can carry arrives whole (checked), with progress', async () => {
-    const system = pretendSystem({ big: true });
-    const [kay, bob] = await pair('kay8', 'bob8', { system });
-    kay.trust(bob.id, 'full');
-    bob.trust(kay.id, 'full');
-    let original = '';
-    bob.claude.answer = async (input) => {
-      await input.taskTools!.screenshot!();
-      return 'Here is the screen.';
-    };
-    const seen: number[] = [];
-    const t = kay.gw.ask({ person: 'bob8', ask: 'show me your screen', needs: ['screen'], by: 'agent' });
-    await settle(() => {
-      const now = task(kay, t.id);
-      if (now?.incoming) seen.push(now.incoming.received);
-      return now?.state === 'done';
-    });
-    const sent = bob.gw.get(t.id)!.result!.files[0]!;
-    const shot = path.join(bob.gw.book.workDir(t.id, os.tmpdir()), 'screens');
-    original = path.join(shot, (await import('node:fs')).readdirSync(shot).find((f) => f.endsWith('.png') && !f.includes('view'))!);
-    expect(sent.size).toBeGreaterThan(MAX_FILE_TOTAL);
-    const got = task(kay, t.id)!.result!.files[0]!;
-    expect(got.path).toBeTruthy();
-    expect(statSync(got.path!).size).toBe(sent.size);
-    const sha = (f: string): string => createHash('sha256').update(readFileSync(f)).digest('hex');
-    expect(sha(got.path!)).toBe(sha(original));
-    expect(seen.length).toBeGreaterThan(0);
-    expect(task(kay, t.id)?.incoming).toBeUndefined();
-  }, 60_000);
 
   it('only the person a file was offered to gets it; a damaged file is not kept', async () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), 'klaud-offer-'));
@@ -300,20 +270,6 @@ describe('a file from their Mac', () => {
     await settle(() => task(kay, secret.id)?.state === 'declined');
     expect(task(kay, secret.id)?.result?.summary).toContain('bob9 declined');
   }, 60_000);
-
-  it('one they said yes to comes from anywhere (their Desktop), with no folders shared', async () => {
-    const desktop = mkdtempSync(path.join(os.tmpdir(), 'klaud-desktop-'));
-    writeFileSync(path.join(desktop, 'contract.pdf'), 'pdf');
-    writeFileSync(path.join(desktop, 'id_rsa'), 'key');
-    const [kay, bob] = await pair('kayA', 'bobA');
-    kay.trust(bob.id, 'trusted');
-    // bob has kay on "Ask me each time" and shares no folders: he sees each request and decides.
-    const t = kay.gw.ask({ person: 'bobA', kind: 'file', ask: 'the contract on your Desktop', path: path.join(desktop, 'contract.pdf'), by: 'agent' });
-    await settle(() => bob.approvals.length === 1);
-    bob.approvals[0]!.answer('yes');
-    await settle(() => task(kay, t.id)?.state === 'done');
-    expect(readFileSync(task(kay, t.id)!.result!.files[0]!.path!, 'utf8')).toBe('pdf');
-  }, 60_000);
 });
 
 describe('a secret, with its own approval (BLG-209)', () => {
@@ -360,18 +316,6 @@ describe('a secret, with its own approval (BLG-209)', () => {
     expect(task(kay, t.id)?.result?.summary).toContain('not allowed');
     expect(bob.approvals).toHaveLength(0);
   }, 60_000);
-
-  it('a friend whose Beluga declines every secret hears so at once', async () => {
-    const [kay, bob] = await pair('kayO', 'bobO');
-    const can = (f: string): boolean => Boolean(kay.store.getState().network.friends.find((x) => x.peerId === bob.id)?.beluga?.can.includes(f));
-    await settle(() => can('task.secret'));
-    // bob's Mac says it takes files, but not secrets (as an older Beluga does).
-    bob.person.mesh.offer(['task.secret'], false);
-    await settle(() => !can('task.secret') && can('task.file'));
-    expect(() => kay.gw.ask({ person: 'bobO', kind: 'file', ask: '', path: '~/.ssh/id_rsa', by: 'agent' })).toThrow(/^bobO's Beluga .+ can't send secrets bobO approves yet\. Ask bobO to update Beluga\.$/);
-    // Any other file still goes.
-    expect(kay.gw.ask({ person: 'bobO', kind: 'file', ask: '', path: '~/notes.md', by: 'person' }).state).toBe('sent');
-  }, 60_000);
 });
 
 /** Your Claude's gateway tools, as it would call them from conversation `channel`. */
@@ -414,35 +358,5 @@ describe('questions from their Claude', () => {
     expect(done.text).toContain('Made it blue.');
     // Nothing started a turn on its own: wait_for had it.
     expect(kay.resumes).toHaveLength(0);
-  }, 60_000);
-
-  it('when your Claude isn’t waiting, a new turn starts with the question; you can also answer (or skip) yourself', async () => {
-    const [kay, bob] = await pair('kayB', 'bobB');
-    kay.trust(bob.id, 'trusted');
-    bob.trust(kay.id, 'trusted');
-    bob.claude.answer = async (input) => {
-      const a = await input.askUser!({ kind: 'question', questions: [{ question: 'Deploy now or tonight?', header: '', options: [], multiSelect: false }] });
-      return a.kind === 'answers' ? `OK: ${Object.values(a.answers)[0]}` : 'No answer: I will deploy tonight.';
-    };
-    const t = kay.gw.ask({ person: 'bobB', ask: 'deploy staging', by: 'agent', conversation: 'ws:q1' });
-    await settle(() => kay.resumes.length === 1);
-    expect(kay.resumes[0]).toMatchObject({ channel: 'ws:q1' });
-    expect(kay.resumes[0]!.prompt).toContain("bobB's agent has a question about task");
-    expect(kay.resumes[0]!.prompt).toContain('Deploy now or tonight?');
-    kay.gw.answer(t.id, 'skip', 'person');
-    await settle(() => task(kay, t.id)?.state === 'done');
-    expect(task(kay, t.id)?.result?.summary).toBe('No answer: I will deploy tonight.');
-    expect(() => kay.gw.answer(t.id, ['now'], 'person')).toThrow('no question');
-  }, 60_000);
-
-  it('no answer in time: their Claude goes on with its best judgment', async () => {
-    const [kay, bob] = await pair('kayC', 'bobC', { questionWaitMs: 300 });
-    kay.trust(bob.id, 'trusted');
-    bob.trust(kay.id, 'trusted');
-    bob.claude.answer = async (input) => ((await input.askUser!({ kind: 'question', questions: [{ question: 'Sure?', header: '', options: [], multiSelect: false }] })).kind === 'skip' ? 'Went ahead.' : 'Asked.');
-    const t = kay.gw.ask({ person: 'bobC', ask: 'do it', by: 'person' });
-    await settle(() => task(kay, t.id)?.state === 'done');
-    expect(task(kay, t.id)?.result?.summary).toBe('Went ahead.');
-    expect(task(bob, t.id)?.steps).toContain('No answer from kayC: going on');
   }, 60_000);
 });

@@ -530,6 +530,7 @@ export class Mesh extends EventEmitter<MeshEvents> {
     const mesh = new Mesh(opts, keys, makeNode(), NoiseStream, device, deviceBox(seed));
     mesh.makeNode = makeNode;
     try {
+      await mesh.avatars.load();
       mesh.devices.ensureSelf();
       mesh.rebuildContacts();
       await mesh.links.listen();

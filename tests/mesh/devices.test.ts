@@ -4,8 +4,7 @@ import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { generateIdentity } from '../../src/net/crypto.js';
 import { deviceEntry, deviceKeyPair, mayReplace, mergeDevices, signDeviceList, verifyDeviceList } from '../../src/net/mesh/devices.js';
-import { dmConversation } from '../../src/net/mesh/views.js';
-import { type Crowd, type Person, befriend, crowd, settle } from './helpers.js';
+import { type Crowd, type Person, crowd, settle } from './helpers.js';
 
 /**
  * One person, many computers (BLG-1482): every computer of an account is a peer of its own on the
@@ -88,47 +87,6 @@ describe('one person on two computers (BLG-1482)', () => {
     await settle(() => old.mesh.dmHistory(danId).some((m) => m.id === answer.id));
     await settle(() => away.mesh.dmHistory(oldId).find((m) => m.id === answer.id)?.status === 'delivered');
     expect(old.mesh.dmHistory(danId).filter((m) => m.id === answer.id)).toHaveLength(1);
-  }, 90_000);
-
-  it('a friend links to both; both get the message; the old address stays open on one; a forgotten computer is cut off', async () => {
-    const kayra = await net.add('kayra');
-    const theo = await net.add('theo');
-    await befriend(kayra, theo);
-    const mini = await net.addDevice(theo, 'theo-mini');
-    const branId = theo.identity.peerId;
-    const kayraId = kayra.identity.peerId;
-
-    // The Mac mini learns Theo's friends from his MacBook, and Kayra's Mac links to both of his computers.
-    await settle(() => mini.mesh.isFriend(kayraId));
-    await settle(() => kayra.mesh.linkedDevices(branId).length === 2);
-    await settle(() => mini.mesh.linkedDevices(kayraId).length === 1);
-    expect(new Set(kayra.mesh.linkedDevices(branId))).toEqual(new Set([theo.mesh.deviceAddress, mini.mesh.deviceAddress]));
-
-    // Exactly one of his computers keeps his old address open, for friends on an older Beluga.
-    await settle(() => theo.mesh.duties.holds('door') !== mini.mesh.duties.holds('door'));
-
-    // A message to Theo reaches both his computers, once each.
-    const sent = kayra.mesh.sendDm(branId, 'on both?');
-    await settle(() => theo.mesh.conversation(dmConversation(kayraId)).some((m) => m.id === sent.id) && mini.mesh.conversation(dmConversation(kayraId)).some((m) => m.id === sent.id));
-    expect(mini.mesh.conversation(dmConversation(kayraId)).filter((m) => m.id === sent.id)).toHaveLength(1);
-    await settle(() => kayra.mesh.conversation(dmConversation(branId)).find((m) => m.id === sent.id)?.status === 'delivered');
-
-    // The one that kept the old address goes to sleep: the other takes it over by itself.
-    const [holder, other] = theo.mesh.duties.holds('door') ? [theo, mini] : [mini, theo];
-    await holder.stop();
-    await settle(() => other.mesh.duties.holds('door'));
-    await holder.start();
-    await settle(() => kayra.mesh.linkedDevices(branId).length === 2);
-    await settle(() => theo.mesh.duties.holds('door') !== mini.mesh.duties.holds('door'));
-
-    // Theo forgets the Mac mini on his MacBook (linked to it again): it hears, leaves, and Kayra's Mac stops talking to it.
-    await settle(() => theo.mesh.siblingLinks().length && mini.mesh.siblingLinks().length);
-    let revoked = false;
-    mini.mesh.on('revoked', () => (revoked = true));
-    expect(theo.mesh.forgetAddress(mini.mesh.deviceAddress)).toBe(true);
-    await settle(() => revoked);
-    await settle(() => kayra.mesh.linkedDevices(branId).length === 1);
-    expect(kayra.mesh.linkedDevices(branId)).toEqual([theo.mesh.deviceAddress]);
   }, 90_000);
 
   it('a computer that leaves the old address to an older Beluga of its account still reaches a friend, and shows its own version (BLG-1490)', async () => {

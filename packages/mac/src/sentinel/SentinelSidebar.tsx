@@ -48,13 +48,15 @@ export function SentinelSidebar() {
   // The lists themselves (the same until they change), not a deep look at every run on each event (KLD-48).
   const state = useApp((s) => s.sentinel);
   const { items, runs, nextAt } = state;
-  const groups = useMemo(() => sentinelRunGroups({ items, runs }), [items, runs]);
+  const hidden = useApp((s) => s.prefs.hiddenWhales);
+  const all = useMemo(() => sentinelRunGroups({ items, runs }), [items, runs]);
+  const groups = useMemo(() => all.filter((g) => !hidden.includes(g.sentinel.id)), [all, hidden]);
   const list = useApp((s) => s.view.kind === 'sentinel' && !s.view.making);
   const chatting = useApp((s) => s.view.kind === 'sentinel_chat');
   const folded = usePrefs().folded;
   const waits = useFriendWaits();
   if (!enabled) return <div className={x.sideNone}>Your pod needs the Beluga app</div>;
-  if (!groups.length && !waits.length) return <div className={x.sideNone}>No whales yet</div>;
+  if (!all.length && !waits.length) return <div className={x.sideNone}>No whales yet</div>;
   const needs = new Map(needsOf(state).map((n) => [n.sentinel.id, n]));
   const on = groups.filter((g) => !needs.has(g.sentinel.id) && !g.sentinel.paused);
   const paused = groups.filter((g) => !needs.has(g.sentinel.id) && g.sentinel.paused);
@@ -71,8 +73,26 @@ export function SentinelSidebar() {
       ) : null}
       <Section id="sentinel-list" title="Pod" count={groups.length} action={<IconButton size="small" icon="plus" label="New Whale" onClick={() => actions.run({ type: 'view', view: { kind: 'sentinel', making: true } })} />}>
         <div role="group" aria-label="Whales and their runs">
-          <Row icon={<Icon name="rows" size={14} />} label="All Whales" selected={list} data-all-sentinels="" onClick={() => actions.run({ type: 'view', view: { kind: 'sentinel' } })} />
-          <Row icon={<Icon name="chat" size={14} />} label="Pod Chat" detail="Talk to all your whales at once" selected={chatting} data-pod-chat="" onClick={() => actions.run({ type: 'view', view: { kind: 'sentinel_chat', ...(state.chats?.active ? { chat: state.chats.active } : {}) } })} />
+          <Row
+            icon={<Icon name="rows" size={14} />}
+            label="All Whales"
+            selected={list || chatting}
+            data-all-sentinels=""
+            onClick={() => actions.run({ type: 'view', view: { kind: 'sentinel' } })}
+            trailing={
+              <IconButton
+                size="small"
+                icon="chat"
+                label="Talk to all your whales"
+                aria-pressed={chatting}
+                data-pod-chat=""
+                onClick={(e) => {
+                  e.stopPropagation();
+                  actions.run({ type: 'view', view: { kind: 'sentinel_chat', ...(state.chats?.active ? { chat: state.chats.active } : {}) } });
+                }}
+              />
+            }
+          />
           {on.map(row)}
           {paused.length ? (
             <Row

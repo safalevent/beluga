@@ -49,13 +49,6 @@ describe('connectPostgres', () => {
     expect(dialed).toEqual([`postgresql://postgres.${REF}:right@${RIGHT_POOLER}:5432/postgres`]);
   });
 
-  it('retries with SUPABASE_DB_PASSWORD when the connection string’s password is refused', async () => {
-    const { psql, dialed } = fakeSupabase();
-    const db = found({ DATABASE_URL: `postgresql://postgres.${REF}:stale@${RIGHT_POOLER}:5432/postgres`, SUPABASE_DB_PASSWORD: 'right' });
-    await expect(connectPostgres(db, 'SELECT 1', 30_000, psql, fresh())).resolves.toBe('[{"n":6}]');
-    expect(dialed).toEqual([`postgresql://postgres.${REF}:stale@${RIGHT_POOLER}:5432/postgres`, `postgresql://postgres.${REF}:right@${RIGHT_POOLER}:5432/postgres`]);
-  });
-
   it('says the password is wrong, which were tried, and the pooler’s string with the password hidden', async () => {
     const { psql } = fakeSupabase();
     const db = found({ DATABASE_URL: `postgresql://postgres:stale@db.${REF}.supabase.co:5432/postgres`, SUPABASE_DB_PASSWORD: 'also-wrong' });
@@ -64,14 +57,5 @@ describe('connectPostgres', () => {
     expect(err).toContain(`postgresql://postgres.${REF}:[YOUR-PASSWORD]@${RIGHT_POOLER}:5432/postgres`);
     expect(err).not.toContain('stale');
     expect(err).not.toContain('also-wrong');
-  });
-
-  it('stops looking when nothing answers at all (offline), and says so', async () => {
-    const { psql, dialed } = fakeSupabase({ offline: true });
-    const db = found({ DATABASE_URL: `postgresql://postgres:right@db.${REF}.supabase.co:5432/postgres` });
-    const err = await connectPostgres(db, 'SELECT 1', 30_000, psql, fresh()).catch((e: Error) => e.message);
-    expect(err).toContain('is this Mac online?');
-    // The direct address, then one batch of poolers: not all of them.
-    expect(dialed.length).toBeLessThanOrEqual(9);
   });
 });

@@ -12,7 +12,7 @@ import { isSignInStore, signInStoreVeto } from '../agent/sign-in-stores.js';
 import { type ShellRunner, keepTail, runShell } from '../core/peer-run.js';
 import { expandPath } from '../core/remote-work.js';
 import { MentionAsk } from '../core/slack/protocol.js';
-import { isNeverSent, isSecretPath, realOf } from '../core/shares.js';
+import { isNeverSent, isSecretPath, realOf, lookAhead, placeOf } from '../core/shares.js';
 import { writeJson } from '../net/mesh/files.js';
 import { THIS_COMPUTER } from '../shared/assistant.js';
 import { type AskAck, type ComputerAnswer, ComputerAsk, type ComputerWant, type FactoryAlways, MAX_ASK_FILE_BYTES, MAX_ASK_SECONDS, NOT_KNOWN, TOOL_SECONDS } from '../shared/computer-ask.js';
@@ -179,10 +179,10 @@ const BUSY = 'Other requests wait for the user’s answer. Go on, and ask again 
 const NOT_THERE = 'There is no file or folder there that can be sent.';
 
 /** Never sent, by this path as it is written. `within`: judged from its project's folder. */
-function neverSent(abs: string, within?: string): boolean {
+function neverSent(abs: string, within?: string, real?: string): boolean {
   const own = within ? path.relative(within, abs) : abs;
   const name = path.basename(abs);
-  return isEnvFileName(name) || /\.env$/i.test(name) || SECRET_NAME.test(name) || isSecretPath(abs) || isNeverSent(abs) || isSignInStore(abs) || refusedOnThisMac(own) !== undefined || SIGN_INS.test(own) || own.split(/[\\/]/).some((s) => /^\.(git|beluga|klaude?)$/i.test(s.replace(/[. ]+$/, '')));
+  return isEnvFileName(name) || /\.env$/i.test(name) || SECRET_NAME.test(name) || isSecretPath(abs, real) || isNeverSent(abs, real) || isSignInStore(abs) || refusedOnThisMac(own) !== undefined || SIGN_INS.test(own) || own.split(/[\\/]/).some((s) => /^\.(git|beluga|klaude?)$/i.test(s.replace(/[. ]+$/, '')));
 }
 
 /**
@@ -198,7 +198,7 @@ function secretCommand(command: string, cwd: string, home: string): boolean {
     const abs = /^~([\\/]|$)/.test(w) ? expandPath(w, home) : path.resolve(cwd, w);
     // Its links followed as far as it exists: a file not there yet may be by the time it runs.
     const real = realOf(abs);
-    if ([abs, real].some((p) => neverSent(p, insideFolder(cwd, p) ? cwd : undefined))) return true;
+    if ([abs, real].some((p) => neverSent(p, insideFolder(cwd, p) ? cwd : undefined, real))) return true;
   }
   return false;
 }
@@ -372,6 +372,7 @@ export class FactoryAsks {
     const [head = '', ...files] = out.split('\n').filter(Boolean);
     const line = `${name}: ${head.replace(/^## /, '')}, ${files.length ? `${files.length} changed` : 'clean'}`;
     if (!mentioned) return line;
+    await lookAhead(p.root, files.map((f) => f.slice(3).replace(/^"|"$/g, '')));
     const shown = files.filter((f) => !neverSent(path.join(p.root, f.slice(3).replace(/^"|"$/g, '')), p.root)).slice(0, MAX_CHANGED);
     return [line, ...shown.map((f) => `  ${f}`)].join('\n');
   }
@@ -386,6 +387,7 @@ export class FactoryAsks {
     if (named && 'state' in named) return named;
     const abs = named ? path.resolve(named.root, want.path) : expandPath(want.path, home);
     const at = await this.placeOf(abs);
+    await lookAhead('', [abs]);
     if (!at) return refused(neverSent(abs, this.around(abs)?.root) ? SECRET : this.full(job.factory) ? BUSY : NOT_THERE);
     if (this.secret(abs, at)) return refused(SECRET);
     const sensitive = at.project !== undefined && (await this.sensitive(at));
@@ -448,6 +450,7 @@ export class FactoryAsks {
 
   private async folder({ real, root }: Place): Promise<ComputerAnswer> {
     const entries = await fs.readdir(real, { withFileTypes: true });
+    await lookAhead(real, entries.map((e) => e.name));
     const names = entries.filter((e) => !neverSent(path.join(real, e.name), root)).map((e) => (e.isDirectory() ? `${e.name}/` : e.name)).sort();
     const more = names.length - MAX_LISTED;
     return sent([...names.slice(0, MAX_LISTED), ...(more > 0 ? [`… and ${more} more`] : [])].join('\n') || '(empty)');
@@ -461,7 +464,7 @@ export class FactoryAsks {
     const project = this.projectFor(want.project, job.turn);
     if ('state' in project) return project;
     const cwd = await fs.realpath(project.root).catch(() => undefined);
-    if (!cwd || isSecretPath(cwd)) return refused(NOT_THERE);
+    if (!cwd || isSecretPath(cwd, cwd)) return refused(NOT_THERE);
     if (EXPANDS.test(command)) return refused('Write the command out in full: no $, *, ?, [ ], { }, backquotes or backslashes, so the user sees exactly what runs.');
     if (secretCommand(command, cwd, this.deps.home ?? os.homedir())) return refused(SECRET);
     if (!this.allowed(job.factory, project, command) && !this.forMessage(job, project.root)) {
@@ -523,6 +526,7 @@ export class FactoryAsks {
     const top = project?.root ?? path.join(this.deps.home ?? os.homedir(), 'Downloads');
     const to = await placeFor(top, want.to, want.name);
     if ('refused' in to) return refused(to.refused);
+    await lookAhead('', [to.file]);
     if (neverSent(to.file, project?.root)) return refused(SECRET);
     const bytes = Buffer.from(want.data, 'base64');
     const name = this.deps.factoryName(job.factory);
@@ -569,7 +573,9 @@ export class FactoryAsks {
     const tool = offered(list).find((t) => t.name === want.tool);
     if (!tool) return refused('They have no tool of that name that can be used from here. Search with find first, and give the whole name it shows.');
     const home = this.deps.home ?? os.homedir();
-    if (pathsIn(want.input, mentioned, home).some((p) => neverSent(p, this.around(p)?.root) || neverSent(realOf(p)))) return refused(SECRET);
+    const paths = pathsIn(want.input, mentioned, home);
+    await lookAhead('', paths);
+    if (paths.some((p) => neverSent(p, this.around(p)?.root) || neverSent(placeOf(p)))) return refused(SECRET);
     if (chromePageRefused(tool.name, want.input)) return refused('Only http and https pages can be opened there.');
     const no = isChromeTool(tool.name) ? await this.confirmChrome(tool, want.input, job) : await this.confirmTool(tool, want.input, job);
     if (no) return no;
@@ -688,7 +694,7 @@ export class FactoryAsks {
 
   /** Secret by the path named, or by where it leads. */
   private secret(abs: string, at: Place): boolean {
-    return neverSent(abs, this.around(abs)?.root) || neverSent(at.real, at.root);
+    return neverSent(abs, this.around(abs)?.root, at.real) || neverSent(at.real, at.root, at.real);
   }
 }
 

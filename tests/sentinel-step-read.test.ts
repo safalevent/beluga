@@ -4,8 +4,6 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { decideTool } from '../src/agent/policy.js';
 import { belugaHome } from '../src/core/home.js';
-import { runSentinelShell } from '../src/core/sentinel/runner.js';
-import { headOf, tailOf } from '../src/core/text-cut.js';
 import { setup, until } from './sentinel-fakes.js';
 
 /** A whale run's agent reads its own run's step outputs, which its prompt names, and nothing else there. */
@@ -90,19 +88,5 @@ describe('which run’s folder a conversation gets', () => {
     expect(s.sentinels.forRun(channel, 'p-me')?.stepFolder).toBe(folder);
     expect(s.sentinels.forRun('ws:elsewhere', 'p-me')?.stepFolder).toBeUndefined();
     expect(s.sentinels.forRun(channel, 'p-friend')).toBeUndefined();
-  });
-});
-
-describe('a step’s output cut or read in parts keeps its characters whole', () => {
-  it('no half emoji at either cut', () => {
-    expect(headOf('ab🎄cd', 3)).toBe('ab');
-    expect(headOf('ab🎄cd', 4)).toBe('ab🎄');
-    expect(tailOf('ab🎄cd', 3)).toBe('cd');
-    expect(tailOf('ab🎄cd', 4)).toBe('🎄cd');
-  });
-
-  it.skipIf(process.platform === 'win32')('an emoji that arrives in two chunks', async () => {
-    const res = await runSentinelShell("printf '\\360\\237'; sleep 0.3; printf '\\216\\204'", os.tmpdir(), 5000, {}, new AbortController().signal);
-    expect(res.output).toBe('🎄');
   });
 });

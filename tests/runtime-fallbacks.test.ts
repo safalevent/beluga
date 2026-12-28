@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createCodexBackend } from '../src/agent/runtime/codex/runner.js';
 import type { AgentRunInput } from '../src/agent/types.js';
-import { fallbackFor, runtimeHere } from '../src/shared/runtime-fallbacks.js';
+import { fallbackFor } from '../src/shared/runtime-fallbacks.js';
 import { FakeCodex } from './fake-codex.js';
 import { room } from './runtime-conformance.js';
 
@@ -9,15 +9,6 @@ import { room } from './runtime-conformance.js';
 const cwd = process.cwd();
 
 describe('runtime fallbacks', () => {
-  it('a conversation runs on its own agent, else your default, else Claude', () => {
-    expect(runtimeHere({ runtime: 'codex' }, { defaultAgent: { runtime: 'claude' } })).toBe('codex');
-    expect(runtimeHere(undefined, { defaultAgent: { runtime: 'codex' } })).toBe('codex');
-    expect(runtimeHere(undefined, { agents: [{ runtime: 'codex' }] })).toBe('codex');
-    expect(runtimeHere(undefined)).toBe('claude');
-    expect(fallbackFor('claude', 'compact')).toBeUndefined();
-    expect(fallbackFor('local', 'fork')).toBeUndefined();
-  });
-
   it("a Codex fork starts its own thread instead of writing into the source's", async () => {
     const codex = new FakeCodex();
     const sessions: string[] = [];

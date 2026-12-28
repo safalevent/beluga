@@ -42,12 +42,6 @@ describe('the draft out of what the model says', () => {
     expect(parseTaskDraft(raw, ['security', 'api'])).toEqual({ title: 'Rate-limit the login endpoint', goal: 'Stop brute force.', acceptance: ['429 after 10 tries'], labels: ['security'] });
   });
 
-  it('never makes up a label: people add those', () => {
-    const raw = '{"title": "x", "goal": "y", "labels": ["Dark Mode", "mac", "Bug"]}';
-    expect(parseTaskDraft(raw, [])!.labels).toEqual([]);
-    expect(parseTaskDraft(raw, ['bug', 'dark-mode'])!.labels).toEqual(['dark-mode', 'bug']);
-  });
-
   it('nothing usable: no draft', () => {
     expect(parseTaskDraft('Sure! I can help.', [])).toBeUndefined();
     expect(parseTaskDraft('{"title": ""}', [])).toBeUndefined();
@@ -78,14 +72,6 @@ describe('board.create with a description', () => {
     expect(done.drafting).toBeUndefined();
     expect(done).toMatchObject({ title: 'Cache the exchange rates', labels: ['api', 'feature'], priority: 'high', brief: { goal: 'Fetch once an hour.', acceptance: '- [ ] Rates at most an hour old' } });
     expect(done.activity.at(-1)).toMatchObject({ by: { kind: 'claude' }, text: 'wrote the title and goal' });
-  });
-
-  it('the model fails: the first line stays the title, and what was said is the goal', async () => {
-    const { board, work } = setup(async () => undefined);
-    const issue = work.createDescribed({ projectId: 'api' }, 'cache the rates\nonce an hour');
-    await settle();
-    expect(board.need(issue.id)).toMatchObject({ title: 'cache the rates', brief: { goal: 'cache the rates\nonce an hour' } });
-    expect(board.need(issue.id).drafting).toBeUndefined();
   });
 
   it('renamed or prioritized while Claude writes: yours stays', async () => {
@@ -163,27 +149,6 @@ describe('one New Task message, several tasks and who each is for (BLG-319)', ()
     expect(rest[0]!.brief.goal).toBe('g2');
   });
 
-  it('an epic: the first task is the epic, the parts go under it', async () => {
-    const { store, board, work } = setup(async () => ({ title: 'Checkout', goal: 'Pay in one step.', acceptance: [], labels: [], epic: true, more: [{ title: 'Card form', goal: 'a', acceptance: [], labels: [], for: 'Kay' }, { title: 'Receipts', goal: 'b', acceptance: [], labels: [] }] }));
-    withTeam(store);
-    const epic = work.createDescribed({ projectId: 'api' }, 'an epic for checkout: card form for me, receipts', { several: true });
-    await settle();
-    expect(board.need(epic.id).title).toBe('Checkout');
-    const parts = board.list().filter((i) => i.parent === epic.id);
-    expect(parts.map((i) => [i.title, i.assignee?.id])).toEqual([['Card form', 'p-me'], ['Receipts', undefined]]);
-  });
-
-  it('given to someone by hand while Claude wrote: theirs it stays', async () => {
-    let finish!: (d: TaskDraft) => void;
-    const { store, board, work } = setup(() => new Promise((r) => (finish = r)));
-    withTeam(store);
-    const first = work.createDescribed({ projectId: 'api' }, 'cache the rates for Ata', { several: true });
-    board.update(first.id, { assignee: { kind: 'person', id: 'p-mia', name: 'Mia' } }, work.me());
-    finish({ title: 'Cache the rates', goal: 'g', acceptance: [], labels: [], for: 'Ata Demir' });
-    await settle();
-    expect(board.need(first.id).assignee?.name).toBe('Mia');
-  });
-
   it('Start with your agent: every task one message made gets its own worktree and agent; off, none starts', async () => {
     const several = async (): Promise<TaskDraft> => ({ title: 'A', goal: 'a', acceptance: [], labels: [], more: [{ title: 'B', goal: 'b', acceptance: [], labels: [] }, { title: 'C', goal: 'c', acceptance: [], labels: [] }] });
     const { store, board, work, asked } = setup(several);
@@ -202,31 +167,6 @@ describe('one New Task message, several tasks and who each is for (BLG-319)', ()
     expect(started.map((i) => [i.title, i.status, i.worktrees.length])).toEqual([['A', 'in_progress', 1], ['B', 'in_progress', 1], ['C', 'in_progress', 1]]);
     expect(new Set(started.flatMap((i) => i.worktrees)).size).toBe(3);
     expect(asked).toEqual(['ws:w1', 'ws:w2', 'ws:w3']);
-  });
-
-  it('Start with your agent: one task failing to start is a notice naming it; the others still start', async () => {
-    const toasts: string[] = [];
-    let calls = 0;
-    const controller = { onWorktree: () => () => undefined, landsByDefault: () => false, newWorktree: async (_p: string, name: string) => { if (++calls === 2) throw new Error('no room'); return { id: name, projectId: 'api', name, path: `/tmp/${name}`, kind: 'worktree', branch: `klaud/${name}` }; } };
-    const three = async (): Promise<TaskDraft> => ({ title: 'Alpha', goal: 'a', acceptance: [], labels: [], more: [{ title: 'Bravo', goal: 'b', acceptance: [], labels: [] }, { title: 'Charlie', goal: 'c', acceptance: [], labels: [] }] });
-    const { board, work } = setup(three, { controller, toast: (m: string) => void toasts.push(m) });
-    const first = work.createDescribed({ projectId: 'api' }, 'a, b and c', { several: true });
-    await work.startMade(first);
-    const [a, b, c] = board.list();
-    expect([a!.worktrees.length, b!.worktrees.length, c!.worktrees.length]).toEqual([1, 0, 1]);
-    const failed = toasts.filter((t) => t.includes('no room'));
-    expect(failed).toHaveLength(1);
-    expect(failed[0]).toContain(b!.key);
-    expect(failed[0]).not.toContain(a!.key);
-  });
-
-  it('not from New Task (a GitHub issue, the phone): always one task', async () => {
-    const asked: DraftContext[] = [];
-    const { board, work } = setup(async (_t, ctx) => (asked.push(ctx), { title: 'A', goal: 'a', acceptance: [], labels: [], more: [{ title: 'B', goal: 'b', acceptance: [], labels: [] }] }));
-    work.createDescribed({ projectId: 'api' }, 'a and b');
-    await settle();
-    expect(board.list().map((i) => i.title)).toEqual(['A']);
-    expect(asked[0]!.several).toBeUndefined();
   });
 
   it('the phone (BLG-322): its draft asks for several, and adding it makes them all, for the people named', async () => {

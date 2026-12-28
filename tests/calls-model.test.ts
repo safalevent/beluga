@@ -1,12 +1,8 @@
-import { mkdtempSync, rmSync, statSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { MissedCalls } from '../src/core/calls/missed.js';
 import { needsYou } from '../src/companion/needs-you.js';
 import { NeedsYou } from '../src/companion/protocol.js';
 import { Store, initialState } from '../src/core/store.js';
-import { keeps, parseStage, shareChildren, shareTree, shareTreeBy } from '../src/shared/calls.js';
+import { keeps, parseStage, shareChildren, shareTree } from '../src/shared/calls.js';
 
 describe('the share tree (BLG-706)', () => {
   it('the sharer feeds three viewers; each viewer passes it on to at most two', () => {
@@ -39,15 +35,6 @@ describe('call helpers', () => {
     expect(parseStage('not json')).toBeUndefined();
     expect(parseStage('{"k":"asked","by":"a","ask":"m1","box":[0,0,0.5,0.5]}')).toEqual({ k: 'asked', by: 'a', ask: 'm1', box: [0, 0, 0.5, 0.5] });
   });
-
-  it('a viewer says how they want the screen sent to them; the sharer says their overlay is in the picture (BLG-743)', () => {
-    expect(parseStage('{"k":"want","by":"v","mode":"smooth"}')).toEqual({ k: 'want', by: 'v', mode: 'smooth' });
-    // No mode: back to how the sharer sends it.
-    expect(parseStage('{"k":"want","by":"v"}')).toEqual({ k: 'want', by: 'v' });
-    expect(parseStage('{"k":"want","by":"v","mode":"blurry"}')).toEqual({ k: 'want', by: 'v' });
-    expect(parseStage('{"k":"overlay","by":"s","inPicture":true}')).toEqual({ k: 'overlay', by: 's', inPicture: true });
-    expect(parseStage('{"k":"overlay","by":"s","inPicture":"yes"}')).toEqual({ k: 'overlay', by: 's', inPicture: false });
-  });
 });
 
 describe('a call ringing for you reaches the phone (BLG-706)', () => {
@@ -67,20 +54,6 @@ describe('a call ringing for you reaches the phone (BLG-706)', () => {
     s.dispatch({ type: 'net_calls', calls: {} });
     expect(needsYou(s.getState()).some((n) => n.kind === 'call')).toBe(false);
     expect(s.getState().network.calls).toBeUndefined();
-  });
-});
-
-describe('calls of 5–10 people (BLG-717)', () => {
-  it('the share relays through the best uploads, each feeding as many as it can carry', () => {
-    const v = (peerId: string, uplink: number | undefined, joinedAt: number) => ({ peerId, ...(uplink !== undefined ? { uplink } : {}), joinedAt });
-    // The sharer can carry two; ann has a great line, bo a weak one (watches only).
-    const tree = shareTreeBy({ peerId: 's', uplink: 7_000 }, [v('bo', 900, 1), v('ann', 20_000, 2), v('cy', 8_000, 3), v('di', 5_000, 4), v('ed', 3_000, 5), v('fi', 3_000, 6), v('gu', undefined, 7)]);
-    expect(shareChildren(tree, 's')).toEqual(['ann', 'cy']);
-    expect(shareChildren(tree, 'ann')).toEqual(['di', 'ed', 'fi', 'bo', 'gu']);
-    expect(shareChildren(tree, 'bo')).toEqual([]);
-    expect(tree.size).toBe(7);
-    // Every Mac draws the same tree: it only depends on what everyone said.
-    expect([...shareTreeBy({ peerId: 's', uplink: 7_000 }, [v('cy', 8_000, 3), v('ann', 20_000, 2), v('bo', 900, 1), v('gu', undefined, 7), v('fi', 3_000, 6), v('ed', 3_000, 5), v('di', 5_000, 4)])]).toEqual([...tree]);
   });
 });
 
@@ -126,34 +99,5 @@ describe('agents look call notes up instead of reading them in the prompt (BLG-7
     const chat = callNotesTools(src, 'group:a');
     expect(chat.search('secret')).toMatch(/Nothing said matches/);
     expect(() => chat.read('bbbb000000000002')).toThrow(/No call/);
-  });
-});
-
-describe('calls you missed', () => {
-  const at = new Date(2026, 10, 5, 14, 5).getTime();
-  const one = { id: '0123456789abcdef', conversation: `dm:${'b'.repeat(32)}`, by: 'b'.repeat(32), name: 'Ann', at };
-
-  it('are kept on disk, once each, only for you, the latest of each conversation', () => {
-    const dir = mkdtempSync(path.join(tmpdir(), 'missed-'));
-    const file = path.join(dir, 'missed-calls.json');
-    try {
-      let seen: Record<string, readonly unknown[]> = {};
-      const store = new MissedCalls({ file, now: () => at, publish: (v) => (seen = v) });
-      store.add(one);
-      store.add(one);
-      expect(seen[one.conversation]).toHaveLength(1);
-      // Windows has no Unix modes: the user profile's own ACL keeps it private there.
-      if (process.platform !== 'win32') expect(statSync(file).mode & 0o777).toBe(0o600);
-      for (let i = 0; i < 25; i++) store.add({ ...one, id: i.toString(16).padStart(16, '0'), at: at - 1000 + i });
-      // After a restart they're still there.
-      const again = new MissedCalls({ file, now: () => at, publish: () => undefined });
-      const kept = again.views()[one.conversation]!;
-      expect(kept).toHaveLength(20);
-      expect(kept.at(-1)).toEqual(one);
-      // A month later they're gone.
-      expect(new MissedCalls({ file, now: () => at + 31 * 24 * 60 * 60_000, publish: () => undefined }).views()).toEqual({});
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
   });
 });

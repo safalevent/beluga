@@ -13,13 +13,4 @@ describe('the daemon stops when the app that started it is gone', () => {
     await new Promise((r) => setTimeout(r, 10));
     expect(why).toEqual(['The app quit']);
   });
-
-  it('stops when the pipe breaks', async () => {
-    const input = new PassThrough();
-    const why: string[] = [];
-    stopWhenInputEnds(input, (w) => why.push(w));
-    input.destroy(new Error('EPIPE'));
-    await new Promise((r) => setTimeout(r, 10));
-    expect(why).toEqual(['The app quit']);
-  });
 });

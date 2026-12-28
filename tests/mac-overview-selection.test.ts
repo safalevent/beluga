@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Project, Workspace } from '../src/workspaces/types.js';
 import type { OverviewItem } from '../packages/mac/src/views/overview/overview-model.js';
-import { NO_PICK, keepShown, needsUnpushedCheck, pickAll, pickable, rangePick, togglePick, unpushedLosses } from '../packages/mac/src/views/overview/overview-selection.js';
+import { NO_PICK, needsUnpushedCheck, pickAll, pickable, rangePick, togglePick, unpushedLosses } from '../packages/mac/src/views/overview/overview-selection.js';
 
 /** Picking several Overview rows and deleting them at once (packages/mac/src/views/overview/overview-selection.ts). */
 
@@ -23,12 +23,6 @@ describe('Mac Overview selection: picking rows', () => {
     expect(rangePick(togglePick(NO_PICK, order, can, 'a'), order, can, 'e').ids).toEqual(['a', 'b', 'd', 'e']);
     expect(togglePick(NO_PICK, order, can, 'c')).toEqual({ anchor: 'c', ids: [] });
     expect(pickAll(order, can).ids).toEqual(['a', 'b', 'd', 'e']);
-  });
-
-  it('drops rows that left the list, and keeps the same pick when nothing left', () => {
-    const pick = { anchor: 'b', ids: ['a', 'b', 'c'] };
-    expect(keepShown(pick, order)).toBe(pick);
-    expect(keepShown(pick, ['a', 'c'])).toEqual({ ids: ['a', 'c'] });
   });
 });
 

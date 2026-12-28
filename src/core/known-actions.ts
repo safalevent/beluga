@@ -153,6 +153,7 @@ const KNOWN = {
   sentinel_ask: true,
   sentinel_chats: true,
   sentinel_cover: true,
+  sentinel_lacks: true,
   sentinel_thinking: true,
   sentinel_dashboard_ask: true,
   sentinel_dashboards: true,

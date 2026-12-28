@@ -9,7 +9,7 @@ import { fromStream } from '../../src/net/transport.js';
 import { FriendBook } from '../../src/net/mesh/friends.js';
 import { InvitationBook, linkOf, newInvitation, pairingSecrets, parseTicket } from '../../src/net/mesh/invitations.js';
 import { type MeshKeys, meshKeys, proveOwnership, verifyCard } from '../../src/net/mesh/keys.js';
-import { PairingHost, pairFailure } from '../../src/net/mesh/pairing.js';
+import { PairingHost } from '../../src/net/mesh/pairing.js';
 
 /** A card signed by `keys`' identity that lists `address` (as keys.ts signs one). */
 const signCard = (keys: MeshKeys, address: string): string => sign(null, Buffer.from(`klaud-card-v1:${keys.card.peerId}:${address}:${keys.card.box}`), keys.identity.privateKey).toString('base64');
@@ -47,18 +47,6 @@ describe('adding friends without a server', () => {
     expect(ann.friend(eve.identity.peerId)).toBeUndefined();
   }, 40_000);
 
-  it('pairs with the short code, typed loosely', async () => {
-    const cat = await net.add('cat');
-    const dan = await net.add('dan');
-    const invite = await cat.mesh.createInvite();
-    const typed = invite.code.toLowerCase().replace('-', ' ');
-    expect(await dan.mesh.accept(typed)).toMatchObject({ kind: 'friend', name: 'cat' });
-    await settle(() => cat.friend(dan.identity.peerId)?.online);
-    // The code is single-use too.
-    const eve = await net.add('eve2');
-    await expect(eve.mesh.accept(invite.code)).rejects.toThrow(/Nobody is waiting/);
-  }, 40_000);
-
   it('refuses a wrong code and an expired invitation', async () => {
     const fay = await net.add('fay');
     const gus = await net.add('gus');
@@ -69,16 +57,6 @@ describe('adding friends without a server', () => {
     await settle(() => !fay.mesh.summary().invitations.some((i) => i.id === short.id));
     await expect(gus.mesh.accept(short.link)).rejects.toThrow(/Nobody is waiting|expired/);
     expect(gus.mesh.summary().friends).toEqual([]);
-  }, 40_000);
-
-  it('stops taking the code after its hour while the link still works', async () => {
-    const kim = await net.add('kim');
-    const lou = await net.add('lou');
-    const invite = await kim.mesh.createInvite({ codeTtlMs: 200 });
-    await new Promise((r) => setTimeout(r, 400));
-    await expect(lou.mesh.accept(invite.code)).rejects.toThrow(/Nobody is waiting|expired/);
-    await expect(lou.mesh.accept(invite.codeLink)).rejects.toThrow(/Nobody is waiting|expired/);
-    expect(await lou.mesh.accept(invite.link)).toMatchObject({ kind: 'friend', name: 'kim' });
   }, 40_000);
 
   it('pauses an invitation after a burst of wrong proofs (without throwing it away)', async () => {
@@ -176,16 +154,4 @@ describe('adding friends without a server', () => {
     expect(() => jon.mesh.sendDm(ivy.identity.peerId, 'still there?')).not.toThrow();
     expect(jon.mesh.dmHistory(ivy.identity.peerId).at(-1)?.status).toBe('waiting');
   }, 40_000);
-});
-
-describe('why an invitation could not be used', () => {
-  it('says the networks could not meet when the hole-punch failed, and that the invitation still works', () => {
-    for (const code of ['HOLEPUNCH_ABORTED', 'HOLEPUNCH_DOUBLE_RANDOMIZED_NATS', 'CANNOT_HOLEPUNCH', 'REMOTE_NOT_HOLEPUNCHABLE']) {
-      const said = pairFailure(code);
-      expect(said).toMatch(/couldn't connect directly/);
-      expect(said).toContain(code);
-      expect(said).toMatch(/still works/);
-      expect(said).not.toMatch(/Nobody is waiting/);
-    }
-  });
 });

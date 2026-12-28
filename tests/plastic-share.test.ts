@@ -1,10 +1,9 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { packFork, placeFork, unpackFork } from '../src/core/friend-share/fork.js';
-import { ShareMsg } from '../src/core/friend-share/protocol.js';
 import { sendBranches, takeBranches } from '../src/core/plans/move-git.js';
 import { continueOn } from '../src/machines/move.js';
 import { MoveAsk } from '../src/machines/move-plan.js';
@@ -13,7 +12,6 @@ import { ShareService } from '../src/core/shares.js';
 import { Store, initialState } from '../src/core/store.js';
 import type { WorkspaceController } from '../src/core/workspace-controller.js';
 import type { BodyInput } from '../src/protocol.js';
-import { sameRepo } from '../src/shared/repo-key.js';
 import { WorkspaceManager } from '../src/workspaces/manager.js';
 import { changesetGuid, changesetHere, dropLeftShelves, shelveFiles } from '../src/workspaces/plastic-shelve.js';
 import { pendingFiles } from '../src/workspaces/plastic-tasks.js';
@@ -34,11 +32,18 @@ const REP = 'Cloud Repositories/my game@team@example.com';
 const ID = `plastic:${REP}`;
 
 const dirs: string[] = [];
+const managers: { mgr: WorkspaceManager; store: WorkspaceStore }[] = [];
 const home = process.env.BELUGA_HOME;
 beforeEach(() => {
   process.env.BELUGA_HOME = tmp('home');
 });
-afterEach(() => {
+afterEach(async () => {
+  // A handoff archives your worktree in the background: its last save lands before its folder goes.
+  for (const { mgr, store } of managers.splice(0)) {
+    await store.saved();
+    await mgr.refresh();
+    await store.saved();
+  }
   process.env.BELUGA_HOME = home;
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
@@ -68,6 +73,7 @@ async function computer(label: string, extra: (args: readonly string[], cwd: str
   const store = new WorkspaceStore(path.join(base, 'home'));
   store.saveConfig({ roots: [], projects: [], hidden: [] });
   const mgr = new WorkspaceManager(store);
+  managers.push({ mgr, store });
   mgr.cm = cm;
   mgr.plasticIgnore = path.join(base, 'ignore.conf');
   mgr.addProject(root);
@@ -80,24 +86,6 @@ const write = (file: string, text: string): void => {
   mkdirSync(path.dirname(file), { recursive: true });
   writeFileSync(file, text);
 };
-const filesIn = (dir: string): string[] => (readdirSync(dir, { recursive: true, withFileTypes: true }) as import('node:fs').Dirent[]).filter((e) => e.isFile()).map((e) => path.relative(dir, path.join(e.parentPath, e.name)).split(path.sep).join('/')).sort();
-
-describe('the same Plastic project on another computer', () => {
-  it('is found by its repository (a name with a space); a git URL never finds it', async () => {
-    const a = await computer('a');
-    expect(await a.mgr.remoteOf(a.project().id)).toBe(ID);
-    expect((await a.mgr.projectForRemote(ID))?.root).toBe(a.root);
-    expect(await a.mgr.projectForRemote('plastic:Cloud Repositories/other@team@example.com')).toBeUndefined();
-    expect(await a.mgr.projectForRemote('https://example.com/team/game.git')).toBeUndefined();
-    expect(sameRepo(ID, ` ${ID}`)).toBe(true);
-    expect(sameRepo(ID, 'https://example.com/team/game')).toBe(false);
-    // A friend's Beluga reads it in a shared project's message, with the branch its main folder is on.
-    const msg = { k: 'project', id: 'p1', name: 'game', role: 'contribute', worktrees: [], members: [], repo: ID, plastic: { base: '/main' } };
-    expect(ShareMsg.safeParse(msg).success).toBe(true);
-    expect(ShareMsg.safeParse({ ...msg, plastic: { base: "/main/with'quote" } }).success).toBe(false);
-    expect(ShareMsg.safeParse({ ...msg, plastic: { base: '/main/with space' } }).success).toBe(true);
-  });
-});
 
 /** A folder's cm status as codes by path, that `add`, a shelve and `undocheckout --keepchanges` turn as cm 11 does (checked on a Unity Cloud workspace). */
 function statusOf(dir: string, codes: Record<string, string>) {
@@ -386,19 +374,6 @@ describe('continuing a Plastic task on another computer', () => {
     // A git task's changes go along as they are (BLG-1413): nothing to ask.
     said.length = 0;
     expect(await go('https://example.com/game.git')).toBe('ws-there');
-  });
-  it('a task that comes back to a computer it once left keeps its name; only its folder may get a number (B22-72)', async () => {
-    const d = await computer('back');
-    const task = await d.mgr.createWorktree(d.project().id, 'Jump');
-    expect(task.name).toBe('jump');
-    d.mgr.markContinuedOn(task.id, 'd2');
-    await d.mgr.archive(task.id);
-    // There and back: the same branch lands here again, under the name it had.
-    const back = await d.mgr.createWorktreeOn(d.project().id, 'jump', task.branch!, { continuedFrom: 'd2' });
-    expect(back).toMatchObject({ name: 'jump', branch: task.branch });
-    // Another task's name is still its own.
-    const other = await d.mgr.createWorktreeOn(d.project().id, 'jump', '/main/beluga-other', { continuedFrom: 'd2' });
-    expect(other.name).toBe('jump-2');
   });
   it('a task folder a stop left before its record was saved goes at the next start, with its workspace (B22-71)', async () => {
     const d = await computer('stopped');

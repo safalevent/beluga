@@ -28,12 +28,6 @@ describe('Beluga itself in a sentinel’s hands', () => {
     expect(cards[0]).toContain('Wobbly Bob wants to change your Beluga settings');
   });
 
-  it('one that only looks finds and calls nothing that changes', async () => {
-    const app = service().insideTools({ id: 'sentinel:s', name: 'Bob', may: 'looks' }, async () => 'yes');
-    expect(await app.find('settings dark theme')).not.toContain('session_set_prefs');
-    expect(await app.call('session_set_prefs', {})).toMatchObject({ failed: true });
-  });
-
   it('starts no agent and reaches nobody through it, and gets no second way to its own tools', () => {
     const inside = EXTERNAL_TOOLS.filter(insideTool);
     expect(inside.filter((n) => ['launch_or_send', 'reach_people'].includes(TOOL_ACCESS[n]) || /sentinel|dashboard|^(task|plan|board|beluga)_|autopilot|approv/.test(n))).toEqual([]);

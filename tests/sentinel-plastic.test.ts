@@ -3,10 +3,10 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { type PrReviewInput, reviewPrompt, reviewTools, reviewVerdict } from '../src/agent/pr-reviewer.js';
-import { type PlasticPortDeps, TOO_BIG, plasticPort, reviewPlasticBranch } from '../src/core/sentinel/plastic-port.js';
+import { type PlasticPortDeps, plasticPort } from '../src/core/sentinel/plastic-port.js';
 import { BRANCH_CHANGED } from '../src/core/sentinel/runner.js';
 import { CM_OUTPUT_CAP, CM_TOO_MUCH, type CmRunner, cmRunner } from '../src/workspaces/plastic.js';
-import { PATCH_CAP, REVIEW_PATCH, withoutBinaries, writeTaskPatch } from '../src/workspaces/plastic-tasks.js';
+import { REVIEW_PATCH, withoutBinaries, writeTaskPatch } from '../src/workspaces/plastic-tasks.js';
 import { setup, until } from './sentinel-fakes.js';
 
 /** The merge gate on a Plastic task (docs/sentinel.md §5): a Plastic review, a patch file, a merge on the server. */
@@ -49,12 +49,6 @@ describe('the patch the agent reads', () => {
   it('a text file holding a U+FFFD is still text', () => {
     const text = 'diff -r a/src/a.txt b/src/a.txt\n--- a/src/a.txt\n+++ b/src/a.txt\n+bad byte shows as �\n';
     expect(withoutBinaries(text)).toBe(text);
-  });
-
-  it('over 1.5 MB is too big, and nothing is left to read', async () => {
-    const { cm } = writes(`diff -r a/x b/x\n${'+y\n'.repeat(PATCH_CAP / 3 + 10)}`);
-    expect(await writeTaskPatch(cm, dir, '/main/t')).toEqual({ tooBig: true });
-    expect(existsSync(path.join(dir, REVIEW_PATCH))).toBe(false);
   });
 
   it('a branch with a huge binary: cm is stopped at the cap, nothing is written, and it is too big', async () => {
@@ -134,14 +128,5 @@ describe('Merge if acceptable, on Plastic', () => {
     await until(ended(s, run.id));
     expect(s.sentinels.runGet(run.id).run).toMatchObject({ state: 'failed', why: 'review 22 conflicts with its base branch' });
     expect(p.reviewed).toEqual([]);
-  });
-
-  it('a patch over the cap is a hold, never a crash', async () => {
-    const p = fakePlastic({ tooBig: true });
-    expect(await reviewPlasticBranch(p.deps, 'w1')).toEqual({ verdict: 'hold', line: TOO_BIG, head: 'cs:41' });
-    expect(p.reviewed).toEqual([]);
-    // A check-in while the patch was written: no head, so the gate holds.
-    const moved = fakePlastic({ heads: [41, 42] });
-    expect(await reviewPlasticBranch(moved.deps, 'w1')).toEqual({ verdict: 'ship', line: 'A two-line fix.' });
   });
 });

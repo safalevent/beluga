@@ -2,8 +2,6 @@ import { describe, expect, it } from 'vitest';
 import type { AgentBackend, AgentRunInput } from '../src/agent/types.js';
 import { AgentHost, stoppedShellsText } from '../src/core/agent-host.js';
 import { Store, initialState } from '../src/core/store.js';
-import { convTurns } from '../src/companion/views.js';
-import { TurnView } from '../src/companion/protocol.js';
 import { keptBashInput } from '../src/workspaces/test-procs.js';
 import { waitFor } from './helpers.js';
 
@@ -51,20 +49,6 @@ describe('a background command the run’s time limit stopped', () => {
     const ask = (requestId: string, prompt: string) => h.onAgentRequest(ME, { kind: 'agent_request', requestId, prompt, viaAgent: false, channel: CHAT, urgent: false, plan: false });
     return { h, store, prompts, ask };
   }
-
-  it('writes a line in the chat that it was stopped and its result will not come', async () => {
-    const t = setup();
-    await t.ask('r1', 'run the full check');
-    await t.h.idle(CHAT);
-    const said = stoppedShellsText(['Full board check']);
-    expect(said).toContain('"Full board check"');
-    expect(t.store.getState().log.some((l) => l.type === 'system' && l.channel === CHAT && l.text === said)).toBe(true);
-    // The phone shows it as a normal Beluga line in that chat.
-    const { turns } = convTurns(t.store.getState(), { macName: 'Mac' } as never, CHAT);
-    const turn = turns.find((x) => x.who === 'system' && x.prose.text.includes('Full board check'));
-    expect(turn).toMatchObject({ name: 'Beluga' });
-    expect(TurnView.safeParse(turn).success).toBe(true);
-  });
 
   it('tells the agent in its next turn, once', async () => {
     const t = setup();

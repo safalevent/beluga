@@ -1,21 +1,26 @@
 import { useState } from 'react';
-import { cantCover } from '@beluga/core/sentinel/cover.js';
+import { cantCover, ownFactory } from '@beluga/core/sentinel/cover.js';
 import type { FactoryView } from '@beluga/shared/factory.js';
+import { awayLine } from '@beluga/shared/factory-away.js';
 import { Select } from '../components/Select.js';
 import { Row, Switch } from '../dialogs/settings-controls.js';
 import { useFactories } from '../factory/join/factories.js';
-import { useApp } from '../lib/beluga.js';
+import { Icon } from '../components/Icon.js';
+import { useApi, useApp } from '../lib/beluga.js';
+import { Portable } from './Portable.js';
+import { Cta, Ctas } from './bot/Ctas.js';
+import n from './friend/friend.module.css';
 import { thisComputer } from '../lib/os-words.js';
 import { useSentinelActions } from './use-sentinel.js';
 import s from './cover-setting.module.css';
 
 /** Why a factory can't be picked now, in words; undefined: it can. */
-const whyNot = (f: FactoryView): string | undefined => cantCover(f) ?? (f.online ? undefined : `${f.name} can’t be reached now`);
+const whyNot = (f: FactoryView): string | undefined => cantCover(f) ?? (f.online ? undefined : awayLine(f, thisComputer()));
 
 /**
- * Keep them going when this computer is off (docs/factory.md, While your computer is off): a factory
- * you're in runs your sentinels meanwhile, on your own sign-in there, and gives back what they did.
- * Someone in no factory never sees it, nor hears that there are factories; one who left theirs neither.
+ * While your computers are off (docs/factory.md): a factory runs your whales meanwhile and gives back
+ * what they did. Your own factory does so by itself (cover-launch.ts byItself); this row says how it
+ * stands, which whales wait and why, and turns it off. Someone in no factory never sees it.
  */
 export function CoverSetting() {
   const factories = useFactories();
@@ -36,19 +41,19 @@ export function CoverSetting() {
     void act(() => api.setCover(id || undefined)).finally(() => setAsked(undefined));
   };
   const place = factories.find((f) => f.id === (now || can?.id))?.name ?? cover?.factory;
-  const waits = now ? (cover?.waits ?? []).flatMap((w) => items.filter((x) => x.id === w.id).map((x) => ({ ...w, name: x.name }))) : [];
+  const waits = now ? (cover?.waits ?? []).flatMap((w) => items.filter((x) => x.id === w.id).map((x) => ({ ...w, name: x.name, item: x }))) : [];
   const line =
     asked !== undefined && asked !== picked
       ? asked ? `Asking ${place}…` : 'Turning it off…'
       : !now
-        ? can ? `${place} runs your whales while ${thisComputer()} sleeps or is off, on your own sign-in there. What they did is here when you are back.` : factories.map(whyNot).find(Boolean)
-        : cover?.state === 'cant' ? cover.why : cover?.state === 'covering' ? `${place} is finishing what it started. It comes back here by itself.` : `${place} takes over when ${thisComputer()} sleeps or is off, and gives everything back.`;
+        ? can ? `${place} can run your whales then. What they did is here when you are back.` : factories.map(whyNot).find(Boolean)
+        : cover?.state === 'cant' ? cover.why : cover?.state === 'covering' ? `${place} is finishing what it started. It comes back here by itself.` : `${place} runs your whales then. What they did is here when you are back.`;
   return (
     <>
-      <Row label={`Keep them going when ${thisComputer()} is off`} detail={<><span data-cover={now ? (cover?.state ?? 'ready') : 'off'}>{line}</span>{cover?.ending ? <span className={s.ending}>{cover.ending}.</span> : null}</>}>
+      <Row label="When your computers are off" detail={<><span data-cover={now ? (cover?.state ?? 'ready') : 'off'}>{line}</span>{cover?.ending ? <span className={s.ending}>{cover.ending}.</span> : null}</>}>
         <span className={s.controls}>
           {now && factories.length > 1 ? <Select label="Factory" size="small" value={now} onChange={set} options={factories.map((f) => ({ value: f.id, label: f.name, ...(whyNot(f) ? { description: whyNot(f)! } : {}) }))} /> : null}
-          <Switch label={`Keep them going when ${thisComputer()} is off`} on={Boolean(now)} onChange={(v) => (v ? set((can ?? factories[0]!).id) : set(''))} />
+          <Switch label="Run my whales on the factory when my computers are off" on={Boolean(now)} onChange={(v) => (v ? set((can ?? factories[0]!).id) : set(''))} />
         </span>
       </Row>
       {waits.length ? (
@@ -62,6 +67,7 @@ export function CoverSetting() {
                 <li key={w.id}>
                   <span className={s.name} translate="no">{w.name}</span>
                   <span className={s.why}>{w.why}</span>
+                  <Portable item={w.item} />
                 </li>
               ))}
             </ul>
@@ -69,5 +75,43 @@ export function CoverSetting() {
         </div>
       ) : null}
     </>
+  );
+}
+
+/**
+ * A factory you share with others isn't used by itself: its admins could read what your whales do. So it
+ * is asked once, where you see it, and either answer ends it.
+ */
+export function CoverAsk() {
+  const factories = useFactories();
+  const { coverFactory, coverAuto } = useApp((st) => st.prefs);
+  const any = useApp((st) => st.sentinel.items.some((x) => !x.paused && !x.from));
+  const { api: whales, act } = useSentinelActions();
+  const api = useApi();
+  const [sent, setSent] = useState(false);
+  const f = factories.find((x) => !whyNot(x));
+  if (!f || !any || coverFactory || !coverAuto || ownFactory(factories)) return null;
+  const answer = (run: () => Promise<unknown>) => (): void => {
+    setSent(true);
+    void act(run).finally(() => setSent(false));
+  };
+  return (
+    <section className={n.offers} aria-label="When your computers are off">
+      <div className={n.need} data-cover-ask={f.name}>
+        <header>
+          <Icon name="factory" size={18} />
+          <strong>{`Let ${f.name} run your whales when your computers are off?`}</strong>
+        </header>
+        <p>{`What they do there comes back here by itself. Keys never go along. ${f.name} is a shared computer: its admins could read what your whales do there.`}</p>
+        <Ctas>
+          <Cta main disabled={sent} onTap={answer(() => whales.setCover(f.id))}>
+            Let It
+          </Cta>
+          <Cta disabled={sent} onTap={answer(() => api.session.setPrefs({ coverAuto: false }))}>
+            No
+          </Cta>
+        </Ctas>
+      </div>
+    </section>
   );
 }

@@ -4,6 +4,7 @@ import { followFactoryScreen } from '../factory/join/factories.js';
 import { capabilities, connectMachine } from '../lib/boot.js';
 import { UiStore } from '../lib/beluga.js';
 import { zoom } from '../lib/prefs.js';
+import { followArchives } from '../lib/undo-away.js';
 import type { Capabilities } from '@beluga/ipc/socket-client.js';
 import { OnceEach, type RawNotice, machineNotice, noticeKey } from '@beluga/machines/attention.js';
 import { dndActive } from '@beluga/shared/quiet.js';
@@ -125,6 +126,7 @@ export function ensureMachine(id: string, home: SocketClient, windowUi: UiStore)
       // This Mac's own screen went meanwhile (its Beluga restarted): this one goes with it.
       if (entries.get(id) !== mine) return client.close();
       const offToasts = forwardToasts(client, home);
+      const offArchives = followArchives(client);
       // A factory's screen: its actions show at once, through the one helper (BLG-1676).
       const offFactory = followFactoryScreen(id, client);
       const offHome = home.onClose(() => client.close());
@@ -132,6 +134,7 @@ export function ensureMachine(id: string, home: SocketClient, windowUi: UiStore)
       const offLink = watchLink(id, client, everyWhileShown);
       client.onClose((reason) => {
         offToasts();
+        offArchives();
         offFactory();
         offHome();
         offLink();

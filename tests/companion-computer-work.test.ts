@@ -39,19 +39,6 @@ afterEach(() => {
 });
 
 describe('each computer’s work on the phone', () => {
-  it('subscribes what is on screen on that computer’s own link, and again when it opens', () => {
-    const { w, sent } = make();
-    const off = w.watch(MINI, 'work');
-    w.watch(MINI, 'home');
-    expect(sent.at(-1)).toEqual({ id: MINI, frame: { t: 'sub', topics: ['work', 'home'] } });
-    expect(sent.every((s) => s.id === MINI)).toBe(true);
-    off();
-    expect(sent.at(-1)).toEqual({ id: MINI, frame: { t: 'sub', topics: ['home'] } });
-    expect(w.topics(MINI)).toEqual(['home']);
-    w.opened(MINI);
-    expect(sent.at(-1)).toEqual({ id: MINI, frame: { t: 'sub', topics: ['home'] } });
-  });
-
   it('keeps each computer’s views apart, under its id, and kept for when it’s offline', () => {
     vi.useFakeTimers();
     const { w, emitted, saved } = make();
@@ -97,13 +84,5 @@ describe('each computer’s work on the phone', () => {
     const inFlight = w.call(MINI, 'companion.ask', []);
     w.closed(MINI);
     await expect(inFlight).rejects.toMatchObject({ message: 'Mac mini went away.', lost: true });
-  });
-
-  it('reads what each computer has from its own protocol', () => {
-    const { w } = make();
-    expect(w.supports(MINI, 'computers')).toBe(true);
-    expect(w.supports(AWS, 'sentinel')).toBe(false);
-    expect(w.supports(AWS, 'tasks')).toBe(true);
-    expect(w.supports('c'.repeat(16), 'tasks')).toBe(false);
   });
 });

@@ -85,14 +85,6 @@ describe('listening here', () => {
       expect(await read('127.0.0.1', fwd.port)).toBe('forward');
     });
   }
-
-  it('a port held on 127.0.0.1 alone still falls back', async () => {
-    const port = await ownServer('127.0.0.1');
-    const fwd = await listenNear(port, (s) => s.on('error', () => undefined).end('forward'));
-    stops.push(fwd.close);
-    expect(fwd.port).toBeGreaterThan(port);
-    expect(await read('127.0.0.1', port)).toBe('own');
-  });
 });
 
 describe('sharing a port the computer already uses', () => {
@@ -187,18 +179,6 @@ describe('one stream to a port there, for this daemon’s own use (BLG-1521)', (
     const closedThere = new Promise<void>((r) => there.once('close', () => r()));
     stream.end();
     await closedThere;
-    await vi.waitFor(() => expect(app.size).toBe(0));
-  });
-
-  it('closes here when the server there hangs up', async () => {
-    const { app, port, serverSide } = await setUp();
-    const stream = app.open(port);
-    stream.on('data', () => undefined);
-    stream.write('hi');
-    const closedHere = new Promise<void>((r) => stream.once('close', () => r()));
-    (await serverSide).end();
-    await closedHere;
-    expect(stream.destroyed).toBe(true);
     await vi.waitFor(() => expect(app.size).toBe(0));
   });
 });

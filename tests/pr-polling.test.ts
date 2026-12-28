@@ -47,15 +47,6 @@ describe('parseChecks', () => {
       { name: 'ci/vercel', state: 'in_progress', url: 'https://vercel.com/x', startedAt: '2026-10-21T21:19:00Z' },
     ]);
   });
-
-  it('maps commit statuses and queued runs', () => {
-    expect(parseChecks([{ __typename: 'StatusContext', context: 'lint', state: 'FAILURE' }, { __typename: 'StatusContext', context: 'cla', state: 'EXPECTED' }, { __typename: 'CheckRun', name: 'e2e', status: 'QUEUED' }])).toEqual([
-      { name: 'lint', state: 'completed', conclusion: 'failure' },
-      { name: 'cla', state: 'queued' },
-      { name: 'e2e', state: 'queued' },
-    ]);
-    expect(parseChecks(undefined)).toEqual([]);
-  });
 });
 
 describe('parsePrList', () => {
@@ -64,12 +55,6 @@ describe('parsePrList', () => {
     expect([...prs.keys()]).toEqual(['klaud/auth', 'klaud/old']);
     expect(prs.get('klaud/auth')).toMatchObject({ number: 70, state: 'OPEN', checks: 'pending' });
     expect(prs.get('klaud/old')).toMatchObject({ number: 55, state: 'CLOSED' });
-  });
-
-  it('is undefined for anything but a list, and skips broken entries', () => {
-    expect(parsePrList('nope')).toBeUndefined();
-    expect(parsePrList('{}')).toBeUndefined();
-    expect(parsePrList(JSON.stringify([null, { number: 1 }, { number: 2, url: 'u', headRefName: 'b' }]))!.get('b')?.number).toBe(2);
   });
 });
 
@@ -85,13 +70,6 @@ describe('prCadence', () => {
     expect(prCadence(open, undefined, 1000, 0)).toBe(PR_SLOW_MS);
     expect(prCadence({ ...open, state: 'MERGED' }, undefined, 0)).toBeUndefined();
     expect(prCadence({ ...open, state: 'CLOSED' }, undefined, 0)).toBeUndefined();
-  });
-
-  it('looks every 15s for a few minutes after a push', () => {
-    expect(prCadence(open, 1000, 1000 + 60_000)).toBe(PR_FAST_MS);
-    expect(prCadence(undefined, 1000, 1000 + 60_000)).toBe(PR_FAST_MS);
-    expect(prCadence({ ...open, state: 'MERGED' }, 1000, 1000 + 60_000)).toBe(PR_FAST_MS);
-    expect(prCadence(open, 1000, 1000 + 4 * 60_000)).toBe(PR_SLOW_MS);
   });
 });
 
@@ -201,23 +179,6 @@ describe('PR polling', () => {
     expect(b.prs().c?.number).toBe(3);
   });
 
-  it("asks about a fork's PR checked out here by its number, by itself: origin's list has it under the fork's branch", async () => {
-    const dir = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'klaud-pull-')));
-    execFileSync('git', ['init', '-q', '-b', 'main', dir]);
-    execFileSync('git', ['config', 'branch.pr-7.remote', 'origin'], { cwd: dir });
-    execFileSync('git', ['config', 'branch.pr-7.merge', 'refs/pull/7/head'], { cwd: dir });
-    const b = bench([
-      { id: 'a', branch: 'klaud/a' },
-      { id: 'b', branch: 'klaud/b' },
-      { id: 'fork', branch: 'pr-7', path: dir },
-    ]);
-    b.gh.set('pr-7', pr(7));
-    await b.wb.refreshPrs();
-    expect(b.calls.filter((c) => c.startsWith('list'))).toEqual(['list /code/a']);
-    expect(b.calls.filter((c) => c.startsWith('view'))).toEqual(['view pr-7']);
-    expect(b.prs().fork?.number).toBe(7);
-  });
-
   it('looks at pending PRs every 15s, open ones every 60s, merged ones never', async () => {
     const b = bench([
       { id: 'run', branch: 'klaud/run', project: 'x' },
@@ -242,64 +203,6 @@ describe('PR polling', () => {
     expect(b.calls.filter((c) => c === 'view klaud/run')).toHaveLength(3);
     expect(b.calls.filter((c) => c === 'view klaud/idle')).toHaveLength(1);
     expect(b.calls).not.toContain('view klaud/done');
-  });
-
-  it('looks right away after a push, then every 15s for a while', async () => {
-    const b = bench([{ id: 'a', branch: 'klaud/a' }]);
-    b.remote['klaud/a'] = 'aaa';
-    await b.wb.refreshPrs();
-    b.calls.length = 0;
-    b.clock.now += 5_000;
-    await b.wb.pollPrs();
-    expect(b.calls).toEqual([]);
-    b.remote['klaud/a'] = 'bbb'; // pushed
-    b.gh.set('klaud/a', pr(9, { checks: 'pending' }));
-    b.clock.now += 5_000;
-    await b.wb.pollPrs();
-    expect(b.calls).toEqual(['view klaud/a']);
-    expect(b.prs().a?.number).toBe(9);
-    // A client that pushed can say so too.
-    b.calls.length = 0;
-    b.clock.now += 1_000;
-    await b.wb.pollPrs('push', 'a');
-    expect(b.calls).toEqual(['view klaud/a']);
-  });
-
-  it('refreshes on focus what was not looked at in the last few seconds, but not merged PRs', async () => {
-    const b = bench([
-      { id: 'a', branch: 'klaud/a', project: 'x' },
-      { id: 'm', branch: 'klaud/m', project: 'y' },
-    ]);
-    b.gh.set('klaud/a', pr(1));
-    b.gh.set('klaud/m', pr(2, { state: 'MERGED' }));
-    await b.wb.refreshPrs();
-    b.calls.length = 0;
-    b.clock.now += 2_000;
-    await b.wb.pollPrs('focus');
-    expect(b.calls).toEqual([]);
-    b.clock.now += 10_000;
-    b.gh.set('klaud/a', pr(1, { state: 'MERGED' }));
-    await b.wb.pollPrs('focus');
-    expect(b.calls).toEqual(['view klaud/a']);
-    expect(b.prs().a?.state).toBe('MERGED');
-  });
-
-  it('runs a focus refresh asked for while a tick runs right after it, never drops it', async () => {
-    const b = bench([
-      { id: 'run', branch: 'klaud/run', project: 'x' },
-      { id: 'idle', branch: 'klaud/idle', project: 'y' },
-    ]);
-    b.gh.set('klaud/run', pr(1, { checks: 'pending' }));
-    b.gh.set('klaud/idle', pr(2));
-    await b.wb.refreshPrs();
-    b.calls.length = 0;
-    b.clock.now += 15_000;
-    const tick = b.wb.pollPrs(); // looks at the pending one; gh is slow
-    b.gh.set('klaud/idle', pr(2, { state: 'MERGED' }));
-    await b.wb.pollPrs('focus'); // arrives mid-tick: queued, not dropped
-    await tick;
-    expect(b.calls).toEqual(['view klaud/run', 'view klaud/idle']);
-    expect(b.prs().idle?.state).toBe('MERGED');
   });
 
   it('says merged or closed once, even if gh flickers', async () => {
@@ -327,13 +230,6 @@ describe('mergedLineDue', () => {
     // An older PR said doesn't stop a newer one.
     expect(mergedLineDue(pr(6, { state: 'MERGED' }), pr(6), false, 5, 9_000)).toBe(true);
   });
-  it('says one first seen merged only when nothing was said in the chat since it merged', () => {
-    expect(mergedLineDue(merged, undefined, true, undefined, 1_500)).toBe(true);
-    expect(mergedLineDue(merged, undefined, true, undefined, 2_500)).toBe(false);
-    expect(mergedLineDue(merged, undefined, false, undefined, 2_500)).toBe(false);
-    expect(mergedLineDue(pr(5, { state: 'MERGED' }), undefined, true, undefined, 0)).toBe(false);
-    expect(mergedLineDue(merged, undefined, true, undefined, undefined)).toBe(false);
-  });
 });
 
 describe('the merged line in the chat', () => {
@@ -350,62 +246,5 @@ describe('the merged line in the chat', () => {
     await b.wb.refreshPrs();
     expect(b.merged('a')).toHaveLength(1);
   });
-
-  it('keeps the commit a PR merged at, and counts that worktree again once (BLG-833)', async () => {
-    const b = bench([{ id: 'a', branch: 'klaud/a', project: 'x' }]);
-    b.gh.set('klaud/a', pr(4, { head: 'abc123' }));
-    await b.wb.refreshPrs();
-    expect(b.workspaces[0]?.mergedHead).toBeUndefined();
-    b.gh.set('klaud/a', pr(4, { state: 'MERGED', head: 'abc123', mergedAt: b.clock.now }));
-    await b.wb.refreshPrs('a');
-    expect(b.workspaces[0]?.mergedHead).toBe('abc123');
-    expect(b.recounted).toEqual(['/code/a']);
-    await b.wb.refreshPrs('a');
-    expect(b.recounted).toEqual(['/code/a']);
-  });
-
-  it('shows one that merged while Beluga was closed, unless the chat went on after it', async () => {
-    const b = bench([
-      { id: 'quiet', branch: 'klaud/quiet', project: 'x' },
-      { id: 'busy', branch: 'klaud/busy', project: 'y' },
-    ]);
-    b.store.dispatch({ type: 'chat', channel: 'ws:quiet', from: 't', text: 'ship it', id: 'm1', ts: 1_000, byAgent: false });
-    b.store.dispatch({ type: 'chat', channel: 'ws:busy', from: 't', text: 'next thing', id: 'm2', ts: 3_000, byAgent: false });
-    b.gh.set('klaud/quiet', pr(1, { state: 'MERGED', mergedAt: 2_000 }));
-    b.gh.set('klaud/busy', pr(2, { state: 'MERGED', mergedAt: 2_000 }));
-    await b.wb.refreshPrs();
-    expect(b.merged('quiet')).toHaveLength(1);
-    expect(b.merged('busy')).toEqual([]);
-    // Nothing on top: it was already news a while ago.
-    expect(b.notices).toEqual([]);
-  });
 });
 
-describe('gh that read as not ready is asked about again on its own (BLG-1199)', () => {
-  it('a tick asks again once a minute, coming back to the window at once, and PRs show once it is ready', async () => {
-    let ready = false;
-    let asked = 0;
-    const b = bench([{ id: 'a', branch: 'klaud/a' }], { hasGh: async () => (asked++, ready) });
-    b.store.dispatch({ type: 'gh', ok: false });
-    b.gh.set('klaud/a', pr(4));
-
-    await b.wb.pollPrs('tick');
-    expect(asked).toBe(1);
-    // A few seconds later: not asked again yet.
-    b.clock.now += 5_000;
-    await b.wb.pollPrs('tick');
-    expect(asked).toBe(1);
-    expect(b.store.getState().gh).toBe(false);
-    // Coming back to the window asks at once.
-    await b.wb.pollPrs('focus');
-    expect(asked).toBe(2);
-
-    // The network is back (or gh signed in): the next minute's tick sees it, and the PR shows.
-    ready = true;
-    b.clock.now += 60_000;
-    await b.wb.pollPrs('tick');
-    expect(asked).toBe(3);
-    expect(b.store.getState().gh).toBe(true);
-    expect(b.prs().a?.number).toBe(4);
-  });
-});

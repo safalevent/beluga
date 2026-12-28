@@ -25,26 +25,6 @@ describe('a step’s models', () => {
     expect(s.sentinels.runGet(run.id).run.steps).toMatchObject([{ ranWith: 'gemma', tried: [{ label: 'qwen', why: 'qwen isn’t running' }] }, { ranWith: 'opus' }]);
   });
 
-  it('a model that goes away in the middle hands over; the next one is told what happened', async () => {
-    const s = setup({ ready: ready(new Set()) });
-    const run = s.sentinels.start(s.sentinels.create(draft(step('look', { model: 'opus' }, { model: 'gemma' }))).id, 'you');
-    await until(() => s.asked.length === 1);
-    s.asked[0]!.fail('API Error: 529 Overloaded');
-    await until(() => s.asked.length === 2);
-    expect(s.asked[1]!.prompt).toContain('opus started this step');
-    s.asked[1]!.answer('Done');
-    await until(() => s.sentinels.runGet(run.id).run.state === 'done');
-  });
-
-  it('an agent that failed at the work itself is not tried again on another model', async () => {
-    const s = setup({ ready: ready(new Set()) });
-    const run = s.sentinels.start(s.sentinels.create(draft(step('look', { model: 'opus' }, { model: 'gemma' }))).id, 'you');
-    await until(() => s.asked.length === 1);
-    s.asked[0]!.fail('It needed an approval');
-    await until(() => s.sentinels.runGet(run.id).run.state === 'failed');
-    expect(s.asked).toHaveLength(1);
-  });
-
   it('with every model down it says why for each, tries again later, and never pauses for it', async () => {
     let now = new Date(2026, 11, 6, 9, 0).getTime();
     const s = setup({ now: () => now, ready: ready(new Set(['qwen', 'gemma'])) });

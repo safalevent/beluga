@@ -42,7 +42,7 @@ export async function execHere(ask: ExecAsk, deps: ExecDeps): Promise<ShellReply
   if (mentionsSecret(ask.command)) return { ok: false, error: 'Beluga never runs commands that touch secrets (.env files, keys, credentials)' };
   const dir = ask.cwd ? expandPath(ask.cwd, home) : home;
   const cwd = await fs.realpath(dir).catch(() => dir);
-  if (isSecretPath(dir) || isSecretPath(cwd)) return { ok: false, error: 'That folder holds secrets, so Beluga never runs commands there' };
+  if (isSecretPath(dir, cwd) || isSecretPath(cwd, cwd)) return { ok: false, error: 'That folder holds secrets, so Beluga never runs commands there' };
   const info = await fs.stat(cwd).catch(() => undefined);
   if (!info?.isDirectory()) return { ok: false, error: `There is no folder at ${ask.cwd ?? dir}` };
   const seconds = Math.min(deps.maxSeconds ?? MAX_SHELL_SECONDS, Math.max(1, Math.round(ask.timeoutSec ?? DEFAULT_SECONDS)));

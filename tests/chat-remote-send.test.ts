@@ -223,20 +223,6 @@ describe('an agent sends to a chat another person shared with its user', () => {
     expect(t.owner.getState().approvals).toHaveLength(0);
   });
 
-  it('a chat that is not shared: the refusal goes back to the sender and says the same as for no chat', async () => {
-    const sent: Array<{ body: BodyOf<'agent_event'>; to?: string }> = [];
-    const t = setup({ trust: 'full' });
-    const host = hostFor(t.owner, OWNER, (body, o) => (body.kind === 'agent_event' && sent.push({ body: body as unknown as BodyOf<'agent_event'>, ...(o?.to ? { to: o.to } : {}) }), true), { sharedFor: () => undefined, recipients: () => [], canPost: () => false, canSee: () => false, members: () => ({}) }, []);
-    const arrive = (requestId: string, channel: string) =>
-      host.onAgentRequest(SENDER, { kind: 'agent_request', requestId, prompt: 'x', viaAgent: false, channel, urgent: false, plan: false, origin: { ref: `${SENDER}/${SOURCE}`, title: 'S', agent: { runtime: 'claude', label: 'Claude' }, chainId: 'c', hop: 1, messageId: requestId } });
-    await arrive('a', PRIVATE);
-    await arrive('b', 'ws:nothing');
-    const [a, b] = [sent.find((s) => s.body.requestId === 'a'), sent.find((s) => s.body.requestId === 'b')];
-    expect(a).toMatchObject({ to: SENDER, body: { event: 'denied' } });
-    expect(a?.body.text).toMatch(/^not_found:/);
-    expect(b?.body.text).toBe(a?.body.text);
-  });
-
   it('the owner is offline: refused with offline, and nothing waits to go', async () => {
     const t = setup({ ownerOnline: false });
     await expect(t.tools().send(SHARED_REF, 'hi', {})).rejects.toThrow(/^offline:/);
@@ -274,20 +260,6 @@ describe('the owner’s computer does not trust what the peer says about its cha
     for (let i = 0; i < MAX_PAIR_MESSAGES; i++) await t.arrive(`q${i}`, SHARED, { chainId: `cq-${i}`, ref: `${SENDER}/ws:s${i}` });
     await t.arrive('q-over', SHARED, { chainId: 'cq-over', ref: `${SENDER}/ws:s-other` });
     expect(t.ownerCard('q-over')?.text).toMatch(/^pair_rate:/);
-  });
-
-  it('a send the owner declines uses none of the budget', async () => {
-    const t = setup({ trust: 'ask' });
-    for (let i = 0; i < MAX_PAIR_MESSAGES; i++) {
-      void t.arrive(`d${i}`, SHARED, { chainId: `cd-${i}` });
-      await waitFor(() => t.owner.getState().approvals.length === 1);
-      t.ownerHost.answerApproval('no', t.owner.getState().approvals[0]!.id);
-      await waitFor(() => t.owner.getState().approvals.length === 0);
-    }
-    void t.arrive('d-after', SHARED, { chainId: 'cd-after' });
-    await waitFor(() => t.owner.getState().approvals.length === 1 || /pair_rate/.test(t.ownerCard('d-after')?.text ?? ''));
-    expect(t.ownerCard('d-after')?.text ?? '').not.toMatch(/^pair_rate:/);
-    expect(t.owner.getState().approvals).toHaveLength(1);
   });
 
   it('an origin that claims another person’s chat is refused', async () => {

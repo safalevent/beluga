@@ -50,7 +50,12 @@ export const REMOVE_MS = 60_000;
 /** Docker Desktop on a Mac names bind mounts from the Mac under /host_mnt. */
 const hostPath = (p: string): string => p.replace(/^\/host_mnt(?=\/)/, '');
 
-const inside = (p: string, dir: string): boolean => p === dir || p.startsWith(dir.endsWith('/') ? dir : `${dir}/`);
+/** By the computer's own rules for paths: `\` and any letter case on Windows. */
+const inside = (p: string, dir: string): boolean => {
+  if (!path.isAbsolute(p)) return false;
+  const rel = path.relative(dir, p);
+  return rel === '' || (rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
+};
 
 /** The folder as given and as it really is (/var is /private/var on a Mac). */
 export function spellings(dir: string): string[] {

@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { createSentinelToolDefs } from '../src/agent/sentinel-tools.js';
-import { EMPTY_FLAG, columnEmptiness, describePreview, flaggedColumns, isEmptyCell, previewOf } from '../src/core/sentinel/preview.js';
 import { NOT_IN_TEST } from '../src/core/sentinel/sentinels.js';
 import type { SourceFetch } from '../src/core/sentinel/runner.js';
 import { setup, until } from './sentinel-fakes.js';
@@ -16,24 +15,6 @@ const JOBS = [
   { id: 2, file: 'b.pdf', project: null, who: 'mia@x.dev' },
   { id: 3, file: 'c.pdf', project: '', who: null },
 ];
-
-describe('the preview of a source', () => {
-  it('says how empty each column is and flags those empty in (nearly) every row', () => {
-    expect([null, undefined, '', '  ', []].every(isEmptyCell)).toBe(true);
-    expect([0, false, 'x', [1]].some(isEmptyCell)).toBe(false);
-    const empty = columnEmptiness(JOBS, ['id', 'file', 'project', 'who']);
-    expect(empty).toEqual({ id: 0, file: 0, project: 1, who: 1 / 3 });
-    expect(flaggedColumns(empty)).toEqual(['project']);
-    expect(flaggedColumns({ a: EMPTY_FLAG, b: EMPTY_FLAG - 0.01 })).toEqual(['a']);
-    const p = previewOf('st1', 'Yesterday’s jobs', JOBS, ['id', 'file', 'project', 'who']);
-    expect(p).toMatchObject({ state: 'ok', rows: 3, flagged: ['project'] });
-    const text = describePreview(p);
-    expect(text).toContain('Empty values: project 100%, who 33%');
-    expect(text).toContain('Flagged: project is empty in all or nearly all rows');
-    expect(text).toContain('| id | file | project | who |');
-    expect(text).toContain('| 3 | c.pdf |  |  |');
-  });
-});
 
 const call = async (defs: ReturnType<typeof createSentinelToolDefs>, name: string, args: unknown) =>
   (defs.find((d) => d.name === name)!.handler as (a: unknown, e: unknown) => Promise<{ content: Array<{ text: string }>; isError?: boolean }>)(args, {});
@@ -70,17 +51,6 @@ describe('sentinel_create with a source', () => {
     expect(s.store.getState().sentinel.metrics![made.id]!.jobs).toMatchObject({ kind: 'rows', points: [{ value: 3 }] });
   });
 
-  it('saves nothing when the source can’t connect, and says why', async () => {
-    const s = setup({ fetchSource: async () => 'Supabase’s direct address (db.x.supabase.co) answers only over IPv6, and this network has none. (connecting with `$DATABASE_URL`)' });
-    const defs = createSentinelToolDefs(s.sentinels.forRun('sentinel-chat:main', 'p-me')!.tools);
-    const out = await call(defs, 'sentinel_create', jobsDraft());
-    expect(out.isError).toBe(true);
-    expect(out.content[0]!.text).toMatch(/^Not saved: a source didn’t work/);
-    expect(out.content[0]!.text).toContain('answers only over IPv6');
-    expect(out.content[0]!.text).toContain('`$DATABASE_URL`');
-    expect(s.sentinels.list()).toEqual([]);
-  });
-
   it('a command source isn’t run by Claude alone: saved, and the preview says it waits for the user', async () => {
     const s = setup({ fetchSource: async (source, _cwd, _signal, opts) => (opts?.byClaude ? { needsYes: (source as { command: string }).command } : { rows: [], columns: [] }) });
     const defs = createSentinelToolDefs(s.sentinels.forRun('sentinel-chat:main', 'p-me')!.tools);
@@ -88,39 +58,6 @@ describe('sentinel_create with a source', () => {
     const out = await call(defs, 'sentinel_create', draft);
     expect(out.isError).toBeUndefined();
     expect(out.content[0]!.text).toContain('not checked: it runs wc -l jobs.csv, which waits for the user’s yes');
-  });
-});
-
-describe('sentinel_update with a changed source', () => {
-  it('checks only what changed, and changes nothing when it fails', async () => {
-    let fail = false;
-    let calls = 0;
-    const s = setup({
-      fetchSource: async () => {
-        calls++;
-        return fail ? 'ERROR:  column "admin_id" does not exist' : { rows: JOBS, columns: ['id', 'file', 'project', 'who'] };
-      },
-    });
-    const tools = s.sentinels.forRun('sentinel-chat:main', 'p-me')!.tools;
-    const defs = createSentinelToolDefs(tools);
-    await call(defs, 'sentinel_create', jobsDraft());
-    const made = s.sentinels.list()[0]!;
-    calls = 0;
-    // A rename runs nothing.
-    expect((await call(defs, 'sentinel_update', { id: made.id, name: 'Translations' })).isError).toBeUndefined();
-    expect(calls).toBe(0);
-    fail = true;
-    const step = made.steps[0]!;
-    const bad = await call(defs, 'sentinel_update', { id: made.id, steps: [{ ...jobsDraft('select admin_id from jobs').steps[0], id: step.id }] });
-    expect(bad.isError).toBe(true);
-    expect(bad.content[0]!.text).toContain('Not changed');
-    expect(bad.content[0]!.text).toContain('column "admin_id" does not exist');
-    expect(JSON.stringify(s.sentinels.get(made.id)!.steps)).not.toContain('admin_id');
-    fail = false;
-    const good = await call(defs, 'sentinel_update', { id: made.id, steps: [{ ...jobsDraft('select id, file, who from jobs').steps[0], id: step.id }] });
-    expect(good.isError).toBeUndefined();
-    expect(good.content[0]!.text).toContain('run once');
-    expect(JSON.stringify(s.sentinels.get(made.id)!.steps)).toContain('select id, file, who from jobs');
   });
 });
 

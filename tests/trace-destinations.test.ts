@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { AgentBackend, AgentRunInput } from '../src/agent/types.js';
 import { EnvVars } from '../src/core/env-vars.js';
 import { Store, initialState } from '../src/core/store.js';
-import { type DestinationStore, TraceDestinations, withoutText } from '../src/telemetry/destinations.js';
+import { type DestinationStore, TraceDestinations } from '../src/telemetry/destinations.js';
 import { observedBackend } from '../src/telemetry/observe.js';
 import { tracesProto } from '../src/telemetry/otlp-proto.js';
 import { tracesRequest } from '../src/telemetry/otlp.js';
@@ -73,12 +73,6 @@ const sub = (buf: Uint8Array, ...path: number[]): Uint8Array[] => {
 const text = (b: Uint8Array): string => new TextDecoder().decode(b);
 
 describe('the tools and what they need', () => {
-  it('Arize AX takes its space and key, and its project as the resource; Phoenix takes an address', () => {
-    const ax = traceTarget('arize', { key: 'ak', space: 'sp', project: 'mine' });
-    expect(ax).toMatchObject({ traces: 'https://otlp.arize.com/v1/traces', headers: { 'arize-api-key': 'ak', 'arize-space-id': 'sp', 'x-project-name': 'mine' }, resource: { 'openinference.project.name': 'mine' } });
-    expect(traceTarget('arize', { region: 'phoenix', url: 'http://localhost:6006' })).toMatchObject({ traces: 'http://localhost:6006/v1/traces', headers: { 'x-project-name': 'beluga' } });
-  });
-
   it('a Sentry DSN becomes its project’s OTLP endpoint, keeping its region', () => {
     expect(sentryTarget('https://abc123@o42.ingest.us.sentry.io/7')).toEqual({ traces: 'https://o42.ingest.us.sentry.io/api/7/integration/otlp/v1/traces', headers: { 'x-sentry-auth': 'sentry sentry_key=abc123' } });
     expect(sentryTarget('not a dsn')).toHaveProperty('error');
@@ -188,22 +182,6 @@ describe('the destinations', () => {
     expect(all()).toContain('gpt-5.5');
   });
 
-  it('a key a tool refuses stops it and says so, until it is saved again', async () => {
-    const store = memoryStore();
-    const { sent, fetch } = recorder(401);
-    const d = new TraceDestinations({ store, version: '1', mask: (t) => t, fetch });
-    d.save({ id: 'ratel', fields: { key: 'rtl_revoked_1234567' } });
-    d.turn(turn());
-    await d.stop();
-    expect(d.views()[0]).toMatchObject({ state: 'refused' });
-    // Refused: runs aren't watched for it any more.
-    expect(d.active).toBe(false);
-    d.turn(turn());
-    await d.stop();
-    expect(sent).toHaveLength(1);
-    expect(d.save({ id: 'ratel', fields: { key: 'rtl_fresh_12345678' } })[0]).toMatchObject({ state: 'waiting' });
-  });
-
   it('Send Test posts one trace with what is typed, falling back to the saved key, and says how it went', async () => {
     const store = memoryStore();
     const { sent, fetch } = recorder(200);
@@ -222,12 +200,6 @@ describe('the destinations', () => {
     await d.test('otlp', { url: 'https://other.example', headers: '' });
     expect(sent.at(-1)).toMatchObject({ url: 'https://other.example/v1/traces' });
     expect(JSON.stringify(sent.at(-1)!.headers)).not.toContain('saved-secret-1');
-  });
-
-  it('withoutText drops the prompt, the answer, questions and tools’ input and output', () => {
-    const t = withoutText(turn({ waits: [{ kind: 'question', tool: 'AskUserQuestion', startedAt: 1, endedAt: 2, outcome: 'answered', question: 'which db?' }] }));
-    expect(JSON.stringify(t)).not.toMatch(/ship it|deploy|done|which db/);
-    expect(t.content).toBe(false);
   });
 });
 

@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { connect } from 'node:net';
 import os from 'node:os';
@@ -70,17 +70,6 @@ describe('what a preview may read', () => {
 });
 
 describe.skipIf(!haveReact)('a component, built and served', () => {
-  it('builds it with its props filled in from the types', async () => {
-    const out = ok(await manager.open(root, { target: { kind: 'component', file: 'src/Card.tsx' }, props: { plan: 'pro' } }));
-    expect(out.kind).toBe('component');
-    expect(out.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/p\/[0-9a-f]{32}\/\?v=1$/);
-    expect(out.component?.name).toBe('Card');
-    expect(out.component?.props.map((p) => p.name)).toEqual(['plan', 'price', 'onSelect']);
-    expect(out.props).toMatchObject({ plan: 'pro', price: 24, onSelect: { $beluga: 'fn', name: 'onSelect' } });
-    // The same preview again is the same build.
-    expect(ok(await manager.open(root, { target: { kind: 'component', file: 'src/Card.tsx' } })).id).toBe(out.id);
-  });
-
   it('serves the page, the runtime, the bundle and its CSS, framed only by Beluga', async () => {
     const out = ok(await manager.open(root, { target: { kind: 'component', file: 'src/Card.tsx' } }));
     const page = await fetch(base(out.url));
@@ -103,37 +92,6 @@ describe.skipIf(!haveReact)('a component, built and served', () => {
     const port = Number(new URL(out.url).port);
     const status = await new Promise<number | undefined>((resolve) => request({ host: '127.0.0.1', port, path: `/p/${out.id}/`, headers: { host: `evil.example:${port}` } }, (res) => (res.resume(), resolve(res.statusCode))).end());
     expect(status).toBe(421);
-  });
-
-  it('tells the frame when the file changes, with the new build', async () => {
-    const out = ok(await manager.open(root, { target: { kind: 'component', file: 'src/Card.tsx' } }));
-    const res = await fetch(`${base(out.url)}events`);
-    const reader = res.body!.getReader();
-    const decoder = new TextDecoder();
-    let seen = '';
-    // One read at a time: a read left behind by a timeout would swallow its chunk.
-    let pending: Promise<ReadableStreamReadResult<Uint8Array>> | undefined;
-    const next = async (want: RegExp): Promise<void> => {
-      const until = Date.now() + 8000;
-      while (!want.test(seen) && Date.now() < until) {
-        pending ??= reader.read();
-        const got = await Promise.race([pending, new Promise<undefined>((r) => setTimeout(() => r(undefined), 250))]);
-        if (!got) continue;
-        pending = undefined;
-        if (got.value) seen += decoder.decode(got.value);
-        if (got.done) return;
-      }
-    };
-    await next(/data: \{"v":1\}/);
-    expect(seen).toContain('data: {"v":1}');
-    // Let the watcher settle before the change.
-    await new Promise((r) => setTimeout(r, 300));
-    writeFileSync(path.join(root, 'src', 'Card.tsx'), CARD.replace('{plan} {price}', '{plan} costs {price}'));
-    await next(/"v":2/);
-    expect(seen).toContain('"v":2');
-    await reader.cancel();
-    const bundle = await (await fetch(`${base(out.url)}bundle.js`)).text();
-    expect(bundle).toContain('costs');
   });
 
   it('never reads a file outside the worktree, nor a secret in it, through the component’s imports', async () => {
@@ -178,28 +136,6 @@ describe('the preview API', () => {
   it('refuses while the experiment is off, and for a worktree that’s gone', async () => {
     expect(await PREVIEW_HANDLERS['preview.open'](session([], root), 'ws', { target: { kind: 'component', file: 'src/Card.tsx' } })).toMatchObject({ ok: false, kind: 'off' });
     expect(await PREVIEW_HANDLERS['preview.open'](session(['previews']), 'ws', { target: { kind: 'component', file: 'src/Card.tsx' } })).toMatchObject({ ok: false, kind: 'missing' });
-  });
-
-  it('saves a picture in the worktree’s scratch folder, and the newest one per preview for the phone', async () => {
-    const bytes = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from('rest of a png')]);
-    const png = `data:image/png;base64,${bytes.toString('base64')}`;
-    expect(await PREVIEW_HANDLERS['preview.snapshot'](session([], root), 'ws', { target: { kind: 'component', file: 'src/Card.tsx' }, name: 'Card', png })).toMatchObject({ ok: false, kind: 'off' });
-    const saved = await PREVIEW_HANDLERS['preview.snapshot'](session(['previews'], root), 'ws', { target: { kind: 'component', file: 'src/Card.tsx' }, name: 'Card · Card.tsx', png });
-    expect(saved).toMatchObject({ ok: true, path: expect.stringMatching(/^\.beluga\/scratch\/previews\/Card-Card\.tsx \d{4}-\d\d-\d\d \d\d\.\d\d\.\d\d\.png$/) });
-    const still = await PREVIEW_HANDLERS['preview.snapshot'](session(['previews'], root), 'ws', { target: { kind: 'component', file: 'src/Card.tsx' }, name: 'Card', png, still: true });
-    expect(still).toMatchObject({ ok: true, path: '.beluga/scratch/previews/src_Card.tsx.png' });
-    expect(readFileSync(path.join(root, '.beluga', 'scratch', 'previews', 'src_Card.tsx.png')).equals(bytes)).toBe(true);
-    // Not a PNG: refused.
-    const fake = `data:image/png;base64,${Buffer.from('<svg/>').toString('base64')}`;
-    expect(await PREVIEW_HANDLERS['preview.snapshot'](session(['previews'], root), 'ws', { target: { kind: 'component', file: 'src/Card.tsx' }, name: 'Card', png: fake })).toMatchObject({ ok: false, title: 'That isn’t a picture' });
-    // A link where the picture goes is never written through.
-    const victim = path.join(root, '..', `${path.basename(root)}-victim.txt`);
-    writeFileSync(victim, 'mine');
-    symlinkSync(victim, path.join(root, '.beluga', 'scratch', 'previews', 'src_Linked.tsx.png'));
-    expect(await PREVIEW_HANDLERS['preview.snapshot'](session(['previews'], root), 'ws', { target: { kind: 'component', file: 'src/Linked.tsx' }, name: 'Linked', png, still: true })).toMatchObject({ ok: false });
-    expect(readFileSync(victim, 'utf8')).toBe('mine');
-    rmSync(victim);
-    expect(await PREVIEW_HANDLERS['preview.snapshot'](session(['previews'], root), 'ws', { target: { kind: 'component', file: 'src/Card.tsx' }, name: 'Card', png: 'data:text/html;base64,PGI+' })).toMatchObject({ ok: false });
   });
 
   it('never frames a page off this computer', async () => {

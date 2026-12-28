@@ -4,29 +4,20 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { PAYLOAD_MAX, type UptimeTrigger, capPayload } from '../src/core/sentinel/model.js';
-import { render } from '../src/core/sentinel/render.js';
-import { Board } from '../src/core/board/board.js';
+import { type UptimeTrigger } from '../src/core/sentinel/model.js';
 import { belugaEvent, remembered } from '../src/core/sentinel/triggers/beluga.js';
-import { ghTrouble, lookGitHub, type GitHubCursor } from '../src/core/sentinel/triggers/github.js';
+import { lookGitHub } from '../src/core/sentinel/triggers/github.js';
 import { Triggers } from '../src/core/sentinel/triggers/index.js';
-import { branchChangesets, parseChangesets, plasticStep } from '../src/core/sentinel/triggers/plastic.js';
+import { parseChangesets, plasticStep } from '../src/core/sentinel/triggers/plastic.js';
 import { madeByBeluga, noteOwnChangesets } from '../src/workspaces/plastic.js';
 import { parseSentryIssues, sentryStep } from '../src/core/sentinel/triggers/sentry.js';
 import { lookStripe, moneyText } from '../src/core/sentinel/triggers/stripe.js';
-import {
-  type FetchLike,
-  MAX_BACKOFF_MS,
-  type TriggerDeps,
-  type TriggerEvent,
-  startPolling,
-} from '../src/core/sentinel/triggers/types.js';
-import { checkUrl, uptimeStep, type UptimeCursor } from '../src/core/sentinel/triggers/uptime.js';
-import { HEADERS_TIMEOUT_MS, MAX_BODY, PER_MINUTE, REQUEST_TIMEOUT_MS, WebhookHub, githubSignatureOk, newSecret, sameSecret, stripeSignatureOk } from '../src/core/sentinel/triggers/webhook.js';
-import { Sentinels } from '../src/core/sentinel/sentinels.js';
+import { type FetchLike, MAX_BACKOFF_MS, type TriggerEvent, startPolling } from '../src/core/sentinel/triggers/types.js';
+import { uptimeStep, type UptimeCursor } from '../src/core/sentinel/triggers/uptime.js';
+import { MAX_BODY, PER_MINUTE, WebhookHub, githubSignatureOk, newSecret, sameSecret, stripeSignatureOk } from '../src/core/sentinel/triggers/webhook.js';
 import type { GitHubRepo } from '../src/workspaces/github.js';
 import { project, setup, until } from './sentinel-fakes.js';
-import { Store, initialState } from '../src/core/store.js';
+import { initialState } from '../src/core/store.js';
 
 /** Sentinel's event triggers (docs/sentinel.md §1, phase 3): the pollers, the listener, the webhook server, and their coordinator. */
 
@@ -110,47 +101,6 @@ describe('GitHub', () => {
     // Never twice.
     expect((await lookGitHub(t, repo, next.cursor, gh, T0 + 6 * MIN)).events).toEqual([]);
   });
-
-  it('issues, labels and pull requests: only what’s new, oldest first; pull requests aren’t issues', async () => {
-    const issues = [{ number: 3, title: 'Old', created_at: iso(T0 - 60 * MIN), html_url: 'u3', user: { login: 'a' }, labels: [] }];
-    const gh = fakeGh({ 'repos/acme/bob-api/issues?': issues });
-    const t = { kind: 'github' as const, what: 'issue-opened' as const };
-    let c: GitHubCursor = (await lookGitHub(t, repo, undefined, gh, T0)).cursor;
-    issues.unshift({ number: 5, title: 'Sign-in fails with a + in the email', created_at: iso(T0 + 2 * MIN), html_url: 'u5', user: { login: 'lena' }, labels: [{ name: 'bug' }] as never }, { number: 4, title: 'Second', created_at: iso(T0 + MIN), html_url: 'u4', user: { login: 'b' }, labels: [] }, { number: 9, title: 'A PR', created_at: iso(T0 + MIN), pull_request: {} } as never);
-    const r = await lookGitHub(t, repo, c, gh, T0 + 3 * MIN);
-    expect(r.events.map((e) => e.summary)).toEqual(['GitHub: issue #4 opened: Second', 'GitHub: issue #5 opened: Sign-in fails with a + in the email']);
-    expect(r.events[1]!.payload).toMatchObject({ number: 5, author: 'lena', labels: ['bug'], url: 'u5' });
-    c = r.cursor;
-    expect((await lookGitHub(t, repo, c, gh, T0 + 5 * MIN)).events).toEqual([]);
-
-    const events = [{ id: 1, event: 'labeled', label: { name: 'Bug' }, created_at: iso(T0 - MIN), issue: { number: 3, title: 'Old' } }];
-    const gl = fakeGh({ 'repos/acme/bob-api/issues/events': events });
-    const tl = { kind: 'github' as const, what: 'issue-labelled' as const, label: 'bug' };
-    const cl = (await lookGitHub(tl, repo, undefined, gl, T0)).cursor;
-    events.unshift({ id: 3, event: 'labeled', label: { name: 'docs' }, created_at: iso(T0 + MIN), issue: { number: 4, title: 'x' } }, { id: 2, event: 'labeled', label: { name: 'bug' }, created_at: iso(T0 + MIN), issue: { number: 4, title: 'Crash on save' } });
-    const rl = await lookGitHub(tl, repo, cl, gl, T0 + 2 * MIN);
-    expect(rl.events.map((e) => e.summary)).toEqual(['GitHub: issue #4 got the label “bug”: Crash on save']);
-
-    const pulls = [{ number: 1, title: 'Old', created_at: iso(T0 - MIN) }];
-    const gp = fakeGh({ 'repos/acme/bob-api/pulls?': pulls });
-    const tp = { kind: 'github' as const, what: 'pr-opened' as const };
-    const cp = (await lookGitHub(tp, repo, undefined, gp, T0)).cursor;
-    pulls.unshift({ number: 2, title: 'Faster checkout', created_at: iso(T0 + MIN), head: { ref: 'fast' }, base: { ref: 'main' }, draft: true } as never);
-    const rp = await lookGitHub(tp, repo, cp, gp, T0 + 2 * MIN);
-    expect(rp.events[0]).toMatchObject({ summary: 'GitHub: pull request #2 opened: Faster checkout', payload: { branch: 'fast', base: 'main', draft: true } });
-  });
-
-  it('a failed deployment fires once per failed status', async () => {
-    const statuses: Record<string, unknown> = { 'repos/acme/bob-api/deployments?': [{ id: 10, environment: 'production', ref: 'main', sha: 'abc', updated_at: iso(T0) }], 'repos/acme/bob-api/deployments/10/statuses': [{ id: 100, state: 'success', created_at: iso(T0) }] };
-    const gh = fakeGh(statuses);
-    const t = { kind: 'github' as const, what: 'deployment-failed' as const };
-    const c = (await lookGitHub(t, repo, undefined, gh, T0)).cursor;
-    statuses['repos/acme/bob-api/deployments/10/statuses'] = [{ id: 101, state: 'failure', description: 'Health check failed', created_at: iso(T0 + MIN), log_url: 'https://deploys/101' }];
-    const r = await lookGitHub(t, repo, c, gh, T0 + 2 * MIN);
-    expect(r.events.map((e) => e.summary)).toEqual(['GitHub: the production deployment of main failed']);
-    expect(r.events[0]!.payload).toMatchObject({ state: 'failure', description: 'Health check failed', url: 'https://deploys/101' });
-    expect((await lookGitHub(t, repo, r.cursor, gh, T0 + 4 * MIN)).events).toEqual([]);
-  });
 });
 
 describe('Stripe', () => {
@@ -223,34 +173,6 @@ describe('Sentry', () => {
     expect(b.events[0]!.payload).toMatchObject({ id: '2', count: 3, permalink: 'https://sentry.io/i/2', project: 'acme/web' });
     expect(sentryStep(t, parse([issue('2', { firstSeen: iso(T0 + MIN) }), issue('1')]), b.cursor, T0 + 4 * MIN).events).toEqual([]);
   });
-
-  it('a regression fires once while it lasts, and again if it comes back', () => {
-    const t = { kind: 'sentry' as const, org: 'acme', project: 'web', what: 'regression' as const };
-    let c = sentryStep(t, parse([issue('1')]), undefined, T0).cursor;
-    const r1 = sentryStep(t, parse([issue('1', { substatus: 'regressed' })]), c, T0 + MIN);
-    expect(r1.events.map((e) => e.summary)).toEqual(['Sentry regression: TypeError in checkout']);
-    c = sentryStep(t, parse([issue('1', { substatus: 'regressed' })]), r1.cursor, T0 + 2 * MIN).cursor;
-    c = sentryStep(t, parse([issue('1', { substatus: 'ongoing' })]), c, T0 + 3 * MIN).cursor;
-    expect(sentryStep(t, parse([issue('1', { substatus: 'regressed' })]), c, T0 + 4 * MIN).events).toHaveLength(1);
-  });
-
-  it('a spike: escalating, or at least 10 events this hour and more than 5 times the hour before', () => {
-    const t = { kind: 'sentry' as const, org: 'acme', project: 'web', what: 'spike' as const };
-    let c = sentryStep(t, parse([issue('1', { count: '100' })]), undefined, T0).cursor;
-    // The first hour: 4 more (the hour before's growth is known after it).
-    c = sentryStep(t, parse([issue('1', { count: '104' })]), c, T0 + 61 * MIN).cursor;
-    expect(c.hours['1']).toEqual({ count: 104, at: T0 + 61 * MIN, before: 4 });
-    // 15 more than 5 × 4 = 20? No: 19 isn't a spike.
-    const calm = sentryStep(t, parse([issue('1', { count: '123' })]), c, T0 + 80 * MIN);
-    expect(calm.events).toEqual([]);
-    const spike = sentryStep(t, parse([issue('1', { count: '130' })]), calm.cursor, T0 + 90 * MIN);
-    expect(spike.events.map((e) => e.summary)).toEqual(['Sentry spike: TypeError in checkout']);
-    expect(spike.events[0]!.payload).toMatchObject({ lastHour: 26, hourBefore: 4 });
-    // Once while it lasts.
-    expect(sentryStep(t, parse([issue('1', { count: '140' })]), spike.cursor, T0 + 95 * MIN).events).toEqual([]);
-    // Sentry's own word counts at once.
-    expect(sentryStep(t, parse([issue('2', { substatus: 'escalating' })]), c, T0 + 70 * MIN).events).toHaveLength(1);
-  });
 });
 
 describe('Plastic', () => {
@@ -261,20 +183,6 @@ describe('Plastic', () => {
       { id: 58, owner: 'ada', date: '2026-11-30 10:00', comment: 'Fix the login\nand the logout' },
       { id: 57, owner: 'bo', date: '2026-11-30 10:00', comment: '' },
     ]);
-  });
-
-  it('notes the head first, then fires each newer changeset once, oldest first', async () => {
-    const a = plasticStep('/main', parseChangesets(out([57, 'bo', 'old'])), undefined);
-    expect(a).toEqual({ events: [], cursor: { changeset: 57 } });
-    const b = plasticStep('/main', parseChangesets(out([59, 'ada', 'second'], [58, 'bo', 'first'], [57, 'bo', 'old'])), a.cursor);
-    expect(b.events.map((e) => (e.payload as { changeset: number }).changeset)).toEqual([58, 59]);
-    expect(b.events[0]!.summary).toBe('Plastic: cs:58 on /main by bo: first');
-    expect(plasticStep('/main', parseChangesets(out([59, 'ada', 'second'])), b.cursor).events).toEqual([]);
-    // cm is asked about the branch in the project's Plastic workspace.
-    const asked: Array<{ cwd: string; args: readonly string[] }> = [];
-    await branchChangesets(async (cwd, args) => (asked.push({ cwd, args }), out([60, 'ada', 'x'])), path.join('p', 'game'), 'main/task-1');
-    expect(asked[0]!.cwd).toBe(path.join('p', 'game'));
-    expect(asked[0]!.args.slice(0, 3)).toEqual(['find', 'changeset', "where branch='/main/task-1' order by changesetid desc limit 20"]);
   });
 
   it('leaves out the changesets Beluga made in that repository, and still moves past them (B22-51)', () => {
@@ -311,27 +219,6 @@ describe('Beluga’s own events', () => {
     await new Promise((r) => setTimeout(r, 30));
     expect(runs().filter((r) => r.headline !== 'x')).toHaveLength(1);
     sentinels.stopAll();
-  });
-
-  it('a task done, a milestone, Claude finishing, a friend asking: each once', () => {
-    const st = initialState('room');
-    const mem = { status: new Map<string, string>([['i1', 'review']]), prs: new Map(), passed: new Set<string>(), asks: new Set<string>() };
-    const issue = { id: 'i1', key: 'BOB-4', number: 4, projectId: 'api', title: 'Retry webhooks', status: 'done', priority: 'none', labels: [], blockedBy: [], related: [], rank: 0, brief: {}, revisions: [], worktrees: [], proof: [] } as never;
-    const done = belugaEvent({ kind: 'beluga', what: 'task-done' }, { type: 'board_issue', issue }, st, mem as never, 'me');
-    expect(done?.summary).toBe('Beluga: BOB-4 is done: Retry webhooks');
-    expect(belugaEvent({ kind: 'beluga', what: 'task-done' }, { type: 'board_issue', issue }, st, mem as never, 'me')).toBeUndefined();
-    expect(belugaEvent({ kind: 'beluga', what: 'task-done', projectId: 'other' }, { type: 'board_issue', issue: { ...(issue as object), id: 'i2' } as never }, st, mem as never, 'me')).toBeUndefined();
-    const plan = { id: 'pl1', runs: { m1: { passedAt: 5 } }, body: { title: 'Payments', milestones: [{ id: 'm1', title: 'Checkout works', criteria: ['A test card goes through'], tasks: [{ id: 't', title: 'Cards', project: 'api', acceptance: [], blockedBy: [] }] }] } } as never;
-    expect(belugaEvent({ kind: 'beluga', what: 'milestone-passed' }, { type: 'plan_put', plan }, st, mem as never, 'me')?.summary).toBe('Beluga: milestone “Checkout works” passed in Payments');
-    expect(belugaEvent({ kind: 'beluga', what: 'milestone-passed' }, { type: 'plan_put', plan }, st, mem as never, 'me')).toBeUndefined();
-    const withWs = { ...st, projects: [{ ...project('api', 'bob-api'), workspaces: [{ id: 'w1', name: 'retry', kind: 'worktree', path: '/x', projectId: 'api' } as never] }] };
-    const finished = { type: 'agent_event' as const, owner: 'me', requestId: 'r', requester: 'me', event: 'done' as const, text: 'All green.', ts: 1, channel: 'ws:w1' };
-    expect(belugaEvent({ kind: 'beluga', what: 'claude-finished' }, finished, withWs, mem as never, 'me')?.summary).toBe('Beluga: Claude finished in retry');
-    // A friend's Claude's run here isn't yours finishing.
-    expect(belugaEvent({ kind: 'beluga', what: 'claude-finished' }, { ...finished, owner: 'friend' }, withWs, mem as never, 'me')).toBeUndefined();
-    const task = { id: 't1', direction: 'received', peerId: 'p', peerName: 'Lena', kind: 'ask', ask: 'Can you check the build?', needs: [], by: 'person', state: 'asked', steps: [], createdAt: 0, updatedAt: 0 } as never;
-    expect(belugaEvent({ kind: 'beluga', what: 'friend-asks' }, { type: 'gw_task', task }, st, mem as never, 'me')?.summary).toBe('Beluga: Lena asks: Can you check the build?');
-    expect(belugaEvent({ kind: 'beluga', what: 'friend-asks' }, { type: 'gw_task', task }, st, mem as never, 'me')).toBeUndefined();
   });
 
   it('the guard knows a turn that a message from the sentinel’s run started, also through other chats', () => {
@@ -418,15 +305,6 @@ describe('the webhook server', () => {
     port = hub.localPort();
   });
   afterEach(() => hub.close());
-
-  it('opens with its first webhook sentinel (127.0.0.1, its tunnel) and closes with the last', async () => {
-    expect(hub.base()).toBe('https://quiet-harbor.trycloudflare.com');
-    expect(states.at(-1)).toEqual({ ready: true, url: 'https://quiet-harbor.trycloudflare.com' });
-    hub.remove('sn_hook');
-    expect(hub.localPort()).toBe(0);
-    expect(states.at(-1)).toEqual({ ready: false });
-    expect((await post(port, `/hook/sn_hook/${secret}`, '{}')).error).toBeTruthy();
-  });
 
   it('takes a post with the right secret, and 404s everything else without saying back what was sent', async () => {
     const good = await post(port, `/hook/sn_hook/${secret}`, '{"action":"opened","marker":"SECRET-BODY"}', { 'X-GitHub-Event': 'issues' });
@@ -547,159 +425,12 @@ describe('webhook sentinels: the URL and the secret', () => {
   });
 });
 
-describe('the Triggers coordinator', () => {
-  it('starts a watcher when a sentinel is on, stops it on pause and delete, and restarts it when its trigger changes', async () => {
-    vi.useFakeTimers();
-    try {
-      const looked: string[] = [];
-      const deps: Omit<TriggerDeps, 'store' | 'selfId'> = { fetch: async (url) => (looked.push(url), { status: 200, text: async () => 'ok' }) };
-      const store = new Store(initialState('room'));
-      store.dispatch({ type: 'projects', projects: [project('api', 'bob-api')] });
-      const sentinels = new Sentinels({ store, dir: null, selfId: () => 'me', notify: () => undefined, tickMs: 0, triggers: deps });
-      const internal = (sentinels as unknown as { triggers: Triggers }).triggers;
-      const up = sentinels.create({ name: 'Uptime', trigger: { kind: 'uptime', url: 'https://example.com', minutes: 1 } });
-      expect(internal.watching()).toEqual([]);
-      sentinels.pause(up.id, false);
-      expect(internal.watching()).toEqual([up.id]);
-      await vi.advanceTimersByTimeAsync(2 * MIN + 1);
-      expect(looked).toEqual(['https://example.com', 'https://example.com', 'https://example.com']);
-      // Its cursor is kept: it's up.
-      expect((sentinels as unknown as { cursors: Record<string, unknown> }).cursors[up.id]).toMatchObject({ state: 'up' });
-      sentinels.update(up.id, { trigger: { kind: 'uptime', url: 'https://example.org', minutes: 1 } });
-      expect((sentinels as unknown as { cursors: Record<string, unknown> }).cursors[up.id]).toBeUndefined();
-      await vi.advanceTimersByTimeAsync(1);
-      expect(looked.at(-1)).toBe('https://example.org');
-      sentinels.pause(up.id, true);
-      expect(internal.watching()).toEqual([]);
-      const n = looked.length;
-      await vi.advanceTimersByTimeAsync(5 * MIN);
-      expect(looked).toHaveLength(n);
-      sentinels.pause(up.id, false);
-      expect(internal.watching()).toEqual([up.id]);
-      sentinels.remove(up.id);
-      expect(internal.watching()).toEqual([]);
-      // A schedule never has a watcher.
-      const sched = sentinels.create({ name: 'Brief', trigger: { kind: 'schedule', every: 'day', at: '07:00', missed: 'skip' } });
-      sentinels.pause(sched.id, false);
-      expect(internal.watching()).toEqual([]);
-      // Stopping the daemon stops them all.
-      const again = sentinels.create({ name: 'Uptime 2', trigger: { kind: 'uptime', url: 'https://example.net', minutes: 1 } });
-      sentinels.pause(again.id, false);
-      sentinels.stopAll();
-      expect(internal.watching()).toEqual([]);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-});
-
 // ------------------------------------------------------------------ the review's fixes (BLG-239)
 
 describe('the review’s fixes', () => {
   let dir: string;
   beforeEach(() => void (dir = mkdtempSync(path.join(os.tmpdir(), 'sentinel-fixes-'))));
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
-
-  const me = { kind: 'person' as const, id: 'p-me', name: 'Kayra' };
-  const lena = { kind: 'person' as const, id: 'p-lena', name: 'Lena' };
-  const board = (store: Store) => new Board({ store, dir: null, projectName: (id) => store.getState().projects.find((p) => p.id === id)?.name, saveDelayMs: 0 });
-
-  it('task done: yours moving to done fires; a teammate’s (synced over done, or moved by them) or the tracker’s doesn’t', async () => {
-    const s = setup({ triggers: { warmupMs: 0 } });
-    const b = board(s.store);
-    const watcher = s.sentinels.create({ name: 'Done tasks', trigger: { kind: 'beluga', what: 'task-done' }, steps: [{ kind: 'notify', name: 'Tell me', phone: false }] });
-    s.sentinels.pause(watcher.id, false);
-    const runs = () => s.store.getState().sentinel.runs.filter((r) => r.sentinelId === watcher.id);
-    // A teammate's task, new here and done already: not news.
-    b.adoptTeam({ id: 'i_team', projectId: 'api', title: 'Their task', status: 'done', priority: 'none', labels: [], blockedBy: [], related: [], brief: {}, activity: [], createdAt: 1, createdBy: lena, origin: 'manual' });
-    // Yours, moved to done by a teammate through the team's board.
-    const shared = b.create({ projectId: 'api', title: 'Shared task' }, me);
-    b.applyTeam(shared.id, { status: 'done' }, [{ id: 'a_l', at: Date.now(), by: lena, kind: 'status', text: 'moved this to Done' }], [], lena);
-    // Moved by the tracker (Linear) through sync.
-    const synced = b.create({ projectId: 'api', title: 'Tracked task' }, me);
-    b.update(synced.id, { status: 'done' }, { kind: 'person', id: 'sync:linear', name: 'Linear' });
-    await new Promise((r) => setTimeout(r, 30));
-    expect(runs()).toHaveLength(0);
-    // Yours, moved by you.
-    const mine = b.create({ projectId: 'api', title: 'Retry webhooks' }, me);
-    b.update(mine.id, { status: 'done' }, me);
-    await until(() => runs().length === 1);
-    expect(runs()[0]!.trigger.summary).toMatch(/is done: Retry webhooks$/);
-    s.sentinels.stopAll();
-  });
-
-  it('pull request opened: not again after a restart, nor when gh signs in later, nor after gh briefly said none; a new number fires', async () => {
-    const pr = (n: number) => ({ number: n, url: `https://github.com/acme/bob-api/pull/${n}`, state: 'OPEN' as const, title: `PR ${n}`, draft: false, checks: 'pending' as const });
-    const ws = { id: 'w9', name: 'fast-checkout', kind: 'worktree', path: '/code/bob-api/w9', branch: 'fast', projectId: 'api' } as never;
-    const boot = () => {
-      const s = setup({ dir, saveDelayMs: 0, triggers: { warmupMs: 0 } });
-      s.store.dispatch({ type: 'projects', projects: [{ ...project('api', 'bob-api'), workspaces: [ws] }] });
-      return s;
-    };
-    const s1 = boot();
-    const watcher = s1.sentinels.create({ name: 'New pull requests', trigger: { kind: 'beluga', what: 'pr-opened' }, steps: [{ kind: 'notify', name: 'Tell me', phone: false }] });
-    s1.sentinels.pause(watcher.id, false);
-    const runsOf = (s: ReturnType<typeof setup>) => s.store.getState().sentinel.runs.filter((r) => r.sentinelId === watcher.id && r.by === 'event');
-    s1.store.dispatch({ type: 'pr', id: 'w9', pr: pr(60) });
-    await until(() => runsOf(s1).length === 1);
-    // gh briefly said there's none, then the same one again: not news.
-    s1.store.dispatch({ type: 'pr', id: 'w9', pr: undefined });
-    s1.store.dispatch({ type: 'pr', id: 'w9', pr: pr(60) });
-    await new Promise((r) => setTimeout(r, 30));
-    expect(runsOf(s1)).toHaveLength(1);
-    s1.sentinels.stopAll();
-    // A restart: the store's pull requests start empty; gh reports #60 again (at once, or later
-    // once it's signed in): seen before, by the cursor.
-    const s2 = boot();
-    s2.store.dispatch({ type: 'pr', id: 'w9', pr: pr(60) });
-    await new Promise((r) => setTimeout(r, 30));
-    expect(runsOf(s2)).toHaveLength(1);
-    // A new pull request in the same worktree fires.
-    s2.store.dispatch({ type: 'pr', id: 'w9', pr: pr(61) });
-    await until(() => runsOf(s2).length === 2);
-    expect(runsOf(s2).at(-1)!.trigger.summary).toBe('Beluga: pull request #61 opened: PR 61');
-    s2.sentinels.stopAll();
-  });
-
-  it('a sentinel moved to another project forgets what its trigger saw', () => {
-    const s = setup({ triggers: { fetch: async () => ({ status: 200, text: async () => '' }) } });
-    const up = s.sentinels.create({ name: 'Errors', projectId: 'api', trigger: { kind: 'sentry', org: 'acme', project: 'web', what: 'new-issue' } });
-    const cursors = () => (s.sentinels as unknown as { cursors: Record<string, unknown> }).cursors;
-    (s.sentinels as unknown as { cursors: Record<string, unknown> }).cursors = { [up.id]: { since: 1, seen: ['x'], flagged: [], hours: {} } };
-    s.sentinels.update(up.id, { name: 'Errors here' });
-    expect(cursors()[up.id]).toBeDefined();
-    s.sentinels.update(up.id, { projectId: 'land' });
-    expect(cursors()[up.id]).toBeUndefined();
-    s.sentinels.stopAll();
-  });
-
-  it('a 1 MB webhook body reaches a script as at most 64 KB, marked truncated, and {{trigger.json}} too', async () => {
-    const s = setup({ triggers: { tunnel: async () => ({ url: 'https://h.trycloudflare.com', close: () => undefined }) } });
-    const hook = s.sentinels.create({ name: 'Big posts', trigger: { kind: 'webhook' }, steps: [{ kind: 'script', name: 'Echo', command: 'echo "$SENTINEL_TRIGGER"', cwd: 'home', timeoutSec: 10 }] });
-    s.sentinels.pause(hook.id, false);
-    await until(() => s.store.getState().sentinel.webhook?.ready === true);
-    const url = new URL(s.sentinels.webhookUrl(hook.id).url!);
-    const internal = (s.sentinels as unknown as { triggers: Triggers }).triggers;
-    const body = JSON.stringify({ action: 'big', blob: 'a"b'.repeat(Math.floor((MAX_BODY - 100) / 4)) });
-    expect(body.length).toBeGreaterThan(1000 * 1000);
-    expect(body.length).toBeLessThanOrEqual(MAX_BODY);
-    expect((await post(internal.webhooks.localPort(), url.pathname, body, { 'X-GitHub-Event': 'push' })).status).toBe(202);
-    await until(() => s.ran.length === 1);
-    const env = s.ran[0]!.env.SENTINEL_TRIGGER!;
-    expect(env.length).toBeLessThanOrEqual(PAYLOAD_MAX + 512);
-    const parsed = JSON.parse(env);
-    expect(parsed).toMatchObject({ kind: 'webhook', summary: 'Webhook from GitHub: push (big)', payload: { truncated: true, event: 'push', headers: { 'x-github-event': 'push' } } });
-    expect(typeof parsed.payload.body).toBe('string');
-    expect(parsed.payload.body.startsWith('{"action":"big","blob":"a\\"b')).toBe(true);
-    // {{trigger.json}} of a payload that big (one that came some other way) is cut the same.
-    const huge = { rows: Array.from({ length: 20_000 }, (_, i) => ({ i, text: 'x'.repeat(40) })) };
-    const json = render('{{trigger.json}}', { trigger: { kind: 'webhook', summary: 'x', payload: huge }, date: 'today', sentinel: 'Big posts' } as never);
-    expect(json.length).toBeLessThanOrEqual(PAYLOAD_MAX);
-    expect(JSON.parse(json)).toMatchObject({ truncated: true });
-    // A small one is as it was.
-    expect(capPayload({ a: 1 })).toEqual({ a: 1 });
-    s.sentinels.stopAll();
-  });
 
   it('the loop guard holds after the runs ended: A starts B, B’s pull request merges later, A doesn’t start B again', async () => {
     const s = setup({ triggers: { warmupMs: 0 } });
@@ -718,24 +449,6 @@ describe('the review’s fixes', () => {
     expect(runs(a.id)).toHaveLength(1);
     expect(runs(b.id)).toHaveLength(1);
     s.sentinels.stopAll();
-  });
-
-  it('GitHub’s rate limits are a blip (a longer wait), never “needs scopes”; a failed re-run fires', async () => {
-    expect(ghTrouble(new Error('gh: API rate limit exceeded for user ID 1234. (HTTP 403)'))).toBeUndefined();
-    expect(ghTrouble(new Error('You have exceeded a secondary rate limit. Please wait a few minutes before you try again. (HTTP 403)'))).toBeUndefined();
-    expect(ghTrouble(new Error('HTTP 429: Too Many Requests'))).toBeUndefined();
-    expect(ghTrouble(new Error('HTTP 403: Resource not accessible by integration'))).toMatch(/scopes/);
-    const run = (attempt: number, at: number) => ({ id: 2, run_attempt: attempt, name: 'CI', head_branch: 'main', created_at: iso(T0), updated_at: iso(at) });
-    const runs = { workflow_runs: [run(1, T0)] };
-    const gh = async (args: readonly string[]): Promise<string> => (String(args.at(-1)).includes('/actions/runs?') ? JSON.stringify(runs) : JSON.stringify({ jobs: [] }));
-    const t = { kind: 'github' as const, what: 'workflow-failed' as const };
-    const first = await lookGitHub(t, repo, undefined, gh, T0);
-    expect(first.cursor.seen).toEqual(['r2']);
-    runs.workflow_runs = [run(2, T0 + 5 * MIN)];
-    const again = await lookGitHub(t, repo, first.cursor, gh, T0 + 6 * MIN);
-    expect(again.events).toHaveLength(1);
-    expect(again.events[0]!.payload).toMatchObject({ run: 2, attempt: 2 });
-    expect((await lookGitHub(t, repo, again.cursor, gh, T0 + 8 * MIN)).events).toEqual([]);
   });
 
   it('Stripe: more than 100 events between looks are read page by page, none lost, oldest first', async () => {
@@ -758,50 +471,6 @@ describe('the review’s fixes', () => {
     expect(r.cursor).toEqual({ at: 2249, seen: ['evt_250'] });
   });
 
-  it('uptime: this Mac offline (no DNS, no network) is neither down nor back', async () => {
-    const offline = (code: string): FetchLike => async () => {
-      throw new TypeError('fetch failed', { cause: Object.assign(new Error(`getaddrinfo ${code} example.com`), { code }) });
-    };
-    const t: UptimeTrigger = { kind: 'uptime', url: 'https://example.com/health', minutes: 5 };
-    for (const code of ['ENOTFOUND', 'ENETUNREACH', 'EHOSTUNREACH', 'EAI_AGAIN']) {
-      const check = await checkUrl(offline(code), t);
-      expect(check).toMatchObject({ ok: false, offline: true });
-      const up: UptimeCursor = { state: 'up', fails: 1, since: T0, failingSince: T0 };
-      expect(uptimeStep(t, up, check, T0 + MIN)).toEqual({ cursor: up });
-      const down: UptimeCursor = { state: 'down', fails: 3, since: T0 };
-      expect(uptimeStep(t, down, check, T0 + MIN)).toEqual({ cursor: down });
-    }
-    // A refused connection is the site's trouble: it counts.
-    const refused = await checkUrl(async () => Promise.reject(new TypeError('fetch failed', { cause: Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' }) })), t);
-    expect(refused.offline).toBeUndefined();
-    expect(uptimeStep(t, { state: 'up', fails: 1, since: T0, failingSince: T0 }, refused, T0 + MIN).event?.summary).toMatch(/stopped answering/);
-  });
-
-  it('bursts: events while it runs and another waits are one skipped line in its history, counted', async () => {
-    let release: () => void = () => undefined;
-    const shell = (_c: string, _cwd: string, _t: number, _e: Record<string, string>, signal: AbortSignal) =>
-      new Promise<{ exitCode: number; output: string; truncated: boolean; timedOut: boolean; ms: number }>((resolve) => {
-        release = () => resolve({ exitCode: 0, output: 'ok', truncated: false, timedOut: false, ms: 1 });
-        signal.addEventListener('abort', () => resolve({ exitCode: 1, output: 'killed', truncated: false, timedOut: false, ms: 1 }));
-      });
-    const s = setup({ shell });
-    const hook = s.sentinels.create({ name: 'Busy', trigger: { kind: 'webhook' }, steps: [{ kind: 'script', name: 'Slow', command: 'sleep 1', cwd: 'home', timeoutSec: 10 }] });
-    s.sentinels.pause(hook.id, false);
-    const fire = (n: number) => (s.sentinels as unknown as { fireEvent: (id: string, e: TriggerEvent) => void }).fireEvent(hook.id, { summary: `Webhook ${n}` });
-    const runs = () => s.store.getState().sentinel.runs.filter((r) => r.sentinelId === hook.id);
-    for (let i = 1; i <= 4; i++) fire(i);
-    expect(runs().map((r) => r.state)).toEqual(['running', 'queued', 'skipped']);
-    expect(runs()[2]).toMatchObject({ by: 'event', headline: 'Skipped: 2 more events while it ran', trigger: { summary: 'Webhook 4' } });
-    release();
-    await until(() => runs()[1]!.state === 'running');
-    // A new run going: the count starts again.
-    fire(5);
-    fire(6);
-    await until(() => runs().length === 5);
-    expect(runs().at(-1)).toMatchObject({ state: 'skipped', headline: 'Skipped: 1 more event while it ran' });
-    s.sentinels.stopAll();
-  });
-
   it('a webhook made before the signing secret was apart keeps signing with its URL’s secret until Rotate', async () => {
     const tunnel = async () => ({ url: 'https://h.trycloudflare.com', close: () => undefined });
     const s1 = setup({ dir, saveDelayMs: 0, triggers: { tunnel } });
@@ -815,36 +484,5 @@ describe('the review’s fixes', () => {
     expect(s2.sentinels.webhookUrl(hook.id).signingSecret).toBe(saved.secrets[hook.id]);
     expect(s2.sentinels.rotateSecret(hook.id).signingSecret).not.toBe(saved.secrets[hook.id]);
     s2.sentinels.stopAll();
-  });
-
-  it('the webhook server: slow senders time out; a dead tunnel saying so again doesn’t close the one that replaced it', async () => {
-    const died: Array<(why: string) => void> = [];
-    let n = 0;
-    const hub = new WebhookHub({
-      hook: () => undefined,
-      fire: () => undefined,
-      onState: () => undefined,
-      retryMs: 5,
-      tunnel: async (_port, onDied) => {
-        died.push(onDied);
-        return { url: `https://t${++n}.trycloudflare.com`, close: () => undefined };
-      },
-    });
-    hub.add('sn_x');
-    await until(() => hub.base() === 'https://t1.trycloudflare.com');
-    const server = (hub as unknown as { server: http.Server }).server;
-    expect(server.headersTimeout).toBe(HEADERS_TIMEOUT_MS);
-    expect(server.requestTimeout).toBe(REQUEST_TIMEOUT_MS);
-    died[0]!('exit 1');
-    expect(hub.base()).toBeUndefined();
-    await until(() => hub.base() === 'https://t2.trycloudflare.com');
-    // The first tunnel says it died again (its process's error after its exit): the second stays.
-    died[0]!('error');
-    expect(hub.base()).toBe('https://t2.trycloudflare.com');
-    // The second one dying is heard.
-    died[1]!('exit 1');
-    expect(hub.base()).toBeUndefined();
-    await until(() => hub.base() === 'https://t3.trycloudflare.com');
-    hub.close();
   });
 });

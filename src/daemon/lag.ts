@@ -1,4 +1,5 @@
 import { monitorEventLoopDelay } from 'node:perf_hooks';
+import { LateWatch } from '../core/awake-clock.js';
 import { type Stall, watchStalls } from './stall.js';
 
 type IntervalHistogram = ReturnType<typeof monitorEventLoopDelay>;
@@ -25,8 +26,10 @@ export const SLOW_MAX_MS = 1000;
  */
 export const FROZEN_P95_MS = 1000;
 export const FROZEN_MAX_MS = 5000;
-/** A stall longer than this is the Mac asleep, not the daemon stuck. */
+/** A stall longer than this can be the computer asleep: only what it was awake for is the daemon stuck. */
 export const ASLEEP_MS = 120_000;
+/** How long the thread was held in a gap between two beats, with `slept` of it the computer asleep. */
+export const heldFor = (gap: number, slept: number): number => (gap < ASLEEP_MS ? gap : gap - slept);
 /** At most one frozen incident this often (crash incidents keep their place among the ten kept). */
 export const FROZEN_EVERY_MS = 60 * 60_000;
 /** How often the loop is sampled. Each sample is the time between two ticks, so this much is subtracted from it. */
@@ -96,13 +99,14 @@ export function watchEventLoop(log: (line: string) => void, opts: WatchOptions =
   let longest = 0;
   let longestInSpan = 0;
   const stalls = opts.onStall ? watchStalls(opts.onStall, opts.stallMs) : undefined;
+  const late = new LateWatch(RESOLUTION_MS, () => performance.now());
   const beat = (): void => {
     const now = performance.now();
     const gap = now - lastBeat;
     lastBeat = now;
     longest = Math.max(longest, gap - RESOLUTION_MS);
-    // Asleep, not stuck.
-    stalls?.beat(gap < ASLEEP_MS ? gap : 0);
+    const { slept } = late.look();
+    stalls?.beat(heldFor(gap, slept));
   };
   const heart = setInterval(beat, RESOLUTION_MS);
   heart.unref();

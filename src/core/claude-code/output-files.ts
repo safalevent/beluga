@@ -32,7 +32,7 @@ const realOf = (p: string): string | undefined => {
 };
 
 /** Never shown: a secret, or Claude Code's own files, by the path given or where it really leads. */
-const off = (p: string, real: string): boolean => [p, real].some((x) => isSecretPath(x) || CLAUDE_OWN.test(x));
+const off = (p: string, real: string): boolean => [p, real].some((x) => isSecretPath(x, real) || CLAUDE_OWN.test(x));
 
 const MIME: Readonly<Record<string, string>> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp' };
 /** What the Mac's web view plays (BLG-100); a codec it lacks shows the fallback there. */

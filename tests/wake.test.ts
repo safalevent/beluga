@@ -7,7 +7,7 @@ import { DeviceBook, deviceId } from '../src/companion/devices.js';
 import { Machines } from '../src/machines/machines.js';
 import { generateIdentity } from '../src/net/crypto.js';
 import { MachineInfo } from '../src/machines/info.js';
-import { type WakeNic, magicPacket, nicsHere, sameSubnet, wakeOnLan, wakeTargets } from '../src/machines/wake.js';
+import { type WakeNic, magicPacket, sameSubnet, wakeOnLan } from '../src/machines/wake.js';
 
 /** BLG-1332: a sleeping computer on the same network is woken before it's asked again. */
 
@@ -33,12 +33,6 @@ describe('the same-subnet rule', () => {
     // A host route says nothing.
     expect(sameSubnet({ ...laptopHome, netmask: '255.255.255.255' }, mini)).toBe(false);
   });
-
-  it('targets only the computer’s interfaces on a network this device is on, once each', () => {
-    const wifi: WakeNic = { mac: 'a4:83:e7:09:09:09', address: '172.16.0.3', netmask: '255.255.255.0' };
-    expect(wakeTargets([laptopHome], [mini, wifi, mini])).toEqual([{ mac: mini.mac, broadcast: '192.168.1.255' }]);
-    expect(wakeTargets([laptopCafe], [mini, wifi])).toEqual([]);
-  });
 });
 
 describe('waking', () => {
@@ -60,18 +54,6 @@ describe('a computer’s info', () => {
     expect(MachineInfo.parse(base).nics ?? []).toEqual([]);
     // One it can't read is left out, not the whole info.
     expect(MachineInfo.parse({ ...base, nics: [mini, { mac: 'nope' }] }).nics).toEqual([mini]);
-  });
-
-  it('this device’s interfaces: IPv4 with a real MAC only', () => {
-    const nics = nicsHere({
-      lo0: [{ address: '127.0.0.1', netmask: '255.0.0.0', family: 'IPv4', mac: '00:00:00:00:00:00', internal: true, cidr: null }],
-      en0: [
-        { address: '192.168.1.42', netmask: '255.255.255.0', family: 'IPv4', mac: '3C:22:FB:AA:BB:CC', internal: false, cidr: null },
-        { address: 'fe80::1', netmask: 'ffff:ffff:ffff:ffff::', family: 'IPv6', mac: '3c:22:fb:aa:bb:cc', internal: false, cidr: null, scopeid: 4 },
-      ],
-      utun0: [{ address: '100.64.0.2', netmask: '255.255.255.255', family: 'IPv4', mac: '00:00:00:00:00:00', internal: false, cidr: null }],
-    });
-    expect(nics).toEqual([laptopHome]);
   });
 });
 

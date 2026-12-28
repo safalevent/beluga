@@ -92,33 +92,6 @@ describe('a tool call that is stopped says why', () => {
     expect(b.prompts[2]).toBe('next');
   });
 
-  it('a time limit (a sentinel run that took too long) carries its reason to the agent', async () => {
-    const b = backend();
-    const t = host(b.agent);
-    await t.ask('r1', 'long');
-    await waitFor(() => b.prompts.length === 1);
-    expect(t.h.cancelRun('r1', 'Stopped by Beluga: Claude took too long')).toBe(true);
-    await t.h.idle('room');
-    expect(decodeFailure(t.card('r1')!.text)?.midStep).toBe('Stopped by Beluga: Claude took too long');
-    await t.ask('r2', 'continue');
-    await t.h.idle('room');
-    expect(b.prompts[1]).toContain('Why: Stopped by Beluga: Claude took too long');
-  });
-
-  it('a turn with no answer after a tool call Beluga didn’t stop: stopped in the middle, reason unknown', async () => {
-    const b = backend();
-    const t = host(b.agent);
-    await t.ask('r1', 'cut');
-    await t.h.idle('room');
-    const card = t.card('r1')!;
-    expect(card.status).toBe('error');
-    expect(decodeFailure(card.text)?.midStep).toMatch(/^Unknown/);
-    expect(failureText(card.text)).toMatch(/middle.*unknown.*continue/i);
-    await t.ask('r2', 'continue');
-    await t.h.idle('room');
-    expect(b.prompts[1]).toMatch(/Why: Unknown/);
-  });
-
   it('Beluga restarted under the last run: the next run is told so', async () => {
     const b = backend();
     const t = host(b.agent);

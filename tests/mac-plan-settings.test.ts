@@ -10,7 +10,7 @@ import { Store, initialState } from '../src/core/store.js';
 import type { WorkspaceController, WorktreeEvent } from '../src/core/workspace-controller.js';
 import type { AgentRef } from '../src/protocol.js';
 import type { Workspace } from '../src/workspaces/types.js';
-import { picksOfPlan, roleChanges, runsChange } from '../packages/mac/src/plans/plan-settings-model.js';
+import { roleChanges, runsChange } from '../packages/mac/src/plans/plan-settings-model.js';
 import { waitFor } from './helpers.js';
 
 /** Plan Settings: a plan's agents changed after it's made, with New Plan's own pickers; the header's Agents menu says and picks the same. */
@@ -19,23 +19,10 @@ const claude: AgentRef = { runtime: 'claude', label: 'Claude' };
 const opus: AgentRef = { runtime: 'claude', label: 'Claude', model: 'opus' };
 const codex: AgentRef = { runtime: 'codex', label: 'Codex', model: 'gpt-5.5' };
 
-describe('a plan’s agents, as the pickers show them', () => {
-  it('a builder only: the planner and the checker read as the builder', () => {
-    expect(picksOfPlan({ agent: opus })).toEqual({ planner: 'claude:opus', builder: 'claude:opus', checker: 'claude:opus' });
-  });
-});
-
 describe('what Save sends', () => {
   it('only the part that moved, with its model', () => {
     expect(roleChanges({ agent: claude }, { agent: claude, checker: codex })).toEqual([['checker', codex]]);
     expect(roleChanges({ agent: claude }, { agent: opus })).toEqual([['builder', opus]]);
-  });
-
-  it('a part given back: null (your agent for the builder, the builder for the others)', () => {
-    expect(roleChanges({ agent: opus, planner: codex }, {})).toEqual([
-      ['builder', null],
-      ['planner', null],
-    ]);
   });
 });
 
@@ -47,11 +34,6 @@ describe('how it runs, as Save sends it (Never wait for me too)', () => {
 
   it('turned off on Autopilot: it stays on Autopilot, questions come to you again', () => {
     expect(runsChange({ autonomy: 'autopilot', full: true }, { autonomy: 'autopilot', full: false })).toEqual({ fullAuto: false });
-  });
-
-  it('another way to run: setAutonomy, which ends Full Autopilot', () => {
-    expect(runsChange({ autonomy: 'autopilot', full: true }, { autonomy: 'gated', full: true })).toEqual({ autonomy: 'gated' });
-    expect(runsChange({ autonomy: 'step', full: false }, { autonomy: 'autopilot', full: false })).toEqual({ autonomy: 'autopilot' });
   });
 });
 

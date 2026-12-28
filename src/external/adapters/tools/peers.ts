@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { createGatewayToolDefs } from '../../../agent/gateway-tools.js';
 import { createRoomToolDefs, setProjectSetupToolDef } from '../../../agent/tools.js';
 import type { RoomBridge, SetupTools } from '../../../agent/types.js';
-import { isSecretPath } from '../../../core/shares.js';
+import { isSecretHere, namesSecret } from '../../../core/shares.js';
 import { ToolRefusal } from '../../domain/decide.js';
 import { reachedProjects, reachesProject, type Grant } from '../../domain/grant.js';
 import type { PeersPort } from '../../ports/peers.js';
@@ -25,7 +25,7 @@ export function peerTools(port: PeersPort): ExternalToolDef[] {
   const words = (who: unknown, what: unknown): string => untrusted(`To ${String(who)}: ${String(what)}`, CARD_DETAIL_MAX).text;
   const toPerson = (who: unknown, what: unknown): Resolved => ({ ...nothing, detail: words(who, what) });
   /** A file on their Mac, by a path that says it is a secret: refused before anyone is asked. */
-  const noSecret = (file: unknown, who: unknown): Resolved => (isSecretPath(String(file)) ? { denial: 'capability_denied', message: SECRET } : toPerson(who, `send ${String(file)}`));
+  const noSecret = (file: unknown, who: unknown): Resolved => (namesSecret(String(file)) ? { denial: 'capability_denied', message: SECRET } : toPerson(who, `send ${String(file)}`));
   const ownTask = (args: Record<string, unknown>, grant: Grant): Resolved => (port.taskSender(String(args.task)) === grant.id ? { target: `task:${String(args.task)}`, inScope: true } : { denial: 'not_found', message: 'No such task from this agent.' });
 
   const reportProject = (args: Record<string, unknown>, grant: Grant): Resolved => {
@@ -35,7 +35,7 @@ export function peerTools(port: PeersPort): ExternalToolDef[] {
   };
   /** Only a file in a project it reaches goes out: not anything on this Mac. */
   const sendable = (args: Record<string, unknown>, grant: Grant): Resolved => {
-    if (isSecretPath(String(args.path))) return { denial: 'capability_denied', message: SECRET };
+    if (isSecretHere(String(args.path))) return { denial: 'capability_denied', message: SECRET };
     const inside = reachedProjects(grant, port.projectIds()).some((id) => port.projectDirs(id).some((dir) => isInside(String(args.path), dir)));
     return { target: '', inScope: inside, detail: words(args.peer, `send ${String(args.path)}`) };
   };

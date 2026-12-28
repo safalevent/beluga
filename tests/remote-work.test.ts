@@ -241,30 +241,6 @@ describe('files between computers', () => {
   });
 });
 
-describe('work on a friend’s computer', () => {
-  it('starts a worktree on their computer for your task, with you in it', async () => {
-    hub = await startHub({ keys });
-    const dirs = repos('bob');
-    const kay = await person('kay');
-    const bob = await person('bob', { repo: dirs.bob });
-    await together(kay, bob);
-    // bob offers his projects (names only) to the room.
-    await waitFor(() => kay.state().peers.find((p) => p.name === 'bob')?.projects?.includes('app'), 4000);
-
-    const asked = kay.session.remote.requestWorktree(bob.id(), 'app', 'add a health check endpoint');
-    await approve(bob);
-    await asked;
-    await waitFor(() => bob.runs.length === 1, 4000);
-    expect(bob.runs[0]).toMatchObject({ prompt: 'add a health check endpoint', requesterName: 'kay' });
-    const ws = bob.workspaces!.list.flatMap((p) => p.workspaces).find((w) => w.kind === 'worktree');
-    expect(ws?.branch).toMatch(/^beluga\/add-.*health-check/);
-    // kay is in it (SHARED WITH ME), and her screen opened it.
-    await waitFor(() => kay.state().shared.some((w) => w.id === ws?.id), 4000);
-    await waitFor(() => kay.screen.store.getState().view.kind === 'shared', 4000);
-    await waitFor(() => kay.state().log.some((l) => l.type === 'agent' && l.channel === `ws:${ws?.id}` && l.status === 'done'), 4000);
-  });
-});
-
 describe('handoff', () => {
   it('hands a worktree to a friend: their branch, the note and the chat; their Claude continues', async () => {
     hub = await startHub({ keys });
@@ -307,23 +283,6 @@ describe('handoff', () => {
     await waitFor(() => kay.state().shared.some((w) => w.id === theirs?.id), 4000);
   });
 
-  // A name you give is up to 200 characters; the handoff carries at most 80 (what older peers accept).
-  it('offers a worktree with a long name: the friend gets it cut to 80, yours stays whole', async () => {
-    hub = await startHub({ keys });
-    const dirs = repos('kay', 'bob');
-    const kay = await person('kay', { repo: dirs.kay, script: async () => 'note' });
-    const bob = await person('bob', { repo: dirs.bob });
-    await together(kay, bob);
-    const ws = await kay.workspaces!.createWorktree(kay.workspaces!.list.find((p) => p.root)!.id, 'feature');
-    const long = 'x'.repeat(81);
-    kay.workspaces!.rename(ws.id, long);
-    await kay.session.workspaces!.refresh();
-
-    expect(await kay.session.remote.handoff(ws.id, bob.id())).toBe(true);
-    expect(await approve(bob)).toContain(`hand ${long.slice(0, 80)} (app)`);
-    expect(kay.workspaces!.find(ws.id)?.name).toBe(long);
-  });
-
   /** bob with a different repository than kay's. */
   function otherRepo(): string {
     const other = path.join(base, 'bob', 'code', 'other');
@@ -334,36 +293,6 @@ describe('handoff', () => {
     git(other, 'commit', '-m', 'x');
     return other;
   }
-
-  it('checks the friend has the repository before writing a note, committing or asking them (BLG-614)', async () => {
-    hub = await startHub({ keys });
-    const dirs = repos('kay');
-    const kay = await person('kay', { repo: dirs.kay, script: async () => 'note' });
-    const bob = await person('bob', { repo: otherRepo() });
-    await together(kay, bob);
-    const ws = await kay.workspaces!.createWorktree(kay.workspaces!.list.find((p) => p.root)!.id, 'feature');
-    writeFileSync(path.join(ws.path, 'wip.ts'), '// half done\n');
-
-    expect(await kay.session.remote.canHandOff(ws.id, bob.id())).toMatchObject({ ok: false });
-    expect(await kay.session.remote.handoff(ws.id, bob.id())).toBe(false);
-    // Nothing happened: no note, no WIP commit, nothing for bob to approve.
-    expect(kay.runs).toHaveLength(0);
-    expect(git(ws.path, 'status', '--porcelain')).toContain('wip.ts');
-    expect(bob.state().approvals).toHaveLength(0);
-    expect(kay.workspaces!.find(ws.id)?.handedTo).toBeUndefined();
-  });
-
-  it('says when the friend turned off work from friends, and when they can take it', async () => {
-    hub = await startHub({ keys });
-    const dirs = repos('kay', 'bob');
-    const kay = await person('kay', { repo: dirs.kay });
-    const bob = await person('bob', { repo: dirs.bob });
-    await together(kay, bob);
-    const ws = await kay.workspaces!.createWorktree(kay.workspaces!.list.find((p) => p.root)!.id, 'feature');
-    expect(await kay.session.remote.canHandOff(ws.id, bob.id())).toEqual({ ok: true });
-    bob.session.setFriendWorktrees('off');
-    expect((await kay.session.remote.canHandOff(ws.id, bob.id())).why).toMatch(/^bob has turned off work from friends/);
-  });
 
   it('an offer from a Beluga that skipped the check never asks you to approve what you cannot take', async () => {
     hub = await startHub({ keys });

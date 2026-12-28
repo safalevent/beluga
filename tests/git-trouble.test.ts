@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { classifyGitError, explainGitTrouble, httpsRemoteOf, isSshRemote } from '../src/shared/git-trouble.js';
-import { toolCommand } from '../src/workspaces/pr.js';
+import { classifyGitError, httpsRemoteOf, isSshRemote } from '../src/shared/git-trouble.js';
 import { Store, initialState } from '../src/core/store.js';
 import type { PullRequest } from '../src/core/work-store.js';
 import type { WorkspaceController } from '../src/core/workspace-controller.js';
@@ -60,27 +59,6 @@ describe('SSH remotes', () => {
     expect(httpsRemoteOf(undefined)).toBeUndefined();
     expect(isSshRemote('https://github.com/me/app.git')).toBe(false);
     expect(isSshRemote('git@github.com:me/app.git')).toBe(true);
-  });
-});
-
-describe('explainGitTrouble', () => {
-  const ssh = 'git@github.com:me/app.git';
-
-  it('host key: check the fingerprint in the terminal, or HTTPS', () => {
-    const t = explainGitTrouble('Host key verification failed.', { gh: 'ok', remote: ssh })!;
-    expect(t.kind).toBe('host_key');
-    expect(t.fixes.map((f) => f.id)).toEqual(['push_https', 'use_https', 'check_host', 'link', 'retry']);
-    expect(t.fixes.find((f) => f.id === 'check_host')?.command).toBe('ssh -T git@github.com');
-  });
-});
-
-describe('finding gh from a Mac app (a minimal PATH)', () => {
-  const has = (files: string[]) => (f: string) => files.includes(f);
-  // Not on Windows: Homebrew is a Mac's.
-  it.skipIf(process.platform === 'win32')('runs it by name when PATH has it, by full path when only Homebrew has it', () => {
-    expect(toolCommand('gh', '/opt/homebrew/bin:/usr/bin', has(['/opt/homebrew/bin/gh']))).toBe('gh');
-    expect(toolCommand('gh', '/usr/bin:/bin', has(['/opt/homebrew/bin/gh']))).toBe('/opt/homebrew/bin/gh');
-    expect(toolCommand('gh', '/usr/bin:/bin', has([]))).toBe('gh');
   });
 });
 

@@ -188,7 +188,7 @@ export function isWhalePicture(target: string, home = belugaHome()): boolean {
  * Whether `remote`, a path on another computer of yours, reads like a proof picture there. The file
  * isn't here to check, so this only lets the ask go out: that computer decides (isProofPicture).
  */
-export const namesProofPicture = (remote: string): boolean => PICTURE_EXT.test(remote) && /[\\/]proof[\\/][^\\/]+[\\/][^\\/]+$/.test(remote) && isOnlyBelugaPrivate(remote);
+export const namesProofPicture = (remote: string): boolean => PICTURE_EXT.test(remote) && /[\\/]proof[\\/][^\\/]+[\\/][^\\/]+$/.test(remote) && isOnlyBelugaPrivate(remote, remote);
 
 /**
  * A file in ~/.beluga/scratch: Beluga keeps nothing there. Agents make it by mistake, reading
@@ -197,7 +197,7 @@ export const namesProofPicture = (remote: string): boolean => PICTURE_EXT.test(r
 export function isHomeScratchFile(target: string, home = belugaHome()): boolean {
   const real = realOf(target);
   const rel = path.relative(realOf(path.join(home, 'scratch')), real);
-  return Boolean(rel) && rel.split(path.sep)[0] !== '..' && !path.isAbsolute(rel) && isFile(real) && (!isSecretPath(real) || isOnlyBelugaPrivate(real));
+  return Boolean(rel) && rel.split(path.sep)[0] !== '..' && !path.isAbsolute(rel) && isFile(real) && (!isSecretPath(real, real) || isOnlyBelugaPrivate(real, real));
 }
 
 /** A chat file's folder name: its checksum (core/chat/file-store.ts). */

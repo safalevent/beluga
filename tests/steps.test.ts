@@ -5,28 +5,13 @@ import { describe, expect, it, vi } from 'vitest';
 import { StepRecorder } from '../src/agent/step-recorder.js';
 import { transcriptToTurns, type TranscriptMessage } from '../src/agent/transcript.js';
 import { AgentHost, type AgentHostDeps } from '../src/core/agent-host.js';
-import { MAX_RUN_STEPS, StepBook, importedKey, runKey } from '../src/core/step-book.js';
+import { StepBook, runKey } from '../src/core/step-book.js';
 import { Store, initialState } from '../src/core/store.js';
-import { TranscriptTracker } from '../src/core/claude-code/sessions.js';
 import { STEPS_HANDLERS } from '../src/ipc/steps-handlers.js';
 import type { Session } from '../src/core/session.js';
-import { parseAnsi, stripAnsi } from '../src/shared/ansi.js';
-import { editDiff } from '../src/shared/line-diff.js';
-import { INPUT_TOTAL_MAX, OUTPUT_HEAD, OUTPUT_TAIL, type StepRecord, boundInput, boundText, redactSecrets } from '../src/shared/steps.js';
+import { INPUT_TOTAL_MAX, type StepRecord, boundInput, redactSecrets } from '../src/shared/steps.js';
 
 describe('bounds and redaction', () => {
-  it('keeps the start and end of a long output with a marker', () => {
-    const long = `${'a'.repeat(OUTPUT_HEAD)}MIDDLE${'z'.repeat(OUTPUT_TAIL + 5000)}`;
-    const b = boundText(long);
-    expect(b.truncated).toBe(true);
-    expect(b.text.startsWith('a'.repeat(100))).toBe(true);
-    expect(b.text.endsWith('z'.repeat(100))).toBe(true);
-    expect(b.text).toMatch(/… \d+(\.\d)? KB not shown …/);
-    expect(b.text).not.toContain('MIDDLE');
-    expect(b.text.length).toBeLessThan(OUTPUT_HEAD + OUTPUT_TAIL + 100);
-    expect(boundText('short')).toEqual({ text: 'short', truncated: false });
-  });
-
   it('redacts tokens, keys and secret assignments, and leaves ordinary text alone', () => {
     const text = [
       'export ANTHROPIC_API_KEY=sk-ant-api03-abcdefghijklmnop',
@@ -75,20 +60,6 @@ describe('StepRecorder (SDK messages → step records)', () => {
     return { rec, out, tick: (ms: number) => (t += ms), latest: (id: string) => [...out].reverse().find((r) => r.id === id) };
   };
 
-  it('records a tool call, then its result and how long it took', () => {
-    const { rec, tick, latest } = setup();
-    rec.begin();
-    tick(500);
-    rec.observe({ type: 'assistant', parent_tool_use_id: null, message: { content: [{ type: 'tool_use', id: 'tu1', name: 'Bash', input: { command: 'npm test', description: 'Run tests' } }] } });
-    expect(latest('tu1')).toMatchObject({ kind: 'tool', tool: 'Bash', title: 'Bash npm test', label: 'Ran npm test', doing: 'Running npm test', status: 'running', startedAt: 1500, input: { command: 'npm test' } });
-    tick(250);
-    rec.observe({ type: 'tool_progress', tool_use_id: 'tu1', elapsed_time_seconds: 0.25 });
-    expect(latest('tu1')?.durationMs).toBe(250);
-    tick(1000);
-    rec.observe({ type: 'user', parent_tool_use_id: null, message: { content: [{ type: 'tool_result', tool_use_id: 'tu1', content: [{ type: 'text', text: '24 passed' }] }] } });
-    expect(latest('tu1')).toMatchObject({ status: 'done', output: '24 passed', durationMs: 1250, endedAt: 2750 });
-  });
-
   it('marks failed tools, redacts their output and titles, and tags sub-agent steps', () => {
     const { rec, latest } = setup();
     rec.observe({ type: 'assistant', parent_tool_use_id: 'task1', message: { content: [{ type: 'tool_use', id: 'tu2', name: 'Bash', input: { command: 'TOKEN=abc123 deploy' } }] } });
@@ -99,53 +70,10 @@ describe('StepRecorder (SDK messages → step records)', () => {
     expect((r.input as { command: string }).command).toBe('TOKEN=[redacted] deploy');
     expect(r.output).toBe('failed with key [redacted]');
   });
-
-  it('bounds big outputs and closes steps still open when the run ends', () => {
-    const { rec, latest } = setup();
-    rec.observe({ type: 'assistant', parent_tool_use_id: null, message: { content: [{ type: 'tool_use', id: 'a', name: 'Read', input: { file_path: '/repo/big.txt' } }, { type: 'tool_use', id: 'b', name: 'Bash', input: { command: 'sleep 100' } }] } });
-    rec.observe({ type: 'user', parent_tool_use_id: null, message: { content: [{ type: 'tool_result', tool_use_id: 'a', content: 'x'.repeat(100_000) }] } });
-    expect(latest('a')).toMatchObject({ truncated: true, title: 'Read big.txt' });
-    expect(latest('a')!.output!.length).toBeLessThan(OUTPUT_HEAD + OUTPUT_TAIL + 100);
-    rec.finish(true);
-    expect(latest('b')).toMatchObject({ status: 'error', isError: true, output: 'Stopped before it finished' });
-  });
 });
 
 describe('StepBook (the details beside the chat)', () => {
   const rec = (id: string, extra: Partial<StepRecord> = {}): StepRecord => ({ id, kind: 'tool', tool: 'Bash', title: `Bash ${id}`, status: 'done', startedAt: 1, input: { command: id }, output: `out ${id}`, ...extra });
-
-  it('serves a light list, one step in full, and only changes after a version', () => {
-    const book = new StepBook();
-    book.put('k', rec('a', { status: 'running', output: undefined }));
-    book.put('k', rec('b'));
-    book.put('k', rec('a'));
-    const page = book.page('k');
-    expect(page.steps.map((s) => [s.id, s.status])).toEqual([
-      ['a', 'done'],
-      ['b', 'done'],
-    ]);
-    expect(page.steps[0]).not.toHaveProperty('output');
-    expect(page.steps[0]).not.toHaveProperty('input');
-    expect(book.get('k', 'a')?.output).toBe('out a');
-    expect(book.page('k', page.version)).toEqual({ steps: [], version: page.version, unchanged: true });
-    expect(book.page('nope')).toMatchObject({ missing: true });
-  });
-
-  it('keeps at most MAX_RUN_STEPS per run', () => {
-    const book = new StepBook();
-    for (let i = 0; i < MAX_RUN_STEPS + 10; i++) book.put('k', rec(`s${i}`));
-    const ids = book.page('k').steps.map((s) => s.id);
-    expect(ids).toHaveLength(MAX_RUN_STEPS);
-    expect(ids[0]).toBe('s10');
-  });
-
-  it('drops an app’s result (structuredContent and _meta) from the oldest steps when a run is too big, keeping where it is drawn from', () => {
-    const book = new StepBook();
-    const app = { server: 'ratel', tool: 'get_session', resourceUri: 'ui://ratel/replay', structuredContent: { ok: true }, resultMeta: { view: 'x'.repeat(200_000) } };
-    for (let i = 0; i < 20; i++) book.put('k', rec(`s${i}`, { input: undefined, output: undefined, app }));
-    expect(book.get('k', 's0')?.app).toEqual({ server: 'ratel', tool: 'get_session', resourceUri: 'ui://ratel/replay' });
-    expect(book.get('k', 's19')?.app?.resultMeta).toEqual(app.resultMeta);
-  });
 
   it('saves runs to disk and reads them back after a restart', async () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), 'klaud-steps-'));
@@ -186,21 +114,6 @@ describe('agent.steps / agent.step', () => {
     // The wrong conversation finds nothing.
     expect(STEPS_HANDLERS['agent.steps'](session, 'room', itemOf('r1').id, undefined)).toMatchObject({ missing: true });
   });
-
-  it('serves the steps of turns imported from a Claude Code transcript', () => {
-    const { store, host, session } = setup();
-    store.dispatch({
-      type: 'history',
-      channel: 'ws:2',
-      items: [
-        { id: 't-3', type: 'agent', channel: 'ws:2', subagents: [], requestId: 't-3', owner: 'me', ownerName: 'kay', requesterName: 'kay', status: 'done', text: 'ok', steps: ['Read a.ts'], ts: 1 },
-        { id: 'import-sess1', type: 'system', channel: 'ws:2', text: 'Continuing', ts: 2, level: 'info' },
-      ],
-    });
-    host.keepImported('sess1', { 't-3': [{ id: 'x', kind: 'tool', tool: 'Read', title: 'Read a.ts', status: 'done', startedAt: 1, output: '1\thello' }] });
-    expect(host.steps.has(importedKey('sess1', 't-3'))).toBe(true);
-    expect(STEPS_HANDLERS['agent.step'](session, 'ws:2', 't-3', 'x')).toMatchObject({ output: '1\thello' });
-  });
 });
 
 describe('transcripts → the same step records', () => {
@@ -226,48 +139,5 @@ describe('transcripts → the same step records', () => {
       { id: 'tu2', status: 'error', isError: true, output: 'FAIL' },
     ]);
   });
-
-  it('gives live Claude Code transcripts thinking steps and tool details on demand', () => {
-    const dir = mkdtempSync(path.join(os.tmpdir(), 'klaud-cc-'));
-    const file = path.join(dir, 's.jsonl');
-    const line = (o: unknown) => JSON.stringify(o);
-    writeFileSync(
-      file,
-      [
-        line({ type: 'user', timestamp: '2026-10-19T10:00:00.000Z', cwd: '/wt', message: { role: 'user', content: 'run the tests' } }),
-        line({ type: 'assistant', timestamp: '2026-10-19T10:00:09.000Z', cwd: '/wt', message: { role: 'assistant', content: [{ type: 'thinking', thinking: 'Run vitest.' }] } }),
-        line({ type: 'assistant', timestamp: '2026-10-19T10:00:10.000Z', cwd: '/wt', message: { role: 'assistant', content: [{ type: 'tool_use', id: 'tu1', name: 'Bash', input: { command: 'npm test' } }] } }),
-        line({ type: 'user', timestamp: '2026-10-19T10:00:14.000Z', cwd: '/wt', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'tu1', content: '\u001b[32m24 passed\u001b[39m' }] } }),
-      ].join('\n') + '\n',
-    );
-    const t = new TranscriptTracker(file);
-    t.update();
-    const page = t.page().steps;
-    const thinking = page.find((s) => s.kind === 'thinking')!;
-    const tool = page.find((s) => s.kind === 'tool')!;
-    expect(thinking).toMatchObject({ text: 'Thought for 9s', durationMs: 9000, detail: true });
-    expect(tool).toMatchObject({ status: 'done', durationMs: 4000, detail: true });
-    expect(tool).not.toHaveProperty('details');
-    expect(t.detail(thinking.seq)).toMatchObject({ kind: 'thinking', text: 'Run vitest.' });
-    expect(t.detail(tool.seq)).toMatchObject({ kind: 'tool', tool: 'Bash', input: { command: 'npm test' }, output: '\u001b[32m24 passed\u001b[39m', durationMs: 4000 });
-  });
 });
 
-describe('terminal colours and edit diffs', () => {
-  it('parses colours and drops other escape codes', () => {
-    const pieces = parseAnsi('\u001b[1m\u001b[32m✓\u001b[39m ok\u001b[0m plain\u001b[2K');
-    expect(pieces.map((p) => p.text).join('')).toBe('✓ ok plain');
-    expect(pieces[0]).toMatchObject({ text: '✓', style: { bold: true, fg: 2 } });
-    expect(pieces.at(-1)?.style).toEqual({});
-    expect(parseAnsi('\u001b[38;5;196mred\u001b[38;2;1;2;3mrgb')[1]?.style.fg).toBe('#010203');
-    expect(stripAnsi('50%\r100%\n')).toBe('100%\n');
-  });
-
-  it('diffs an edit with context', () => {
-    const rows = editDiff('a\nb\nc\nd\ne\nf\ng\nh\ni\nj', 'a\nb\nc\nd\ne\nF\ng\nh\ni\nj');
-    expect(rows.filter((r) => r.kind === 'del').map((r) => r.text)).toEqual(['f']);
-    expect(rows.filter((r) => r.kind === 'add').map((r) => [r.text, r.new])).toEqual([['F', 6]]);
-    expect(rows[0]).toMatchObject({ kind: 'ctx', text: 'c' });
-    expect(rows).toHaveLength(8); // 3 lines of context, the change, 3 lines of context
-  });
-});

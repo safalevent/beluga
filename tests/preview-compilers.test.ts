@@ -50,20 +50,4 @@ describe('the compilers’ process', () => {
     expect(existsSync(outside)).toBe(false);
     expect(compilersRunning()).toBe(1);
   });
-
-  it('runs Tailwind 4, which registers an import hook (a worker the process may not start) as it loads', async () => {
-    const v4 = path.join(root, 'v4');
-    const v4pkg = (name: string, main: string): void => {
-      const dir = path.join(v4, 'node_modules', name);
-      mkdirSync(dir, { recursive: true });
-      writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name, version: '4.1.17', main: 'index.cjs' }));
-      writeFileSync(path.join(dir, 'index.cjs'), main);
-    };
-    v4pkg('@tailwindcss/node', "require('node:module').register?.(require('node:url').pathToFileURL(__filename));\nexports.compile = async () => ({ root: 'none', sources: [], build: () => '/* tailwind 4 */' });");
-    v4pkg('@tailwindcss/oxide', 'exports.Scanner = class { scan() { return []; } };');
-    writeFileSync(path.join(v4, 'index.css'), '@import "tailwindcss";');
-    const out = await compileIn(v4, { kind: 'tailwind', file: path.join(v4, 'index.css'), major: 4 });
-    expect(out.errors).toBeUndefined();
-    expect(out.contents).toBe('/* tailwind 4 */');
-  });
 });

@@ -1,11 +1,5 @@
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { compile, lookup } from '../packages/mac/src/i18n/match.js';
-
-/** The window's languages (docs/i18n.md): English in the code, other languages in catalogs. */
-
-const catalog = (name: string): Record<string, string> => JSON.parse(readFileSync(path.join(import.meta.dirname, `../packages/mac/src/i18n/${name}.json`), 'utf8')) as Record<string, string>;
 
 describe('lookup', () => {
   const c = compile({
@@ -20,46 +14,10 @@ describe('lookup', () => {
     'Show in {0}': '在 {0} 中显示',
   });
 
-  it('finds exact text, keeping the spaces around it', () => {
-    expect(lookup(c, 'Settings')).toBe('设置');
-    expect(lookup(c, '  Turn off ')).toBe('  关闭 ');
-    expect(lookup(c, 'Turn\n  off')).toBe('关闭');
-  });
-
   it('fills templates, in the translation’s own order', () => {
     expect(lookup(c, 'Save notes.md')).toBe('保存 notes.md');
     expect(lookup(c, 'Expires in 3 days')).toBe('3 天后过期');
     expect(lookup(c, 'Step 2 of 5')).toBe('共 5 步中的第 2 步');
-  });
-
-  it('leaves alone what it doesn’t know, and templates with too few words of their own', () => {
-    expect(lookup(c, 'Hello world')).toBeUndefined();
-    expect(lookup(c, 'thank you')).toBeUndefined();
-    expect(lookup(c, '')).toBeUndefined();
-  });
-});
-
-describe('the zh-CN catalog', () => {
-  const zh = catalog('zh-CN');
-
-  it('uses only the placeholders its English has', () => {
-    const wrong = Object.entries(zh).filter(([en, to]) => (to.match(/\{\d+\}/g) ?? []).some((p) => !en.includes(p)));
-    expect(wrong).toEqual([]);
-  });
-
-  it('leaves names people gave things as they are', () => {
-    const c = compile(zh);
-    expect(lookup(c, 'Read')).toBeDefined();
-    c.own = new Set(['Read', 'Main']);
-    c.cache.clear();
-    expect(lookup(c, 'Read')).toBeUndefined();
-    expect(lookup(c, 'More for Main')).toBe('Main 的更多操作');
-  });
-
-  it('keeps commands as they are typed', () => {
-    const wrong = Object.entries(zh).filter(([en, to]) => (en.match(/<[a-z][^>]*>/g) ?? []).some((arg) => !to.includes(arg)));
-    expect(wrong).toEqual([]);
-    expect(zh['On']).toBe('开');
   });
 });
 

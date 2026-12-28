@@ -437,7 +437,7 @@ function runWorkspaceCommand(session: Session, name: string, args: readonly stri
       ctl.openInFinder(ws.id);
       return;
     case 'archive':
-      void ctl.archive(ws.id, args[0] === 'force');
+      void ctl.archive(ws.id, args[0] === 'force', { offerUndo: true });
       return;
     case 'restore':
       void ctl.restore(ws.id);

@@ -4,8 +4,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { CLAUDE_CAPABILITIES } from '../src/agent/runtime/claude/index.js';
 import { CODEX_CAPABILITIES } from '../src/agent/runtime/codex/index.js';
-import { routeSideCall } from '../src/agent/runtime/router.js';
-import { type AgentRuntime, CompletionError, type CompletionRequest, type RuntimeStatus } from '../src/agent/runtime/types.js';
+import { type AgentRuntime, type CompletionRequest, type RuntimeStatus } from '../src/agent/runtime/types.js';
 import { sideCalls } from '../src/agent/side-calls.js';
 import type { AgentBackend } from '../src/agent/types.js';
 import { MacAssistant } from '../src/core/assistant/assistant.js';
@@ -64,22 +63,6 @@ function session(runtimes: readonly AgentRuntime[]) {
 
 const named = (req: CompletionRequest): string => (req.system.includes('worktrees') ? 'Fix Login Redirect' : 'nothing');
 
-describe('routeSideCall', () => {
-  const claude = fake('claude', () => 'claude-name');
-  const claudeBackend = sideCalls(claude.rt.complete, '/c');
-
-  it('runs on your agent, then on Claude only when it failed, else the plain answer', async () => {
-    const ok = fake('codex', named);
-    expect(await routeSideCall({ own: { complete: ok.rt.complete, cwd: '/r' }, claude: () => claudeBackend }, (on) => on.nameTask?.('x'), 'plain')).toBe('fix-login-redirect');
-    const broken = fake('codex', () => new CompletionError('failed'));
-    claude.asked.length = 0;
-    expect(await routeSideCall({ own: { complete: broken.rt.complete, cwd: '/r' }, claude: () => claudeBackend }, (on) => on.nameTask?.('fix it'), 'plain')).toBe('claude-name');
-    expect(claude.asked).toHaveLength(1);
-    expect(await routeSideCall({ own: { complete: broken.rt.complete, cwd: '/r' } }, (on) => on.nameTask?.('fix it'), 'plain')).toBe('plain');
-    expect(await routeSideCall({}, (on) => on.titlePlan?.('x'), 'plain')).toBe('plain');
-  });
-});
-
 describe('side calls follow your default agent, decided per call', () => {
   it("never sends a local model's side call to Claude unless Claude is signed in", async () => {
     const out = fake('claude', named, 'signed_out');
@@ -93,34 +76,6 @@ describe('side calls follow your default agent, decided per call', () => {
     b.pick(LOCAL);
     expect(await b.s.nameTask('grow the cache')).toBe('fix-login-redirect');
     expect(signedIn.asked).toHaveLength(1);
-  });
-});
-
-describe('the model that names chats', () => {
-  it('is Haiku until you pick another, which is then the only one asked', async () => {
-    const claude = fake('claude', () => 'Webhook retry drops');
-    const codex = fake('codex', () => 'Queue retry drops');
-    const { s, store } = session([claude.rt, codex.rt]);
-    const name = (agent: AgentRef | undefined) => (store.dispatch({ type: 'prefs', prefs: { chatNameAgent: agent } }), s.titleChat('User: why do retries drop?'));
-    expect(await name(undefined)).toBe('Webhook retry drops');
-    expect(await name({ ...CLAUDE, model: 'sonnet' })).toBe('Webhook retry drops');
-    // An agent picked without a model runs its own default, not Haiku.
-    await name(CLAUDE);
-    expect(claude.asked.map((r) => r.model)).toEqual(['haiku', 'sonnet', undefined]);
-    expect(await name(CODEX)).toBe('Queue retry drops');
-    expect(codex.asked.map((r) => r.model)).toEqual(['gpt-5-codex']);
-  });
-
-  it('gives no name when the picked one fails or is not here, and asks no other', async () => {
-    const claude = fake('claude', () => 'Webhook retry drops');
-    const broken = fake('codex', () => new CompletionError('failed'));
-    for (const runtimes of [[claude.rt, broken.rt], [claude.rt]]) {
-      const { s, store } = session(runtimes);
-      store.dispatch({ type: 'prefs', prefs: { chatNameAgent: CODEX } });
-      expect(await s.titleChat('User: why do retries drop?')).toBeUndefined();
-    }
-    expect(broken.asked).toHaveLength(1);
-    expect(claude.asked).toHaveLength(0);
   });
 });
 

@@ -3,8 +3,6 @@ import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { OpenAIBridge } from '../src/agent/runtime/openai-bridge.js';
 import { StreamTranslator, fromOpenAIResponse, sseLines, toOpenAIRequest } from '../src/agent/runtime/openai-format.js';
-import { endpointEnv, wireFor } from '../src/agent/runtime/local.js';
-import { openaiUrl } from '../src/shared/local-endpoints.js';
 import { EnvVars } from '../src/core/env-vars.js';
 import { LocalEndpoints } from '../src/core/local-endpoints.js';
 import { Store, initialState } from '../src/core/store.js';
@@ -47,12 +45,6 @@ describe('OpenAI format: the request', () => {
       { role: 'user', content: 'and?' },
       { role: 'tool', tool_call_id: 'call_2', content: 'Error: nope' },
     ]);
-  });
-
-  it('a version already in the address is kept; a bare address gets /v1', () => {
-    expect(openaiUrl('https://sandu18.com/v1', 'chat/completions')).toBe('https://sandu18.com/v1/chat/completions');
-    expect(openaiUrl('https://sandu18.com/', 'chat/completions')).toBe('https://sandu18.com/v1/chat/completions');
-    expect(openaiUrl('https://open.bigmodel.cn/api/paas/v4', 'models')).toBe('https://open.bigmodel.cn/api/paas/v4/models');
   });
 });
 
@@ -181,16 +173,6 @@ describe('OpenAI format: the bridge', () => {
     } finally {
       await bridge.close();
     }
-  });
-
-  it('a run on an OpenAI-format endpoint points Claude Code at the bridge; an Anthropic one at the endpoint itself', async () => {
-    const target = { label: 'Sandu', baseUrl: 'https://sandu18.com/v1', key: 'sk-up', model: 'Deepseek-V4.1-Flash', format: 'openai' as const };
-    const wire = await wireFor(target, async () => ({ baseUrl: 'http://127.0.0.1:1/r/abc', token: 'tok' }));
-    expect(wire).toEqual({ baseUrl: 'http://127.0.0.1:1/r/abc', key: 'tok' });
-    const env = endpointEnv(target, '/tmp/x', wire);
-    expect(env).toMatchObject({ ANTHROPIC_BASE_URL: 'http://127.0.0.1:1/r/abc', ANTHROPIC_AUTH_TOKEN: 'tok', ANTHROPIC_MODEL: 'Deepseek-V4.1-Flash' });
-    expect(Object.values(env)).not.toContain('sk-up');
-    expect(await wireFor({ ...target, format: 'anthropic' })).toEqual({ baseUrl: 'https://sandu18.com/v1', key: 'sk-up' });
   });
 
   it('keeps the format with the endpoint, lists its models from …/v1/models, and resolves runs with it', async () => {

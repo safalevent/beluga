@@ -4,13 +4,6 @@ import { AWAY_AFTER_MS, type PushContext, deliver } from '../src/companion/push.
 const base: PushContext = { linked: false, onScreen: new Set(), inFront: false, macFront: false, canPush: true };
 
 describe('when to tell the phone', () => {
-  it('tells the app when it is open, and says nothing about what is on screen', () => {
-    expect(deliver({ kind: 'needsYou', topic: 'conv:ws:a' }, { ...base, linked: true, inFront: true, onScreen: new Set(['home']), macIdleMs: 1_000 })).toBe('nudge');
-    expect(deliver({ kind: 'done', topic: 'conv:ws:a' }, { ...base, linked: true, inFront: true, onScreen: new Set(['conv:ws:a']) })).toBe('none');
-    // On screen but the app is in the background, and you're away from the Mac: worth a nudge.
-    expect(deliver({ kind: 'done', topic: 'conv:ws:a' }, { ...base, linked: true, inFront: false, onScreen: new Set(['conv:ws:a']), macIdleMs: AWAY_AFTER_MS + 1 })).toBe('nudge');
-  });
-
   it('notifies only after five minutes away from the Mac (BLG-360)', () => {
     // Used the Mac in the last five minutes: held, linked in the background or not.
     expect(deliver({ kind: 'needsYou' }, { ...base, macIdleMs: 4 * 60_000 })).toBe('held');

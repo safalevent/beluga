@@ -37,6 +37,7 @@ import { idleWhenWatched, macIdleMs } from './push.js';
 import { attachCompanion, detachCompanion } from './registry.js';
 import type { ConvOutput } from './views.js';
 import type { NetworkSummary } from '../net/mesh/views.js';
+import { syncable } from '../core/sentinel/account-sync.js';
 import { needSentinel, sentinelOf } from '../core/sentinel/registry.js';
 import { OwnWork, attachOwnWork } from '../machines/own-work.js';
 import { WHERE_EVERY_MS, writeWhere } from '../machines/where.js';
@@ -251,7 +252,7 @@ function startOwnWork(session: Session, store: Store, mesh: Mesh, dev: string): 
       dev,
       projects: store.getState().projects.map((p) => p.name).slice(0, 500),
       // One that runs on its own (a schedule, or an event it watches for) or thinks by itself, and can run here (BLG-1499).
-      sentinels: (sentinelOf(session)?.list() ?? []).filter((x) => !x.paused && !x.away && (ONE_RUNNER.has(x.trigger.kind) || (x.bot?.thinks ?? 'off') !== 'off')).map((x) => x.id).slice(0, 500),
+      sentinels: (sentinelOf(session)?.list() ?? []).filter((x) => !x.paused && !x.away && store.getState().sentinel.lacks?.[x.id] === undefined && (ONE_RUNNER.has(x.trigger.kind) || (x.bot?.thinks ?? 'off') !== 'off')).map((x) => x.id).slice(0, 500),
       linked: mesh.summary().friends.map((f) => f.peerId).filter((id) => mesh.isLinked(id)),
       ...(used !== undefined ? { used } : {}),
       shows: true,
@@ -318,6 +319,14 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
         replaced: path.join(dir, 'env-replaced'),
         projects: () => opts.store.getState().projects,
         on: () => opts.store.getState().prefs.sameEnvOnDevices !== false,
+        // What your whales hold goes with them. A friend's whale here holds that friend's.
+        whales: {
+          read: () => {
+            const its = sentinelOf(opts.session);
+            return its && opts.session.env.whaleVarFiles((id) => ((s) => !s || syncable(s))(its.get(id)));
+          },
+          write: (name, text) => opts.session.env.takeWhaleVarFile(name, text, (id) => ((s) => s !== undefined && syncable(s))(sentinelOf(opts.session)?.get(id))),
+        },
         ...(opts.log ? { log: opts.log } : {}),
       });
   const you = opts.you ?? swappableIdentity(opts.identity);

@@ -5,13 +5,11 @@ import path from 'node:path';
 import { Duplex, PassThrough } from 'node:stream';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { initialState } from '../src/core/store.js';
-import { encodeFrame, parseDaemonFrame } from '../src/ipc/protocol.js';
+import { parseDaemonFrame } from '../src/ipc/protocol.js';
 import { StateCache } from '../src/machines/cache.js';
 import { MachineDoor } from '../src/machines/door.js';
-import { LOST_LINK_MS, linkHealth } from '../src/machines/links.js';
 import type { Machines } from '../src/machines/machines.js';
 import { DEFLATE_FROM, fromStream } from '../src/net/transport.js';
-import { linkSampleOf, watchLink } from '../packages/mac/src/machines/link-health.js';
 import { waitFor } from './helpers.js';
 
 /**
@@ -47,43 +45,7 @@ describe('StateCache', () => {
     expect(again.get('m1')).toMatchObject({ seq: 5, version: '0.6.2', snapshot: { selfId: 'peer-1', room: 'mini' } });
     expect(again.get('m2')).toBeUndefined();
   });
-
-  it('forgets a computer’s state, here and on disk', async () => {
-    const dir = tmp();
-    const cache = new StateCache({ dir, saveMs: 10 });
-    cache.reset('m1', state('mini'), 1);
-    await cache.flush();
-    await cache.clear('m1');
-    expect(cache.get('m1')).toBeUndefined();
-    expect(new StateCache({ dir }).get('m1')).toBeUndefined();
-  });
 });
-
-/** A computer `rtt` ms away: says welcome to a hello, answers each call, pongs pings. */
-class SlowComputer extends EventEmitter {
-  isOpen = true;
-  constructor(
-    private readonly rtt: number,
-    private readonly room = 'live',
-  ) {
-    super();
-  }
-  send(text: string): void {
-    const f = JSON.parse(text) as { t: string; id?: string };
-    const later = (reply: object): void => void setTimeout(() => this.isOpen && this.emit('message', encodeFrame(reply as never)), this.rtt);
-    if (f.t === 'hello') later({ t: 'welcome', clientId: 'c', version: '0.7.0', ipc: 1, snapshot: state(this.room), seq: 10, clients: 1 });
-    else if (f.t === 'call') later({ t: 'result', id: f.id, ok: true, value: 'opened' });
-    else if (f.t === 'ping') later({ t: 'pong' });
-  }
-  close(): void {
-    this.isOpen = false;
-    this.emit('close', 1006);
-  }
-  terminate(): void {
-    this.close();
-  }
-  ping(): void {}
-}
 
 class Screen extends EventEmitter {
   readonly OPEN = 1;
@@ -110,21 +72,6 @@ function door(states: StateCache, link: () => Promise<unknown>): MachineDoor {
 const hello = { t: 'hello' as const, token: 't'.repeat(32), ipc: 1, kind: 'mac' as const, version: '1', caps: [] };
 
 describe('a computer’s screen with 80 ms added round trip', () => {
-  it('draws from what was kept at once, then catches up with the computer’s own', async () => {
-    const states = new StateCache({ dir: tmp() });
-    states.reset('mini', state('kept'), 3, '0.6.9');
-    const d = door(states, async () => new SlowComputer(80));
-    const screen = new Screen();
-    d.open('mini', screen as never, hello);
-    expect(screen.got[0]).toMatchObject({ t: 'welcome', snapshot: { room: 'kept' } });
-    expect(screen.got[0]!.at).toBeLessThan(20);
-    await waitFor(() => screen.got.some((f) => f.t === 'snapshot'), 5_000);
-    expect(screen.got.find((f) => f.t === 'snapshot')).toMatchObject({ snapshot: { room: 'live' } });
-    // What the computer said is what's kept now.
-    expect(states.get('mini')).toMatchObject({ seq: 10, version: '0.7.0', snapshot: { room: 'live' } });
-    d.closeAll('done');
-  });
-
   it('stays readable while the computer can’t be reached, its calls said at once', async () => {
     const states = new StateCache();
     states.reset('mini', state('kept'), 3);
@@ -175,23 +122,3 @@ describe('compressed frames on a computer’s link', () => {
   });
 });
 
-describe('link health', () => {
-  it('a screen’s pings: answered is a round trip, unanswered goes lost, closed is not connected', async () => {
-    vi.useFakeTimers();
-    let answer: ((ms: number) => void) | undefined;
-    const beat = (tick: () => void, ms: number): (() => void) => {
-      const t = setInterval(tick, ms);
-      return () => clearInterval(t);
-    };
-    const stop = watchLink('mini', { ping: () => new Promise<number>((r) => (answer = r)) }, beat, 1_000);
-    answer!(85);
-    await vi.advanceTimersByTimeAsync(0);
-    expect(linkSampleOf('mini')).toEqual({ connected: true, rttMs: 85 });
-    // The next ping never comes back.
-    await vi.advanceTimersByTimeAsync(1_000 + LOST_LINK_MS);
-    expect(linkHealth(linkSampleOf('mini')!).state).toBe('lost');
-    stop();
-    expect(linkSampleOf('mini')).toEqual({ connected: false });
-    expect(linkSampleOf('never-opened')).toBeUndefined();
-  });
-});

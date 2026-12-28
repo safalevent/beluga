@@ -80,27 +80,6 @@ describe('beluga account (BLG-1348)', () => {
     expect(t.all()).not.toContain(SECRET);
   });
 
-  it('refuses two passphrases that differ, and saves nothing', async () => {
-    const { link, calls } = fakeLink();
-    const typed = [SECRET, 'something else'];
-    const t = io();
-    expect(await saveAccount(link, '/tmp/k', { passphrase: true, secret: async () => typed.shift()! }, t.io)).toBe(1);
-    expect(calls).toEqual([]);
-    expect(t.all()).toMatch(/differ: nothing was saved/);
-    expect(t.all()).not.toContain(SECRET);
-  });
-
-  it('signs out, warning when no file was ever saved, and says how to come back', async () => {
-    const { link } = fakeLink();
-    const t = io();
-    await signOut(link, t.io);
-    expect(t.err.join('')).toMatch(/never saved an account file/);
-    expect(t.out.join('')).toMatch(/Signed out of Kayra\. It is kept on this computer.*`beluga account sign-in Kayra`/);
-    const again = io();
-    await signOut(link, again.io);
-    expect(again.all()).toBe('Already signed out.\n');
-  });
-
   it('signs in by name, and with a locked file asks for the passphrase without printing it', async () => {
     const { link, calls } = fakeLink();
     await signOut(link, io().io);

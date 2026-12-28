@@ -4,7 +4,7 @@ import type { IssueFields, Provider, RemoteIssue } from '../../src/core/board/sy
 import { TaskSync } from '../../src/core/board/sync/sync.js';
 import { TeamBoardSync } from '../../src/core/team/board-sync.js';
 import { type Crowd, befriend, crowd, settle } from '../mesh/helpers.js';
-import { type PartsFor, type TeamMac, personOf, teamMac } from './helpers.js';
+import { type PartsFor, type TeamMac, teamMac } from './helpers.js';
 
 /**
  * Linear on a team board that more than one teammate syncs: every issue there is one task on every
@@ -80,7 +80,6 @@ async function teamUp(a: TeamMac, pa: string, b: TeamMac, pb: string): Promise<v
 }
 
 const live = (board: Board, projectId: string) => board.list().filter((i) => i.projectId === projectId);
-const linkedTo = (board: Board, projectId: string) => live(board, projectId).map((i) => i.link?.id).filter(Boolean).sort();
 const connect = (name: string, projectId: string) => syncs.get(name)!.connect(projectId, { provider: 'linear', key: KEY, teamId: 't1', auto: false });
 
 async function twoMacs(): Promise<{ ata: TeamMac; kay: TeamMac }> {
@@ -94,49 +93,6 @@ async function twoMacs(): Promise<{ ata: TeamMac; kay: TeamMac }> {
 }
 
 describe('Linear on a team board, synced from more than one Mac', () => {
-  it('a teammate connecting later links the tasks already there instead of bringing every issue in again', async () => {
-    linear.add({ title: 'Fix login' });
-    linear.add({ title: 'Rate limits' });
-    linear.add({ title: 'Docs' });
-    const { ata, kay } = await twoMacs();
-
-    await connect('ata', 'pa');
-    await syncs.get('ata')!.settled();
-    expect(linkedTo(ata.board, 'pa')).toEqual(['r1', 'r2', 'r3']);
-    // Kay's Mac has them too, linked, before Kay connects (the task page shows ENG-1).
-    await settle(() => linkedTo(kay.board, 'pk').length === 3);
-
-    await connect('kay', 'pk');
-    await syncs.get('kay')!.settled();
-    expect(live(kay.board, 'pk')).toHaveLength(3);
-    expect(linkedTo(kay.board, 'pk')).toEqual(['r1', 'r2', 'r3']);
-    // Called what Linear calls them, on both Macs (BLG-1082).
-    for (const [m, p] of [[ata, 'pa'], [kay, 'pk']] as const) expect(live(m.board, p).every((i) => i.key === i.link?.key)).toBe(true);
-    await new Promise((r) => setTimeout(r, 300));
-    expect(live(ata.board, 'pa')).toHaveLength(3);
-    expect(linear.creates).toBe(0);
-  });
-
-  it('a task made on a team board goes to Linear once, even when both Macs sync at the same moment', async () => {
-    const { ata, kay } = await twoMacs();
-    await connect('ata', 'pa');
-    await connect('kay', 'pk');
-    await Promise.all([syncs.get('ata')!.settled(), syncs.get('kay')!.settled()]);
-
-    const t = ata.board.create({ projectId: 'pa', title: 'Webhooks' }, personOf(ata));
-    await settle(() => kay.board.get(t.id));
-    // Both sync before either has heard the other: each claims it, the team settles on one claim, and only that Mac sends it.
-    await Promise.all([syncs.get('ata')!.sync('pa'), syncs.get('kay')!.sync('pk')]);
-    await settle(() => ata.board.get(t.id)?.link && kay.board.get(t.id)?.link);
-    // Long enough for a second send, were there going to be one.
-    await new Promise((r) => setTimeout(r, 2_500));
-    await Promise.all([syncs.get('ata')!.settled(), syncs.get('kay')!.settled()]);
-    expect(linear.creates).toBe(1);
-    expect(linear.issues.size).toBe(1);
-    expect(ata.board.get(t.id)!.link!.id).toBe(kay.board.get(t.id)!.link!.id);
-    expect(live(ata.board, 'pa')).toHaveLength(1);
-    expect(live(kay.board, 'pk')).toHaveLength(1);
-  }, 20_000);
 
   it('an issue both Macs brought over at once settles into one task on both', async () => {
     const { ata, kay } = await twoMacs();

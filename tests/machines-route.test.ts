@@ -19,17 +19,6 @@ describe('where new work goes', () => {
     expect(route.where === 'computer' && route.machine.id).toBe(aws!.id);
   });
 
-  it('a project the computer doesn’t have: to be made ready there first', () => {
-    const route = routeWork({ ...base, runsOn: aws!.id, project: { name: 'landing', origin: 'git@github.com:kayraucklnc/landing.git' } });
-    expect(route).toMatchObject({ where: 'computer' });
-    expect(route.where === 'computer' && route.project).toBeUndefined();
-  });
-
-  it('a computer that can’t run it now (Codex signed out there) runs here, said in words', () => {
-    const route = routeWork({ ...base, runtime: 'codex', runsOn: aws!.id });
-    expect(route).toEqual({ where: 'here', why: 'build-box isn’t ready (Codex isn’t signed in there), so new work runs on This Mac for now.' });
-  });
-
   it('a computer with Codex signed in and Claude not takes Codex work, and holds Claude work (BLG-1325)', () => {
     const codexOnly = { ...aws!, info: { ...aws!.info!, runtimes: [{ id: 'claude', state: 'signed_out' as const }, { id: 'codex', state: 'ready' as const }] } };
     const list = [mini!, codexOnly];

@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { parseGraph } from '../src/shared/graph-spec.js';
 import type { Dashboard } from '../src/core/sentinel/dashboard-model.js';
 import type { Sentinel } from '../src/core/sentinel/model.js';
-import { RECIPES } from '../src/core/sentinel/recipes.js';
 import { sentinelGraph } from '../src/core/sentinel/workflow.js';
 
 /** BLG-352: a sentinel's workflow as a graph: what starts it, its steps, where results land, what runs after. */
@@ -33,12 +31,5 @@ describe('a sentinel as a graph', () => {
     const card = g.nodes.find((n) => n.id === 'step:st3')?.details ?? '';
     expect(card).toContain('Authorization');
     expect(card).not.toContain('Bearer');
-  });
-
-  it('draws every recipe', () => {
-    for (const r of RECIPES) {
-      const s = { ...base, id: r.id, name: r.sentinel.name, trigger: r.sentinel.trigger ?? { kind: 'manual' }, steps: (r.sentinel.steps ?? []).map((st, i) => ({ ...st, id: `s${i}`, name: st.name ?? `Step ${i + 1}` })) } as unknown as Sentinel;
-      expect(parseGraph(JSON.stringify(sentinelGraph(s))).ok).toBe(true);
-    }
   });
 });

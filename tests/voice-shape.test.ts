@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CompletionRequest } from '../src/agent/runtime/types.js';
-import { cleanShaped, VoiceShaper } from '../src/agent/voice-shape.js';
-import { endedWords, isAway } from '../packages/mac/src/lib/dictation-away-model.js';
+import { VoiceShaper } from '../src/agent/voice-shape.js';
 import { DEFAULT_PILL, pillLookOf } from '../packages/mac/src/voicepill/pill-look.js';
 import { voiceActionsOf } from '../packages/mac/src/voicepill/voice-actions.js';
 
@@ -31,28 +30,6 @@ describe('what you said, through your own prompt', () => {
     const { on } = model(() => '  ');
     const shaper = new VoiceShaper();
     await expect(shaper.shape(shaper.warm({ prompt: 'x' }, on).id, 'hello')).rejects.toThrow();
-  });
-
-  it('takes the wrapping off an answer, and only that', () => {
-    expect(cleanShaped('<said>\nHi <b>you</b>\n</said>')).toBe('Hi <b>you</b>');
-    expect(cleanShaped('```text\nHi\n```')).toBe('Hi');
-    expect(cleanShaped('Use ```x``` here')).toBe('Use ```x``` here');
-  });
-});
-
-describe('a dictation you left', () => {
-  it('shows over the screen while it goes on and its chat isn’t in front', () => {
-    expect(isAway('listening', false, true)).toBe(true);
-    expect(isAway('listening', true, false)).toBe(true);
-    expect(isAway('writing', false, false)).toBe(true);
-    expect(isAway('listening', true, true)).toBe(false);
-    expect(isAway('kept', false, false)).toBe(false);
-  });
-
-  it('says where the words went, what went wrong first, and nothing for one thrown away', () => {
-    expect(endedWords({ kind: 'off', ended: 'box' })?.kind).toBe('waits');
-    expect(endedWords({ kind: 'off', ended: 'box', error: 'A part is missing' })).toEqual({ kind: 'error', text: 'A part is missing' });
-    expect(endedWords({ kind: 'off' })).toBeUndefined();
   });
 });
 

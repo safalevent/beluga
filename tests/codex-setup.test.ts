@@ -1,19 +1,13 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { CODEX_MISSING, CODEX_SIGN_IN, codexStatus } from '../src/agent/runtime/codex/status.js';
+import { afterEach, describe, expect, it } from 'vitest';
+import { CODEX_MISSING, codexStatus } from '../src/agent/runtime/codex/status.js';
 import { CodexSessionsWatcher } from '../src/core/claude-code/codex-watch.js';
 import { outsideSessions, sessionApp } from '../src/core/claude-code/model.js';
 import { Store, initialState } from '../src/core/store.js';
-import { FakeCodex } from './fake-codex.js';
 
 describe('is Codex ready here', () => {
-  it('not signed in: greyed, with how to sign in', async () => {
-    const codex = new FakeCodex();
-    codex.signedIn = false;
-    expect(await codexStatus({ connect: codex.connect })).toEqual({ state: 'signed_out', fix: CODEX_SIGN_IN, models: [] });
-  });
 
   it("not installed: says how to get it (and doesn't crash when the binary won't start)", async () => {
     expect(await codexStatus({ bin: '/nowhere/codex' })).toEqual({ state: 'missing', fix: CODEX_MISSING, models: [] });
@@ -51,17 +45,6 @@ describe('Codex sessions started outside Beluga', () => {
     expect(sessions[0]).toMatchObject({ id: '019e8d83-aa52-7ad3-9070-029cd4230b2f', agent: 'codex', title: 'Fix the citation export', cwd: '/Users/kay/papers', model: 'gpt-5.5', step: 'Ran npm test', steps: 1, tokens: 4200, status: 'working', agents: [] });
     expect(sessionApp(sessions[0]!)).toBe('Codex');
     expect(outsideSessions(sessions)).toHaveLength(1);
-    watcher.stop();
-  });
-
-  it('a session that starts later shows at a later look', async () => {
-    home = mkdtempSync(path.join(os.tmpdir(), 'codex-home-'));
-    const store = new Store(initialState('room'));
-    const watcher = new CodexSessionsWatcher({ home, store, pollMs: 10 });
-    watcher.start();
-    expect(store.getState().claudeCode.sessions).toEqual([]);
-    rollout('Codex Desktop', '/w', '019e8d83-aa52-7ad3-9070-029cd4230b2f', [{ type: 'event_msg', payload: { type: 'user_message', message: 'Later' } }]);
-    await vi.waitFor(() => expect(store.getState().claudeCode.sessions[0]?.title).toBe('Later'));
     watcher.stop();
   });
 

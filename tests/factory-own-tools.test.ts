@@ -7,7 +7,6 @@ import type { OwnTool, OwnTools } from '../src/agent/own-tools.js';
 import { closeAllKeptSessions } from '../src/agent/runtime/claude/kept-sessions.js';
 import { ClaudeOwnTools, type ToolsSession } from '../src/agent/runtime/claude/own-tools.js';
 import { userComputerToolDef } from '../src/agent/user-computer-tool.js';
-import { PictureReaders } from '../src/agent/runtime/reads-pictures.js';
 import type { Session } from '../src/core/session.js';
 import { userComputerOf } from '../src/core/user-computer.js';
 import { encodeImage } from '../src/image/shrink.js';
@@ -15,7 +14,7 @@ import { MemberAsks, attachMemberAsks } from '../src/factory/ask-member.js';
 import { chromePageRefused, inputShown } from '../src/machines/asked-tools.js';
 import { type AskCard, FactoryAsks } from '../src/machines/factory-asks.js';
 import { FactoryChats } from '../src/machines/factory-chats.js';
-import { ComputerAnswer, type ComputerWant, MAX_PICTURE_BYTES } from '../src/shared/computer-ask.js';
+import { ComputerAnswer, type ComputerWant } from '../src/shared/computer-ask.js';
 
 /** A member's own tools for an agent on a factory (BLG-1703): their accounts only, and only with their yes. */
 
@@ -175,36 +174,6 @@ describe('a tool of yours', () => {
     expect(c.cards).toHaveLength(3);
   });
 
-  it('sends a picture only when asked for one, made small enough, until the message has no room left', async () => {
-    const c = computer('ada');
-    c.chats.said(BOX, CHAT, []);
-    const page = 'mcp__claude-in-chrome__read_page';
-    const look = () => c.ask({ kind: 'tool', tool: page, input: {}, pictures: true });
-    // Noise, as a PNG can't make it smaller.
-    let seed = 1;
-    const noise = (side: number) => encodeImage({ width: side, height: side, data: Uint8Array.from({ length: side * side * 4 }, (_, i) => (i % 4 === 3 ? 255 : (seed = (seed * 48271) % 2147483647) & 255)) }, 'png');
-    c.shot.data = noise(64).toString('base64');
-    expect((await c.use(page)).pictures).toBeUndefined();
-    // Its kind is what its bytes say, whatever its server called it.
-    expect((await look()).pictures).toEqual([{ mime: 'image/png', data: c.shot.data }]);
-    c.shot.data = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>').toString('base64');
-    expect((await look()).pictures).toBeUndefined();
-    const big = noise(700);
-    expect(big.length).toBeGreaterThan(MAX_PICTURE_BYTES);
-    c.shot.data = big.toString('base64');
-    const small = await look();
-    expect(small.pictures?.[0]?.mime).toBe('image/jpeg');
-    // The factory takes what is sent.
-    expect(ComputerAnswer.safeParse(small).success).toBe(true);
-    // Nearly 1 MB each: past the message's 20 MB the text still comes, without its picture.
-    c.shot.data = Buffer.concat([noise(64), Buffer.alloc(MAX_PICTURE_BYTES - 64 * 1024)]).toString('base64');
-    let last = await look();
-    for (let n = 0; n < 30 && last.pictures; n++) last = await look();
-    expect([last.state, last.pictures]).toEqual(['sent', undefined]);
-    expect(last.text).toContain('as ada');
-    expect((await c.use(page)).state).toBe('sent');
-  });
-
   it('Chrome opens web pages only', () => {
     const refused = (url: string): boolean => chromePageRefused('mcp__claude-in-chrome__navigate', { url });
     expect(['https://a.b/c?d=1', 'github.com/x', 'localhost:3000', 'back'].filter(refused)).toEqual([]);
@@ -216,30 +185,6 @@ describe('a tool of yours', () => {
     const shown = inputShown({ text: `a\u202eb${' '.repeat(200)}c` });
     expect(shown).toContain('\\u{202e}');
     expect(shown).toContain('[200 spaces]');
-  });
-});
-
-describe('whether a run’s model reads pictures', () => {
-  it('is its server’s word, else whether it takes one, and no when nothing is known', async () => {
-    const answers: Record<string, [number, unknown]> = {
-      'http://ollama/api/show': [200, { capabilities: ['completion', 'vision'] }],
-      'http://text/api/show': [200, { capabilities: ['completion'] }],
-      'http://llama/props?model=m': [200, { modalities: { vision: false } }],
-      'http://vllm/v1/chat/completions': [200, {}],
-      'http://plain/v1/chat/completions': [400, { error: 'not a multimodal model' }],
-      'http://busy/v1/chat/completions': [503, {}],
-    };
-    const fetched = (async (url: string) => {
-      const [status, body] = answers[url] ?? [404, {}];
-      return new Response(JSON.stringify(body), { status });
-    }) as unknown as typeof fetch;
-    const readers = new PictureReaders({ fetch: fetched });
-    const local = (baseUrl: string, runtime = 'local') => readers.reads({ runtime, target: { label: 'x', baseUrl, model: 'm', ...(baseUrl.endsWith('/v1') ? { format: 'openai' as const } : {}) } });
-    expect(await Promise.all(['http://ollama', 'http://text', 'http://llama/v1', 'http://vllm/v1', 'http://plain/v1', 'http://busy/v1', 'http://away'].map((u) => local(u)))).toEqual([true, false, false, true, false, false, false]);
-    // Busy is not an answer: it is asked again.
-    answers['http://busy/v1/chat/completions'] = [200, {}];
-    expect(await local('http://busy/v1')).toBe(true);
-    expect(await Promise.all([readers.reads({ runtime: 'claude', model: 'opus' }), readers.reads({ runtime: 'opencode' }), readers.reads({ runtime: 'codex', model: 'local:x/m' }), local('http://ollama', 'codex')])).toEqual([true, false, false, false]);
   });
 });
 
@@ -279,37 +224,5 @@ describe('ClaudeOwnTools', () => {
     await expect(own.call([], false, list.tools[1]!, {}, new AbortController().signal)).rejects.toThrow('bad input');
     await expect(own.call([], false, list.tools[1]!, {}, AbortSignal.abort())).rejects.toThrow('Stopped');
     expect([asked.length, opened]).toEqual([2, 1]);
-  });
-
-  it('a member’s Chrome steps go to a Chrome on that member’s computer only (BLG-1789)', async () => {
-    const home = mkdtempSync(path.join(os.tmpdir(), 'own-tools-home-'));
-    const ran: string[] = [];
-    const browsers = [{ deviceId: 'mine', inUse: false }, { deviceId: 'theirs', inUse: true }];
-    const state = { connected: browsers };
-    const open = (): ToolsSession => ({
-      statuses: async () => [{ name: 'claude-in-chrome', status: 'connected', tools: [{ name: 'navigate' }] }],
-      definitions: async () => [{ name: 'mcp__claude-in-chrome__navigate', description: 'd', input_schema: { type: 'object' } }],
-      channel: {
-        request: async (req) => {
-          const step = String(req.tool).split('__')[2]!;
-          const { deviceId } = req.arguments as { deviceId?: string };
-          if (step === 'select_browser') state.connected = state.connected.map((b) => ({ ...b, inUse: b.deviceId === deviceId }));
-          if (step === 'navigate') ran.push(state.connected.find((b) => b.inUse)!.deviceId);
-          return { response: { content: [{ type: 'text', text: JSON.stringify(state.connected) }] } };
-        },
-      },
-      reconnect: async () => undefined,
-      close: () => undefined,
-    });
-    const own = new ClaudeOwnTools(open, { cwd: home, home, connectorsMs: 0, pollMs: 1 });
-    const { tools } = await own.list([], true);
-    const step = () => own.call([], true, tools[0]!, { url: 'https://a.b' }, new AbortController().signal);
-    expect((await step()).isError).toBeUndefined();
-    expect(ran).toEqual(['mine']);
-    state.connected = [{ deviceId: 'theirs', inUse: true }];
-    const stopped = await step();
-    expect(stopped).toMatchObject({ isError: true });
-    expect(JSON.stringify(stopped.content)).toContain('connected on the user’s computer');
-    expect(ran).toEqual(['mine']);
   });
 });

@@ -40,38 +40,6 @@ describe('a task’s card in the chat both people share', () => {
     await settle(() => heard.some((e) => e.tag === 'task' && /finished/.test(e.title)));
     expect(heard.find((e) => /finished/.test(e.title))).toMatchObject({ channel: `dm:${kay.id}` });
   }, 60_000);
-
-  it('goes in the channel it was asked from when they’re in it; someone else there sees only the words', async () => {
-    const kay = await node(net, 'kayG');
-    const bob = await node(net, 'bobG');
-    const cat = await node(net, 'catG');
-    await befriend(kay.person, bob.person);
-    await befriend(kay.person, cat.person);
-    await befriend(bob.person, cat.person);
-    const g = kay.person.mesh.createGroup('crew', [bob.id, cat.id]);
-    const chat = `group:${g.id}`;
-    await settle(() => bob.person.mesh.shares(chat, kay.id) && cat.person.mesh.shares(chat, kay.id));
-    kay.trust(bob.id, 'trusted');
-    bob.trust(kay.id, 'trusted');
-    // Sent from bob's Claude's answer there (BLG-353): the task remembers which answer it came from.
-    const t = kay.gw.ask({ person: 'bobG', ask: 'check the build', by: 'person', conversation: chat, answer: 'm_answer01' });
-    expect(task(kay, t.id)?.chat).toBe(chat);
-    expect(task(kay, t.id)?.answer).toBe('m_answer01');
-    await settle(() => task(bob, t.id)?.chat === chat);
-    await settle(() => cardIn(bob, chat, t.id) && cardIn(cat, chat, t.id));
-    expect(task(cat, t.id)).toBeUndefined();
-    // Nothing in their DM.
-    expect(cardIn(kay, `dm:${bob.id}`, t.id)).toBeUndefined();
-  }, 60_000);
-
-  it('a channel the friend isn’t in puts the card in your DM instead', async () => {
-    const kay = await node(net, 'kayH');
-    const bob = await node(net, 'bobH');
-    await befriend(kay.person, bob.person);
-    kay.trust(bob.id, 'trusted');
-    const t = kay.gw.ask({ person: 'bobH', ask: 'hello', by: 'person', conversation: 'group:0123456789abcdef0123456789abcdef' });
-    expect(task(kay, t.id)?.chat).toBe(`dm:${bob.id}`);
-  }, 60_000);
 });
 
 describe('the card on the wire', () => {

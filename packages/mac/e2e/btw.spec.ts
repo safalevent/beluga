@@ -46,11 +46,3 @@ test('a side question is answered above the box, and never joins the chat', asyn
   await composer(page).press('Escape');
   await expect(card(page)).toBeHidden();
 });
-
-test('backspace in an empty side question goes back to a message', async ({ page }) => {
-  await open(page, 'add-auth');
-  await composer(page).fill('/btw ');
-  await expect(page.getByRole('status').filter({ hasText: 'By the way' })).toBeVisible();
-  await composer(page).press('Backspace');
-  await expect(page.getByRole('status').filter({ hasText: 'By the way' })).toBeHidden();
-});

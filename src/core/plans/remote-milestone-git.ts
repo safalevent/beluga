@@ -135,7 +135,7 @@ export async function landHome(deps: LandHomeDeps, raw: unknown, from: string): 
 
 /** Changes not committed there, applied as they were; when they no longer apply (or touch a secret), kept beside as a patch, never lost. → in words. */
 async function landWip(dir: string, wip: string, from: string): Promise<string> {
-  const secret = patchFiles(wip).filter(isSecretPath);
+  const secret = patchFiles(wip).filter((p) => isSecretPath(p));
   if (secret.length) return `its changes not committed left on ${from} (they touch ${secret.join(', ')})`;
   try {
     await applyWip(dir, wip);

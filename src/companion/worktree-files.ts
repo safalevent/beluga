@@ -75,7 +75,7 @@ export function gate(root: string, rel: string): { abs: string; real: string; re
   const real = realOf(abs);
   if (!real) throw new FileGateError('That isn’t there any more');
   if (!insideOf(realRoot)(real)) throw new FileGateError('That leads outside the worktree');
-  if (isSecretPath(abs) || isSecretPath(real) || (real !== realRoot && isSecretPath(path.relative(realRoot, real)))) throw new FileGateError(`That file is secret: it never leaves ${YOUR_COMPUTER}`);
+  if (isSecretPath(abs, real) || isSecretPath(real, real) || (real !== realRoot && isSecretPath(path.relative(realRoot, real)))) throw new FileGateError(`That file is secret: it never leaves ${YOUR_COMPUTER}`);
   return { abs, real, rel: parts.join('/') };
 }
 
@@ -86,7 +86,7 @@ function shown(realRoot: string, dirReal: string, name: string, relDir: string):
   if (isSecretPath(rel)) return undefined;
   const abs = path.join(dirReal, name);
   const real = realOf(abs);
-  if (!real || !insideOf(realRoot)(real) || isSecretPath(abs) || isSecretPath(real)) return undefined;
+  if (!real || !insideOf(realRoot)(real) || isSecretPath(abs, real) || isSecretPath(real, real)) return undefined;
   return { abs, real };
 }
 

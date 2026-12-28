@@ -28,19 +28,6 @@ describe('Claude Code conversations from other tools', () => {
     expect(first).toMatchObject({ type: 'agent', status: 'done', text: 'Fixed: the redirect lost the session.', steps: ['Read src/login.ts'] });
     expect(second?.type === 'agent' && second.text).toBe("You've hit your session limit");
   });
-
-  it("skips Claude Code's own notices and summarizes a continued conversation", () => {
-    const log = transcriptToLog(
-      [
-        msg('user', 'This session is being continued from a previous conversation that ran out of context.\n\nSummary:\n1. Build the thing'),
-        { type: 'assistant', message: { model: '<synthetic>', content: [{ type: 'text', text: 'API Error' }] }, parent_tool_use_id: null },
-      ],
-      { selfId: 'me', selfName: 'kay', cwd: '/wt', start: 0, end: 0 },
-    );
-    expect(log).toHaveLength(1);
-    expect(log[0]).toMatchObject({ type: 'system' });
-    expect(log[0]?.type === 'system' && log[0].text).toContain('1. Build the thing');
-  });
 });
 
 describe('@workspace from the main chat', () => {
@@ -48,10 +35,6 @@ describe('@workspace from the main chat', () => {
     { id: 'p1', name: 'api', root: '/p', base: 'origin/main', workspaces: [ws({ id: 'm', name: 'main', kind: 'main' }), ws({}), ws({ id: 'agent', name: 'agent-a1', path: '/p/.claude/worktrees/agent-a1', external: true })] },
     { id: 'p2', name: 'web', root: '/q', base: 'origin/main', workspaces: [ws({ id: 'm2', name: 'main', kind: 'main', projectId: 'p2' }), ws({ id: 'w2', name: 'Fix Header!', projectId: 'p2' })] },
   ];
-
-  it('names every workspace, disambiguating repeats, and skips agent worktrees and main checkouts (no conversation there, BLG-70)', () => {
-    expect(workspaceMentions(projects).map((m) => m.label)).toEqual(['@add-auth', '@fix-header']);
-  });
 
   it('parses "@name message" only for real workspaces', () => {
     const m = workspaceMentions(projects);

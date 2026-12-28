@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { mkdtempSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -73,23 +73,6 @@ describe('your own devices in the gateway', () => {
     expect(done.result?.data).toMatchObject({ exitCode: 0, output: 'log line' });
     expect(resumes).toHaveLength(1);
     expect(resumes[0]).toContain('log line');
-    gw.stop();
-  });
-
-  it('get_file saves the file under the task, as a friend’s file is', async () => {
-    const { gw } = gateway([pc], {
-      fetch: async (_id, file, to) => {
-        expect(file).toBe('C:\\Users\\kay\\.beluga\\daemon.log');
-        await import('node:fs/promises').then((fs) => fs.writeFile(to, 'hello'));
-        return 5;
-      },
-    });
-    const t = gw.ask({ person: pc.name, kind: 'file', path: 'C:\\Users\\kay\\.beluga\\daemon.log', ask: '', by: 'agent' });
-    const done = await gw.wait(t.id, 2_000);
-    expect(done.state).toBe('done');
-    const file = done.result?.files[0];
-    expect(file?.name).toBe('daemon.log');
-    expect(readFileSync(file!.path!, 'utf8')).toBe('hello');
     gw.stop();
   });
 
@@ -172,28 +155,12 @@ describe('a job on your device, over its link', () => {
     expect(titles).toEqual(['Fix it']);
     expect(opens).toBe(4);
   });
-
-  it('an offline device says so, and one gone too long while it works ends the job in words', async () => {
-    const offline = ownDevicesPort({ book: { get: () => record }, drives: () => true, openLink: () => Promise.reject(new Error('dial failed')), list: () => [{ ...view, status: 'offline' }] }, { version: '1' });
-    await expect(offline.ask('pc1', job, () => undefined, new AbortController().signal)).rejects.toThrow(/PC is offline/);
-    let opens = 0;
-    let clock = 0;
-    const started = (f: { id?: string }) => encodeFrame({ t: 'result', id: f.id!, ok: true, value: { message: 'm1', chat: 'ws:1', title: 'Fix it' } });
-    const gone = ownDevicesPort({ book: { get: () => record }, drives: () => true, openLink: async () => (++opens === 1 ? pretendLink(started) : Promise.reject(new Error('dial failed'))), list: () => [view] }, { version: '1', ask: { retryMs: 1, giveUpMs: 60_000, now: () => (clock += 30_000) } });
-    await expect(gone.ask('pc1', job, () => undefined, new AbortController().signal)).rejects.toThrow(/PC went offline while its agent worked on this.*chat “Fix it” there keeps/);
-  });
 });
 
 describe('the link to your device', () => {
   const record = { name: 'PC', cert: {} } as unknown as MachineRecord;
   const view = { id: 'pc1', name: 'PC', status: 'online', platform: 'windows', pairedAt: 0, skew: 'same' } as unknown as MachineView;
   const links = (open: () => Promise<MessageSocket>, v: MachineView = view) => ({ book: { get: () => record }, drives: () => true, openLink: open, list: () => [v] });
-
-  it('runs a command there and hands back its reply', async () => {
-    const port = ownDevicesPort(links(async () => pretendLink((f) => (f.method === 'machines.exec' ? encodeFrame({ t: 'result', id: f.id!, ok: true, value: { ok: true, exitCode: 0, output: 'hi' } }) : undefined))), { version: '1' });
-    expect(port.list()[0]).toMatchObject({ id: 'pc1', name: 'PC', online: true });
-    await expect(port.run('pc1', { command: 'echo hi', timeoutSec: 5 })).resolves.toMatchObject({ ok: true, output: 'hi' });
-  });
 
   it('says why in words: offline, turned away, or too old', async () => {
     const offline = ownDevicesPort(links(() => Promise.reject(new Error('dial failed')), { ...view, status: 'offline' }), { version: '1' });

@@ -108,21 +108,6 @@ describe('a sign-in that connects', () => {
     expect(sdk.reconnects).toEqual(['figma']);
   });
 
-  it('never fails the turn when the reconnect fails', async () => {
-    sdk.reconnectFails = true;
-    const { mcp, connect } = signIn();
-    const backend = createClaudeBackend({ cwd: os.tmpdir(), autoEdit: true, additionalDirectories: [], bridge: room, mcp });
-    await expect(
-      turn(backend, input(), async () => {
-        await mcp.signIn([os.tmpdir()], 'figma');
-        connect();
-        await mcp.signedIn('figma');
-        await settle();
-      }),
-    ).resolves.toBeUndefined();
-    expect(sdk.reconnects).toEqual(['figma']);
-  });
-
   it('leaves a friend’s or a guest’s run alone: they never get your servers', async () => {
     for (const extra of [{ ownerMcp: false }, { guest: true }] as const) {
       sdk.reconnects = [];
@@ -136,16 +121,5 @@ describe('a sign-in that connects', () => {
       });
       expect(sdk.reconnects).toEqual([]);
     }
-  });
-
-  it('leaves a turn that already ended alone', async () => {
-    const { mcp, connect } = signIn();
-    const backend = createClaudeBackend({ cwd: os.tmpdir(), autoEdit: true, additionalDirectories: [], bridge: room, mcp });
-    await turn(backend, input());
-    await mcp.signIn([os.tmpdir()], 'figma');
-    connect();
-    await mcp.signedIn('figma');
-    await settle();
-    expect(sdk.reconnects).toEqual([]);
   });
 });

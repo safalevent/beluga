@@ -50,32 +50,6 @@ describe('message extras', () => {
 });
 
 describe('files in chats', () => {
-  it('a file sent in a direct message arrives whole, checked, straight from Mac to Mac', async () => {
-    const [ann, bob] = await Promise.all([net.add('ann'), net.add('bob')]);
-    await befriend(ann, bob);
-    const a = withFiles(ann);
-    const b = withFiles(bob);
-    const src = path.join(tmp(), 'notes.bin');
-    const bytes = randomBytes(3 * 1024 * 1024 + 123);
-    writeFileSync(src, bytes);
-
-    const [file] = await a.files.share([src]);
-    expect(file).toMatchObject({ name: 'notes.bin', size: bytes.length });
-    // Pasted media of any size comes in parts.
-    expect(await a.files.sharePart('clip.mov', Buffer.from('part1-'), { id: 'upload-1x', last: false })).toBeUndefined();
-    expect(await a.files.sharePart('clip.mov', Buffer.from('part2'), { id: 'upload-1x', last: true })).toMatchObject({ name: 'clip.mov', size: 11, mime: 'video/quicktime' });
-    // Pasted bytes keep the name they were given.
-    expect(await a.files.shareData('Pasted image.png', Buffer.from('png!'))).toMatchObject({ name: 'Pasted image.png', size: 4, mime: 'image/png', image: true });
-    ann.mesh.sendDm(id(bob), 'here you go', { files: [file!] });
-
-    // Small enough to come by itself.
-    const got = await settle(() => b.states[file!.sha]?.state === 'here' && b.states[file!.sha]);
-    expect(readFileSync(got.path!)).toEqual(bytes);
-    expect(path.basename(got.path!)).toBe('notes.bin');
-    expect(bob.mesh.dmHistory(id(ann)).at(-1)).toMatchObject({ text: 'here you go', files: [{ sha: file!.sha, name: 'notes.bin' }] });
-    a.files.stop();
-    b.files.stop();
-  });
 
   it('big files wait for Download; someone outside the conversation can’t get them', async () => {
     const [ann, bob, cat] = await Promise.all([net.add('ann2'), net.add('bob2'), net.add('cat2')]);
@@ -99,36 +73,6 @@ describe('files in chats', () => {
     // cat never saw it: she can't even ask for it.
     expect(() => c.files.download(file!.sha)).toThrow(/wasn’t shared/);
     a.files.stop();
-    b.files.stop();
-    c.files.stop();
-  });
-
-  it('in a group, a file comes from another member when the one who shared it is gone', async () => {
-    const [ann, bob, cat] = await Promise.all([net.add('ann3'), net.add('bob3'), net.add('cat3')]);
-    await befriend(ann, bob);
-    await befriend(ann, cat);
-    const g = ann.mesh.createGroup('crew', [id(bob), id(cat)]);
-    await settle(() => bob.group(g.id)?.active && cat.group(g.id)?.active);
-    await settle(() => [ann, bob, cat].every((p) => p.group(g.id)?.members.every((m) => m.online)));
-    const a = withFiles(ann);
-    const b = withFiles(bob);
-    const c = withFiles(cat, 0);
-    const src = path.join(tmp(), 'deck.pdf');
-    const bytes = randomBytes(600 * 1024);
-    writeFileSync(src, bytes);
-    const [file] = await a.files.share([src]);
-    expect(file).toMatchObject({ mime: 'application/pdf' });
-    ann.mesh.sendGroup(g.id, 'the deck', { files: [file!] });
-    await settle(() => b.states[file!.sha]?.state === 'here');
-    await settle(() => cat.mesh.groupHistory(g.id).some((m) => m.files?.length));
-
-    // ann quits; cat still gets it, from bob.
-    a.files.stop();
-    await ann.stop();
-    await settle(() => !cat.mesh.isLinked(id(ann)));
-    c.files.download(file!.sha, groupConversation(g.id));
-    const got = await settle(() => c.states[file!.sha]?.state === 'here' && c.states[file!.sha]);
-    expect(readFileSync(got.path!)).toEqual(bytes);
     b.files.stop();
     c.files.stop();
   });

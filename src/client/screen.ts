@@ -27,7 +27,7 @@ import {
 export type ScreenAction =
   | { type: 'view'; view: View }
   | { type: 'close_tab'; id: string }
-  | { type: 'toast'; text: string; level?: Toast['level'] }
+  | { type: 'toast'; text: string; level?: Toast['level']; undo?: Toast['undo'] }
   | { type: 'toast_clear'; id: number }
   | { type: 'overlay'; overlay?: Overlay }
   | { type: 'away'; away: boolean }
@@ -84,7 +84,7 @@ export function reduceScreen(screen: ScreenState, action: ScreenAction, domain: 
       return tabs === screen.tabs && view === v ? screen : { ...screen, tabs, view };
     }
     case 'toast':
-      return { ...screen, toast: { id: (screen.toast?.id ?? 0) + 1, text: clean(action.text), level: action.level ?? 'info' } };
+      return { ...screen, toast: { id: (screen.toast?.id ?? 0) + 1, text: clean(action.text), level: action.level ?? 'info', ...(action.undo ? { undo: action.undo } : {}) } };
     case 'toast_clear':
       return screen.toast?.id === action.id ? { ...screen, toast: undefined } : screen;
     case 'overlay':
@@ -199,7 +199,7 @@ export function intentToScreen(intent: Intent, screen: ScreenState): ScreenActio
     case 'overlay':
       return { type: 'overlay', overlay: intent.overlay };
     case 'toast':
-      return { type: 'toast', text: intent.text, level: intent.level };
+      return { type: 'toast', text: intent.text, level: intent.level, ...(intent.undo ? { undo: intent.undo } : {}) };
     case 'close_tab':
       return { type: 'close_tab', id: intent.id };
     case 'quit':

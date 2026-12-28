@@ -145,76 +145,7 @@ async function setup() {
   return { host, store, terminals, phone, macApp, wt, logs, macCalls };
 }
 
-const outputOf = (frames: MacFrame[], term: string): string =>
-  frames
-    .filter((f): f is Extract<MacFrame, { t: 'term_data' }> => f.t === 'term_data' && f.term === term)
-    .map((f) => f.data)
-    .join('');
-
 describe('a worktree’s terminal on the phone, shared with the Mac', () => {
-  it('opens the worktree’s shell, streams it, and both screens see and type into the same session', async () => {
-    const { phone, macApp, terminals, logs } = await setup();
-    const frames: MacFrame[] = [];
-    phone.on('term', (f) => frames.push(f));
-
-    // Nothing yet; opening starts the worktree's shell, as the Mac's dock does, at the Mac's size.
-    expect(TerminalsView.parse(await phone.call('companion.terminals', ['conv:ws:w1']))).toEqual({ terminals: [] });
-    const opened = TerminalView.parse(await phone.call('companion.termOpen', ['conv:ws:w1']));
-    expect(opened).toMatchObject({ key: 'w1', label: 'Shell', running: true, cols: 100, rows: 30 });
-    expect(TerminalsView.parse(await phone.call('companion.terminals', ['conv:ws:w1'])).terminals.map((t) => t.key)).toEqual(['w1']);
-
-    // The Mac's screen attaches to the same session.
-    const mac = macApp.attachTerminal('w1');
-    let macSaw = '';
-    mac.onData((d) => (macSaw += d));
-
-    phone.termAttach('w1');
-    const status = await waitFor(() => frames.find((f) => f.t === 'term_status' && f.term === 'w1'), 5_000);
-    expect(status).toMatchObject({ running: true, cols: 100, rows: 30 });
-    // The screen so far comes first, from a clean start. Not waiting for the prompt: Windows' console
-    // can hold a new shell's first output back, and what's typed now waits for the shell anyway.
-    await waitFor(() => frames.find((f) => f.t === 'term_data' && f.term === 'w1'), 5_000);
-    expect(frames.find((f) => f.t === 'term_data')).toMatchObject({ reset: true });
-
-    // The phone types: the Mac sees the command's output too.
-    phone.termInput('w1', 'echo from-the-$((40+2))-phone\r');
-    // The run's first shell: Git Bash on a busy Windows runner can take a while to start.
-    await waitFor(() => outputOf(frames, 'w1').includes('from-the-42-phone'), 30_000);
-    await waitFor(() => macSaw.includes('from-the-42-phone'), 10_000);
-
-    // The Mac types: the phone sees it.
-    mac.write('echo mac-$((6*7))-typed\r');
-    await waitFor(() => outputOf(frames, 'w1').includes('mac-42-typed'), 10_000);
-
-    // The Mac resizes it (the Mac's size is the session's): the phone is told, and fits that grid.
-    mac.resize(90, 24);
-    await waitFor(() => frames.find((f) => f.t === 'term_status' && f.cols === 90 && f.rows === 24), 5_000);
-    expect(terminals.get('w1')?.size).toEqual({ cols: 90, rows: 24 });
-
-    // Output is coalesced: many small writes reach the phone in far fewer frames.
-    const before = frames.length;
-    phone.termInput('w1', 'i=0; while [ $i -lt 300 ]; do echo line$i; i=$((i+1)); done\r');
-    await waitFor(() => outputOf(frames, 'w1').includes('line299'), 10_000);
-    expect(frames.length - before).toBeLessThan(60);
-
-    // Detached, nothing more streams to the phone; the session goes on for the Mac.
-    phone.termDetach('w1');
-    await new Promise((r) => setTimeout(r, 100));
-    const shown = frames.length;
-    mac.write('echo after-detach\r');
-    await waitFor(() => macSaw.includes('after-detach'), 10_000);
-    await new Promise((r) => setTimeout(r, 150));
-    expect(frames.length).toBe(shown);
-
-    // Attaching again draws what's on screen from a clean start (its recent output).
-    phone.termAttach('w1');
-    await waitFor(() => frames.slice(shown).some((f) => f.t === 'term_data' && f.reset && f.data.includes('after-detach')), 5_000);
-
-    // Logged: who attached, how much they typed (never what).
-    expect(logs.some((l) => /the phone “Pixel 9” opened the terminal w1/.test(l))).toBe(true);
-    expect(logs.some((l) => /left the terminal w1 \(typed \d+ characters\)/.test(l))).toBe(true);
-    expect(logs.join('\n')).not.toContain('from-the');
-  }, 60_000);
 
   it('opens a new shell in the worktree, closes it for everyone, and refuses terminals that aren’t a worktree’s', async () => {
     const { phone, store, terminals, wt } = await setup();

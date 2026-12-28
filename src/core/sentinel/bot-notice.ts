@@ -1,3 +1,4 @@
+import { ONLY_MATTERS } from './bot-tips.js';
 import { formatMetric } from './metrics.js';
 import { type MetricSeries, type RunSummary, type Sentinel, firstLine } from './model.js';
 
@@ -119,7 +120,7 @@ function unopened(n: number): Notice | undefined {
     text: `You haven’t opened my last ${n}.`,
     offer: 'Shall I come less often?',
     ways: [
-      { label: 'Only When It Matters', ask: 'From now on, tell me only when something needs me or really changed. Change yourself so that a run with nothing that matters says nothing.' },
+      { label: 'Only When It Matters', ask: ONLY_MATTERS },
       { label: 'Once a Week', ask: 'From now on, do it once a week and sum up the week.' },
       { label: 'Keep Them Coming' },
     ],

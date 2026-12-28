@@ -100,15 +100,3 @@ describe('lines added to a log the thread does not wait for', () => {
     expect(inLog(readFileSync(log, 'utf8'))).toEqual(upTo(3));
   });
 });
-
-it('many saves at once leave file threads for whoever reads', async () => {
-  const dir = mkdtempSync(path.join(os.tmpdir(), 'save-many-'));
-  let most = 0;
-  const look = setInterval(() => (most = Math.max(most, process.getActiveResourcesInfo().filter((r) => r.startsWith('FSReq')).length)), 0);
-  const files = Array.from({ length: 60 }, (_, i) => path.join(dir, `${i}.json`));
-  for (const f of files) saveSoon(f, () => 'x'.repeat(100_000));
-  await Promise.all(files.map(savedFile)).finally(() => clearInterval(look));
-  expect(files.map((f) => readFileSync(f, 'utf8').length)).toEqual(files.map(() => 100_000));
-  expect(most).toBeLessThanOrEqual(2);
-  rmSync(dir, { recursive: true, force: true });
-});

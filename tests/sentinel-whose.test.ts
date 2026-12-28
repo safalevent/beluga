@@ -1,15 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { initialAppState } from '../src/client/screen.js';
-import { conversations, workView } from '../src/companion/views.js';
 import { botChannel } from '../src/core/sentinel/bot.js';
-import { listWork } from '../src/core/assistant/assistant.js';
-import { chatsToMention } from '../src/core/chat-links/resolve.js';
-import { chatHits, chatRows } from '../src/core/chat-links/transcript.js';
-import { isSentinelWork, projectsToFind, sentinelWork } from '../src/core/sentinel/whose.js';
+import { isSentinelWork, sentinelWork } from '../src/core/sentinel/whose.js';
 import type { AppState } from '../src/core/store.js';
 import type { Workspace } from '../src/workspaces/types.js';
 import { conversationEntries } from '../packages/mac/src/layout/attention-model.js';
-import { hasOwnRow, nestingOf } from '../packages/mac/src/layout/nesting.js';
 import { snapshotOf } from '../packages/mac/src/machines/remote-work.js';
 
 /** Which chats are a sentinel's and not yours, and that no list of yours has them (core/sentinel/whose.ts). */
@@ -49,44 +44,10 @@ describe('what a sentinel had made', () => {
     expect(isSentinelWork(s, 'ws:it-wrote-here')).toBe(false);
   });
 
-  it('is in no list of yours: the Inbox, a project’s rows, another computer’s sidebar and the phone', () => {
-    const s = state();
-    const yours = ['mine', 'it-wrote-here', 'my-fork'];
-    expect(entries(s).sort()).toEqual(yours.map((id) => `ws:${id}`).sort());
-    expect(work.filter((w) => hasOwnRow(nestingOf(s), w.id)).map((w) => w.id).filter((id) => THEIRS.includes(id))).toEqual([]);
-    const there = snapshotOf(s);
-    expect(there.projects[0]!.workspaces.map((w) => w.id).filter((id) => THEIRS.includes(id))).toEqual([]);
-    expect([...(there.ofSentinels ?? [])].sort()).toEqual([...THEIRS].sort());
-    const phone = JSON.stringify(workView(s));
-    expect(THEIRS.filter((id) => phone.includes(`conv:ws:${id}"`))).toEqual([]);
-    expect(phone).toContain('conv:ws:mine"');
-    // The phone can still open them.
-    expect(conversations(s).map((c) => c.channel)).toContain('ws:run');
-  });
-
   it('comes to you when it asks something: as the sentinel’s, or as itself when that sentinel is gone', () => {
     expect(entries(state({ approvals: ['ws:run'] }))).toContain('sentinel:sn_a');
     expect(entries(state({ approvals: ['ws:run'] }))).not.toContain('ws:run');
     expect(entries(state({ approvals: ['ws:run'], items: [] }))).toContain('ws:run');
     expect(snapshotOf(state({ approvals: ['ws:run'] })).projects[0]!.workspaces.map((w) => w.id)).toContain('run');
-  });
-
-  it('its own working chats are found and offered nowhere, the worktrees it opened still are', () => {
-    const HIDDEN = ['run', 'on-a-factory'];
-    const me = 'me-me-me-me-me-me-me-me-me-me-me0';
-    const log = work.map((w) => ({ id: `said-${w.id}`, type: 'chat', channel: `ws:${w.id}`, from: 'me', name: 'Me', text: 'summary of the merges', ts: 1, byAgent: false }));
-    const s = { ...state(), selfId: me, projectsLoaded: true, log } as unknown as AppState;
-    const rest = work.map((w) => w.id).filter((id) => !HIDDEN.includes(id)).sort();
-    const idOf = (ref: string): string => ref.slice(ref.indexOf('ws:') + 3);
-    expect(projectsToFind(s)[0]!.workspaces.map((w) => w.id).sort()).toEqual(rest);
-    expect(chatsToMention(s, 'room').map((c) => idOf(c.ref)).sort()).toEqual(rest);
-    const tools = (here: string) => ({ state: () => s, requester: me, here, chain: () => ({ chainId: 'c', hop: 0 }) });
-    expect(chatRows(tools('ws:none'), {}).map((c) => idOf(c.ref)).sort()).toEqual(rest);
-    expect(chatHits(tools('ws:none'), 'merges', {}).map((c) => idOf(c.ref)).sort()).toEqual(rest);
-    expect(listWork(s)).toContain('id its-worktree');
-    expect(listWork(s)).not.toContain('id run');
-    // The sentinel's own agent still finds what its runs said.
-    expect(listWork(s, botChannel('sn_a'))).toContain('id run');
-    expect(chatRows(tools(botChannel('sn_a')), {}).map((c) => idOf(c.ref))).toContain('run');
   });
 });

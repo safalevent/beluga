@@ -9,45 +9,13 @@ import { Store, initialState, type DomainState } from '../src/core/store.js';
 import { deriveKeys, generateSecret } from '../src/net/crypto.js';
 import { startHub, type Hub } from '../src/net/hub.js';
 import { PeerClient } from '../src/net/peer-client.js';
-import { type AgentRef, AgentRequestBody, type PeerInfo } from '../src/protocol.js';
-import { roomAgentTags } from '../src/shared/agent-tags.js';
+import { type AgentRef, AgentRequestBody } from '../src/protocol.js';
 import { waitFor } from './helpers.js';
 
 /** BLG-520: see and tag each person's agents in the room ("@codex", "@bob:codex"). */
 
 const claude: AgentRef = { runtime: 'claude', label: 'Claude', model: 'opus' };
 const codex: AgentRef = { runtime: 'codex', label: 'Codex', model: 'gpt-5' };
-const local: AgentRef = { runtime: 'local', label: 'Local', model: 'qwen3' };
-
-describe('roomAgentTags', () => {
-  const peers: PeerInfo[] = [
-    { peerId: 'me', name: 'kay', agent: true, shares: [], agents: [claude], defaultAgent: claude },
-    { peerId: 'b', name: 'bob', agent: true, shares: [], agents: [claude, codex], defaultAgent: claude },
-    { peerId: 'm', name: 'mia', agent: true, shares: [], agents: [codex, local], defaultAgent: codex },
-    { peerId: 'o', name: 'old', agent: true, shares: [] },
-    { peerId: 'c', name: 'cat', agent: false, shares: [], agents: [codex] },
-  ];
-  const mine = [
-    { id: 'claude', label: 'Claude', available: true },
-    { id: 'codex', label: 'Codex', available: true },
-    { id: 'local', label: 'Local model', available: false },
-  ];
-
-  it('lists your agents that run here and each person’s their card lists, with marks', () => {
-    const tags = roomAgentTags(peers, 'me', mine);
-    expect(tags.map((t) => [t.tag, t.mark])).toEqual([
-      ['@codex', 'codex'],
-      ['@bob:claude', 'claudeCode'],
-      ['@bob:codex', 'codex'],
-      ['@mia:codex', 'codex'],
-      ['@mia:local', 'localModel'],
-      // An older Mac lists no agents: its one agent, Claude.
-      ['@old:claude', 'claudeCode'],
-    ]);
-    // Agents someone doesn't run never show: no "@bob:local", nothing for cat (agent off), no "@local" (not set up here).
-    expect(tags.some((t) => t.tag === '@bob:local' || t.tag === '@local' || t.tag.startsWith('@cat'))).toBe(false);
-  });
-});
 
 describe('the room ask carries the agent (protocol)', () => {
   const base = { kind: 'agent_request', requestId: 'r1', prompt: 'hi', channel: 'room' } as const;

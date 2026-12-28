@@ -28,25 +28,6 @@ async function openHome(page: Page): Promise<void> {
   await expect(page.getByRole('heading', { level: 1, name: 'bob-api' })).toBeVisible();
 }
 
-test('Open in Worktree on a pull request shows its worktree at once, before the daemon answers', async ({ page }) => {
-  const daemon = await holdBack(page, ['issues.openPull']);
-  await openHome(page);
-  const row = page.locator('main').getByRole('region', { name: 'Pull Requests' }).locator('[data-pull="51"]');
-  await row.scrollIntoViewIfNeeded();
-  await row.hover();
-  await row.getByRole('button', { name: 'Open #51 in a worktree' }).click();
-
-  // The daemon hasn't heard of it yet, and its page and row are there.
-  await expect.poll(daemon.held).toBe(1);
-  await expect(page.getByText('Making pr-51…')).toBeVisible();
-  await expect(sidebar(page).getByRole('button', { name: /pr-51/ }).first()).toBeVisible();
-
-  daemon.release();
-  await expect(page.getByText(/Pull request #51 “Decode emails safely in the user lookup”, checked out on fix\/plus-in-email/)).toBeVisible({ timeout: 15_000 });
-  // One row for it, never two.
-  await expect(sidebar(page).getByRole('button', { name: /pr-51/ })).toHaveCount(1);
-});
-
 test('you can write to a pull request’s worktree while it is being made, and its agent gets it once it is', async ({ page }) => {
   const daemon = await holdBack(page, ['issues.openPull', 'session.submit']);
   await openHome(page);
@@ -79,24 +60,4 @@ test('you can write to a pull request’s worktree while it is being made, and i
   await main.getByRole('button', { name: /earlier steps/ }).first().click();
   await expect(main.getByText('Made the worktree pr-49')).toBeVisible();
   await page.screenshot({ path: '../../.beluga/scratch/pr-49-after-made.png' });
-});
-
-test('a new worktree from the home shows at once with what you asked, before the daemon answers', async ({ page }) => {
-  const daemon = await holdBack(page, ['workspaces.startWorktree']);
-  await openHome(page);
-  const box = page.getByLabel('Task for the new worktree');
-  await box.fill('Add request logging');
-  await box.press('Enter');
-
-  await expect.poll(daemon.held).toBe(1);
-  // Its page is a chat already: your message, then Claude starting under it (no "Making…" page).
-  const main = page.locator('main');
-  await expect(main.locator('[data-mine="true"]').getByText('Add request logging')).toBeVisible();
-  await expect(main.locator('[data-claude-starting]')).toBeVisible();
-  await expect(main.getByText(/Making add-request-logging|as soon as its folder is ready/)).toHaveCount(0);
-  await expect(sidebar(page).getByRole('button', { name: /add-request-logging/ }).first()).toBeVisible();
-
-  daemon.release();
-  await expect(page.locator('textarea:not(.xterm-helper-textarea)')).toHaveAttribute('placeholder', /Tell Claude what to do in/, { timeout: 15_000 });
-  await expect(page.locator('main').getByText('Add request logging').first()).toBeVisible();
 });

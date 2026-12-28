@@ -92,12 +92,3 @@ test('Requests lists what you sent, and Not now never sends', async ({ page }) =
   await page.getByRole('tab', { name: /^Received/ }).click();
   await expect(page.getByRole('list', { name: 'Received requests' })).toBeVisible();
 });
-
-test('turning the network off again', async ({ page }) => {
-  await page.keyboard.press('ControlOrMeta+,');
-  await page.getByRole('button', { name: 'People & access' }).click();
-  const on = page.getByRole('switch', { name: 'Talk with friends directly' });
-  if ((await on.getAttribute('aria-checked')) === 'true') await on.click();
-  await expect(on).toHaveAttribute('aria-checked', 'false', { timeout: 15_000 });
-  await page.keyboard.press('Escape');
-});

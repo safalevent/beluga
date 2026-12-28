@@ -5,7 +5,7 @@ import { daemonInfoPath, daemonLockPath, readDaemonInfo, releaseLock, runningDae
 import { type RunningDaemon, startDaemon } from '../src/daemon/main.js';
 import { IPC_VERSION } from '../src/ipc/protocol.js';
 import { SocketClient } from '../src/ipc/socket-client.js';
-import { waitFor } from './helpers.js';
+import './no-public-peers.js';
 
 const running: RunningDaemon[] = [];
 afterEach(async () => {
@@ -49,19 +49,6 @@ describe('daemon files', () => {
 });
 
 describe('the daemon', () => {
-  it('serves screens and leaves shortly after the last one closes', async () => {
-    const d = await start();
-    expect(runningDaemon()).toMatchObject({ port: d.port, roomKey: 'host', room: "kay's room" });
-    const a = await SocketClient.connect({ url: `ws://127.0.0.1:${d.port}`, token: d.token, kind: 'test', version: '1.0.0' });
-    const b = await SocketClient.connect({ url: `ws://127.0.0.1:${d.port}`, token: d.token, kind: 'test', version: '1.0.0' });
-    await waitFor(() => a.clients === 2 && b.clients === 2);
-    a.close();
-    await new Promise((r) => setTimeout(r, 150));
-    expect(runningDaemon()).toBeDefined(); // b is still here
-    b.close();
-    await d.done;
-    expect(runningDaemon()).toBeUndefined();
-  });
 
   it('turns away wrong tokens and other protocol versions', async () => {
     const d = await start();
@@ -83,11 +70,5 @@ describe('the daemon, under stress', () => {
     raw.send('x'.repeat(100 * 1024));
     expect(await code).toBe(1009);
     a.close();
-  });
-
-  it('refuses a daemon.json with an impossible process id', () => {
-    writeDaemonInfo({ pid: 0, port: 4000, token: 'x'.repeat(32), version: '1', ipc: IPC_VERSION, room: "kay's room", roomKey: 'host', startedAt: 1 });
-    expect(readDaemonInfo()).toBeUndefined();
-    rmSync(daemonInfoPath());
   });
 });

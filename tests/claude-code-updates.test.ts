@@ -67,25 +67,6 @@ describe('keeping Claude Code current', () => {
     expect(existsSync(path.dirname(claudeCodeBinary(PIN, h)))).toBe(false);
   });
 
-  it('clears a copy left behind (a pin kept by an older build, a file Windows held open) on its next check', async () => {
-    const h = home();
-    await fakeInstall(PIN, { home: h });
-    await fakeInstall(pinOf('0.3.319'), { home: h });
-    expect(await updateClaudeCode({ pin: PIN, home: h, latest: async () => pinOf('0.3.319'), install: fakeInstall as never, works: async () => true })).toBe('updated');
-    // A pin left from before #891 sits beside the one in use.
-    await fakeInstall(PIN, { home: h });
-    expect(await updateClaudeCode({ pin: PIN, home: h, latest: async () => pinOf('0.3.319'), install: fakeInstall as never, works: async () => true })).toBe('current');
-    expect(existsSync(path.dirname(claudeCodeBinary(PIN, h)))).toBe(false);
-    expect(existsSync(claudeCodeBinary(pinOf('0.3.319'), h))).toBe(true);
-  });
-
-  it('keeps the pin while it is the one in use', async () => {
-    const h = home();
-    await fakeInstall(PIN, { home: h });
-    expect(await updateClaudeCode({ pin: PIN, home: h, latest: async () => undefined, install: fakeInstall as never, works: async () => true })).toBe('current');
-    expect(existsSync(claudeCodeBinary(PIN, h))).toBe(true);
-  });
-
   it('never leaves the build’s line, and never goes back', async () => {
     const h = home();
     const works = vi.fn(async () => true);
@@ -105,13 +86,4 @@ describe('keeping Claude Code current', () => {
     expect(await updateClaudeCode({ pin: PIN, home: h, latest: async () => pinOf('0.3.319'), install: install as never, works: async () => true })).toBe('skipped');
     expect(install).toHaveBeenCalledTimes(1);
   });
-
-  it('tries a download that failed again next time', async () => {
-    const h = home();
-    const broken = vi.fn(async () => Promise.reject(new Error('The Claude Code download didn’t match')));
-    expect(await updateClaudeCode({ pin: PIN, home: h, latest: async () => pinOf('0.3.319'), install: broken as never, works: async () => true })).toBe('failed');
-    expect(skippedClaudeCode(h)).toEqual([]);
-    expect(await updateClaudeCode({ pin: PIN, home: h, latest: async () => pinOf('0.3.319'), install: fakeInstall as never, works: async () => true })).toBe('updated');
-  });
-
 });

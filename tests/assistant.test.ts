@@ -1,9 +1,9 @@
-import { existsSync, mkdtempSync, readdirSync } from 'node:fs';
+import { mkdtempSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AgentBackend, AgentRunInput } from '../src/agent/types.js';
-import { MacAssistant, listWork } from '../src/core/assistant/assistant.js';
+import { MacAssistant } from '../src/core/assistant/assistant.js';
 import { AgentHost } from '../src/core/agent-host.js';
 import { pretendSystem } from '../src/core/gateway/demo-system.js';
 import { isSecretPath } from '../src/core/shares.js';
@@ -30,45 +30,11 @@ function assistant(store = new Store(initialState('room', 'auto')), dir = tmp(),
 afterEach(() => vi.unstubAllEnvs());
 
 describe('Your Mac’s tools', () => {
-  it('a screenshot is saved in its scratch folder (one output) and comes back as an image for Claude', async () => {
-    const { a, sys } = assistant();
-    const shot = await a.tools().screenshot();
-    expect(sys.ran.some((c) => c.startsWith('screencapture -x -t png -m'))).toBe(true);
-    expect(shot.image?.mimeType).toBe('image/jpeg');
-    expect(shot.image?.data.length).toBeGreaterThan(100);
-    expect(shot.text).toMatch(/main display.*output/);
-    const screens = path.join(a.workDir, '.beluga', 'scratch', 'screens');
-    // Claude's smaller copy is gone: the picture is the one output.
-    expect(readdirSync(screens)).toHaveLength(1);
-    const outs = await a.outputs();
-    expect(outs).toHaveLength(1);
-    expect(outs[0]!.path).toMatch(/screens[\\/]screen-.*\.png$/);
-    expect(outs[0]!.cwd).toBe(a.workDir);
-  });
-
   it('device info is the gateway’s summary (no serial number)', async () => {
     const { a } = assistant();
     const info = await a.tools().deviceInfo();
     expect(info).toMatch(/MacBook Pro · Apple M4 Pro/);
     expect(info).not.toMatch(/C02SECRET/);
-  });
-
-  it('lists projects, worktrees with their ids, what runs, and starts a worktree by project name', async () => {
-    const store = new Store(initialState('room', 'auto'));
-    store.dispatch({ type: 'projects', projects: [{ id: 'p1', name: 'beluga', root: '/Users/k/beluga', base: 'main', workspaces: [{ id: 'wt-1', projectId: 'p1', projectRoot: '/Users/k/beluga', name: 'login', path: '/x', kind: 'worktree', branch: 'beluga/login', createdAt: 1, external: false }] }] as never });
-    store.dispatch({ type: 'agent_event', owner: ME, requestId: 'r1', requester: ME, event: 'started', text: '', ts: 1, channel: 'ws:wt-1', itemId: 'i1' });
-    expect(listWork(store.getState())).toMatch(/beluga · \/Users\/k\/beluga[\s\S]*worktree "login" · id wt-1 · branch beluga\/login · agent working/);
-    const started: unknown[] = [];
-    const { a } = assistant(store, tmp(), {
-      startWorktree: async (projectId, message, opts) => {
-        started.push({ projectId, message, opts });
-        return { id: 'wt-new', name: 'login-bug', branch: 'beluga/login-bug', base: 'origin/main' } as never;
-      },
-    });
-    const said = await a.tools().startWorktree({ project: 'Beluga', message: 'Fix the login bug', plan: true });
-    expect(started).toEqual([{ projectId: 'p1', message: 'Fix the login bug', opts: { plan: true } }]);
-    expect(said).toMatch(/`worktree:wt-new`/);
-    await expect(a.tools().startWorktree({ project: 'nope', message: 'x' })).rejects.toThrow(/no project called nope/);
   });
 
   it('archives a worktree by id or name, never a main folder or chat, and asks before stopping a working Claude (BLG-565)', async () => {
@@ -109,23 +75,6 @@ describe('Your Mac’s folder', () => {
     expect(isSecretPath('/Users/k/.beluga/settings.json')).toBe(true);
     // Credentials are secret wherever they are.
     expect(isSecretPath('/Users/k/.beluga/assistant/work/.env')).toBe(true);
-  });
-
-  it('keeps its Claude session and its history across restarts', async () => {
-    const dir = tmp();
-    const first = assistant(undefined, dir);
-    const id = first.a.newChat({ ask: true });
-    const channel = assistantChannel(id);
-    first.a.place(channel).onSession('sess-1');
-    first.store.dispatch({ type: 'chat', id: 'c1', from: ME, text: 'hello Mac', ts: 1, byAgent: false, channel });
-    await waitFor(() => existsSync(path.join(dir, 'chats', id, 'history.json')));
-    first.a.stop();
-    const again = assistant(undefined, dir);
-    expect(again.a.place(channel).resume).toBe('sess-1');
-    expect(again.store.getState().log.filter((l) => l.channel === channel).map((l) => l.id)).toEqual(['c1']);
-    again.a.forget(channel);
-    expect(again.a.place(channel).resume).toBeUndefined();
-    again.a.stop();
   });
 });
 

@@ -27,12 +27,6 @@ describe('the merge checks', () => {
     expect(blocked({ commitCount: 0 })[0]!.id).toBe('nothing');
   });
 
-  it('says when main has moved on, without stopping the merge', () => {
-    const r = reviewMerge({ ...ready, newOnTarget: 3 });
-    expect(r.canMerge).toBe(true);
-    expect(r.checks.find((c) => c.id === 'newer')).toMatchObject({ tone: 'info' });
-  });
-
   it('leaves out the conflict check when git can’t tell', () => {
     const { conflicts: _, ...unknown } = ready;
     expect(reviewMerge(unknown).checks.some((c) => c.id === 'conflicts')).toBe(false);

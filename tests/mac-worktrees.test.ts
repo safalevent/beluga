@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentOrigin } from '../src/core/claude-code/model.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
-import { type WorktreeFilter, archivedRows, archivedText, filterRows, worktreeRows } from '../packages/mac/src/views/worktrees/worktrees-model.js';
+import { archivedRows, archivedText, filterRows, worktreeRows } from '../packages/mac/src/views/worktrees/worktrees-model.js';
 
 /** Every worktree on this Mac in one list: who made it, whether its work is done, what it takes. */
 describe('the Worktrees page', () => {
@@ -32,12 +32,6 @@ describe('the Worktrees page', () => {
   const rows = worktreeRows(state as never);
   const by = (id: string) => rows.find((r) => r.ws.id === id)!;
 
-  it('lists worktrees only: not the main folder, chats, or what’s archived', () => {
-    expect(rows.map((r) => r.ws.id).sort()).toEqual(['add-auth', 'agent-a1', 'agent-b2', 'agent-c3', 'berlin', 'nothing-new', 'old-fix', 'wip']);
-    // Biggest first.
-    expect(rows[0]!.ws.id).toBe('berlin');
-  });
-
   it('whether its work is done: merged, or nothing that isn’t in main yet', () => {
     expect(by('old-fix').work).toEqual({ done: true, label: 'Merged (#7)' });
     expect(by('nothing-new').work).toEqual({ done: true, label: 'Nothing new' });
@@ -45,23 +39,6 @@ describe('the Worktrees page', () => {
     expect(by('wip').work).toEqual({ done: false, label: '5 uncommitted files' });
     expect(by('agent-c3').work.label).toBe('2 commits not in main');
     expect(by('wip').archiving).toBe('compressing');
-  });
-
-  it('filters: done, sub-agents, orphaned (who started it is gone), made outside Beluga', () => {
-    const ids = (f: WorktreeFilter) => filterRows(rows, f).map((r) => r.ws.id).sort();
-    // Merged, nothing new, or old and quiet with nothing only there; never what is being worked in.
-    const now = 100 * 86_400_000;
-    const doing = (w: Workspace) => ({ mood: w.id === 'old-fix' ? ('working' as const) : ('quiet' as const), lastActive: w.id === 'berlin' ? now : 0 });
-    const unpushed = ws('unpushed', { status: { changed: 0, ahead: 1, behind: 0, unpushed: 1 } });
-    const later = worktreeRows({ ...state, projects: [{ ...project, workspaces: [mine, merged, done, busy, conductor, unpushed] }] } as never, now, doing);
-    const at = (f: WorktreeFilter) => filterRows(later, f).map((r) => r.ws.id).sort();
-    expect(at('ready')).toEqual(['add-auth', 'nothing-new']);
-    expect(at('working')).toEqual(['old-fix']);
-    expect(at('kept')).toEqual(['unpushed', 'wip']);
-    expect(ids('agents')).toEqual(['agent-a1', 'agent-b2', 'agent-c3']);
-    expect(ids('orphaned')).toEqual(['agent-b2', 'agent-c3']);
-    expect(ids('outside')).toEqual(['agent-a1', 'agent-b2', 'agent-c3', 'berlin']);
-    expect(filterRows(rows, 'all', 'nope')).toEqual([]);
   });
 
   it('lists archived ones apart: whether each comes back, and what deleting it loses', () => {

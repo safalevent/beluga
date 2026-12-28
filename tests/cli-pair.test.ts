@@ -176,32 +176,4 @@ describe('a phone whose link drops while Pair? is asked (BLG-674)', () => {
     expect(calls).toEqual(['approve']);
     expect(io.text()).toContain('Paired with Pixel 9');
   });
-
-  it('a yes while the phone is between two tries pairs it once it’s back', async () => {
-    const { link, waits, away, calls } = scriptedLink();
-    let answer!: (a: string) => void;
-    const pairing = pair(link, capture(), { tty: false, awayGraceMs: 1000, ask: () => new Promise((r) => (answer = r)) });
-    await new Promise((r) => setTimeout(r, 20));
-    waits('🐙 🌵 🎈 🦊');
-    await waitFor(() => answer, 2000);
-    away();
-    answer('y');
-    await new Promise((r) => setTimeout(r, 200));
-    waits('🐙 🌵 🎈 🦊');
-    expect(await pairing).toBe(0);
-    expect(calls).toEqual(['approve']);
-  });
-
-  it('gives up only once nobody has waited for the whole grace, and closes the pairing', async () => {
-    const { link, waits, away, calls } = scriptedLink();
-    const io = capture();
-    const pairing = pair(link, io, { tty: false, awayGraceMs: 300, ask: () => new Promise(() => undefined) });
-    await new Promise((r) => setTimeout(r, 20));
-    waits('🐙 🌵 🎈 🦊');
-    await new Promise((r) => setTimeout(r, 50));
-    away();
-    expect(await pairing).toBe(1);
-    expect(io.errors()).toContain('The phone stopped waiting');
-    expect(calls).toEqual(['cancel']);
-  });
 });

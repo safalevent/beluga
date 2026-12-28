@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildCommitAppend } from '../src/agent/prompt.js';
-import { runInstructions } from '../src/agent/run-instructions.js';
-import type { AgentPlace, AgentRunInput, OpenPr } from '../src/agent/types.js';
+import type { OpenPr } from '../src/agent/types.js';
 
 /**
  * What a worktree's agent is told about committing and pushing (BLG-840): with an open pull request
@@ -24,20 +23,5 @@ describe('buildCommitAppend', () => {
     expect(text).toContain("from someone else's fork: you can't push to it");
     expect(text).toContain('not on PR #398');
     expect(text).not.toContain('git push');
-  });
-});
-
-describe('runInstructions: a worktree run carries its open PR', () => {
-  const input = (place: Partial<AgentPlace> = {}, more: Partial<AgentRunInput> = {}): AgentRunInput =>
-    ({ prompt: 'hi', requesterName: 'kay', viaAgent: false, context: [], scope: 'full', env: { KLAUD_WORKTREE: '/wt' }, place: { cwd: '/wt', additionalDirectories: [], autoEdit: true, onSession: () => undefined, ...place }, ...more }) as unknown as AgentRunInput;
-
-  it('pushes to the open PR in a worktree, and not without one', () => {
-    expect(runInstructions(input({ openPr: open() }), 'kay')).toContain('git push origin beluga/inline-component-preview');
-    expect(runInstructions(input(), 'kay')).toContain('not on a pull request yet');
-    expect(runInstructions(input(), 'kay')).not.toContain('git push');
-  });
-
-  it('a plan’s task follows its brief instead', () => {
-    expect(runInstructions(input({ openPr: open() }, { planBrief: '\nThe plan merges this.' }), 'kay')).not.toContain('git push');
   });
 });

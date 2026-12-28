@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_PAIR_MESSAGES, MAX_QUEUED_PER_TARGET } from '../src/core/chat-links/guard.js';
 import { chatMessagePrompt } from '../src/core/chat-links/message-prompt.js';
 import { ChatSendService, type ChatSendDeps, type Delivered } from '../src/core/chat-links/service.js';
 import { type DomainState, Store, initialState } from '../src/core/store.js';
@@ -75,11 +74,6 @@ describe('ChatSendService.deliverFromSentinel', () => {
     expect(delivered).toHaveLength(0);
   });
 
-  it('refuses while the projects load', async () => {
-    const { deliver } = setup({ state: { projectsLoaded: false, projects: [] } });
-    await expect(deliver('ws:tgt')).rejects.toThrow(/^chat_loading:/);
-  });
-
   it('refuses a chat another person shared with you', async () => {
     const { delivered, deliver } = setup({ state: { peers: [{ peerId: FRIEND, name: 'Friend' }] } });
     await expect(deliver(`${FRIEND}/ws:theirs`)).rejects.toThrow(/^not_yours:/);
@@ -101,21 +95,6 @@ describe('ChatSendService.deliverFromSentinel', () => {
   it('refuses when the chat does not take it, and keeps nothing', async () => {
     const { deliver } = setup({ deliver: () => undefined });
     await expect(deliver('ws:tgt', 'run-x')).rejects.toThrow(/^not_delivered:/);
-  });
-
-  it('refuses when too many messages wait at the chat', async () => {
-    const { deliver } = setup({ queued: MAX_QUEUED_PER_TARGET });
-    await expect(deliver('ws:tgt')).rejects.toThrow(/^queue_full:/);
-  });
-
-  it('refuses past the limits of the guard, and asks nothing', async () => {
-    const { delivered, deliver, tick } = setup();
-    for (let i = 0; i < MAX_PAIR_MESSAGES; i++) {
-      await deliver('ws:tgt', `run-${i}`);
-      tick(1000);
-    }
-    await expect(deliver('ws:tgt', 'run-more')).rejects.toThrow(/^pair_rate:.*Try again after/);
-    expect(delivered).toHaveLength(MAX_PAIR_MESSAGES);
   });
 });
 

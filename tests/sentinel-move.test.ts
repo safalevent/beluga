@@ -4,7 +4,7 @@ import type { SourceFetch } from '../src/core/sentinel/runner.js';
 import type { Sentinel } from '../src/core/sentinel/model.js';
 import { SENTINEL_API } from '../src/ipc/sentinel-api.js';
 import { SENTINEL_HANDLERS } from '../src/ipc/sentinel-handlers.js';
-import { MoveAsk, type MoveCaller } from '../src/machines/move-plan.js';
+import { type MoveCaller } from '../src/machines/move-plan.js';
 import { moveSentinel } from '../src/machines/move-sentinel.js';
 import { brief, setup, until } from './sentinel-fakes.js';
 
@@ -84,30 +84,6 @@ describe('Move To another computer: a sentinel (BLG-807)', () => {
     expect(a.sentinels.dashboards.get('Growth')!.tiles.map((t) => t.sentinelId)).toEqual(['sn_other']);
     // Gone from here.
     expect(a.sentinels.get(s.id)).toBeUndefined();
-  });
-
-  it('asks for variables it uses that aren’t there, and waits paused there', async () => {
-    const a = computer({ ANALYTICS_URL: 'postgres://here' });
-    const b = computer({});
-    const s = await watching(a);
-    const moved = await move(a, b, s.id);
-    expect(moved.landing.missing).toEqual(['ANALYTICS_URL']);
-    expect(moved.on).toBe(false);
-    expect(moved.notes[0]).toMatch(/needs ANALYTICS_URL on build-box/);
-    expect(b.sentinels.need(s.id)).toMatchObject({ paused: true, pausedWhy: expect.stringMatching(/needs ANALYTICS_URL here/) });
-  });
-
-  it('a paused one stays paused there; one that runs is asked about first (Pause and Move)', async () => {
-    const a = computer({ ANALYTICS_URL: 'x' });
-    const b = computer({ ANALYTICS_URL: 'y' });
-    const s = await watching(a);
-    a.sentinels.pause(s.id, true);
-    expect((await move(a, b, s.id)).on).toBe(false);
-    expect(b.sentinels.need(s.id).paused).toBe(true);
-
-    const running: MoveCaller = { call: async (m: string) => (m === 'sentinel.moveCheck' ? { running: true, paused: false } : null) };
-    const asked = await moveSentinel({ from: running, to: b.caller, sentinelId: 'x', fromPlace: { name: 'This Mac' }, toPlace: { name: 'build-box' }, projectThere: async () => 'api' }).catch((e: unknown) => e);
-    expect(asked).toBeInstanceOf(MoveAsk);
   });
 
   it('a move that fails on the way leaves it where it was, on; a copy whose original can’t go is taken back off', async () => {

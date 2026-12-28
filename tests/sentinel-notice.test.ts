@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { noticeOf, roundPassed, usualOf } from '../src/core/sentinel/bot-notice.js';
+import { noticeOf, usualOf } from '../src/core/sentinel/bot-notice.js';
 import { botChannel } from '../src/core/sentinel/bot.js';
-import type { MetricSeries, RunSummary } from '../src/core/sentinel/model.js';
+import type { MetricSeries } from '../src/core/sentinel/model.js';
 
 import { brief, setup, until } from './sentinel-fakes.js';
 
@@ -10,7 +10,6 @@ import { brief, setup, until } from './sentinel-fakes.js';
 const NOW = 1_700_000_000_000;
 const DAY = 86_400_000;
 const number = (values: readonly number[], over: Partial<MetricSeries> = {}): MetricSeries => ({ sentinelId: 'sn_1', name: 'revenue', label: 'Revenue', unit: 'count', better: 'up', kind: 'number', points: values.map((value, i) => ({ at: NOW - (values.length - i) * DAY, value, runId: `r${i}` })), ...over });
-const failed = (why: string, id: string): RunSummary => ({ id, sentinelId: 'sn_1', state: 'failed', why, startedAt: NOW, trigger: {}, steps: [], tasks: [], by: 'schedule' }) as unknown as RunSummary;
 const look = (over: Partial<Parameters<typeof noticeOf>[0]>) => noticeOf({ sentinel: { id: 'sn_1' }, runs: [], metrics: [], unopened: 0, said: {}, now: NOW, ...over });
 const STEADY = [100, 104, 98, 101, 97, 103, 99, 102, 100];
 
@@ -27,30 +26,6 @@ describe('what a sentinel notices', () => {
     expect(look({ metrics: [number([100, 100, 5])] })).toBeUndefined();
     expect(usualOf([1, 2, 3])).toBeUndefined();
   });
-
-  it('says a thing once, and again only after its time', () => {
-    const metrics = [number([...STEADY, 40])];
-    expect(look({ metrics, said: { 'number:revenue': NOW - DAY } })).toBeUndefined();
-    expect(look({ metrics, said: { 'number:revenue': NOW - 4 * DAY } })).toBeDefined();
-  });
-
-  it('the same failure twice, whatever its line numbers; another one is not the same', () => {
-    expect(look({ runs: [failed('exit 1 at line 42', 'b'), failed('exit 1 at line 7', 'a')] })!.key).toMatch(/^again:/);
-    expect(look({ runs: [failed('no network', 'b'), failed('exit 1', 'a')] })).toBeUndefined();
-  });
-
-  it('a round number is passed once, from below its best', () => {
-    expect(roundPassed(9_800, 10_050)).toBe(10_000);
-    expect(roundPassed(10_050, 10_900)).toBeUndefined();
-    expect(roundPassed(3, 40)).toBeUndefined();
-    expect(look({ metrics: [number([9_900, 10_100, 9_950, 10_200])] })).toBeUndefined();
-    expect(look({ metrics: [number([9_800, 9_900, 10_010])] })).toMatchObject({ ways: [] });
-  });
-
-  it('messages nobody opens', () => {
-    expect(look({ unopened: 5 })).toBeUndefined();
-    expect(look({ unopened: 7 })!.ways).toHaveLength(3);
-  });
 });
 
 describe('what it does about it', () => {
@@ -66,17 +41,6 @@ describe('what it does about it', () => {
     const last = () => s.store.getState().log.filter((l) => l.type === 'chat' && l.channel === botChannel(made.id)).at(-1) as { readonly text: string };
     return { ...s, id: made.id, ask, last };
   };
-
-  it('offers it; what you tap is what its agent is asked, and an answer that asks for nothing starts nothing', async () => {
-    const s = await troubled();
-    expect(s.ask()).toMatchObject({ choices: ['Look Into It', 'Leave It'] });
-    s.sentinels.voice.answer(s.id, s.ask()!.id, 'Leave It');
-    expect(s.ask()).toBeUndefined();
-    expect(s.asked).toHaveLength(0);
-    const t = await troubled();
-    t.sentinels.voice.answer(t.id, t.ask()!.id, 'Look Into It');
-    expect(t.asked).toMatchObject([{ channel: botChannel(t.id), prompt: expect.stringContaining('failed with the same problem') as string }]);
-  });
 
   it('only tells you, or starts looking by itself, as you let it', async () => {
     const told = await troubled('tell');

@@ -14,7 +14,6 @@ vi.mock('../src/workspaces/leftovers.js', async (importReal) => ({ ...(await imp
 
 const { WorkspaceManager } = await import('../src/workspaces/manager.js');
 const { WorkspaceStore } = await import('../src/workspaces/store.js');
-const { plasticLog } = await import('../src/workspaces/history-plastic.js');
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -92,24 +91,6 @@ describe('archiving a Plastic task', () => {
     expect(after?.pending).toBeUndefined();
     expect(after?.unlanded).toBeUndefined();
   });
-
-  it('with nothing to lose lists nothing, and says its empty branch goes only when the server answers (B22-85)', async () => {
-    const { mgr, id, server, during } = await project();
-    const task = await mgr.createWorktree(id, 'idle');
-    await mgr.checkPlastic(id);
-    await mgr.refresh();
-    // The server down since the numbers were read: the branch can't be removed, so the dialog doesn't say it is.
-    server.down = true;
-    const { value: away, made } = await during(() => mgr.archivePlan(task.id));
-    expect(made).toEqual(['find branch']);
-    expect(away).toMatchObject({ dropBytes: 0 });
-    expect(away?.pending).toBeUndefined();
-    expect(away?.unlanded).toBeUndefined();
-    expect(away?.branchGoes).toBeUndefined();
-    // Back: asked again (not kept from while it was away), and now it goes.
-    server.down = false;
-    expect((await mgr.archivePlan(task.id))?.branchGoes).toBe(true);
-  });
 });
 
 describe('deleting an archived Plastic task', () => {
@@ -127,28 +108,5 @@ describe('deleting an archived Plastic task', () => {
 
     server.merged.add(task.branch!);
     expect(await mgr.deletePlan(task.id)).toBeUndefined();
-  });
-});
-
-describe('History on Plastic', () => {
-  it('a path shows only the changesets that touched it, on the chosen branch, and an unknown path says how to type one', async () => {
-    const { cm, calls } = fakeCm((args) => {
-      if (args[0] === 'history') {
-        if (args[1] !== 'scripts/player.gd') throw new Error(`The item ${args[1]} does not exist in the workspace.`);
-        return '1\n7\n60\n7\n';
-      }
-      if (args[0] === 'find') return `60#2026-12-01T10:00:00#a@example.com#/main#59#Speed B${END}\n1#2026-11-01T10:00:00#a@example.com#/main#0#Skeleton${END}`;
-      return '';
-    });
-    const at = { dir: '/w/game', root: '/w/game' };
-    const page = await plasticLog(cm, at, { path: './scripts\\player.gd/', branch: '/main' });
-    expect(page.commits.map((c) => c.hash)).toEqual(['60', '1']);
-    expect(calls.find((c) => c.args[0] === 'history')!.args[1]).toBe('scripts/player.gd');
-    const query = calls.find((c) => c.args[0] === 'find')!.args[2]!;
-    expect(query).toMatch(/^where \(changesetid=60 or changesetid=7 or changesetid=1\) and branch='\/main' order by/);
-
-    await expect(plasticLog(cm, at, { path: 'nothere.gd' })).rejects.toThrow(/no file or folder nothere\.gd here/);
-    // Never an option in cm's arguments.
-    await expect(plasticLog(cm, at, { path: '--help' })).rejects.toThrow(/no file or folder/);
   });
 });

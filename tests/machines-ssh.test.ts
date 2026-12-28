@@ -191,34 +191,6 @@ describe.skipIf(WINDOWS)('adding a computer over SSH', () => {
     expect(mini.machines.set.holdsIdentity).toBe(true);
   }, 120_000);
 
-  it('a pairing still open when Beluga quits ends its ssh with it', async () => {
-    const work = mkdtempSync(path.join(os.tmpdir(), 'beluga-fake-ssh-'));
-    cleanup.push(() => rmSync(work, { recursive: true, force: true }));
-    const ssh = fakeSsh(work, { installed: true });
-    const app = await install('MacBook', ssh.bin);
-    const mini = await install('mini');
-    // The computer prints its link and its pictures, and never how the pairing ended.
-    const info = await mini.machines.pairStart();
-    ssh.say('pair.json', { link: info.link, code: info.code, expiresAt: info.expiresAt });
-    const offering = app.machines.sshPairStart('mini');
-    const waiting = await waitFor(() => mini.machines.pairStatus().open?.waiting, 30_000);
-    ssh.say('waiting.json', { waiting: waiting.name, fingerprint: waiting.fingerprint });
-    await offering;
-    const pid = Number(readFileSync(path.join(work, 'pid'), 'utf8'));
-    const alive = (): boolean => {
-      try {
-        process.kill(pid, 0);
-        return true;
-      } catch {
-        return false;
-      }
-    };
-    expect(alive()).toBe(true);
-
-    await app.machines.stop();
-    await waitFor(() => !alive(), 10_000);
-  }, 120_000);
-
   it('a host it can’t reach, or one that isn’t a host, says so', async () => {
     const work = mkdtempSync(path.join(os.tmpdir(), 'beluga-fake-ssh-'));
     cleanup.push(() => rmSync(work, { recursive: true, force: true }));

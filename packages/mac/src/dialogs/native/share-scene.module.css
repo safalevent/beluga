@@ -1,0 +1,257 @@
+/* Your water and your friend's (ShareScene.tsx). */
+.scene {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  height: 200px;
+}
+.side,
+.one {
+  position: relative;
+  min-width: 0;
+  padding: 12px 14px;
+  border-radius: 16px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--coat) 20%, var(--bg-raised));
+}
+.reads {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.who {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 20px;
+  font-size: 13px;
+}
+.who strong {
+  overflow: hidden;
+  font-weight: 620;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.says {
+  align-self: flex-start;
+  display: -webkit-box;
+  max-width: 100%;
+  margin-top: 8px;
+  padding: 7px 11px;
+  border-radius: 12px 12px 12px 4px;
+  overflow: hidden;
+  background: var(--bg-raised);
+  box-shadow: 0 0 0 0.5px var(--hairline);
+  font-size: 12.5px;
+  line-height: 1.35;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.unread {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 116px;
+  padding: 4px 0;
+}
+.unread i {
+  height: 6px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--text) 16%, transparent);
+}
+.unread i:last-child {
+  width: 62%;
+}
+.whale {
+  position: absolute;
+  bottom: 32px;
+  left: 14px;
+  line-height: 0;
+}
+/* The one both have: between them. */
+.one > .whale {
+  left: calc(50% - 46px);
+  animation: rise 420ms var(--ease-out);
+}
+:is(.side, .one) > .water {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  height: 56px;
+}
+.data {
+  position: absolute;
+  bottom: 8px;
+  left: 14px;
+  font-size: 12px;
+  font-weight: 540;
+  color: var(--text);
+}
+.arrives .whale {
+  animation: swim 420ms var(--ease-out);
+}
+.arrives .says {
+  animation: show 260ms 140ms var(--ease-out) backwards;
+}
+.one > .data {
+  right: 14px;
+  text-align: center;
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(22px);
+  }
+}
+@keyframes swim {
+  from {
+    opacity: 0;
+    transform: translateX(-46px);
+  }
+}
+@keyframes show {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .one > .whale,
+  .arrives .whale,
+  .arrives .says {
+    animation: none;
+  }
+}
+:root[data-motion='reduce'] :is(.one > .whale, .arrives .whale, .arrives .says) {
+  animation: none;
+}
+
+/* ---------- the sheet around it ---------- */
+.friends {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 108px;
+  padding: 1px;
+  overflow-y: auto;
+}
+.friend {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 32px;
+  max-width: 200px;
+  padding: 0 12px 0 5px;
+  border: 0;
+  border-radius: 16px;
+  outline: none;
+  background: color-mix(in srgb, var(--text) 5%, transparent);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 540;
+  color: var(--text);
+  cursor: default;
+}
+.friend > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.friend:hover {
+  background: color-mix(in srgb, var(--text) 9%, transparent);
+}
+.friend[aria-checked='true'] {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  box-shadow: 0 0 0 1.5px var(--accent);
+}
+.friend:focus-visible {
+  box-shadow: var(--focus-ring);
+}
+.means {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+.warn {
+  display: flex;
+  gap: 9px;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--text) 5%, transparent);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.warn svg {
+  flex: none;
+  margin-top: 2px;
+}
+.folds {
+  display: flex;
+  flex-direction: column;
+  border-top: 0.5px solid var(--hairline);
+}
+.fold {
+  border-bottom: 0.5px solid var(--hairline);
+}
+.fold > button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 38px;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  color: var(--text);
+  cursor: default;
+}
+.fold > button:focus-visible {
+  border-radius: 8px;
+  box-shadow: var(--focus-ring);
+}
+.fold > button > svg {
+  flex: none;
+  color: var(--text-2);
+}
+.fold > button > span {
+  flex: 1;
+  min-width: 0;
+}
+.inside {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 2px 0 12px 23px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.sent {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 18px 12px 12px;
+  text-align: center;
+}
+.sent h3 {
+  margin: 8px 0 0;
+  font-size: 18px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+}
+.sent p {
+  max-width: 380px;
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--text-2);
+  text-wrap: pretty;
+}

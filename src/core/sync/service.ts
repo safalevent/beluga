@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { BodyInput, BodyOf } from '../../protocol.js';
 import { readJson, writeJson } from '../../net/mesh/files.js';
-import { type ShareConfig, type ShareService, isNeverSent, isSecretPath } from '../shares.js';
+import { type ShareConfig, type ShareService, isNeverSent, isSecretPath, lookAhead } from '../shares.js';
 import { ATTACHMENT_SHARE } from '../attachment-share.js';
 import { HashIndex } from './hashes.js';
 import { type HostRequest, SyncHost } from './host.js';
@@ -164,6 +164,7 @@ export class FolderSync {
     if (!share) throw new Error('That folder isn’t shared any more');
     if (!share.sync) throw new Error('Only a synced folder can be kept on more than one computer');
     const root = path.resolve(dir);
+    await lookAhead('', [root]);
     this.checkRoot(root, '');
     if (existsSync(root) && !statSync(root).isDirectory()) throw new Error(`${root} is a file, not a folder`);
     await fs.mkdir(root, { recursive: true });
@@ -229,6 +230,7 @@ export class FolderSync {
     if (!known) throw new Error('That folder isn’t shared with you');
     if (!known.sync) throw new Error(`${known.ownerName} shares ${known.label} read-only. Ask them to turn on syncing`);
     const root = path.resolve(localRoot);
+    await lookAhead('', [root]);
     this.checkRoot(root, keyOf(owner, share));
     if (existsSync(root) && !statSync(root).isDirectory()) throw new Error(`${root} is a file, not a folder`);
     await fs.mkdir(root, { recursive: true });
@@ -294,6 +296,7 @@ export class FolderSync {
     let sent = 0;
     for (const src of sources) {
       const abs = path.resolve(src);
+      await lookAhead('', [abs]);
       if (isNeverSent(abs) || isSecretPath(abs)) throw new Error(`${path.basename(abs)} is private to ${THIS_COMPUTER}`);
       const top = into ? `${into}/${path.basename(abs)}` : path.basename(abs);
       if (!safeRel(top)) throw new Error(`${path.basename(abs)} can’t be synced`);

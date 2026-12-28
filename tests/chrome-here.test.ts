@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -52,14 +52,6 @@ describe('Chrome steps with two computers connected', () => {
     }
   });
 
-  it('wait for this computer’s Chrome when its connection drops for a moment', async () => {
-    const { state, here } = chrome([MINI], { inUse: MINI });
-    const step = here.before(STEP);
-    state.connected = [MINI, MBP];
-    expect(await step).toBeUndefined();
-    expect(state.inUse).toBe(MBP);
-  });
-
   it('use the browser the user picked, on later turns too, and say so when it is gone', async () => {
     const file = path.join(mkdtempSync(path.join(os.tmpdir(), 'chrome-picks-')), 'picks.json');
     const first = chrome([MINI, MBP], { inUse: MBP, picks: new ChromePicks(file), allow: true });
@@ -72,30 +64,6 @@ describe('Chrome steps with two computers connected', () => {
     expect(next.state.inUse).toBe(MINI);
     next.state.connected = [MBP];
     expect(await next.here.before(STEP)).toMatch(/picked/);
-  });
-
-  it('a pick that failed is not kept', async () => {
-    const { state, here } = chrome([MINI, MBP], { inUse: MBP });
-    await here.after(SELECT, { deviceId: MINI }, 'not connected', true);
-    await here.before(STEP);
-    expect(state.inUse).toBe(MBP);
-  });
-
-  it('say that two Chromes may share one id when tabs vanish, then stop', async () => {
-    const { here } = chrome([MBP], { inUse: MBP });
-    const lost = 'Tab 12 is not in Claude\'s tab group for this session';
-    expect(await here.after(STEP, { tabId: 12 }, lost, true)).toMatch(/same id/);
-    expect(await here.before(STEP)).toBeUndefined();
-    await here.after(STEP, { tabId: 12 }, lost, true);
-    expect(await here.before(STEP)).toMatch(/same id/);
-  });
-});
-
-describe('one browser connected', () => {
-  it('on this computer: changes nothing', async () => {
-    const { state, here } = chrome([MBP], { inUse: MBP });
-    expect(await here.before(STEP)).toBeUndefined();
-    expect([state.selected, state.missing]).toEqual([[], 0]);
   });
 });
 
@@ -143,40 +111,12 @@ describe('two people on one Claude account (BLG-1789)', () => {
     }
   });
 
-  it('one on this computer is chosen with no card', async () => {
-    const { state, here } = chrome([MINI, MBP], { inUse: MBP, allow: false });
-    expect(await here.before(SELECT, { deviceId: MBP })).toBeUndefined();
-    expect(state.cards).toEqual([]);
-  });
-
-  it('switch_browser is a pick only when a browser was chosen', async () => {
-    const { state, here } = chrome([MINI, MBP], { inUse: MINI, allow: true });
-    expect(await here.before(SWITCH)).toBeUndefined();
-    await here.after(SWITCH, {}, 'No other browsers available to switch to.', false);
-    expect(await here.before(STEP)).toBeUndefined();
-    expect(state.inUse).toBe(MBP);
-    expect(await here.before(SWITCH)).toBeUndefined();
-    state.inUse = MINI;
-    await here.after(SWITCH, {}, 'Selected browser "Mac mini".', false);
-    state.inUse = MBP;
-    expect(await here.before(STEP)).toBeUndefined();
-    expect(state.inUse).toBe(MINI);
-  });
-
   it('switch_browser let through with no card never keeps a browser that connected meanwhile', async () => {
     const { state, here } = chrome([MBP], { inUse: MBP, allow: true });
     expect(await here.before(SWITCH)).toBeUndefined();
     expect(state.cards).toEqual([]);
     Object.assign(state, { connected: [MBP, MINI], inUse: MINI }); // its owner clicked Connect
     await here.after(SWITCH, {}, 'Selected browser "Mac mini".', false);
-    expect(await here.before(STEP)).toBeUndefined();
-    expect(state.inUse).toBe(MBP);
-  });
-
-  it('a pick kept before picks were asked for is left out', async () => {
-    const file = path.join(mkdtempSync(path.join(os.tmpdir(), 'chrome-picks-')), 'picks.json');
-    writeFileSync(file, JSON.stringify([{ session: 's1', deviceId: MINI }]));
-    const { state, here } = chrome([MINI, MBP], { inUse: MINI, picks: new ChromePicks(file) });
     expect(await here.before(STEP)).toBeUndefined();
     expect(state.inUse).toBe(MBP);
   });

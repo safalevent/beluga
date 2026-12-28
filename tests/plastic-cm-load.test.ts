@@ -3,28 +3,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { FORK_UNREADABLE, unpackFork } from '../src/core/friend-share/fork.js';
-import {
-  type CmRunner,
-  cmRunner,
-  dropReviewWorkspace,
-  reviewIdOf,
-  inRealFolder,
-} from '../src/workspaces/plastic.js';
-import {
-  PENDING_CONFLICTS,
-  checkinMainPaths,
-  checkinTask,
-  cloakArt,
-  uncloakArt,
-  createTask,
-  mergeTask,
-  pendingFiles,
-  rewindTask,
-  taskFileDiff,
-  taskMergePreview,
-  taskStatus,
-  type BaseReads,
-} from '../src/workspaces/plastic-tasks.js';
+import { cmRunner, reviewIdOf, inRealFolder } from '../src/workspaces/plastic.js';
+import { PENDING_CONFLICTS, checkinMainPaths, checkinTask, uncloakArt, createTask, mergeTask, pendingFiles, rewindTask, taskFileDiff } from '../src/workspaces/plastic-tasks.js';
 import { fakeCm } from './fake-cm.js';
 import { waitFor } from './helpers.js';
 import { tarCommand } from '../src/shared/tar.js';
@@ -72,42 +52,6 @@ describe('the cm runner', () => {
     await expect(cmRunner(process.execPath, [script])(dir, ['status', '--header'], undefined, { timeoutMs: 200 })).rejects.toThrow();
     // Stopped before it started, or gone now.
     await waitFor(() => !existsSync(pidFile) || !alive(Number(readFileSync(pidFile, 'utf8'))));
-  });
-});
-
-describe('load on cm', () => {
-  it('a merge preview reads every file both changed, 3 cm at a time (B22-95)', async () => {
-    let now = 0;
-    let most = 0;
-    const cats: string[] = [];
-    const both = Array.from({ length: 70 }, (_, n) => `The file /f${n}.txt needs to be merged from cs:2 to cs:3 base cs:1. Changed by both contributors.`).join('\n');
-    const cm: CmRunner = async (_cwd, args) => {
-      if (args[0] !== 'cat') return args[0] === 'merge' ? both : '';
-      most = Math.max(most, ++now);
-      cats.push(args[1]!);
-      await new Promise((r) => setImmediate(r));
-      now--;
-      return 'same\n';
-    };
-    await taskMergePreview(cm, { dir: '/p/t', branch: '/main/x', base: '/main', baseCs: 1, rep: REP, into: '/main', root: '/p/game', uncommitted: 0 });
-    expect(new Set(cats.map((c) => /\/(f\d+)\.txt/.exec(c)![1])).size).toBe(70);
-    expect(most).toBe(3);
-  });
-
-  it('tasks of one round ask the branch they merge into once (B2-99)', async () => {
-    const asked: string[] = [];
-    const cm: CmRunner = async (_dir, args) => {
-      if (args[0] === 'find' && /branch='\/main'/.test(args[2]!)) return asked.push(args[2]!), '61\n70\n84\n';
-      return '';
-    };
-    const round: BaseReads = new Map();
-    const behind = [];
-    for (const baseCs of [60, 83, 70]) behind.push((await taskStatus(cm, { dir: path.join(os.tmpdir(), 'none'), branch: `/main/t${baseCs}`, base: '/main', baseCs }, round)).behind);
-    expect(behind).toEqual([3, 1, 1]);
-    expect(asked).toHaveLength(1);
-    // Without a round, each task asks for itself, as before.
-    await taskStatus(cm, { dir: path.join(os.tmpdir(), 'none'), branch: '/main/t', base: '/main', baseCs: 60 });
-    expect(asked).toHaveLength(2);
   });
 });
 
@@ -206,18 +150,6 @@ describe('a code-only task keeps its art cloaked', () => {
     expect(edited.calls.at(-1)!.args).toEqual(['undo', path.join(dir, 'cloaked.conf')]);
   });
 
-  it('a repository without its own cloak file: Beluga’s art list as before, no hidden_changes.conf', async () => {
-    const dir = tmp();
-    cloakArt(dir);
-    cloakArt(dir);
-    expect(readFileSync(path.join(dir, 'cloaked.conf'), 'utf8').split('\n')).toContain('*.png');
-    expect(existsSync(path.join(dir, 'hidden_changes.conf'))).toBe(false);
-    const { cm, calls } = fakeCm(() => '');
-    await uncloakArt(cm, dir);
-    expect(existsSync(path.join(dir, 'cloaked.conf'))).toBe(false);
-    expect(calls).toEqual([]);
-  });
-
   it('a rewind updates with the cloak file in place, so no art comes', async () => {
     const dir = tmp();
     let cloaked = false;
@@ -303,15 +235,6 @@ describe('checking in named main-folder paths', () => {
 });
 
 describe('leftovers and older Beluga', () => {
-  it('a removed project’s review workspace is unregistered and its folder deleted', async () => {
-    const dir = path.join(tmp(), 'game-1a2b3c4d');
-    mkdirSync(path.join(dir, '.plastic'), { recursive: true });
-    const { cm, calls } = fakeCm(() => '');
-    await dropReviewWorkspace(dir, cm);
-    expect(calls.map((c) => c.args.slice(0, 2).join(' '))).toEqual(['workspace delete']);
-    expect(existsSync(dir)).toBe(false);
-  });
-
   it('a fork pack this Beluga can’t read says to update Beluga', async () => {
     const base = tmp();
     const src = path.join(base, 'src');

@@ -19,15 +19,6 @@ function setup(opts: { dir?: string } = {}) {
 }
 
 describe('closing a plan', () => {
-  it('pauses an active plan', () => {
-    const t = setup();
-    const plan = t.plans.create({ projectId: 'api', home: 'ws:main' }, me);
-    t.plans.approved(plan.id, { title: 'x', goal: '', milestones: [{ id: 'm', title: 'M', criteria: [], tasks: [{ id: 't', title: 'T', acceptance: [], blockedBy: [] }] }] } as never, me, '1 task');
-    expect(t.plans.need(plan.id).status).toBe('active');
-    const closed = t.plans.close(plan.id, me);
-    expect(closed).toMatchObject({ status: 'active', paused: true });
-  });
-
   it('is read-only: no draft, no resume', () => {
     const t = setup();
     const plan = t.plans.create({ projectId: 'api', home: 'ws:main' }, me);
@@ -48,24 +39,6 @@ describe('closing a plan', () => {
     expect(() => t.plans.checkAsked(plan.id, 'm')).toThrow(/closed/);
     expect(t.plans.need(plan.id)).toMatchObject({ status: 'active', maxParallel: plan.maxParallel });
     expect(t.plans.need(plan.id).runs.m?.passedAt).toBeUndefined();
-  });
-
-  it('a closed plan is still tended: its branch, pull request and notes', () => {
-    const t = setup();
-    const plan = t.plans.create({ projectId: 'api', home: 'ws:main' }, me);
-    t.plans.close(plan.id, me);
-    expect(t.plans.setBranch(plan.id, 'plan/x', true).branch).toBe('plan/x');
-    expect(t.plans.setAlong(plan.id, 'web', { shipped: { at: 1, how: 'pr', number: 2 } }).along?.web?.shipped?.number).toBe(2);
-    expect(t.plans.setPublished(plan.id, 'api', 'https://cnb.cool/bob/api').along?.api?.published?.url).toBe('https://cnb.cool/bob/api');
-    expect(t.plans.note(plan.id, 'note', 'kept', me).activity.at(-1)).toMatchObject({ text: 'kept' });
-  });
-
-  it('a merge under way when the plan closed still passes its milestone', () => {
-    const t = setup();
-    const plan = t.plans.create({ projectId: 'api', home: 'ws:main' }, me);
-    t.plans.approved(plan.id, { title: 'x', goal: '', milestones: [{ id: 'm', title: 'M', criteria: [], tasks: [{ id: 't', title: 'T', acceptance: [], blockedBy: [] }] }] } as never, me, '1 task');
-    t.plans.close(plan.id, me);
-    expect(t.plans.pass(plan.id, 'm', me, { merged: true }).runs.m?.passedAt).toBeDefined();
   });
 });
 

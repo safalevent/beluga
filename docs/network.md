@@ -1416,6 +1416,13 @@ and `whale_got`: a run's package in 128 KB pieces, 160 at most, one package at a
 `whale_ask` (a variable, by name), `whale_var` (its value: over the live link or not at all, never the outbox or a mailbox) and
 `whale_stop`. A friend's message about a share that another computer of yours keeps is passed to it (`share.whale` between your computers).
 
+**A whale given to a friend** (feature `share.whale.clone`). `whale_clone`: the definition, without what is the giver's own. Nothing is answered and
+nothing is linked. An older Beluga doesn't say the feature and is never sent one.
+
+**A whale on your own computers** (`src/core/sentinel/mirror.ts`). Three more stores of the account: `whale-runs` (by run id), `whale-numbers` (by whale,
+number and month) and `whale-files` (by whale and file name). An item is `{ id, v, i, of, d }`, a piece of at most 700 KB, or `{ id, gone }` for a delete.
+One answer holds about 8 MB; the two compare again after each. An older Beluga doesn't have the stores and passes over them.
+
 **Knocking on a chat** (`chat-knock.ts`, feature `share.knock`). A chat's link (`beluga://chat/…`, the one Beluga posts in
 Slack) opens nothing on another person's computer. For a friend it says whose computer the chat is on and offers **Knock**
 (`chat_knock`). The owner gets a card in that chat, a bell row and a phone card: **Let In as Viewer**, **Let In as Editor** or

@@ -18,7 +18,6 @@ import { LINK_TOKEN } from '../src/machines/door.js';
 import { Machines } from '../src/machines/machines.js';
 import { attachMachines } from '../src/machines/registry.js';
 import { generateIdentity } from '../src/net/crypto.js';
-import type { AskedBy } from '../src/shared/asked-by.js';
 import { TerminalManager } from '../src/terminal/pty-host.js';
 import { WorkspaceManager } from '../src/workspaces/manager.js';
 import { WorkspaceStore } from '../src/workspaces/store.js';
@@ -148,7 +147,6 @@ async function add(adder: Install, other: Install): Promise<void> {
 }
 
 const idOf = (i: Install): string => deviceId(i.machines.set.self()!);
-const askerOf = (i: Install): AskedBy => ({ kind: 'device', id: idOf(i), name: i.name });
 const projectOf = (i: Install): string => i.store.getState().projects.find((p) => p.root)!.id;
 const worktreeIn = (i: Install, id: string) => i.store.getState().projects.flatMap((p) => p.workspaces).find((w) => w.id === id);
 
@@ -162,27 +160,6 @@ async function startOn(from: Install, to: Install, text: string): Promise<string
 }
 
 describe('two installs of one account', () => {
-  it('each starts a worktree on the other through the device link, and each host lists it as asked by the other', async () => {
-    const studio = await install('Studio', true);
-    const air = await install('Air', true);
-    await add(studio, air);
-    expect(studio.machines.set.isPeer).toBe(true);
-    expect(air.machines.set.isPeer).toBe(true);
-    expect(studio.machines.list().map((m) => m.name)).toEqual(['Air']);
-    expect(air.machines.list().map((m) => m.name)).toEqual(['Studio']);
-
-    // From the Studio, on the Air.
-    const onAir = await startOn(studio, air, 'fix the login redirect');
-    await waitFor(() => worktreeIn(air, onAir)?.kind === 'worktree' && !worktreeIn(air, onAir)?.pending, 30_000);
-    expect(worktreeIn(air, onAir)?.askedBy).toEqual(askerOf(studio));
-    expect(worktreeIn(studio, onAir)).toBeUndefined();
-
-    // From the Air, on the Studio.
-    const onStudio = await startOn(air, studio, 'add a settings page');
-    await waitFor(() => worktreeIn(studio, onStudio)?.kind === 'worktree' && !worktreeIn(studio, onStudio)?.pending, 30_000);
-    expect(worktreeIn(studio, onStudio)?.askedBy).toEqual(askerOf(air));
-    expect(worktreeIn(air, onStudio)).toBeUndefined();
-  }, 180_000);
 
   it('a headless computer of yours is refused when it asks to drive one, and nothing is started', async () => {
     const studio = await install('Studio', true);

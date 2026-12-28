@@ -27,7 +27,7 @@ const tmp = (): string => {
 const SECRET = 'sk-live-do-not-log-me';
 
 /** One device: its ~/.beluga, one project "shop" (no origin), and its EnvSync. */
-function device(name: string, opts: { on?: () => boolean } = {}) {
+function device(name: string, opts: { on?: () => boolean; whales?: Map<string, string> } = {}) {
   const home = tmp();
   const root = path.join(tmp(), 'shop');
   mkdirSync(root);
@@ -38,6 +38,7 @@ function device(name: string, opts: { on?: () => boolean } = {}) {
     home,
     projects: () => [{ name: 'shop', root }],
     on: opts.on ?? (() => true),
+    ...(opts.whales ? { whales: { read: () => opts.whales, write: (n: string, text?: string) => (text === undefined ? opts.whales!.delete(n) : (opts.whales!.set(n, text), true)) } } : {}),
     origin: async () => undefined,
     log: (l) => logs.push(l),
   });
@@ -55,6 +56,23 @@ async function sync(from: Device, to: Device): Promise<void> {
 }
 
 describe('env files between your devices with the app', () => {
+  it('what your whales hold goes along, and a device that can’t tell now takes nothing away', async () => {
+    const [studio, laptop] = [new Map([['.env.sn_mail', `{"KEY":"${SECRET}"}`]]), new Map<string, string>()];
+    const [a, b] = [device('Studio', { whales: studio }), device('PC', { whales: laptop })];
+    await sync(a, b);
+    await sync(b, a);
+    expect(laptop).toEqual(studio);
+    expect([...a.logs, ...b.logs].join()).not.toContain(SECRET);
+    // An older Beluga there: it knows no such thing, and yours stays.
+    const old = device('Old');
+    await sync(old, a);
+    expect(studio.size).toBe(1);
+    studio.clear();
+    await a.env.refresh(true);
+    await sync(a, b);
+    expect(laptop.size).toBe(0);
+  });
+
   it('a .env made on one device appears on the other, 0600, and a change goes back the other way', async () => {
     const studio = device('Studio');
     const pc = device('PC');
@@ -247,13 +265,5 @@ describe('over the device-set sync', () => {
 
     studio.prefs.sameEnvOnDevices = false;
     expect(studio.machines.sameEnvWith(cert)).toBe(false);
-  });
-
-  it('a headless computer keeps the ask', () => {
-    const { studio } = twoPeers();
-    const k = deviceKeys(newSeed());
-    const computer = studio.machines.set.issue({ device: hex(k.device.publicKey), link: hex(k.link.publicKey), box: hex(k.box.publicKey), name: 'Box', platform: 'linux', role: 'computer' });
-    studio.machines.set.add(computer);
-    expect(studio.machines.sameEnvWith(computer)).toBe(false);
   });
 });

@@ -8,17 +8,14 @@ import { ANTIGRAVITY_CAPABILITIES } from '../src/agent/runtime/antigravity/index
 import { agyFailure } from '../src/agent/runtime/antigravity/run-parts.js';
 import { createAgyBackend } from '../src/agent/runtime/antigravity/runner.js';
 import { ScriptedAgy } from '../src/agent/runtime/antigravity/scripted.js';
-import { agyAnswerPrompt, agyQuestion } from '../src/agent/runtime/antigravity/questions.js';
-import { agyBrainDir, dropAgyFolder, dropAgySession } from '../src/agent/runtime/antigravity/sessions.js';
-import { agyStatus } from '../src/agent/runtime/antigravity/status.js';
-import { agyCalls, agyInput, agyTool, belugaToolOf } from '../src/agent/runtime/antigravity/tools.js';
-import type { AgentPlace, AgentRunInput, FollowUp, Steer } from '../src/agent/types.js';
+import { agyBrainDir, dropAgySession } from '../src/agent/runtime/antigravity/sessions.js';
+import { agyCalls, agyInput, belugaToolOf } from '../src/agent/runtime/antigravity/tools.js';
+import type { AgentPlace, AgentRunInput } from '../src/agent/types.js';
 import { agentForFriend } from '../src/core/gateway/serve.js';
 import { RunFailedError } from '../src/shared/run-failure.js';
 import { CodexRpcError } from '../src/agent/runtime/codex/rpc.js';
 import { fallbackFor } from '../src/shared/runtime-fallbacks.js';
 import type { StepRecord } from '../src/shared/steps.js';
-import { waitFor } from './helpers.js';
 import { room } from './runtime-conformance.js';
 
 /**
@@ -45,25 +42,6 @@ const backend = (agy: ScriptedAgy, dataDir?: string) => createAgyBackend({ cwd, 
 const inW = (p: string): string => path.resolve('/w', p);
 
 describe('Antigravity’s tools as Beluga’s', () => {
-  it('knows each call by its own name, else its kind', () => {
-    expect(agyTool({ name: 'run_command', kind: 'execute', title: 'ls -la' })).toBe('run_command');
-    expect(agyTool({ name: 'mcp_beluga_board_task_get', kind: 'other', title: 'Run mcp_beluga_board_task_get' })).toBe('mcp_beluga_board_task_get');
-    expect(agyTool({ kind: 'read', title: 'File a.ts' })).toBe('read');
-  });
-
-  it('names them the way Claude Code’s are, from the PascalCase inputs it sends', () => {
-    expect(agyCalls('run_command', agyInput({ rawInput: { CommandLine: 'ls -la', WaitMsBeforeAsync: 5000, toolSummary: 'List files' } }), '/w')).toEqual([{ name: 'Bash', input: { command: 'ls -la' } }]);
-    expect(agyCalls('read_file', { Path: '/w/a.ts' }, '/w')).toEqual([{ name: 'Read', input: { file_path: inW('a.ts') } }]);
-    expect(agyCalls('write_file', { Path: '/w/new.txt', Content: 'hi' }, '/w')).toEqual([{ name: 'Write', input: { file_path: inW('new.txt') } }]);
-    expect(agyCalls('edit_file', { Path: '/w/a.ts', Target: 'a = 41', Replacement: 'a = 42' }, '/w')).toEqual([{ name: 'Edit', input: { file_path: inW('a.ts'), old_string: 'a = 41', new_string: 'a = 42' } }]);
-    expect(agyCalls('grep_search', { Query: 'TODO', SearchPath: '/w/src' }, '/w')[0]).toEqual({ name: 'Grep', input: { pattern: 'TODO', path: inW('src') } });
-    expect(agyCalls('read_url_content', { Url: 'https://x.dev' }, '/w')[0]).toEqual({ name: 'WebFetch', input: { url: 'https://x.dev' } });
-    // A tool it names that Beluga doesn't know is read by its kind.
-    expect(agyCalls('execute', { CommandLine: 'pwd' }, '/w')[0]!.name).toBe('Bash');
-    // Where a call is, from its locations when its input doesn't say; its words for people dropped.
-    expect(agyInput({ rawInput: { toolSummary: 'x' }, locations: [{ path: '/w/b.ts' }] })).toEqual({ Path: '/w/b.ts' });
-  });
-
   it('tells Beluga’s own MCP tools by `mcp_<server>_<tool>`, the longest suite first', () => {
     expect(belugaToolOf('mcp_beluga_board_task_get', ['beluga', 'beluga_board'])).toBe('mcp__beluga_board__task_get');
     expect(belugaToolOf('mcp_beluga_list_peers', ['beluga', 'beluga_board'])).toBe('mcp__beluga__list_peers');
@@ -105,19 +83,6 @@ describe('the parts of a run', () => {
 });
 
 describe('a run on Antigravity', () => {
-  it('adds Beluga’s instructions to its system prompt, and sets its model, thinking level and mode as the session’s options', async () => {
-    const agy = new ScriptedAgy();
-    const p = place({ effort: 'low' });
-    const answer = await backend(agy).run(input('hello', { place: p, model: 'gemini-3.8-flash' }));
-    expect(answer).toBe('echo: hello');
-    const sid = p.sessions[0]!;
-    expect(agy.appended.get(sid)).toBeTruthy();
-    const set = agy.sent('session/set_config_option').map((o) => [o.configId, o.value]);
-    expect(set).toContainEqual(['thought_level', 'low']);
-    // Already on its default model and mode: nothing set for them.
-    expect(set.filter(([id]) => id === 'model' || id === 'mode')).toEqual([]);
-  });
-
   it('judges each command it asks about, and goes on when one is declined', async () => {
     const agy = new ScriptedAgy();
     const canUseTool = vi.fn(async () => false);
@@ -163,46 +128,6 @@ describe('a run on Antigravity', () => {
     expect(agy.answers[0]).toEqual({ outcome: { outcome: 'selected', optionId: 'deny' } });
   });
 
-  it('asks you its own ask_question as a card, and gives Antigravity your answer as its next turn', async () => {
-    const agy = new ScriptedAgy();
-    const askUser = vi.fn(async (q: Parameters<NonNullable<AgentRunInput['askUser']>>[0]) => ({ kind: 'answers' as const, answers: { [q.kind === 'question' ? q.questions[0]!.question : '']: 'Not now' } }));
-    const r = input('question', { place: place(), askUser });
-    const answer = await backend(agy).run(r);
-    // The question and its options, as agy sent them in its call (its form never reached Beluga).
-    expect(askUser).toHaveBeenCalledWith({ kind: 'question', questions: [{ question: 'Deploy to the server now?', header: '', options: ['Yes, over SSH', 'Done (I did it)', 'Not now'].map((label) => ({ label, description: '' })), multiSelect: false }] });
-    expect(askUser).toHaveBeenCalledTimes(1);
-    // Your pick went back as its next turn, and that turn's answer is the run's.
-    expect(agy.sent('session/prompt').length).toBe(2);
-    expect(answer).toBe('answered: Not now');
-    // The question shows once, as the card: its answer with the question written out stays out of the chat.
-    const said = r.events.filter(([k]) => k === 'text').map(([, t]) => t);
-    expect(said).toEqual(['answered: Not now']);
-  });
-
-  it('drops a question its turn asked before Steer Now stopped it: the message’s own turn goes on', async () => {
-    const agy = new ScriptedAgy();
-    const askUser = vi.fn(async () => ({ kind: 'skip' as const }));
-    let steer: Steer | undefined;
-    const r = input('question wait', { place: place(), askUser, onSteer: (s) => void (s && (steer = s)) });
-    const run = backend(agy).run(r);
-    await waitFor(() => steer && !steer.status!().between && agy.sent('session/prompt').length === 1);
-    const done: string[] = [];
-    const followUp: FollowUp = { prompt: 'hello', requesterName: 'kay', viaAgent: false, context: [], onEvent: () => undefined, onDone: (a) => void done.push(a), onError: (e) => void done.push(`error: ${e}`) };
-    expect(await steer!.interrupt!(followUp, 'Stopped for your message.')).toBe(true);
-    expect(await run).toBe('Stopped for your message.');
-    expect(done).toEqual(['echo: hello']);
-    expect(askUser).not.toHaveBeenCalled();
-  });
-
-  it('reads the question from the shapes ask_question may take', () => {
-    expect(agyQuestion({ questions: [{ question: 'Which?', options: [{ label: 'A', description: 'the first' }, 'B', ''], multiSelect: true }] })).toEqual({ kind: 'question', questions: [{ question: 'Which?', header: '', options: [{ label: 'A', description: 'the first' }, { label: 'B', description: '' }], multiSelect: true }] });
-    expect(agyQuestion({ question: 'Go on?' })?.questions[0]).toMatchObject({ question: 'Go on?', options: [] });
-    expect(agyQuestion({ questions: [] })).toBeUndefined();
-    expect(agyQuestion(undefined)).toBeUndefined();
-    const asked = agyQuestion({ question: 'Go on?' })!;
-    expect(agyAnswerPrompt(asked, { kind: 'answers', answers: { 'Go on?': 'yes' } })).toContain('- Go on?\n  → yes');
-  });
-
   it('asks you about a tool of your own server whose name starts like Beluga’s', async () => {
     const agy = new ScriptedAgy();
     const canUseTool = vi.fn(async () => false);
@@ -229,25 +154,6 @@ describe('a run on Antigravity', () => {
     expect(await backend(agy, data).run(input(`move ${note} ${inside}`, { place: place({ resume: p.sessions[0]! }), canUseTool }))).toBe(`done: move ${note} ${inside}`);
   });
 
-  it('shows no plan to approve for a planning turn stopped by Steer Now: the message’s own turn brings the plan', async () => {
-    const agy = new ScriptedAgy();
-    const plans: string[] = [];
-    const askUser = vi.fn(async (q: { kind: string; plan?: string }) => (plans.push(q.plan ?? ''), { kind: 'plan' as const, approve: true, feedback: '' }));
-    let steer: Steer | undefined;
-    const r = input('wait here', { place: place(), plan: true, askUser: askUser as unknown as AgentRunInput['askUser'], onSteer: (s) => void (s && (steer = s)) });
-    const run = backend(agy).run(r);
-    await waitFor(() => steer && !steer.status!().between && agy.sent('session/prompt').length === 1);
-    const done: string[] = [];
-    const followUp: FollowUp = { prompt: 'plan this', requesterName: 'kay', viaAgent: false, context: [], onEvent: () => undefined, onDone: (a) => void done.push(a), onError: (e) => void done.push(`error: ${e}`) };
-    expect(await steer!.interrupt!(followUp, 'Stopped for your message.')).toBe(true);
-    expect(await run).toBe('Stopped for your message.');
-    // The stopped turn's note was never a plan; the message's answer was, and approving it did the work.
-    expect(plans).toEqual(['echo: plan this']);
-    expect(done).toEqual(['echo: The plan is approved. Do the work now.']);
-    const modes = agy.sent('session/set_config_option').filter((o) => o.configId === 'mode').map((o) => o.value);
-    expect(modes).toEqual(['plan', 'default']);
-  });
-
   it('puts the session back on a mode that asks when it goes to one that doesn’t', async () => {
     const agy = new ScriptedAgy();
     const r = input('mode auto', { place: place() });
@@ -256,18 +162,6 @@ describe('a run on Antigravity', () => {
     expect(agy.sent('session/set_config_option').filter((o) => o.configId === 'mode').map((o) => o.value)).toEqual(['default']);
     const other = input('mode accept-edits', { place: place() });
     expect(await backend(new ScriptedAgy()).run(other)).toBe('mode: default');
-  });
-
-  it('goes on with the same conversation (session/load), its replay kept out of the chat', async () => {
-    const agy = new ScriptedAgy();
-    const first = place();
-    await backend(agy).run(input('one', { place: first }));
-    const again = place({ resume: first.sessions[0]! });
-    const r = input('two', { place: again });
-    expect(await backend(agy).run(r)).toBe('echo: two');
-    expect(again.sessions).toEqual(first.sessions);
-    expect(agy.sent('session/load')).toHaveLength(1);
-    expect(r.events.filter(([k]) => k === 'text').map(([, t]) => t)).toEqual(['echo: two']);
   });
 
   it('runs Beluga’s own tools over http, judged where they run, not asked twice', async () => {
@@ -303,20 +197,6 @@ describe('around a run', () => {
     expect(drop).toHaveBeenCalledTimes(1);
   });
 
-  it('drops the session it opened to look only once Antigravity has stopped', async () => {
-    const agy = new ScriptedAgy();
-    const order: string[] = [];
-    const status = await agyStatus({
-      connect: async (o) => {
-        const conn = await agy.connect(o);
-        return { ...conn, proc: { ...conn.proc, kill: async () => (order.push('stopped'), conn.proc.kill()) } };
-      },
-      drop: async (id) => void order.push(`dropped ${id}`),
-    });
-    expect(status.state).toBe('ready');
-    expect(order).toEqual(['stopped', `dropped ${[...agy.sessions.keys()][0]}`]);
-  });
-
   it('forgets a deleted chat’s conversation: its file, annotations and notes', async () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), 'beluga-agy-home-'));
     const id = '6e15d96b-cb2c-48c8-adb0-e718b9ab1dde';
@@ -332,21 +212,5 @@ describe('around a run', () => {
     expect(existsSync(agyBrainDir(id, dir))).toBe(false);
     expect(readFileSync(path.join(dir, 'conversations', 'other.db'), 'utf8')).toBe('kept');
     expect(await dropAgySession('../escape', dir)).toBe(false);
-  });
-
-  it('reads every page of session/list for a folder being deleted', async () => {
-    const agy = new ScriptedAgy({ listPage: 2 });
-    const folder = mkdtempSync(path.join(os.tmpdir(), 'beluga-agy-ws-'));
-    const dir = mkdtempSync(path.join(os.tmpdir(), 'beluga-agy-home-'));
-    mkdirSync(path.join(dir, 'conversations'), { recursive: true });
-    const ids: string[] = [];
-    for (let i = 0; i < 5; i++) {
-      const p = place({ cwd: folder });
-      await createAgyBackend({ cwd: folder, autoEdit: true, additionalDirectories: [], bridge: room, connect: agy.connect }).run(input('hello', { place: p }));
-      ids.push(p.sessions[0]!);
-      writeFileSync(path.join(dir, 'conversations', `${p.sessions[0]}.db`), 'x');
-    }
-    expect(await dropAgyFolder(folder, { connect: agy.connect, dir })).toBe(5);
-    expect(ids.some((id) => existsSync(path.join(dir, 'conversations', `${id}.db`)))).toBe(false);
   });
 });

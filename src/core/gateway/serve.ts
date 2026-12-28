@@ -10,7 +10,7 @@ import type { AgentBackend, AgentPlace, BoardTools, TaskTools } from '../../agen
 import { mentionsSecret, outsideEditOf, writesCode } from '../../agent/policy.js';
 import { OutsideGrants, editFolderOf, outsideEditTitle } from '../outside-edits.js';
 import type { ClaudeAnswer, ClaudeQuestion } from '../../protocol.js';
-import { isNeverSent, isSecretPath, secretKindOf } from '../shares.js';
+import { isNeverSent, isSecretPath, secretKindOf, lookAhead } from '../shares.js';
 import type { TrustLevel } from '../trust.js';
 import { type AccessDecision, CAP_INFO, type Capabilities, Decision, type RequestFacts, type Rule, capFor, declineReason, ruleKindOf } from './access.js';
 import { REQUEST_MAX_AGE_MS, type TaskBook } from './book.js';
@@ -389,6 +389,7 @@ export class TaskServer {
     // Beluga's own private files and the keychains never go, whoever approves (the read checks again, links followed).
     const file = req.kind === 'file' ? this.expand(req.path ?? '') : '';
     const really = req.kind === 'file' && facts.folder ? path.join(facts.folder, path.basename(file)) : file;
+    await lookAhead('', [file, really]);
     if (req.kind === 'file' && (isNeverSent(file) || isNeverSent(really))) return this.finish(task, 'declined', `${path.basename(file)}: not allowed (Beluga never sends its own private files or your keychains)`);
     // Any other secret file is asked about on its own, every time (BLG-209).
     const kind = req.kind === 'file' ? (secretKindOf(file) ?? secretKindOf(really)) : undefined;
@@ -625,6 +626,7 @@ export class TaskServer {
     const { ctx } = this;
     const agent = ctx.agent();
     if (!agent) return this.finish(task, 'failed', `${ctx.selfName()}'s agent isn't running`);
+    await lookAhead('', this.ctx.access.capabilities().folders);
     const found = this.place(task, req);
     const { where, folders } = found;
     // On the agent its card says (your default), or the one they asked for when it runs here (BLG-503).

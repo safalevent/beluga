@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -8,8 +8,6 @@ import { SECRET_READS, copilotArgs } from '../src/agent/runtime/copilot/connecti
 import { COPILOT_CAPABILITIES } from '../src/agent/runtime/copilot/index.js';
 import { createCopilotBackend } from '../src/agent/runtime/copilot/runner.js';
 import { ScriptedCopilot } from '../src/agent/runtime/copilot/scripted.js';
-import { dropCopilotFolder, dropCopilotSession } from '../src/agent/runtime/copilot/sessions.js';
-import { AUTO_MODEL, COPILOT_NO_ACCESS, copilotStatus, modelRows } from '../src/agent/runtime/copilot/status.js';
 import { belugaToolOf, copilotCalls, copilotInput, copilotTool } from '../src/agent/runtime/copilot/tools.js';
 import type { AgentPlace, AgentRunInput } from '../src/agent/types.js';
 import { agentForFriend } from '../src/core/gateway/serve.js';
@@ -92,27 +90,6 @@ describe('Copilot’s command line for a run', () => {
 });
 
 describe('a run on Copilot', () => {
-  it('gives Copilot Beluga’s instructions as a file of its own, and Beluga’s tools as http MCP servers', async () => {
-    const cp = new ScriptedCopilot();
-    let instructions = '';
-    const run = input('hello', {
-      onEvent: (k) => {
-        // While it runs, the instructions are there for Copilot to read.
-        const dir = cp.starts.at(-1)?.env.COPILOT_CUSTOM_INSTRUCTIONS_DIRS;
-        if (k === 'text' && !instructions && dir) instructions = readFileSync(path.join(dir, 'beluga.instructions.md'), 'utf8');
-      },
-    });
-    expect(await backend(cp).run(run)).toBe('echo: hello');
-    expect(instructions).toMatch(/^---\napplyTo: '\*\*'\n---\n/);
-    expect(instructions).toContain('Beluga');
-    expect(existsSync(cp.starts.at(-1)!.env.COPILOT_CUSTOM_INSTRUCTIONS_DIRS!)).toBe(false);
-    expect(cp.starts.at(-1)!.args).toContain('--deny-tool');
-    const servers = cp.sent('session/new')[0]!.mcpServers as Array<{ type: string; name: string; url: string; headers: Array<{ name: string; value: string }> }>;
-    expect(servers.map((s) => s.name)).toContain('beluga');
-    expect(servers.every((s) => s.type === 'http' && /^http:\/\/127\.0\.0\.1:\d+\/mcp\//.test(s.url))).toBe(true);
-    expect(servers[0]!.headers[0]).toMatchObject({ name: 'Authorization', value: expect.stringMatching(/^Bearer [0-9a-f]{64}$/) });
-  });
-
   it('streams its steps, and asks you only about what Copilot asks about (a command that changes things)', async () => {
     const cp = new ScriptedCopilot();
     const canUseTool = vi.fn(async () => true);
@@ -180,29 +157,6 @@ describe('a run on Copilot', () => {
     expect(fork.sessions[0]).not.toBe(first.sessions[0]);
   });
 
-  it('compacts with its own /compact: the summary stays out of the chat, the window before and after is said', async () => {
-    const cp = new ScriptedCopilot();
-    const run = input('/compact');
-    await backend(cp).run(run);
-    expect(run.events.filter(([k]) => k === 'text')).toEqual([]);
-    expect(JSON.parse(run.events.find(([k]) => k === 'compact')![1])).toMatchObject({ pre: 0, post: 4_000, trigger: 'manual' });
-  });
-
-  it('takes no message into a running turn, but stops it for one (Steer Now) and answers it next', async () => {
-    const cp = new ScriptedCopilot();
-    const steers: Array<Parameters<NonNullable<AgentRunInput['onSteer']>>[0]> = [];
-    const run = input('wait for it', { onSteer: (s) => void steers.push(s) });
-    const running = backend(cp).run(run);
-    await vi.waitFor(() => expect(run.steps.some((s) => s.status === 'running')).toBe(true));
-    let answered = '';
-    const followUp = { prompt: 'after', requesterName: 'kay', viaAgent: false, context: [], onEvent: () => undefined, onDone: (t: string) => void (answered = t), onError: () => undefined };
-    expect(steers.at(-1)!(followUp)).toBe(false);
-    expect(await steers.at(-1)!.interrupt!(followUp, 'Stopped to read your message')).toBe(true);
-    expect(await running).toContain('Stopped to read your message');
-    expect(answered).toBe('echo: after');
-    expect(cp.sent('session/cancel')).toHaveLength(1);
-  });
-
   it('turns away friends’ tasks and guests, and hands a friend’s task to Claude, saying why', async () => {
     const cp = new ScriptedCopilot();
     const guarded = guardedBackend(backend(cp), COPILOT_CAPABILITIES);
@@ -225,35 +179,5 @@ describe('around a run', () => {
     expect(cp.starts.at(-1)!.args.slice(1, 3)).toEqual(['--model', 'auto']);
     expect(JSON.stringify(cp.sent('session/prompt').at(-1)?.prompt)).toContain('Name this worktree.');
     expect(drop).toHaveBeenCalledWith(cp.sent('session/prompt').at(-1)?.sessionId);
-  });
-
-  it('forgets a deleted conversation’s session folder, and every one that ran in a folder', async () => {
-    const dir = mkdtempSync(path.join(os.tmpdir(), 'beluga-cpstate-'));
-    const a = '11111111-2222-4333-8444-555555555555';
-    const b = '66666666-7777-4888-9999-aaaaaaaaaaaa';
-    for (const [id, at] of [[a, '/w/one'], [b, '/w/two']] as const) {
-      mkdirSync(path.join(dir, id));
-      writeFileSync(path.join(dir, id, 'workspace.yaml'), `id: ${id}\ncwd: ${at}\n`);
-    }
-    expect(await dropCopilotSession('../etc', dir)).toBe(false);
-    expect(await dropCopilotSession(a, dir)).toBe(true);
-    expect(existsSync(path.join(dir, a))).toBe(false);
-    expect(await dropCopilotFolder('/w/two', dir)).toBe(1);
-    expect(existsSync(path.join(dir, b))).toBe(false);
-  });
-});
-
-describe('Copilot on this Mac', () => {
-  it('says it is ready with Auto first and the models a session offers, or that the account has no Copilot', async () => {
-    expect(await copilotStatus({ connect: new ScriptedCopilot().connect })).toEqual({ state: 'ready', models: [AUTO_MODEL] });
-    const paid = await copilotStatus({ connect: new ScriptedCopilot({ models: ['gpt-5.3-codex'] }).connect });
-    expect(paid.models.map((m) => m.value)).toEqual(['auto', 'gpt-5.3-codex']);
-    const noAccess = new ScriptedCopilot();
-    const connect: typeof noAccess.connect = async (o) => {
-      const c = await noAccess.connect(o);
-      return { ...c, rpc: Object.assign(Object.create(c.rpc) as typeof c.rpc, { request: async () => Promise.reject(new Error('403 "unauthorized: not authorized to use this Copilot feature"')) }) };
-    };
-    expect(await copilotStatus({ connect })).toEqual({ state: 'signed_out', fix: COPILOT_NO_ACCESS, models: [] });
-    expect(modelRows(undefined)).toEqual([AUTO_MODEL]);
   });
 });

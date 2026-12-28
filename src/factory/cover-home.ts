@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { NoticeEvent } from '../core/notify.js';
 import { safeFileName } from '../core/sentinel/columns.js';
-import { COVER_ACK_MAX, COVER_ITEMS_MAX, COVER_LINES, COVER_RUNS_MAX, type CoverBack, type CoverHeardOf, CoverItem, type CoverItemOf, type CoverMind, type CoverNumbers, type CoverPackageOf, type CoverRun, type CoverSaid, type CoverSayOf, heardIn, packageIn } from '../core/sentinel/cover-model.js';
+import { COVER_ACK_MAX, COVER_FILES_MAX, type CoverFile, COVER_ITEMS_MAX, COVER_LINES, COVER_RUNS_MAX, type CoverBack, type CoverHeardOf, CoverItem, type CoverItemOf, type CoverMind, type CoverNumbers, type CoverPackageOf, type CoverRun, type CoverSaid, type CoverSayOf, heardIn, packageIn } from '../core/sentinel/cover-model.js';
 import type { CoverPort } from '../core/sentinel/cover-port.js';
 import { COVER_BRIEF_MS, COVER_GRACE_MS, COVER_FORGOTTEN_MS, COVER_HOLD_MS, COVER_LEASE_MS, COVER_OVER_MS, COVER_SAY_MS, COVER_SKEW_MS, COVER_WAKE_MS, type CoverContext, type CoverView, cantCover, mindWith, sameWork, waitsHere, whatIsCovered } from '../core/sentinel/cover.js';
 import { failedOnModel } from '../core/sentinel/fallback.js';
@@ -10,6 +10,8 @@ import { portable } from '../core/sentinel/account-sync.js';
 import type { MetricLine } from '../core/sentinel/metrics.js';
 import { type MetricSeries, type RunSummary, type Sentinel, firstLine, isLive } from '../core/sentinel/model.js';
 import { variablesOf } from '../core/sentinel/move.js';
+import { defOf, whaleNeeds } from '../core/sentinel/whale-def.js';
+import { awayLine } from '../shared/factory-away.js';
 import { canonical, writeJson } from '../net/mesh/files.js';
 import { MOVE_CHUNK } from '../core/move-transfer.js';
 import { THIS_COMPUTER } from '../shared/assistant.js';
@@ -392,9 +394,9 @@ export class CoverHome {
   // ---- what the factory keeps
 
   private context(): CoverContext {
-    const { pick, plastic } = this.deps;
+    const { pick, plastic, lacks } = this.deps;
     const silent = new Set(Object.values(this.kept.silent).flatMap((o) => o.ids));
-    return { items: this.deps.port.items(), pick, elsewhere: (id) => silent.has(id), ...(plastic ? { plastic } : {}) };
+    return { items: this.deps.port.items(), pick, elsewhere: (id) => silent.has(id), ...(plastic ? { plastic } : {}), ...(lacks ? { lacks } : {}) };
   }
 
   /**
@@ -443,19 +445,21 @@ export class CoverHome {
     const mind = port.chats.mindOf(s.id);
     const thoughts = mind.thoughts.filter((t) => this.now() - t.at < DAY || mind.thoughts.indexOf(t) >= mind.thoughts.length - 6);
     const asks = port.chats.askOf(s.id)?.at;
+    const files = workFiles(port, s.id);
     const ran = s.limits.perDay ? port.ranToday(s.id) : undefined;
     const item: Omit<CoverItemOf, 'stamp'> = {
       sentinel: { ...portable(s), failures: s.failures } as Sentinel,
       ...(project ? { project } : {}),
       ...(s.lastScheduledAt !== undefined ? { slot: s.lastScheduledAt } : {}),
       ...(cursor !== undefined ? { cursor } : {}),
-      needs: [...new Set([...variablesOf(s).filter((n) => env[n] !== undefined), ...port.ownVars(s.id)])].slice(0, 200),
+      needs: [...new Set([...[...variablesOf(s), ...namedInCode(s)].filter((n) => env[n] !== undefined), ...port.ownVars(s.id)])].slice(0, 200),
       pick: port.pick(s.id) ?? this.deps.pick(s),
       tz: this.deps.tz(),
       ...(ran?.n ? { ran } : {}),
       ...(numbers.length ? { numbers } : {}),
       ...(thinks ? { mind: { moments: mind.moments, thoughts } } : {}),
       ...(thinks && asks !== undefined ? { asks } : {}),
+      ...(files.length ? { files } : {}),
     };
     return { ...item, stamp: createHash('sha256').update(canonical(item)).digest('base64url').slice(0, 24) };
   }
@@ -586,12 +590,19 @@ export class CoverHome {
       for (const n of numbers) this.keepNumber(id, { ...n, lines: n.lines.filter((l) => l.at <= till) }, ids);
       port.numbersCame(id);
     }
+    for (const { id, files } of pkg.files ?? []) if (mine.has(id)) for (const f of files) this.keepFile(id, f, till);
     for (const r of fresh) this.said.set(r.run.id, r.said);
     return runs.map((run) => ({ s: mine.get(run.sentinelId)!, run }));
   }
 
   /** What each run said, until its sentinel has said it here. */
   private readonly said = new Map<string, readonly CoverSaid[]>();
+
+  /** A file a whale made or changed there, unless the one here is newer. */
+  private keepFile(id: string, f: CoverFile, till: number): void {
+    const { files } = this.deps.port;
+    if (f.at <= till && (files.read(id, f.name)?.at ?? 0) <= f.at) files.write(id, f.name, new Uint8Array(Buffer.from(f.data, 'base64')));
+  }
 
   private keepFiles({ run, files, documents }: CoverRun): void {
     const { folders } = this.deps.port;
@@ -706,7 +717,7 @@ export class CoverHome {
     const more = waits.length ? { waits } : {};
     // Something of it may be running there, and changes things: it waits for the factory's word.
     const stuck = this.kept.gaveAt !== undefined && !this.heard && this.deps.port.items().some((s) => s.access !== 'look' && this.waits(s));
-    const why = !this.deps.joined(id) ? 'You are not in that factory any more' : !f ? 'It can’t be reached now' : !f.online ? `${f.name} can’t be reached now${stuck ? '. What may change something waits until it can. Run Now works' : ''}` : (cantCover(f) ?? this.problem);
+    const why = !this.deps.joined(id) ? 'You are not in that factory any more' : !f ? 'It can’t be reached now' : !f.online ? `${awayLine(f, THIS_COMPUTER)}${stuck ? '. What may change something waits until it can. Run Now works' : ''}` : (cantCover(f) ?? this.problem);
     if (why) return { ...base, state: 'cant', why, ...more };
     return { ...base, state: this.going.size || this.taking ? 'covering' : 'ready', ...more };
   }
@@ -728,6 +739,22 @@ export class CoverHome {
     this.kept = next;
     if (this.deps.file) writeJson(this.deps.file, next);
   }
+}
+
+/** The variables a script reads in its code, by name. */
+function namedInCode(s: Sentinel): readonly string[] {
+  try {
+    return whaleNeeds(defOf(s)).variables;
+  } catch {
+    return [];
+  }
+}
+
+/** What it works with, to go along. Never one whose name looks like a secret's (whale-files.ts). */
+function workFiles(port: CoverPort, id: string): CoverFile[] {
+  const work = port.files.list(id).filter((f) => f.work);
+  if (work.reduce((n, f) => n + f.size, 0) > COVER_FILES_MAX) throw new Error('its files are too big to go along');
+  return work.flatMap(({ name }) => ((f) => (f ? [{ name, at: f.at, data: Buffer.from(f.bytes).toString('base64') }] : []))(port.files.read(id, name))).sort((a, b) => (a.name < b.name ? -1 : 1));
 }
 
 /** A number as an agent reads it: its last points, or its latest table, series or text when that is small. */

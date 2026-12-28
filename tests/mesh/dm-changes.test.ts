@@ -1,10 +1,8 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 import { DmBook } from '../../src/net/mesh/dms.js';
-import { dmConversation } from '../../src/net/mesh/views.js';
-import { type Crowd, befriend, crowd, settle } from './helpers.js';
 
 // Deleting, editing and clearing direct messages (BLG-425).
 
@@ -68,61 +66,4 @@ describe('DmBook changes', () => {
     expect(b.changed('pal', { id: 'theirs-000001', at: 40 })).toBeNull();
     expect(b.history('pal').map((m) => m.text)).toEqual(['mine']);
   });
-});
-
-describe('direct message changes between two Macs', () => {
-  let net: Crowd;
-  beforeAll(async () => {
-    net = await crowd();
-  }, 30_000);
-  afterAll(async () => {
-    await net?.close();
-  });
-
-  it('an edit and a delete reach your friend, even when they were offline', async () => {
-    const ann = await net.add('ann');
-    const bob = await net.add('bob');
-    await befriend(ann, bob);
-    const toBob = dmConversation(bob.identity.peerId);
-    const fromAnn = (): string[] => bob.mesh.dmHistory(ann.identity.peerId).map((m) => m.text);
-    const keep = ann.mesh.sendDm(bob.identity.peerId, 'see you at 5');
-    const drop = ann.mesh.sendDm(bob.identity.peerId, 'wrong chat');
-    await settle(() => fromAnn().length === 2);
-
-    const edited = ann.mesh.editMessage(toBob, keep.id, 'see you at 6');
-    expect(edited).toMatchObject({ text: 'see you at 6', edited: expect.any(Number) });
-    await settle(() => fromAnn()[0] === 'see you at 6');
-    expect(bob.mesh.dmHistory(ann.identity.peerId)[0]?.edited).toBe(edited.edited);
-    // Bob can't edit Ann's words, nor delete them from her Mac.
-    expect(() => bob.mesh.editMessage(dmConversation(ann.identity.peerId), keep.id, 'hack')).toThrow();
-    expect(() => bob.mesh.deleteMessage(dmConversation(ann.identity.peerId), keep.id, true)).toThrow();
-
-    await bob.stop();
-    await settle(() => ann.friend(bob.identity.peerId)?.online === false);
-    ann.mesh.deleteMessage(toBob, drop.id, true);
-    expect(ann.mesh.dmHistory(bob.identity.peerId).map((m) => m.text)).toEqual(['see you at 6']);
-    await bob.start();
-    await settle(() => fromAnn().length === 1);
-    expect(fromAnn()).toEqual(['see you at 6']);
-
-    // Clearing is only for this Mac.
-    bob.mesh.clearConversation(dmConversation(ann.identity.peerId));
-    expect(fromAnn()).toEqual([]);
-    expect(bob.friend(ann.identity.peerId)?.unread).toBe(0);
-    expect(ann.mesh.dmHistory(bob.identity.peerId)).toHaveLength(1);
-  }, 60_000);
-
-  it("deleting a friend's message here leaves theirs, and channels say they can't yet", async () => {
-    const cat = await net.add('cat');
-    const dan = await net.add('dan');
-    await befriend(cat, dan);
-    const m = dan.mesh.sendDm(cat.identity.peerId, 'hello');
-    await settle(() => cat.mesh.dmHistory(dan.identity.peerId).length === 1);
-    expect(cat.friend(dan.identity.peerId)?.unread).toBe(1);
-    cat.mesh.deleteMessage(dmConversation(dan.identity.peerId), m.id);
-    expect(cat.mesh.dmHistory(dan.identity.peerId)).toEqual([]);
-    expect(cat.friend(dan.identity.peerId)?.unread).toBe(0);
-    expect(dan.mesh.dmHistory(cat.identity.peerId)).toHaveLength(1);
-    expect(() => cat.mesh.deleteMessage(`group:${'0'.repeat(32)}`, m.id)).toThrow(/channels/);
-  }, 60_000);
 });

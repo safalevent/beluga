@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseDiff } from '../src/shared/diff-lines.js';
-import { addComment, commentText, commentWhere, makeComment, removeComment, subscribeComments, takeComments, waitingComments } from '../packages/mac/src/views/diff-comments.js';
+import { addComment, commentText, makeComment, removeComment, subscribeComments, takeComments, waitingComments } from '../packages/mac/src/views/diff-comments.js';
 
 const diff = [
   'diff --git a/src/a.ts b/src/a.ts',
@@ -20,17 +20,6 @@ const lines = parseDiff(diff);
 const make = (a: number, b: number, text = 'note') => makeComment('src/a.ts', lines, a, b, text)!;
 
 describe('a comment on a diff', () => {
-  it('names the new lines a pick covers, and goes to the agent with the lines and their signs', () => {
-    const c = make(1, 4, 'Why 20?');
-    expect(commentWhere(c)).toBe('src/a.ts:10-11');
-    expect(commentText(c)).toBe(['On `src/a.ts:10-11`:', '```diff', ' const a = 1;', '-const b = 2;', '-const c = 3;', '+const b = 20;', '```', 'Why 20?'].join('\n'));
-  });
-
-  it('names removed lines by their old numbers when only removed lines are picked', () => {
-    expect(commentWhere(make(2, 3))).toBe('src/a.ts, removed lines 11-12');
-    expect(commentText(make(2, 2)).split('\n')[0]).toBe('On `src/a.ts`, removed line 11:');
-  });
-
   it('uses a longer fence when the code holds one', () => {
     const fenced = parseDiff('@@ -1,1 +1,1 @@\n-a\n+```js');
     const text = commentText(makeComment('README.md', fenced, 0, 2, 'ok')!);

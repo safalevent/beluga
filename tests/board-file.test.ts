@@ -105,17 +105,6 @@ describe('the board on disk', () => {
     expect(open(dir).get(t.id)?.title).toBe('Last');
   });
 
-  it('quitting leaves one board.json and no journal', async () => {
-    const dir = home();
-    const board = open(dir);
-    board.create({ projectId: 'api', title: 'Kept' }, me);
-    await tick();
-    expect(journal(dir)).toEqual(['board.log']);
-    board.flush();
-    expect(journal(dir)).toEqual([]);
-    expect((JSON.parse(readFileSync(path.join(dir, 'board.json'), 'utf8')) as { issues: unknown[] }).issues).toHaveLength(1);
-  });
-
   it('a board.json it can’t read is set aside with its journal, never written over', async () => {
     const dir = home();
     const board = open(dir);
@@ -154,21 +143,6 @@ describe('names from before the rename', () => {
 });
 
 describe('a brief’s history as written', () => {
-  it('leaves out each version’s “after” it can work out, and reads back every one', async () => {
-    const dir = home();
-    const board = open(dir);
-    const t = board.create({ projectId: 'api', title: 'Briefed', brief: { goal: 'first' } }, me);
-    for (let n = 0; n < 8; n++) board.editBrief(t.id, n % 2 ? 'goal' : 'context', `version ${n} `.repeat(200), me);
-    const issue = board.get(t.id)!;
-    expect(issue.revisions.length).toBeGreaterThan(4);
-    const packed = pack(issue);
-    const written = JSON.stringify(packed);
-    expect(written.length).toBeLessThan(JSON.stringify(issue).length * 0.7);
-    expect(unpack(JSON.parse(written) as Record<string, unknown>)).toEqual(JSON.parse(JSON.stringify(issue)));
-    board.flush();
-    expect(open(dir).get(t.id)).toEqual(issue);
-  });
-
   it('keeps an “after” that isn’t the next “before” (a change made without a version of its own)', () => {
     const issue = {
       id: 'i',

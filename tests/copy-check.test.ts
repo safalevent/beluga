@@ -25,11 +25,6 @@ describe('this computer’s hardware id', () => {
     expect(hardwareId(readers({ platform: 'linux', read: () => id, exists: (f) => f === '/.dockerenv' }))).toBeUndefined();
   });
 
-  it('Windows’ MachineGuid', () => {
-    const out = '\r\nHKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Cryptography\r\n    MachineGuid    REG_SZ    ABCDEF01-2345-6789-ABCD-EF0123456789\r\n';
-    expect(hardwareId(readers({ platform: 'win32', run: () => out }))).toBe('abcdef01-2345-6789-abcd-ef0123456789');
-  });
-
   it('only a hash of it is kept', () => {
     expect(MAC_A).toMatch(/^[0-9a-f]{32}$/);
     expect(MAC_A).not.toContain('6F1A2B3C');

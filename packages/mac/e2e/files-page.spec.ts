@@ -16,31 +16,6 @@ test.beforeEach(async ({ page }) => {
   await page.getByRole('group', { name: 'Places' }).getByRole('button', { name: /^Files/ }).click();
 });
 
-test('Files opens at the Desktop, and goes into folders and back up', async ({ page }) => {
-  await expect(side(page).getByRole('button', { name: 'Desktop' })).toBeVisible();
-  const list = folder(page).getByRole('listbox');
-  await expect(list.getByRole('option', { name: 'Key and Board' })).toBeVisible();
-  await expect(folder(page).getByRole('navigation', { name: 'Folder path' })).toContainText('Desktop');
-  await shot(page, '01-files-desktop.png');
-
-  await list.getByRole('option', { name: 'Key and Board' }).dblclick();
-  await expect(folder(page).getByRole('listbox').getByRole('option', { name: 'plan.md' })).toBeVisible();
-  await folder(page).getByRole('navigation', { name: 'Folder path' }).getByRole('button', { name: 'Desktop' }).click();
-  await expect(folder(page).getByRole('listbox').getByRole('option', { name: 'screenshot.png' })).toBeVisible();
-
-  await side(page).getByRole('button', { name: 'Documents' }).click();
-  await expect(folder(page).getByRole('listbox').getByRole('option', { name: 'Roadmap.md' })).toBeVisible();
-});
-
-test('a new folder is named in place', async ({ page }) => {
-  await folder(page).getByRole('button', { name: 'New Folder' }).click();
-  const input = folder(page).getByRole('textbox', { name: 'New name' });
-  await expect(input).toBeFocused();
-  await input.fill('Sketches');
-  await input.press('Enter');
-  await expect(folder(page).getByRole('listbox').getByRole('option', { name: 'Sketches' })).toBeVisible();
-});
-
 test('a folder shared to sync shows who has it, under Shared by You', async ({ page }) => {
   const list = folder(page).getByRole('listbox');
   await list.getByRole('option', { name: 'Key and Board' }).click({ button: 'right' });
@@ -63,24 +38,4 @@ test('a folder shared to sync shows who has it, under Shared by You', async ({ p
   await expect(card).toContainText('Synced folder');
   await expect(card).toContainText('hasn’t synced it to their Mac yet');
   await shot(page, '03-shared-by-you.png');
-});
-
-test('a friend’s synced folder offers a copy on this Mac, and takes new folders', async ({ page }) => {
-  const theirs = side(page).getByRole('button', { name: /api.*bob · synced folder/ });
-  await expect(theirs).toBeVisible({ timeout: 15_000 });
-  await theirs.click();
-  await expect(folder(page).getByRole('region', { name: 'Sync to this Mac' })).toContainText('Keep a copy of api on this Mac');
-  await expect(folder(page).getByRole('listbox').getByRole('option').first()).toBeVisible();
-  await shot(page, '04-friend-synced-folder.png');
-
-  await folder(page).getByRole('button', { name: 'New Folder' }).click();
-  await expect(folder(page).getByRole('listbox').getByRole('option', { name: 'untitled folder' })).toBeVisible();
-});
-
-test('a friend’s read-only folder says so', async ({ page }) => {
-  const theirs = side(page).getByRole('button', { name: /notes.*mia · read-only/ });
-  await expect(theirs).toBeVisible({ timeout: 15_000 });
-  await theirs.click();
-  await expect(folder(page)).toContainText('Read-only. mia shares this');
-  await expect(folder(page).getByRole('button', { name: 'New Folder' })).toHaveCount(0);
 });

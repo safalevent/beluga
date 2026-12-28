@@ -367,8 +367,8 @@ export const HANDLERS = {
     residueSoon(s);
   },
   'workspaces.moveUndo': (s, id) => moverIn(s).undo(id),
-  'workspaces.archive': (s, id, force, opts) => (refuseKeeping(opts?.children), ctl(s)?.archive(id, force, { quiet: opts?.quiet })),
-  'workspaces.restore': (s, id) => ctl(s)?.restore(id),
+  'workspaces.archive': (s, id, force, opts) => (refuseKeeping(opts?.children), ctl(s)?.archive(id, force, { quiet: opts?.quiet, offerUndo: true })),
+  'workspaces.restore': (s, id, opts) => ctl(s)?.restore(id, undefined, { stay: opts?.stay ?? false, undo: opts?.undo ?? false }),
   'workspaces.archivePlan': (s, id) => ctl(s)?.archivePlan(id),
   'workspaces.deletePlan': (s, id) => ctl(s)?.deletePlan(id),
   'workspaces.deleteLoss': (s, id) => ctl(s)?.deleteLoss(id),

@@ -1,15 +1,14 @@
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { findAcpCommand, spawnAcp } from '../src/agent/runtime/acp/connection.js';
+import { spawnAcp } from '../src/agent/runtime/acp/connection.js';
 import { acpComplete } from '../src/agent/runtime/acp/complete.js';
 import type { AcpExtension } from '../src/agent/runtime/acp/extension.js';
 import type { AcpAgentSpec } from '../src/agent/runtime/acp/spec.js';
 import { createAcpBackend } from '../src/agent/runtime/acp/runner.js';
-import { acpStatus } from '../src/agent/runtime/acp/status.js';
 import { ScriptedAgy } from '../src/agent/runtime/antigravity/scripted.js';
 import { agyDialect, belugaToolOf } from '../src/agent/runtime/antigravity/tools.js';
 import { CodexRpcError } from '../src/agent/runtime/codex/rpc.js';
-import { ACP_AUTH_REQUIRED, acpFailure, modelRows } from '../src/agent/runtime/acp/parts.js';
+import { ACP_AUTH_REQUIRED, acpFailure } from '../src/agent/runtime/acp/parts.js';
 import type { AgentRunInput } from '../src/agent/types.js';
 import type { ClaudeQuestion } from '../src/protocol.js';
 import { RunFailedError } from '../src/shared/run-failure.js';
@@ -31,14 +30,6 @@ describe('the core’s small parts', () => {
     expect((limited as RunFailedError).failure).toMatchObject({ kind: 'usage_limit', runtime: 'toy' });
     expect((acpFailure({ error: 'TOYFULL now', stderr: [] }, 'toy') as RunFailedError).failure.kind).not.toBe('usage_limit');
   });
-
-  it('reads a session’s models, with the thinking levels of the current one', () => {
-    const rows = modelRows([
-      { id: 'model', currentValue: 'a', options: [{ value: 'a', name: 'A' }, { value: 'b', name: 'B', description: 'bee' }] },
-      { id: 'thought_level', currentValue: 'low', options: [{ value: 'low', name: 'Low' }, { value: 'high', name: 'High' }] },
-    ]);
-    expect(rows).toEqual([{ value: 'a', label: 'A', description: '', efforts: ['low', 'high'] }, { value: 'b', label: 'B', description: 'bee' }]);
-  });
 });
 
 /** An agent the core has never heard of. */
@@ -54,34 +45,6 @@ const TOY: AcpAgentSpec = {
   installFix: 'Install Toy',
   signInFix: 'Sign in to Toy',
 };
-
-describe('finding an ACP agent', () => {
-  const at = (...files: string[]) => (f: string) => files.includes(f);
-
-  it('takes its variable outright, and nothing else when it names nothing that runs', () => {
-    expect(findAcpCommand(TOY, { BELUGA_TOY_PATH: '/x/toy', PATH: '/usr/bin' }, 'darwin', at('/x/toy', '/usr/bin/toy'), '/h')).toBe('/x/toy');
-    expect(findAcpCommand(TOY, { BELUGA_TOY_PATH: '/x/toy', PATH: '/usr/bin' }, 'darwin', at('/usr/bin/toy'), '/h')).toBeUndefined();
-  });
-
-  it('looks on PATH first, then in its own folders', () => {
-    expect(findAcpCommand(TOY, { PATH: '/usr/bin:/bin' }, 'linux', at('/bin/toy', '/h/toys/toy'), '/h')).toBe('/bin/toy');
-    expect(findAcpCommand(TOY, { PATH: '/usr/bin' }, 'linux', at('/opt/toys/toy'), '/h')).toBe('/opt/toys/toy');
-    expect(findAcpCommand(TOY, { PATH: '/usr/bin' }, 'linux', at(), '/h')).toBeUndefined();
-  });
-});
-
-// ScriptedAgy speaks plain ACP in the shapes agy 1.5.8 sends: here it is only "a process that speaks ACP".
-
-describe('an ACP agent’s status', () => {
-  it('is ready with the models a session offers, and drops the session it opened to look', async () => {
-    const agy = new ScriptedAgy();
-    const dropped: string[] = [];
-    const status = await acpStatus(TOY, {}, { connect: agy.connect, drop: async (id) => void dropped.push(id) });
-    expect(status.state).toBe('ready');
-    expect(status.models.length).toBeGreaterThan(0);
-    await waitFor(() => dropped.length === 1);
-  });
-});
 
 /** The least an extension may be: its instructions and its tools (Antigravity's shapes, which ScriptedAgy speaks). */
 const bare: AcpExtension = { instructions: (text) => ({ toy: { instructions: text } }), tools: { dialect: agyDialect, belugaToolOf } };

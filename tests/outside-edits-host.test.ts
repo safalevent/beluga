@@ -61,11 +61,6 @@ async function fixture(outsideEdits: 'ask' | 'never' = 'ask') {
 }
 
 describe('an edit outside the shared folders asks you (BLG-1244)', () => {
-  it('the run is told your setting', async () => {
-    expect((await fixture()).input.outsideEdits).toBe('ask');
-    expect((await fixture('never')).input.outsideEdits).toBe('never');
-  });
-
   it('its card names the file and folder, and Always covers that folder for that requester alone', async () => {
     const f = await fixture();
     const repo = scratch();

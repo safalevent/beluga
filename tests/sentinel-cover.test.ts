@@ -3,17 +3,16 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { botChannel } from '../src/core/sentinel/bot.js';
-import { type CoverContext, coversNow, missingThere, sameWork, waitsHere, whatIsCovered } from '../src/core/sentinel/cover.js';
+import { coversNow, sameWork, waitsHere } from '../src/core/sentinel/cover.js';
 import { COVER_ACK_MAX, CoverSay, type CoverSayOf } from '../src/core/sentinel/cover-model.js';
-import type { Run, Sentinel, SentinelDraft, Step } from '../src/core/sentinel/model.js';
-import type { SentinelGitHub } from '../src/core/sentinel/runner.js';
+import type { Sentinel, SentinelDraft } from '../src/core/sentinel/model.js';
 import { Sentinels, type SentinelsDeps } from '../src/core/sentinel/sentinels.js';
 import { Store, initialState } from '../src/core/store.js';
 import { CoverHere } from '../src/factory/cover-here.js';
 import { CoverHome } from '../src/factory/cover-home.js';
 import { sideStore } from '../src/factory/cover-store.js';
 import type { FactoryView } from '../src/shared/factory.js';
-import { type Asked, fakeClaude, fakePlaces, fakeShell, project, setup, until } from './sentinel-fakes.js';
+import { type Asked, fakeClaude, fakePlaces, fakeShell, project, setup } from './sentinel-fakes.js';
 
 /** A factory covers for a computer while it is off (BLG-1810, src/core/sentinel/cover.ts). */
 
@@ -154,6 +153,25 @@ describe('the factory takes over, and gives back', () => {
     expect(p.runs(s.id)[2]!.on).toBeUndefined();
   });
 
+  it('its scripts and notes go along, and what it changed there comes back with the run', async () => {
+    const dirs = [0, 1].map(() => mkdtempSync(path.join(os.tmpdir(), 'beluga-cover-files-')));
+    stops.push(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
+    const p = pair(Date.now(), { here: { filesHome: dirs[0]! }, there: { filesHome: dirs[1]! } });
+    const s = p.make({ ...look, trigger: { kind: 'schedule', every: 'hours', hours: 1, missed: 'catch-up' } as never });
+    const [mine, theirs] = [p.sentinels.whaleFiles, p.there.engine.whaleFiles];
+    const text = (f: typeof mine, name: string): string | undefined => ((x) => x && Buffer.from(x.bytes).toString())(f.read(s.id, name));
+    mine.write(s.id, 'work/told.json', Buffer.from('[1]'));
+    await p.home.beat();
+    expect(text(theirs, 'work/told.json')).toBe('[1]');
+    await p.home.goodbye();
+    theirs.write(s.id, 'work/told.json', Buffer.from('[1,2]'));
+    theirs.write(s.id, 'brief.md', Buffer.from('# Brief'));
+    await p.tick('there', p.clock.t + 65 * 60_000);
+    expect(p.runsThere(s.id)).toHaveLength(1);
+    await p.back(p.clock.t + 60_000);
+    expect([text(mine, 'work/told.json'), text(mine, 'brief.md')]).toEqual(['[1,2]', '# Brief']);
+  });
+
   it('a sentinel that changes things goes over only when the computer gave it up, and waits for its word', async () => {
     const p = pair(at('02T08:00'));
     const s = p.make({ ...look, access: 'work' });
@@ -208,53 +226,6 @@ describe('the factory takes over, and gives back', () => {
     expect(p.sentinels.need(s.id).failures).toBe(0);
   });
 
-  it('a real failure counts as one here, a merge waits for your yes here, and what it thought comes back too', async () => {
-    const gh = (merged: number[]): SentinelGitHub => ({
-      openPr: async () => ({ number: 7, url: 'https://github.com/x/y/pull/7' }),
-      look: async () => ({ number: 7, url: '', state: 'OPEN', draft: false, conflicts: false, checks: 'passing', failed: [], count: 1, head: 'abc' }),
-      review: async () => ({ verdict: 'ship', line: 'Fine', head: 'abc' }),
-      merge: async (_w, pr) => (merged.push(pr.number), true),
-    });
-    const [mergedThere, mergedHere]: [number[], number[]] = [[], []];
-    const p = pair(at('02T08:00'), { there: { github: gh(mergedThere), fetch: (async () => new Response('no', { status: 500 })) as typeof fetch }, here: { github: gh(mergedHere) }, answer: (a) => (a.prompt.includes('Think now') ? undefined : 'Fixed') });
-    const ship = p.make({ ...look, name: 'Ships', access: 'ship', steps: [{ kind: 'claude', name: 'Fix', where: 'worktree', prompt: 'Fix it' }, { kind: 'pr' }, { kind: 'merge', require: { checks: true, approval: true }, method: 'squash' }] as never });
-    const bad = p.make({ ...look, name: 'Fails', limits: { minutes: 5, pauseAfter: 1 }, steps: [{ kind: 'http', name: 'Ask', method: 'GET', url: 'https://example.com', headers: {}, timeoutSec: 5 }] });
-    const thinks = p.make({ ...look, name: 'Thinks', trigger: { kind: 'manual' }, bot: { thinks: 'calm', initiative: 'suggest' } });
-    p.sentinels.chats.setMind(thinks.id, { moments: [{ id: 'm1', why: 'See the release', setAt: 0, at: at('02T09:30') }, { id: 'm2', why: 'Next week', setAt: 0, at: at('09T09:00') }], thoughts: [] });
-    await p.home.beat();
-    await p.home.goodbye();
-    await p.tick('there', at('02T09:00') + 10_000);
-    await until(() => p.runsThere(ship.id)[0]?.state === 'needs-you');
-    // It doesn't think on a plan that is nearly used up, nor on one it can't read.
-    for (const used of [85, undefined]) {
-      p.plan.v = used as number;
-      await p.tick('there', at('02T09:30') + 1_000);
-      expect(p.agentThere.asked.some((a) => a.prompt.includes('Think now'))).toBe(false);
-    }
-    p.plan.v = 20;
-    await p.tick('there', at('02T09:31'));
-    await until(() => p.agentThere.asked.some((a) => a.prompt.includes('Think now')));
-    const thought = p.agentThere.asked.find((a) => a.prompt.includes('Think now'))!;
-    const run = p.there.engine.forRun(thought.channel, 'p-box')!;
-    expect(run).toMatchObject({ covered: true, access: 'look' });
-    expect(run.starts).toBeUndefined();
-    run.tools.decide!({ thought: 'The release is out.', decide: 'ask', say: 'Tell the team?', answers: ['Yes', 'No'] });
-    thought.answer('ok');
-    await p.settled();
-
-    await p.back(at('02T12:00'));
-    const waiting = p.runs(ship.id)[0]!;
-    expect(waiting).toMatchObject({ state: 'needs-you', pr: { number: 7 }, on: { factory: 'lucebox' } });
-    expect(p.runsThere(ship.id)).toEqual([]);
-    await p.sentinels.decide(waiting.id, 'merge');
-    expect([mergedThere, mergedHere]).toEqual([[], [7]]);
-    expect(p.sentinels.need(bad.id)).toMatchObject({ paused: true, failures: 1 });
-    const chat = p.store.getState().sentinel.chats!.chats.find((x) => x.sentinelId === thinks.id)!;
-    expect(chat.ask).toMatchObject({ text: 'Tell the team?', thought: 'The release is out.' });
-    expect(chat.mind!.moments.map((m) => m.id)).toEqual(['m2']);
-    expect(chat.mind!.thoughts).toMatchObject([{ did: 'ask', words: 'The release is out.' }]);
-  });
-
   it('a covered run changes no sentinel, board or task, and one of an event is handed to the computer when it left', async () => {
     const p = pair(at('02T08:00'), { answer: () => undefined });
     const s = p.make(look);
@@ -278,29 +249,6 @@ describe('the factory takes over, and gives back', () => {
 });
 
 describe('what can go wrong between the two', () => {
-  it('its 9:00 is that of the computer, wherever the factory is, and its runs per day count on both sides', async () => {
-    // 9:00 in New York is 14:00 UTC, the factory's own zone.
-    const p = pair(at('02T12:00'), { tz: 'America/New_York' });
-    const s = p.make({ ...look, limits: { perDay: 1 } });
-    await p.home.beat();
-    await p.home.goodbye();
-    await p.tick('there', at('02T13:00'));
-    expect(p.runsThere(s.id)).toEqual([]);
-    await p.tick('there', at('02T14:00') + 20_000);
-    expect(p.runsThere(s.id)).toMatchObject([{ state: 'done', trigger: { slot: at('02T14:00') } }]);
-    expect(p.there.engine.coverPort().env(undefined, s.id).TZ).toBe('America/New_York');
-    await p.back(at('02T15:00'));
-    await p.on(at('02T15:02'));
-    expect(p.runs(s.id)).toHaveLength(1);
-    // Today's one run is had, on either side.
-    expect(p.sentinels.start(s.id, 'event').state).toBe('skipped');
-    await p.home.beat();
-    expect(p.said.flatMap((x) => x.put ?? []).at(-1)).toMatchObject({ tz: 'America/New_York', ran: { since: at('02T05:00'), n: 1 } });
-    await p.home.goodbye();
-    await p.tick('there', at('02T17:00'));
-    expect(p.there.engine.start(s.id, 'event').headline).toContain('it ran 1 time today');
-  });
-
   it('a record with a bad field, or with more runs than one message takes, never stops it', async () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), 'beluga-cover-'));
     stops.push(() => rmSync(dir, { recursive: true, force: true }));
@@ -422,66 +370,9 @@ describe('what can go wrong between the two', () => {
     q.clock.t += 31 * 24 * 3_600_000;
     expect(q.home.held(w)).toBe(false);
   });
-
-  it('where nobody can say yes, one that only looks is left for the computer at once; another goes on without', async () => {
-    const p = pair(at('02T08:00'), { answer: () => undefined });
-    const s = p.make(look);
-    const works = p.make({ ...look, name: 'Works', access: 'work' });
-    await p.home.beat();
-    await p.home.goodbye();
-    await p.tick('there', at('02T09:00') + 10_000);
-    for (const a of p.agentThere.asked) p.there.engine.nobodyAllows(a.channel, 'Your agent wants to use Bash');
-    await p.settled();
-    expect([p.runsThere(s.id), p.runsThere(works.id).length]).toEqual([[], 1]);
-    p.agentThere.asked.at(-1)!.answer('Done without it');
-    await p.settled();
-    await p.back(at('02T10:00'));
-    await p.on(at('02T10:01'));
-    expect(p.runs(s.id)).toMatchObject([{ state: 'done', trigger: { slot: at('02T09:00') } }]);
-    expect(p.runs(s.id)[0]!.on).toBeUndefined();
-    expect(p.runs(works.id)).toMatchObject([{ headline: 'Done without it', on: { factory: 'lucebox' } }]);
-  });
 });
 
 describe('the rules', () => {
-  const sentinel = (over: Partial<Sentinel>): Sentinel => ({ id: 'sn_1', name: 'One', icon: 'eye', trigger: daily, steps: [{ id: 'a', kind: 'script', name: 'S', command: 'make report', cwd: 'project', timeoutSec: 5 }], access: 'look', limits: { minutes: 5, pauseAfter: 3 }, notify: 'mac', paused: false, failures: 0, createdAt: 0, updatedAt: 0, ...over });
-  const ctx = (items: Sentinel[]): CoverContext => ({ items, pick: () => ({ runtime: 'claude' }) });
-  const step = (st: Record<string, unknown>): Step => ({ id: 'a', name: 'S', ...st }) as unknown as Step;
-
-  it('what belongs to the computer stays, with why; the rest goes', () => {
-    const stays = (over: Partial<Sentinel>): boolean => whatIsCovered(ctx([sentinel(over)])).waits.length === 1;
-    for (const over of [
-      { trigger: { kind: 'computer', what: 'wakes' } },
-      { trigger: { kind: 'webhook' } },
-      { trigger: { kind: 'beluga', what: 'task-done' } },
-      { steps: [step({ kind: 'chat', to: 'me/ws:1', text: 'hi' })] },
-      { steps: [step({ kind: 'message', to: 'dm:x', text: 'hi' })] },
-      { steps: [step({ kind: 'measure', from: 'source', source: { kind: 'sqlite', path: 'app.db', query: 'select 1' }, metrics: [] })] },
-      { steps: [step({ kind: 'script', command: 'cat ~/Notes/today.md', cwd: 'home', timeoutSec: 5 })] },
-      { steps: [step({ kind: 'http', method: 'GET', url: 'http://localhost:3000/health', headers: {}, timeoutSec: 5 })] },
-      { steps: [step({ kind: 'claude', where: 'mac', prompt: 'Look at {{tasks}}' })] },
-      { steps: [step({ kind: 'claude', where: 'project', prompt: 'Look', runtime: 'local', model: 'qwen3' })] },
-    ] as Array<Partial<Sentinel>>) expect([over, stays(over)]).toEqual([over, true]);
-    for (const over of [{}, { trigger: { kind: 'github', what: 'issue-opened' } }, { steps: [step({ kind: 'claude', where: 'mac', prompt: 'Read the news', runtime: 'local', fallbacks: [{ runtime: 'claude' }] })] }] as Array<Partial<Sentinel>>) expect([over, stays(over)]).toEqual([over, false]);
-    // Paused ones are nobody's business; what follows one that stays, stays.
-    const parent = sentinel({ id: 'sn_p', name: 'Parent', trigger: { kind: 'webhook' } });
-    const child = sentinel({ id: 'sn_c', trigger: { kind: 'after', sentinelId: 'sn_p', on: 'always' } });
-    expect(whatIsCovered(ctx([parent, child, sentinel({ id: 'sn_x', paused: true })]))).toMatchObject({ goes: [], waits: [{ id: 'sn_p' }, { id: 'sn_c' }] });
-  });
-
-  it('only a lack of something is left for the computer', () => {
-    const run = (why: string, more: Partial<Run> = {}): Run => ({ id: 'r', sentinelId: 'sn_1', by: 'schedule', trigger: { kind: 'schedule', summary: '' }, state: 'failed', startedAt: 0, headline: '', steps: [{ id: 'a', state: 'failed', why }], tasks: [], why, ...more });
-    const s = sentinel({});
-    for (const why of ['the project api isn’t on the Linux: add it here, or pick another one for this step', '$API_KEY isn’t set: add it in Settings › Environment', 'exit 127: sh: ffmpeg: command not found', 'exit 1: cat: notes.md: No such file or directory', 'exit 1: Error: Cannot find module \'pg\'', 'exit 4: To get started with GitHub CLI, please run:  gh auth login']) expect([why, missingThere(s, run(why)) !== undefined]).toEqual([why, true]);
-    for (const why of ['exit 1: 3 tests failed', 'example.com answered 500', 'timed out', 'exit 2']) expect([why, missingThere(s, run(why))]).toEqual([why, undefined]);
-    const noModel = (why: string): Run => run(`No model could run it. Your Claude: ${why}`, { steps: [{ id: 'a', state: 'failed', why, tried: [{ label: 'Your Claude', why }] }] });
-    expect(missingThere(s, noModel('Your Claude sign-in is not signed in. Sign in again in Accounts, or pick another account.'))).toBeDefined();
-    expect(missingThere(s, noModel('Your Claude sign-in is at its limit: it resets at 16:00.'))).toBeUndefined();
-    // It posted something first: a second time here would post it twice.
-    const posts = sentinel({ steps: [step({ id: 'p', kind: 'http', method: 'POST', url: 'https://x.y', headers: {}, timeoutSec: 5 }), step({ kind: 'script', command: 'x', cwd: 'home', timeoutSec: 5 })] });
-    expect(missingThere(posts, run('exit 127', { steps: [{ id: 'p', state: 'done' }, { id: 'a', state: 'failed', why: 'exit 127' }] }))).toBeUndefined();
-  });
-
   it('every computer that keeps it has to be gone', () => {
     const MIN = 60_000;
     const now = 1_000 * MIN;

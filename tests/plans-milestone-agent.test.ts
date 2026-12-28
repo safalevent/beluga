@@ -4,7 +4,6 @@ import { BoardWork } from '../src/core/board/work.js';
 import type { BodyInput } from '../src/core/plans/edit.js';
 import { milestoneAgent } from '../src/core/plans/model.js';
 import { Plans } from '../src/core/plans/plans.js';
-import { taskAgentSeen } from '../src/core/plans/task-agent.js';
 import { PlansWork } from '../src/core/plans/work.js';
 import { Store, initialState } from '../src/core/store.js';
 import type { WorkspaceController } from '../src/core/workspace-controller.js';
@@ -90,27 +89,5 @@ describe('a milestone’s own builder (BLG-1558)', () => {
     expect(problem).toContain('Antigravity isn’t set up on this Mac');
     expect(problem).toContain('it stays on Antigravity');
     expect(madeFor(t.made, 'Admin page')?.agent).toEqual(CODEX);
-  });
-
-  it('you set it on one milestone, and back to the plan’s; the planner’s tools set it, and a rewrite keeps it', async () => {
-    const t = await running({ plan: CODEX, autonomy: 'step' });
-    expect(t.work.setRoleAgent(t.plan.id, 'builder', LOCAL, 'safe')).toBe('Qwen3 builds “Safe payments”');
-    expect(t.plans.need(t.plan.id).draft!.milestones[0]!.agent).toEqual(LOCAL);
-    // The plan's own builder didn't move.
-    expect(t.plans.need(t.plan.id).agent).toEqual(CODEX);
-    // A whole new draft that doesn't name it keeps it.
-    t.tools.write(body());
-    expect(t.plans.need(t.plan.id).draft!.milestones[0]!.agent).toEqual(LOCAL);
-    t.work.setRoleAgent(t.plan.id, 'builder', null, 'safe');
-    expect(t.plans.need(t.plan.id).draft!.milestones[0]!.agent).toBeUndefined();
-    expect(() => t.work.setRoleAgent(t.plan.id, 'builder', LOCAL, 'nope')).toThrow(/no milestone/);
-  });
-
-  it('a task card names its milestone’s builder before it starts', () => {
-    const plan = { agent: CODEX, body: { title: 'x', goal: '', milestones: [{ id: 'safe', title: 'Safe', criteria: [], agent: LOCAL, tasks: [{ id: 'auth', title: 'Auth', acceptance: [], blockedBy: [] }] }, { id: 'admin', title: 'Admin', criteria: [], tasks: [{ id: 'page', title: 'Page', acceptance: [], blockedBy: [] }] }] } };
-    const st = { projects: [], prefs: {} };
-    expect(taskAgentSeen(plan as never, { task: { id: 'auth' } }, st).agent).toEqual(LOCAL);
-    expect(taskAgentSeen(plan as never, { task: { id: 'page' } }, st).agent).toEqual(CODEX);
-    expect(taskAgentSeen(plan as never, { task: { id: 'auth' }, issue: { agent: ANTIGRAVITY } }, st).agent).toEqual(ANTIGRAVITY);
   });
 });

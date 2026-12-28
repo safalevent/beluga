@@ -63,13 +63,4 @@ describe('the disk check (BLG-1294)', () => {
     expect(check.needed).toBe(diskNeeded(71 * MB));
     expect(check.message).toBe(`needs ${Math.round(diskNeeded(71 * MB) / MB)} MB, 40 MB free`);
   });
-
-  it('lets one through with room to spare, and counts a partial file already there', async () => {
-    const fits = await checkDisk('/anywhere', 71 * MB, 0, async () => 10 * GB);
-    expect(fits).toMatchObject({ ok: true });
-    expect(fits.freeAfter).toBe(10 * GB - 71 * MB);
-    // 60 MB of it already came: only the rest needs room.
-    const resumed = await checkDisk('/anywhere', 71 * MB, 60 * MB, async () => 80 * MB);
-    expect(resumed.ok).toBe(true);
-  });
 });

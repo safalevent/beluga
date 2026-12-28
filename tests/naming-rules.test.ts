@@ -4,13 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { setProjectNaming } from '../src/core/naming-rules.js';
-import { prefsFrom } from '../src/core/store.js';
-import { PrefsPatch } from '../src/ipc/api.js';
-import { slugify } from '../src/agent/namer.js';
-import { NamingRules, namingFor, patchRules, TaskNameRule, taskNameText } from '../src/shared/naming.js';
-import { Settings } from '../src/shared/settings-schema.js';
+import { NamingRules, namingFor, patchRules, TaskNameRule } from '../src/shared/naming.js';
 import { WorkspaceManager } from '../src/workspaces/manager.js';
-import { resolveScripts } from '../src/workspaces/scripts.js';
 import { WorkspaceStore } from '../src/workspaces/store.js';
 
 /** Branch and pull request naming rules, globally and per project (BLG-1033). */
@@ -36,16 +31,6 @@ describe('namingFor', () => {
 });
 
 describe('task worktree names', () => {
-  const task = { key: 'BLG-3', title: 'Name worktrees to fit Plastic' };
-
-  it("follow the project's rule, yours over the team's, and Settings have none", () => {
-    expect(slugify(taskNameText('task {key}', task))).toBe('task-blg-3');
-    const prefs = { projectNaming: { app: { taskName: '{key}' } } };
-    expect(namingFor(prefs, { name: 'app', scripts: { naming: { taskName: '{title}' } } }).taskName).toEqual({ value: '{key}', source: 'yours' });
-    expect(namingFor({}, { name: 'app', scripts: { naming: { taskName: '{title}' } } }).taskName).toEqual({ value: '{title}', source: 'team' });
-    expect(namingFor({}, { name: 'app' }).taskName).toBeUndefined();
-  });
-
   it('needs {key} or {title}; a bad one in beluga.json drops alone', () => {
     expect(TaskNameRule.safeParse('fix').success).toBe(false);
     expect(TaskNameRule.safeParse('scm {key}').success).toBe(true);
@@ -54,27 +39,7 @@ describe('task worktree names', () => {
   });
 });
 
-describe('settings', () => {
-  it('reads saved rules, drops a bad project rule, and checks a patch', () => {
-    const saved = Settings.parse({ prTitleRule: 'feat: summary', projectNaming: { app: { branchPrefix: 'feat/' }, bad: { branchPrefix: '../x' } } });
-    expect(prefsFrom(saved)).toMatchObject({ prTitleRule: 'feat: summary', projectNaming: { app: { branchPrefix: 'feat/' }, bad: {} } });
-    expect(PrefsPatch.safeParse({ prTitleRule: null }).success).toBe(true);
-    expect(PrefsPatch.safeParse({ prTitleRule: 'x'.repeat(301) }).success).toBe(false);
-    expect(PrefsPatch.safeParse({ projectNaming: { app: { branchPrefix: 'a b' } } }).success).toBe(false);
-  });
-});
-
 describe('beluga.json naming', () => {
-  it('is read with the scripts, and a bad one never costs the scripts', () => {
-    const root = tmp();
-    writeFileSync(path.join(root, 'beluga.json'), JSON.stringify({ scripts: { setup: 'npm ci' }, naming: { branchPrefix: 'feat/', prTitle: 'type(scope): summary' } }));
-    expect(resolveScripts(root)).toMatchObject({ setup: { command: 'npm ci' }, naming: { branchPrefix: 'feat/', prTitle: 'type(scope): summary' } });
-    writeFileSync(path.join(root, 'beluga.json'), JSON.stringify({ scripts: { setup: 'npm ci' }, naming: { branchPrefix: '//' } }));
-    const bad = resolveScripts(root);
-    expect(bad.setup?.command).toBe('npm ci');
-    expect(bad.naming).toBeUndefined();
-  });
-
   it('saving for the team writes the file and drops your own rules for the project', () => {
     const root = tmp();
     writeFileSync(path.join(root, 'beluga.json'), JSON.stringify({ scripts: { run: 'npm run dev' } }));

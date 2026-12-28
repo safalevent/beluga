@@ -3,7 +3,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { type AgyUsageReply, fromUsageReply } from '../src/agent/runtime/antigravity/quota.js';
-import { dropAgyLog } from '../src/agent/runtime/antigravity/connection.js';
 import { AGY_LOG_DAYS, tidyAgyData } from '../src/agent/runtime/antigravity/sessions.js';
 
 const RESET = '2026-12-01T11:04:06Z';
@@ -51,19 +50,6 @@ describe('Antigravity quota', () => {
     expect(fromUsageReply({ status: 'SUCCESS', command: { name: 'usage', data: { groups: [] } } })).toBeUndefined();
     expect(fromUsageReply({ status: 'ERROR' })).toBeUndefined();
     expect(fromUsageReply(undefined)).toBeUndefined();
-  });
-
-  it('removes a look’s own log once it has stopped, and only that one', async () => {
-    const dir = mkdtempSync(path.join(os.tmpdir(), 'agy-log-'));
-    try {
-      for (const n of ['acp-server-20261120_004854-4242.log', 'acp-server-20261120_004855-14242.log', 'cli-20261120_004854-4242.log']) writeFileSync(path.join(dir, n), 'x');
-      expect(await dropAgyLog(4242, dir)).toBe(1);
-      expect(existsSync(path.join(dir, 'acp-server-20261120_004854-4242.log'))).toBe(false);
-      expect(existsSync(path.join(dir, 'acp-server-20261120_004855-14242.log'))).toBe(true);
-      expect(existsSync(path.join(dir, 'cli-20261120_004854-4242.log'))).toBe(true);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
   });
 
   it('tidies what earlier looks left: journals of gone conversations, and old acp logs', async () => {

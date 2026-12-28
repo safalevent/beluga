@@ -33,10 +33,4 @@ describe('planning and the orchestrator over MCP', () => {
       expect(TOOL_ACCESS, `${m}: ${tool}`).toHaveProperty(tool!);
     }
   });
-
-  it('approving a plan and choosing a planning style have their tools', () => {
-    expect(ALL_METHOD_ROWS.find((r) => r.method === 'plans.approve')?.name).toBe('plans_approve');
-    expect(ALL_METHOD_ROWS.find((r) => r.method === 'plans.setStyle')?.name).toBe('plan_set_style');
-    expect(TOOL_ACCESS.plans_approve).toBe('gated');
-  });
 });

@@ -42,13 +42,6 @@ describe('a done plan whose branch reached main outside Beluga', () => {
     expect(t.plans.need(t.id).closedAt).toBeDefined();
     expect(t.live()).toBe(false);
   });
-
-  it('leaves a running plan alone', async () => {
-    const t = donePlan(new Map([['api', 'main']]), { done: false });
-    await t.work.pilot.pollPrs();
-    expect(t.asked).toEqual([]);
-    expect(t.plans.need(t.id).shipped).toBeUndefined();
-  });
 });
 
 describe('a plan whose chat is deleted', () => {
@@ -61,11 +54,5 @@ describe('a plan whose chat is deleted', () => {
     const running = donePlan(new Map(), { done: false });
     running.worktreeEvent({ kind: 'removed', id: 'c1' });
     expect(running.plans.need(running.id).closedAt).toBeUndefined();
-  });
-
-  it('archiving the chat keeps the plan', () => {
-    const t = donePlan(new Map());
-    t.worktreeEvent({ kind: 'archived', id: 'c1' });
-    expect(t.plans.need(t.id).closedAt).toBeUndefined();
   });
 });

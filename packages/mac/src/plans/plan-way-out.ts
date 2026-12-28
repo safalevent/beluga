@@ -1,5 +1,6 @@
-import type { Plan } from '@beluga/core/plans/model.js';
+import { type Plan, planTitle } from '@beluga/core/plans/model.js';
 import type { ActionItem } from '../components/SpecMenu.js';
+import { showUndo } from '../lib/undo.js';
 import type { usePlanActions } from './use-plans.js';
 
 /**
@@ -28,6 +29,12 @@ export function planWayOutItems(plan: Plan, requests: number, { api, act }: Pick
       : []),
     plan.archivedAt
       ? { label: 'Restore Plan', hint: 'Back in the sidebar and the Inbox', onSelect: () => void act(() => api.restore(plan.id), 'Plan restored') }
-      : { label: 'Archive Plan', hint: 'Off the sidebar and the Inbox, paused. Restore it from Plans', onSelect: () => void act(() => api.archive(plan.id), 'Plan archived') },
+      : { label: 'Archive Plan', hint: 'Off the sidebar and the Inbox, paused. Restore it from Plans', onSelect: () => void archive(plan, { api, act }) },
   ];
+}
+
+/** Archive Plan, with Undo for a few seconds: it comes back as it was (running again if archiving paused it). */
+async function archive(plan: Plan, { api, act }: Pick<ReturnType<typeof usePlanActions>, 'api' | 'act'>): Promise<void> {
+  if ((await act(() => api.archive(plan.id), 'Plan archived')) === undefined) return;
+  showUndo(`Archived ${planTitle(plan)}`, () => void act(() => api.restore(plan.id)), { bar: true });
 }

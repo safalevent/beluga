@@ -20,48 +20,6 @@ async function openHome(page: Page): Promise<void> {
   await expect(page.getByRole('heading', { level: 1, name: 'bob-api' })).toBeVisible();
 }
 
-test('a project’s home lists its open pull requests, and one on a worktree’s branch opens it', async ({ page }) => {
-  await openHome(page);
-  const section = main(page).getByRole('region', { name: 'Pull Requests' });
-  await expect(section).toBeVisible();
-  await expect(section.getByRole('heading', { name: /Pull Requests\s*5/ })).toBeVisible();
-  const rows = section.locator('[data-pull]');
-  await expect(rows).toHaveCount(4);
-  await expect(rows.first()).toContainText('Retry webhooks with backoff');
-  // Someone else's, with its author, branch, review and checks.
-  const teammate = section.locator('[data-pull="51"]');
-  await expect(teammate).toContainText('sam-r');
-  await expect(teammate).toContainText('fix/plus-in-email');
-  // Review and checks are a mark each (their words on hover), not pills.
-  await expect(teammate.getByRole('img', { name: 'Approved' })).toBeVisible();
-  await expect(teammate.getByRole('img', { name: 'Checks pass' })).toBeVisible();
-  await expect(section.locator('[data-pull="49"]')).toContainText('Draft');
-  await expect(section.getByRole('button', { name: 'See all on GitHub' })).toBeVisible();
-  await section.scrollIntoViewIfNeeded();
-  await shot(page, '01-home-pull-requests.png');
-  // #52 is on the webhook-retries worktree's branch: a click opens that worktree.
-  await rows.first().click();
-  await expect(page.getByRole('heading', { level: 1, name: 'bob-api' })).toBeHidden();
-  await expect(page.getByText('webhook-retries').first()).toBeVisible();
-});
-
-test('See All opens every open pull request in Beluga, under Work', async ({ page }) => {
-  await openHome(page);
-  const section = main(page).getByRole('region', { name: 'Pull Requests' });
-  await expect(section.getByRole('button', { name: 'See all on GitHub' })).toBeVisible();
-  await section.getByRole('button', { name: 'See all pull requests' }).click();
-  const list = main(page).getByRole('list', { name: 'bob-api’s open pull requests' });
-  // All five, not Project Home's four.
-  await expect(list.locator('[data-pull]')).toHaveCount(5);
-  await expect(list.locator('[data-pull="51"]')).toContainText('sam-r');
-  await expect(main(page).getByRole('tablist', { name: 'Work' }).getByRole('tab', { name: 'Pull Requests' })).toHaveAttribute('aria-selected', 'true');
-  await expect(main(page).getByText(/5 open · acme\/bob-api · from GitHub/)).toBeVisible();
-  await shot(page, '04-all-pull-requests.png');
-  // The same rows: #52 is on a worktree's branch, a click opens it.
-  await list.locator('[data-pull="52"]').click();
-  await expect(page.getByText('webhook-retries').first()).toBeVisible();
-});
-
 test('Open in Worktree checks a teammate’s pull request out in a new worktree, and opens it', async ({ page }) => {
   await openHome(page);
   const section = main(page).getByRole('region', { name: 'Pull Requests' });

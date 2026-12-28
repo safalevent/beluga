@@ -11,6 +11,7 @@ import { ActionsDropdown, type ActionItem } from '../components/SpecMenu.js';
 import { Button, IconButton } from '../components/ui.js';
 import { useActions } from '../lib/actions.js';
 import { toast, useBeluga } from '../lib/beluga.js';
+import { offerPutBack } from '../lib/undo-away.js';
 import { type CategoryEntry, conversationEntries, nextActive, wakeWords } from './attention-model.js';
 import { hereOf, openEntry } from './entry-open.js';
 import { rowActions } from './toolbar-actions.js';
@@ -168,17 +169,34 @@ function snoozeItems(client: Client, run: Run, channel: string): ActionItem[] {
 }
 
 function settle(client: Client, run: Run, channel: string): void {
-  const next = nextIfOpen(client.store.getState(), channel);
-  void call(client, () => client.api.triage.settle(channel)).then((done) => {
-    if (done && next) openEntry(next, run, client);
-  });
+  undoably(client, run, channel, () => client.api.triage.settle(channel), settledText);
 }
 
 function snooze(client: Client, run: Run, channel: string, until: number): void {
-  const next = nextIfOpen(client.store.getState(), channel);
-  void call(client, () => client.api.triage.snooze(channel, until)).then((done) => {
-    if (done && next) openEntry(next, run, client);
+  undoably(client, run, channel, () => client.api.triage.snooze(channel, until), (name) => laterText(name, until));
+}
+
+/** The Undo bar's words. */
+export const settledText = (name: string): string => `Settled ${name}`;
+export const laterText = (name: string, until: number): string => `${name}: ${remindLabel(until) || 'later'}`;
+
+/** Settle or put off one chat, with Undo for a few seconds; if you moved on from it, Undo takes you back in. */
+function undoably(client: Client, run: Run, channel: string, act: () => Promise<unknown>, said: (name: string) => string): void {
+  const state = client.store.getState();
+  const next = nextIfOpen(state, channel);
+  const name = conversationEntries(state).find((e) => e.channel === channel)?.name ?? 'the chat';
+  let change: unknown;
+  void call(client, async () => (change = await act())).then((done) => {
+    if (!done) return;
+    if (next) openEntry(next, run, client);
+    offerPutBack(client, new Map([[channel, change]]), said(name), next ? { then: () => reopen(client, run, channel) } : {});
   });
+}
+
+/** Back in the chat you left. */
+function reopen(client: Client, run: Run, channel: string): void {
+  const entry = conversationEntries(client.store.getState()).find((e) => e.channel === channel);
+  if (entry) openEntry(entry, run, client);
 }
 
 export const wake = (client: Client, channel: string): Promise<boolean> => call(client, () => client.api.triage.wake(channel));

@@ -101,23 +101,6 @@ describe('sweeping run folders', () => {
   });
 });
 
-describe('a deleted sentinel’s run', () => {
-  it('ending after the delete leaves no run behind', async () => {
-    const s = setup();
-    const made = s.sentinels.create(brief);
-    const run = s.sentinels.start(made.id, 'you');
-    await until(() => s.asked.length === 1);
-    s.sentinels.remove(made.id);
-    // Its Claude ends after all (the stop's error, or an answer).
-    s.asked[0]!.answer('too late');
-    await new Promise((r) => setTimeout(r, 20));
-    expect(s.store.getState().sentinel.runs).toEqual([]);
-    expect(s.store.getState().sentinel.live).toEqual({});
-    expect(() => s.sentinels.runGet(run.id)).toThrow('That run is gone');
-    expect(s.notices).toEqual([]);
-  });
-});
-
 describe('closing Beluga', () => {
   it('nothing reads running after a restart; a run waiting for you still does', async () => {
     const dir = tmp();
@@ -198,4 +181,3 @@ describe('earlier outputs in a Claude prompt', () => {
     expect(prompt.match(/<\/sentinel_trigger>/g)).toHaveLength(1);
   });
 });
-

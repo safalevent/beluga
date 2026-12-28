@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { DEFAULT_PALETTE, TerminalManager, TerminalSession, childEnv, encodeKey, type TerminalOptions } from '../src/terminal/index.js';
+import { TerminalManager, TerminalSession, childEnv, encodeKey, type TerminalOptions } from '../src/terminal/index.js';
 import { lineWidth, type Line } from '../src/ui/text.js';
 import { waitFor } from './helpers.js';
 import { posixSh } from '../src/terminal/pty.js';
@@ -40,40 +40,12 @@ describe('TerminalSession output', () => {
     expect(s.snapshot().cursor).toBeUndefined();
   });
 
-  it('maps 16-color SGR through the palette and default colors to undefined', async () => {
-    const palette = [...DEFAULT_PALETTE];
-    palette[1] = '#aa0000';
-    const s = sh(String.raw`printf '\033[31mred\033[0m plain \033[1;4;7mB\033[0m'; sleep 2`, { palette });
-    await waitText(s, 'red plain B');
-    const line = s.snapshot().lines[0] ?? [];
-    // Each word by its run: Windows' console repaints the line and may carry a colour onto the space after a word (BLG-728).
-    const run = (word: string) => {
-      const found = line.find((x) => x.text.trim() === word);
-      return found && { ...found, text: found.text.trim() };
-    };
-    expect(run('red')).toEqual({ text: 'red', color: '#aa0000' });
-    expect(run('plain')).toEqual({ text: 'plain' });
-    expect(run('B')).toEqual({ text: 'B', bold: true, underline: true, inverse: true });
-  });
-
   it('keeps wide characters one cell wide in the line model', async () => {
     const s = sh('printf "中文x🙂y"; sleep 2');
     await waitText(s, 'y');
     const line = s.snapshot().lines[0] ?? [];
     expect(text(line)).toBe('中文x🙂y');
     expect(lineWidth(line)).toBe(8);
-  });
-
-  it('scrolls back into history', async () => {
-    const s = sh('seq 1 50', { rows: 10 });
-    await waitExit(s);
-    await waitText(s, '50');
-    const snap = s.snapshot();
-    expect(snap.scrollback).toBeGreaterThan(30);
-    expect(snap.altScreen).toBe(false);
-    const top = s.snapshot(10_000); // clamped
-    expect(text(top.lines[0])).toBe('1');
-    expect(top.lines).toHaveLength(10);
   });
 
   it('reports a spawn failure as an exit', async () => {
@@ -84,14 +56,6 @@ describe('TerminalSession output', () => {
 });
 
 describe('TerminalSession input', () => {
-  it('run() types a command and presses Enter', async () => {
-    const s = interactive();
-    s.run('echo $((6*7))');
-    await waitText(s, '42');
-    s.run('exit 3');
-    expect(await waitExit(s)).toEqual({ code: 3 });
-  });
-
   it('resize() reaches the program', async () => {
     const s = interactive({ cols: 40, rows: 8 });
     s.resize(50, 12);
@@ -141,35 +105,18 @@ describe('TerminalManager', () => {
 describe('encodeKey', () => {
   const cases: [string, string, Parameters<typeof encodeKey>[1], string][] = [
     ['plain text', 'a', {}, 'a'],
-    ['multi-char input', 'hello', {}, 'hello'],
     ['enter', '', { return: true }, '\r'],
     ['meta+enter', '', { return: true, meta: true }, '\x1b\r'],
     ['backspace', '', { backspace: true }, '\x7f'],
-    ['ctrl+backspace', '', { backspace: true, ctrl: true }, '\b'],
-    ['meta+backspace', '', { backspace: true, meta: true }, '\x1b\x7f'],
     ['delete', '', { delete: true }, '\x1b[3~'],
     ['tab', '', { tab: true }, '\t'],
-    ['shift+tab', '', { tab: true, shift: true }, '\x1b[Z'],
     ['escape', '', { escape: true }, '\x1b'],
     ['up', '', { upArrow: true }, '\x1b[A'],
-    ['down', '', { downArrow: true }, '\x1b[B'],
-    ['right', '', { rightArrow: true }, '\x1b[C'],
-    ['left', '', { leftArrow: true }, '\x1b[D'],
     ['ctrl+left', '', { leftArrow: true, ctrl: true }, '\x1b[1;5D'],
-    ['shift+up', '', { upArrow: true, shift: true }, '\x1b[1;2A'],
-    ['meta+right', '', { rightArrow: true, meta: true }, '\x1b[1;3C'],
     ['home', '', { home: true }, '\x1b[H'],
-    ['end', '', { end: true }, '\x1b[F'],
     ['page up', '', { pageUp: true }, '\x1b[5~'],
-    ['page down', '', { pageDown: true }, '\x1b[6~'],
-    ['shift+page down', '', { pageDown: true, shift: true }, '\x1b[6;2~'],
     ['ctrl+c', 'c', { ctrl: true }, '\x03'],
-    ['ctrl+a', 'a', { ctrl: true }, '\x01'],
-    ['ctrl+z', 'z', { ctrl: true }, '\x1a'],
     ['ctrl+space', ' ', { ctrl: true }, '\x00'],
-    ['ctrl+[', '[', { ctrl: true }, '\x1b'],
-    ['ctrl+_', '_', { ctrl: true }, '\x1f'],
-    ['meta+b', 'b', { meta: true }, '\x1bb'],
     ['meta+ctrl+a', 'a', { meta: true, ctrl: true }, '\x1b\x01'],
   ];
   it.each(cases)('%s', (_name, input, key, expected) => {

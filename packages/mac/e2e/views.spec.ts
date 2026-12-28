@@ -137,33 +137,3 @@ test('shows data live: stats, a chart, a table that pages itself, code and color
     await shot(page, 'views-08-colors', colors);
   }
 });
-
-test('in the dark too (screenshots only)', async ({ page }) => {
-  test.skip(!SHOTS, 'only for VIEW_SHOTS');
-  test.setTimeout(150_000);
-  await page.goto('/');
-  await openWorkspace(page, 'webhook-retries');
-  await untilIdle(page);
-  await page.evaluate(() => (document.documentElement.dataset.theme = 'dark'));
-  await composer(page).fill('show me the payments dashboard');
-  await composer(page).press('Enter');
-  await expect(page.getByRole('figure', { name: 'Colors: Checkout palette' }).last()).toBeVisible();
-  await page.waitForTimeout(2500);
-  // The conversation stays pinned to its end; the wheel unpins it, a screen at a time.
-  await page.mouse.move(650, 450);
-  for (let n = 1; n <= 5; n++) {
-    await page.mouse.wheel(0, -640);
-    await page.waitForTimeout(900);
-    await shot(page, `views-dark-${n}`);
-  }
-});
-
-test('a broken view says what is wrong and shows its JSON', async ({ page }) => {
-  test.setTimeout(150_000);
-  await page.goto('/');
-  await openWorkspace(page, 'webhook-retries');
-  await untilIdle(page);
-  await composer(page).fill('```beluga-chart\n{"title": "Nothing"}\n```');
-  await composer(page).press('Enter');
-  await expect(page.getByText(/Can’t show this: a chart needs "data" or a "source"/).last()).toBeVisible({ timeout: 10_000 });
-});

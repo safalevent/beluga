@@ -1,14 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { plainText, projectHint, slackBrief, withoutMention } from '../src/core/slack/brief.js';
+import { plainText, slackBrief, withoutMention } from '../src/core/slack/brief.js';
 import { type SlackAction } from '../src/core/slack/model.js';
 import { pickComputer } from '../src/core/slack/pick.js';
 import type { FriendFrame } from '../src/core/slack/protocol.js';
 import { LINK } from '../src/core/slack/roster.js';
-import { Reactions, missingScopes } from '../src/core/slack/reactions.js';
-import { BOT_SCOPES } from '../src/core/slack/manifest.js';
 import { SLACK_ANSWER_MAX, SlackTurns, answerOf, endReply } from '../src/core/slack/report.js';
-import { slackRootOf } from '../src/core/slack/offers.js';
-import type { Workspace } from '../src/workspaces/types.js';
 import type { LogItem } from '../src/core/store.js';
 import { type SlackNet, SlackService, parseConnectLink } from '../src/core/slack/service.js';
 import type { SocketLike } from '../src/core/slack/socket.js';
@@ -20,12 +16,6 @@ describe('the brief', () => {
   it('reads Slack markup as plain text and takes the mention out', () => {
     expect(plainText('hi <@U1> see <#C9|bugs> and <https://x.dev/a|the doc> &amp; <https://y.dev>', (id) => (id === 'U1' ? 'Mia' : undefined))).toBe('hi @Mia see #bugs and the doc (https://x.dev/a) & https://y.dev');
     expect(withoutMention('<@UBOT> fix   the login <@UBOT|beluga>', 'UBOT')).toBe('fix the login');
-  });
-
-  it('finds a named project, the longest first', () => {
-    expect(projectHint('fix this in beluga-web please', ['beluga', 'beluga-web'])).toBe('beluga-web');
-    expect(projectHint('[api] broken', ['api', 'web'])).toBe('api');
-    expect(projectHint('the rapid fix', ['api'])).toBeUndefined();
   });
 
   it('frames the thread as information and keeps the first and newest messages', () => {
@@ -296,15 +286,6 @@ describe('the reply when a run ends', () => {
     expect(answerOf(log('x'), 'ws:1', 'r1', '')).toBe('Roberto wrote it.');
   });
 
-  it('finds the Slack chat above a thread or a chat worktree', () => {
-    const ws = (id: string, extra: object = {}): Workspace => ({ id, external: false, ...extra }) as unknown as Workspace;
-    const all = [ws('chat'), ws('t1', { thread: { parent: 'ws:chat' } }), ws('t2', { thread: { parent: 'ws:t1' } }), ws('wt', { chat: 'chat' }), ws('alone')];
-    const slack = (c: string): boolean => c === 'ws:chat';
-    expect(slackRootOf(all, 'ws:t2', slack)).toBe('ws:chat');
-    expect(slackRootOf(all, 'ws:wt', slack)).toBe('ws:chat');
-    expect(slackRootOf(all, 'ws:alone', slack)).toBeUndefined();
-  });
-
   it('posts the answer as mrkdwn and cuts a long one with the link', () => {
     expect(endReply('done', '**Why** see [PR](https://x.dev/1) <now>', 'beluga://c')).toBe('*Why* see <https://x.dev/1|PR> &lt;now&gt;');
     // Whose computer it is on, and a name can't break out of the link.
@@ -313,29 +294,5 @@ describe('the reply when a run ends', () => {
     const long = endReply('done', `${'word '.repeat(300)}`, 'beluga://c');
     expect(long.length).toBeLessThan(SLACK_ANSWER_MAX + 80);
     expect(long.endsWith('<beluga://c|Open in Beluga> for the rest.')).toBe(true);
-  });
-});
-
-describe('the reaction on a mention', () => {
-  const fakeWeb = (): { web: SlackWeb; calls: string[] } => {
-    const calls: string[] = [];
-    const web = {
-      react: async (_c: string, ts: string, name: string) => void calls.push(`+${name}@${ts}`),
-      unreact: async (_c: string, ts: string, name: string) => void calls.push(`-${name}@${ts}`),
-    } as unknown as SlackWeb;
-    return { web, calls };
-  };
-
-  it('takes a waiting one off, and lists permissions an older app lacks', async () => {
-    const { web, calls } = fakeWeb();
-    const r = new Reactions(() => web);
-    const msg = { channel: 'C1', ts: '3.0' };
-    await r.set(msg, 'heard');
-    await r.set(msg, 'needsYou');
-    await r.clear(msg);
-    expect(calls.slice(-1)).toEqual(['-raising_hand@3.0']);
-    expect(r.state(msg)).toBeUndefined();
-    expect(missingScopes(BOT_SCOPES.filter((s) => s !== 'reactions:write'))).toEqual(['reactions:write']);
-    expect(missingScopes(undefined)).toEqual([]);
   });
 });

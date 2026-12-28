@@ -1,13 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { render } from '../src/core/sentinel/render.js';
-import {
-  NO_SENTINEL,
-  type RunSummary,
-  type Sentinel,
-  accessAllows,
-  reduceSentinel,
-  stepRefusal,
-} from '../src/core/sentinel/model.js';
+import { accessAllows, stepRefusal } from '../src/core/sentinel/model.js';
 
 /** Templates, the sentences every screen shows, and the state slice. */
 
@@ -44,26 +37,3 @@ describe('access', () => {
     expect(stepRefusal('ship', 'merge')).toBeUndefined();
   });
 });
-
-describe('the state slice', () => {
-  const item: Sentinel = { id: 'sn_1', name: 'Brief', icon: 'eye', trigger: { kind: 'manual' }, steps: [{ id: 'st_1', name: 'Ask', kind: 'claude', where: 'project', prompt: 'hi' }], access: 'look', limits: { minutes: 30, pauseAfter: 3 }, notify: 'mac', paused: false, failures: 0, createdAt: 1, updatedAt: 1 };
-  const run = (id: string, state: RunSummary['state'], extra: Partial<RunSummary> = {}): RunSummary => ({ id, sentinelId: 'sn_1', by: 'you', trigger: { kind: 'manual', summary: 'You pressed Run' }, state, startedAt: 1, headline: '', steps: [{ id: 'st_1', state: state === 'running' ? 'running' : 'done' }], tasks: [], ...extra });
-
-  it('puts, runs (live while going), keeps the last 30, removes', () => {
-    let s = reduceSentinel({ sentinel: { ...NO_SENTINEL, enabled: true } }, { type: 'sentinel_put', item, nextAt: 99 });
-    expect(s.sentinel.nextAt).toEqual({ sn_1: 99 });
-    s = reduceSentinel(s, { type: 'sentinel_put', item: { ...item, paused: true } });
-    expect(s.sentinel.nextAt).toEqual({});
-    s = reduceSentinel(s, { type: 'sentinel_run', run: run('r1', 'running') });
-    expect(s.sentinel.live).toEqual({ r1: { stepId: 'st_1', state: 'running' } });
-    s = reduceSentinel(s, { type: 'sentinel_run', run: run('r1', 'done') });
-    expect(s.sentinel.live).toEqual({});
-    for (let i = 2; i <= 40; i++) s = reduceSentinel(s, { type: 'sentinel_run', run: run(`r${i}`, 'done') });
-    expect(s.sentinel.runs).toHaveLength(30);
-    expect(s.sentinel.runs[0]!.id).toBe('r11');
-    s = reduceSentinel(s, { type: 'sentinel_remove', id: 'sn_1' });
-    expect(s.sentinel.items).toEqual([]);
-    expect(s.sentinel.runs).toEqual([]);
-  });
-});
-

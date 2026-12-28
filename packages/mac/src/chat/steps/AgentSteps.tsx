@@ -5,6 +5,7 @@ import type { TaskView } from '@beluga/core/gateway/model.js';
 import { isFinal } from '@beluga/core/gateway/model.js';
 import type { StepRecord, StepSummary } from '@beluga/shared/steps.js';
 import { hasOldPodWords, humanizeLine } from '@beluga/shared/step-titles.js';
+import { cardsOf } from '@beluga/shared/joined-turns.js';
 import { formatDuration } from '@beluga/shared/text.js';
 import { DONE_STEPS, HIDDEN_STEPS } from '@beluga/ui/format.js';
 import { Icon } from '../../components/Icon.js';
@@ -16,7 +17,8 @@ import { type Entry, foldOf, movedTogether, ownStepsOf, subRowView, timelineOf, 
 import { usePresence } from '../../layout/panel/ResizeHandle.js';
 import { Shimmer, StepRow, usePersonId } from './StepRow.js';
 import { Markdown } from '../Markdown.js';
-import { useAgentSteps } from './use-steps.js';
+import { useAgentSteps, useEarlierSteps } from './use-steps.js';
+import { isNote, stepsOfRuns, withNotes } from './joined-steps.js';
 import { type TurnPart, inHead } from '../live-tail.js';
 import { useActions } from '../../lib/actions.js';
 import { useClock } from '../../lib/window-active.js';
@@ -47,7 +49,7 @@ const NO_REMARKS: readonly Remark[] = [];
 const clockFor = (step: StepSummary, live: boolean, now: number): number => (live && step.status === 'running' ? now : 0);
 
 /** A one-line step (someone else's Claude, or a card from before details were kept) as a row. */
-function lineStep(line: string, i: number, at: number, live: boolean): StepSummary {
+function lineStep(line: string, i: string, at: number, live: boolean): StepSummary {
   const h = humanizeLine(line);
   return { id: `line-${i}`, kind: 'tool', title: line, label: h.done, doing: h.doing, status: live ? 'running' : 'done', startedAt: at, ...(h.person ? { person: h.person } : {}), ...(h.task ? { task: h.task } : {}), ...(h.wait ? { wait: true } : {}) };
 }
@@ -96,7 +98,12 @@ export const AgentSteps = memo(function AgentSteps({
   const detail = useApp((st) => st.prefs.subagents);
   const mine = item.owner === selfId;
   const change = `${item.status}:${item.steps.length}:${item.steps.at(-1) ?? ''}:${item.subagents.map((x) => `${x.steps.length}${x.status}`).join(',')}`;
-  const { steps: rich } = useAgentSteps(item.channel, item.id, running, change, mine);
+  // A joined turn's steps come from each of its runs (shared/joined-turns.ts); only the last one can still be going on.
+  const runs = useMemo(() => cardsOf(item), [item]);
+  const { steps: lastRich } = useAgentSteps(item.channel, runs.at(-1)!.id, running, change, mine);
+  const earlierRich = useEarlierSteps(item.channel, runs, mine);
+  const all = useMemo(() => stepsOfRuns(runs, earlierRich, lastRich), [runs, earlierRich, lastRich]);
+  const rich = all.steps;
   const now = useClock(running);
   const open = useDisclosure(`${item.channel}/${item.id}`);
   const [earlier, setEarlier] = useState(false);
@@ -116,14 +123,18 @@ export const AgentSteps = memo(function AgentSteps({
   // A step that reads as it did stays the same object, so its row isn't drawn again (KLD-48).
   const before = useRef<readonly StepSummary[]>([]);
   const rows = useMemo<StepSummary[]>(() => {
-    const lines = item.steps.filter((x) => !HIDDEN_STEPS.test(x));
-    const next = rich?.length
-      ? rich.filter((x) => !x.parent && !subIds.has(x.id) && !HIDDEN_STEPS.test(x.title)).map(withWords)
-      : lines.map((line, i) => lineStep(line, i, item.ts, running && i === lines.length - 1));
+    const own = runs.flatMap((run, r) => {
+      const known = all.byRun[r];
+      if (known?.length) return known.filter((x) => !x.parent && !subIds.has(x.id) && !HIDDEN_STEPS.test(x.title)).map(withWords);
+      const lines = run.steps.filter((x) => !HIDDEN_STEPS.test(x));
+      const live = running && r === runs.length - 1;
+      return lines.map((line, i) => lineStep(line, r ? `${r}-${i}` : `${i}`, run.ts, live && i === lines.length - 1));
+    });
+    const next = withNotes(own, item.joined?.notes ?? []);
     // A live part (what a taken-over turn left running) draws no steps of its own, only its running work.
     const mine = part?.side === 'live' ? [] : part ? next.filter((x) => inHead(x, part.cut) === (part.side === 'head')) : next;
     return (before.current = keepSameById(before.current, mine));
-  }, [rich, subIds, item.steps, item.ts, running, part?.side, part?.cut]);
+  }, [all, runs, subIds, item.joined, running, part?.side, part?.cut]);
   const working = running && !item.text;
   // Only the tasks this card's steps wait on: another task changing doesn't draw this card again.
   const asked = rows.flatMap((x) => (x.task ? [x.task] : [])).join(' ');
@@ -132,7 +143,17 @@ export const AgentSteps = memo(function AgentSteps({
   const disclosure = useRef(open);
   disclosure.current = open;
   const toggle = useCallback((id: string) => disclosure.current.toggle(id), []);
-  const load = useCallback((id: string) => api.agent.step(item.channel, item.id, id), [api, item.channel, item.id]);
+  // The run a step is of, and its id there.
+  const whose = useRef(all.whose);
+  whose.current = all.whose;
+  const lastRun = runs.at(-1)!.id;
+  const load = useCallback(
+    (id: string) => {
+      const at = whose.current.get(id);
+      return api.agent.step(item.channel, at?.run ?? lastRun, at?.id ?? id);
+    },
+    [api, item.channel, lastRun],
+  );
 
   // The step Claude is on: the last one, while it runs.
   const lastRow = rows.at(-1);
@@ -184,7 +205,7 @@ export const AgentSteps = memo(function AgentSteps({
         load={load}
         live={running}
         now={clockFor(step, running, now)}
-        openable={richOnes}
+        openable={richOnes && !isNote(step)}
         current={isCurrent}
         turnSince={since}
         {...(step.wait && waitedLabel(task) ? { words: waitedLabel(task) } : {})}

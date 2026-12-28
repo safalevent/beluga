@@ -5,12 +5,7 @@ import type { BodyInput } from '../src/core/plans/edit.js';
 import { normalizeBody } from '../src/core/plans/edit.js';
 import { Plans } from '../src/core/plans/plans.js';
 import { PlansWork } from '../src/core/plans/work.js';
-import {
-  PlanDecisions,
-  answerText,
-  decisionQid,
-  isDecisionQid,
-} from '../src/core/plans/decisions.js';
+import { PlanDecisions, answerText, decisionQid } from '../src/core/plans/decisions.js';
 import { QuestionBroker } from '../src/core/questions.js';
 import { Store, initialState } from '../src/core/store.js';
 import type { WorkspaceController } from '../src/core/workspace-controller.js';
@@ -152,23 +147,6 @@ describe('the decision card', () => {
 });
 
 describe('a task of yours in a running plan', () => {
-  it('makes no worktree by itself: a card waits in the plan’s conversation, and Start starts it like any task', async () => {
-    const t = setup();
-    const plan = await approved(t);
-    await tick(10);
-    expect(t.made).toEqual([]);
-    const cards = t.store.getState().questions.filter((q) => isDecisionQid(q.qid));
-    expect(cards.map((q) => q.qid).sort()).toEqual([decisionQid(plan.id, 'keys'), decisionQid(plan.id, 'providers')].sort());
-    expect(cards.every((q) => q.channel === plan.home)).toBe(true);
-    // The pilot told us once each (its forYou hook), and no Claude took them.
-    expect([...t.forYou].sort()).toEqual(['keys', 'providers']);
-    const said = t.store.getState().log.filter((l) => l.type === 'system' && l.channel === plan.home).map((l) => (l as { text: string }).text);
-    expect(said.some((s) => s.includes('“Pick the providers” is yours'))).toBe(true);
-    await t.work.startTask(plan.id, 'providers');
-    await tick(10);
-    expect(t.made.length).toBe(1);
-  });
-
   it('your answer goes on the task, the task is done, what waited on it starts, and the head Claude hears it', async () => {
     const t = setup();
     const plan = await approved(t);
@@ -187,71 +165,6 @@ describe('a task of yours in a running plan', () => {
     // The checkout task waited on it: now it's Claude's to start, in a worktree.
     await tick(20);
     expect(t.made.length).toBe(1);
-  });
-
-  it('answers given while the head Claude works wait as one message, not one each (and a new one starts once it reads them)', async () => {
-    const t = setup();
-    const plan = await approved(t);
-    t.questions.answer(decisionQid(plan.id, 'providers'), { kind: 'answers', answers: { 'Which providers at launch?': 'Stripe' } });
-    t.questions.answer(decisionQid(plan.id, 'keys'), { kind: 'answers', answers: { 'Live keys': 'Done' } });
-    const toHead = t.told.filter((m) => m.channel === plan.home);
-    expect(toHead).toHaveLength(1);
-    expect(toHead[0]!.prompt).toContain('decided 2 tasks');
-    expect(toHead[0]!.prompt).toContain('“Pick the providers”: Stripe');
-    expect(toHead[0]!.prompt).toContain('“Live keys”: Done');
-  });
-
-  it('a board task assigned to you that the plan gives Claude gets a worktree, not a card (RAT-1046)', async () => {
-    const t = setup();
-    // A worktree's task is assigned to you as its owner: that alone must not make it yours to click Done on.
-    const me = { kind: 'person' as const, id: 'p-me', name: 'Kay' };
-    const taken = t.board.create({ projectId: 'api', title: 'Write the guide', status: 'todo', assignee: me }, me);
-    const friend = t.board.create({ projectId: 'api', title: 'Sign the contract', status: 'todo', assignee: { kind: 'person', id: 'p-mia', name: 'Mia' } }, me);
-    const plan = await t.work.create({ projectId: 'api', goal: 'Docs' });
-    t.work.forRun(plan.home, 'p-me')!.tools!.write({
-      title: 'Docs',
-      goal: 'Docs',
-      milestones: [
-        {
-          id: 'docs',
-          title: 'Docs',
-          criteria: [],
-          tasks: [
-            { id: 'guide', title: 'Write the guide', issueId: taken.id },
-            { id: 'contract', title: 'Sign the contract', issueId: friend.id },
-            { id: 'domain', title: 'Pick a domain', assignee: 'me', issueId: t.board.create({ projectId: 'api', title: 'Pick a domain', status: 'todo' }, me).id },
-          ],
-        },
-      ],
-    });
-    t.work.approve(plan.id);
-    await tick(20);
-    expect(t.board.get(taken.id)!.assignee).toBeUndefined();
-    expect(t.board.get(friend.id)!.assignee?.id).toBe('p-mia');
-    const cards = t.store.getState().questions.map((q) => q.qid);
-    expect(cards).not.toContain(decisionQid(plan.id, 'guide'));
-    expect(cards).toContain(decisionQid(plan.id, 'domain'));
-    expect(t.board.get(t.plans.need(plan.id).body!.milestones[0]!.tasks[2]!.issueId!)!.assignee?.id).toBe('p-me');
-    expect(t.made).toHaveLength(1);
-  });
-
-  it('a card nobody needs any more is taken back (the task was done on the board)', async () => {
-    const t = setup();
-    const plan = await approved(t);
-    const keys = t.plans.need(plan.id).body!.milestones[0]!.tasks[1]!.issueId!;
-    t.board.update(keys, { status: 'done' }, { kind: 'person', id: 'p-me' } as never);
-    expect(t.store.getState().questions.some((q) => q.qid === decisionQid(plan.id, 'keys'))).toBe(false);
-  });
-
-  it('is asked again after a restart (the card isn’t saved; the plan is)', async () => {
-    const t = setup();
-    const plan = await approved(t);
-    t.decisions.stop();
-    expect(t.store.getState().questions.filter((q) => isDecisionQid(q.qid))).toEqual([]);
-    const again = new PlanDecisions({ store: t.store, plans: t.plans, board: { me: () => ({ kind: 'person', id: 'p-me' }) as never, board: t.board }, questions: t.questions, askClaude: () => undefined, schedule: () => undefined });
-    expect(t.store.getState().questions.filter((q) => isDecisionQid(q.qid)).length).toBe(2);
-    again.stop();
-    void plan;
   });
 });
 

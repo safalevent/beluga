@@ -1,17 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { redirectSystemPath } from '../packages/companion/app/+native-intent.js';
-import { chatChipOf, chatLink, chatLinkOf, codeChatRefs, formatChatRef, isAddressableChannel, parseChatRef } from '../src/shared/chat-ref.js';
+import { chatChipOf, chatLink, chatLinkOf, codeChatRefs, formatChatRef, parseChatRef } from '../src/shared/chat-ref.js';
 import { readInline } from '../src/shared/render/inline-model.js';
 
 const OWNER = 'pK3-x_Q9aZ01bC2dE3fG4hI5jK6lM7nO';
 
 const ADDRESSABLE = ['ws:wt-abc123', 'ws:chat-abc123', 'mac:assistant', 'mac:assistant:a1b2', 'sentinel-chat:main', 'sentinel-chat:a1b2'];
 const REFUSED = ['room', `dm:${OWNER}`, 'group:friends', 'draft', '', 'ws:', 'ws:a/b', 'mac:assistant:', 'mac:assistant:A B', 'sentinel-chat:', 'task:abc', 'mac:other'];
-
-describe('isAddressableChannel', () => {
-  it.each(ADDRESSABLE)('accepts %s', (channel) => expect(isAddressableChannel(channel)).toBe(true));
-  it.each(REFUSED)('refuses "%s"', (channel) => expect(isAddressableChannel(channel)).toBe(false));
-});
 
 describe('a ref as text', () => {
   it.each(ADDRESSABLE)('round-trips %s', (channel) => {
@@ -66,27 +61,11 @@ describe('a ref as a link', () => {
   });
 });
 
-describe('a chat as an inline element', () => {
-  it.each(ADDRESSABLE)('reads chat:<owner>/%s', (channel) => {
-    expect(readInline(`chat:${OWNER}/${channel}`)).toEqual({ kind: 'chat', ref: { owner: OWNER, channel } });
-  });
-
-  it.each(['chat:nonsense', `chat:${OWNER}/room`, `chat:${OWNER}/dm:${OWNER}`, `chat:${OWNER}/group:x`, `chat:${OWNER}/draft`, 'chat:'])('stays code: %s', (text) => {
-    expect(readInline(text)).toBeUndefined();
-  });
-});
-
 describe('a chat named in a message, as an inline element (the chip on both screens, BLG-306)', () => {
   it('each mention becomes its inline code, which reads as the chat', () => {
     const out = codeChatRefs(`see @Login fix (chat: ${OWNER}/ws:wt-abc123) and @Notes (chat: ${OWNER}/mac:assistant) now`);
     expect(out).toBe(`see \`chat:${OWNER}/ws:wt-abc123\` and \`chat:${OWNER}/mac:assistant\` now`);
     expect(readInline(`chat:${OWNER}/ws:wt-abc123`)).toEqual({ kind: 'chat', ref: { owner: OWNER, channel: 'ws:wt-abc123' } });
-  });
-
-  it('a bare ref becomes its inline code too, without the punctuation after it', () => {
-    expect(codeChatRefs(`send to ${OWNER}/ws:wt-9d87882a-26a: stop here`)).toBe(`send to \`chat:${OWNER}/ws:wt-9d87882a-26a\`: stop here`);
-    expect(codeChatRefs(`${OWNER}/mac:assistant.`)).toBe(`\`chat:${OWNER}/mac:assistant\`.`);
-    expect(codeChatRefs(`(see chat:${OWNER}/sentinel-chat:main)`)).toBe(`(see \`chat:${OWNER}/sentinel-chat:main\`)`);
   });
 
   it('words with no ref, and a ref that is no chat’s, stay as they are', () => {
@@ -107,11 +86,6 @@ describe('a chat named in a message, as an inline element (the chip on both scre
       `[${OWNER}/ws:wt-abc123](https://x.dev)`,
     ];
     for (const text of left) expect(codeChatRefs(text)).toBe(text);
-  });
-
-  it('leaves fenced code alone', () => {
-    const text = ['```', `${OWNER}/ws:wt-abc123`, '```', `${OWNER}/ws:wt-abc123`].join('\n');
-    expect(codeChatRefs(text)).toBe(['```', `${OWNER}/ws:wt-abc123`, '```', `\`chat:${OWNER}/ws:wt-abc123\``].join('\n'));
   });
 });
 

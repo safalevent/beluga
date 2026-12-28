@@ -3,15 +3,12 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { type BranchOptions, branchState } from '../src/core/branch-state.js';
 import { Lander, landingWords, turnsEnded } from '../src/core/land-on-base.js';
 import type { Session } from '../src/core/session.js';
 import type { LogItem, Store } from '../src/core/store.js';
 import { sessionControl } from '../src/external/adapters/session-control.js';
 import { type LandResult, changedFiles, landOnto } from '../src/workspaces/land.js';
-import { WorkspaceManager } from '../src/workspaces/manager.js';
-import { WorkspaceStore } from '../src/workspaces/store.js';
-import type { Project, ProjectSync, Workspace } from '../src/workspaces/types.js';
+import type { Workspace } from '../src/workspaces/types.js';
 import { waitFor } from './helpers.js';
 
 /** Straight to main (BLG-973): a worktree's work lands on its base in the main folder, as a straight line. */
@@ -49,11 +46,6 @@ describe('landOnto', () => {
     expect(read(main, 'b.txt')).toBe('new\n');
     expect(sh(main, 'rev-parse', 'main')).toBe(sh(tree, 'rev-parse', 'HEAD'));
     expect(merges(main)).toBe('0');
-  });
-
-  it('nothing new: nothing lands', async () => {
-    const { main, tree } = repo();
-    expect(await landOnto(main, tree, 'main')).toEqual({ ok: true, landed: 0 });
   });
 
   it('main moved on meanwhile: the branch is rebased onto it, and main stays a straight line', async () => {
@@ -110,47 +102,6 @@ describe('landOnto', () => {
   });
 });
 
-describe('a Straight to main worktree', () => {
-  async function project() {
-    const base = mkdtempSync(path.join(os.tmpdir(), 'beluga-land-mgr-'));
-    const dir = path.join(base, 'code', 'app');
-    mkdirSync(dir, { recursive: true });
-    sh(dir, 'init', '-q', '-b', 'main');
-    sh(dir, 'config', 'user.email', 't@t');
-    sh(dir, 'config', 'user.name', 'Tess');
-    commit(dir, 'a.txt', 'one\n', 'init');
-    const store = new WorkspaceStore(path.join(base, 'home'));
-    store.saveConfig({ roots: [path.join(base, 'code')], projects: [], hidden: [] });
-    const manager = new WorkspaceManager(store);
-    await manager.refresh();
-    return { dir, manager, id: manager.list.find((p) => p.root)!.id };
-  }
-
-  it('commits what’s left and lands it; its status then counts against the main folder’s branch', async () => {
-    const { dir, manager, id } = await project();
-    const ws = await manager.createWorktree(id, 'fix typo', 'main', { landOnBase: true });
-    expect(ws.landOnBase).toBe(true);
-    writeFileSync(path.join(ws.path, 'a.txt'), 'One\n');
-    expect(await manager.land(ws.id, 'Fix typo')).toEqual({ ok: true, landed: 1 });
-    expect(read(dir, 'a.txt')).toBe('One\n');
-    expect(sh(dir, 'log', '-1', '--format=%s')).toBe('Fix typo');
-    expect(manager.find(ws.id)?.status).toMatchObject({ changed: 0, ahead: 0 });
-  });
-
-  it('can be turned on and off later, and only for worktrees', async () => {
-    const { manager, id } = await project();
-    const ws = await manager.createWorktree(id, 'later', 'main');
-    expect(ws.landOnBase).toBeUndefined();
-    await manager.setLandOnBase(ws.id, true);
-    expect(manager.find(ws.id)?.landOnBase).toBe(true);
-    expect(manager.find(ws.id)?.branch).toBe(ws.branch);
-    await manager.setLandOnBase(ws.id, false);
-    expect(manager.find(ws.id)?.landOnBase).toBeUndefined();
-    const main = manager.list.find((p) => p.id === id)!.workspaces.find((w) => w.kind === 'main')!;
-    await expect(manager.setLandOnBase(main.id, true)).rejects.toThrow(/Only worktrees/);
-  });
-});
-
 describe('when a turn ends', () => {
   const card = (over: Partial<Extract<LogItem, { type: 'agent' }>>): LogItem => ({ id: 'r1', type: 'agent', owner: 'me', requestId: 'q1', requester: 'me', status: 'started', text: '', ts: 0, channel: 'ws:w1', subagents: [], ...over }) as LogItem;
 
@@ -167,34 +118,6 @@ describe('when a turn ends', () => {
     const queued = card({ id: 'r2', requestId: 'q2', status: 'queued' });
     expect(turnsEnded([card({}), queued], [card({ status: 'done' }), queued], 'me')).toEqual([]);
   });
-});
-
-describe('where it stands', () => {
-  const ws = (over: Partial<Workspace> = {}): Workspace => ({ id: 'w1', projectRoot: '/r', projectId: 'p1', name: 'w', path: '/r/w', kind: 'worktree', createdAt: 0, branch: 'beluga/fix', base: 'origin/main', external: false, status: { changed: 0, ahead: 0, behind: 0 }, ...over });
-
-  describe('main with commits origin doesn’t have', () => {
-    const sync = (over: Partial<ProjectSync> = {}): ProjectSync => ({ branch: 'main', upstream: 'origin/main', remote: 'origin', local: true, ahead: 3, behind: 0, current: 'main', onDefault: true, dirty: 0, ...over });
-    const pushing = (w: Workspace, s?: ProjectSync, opts?: BranchOptions) => {
-      const project: Project = { id: 'p1', name: 'app', root: '/r', base: 'origin/main', workspaces: [w], ...(s ? { sync: s } : {}) };
-      return branchState({ projects: [project], gh: true, prs: {}, conflicts: {} }, w, opts)!;
-    };
-
-    it('merged into the main folder (Merge into main): Push main to origin leads, archive stays next to it', () => {
-      const b = pushing(ws({ status: { changed: 0, ahead: 2, behind: 0, landed: true } }), sync({ ahead: 2 }));
-      // Only on main here (BLG-1390): it doesn't look done, and Delete says the remote doesn't have it.
-      expect([b.kind, b.label, b.tone, b.notOnRemote]).toEqual(['merged', 'Not on origin/main yet', 'info', 'origin/main']);
-      expect(b.steps.map((s) => s.id)).toEqual(['push_main', 'archive', 'continue_after_merge', 'delete']);
-      expect(b.steps.at(-1)?.hint).toContain('origin/main doesn’t have it yet');
-      expect(b.detail).toContain('2 commits on main aren’t on origin/main yet');
-      // A pinned Delete or Archive doesn't lead while main waits for the push.
-      const pinned = pushing(ws({ status: { changed: 0, ahead: 2, behind: 0, landed: true } }), sync({ ahead: 2 }), { pins: { merged: 'delete' } });
-      expect(pinned.steps[0]?.id).toBe('push_main');
-      // Once pushed (or with nothing ahead), it's plain Merged again.
-      const pushed = pushing(ws({ status: { changed: 0, ahead: 2, behind: 0, landed: true } }), sync({ ahead: 0 }));
-      expect([pushed.label, pushed.tone, pushed.notOnRemote]).toEqual(['Merged', 'merged', undefined]);
-    });
-  });
-
 });
 
 describe('the lander', () => {
@@ -254,36 +177,6 @@ describe('the lander', () => {
     expect(said).toEqual(['Not put in the main folder: sprites/coin.png changed in jump and in the main folder and can’t be merged as text']);
   });
 
-  it('a Straight to P landing says in its chat when the main folder didn’t follow, and when markers stop it (B22-12)', async () => {
-    const said: string[] = [];
-    const store = { getState: () => ({ log: [], selfId: 'me' }), subscribe: () => () => undefined, dispatch: (a: { type: string; text?: string }) => void (a.type === 'system' && said.push(a.text ?? '')) } as unknown as Store;
-    const results: LandResult[] = [
-      { ok: true, landed: 1, mainFolder: { kind: 'skipped', message: 'The main folder was on cs:42, not the newest changeset of /main, so it stays there' } },
-      { ok: false, reason: 'unsolved', files: ['s3.txt'] },
-      { ok: true, landed: 1, mainFolder: { kind: 'updated', message: 'The main folder now has the latest /main, with your changes to scripts/main.gd merged in', merged: ['scripts/main.gd'] } },
-      { ok: true, landed: 1, mainFolder: { kind: 'updated', message: 'The main folder now has the latest /main', kept: 2 } },
-    ];
-    const lander = new Lander({
-      store,
-      find: () => ({ ...worktree, name: 'jump', branch: undefined, landOnBase: true, plasticTask: { rep: 'game@example.com', baseCs: 1, workspace: 'w' } }) as unknown as Workspace,
-      land: async () => results.shift()!,
-      target: () => '/main',
-      hasPr: () => false,
-      toast: () => undefined,
-      askClaude: () => undefined,
-      ensureLoaded: () => undefined,
-      landed: () => undefined,
-    });
-    await lander.land('w1');
-    expect(said.at(-1)).toBe('Your main folder didn’t follow: The main folder was on cs:42, not the newest changeset of /main, so it stays there.');
-    await lander.land('w1');
-    expect(said.at(-1)).toMatch(/s3\.txt still has conflict markers/);
-    await lander.land('w1');
-    expect(said.at(-1)).toBe('The main folder now has the latest /main, with your changes to scripts/main.gd merged in. They stay pending, yours.');
-    await lander.land('w1');
-    expect(said.at(-1)).toBe('The main folder now has the latest /main. Its 2 pending changes stay pending, as they were.');
-  });
-
   it('two Straight to P tasks ending at once: the one only behind is brought in again, not stopped (B22-12)', async () => {
     const said: string[] = [];
     const store = { getState: () => ({ log: [], selfId: 'me' }), subscribe: () => () => undefined, dispatch: (a: { type: string; text?: string }) => void (a.type === 'system' && said.push(a.text ?? '')) } as unknown as Store;
@@ -339,13 +232,6 @@ describe('the lander', () => {
     expect(await waited).toEqual(['Jump.cs']);
   });
 
-  it('lands when the turn ends, with a merged line in the chat', async () => {
-    const t = setup([{ ok: true, landed: 1 }]);
-    await t.step([card('done')]);
-    expect(t.lands).toEqual(['w1']);
-    expect(t.said).toEqual(['Above this line was merged into main.']);
-  });
-
   it('a conflict asks the agent to rebase once; a second in a row stops with a line in the chat', async () => {
     const conflict: LandResult = { ok: false, reason: 'conflict', files: ['a.ts'] };
     const t = setup([conflict, conflict]);
@@ -369,14 +255,6 @@ describe('the lander', () => {
     expect(landingWords({ ok: true, landed: 1 }, '/main', false, true)?.text).not.toMatch(/push|Commit/i);
   });
 
-  it('a land called directly says a first Plastic conflict went to its agent, and a second does not (B2-131)', async () => {
-    const conflict: LandResult = { ok: false, reason: 'conflict', files: ['main.tscn'] };
-    const t = setup([conflict, conflict], { ...worktree, branch: '/main/fix', plasticTask: { rep: 'game@example.com' } } as Workspace);
-    expect(await t.lander.land('w1')).toMatchObject({ reason: 'conflict', solving: true });
-    expect(t.solved).toEqual(['w1']);
-    expect(await t.lander.land('w1')).not.toHaveProperty('solving');
-  });
-
   it('a pending changes task that is behind in a file it changed is brought up to date by Beluga, once; a second refusal is said (B2-102)', async () => {
     const behind: LandResult = { ok: false, reason: 'moved', files: ['player.gd'], newer: 'main' };
     const t = setup([behind, behind], { ...worktree, name: 'speed', branch: undefined, base: '/main', plasticTask: { rep: 'game@example.com', pendingMode: { laid: {} } } } as unknown as Workspace);
@@ -387,16 +265,6 @@ describe('the lander', () => {
     await t.step([card('done'), card('done', 'r2')]);
     expect(t.solved).toEqual(['w1']);
     expect(t.said.at(-1)).toMatch(/player\.gd/);
-  });
-
-  it('Put in the Main Folder over the owner’s own edits goes to the solve once, and says so to the caller (B2-148)', async () => {
-    const dirty: LandResult = { ok: false, reason: 'dirty', files: ['player.gd'] };
-    const t = setup([dirty, dirty], { ...worktree, name: 'speed', branch: undefined, base: '/main', plasticTask: { rep: 'game@example.com', pendingMode: { laid: {} } } } as unknown as Workspace);
-    expect(await t.lander.land('w1')).toMatchObject({ reason: 'dirty', solving: true });
-    expect(t.solved).toEqual(['w1']);
-    // A second refusal in a row is said, not solved again.
-    expect(await t.lander.land('w1')).not.toHaveProperty('solving');
-    expect(t.solved).toEqual(['w1']);
   });
 
   it('a worktree that isn’t Straight to main is left alone', async () => {

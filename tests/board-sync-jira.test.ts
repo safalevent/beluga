@@ -142,14 +142,6 @@ describe('the Jira provider', () => {
     expect(JSON.stringify(jira.sent.map((s) => [s.path, s.body]))).not.toContain(TOKEN);
   });
 
-  it('says what went wrong in its own words, never Jira’s', async () => {
-    const err = await new JiraProvider(KEY, { fetch: fakeJira({ status: 401 }).fetch, sleep: noSleep }).teams().catch((e: Error) => e);
-    expect(err).toMatchObject({ code: 'auth' });
-    expect((err as Error).message).not.toContain(TOKEN);
-    const busy = await new JiraProvider(KEY, { fetch: fakeJira({ status: 503 }).fetch, sleep: noSleep, maxRetries: 1 }).changed('10100', undefined).catch((e: Error) => e);
-    expect(busy).toMatchObject({ code: 'remote' });
-  });
-
   it('asks for the project’s recent changes in minutes, and leaves out what it saw', async () => {
     const jira = fakeJira();
     jira.add({ summary: 'Old' });

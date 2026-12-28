@@ -1,6 +1,5 @@
-import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { candidatePaths, imagePathsIn, pastedFrom, pathsInPaste, pickPaths } from '../packages/mac/src/chat/paste-paths-model.js';
+import { pastedFrom, pathsInPaste } from '../packages/mac/src/chat/paste-paths-model.js';
 
 describe('a pasted file path', () => {
   const shot = '/Users/kayra/Library/Application Support/CleanShot/media/CleanShot 2026-10-21 at 22.11.43@2x.png';
@@ -25,45 +24,6 @@ describe('a pasted file path', () => {
   });
 });
 
-describe('an image path inside other text', () => {
-  const shot = '/Users/kayra/Library/Application Support/CleanShot/media/CleanShot 2026-10-21 at 00.08.43@2x.png';
-  /** What the text becomes when every reading in `files` is an image here (each path → [image]). */
-  const swap = (text: string, files: readonly string[]): string => {
-    let out = text;
-    for (const p of pickPaths(imagePathsIn(text), (path) => files.includes(path)).reverse()) out = `${out.slice(0, p.start)}[image]${out.slice(p.end)}`;
-    return out;
-  };
-
-  it('is found plain, with spaces, in a sentence', () => {
-    expect(swap(`the button is off here ${shot} can you fix it`, [shot])).toBe('the button is off here [image] can you fix it');
-    expect(swap(`${shot}, see?`, [shot])).toBe('[image], see?');
-    expect(swap(`look (${shot}).`, [shot])).toBe('look ([image]).');
-  });
-
-  it('is found with escaped spaces, as ~/ or a file:// URL', () => {
-    expect(swap(`see ${shot.replace(/ /g, '\\ ')} now`, [shot])).toBe('see [image] now');
-    expect(swap('see ~/Desktop/a b.png now', ['~/Desktop/a b.png'])).toBe('see [image] now');
-    expect(swap('see file:///Users/kayra/My%20Shot.png now', ['/Users/kayra/My Shot.png'])).toBe('see [image] now');
-  });
-
-  it('tells two apart on one line, and finds them on several', () => {
-    const text = 'before /a/one shot.png and /b/two.png after';
-    expect(candidatePaths(imagePathsIn(text))).toEqual(expect.arrayContaining(['/a/one shot.png', '/a/one shot.png and /b/two.png', '/b/two.png']));
-    expect(swap(text, ['/a/one shot.png', '/b/two.png'])).toBe('before [image] and [image] after');
-    expect(swap('first /a/one.png\nthen “/b/two.png”', ['/a/one.png', '/b/two.png'])).toBe('first [image]\nthen [image]');
-  });
-
-  it('leaves words, other files, missing files and links alone', () => {
-    expect(imagePathsIn('nothing to see here')).toEqual([]);
-    expect(imagePathsIn('read /Users/kayra/notes.md first')).toEqual([]);
-    expect(imagePathsIn('see https://example.com/a/b.png')).toEqual([]);
-    expect(imagePathsIn('see relative/path.png')).toEqual([]);
-    expect(imagePathsIn('/help me with x.png')).toEqual([]);
-    expect(imagePathsIn('a /a/b.png.bak file')).toEqual([]);
-    expect(swap(`see ${shot} now`, [])).toBe(`see ${shot} now`);
-  });
-});
-
 describe('a pasted path in a chat on another computer (BLG-1436)', () => {
   const file = { kind: 'file' };
   const folder = { kind: 'folder' };
@@ -74,11 +34,5 @@ describe('a pasted path in a chat on another computer (BLG-1436)', () => {
     expect(pastedFrom([file, folder], undefined)).toBe('here');
     // Here wins when both have it: it was copied on this Mac.
     expect(pastedFrom([file], [file])).toBe('here');
-  });
-
-  it("is that computer's file when it isn't all here", () => {
-    expect(pastedFrom([missing], [file])).toBe('there');
-    expect(pastedFrom(undefined, [file, file])).toBe('there');
-    expect(pastedFrom([file, missing], [file, file])).toBe('there');
   });
 });

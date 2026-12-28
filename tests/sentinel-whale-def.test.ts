@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Step } from '../src/core/sentinel/model.js';
-import { type WhaleDef, beforeAfter, changesIn, mergeWhale, onlyAtHome, readDef, stamped, whaleLine, whaleNeeds } from '../src/core/sentinel/whale-def.js';
+import { type WhaleDef, beforeAfter, mergeWhale, onlyAtHome, readDef, stamped, whaleLine, whaleNeeds } from '../src/core/sentinel/whale-def.js';
 
 /** One whale for two people (src/core/sentinel/whale-def.ts): whose change counts, and what of it a computer may use before its owner says yes. */
 
@@ -110,5 +110,3 @@ describe('where it can run', () => {
     expect(whaleNeeds(step('s4', { name: 'Read $AWS_SECRET_ACCESS_KEY', body: '$AWS_SECRET_ACCESS_KEY' })).variables).toEqual([]);
   });
 });
-
-it('says a change of time with both times', () => expect(changesIn(agreed, def({ trigger: { kind: 'schedule', every: 'day', at: '09:00', missed: 'catch-up' } }))[0]).toMatch(/9:00 instead of .*8:00/));

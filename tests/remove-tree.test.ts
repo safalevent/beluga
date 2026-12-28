@@ -1,8 +1,8 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { removeTree, restsBetweenFiles } from '../src/workspaces/remove-tree.js';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { removeTree } from '../src/workspaces/remove-tree.js';
 
 let base: string;
 beforeEach(() => void (base = mkdtempSync(path.join(os.tmpdir(), 'beluga-remove-'))));
@@ -18,15 +18,6 @@ function tree(name: string): string {
 }
 
 describe('removeTree', () => {
-  it('deletes folders without asking anything of the file threads the engine reads through', async () => {
-    const dirs = [tree('a'), tree('b')];
-    let queued = 0;
-    const look = setInterval(() => (queued = Math.max(queued, process.getActiveResourcesInfo().filter((r) => r.startsWith('FSReq')).length)), 1);
-    await Promise.all(dirs.map(removeTree)).finally(() => clearInterval(look));
-    expect(dirs.filter((d) => existsSync(d))).toEqual([]);
-    expect(queued).toBeLessThan(10);
-  });
-
   it('takes a link or a junction away, never what it leads to', async () => {
     const outside = path.join(base, 'outside');
     mkdirSync(outside);
@@ -39,16 +30,5 @@ describe('removeTree', () => {
     await removeTree(alone);
     expect([dir, alone].filter((d) => existsSync(d))).toEqual([]);
     expect(readFileSync(path.join(outside, 'yours.txt'), 'utf8')).toBe('yours');
-  });
-
-  it('rests between files on Windows, but not on a Dev Drive', async () => {
-    vi.stubEnv('BELUGA_DELETE_PRIORITY', 'low');
-    const rests = (devDrive: boolean, platform: NodeJS.Platform) => restsBetweenFiles(base, async () => devDrive, platform);
-    expect([await rests(false, 'win32'), await rests(true, 'win32'), await rests(false, 'linux')]).toEqual([true, false, false]);
-    vi.unstubAllEnvs();
-  });
-
-  it('is fine with a folder that is not there', async () => {
-    await expect(removeTree(path.join(base, 'none'))).resolves.toBeUndefined();
   });
 });

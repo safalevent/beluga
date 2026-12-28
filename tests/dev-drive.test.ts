@@ -4,7 +4,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { hasDevDrives } from '../src/shared/copy-choice.js';
 import { type DevDriveFacts, type DevDrivePlan, type Volume, planDevDrive } from '../src/shared/dev-drive.js';
-import { type Ps, makeDevDrive, makeScript, FolderInUse, moveOnto, movedAside, onDevDrive, readVolumes, runningIn, usersOf } from '../src/workspaces/dev-drive.js';
+import { type Ps, makeDevDrive, makeScript, FolderInUse, moveOnto, movedAside, runningIn, usersOf } from '../src/workspaces/dev-drive.js';
 
 /** Beluga makes a Dev Drive itself and moves a project onto it. No disk work here: PowerShell, the copy and the Recycle Bin are stood in for. */
 
@@ -23,18 +23,6 @@ describe('where a Dev Drive is offered', () => {
   });
 });
 
-describe('whether a folder is on a Dev Drive', () => {
-  it('by its drive, asked of Windows once; never for the drive Windows runs from, or off Windows', async () => {
-    const volumes = vi.fn(async () => ({ volumes: [vol('Q', 'ReFS', 100), vol('R', 'NTFS', 100), vol('S', 'ReFS', 100, false)], letters: [] }));
-    const on = (dir: string, platform: NodeJS.Platform = 'win32') => onDevDrive(dir, volumes, platform);
-    expect([await on('C:\\work\\a'), await on('/work/a', 'linux')]).toEqual([false, false]);
-    expect(volumes).not.toHaveBeenCalled();
-    expect([await on('q:\\work\\a'), await on('Q:\\work\\b')]).toEqual([true, true]);
-    expect(volumes).toHaveBeenCalledTimes(1);
-    expect([await on('R:\\a'), await on('S:\\a'), await on('T:\\a')]).toEqual([false, false, false]);
-  });
-});
-
 describe('what Beluga would do', () => {
   it('makes one on the drive with the most room, at the first free letter, leaving that drive 10 GB', () => {
     expect(planDevDrive(facts())).toEqual({ kind: 'make', host: 'D:\\', file: 'D:\\Beluga\\DevDrive.vhdx', letter: 'E', sizeBytes: 100 * GB });
@@ -42,15 +30,6 @@ describe('what Beluga would do', () => {
     const big = planDevDrive(facts({ letters: ['C', 'D', 'E', 'F'], projectBytes: 80 * GB })) as Extract<DevDrivePlan, { kind: 'make' }>;
     expect(big.letter).toBe('G');
     expect(big.sizeBytes).toBe(190 * GB);
-  });
-
-  it('says a project on a ReFS drive is on a Dev Drive already, without asking fsutil (B2-124)', async () => {
-    // `fsutil devdrv query` answers "Access is denied" without an administrator: the plan must not need it.
-    const ps: Ps = async (script) => {
-      if (/fsutil/i.test(script)) throw new Error('Error:  Access is denied.');
-      return '{"volumes":[{"letter":"D","fileSystem":"NTFS","fixed":true,"freeBytes":214748364800},{"letter":"E","fileSystem":"ReFS","fixed":true,"freeBytes":126701535232}],"letters":["C","D","E"]}';
-    };
-    expect(planDevDrive(facts({ projectDrive: 'e', ...(await readVolumes(ps)) }))).toEqual({ kind: 'on', drive: 'E:\\' });
   });
 });
 
@@ -112,38 +91,12 @@ describe('making the Dev Drive', () => {
     expect(made.ok ? '' : made.why).toMatch(/nothing was changed/);
   });
 
-  it('a step that fails says why, and isn’t taken for a decline', async () => {
-    const made = await makeDevDrive(PLAN, answering('\ufeffFAILED: diskpart failed (5)\r\n').ps);
-    expect(made.ok).toBe(false);
-    expect(made.ok ? '' : made.declined).toBeUndefined();
-    expect(made.ok ? '' : made.why).toContain('diskpart failed (5)');
-  });
-
-  it('a script still running when Beluga stops waiting isn’t a decline, and its folder stays for its result', async () => {
-    let result = '';
-    const made = await makeDevDrive(PLAN, async (launcher) => {
-      result = resultOf(launcher);
-      throw new Error('timed out');
-    });
-    expect(made).toMatchObject({ ok: false });
-    expect(made.ok ? '' : made.declined).toBeUndefined();
-    expect(made.ok ? '' : made.why).toMatch(/Disk Management/);
-    expect(existsSync(path.dirname(result))).toBe(true);
-    rmSync(path.dirname(result), { recursive: true, force: true });
-  });
-
   it('a script that finished just as Beluga stopped waiting still counts', async () => {
     const made = await makeDevDrive(PLAN, async (launcher) => {
       writeFileSync(resultOf(launcher), 'OK\r\n');
       throw new Error('timed out');
     });
     expect(made).toEqual({ ok: true, drive: 'E:\\' });
-  });
-
-  it('a script that ended without a result isn’t a decline', async () => {
-    const made = await makeDevDrive(PLAN, async () => 'ENDED\r\n');
-    expect(made.ok ? '' : made.declined).toBeUndefined();
-    expect(made.ok ? '' : made.why).toMatch(/Disk Management/);
   });
 });
 

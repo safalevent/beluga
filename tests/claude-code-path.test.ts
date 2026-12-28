@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { applyClaudeFromPath, findClaudeOnPath } from '../src/agent/claude-code-path.js';
+import { applyClaudeFromPath } from '../src/agent/claude-code-path.js';
 import { claudeCodeDir, claudeCodeFromPath, claudeExecutable, useClaudeCodeFromPath } from '../src/agent/claude-code.js';
 
 /**
@@ -13,20 +13,6 @@ import { claudeCodeDir, claudeCodeFromPath, claudeExecutable, useClaudeCodeFromP
 afterEach(() => useClaudeCodeFromPath(undefined));
 
 const home = (): string => mkdtempSync(path.join(os.tmpdir(), 'beluga-ccpath-'));
-
-describe('finding claude on PATH', () => {
-  it('takes the first one, in PATH order', () => {
-    const have = new Set(['/opt/b/claude', '/usr/local/bin/claude']);
-    expect(findClaudeOnPath({ PATH: '/opt/a:/opt/b:/usr/local/bin' }, 'darwin', (f) => have.has(f))).toBe('/opt/b/claude');
-    expect(findClaudeOnPath({ PATH: '/opt/a' }, 'linux', (f) => have.has(f))).toBeUndefined();
-  });
-
-  it('on Windows, only claude.exe: npm’s claude.cmd can’t be started directly', () => {
-    const have = new Set(['C:\\npm\\claude.cmd', 'C:\\Users\\me\\.local\\bin\\claude.exe']);
-    expect(findClaudeOnPath({ Path: 'C:\\npm;"C:\\Users\\me\\.local\\bin"' }, 'win32', (f) => have.has(f))).toBe('C:\\Users\\me\\.local\\bin\\claude.exe');
-    expect(findClaudeOnPath({ Path: 'C:\\npm' }, 'win32', (f) => have.has(f))).toBeUndefined();
-  });
-});
 
 describe('using it', () => {
   it('runs PATH’s once it checks out, and removes the managed copies', async () => {

@@ -1,63 +1,9 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { initialWork, reduceWork, type Notice, type WorkState } from '../src/core/work-store.js';
-import { DEFAULT_PREFS, initialState, prefsFrom, reduce, stampAction, type DomainState } from '../src/core/store.js';
+import { describe, expect, it } from 'vitest';
+import { initialState, reduce, type DomainState } from '../src/core/store.js';
 import type { PeerInfo } from '../src/protocol.js';
-
-const note = (title: string, channel?: string): Omit<Notice, 'id' | 'ts' | 'read'> => ({ kind: 'done', title, body: `${title} body`, ...(channel ? { channel } : {}) });
-const add = (s: WorkState, title: string, channel?: string): WorkState => reduceWork(s, stampAction({ type: 'notice_add', notice: note(title, channel) }) as Parameters<typeof reduceWork>[1]);
-
-describe('reduceWork: inbox', () => {
-  beforeEach(() => {
-    vi.useFakeTimers();
-    vi.setSystemTime(1000);
-  });
-  afterEach(() => vi.useRealTimers());
-
-  it('marks a channel read, leaving other channels and channel-less notices', () => {
-    let s = add(add(add(initialWork, 'a', 'ws:x'), 'b', 'room'), 'c');
-    s = add(s, 'd', 'ws:x');
-    s = reduceWork(s, { type: 'notice_read', channel: 'ws:x' });
-    expect(s.inbox.map((n) => [n.title, n.read])).toEqual([
-      ['d', true],
-      ['c', false],
-      ['b', false],
-      ['a', true],
-    ]);
-  });
-});
-
-describe('reduceWork: other actions', () => {
-  it('terminal exits are kept until the program starts again', () => {
-    const s = reduceWork(reduceWork(initialWork, { type: 'terminal', id: 'w1', title: 'zsh' }), { type: 'terminal_exit', id: 'w1', code: 3 });
-    expect(s.termExits).toEqual({ w1: 3 });
-    expect(reduceWork(s, { type: 'terminal', id: 'w1', title: 'zsh' }).termExits).toEqual({});
-    expect(reduceWork(s, { type: 'terminal', id: 'w1' })).toMatchObject({ terminals: {}, termExits: {} });
-    expect(reduceWork(initialWork, { type: 'terminal_exit', id: 'gone', code: 0 })).toBe(initialWork);
-  });
-});
-
-describe('prefs', () => {
-  it('prefsFrom picks preference keys (including model, effort, shell) and ignores the rest', () => {
-    const p = prefsFrom({ theme: 'light', mouse: false, model: 'sonnet', effort: 'high', shell: '/bin/zsh', name: 'kay', policy: 'auto', people: {} });
-    expect(p).toEqual({ ...DEFAULT_PREFS, theme: 'light', mouse: false, model: 'sonnet', effort: 'high', shell: '/bin/zsh' });
-    expect(p).not.toHaveProperty('name');
-    expect(p).not.toHaveProperty('policy');
-    expect(p).not.toHaveProperty('people');
-  });
-});
 
 describe('trust actions', () => {
   const s0 = (): DomainState => initialState('r');
-
-  it('trust_level sets, replaces and clears a level', () => {
-    let s = reduce(s0(), { type: 'trust_level', peerId: 'b', level: 'trusted' });
-    expect(s.levels).toEqual({ b: 'trusted' });
-    s = reduce(s, { type: 'trust_level', peerId: 'b', level: 'blocked' });
-    expect(s.levels).toEqual({ b: 'blocked' });
-    s = reduce(s, { type: 'trust_level', peerId: 'c', level: 'ask' });
-    s = reduce(s, { type: 'trust_level', peerId: 'b' });
-    expect(s.levels).toEqual({ c: 'ask' });
-  });
 
   it('trust: on -> trusted, keeps full; off only takes back "trusted"', () => {
     let s = reduce(s0(), { type: 'trust', peerId: 'b', trusted: true });

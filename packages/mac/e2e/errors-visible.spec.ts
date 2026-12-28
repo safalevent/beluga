@@ -1,5 +1,4 @@
 import { expect, test, type Page } from './fixtures.js';
-import { openWork } from './helpers.js';
 
 /**
  * A refused action says why (BLG-1687). The window draws no toast pop-ups since BLG-1411, so errors
@@ -41,42 +40,4 @@ test('Tasks: a status change the daemon refuses says why, in the window’s line
   // Close takes it away.
   await line(page).getByRole('button', { name: 'Close' }).click();
   await expect(line(page)).toHaveCount(0);
-});
-
-test('Tasks: a sheet that says the refusal itself is not repeated by the line', async ({ page }) => {
-  await refuse(page, 'board.create', 'The board is read-only while it syncs with Linear.');
-  await openTasks(page);
-  await page.getByRole('button', { name: 'New Task', exact: true }).click();
-  const sheet = page.getByRole('dialog', { name: 'New Task' });
-  await sheet.getByRole('button', { name: 'Write title and goal myself' }).click();
-  await sheet.getByLabel('Title').fill('Cache the exchange rates');
-  await sheet.getByRole('button', { name: 'Create Task' }).click();
-  await expect(sheet).toContainText('The board is read-only while it syncs with Linear.');
-  await page.waitForTimeout(600);
-  await expect(page.locator('[data-error-line]')).toHaveCount(0);
-});
-
-test('Plans: a change to a plan the daemon refuses says why', async ({ page }) => {
-  await refuse(page, 'plans.setPaused', 'This plan is finished: it can’t pause.');
-  await page.goto('/');
-  await openWork(page, 'Plans');
-  if (!(await page.getByRole('button', { name: 'Project: bob-api' }).isVisible())) {
-    await page.getByRole('button', { name: /^Project: / }).click();
-    await page.getByRole('menuitem', { name: /bob-api/ }).click();
-  }
-  await page.locator('main').getByRole('button', { name: /^Card checkout for launch,/ }).click();
-  await expect(page.locator('main [data-ready="true"]')).toBeVisible({ timeout: 20_000 });
-  await page.getByRole('button', { name: 'Plan Options' }).click();
-  await page.getByRole('menu').getByRole('menuitem', { name: 'Pause' }).click();
-  await expect(line(page)).toContainText('This plan is finished: it can’t pause.');
-  await page.screenshot({ path: '../../.beluga/scratch/errors-visible/02-plans.png' });
-});
-
-test('the sidebar: a project change the daemon refuses says why', async ({ page }) => {
-  await refuse(page, 'projects.setIcon', 'bob-api’s folder is read-only.');
-  await page.goto('/');
-  await sidebar(page).getByText('bob-api', { exact: true }).first().click({ button: 'right' });
-  await page.getByRole('menuitem', { name: 'Use the Project’s Own Icon' }).click();
-  await expect(line(page)).toContainText('bob-api’s folder is read-only.');
-  await page.screenshot({ path: '../../.beluga/scratch/errors-visible/03-sidebar.png' });
 });

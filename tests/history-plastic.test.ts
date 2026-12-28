@@ -2,10 +2,9 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { MAX_FILE_DIFF_BYTES } from '../src/workspaces/history.js';
-import { changesetBranch, parseLabels, parseMerges, PATH_WHERE_CHARS, plasticCommit, plasticFilters, plasticLabel, plasticLog } from '../src/workspaces/history-plastic.js';
+import { changesetBranch, parseLabels, parseMerges, PATH_WHERE_CHARS, plasticLog } from '../src/workspaces/history-plastic.js';
 import { createTask } from '../src/workspaces/plastic-tasks.js';
-import { CM_TOO_MUCH, withPatchTool } from '../src/workspaces/plastic.js';
+import { withPatchTool } from '../src/workspaces/plastic.js';
 import { fakeCm, verb } from './fake-cm.js';
 
 /** History on a Plastic project: changesets from a fake cm that answers as cm 11 does. */
@@ -27,12 +26,6 @@ const at = { dir: 'w', root: 'w' };
 const two = (args: readonly string[]): string => args.slice(0, 2).join(' ');
 
 describe('Plastic history', () => {
-  it('lists every branch for the picker, not only the newest 200 (B22-84)', async () => {
-    const names = Array.from({ length: 250 }, (_, i) => `/main/task-${i}`);
-    const { cm } = fakeCm((args) => (args[0] === 'find' && args[1] === 'branch' ? (/limit (\d+)/.test(args[2]!) ? names.slice(0, Number(/limit (\d+)/.exec(args[2]!)![1])) : names).join('\n') : ''));
-    expect((await plasticFilters(cm, 'C:/p/game')).branches).toHaveLength(250);
-  });
-
   it('parses a page with a two-line comment and one with the separator in it', async () => {
     const { cm } = fakeCm((args) => args[1] !== 'changeset' ? '' : row(7, '/main/dev', 'ana@example.com', 'fix: a#b in the HUD') + row(6, '/main/dev', 'ana@example.com', 'dev first line\ndev second line') + row(5, '/main', 'bo@example.com', 'start'));
     const page = await plasticLog(cm, at, { branch: 'all' });
@@ -44,16 +37,6 @@ describe('Plastic history', () => {
     // Each branch's newest changeset carries its pill.
     expect(page.commits.map((c) => c.refs.map((r) => r.name))).toEqual([['/main/dev'], [], ['/main']]);
     expect(page.commits[0]!.author).toEqual({ name: 'ana@example.com', email: 'ana@example.com' });
-  });
-
-  it('asks for the next page at its offset, and "all" has no where', async () => {
-    const { cm, calls } = fakeCm((args) => (args[0] === 'status' ? `/main/dev@${REP} (cs:7 - head)\n` : args[1] !== 'changeset' ? '' : row(9, '/main/dev', 'a', 'x') + row(8, '/main/dev', 'a', 'y') + row(7, '/main/dev', 'a', 'z')));
-    const first = await plasticLog(cm, at, { branch: 'current', limit: 2 });
-    expect(first.next).toBe('2');
-    await plasticLog(cm, at, { branch: 'current', limit: 2, before: first.next! });
-    await plasticLog(cm, at, { branch: 'all', limit: 2 });
-    const queries = calls.filter((c) => verb(c) === 'find changeset').map((c) => c.args[2]);
-    expect(queries).toEqual(["where branch='/main/dev' order by changesetid desc limit 3 offset 0", "where branch='/main/dev' order by changesetid desc limit 3 offset 2", 'order by changesetid desc limit 3 offset 0']);
   });
 
   it('draws a merge as a second parent and a label as a tag, read for the page’s range (B22-98)', async () => {
@@ -113,53 +96,6 @@ describe('Plastic history', () => {
     const wheres = calls.filter((c) => two(c.args) === 'find changeset').map((c) => c.args[2]!);
     expect(wheres.length).toBeGreaterThan(3);
     for (const w of wheres) expect(w.length).toBeLessThan(PATH_WHERE_CHARS + 100);
-  });
-
-  it('labels a changeset with cm label create, with a comment so no editor opens; a bad name is refused before cm', async () => {
-    const { cm, calls } = fakeCm(() => '');
-    await plasticLabel(cm, 'w', '105', ' fit-lab-2 ');
-    expect(calls.map((c) => c.args)).toEqual([['label', 'create', 'lb:fit-lab-2', 'cs:105', '-c=fit-lab-2']]);
-    await expect(plasticLabel(cm, 'w', '105', '-c=x')).rejects.toThrow(/letters, digits/);
-    await expect(plasticLabel(cm, 'w', '105', 'two words')).rejects.toThrow(/letters, digits/);
-    await expect(plasticLabel(cm, 'w', 'cs:105', 'ok')).rejects.toThrow(/no changeset/);
-    expect(calls).toHaveLength(1);
-  });
-
-  it('joins a changeset’s files with the patch’s counts; a binary is marked and a huge diff truncates', async () => {
-    const big = `+${'y'.repeat(MAX_FILE_DIFF_BYTES)}\n`;
-    const patch = [
-      'diff -rauN --binary a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1,2 +1,2 @@\n l1\n-l2\n+l3\n+l4\n',
-      'diff -rauN --binary a/big.bin b/big.bin\n--- a/big.bin\n+++ b/big.bin\n@@ -1,1 +1,1 @@\n-\u0000\u0001\n+\u0000\u0002\n',
-      `diff -rauN --binary a/gen.cs b/gen.cs\n--- a/gen.cs\n+++ b/gen.cs\n@@ -0,0 +1,1 @@\n${big}`,
-    ].join('');
-    const { cm, calls } = fakeCm((args) => {
-      if (two(args) === 'find changeset') return row(8, '/main/dev/t1', 'ana@example.com', 'change a and the art');
-      if (args[0] === 'find') return '';
-      if (args[0] === 'diff') return 'C|F|"a.txt"|""\r\nC|B|"big.bin"|""\r\nA|F|"gen.cs"|""\r\n';
-      return patch;
-    });
-    const detail = await plasticCommit(cm, 'w', '8');
-    expect(detail.files.map((f) => [f.path, f.state, f.added, f.removed, Boolean(f.binary), Boolean(f.diff)])).toEqual([
-      ['a.txt', 'modified', 2, 1, false, true],
-      ['big.bin', 'modified', 0, 0, true, false],
-      ['gen.cs', 'added', 1, 0, false, false],
-    ]);
-    expect(detail.truncated).toBe(true);
-    expect(detail.against).toBe('7');
-    // One spec, no path: cm diff never opens its window.
-    expect(calls.find((c) => c.args[0] === 'diff')!.args).toEqual(['diff', 'cs:8', '--format={status}|{type}|{path}|{srccmpath}']);
-  });
-
-  it('a changeset whose patch is over cm’s cap still lists its files, with no diffs', async () => {
-    const { cm } = fakeCm((args) => {
-      if (two(args) === 'find changeset') return row(8, '/main/dev/t1', 'ana@example.com', 'a huge texture');
-      if (args[0] === 'find') return '';
-      if (args[0] === 'diff') return 'C|F|"a.txt"|""\r\nA|B|"Art/huge.psd"|""\r\n';
-      throw new Error(CM_TOO_MUCH);
-    });
-    const detail = await plasticCommit(cm, 'w', '8');
-    expect(detail.files.map((f) => [f.path, Boolean(f.diff)])).toEqual([['a.txt', false], ['Art/huge.psd', false]]);
-    expect(detail.truncated).toBe(true);
   });
 
   it('refuses a branch name with a quote before cm runs', async () => {

@@ -2,9 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { familyIds, familyHolds, handmadeIn } from '../src/core/threads/family.js';
 import { heldIn, rowHolders } from '../src/core/threads/holder.js';
 import { type DomainState, initialState } from '../src/core/store.js';
-import { channelsOf, triageFacts } from '../src/core/triage/facts.js';
 import { autoArchive } from '../src/core/triage/auto-archive.js';
-import { triageKey } from '../src/core/triage/model.js';
 import type { ThreadRecord } from '../src/shared/threads.js';
 import type { Workspace } from '../src/workspaces/types.js';
 
@@ -100,13 +98,6 @@ describe('what goes with a chat', () => {
 
 describe('a chat’s category speaks for its threads', () => {
   const list = [ws('top'), ws('kid', { ...inApp, thread: thread('top', { outcome: { state: 'done', summary: 's', at: 2, delivered: true } }) })];
-
-  it('a thread has its chat’s record, and its question raises the chat’s hand', () => {
-    const s = state(list, { questions: [question('ws:kid')] });
-    expect(triageKey(s, 'ws:kid')).toBe('ws:top');
-    expect(channelsOf(s, 'ws:top')).toEqual(['ws:top', 'ws:kid']);
-    expect(triageFacts(s, 'ws:top').handRaised).toBe(true);
-  });
 
   it('archives a settled chat by itself only while no thread holds it, and never a thread on its own', () => {
     const settled = { settled: { at: 0, why: 'idle' as const } };

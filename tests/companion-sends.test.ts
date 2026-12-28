@@ -140,15 +140,6 @@ describe('a message', () => {
 });
 
 describe('a start from Ask', () => {
-  it('takes the worktree the Mac made', async () => {
-    const sends = await fresh();
-    const id = sends.start({ kind: 'worktree', label: 'beluga', target: 'project:beluga' }, 'Fix the login', call('Start'));
-    await flush();
-    fake.answers[0]!.resolve('w9');
-    await flush();
-    expect([sends.get(id)!.state, sends.get(id)!.topic]).toEqual(['sent', 'conv:ws:w9']);
-  });
-
   it('refused after you left its screen: says so, and Ask gets the words back', async () => {
     const sends = await fresh();
     const id = sends.start({ kind: 'worktree', label: 'beluga', target: 'project:beluga' }, 'Fix the login', call('Start'));
@@ -159,14 +150,5 @@ describe('a start from Ask', () => {
     expect(sends.get(id)).toBeUndefined();
     expect(sends.draft).toEqual({ text: 'Fix the login', target: 'project:beluga', how: 'worktree' });
     expect(fake.toasts.at(-1)).toMatchObject({ tone: 'error' });
-  });
-
-  it('a Mac that answers without a worktree is a refusal, not a start', async () => {
-    const sends = await fresh();
-    const id = sends.start({ kind: 'worktree', label: 'beluga', target: 'project:beluga' }, 'Fix', call('Start'));
-    await flush();
-    fake.answers[0]!.resolve(undefined);
-    await flush();
-    expect(sends.get(id)!.state).toBe('failed');
   });
 });

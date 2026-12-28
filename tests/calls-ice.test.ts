@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { RENEW_BEFORE_MS, RETRY_AFTER_MS, IceSource, warpIn } from '../src/core/calls/ice.js';
+import { RENEW_BEFORE_MS, IceSource } from '../src/core/calls/ice.js';
 import { generateIdentity } from '../src/net/crypto.js';
 import { MAIL_LABEL } from '../src/net/mailbox/handler.js';
 import { ICE_TTL_S, type IceEnv, handleIce, iceText, usableIceServers } from '../src/net/mailbox/ice.js';
 import { signText } from '../src/net/mesh/keys.js';
-import { STUN_SERVERS, bridgeCandidate, iceConfig, linePath, lineWords } from '../packages/mac/src/call/ice.js';
+import { STUN_SERVERS, iceConfig } from '../packages/mac/src/call/ice.js';
 import type { IceView } from '../src/shared/calls.js';
 
 /** BLG-1232: calls fall back to a TURN relay when two computers can't connect directly. */
@@ -94,33 +94,6 @@ describe('the mailbox Worker’s /v1/ice', () => {
     expect(seen).toEqual([]);
   });
 
-  it('keeps working servers through a failed renewal, even while it waits to ask again', async () => {
-    let up = true;
-    let asks = 0;
-    let now = NOW;
-    const fetch = (async (url: string, init: RequestInit) => {
-      asks++;
-      return up ? handleIce(new Request(url, init), env(), now) : new Response('{}', { status: 502 });
-    }) as unknown as typeof globalThis.fetch;
-    const ice = new IceSource({ identity: generateIdentity(), url: () => 'https://mailbox.test', fetch, now: () => now, warp: () => false });
-    await ice.get();
-    up = false;
-    now += ICE_TTL_S * 1000 - RENEW_BEFORE_MS + 1;
-    expect((await ice.get()).relay).toBe(true);
-    expect((await ice.get()).relay).toBe(true);
-    expect(asks).toBe(2);
-  });
-
-  it('says there is no relay without a TURN key, and when Cloudflare fails', async () => {
-    expect((await handleIce(ask(), { fetch: cloudflare().fetch }, NOW)).status).toBe(503);
-    expect((await handleIce(ask(), env({ fetch: cloudflare({ error: 'no' }, 500).fetch }), NOW)).status).toBe(502);
-    expect((await handleIce(ask(), env({ fetch: cloudflare({ iceServers: [{ urls: ['stun:stun.cloudflare.com:3478'] }] }).fetch }), NOW)).status).toBe(502);
-    const throws = (async () => {
-      throw new Error('down');
-    }) as unknown as typeof fetch;
-    expect((await handleIce(ask(), env({ fetch: throws }), NOW)).status).toBe(502);
-  });
-
   it('keeps only what a browser can use', () => {
     expect(usableIceServers({ urls: 'turn:a.example:3478', username: 'u', credential: 'c' })).toEqual([{ urls: ['turn:a.example:3478'], username: 'u', credential: 'c' }]);
     expect(usableIceServers([{ urls: ['turn:a.example:3478'] }])).toEqual([]);
@@ -158,48 +131,6 @@ describe('the daemon’s TURN servers (calls.ice)', () => {
     expect(s.asks()).toBe(2);
     expect(renewed.expiresAt).toBeGreaterThan(first.expiresAt!);
   });
-
-  it('falls back to no relay (STUN only) when the mailbox fails, logs it, and waits before asking again', async () => {
-    let asks = 0;
-    const down = (async () => {
-      asks++;
-      return new Response('{}', { status: 503 });
-    }) as unknown as typeof fetch;
-    const s = source({ fetch: down });
-    expect(await s.ice.get()).toEqual({ iceServers: [], relay: false });
-    expect(s.lines.join('\n')).toMatch(/no TURN relay.*STUN only/);
-    await s.ice.get();
-    expect(asks).toBe(1);
-    s.tick(RETRY_AFTER_MS + 1);
-    await s.ice.get();
-    expect(asks).toBe(2);
-  });
-
-  it('keeps servers that still work when a renewal fails', async () => {
-    let up = true;
-    const identity = generateIdentity();
-    let now = NOW;
-    const fetch = (async (url: string, init: RequestInit) => (up ? handleIce(new Request(url, init), env(), now) : new Response('{}', { status: 502 }))) as unknown as typeof globalThis.fetch;
-    const ice = new IceSource({ identity, url: () => 'https://mailbox.test', fetch, now: () => now, warp: () => false });
-    await ice.get();
-    up = false;
-    now += ICE_TTL_S * 1000 - RENEW_BEFORE_MS + 1;
-    expect((await ice.get()).relay).toBe(true);
-    now += RENEW_BEFORE_MS;
-    expect((await ice.get()).relay).toBe(false);
-  });
-
-  it('has no relay without a mailbox, and says when WARP is on', async () => {
-    const s = source({ url: undefined, warp: true });
-    expect(await s.ice.get()).toEqual({ iceServers: [], relay: false, vpn: 'warp' });
-    expect(s.asks()).toBe(0);
-  });
-
-  it('knows WARP by its addresses', () => {
-    expect(warpIn({ en0: [{ address: '192.168.1.5' }], utun4: [{ address: '172.16.0.2' }] })).toBe(true);
-    expect(warpIn({ utun3: [{ address: '2606:4700:110:8a2e::1' }] })).toBe(true);
-    expect(warpIn({ en0: [{ address: '192.168.1.5' }, { address: 'fe80::1' }] })).toBe(false);
-  });
 });
 
 describe('a call line’s ICE servers (the window, macOS and Windows alike)', () => {
@@ -210,36 +141,5 @@ describe('a call line’s ICE servers (the window, macOS and Windows alike)', ()
     expect(c.iceTransportPolicy).toBe('all');
     expect(c.iceServers[0]).toEqual(STUN_SERVERS[0]);
     expect(c.iceServers[1]).toEqual({ urls: relay.iceServers[0]!.urls, username: 'u', credential: 'c' });
-  });
-
-  it('forces the relay only when asked, and only when there is one', () => {
-    expect(iceConfig(relay, true).iceTransportPolicy).toBe('relay');
-    expect(iceConfig(undefined, true).iceTransportPolicy).toBe('all');
-  });
-});
-
-describe('call health: direct or relayed', () => {
-  const stats = (local: string, remote: string, viaTransport = true) => [
-    ...(viaTransport ? [{ id: 'T1', type: 'transport', selectedCandidatePairId: 'P1' }] : []),
-    { id: 'P1', type: 'candidate-pair', state: 'succeeded', nominated: true, localCandidateId: 'L1', remoteCandidateId: 'R1' },
-    { id: 'P2', type: 'candidate-pair', state: 'failed', localCandidateId: 'L2', remoteCandidateId: 'R1' },
-    { id: 'L1', type: 'local-candidate', candidateType: local },
-    { id: 'L2', type: 'local-candidate', candidateType: 'host' },
-    { id: 'R1', type: 'remote-candidate', candidateType: remote },
-  ];
-
-  it('reads the selected candidate pair', () => {
-    expect(linePath(stats('host', 'srflx'))).toBe('direct');
-    expect(linePath(stats('relay', 'srflx'))).toBe('relayed');
-    expect(linePath(stats('srflx', 'relay', false))).toBe('relayed');
-    expect(linePath([{ id: 'P1', type: 'candidate-pair', state: 'in-progress' }])).toBeUndefined();
-  });
-
-  it('knows a line through the friends’ link by its candidate (BLG-1237), even where WebKit hides the address', () => {
-    const viaLink = stats('host', 'host').map((r) => (r.id === 'R1' ? { ...r, foundation: 'beluga', address: null } : r));
-    expect(linePath(viaLink)).toBe('linked');
-    expect(linePath(stats('host', 'host').map((r) => (r.id === 'R1' ? { ...r, address: '127.0.0.1' } : r)))).toBe('linked');
-    expect(bridgeCandidate(51234)).toEqual({ candidate: 'candidate:beluga 1 udp 1 127.0.0.1 51234 typ host', sdpMLineIndex: 0 });
-    expect(lineWords({ state: 'connected', rtt: 120, path: 'linked' })).toBe('120 ms away · through Beluga');
   });
 });

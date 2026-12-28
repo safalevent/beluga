@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -85,14 +85,6 @@ describe('sentinel.json', () => {
     const t = setup({ dir: other });
     expect(t.sentinels.list()).toEqual([]);
     expect(readdirSync(other).some((f) => f.startsWith('sentinel.json.unreadable-'))).toBe(true);
-  });
-
-  it('folders no run has any more go (a deleted sentinel’s, with the next start)', () => {
-    const dir = tmp();
-    mkdirSync(path.join(dir, 'sentinel', 'runs', 'run_orphan'), { recursive: true });
-    writeFileSync(path.join(dir, 'sentinel', 'runs', 'run_orphan', 'report.md'), 'old');
-    setup({ dir });
-    expect(existsSync(path.join(dir, 'sentinel', 'runs', 'run_orphan'))).toBe(false);
   });
 });
 

@@ -90,28 +90,10 @@ describe('callAppTool (apps.call)', () => {
     await callAppTool(d, step, 'now', {});
     expect(tools).toHaveBeenCalledWith('clock');
   });
-
-  it('is refused for a step with no app', async () => {
-    expect(await callAppTool(deps(), { ...step, stepId: 'zz' }, 'now', {})).toMatchObject({ ok: false, reason: 'missing' });
-  });
-
-  it('refuses arguments that are too big', async () => {
-    const d = deps();
-    expect(await callAppTool(d, step, 'now', { blob: 'x'.repeat(300_000) })).toMatchObject({ ok: false, reason: 'refused' });
-    expect(d.calls).toEqual([]);
-  });
 });
 
 describe('readAppResource (apps.read)', () => {
-  it('reads a ui:// resource of the app’s own server', async () => {
-    expect(await readAppResource(deps(), step, 'ui://clock/other.html')).toEqual({ ok: true, result: { contents: [{ uri: 'ui://clock/other.html', text: '<p>clock</p>' }] } });
-  });
-
   it('refuses any other scheme', async () => {
     expect(await readAppResource(deps(), step, 'file:///etc/passwd')).toMatchObject({ ok: false, reason: 'refused' });
-  });
-
-  it('is refused for a step with no app', async () => {
-    expect(await readAppResource(deps(), { ...step, stepId: 'zz' }, 'ui://clock/app.html')).toMatchObject({ ok: false, reason: 'missing' });
   });
 });

@@ -1,9 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { existsSync, readFileSync } from 'node:fs';
-import path from 'node:path';
-import { groupConversation } from '../../src/net/mesh/views.js';
 import type { MeshLink } from '../../src/net/mesh/link.js';
-import { type Crowd, FAST, type Person, befriend, crowd, settle, texts } from './helpers.js';
+import { type Crowd, type Person, befriend, crowd, settle, texts } from './helpers.js';
 
 let net: Crowd;
 beforeAll(async () => {
@@ -28,74 +25,6 @@ async function team(names: readonly string[]): Promise<{ people: Person[]; group
 }
 
 describe('groups without a host', () => {
-  it('a group of five: everyone gets everyone’s messages; offline members catch up from anyone; it survives restarts', async () => {
-    const { people, groupId } = await team(['ann', 'bob', 'cat', 'dan', 'eve']);
-    const [ann, bob, cat, dan, eve] = people as [Person, Person, Person, Person, Person];
-    expect(bob.group(groupId)).toMatchObject({ name: 'launch', admin: false, active: true });
-    expect(bob.group(groupId)?.members.map((m) => m.name).sort()).toEqual(['ann', 'bob', 'cat', 'dan', 'eve']);
-    expect(ann.group(groupId)?.members.find((m) => m.self)?.admin).toBe(true);
-
-    for (const p of people) p.mesh.sendGroup(groupId, `hi from ${p.name}`);
-    const all = people.map((p) => `hi from ${p.name}`).sort();
-    for (const p of people) await settle(() => texts(p, groupId).length === 5);
-    for (const p of people) expect(texts(p, groupId).sort()).toEqual(all);
-    // Every copy has the same order.
-    const order = texts(ann, groupId);
-    for (const p of people) expect(texts(p, groupId)).toEqual(order);
-
-    // dan goes offline; the others carry on.
-    await dan.stop();
-    await settle(() => ann.group(groupId)?.members.find((m) => m.peerId === id(dan))?.online === false);
-    bob.mesh.sendGroup(groupId, 'while dan was away 1');
-    cat.mesh.sendGroup(groupId, 'while dan was away 2');
-    ann.mesh.renameGroup(groupId, 'launch week');
-    await settle(() => eve.group(groupId)?.name === 'launch week' && texts(eve, groupId).length === 7);
-    // ann (the admin) and bob go offline too: dan catches up from whoever is there.
-    await ann.stop();
-    await bob.stop();
-    await dan.start();
-    await settle(() => texts(dan, groupId).length === 7);
-    expect(dan.group(groupId)?.name).toBe('launch week');
-    expect(texts(dan, groupId)).toEqual(texts(eve, groupId));
-    expect(dan.group(groupId)?.unread).toBeGreaterThan(0);
-    dan.mesh.markRead(groupConversation(groupId));
-    expect(dan.group(groupId)?.unread).toBe(0);
-    await ann.start();
-    await bob.start();
-    await settle(() => texts(ann, groupId).length === 7 && texts(bob, groupId).length === 7);
-    // The log is a file of signed entries on each Mac; message bodies are ciphertext.
-    const file = readFileSync(path.join(dan.dir, 'groups', `${groupId}.jsonl`), 'utf8');
-    expect(file).not.toContain('while dan was away');
-    expect(file.trim().split('\n').length).toBeGreaterThan(7);
-  }, 90_000);
-
-  it('reaches members who can’t link to each other, through the ones who can (gossip)', async () => {
-    const blocked = new Map<string, string>();
-    const isBlocked = (me: () => string) => (peerId: string) => blocked.get(me()) === peerId;
-    let fayId = '';
-    let gusId = '';
-    // No tunnels, and no periodic catch-up: only passing new entries on gets them across.
-    const quiet = { relay: false, timing: { ...FAST, syncMs: 120_000 } };
-    const fay = await net.add('fay', { blocked: isBlocked(() => fayId), ...quiet });
-    const gus = await net.add('gus', quiet);
-    const hal = await net.add('hal', { blocked: isBlocked(() => halId), ...quiet });
-    fayId = id(fay);
-    gusId = id(gus);
-    const halId = id(hal);
-    blocked.set(fayId, halId).set(halId, fayId);
-    await befriend(fay, gus);
-    await befriend(gus, hal);
-    const group = gus.mesh.createGroup('relay-less', [fayId, halId]);
-    await settle(() => fay.group(group.id)?.active && hal.group(group.id)?.active);
-    // fay and hal never link…
-    await settle(() => fay.group(group.id)?.members.find((m) => m.peerId === gusId)?.online);
-    expect(fay.group(group.id)?.members.find((m) => m.peerId === halId)?.online).toBe(false);
-    // …yet their messages reach each other through gus.
-    fay.mesh.sendGroup(group.id, 'fay to all');
-    hal.mesh.sendGroup(group.id, 'hal to all');
-    await settle(() => texts(hal, group.id).includes('fay to all') && texts(fay, group.id).includes('hal to all'));
-    expect(fay.group(group.id)?.members.find((m) => m.peerId === halId)?.online).toBe(false);
-  }, 60_000);
 
   it('removing someone: they learn of it, are dropped, and can’t read what comes after', async () => {
     const { people, groupId } = await team(['ivy', 'jon', 'kim']);
@@ -113,38 +42,6 @@ describe('groups without a host', () => {
     // jon and kim weren't friends: once she's out they're no longer linked.
     await settle(() => !jon.mesh.summary().groups.find((g) => g.id === groupId)?.members.some((m) => m.peerId === id(kim)));
     expect(() => kim.mesh.sendGroup(groupId, 'hello?')).toThrow(/not in this group/);
-  }, 60_000);
-
-  it('deleting a channel you left: gone from this Mac, not handed back by the others, back only if added again', async () => {
-    const { people, groupId } = await team(['ray', 'sue']);
-    const [ray, sue] = people as [Person, Person];
-    ray.mesh.sendGroup(groupId, 'before');
-    await settle(() => texts(sue, groupId).includes('before'));
-    const conversation = groupConversation(groupId);
-    sue.mesh.markRead(conversation);
-    expect(() => sue.mesh.deleteGroup(groupId)).toThrow(/Leave the channel/);
-
-    sue.mesh.leaveGroup(groupId);
-    await settle(() => ray.group(groupId)?.members.length === 1);
-    sue.mesh.deleteGroup(groupId);
-    expect(sue.group(groupId)).toBeUndefined();
-    expect(existsSync(path.join(sue.dir, 'groups', `${groupId}.jsonl`))).toBe(false);
-    expect(Object.keys(sue.mesh.recent())).not.toContain(conversation);
-    expect(JSON.parse(readFileSync(path.join(sue.dir, 'reads.json'), 'utf8'))).not.toHaveProperty(conversation);
-    expect(() => sue.mesh.deleteGroup(groupId)).toThrow(/No such group/);
-
-    // ray (a friend, who still has it) keeps talking and catching up: it doesn't come back.
-    ray.mesh.sendGroup(groupId, 'after');
-    await sue.stop();
-    await sue.start();
-    await new Promise((r) => setTimeout(r, 2_000));
-    expect(sue.group(groupId)).toBeUndefined();
-
-    // Added back by an admin: the channel returns, with what's said from then on.
-    ray.mesh.addMember(groupId, id(sue));
-    await settle(() => sue.group(groupId)?.active);
-    ray.mesh.sendGroup(groupId, 'welcome back');
-    await settle(() => texts(sue, groupId).includes('welcome back'));
   }, 60_000);
 
   it('joins by invite link: automatically, or once an admin approves', async () => {

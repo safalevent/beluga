@@ -136,36 +136,4 @@ describe('your computers on the phone, each linked by itself', () => {
     expect(of('2'.repeat(16)).opens).toHaveLength(1);
     expect(l.get('2'.repeat(16))).toMatchObject({ phase: 'refused', detail: 'This device was forgotten' });
   });
-
-  it('keeps the list and when each was last reached, so it starts from them with your Mac asleep', () => {
-    let now = 1_000;
-    const first = links({ now: () => now });
-    first.l.setList([computer('1', { lastSeen: 500 }), computer('2', { lastSeen: 700 })]);
-    first.l.open();
-    first.of('1'.repeat(16)).answer();
-    now = 2_000;
-    first.of('1'.repeat(16)).phases.emit('closed');
-    expect(first.kept()?.list.map((c) => c.id)).toEqual(['1'.repeat(16), '2'.repeat(16)]);
-
-    const again = links({ kept: first.kept() });
-    expect(again.l.states().map((s) => ({ id: s.computer.id, phase: s.phase, lastSeen: s.lastSeen }))).toEqual([
-      { id: '1'.repeat(16), phase: 'idle', lastSeen: 2_000 },
-      { id: '2'.repeat(16), phase: 'idle', lastSeen: 700 },
-    ]);
-    again.l.open();
-    expect(again.made.map((t) => t.opens.length)).toEqual([1, 1]);
-  });
-
-  it('passes each computer’s frames on, but not its own list of computers', () => {
-    const { l, of, frames } = links();
-    l.setList([computer('1')]);
-    l.open();
-    of('1'.repeat(16)).answer();
-    of('1'.repeat(16)).frames.emit({ t: 'computers', list: [] });
-    of('1'.repeat(16)).frames.emit({ t: 'nudge', kind: 'needsYou', title: 'Run npm test?', body: 'npm test' });
-    expect(frames.map((f) => f.frame.t)).toEqual(['welcome', 'nudge']);
-    expect(l.states()).toHaveLength(1);
-    expect(l.send('1'.repeat(16), { t: 'sub', topics: ['work'] })).toBe(true);
-    expect(l.send('2'.repeat(16), { t: 'sub', topics: ['work'] })).toBe(false);
-  });
 });

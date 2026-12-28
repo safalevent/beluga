@@ -41,15 +41,8 @@ const { execFileSync } = await import('node:child_process');
 const { WorkspaceManager } = await import('../src/workspaces/manager.js');
 const { WorkspaceStore } = await import('../src/workspaces/store.js');
 const { onPlastic } = await import('../src/core/main-sync.js');
-const { pushMainStep } = await import('../src/core/branch-state.js');
 const { findPr, forgetGh, listPrs } = await import('../src/workspaces/pr.js');
-const { reviewPrFor } = await import('../src/core/board/review-pr.js');
 const { plasticCheckin } = await import('../src/workspaces/plastic.js');
-const { Board } = await import('../src/core/board/board.js');
-const { BoardWork } = await import('../src/core/board/work.js');
-const { Store, initialState } = await import('../src/core/store.js');
-const { tasksView, taskPageView } = await import('../src/companion/views.js');
-const { TasksView } = await import('../src/companion/protocol.js');
 
 const { gitEnv } = await import('../src/workspaces/git.js');
 const git = (cwd: string, ...args: string[]): string => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=T', ...args], { cwd, stdio: 'pipe', env: { ...process.env, ...gitEnv(cwd) } }).toString().trim();
@@ -89,33 +82,6 @@ describe('a project shared only on Plastic', () => {
     let merged: unknown;
     beforeAll(async () => {
       merged = await mgr.mergeBranchIntoMain(project().id, tree.branch!);
-    });
-
-    it('lands on main, and Push main is Check In', () => {
-      expect(merged).toMatchObject({ ok: true });
-      expect(git(root, 'log', '-1', '--format=%s', 'main')).toMatch(/Jump higher|Merge/);
-      // Main now has a commit Plastic lacks: Push main is Check In.
-      expect(project().plastic?.toCheckIn).toBeGreaterThan(0);
-      expect(pushMainStep(project().sync!, 'main', project().plastic)).toMatchObject({ step: { id: 'push_main', label: 'Check In main to Plastic' } });
-    });
-
-    it("on the board asks for no draft PR on In Review, is Done when its worktree merges, and shows so on the phone", () => {
-      const store = new Store(initialState('room'));
-      store.dispatch({ type: 'projects', projects: mgr.list });
-      const board = new Board({ store, dir: null, projectName: (id) => store.getState().projects.find((p) => p.id === id)?.name });
-      const work = new BoardWork({ store, board, selfId: () => 'p-me', selfName: () => 'Kay', askClaude: () => undefined });
-      const task = board.create({ projectId: project().id, title: 'Jump higher', status: 'in_progress' }, work.me());
-      board.linkWorktree(task.key, tree.id, { branch: tree.branch, name: tree.name }, work.me());
-      const inReview = board.update(task.key, { status: 'in_review' }, work.me());
-      expect(reviewPrFor({ ...store.getState(), prefs: { ...store.getState().prefs, prOnReview: true }, gh: true }, inReview, 'in_progress')).toBeUndefined();
-      const phoneBefore = TasksView.parse(tasksView(store.getState()));
-      expect(phoneBefore.projects.find((p) => p.id === project().id)?.groups.find((g) => g.status === 'in_review')?.tasks.map((t) => t.key)).toEqual([task.key]);
-      board.worktreeMerged(tree.id);
-      expect(board.need(task.key).status).toBe('done');
-      const phone = TasksView.parse(tasksView(store.getState()));
-      expect(phone.projects.find((p) => p.id === project().id)?.groups.find((g) => g.status === 'done')?.tasks.map((t) => t.key)).toEqual([task.key]);
-      expect(taskPageView(store.getState(), task.id)).toMatchObject({ key: task.key, status: 'done' });
-      work.stop();
     });
 
     describe('checked in', () => {

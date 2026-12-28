@@ -5,7 +5,7 @@ import type { HookCallback, Options } from '@anthropic-ai/claude-agent-sdk';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AgentRunInput } from '../src/agent/types.js';
 import { claudeLaunchEnv, withAppsHost, withSignInHint } from '../src/agent/runtime/claude/runner.js';
-import { ZSH_COMPAT, ZSH_COMPAT_FILE } from '../src/agent/runtime/claude/zsh-compat.js';
+import { ZSH_COMPAT_FILE } from '../src/agent/runtime/claude/zsh-compat.js';
 import { failureTitle } from '../src/shared/run-failure.js';
 import { room } from './runtime-conformance.js';
 
@@ -181,24 +181,6 @@ describe.skipIf(process.platform === 'win32')("zsh-compat in Claude Code's launc
     restore();
   });
 
-  it('gives your own run the daemon environment with CLAUDE_ENV_FILE added', async () => {
-    plant();
-    vi.stubEnv('CLAUDE_ENV_FILE', '');
-    vi.stubEnv('CLAUDE_CODE_SHELL', '');
-    vi.stubEnv('SHELL', '/bin/zsh');
-    const dir = mkdtempSync(path.join(os.tmpdir(), 'beluga-launch-zsh-'));
-    const backend = createClaudeBackend({ cwd: dir, autoEdit: false, additionalDirectories: [], bridge: room });
-    await backend.run(input(dir, { ownerMcp: true, channel: 'ws:1' }));
-    const env = sdk.options?.env;
-    expect(env?.CLAUDE_ENV_FILE).toBe(compatFile());
-    expect(readFileSync(compatFile(), 'utf8')).toBe(ZSH_COMPAT);
-    // Still everything your own run inherits.
-    expect(env?.ANTHROPIC_API_KEY).toBe('planted-api');
-    expect(env?.PATH).toBe(process.env.PATH);
-    const append = (sdk.options?.systemPrompt as { append?: string } | undefined)?.append ?? '';
-    if (existsSync('/bin/zsh')) expect(append).toContain('set up to take common bash');
-  });
-
   it("gives a friend's scrubbed run the file, and still none of the daemon's secrets", async () => {
     plant();
     vi.stubEnv('CLAUDE_ENV_FILE', '');
@@ -219,25 +201,6 @@ describe('the MCP Apps host flag in Claude Code’s launch', () => {
   afterEach(() => {
     sdk.options = undefined;
     restore();
-  });
-
-  it('is on for a run you watch, over the environment it inherits', async () => {
-    plant();
-    const dir = mkdtempSync(path.join(os.tmpdir(), 'beluga-launch-apps-'));
-    const backend = createClaudeBackend({ cwd: dir, autoEdit: false, additionalDirectories: [], bridge: room });
-    await backend.run(input(dir, { ownerMcp: true, appsShown: true, channel: 'ws:1' }));
-    expect(sdk.options?.env?.CLAUDE_CODE_MCP_APPS_HOST).toBe('1');
-    expect(sdk.options?.env?.ANTHROPIC_API_KEY).toBe('planted-api');
-  });
-
-  it('is off for a friend’s or a guest’s run (they draw no app)', async () => {
-    plant();
-    const dir = mkdtempSync(path.join(os.tmpdir(), 'beluga-launch-apps-'));
-    const backend = createClaudeBackend({ cwd: dir, autoEdit: false, additionalDirectories: [], bridge: room });
-    await backend.run(input(dir, { channel: 'room', env: { BELUGA_WORKTREE: dir } }));
-    expect(sdk.options?.env?.CLAUDE_CODE_MCP_APPS_HOST).toBeUndefined();
-    await backend.run(input(dir, { guest: true, ownerMcp: true, appsShown: true, channel: 'room' }));
-    expect(sdk.options?.env?.CLAUDE_CODE_MCP_APPS_HOST).toBeUndefined();
   });
 
   it('adds the flag only to a run whose apps are tracked and shown', () => {

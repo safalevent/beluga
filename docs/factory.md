@@ -883,10 +883,18 @@ side), `sentinel-mirror.ts` (your computer's copy, in `~/.beluga/factory-sentine
 
 ### While your computer is off
 
-The factory can keep your own whales going while your computer sleeps or is off. Turn on **Keep
-them going when this Mac is off** at the end of the Pod page, and pick the factory. It is off until
-you do. The factory runs them on your own sign-in there, never on its shared accounts, so you have to
-be signed in to your own agent on it first.
+The factory keeps your own whales going while all your computers sleep or are off. When you are the
+factory's only admin, it does so by itself: Beluga tells you once. On a factory with another admin,
+the Pod page asks you once, because its admins could read what your whales do there. The row **When
+your computers are off**, at the end of the Pod page, turns it on and off, and says what waits. Once
+you turn it off, it stays off.
+
+A whale's agent steps run on your own sign-in there, never on the factory's shared accounts. Sign in
+to your own agent on the factory for those. A whale with only scripts, service calls or numbers needs
+no sign-in.
+
+What a whale works with goes along: the files in `work/` in [its own folder](sentinel.md#its-own-folder),
+up to 2 MB, never one with a secret's name. What it makes or changes there comes back with its runs.
 
 You don't have to do anything else. When your computer is back, what they did is there as if your
 computer had done it: the runs with their reports in each history, what they said in their chats at
@@ -907,7 +915,8 @@ along whole; a document too big to bring stays behind, and the run says so.
 - one that works together with one of these.
 
 **Something is missing on the factory.** It may not have a project, a variable, a program or a
-sign-in that your computer has. That is no failure: nothing is said, and your computer does that run
+sign-in that your computer has. Beluga looks for the variables that a script names in its code, too, and for the
+project's database. That is no failure: nothing is said, and your computer does that run
 when it is back. After two in a row the factory leaves that whale alone until you change it, or
 until the factory has something new. Set the variables it needs for the project there: values never
 leave your computer.

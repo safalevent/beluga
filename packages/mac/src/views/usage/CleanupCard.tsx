@@ -8,6 +8,8 @@ import { Button, IconButton } from '../../components/ui.js';
 import { useFamilyNotice } from '../../dialogs/native/FamilyNotice.js';
 import { toast, useApi, useBeluga } from '../../lib/beluga.js';
 import { batchCalls } from '../../lib/thread-family.js';
+import { undoMark } from '../../lib/undo.js';
+import { archivedWords, offerRestore } from '../../lib/undo-away.js';
 import { type Cleaned, cleanedText, type Cleanup, REASON } from './usage-model.js';
 import s from './usage.module.css';
 
@@ -30,13 +32,14 @@ function useCleanUp(onDone: () => void): { busy: boolean; done: Cleaned | undefi
     setBusy(true);
     setDone(undefined);
     const archived = new Set<string>();
+    const since = undoMark();
     let agents = { removed: 0, kept: 0, bytes: 0 };
     try {
       const calls = batchCalls(client.store.getState(), items.flatMap((c) => c.ws?.id ?? []));
       for (const c of items) {
         if (c.ws && !calls.includes(c.ws.id)) continue;
         if (c.ws) {
-          if (await api.workspaces.archive(c.ws.id)) archived.add(c.ws.id);
+          if (await api.workspaces.archive(c.ws.id, false, { quiet: true })) archived.add(c.ws.id);
           continue;
         }
         const res = await api.workspaces.cleanAgentWorktrees(c.project.id);
@@ -45,6 +48,9 @@ function useCleanUp(onDone: () => void): { busy: boolean; done: Cleaned | undefi
     } catch (err) {
       toast(client, `Couldn’t finish cleaning up: ${err instanceof Error ? err.message : String(err)}`, 'error');
     } finally {
+      // Quiet above: one Undo for the whole batch.
+      const [first] = items.flatMap((c) => (c.ws && archived.has(c.ws.id) ? [c.ws.name] : []));
+      if (first !== undefined) offerRestore(client, [...archived], archivedWords(archived.size === 1 ? first : archived.size), since);
       const now = new Map(client.store.getState().projects.flatMap((p) => p.workspaces.map((w) => [w.id, w] as const)));
       // A thread under a picked chat went with it, without a call of its own.
       const went = items.filter((c) => c.ws && (archived.has(c.ws.id) || now.get(c.ws.id)?.archived));

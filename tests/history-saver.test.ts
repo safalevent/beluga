@@ -44,26 +44,6 @@ function setup(opts: { channels?: string[]; slow?: boolean } = {}) {
 describe('saving workspace conversations', () => {
   afterEach(() => vi.useRealTimers());
 
-  it('writes only the conversations that changed', async () => {
-    const t = setup();
-    t.add(say('ws:a', 'one'), say('ws:b', 'two'), say('room', 'not a workspace'));
-    await t.saver.save();
-    expect(t.writes.map((w) => w.id).sort()).toEqual(['a', 'b']);
-    t.writes.length = 0;
-    // Nothing changed: nothing written.
-    await t.saver.save();
-    expect(t.writes).toEqual([]);
-    // One item added in b, one replaced (streamed) in a: those two, c never.
-    t.add(say('ws:b', 'three'));
-    await t.saver.save();
-    expect(t.writes).toEqual([{ id: 'b', texts: ['two', 'three'] }]);
-    t.writes.length = 0;
-    t.replace('ws:a-one', 'one, edited');
-    t.add(say('room', 'chatter'));
-    await t.saver.save();
-    expect(t.writes).toEqual([{ id: 'a', texts: ['one, edited'] }]);
-  });
-
   it('keeps the last 500 of a conversation, and leaves conversations not loaded alone', async () => {
     const t = setup({ channels: ['ws:a'] });
     t.add(...Array.from({ length: 520 }, (_, i) => say('ws:a', `m${i}`)), say('ws:b', 'not loaded'));

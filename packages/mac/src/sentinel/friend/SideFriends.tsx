@@ -25,7 +25,7 @@ export function friendWaits({ offers, shares, asks: wanted }: WhaleShares, items
     return item ? [{ key, look: botOf(item), job: item.name, asks, whale: id }] : [];
   };
   return [
-    ...offers.map((o) => ({ key: o.id, look: o.def.look, job: o.def.name, asks: `${o.name} shares it with you` })),
+    ...offers.map((o) => ({ key: o.id, look: o.def.look, job: o.def.name, asks: o.clone ? `${o.name} has it for you` : `${o.name} shares it with you` })),
     ...shares.flatMap((x) => (x.waits && !x.waits.later ? about(x.sentinelId, x.id, `${x.name}’s change waits for your yes`) : [])),
     ...wanted.flatMap((x) => about(x.sentinelId, x.id, `${x.name} asks for ${x.variable}`)),
   ];

@@ -1,8 +1,10 @@
 import { randomBytes, randomUUID } from 'node:crypto';
+import { YOUR_COMPUTER } from '../../shared/assistant.js';
 import type { NoticeEvent } from '../notify.js';
 import type { Store } from '../store.js';
 import type { SentinelChats } from './chat.js';
 import { type Notice, noticeOf } from './bot-notice.js';
+import { NOT_NOW, REACH, REACH_PAIR, REACH_PHONE, givesWay, reachQuestion, tipOf } from './bot-tips.js';
 import { botChannel, botOf, isNewborn, sentinelOfBotChannel, worthSaying } from './bot.js';
 import type { CoverSaid } from './cover-model.js';
 import { inertText } from './inert.js';
@@ -26,7 +28,7 @@ export const CHOICE_MAX = 60;
 const TILE_YES = 'Put It on My Dashboard';
 /** On the dashboard, and the first of them on the desktop, in a small window of its own. */
 const TILE_DESK = 'On My Desktop';
-const TILE_NO = 'Not Now';
+const TILE_NO = NOT_NOW;
 
 /** What you can say to a change it wants to make to itself. */
 export const MEND_YES = 'Fix It';
@@ -48,6 +50,12 @@ export interface BotVoiceDeps {
   readonly addTiles: (sentinelId: string, desktop?: boolean) => string;
   /** You let it make the change it offered (and it runs again), or not. */
   readonly mended: (sentinelId: string, yes: boolean) => void;
+  /** A phone is paired: what it is sent there arrives. */
+  readonly phone: () => boolean;
+  /** From now on it tells you on your phone too. */
+  readonly reachPhone: (sentinelId: string) => void;
+  /** You share it with a friend: what it does changes for them too, so it offers no more by itself. */
+  readonly sharedOut: (s: Sentinel) => boolean;
   /** You want to see that change first. */
   readonly shows: (sentinelId: string, said: string) => void;
   /** You answered what a friend's whale lacks here. */
@@ -148,12 +156,13 @@ export class BotVoice {
    * never over a question that still waits. `runs`: its last ones, newest first.
    */
   notices(s: Sentinel, runs: readonly RunSummary[], paused = false): void {
-    if (this.mute(s) || paused || this.deps.chats.askOf(s.id)) return;
+    const waits = this.deps.chats.askOf(s.id);
+    if (this.mute(s) || paused || (waits && !givesWay(waits))) return;
     const { chats } = this.deps;
     const now = this.deps.now();
     const channel = botChannel(s.id);
     const n = noticeOf({ sentinel: s, runs, metrics: this.deps.metrics(s.id), unopened: this.deps.unopened(channel), said: chats.noticedOf(s.id), now });
-    if (!n) return;
+    if (!n) return waits ? undefined : this.tips(s, runs, now);
     chats.notice(s.id, n.key);
     // One that thinks looks at it itself, and comes with what fits: these words are for the others.
     if (n.ways.length && this.deps.think?.(s, n.text)) return;
@@ -175,18 +184,48 @@ export class BotVoice {
     this.offers(s, n, about);
   }
 
+  /** It isn't yours alone, or isn't run here: Beluga offers nothing for it. */
+  private notMine = (s: Sentinel): boolean => this.mute(s) || s.from !== undefined || s.friend !== undefined;
+
+  /** You said where it tells you: it doesn't ask. */
+  reachSaid(s: Sentinel): void {
+    if (!this.notMine(s)) this.deps.chats.notice(s.id, REACH);
+  }
+
+  /** You turned it on for the first time: where should it tell you? Once, and one of them at a time. */
+  asksReach(s: Sentinel): void {
+    const { chats } = this.deps;
+    if (this.notMine(s) || chats.askOf(s.id) || chats.asksReach || chats.noticedOf(s.id)[REACH] !== undefined) return;
+    const q = reachQuestion(s, this.deps.phone());
+    if (!q) return;
+    chats.notice(s.id, REACH);
+    this.offers(s, q, {}, { offer: 'reach' });
+  }
+
+  /** Nothing to say about its job: one thing more it could do for you, now and then (bot-tips.ts). */
+  private tips(s: Sentinel, runs: readonly RunSummary[], now: number): void {
+    const { chats } = this.deps;
+    if (this.notMine(s) || s.paused || (botOf(s).initiative ?? 'suggest') === 'tell' || this.deps.sharedOut(s)) return;
+    const n = tipOf({ sentinel: s, runs, said: chats.noticedOf(s.id), tips: chats.tips, phone: this.deps.phone(), unopened: this.deps.unopened(botChannel(s.id)), now });
+    if (!n) return;
+    chats.notice(s.id, n.key);
+    chats.tipped();
+    this.offers(s, n, {}, { tip: true, ...(n.ways[0]?.label === REACH_PHONE ? { offer: 'reach' as const } : {}) });
+  }
+
   /** What it noticed, with what it could do about it as answers to tap. */
-  private offers(s: Sentinel, n: Notice, about: { readonly runId?: string; readonly metric?: string }): void {
+  private offers(s: Sentinel, n: Pick<Notice, 'text' | 'offer' | 'ways'>, about: { readonly runId?: string; readonly metric?: string }, as: { readonly offer?: 'reach'; readonly tip?: true } = {}): void {
     this.asks(s, {
       text: [n.text, n.offer].filter(Boolean).join(' '),
       choices: n.ways.map((w) => w.label),
       does: Object.fromEntries(n.ways.flatMap((w) => (w.ask ? [[w.label, w.ask]] : []))),
       ...about,
+      ...as,
     });
   }
 
   /** One question with answers to tap; a new one takes the place of an older one. `quiet`: it isn't notified (it comes with others from while you were away). */
-  asks(s: Sentinel, input: { readonly at?: number; readonly quiet?: boolean; readonly text: string; readonly choices: readonly string[]; readonly runId?: string; readonly offer?: 'tile' | 'mend' | 'whale'; readonly does?: Readonly<Record<string, string>>; readonly metric?: string; readonly thought?: string; readonly thoughtId?: string }): BotAsk | undefined {
+  asks(s: Sentinel, input: { readonly at?: number; readonly quiet?: boolean; readonly text: string; readonly choices: readonly string[]; readonly runId?: string; readonly offer?: BotAsk['offer']; readonly tip?: true; readonly does?: Readonly<Record<string, string>>; readonly metric?: string; readonly thought?: string; readonly thoughtId?: string }): BotAsk | undefined {
     if (this.mute(s)) {
       if (!this.deps.kept || input.offer || input.does) return undefined;
       const at = this.deps.now();
@@ -199,7 +238,7 @@ export class BotVoice {
     const choices = [...new Set(input.choices.map((c) => c.replace(/\s+/g, ' ').trim().slice(0, CHOICE_MAX)).filter(Boolean))].slice(0, CHOICES_MAX);
     if (choices.length < 2) throw new Error('Give two to four different answers to pick from');
     const text = input.text.trim().slice(0, ASK_MAX);
-    const ask: BotAsk = { id: short('ask'), text, choices, at: input.at ?? this.deps.now(), ...(input.runId ? { runId: input.runId } : {}), ...(input.offer ? { offer: input.offer } : {}), ...(input.does ? { does: input.does } : {}), ...(input.metric ? { metric: input.metric } : {}), ...(input.thought ? { thought: input.thought } : {}) };
+    const ask: BotAsk = { id: short('ask'), text, choices, at: input.at ?? this.deps.now(), ...(input.runId ? { runId: input.runId } : {}), ...(input.offer ? { offer: input.offer } : {}), ...(input.tip ? { tip: true as const } : {}), ...(input.does ? { does: input.does } : {}), ...(input.metric ? { metric: input.metric } : {}), ...(input.thought ? { thought: input.thought } : {}) };
     this.says(s, text, { kind: 'ask', askId: ask.id, ...(input.runId ? { runId: input.runId } : {}), ...(input.metric ? { metric: input.metric } : {}), ...(input.thought ? { thought: input.thought } : {}), ...(input.thoughtId ? { thoughtId: input.thoughtId } : {}) }, ask.at);
     this.deps.chats.setAsk(s.id, ask);
     // What Beluga offers, and what it noticed itself, can wait for you to look; a question from an agent is told.
@@ -233,6 +272,12 @@ export class BotVoice {
     if (ask.offer === 'whale') {
       done();
       return this.deps.shared?.(sentinelId, choice);
+    }
+    if (ask.tip && choice === NOT_NOW) this.deps.chats.tipped(true);
+    if (ask.offer === 'reach' && (choice === REACH_PHONE || choice === REACH_PAIR)) {
+      done();
+      this.deps.reachPhone(sentinelId);
+      return this.says(s, choice === REACH_PHONE ? 'Done: I tell you on your phone too.' : `Open Settings › Devices › Phone on ${YOUR_COMPUTER} and press Pair a Phone…. Once it’s paired, I tell you there too.`, { kind: 'note' });
     }
     if (ask.does && !ask.does[choice]) {
       done();

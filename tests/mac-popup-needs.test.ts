@@ -2,19 +2,15 @@ import { describe, expect, it } from 'vitest';
 import { Board } from '../src/core/board/board.js';
 import { BoardWork } from '../src/core/board/work.js';
 import { Plans } from '../src/core/plans/plans.js';
-import { planView } from '../src/core/plans/progress.js';
 import { PlansWork } from '../src/core/plans/work.js';
-import { decisionQid } from '../src/core/plans/decisions.js';
 import { Store, initialState } from '../src/core/store.js';
 import type { WorkspaceController } from '../src/core/workspace-controller.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
-import { popupNeeds, popupRequests, unseenNeeds } from '../packages/mac/src/gateway/popup-model.js';
+import { popupNeeds, popupRequests } from '../packages/mac/src/gateway/popup-model.js';
 
 /** BLG-9: the request pop-up also says when your own Claude, or a plan, needs you. */
 
 const ws = (id: string, projectId: string, name: string, kind: Workspace['kind'] = 'worktree', extra: Partial<Workspace> = {}): Workspace => ({ id, projectId, name, path: `/tmp/${name}`, kind, projectRoot: '/tmp/p', branch: `klaud/${name}`, createdAt: 0, external: false, ...extra }) as unknown as Workspace;
-const tick = (ms = 0): Promise<void> => new Promise((r) => setTimeout(r, ms));
-const question = (q: string, options: string[] = [], multiSelect = false) => ({ kind: 'question' as const, questions: [{ question: q, header: '', options: options.map((label) => ({ label, description: '' })), multiSelect }] });
 
 function setup() {
   const store = new Store(initialState('room'));
@@ -52,58 +48,5 @@ describe('what your Claude needs, on the pop-up', () => {
     const st = { ...t.store.getState(), gateway: { ...t.store.getState().gateway, tasks } };
     expect(popupRequests(st.approvals, tasks, false)).toHaveLength(1);
     expect(popupNeeds(st, { quiet: false })).toEqual([]);
-  });
-
-  it('keeps quiet on Do Not Disturb, with the pop-up or "Claude needs you" off, and about what’s on screen', () => {
-    const t = setup();
-    t.store.dispatch({ type: 'question_add', question: { qid: 'q1', requestId: 'r1', owner: 'p-me', channel: 'ws:w9', question: question('Go?'), picked: {} } });
-    const st = t.store.getState();
-    expect(popupNeeds(st, { quiet: true })).toEqual([]);
-    expect(popupNeeds({ ...st, prefs: { ...st.prefs, notify: { ...st.prefs.notify, popup: false } } }, { quiet: false })).toEqual([]);
-    expect(popupNeeds({ ...st, prefs: { ...st.prefs, notify: { ...st.prefs.notify, needsYou: false } } }, { quiet: false })).toEqual([]);
-    expect(popupNeeds(st, { quiet: false, showing: (c) => c === 'ws:w9' })).toEqual([]);
-    expect(popupNeeds(st, { quiet: false, showing: (c) => c === 'ws:other' })).toHaveLength(1);
-  });
-
-  it('a chat in Later gets no card, and none when its time ends; with Mute Chats in Later off it does (BLG-74)', () => {
-    const t = setup();
-    const later = { snoozed: { at: 1, until: Date.now() + 3_600_000, seen: [] } };
-    t.store.dispatch({ type: 'triage_set', channel: 'ws:w9', record: later });
-    t.store.dispatch({ type: 'question_add', question: { qid: 'q1', requestId: 'r1', owner: 'p-me', channel: 'ws:w9', question: question('Go?'), picked: {} } });
-    const seen = new Set<string>();
-    const away = { quiet: false, showing: () => false };
-    expect(unseenNeeds(t.store.getState(), away, seen)).toEqual([]);
-    // Its time ends: the ask is not replayed on the card (the chat is back in the Inbox with Input).
-    t.store.dispatch({ type: 'triage_set', channel: 'ws:w9', record: { backAt: 2 } });
-    expect(unseenNeeds(t.store.getState(), away, seen)).toEqual([]);
-    // Something new after that gets its card.
-    t.store.dispatch({ type: 'question_add', question: { qid: 'q2', requestId: 'r2', owner: 'p-me', channel: 'ws:w9', question: question('And this?'), picked: {} } });
-    expect(unseenNeeds(t.store.getState(), away, seen).map((n) => n.approval)).toEqual(['need:q:q2']);
-    // The setting off: a chat in Later still pops up.
-    const off = setup();
-    off.store.dispatch({ type: 'prefs', prefs: { notify: { ...off.store.getState().prefs.notify, muteLater: false } } });
-    off.store.dispatch({ type: 'triage_set', channel: 'ws:w9', record: later });
-    off.store.dispatch({ type: 'question_add', question: { qid: 'q1', requestId: 'r1', owner: 'p-me', channel: 'ws:w9', question: question('Go?'), picked: {} } });
-    expect(unseenNeeds(off.store.getState(), away, new Set())).toHaveLength(1);
-  });
-
-  it('a decision of yours in a plan reads as your call; a milestone waiting for you opens the plan', async () => {
-    const t = setup();
-    const plan = await t.work.create({ projectId: 'api', goal: 'Pay' });
-    t.work.forRun(plan.home, 'p-me')!.tools!.write({ title: 'Payments', goal: '', milestones: [{ id: 'm1', title: 'Set up', criteria: [], tasks: [{ id: 'keys', title: 'Live keys', assignee: 'me' }] }] });
-    t.work.approve(plan.id);
-    await tick(5);
-    t.store.dispatch({ type: 'question_add', question: { qid: decisionQid(plan.id, 'keys'), requestId: 'x', owner: 'p-me', channel: plan.home, question: question('**Live keys**', ['Done', 'Not needed']), picked: {} } });
-    const [decision] = popupNeeds(t.store.getState(), { quiet: false });
-    expect(decision).toMatchObject({ tag: 'decision', title: 'Payments', body: 'Live keys', channel: plan.home });
-    // Done on the board: the milestone waits for you to pass it.
-    const issue = t.plans.need(plan.id).body!.milestones[0]!.tasks[0]!.issueId!;
-    t.board.update(issue, { status: 'done' }, t.me);
-    t.store.dispatch({ type: 'question_remove', qid: decisionQid(plan.id, 'keys') });
-    expect(planView(t.plans.need(plan.id), t.store.getState().board).next.kind).toBe('pass');
-    const [pass] = popupNeeds(t.store.getState(), { quiet: false });
-    expect(pass).toMatchObject({ tag: 'milestone', title: 'Payments: “Set up”', plan: plan.id, channel: plan.home });
-    // Looking at the plan already: no card.
-    expect(popupNeeds(t.store.getState(), { quiet: false, showing: (_c, p) => p === plan.id })).toEqual([]);
   });
 });

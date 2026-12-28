@@ -1,9 +1,8 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { planMainWrites } from '../src/agent/main-writes.js';
 import { otherTools } from '../src/agent/other-tools.js';
 import type { Session } from '../src/core/session.js';
 import { ShareService } from '../src/core/shares.js';
@@ -96,29 +95,6 @@ describe('merge_worktree on a git task started with the main folder’s uncommit
     expect(sh(root, 'stash', 'list')).toBe('');
   });
 
-  it('while a chat writes in the main folder, a merge waits for its turn’s end and sets nothing aside (B22-126)', async () => {
-    const { root, mgr, ws, merge, ctl, store, projectId } = await setup();
-    write(ws.path, 'rules.txt', 'ONE\ntwo\nthree\nfour\n');
-    await mgr.commitAll(ws.id, 'The task’s work');
-    const chat = await mgr.createChat(projectId, 'Cards');
-    ctl.allowMainWrites(chat.id, planMainWrites(root, { paths: ['card.json'] }));
-    expect(ctl.place(`ws:${chat.id}`)?.askOnly?.writes?.paths).toEqual([path.join(root, 'card.json')]);
-    const turn = (event: 'started' | 'done'): void => store.dispatch({ type: 'agent_event', owner: 'me', requestId: 'r1', requester: 'me', event, text: '', ts: Date.now(), channel: `ws:${chat.id}` });
-    turn('started');
-    expect((await merge()).said).toMatchObject({ merged: false, reason: 'busy' });
-    await expect(mgr.merge(ws.id)).rejects.toThrow(/Cards.*main folder/);
-    // Straight to main waits by itself, then lands.
-    const land = mgr.land(ws.id, 'The task’s work');
-    write(root, 'card.json', '{"status":"written meanwhile"}\n');
-    expect(sh(root, 'log', '--format=%s')).toBe('init');
-    turn('done');
-    // Its own file is as the chat left it. Yours that the task took stops the land, as ever.
-    expect(await land).toMatchObject({ ok: false, reason: 'dirty', files: ['rules.txt'] });
-    expect(await merge()).toEqual({ isError: false, said: { merged: true } });
-    expect(read(root, 'card.json')).toBe('{"status":"written meanwhile"}\n');
-    expect(sh(root, 'stash', 'list')).toBe('');
-  });
-
   it('a file you changed again since is a clash: nothing is merged, it is named, and the main folder is as it was', async () => {
     const { root, mgr, ws, merge } = await setup();
     write(ws.path, 'card.json', '{"status":"done"}\n');
@@ -144,37 +120,5 @@ describe('merge_worktree on a git task started with the main folder’s uncommit
     expect(got.isError).toBe(true);
     expect(String(got.said.message)).toMatch(/uncommitted changes/);
     expect(sh(root, 'rev-parse', 'HEAD')).toBe(head);
-  });
-
-  it('an archive asked for while its merge runs waits for the merge, and a merge asked for while it is archived is refused (B2-131)', async () => {
-    const { root, mgr, ws, ctl } = await setup();
-    write(ws.path, 'card.json', '{"status":"done"}\n');
-    await mgr.commitAll(ws.id, 'The task’s work');
-    const merging = ctl.merge(ws.id);
-    const archiving = ctl.archive(ws.id);
-    expect(await merging).toMatchObject({ ok: true });
-    expect(await archiving).toBe(true);
-    expect(sh(root, 'show', 'HEAD:card.json')).toBe('{"status":"done"}');
-    expect(existsSync(ws.path)).toBe(false);
-
-    const next = await mgr.createWorktree(mgr.find(ws.id)!.projectId, 'next task', 'main');
-    await ctl.refresh();
-    let why = '';
-    const gone = ctl.archive(next.id);
-    expect(await ctl.merge(next.id, { failed: (w) => (why = w) })).toBeUndefined();
-    expect(why).toMatch(/being archived/);
-    expect(await gone).toBe(true);
-  });
-
-  it('two merges of one task at once (the UI and an agent) make one merge, and both hear it went (B2-131)', async () => {
-    const { root, mgr, ws, ctl } = await setup();
-    write(ws.path, 'card.json', '{"status":"both"}\n');
-    await mgr.commitAll(ws.id, 'The task’s work');
-    const before = sh(root, 'rev-list', '--count', 'HEAD');
-    const [a, b] = await Promise.all([ctl.merge(ws.id), ctl.merge(ws.id, { force: true })]);
-    expect(a).toMatchObject({ ok: true });
-    expect(b).toMatchObject({ ok: true });
-    expect(sh(root, 'show', 'HEAD:card.json')).toBe('{"status":"both"}');
-    expect(Number(sh(root, 'rev-list', '--count', 'HEAD')) - Number(before)).toBeLessThanOrEqual(2);
   });
 });

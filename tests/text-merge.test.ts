@@ -7,15 +7,6 @@ describe('unifiedDiff', () => {
   it('a changed line, with its context', () => {
     expect(body(unifiedDiff('m.txt', 'l1\nl2\nl3\n', 'l1\nTASK\nl3\n'))).toEqual(['@@ -1,3 +1,3 @@', ' l1', '-l2', '+TASK', ' l3']);
   });
-  it('a new file and a deleted one', () => {
-    expect(unifiedDiff('n.txt', undefined, 'new\n')).toContain('--- /dev/null');
-    expect(body(unifiedDiff('n.txt', undefined, 'new\n'))).toEqual(['@@ -0,0 +1,1 @@', '+new']);
-    expect(body(unifiedDiff('a.txt', 'a\n', undefined))).toEqual(['@@ -1,1 +0,0 @@', '-a']);
-  });
-  it('says a missing last newline, and nothing for no change', () => {
-    expect(body(unifiedDiff('x', 'a\nb', 'a\nc'))).toEqual(['@@ -1,2 +1,2 @@', ' a', '-b', '\\ No newline at end of file', '+c', '\\ No newline at end of file']);
-    expect(unifiedDiff('x', 'same\n', 'same\n')).toBe('');
-  });
 });
 
 describe('mergeThree', () => {

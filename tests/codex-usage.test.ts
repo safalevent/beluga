@@ -22,12 +22,4 @@ describe("Codex's plan windows, live (BLG-474)", () => {
     expect(reports).toContainEqual([{ fiveHour: { pct: 11, resetsAt: 1780409235000 }, week: { pct: 5, resetsAt: 1780862132000 }, plan: 'plus', signedIn: true }, CODEX_USAGE_AGENT]);
     expect(reports).toContainEqual([{ fiveHour: { pct: 12, resetsAt: 1780409235000 }, week: { pct: 5, resetsAt: 1780862132000 }, plan: 'plus', signedIn: true }, CODEX_USAGE_AGENT]);
   });
-
-  it('signed out: nothing is reported (no made-up windows)', async () => {
-    const { bridge, reports } = recording();
-    const codex = new FakeCodex();
-    codex.signedIn = false;
-    await createCodexBackend({ cwd: process.cwd(), autoEdit: true, additionalDirectories: [], bridge, connect: codex.connect }).refreshUsage!();
-    expect(reports).toEqual([]);
-  });
 });

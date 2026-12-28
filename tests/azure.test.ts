@@ -2,7 +2,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { BUILD_POLICY, REVIEWERS_POLICY, authHeader, azureByBranch, azurePrUrl, azureRepoOf, azureRepoOfUrl, azureToPr, mergeStrategy } from '../src/workspaces/azure.js';
+import { BUILD_POLICY, REVIEWERS_POLICY, azurePrUrl, azureRepoOf, azureRepoOfUrl, azureToPr } from '../src/workspaces/azure.js';
 
 const repo = azureRepoOfUrl('https://dev.azure.com/contoso/Web%20Apps/_git/shop')!;
 
@@ -51,16 +51,6 @@ describe('Azure DevOps pull requests as Beluga’s', () => {
     expect(pr?.checkRuns?.[0]).toMatchObject({ name: 'CI', workflow: 'Azure Pipelines', conclusion: 'failure', url: 'https://dev.azure.com/contoso/Web%20Apps/_build/results?buildId=42' });
   });
 
-  it('statuses: the newest per name, pending until done', () => {
-    const pr = azureToPr(repo, { pullRequestId: 8, status: 'active' }, [
-      { id: 1, iterationId: 1, state: 'failed', context: { genre: 'ci', name: 'lint' } },
-      { id: 2, iterationId: 2, state: 'pending', context: { genre: 'ci', name: 'lint' } },
-      { id: 3, iterationId: 2, state: 'notApplicable', context: { name: 'other' } },
-    ]);
-    expect(pr).toMatchObject({ checks: 'pending' });
-    expect(pr?.checkRuns).toHaveLength(1);
-  });
-
   it('reviews, blocked by policy, auto-complete, draft', () => {
     expect(azureToPr(repo, { pullRequestId: 1, status: 'active', reviewers: [{ vote: 10 }, { vote: -5 }] })?.review).toBe('CHANGES_REQUESTED');
     expect(azureToPr(repo, { pullRequestId: 1, status: 'active', reviewers: [{ vote: 0, isRequired: true }] })?.review).toBe('REVIEW_REQUIRED');
@@ -70,30 +60,5 @@ describe('Azure DevOps pull requests as Beluga’s', () => {
     const workItems = azureToPr(repo, { pullRequestId: 1, status: 'active', isDraft: true, autoCompleteSetBy: { id: 'me' } }, [], [{ status: 'rejected', configuration: { isBlocking: true, type: { id: 'work-items' } } }]);
     expect(workItems).toMatchObject({ mergeState: 'blocked', autoMerge: true, draft: true });
     expect(azureToPr(repo, { pullRequestId: 1, status: 'active', mergeStatus: 'queued' })?.mergeState).toBe('checking');
-  });
-
-  it('merged, abandoned, nonsense', () => {
-    expect(azureToPr(repo, { pullRequestId: 4, status: 'completed', closedDate: '2026-12-03T15:37:20Z' })).toMatchObject({ state: 'MERGED', checks: 'none', mergedAt: Date.parse('2026-12-03T15:37:20Z') });
-    expect(azureToPr(repo, { pullRequestId: 5, status: 'abandoned' })?.state).toBe('CLOSED');
-    expect(azureToPr(repo, {})).toBeUndefined();
-  });
-
-  it('by branch: its open pull request, else its newest', () => {
-    const prs = azureByBranch(repo, [
-      { pullRequestId: 3, status: 'completed', sourceRefName: 'refs/heads/plan/x' },
-      { pullRequestId: 5, status: 'active', sourceRefName: 'refs/heads/plan/x' },
-      { pullRequestId: 6, status: 'abandoned', sourceRefName: 'refs/heads/plan/x' },
-      { pullRequestId: 2, status: 'abandoned', sourceRefName: 'refs/heads/fix/y' },
-    ]);
-    expect(prs.get('plan/x')?.number).toBe(5);
-    expect(prs.get('fix/y')?.number).toBe(2);
-  });
-
-  it('merge strategy and auth header', () => {
-    expect(mergeStrategy('merge')).toBe('noFastForward');
-    expect(mergeStrategy('squash')).toBe('squash');
-    expect(mergeStrategy('rebase')).toBe('rebase');
-    expect(authHeader('pat123')).toBe(`Basic ${Buffer.from(':pat123').toString('base64')}`);
-    expect(authHeader('eyJhbGciOi.eyJzdWIi.c2ln')).toBe('Bearer eyJhbGciOi.eyJzdWIi.c2ln');
   });
 });

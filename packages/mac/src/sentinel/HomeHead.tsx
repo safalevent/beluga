@@ -3,14 +3,15 @@ import { Icon, type IconName } from '../components/Icon.js';
 import { Tip } from '../components/ui.js';
 import s from './home.module.css';
 
-export type HomeTab = 'dashboards' | 'sentinels';
+export type HomeTab = 'dashboards' | 'sentinels' | 'chat';
 
 const TABS: ReadonlyArray<{ readonly value: HomeTab; readonly label: string; readonly icon: IconName; readonly hint: string }> = [
   { value: 'dashboards', label: 'Dashboards', icon: 'gauge', hint: 'What your whales bring back, as numbers, charts, tables and words' },
   { value: 'sentinels', label: 'Whales', icon: 'sentinel', hint: 'Who watches and works for you' },
+  { value: 'chat', label: 'Chat', icon: 'chat', hint: 'Talk to all your whales at once' },
 ];
 
-/** The top of Sentinel's page: its two halves as tabs, and at the end what you can do on this one. It stays put as you switch and scroll. */
+/** The top of Sentinel's page: its dashboards, its whales and the chat with all of them as tabs, and at the end what you can do on this one. It stays put as you switch and scroll. */
 export function HomeHead({ tab, onTab, children }: { tab: HomeTab; onTab: (tab: HomeTab) => void; children?: ReactNode }) {
   const list = useRef<HTMLDivElement>(null);
   // As tabs work everywhere: one stop for Tab, the arrows go between them.

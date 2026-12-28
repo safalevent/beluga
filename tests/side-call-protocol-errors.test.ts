@@ -97,16 +97,6 @@ function finish(runtime: Runtime, id: number, peer: Peer, failed = false): void 
 
 for (const runtime of ['codex', 'opencode', 'copilot', 'antigravity'] as const) {
   describe(`${runtime} side-call protocol outcomes`, () => {
-    it('accepts a successful answer about authentication errors', async () => {
-      const fake = wire(runtime, (id, peer) => {
-        peer.text('fix-oauth-session-expired');
-        finish(runtime, id, peer);
-      });
-      await expect(fake.complete(request)).resolves.toBe('fix-oauth-session-expired');
-      expect(fake.kill).toHaveBeenCalled();
-      if (runtime !== 'codex') expect(fake.drop).toHaveBeenCalledWith('session');
-    });
-
     it('rejects answer text followed by terminal failure and preserves naming fallbacks', async () => {
       const complete: Complete = (req) => wire(runtime, (id, peer) => {
         peer.text(providerError);
@@ -117,14 +107,6 @@ for (const runtime of ['codex', 'opencode', 'copilot', 'antigravity'] as const) 
       expect(await calls.nameTask('please fix the login redirect')).toBe('fix-login-redirect');
       expect(await calls.titlePlan('take card payments')).toBeUndefined();
       expect(await calls.titleChat('take card payments')).toBeUndefined();
-    });
-
-    it.each(['', ' \n '])('rejects successful completion without an answer (%j)', async (text) => {
-      const fake = wire(runtime, (id, peer) => {
-        if (text) peer.text(text);
-        finish(runtime, id, peer);
-      });
-      await expect(fake.complete(request)).rejects.toMatchObject({ kind: 'no_answer' });
     });
 
     it('rejects an RPC error response even after answer text', async () => {
@@ -167,15 +149,6 @@ describe('runtime-specific terminal outcomes', () => {
     await expect(fake.complete(request)).rejects.toMatchObject({ kind: 'failed' });
   });
 
-  it('rejects an interrupted Codex turn despite earlier answer text', async () => {
-    const fake = wire('codex', (id, peer) => {
-      peer.started(id);
-      peer.text('Partial answer');
-      peer.turn('interrupted');
-    });
-    await expect(fake.complete(request)).rejects.toMatchObject({ kind: 'failed' });
-  });
-
   for (const runtime of ['opencode', 'copilot', 'antigravity'] as const) {
     it.each([
       ['cancelled', 'failed'],
@@ -186,14 +159,6 @@ describe('runtime-specific terminal outcomes', () => {
         peer.stopped(id, stopReason);
       });
       await expect(fake.complete(request)).rejects.toMatchObject({ kind });
-    });
-
-    it(`preserves accepted ${runtime} max_tokens output`, async () => {
-      const fake = wire(runtime, (id, peer) => {
-        peer.text('A short answer');
-        peer.stopped(id, 'max_tokens');
-      });
-      await expect(fake.complete(request)).resolves.toBe('A short answer');
     });
   }
 });

@@ -1,6 +1,7 @@
 import { memo } from 'react';
 import type { LogItem } from '@beluga/core/store.js';
 import { mayHaveApps } from '@beluga/shared/mcp-apps.js';
+import { cardsOf } from '@beluga/shared/joined-turns.js';
 import { useApp } from '../../lib/beluga.js';
 import { useAgentSteps } from '../steps/use-steps.js';
 import { AppFrame } from './AppFrame.js';
@@ -16,7 +17,9 @@ export function McpApps({ item, running }: { item: AgentItem; running: boolean }
   const mine = useApp((st) => st.selfId === item.owner);
   // A card with no MCP step reads nothing more: its steps are polled once already (AgentSteps).
   if (!mine || !mayHaveApps(item.steps)) return null;
-  return <AppList item={item} running={running} />;
+  // Each run of a joined turn keeps its own steps (shared/joined-turns.ts); only the last one can be going on.
+  const cards = cardsOf(item);
+  return cards.map((c, i) => (mayHaveApps(c.steps) ? <AppList key={c.id} item={c} running={running && i === cards.length - 1} /> : null));
 }
 
 const AppList = memo(function AppList({ item, running }: { item: AgentItem; running: boolean }) {

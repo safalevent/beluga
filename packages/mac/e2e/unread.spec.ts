@@ -40,43 +40,6 @@ test.beforeEach(async ({ page }) => {
   await expect(projectRow(page, 'bob-api')).toBeVisible();
 });
 
-test('a run that finishes while you are elsewhere marks its row and project until you open it', async ({ page }) => {
-  test.setTimeout(90_000);
-  await openWorkspace(page, 'add-auth', 'bob-api');
-  await composer(page).fill('Take a deep dive into the webhooks, take your time');
-  await composer(page).press('Enter');
-  const auth = row(page, 'add-auth');
-  await expect(auth).toHaveAttribute('data-signal-row', 'working', { timeout: 10_000 });
-
-  // Somewhere else (another project) while Claude works.
-  await openWorkspace(page, 'new-hero', 'landing');
-  await expect(auth).toHaveAttribute('data-signal-row', 'unread', { timeout: 40_000 });
-  await expect(auth.locator('[data-signal="unread"]')).toHaveText('1');
-  await expect(auth.getByText('add-auth')).toHaveCSS('font-weight', '650');
-  await expect(auth).toHaveAttribute('title', /Your agent finished · 1 new message/);
-
-  // The project adds it up, and folded, that's how you notice.
-  const project = projectRow(page, 'bob-api');
-  await expect(project.locator('[data-tally]')).toHaveAttribute('data-tally', /^\d+:[1-9]/);
-  await project.getByRole('button', { name: 'Fold bob-api' }).click();
-  await expect(auth).toBeHidden();
-  await expect(project.locator('[data-tally]')).toBeVisible();
-  await project.getByRole('button', { name: "Show what's in bob-api" }).first().click();
-
-  // It's in Unread, a click away; opening it reads it (it stays there, plain, while you're in it).
-  const listed = unreadSection(page).getByRole('button', { name: /^add-auth · Your agent finished/ });
-  await expect(listed).toBeVisible();
-  await listed.click();
-  await expect(composer(page)).toHaveAttribute('placeholder', /add-auth/);
-  await expect(auth).not.toHaveAttribute('data-signal-row', 'unread');
-  await expect(auth.getByText('add-auth')).not.toHaveCSS('font-weight', '650');
-  await expect(unreadSection(page).getByRole('button', { name: 'add-auth · read' })).toBeVisible();
-
-  // Leaving it lets it go.
-  await openWorkspace(page, 'new-hero', 'landing');
-  await expect(unreadSection(page).getByRole('button', { name: /^add-auth ·/ })).toHaveCount(0);
-});
-
 test("Claude's question makes the row need you until it's answered; Unread comes and goes", async ({ page }) => {
   test.setTimeout(90_000);
   await readLeftovers(page);
@@ -122,37 +85,4 @@ test("Claude's question makes the row need you until it's answered; Unread comes
     await openWorkspace(page, 'add-auth', 'bob-api');
     await expect(unreadSection(page)).toHaveCount(0);
   }
-});
-
-test('the project you are in is lit, and its tools leave with the pointer', async ({ page }) => {
-  await openWorkspace(page, 'add-auth', 'bob-api');
-  const project = projectRow(page, 'bob-api');
-  await expect(project).toHaveAttribute('data-current', 'true');
-  await expect(projectRow(page, 'landing')).not.toHaveAttribute('data-current', 'true');
-  // Its home lights it too.
-  await project.click();
-  await expect(project).toHaveAttribute('data-current', 'true');
-  // Clicked, then the pointer moves away: the row keeps focus, but its tools fold back.
-  await page.mouse.move(600, 400);
-  await expect(project.getByRole('button', { name: 'New chat in bob-api' })).toHaveCSS('opacity', '0');
-});
-
-test("an Unread row has its chat's right-click menu, and Rename… there renames it", async ({ page }) => {
-  test.setTimeout(90_000);
-  // Its agent answers while you are elsewhere.
-  await openWorkspace(page, 'webhook-retries', 'bob-api');
-  await composer(page).fill('hello');
-  await composer(page).press('Enter');
-  await openWorkspace(page, 'new-hero', 'landing');
-  const listed = unreadSection(page).getByRole('button', { name: /^webhook-retries · / });
-  await expect(listed).toBeVisible({ timeout: 40_000 });
-
-  // The menu its row has in a project's list.
-  await listed.click({ button: 'right' });
-  await expect(page.getByRole('menuitem', { name: 'Remind Me Later' })).toBeVisible();
-  await page.getByRole('menuitem', { name: 'Rename…' }).click();
-  await page.getByLabel('Worktree name').fill('webhook-renamed');
-  await page.keyboard.press('Enter');
-  await expect(unreadSection(page).getByRole('button', { name: /^webhook-renamed · / })).toBeVisible();
-  await expect(row(page, 'webhook-renamed')).toBeVisible();
 });

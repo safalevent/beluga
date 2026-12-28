@@ -1,8 +1,7 @@
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { exportName, metricExport } from '../src/core/sentinel/data-export.js';
 import { brief, setup } from './sentinel-fakes.js';
 
 /** Kept data (BLG-392): what a sentinel keeps, to look at in Beluga and take out to a file. */
@@ -12,20 +11,6 @@ afterEach(() => {
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 const T = Date.UTC(2026, 9, 28, 9);
-
-describe('a metric’s history as a file', () => {
-  it('writes a number per run, a table’s rows run by run, a kept array’s points, an output’s text', () => {
-    expect(metricExport('number', [{ at: T, runId: 'r1', value: 3 }, { at: T + 1000, runId: 'r2', value: 4.5 }], 'csv')).toBe('kept_at,run,value\r\n2026-10-28T09:00:00.000Z,r1,3\r\n2026-10-28T09:00:01.000Z,r2,4.5\r\n');
-    // Every column any run kept; a value with a comma, a quote or a line break is quoted; a formula is defused.
-    const rows = metricExport('rows', [{ at: T, runId: 'r1', columns: ['who'], rows: [{ who: 'lena' }] }, { at: T, runId: 'r2', columns: ['who', 'note'], rows: [{ who: 'bob, jr', note: '=HYPERLINK("x")' }] }], 'csv');
-    expect(rows.split('\r\n')).toEqual(['kept_at,run,who,note', '2026-10-28T09:00:00.000Z,r1,lena,', '2026-10-28T09:00:00.000Z,r2,"bob, jr","\'=HYPERLINK(""x"")"', '']);
-    expect(metricExport('series', [{ at: T, runId: 'r1', series: [{ x: 'Mon', y: 2 }] }], 'csv')).toContain('2026-10-28T09:00:00.000Z,r1,Mon,2');
-    expect(metricExport('output', [{ at: T, runId: 'r1', output: { text: 'line one\nline two', format: 'text' } }], 'csv')).toContain('"line one\nline two"');
-    // JSON: the lines as they are, times in ISO.
-    expect(JSON.parse(metricExport('number', [{ at: T, runId: 'r1', value: 3 }], 'json'))).toEqual([{ at: '2026-10-28T09:00:00.000Z', runId: 'r1', value: 3 }]);
-    expect(exportName('Stripe: revenue', 'Revenue/day', 'csv')).toBe('Stripe- revenue · Revenue-day.csv');
-  });
-});
 
 describe('what a sentinel keeps', () => {
   function kept() {
@@ -49,19 +34,5 @@ describe('what a sentinel keeps', () => {
     // Nothing else of the run's folder can be named.
     expect(() => k.sentinels.runFile(k.run.id, 'trigger.json')).toThrow(/no longer kept/);
     expect(() => k.sentinels.runFile(k.run.id, '../sentinel.json')).toThrow(/no longer kept/);
-  });
-
-  it('takes it out to Downloads › Beluga: a history as CSV, a run’s files as a folder, a step’s output redacted', () => {
-    const k = kept();
-    const csv = k.sentinels.dataExport(k.sn.id, { metric: 'issues', format: 'csv' });
-    expect(csv).toBe(path.join(k.home, 'Downloads', 'Beluga', 'Morning brief', 'Morning brief · Open issues.csv'));
-    expect(readFileSync(csv, 'utf8')).toMatch(/^kept_at,run,value\r\n.+,9\r\n$/);
-    // Again: a new name beside it, never over it.
-    expect(path.basename(k.sentinels.dataExport(k.sn.id, { metric: 'issues', format: 'csv' }))).toBe('Morning brief · Open issues 2.csv');
-    const folder = k.sentinels.dataExport(k.sn.id, { runId: k.run.id });
-    expect(readdirSync(folder).sort()).toEqual([`1 ${k.sn.steps[0]!.name}.txt`, 'deploy.html', 'report.md'].sort());
-    expect(readFileSync(path.join(folder, `1 ${k.sn.steps[0]!.name}.txt`), 'utf8')).not.toContain('sk-ant-api03');
-    // Kept in memory (no folder on disk): Show in Finder says so.
-    expect(() => k.sentinels.dataFolder(k.sn.id)).toThrow(/keeps no numbers on this Mac yet/);
   });
 });

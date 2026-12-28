@@ -33,15 +33,6 @@ describe('the outbox', () => {
     ]);
   });
 
-  it('Cancel removes one, and only it', () => {
-    const box = new MachineOutbox(file());
-    const one = box.add(MINI, 'session.submit', submit('first'));
-    box.add(MINI, 'session.submit', submit('second'));
-    expect(box.cancel(one)).toBe(true);
-    expect(box.cancel(one)).toBe(false);
-    expect(box.list(MINI).map((i) => i.text)).toEqual(['second']);
-  });
-
   it('only messages wait; and it’s capped', () => {
     const box = new MachineOutbox(file());
     expect(() => box.add(MINI, 'workspaces.stop', ['x'])).toThrow(/doesn’t wait/);

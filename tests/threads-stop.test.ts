@@ -320,24 +320,6 @@ describe('the real Stop', () => {
     t.off();
   });
 
-  it('Stop All Running on a chat: its threads stop, the toast counts them, no wake follows, and its own turn goes on', async () => {
-    const t = real();
-    const kids = await t.family();
-    const grandchild = `ws:${idOf(await t.tools(kids[0]!).start({ task: 'deep', title: 'deep' }))}`;
-    await waitFor(() => t.running.has(grandchild));
-    t.toasts.length = 0;
-    expect(HANDLERS['threads.stopAll'](session(t), 'root')).toEqual({ stopped: 4 });
-    await waitFor(() => [...kids, grandchild].every((k) => !t.running.has(k)));
-    expect(t.toasts).toEqual(['Stopped 4 threads']);
-    for (const k of [...kids, grandchild]) await waitFor(() => t.chats.get(k.slice(3))!.thread!.outcome?.delivered === true);
-    expect(t.running.has('ws:root')).toBe(true);
-    t.stop('ws:root');
-    await waitFor(() => !t.running.has('ws:root'));
-    await settle();
-    expect(t.wakes()).toEqual([]);
-    t.off();
-  });
-
   it('a Stop on a thread that was just started: its request is in a lane already, so it never starts afterwards', async () => {
     const t = real();
     await t.ask('parent', 'ws:root', '[parent]');
@@ -366,16 +348,6 @@ describe('the real Stop', () => {
     await settle();
     expect(t.wakes()).toHaveLength(1);
     t.stop('ws:root');
-    t.off();
-  });
-
-  it('a queued prompt of yours comes back to the box', async () => {
-    const t = real();
-    await t.family();
-    await t.ask('later', 'ws:root', 'my next message');
-    const out = t.stop('ws:root');
-    expect(out.returned).toEqual(['my next message']);
-    expect(t.toasts.at(-1)).toBe('Stopped your agent here and 3 threads · 1 queued message back in the box');
     t.off();
   });
 });

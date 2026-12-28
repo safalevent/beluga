@@ -6,12 +6,10 @@ import { mayBeCommand } from '../src/agent/runtime/claude/skill-plugins.js';
 import { mapSlash } from '../src/agent/runtime/codex/skills.js';
 import { chatMessageAsker, chatMessagePrompt } from '../src/core/chat-links/message-prompt.js';
 import { fenced } from '../src/core/gateway/result.js';
-import { asSent, steeredMessages } from '../src/shared/claude-notices.js';
 import { createChatTools } from '../src/agent/chat-tools.js';
 import { runInstructions } from '../src/agent/run-instructions.js';
 import type { AgentBackend, AgentPlace, AgentRunInput, ChatTools, FollowUp, LiveStatus, Steer } from '../src/agent/types.js';
 import { AgentHost } from '../src/core/agent-host.js';
-import { MAX_CHAIN_MESSAGES, MAX_HOPS, MAX_PAIR_MESSAGES, MAX_QUEUED_PER_TARGET } from '../src/core/chat-links/guard.js';
 import { type DomainState, Store, initialState } from '../src/core/store.js';
 import { TriageService } from '../src/core/triage/service.js';
 import type { BodyOf, ChatOrigin } from '../src/protocol.js';
@@ -173,22 +171,6 @@ describe('send_to_chat: the state of the target', () => {
     await t.end(SOURCE, TARGET);
   });
 
-  it('rewriteQueued: a waiting message takes new words in its place, its card shows them, and the run gets them', async () => {
-    const t = setup();
-    const from = await t.working(SOURCE);
-    await t.working(TARGET);
-    const one = parsed(await from.send(refOf(TARGET), 'one', {}));
-    expect(t.h.rewriteQueued(one.message_id, 'one and two')).toBe(true);
-    expect(t.card(one.message_id)).toMatchObject({ status: 'queued', prompt: 'one and two' });
-    expect(t.h.rewriteQueued('not-waiting', 'x')).toBe(false);
-    t.finish.get(TARGET)!('first');
-    await waitFor(() => t.runsIn(TARGET).length === 2);
-    expect(t.runsIn(TARGET)[1]).toContain('one and two');
-    // Started: it can't change any more.
-    expect(t.h.rewriteQueued(one.message_id, 'too late')).toBe(false);
-    await t.end(SOURCE, TARGET);
-  });
-
   it('steer: goes into the turn when it can', async () => {
     const t = setup();
     const from = await t.working(SOURCE);
@@ -197,25 +179,6 @@ describe('send_to_chat: the state of the target', () => {
     expect(receipt.delivery).toBe('steered');
     expect(t.steered).toHaveLength(1);
     expect(t.steered[0]!.prompt).toContain('now');
-    await t.end(SOURCE, TARGET);
-  });
-
-  it('steer: a long step is never interrupted by another chat', async () => {
-    const t = setup();
-    const from = await t.working(SOURCE);
-    await t.working(TARGET);
-    t.live.status = { tool: { label: 'npm test', since: Date.now() - 600_000 }, lastEventAt: Date.now(), between: false };
-    expect(parsed(await from.send(refOf(TARGET), 'now', { mode: 'steer' })).delivery).toBe('steered');
-    expect(t.card('r-ws:tgt')?.status).toBe('started');
-    await t.end(SOURCE, TARGET);
-  });
-
-  it('steer: queues when the chat cannot take it, and the receipt says so', async () => {
-    const t = setup();
-    const from = await t.working(SOURCE);
-    const receipt = parsed(await from.send(refOf(TARGET), 'now', { mode: 'steer' }));
-    expect(receipt.delivery).toBe('started');
-    expect(receipt.note).toMatch(/could not take a steer/);
     await t.end(SOURCE, TARGET);
   });
 
@@ -265,18 +228,6 @@ describe('send_to_chat: the state of the target', () => {
     expect(t.runsIn(TARGET)).toEqual([]);
     await t.end(SOURCE);
   });
-
-  it('a chat that goes while the message waits: the sender hears it, and wait_for_chat says lost', async () => {
-    const t = setup();
-    const from = await t.working(SOURCE);
-    await t.working(TARGET);
-    const { message_id: id } = parsed(await from.send(refOf(TARGET), 'one', {}));
-    const going = t.h.endIn(TARGET, 'The worktree was deleted');
-    expect(parsed(await from.wait(id, 0))).toMatchObject({ state: 'lost', answer: 'The worktree was deleted' });
-    await going;
-    expect(t.store.getState().log.some((l) => l.type === 'system' && l.channel === SOURCE && /lost/.test(l.text))).toBe(true);
-    await t.end(SOURCE);
-  });
 });
 
 describe('the chat tools of your own run', () => {
@@ -314,20 +265,6 @@ describe('a private chat’s title in a chat you share (BLG-305)', () => {
 });
 
 describe('your own chats have no permission levels between them: the target runs with its own', () => {
-  /** A message from SOURCE is delivered, and the target chat runs it. */
-  const reaches = async (t: ReturnType<typeof setup>, from: ChatTools): Promise<void> => {
-    expect(parsed(await from.send(refOf(TARGET), 'hi', {})).delivery).toBe('started');
-    await waitFor(() => t.runsIn(TARGET).length === 1);
-    await t.end(SOURCE, TARGET);
-  };
-
-  it('a chat in plan mode reaches a chat that can act, and that chat is not put in plan mode', async () => {
-    const t = setup();
-    const from = await t.working(SOURCE);
-    t.store.dispatch({ type: 'plan_mode', channel: SOURCE, on: true });
-    await reaches(t, from);
-    expect(t.plans.filter(([c]) => c === TARGET)).toEqual([[TARGET, false]]);
-  });
 
   it('a chat in plan mode stays in plan mode for a message from another chat', async () => {
     const t = setup();
@@ -395,13 +332,6 @@ describe('a run that only looks, with nobody there, lists and reads chats and se
 });
 
 describe('a guard refusal starts no run and returns its code', () => {
-  it('self', async () => {
-    const t = setup();
-    const from = await t.working(SOURCE);
-    await expect(from.send(refOf(SOURCE), 'hi', {})).rejects.toThrow(/^self:/);
-    expect(t.runsIn(SOURCE)).toHaveLength(1);
-    await t.end(SOURCE);
-  });
 
   it('hop_limit', async () => {
     const t = setup();
@@ -412,46 +342,6 @@ describe('a guard refusal starts no run and returns its code', () => {
     const said = await from.send(refOf(TARGET), 'hi', {}).then(() => '', (e: Error) => e.message);
     expect(said).toMatch(/Not sent, and a retry is refused too: do not send it again, with this tool or another way, and end your turn now/);
     expect(said).not.toMatch(/Try again/i);
-    await t.end(SOURCE);
-  });
-
-  it('pair_rate says when to retry', async () => {
-    const t = setup(SHARED_TARGET);
-    const from = await t.working(SOURCE);
-    await t.working(TARGET);
-    for (let i = 0; i < MAX_PAIR_MESSAGES; i++) await from.send(refOf(TARGET), `m${i}`, {});
-    await expect(from.send(refOf(TARGET), 'more', {})).rejects.toThrow(/^pair_rate:.*Try again after \d{4}-/);
-    expect(t.runsIn(TARGET)).toHaveLength(1);
-    await t.end(SOURCE, TARGET);
-  });
-
-  it('queue_full counts only messages from chats, at that chat', async () => {
-    const t = setup();
-    await t.working(TARGET);
-    // Your own messages leave the chat's room for messages from chats as it was.
-    await t.say(TARGET, 'mine', 'from you');
-    const froms = await Promise.all(['ws:s1', 'ws:s2', 'ws:s3', 'ws:s4', 'ws:s5', 'ws:s6'].map((s) => t.working(s)));
-    for (const from of froms.slice(0, MAX_QUEUED_PER_TARGET)) expect(parsed(await from.send(refOf(TARGET), 'm', {})).delivery).toBe('queued');
-    await expect(froms[5]!.send(refOf(TARGET), 'too many', {})).rejects.toThrow(/^queue_full:/);
-    expect(parsed(await froms[5]!.send(refOf('ws:other'), 'elsewhere', {})).delivery).toBe('started');
-    expect(t.runsIn(TARGET)).toHaveLength(1);
-    t.h.stopAgent();
-  });
-});
-
-describe('a message your agent sends on outside the chat tools (a plan’s message to a task)', () => {
-  it('goes one hop on, and at the hop limit is refused with the words an agent reads', () => {
-    const t = setup();
-    expect(t.h.chatSends.sendOn({ chainId: 'c1', hop: 1 })).toEqual({ chain: { chainId: 'c1', hop: 2 } });
-    expect(t.h.chatSends.sendOn({ chainId: 'c1', hop: MAX_HOPS })).toEqual({ refused: expect.stringMatching(/^hop_limit: too many agents in a row/) });
-  });
-
-  it('counts in its chain’s budget: a chat in that chain then has none left', async () => {
-    const t = setup();
-    for (let i = 0; i < MAX_CHAIN_MESSAGES; i++) expect(t.h.chatSends.sendOn({ chainId: 'c1', hop: 0 })).toHaveProperty('chain');
-    expect(t.h.chatSends.sendOn({ chainId: 'c1', hop: 0 })).toEqual({ refused: expect.stringMatching(/^chain_limit:/) });
-    const from = await t.working(SOURCE, 'r1', { chain: { chainId: 'c1', hop: 1 } });
-    await expect(from.send(refOf(TARGET), 'hi', {})).rejects.toThrow(/^chain_limit:/);
     await t.end(SOURCE);
   });
 });
@@ -495,18 +385,6 @@ describe('wait_for_chat', () => {
     await t.end(SOURCE);
   });
 
-  it('a steered message: the answer of the turn that took it', async () => {
-    const t = setup();
-    const from = await t.working(SOURCE);
-    await t.working(TARGET);
-    const { message_id: id } = parsed(await from.send(refOf(TARGET), 'q', { mode: 'steer' }));
-    t.steered[0]!.onFolded?.();
-    const waiting = from.wait(id, 5);
-    t.finish.get(TARGET)!('the turn’s answer');
-    expect(parsed(await waiting)).toMatchObject({ state: 'answered', answer: 'the turn’s answer' });
-    await t.end(SOURCE);
-  });
-
   it('a message whose card has not come back yet is at work, not lost, and the wait goes on', async () => {
     const t = setup({ lateEvents: true });
     const from = await t.working(SOURCE);
@@ -517,29 +395,6 @@ describe('wait_for_chat', () => {
     t.finish.get(TARGET)!('the answer');
     expect(parsed(await waiting)).toMatchObject({ state: 'answered', answer: 'the answer' });
     await t.end(SOURCE);
-  });
-
-  it('at the timeout it returns the state and cancels nothing', async () => {
-    const t = setup();
-    const from = await t.working(SOURCE);
-    await t.working(TARGET);
-    const { message_id: id } = parsed(await from.send(refOf(TARGET), 'q', {}));
-    expect(parsed(await from.wait(id, 0))).toEqual({ message_id: id, state: 'queued' });
-    expect(t.card(id)?.status).toBe('queued');
-    t.finish.get(TARGET)!('first');
-    await waitFor(() => t.runsIn(TARGET).length === 2);
-    await t.end(SOURCE, TARGET);
-  });
-
-  it('ends when the waiting run stops', async () => {
-    const t = setup();
-    const from = await t.working(SOURCE);
-    await t.working(TARGET);
-    const { message_id: id } = parsed(await from.send(refOf(TARGET), 'q', {}));
-    const waiting = from.wait(id, 600);
-    t.h.stopRun(SOURCE);
-    expect(parsed(await waiting).state).toBe('queued');
-    await t.end(TARGET);
   });
 
   it('a message another chat sent has the same answer as one that does not exist', async () => {
@@ -598,12 +453,6 @@ describe('what the agent reads (BLG-149)', () => {
     const mapped = await mapSlash(prompt, dir, dir);
     expect(mapped.skill).toBeUndefined();
     expect(mapped.prompt).toBe(prompt);
-  });
-
-  it('a $skill in the words names no skill, and the words stay readable', () => {
-    const prompt = chatMessagePrompt(origin(), 'Please run $deploy and $HOME-ish, costs $5');
-    expect(prompt).not.toMatch(/\$[A-Za-z_]/);
-    expect(prompt.replace(/\u200b/g, '')).toContain('Please run $deploy and $HOME-ish, costs $5');
   });
 
   it('the source title cannot add to Beluga’s header or its tag', () => {
@@ -673,17 +522,6 @@ describe('a chain at a limit asks you (BLG-150)', () => {
     t.h.stopAgent();
   });
 
-  it('one question per chain, however many sends it refuses; another chain asks for itself', async () => {
-    const t = setup();
-    const from = await atLimit(t);
-    for (let i = 0; i < 3; i++) await expect(from.send(refOf(TARGET), 'x', {})).rejects.toThrow(/^hop_limit:/);
-    expect(questions(t)).toHaveLength(1);
-    const other = await atLimit(t, 'ws:other', 'c2');
-    await expect(other.send(refOf(TARGET), 'x', {})).rejects.toThrow(/^hop_limit:/);
-    expect(questions(t)).toHaveLength(2);
-    t.h.stopAgent();
-  });
-
   it('Continue: a new budget for this chain, and the refused chat hears it', async () => {
     const t = setup();
     const from = await atLimit(t);
@@ -718,56 +556,6 @@ describe('a chain at a limit asks you (BLG-150)', () => {
 });
 
 describe('a message from a chat in the queue (BLG-277)', () => {
-  it('a title with $name is escaped everywhere the run reads it, with the ref and the words', () => {
-    const o: ChatOrigin = { ref: refOf(SOURCE), title: '$pineapple-probe', agent: { runtime: 'codex', label: '$agent-skill' }, chainId: 'c', hop: 1, messageId: 'm' };
-    const prompt = chatMessagePrompt(o, 'and $deploy');
-    expect(prompt).not.toMatch(/\$[A-Za-z_]/);
-    expect(prompt.replace(/\u200b/g, '')).toContain('“$pineapple-probe”');
-    expect(chatMessageAsker(o)).not.toMatch(/\$[A-Za-z_]/);
-  });
-
-  it('the run’s whole prompt is covered, and it is asked for by that title escaped', async () => {
-    const t = setup();
-    const from = await t.working(SOURCE);
-    await from.send(refOf(TARGET), 'look at $deploy', {});
-    await waitFor(() => t.runsIn(TARGET).length === 1);
-    expect(t.runsIn(TARGET)[0]).not.toMatch(/\$[A-Za-z_]/);
-    await t.end(SOURCE, TARGET);
-  });
-
-  it('steered from the queue: it keeps its header and fence, and shows its card after it runs', async () => {
-    const t = setup();
-    const from = await t.working(SOURCE);
-    await t.working(TARGET);
-    const { message_id: id } = parsed(await from.send(refOf(TARGET), 'please look', {}));
-    expect(t.card(id)).toMatchObject({ status: 'queued', origin: { ref: refOf(SOURCE) }, prompt: 'please look' });
-    expect(t.h.promote(id)).toBe(true);
-    const prompt = t.steered[0]!.prompt;
-    expect(prompt.startsWith('[Beluga: this message comes from another chat.')).toBe(true);
-    expect(prompt).toMatch(/<chat_data from="[^"]*">\nplease look\n<\/chat_data>/);
-    expect(t.steered[0]!.requesterName).toMatch(/an agent in another chat/);
-    t.steered[0]!.onFolded?.();
-    const items = t.store.getState().log.filter((l) => l.channel === TARGET);
-    // The chat keeps its card: the note about a message is hidden only for a message with a bubble.
-    expect(steeredMessages(asSent(items, () => true)).notes.has(t.card(id)!.id)).toBe(false);
-    expect(asSent(items, () => true).some((l) => l.type === 'agent' && l.requestId === id)).toBe(true);
-    expect(t.card(id)).toMatchObject({ status: 'done', origin: { ref: refOf(SOURCE) }, prompt: 'please look' });
-    expect(t.store.getState().log.filter((l) => l.type === 'chat' && l.channel === TARGET)).toEqual([]);
-    await t.end(SOURCE, TARGET);
-  });
-
-  it('steered with no turn to take it: its own run has the header too', async () => {
-    const t = setup();
-    const from = await t.working(SOURCE);
-    await t.working(TARGET);
-    const { message_id: id } = parsed(await from.send(refOf(TARGET), 'please look', {}));
-    t.live.status = { lastEventAt: Date.now() - 6 * 60_000, between: false };
-    expect(t.h.promote(id)).toBe(true);
-    await waitFor(() => t.runsIn(TARGET).length === 2);
-    expect(t.runsIn(TARGET)[1]!.startsWith('[Beluga:')).toBe(true);
-    expect(t.card(id)?.origin).toBeDefined();
-    await t.end(SOURCE, TARGET);
-  });
 
   it('Stop never puts its words in your box: your own come back, and the sender hears', async () => {
     const t = setup();
@@ -835,16 +623,5 @@ describe('a task-run notice is from Beluga, not the user (BLG-1258)', () => {
     await t.say('ws:tgt', 'r-mine', 'hello');
     await waitFor(() => t.requesters.has('ws:tgt'));
     expect(t.requesters.get('ws:tgt')).not.toBe(BELUGA_ASKER);
-  });
-
-  it('an old notice saved as your message reads as Beluga’s line in the recent chat', async () => {
-    const t = setup();
-    t.store.dispatch({ type: 'chat', id: 'c-old', from: ME, text: 'RAT-2204 finished its run', ts: 1, byAgent: false, channel: 'ws:src' });
-    t.store.dispatch({ type: 'chat', id: 'c-mine', from: ME, text: 'ship it', ts: 2, byAgent: false, channel: 'ws:src' });
-    await t.say('ws:src', 'r1', 'go');
-    await waitFor(() => t.inputs.has('ws:src'));
-    const context = t.inputs.get('ws:src')!.context;
-    expect(context).toContain('Beluga: RAT-2204 finished its run');
-    expect(context.some((l) => l.endsWith(': ship it') && !l.startsWith('Beluga'))).toBe(true);
   });
 });

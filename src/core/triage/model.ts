@@ -67,7 +67,13 @@ export type TriageEvent =
   | { readonly kind: 'merged_here' }
   | { readonly kind: 'mute'; readonly at: number }
   | { readonly kind: 'unmute' }
-  | { readonly kind: 'system' };
+  | { readonly kind: 'system' }
+  /** Undo: the category as it was before your settle or snooze, the rest of the record as it is now. */
+  | { readonly kind: 'restore'; readonly was: TriagePlace };
+
+/** The part of a record that says where a chat sits: what Undo puts back. */
+export type TriagePlace = Pick<ChatTriage, 'settled' | 'snoozed' | 'backAt' | 'holdIdle' | 'mergedHere'>;
+const PLACE_KEYS = ['settled', 'snoozed', 'backAt', 'holdIdle', 'mergedHere'] as const;
 
 export type TriageSource = Pick<DomainState, 'projects' | 'shared' | 'plans' | 'board' | 'sentinel' | 'prefs'>;
 
@@ -132,6 +138,8 @@ export function applyTriage(record: ChatTriage | undefined, event: TriageEvent):
   switch (event.kind) {
     case 'settle':
       return settle(was, event);
+    case 'restore':
+      return { ...without(was, ...PLACE_KEYS), ...placeOf(event.was) };
     case 'unsettle':
       return was.settled ? { ...without(was, 'settled'), holdIdle: true } : was;
     case 'snooze':
@@ -178,6 +186,11 @@ function raised(was: ChatTriage, at: number): ChatTriage {
 }
 
 const touched = (record: ChatTriage, at: number): ChatTriage => ({ ...without(record, 'holdIdle'), lastAt: at });
+
+/** Only the place keys that are set: an unset key stays off the record. */
+export function placeOf(record: ChatTriage | undefined): TriagePlace {
+  return Object.fromEntries(PLACE_KEYS.flatMap((k) => (record?.[k] === undefined ? [] : [[k, record[k]]]))) as TriagePlace;
+}
 
 function without(record: ChatTriage, ...keys: readonly (keyof ChatTriage)[]): ChatTriage {
   return Object.fromEntries(Object.entries(record).filter(([k]) => !keys.includes(k as keyof ChatTriage))) as ChatTriage;

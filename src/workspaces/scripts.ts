@@ -28,6 +28,16 @@ export interface ProjectScripts {
    * see whose in core/workbench). Its card names them, and a plain yes to it counts once.
    */
   readonly setupAsks?: string;
+  /**
+   * Yours only: your own agent found this setup, and it doesn't come after one that an external agent (at any
+   * trust) or the repository's own file set. Only then may Full Autopilot's stand-in answer its card.
+   */
+  readonly setupOwn?: true;
+  /**
+   * Yours only: a setup that isn't your own agent's (setupOwn) was here since you last set one yourself. Kept when
+   * that one is cleared or skipped: what your agent finds next can be the same command.
+   */
+  readonly setupForeign?: true;
   /** Yours only: this project is your copy of one a friend shared (their peer id). Below Full trust, a guessed setup asks too. */
   readonly copiedFrom?: string;
   /** How new worktrees are made (BLG-1051): Automatic when unset. */

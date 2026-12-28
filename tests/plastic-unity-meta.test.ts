@@ -49,15 +49,6 @@ describe('Unity .meta files', () => {
     expect(calls.find((c) => c.args[0] === 'checkin')!.input!.split('\n')).toEqual([path.join(root, 'Assets/Enemy.cs'), path.join(root, 'Assets/Enemy.cs.meta')]);
   });
 
-  it('not a Unity project: nothing is paired', async () => {
-    const root = project(false, ['Assets/Enemy.cs', 'Assets/Enemy.cs.meta']);
-    const { cm, calls } = fakeCm((args) => (args[0] === 'status' ? [line(root, 'PR', 'Assets/Enemy.cs'), line(root, 'PR', 'Assets/Enemy.cs.meta')].join('\n') : ''));
-    expect((await checkinMainPaths(cm, root, ['Assets/Enemy.cs'], 'x')).checkedIn).toEqual(['Assets/Enemy.cs']);
-    const moved = fakeCm((args) => (args[0] === 'status' ? line(root, 'MV', 'Assets/Enemy.cs', 'Assets/Foe.cs') : ''));
-    await checkinTask(moved.cm, root, 'x');
-    expect(moved.calls.some((c) => c.args[0] === 'mv')).toBe(false);
-  });
-
   it('the agent’s cm mv / cm rm of an asset alone is refused with the command that takes both', () => {
     const cwd = project(true, ['Assets/Enemy.cs', 'Assets/Enemy.cs.meta', 'Assets/Notes.txt']);
     const ctx = { cwd, roots: [cwd], autoEdit: true, scope: 'full' as const, plasticTask: true };

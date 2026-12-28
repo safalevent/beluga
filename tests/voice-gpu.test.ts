@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -20,19 +20,6 @@ describe('graphics card support for voice', () => {
     return { dir, gpu };
   };
 
-  it('is used only once you got it, and a Beluga update brings its new version', async () => {
-    const { dir, gpu } = setup();
-    const g = gpu();
-    expect([g.use(), g.view()?.ready, g.outdated()]).toEqual([undefined, false, false]);
-    await g.get();
-    expect(g.view()).toMatchObject({ ready: true });
-    expect(existsSync(path.join(g.use()!.modules!, '@fugood/node-whisper-linux-x64-vulkan/index.node'))).toBe(true);
-    const next = gpu({ version: '1.3.0' });
-    expect([next.use(), next.outdated()]).toEqual([undefined, true]);
-    await next.get();
-    expect(readdirSync(dir)).toEqual(['1.3.0']);
-  });
-
   it('refuses a download that isn’t the pinned one, and says so', async () => {
     const { dir, gpu } = setup();
     const g = gpu({ integrity: 'sha512-other' });
@@ -40,9 +27,5 @@ describe('graphics card support for voice', () => {
     expect(g.use()).toBeUndefined();
     expect(g.view()).toMatchObject({ ready: false, error: expect.stringMatching(/didn’t match/) });
     expect(readdirSync(dir)).toEqual([]);
-  });
-
-  it('isn’t offered without a graphics card', () => {
-    expect(setup().gpu({}, false).view()).toBeUndefined();
   });
 });

@@ -290,7 +290,7 @@ export class RemoteWork {
   /** Copy one file into a private, one-person share (so nothing else in its folder is exposed). Any size (BLG-1294). */
   private async offerFile(abs: string, to: string, conversation?: string): Promise<{ share: string; path: string; name: string; size: number; sha256: string; transferId: string }> {
     const real = await fs.realpath(abs).catch(() => abs);
-    if (isSecretPath(abs) || isSecretPath(real)) throw new Error('That file holds secrets, so Beluga never sends it');
+    if (isSecretPath(abs, real) || isSecretPath(real, real)) throw new Error('That file holds secrets, so Beluga never sends it');
     const stat = await fs.stat(real).catch(() => undefined);
     if (!stat?.isFile()) throw new Error(`${abs} is not a file`);
     return this.files.offer(real, to, stat.size, conversation);
@@ -354,7 +354,7 @@ export class RemoteWork {
     const asked = expandPath(body.path);
     // Follow links first, so a harmless-looking name can't point at a secret.
     const abs = await fs.realpath(asked).catch(() => asked);
-    if (isSecretPath(asked) || isSecretPath(abs)) return void reply({ ok: false, error: `${unavailable}: it holds secrets, so Beluga never sends it` });
+    if (isSecretPath(asked, abs) || isSecretPath(abs, abs)) return void reply({ ok: false, error: `${unavailable}: it holds secrets, so Beluga never sends it` });
     // Whether a file exists is only revealed once you said yes (or fully trust them).
     const ok = await this.allowed(from, `${this.who(from)} wants a file from your computer`, `${tilde(asked)}${body.why ? `\n${clean(body.why)}` : ''}`);
     if (!ok) return void reply({ ok: false, error: `${this.state.self?.name ?? 'The owner'} declined` });

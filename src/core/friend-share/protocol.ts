@@ -137,6 +137,8 @@ const Cursor = z.unknown().refine((c) => (JSON.stringify(c) ?? '').length <= WHA
 
 export const WhaleMsg = z.discriminatedUnion('k', [
   z.object({ k: z.literal('whale_offer'), id: whaleId, def: Def, stamps: StampsSchema, at: count }),
+  /** One to be theirs alone: nothing is linked, and nothing is answered (`share.whale.clone`). */
+  z.object({ k: z.literal('whale_clone'), id: whaleId, def: Def, at: count }),
   z.object({ k: z.literal('whale_answer'), id: whaleId, yes: z.boolean() }),
   z.object({ k: z.literal('whale_def'), id: whaleId, def: Def, stamps: StampsSchema, uses: z.boolean() }),
   z.object({

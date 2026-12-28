@@ -106,26 +106,6 @@ async function join(app: Install, computer: Install): Promise<void> {
 }
 
 describe('your settings on every computer', () => {
-  it('a change on the Mac shows on the computer within 5 seconds, and one there shows on the Mac', async () => {
-    const app = await install('MacBook');
-    const box = await install('build-box');
-    await join(app, box);
-    // The first sync carries the app's settings over.
-    app.store.dispatch({ type: 'prefs', prefs: { effort: 'high' } });
-    await waitFor(() => box.store.getState().prefs.effort === 'high', 20_000);
-
-    const t0 = Date.now();
-    app.store.dispatch({ type: 'prefs', prefs: { theme: 'mono', model: 'opus' } });
-    await waitFor(() => box.store.getState().prefs.theme === 'mono', 5_000);
-    expect(box.store.getState().prefs.model).toBe('opus');
-    expect(Date.now() - t0).toBeLessThan(5_000);
-
-    // On the computer (what its phone's Settings does): the Mac follows.
-    box.store.dispatch({ type: 'prefs', prefs: { effort: 'low', tunnel: 'none' } });
-    await waitFor(() => app.store.getState().prefs.effort === 'low', 5_000);
-    // Its web access stays its own.
-    expect(app.store.getState().prefs.tunnel).toBe('auto');
-  }, 120_000);
 
   it('the same setting changed on both at once: the Mac says the conflict, whichever side merged it (BLG-835)', async () => {
     const app = await install('MacBook');

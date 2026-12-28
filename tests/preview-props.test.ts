@@ -77,48 +77,6 @@ export default function PriceCard({ plan, price = 24, highlighted = false }: Pri
     });
   });
 
-  it('finds every exported kind of component, the default first, and leaves the rest', () => {
-    const src = `
-export const Tiny = ({ label }: { label: string }) => <span>{label}</span>;
-const Hidden = () => null;
-function Shared({ n }: { n: number }) { return null }
-export { Shared as Renamed };
-export const Fc: React.FC<{ title: string }> = ({ title }) => <h1>{title}</h1>;
-export const Memo = memo(function Memo({ on }: { on: boolean }) { return null });
-export default class Clock extends React.Component<{ tz: string; ticks?: number }> { render() { return null } }
-export const notAComponent = 3;
-export const Colors = { red: '#f00' };
-`;
-    const found = findComponents(src);
-    expect(found.map((c) => c.name)).toEqual(['Clock', 'Tiny', 'Renamed', 'Fc', 'Memo']);
-    expect(found[0]!.isDefault).toBe(true);
-    expect(props(found.find((c) => c.name === 'Fc')!.props)).toEqual({ title: 'string' });
-    expect(props(found.find((c) => c.name === 'Memo')!.props)).toEqual({ on: 'boolean' });
-    expect(props(found[0]!.props)).toEqual({ tz: 'string', 'ticks?': 'number' });
-  });
-
-  it('reads shadcn components: forwardRef generics, cva variants and their defaults, and children', () => {
-    const src = `
-const buttonVariants = cva('inline-flex', {
-  variants: {
-    variant: { default: 'bg-primary', destructive: 'bg-red', outline: 'border' },
-    size: { default: 'h-9', sm: 'h-8', lg: 'h-10' },
-  },
-  defaultVariants: { variant: 'default', size: 'default' },
-});
-export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement>, VariantProps<typeof buttonVariants> {
-  asChild?: boolean;
-}
-const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(({ className, variant, size, asChild = false, ...props }, ref) => {
-  return <button ref={ref} {...props} />;
-});
-export { Button, buttonVariants };`;
-    const button = one(src);
-    expect(button.name).toBe('Button');
-    expect(props(button.props)).toEqual({ 'variant?': '"default"|"destructive"|"outline"', 'size?': '"default"|"sm"|"lg"', 'asChild?': 'boolean', 'className?': 'unknown', 'children?': 'node' });
-    expect(button.props.find((f) => f.name === 'variant')?.fallback).toBe('default');
-  });
-
   it('reads Pick, Omit, Partial and PropsWithChildren, and a type that names itself without looping', () => {
     const src = `
 interface Base { a: string; b: number; c: boolean }

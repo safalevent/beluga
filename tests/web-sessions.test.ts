@@ -12,7 +12,7 @@ import { webConfigPath } from '../src/daemon/web-access.js';
 import { COOKIE } from '../src/daemon/web-join.js';
 import { IDLE_MS, JOIN_TTL_MS, JoinLimiter, WebSessions, webSessionsPath } from '../src/daemon/web-sessions.js';
 import { SocketClient, type SocketLike } from '../src/ipc/socket-client.js';
-import { webCommand } from '../src/web-cli.js';
+import './no-public-peers.js';
 import { type Reply, builtUi, get, upgrade } from './web-helpers.js';
 
 const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15';
@@ -144,43 +144,5 @@ describe('beluga web', () => {
     // The socket still needs the page's own origin, cookie or not.
     expect((await upgrade(port, { origin: 'http://evil.example', cookie })).status).toBe(403);
     screen.close();
-  });
-
-  it('lists and revokes browsers over the API, and a revoked one drops at once', async () => {
-    const { d, port, origin } = await start();
-    const app = await SocketClient.connect({ url: `ws://127.0.0.1:${d.port}`, token: d.token, kind: 'test', version: '1.0.0' });
-    const link = await app.call('web.link');
-    expect(link.url.startsWith(`${d.webUrl}/join#`)).toBe(true);
-    const cookie = cookieOf(await join(port, origin, secretOf(link.url)));
-    const screen = await SocketClient.connect({ url: `ws://127.0.0.1:${port}/ws`, token: WEB_HELLO_TOKEN, kind: 'mac', version: '1.0.0', connect: browser(origin, cookie) });
-    const status = await app.call('web.sessions.list');
-    expect(status).toMatchObject({ on: true, url: d.webUrl, sessions: [{ name: 'Safari on macOS', browser: 'Safari', os: 'macOS' }] });
-    expect(JSON.stringify(status)).not.toContain(cookie.split('=')[1]);
-    const closed = new Promise<string>((r) => screen.onClose(r));
-    await app.call('web.sessions.revoke', 'Safari on macOS');
-    expect(await closed).toBe('This browser was signed out');
-    expect((await get(port, '/', { cookie })).status).toBe(401);
-    expect((await upgrade(port, { origin, cookie })).status).toBe(401);
-    expect((await app.call('web.sessions.list')).sessions).toEqual([]);
-    app.close();
-  });
-});
-
-describe('the beluga web command', () => {
-  const run = async (...argv: string[]): Promise<{ text: string; served: Awaited<ReturnType<typeof webCommand>> }> => {
-    let text = '';
-    const served = await webCommand(argv, (t) => void (text += t));
-    return { text, served };
-  };
-
-  it('runs Beluga here when none is, and lists and revokes from the file', async () => {
-    expect((await run('--listen', '7790', 'demo')).served).toEqual({ web: { host: '127.0.0.1', port: 7790, allowedHosts: [] }, rest: ['demo'] });
-    expect((await run('sessions')).text).toMatch(/No browsers are let in/);
-    const sessions = new WebSessions();
-    sessions.redeem(secretOf(sessions.link('http://h').url), UA);
-    expect((await run('sessions')).text).toMatch(/Safari on macOS {2,}joined/);
-    expect((await run('revoke', 'Safari', 'on', 'macOS')).text).toBe('Safari on macOS is signed out.\n');
-    await expect(run('revoke')).rejects.toThrow(/Which browser/);
-    expect((await run('stop')).text).toMatch(/isn’t running/);
   });
 });

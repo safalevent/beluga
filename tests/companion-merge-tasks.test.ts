@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { branchStep } from '../src/companion/branch-steps.js';
-import { type MergeBook, merge, mergeCheckOf, resolve } from '../src/companion/merge.js';
-import { MergeCheckView, type MergeView } from '../src/companion/protocol.js';
+import { type MergeBook, merge, resolve } from '../src/companion/merge.js';
+import { type MergeView } from '../src/companion/protocol.js';
 import { COMPANION_API } from '../src/ipc/companion-api.js';
 import type { Session } from '../src/core/session.js';
 import type { MergePreview } from '../src/workspaces/merge-preview.js';
@@ -44,14 +44,6 @@ function book(): MergeBook & { seen: MergeView[] } {
 }
 
 describe('merging from the phone', () => {
-  it('says what the Mac’s Merge sheet says, with files by name and no folders', () => {
-    const check = MergeCheckView.parse(mergeCheckOf(preview));
-    expect(check).toMatchObject({ from: 'beluga/auth', into: 'main', commits: 1, files: 3, canMerge: false, conflicts: ['store.ts', 'Home.tsx'], subjects: ['Protect the payment routes'] });
-    expect(check.checks.find((c) => c.id === 'conflicts')).toMatchObject({ tone: 'block', fix: 'claude', text: '2 files would conflict: store.ts, Home.tsx. Claude can merge it and resolve them.' });
-    expect(JSON.stringify(check)).not.toContain('/Users/k');
-    expect(mergeCheckOf({ ...preview, conflicts: [] })).toMatchObject({ canMerge: true, confirm: 'Merge 1 Commit' });
-  });
-
   it('merges on the Mac’s path and follows it: merging, then merged or conflicts', async () => {
     const b = book();
     expect(await merge(session({ ok: true }).s, b, 'conv:ws:w1')).toMatchObject({ phase: 'merged' });

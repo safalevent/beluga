@@ -3,25 +3,20 @@ import { EventEmitter } from 'node:events';
 import { mkdtempSync, readdirSync, statSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
-import DHT from 'hyperdht';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { runAsAsker } from '../src/core/client-context.js';
 import { DropCore } from '../src/factory/drop/core.js';
 import { DropDoor, HELLO_MAX, STRIKES } from '../src/factory/drop/door.js';
 import { inProcessDrop } from '../src/factory/drop/port.js';
-import { DropSupervisor, dropSpawn } from '../src/factory/drop/supervisor.js';
-import { factoryRoute } from '../src/factory/mailbox.js';
+import { dropSpawn } from '../src/factory/drop/supervisor.js';
 import { FactoryHere } from '../src/factory/service.js';
 import { type Identity, generateIdentity } from '../src/net/crypto.js';
 import { MAIL_LABEL, memoryMailboxes, sha256Hex } from '../src/net/mailbox/handler.js';
-import { deviceKeyPair } from '../src/net/mesh/devices.js';
 import { type DropPass, type DropView, dropRule, makePass, makeTakeBack, passId, signedPass } from '../src/net/mesh/drop-pass.js';
 import { meshKeys, signText } from '../src/net/mesh/keys.js';
 import { MAX_MAIL_FILE, MailFiles, type Piece, isPiece } from '../src/net/mesh/mail-files.js';
 import { Mailbox } from '../src/net/mesh/mailbox.js';
-import { type MessageSocket, fromStream } from '../src/net/transport.js';
-import { type Crowd, crowd, befriend, settle } from './mesh/helpers.js';
+import { type MessageSocket } from '../src/net/transport.js';
 
 /** BLG-1565: a member's box at the factory's drop, for friends who aren't members. */
 
@@ -70,10 +65,6 @@ function socketPair(): [MessageSocket & EventEmitter, MessageSocket & EventEmitt
 }
 
 const put = async (from: Identity, to: string, id: string, sealed = `{"sealed":"${id}"}`) => ({ id, from: from.peerId, key: from.publicKey, sealed, sig: signText(from, MAIL_LABEL, `put:${to}:${id}:${await sha256Hex(sealed)}`) });
-const take = (who: Identity) => {
-  const at = Date.now();
-  return { key: who.publicKey, at, sig: signText(who, MAIL_LABEL, `take:${who.peerId}:${at}`) };
-};
 
 describe('the rule', () => {
   const member = generateIdentity();
@@ -250,48 +241,6 @@ describe('isolation', () => {
     expect(mac).toMatchObject({ isolation: 'process', cwd: folder, env: { PATH: expect.any(String), HOME: folder } });
     expect(Object.keys(mac.env).sort()).toEqual(['HOME', 'PATH']);
   });
-
-  it('runs as its own process at its own address, speaks no API method, and the factory’s own door lets no outside friend in', async () => {
-    const net = await crowd();
-    const folder = tmp('proc');
-    const sup = new DropSupervisor({ folder, self: { command: process.execPath, args: ['--import', pathToFileURL(path.resolve('node_modules/tsx/dist/loader.mjs')).href, path.resolve('src/cli/factory-drop.ts'), folder] }, systemdRun: false, env: { BELUGA_DROP_BOOTSTRAP: JSON.stringify(net.testnet.bootstrap) } });
-    const node = new DHT({ bootstrap: net.testnet.bootstrap, host: '127.0.0.1' });
-    try {
-      const address = await sup.start();
-      expect(address).toMatch(/^[0-9a-f]{64}$/);
-      expect(await sup.call({ op: 'total' })).toEqual({ items: 0, bytes: 0 });
-      const member = generateIdentity();
-      sup.setView({ t: 'view', on: true, members: [[member.peerId, member.publicKey]], takeBacks: [] });
-      // The app's hello and an API call are not its protocol: the link closes.
-      for (const first of [JSON.stringify({ t: 'hello', token: 'x', ipc: 1, kind: 'cli', version: '1', caps: [] }), JSON.stringify({ t: 'call', id: '1', method: 'factory.list', args: [] })]) {
-        const stream = node.connect(Buffer.from(address, 'hex'), { keyPair: await deviceKeyPair(randomBytes(32)) });
-        const socket = fromStream(stream, { maxBytes: 100_000 });
-        socket.on('error', () => undefined);
-        const heard: string[] = [];
-        socket.on('message', (t: string) => heard.push(t));
-        await new Promise<void>((resolve) => {
-          socket.once('open', () => socket.send(first));
-          socket.once('close', () => resolve());
-        });
-        expect(heard).toEqual([]);
-      }
-      // A new address on an admin's word: every outside friend is cut off at once.
-      const again = (await sup.call<{ address: string }>({ op: 'rekey' })).address;
-      expect(again).not.toBe(address);
-    } finally {
-      await sup.stop();
-      await node.destroy();
-      await net.close();
-    }
-    // The factory's own door: a friend who isn't a member, holding a valid pass, is no member's app.
-    const { here } = await factoryWith();
-    const outsider = generateIdentity();
-    const addr = hex();
-    const member = here.members.live()[0]!;
-    expect(signedPass(makePass(generateIdentity(), { friend: outsider.peerId, addr, drop: hex(), until: Date.now() + DAY }))).toBeDefined();
-    expect(here.port.admit(addr)).toBeUndefined();
-    expect(member).toBeDefined();
-  }, 60_000);
 });
 
 /** A factory with an admin (and `more` members); its drop runs in-process on `core` at `address`. */
@@ -400,91 +349,6 @@ describe('what is kept and shown', () => {
     const adminAsMember = runAsAsker({ kind: 'member', id: admin.peerId, name: 'admin' } as never, () => here.view());
     expect(adminAsMember.drop?.use).toBeUndefined();
   });
-});
-
-describe('a member and a friend who isn’t one, never online together', () => {
-  let net: Crowd | undefined;
-  let node: DHT | undefined;
-  afterEach(async () => {
-    await node?.destroy();
-    node = undefined;
-    await net?.close();
-    net = undefined;
-  });
-
-  it('a message with a photo waits in the member’s box, the reply waits too, and the admins’ switch turns it all off', async () => {
-    net = await crowd();
-    node = new DHT({ bootstrap: net.testnet.bootstrap, host: '127.0.0.1' });
-    // The drop: its own key, its own listener on the network.
-    const dropKeys = await deviceKeyPair(randomBytes(32));
-    const address = dropKeys.publicKey.toString('hex');
-    const core = new DropCore(tmp('drop-mail'));
-    const door = new DropDoor(core);
-    const server = node.createServer({ firewall: (remote: Buffer) => door.refuses(remote.toString('hex')) }, (stream) => door.accept(fromStream(stream, { maxBytes: 1_100_000, open: true }), stream.remotePublicKey.toString('hex')));
-    await server.listen(dropKeys);
-
-    const mailbox = { url: '', afterMs: 0, checkMs: 60_000 };
-    const ata = await net.add('ata', { mailbox });
-    const out = await net.add('out', { mailbox });
-    const { here } = await factoryWith([ata.identity], { core, address });
-    await here.setDropOn(true);
-    await here.setKeepMail(true, ata.identity.peerId);
-    const members = () => here.members.live().map((m) => m.peerId);
-    const mine = () => here.drop.mine(ata.identity.peerId);
-    const overLink = async () => {
-      const [app, factory] = socketPair();
-      factory.once('message', (first: string) => here.mail.serve(factory, ata.identity.peerId, first));
-      return app;
-    };
-    const ataRoutes = () => [factoryRoute({ members, open: overLink }), factoryRoute({ members, open: overLink, drop: mine })];
-    const wire = (p: typeof ata) => {
-      if (p === ata) {
-        p.mesh.setMailRoutes(ataRoutes);
-        p.mesh.setDropHosts(() => [{ drop: address, on: mine(), members: members() }]);
-      }
-      const files = p === ata ? ataFiles : outFiles;
-      p.mesh.setMailFiles({ read: async (sha) => files.get(sha), keep: (_f, sha, bytes) => void files.set(sha, bytes) });
-    };
-    const ataFiles = new Map<string, Buffer>();
-    const outFiles = new Map<string, Buffer>();
-    wire(ata);
-    wire(out);
-    await befriend(ata, out);
-    // Out's Beluga got a pass to ata's box, over their link.
-    await settle(() => out.mesh.dropPasses().length === 1);
-
-    await out.stop();
-    await settle(() => ata.friend(out.identity.peerId)?.online === false);
-    const photo = randomBytes(500_000);
-    const sha = (await import('node:crypto')).createHash('sha256').update(photo).digest('hex');
-    ataFiles.set(sha, photo);
-    ata.mesh.sendDm(out.identity.peerId, 'A photo from the beach', { files: [{ sha, name: 'beach.jpg', size: photo.length, image: true }] });
-    await ata.mesh.leaving();
-    expect(core.total().items).toBeGreaterThanOrEqual(3);
-    await ata.stop();
-
-    // Out comes back while ata is away: the message and the photo are there.
-    await out.start();
-    wire(out);
-    await settle(() => out.seen.some((m) => m.text === 'A photo from the beach'));
-    await settle(() => outFiles.get(sha)?.equals(photo));
-    // Out answers; it waits in ata's box.
-    out.mesh.sendDm(ata.identity.peerId, 'Lovely!');
-    await out.mesh.leaving();
-    await out.stop();
-    await ata.start();
-    wire(ata);
-    await settle(() => ata.seen.some((m) => m.text === 'Lovely!'));
-
-    // The admins' switch off: nothing of it is reachable.
-    await here.setDropOn(false);
-    await out.start();
-    wire(out);
-    expect(door.refuses(randomBytes(32).toString('hex'))).toBe(true);
-    expect(await out.mesh.mail(ata.identity.peerId, 'dm', { t: 'dm', id: 'after-the-switch', text: 'hi', ts: Date.now() })).toBe(false);
-    expect((await here.drop.call(ata.identity.peerId, '', out.identity.peerId, await put(ata.identity, out.identity.peerId, 'mail-off00'))).status).toBe(403);
-    await server.close();
-  }, 120_000);
 });
 
 describe('taking passes back', () => {

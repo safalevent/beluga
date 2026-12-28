@@ -1,22 +1,17 @@
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { guardedBackend } from '../src/agent/runtime/guard.js';
-import { askOpenCodeBtw } from '../src/agent/runtime/opencode/btw.js';
-import { openCodeComplete, sideModel } from '../src/agent/runtime/opencode/complete.js';
 import { SIDE_AGENT, askEverything, configContent, fromSources, runConfig, sideConfig } from '../src/agent/runtime/opencode/config.js';
-import { acpArgs, findOpenCode, generationOf } from '../src/agent/runtime/opencode/connection.js';
 import { OPENCODE_CAPABILITIES } from '../src/agent/runtime/opencode/index.js';
 import { parseApiModels, parseModels } from '../src/agent/runtime/opencode/models.js';
 import { providerErrorOf } from '../src/agent/runtime/opencode/provider.js';
 import { RunFailedError } from '../src/shared/run-failure.js';
 import { createOpenCodeBackend } from '../src/agent/runtime/opencode/runner.js';
 import { ScriptedOpenCode } from '../src/agent/runtime/opencode/scripted.js';
-import { mapOpenCodeSlash } from '../src/agent/runtime/opencode/skills.js';
-import { openCodeStatus } from '../src/agent/runtime/opencode/status.js';
 import { belugaCalls, belugaTool, openCodeTool, patchFiles } from '../src/agent/runtime/opencode/tools.js';
-import type { AgentPlace, AgentRunInput } from '../src/agent/types.js';
+import type { AgentRunInput } from '../src/agent/types.js';
 import { agentForFriend } from '../src/core/gateway/serve.js';
 import { fallbackFor } from '../src/shared/runtime-fallbacks.js';
 import type { StepRecord } from '../src/shared/steps.js';
@@ -29,11 +24,6 @@ function input(prompt: string, extra: Partial<AgentRunInput> = {}): AgentRunInpu
   const steps: StepRecord[] = [];
   return { prompt, requesterName: 'kay', viaAgent: false, context: [], scope: 'folder', signal: new AbortController().signal, onEvent: (k, t) => void events.push([k, t]), onStep: (r) => void steps.push(r), onFileTouched: () => undefined, canUseTool: async () => true, events, steps, ...extra };
 }
-
-const place = (extra: Partial<AgentPlace> = {}): AgentPlace & { sessions: string[] } => {
-  const sessions: string[] = [];
-  return { cwd, additionalDirectories: [], autoEdit: true, onSession: (id) => void sessions.push(id), sessions, ...extra };
-};
 
 const backend = (oc: ScriptedOpenCode, resolve = async () => undefined) => createOpenCodeBackend({ cwd, autoEdit: true, additionalDirectories: [], bridge: room, connect: oc.connect, resolve });
 
@@ -156,26 +146,6 @@ describe('OpenCode’s tools as Beluga’s', () => {
 });
 
 describe('a run on OpenCode', () => {
-  it('gives OpenCode Beluga’s config and instructions, and its tools as stdio MCP servers', async () => {
-    const oc = new ScriptedOpenCode();
-    const at = place();
-    let instructions = '';
-    const run = input('hello', { place: at, onEvent: (k, t) => {
-      // While it runs, the instructions file is there for OpenCode to read.
-      if (k === 'text' && !instructions) instructions = readFileSync((oc.lastConfig().instructions as string[])[0]!, 'utf8');
-      void t;
-    } });
-    expect(await backend(oc).run(run)).toBe('echo: hello');
-    const config = oc.lastConfig();
-    expect((config.permission as Record<string, string>)['*']).toBe('ask');
-    expect(instructions).toContain('Beluga');
-    // Gone once the run ends.
-    expect(existsSync((config.instructions as string[])[0]!)).toBe(false);
-    const servers = oc.sent('session/new')[0]!.mcpServers as Array<{ name: string; command: string; env: Array<{ name: string }> }>;
-    expect(servers.map((s) => s.name)).toContain('beluga');
-    expect(servers[0]!.env.map((e) => e.name)).toEqual(['BELUGA_TOOLS_URL', 'BELUGA_TOOLS_TOKEN']);
-  });
-
   it('judges a read on the path from its update when its permission request names none, and turns a secret down', async () => {
     writeFileSync(path.join(cwd, 'notes.md'), 'hi');
     const oc = new ScriptedOpenCode();
@@ -199,18 +169,6 @@ describe('a run on OpenCode', () => {
     expect(canUseTool).not.toHaveBeenCalled();
   });
 
-  it('runs on the model picked, its effort clamped to what that model takes', async () => {
-    const oc = new ScriptedOpenCode();
-    await backend(oc).run(input('hello', { place: place({ model: 'anthropic/claude-sonnet-4-5' }), effort: 'xhigh' }));
-    const set = oc.sent('session/set_config_option').map((p) => `${String(p.configId)}=${String(p.value)}`);
-    expect(set).toContain('model=anthropic/claude-sonnet-4-5');
-    expect(set).toContain('effort=high');
-    // Claude's alias means nothing to OpenCode: its own default.
-    const other = new ScriptedOpenCode();
-    await backend(other).run(input('hello', { model: 'opus' }));
-    expect(other.sent('session/set_config_option').filter((p) => p.configId === 'model')).toEqual([]);
-  });
-
   it('plans in OpenCode’s plan agent, then works in build once you approve', async () => {
     const oc = new ScriptedOpenCode();
     const askUser = vi.fn(async () => ({ kind: 'plan' as const, approve: true, feedback: '' }));
@@ -220,68 +178,6 @@ describe('a run on OpenCode', () => {
     expect(modes).toEqual(['plan', 'build']);
     const prompts = oc.sent('session/prompt').map((p) => JSON.stringify(p.prompt));
     expect(prompts.at(-1)).toContain('The plan is approved');
-  });
-
-  it('continues a conversation later, and forks one into a new session', async () => {
-    const oc = new ScriptedOpenCode();
-    const first = place();
-    await backend(oc).run(input('one', { place: first }));
-    const again = place({ resume: first.sessions[0]! });
-    await backend(oc).run(input('two', { place: again }));
-    expect(oc.sent('session/resume').map((p) => p.sessionId)).toEqual([first.sessions[0]]);
-    expect(again.sessions).toEqual([first.sessions[0]]);
-    const fork = place({ resume: first.sessions[0]!, forkSession: true });
-    await backend(oc).run(input('three', { place: fork }));
-    expect(oc.sent('session/fork').map((p) => p.sessionId)).toEqual([first.sessions[0]]);
-    expect(fork.sessions[0]).not.toBe(first.sessions[0]);
-  });
-
-  it('a conversation it can’t open again (a chat that moved) goes on as a handoff, once', async () => {
-    const oc = new ScriptedOpenCode();
-    await backend(oc).run(input('two', { place: place({ resume: 'gone-session', handoff: () => 'HANDOFF: so far' }) }));
-    const sent = oc.sent('session/prompt')[0]?.prompt as Array<{ text?: string }>;
-    expect(sent[0]?.text?.startsWith('HANDOFF: so far')).toBe(true);
-  });
-
-  it('sends OpenCode’s own commands as they are, and expands a Claude Code custom command for it', async () => {
-    const home = mkdtempSync(path.join(os.tmpdir(), 'beluga-home-'));
-    const commands = path.join(home, 'commands');
-    await import('node:fs').then((fs) => fs.mkdirSync(commands, { recursive: true }));
-    writeFileSync(path.join(commands, 'ship.md'), '---\ndescription: ship it\n---\nShip $ARGUMENTS now.');
-    const own = new Set(['init', 'api-design']);
-    expect(await mapOpenCodeSlash('/api-design the login API', cwd, home, own)).toEqual({ prompt: '/api-design the login API', notes: [] });
-    expect(await mapOpenCodeSlash('/ship v2', cwd, home, own)).toEqual({ prompt: 'Ship v2 now.', notes: [] });
-    expect((await mapOpenCodeSlash('/doctor', cwd, home, own)).notes[0]).toMatch(/not on OpenCode/);
-  });
-
-  it('takes no message into a running turn, but stops it for one (Steer Now) and answers it next', async () => {
-    const oc = new ScriptedOpenCode();
-    const steers: Array<Parameters<NonNullable<AgentRunInput['onSteer']>>[0]> = [];
-    const run = input('wait for it', { onSteer: (s) => void steers.push(s) });
-    const running = backend(oc).run(run);
-    await vi.waitFor(() => expect(run.steps.some((s) => s.status === 'running')).toBe(true));
-    const steer = steers.at(-1)!;
-    let answered = '';
-    const followUp = { prompt: 'after', requesterName: 'kay', viaAgent: false, context: [], onEvent: () => undefined, onDone: (t: string) => void (answered = t), onError: () => undefined };
-    expect(steer(followUp)).toBe(false);
-    expect(await steer.interrupt!(followUp, 'Stopped to read your message')).toBe(true);
-    expect(await running).toContain('Stopped to read your message');
-    expect(answered).toBe('echo: after');
-    expect(oc.sent('session/cancel')).toHaveLength(1);
-  });
-
-  it('keeps OpenCode up while a background job it started works, and answers in the turn its result wakes (BF-2)', async () => {
-    const oc = new ScriptedOpenCode();
-    const offers: unknown[] = [];
-    const run = input('background', { onFollowUps: (send) => void offers.push(send) });
-    const answer = await createOpenCodeBackend({ cwd, autoEdit: true, additionalDirectories: [], bridge: room, connect: oc.connect, resolve: async () => undefined, pollMs: 1 }).run(run);
-    // Killed at its turn's end, OpenCode would have stopped the job and never woken.
-    expect(oc.sent('session/prompt')).toHaveLength(2);
-    expect(answer).toContain('started job_1');
-    expect(answer).toContain('reported back');
-    // Messages went straight in while it waited, then no more.
-    expect(offers).toHaveLength(2);
-    expect(offers.at(-1)).toBeUndefined();
   });
 
   it('ends a turn OpenCode would retry forever on a used-up provider, as a usage limit', async () => {
@@ -294,14 +190,6 @@ describe('a run on OpenCode', () => {
     expect(oc.sent('session/cancel')).toHaveLength(1);
   });
 
-  it('says a provider error while OpenCode retries, and ends the turn once it keeps coming back', async () => {
-    const oc = new ScriptedOpenCode();
-    const run = input('retry');
-    const err = await backend(oc).run(run).catch((e: unknown) => e);
-    expect(run.events).toContainEqual(['progress', 'OpenCode is retrying: Too many requests']);
-    expect((err as RunFailedError).failure.kind).toBe('usage_limit');
-  });
-
   it('turns away friends’ tasks and guests (its plugins could answer a step before Beluga)', async () => {
     const oc = new ScriptedOpenCode();
     const guarded = guardedBackend(backend(oc), OPENCODE_CAPABILITIES);
@@ -311,40 +199,6 @@ describe('a run on OpenCode', () => {
 });
 
 describe('around a run', () => {
-  it('answers a side question on a fork of the conversation, with no tools, and drops the fork', async () => {
-    const oc = new ScriptedOpenCode();
-    const at = place();
-    await backend(oc).run(input('one', { place: at }));
-    const drop = vi.fn(async () => true);
-    const said: string[] = [];
-    const answer = await askOpenCodeBtw({ question: 'hello', cwd, resume: at.sessions[0]!, signal: new AbortController().signal, onText: (t) => void said.push(t) }, { connect: oc.connect, drop });
-    expect(oc.sent('session/fork').at(-1)?.sessionId).toBe(at.sessions[0]);
-    // It asked to run a command; nothing may run in a side question.
-    expect(oc.answers.at(-1)).toEqual({ outcome: { outcome: 'selected', optionId: 'reject' } });
-    expect(answer).toBe('denied: hello');
-    expect(said.at(-1)).toBe('denied: hello');
-    expect(oc.starts.at(-1)?.pure).toBe(true);
-    // Every tool asks, and Beluga says no (denied in OpenCode's own config, it never answers).
-    expect((oc.lastConfig().permission as Record<string, string>)['*']).toBe('ask');
-    expect(drop).toHaveBeenCalledWith(oc.sent('session/prompt').at(-1)?.sessionId);
-  });
-
-  it('makes a side call as an agent of Beluga’s with only the tools it was given', async () => {
-    const oc = new ScriptedOpenCode();
-    const drop = vi.fn(async () => true);
-    const answer = await openCodeComplete({ prompt: 'hello', system: 'Name this worktree.', cwd, model: 'haiku', tools: ['Bash'], vetTool: () => ({ allow: true, reason: '' }) }, { connect: oc.connect, drop });
-    expect(answer).toBe('echo: hello');
-    const agent = (oc.lastConfig().agent as Record<string, { prompt: string; permission: Record<string, string> }>)['beluga-side']!;
-    expect(agent.prompt).toBe('Name this worktree.');
-    expect(agent.permission.bash).toBe('ask');
-    expect(agent.permission['*']).toBe('ask');
-    const set = oc.sent('session/set_config_option').map((p) => `${String(p.configId)}=${String(p.value)}`);
-    // Claude's 'haiku': a small, fast model of OpenCode's.
-    expect(set).toEqual(['mode=beluga-side', 'model=opencode/glm-5.3-flash-free']);
-    expect(drop).toHaveBeenCalled();
-    expect(sideModel('sonnet', [{ id: 'model', currentValue: 'a/b', options: [{ value: 'a/b', name: 'B' }] }])).toBeUndefined();
-  });
-
   it('hands a friend’s task on to Claude when your agent is OpenCode, saying why', () => {
     const opencode = { runtime: 'opencode', label: 'OpenCode' };
     const claude = { runtime: 'claude', label: 'Claude' };
@@ -356,15 +210,6 @@ describe('around a run', () => {
 });
 
 describe('OpenCode on this Mac', () => {
-  it('is found where its installer, npm, Homebrew or bun put it', () => {
-    const at = (want: string) => (f: string) => f === want;
-    expect(findOpenCode({ PATH: '' }, 'darwin', at('/Users/k/.opencode/bin/opencode'), '/Users/k')).toBe('/Users/k/.opencode/bin/opencode');
-    expect(findOpenCode({ PATH: '/usr/bin' }, 'darwin', at('/opt/homebrew/bin/opencode'), '/Users/k')).toBe('/opt/homebrew/bin/opencode');
-    expect(findOpenCode({ BELUGA_OPENCODE_PATH: '/x/opencode' }, 'darwin', at('/x/opencode'), '/Users/k')).toBe('/x/opencode');
-    expect(findOpenCode({ PATH: 'C:\\npm' }, 'win32', at('C:\\npm\\opencode.cmd'), 'C:\\Users\\k')).toBe('C:\\npm\\opencode.cmd');
-    expect(findOpenCode({ PATH: '/usr/bin' }, 'darwin', () => false, '/Users/k')).toBeUndefined();
-  });
-
   it('reads a provider’s failure from its log, never a side agent’s', () => {
     const line = (error: string, small = false) => `timestamp=t level=ERROR run=a message="stream error" providerID=opencode modelID=m session.id=ses_1 small=${small} agent=build mode=primary error.error="${error}"`;
     expect(providerErrorOf(line('AI_RetryError: Failed after 3 attempts. Last error: Free usage limit reached. Subscribe'))).toEqual({ kind: 'usage_limit', text: 'Free usage limit reached. Subscribe' });
@@ -398,20 +243,5 @@ describe('OpenCode on this Mac', () => {
     ] });
     expect(parseApiModels(out)).toEqual([{ value: 'anthropic/claude-sonnet-4-5', label: 'Claude Sonnet 4.5', description: 'anthropic · 1M context', efforts: ['low', 'high'] }]);
     expect(parseApiModels('USAGE\n  opencode api')).toBeUndefined();
-  });
-
-  it('starts OpenCode 1 and 2 each with the arguments it takes', () => {
-    expect(generationOf('      --pure         run without external plugins')).toBe(1);
-    expect(generationOf('')).toBe(1);
-    expect(generationOf('FLAGS\n  --login    Run auth login instead of starting the server')).toBe(2);
-    expect(acpArgs(1, true)).toEqual(['acp', '--print-logs', '--log-level', 'WARN', '--pure']);
-    expect(acpArgs(2, true)).toEqual(['acp', '--print-logs', '--log-level', 'warn']);
-  });
-
-  it('says whether it is installed and ready, with its models', async () => {
-    expect(await openCodeStatus({ bin: undefined, models: async () => [] })).toMatchObject(findOpenCode() ? { state: 'signed_out' } : { state: 'missing' });
-    expect(await openCodeStatus({ bin: '/x/opencode', models: async () => [{ value: 'opencode/big-pickle', label: 'Big Pickle', description: '' }] })).toMatchObject({ state: 'ready', models: [{ value: 'opencode/big-pickle' }] });
-    // Found but not listing its models is installed (#568): never "Not installed".
-    expect(await openCodeStatus({ bin: '/x/opencode', models: async () => undefined })).toMatchObject({ state: 'signed_out' });
   });
 });

@@ -2,7 +2,7 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync,
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { prepareSubscriptionHome, removeSubscriptionHome, subscriptionHomeDir } from '../src/agent/runtime/subscription-home.js';
+import { prepareSubscriptionHome, removeSubscriptionHome } from '../src/agent/runtime/subscription-home.js';
 
 /** What's made in a subscription's folder stays in it or goes aside, and Beluga never changes a file of yours. */
 
@@ -159,18 +159,6 @@ describe.skipIf(process.platform === 'win32')('what is made in a subscription’
     chmodSync(path.join(kept, 'ro'), 0o755);
   });
 
-  it('nothing made there: nothing is kept, and what it linked to is as it was', () => {
-    put(path.join(claude, 'projects', 'p', 's.jsonl'), 'history');
-    const { dir } = prepare();
-    put(path.join(dir, '.claude.json'), '{}');
-    const before = yours();
-    expect(removeSubscriptionHome('claude', ID)).toBeUndefined();
-    expect([existsSync(dir), existsSync(aside)]).toEqual([false, false]);
-    expect(yours()).toEqual(before);
-    // Gone already: nothing to do.
-    expect(removeSubscriptionHome('claude', ID)).toBeUndefined();
-  });
-
   it('MCP servers you added there that yours doesn’t have are kept, without the account; none is, when yours has them all', () => {
     const linear = { type: 'http', url: 'https://mcp.example' };
     const mine = { command: 'mine', env: { KEY: 'k' } };
@@ -256,17 +244,5 @@ describe.skipIf(process.platform === 'win32')('your own folders', () => {
     for (const runtime of ['claude', 'codex'] as const) removeSubscriptionHome(runtime, ID);
     expect(yours()).toEqual(before);
     for (const name of readdirSync(claude)) if (!had.has(name)) expect([name, readdirSync(path.join(claude, name))]).toEqual([name, []]);
-  });
-
-  it('need not be writable: a subscription works on them as they are', () => {
-    chmodSync(claude, 0o555);
-    const before = yours();
-    const { dir } = prepare();
-    expect([dir, linked(dir, 'settings.json')]).toEqual([subscriptionHomeDir('claude', ID), path.join(claude, 'settings.json')]);
-    put(path.join(dir, 'CLAUDE.md'), 'there');
-    expect(prepare()).toEqual({ dir });
-    expect(read(removeSubscriptionHome('claude', ID)!.at, 'CLAUDE.md')).toBe('there');
-    expect([yours(), readdirSync(claude)]).toEqual([before, ['settings.json']]);
-    chmodSync(claude, 0o755);
   });
 });

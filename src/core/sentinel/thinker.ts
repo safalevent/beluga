@@ -3,6 +3,7 @@ import { runAsAsker } from '../client-context.js';
 import { nextDayAt, timeText, wallTime } from './clock.js';
 import { botChannel, botOf, isNewborn } from './bot.js';
 import type { BotVoice } from './bot-voice.js';
+import { givesWay } from './bot-tips.js';
 import type { SentinelChats } from './chat.js';
 import type { RunFolders } from './files.js';
 import { ASK_HOLDS_MS, type Decision, type Failed, type MomentInput, PLAN_FULL, allowed, aboutMoments, doesLine, dueMoments, freeAt, metMoments, momentLine, momentOf, neverIdle, refused, thoughtBrief, undecided, withMoment, withThought, withoutMoment } from './mind.js';
@@ -139,7 +140,7 @@ export class Thinker {
   /** A question of its waits for you: it doesn't come with the next one yet. */
   private holds(s: Sentinel, now: number): boolean {
     const ask = this.deps.chats.askOf(s.id);
-    return ask !== undefined && now - ask.at < ASK_HOLDS_MS;
+    return ask !== undefined && !givesWay(ask) && now - ask.at < ASK_HOLDS_MS;
   }
 
   /** It noticed something about itself: it thinks about it now, when it may. → whether it does. */

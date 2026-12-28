@@ -10,6 +10,7 @@ import { webConfigPath } from '../src/daemon/web-access.js';
 import { DOWNLOAD_TTL_MS, WebFiles, safeName, uploadsDir } from '../src/daemon/web-files.js';
 import { webSessionsPath } from '../src/daemon/web-sessions.js';
 import { SocketClient } from '../src/ipc/socket-client.js';
+import './no-public-peers.js';
 import { type Reply, builtUi, get } from './web-helpers.js';
 
 function send(port: number, urlPath: string, body: Buffer | string, headers: Record<string, string>): Promise<Reply> {

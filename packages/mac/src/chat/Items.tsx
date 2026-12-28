@@ -586,7 +586,7 @@ function TurnCard({
   // What it asked other people's Claudes: a finished one is history, kept with the steps (BLG-1461).
   const openTasks = tasks?.filter((t) => !isFinal(t.state)) ?? [];
   const doneTasks = tasks?.filter((t) => isFinal(t.state)) ?? [];
-  const hasSteps = item.steps.length > 0 || item.subagents.length > 0 || doneTasks.length > 0;
+  const hasSteps = item.steps.length > 0 || Boolean(item.joined) || item.subagents.length > 0 || doneTasks.length > 0;
   // While a step runs, that step is the turn's one "now" row (live dot, its time and the turn's):
   // the working line would only say the same thing again, so it's left out (BLG-1429).
   const ownsLine = working?.id === item.id && !quietWorking;

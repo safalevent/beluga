@@ -13,8 +13,9 @@ import { SavedSentinelSchema } from './schema.js';
  * one computer.
  *
  * What goes along is the sentinel itself, its on/off and why Beluga paused it, and its project by
- * name and origin (each computer has its own project ids). Its runs, failures in a row, what its
- * trigger saw last and a webhook's secrets stay on each computer. Merging:
+ * name and origin (each computer has its own project ids). Its runs, numbers and files go in
+ * stores of their own (mirror.ts). Failures in a row, what its trigger saw last and a webhook's
+ * secrets stay on each computer. Merging:
  *
  *  - the sentinel: the later change wins (`updatedAt`; the same moment, the higher digest);
  *  - a delete: a tombstone, which wins over a change made before it;
@@ -43,7 +44,7 @@ export const SentinelItem = z.union([
 ]);
 export type SentinelItem = z.infer<typeof SentinelItem>;
 
-const TombstoneFile = z.object({ v: z.literal(1), gone: z.record(Id, Ts) });
+const TombstoneFile = z.object({ v: z.literal(1), gone: z.record(Id, Ts), came: z.array(Id).max(2_000).optional().catch(undefined) });
 
 /** What a computer of yours can keep in step: never one that belongs to this computer only. */
 export function syncable(s: Sentinel): boolean {
@@ -84,6 +85,8 @@ export interface SentinelChange {
 export class SentinelSync implements SyncStore {
   readonly name = SENTINELS_STORE;
   private gone: Record<string, number>;
+  /** The ones made on another computer of yours. Undefined: a Beluga from before didn't write it down. */
+  private came: ReadonlySet<string> | undefined;
 
   constructor(
     private readonly port: SentinelSyncPort,
@@ -93,6 +96,7 @@ export class SentinelSync implements SyncStore {
   ) {
     const parsed = dir ? TombstoneFile.safeParse(readJson(this.file)) : undefined;
     this.gone = parsed?.success ? parsed.data.gone : {};
+    this.came = parsed?.success && !parsed.data.came ? undefined : new Set(parsed?.success ? parsed.data.came : []);
   }
 
   private get file(): string {
@@ -102,6 +106,18 @@ export class SentinelSync implements SyncStore {
   /** A sentinel deleted here: remembered, so your other computers delete it too. */
   removed(id: string): void {
     this.setGone({ ...this.gone, [id]: this.now() });
+  }
+
+  /** Whether it was made on another computer of yours. */
+  cameHere(id: string): boolean {
+    return this.came?.has(id) ?? false;
+  }
+
+  /** From before that was written down: what never ran here is taken to be from another one. */
+  noteBefore(ranHere: (id: string) => boolean): void {
+    if (this.came) return;
+    this.came = new Set(this.port.list().filter((s) => syncable(s) && !ranHere(s.id)).map((s) => s.id));
+    this.save();
   }
 
   versions(): Map<string, string> {
@@ -163,6 +179,7 @@ export class SentinelSync implements SyncStore {
     }
     if (deletedAt !== undefined) this.setGone(withoutKey(this.gone, item.id));
     const place = this.placeOf(item.project);
+    if (!here) this.noteCame(item.id);
     this.port.put({ ...portableOnly(theirs), ...place, failures: here?.failures ?? 0, ...(slot !== undefined ? { lastScheduledAt: slot } : {}) });
   }
 
@@ -180,7 +197,16 @@ export class SentinelSync implements SyncStore {
       .sort((a, b) => b[1] - a[1])
       .slice(0, MAX_TOMBSTONES);
     this.gone = Object.fromEntries(kept);
-    if (this.dir) writeJson(this.file, { v: 1, gone: this.gone });
+    this.save();
+  }
+
+  private noteCame(id: string): void {
+    this.came = new Set([...(this.came ?? []), id].slice(-MAX_TOMBSTONES));
+    this.save();
+  }
+
+  private save(): void {
+    if (this.dir) writeJson(this.file, { v: 1, gone: this.gone, ...(this.came ? { came: [...this.came] } : {}) });
   }
 }
 

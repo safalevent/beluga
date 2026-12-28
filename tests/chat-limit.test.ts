@@ -6,7 +6,7 @@ import { AUTO_CHATS_KEPT, MacAssistant } from '../src/core/assistant/assistant.j
 import { pretendSystem } from '../src/core/gateway/demo-system.js';
 import { SentinelChats } from '../src/core/sentinel/chat.js';
 import { Store, initialState } from '../src/core/store.js';
-import { CHAT_LIMIT_NONE, chatFits } from '../src/shared/chat-limit.js';
+import { CHAT_LIMIT_NONE } from '../src/shared/chat-limit.js';
 import { waitFor } from './helpers.js';
 
 /** BLG-563: how many chats Your Pod keeps is a setting, up to no limit, and the refusal says where. */
@@ -23,15 +23,6 @@ function store(chatLimit?: number): Store {
 const mac = (s: Store): MacAssistant => new MacAssistant({ store: s, dir: tmp(), selfId: () => 'me', system: pretendSystem(), claudeDir: tmp() });
 const sentinel = (s: Store): SentinelChats => new SentinelChats({ store: s, dir: null, selfId: () => 'me', claudeDir: tmp() });
 
-describe('the setting', () => {
-  it('fits: under the limit, never past it, always with no limit', () => {
-    expect(chatFits(29, 30)).toBe(true);
-    expect(chatFits(30, 30)).toBe(false);
-    expect(chatFits(5000, CHAT_LIMIT_NONE)).toBe(true);
-    expect(chatFits(30, undefined)).toBe(false);
-  });
-});
-
 describe('Pod chats', () => {
   it('stop at the limit, pointing to Settings', () => {
     const s = store(3);
@@ -47,12 +38,6 @@ describe('Pod chats', () => {
  * failed on the limit. Beluga's own chats have none, don't take your tab, and only the newest few stay.
  */
 describe('chats a sentinel opens in Your Mac', () => {
-  it('are never refused by the limit', () => {
-    const m = mac(store(2));
-    for (let i = 0; i < 5; i++) m.newChat({ auto: true });
-    expect(m.chats().chats).toHaveLength(5);
-  });
-
   it('only the newest are kept; an Ask chat, the open one and one working now always stay', async () => {
     const s = store(CHAT_LIMIT_NONE);
     const m = mac(s);

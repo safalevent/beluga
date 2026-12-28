@@ -31,8 +31,9 @@ export function useFriendItems(): (item: Sentinel) => ActionItem[] {
   const stop = useStopSharing();
   return (item) => {
     const share = shares.find((x) => x.sentinelId === item.id);
-    if (share) return [{ label: share.offered ? `Take Back the Offer to ${share.name}…` : 'Stop Sharing…', icon: 'people', hint: share.home ? `With ${share.name}` : `${share.name}’s`, separate: true, onSelect: () => stop(item, share) }];
+    const give: ActionItem = { label: 'Share with a Friend…', icon: 'people', hint: 'Clone it for them, or mirror it', separate: true, onSelect: () => openSheet({ kind: 'share_whale', sentinelId: item.id }) };
+    if (share) return [...(share.home && item.steps.length ? [give] : []), { label: share.offered ? `Take Back the Offer to ${share.name}…` : 'Stop Sharing…', icon: 'people', hint: share.home ? `With ${share.name}` : `${share.name}’s`, separate: !share.home, onSelect: () => stop(item, share) }];
     if (item.from || item.friend || item.askedBy || !item.steps.length) return [];
-    return [{ label: 'Share with a Friend…', icon: 'people', hint: 'One whale for both of you', separate: true, onSelect: () => openSheet({ kind: 'share_whale', sentinelId: item.id }) }];
+    return [give];
   };
 }

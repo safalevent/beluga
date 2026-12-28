@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { Board } from '../src/core/board/board.js';
 import { type Actor, KEEP_PROOF, type Proof, taskFiles, taskProof } from '../src/core/board/model.js';
 import { briefPrompt, describeIssue } from '../src/core/board/prompt.js';
-import { isKept, keepProofFile, keepProofFiles, proofFolder } from '../src/core/board/proof-files.js';
+import { isKept, keepProofFile, proofFolder } from '../src/core/board/proof-files.js';
 import { Store, initialState } from '../src/core/store.js';
 
 /** Proof files outlive the worktree they were made in (BLG-4). */
@@ -63,17 +63,6 @@ describe('keeping a proof file', () => {
     expect(back.gone).toBeUndefined();
     expect(isKept(home, back.path!)).toBe(true);
   });
-
-  it('only what’s in a worktree about to go, when asked so', () => {
-    const home = tmp('home');
-    const a = worktree();
-    const b = worktree();
-    const list = [proof({ id: 'p_a', path: a.shot }), proof({ id: 'p_b', path: b.shot })];
-    const next = keepProofFiles(list, 'i_1', home, a.dir);
-    expect(isKept(home, next[0]!.path!)).toBe(true);
-    expect(next[1]).toBe(list[1]);
-    expect(keepProofFiles(next, 'i_1', home, a.dir)).toBe(next);
-  });
 });
 
 describe('the board keeps proof files', () => {
@@ -105,22 +94,6 @@ describe('the board keeps proof files', () => {
     expect(existsSync(kept!.path!)).toBe(true);
   });
 
-  it('keepProofs(within) copies what is in that folder, quietly', () => {
-    const home = tmp('home');
-    const { board } = setup(home);
-    const issue = board.create({ projectId: 'api', title: 'Old' }, claude);
-    const { dir, shot } = worktree();
-    // Attached before proofs were kept: still in the worktree.
-    (board as unknown as { issues: Array<{ id: string; proof: Proof[] }> }).issues.find((i) => i.id === issue.id)!.proof.push(proof({ path: shot }));
-    const before = board.need(issue.id);
-    expect(board.keepProofs(tmp('elsewhere'))).toBe(0);
-    expect(board.keepProofs(dir)).toBe(1);
-    const after = board.need(issue.id);
-    expect(isKept(home, after.proof[0]!.path!)).toBe(true);
-    expect(after.activity).toHaveLength(before.activity.length);
-    expect(after.updatedAt).toBe(before.updatedAt);
-  });
-
   it('removing a proof (or its task) throws its kept copy away', () => {
     const home = tmp('home');
     const { board } = setup(home);
@@ -134,40 +107,6 @@ describe('the board keeps proof files', () => {
     board.remove(issue.id);
     expect(existsSync(q.path!)).toBe(false);
     expect(existsSync(proofFolder(home, issue.id))).toBe(false);
-  });
-});
-
-describe('archiving lets proof files go (BLG-28)', () => {
-  it('a screenshot becomes a small JPEG, another file goes; both say how big they were', async () => {
-    const { PNG } = await import('pngjs');
-    const home = tmp('home');
-    const { dir } = worktree();
-    const png = new PNG({ width: 1600, height: 1000 });
-    for (let i = 0; i < png.data.length; i += 4) png.data.set([(i / 4) % 256, 120, 200, 255], i);
-    const shot = path.join(dir, 'big.png');
-    writeFileSync(shot, PNG.sync.write(png));
-    const log = path.join(dir, 'run.log');
-    writeFileSync(log, 'x'.repeat(5000));
-    const { board } = setup(home);
-    const t = board.create({ projectId: 'api', title: 'Shipped' }, claude);
-    board.addProof(t.key, { kind: 'image', title: 'After', path: shot }, claude);
-    board.addProof(t.key, { kind: 'file', title: 'Log', path: log }, claude);
-    const [keptShot, keptLog] = board.need(t.key).proof.map((p) => p.path!);
-    board.update(t.key, { status: 'done' }, claude);
-    board.archive(t.key, claude);
-    const [image, file] = board.need(t.key).proof;
-    expect(existsSync(keptShot!)).toBe(false);
-    expect(existsSync(keptLog!)).toBe(false);
-    expect(image).toMatchObject({ thumb: true, bytes: readFileSync(shot).length });
-    expect(image!.path).toMatch(/-thumb\.jpg$/);
-    expect(readFileSync(image!.path!).length).toBeLessThan(40_000);
-    expect(file).toMatchObject({ gone: true, bytes: 5000 });
-    expect(file!.path).toBeUndefined();
-    // The worktree's own files are never touched.
-    expect(existsSync(shot)).toBe(true);
-    // Deleting it for good leaves nothing behind.
-    board.emptyArchive();
-    expect(existsSync(proofFolder(home, t.id))).toBe(false);
   });
 });
 

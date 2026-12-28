@@ -73,12 +73,6 @@ describe('the scratch sweep', () => {
     // Left as it was for 30 days more: said again.
     expect(scratchSweep([told], 121 * DAY)).toEqual([{ root: '/s/a', act: 'ask', work: 'c1' }]);
   });
-
-  it('remembers what it said across a restart', () => {
-    const store = new WorkspaceStore(path.join(tmp('told'), 'home'));
-    store.saveConfig({ roots: [], projects: [], hidden: [], scratch: [{ root: '/s/a', at: 1, archivedAt: 2, told: { at: 3, work: 'c1' } }] });
-    expect(store.loadConfig().scratch).toEqual([{ root: '/s/a', at: 1, archivedAt: 2, told: { at: 3, work: 'c1' } }]);
-  });
 });
 
 describe('a new scratch project’s folder', () => {

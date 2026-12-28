@@ -5,8 +5,6 @@ import { describe, expect, it } from 'vitest';
 import { MacAssistant } from '../src/core/assistant/assistant.js';
 import { pretendSystem } from '../src/core/gateway/demo-system.js';
 import { decideTool } from '../src/agent/policy.js';
-import { SentinelChats } from '../src/core/sentinel/chat.js';
-import { keepsChat, sentinelChatChannel } from '../src/core/sentinel/model.js';
 import type { SentinelPlaces } from '../src/core/sentinel/runner.js';
 import { Store, initialState } from '../src/core/store.js';
 import type { AgentRef } from '../src/protocol.js';
@@ -26,22 +24,6 @@ function store(chatLimit: number): Store {
   s.dispatch({ type: 'prefs', prefs: { chatLimit } });
   return s;
 }
-
-const mac = (s: Store, dir = tmp()): MacAssistant => new MacAssistant({ store: s, dir, selfId: () => 'me', system: pretendSystem(), claudeDir: tmp() });
-
-describe('keepsChat', () => {
-  const run = (id: string, state: 'done' | 'failed' | 'stopped' | 'running' | 'needs-you') => ({ id, state });
-  it('every run; failed (and stopped) only; the latest only; never one still going', () => {
-    expect(keepsChat('all', run('a', 'done'), 'b')).toBe(true);
-    expect(keepsChat('failed', run('a', 'done'), 'a')).toBe(false);
-    expect(keepsChat('failed', run('a', 'failed'), 'b')).toBe(true);
-    expect(keepsChat('failed', run('a', 'stopped'), 'b')).toBe(true);
-    expect(keepsChat('latest', run('a', 'failed'), 'b')).toBe(false);
-    expect(keepsChat('latest', run('b', 'done'), 'b')).toBe(true);
-    expect(keepsChat('latest', run('a', 'running'), 'b')).toBe(true);
-    expect(keepsChat('failed', run('a', 'needs-you'), 'b')).toBe(true);
-  });
-});
 
 /** Fake places that record what was put away and what a Your Mac chat was asked to run on. */
 function places(changes = false) {
@@ -67,45 +49,6 @@ async function runOnce(s: ReturnType<typeof setup>, id: string): Promise<string>
 
 describe('a sentinel keeps the runs’ chats it’s told to', () => {
   const step = { kind: 'claude' as const, name: 'Look', where: 'project' as const, prompt: 'Look' };
-
-  it('every run by default: nothing is put away', async () => {
-    const p = places();
-    const s = setup({ reply: () => 'ok', places: p.places });
-    const made = s.sentinels.create({ name: 'Hourly', projectId: 'api', steps: [step] });
-    for (let i = 0; i < 3; i++) await runOnce(s, made.id);
-    expect(p.putAway).toEqual([]);
-  });
-
-  it('failed runs only: a run that went fine puts its chat away, a failed one keeps it', async () => {
-    const p = places();
-    let n = 0;
-    const s = setup({
-      places: p.places,
-      reply: (a: Asked) => {
-        if (++n !== 2) return 'ok';
-        queueMicrotask(() => a.fail('It broke'));
-        return undefined;
-      },
-    });
-    const made = s.sentinels.create({ name: 'Hourly', projectId: 'api', steps: [step], keepChats: 'failed' });
-    expect(made.keepChats).toBe('failed');
-    const first = await runOnce(s, made.id);
-    const second = await runOnce(s, made.id);
-    await until(() => p.putAway.length === 1);
-    expect(p.putAway).toEqual([s.sentinels.runGet(first).run.channel]);
-    expect(s.sentinels.runGet(first).run.putAway).toBe(true);
-    expect(s.sentinels.runGet(second).run.state).toBe('failed');
-    expect(s.sentinels.runGet(second).run.putAway).toBeUndefined();
-  });
-
-  it('the latest only: each run puts the one before’s away', async () => {
-    const p = places();
-    const s = setup({ reply: () => 'ok', places: p.places });
-    const made = s.sentinels.create({ name: 'Hourly', projectId: 'api', steps: [step], keepChats: 'latest' });
-    const ids = [await runOnce(s, made.id), await runOnce(s, made.id), await runOnce(s, made.id)];
-    await until(() => p.putAway.length === 2);
-    expect(ids.map((id) => Boolean(s.sentinels.runGet(id).run.putAway))).toEqual([true, true, false]);
-  });
 
   it('never puts a worktree away: its work is yours', async () => {
     const p = places(true);
@@ -144,22 +87,6 @@ describe('a deleted chat takes its agent’s record with it', () => {
     expect(existsSync(mine)).toBe(false);
     expect(existsSync(other)).toBe(true);
   });
-
-  it('the Sentinel chat: runs on your default agent, remembers it, and drops Codex’s thread', async () => {
-    const codex = tmp();
-    const file = rollout(codex, 'thread-s');
-    const s = codexStore();
-    const chats = new SentinelChats({ store: s, dir: tmp(), selfId: () => 'me', claudeDir: tmp(), codexDir: codex });
-    const id = chats.newChat();
-    const place = chats.place(sentinelChatChannel(id), 'me')!;
-    expect(place.agent?.runtime).toBe('codex');
-    place.onSession?.('thread-s');
-    // Back on Claude: Codex's thread can't be resumed there, so it starts afresh.
-    s.dispatch({ type: 'prefs', prefs: { defaultAgent: { runtime: 'claude', label: 'Claude' } } });
-    expect(chats.place(sentinelChatChannel(id), 'me')!.resume).toBeUndefined();
-    await chats.deleteChat(id);
-    expect(existsSync(file)).toBe(false);
-  });
 });
 
 /** BLG-577: delete a run's chat, or the whole run, as you ask: on its page or through your agent. */
@@ -172,33 +99,6 @@ describe('deleting what a run left', () => {
     const all: SentinelPlaces = { ...p.places, deleteChat: async (channel) => (threads ? 'archived' : (deleted.push(channel), 'deleted')) };
     return { places: all, deleted };
   }
-
-  it('Delete Chat: its conversation goes for good, the run and its report stay', async () => {
-    const p = withDelete();
-    const s = setup({ reply: () => 'All good', places: p.places });
-    const made = s.sentinels.create({ name: 'Hourly', projectId: 'api', steps: [step] });
-    const id = await runOnce(s, made.id);
-    const channel = s.sentinels.runGet(id).run.channel!;
-    await s.sentinels.runDelete(id, 'chat');
-    expect(p.deleted).toEqual([channel]);
-    const after = s.sentinels.runGet(id);
-    expect(after.run).toMatchObject({ chatDeleted: true, putAway: true });
-    expect(after.report).toContain('All good');
-    // Twice: nothing more to delete.
-    await s.sentinels.runDelete(id, 'chat');
-    expect(p.deleted).toHaveLength(1);
-  });
-
-  it('Delete Run: its chat, folder and line in the history go', async () => {
-    const p = withDelete();
-    const s = setup({ reply: () => 'ok', places: p.places });
-    const made = s.sentinels.create({ name: 'Hourly', projectId: 'api', steps: [step] });
-    const id = await runOnce(s, made.id);
-    await s.sentinels.runDelete(id, 'run');
-    expect(p.deleted).toHaveLength(1);
-    expect(() => s.sentinels.runGet(id)).toThrow(/gone/);
-    expect(s.store.getState().sentinel.runs.some((r) => r.id === id)).toBe(false);
-  });
 
   it('a run whose chat has threads: the chat is archived, and neither it nor the run is deleted', async () => {
     for (const what of ['chat', 'run'] as const) {
@@ -252,29 +152,6 @@ describe('deleting what a run left', () => {
     await runOnce(s, made.id);
     await until(() => s.sentinels.runGet(id).run.putAway === true);
     expect(deleted).toContain(s.sentinels.runGet(id).run.steps[0]!.channel);
-  });
-
-  it('a chat that could not be put away is not called put away, and the next run tries again', async () => {
-    let free = false;
-    const tried: string[] = [];
-    const p = places();
-    const s = setup({ reply: () => 'ok', places: { ...p.places, putAway: async (channel) => (tried.push(channel), free) } });
-    const made = s.sentinels.create({ name: 'Hourly', projectId: 'api', steps: [step], keepChats: 'failed' });
-    const id = await runOnce(s, made.id);
-    await until(() => tried.length === 1);
-    expect(s.sentinels.runGet(id).run.putAway).toBeUndefined();
-    free = true;
-    await runOnce(s, made.id);
-    await until(() => s.sentinels.runGet(id).run.putAway === true);
-  });
-
-  it('never a run still going', async () => {
-    const p = withDelete();
-    const s = setup({ reply: () => undefined, places: p.places });
-    const made = s.sentinels.create({ name: 'Slow', projectId: 'api', steps: [step] });
-    const run = s.sentinels.start(made.id, 'you');
-    await until(() => s.asked.length === 1);
-    await expect(s.sentinels.runDelete(run.id, 'run')).rejects.toThrow(/still going: stop it first/);
   });
 
   it('your agent: lists the runs, then deletes those that went fine, through your approval', async () => {

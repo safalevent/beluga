@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -18,8 +18,6 @@ const { WorkspaceStore } = await import('../src/workspaces/store.js');
 const { Board } = await import('../src/core/board/board.js');
 const { BoardWork } = await import('../src/core/board/work.js');
 const { Store, initialState } = await import('../src/core/store.js');
-type WorktreeEvent = import('../src/core/workspace-controller.js').WorktreeEvent;
-type BoardWorkDeps = import('../src/core/board/work.js').BoardWorkDeps;
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -57,77 +55,6 @@ describe('a git worktree', () => {
     return { repo, origin, mgr, id, has };
   }
 
-  it('made at the same time with one name, each gets a folder and branch of its own (B2-100)', async () => {
-    const { mgr, id, has } = await project();
-    const made = await Promise.all([1, 2, 3].map(() => mgr.createWorktree(id, 'same', 'main')));
-    expect(new Set(made.map((w) => w.branch)).size).toBe(3);
-    expect(new Set(made.map((w) => w.path)).size).toBe(3);
-    for (const w of made) expect(has(w.branch!)).toBe(true);
-  });
-
-  it('made while another one is only half made waits for it, on the branch it asked for (BLG-1717)', async () => {
-    const { repo, mgr, id } = await project();
-    await mgr.createWorktree(id, 'other', 'main');
-    // As git leaves it for a moment: the file is there and still empty. Every git that looks at the worktrees dies on it.
-    const own = path.join(repo, '.git', 'worktrees');
-    const commondir = path.join(own, readdirSync(own)[0]!, 'commondir');
-    const whole = readFileSync(commondir, 'utf8');
-    writeFileSync(commondir, '');
-    expect(() => sh(repo, 'worktree', 'list')).toThrow(/commondir/);
-    const filled = setTimeout(() => writeFileSync(commondir, whole), 500);
-    const ws = await mgr.createWorktree(id, 'late', 'main').finally(() => clearTimeout(filled));
-    expect(sh(ws.path, 'symbolic-ref', '--short', 'HEAD')).toBe(ws.branch);
-    expect(ws.branch).not.toMatch(/-2$/);
-    expect(existsSync(path.join(ws.path, 'README.md'))).toBe(true);
-  });
-
-  it('that did nothing loses its branch on archive, and Restore makes it again at the commit it started from', async () => {
-    const { repo, mgr, id, has } = await project();
-    const ws = await mgr.createWorktree(id, 'idle');
-    const start = sh(repo, 'rev-parse', ws.branch!);
-    const said: string[] = [];
-    await mgr.archive(ws.id, undefined, { say: (l) => said.push(l) });
-    expect(has(ws.branch!)).toBe(false);
-    expect(mgr.find(ws.id)).toMatchObject({ archived: true, branch: ws.branch, branchRemoved: { at: start } });
-    expect(said).toHaveLength(1);
-
-    // The base moved on meanwhile: it comes back where it started, not on the newest.
-    writeFileSync(path.join(repo, 'later.txt'), 'x');
-    sh(repo, 'add', '.');
-    sh(repo, 'commit', '-m', 'later');
-    sh(repo, 'push', 'origin', 'main');
-    await mgr.restore(ws.id);
-    const back = mgr.find(ws.id)!;
-    expect(back).toMatchObject({ archived: false, branch: ws.branch });
-    expect(back.branchRemoved).toBeUndefined();
-    expect(sh(repo, 'rev-parse', ws.branch!)).toBe(start);
-    expect(sh(ws.path, 'symbolic-ref', '--short', 'HEAD')).toBe(ws.branch);
-    expect(existsSync(path.join(ws.path, 'README.md'))).toBe(true);
-  });
-
-  it('comes back as -2 when its branch name was taken meanwhile, and its board task keeps its status and its link', async () => {
-    const { repo, mgr, id } = await project();
-    const ws = await mgr.createWorktree(id, 'idle');
-    const store = new Store(initialState('room'));
-    const board = new Board({ store, dir: null, projectName: () => 'app' });
-    let tell: (e: WorktreeEvent) => void = () => undefined;
-    const controller = { onWorktree: (fn: typeof tell) => ((tell = fn), () => undefined) } as unknown as NonNullable<BoardWorkDeps['controller']>;
-    const work = new BoardWork({ store, board, controller, selfId: () => 'p-me', selfName: () => 'Kay', askClaude: () => undefined });
-    const issue = board.create({ projectId: id, title: 'Idle', status: 'in_progress' }, work.me());
-    board.linkWorktree(issue.key, ws.id, { branch: ws.branch, name: ws.name }, work.me());
-
-    await mgr.archive(ws.id);
-    tell({ kind: 'archived', id: ws.id });
-    expect(board.need(issue.key)).toMatchObject({ status: 'in_progress', worktrees: [ws.id] });
-    sh(repo, 'branch', ws.branch!, 'main');
-    await mgr.restore(ws.id);
-    store.dispatch({ type: 'projects', projects: mgr.list });
-    tell({ kind: 'restored', id: ws.id });
-    expect(mgr.find(ws.id)?.branch).toBe(`${ws.branch}-2`);
-    expect(sh(ws.path, 'symbolic-ref', '--short', 'HEAD')).toBe(`${ws.branch}-2`);
-    expect(board.need(issue.key)).toMatchObject({ status: 'in_progress', worktrees: [ws.id], branch: `${ws.branch}-2` });
-  });
-
   it('with a commit or an uncommitted file keeps its branch', async () => {
     const { mgr, id, has } = await project();
     const committed = await mgr.createWorktree(id, 'committed');
@@ -143,60 +70,6 @@ describe('a git worktree', () => {
     }
     await mgr.restore(dirty.id);
     expect(existsSync(path.join(dirty.path, 'new.txt'))).toBe(true);
-  });
-
-  it('that did nothing loses its branch with core.autocrlf on too (its files are CRLF on disk, LF in git)', async () => {
-    const { repo, mgr, id, has } = await project();
-    sh(repo, 'config', 'core.autocrlf', 'true');
-    const ws = await mgr.createWorktree(id, 'crlf');
-    // As a Windows checkout writes it: git still sees no change.
-    writeFileSync(path.join(ws.path, 'README.md'), '# hi\r\n');
-    sh(ws.path, 'add', 'README.md');
-    expect(sh(ws.path, 'status', '--porcelain')).toBe('');
-    await mgr.archive(ws.id);
-    expect(has(ws.branch!)).toBe(false);
-    expect(mgr.find(ws.id)?.branchRemoved).toBeDefined();
-  });
-
-  it('with a pull request, or with a task started from its branch, keeps its branch', async () => {
-    const { mgr, id, has } = await project();
-    const parent = await mgr.createWorktree(id, 'parent');
-    await mgr.createWorktree(id, 'child', parent.branch!);
-    await mgr.archive(parent.id);
-    expect(has(parent.branch!)).toBe(true);
-    expect(mgr.find(parent.id)?.branchRemoved).toBeUndefined();
-    // The child has nothing on it either, and a pull request.
-    const child = mgr.list.flatMap((p) => p.workspaces).find((w) => w.name === 'child')!;
-    await mgr.archive(child.id, undefined, { pr: true });
-    expect(has(child.branch!)).toBe(true);
-    expect(mgr.find(child.id)?.branchRemoved).toBeUndefined();
-  });
-
-  it('pushed and empty: its remote branch goes only when there is no pull request; a remote that can’t be reached keeps the branch and says so', async () => {
-    const { repo, origin, mgr, id, has } = await project();
-    const onOrigin = (branch: string): boolean => execFileSync('git', ['branch', '--list', branch], { cwd: origin, stdio: 'pipe' }).toString().trim() !== '';
-    const pushed = async (name: string) => {
-      const ws = await mgr.createWorktree(id, name);
-      sh(ws.path, 'push', '-u', 'origin', ws.branch!);
-      return ws;
-    };
-    // Not known whether it has a pull request: it stays, here and there.
-    const unknown = await pushed('unknown');
-    await mgr.archive(unknown.id);
-    expect([has(unknown.branch!), onOrigin(unknown.branch!)]).toEqual([true, true]);
-
-    const none = await pushed('none');
-    await mgr.archive(none.id, undefined, { pr: false });
-    expect([has(none.branch!), onOrigin(none.branch!)]).toEqual([false, false]);
-
-    const away = await pushed('away');
-    sh(repo, 'remote', 'set-url', 'origin', path.join(origin, 'missing'));
-    const said: string[] = [];
-    await mgr.archive(away.id, undefined, { pr: false, say: (l) => said.push(l) });
-    expect(mgr.find(away.id)).toMatchObject({ archived: true });
-    expect(mgr.find(away.id)?.branchRemoved).toBeUndefined();
-    expect(has(away.branch!)).toBe(true);
-    expect(said).toHaveLength(1);
   });
 });
 

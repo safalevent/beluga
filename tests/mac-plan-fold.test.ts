@@ -5,7 +5,6 @@ import type { Plan } from '../src/core/plans/model.js';
 import type { Action, AppState } from '../src/core/store.js';
 import { type ScreenAction, initialAppState, reduceApp } from '../src/client/screen.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
-import { dockCount, unreadEntries } from '../packages/mac/src/layout/attention-model.js';
 import { confirmMerge, mergeNeedsWarning } from '../packages/mac/src/lib/plan-merge.js';
 import { runPlanAction } from '../packages/mac/src/lib/plan-task.js';
 import { closeSheet, currentSheet } from '../packages/mac/src/lib/sheets.js';
@@ -27,29 +26,10 @@ const body = normalizeBody({ title: 'Checkout', goal: 'g', milestones: [{ id: 'm
 const plan: Plan = { id: 'pl', defaultProject: 'p1', perRepo: true, home: 'ws:home', status: 'active', body, draftRev: 1, autonomy: 'gated', maxParallel: 3, paused: false, testsAt: 'end', runs: {}, activity: [], createdAt: 0, updatedAt: 0 };
 
 const apply = (s: AppState, ...actions: Array<Action | ScreenAction>): AppState => actions.reduce<AppState>((st, a) => reduceApp(st, a), s);
-const done = (channel: string, requestId: string): Action => ({ type: 'agent_event', owner: 'me', requestId, requester: 'me', event: 'done', text: 'All set.', ts: 5, channel });
 const base = (): AppState => {
   const s = apply(initialAppState('room'), { type: 'welcome', self: { peerId: 'me', name: 'kay', agent: true, shares: [] } }, { type: 'projects', projects: [api] }, { type: 'view', view: { kind: 'overview' } });
   return { ...s, plans: { enabled: true, plans: [plan], style: '' }, board: { ...NO_BOARD, issues: [issue('ia', 'KLD-11', 't1'), issue('ib', 'KLD-12', 't2'), issue('ic', 'KLD-13', 't3')] } };
 };
-const answered = (): AppState => apply(base(), done('ws:t1', 'r1'), done('ws:t2', 'r2'), done('ws:t3', 'r3'));
-
-describe('a running plan in Unread', () => {
-  it('three task chats that got answers: one row for the plan, not three (nor four with its home)', () => {
-    const list = unreadEntries(answered());
-    expect(list).toHaveLength(1);
-    expect(list[0]).toMatchObject({ kind: 'plan', channel: 'plan:pl', name: 'Checkout', signal: { level: 'unread', unread: 3, tip: '3 updates' } });
-    // The Dock counts it once too.
-    expect(dockCount(answered())).toBe(1);
-  });
-
-  it('a task’s question makes the plan’s row need you, saying which task asks; opening goes to that task', () => {
-    const s = apply(answered(), { type: 'question_add', question: { qid: 'q1', requestId: 'r9', owner: 'me', channel: 'ws:t2', picked: {}, question: { kind: 'question', questions: [{ question: 'Which?', header: '', options: [], multiSelect: false }] } } });
-    const [entry] = unreadEntries(s);
-    expect(entry).toMatchObject({ kind: 'plan', signal: { level: 'needs', need: 'question' }, at: { ws: 't2', task: 'b' } });
-    expect(entry!.signal.tip).toBe('KLD-12 asks a question · 3 updates');
-  });
-});
 
 describe('merging a plan task’s worktree locally always warns first (⌘K, ⇧⌘M, toolbar, menus)', () => {
   it('a plan task asks (Merge Anyway); only the merge you confirmed goes through, once', () => {

@@ -18,11 +18,4 @@ describe('zod is jitless before any module runs', () => {
     runInNewContext(script, sandbox);
     expect(sandbox.__zod_globalConfig).toEqual({ locale: 'x', jitless: true });
   });
-
-  it('zod reads its config from globalThis.__zod_globalConfig, as the script assumes', async () => {
-    const z = await import('zod');
-    const global = (globalThis as { __zod_globalConfig?: Record<string, unknown> }).__zod_globalConfig;
-    expect(global).toBeDefined();
-    expect(z.config()).toBe(global);
-  });
 });

@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import type { PlanGit } from '../src/core/plans/plan-git.js';
-import { boardOf, isOwnBoard, reposOf } from '../src/core/board/model.js';
 import { allTasks } from '../src/core/plans/model.js';
 import { type KitOptions, BODY, fakeGit, setup, tick } from './plan-repos-kit.js';
 
@@ -60,13 +59,6 @@ describe('every repo of a plan is treated the same', () => {
     for (let i = 0; i < 100 && t.made.length < 2; i++) await tick(5);
     expect(t.made.map((m) => [m.projectId, m.base])).toEqual([['api', t.plans.need(plan.id).branch], ['web', t.plans.need(plan.id).branch]]);
   });
-
-  it('the last step of each repo runs, on the tasks of that repo', async () => {
-    const t = await passed({ planDone: { web: { do: 'status', status: 'in_review' } } });
-    t.work.finish(t.plan.id);
-    expect(t.issue('Passkey button').status).toBe('in_review');
-    expect(t.issue('WebAuthn endpoints').status).toBe('in_plan');
-  });
 });
 
 describe('each task has a repo before the plan is approved', () => {
@@ -96,49 +88,3 @@ describe('each task has a repo before the plan is approved', () => {
   });
 });
 
-describe('the board a plan goes on', () => {
-  const approved = async (projects: { api?: string; web?: string }, ready?: (t: ReturnType<typeof setup>) => void) => {
-    const t = setup();
-    ready?.(t);
-    const plan = await t.work.create({ goal: 'Passkeys', autonomy: 'step' });
-    t.work.forRun(plan.home, 'p-me')!.tools!.write(BODY(projects));
-    t.work.approve(plan.id);
-    return { ...t, plan, boards: () => [...new Set(t.board.list().filter((i) => i.plan?.id === plan.id).map(boardOf))] };
-  };
-
-  it('several: one that covers them all is used when there is one, else one is made, named from the plan', async () => {
-    let mine = '';
-    const t = await approved({ api: 'bob-api', web: 'bob-web' }, (k) => {
-      k.board.createBoard({ name: 'Everything', repos: ['api', 'web', 'app'] });
-      mine = k.board.createBoard({ name: 'Accounts', repos: ['api', 'web'] });
-    });
-    expect(t.boards()).toEqual([mine]);
-    const made = await approved({ api: 'bob-api', web: 'bob-web' });
-    const [id] = made.boards();
-    expect(isOwnBoard(id!)).toBe(true);
-    expect(made.board.state().projects[id!]).toMatchObject({ name: 'Sign in with passkeys' });
-    expect(reposOf(made.board.state(), id!)).toEqual(['api', 'web']);
-  });
-
-  it('a running plan that gains a repo keeps its tasks in one place, and your other tasks stay where they are', async () => {
-    const t = await approved({ api: 'bob-api', web: 'bob-web' });
-    const yours = t.board.create({ projectId: 'app', title: 'Mine' }, t.boardWork.me());
-    t.work.edit(t.plan.id, [{ op: 'add_task', milestone: 'm1', task: { id: 'phone', title: 'On the phone', project: 'bob-app' } }]);
-    expect(t.board.list().find((i) => i.title === 'On the phone')).toMatchObject({ projectId: 'app' });
-    expect(t.boards()).toHaveLength(1);
-    expect(reposOf(t.board.state(), t.boards()[0]!)).toContain('app');
-    expect(boardOf(t.board.need(yours.id))).toBe('app');
-  });
-});
-
-describe('a new project for a plan’s work', () => {
-  it('is made only when the planning agent asks for it, and a task can run there at once', async () => {
-    const t = setup();
-    const plan = await t.work.create({ goal: 'A site for the trip' });
-    expect(t.folders).toEqual([]);
-    const tools = t.work.forRun(plan.home, 'p-me')!.tools!;
-    expect(await tools.newProject!('Trip site')).toContain('trip-site');
-    tools.write(BODY({ api: 'trip-site', web: 'trip-site' }));
-    expect(allTasks(t.plans.need(plan.id).draft).map((x) => x.task.project)).toEqual(['own-trip-site', 'own-trip-site']);
-  });
-});

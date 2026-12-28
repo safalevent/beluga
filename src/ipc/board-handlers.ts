@@ -1,4 +1,4 @@
-import { isSecretPath } from '../core/shares.js';
+import { isSecretHere } from '../core/shares.js';
 import { needBoard } from '../core/board/registry.js';
 import { syncOf } from '../core/board/sync/sync.js';
 import { asksPrivate } from '../core/board/model.js';
@@ -67,7 +67,7 @@ export const BOARD_HANDLERS = {
   },
   'board.addProof': (s, ref, proof) => {
     const work = needBoard(s);
-    if (proof.path && isSecretPath(proof.path)) throw new Error('That file holds secrets: it can’t be attached');
+    if (proof.path && isSecretHere(proof.path)) throw new Error('That file holds secrets: it can’t be attached');
     return work.board.addProof(ref, proof, work.me());
   },
   'board.removeProof': (s, ref, proofId) => {

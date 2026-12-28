@@ -17,7 +17,7 @@ import { validate } from './schema.js';
 import { type ApproveOpts, type HereAsk, type Pending, type ServeContext, type ServeShell, type ShellReply, TaskServer, codeBlock, defaultScratch } from './serve.js';
 import { DEVICE_PREFIX, type DeviceJob, type DevicePort, type OwnDevice, isDevicePeer } from './devices.js';
 import { resolveChat } from '../chat-links/resolve.js';
-import { isSecretPath } from '../shares.js';
+import { namesSecret } from '../shares.js';
 import { type Fetched, type Wanted, PieceAsker, mergeFiles, wantedFiles } from './transfer.js';
 import path from 'node:path';
 import { type OutHandle, TransferRegistry, sourceKey } from '../transfer/registry.js';
@@ -479,9 +479,9 @@ export class Gateway {
     if (!ask) throw new Error('Say what to ask');
     if (input.expects && input.expects !== 'files' && validateSchema(input.expects)) throw new Error(`The expects schema isn't usable: ${validateSchema(input.expects)}`);
     // Their Mac said what it takes: one that can't take this hears so now, not after a week of waiting.
-    const unable = this.cannotTake(peer, kind) ?? (kind === 'file' && isSecretPath(input.path?.trim() ?? '') ? this.cannotTake(peer, kind, 'task.secret') : undefined);
+    const unable = this.cannotTake(peer, kind) ?? (kind === 'file' && namesSecret(input.path?.trim() ?? '') ? this.cannotTake(peer, kind, 'task.secret') : undefined);
     if (unable) throw new Error(unable);
-    if (input.via && kind === 'file' && isSecretPath(input.path?.trim() ?? '')) throw new Error('That file holds secrets. An external agent never gets one.');
+    if (input.via && kind === 'file' && namesSecret(input.path?.trim() ?? '')) throw new Error('That file holds secrets. An external agent never gets one.');
     // Your Claude asking the same person's Claude again and again from one conversation: it stops and tells you instead.
     // (Commands and files are one step each, asked about on their side: not counted.)
     // A declared dialogue (BLG-468) is one unit: its own turn cap governs it, counted here once per
@@ -562,7 +562,7 @@ export class Gateway {
     if (kind === 'run' && !input.command?.trim()) throw new Error('Say which command to run');
     if (kind === 'file' && !input.path?.trim()) throw new Error(`Say which file (its full path on ${device.name})`);
     if (input.via && !input.viaFull) throw new Error(`Only your own agent, or an agent you gave full access, may use your devices`);
-    if (kind === 'file' && isSecretPath(input.path!.trim())) throw new Error(`That file holds secrets: Beluga doesn't copy secrets between your devices this way`);
+    if (kind === 'file' && namesSecret(input.path!.trim())) throw new Error(`That file holds secrets: Beluga doesn't copy secrets between your devices this way`);
     if (device.cannot) throw new Error(device.cannot);
     const now = this.now();
     const ask = (input.ask || input.command || `Send me ${input.path}`).trim();

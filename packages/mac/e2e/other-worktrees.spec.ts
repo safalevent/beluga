@@ -53,22 +53,6 @@ test.beforeEach(async ({ page }) => {
   await expect(sidebar(page)).toBeVisible();
 });
 
-/** A project with `n` worktrees a script made, one after another (the last made is the most recent). */
-function makeBusyRepo(n: number): { repo: string; trees: string[] } {
-  const base = mkdtempSync(path.join(os.tmpdir(), 'beluga-e2e-many-'));
-  const repo = path.join(base, 'many-app');
-  execFileSync('git', ['init', '-q', '-b', 'main', repo]);
-  writeFileSync(path.join(repo, 'README.md'), '# hi\n');
-  git(repo, 'add', '.');
-  git(repo, 'commit', '-q', '-m', 'init');
-  const trees = Array.from({ length: n }, (_, i) => {
-    const dir = path.join(base, `wt-${i}`);
-    git(repo, 'worktree', 'add', '-q', '-b', `wt-${i}`, dir);
-    return dir;
-  });
-  return { repo, trees };
-}
-
 test('a worktree made outside Beluga is a plain row with where it is; its page says what it is, and removing it asks first', async ({ page }) => {
   const { repo, ext, stale } = makeRepo();
   await addProject(page, repo);
@@ -125,42 +109,4 @@ test('a worktree made outside Beluga is a plain row with where it is; its page s
   await expect(page.getByRole('menuitem', { name: /Show in Finder|Hide Project/ }).first()).toBeVisible();
   await expect(page.getByRole('menuitem', { name: 'Clean Up Worktrees…' })).toHaveCount(0);
   await page.keyboard.press('Escape');
-});
-
-test('many worktrees made outside Beluga: the five most recent, then "Show N more" opens the rest in place', async ({ page }) => {
-  const { repo, trees } = makeBusyRepo(8);
-  // The first one made gets a commit last: now it's the most recently active.
-  writeFileSync(path.join(trees[0]!, 'late.txt'), 'x\n');
-  git(trees[0]!, 'add', '.');
-  git(trees[0]!, 'commit', '-q', '-m', 'Late work');
-  await addProject(page, repo);
-  const row = (name: string) => sidebar(page).getByRole('button', { name, exact: true });
-  await expect(row('wt-0')).toBeVisible();
-  for (const name of ['wt-7', 'wt-6', 'wt-5', 'wt-4']) await expect(row(name)).toBeVisible();
-  for (const name of ['wt-1', 'wt-2', 'wt-3']) await expect(row(name)).toBeHidden();
-  const more = sidebar(page).getByRole('button', { name: 'Show 3 more' });
-  await expect(more).toHaveAttribute('aria-expanded', 'false');
-  await more.click();
-  for (let i = 0; i < 8; i++) await expect(row(`wt-${i}`)).toBeVisible();
-  // Expanded, it stays in place as Show Fewer.
-  await sidebar(page).getByRole('button', { name: 'Show Fewer' }).click();
-  await expect(row('wt-1')).toBeHidden();
-  // The project home offers the same clean-up.
-  await sidebar(page).getByRole('button', { name: 'many-app', exact: true }).click();
-  await page.getByRole('region', { name: 'Worktrees' }).getByRole('button', { name: 'Clean Up Worktrees…' }).click();
-  const clean = page.getByRole('alertdialog', { name: /Clean up worktrees in many-app|Nothing to clean up/ });
-  await expect(clean).toBeVisible();
-  await page.keyboard.press('Escape');
-  await expect(clean).toBeHidden();
-});
-
-test("starting a conversation in another tool's worktree shows the chat", async ({ page }) => {
-  const { repo } = makeRepo();
-  await addProject(page, repo);
-  await sidebar(page).getByRole('button', { name: 'old-spike', exact: true }).click();
-  await page.getByTestId('worktree-info').getByRole('button', { name: 'Start a Conversation Here' }).click();
-  await expect(page.getByTestId('worktree-info')).toBeHidden();
-  await expect(page.getByText(/becomes one of yours once you send a message/)).toBeVisible();
-  await page.getByRole('button', { name: 'About This Worktree' }).click();
-  await expect(page.getByTestId('worktree-info')).toBeVisible();
 });

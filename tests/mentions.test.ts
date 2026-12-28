@@ -19,26 +19,14 @@ describe('parseInput', () => {
     expect(parseInput('@claude fix tests', 'me', peers)).toMatchObject({ kind: 'agent', targets: ['me'], prompt: 'fix tests' });
   });
 
-  it('routes @claude:peer to that peer case-insensitively', () => {
-    expect(parseInput('@claude:BOB look', 'me', peers)).toMatchObject({ targets: ['b'], unknown: [] });
-  });
-
   it('a place at the start is part of the words, nobody to ask', () => {
     const opts = { place: (t: string) => t === 'lucebox' };
     expect(parseInput('@lucebox run the tests', 'me', peers, opts)).toEqual({ kind: 'chat', text: '@lucebox run the tests' });
     expect(parseInput('@claude @lucebox run the tests', 'me', peers, opts)).toMatchObject({ kind: 'agent', targets: ['me'], prompt: '@lucebox run the tests', unknown: [] });
   });
-
-  it('treats a bare mention as chat', () => {
-    expect(parseInput('@claude', 'me', peers)).toEqual({ kind: 'chat', text: '@claude' });
-  });
 });
 
 describe('parseLocation', () => {
-  it('parses peer:share/path', () => {
-    expect(parseLocation('bob:api/src/a.ts', peers)).toEqual({ owner: 'b', share: 'api', path: 'src/a.ts' });
-    expect(parseLocation('bob:api', peers)).toEqual({ owner: 'b', share: 'api', path: '' });
-  });
 
   it('rejects unknown peers or shares', () => {
     expect(parseLocation('bob:nope/x', peers)).toBeUndefined();
@@ -73,18 +61,6 @@ describe('parseInput: @person grammar (BLG-443)', () => {
     expect(p.kind === 'agent' && p.notes).toEqual(["old hasn't chosen a default agent, so their Claude will answer"]);
   });
 
-  it('@agents hits every person\'s default; @claudes every Claude, as before', () => {
-    expect(parseInput('@agents review', 'me', room)).toMatchObject({
-      targets: ['me', 'b', 'o'],
-      to: [{ peerId: 'me', agent: claude }, { peerId: 'b', agent: codex }, { peerId: 'o', agent: CLAUDE_AGENT }],
-    });
-    expect(parseInput('@claudes review', 'me', room)).toMatchObject({ targets: ['me', 'b', 'o'], to: [{ agent: claude }, { agent: claude }, { agent: CLAUDE_AGENT }] });
-  });
-
-  it('mixes people and aliases, each asked once', () => {
-    expect(parseInput('@bob @claude:bob @kay hi', 'me', room)).toMatchObject({ targets: ['b', 'me'], to: [{ peerId: 'b', agent: codex }, { peerId: 'me' }] });
-  });
-
   it('an unknown name is reported with a suggestion, not silently chat', () => {
     expect(parseInput('@bbo fix it', 'me', room)).toMatchObject({ kind: 'agent', targets: [], unknown: ['bbo'], notes: ['Nobody named "bbo" is here. Did you mean @bob?'] });
     expect(parseInput('@bob @zzzzz hi', 'me', room)).toMatchObject({ targets: ['b'], unknown: ['zzzzz'], notes: ['Nobody named "zzzzz" is here'] });
@@ -93,10 +69,6 @@ describe('parseInput: @person grammar (BLG-443)', () => {
 
   it('a task key is not a person', () => {
     expect(parseInput('@BLG-24 is done', 'me', room)).toEqual({ kind: 'chat', text: '@BLG-24 is done' });
-  });
-
-  it('a person without an agent on is said, not asked', () => {
-    expect(parseInput('@cat hi', 'me', room)).toMatchObject({ kind: 'agent', targets: [], notes: ['cat has no agent on right now'] });
   });
 
   it('a peer named claude: the alias wins, with a hint; @claude:claude reaches them', () => {

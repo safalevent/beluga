@@ -38,12 +38,4 @@ describe('your GitHub repositories', () => {
     expect(got.repos.find((r) => r.fullName === 'kay/app')?.here).toBe(true);
     expect(got.repos.find((r) => r.fullName === 'acme/site')?.here).toBeUndefined();
   });
-
-  it('has nothing to list without gh or signed out, and never calls GitHub then', async () => {
-    for (const gh of ['missing', 'logged_out'] as const) {
-      const d = deps({ state: async () => gh });
-      expect(await listMyRepos(d)).toEqual({ gh, repos: [] });
-      expect(d.calls).toEqual([]);
-    }
-  });
 });

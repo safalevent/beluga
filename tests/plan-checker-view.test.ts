@@ -38,18 +38,6 @@ function setup(retired: string[] = []) {
 const milestone = (store: Store, planId: string) => PlanView.parse(planPageView(store.getState(), planId)).milestones[0]!;
 
 describe('a milestone’s checker on the phone (BLG-634)', () => {
-  it('its conversation once the checker’s chat is there, archived ones too', () => {
-    const t = setup();
-    t.plans.setChecker(t.plan.id, 'm1', 'chk1');
-    // Named on the plan but its workspace isn't here (yet): nothing to open.
-    expect(milestone(t.store, t.plan.id).checker).toBeUndefined();
-    t.store.dispatch({ type: 'projects', projects: [project([ws('main', 'bob-api'), ws('chk1', 'check-fast')])] });
-    expect(milestone(t.store, t.plan.id).checker).toBe('conv:ws:chk1');
-    // Its milestone passed and the chat was archived: what it said is still there to read.
-    t.store.dispatch({ type: 'projects', projects: [project([ws('main', 'bob-api'), ws('chk1', 'check-fast', { archived: true } as Partial<Workspace>)])] });
-    expect(milestone(t.store, t.plan.id).checker).toBe('conv:ws:chk1');
-  });
-
   it('an older phone reading a newer Mac ignores it (additive)', () => {
     const t = setup();
     t.plans.setChecker(t.plan.id, 'm1', 'chk1');

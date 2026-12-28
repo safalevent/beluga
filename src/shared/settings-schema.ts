@@ -151,6 +151,10 @@ export const Settings = z.object({
   standbyComputers: z.array(z.string().regex(/^[0-9a-f]{16}$/)).max(32).default([]),
   /** The factory that keeps your sentinels going while your computers are off, by its id ('' none; BLG-1810). Synced. */
   coverFactory: z.string().regex(/^(?:[0-9a-f]{64})?$/).catch('').default(''),
+  /** A factory you run (you are its admin) does so without being asked to; false once you turned it off. Synced. */
+  coverAuto: z.boolean().catch(true).default(true),
+  /** Whales hidden on this computer, by id: they go on, and your other computers show them. Never synced. */
+  hiddenWhales: z.array(z.string().max(80)).max(500).catch([]).default([]),
   /** Low Power mode: Beluga does less and shows less to save the battery (core/power-saver.ts). */
   lowPower: z.enum(LOW_POWER).default('off'),
   /** Whether your own Claude asks before shell commands and other risky actions. */

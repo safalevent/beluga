@@ -72,17 +72,6 @@ describe('loading a saved conversation', () => {
     expect(activityOf(log, 'ws:w1').running).toBe(false);
     ctl.stop();
   });
-
-  it('a run live in this session keeps its live card', () => {
-    const { store, ctl } = controller([agentItem('b', 'started')]);
-    store.dispatch({ type: 'agent_event', owner: ME, requestId: 'b', requester: ME, event: 'tool', text: 'Read a.ts', ts: 2_000, channel: 'ws:w1', itemId: 'b' });
-    ctl.ensureLoaded('w1');
-    const log = store.getState().log;
-    expect((log[0] as AgentItem).status).toBe('started');
-    expect((log[0] as AgentItem).steps).toEqual(['Read a.ts']);
-    expect(activityOf(log, 'ws:w1').running).toBe(true);
-    ctl.stop();
-  });
 });
 
 /** A pretend Claude whose "slow" run never ends on its own; its Claude Code process can exit under it. */

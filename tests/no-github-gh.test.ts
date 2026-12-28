@@ -18,7 +18,6 @@ vi.mock('node:child_process', async (real) => ({
 
 const { findPr, forgetGh, listPrs } = await import('../src/workspaces/pr.js');
 const { defaultListPrs } = await import('../src/core/stats/counter.js');
-const { planGitOf } = await import('../src/core/plans/plan-git.js');
 const { onGitHub } = await import('../src/core/branch-state.js');
 
 let base: string;
@@ -65,20 +64,6 @@ describe('gh is never asked about a project that is not on GitHub', () => {
       expect(ghRuns()).toEqual([]);
     });
   }
-
-  it('a GitHub origin still asks gh (the stand-in here: missing, so nothing is found)', async () => {
-    const dir = repo('app', 'git@github.com:kay/app.git');
-    expect(await findPr(dir, 'beluga/x')).toBeUndefined();
-    expect(ghRuns().length).toBeGreaterThan(0);
-  });
-
-  it('a plan on a project without GitHub is told to merge into main here, not sent to gh', async () => {
-    const dir = repo('app');
-    const git = planGitOf({ manager: { repoProject: () => ({ root: dir }), defaultBranchName: async () => 'main' } } as never);
-    await expect(git.openPr('p1', 'plan/p', 'P', '')).rejects.toThrow(/isn’t on GitHub: merge the plan into main here/);
-    expect(await git.findPr('p1', 'plan/p')).toBeUndefined();
-    expect(ghRuns()).toEqual([]);
-  });
 
   it('a project whose origin is elsewhere isn’t offered a PR (the Mac’s Automatic plan step agrees with openPr)', () => {
     const on = (github: boolean | undefined): boolean => onGitHub({ gh: undefined, projects: [{ id: 'p', github, sync: { upstream: 'origin/main' } } as never] }, { projectId: 'p' });

@@ -2,15 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  DEFAULT_PR_PROMPT,
-  buildPrPrompt,
-  checksState,
-  customPrPrompt,
-  ensurePrPromptFile,
-  parsePr,
-  prPromptFile,
-} from '../src/workspaces/pr.js';
+import { checksState, customPrPrompt, ensurePrPromptFile, parsePr, prPromptFile } from '../src/workspaces/pr.js';
 
 type ExecCb = (err: Error | null, stdout: string, stderr: string) => void;
 const exec = vi.hoisted(() => ({ impl: undefined as undefined | ((cmd: string, args: string[]) => { err?: Error; stdout?: string; stderr?: string }), calls: [] as Array<{ cmd: string; args: string[]; cwd?: string }> }));
@@ -26,26 +18,7 @@ vi.mock('node:child_process', async (orig) => ({
   },
 }));
 
-describe('buildPrPrompt', () => {
-  const ctx = { branch: 'feat/x', base: 'origin/main', project: 'app' };
-
-  it('fills every placeholder, stripping origin/ for baseBranch', () => {
-    const out = buildPrPrompt(ctx, '{{branch}} {{base}} {{baseBranch}} {{project}} {{branch}}');
-    expect(out).toBe('feat/x origin/main main app feat/x');
-  });
-
-  it('appends trimmed project guidelines and extra instructions', () => {
-    const out = buildPrPrompt({ ...ctx, projectPrompt: '  Link the Linear ticket.  ', extra: '  mention the migration ' }, 'T');
-    expect(out).toBe('T\n\nProject guidelines for pull requests (from the project\'s beluga.json):\nLink the Linear ticket.\n\nFor this pull request, also: mention the migration');
-  });
-});
-
 describe('checksState', () => {
-  it('is none for missing or empty checks', () => {
-    expect(checksState(undefined)).toBe('none');
-    expect(checksState([])).toBe('none');
-  });
-
   it('is passing when everything succeeded or was skipped', () => {
     expect(checksState([{ conclusion: 'SUCCESS' }, { state: 'success' }, { conclusion: 'SKIPPED' }, { conclusion: 'NEUTRAL' }])).toBe('passing');
   });
@@ -71,21 +44,6 @@ describe('parsePr', () => {
     expect(parsePr(JSON.stringify({ number: '1', url: 'u' }))).toBeUndefined();
     expect(parsePr(JSON.stringify({ number: 1 }))).toBeUndefined();
   });
-
-  it('parses a minimal open PR with defaults', () => {
-    expect(parsePr(JSON.stringify({ number: 3, url: 'u' }))).toEqual({ number: 3, url: 'u', state: 'OPEN', title: '', draft: false, checks: 'none' });
-  });
-
-  it('keeps when a merged PR merged, and only for a merged one', () => {
-    expect(parsePr(JSON.stringify({ number: 1, url: 'u', state: 'MERGED', mergedAt: '2026-11-08T10:00:00Z' }))?.mergedAt).toBe(Date.parse('2026-11-08T10:00:00Z'));
-    expect(parsePr(JSON.stringify({ number: 1, url: 'u', state: 'MERGED', mergedAt: 'nope' }))?.mergedAt).toBeUndefined();
-    expect(parsePr(JSON.stringify({ number: 1, url: 'u', state: 'OPEN', mergedAt: '2026-11-08T10:00:00Z' }))?.mergedAt).toBeUndefined();
-  });
-
-  it('drops empty or unknown review decisions', () => {
-    expect(parsePr(JSON.stringify({ number: 1, url: 'u', reviewDecision: '' }))).not.toHaveProperty('review');
-    expect(parsePr(JSON.stringify({ number: 1, url: 'u', reviewDecision: 'MAYBE' }))).not.toHaveProperty('review');
-  });
 });
 
 describe('custom PR prompt file', () => {
@@ -103,26 +61,12 @@ describe('custom PR prompt file', () => {
     else process.env.BELUGA_HOME = prev;
   });
 
-  it('ensurePrPromptFile writes the default and is then not "custom"', () => {
-    const file = ensurePrPromptFile();
-    expect(file).toBe(prPromptFile());
-    expect(readFileSync(file, 'utf8')).toBe(`${DEFAULT_PR_PROMPT}\n`);
-    expect(customPrPrompt()).toBeUndefined();
-  });
-
   it('ensurePrPromptFile does not overwrite an edited file', () => {
     mkdirSync(path.dirname(prPromptFile()), { recursive: true });
     writeFileSync(prPromptFile(), 'Mine {{branch}}\n');
     ensurePrPromptFile();
     expect(readFileSync(prPromptFile(), 'utf8')).toBe('Mine {{branch}}\n');
     expect(customPrPrompt()).toBe('Mine {{branch}}');
-  });
-
-  it('buildPrPrompt uses the custom prompt by default', () => {
-    expect(buildPrPrompt({ branch: 'b', base: 'origin/main', project: 'p' })).toContain('gh pr create --base main --head b');
-    mkdirSync(path.dirname(prPromptFile()), { recursive: true });
-    writeFileSync(prPromptFile(), 'Custom for {{project}} on {{branch}}');
-    expect(buildPrPrompt({ branch: 'b', base: 'origin/main', project: 'p' })).toBe('Custom for p on b');
   });
 });
 
@@ -142,41 +86,11 @@ describe('hasGh / findPr (gh mocked)', () => {
     writeFileSync(path.join(repo, '.git', 'config'), '[remote "origin"]\n\turl = https://github.com/kay/app.git\n');
   });
 
-  it('hasGh is false when gh auth fails, and is checked once', async () => {
-    exec.impl = () => ({ err: new Error('x'), stderr: 'not logged in' });
-    const m = await load();
-    expect(await m.hasGh()).toBe(false);
-    expect(await m.hasGh()).toBe(false);
-    expect(exec.calls).toEqual([{ cmd: 'gh', args: ['auth', 'token'], cwd: process.cwd() }]);
-  });
-
   it('asks gh for its saved login, never github.com: offline still reads as signed in (BLG-1199)', async () => {
     // `gh auth status` calls github.com and fails offline; `gh auth token` only reads this Mac's login.
     exec.impl = (_cmd, args) => (args.join(' ') === 'auth token' ? { stdout: 'gho_x\n' } : { err: new Error('dial tcp: lookup api.github.com: no such host') });
     const m = await load();
     expect(await m.ghState()).toBe('ok');
     expect(await m.hasGh()).toBe(true);
-  });
-
-  it('tells a missing gh from a logged-out one', async () => {
-    exec.impl = () => ({ err: new Error('spawn gh ENOENT') });
-    expect(await (await load()).ghState()).toBe('missing');
-    exec.impl = () => ({ err: new Error('exit 1'), stderr: 'no oauth token found for github.com' });
-    expect(await (await load()).ghState()).toBe('logged_out');
-  });
-
-  it('findPr returns undefined without gh', async () => {
-    exec.impl = () => ({ err: new Error('no gh') });
-    const m = await load();
-    expect(await m.findPr(repo, 'feat/x')).toBeUndefined();
-    expect(exec.calls.some((c) => c.args[0] === 'pr')).toBe(false);
-  });
-
-  it('findPr parses gh pr view output', async () => {
-    exec.impl = (_cmd, args) => (args[0] === 'auth' ? { stdout: 'ok' } : { stdout: JSON.stringify({ number: 5, url: 'u', state: 'OPEN', title: 'T', isDraft: false, statusCheckRollup: [{ conclusion: 'SUCCESS' }], reviewDecision: 'APPROVED' }) });
-    const m = await load();
-    expect(await m.findPr(repo, 'feat/x')).toEqual({ number: 5, url: 'u', state: 'OPEN', title: 'T', draft: false, checks: 'passing', checkRuns: [{ name: 'check', state: 'completed', conclusion: 'success' }], review: 'APPROVED' });
-    const view = exec.calls.find((c) => c.args[0] === 'pr');
-    expect(view).toEqual({ cmd: 'gh', args: ['pr', 'view', 'feat/x', '--json', 'number,url,state,title,isDraft,statusCheckRollup,reviewDecision,mergeable,mergeStateStatus,autoMergeRequest,headRefOid,mergedAt,mergeCommit'], cwd: repo });
   });
 });

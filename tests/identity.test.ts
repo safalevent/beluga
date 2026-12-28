@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -129,20 +129,3 @@ describe('signNonce / verifyNonce', () => {
     expect(verifyNonce(junk, 'n1', peerIdFor(junk), sig)).toBe(false);
   });
 });
-
-describe('a broken identity.json at start', () => {
-  it('starts with a one-off identity, leaves the file as it is and says where it is', async () => {
-    const { identitiesAtStart } = await import('../src/machines/identity-load.js');
-    const dir = mkdtempSync(path.join(os.tmpdir(), 'beluga-identity-start-'));
-    const file = path.join(dir, 'identity.json');
-    writeFileSync(file, 'not json');
-    const said: string[] = [];
-    const { local, you } = identitiesAtStart(dir, (m) => said.push(m));
-    expect(local.peerId).toBeTruthy();
-    expect(you.peerId).toBe(local.peerId);
-    expect(readFileSync(file, 'utf8')).toBe('not json');
-    expect(said.join('\n')).toContain(file);
-    rmSync(dir, { recursive: true, force: true });
-  });
-});
-

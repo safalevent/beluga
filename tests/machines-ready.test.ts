@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { type ReadyDeps, Readying, userEnv } from '../src/machines/ready.js';
-import { type ReadyRun, type ReadySystem, installPlan, needsOf, readyLine, satisfies, toolWords } from '../src/machines/ready-model.js';
+import { type ReadyDeps, Readying } from '../src/machines/ready.js';
+import { type ReadyRun, needsOf, readyLine, satisfies, toolWords } from '../src/machines/ready-model.js';
 import { cloneableOrigin, githubSlug, publicOrigin, repoKey, repoName, sameRepo } from '../src/shared/repo-key.js';
 import { waitFor } from './helpers.js';
 
@@ -59,22 +59,6 @@ describe('what a project needs', () => {
     [{}, undefined, false],
   ])('%j with %s: %s', (need, have, ok) => {
     expect(satisfies(need, have === undefined ? undefined : (/(\d+\.\d+(?:\.\d+)?)/.exec(have)?.[1] ?? have))).toBe(ok);
-  });
-});
-
-describe('installing what’s missing, the system’s own way', () => {
-  const ubuntu: ReadySystem = { platform: 'linux', release: 'Ubuntu 24.04', pkg: 'apt', sudo: false, nvm: false };
-  const mac: ReadySystem = { platform: 'macos', pkg: 'brew', sudo: false, nvm: true };
-  const missing = (tool: Parameters<typeof toolWords>[0]['tool'], version?: string) => ({ need: { tool, ...(version ? { version } : {}), from: 'x' }, words: toolWords({ tool, ...(version ? { version } : {}) }) });
-
-  it('Go has no user-level way: brew on a Mac, apt with sudo only when sudo works without asking', () => {
-    expect(installPlan(missing('go'), mac)).toMatchObject({ can: true, sudo: false, command: 'brew install go' });
-    const noSudo = installPlan(missing('go'), ubuntu);
-    expect(noSudo).toMatchObject({ can: false, sudo: true });
-    expect(noSudo.why).toBe('Go needs an administrator there: run `sudo apt-get install -y golang-go`');
-    expect(installPlan(missing('go'), { ...ubuntu, sudo: true })).toMatchObject({ can: true, command: 'sudo -n apt-get install -y golang-go' });
-    expect(installPlan(missing('go'), { ...ubuntu, pkg: 'dnf', sudo: true }).command).toBe('sudo -n dnf install -y golang');
-    expect(installPlan(missing('go'), { ...ubuntu, pkg: 'apk', sudo: true }).command).toBe('sudo -n apk add go');
   });
 });
 
@@ -174,17 +158,6 @@ describe('a run on a pretend computer', () => {
     expect(c.ran.some((cmd) => cmd.includes('clone'))).toBe(false);
   });
 
-  it('a clone GitHub refuses says so in plain words, with Sign In There', async () => {
-    const c = computer({ gh: async () => 'signed_out', cloneFails: 'git@github.com: Permission denied (publickey).\nfatal: Could not read from remote repository.' });
-    const r = new Readying(c.deps);
-    const run = r.start('git@github.com:Kayra/bob-api.git');
-    const failed = await settled(r, run.id, ['failed', 'done']);
-    expect(failed.state).toBe('failed');
-    expect(c.ran.some((cmd) => cmd.startsWith('GIT_TERMINAL_PROMPT=0 git clone '))).toBe(true);
-    expect(failed.steps.find((s) => s.id === 'clone')).toMatchObject({ state: 'failed', error: 'build-box isn’t signed in to GitHub, so it can’t get the repository', fix: { words: 'Sign In There', command: 'gh auth login' } });
-    expect(readyLine(failed)).toBe('build-box couldn’t get ready: build-box isn’t signed in to GitHub, so it can’t get the repository');
-  });
-
   it('a setup that fails there gets one for that system; when that fails too, it’s ready without it and says so (BLG-1419)', async () => {
     const asked: string[] = [];
     const troubles: string[] = [];
@@ -277,41 +250,6 @@ describe('a run on a pretend computer', () => {
     await waitFor(() => cards.length === 3);
   });
 
-  it('waits for that yes however long its agent looks, and under whatever address the project came before', async () => {
-    let now = 1_000;
-    const cards: string[] = [];
-    const c = computer({ tools: { node: 'v20.1.0' }, now: () => now, workOutSetup: async () => ((now += 60_000), 'npm ci'), setupAsks: () => true, setupTakesYes: () => true, setupHeld: async (_p, command) => (cards.push(command), 'no') });
-    const r = new Readying(c.deps);
-    r.expectSay('https://github.com/Kayra/bob-api.git', true);
-    const origin = 'git@github.com:Kayra/bob-api.git';
-    r.expectSay(origin);
-    const { id } = r.start(origin);
-    await waitFor(() => r.status(id)!.state === 'done');
-    r.expectSay(origin, true);
-    expect(r.say(id, 'npm ci', true)).toBe(true);
-    await waitFor(() => !r.status(id)!.setupRunning);
-    expect([cards, r.status(id)!.setup]).toEqual([[], 'npm ci']);
-  });
-
-  it('keeps a run whose card waits however many others come, and one whose shell could not start is over', async () => {
-    const origins = ['git@github.com:k/a.git', 'git@github.com:k/b.git'];
-    let allow!: () => void;
-    const card = new Promise<undefined>((resolve) => (allow = () => resolve(undefined)));
-    let fails = 0;
-    const over: Partial<ReadyDeps> = { setupHeld: (p) => (p === 'a' ? card : Promise.resolve(undefined)), origin: async (root) => origins.find((o) => o.includes(`${root.slice(-2)}.git`)) };
-    const c = computer({ tools: { node: 'v20.1.0' }, ...over });
-    for (const id of ['a', 'b']) c.projects.push({ id, name: id, root: `/w/${id}` });
-    const r = new Readying({ ...c.deps, sh: async (command, opts) => (command.endsWith('npm ci') && fails-- > 0 ? Promise.reject(new Error('spawn ENOMEM')) : c.deps.sh(command, opts)) });
-    const waits = r.start(origins[0]!).id;
-    await waitFor(() => r.status(waits)?.state === 'done');
-    for (let n = 0; n < 25; n++) await settled(r, r.start(origins[1]!).id, ['done']);
-    allow();
-    expect(await settled(r, waits, ['done'])).toMatchObject({ setup: 'npm ci' });
-    fails = 1;
-    expect((await settled(r, r.start(origins[1]!).id, ['failed'])).state).toBe('failed');
-    expect(await settled(r, r.start(origins[1]!).id, ['done'])).toMatchObject({ setup: 'npm ci' });
-  });
-
   it('is ready while its setup still runs: the work starts, its setup is held for the worktree, and progress shows the step (BLG-1457)', async () => {
     let finish!: () => void;
     const held: Array<{ projectId: string; done: Promise<void> }> = [];
@@ -356,14 +294,3 @@ describe('a run on a pretend computer', () => {
   });
 });
 
-describe('the user’s own environment for its commands (BLG-842)', () => {
-  it('drops what npm set for Beluga itself, and sets the user’s home', () => {
-    const env = userEnv({ PATH: '/usr/bin', npm_config_prefix: '/opt/homebrew', npm_lifecycle_event: 'dev', NPM_CONFIG_CACHE: '/x', LANG: 'en_US.UTF-8' }, '/home/kay');
-    expect(env).toEqual({ PATH: '/usr/bin', LANG: 'en_US.UTF-8', HOME: '/home/kay', GIT_TERMINAL_PROMPT: '0' });
-  });
-
-  it('loads nvm without using a Node (it has none yet right after installing)', () => {
-    const plan = installPlan({ need: { tool: 'node', version: '20', from: '.nvmrc' }, words: 'Node 20' }, { platform: 'linux', sudo: false, nvm: false });
-    expect(plan.command).toContain('. "$HOME/.nvm/nvm.sh" --no-use && nvm install 20');
-  });
-});

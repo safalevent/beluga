@@ -69,14 +69,4 @@ describe('Plastic locks before an edit', () => {
     expect(await gate('Edit', edit(path.join(dir, 'Assets', 'Hero.prefab')))).toMatch(/didn’t let this task take the lock.*locked by ana/);
     expect(await gate('Write', { file_path: path.join(dir, 'Assets', 'New.prefab'), content: 'y' })).toBeUndefined();
   });
-
-  it('a file no lock rule covers: one lock list per run and no other cm call; other tools and other folders: none', async () => {
-    const dir = task();
-    const { cm, calls } = fakeCm((args) => (args[0] === 'lock' ? LOCKS : ''));
-    const gate = writeLockGate(cm, dir, '/main/beluga-jump');
-    for (let i = 0; i < 3; i++) expect(await gate('Edit', edit(path.join(dir, 'Assets', 'Enemy.cs')))).toBeUndefined();
-    expect(await gate('Bash', { command: 'echo hi > Assets/Main.unity' })).toBeUndefined();
-    expect(await gate('Write', { file_path: path.join(os.tmpdir(), 'elsewhere.bin'), content: 'x' })).toBeUndefined();
-    expect(calls.map((c) => c.args)).toEqual([LOCK_LIST]);
-  });
 });

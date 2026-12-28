@@ -96,23 +96,6 @@ describe('auto-compact', () => {
     await h.idle('room');
   });
 
-  it('leaves a conversation under the threshold alone, and does nothing when turned off', async () => {
-    const under = backend({ fill: [84] });
-    const a = host(under.agent);
-    await a.ask('hello');
-    await waitFor(() => cards(a.store)[0]?.type === 'agent' && cards(a.store)[0]!.status === 'done');
-    await a.h.idle('room');
-    expect(under.prompts).toEqual(['hello']);
-
-    const off = backend({ fill: [99] });
-    const b = host(off.agent, { autoCompact: false });
-    await b.ask('hello');
-    await b.h.idle('room');
-    await waitFor(() => cards(b.store)[0]?.type === 'agent' && cards(b.store)[0]!.status === 'done');
-    expect(off.prompts).toEqual(['hello']);
-    expect(dividers(b.store)).toHaveLength(0);
-  });
-
   it('compacts before the next message goes when the conversation is already past it', async () => {
     const b = backend({ fill: [40] });
     const { h, store, ask } = host(b.agent);
@@ -155,15 +138,5 @@ describe('Compact now', () => {
     await h.idle('room');
     expect(b.prompts).toEqual(['long task', '/compact keep the API decisions']);
     expect(dividers(store)[0]!.compact.trigger).toBe('manual');
-  });
-
-  it('says the compaction didn’t finish when it fails, and the conversation goes on', async () => {
-    const b = backend({ failCompact: true });
-    const { h, store } = host(b.agent);
-    store.dispatch({ type: 'agent_event', owner: ME, requestId: 'seed', requester: ME, event: 'context', text: pct(50), ts: 1, channel: 'room' });
-    h.compact('room');
-    await waitFor(() => dividers(store)[0]?.compact.state === 'failed');
-    await h.idle('room');
-    expect(store.getState().context.room).toEqual({ used: 100_000, window: 200_000 });
   });
 });

@@ -6,7 +6,7 @@ import { createPlanToolDefs } from '../../../agent/plan-tools.js';
 import { createSentinelToolDefs } from '../../../agent/sentinel-tools.js';
 import type { BoardTools, CallNotesTools, DashboardTools, PlanTools, SentinelTools } from '../../../agent/types.js';
 import { criteria } from '../../../core/board/criteria.js';
-import { isSecretPath } from '../../../core/shares.js';
+import { isSecretHere } from '../../../core/shares.js';
 import { withFamily } from '../chat-family.js';
 import { ToolRefusal } from '../../domain/decide.js';
 import { reachedProjects, reachesProject, type Grant } from '../../domain/grant.js';
@@ -96,13 +96,13 @@ export function stateTools(port: StatePort, control: ChatControl): ExternalToolD
   const proofTarget = (args: Args, grant: Grant): Resolved => {
     const target = taskTarget(args.key, grant);
     if ('denial' in target || typeof args.path !== 'string') return target;
-    if (isSecretPath(args.path)) return { denial: 'capability_denied', message: 'That file holds secrets.' };
+    if (isSecretHere(args.path)) return { denial: 'capability_denied', message: 'That file holds secrets.' };
     return also(target, reachedProjects(grant, port.projectIds()).some((id) => port.projectDirs(id).some((dir) => isInside(args.path as string, dir))));
   };
 
   const tryTarget = (args: Args, grant: Grant): Resolved => {
     const source = args.source as Record<string, unknown>;
-    if ([source.path, source.file].some((p) => typeof p === 'string' && isSecretPath(p))) return { denial: 'capability_denied', message: 'That file holds secrets.' };
+    if ([source.path, source.file].some((p) => typeof p === 'string' && isSecretHere(p))) return { denial: 'capability_denied', message: 'That file holds secrets.' };
     const projectId = args.project ? port.projectId(String(args.project)) : undefined;
     if (args.project && !projectId) return notFound('project');
     // No project: Your Mac's variables and folder, which no grant holds.

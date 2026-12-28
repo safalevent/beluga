@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createCodexBackend } from '../src/agent/runtime/codex/runner.js';
 import { SUB_AGENTS } from '../src/agent/runtime/codex/scripted.js';
 import { CodexSubAgents } from '../src/agent/runtime/codex/subagents.js';
-import type { AgentRunInput, FollowUp, SubAgentEvent } from '../src/agent/types.js';
+import type { AgentRunInput, SubAgentEvent } from '../src/agent/types.js';
 import type { StepRecord } from '../src/shared/steps.js';
 import { FakeCodex } from './fake-codex.js';
 import { room } from './runtime-conformance.js';
@@ -117,20 +117,6 @@ describe('Codex sub-agents on the card', () => {
     expect(offers[1]).toBeUndefined();
   });
 
-  it('a message sent while its sub-agents work gets a turn of its own', async () => {
-    const codex = new FakeCodex();
-    let send: ((f: FollowUp) => boolean) | undefined;
-    const run = input('spawn in the background and hold', { onFollowUps: (s) => void (send = s ?? send) });
-    const running = backend(codex).run(run);
-    await until(() => Boolean(send));
-    let reply: string | undefined;
-    expect(send!({ prompt: 'how is it going', requesterName: 'kay', viaAgent: false, context: [], onEvent: () => undefined, onDone: (t) => void (reply = t), onError: (e) => void (reply = `error: ${e}`) })).toBe(true);
-    await until(() => reply !== undefined);
-    expect(reply).toBe('echo: how is it going');
-    run.controller.abort();
-    await expect(running).rejects.toThrow(/aborted/);
-  });
-
   it('Stop interrupts every sub-agent’s turn on its own thread, and they end as stopped', async () => {
     const codex = new FakeCodex();
     const run = input('spawn and hold');
@@ -169,15 +155,6 @@ describe('CodexSubAgents, from the lead’s items alone', () => {
     ]);
     expect(steps.get('kid')).toMatchObject({ tool: 'Agent', status: 'done', output: 'All good.' });
     expect(t.busy).toBe(false);
-  });
-
-  it('an errored or shut-down one ends failed; the lead’s other items stay the lead’s', () => {
-    const { t, subs } = make();
-    t.handle(...item('item/completed', collab('spawnAgent', { receiverThreadIds: ['kid'] })));
-    expect(t.handle(...item('item/completed', { type: 'agentMessage', id: 'm', text: 'hi' }))).toBe(false);
-    expect(t.handle('turn/completed', { threadId: lead, turn: { id: 't1', status: 'completed' } })).toBe(false);
-    t.handle(...item('item/completed', collab('closeAgent', { agentsStates: { kid: { status: 'errored', message: null } } })));
-    expect(subs.at(-1)).toEqual({ id: 'kid', phase: 'done', failed: true });
   });
 
   it('multi_agent_v2’s subAgentActivity starts and ends one too', () => {

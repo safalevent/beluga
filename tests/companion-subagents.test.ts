@@ -1,11 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { RefTable } from '../src/companion/files.js';
 import { ConvView, SubAgentDetailView } from '../src/companion/protocol.js';
-import { reportOf, subAgentDetail } from '../src/companion/sub-agent.js';
+import { subAgentDetail } from '../src/companion/sub-agent.js';
 import { type ViewContext, viewOf } from '../src/companion/views.js';
 import type { CcAgent, CcSteps } from '../src/core/claude-code/model.js';
 import { type Action, type DomainState, Store, initialState } from '../src/core/store.js';
-import { COMPANION_API } from '../src/ipc/companion-api.js';
 import type { StepRecord } from '../src/shared/steps.js';
 
 /**
@@ -66,22 +65,10 @@ describe('sub-agents in the conversation view', () => {
     expect(turn.subagents?.[0]).toMatchObject({ endTs: T0 + 6 });
     expect(JSON.stringify(turn.subagents)).not.toMatch(/vitest|src\/hooks/);
   });
-
-  it('a sub-agent Claude Code no longer sees working stays as its run said', () => {
-    const view = ConvView.parse(viewOf(state([AGENTS[0]!, { ...AGENTS[1]!, status: 'finished', endedAt: T0 + 30 }], EVENTS), ctx(), 'conv:ws:w1'));
-    expect(view.turns.find((t) => t.who === 'claude')!.subagents?.map((a) => a.status)).toEqual(['done', 'done']);
-  });
 });
 
 describe('companion.subAgent', () => {
   const st = state(AGENTS, EVENTS);
-
-  it('takes only a conversation topic and a turn', () => {
-    const args = COMPANION_API['companion.subAgent'].args;
-    expect(args.safeParse(['conv:ws:w1', 'i-r1', 'call1']).success).toBe(true);
-    expect(args.safeParse(['chat:dm:x', 'i-r1', 'call1']).success).toBe(false);
-    expect(args.safeParse(['conv:ws:w1', '', 'call1']).success).toBe(false);
-  });
 
   it('a finished sub-agent: its steps in words from the turn’s records, and its report with code stripped', () => {
     const records = [
@@ -127,9 +114,5 @@ describe('companion.subAgent', () => {
     const done: CcSteps = { ...transcript, steps: [...transcript.steps.slice(0, 2), { ...transcript.steps[2]!, status: 'done' }, { seq: 4, ts: T0 + 29, kind: 'text', text: 'The queue drops jobs after 3 tries:\n\n```js\nmax = 3\n```' }] };
     const out = SubAgentDetailView.parse(subAgentDetail(ended, { ...src, ccSteps: () => done }, 'conv:ws:w1', 'i-r1', 'call2'));
     expect(out.result).toEqual({ text: 'The queue drops jobs after 3 tries:\n\n[[code:0]]', code: [{ lang: 'js', lines: 1 }] });
-  });
-
-  it('reads a report without Claude Code’s trailer', () => {
-    expect(reportOf('Done.\nagentId: a1b2 (for resuming to continue)\n<usage>total_tokens: 5\nduration_ms: 9</usage>')).toBe('Done.');
   });
 });

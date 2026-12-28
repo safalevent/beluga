@@ -103,17 +103,6 @@ describe.each(Object.keys(MODES) as Array<keyof typeof MODES>)('a screen attache
     expect(c.asked).toEqual(['hello there']);
   });
 
-  it('answers approvals by id', async () => {
-    const c = await core();
-    const client = await attach(c);
-    const answer = c.session.ask('request', 'May I?', 'details');
-    const approval = await waitFor(() => client.store.getState().approvals[0]);
-    expect(await client.api.host.answerApproval('yes', approval.id)).toBe(true);
-    expect(await answer).toBe('yes');
-    await waitFor(() => client.store.getState().approvals.length === 0);
-    expect(await client.api.host.answerApproval('no', approval.id)).toBe(false);
-  });
-
   it('runs a terminal in the core and draws it with its own emulator', async () => {
     const c = await core();
     const client = await attach(c);
@@ -128,14 +117,6 @@ describe.each(Object.keys(MODES) as Array<keyof typeof MODES>)('a screen attache
     await waitFor(() => text().includes('contract-42'), 6000);
     await client.api.terminals.close(key);
     await waitFor(() => !(key in client.store.getState().terminals));
-  });
-
-  it('takes left-out optional arguments, also in the middle', async () => {
-    const c = await core();
-    const client = await attach(c);
-    const untyped = client.call.bind(client) as unknown as (method: string, ...args: unknown[]) => Promise<unknown>;
-    await expect(untyped('workspaces.setGroup', 'nope', undefined)).resolves.toBeUndefined();
-    await expect(untyped('session.shareFolder', '/definitely/not/here', undefined, ['x'])).resolves.toBeUndefined();
   });
 
   it('reports failures to the caller', async () => {

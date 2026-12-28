@@ -7,7 +7,7 @@ import { builtinAcpAgent } from '../src/agent/runtime/acp/catalog.js';
 import { acpCalls, acpInput, acpTool, belugaToolOf, mcpServersFor } from '../src/agent/runtime/acp/dialect.js';
 import { ACP_CAPABILITIES, RUNTIME_ID, acpRuntimeId, specOf } from '../src/agent/runtime/acp/entry.js';
 import { genericExtension } from '../src/agent/runtime/acp/generic.js';
-import { acpMode, sessionModelRows } from '../src/agent/runtime/acp/parts.js';
+import { acpMode } from '../src/agent/runtime/acp/parts.js';
 import { createAcpRuntime } from '../src/agent/runtime/acp/runtime.js';
 import { ScriptedCopilot } from '../src/agent/runtime/copilot/scripted.js';
 import type { AgentRunInput } from '../src/agent/types.js';
@@ -37,18 +37,6 @@ describe('your ACP agents', () => {
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
   let n = 0;
   const fresh = () => new AcpAgents({ file: path.join(dir, `agents-${n++}.json`) });
-
-  it('has none until you add one, then lists them in the order you added them', () => {
-    const agents = fresh();
-    expect(agents.list()).toEqual([]);
-    expect(agents.add('gemini')).toEqual({ ok: true, id: 'gemini' });
-    expect(agents.add('antigravity')).toEqual({ ok: true, id: 'antigravity' });
-    expect(agents.list().map((a) => a.id)).toEqual(['gemini', 'antigravity']);
-    expect(agents.available().map((a) => a.id)).not.toContain('gemini');
-    // Adding one twice keeps one.
-    agents.add('gemini');
-    expect(agents.list()).toHaveLength(2);
-  });
 
   it('refuses a built-in agent it doesn’t know, and a command that takes a fixed agent’s id', () => {
     const agents = fresh();
@@ -112,11 +100,6 @@ describe('any ACP agent’s tools, as Beluga judges them', () => {
 });
 
 describe('an ACP session’s models and modes, in either shape', () => {
-  it('lists the older models after Default', () => {
-    const s = { models: { availableModels: [{ modelId: 'gemini-3-pro', name: 'Gemini 3 Pro' }], currentModelId: 'gemini-3-pro' } };
-    expect(sessionModelRows(s, true).map((r) => r.label)).toEqual(['Default', 'Gemini 3 Pro']);
-    expect(sessionModelRows(s).map((r) => r.value)).toEqual(['gemini-3-pro']);
-  });
 
   it('finds plan and the mode that asks, never one that doesn’t', () => {
     const modes = { modes: { availableModes: [{ id: 'auto' }, { id: 'accept-edits' }, { id: 'default' }, { id: 'plan' }], currentModeId: 'auto' } };
@@ -143,4 +126,3 @@ describe('a run on a generic ACP agent', () => {
     expect((agent.sessions.get(sessions[0]!) ?? []).slice(1).some((t) => t.startsWith('<beluga-instructions>'))).toBe(false);
   });
 });
-

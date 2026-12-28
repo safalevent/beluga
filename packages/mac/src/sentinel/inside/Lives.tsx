@@ -5,6 +5,8 @@ import { MachineMark } from '../../machines/MachineMark.js';
 import { Creature } from '../bot/Creature.js';
 import { Water } from '../bot/Water.js';
 import { type SentinelHome, useSentinelMoves } from '../move-to.js';
+import { useApp } from '../../lib/beluga.js';
+import { Portable } from '../Portable.js';
 import { useItsFactory } from '../place.js';
 import { WithFriend } from '../friend/WithFriend.js';
 import { useShareOf } from '../friend/use-whales.js';
@@ -24,6 +26,7 @@ const MEANS: Readonly<Record<SentinelHome['kind'], string>> = {
  */
 export function Lives({ item }: { item: Sentinel }) {
   const moves = useSentinelMoves(item);
+  const lacks = useApp((st) => st.sentinel.lacks?.[item.id]);
   const factory = useItsFactory(item);
   const share = useShareOf(item.id);
   // Shared with a friend it stays where it is; else a friend is one more place it could go on at.
@@ -70,6 +73,8 @@ export function Lives({ item }: { item: Sentinel }) {
               ? 'On a factory I would go on while your computer is off. Click one and I move, with everything I know.'
               : 'Click another place and I move there, with everything I know.'}
       </p>
+      {lacks ? <p data-lacks-here="">{`Another computer of yours runs me, because this one doesn’t have ${lacks}. What I find is here too.`}</p> : null}
+      <Portable item={item} />
       <WithFriend item={item} />
     </section>
   );

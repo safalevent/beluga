@@ -3,12 +3,13 @@ import type { SocketClient } from '@beluga/ipc/socket-client.js';
 import { ActionsDropdown, type ActionItem } from '../../components/SpecMenu.js';
 import { IconButton } from '../../components/ui.js';
 import side from '../../layout/Sidebar.module.css';
-import { laterTimes, toolsOf } from '../../layout/row-triage-actions.js';
+import { laterText, laterTimes, settledText, toolsOf } from '../../layout/row-triage-actions.js';
 import { toast } from '../../lib/beluga.js';
+import { offerPutBack } from '../../lib/undo-away.js';
 import { machineClientOf } from '../../machines/pane-clients.js';
 import type { RemoteWorkspace, Tagged } from '../../machines/remote-work.js';
 import type { FactoryMark } from './sidebar-model.js';
-import { awayFactory, changeLater } from './change-later.js';
+import { awayFactory, changeLater, offerCancel, putAwayLater } from './change-later.js';
 
 /**
  * What you do to a chat or worktree on a factory from its row (your own, or one you were let in to,
@@ -31,23 +32,35 @@ const reachable = (t: Row): boolean => !t.offline && !awayFactory(t.machine.id) 
 
 /** Settle or Un-settle: there now, or kept here until the factory is back. */
 function sort(home: SocketClient, t: Row, change: 'settle' | 'unsettle'): void {
-  if (reachable(t)) ask(home, t, DO[change]);
-  else changeLater(home, t.machine.id, t.item.chat ?? t.item.id, change);
+  const id = t.item.chat ?? t.item.id;
+  if (change === 'unsettle') return reachable(t) ? ask(home, t, DO.unsettle) : changeLater(home, t.machine.id, id, change);
+  if (reachable(t)) putAway(home, t, (api, channel) => api.triage.settle(channel), settledText(t.item.name));
+  else putAwayLater(home, t.machine.id, id, change, settledText(t.item.name));
+}
+
+/** Settle or Remind Me Later there, with Undo for a few seconds. */
+function putAway(home: SocketClient, t: Row, act: (api: Api, channel: string) => Promise<unknown>, text: string): void {
+  ask(home, t, async (api, channel) => {
+    const change = await act(api, channel);
+    const there = machineClientOf(t.machine.id);
+    // The link went meanwhile: this computer keeps the settle, and answers just "done".
+    if (change === true) offerCancel(home, t.machine.id, channel.slice(3), 'settle', text);
+    else if (there) offerPutBack(there, new Map([[channel, change]]), text, { home });
+  });
 }
 
 const DO = {
-  settle: (api: Api, channel: string) => api.triage.settle(channel),
   unsettle: (api: Api, channel: string) => api.triage.unsettle(channel),
   wake: (api: Api, channel: string) => api.triage.wake(channel),
 };
 
-const laterItems = (home: SocketClient, t: Row): ActionItem[] => laterTimes((until) => ask(home, t, (api, channel) => api.triage.snooze(channel, until)));
+const laterItems = (home: SocketClient, t: Row): ActionItem[] => laterTimes((until) => putAway(home, t, (api, channel) => api.triage.snooze(channel, until), laterText(t.item.name, until)));
 
 /** The row's buttons on hover, in the Inbox and the lists beside it. */
 export function FactoryTriageTools({ t, category, home }: { readonly t: Row; readonly category: ChatCategory; readonly home: SocketClient }) {
   // Away: Settle and its way back wait for it here; a reminder is the factory's to ring.
   const tools = toolsOf(category).filter((x) => reachable(t) || x === 'settle' || x === 'unsettle');
-  const button = (kind: keyof typeof DO, icon: 'check' | 'eye' | 'inbox', label: string) =>
+  const button = (kind: keyof typeof DO | 'settle', icon: 'check' | 'eye' | 'inbox', label: string) =>
     tools.includes(kind) ? <IconButton size="small" icon={icon} label={label} onClick={(e) => (e.stopPropagation(), kind === 'wake' ? ask(home, t, DO.wake) : sort(home, t, kind))} /> : null;
   return (
     <span className={side.hoverTools}>

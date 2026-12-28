@@ -2,7 +2,7 @@ import { existsSync, statSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { ShareInput, ShareTools } from '../agent/types.js';
-import { isNeverSent, isSecretPath } from './shares.js';
+import { isNeverSent, isSecretPath, lookAhead } from './shares.js';
 import type { MyShare } from './store.js';
 import { THIS_COMPUTER } from '../shared/assistant.js';
 
@@ -86,6 +86,7 @@ export function shareToolsFor(ops: ShareFolderOps, asker: ShareAsker): ShareTool
     },
     share: async (input: ShareInput) => {
       const root = path.resolve(expandFolder(input.path));
+      await lookAhead('', [root]);
       const problem = shareRootProblem(expandFolder(input.path));
       if (problem) throw new Error(problem);
       const before = ops.myShares().find((s) => same(s.root, root));

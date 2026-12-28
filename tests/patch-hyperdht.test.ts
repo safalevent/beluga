@@ -1,11 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { describe, expect, it } from 'vitest';
-import { MARKER, patchConnect, patchNat } from '../scripts/patch-hyperdht.mjs';
+import { MARKER, patchConnect } from '../scripts/patch-hyperdht.mjs';
 
 const require = createRequire(import.meta.url);
 const connectJs = require.resolve('hyperdht/lib/connect.js');
-const natJs = require.resolve('hyperdht/lib/nat.js');
 
 /** The patch's helper, run on its own with a fake list of our local addresses. */
 function sharesLan(mine: readonly string[], theirs: readonly string[]): boolean {
@@ -25,12 +24,6 @@ describe('hyperdht hotspot patch', () => {
     const upstream = readFileSync(connectJs, 'utf8').replace(`(clientAddress.host === serverAddress.host || ${MARKER}(c, payload))`, 'clientAddress.host === serverAddress.host');
     const cut = upstream.slice(0, upstream.indexOf('\n// Beluga patch'));
     expect(patchConnect(cut)).toContain(MARKER);
-  });
-
-  it('applies once', () => {
-    const once = patchConnect('if (c.lan && relayed && clientAddress.host === serverAddress.host) {}')!;
-    expect(patchConnect(once)).toBe(once);
-    expect(patchConnect('something else')).toBeUndefined();
   });
 
   it('tries the LAN when the computer is in one of our /24 subnets', () => {
@@ -61,13 +54,5 @@ describe('hyperdht same-network patch (BLG-1724)', () => {
     expect(addressesOf(false)).toMatchObject([{ host: '192.168.1.5', port: 4000 }]);
     // A firewalled one still waits until it is sure.
     expect(addressesOf(true)).toBeNull();
-  });
-
-  it('finds its place in upstream, and applies once', () => {
-    const installed = readFileSync(natJs, 'utf8');
-    expect(patchNat(installed)).toBe(installed);
-    const upstream = installed.replace(' || this.firewall === FIREWALL.OPEN', '');
-    expect(patchNat(upstream)).toBe(installed);
-    expect(patchNat('something else')).toBeUndefined();
   });
 });

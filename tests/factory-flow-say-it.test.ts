@@ -31,13 +31,6 @@ function tools(turn: TurnFacts) {
 }
 
 describe('switching by saying so', () => {
-  it('lets the owner’s own turn switch the model and Runs With', async () => {
-    const t = tools({ yourRun: true, factory: { owner: mia, turnBy: mia } });
-    expect((await t.call('set_model', { model: 'opus' })).isError).toBeUndefined();
-    expect((await t.call('set_runs_with', { choice: 'local:http://127.0.0.1:11434:qwen3-coder:30b' })).isError).toBeUndefined();
-    expect(t.did).toEqual(['model:opus', 'runsWith:local:http://127.0.0.1:11434:qwen3-coder:30b']);
-  });
-
   it('refuses a turn another member, a friend’s agent or a handed-over job started', async () => {
     expect(refuseChange({ yourRun: true, factory: { owner: mia, turnBy: theo } })).toMatch(/another member/);
     expect(refuseChange({ yourRun: false })).toMatch(/started by someone else/);

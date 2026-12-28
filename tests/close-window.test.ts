@@ -6,6 +6,7 @@ import { type RunningDaemon, startDaemon } from '../src/daemon/main.js';
 import { IPC_VERSION, encodeFrame } from '../src/ipc/protocol.js';
 import { SocketClient } from '../src/ipc/socket-client.js';
 import type { MessageSocket } from '../src/net/transport.js';
+import './no-public-peers.js';
 import { waitFor } from './helpers.js';
 
 /**

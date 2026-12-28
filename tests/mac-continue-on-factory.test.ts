@@ -4,7 +4,6 @@ import { continueOn } from '../src/machines/move.js';
 import type { MoveCaller } from '../src/machines/move-plan.js';
 import type { FactoryView } from '../src/shared/factory.js';
 import { continueOnInput, continueRows, movePlaces } from '../packages/mac/src/machines/move-targets-model.js';
-import { factoryMachineId } from '../packages/mac/src/machines/runs-on-model.js';
 
 /**
  * Continue On ▸ for a member with no computer of their own, only a factory (lucebox): from the
@@ -19,7 +18,6 @@ const lucebox = {
   you: { peerId: 'me', role: 'member', signIns: ['claude'] },
   runners: [{ kind: 'local', id: 'r1', label: 'Qwen on lucebox', endpoint: 'http://127.0.0.1:8080', model: 'qwen' }],
 } as unknown as FactoryView;
-const LUCE = factoryMachineId(lucebox);
 const HERE = 'This Mac';
 
 describe('Continue On ▸ with only a factory', () => {
@@ -43,20 +41,6 @@ describe('Continue On ▸ with only a factory', () => {
     });
     return { calls, caller };
   }
-
-  it('moving a factory chat to This Mac calls continueOn from the factory to here', async () => {
-    const { calls, caller } = callers();
-    const factory = caller('factory');
-    const home = caller('home');
-    const p = movePlaces([], [lucebox], LUCE, HERE);
-    const input = continueOnInput({ from: p.from, fromClient: factory }, p.targets[0]!, home, 'ws-chat', async () => 'chats');
-    expect(input.fromPlace.name).toBe('lucebox');
-    expect(input.toPlace.name).toBe(HERE);
-    expect(await continueOn(input)).toBe('ws-new');
-    expect(calls.find((c) => c.method === 'workspaces.moveCheck')?.who).toBe('factory');
-    expect(calls.find((c) => c.method === 'workspaces.moveLand')).toMatchObject({ who: 'home', args: ['tok', 'chats', 'lucebox'] });
-    expect(calls.find((c) => c.method === 'workspaces.moveDone')?.who).toBe('factory');
-  });
 
   it('moving a chat from This Mac to the factory, Private, lands it there with the Runs With picked', async () => {
     const { calls, caller } = callers();

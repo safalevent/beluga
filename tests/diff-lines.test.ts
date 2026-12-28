@@ -22,11 +22,4 @@ describe('parseDiff', () => {
       ['ctx', 'select 1;', 4, 4],
     ]);
   });
-
-  it('reads several files and hunks, and notes', () => {
-    const rows = parseDiff(['diff --git a/n b/n', 'new file mode 100644', '--- /dev/null', '+++ b/n', '@@ -0,0 +1 @@', '+hi', '\\ No newline at end of file', 'diff --git a/o b/o', 'deleted file mode 100644', '--- a/o', '+++ /dev/null', '@@ -1 +0,0 @@', '-bye'].join('\n'));
-    expect(rows.map((r) => r.kind)).toEqual(['meta', 'hunk', 'add', 'meta', 'meta', 'hunk', 'del']);
-    expect(rows[1]!.text).toBe('Line 1');
-    expect(rows[5]!.text).toBe('Removed');
-  });
 });

@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { createMacToolDefs } from '../../../agent/mac-tools.js';
 import { createPhoneToolDefs } from '../../../agent/phone-tools.js';
 import type { MacTools, PhoneTools } from '../../../agent/types.js';
-import { isSecretPath } from '../../../core/shares.js';
+import { isSecretHere } from '../../../core/shares.js';
 import { withFamily } from '../chat-family.js';
 import { ToolRefusal } from '../../domain/decide.js';
 import { STANDALONE_CHATS, reachesProject, type Grant } from '../../domain/grant.js';
@@ -84,7 +84,7 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
   const phoneAct = (args: Record<string, unknown>): Resolved => {
     const opened = phoneOn();
     if ('denial' in opened) return opened;
-    if (typeof args.path === 'string' && isSecretPath(args.path)) return { denial: 'capability_denied', message: 'That file holds secrets.' };
+    if (typeof args.path === 'string' && isSecretHere(args.path)) return { denial: 'capability_denied', message: 'That file holds secrets.' };
     return { ...nothing, ...(port.phoneUse() === 'ask' ? { mustAsk: true, detail: 'Your phone is set to ask before each action.' } : {}) };
   };
   /** Off is your choice for agents: looking stops too. */
@@ -175,7 +175,7 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
         const paths = (args.checkinPaths as string[] | undefined) ?? [];
         if (paths.length && !port.plastic.projectOf(task.projectId)) return { denial: 'invalid_request', message: 'checkinPaths is for a Plastic project, and this is a git project. Leave it out: commit those files in the main folder first, or carry them uncommitted with localChanges.' };
         // As plastic_checkin: a secret file never goes to the server, even after an Always.
-        if (paths.some((p) => isSecretPath(p))) return { denial: 'capability_denied', message: 'That file holds secrets.' };
+        if (paths.some((p) => isSecretHere(p))) return { denial: 'capability_denied', message: 'That file holds secrets.' };
         // Straight to main merges without a merge_worktree call: a person is asked here, as a merge asks.
         if (args.then === 'land' && !paths.length) {
           const name = untrusted(reads.projects().find((p) => p.id === task.projectId)?.name ?? 'this project', NAME_MAX).text;

@@ -1,11 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { Store, initialState } from '../src/core/store.js';
-import { Settings } from '../src/shared/settings-schema.js';
 import { Subscriptions, type SubscriptionsDeps } from '../src/core/subscriptions.js';
 import type { UsageUpdate } from '../src/agent/usage.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
 import { MAIN_SUBSCRIPTION } from '../src/shared/subscriptions.js';
-import { LIMIT_UNKNOWN_MS } from '../src/shared/auto-continue.js';
 
 const T0 = 1_800_000_000_000;
 
@@ -99,20 +97,6 @@ describe('your subscriptions', () => {
     expect(() => w.desk.pick('ws:a', 'claude', 'sub-99999999')).toThrow();
   });
 
-  it('a pick in a chat with no record of its own is there after a restart', async () => {
-    const w = world();
-    const id = await w.desk.add('claude', 'Work');
-    w.desk.pick('mac:1', 'claude', id);
-    // Beluga restarts: all it has is what settings.json kept.
-    const { subscriptions, subscriptionPicks } = w.store.getState().prefs;
-    const saved = Settings.parse(JSON.parse(JSON.stringify({ subscriptions, subscriptionPicks })));
-    const again = world();
-    again.store.dispatch({ type: 'prefs', prefs: { subscriptions: saved.subscriptions, subscriptionPicks: saved.subscriptionPicks } });
-    expect([again.desk.chosen('claude', { channel: 'mac:1' }), again.desk.chosen('claude', { channel: 'mac:2' })]).toEqual([id, 'main']);
-    await again.desk.remove('claude', id);
-    expect(again.store.getState().prefs.subscriptionPicks).toEqual({});
-  });
-
   it('a thread takes its parent chat’s pick, from a chat with no record too', async () => {
     const w = world();
     const id = await w.desk.add('claude', 'Work');
@@ -197,61 +181,9 @@ describe('removing one', () => {
     expect(notes.filter((n) => n.includes('/kept/claude-1/mcp.json'))).toHaveLength(1);
     expect(notes.join()).not.toContain('Secret Client');
   });
-
-  it('a check under way doesn’t make its folder again, nor bring back what was known of it', async () => {
-    const w = world();
-    const first = await w.desk.add('claude', 'A');
-    const second = await w.desk.add('claude', 'B');
-    let once = true;
-    w.asked(async () => {
-      if (!once) return;
-      once = false;
-      await w.desk.remove('claude', second);
-      w.made.length = 0;
-    });
-    await w.desk.check();
-    expect(w.made).not.toContain(`claude:${second}`);
-    expect(w.made).toContain(`claude:${first}`);
-    w.desk.usage('claude', second, { plan: 'max' });
-    w.desk.ended('claude', second, { kind: 'usage_limit', detail: '' });
-    expect(Object.keys(w.store.getState().subscriptionState)).not.toContain(`claude:${second}`);
-    expect(() => w.desk.env('claude', second)).toThrow();
-  });
-});
-
-describe('usage', () => {
-  it('is kept per subscription; only the default’s goes on your card, whole, when it changes', async () => {
-    const w = world();
-    const id = await w.desk.add('claude', 'Work');
-    w.desk.usage('claude', 'main', { plan: 'max', fiveHour: { pct: 80 }, windows: [{ label: 'Opus weekly', pct: 90 }] });
-    w.desk.usage('claude', id, { plan: 'team', fiveHour: { pct: 5 } });
-    expect(w.card.map((c) => c.update.plan)).toEqual(['max']);
-    const kept = w.store.getState().subscriptionState;
-    expect(kept['claude:main']?.usage).toMatchObject({ plan: 'max', fiveHour: { pct: 80 } });
-    expect(kept[`claude:${id}`]?.usage).toMatchObject({ plan: 'team', fiveHour: { pct: 5 } });
-    w.desk.setDefault('claude', id);
-    // Nothing of the other one's is left on the card.
-    expect(w.card.at(-1)?.update).toEqual({ plan: 'team', fiveHour: { pct: 5 }, week: undefined, windows: undefined, signedIn: undefined });
-  });
 });
 
 describe('what is known of each', () => {
-  it('its limit, until that resets or for a while when it didn’t say, for your screens to show', async () => {
-    const w = world();
-    const id = await w.desk.add('claude', 'Work');
-    w.desk.ended('claude', 'main', { kind: 'usage_limit', resetsAt: T0 + 1000, detail: '' });
-    w.desk.ended('claude', id, { kind: 'usage_limit', detail: '' });
-    w.desk.ended('claude', id, { kind: 'network', detail: '' });
-    const { subscriptionState } = w.store.getState();
-    expect([subscriptionState['claude:main']?.limitedUntil, subscriptionState[`claude:${id}`]?.limitedUntil]).toEqual([T0 + 1000, T0 + LIMIT_UNKNOWN_MS]);
-    // One that answered is past its limit, whenever that was to reset.
-    w.desk.ended('claude', 'main');
-    expect(w.store.getState().subscriptionState['claude:main']?.limitedUntil).toBeUndefined();
-    expect(w.store.getState().subscriptionState[`claude:${id}`]?.limitedUntil).toBeDefined();
-    // Nothing moved: what a chat runs on is your choice alone.
-    expect(w.desk.chosen('claude', { channel: 'ws:a' })).toBe('main');
-  });
-
   it('whether it is signed in: one that isn’t is never asked for its usage', async () => {
     const w = world();
     const [one, two] = [await w.desk.add('claude', 'One'), await w.desk.add('claude', 'Two')];

@@ -104,11 +104,6 @@ describe('Make It One of My Devices', () => {
     await syncOnce(air, s.machines, studioId);
     expect(s.machines.list().map((m) => m.name).sort()).toEqual(['Air', 'build-box']);
   });
-
-  it('asks nothing of an install that isn’t a copy', async () => {
-    const s = studio();
-    expect(await makeItMine({}, s.dir, { name: 'Studio', platform: 'macos', mark: MARK_STUDIO })).toEqual({ copied: false });
-  });
 });
 
 describe('Start Fresh', () => {

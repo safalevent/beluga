@@ -90,7 +90,7 @@ export interface PendingCheckIn {
 
 /** Update from Plastic of a main folder with tasks in it (B22-81): how it went, and each task left with conflict markers or sides to pick. */
 export type MainUpdate = MainFolderUpdate & { readonly branch?: string; readonly tasks?: readonly { readonly id: string; readonly name: string; readonly conflicts?: readonly string[]; readonly sides?: readonly string[] }[] };
-import { type ProjectScripts, type ResolvedScripts, resolveScripts, saveProjectCopy, saveProjectFile } from './scripts.js';
+import { type ProjectScripts, type ResolvedScripts, readProjectFile, resolveScripts, saveProjectCopy, saveProjectFile } from './scripts.js';
 import { RepoWeights } from './repo-weight.js';
 import { canClone, cloneEntries } from './clone-tree.js';
 import { type DriveArchives, driveArchives } from './archive-place.js';
@@ -1008,6 +1008,7 @@ export class WorkspaceManager {
 
   /** Stand-alone Claude chats, always listed first. */
   private chatsProject(roots: ReadonlySet<string> = new Set()): Project {
+    const real = realOnce();
     const workspaces = this.records
       .filter((r) => r.projectRoot === '')
       // A chat started in a project's main folder is questions only, like any run there.
@@ -1061,7 +1062,7 @@ export class WorkspaceManager {
           kind: isMain ? 'main' : 'worktree',
           createdAt: 0,
         };
-        workspaces.push({ ...record, branch: tree.branch ?? record.branch, base: record.base ?? base, projectId: id, external: !rec && !isMain, ...(isMain ? { askOnly: true } : this.chatFolderOf(tree.path)) });
+        workspaces.push({ ...record, branch: tree.branch ?? record.branch, base: record.base ?? base, projectId: id, external: !rec && !isMain, ...(isMain ? { askOnly: true } : this.chatFolderOf(tree.path, real)) });
       }
       for (const rec of records) {
         // Chats in the main folder (every project chat, so far) are questions only: work happens in worktrees.
@@ -1072,9 +1073,9 @@ export class WorkspaceManager {
           workspaces.push({ ...rec, ...(rec.turn ? { branch: rec.turn.branch, base: rec.turn.base } : {}), projectId: id, external: false, ...(at !== undefined ? { turnAt: at } : {}), ...((real(rec.path) === real(root) && !holds && !this.worksInWorktrees(rec)) || rec.thread?.readOnly ? { askOnly: true } : {}) });
         }
         // Restored while this read (its folder is in git's list already): listed once.
-        else if (rec.archived && rec.kind === 'worktree' && !workspaces.some((w) => w.id === rec.id)) workspaces.push({ ...rec, projectId: id, external: false, ...this.driveAwayOf(rec), ...this.chatFolderOf(rec.path) });
+        else if (rec.archived && rec.kind === 'worktree' && !workspaces.some((w) => w.id === rec.id)) workspaces.push({ ...rec, projectId: id, external: false, ...this.driveAwayOf(rec), ...this.chatFolderOf(rec.path, real) });
         // Its folder went before a quit cut its archive short: still listed, so the archive can be finished.
-        else if (rec.archiving && rec.kind === 'worktree' && !workspaces.some((w) => w.id === rec.id)) workspaces.push({ ...rec, projectId: id, external: false, ...this.chatFolderOf(rec.path) });
+        else if (rec.archiving && rec.kind === 'worktree' && !workspaces.some((w) => w.id === rec.id)) workspaces.push({ ...rec, projectId: id, external: false, ...this.chatFolderOf(rec.path, real) });
       }
       await this.followPullHeads(root, workspaces);
       const withStatus = await Promise.all(
@@ -1703,9 +1704,10 @@ export class WorkspaceManager {
 
   /** Each worktree's chat worked out again (the list says so at once). */
   private reownHandmade(): void {
+    const real = realOnce();
     const again = (w: Workspace): Workspace => {
       const { inChat: _was, ...rest } = w;
-      return { ...rest, ...this.chatFolderOf(w.path) };
+      return { ...rest, ...this.chatFolderOf(w.path, real) };
     };
     this.projects = this.projects.map((p) => (p.root ? { ...p, workspaces: p.workspaces.map((w) => (w.kind === 'worktree' ? again(w) : w)) } : p));
   }
@@ -1729,7 +1731,7 @@ export class WorkspaceManager {
    * The chat a worktree Beluga didn't make belongs to: the one whose agent made it (seen running
    * `git worktree add`), or the one whose own folder it is in (Agent threads on).
    */
-  private chatFolderOf(dir: string): Pick<Workspace, 'inChat'> {
+  private chatFolderOf(dir: string, real: (p: string) => string): Pick<Workspace, 'inChat'> {
     const at = real(dir);
     const maker = this.records.find((r) => r.madeWorktrees?.some((d) => d === at || real(d) === at));
     if (maker) return { inChat: maker.id };
@@ -3194,6 +3196,20 @@ export class WorkspaceManager {
     return Boolean(project?.root && this.config.refusedScripts?.[project.root]?.includes(commandHash(command)));
   }
 
+  /** Whether the project's own file (beluga.json, klaud.json, conductor.json) has a setup, whichever one applies. */
+  repoSetsUp(projectId: string): boolean {
+    const root = this.projects.find((p) => p.id === projectId)?.root;
+    if (!root) return false;
+    const { file, conductor } = readProjectFile(root);
+    return Boolean(file?.scripts.setup ?? conductor?.setup);
+  }
+
+  /** Whether you said no to any command of this project. */
+  hasRefusedScripts(projectId: string): boolean {
+    const root = this.projects.find((p) => p.id === projectId)?.root;
+    return Boolean(root && this.config.refusedScripts?.[root]?.length);
+  }
+
   refuseScript(projectId: string, command: string): void {
     this.keepScript('refusedScripts', projectId, command);
   }
@@ -3971,6 +3987,7 @@ export class WorkspaceManager {
     const round = newRound();
     await mapLimit(records.filter((r) => r.kind === 'worktree' && !r.archived && !this.taskStatuses.has(r.id)), TASKS_AT_ONCE, (r) => this.readTaskStatus(r, round));
     const main: WorkspaceRecord = records.find((r) => r.kind === 'main') ?? { id: mainId(root), projectRoot: root, name: 'main', path: root, kind: 'main', createdAt: 0 };
+    const real = realOnce();
     const workspaces: Workspace[] = [{ ...main, branch: on, base, projectId: id, external: false, askOnly: true }];
     for (const rec of records) {
       // Chats in the main folder are questions only, as in any project: work happens in tasks.

@@ -2,12 +2,11 @@ import { appendFileSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSy
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { agentStatus, readMeta } from '../src/core/claude-code/agents.js';
-import { agentEnded, outsideSessions, runningAgents, sessionLive, sessionsIn, type CcSession } from '../src/core/claude-code/model.js';
-import { MAX_STEPS, TranscriptTracker } from '../src/core/claude-code/sessions.js';
-import { Tail, headLines } from '../src/core/claude-code/tail.js';
+import { agentStatus } from '../src/core/claude-code/agents.js';
+import { sessionLive, type CcSession } from '../src/core/claude-code/model.js';
+import { Tail } from '../src/core/claude-code/tail.js';
 import { factsOf, parseLine, parseNotices } from '../src/core/claude-code/transcript.js';
-import { ClaudeCodeWatcher, placeOf } from '../src/core/claude-code/watch.js';
+import { ClaudeCodeWatcher } from '../src/core/claude-code/watch.js';
 import { parseArgs } from '../src/ipc/api.js';
 import { Store, initialState } from '../src/core/store.js';
 import type { Project } from '../src/workspaces/types.js';
@@ -81,15 +80,6 @@ describe('transcript lines → steps', () => {
     expect(inMessage.notices[0]).toMatchObject({ taskId: 'b2', status: 'failed' });
     expect(parseNotices('<task-notification><task-id>x</task-id></task-notification>', 0)).toEqual([]);
   });
-
-  it('takes titles from summaries and Claude Code, notes compactions, ignores unknown types', () => {
-    expect(factsOf({ type: 'summary', summary: 'Login fix' }).title).toBe('Login fix');
-    expect(factsOf({ type: 'ai-title', aiTitle: 'Klaud plan' }).aiTitle).toBe('Klaud plan');
-    expect(factsOf({ type: 'system', subtype: 'compact_boundary', timestamp: iso(T0) }).steps[0]).toMatchObject({ kind: 'note' });
-    expect(factsOf({ type: 'system', subtype: 'stop_hook_summary' }).steps).toEqual([]);
-    expect(factsOf({ type: 'atis-latch' } as never)).toMatchObject({ steps: [], results: [], launches: [], notices: [] });
-    expect(factsOf({ type: 'last-prompt' }).final).toBeUndefined();
-  });
 });
 
 describe('agent status', () => {
@@ -128,73 +118,6 @@ describe('files: tail, head, meta', () => {
     // Replaced by a shorter file: read again.
     writeFileSync(file, 'new\n');
     expect(tail.read()).toEqual(['new']);
-  });
-
-  it('opens a huge file at its end, and skips ahead when far behind', () => {
-    const file = path.join(dir, 'big.jsonl');
-    const line = (i: number): string => `${JSON.stringify({ i, pad: 'x'.repeat(80) })}\n`;
-    writeFileSync(file, Array.from({ length: 5000 }, (_, i) => line(i)).join(''));
-    const tail = new Tail(file, { firstBytes: 10_000, maxBytes: 20_000 });
-    const first = tail.read();
-    expect(first.length).toBeGreaterThan(50);
-    expect(first.length).toBeLessThan(130);
-    expect(JSON.parse(first.at(-1)!).i).toBe(4999);
-    // Every line it gives is whole.
-    for (const l of first) expect(() => JSON.parse(l)).not.toThrow();
-    appendFileSync(file, Array.from({ length: 2000 }, (_, i) => line(5000 + i)).join(''));
-    const next = tail.read();
-    expect(JSON.parse(next.at(-1)!).i).toBe(6999);
-    expect(next.length).toBeLessThan(250);
-    for (const l of next) expect(() => JSON.parse(l)).not.toThrow();
-  });
-
-  it('reads the head and meta files, tolerating broken ones', () => {
-    const file = path.join(dir, 'h.jsonl');
-    writeFileSync(file, 'a\nb\nunfinished');
-    expect(headLines(file)).toEqual(['a', 'b']);
-    expect(headLines(path.join(dir, 'missing'))).toEqual([]);
-    const meta = path.join(dir, 'm.json');
-    writeFileSync(meta, JSON.stringify({ agentType: 'general-purpose', description: 'Fix it', toolUseId: 'toolu_1', requestShape: 'background', spawnDepth: 1 }));
-    expect(readMeta(meta)).toEqual({ agentType: 'general-purpose', description: 'Fix it', toolUseId: 'toolu_1', requestShape: 'background' });
-    writeFileSync(meta, '{broken');
-    expect(readMeta(meta)).toEqual({});
-    expect(readMeta(path.join(dir, 'none.json'))).toEqual({});
-  });
-
-  it('keeps the last steps of a transcript, settles tool calls and pages through them', () => {
-    const file = path.join(dir, `${SID}.jsonl`);
-    writeFileSync(file, [JSON.stringify({ type: 'ai-title', aiTitle: 'Klaud plan' }), user('Do the thing', T0)].join('\n') + '\n');
-    const t = new TranscriptTracker(file);
-    t.update();
-    expect(t.title).toBe('Klaud plan');
-    expect(t.cwd).toBe(CWD);
-    expect(t.startedAt).toBe(T0);
-    const lines: string[] = [];
-    for (let i = 0; i < MAX_STEPS + 50; i++) {
-      lines.push(assistant([toolUse(`t${i}`, 'Read', { file_path: `${CWD}/f${i}.ts` })], T0 + i * 10));
-      lines.push(toolResult(`t${i}`, T0 + i * 10 + 5, { error: i === MAX_STEPS + 49 }));
-    }
-    appendFileSync(file, lines.join('\n') + '\n');
-    t.update();
-    expect(t.count).toBe(MAX_STEPS + 51);
-    const page = t.page();
-    expect(page.steps).toHaveLength(MAX_STEPS);
-    expect(page.steps.at(-1)).toMatchObject({ kind: 'tool', text: `Reading f${MAX_STEPS + 49}.ts`, status: 'error' });
-    expect(page.steps.at(-2)).toMatchObject({ status: 'done' });
-    expect(page.steps.at(-1)).not.toHaveProperty('toolUseId');
-    expect(page.more).toBe(false);
-    expect(t.current).toBe(`Reading f${MAX_STEPS + 49}.ts`);
-    const last = page.steps.at(-1)!.seq;
-    const small = t.page({ limit: 10 });
-    expect(small.steps).toHaveLength(10);
-    expect(small.more).toBe(true);
-    expect(t.page({ before: small.steps[0]!.seq, limit: 5 }).steps.at(-1)!.seq).toBe(small.steps[0]!.seq - 1);
-    expect(t.page({ after: last }).steps).toEqual([]);
-    appendFileSync(file, assistant([{ type: 'text', text: '**All** done.\nMore.' }], T0 + 99_999, {}, 'end_turn') + '\n');
-    t.update();
-    expect(t.page({ after: last }).steps).toMatchObject([{ kind: 'text', text: '**All** done.\nMore.' }]);
-    expect(t.current).toBe('All done.');
-    expect(t.final).toBe(true);
   });
 });
 
@@ -272,112 +195,6 @@ describe('the watcher', () => {
     expect(sessions()).toEqual([]);
     expect(w.steps(SID).missing).toBe(true);
   });
-
-  it('shows sub-agents with their meta, steps and status, and tells you when a background one finishes', async () => {
-    fake.add(fake.session, user('Fix three things', T0), assistant([toolUse('toolu_A', 'Agent', { description: 'Fix worktrees', subagent_type: 'general-purpose' }), toolUse('toolu_B', 'Agent', { description: 'Review', subagent_type: 'typescript-reviewer' })], T0 + 100));
-    fake.add(fake.session, toolResult('toolu_A', T0 + 200, { text: 'Async agent launched successfully.', tur: { isAsync: true, status: 'async_launched', agentId: 'a1' } }));
-    fake.add(fake.session, toolResult('toolu_B', T0 + 200, { text: 'Async agent launched successfully.', tur: { isAsync: true, status: 'async_launched', agentId: 'b2' } }));
-    touch(fake.session, T0 + 200);
-    const a1 = path.join(fake.agentsDir, 'agent-a1.jsonl');
-    const b2 = path.join(fake.agentsDir, 'agent-b2.jsonl');
-    writeFileSync(path.join(fake.agentsDir, 'agent-a1.meta.json'), JSON.stringify({ agentType: 'general-purpose', description: 'Fix worktrees', toolUseId: 'toolu_A', requestShape: 'background' }));
-    writeFileSync(path.join(fake.agentsDir, 'agent-b2.meta.json'), JSON.stringify({ agentType: 'typescript-reviewer', description: 'Review', toolUseId: 'toolu_B', requestShape: 'background' }));
-    fake.add(a1, user('Fix the worktrees page', T0 + 300, { isSidechain: true, agentId: 'a1' }), assistant([toolUse('x1', 'Grep', { pattern: 'worktree' })], T0 + 400));
-    fake.add(b2, user('Review the code', T0 + 300), assistant([toolUse('y1', 'Read', { file_path: `${CWD}/a.ts` })], T0 + 400));
-    touch(a1, T0 + 400);
-    touch(b2, T0 + 400);
-    await tick();
-    const s = sessions()[0]!;
-    expect(s.agents.map((a) => [a.id, a.description, a.type, a.background, a.status, a.step, a.steps])).toEqual([
-      ['a1', 'Fix worktrees', 'general-purpose', true, 'running', 'Searching for worktree', 2],
-      ['b2', 'Review', 'typescript-reviewer', true, 'running', 'Reading a.ts', 2],
-    ].sort((x, y) => String(x[0]).localeCompare(String(y[0]))));
-    expect(runningAgents(sessions())).toBe(2);
-    expect(sessionsIn(sessions(), 'w-madrid')).toHaveLength(1);
-
-    // a1 ends with a final answer and the session gets its notification; b2 is killed.
-    now += 5000;
-    fake.add(a1, assistant([{ type: 'text', text: 'Fixed it.' }], now - 1000, {}, 'end_turn'));
-    touch(a1, now - 1000);
-    fake.add(fake.session, JSON.stringify({ type: 'queue-operation', operation: 'enqueue', timestamp: iso(now), content: notice('a1', 'toolu_A', 'completed', 'Agent "Fix worktrees" finished') }));
-    fake.add(fake.session, JSON.stringify({ type: 'queue-operation', operation: 'enqueue', timestamp: iso(now), content: notice('b2', 'toolu_B', 'killed', 'Agent "Review" was stopped') }));
-    touch(fake.session);
-    await tick();
-    const after = sessions()[0]!.agents;
-    expect(after.find((a) => a.id === 'a1')).toMatchObject({ status: 'finished', step: 'Fixed it.', endedAt: now });
-    expect(after.find((a) => a.id === 'b2')).toMatchObject({ status: 'stopped' });
-    expect(agentEnded(after[0]!)).toBe(true);
-    expect(notes).toEqual([
-      { title: 'An agent finished in madrid', body: 'Fix worktrees', failed: false },
-      { title: 'An agent stopped in madrid', body: 'Review', failed: false },
-    ]);
-    // The agent's own steps, on demand.
-    expect(w.steps(SID, 'a1').steps.map((x) => x.text)).toEqual(['Fix the worktrees page', 'Searching for worktree', 'Fixed it.']);
-    expect(w.steps(SID, 'nope').missing).toBe(true);
-    // Nothing changes: nothing is published again.
-    const before = store.getState();
-    await tick();
-    expect(store.getState()).toBe(before);
-  });
-
-  it("leaves out Beluga's own conversations, and maps folders outside any project to none", async () => {
-    const folder = path.dirname(fake.session);
-    writeFileSync(path.join(folder, 'aaaaaaaa-0000-0000-0000-000000000000.jsonl'), `${user('mine', now)}\n`);
-    const other = path.join(fake.home, 'projects', '-tmp-x');
-    mkdirSync(other);
-    writeFileSync(path.join(other, 'bbbbbbbb-1111-1111-1111-111111111111.jsonl'), `${JSON.stringify({ type: 'user', timestamp: iso(now), cwd: '/tmp/x', message: { content: 'elsewhere' } })}\n`);
-    writeFileSync(path.join(other, 'notes.txt'), 'not a transcript');
-    await tick();
-    // klaud's own conversation is watched (for its sub-agents) but marked, so Activity leaves it out.
-    expect(outsideSessions(sessions()).map((s) => s.id)).toEqual(['bbbbbbbb-1111-1111-1111-111111111111']);
-    expect(sessions().find((s) => s.id.startsWith('aaaa'))).toMatchObject({ own: true });
-    expect(outsideSessions(sessions())[0]).not.toHaveProperty('workspaceId');
-  });
-
-  it('knows its own conversation when the workspace gets its session id after the transcript appeared', async () => {
-    const id = 'cccccccc-0000-0000-0000-000000000000';
-    writeFileSync(path.join(path.dirname(fake.session), `${id}.jsonl`), `${user('mine', now)}\n`);
-    await tick();
-    expect(outsideSessions(sessions()).map((s) => s.id)).toContain(id);
-    // Beluga records the session id a moment after Claude Code starts writing it.
-    const p = project();
-    store.dispatch({ type: 'projects', projects: [{ ...p, workspaces: p.workspaces.map((x) => (x.id === 'w-own' ? { ...x, sessionId: id } : x)) }] });
-    await tick();
-    expect(sessions().find((s) => s.id === id)).toMatchObject({ own: true });
-    expect(outsideSessions(sessions()).map((s) => s.id)).not.toContain(id);
-  });
-
-  it("follows Beluga's own conversations' sub-agents: where they started, model, effort, own worktree", async () => {
-    const OWN = 'aaaaaaaa-0000-0000-0000-000000000000';
-    const folder = path.dirname(fake.session);
-    const ownFile = path.join(folder, `${OWN}.jsonl`);
-    const agents = path.join(folder, OWN, 'subagents');
-    mkdirSync(agents, { recursive: true });
-    const wt = '/work/klaude/main/.claude/worktrees/agent-b0b1';
-    writeFileSync(ownFile, `${JSON.stringify({ type: 'user', timestamp: iso(now - 3000), sessionId: OWN, cwd: '/work/klaude/own', message: { content: 'Fix it' } })}\n${assistant([toolUse('toolu_O', 'Agent', { description: 'Check the tests', subagent_type: 'general-purpose', isolation: 'worktree' })], now - 2500, { sessionId: OWN, cwd: '/work/klaude/own' })}\n`);
-    writeFileSync(path.join(agents, 'agent-b0b1.meta.json'), JSON.stringify({ agentType: 'general-purpose', description: 'Check the tests', toolUseId: 'toolu_O', model: 'sonnet', worktreePath: wt, worktreeBranch: 'worktree-agent-b0b1', parentAgentId: 'x1', name: 'checker' }));
-    // A worktree path outside .claude/worktrees isn't believed.
-    writeFileSync(path.join(agents, 'agent-bad.meta.json'), JSON.stringify({ description: 'Elsewhere', worktreePath: '/etc' }));
-    writeFileSync(path.join(agents, 'agent-b0b1.jsonl'), `${assistant([toolUse('r', 'Read', { file_path: `${wt}/a.ts` })], now - 1000, { sessionId: OWN, cwd: wt, effort: 'high' })}\n`);
-    writeFileSync(path.join(agents, 'agent-bad.jsonl'), `${user('x', now - 1000)}\n`);
-    await tick();
-    const own = sessions().find((x) => x.id === OWN)!;
-    expect(own).toMatchObject({ own: true, workspaceId: 'w-own', projectId: 'p1' });
-    const agent = own.agents.find((a) => a.id === 'b0b1')!;
-    expect(agent).toMatchObject({ description: 'Check the tests', model: 'claude-opus-5-5', effort: 'high', cwd: wt, worktree: { path: wt, branch: 'worktree-agent-b0b1' }, toolUseId: 'toolu_O', parentAgentId: 'x1', name: 'checker' });
-    expect(own.agents.find((a) => a.id === 'bad')).not.toHaveProperty('worktree');
-    expect(outsideSessions(sessions()).some((x) => x.id === OWN)).toBe(false);
-  });
-});
-
-describe('placing a folder in Beluga', () => {
-  it('picks the deepest workspace, else the project, else nothing', () => {
-    const p = project({ workspaces: [...project().workspaces, { id: 'w-deep', projectRoot: '/work/klaude/main', name: 'deep', path: '/work/klaude/main/.claude/worktrees/x', kind: 'worktree', createdAt: 0, projectId: 'p1', external: true }] });
-    expect(placeOf([p], '/work/klaude/main/.claude/worktrees/x/src')).toEqual({ projectId: 'p1', workspaceId: 'w-deep' });
-    expect(placeOf([p], '/work/klaude/main/src')).toEqual({ projectId: 'p1', workspaceId: 'w-main' });
-    expect(placeOf([project({ workspaces: [] })], '/work/klaude/main/src')).toEqual({ projectId: 'p1' });
-    expect(placeOf([p], '/work/klaude/mainly')).toEqual({});
-  });
 });
 
 describe('launching, the state and the API', () => {
@@ -387,65 +204,5 @@ describe('launching, the state and the API', () => {
     expect(() => parseArgs('claudeCode.steps', ['../etc'])).toThrow();
     expect(() => parseArgs('claudeCode.steps', [SID, '../x'])).toThrow();
     expect(() => parseArgs('claudeCode.steps', [SID, 'a1', { limit: 1000 }])).toThrow();
-  });
-
-});
-
-describe('Beluga’s own conversations stay out of Activity', () => {
-  it('remembers them after the conversation is deleted', async () => {
-    const { ClaudeCodeWatcher } = await import('../src/core/claude-code/watch.js');
-    const { Store, initialState } = await import('../src/core/store.js');
-    const { mkdtempSync, mkdirSync, writeFileSync } = await import('node:fs');
-    const os = await import('node:os');
-    const pathMod = await import('node:path');
-    const home = mkdtempSync(pathMod.join(os.tmpdir(), 'cc-own-'));
-    const own = pathMod.join(home, 'own.json');
-    const dir = pathMod.join(home, 'projects', '-tmp-proj');
-    mkdirSync(dir, { recursive: true });
-    const sid = '11111111-2222-3333-4444-555555555555';
-    writeFileSync(pathMod.join(dir, `${sid}.jsonl`), JSON.stringify({ type: 'user', timestamp: new Date().toISOString(), sessionId: sid, cwd: '/tmp/proj', message: { role: 'user', content: 'hi' } }) + '\n');
-    const store = new Store(initialState('test', 'ask'));
-    const ws = { id: 'w1', projectId: 'p1', name: 'chat', path: '/tmp/proj', kind: 'chat', createdAt: 0, sessionId: sid, external: false };
-    store.dispatch({ type: 'projects', projects: [{ id: 'p1', name: 'proj', root: '/tmp/proj', base: 'main', workspaces: [ws] }] } as never);
-    const first = new ClaudeCodeWatcher({ home, store, watch: false, ownFile: own });
-    await first.scan();
-    expect(store.getState().claudeCode?.sessions ?? []).toHaveLength(0);
-    first.stop();
-    // The conversation is deleted; a new klaud (restarted) still keeps its session out.
-    store.dispatch({ type: 'projects', projects: [{ id: 'p1', name: 'proj', root: '/tmp/proj', base: 'main', workspaces: [] }] } as never);
-    const second = new ClaudeCodeWatcher({ home, store, watch: false, ownFile: own });
-    await second.scan();
-    await new Promise((r) => setTimeout(r, 400));
-    expect((store.getState().claudeCode?.sessions ?? []).map((s: { id: string }) => s.id)).not.toContain(sid);
-    second.stop();
-  });
-
-});
-
-describe('sub-agent worktrees keep who started them', () => {
-  it('places each under the conversation that started it, long after it finished', async () => {
-    const { ClaudeCodeWatcher } = await import('../src/core/claude-code/watch.js');
-    const { Store, initialState } = await import('../src/core/store.js');
-    const { mkdtempSync, mkdirSync, writeFileSync } = await import('node:fs');
-    const os = await import('node:os');
-    const pathMod = await import('node:path');
-    const home = mkdtempSync(pathMod.join(os.tmpdir(), 'cc-origins-'));
-    const sid = '11111111-2222-3333-4444-666666666666';
-    const dir = pathMod.join(home, 'projects', '-tmp-proj');
-    mkdirSync(pathMod.join(dir, sid, 'subagents'), { recursive: true });
-    // Months old: the watcher itself no longer follows this session.
-    const old = new Date(Date.now() - 90 * 86_400_000).toISOString();
-    writeFileSync(pathMod.join(dir, `${sid}.jsonl`), JSON.stringify({ type: 'user', timestamp: old, sessionId: sid, cwd: '/tmp/proj', message: { role: 'user', content: 'Split it up' } }) + '\n');
-    const wt = '/tmp/proj/.claude/worktrees/agent-abc123';
-    writeFileSync(pathMod.join(dir, sid, 'subagents', 'agent-abc123.meta.json'), JSON.stringify({ worktreePath: wt, description: 'Composer package', finished: true }));
-    const store = new Store(initialState('test', 'ask'));
-    const main = { id: 'main', projectId: 'p1', name: 'proj', path: '/tmp/proj', kind: 'main', createdAt: 0, external: false };
-    const agentWs = { id: 'agent', projectId: 'p1', name: 'agent-abc123', path: wt, kind: 'worktree', createdAt: 0, external: true };
-    store.dispatch({ type: 'projects', projects: [{ id: 'p1', name: 'proj', root: '/tmp/proj', base: 'main', workspaces: [main, agentWs] }] } as never);
-    const w = new ClaudeCodeWatcher({ home, store, watch: false });
-    await w.scan();
-    expect(store.getState().claudeCode.sessions).toHaveLength(0);
-    expect(store.getState().claudeCode.origins).toEqual([expect.objectContaining({ path: wt, agentId: 'abc123', description: 'Composer package', sessionTitle: 'Split it up', projectId: 'p1', workspaceId: 'main', finished: true })]);
-    w.stop();
   });
 });

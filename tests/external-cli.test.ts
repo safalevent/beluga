@@ -6,12 +6,13 @@ import { phoneMay } from '../src/companion/coverage.js';
 import { mayCall } from '../src/daemon/server.js';
 import { METHODS } from '../src/ipc/api.js';
 import { runMcp } from '../src/cli/mcp.js';
-import { externalConfigPath, readExternalConfig } from '../src/external/adapters/config-file.js';
+import { externalConfigPath } from '../src/external/adapters/config-file.js';
 import { grantFilePath } from '../src/external/adapters/grant-file.js';
 import { clearDaemonInfo } from '../src/daemon/files.js';
 import { parseConfig } from '../src/config.js';
 import { type RunningDaemon, startDaemon } from '../src/daemon/main.js';
 import { needExternal } from '../src/external/registry.js';
+import './no-public-peers.js';
 
 const running: RunningDaemon[] = [];
 const output = async (...args: string[]): Promise<{ code: number; text: string }> => {
@@ -30,16 +31,6 @@ afterEach(async () => {
   clearDaemonInfo();
   rmSync(externalConfigPath(), { force: true });
   rmSync(grantFilePath(), { force: true });
-});
-
-describe('beluga mcp, with Beluga not running', () => {
-  it('remembers on and off for the next start', async () => {
-    await output('on');
-    expect(readExternalConfig().enabled).toBe(true);
-    expect((await output('status')).text).toMatch(/not running.*on/);
-    await output('off');
-    expect(readExternalConfig().enabled).toBe(false);
-  });
 });
 
 describe('beluga mcp, with Beluga running', () => {

@@ -5,7 +5,7 @@ import { redactSecrets } from '../../shared/steps.js';
 import { chatLink, chatLinkOf, formatChatRef, parseChatRef } from '../../shared/chat-ref.js';
 import { fenced } from '../gateway/result.js';
 import { rankChats, type SearchSource } from '../search.js';
-import { isSecretPath } from '../shares.js';
+import { namesSecret } from '../shares.js';
 import { isSentinelInside, isSentinelsAgent } from '../sentinel/whose.js';
 import type { DomainState, LogItem } from '../store.js';
 import { type ChatRefusal, chatAccessOf } from './access.js';
@@ -254,7 +254,7 @@ function itemOf(pos: string, ts: number, author: string, provenance: ChatItem['p
 const hideSecretPaths = (text: string): string =>
   text.replace(/[^\s`'"()<>,;:=]+/g, (word) => {
     const candidate = word.replace(/[.!?]+$/, '');
-    return /[./\\]/.test(candidate) && isSecretPath(candidate) ? SECRET_HIDDEN : word;
+    return /[./\\]/.test(candidate) && namesSecret(candidate) ? SECRET_HIDDEN : word;
   });
 
 function pageOf(items: readonly ChatItem[], limit: number): { page: ChatItem[]; next?: string } {

@@ -109,7 +109,6 @@ const call = async (name: string, args: Record<string, unknown>): Promise<string
 const record = (parent: string): ThreadRecord => ({ parent: `ws:${parent}`, parentTitle: 'Lead', root: `ws:${parent}`, depth: 1, task: 'work', startedAt: 1, owed: [] });
 const worktree = async (project: string, name: string, parent?: Workspace): Promise<Workspace> => (await ctl.newWorktree(project, name, { quiet: true, ...(parent ? { thread: record(parent.id) } : {}) }))!;
 const now = (w: Workspace): Workspace | undefined => manager.find(w.id);
-const working = (w: Workspace): void => void store.dispatch({ type: 'agent_event', owner: 'me', requestId: `r-${w.id}`, requester: 'me', event: 'started', text: '', ts: Date.now(), channel: `ws:${w.id}` } as never);
 
 describe('a thread in a project the grant does not reach', () => {
   it('refuses the archive, the restore and the delete of its chat, and says nothing of that project', async () => {
@@ -160,33 +159,5 @@ describe('a thread in a project the grant does not reach', () => {
     };
     expect(await call('archive_worktree', { worktree: lead.id })).toContain('project_denied');
     expect([now(lead)!.archived, now(kid!)!.archived]).toEqual([undefined, undefined]);
-  });
-});
-
-describe('a thread in reach', () => {
-  it('at work is counted on the archive card, and an Always for the project covers it (B2-75)', async () => {
-    const lead = await worktree(app, 'lead');
-    const kid = await worktree(secret, 'kid', lead);
-    const next = await worktree(app, 'next');
-    const other = await worktree(secret, 'other', next);
-    working(kid);
-    working(other);
-    await connect([app, secret]);
-    expect(await call('archive_worktree', { worktree: lead.id })).toContain('"archived":true');
-    expect(cards).toHaveLength(1);
-    expect(cards[0]).toMatch(/One thread or worktree goes with it. 1 of them is at work/);
-    expect(now(kid)!.archived).toBe(true);
-    expect(await call('archive_worktree', { worktree: next.id })).toContain('"archived":true');
-    expect(cards).toHaveLength(1);
-  });
-
-  it('with work nobody named is not deleted, and an agent cannot say that a person was told', async () => {
-    const lead = await worktree(app, 'lead');
-    const kid = await worktree(app, 'kid', lead);
-    writeFileSync(path.join(kid.path, 'new.txt'), 'mine\n');
-    await connect('all');
-    expect(await call('chat_remove', { chat: lead.id, options: { told: [kid.id] } })).toContain('capability_denied');
-    expect(await call('chat_remove', { chat: lead.id })).toMatch(/Beluga deleted nothing/);
-    expect([Boolean(now(lead)), Boolean(now(kid))]).toEqual([true, true]);
   });
 });

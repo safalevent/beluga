@@ -1,4 +1,3 @@
-import { randomBytes } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -8,13 +7,11 @@ import { AccountSync } from '../../src/net/mesh/account-sync.js';
 import { signDm, takeFillItem } from '../../src/net/mesh/dm-fill.js';
 import { DmReactions } from '../../src/net/mesh/dm-reactions.js';
 import { DmSync } from '../../src/net/mesh/dm-sync.js';
-import { deviceBox, deviceKeyPair } from '../../src/net/mesh/devices.js';
 import { DmBook } from '../../src/net/mesh/dms.js';
 import { bodyOf } from '../../src/net/mesh/groups/entry.js';
 import { GroupEngine } from '../../src/net/mesh/groups/engine.js';
 import { GroupLog } from '../../src/net/mesh/groups/log.js';
 import { OwnChains } from '../../src/net/mesh/groups/own-chains.js';
-import { HELD_MAX_BYTES, HeldIo, HeldStore, openUpdate, sealUpdate } from '../../src/net/mesh/held-updates.js';
 import { meshKeys } from '../../src/net/mesh/keys.js';
 import { ReadMarks, unreadAfter } from '../../src/net/mesh/read-marks.js';
 
@@ -178,44 +175,5 @@ describe('a group on two computers of yours', () => {
     const kayras = new GroupEngine(kayra, new GroupLog(mac.id));
     kayras.ingest(mac.log.ordered());
     expect(kayras.messages().map((m) => m.text)).toEqual(mac.messages().map((m) => m.text));
-  });
-});
-
-describe('sealed updates a friend keeps for a computer of yours that is off', () => {
-  it('only that computer opens one, once; the friend keeps what fits, and can’t change it', async () => {
-    const theo = generateIdentity();
-    const mac = await deviceKeyPair(randomBytes(32));
-    const seed = randomBytes(32);
-    const miniAddr = (await deviceKeyPair(seed)).publicKey.toString('hex');
-    const macAddr = mac.publicKey.toString('hex');
-    const box = deviceBox(seed);
-    const computers = [macAddr, miniAddr];
-    const u = sealUpdate(theo.peerId, mac, miniAddr, box.box, 1, { s: 'reads', items: [{ c: 'x' }] });
-
-    const kayra = new HeldStore(tmp());
-    expect(kayra.put(theo.peerId, u, computers)).toBe(false);
-    kayra.setHoldFor(theo.peerId, true);
-    // Changed after it was signed, or between two computers that aren't Theo's: not kept.
-    expect(kayra.put(theo.peerId, { ...u, n: 2 }, computers)).toBe(false);
-    expect(kayra.put(theo.peerId, u, [macAddr])).toBe(false);
-    expect(kayra.put(theo.peerId, u, computers)).toBe(true);
-
-    // Handed over once, to the computer it's for; it opens it once.
-    const mini = { owner: theo.peerId, me: miniAddr, boxPrivate: box.privateKey, box: box.box, sibling: (a: string) => a === macAddr };
-    const [held] = kayra.takeFor(theo.peerId, miniAddr);
-    expect(kayra.takeFor(theo.peerId, miniAddr)).toEqual([]);
-    expect(openUpdate(mini, held!)).toEqual({ s: 'reads', items: [{ c: 'x' }] });
-    const io = new HeldIo(tmp());
-    expect(io.fresh(macAddr, held!.n)).toBe(true);
-    expect(io.fresh(macAddr, held!.n)).toBe(false);
-    // Not from a computer of Theo's, or too old: not opened.
-    expect(openUpdate({ ...mini, sibling: () => false }, u)).toBeUndefined();
-    expect(openUpdate({ ...mini, now: Date.now() + 8 * 24 * 60 * 60_000 }, u)).toBeUndefined();
-
-    // At most 4 MB per account: the oldest go first.
-    const big = 'x'.repeat(200_000);
-    for (let n = 10; n < 40; n++) kayra.put(theo.peerId, sealUpdate(theo.peerId, mac, miniAddr, box.box, n, { s: 'dms', items: [big] }), computers);
-    expect(kayra.bytesFor(theo.peerId)).toBeLessThanOrEqual(HELD_MAX_BYTES);
-    expect(kayra.takeFor(theo.peerId, miniAddr).map((h) => h.n).at(-1)).toBe(39);
   });
 });

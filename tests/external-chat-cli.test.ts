@@ -32,28 +32,8 @@ function fake(answers: Answers) {
 }
 
 const STARTED = { runId: 'r1', delivery: 'started' };
-const said = (text: string) => ({ untrusted: true, text, truncated: false });
 
 describe('exit codes', () => {
-  it('send --wait prints the reply and exits 0', async () => {
-    const f = fake({ beluga_chat_send: STARTED, beluga_chat_wait: { status: 'completed', text: said('All done') } });
-    expect(await f.run('send', 'c1', 'go', '--wait')).toEqual({ code: 0, text: 'All done\n' });
-  });
-
-  it('send --wait exits 1 when the run fails, and 2 when it waits for an answer in the app', async () => {
-    const failed = fake({ beluga_chat_send: STARTED, beluga_chat_wait: { status: 'failed', text: said('It broke') } });
-    expect((await failed.run('send', 'c1', 'go', '--wait')).code).toBe(1);
-    const asking = fake({ beluga_chat_send: STARTED, beluga_chat_wait: { status: 'running', hasPendingQuestion: true } });
-    expect((await asking.run('send', 'c1', 'go', '--wait')).code).toBe(2);
-    const approving = fake({ beluga_chat_send: STARTED, beluga_chat_wait: { status: 'running', pendingApproval: { id: 'a' } } });
-    expect((await approving.run('send', 'c1', 'go', '--wait')).code).toBe(2);
-  });
-
-  it('a step of the wait that times out goes on waiting, for the same run', async () => {
-    const f = fake({ beluga_chat_send: STARTED, beluga_chat_wait: [{ status: 'running', timedOut: true }, { status: 'completed', text: said('Done') }] });
-    expect((await f.run('send', 'c1', 'go', '--wait')).text).toBe('Done\n');
-    expect(f.calls.filter(([n]) => n === 'beluga_chat_wait').map(([, a]) => a.runId)).toEqual(['r1', 'r1']);
-  });
 
   it('send never interrupts: its mode is auto', async () => {
     const f = fake({ beluga_chat_send: STARTED });

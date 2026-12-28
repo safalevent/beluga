@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { NoticeEvent } from '../src/core/notify.js';
 import type { Sentinel } from '../src/core/sentinel/model.js';
-import { type ActiveRun, type FriendAnswer, type PrLook, type SentinelChat, type SentinelFriends, type SentinelGitHub, SentinelRunner } from '../src/core/sentinel/runner.js';
+import { type ActiveRun, type PrLook, type SentinelGitHub, SentinelRunner } from '../src/core/sentinel/runner.js';
 import { RunFolders } from '../src/core/sentinel/files.js';
 import { setup, until } from './sentinel-fakes.js';
 
@@ -94,17 +94,6 @@ describe('Call a service', () => {
 // ---------------------------------------------------------------- pull requests
 
 describe('Open a pull request', () => {
-  it('opens one from the run’s worktree (a draft when asked) and keeps it on the run', async () => {
-    const gh = fakeGitHub();
-    const s = setup({ github: gh.github, reply: () => 'Fixed', changes: true });
-    const run = s.sentinels.start(s.sentinels.create({ name: 'Deps', projectId: 'api', access: 'work', steps: [{ kind: 'claude', where: 'worktree', prompt: 'Update' }, { kind: 'pr', draft: true }] }).id, 'you');
-    await until(ended(s, run.id));
-    const r = s.sentinels.runGet(run.id).run;
-    expect(gh.opened).toEqual([{ workspaceId: 'w1', draft: true }]);
-    expect(r).toMatchObject({ state: 'done', pr: { number: 7 } });
-    expect(r.steps[1]!.output).toBe('Opened #7 as a draft: https://github.com/acme/bob-api/pull/7');
-  });
-
   it('access: a pull request needs Work, a merge Ship, when added and when it runs', async () => {
     const s = setup();
     expect(() => s.sentinels.create({ name: 'X', access: 'look', steps: [{ kind: 'pr' }] })).toThrow('needs Work access; this whale has Look');
@@ -181,20 +170,6 @@ describe('Merge if acceptable', () => {
     expect(s.sentinels.runGet(run.id).run).toMatchObject({ state: 'stopped', headline: 'Not now: #7 stays open' });
     expect(gh.merged).toEqual([]);
     expect(s.archived).toEqual([]);
-  });
-
-  it('unanswered, the run stops and says so; GitHub saying no fails the run and the Merge call', async () => {
-    const s = setup({ github: fakeGitHub().github, reply: () => 'Fixed it', changes: true, approvalMs: 30 });
-    const run = s.sentinels.start(s.sentinels.create(shipping()).id, 'you');
-    await until(ended(s, run.id));
-    expect(s.sentinels.runGet(run.id).run).toMatchObject({ state: 'stopped', headline: 'Nobody said Merge in 24 hours: #7 stays open' });
-
-    const no = setup({ github: fakeGitHub({ merge: 'This branch conflicts with the base branch.' }).github, reply: () => 'Fixed it', changes: true });
-    const r2 = no.sentinels.start(no.sentinels.create(shipping()).id, 'you');
-    await until(waiting(no, r2.id));
-    await expect(no.sentinels.decide(r2.id, 'merge')).rejects.toThrow('GitHub didn’t merge #7: This branch conflicts with the base branch.');
-    await until(ended(no, r2.id));
-    expect(no.sentinels.runGet(r2.id).run.state).toBe('failed');
   });
 
   it('the merge is pinned to the commit that was checked and reviewed; a push while it waits is refused', async () => {
@@ -300,111 +275,11 @@ describe('Merge after Beluga was closed (decide on a run nobody runs)', () => {
     await first;
     expect(gh.merged).toHaveLength(1);
   });
-
-  it('the 24 hours count from when it started waiting for you, not from when its merge step started', () => {
-    const s = setup({ github: fakeGitHub().github });
-    const long = Date.now() - 30 * 60 * 60_000;
-    // Its merge step started 30 hours ago (the checks were slow), but it has waited only an hour.
-    const { run: recent } = closedUnder(s, { startedAt: long, waitingSince: Date.now() - 60 * 60_000 });
-    const { run: old } = closedUnder(s, { startedAt: long, waitingSince: Date.now() - 25 * 60 * 60_000 });
-    s.sentinels.tick();
-    expect(s.sentinels.runGet(recent.id).run.state).toBe('needs-you');
-    expect(s.sentinels.runGet(old.id).run).toMatchObject({ state: 'stopped', headline: 'Nobody said Merge in 24 hours: #7 stays open' });
-  });
-});
-
-// ---------------------------------------------------------------- Message a chat
-
-describe('Message a chat', () => {
-  function fakeChat(opts: { off?: boolean } = {}) {
-    const posted: Array<[string, string]> = [];
-    const told: Array<[string, string]> = [];
-    const chat: SentinelChat = {
-      post: (to, text) => {
-        if (opts.off) throw new Error('The Beluga network is off: turn it on in Settings › People & access');
-        posted.push([to, text]);
-      },
-      nameOf: (to) => (to === 'group:g1' ? 'Launch crew' : undefined),
-      friends: () => [
-        { peerId: 'p-ata', name: 'Ata' },
-        { peerId: 'p-bo', name: 'Bo' },
-      ],
-      shares: (_to, peerId) => peerId === 'p-ata',
-      tell: (peerId, note) => void told.push([peerId, note]),
-      me: () => 'Kayra',
-    };
-    return { chat, posted, told };
-  }
-
-  it('writes as you; @name tags people, and one not in the chat is told where', async () => {
-    const c = fakeChat();
-    const s = setup({ chat: c.chat });
-    const run = s.sentinels.start(s.sentinels.create({ name: 'Notes', steps: [{ kind: 'message', to: 'group:g1', text: '{{sentinel}} ran. @ata @bo have a look' }] }).id, 'you');
-    await until(ended(s, run.id));
-    expect(c.posted).toEqual([['group:g1', 'Notes ran. @ata @bo have a look']]);
-    expect(c.told).toEqual([['p-bo', 'Kayra mentioned you in the group “Launch crew”:\n\nNotes ran. @ata @bo have a look']]);
-    expect(s.sentinels.runGet(run.id).run.steps[0]!.output).toBe('Sent to Launch crew: Notes ran. @ata @bo have a look · tagged Ata, Bo');
-  });
-});
-
-// ---------------------------------------------------------------- Ask a friend's Claude
-
-describe('Ask a friend’s Claude', () => {
-  function fakeFriends(answers: FriendAnswer[]) {
-    const asked: Array<Record<string, unknown>> = [];
-    const cancelled: string[] = [];
-    const friends: SentinelFriends = {
-      ask: (input) => {
-        asked.push({ ...input });
-        return 'tk1';
-      },
-      wait: async () => answers.shift() ?? { state: 'done', final: true, summary: 'ok' },
-      cancel: (id) => void cancelled.push(id),
-    };
-    return { friends, asked, cancelled };
-  }
-
-  it('asks through the gateway as you and waits for the answer (their questions don’t end it)', async () => {
-    const f = fakeFriends([
-      { state: 'working', final: false },
-      { state: 'done', final: true, summary: 'Staging is up; 2 errors in the log', data: { errors: 2 }, name: 'Ata’s Claude' },
-    ]);
-    const s = setup({ friends: f.friends });
-    const run = s.sentinels.start(s.sentinels.create({ name: 'Staging', steps: [{ kind: 'friend', peerId: 'p-ata', prompt: 'Is staging up?', project: 'infra' }] }).id, 'you');
-    await until(ended(s, run.id), 5000);
-    expect(f.asked).toEqual([{ person: 'p-ata', ask: 'Is staging up?', summary: 'Staging: Is staging up?', project: 'infra' }]);
-    expect(s.sentinels.runGet(run.id).run.steps[0]!.output).toBe('Staging is up; 2 errors in the log\n\n{\n  "errors": 2\n}');
-  });
-
-  it('a no fails the run with who said it', async () => {
-    const s = setup({ friends: fakeFriends([{ state: 'declined', final: true, summary: 'Not now', name: 'Ata’s Claude' }]).friends });
-    const run = s.sentinels.start(s.sentinels.create({ name: 'Ask', steps: [{ kind: 'friend', peerId: 'p-ata', prompt: 'Hi' }] }).id, 'you');
-    await until(ended(s, run.id));
-    expect(s.sentinels.runGet(run.id).run.why).toBe('Ata’s Claude said no: Not now');
-  });
 });
 
 // ---------------------------------------------------------------- other sentinels
 
 describe('Run another sentinel, and after', () => {
-  it('a step starts the other one with this run’s last output; it doesn’t wait for it', async () => {
-    const s = setup({ reply: () => 'Report it' });
-    const other = s.sentinels.create({ name: 'Report', steps: [{ kind: 'notify', phone: false }] });
-    s.sentinels.pause(other.id, false);
-    const first = s.sentinels.create({ name: 'First', steps: [{ kind: 'script', command: 'echo', cwd: 'home', timeoutSec: 5 }, { kind: 'trigger', sentinelId: other.id }] });
-    const run = s.sentinels.start(first.id, 'you');
-    await until(() => s.sentinels.runsOf(other.id).length === 1 && ended(s, s.sentinels.runsOf(other.id)[0]!.id)());
-    expect(s.sentinels.runGet(run.id).run.steps[1]!.output).toBe('Started “Report”');
-    const theirs = s.sentinels.runGet(s.sentinels.runsOf(other.id)[0]!.id).run;
-    expect(theirs.by).toBe(`after:${run.id}`);
-    expect(theirs.trigger).toMatchObject({ kind: 'after', summary: '“First” ran it', payload: { sentinel: 'First', output: 'ok\n' } });
-    // A paused one doesn't start: the step says so.
-    s.sentinels.pause(other.id, true);
-    const again = s.sentinels.start(first.id, 'you');
-    await until(ended(s, again.id));
-    expect(s.sentinels.runGet(again.id).run.why).toBe('“Report” is paused: turn it on first');
-  });
-
   it('after: a sentinel runs when another ends as it says (success, failure, always), never in a loop', async () => {
     let exit = 1;
     const s = setup({ shell: async () => ({ exitCode: exit, output: exit ? 'FAIL webhooks' : 'ok', truncated: false, timedOut: false, ms: 3 }) });

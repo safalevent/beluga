@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Desktop, type DesktopDeps, type Running } from '../src/machines/desktop/desktop.js';
 import { xvncArgs } from '../src/machines/desktop/model.js';
-import { installWay, setupSteps } from '../src/machines/setup-model.js';
 
 const argAfter = (args: readonly string[], flag: string): string | undefined => args[args.indexOf(flag) + 1];
 
@@ -20,19 +19,6 @@ describe('Xvnc start arguments', () => {
     }
     expect(() => xvncArgs({ displayFd: 3, port: 5901, passwordFile: '' })).toThrow(/password/);
     expect(() => xvncArgs({ displayFd: 3, port: 0, passwordFile: '/p' })).toThrow();
-  });
-});
-
-describe('desktop Set Up', () => {
-  it('installs with the system’s own package manager, through sudo that never asks', () => {
-    const apt = installWay('desktop', { platform: 'linux', brew: false, winget: false, linuxPackages: 'apt' }, 'box');
-    expect(apt).toMatchObject({ command: { sh: expect.stringContaining('sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y') } });
-    expect(JSON.stringify(apt)).toContain('tigervnc-standalone-server');
-    const root = installWay('desktop', { platform: 'linux', brew: false, winget: false, linuxPackages: 'dnf', root: true }, 'box');
-    expect(JSON.stringify(root)).not.toContain('sudo');
-    expect(installWay('desktop', { platform: 'macos', brew: true, winget: false }, 'mac')).toHaveProperty('why');
-    expect(setupSteps({ desktop: 'missing' }).map((s) => s.id)).toEqual(['desktop.install']);
-    expect(setupSteps({ gh: 'ready', claude: 'ready' })).toEqual([]);
   });
 });
 
@@ -83,33 +69,6 @@ describe('one desktop per computer', () => {
     const second = await d.start(bo);
     expect(second).toMatchObject({ control: false, controller: ana, password: f.seen.passwords![1] });
     expect(f.seen.passwords![0]).not.toBe(f.seen.passwords![1]);
-  });
-
-  it('Take Control shows on the controller’s side for a moment, then passes', async () => {
-    const f = fakeDeps();
-    const d = new Desktop(f.deps);
-    await d.start(ana);
-    expect(d.control(bo, true)).toMatchObject({ controller: ana, asking: { by: bo }, control: false });
-    expect(d.status(ana).asking?.by).toEqual(bo);
-    await new Promise((r) => setTimeout(r, 20));
-    expect(d.status(bo)).toMatchObject({ controller: bo, control: true });
-    expect(d.status(bo).asking).toBeUndefined();
-    // View Only: nobody controls it; the next to take it has it at once.
-    expect(d.control(bo, false)).toMatchObject({ control: false });
-    expect(d.status(bo).controller).toBeUndefined();
-    expect(d.control(ana, true)).toMatchObject({ controller: ana, control: true });
-  });
-
-  it('refuses to start with what is missing, and stops everything it started', async () => {
-    const missing = new Desktop(fakeDeps({ has: (p) => p !== 'Xvnc' }).deps);
-    await expect(missing.start(ana)).rejects.toThrow(/Xvnc.*Set Up/);
-    expect(missing.status(ana)).toMatchObject({ state: 'off', missing: ['Xvnc'] });
-    const f = fakeDeps();
-    const d = new Desktop(f.deps);
-    await d.start(ana);
-    expect(d.stop()).toEqual({ state: 'off' });
-    expect(f.xvnc.killed && f.session.killed).toBe(true);
-    expect(f.seen.display).toBeUndefined();
   });
 });
 

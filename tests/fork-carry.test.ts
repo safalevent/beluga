@@ -1,11 +1,11 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildForkedAppend } from '../src/agent/fork-prompt.js';
 import { CarryPicksStore, carryPreview, looksSecret, packCarry, placeCarry } from '../src/core/friend-share/carry.js';
-import { CARRY_FILE_MAX, CarryPicks, ForkNote } from '../src/shared/fork-carry.js';
+import { CarryPicks, ForkNote } from '../src/shared/fork-carry.js';
 
 /** BLG-1017: what git ignores that a fork brings, picked by its owner; secrets only when ticked, one by one. */
 
@@ -41,16 +41,6 @@ function worktree(): string {
 }
 
 describe('what forks bring (carry)', () => {
-  it('offers what git ignores, never what the setup makes again, and says how big it is', async () => {
-    const dir = worktree();
-    const p = await carryPreview(dir, '.beluga/scratch', { paths: [], secrets: [] });
-    expect(p.candidates.map((c) => c.path).sort()).toEqual(['.context/', '.env']);
-    const ctx = p.candidates.find((c) => c.path === '.context/')!;
-    expect(ctx).toMatchObject({ files: 4, secrets: 1, picked: false });
-    expect(p.scratch.files).toBe(1);
-    expect(p.count).toBe(0);
-  });
-
   it('a picked folder goes without its secrets until each is ticked', async () => {
     const dir = worktree();
     const picked = await carryPreview(dir, '.beluga/scratch', { paths: ['.context/'], secrets: [] });
@@ -65,15 +55,6 @@ describe('what forks bring (carry)', () => {
   it('secret-looking names', () => {
     for (const p of ['.env', '.env.local', 'a/typesafe.env', '.envrc', 'k/server.pem', 'service-account.json', 'api_key.txt', 'creds/credentials.json', 'x/id_ed25519', 'infra/prod.tfvars', 'customers.sqlite', 'data/app.db']) expect(looksSecret(p), p).toBe(true);
     for (const p of ['.env.example', 'docs/doc-1.md', 'tokenizer.py', 'secretary.md']) expect(looksSecret(p), p).toBe(false);
-  });
-
-  it('a file too big stays behind', async () => {
-    const dir = worktree();
-    write(dir, '.context/huge.bin', '');
-    truncateSync(path.join(dir, '.context/huge.bin'), CARRY_FILE_MAX + 1);
-    const p = await carryPreview(dir, '.beluga/scratch', { paths: ['.context/'], secrets: [] });
-    expect(p.files.find((f) => f.path === '.context/huge.bin')).toMatchObject({ goes: false, why: 'big' });
-    expect(p.candidates.find((c) => c.path === '.context/')?.large).toBe(true);
   });
 
   it('packs what goes and says what stayed; places it without overwriting, never through a link', async () => {

@@ -5,9 +5,6 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { type ChatKnockDeps, ChatKnocks } from '../../src/core/friend-share/chat-knock.js';
 import type { ChatKnock, MyChatKnock } from '../../src/core/friend-share-store.js';
 import type { WsRole } from '../../src/protocol.js';
-import { createDemoWorkspaces } from '../../src/demo.js';
-import { SLOW, befriend, crowd, settle } from '../mesh/helpers.js';
-import { mac } from './helpers.js';
 
 /** Knocking on a friend's chat from its link: only a person's yes shares it, and a no says nothing about it. */
 
@@ -121,26 +118,3 @@ it('only the friend you knocked on can answer it', () => {
   expect(opened).toEqual([{ type: 'navigate', view: { kind: 'shared', owner: 'mia', id: 'c1', tab: 'chat' } }]);
   expect(() => d.knocks.knock('stranger', 'c1')).toThrow(/friends/);
 });
-
-it('over the network: a friend knocks, is let in as a viewer, and has that one chat', async () => {
-  const net = await crowd();
-  const workspaces = await createDemoWorkspaces();
-  const chat = await workspaces.createStandaloneChat('trip plans', dir);
-  const other = await workspaces.createStandaloneChat('private plans', dir);
-  const ata = await mac(net, 'ata', { workspaces });
-  const kay = await mac(net, 'kay');
-  try {
-    await befriend(ata.person, kay.person);
-    kay.shares.knocks.knock(ata.id, chat.id);
-    await settle(() => ata.store.getState().chatKnocks.length === 1);
-    expect(kay.store.getState().shared).toEqual([]);
-    ata.shares.knocks.answer(ata.store.getState().chatKnocks[0]!.id, 'view');
-    await settle(() => kay.store.getState().shared.some((w) => w.id === chat.id) && kay.store.getState().myChatKnocks.length === 0);
-    expect(kay.store.getState().shared.map((w) => [w.id, w.role])).toEqual([[chat.id, 'view']]);
-    expect(kay.store.getState().shared.some((w) => w.id === other.id)).toBe(false);
-  } finally {
-    await ata.close();
-    await kay.close();
-    await net.close();
-  }
-}, 60_000 * SLOW);

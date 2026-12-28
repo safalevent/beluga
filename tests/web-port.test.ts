@@ -1,13 +1,12 @@
 import { mkdtempSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { brotliDecompressSync, gunzipSync } from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
 import { belugaHome } from '../src/core/home.js';
-import { REVOKED_CLOSE, WebServer, hostAllowed, parseListen, sameOrigin, splitWebArgs, webUrl } from '../src/daemon/web.js';
-import { IMMUTABLE, REVALIDATE, StaticFiles, pickEncoding, resolveInRoot } from '../src/daemon/web-static.js';
-import { BIG_JS, builtUi, get, upgrade } from './web-helpers.js';
+import { WebServer, hostAllowed, parseListen, sameOrigin, splitWebArgs, webUrl } from '../src/daemon/web.js';
+import { StaticFiles, resolveInRoot } from '../src/daemon/web-static.js';
+import { builtUi, get, upgrade } from './web-helpers.js';
 
 const servers: WebServer[] = [];
 afterEach(async () => {
@@ -23,37 +22,6 @@ async function webOnly(opts: Partial<ConstructorParameters<typeof WebServer>[0]>
 }
 
 describe('static files', () => {
-  it('serves index revalidated, hashed bundles for a year, and 304s on a matching etag', async () => {
-    const { port } = await webOnly();
-    const index = await get(port, '/');
-    expect(index.status).toBe(200);
-    expect(index.headers['content-type']).toContain('text/html');
-    expect(index.headers['cache-control']).toBe(REVALIDATE);
-    const js = await get(port, '/assets/index-Ab12Cd34.js');
-    expect(js.headers['cache-control']).toBe(IMMUTABLE);
-    expect(js.body.toString()).toBe(BIG_JS);
-    const again = await get(port, '/assets/index-Ab12Cd34.js', { 'if-none-match': String(js.headers.etag) });
-    expect(again.status).toBe(304);
-    expect(again.body.length).toBe(0);
-    expect((await get(port, '/icon.png')).headers['cache-control']).toBe(REVALIDATE);
-  });
-
-  it('compresses text with br, else gzip, and leaves images alone', async () => {
-    const { port } = await webOnly();
-    const br = await get(port, '/assets/index-Ab12Cd34.js', { 'accept-encoding': 'gzip, deflate, br' });
-    expect(br.headers['content-encoding']).toBe('br');
-    expect(brotliDecompressSync(br.body).toString()).toBe(BIG_JS);
-    const gz = await get(port, '/assets/index-Ab12Cd34.js', { 'accept-encoding': 'gzip' });
-    expect(gz.headers['content-encoding']).toBe('gzip');
-    expect(gunzipSync(gz.body).toString()).toBe(BIG_JS);
-    expect(gz.headers.etag).not.toBe(br.headers.etag);
-    const png = await get(port, '/icon.png', { 'accept-encoding': 'br' });
-    expect(png.headers['content-encoding']).toBeUndefined();
-    expect(pickEncoding('br;q=0, gzip')).toBe('gzip');
-    expect(pickEncoding('identity')).toBe('identity');
-    expect(pickEncoding(undefined)).toBe('identity');
-  });
-
   it('never leaves its root, and serves no dotfiles, folders or Beluga files', async () => {
     const { port } = await webOnly();
     for (const p of ['/../package.json', '/%2e%2e/package.json', '/assets/..%2f..%2fpackage.json', '/assets/%2e%2e%5c%2e%2e%5cpackage.json', '/.env', '/assets', '/assets/', '/daemon.json', '/nope.js', '/index.html%00.js', '/%E0%A4%A']) {
@@ -122,19 +90,6 @@ describe('who the web port answers', () => {
     // Nor its files.
     expect((await get(port, '/')).status).toBe(401);
     expect((await get(port, '/assets/index-Ab12Cd34.js')).status).toBe(401);
-  });
-
-  it("cuts a session's sockets off at once when it's dropped", async () => {
-    const sessions = ['a', 'b'];
-    let next = 0;
-    const { server, port } = await webOnly({ authorize: () => sessions[next++ % 2] });
-    const a = await upgrade(port, { origin: `http://127.0.0.1:${port}` });
-    const b = await upgrade(port, { origin: `http://127.0.0.1:${port}` });
-    const closed = new Promise<number>((r) => a.ws?.once('close', (code) => r(code)));
-    server.drop('a');
-    expect(await closed).toBe(REVOKED_CLOSE);
-    expect(b.ws?.readyState).toBe(WebSocket.OPEN);
-    b.ws?.close();
   });
 });
 

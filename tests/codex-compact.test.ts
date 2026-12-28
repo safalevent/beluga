@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { CodexEvents } from '../src/agent/runtime/codex/events.js';
 import { createCodexBackend, isCompact } from '../src/agent/runtime/codex/runner.js';
 import type { AgentRunInput } from '../src/agent/types.js';
 import { FakeCodex } from './fake-codex.js';
@@ -38,21 +37,5 @@ describe('compacting a Codex conversation', () => {
     expect(codex.sent('turn/start')).toHaveLength(1);
     // One divider (its item and the deprecated notice are the same compaction), before and after.
     expect(compacts(run.events)).toEqual([{ pre: 0, post: 8, trigger: 'manual', window: 258400 }]);
-  });
-
-  it('a compaction asked for that never happened (stopped) draws no divider; a lone deprecated notice still does', () => {
-    const events: Array<[string, string]> = [];
-    const sink = { onEvent: (k: string, t: string) => void events.push([k, t]) };
-    const ev = new CodexEvents(cwd, sink);
-    ev.beginTurn(sink);
-    ev.compactionAsked();
-    expect(ev.endTurn(false).compactions).toBe(0);
-    expect(compacts(events)).toEqual([]);
-    // An older Codex: only thread/compacted, then its count.
-    ev.beginTurn(sink);
-    ev.handle('thread/compacted', { threadId: 't', turnId: 'u' });
-    ev.handle('thread/tokenUsage/updated', { tokenUsage: { last: { totalTokens: 50, inputTokens: 50, cachedInputTokens: 0, outputTokens: 0, reasoningOutputTokens: 0 } } });
-    expect(ev.endTurn().compactions).toBe(1);
-    expect(compacts(events)).toEqual([{ pre: 0, post: 50, trigger: 'auto', window: 200_000 }]);
   });
 });

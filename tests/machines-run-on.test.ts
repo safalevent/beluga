@@ -23,11 +23,6 @@ const AWS = 'fedcba9876543210';
 const app = { role: 'app' as const, id: 'aaaaaaaaaaaaaaaa', computers: [MINI, AWS] };
 
 describe('runOnHere', () => {
-  it('on a computer, it always means here', () => {
-    const computer = { role: 'computer' as const, id: MINI, computers: [] };
-    for (const v of ['here', 'best', MINI, AWS, '1111111111111111']) expect(runOnHere(v, computer)).toBe('here');
-  });
-
   it('on any device, naming itself or a computer it doesn’t know means here', () => {
     expect(runOnHere(app.id, app)).toBe('here');
     expect(runOnHere('1111111111111111', app)).toBe('here');

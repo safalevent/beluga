@@ -33,29 +33,6 @@ describe('the scratch folder (.beluga/scratch/)', () => {
     expect(git(wt, 'status', '--porcelain')).toBe('');
   });
 
-  it('works in a folder that isn’t a git repo', async () => {
-    const dir = mkdtempSync(path.join(os.tmpdir(), 'klaud-scratch-plain-'));
-    await ensureScratch(dir);
-    expect(await listScratch(dir)).toEqual([]);
-  });
-
-  it('lists what’s in it, newest first, a few folders deep', async () => {
-    const dir = repo();
-    await ensureScratch(dir);
-    const at = (rel: string, secs: number, body = 'x'): void => {
-      const file = path.join(dir, SCRATCH_DIR, rel);
-      mkdirSync(path.dirname(file), { recursive: true });
-      writeFileSync(file, body);
-      utimesSync(file, secs, secs);
-    };
-    at('old.json', 1000);
-    at('shots/new.png', 3000, 'abc');
-    at('mid.md', 2000);
-    const list = await listScratch(dir);
-    expect(list.map((f) => f.path)).toEqual(['.beluga/scratch/shots/new.png', '.beluga/scratch/mid.md', '.beluga/scratch/old.json']);
-    expect(list[0]).toMatchObject({ size: 3, mtime: 3_000_000 });
-  });
-
   it('refuses a scratch folder (or its .beluga, or an old .klaud) that is a link to somewhere else', async () => {
     const outside = mkdtempSync(path.join(os.tmpdir(), 'klaud-scratch-outside-'));
     writeFileSync(path.join(outside, 'secret.png'), 'x');

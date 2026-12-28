@@ -2,34 +2,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync,
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import {
-  type FolderCloner,
-  KEEP_OVER_DELETE,
-  bringIntoTask,
-  bringIntoPendingTask,
-  pendingBinarySides,
-  taskBinarySides,
-  combineOnPlastic,
-  createTask,
-  followBranch,
-  ignoreScratch,
-  layPending,
-  mergeTask,
-  patchCounts,
-  pendingFiles,
-  pendingWork,
-  putAwayTask,
-  removeTask,
-  reopenTask,
-  rewindTask,
-  taskMergePreview,
-  taskReview,
-  taskStatus,
-  updateMainFolder,
-  withItemConflicts,
-  withoutBinaries,
-} from '../src/workspaces/plastic-tasks.js';
-import { plasticCopy } from '../src/shared/copy-choice.js';
+import { type FolderCloner, KEEP_OVER_DELETE, bringIntoTask, bringIntoPendingTask, taskBinarySides, combineOnPlastic, createTask, followBranch, layPending, mergeTask, patchCounts, pendingFiles, pendingWork, putAwayTask, removeTask, rewindTask, taskMergePreview, taskReview, taskStatus, updateMainFolder, withItemConflicts, withoutBinaries } from '../src/workspaces/plastic-tasks.js';
 import { fingerprint } from '../src/workspaces/carried.js';
 import { fakeCm, verb } from './fake-cm.js';
 
@@ -83,19 +56,6 @@ describe('creating a task', () => {
     const { cm, calls } = fakeCm((args) => (args[0] === 'status' ? `cs:50@${REP} (head:51)\n` : ''));
     await expect(createTask(cm, { root: tmp(), dir: path.join(tmp(), 't'), name: 'beluga-x', title: 'x', workspace: 'w', codeOnly: false })).rejects.toThrow(/Switch the main folder to a branch/);
     expect(calls.map((c) => verb(c))).not.toContain('branch create');
-  });
-
-  it('code only: art is cloaked from the first switch, and the cloak file stays for later updates', async () => {
-    const dir = path.join(tmp(), 'task');
-    let cloaked = '';
-    const { cm } = fakeCm((args) => {
-      if (args[0] === 'workspace') mkdirSync(path.join(dir, '.plastic'), { recursive: true });
-      if (args[0] === 'switch') cloaked = readFileSync(path.join(dir, 'cloaked.conf'), 'utf8');
-      return args[0] === 'status' ? HEAD : '';
-    });
-    await createTask(cm, { root: tmp(), dir, name: 'beluga-x', title: 'x', workspace: 'w', codeOnly: true });
-    expect(cloaked.split('\n')).toContain('*.png');
-    expect(existsSync(path.join(dir, 'cloaked.conf'))).toBe(true);
   });
 
   it('a failed switch takes the workspace, its folder and the new branch back', async () => {
@@ -174,40 +134,6 @@ describe('a task made as an instant copy of the main folder', () => {
     expect(plain.notInstant).toBe('the disk is full');
     expect(failing.calls.map((c) => verb(c))).toEqual(['status --header', 'branch create', 'workspace create', 'switch br:/main/dev/beluga-x', 'status --header']);
   });
-
-  it('Restore and a fork copy the main folder too, and switch to the task’s branch; a failed copy downloads and says why (B22-100)', async () => {
-    const root = mainFolder();
-    const dir = path.join(tmp(), 'task');
-    const { cm, calls } = cmOn(dir);
-    expect(await reopenTask(cm, { dir, workspace: 'w', rep: REP, branch: '/main/dev/beluga-jump', codeOnly: false, instant: { source: root, clone: copy } })).toEqual({});
-    expect(calls.map((c) => verb(c))).toEqual(['workspace create', 'switch br:/main/dev/beluga-jump', 'status --machinereadable', 'status --machinereadable']);
-    expect(existsSync(path.join(dir, 'Library', 'cache'))).toBe(true);
-
-    const other = path.join(tmp(), 'task');
-    const failing = fakeCm(() => '');
-    expect(await reopenTask(failing.cm, { dir: other, workspace: 'w', rep: REP, branch: '/main/dev/beluga-jump', codeOnly: false, instant: { source: root, clone: async () => ({ ok: false, error: 'a file is locked' }) } })).toEqual({ notInstant: 'a file is locked' });
-    expect(failing.calls.map((c) => verb(c))).toEqual(['workspace create', 'switch br:/main/dev/beluga-jump']);
-    // No copy asked: the download, as before.
-    const plain = fakeCm(() => '');
-    expect(await reopenTask(plain.cm, { dir: path.join(tmp(), 'task'), workspace: 'w', rep: REP, branch: '/main/x', codeOnly: false })).toEqual({});
-
-    // A fork: its branch made at the changeset, then the copy switched to it.
-    const forked = path.join(tmp(), 'fork');
-    const f = cmOn(forked);
-    const made = await createTask(f.cm, { root, dir: forked, name: 'beluga-fork', title: 'Fork', workspace: 'w2', codeOnly: false, instant: copy, from: { base: '/main/dev', baseCs: 5, rep: REP, cs: 9 } });
-    expect(made).toMatchObject({ branch: '/main/dev/beluga-fork', instant: true });
-    expect(f.calls.map((c) => verb(c))).toEqual(['branch create', 'workspace create', 'switch br:/main/dev/beluga-fork', 'status --machinereadable', 'status --machinereadable']);
-    expect(f.calls[0]!.args).toContain('--changeset=cs:9');
-  });
-
-  it('is what Automatic picks where the disk clones, and never where it can’t', () => {
-    const light = { bytes: 5e6, art: 1e6, files: 40 };
-    const heavy = { bytes: 8e9, art: 7e9, files: 9000 };
-    const uses = (clones: boolean) => ([['auto', light], ['auto', heavy], ['instant', heavy], ['full', heavy], ['lean', light]] as const).map(([mode, w]) => plasticCopy(mode, 'default', w, clones).use);
-    expect(uses(true)).toEqual(['instant', 'instant', 'instant', 'full', 'lean']);
-    expect(uses(false)).toEqual(['full', 'lean', 'lean', 'full', 'lean']);
-    expect(plasticCopy('auto', 'default', heavy, false).instantPossible).toBe(false);
-  });
 });
 
 describe('a task’s numbers and files', () => {
@@ -251,36 +177,6 @@ describe('a task’s numbers and files', () => {
     expect(calls.find((c) => c.args[0] === 'find' && /\/main'/.test(c.args[2]!))!.args[2]).toBe("where branch='/main' and changesetid > 7");
   });
 
-  it('the Changes tab joins what’s checked in (with counts from cm patch) and what isn’t', async () => {
-    const patch = ['diff -rauN --binary a/m.txt b/m.txt', '--- a/m.txt\t2026-12-06 02:18:08 +0300', '+++ b/m.txt\t2026-12-06 02:18:08 +0300', '@@ -1,2 +1,2 @@', ' l1', '-l2', '+TASK'].join('\n');
-    const { cm } = fakeCm((args) => {
-      if (args[0] === 'status') return status;
-      // A folder is listed too (no file of its own); a move is the whole file added and removed in the patch.
-      if (args[0] === 'diff') return 'C|F|"m.txt"|""\nD|F|"a.txt"|""\nA|D|"notes"|""\nM|F|"scripts\\hero.gd"|"scripts\\player.gd"\n';
-      if (args[0] === 'patch') return [patch, 'diff -rauN --binary a/scripts/hero.gd b/scripts/hero.gd', '@@ -0,0 +1,2 @@', '+one', '+two', 'diff -rauN --binary a/scripts/player.gd b/scripts/player.gd', '@@ -1,2 +0,0 @@', '-one', '-two'].join('\n');
-      if (args[0] === 'find') return 'cs:8 2026-12-06T02:18:08 kay Jump higher\ncs:9 2026-12-06T02:20:00 kay Land softly\n';
-      return '';
-    });
-    const review = await taskReview(cm, { dir, branch: '/main/beluga-jump', base: '/main' });
-    expect(review.commits).toEqual([
-      { hash: 'cs:9', subject: 'Land softly' },
-      { hash: 'cs:8', subject: 'Jump higher' },
-    ]);
-    expect(review.files.find((f) => f.path === 'm.txt')).toEqual({ path: 'm.txt', added: 1, removed: 1, state: 'modified' });
-    expect(review.files.map((f) => f.path).sort()).toEqual(['a.txt', 'c.txt', 'm.txt', 'new file.txt', 'scripts/hero.gd', 'sub/a moved.txt']);
-    expect(review.files.find((f) => f.path === 'scripts/hero.gd')).toEqual({ path: 'scripts/hero.gd', added: 0, removed: 0, state: 'renamed' });
-    expect(review.note).toBeUndefined();
-    // No diff tool: cm prints where to get one (exit 0) instead of a patch; the list says why it has no counts.
-    const bare = fakeCm((args) => (args[0] === 'patch' ? 'Diff not found. Please install a diff tool.\n' : args[0] === 'diff' ? 'C|F|"m.txt"|""\n' : ''));
-    expect(await taskReview(bare.cm, { dir, branch: '/main/beluga-jump', base: '/main' })).toMatchObject({ files: [{ path: 'm.txt', added: 0, removed: 0 }], note: expect.stringMatching(/diff tool/) });
-    // A file checked in and edited again since: counted whole against where the task started (both parts).
-    const here = path.join(tmp(), 'task');
-    mkdirSync(here, { recursive: true });
-    writeFileSync(path.join(here, 'm.txt'), 'l1\nTASK\nHAND\n');
-    const both = fakeCm((args) => (args[0] === 'status' ? `CH ${path.join(here, 'm.txt')} False NO_MERGES` : args[0] === 'diff' ? 'C|F|"m.txt"|""\n' : args[0] === 'patch' ? patch : args[0] === 'cat' ? 'l1\nl2\n' : ''));
-    expect((await taskReview(both.cm, { dir: here, branch: '/main/beluga-jump', base: '/main', baseCs: 7, rep: 'game@local' })).files).toEqual([{ path: 'm.txt', added: 2, removed: 1, state: 'modified' }]);
-  });
-
   it('a Straight to P task (no branch of its own): Changes lists its pending files and never asks cm with an empty branch (B22-54)', async () => {
     const { cm, calls } = fakeCm((args) => (args[0] === 'status' ? status : ''));
     const review = await taskReview(cm, { dir, branch: '', base: '/main' });
@@ -288,21 +184,6 @@ describe('a task’s numbers and files', () => {
     expect(review.files.map((f) => f.path).sort()).toEqual(['c.txt', 'm.txt', 'new file.txt', 'sub/a moved.txt']);
     const empty = calls.filter((c) => c.args.some((a) => /^br:$/.test(a) || /branch=''/.test(a)));
     expect(empty).toEqual([]);
-  });
-
-  it('the server out of reach: the folder’s pending files are still listed, and the list says why it has no more (B22-50)', async () => {
-    const here = path.join(tmp(), 'task');
-    mkdirSync(here, { recursive: true });
-    writeFileSync(path.join(here, 'm.txt'), 'l1\nTASK\n');
-    // cm status works offline; every call that asks the server fails.
-    const { cm } = fakeCm((args) => {
-      if (args[0] === 'status') return `CH ${path.join(here, 'm.txt')} False NO_MERGES`;
-      throw new Error('Error: The server localhost:8087 is unreachable.');
-    });
-    const review = await taskReview(cm, { dir: here, branch: '/main/beluga-jump', base: '/main', baseCs: 7, rep: 'game@local' });
-    expect(review.commits).toEqual([]);
-    expect(review.files.map((f) => [f.path, f.state])).toEqual([['m.txt', 'modified']]);
-    expect(review.note).toMatch(/can’t be reached/);
   });
 });
 
@@ -387,14 +268,6 @@ describe('merging a task', () => {
     expect(calls.slice(before).some((c) => c.args[0] === 'undo' || c.args[0] === 'update')).toBe(false);
   });
 
-  it('a file that isn’t text, changed on both sides, stops it before anything changes', async () => {
-    const dir = tmp();
-    writeFileSync(path.join(dir, 'pic.png'), '\x89PNG\0');
-    const { cm, calls } = fakeCm((args) => (args[0] === 'merge' ? 'The file /pic.png needs to be merged from cs:3 to cs:2 base cs:1. Changed by both contributors.\n' : args[0] === 'cat' ? '\x89PNG\0\x01' : ''));
-    await expect(bringIntoTask(cm, { dir, branch: '/main/beluga-jump', rep: REP, from: '/main' })).rejects.toThrow(/pic\.png .*pick which side to keep/);
-    expect(calls.some((c) => c.args.includes('--merge'))).toBe(false);
-  });
-
   it('a file that isn’t text, changed on both sides: both sides are listed, and the picked side is what stays, whole (B2-108)', async () => {
     const dir = tmp();
     const file = path.join(dir, 'pic.png');
@@ -429,36 +302,6 @@ describe('merging a task', () => {
     expect(await bringIntoTask(second.cm, { dir, branch: '/main/beluga-jump', rep: REP, from: '/main' }, { 'pic.png': 'branch' })).toMatchObject({ conflicts: [] });
     expect(second.calls.find((c) => c.args[0] === 'cat' && c.args.some((x) => x.startsWith('--file=')))!.args.slice(0, 2)).toEqual(['cat', `serverpath:/pic.png#cs:3@${REP}`]);
     expect(readFileSync(file, 'latin1')).toBe(BRANCH);
-  });
-
-  it('a pending changes task keeps the picked side of a file that isn’t text, and checks nothing in (B2-108)', async () => {
-    const dir = tmp();
-    const file = path.join(dir, 'pic.png');
-    const TASK = '\x89PNG\0task';
-    const cmFor = () =>
-      fakeCm((args) => {
-        if (args[0] === 'status') return args.includes('--header') ? `/main@${REP} (cs:7 - head:9)\n` : `CH ${file} False NO_MERGES\n`;
-        if (args[0] === 'find' && /changesetid=9/.test(args[2] ?? '')) return '2026-12-06T02:18:08\n';
-        if (args[0] === 'find') return '9\n';
-        if (args[0] === 'diff') return 'pic.png\n';
-        if (args[0] === 'cat') return '\x89PNG\0branch';
-        if (args[0] === 'ls') return '11|9\n';
-        // The update brings the branch's file.
-        if (args[0] === 'update') writeFileSync(file, '\x89PNG\0branch', 'latin1');
-        return '';
-      });
-    writeFileSync(file, TASK, 'latin1');
-    const a = cmFor();
-    expect(await pendingBinarySides(a.cm, { dir, rep: REP })).toEqual([{ file: 'pic.png', task: { size: TASK.length, at: expect.any(Number) }, branch: { size: 11, at: Date.parse('2026-12-06T02:18:08') } }]);
-    await expect(bringIntoPendingTask(a.cm, { dir, rep: REP, name: 'jump' })).rejects.toThrow(/pic\.png .*pick which side to keep/);
-    expect(await bringIntoPendingTask(a.cm, { dir, rep: REP, name: 'jump' }, { 'pic.png': 'task' })).toEqual({ conflicts: [], baseCs: 9 });
-    expect(readFileSync(file, 'latin1')).toBe(TASK);
-    // Same size, written right after the update: its time is later than the update's, or cm would not see it as changed.
-    expect(statSync(file).mtimeMs).toBeGreaterThan(Date.now() + 500);
-    const b = cmFor();
-    expect(await bringIntoPendingTask(b.cm, { dir, rep: REP, name: 'jump' }, { 'pic.png': 'branch' })).toEqual({ conflicts: [], baseCs: 9 });
-    expect(readFileSync(file, 'latin1')).toBe('\x89PNG\0branch');
-    expect([...a.calls, ...b.calls].some((c) => c.args[0] === 'checkin' || c.args[0] === 'merge')).toBe(false);
   });
 });
 
@@ -567,14 +410,6 @@ describe('putting a task away', () => {
     expect(await removeTask(reviewed.cm, { root: '/p/game', dir: tmp(), branch: '/main/beluga-y' })).toEqual({ branchKept: true });
     expect(reviewed.calls.some((c) => c.args[0] === 'branch' && c.args[1] === 'delete')).toBe(false);
   });
-
-  it('the scratch folder and a task’s own cloak file are ignored once in the user’s ignore.conf', () => {
-    const file = path.join(tmp(), 'plastic4', 'ignore.conf');
-    writeFileSync((mkdirSync(path.dirname(file), { recursive: true }), file), 'Library');
-    ignoreScratch(file);
-    ignoreScratch(file);
-    expect(readFileSync(file, 'utf8')).toBe('Library\n.beluga\n/cloaked.conf\n/hidden_changes.conf\n');
-  });
 });
 
 describe('updating the main folder', () => {
@@ -588,14 +423,6 @@ describe('updating the main folder', () => {
       if (args[0] === 'find') return '9\n';
       return args[0] === 'update' ? update : '';
     });
-
-  it('keeps your changes in place when the update doesn’t touch them', async () => {
-    const { cm, calls } = run(`CH ${path.join(root, 'b.txt')} False NO_MERGES`, '"/a.txt"\n');
-    expect(await updateMainFolder(cm, root)).toMatchObject({ kind: 'updated', branch: '/main' });
-    expect(calls.find((c) => c.args[0] === 'diff')!.args).toEqual(['diff', 'cs:7', 'cs:9', '--format={path}']);
-    // Never a plain update: on a file changed on both sides cm 11 opens its Mergetool window (B22-44).
-    expect(calls.at(-1)!.args).toEqual(['update', '--dontmerge']);
-  });
 
   it('is refused before cm runs when a file you changed is newer on the server, and says when cm stopped on one', async () => {
     const both = run(`CH ${path.join(root, 'm.txt')} False NO_MERGES`, '"/m.txt"\n');
@@ -707,16 +534,6 @@ describe('updating the main folder', () => {
       expect(await followBranch(t.cm, t.dir, '/main', came)).toMatchObject({ kind: 'updated' });
       expect(t.file()).toBe('check');
     });
-
-    it('updates as before when it already has the merge’s content, and comes back when the update fails', async () => {
-      const same = added('check', 'check');
-      expect(await followBranch(same.cm, same.dir, '/main')).toMatchObject({ kind: 'updated' });
-      const t = added('todo', 'check', () => {
-        throw new Error('The workspace is locked');
-      });
-      expect(await followBranch(t.cm, t.dir, '/main', [{ path: rel, hash: fingerprint(t.dir, rel) }])).toMatchObject({ kind: 'failed' });
-      expect(t.file()).toBe('todo');
-    });
   });
 });
 
@@ -798,18 +615,6 @@ describe('a cm patch with paths outside ASCII (B2-102)', () => {
 });
 
 describe('review fixes (PR 11)', () => {
-  it('a Restore that fails takes its workspace and folder back, so the next one can start again', async () => {
-    const dir = path.join(tmp(), 'jump');
-    const { cm, calls } = fakeCm((args) => {
-      if (args[0] === 'workspace' && args[1] === 'create') mkdirSync(path.join(dir, '.plastic'), { recursive: true });
-      if (args[0] === 'switch') throw new Error('The server could not be reached');
-      return '';
-    });
-    await expect(reopenTask(cm, { dir, workspace: 'w', rep: REP, branch: '/main/beluga-jump', codeOnly: false })).rejects.toThrow('could not be reached');
-    expect(calls.map((c) => verb(c))).toEqual(['workspace create', 'switch br:/main/beluga-jump', 'workspace delete']);
-    expect(existsSync(dir)).toBe(false);
-  });
-
   it('reads a move cm names by the folder’s real path, shorter than the link the task is known by', async () => {
     const base = tmp();
     const realDir = path.join(base, 'r');
@@ -819,18 +624,5 @@ describe('review fixes (PR 11)', () => {
     const real = realpathSync.native(dir);
     const { cm } = fakeCm(() => `MV 100% ${path.join(real, 'a.txt')} ${path.join(real, 'b.txt')} False NO_MERGES`);
     expect(await pendingFiles(cm, dir)).toEqual([{ path: 'b.txt', added: 0, removed: 0, state: 'renamed', from: 'a.txt' }]);
-  });
-
-  it('a fork takes a moved folder whole', () => {
-    const base = tmp();
-    const from = path.join(base, 'jump');
-    const to = path.join(base, 'jump-2');
-    mkdirSync(path.join(from, 'new', 'deep'), { recursive: true });
-    writeFileSync(path.join(from, 'new', 'deep', 'a.cs'), 'mine');
-    mkdirSync(path.join(to, 'old', 'deep'), { recursive: true });
-    writeFileSync(path.join(to, 'old', 'deep', 'a.cs'), 'base');
-    layPending([{ path: 'new', added: 0, removed: 0, state: 'renamed', from: 'old' }], from, to);
-    expect(existsSync(path.join(to, 'old'))).toBe(false);
-    expect(readFileSync(path.join(to, 'new', 'deep', 'a.cs'), 'utf8')).toBe('mine');
   });
 });

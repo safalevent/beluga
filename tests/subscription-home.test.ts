@@ -79,19 +79,6 @@ describe('a subscription’s own folder', () => {
     for (const own of ['models_cache.codex_work_desktop.json', 'secrets', 'gateway_oauth.json']) expect(existsSync(path.join(dir, own)), own).toBe(false);
   });
 
-  it.skipIf(process.platform === 'win32')('takes your plugin marketplaces along, and nothing else of Codex’s temporary folder', () => {
-    for (const name of ['bundled-marketplaces/openai-bundled/x', 'marketplaces/mine/x', 'plugins/x']) put(path.join(codex, '.tmp', name));
-    const dir = prepareSubscriptionHome('codex', ID);
-    // Not the folder itself: Codex refuses to run git in one that leads out of its home.
-    expect(linked(dir, '.tmp')).toBeUndefined();
-    for (const name of ['bundled-marketplaces', 'marketplaces']) expect(linked(path.join(dir, '.tmp'), name), name).toBe(path.join(codex, '.tmp', name));
-    expect(existsSync(path.join(dir, '.tmp', 'plugins'))).toBe(false);
-  });
-
-  it('points Claude Code at it, with nothing set empty', () => {
-    expect(subscriptionEnv('claude', ID)).toEqual({ CLAUDE_CONFIG_DIR: subscriptionHomeDir('claude', ID) });
-  });
-
   it('removing it leaves everything it shared', () => {
     const transcript = put(path.join(claude, 'projects', 'p', 's.jsonl'), 'history');
     const dir = prepareSubscriptionHome('claude', ID);

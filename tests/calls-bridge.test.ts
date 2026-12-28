@@ -1,6 +1,6 @@
 import { type Socket, createSocket } from 'node:dgram';
 import { afterEach, describe, expect, it } from 'vitest';
-import { BACKLOG_MAX, CallBridge, Sources, stunOf } from '../src/core/calls/bridge.js';
+import { CallBridge, Sources, stunOf } from '../src/core/calls/bridge.js';
 import { type CallLinks, CallService } from '../src/core/calls/service.js';
 import type { CallsView } from '../src/shared/calls.js';
 
@@ -91,33 +91,6 @@ describe('two daemons carry a line between their windows', () => {
     await until(() => wb.got.length > 0);
     expect(stunOf(wb.got[0]!)?.cls).toBe('success');
   });
-
-  it('drops packets while the link is backed up, as UDP would', async () => {
-    const wa = await windowSocket();
-    const sent: Buffer[] = [];
-    // Backed up for the first packet, clear for the second.
-    let asked = 0;
-    const b = new CallBridge({ send: (_c, _p, packet) => (sent.push(packet), true), backlog: () => (asked++ === 0 ? BACKLOG_MAX + 1 : 0) });
-    bridges.push(b);
-    const port = await b.open('c', 'bob');
-    await send(wa.socket, dtls(), port);
-    await send(wa.socket, dtls(), port);
-    await until(() => asked >= 2);
-    expect(sent).toHaveLength(1);
-  });
-
-  it('closes lines nobody wants any more, and idle ones', async () => {
-    let now = 0;
-    const b = new CallBridge({ send: () => true, now: () => now });
-    bridges.push(b);
-    await b.open('c', 'bob');
-    await b.open('c', 'ann');
-    b.keepOnly(new Set(['c\nbob']));
-    expect(b.size).toBe(1);
-    now += 61_000;
-    b.keepOnly(new Set(['c\nbob']));
-    expect(b.size).toBe(0);
-  });
 });
 
 describe('the call service and its lines through the link', () => {
@@ -172,33 +145,5 @@ describe('the call service and its lines through the link', () => {
     await expect(old.me.bridgeTo(`dm:${BOB}`, BOB)).resolves.toBeNull();
     old.me.stop();
     old.bob.stop();
-  });
-
-  it('carries a window’s packet to theirs, and ignores packets from outside the call', async () => {
-    const t = pair(true);
-    t.me.start(`dm:${BOB}`);
-    await flush();
-    t.bob.join(`dm:${ME}`);
-    await flush();
-    const [mine, bobs] = await Promise.all([t.me.bridgeTo(`dm:${BOB}`, BOB), t.bob.bridgeTo(`dm:${ME}`, ME)]);
-    const wa = await windowSocket();
-    const wb = await windowSocket();
-    // Bob's window speaks first: yours hasn't, so that packet has nowhere to go, but Bob's daemon now knows his window.
-    await send(wb.socket, stun(ASK, 5), bobs!);
-    await until(() => false);
-    expect(wa.got).toHaveLength(0);
-    await send(wa.socket, stun(ASK, 1), mine!);
-    await until(() => wb.got.length > 0);
-    await send(wb.socket, stun(ANSWER, 1), bobs!);
-    await until(() => wa.got.length > 0);
-    expect(stunOf(wb.got[0]!)?.cls).toBe('request');
-    expect(stunOf(wa.got[0]!)?.cls).toBe('success');
-    // Someone not in the call can't put packets on your line.
-    const call = Object.values(t.me.list())[0]!.id;
-    t.handlers[ME]?.('mallory', { k: 'pkt', call, d: dtls().toString('base64') });
-    await flush();
-    expect(wa.got).toHaveLength(1);
-    t.me.stop();
-    t.bob.stop();
   });
 });

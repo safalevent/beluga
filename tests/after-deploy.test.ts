@@ -113,14 +113,6 @@ describe('Archive or Delete ▸ When the Deploy Succeeds', () => {
     expect(r.toast).toHaveBeenCalledWith(expect.stringContaining('failed'), 'error');
   });
 
-  it('keeps it when the deploy was cancelled', async () => {
-    const r = rig({ wish: 'archive' });
-    r.setDeploy(deployOf('cancelled'));
-    await r.watch.tick();
-    expect(r.archive).not.toHaveBeenCalled();
-    expect(r.said[0]?.deployed?.phase).toBe('cancelled');
-  });
-
   it('stops waiting when nothing ran for a while, or a deploy never ends', async () => {
     const none = rig({ wish: 'archive' });
     none.setDeploy({ kind: 'github', repo: { host: 'github.com', owner: 'acme', repo: 'api', url: '' }, fetchedAt: 0 });

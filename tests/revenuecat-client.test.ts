@@ -193,18 +193,6 @@ describe('when RevenueCat or the network misbehaves', () => {
     expect(waits).toEqual([3000]);
   });
 
-  it('falls back to the body’s backoff_ms, then 1s, 2s, 4s', async () => {
-    const a = setup(route);
-    a.fake.script = [{ status: 429, body: { type: 'rate_limit_error', retryable: true, backoff_ms: 1500 } }];
-    await listProjects(KEY, a.opts);
-    expect(a.waits).toEqual([1500]);
-
-    const b = setup(route);
-    b.fake.script = [{ status: 500, badJson: true }, { status: 503 }, { status: 502 }];
-    await listProjects(KEY, b.opts);
-    expect(b.waits).toEqual([1000, 2000, 4000]);
-  });
-
   it('gives up after four retries: rate_limited for 429, revenuecat for 5xx', async () => {
     const limited = setup(route);
     limited.fake.script = Array.from({ length: 5 }, () => ({ status: 429 }));

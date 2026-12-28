@@ -14,6 +14,8 @@ export interface JumpRow {
   readonly id: string;
   readonly ts: number;
   readonly side?: 'head' | 'tail' | 'live';
+  /** The runs a joined turn is made of (shared/joined-turns.ts): a hit on any of them is on this row. */
+  readonly runs?: readonly { readonly id: string; readonly ts: number }[];
 }
 
 /**
@@ -26,7 +28,7 @@ export function chatJumpState(jump: ChatJump | undefined, channel: string, rows:
   if (!jump || jump.channel !== channel) return { state: 'none' };
   if (now - jump.at > JUMP_TTL_MS) return { state: 'drop' };
   if (!rows.length) return { state: 'wait' };
-  const match = (r: JumpRow): boolean => (jump.id ? r.id === jump.id : r.ts === jump.ts);
+  const match = (r: JumpRow): boolean => [r, ...(r.runs ?? [])].some((x) => (jump.id ? x.id === jump.id : x.ts === jump.ts));
   // A hit on a turn is on its answer (search.ts reads a turn's text only).
   const tail = rows.findIndex((r) => r.side === 'tail' && match(r));
   const index = tail >= 0 ? tail : rows.findIndex(match);

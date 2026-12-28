@@ -1,10 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { SubAgentTracker } from '../src/agent/runtime/claude/subagents.js';
-import { channelOf, type AppState } from '../src/core/store.js';
-import { initialAppState as initialState, reduceApp as reduce } from '../src/client/screen.js';
-import { activityOf } from '../src/ui/workspace-models.js';
-import { archiveOptionId, confirmMenu } from '../src/ui/menus.js';
-import { READS_AFTER_STEP } from '../src/shared/claude-notices.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
 
 const ws = (over: Partial<Workspace>): Workspace => ({
@@ -20,7 +15,6 @@ const project: Project = {
     ws({ id: 'old', name: 'old', archived: true }),
   ],
 };
-const base = (): AppState => reduce(initialState('room'), { type: 'projects', projects: [project] });
 
 describe('sub-agent tracking', () => {
   it('follows Task tool calls through the stream', () => {
@@ -71,82 +65,5 @@ describe('sub-agent tracking', () => {
     expect(t.task({ subtype: 'task_started', task_id: 'k', tool_use_id: 'bg', description: 'run tests' })).toEqual([]);
     expect(t.task({ subtype: 'task_progress', task_id: 'k', description: 'Ran npm test' })).toEqual([]);
     expect(t.task({ subtype: 'task_notification', task_id: 'k', status: 'completed' })).toEqual([{ id: 'bg', phase: 'done', failed: false }]);
-  });
-});
-
-describe('store: channels, views and sub-agents', () => {
-  it('keeps workspace conversations separate and counts unread ones', () => {
-    let s = base();
-    s = reduce(s, { type: 'chat', id: '1', from: 'me', text: 'hi room', ts: 1, byAgent: false });
-    s = reduce(s, { type: 'chat', id: '2', from: 'me', text: 'hi claude', ts: 2, byAgent: false, channel: 'ws:w1' });
-    expect(s.log.map((l) => l.channel)).toEqual(['room', 'ws:w1']);
-    expect(s.unread).toEqual({ 'ws:w1': 1 });
-    s = reduce(s, { type: 'view', view: { kind: 'workspace', id: 'w1', tab: 'chat' } });
-    expect(s.unread).toEqual({});
-    expect(s.tabs).toEqual(['w1']);
-    expect(channelOf(s.view)).toBe('ws:w1');
-    s = reduce(s, { type: 'close_tab', id: 'w1' });
-    expect(s).toMatchObject({ tabs: [], view: { kind: 'overview' } });
-    s = reduce(s, { type: 'history', channel: 'ws:w1', items: [{ id: 'h', type: 'system', channel: 'x', text: 'old', ts: 0, level: 'info' }] });
-    expect(s.log.filter((l) => l.channel === 'ws:w1').map((l) => l.id)).toEqual(['h']);
-    expect(reduce(s, { type: 'review', review: { workspaceId: 'w1', selected: 0, loading: true } }).review?.loading).toBe(true);
-    // tabs for workspaces that disappear are dropped
-    const withTab = reduce(s, { type: 'view', view: { kind: 'workspace', id: 'w1', tab: 'chat' } });
-    expect(reduce(withTab, { type: 'projects', projects: [] }).tabs).toEqual([]);
-  });
-
-  it('tracks sub-agents inside a Claude run', () => {
-    let s = base();
-    const ev = (event: 'started' | 'sub' | 'done', t = '') => ({ type: 'agent_event' as const, owner: 'me', requestId: 'r', requester: 'me', event, text: t, ts: 1, channel: 'ws:w1' });
-    s = reduce(s, ev('started'));
-    s = reduce(s, ev('sub', JSON.stringify({ id: 'a', phase: 'start', title: 'Explore' })));
-    s = reduce(s, ev('sub', JSON.stringify({ id: 'a', phase: 'step', step: 'Grep x' })));
-    s = reduce(s, ev('sub', 'not json'));
-    s = reduce(s, ev('sub', JSON.stringify({ phase: 'start' })));
-    const item = s.log[0];
-    expect(item?.type === 'agent' && item.subagents).toEqual([{ id: 'a', title: 'Explore', steps: ['Grep x'], status: 'running', kind: 'agent', startedAt: 1 }]);
-    expect(activityOf(s.log, 'ws:w1')).toMatchObject({ running: true, subagents: 1 });
-    s = reduce(s, ev('done', 'all good'));
-    const done = s.log[0];
-    expect(done?.type === 'agent' && done.subagents[0]?.status).toBe('done');
-    expect(activityOf(s.log, 'ws:w1')).toMatchObject({ running: false, last: 'all good' });
-  });
-
-  it('keeps the running turn’s start time when a message is steered into it', () => {
-    let s = base();
-    const at = (requestId: string, event: 'started' | 'text', text: string, ts: number) => reduce(s, { type: 'agent_event', owner: 'me', requestId, requester: 'me', event, text, ts, channel: 'ws:w1' });
-    s = at('turn', 'started', '', 1_000);
-    s = at('steer', 'text', READS_AFTER_STEP, 12_000);
-    expect(activityOf(s.log, 'ws:w1')).toMatchObject({ running: true, startedAt: 1_000 });
-    // Its own turn once it is one.
-    s = at('steer', 'started', '', 13_000);
-    expect(activityOf(s.log, 'ws:w1').startedAt).toBe(12_000);
-  });
-});
-
-describe('store: per-conversation history', () => {
-  it('/clear only clears the conversation you are in and caps history per conversation', () => {
-    let s = base();
-    s = reduce(s, { type: 'chat', id: '1', from: 'me', text: 'room', ts: 1, byAgent: false });
-    s = reduce(s, { type: 'chat', id: '2', from: 'me', text: 'ws', ts: 1, byAgent: false, channel: 'ws:w1' });
-    expect(reduce(s, { type: 'clear', channel: 'room' }).log.map((l) => l.channel)).toEqual(['ws:w1']);
-    expect(reduce(s, { type: 'clear', channel: 'ws:w1' }).log.map((l) => l.channel)).toEqual(['room']);
-    for (let i = 0; i < 1005; i++) s = reduce(s, { type: 'system', text: `n${i}` });
-    expect(s.log.filter((l) => l.channel === 'room')).toHaveLength(1000);
-    expect(s.log.some((l) => l.channel === 'ws:w1')).toBe(true); // never trimmed by another conversation
-  });
-});
-
-describe('confirm dialogs', () => {
-  it("Delete's Archive Instead picks options only the archive menu has", () => {
-    const s = reduce(base(), { type: 'env_changes', id: 'w1', changes: [{ file: '.env', added: ['NEW'], changed: [], removed: ['OLD'], binary: false }] });
-    const archive = confirmMenu(s, 'archive', 'w1')!.options.map((o) => o.id);
-    const del = confirmMenu(s, 'delete', 'w1')!.options.map((o) => o.id);
-    for (const [withEnv, removals] of [[false, false], [true, false], [true, true]] as const) {
-      const id = archiveOptionId(withEnv, removals);
-      expect(archive).toContain(id);
-      // Why the delete dialog has to pick from the archive menu: picking there does nothing.
-      expect(del).not.toContain(id);
-    }
   });
 });

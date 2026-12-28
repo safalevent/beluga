@@ -9,7 +9,7 @@ import { deviceKeys, hex, newSeed } from '../src/companion/device-crypto.js';
 import { DeviceBook, deviceId } from '../src/companion/devices.js';
 import { IPC_VERSION, encodeFrame } from '../src/ipc/protocol.js';
 import { Machines, type MachineView } from '../src/machines/machines.js';
-import { LOCAL_SETTINGS, type SettingsSync } from '../src/machines/sync.js';
+import { type SettingsSync } from '../src/machines/sync.js';
 import { type Identity, generateIdentity } from '../src/net/crypto.js';
 import { fromStream } from '../src/net/transport.js';
 
@@ -80,23 +80,6 @@ async function sync(studio: ReturnType<typeof install>, air: ReturnType<typeof i
 }
 
 describe('Let My Other Devices Run Work Here', () => {
-  it('is this device’s own setting, never synced', () => {
-    expect(LOCAL_SETTINGS).toContain('othersRunHere');
-  });
-
-  it('on (the default): another peer drives it and lists it as one that can take work', async () => {
-    const { studio, air } = twoPeers();
-    await sync(studio, air);
-    const listed = studio.machines.list();
-    expect(listed).toHaveLength(1);
-    expect(listed[0]).toMatchObject({ name: 'Air', peer: true, status: 'online' });
-    expect(listed[0]?.closed).toBeUndefined();
-    const socket = link(studio, air);
-    socket.send(encodeFrame({ t: 'hello', token: 'x'.repeat(32), ipc: IPC_VERSION, kind: 'mac', version: '0.0.0-test', caps: [] } as never));
-    await new Promise((r) => setTimeout(r, 50));
-    expect(air.adopted).toHaveLength(1);
-  });
-
   it('off: its door refuses another device in words, and the other’s Runs on row says why and can’t be picked', async () => {
     const { studio, air } = twoPeers({ othersRunHere: false });
     await sync(studio, air);

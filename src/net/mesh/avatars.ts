@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { readJson, writeJson } from './files.js';
 
@@ -28,6 +29,16 @@ export function avatarMime(bytes: Uint8Array): string | undefined {
 
 const shaOf = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
 
+export interface Avatar {
+  readonly mime: string;
+  readonly bytes: Buffer;
+}
+
+const pictureOf = (bytes: Buffer): Avatar | undefined => {
+  const mime = avatarMime(bytes);
+  return mime && bytes.length <= AVATAR_MAX ? { mime, bytes } : undefined;
+};
+
 interface Index {
   mine?: string;
   theirs: Record<string, string>;
@@ -35,12 +46,25 @@ interface Index {
 
 export class AvatarBook {
   private index: Index;
+  /** Each picture read so far (undefined: not here): every list of friends asks, and a file here never changes. */
+  private readonly seen = new Map<string, Avatar | undefined>();
 
   constructor(private readonly dir: string) {
     const raw = readJson(path.join(dir, 'index.json')) as Partial<Index> | undefined;
     const theirs = raw && typeof raw.theirs === 'object' && raw.theirs ? Object.fromEntries(Object.entries(raw.theirs).filter(([p, s]) => PEER.test(p) && typeof s === 'string' && SHA.test(s))) : {};
     const mine = typeof raw?.mine === 'string' && SHA.test(raw.mine) && this.has(raw.mine) ? raw.mine : undefined;
     this.index = { ...(mine ? { mine } : {}), theirs };
+  }
+
+  /** Read every picture off the thread, before the first list asks for them. */
+  async load(): Promise<void> {
+    await Promise.all(
+      [...new Set([this.index.mine, ...Object.values(this.index.theirs)])].map(async (sha) => {
+        if (!sha || this.seen.has(sha)) return;
+        const bytes = await readFile(path.join(this.dir, sha)).catch(() => undefined);
+        if (!this.seen.has(sha)) this.seen.set(sha, bytes && pictureOf(bytes));
+      }),
+    );
   }
 
   /** Your picture's checksum, if you set one. */
@@ -88,15 +112,17 @@ export class AvatarBook {
   }
 
   /** A picture's bytes and type, if it's here. */
-  read(sha: string): { readonly mime: string; readonly bytes: Buffer } | undefined {
+  read(sha: string): Avatar | undefined {
     if (!SHA.test(sha)) return undefined;
+    if (this.seen.has(sha)) return this.seen.get(sha);
+    let picture: Avatar | undefined;
     try {
-      const bytes = readFileSync(path.join(this.dir, sha));
-      const mime = avatarMime(bytes);
-      return mime && bytes.length <= AVATAR_MAX ? { mime, bytes } : undefined;
+      picture = pictureOf(readFileSync(path.join(this.dir, sha)));
     } catch {
-      return undefined;
+      // Not here.
     }
+    this.seen.set(sha, picture);
+    return picture;
   }
 
   private keep(bytes: Uint8Array): string | undefined {
@@ -108,11 +134,13 @@ export class AvatarBook {
     const tmp = `${file}.${process.pid}.tmp`;
     writeFileSync(tmp, bytes, { mode: 0o600 });
     renameSync(tmp, file);
+    this.seen.set(sha, pictureOf(Buffer.from(bytes)));
     return sha;
   }
 
   private dropIfUnused(sha: string): void {
     if (this.index.mine === sha || Object.values(this.index.theirs).includes(sha)) return;
+    this.seen.delete(sha);
     rmSync(path.join(this.dir, sha), { force: true });
   }
 

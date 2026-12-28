@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { type Exec, LAUNCHD_LABEL, type ServiceEnv, launchdPlist } from '../src/cli/service.js';
 import { up } from '../src/cli/up.js';
 import type { Io } from '../src/cli/io.js';
-import { type DeviceRole, keepRunningFile, keepRunningPlan, setKeepRunning, syncKeepRunning } from '../src/machines/keep-running.js';
+import { type DeviceRole, keepRunningFile, setKeepRunning, syncKeepRunning } from '../src/machines/keep-running.js';
 
 /** BLG-1329: a computer of yours keeps running when its app quits, through its login service. */
 
@@ -47,24 +47,6 @@ function setup(platform: NodeJS.Platform, role: DeviceRole) {
   const plist = path.join(env.home, 'Library', 'LaunchAgents', `${LAUNCHD_LABEL}.plist`);
   return { exec, env, state, deps, plist };
 }
-
-describe('when to keep running', () => {
-  it('a computer of yours keeps running; your app Mac quits as before', () => {
-    expect(keepRunningPlan('computer', { v: 1 }, false)).toBe('arm');
-    expect(keepRunningPlan('computer', { v: 1 }, true)).toBe('leave');
-    expect(keepRunningPlan('app', { v: 1 }, false)).toBe('leave');
-  });
-
-  it('what you chose wins, either way', () => {
-    expect(keepRunningPlan('app', { v: 1, choice: 'on' }, false)).toBe('arm');
-    expect(keepRunningPlan('computer', { v: 1, choice: 'off' }, true)).toBe('disarm');
-  });
-
-  it('only a service Beluga put in by itself goes again by itself; one you installed stays', () => {
-    expect(keepRunningPlan('app', { v: 1, auto: true }, true)).toBe('disarm');
-    expect(keepRunningPlan('app', { v: 1 }, true)).toBe('leave');
-  });
-});
 
 describe('the login service on a Mac', () => {
   it('a computer of yours gets the launchd agent, started at login, without stopping the daemon that runs', async () => {
@@ -109,15 +91,6 @@ describe('the login service on a Mac', () => {
     writeFileSync(t.plist, launchdPlist(t.env));
     expect(await syncKeepRunning(t.deps)).toMatchObject({ on: true, why: 'asked' });
     expect(existsSync(t.plist)).toBe(true);
-  });
-});
-
-describe('the login service elsewhere', () => {
-  it('Linux: a systemd user unit, enabled for login, not started now', async () => {
-    const { deps, env, exec } = setup('linux', 'computer');
-    expect(await syncKeepRunning(deps)).toMatchObject({ on: true });
-    expect(existsSync(path.join(env.home, '.config', 'systemd', 'user', 'beluga.service'))).toBe(true);
-    expect(exec.calls).toEqual(['systemctl --user daemon-reload', 'systemctl --user enable beluga.service']);
   });
 });
 

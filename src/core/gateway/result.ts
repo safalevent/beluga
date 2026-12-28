@@ -133,7 +133,7 @@ export async function filesOutside(paths: readonly string[], opts: { roots: read
     if (!path.isAbsolute(given)) continue;
     const abs = path.resolve(given);
     const real = await fs.realpath(abs).catch(() => undefined);
-    if (!real || isSecretPath(abs) || isSecretPath(real) || roots.some((r) => inside(r, real))) continue;
+    if (!real || isSecretPath(abs, real) || isSecretPath(real, real) || roots.some((r) => inside(r, real))) continue;
     if ((await fs.stat(real).catch(() => undefined))?.isFile() && !out.includes(real)) out.push(real);
   }
   return out;
@@ -161,7 +161,7 @@ export async function readResultFiles(paths: readonly string[], opts: { roots: r
     const real = await fs.realpath(abs).catch(() => abs);
     const name = path.basename(abs);
     // A secret only when its owner approved this very file (a file request, BLG-209); Beluga's own files and the keychains never.
-    const secret = opts.secretApproved ? isNeverSent(abs) || isNeverSent(real) : isSecretPath(abs) || isSecretPath(real);
+    const secret = opts.secretApproved ? isNeverSent(abs, real) || isNeverSent(real, real) : isSecretPath(abs, real) || isSecretPath(real, real);
     if (!path.isAbsolute(expand(raw, home)) || secret) {
       skipped.push(`${name} (not allowed)`);
       continue;

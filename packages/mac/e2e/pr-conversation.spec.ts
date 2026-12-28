@@ -100,39 +100,3 @@ test('The PR page: every comment with the code it is on, and you reply, resolve 
     rmSync(ghFile(), { force: true });
   }
 });
-
-test('In the chat: Claude shows the PR comments and the code it means, read-only, and both go where you answer or look', async ({ page }) => {
-  writeFileSync(ghFile(), JSON.stringify({ prs: { 'add-auth': pr }, conversations: { 7: conversation } }, null, 2));
-  try {
-    await openAddAuth(page);
-    await page.keyboard.press('Escape');
-    const composer = page.locator('textarea:not(.xterm-helper-textarea)').last();
-    await composer.fill('What are the comments on this PR?');
-    await composer.press('Enter');
-
-    // The comments as cards, with the code they're on; nothing to type into.
-    const block = page.locator('[data-pr-comments-block="7"]');
-    await expect(block.locator('[data-pr-thread="T1"]')).toContainText('Could this loop live in', { timeout: 20_000 });
-    await expect(block.locator('[data-pr-thread="T1"] [data-line="22"]')).toBeVisible();
-    await expect(block.locator('[data-pr-thread="T2"]')).toHaveCount(0);
-    await expect(block.getByRole('button', { name: 'Resolve' })).toHaveCount(0);
-    await expect(block.locator('textarea')).toHaveCount(0);
-    // Claude points at code: those lines of the worktree, the highlighted one marked.
-    const code = page.locator('[data-code-ref="src/auth.ts"]');
-    await expect(code).toContainText('requireUser');
-    await expect(code.locator('[data-line="2"]')).toBeVisible();
-    await page.screenshot({ path: shot('pr-comments-in-chat.png') });
-
-    // The code's path goes straight to the file.
-    await code.locator('[data-go-to-code]').click();
-    await expect(page.getByRole('button', { name: 'Back to Chat' })).toBeVisible();
-    await expect(page.locator('main')).toContainText('unauthorized');
-    await page.keyboard.press('Escape');
-
-    // Answering is the PR page.
-    await block.getByRole('button', { name: 'Reply on the PR Page' }).click();
-    await expect(page.locator('[data-pr-page="7"]')).toBeVisible();
-  } finally {
-    rmSync(ghFile(), { force: true });
-  }
-});

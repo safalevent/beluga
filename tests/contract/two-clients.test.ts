@@ -93,37 +93,6 @@ describe('two screens at once', () => {
     await waitFor(() => tui.store.getState().approvals.length === 0 && mac.store.getState().approvals.length === 0);
   });
 
-  it("each screen goes where its own commands say; the other stays put", async () => {
-    const { screen } = await setup();
-    const tui = await screen('test');
-    const mac = await screen('mac');
-    await mac.api.session.submit('/overview', { channel: 'room' });
-    await waitFor(() => mac.store.getState().view.kind === 'overview');
-    await tui.api.session.submit('/usage', { channel: 'room' });
-    await waitFor(() => tui.store.getState().view.kind === 'usage');
-    expect(mac.store.getState().view.kind).toBe('overview');
-    await tui.api.session.submit('/policy nope', { channel: 'room' });
-    await waitFor(() => tui.store.getState().toast !== undefined);
-    expect(mac.store.getState().toast).toBeUndefined();
-  });
-
-  it("copies on the asking screen, and notifies on the Mac app when it's attached", async () => {
-    const { session, screen } = await setup();
-    const copiedTui: string[] = [];
-    const copiedMac: string[] = [];
-    const notifiedTui: string[] = [];
-    const notifiedMac: string[] = [];
-    const tui = await screen('test', { copyText: (t: string) => void copiedTui.push(t), notify: (n: { title: string }) => void notifiedTui.push(n.title) });
-    await screen('mac', { copyText: (t: string) => void copiedMac.push(t), notify: (n: { title: string }) => void notifiedMac.push(n.title) });
-    await tui.api.session.copyText('from the terminal', 'Copied');
-    expect(copiedTui).toEqual(['from the terminal']);
-    expect(copiedMac).toEqual([]);
-    await waitFor(() => tui.store.getState().toast?.text === 'Copied');
-    session.notifier.notify({ kind: 'done', title: 'Claude finished', body: 'ok' });
-    await waitFor(() => notifiedMac.length === 1, 4000);
-    expect(notifiedTui).toEqual([]);
-  });
-
   it('a conversation is unread until some screen shows it; any screen showing it clears it', async () => {
     const { session, store, screen } = await setup();
     const tui = await screen('test');

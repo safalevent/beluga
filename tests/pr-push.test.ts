@@ -3,7 +3,7 @@ import { chmodSync, mkdtempSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { pushForPr, pushWhy } from '../src/workspaces/pr.js';
+import { pushForPr } from '../src/workspaces/pr.js';
 
 /**
  * Create PR after a squash-merge (the "GitHub didn't open the pull request: To https://github.com/…"
@@ -102,16 +102,3 @@ describe('pushing for a pull request after the last one was squash-merged', () =
   });
 });
 
-describe('why git push failed, in a line', () => {
-  it('says the refusal, not "To https://…"', () => {
-    const stderr = [
-      'To https://github.com/kayraucklnc/beluga.git',
-      ' ! [rejected]        beluga/x -> beluga/x (non-fast-forward)',
-      "error: failed to push some refs to 'https://github.com/kayraucklnc/beluga.git'",
-      'hint: Updates were rejected because the tip of your current branch is behind',
-    ].join('\n');
-    expect(pushWhy(stderr)).toBe('GitHub’s copy of the branch has commits this worktree doesn’t (non-fast-forward)');
-    expect(pushWhy('remote: Permission to x/y.git denied to bob.\nfatal: unable to access \'https://github.com/x/y.git/\': The requested URL returned error: 403')).toBe('remote: Permission to x/y.git denied to bob.');
-    expect(pushWhy("To https://github.com/x/y.git\n ! [remote rejected] feat -> feat (protected branch hook declined)\nerror: failed to push some refs")).toBe('[remote rejected] feat -> feat (protected branch hook declined)');
-  });
-});

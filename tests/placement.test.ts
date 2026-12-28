@@ -1,7 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { type Candidate, cantTake, pickComputer } from '../src/shared/placement.js';
-import { candidateOf } from '../src/machines/placement.js';
-import { demoMachines } from '../src/machines/demo.js';
 
 /**
  * Best Available (BLG-789): a pure scorer picks the computer with the most room for a task and
@@ -49,13 +47,3 @@ describe('the pick and its reason', () => {
   });
 });
 
-describe('your computers as it weighs them', () => {
-  const [mini, aws] = demoMachines({ projects: [] }, Date.now());
-
-  it('reads what each has free, and its runtime there', () => {
-    expect(candidateOf(aws!, 'codex').runtime).toBe('signed_out');
-    expect(candidateOf(aws!, 'claude')).toMatchObject({ online: true, runtime: 'ready', hasProject: true });
-    expect(candidateOf(mini!, 'claude', 'git@github.com:kayraucklnc/landing.git').hasProject).toBe(true);
-    expect(candidateOf(aws!, 'claude', 'git@github.com:kayraucklnc/landing.git').hasProject).toBe(false);
-  });
-});

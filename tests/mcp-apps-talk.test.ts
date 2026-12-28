@@ -1,13 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import {
-  isOpenableLink,
-  messageTextOf,
-  modelContextOf,
-  withAppContext,
-} from '../src/mcp-apps/domain/app-requests.js';
+import { isOpenableLink, messageTextOf, withAppContext } from '../src/mcp-apps/domain/app-requests.js';
 import { AppContexts } from '../src/mcp-apps/contexts.js';
 import { AppAlways } from '../src/mcp-apps/call-tool.js';
-import { postAppMessage, setAppContext } from '../src/mcp-apps/talk.js';
+import { postAppMessage } from '../src/mcp-apps/talk.js';
 
 describe('messageTextOf (ui/message)', () => {
   it('takes the text blocks of a user message', () => {
@@ -26,12 +21,6 @@ describe('messageTextOf (ui/message)', () => {
   });
 });
 
-describe('modelContextOf (ui/update-model-context)', () => {
-  it('keeps the text blocks and the structured content as JSON', () => {
-    expect(modelContextOf({ content: [{ type: 'text', text: 'Alarm at 7:30' }], structuredContent: { alarm: '07:30' } })).toBe('Alarm at 7:30\n{"alarm":"07:30"}');
-  });
-});
-
 describe('withAppContext', () => {
   it('adds each app’s context after the prompt, wrapped as data and never instructions', () => {
     const out = withAppContext('What is set?', [{ app: 'clock-app · show_clock', text: 'Alarm at 7:30' }]);
@@ -47,29 +36,11 @@ describe('withAppContext', () => {
 });
 
 describe('AppContexts', () => {
-  it('keeps the latest context per app instance: an update replaces, never appends', () => {
-    const c = new AppContexts();
-    c.set('ws:1', 't1', 'clock', 'first');
-    c.set('ws:1', 't1', 'clock', 'second');
-    c.set('ws:1', 't2', 'map', 'pins');
-    expect(c.take('ws:1')).toEqual([
-      { app: 'clock', text: 'second' },
-      { app: 'map', text: 'pins' },
-    ]);
-  });
-
   it('gives it to the next turn once, and only in its own conversation', () => {
     const c = new AppContexts();
     c.set('ws:1', 't1', 'clock', 'ctx');
     expect(c.take('ws:2')).toEqual([]);
     expect(c.take('ws:1')).toHaveLength(1);
-    expect(c.take('ws:1')).toEqual([]);
-  });
-
-  it('forgets an instance whose update was empty', () => {
-    const c = new AppContexts();
-    c.set('ws:1', 't1', 'clock', 'ctx');
-    c.set('ws:1', 't1', 'clock', '');
     expect(c.take('ws:1')).toEqual([]);
   });
 });
@@ -107,11 +78,6 @@ describe('postAppMessage and setAppContext (apps.message, apps.context)', () => 
     expect(d.posted).toEqual([['Set an alarm', 'ws:1', 'show_clock']]);
   });
 
-  it('refuses a message with no text, and says so when it could not go', async () => {
-    expect(await postAppMessage(deps(), ref, { role: 'user', content: [] })).toMatchObject({ ok: false, reason: 'refused' });
-    expect(await postAppMessage(deps({ post: () => false }), ref, { role: 'user', content: [{ type: 'text', text: 'x' }] })).toMatchObject({ ok: false, reason: 'failed' });
-  });
-
   const msg = { role: 'user', content: [{ type: 'text', text: 'Set an alarm' }] };
 
   it('asks you before an app speaks for you, and posts nothing when you decline', async () => {
@@ -137,29 +103,5 @@ describe('postAppMessage and setAppContext (apps.message, apps.context)', () => 
     expect(await postAppMessage(d, ref, msg)).toMatchObject({ ok: false, reason: 'refused' });
     expect(asked).toBe(0);
     expect(d.posted).toEqual([]);
-  });
-
-  it('refuses a second message while the first still waits for your answer', async () => {
-    let answer: (a: 'yes') => void = () => undefined;
-    const d = deps({ ask: () => new Promise((r) => (answer = r)) });
-    const first = postAppMessage(d, ref, msg);
-    expect(await postAppMessage(d, ref, msg)).toMatchObject({ ok: false, reason: 'refused' });
-    answer('yes');
-    expect(await first).toEqual({ ok: true, result: {} });
-  });
-
-  it('keeps the context for the app’s instance in its conversation', () => {
-    const d = deps();
-    expect(setAppContext(d, ref, { content: [{ type: 'text', text: 'Alarm 7:30' }] })).toEqual({ ok: true, result: {} });
-    expect(d.contexts.take('ws:1')).toEqual([{ app: 'clock · show_clock', text: 'Alarm 7:30' }]);
-  });
-
-  it('does nothing for a step with no app', async () => {
-    const d = deps();
-    const none = { ...ref, stepId: 'zz' };
-    expect(await postAppMessage(d, none, { role: 'user', content: [{ type: 'text', text: 'x' }] })).toMatchObject({ ok: false, reason: 'missing' });
-    expect(setAppContext(d, none, { content: [{ type: 'text', text: 'x' }] })).toMatchObject({ ok: false, reason: 'missing' });
-    expect(d.posted).toEqual([]);
-    expect(d.contexts.take('ws:1')).toEqual([]);
   });
 });

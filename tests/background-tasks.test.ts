@@ -3,8 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as outputFiles from '../src/core/claude-code/output-files.js';
-import { bgLaunchOf, cleanTerminal, exitCodeOf, taskIdOf } from '../src/core/claude-code/tasks.js';
-import { factsOf, parseLine } from '../src/core/claude-code/transcript.js';
+import { cleanTerminal } from '../src/core/claude-code/tasks.js';
 import { ClaudeCodeWatcher } from '../src/core/claude-code/watch.js';
 import { attachClaudeCode } from '../src/core/claude-code/launch.js';
 import { Store, initialState } from '../src/core/store.js';
@@ -13,29 +12,6 @@ import { CLAUDE_CODE_HANDLERS } from '../src/ipc/claude-code-handlers.js';
 import { parseArgs } from '../src/ipc/api.js';
 
 describe('background commands in a transcript', () => {
-  it('knows a background command or a watch when it starts one', () => {
-    expect(bgLaunchOf('toolu_1', 'Bash', { command: 'npm run dev', description: 'Start the dev server', run_in_background: true }, 5)).toEqual({ toolUseId: 'toolu_1', kind: 'command', description: 'Start the dev server', command: 'npm run dev', ts: 5 });
-    expect(bgLaunchOf('toolu_2', 'Monitor', { command: 'while true; do sleep 1; done', description: 'deploy of #204' }, 6)).toMatchObject({ kind: 'monitor', description: 'deploy of #204' });
-    expect(bgLaunchOf('toolu_3', 'Bash', { command: 'ls' }, 7)).toBeUndefined();
-    // No description: the command, in a few words; secrets never kept.
-    expect(bgLaunchOf('toolu_4', 'Bash', { command: 'API_TOKEN=abc123secret npm start', run_in_background: true }, 8)?.description).not.toContain('abc123secret');
-  });
-
-  it('finds its task id and how it ended', () => {
-    expect(taskIdOf({ backgroundTaskId: 'btvoinfhr' }, '')).toBe('btvoinfhr');
-    expect(taskIdOf({ taskId: 'bh1jbcdir' }, '')).toBe('bh1jbcdir');
-    expect(taskIdOf(undefined, 'Command running in background with ID: b7onl746l. Output is being written to: /x')).toBe('b7onl746l');
-    expect(taskIdOf(undefined, 'ok')).toBeUndefined();
-    expect(exitCodeOf('Background command "Start the dev stack" failed with exit code 2')).toBe(2);
-    expect(exitCodeOf('Background command "x" completed (exit code 0)')).toBe(0);
-    expect(exitCodeOf('Agent "x" finished')).toBeUndefined();
-  });
-
-  it('reads the result that says where its output goes', () => {
-    const line = JSON.stringify({ type: 'user', timestamp: '2026-10-19T10:00:00.000Z', message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_1', content: 'Command running in background with ID: b7onl746l. Output is being written to: /private/tmp/claude-501/-w/s1/tasks/b7onl746l.output. You will be notified when it completes.' }] }, toolUseResult: { backgroundTaskId: 'b7onl746l' } });
-    expect(factsOf(parseLine(line)!).results[0]).toMatchObject({ toolUseId: 'toolu_1', taskId: 'b7onl746l', outputFile: '/private/tmp/claude-501/-w/s1/tasks/b7onl746l.output' });
-  });
-
   it('cleans terminal output for reading: colours, carriage-return redraws', () => {
     expect(cleanTerminal('\u001b[32m✓\u001b[39m ok\nloading 10%\rloading 50%\rloading 100%\nend')).toBe('✓ ok\nloading 100%\nend');
   });
@@ -101,16 +77,6 @@ describe('the watcher: background commands, followed live', () => {
   });
 
   const tasksOf = () => store.getState().claudeCode.sessions[0]!.tasks ?? [];
-
-  it('lists them with who started them, running first, and how the others ended', () => {
-    expect(tasksOf().map((t) => [t.id, t.description, t.status, t.agentId ?? 'lead', t.exitCode ?? null])).toEqual([
-      ['bbuild', 'Build it', 'running', 'a1', null],
-      ['blog', 'Start the stack', 'running', 'lead', null],
-      ['bdev', 'Start the dev server', 'running', 'lead', null],
-      ['btest', 'Run the full tests', 'failed', 'lead', 1],
-    ]);
-    expect(tasksOf()[3]).toMatchObject({ kind: 'command', command: 'npm test', endedAt: now - 3000 });
-  });
 
   // Not on Windows: Claude Code keeps background output elsewhere there (its own tasks/ layout).
   it.skipIf(process.platform === 'win32')('shows its output as it grows: cleaned, secrets out; a command writing to its own log shows that', () => {

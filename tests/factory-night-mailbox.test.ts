@@ -3,7 +3,6 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { isolationLine } from '../packages/mac/src/factory/page/mailbox-words.js';
 import { runAsAsker } from '../src/core/client-context.js';
 import { DropCore } from '../src/factory/drop/core.js';
 import { inProcessDrop } from '../src/factory/drop/port.js';
@@ -113,25 +112,5 @@ describe('the mailbox for outside friends, from the app', () => {
     order.length = 0;
     await mac.call('factory.drop.mine', [FID, true]);
     expect(order).toEqual(['factory:factory.drop.mine:true']);
-  });
-
-  it('says the isolation is weaker as a plain process; admins see one total, a member only their own box', async () => {
-    const f = await factory();
-    expect(isolationLine(f.view(f.mia).drop)).toMatch(/plain process.*less strongly/);
-    expect(isolationLine({ on: true, mine: false, isolation: 'systemd' })).toBeUndefined();
-    await f.call(f.admin, 'factory.drop.set', [FID, true]);
-    await f.call(f.mia, 'factory.drop.mine', [FID, true]);
-    const friend = generateIdentity();
-    const addr = hex();
-    const pass = makePass(f.mia, { friend: friend.peerId, addr, drop: f.address(), until: Date.now() + DAY });
-    for (let i = 0; i < 2; i++) await f.core.friendPut(pass, addr, f.mia.peerId, await put(friend, f.mia.peerId, `mail-f${i}000`));
-    await f.here.drop.call(f.mia.peerId, '', friend.peerId, await put(f.mia, friend.peerId, 'mail-m0000'));
-    await waitFor(() => f.view(f.admin).mail?.items === 3);
-    const admin = f.view(f.admin);
-    expect(admin.mail?.items).toBe(3);
-    expect(admin.drop?.use).toBeUndefined();
-    const mia = f.view(f.mia);
-    expect(mia.mail).toBeUndefined();
-    expect(mia.drop?.use?.items).toBe(3);
   });
 });

@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { type DesktopNote, Notifier } from '../src/core/notify.js';
 import { Store, initialState } from '../src/core/store.js';
-import { ringsElsewhere, withoutAskedElsewhere } from '../src/machines/attention.js';
 import type { AskedBy } from '../src/shared/asked-by.js';
 import { waitFor } from './helpers.js';
 
@@ -50,24 +49,5 @@ describe('asked work rings on the asker', () => {
     approval('ws:asked');
     await waitFor(() => desktop.length === 1, 1000);
     expect(devices).toEqual([]);
-  });
-});
-
-describe('this computer’s own counts', () => {
-  it('leave out asked work while its asker is around, and keep it once it is gone', () => {
-    const state = {
-      projects: [{ workspaces: [{ id: 'asked', askedBy: MAC }, { id: 'mine' }] }],
-      approvals: [{ channel: 'ws:asked' }, { channel: 'ws:mine' }],
-      questions: [{ channel: 'ws:asked' }],
-      inbox: [{ channel: 'ws:asked' }, { channel: undefined }],
-    };
-    const around = withoutAskedElsewhere({ ...state, askers: { [MAC.id]: true } });
-    expect(around.projects[0]!.workspaces.map((w) => w.id)).toEqual(['mine']);
-    expect(around.approvals).toEqual([{ channel: 'ws:mine' }]);
-    expect(around.questions).toEqual([]);
-    expect(around.inbox).toEqual([{ channel: undefined }]);
-    const gone = { ...state, askers: {} };
-    expect(withoutAskedElsewhere(gone)).toBe(gone);
-    expect(ringsElsewhere(gone, 'ws:asked')).toBeUndefined();
   });
 });

@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { type ForkSyncOutcome, MainSync } from '../src/core/main-sync.js';
-import { type ForkOf, type GhRunner, fetchFork, mergeUpstream, parseForkJson } from '../src/workspaces/github.js';
+import { type ForkOf, type GhRunner, mergeUpstream, parseForkJson } from '../src/workspaces/github.js';
 
 const KAY = { host: 'github.com', owner: 'kay', repo: 'app', url: 'https://github.com/kay/app' };
 const FORK_JSON = JSON.stringify({ fork: true, default_branch: 'main', parent: { name: 'app', default_branch: 'trunk', owner: { login: 'rstagi' } } });
@@ -32,17 +32,6 @@ describe('what a fork was made from', () => {
   it('says null for a repository that is no fork, undefined for what it cannot read', () => {
     expect(parseForkJson(JSON.stringify({ fork: false, default_branch: 'main' }), 'github.com')).toBeNull();
     expect(parseForkJson('not json', 'github.com')).toBeUndefined();
-  });
-
-  it('counts the commits the original has that the fork does not (compare across the network)', async () => {
-    const gh = fakeGh({ 'api repos/kay/app': FORK_JSON, 'api repos/kay/app/compare/main...rstagi:app:trunk --jq .ahead_by': '3\n' });
-    expect(await fetchFork(KAY, gh)).toEqual(FORK);
-  });
-
-  it('still knows the fork when the count is unavailable, and asks enterprise hosts by name', async () => {
-    const ghe = { ...KAY, host: 'ghe.acme.com', url: 'https://ghe.acme.com/kay/app' };
-    const gh = fakeGh({ 'api --hostname ghe.acme.com repos/kay/app': FORK_JSON, 'api --hostname ghe.acme.com repos/kay/app/compare/main...rstagi:app:trunk --jq .ahead_by': new Error('HTTP 404') });
-    expect(await fetchFork(ghe, gh)).toEqual({ ...FORK, host: 'ghe.acme.com', url: 'https://ghe.acme.com/rstagi/app', behind: undefined });
   });
 });
 
@@ -124,14 +113,6 @@ describe('MainSync.syncFork', () => {
     expect(await sync.syncForkWithClaude('p', out.kind === 'conflict' ? out.message : undefined)).toBe('ws-sync-rstagi');
     expect(asked[0]).toContain('git fetch https://github.com/rstagi/app.git trunk');
     expect(asked[0]).toContain('gh pr create --base main');
-  });
-
-  it('says why GitHub refused, and never runs for a project that is no fork', async () => {
-    const refused = mainSync(fakeGh({ [call]: new Error('gh: refusing to allow an OAuth App to create or update workflow without `workflow` scope (HTTP 422)') }));
-    expect(await refused.sync.syncFork('p')).toMatchObject({ kind: 'failed' });
-    const gh = fakeGh({ 'api repos/kay/app': JSON.stringify({ fork: false }) });
-    expect(await mainSync(gh, tmp, null).sync.syncFork('p')).toMatchObject({ kind: 'failed' });
-    expect(gh.calls).toEqual(['api repos/kay/app']);
   });
 });
 

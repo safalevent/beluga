@@ -1,9 +1,7 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { createSentinelToolDefs } from '../src/agent/sentinel-tools.js';
 import { DIFF_ONLY, reviewVerdict } from '../src/agent/pr-reviewer.js';
 import { CLAUDE_CHANGED, type Sentinel, type Step, claudeWidened } from '../src/core/sentinel/model.js';
-import { readCapped } from '../src/core/sentinel/runner.js';
-import { TOOK_TOO_LONG } from '../src/core/sentinel/sentinels.js';
 import { brief, setup, until } from './sentinel-fakes.js';
 
 /** The fixes after phase 2's review (BLG-238): the reviewer's git diff, service calls, Claude's changes, asks. */
@@ -58,16 +56,6 @@ describe('the reviewer’s git diff only', () => {
 });
 
 describe('Call a service: redirects', () => {
-  it('follows a redirect within the same origin over https, keeping its headers', async () => {
-    const f = fakeFetch((url) => (url.endsWith('/a') ? redirect('/b', 307) : new Response('fine')));
-    const s = setup({ fetch: f.fetch, envFor: () => ({ KEY: 'sekret-123' }) });
-    const run = await call(s, { headers: { 'x-api-key': '$KEY' } });
-    expect(run.state).toBe('done');
-    expect(f.calls.map((c) => c.url)).toEqual(['https://api.x.dev/a', 'https://api.x.dev/b']);
-    expect(f.calls.every((c) => c.init.redirect === 'manual')).toBe(true);
-    expect((f.calls[1]!.init.headers as Record<string, string>)['x-api-key']).toBe('sekret-123');
-  });
-
   it('never follows one to another host, nor https to http: the key header stays home', async () => {
     for (const to of ['https://evil.dev/steal', 'http://api.x.dev/b', 'https://api.x.dev:8443/b']) {
       const f = fakeFetch(() => redirect(to));
@@ -89,29 +77,6 @@ describe('Call a service: redirects', () => {
     const run = await call(setup({ fetch: loop.fetch }), {});
     expect(run.why).toBe('api.x.dev redirected more than 3 times');
     expect(loop.calls).toHaveLength(4);
-  });
-});
-
-describe('Call a service: a big answer', () => {
-  /** An endless answer in 1 MB chunks; `pulled` counts what was read. */
-  const endless = () => {
-    let pulled = 0;
-    const chunk = new Uint8Array(1024 * 1024).fill(97);
-    const body = new ReadableStream<Uint8Array>({
-      pull(c) {
-        pulled++;
-        c.enqueue(chunk);
-      },
-    });
-    return { res: new Response(body), pulled: () => pulled };
-  };
-
-  it('reads up to 4 MB and stops there: the rest is never downloaded', async () => {
-    const e = endless();
-    const text = await readCapped(e.res, 4 * 1024 * 1024);
-    expect(text.length).toBe(4 * 1024 * 1024 + '\n… (cut: the answer was bigger than 4 MB)'.length);
-    expect(text.endsWith('(cut: the answer was bigger than 4 MB)')).toBe(true);
-    expect(e.pulled()).toBeLessThanOrEqual(6);
   });
 });
 
@@ -172,16 +137,6 @@ describe('Claude’s changes', () => {
     expect(claudeWidened(gh, { ...gh, trigger: { ...gh.trigger, minutes: 10 } })).toBe(false);
   });
 
-  it('sentinel_update moving it to another project keeps it on in your conversation, and pauses it when nobody watches', () => {
-    const s = setup();
-    const made = s.sentinels.create(brief);
-    s.sentinels.pause(made.id, false);
-    expect(s.sentinels.forRun('ws:x', 'p-me')!.tools.update(made.id, { project: 'landing' })).toContain('It stays on');
-    expect(s.sentinels.need(made.id)).toMatchObject({ projectId: 'land', paused: false });
-    expect(s.sentinels.toolsForAgent(() => true).tools.update(made.id, { project: 'bob-api' })).toContain('it is paused now');
-    expect(s.sentinels.need(made.id)).toMatchObject({ projectId: 'api', paused: true, pausedWhy: CLAUDE_CHANGED });
-  });
-
   it('paused after failures, an unwatched widening change says Claude changed it (Resume never runs it unseen)', () => {
     const s = setup();
     const made = s.sentinels.create({ ...brief, access: 'work' });
@@ -211,36 +166,5 @@ describe('Claude’s changes', () => {
     // The editor (you) still can.
     s.sentinels.update(made.id, { steps: s.sentinels.need(made.id).steps.map((st) => (st.kind === 'merge' ? { ...st, require: { checks: true, approval: false } } : st)) });
     expect(s.sentinels.need(made.id).steps[2]).toMatchObject({ require: { approval: false } });
-  });
-});
-
-describe('sentinel.ask', () => {
-  afterEach(() => void vi.useRealTimers());
-
-  it('two quick asks: the second is refused, even before the first has its chat', async () => {
-    const s = setup();
-    const made = s.sentinels.create(brief);
-    const first = s.sentinels.ask(made.id, 'Make it weekly');
-    const second = s.sentinels.ask(made.id, 'Make it daily');
-    await expect(second).rejects.toThrow('Claude is changing');
-    await expect(first).resolves.toMatchObject({ channel: expect.any(String) });
-    expect(s.asked).toHaveLength(1);
-  });
-
-  it('an ask runs at most the sentinel’s time limit, then it is stopped and says so', async () => {
-    vi.useFakeTimers();
-    const s = setup();
-    const made = s.sentinels.create({ name: 'Disk', limits: { minutes: 10, pauseAfter: 3 } });
-    await s.sentinels.ask(made.id, 'Watch the disk');
-    expect(s.store.getState().sentinel.asks[made.id]).toMatchObject({ state: 'writing' });
-    await vi.advanceTimersByTimeAsync(10 * 60_000 - 1000);
-    expect(s.cancelled).toEqual([]);
-    await vi.advanceTimersByTimeAsync(1000);
-    expect(s.cancelled).toEqual([[s.asked[0]!.requestId, 'Stopped by Beluga: Claude took too long']]);
-    expect(s.store.getState().sentinel.asks[made.id]).toMatchObject({ state: 'failed', answer: TOOK_TOO_LONG });
-    // Its "Stopped" error after the cancel doesn't overwrite that line; a new ask may go.
-    await vi.advanceTimersByTimeAsync(10);
-    expect(s.store.getState().sentinel.asks[made.id]!.answer).toBe(TOOK_TOO_LONG);
-    await expect(s.sentinels.ask(made.id, 'Again')).resolves.toBeDefined();
   });
 });

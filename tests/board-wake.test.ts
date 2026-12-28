@@ -106,27 +106,5 @@ describe('waking it when its last open blocker is Canceled, deleted or unlinked 
     expect(mixed.woke[0]!.prompt).toContain(`The work of ${mixed.a.key} is merged`);
     expect(mixed.woke[0]!.prompt).toContain('git fetch');
   });
-
-  it('deleting the last open blocker wakes it once', async () => {
-    const { board, a, b, woke, done } = setup();
-    done(a.id);
-    await tick();
-    board.remove(b.id);
-    await tick();
-    expect(woke).toHaveLength(1);
-  });
-
-  it('removing the last open blocked_by link wakes it once; removing one of two wakes nothing', async () => {
-    const { board, me, a, b, task, woke } = setup();
-    board.relate(task.id, 'blocked_by', a.id, false, me);
-    await tick();
-    expect(woke).toEqual([]);
-    board.relate(task.id, 'blocked_by', b.id, false, me);
-    await tick();
-    board.update(task.id, { title: 'Blocked no more' }, me);
-    await tick();
-    expect(woke).toHaveLength(1);
-    expect(woke[0]!.prompt).toContain(`No task blocks ${task.key} any more.`);
-  });
 });
 

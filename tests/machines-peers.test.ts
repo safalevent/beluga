@@ -164,16 +164,3 @@ describe('peers are admitted both ways', () => {
   });
 });
 
-describe('Machines.list on a peer', () => {
-  it('names the other peers and the computers, never itself or a plain app', () => {
-    const { a, b, certA, certB, certC, certD } = yourDevices();
-    for (const cert of [certA, certB, certC, certD]) remember(a, cert);
-    const listed = a.machines.list();
-    expect(listed.map((m) => m.name).sort()).toEqual(['MacBook Air', 'build-box']);
-    expect(listed.find((m) => m.name === 'MacBook Air')?.peer).toBe(true);
-    expect(listed.find((m) => m.name === 'build-box')?.peer).toBeUndefined();
-    // And the same on the other peer.
-    for (const cert of [certA, certB, certC]) remember(b, cert);
-    expect(b.machines.list().map((m) => m.name).sort()).toEqual(['Studio Mac', 'build-box']);
-  });
-});

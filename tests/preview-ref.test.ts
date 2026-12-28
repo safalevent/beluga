@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { EXPERIMENTS, EXPERIMENT_INFO, experimentOn, withExperiment } from '../src/shared/experiments.js';
 import { loopbackUrl, parsePreviewRef, previewTitle } from '../src/shared/preview/ref.js';
-import { buildProblem } from '../src/preview/problems.js';
-import { stripCode } from '../src/companion/strip.js';
 
 describe('a beluga-preview block', () => {
   it('names a component, an export, props over several lines, a stylesheet and a note', () => {
@@ -24,20 +22,6 @@ describe('a beluga-preview block', () => {
     expect(parsePreviewRef('README.md')).toBeUndefined();
     expect(parsePreviewRef('src/App.tsx\ncss: ../../secret.css')?.css).toBeUndefined();
   });
-
-  it('ignores props that aren’t an object', () => {
-    expect(parsePreviewRef('src/App.tsx\nprops: [1, 2]')?.props).toBeUndefined();
-    expect(parsePreviewRef('src/App.tsx\nprops: {oops')?.props).toBeUndefined();
-  });
-});
-
-describe('a build that failed, in plain words', () => {
-  const at = (text: string, file = 'src/Card.tsx', line = 12) => ({ text, location: { file, line, column: 4, lineText: '  return <div>' } });
-
-  it('names a missing package, a missing file, or the line that doesn’t read', () => {
-    expect(buildProblem([at('Could not resolve "./Missing"')], 'src/Card.tsx', true).kind).toBe('missing-import');
-    expect(buildProblem([at('Expected ";" but found "}"', 'src/Card.tsx', 31)], 'src/Card.tsx', true).kind).toBe('syntax');
-  });
 });
 
 describe('experiments', () => {
@@ -46,15 +30,5 @@ describe('experiments', () => {
     expect(withExperiment(['future'], 'previews', true)).toEqual(['future', 'previews']);
     expect(withExperiment(['future', 'previews'], 'previews', false)).toEqual(['future']);
     for (const id of EXPERIMENTS) expect(EXPERIMENT_INFO[id].changes.length).toBeGreaterThan(0);
-  });
-});
-
-describe('the phone', () => {
-  const said = 'Here it is:\n\n```beluga-preview\nsrc/components/PriceCard.tsx\nprops: {"plan": "pro"}\n```\n\nDone.';
-
-  it('never gets the block as code', () => {
-    const view = stripCode(said);
-    expect(view.code).toEqual([]);
-    expect(view.text).not.toContain('props');
   });
 });

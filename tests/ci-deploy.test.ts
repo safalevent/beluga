@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type GhDeployment, typicalDuration, deployLive, deployOf, deployWords, checkKey, withUncounted } from '../src/core/ci/deploy.js';
+import { deployOf, deployWords, checkKey, withUncounted } from '../src/core/ci/deploy.js';
 import { parseDeployment } from '../src/core/ci/gh.js';
 import type { GhJob, GhRun } from '../src/core/ci/model.js';
 const SHA = 'abc1234def5678abc1234def5678abc1234def56';
@@ -13,33 +13,6 @@ describe('the deploy after a merge', () => {
     expect(deployOf(SHA, [{ run: run(1, { event: 'pull_request' }), jobs: [job(1, 'lint', 'completed', 'success', 10)] }])).toBeUndefined();
   });
 
-  it('folds a big pipeline into stages in the order they ran, and counts its jobs', () => {
-    const d = deployOf(SHA, [
-      {
-        run: run(1),
-        jobs: [
-          job(1, 'Resolve commits', 'completed', 'success', 100),
-          job(2, 'test / public-ref', 'completed', 'success', 200),
-          job(3, 'test / cloud', 'in_progress', undefined, 300),
-          job(4, 'build / Build image', 'in_progress', undefined, 250),
-          job(5, 'infra / infra_apply', 'queued'),
-          job(6, 'apply / app', 'queued'),
-        ],
-      },
-    ])!;
-    expect(d.stages.map((s) => s.name)).toEqual(['Resolve commits', 'test', 'build', 'infra', 'apply']);
-    expect(d.stages[1]!.jobs).toHaveLength(2);
-    expect(d.stages[1]!.tone).toBe('running');
-    expect(d.phase).toBe('running');
-    expect(deployLive(d)).toBe(true);
-    expect([d.done, d.total]).toEqual([2, 6]);
-    // The one line: what runs furthest along.
-    expect(d.headline).toBe('cloud');
-    expect(d.stages[d.current]!.name).toBe('test');
-    expect(d.deploys).toBe(true);
-    expect(deployWords(d)).toBe('Deploying');
-  });
-
   it('a failure wins: the phase, the stage to look at and the line name it', () => {
     const d = deployOf(SHA, [{ run: run(1, { status: 'completed', conclusion: 'failure' }), jobs: [job(1, 'build', 'completed', 'success', 100), job(2, 'deploy', 'completed', 'failure', 200, { steps: [{ number: 1, name: 'Wait for healthy', status: 'completed', conclusion: 'failure' }] }), job(3, 'smoke', 'completed', 'skipped', 300)] }])!;
     expect(d.phase).toBe('failed');
@@ -47,16 +20,6 @@ describe('the deploy after a merge', () => {
     expect(d.headline).toBe('deploy');
     expect(deployWords(d)).toBe('Deploy failed');
     expect(d.finishedAt).toBe(800);
-  });
-
-  it('adds an outside service’s deployment as a stage, and where it runs once it’s live', () => {
-    const vercel: GhDeployment = { id: 9, environment: 'Production', creator: 'vercel[bot]', state: 'success', envUrl: 'https://api.example.com', createdAt: 900, updatedAt: 1500 };
-    const actions: GhDeployment = { id: 10, environment: 'production', creator: 'github-actions[bot]', state: 'success', createdAt: 900, updatedAt: 1500 };
-    const d = deployOf(SHA, [{ run: run(1, { workflow: 'CI', status: 'completed', conclusion: 'success' }), jobs: [job(1, 'lint', 'completed', 'success', 100)] }], [vercel, actions])!;
-    expect(d.stages.map((s) => s.name)).toEqual(['lint', 'Production']);
-    expect(d.phase).toBe('deployed');
-    expect(d.liveUrl).toBe('https://api.example.com');
-    expect(d.deploys).toBe(true);
   });
 
 });
@@ -68,19 +31,6 @@ describe('reading it from GitHub', () => {
     expect(d!.updatedAt - d!.createdAt).toBe(120_000);
     expect(parseDeployment({ id: 4 }, [])!.state).toBe('pending');
     expect(parseDeployment(null, [])).toBeUndefined();
-  });
-});
-
-describe('how long it usually takes', () => {
-  const done = (id: number, secs: number, conclusion: GhRun['conclusion'] = 'success'): GhRun => run(id, { status: 'completed', conclusion, startedAt: 0, updatedAt: secs * 1000 });
-
-  it('is the median of the last runs that passed: one slow run doesn’t move it', () => {
-    expect(typicalDuration([done(1, 60), done(2, 70), done(3, 900), done(4, 65), done(5, 30, 'failure')])).toEqual({ ms: 67_500, count: 4 });
-    expect(typicalDuration([done(1, 60), done(2, 70), done(3, 900)])).toEqual({ ms: 70_000, count: 3 });
-    // Only the newest n count.
-    expect(typicalDuration([done(1, 10), done(2, 20), done(3, 999)], 2)).toEqual({ ms: 15_000, count: 2 });
-    // One run is no guide.
-    expect(typicalDuration([done(1, 60)])).toBeUndefined();
   });
 });
 

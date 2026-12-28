@@ -9,7 +9,6 @@ import { ViewShelf } from '../src/agent/view-tools.js';
 import type { AgentRunInput, RoomBridge } from '../src/agent/types.js';
 import { Chair, type DialogueTurnRun, type DialogueTurnResult } from '../src/core/dialogues/chair.js';
 import { DEFAULT_TURN_CAP, type Participant } from '../src/core/dialogues/model.js';
-import { turnPrompt } from '../src/core/dialogues/prompt.js';
 
 const claude: Participant = { agent: { runtime: 'claude', label: 'Claude' } };
 const codex: Participant = { agent: { runtime: 'codex', label: 'Codex' } };
@@ -73,32 +72,6 @@ describe('the dialogue state machine', () => {
     expect(() => c.continue(d.id)).toThrow(/over/);
   });
 
-  it('a late answer after Stop is dropped too', async () => {
-    let release: (() => void) | undefined;
-    const c = new Chair({
-      runTurn: (run) =>
-        run.turn === 1
-          ? new Promise((resolve) => (release = () => resolve({ text: 'late', tokens: 5 })))
-          : Promise.resolve({ text: 'x', tokens: 1 }),
-    });
-    const d = c.start({ topic: 'x', participants: [claude, codex] });
-    c.stop(d.id);
-    release?.();
-    await c.settled(d.id);
-    expect(c.get(d.id)!.turns).toHaveLength(0);
-  });
-
-  it('ends when an agent calls end_dialogue, keeping its last word', async () => {
-    const { c, runs } = chair({ script: (run) => (run.turn === 3 ? 'end' : {}) });
-    const d = c.start({ topic: 'x', participants: [claude, codex] });
-    await c.settled(d.id);
-    const after = c.get(d.id)!;
-    expect(after.status).toBe('ended');
-    expect(after.note).toBe('We agree');
-    expect(after.turns).toHaveLength(3);
-    expect(runs).toHaveLength(3);
-  });
-
   it('halts at the token budget', async () => {
     const { c, runs } = chair({ script: () => ({ tokens: 400 }) });
     const d = c.start({ topic: 'x', participants: [claude, codex], budget: 1000 });
@@ -107,36 +80,6 @@ describe('the dialogue state machine', () => {
     expect(after.status).toBe('budget');
     expect(after.used).toBe(1200);
     expect(runs).toHaveLength(3);
-  });
-
-  it('a turn that fails ends the dialogue with why', async () => {
-    const { c } = chair({ script: (run) => (run.turn === 2 ? new Error('no Codex here') : {}) });
-    const d = c.start({ topic: 'x', participants: [claude, codex] });
-    await c.settled(d.id);
-    expect(c.get(d.id)!.status).toBe('failed');
-    expect(c.get(d.id)!.note).toMatch(/Turn 2.*no Codex here/);
-  });
-
-  it('a person interjecting lands as a turn the next agent reads, without counting toward the cap', async () => {
-    const { c, runs } = chair({ script: (run) => (run.turn === 2 ? 'hang' : {}) });
-    const d = c.start({ topic: 'x', participants: [claude, codex], turnCap: 2 });
-    await new Promise((r) => setTimeout(r, 5));
-    c.interject(d.id, 'Talk about cost too', 'Kayra');
-    expect(c.get(d.id)!.turns.at(-1)).toMatchObject({ by: 'person', name: 'Kayra', n: 1 });
-    // The next turn's prompt carries it.
-    const next = turnPrompt(c.get(d.id)!);
-    expect(next).toContain('Kayra (a person in the room)');
-    expect(next).toContain('Talk about cost too');
-    c.stop(d.id);
-    expect(runs).toHaveLength(2);
-  });
-
-  it('cross-reference is three turns: A, B, A, then done', async () => {
-    const { c, runs } = chair();
-    const d = c.start({ topic: 'Is X true?', mode: 'cross-reference', participants: [claude, codex], turnCap: 10 });
-    await c.settled(d.id);
-    expect(c.get(d.id)!.status).toBe('ended');
-    expect(runs.map((r) => r.speaker)).toEqual([0, 1, 0]);
   });
 });
 

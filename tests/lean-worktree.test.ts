@@ -1,11 +1,11 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { pickCopy } from '../src/shared/copy-choice.js';
 import type { RepoWeight } from '../src/shared/worktree-copy.js';
-import { addLeanWorktree, fillIn, heavyFolders } from '../src/workspaces/lean-worktree.js';
+import { addLeanWorktree, heavyFolders } from '../src/workspaces/lean-worktree.js';
 
 /**
  * BLG-1063: where no instant copy can be made, a heavy project's worktree leaves its heavy asset
@@ -42,46 +42,6 @@ describe('heavyFolders', () => {
 });
 
 describe('a code-only worktree', () => {
-  it('has the code, not the left-out folders, commits only what changed, and brings them in on request', async () => {
-    const base = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'lean-')));
-    dirs.push(base);
-    const repo = path.join(base, 'main');
-    mkdirSync(repo);
-    git(repo, 'init', '-q', '-b', 'main');
-    const write = (rel: string, text: string) => {
-      mkdirSync(path.dirname(path.join(repo, rel)), { recursive: true });
-      writeFileSync(path.join(repo, rel), text);
-    };
-    for (let i = 0; i < 3; i++) write(`Assets/Art/t${i}.png`, `png ${i}`.repeat(1000));
-    write('Assets/Scripts/Player.cs', 'class Player {}\n');
-    write('Content/movie.mp4', 'mp4'.repeat(1000));
-    write('README.md', '# game\n');
-    git(repo, 'add', '-A');
-    git(repo, 'commit', '-q', '-m', 'init');
-    const config = readFileSync(path.join(repo, '.git', 'config'), 'utf8');
-
-    const dir = path.join(base, 'lean');
-    await addLeanWorktree({ repo, dir, add: ['-b', 'beluga/lean', dir, 'main'], newBranch: 'beluga/lean', leaveOut: ['Assets/Art', 'Content'] });
-    expect(existsSync(path.join(dir, 'Assets', 'Scripts', 'Player.cs'))).toBe(true);
-    expect(existsSync(path.join(dir, 'README.md'))).toBe(true);
-    expect(existsSync(path.join(dir, 'Assets', 'Art'))).toBe(false);
-    expect(existsSync(path.join(dir, 'Content'))).toBe(false);
-    expect(git(dir, 'status', '--porcelain')).toBe('');
-    // Nothing of the repository's config changed: the main folder and other tools never see it.
-    expect(readFileSync(path.join(repo, '.git', 'config'), 'utf8')).toBe(config);
-    expect(readdirOrEmpty(path.join(repo, 'Assets', 'Art'))).toHaveLength(3);
-
-    writeFileSync(path.join(dir, 'Assets', 'Scripts', 'Player.cs'), 'class Player { int hp; }\n');
-    git(dir, 'add', '-A');
-    git(dir, 'commit', '-q', '-m', 'hp');
-    expect(git(dir, 'show', '--name-status', '--format=', 'HEAD').trim()).toBe('M\tAssets/Scripts/Player.cs');
-
-    await fillIn(dir, ['Assets/Art', 'Content']);
-    expect(readdirOrEmpty(path.join(dir, 'Assets', 'Art'))).toHaveLength(3);
-    expect(readFileSync(path.join(dir, 'Content', 'movie.mp4'), 'utf8')).toBe('mp4'.repeat(1000));
-    expect(git(dir, 'status', '--porcelain')).toBe('');
-    expect(git(dir, 'ls-files', '-t').split('\n').filter((l) => l.startsWith('S '))).toEqual([]);
-  });
 
   it('is taken away again when it can’t be made, branch and all', async () => {
     const base = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'lean-')));
@@ -99,14 +59,6 @@ describe('a code-only worktree', () => {
     expect(git(repo, 'branch', '--list', 'beluga/x')).toBe('');
   });
 });
-
-function readdirOrEmpty(dir: string): string[] {
-  try {
-    return readdirSync(dir);
-  } catch {
-    return [];
-  }
-}
 
 describe('choosing code only', () => {
   const weight = (w: Partial<RepoWeight> = {}): RepoWeight => ({

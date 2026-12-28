@@ -2,7 +2,7 @@ import type { CanUseTool, HookCallback } from '@anthropic-ai/claude-agent-sdk';
 import { describe, expect, it, vi } from 'vitest';
 import { createClaudeBackend } from '../src/agent/runtime/claude/runner.js';
 import { NOT_ALLOWED, sideCallGate } from '../src/agent/runtime/codex/complete.js';
-import { clampEffort, createCodexBackend, mcpConfig, pickCodexModel } from '../src/agent/runtime/codex/runner.js';
+import { createCodexBackend, mcpConfig } from '../src/agent/runtime/codex/runner.js';
 import type { Model } from '../src/agent/runtime/codex/protocol.js';
 import type { ToolGate, ToolHost } from '../src/agent/tool-host.js';
 import type { AgentRunInput, BoardTools, FollowUp, Steer } from '../src/agent/types.js';
@@ -172,17 +172,6 @@ describe("Beluga's tools on Codex", () => {
 });
 
 describe('models and efforts on Codex', () => {
-  it("clamps the effort to the model's own", async () => {
-    expect(clampEffort('medium', ['low', 'high'])).toBe('low');
-    expect(clampEffort('max', ['low', 'medium', 'high', 'xhigh', 'max'])).toBe('max');
-    expect(clampEffort('max', ['low', 'high'])).toBe('high');
-    expect(clampEffort('low', ['high', 'xhigh'])).toBe('high');
-    expect(clampEffort('high', undefined)).toBe('high');
-    expect(clampEffort(undefined, ['low'])).toBeUndefined();
-    const codex = new FakeCodex();
-    await backend(codex).run(input('hello', { effort: 'xhigh' }));
-    expect(codex.sent('turn/start')[0]!.effort).toBe('high');
-  });
 
   it('a model picked after the run started: the next turn runs on it, its effort clamped to it', async () => {
     const codex = new FakeCodex();

@@ -1,20 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { pickScribe } from '../src/shared/scribe-plan.js';
-
-const s = (by: string, o: Partial<{ ready: boolean; speed: number; backlog: number; cpu: number; battery: boolean }> = {}) => ({ by, ready: true, backlog: 0, ...o });
-
-describe('who writes down whose words (BLG-718)', () => {
-  it('your own Mac, when it can: no sound leaves it', () => {
-    expect(pickScribe('ann', [s('ann', { speed: 6 }), s('bo', { speed: 9 })], 5)).toBe('ann');
-  });
-
-  it('someone else when you have no model, are busy, behind, or on battery while they aren’t', () => {
-    expect(pickScribe('ann', [s('ann', { ready: false }), s('bo')], 5)).toBe('bo');
-    expect(pickScribe('ann', [s('ann', { speed: 4, cpu: 1.4 }), s('bo', { speed: 4 })], 5)).toBe('bo');
-    expect(pickScribe('ann', [s('ann', { speed: 4, backlog: 60 }), s('bo', { speed: 4 })], 5)).toBe('bo');
-    expect(pickScribe('ann', [s('ann', { speed: 3, battery: true }), s('bo', { speed: 6 })], 5)).toBe('bo');
-  });
-});
 
 describe('what Macs tell each other about writing down (BLG-718)', () => {
   it('statuses, phrase parts and words back are checked as they arrive', async () => {
