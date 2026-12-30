@@ -24,8 +24,10 @@ export interface TeamOffer {
   readonly name: string;
   /** Your project with that repository. */
   readonly projectId: string;
-  /** "acme/api", from your own project's remote. */
+  /** "acme/api", from your own project's remote, or "Platform in Jira" (`tracker`). */
   readonly repo: string;
+  /** You both sync with the same tracker project, and may not have the same code (BLG-1942). */
+  readonly tracker?: true;
   readonly state: TeamOfferState;
   readonly at: number;
   /** Who's on their team already (their invite said so, BLG-510), or on yours (you'd bring them in). */
@@ -41,6 +43,11 @@ export interface Teammate {
    * Tasks and their changes reach them all the same; a chat or a worktree can only be shared with a friend.
    */
   readonly indirect?: true;
+  /**
+   * On the team through the tracker project only (BLG-1942): tasks stay in step with them, and nothing
+   * that belongs to a repository (env files, plans, the project's context, worktrees) reaches them.
+   */
+  readonly tasksOnly?: true;
 }
 
 /** A project of yours worked on as a team. */
@@ -50,7 +57,7 @@ export interface ProjectTeam {
   /** Everyone on the team but you: those you teamed up with, and those on it through them (BLG-510). */
   readonly mates: readonly Teammate[];
   /** Friends of yours with the repository who aren't on the team: anyone on it can invite them (BLG-510). */
-  readonly invitable?: ReadonlyArray<{ readonly peerId: string; readonly name: string; readonly state?: TeamOfferState }>;
+  readonly invitable?: ReadonlyArray<{ readonly peerId: string; readonly name: string; readonly state?: TeamOfferState; readonly tracker?: true }>;
 }
 
 /** A teammate gave you a task (or your Claude): it waits in your inbox until you've seen it. */
@@ -274,7 +281,13 @@ export function andNames(names: readonly string[]): string {
   return `${names.slice(0, 2).join(', ')} and ${names.length - 2} others`;
 }
 
+/** Teammates who have the project's repository too: env files, plans and worktrees are for them. */
+export const codeMatesOf = (team: TeamState, projectId: string): readonly Teammate[] => teammatesOf(team, projectId).filter((m) => !m.tasksOnly);
+
 /** The plain words under an offer: what teaming up shares, and what it doesn't. */
+export const offerDetail = (offer: Pick<TeamOffer, 'tracker'>): string => (offer.tracker ? TRACKER_OFFER_DETAIL : OFFER_DETAIL);
+const TRACKER_OFFER_DETAIL = `Every shared task on this board stays in step, also ones that are not in the tracker. Code, env files, plans and chats stay on your own ${COMPUTER_WORD}.`;
+
 export const OFFER_DETAIL = `Tasks, who is on which issue and the plans you choose to share stay in step. Chats and worktrees stay on your own ${COMPUTER_WORD}.`;
 
 /** A teammate on a task: one of their worktrees does it, or it's theirs (or their Claude's). */
@@ -328,6 +341,6 @@ export const knockWords = (k: Pick<TeamKnock, 'name' | 'worktree'>): string => `
  */
 export function teamShareChoices(team: TeamState, members: Readonly<Record<string, unknown>> | undefined, projectId: string): { readonly mates: ReadonlyArray<Teammate & { readonly shared: boolean }>; readonly sharedWith: readonly string[] } {
   // Only friends: a conversation is shared over your own link (one on the team through others can't be).
-  const mates = teammatesOf(team, projectId).filter((m) => !m.indirect).map((m) => ({ ...m, shared: Boolean(members?.[m.peerId]) }));
+  const mates = codeMatesOf(team, projectId).filter((m) => !m.indirect).map((m) => ({ ...m, shared: Boolean(members?.[m.peerId]) }));
   return { mates, sharedWith: mates.filter((m) => m.shared).map((m) => m.peerId) };
 }

@@ -746,7 +746,7 @@ export class Whales {
   private blanksInFiles(sid: string, carries: Carries | undefined): string[] {
     return (carries?.files ?? []).flatMap((f) => {
       const bytes = this.deps.port.files.read(sid, f.name)?.bytes;
-      return blanksIn({ name: '', steps: [{ prompt: (bytes && textOf(bytes)) ?? '' }] as unknown as WhaleDef['steps'] }).map((b) => `${b}, in the file ${baseName(f.name)}`);
+      return blanksIn({ name: '', trigger: { kind: 'manual' }, steps: [{ prompt: (bytes && textOf(bytes)) ?? '' }] as unknown as WhaleDef['steps'] }).map((b) => `${b}, in the file ${baseName(f.name)}`);
     });
   }
 

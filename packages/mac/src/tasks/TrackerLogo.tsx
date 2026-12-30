@@ -4,7 +4,8 @@ import s from './TrackerLogo.module.css';
 
 /**
  * Each tracker's own mark, as Simple Icons (CC0) draws it, in its brand colour: Linear's
- * #5E6AD2, Jira's #0052CC (lighter in dark mode, where that blue wouldn't show).
+ * #5E6AD2, Jira's #0052CC (lighter in dark mode, where that blue wouldn't show). Simple Icons has none
+ * for YouTrack, so it's a plain tile with its letters, not JetBrains' own mark.
  */
 const LOGOS: Readonly<Record<SyncProvider, { readonly d: string; readonly fill: string; readonly dark?: string }>> = {
   linear: {
@@ -17,14 +18,20 @@ const LOGOS: Readonly<Record<SyncProvider, { readonly d: string; readonly fill: 
     fill: '#0052CC',
     dark: '#4C9AFF',
   },
+  youtrack: {
+    // A rounded tile; the letters Y and T are cut out of it.
+    d: 'M5 1h14a4 4 0 0 1 4 4v14a4 4 0 0 1-4 4H5a4 4 0 0 1-4-4V5a4 4 0 0 1 4-4ZM4 7l3 5.4V17h2v-4.6L12 7H9.8L8 10.4 6.2 7ZM12.6 7v1.9h2.7V17h2V8.9h2.7V7Z',
+    fill: '#B0408F',
+    dark: '#D987BF',
+  },
 };
 
-/** A tracker's mark (Linear, Jira), beside its name: decoration, so screen readers skip it. */
+/** A tracker's mark (Linear, Jira, YouTrack), beside its name: decoration, so screen readers skip it. */
 export function TrackerLogo({ provider, size = 14 }: { readonly provider: SyncProvider; readonly size?: number }) {
   const logo = LOGOS[provider];
   return (
     <svg className={s.logo} viewBox="0 0 24 24" width={size} height={size} aria-hidden="true" style={{ '--fill': logo.fill, ...(logo.dark ? { '--fill-dark': logo.dark } : {}) } as CSSProperties}>
-      <path d={logo.d} />
+      <path d={logo.d} fillRule="evenodd" />
     </svg>
   );
 }

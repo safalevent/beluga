@@ -1,5 +1,6 @@
 import type { Session } from '../core/session.js';
 import { endingsOf, needSlack } from '../core/slack/launch.js';
+import { needWhales, whalesInSlack } from '../core/slack/whales/registry.js';
 import { createAppUrl, slackManifest } from '../core/slack/manifest.js';
 import type { Args, Method } from './api.js';
 
@@ -27,7 +28,17 @@ export const SLACK_HANDLERS = {
   'slack.setup': (s, bot, app) => answer(() => needSlack(s).setup(bot, app)),
   'slack.connectLink': (s, url) => answer(() => needSlack(s).connectLink(url)),
   'slack.answerLink': (s, yes) => answer(async () => (await needSlack(s).answerLink(yes), {})),
-  'slack.disconnect': (s) => needSlack(s).disconnect(),
+  // Its whales go first: only this workspace's key can take them out.
+  'slack.disconnect': async (s) => {
+    await whalesInSlack(s)?.leaveAll();
+    await needSlack(s).disconnect();
+  },
+  'slack.setupWhales': (s, key) => answer(() => needWhales(s).setup(key)),
+  'slack.forgetWhalesKey': (s) => needWhales(s).forgetKey(),
+  'slack.addWhale': (s, id) => answer(async () => (await needWhales(s).add(id), {})),
+  'slack.removeWhale': (s, id) => needWhales(s).remove(id),
+  'slack.whaleChannels': (s, id) => needWhales(s).channels(id),
+  'slack.setWhaleReports': (s, id, channel) => needWhales(s).setReports(id, channel),
   'slack.setProjects': (s, channels, defaultProject) => needSlack(s).setProjects(channels, defaultProject ?? null),
   'slack.pause': (s, until) => needSlack(s).pause(until ?? null),
   'slack.setReplies': (s, chat, on) => needSlack(s).setReplies(chat, on),

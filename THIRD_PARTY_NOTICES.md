@@ -44,6 +44,12 @@ If a copy of the MPL was not distributed with this file, You can obtain one at
 https://mozilla.org/MPL/2.0/.
 ```
 
+## ical.js
+
+A whale that starts before an event reads your calendar with [ical.js](https://github.com/kewisch/ical.js) (`ical.js`
+2.2), © Philipp Kewisch and contributors, under the Mozilla Public License 2.0 (https://www.mozilla.org/MPL/2.0/).
+Beluga uses it unchanged; its source is at the address above, and in the app's `node_modules/ical.js`.
+
 ## uFuzzy
 
 The "@" list (`src/ui/mention-rank.ts`) finds and sorts its matches with

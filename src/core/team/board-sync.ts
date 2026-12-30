@@ -221,6 +221,21 @@ export class TeamBoardSync implements TeamPart {
     return parsed?.success ? ((parsed.data ?? undefined) as TeamTracker | undefined) : undefined;
   }
 
+  /** Someone on the team has a worktree on a task (every Mac sees the same). */
+  busy(issueId: string): boolean {
+    return Object.entries(this.shared(issueId)?.fields ?? {}).some(([name, f]) => name.startsWith('working.') && f.v === true);
+  }
+
+  /**
+   * A task made by a teammate who syncs the tracker themselves (a team made through it, BLG-1942):
+   * whether it goes there is theirs to say, not this computer's.
+   */
+  theirsToSend(issue: Issue): boolean {
+    const by = issue.createdBy;
+    const who = by.kind === 'person' ? by.id : by.kind === 'claude' ? by.owner : this.shared(issue.id)?.fields.title?.a;
+    return Boolean(who && !this.team.isMine(who) && this.team.tasksOnlyMate(issue.projectId, who));
+  }
+
   /** This Mac sends a task to the tracker: the team hears it first, so no teammate sends it too. */
   claimTracker(issueId: string, claim: Extract<TeamTracker, { claim: string }>): void {
     const issue = this.deps.board.get(issueId);

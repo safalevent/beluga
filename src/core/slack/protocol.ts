@@ -37,7 +37,7 @@ export const FriendFrame = z.discriminatedUnion('k', [
   /** A new member's Beluga to the one that greeted them: the code it showed only them in Slack. */
   z.object({ k: z.literal('connect'), code: Code }),
   /** The answer: the team's app and who they are in Slack. */
-  z.object({ k: z.literal('welcome'), code: Code, app: TeamApp, me: Me }),
+  z.object({ k: z.literal('welcome'), code: Code, app: TeamApp, me: Me, whalesBy: Name.optional().catch(undefined) }),
   z.object({ k: z.literal('refused'), code: Code, why: z.string().max(300) }),
   /** A mention for this Beluga's person, passed on by a listener. */
   /** `moved`: its author clicked to move it to this Beluga (the claim in Slack says so; read again past the seen guard). */

@@ -71,7 +71,7 @@ identity signs, so it can prove it speaks for you without being able to sign as 
    friend codes, but stretched with Argon2id at 64 MiB so the phone can do it with sodium; works
    for 10 minutes).
 2. The phone makes its device key (Ed25519, kept in the Android Keystore-wrapped encrypted store;
-   the iOS Keychain later), its link key pair (Noise) and its box key (X25519), all from one seed
+   the Keychain on an iPhone), its link key pair (Noise) and its box key (X25519), all from one seed
    it keeps (keyed BLAKE2b, `device-crypto.ts` `deviceKeys`).
 3. The phone dials the temporary key the secret derives (the technique of friend invitations,
    `invitations.ts` `pairingSecrets`, with keyed BLAKE2b and labels `beluga-device-*` so the phone
@@ -993,6 +993,82 @@ only your own runs; never a friend's agent, never a guest. Off by default.
 
 The Android app updates itself from GitHub's latest release, like Beluga for Mac (BLG-426). It shows a pill on Home and a sheet with the notes and Update Now, and has Update automatically in Settings › Advanced › Updates. It doesn't go through the Mac or the link. How it works: docs/updates.md, "The phone app".
 
+## iPhone
+
+The app builds and runs on iPhone from the same code. Nothing is published yet: a real build needs
+the owner's Apple account. No Apple account, certificate or profile is in this repo.
+
+**What an iPhone doesn't have.** Stay connected, letting a computer use the phone, Beluga Link, Home
+screen widgets, and the app's own updates (the App Store does that). Their modules
+(`packages/companion/modules`) list `android` only, so iOS links none of them, and their rows don't
+show. Notifications don't show in Settings either (`notificationsAvailable`): iOS stops the app
+moments after you leave it, so only a push could reach you, and Beluga Push isn't built. With the
+app open, a nudge shows in the app. Save opens the share sheet.
+
+**In the simulator** (no Apple account; Xcode and CocoaPods), in `packages/companion`:
+
+```sh
+npm install
+npm run worklet:bundle -- --ios       # first: the pods copy the link's native code. Again after each npm install
+LANG=en_US.UTF-8 npx expo prebuild -p ios --clean
+cd ios && xcodebuild -workspace Beluga.xcworkspace -scheme Beluga -configuration Release \
+  -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build \
+  ARCHS=arm64 CODE_SIGN_IDENTITY=- build
+xcrun simctl install booted build/Build/Products/Release-iphonesimulator/Beluga.app
+xcrun simctl launch booted sh.ratel.beluga
+```
+
+`CODE_SIGN_IDENTITY=-` signs for this computer only and needs no account. With
+`CODE_SIGNING_ALLOWED=NO` it builds too, but the app gets no Keychain, so pairing can't be saved.
+
+**What the owner must do for a real iPhone:**
+
+1. **Account.** A free Apple Account runs the app on your own iPhone from Xcode; it stops after
+   7 days, until you install it again. TestFlight and the App Store need the paid Apple Developer Program.
+2. **Bundle id.** Register `sh.ratel.beluga` (`ios.bundleIdentifier` in `app.json`) under that
+   account. If it's taken, choose another before the first release: it can't change after.
+   No capability is needed today.
+3. **Run it on your iPhone.** After the first three commands above, run `open ios/Beluga.xcworkspace`.
+   In Signing & Capabilities, tick Automatically manage signing and choose your team. Then choose
+   your iPhone and the Release configuration, and press Run. `prebuild --clean` forgets the team;
+   `ios.appleTeamId` in `app.json` keeps it.
+4. **Send it to TestFlight.** Make the app in App Store Connect. Raise `ios.buildNumber` in
+   `app.json` for every upload (it isn't set, so it is 1). Prebuild again, then in Xcode: Product ›
+   Archive › Distribute App. `npm run apk` and `signing.json` are for Android only.
+5. **Answer the encryption question.** Beluga brings its own encryption (libsodium, Noise), not only
+   the system's. Decide the export answer yourself, then set `ios.config.usesNonExemptEncryption`.
+
+**Push.** Peer to peer, the computer can't wake an iPhone: only Apple's push service (APNs) can, and
+it takes a key that belongs to the owner's account. That key can't ship inside Beluga on people's
+computers, so iPhone notifications need the one server of the design, Beluga Push (above). To add them:
+
+- Build the relay and give it an APNs key (`.p8`) from the paid account.
+- Set `enableRemoteNotifications` to `true` for `expo-notifications` in `app.json`. It's off now, so
+  the app doesn't ask for a push entitlement it doesn't use.
+- Add a Notification Service Extension that opens the sealed text on the phone. It is a second
+  bundle id, and it shares the box key through a Keychain group.
+- Make `notificationsAvailable` true on iOS.
+
+**App Store review: what may be refused** (the guidelines' numbers, read in December 2026):
+
+- **4.2.7, remote desktop.** Such an app may only reach a computer you own, on the local network.
+  Beluga shows its own views, not the screen, but it has a terminal and works over the internet.
+  This is the biggest risk. Explain it in the review notes.
+- **2.5.2, downloaded code.** The app must not download code that changes it. The link's worklet
+  is in the app, and voice models are data. Say so if asked.
+- **2.1, a way in.** The reviewer has no computer to pair. Try the demo is on the first screen, but
+  Apple must approve a demo mode in place of an account beforehand.
+- **5.1.1, privacy.** A privacy policy link must be easy to find in the app. Now it shows only in
+  Settings › Advanced, next to Usage statistics, when the computer offers them. App Store Connect
+  needs the privacy answers too.
+- **5.1.2, third-party AI.** Say what goes to an AI company, and ask before it goes. When Claude
+  writes down your voice, the app tells you once, but it doesn't ask.
+- **1.2, other people's messages.** Chats with friends need filtering, reporting, blocking and a
+  contact. The phone has none of these.
+
+**Not checked on a real iPhone:** the camera's QR scan, the Local Network question, Personal Hotspot,
+dictation, haptics, and the link on mobile data.
+
 ## Staying in step with the Mac app
 
 The Mac app changes quickly; the phone must not fall behind silently.
@@ -1019,7 +1095,8 @@ The Mac app changes quickly; the phone must not fall behind silently.
    conversation, outputs, Needs you, Ask, Chats and People against a demo Mac, and the link worklet.
 2. **Notifications**: Beluga Push (the Worker, a Firebase project), notification actions, Done and
    Mentions.
-3. **iOS**: the same app; Keychain, APNs, the Notification Service Extension.
+3. **iOS**: the same app builds and runs ("iPhone" above); next are the owner's account, APNs and
+   the Notification Service Extension.
 4. **Later**: screen sharing (ScreenCaptureKit → H.264 over the same link, on demand only), voice
    asks, a home-screen widget for usage and Needs you (board tiles came first: BLG-361), other agents' allowance next to Claude's plan
    (the usage view is a list of providers, not one).

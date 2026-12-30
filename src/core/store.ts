@@ -1,3 +1,4 @@
+import type { OutsideMark } from '../shared/outside.js';
 import type { BriefView } from '../shared/request-brief.js';
 import { shortBranch } from '../shared/branch-label.js';
 import { WHEN_DONE_DEFAULT, type WhenDonePick } from '../shared/when-done.js';
@@ -31,6 +32,7 @@ import { type SearchState, type WorkAction, type WorkState, initialWork, reduceW
 import { type NetworkAction, type NetworkSlice, initialNetwork, reduceNetwork } from './network-store.js';
 import { type RevenueCatAction, type RevenueCatSlice, initialRevenueCat, reduceRevenueCat } from './revenuecat-store.js';
 import { type EarningsAction, type EarningsSlice, initialEarnings, reduceEarnings } from './earnings-store.js';
+import { type OutsideAction, type OutsideSlice, initialOutside } from './outside/model.js';
 import { type SlackAction, type SlackSlice, initialSlack, reduceSlack } from './slack/model.js';
 import { type SupportAction, type SupportSlice, initialSupport } from './support-store.js';
 import { type TelemetryAction, type TelemetrySlice, initialTelemetry } from './telemetry-store.js';
@@ -134,6 +136,8 @@ export type LogItem =
       readonly fromApp?: string;
       /** One of your sentinels wrote it in its own chat (docs/sentinel-bots.md): what it is about. */
       readonly bot?: BotMark;
+      /** Written to one of your whales outside Beluga (core/sentinel/outside.ts): where, and by whom. */
+      readonly outside?: OutsideMark;
       /** Emoji reactions on it (BLG-702): each person's latest change per emoji (core/chat-reactions.ts draws the chips). */
       readonly reacts?: readonly ReactionEvent[];
     }
@@ -810,7 +814,7 @@ export interface MainStuck {
  * Everything Beluga knows that isn't about a screen: the room, people, projects, conversations,
  * approvals… The core (the daemon) owns it and every client sees the same.
  */
-export interface DomainState extends PlaceRunsSlice, CollabState, WorkState, NetworkSlice, EarningsSlice, RevenueCatSlice, SupportSlice, TelemetrySlice, ClaudeCodeSlice, GatewaySlice, BoardSlice, SentinelSlice, PlansSlice, DialoguesSlice, CompanionSlice, FriendShareSlice, TeamSlice, SyncSlice, SlackSlice {
+export interface DomainState extends PlaceRunsSlice, CollabState, WorkState, NetworkSlice, EarningsSlice, RevenueCatSlice, SupportSlice, TelemetrySlice, ClaudeCodeSlice, GatewaySlice, BoardSlice, SentinelSlice, PlansSlice, DialoguesSlice, CompanionSlice, FriendShareSlice, TeamSlice, SyncSlice, SlackSlice, OutsideSlice {
   readonly room: string;
   readonly projects: readonly Project[];
   /** The first scan of the projects is done: a workspace that isn't in `projects` now is really gone. */
@@ -947,7 +951,7 @@ export type Action =
   | { type: 'hosting'; hosting: Hosting }
   | { type: 'welcome'; self: PeerInfo }
   | { type: 'peers'; peers: readonly PeerInfo[] }
-  | { type: 'chat'; id: string; from: string; text: string; ts: number; byAgent: boolean; channel?: string; request?: string; steer?: true; queued?: true; agent?: AgentRef; via?: MessageVia; dialogue?: DialogueMark; fromApp?: string; by?: WrittenBy; bot?: BotMark }
+  | { type: 'chat'; id: string; from: string; text: string; ts: number; byAgent: boolean; channel?: string; request?: string; steer?: true; queued?: true; agent?: AgentRef; via?: MessageVia; dialogue?: DialogueMark; fromApp?: string; by?: WrittenBy; bot?: BotMark; outside?: OutsideMark }
   | ChatReactAction
   /** `id`/`ts` are stamped before reducing (see stampAction). */
   | { type: 'system'; text: string; level?: 'info' | 'warn' | 'error'; channel?: string; id?: string; ts?: number; said?: SaidBy; shipped?: ShippedMark; merged?: MergedMark; deployed?: DeployedMark; plan?: PlanMark; asked?: AskedMark; dialogue?: DialogueMark; taskRun?: TaskRunMark }
@@ -1022,6 +1026,7 @@ export type Action =
   | NetworkAction
   | EarningsAction
   | SlackAction
+  | OutsideAction
   | RevenueCatAction
   | ClaudeCodeAction
   | GatewayAction
@@ -1178,6 +1183,7 @@ export function initialState(room: string, policy: Policy = 'ask', prefs: Partia
     ...initialNetwork,
     ...initialEarnings,
     ...initialSlack,
+    ...initialOutside,
     ...initialRevenueCat,
     ...initialSupport,
     ...initialTelemetry,
@@ -1501,6 +1507,7 @@ export function reduceDomain(state: DomainState, action: Action): DomainState {
           ...(action.dialogue ? { dialogue: action.dialogue } : {}),
           ...(action.fromApp ? { fromApp: action.fromApp.slice(0, 80) } : {}),
           ...(action.bot ? { bot: action.bot } : {}),
+          ...(action.outside ? { outside: action.outside } : {}),
         }),
       }, action.channel ?? 'room', action.byAgent || !isSelf(state, action.from)); // What you wrote yourself is never news to you.
     case 'chat_react': {
@@ -1761,7 +1768,10 @@ export function reduceDomain(state: DomainState, action: Action): DomainState {
     case 'earnings':
     case 'fx_rates':
       return { ...state, ...reduceEarnings(state, action) };
+    case 'outside':
+      return { ...state, outside: action.outside };
     case 'slack':
+    case 'slack_whales':
     case 'slack_mention':
       return { ...state, ...reduceSlack(state, action) };
     case 'revenuecat':

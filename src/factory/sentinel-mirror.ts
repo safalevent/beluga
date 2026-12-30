@@ -7,7 +7,7 @@ import { MetricFiles } from '../core/sentinel/metric-files.js';
 import type { MetricLine } from '../core/sentinel/metrics.js';
 import { OUTPUT_STEP_KINDS, outputFormat } from '../core/sentinel/dashboard-model.js';
 import { KEEP_IN_STATE, type MetricSeries, type RunDetail, type RunSummary, STEP_OUTPUT_IN_STATE, type Sentinel, type SentinelAccess, type SentinelAction, type SentinelDraft, type StepOutput, isLive, isToldOf } from '../core/sentinel/model.js';
-import { SYNC_RUNS_MAX, SyncEntry, type SyncEntryOf, SyncList, SyncRuns, type SyncedMetric, type SyncedRun } from '../core/sentinel/sync-model.js';
+import { SYNC_RUNS_MAX, SyncEntry, type SyncEntryOf, SyncList, SyncRuns, syncEntries, type SyncedMetric, type SyncedRun } from '../core/sentinel/sync-model.js';
 import { SavedRunSchema } from '../core/sentinel/schema.js';
 import { readJson, writeJson } from '../net/mesh/files.js';
 import type { Args } from '../ipc/api.js';
@@ -140,7 +140,10 @@ export class SentinelMirror implements SentinelGuests {
     const next = new Map<string, Copy>();
     const actions: SentinelAction[] = [];
     const ended: Array<{ readonly s: Sentinel; readonly run: RunSummary; readonly mine: boolean }> = [];
-    for (const entry of list.items as unknown as SyncEntryOf[]) {
+    const { entries, unread } = syncEntries(list.items);
+    // One this Beluga can't read yet stays as it was last read.
+    for (const id of unread) if (had.has(id)) next.set(id, had.get(id)!);
+    for (const entry of entries) {
       const sid = entry.sentinel.id;
       if (!ID.test(sid)) continue;
       const was = had.get(sid);
@@ -498,7 +501,7 @@ const mayEdit = (e: Pick<SyncEntryOf, 'mine' | 'access' | 'edit'>): boolean => e
 
 /** Calls that open a file in an app or a folder: that computer's, not this one's. */
 const OPENS_THERE: ReadonlySet<string> = new Set(['sentinel.documentOpen', 'sentinel.storageOpen', 'sentinel.runFileOpen', 'sentinel.dataExport', 'sentinel.dataReveal', 'sentinel.filesReveal']);
-const READS: ReadonlySet<string> = new Set(['sentinel.document', 'sentinel.storageDocument', 'sentinel.signStorage', 'sentinel.dataList', 'sentinel.file', 'sentinel.runFile', 'sentinel.webhookUrl', 'sentinel.moveCheck', 'sentinel.movePack']);
+const READS: ReadonlySet<string> = new Set(['sentinel.document', 'sentinel.storageDocument', 'sentinel.signStorage', 'sentinel.dataList', 'sentinel.file', 'sentinel.runFile', 'sentinel.webhookUrl', 'sentinel.webhookCopied', 'sentinel.webhookAddress', 'sentinel.webhookAddressSet', 'sentinel.moveCheck', 'sentinel.movePack']);
 /** Calls that answer the sentinel itself: answered as this computer shows it. */
 const RETURNS_IT: ReadonlySet<string> = new Set(['sentinel.update', 'sentinel.pause', 'sentinel.duplicate']);
 

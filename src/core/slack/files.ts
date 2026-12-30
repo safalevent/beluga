@@ -24,6 +24,8 @@ const Saved = z.object({
   /** On a factory: what each member's own Beluga said (by peer id): their pause, and their computers' names. */
   memberPrefs: z.record(z.string(), z.object({ pausedUntil: z.number().nullable(), at: z.number(), computers: z.array(z.string()) })).default({}),
   runOn: z.union([z.literal('mine'), z.literal('ask'), z.object({ factory: z.string().min(1).max(200) })]).default('mine'),
+  /** Who on the team has the key that adds whales (whales/kept.ts), as their Beluga said when this one was linked: a name only. */
+  whalesBy: z.string().max(120).optional(),
   /** Thread → the chat a mention there started (`<channel>:<thread ts>` → `ws:<id>`), for follow-ups and replies. */
   /** `quiet`: its chat's replies to Slack were turned off (the reactions go on). `last`: the newest mention sent to it (its ts). */
   /** `end`: what you answered when asked about a summary at its end (endings.ts): `send` agreed and not posted yet, `done` answered. A new mention may be asked about again. */

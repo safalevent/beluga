@@ -297,7 +297,7 @@ export function TasksView() {
             { label: here.own ? 'About This Board…' : 'About This Project…', icon: 'book', onSelect: () => openSheet({ kind: 'project_context', projectId: here.id }) },
             // A synced board follows its tracker's workflow: no pipeline of its own.
             ...(sync ? [] : [{ label: 'Pipeline…', icon: 'columns' as const, onSelect: () => openSheet({ kind: 'task_pipeline', boardId: here.id }) }]),
-            ...(here.own ? [] : [{ label: sync ? `${PROVIDER_INFO[sync.provider].label} Sync…` : 'Sync with Linear or Jira…', icon: 'refresh' as const, onSelect: () => openSheet({ kind: 'task_sync', projectId: here.id }) }]),
+            ...(here.own ? [] : [{ label: sync ? `${PROVIDER_INFO[sync.provider].label} Sync…` : 'Sync with a Tracker…', icon: 'refresh' as const, onSelect: () => openSheet({ kind: 'task_sync', projectId: here.id }) }]),
             ...(sync ? [{ label: 'Sync Now', disabled: Boolean(sync.again), onSelect: () => void act(() => api.syncNow(project)) }] : []),
             { label: 'Agent Opens a Task for Worktree Work', separate: true, checked: board.autoTasks, onSelect: () => void act(() => api.setAutoTasks(!board.autoTasks)) },
             { label: 'Archive Done Tasks', icon: 'archive', separate: true, disabled: !doneCount(board, project), onSelect: () => void act(() => api.archiveDone(project), 'Done tasks are in the Archive') },
@@ -384,7 +384,7 @@ function RemoteTasks({ projects, known }: { projects: readonly LocalProject[]; k
 }
 
 /**
- * How the project syncs with its tracker (Linear, Jira), in the bar: one round icon, so the bar keeps
+ * How the project syncs with its tracker (Linear, Jira, YouTrack), in the bar: one round icon, so the bar keeps
  * its room. The tracker's mark when all is well, turning while it syncs, a warning when it needs you;
  * its words (when it last synced, what went wrong) are in its tooltip and the sheet it opens.
  */

@@ -51,7 +51,7 @@ export type NativeSheet =
   /** A new label in a project's set (a name, an icon, a color), put on a task too when it's opened from one; and its own labels, to remove. */
   | { readonly kind: 'new_label'; readonly projectId: string; readonly issueId?: string }
   /** Sync a project's tasks with Linear: connect a key and a team, or see how it syncs. */
-  | { readonly kind: 'task_sync'; readonly projectId: string }
+  | { readonly kind: 'task_sync'; readonly projectId: string; /** Opens on who to invite from the tracker. */ readonly people?: true }
   /** About This Project: what Claude reads when it writes a task there, shared with teammates (BLG-298). */
   | { readonly kind: 'project_context'; readonly projectId: string }
   | { readonly kind: 'task_pipeline'; readonly boardId: string }
@@ -65,6 +65,8 @@ export type NativeSheet =
   | { readonly kind: 'new_plan'; readonly projectId?: string }
   /** A new sentinel (docs/sentinel.md §3): from a recipe, or built yourself; `projectId` 'mac' is Your Mac. */
   | { readonly kind: 'new_dashboard' }
+  /** A bot of another app, brought over as a whale (docs/sentinel-bots.md, Bring one from another app). */
+  | { readonly kind: 'bring_whale' }
   /** Share a whale with a friend (docs/sentinel-bots.md, Shared with a friend). */
   | { readonly kind: 'share_whale'; readonly sentinelId: string }
   /** Make a schedule that wakes this chat (BLG-400): the message box's Schedule mode › When › Custom…. `moment`: where its time starts (an hour from now when unset). `onMade`: once it's made. */
@@ -76,6 +78,8 @@ export type NativeSheet =
   | { readonly kind: 'sentinel_data'; readonly sentinelId: string; readonly metric: string }
   /** The variables every whale gets (docs/sentinel-bots.md). */
   | { readonly kind: 'pod_env' }
+  /** Add Whales to Slack…: which ones get a Slack user of their own. */
+  | { readonly kind: 'whales_to_slack' }
   /** Your planning style (how you like plans cut). */
   | { readonly kind: 'plan_style' }
   /** Not yet: what a milestone still needs, for the plan's head Claude. */

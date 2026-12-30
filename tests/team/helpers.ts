@@ -5,6 +5,7 @@ import { Store, initialState } from '../../src/core/store.js';
 import { TeamBoards, type TeamPart } from '../../src/core/team/service.js';
 import type { Project } from '../../src/workspaces/types.js';
 import type { MeshOptions } from '../../src/net/mesh/mesh.js';
+import type { TeamDeps } from '../../src/core/team/service-types.js';
 import type { Crowd, Person } from '../mesh/helpers.js';
 
 /**
@@ -36,7 +37,7 @@ export interface TeamMac {
 
 export type PartsFor = (m: { team: TeamBoards; store: Store; board: Board; name: string; id: string; dir: string }) => readonly TeamPart[];
 
-export async function teamMac(net: Crowd, name: string, projects: readonly RepoProject[], parts: PartsFor = () => [], extra: Partial<MeshOptions> = {}): Promise<TeamMac> {
+export async function teamMac(net: Crowd, name: string, projects: readonly RepoProject[], parts: PartsFor = () => [], extra: Partial<MeshOptions> = {}, deps: Partial<TeamDeps> = {}): Promise<TeamMac> {
   const person = await net.add(name, extra);
   const store = new Store(initialState('test', 'ask'));
   const list = projects.map((p) => ({ id: p.id, name: p.name, root: `/tmp/${name}/${p.name}`, base: 'origin/main', workspaces: [] }) as unknown as Project);
@@ -58,6 +59,7 @@ export async function teamMac(net: Crowd, name: string, projects: readonly RepoP
         const [owner, r] = repo.split('/') as [string, string];
         return { host: 'github.com', owner, repo: r, url: `https://github.com/${repo}` };
       },
+      ...deps,
       notify: (e) => notices.push(e),
       onFriendAsk: (ask) => keepFriendOffer({ store, notify: (e) => notices.push(e) }, ask),
     });

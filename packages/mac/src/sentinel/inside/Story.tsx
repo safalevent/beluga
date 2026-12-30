@@ -30,7 +30,7 @@ export function Story({ item, save, onStep }: { item: Sentinel; save: (patch: Se
       <ol className={s.story}>
         <li className={s.beat}>
           <button type="button" className={s.node} data-start="" aria-label="Change when I start" onClick={() => onStep()}>
-            {item.trigger.kind === 'schedule' && item.trigger.every !== 'minutes' && item.trigger.every !== 'hours' ? <Clock t={item.trigger} /> : <Icon name={TRIGGER_ICON[item.trigger.kind]} size={18} />}
+            {item.trigger.kind === 'schedule' && item.trigger.every !== 'minutes' && item.trigger.every !== 'hours' && item.trigger.every !== 'cron' ? <Clock t={item.trigger} /> : <Icon name={TRIGGER_ICON[item.trigger.kind]} size={18} />}
           </button>
           <button type="button" className={s.words} onClick={() => onStep()}>
             <strong>{scheduleSentence(item.trigger, (id) => state.items.find((x) => x.id === id)?.name)}</strong>

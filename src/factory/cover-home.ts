@@ -4,7 +4,7 @@ import type { NoticeEvent } from '../core/notify.js';
 import { safeFileName } from '../core/sentinel/columns.js';
 import { COVER_ACK_MAX, COVER_FILES_MAX, type CoverFile, COVER_ITEMS_MAX, COVER_LINES, COVER_RUNS_MAX, type CoverBack, type CoverHeardOf, CoverItem, type CoverItemOf, type CoverMind, type CoverNumbers, type CoverPackageOf, type CoverRun, type CoverSaid, type CoverSayOf, heardIn, packageIn } from '../core/sentinel/cover-model.js';
 import type { CoverPort } from '../core/sentinel/cover-port.js';
-import { COVER_BRIEF_MS, COVER_GRACE_MS, COVER_FORGOTTEN_MS, COVER_HOLD_MS, COVER_LEASE_MS, COVER_OVER_MS, COVER_SAY_MS, COVER_SKEW_MS, COVER_WAKE_MS, type CoverContext, type CoverView, cantCover, mindWith, sameWork, waitsHere, whatIsCovered } from '../core/sentinel/cover.js';
+import { COVER_BRIEF_MS, COVER_GRACE_MS, COVER_FORGOTTEN_MS, COVER_HOLD_MS, COVER_LEASE_MS, COVER_OVER_MS, COVER_SAY_MS, COVER_SKEW_MS, COVER_WAKE_MS, type CoverContext, type CoverView, type TalkView, cantCover, mindWith, sameWork, waitsHere, whatIsCovered } from '../core/sentinel/cover.js';
 import { failedOnModel } from '../core/sentinel/fallback.js';
 import { portable } from '../core/sentinel/account-sync.js';
 import type { MetricLine } from '../core/sentinel/metrics.js';
@@ -33,6 +33,8 @@ const BEAT_MS = 15_000;
 const SOON_MS = 10_000;
 /** After it said it goes, it says nothing for this long (a Mac about to sleep still runs for a moment). */
 const GONE_QUIET_MS = 45_000;
+/** What the talk part may take before the cover goes on. */
+const TALK_MS = 20_000;
 /** What it may take to say it goes, before the computer goes anyway. */
 const GOODBYE_MS = 2_500;
 /** Copies go in messages of about this much (a frame of the link holds 8 MB), this many at one look. */
@@ -73,10 +75,22 @@ export interface CoverHomeDeps extends Omit<CoverContext, 'items' | 'elsewhere'>
   /** The factory comes before this computer for it (shared/whale-places.ts). */
   readonly factoryFirst?: (s: Sentinel) => boolean;
   readonly notify: (e: NoticeEvent) => void;
+  /** Its part in posting and answering for your whales (talk-home.ts). */
+  readonly talk?: CoverTalkHome;
   readonly now?: () => number;
   /** 0: only when asked (the tests). */
   readonly beatMs?: number;
   readonly log?: (line: string) => void;
+}
+
+/** What the cover tells the part that talks. */
+export interface CoverTalkHome {
+  readonly sync: (factory: string) => Promise<void>;
+  readonly tidy: () => Promise<void>;
+  /** `away`: it ran while your computers were off, not because the factory comes first. */
+  readonly came: (runs: readonly RunSummary[], away: (whale: string) => boolean) => void;
+  readonly changed: () => void;
+  readonly shown: () => TalkView | undefined;
 }
 
 /** What came home, for the one line about it. */
@@ -217,6 +231,17 @@ export class CoverHome {
     this.keep({ given: [...asked] });
   }
 
+  /** It doesn't know yet what the factory did, or whether it still talks: for about a minute, or until it answered. */
+  awaits(): boolean {
+    this.slept();
+    return this.kept.factory !== '' && this.kept.known.length > 0 && this.deps.joined(this.kept.factory) && !this.heard && this.now() < this.until;
+  }
+
+  /** What it did is on its way here. */
+  get isTaking(): boolean {
+    return this.taking;
+  }
+
   /** A long gap since the last look: the computer slept, and the factory may have what is due. */
   private slept(): void {
     const now = this.now();
@@ -227,6 +252,8 @@ export class CoverHome {
     this.until = now + COVER_WAKE_MS + COVER_HOLD_MS;
     this.quietUntil = now + COVER_WAKE_MS;
     this.news = true;
+    // Whoever listens here stops till the factory has: it may have talked while this one slept.
+    this.deps.talk?.changed();
     this.show();
   }
 
@@ -311,12 +338,14 @@ export class CoverHome {
       const id = this.kept.factory;
       if (id && due && this.view(id)?.online) await this.speak(id).catch((err: unknown) => this.failed(id, err));
       for (const old of this.kept.before) await this.over(old.factory).catch(() => undefined);
+      await this.deps.talk?.tidy();
     })();
     this.talking = work;
     try {
       await work;
     } finally {
       this.talking = undefined;
+      this.deps.talk?.changed();
       this.show();
     }
   }
@@ -326,7 +355,10 @@ export class CoverHome {
     this.lastSaid = this.now();
     let items = this.items();
     let heard = await this.say(id, 'here', items);
+    // It is quiet there from now on. What was said comes first, and which reports are out: then the runs.
+    await this.talkedWith(id);
     await this.take(id, heard);
+    let gave = false;
     // Once it has what happened there, its copies are the newest: asked for by their stamps.
     for (let i = 0; i < PUTS && !this.closed && !this.leaves; i++) {
       items = this.items();
@@ -334,11 +366,14 @@ export class CoverHome {
       if (!put.length && !this.kept.took.length && !this.kept.tookLeft.length) break;
       // It has them from the moment they go out.
       this.keep({ known: [...new Set([...this.kept.known, ...put.map((x) => x.sentinel.id)])] });
-      heard = await this.say(id, 'here', items, put);
+      heard = await this.give(id, items, put);
+      gave ||= put.length > 0;
       // Given, and still asked for: the factory doesn't take it as it is. Not again until it changes.
       for (const x of put) if (heard.want.includes(x.sentinel.id)) this.refused.set(x.sentinel.id, x.stamp);
       await this.take(id, heard);
     }
+    // It has copies now, so it may have what they talk with.
+    if (gave) await this.talkedWith(id);
     if (this.leaves) return;
     const wanted = new Set(heard.want);
     this.news ||= this.toPut(items, heard.want).length > 0;
@@ -348,6 +383,30 @@ export class CoverHome {
     const there = heard.back.map((b) => b.id).filter((x) => this.kept.known.includes(x));
     this.keep({ known: [...new Set([...there, ...(heard.why ? [] : items.map((x) => x.sentinel.id).filter((x) => !wanted.has(x)))])] });
     this.deps.port.heldChanged();
+  }
+
+  /** What was said there, for a moment: the clock waits for the rest of the factory's word, and never long for this. */
+  private async talkedWith(id: string): Promise<void> {
+    let timer: NodeJS.Timeout | undefined;
+    await Promise.race([this.deps.talk?.sync(id), new Promise<void>((r) => ((timer = setTimeout(r, TALK_MS)), timer.unref?.()))]);
+    clearTimeout(timer);
+  }
+
+  /** Copies on their way. A factory with an older Beluga refuses a whole message for one whale it can't read (a trigger it doesn't know): then each goes alone, and that one stays here. */
+  private async give(id: string, items: readonly CoverItemOf[], put: readonly CoverItemOf[]): Promise<CoverHeardOf> {
+    try {
+      return await this.say(id, 'here', items, put);
+    } catch (err) {
+      if (!put.length || !UNREADABLE.test(err instanceof Error ? err.message : String(err))) throw err;
+    }
+    if (put.length === 1) {
+      this.refused.set(put[0]!.sentinel.id, put[0]!.stamp);
+      this.deps.log?.(`sentinel cover: ${put[0]!.sentinel.id} stays: the factory's Beluga can't read it yet`);
+      return this.say(id, 'here', items);
+    }
+    let heard: CoverHeardOf | undefined;
+    for (const x of put) heard = await this.give(id, items, [x]);
+    return heard!;
   }
 
   /** The copies it wants, as many as one message holds. */
@@ -449,11 +508,14 @@ export class CoverHome {
     this.quietUntil = now + GONE_QUIET_MS;
     this.news = true;
     this.deps.port.heldChanged();
+    // Quiet here first: what was read until now is the last word the factory gets.
+    this.deps.talk?.changed();
     const told = (async (): Promise<void> => {
       // A word that is still on its way (it is here) goes first, so this one is the last.
       await this.talking?.catch(() => undefined);
       const items = this.items();
       const heard = await this.say(id, 'leaves', items);
+      await this.deps.talk?.sync(id);
       const put = this.toPut(items, heard.want);
       if (!put.length) return;
       this.keep({ known: [...new Set([...this.kept.known, ...put.map((x) => x.sentinel.id)])] });
@@ -596,6 +658,7 @@ export class CoverHome {
         if (!has.length) break;
         const now = this.takeIn({ ...pkg, runs: pkg.runs.filter((r) => has.includes(r.run.id)) }, known, place);
         came.push(...now);
+        this.deps.talk?.came(now.map(({ run }) => run), (whale) => !this.hadGiven.has(whale));
         this.speakFor(now, known, lasts);
         const read = new Set(pkg.runs.map((r) => r.run.id));
         for (const x of has) if (!read.has(x)) this.unread.add(x);
@@ -794,7 +857,8 @@ export class CoverHome {
     const base = { factory: f?.name ?? 'The factory', id, ...(this.kept.since !== undefined ? { since: this.kept.since } : {}), ...(ending ? { ending: ending.words } : {}) };
     const here = whatIsCovered(this.context()).waits;
     const waits = [...here, ...[...this.waitsThere].filter(([x]) => !here.some((w) => w.id === x)).map(([x, why]) => ({ id: x, why }))];
-    const more = { ...(waits.length ? { waits } : {}), ...(this.older !== undefined ? { older: true as const } : {}) };
+    const talk = this.deps.talk?.shown();
+    const more = { ...(talk ? { talk } : {}), ...(waits.length ? { waits } : {}), ...(this.older !== undefined ? { older: true as const } : {}) };
     // Something of it may be running there, and changes things: it waits for the factory's word.
     const stuck = this.kept.gaveAt !== undefined && !this.heard && this.deps.port.items().some((s) => s.access !== 'look' && this.waits(s));
     const why = !this.deps.joined(id) ? 'You are not in that factory any more' : !f ? 'It can’t be reached now' : !f.online ? `${awayLine(f, THIS_COMPUTER)}${stuck ? '. What may change something waits until it can. Run Now works' : ''}` : (cantCover(f) ?? this.problem);
@@ -820,6 +884,9 @@ export class CoverHome {
     if (this.deps.file) writeJson(this.deps.file, next);
   }
 }
+
+/** How a Beluga answers a message it can't read (ipc/api.ts parseArgs). */
+const UNREADABLE = /^Bad arguments for sentinel\.coverSay/;
 
 /** The variables a script reads in its code, by name. */
 function namedInCode(s: Sentinel): readonly string[] {

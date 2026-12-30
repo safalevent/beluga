@@ -32,6 +32,10 @@ class SharedLinear implements Provider {
     return { workspace: 'Acme', teams: [{ id: 't1', key: 'ENG', name: 'Engineering' }] };
   }
 
+  async people() {
+    return [];
+  }
+
   async changed(_team: string, since: number | undefined) {
     return [...this.issues.values()].filter((i) => since === undefined || i.updatedAt > since).sort((a, b) => a.updatedAt - b.updatedAt);
   }

@@ -21,6 +21,14 @@ export const BOT_SCOPES = [
   'users:read',
 ] as const;
 
+/**
+ * What lets this app make a Slack user for each whale (docs/slack.md, Whales of their own): its user
+ * token's permissions, and one for posting under a whale's name when it has no user of its own.
+ * An app without them works as before, and nobody is asked to update it for them (reactions.ts).
+ */
+export const WHALE_USER_SCOPES = ['app_configurations:read', 'app_configurations:write', 'managed_apps:install'] as const;
+export const POST_AS = 'chat:write.customize';
+
 export const BOT_EVENTS = ['app_mention', 'message.im'] as const;
 
 export interface SlackManifest {
@@ -29,7 +37,7 @@ export interface SlackManifest {
     readonly app_home: { readonly home_tab_enabled: boolean; readonly messages_tab_enabled: boolean; readonly messages_tab_read_only_enabled: boolean };
     readonly bot_user: { readonly display_name: string; readonly always_online: boolean };
   };
-  readonly oauth_config: { readonly scopes: { readonly bot: readonly string[] } };
+  readonly oauth_config: { readonly scopes: { readonly bot: readonly string[]; readonly user?: readonly string[] } };
   readonly settings: {
     readonly event_subscriptions: { readonly bot_events: readonly string[] };
     readonly interactivity: { readonly is_enabled: boolean };
@@ -50,7 +58,7 @@ export function slackManifest(name = 'Beluga'): SlackManifest {
       app_home: { home_tab_enabled: false, messages_tab_enabled: true, messages_tab_read_only_enabled: false },
       bot_user: { display_name: name.slice(0, 80), always_online: true },
     },
-    oauth_config: { scopes: { bot: [...BOT_SCOPES] } },
+    oauth_config: { scopes: { bot: [...BOT_SCOPES, POST_AS], user: [...WHALE_USER_SCOPES] } },
     settings: {
       event_subscriptions: { bot_events: [...BOT_EVENTS] },
       interactivity: { is_enabled: true },

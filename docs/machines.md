@@ -492,7 +492,7 @@ show the same in a moment. A computer that was off catches up when it's back.
   this version of Beluga; until then Beluga picks as before.
 - **One whale can differ.** Under **Where I live** on its page, **Runs on** has your list, another place
   first, or one place only. An older Beluga ignores that.
-- **Why one can't run somewhere.** Each place says how many of your whales can run there. Click **Fix…** to
+- **Why one can't run somewhere.** A place says how many of your whales can’t run there. Click that to
   see the others: the reason, the whales it is about, and a button that helps when something does. "May need"
   is a guess: it never stops a whale.
 - **Its project, there.** A whale's project is found on the other computer by its git origin,

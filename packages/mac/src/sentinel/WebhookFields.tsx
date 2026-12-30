@@ -8,7 +8,8 @@ import { copyText } from '../lib/copy.js';
 import { openSheet } from '../lib/sheets.js';
 import { openExternal } from '../lib/system.js';
 import { ago } from '../tasks/tasks-model.js';
-import { SIGNATURES, WEBHOOK_MOVES } from './sentinel-model.js';
+import { WebhookAddressRow } from './WebhookAddressRow.js';
+import { SIGNATURES } from './sentinel-model.js';
 import { useSentinelState } from './use-sentinel.js';
 import s from './sentinel.module.css';
 
@@ -34,7 +35,7 @@ export function WebhookFields({ t, item, set, repo }: { t: WebhookTrigger; item:
     return () => {
       alive = false;
     };
-  }, [item.id, item.paused, tunnel?.url, tunnel?.ready, turn]);
+  }, [item.id, item.paused, tunnel?.url, tunnel?.ready, tunnel?.why, turn]);
   const copy = (text: string, what: string): void => void copyText(text).then(() => toast(client, `Copied ${what}`, 'success'));
   const rotate = (): void =>
     openSheet({
@@ -53,15 +54,27 @@ export function WebhookFields({ t, item, set, repo }: { t: WebhookTrigger; item:
           (err: unknown) => toast(client, err instanceof Error ? err.message : String(err), 'error'),
         ),
     });
+  // From here on this is the address it is connected at: when it changes, the whale says so.
+  const connected = (): void =>
+    void api.sentinel.webhookCopied(item.id).then(
+      () => setTurn((n) => n + 1),
+      () => undefined,
+    );
   const from: From = t.signature ?? 'none';
   const url = address?.url;
+  // Tailscale says where to allow Funnel: a click, not an address to type.
+  const allow = /https:\/\/login\.tailscale\.com\/\S*[^\s.]/.exec(address?.why ?? '')?.[0];
   // GitHub's form asks for the signing secret, never the one in the URL.
   const secret = address?.signingSecret;
   const last = runsOf(state, item.id).find((r) => r.by === 'event');
   const link = (
     <span className={s.urlRow}>
-      <input className={`${s.copyField} selectable`} readOnly value={url ?? ''} placeholder={address?.why ?? 'Looking…'} aria-label="Webhook URL" data-testid="webhook-url" onFocus={(e) => e.currentTarget.select()} />
-      <Button size="small" icon="copy" disabled={!url} onClick={() => url && copy(url, 'the webhook URL')}>
+      <input className={`${s.copyField} selectable`} readOnly value={url ?? ''} placeholder={address?.why ?? 'Looking…'} aria-label="Webhook URL" data-testid="webhook-url" onFocus={(e) => e.currentTarget.select()} onCopy={connected} />
+      <Button size="small" icon="copy" disabled={!url} onClick={() => {
+          if (!url) return;
+          copy(url, 'the webhook URL');
+          connected();
+        }}>
         Copy
       </Button>
     </span>
@@ -81,6 +94,12 @@ export function WebhookFields({ t, item, set, repo }: { t: WebhookTrigger; item:
           }}
         />
       </div>
+      {address?.changed && url ? (
+        <p className={s.trouble} role="status" data-testid="webhook-moved">
+          <Icon name="alert" size={12} />
+          <span>Its address changed since you copied it, so nothing reaches it at the old one. Copy the new one, and paste it where the old one is.</span>
+        </p>
+      ) : null}
       <ol className={s.connect} aria-label="How to connect it">
         {from === 'github' ? (
           <>
@@ -144,9 +163,21 @@ export function WebhookFields({ t, item, set, repo }: { t: WebhookTrigger; item:
           Rotate Secret…
         </Button>
       </div>
+      {address?.why ? (
+        <div className={s.controlRow}>
+          <span className={s.hintLine}>{address.why}</span>
+          {allow ? (
+            <Button size="small" icon="external" onClick={() => void openExternal(allow)}>
+              Open Tailscale
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+      {address?.way ? <WebhookAddressRow id={item.id} way={address.way} onChanged={() => setTurn((n) => n + 1)} /> : null}
       <span className={s.hintLine}>
-        {url && address?.why ? `${address.why}. ` : ''}
-        {WEBHOOK_MOVES}
+        {address?.refetches
+          ? 'What GitHub can’t deliver while this computer is off is fetched when it is back, up to 3 days later.'
+          : 'While this computer is off, the service’s own retries decide what still arrives. A whale on a factory answers all the time.'}
       </span>
     </>
   );

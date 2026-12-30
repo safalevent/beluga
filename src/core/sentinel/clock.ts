@@ -1,3 +1,4 @@
+import { CRON_DAYS, cronGap, cronOf, cronOn } from './cron.js';
 import { type OnceTrigger, type ScheduleTrigger, type Trigger, scheduleMinutes } from './model.js';
 
 /**
@@ -52,7 +53,7 @@ function offsetAt(ms: number, tz: string): number {
 }
 
 /** The moment a wall-clock time happens (the first time, or just after a gap). */
-function atWall(y: number, m: number, d: number, h: number, min: number, tz?: string): number {
+export function atWall(y: number, m: number, d: number, h: number, min: number, tz?: string): number {
   if (!tz) return new Date(y, m, d, h, min, 0, 0).getTime();
   const guess = Date.UTC(y, m, d, h, min);
   const candidates = [...new Set([guess - offsetAt(guess - 12 * 3600_000, tz), guess - offsetAt(guess + 12 * 3600_000, tz)])];
@@ -135,11 +136,36 @@ function slotsOn(t: ScheduleTrigger, y: number, m: number, d: number): Array<rea
       for (let x = 0; x < 24; x++) for (let k = 0; k < 60; k += n) out.push([x, k]);
       return out;
     }
+    case 'cron': {
+      const c = cronOf(t.cron);
+      return c && cronOn(c, m, d, weekday(y, m, d)) ? c.times.map((x) => [Math.floor(x / 60), x % 60] as const) : [];
+    }
   }
 }
 
+/** How many days are looked through: a cron schedule may come once in eight years. */
+const daysFor = (t: ScheduleTrigger): number => (t.every === 'cron' ? CRON_DAYS : MAX_DAYS);
+
 /** Minutes since midnight on the wall clock. */
 const wallMinutes = (w: Wall): number => w.h * 60 + w.min;
+
+type Day = { readonly y: number; readonly m: number; readonly d: number };
+type Slots = ReadonlyArray<readonly [number, number]>;
+/** Whether the clocks change on that day. */
+const changes = (day: Day, tz?: string): boolean => {
+  const next = addDays(day.y, day.m, day.d, 1);
+  return atWall(next.y, next.m, next.d, 0, 0, tz) - atWall(day.y, day.m, day.d, 0, 0, tz) !== DAY;
+};
+/** On the day the clocks skip an hour, a time inside the gap runs after times that come later on the wall (2:45 at 3:45, past 3:05): the earliest of those within the hour. */
+function firstOf(t: number, day: Day, later: Slots, at: number, from: number, tz?: string): number {
+  if (!changes(day, tz)) return t;
+  return later.filter(([h, m]) => h * 60 + m <= at + SHIFT_MIN).map(([h, m]) => atWall(day.y, day.m, day.d, h, m, tz)).reduce((a, b) => (b > from && b < a ? b : a), t);
+}
+/** The same looking back: the latest. */
+function lastOf(t: number, day: Day, earlier: Slots, at: number, now: number, tz?: string): number {
+  if (!changes(day, tz)) return t;
+  return earlier.filter(([h, m]) => h * 60 + m >= at - SHIFT_MIN).map(([h, m]) => atWall(day.y, day.m, day.d, h, m, tz)).reduce((a, b) => (b <= now && b > a ? b : a), t);
+}
 
 /**
  * The next time a schedule runs after `after` (its last slot that ran, or when it was turned on);
@@ -153,12 +179,14 @@ export function nextRunAt(trigger: Trigger, after: number | undefined, now: numb
   const start = wallOf(from, tz);
   // A schedule with hundreds of slots a day: on the first day, those well before `from` are passed over.
   const earliest = wallMinutes(start) - SHIFT_MIN;
-  for (let i = 0; i < MAX_DAYS; i++) {
+  const days = daysFor(trigger);
+  for (let i = 0; i < days; i++) {
     const day = addDays(start.y, start.m, start.d, i);
-    for (const [h, min] of slotsOn(trigger, day.y, day.m, day.d)) {
+    const slots = slotsOn(trigger, day.y, day.m, day.d);
+    for (const [k, [h, min]] of slots.entries()) {
       if (i === 0 && h * 60 + min < earliest) continue;
       const t = atWall(day.y, day.m, day.d, h, min, tz);
-      if (t > from) return t;
+      if (t > from) return trigger.every === 'cron' ? firstOf(t, day, slots.slice(k + 1), h * 60 + min, from, tz) : t;
     }
   }
   return undefined;
@@ -173,13 +201,15 @@ export function lastSlotAt(trigger: Trigger, now: number, tz?: string): number |
   if (trigger.kind !== 'schedule') return undefined;
   const start = wallOf(now, tz);
   const latest = wallMinutes(start) + SHIFT_MIN;
-  for (let i = 0; i < MAX_DAYS; i++) {
+  const days = daysFor(trigger);
+  for (let i = 0; i < days; i++) {
     const day = addDays(start.y, start.m, start.d, -i);
     const slots = slotsOn(trigger, day.y, day.m, day.d);
     for (let k = slots.length - 1; k >= 0; k--) {
       if (i === 0 && slots[k]![0] * 60 + slots[k]![1] > latest) continue;
       const t = atWall(day.y, day.m, day.d, slots[k]![0], slots[k]![1], tz);
-      if (t <= now) return t;
+      if (t > now) continue;
+      return trigger.every === 'cron' ? lastOf(t, day, slots.slice(0, k), slots[k]![0] * 60 + slots[k]![1], now, tz) : t;
     }
   }
   return undefined;
@@ -216,10 +246,11 @@ const COUNT_MAX = 1000;
 /** Never less than two ticks (30 s each): a slot the clock simply reached on its next look isn't a missed one. */
 const LATE_FLOOR_MS = 60_000;
 
-/** When a slot counts as missed: LATE_MS, or half the gap for a schedule every few minutes (never under LATE_FLOOR_MS). */
+/** When a slot counts as missed: LATE_MS, or half the gap for a schedule (or cron) every few minutes (never under LATE_FLOOR_MS). */
 function lateMsOf(t: ScheduleTrigger | OnceTrigger): number {
   if (t.kind === 'once') return LATE_MS;
-  return t.every === 'minutes' ? Math.min(LATE_MS, Math.max(LATE_FLOOR_MS, (scheduleMinutes(t) * 60_000) / 2)) : LATE_MS;
+  const gap = t.every === 'minutes' ? scheduleMinutes(t) : t.every === 'cron' ? cronGap(t.cron) : undefined;
+  return gap === undefined ? LATE_MS : Math.min(LATE_MS, Math.max(LATE_FLOOR_MS, (gap * 60_000) / 2));
 }
 
 /** How many slots from `first` to `last`, both counted (capped: it's only said in words). */
@@ -227,9 +258,27 @@ function countSlots(trigger: Trigger, first: number, last: number, tz?: string):
   // Every few minutes: counted, not walked (a week asleep is two thousand slots).
   if (trigger.kind === 'schedule' && trigger.every === 'minutes') return Math.min(COUNT_MAX, Math.floor((last - first) / (scheduleMinutes(trigger) * 60_000)) + 1);
   if (trigger.kind === 'once') return 1;
+  if (trigger.kind === 'schedule' && trigger.every === 'cron') return countCron(trigger, first, last, tz);
   let n = 0;
   for (let t: number | undefined = first; t !== undefined && t <= last && n < COUNT_MAX; t = nextRunAt(trigger, t, t, tz)) n++;
   return n;
+}
+
+/** A cron schedule's, day by day: only the first and the last day are looked at slot by slot. */
+function countCron(t: ScheduleTrigger, first: number, last: number, tz?: string): number {
+  const [a, b] = [wallOf(first, tz), wallOf(last, tz)];
+  const end = epochDay(b.y, b.m, b.d);
+  let n = 0;
+  for (let i = 0; n < COUNT_MAX; i++) {
+    const day = addDays(a.y, a.m, a.d, i);
+    const on = epochDay(day.y, day.m, day.d);
+    if (on > end) break;
+    const slots = slotsOn(t, day.y, day.m, day.d);
+    const from = i === 0 ? wallMinutes(a) : 0;
+    const to = on === end ? wallMinutes(b) : 24 * 60;
+    n += slots.filter(([h, m]) => h * 60 + m >= from && h * 60 + m <= to).length;
+  }
+  return Math.min(COUNT_MAX, Math.max(1, n));
 }
 
 /** A one-time trigger's moment when it's still to come after `after`; undefined once it ran (or for a moment that can't be read). */

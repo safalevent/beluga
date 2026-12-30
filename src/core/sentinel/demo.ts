@@ -4,7 +4,8 @@ import type { MetricColumn } from './columns.js';
 import { type Mind, FIRST_SENTINEL_CHAT, type StepRun, presetFields, sentinelChatChannel } from './model.js';
 import type { SentinelGitHub } from './runner.js';
 import type { Sentinels } from './sentinels.js';
-import type { FetchLike, TriggerDeps } from './triggers/types.js';
+import type { FetchLike, TriggerDeps, WebhookAddresses } from './triggers/types.js';
+import { type AddressChoice, QUICK } from './webhook-ways.js';
 import { COMPUTER_WORD } from '../../shared/assistant.js';
 
 /**
@@ -41,23 +42,58 @@ export function demoGitHub(): SentinelGitHub {
   };
 }
 
-/** The demo's event sources: GitHub, Stripe and Sentry have nothing new, every site answers, the tunnel is pretend. No network. */
+/** What the demo's gh says: the account, the default branch, and lists with nothing in them. */
+function demoGh(args: readonly string[]): string {
+  if (args.includes('graphql')) return '{"data":{"repository":{"pullRequests":{"nodes":[]}}}}';
+  const path = args.at(-1) ?? '';
+  if (path === 'user') return '{"login":"demo"}';
+  if (/^repos\/[^/]+\/[^/]+$/.test(path)) return '{"default_branch":"main"}';
+  return path.includes('/actions/runs') ? '{"total_count":0,"workflow_runs":[]}' : '[]';
+}
+
+/** The demo's event sources: GitHub, Stripe, Linear, mail, the calendar and Sentry have nothing new, every site answers, the tunnel is pretend. No network. */
 export function demoTriggers(store: Store): Omit<TriggerDeps, 'store' | 'selfId'> {
   const fetch: FetchLike = async (url) => {
-    const body = url.includes('sentry.io') ? '[]' : url.includes('api.stripe.com') ? '{"object":"list","data":[],"has_more":false}' : 'ok';
+    const body = url.includes('sentry.io') ? '[]' : url.includes('api.stripe.com') ? '{"object":"list","data":[],"has_more":false}' : url.endsWith('.ics') ? 'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//demo//EN\r\nEND:VCALENDAR\r\n' : 'ok';
     return { status: 200, ok: true, text: async () => body };
   };
   return {
-    gh: async (args) => (args.some((a) => a.includes('/actions/runs')) ? '{"total_count":0,"workflow_runs":[]}' : '[]'),
+    gh: async (args) => demoGh(args),
     repoOf: async (id) => {
       const p = store.getState().projects.find((x) => x.id === id);
       return p ? demoRepo(p.name) : undefined;
     },
     fetch,
     stripeKey: () => 'sk_test_demo',
-    env: () => ({ SENTRY_TOKEN: 'demo' }),
-    tunnel: async () => ({ url: 'https://quiet-harbor-demo.trycloudflare.com', close: () => undefined }),
+    linear: async () => ({ viewer: { id: 'you' }, notifications: { nodes: [] }, issues: { nodes: [] } }),
+    openMail: async () => ({ validity: '1', next: 1, heads: async () => [], text: async () => '', close: async () => undefined }),
+    env: () => ({ SENTRY_TOKEN: 'demo', LINEAR_API_KEY: 'demo', MAIL_PASSWORD: 'demo', CALENDAR_URL: 'https://calendar.example.com/demo.ics' }),
+    address: demoAddresses(),
     warmupMs: 5_000,
+  };
+}
+
+/** The demo's address for webhooks: each way answers at once, and nothing is opened. */
+function demoAddresses(): WebhookAddresses {
+  const name = 'demo-computer.tail1234.ts.net';
+  const known = new Map<string, { readonly base: string; readonly told: boolean }>();
+  let choice: AddressChoice = QUICK;
+  return {
+    choice: () => choice,
+    set: (next) => void (choice = next),
+    ways: async () => ({ choice, tailscale: { name } }),
+    open: async () => ({ url: choice.kind === 'quick' ? 'https://quiet-harbor-demo.trycloudflare.com' : choice.kind === 'tailscale' ? `https://${name}` : choice.url, close: () => undefined }),
+    rest: () => undefined,
+    connected: (id, base) => void known.set(id, { base, told: false }),
+    moved: (id, base) => {
+      const was = known.get(id);
+      return !was || was.base === base ? undefined : was.told ? 'told' : 'new';
+    },
+    told: (id) => {
+      const was = known.get(id);
+      if (was) known.set(id, { ...was, told: true });
+    },
+    forget: (id) => void known.delete(id),
   };
 }
 

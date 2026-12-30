@@ -39,6 +39,7 @@ import { coverHomeOf } from '../factory/cover-home.js';
 import { sentinelOf } from '../core/sentinel/registry.js';
 import { startDemoPlaces } from '../factory/places-demo.js';
 import { startSentinelMirror } from '../factory/sentinel-launch.js';
+import { launchOutside } from '../core/outside/launch.js';
 import { launchSlack } from '../core/slack/launch.js';
 import { launchTriage, sendAutomatic } from '../core/triage/launch.js';
 import { AutoContinue } from '../core/auto-continue.js';
@@ -470,6 +471,7 @@ export async function buildCore(input: Config, hooks: CoreHooks, opts: { readonl
   let stopDialogues = (): void => undefined;
   let stopSentinel = (): void => undefined;
   let stopSlack = (): void => undefined;
+  let stopOutside = (): void => undefined;
   let stopTriage = (): void => undefined;
   let stopAutoContinue = (): void => undefined;
   let stopAssistant = (): void => undefined;
@@ -569,6 +571,8 @@ export async function buildCore(input: Config, hooks: CoreHooks, opts: { readonl
     if (demoCall && demoSentinels) startSentinelMirror({ store, sentinels: demoSentinels, home: null, call: (_f, method, args) => Promise.resolve(demoCall(method, args)), notify: () => undefined });
     // The Slack bot: a mention of @Beluga in your team's Slack starts work on your computer used last (docs/slack.md).
     if (opts.network) stopSlack = launchSlack({ session, store, demo: Boolean(demo) });
+    // Whales talked to on GitHub, Linear, Discord and Telegram (docs/outside.md): after the pod, which answers.
+    if (opts.network) stopOutside = launchOutside({ session, store, demo: Boolean(demo) });
     // A run that stopped on your usage limit is told to continue once the limit resets (shared/auto-continue.ts).
     if (opts.network) {
       // A child thread (core/threads) a stop reached is not sent on; one it sends on owes that turn to its parent.
@@ -701,6 +705,7 @@ export async function buildCore(input: Config, hooks: CoreHooks, opts: { readonl
     stopFriendShares();
     stopAssistant();
     stopThreads();
+    stopOutside();
     stopSlack();
     stopSentinel();
     stopTriage();

@@ -5,6 +5,7 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import { coverAgent, ownFactory } from '../core/sentinel/cover.js';
 import type { Session } from '../core/session.js';
+import { foundHere } from '../core/sentinel/launch.js';
 import type { NoticeEvent } from '../core/notify.js';
 import type { ModelChoice, Sentinel } from '../core/sentinel/model.js';
 import { Sentinels, type SentinelsDeps } from '../core/sentinel/sentinels.js';
@@ -20,6 +21,15 @@ import { CoverHome, attachCoverHome, coverHomeOf } from './cover-home.js';
 import { WhalePlacesHere, attachPlaces } from './places-here.js';
 import { ownerMcpEntries } from '../agent/runtime/claude/owner-mcp.js';
 import { sideStore } from './cover-store.js';
+import { belugaEnv } from '../core/beluga-env.js';
+import { blackbox } from '../core/blackbox/recorder.js';
+import { runGhWith } from '../core/issues/gh.js';
+import { outsideOf } from '../core/outside/launch.js';
+import { slackOf } from '../core/slack/launch.js';
+import { SlackWeb } from '../core/slack/web.js';
+import { reportsOf, whalesInSlack } from '../core/slack/whales/registry.js';
+import { TalkHere } from './talk-here.js';
+import { TalkHome, attachTalkHome, attachTalkSwitch } from './talk-home.js';
 import { factoryExtensionOf, hostFactoriesOf, memberPolicyOf } from './host.js';
 import { askerFor, memberOf } from './sentinel-rule.js';
 
@@ -66,6 +76,24 @@ export function launchCoverHere(session: Session, base: SentinelsDeps, home: str
     has: (s) => createHash('sha256').update(canonical([s.projectId ?? s.away?.name, Object.keys(commandEnv(rootOf(s.projectId))).sort(), agents(memberOf(s)), programs(), installedVersion()])).digest('base64url').slice(0, 24),
     place,
     planUsed: (peer, agent) => factoryExtensionOf(session)?.memberPlan?.(peer, agent),
+    talk: (parts) =>
+      new TalkHere({
+        ...parts,
+        dir: path.join(dir, 'talk'),
+        // Only on their own token: never the factory's, or whoever is signed in to gh on it.
+        gh: (peer) => {
+          const token = factoryExtensionOf(session)?.ownGitHub?.(peer);
+          return token ? (args) => runGhWith({ GH_TOKEN: token, GITHUB_TOKEN: '' }, args) : undefined;
+        },
+        answer: (peer, system, prompt, signal) => {
+          const ask = factoryExtensionOf(session)?.answerAs;
+          return ask ? ask(peer, { system, prompt, signal }) : Promise.reject(new Error('This factory is still starting'));
+        },
+        fetch: (url, init) => fetch(url, { ...init, redirect: 'error' }),
+        ...(belugaEnv('LINEAR_API') ? { linearBase: belugaEnv('LINEAR_API')! } : {}),
+        web: (token) => new SlackWeb(token),
+        log: (line) => blackbox.record('log', `whales talk: ${line}`),
+      }),
   });
   attachCoverHere(session, here);
   return () => {
@@ -123,7 +151,7 @@ export function startPlaces({ session, store, sentinels, call, here, computers }
     coverView: () => store.getState().sentinel.cover,
     facts: (s) => {
       const project = store.getState().projects.find((p) => p.id === s.projectId);
-      return { pick: port.pick(s.id) ?? defaultPick(store, s), has: Object.keys(port.env(s.projectId, s.id)), own: port.ownVars(s.id), plastic: (id) => plasticIn(store, id), ...(project ? { project: { name: project.name } } : {}) };
+      return { pick: port.pick(s.id) ?? defaultPick(store, s), has: Object.keys(foundHere(session, port.env(s.projectId, s.id), s.projectId)), own: port.ownVars(s.id), plastic: (id) => plasticIn(store, id), ...(project ? { project: { name: project.name } } : {}) };
     },
     servers: () => {
       const now = Date.now();
@@ -155,6 +183,29 @@ export interface CoverHomeHost {
 export function startCoverHome({ session, store, sentinels, home, call, joined, computer, notify, log, places }: CoverHomeHost): () => void {
   const port = sentinels.coverPort();
   const sync = sentinels.syncPort();
+  const talk: TalkHome = new TalkHome({
+    file: path.join(home, 'sentinel-talk.json'),
+    now: Date.now,
+    factory: () => store.getState().prefs.coverFactory ?? '',
+    factories: () => store.getState().factories ?? [],
+    joined,
+    call,
+    computer: () => computer().id,
+    whales: () => sentinels.list(),
+    outside: () => outsideOf(session),
+    slack: () => whalesInSlack(session),
+    slackApp: () => slackOf(session)?.forTalk(),
+    reports: () => reportsOf(session),
+    tellable: (run) => sentinels.tellable(run),
+    saidThere: (m, place) => sentinels.saidThere(m, place),
+    took: () => sentinels.tookHere(),
+    tookThere: (keys) => sentinels.tookThere(keys),
+    has: (ask) => sentinels.tookOutside(ask),
+    hear: (ask) => sentinels.heardOutside(ask),
+    flush: () => port.flush(),
+    awaits: () => coverHomeOf(session)?.awaits() ?? false,
+    ...(log ? { log } : {}),
+  });
   const cover = new CoverHome({
     port,
     file: coverFile(home),
@@ -173,9 +224,12 @@ export function startCoverHome({ session, store, sentinels, home, call, joined, 
     tz: () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
     others: () => [...(ownWorkOf(session)?.heardFrom() ?? [])].map(([id, h]) => ({ id, sentinels: h.sentinels, tells: h.covers === true })),
     notify,
+    talk,
     ...(log ? { log } : {}),
   });
   attachCoverHome(session, cover);
+  attachTalkHome(session, talk);
+  attachTalkSwitch(session, (on) => talk.set(on, () => (cover.changed(), cover.beat())));
   port.heldChanged();
   // Your own factory does it without being asked to (cover.ts ownFactory), until you turn it off (coverAuto).
   let trying = false;
@@ -218,6 +272,8 @@ export function startCoverHome({ session, store, sentinels, home, call, joined, 
     attachPlaces(session, undefined);
     cover.stop();
     attachCoverHome(session, undefined);
+    attachTalkHome(session, undefined);
+    attachTalkSwitch(session, undefined);
     port.heldChanged();
     port.show(undefined);
   };

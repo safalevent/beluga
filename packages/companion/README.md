@@ -12,7 +12,7 @@ npm install
 npm run web          # the app in a browser (react-native-web), demo mode works fully
 npm start            # Expo dev server; `npm run android` for a device build
 npm run typecheck    # the app (and the shared protocol it imports)
-npm run worklet:bundle -- --ios && npx expo run:ios   # iOS Simulator (pod install needs LANG=en_US.UTF-8)
+npm run worklet:bundle -- --ios && npx expo run:ios   # iOS Simulator (pod install needs LANG=en_US.UTF-8; docs/companion.md, "iPhone")
 npm run typecheck:worklet   # the link worklet against src/companion/client.ts
 ```
 
@@ -120,5 +120,5 @@ in an isolated home, over the public DHT; scripts and screenshots in `.beluga/sc
 
 ## Not yet
 
-Push (Beluga Push relay; `lib/notifications.ts` keeps the choices and makes the Android channels),
-a release build with the JS embedded, iOS.
+Push (Beluga Push relay; `lib/notifications.ts` keeps the choices and makes the Android channels), and
+a published iPhone app (it builds; what the owner must do is in `docs/companion.md`, "iPhone").

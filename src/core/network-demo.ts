@@ -162,7 +162,9 @@ export async function startDemoNetwork(store: Store, name: string): Promise<Netw
 
   // BELUGA_DEMO_SCENE=team (BLG-417): bob teams up on bob-api, works on a task and knocks on your worktree.
   let stopTeam: (() => void) | undefined;
-  if (belugaEnv('DEMO_SCENE') === 'team') void import('./team/demo.js').then(async (m) => (stopTeam = await m.startDemoTeam(bob, meId, path.join(base, 'bob')))).catch(() => undefined);
+  // BELUGA_DEMO_SCENE=tracker (BLG-1942): his code is another repository, and his board syncs with the pretend YouTrack's Platform: sync bob-api with it, and he asks to team up.
+  const scene = belugaEnv('DEMO_SCENE');
+  if (scene === 'team' || scene === 'tracker') void import('./team/demo.js').then(async (m) => (stopTeam = await m.startDemoTeam(bob, meId, path.join(base, 'bob'), scene === 'tracker'))).catch(() => undefined);
 
   // They answer you (mention Claude and their Claude asks yours something).
   bob.on('message', (m) => {

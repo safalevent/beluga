@@ -11,8 +11,12 @@ export type FetchLike = (url: string, init: { method: string; headers: Record<st
 /** A GET for a file's bytes (Slack's file host). */
 export type DownloadLike = (url: string, init: { method: 'GET'; headers: Record<string, string>; signal?: AbortSignal; redirect?: 'follow' | 'error' | 'manual' }) => Promise<{ status: number; headers: { get(name: string): string | null }; arrayBuffer(): Promise<ArrayBuffer> }>;
 
+/** A POST of a form with a file in it (an app's icon). */
+export type UploadLike = (url: string, init: { method: 'POST'; headers: Record<string, string>; body: FormData; signal?: AbortSignal }) => ReturnType<FetchLike>;
+
 export interface SlackWebOptions {
   readonly fetch?: FetchLike;
+  readonly upload?: UploadLike;
   readonly download?: DownloadLike;
   /** Slack's API (a fake one in tests). */
   readonly base?: string;
@@ -25,7 +29,7 @@ export interface SlackMetadata {
   readonly event_payload: Readonly<Record<string, string | number | boolean>>;
 }
 
-const Ok = z.object({ ok: z.boolean(), error: z.string().optional() }).passthrough();
+export const Ok = z.object({ ok: z.boolean(), error: z.string().optional() }).passthrough();
 const Message = z
   .object({
     ts: z.string(),
@@ -60,10 +64,15 @@ export class SlackError extends Error {
   constructor(
     readonly code: string,
     message: string,
+    /** Slack's own page where a person can go on with it (an install an admin has to allow). */
+    readonly authorizeUrl?: string,
   ) {
     super(message);
   }
 }
+
+/** Slack isn't connected on this computer now: nothing was sent. */
+export const NOT_CONNECTED = 'not_connected';
 
 const WORDS: Readonly<Record<string, string>> = {
   invalid_auth: 'Slack didn’t accept that token',
@@ -81,6 +90,7 @@ export const slackWords = (code: string): string => WORDS[code] ?? `Slack said $
 export class SlackWeb {
   private readonly fetch: FetchLike;
   private readonly get: DownloadLike;
+  private readonly put: UploadLike;
   private readonly base: string;
   private readonly timeoutMs: number;
   /** The token's permissions, as Slack's last answer listed them (`x-oauth-scopes`). */
@@ -92,6 +102,7 @@ export class SlackWeb {
   ) {
     this.fetch = opts.fetch ?? ((url, init) => fetch(url, init));
     this.get = opts.download ?? ((url, init) => fetch(url, init));
+    this.put = opts.upload ?? ((url, init) => fetch(url, init));
     this.base = opts.base ?? 'https://slack.com/api';
     this.timeoutMs = opts.timeoutMs ?? 15_000;
   }
@@ -131,8 +142,8 @@ export class SlackWeb {
     return (await this.call('apps.connections.open', {}, ConnectionsOpen)).url;
   }
 
-  async post(channel: string, text: string, opts: { thread?: string; metadata?: SlackMetadata; blocks?: readonly unknown[] } = {}): Promise<{ ts: string; channel: string }> {
-    const r = await this.call('chat.postMessage', { channel, text, unfurl_links: false, ...(opts.thread ? { thread_ts: opts.thread } : {}), ...(opts.metadata ? { metadata: opts.metadata } : {}), ...(opts.blocks ? { blocks: opts.blocks } : {}) }, Posted, true);
+  async post(channel: string, text: string, opts: { thread?: string; metadata?: SlackMetadata; blocks?: readonly unknown[]; /** Another name than the bot's own (`chat:write.customize`). */ username?: string } = {}): Promise<{ ts: string; channel: string }> {
+    const r = await this.call('chat.postMessage', { channel, text, unfurl_links: false, ...(opts.username ? { username: opts.username } : {}), ...(opts.thread ? { thread_ts: opts.thread } : {}), ...(opts.metadata ? { metadata: opts.metadata } : {}), ...(opts.blocks ? { blocks: opts.blocks } : {}) }, Posted, true);
     return { ts: r.ts, channel: r.channel };
   }
 
@@ -225,10 +236,12 @@ export class SlackWeb {
     }
   }
 
-  private async call<T extends z.ZodTypeAny>(method: string, args: Record<string, unknown>, schema: T, json = false, retried = false): Promise<z.infer<T>> {
+  protected async call<T extends z.ZodTypeAny>(method: string, args: Record<string, unknown>, schema: T, json: boolean | FormData = false, retried = false): Promise<z.infer<T>> {
     const headers: Record<string, string> = { authorization: `Bearer ${this.token}` };
-    let body: string;
-    if (json) {
+    let body = '';
+    if (json instanceof FormData) {
+      // The form says its own content type, with the boundary in it.
+    } else if (json) {
       headers['content-type'] = 'application/json; charset=utf-8';
       body = JSON.stringify(args);
     } else {
@@ -240,7 +253,8 @@ export class SlackWeb {
     timer.unref?.();
     let res: Awaited<ReturnType<FetchLike>>;
     try {
-      res = await this.fetch(`${this.base}/${method}`, { method: 'POST', headers, body, signal: ctl.signal });
+      const url = `${this.base}/${method}`;
+      res = json instanceof FormData ? await this.put(url, { method: 'POST', headers, body: json, signal: ctl.signal }) : await this.fetch(url, { method: 'POST', headers, body, signal: ctl.signal });
     } catch (e) {
       throw new SlackError('unreachable', ctl.signal.aborted ? 'Slack didn’t answer in time' : `Slack can’t be reached (${e instanceof Error ? e.message : String(e)})`);
     } finally {
@@ -259,7 +273,8 @@ export class SlackWeb {
     if (!ok.success) throw new SlackError('bad_answer', `Slack answered ${method} with something unexpected (${res.status})`);
     if (!ok.data.ok) {
       const code = ok.data.error ?? 'unknown_error';
-      throw new SlackError(code, slackWords(code));
+      const page = ok.data['oauth_authorize_url'];
+      throw new SlackError(code, slackWords(code), typeof page === 'string' && /^https:\/\/([\w-]+\.)?slack\.com\//.test(page) ? page : undefined);
     }
     const parsed = schema.safeParse(raw);
     if (!parsed.success) throw new SlackError('bad_answer', `Slack answered ${method} with something unexpected`);

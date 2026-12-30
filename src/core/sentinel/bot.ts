@@ -1,4 +1,5 @@
 import { CREATURE_TINTS, type Mood, SPECIES, SPECIES_TINT, wearsFor } from '../../shared/creature.js';
+import { cronDaily } from './cron.js';
 import { newName } from './bot-names.js';
 import { MANNERS, mannerOf } from './personality.js';
 import { type Bot, type BotAsk, type RunSummary, type Sentinel, type SentinelState, type Trigger, isLive, lastRunOf, sentinelChatChannel, sentinelChatOf } from './model.js';
@@ -120,6 +121,7 @@ export const rememberWords = (days: number | undefined): string => (!days ? 'Eve
 export function autoRemember(t: Trigger): number {
   if (t.kind === 'schedule' && t.every === 'minutes') return 7;
   if (t.kind === 'schedule' && t.every === 'hours') return 30;
+  if (t.kind === 'schedule' && t.every === 'cron') return ((n) => (n >= 24 ? 7 : n >= 2 ? 30 : 90))(cronDaily(t.cron));
   return 90;
 }
 

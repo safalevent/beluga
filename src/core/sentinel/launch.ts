@@ -24,9 +24,14 @@ import type { PullRequest } from '../work-store.js';
 import { runGhCli } from '../issues/gh.js';
 import { runCm } from '../../workspaces/plastic.js';
 import { loadStripeFile } from '../stripe-earnings.js';
-import { openTunnel, waitUntilReachable } from '../../net/tunnel.js';
+import { openNgrokAt, openTunnel } from '../../net/tunnel.js';
+import { postFromOutside } from '../../net/public-post.js';
 import { demoGitHub, demoServices, demoTriggers, seedDemoSentinel } from './demo.js';
 import type { FetchLike, TriggerDeps, WebhookTunnel } from './triggers/types.js';
+import { LINEAR_VARIABLE } from './triggers/kinds.js';
+import { belugaEnv } from '../beluga-env.js';
+import { linearCall } from '../board/sync/linear.js';
+import { syncOf } from '../board/sync/sync.js';
 import { attachSentinel, detachSentinel } from './registry.js';
 import type { PrLook, PrPlace, SentinelChat, SentinelClaude, SentinelFriends, SentinelGitHub, SentinelPlaces, SentinelWake } from './runner.js';
 import { wakeRefusal } from './wake.js';
@@ -52,6 +57,7 @@ import path from 'node:path';
 import { homedir, tmpdir } from 'node:os';
 import { isSecretHere } from '../shares.js';
 import { computerProbe } from './triggers/computer-probe.js';
+import { ComputerAddresses, waitForReach } from './triggers/webhook-address.js';
 import { folderPath } from './triggers/computer.js';
 
 /** Somebody sits at this computer: Linux without a screen is a server. */
@@ -98,6 +104,7 @@ export function launchSentinel(host: SentinelHost): () => void {
     // The demo's pull requests open, pass and merge without GitHub.
     github: host.demo ? demoGitHub() : github(session, store),
     chat: chat(session, store),
+    answer: async (system, prompt, signal) => (await session.answerChat({ system, prompt, images: [], signal })).text,
     folderRefusal,
     desktop: hasDesktop,
     stopChat: (channel) => {
@@ -141,7 +148,7 @@ export function launchSentinel(host: SentinelHost): () => void {
   const settings = host.demo ? undefined : new SentinelSync(sentinels.syncPort(), belugaHome());
   const ranHere = (id: string): boolean => port.runsOf(id).some((r) => r.state === 'done' && !r.on && !r.ranBy);
   settings?.noteBefore(ranHere);
-  if (settings && !onAFactory) lacksHere = new LacksHere({ env: (s) => port.env(s.projectId, s.id), came: (s) => settings.cameHere(s.id) && !ranHere(s.id) });
+  if (settings && !onAFactory) lacksHere = new LacksHere({ env: (s) => foundHere(session, port.env(s.projectId, s.id), s.projectId), came: (s) => settings.cameHere(s.id) && !ranHere(s.id) });
   const stopLacks = lacksHere ? showLacks(store, sentinels, lacksHere) : () => undefined;
   // Whales shared with friends: yours that a friend has too, and theirs you accepted. A factory's are its members', never a friend's.
   const stopWhales = onAFactory ? () => undefined : launchWhales({ session, store, sentinels, demo: host.demo });
@@ -371,8 +378,12 @@ function triggers(session: Session, store: Store): Omit<TriggerDeps, 'store' | '
       const root = rootOf(id);
       return root ? loadStripeFile().projects[root]?.key : undefined;
     },
+    linearKey: (id) => boardLinearKey(session, id),
+    linear: (key, name, query, variables) => linearCall(key, name, query, variables, { ...(belugaEnv('LINEAR_API') ? { base: belugaEnv('LINEAR_API')! } : {}), maxRetries: 1 }),
+    // Loaded when a whale first reads mail: most people have none.
+    openMail: async (login) => (await import('./triggers/imap.js')).openMail(login),
     env: (id) => commandEnv(rootOf(id)),
-    tunnel: cloudflareTunnel,
+    address: webhookAddresses(session),
     computer: computerProbe,
     folderRefusal,
     // The daemon's start replays tasks, pull requests and plans: none of that is news.
@@ -380,17 +391,44 @@ function triggers(session: Session, store: Store): Omit<TriggerDeps, 'store' | '
   };
 }
 
+/** The Linear key a project's board syncs with (none: it doesn't, or the board isn't up). */
+function boardLinearKey(session: Session, projectId: string | undefined): string | undefined {
+  try {
+    return projectId ? syncOf(session).linearKey(projectId) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The variables a whale finds here, by name, with the one its Linear trigger doesn't need while the board has the key. */
+export const foundHere = (session: Session, env: Readonly<Record<string, string>>, projectId: string | undefined): Readonly<Record<string, string>> => (env[LINEAR_VARIABLE] === undefined && boardLinearKey(session, projectId) ? { ...env, [LINEAR_VARIABLE]: '' } : env);
+
 /** A folder a sentinel may not watch: one that keeps secrets, or Beluga's own. */
 function folderRefusal(folder: string): string | undefined {
   const dir = folderPath(folder, homedir());
   return isSecretHere(dir) || isSecretHere(path.join(dir, 'x')) ? `${path.basename(dir)} keeps private files: a whale can’t watch it` : undefined;
 }
 
-/** A Cloudflare quick tunnel to the webhook server, handed out once its name answers. */
-const cloudflareTunnel: WebhookTunnel = async (port, onDied) => {
+/** The address webhooks have here: the quick tunnel, or the way you chose (webhook-address.ts). */
+function webhookAddresses(session: Session): ComputerAddresses {
+  // Only when it's asked: most never use Tailscale.
+  const tailscale = async () => new (await import('../../daemon/reach/tailscale.js')).TailscaleReach();
+  return new ComputerAddresses({
+    dir: belugaHome(),
+    quick: cloudflareTunnel,
+    ngrok: (url, port, onDied) => openNgrokAt(url, port, { onDied }),
+    tailscale: { ask: async (args) => (await tailscale()).ask(args), self: async () => (await (await tailscale()).self()).name },
+    postFromOutside,
+    online: () => fetch('https://www.cloudflare.com/cdn-cgi/trace', { signal: AbortSignal.timeout(8_000) }).then((r) => r.ok, () => false),
+    log: (line) => console.warn(line),
+  });
+}
+
+/** A Cloudflare quick tunnel to the webhook server, handed out once a post to its name came back. */
+const cloudflareTunnel: WebhookTunnel = async (port, onDied, reaches) => {
   const t = await openTunnel('cloudflared', port, { onDied });
   if (!t) throw new Error('no tunnel');
-  if (!(await waitUntilReachable(t.publicUrl, 90_000))) {
+  if (!(await waitForReach(t.publicUrl, reaches, 90_000))) {
     t.close();
     throw new Error('the tunnel never answered');
   }

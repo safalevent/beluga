@@ -40,6 +40,8 @@ export const OwnHere = z.object({
   linked: z.array(z.string().min(1).max(200)).max(5_000).default([]),
   /** When someone last used its keyboard or mouse (ms, to the minute; none: it can't tell, or an older Beluga). Slack mentions and friends' asks go to the one used last. */
   used: z.number().int().nonnegative().optional(),
+  /** Whales with a Slack user of their own that it can hear (core/slack/whales): one of your computers does. None: it can't. */
+  talks: z.array(z.string().min(1).max(100)).max(MAX_LIST).optional().catch(undefined),
   /** It shows what waits for you on your other computers (BLG-1786); none: an older Beluga. */
   shows: z.boolean().optional(),
   /** It tells the factory that covers for your computers when it is on (BLG-1810); none: it doesn't, so the factory can't know. */
@@ -229,6 +231,14 @@ export class OwnWork {
     const ids = this.opts.orderOf?.(id) ?? [];
     const { dev } = this.opts;
     return runsScheduled(id, this.self, this.opts.port.duties.holder(SENTINELS_DUTY), this.theirs, dev ? { ids, dev, takes: this.takes } : undefined);
+  }
+
+  /** Hear the whale `id` here now: the same one of your computers that would run it, of those that can hear it. */
+  hearsHere(id: string): boolean {
+    const ids = this.opts.orderOf?.(id) ?? [];
+    const { dev } = this.opts;
+    const can = new Map([...this.theirs].map(([addr, h]) => [addr, { ...h, sentinels: h.talks ?? [] }]));
+    return runsScheduled(id, this.self, this.opts.port.duties.holder(SENTINELS_DUTY), can, dev ? { ids, dev, takes: this.takes } : undefined);
   }
 
   /** Where a friend's ask naming `project` goes (an address; this computer's own when here). */

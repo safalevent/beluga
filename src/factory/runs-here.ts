@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import type { OpenTools } from './tools/service.js';
 import { type Socket, connect as netConnect } from 'node:net';
+import os from 'node:os';
 import path from 'node:path';
 import { z } from 'zod';
 import { currentAsker } from '../core/client-context.js';
@@ -492,6 +493,33 @@ export class FactoryRuns implements FactoryExtension {
     const five = usage?.fiveHour;
     if (!five || now - usage.updatedAt > FIVE_HOURS_MS || (five.resetsAt !== undefined && five.resetsAt <= now)) return undefined;
     return five.pct;
+  }
+
+  /** FactoryExtension: one answer with no tools on this member's own sign-in, the first that can now. */
+  async answerAs(peer: string, ask: { readonly system: string; readonly prompt: string; readonly signal: AbortSignal }): Promise<string> {
+    const { runtimeFor } = await import('../agent/runtime/registry.js');
+    const { kept, book, settings, now } = this.context();
+    const subs = this.deps.subscriptions;
+    for (const agent of SUBSCRIPTION_RUNTIMES) {
+      const own = memberSubscriptions(book, settings, agent, peer).find((s) => {
+        const state = kept[stateKey(agent, s.id)];
+        return state?.signedIn !== false && (state?.limitedUntil ?? 0) <= now;
+      });
+      const runtime = own && runtimeFor(agent);
+      if (!runtime) continue;
+      const done = subs.use(agent, own.id, 'call');
+      try {
+        return await runtime.complete({ prompt: ask.prompt, system: ask.system, cwd: os.tmpdir(), maxTurns: 1, signal: ask.signal, severalSignIns: () => true, ...(own.id === MAIN_SUBSCRIPTION ? {} : { signInEnv: () => subs.env(agent, own.id) }) });
+      } finally {
+        done();
+      }
+    }
+    throw new Error('They have no sign-in of their own here');
+  }
+
+  /** FactoryExtension: the member's own GitHub token, never the factory's. */
+  ownGitHub(peer: string): string | undefined {
+    return this.deps.git?.book.token(peer);
   }
 
   pickedFor(key: string): RunsWith | undefined {

@@ -8,6 +8,7 @@ import { RunMentionsOn } from '../shared/factory.js';
  */
 
 const token = z.string().trim().min(1).max(400);
+const whale = z.string().min(1).max(100);
 const project = z.string().min(1).max(200);
 
 export const SLACK_API = {
@@ -30,6 +31,17 @@ export const SLACK_API = {
   'slack.setReplies': { args: z.tuple([z.string().regex(/^ws:[\w-]{1,200}$/), z.boolean()]) },
   // Chats started from Slack that are about to end (merged, archived, deleted): a summary goes to their thread first (true) or not. Said before the action.
   'slack.endSummary': { args: z.tuple([z.array(z.string().regex(/^ws:[\w-]{1,200}$/)).min(1).max(1000), z.boolean()]) },
+  // The key that makes Slack users for whales (the team app's User OAuth Token): → { ok: true, by } or { ok: false, error }.
+  'slack.setupWhales': { args: z.tuple([token]) },
+  'slack.forgetWhalesKey': { args: z.tuple([]) },
+  // Give a whale a Slack user of its own, or go on where that stopped: → { ok: true } or { ok: false, error }.
+  'slack.addWhale': { args: z.tuple([whale]) },
+  // Take it out of Slack: its app is deleted there, its tokens forgotten here.
+  'slack.removeWhale': { args: z.tuple([whale]) },
+  // The channels its reports can go to: → [{ id, name, private }].
+  'slack.whaleChannels': { args: z.tuple([whale]) },
+  // Where its reports go (null: nowhere).
+  'slack.setWhaleReports': { args: z.tuple([whale, z.object({ id: z.string().regex(/^[A-Z0-9]{2,30}$/), name: z.string().min(1).max(120) }).nullable()]) },
   // Where a mention of you runs (BLG-1521): your own computers, a factory, or ask each time.
   'slack.setRunMentionsOn': { args: z.tuple([RunMentionsOn]) },
 } as const;

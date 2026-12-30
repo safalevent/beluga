@@ -9,7 +9,7 @@ import { z } from 'zod';
  * ignores what it doesn't know. A breaking change bumps the major, and the Mac keeps answering the
  * previous major for a release.
  */
-export const COMPANION_PROTO = { major: 1, minor: 92 } as const;
+export const COMPANION_PROTO = { major: 1, minor: 93 } as const;
 
 /**
  * What came in which minor, for a phone talking to an older Mac: it subscribes to a topic (and
@@ -237,6 +237,8 @@ export const COMPANION_PROTO = { major: 1, minor: 92 } as const;
  * notifies as before); an older phone gets nudges without ids and no `untell`.
  * 1.92 (BLG-1936): the computer's own voice model is TinyASR ('tinyasr'), in English, Turkish and Italian. An older computer has Whisper
  * Turbo and Parakeet: a newer phone asks it for those. An older phone asks for those too and is shown them: TinyASR writes for both.
+ * 1.93 (BLG-1925): `SentinelSummary.elsewhere`: where a whale can be talked to outside Beluga, a line per app, to read only.
+ * An older computer sends none; an older phone drops it.
  */
 export const SINCE = { tasks: 4, openOnMac: 4, icon: 4, merge: 4, draftTask: 4, viewFetch: 4, assistant: 5, askModes: 5, files: 7, terminal: 7, branchSteps: 8, subAgent: 10, gone: 11, worktreePhotos: 12, keepAwake: 13, awayBeat: 13, macChats: 14, voice: 16, control: 17, video: 18, proof: 19, sentinel: 21, dashboard: 22, sentinelChat: 23, severalTasks: 24, documents: 25, widgets: 26, forget: 27, dismiss: 27, editPrompt: 28, docRefs: 29, keptData: 29, chatEdits: 30, agentPicker: 32, providers: 33, dialogues: 34, workAgents: 35, terminalView: 36, reactions: 41, cancelSteer: 43, triage: 44, draftReview: 45, threads: 47, threadAgents: 47, seen: 48, computers: 49, externalAgents: 50, chatLinks: 51, chatOrigin: 52, queuedOrigin: 53, telemetry: 54, sharedMark: 55, chatSchedules: 57, autopilot: 58, planRoles: 58, chatPlans: 65, oneYou: 69, setup: 70, outboxAdd: 71, rename: 72, factories: 74, chatKnock: 83, bots: 84, docker: 85, claudeVoice: 87, looseEnds: 89, inbox: 90, told: 90, tinyasr: 92 } as const;
 
@@ -1270,6 +1272,8 @@ export const SentinelSummary = z.object({
   unread: z.number().int().min(0).optional(),
   /** 1.89: what it found and nobody settled yet, the most pressing first. */
   ends: z.array(EndView).max(10).optional(),
+  /** 1.93: where it can be talked to outside Beluga ("In Slack as @Noodling Bob"). It is changed on the computer. */
+  elsewhere: z.array(z.string().max(200)).max(8).optional(),
   /** 1.84: the first number it keeps, with how it moved and its last points. */
   number: z.object({ label: z.string().max(100), value: z.string().max(60), change: z.string().max(60).optional(), tone: z.union([z.enum(['good', 'bad', 'flat', 'none']), z.string().max(10)]), trend: z.array(z.number()).max(40) }).optional(),
   /** 1.84: shared with a friend, or theirs shared with you: who, whether it lives here (`home`), and where it runs, in words. */

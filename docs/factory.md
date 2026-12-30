@@ -947,8 +947,9 @@ change it at the same time: the second one is told, and nothing is lost without 
 - **A chat it made keeps to it.** Whoever writes there, the agent reaches this whale only: not the
   writer's other whales, and nobody's computer.
 - **Locked again,** members still follow it, without its insides. A run that waited its turn doesn't
-  start, and a webhook gets a new address. It stays on the factory's accounts, and on the factory,
-  until you have looked over its steps and click **Use My Accounts**.
+  start, and a webhook gets a new address (the factory's own way, which an admin chooses under
+  **Change Address…**; see [webhooks](sentinel.md#triggers-trigger-kind)). It stays on the factory's
+  accounts, and on the factory, until you have looked over its steps and click **Use My Accounts**.
 - **What it spends** on the factory's key counts to your daily limit.
 
 **When you were away.** Your computer keeps a copy of each: its runs, reports and numbers. When it is
@@ -1028,7 +1029,7 @@ is. Runs per day count on both together. One that thinks by itself does so there
 and not when your own five-hour window there is nearly used up or can't be read. A run's files come
 along whole; a document too big to bring stays behind, and the run says so.
 
-**Some wait for your computer.** Click **Fix…** beside the factory to see them, each with why:
+**Some wait for your computer.** Click **… can’t run here** beside the factory to see them, each with why:
 
 - one that listens to your computer, that a webhook starts, or that watches what happens in Beluga;
 - one that writes in your chats or to people, or works with your tasks;
@@ -1067,7 +1068,58 @@ computer with an older Beluga doesn't know this setting and can't tell the facto
 what it keeps too isn't covered, also for a week after your other computer last saw it. An older factory
 can't do this: an admin updates Beluga on it first.
 
-How it works: `src/core/sentinel/cover.ts` (the rules: what may go, when the factory takes over, which
+#### They answer from there too
+
+Your whales can post their reports and answer on Slack, GitHub, Linear, Discord and Telegram while your
+computers are off (BLG-1939). Turn on **Answer when my computers are off**.
+It is under the factory in **Where my whales run**, and on a whale's page under **Where else I am**. It is
+one switch for all your whales, and it is off at first. Only you turn it on, on a screen of your computer.
+No agent, run, phone or outside tool can.
+
+**The factory then has keys.** It gets the connections that your whales use: the tokens of your bots, your
+Linear key, the tokens of your whales' own Slack users, and @Beluga's bot token when a whale reports to a
+channel. The admins of the factory could read them. It never gets the Slack key that makes apps. The keys
+are in a folder for each member (`~/.beluga/factory/cover/talk`, 0600), and on no screen there.
+
+**The keys go** when you turn the switch off, pick another factory, leave, or are removed, and when your
+whales' copies go. When the factory can't be reached then, the switch says so until it has answered.
+
+**What it does there:**
+
+- A run that ends well posts its report to its channel, once.
+- A question from you: the whale looks at it there, on your own sign-in, and answers. This counts as none
+  of its own thoughts. When you want its job done now, it runs, and the answer is that run's report.
+- What takes more than looking, it doesn't do there. It says "I'll do that when your computer is back".
+  Your computer then does it once, and answers in the same thread. The same when you aren't signed in to
+  your agent there, or your five-hour window is nearly used up.
+- A question from somebody else gets the usual answer from its last reports, on your own sign-in.
+- **GitHub** needs your own GitHub sign-in on that factory (**My Accounts There**), as the same user. It
+  never uses the factory's or another member's. Without it, GitHub waits for your computer.
+- A whale that is asleep, or needs your computer, stays as it is: it says that it answers later.
+
+**Never from two places.** The factory talks only while none of your computers is on. When one says that it
+is here, the factory stops before it answers that. Your computer listens only after that word, or after
+about a minute without one. A question that was half done goes to your computer. An answer that was just
+going out counts as said: a cut line can lose one, but never gives two. When your computer is on but can't
+reach the factory for three minutes, both can hear a message. Each then looks for an answer in the thread
+before it posts (GitHub, Linear, Discord). Slack and Telegram give each message to one of them only.
+
+**What comes home.** The conversations are in each whale's own chat at the time they were said, marked with
+the app, the place, who wrote, and the factory. The factory keeps them until your computer has them on its
+disk. What comes from there counts as written outside Beluga, never as typed by you.
+
+**A report that nobody could post** goes to its channel when your computer is back, with when it ran, also
+when this switch is off. At most the newest three for each whale; the ones before them are one line. None
+is older than a day. See [Slack](slack.md#its-reports-in-a-channel).
+
+An older factory can't do this: the switch says that an admin updates Beluga there first. A whale that
+lives on a factory (not a copy that covers) is still talked to in Beluga only.
+
+Code: `src/factory/talk-here.ts` (the factory: one part for each member, with the connectors that your
+computer runs), `talk-home.ts` (your computer), `src/core/sentinel/cover-talk.ts` (what they tell each
+other, `sentinel.coverTalk`), `cover-talk-keys.ts` (which keys go), `thinker.ts` (`asked`).
+
+How the cover works: `src/core/sentinel/cover.ts` (the rules: what may go, when the factory takes over, which
 side runs a slot, what is only missing), `cover-model.ts` (what the two tell each other),
 `src/factory/cover-home.ts` and `cover-kept.ts` (your computer's side) and `cover-here.ts` (the factory's: standby copies
 in a `Sentinels` of their own, in `~/.beluga/factory/cover`).

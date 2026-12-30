@@ -8,6 +8,8 @@ import { TeamBoardSync } from './board-sync.js';
 import { TeamKnocks } from './knock.js';
 import { TeamBoards } from './service.js';
 import { TeamEnv } from './env-share.js';
+import { trackerRec } from './tracker-key.js';
+import { youTrackKey } from '../../shared/tracker-keys.js';
 import { mkdirSync, writeFileSync } from 'node:fs';
 
 /**
@@ -18,6 +20,9 @@ import { mkdirSync, writeFileSync } from 'node:fs';
  * retries" (its card in that worktree's chat, the bell).
  * A direct message of his names a chat of his that isn't shared with you (BLG-1861): knock on its chip.
  *
+ * With `tracker` (BELUGA_DEMO_SCENE=tracker, BLG-1942) his repository is another one, and you find each
+ * other through YouTrack's Platform project instead: the board stays in step, with no knocks and no env.
+ *
  * The team's env (BLG-1071): bob's api has a SENTRY_DSN, the same DATABASE_URL and his own
  * STRIPE_KEY, so his Mac asks yours for the keys it lacks (he says Ask to his offer; an ask on its
  * page, the bell), yours offers to ask his for the DSN (BLG-1363: Review, then Ask; Asked bob…, he
@@ -25,11 +30,12 @@ import { mkdirSync, writeFileSync } from 'node:fs';
  */
 
 const PROJECT = 'pb-demo';
+const PLATFORM = trackerRec({ provider: 'youtrack', key: youTrackKey({ site: 'acme', token: 'demo' }), teamId: 'demo-eng', team: 'Platform' });
 const MY_TASK = 'Rate-limit the login endpoint';
 const YOUR_TASK = 'Idempotent webhook retries';
 const BOB_WS = 'bob-rate-limit';
 
-export async function startDemoTeam(bob: Mesh, meId: string, dir: string): Promise<() => void> {
+export async function startDemoTeam(bob: Mesh, meId: string, dir: string, tracker = false): Promise<() => void> {
   const store = new Store(initialState('demo-bob', 'ask'));
   store.dispatch({ type: 'projects', projects: [{ id: PROJECT, name: 'api', root: `${dir}/api`, base: 'origin/main', workspaces: [] } as unknown as Project] });
   store.dispatch({ type: 'identity', selfId: bob.peerId, isHost: false });
@@ -38,7 +44,7 @@ export async function startDemoTeam(bob: Mesh, meId: string, dir: string): Promi
   sync();
   const board = new Board({ store, dir: null, projectName: () => 'api' });
   const live = new Set<string>();
-  const team = new TeamBoards({ store, mesh: bob, dir: null, repoOf: async (id) => (id === PROJECT ? demoRepo('bob-api') : undefined) });
+  const team = new TeamBoards({ store, mesh: bob, dir: null, repoOf: async (id) => (id === PROJECT ? demoRepo(tracker ? 'bob-mobile' : 'bob-api') : undefined), ...(tracker ? { trackerOf: () => PLATFORM } : {}) });
   const root = `${dir}/api`;
   mkdirSync(root, { recursive: true });
   writeFileSync(`${root}/.env`, 'SENTRY_DSN=https://demo@o1.ingest.sentry.io/42\nDATABASE_URL=postgres://localhost/api\nSTRIPE_KEY=sk_test_bob_456\n');
@@ -78,12 +84,12 @@ export async function startDemoTeam(bob: Mesh, meId: string, dir: string): Promi
       board.linkWorktree(mine.id, BOB_WS, { name: 'rate-limit-login' }, bobActor);
     }
     const yours = board.list().find((i) => i.title === YOUR_TASK);
-    if (yours && !knocked && st.team.working[yours.id]?.some((p) => p.peerId === meId)) {
+    if (yours && !tracker && !knocked && st.team.working[yours.id]?.some((p) => p.peerId === meId)) {
       knocked = true;
       later(1500, () => knocks.knock(yours.id, meId, 'I wrote the Stripe client, happy to pair on retries'));
     }
     // He shares his STRIPE_KEY with the team once you're one.
-    if (!shared) {
+    if (!shared && !tracker) {
       shared = true;
       later(3000, () => void env.share(PROJECT, [{ path: '.env', key: 'STRIPE_KEY' }]).catch(() => undefined));
     }

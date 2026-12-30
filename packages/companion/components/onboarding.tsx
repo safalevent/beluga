@@ -13,13 +13,16 @@ import { Card, IconBadge, T, toneBg, toneInk } from './ui';
  * small illustrations made of the app's own cards, and a once-only burst when you're paired.
  */
 
+/** The same colour, see-through: iOS mixes a tint into a solid colour through dark grey, a band across the wash. */
+const clear = (rgba: string): string => rgba.replace(/[\d.]+\)$/, '0)');
+
 /** A soft pastel wash from the top of the screen into the background. */
 export function Wash({ tones = ['sky', 'lavender'] as const, height = 420 }: { readonly tones?: readonly ['sky' | 'lavender' | 'mint' | 'peach', 'sky' | 'lavender' | 'mint' | 'peach']; readonly height?: number }) {
   const a = tint[tones[0]];
   const b = tint[tones[1]];
   return (
     <View pointerEvents="none" style={[StyleSheet.absoluteFill, { height }]}>
-      <LinearGradient colors={[a, b, color.bg]} locations={[0, 0.5, 1]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0.4 }} style={StyleSheet.absoluteFill} />
+      <LinearGradient colors={[a, b, clear(b)]} locations={[0, 0.5, 1]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0.4 }} style={StyleSheet.absoluteFill} />
       {/* Fades into the page below, so the wash has no edge. */}
       <LinearGradient colors={[alpha(color.bg, 0), color.bg]} start={{ x: 0, y: 0.45 }} end={{ x: 0, y: 1 }} style={StyleSheet.absoluteFill} />
     </View>

@@ -4,12 +4,16 @@ import { FILES_DIR } from '../core/sentinel/columns.js';
 import type { CoverEngine, CoverPort, LeftThere } from '../core/sentinel/cover-port.js';
 import { COVER_ITEMS_MAX, COVER_RUNS_MAX, COVER_SAID_MAX, type CoverBack, type CoverFile, type CoverHeardOf, type CoverItemOf, type CoverLeft, type CoverPackageOf, type CoverRun, type CoverSaid, type CoverSayOf } from '../core/sentinel/cover-model.js';
 import { COVER_KEEP_MS, COVER_TRIES, coverAgent, coverChoices, coversNow, mindMoved, whyStays } from '../core/sentinel/cover.js';
+import { botOf } from '../core/sentinel/bot.js';
 import { EMPTY_MIND, mindIn } from '../core/sentinel/mind.js';
+import { thoughtFields } from '../core/sentinel/minds.js';
 import { type Mind, type ModelChoice, type RunSummary, type Sentinel, capPayload, isLive } from '../core/sentinel/model.js';
 import type { Sentinels, SentinelsDeps } from '../core/sentinel/sentinels.js';
 import { MoveTransfers } from '../core/move-transfer.js';
 import { canonical, readJson, writeJson } from '../net/mesh/files.js';
+import type { CoverTalk } from '../core/sentinel/cover-talk.js';
 import { memberOf } from './sentinel-rule.js';
+import type { TalkHere, TalkHereDeps } from './talk-here.js';
 
 /**
  * The factory's side of covering for its members' computers (BLG-1810, core/sentinel/cover.ts): a
@@ -100,7 +104,12 @@ export interface CoverHereDeps {
   readonly tickMs?: number;
   /** What a package holds (tests: little). */
   readonly packageMax?: number;
+  /** Posts and answers for the copies where their owners let them (talk-here.ts); none: it says nothing outside. */
+  readonly talk?: (parts: CoverTalkParts) => TalkHere;
 }
+
+/** What only the copies know, for talking. */
+export type CoverTalkParts = Pick<TalkHereDeps, 'now' | 'up' | 'port' | 'copies' | 'runs' | 'member' | 'signedIn' | 'planUsed' | 'tz' | 'tell'>;
 
 export class CoverHere {
   readonly engine: Sentinels;
@@ -113,6 +122,7 @@ export class CoverHere {
   private readonly up: number;
   private readonly transfers: MoveTransfers;
   private readonly timer: NodeJS.Timeout | undefined;
+  private readonly talk: TalkHere | undefined;
 
   constructor(private readonly deps: CoverHereDeps) {
     this.up = this.now();
@@ -135,12 +145,39 @@ export class CoverHere {
     };
     this.engine = deps.engine({ held: (s) => this.held(s), covers });
     this.port = this.engine.coverPort();
-    this.engine.onRunEnd((s, run) => this.ran(s.id, run.trigger.slot));
+    this.engine.onRunEnd((s, run) => {
+      this.ran(s.id, run.trigger.slot);
+      const owner = this.copies[s.id]?.owner;
+      if (owner !== undefined) this.talk?.ran(owner, run);
+    });
     // One whose line in the book didn't read never runs again here, but what it did still goes home.
     for (const s of this.port.items()) if (!this.copies[s.id]) this.copies = { ...this.copies, [s.id]: orphan(s) };
     this.copies = Object.fromEntries(Object.entries(this.copies).filter(([id]) => this.port.items().some((s) => s.id === id)));
     for (const [id, c] of Object.entries(this.copies)) this.port.chats.setMind(id, c.mind);
     this.resume();
+    this.talk = deps.talk?.({
+      now: () => this.now(),
+      up: this.up,
+      port: () => this.engine.talkPort(),
+      copies: (peer) => this.port.items().filter((s) => this.copies[s.id]?.owner === peer),
+      runs: (id) => {
+        const s = this.port.items().find((x) => x.id === id);
+        const c = this.copies[id];
+        return s !== undefined && c !== undefined && this.isLive(s, c);
+      },
+      member: deps.member,
+      signedIn: (peer, id) => {
+        const s = this.port.items().find((x) => x.id === id);
+        const c = this.copies[id];
+        return s !== undefined && c !== undefined && deps.agents(peer).includes(coverAgent(thinksWith(s, c.pick)));
+      },
+      planUsed: (peer, id) => {
+        const s = this.port.items().find((x) => x.id === id);
+        return s && deps.planUsed(peer, coverAgent(thinksWith(s, this.copies[id]?.pick ?? {})));
+      },
+      tz: (id) => this.copies[id]?.tz,
+      tell: (id, text) => this.keepSaid(id, undefined, { at: this.now(), tell: text }),
+    });
     const every = deps.tickMs ?? TICK_MS;
     if (every > 0) {
       this.timer = setInterval(() => this.tick(), every);
@@ -150,6 +187,7 @@ export class CoverHere {
 
   stop(): void {
     clearInterval(this.timer);
+    this.talk?.stop();
     this.keepMinds();
     this.save();
     this.engine.stopAll();
@@ -192,6 +230,7 @@ export class CoverHere {
       this.live = live;
       this.port.heldChanged();
     }
+    this.talk?.look();
     this.engine.tick();
     this.keepMinds();
     this.save();
@@ -250,6 +289,8 @@ export class CoverHere {
       // Given up while it is on: counted from when it first said so, as each word would start the wait again.
       this.change(id, { keepers: { ...others, [me]: { seen: now, ...(given.has(id) || msg.state === 'leaves' ? { left: mine?.left ?? now } : {}), ...(msg.leased ? { leased: true } : {}), ...(mine?.stamp !== undefined ? { stamp: mine.stamp } : {}), has: stamp } } });
     }
+    // It is here: from this line on nothing of theirs is posted or answered from here.
+    this.talk?.computer(peer, me, msg.state, msg.leased === true);
     const why = this.cant(peer);
     if (!why) for (const item of msg.put ?? []) if (named.get(item.sentinel.id) === item.stamp) this.accept(peer, name, me, item, { ...(given.has(item.sentinel.id) ? { left: this.copies[item.sentinel.id]?.keepers[me]?.left ?? now, given: true as const } : msg.state === 'leaves' ? { left: now } : {}), ...(msg.leased ? { leased: true } : {}) });
     // Its computer is back: what waited its turn here, or was trying again, is that computer's.
@@ -263,6 +304,15 @@ export class CoverHere {
     const has = this.port.items().filter((s) => given.has(s.id) && this.copies[s.id]?.owner === peer && !this.held(s)).map((s) => s.id);
     return { v: 1, ...(why ? { why } : {}), want, back, gives: has };
   }
+
+  /** What a member's computer says about posting and answering from here (cover-talk.ts). */
+  tellTalk(peer: string, msg: CoverTalk): unknown {
+    if (!this.talk) throw new Error('Unknown method sentinel.coverTalk');
+    return this.talk.tell(peer, msg);
+  }
+
+  /** The connections members gave: masked wherever text leaves this computer. */
+  secretValues = (): string[] => this.talk?.secretValues() ?? [];
 
   private of = (peer: string): Array<[string, CopyOf]> => Object.entries(this.copies).filter(([, c]) => c.owner === peer);
 
@@ -366,7 +416,8 @@ export class CoverHere {
   /** Something its computer does instead; two tries in a row that lacked something, and it isn't tried here for now. */
   private leave(s: Sentinel, what: LeftThere): void {
     const c = this.copies[s.id];
-    if (!c) return;
+    // One that was to answer a question: the question itself goes to the computer.
+    if (!c || this.engine.leftAsk(what.trigger.ask)) return;
     const payload = capPayload(what.trigger.payload);
     const { payload: _p, ...trigger } = what.trigger;
     const left: CoverLeft = { id: `lf_${randomBytes(6).toString('hex')}`, by: what.by, why: what.why.slice(0, 400), at: what.at, trigger: { ...trigger, ...(payload !== undefined ? { payload } : {}) } };
@@ -492,6 +543,7 @@ export class CoverHere {
 
   /** A member left, or was removed: nothing of theirs stays. */
   forget(peer: string): void {
+    this.talk?.forget(peer);
     for (const [id] of this.of(peer)) this.drop(id);
     this.save();
   }
@@ -553,6 +605,12 @@ export class CoverHere {
 
 /** A copy the book has lost the rest of: nobody keeps it, so it never runs. */
 const orphan = (s: Sentinel): CopyOf => ({ owner: memberOf(s), name: s.askedBy?.name ?? '', does: '', needs: [], pick: {}, keepers: {}, left: [], tries: 0, said: {}, given: EMPTY_MIND, mind: EMPTY_MIND, thought: [] });
+
+/** What it thinks with, as its thoughts do: its own choice for them, else what its computer picked. */
+const thinksWith = (s: Sentinel, pick: ModelChoice): ModelChoice => {
+  const { model, runtime, runsWith } = thoughtFields(botOf(s)) as ModelChoice;
+  return model || runtime || runsWith ? { ...(model ? { model } : {}), ...(runtime ? { runtime } : {}), ...(runsWith ? { runsWith } : {}) } : pick;
+};
 
 /** What was said, as long as it may be on its way home. */
 const fits = (said: CoverSaid): CoverSaid => {

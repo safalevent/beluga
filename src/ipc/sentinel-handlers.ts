@@ -3,6 +3,7 @@ import { documentMime } from '../core/sentinel/columns.js';
 import { busyChannels } from '../core/board/work.js';
 import { sentinelChatChannel } from '../core/sentinel/model.js';
 import { needWhales } from '../core/friend-share/whales.js';
+import { bringOver, look, usualPlaces } from '../core/sentinel/bring-over/make.js';
 import { needSentinel } from '../core/sentinel/registry.js';
 import { revealInFinder, systemOpen } from '../core/os-open.js';
 import { DOCUMENT_TO_PHONE } from '../companion/protocol.js';
@@ -11,6 +12,7 @@ import { keepRunsWith } from '../factory/host.js';
 import { needFactorySentinels } from '../factory/sentinels-here.js';
 import { needCoverHere } from '../factory/cover-here.js';
 import { coverHomeOf } from '../factory/cover-home.js';
+import { talkSwitchOf } from '../factory/talk-home.js';
 import { needPlaces } from '../factory/places-here.js';
 import type { CoverSayOf } from '../core/sentinel/cover-model.js';
 import { currentAsker } from '../core/client-context.js';
@@ -39,12 +41,16 @@ const HERE = {
   'sentinel.update': (s, id, patch) => needSentinel(s).update(id, patch),
   'sentinel.remove': (s, id) => needSentinel(s).remove(id),
   'sentinel.runDelete': (s, id, what) => needSentinel(s).runDelete(id, what),
+  'sentinel.bringPlaces': () => usualPlaces(),
+  'sentinel.bringLook': (_s, dir) => look(dir),
+  'sentinel.bringMake': (s, dir, version, picks) => bringOver(needSentinel(s).bringPort(), dir, version, picks),
   'sentinel.duplicate': (s, id) => needSentinel(s).duplicate(id),
   // Run Now from the phone says so in the run's history ("You ran it from your phone").
   // One shared with a friend may run on the other person's computer: the answer says so, and the run comes here when it ends.
   'sentinel.run': (s, id) => needSentinel(s).start(id, fromPhone() ? 'phone' : 'you'),
   'sentinel.test': (s, id) => needSentinel(s).test(id, 'you'),
   'sentinel.stop': (s, runId) => needSentinel(s).stop(runId),
+  'sentinel.outside': (s, id, reach) => needSentinel(s).setOutside(id, reach),
   'sentinel.pause': (s, id, paused) => needSentinel(s).pause(id, paused),
   'sentinel.moveCheck': (s, id) => needSentinel(s).mover.check(id),
   'sentinel.movePack': (s, id) => needSentinel(s).mover.packOut(id),
@@ -73,6 +79,9 @@ const HERE = {
   'sentinel.rotateSecret': (s, id) => needSentinel(s).rotateSecret(id),
   // Its address with the secret ({ url }), or why there's none now ({ why }): never in the state.
   'sentinel.webhookUrl': (s, id) => needSentinel(s).webhookUrl(id),
+  'sentinel.webhookCopied': (s, id) => needSentinel(s).webhookCopied(id),
+  'sentinel.webhookAddress': (s) => needSentinel(s).webhookAddress(),
+  'sentinel.webhookAddressSet': (s, _id, choice) => needSentinel(s).setWebhookAddress(choice),
   // Names only; a value goes in and never comes back out. Its own are this computer's, for one on a factory too.
   'sentinel.envGet': (s, id) => needSentinel(s).envNames(id),
   'sentinel.envSet': (s, id, key, value) => needSentinel(s).envSet(id, key, value ?? null),
@@ -123,6 +132,14 @@ const HERE = {
   'sentinel.places': (s) => needPlaces(s).show(),
   'sentinel.setPlaces': (s, ids) => needPlaces(s).setOrder(ids),
   'sentinel.coverSay': (s, msg) => needCoverHere(s).say(member(), memberName(), msg as unknown as CoverSayOf),
+  'sentinel.coverTalk': (s, msg) => needCoverHere(s).tellTalk(member(), msg),
+  'sentinel.setCoverTalk': async (s, on) => {
+    // It gives keys away: only a person at a screen of their computer says so.
+    if (fromPhone() || currentAsker()) throw new Error('Turn this on in the Beluga app on your computer.');
+    const set = talkSwitchOf(s);
+    if (!set) throw new Error('This needs the Beluga app on your own computer.');
+    await set(on);
+  },
   'sentinel.coverTake': (s, runs) => needCoverHere(s).take(member(), runs),
   'sentinel.coverChunk': (s, token, n) => needCoverHere(s).chunk(token, n),
   'sentinel.shareWith': (s, id, peer, own) => {
@@ -157,7 +174,7 @@ const HERE = {
 } satisfies SentinelHandlers;
 
 /** Those whose first argument isn't a sentinel or a run, the variables, and opening a file of its own (which brings it here): never sent to a factory. */
-const NO_SENTINEL: ReadonlySet<string> = new Set(['sentinel.endTap', 'sentinel.endSettle', 'sentinel.endLater', 'sentinel.endAlone', 'sentinel.offerAnswer', 'sentinel.podInvited', 'sentinel.fileOpen', 'sentinel.shareAnswer', 'sentinel.shareSend', 'sentinel.shareFileText', 'sentinel.envGet', 'sentinel.envSet', 'sentinel.podEnvGet', 'sentinel.podEnvSet', 'sentinel.create', 'sentinel.answer', 'sentinel.recipes', 'sentinel.forChat', 'sentinel.setRunAtOnce', 'sentinel.syncList', 'sentinel.syncRuns', 'sentinel.syncNow', 'sentinel.setCover', 'sentinel.places', 'sentinel.setPlaces', 'sentinel.coverSay', 'sentinel.coverTake', 'sentinel.coverChunk', 'sentinel.moveChunk', 'sentinel.moveReceive', 'sentinel.moveLand', 'sentinel.chatNew', 'sentinel.chatOpen', 'sentinel.chatClear', 'sentinel.chatDelete']);
+const NO_SENTINEL: ReadonlySet<string> = new Set(['sentinel.endTap', 'sentinel.endSettle', 'sentinel.endLater', 'sentinel.endAlone', 'sentinel.offerAnswer', 'sentinel.podInvited', 'sentinel.fileOpen', 'sentinel.shareAnswer', 'sentinel.shareSend', 'sentinel.envGet', 'sentinel.envSet', 'sentinel.podEnvGet', 'sentinel.podEnvSet', 'sentinel.create', 'sentinel.bringPlaces', 'sentinel.bringLook', 'sentinel.bringMake', 'sentinel.answer', 'sentinel.recipes', 'sentinel.forChat', 'sentinel.setRunAtOnce', 'sentinel.syncList', 'sentinel.syncRuns', 'sentinel.syncNow', 'sentinel.setCover', 'sentinel.places', 'sentinel.setPlaces', 'sentinel.coverSay', 'sentinel.coverTalk', 'sentinel.setCoverTalk', 'sentinel.coverTake', 'sentinel.coverChunk', 'sentinel.moveChunk', 'sentinel.moveReceive', 'sentinel.moveLand', 'sentinel.chatNew', 'sentinel.chatOpen', 'sentinel.chatClear', 'sentinel.chatDelete', 'sentinel.shareFileText']);
 
 /** A call about a sentinel that lives on a factory you're in goes there (core/sentinel/guests.ts); the rest is done here. */
 const orThere = <M extends SentinelMethod>(method: M, here: (s: Session, ...args: Args<M>) => unknown) =>

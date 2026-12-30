@@ -161,7 +161,7 @@ export class TeamPlans implements TeamPart {
 
   /** The teammates on any of a plan's repositories, each once (through the first one you share with them). */
   private linksOf(plan: Plan): TeamLink[] {
-    const links = planPlaces(plan).flatMap((p) => this.team.linksOf(p));
+    const links = planPlaces(plan).flatMap((p) => this.team.repoLinksOf(p));
     return links.filter((l, i) => links.findIndex((x) => x.peerId === l.peerId) === i);
   }
 
@@ -252,7 +252,7 @@ export class TeamPlans implements TeamPart {
   review(owner: string, planId: string, input: { readonly kind: PlanReviewKind; readonly text?: string; readonly ops?: readonly unknown[] }): PlanReview {
     const plan = this.received[keyOf(owner, planId)];
     if (!plan) throw new Error('That plan isn’t shared with you any more');
-    const link = this.team.linksOf(this.projectOf(plan) ?? '').find((l) => l.peerId === owner);
+    const link = this.team.repoLinksOf(this.projectOf(plan) ?? '').find((l) => l.peerId === owner);
     if (!link) throw new Error('You’re no longer a team with them');
     const text = input.text?.trim().slice(0, 8000);
     if (input.kind === 'comment' && !text) throw new Error('Nothing to say');
@@ -397,7 +397,7 @@ export class TeamPlans implements TeamPart {
     if (action.type === 'plan_put' && this.shares[action.plan.id]) this.push(action.plan, false);
     if (action.type === 'plan_remove' && this.shares[action.id]) {
       const share = this.shares[action.id]!;
-      for (const link of this.team.allLinks()) if (share.peers.includes(link.peerId)) this.team.send(link.peerId, { k: 'plan_gone', link: link.id, id: action.id }, `plan:${action.id}`);
+      for (const link of this.team.repoLinks()) if (share.peers.includes(link.peerId)) this.team.send(link.peerId, { k: 'plan_gone', link: link.id, id: action.id }, `plan:${action.id}`);
       delete this.shares[action.id];
       this.save();
       this.team.publish();

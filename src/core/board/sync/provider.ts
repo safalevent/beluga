@@ -1,7 +1,7 @@
 import type { IssueStatus, Priority, SyncErrorCode, SyncProvider } from '../model.js';
 
 /**
- * What a tracker (Linear, Jira; GitHub Issues next) does for sync, in the board's own
+ * What a tracker (Linear, Jira, YouTrack; GitHub Issues next) does for sync, in the board's own
  * terms: who you are there, its teams, the issues changed since a moment, and creating or
  * changing one. Each provider maps its states, priorities and labels to the board's.
  */
@@ -9,6 +9,12 @@ import type { IssueStatus, Priority, SyncErrorCode, SyncProvider } from '../mode
 export interface RemoteTeam {
   readonly id: string;
   readonly key: string;
+  readonly name: string;
+}
+
+/** Someone in the tracker's team or project. */
+export interface RemotePerson {
+  readonly id: string;
   readonly name: string;
 }
 
@@ -56,6 +62,8 @@ export interface Provider {
    * ones, and those closed lately). Capped, so a huge team never stalls a sync.
    */
   changed(teamId: string, since: number | undefined): Promise<readonly RemoteIssue[]>;
+  /** Who's in the team there: people only, still active, without you. Throws SyncError. */
+  people(teamId: string): Promise<readonly RemotePerson[]>;
   create(teamId: string, fields: IssueFields): Promise<RemoteIssue>;
   update(teamId: string, id: string, fields: Partial<IssueFields>): Promise<RemoteIssue>;
 }

@@ -550,6 +550,17 @@ member can't see and one that doesn't exist have the same answer. The message is
 no message of the member's own hand, so it gives the agent there no way to the member's computer and changes no
 settings, archives nothing and moves no work. The factory takes who sent it from the link, never from the message, and counts the limits itself.
 
+**Keys for whales that answer while your computers are off.** One switch, off at first
+(`sentinel.setCoverTalk`: refused to agents, phones and outside tools), gives the factory that covers for
+a member the connections of their whales: bot tokens, a Linear key, the tokens of the whales' own Slack
+users. They are in `~/.beluga/factory/cover/talk`, one folder for each member (0600). They are in no
+state, list, log or telemetry, and on no screen, but **an admin with a shell on the factory can read
+them, and so can a run there**, as every run is one Linux user. The Slack key that makes apps never goes.
+GitHub uses only the member's own token there. The keys are deleted when the switch goes off, when the
+member picks another factory, leaves or is removed, and with their whales' copies. What was said there is
+another computer's word at home: each message is read by itself, only for the member's own whales where
+they let them, and never counts as typed by the member (`src/factory/talk-home.ts`).
+
 **Sign-in stores.** A member's own Claude, Codex or OpenCode sign-in on the factory is kept in its
 own folder there. Beluga never shows it again, and never puts it in a prompt, a log or the phone.
 Only the owner's work runs on that sign-in. The factory's book of who owns what holds peer ids and

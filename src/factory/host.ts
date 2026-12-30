@@ -54,6 +54,10 @@ export interface FactoryExtension {
   readonly memberAgents?: (peer: string) => readonly string[];
   /** How much of a member's own five-hour window with an agent is used here, in percent (undefined: not known). */
   readonly memberPlan?: (peer: string, agent: string) => number | undefined;
+  /** One answer with no tools on a member's own sign-in with an agent, never on the factory's or another member's. Throws when they have none. */
+  readonly answerAs?: (peer: string, ask: { readonly system: string; readonly prompt: string; readonly signal: AbortSignal }) => Promise<string>;
+  /** A member's own GitHub token here (never the factory's), for gh. */
+  readonly ownGitHub?: (peer: string) => string | undefined;
   /** What was picked for new work, by its key (`sentinel:<id>`). */
   readonly pickedFor?: (key: string) => RunsWith | undefined;
   /** A member's git name and GitHub token here, for a command run as them ('' the factory's own). */
@@ -106,6 +110,8 @@ function extensionOf(session: object): FactoryExtension | undefined {
     pickedFor: (key) => all.find((e) => e.pickedFor)?.pickedFor?.(key),
     memberAgents: (peer) => all.find((e) => e.memberAgents)?.memberAgents?.(peer) ?? [],
     memberPlan: (peer, agent) => all.find((e) => e.memberPlan)?.memberPlan?.(peer, agent),
+    ...(all.some((e) => e.answerAs) ? { answerAs: (peer, ask) => all.find((e) => e.answerAs)!.answerAs!(peer, ask) } : {}),
+    ownGitHub: (peer) => all.find((e) => e.ownGitHub)?.ownGitHub?.(peer),
     gitEnvOf: (owner) => all.find((e) => e.gitEnvOf)?.gitEnvOf?.(owner) ?? {},
     memberRemoved: async (peer) => void (await Promise.all(all.map((e) => e.memberRemoved?.(peer)))),
   };

@@ -1,13 +1,15 @@
 import { type FormEvent, useEffect, useState } from 'react';
-import { SLACK_PAUSE_FOREVER, type SlackMention, type SlackView, slackPaused } from '@beluga/core/slack/model.js';
+import { SLACK_PAUSE_FOREVER, type SlackMention, type SlackView, slackPaused, whalesIn } from '@beluga/core/slack/model.js';
 import { ago } from '@beluga/shared/render/format.js';
 import { Button, Dot, cx } from '../components/ui.js';
 import { useActions } from '../lib/actions.js';
 import { toast, useApi, useApp, useBeluga } from '../lib/beluga.js';
 import { copyText } from '../lib/copy.js';
 import { openExternal } from '../lib/system.js';
+import { openSheet } from '../lib/sheets.js';
 import { Group, Row, Select } from './settings-controls.js';
 import { useFactories } from '../factory/join/factories.js';
+import { SlackWhales } from './SlackWhales.js';
 import s from './settings.module.css';
 import k from './slack.module.css';
 
@@ -170,7 +172,7 @@ function SlackSetup() {
   );
 }
 
-function TokenField({ label, hint, value, onChange }: { readonly label: string; readonly hint: string; readonly value: string; readonly onChange: (v: string) => void }) {
+export function TokenField({ label, hint, value, onChange }: { readonly label: string; readonly hint: string; readonly value: string; readonly onChange: (v: string) => void }) {
   return (
     <div className={cx(s.endpointField, k.field)}>
       <span>{label}</span>
@@ -195,7 +197,12 @@ function SlackConnected({ slack }: { readonly slack: SlackView }) {
   const [busy, setBusy] = useState(false);
   const status = statusOf(slack);
 
+  const there = Object.keys(whalesIn(slack).each).length;
   const disconnect = (): void => {
+    if (!there) return leave();
+    openSheet({ kind: 'confirm', title: `Disconnect from ${slack.team?.name ?? 'Slack'}?`, message: `${there === 1 ? 'Your whale leaves' : `Your ${there} whales leave`} Slack too. ${there === 1 ? 'It goes' : 'They go'} on in Beluga.`, confirm: 'Disconnect', destructive: true, run: leave });
+  };
+  const leave = (): void => {
     setBusy(true);
     void api.slack.disconnect().then(
       () => setBusy(false),
@@ -231,6 +238,7 @@ function SlackConnected({ slack }: { readonly slack: SlackView }) {
         </Row>
       </Group>
       {slack.update ? <UpdateApp update={slack.update} /> : null}
+      <SlackWhales />
       <WhereMentionsGo slack={slack} />
       <RecentMentions recent={slack.recent} />
     </>

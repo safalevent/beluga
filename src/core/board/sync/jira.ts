@@ -1,7 +1,7 @@
 import type { IssueStatus, Priority } from '../model.js';
 import { type JiraCredentials, parseJiraKey } from '../../../shared/tracker-keys.js';
 import { adfToMarkdown, markdownToAdf } from './adf.js';
-import { type FetchLike, type IssueFields, type Provider, type RemoteIssue, type RemoteTeam, SyncError } from './provider.js';
+import { type FetchLike, type IssueFields, type Provider, type RemoteIssue, type RemotePerson, type RemoteTeam, SyncError } from './provider.js';
 
 /**
  * Jira Cloud, through its REST API (v3) with your email and an Atlassian API token (Basic auth).
@@ -150,6 +150,18 @@ export class JiraProvider implements Provider {
       startAt += values.length;
     }
     return { workspace: new URL(this.site).hostname, teams };
+  }
+
+  /** Who can be given the project's issues: Jira has no plainer list of a project's people. */
+  async people(projectId: string): Promise<readonly RemotePerson[]> {
+    const me = (await this.call('GET', '/rest/api/3/myself')) as { accountId?: string };
+    const out: RemotePerson[] = [];
+    for (let page = 0; page < 5; page++) {
+      const list = (await this.call('GET', `/rest/api/3/user/assignable/search?project=${encodeURIComponent(projectId)}&maxResults=100&startAt=${page * 100}`)) as Array<{ accountId: string; displayName?: string; active?: boolean; accountType?: string }>;
+      out.push(...list.filter((u) => u.active !== false && u.accountId !== me.accountId && (u.accountType ?? 'atlassian') === 'atlassian').map((u) => ({ id: u.accountId, name: u.displayName || 'Someone' })));
+      if (list.length < 100) break;
+    }
+    return out;
   }
 
   async changed(projectId: string, since: number | undefined): Promise<readonly RemoteIssue[]> {

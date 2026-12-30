@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { type TeamEnvAsk, type TeamEnvChoice, type TeamEnvOffer, type TeamEnvShare, teamEnvDetail, teamEnvWords, teamOfferWords, teamShareDetail, teamShareWords, wantPlace, wantedKeys } from '@beluga/shared/team-env.js';
+import { codeMatesOf } from '@beluga/core/team/model.js';
 import { Icon } from '../../components/Icon.js';
 import { ActionsDropdown } from '../../components/SpecMenu.js';
 import { Button, IconButton, Tip } from '../../components/ui.js';
@@ -17,7 +18,7 @@ const SHOWN = 3;
 
 /** Whether a project's Environment has a team line to show (an ask, one of yours waiting, or Always on). */
 export function useTeamEnvLines(projectId: string): boolean {
-  return useApp((st) => (st.team.envAsks ?? NO_ASKS).some((a) => a.projectId === projectId) || (st.team.envOffers ?? NO_OFFERS).some((o) => o.projectId === projectId) || (st.team.envShares ?? NO_SHARES).some((x) => x.projectId === projectId) || Boolean(st.team.envAsked?.[projectId]) || (Boolean(st.team.teams[projectId]) && (st.team.envAlways ?? []).includes(projectId)));
+  return useApp((st) => (st.team.envAsks ?? NO_ASKS).some((a) => a.projectId === projectId) || (st.team.envOffers ?? NO_OFFERS).some((o) => o.projectId === projectId) || (st.team.envShares ?? NO_SHARES).some((x) => x.projectId === projectId) || Boolean(st.team.envAsked?.[projectId]) || (codeMatesOf(st.team, projectId).length > 0 && (st.team.envAlways ?? []).includes(projectId)));
 }
 
 /**
@@ -192,7 +193,7 @@ export function TeamEnvAsks({ projectId }: { projectId: string }) {
   const asks = useApp((st) => (st.team.envAsks ?? NO_ASKS).filter((a) => a.projectId === projectId), sameDeep);
   const offers = useApp((st) => (st.team.envOffers ?? NO_OFFERS).filter((o) => o.projectId === projectId), sameDeep);
   const asked = useApp((st) => st.team.envAsked?.[projectId], sameDeep);
-  const always = useApp((st) => Boolean(st.team.teams[projectId]) && (st.team.envAlways ?? []).includes(projectId));
+  const always = useApp((st) => codeMatesOf(st.team, projectId).length > 0 && (st.team.envAlways ?? []).includes(projectId));
   const shared = useApp((st) => (st.team.envShares ?? NO_SHARES).some((x) => x.projectId === projectId));
   if (!asks.length && !offers.length && !asked && !always && !shared) return null;
   const forget = (): void => void api.team.envForget(projectId).catch((err: unknown) => toast(client, err instanceof Error ? err.message : String(err), 'error'));

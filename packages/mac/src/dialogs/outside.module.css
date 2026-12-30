@@ -1,0 +1,143 @@
+/* Settings › Connections › Whales (OutsideSettings.tsx): a row for each app, and what is under it. */
+.app + .app {
+  border-top: 0.5px solid var(--hairline);
+}
+.app > :first-child {
+  gap: 12px;
+}
+.mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  color: var(--text);
+}
+.body {
+  padding: 0 16px 14px 52px;
+}
+.steps {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin: 0 0 14px;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+.step {
+  position: relative;
+  padding-left: 24px;
+  color: var(--text-2);
+  line-height: 1.45;
+  counter-increment: step;
+}
+.step::before {
+  content: counter(step);
+  position: absolute;
+  left: 2px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  cursor: default;
+}
+.link:hover {
+  text-decoration: underline;
+}
+.token {
+  width: 100%;
+  margin-bottom: 8px;
+}
+.bar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+}
+.as {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: 0.88rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.part {
+  padding-bottom: 12px;
+}
+.line {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.code {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin-top: 10px;
+  color: var(--text-3);
+  font-size: 0.88rem;
+}
+.code code {
+  color: var(--text);
+  font-size: 1.15rem;
+  letter-spacing: 0.08em;
+  user-select: text;
+}
+.code > span {
+  flex-basis: 100%;
+}
+.repos {
+  max-height: 230px;
+  margin: 4px 0 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.repos li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 34px;
+  padding-right: 2px;
+  color: var(--text-2);
+}
+.repos li[data-busy] {
+  opacity: 0.55;
+}
+.repos small {
+  display: block;
+  color: var(--text-3);
+  font-size: 0.85rem;
+}
+.repos small[data-trouble] {
+  color: var(--error);
+}
+.how {
+  margin: 0;
+  color: var(--text-2);
+  line-height: 1.5;
+}
+.how code {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--bg-hover);
+  color: var(--text);
+  font-size: 0.92em;
+  user-select: text;
+}
+.foot {
+  margin: -14px 4px 0;
+  color: var(--text-3);
+  font-size: 0.88rem;
+  line-height: 1.45;
+}

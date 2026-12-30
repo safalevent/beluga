@@ -1,0 +1,50 @@
+/* Add Whales to Slack… (WhalesToSlackSheet.tsx) */
+.first {
+  margin: 0 0 8px;
+  color: var(--text-2);
+  line-height: 1.45;
+}
+.list {
+  margin: 0 -8px;
+  padding: 0 0 6px;
+  list-style: none;
+}
+.whale {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 7px 8px;
+  border-radius: 9px;
+}
+.whale:not([data-off]):hover {
+  background: var(--bg-hover);
+}
+.whale[data-off] {
+  opacity: 0.6;
+}
+.whale > svg {
+  flex: none;
+}
+.whale input {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.words {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.words strong {
+  font-weight: 600;
+}
+.words span {
+  color: var(--text-2);
+  font-size: 0.9rem;
+  line-height: 1.4;
+}
+.words span[data-trouble] {
+  color: var(--text);
+}

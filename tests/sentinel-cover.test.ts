@@ -27,7 +27,7 @@ const stops: Array<() => void> = [];
 afterEach(() => stops.splice(0).forEach((stop) => stop()));
 
 /** A member's computer and the factory that covers for it: two engines, one clock, a link that can be cut. */
-function pair(start: number, o: { readonly tz?: string; readonly file?: string; readonly packageMax?: number; /** What the factory answers, changed on its way. */ readonly lies?: (method: string, value: unknown) => unknown; readonly there?: Partial<SentinelsDeps>; readonly here?: Partial<SentinelsDeps>; readonly answer?: (a: Asked) => string | undefined; /** The factory comes before the computer. */ readonly first?: boolean } = {}) {
+function pair(start: number, o: { readonly tz?: string; readonly file?: string; readonly packageMax?: number; /** What the factory answers, changed on its way. */ readonly lies?: (method: string, value: unknown) => unknown; readonly there?: Partial<SentinelsDeps>; readonly here?: Partial<SentinelsDeps>; readonly answer?: (a: Asked) => string | undefined; /** The factory comes before the computer. */ readonly first?: boolean; /** Its Beluga is older: it doesn't know this trigger. */ readonly unknown?: string } = {}) {
   const clock = { t: start };
   const link = { up: true };
   const has = { v: 'one' };
@@ -71,6 +71,7 @@ function pair(start: number, o: { readonly tz?: string; readonly file?: string; 
     call: async (_f, method, args) => {
       if (!link.up) throw new Error('No link');
       const raw = JSON.parse(JSON.stringify(args)) as unknown[];
+      if (method === 'sentinel.coverSay' && o.unknown && JSON.stringify(raw).includes(`"kind":"${o.unknown}"`)) throw new Error('Bad arguments for sentinel.coverSay: Invalid input');
       if (method === 'sentinel.coverTake') asked.push(raw[0] as string[]);
       if (method === 'sentinel.coverSay') said.push(CoverSay.parse(raw[0]) as unknown as CoverSayOf);
       const value = method === 'sentinel.coverSay' ? there.say(ME.id, ME.name, said.at(-1)!) : method === 'sentinel.coverTake' ? there.take(ME.id, raw[0] as string[]) : there.chunk(raw[0] as string, raw[1] as number);
@@ -153,6 +154,16 @@ describe('the factory takes over, and gives back', () => {
     expect(p.runsThere(s.id)).toEqual([]);
     expect(p.runs(s.id)).toHaveLength(3);
     expect(p.runs(s.id)[2]!.on).toBeUndefined();
+  });
+
+  it('a factory with an older Beluga covers the ones it can read, and leaves the one it can’t', async () => {
+    const p = pair(at('02T08:00'), { unknown: 'linear' });
+    const s = p.make(look);
+    const newer = p.make({ ...look, name: 'Assigned to me', trigger: { kind: 'linear', what: 'assigned' } });
+    await p.home.beat();
+    await p.home.beat();
+    expect(p.there.engine.get(s.id)).toBeDefined();
+    expect(p.there.engine.get(newer.id)).toBeUndefined();
   });
 
   it('its scripts and notes go along, and what it changed there comes back with the run', async () => {

@@ -361,11 +361,14 @@ export function describeSentinels(items: readonly Sentinel[], extra: (s: Sentine
 export function howSentinelsWork(others: readonly Sentinel[], recipes: readonly Recipe[]): string[] {
   const kinds = (Object.keys(STEP_INFO) as StepKind[]).filter(stepAvailable);
   return [
-    'When it runs: schedule (every: minutes with minutes 1 | 5 | 10 | 15 | 30 on the clock, hours | day | other-day | week | month, at "HH:MM",',
-    'days for week, day for month; a frequent one with an agent step uses the plan fast: prefer 15 or 30 minutes, or set limits.perDay), manual (only when',
+    'When it runs: schedule (every: minutes with minutes 1 | 5 | 10 | 15 | 30 on the clock, hours | day | other-day | week | month | cron, at "HH:MM",',
+    'days for week, day for month, cron as five fields for cron; a frequent one with an agent step uses the plan fast: prefer 15 or 30 minutes, or set limits.perDay), manual (only when',
     `the user presses Run), after (another whale’s run ends: on success, failure or always${others.length ? `; the others: ${others.map((o) => `${fence(o.name)} (${o.id})`).join(', ')}` : ''}),`,
     'or an event: beluga (what: task-done | pr-opened | pr-merged | milestone-passed | claude-finished | friend-asks), github (the project’s',
-    'repository, polled; what: issue-opened | issue-labelled with label | pr-opened | workflow-failed | deployment-failed), stripe (the',
+    'repository, polled; what: issue-opened | issue-labelled with label | pr-opened | workflow-failed | deployment-failed | commented | mentioned |',
+    'reviewed | pushed with branch | pr-labelled with label | checks-finished with result | pr-conflict | pr-merged | security-alert; skipOwn leaves',
+    'out what the user’s own account did), linear (what: assigned | mentioned | new-issue | state with state; team), mail (provider, user, password',
+    'as the $NAME of a variable, from, subject), calendar (url as the $NAME of a variable, before in minutes, match, allDay), stripe (the',
     'project’s Stripe from Earnings; what: payment-failed | subscription-started | subscription-ended | dispute-opened | refund), uptime',
     '(url, minutes 1 | 5 | 15, expect a status; fires when it goes down and when it’s back), sentry (org, project, what: new-issue |',
     'regression | spike; needs $SENTRY_TOKEN), webhook (its URL is on the whale’s page; signature github | stripe), computer (what happens on',

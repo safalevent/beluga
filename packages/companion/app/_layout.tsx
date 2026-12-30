@@ -35,6 +35,8 @@ const stack = () => ({
   ...(Platform.OS === 'ios' ? { animation: 'default' as const, fullScreenGestureEnabled: true, keyboardHandlingEnabled: true } : { animation: 'slide_from_right' as const }),
 });
 
+const page = { animation: 'slide_from_bottom' as const, ...(Platform.OS === 'ios' ? { presentation: 'fullScreenModal' as const } : {}) };
+
 /** The app: one store (lib/store.ts), a stack of screens over the tabs, toasts on top. */
 export default function Root() {
   const scheme = useScheme();
@@ -104,8 +106,9 @@ export default function Root() {
             <Stack.Screen name="ask" options={{ presentation: 'transparentModal', animation: 'none', contentStyle: { backgroundColor: 'transparent' } }} />
             <Stack.Screen name="viewer" options={{ presentation: 'transparentModal', animation: 'none', contentStyle: { backgroundColor: 'transparent' } }} />
             <Stack.Screen name="need/[id]" options={{ presentation: 'transparentModal', animation: 'none', contentStyle: { backgroundColor: 'transparent' } }} />
-            <Stack.Screen name="reader" options={{ animation: 'slide_from_bottom' }} />
-            <Stack.Screen name="document" options={{ animation: 'slide_from_bottom' }} />
+            {/* Opened from the viewer too, which is a modal: iOS then shows a pushed page as a lowered card, so there it is full screen. */}
+            <Stack.Screen name="reader" options={page} />
+            <Stack.Screen name="document" options={page} />
             <Stack.Screen name="data" options={{ animation: 'fade_from_bottom' }} />
           </Stack>
           <Toasts />

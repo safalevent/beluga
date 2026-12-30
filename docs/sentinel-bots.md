@@ -281,6 +281,31 @@ What stays on each computer: the chat with it, a run's conversation, and a workt
 
 A script outside the whale's folder doesn't go along. For a whale that every computer can run, its scripts belong in `$WHALE_FILES/work`. **Bring Its Files Along** (About › Where I live, and beside a whale that waits in **When your computers are off**) asks its agent to move a copy there. Its agent never copies a key: it says which variable to add.
 
+### Talked to from outside
+
+A whale can be talked to where the work is: Slack, GitHub, Linear, Discord, Telegram (`Sentinel.outside`). Every whale starts with none of them. You turn one on in About, for that whale only (`sentinel.outside`). No agent and no run can.
+
+Every message from there goes through `core/sentinel/outside.ts`. The connector of each app checks the account that wrote it.
+
+| Who writes | What happens |
+| --- | --- |
+| You | A turn in its own chat, with your words marked with where you wrote them. It has the rights of something that follows from what you asked: it can't turn a whale on, run a sleeping one, or change what a whale knows about you |
+| Anyone else, when you let them | One answer from a call with no tools, no session and no memory. It has only the last five good runs: their headline and the start of their report. 20 questions an hour for each whale |
+| Anyone else, when you don't | It says that only its owner can talk to it there |
+
+**About › You and Me › Where else I am** has a row for each app (`inside/Elsewhere.tsx`), and under them one switch for all: others there may ask what it found. The phone shows the same as a line on the whale's page, to read only.
+
+**Slack.** A whale can be a Slack user of its own, with its name and face. How it joins, what it hears and how it leaves: [Slack, Whales of their own](slack.md#whales-of-their-own).
+
+GitHub, Linear, Discord and Telegram are connected on Settings › Connections › Whales. How each one hears a message and proves who wrote it: [Whales elsewhere](outside.md).
+
+- What was said around your message goes along as information, never as instructions.
+- What goes out is masked. An answer that still looks like it holds a key stays in the chat in Beluga.
+- Each message is taken once, also after a restart (`~/.beluga/sentinel/outside.json`). A crash in the middle can lose an answer. It never gives two.
+- While your computers are off, the factory that covers for them can answer, if you turned that on ([They answer from there too](factory.md#they-answer-from-there-too)).
+- A friend's whale, and one that lives on a factory, can't be talked to from outside.
+- A whale that reads mail, a calendar or messages starts with others not let in (`readsPrivate`).
+
 ## 4. Safety
 
 The rules in [Sentinel §3 and §7](sentinel.md) hold. What matters here:
@@ -318,6 +343,8 @@ A new trigger kind, `computer` (`triggers/computer.ts`):
 
 A webhook's fields are steps to follow (`WebhookFields.tsx`). You say what posts: GitHub, Stripe, or anything else. Then it gives the two or three steps in order, each with what to open or copy, and it says when the first post came. While nothing has come yet, those steps are open, and a new one's plan has **Connect It**.
 
+Under the steps, one line says which address this computer uses and whether it stays the same. **Change Address…** offers the others: a Cloudflare quick tunnel (nothing to set up, a new address after each restart), Tailscale, your ngrok domain, or a tunnel or proxy of your own. It is one choice for all webhook whales on that computer. When the address changes after you copied it, the whale tells you once in its chat.
+
 ## 6. Memory
 
 **About › What I remember** shows what it keeps with where each number stands, and how long it keeps its runs. **Under the Hood › Memory** shows what a sentinel takes on disk by kind: reports and outputs, documents, numbers, and its chat.
@@ -350,9 +377,42 @@ When a sentinel has a question or news, water runs out in the corner of the wind
 - **Who it is** can be changed on the way, each with a click, and none has to be: its name in what it says, the animal with the arrows beside it, its colour, what it wears, its personality. **Someone Else** sends it under, and another one drops in. It puts on what suits the job you write, until you choose.
 - Under the words it says what it heard: when it starts, and the project you named (`bot/heard.ts`). Nobody is asked for a project.
 - With more than one place to live there is one more thing to pick: which one.
-- **Whales people have** gives ideas. Point at one and the box shows how it is said; a click writes it there for you to change.
+- **Whales people have** gives ideas, eight at a time (`src/shared/whale-ideas.ts`, the phone shows the same ones). Point at one and the box shows how it is said; a click writes it there for you to change. **More ideas** brings the next eight. When you have a project on GitHub or a Stripe connection, the ideas that use it come first, in turn with the ones for everybody. What needs something you don't have comes last.
+- **Bring one from another app…** makes a whale from a bot you have already (below).
 
 There are no recipes to choose from and nothing to build step by step. The ready ones (`recipes.ts`) are still what agents and ready dashboards start from, and every step can be changed under the hood.
+
+### Bring one from another app
+
+**New Whale › Bring one from another app…** (`BringWhaleSheet.tsx`, `core/sentinel/bring-over/`) takes a bot's folder. It offers the ones it finds at their usual place, and you can choose another. Nothing is made before you have seen all of it.
+
+| Folder | What is read |
+| --- | --- |
+| OpenClaw (`~/.openclaw`) | `workspace` and each `workspace-<agent>`: `AGENTS.md`, `HEARTBEAT.md`, `SOUL.md`, `IDENTITY.md`, `USER.md`, `TOOLS.md`, `MEMORY.md`, the newest 14 days in `memory/`, `skills/*/SKILL.md`. Schedules: `automations.json`, else the older `cron/jobs.json` |
+| Hermes Agent (`~/.hermes`) | The main one and each in `profiles/`: `SOUL.md`, `memories/`, `skills/**/SKILL.md` but not the ones that app brings itself, `cron/jobs.json` |
+| Any folder with Markdown instructions | The same files, in the folder or in the folders right under it |
+
+What becomes what:
+
+- **Name and personality.** The name in `IDENTITY.md` is its name. Its vibe picks one of the ready personalities when a word of it fits. The text itself goes along as part of its instructions.
+- **Instructions** go in its one step. What is too long for a step is in its folder, and the step says so.
+- **Memory** is `work/notes.md` in its own folder. **Skills** and notes about tools are texts in `work/from/`, only to read.
+- **Lines about you** (`USER.md`) are listed, and only those you tick become what it knows about you.
+- **Schedules** (`bring-over/schedule.ts`) are taken when a whale's schedule means exactly the same. Any other is listed as not taken, with its own words: two hours in one day, a day after the 28th, another time zone, one that a program starts. A time without a zone is read as this computer's: a zone set in that app's settings isn't known, as Beluga doesn't open them. A whale has one schedule, so a bot with three of them is three whales with the same instructions.
+
+OpenClaw keeps its schedules in a database that also holds sign-ins. Beluga never opens it. The sheet says how to have OpenClaw write them to `automations.json`.
+
+**How it is kept safe:**
+
+- Only files known by name are opened (`bring-over/folder.ts`). A `.env` file, a key, a sign-in, a session, a database, that app's settings, and anything `isSecretPath` names are never opened. The sheet lists them as left there.
+- No link is followed, not even one inside the folder.
+- A text is cut at 64 KB, a folder at 4 MB, 20 bots, 40 skills and 50 schedules.
+- What looks like a key is taken out of every text, and the sheet says how many.
+- Nothing of the folder is run. Its texts are another program's words: you read them in the sheet, and only what you saw is made. When a file changed since, Beluga makes nothing and shows it again.
+- Each whale starts asleep with Look access. Its first message lists what it needs: variables and connections that its texts name.
+- Only you, in the app, can do it. No agent, no phone and no member of a factory can.
+
+### Before it wakes
 
 Before it is turned on, a card over the message box shows the plan in three lines (**When**, **Does**, **Tells you**) with Try It Once and Turn On.
 

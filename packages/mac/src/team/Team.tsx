@@ -1,4 +1,5 @@
-import { OFFER_DETAIL, andNames, knockOf, knockWords, myKnockOn, myKnockWords, offerWords, teamShareChoices, ownPlaceWords, teammateOn, teammatesOf, waitingDetail, waitingOn, waitingWords, workingOn, workingWords } from '@beluga/core/team/model.js';
+import { andNames, knockOf, knockWords, myKnockOn, myKnockWords, offerDetail, offerWords, teamShareChoices, ownPlaceWords, teammateOn, teammatesOf, waitingDetail, waitingOn, waitingWords, workingOn, workingWords } from '@beluga/core/team/model.js';
+import { PROVIDER_INFO } from '@beluga/core/board/model.js';
 import * as Popover from '@radix-ui/react-popover';
 import { type ReactNode, useState } from 'react';
 import { useActions } from '../lib/actions.js';
@@ -8,6 +9,7 @@ import { ActionsDropdown, type ActionItem } from '../components/SpecMenu.js';
 import { Avatar, Button, IconButton, Tip } from '../components/ui.js';
 import { AvatarStack } from '../network/Avatars.js';
 import { toast, useApi, useApp, useBeluga } from '../lib/beluga.js';
+import { openSheet } from '../lib/sheets.js';
 import { sameDeep } from '../lib/stable.js';
 import { offerSent, shownState } from '../network/net-model.js';
 import { answerOffer } from '../network/use-net.js';
@@ -17,7 +19,7 @@ import s from './team.module.css';
 
 /**
  * Team boards on the Mac (core/team): the offer to team up with a friend on the same GitHub
- * repository (one main action, Team Up; Not Now behind •••), the teammates' avatars on a project,
+ * repository or tracker project (one main action, Team Up; Not Now behind •••), the teammates' avatars on a project,
  * and who's working on a task.
  */
 
@@ -26,6 +28,9 @@ function useSay(): (p: Promise<unknown>) => void {
   const { client } = useBeluga();
   return (p) => void p.catch((err: unknown) => toast(client, err instanceof Error ? err.message : String(err), 'error'));
 }
+
+/** Why a friend can be asked onto a project's team. */
+const hasWhat = (f: { readonly tracker?: true }): string => (f.tracker ? 'Syncs with the same tracker project' : 'Has this repository');
 
 /** Offers to team up on this project waiting on you (or on them, quietly). */
 export function TeamOffers({ projectId }: { projectId: string }) {
@@ -42,7 +47,7 @@ export function TeamOffers({ projectId }: { projectId: string }) {
             <Avatar name={o.name} id={o.peerId} size={26} />
             <div className={s.offerText}>
               <span className={s.offerTitle}>{offerWords(o)}</span>
-              <span className={s.offerDetail}>{o.state === 'asked' ? 'The team forms when they say yes too.' : OFFER_DETAIL}</span>
+              <span className={s.offerDetail}>{o.state === 'asked' ? 'The team forms when they say yes too.' : offerDetail(o)}</span>
             </div>
             {o.state === 'asked' ? null : (
               <Button size="small" variant="primary" icon="people" onClick={() => say(api.team.answer(o.peerId, o.projectId, true))}>
@@ -114,7 +119,7 @@ export function TeamCard({ projectId }: { projectId: string }) {
             <Avatar name={m.name} id={m.peerId} size={22} />
             <span className={s.teamWho}>
               <span className={s.teamName}>{m.name}</span>
-              <span className={s.teamSub}>{friend ? 'Friend' : 'On the team, not a friend yet'}</span>
+              <span className={s.teamSub}>{friend ? (m.tasksOnly ? 'Friend · tasks only' : 'Friend') : 'On the team, not a friend yet'}</span>
             </span>
             {friend ? null : theyAsked ? (
               <Button size="small" variant="primary" onClick={() => void answerOffer(client, m.peerId, m.name, true)}>
@@ -150,18 +155,22 @@ export function useTeamMenuItems(projectId: string): readonly ActionItem[] {
   const mates = useApp((st) => teammatesOf(st.team, projectId), sameDeep);
   const invitable = useApp((st) => st.team.teams[projectId]?.invitable ?? [], sameDeep);
   const teamUp = useApp((st) => st.team.teamUp?.[projectId] ?? [], sameDeep);
+  const sync = useApp((st) => st.board.sync?.[projectId], sameDeep);
   const api = useApi();
   const say = useSay();
+  // People on the tracker's project who aren't friends yet (BLG-1944).
+  const fromTracker: ActionItem[] = sync ? [{ label: `Invite from ${PROVIDER_INFO[sync.provider].label}…`, icon: 'link', onSelect: () => openSheet({ kind: 'task_sync', projectId, people: true }) }] : [];
   if (!mates.length) {
-    if (!teamUp.length) return [];
+    if (!teamUp.length) return fromTracker.map((i) => ({ ...i, separate: true }));
     return [
       {
         label: 'Team Up With',
         icon: 'people',
         separate: true,
-        submenu: teamUp.map((f) => ({ label: f.name, hint: f.state === 'asked' ? 'Asked' : 'Has this repository', disabled: f.state === 'asked', onSelect: () => say(api.team.answer(f.peerId, projectId, true)) })),
+        submenu: teamUp.map((f) => ({ label: f.name, hint: f.state === 'asked' ? 'Asked' : hasWhat(f), disabled: f.state === 'asked', onSelect: () => say(api.team.answer(f.peerId, projectId, true)) })),
         onSelect: () => undefined,
       },
+      ...fromTracker,
     ];
   }
   const invite: ActionItem[] = invitable.length
@@ -170,7 +179,7 @@ export function useTeamMenuItems(projectId: string): readonly ActionItem[] {
           label: 'Invite to Team',
           icon: 'plus',
           separate: true,
-          submenu: invitable.map((f) => ({ label: f.name, hint: f.state === 'asked' ? 'Invited' : 'Has this repository', disabled: f.state === 'asked', onSelect: () => say(api.team.answer(f.peerId, projectId, true)) })),
+          submenu: invitable.map((f) => ({ label: f.name, hint: f.state === 'asked' ? 'Invited' : hasWhat(f), disabled: f.state === 'asked', onSelect: () => say(api.team.answer(f.peerId, projectId, true)) })),
           onSelect: () => undefined,
         },
       ]
@@ -182,8 +191,8 @@ export function useTeamMenuItems(projectId: string): readonly ActionItem[] {
     submenu: mates.map((m) => ({ label: m.name, hint: m.indirect ? 'Through others' : undefined, onSelect: () => say(api.team.remove(projectId, m.peerId)) })),
     onSelect: () => undefined,
   };
-  const leave: ActionItem = { label: mates.length === 1 ? `Leave Team with ${mates[0]!.name}` : 'Leave Team', icon: 'people', separate: !invite.length, hint: mates.length > 1 ? `Off it for ${andNames(mates.map((m) => m.name))}; your tasks stay` : undefined, onSelect: () => say(api.team.leave(projectId)) };
-  return [...invite, leave, remove];
+  const leave: ActionItem = { label: mates.length === 1 ? `Leave Team with ${mates[0]!.name}` : 'Leave Team', icon: 'people', separate: !invite.length && !fromTracker.length, hint: mates.length > 1 ? `Off it for ${andNames(mates.map((m) => m.name))}; your tasks stay` : undefined, onSelect: () => say(api.team.leave(projectId)) };
+  return [...invite, ...fromTracker.map((i) => (invite.length ? i : { ...i, separate: true })), leave, remove];
 }
 
 /** "Ata is working on this" with their avatars, for a task, and Knock to Join on their worktree. */
@@ -217,7 +226,12 @@ export function WorkingOn({ issueId }: { issueId: string }) {
  * Then it says how it stands: waiting (Take Back), let in (Open), or not now (Knock Again).
  */
 export function KnockToJoin({ issueId }: { issueId: string }) {
-  const people = useApp((st) => workingOn(st.team, issueId).filter((p) => p.peerId !== st.selfId), sameDeep);
+  // Only who has the repository too: a teammate through the tracker shares the board, not the code.
+  const people = useApp((st) => {
+    const projectId = st.board.issues.find((i) => i.id === issueId)?.projectId;
+    const tasksOnly = new Set(projectId ? teammatesOf(st.team, projectId).filter((m) => m.tasksOnly).map((m) => m.peerId) : []);
+    return workingOn(st.team, issueId).filter((p) => p.peerId !== st.selfId && !tasksOnly.has(p.peerId));
+  }, sameDeep);
   const mine = useApp((st) => myKnockOn(st.team, issueId), sameDeep);
   const there = useApp((st) => Boolean(mine?.workspaceId && st.shared.some((w) => w.id === mine.workspaceId && w.owner === mine.peerId)));
   const api = useApi();

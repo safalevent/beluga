@@ -70,6 +70,11 @@ function Hero({ s, bot, running, onRun, onWake }: { s: SentinelPageView; bot: Bo
           </T>
         </View>
       ) : null}
+      {s.elsewhere?.length ? (
+        <T v="caption" style={{ paddingHorizontal: 4 }}>
+          {s.elsewhere.join(' · ')}
+        </T>
+      ) : null}
       <View style={{ flexDirection: 'row', gap: 10 }}>
         {s.chat ? (
           <View style={{ flex: 1 }}>

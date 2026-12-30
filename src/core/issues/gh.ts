@@ -17,9 +17,12 @@ export const COMMENTS_PAGE = 100;
 export const MAX_COMMENT = 60_000;
 
 /** The GitHub CLI: `gh`, or BELUGA_GH (the Mac app's end-to-end tests point it at a stand-in). */
-export const runGhCli: GhRunner = (args) =>
+export const runGhCli: GhRunner = (args) => runGhWith({}, args);
+
+/** The same on a sign-in of its own (`env`: a factory's member's, never the factory's). */
+export const runGhWith = (env: Readonly<Record<string, string>>, args: readonly string[]): Promise<string> =>
   new Promise((resolve, reject) => {
-    execFile(...runnable(belugaEnv('GH') || 'gh', args), { windowsHide: true, timeout: 30_000, maxBuffer: 16 * 1024 * 1024, env: { ...process.env, GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1' } }, (err, stdout, stderr) =>
+    execFile(...runnable(belugaEnv('GH') || 'gh', args), { windowsHide: true, timeout: 30_000, maxBuffer: 16 * 1024 * 1024, env: { ...process.env, ...env, GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1' } }, (err, stdout, stderr) =>
       err ? reject(new Error((stderr || err.message).trim())) : resolve(stdout),
     );
   });

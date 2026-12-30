@@ -37,7 +37,21 @@ export const SyncEntry = z.object({
   /** Its numbers: each one's name and when it last kept something. */
   metrics: z.array(z.tuple([z.string().max(80), z.number()])).max(200),
 });
-export const SyncList = z.object({ v: z.literal(1), items: z.array(SyncEntry).max(500) });
+export const SyncList = z.object({ v: z.literal(1), items: z.array(z.unknown()).max(500) });
+/** Its entries, each read alone: one from a factory with a newer Beluga (a trigger this one doesn't know) takes none of the others with it. `unread`: those, by id. */
+export function syncEntries(items: readonly unknown[]): { readonly entries: readonly SyncEntryOf[]; readonly unread: readonly string[] } {
+  const entries: SyncEntryOf[] = [];
+  const unread: string[] = [];
+  for (const raw of items) {
+    const read = SyncEntry.safeParse(raw);
+    if (read.success) entries.push(read.data as unknown as SyncEntryOf);
+    else {
+      const named = z.object({ sentinel: z.object({ id }) }).safeParse(raw);
+      if (named.success) unread.push(named.data.sentinel.id);
+    }
+  }
+  return { entries, unread };
+}
 export const SyncRuns = z.array(z.object({ run: SavedRunSchema, report: z.string().optional(), outputs: z.array(z.string().nullable()).optional() })).max(SYNC_RUNS_MAX);
 
 export interface SyncEntryOf {
@@ -102,6 +116,9 @@ function withoutInsides(step: Step): Step {
 /** When it runs, for a teammate: an address says its host only (its path can hold a key). */
 function triggerFor(t: Trigger): Trigger {
   if (t.kind === 'uptime') return { ...t, url: `https://${hostOf(t.url).replace(/^.*@/, '')}` };
+  // Whose mail, from whom and about what is its owner's own business, and so is a calendar.
+  if (t.kind === 'mail') return { kind: 'mail', provider: t.provider, user: '', password: '' };
+  if (t.kind === 'calendar') return { kind: 'calendar', url: '', ...(t.before !== undefined ? { before: t.before } : {}) };
   // The one it follows is its owner's too: its id means nothing to them.
   return t.kind === 'after' ? { ...t, sentinelId: 'another' } : t;
 }

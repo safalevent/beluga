@@ -80,10 +80,11 @@ export class TeamKnocks implements TeamPart {
     const on = workingOn(this.deps.store.getState().team, issueId).filter((p) => p.peerId !== self);
     const to = peerId ?? on[0]?.peerId;
     if (!to) throw new Error('No teammate is working on that task right now');
-    const link = this.team.linksOf(issue.projectId).find((l) => l.peerId === to);
+    const link = this.team.repoLinksOf(issue.projectId).find((l) => l.peerId === to);
     // You knock on friends only (BLG-510): friends on one team link up by themselves, someone else is a friend request away.
     if (!link) {
       const name = this.team.nameOf(to);
+      if (this.team.linksOf(issue.projectId).some((l) => l.peerId === to)) throw new Error(`You and ${name} share this board through the tracker, not its repository, so you can’t join their worktree`);
       if (!this.team.membersOf(issue.projectId).some((m) => m.peerId === to)) throw new Error(`${name} isn’t on this project’s team`);
       throw new Error(this.team.deps.mesh.isFriend(to) ? `Connecting you and ${name} on this team. Knock again in a moment` : `You can knock on friends only. Add ${name} as a friend from their profile first`);
     }
@@ -258,7 +259,7 @@ export class TeamKnocks implements TeamPart {
 
   private linkWith(peerId: string, issueId: string): TeamLink | undefined {
     const projectId = this.deps.board.get(issueId)?.projectId;
-    return this.team.allLinks().find((l) => l.peerId === peerId && (!projectId || l.projectId === projectId));
+    return this.team.repoLinks().find((l) => l.peerId === peerId && (!projectId || l.projectId === projectId));
   }
 
   private load(): void {

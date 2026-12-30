@@ -1,3 +1,4 @@
+import { OUTSIDE_NAMES } from '@beluga/shared/outside.js';
 import { type ReactNode, createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { FactoryInviteCard } from '../factory/join/FactoryInviteCard.js';
 import type { LogItem, ShellItem } from '@beluga/core/store.js';
@@ -229,7 +230,7 @@ export const ChatRow = memo(function ChatRow({ item, continued, ends = true, min
   const wsId = own && item.channel.startsWith('ws:') ? item.channel.slice(3) : undefined;
   const kind = useApp((st) => (wsId ? findWorkspace(st.projects, wsId)?.kind : undefined));
   // A pending changes task (Plastic) has no changeset to go back to: the files stay.
-  const editable = Boolean(wsId) && (kind === 'worktree' || kind === 'chat') && !steer && !item.via && !item.fromApp;
+  const editable = Boolean(wsId) && (kind === 'worktree' || kind === 'chat') && !steer && !item.via && !item.fromApp && !item.outside;
   const [editing, setEditing] = useState(false);
   // Emoji reactions (BLG-702): the button a hover shows, and the chips under the message.
   const reactions = useChatReactions(item, own);
@@ -243,6 +244,7 @@ export const ChatRow = memo(function ChatRow({ item, continued, ends = true, min
           {editing ? null : reactions.button}
           <div className={s.body}>
             {item.via ? <div className={s.sentBy} data-sent-by={item.via.id}>Sent by {item.via.name}</div> : null}
+            {item.outside ? <div className={s.sentBy} data-sent-by-app={item.outside.app}>You{item.outside.where ? ` in ${item.outside.where}` : ''} on {OUTSIDE_NAMES[item.outside.app]}{item.outside.on ? ` · heard on ${item.outside.on}` : ''}</div> : null}
             {item.fromApp ? <div className={s.sentBy} data-sent-by-app={item.fromApp}>Sent by the {item.fromApp} app</div> : null}
             {editing && wsId ? (
               <EditPrompt wsId={wsId} lineId={item.id} text={item.text} worktree={kind === 'worktree'} onClose={() => setEditing(false)} />
@@ -297,6 +299,7 @@ export const ChatRow = memo(function ChatRow({ item, continued, ends = true, min
                 {prefs.timestamps ? <span className={s.time}>{time(item.ts)}</span> : null}
               </div>
             )}
+            {item.outside ? <div className={cx(s.sentBy, s.sentByTheirs)} data-sent-by-app={item.outside.app}>{item.outside.where ? `In ${item.outside.where} on` : 'On'} {OUTSIDE_NAMES[item.outside.app]}{item.outside.on ? ` · heard on ${item.outside.on}` : ''}</div> : null}
             {item.via ? <div className={cx(s.sentBy, s.sentByTheirs)} data-sent-by={item.via.id}>Sent by {item.via.name}</div> : null}
             {text ? (
               <div className={cx(s.theirBubble, ends && s.theirTail)}>

@@ -44,6 +44,7 @@ import { PlanDecisions } from '../plans/decisions.js';
 import { roleAgent } from '../plans/model.js';
 import { AutopilotStandIn } from '../autopilot/stand-in.js';
 import { launchTeam } from '../team/launch.js';
+import { trackerRec } from '../team/tracker-key.js';
 import { BRAKE_WINDOW_MS, TeamBoardSync } from '../team/board-sync.js';
 import { TeamAssign } from '../team/assign.js';
 import { TeamContext } from '../team/context-share.js';
@@ -176,12 +177,13 @@ export function launchBoard(host: BoardHost): () => void {
   });
   attachAfterDeploy(session, afterDeploy);
   afterDeploy.start();
-  // Two-way sync with Linear or Jira, per project. The demo has pretend ones and keeps keys in memory only;
-  // BELUGA_LINEAR_API and BELUGA_JIRA_API point the real ones at a fake tracker.
+  // Two-way sync with Linear, Jira or YouTrack, per project. The demo has pretend ones and keeps keys in memory only;
+  // BELUGA_LINEAR_API, BELUGA_JIRA_API and BELUGA_YOUTRACK_API point the real ones at a fake tracker.
   const linearBase = belugaEnv('LINEAR_API');
   const jiraBase = belugaEnv('JIRA_API');
-  const pretend = host.demo ? { linear: demoTracker('linear'), jira: demoTracker('jira') } : undefined;
-  const sync = new TaskSync({ store, board, ...(pretend ? { file: null, provider: (kind) => pretend[kind] } : {}), ...(linearBase ? { linear: { base: linearBase } } : {}), ...(jiraBase ? { jira: { base: jiraBase } } : {}) });
+  const youtrackBase = belugaEnv('YOUTRACK_API');
+  const pretend = host.demo ? { linear: demoTracker('linear'), jira: demoTracker('jira'), youtrack: demoTracker('youtrack') } : undefined;
+  const sync = new TaskSync({ store, board, ...(pretend ? { file: null, provider: (kind) => pretend[kind] } : {}), ...(linearBase ? { linear: { base: linearBase } } : {}), ...(jiraBase ? { jira: { base: jiraBase } } : {}), ...(youtrackBase ? { youtrack: { base: youtrackBase } } : {}) });
   attachSync(session, sync);
   sync.start();
   // Plans: drafted in a conversation, approved onto the board, run milestone by milestone.
@@ -261,6 +263,11 @@ export function launchBoard(host: BoardHost): () => void {
     store,
     dir: host.demo ? null : dir,
     repoOf: async (id) => (host.demo ? (projectOf(id) ? demoRepo(projectOf(id)!.name) : undefined) : session.workspaces?.mainSync.githubRepo(id)),
+    // And friends whose board syncs with the same Linear team, Jira or YouTrack project (BLG-1942).
+    trackerOf: (id) => {
+      const tracked = sync.tracked(id);
+      return tracked && trackerRec(tracked);
+    },
     // Friends on the same Plastic repository too.
     plasticOf: async (id) => (host.demo ? undefined : session.workspaces?.manager.plasticTeamRepo(id)),
     notify: (e) => session.notifier.notify(e),

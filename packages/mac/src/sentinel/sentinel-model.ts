@@ -1,8 +1,11 @@
+import type { AddressKind } from '@beluga/core/sentinel/webhook-ways.js';
 import { silentOf } from '@beluga/core/sentinel/last-heard.js';
+import { CALENDAR_BEFORE, CALENDAR_VARIABLE, MAIL_VARIABLE } from '@beluga/core/sentinel/triggers/kinds.js';
 import { NEEDS_GITHUB } from '@beluga/shared/copy-choice.js';
 import {
   type BotAsk,
   type Access,
+  type LinearTrigger,
   type AfterTrigger,
   type BelugaTrigger,
   type GitHubTrigger,
@@ -87,6 +90,9 @@ export const TRIGGER_ICON: Readonly<Record<TriggerKind, IconName>> = {
   webhook: 'link',
   plastic: 'commit',
   computer: 'laptop',
+  linear: 'task',
+  mail: 'inbox',
+  calendar: 'calendar',
 };
 
 export const STEP_ICON: Readonly<Record<StepKind, IconName>> = {
@@ -352,6 +358,14 @@ export function withEvery(t: ScheduleTrigger, every: ScheduleEvery): ScheduleTri
   return base;
 }
 
+/** The same times as a cron expression, to go on from. */
+export function asCron(t: ScheduleTrigger): ScheduleTrigger {
+  const [h = 7, m = 0] = t.at.split(':').map(Number);
+  const days = t.every === 'week' ? (t.days?.length ? t.days : [1]).join(',') : '*';
+  const cron = t.every === 'minutes' ? `*/${t.minutes ?? 30} * * * *` : t.every === 'hours' ? `${m} ${(t.hours ?? 1) === 1 ? '*' : `*/${t.hours}`} * * *` : `${m} ${h} ${t.every === 'month' ? (t.day ?? 1) : '*'} * ${days}`;
+  return { kind: 'schedule', every: 'cron', at: t.at, cron, missed: t.missed };
+}
+
 /** The "How often" segment a schedule shows under: every few minutes and every few hours share "Through the day". */
 export const everySegment = (t: ScheduleTrigger): ScheduleEvery => (t.every === 'minutes' ? 'hours' : t.every);
 
@@ -406,13 +420,16 @@ const TRIGGER_HINT: Readonly<Record<TriggerKind, string>> = {
   manual: 'Run Now, here or from your phone',
   after: 'When another whale’s run ends',
   beluga: 'A task is done, a pull request opens, an agent finishes…',
-  github: 'An issue, a pull request, a failed workflow or deployment',
+  github: 'An issue, a pull request, a comment, a review, a push, checks',
   stripe: 'A failed payment, a subscription, a dispute, a refund',
   uptime: 'A site stops answering, and when it’s back',
   sentry: 'A new issue, a regression, a spike',
   webhook: 'Its own URL: GitHub, Stripe or anything that posts',
   plastic: 'A new changeset on a Plastic branch',
   computer: 'It wakes, a file lands in a folder, an app opens, the battery is low',
+  linear: 'An issue assigned to you, a mention, a new issue, a new state',
+  mail: 'Gmail, iCloud, Fastmail or any IMAP server; it only reads',
+  calendar: 'Some minutes before an event starts',
 };
 
 /** A trigger of another kind, with what it needs filled in (an uptime starts on the project's site when it has one; one time, at the next whole hour). */
@@ -443,6 +460,12 @@ export function triggerOfKind(kind: TriggerKind, was: Trigger, now = Date.now())
       return { kind: 'plastic', minutes: 2, skipOwn: true };
     case 'computer':
       return { kind: 'computer', what: 'file-added', folder: '~/Downloads' };
+    case 'linear':
+      return { kind: 'linear', what: 'assigned' };
+    case 'mail':
+      return { kind: 'mail', provider: 'gmail', user: '', password: MAIL_VARIABLE };
+    case 'calendar':
+      return { kind: 'calendar', url: CALENDAR_VARIABLE, before: CALENDAR_BEFORE };
   }
 }
 
@@ -469,6 +492,22 @@ export const GITHUB_CARDS: ReadonlyArray<EventCard<GitHubTrigger['what']>> = [
   { value: 'issue-labelled', label: 'An issue gets a label', line: 'Like “bug”, or any label', icon: 'tag' },
   { value: 'pr-opened', label: 'A pull request opens', line: 'Yours or anyone’s', icon: 'pr' },
   { value: 'deployment-failed', label: 'A deployment fails', line: 'Its latest status says failed', icon: 'globe' },
+  { value: 'commented', label: 'Someone comments', line: 'On an issue or a pull request', icon: 'chat' },
+  { value: 'mentioned', label: 'Someone mentions you', line: 'In an issue, a pull request or a comment', icon: 'person' },
+  { value: 'reviewed', label: 'A review comes in', line: 'Approved, changes asked for, or comments', icon: 'review' },
+  { value: 'checks-finished', label: 'Checks finish', line: 'On a pull request: passed or failed', icon: 'check' },
+  { value: 'pr-conflict', label: 'A merge conflict comes up', line: 'On an open pull request', icon: 'branch' },
+  { value: 'pr-labelled', label: 'A pull request gets a label', line: 'Like “ready”, or any label', icon: 'tag' },
+  { value: 'pr-merged', label: 'A pull request merges', line: 'Yours or anyone’s', icon: 'merge' },
+  { value: 'pushed', label: 'Someone pushes', line: 'To the default branch, or one you name', icon: 'commit' },
+  { value: 'security-alert', label: 'A security alert comes up', line: 'From Dependabot or code scanning', icon: 'lock' },
+];
+
+export const LINEAR_CARDS: ReadonlyArray<EventCard<LinearTrigger['what']>> = [
+  { value: 'assigned', label: 'Assigned to you', line: 'Someone gives you an issue', icon: 'person' },
+  { value: 'mentioned', label: 'You are mentioned', line: 'In an issue or a comment', icon: 'chat' },
+  { value: 'new-issue', label: 'A new issue', line: 'Anyone opens one', icon: 'issue' },
+  { value: 'state', label: 'An issue moves', line: 'To a state you name, or any', icon: 'arrowRight' },
 ];
 
 export const STRIPE_CARDS: ReadonlyArray<EventCard<StripeTrigger['what']>> = [
@@ -496,7 +535,7 @@ export const COMPUTER_CARDS: ReadonlyArray<EventCard<ComputerEvent>> = [
   { value: 'disk-low', label: 'The disk is nearly full', line: 'Less free than you say', icon: 'alert' },
 ];
 
-/** The cards each event kind shows (uptime and webhook have fields, not choices). */
+/** The cards each event kind shows (uptime, webhook, mail and calendar have fields, not choices). */
 export function eventCards(kind: TriggerKind): ReadonlyArray<EventCard> | undefined {
   switch (kind) {
     case 'beluga':
@@ -509,6 +548,8 @@ export function eventCards(kind: TriggerKind): ReadonlyArray<EventCard> | undefi
       return SENTRY_CARDS;
     case 'computer':
       return COMPUTER_CARDS;
+    case 'linear':
+      return LINEAR_CARDS;
     default:
       return undefined;
   }
@@ -535,6 +576,8 @@ export function eventSentence(t: Trigger, where: { readonly project?: string; re
     }
     case 'github': {
       const repo = where.repo ?? 'the project’s repository';
+      const more = GITHUB_SAYS[t.what];
+      if (more) return `Beluga asks GitHub about ${repo} ${every(t.minutes ?? 2)} with gh. ${more} What was there before it was on never fires, and what one of its own runs did never starts it again.`;
       const what =
         t.what === 'workflow-failed'
           ? 'a workflow run failed, the run starts with its failed jobs, the first failing step and the end of its log'
@@ -571,10 +614,29 @@ export function eventSentence(t: Trigger, where: { readonly project?: string; re
               : t.what === 'battery-low'
                 ? 'Once, until it has been charged again.'
                 : undefined;
+    case 'linear':
+      return `Beluga asks Linear every 2 minutes, with the key the project’s board syncs with, else $LINEAR_API_KEY. ${t.what === 'assigned' || t.what === 'mentioned' ? 'What you do yourself never starts it.' : t.what === 'state' ? 'Each move starts a run with the issue, and the states it went from and to.' : 'Each new issue starts a run with its title, words and team.'}`;
+    case 'mail':
+      return 'Beluga looks every 2 minutes and only reads: nothing is marked as read, moved or deleted. Each new mail starts a run with who sent it, its subject and the start of its text, never its attachments. What is there already never fires.';
+    case 'calendar':
+      return 'Beluga reads the calendar every 5 minutes. Each event starts one run, with its title, time and place. A cancelled one starts none, and one that is moved counts at its new time, unless it started a run already.';
     default:
       return undefined;
   }
 }
+
+/** What each of the newer GitHub events starts a run with. */
+const GITHUB_SAYS: Partial<Record<GitHubTrigger['what'], string>> = {
+  commented: 'Each new comment on an issue or a pull request starts a run with who wrote it and what it says.',
+  mentioned: 'Each comment, issue or pull request that names you starts a run with who wrote it and what it says.',
+  reviewed: 'Each review starts a run with its state, its words and its comments on lines.',
+  pushed: 'Each push, or merge, starts a run with who pushed and the commits.',
+  'pr-labelled': 'Each label a pull request gets starts a run with the pull request.',
+  'checks-finished': 'When the last check of a commit ends, a run starts with the result and the checks that failed.',
+  'pr-conflict': 'When a pull request that could merge no longer can, a run starts with it.',
+  'pr-merged': 'Each merge starts a run with the pull request and who merged it.',
+  'security-alert': 'Each new alert starts a run with what it found, how serious it is and where.',
+};
 
 /** A whole http(s) address (a host, a port, a path: http://localhost:3000/health is one). */
 export function looksLikeUrl(v: string): boolean {
@@ -589,7 +651,13 @@ export function looksLikeUrl(v: string): boolean {
 }
 
 /** The address the tunnel changes: quick tunnels get a new name when Beluga restarts. */
-export const WEBHOOK_MOVES = 'The address changes when Beluga restarts (Cloudflare quick tunnels get a new name): Copy it again then.';
+/** Each way to an address for webhooks: what it is called, and what is true of it. */
+export const ADDRESS_WAYS: Readonly<Record<AddressKind, { readonly label: string; readonly line: string }>> = {
+  quick: { label: 'Quick Tunnel', line: 'A Cloudflare quick tunnel: nothing to set up. Its address changes each time Beluga restarts' },
+  tailscale: { label: 'Tailscale', line: 'Tailscale Funnel: the address stays the same' },
+  ngrok: { label: 'ngrok', line: 'Your ngrok domain: the address stays the same' },
+  own: { label: 'My Own', line: 'Your own tunnel or proxy: the address stays the same' },
+};
 
 export const AFTER_ON: ReadonlyArray<{ readonly value: AfterTrigger['on']; readonly label: string; readonly description: string }> = [
   { value: 'failure', label: 'When it fails', description: 'A fixer for what the other one found broken' },

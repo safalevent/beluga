@@ -432,12 +432,13 @@ export function taskForGitHub(board: Pick<BoardState, 'issues'>, projectId: stri
 }
 
 /** Trackers a project's board can sync with. */
-export const SYNC_PROVIDERS = ['linear', 'jira'] as const;
+export const SYNC_PROVIDERS = ['linear', 'jira', 'youtrack'] as const;
 export type SyncProvider = (typeof SYNC_PROVIDERS)[number];
 
 export const PROVIDER_INFO: Readonly<Record<SyncProvider, { readonly label: string }>> = knownOr({
   linear: { label: 'Linear' },
   jira: { label: 'Jira' },
+  youtrack: { label: 'YouTrack' },
 }, (v) => ({ label: v }));
 
 /** The fields sync keeps in step, each as a short fingerprint (see sync/fields.ts). */
@@ -446,7 +447,7 @@ export type SyncedPrints = Readonly<Record<string, string>>;
 /** Where a task lives in another tracker, and what both sides looked like when they last agreed. */
 export interface IssueLink {
   readonly provider: SyncProvider;
-  /** The tracker's team (Linear) or project (Jira) it's in; older links leave it out. */
+  /** The tracker's team (Linear) or project (Jira, YouTrack) it's in; older links leave it out. */
   readonly team?: string;
   /** The tracker's own id. */
   readonly id: string;

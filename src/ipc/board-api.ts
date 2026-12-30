@@ -124,7 +124,7 @@ export const BOARD_API = {
   'board.setPipeline': { args: z.tuple([boardId, z.array(z.object({ id: z.string().min(1).max(40).optional(), name: z.string().min(1).max(MAX_STAGE_NAME), status })).max(MAX_STAGES)]) },
   // A Plastic project's finished tasks: merge into their branch, or a Plastic code review.
   'board.setFinish': { args: z.tuple([projectId, z.enum(['merge', 'review'])]) },
-  // Sync with another tracker (Linear, Jira), per project. Check a key → { ok: true, workspace?, teams } or { ok: false, error }.
+  // Sync with another tracker (Linear, Jira, YouTrack), per project. Check a key → { ok: true, workspace?, teams } or { ok: false, error }.
   'board.syncTeams': { args: z.tuple([provider, trackerKey]) },
   // Link a project to a team (the key stays on this computer) and sync now → { ok: true, team } or { ok: false, error }.
   'board.syncConnect': { args: z.tuple([projectId, z.object({ provider, key: trackerKey, teamId: z.string().min(1).max(200), auto: z.boolean().optional(), pushExisting: z.boolean().optional() })]) },
@@ -134,4 +134,6 @@ export const BOARD_API = {
   'board.syncNow': { args: z.tuple([projectId.optional()]) },
   // Autosync: every minute, and shortly after a change here.
   'board.syncAuto': { args: z.tuple([projectId, z.boolean()]) },
+  // Who's in the tracker's team or project, to invite them to Beluga → { ok: true, people: { id, name }[] } or { ok: false, error }.
+  'board.syncPeople': { args: z.tuple([projectId]) },
 } as const;

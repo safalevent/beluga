@@ -1,14 +1,16 @@
 import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
 import { isoLocal } from '../chat/schedule-model.js';
+import { GITHUB_BY_SOMEONE, skipsOwn } from '@beluga/core/sentinel/model.js';
 import type { BelugaTrigger, GitHubTrigger, OnceTrigger, PlasticTrigger, Sentinel, SentryTrigger, StripeTrigger, Trigger, UptimeTrigger } from '@beluga/core/sentinel/model.js';
 import { Checkbox, TextInput } from '../components/FormSheet.js';
 import { Icon } from '../components/Icon.js';
 import { Select } from '../components/Select.js';
 import { cx } from '../components/ui.js';
 import { useApi, useApp } from '../lib/beluga.js';
+import { CalendarFields, LinearFields, MailFields } from './AccountFields.js';
 import { ComputerFields } from './ComputerFields.js';
 import { WebhookFields } from './WebhookFields.js';
-import { type EventCard, GITHUB_MINUTES, UPTIME_MINUTES, eventCards, eventSentence, looksLikeUrl, troubleOf } from './sentinel-model.js';
+import { type EventCard, GITHUB_CARDS, GITHUB_MINUTES, UPTIME_MINUTES, eventCards, eventSentence, looksLikeUrl, troubleOf } from './sentinel-model.js';
 import { useDraft } from './use-draft.js';
 import s from './sentinel.module.css';
 
@@ -30,7 +32,7 @@ export function EventControls({ item, save }: { item: Sentinel; save: Save }) {
   const sentence = eventSentence(t, { ...(project ? { project: project.name } : {}), ...(repo ? { repo } : {}), ...(project?.plastic?.branch ? { branch: project.plastic.branch } : {}) });
   return (
     <>
-      {cards && 'what' in t ? <EventCards cards={cards} value={t.what} label="What starts it" onChange={(what) => set({ ...t, what } as Trigger)} /> : null}
+      {cards && 'what' in t && t.kind !== 'github' ? <EventCards cards={cards} value={t.what} label="What starts it" onChange={(what) => set({ ...t, what } as Trigger)} /> : null}
       {t.kind === 'beluga' ? <BelugaFields t={t} set={set} /> : null}
       {t.kind === 'github' ? <GitHubFields t={t} set={set} repo={repo} hasProject={Boolean(item.projectId)} /> : null}
       {t.kind === 'stripe' ? <StripeFields t={t} project={project?.name} /> : null}
@@ -38,6 +40,9 @@ export function EventControls({ item, save }: { item: Sentinel; save: Save }) {
       {t.kind === 'sentry' ? <SentryFields t={t} set={set} /> : null}
       {t.kind === 'webhook' ? <WebhookFields t={t} item={item} set={set} repo={repo} /> : null}
       {t.kind === 'computer' ? <ComputerFields t={t} set={set} /> : null}
+      {t.kind === 'linear' ? <LinearFields t={t} set={set} /> : null}
+      {t.kind === 'mail' ? <MailFields t={t} set={set} /> : null}
+      {t.kind === 'calendar' ? <CalendarFields t={t} set={set} /> : null}
       {t.kind === 'plastic' ? <PlasticFields t={t} set={set} branch={project?.plastic?.branch} /> : null}
       {sentence ? <p className={s.eventSentence}>{sentence}</p> : null}
       {trouble ? (
@@ -160,15 +165,56 @@ function GitHubFields({ t, set, repo, hasProject }: { t: GitHubTrigger; set: (t:
     const { label: _l, ...rest } = t;
     set(next ? { ...rest, label: next } : rest);
   });
+  const branch = useDraft(t.branch ?? '', (v) => {
+    const next = v.trim();
+    if (next === (t.branch ?? '')) return;
+    const { branch: _b, ...rest } = t;
+    set(next ? { ...rest, branch: next } : rest);
+  });
   const minutes = t.minutes ?? 2;
   const choices = GITHUB_MINUTES.includes(minutes) ? GITHUB_MINUTES : [...GITHUB_MINUTES, minutes].sort((a, b) => a - b);
   return (
     <>
       <div className={s.controlRow}>
+        <span className={s.controlLabel}>When</span>
+        <Select
+          label="What starts it on GitHub"
+          size="small"
+          value={t.what}
+          options={GITHUB_CARDS.map((c) => ({ value: c.value, label: c.label, description: c.line }))}
+          onChange={(what) => {
+            // What only the event before had goes with it.
+            const { label: had, branch: _b, result: _r, skipOwn: _s, ...rest } = t;
+            set({ ...rest, what, ...(had && (what === 'issue-labelled' || what === 'pr-labelled') ? { label: had } : {}) });
+          }}
+        />
+      </div>
+      <div className={s.controlRow}>
         <span className={s.controlLabel}>Repository</span>
         <span className={cx(s.staticValue, repo && s.mono)}>{repo ?? (hasProject ? 'The project’s GitHub repository' : 'Pick a project on the right')}</span>
       </div>
-      {t.what === 'issue-labelled' ? (
+      {t.what === 'pushed' ? (
+        <div className={s.controlRow}>
+          <span className={s.controlLabel}>Branch</span>
+          <TextInput className={s.shortField} value={branch.text} onChange={branch.change} onBlur={branch.flush} placeholder="The default branch" aria-label="Branch" />
+        </div>
+      ) : null}
+      {t.what === 'checks-finished' ? (
+        <div className={s.controlRow}>
+          <span className={s.controlLabel}>Result</span>
+          <Select
+            label="Which result starts it"
+            size="small"
+            value={t.result ?? 'any'}
+            options={[{ value: 'any', label: 'Passed or failed' }, { value: 'passed', label: 'Only when they pass' }, { value: 'failed', label: 'Only when they fail' }]}
+            onChange={(v) => {
+              const { result: _r, ...rest } = t;
+              set(v === 'any' ? rest : { ...rest, result: v as 'passed' | 'failed' });
+            }}
+          />
+        </div>
+      ) : null}
+      {t.what === 'issue-labelled' || t.what === 'pr-labelled' ? (
         <div className={s.controlRow}>
           <span className={s.controlLabel}>Label</span>
           <TextInput className={s.shortField} value={label.text} onChange={label.change} onBlur={label.flush} placeholder="Any label" aria-label="Label" />
@@ -178,6 +224,7 @@ function GitHubFields({ t, set, repo, hasProject }: { t: GitHubTrigger; set: (t:
         <span className={s.controlLabel}>Look</span>
         <Select label="How often GitHub is asked" size="small" value={String(minutes)} options={choices.map((m) => ({ value: String(m), label: m === 1 ? 'Every minute' : `Every ${m} minutes` }))} onChange={(v) => set({ ...t, minutes: Number(v) })} />
       </div>
+      {GITHUB_BY_SOMEONE.has(t.what) ? <Checkbox checked={skipsOwn(t)} onChange={(skipOwn) => set({ ...t, skipOwn })} label="Leave out what I did myself" detail="Your own account on GitHub, which your agents write with too" /> : null}
     </>
   );
 }

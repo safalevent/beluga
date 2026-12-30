@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { TEAM_ENV_KEPT, type TeamEnvKeyRef, type TeamEnvKeyState, type TeamEnvKeyStatus, keyList, teamEnvCounts, teamKeyWords } from '@beluga/shared/team-env.js';
+import { codeMatesOf } from '@beluga/core/team/model.js';
 import { Icon, type IconName } from '../components/Icon.js';
 import { ActionsDropdown, type ActionItem } from '../components/SpecMenu.js';
 import { Button, IconButton, Tip, cx } from '../components/ui.js';
@@ -26,7 +27,7 @@ const MARK: Readonly<Record<TeamEnvKeyState, { icon: IconName; tone: string; lab
 };
 
 export function useTeamSync(projectId: string | undefined): readonly TeamEnvKeyStatus[] | undefined {
-  const teamed = useApp((st) => Boolean(projectId && st.team.teams[projectId]));
+  const teamed = useApp((st) => Boolean(projectId && codeMatesOf(st.team, projectId).length));
   const sync = useApp((st) => (projectId ? st.team.envSync?.[projectId] : undefined) ?? NONE, sameDeep);
   return teamed ? sync : undefined;
 }
@@ -92,7 +93,7 @@ export function TeamMark({ projectId, status }: { projectId: string; status: Tea
 export function TeamEnvBar({ projectId, sync }: { projectId: string; sync: readonly TeamEnvKeyStatus[] }) {
   const api = useApi();
   const act = useTeamActions(projectId);
-  const mates = useApp((st) => (st.team.teams[projectId]?.mates ?? []).filter((m) => !m.indirect).map((m) => m.name), sameDeep);
+  const mates = useApp((st) => codeMatesOf(st.team, projectId).filter((m) => !m.indirect).map((m) => m.name), sameDeep);
   // Opening it looks at the files again (an edit made outside Beluga since).
   useEffect(() => {
     void api.team.envRefresh(projectId).catch(() => undefined);

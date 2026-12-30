@@ -1,4 +1,6 @@
+import { BringWhaleSheet } from './BringWhaleSheet.js';
 import { ShareWhaleSheet } from './ShareWhaleSheet.js';
+import { WhalesToSlackSheet } from './WhalesToSlackSheet.js';
 import { shortBranch } from '@beluga/shared/branch-label.js';
 import { NewLabelSheet } from '../../tasks/NewLabelSheet.js';
 import { ProjectContextSheet } from '../../tasks/ProjectContextSheet.js';
@@ -222,7 +224,7 @@ export function NativeSheets() {
     case 'new_label':
       return <NewLabelSheet key={sheet.projectId} projectId={sheet.projectId} {...(sheet.issueId ? { issueId: sheet.issueId } : {})} close={close} />;
     case 'task_sync':
-      return <SyncSheet key={sheet.projectId} projectId={sheet.projectId} close={close} />;
+      return <SyncSheet key={sheet.projectId} projectId={sheet.projectId} people={sheet.people} close={close} />;
     case 'project_context':
       return <ProjectContextSheet key={sheet.projectId} projectId={sheet.projectId} close={close} />;
     case 'task_pipeline':
@@ -235,12 +237,16 @@ export function NativeSheets() {
       return <WorktreeEnvSheet key={sheet.workspaceId} workspaceId={sheet.workspaceId} close={close} />;
     case 'new_plan':
       return <NewPlanSheet {...(sheet.projectId ? { projectId: sheet.projectId } : {})} close={close} />;
+    case 'bring_whale':
+      return <BringWhaleSheet close={close} />;
     case 'share_whale':
       return <ShareWhaleSheet key={sheet.sentinelId} sentinelId={sheet.sentinelId} close={close} />;
     case 'new_dashboard':
       return <NewDashboardSheet close={close} />;
     case 'schedule':
       return <ScheduleSheet channel={sheet.channel} {...(sheet.prompt ? { prompt: sheet.prompt } : {})} {...(sheet.moment ? { moment: sheet.moment } : {})} {...(sheet.onMade ? { onMade: sheet.onMade } : {})} close={close} />;
+    case 'whales_to_slack':
+      return <WhalesToSlackSheet close={close} />;
     case 'pod_env':
       return <PodVariablesSheet close={close} />;
     case 'sentinel_data':

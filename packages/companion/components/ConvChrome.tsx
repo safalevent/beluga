@@ -137,8 +137,9 @@ export function NeedsDock({ needs, topic }: { readonly needs: readonly ShownNeed
     haptic.tap();
     setOpen((o) => !o);
   };
+  // It gives way (and scrolls) when the keyboard leaves too little room, so the composer never goes under it.
   return (
-    <Animated.View entering={FadeInDown.duration(220)} exiting={FadeOutDown.duration(160)} style={{ marginHorizontal: 10, marginBottom: 2, borderRadius: 22, backgroundColor: elevation.card.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: color.hairlineStrong, overflow: 'hidden' }}>
+    <Animated.View entering={FadeInDown.duration(220)} exiting={FadeOutDown.duration(160)} style={{ flexShrink: 1, marginHorizontal: 10, marginBottom: 2, borderRadius: 22, backgroundColor: elevation.card.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: color.hairlineStrong, overflow: 'hidden' }}>
       {open ? (
         <>
           {/* One row: what kind and from whom (tap: all of it), which of how many, dismiss, fold. */}

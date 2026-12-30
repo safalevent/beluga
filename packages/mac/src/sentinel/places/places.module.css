@@ -3,20 +3,19 @@
   padding: 14px 0 6px;
 }
 .places header {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 0 16px 8px;
+  padding: 0 16px 12px;
 }
 .places h3 {
   margin: 0;
   font-size: 13.5px;
   font-weight: 620;
 }
-.places header span {
-  font-size: 12px;
-  color: var(--text-3);
+.places header p {
+  margin: 3px 0 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-2);
+  text-wrap: pretty;
 }
 .places ol {
   margin: 0;
@@ -36,20 +35,56 @@
 .row {
   display: flex;
   align-items: center;
-  gap: 10px;
-  min-height: 52px;
-  padding: 8px 12px 8px 10px;
+  gap: 12px;
+  min-height: 56px;
+  padding: 8px 12px 8px 16px;
 }
+/* The factory's own switch, under its row: its words start where the row's do. */
+.talk {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 0 16px 14px 52px;
+  font-size: 12.5px;
+}
+.talk > span {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.talk small {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-2);
+  text-wrap: pretty;
+}
+/* In the place's own mark, when you point at the row: it takes no room of its own. */
 .grip {
-  display: inline-flex;
-  padding: 5px 3px;
+  position: absolute;
+  inset: -4px;
+  display: grid;
+  place-items: center;
+  padding: 0;
   border: 0;
   border-radius: 6px;
   outline: none;
   background: none;
   color: var(--text-3);
+  opacity: 0;
   cursor: grab;
   touch-action: none;
+}
+.places li:hover .grip,
+.places li[data-held] .grip,
+.grip:focus-visible {
+  opacity: 1;
+}
+.places li:hover .mark i,
+.places li[data-held] .mark i,
+.mark:has(.grip:focus-visible) i {
+  opacity: 0;
 }
 .grip:hover {
   color: var(--text-2);
@@ -60,16 +95,16 @@
 .grip:focus-visible {
   box-shadow: var(--focus-ring);
 }
-.number {
-  width: 10px;
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  color: var(--text-3);
-}
 .mark {
-  display: inline-flex;
-  justify-content: center;
-  width: 20px;
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+}
+.mark i {
+  display: grid;
+  place-items: center;
 }
 .words {
   flex: 1;
@@ -87,6 +122,15 @@
   font-size: 12px;
   line-height: 1.4;
   color: var(--text-2);
+}
+.line[data-now]::before {
+  content: '';
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--ok);
 }
 .line[data-off] {
   color: var(--text-3);

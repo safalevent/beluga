@@ -1,7 +1,9 @@
 import type { GitHubRepo, GhRunner } from '../../../workspaces/github.js';
 import type { Store } from '../../store.js';
 import type { Sentinel } from '../model.js';
+import type { AddressChoice, AddressWays } from '../webhook-ways.js';
 import type { ComputerProbe } from './computer.js';
+import type { OpenMail } from './mail.js';
 
 /**
  * Event triggers (docs/sentinel.md §1, phase 3): what each kind needs, what it tells its sentinel,
@@ -56,19 +58,46 @@ export interface TriggerDeps {
   readonly stripeKey?: (projectId: string) => string | undefined;
   /** Your variables (Settings › Environment) for a project, or yours with none; `sentinelId`: with that sentinel's own over them. */
   readonly env?: (projectId: string | undefined, sentinelId?: string) => Record<string, string>;
+  /** A project's Linear key, when its board syncs with Linear (~/.beluga/sync.json), or none. */
+  readonly linearKey?: (projectId: string) => string | undefined;
+  /** One call to Linear with a key (board/sync/linear.ts linearCall). */
+  readonly linear?: (key: string, name: string, query: string, variables: Record<string, unknown>) => Promise<unknown>;
+  /** A mail folder, opened to read only (imap.ts). */
+  readonly openMail?: OpenMail;
   /** What this computer says of itself (its apps, power, disk, folders): computer-probe.ts. */
   readonly computer?: ComputerProbe;
   /** Why a folder can't be watched (it holds secrets, or it is Beluga's own), in words. */
   readonly folderRefusal?: (dir: string) => string | undefined;
   /** Makes the webhook server public: a Cloudflare quick tunnel (none: the webhook kind has no address). */
   readonly tunnel?: WebhookTunnel;
+  /** Which address webhooks have on this computer (webhook-address.ts); none: `tunnel` alone. */
+  readonly address?: WebhookAddresses;
   /** Beluga events are only listened to after this long from start (the start's own state settling isn't news). */
   readonly warmupMs?: number;
   readonly log?: (line: string) => void;
 }
 
+/** Whether a post to this address comes back through the hook server here; `post`: how to post, when not as usual. */
+export type HookProbe = (base: string, post?: (url: string) => Promise<string>) => Promise<boolean>;
+
 /** Opens a public address for a local port; `onDied` when it stops answering. */
-export type WebhookTunnel = (port: number, onDied: (why: string) => void) => Promise<{ readonly url: string; close(): void }>;
+export type WebhookTunnel = (port: number, onDied: (why: string) => void, reaches: HookProbe) => Promise<{ readonly url: string; close(): void }>;
+
+/** This computer's address for webhooks: your choice, and where each whale was last connected. */
+export interface WebhookAddresses {
+  choice(): AddressChoice;
+  set(choice: AddressChoice): void;
+  ways(): Promise<AddressWays>;
+  readonly open: WebhookTunnel;
+  /** No webhook whale is on: what was added elsewhere (Tailscale) goes. */
+  rest(): void;
+  /** You copied its URL at this address, or a post came to it there. */
+  connected(id: string, base: string): void;
+  /** Its address isn't the one it was connected at: not said yet (`new`), or said. */
+  moved(id: string, base: string): 'new' | 'told' | undefined;
+  told(id: string): void;
+  forget(id: string): void;
+}
 
 // ------------------------------------------------------------------ polling
 

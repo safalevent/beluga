@@ -37,7 +37,7 @@ export function CoverAsk() {
           <Icon name="factory" size={18} />
           <strong>{`Let ${f.name} run your whales when your computers are off?`}</strong>
         </header>
-        <p>{`What they do there comes back here by itself. Keys never go along. ${f.name} is a shared computer: its admins could read what your whales do there.`}</p>
+        <p>{`What they do there comes back here by itself. No keys go along unless you turn that on later. ${f.name} is a shared computer: its admins could read what your whales do there.`}</p>
         <Ctas>
           <Cta main disabled={sent} onTap={answer(() => whales.setCover(f.id))}>
             Let It

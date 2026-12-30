@@ -78,8 +78,11 @@ export function startOfTurn(st: Pick<DomainState, 'log'>, channel: string, reque
 /** Whether you typed or tapped this in a Sentinel chat: the chat shows it as said by you, and no agent, app or sentinel said it. */
 export function saidByYou(st: Pick<DomainState, 'log'>, channel: string, requestId: string): boolean {
   const said = isSentinelChat(channel) ? messageOf(st, channel, requestId) : undefined;
-  return Boolean(said && !said.byAgent && !said.bot && !said.fromApp && !said.via && said.text.trim() !== CONTINUE_PROMPT);
+  return Boolean(said && !said.byAgent && !said.bot && !said.fromApp && !said.outside && !said.via && said.text.trim() !== CONTINUE_PROMPT);
 }
+
+/** Whether a whale's owner wrote this somewhere else (outside.ts): theirs, but not typed here. */
+export const saidOutside = (st: Pick<DomainState, 'log'>, channel: string, requestId: string): boolean => messageOf(st, channel, requestId)?.outside?.owner === true;
 
 /** The worktree whose news Beluga wakes a chat with in this request (a task it started: Session.noticeToOwnClaude). */
 export function taskNewsIn(st: Pick<DomainState, 'log'>, requestId: string): string | undefined {

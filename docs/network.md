@@ -97,7 +97,7 @@ to the blackbox log. A relayed link is retried directly now and then and replace
 `proto: 1`; unknown kinds are ignored): `hello`, `presence`, `dm`/`dm_ack`/`dm_seen`,
 `dm_sum`/`dm_have`/`dm_fill` (a friend fills your gaps, below), `acct` (only between your own computers),
 `av_get`/`av_data` (profile pictures), `g_heads`/`g_sync`/`g_entries`, `tun_open`/`tun_in`/`tun_data`/`tun_close`, `gw` (the gateway), `share`
-(sharing with friends), `team` (team boards: friends on the same GitHub repository, see docs/tasks-and-plans.md phase 3).
+(sharing with friends), `team` (team boards: friends on the same GitHub repository or tracker project, see docs/tasks-and-plans.md phase 3).
 
 **After a wake or a network change** (`net-watch.ts`, BLG-1594). The DHT node keeps what it learned
 about the network it started on (its public address, whether it sits behind a firewall), and dht-rpc

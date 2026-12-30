@@ -24,14 +24,14 @@ export interface OwnedSentinel {
 }
 
 /** What unlocked means for a teammate: change it, run it, answer for it and read what it ran. Never delete it, move it away or unlock it further. */
-export const TEAM_MAY: ReadonlySet<string> = new Set(['sentinel.update', 'sentinel.pause', 'sentinel.run', 'sentinel.stop', 'sentinel.test', 'sentinel.decide', 'sentinel.runGet', 'sentinel.ask', 'sentinel.duplicate', 'sentinel.webhookUrl', 'sentinel.rotateSecret']);
+export const TEAM_MAY: ReadonlySet<string> = new Set(['sentinel.update', 'sentinel.pause', 'sentinel.run', 'sentinel.stop', 'sentinel.test', 'sentinel.decide', 'sentinel.runGet', 'sentinel.ask', 'sentinel.duplicate', 'sentinel.webhookUrl', 'sentinel.webhookCopied', 'sentinel.webhookAddress', 'sentinel.rotateSecret']);
 
 /** Calls that name no sentinel of someone's, or answer each member only with what they may see. */
-const FOR_ALL: ReadonlySet<string> = new Set(['sentinel.create', 'sentinel.recipes', 'sentinel.forChat', 'sentinel.syncList', 'sentinel.syncRuns', 'sentinel.syncMetric', 'sentinel.coverSay', 'sentinel.coverTake', 'sentinel.coverChunk', 'sentinel.moveReceive', 'sentinel.moveLand', 'sentinel.moveChunk']);
+const FOR_ALL: ReadonlySet<string> = new Set(['sentinel.create', 'sentinel.recipes', 'sentinel.forChat', 'sentinel.syncList', 'sentinel.syncRuns', 'sentinel.syncMetric', 'sentinel.coverSay', 'sentinel.coverTalk', 'sentinel.coverTake', 'sentinel.coverChunk', 'sentinel.moveReceive', 'sentinel.moveLand', 'sentinel.moveChunk']);
 /** Calls whose first argument is a run's id; the rest name a sentinel. Never one for the other: a sentinel can be named like a run. */
 export const NAMES_A_RUN: ReadonlySet<string> = new Set(['sentinel.stop', 'sentinel.runGet', 'sentinel.runDelete', 'sentinel.decide', 'sentinel.runFile', 'sentinel.runFileOpen']);
 /** The factory's own settings and its one Sentinel chat. */
-const FOR_ADMINS: ReadonlySet<string> = new Set(['sentinel.setRunAtOnce', 'sentinel.chatNew', 'sentinel.chatOpen', 'sentinel.chatClear', 'sentinel.chatDelete']);
+const FOR_ADMINS: ReadonlySet<string> = new Set(['sentinel.setRunAtOnce', 'sentinel.webhookAddressSet', 'sentinel.chatNew', 'sentinel.chatOpen', 'sentinel.chatClear', 'sentinel.chatDelete']);
 
 export const SENTINEL_NOT_HERE = 'That whale isn’t on this factory.';
 export const SENTINEL_BEFORE = 'That run was made on a member’s own accounts, before they gave the whale to the factory: it stays private.';

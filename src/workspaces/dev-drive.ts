@@ -3,15 +3,15 @@ import { existsSync, lstatSync, mkdtempSync, readFileSync, readdirSync, renameSy
 import { readdir, realpath, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { DECLINED, DEV_DRIVE_MARGIN, isDevDrive, type DevDriveMade, type DevDriveMoved, type DevDrivePlan, type DevDriveUser, type Volume } from '../shared/dev-drive.js';
+import { DECLINED, DEV_DRIVE_MARGIN, attachAtBoot, isDevDrive, type DevDriveMade, type DevDriveMoved, type DevDrivePlan, type DevDriveUser, type Volume } from '../shared/dev-drive.js';
 import { formatBytes } from '../shared/format.js';
 import { moveToTrash } from './trash.js';
 import type { Project } from './types.js';
 
 /**
  * Beluga makes a Dev Drive itself, as it was first done by hand: a growable virtual disk
- * (diskpart, so it works without Hyper-V), formatted as a ReFS Dev Drive, attached again at every
- * start by a scheduled task. One script, run as administrator: Windows asks for approval once. Then a project
+ * (diskpart, so it works without Hyper-V), formatted as a ReFS Dev Drive, attached again by Windows at
+ * every boot (a scheduled task sees to it). One script, run as administrator: Windows asks for approval once. Then a project
  * moves onto it and keeps its old path (a junction there), so everything that knows it still finds
  * it: Beluga, its worktrees, the editor.
  */
@@ -45,12 +45,14 @@ export async function onDevDrive(dir: string, volumes: typeof readVolumes = read
   if (!letter || letter === (process.env.SystemDrive ?? 'C:')[0]!.toUpperCase()) return false;
   if (!kinds.has(letter)) {
     const read = await volumes().catch(() => undefined);
-    if (read) kinds.set(letter, read.volumes.some((v) => v.letter.toUpperCase() === letter && isDevDrive(v)));
+    const drive = read?.volumes.find((v) => v.letter.toUpperCase() === letter);
+    // Not attached yet (Beluga can start first): asked again next time.
+    if (drive) kinds.set(letter, isDevDrive(drive));
   }
   return kinds.get(letter) ?? false;
 }
 
-/** The scheduled task that attaches the disk at every start (one per drive that holds one). */
+/** The scheduled task that attaches the disk at a start where Windows didn't (one per drive that holds one). */
 const taskName = (host: string): string => `Beluga Dev Drive (${host[0]})`;
 
 /**
@@ -71,18 +73,18 @@ export function makeScript(plan: Extract<DevDrivePlan, { kind: 'make' }>, result
     '  if (Test-Path -LiteralPath $vhd) { throw "$vhd is already there" }',
     '  New-Item -ItemType Directory -Force -Path (Split-Path $vhd) | Out-Null',
     "  $dp = Join-Path $env:TEMP 'beluga-devdrive-make.txt'",
-    `  "create vdisk file=\`"$vhd\`" maximum=${mb} type=expandable\`r\`nselect vdisk file=\`"$vhd\`"\`r\`nattach vdisk" | Set-Content -LiteralPath $dp -Encoding ascii`,
+    `  "create vdisk file=\`"$vhd\`" maximum=${mb} type=expandable" | Set-Content -LiteralPath $dp -Encoding ascii`,
     '  $made = $true',
     '  diskpart /s $dp | Out-Null',
     '  if ($LASTEXITCODE -ne 0) { throw "diskpart failed ($LASTEXITCODE)" }',
+    attachAtBoot(plan.file),
     '  $disk = Get-DiskImage -ImagePath $vhd | Get-Disk',
     '  Initialize-Disk -Number $disk.Number -PartitionStyle GPT',
     // Formatted before it gets a letter: a raw partition with a letter makes Windows offer to format it, as NTFS.
     '  $part = New-Partition -DiskNumber $disk.Number -UseMaximumSize',
     "  $part | Format-Volume -DevDrive -FileSystem ReFS -NewFileSystemLabel 'Beluga Dev Drive' -Confirm:$false -Force | Out-Null",
     '  $part | Set-Partition -NewDriveLetter $letter',
-    // An attached virtual disk isn't kept across restarts.
-    '  $action = New-ScheduledTaskAction -Execute \'powershell.exe\' -Argument ("-NoProfile -WindowStyle Hidden -Command `"Mount-DiskImage -ImagePath \'{0}\'`"" -f $vhd)',
+    `  $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument '-NoProfile -WindowStyle Hidden -EncodedCommand ${Buffer.from(attachAtBoot(plan.file), 'utf16le').toString('base64')}'`,
     "  $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -RunLevel Highest",
     '  Register-ScheduledTask -TaskName $task -Action $action -Trigger (New-ScheduledTaskTrigger -AtStartup) -Principal $principal -Force | Out-Null',
     // Looked at again after a moment: it has to still be the Dev Drive it was made as.

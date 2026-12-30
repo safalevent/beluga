@@ -64,12 +64,15 @@ import {
   triggerChoices,
   triggerOfKind,
   withEvery,
+  DEFAULT_SCHEDULE,
+  asCron,
   everySegment,
   intervalOf,
   withInterval,
   stepAgentChoice,
   TRIGGER_ICON,
 } from './sentinel-model.js';
+import { CronField } from './CronField.js';
 import { EventControls, OnceControls } from './EventControls.js';
 import { MeasureFields } from './MeasureFields.js';
 import { useDraft } from './use-draft.js';
@@ -166,13 +169,15 @@ function AfterControls({ t, item, items, save }: { t: AfterTrigger; item: Sentin
 export function ScheduleControls({ t, set, note: heavy, factory }: { t: ScheduleTrigger; set: (next: ScheduleTrigger) => void; note?: string | undefined; factory?: string | undefined }) {
   // What could be off at that moment: this computer, or the factory it runs on.
   const missed = factory ? `If ${factory} was off` : `If my ${computerWord()} was asleep`;
+  const cron = t.every === 'cron';
   const often = t.every === 'hours' || t.every === 'minutes';
   return (
     <>
-      <div className={s.every}>
+      {cron ? <CronField t={t} set={set} /> : null}
+      <div className={s.every} hidden={cron}>
         <Segmented size="small" label="How often" value={everySegment(t)} onChange={(every) => (every === everySegment(t) ? undefined : set(withEvery(t, every)))} options={EVERY_CHOICES} />
       </div>
-      {often ? (
+      {cron ? null : often ? (
         <div className={s.controlRow}>
           <span className={s.controlLabel}>Every</span>
           <Select label="Every how long" size="small" value={intervalOf(t)} options={INTERVAL_CHOICES} onChange={(v) => set(withInterval(t, v))} />
@@ -226,6 +231,11 @@ export function ScheduleControls({ t, set, note: heavy, factory }: { t: Schedule
         />
       </div>
       {heavy ? <p className={s.hint}>{heavy}</p> : null}
+      <div>
+        <button type="button" className={s.link} onClick={() => set(cron ? { ...DEFAULT_SCHEDULE, missed: t.missed } : asCron(t))}>
+          {cron ? 'Use simple times' : 'Use a cron expression'}
+        </button>
+      </div>
     </>
   );
 }

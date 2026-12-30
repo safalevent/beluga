@@ -40,6 +40,7 @@ import type { Args, Method } from './api.js';
 import { NETWORK_HANDLERS } from './network-handlers.js';
 import { ACCOUNT_HANDLERS } from './account-handlers.js';
 import { STRIPE_HANDLERS } from './stripe-handlers.js';
+import { OUTSIDE_HANDLERS } from './outside-handlers.js';
 import { SLACK_HANDLERS } from './slack-handlers.js';
 import { FACTORY_HANDLERS } from './factory-handlers.js';
 import { keepRunsWith, keptOwnPick, memberPolicyOf } from '../factory/host.js';
@@ -839,6 +840,7 @@ export const HANDLERS = {
   ...ACCOUNT_HANDLERS,
   ...STRIPE_HANDLERS,
   ...SLACK_HANDLERS,
+  ...OUTSIDE_HANDLERS,
   ...FACTORY_HANDLERS,
   ...REVENUECAT_HANDLERS,
   ...SUPPORT_HANDLERS,

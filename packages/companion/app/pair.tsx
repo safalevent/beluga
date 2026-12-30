@@ -28,6 +28,8 @@ import { color, ink } from '../lib/theme';
 type Stage = 'intro' | 'connect' | 'scan' | 'code' | 'dialing' | 'waiting' | 'paired' | 'failed';
 
 const EASE = Easing.bezier(0.22, 1, 0.36, 1);
+/** Screens shorter than this (an iPhone SE is 667) get a smaller picture in the intro. */
+const SHORT = 700;
 const PAGES = [
   { eyebrow: 'Beluga for your phone', title: 'Your computer,\nin your pocket', body: 'What your agent is doing on your computer, wherever you are.' },
   { eyebrow: 'Needs you', title: 'Answer in\na swipe', body: 'Approvals, questions and requests come to you. Right to approve, left to decline.' },
@@ -273,8 +275,10 @@ export default function Pair() {
 /** The intro: three pages you swipe (or tap through), each a picture, a title and a line. */
 function Intro({ onDone, onDemo }: { onDone: () => void; onDemo: () => void }) {
   const insets = useSafeAreaInsets();
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
   const W = Math.min(width, 520);
+  // A short screen (an iPhone SE) gives the picture less room, so the words stay clear of the dots.
+  const art = height < SHORT ? 230 : 300;
   const progress = useSharedValue(0);
   const [page, setPage] = useState(0);
   const scroll = useRef<React.ComponentRef<typeof Animated.ScrollView>>(null);
@@ -315,7 +319,7 @@ function Intro({ onDone, onDemo }: { onDone: () => void; onDemo: () => void }) {
       >
         {PAGES.map((p, i) => (
           <View key={i} style={{ width: W, flex: 1, paddingHorizontal: 28, justifyContent: 'center' }}>
-            <View style={{ height: 300, alignItems: 'center', justifyContent: 'center' }}>{i === 0 || page >= i - 1 ? <Illustration page={i as 0 | 1 | 2} /> : null}</View>
+            <View style={{ height: art, alignItems: 'center', justifyContent: 'center' }}>{i === 0 || page >= i - 1 ? <Illustration page={i as 0 | 1 | 2} /> : null}</View>
             <Animated.View entering={i === 0 ? FadeInDown.delay(900).duration(700).easing(EASE) : undefined} style={{ marginTop: 18 }}>
               <T v="eyebrow" c={i === 0 ? ink.sky : i === 1 ? ink.mint : ink.peach}>
                 {p.eyebrow}

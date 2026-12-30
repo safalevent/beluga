@@ -1,6 +1,5 @@
 import { type ReactNode, Suspense, lazy, useMemo, useState } from 'react';
-import type { PlanReview, SharedPlan } from '@beluga/core/team/model.js';
-import { teammatesOf } from '@beluga/core/team/model.js';
+import { type PlanReview, type SharedPlan, codeMatesOf } from '@beluga/core/team/model.js';
 import { sharedPlanView } from '@beluga/core/team/shared-view.js';
 import { Icon } from '../components/Icon.js';
 import { ActionsDropdown, type ActionItem } from '../components/SpecMenu.js';
@@ -41,7 +40,7 @@ function useSay(): <T>(p: Promise<T>, done?: string) => Promise<T | undefined> {
 
 /** The plan's ••• items: Share Plan with Team / Stop Sharing with Team (only when a project of it is a team's). */
 export function usePlanTeamItems(planId: string, projects: readonly string[]): readonly ActionItem[] {
-  const mates = useApp((st) => projects.some((p) => teammatesOf(st.team, p).length > 0));
+  const mates = useApp((st) => projects.some((p) => codeMatesOf(st.team, p).length > 0));
   const shared = useApp((st) => Boolean(st.team.planShares[planId]));
   const api = useApi();
   const say = useSay();

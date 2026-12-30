@@ -43,7 +43,7 @@ export const PAGE_GROUPS: ReadonlyArray<{ readonly title?: string; readonly page
     pages: [
       { label: 'People & access', icon: 'people', sections: ['people'] },
       { label: 'Devices', icon: 'server', sections: ['computers', 'phone', 'factory'] },
-      { label: 'Connections', icon: 'plug', sections: ['slack', 'external', 'traces'] },
+      { label: 'Connections', icon: 'plug', sections: ['slack', 'outside', 'external', 'traces'] },
     ],
   },
   {
@@ -82,6 +82,7 @@ const SECTIONS: Readonly<Record<SettingsPane, { readonly label: string; readonly
   phone: { label: 'Phone', keywords: 'devices android iphone mobile companion' },
   factory: { label: 'Factory', keywords: 'devices device lock tailscale company domain firewall harden unlock' },
   slack: { label: 'Slack', keywords: 'connections slack bot mention team workspace channel app' },
+  outside: { label: 'Whales elsewhere', tab: 'Whales', keywords: 'connections pod whale github linear discord telegram bot mention comment answer' },
   external: { label: 'External agents', tab: 'External Agents', keywords: 'connections mcp grokbot claude code codex pairing code token oauth remote' },
   traces: { label: 'Traces', keywords: 'connections observability opentelemetry otel otlp telemetry export monitoring tracing' },
   advanced: { label: 'Advanced', tab: 'Options', keywords: 'web access browser claude code path flags' },
@@ -443,6 +444,9 @@ export const SETTINGS: readonly Entry[] = [
   group('slack', 'Update the Slack app', 'The team’s app needs a newer manifest for reactions, images and files.', 'slack update manifest permissions scopes reinstall files reactions'),
   group('slack', 'Recent mentions', 'The last mentions this Beluga took.', 'slack mentions history recent'),
   group('slack', 'Connect to Slack?', 'Confirm a Connect link a teammate’s Beluga sent you.', 'slack connect confirm link teammate'),
+
+  // Whales elsewhere
+  group('outside', 'Where whales answer', 'Talk to a whale on GitHub, Linear, Discord or Telegram.', 'whale pod github linear discord telegram bot token botfather api key connect disconnect repository repositories link account code'),
 
   // Phone
   group('computers', 'Where new work runs', 'This computer, one of yours, or the least busy.', 'run new work machine best available'),

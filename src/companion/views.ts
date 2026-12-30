@@ -14,6 +14,8 @@ import { phoneModels } from '../shared/model-search.js';
 import { takenNames } from '../core/taken-names.js';
 import { placeTags } from '../shared/place-mentions.js';
 import { type Place, elsewhere } from '../shared/places.js';
+import { whalesIn } from '../core/slack/model.js';
+import { OUTSIDE_NAMES } from '../shared/outside.js';
 import { roomAgentTags } from '../shared/agent-tags.js';
 import type { Notice } from '../core/work-store.js';
 import { type Approval, type DomainState, type LogItem, type SubAgent, isRunning } from '../core/store.js';
@@ -557,10 +559,10 @@ function turnOf(state: DomainState, item: LogItem, outputs: readonly OutputView[
     const writer = writerOf(item, { selfId: me, member, othersChat: othersChat(state, item.channel, member) });
     const who = item.byAgent ? 'claude' : writer.mine ? 'you' : 'friend';
     const prose = who === 'claude' ? pictures(proseOf(item.bot ? withoutMarks(item.text) : item.text)) : proseOf(withStartersNamed(item.text));
-    const edit = who === 'you' && !steer && !item.via && !item.fromApp ? editOf(state, item.channel, item.text, prose) : undefined;
+    const edit = who === 'you' && !steer && !item.via && !item.fromApp && !item.outside ? editOf(state, item.channel, item.text, prose) : undefined;
     const reactions = reactableChannel(item.channel) ? chipsView(state, chatReactions(item), me) : undefined;
     const bot = item.bot ? sentinelOfBotChannel(state.sentinel.items, item.channel) : undefined;
-    return { id: item.id, who, name: clip(bot ? botOf(bot).name : who === 'you' && !item.by ? myName(state) : item.byAgent ? item.name : writer.name, 100), ...(who === 'claude' ? { agent: item.agent ?? CLAUDE_AGENT } : {}), ...(item.via ? { via: clip(item.via.name, 80) } : item.fromApp ? { via: clip(`the ${item.fromApp} app`, 80) } : {}), prose, ts: item.ts, ...(steer && who === 'you' ? { steer: { request: clip(steer.request, 200), waiting: steer.waiting } } : {}), ...(edit ? { edit } : {}), ...(reactableChannel(item.channel) ? { reactable: true } : {}), ...(reactions ? { reactions } : {}), ...(item.bot?.thought ? { thought: clip(item.bot.thought, 300) } : {}), ...(item.bot?.mended && bot && bot.updatedAt <= item.ts ? { mended: clip(bot.id, 200) } : {}), ...(bot ? endsOf(state, bot, item) : {}) };
+    return { id: item.id, who, name: clip(bot ? botOf(bot).name : who === 'you' && !item.by ? myName(state) : item.byAgent ? item.name : writer.name, 100), ...(who === 'claude' ? { agent: item.agent ?? CLAUDE_AGENT } : {}), ...(item.via ? { via: clip(item.via.name, 80) } : item.fromApp ? { via: clip(`the ${item.fromApp} app`, 80) } : item.outside ? { via: clip(`${OUTSIDE_NAMES[item.outside.app]}${item.outside.where ? ` (${item.outside.where})` : ''}`, 80) } : {}), prose, ts: item.ts, ...(steer && who === 'you' ? { steer: { request: clip(steer.request, 200), waiting: steer.waiting } } : {}), ...(edit ? { edit } : {}), ...(reactableChannel(item.channel) ? { reactable: true } : {}), ...(reactions ? { reactions } : {}), ...(item.bot?.thought ? { thought: clip(item.bot.thought, 300) } : {}), ...(item.bot?.mended && bot && bot.updatedAt <= item.ts ? { mended: clip(bot.id, 200) } : {}), ...(bot ? endsOf(state, bot, item) : {}) };
   }
   if (item.type === 'system') {
     // Earlier lines of a shared workspace's conversation ("bob: …") read as that person's turn.
@@ -1540,6 +1542,17 @@ function friendOf(state: DomainState, sn: Sentinel): Pick<SentinelSummary, 'frie
   return share ? { friend: { name: clip(share.name, 100), home: share.home, where: clip(livesWords(share), 400) } } : {};
 }
 
+/** Where a whale can be talked to outside Beluga, in words: a line for each app. */
+function elsewhereOf(state: DomainState, sn: Sentinel): Pick<SentinelSummary, 'elsewhere'> {
+  const inSlack = whalesIn(state.slack).each[sn.id];
+  const lines = (sn.outside?.apps ?? []).filter((app) => app !== 'slack' || !inSlack).map((app) => (app === 'slack' ? 'In Slack, under its reports' : `On ${OUTSIDE_NAMES[app]}`));
+  const slack = !inSlack || inSlack.state === 'leaving' ? [] : [inSlack.state === 'on' ? `In Slack as @${inSlack.name}` : inSlack.state === 'approval' ? 'Slack: waits for your Slack admin' : inSlack.state === 'adding' ? 'Joining Slack' : 'Slack: needs a look on your computer'];
+  const { cover } = state.sentinel;
+  const talk = cover?.talk?.on && !cover.talk.why && (slack.length || lines.length) ? [`From ${cover.factory} while your computers are off`] : [];
+  const all = [...slack, ...lines, ...talk];
+  return all.length ? { elsewhere: all.map((l) => clip(l, 200)) } : {};
+}
+
 function sentinelSummary(state: DomainState, s: SentinelState, sn: Sentinel): SentinelSummary | undefined {
   const topic = sentinelTopic(sn.id);
   if (!topic) return undefined;
@@ -1568,6 +1581,7 @@ function sentinelSummary(state: DomainState, s: SentinelState, sn: Sentinel): Se
     bot: botView(state, sn),
     ...numberOf(s, sn),
     ...friendOf(state, sn),
+    ...elsewhereOf(state, sn),
     // A teammate's you only follow has no conversation of yours.
     ...(sn.from?.edit === false ? {} : lastSaid(state, sn)),
   };

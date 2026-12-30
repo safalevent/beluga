@@ -58,6 +58,8 @@ export interface TeamDeps {
   readonly dir: string | null;
   /** A project's GitHub repository, from its origin remote. */
   readonly repoOf: (projectId: string) => Promise<GitHubRepo | undefined>;
+  /** The tracker project a board syncs with, as a team's key and name (tracker-key.ts, BLG-1942). None: it doesn't sync. */
+  readonly trackerOf?: (projectId: string) => { readonly key: string; readonly label: string } | undefined;
   /** A Plastic project's repository as a key and a name (none: not a Plastic project). */
   readonly plasticOf?: (projectId: string) => Promise<{ readonly key: string; readonly label: string } | undefined>;
   readonly notify?: (e: NoticeEvent) => void;
@@ -82,7 +84,7 @@ export interface TeamLink {
   readonly peerId: string;
   /** This computer's project with the team's repository. */
   readonly projectId: string;
-  /** The repository's key (fingerprint.ts): the same on every computer of yours that has it. */
+  /** The repository's key (fingerprint.ts), or the tracker project's (tracker-key.ts): the same on every computer of yours that has it. */
   readonly repo: string;
   /** Their project's name on their Mac (their Claude's requests name it). */
   readonly theirProject: string;

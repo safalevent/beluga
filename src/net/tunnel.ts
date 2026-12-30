@@ -89,6 +89,17 @@ async function startNgrok(port: number, opts: TunnelOptions): Promise<Tunnel> {
   return { kind: 'ngrok', publicUrl, close: () => child.kill() };
 }
 
+/** ngrok at a domain of your account, which stays the same. Needs ngrok 3 and its sign-in on this computer. */
+export async function openNgrokAt(url: string, port: number, opts: TunnelOptions = {}): Promise<{ close(): void }> {
+  const child = launch('ngrok', ['http', String(port), '--url', url, '--log', 'stdout', '--log-format', 'json']);
+  try {
+    await waitForUrl(child, NGROK_URL, 'ngrok', opts.onDied);
+  } catch (err) {
+    throw new Error(`${err instanceof Error ? err.message : String(err)}. Check that ngrok 3 is installed and signed in here, and that the domain is your account’s`);
+  }
+  return { close: () => void child.kill() };
+}
+
 async function startCloudflaredWith(bin: string, port: number, opts: TunnelOptions): Promise<Tunnel> {
   const child = launch(bin, ['tunnel', '--no-autoupdate', '--url', `http://127.0.0.1:${port}`]);
   let why: string | undefined;

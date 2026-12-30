@@ -23,6 +23,7 @@ import { type ArgsRuntime, MAX_AGENT_ARGS, MAX_AGENT_ARG_LENGTH, agentArgsProble
 import { NETWORK_API } from './network-api.js';
 import { ACCOUNT_API } from './account-api.js';
 import { STRIPE_API } from './stripe-api.js';
+import { OUTSIDE_API } from './outside-api.js';
 import { SLACK_API } from './slack-api.js';
 import { FACTORY_API } from './factory-api.js';
 import { REVENUECAT_API } from './revenuecat-api.js';
@@ -758,6 +759,8 @@ export const API = {
   ...STRIPE_API,
   // ---- the Slack bot: a team's app, Connect links, where mentions go (slack-api.ts)
   ...SLACK_API,
+  // ---- whales talked to on GitHub, Linear, Discord and Telegram (outside-api.ts)
+  ...OUTSIDE_API,
   // ---- factories: one always-on computer a team works on together (factory-api.ts)
   ...FACTORY_API,
   // ---- earnings from RevenueCat, per project, added to Stripe's (revenuecat-api.ts)

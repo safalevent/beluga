@@ -63,4 +63,10 @@ Apple's, Microsoft's, Oracle's or Parallels' marks, which they don't let others 
 The Slack mark (`packages/mac/src/components/SlackMark.tsx`) belongs to Slack Technologies, LLC
 (https://slack.com/media-kit). It is shown in its own colors, only where Beluga sends something to Slack.
 
+Where whales answer (Settings › Connections › Whales, and About on a whale), the marks of GitHub
+(GitHub, Inc.), Linear (Linear Orbit, Inc., https://linear.app/brand), Discord (Discord Inc.,
+https://discord.com/branding) and Telegram (Telegram FZ-LLC, https://telegram.org) are drawn from
+Simple Icons 16.37.0 (CC0-1.0), in `packages/mac/src/components/Icon.tsx`, in their brand colour
+(GitHub's black in the text's colour). They only name the app a whale answers in.
+
 Every other icon in the app is Beluga's own set (`packages/mac/src/components/Icon.tsx`).

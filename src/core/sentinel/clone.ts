@@ -42,7 +42,7 @@ const strings = (value: unknown): string[] => (typeof value === 'string' ? [valu
 const escaped = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** Whether it reads what is private: its owner's mail, calendar, messages. */
-export const readsPrivate = (def: Pick<WhaleDef, 'name' | 'steps'>): boolean => PRIVATE.test([def.name, ...strings(def.steps)].join('\n'));
+export const readsPrivate = (def: Pick<WhaleDef, 'name' | 'steps' | 'trigger'>): boolean => def.trigger.kind === 'mail' || def.trigger.kind === 'calendar' || PRIVATE.test([def.name, ...strings(def.steps)].join('\n'));
 
 function personalIn(texts: readonly string[], names: readonly string[]): Personal[] {
   const all = texts.join('\n');
@@ -99,4 +99,4 @@ export function cloneOf(def: WhaleDef, names: readonly string[], keep: readonly 
 }
 
 /** The places the friend fills in, as they stand in the steps. */
-export const blanksIn = (def: Pick<WhaleDef, 'name' | 'steps'>): string[] => [...new Set(strings([def.name, def.steps]).flatMap((t) => [...t.matchAll(/\[your (?:email address|name|number)\]/g)].map((m) => m[0].slice(1, -1))))];
+export const blanksIn = (def: Pick<WhaleDef, 'name' | 'steps' | 'trigger'>): string[] => [...new Set(strings([def.name, def.trigger, def.steps]).flatMap((t) => [...t.matchAll(/\[your (?:email address|name|number)\]/g)].map((m) => m[0].slice(1, -1))))];

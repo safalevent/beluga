@@ -3,7 +3,7 @@ import { Platform } from 'react-native';
 
 /**
  * The phone's secrets: the pairing (device certificate, the Mac's address) and the device key's
- * seed. Android Keystore-wrapped (expo-secure-store); the iOS Keychain later. On the web (the demo
+ * seed. Android Keystore-wrapped (expo-secure-store); the Keychain on an iPhone. On the web (the demo
  * only) there are no secrets worth the name, so localStorage stands in.
  */
 const web = Platform.OS === 'web';

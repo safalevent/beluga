@@ -117,6 +117,7 @@ export const BOARD_HANDLERS = {
   // While a sync runs, one more follows it (a press is never lost); the sheet shows it.
   'board.syncNow': async (s, projectId) => syncOf(s).syncNow(projectId),
   'board.syncAuto': (s, projectId, on) => syncOf(s).setAuto(projectId, on),
+  'board.syncPeople': (s, projectId) => answer(() => syncOf(s).people(projectId)),
 } satisfies BoardHandlers;
 
 /** `{ ok: true, … }`, or `{ ok: false, error }` when a key or team won't do (the sheet says why, by the field). */

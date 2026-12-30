@@ -96,3 +96,52 @@
   font-size: 0.86rem;
   line-height: 1.4;
 }
+.peopleRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.peopleRow > button {
+  flex: none;
+}
+.peopleTitle,
+.peopleHint {
+  display: block;
+}
+.peopleHint {
+  margin-top: 2px;
+  color: var(--text-3);
+  font-size: 0.86rem;
+  line-height: 1.4;
+}
+.people {
+  display: flex;
+  flex-direction: column;
+  max-height: 320px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.person {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 2px;
+}
+.personWho {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.personName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.personSub {
+  color: var(--text-3);
+  font-size: 0.86rem;
+}

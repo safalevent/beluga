@@ -1,5 +1,5 @@
 import { useComputerWords } from '../lib/hooks';
-import { useFocusEffect } from 'expo-router';
+import { Redirect, useFocusEffect } from 'expo-router';
 import { Cable, CircleCheck, Download, Hand, Monitor, ShieldAlert, ShieldCheck } from 'lucide-react-native';
 import { useCallback, useEffect, useState } from 'react';
 import { ScrollView, View } from 'react-native';
@@ -7,7 +7,7 @@ import Animated, { FadeIn } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Header, Screen, useScrolled } from '../components/Screen';
 import { Button, Card, Pill, Row, T } from '../components/ui';
-import { accessibilityOn, addonInstalled, downloadLink, onAccessibilityChange, openAccessibilitySettings } from '../lib/phone';
+import { accessibilityOn, addonInstalled, downloadLink, onAccessibilityChange, openAccessibilitySettings, phoneControlAvailable } from '../lib/phone';
 
 /**
  * Settings › Get Beluga Link (BLG-390): what Beluga Link is, why it's an app of its own, that
@@ -16,6 +16,11 @@ import { accessibilityOn, addonInstalled, downloadLink, onAccessibilityChange, o
  * Once it's installed, what's left is turning it on.
  */
 export default function Link() {
+  // An Android app only: an iPhone that comes here (a link) has nothing to install.
+  return phoneControlAvailable() ? <LinkGuide /> : <Redirect href="/settings" />;
+}
+
+function LinkGuide() {
   const w = useComputerWords();
   const { scrolled, onScroll } = useScrolled();
   const insets = useSafeAreaInsets();

@@ -2,11 +2,12 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypt
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { type WebhookState, type WebhookTrigger, capPayload } from '../model.js';
-import { type TriggerEvent, type WebhookTunnel, clip, firstWords, isObj, str } from './types.js';
+import { type AddressKind, staysTheSame } from '../webhook-ways.js';
+import { type HookProbe, type TriggerEvent, type WebhookTunnel, clip, firstWords, isObj, str } from './types.js';
 
 /**
- * Webhooks (docs/sentinel.md §1, §7): one local server (127.0.0.1, a random port) behind one
- * Cloudflare quick tunnel, open only while at least one webhook sentinel is on. A post to
+ * Webhooks (docs/sentinel.md §1, §7): one local server (127.0.0.1) behind one public address
+ * (webhook-address.ts; a Cloudflare quick tunnel unless you chose another), open only while at least one webhook sentinel is on. A post to
  * `/hook/<sentinelId>/<secret>` starts that sentinel: the secret is compared in constant time, a
  * GitHub or Stripe signature is checked when the sentinel asks for it, bodies over 1 MB are
  * refused, at most 60 posts a minute per sentinel are taken, and everything else is a 404. No
@@ -63,9 +64,14 @@ export interface HookOf {
 export interface WebhookHubDeps {
   /** The sentinel behind an id, while it's on and a webhook (none: 404). */
   readonly hook: (sentinelId: string) => HookOf | undefined;
-  readonly fire: (sentinelId: string, event: TriggerEvent) => void;
+  /** false: it couldn't be kept, so the post is refused and its sender tries again. */
+  readonly fire: (sentinelId: string, event: TriggerEvent) => boolean | void;
   readonly onState: (state: WebhookState) => void;
   readonly tunnel?: WebhookTunnel;
+  /** The way in use: its kind, and the local port it needs (none: any). */
+  readonly way?: () => { readonly kind: AddressKind; readonly port?: number };
+  /** The last webhook sentinel went off. */
+  readonly rested?: () => void;
   readonly now?: () => number;
   readonly log?: (line: string) => void;
   /** A dead tunnel opens again after this long (30 s; the tests' shorter). */
@@ -75,6 +81,15 @@ export interface WebhookHubDeps {
 /** A post's headers must come in this long; the whole post in this long. */
 export const HEADERS_TIMEOUT_MS = 10_000;
 export const REQUEST_TIMEOUT_MS = 15_000;
+/** More connections at once than this are dropped: an address that stays can be found and hammered. */
+const MAX_CONNECTIONS = 128;
+/** The one other thing the hook path answers: Beluga's own check that an address leads here. */
+const CHECK_ID = 'beluga-check';
+const CHECK_TIMEOUT_MS = 8_000;
+/** Compared with when there is no such sentinel, so an answer takes as long either way. */
+const NOBODYS = newSecret();
+
+const postTo = async (url: string): Promise<string> => (await fetch(url, { method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(CHECK_TIMEOUT_MS) })).text();
 
 const HEADERS = ['x-github-event', 'x-github-delivery', 'x-github-hook-id', 'x-gitlab-event', 'content-type', 'user-agent'];
 
@@ -111,6 +126,9 @@ export class WebhookHub {
   private readonly on = new Set<string>();
   private readonly posts = new Map<string, number[]>();
   private generation = 0;
+  /** Checks under way: the secret each posts, and the one that must come back. */
+  private readonly checks = new Map<string, string>();
+  private closing: Promise<void> = Promise.resolve();
 
   constructor(private readonly deps: WebhookHubDeps) {}
 
@@ -138,33 +156,70 @@ export class WebhookHub {
 
   has = (id: string): boolean => this.on.has(id);
 
+  /** Another way was chosen: everything opens again with it. */
+  reopen(): void {
+    if (!this.on.size) return;
+    this.close();
+    void this.open();
+  }
+
+  /** Whether a post to this address comes back here. */
+  private reaches: HookProbe = async (base, post = postTo) => {
+    const ask = newSecret();
+    const answer = newSecret();
+    this.checks.set(ask, answer);
+    try {
+      return (await post(`${base.replace(/\/+$/, '')}/hook/${CHECK_ID}/${ask}`)).trim() === answer;
+    } catch {
+      return false;
+    } finally {
+      this.checks.delete(ask);
+    }
+  };
+
   close(): void {
     this.generation++;
     clearTimeout(this.retry);
     this.tunnel?.close();
     this.tunnel = undefined;
-    this.server?.close();
-    this.server?.closeAllConnections?.();
+    const server = this.server;
+    // A way with a port of its own can only listen again once this one let it go.
+    if (server?.listening) this.closing = new Promise((resolve) => void server.close(() => resolve()));
+    server?.closeAllConnections?.();
     this.server = undefined;
     this.port = 0;
     const had = this.url !== undefined || this.why !== undefined;
     this.url = undefined;
     this.why = undefined;
+    this.deps.rested?.();
     if (had) this.publish();
   }
 
   /** Open (or already open): the server listens, then the tunnel is asked for. */
   private async open(): Promise<void> {
     const gen = ++this.generation;
+    await this.closing;
+    if (gen !== this.generation) return;
     if (!this.server) {
+      const port = this.deps.way?.().port ?? 0;
       const server = http.createServer((req, res) => this.handle(req, res));
       server.on('clientError', (_err, socket) => socket.destroy());
       // A slow sender doesn't hold a connection open.
       server.headersTimeout = HEADERS_TIMEOUT_MS;
       server.requestTimeout = REQUEST_TIMEOUT_MS;
+      server.maxConnections = MAX_CONNECTIONS;
       this.server = server;
-      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
-      if (gen !== this.generation) return;
+      const refused = await new Promise<Error | undefined>((resolve) => {
+        server.once('error', resolve);
+        server.listen(port, '127.0.0.1', () => resolve(undefined));
+      });
+      if (gen !== this.generation) return void server.close();
+      if (refused) {
+        this.server = undefined;
+        this.why = (refused as NodeJS.ErrnoException).code === 'EADDRINUSE' ? `Another program uses port ${port} here: choose another port` : `It can’t listen here: ${firstWords(refused)}`;
+        this.publish();
+        return this.later(() => void this.open());
+      }
       this.port = (server.address() as AddressInfo).port;
     }
     this.publish();
@@ -184,13 +239,13 @@ export class WebhookHub {
     const died = (why: string): void => {
       if (gen !== this.generation) return;
       this.deps.log?.(`sentinel: the webhook tunnel stopped: ${why}`);
-      this.lost(`The tunnel stopped (${clip(why, 80)}); it opens again in a moment`);
+      this.lost(this.fixed() ? `${clip(why, 160)}. It looks again in a moment` : `The tunnel stopped (${clip(why, 80)}); it opens again in a moment`);
     };
     try {
       const t = await tunnel(this.port, (why) => {
         if (!mine) diedEarly ??= why;
         else if (this.tunnel === mine) died(why);
-      });
+      }, this.reaches);
       if (gen !== this.generation || !this.on.size) return t.close();
       mine = t;
       if (diedEarly !== undefined) {
@@ -204,7 +259,7 @@ export class WebhookHub {
     } catch (err) {
       if (gen !== this.generation) return;
       this.deps.log?.(`sentinel: no webhook tunnel: ${firstWords(err)}`);
-      this.lost(`The tunnel didn’t open (${firstWords(err)}); it tries again in a moment`);
+      this.lost(this.fixed() ? `${clip(err instanceof Error ? err.message : String(err), 300)}. It looks again in a moment` : `The tunnel didn’t open (${firstWords(err)}); it tries again in a moment`);
     }
   }
 
@@ -214,10 +269,16 @@ export class WebhookHub {
     this.url = undefined;
     this.why = why;
     this.publish();
+    this.later((gen) => void this.openTunnel(gen));
+  }
+
+  private fixed = (): boolean => staysTheSame(this.deps.way?.().kind ?? 'quick');
+
+  private later(work: (gen: number) => void): void {
     if (!this.on.size) return;
     clearTimeout(this.retry);
     const gen = this.generation;
-    this.retry = setTimeout(() => gen === this.generation && void this.openTunnel(gen), this.deps.retryMs ?? RETRY_MS);
+    this.retry = setTimeout(() => gen === this.generation && work(gen), this.deps.retryMs ?? RETRY_MS);
     this.retry.unref?.();
   }
 
@@ -251,8 +312,14 @@ export class WebhookHub {
     const m = /^\/hook\/([\w-]{1,80})\/([^/?#]{1,200})\/?(?:\?.*)?$/.exec(req.url ?? '');
     if (req.method !== 'POST' || !m) return nope();
     const id = m[1]!;
+    if (id === CHECK_ID) {
+      const back = [...this.checks].find(([ask]) => sameSecret(m[2]!, ask))?.[1];
+      if (!back) return nope();
+      req.resume();
+      return answer(200, back);
+    }
     const hook = this.on.has(id) ? this.deps.hook(id) : undefined;
-    if (!hook || !sameSecret(m[2]!, hook.secret)) return nope();
+    if (!sameSecret(m[2]!, hook?.secret ?? NOBODYS) || !hook) return nope();
     if (this.limited(id)) {
       answer(429, 'Too many posts: at most 60 a minute');
       req.resume();
@@ -293,7 +360,11 @@ export class WebhookHub {
         if (!stripeSignatureOk(body, header('stripe-signature'), hook.stripeSecret, (this.deps.now ?? Date.now)())) return answer(401, 'The signature doesn’t match');
       }
       try {
-        this.deps.fire(id, webhookEvent(body, req.headers));
+        // Taken only once it is kept (webhook-inbox.ts): else whoever sent it hears so, and tries again.
+        if (this.deps.fire(id, webhookEvent(body, req.headers)) === false) {
+          res.setHeader('Retry-After', '60');
+          return answer(503, 'Try again in a minute');
+        }
       } catch {
         // Paused or gone meanwhile: the post still arrived.
       }

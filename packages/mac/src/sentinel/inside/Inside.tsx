@@ -9,6 +9,7 @@ import { coatStyle } from '../bot/Creature.js';
 import { HowITalk } from '../bot/HowITalk.js';
 import { useDark } from '../../lib/use-dark.js';
 import { Files } from '../files/Files.js';
+import { Elsewhere } from './Elsewhere.js';
 import { Keeps } from './Keeps.js';
 import { Knows } from './Knows.js';
 import { Lives } from './Lives.js';
@@ -70,6 +71,7 @@ export function Inside({ item, save, close, onHood }: { item: Sentinel; save: (p
         ) : (
           <>
             <Tells item={item} save={save} />
+            <Elsewhere item={item} />
             <section className={s.block} aria-label="How I am">
               <h3 className={s.title}>How I am</h3>
               <HowITalk bot={me} onPick={(manner) => save({ bot: { manner } })} />

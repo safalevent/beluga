@@ -24,6 +24,9 @@ import { findKeys } from '../../shared/key-detect.js';
 import { SlackTurns, answerOf, asksForReply, chatTranscript, endReply, openLink, shipLine, toMrkdwn } from './report.js';
 import { type SlackNet, SlackService } from './service.js';
 import { existsSync } from 'node:fs';
+import { demoSlack } from './demo-slack.js';
+import { SlackWeb } from './web.js';
+import { launchSlackWhales } from './whales/launch.js';
 import { deviceId } from '../../companion/devices.js';
 import { currentAsker, runAsAsker } from '../client-context.js';
 import { machinesOf } from '../../machines/registry.js';
@@ -37,8 +40,8 @@ import type { MentionRef, SlackMine } from './protocol.js';
 /**
  * Start the Slack bot for the daemon (docs/slack.md): its tokens from ~/.beluga/slack.json, the
  * friends network for passing mentions on (when it's on), your computers for picking where one
- * starts, worktrees for the work, and the thread for what happened. The demo keeps it off: it has
- * no Slack.
+ * starts, worktrees for the work, and the thread for what happened. The demo's Slack is a pretend one
+ * (demo-slack.ts).
  */
 
 /** Reports remembered as sent (one per run's end, per approval, per question). */
@@ -90,7 +93,13 @@ export function launchSlack(host: { readonly session: Session; readonly store: S
   const turns = new SlackTurns(KEEP_SENT);
   // This Beluga is a factory: its members' mentions run here (factory-mentions.ts).
   const factory = host.demo || !existsSync(path.join(belugaHome(), 'factory', 'factory.json')) ? undefined : factorySlack(session, turns);
-  const service = new SlackService({
+  // The demo's Slack answers without the network.
+  const demo = host.demo ? demoSlack() : undefined;
+  // A factory's whales are its members', so none has a Slack user from there.
+  const whales = factory ? undefined : launchSlackWhales({ session, store, demo, slack: () => service.here(), sendOwn: (channel, payload, to) => void mesh?.sendOwn(channel, payload, to) });
+  const service: SlackService = new SlackService({
+    ...(demo ? { seed: demo.seed, web: (token: string) => new SlackWeb(token, demo.web), connect: demo.connect } : {}),
+    ...(whales ? { whales: whales.port } : {}),
     dispatch: (action) => store.dispatch(action),
     file: host.demo ? null : slackFile(belugaHome()),
     net,
@@ -152,9 +161,11 @@ export function launchSlack(host: { readonly session: Session; readonly store: S
   });
 
   const onSlack = (from: string, payload: unknown): void => service.heardFriend(from, payload);
-  const onOwn = (e: { readonly from: string; readonly channel: string; readonly payload: unknown }): void => void service.heardOwn(e.from, e.channel, e.payload);
+  const onOwn = (e: { readonly from: string; readonly channel: string; readonly payload: unknown }): void => void (whales?.service.heardOwn(e.channel, e.payload) || service.heardOwn(e.from, e.channel, e.payload));
   const onSibling = (e: { readonly address: string; readonly up: boolean }): void => {
-    if (e.up) service.sibling(e.address);
+    if (!e.up) return;
+    service.sibling(e.address);
+    whales?.service.sibling(e.address);
   };
   const unwatch = watchNetwork(session, (svc) => {
     if (mesh) {
@@ -181,6 +192,7 @@ export function launchSlack(host: { readonly session: Session; readonly store: S
   // Nobody at a factory can answer for a member, so nothing is asked there.
   const offEndings = factory ? undefined : session.workspaces?.setEndSummaries(endSummaries(session, service, endings));
   service.start();
+  whales?.start();
   const offResume = whenProjectsLoaded(store, () => endings.resume((leaving) => leaveAgain(session, leaving)));
   return () => {
     offResume();
@@ -194,6 +206,7 @@ export function launchSlack(host: { readonly session: Session; readonly store: S
       mesh.off('own', onOwn);
       mesh.off('sibling', onSibling);
     }
+    whales?.stop();
     service.stop();
     if (factory) attachFactoryExtension(session, undefined, 'slack');
     all.delete(session);

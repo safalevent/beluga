@@ -1,5 +1,6 @@
 import { YOUR_COMPUTER } from '../../shared/assistant.js';
 import type { FactoryView } from '../../shared/factory.js';
+import type { OutsideApp } from '../../shared/outside.js';
 import type { CoverMind } from './cover-model.js';
 import { choicesOf, withPick } from './fallback.js';
 import { THOUGHTS_KEPT, withMoment } from './mind.js';
@@ -59,8 +60,23 @@ export interface CoverView {
   readonly ending?: string;
   /** The sentinels that are on and wait for this computer when it is off, and why. */
   readonly waits?: ReadonlyArray<{ readonly id: string; readonly why: string }>;
+  /** None: no whale of yours is anywhere outside Beluga. */
+  readonly talk?: TalkView;
   /** It comes first for some, but runs a Beluga that only takes over once your computers are off. */
   readonly older?: true;
+}
+
+/** Whether that factory posts and answers for your whales while your computers are off (factory/talk-home.ts). */
+export interface TalkView {
+  readonly on: boolean;
+  /** The apps it is for: where a whale of yours is let, or reports to. */
+  readonly apps: readonly OutsideApp[];
+  /** GitHub waits for your computer: you aren't signed in to it there yourself. */
+  readonly github?: 'sign-in';
+  /** Why it doesn't, though it is on, in words. */
+  readonly why?: string;
+  /** Turned off, and the factory hasn't said yet that the keys are gone. */
+  readonly ending?: true;
 }
 
 /** Why this factory can't cover for you, in words; undefined: it can. */
@@ -125,6 +141,9 @@ export function whyStays(s: Sentinel, ctx: Omit<CoverContext, 'items'>): string 
       return `It watches what happens in Beluga on ${mine}`;
     case 'uptime':
       if (LOCAL_HOST.test(s.trigger.url)) return `It watches something that runs on ${mine}`;
+      break;
+    case 'github':
+      if (s.trigger.what === 'mentioned') return `It looks for your name on GitHub, as you are signed in on ${mine}`;
       break;
     default:
   }

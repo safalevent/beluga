@@ -80,7 +80,7 @@ export class TeamContext implements TeamPart {
       if (!c.success) continue;
       // The computer it came from tells your teammates. Your own words, as they are there: changed here, the two would never agree.
       const print = `${c.data.at}:${c.data.text}`;
-      const links = this.team.linksOf(projectId);
+      const links = this.team.repoLinksOf(projectId);
       const before = links.map((l) => [l.id, this.sent.get(l.id)] as const);
       for (const l of links) this.sent.set(l.id, print);
       let set = false;
@@ -117,7 +117,7 @@ export class TeamContext implements TeamPart {
   }
 
   linkUp(peerId: string): void {
-    for (const link of this.team.allLinks()) if (link.peerId === peerId) this.push(link);
+    for (const link of this.team.repoLinks()) if (link.peerId === peerId) this.push(link);
   }
 
   relinked(from: string): void {
@@ -130,7 +130,7 @@ export class TeamContext implements TeamPart {
 
   onAction(action: Action): void {
     if (action.type !== 'board_meta') return;
-    for (const link of this.team.allLinks()) this.push(link);
+    for (const link of this.team.repoLinks()) this.push(link);
     for (const [projectId, on] of this.own) {
       const now = this.versionOf(projectId);
       if (now === on.told) continue;

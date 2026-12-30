@@ -62,6 +62,35 @@ export function usersLine(users: readonly DevDriveUser[]): string {
   return line.charAt(0).toUpperCase() + line.slice(1);
 }
 
+/**
+ * PowerShell (as administrator) that attaches the virtual disk `vhd` and has Windows attach it again
+ * at every boot, before anyone can sign in. A startup task alone comes seconds after a quick sign-in,
+ * and what opens then finds no drive. Windows refuses it: attached until the next restart.
+ */
+export const attachAtBoot = (vhd: string): string => {
+  const file = `'${vhd.replace(/'/g, "''")}'`;
+  return [
+    `if (-not (Get-DiskImage -ImagePath ${file}).Attached) {`,
+    '  try {',
+    "    Add-Type -Namespace Beluga -Name Vhd -MemberDefinition @'",
+    '[StructLayout(LayoutKind.Sequential)] public struct Kind { public uint Device; public Guid Vendor; }',
+    '[DllImport("virtdisk.dll", CharSet = CharSet.Unicode)] public static extern uint OpenVirtualDisk(ref Kind kind, string path, uint access, uint flags, IntPtr parameters, out IntPtr handle);',
+    '[DllImport("virtdisk.dll")] public static extern uint AttachVirtualDisk(IntPtr handle, IntPtr security, uint flags, uint providerFlags, IntPtr parameters, IntPtr overlapped);',
+    '[DllImport("kernel32.dll")] public static extern bool CloseHandle(IntPtr handle);',
+    "'@",
+    "    $kind = New-Object 'Beluga.Vhd+Kind'",
+    '    $handle = [IntPtr]::Zero',
+    // VIRTUAL_DISK_ACCESS_ALL; then PERMANENT_LIFETIME and AT_BOOT (virtdisk.h).
+    `    $failed = [Beluga.Vhd]::OpenVirtualDisk([ref]$kind, ${file}, 0x3f0000, 0, [IntPtr]::Zero, [ref]$handle)`,
+    '    if ($failed) { throw "OpenVirtualDisk $failed" }',
+    '    $failed = [Beluga.Vhd]::AttachVirtualDisk($handle, [IntPtr]::Zero, 0x404, 0, [IntPtr]::Zero, [IntPtr]::Zero)',
+    '    [void][Beluga.Vhd]::CloseHandle($handle)',
+    '    if ($failed) { throw "AttachVirtualDisk $failed" }',
+    `  } catch { Mount-DiskImage -ImagePath ${file} | Out-Null }`,
+    '}',
+  ].join('\r\n');
+};
+
 export const DECLINED = 'Windows didn’t get an administrator’s approval, so nothing was changed.';
 
 export interface DevDriveFacts {

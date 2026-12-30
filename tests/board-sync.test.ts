@@ -23,6 +23,10 @@ class FakeTracker implements Provider {
   private n = 0;
   constructor(private readonly clock: { t: number }) {}
 
+  async people() {
+    return [];
+  }
+
   add(fields: Partial<RemoteIssue> & { title: string }): RemoteIssue {
     const id = `r${++this.n}`;
     const issue: RemoteIssue = { id, key: `ENG-${this.n}`, url: `https://linear.app/acme/issue/ENG-${this.n}`, description: '', status: 'todo', priority: 'none', labels: [], updatedAt: ++this.clock.t, ...fields };

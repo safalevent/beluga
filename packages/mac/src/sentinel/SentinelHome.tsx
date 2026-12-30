@@ -122,6 +122,7 @@ function AddWidgets() {
 function PodTools({ state, query, onQuery }: { state: SentinelState; query: string; onQuery: (query: string) => void }) {
   const a = useSentinelActions();
   const folder = useRunsFolder();
+  const slackOn = useApp((st) => st.slack.link !== 'off');
   const find = useRef<HTMLInputElement>(null);
   // ⌘F finds, ⌘N makes one.
   useEffect(() => {
@@ -151,6 +152,7 @@ function PodTools({ state, query, onQuery }: { state: SentinelState; query: stri
       onSelect: () => undefined,
     },
     { label: 'Variables…', icon: 'key', hint: 'What every whale can use', onSelect: () => openSheet({ kind: 'pod_env' }) },
+    ...(slackOn ? [{ label: 'Add Whales to Slack…', icon: 'slack' as const, hint: 'Each with its own name and face', onSelect: () => openSheet({ kind: 'whales_to_slack' }) }] : []),
     ...(folder ? [{ label: runsFolder, icon: 'folder' as const, hint: 'Each run’s outputs and report', onSelect: () => a.openFolder(folder) }] : []),
   ];
   return (

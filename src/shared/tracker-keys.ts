@@ -71,3 +71,67 @@ export function jiraKeyProblem(key: string): string | undefined {
   const [site, email, token] = key.split('\n');
   return jiraProblem({ site: site ?? '', email: email ?? '', token: token ?? '' }) ?? (parseJiraKey(key) ? undefined : 'Type the site, email and token again');
 }
+
+/**
+ * YouTrack, in the cloud or on your own server: its address (with the path it's under, when it has
+ * one) and a permanent token. Kept as one key, a line each, like Jira's.
+ */
+export interface YouTrackCredentials {
+  /** "https://acme.youtrack.cloud", "https://acme.myjetbrains.com/youtrack", as youTrackSite() writes it. */
+  readonly site: string;
+  readonly token: string;
+}
+
+/** How to make a permanent token. */
+export const YOUTRACK_KEY_URL = 'https://www.jetbrains.com/help/youtrack/cloud/manage-permanent-token.html';
+
+const YOUTRACK_TOKEN = /^perm[:-][A-Za-z0-9+/=._-]{10,500}$/;
+/** Pages of YouTrack's own: an address copied from one of them is cut there. */
+const YOUTRACK_PAGES = new Set(['api', 'issue', 'issues', 'projects', 'agiles', 'dashboard', 'dashboards', 'articles', 'reports', 'users', 'admin', 'search', 'hub', 'tickets', 'gantt-charts', 'timesheets']);
+
+/** An address as typed ("acme", "acme.youtrack.cloud/issues", "http://tracker.local:8080/youtrack") → where its API is under; undefined when it isn't one. */
+export function youTrackSite(typed: string): string | undefined {
+  const text = typed.trim();
+  if (!text || /\s/.test(text)) return undefined;
+  const bare = /^[a-z0-9][a-z0-9-]*$/i.test(text);
+  let url: URL;
+  try {
+    url = new URL(bare ? `https://${text}.youtrack.cloud` : /^https?:\/\//i.test(text) ? text : `https://${text}`);
+  } catch {
+    return undefined;
+  }
+  if (url.username || url.password || !url.hostname) return undefined;
+  const parts = url.pathname.split('/').filter(Boolean);
+  const page = parts.findIndex((p) => YOUTRACK_PAGES.has(p.toLowerCase()));
+  const base = page < 0 ? parts : parts.slice(0, page);
+  // The older cloud keeps YouTrack under /youtrack.
+  if (!base.length && url.hostname.endsWith('.myjetbrains.com')) base.push('youtrack');
+  return `${url.protocol}//${url.host}${base.length ? `/${base.join('/')}` : ''}`;
+}
+
+/** The two parts as sync's one key. */
+export const youTrackKey = (c: YouTrackCredentials): string => [youTrackSite(c.site) ?? c.site.trim(), c.token.trim()].join('\n');
+
+/** Sync's key back into its parts; undefined when it isn't one. */
+export function parseYouTrackKey(key: string): YouTrackCredentials | undefined {
+  const [site, token, ...rest] = key.split('\n').map((p) => p.trim());
+  if (rest.length || !site || !token) return undefined;
+  const clean = youTrackSite(site);
+  return clean ? { site: clean, token } : undefined;
+}
+
+/** What's wrong with a YouTrack address or token as typed, if anything (the first thing). */
+export function youTrackProblem(c: Partial<YouTrackCredentials>): string | undefined {
+  if (!c.site?.trim()) return 'Type your YouTrack address (acme.youtrack.cloud)';
+  if (!youTrackSite(c.site)) return 'That doesn’t look like a YouTrack address: it’s like acme.youtrack.cloud';
+  if (!c.token?.trim()) return 'Paste a YouTrack permanent token';
+  if (!/^perm[:-]/.test(c.token.trim())) return 'A YouTrack permanent token starts with perm';
+  if (!YOUTRACK_TOKEN.test(c.token.trim())) return 'That doesn’t look like a whole token: copy it again';
+  return undefined;
+}
+
+/** What's wrong with sync's one YouTrack key, if anything. */
+export function youTrackKeyProblem(key: string): string | undefined {
+  const [site, token] = key.split('\n');
+  return youTrackProblem({ site: site ?? '', token: token ?? '' }) ?? (parseYouTrackKey(key) ? undefined : 'Type the address and token again');
+}

@@ -22,7 +22,7 @@ const KINDS = ISSUE_STATUSES.map((s) => ({ value: s, label: STATUS_INFO[s].label
 
 /**
  * Pipeline: a board's stages, in order. Each stage is a column on the board and a group in
- * the list, and works like the status it stands on. A board synced with Linear or Jira doesn't get
+ * the list, and works like the status it stands on. A board synced with a tracker doesn't get
  * here: its tracker's workflow is the pipeline.
  */
 export function PipelineSheet({ boardId, close }: { boardId: string; close: () => void }) {

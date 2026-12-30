@@ -2,6 +2,8 @@ import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ClipboardPaste, Ellipsis } f
 import type { LucideIcon } from 'lucide-react-native';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View, type ViewStyle } from 'react-native';
+import Animated, { useAnimatedStyle } from 'react-native-reanimated';
+import { useKeyboardProgress } from '../lib/keyboard';
 import { color, ink, tint } from '../lib/theme';
 import { haptic, T } from './ui';
 
@@ -83,8 +85,11 @@ const ARROWS: ReadonlyArray<{ key: string; Icon: LucideIcon; a11y: string }> = [
 
 export function KeyBar({ ctrl, onKey, onCtrl, onPaste, bottom }: { readonly ctrl: boolean; readonly onKey: (key: string) => void; readonly onCtrl: () => void; readonly onPaste: () => void; readonly bottom: number }) {
   const [more, setMore] = useState(false);
+  // With the keyboard up, the home indicator is under it: no room kept for it then (as the composer does).
+  const keyboard = useKeyboardProgress();
+  const foot = useAnimatedStyle(() => ({ paddingBottom: Math.max(8, bottom * (1 - keyboard.value)) }));
   return (
-    <View style={{ paddingHorizontal: 10, paddingTop: 8, paddingBottom: Math.max(8, bottom), gap: 6 }}>
+    <Animated.View style={[{ paddingHorizontal: 10, paddingTop: 8, gap: 6 }, foot]}>
       {more ? (
         <View style={{ flexDirection: 'row', gap: 6 }}>
           <Key a11y="Pipe" onFire={() => onKey('|')}><Label text="|" /></Key>
@@ -110,6 +115,6 @@ export function KeyBar({ ctrl, onKey, onCtrl, onPaste, bottom }: { readonly ctrl
           <Ellipsis color={more ? ink.lavender : color.text2} size={18} />
         </Key>
       </View>
-    </View>
+    </Animated.View>
   );
 }

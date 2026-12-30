@@ -3,18 +3,19 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { BOT_NAME_MAX, botOf } from '@beluga/core/sentinel/bot.js';
 import { PERSONALITY, mannerOf } from '@beluga/core/sentinel/personality.js';
 import { CREATURE_TINTS, SPECIES, SPECIES_LABEL, SPECIES_TINT, WEARS, WEARS_LABEL, wearsFor } from '@beluga/shared/creature.js';
+import { type IdeaNeeds, ideasAt, ideasFor } from '@beluga/shared/whale-ideas.js';
 import { RunsOnRow } from '../../chat/RunsOn.js';
 import { Icon } from '../../components/Icon.js';
 import { ProjectIcon } from '../../components/ProjectIcon.js';
 import { Tip } from '../../components/ui.js';
 import { useApp } from '../../lib/beluga.js';
+import { openSheet } from '../../lib/sheets.js';
 import { useDark } from '../../lib/use-dark.js';
 import { Creature, coatStyle, swatchOf } from './Creature.js';
 import { Arrival, Bowl, Sea } from './Fall.js';
 import { HowITalk } from './HowITalk.js';
 import { heard, namedProject } from './heard.js';
 import { PodOffers } from '../ends/Offers.js';
-import { IDEAS } from './ideas.js';
 import { roll, surprise } from './LookPicker.js';
 import { useMakeOne } from './make-one.js';
 import s from './new.module.css';
@@ -39,6 +40,11 @@ export function NewOne({ projectId, first, children }: { projectId?: string | un
   const items = useApp((st) => st.sentinel.items);
   const all = useApp((st) => st.projects);
   const projects = useMemo(() => all.filter((p) => p.root && !p.error), [all]);
+  // What is known of what you have, for the ideas that fit it.
+  const stripe = useApp((st) => Object.keys(st.earnings).length > 0);
+  const github = projects.some((p) => p.github);
+  const ideas = useMemo(() => ideasFor(new Set<IdeaNeeds>([...(github ? (['github'] as const) : []), ...(stripe ? (['stripe'] as const) : [])])), [github, stripe]);
+  const [ideasTurn, setIdeasTurn] = useState(0);
   const others = useMemo(() => items.map(botOf), [items]);
   const dark = useDark();
   const [who, setWho] = useState(() => roll(others));
@@ -203,13 +209,22 @@ export function NewOne({ projectId, first, children }: { projectId?: string | un
         <PodOffers />
         <h2 className={s.ideasTitle}>Whales people have</h2>
         <div className={s.ideas} role="group" aria-label="Ideas" onMouseLeave={() => setShown(undefined)}>
-          {IDEAS.map((x) => (
-            <button key={x.label} type="button" className={s.idea} title={x.say} onMouseEnter={() => words || setShown(x.say)} onFocus={() => words || setShown(x.say)} onBlur={() => setShown(undefined)} onClick={() => say(x.say)}>
+          {ideasAt(ideas, ideasTurn).map((x) => (
+            <button key={x.id} type="button" className={s.idea} title={x.say} onMouseEnter={() => words || setShown(x.say)} onFocus={() => words || setShown(x.say)} onBlur={() => setShown(undefined)} onClick={() => say(x.say)}>
               {x.label}
             </button>
           ))}
         </div>
-        {children ? <div className={s.more}>{children}</div> : null}
+        <div className={s.more}>
+          <button type="button" className={s.link} onClick={() => (setShown(undefined), setIdeasTurn((t) => t + 1))}>
+            <Icon name="refresh" size={11} />
+            More ideas
+          </button>
+          {children}
+          <button type="button" className={s.link} onClick={() => openSheet({ kind: 'bring_whale' })}>
+            Bring one from another app…
+          </button>
+        </div>
       </div>
     </div>
   );

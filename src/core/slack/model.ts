@@ -1,3 +1,5 @@
+import { NO_WHALES, type SlackWhales } from './whales/model.js';
+
 /**
  * The Slack bot (docs/slack.md) as screens see it: whether this Beluga is connected to a team's
  * Slack app, whether it listens now, who it is in Slack, where mentions go, and the last few
@@ -70,6 +72,8 @@ export interface SlackView {
   readonly ends?: readonly string[];
   /** Run Mentions On (BLG-1540): your computers (none: the default), a factory, or ask each time. */
   readonly runOn?: 'ask' | { readonly factory: string };
+  /** Whales as Slack users of their own, and where their reports go (whales/model.ts). */
+  readonly whales?: SlackWhales;
 }
 
 export interface SlackSlice {
@@ -77,6 +81,8 @@ export interface SlackSlice {
 }
 
 export const initialSlack: SlackSlice = { slack: { link: 'off', channels: {}, recent: [] } };
+
+export const whalesIn = (v: Pick<SlackView, 'whales'>): SlackWhales => v.whales ?? NO_WHALES;
 
 /** A pause with no end: until you turn Slack back on. */
 export const SLACK_PAUSE_FOREVER = Number.MAX_SAFE_INTEGER;
@@ -89,12 +95,14 @@ export const RECENT_MENTIONS = 20;
 
 export type SlackAction =
   /** How it is now (its mentions stay). */
-  | { type: 'slack'; slack: Omit<SlackView, 'recent'> }
+  | { type: 'slack'; slack: Omit<SlackView, 'recent' | 'whales'> }
+  | { type: 'slack_whales'; whales: SlackWhales }
   /** A mention was taken, or changed (by id). */
   | { type: 'slack_mention'; mention: SlackMention };
 
 export function reduceSlack(state: SlackSlice, action: SlackAction): SlackSlice {
-  if (action.type === 'slack') return { slack: { ...action.slack, recent: state.slack.recent } };
+  if (action.type === 'slack') return { slack: { ...action.slack, recent: state.slack.recent, ...(state.slack.whales ? { whales: state.slack.whales } : {}) } };
+  if (action.type === 'slack_whales') return { slack: { ...state.slack, whales: action.whales } };
   const next = action.mention;
   // A mention that starts or follows up in a thread answers that thread's earlier "Which project?": that row is done.
   const answers = (m: SlackMention): boolean => Boolean(next.thread) && m.thread === next.thread && m.state === 'waiting' && (next.state === 'started' || next.state === 'followed');

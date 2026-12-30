@@ -8,11 +8,14 @@ import { SLACK_PAUSE_FOREVER, SLACK_CONNECT_PREFIX as CONNECT_PREFIX, type Slack
 import { CLAIM, ClaimMsg, FriendFrame, KEYS, KeysMsg, type Me, type MentionAsk, type MentionRef, PREFS, PrefsMsg, type SlackMine, TAKE, TakeMsg, type TeamApp, mentionId } from './protocol.js';
 import { END_SUMMARY, STARTED as STARTED_EVENT, SlackRoster } from './roster.js';
 import { SlackSocket, type SocketLike, type SocketState } from './socket.js';
-import { SlackError, SlackWeb } from './web.js';
-import { type Outcome, type WorkPorts, esc, projectFor, startHere, threadHome, threadKey, verify } from './work.js';
+import { SlackError, type SlackMessage, SlackWeb } from './web.js';
+import { MENTION_MAX_AGE_MS, type Outcome, type WorkPorts, esc, projectFor, startHere, threadHome, threadKey, verify } from './work.js';
 import { plainText, withoutMention } from './brief.js';
 import { type Delivered, FACTORY_GRACE_MS, FactoryMentions, type FactorySlackHere } from './factory-mentions.js';
 import { type PlaceToken, claimOf, factoryOfToken, factoryToken, moveAskOf, moveButton, withButtons } from './move.js';
+import type { Said } from './whales/talk.js';
+import { type SlackHere, WHALE_POST } from './whales/service.js';
+import { POST_AS } from './manifest.js';
 import { type RunOn, type ThreadPlace, type Where, type WhereComputer, type WhereFactory, lastFactory, whereMention } from './where.js';
 
 /**
@@ -60,6 +63,8 @@ export interface SlackDeps {
   readonly dispatch: (action: SlackAction) => void;
   /** ~/.beluga/slack.json (null: memory only). */
   readonly file: string | null;
+  /** Connected from the start (the demo). */
+  readonly seed?: { readonly app: TeamApp; readonly me: Me };
   readonly net: () => SlackNet | undefined;
   readonly projects: () => readonly string[];
   /** Start a worktree for the mention `msg`, asked in `where` ("#general"). → its chat. */
@@ -95,6 +100,15 @@ export interface SlackDeps {
   readonly tellFactory?: (factory: string, mine: SlackMine) => Promise<boolean>;
   /** This Beluga is a factory: its members' mentions run here (factory-mentions.ts). */
   readonly factoryHere?: FactorySlackHere;
+  /** The whales' part (whales/service.ts): it is told when the app, you or the pause change, and takes what is said under a whale's report. */
+  readonly whales?: {
+    readonly changed: () => void;
+    /** Whose whale posted that, when it is one of yours here. */
+    readonly mine: (whale: string) => boolean;
+    readonly asked: (whale: string, m: Said) => Promise<void>;
+    /** Who has the key that adds whales, by name. */
+    readonly keyOf: () => string | undefined;
+  };
   /** Run `fn` after `ms` (tests: at once). */
   readonly later?: (fn: () => void, ms: number) => void;
 }
@@ -206,7 +220,7 @@ export class SlackService {
   readonly factory?: FactoryMentions;
 
   constructor(private readonly deps: SlackDeps) {
-    this.saved = loadSlack(deps.file);
+    this.saved = { ...loadSlack(deps.file), ...deps.seed };
     if (deps.factoryHere) {
       this.factory = new FactoryMentions({
         here: deps.factoryHere,
@@ -269,6 +283,21 @@ export class SlackService {
   }
 
   /** The tokens, only for masking them out of text before it leaves this computer (telemetry). */
+  /** Slack as it is connected here, for the whales' part. */
+  here(): SlackHere | undefined {
+    const { app, me } = this.saved;
+    const web = this.web;
+    if (!app || !web) return undefined;
+    return { team: app.team, botUser: app.botUser, ...(me ? { me } : {}), web, paused: () => this.paused(), postsAs: web.scopes()?.includes(POST_AS) === true, ...(this.saved.whalesBy ? { whalesBy: this.saved.whalesBy } : {}) };
+  }
+
+  /** @Beluga for the factory that posts a whale's reports while your computers are off: its bot token, never the one that connects or makes apps. */
+  forTalk(): { readonly team: string; readonly botUser: string; readonly postsAs: boolean; readonly botToken: string; readonly me?: { readonly user: string; readonly name: string } } | undefined {
+    const here = this.here();
+    const { app } = this.saved;
+    return here && app ? { team: here.team, botUser: here.botUser, postsAs: here.postsAs, botToken: app.botToken, ...(here.me ? { me: here.me } : {}) } : undefined;
+  }
+
   secretValues(): string[] {
     const app = this.saved.app;
     return app ? [app.botToken, app.appToken] : [];
@@ -561,6 +590,7 @@ export class SlackService {
       const w = this.waiters.get(frame.code);
       if (!w || w.from !== from) return;
       this.waiters.delete(frame.code);
+      if (frame.whalesBy) this.save({ ...this.saved, whalesBy: frame.whalesBy });
       w.resolve({ app: frame.app, me: frame.me });
     } else if (frame.k === 'refused') {
       const w = this.waiters.get(frame.code);
@@ -705,6 +735,8 @@ export class SlackService {
       if (!again) this.later(() => void this.route(m, moved, true).catch((err) => this.log(`route: ${String(err)}`)), AGAIN_MS);
       throw e;
     }
+    // Nobody has to connect a Beluga to ask a whale something.
+    if (!peer && (await this.toItsOwner(m).catch(() => false))) return;
     if (!peer) return !net && (await this.factory?.greetElsewhere(m)) ? undefined : this.greet(m);
     // Yours, heard here while the friends network is down (BLG-1774): it needs no network to start.
     if ((!net && m.user === this.saved.me?.user) || (net && peer === net.peerId)) {
@@ -823,7 +855,8 @@ export class SlackService {
       return;
     }
     this.pending.delete(code);
-    net.send(from, { k: 'welcome', code, app, me: { user: p.m.user, name } });
+    const whalesBy = this.deps.whales?.keyOf() ?? this.saved.whalesBy;
+    net.send(from, { k: 'welcome', code, app, me: { user: p.m.user, name }, ...(whalesBy ? { whalesBy } : {}) });
     // Their mention starts now (they read it from Slack themselves).
     net.send(from, { k: 'mention', m: p.m });
   }
@@ -857,7 +890,16 @@ export class SlackService {
       }
       throw e;
     }
-    if (!v) return this.log(`a mention that isn’t ${me.name}’s was passed here (ignored)`);
+    if (!v) {
+      // Someone else writes under a report of one of your whales: it may answer them.
+      const asked = await this.underReport(m);
+      if (!asked) return this.log(`a mention that isn’t ${me.name}’s was passed here (ignored)`);
+      const at = net?.pick();
+      if (net && at && at !== net.address && net.sendOwn(TAKE, { m }, at) > 0) return;
+      return this.runHere(m);
+    }
+    // Under a teammate's whale's report: it is their Beluga's.
+    if (!from && whaleOwner(v.thread, app.botUser) !== me.user && (await this.toItsOwner(m, v.thread))) return void this.mark(`m:${mentionId(m)}`);
     const claim = claimOf(v.thread, m, app.botUser);
     // A click moved it: it goes there, whatever the words or the setting say.
     const moving = claim.kind === 'moving' ? factoryOfToken(claim.to) : undefined;
@@ -961,6 +1003,29 @@ export class SlackService {
     this.adoptKeys({ at: this.now, app, me: mine.me }, true);
   }
 
+  /** A mention under a whale's report goes to the Beluga of the whale's owner. → whether it is on its way there. */
+  private async toItsOwner(m: MentionRef, read?: readonly SlackMessage[]): Promise<boolean> {
+    const { app, me } = this.saved;
+    const net = this.deps.net();
+    if (!app || !m.thread || !this.web || !this.roster) return false;
+    const owner = whaleOwner(read ?? (await this.web.replies(m.channel, m.thread)), app.botUser);
+    if (!owner) return false;
+    if (owner === me?.user) return this.take(m).then(() => true);
+    const peer = await this.roster.peerOf(owner);
+    return Boolean(peer && net?.isFriend(peer) && net.send(peer, { k: 'mention', m }));
+  }
+
+  /** A mention in a thread that a report of one of your whales began, as Slack has it: which whale, and what was said. */
+  private async underReport(m: MentionRef, read?: readonly SlackMessage[]): Promise<{ readonly whale: string; readonly said: Said } | undefined> {
+    const { app, me } = this.saved;
+    if (!app || !me || !m.thread || !this.web || !this.deps.whales || this.now - Number(m.ts) * 1000 > MENTION_MAX_AGE_MS) return undefined;
+    const thread = read ?? (await this.web.replies(m.channel, m.thread));
+    const whale = whaleOf(thread, app.botUser);
+    const said = thread.find((x) => x.ts === m.ts);
+    if (!whale || whaleOwner(thread, app.botUser) !== me.user || !this.deps.whales.mine(whale) || !said || said.user !== m.user || said.bot_id || said.subtype || !said.text.includes(`<@${app.botUser}`)) return undefined;
+    return { whale, said: { channel: m.channel, ts: m.ts, thread: m.thread, user: m.user, text: said.text } };
+  }
+
   /** Start a mention on this computer (it was picked). */
   private async runHere(m: MentionRef, moved?: true): Promise<void> {
     const { app, me } = this.saved;
@@ -976,6 +1041,8 @@ export class SlackService {
       if (!moved) this.seen.delete(`m:${id}`);
       throw e;
     }
+    const asked = await this.underReport(m, v?.thread);
+    if (asked) return this.deps.whales!.asked(asked.whale, asked.said);
     if (!v) return;
     const claim = claimOf(v.thread, m, app.botUser);
     if (claim.kind === 'started' || (claim.kind === 'moving' && claim.to !== 'mine')) return;
@@ -1086,7 +1153,9 @@ export class SlackService {
     } catch (e) {
       this.log(`app: ${String(e)}`);
     }
-    if (web === this.web) this.checkScopes();
+    if (web !== this.web) return;
+    this.checkScopes();
+    this.deps.whales?.changed();
   }
 
   /** Mentions that waited for you in Slack: the computer of yours that takes work looks. */
@@ -1185,6 +1254,7 @@ export class SlackService {
 
   private publish(): void {
     const { app, me } = this.saved;
+    this.deps.whales?.changed();
     this.deps.dispatch({
       type: 'slack',
       slack: {
@@ -1264,6 +1334,18 @@ export class SlackService {
     (this.deps.log ?? ((l: string) => console.warn(`[slack] ${l}`)))(line);
   }
 }
+
+/** What began the thread, when it is @Beluga's post of a whale's report. */
+const reportPost = (thread: readonly SlackMessage[], botUser: string): SlackMessage | undefined => {
+  const first = thread[0];
+  return first && (first.user === botUser || (first.bot_id && !first.user)) && first.metadata?.event_type === WHALE_POST ? first : undefined;
+};
+const partOf = (key: 'whale' | 'owner') => (thread: readonly SlackMessage[], botUser: string): string | undefined => {
+  const v = reportPost(thread, botUser)?.metadata?.event_payload[key];
+  return typeof v === 'string' ? v : undefined;
+};
+const whaleOf = partOf('whale');
+const whaleOwner = partOf('owner');
 
 /** A Connect link's parts, or undefined when it isn't one. */
 export function parseConnectLink(url: string): { code: string; from: string; invite?: string } | undefined {

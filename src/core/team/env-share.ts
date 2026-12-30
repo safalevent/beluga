@@ -191,7 +191,7 @@ export class TeamEnv implements TeamPart {
   }
 
   private peersOf(projectId: string): PeerFiles[] {
-    return this.team.linksOf(projectId).flatMap((l) => {
+    return this.team.repoLinksOf(projectId).flatMap((l) => {
       const s = this.kept.seen[l.id];
       return s ? [{ peerId: l.peerId, name: this.team.nameOf(l.peerId), linkId: s.link ?? l.id, seen: s.at, files: s.files }] : [];
     });
@@ -210,11 +210,11 @@ export class TeamEnv implements TeamPart {
   }
 
   private tellAll(projectId: string): void {
-    for (const l of this.team.linksOf(projectId)) void this.tell(l).catch(fail(this.deps.log));
+    for (const l of this.team.repoLinksOf(projectId)) void this.tell(l).catch(fail(this.deps.log));
   }
 
   private retell(): void {
-    const projects = new Set(this.team.allLinks().map((l) => l.projectId));
+    const projects = new Set(this.team.repoLinks().map((l) => l.projectId));
     for (const p of projects) void this.refresh(p).then(() => this.tellAll(p)).catch(fail(this.deps.log));
   }
 
@@ -237,7 +237,7 @@ export class TeamEnv implements TeamPart {
   }
 
   linkUp(peerId: string): void {
-    for (const link of this.team.allLinks()) {
+    for (const link of this.team.repoLinks()) {
       if (link.peerId !== peerId) continue;
       void this.tell(link).catch(fail(this.deps.log));
       for (const a of this.asked.values()) if (a.linkId === link.id) this.live(peerId, { k: 'env_ask', link: link.id, id: a.id, wants: wire(a.wants) });
@@ -340,7 +340,7 @@ export class TeamEnv implements TeamPart {
     if ([...this.asked.values()].some((a) => a.projectId === projectId && a.auto)) return this.setOffer(projectId, undefined);
     const have = new Map([...(await this.mine(projectId))].map(([p, vars]) => [p, new Set(vars.keys())] as const));
     let best: { link: TeamLink; wants: TeamEnvWant[]; print: string } | undefined;
-    for (const link of this.team.linksOf(projectId)) {
+    for (const link of this.team.repoLinksOf(projectId)) {
       const theirs = this.kept.seen[link.id]?.files;
       if (!theirs || !this.team.deps.mesh.isLinked(link.peerId) || this.team.cannot(link.peerId, 'team.env')) continue;
       const passed = new Set(this.kept.passed[link.id] ?? []);
@@ -441,7 +441,7 @@ export class TeamEnv implements TeamPart {
     if (!by.size) throw new Error('No teammate has a different value for that');
     let asked = 0;
     for (const [peerId, keys] of by) {
-      const link = this.team.linksOf(projectId).find((l) => l.peerId === peerId);
+      const link = this.team.repoLinksOf(projectId).find((l) => l.peerId === peerId);
       if (!link || !this.team.deps.mesh.isLinked(peerId)) throw new Error(`${this.team.nameOf(peerId)}’s computer is offline right now: try again when they’re back`);
       const { [link.id]: _again, ...declinedByThem } = this.kept.declinedByThem;
       // You chose these: passed over before or not, they're asked for now.
@@ -459,7 +459,7 @@ export class TeamEnv implements TeamPart {
 
   /** Share with the Team: these values become the newest version, and every teammate hears of it. */
   async share(projectId: string, refs: readonly TeamEnvKeyRef[]): Promise<{ shared: number }> {
-    const links = this.team.linksOf(projectId);
+    const links = this.team.repoLinksOf(projectId);
     if (!links.length) throw new Error('This project isn’t worked on as a team');
     let shared: Array<{ path: string; k: string; value: string; v: TeamEnvVersion }> = [];
     await this.serial(projectId, async () => {
@@ -555,7 +555,7 @@ export class TeamEnv implements TeamPart {
     const holds = (link: TeamLink): boolean =>
       this.team.deps.mesh.isLinked(link.peerId) &&
       (link.peerId === rec.peerId || rec.keys.every((k) => this.kept.seen[link.id]?.files.find((f) => f.path === k.path)?.keys.some((w) => !w.c && w.l === rec.v[bookKey(k.path, k.key)]?.l && w.a === rec.v[bookKey(k.path, k.key)]?.a)));
-    const links = this.team.linksOf(rec.projectId);
+    const links = this.team.repoLinksOf(rec.projectId);
     const link = links.find((l) => l.peerId === rec.peerId && holds(l)) ?? links.find(holds);
     if (!link) return false;
     this.ask(link, wantsOf(rec.keys), rec.keys.filter((k) => k.replaces).map((k) => bookKey(k.path, k.key)), { shareId: rec.id });
@@ -708,7 +708,7 @@ export class TeamEnv implements TeamPart {
    */
   async has(projectId: string, peerId: string, vars: Readonly<Record<string, string>>): Promise<string[]> {
     const names = Object.keys(vars);
-    if (!this.team.linksOf(projectId).some((l) => l.peerId === peerId)) return [];
+    if (!this.team.repoLinksOf(projectId).some((l) => l.peerId === peerId)) return [];
     if (this.kept.always.includes(projectId) || trustOf(this.team.deps.store.getState(), peerId) === 'full') return names;
     const book = this.book(projectId);
     const shared = [...(await this.mine(projectId))].flatMap(([path, keys]) => [...keys].flatMap(([k, raw]) => {

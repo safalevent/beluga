@@ -9,7 +9,7 @@ import { alwaysChoices } from '../core/approval-choices.js';
 import { chatKnockSees, chatKnockWords } from '../core/friend-share-store.js';
 import { canGiveSees, canGiveWords, offerSees, offerWords, varAskSees, varAskWords, waitsWords } from '../core/friend-share/whale-model.js';
 import { changeWords } from '../core/sentinel/mend.js';
-import { OFFER_DETAIL, type TeamAssignment, givenNeedId, knockWords, offerWords as teamUpWords } from '../core/team/model.js';
+import { type TeamAssignment, givenNeedId, knockWords, offerDetail as teamUpDetail, offerWords as teamUpWords } from '../core/team/model.js';
 import { teamEnvDetail, teamEnvWords, teamOfferWords, teamShareDetail, teamShareWords, wantedKeys } from '../shared/team-env.js';
 import type { Notice } from '../core/work-store.js';
 import type { PendingQuestion } from '../core/collab-store.js';
@@ -505,7 +505,7 @@ function callItems(state: DomainState): NeedsYou[] {
     });
 }
 
-/** A friend on the same GitHub repository: team up on it (BLG-221). Only offers waiting on you. */
+/** A friend on the same GitHub repository or tracker project: team up on it (BLG-221). Only offers waiting on you. */
 function teamOfferItems(state: DomainState): NeedsYou[] {
   return state.team.offers
     .filter((o) => o.state !== 'asked')
@@ -513,7 +513,7 @@ function teamOfferItems(state: DomainState): NeedsYou[] {
       id: `team:${o.peerId}:${o.projectId}`,
       kind: 'request' as const,
       title: clip(`${teamUpWords(o)}. ${o.state === 'invited' && o.team?.length ? 'Join?' : 'Team up?'}`, 500),
-      detail: OFFER_DETAIL,
+      detail: teamUpDetail(o),
       from: clip(o.name, 100),
       askedAt: o.at,
       actions: [

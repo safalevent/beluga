@@ -267,8 +267,8 @@ function Friends({ all, picked, onPick }: { all: ReadonlyArray<{ readonly id: st
   );
 }
 
-function Fold({ icon, label, children }: { icon: IconName; label: string; children: ReactNode }) {
-  const [open, setOpen] = useState(false);
+export function Fold({ icon, label, start = false, children }: { icon: IconName; label: string; /** Open from the start. */ start?: boolean; children: ReactNode }) {
+  const [open, setOpen] = useState(start);
   return (
     <div className={n.fold}>
       <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>

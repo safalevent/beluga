@@ -1,0 +1,98 @@
+/* Bring One from Another App: the folders that were found, then the bots in one. */
+.places {
+  display: flex;
+  flex-direction: column;
+  border-radius: 12px;
+  box-shadow: 0 0 0 1px var(--hairline);
+  overflow: hidden;
+}
+.place {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-height: 50px;
+  padding: 6px 14px;
+  border: 0;
+  outline: none;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  color: var(--text);
+  cursor: default;
+}
+.place + .place {
+  border-top: 0.5px solid var(--hairline);
+}
+.place:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, var(--text) 5%, transparent);
+}
+.place > svg {
+  flex: none;
+  color: var(--text-2);
+}
+.place > span {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.place strong {
+  font-weight: 580;
+}
+.place > span > span {
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.bot {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.name {
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+  margin: 0;
+}
+.name strong {
+  font-size: 17px;
+  font-weight: 640;
+  letter-spacing: -0.012em;
+}
+.name span,
+.note {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-2);
+}
+.times {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.left {
+  display: flex;
+  flex-direction: column;
+}
+.left strong {
+  font-weight: 560;
+}
+.left span {
+  color: var(--text-2);
+}
+.back {
+  margin-right: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--text-2);
+  cursor: default;
+}
+.back:hover {
+  color: var(--text);
+}

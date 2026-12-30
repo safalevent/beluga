@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { MAX_PROJECT_CONTEXT } from '@beluga/core/board/model.js';
+import { codeMatesOf } from '@beluga/core/team/model.js';
 import { Field, FormSheet, TextArea } from '../components/FormSheet.js';
 import { toast, useApp, useBeluga } from '../lib/beluga.js';
 import { sameDeep } from '../lib/stable.js';
@@ -20,7 +21,7 @@ export function ProjectContextSheet({ projectId, close }: { projectId: string; c
   const board = useBoard();
   const { client } = useBeluga();
   const { api } = useTaskActions();
-  const mates = useApp((st) => st.team.teams[projectId]?.mates.map((m) => m.name) ?? [], sameDeep);
+  const mates = useApp((st) => codeMatesOf(st.team, projectId).map((m) => m.name), sameDeep);
   const saved = board.projects[projectId]?.context;
   const [text, setText] = useState(saved?.text ?? '');
   const changed = text.trim() !== (saved?.text ?? '');

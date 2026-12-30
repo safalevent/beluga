@@ -3,8 +3,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { hasDevDrives } from '../src/shared/copy-choice.js';
-import { type DevDriveFacts, type DevDrivePlan, type Volume, planDevDrive } from '../src/shared/dev-drive.js';
-import { type Ps, makeDevDrive, makeScript, FolderInUse, moveOnto, movedAside, runningIn, usersOf } from '../src/workspaces/dev-drive.js';
+import { type DevDriveFacts, type DevDrivePlan, type Volume, attachAtBoot, planDevDrive } from '../src/shared/dev-drive.js';
+import { type Ps, makeDevDrive, makeScript, FolderInUse, moveOnto, movedAside, onDevDrive, runningIn, usersOf } from '../src/workspaces/dev-drive.js';
 
 /** Beluga makes a Dev Drive itself and moves a project onto it. No disk work here: PowerShell, the copy and the Recycle Bin are stood in for. */
 
@@ -48,17 +48,29 @@ describe('the script Windows runs as administrator', () => {
     expect(at('Set-Partition -NewDriveLetter')).toBeLessThan(at('fsutil devdrv query'));
   });
 
-  it('touches the new virtual disk only, and attaches it again at every start', () => {
+  it('touches the new virtual disk only, and Windows attaches it at boot, with a startup task behind it', () => {
     expect(script).toContain('maximum=102400 type=expandable');
     expect(script).not.toMatch(/\bclean\b|select disk|Clear-Disk|Remove-Partition/i);
+    // PERMANENT_LIFETIME | AT_BOOT: without it the drive comes seconds after a quick sign-in.
+    expect(at('$handle, [IntPtr]::Zero, 0x404')).toBeLessThan(at('Initialize-Disk'));
     expect(script).toContain('New-ScheduledTaskTrigger -AtStartup');
-    expect(script).toContain('Mount-DiskImage');
+    expect(Buffer.from(/-EncodedCommand ([\w+/=]+)'/.exec(script)![1]!, 'base64').toString('utf16le')).toBe(attachAtBoot(PLAN.file));
   });
 
   it('refuses a file that is already there before making anything, and takes back what it made when a step fails', () => {
     expect(at('Test-Path -LiteralPath $vhd')).toBeLessThan(at('$made = $true'));
     const undo = script.slice(at('} catch {'));
     for (const step of ['Unregister-ScheduledTask', 'Dismount-DiskImage', 'Remove-Item -LiteralPath $vhd']) expect(undo).toContain(step);
+  });
+});
+
+describe('a Dev Drive that isn’t attached yet', () => {
+  it('is asked for again, not taken for a normal drive until Beluga restarts', async () => {
+    let volumes: Volume[] = [vol('C', 'NTFS', 100)];
+    const read = async () => ({ volumes, letters: volumes.map((v) => v.letter) });
+    expect(await onDevDrive('Q:\\Projects\\game', read, 'win32')).toBe(false);
+    volumes = [...volumes, vol('Q', 'ReFS', 100)];
+    expect(await onDevDrive('Q:\\Projects\\game', read, 'win32')).toBe(true);
   });
 });
 

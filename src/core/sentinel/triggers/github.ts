@@ -1,48 +1,27 @@
 import type { GhRunner, GitHubRepo } from '../../../workspaces/github.js';
-import type { GitHubTrigger } from '../model.js';
+import { type GitHubTrigger, skipsOwn } from '../model.js';
+import { type Found, GitHubTrouble, OVERLAP_MS, type Seen, api, hostArgs, issueOf, list, login, repoPath, signedIn } from './github-api.js';
+import { moreItems } from './github-more.js';
+import { runAt, runOfPr } from './own-doing.js';
 import { MINUTE, type TriggerContext, type TriggerDeps, type TriggerEvent, clip, isObj, num, remember, startPolling, str, time } from './types.js';
 
 /**
  * GitHub (docs/sentinel.md §1): the project's repository, polled with gh every `minutes` (2 by
  * default, at least 1): an issue opens, an issue gets a label, a pull request opens, a workflow
- * fails, a deployment fails. The cursor is the newest time seen and the ids seen lately; the first
- * look only notes where things are (nothing old fires). No gh, signed out, or not on GitHub: the
+ * fails, a deployment fails; what people do and how a pull request goes are in github-more.ts. The
+ * cursor is the newest time seen and the ids seen lately; the first look only notes where things are
+ * (nothing old fires). No gh, signed out, or not on GitHub: the
  * page says so and it looks again in 10 minutes.
  */
 
 export interface GitHubCursor {
   /** The newest time GitHub gave (its clock, ms). */
   readonly since: number;
-  /** Ids seen lately ("i12" an issue, "p7" a pull request, "e…" a label event, "r…" a run, "s…" a deployment status). */
+  /** Ids seen lately ("i12" an issue, "p7" a pull request, "e…" a label event, "r…" a run, "s…" a deployment status; github-more.ts has more). */
   readonly seen: readonly string[];
+  /** How each pull request stood, for the events that fire on a change (a conflict, its checks). */
+  readonly states?: Readonly<Record<string, string>>;
 }
-
-/** Things a few minutes older than the cursor are still looked at (GitHub's lists lag a little); `seen` keeps them from firing twice. */
-const OVERLAP_MS = 5 * MINUTE;
-
-const repoPath = (r: GitHubRepo): string => `repos/${r.owner}/${r.repo}`;
-const hostArgs = (r: GitHubRepo): string[] => (r.host && r.host !== 'github.com' ? ['--hostname', r.host] : []);
-const login = (u: unknown): string | undefined => (isObj(u) ? str(u.login) : undefined);
-const labelsOf = (v: unknown): string[] => (Array.isArray(v) ? v.flatMap((l) => (typeof l === 'string' ? [l] : isObj(l) && typeof l.name === 'string' ? [l.name] : [])) : []);
-
-async function api(gh: GhRunner, repo: GitHubRepo, path: string): Promise<unknown> {
-  const out = await gh(['api', ...hostArgs(repo), path]);
-  try {
-    return JSON.parse(out) as unknown;
-  } catch {
-    throw new Error('GitHub gave an answer Beluga doesn’t understand');
-  }
-}
-
-const list = (v: unknown, key?: string): unknown[] => (Array.isArray(v) ? v : key && isObj(v) && Array.isArray(v[key]) ? (v[key] as unknown[]) : []);
-
-interface Seen {
-  readonly id: string;
-  readonly at: number;
-  readonly event?: () => Promise<TriggerEvent | undefined>;
-}
-
-const issueOf = (r: Record<string, unknown>) => ({ number: num(r.number), title: str(r.title) ?? '', url: str(r.html_url), author: login(r.user), labels: labelsOf(r.labels) });
 
 /** What GitHub has now for this trigger, newest first (each with how to make its event). */
 async function items(t: GitHubTrigger, repo: GitHubRepo, gh: GhRunner): Promise<Seen[]> {
@@ -53,25 +32,14 @@ async function items(t: GitHubTrigger, repo: GitHubRepo, gh: GhRunner): Promise<
         .filter((r): r is Record<string, unknown> => isObj(r) && !r.pull_request && typeof r.number === 'number')
         .map((r) => {
           const issue = issueOf(r);
-          return { id: `i${issue.number}`, at: time(r.created_at), event: async () => ({ summary: `GitHub: issue #${issue.number} opened: ${clip(issue.title, 90)}`, payload: { event: 'issue-opened', repo: `${repo.owner}/${repo.repo}`, ...issue, body: clip(str(r.body) ?? '', 2000) } }) };
+          return { id: `i${issue.number}`, at: time(r.created_at), ...(issue.author ? { by: issue.author } : {}), event: async () => ({ summary: `GitHub: issue #${issue.number} opened: ${clip(issue.title, 90)}`, payload: { event: 'issue-opened', repo: `${repo.owner}/${repo.repo}`, ...issue, body: clip(str(r.body) ?? '', 2000) } }) };
         });
-    case 'issue-labelled': {
-      const want = t.label?.trim().toLowerCase();
-      return list(await api(gh, repo, `${base}/issues/events?per_page=50`))
-        .filter((e): e is Record<string, unknown> => isObj(e) && e.event === 'labeled' && isObj(e.issue) && !(e.issue as Record<string, unknown>).pull_request)
-        .filter((e) => !want || (isObj(e.label) && String(e.label.name ?? '').toLowerCase() === want))
-        .map((e) => {
-          const issue = issueOf(e.issue as Record<string, unknown>);
-          const label = isObj(e.label) ? (str(e.label.name) ?? '') : '';
-          return { id: `e${String(e.id)}`, at: time(e.created_at), event: async () => ({ summary: `GitHub: issue #${issue.number} got the label “${label}”: ${clip(issue.title, 80)}`, payload: { event: 'issue-labelled', repo: `${repo.owner}/${repo.repo}`, label, by: login(e.actor), ...issue } }) };
-        });
-    }
     case 'pr-opened':
       return list(await api(gh, repo, `${base}/pulls?state=all&sort=created&direction=desc&per_page=30`))
         .filter((r): r is Record<string, unknown> => isObj(r) && typeof r.number === 'number')
         .map((r) => {
           const pr = { ...issueOf(r), branch: isObj(r.head) ? str(r.head.ref) : undefined, base: isObj(r.base) ? str(r.base.ref) : undefined, draft: r.draft === true };
-          return { id: `p${pr.number}`, at: time(r.created_at), event: async () => ({ summary: `GitHub: pull request #${pr.number} opened: ${clip(pr.title, 90)}`, payload: { event: 'pr-opened', repo: `${repo.owner}/${repo.repo}`, ...pr } }) };
+          return { id: `p${pr.number}`, at: time(r.created_at), ...(pr.author ? { by: pr.author } : {}), made: { ...(pr.number !== undefined ? { number: pr.number } : {}), ...(pr.branch ? { branch: pr.branch } : {}) }, event: async () => ({ summary: `GitHub: pull request #${pr.number} opened: ${clip(pr.title, 90)}`, payload: { event: 'pr-opened', repo: `${repo.owner}/${repo.repo}`, ...pr } }) };
         });
     case 'workflow-failed':
       return list(await api(gh, repo, `${base}/actions/runs?status=failure&per_page=20`), 'workflow_runs')
@@ -105,6 +73,8 @@ async function items(t: GitHubTrigger, repo: GitHubRepo, gh: GhRunner): Promise<
       }
       return out;
     }
+    default:
+      return [];
   }
 }
 
@@ -139,26 +109,42 @@ async function workflowEvent(r: Record<string, unknown>, repo: GitHubRepo, gh: G
   };
 }
 
+/** Which run of a whale did something your own account did, or made its pull request (own-doing.ts). */
+export type Behind = (f: Pick<Seen, 'at' | 'made'>, yours: boolean) => TriggerEvent['from'];
+
 /**
  * One look: what's new since the cursor fires (oldest first), and the cursor moves. → the events and the new cursor.
  * Without a cursor (the first look) nothing fires: it only notes where things are.
  */
-export async function lookGitHub(t: GitHubTrigger, repo: GitHubRepo, cursor: GitHubCursor | undefined, gh: GhRunner, now: number): Promise<{ readonly events: TriggerEvent[]; readonly cursor: GitHubCursor }> {
-  const found = await items(t, repo, gh);
+export async function lookGitHub(t: GitHubTrigger, repo: GitHubRepo, cursor: GitHubCursor | undefined, gh: GhRunner, now: number, behind?: Behind): Promise<{ readonly events: TriggerEvent[]; readonly cursor: GitHubCursor }> {
+  const { items: found, states }: Found = (await moreItems(t, repo, gh, cursor, now)) ?? { items: await items(t, repo, gh) };
   const newest = found.reduce((m, f) => Math.max(m, f.at), 0);
-  if (!cursor) return { events: [], cursor: { since: newest || now, seen: remember([], found.map((f) => f.id)) } };
+  const stand = states ? { states } : {};
+  if (!cursor) return { events: [], cursor: { since: newest || now, seen: remember([], found.map((f) => f.id)), ...stand } };
   const seen = new Set(cursor.seen);
   const fresh = found.filter((f) => !seen.has(f.id) && f.at >= cursor.since - OVERLAP_MS).sort((a, b) => a.at - b.at);
+  // Who is signed in is asked only when somebody did something. Not known: it matters where yours are left out.
+  const leftOut = skipsOwn(t);
+  const me = fresh.some((f) => f.by && f.event) ? await signedIn(gh, repo, now).catch((err: unknown) => {
+    if (leftOut) throw err;
+    return undefined;
+  }) : undefined;
   const events: TriggerEvent[] = [];
   for (const f of fresh) {
-    const e = await f.event?.();
-    if (e) events.push(e);
+    const yours = me !== undefined && f.by?.toLowerCase() === me.toLowerCase();
+    if (yours && leftOut) continue;
+    const got = await f.event?.();
+    if (!got) continue;
+    const { made = f.made, ...e } = got;
+    const from = behind?.({ at: f.at, ...(made ? { made } : {}) }, yours);
+    events.push(from ? { ...e, from } : e);
   }
-  return { events, cursor: { since: Math.max(cursor.since, newest), seen: remember(cursor.seen, fresh.map((f) => f.id)) } };
+  return { events, cursor: { since: Math.max(cursor.since, newest), seen: remember(cursor.seen, fresh.map((f) => f.id)), ...stand } };
 }
 
 /** gh's own trouble in words with what to do (none: a blip, tried again later, slower each time). */
 export function ghTrouble(err: unknown): string | undefined {
+  if (err instanceof GitHubTrouble) return err.message;
   const text = err instanceof Error ? err.message : String(err);
   // GitHub's rate limits (a 403 or a 429) pass: the poller waits longer, then looks again.
   if (/rate limit|secondary rate|HTTP 429|too many requests|abuse detection/i.test(text)) return undefined;
@@ -183,7 +169,10 @@ export function startGitHub(t: GitHubTrigger, ctx: TriggerContext<GitHubCursor>,
       const repo = await deps.repoOf(projectId).catch(() => undefined);
       if (!repo) return 'This project isn’t on GitHub: its main folder has no GitHub remote';
       try {
-        const { events, cursor } = await lookGitHub(t, repo, ctx.cursor(), gh, now());
+        const { events, cursor } = await lookGitHub(t, repo, ctx.cursor(), gh, now(), (f, yours) => {
+          const st = deps.store.getState();
+          return runOfPr(st, projectId, f.made) ?? (yours ? runAt(st, ctx.sentinel.id, f.at, now()) : undefined);
+        });
         ctx.save(cursor);
         for (const e of events) ctx.fire(e);
         return undefined;

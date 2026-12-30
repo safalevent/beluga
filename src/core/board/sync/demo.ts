@@ -3,12 +3,13 @@ import type { IssueFields, Provider, RemoteIssue, RemoteTeam } from './provider.
 
 /**
  * The demo's pretend trackers: any key of the right shape opens "Acme", whose Engineering team
- * (Linear) or Platform project (Jira) has a few issues already. Nothing goes online, and what the
+ * (Linear) or Platform project (Jira, YouTrack) has a few issues already. Nothing goes online, and what the
  * board sends stays here in memory.
  */
 const DEMO: Readonly<Record<SyncProvider, { readonly workspace: string; readonly teams: readonly RemoteTeam[]; readonly url: (key: string) => string }>> = {
   linear: { workspace: 'Acme', teams: [{ id: 'demo-eng', key: 'ENG', name: 'Engineering' }, { id: 'demo-design', key: 'DES', name: 'Design' }], url: (key) => `https://linear.app/acme/issue/${key}` },
   jira: { workspace: 'acme.atlassian.net', teams: [{ id: 'demo-eng', key: 'PLAT', name: 'Platform' }, { id: 'demo-design', key: 'WEB', name: 'Website' }], url: (key) => `https://acme.atlassian.net/browse/${key}` },
+  youtrack: { workspace: 'acme.youtrack.cloud', teams: [{ id: 'demo-eng', key: 'PLAT', name: 'Platform' }, { id: 'demo-design', key: 'WEB', name: 'Website' }], url: (key) => `https://acme.youtrack.cloud/issue/${key}` },
 };
 
 export function demoTracker(kind: SyncProvider): Provider {
@@ -29,6 +30,7 @@ export function demoTracker(kind: SyncProvider): Provider {
   return {
     kind,
     teams: async () => ({ workspace: demo.workspace, teams: demo.teams }),
+    people: async () => ['Ata Yilmaz', 'Mia Chen', 'Sam Okafor'].map((name, i) => ({ id: `demo-person-${i}`, name })),
     changed: async (team, since) => (team === 'demo-eng' ? [...issues.values()].filter((i) => since === undefined || i.updatedAt > since).sort((a, b) => a.updatedAt - b.updatedAt) : []),
     create: async (_team, f: IssueFields) => put({ ...f }),
     update: async (_team, id, f: Partial<IssueFields>) => {
