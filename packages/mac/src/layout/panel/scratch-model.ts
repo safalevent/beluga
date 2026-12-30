@@ -3,6 +3,7 @@
  * it sits, and which one the preview shows. No DOM here, so it's tested on its own.
  */
 
+import { baseName, dirName, isAbsolutePath } from '@beluga/shared/os-path.js';
 import { isImageFile, isVideoFile } from '../../components/markdown/md-paths.js';
 
 export interface ScratchEntry {
@@ -59,7 +60,24 @@ export interface ScratchPlace {
   readonly name: string;
 }
 
+/** The system's temp folder at the start of a path: /tmp, a Mac's own per-person one, Windows' Temp. */
+const TEMP_ROOT = /^(?:(?:\/private)?\/tmp|(?:\/private)?\/var\/folders\/[^/]+\/[^/]+\/T|[A-Za-z]:\\.*?\\Temp)(?=[\\/]|$)[\\/]?/i;
+/** What a file outside the workspace's folders is marked with: its agent saved it in the temp folder. */
+export const TEMP_LABEL = 'tmp';
+
+/** A file the agent saved in the temp folder: listed by its full path, the others by theirs from the workspace. */
+export const isTempFile = (path: string): boolean => isAbsolutePath(path);
+
+/** The folder's listing with what the agent saved in the temp folder in it, newest first, and counted. */
+export function withTemp<T extends { readonly files: readonly ScratchEntry[]; readonly total?: ScratchTotal; readonly temp?: readonly ScratchEntry[] }>(list: T): T {
+  const { temp } = list;
+  if (!temp?.length) return list;
+  const total = list.total && { files: list.total.files + temp.length, bytes: temp.reduce((n, f) => n + f.size, list.total.bytes) };
+  return { ...list, files: [...list.files, ...temp].sort((a, b) => b.mtime - a.mtime), ...(total ? { total } : {}) };
+}
+
 export function scratchPlace(path: string, roots: readonly string[]): ScratchPlace {
+  if (isTempFile(path)) return { root: TEMP_LABEL, dir: dirName(path).replace(TEMP_ROOT, ''), name: baseName(path) };
   const name = path.split('/').pop() ?? path;
   const root = roots.find((r) => path.startsWith(`${r}/`)) ?? '';
   const dir = path.slice(root ? root.length + 1 : 0, path.length - name.length).replace(/\/$/, '');
@@ -68,7 +86,7 @@ export function scratchPlace(path: string, roots: readonly string[]): ScratchPla
 
 /** The shown folders that have something in them, in the order they're shown. */
 export const foldersWithFiles = (files: readonly ScratchEntry[], roots: readonly string[]): string[] =>
-  roots.filter((r) => files.some((f) => f.path.startsWith(`${r}/`)));
+  [...roots.filter((r) => files.some((f) => f.path.startsWith(`${r}/`))), ...(files.some((f) => isTempFile(f.path)) ? [TEMP_LABEL] : [])];
 
 /**
  * What the tab shows: `loading` until the first look answers (the outline skeleton), `missing`

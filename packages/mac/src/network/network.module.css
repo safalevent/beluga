@@ -1853,6 +1853,52 @@
   padding: 5px 9px 4px;
   overflow-wrap: anywhere;
 }
+/* Words an agent wrote for its owner: a card on its owner's side, its header in their colour. */
+.agentCard {
+  max-width: 100%;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--person) 26%, var(--hairline));
+  border-radius: 14px;
+  background: var(--bg-raised);
+  color: var(--text);
+}
+.agentCardHead {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 13px;
+  background: color-mix(in srgb, var(--person) var(--bubble-mix), var(--bg-raised));
+  font-size: 0.88rem;
+}
+.agentCardHead svg {
+  flex: none;
+}
+.agentCardName {
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.agentCardFor {
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.agentCardHead .runTime {
+  margin-left: auto;
+  padding-left: 8px;
+  white-space: nowrap;
+}
+.agentCardBody {
+  padding: 9px 13px 10px;
+}
+.agentCardBody :global(p:first-child) {
+  margin-top: 0;
+}
+.agentCardBody :global(p:last-child) {
+  margin-bottom: 0;
+}
 .bubble :global(p:first-child) {
   margin-top: 0;
 }

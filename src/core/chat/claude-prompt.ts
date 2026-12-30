@@ -95,8 +95,9 @@ export function sizeLabel(bytes: number): string {
 }
 
 /** Who wrote a message, as the transcript says it: a person, or a person's Claude. */
-export const speaker = (m: Pick<MessageView, 'name' | 'mine' | 'claude'>, owner: string): string => {
+export const speaker = (m: Pick<MessageView, 'name' | 'mine' | 'claude' | 'wrote'>, owner: string): string => {
   const person = m.mine ? owner : m.name;
+  if (m.wrote) return `${agentLabel(m.wrote.agent, person, false)}, for ${person}`;
   return m.claude ? agentLabel(m.claude.agent, person, false) : person;
 };
 

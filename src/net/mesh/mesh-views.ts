@@ -1,4 +1,5 @@
 import type { Reaction } from '../../shared/reactions.js';
+import { agentWrote } from '../../shared/agent-wrote.js';
 import type { Dm, DmStatus } from './dms.js';
 import { extrasFields } from './extras.js';
 import type { BelugaInfo } from './features.js';
@@ -14,6 +15,8 @@ import { type FriendView, type GroupView, type InvitationView, type MessageView,
 
 export interface ViewContext {
   readonly me: string;
+  /** Your own name, as your friends see it. */
+  readonly myName: () => string;
   readonly link: (peerId: string) => MeshLink | undefined;
   readonly presenceOf: (peerId: string) => Presence | undefined;
   readonly nameOf: (peerId: string) => string;
@@ -44,7 +47,8 @@ const reactionFields = (reactions: readonly Reaction[] | undefined): { reactions
 export function dmView(ctx: ViewContext, peerId: string, dm: Dm, status: DmStatus, reactions?: readonly Reaction[]): MessageView {
   const mine = dm.from === ctx.me;
   const state = !mine ? undefined : status.seen.has(dm.id) ? 'seen' : status.delivered.has(dm.id) ? 'delivered' : status.expired.has(dm.id) ? 'expired' : 'waiting';
-  return { id: dm.id, conversation: dmConversation(peerId), from: dm.from, name: mine ? 'you' : ctx.nameOf(dm.from), text: dm.text, ts: dm.ts, mine, ...extrasFields(dm.x), ...(state ? { status: state } : {}), ...(dm.edited ? { edited: dm.edited } : {}), ...reactionFields(reactions) };
+  const written = agentWrote(dm.text, mine ? ctx.myName() : ctx.nameOf(dm.from), dm.x?.wrote?.agent);
+  return { id: dm.id, conversation: dmConversation(peerId), from: dm.from, name: mine ? 'you' : ctx.nameOf(dm.from), text: written?.text ?? dm.text, ts: dm.ts, mine, ...extrasFields(dm.x), ...(written ? { wrote: { agent: written.agent } } : {}), ...(state ? { status: state } : {}), ...(dm.edited ? { edited: dm.edited } : {}), ...reactionFields(reactions) };
 }
 
 export function groupMessageView(ctx: ViewContext, groupId: string, m: ReadMessage, reactions?: readonly Reaction[]): MessageView {

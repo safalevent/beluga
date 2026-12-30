@@ -20,6 +20,12 @@ const CHAT_VIEWS: ReadonlySet<View['kind']> = new Set<View['kind']>(['assistant'
 const WORK_VIEWS: ReadonlySet<View['kind']> = new Set<View['kind']>(['tasks', 'task', 'issues', 'gh_issue', 'pulls', 'actions', 'gh_run', 'plans', 'plan', 'team_plan', 'queue']);
 
 /**
+ * Work has the whole window: on its own lists and pages, in its own mode, the sidebar shows only its
+ * bottom card (a plan opened from its row in Chats stays beside the chats).
+ */
+export const workFillsWindow = (view: View, mode: SidebarMode): boolean => mode === 'work' && WORK_VIEWS.has(view.kind);
+
+/**
  * The sidebar's mode once a page opens: Work for Work's lists and pages, Sentinel for Sentinel's, Files
  * for Files, Chats for a conversation (opened from ⌘K, a link, Start on a task). Two stay where they
  * are: a plan opened from its row in Chats, and a run's chat opened from Sentinel's list (`runChat`).

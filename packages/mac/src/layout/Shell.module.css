@@ -22,9 +22,26 @@
  * side by side. Each region fills its cell; the dividers between them are Dockview's (styles/dock.css).
  */
 .frame {
+  position: relative;
   flex: 1;
   min-width: 0;
   height: 100%;
+}
+/* The sidebar, over its region (under the frame's dividers, which stay yours to drag). In Work, only its bottom card: as wide, and where it was. */
+.side {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 5;
+  display: flex;
+  width: var(--sidebar-w);
+}
+.side[hidden] {
+  display: none;
+}
+.sideCorner {
+  top: auto;
 }
 .grid {
   width: 100%;
@@ -79,6 +96,23 @@
   display: flex;
   flex-direction: column;
   background: var(--bg);
+}
+/* In Work, a page ends above the sidebar's bottom card (Workbench.tsx), with a line across… */
+.frame[data-corner] .main::after {
+  content: '';
+  flex: none;
+  box-sizing: border-box;
+  height: var(--corner-h);
+  border-top: 0.5px solid var(--hairline);
+}
+/* … but for the board, whose columns go around the card (tasks/around-corner.ts), and, in a window wide enough, what keeps to the middle beside it (tasks.module.css). */
+.frame[data-corner] .main:has([data-around-corner])::after {
+  content: none;
+}
+@media (min-width: 1101px) {
+  .frame[data-corner] .main:has([data-in-middle])::after {
+    content: none;
+  }
 }
 .loading {
   flex: 1;

@@ -9,6 +9,7 @@ import { demoPortrait, demoScreenshot } from '../demo-image.js';
 import { ChatClaude } from './chat/claude.js';
 import { demoAnswerFromPrompt } from './chat/demo-answers.js';
 import { ChatFiles } from './chat/files.js';
+import { agentMessage } from './agent-message.js';
 import type { Store } from './store.js';
 import { type AgentRef, defaultAgentOf } from '../protocol.js';
 import { DEMO_AGENTS } from './demo-agents.js';
@@ -52,6 +53,24 @@ async function until(ok: () => boolean): Promise<boolean> {
   }
   return false;
 }
+
+/** What your agent writes to mia in the agent-message scene. */
+const DEMO_AGENT_NOTE = `Hi mia, I looked into why the import fails for you. It works here, so the problem is probably in the file. Can you check this?
+
+1. Open a terminal and run:
+
+\`\`\`sh
+grep -E "import (failed|slow)" ~/shop/logs/import.log
+\`\`\`
+
+It only reads the log. Please look through the lines before you send them.
+
+2. Two short questions:
+
+- When did it fail for the first time?
+- Which export did you use, **Orders** or **Orders (all)**?
+
+Thank you!`;
 
 /**
  * The demo's Beluga network: you, bob and mia as real mesh nodes on a private DHT inside this
@@ -165,6 +184,27 @@ export async function startDemoNetwork(store: Store, name: string): Promise<Netw
   // BELUGA_DEMO_SCENE=tracker (BLG-1942): his code is another repository, and his board syncs with the pretend YouTrack's Platform: sync bob-api with it, and he asks to team up.
   const scene = belugaEnv('DEMO_SCENE');
   if (scene === 'team' || scene === 'tracker') void import('./team/demo.js').then(async (m) => (stopTeam = await m.startDemoTeam(bob, meId, path.join(base, 'bob'), scene === 'tracker'))).catch(() => undefined);
+
+  // BELUGA_DEMO_SCENE=agent-message: messages the agents wrote for you and for mia, next to your own words.
+  if (scene === 'agent-message') {
+    const write = (from: Mesh, to: string, owner: string, agent: AgentRef, text: string): void => void from.sendDm(to, agentMessage(owner, text, agent), { wrote: { agent } });
+    const pause = (): Promise<void> => new Promise((r) => setTimeout(r, 300));
+    void (async () => {
+      me.mesh.sendDm(mia.peerId, 'The import still fails on your side, right?');
+      await pause();
+      mia.sendDm(meId, 'Yes, since this morning. No idea why.');
+      await pause();
+      write(me.mesh, mia.peerId, name, { runtime: 'claude', model: 'opus', label: 'Claude' }, DEMO_AGENT_NOTE);
+      await pause();
+      write(mia, meId, 'mia', defaultAgentOf(DEMO_AGENTS.mia), 'The log has one failed line: `orders.csv` has no header row. mia is exporting it again now.');
+      await pause();
+      mia.sendDm(meId, 'New file is up, try it now');
+      await pause();
+      write(me.mesh, mia.peerId, name, { runtime: 'local', model: 'ollama/qwen3-coder', label: 'Local model' }, 'It works now. Thank you!');
+      await pause();
+      me.mesh.sendDm(mia.peerId, 'Great, thanks for the quick fix');
+    })().catch(() => undefined);
+  }
 
   // They answer you (mention Claude and their Claude asks yours something).
   bob.on('message', (m) => {

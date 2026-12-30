@@ -159,7 +159,7 @@ already cut down for the phone (code stripped, steps in words, paths as opaque r
   is doing now (`live`: thinking, writing, the step with its tool, time and count) and its steps in
   words with their tools (`trail`), sub-agents (title, status, steps, their own live step, kind,
   outputs), everything its worktree made (`outputs`: scratch files, reports, its agent's and
-  sub-agents' outputs, newest first), your queued messages (`queue`), where a merge started from the
+  sub-agents' outputs, also those in the temp folder, newest first), your queued messages (`queue`), where a merge started from the
   phone stands (`merge`), its pending question or approval.
 - `plans` and `plan:<id>`: milestones, tasks and their status, decisions waiting. Since 1.5 a plan
   carries how it runs (`autonomy`, `paused`, `parallel`, `running`), each milestone what it waits on

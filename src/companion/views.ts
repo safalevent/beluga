@@ -1936,7 +1936,8 @@ function sentinelThoughts(prev: DomainState, state: DomainState): Array<{ title:
   });
 }
 
-const lastLine = (m: MessageView | undefined): string | undefined => (m ? plainLine(m.text || (m.files?.length ? `${m.files.length} file${m.files.length === 1 ? '' : 's'}` : ''), 300) || undefined : undefined);
+/** A chat's last message in its row; one an agent wrote for its owner starts with the agent's name ("Claude: …"). */
+const lastLine = (m: MessageView | undefined): string | undefined => (m ? plainLine((m.wrote ? `${agentName(m.wrote.agent)}: ${m.text}` : m.text) || (m.files?.length ? `${m.files.length} file${m.files.length === 1 ? '' : 's'}` : ''), 300) || undefined : undefined);
 
 export function chatsView(state: DomainState): ChatsView {
   const net = state.network;
@@ -1991,7 +1992,8 @@ function messageView(state: DomainState, ctx: ViewContext, m: MessageView): Chat
     text,
     ts: m.ts,
     ...(m.edited ? { edited: m.edited } : {}),
-    ...(m.via ? { sentBy: m.via.name } : {}),
+    // A phone before 1.94 doesn't know `wrote`: `sentBy` says it there, under the message.
+    ...(m.wrote ? { wrote: m.wrote.agent, sentBy: clip(agentLabel(m.wrote.agent, m.mine ? myName(state) : m.name, false), 80) } : m.via ? { sentBy: m.via.name } : {}),
     ...(m.mine && !m.claude && !m.task && m.conversation.startsWith('dm:') && text === m.text && text.trim() ? { editable: true } : {}),
     ...(files.length ? { files: files.slice(0, 20) } : {}),
     ...(m.reactions?.length ? { reactions: reactionsView(state, m) } : {}),

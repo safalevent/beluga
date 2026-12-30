@@ -19,7 +19,7 @@ import { signalOf } from '../attention-model.js';
 import { ResizeHandle } from './ResizeHandle.js';
 import { useSplit } from './use-split.js';
 import { NextFileRow, ScratchEmpty, ScratchSkeleton } from './ScratchSkeleton.js';
-import { type ScratchEntry, type ScratchKind, type ScratchSort, type ScratchView, atEnd, fileKind, followed, foldersWithFiles, isFresh, isViewable, scratchBytes, scratchCount, scratchPlace, scratchState, sortScratch, splitSent, timeAgo, viewTotal } from './scratch-model.js';
+import { type ScratchEntry, type ScratchKind, type ScratchSort, type ScratchView, TEMP_LABEL, atEnd, fileKind, followed, foldersWithFiles, isFresh, isTempFile, isViewable, scratchBytes, scratchCount, scratchPlace, scratchState, sortScratch, splitSent, timeAgo, viewTotal } from './scratch-model.js';
 import { ThreadChips, useScratchChannel, useScratchThreads } from './ScratchThreads.js';
 import { ALL, mergeScratch, pickedThread, sortMerged } from './scratch-threads.js';
 import { type Listing, type ScratchOf, isMac, useNotYours, useScratch, useScratchMany, useScratchNewest } from './use-scratch.js';
@@ -39,6 +39,9 @@ import { useRevealFileLabel, useRevealLabel } from '../../lib/remote-open.js';
  *
  * Whose folder: a worktree's (yours, or a friend's over the link, BLG-259), or Your Mac's (BLG-704),
  * which all its chats share and which tidies itself (core/assistant).
+ *
+ * What the agent saved in the system's temp folder instead is listed with the rest, marked "tmp"
+ * (core/claude-code/temp-outputs.ts); a friend never sees those.
  *
  * What you sent Claude with your messages is copied into `sent/` (core/sent-files.ts): listed apart,
  * behind "Sent by You", never mixed in with what the agent saves (and never the new-file dot's).
@@ -97,6 +100,24 @@ function useFollowEnd(body: RefObject<HTMLDivElement | null>, content: RefObject
   return { follow, onScroll, followEnd };
 }
 
+/** Where a file in the temp folder is read from: a private share of its folder, only yours (undefined: not asked yet). */
+function useTempLocation(path: string | undefined): Location | undefined {
+  const api = useApi();
+  const [found, setFound] = useState<{ readonly path: string; readonly at: Location }>();
+  useEffect(() => {
+    if (!path) return;
+    let alive = true;
+    api.session.localLocation(path, false).then(
+      (at) => alive && setFound({ path, at }),
+      () => undefined, // gone since: the next listing leaves it out
+    );
+    return () => {
+      alive = false;
+    };
+  }, [api, path]);
+  return found && found.path === path ? found.at : undefined;
+}
+
 function Preview({ of, file, list, onClose }: { of: ScratchOf; file: ScratchEntry; list: Listing; onClose: () => void }) {
   const api = useApi();
   const { client } = useBeluga();
@@ -105,17 +126,20 @@ function Preview({ of, file, list, onClose }: { of: ScratchOf; file: ScratchEntr
   const selfId = useApp((st) => st.selfId);
   const now = useNow();
   const owner = isMac(of) ? undefined : of.owner;
-  const at: Location = isMac(of) ? { owner: list.at?.owner ?? selfId, share: list.at?.share ?? '', path: joinPath(list.at?.path ?? '', file.path) } : { owner: owner ?? selfId, share: shareNameOf(of.wsId), path: file.path };
+  const temp = isTempFile(file.path);
+  const tempAt = useTempLocation(temp ? file.path : undefined);
+  const at: Location | undefined = temp ? tempAt : isMac(of) ? { owner: list.at?.owner ?? selfId, share: list.at?.share ?? '', path: joinPath(list.at?.path ?? '', file.path) } : { owner: owner ?? selfId, share: shareNameOf(of.wsId), path: file.path };
   const root = list.root;
   // Full size: over the worktree's conversation; Your Mac's chat has no such place, so the Files page.
   const openFull = (): void => {
+    if (!at) return;
     if (isMac(of)) {
       client.store.dispatch({ type: 'view', view: { kind: 'files' } });
       void api.files.open(at);
     } else void api.files.open(at).then(() => openFocus('file', of.wsId));
   };
-  const name = file.path.split('/').pop() ?? file.path;
-  const local = joinPath(root, file.path);
+  const { name } = scratchPlace(file.path, SHOWN_SCRATCH_DIRS);
+  const local = temp ? file.path : joinPath(root, file.path);
   const body = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const { follow, onScroll, followEnd } = useFollowEnd(body, content, file.path);
@@ -142,7 +166,7 @@ function Preview({ of, file, list, onClose }: { of: ScratchOf; file: ScratchEntr
       <div ref={body} className={cx(s.previewBody, s.previewFile, 'selectable')} tabIndex={0} onScroll={onScroll}>
         {/* Kept as it is while the file changes (its text updated in place), so following doesn't flicker. */}
         <div ref={content} className={s.previewContent}>
-          <ChangedFileView key={file.path} at={at} variant="panel" version={file.mtime} wrap={wrap} />
+          {at ? <ChangedFileView key={file.path} at={at} variant="panel" version={file.mtime} wrap={wrap} /> : null}
         </div>
       </div>
     </section>
@@ -259,7 +283,7 @@ function AllScratch({ folders }: { folders: readonly Folder[] }) {
         {!rows.length && !working ? <p className={k.viewEmpty}>Nothing saved yet, here or in its threads. Screenshots, logs and notes the agents save show up here.</p> : null}
         <div ref={listRef} className={s.list} role="listbox" aria-label="Scratch files from this chat and its threads" tabIndex={0} onKeyDown={onKey}>
           {rows.map((r) => {
-            const { dir, name } = scratchPlace(r.file.path, SHOWN_SCRATCH_DIRS);
+            const { root: folder, dir, name } = scratchPlace(r.file.path, SHOWN_SCRATCH_DIRS);
             const fresh = isFresh(r.file.mtime, Math.max(now, Date.now()));
             return (
               <div key={r.key} role="option" aria-selected={r.key === shownKey} className={cx(s.row, r.key === shownKey && s.rowOn, fresh && k.arrived)} title={`${folders[r.from]!.label}: ${r.file.path}`} onClick={() => pick(r.key)}>
@@ -268,6 +292,7 @@ function AllScratch({ folders }: { folders: readonly Folder[] }) {
                   {name}
                   {dir ? <span className={s.rowDir}>{dir}</span> : null}
                 </span>
+                {folder === TEMP_LABEL ? <span className={k.folder}>{folder}</span> : null}
                 <span className={k.folder}>{folders[r.from]!.label}</span>
                 {fresh ? <span className={s.freshDot} aria-label="new" /> : null}
                 <span className={s.size}>{r.file.size < 1024 ? `${r.file.size} B` : formatBytes(r.file.size)}</span>

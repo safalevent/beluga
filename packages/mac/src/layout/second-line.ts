@@ -1,5 +1,7 @@
 import type { AppState, LogItem } from '@beluga/core/store.js';
 import { isRunning } from '../../../../src/core/store.js';
+import type { AgentWrote } from '@beluga/net/mesh/views.js';
+import { agentName } from '../../../../src/shared/agent-label.js';
 import { HIDDEN_STEP, plainLine, stepWords } from '../../../../src/companion/strip.js';
 import { STEERED_IN, TAKEN_BACK, steerWaiting } from '../../../../src/shared/claude-notices.js';
 import { t } from '../i18n/index.js';
@@ -42,9 +44,10 @@ export function entryLine(state: Pick<AppState, 'log' | 'questions' | 'network'>
   }
 }
 
-const messageLine = (m: { readonly text: string; readonly files?: readonly unknown[] } | undefined): string => {
+/** One an agent wrote for its owner starts with the agent's name ("Claude: …"). */
+const messageLine = (m: { readonly text: string; readonly wrote?: AgentWrote; readonly files?: readonly unknown[] } | undefined): string => {
   const files = m?.files?.length ?? 0;
-  return m ? plainLine(m.text, MAX) || (files ? t(`${files} file${files === 1 ? '' : 's'}`) : '') : '';
+  return m ? plainLine(m.wrote ? `${agentName(m.wrote.agent)}: ${m.text}` : m.text, MAX) || (files ? t(`${files} file${files === 1 ? '' : 's'}`) : '') : '';
 };
 
 const askedIn = (state: Pick<AppState, 'questions'>, channel: string): string | undefined => {

@@ -555,7 +555,7 @@ export const API = {
   'workspaces.diffAhead': args(z.number().int().min(0)),
   // Load (or reload) what changed in a workspace without going to it (the Mac app's Changes panel).
   'workspaces.review': args(id),
-  // A workspace's scratch folder (.beluga/scratch/): where it is and its files, newest first. → { root, dir, files: [{ path, size, mtime }] }
+  // A workspace's scratch folder (.beluga/scratch/): where it is and its files, newest first; `temp`: what its agent saved in the system's temp folder, by full path. → { root, dir, files: [{ path, size, mtime }], temp? }
   'workspaces.scratch': args(id),
 
   // ---- runs, scripts, pull requests, models, search, templates

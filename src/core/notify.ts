@@ -413,7 +413,8 @@ function networkMessages(prev: DomainState, next: DomainState, now: number): Not
     if (fresh.length > MESSAGE_BURST * 4) continue;
     const group = conversation.startsWith('group:') ? after.groups.find((g) => `group:${g.id}` === conversation) : undefined;
     for (const m of fresh) {
-      const who = m.claude ? agentLabel(m.claude.agent, m.name, false) : m.name;
+      const agent = m.claude ?? m.wrote;
+      const who = agent ? agentLabel(agent.agent, m.name, false) : m.name;
       const title = group ? (mention.test(m.text) ? `${who} mentioned you in ${group.name}` : `${who} in ${group.name}`) : who;
       const body = firstLine(m.text) || (m.files?.length ? `Sent ${m.files.map((f) => f.name).join(', ')}` : '');
       out.push({ kind: 'mentions', tag: group && mention.test(m.text) ? 'mention' : 'message', title, body, channel: conversation, ...(quiet ? { quiet: true } : {}) });

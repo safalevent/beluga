@@ -17,6 +17,7 @@ import { reactNote, splitReactions } from './groups/reactions.js';
 import { type BelugaInfo, FIND_FEATURES, type Feature, MESH_FEATURES } from './features.js';
 import { type FriendAsk, FriendAsks } from './friend-asks.js';
 import { WaitingAsks } from './waiting-asks.js';
+import { agentLineIn } from '../../shared/agent-wrote.js';
 import { checkMessage, parseExtras, wireNote } from './extras.js';
 import { FriendBook, type FriendRecord } from './friends.js';
 import { NetWatch, type NetWatchOptions } from './net-watch.js';
@@ -729,7 +730,7 @@ export class Mesh extends EventEmitter<MeshEvents> {
           peerId,
           ...(name !== 'someone' ? { name } : {}),
           messages: messages.length,
-          last: { text: last.text.slice(0, 140), ts: last.ts, mine: last.from === this.peerId },
+          last: { text: last.text.slice(agentLineIn(last.text).length).slice(0, 140), ts: last.ts, mine: last.from === this.peerId },
           unread: this.reads.unread(dmConversation(peerId), messages.map((m) => ({ id: m.id, ts: m.ts, mine: m.from === this.peerId }))),
         }];
       })
@@ -784,8 +785,11 @@ export class Mesh extends EventEmitter<MeshEvents> {
   editMessage(conversation: string, id: string, text: string): MessageView {
     const peerId = this.dmPeer(conversation);
     const was = this.dms.find(peerId, id);
-    checkMessage(text, was?.x, MAX_TEXT);
-    const { dm, change } = this.dms.edit(peerId, id, text);
+    // Words your agent wrote for you stay marked as its own: the line screens take off goes back on.
+    const line = was && this.dmViewOf(peerId, was).wrote && !agentLineIn(text) ? agentLineIn(was.text) : '';
+    const words = `${line}${text}`;
+    checkMessage(words, was?.x, MAX_TEXT);
+    const { dm, change } = this.dms.edit(peerId, id, words);
     this.sendAll(peerId, this.changeFrame(change));
     this.dmChanged(peerId, [id]);
     const view = this.dmViewOf(peerId, dm);
@@ -1476,6 +1480,7 @@ export class Mesh extends EventEmitter<MeshEvents> {
       presenceOf: (peerId) => this.theirPresence.get(peerId),
       belugaOf: (peerId) => this.belugaOf(peerId),
       updateOf: (peerId) => this.mismatched.get(peerId),
+      myName: () => this.myName,
       nameOf: (peerId) => this.nameOf(peerId),
       avatarOf: (peerId) => this.avatarOf(peerId),
       holdsFor: (peerId) => this.holdsUpdatesFor(peerId),

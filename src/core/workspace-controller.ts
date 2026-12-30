@@ -232,6 +232,7 @@ import { FILE_MANAGER, THIS_COMPUTER } from '../shared/assistant.js';
 import { fallbackFor } from '../shared/runtime-fallbacks.js';
 import { SCRATCH_DIR, type ScratchFile, type ScratchTotal, ensureScratch, scratchTotalSoon } from '../workspaces/scratch.js';
 import { scratchListing } from '../workspaces/scratch-listing.js';
+import { type TempFile, tempOutputs } from './claude-code/temp-outputs.js';
 import { isUnder } from '../shared/path-inside.js';
 import { goesOnLine, listedLine, makingLine, workingLine } from '../shared/joined-turns.js';
 import { listedProjectOf } from '../workspaces/listed-in.js';
@@ -3556,15 +3557,16 @@ export class WorkspaceController {
   }
 
   /** A workspace's scratch folder and what's in it, newest first (nothing when it's gone). */
-  async scratch(id: string): Promise<{ root: string; dir: string; files: readonly ScratchFile[]; total?: ScratchTotal } | undefined> {
+  /** `temp`: what its agent saved in the system's temp folder instead (full paths; claude-code/temp-outputs.ts). */
+  async scratch(id: string): Promise<{ root: string; dir: string; files: readonly ScratchFile[]; total?: ScratchTotal; temp?: readonly TempFile[] } | undefined> {
     const ws = this.deps.manager.find(id);
     if (!ws || !existsSync(ws.path)) return undefined;
     // Made when you look (kept out of git), so there's a folder to drop things in and show in Finder.
     // (Never in a sub-agent's own worktree: that's Claude Code's, looked at, not written to.)
     if (!ws.askOnly && worktreeOrigin(ws) !== 'agent') await ensureScratch(ws.path);
     // A folder too big to count in a moment is listed now, its total coming with a later look.
-    const [files, total] = await Promise.all([scratchListing(ws.path), scratchTotalSoon(ws.path)]);
-    return { root: ws.path, dir: path.join(ws.path, SCRATCH_DIR), files, ...(total ? { total } : {}) };
+    const [files, total, temp] = await Promise.all([scratchListing(ws.path), scratchTotalSoon(ws.path), tempOutputs(ws.path, ws.sessionId, this.deps.claudeHome)]);
+    return { root: ws.path, dir: path.join(ws.path, SCRATCH_DIR), files, ...(total ? { total } : {}), ...(temp.length ? { temp } : {}) };
   }
 
   openInFinder(id: string): void {

@@ -83,6 +83,11 @@ export interface ChatTaskRef {
   readonly role: 'request';
 }
 
+/** The author's own agent wrote it on their behalf. */
+export interface AgentWrote {
+  readonly agent: AgentRef;
+}
+
 /** What a message carries besides its text (all inside the encryption). */
 export interface ChatExtras {
   readonly files?: readonly ChatFile[];
@@ -94,6 +99,8 @@ export interface ChatExtras {
   readonly claude?: ClaudeReply;
   /** An external agent wrote it for its author: "Sent by <name>". */
   readonly via?: MessageVia;
+  /** The author's own agent wrote it for them (message_person, direct messages): which one. A view's `text` has no "X's Claude, for X:" line then. */
+  readonly wrote?: AgentWrote;
 }
 
 /** One message in a conversation with a friend (`dm:<peerId>`) or in a group (`group:<id>`). */

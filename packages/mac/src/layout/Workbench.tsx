@@ -1,17 +1,19 @@
 import { type GridviewApi, type GridviewPanelApi, GridviewReact, type IGridviewPanelProps, LayoutPriority, Orientation } from 'dockview-react';
-import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { type CSSProperties, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { cx } from '../components/ui.js';
 import { CENTER_FLOOR, PANEL_DEFAULT, PANEL_MIN, PLAN_CENTER_MIN, SIDEBAR_DEFAULT, SIDEBAR_MAX, SIDEBAR_MIN, panelWidthFor, panelWidthPatch } from '../lib/panel-model.js';
 import { getPrefs, setPrefs, usePrefs } from '../lib/prefs.js';
 import { usePhoneLayout } from '../lib/phone-layout.js';
-import { FrameContext } from './frame.js';
+import { type Corner, FrameContext } from './frame.js';
 import { BesideMarks, useFullNow, useNativeFull, useSplitFollow } from './split/split-sync.js';
 import { useBesideClicks } from './split/use-beside-clicks.js';
 import { PhoneFrame } from './PhoneFrame.js';
 import { CenterPane, PanelPane } from '../machines/MachinePane.js';
 import { DOCK_THEME } from './RightPanel.js';
 import { Sidebar } from './Sidebar.js';
-import { useModeFollowsPage } from './PlacesBar.js';
+import { useModeFollowsPage, useSidebarMode } from './PlacesBar.js';
+import { workFillsWindow } from './places-model.js';
+import { useApp } from '../lib/beluga.js';
 import { ResizeHandle, useWindowWidth } from './panel/ResizeHandle.js';
 import s from './Shell.module.css';
 
@@ -19,23 +21,47 @@ const STEP = 24;
 /** What the glass panes' gaps and the dividers take from the center's room. */
 const ROOM_SLACK = 24;
 
-function SidebarRegion({ api }: IGridviewPanelProps) {
+/** The sidebar's room in the frame. The sidebar itself lies over it (Side), so its bottom card stays put when Work takes this room. */
+function SidebarRegion() {
+  return null;
+}
+
+/**
+ * The sidebar, on the window's left edge: over its region of the frame, or in Work (`corner`) only its
+ * bottom card, over the center. One element either way: the card you change places with never moves.
+ */
+function Side({ corner, onCorner }: { corner: boolean; onCorner: (size: Corner | undefined) => void }) {
   const prefs = usePrefs();
   // Full Screen (chats side by side): put away, as it was, for when it comes back.
   const full = useFullNow();
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!corner || !el) return;
+    const measure = (): void => onCorner({ width: el.offsetWidth, height: el.offsetHeight });
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(el);
+    return () => {
+      watch.disconnect();
+      onCorner(undefined);
+    };
+  }, [corner, prefs.sidebar, onCorner]);
   if (!prefs.sidebar) return null;
   return (
-    <div className={s.region} hidden={full}>
-      <Sidebar />
-      <ResizeHandle
-        axis="x"
-        label="Resize the sidebar"
-        className={cx(s.edgeKeys, s.edgeRight)}
-        onMove={() => undefined}
-        onReset={() => setPrefs({ sidebarWidth: SIDEBAR_DEFAULT })}
-        // The handle is the sidebar's right edge: → widens it.
-        onStep={(dir) => setPrefs({ sidebarWidth: Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, api.width - dir * STEP)) })}
-      />
+    <div ref={ref} className={cx(s.side, corner && s.sideCorner)} hidden={full}>
+      <Sidebar corner={corner} />
+      {corner ? null : (
+        <ResizeHandle
+          axis="x"
+          label="Resize the sidebar"
+          className={cx(s.edgeKeys, s.edgeRight)}
+          onMove={() => undefined}
+          onReset={() => setPrefs({ sidebarWidth: SIDEBAR_DEFAULT })}
+          // The handle is the sidebar's right edge: → widens it.
+          onStep={(dir) => setPrefs({ sidebarWidth: Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, getPrefs().sidebarWidth - dir * STEP)) })}
+        />
+      )}
     </div>
   );
 }
@@ -98,7 +124,11 @@ function DesktopFrame() {
   useBesideClicks();
   const full = useFullNow();
   useNativeFull(full);
-  const prefs = full ? { ...saved, sidebar: false } : saved;
+  // Work has the whole window too, but for the sidebar's bottom card (Side): your sidebar and its width are kept for when you leave.
+  const mode = useSidebarMode();
+  const inWork = useApp((st) => workFillsWindow(st.view, mode));
+  const [corner, setCorner] = useState<Corner>();
+  const prefs = full || inWork ? { ...saved, sidebar: false } : saved;
   const [panelWanted, setPanelOpen] = useState(false);
   const panelOpen = panelWanted && !full;
   const [planShowing, setPlanShowing] = useState(false);
@@ -120,6 +150,20 @@ function DesktopFrame() {
     if (!sidebar) return;
     if (sidebar.isVisible !== prefs.sidebar) sidebar.setVisible(prefs.sidebar);
     if (prefs.sidebar && sidebar.width !== prefs.sidebarWidth) sidebar.setSize({ width: prefs.sidebarWidth });
+  }, [frame, prefs.sidebar, prefs.sidebarWidth]);
+
+  // The sidebar is as wide as its region: while you drag its divider, or a Plan tab takes from it. In Work it keeps the width it had.
+  useLayoutEffect(() => {
+    const sidebar = frame && regionApi(frame, 'sidebar');
+    const fit = (): void => {
+      const style = root.current?.style;
+      const showing = prefs.sidebar && sidebar?.isVisible && sidebar.width > 0;
+      if (showing) style?.setProperty('--sidebar-w', `${sidebar.width}px`);
+      else if (!style?.getPropertyValue('--sidebar-w')) style?.setProperty('--sidebar-w', `${prefs.sidebarWidth}px`);
+    };
+    fit();
+    const off = sidebar?.onDidDimensionsChange(fit);
+    return () => off?.dispose();
   }, [frame, prefs.sidebar, prefs.sidebarWidth]);
 
   // The center never gets narrower than the groups in its dock (the chat, and what's beside it),
@@ -148,7 +192,7 @@ function DesktopFrame() {
     if (sidebar && sidebar.width !== sidebarWidth) sidebar.setSize({ width: sidebarWidth });
     afterPlan.current = planShowing || (afterPlan.current && sidebar?.width !== sidebarWidth);
   }, [frame, panelOpen, planShowing, panelWidth, panelFloor, panelMax, centerFloor, windowWidth, sidebarWidth]);
-  const shared = useMemo(() => ({ onPanelMin: setPanelMin, onCenterMin: setCenterMin, onPanelOpen: setPanelOpen, panelOpen, onPlanShowing: setPlanShowing, planShowing, centerRoom }), [panelOpen, planShowing, centerRoom]);
+  const shared = useMemo(() => ({ onPanelMin: setPanelMin, onCenterMin: setCenterMin, onPanelOpen: setPanelOpen, panelOpen, onPlanShowing: setPlanShowing, planShowing, centerRoom, corner }), [panelOpen, planShowing, centerRoom, corner]);
 
   const plan = useRef(planShowing);
   plan.current = planShowing;
@@ -213,7 +257,8 @@ function DesktopFrame() {
   return (
     <FrameContext.Provider value={shared}>
       <BesideMarks />
-      <div ref={root} className={cx(s.frame, DOCK_THEME.className)} data-panel={panelOpen ? 'open' : 'closed'}>
+      <div ref={root} className={cx(s.frame, DOCK_THEME.className)} data-panel={panelOpen ? 'open' : 'closed'} data-corner={corner ? '' : undefined} style={corner ? ({ '--corner-w': `${corner.width}px`, '--corner-h': `${corner.height}px` } as CSSProperties) : undefined}>
+        <Side corner={inWork} onCorner={setCorner} />
         <GridviewReact
           className={s.grid}
           orientation={Orientation.HORIZONTAL}

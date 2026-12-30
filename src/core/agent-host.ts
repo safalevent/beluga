@@ -1307,6 +1307,12 @@ export class AgentHost {
   }
 
   /** On a factory: the agent an item on a local model is said as (none elsewhere, or when its pick is refused: the run says why). */
+  /** The agent that works in this conversation: what a message it writes for you says it is. */
+  agentIn(channel: string): AgentRef {
+    const agent = this.localAgentIn(channel) ?? this.deps.agentRef?.(channel) ?? CLAUDE_AGENT;
+    return this.deps.runsAs?.(channel, agent) ?? agent;
+  }
+
   private localAgentIn(channel: string): AgentRef | undefined {
     if (!this.localRunOf || channel === 'room') return undefined;
     try {

@@ -413,6 +413,21 @@ function UnreadLine({ count }: { count: number }) {
 /** The soft band under unread messages, edge to edge and unbroken by the list's gaps. */
 const unreadBand = (first: boolean, last: boolean) => ({ backgroundColor: `${color.info}12`, marginHorizontal: -14, paddingHorizontal: 14, ...(first ? { paddingTop: 4 } : {}), ...(last ? { paddingBottom: 8 } : { paddingBottom: 4, marginBottom: -4 }) });
 
+/** The header of a message an agent wrote for its owner, as on the computer: its mark, whose it is, for whom. */
+function WroteHeader({ m }: { m: ChatMessageView }) {
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 7, paddingHorizontal: 13, backgroundColor: color.sunken }}>
+      <AgentMarkIcon mark={agentMark(m.wrote)} size={13} />
+      <T v="caption" c={color.text2} numberOfLines={1} style={{ flexShrink: 1 }}>
+        <T v="caption" c={color.text} style={{ fontWeight: '700' }}>
+          {agentLabel(m.wrote, m.from, m.mine, { capital: m.mine })}
+        </T>
+        {m.mine ? ' sent this for you' : ` sent this for ${m.from}`}
+      </T>
+    </View>
+  );
+}
+
 function Bubble({ m, first, last, group, pics, me, chips }: { m: ChatMessageView; first: boolean; last: boolean; group: boolean; pics: OutputView[]; me?: string | undefined; chips?: React.ReactNode }) {
   const mine = m.mine;
   const files = m.files ?? [];
@@ -459,27 +474,28 @@ function Bubble({ m, first, last, group, pics, me, chips }: { m: ChatMessageView
         {m.text ? (
           <View
             style={{
-              ...(files.length ? { padding: 4, gap: 4 } : { paddingVertical: 9, paddingHorizontal: 13 }),
-              borderRadius: 19,
-              borderBottomRightRadius: mine ? (last ? 5 : 8) : 19,
-              borderBottomLeftRadius: mine ? 19 : last ? 5 : 8,
-              backgroundColor: bg,
-              ...(mine ? {} : { borderWidth: RNStyleSheet.hairlineWidth, borderColor: color.hairlineStrong }),
+              ...(m.wrote ? { overflow: 'hidden' } : files.length ? { padding: 4, gap: 4 } : { paddingVertical: 9, paddingHorizontal: 13 }),
+              borderRadius: m.wrote ? 16 : 19,
+              borderBottomRightRadius: mine ? (last ? 5 : 8) : m.wrote ? 16 : 19,
+              borderBottomLeftRadius: mine ? (m.wrote ? 16 : 19) : last ? 5 : 8,
+              backgroundColor: m.wrote ? color.card : bg,
+              ...(mine && !m.wrote ? {} : { borderWidth: RNStyleSheet.hairlineWidth, borderColor: color.hairlineStrong }),
             }}
           >
+            {m.wrote ? <WroteHeader m={m} /> : null}
             {files.map((f) => (
               <Thumb key={f.ref} o={f} group={pics} w={f.kind === 'image' ? 220 : 200} h={f.kind === 'image' ? 170 : 92} style={{ borderRadius: 15 }} />
             ))}
-            <T v="body" c={color.text} style={{ fontSize: 15.5, ...(files.length ? { maxWidth: 220, paddingHorizontal: 9, paddingTop: 2, paddingBottom: 4 } : {}) }}>
+            <T v="body" c={color.text} style={{ fontSize: 15.5, ...(m.wrote ? { paddingHorizontal: 13, paddingTop: 8, paddingBottom: 10 } : files.length ? { maxWidth: 220, paddingHorizontal: 9, paddingTop: 2, paddingBottom: 4 } : {}) }}>
               {/* Task keys as chips in your own messages only: a friend's key may be on their board (BLG-109). */}
               {mine ? <TaskWords text={m.text} /> : m.text}
             </T>
           </View>
         ) : null}
         {chips}
-        {last || m.edited || m.sentBy ? (
+        {last || m.edited || (m.sentBy && !m.wrote) ? (
           <T v="caption" style={{ marginHorizontal: 4, fontSize: 11 }}>
-            {[m.sentBy ? `Sent by ${m.sentBy}` : '', m.edited ? 'Edited' : '', last ? ago(m.ts) : '', last && m.delivery ? (m.delivery === 'seen' ? 'Seen' : 'Delivered') : ''].filter(Boolean).join(' · ')}
+            {[m.sentBy && !m.wrote ? `Sent by ${m.sentBy}` : '', m.edited ? 'Edited' : '', last ? ago(m.ts) : '', last && m.delivery ? (m.delivery === 'seen' ? 'Seen' : 'Delivered') : ''].filter(Boolean).join(' · ')}
           </T>
         ) : null}
       </View>

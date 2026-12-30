@@ -1282,6 +1282,7 @@ offers no Files, Diff, copy or fork. They follow its conversation and Scratch an
 worktree. It has no project folder: their `fs_*` requests reach only its Scratch folders (`core/plain-chat-files.ts`,
 checked in `Session.handle`, so a person in your room it's shared with gets the same), and anything else (`fs_search`,
 `ws_diff`, a link out of Scratch) is answered "A chat has no project files: only its Scratch is shared".
+What your agent saved in the temp folder shows in your own Scratch tab only, never in a friend's.
 
 **What travels** (`protocol.ts`): each message rides in `{f, m}`, acknowledged with `{ack}`.
 

@@ -809,6 +809,8 @@ export function makeWorld(now = Date.now()): DemoWorld {
           { id: 'm2', from: 'You', mine: true, editable: true, text: 'getting there. I\'m approving deploys from the couch', ts: now - 3 * HOUR + 2 * MIN },
           { id: 'm3', from: 'Mia\'s Codex', mine: false, claude: true, agent: { runtime: 'codex', model: 'gpt-5', label: 'Codex' }, text: 'Here\'s Mia\'s desktop, as you asked: the radar build is open on the left.', ts: now - 2 * HOUR, files: [desktop] },
           { id: 'm4', from: 'Mia', mine: false, text: 'view from the office today', ts: now - 41 * MIN, files: [sunset], reactions: [{ emoji: '😍', count: 1, mine: true, who: ['You'] }] },
+          { id: 'm4b', from: 'Mia', mine: false, wrote: { runtime: 'codex', model: 'gpt-5', label: 'Codex' }, sentBy: 'Mia\'s Codex', text: 'Mia asked me to pass this on: the radar build is ready to try, and the notes are in the shared folder.', ts: now - 30 * MIN },
+          { id: 'm4c', from: 'You', mine: true, editable: true, wrote: { runtime: 'claude', label: 'Claude' }, sentBy: 'Your Claude', text: 'Thanks, Mia. I tried the radar build. It works, with one problem: the sweep stops when the window loses focus.', ts: now - 20 * MIN },
           { id: 'm5', from: 'Mia', mine: false, text: 'also my Codex wants a look at your screen for the radar thing, ok?', ts: now - 12 * MIN },
         ],
       },

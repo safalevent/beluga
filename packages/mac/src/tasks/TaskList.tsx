@@ -58,7 +58,7 @@ export function TaskList({ issues, entering, leaving, stages, pipeline, projectI
   let turn = 0;
   const outs = tuckOrder(useTucking(), visible);
   return (
-    <div ref={list} className={t.list} role="grid" aria-label="Tasks" tabIndex={0} onKeyDown={onKeyDown}>
+    <div ref={list} className={t.list} data-in-middle role="grid" aria-label="Tasks" tabIndex={0} onKeyDown={onKeyDown}>
       {groups.map((g) => {
         const folded = prefs.folded.includes(g.status);
         // A group all its tasks come into or leave folds with them (where empty groups don't stay).

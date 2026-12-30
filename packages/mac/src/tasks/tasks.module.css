@@ -662,8 +662,33 @@
   min-height: 0;
   border-radius: 12px;
   background: var(--bg-sunken);
+  /* In Work, a column over the sidebar's bottom card ends above it (around-corner.ts). */
+  margin-bottom: var(--lift, 0px);
   box-shadow: inset 0 0 0 1px var(--hairline);
-  transition: box-shadow var(--dur) var(--ease-out), background var(--dur) var(--ease-out);
+  transition: box-shadow var(--dur) var(--ease-out), background var(--dur) var(--ease-out), margin-bottom var(--dur) var(--ease-out);
+}
+/* What's under the board starts beside that card. */
+.view:has([data-around-corner]) > .body ~ * {
+  margin-left: var(--corner-w, 0px);
+}
+/*
+ * In Work, in a window with the room, a task's page (an issue's, a run's) and the list keep to the
+ * middle, so they reach the window's bottom beside that card. Narrower, they end above it (Shell.module.css).
+ */
+@media (min-width: 1101px) {
+  :global([data-corner]) .page[data-in-middle] > .pageMain {
+    padding-inline: max(var(--corner-w) + 24px, (100cqi - 300px - 860px) / 2) max(32px, (100cqi - 300px - 860px) / 2);
+  }
+  :global([data-corner]) .page[data-in-middle] .crumbs {
+    margin-inline: 0;
+    padding-inline: 0;
+  }
+  :global([data-corner]) .list[data-in-middle] {
+    padding-inline: max(var(--corner-w), (100% - 1040px) / 2);
+  }
+  :global([data-corner]) .view:has([data-in-middle]) > .body ~ * {
+    margin-left: var(--corner-w, 0px);
+  }
 }
 .columnOver {
   background: color-mix(in srgb, var(--accent) 5%, var(--bg-sunken));

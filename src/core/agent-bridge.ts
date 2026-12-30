@@ -229,7 +229,8 @@ export function gatewayBridge(session: Session, channel?: string): GatewayBridge
         );
       }
       const me = state.self?.name ?? state.network.self?.name ?? 'Your friend';
-      networkOf(session).sendDm(friend.peerId, agentMessage(me, input.text));
+      const agent = session.host.agentIn(conversation());
+      networkOf(session).sendDm(friend.peerId, agentMessage(me, input.text, agent), { wrote: { agent } });
       session.store.dispatch({ type: 'system', text: `Sent ${friend.name} a direct message.`, level: 'info', channel: conversation() });
       const online = friend.online === false ? ` ${friend.name} is offline: they get it when they're back.` : '';
       return `Sent to ${friend.name} as a direct message from your user, marked as written by you. It is in your user's chat with ${friend.name} in Beluga.${online} Don't post it in this chat again.`;

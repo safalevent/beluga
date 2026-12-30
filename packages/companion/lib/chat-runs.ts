@@ -9,6 +9,8 @@ export interface RunMessage {
   readonly mine: boolean;
   readonly ts: number;
   readonly claude?: boolean;
+  /** Their agent wrote it for them. */
+  readonly wrote?: unknown;
   readonly task?: unknown;
 }
 
@@ -16,7 +18,7 @@ export interface RunMessage {
 export const RUN_GAP_MS = 3 * 60_000;
 
 const joins = (a: RunMessage | undefined, b: RunMessage | undefined): boolean =>
-  Boolean(a && b && !a.task && !b.task && a.from === b.from && a.mine === b.mine && Boolean(a.claude) === Boolean(b.claude) && b.ts - a.ts < RUN_GAP_MS && new Date(a.ts).toDateString() === new Date(b.ts).toDateString());
+  Boolean(a && b && !a.task && !b.task && a.from === b.from && a.mine === b.mine && Boolean(a.claude) === Boolean(b.claude) && Boolean(a.wrote) === Boolean(b.wrote) && b.ts - a.ts < RUN_GAP_MS && new Date(a.ts).toDateString() === new Date(b.ts).toDateString());
 
 /** Where message `i` sits in its run. */
 export function runOf(messages: readonly RunMessage[], i: number): { first: boolean; last: boolean } {

@@ -1,7 +1,7 @@
 import { WorkspaceWithAgents } from './SubAgents.js';
 import { RemoteWorkRows } from '../machines/RemoteRows.js';
 import { StartingRows } from '../machines/StartingRows.js';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { isPlanOwned } from '@beluga/core/plans/owner.js';
 import { usageFor } from '@beluga/agent/usage.js';
 import { windowsOf } from '@beluga/ui/usage-cards.js';
@@ -108,16 +108,29 @@ function useFolderDrop(): { ref: React.RefObject<HTMLElement | null>; over: bool
   return { ref, over };
 }
 
-export function Sidebar() {
+/**
+ * `corner`: Work has the window, so only the bottom card is here (Workbench.tsx). Back from it, the
+ * rest slides in from the left behind the card, which stays where it is.
+ */
+export function Sidebar({ corner = false }: { corner?: boolean }) {
   const drop = useFolderDrop();
   // A chat's row picked up: what's carried, and the chat that would take it.
   const chatDrag = useChatDrag();
   // What the sidebar lists: the tile picked in the bar of places, or the place whose page is open (Workbench.tsx).
   const mode = useSidebarMode();
+  const was = useRef(corner);
+  const [arriving, setArriving] = useState(false);
+  useLayoutEffect(() => {
+    if (was.current === corner) return;
+    was.current = corner;
+    setArriving(!corner);
+  }, [corner]);
   return (
     <SidebarChatSelection>
     {chatDrag}
-    <nav ref={drop.ref} className={cx(s.sidebar, drop.over && s.dropping)} aria-label="Sidebar" data-sidebar-mode={mode}>
+    <nav ref={drop.ref} className={cx(s.sidebar, corner && s.corner, arriving && s.arriving, drop.over && s.dropping)} aria-label="Sidebar" data-sidebar-mode={mode} onAnimationEnd={(e) => e.target === e.currentTarget && setArriving(false)}>
+      <div className={s.above}>
+      {corner ? null : (
       <div className={s.titlebar} data-tauri-drag-region="deep">
         {/* The traffic lights' place; in a browser and on Windows, which show no menu bar, the menu bar's button (Settings and the rest). */}
         {!hasAppMenuButton() ? (
@@ -132,7 +145,8 @@ export function Sidebar() {
           <IconButton size="large" icon="sidebar" label="Hide sidebar" keys={shortcutKeys('toggle-sidebar')} onClick={() => setPrefs({ sidebar: false })} />
         </span>
       </div>
-      {mode === 'chats' ? (
+      )}
+      {corner ? null : mode === 'chats' ? (
         <ChatsSidebar />
       ) : mode === 'files' ? (
         <FilesSidebar />
@@ -146,6 +160,7 @@ export function Sidebar() {
       {/* The call you're in, while you look at something else (BLG-706). */}
       <CallPill />
       <UpdatePill />
+      </div>
       {/* One card at the bottom: the places, then you (and the room, in your card) and Usage. Settings is ⌘, and the menu bar's. */}
       <Dock />
     </nav>

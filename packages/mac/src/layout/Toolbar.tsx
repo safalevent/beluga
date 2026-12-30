@@ -3,7 +3,7 @@ import { agentLabel } from '@beluga/shared/agent-label.js';
 import { agentMark } from '@beluga/shared/agent-marks.js';
 import { planForHome } from '@beluga/core/plans/model.js';
 import { ASSISTANT_TITLE, THIS_COMPUTER } from '@beluga/shared/assistant.js';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useContext, useEffect, useRef, useState } from 'react';
 import { agentOfWorktree, agentTitle, isAgentWorktree } from '../claude-code/subagents-model.js';
 import { activityOf, chatWorktreesOf, findWorkspace, severalWorktreesOf, stateOf } from '@beluga/ui/workspace-models.js';
 import { describePr } from '@beluga/shared/format.js';
@@ -36,6 +36,7 @@ import { ProjectIcon } from '../components/ProjectIcon.js';
 import { projectColor } from '../lib/row-colors.js';
 import { usePhoneLayout } from '../lib/phone-layout.js';
 import { navBack, navForward, useNavAbility } from '../lib/nav.js';
+import { FrameContext } from './frame.js';
 import { panelFits } from '../lib/panel-model.js';
 import { mod } from '../lib/system.js';
 import { NotificationBell } from './NotificationCenter.js';
@@ -52,7 +53,7 @@ import { friendWaits } from '../sentinel/friend/SideFriends.js';
 import { sentinelSubtitle } from '../sentinel/sentinel-model.js';
 import { CallButton } from '../call/CallStrip.js';
 import { useProjectIcon } from '../lib/projects.js';
-import { AppMenu } from './AppMenu.js';
+import { AppMenu, hasAppMenuButton } from './AppMenu.js';
 import { DraftWorktreeSubtitle } from '../chat/WorktreeDraft.js';
 
 /** Room the title keeps, and the window buttons on the right (search, bell, panel). */
@@ -141,15 +142,17 @@ function Shell({ title, subtitle, center, right, headerRef }: { title: ReactNode
   const fits = panelFits(view);
   // A phone (BLG-6): the browser has back and forward of its own, and the drawer has the menu; the title gets the room.
   const phone = usePhoneLayout();
+  // Work has the whole window: the toolbar starts at its left edge, as with the sidebar hidden.
+  const wide = useContext(FrameContext).corner !== undefined;
   // Only what every view needs: search, what's new, the panel. The terminal (⌘J) is a panel tab,
   // and everything you can do is ⌘K and the menu bar.
   return (
-    <header ref={headerRef} className={cx(s.toolbar, !prefs.sidebar && s.noSidebar)} data-tauri-drag-region="deep">
-      {prefs.sidebar ? null : (
+    <header ref={headerRef} className={cx(s.toolbar, (!prefs.sidebar || wide) && s.noSidebar)} data-tauri-drag-region="deep">
+      {prefs.sidebar && !(wide && hasAppMenuButton()) ? null : (
         <span className={s.lead}>
           {/* The sidebar's menu-bar button (a browser's), beside it while the sidebar is hidden. */}
           {phone ? null : <AppMenu />}
-          <IconButton size="large" icon="sidebar" label="Show sidebar" keys={shortcutKeys('toggle-sidebar')} onClick={() => setPrefs({ sidebar: true })} />
+          {prefs.sidebar ? null : <IconButton size="large" icon="sidebar" label="Show sidebar" keys={shortcutKeys('toggle-sidebar')} onClick={() => setPrefs({ sidebar: true })} />}
         </span>
       )}
       {phone ? null : <NavButtons />}

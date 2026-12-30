@@ -72,7 +72,7 @@ function Page({ projectId, repo, run, loading, refresh, late }: { projectId: str
     <Ticking live={live}>
       <div ref={wrap} className={cx(t.pageWrap, late && arr.arrive)}>
         <SwipeBackEdge progress={swipe} />
-        <div className={t.page}>
+        <div className={t.page} data-in-middle>
           <div className={t.pageMain}>
             <nav className={t.crumbs} aria-label="Where this run is">
               <IconButton size="small" icon="back" label="Back" keys={shortcutKeys('page-back')} className={t.crumbBack} onClick={back} />

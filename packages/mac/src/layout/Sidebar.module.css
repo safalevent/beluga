@@ -5,11 +5,54 @@
   width: 100%;
   flex: none;
   height: 100%;
+  position: relative;
+  isolation: isolate;
+  padding-right: 0.5px;
+}
+/* Its pane, apart from what's on it: back from Work it slides in while the bottom card stays put. */
+.sidebar::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
   background: var(--bg-sidebar);
   border-right: 0.5px solid var(--hairline);
 }
-:global(html:not([data-app])) .sidebar,
-:global(html[data-transparency='reduce']) .sidebar {
+/* All that's over the bottom card. */
+.above {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+/* In Work: only the bottom card (Workbench.tsx). */
+.corner {
+  height: auto;
+}
+.corner::before {
+  content: none;
+}
+.arriving::before,
+.arriving .above {
+  animation: arrive 180ms var(--ease-out);
+}
+@keyframes arrive {
+  from {
+    transform: translateX(-100%);
+  }
+}
+:global(:root[data-motion='reduce']) .arriving::before,
+:global(:root[data-motion='reduce']) .arriving .above {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .arriving::before,
+  .arriving .above {
+    animation: none;
+  }
+}
+:global(html:not([data-app])) .sidebar::before,
+:global(html[data-transparency='reduce']) .sidebar::before {
   background: var(--bg-sidebar-solid);
 }
 
@@ -661,13 +704,22 @@
   width: calc(100% - var(--glass-inset));
   height: calc(100% - 2 * var(--glass-inset));
   margin: var(--glass-inset) 0 var(--glass-inset) var(--glass-inset);
-  border-right: 0;
+  padding-right: 0;
   border-radius: var(--glass-radius);
+}
+:global(:root[data-os='mac'][data-transparency='full'][data-look='macos']) .sidebar:not(.corner) {
+  box-shadow: var(--glass-ring), var(--glass-drop);
+  overflow: hidden;
+}
+:global(:root[data-os='mac'][data-transparency='full'][data-look='macos']) .sidebar::before {
+  border-right: 0;
+  border-radius: inherit;
   background: var(--glass-fill);
   backdrop-filter: blur(30px) saturate(1.8);
   -webkit-backdrop-filter: blur(30px) saturate(1.8);
-  box-shadow: var(--glass-ring), var(--glass-drop);
-  overflow: hidden;
+}
+:global(:root[data-os='mac'][data-transparency='full'][data-look='macos']) .corner {
+  height: auto;
 }
 
 /* A chat with its projects' icons: its name shrinks (with an ellipsis) so they stay in sight. */

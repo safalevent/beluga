@@ -5,7 +5,7 @@ import { useOwnerReadWhy } from '../../factory/item/use-factory-item.js';
 import { useApi } from '../../lib/beluga.js';
 import { everyWhileShown, pageShown } from '../../lib/window-active.js';
 import { type Looked, ScratchLooks } from './scratch-looks.js';
-import type { ScratchEntry, ScratchTotal } from './scratch-model.js';
+import { type ScratchEntry, type ScratchTotal, withTemp } from './scratch-model.js';
 
 /** The scratch folders on screen, as React hooks over their shared looks (scratch-looks.ts). */
 
@@ -20,7 +20,9 @@ const POLL_MS = 1200;
 export interface Listing {
   readonly root: string;
   readonly dir: string;
+  /** The folder's, by their path from `root`, and what the agent saved in the temp folder, by their full path. */
   readonly files: readonly ScratchEntry[];
+  readonly temp?: readonly ScratchEntry[];
   /** All it holds (not there from a friend's Beluga). */
   readonly total?: ScratchTotal;
   /** Where its files are read (Your Mac's; a worktree's is its own share). */
@@ -29,7 +31,12 @@ export interface Listing {
 
 type Api = ReturnType<typeof useApi>;
 
-function lookIn(api: Api, of: ScratchOf): Promise<Listing | undefined> {
+async function lookIn(api: Api, of: ScratchOf): Promise<Listing | undefined> {
+  const list = await askFor(api, of);
+  return list && withTemp(list);
+}
+
+function askFor(api: Api, of: ScratchOf): Promise<Listing | undefined> {
   if (isMac(of)) return of.chat ? api.assistant.scratch(of.chat) : api.assistant.scratch();
   return of.owner ? api.sharing.scratch(of.owner, of.wsId) : api.workspaces.scratch(of.wsId);
 }

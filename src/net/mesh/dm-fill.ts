@@ -32,8 +32,18 @@ const FILL_BYTES = 512 * 1024;
 const DM_LABEL = 'beluga-dm-v1';
 const EDIT_LABEL = 'beluga-dm-edit-v1';
 
+/**
+ * The extras a signature covers. Not `wrote`: an older Beluga drops it from what it keeps, and the
+ * message it hands back must still check out. The line in the words, which is signed, says the same.
+ */
+function signedExtras(x: ChatExtras | undefined): ChatExtras | null {
+  if (!x?.wrote) return x ?? null;
+  const { wrote: _wrote, ...rest } = x;
+  return Object.keys(rest).length ? rest : null;
+}
+
 /** What your signature on a message covers: who, to whom, when, and its words and extras. */
-const dmText = (dm: { id: string; from: string; to: string; ts: number; text: string; x?: ChatExtras | undefined }): string => canonical({ id: dm.id, from: dm.from, to: dm.to, ts: dm.ts, text: dm.text, x: dm.x ?? null });
+const dmText = (dm: { id: string; from: string; to: string; ts: number; text: string; x?: ChatExtras | undefined }): string => canonical({ id: dm.id, from: dm.from, to: dm.to, ts: dm.ts, text: dm.text, x: signedExtras(dm.x) });
 
 export const signDm = (identity: Identity, dm: Parameters<typeof dmText>[0]): string => signText(identity, DM_LABEL, dmText(dm));
 export const verifyDm = (publicKey: string, dm: Parameters<typeof dmText>[0], sig: string): boolean => verifyText(publicKey, DM_LABEL, dmText(dm), sig);

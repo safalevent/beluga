@@ -73,7 +73,7 @@ function IssuePage({ issue }: { issue: Issue }) {
     <div ref={wrap} className={t.pageWrap} {...taskDropProps(issue)}>
     {dropping}
     <SwipeBackEdge progress={swipe} />
-    <div className={t.page}>
+    <div className={t.page} data-in-middle>
       <div className={t.pageMain}>
         <Header issue={issue} />
         {/* Finished work: what shows it works comes first (BLG-13). */}

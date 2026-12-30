@@ -1,5 +1,11 @@
 import { createContext } from 'react';
 
+/** The room the sidebar's bottom card takes in the window's bottom-left corner, its margins too. */
+export interface Corner {
+  readonly width: number;
+  readonly height: number;
+}
+
 /** What the frame's regions (drawn by Dockview's Gridview, inside the workbench's tree) need from it: see Workbench.tsx. */
 export interface Frame {
   /** The dock in the panel needs at least this much room (its groups side by side). */
@@ -17,5 +23,7 @@ export interface Frame {
   readonly planShowing: boolean;
   /** The most the center can be given: the window, less the sidebar and (open) the narrowest panel. */
   readonly centerRoom: number;
+  /** Set while Work has the whole window: only the sidebar's bottom card is there, over the center, which keeps clear of it. */
+  readonly corner?: Corner | undefined;
 }
 export const FrameContext = createContext<Frame>({ onPanelMin: () => undefined, onCenterMin: () => undefined, onPanelOpen: () => undefined, panelOpen: false, onPlanShowing: () => undefined, planShowing: false, centerRoom: Number.MAX_SAFE_INTEGER });

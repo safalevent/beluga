@@ -35,6 +35,8 @@ import { errorText, quietly, useNetwork, useSay } from './use-net.js';
 import { inApp } from '../lib/boot.js';
 import chat from '../chat/chat.module.css';
 import { agentBadge, useMyAgent } from '../lib/agent-words.js';
+import { agentName } from '@beluga/shared/agent-label.js';
+import { agentLine } from '@beluga/shared/agent-wrote.js';
 import { agentMark } from '@beluga/shared/agent-marks.js';
 import { PersonButton } from './PersonProfile.js';
 import s from './network.module.css';
@@ -124,6 +126,29 @@ function EditBubble({ m, done }: { m: MessageView; done: () => void }) {
 const tintOf = (peerId: string): React.CSSProperties => ({ ['--person' as string]: personColor(peerId) });
 
 /**
+ * A message an agent wrote for its owner (message_person): a card with the agent's mark and name on
+ * its header, on the owner's side of the chat, so it never passes for their own words.
+ */
+function AgentCard({ m, mine, tail, world, files }: { m: MessageView; mine: boolean; tail: boolean; world: MentionWorld; files: ReactElement | null }) {
+  const prefs = usePrefs();
+  const agent = m.wrote?.agent;
+  return (
+    <div className={cx(s.agentCard, tail && (mine ? s.tailMine : s.tailTheirs))} data-wrote={agent?.runtime}>
+      <div className={s.agentCardHead}>
+        <Icon name={agentMark(agent)} size={14} />
+        <span className={s.agentCardName}>{mine ? `Your ${agentName(agent)}` : `${m.name}’s ${agentName(agent)}`}</span>
+        <span className={s.agentCardFor}>{mine ? 'sent this for you' : `sent this for ${m.name}`}</span>
+        {!mine && prefs.timestamps ? <span className={s.runTime}>{time(m.ts)}</span> : null}
+      </div>
+      <div className={s.agentCardBody}>
+        {files}
+        <Markdown text={m.text} mentions={world} />
+      </div>
+    </div>
+  );
+}
+
+/**
  * A person's words and files: words alone in a bubble, files alone as their cards, and both in one
  * bubble (the files on top, the words under them) so the words read as being about the files.
  */
@@ -131,6 +156,7 @@ function Bubble({ m, mine, tail, world }: { m: MessageView; mine: boolean; tail:
   const text = m.text.trim();
   const files = m.files?.length ? <MessageFiles files={m.files} conversation={m.conversation} mine={mine} /> : null;
   if (!text) return files;
+  if (m.wrote) return <AgentCard m={m} mine={mine} tail={tail} world={world} files={files} />;
   const side = mine ? cx(s.bubbleMine, tail && s.tailMine) : cx(s.bubbleTheirs, tail && s.tailTheirs);
   if (!files)
     return (
@@ -246,7 +272,7 @@ const Message = memo(function Message({ m, place, dm, last, resend, me, nameOf, 
             ) : null}
           </div>
           <div className={s.stack} title={fullTime(m.ts)}>
-            {place.first ? (
+            {place.first && !m.wrote ? (
               <div className={s.runName}>
                 <PersonButton peerId={m.from} name={m.name}>
                   <span className={s.runAuthor}>{m.name}</span>
@@ -677,7 +703,7 @@ function Conversation({ id }: { id: string }) {
     }
   };
   const send = (out: Outgoing): Promise<unknown> => client.api.network.post(id, { text: out.text, ...(out.files.length ? { files: [...out.files] } : {}), ...(out.ask ? { ask: out.ask === 'all' ? 'all' : [...out.ask] } : {}) });
-  const resend = (m: MessageView): void => void send({ text: m.text, files: m.files ?? [] }).catch(() => undefined);
+  const resend = (m: MessageView): void => void send({ text: m.wrote ? `${agentLine(net.self?.name ?? 'Your friend', m.wrote.agent)}${m.text}` : m.text, files: m.files ?? [] }).catch(() => undefined);
   const lastMine = [...messages].reverse().find((m) => m.mine)?.id;
   // A friend's Claude answering you can offer to do it on their Mac (RequestOffer).
   const mineIds = new Set(messages.filter((m) => m.mine).map((m) => m.id));

@@ -21,6 +21,7 @@ import { taskDropProps } from './use-task-drop.js';
 import { revealing, tuckOrder, useBoard, useSelf, useSelfId, useTaskActions, useTucking } from './use-tasks.js';
 import { hasKids } from './board-index.js';
 import { SlideStack } from './SlideStack.js';
+import { useColumnsAroundCorner } from './around-corner.js';
 import t from './tasks.module.css';
 
 /**
@@ -105,6 +106,7 @@ export function TaskBoard({ issues, entering = NO_IDS, leaving = NO_IDS, stages,
   const [settling, setSettling] = useState(false);
   const [landed, setLanded] = useState<Landed>();
   const boardRef = useRef<HTMLDivElement>(null);
+  useColumnsAroundCorner(boardRef, sideScroller);
   const sections = useRef(new Map<string, HTMLElement>());
   const stacks = useRef(new Map<string, HTMLElement>());
   /** The board measured when the drag started (re-read on scroll, and while hidden columns open). */
@@ -400,7 +402,7 @@ export function TaskBoard({ issues, entering = NO_IDS, leaving = NO_IDS, stages,
     </AnimatePresence>
   );
   return (
-    <div ref={boardRef} className={cx(t.board, lift && t.boardDragging)} role="list" aria-label="Board">
+    <div ref={boardRef} className={cx(t.board, lift && t.boardDragging)} role="list" aria-label="Board" data-around-corner>
       {fold('before', folded.before)}
       {columns.map(({ status, items }) => {
         const target = lift && over?.status === status;
@@ -558,7 +560,7 @@ const Column = memo(function Column({
   let pop = popFrom;
   let turn = 0;
   return (
-    <section ref={(el) => register('sections', id, el)} className={cx(t.column, folded && t.columnFolded, gapAt !== undefined && t.columnOver)} role="listitem" aria-label={folded ? label : `${label}, ${items.length}`}>
+    <section data-column ref={(el) => register('sections', id, el)} className={cx(t.column, folded && t.columnFolded, gapAt !== undefined && t.columnOver)} role="listitem" aria-label={folded ? label : `${label}, ${items.length}`}>
       <header className={t.columnHead}>
         <StatusIcon status={status} />
         <span className={t.groupName}>{label}</span>

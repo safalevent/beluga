@@ -1,3 +1,6 @@
+import type { AgentRef } from '../protocol.js';
+import { agentLine } from '../shared/agent-wrote.js';
+
 /**
  * A direct message your Claude writes to a friend for you (message_person): it goes from your
  * account to your chat with them, and says your Claude wrote it.
@@ -23,7 +26,7 @@ export function findFriend<F extends FriendRef>(person: string, friends: readonl
   );
 }
 
-/** The words the friend gets: who wrote it, then the message. */
-export function agentMessage(me: string, text: string): string {
-  return `${me}'s Claude, for ${me}:\n\n${text.trim()}`;
+/** The words the friend gets: who wrote it (the line a newer Beluga draws as a card), then the message. */
+export function agentMessage(me: string, text: string, agent?: AgentRef): string {
+  return `${agentLine(me, agent)}${text.trim()}`;
 }

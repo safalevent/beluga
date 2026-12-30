@@ -9,7 +9,7 @@ import { z } from 'zod';
  * ignores what it doesn't know. A breaking change bumps the major, and the Mac keeps answering the
  * previous major for a release.
  */
-export const COMPANION_PROTO = { major: 1, minor: 93 } as const;
+export const COMPANION_PROTO = { major: 1, minor: 94 } as const;
 
 /**
  * What came in which minor, for a phone talking to an older Mac: it subscribes to a topic (and
@@ -239,6 +239,8 @@ export const COMPANION_PROTO = { major: 1, minor: 93 } as const;
  * Turbo and Parakeet: a newer phone asks it for those. An older phone asks for those too and is shown them: TinyASR writes for both.
  * 1.93 (BLG-1925): `SentinelSummary.elsewhere`: where a whale can be talked to outside Beluga, a line per app, to read only.
  * An older computer sends none; an older phone drops it.
+ * 1.94: a direct message its author's agent wrote for them says which agent (`ChatMessageView.wrote`), and its text has no "X's Claude, for X:"
+ * line. An older phone shows `sentBy` under it; an older computer sends the line in the text.
  */
 export const SINCE = { tasks: 4, openOnMac: 4, icon: 4, merge: 4, draftTask: 4, viewFetch: 4, assistant: 5, askModes: 5, files: 7, terminal: 7, branchSteps: 8, subAgent: 10, gone: 11, worktreePhotos: 12, keepAwake: 13, awayBeat: 13, macChats: 14, voice: 16, control: 17, video: 18, proof: 19, sentinel: 21, dashboard: 22, sentinelChat: 23, severalTasks: 24, documents: 25, widgets: 26, forget: 27, dismiss: 27, editPrompt: 28, docRefs: 29, keptData: 29, chatEdits: 30, agentPicker: 32, providers: 33, dialogues: 34, workAgents: 35, terminalView: 36, reactions: 41, cancelSteer: 43, triage: 44, draftReview: 45, threads: 47, threadAgents: 47, seen: 48, computers: 49, externalAgents: 50, chatLinks: 51, chatOrigin: 52, queuedOrigin: 53, telemetry: 54, sharedMark: 55, chatSchedules: 57, autopilot: 58, planRoles: 58, chatPlans: 65, oneYou: 69, setup: 70, outboxAdd: 71, rename: 72, factories: 74, chatKnock: 83, bots: 84, docker: 85, claudeVoice: 87, looseEnds: 89, inbox: 90, told: 90, tinyasr: 92 } as const;
 
@@ -1516,6 +1518,8 @@ export const ChatMessageView = z.object({
   /** BLG-425: when its author last changed its text (a Mac before it never says). */
   /** The external agent that wrote it for its author (a Mac before it never says). */
   sentBy: z.string().max(80).optional(),
+  /** 1.94: its author's own agent wrote it for them: which one (drawn as the agent's card; `sentBy` says it on an older phone). */
+  wrote: AgentRefView.optional(),
   edited: ts.optional(),
   /** 1.30 (BLG-429): your own direct message whose words reach the phone whole: it can be edited here. */
   editable: z.boolean().optional(),
