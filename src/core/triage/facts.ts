@@ -1,4 +1,5 @@
 import { type DomainState, type LogItem, isRunning } from '../store.js';
+import type { AgentMutes } from '../../shared/agent-mute.js';
 import { autoContinueFor, limitResumeAt } from '../../shared/auto-continue.js';
 import { decodeFailure } from '../../shared/run-failure.js';
 import { planById } from '../plans/model.js';
@@ -132,6 +133,17 @@ export function mutedChat(state: TriageSource & { readonly triage?: Readonly<Rec
   const records = state.triage;
   if (!records || !Object.values(records).some((r) => r.muted)) return false;
   return muteKeys(state, channel).some((key) => records[key]?.muted);
+}
+
+/**
+ * Whether you muted the notifications of the external agent that started this conversation, its chat
+ * or its plan. Only its news is quiet: what it asks you still reaches you everywhere.
+ */
+export function mutedByAgent(state: TriageSource & { readonly agentMutes?: AgentMutes }, channel: string, now = Date.now()): boolean {
+  const agents = Object.entries(state.agentMutes ?? {}).flatMap(([id, until]) => (until > now ? [id] : []));
+  if (!agents.length) return false;
+  const chats = new Set([channel, ...muteKeys(state, channel)]);
+  return state.projects.some((p) => p.workspaces.some((w) => w.startedByAgent !== undefined && chats.has(`ws:${w.id}`) && agents.includes(w.startedByAgent.id)));
 }
 
 /** The last thing the log holds of a conversation. */

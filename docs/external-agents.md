@@ -277,6 +277,7 @@ beluga mcp agents
 **Settings › Connections › External agents** lists each agent with its level and when it was last seen, and **Activity** shows what it did and who decided, and also when you stopped, paused or revoked it. A chat that an agent drives shows a strip with its name and **Stop**, and each of its messages says who sent it. The phone can also list, stop and revoke agents.
 
 - **Stop** ends what the agent has going. Its grant stays.
+- **Mute Notifications** in the strip stops the news from that agent's chats for a time you choose, 7 days at most: no notification, no sound, no pop-up, no phone alert, and nothing in Unread or in the bell's count. Only the chat's own row counts it, and the whole row is grey. When a chat needs you (an approval, a question, a plan to approve), it notifies you and shows in Unread as usual. A merge conflict or failing checks do not count as that. **Unmute Notifications** ends it early. A reminder you set yourself still rings.
 - **Pause all agents** refuses every agent, stops what they had going (as **Stop all**), and keeps their grants. Each call then gets 403 (`paused`), so a client does not sign in again.
 
 The command line does the same:
@@ -461,6 +462,7 @@ Delete these files:
 - `packages/mac/src/dialogs/ExternalAgentsSettings.tsx` and `packages/mac/src/chat/DrivenStrip.tsx`
 - `packages/mac/e2e/external-agents.spec.ts` and `external-card.spec.ts`
 - `packages/companion/app/agents.tsx`
+- `src/shared/agent-mute.ts`
 
 Remove these lines:
 
@@ -471,6 +473,7 @@ Remove these lines:
 - `packages/mac/src/dialogs/Settings.tsx`: the import and the `external` pane. `packages/mac/src/dialogs/settings-index.ts`: the `external` pane entry (line 20) and the `// External agents` block of search rows: `rows('external', …)` with Let other agents connect, Pause all agents and MCP URL; the groups Connect an agent, Connected agents and Activity, each with its `rows('external', …)`. `packages/mac/src/lib/settings-search.ts`: `'external'` in `SettingsPane`. `packages/mac/src/views/ChatView.tsx`: `DrivenStrip` and its line.
 - `packages/companion/app/settings.tsx`: the External agents row and `supportsAgents`. `packages/companion/lib/link/calls.ts`: the `external*` calls. `packages/companion/lib/link/demo/transport.ts`: the `external.*` cases.
 - `docs/parity.md`: the `external.*` rows.
+- The mute: `agentMutes` and its `agent_mutes` action in `src/core/work-store.ts`, `store.ts` and `known-actions.ts`. `mutedByAgent` in `src/core/triage/facts.ts`, with its uses in `notify.ts` and the phone's `host.ts` and `views.ts` (`hushed` in `protocol.ts`, `packages/companion/lib/triage.ts` and `app/(tabs)/chats.tsx`), and `isHushed` in the Mac's `attention-model.ts` with `hushedRow`.
 - `tests/mac-settings-search.test.ts`: the `external` line in `PANE_SOURCES`. `'Nothing yet'` in `NOT_SETTINGS` can stay.
 
 What stays, harmless with no caller:

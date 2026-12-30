@@ -50,7 +50,7 @@ import type { Workspace } from '../workspaces/types.js';
 import { type MilestoneView, type PlanView as PlanProgress, type TaskView, agentNowWords, liveFrom, planView } from '../core/plans/progress.js';
 import { taskTimes } from '../core/plans/times.js';
 import { planAgentsQuiet, taskAgentSeen } from '../core/plans/task-agent.js';
-import { lastLogAt, triageFacts } from '../core/triage/facts.js';
+import { lastLogAt, mutedByAgent, triageFacts } from '../core/triage/facts.js';
 import { categoryOf, inboxAt, triageKey } from '../core/triage/model.js';
 import { shortVersion } from '../net/mesh/features.js';
 import type { LiveClaude, MessageView, PersonView } from '../net/mesh/views.js';
@@ -707,7 +707,7 @@ function summaryOf(state: DomainState, conv: Conversation, waiting: ReadonlySet<
     ...(liveLine && status === 'working' ? { last: liveLine } : lastText ? { last: plainLine(refWords(state, lastText), 300) } : {}),
     ...(lastAt ? { lastAt } : {}),
     ...(unread ? { unread } : {}),
-    ...(asks ? { needsYou: true } : {}),
+    ...(asks ? { needsYou: true } : mutedByAgent(state, conv.channel) ? { hushed: true as const } : {}),
     ...(subs ? { agents: subs } : {}),
     ...(conv.projectId && conv.projectId !== 'asked' ? { projectId: clip(conv.projectId, 200), ...iconOf(ctx, conv.projectId) } : {}),
     ...(fresh ? { fresh } : {}),
@@ -792,7 +792,7 @@ const waitingTopics = (items: readonly NeedsYou[]): Set<string> => new Set(items
 const FINISHED_MS = 12 * 3_600_000;
 const FINISHED_MAX = 6;
 
-/** 1.90: conversations whose agent finished in the last hours, newest first; not ones you settled or put off till later. */
+/** 1.90: conversations whose agent finished in the last hours, newest first; not ones you settled or put off till later, nor a muted external agent's. */
 function justFinished(state: DomainState, convs: readonly Conversation[], summaries: readonly ConvSummary[], now: number): ConvSummary[] {
   const ended = new Map<string, number>();
   for (const c of convs) {
@@ -803,7 +803,7 @@ function justFinished(state: DomainState, convs: readonly Conversation[], summar
     if (topic && at && at > now - FINISHED_MS && category !== 'settled' && category !== 'snoozed') ended.set(topic, at);
   }
   return summaries
-    .filter((s) => (s.status === 'idle' || s.status === 'failed') && ended.has(s.topic))
+    .filter((s) => (s.status === 'idle' || s.status === 'failed') && !s.hushed && ended.has(s.topic))
     .sort((a, b) => ended.get(b.topic)! - ended.get(a.topic)!)
     .slice(0, FINISHED_MAX);
 }
@@ -839,7 +839,7 @@ export function homeView(state: DomainState, ctx: ViewContext): HomeView {
   const convs = rowsOf(state, waiting);
   const summaries = convs.flatMap((c) => summaryOf(state, c, waiting, ctx) ?? []);
   const running = summaries.filter((s) => s.status === 'working' || s.status === 'waiting').sort((a, b) => (b.lastAt ?? 0) - (a.lastAt ?? 0));
-  const work = summaries.reduce((n, c) => n + (c.unread ?? 0), 0);
+  const work = summaries.reduce((n, c) => n + (c.hushed ? 0 : (c.unread ?? 0)), 0);
   const chats = state.network.friends.reduce((n, f) => n + f.unread, 0) + state.network.groups.reduce((n, g) => n + g.unread, 0);
   const review = boardIssues(state).filter((i) => i.status === 'in_review');
   const first = review[0] ? taskTopic(review[0].id) : undefined;

@@ -324,7 +324,7 @@ function ChatRow({ c, showProject = false, mac = false, onLongPress }: { readonl
   const signal = c.notOnPr ? <NotOnPrChip gap={c.notOnPr} /> : c.agents ? <AgentDots count={c.agents} /> : c.unread ? <View accessibilityLabel={`${c.unread} unread`} style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: color.info }} /> : null;
   const swiped = useSwiped();
   return (
-    <Press onPress={() => !swiped() && router.push(convHref(c.topic))} {...(onLongPress ? { onLongPress, delayLongPress: 350 } : {})} accessibilityLabel={[c.title, c.needsYou ? 'needs you' : working ? 'working' : undefined, c.unread ? `${c.unread} unread` : undefined].filter(Boolean).join(', ')} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10, paddingHorizontal: 14, minHeight: 58 }}>
+    <Press onPress={() => !swiped() && router.push(convHref(c.topic))} {...(onLongPress ? { onLongPress, delayLongPress: 350 } : {})} accessibilityLabel={[c.title, c.needsYou ? 'needs you' : working ? 'working' : undefined, c.unread ? `${c.unread} unread` : undefined].filter(Boolean).join(', ')} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10, paddingHorizontal: 14, minHeight: 58, ...(c.hushed ? { opacity: 0.55 } : {}) }}>
       <View>
         <IconBadge Icon={mac ? Laptop : st.Icon} tone={mac ? 'plain' : st.tone} size={30} />
         {c.shared ? <View accessible accessibilityLabel={`Shared with ${c.shared === 1 ? 'one person' : `${c.shared} people`}`} style={{ position: 'absolute', right: -2, bottom: -2, width: 10, height: 10, borderRadius: 5, backgroundColor: color.ok, borderWidth: 2, borderColor: color.card }} /> : null}

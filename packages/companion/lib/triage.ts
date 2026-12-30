@@ -65,12 +65,12 @@ export type CategoryKey = (typeof CATEGORY_TABS)[number]['key'];
 
 /**
  * The Inbox split by what it asks of you (BLG-1446): what needs you, then what's new since you
- * looked (unread, back from Later or Settled, new outputs), then the rest, each newest first.
+ * looked (unread, back from Later or Settled, new outputs; none of a muted external agent's), then the rest, each newest first.
  */
 export function inboxSections(chats: readonly ConvSummary[]): { readonly needs: readonly ConvSummary[]; readonly fresh: readonly ConvSummary[]; readonly rest: readonly ConvSummary[] } {
   const newest = (l: readonly ConvSummary[]) => [...l].sort((a, b) => (b.lastAt ?? 0) - (a.lastAt ?? 0));
   const needs = chats.filter((c) => c.needsYou);
-  const fresh = chats.filter((c) => !c.needsYou && (c.unread || c.back || c.fresh));
+  const fresh = chats.filter((c) => !c.needsYou && (c.back || (!c.hushed && (c.unread || c.fresh))));
   const rest = chats.filter((c) => !needs.includes(c) && !fresh.includes(c));
   return { needs: newest(needs), fresh: newest(fresh), rest: newest(rest) };
 }

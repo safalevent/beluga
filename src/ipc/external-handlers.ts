@@ -18,6 +18,7 @@ export const EXTERNAL_HANDLERS = {
   'external.agents': (s) => needExternal(s).grants.list(),
   'external.revoke': (s, id) => needExternal(s).revoke(id),
   'external.resume': (s, id) => needExternal(s).resume(id),
+  'external.setMuted': (s, id, until) => needExternal(s).setMuted(id, until ?? undefined),
   'external.stopAgent': (s, id) => needExternal(s).stopAgent(id),
   'external.stopAll': (s) => needExternal(s).stopAll(),
   'external.setPaused': (s, paused) => needExternal(s).setPaused(paused),

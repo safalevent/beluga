@@ -18,7 +18,7 @@ import { type AgentRef, defaultAgentOf } from '../protocol.js';
 import { isExternalRequester } from './trust.js';
 import { agentLabel, agentName } from '../shared/agent-label.js';
 import { triageInChat } from './triage/guests.js';
-import { laterUntil, mutedByLater, mutedChat } from './triage/facts.js';
+import { laterUntil, mutedByAgent, mutedByLater, mutedChat } from './triage/facts.js';
 import { isQuietPlan } from './plans/owner.js';
 import { askedByOfChannel, ringsElsewhere } from '../machines/attention.js';
 import { decodeFailure } from '../shared/run-failure.js';
@@ -102,11 +102,13 @@ export function remindLaterNotice(state: DomainState, e: Pick<NoticeEvent, 'kind
 
 /**
  * About a conversation you muted (BLG-76): anything, your agent asking too, goes into the inbox already
- * read, with no sound, banner or pop-up. Except a reminder you set yourself (Remind Me Later): it rings.
+ * read, with no sound, banner or pop-up. The same for the news of an external agent you muted for a
+ * while, but what needs you there still rings. So does a reminder you set yourself (Remind Me Later).
  */
-export function mutedNotice(state: Pick<DomainState, 'triage' | 'projects' | 'shared' | 'plans' | 'board' | 'sentinel' | 'prefs'>, e: Pick<NoticeEvent, 'channel' | 'plan' | 'tag'>): boolean {
+export function mutedNotice(state: Pick<DomainState, 'triage' | 'projects' | 'shared' | 'plans' | 'board' | 'sentinel' | 'prefs' | 'agentMutes'>, e: Pick<NoticeEvent, 'kind' | 'channel' | 'plan' | 'tag'>, now = Date.now()): boolean {
   if (e.tag === 'woke') return false;
-  return (e.channel !== undefined && mutedChat(state, e.channel)) || (e.plan !== undefined && mutedChat(state, `plan:${e.plan}`));
+  const muted = (place: string): boolean => mutedChat(state, place) || (e.kind !== 'needsYou' && mutedByAgent(state, place, now));
+  return (e.channel !== undefined && muted(e.channel)) || (e.plan !== undefined && muted(`plan:${e.plan}`));
 }
 
 /** Where what waits for you lives (companion/needs-you.ts reads these). */
@@ -622,10 +624,11 @@ export class Notifier {
       const askedBy = askedByOfChannel(state, e.channel);
       // On a factory, what a member put off or muted is on their own record.
       const theirs = askedBy?.kind === 'member' ? triageInChat(state, askedBy.id, e.channel) : state;
-      const muted = mutedNotice(theirs, e);
+      const muted = mutedNotice(theirs, e, this.now());
       // A screen in front shows it: a direct notice (it isn't in the chat) still shows as a toast.
       // A long run of yours ending there still reaches the desktop (you may have looked away), not the bell.
-      if (e.channel !== undefined && state.attention.visible.includes(e.channel)) {
+      // A direct one from a muted external agent goes into the inbox instead: no toast, and it isn't lost.
+      if (e.channel !== undefined && state.attention.visible.includes(e.channel) && !(direct && muted && mutedByAgent(theirs, e.channel, this.now()))) {
         if (direct) this.deps.toast?.(`${e.title}${e.body ? `: ${e.body}` : ''}`, e.kind === 'problems' ? 'warn' : 'info');
         else if (e.watched && prefs.doneHere !== false && desktop && !e.quiet && !muted) this.queue.push(e);
         continue;

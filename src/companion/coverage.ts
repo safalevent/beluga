@@ -1153,6 +1153,8 @@ export const PHONE: Record<Method, Side> = {
   'external.agents': 'phone',
   'external.revoke': 'phone',
   'external.resume': 'mac',
+  // As triage.mute: the phone greys the muted chats.
+  'external.setMuted': 'mac',
   'external.stopAgent': 'phone',
   'external.stopAll': 'phone',
   'external.setPaused': 'mac',

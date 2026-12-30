@@ -4,11 +4,9 @@ import type { Workspace } from '@beluga/workspaces/types.js';
 import { laterUntil, triageFacts } from '@beluga/core/triage/facts.js';
 import { type ChatCategory, categoryOf, settleRefusal, triageKey } from '@beluga/core/triage/model.js';
 import { remindLabel, remindPresets } from '@beluga/shared/remind.js';
-import { Sheet } from '../dialogs/native/parts.js';
-import { customMoment, customTime, momentAt } from '../chat/schedule-model.js';
-import { CustomTimeFields } from '../components/CustomTime.js';
+import { CustomTimeSheet } from '../components/CustomTime.js';
 import { ActionsDropdown, type ActionItem } from '../components/SpecMenu.js';
-import { Button, IconButton } from '../components/ui.js';
+import { IconButton } from '../components/ui.js';
 import { useActions } from '../lib/actions.js';
 import { toast, useBeluga } from '../lib/beluga.js';
 import { offerPutBack } from '../lib/undo-away.js';
@@ -76,50 +74,16 @@ export function RowTriageTools({ e }: { e: CategoryEntry }) {
   );
 }
 
-/** Custom…: at a date and time, or in an amount of time (an hour from when it opens, until you change it), from any menu that offers it. */
+/** Custom…: a time of your own, from any menu that offers it. */
 export function SnoozeCustomSheet() {
   // What the time you pick is for: one chat's reminder, or the picked chats'.
-  const [pick, setPick] = useState<(until: number) => void>();
-  const [time, setTime] = useState(() => customTime(Date.now()));
+  const [pick, setPick] = useState<LaterPick>();
   useEffect(() => {
-    const show = (e: Event): void => {
-      setTime(customTime(Date.now()));
-      const detail = (e as CustomEvent<LaterPick>).detail;
-      setPick(() => detail);
-    };
+    const show = (e: Event): void => setPick(() => (e as CustomEvent<LaterPick>).detail);
     document.addEventListener(CUSTOM_SNOOZE, show);
     return () => document.removeEventListener(CUSTOM_SNOOZE, show);
   }, []);
-  if (!pick) return null;
-  const until = (): number | undefined => {
-    const moment = customMoment(time);
-    return moment && momentAt(moment, Date.now());
-  };
-  const confirm = (): void => {
-    const at = until();
-    // Gone by since the sheet last drew: it draws again, and says so.
-    if (at === undefined) return setTime({ ...time });
-    pick(at);
-    setPick(undefined);
-  };
-  return (
-    <Sheet
-      title="Remind Me Later"
-      icon="clock"
-      close={() => setPick(undefined)}
-      onReturn={confirm}
-      footer={
-        <>
-          <Button size="small" onClick={() => setPick(undefined)}>Cancel</Button>
-          <Button size="small" variant="primary" disabled={until() === undefined} onClick={confirm}>
-            Remind Me
-          </Button>
-        </>
-      }
-    >
-      <CustomTimeFields autoFocus value={time} onChange={setTime} />
-    </Sheet>
-  );
+  return pick ? <CustomTimeSheet title="Remind Me Later" icon="clock" confirm="Remind Me" pick={pick} close={() => setPick(undefined)} /> : null;
 }
 
 /** Remind Me Later's times, for `pick`: the presets, and Custom… (a time of your own, in the sheet). */

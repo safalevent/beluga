@@ -1101,6 +1101,7 @@ export const MACHINE: Record<Method, MachineSide> = {
   'external.resume': 'drive',
   'external.revoke': 'drive',
   'external.setEnabled': 'refuse',
+  'external.setMuted': 'drive',
   'external.setPaused': 'drive',
   'external.setRoute': 'refuse',
   'external.status': 'drive',

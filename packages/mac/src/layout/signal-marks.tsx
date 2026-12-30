@@ -15,8 +15,9 @@ const PROBLEMS: ReadonlySet<Need> = new Set(['conflict', 'checks']);
 
 const isProblem = (need: Need | undefined): boolean => need !== undefined && PROBLEMS.has(need);
 
-/** The row's own look: bold while it has news, faintly tinted while it needs you (never while you're in it). */
-export function signalClass(signal: Signal, selected: boolean): string | undefined {
+/** The row's own look: bold while it has news, faintly tinted while it needs you (never while you're in it), grey while `hushed` (attention-model.ts › isHushed). */
+export function signalClass(signal: Signal, selected: boolean, hushed = false): string | undefined {
+  if (hushed) return m.hushedRow;
   if (selected || signal.level !== 'needs') return undefined;
   return isProblem(signal.need) ? m.problemRow : m.needsRow;
 }
@@ -69,16 +70,16 @@ export function ScheduledMark({ count, paused }: { count: number; paused: boolea
 
 /**
  * A conversation's mark. `fallback`: what an idle row shows instead (its git state, say). `working`:
- * whose loader it shows at work (a worktree's own, teal and orbiting; Claude's otherwise).
+ * whose loader it shows at work (a worktree's own, teal and orbiting; Claude's otherwise). `hushed`: its count is grey.
  */
-export function SignalMark({ signal, fallback = null, working = 'claude' }: { signal: Signal; fallback?: ReactNode; working?: 'claude' | 'worktree' }) {
+export function SignalMark({ signal, fallback = null, working = 'claude', hushed = false }: { signal: Signal; fallback?: ReactNode; working?: 'claude' | 'worktree'; hushed?: boolean }) {
   switch (signal.level) {
     case 'needs':
       return <NeedMark need={signal.need} />;
     case 'unread':
       return (
         <span className={m.count} data-signal="unread">
-          <Badge count={signal.unread} urgent />
+          <Badge count={signal.unread} urgent={!hushed} />
         </span>
       );
     case 'working':

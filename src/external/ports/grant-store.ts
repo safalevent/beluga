@@ -28,4 +28,6 @@ export interface GrantStore {
   revoke(id: string): boolean;
   /** Marks it suspended, or lifts that (undefined). False when there is no such grant. */
   setSuspended(id: string, at: number | undefined): boolean;
+  /** Mutes it until then, or lifts that (undefined). False when there is no such grant. */
+  setMuted(id: string, until: number | undefined): boolean;
 }

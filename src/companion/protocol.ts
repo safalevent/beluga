@@ -695,6 +695,8 @@ export const ConvSummary = z.object({
   worksIn: z.array(z.string().max(200)).max(20).optional(),
   /** 1.76: a chat listed once more, in another project it works in: that chat's title. Its topic is the chat's. (Up to 3.15 such a row had the worktree's name.) */
   worktreeOf: z.string().max(300).optional(),
+  /** 1.93: from an external agent whose notifications you muted, and it asks you nothing: its row is grey, and its news is in no list of what's new. */
+  hushed: z.literal(true).optional(),
 });
 export type ConvSummary = z.infer<typeof ConvSummary>;
 

@@ -24,6 +24,8 @@ export const EXTERNAL_API = {
   'external.revoke': { args: z.tuple([z.string().min(1).max(40)]) },
   // Lift a suspension. → whether there was such a grant.
   'external.resume': { args: z.tuple([z.string().min(1).max(40)]) },
+  // Mute an agent until then (ms, seven days ahead at most), or null: not any more (nullish: over the socket a null arrives as undefined). Nothing about its chats rings meanwhile; it works on. → whether there was such a grant.
+  'external.setMuted': { args: z.tuple([z.string().min(1).max(40), z.number().int().positive().nullish()]) },
   // End what this agent has going (runs, queue, friend tasks) and keep its grant. → whether anything was going.
   'external.stopAgent': { args: z.tuple([z.string().min(1).max(40)]) },
   // The same for every agent. → how many had anything going.

@@ -30,6 +30,7 @@ import type { RelayRoute } from './relay.js';
 import { Awake, awakeFor } from './awake.js';
 import { computersKey, namedPhones, setPhoneRecord } from '../machines/phones.js';
 import { detectNotices, mutedNotice, remindLaterNotice } from '../core/notify.js';
+import { mutedByAgent } from '../core/triage/facts.js';
 import { pathNote } from './diagnose.js';
 import {
   COMPANION_PROTO,
@@ -1193,13 +1194,14 @@ export class CompanionHost {
       const nudge: Nudge = { kind: 'needsYou', title: n.title.slice(0, 200), body: (n.detail ?? n.from ?? '').slice(0, 1000), ...(n.topic ? { topic: n.topic } : {}), priority: 'high', need: nudgeNeed(n), ...(n.id.startsWith('join:') ? { friends: true } : {}) };
       return nudge;
     });
-    // What you asked from a phone is told there when it ends, in a muted chat or one in Later too.
+    // What you asked from a phone is told there when it ends, in a muted chat or one in Later too (not in a muted external agent's).
     for (const [channel, wasRunning] of [...this.phoneRuns]) {
       const last = [...state.log].reverse().find((l) => l.channel === channel && l.type === 'agent');
       const running = last?.type === 'agent' && !['done', 'error', 'denied', 'interrupted', 'answered'].includes(last.status);
       if (running) this.phoneRuns.set(channel, true);
       else if (wasRunning && last?.type === 'agent') {
         this.phoneRuns.delete(channel);
+        if (mutedByAgent(state, channel)) continue;
         const topic = convTopic(channel);
         nudges.push({ kind: 'done', title: `${agentName(last.agent)} ${last.status === 'done' || last.status === 'answered' ? 'answered' : 'stopped'}`, body: last.text.replace(/```[\s\S]*?(```|$)/g, '(code)').slice(0, 300), ...(topic ? { topic } : {}), priority: 'normal', collapse: `done:${channel}` });
       }

@@ -13,7 +13,7 @@ import { ProgressRing } from '../plans/PlansNav.js';
 import { nextWords, planStatus, titleOf } from '../plans/plans-model.js';
 import { usePlanActions, usePlanView } from '../plans/use-plans.js';
 import { rememberPlanPlace, reopenPlan } from '../plans/use-plan-place.js';
-import { planRowSignal } from './attention-model.js';
+import { isHushed, planRowSignal } from './attention-model.js';
 import { usePrefs } from '../lib/prefs.js';
 import { taskChatsItem } from './plan-task-chats.js';
 import { planWayOutItems } from '../plans/plan-way-out.js';
@@ -51,6 +51,7 @@ export function PlanRow({ plan, indent, extras, tall }: { plan: Plan; indent: nu
   const planNeeds = status.tone === 'accent' || status.tone === 'error';
   const needs = planNeeds || inside.level === 'needs';
   const working = view.active.some((t) => t.state === 'running') || inside.working;
+  const hushed = useApp((st) => !planNeeds && isHushed(st, `plan:${plan.id}`, inside.need));
   const next = nextWords(view.next, plan);
   const why = planNeeds ? (next.detail ? `${next.title}: ${next.detail}` : next.title) : inside.level === 'needs' ? inside.tip : status.label;
   const tip = [`${title}: ${why}`, view.total ? `${view.done} of ${view.total} tasks done` : '', unread ? `${unread} new message${unread === 1 ? '' : 's'}` : inside.inside && !needs ? 'New in its tasks' : ''].filter(Boolean).join(' · ');
@@ -76,7 +77,7 @@ export function PlanRow({ plan, indent, extras, tall }: { plan: Plan; indent: nu
         indent={indent}
         selected={selected}
         color={color}
-        className={signalClass(signal, selected)}
+        className={signalClass(signal, selected, hushed)}
         aria-label={extras?.label ?? title}
         data-plan-row={plan.id}
         data-chat-row={plan.home}
@@ -92,7 +93,7 @@ export function PlanRow({ plan, indent, extras, tall }: { plan: Plan; indent: nu
             {extras?.trailing}
             {unread ? (
               <span className={m.count} data-signal="unread">
-                <Badge count={unread} urgent />
+                <Badge count={unread} urgent={!hushed} />
               </span>
             ) : null}
             {needs ? <DotMark tone={status.tone === 'error' ? 'error' : 'warn'} signal="needs" /> : inside.inside && !unread && !selected ? <DotMark tone="muted" signal="inside" /> : null}

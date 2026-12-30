@@ -57,6 +57,7 @@ export function launchExternal(deps: { readonly session: Session; readonly log?:
       return deps.session.host.ask('tool', title, detail, card ? externalRequester(card.agentId) : undefined, card?.chatId ? `ws:${card.chatId}` : card ? externalRequester(card.agentId) : 'room', { once, call: true, ...(card ? { asker: card.agent } : {}), ...(card?.whole ? { whole: true } : {}), ...(signal ? { signal } : {}), onFull: () => (full = true) }).then((answer) => (full ? 'full' : answer));
     },
     stopWork: (grantId) => stopAgentWork(deps.session, grantId),
+    onMutes: (mutes) => deps.session.store.dispatch({ type: 'agent_mutes', mutes }),
     starting: () => !deps.session.store.getState().projectsLoaded,
     notify: (grant) => deps.session.toast(`${grant.name} connected to Beluga as an external agent (${grant.level})`, 'info'),
     notifyRemoteFull: (grant) => {

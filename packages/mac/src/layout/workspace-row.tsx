@@ -5,6 +5,7 @@ import { listedProjectOf } from '@beluga/workspaces/listed-in.js';
 import { type SharedWithPerson, sharedWithWords, worktreeSharedWith } from '@beluga/ui/worktree-share.js';
 import { notOnPr, notOnPrLabel } from '@beluga/core/branch-state.js';
 import { heldIn, rowHolders } from '@beluga/core/threads/holder.js';
+import { mutedByAgent } from '@beluga/core/triage/facts.js';
 import { Icon, type IconName } from '../components/Icon.js';
 import { ActionsContext, type ActionItem } from '../components/SpecMenu.js';
 import { cx } from '../components/ui.js';
@@ -14,7 +15,7 @@ import { openSheet } from '../lib/sheets.js';
 import { type ReactNode, memo, useContext, useEffect, useRef, useState } from 'react';
 import { toast, useApp, useBeluga } from '../lib/beluga.js';
 import { sameDeep } from '../lib/stable.js';
-import { type Signal, workspaceSignal } from './attention-model.js';
+import { type Signal, isHushed, workspaceSignal } from './attention-model.js';
 import { nestingOf } from './nesting.js';
 import { ListedIn, ProjectMarks, worksInWords } from './ProjectMarks.js';
 import { secondLine } from './second-line.js';
@@ -144,7 +145,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({ ws, indent, fold, extra
   // Under its project (or with it on its second line) the project is said already; the lists by place or person don't say it.
   const byPlace = usePlaceFilter().group !== 'none';
   const listedIn = useContext(ListedIn);
-  const { selected, threads, st, signal, line, where, archiving, gap, git, scheduled, owner, worksIn } = useApp(
+  const { selected, threads, st, signal, line, hushed, where, archiving, gap, git, scheduled, owner, worksIn, agentMuted } = useApp(
     (state) => ({
       selected: state.view.kind === 'workspace' && (state.view.id === ws.id || (rowHolders(state).get(state.view.id) === ws.id && !(fold?.open && fold.shows?.includes(state.view.id)))),
       threads: heldIn(state, ws.id).filter((id) => findWorkspace(state.projects, id)?.thread).length,
@@ -157,6 +158,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({ ws, indent, fold, extra
       // Commits its open PR doesn't have yet (BLG-840): a chip, since merging now would leave them out.
       // A chat says it for its worktrees, which have no row.
       ...(ws.kind === 'chat' && !ws.archived && ws.worktrees?.length ? { gap: chatGitOf(state, ws).gap, git: chatGitOf(state, ws).state } : { gap: ws.kind === 'worktree' && !ws.archived ? notOnPr(state.prs[ws.id], ws) : undefined, git: undefined }),
+      agentMuted: mutedByAgent(state, `ws:${ws.id}`),
       // Woken by a sentinel on a schedule (BLG-401): how many, and whether all are off (or ran their one time).
       scheduled: state.selfId ? scheduleMark(chatSchedules(state.sentinel, `${state.selfId}/ws:${ws.id}`)) : undefined,
       // A worktree a chat works in: that chat (its row opens it). A chat that works in worktrees: their projects.
@@ -208,7 +210,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({ ws, indent, fold, extra
         {...row.props}
         selected={row.inSelection || selected}
         color={row.color}
-        className={cx(signalClass(signal, selected), row.className)}
+        className={cx(signalClass(signal, selected, hushed), row.className)}
         data-signal-row={signal.level}
         data-kind={ws.kind}
         data-chat-row={ws.kind === 'main' ? undefined : `ws:${ws.id}`}
@@ -274,7 +276,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({ ws, indent, fold, extra
           ) : (
             <>
               {ws.startedByAgent ? (
-                <span className={s.agentCount} title={`Started by ${ws.startedByAgent.name}, an external agent`} data-driven-by={ws.startedByAgent.id}>
+                <span className={s.agentCount} title={`Started by ${ws.startedByAgent.name}, an external agent${agentMuted ? ' · notifications muted' : ''}`} data-driven-by={ws.startedByAgent.id}>
                   <Icon name="plug" size={11} />
                 </span>
               ) : null}
@@ -303,7 +305,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({ ws, indent, fold, extra
               ) : null}
               {extras?.trailing}
               {scheduled ? <ScheduledMark count={scheduled.count} paused={scheduled.paused} /> : null}
-              <SignalMark signal={signal} fallback={gap ? null : quiet} working={ws.kind === 'worktree' ? 'worktree' : 'claude'} />
+              <SignalMark signal={signal} fallback={gap ? null : quiet} working={ws.kind === 'worktree' ? 'worktree' : 'claude'} hushed={hushed} />
               {mark}
             </>
           )
@@ -314,11 +316,11 @@ export const WorkspaceRow = memo(function WorkspaceRow({ ws, indent, fold, extra
 });
 
 /** What it waits on, and (in a row of two lines) what was last said or done there. */
-function signalAndLine(state: AppState, ws: Workspace, twoLines: boolean): { readonly signal: Signal; readonly line: string } {
+function signalAndLine(state: AppState, ws: Workspace, twoLines: boolean): { readonly signal: Signal; readonly line: string; readonly hushed: boolean } {
   // A worktree a chat works in shows that chat's agent: it works, asks and answers there. Under the chat's row, that row says it.
   const conv = (nestingOf(state).under.has(ws.id) ? undefined : ownerChatOf(state.projects, ws)) ?? ws;
   const signal = workspaceSignal(state, conv);
-  return { signal, line: twoLines ? secondLine(state, `ws:${conv.id}`, signal.need) : '' };
+  return { signal, line: twoLines ? secondLine(state, `ws:${conv.id}`, signal.need) : '', hushed: isHushed(state, `ws:${ws.id}`, signal.need) };
 }
 
 /** A row's kind icon, with a small green dot at its corner when it's shared with someone (who, on hover). */

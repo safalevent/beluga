@@ -1,5 +1,6 @@
 import { type ReactNode, forwardRef, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { AppState } from '@beluga/core/store.js';
+import { mutedByAgent } from '@beluga/core/triage/facts.js';
 import { Icon } from '../components/Icon.js';
 import { type ActionItem, ActionsContext } from '../components/SpecMenu.js';
 import { Avatar } from '../components/ui.js';
@@ -85,7 +86,8 @@ export function useEntryList<E extends UnreadEntry>(entriesOf: (state: AppState)
     const place = hereOf(state);
     // In a sentinel run's chat that needs you: that's its entry.
     const here = place?.startsWith('plan:') ? place : (sentinelHere(entries, place) ?? place);
-    const keep = kept && kept.entry.channel === here && !entries.some((e) => e.channel === here) ? kept.entry : undefined;
+    // Not a muted external agent's: its chat leaves the list at once.
+    const keep = kept && kept.entry.channel === here && !entries.some((e) => e.channel === here) && !mutedByAgent(state, here) ? kept.entry : undefined;
     return { here, entries, stay: keep ? { ...keep, signal: nowOf(state, keep) } : undefined, owners: Object.fromEntries(state.peers.map((p) => [p.peerId, p.name])) };
   }, sameDeep);
   // Each entry the same object while it reads the same, so its row isn't drawn again when another one changes.

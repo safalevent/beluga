@@ -7,7 +7,7 @@ import { heldNews } from '../../../../src/core/threads/family.js';
 import { heldIn, rowHolders } from '../../../../src/core/threads/holder.js';
 import { guestsOf, nestingOf } from './nesting.js';
 import { chatsWithThreadsWorking } from '../../../../src/core/threads/model.js';
-import { channelsOf, laterUntil, quietPlanChannels, triageFacts } from '../../../../src/core/triage/facts.js';
+import { channelsOf, laterUntil, mutedByAgent, quietPlanChannels, triageFacts } from '../../../../src/core/triage/facts.js';
 import { type ChatCategory, type ChatTriage, categoryOf, inboxAt, triageKey } from '../../../../src/core/triage/model.js';
 import { hhmm, span } from '../../../../src/shared/clock.js';
 import { dateLocale } from '../i18n/index.js';
@@ -203,6 +203,12 @@ const isSnoozed = (state: QuietSource, channel: string): boolean => {
   return key !== undefined && state.triage[key]?.snoozed !== undefined && categoryOf(state.triage[key], triageFacts(state, key)) === 'snoozed';
 };
 
+/**
+ * News of an external agent whose notifications you muted: only its own row says it, in grey. What it
+ * asks you isn't: that raises as ever (a conflict or failing checks are for its agent to fix).
+ */
+export const isHushed = (state: Parameters<typeof mutedByAgent>[0], channel: string, need: Need | undefined): boolean => (need === undefined || FIXABLE.has(need)) && mutedByAgent(state, channel);
+
 /** What counts where its row is: a worktree under a chat of another project, or a chat that moved to one, counts in that project. */
 const inListOf = (state: LaterSource, p: Project, rowsOf: (p: Project) => readonly Workspace[]): readonly Workspace[] => {
   const { home } = nestingOf(state);
@@ -215,11 +221,11 @@ const inListOf = (state: LaterSource, p: Project, rowsOf: (p: Project) => readon
 const projectSignals = (state: QuietSource, p: Project): Signal[] => [
   ...inListOf(state, p, (x) => projectConversations(state, x))
     .filter((w) => !isSnoozed(state, `ws:${w.id}`))
-    .map((w) => workspaceSignal(state, w)),
+    .map((w) => [`ws:${w.id}`, workspaceSignal(state, w)] as const),
   ...projectPlans(state, p)
     .filter((x) => !isSnoozed(state, `plan:${x.id}`))
-    .map((x) => planSignal(state, x)),
-];
+    .map((x) => [`plan:${x.id}`, planSignal(state, x)] as const),
+].flatMap(([channel, signal]) => (isHushed(state, channel, signal.need) ? [] : [signal]));
 
 export const projectTally = (state: QuietSource, p: Project): Tally => tally(projectSignals(state, p));
 
@@ -422,11 +428,11 @@ export function conversationEntries(state: ListSource): UnreadEntry[] {
   return out;
 }
 
-/** Every conversation with news or something waiting for you: what needs you first, then the latest. */
+/** Every conversation with news or something waiting for you, less a muted external agent's news: what needs you first, then the latest. */
 export function unreadEntries(state: ListSource): UnreadEntry[] {
   const rank = (e: UnreadEntry): number => (e.signal.level === 'needs' ? 0 : 1);
   return conversationEntries(state)
-    .filter((e) => counts(e.signal))
+    .filter((e) => counts(e.signal) && !isHushed(state, e.channel, e.signal.need))
     .sort((a, b) => rank(a) - rank(b) || b.ts - a.ts);
 }
 
@@ -696,11 +702,10 @@ export function dockCount(state: ListSource & QuietSource & Pick<AppState, 'inbo
   return entries.length + notices.length + waiting + state.knocks.length;
 }
 
-/** What the Dock counts one each, and what it stays quiet about. With the categories on, a snoozed chat counts for nothing and a chat that's Back counts once. */
+/** What the Dock counts one each, and what it stays quiet about. A muted external agent's news counts for nothing. With the categories on, a snoozed chat too, and a chat that's Back counts once. */
 function dockEntries(state: ListSource & QuietSource): { readonly entries: readonly UnreadEntry[]; readonly quiet: readonly UnreadEntry[] } {
-  if (!state.prefs.chatCategories) return { entries: unreadEntries(state), quiet: [] };
   const all = conversationEntries(state);
-  const key = (e: UnreadEntry): string => triageKey(state, e.channel) ?? e.channel;
-  const quiet = all.filter((e) => isSnoozed(state, e.channel));
-  return { entries: all.filter((e) => !quiet.includes(e) && (counts(e.signal) || state.triage[key(e)]?.backAt !== undefined)), quiet };
+  const back = (e: UnreadEntry): boolean => state.prefs.chatCategories && state.triage[triageKey(state, e.channel) ?? e.channel]?.backAt !== undefined;
+  const quiet = all.filter((e) => (state.prefs.chatCategories && isSnoozed(state, e.channel)) || (!back(e) && isHushed(state, e.channel, e.signal.need)));
+  return { entries: all.filter((e) => !quiet.includes(e) && (counts(e.signal) || back(e))), quiet };
 }

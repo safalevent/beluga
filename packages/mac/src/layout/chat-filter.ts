@@ -8,7 +8,7 @@ import { defaultAgentOf } from '../../../../src/protocol.js';
 import { modelName } from '../../../../src/shared/agent-label.js';
 import { myModel } from '../chat/my-agent.js';
 import { rowHolders } from '../../../../src/core/threads/holder.js';
-import { type Signal, type UnreadEntry, conversationEntries, planSignal, workspaceSignal } from './attention-model.js';
+import { type Signal, type UnreadEntry, conversationEntries, isHushed, planSignal, workspaceSignal } from './attention-model.js';
 import { hereOf } from './here.js';
 import { onlyProjectOf } from '../../../../src/ui/workspace-models.js';
 import { listedProjectOf } from '../../../../src/workspaces/listed-in.js';
@@ -130,7 +130,7 @@ export function filterOptions(state: Pick<AppState, 'projects'>, rows: readonly 
 function statusOf(state: Source, channel: string, signal: Signal, pr: boolean): FilterStatus[] {
   const out: FilterStatus[] = [];
   if (signal.level === 'needs') out.push('needs');
-  if (signal.unread > 0) out.push('unread');
+  if (signal.unread > 0 && !isHushed(state, channel, signal.need)) out.push('unread');
   if (signal.working) out.push('working');
   if (pr) out.push('pr');
   if (state.prefs.chatCategories && laterUntil(state, channel) !== undefined) out.push('later');

@@ -38,6 +38,7 @@ const Stored = z
     lastSeen: z.number(),
     allowRemoteFull: z.boolean().optional(),
     suspendedAt: z.number().optional(),
+    mutedUntil: z.number().optional(),
     tokenHashes: z.array(z.string().regex(/^[a-f0-9]{64}$/)).max(MAX_TOKENS),
     refresh: z.object({ hash: z.string().regex(/^[a-f0-9]{64}$/), audience: z.string().max(300), spent: z.array(z.string().regex(/^[a-f0-9]{64}$/)).max(MAX_SPENT) }).optional(),
   })
@@ -162,6 +163,14 @@ export class GrantFile implements GrantStore {
     if (!found) return false;
     const { suspendedAt: _was, ...rest } = found;
     this.replace(at === undefined ? rest : { ...rest, suspendedAt: at });
+    return true;
+  }
+
+  setMuted(id: string, until: number | undefined): boolean {
+    const found = this.grants.find((g) => g.id === id);
+    if (!found) return false;
+    const { mutedUntil: _was, ...rest } = found;
+    this.replace(until === undefined ? rest : { ...rest, mutedUntil: until });
     return true;
   }
 

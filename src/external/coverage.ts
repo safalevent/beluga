@@ -565,6 +565,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'external.agents': { refused: GRANTS },
   'external.revoke': { refused: GRANTS },
   'external.resume': { refused: GRANTS },
+  'external.setMuted': { refused: GRANTS },
   'external.stopAgent': { refused: GRANTS },
   'external.stopAll': { refused: GRANTS },
   'external.setPaused': { refused: GRANTS },

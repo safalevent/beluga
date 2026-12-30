@@ -12,11 +12,12 @@ const LIMIT = 300;
 /**
  * A worktree's work merged into main on this Mac and not pushed (History's "current" view of it).
  * Read again when a commit, a merge, a push or a fetch moves it; unset once main is pushed.
+ * Not asked while the worktree is being made: its page shows before the daemon has it, so the call would fail.
  */
 export function useLocalOnly(channel: string): LocalOnly | undefined {
   const api = useApi();
   const id = channel.startsWith('ws:') ? channel.slice(3) : undefined;
-  const project = useApp((st) => (id ? st.projects.find((p) => p.root && p.workspaces.some((w) => w.id === id && w.kind === 'worktree' && !w.archived)) : undefined));
+  const project = useApp((st) => (id ? st.projects.find((p) => p.root && p.workspaces.some((w) => w.id === id && w.kind === 'worktree' && !w.archived && !w.pending)) : undefined));
   const version = useHistoryVersion(project);
   const branch = project?.sync?.branch ?? 'main';
   const [localOnly, setLocalOnly] = useState<LocalOnly>();

@@ -1,6 +1,7 @@
 import { type RuntimeChoice, runtimeChoices } from '../shared/agent-runtimes.js';
 import type { PromptState } from '../shared/editable-prompts.js';
 import type { AwayThread } from '../shared/threads.js';
+import type { AgentMutes } from '../shared/agent-mute.js';
 import type { NoticeKind, NoticeTag } from './notify.js';
 import type { ArchivePhase } from '../workspaces/archive.js';
 import type { Settings } from './settings.js';
@@ -218,6 +219,8 @@ export interface WorkState {
    * this computer rings for it after all.
    */
   readonly askers: Readonly<Record<string, boolean>>;
+  /** External agents you muted, and until when (shared/agent-mute.ts); one whose time is past counts as not muted. */
+  readonly agentMutes: AgentMutes;
   /** The factories this app is a member of, each as it last showed itself to you (BLG-1569). */
   readonly factories: readonly FactoryView[];
   /** Threads your chats started on other places (BLG-1683): the Threads panel lists them. */
@@ -269,6 +272,8 @@ export type WorkAction =
   | { type: 'notice_read'; channel?: string; id?: number }
   /** Which askers are around (BLG-1341, src/machines/asker-presence.ts). */
   | { type: 'askers'; askers: Readonly<Record<string, boolean>> }
+  /** Which external agents are muted (external/service.ts). */
+  | { type: 'agent_mutes'; mutes: AgentMutes }
   /** The factories you're in, as each last showed itself (BLG-1569). */
   | { type: 'factories'; factories: readonly FactoryView[] }
   /** Threads started on other places, as this computer keeps them (BLG-1683). */
@@ -313,6 +318,7 @@ export const FALLBACK_MODELS: readonly ModelChoice[] = [
 export const initialWork: WorkState = {
   inbox: [],
   askers: {},
+  agentMutes: {},
   factories: [],
   awayThreads: [],
   models: FALLBACK_MODELS,
@@ -361,6 +367,8 @@ export function reduceWork(state: WorkState, action: WorkAction): WorkState {
     }
     case 'askers':
       return { ...state, askers: action.askers };
+    case 'agent_mutes':
+      return { ...state, agentMutes: action.mutes };
     case 'factories':
       return { ...state, factories: action.factories };
     case 'away_threads':

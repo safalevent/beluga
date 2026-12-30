@@ -17,6 +17,7 @@ import { countsTowardSuspension, LIMITS, RATE_WINDOW_MS, SUSPEND_AFTER, VISITOR_
 import type { PairingSpec } from './domain/oauth.js';
 import { SIGN_IN_MS } from './domain/oauth.js';
 import { PairingCodes } from './adapters/oauth-codes.js';
+import { type AgentMutes, latestMute, MUTE_MAX_DAYS } from '../shared/agent-mute.js';
 import { REMOTE_FULL_WARNING } from '../shared/remote-full.js';
 import type { AuditLog } from './ports/audit-log.js';
 import type { GrantStore } from './ports/grant-store.js';
@@ -55,6 +56,8 @@ export interface ExternalServiceOptions {
   readonly inside?: { readonly all: readonly ExternalToolDef[]; readonly looks: readonly ExternalToolDef[] };
   /** Ends what this agent has going (adapters/stop.ts). True when there was any. */
   readonly stopWork?: (grantId: string) => boolean;
+  /** Which agents are muted, and until when: at the start, and each time that changes. */
+  readonly onMutes?: (mutes: AgentMutes) => void;
   /** Beluga is still loading its projects: what a tool would find is not there yet. */
   readonly starting?: () => boolean;
 }
@@ -101,6 +104,7 @@ export class ExternalService {
   private readonly visitorRefusalAudited = new Map<VisitorRefusal, number>();
   private readonly denials: WindowCounter;
   private listener?: ExternalListener;
+  private muteTimer?: NodeJS.Timeout;
   private port?: number;
   private error?: string;
 
@@ -129,6 +133,7 @@ export class ExternalService {
       now,
       ...(opts.log ? { log: opts.log } : {}),
     });
+    this.tellMutes();
   }
 
   /** A one-time code the owner hands to the sign-in page. It holds what the agent will get. */
@@ -162,6 +167,16 @@ export class ExternalService {
   resume(id: string): boolean {
     this.denials.forget(id);
     return this.grants.setSuspended(id, undefined);
+  }
+
+  /** Nothing about this agent's chats rings until then (undefined: it rings again). It works on. False when there is no such grant. */
+  setMuted(id: string, until: number | undefined): boolean {
+    const now = (this.opts.now ?? Date.now)();
+    if (until !== undefined && until <= now) throw new Error('Pick a time that is still ahead');
+    if (until !== undefined && until > latestMute(now)) throw new Error(`An agent can be muted for ${MUTE_MAX_DAYS} days at most`);
+    const done = this.grants.setMuted(id, until);
+    this.tellMutes();
+    return done;
   }
 
   /** Ends what this agent has going and keeps its grant. False when nothing was going. */
@@ -278,6 +293,7 @@ export class ExternalService {
 
   /** The daemon is stopping: closes the port and leaves the choice as it was. */
   async stop(): Promise<void> {
+    clearTimeout(this.muteTimer);
     await this.close();
   }
 
@@ -321,6 +337,18 @@ export class ExternalService {
   private endGrantWork(id: string): void {
     this.forgetAnswers(id);
     this.opts.stopWork?.(id);
+    this.tellMutes();
+  }
+
+  private tellMutes(): void {
+    const now = (this.opts.now ?? Date.now)();
+    const mutes = this.grants.list().flatMap((g) => (g.mutedUntil !== undefined && g.mutedUntil > now ? [[g.id, g.mutedUntil] as const] : []));
+    this.opts.onMutes?.(Object.fromEntries(mutes));
+    // Told again when the next one ends, so the screens stop showing it.
+    clearTimeout(this.muteTimer);
+    if (!mutes.length) return;
+    this.muteTimer = setTimeout(() => this.tellMutes(), Math.min(...mutes.map(([, until]) => until)) - now);
+    this.muteTimer.unref();
   }
 
   private forgetAnswers(id: string): void {

@@ -8,6 +8,7 @@ import type { Action } from './store.js';
 const KNOWN = {
   access: true,
   agent_event: true,
+  agent_mutes: true,
   agent_origins: true,
   agent_term: true,
   approval_add: true,

@@ -76,6 +76,13 @@ export function customMoment(t: CustomTime): Moment | undefined {
   return t.by === 'at' ? { by: 'at', at: value } : { by: 'in', amount: value, unit: t.unit };
 }
 
+/** When the control's time is, from now; none while it makes none, or one more than `maxDays` ahead. */
+export function customAt(t: CustomTime, now: number, maxDays?: number): number | undefined {
+  const moment = customMoment(t);
+  const at = moment && momentAt(moment, now);
+  return at !== undefined && maxDays !== undefined && at > timeIn(maxDays, 'days', now)! ? undefined : at;
+}
+
 /** The next whole hour on the Mac's clock: where a new Once starts on a sentinel's page. */
 export function nextWholeHour(now: number): number {
   const d = new Date(now);

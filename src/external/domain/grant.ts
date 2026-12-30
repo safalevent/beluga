@@ -27,6 +27,8 @@ export interface Grant {
   readonly allowRemoteFull?: boolean;
   /** A person must lift it: until then every call gets grant_suspended. */
   readonly suspendedAt?: number;
+  /** Its owner muted it until then: nothing about its chats rings. What it may do stays the same. */
+  readonly mutedUntil?: number;
 }
 
 export type NewGrant = Pick<Grant, 'name' | 'clientId' | 'redirectHost' | 'route' | 'level' | 'projects' | 'expiresAt'> & { readonly chats?: ChatScope; readonly allowRemoteFull?: boolean };

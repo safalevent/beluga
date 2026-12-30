@@ -572,6 +572,7 @@ export const MEMBER: Record<Method, MemberSide> = {
   'external.agents': 'refuse',
   'external.revoke': 'refuse',
   'external.resume': 'refuse',
+  'external.setMuted': 'refuse',
   'external.stopAgent': 'refuse',
   'external.stopAll': 'refuse',
   'external.setPaused': 'refuse',

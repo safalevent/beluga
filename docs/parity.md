@@ -412,6 +412,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `external.agents` | Settings › Connections › External agents: the list, and `beluga mcp agents` |
 | `external.revoke` | Settings › Connections › External agents › Revoke, and `beluga mcp revoke` |
 | `external.resume` | Settings › Connections › External agents › Resume, and `beluga mcp resume` |
+| `external.setMuted` | The driven-by strip › Mute Notifications (15 minutes to 7 days, or Custom…) and Unmute Notifications |
 | `external.stopAgent` | The driven-by strip, Settings › Connections › External agents › Stop, the phone's External agents, and `beluga mcp stop <id>` |
 | `external.stopAll` | Settings › Connections › External agents › Stop All, the phone's External agents, and `beluga mcp stop --all` |
 | `external.setPaused` | Settings › Connections › External agents › Pause All, and `beluga mcp pause` / `unpause` |

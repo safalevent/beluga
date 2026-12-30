@@ -8,6 +8,10 @@
   color: var(--text);
   font-weight: 650;
 }
+/* News of an external agent whose notifications you muted: all of the row a little grey. */
+.hushedRow > * {
+  opacity: 0.55;
+}
 
 .needsRow,
 .needsRow.needsRow:hover {
