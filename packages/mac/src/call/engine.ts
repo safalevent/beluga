@@ -61,7 +61,7 @@ export interface CallLive {
   /** Your words go in the call's notes (`off`: you paused it; `none`: nobody in the call has a voice model). */
   readonly notes: 'on' | 'off' | 'none';
   /** Who writes the notes down with which model (peer ids, yours too), and the call's language once it settled (BLG-738). */
-  readonly scribing: { readonly writers: Readonly<Record<string, VoiceModelId>>; readonly language?: string };
+  readonly scribing: { readonly writers: Readonly<Record<string, VoiceModelId>>; readonly language?: string; /** What you speak now, when nobody in the call can write it down. */ readonly unwritable?: string };
 }
 
 const EMPTY: CallLive = { speaking: new Set(), lines: {}, asks: [], cameras: {}, mode: 'sharp', theater: false, faces: false, quiet: 'off', notes: 'none', scribing: { writers: {} } };
@@ -451,7 +451,8 @@ export class CallEngine {
       const theirs = st.ready && others.has(st.by) ? (st.models ? bestModel(st.models, lang)?.model : 'whisper-turbo') : undefined;
       if (theirs) writers[st.by] = theirs;
     }
-    const scribing = { writers, ...(language ? { language } : {}) };
+    const unwritable = this.scribe?.unwritable;
+    const scribing = { writers, ...(language ? { language } : {}), ...(unwritable ? { unwritable } : {}) };
     if (JSON.stringify(scribing) !== JSON.stringify(this.live.scribing)) this.patch({ scribing });
     if (this.live.notes === 'off') return;
     const next = Object.keys(writers).length ? 'on' : 'none';
@@ -518,7 +519,11 @@ export class CallEngine {
     this.scribe.start(mic);
     // Every few seconds, each Mac says how it does as a scribe: the others route their phrases by it.
     const say = (): void => {
-      if (this.scribe) this.stageSend({ k: 'scribe', ...this.scribe.status(this.me) });
+      if (this.scribe) {
+        const its = this.scribe.status(this.me);
+        // An older Beluga doesn't know TinyASR, and would take this computer for one that can't write: for it, it's Whisper.
+        this.stageSend({ k: 'scribe', ...its, ...(its.models?.includes('tinyasr') ? { models: ['tinyasr', 'whisper-turbo'] } : {}) });
+      }
       this.notesState();
     };
     say();

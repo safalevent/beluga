@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { agentChoiceLabel, agentChoices, agentForChoice, choiceForAgent } from '@beluga/ui/agent-choice.js';
 import { LOCAL_RUNTIME } from '@beluga/shared/local-endpoints.js';
-import { VOICE_LANGUAGES } from '@beluga/shared/voice-models.js';
+import { TINYASR_KNOWS, VOICE_LANGUAGES } from '@beluga/shared/voice-models.js';
 import { agentEntries } from '../chat/ModelPicker.js';
 import { TextArea, TextInput } from '../components/FormSheet.js';
 import { Icon } from '../components/Icon.js';
@@ -122,7 +122,7 @@ function Action({ a, open, onOpen, onChange, onRemove }: ActionProps) {
           <div className={s.line}>
             <span>You speak</span>
             <Select label="You speak" value={a.language} onChange={(language) => onChange({ language })} options={[{ value: '', label: 'As set above' }, ...VOICE_LANGUAGES.map((l) => ({ value: l.code, label: l.code === 'auto' ? 'Any language' : l.label }))]} />
-            {a.language === 'auto' ? <small>{`Whisper Turbo writes it down on ${thisComputer()}`}</small> : null}
+            {a.language === 'auto' ? <small>{`TinyASR writes it down on ${thisComputer()}, in ${TINYASR_KNOWS}`}</small> : null}
           </div>
           <TryIt a={a} />
           <div className={s.editorFoot}>

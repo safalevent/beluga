@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react';
 import type { VoiceMacView } from '@beluga/companion/protocol.js';
 import { claudeVoiceLanguage, languageName, likelyLanguages, triesClaude } from '@beluga/shared/claude-voice.js';
-import { VOICE_LANGUAGES, VOICE_MODELS, voiceKnows, voiceSize } from '@beluga/shared/voice-models.js';
+import { TINYASR_KNOWS, VOICE_LANGUAGES, VOICE_MODELS, voiceKnows, voiceSize } from '@beluga/shared/voice-models.js';
 import { ShortcutField } from '../components/ShortcutField.js';
 import { Button, Kbd } from '../components/ui.js';
 import { useApi } from '../lib/beluga.js';
 import { DEFAULT_SHORTCUT, microphonesOf, type Microphone } from '../lib/dictation-model.js';
 import { claudeCant, type ClaudeVoiceStatus } from '../lib/claude-voice-words.js';
-import { voiceModelOf } from '../lib/dictation.js';
+import { LOCAL_MODEL } from '../lib/dictation.js';
 import { inApp } from '../lib/boot.js';
 import { setPrefs, usePrefs } from '../lib/prefs.js';
 import { VoiceActionsSettings } from './VoiceActionsSettings.js';
@@ -19,7 +19,7 @@ import { microphoneSettings, osName, systemSettingsName, thisComputer, yourCompu
 
 /**
  * Settings › Voice (BLG-146): speaking instead of typing. The microphone it listens to (BLG-766),
- * which model writes it down (the one Beluga suggests for your language, or yours), the language, the talk shortcut
+ * what writes it down (Claude, or TinyASR on this computer), the language, the talk shortcut
  * (components/ShortcutField.tsx), whether it works from any app, whether it's sent at once, the models here, your own
  * shortcuts with a prompt (VoiceActionsSettings.tsx) and how the pill looks (VoicePillSettings.tsx).
  */
@@ -27,8 +27,8 @@ export function VoiceSettings() {
   const api = useApi();
   const prefs = usePrefs();
   const [models, setModels] = useState<VoiceMacView | undefined>();
-  const using = voiceModelOf(prefs);
-  const suggested = voiceModelOf({ voiceModel: 'suggested', voiceLanguage: prefs.voiceLanguage });
+  const local = VOICE_MODELS[LOCAL_MODEL].label;
+  const localKnows = voiceKnows(LOCAL_MODEL, prefs.voiceLanguage);
   const mics = useMicrophones();
   const claude = useClaudeVoice();
   const its = { model: prefs.voiceModel, mic: prefs.voiceMic, language: prefs.voiceLanguage, locale: navigator.language };
@@ -40,7 +40,7 @@ export function VoiceSettings() {
   const languages = VOICE_LANGUAGES.some((l) => l.code === prefs.voiceLanguage) ? VOICE_LANGUAGES : [...VOICE_LANGUAGES, { code: prefs.voiceLanguage, label: languageName(prefs.voiceLanguage) }];
 
   // The models here, and how far one coming is (every 1.5 s while one comes).
-  const coming = (models?.models.some((m) => m.progress !== undefined) || models?.gpu?.progress !== undefined) ?? false;
+  const coming = models?.models.some((m) => m.progress !== undefined) ?? false;
   useEffect(() => {
     let alive = true;
     let t: ReturnType<typeof setTimeout> | undefined;
@@ -61,7 +61,6 @@ export function VoiceSettings() {
     };
   }, [coming]);
 
-  const label = (id: 'whisper-turbo' | 'parakeet'): string => (id === 'parakeet' ? 'Parakeet: fastest' : 'Whisper Turbo: every language');
   const keys = Boolean(prefs.voiceShortcut);
   return (
     <>
@@ -71,16 +70,12 @@ export function VoiceSettings() {
           label="Model"
           detail={
             claudeWrites
-              ? `Claude Code writes it down: what you say goes to Anthropic, and doesn’t count toward your usage limits. If it can’t, ${VOICE_MODELS[using].label} does it on ${thisComputer()}.`
-              : prefs.voiceModel === 'claude'
-                ? `${claudeCant(claude, its)} ${VOICE_MODELS[using].label} writes it down on ${thisComputer()} instead.`
-                : prefs.voiceModel === 'suggested'
-              ? `Suggested for ${prefs.voiceLanguage === 'en' ? 'English' : 'your language'}: ${VOICE_MODELS[suggested].label}. ${suggested === 'parakeet' ? 'As exact as Whisper in English, and faster.' : 'Knows every language, Turkish too, and tells which you speak.'}`
-              : using !== prefs.voiceModel
-                ? `Parakeet doesn’t know that language: Whisper Turbo writes it instead.`
-                : using === 'parakeet'
-                  ? 'English and 24 European languages (no Turkish). The fastest.'
-                  : 'Every language. A moment slower than Parakeet.'
+              ? `Claude Code writes it down: what you say goes to Anthropic, and doesn’t count toward your usage limits. ${localKnows ? `If it can’t, ${local} does it on ${thisComputer()}.` : `If it can’t, nothing else can: ${local} knows only ${TINYASR_KNOWS}.`}`
+              : !localKnows
+                ? `${prefs.voiceModel === 'tinyasr' ? '' : `${claudeCant(claude, its)} `}${local} knows only ${TINYASR_KNOWS}, so nothing can write down the language below now.`
+                : prefs.voiceModel === 'claude'
+                  ? `${claudeCant(claude, its)} ${local} writes it down on ${thisComputer()} instead.`
+                  : `${local} writes it down on ${thisComputer()}, in ${TINYASR_KNOWS}. It works offline.`
           }
         >
           <Select
@@ -88,14 +83,13 @@ export function VoiceSettings() {
             value={prefs.voiceModel}
             onChange={(v) => setPrefs({ voiceModel: v, voicePicked: true })}
             options={[
-              { value: 'suggested', label: `Suggested (${claude?.available && triesClaude({ ...its, model: 'suggested' }) ? 'Claude' : VOICE_MODELS[suggested].label})` },
+              { value: 'suggested', label: `Suggested (${claude?.available && triesClaude({ ...its, model: 'suggested' }) ? 'Claude' : local})` },
               ...(inApp() || prefs.voiceModel === 'claude' ? [{ value: 'claude' as const, label: 'Claude: sent to Anthropic' }] : []),
-              { value: 'whisper-turbo', label: label('whisper-turbo') },
-              { value: 'parakeet', label: label('parakeet') },
+              { value: LOCAL_MODEL, label: `${local}: stays on ${thisComputer()}` },
             ]}
           />
         </Row>
-        <Row label="Language" detail={claudeWrites ? (asks ? 'Claude writes down one language at a time: it asks which you speak when you start.' : `Claude writes down one language at a time: ${spoken} now.`) : prefs.voiceLanguage === 'auto' ? 'The model tells which you speak.' : 'Only this one: a little more exact.'}>
+        <Row label="Language" detail={claudeWrites ? (asks ? 'Claude writes down one language at a time: it asks which you speak when you start.' : `Claude writes down one language at a time: ${spoken} now.`) : !localKnows ? `Pick Any or one of ${local}’s languages, or have Claude write it down.` : prefs.voiceLanguage === 'auto' ? `${local} hears which of its languages you speak.` : 'Only this one: a little more exact.'}>
           <Select label="Language" value={prefs.voiceLanguage} onChange={(v) => setPrefs({ voiceLanguage: v })} options={languages.map((l) => ({ value: l.code, label: l.label }))} />
         </Row>
         {(models?.models ?? []).map((m) => (
@@ -104,33 +98,15 @@ export function VoiceSettings() {
             label={VOICE_MODELS[m.model].label}
             detail={
               m.ready
-                ? `On ${thisComputer()} · ${voiceSize(m.bytes)}${m.model === using ? ' · in use' : ''}${m.on ? ` · runs on ${m.on === 'cpu' ? 'the processor' : m.on}` : ''}`
+                ? `On ${thisComputer()} · ${voiceSize(m.bytes)} · ${TINYASR_KNOWS}`
                 : m.progress !== undefined
                   ? `Getting it · ${Math.round(m.progress * 100)}% of ${voiceSize(m.bytes)}`
-                  : (m.error ?? `${voiceSize(m.bytes)}, once. It comes by itself the first time you speak${m.model === using ? '' : ' with it'}.`)
+                  : (m.error ?? `${voiceSize(m.bytes)}, once. It comes by itself the first time it’s needed.`)
             }
           >
-            {m.ready ? null : m.progress !== undefined ? null : (
-              <Button disabled={!voiceKnows(m.model, prefs.voiceLanguage) && m.model === 'parakeet'} onClick={() => void api.voice.prepare(m.model).then((v) => setModels(v as VoiceMacView), () => undefined)}>
-                Get Now
-              </Button>
-            )}
+            {m.ready || m.progress !== undefined ? null : <Button onClick={() => void api.voice.prepare().then((v) => setModels(v as VoiceMacView), () => undefined)}>Get Now</Button>}
           </Row>
         ))}
-        {models?.gpu ? (
-          <Row
-            label="Graphics card"
-            detail={
-              models.gpu.ready
-                ? 'Whisper Turbo and Parakeet run on it when that’s faster.'
-                : models.gpu.progress !== undefined
-                  ? `Getting it · ${Math.round(models.gpu.progress * 100)}% of ${voiceSize(models.gpu.bytes)}`
-                  : (models.gpu.error ?? `Whisper Turbo and Parakeet run on the processor now. Get support for your graphics card (${voiceSize(models.gpu.bytes)}) to make them faster.`)
-            }
-          >
-            {models.gpu.ready || models.gpu.progress !== undefined ? null : <Button onClick={() => void api.voice.getGpu().then((v) => setModels(v as VoiceMacView), () => undefined)}>Get Now</Button>}
-          </Row>
-        ) : null}
       </Group>
 
       <Group title="Talk shortcut">
@@ -179,7 +155,7 @@ export function VoiceSettings() {
       {/* A browser can't hold keys for other apps; while developing, they show to be looked at. */}
       {inApp() || import.meta.env.DEV ? <VoiceActionsSettings /> : null}
       <VoicePillSettings />
-      <p className={s.note}>{claudeWrites ? `Claude listens to the microphone ${osName()} uses and sends the sound to Anthropic. Pick Whisper Turbo or Parakeet to keep it on ${thisComputer()}. ` : null}{claudeWrites ? 'With those, what you say' : 'What you say'} is written down on {thisComputer()}, and the recording is deleted at once. The recording never leaves {yourComputer()}.{prefs.voiceActions.length ? ' Your own shortcuts also send the words, never the sound, to the model you picked for them.' : null} Your phone uses the same models when it’s set to run on {yourComputer()}.</p>
+      <p className={s.note}>{claudeWrites ? `Claude listens to the microphone ${osName()} uses and sends the sound to Anthropic. Pick TinyASR to keep it on ${thisComputer()}. ` : null}{claudeWrites ? 'With TinyASR, what you say' : 'What you say'} is written down on {thisComputer()}, and the recording is deleted at once. The recording never leaves {yourComputer()}.{prefs.voiceActions.length ? ' Your own shortcuts also send the words, never the sound, to the model you picked for them.' : null} Your phone uses the same model when it’s set to run on {yourComputer()}.</p>
     </>
   );
 }

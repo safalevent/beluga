@@ -204,7 +204,7 @@ export function joinPhrases(texts: readonly (string | undefined)[]): string {
     .replace(/\s+([,.!?;:])/g, '$1');
 }
 
-/** What Whisper is told came before (keeps names and style across phrases): the last ~200 characters. */
+/** What a phone's Whisper is told came before (keeps names and style across phrases): the last ~200 characters. */
 export function promptFrom(before: string): string | undefined {
   const t = before.trim();
   if (!t) return undefined;

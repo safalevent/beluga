@@ -1,0 +1,60 @@
+name: Voice model
+
+# The voice model (TinyASR, native/tinyasr) writes down English, Turkish and Italian in the app's own bundle: its
+# daemon with its Node, on macOS, Windows and Linux. And the two .wasm files kept here are what their
+# source builds. Only for a PR that changes one of them, or how the app is bundled.
+on:
+  pull_request:
+    paths:
+      - native/tinyasr/**
+      - src/core/tinyasr*
+      - src/shared/tinyasr-engine.ts
+      - packages/companion/lib/tinyasr/**
+      - packages/companion/scripts/bundle-tinyasr.mjs
+      - src/core/voice.ts
+      - src/core/worker-file.ts
+      - src/shared/voice-models.ts
+      - scripts/build-sidecar.mjs
+      - scripts/check-voice.mjs
+      - .github/workflows/voice.yml
+  workflow_dispatch:
+
+concurrency:
+  group: voice-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  bundle:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            node: node-aarch64-apple-darwin
+          - os: windows-latest
+            node: node-x86_64-pc-windows-msvc.exe
+          - os: ubuntu-22.04
+            node: beluga-node-x86_64-unknown-linux-gnu
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: node scripts/build-sidecar.mjs --no-web
+      - run: ./packages/mac/src-tauri/binaries/${{ matrix.node }} scripts/check-voice.mjs --daemon packages/mac/src-tauri/resources/daemon
+
+  source:
+    name: built from its source
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node native/tinyasr/build.mjs --check
+      - run: npm ci --ignore-scripts
+      - run: node packages/companion/scripts/bundle-tinyasr.mjs --check

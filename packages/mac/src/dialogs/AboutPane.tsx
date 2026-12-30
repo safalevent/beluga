@@ -29,6 +29,11 @@ export function AboutPane() {
             {revealLabel()}
           </Button>
         </Row>
+        <Row label="Other people’s work in Beluga" detail="TinyASR (Apache 2.0) and Silero VAD (MIT) write down speech on your computer.">
+          <Button size="small" onClick={() => void openExternal(`${GITHUB_URL}/blob/main/native/tinyasr/NOTICE.md`)}>
+            Licenses
+          </Button>
+        </Row>
         <ReportProblemRow />
       </Group>
       <Group title="Support Beluga">

@@ -1,8 +1,7 @@
 import LiveAudioStream from '@fugood/react-native-audio-pcm-stream';
-import * as Device from 'expo-device';
-import { Directory, File, Paths } from 'expo-file-system';
 import { PermissionsAndroid, Platform } from 'react-native';
-import { coerceVoice, resolveVoice, type VoiceChoice, type VoiceModelId, VOICE_MODELS, type VoiceSetting, type VoiceWhere, voiceKnows } from '../../../src/shared/voice-models';
+import { coerceVoice, computerModel, resolveVoice, TINYASR_LANGUAGES, type VoiceChoice, type VoiceSetting, voiceKnows } from '../../../src/shared/voice-models';
+import { unknownLanguage, whyMissed } from '../../../src/shared/voice-missed';
 import { fromB64, toB64 } from './b64';
 import { floatsOf, SAMPLE_RATE, wavOf } from './dictate';
 import { type AudioSource, useVoiceSession, type VoicePlatform, type VoiceSession } from './voice-session';
@@ -12,26 +11,21 @@ import { liveDictation } from './live-dictation';
 import { calls } from './link/calls';
 import type { TranscriptView } from './link/protocol';
 import { store } from './store';
+import { warmSpeech, writeSpeech } from './tinyasr/engine';
+import { getSpeechModel, speechModelReady } from './tinyasr/files';
 
 /**
  * Speak instead of typing on the phone (the Ask sheet's and a conversation's microphone): each pause
- * cuts a phrase that's written down at once while you keep talking (lib/voice-session.ts). Where and
- * by which model is Settings › Voice (src/shared/voice-models.ts: presets, and the one suggested):
+ * cuts a phrase that's written down at once while you keep talking (lib/voice-session.ts). Where is
+ * Settings › Voice (src/shared/voice-models.ts: presets, and the one suggested):
  * - **Claude, on your computer** (BLG-1893, suggested): the sound goes to the computer as you speak, Claude Code's own
  *   dictation writes it down there, and the words come back live (lib/live-dictation.ts). When it can't, the
  *   computer's model writes down the same recording.
- * - **On this phone**: Whisper Base, Whisper Turbo or Parakeet (whisper.cpp through whisper.rn).
- *   The model comes once, the first time it's needed, into the app's documents.
- * - **On your Mac**: each phrase goes to the Mac as a WAV (`put`, then companion.transcribe); its
- *   GPU writes it down and deletes it. With the Mac away (or too old, or still getting its model),
- *   the phone writes the rest down itself and says so.
+ * - **TinyASR, on your computer**: each phrase goes there as a WAV (`put`, then companion.transcribe), and is deleted
+ *   once it's written down. With the computer away, too old, or still getting its model, the phone writes the rest
+ *   down itself and says so.
+ * - **TinyASR, on this phone** (lib/tinyasr): the same model and rules. It comes once, the first time it's needed.
  */
-
-// whisper.rn exports only subpaths (no '.'), so 'index' is its root; required untyped because its
-// react-native entry is TypeScript source that doesn't pass this project's checks. What we use of it:
-type Context = { transcribeData(pcm: ArrayBuffer, o: { language?: string; prompt?: string }): { promise: Promise<{ result: string }> }; release(): Promise<void> };
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const rn = require('whisper.rn/index') as { initWhisper(o: { filePath: string }): Promise<Context>; initParakeet(o: { filePath: string }): Promise<Context> };
 
 export const voiceAvailable = (): boolean => Platform.OS === 'android' || Platform.OS === 'ios';
 
@@ -39,104 +33,33 @@ export const voiceAvailable = (): boolean => Platform.OS === 'android' || Platfo
 
 export const voiceSetting = (): VoiceSetting => coerceVoice(kv.get('voice'));
 export const setVoiceSetting = (v: VoiceSetting): void => kv.set('voice', v);
-/** This phone's memory in GB (the suggestion runs Turbo here only with enough of it). */
-export const phoneGB = (): number | undefined => (Device.totalMemory ? Device.totalMemory / 1024 ** 3 : undefined);
 /** What the setting means with this Mac (its version, not whether it's awake now: that's decided when you speak). */
-export const voiceChoice = (set: VoiceSetting = voiceSetting()): VoiceChoice => resolveVoice(set, { macVoice: store.supports('voice'), macClaude: store.supports('claudeVoice'), locale: phoneLocale(), phoneGB: phoneGB() });
+export const voiceChoice = (set: VoiceSetting = voiceSetting()): VoiceChoice => resolveVoice(set, { macVoice: store.supports('voice'), macClaude: store.supports('claudeVoice'), locale: phoneLocale() });
 /** The phone's own language: what Claude is told when none is picked. */
 export const phoneLocale = (): string => Intl.DateTimeFormat().resolvedOptions().locale;
+/** A computer from before TinyASR (1.92). */
+export const macWhisper = (): boolean => store.supports('voice') && !store.supports('tinyasr');
 const macOpen = (): boolean => store.supports('voice') && store.getState().phase === 'open';
 
-/* ---------- The phone's models ---------- */
+/** The language of the words before, for a phrase too short to tell; else the phone's own. */
+let told: string | undefined;
+const hint = (): string | undefined => told ?? phoneLocale().toLowerCase().split(/[-_]/)[0];
 
-const dir = (): Directory => new Directory(Paths.document, 'voice');
-const fileOf = (id: VoiceModelId): File => new File(dir(), VOICE_MODELS[id].files.phone!.name);
-export const phoneModelReady = (id: VoiceModelId): boolean => {
-  const want = VOICE_MODELS[id].files.phone;
-  if (!want) return false;
-  const f = fileOf(id);
-  return f.exists && f.size === want.bytes;
-};
-
-const getting = new Map<VoiceModelId, Promise<void>>();
-/** A model, once: to a part file first, so a download cut short never looks ready. */
-export function getPhoneModel(id: VoiceModelId, onProgress: (p: number) => void): Promise<void> {
-  const want = VOICE_MODELS[id].files.phone;
-  if (!want) return Promise.reject(new Error(`${VOICE_MODELS[id].label} doesn’t run on the phone`));
-  if (phoneModelReady(id)) return Promise.resolve();
-  const on = getting.get(id);
-  if (on) return on;
-  const p = (async () => {
-    const d = dir();
-    if (!d.exists) d.create({ intermediates: true });
-    const part = new File(d, `${want.name}.part`);
-    if (part.exists) part.delete();
-    await File.downloadFileAsync(want.url, part, { onProgress: (e) => onProgress(e.bytesWritten / (e.totalBytes || want.bytes)) });
-    if (part.size !== want.bytes) {
-      part.delete();
-      throw new Error('The voice model came incomplete. Try again on a steadier connection.');
-    }
-    const f = fileOf(id);
-    if (f.exists) f.delete();
-    part.move(f);
-  })().finally(() => getting.delete(id));
-  getting.set(id, p);
-  return p;
-}
-
-/** Take a model off the phone (Settings › Voice). */
-export async function removePhoneModel(id: VoiceModelId): Promise<void> {
-  if (loaded?.id === id) await letGo();
-  const f = fileOf(id);
-  if (f.exists) f.delete();
-}
-
-/** The phone's model to fall back on: one already here that knows the language (the best first), else Base. */
-function fallbackModel(language: string): VoiceModelId {
-  return (['whisper-turbo', 'parakeet', 'whisper-base'] as const).find((id) => phoneModelReady(id) && voiceKnows(id, language)) ?? 'whisper-base';
-}
-
-// One model in memory while you dictate, let go a while after (Turbo holds about 1 GB).
-let loaded: { id: VoiceModelId; ctx: Promise<Context> } | undefined;
-let idle: ReturnType<typeof setTimeout> | undefined;
-const IDLE_MS = 90_000;
-async function letGo(): Promise<void> {
-  const l = loaded;
-  loaded = undefined;
-  await l?.ctx.then((c) => c.release()).catch(() => {});
-}
-function contextFor(id: VoiceModelId): Promise<Context> {
-  if (idle) clearTimeout(idle);
-  if (loaded?.id === id) return loaded.ctx;
-  void letGo();
-  const filePath = fileOf(id).uri;
-  const ctx = (VOICE_MODELS[id].kind === 'parakeet' ? rn.initParakeet({ filePath }) : rn.initWhisper({ filePath })).catch((e: unknown) => {
-    if (loaded?.id === id) loaded = undefined;
-    throw e;
-  });
-  loaded = { id, ctx };
-  return ctx;
-}
-function letGoLater(): void {
-  if (idle) clearTimeout(idle);
-  idle = setTimeout(() => void letGo(), IDLE_MS);
-}
-
-async function onPhone(id: VoiceModelId, pcm: Uint8Array, language: string, prompt: string | undefined): Promise<string> {
-  const ctx = await contextFor(id);
-  try {
-    const { result } = await ctx.transcribeData(pcm.buffer.slice(pcm.byteOffset, pcm.byteOffset + pcm.byteLength) as ArrayBuffer, VOICE_MODELS[id].kind === 'whisper' ? { language, ...(prompt ? { prompt } : {}) } : {}).promise;
-    return result;
-  } finally {
-    letGoLater();
-  }
+/** A phrase written down on this phone. It throws, with why, when something was said and can't be written down. */
+async function onPhone(pcm: Uint8Array, language: string): Promise<string> {
+  if (!voiceKnows('tinyasr', language)) throw new Error(`${unknownLanguage(language)}.`);
+  if (!speechModelReady()) await getSpeechModel(() => {});
+  const said = await writeSpeech(toB64(pcm), language, hint());
+  if (said.missed) throw new Error(`${whyMissed(said)}.`);
+  if (said.language && (TINYASR_LANGUAGES as readonly string[]).includes(said.language)) told = said.language;
+  return said.text;
 }
 
 /** A phrase written down on your Mac (BLG-140): the WAV goes up (`put`), the words come back. */
-export async function onMac(model: VoiceModelId, pcm: Uint8Array, language: string, prompt: string | undefined): Promise<string> {
+async function onMac(pcm: Uint8Array, language: string, prompt: string | undefined): Promise<Pick<TranscriptView, 'text' | 'missed'>> {
   const ref = await store.put('voice.wav', 'audio/wav', toB64(wavOf(pcm)));
-  const r = await store.call<TranscriptView>(calls.transcribe(ref, model, language, prompt), { queue: false });
-  return r?.text ?? '';
+  const r = await store.call<TranscriptView>(calls.transcribe(ref, computerModel(language, macWhisper()), language, prompt), { queue: false });
+  return r ?? { text: '' };
 }
 
 async function micAllowed(): Promise<boolean> {
@@ -182,7 +105,7 @@ let macTrouble: string | undefined;
 function sayOnce(): void {
   if (kv.get('voiceClaudeTold')) return;
   kv.set('voiceClaudeTold', true);
-  store.toast({ text: `Claude writes down what you say now, so the sound goes to Anthropic. To keep it on ${store.words().your}, pick Whisper Turbo in Settings › Voice.`, tone: 'info' });
+  store.toast({ text: `Claude writes down what you say now, so the sound goes to Anthropic. To keep it on ${store.words().your}, pick another one in Settings › Voice.`, tone: 'info' });
 }
 
 const nativePlatform: VoicePlatform = {
@@ -202,14 +125,20 @@ const nativePlatform: VoicePlatform = {
   // Left to Beluga, the name beside the time says who writes; picked, you hear that it isn't Claude.
   claudeCant: () => (voiceSetting().preset === 'claude' ? 'Claude couldn’t listen' : undefined),
   choice: () => voiceChoice(),
-  begin: () => void (macTrouble = undefined),
+  begin: () => {
+    macTrouble = undefined;
+    told = undefined;
+  },
   async prepare(choice, onProgress) {
+    // Nobody can write it down now: said before you speak, not after. (Claude, or an older computer's Whisper, may know it.)
+    const computerKnows = choice.where === 'mac' && macOpen() && (Boolean(choice.claude) || macWhisper());
+    if (!computerKnows && !voiceKnows(choice.model, choice.language)) throw new Error(`The voice model can’t do that: ${unknownLanguage(choice.language)}.`);
     // The phone's model before you speak, so each phrase is written the moment it's cut.
-    if (choice.where === 'phone' && !phoneModelReady(choice.model)) {
+    if (choice.where === 'phone' && !speechModelReady()) {
       onProgress(choice.model, 0);
-      await getPhoneModel(choice.model, (p) => onProgress(choice.model, p));
+      await getSpeechModel((p) => onProgress(choice.model, p));
     }
-    if (choice.where === 'phone') void contextFor(choice.model).catch(() => {});
+    if (choice.where === 'phone') void warmSpeech(choice.language).catch(() => {});
     return true;
   },
   allowed: micAllowed,
@@ -218,18 +147,16 @@ const nativePlatform: VoicePlatform = {
     if (choice.where === 'mac' && !macTrouble) {
       if (!macOpen()) macTrouble = store.supports('voice') ? `${store.words().Your} is away` : `${store.words().Your} needs an update to write it down`;
       else {
-        try {
-          return { text: await onMac(choice.model, pcm, choice.language, prompt) };
-        } catch (e) {
+        const r = await onMac(pcm, choice.language, prompt).catch((e: unknown) => {
           macTrouble = e instanceof Error ? e.message.replace(/\.$/, '') : `${store.words().Your} couldn’t`;
-        }
+          return undefined;
+        });
+        // The same model is here: it would miss it too.
+        if (r?.missed) throw new Error(`${r.missed.why}.`);
+        if (r) return { text: r.text };
       }
     }
-    // On the phone: the chosen model, or (the Mac couldn't) the best one here that knows the language.
-    const id = choice.where === 'phone' ? choice.model : fallbackModel(choice.language);
-    if (!phoneModelReady(id)) await getPhoneModel(id, () => {});
-    const text = await onPhone(id, pcm, choice.language, prompt);
-    return { text, ...(choice.where === 'mac' ? { note: `${macTrouble}: written on this phone instead.` } : {}) };
+    return { text: await onPhone(pcm, choice.language), ...(choice.where === 'mac' ? { note: `${macTrouble}: written on this phone instead.` } : {}) };
   },
 };
 

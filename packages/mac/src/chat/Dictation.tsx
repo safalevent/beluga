@@ -4,8 +4,9 @@ import { Icon } from '../components/Icon.js';
 import { Button, Tip, cx } from '../components/ui.js';
 import { thisComputer } from '../lib/os-words.js';
 import { accelLabel } from '../lib/dictation-model.js';
-import { answerDictation, aroundWords, askingIn, asksIn, clearDictationError, dictatingInto, dictationRun, dictationWave, type DictationState, doneLanding, errorIn, finishDictation, gettingLine, holdsItsWords, type Landed, landedIn, pickWriter, stopDictation, toggleDictation, useDictation, voiceModelOf, warmDictation, writerName } from '../lib/dictation.js';
+import { answerDictation, aroundWords, askingIn, asksIn, clearDictationError, dictatingInto, dictationRun, dictationWave, type DictationState, doneLanding, errorIn, finishDictation, gettingLine, holdsItsWords, type Landed, landedIn, pickWriter, stopDictation, toggleDictation, useDictation, LOCAL_MODEL, warmDictation, writerName } from '../lib/dictation.js';
 import { type Question, questionOf } from '../lib/dictation-question.js';
+import { TINYASR_KNOWS } from '@beluga/shared/voice-models.js';
 import { joinPhrases } from '@beluga/shared/voice-phrases.js';
 import { usePrefs } from '../lib/prefs.js';
 import { chordLabel } from '../lib/shortcuts-model.js';
@@ -68,14 +69,13 @@ export function MicButton({ box }: { readonly box: React.RefObject<HTMLTextAreaE
 /** Before the first time: who should write it down. */
 function AskWriter() {
   const prefs = usePrefs();
-  const local = voiceModelOf(prefs);
   return (
     <div className={cx(s.error, s.ask)} role="group" aria-label="Who writes down what you say?">
       <Icon name="mic" size={12} />
       <span className={s.askText}>
-        <b>Who writes down what you say?</b> With Claude, the sound goes to Anthropic{prefs.voiceMic ? ' and it uses the system microphone, not the one you picked' : ''}. {writerName(local)} stays on {thisComputer()}. Settings › Voice changes it later.
+        <b>Who writes down what you say?</b> With Claude, the sound goes to Anthropic{prefs.voiceMic ? ' and it uses the system microphone, not the one you picked' : ''}. {writerName(LOCAL_MODEL)} stays on {thisComputer()}, and knows {TINYASR_KNOWS}. Settings › Voice changes it later.
       </span>
-      <Button onClick={() => pickWriter(local)}>{writerName(local)}</Button>
+      <Button onClick={() => pickWriter(LOCAL_MODEL)}>{writerName(LOCAL_MODEL)}</Button>
       <Button onClick={() => pickWriter('claude')}>Claude</Button>
       <Button variant="quiet" onClick={clearDictationError}>
         Not Now

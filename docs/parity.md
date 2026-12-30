@@ -416,9 +416,8 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `external.stopAll` | Settings › Connections › External agents › Stop All, the phone's External agents, and `beluga mcp stop --all` |
 | `external.setPaused` | Settings › Connections › External agents › Pause All, and `beluga mcp pause` / `unpause` |
 | `external.activity` | Settings › Connections › External agents › Activity, the phone's External agents, and `beluga mcp activity` |
-| `voice.models` | Settings › Voice: the models on this Mac, here or coming |
-| `voice.prepare` | Settings › Voice › Get now |
-| `voice.getGpu` | Settings › Voice › Graphics card › Get Now (Linux and Windows, where the computer has one) |
+| `voice.models` | Settings › Voice: TinyASR on this computer, here or coming |
+| `voice.prepare` | Settings › Voice › TinyASR › Get Now |
 | `voice.load` | – asked by a call's window now and then: how busy this Mac is, to decide who writes down whose words (BLG-718) |
 | `voice.shapeWarm` | A talk shortcut of your own (Settings › Voice › Your own shortcuts): its model opens as you begin to speak |
 | `voice.shape` | The same, when you stop: what you said through its prompt, then pasted where you're typing |

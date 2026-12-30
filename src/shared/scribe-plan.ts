@@ -4,7 +4,7 @@ import { type VoiceModelId, voiceKnows } from './voice-models.js';
 /**
  * Who writes down whose words in a call, and when (BLG-718). Every Mac records only its own
  * microphone, cut at its pauses into phrases. Each phrase is then written down by the best voice
- * model in the call for its language (BLG-738: Whisper Turbo over Parakeet for Turkish), and of the
+ * model in the call for its language (TinyASR; an older Beluga in the call may have Whisper or Parakeet), and of the
  * Macs that have it, the one that will finish soonest: its own when it can (no sound leaves it),
  * else another that isn't busy and isn't on battery. And not word by word at any cost: a Mac with time
  * to spare writes each phrase down at once (captions stay live), a busy one waits and writes a
@@ -34,16 +34,15 @@ export interface ScribeStatus {
 export function modelQuality(model: VoiceModelId, lang: string): number {
   if (!voiceKnows(model, lang)) return 0;
   if (model === 'whisper-turbo') return 3;
-  // Parakeet is as exact as Turbo in a language it knows, but it can't be told which one: until the
-  // call's language is known it might hear one it doesn't (Turkish as Russian).
-  if (model === 'parakeet') return lang === 'auto' ? 1 : 3;
-  return 1;
+  // Until the call's language is known, these two might hear one they don't know.
+  if (lang === 'auto') return 1;
+  return model === 'parakeet' ? 3 : 2;
 }
 
 /** The best model on a Mac for `lang`, and how good it is (undefined: none it can use). */
 export function bestModel(models: readonly VoiceModelId[], lang: string): { readonly model: VoiceModelId; readonly quality: number } | undefined {
   let best: { model: VoiceModelId; quality: number } | undefined;
-  // Turbo first: of two equally good, the one that knows every language.
+  // An older Beluga may have several. Turbo first: of two equally good, the one that knows every language.
   for (const model of [...models].sort((a, b) => (a === 'whisper-turbo' ? -1 : b === 'whisper-turbo' ? 1 : 0))) {
     const quality = modelQuality(model, lang);
     if (quality > 0 && (!best || quality > best.quality)) best = { model, quality };
@@ -63,13 +62,13 @@ const BEST_IS_WORTH = 4;
 /** …unless it's further behind than this (seconds): then the phrase goes where it'll be written soon. */
 const TOO_LATE_S = 45;
 
-/** What a Mac with a model but no measure yet is taken to manage (Whisper Turbo on Apple silicon does far more). */
+/** What a Mac with a model but no measure yet is taken to manage (TinyASR does far more). */
 const GUESS_SPEED = 4;
 /** Another Mac must be this much sooner before a phrase's sound is sent there. */
 const WORTH_SENDING = 1.6;
 /** Load per core above which a Mac counts as busy. */
 export const BUSY_CPU = 0.7;
-/** Most speech written down in one go (Whisper reads 30 s at a time). */
+/** Most speech written down in one go. */
 export const BATCH_SECONDS = 28;
 /** However busy, nothing waits longer than this. */
 export const LONGEST_WAIT_MS = 60_000;

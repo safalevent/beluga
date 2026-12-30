@@ -1,5 +1,5 @@
 /**
- * The language a call is in (BLG-738). Whisper, left to tell the language itself, decides again on
+ * The language a call is in (BLG-738). A model left to tell the language itself decides again on
  * every phrase, and a short phrase is easy to mistake: two seconds of Turkish come out as Russian.
  * People in a call speak one language, so the call settles on one: each Mac counts how many
  * seconds of its phrases came out in which language, says so with its scribe status, and once one

@@ -5,7 +5,8 @@ import { Icon } from '../components/Icon.js';
 import { Tip, cx } from '../components/ui.js';
 import { type ActionItem, ActionsDropdown } from '../components/SpecMenu.js';
 import type { AudioDevices } from './engine.js';
-import { VOICE_MODELS, type VoiceModelId } from '@beluga/shared/voice-models.js';
+import { languageName } from '@beluga/shared/language-name.js';
+import { TINYASR_KNOWS, VOICE_MODELS, type VoiceModelId } from '@beluga/shared/voice-models.js';
 import { useApp, useBeluga } from '../lib/beluga.js';
 import { CallAvatar } from './CallAvatar.js';
 import { useCallEngine, useCallLive, useCallUnreachable, useConversationCall, useSecond } from './use-call.js';
@@ -137,16 +138,7 @@ function DevicesButton() {
   );
 }
 
-/** "Turkish", from "tr" (the code itself if the system doesn't know it). */
-function languageName(code: string): string {
-  try {
-    return new Intl.DisplayNames(['en'], { type: 'language' }).of(code) ?? code;
-  } catch {
-    return code;
-  }
-}
-
-/** Who writes the notes down with what, in words: "Whisper Turbo on yours and Berca’s Macs · in Turkish" (BLG-738). */
+/** Who writes the notes down with what, in words: "TinyASR on yours and Berca’s computers · in Turkish" (BLG-738). */
 export function scribingWords(call: CallView, scribing: { readonly writers: Readonly<Record<string, VoiceModelId>>; readonly language?: string }): string {
   const byModel = new Map<VoiceModelId, string[]>();
   for (const [peerId, model] of Object.entries(scribing.writers)) {
@@ -166,7 +158,11 @@ function NotesButton({ call }: { call: CallView }) {
   const on = live.notes === 'on';
   const label =
     live.notes === 'none'
-      ? 'Notes need a voice model on one of your computers in the call (Settings › Voice)'
+      ? live.scribing.language
+        ? `No computer in this call can write down ${languageName(live.scribing.language)}, so your words aren’t in the notes. TinyASR knows ${TINYASR_KNOWS}`
+        : 'Notes need a voice model on one of your computers in the call (Settings › Voice)'
+      : on && live.scribing.unwritable
+        ? `No computer in this call can write down ${languageName(live.scribing.unwritable)}: what you say in it isn’t in the notes. TinyASR knows ${TINYASR_KNOWS}. Click to pause`
       : on
         ? `Your words go in the call’s notes, written down by the best voice model in the call: ${scribingWords(call, live.scribing)}. Click to pause`
         : 'Notes paused: what you say now stays out';

@@ -7,6 +7,7 @@ import { copyNative } from '../core/clipboard.js';
 import { currentClient } from '../core/client-context.js';
 import { belugaHome } from '../core/home.js';
 import { neverWaitForDisk } from '../core/shares.js';
+import { sharedVoice } from '../core/voice.js';
 import { lockedNow } from '../factory/lock.js';
 import { WEB_OFF_TAILNET } from '../factory/lock-door.js';
 import { isFactory, readFactoryFile } from '../factory/service.js';
@@ -42,6 +43,8 @@ import { runningIn, stopStaleDaemons, systemDeps } from '../core/stale-daemons.j
 
 /** How long the daemon waits after the last screen closes before leaving the room. */
 export const LINGER_MS = 3000;
+/** After Beluga started: its first screen comes first, then a model of the past makes way for TinyASR (voice.ts). */
+const VOICE_MOVES_AFTER_MS = 60_000;
 /** A daemon nobody attaches to (the screen that started it died) stops after this long. */
 export const FIRST_CLIENT_MS = 30_000;
 
@@ -227,6 +230,7 @@ export async function startDaemon(config: Config, opts: DaemonOptions): Promise<
   const record = opts.record;
   const stopActions = record ? core.session.store.onAction((a) => record.action(a.type)) : () => undefined;
   core.start();
+  if (config.mode !== 'demo') setTimeout(() => void sharedVoice().moveOver().catch((err: unknown) => log(`voice: ${errorText(err)}`)), VOICE_MOVES_AFTER_MS).unref();
   const waitAgain = neverWaitForDisk();
   const onPeriod = (lag: LagStats): void => {
     record?.period(lag, process.memoryUsage());

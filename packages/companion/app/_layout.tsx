@@ -10,8 +10,10 @@ import { LucideProvider } from 'lucide-react-native';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Toasts } from '../components/Screen';
+import { SpeechEngine } from '../components/SpeechEngine';
 import { useScheme } from '../lib/appearance';
 import { startSaved } from '../lib/saved';
+import { removeOldModels } from '../lib/tinyasr/files';
 import { watchNotices } from '../lib/notifications';
 import { store } from '../lib/store';
 import { topicHref } from '../lib/where';
@@ -39,6 +41,8 @@ export default function Root() {
   useEffect(() => {
     // The cache holds nothing a new launch uses; saved files are checked when the link opens.
     startSaved();
+    // What speaking used before TinyASR.
+    removeOldModels();
     // The Home-screen widgets (Android) get your boards' tiles once the store knows its Mac.
     void store.boot().then(startWidgets);
     // Upright everywhere; only data full screen turns (lib/fullscreen.ts).
@@ -105,6 +109,7 @@ export default function Root() {
             <Stack.Screen name="data" options={{ animation: 'fade_from_bottom' }} />
           </Stack>
           <Toasts />
+          <SpeechEngine />
         </Animated.View>
         </KeyboardProvider>
         </LucideProvider>

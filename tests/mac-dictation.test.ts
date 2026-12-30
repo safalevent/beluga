@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { isAway } from '../packages/mac/src/lib/dictation-away-model.js';
 import { cleanWords, parseAccel, spoken } from '../packages/mac/src/lib/dictation-model.js';
+import { voiceModelPrefOf } from '../packages/mac/src/lib/prefs.js';
 
 describe('the talk shortcut', () => {
   it('refuses what typing needs: a letter, digit or Space alone (or with Shift), Escape and Enter', () => {
@@ -14,7 +15,7 @@ describe('the talk shortcut', () => {
 });
 
 describe('the words', () => {
-  it('drops what Whisper says about the sound, and keeps a space from the word before', () => {
+  it('drops a model’s notes on the sound, and keeps a space from the word before', () => {
     expect(cleanWords('[BLANK_AUDIO]')).toBe('');
     expect(cleanWords(' (music) Fix the login  ♪ ')).toBe('Fix the login');
     expect(spoken('', 'Fix it')).toBe('Fix it');
@@ -31,4 +32,8 @@ it('shows a dictation in the pill while its message box is out of sight, and all
   expect(isAway('getting', false, true, true)).toBe(true);
   expect(isAway('kept', false, true, true)).toBe(true);
   expect(isAway('off', false, true, true)).toBe(false);
+});
+
+it('a saved Whisper or Parakeet choice still keeps the sound on the computer', () => {
+  expect(['whisper-turbo', 'parakeet', 'claude', 'suggested', 7].map(voiceModelPrefOf)).toEqual(['tinyasr', 'tinyasr', 'claude', 'suggested', 'suggested']);
 });

@@ -1,8 +1,9 @@
 import type { SocketClient } from '@beluga/ipc/socket-client.js';
 import type { TranscriptView, VoiceMacView } from '@beluga/companion/protocol.js';
-import { PHRASE_RATE, PhraseCutter, Resampler, joinPhrases, promptFrom } from '@beluga/shared/voice-phrases.js';
+import { PHRASE_RATE, PhraseCutter, Resampler } from '@beluga/shared/voice-phrases.js';
 import { type ScribeStatus, batchOf, bestModel, writeNow } from '@beluga/shared/scribe-plan.js';
 import { type LanguageCount, callLanguage, countPhrase, languageCode, phraseLanguage, reported } from '@beluga/shared/call-language.js';
+import { languageName } from '@beluga/shared/language-name.js';
 import { VOICE_MODEL_IDS, type VoiceModelId } from '@beluga/shared/voice-models.js';
 import { cleanWords, wavFromFloats } from '../lib/dictation-model.js';
 import { getPrefs } from '../lib/prefs.js';
@@ -24,7 +25,9 @@ import { repeat } from './repeat.js';
  * language is the model's guess, and its sound is kept; once it settles, every phrase is written
  * down in it, and the early ones that came out in another language are written down again. Each
  * phrase goes with its language, so the Mac writing it down uses the same one; and that Mac uses
- * its best model for it (Whisper Turbo for Turkish, never Parakeet, which doesn't know it).
+ * TinyASR, which knows English, Turkish and Italian (an older Beluga in the call may have Whisper, which knows more).
+ *
+ * What you said and nobody could write down is never left out without a word: the notes say where, and why.
  */
 
 export interface NotePhrase {
@@ -53,7 +56,13 @@ interface Written {
   /** The language it came out in, if known. */
   readonly lang?: string;
   readonly wav?: string;
+  /** Not your words: why they're missing here. */
+  readonly gap?: boolean;
 }
+
+/** Why your words are missing from the notes, once for a stretch of them. */
+const UNKNOWN_WORDS = '[Some words here couldn’t be made out]';
+const unknownLanguage = (lang: string): string => `[Spoken in ${languageName(lang)}, which no computer in the call can write down]`;
 
 /** Phrases whose sound is kept until the call's language settles (about a minute of talk). */
 const KEEP_FOR_REDO = 24;
@@ -251,10 +260,9 @@ export class Scribe {
       if (this.busy || this.out > 0) await new Promise<void>((r) => (this.settled = r));
     }
     for (const stop of this.stops) stop();
-    return this.written
-      .filter((w) => w.text)
-      .map((w) => ({ at: w.at, text: w.text }))
-      .sort((a, b) => a.at - b.at);
+    const said = this.written.filter((w) => w.text).sort((a, b) => a.at - b.at);
+    // The same reason again and again is said once.
+    return said.filter((w, i) => !(w.gap && said[i - 1]?.gap && said[i - 1]!.text === w.text)).map((w) => ({ at: w.at, text: w.text }));
   }
 
   /** A phrase you said: written down here or sent to the Mac that will be sooner. */
@@ -272,7 +280,9 @@ export class Scribe {
   /** A phrase of yours to write down: here, or at the Mac the plan picks. */
   private send(clip: Clip): void {
     const to = this.hooks.route(clip.seconds, clip.lang);
-    if (to === undefined) return;
+    // Its language isn't known yet: no computer has a model at all, and the Notes button says so.
+    if (to === undefined && clip.lang === 'auto') return;
+    if (to === undefined) return this.gap(clip, unknownLanguage(clip.lang), clip.lang);
     if (to === 'me') {
       this.waiting.push(clip);
       return;
@@ -284,6 +294,7 @@ export class Scribe {
         if (words?.text) this.keep(clip, words.text, words.lang);
         // It couldn't (left the call, no answer): written down here after all, if a model here knows it.
         else if (this.modelFor(clip.lang)) this.waiting.push(clip);
+        else this.gap(clip, UNKNOWN_WORDS);
       })
       .finally(() => {
         this.out--;
@@ -291,13 +302,36 @@ export class Scribe {
       });
   }
 
+  /** The call's language may still turn out to be another one than this phrase was heard in. */
+  private keepsSound(clip: Clip): boolean {
+    return !this.settledLang && clip.lang === 'auto' && this.written.filter((w) => w.wav).length < KEEP_FOR_REDO;
+  }
+
+  /** The language of your last phrase, when that's why nobody could write it down. */
+  get unwritable(): string | undefined {
+    const last = this.written.at(-1);
+    return last?.gap ? last.lang : undefined;
+  }
+
+  /**
+   * A phrase of yours that isn't written down: the notes say so. `lang`: the language it was in, when that's why.
+   * That one never counts for the call's language, which would then be one that nobody can write down.
+   */
+  private gap(clip: Clip, text: string, lang?: string): void {
+    const came = languageCode(lang);
+    const had = this.written.find((w) => w.id === clip.id);
+    // Written down before, in another language: that's better than nothing.
+    if (had && !had.gap) return;
+    const entry: Written = { id: clip.id, at: clip.at, seconds: clip.seconds, text, gap: true, ...(came ? { lang: came } : {}), ...(this.keepsSound(clip) ? { wav: clip.wav } : {}) };
+    this.written = had ? this.written.map((w) => (w.id === clip.id ? entry : w)) : [...this.written, entry];
+  }
+
   /** A phrase of yours, written down: it counts for the call's language; its sound stays while that isn't settled. */
   private keep(clip: Clip, text: string, lang: string | undefined): void {
     const came = languageCode(lang) ?? languageCode(clip.lang);
     const redone = this.written.some((w) => w.id === clip.id);
     if (!redone) this.langs = countPhrase(this.langs, came, clip.seconds);
-    const keepSound = !this.settledLang && clip.lang === 'auto' && this.written.filter((w) => w.wav).length < KEEP_FOR_REDO;
-    const entry: Written = { id: clip.id, at: clip.at, seconds: clip.seconds, text, ...(came ? { lang: came } : {}), ...(keepSound ? { wav: clip.wav } : {}) };
+    const entry: Written = { id: clip.id, at: clip.at, seconds: clip.seconds, text, ...(came ? { lang: came } : {}), ...(this.keepsSound(clip) ? { wav: clip.wav } : {}) };
     this.written = redone ? this.written.map((w) => (w.id === clip.id ? entry : w)) : [...this.written, entry];
     this.language();
   }
@@ -325,28 +359,30 @@ export class Scribe {
     this.waiting = this.waiting.filter((c) => !batch.includes(c));
     const model = this.modelFor(first.lang);
     if (!model) {
-      // No model here knows it: another Mac's goes back empty (it finds another way); yours is left out.
-      if (first.from) this.hooks.giveBack(first.from, first.id, { text: '' });
-      return;
+      // No model here knows it: another Mac's goes back empty (it finds another way).
+      if (first.from) return this.hooks.giveBack(first.from, first.id, { text: '' });
+      return this.gap(first, UNKNOWN_WORDS);
     }
     this.busy = true;
     const t0 = performance.now();
+    const whole: Clip = { ...first, seconds: batch.reduce((n, c) => n + c.seconds, 0) };
+    // With a word too short to tell its language, the one heard most so far.
+    const hint = first.lang === 'auto' ? Object.entries(this.langs).sort((a, b) => b[1] - a[1])[0]?.[0] : undefined;
     try {
-      // The last words in the same language set the tone (never another language's).
-      const before = this.written.filter((w) => w.lang === (languageCode(first.lang) ?? this.settledLang)).slice(-4);
-      const prompt = first.from ? undefined : promptFrom(joinPhrases(before.map((x) => x.text)));
-      const r = (await this.client.api.voice.transcribe(joined(batch.map((c) => c.wav)), { model, language: first.lang, ...(prompt ? { prompt } : {}) })) as TranscriptView;
+      const r = (await this.client.api.voice.transcribe(joined(batch.map((c) => c.wav)), { language: first.lang, ...(hint ? { hint } : {}) })) as TranscriptView;
       const text = cleanWords(r.text);
       const lang = languageCode(r.language) ?? languageCode(first.lang);
       const took = (performance.now() - t0) / 1000;
-      const done = batch.reduce((n, c) => n + c.seconds, 0) / Math.max(0.05, took);
+      const done = whole.seconds / Math.max(0.05, took);
       this.speed = this.speed === undefined ? done : this.speed * 0.6 + done * 0.4;
       if (first.from) {
-        if (text) this.hooks.giveBack(first.from, first.id, { text, ...(lang ? { lang } : {}) });
-      } else if (text) this.keep({ ...batch[0]!, seconds: batch.reduce((n, c) => n + c.seconds, 0) }, text, lang);
+        // Nothing: it goes back empty at once, and that Mac doesn't wait for it.
+        this.hooks.giveBack(first.from, first.id, { text, ...(text && lang ? { lang } : {}) });
+      } else if (text) this.keep(whole, text, lang);
+      else if (r.missed) this.gap(whole, r.missed.language ? unknownLanguage(r.missed.language) : UNKNOWN_WORDS, r.missed.language);
     } catch {
-      // Not written down: left out (another Mac's comes back empty, it writes it down itself if it can).
       if (first.from) this.hooks.giveBack(first.from, first.id, { text: '' });
+      else this.gap(whole, UNKNOWN_WORDS);
     } finally {
       this.busy = false;
       this.settled?.();

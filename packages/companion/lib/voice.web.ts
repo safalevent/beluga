@@ -1,4 +1,4 @@
-import { coerceVoice, resolveVoice, type VoiceChoice, type VoiceModelId, type VoiceSetting } from '../../../src/shared/voice-models';
+import { coerceVoice, computerModel, type VoiceChoice, type VoiceSetting } from '../../../src/shared/voice-models';
 import { Resampler } from '../../../src/shared/voice-phrases';
 import { toB64 } from './b64';
 import { wavOf } from './dictate';
@@ -20,15 +20,11 @@ export const voiceAvailable = (): boolean => hasMic() && store.supports('voice')
 export const voiceSetting = (): VoiceSetting => coerceVoice(kv.get('voice'));
 export const setVoiceSetting = (v: VoiceSetting): void => kv.set('voice', v);
 export const phoneLocale = (): string => navigator.language;
-export const phoneGB = (): number | undefined => undefined;
-/** Always the Mac here (its model by the setting's language: Parakeet for English, Whisper Turbo otherwise). */
+export const macWhisper = (): boolean => store.supports('voice') && !store.supports('tinyasr');
+/** Always the computer here, and its model. */
 export const voiceChoice = (set: VoiceSetting = voiceSetting()): VoiceChoice => {
-  const c = resolveVoice(set.preset === 'custom' ? { ...set, where: 'mac' } : { preset: 'suggested', language: set.language }, { macVoice: true });
-  return { ...c, where: 'mac' };
+  return { where: 'mac', model: 'tinyasr', language: set.language || 'auto' };
 };
-export const phoneModelReady = (_id: VoiceModelId): boolean => false;
-export const getPhoneModel = (_id: VoiceModelId, _onProgress: (p: number) => void): Promise<void> => Promise.reject(new Error('Not on the web'));
-export const removePhoneModel = async (_id: VoiceModelId): Promise<void> => {};
 
 function browserMic(): AudioSource {
   let stream: MediaStream | undefined;
@@ -68,7 +64,9 @@ const webPlatform: VoicePlatform = {
   source: browserMic,
   async write(pcm, choice, prompt) {
     const ref = await store.put('voice.wav', 'audio/wav', toB64(wavOf(pcm)));
-    const r = await store.call<TranscriptView>(calls.transcribe(ref, choice.model, choice.language, prompt), { queue: false });
+    const r = await store.call<TranscriptView>(calls.transcribe(ref, computerModel(choice.language, macWhisper()), choice.language, prompt), { queue: false });
+    // No model in the browser can try again: it says why.
+    if (r?.missed) throw new Error(r.missed.why);
     return { text: r?.text ?? '' };
   },
 };

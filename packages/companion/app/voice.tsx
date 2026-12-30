@@ -1,33 +1,30 @@
-import { AudioLines, Check, ChevronDown, ChevronUp, Download, Gauge, Languages, Laptop, SlidersHorizontal, Smartphone, Trash2, Zap } from 'lucide-react-native';
+import { AudioLines, Check, Download, Languages, Laptop, Smartphone, Trash2 } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Options, type Option } from '../components/Options';
 import { Header, Screen, useScrolled } from '../components/Screen';
-import { Segments } from '../components/Segments';
 import { Card, haptic, Pill, Row, T, type Tone } from '../components/ui';
 import { useLink, useSupports, useComputerWords } from '../lib/hooks';
 import { calls } from '../lib/link/calls';
 import type { VoiceMacView } from '../lib/link/protocol';
 import { store } from '../lib/store';
 import { color } from '../lib/theme';
-import { getPhoneModel, phoneGB, phoneLocale, phoneModelReady, removePhoneModel, setVoiceSetting, voiceChoice, voiceSetting } from '../lib/voice';
+import { macWhisper, phoneLocale, setVoiceSetting, voiceChoice, voiceSetting } from '../lib/voice';
+import { getSpeechModel, removeSpeechModel, speechModelReady } from '../lib/tinyasr/files';
 import { claudeVoiceLanguage } from '../../../src/shared/claude-voice';
-import { suggestVoice, VOICE_LANGUAGES, VOICE_MODEL_IDS, VOICE_MODELS, VOICE_PRESETS, type VoiceModelId, type VoicePresetId, type VoiceSetting, type VoiceWhere, voiceKnows, voiceSize } from '../../../src/shared/voice-models';
+import { computerModel, suggestVoice, TINYASR_BYTES, TINYASR_KNOWS, VOICE_LANGUAGES, VOICE_MODELS, VOICE_PRESETS, type VoicePresetId, type VoiceSetting, voiceKnows, voiceSize } from '../../../src/shared/voice-models';
 
 /**
  * Settings › Voice (BLG-142): how the Ask sheet's microphone writes down what you say. Presets
  * first, the one Beluga suggests for this phone and Mac marked (and chosen until you pick another);
- * the language; then, one tap away, your own where and model, and the models on the phone and on
- * the Mac (get one now, or take one off the phone).
+ * the language; and TinyASR on the phone and on the computer (get it now, or take it off the phone).
  */
-const PRESET_LOOK: Record<VoicePresetId, { Icon: typeof Zap; tone: Tone }> = {
+const PRESET_LOOK: Record<VoicePresetId, { Icon: typeof Check; tone: Tone }> = {
   claude: { Icon: AudioLines, tone: 'butter' },
-  quick: { Icon: Smartphone, tone: 'mint' },
-  'best-phone': { Icon: Gauge, tone: 'peach' },
+  phone: { Icon: Smartphone, tone: 'mint' },
   mac: { Icon: Laptop, tone: 'sky' },
-  'mac-fast': { Icon: Zap, tone: 'lavender' },
 };
 
 /** Why Claude can't write it down there (src/agent/claude-voice.ts). */
@@ -47,17 +44,16 @@ export default function Voice() {
   const link = useLink();
   const macVoice = useSupports('voice');
   const [set, setSet] = useState<VoiceSetting>(voiceSetting());
-  const [advanced, setAdvanced] = useState(set.preset === 'custom');
   const [langSheet, setLangSheet] = useState(false);
   const [mac, setMac] = useState<VoiceMacView | undefined>();
-  const [getting, setGetting] = useState<Partial<Record<VoiceModelId, number>>>({});
+  const [getting, setGetting] = useState<number | undefined>();
   const [, redraw] = useState(0);
 
   // Claude on the computer: it's new enough, and didn't say it can't.
   const claudeNew = useSupports('claudeVoice');
   const claudeWhy = !claudeNew ? `Needs Beluga on ${w.your} to be updated` : mac?.claude?.available === false ? (CLAUDE_CANT[mac.claude.why ?? ''] ?? `Claude Code can’t listen on ${w.your} now`) : undefined;
   const claudeLanguage = claudeVoiceLanguage(set.language, phoneLocale());
-  const suggested = suggestVoice({ macVoice, macClaude: claudeNew && !claudeWhy, locale: phoneLocale(), phoneGB: phoneGB(), language: set.language });
+  const suggested = suggestVoice({ macVoice, macClaude: claudeNew && !claudeWhy, locale: phoneLocale(), language: set.language });
   const choice = voiceChoice(set);
   const save = (next: VoiceSetting) => {
     haptic.tap();
@@ -65,7 +61,7 @@ export default function Voice() {
     setVoiceSetting(next);
     // A Mac model starts coming now, so the first time you speak it's there.
     const c = voiceChoice(next);
-    if (c.where === 'mac' && !c.claude && macVoice && link.phase === 'open') void store.call<VoiceMacView>(calls.voicePrepare(c.model), { queue: false }).then(setMac, () => {});
+    if (c.where === 'mac' && !c.claude && macVoice && link.phase === 'open') void store.call<VoiceMacView>(calls.voicePrepare(computerModel(c.language, macWhisper())), { queue: false }).then(setMac, () => {});
   };
 
   // The Mac's models, and how far one coming is (every 2 s while one comes).
@@ -82,29 +78,26 @@ export default function Voice() {
     };
   }, [macVoice, link.phase, coming]);
 
-  const getHere = (id: VoiceModelId) => {
+  const getHere = () => {
     haptic.tap();
-    setGetting((g) => ({ ...g, [id]: 0 }));
-    void getPhoneModel(id, (p) => setGetting((g) => ({ ...g, [id]: p })))
+    setGetting(0);
+    void getSpeechModel(setGetting)
       .then(
-        () => store.toast({ text: `${VOICE_MODELS[id].label} is on this phone`, tone: 'ok' }),
+        () => store.toast({ text: 'TinyASR is on this phone', tone: 'ok' }),
         (e: unknown) => store.toast({ text: e instanceof Error ? e.message : 'Couldn’t get it', tone: 'warn' }),
       )
-      .finally(() =>
-        setGetting((g) => {
-          const { [id]: _, ...rest } = g;
-          return rest;
-        }),
-      );
+      .finally(() => setGetting(undefined));
   };
-  const removeHere = (id: VoiceModelId) => {
+  const removeHere = () => {
     haptic.warn();
-    void removePhoneModel(id).then(() => redraw((n) => n + 1));
+    removeSpeechModel();
+    redraw((n) => n + 1);
   };
+  const here = speechModelReady();
 
   const language = VOICE_LANGUAGES.find((l) => l.code === set.language)?.label ?? set.language;
   const languageOptions: Option[] = VOICE_LANGUAGES.map((l) => ({ Icon: l.code === set.language ? Check : Languages, label: l.label, tone: l.code === set.language ? 'mint' : 'plain', onPress: () => save({ ...set, language: l.code }) }));
-  const selected: VoicePresetId | undefined = set.preset === 'custom' ? undefined : set.preset === 'suggested' ? suggested : set.preset;
+  const selected: VoicePresetId = set.preset === 'suggested' ? suggested : set.preset;
 
   return (
     <Screen>
@@ -118,7 +111,7 @@ export default function Voice() {
             {VOICE_PRESETS.map((p, i) => {
               const claude = p.id === 'claude';
               const off = p.where === 'mac' && !macVoice;
-              const knows = claude ? Boolean(claudeLanguage) : voiceKnows(p.model, set.language);
+              const knows = claude ? Boolean(claudeLanguage) : (p.where === 'mac' && macWhisper()) || voiceKnows('tinyasr', set.language);
               const on = selected === p.id;
               return (
                 <Row
@@ -127,7 +120,7 @@ export default function Voice() {
                   Icon={PRESET_LOOK[p.id].Icon}
                   tone={off ? 'plain' : PRESET_LOOK[p.id].tone}
                   label={p.label}
-                  sub={off ? `Needs Beluga on ${w.your} to be updated` : claude && claudeWhy ? claudeWhy : !knows ? `Doesn’t know ${language}: Whisper writes it instead` : p.sub}
+                  sub={off ? `Needs Beluga on ${w.your} to be updated` : claude && claudeWhy ? claudeWhy : !knows ? `Doesn’t know ${language}: only ${TINYASR_KNOWS}` : p.sub}
                   right={
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                       {p.id === suggested ? <Pill label="Suggested" tone="mint" /> : null}
@@ -142,7 +135,7 @@ export default function Voice() {
             })}
           </Card>
           <T v="caption" c={color.text3} style={{ paddingHorizontal: 6 }}>
-            {selected === 'claude' && !claudeWhy ? `Claude Code writes it down on ${w.your} while you speak, as it does there. The sound goes to Anthropic. If it can’t, ${VOICE_MODELS[choice.model].label} writes it down on ${w.your}.` : macVoice ? `Suggested: ${w.your}’s GPU writes it down best and fastest, and this phone downloads nothing. Away from ${w.your}, the phone writes it down itself.` : (phoneGB() ?? 0) >= 8 ? 'Suggested: this phone has the memory for the larger model.' : 'Suggested: the small model suits this phone.'}
+            {selected === 'claude' && !claudeWhy ? `Claude Code writes it down on ${w.your} while you speak, as it does there. The sound goes to Anthropic. If it can’t, ${VOICE_MODELS[choice.model].label} writes it down on ${w.your}.` : selected === 'phone' ? 'It stays on this phone, and works offline.' : `TinyASR on ${w.your} writes it down, and this phone downloads nothing. Away from ${w.your}, the phone writes it down itself.`}
           </T>
         </Animated.View>
 
@@ -150,104 +143,50 @@ export default function Voice() {
           <Row first Icon={Languages} tone="butter" label="Language" sub={choice.claude && !claudeWhy ? `Claude writes down one language at a time: ${VOICE_LANGUAGES.find((l) => l.code === choice.claude)?.label ?? choice.claude} now` : set.language === 'auto' ? 'It tells which you speak' : 'Only this one: a little more exact'} right={<T v="callout">{language}</T>} onPress={() => setLangSheet(true)} />
         </Card>
 
-        <Card>
-          <Row first Icon={SlidersHorizontal} tone="lavender" label="Choose it yourself" sub={set.preset === 'custom' ? `${set.where === 'mac' ? `On ${w.your}` : 'On this phone'} · ${VOICE_MODELS[choice.model].label}` : 'Where, which model, what’s downloaded'} onPress={() => setAdvanced((a) => !a)} chevron={false} right={advanced ? <ChevronUp color={color.text3} size={18} /> : <ChevronDown color={color.text3} size={18} />} />
-        </Card>
+        <View style={{ gap: 8 }}>
+          <T v="eyebrow" style={{ paddingHorizontal: 6 }}>
+            On this phone
+          </T>
+          <Card>
+            <Row
+              first
+              Icon={here ? Trash2 : Download}
+              tone={here ? 'rose' : 'sky'}
+              label="TinyASR"
+              sub={getting !== undefined ? `Getting it · ${Math.round(getting * 100)}%` : here ? `${voiceSize(TINYASR_BYTES)} here · tap to take it off` : `${voiceSize(TINYASR_BYTES)} · tap to get it now`}
+              onPress={getting !== undefined ? undefined : here ? removeHere : getHere}
+              chevron={false}
+            />
+          </Card>
+        </View>
 
-        {advanced ? (
-          <Animated.View entering={FadeIn.duration(250)} style={{ gap: 20 }}>
-            <View style={{ gap: 8 }}>
-              <T v="eyebrow" style={{ paddingHorizontal: 6 }}>
-                Where
-              </T>
-              <Segments<VoiceWhere>
-                value={choice.where}
-                onChange={(where) => save({ preset: 'custom', where, model: VOICE_MODELS[choice.model].files[where] ? choice.model : 'whisper-turbo', language: set.language })}
-                options={[
-                  { key: 'phone', label: 'This phone', Icon: Smartphone },
-                  ...(macVoice ? [{ key: 'mac' as const, label: w.Your, Icon: Laptop }] : []),
-                ]}
-              />
-            </View>
-            <View style={{ gap: 8 }}>
-              <T v="eyebrow" style={{ paddingHorizontal: 6 }}>
-                Model
-              </T>
-              <Card>
-                {VOICE_MODEL_IDS.filter((id) => VOICE_MODELS[id].files[choice.where]).map((id, i) => {
-                  const m = VOICE_MODELS[id];
-                  const knows = voiceKnows(id, set.language);
-                  return (
-                    <Row
-                      key={id}
-                      first={i === 0}
-                      Icon={m.kind === 'parakeet' ? Zap : Gauge}
-                      tone={knows ? (m.kind === 'parakeet' ? 'lavender' : 'peach') : 'plain'}
-                      label={m.label}
-                      sub={!knows ? `Doesn’t know ${language}` : `${voiceSize(m.files[choice.where]!.bytes)} · ${m.languages === 'all' ? 'every language' : 'English and 24 European languages'}`}
-                      right={choice.model === id && !choice.claude ? <Check color={color.primary} size={20} strokeWidth={2} /> : null}
-                      onPress={knows ? () => save({ preset: 'custom', where: choice.where, model: id, language: set.language }) : undefined}
-                      chevron={false}
-                    />
-                  );
-                })}
-              </Card>
-            </View>
-
-            <View style={{ gap: 8 }}>
-              <T v="eyebrow" style={{ paddingHorizontal: 6 }}>
-                On this phone
-              </T>
-              <Card>
-                {VOICE_MODEL_IDS.filter((id) => VOICE_MODELS[id].files.phone).map((id, i) => {
-                  const m = VOICE_MODELS[id];
-                  const here = phoneModelReady(id);
-                  const g = getting[id];
-                  return (
-                    <Row
-                      key={id}
-                      first={i === 0}
-                      Icon={here ? Trash2 : Download}
-                      tone={here ? 'rose' : 'sky'}
-                      label={m.label}
-                      sub={g !== undefined ? `Getting it · ${Math.round(g * 100)}%` : here ? `${voiceSize(m.files.phone!.bytes)} here · tap to take it off` : `${voiceSize(m.files.phone!.bytes)} · tap to get it now`}
-                      onPress={g !== undefined ? undefined : here ? () => removeHere(id) : () => getHere(id)}
-                      chevron={false}
-                    />
-                  );
-                })}
-              </Card>
-            </View>
-
-            {macVoice ? (
-              <View style={{ gap: 8 }}>
-                <T v="eyebrow" style={{ paddingHorizontal: 6 }}>
-                  On {w.your}
-                </T>
-                <Card>
-                  {link.phase !== 'open' ? (
-                    <Row first Icon={Laptop} tone="plain" label={`${w.Your} is away`} sub="Its models show when it’s linked" chevron={false} />
-                  ) : (
-                    !mac ? (
-                    <Row first Icon={Laptop} tone="plain" label={`Looking at ${w.your}…`} chevron={false} />
-                  ) : (
-                    mac.models.map((m, i) => (
-                      <Row
-                        key={m.model}
-                        first={i === 0}
-                        Icon={m.ready ? Check : Download}
-                        tone={m.ready ? 'mint' : 'sky'}
-                        label={VOICE_MODELS[m.model].label}
-                        sub={m.ready ? `${voiceSize(m.bytes)} on ${w.your}` : m.progress !== undefined ? `Getting it on ${w.your} · ${Math.round(m.progress * 100)}%` : (m.error ?? `${voiceSize(m.bytes)} · tap to get it on ${w.your} now`)}
-                        onPress={m.ready || m.progress !== undefined ? undefined : () => (haptic.tap(), void store.call<VoiceMacView>(calls.voicePrepare(m.model), { queue: false }).then(setMac, () => {}))}
-                        chevron={false}
-                      />
-                    ))
-                  ))}
-                </Card>
-              </View>
-            ) : null}
-          </Animated.View>
+        {macVoice ? (
+          <View style={{ gap: 8 }}>
+            <T v="eyebrow" style={{ paddingHorizontal: 6 }}>
+              On {w.your}
+            </T>
+            <Card>
+              {link.phase !== 'open' ? (
+                <Row first Icon={Laptop} tone="plain" label={`${w.Your} is away`} sub="Its models show when it’s linked" chevron={false} />
+              ) : (
+                !mac ? (
+                <Row first Icon={Laptop} tone="plain" label={`Looking at ${w.your}…`} chevron={false} />
+              ) : (
+                mac.models.map((m, i) => (
+                  <Row
+                    key={m.model}
+                    first={i === 0}
+                    Icon={m.ready ? Check : Download}
+                    tone={m.ready ? 'mint' : 'sky'}
+                    label={VOICE_MODELS[m.model].label}
+                    sub={m.ready ? `${voiceSize(m.bytes)} on ${w.your}` : m.progress !== undefined ? `Getting it on ${w.your} · ${Math.round(m.progress * 100)}%` : (m.error ?? `${voiceSize(m.bytes)} · tap to get it on ${w.your} now`)}
+                    onPress={m.ready || m.progress !== undefined ? undefined : () => (haptic.tap(), void store.call<VoiceMacView>(calls.voicePrepare(m.model), { queue: false }).then(setMac, () => {}))}
+                    chevron={false}
+                  />
+                ))
+              ))}
+            </Card>
+          </View>
         ) : null}
       </ScrollView>
       <Options visible={langSheet} onClose={() => setLangSheet(false)} title="The language you speak" options={languageOptions} />

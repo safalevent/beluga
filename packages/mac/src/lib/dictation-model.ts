@@ -9,7 +9,7 @@ import { keyPlatform } from './shortcuts-model.js';
 
 const isMacKeys = (): boolean => keyPlatform() === 'mac';
 
-/** Whisper's sample rate: what the Mac writes down from. */
+/** What the voice model writes down from. */
 export const DICTATION_RATE = 16_000;
 /** Held at least this long, the shortcut was push-to-talk (letting go writes it down); shorter, a tap (it keeps listening). */
 export const HOLD_MS = 350;
@@ -126,7 +126,7 @@ export function levelOf(samples: Float32Array): number {
   return Math.min(1, Math.sqrt(Math.sqrt(sum / samples.length) / 0.2));
 }
 
-/** Whisper's notes on the sound, not words: [BLANK_AUDIO], (music), ♪. */
+/** A model's notes on the sound, not words: [BLANK_AUDIO], (music), ♪. */
 export function cleanWords(raw: string): string {
   return raw
     .replace(/\[[^\]]*\]|\([^)]*\)|\*[^*]*\*|[♪♫]+/g, ' ')

@@ -20,9 +20,8 @@ import { ProjectIcons, type SmallIcon } from './icons.js';
 import type { MergeBook } from './merge.js';
 import { DevicePairing, type PairingInfo } from './pair.js';
 import { Uploads } from './uploads.js';
-import { type MacVoice, sharedVoice } from '../core/voice.js';
+import { type LocalVoice, sharedVoice, type Transcript } from '../core/voice.js';
 import { type ClaudeVoice, phoneClaudeVoice } from '../agent/claude-voice.js';
-import type { VoiceModelId } from '../shared/voice-models.js';
 import type { TerminalManager } from '../terminal/pty-host.js';
 import { TermRelay, isWorkspaceTerminal, keysOf, nextShellKey, terminalView, workspaceOf } from './terminals.js';
 import { findByName, listFolder, readPage } from './worktree-files.js';
@@ -99,6 +98,13 @@ export const COMPANION_MIN = { major: COMPANION_PROTO.major, minor: 0 } as const
 const MAX_IN_BYTES = 8 * 1024 * 1024;
 const HELLO_TIMEOUT_MS = 10_000;
 const MAX_TOPICS = 16;
+/** The computer's voice models a phone knew before 1.92. */
+const OLDER_MODELS = ['whisper-turbo', 'parakeet'] as const;
+const beforeTinyAsr = (phone: { readonly major: number; readonly minor: number } | undefined): boolean => phone !== undefined && phone.major === COMPANION_PROTO.major && phone.minor < SINCE.tinyasr;
+/** The models as this phone knows them. One from before TinyASR can't show it: it sees the two it asks for, which TinyASR stands in for. */
+export function voiceModelsFor(models: VoiceMacView['models'], phone: { readonly major: number; readonly minor: number } | undefined): VoiceMacView['models'] {
+  return beforeTinyAsr(phone) ? OLDER_MODELS.flatMap((model) => models.map((m) => ({ ...m, model }))) : models;
+}
 /** While something that needs you is held (you were at the Mac), how often to look whether you stepped away. */
 const HELD_CHECK_MS = 30_000;
 
@@ -120,7 +126,7 @@ export interface CompanionHostOptions {
   /** Where photos and files from the phone land (~/.beluga/attachments/phone). */
   readonly uploadsDir?: string;
   /** Where the models that write down the phone's speech go (~/.beluga/voice), or the voice itself (tests). */
-  readonly voice?: MacVoice;
+  readonly voice?: LocalVoice;
   readonly thumbnail?: Thumbnailer;
   /** A kept table's documents, streamed by ref (Sentinel's documentBytes, BLG-386). */
   readonly documents?: DocumentBytes;
@@ -546,7 +552,7 @@ class PhoneLink implements PhoneLinkHandle {
 export class CompanionHost {
   readonly files: FileServer;
   readonly uploads: Uploads;
-  readonly voice: MacVoice;
+  readonly voice: LocalVoice;
   readonly coalesceMs: number;
   readonly icons: ProjectIcons;
   private readonly refs: RefTable;
@@ -854,18 +860,23 @@ export class CompanionHost {
   }
 
   /** What you said on the phone, written down here (BLG-140): only the phone that sent the audio, which then goes. */
-  async transcribe(caller: string, a: { audio: string; model: VoiceModelId; language: string; prompt?: string | undefined }): Promise<{ text: string; language?: string; ms: number }> {
+  async transcribe(caller: string, a: { audio: string; language: string }): Promise<Transcript> {
     const device = this.deviceOf(caller);
     if (!device) throw new Error('Only the phone that sent the recording can have it written down');
     const [up] = await this.uploads.resolve(device, [a.audio]);
     if (!up || !/^audio\/(wav|x-wav|wave)$/.test(up.mime)) throw new Error('That isn’t a recording');
-    return this.voice.transcribe(up.path, { model: a.model, language: a.language, prompt: a.prompt });
+    // Whichever model it asked for: an older phone knows only the ones before TinyASR.
+    const said = await this.voice.transcribe(up.path, { language: a.language });
+    // It would show nothing: with an error, it writes it down itself.
+    if (said.missed && beforeTinyAsr(this.linkFor(device)?.hello?.v)) throw new Error(said.missed.why);
+    return said;
   }
 
-  /** What can write down the phone's words here: the models (one asked for starts coming), and Claude. */
-  async voiceView(get?: VoiceModelId): Promise<VoiceMacView> {
-    const [view, claude] = await Promise.all([get ? this.voice.prepare(get) : this.voice.status(), phoneClaudeVoice().status()]);
-    return { ...view, claude };
+  /** What can write down the phone's words here: the computer's model (`get`: it starts coming), and Claude. */
+  async voiceView(caller: string, get = false): Promise<VoiceMacView> {
+    const [view, claude] = await Promise.all([get ? this.voice.prepare() : this.voice.status(), phoneClaudeVoice().status()]);
+    const device = this.deviceOf(caller);
+    return { models: voiceModelsFor(view.models, device ? this.linkFor(device)?.hello?.v : undefined), claude };
   }
 
   /** Claude Code's dictation of what a phone of yours hears (BLG-1893). */

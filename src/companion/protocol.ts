@@ -9,7 +9,7 @@ import { z } from 'zod';
  * ignores what it doesn't know. A breaking change bumps the major, and the Mac keeps answering the
  * previous major for a release.
  */
-export const COMPANION_PROTO = { major: 1, minor: 91 } as const;
+export const COMPANION_PROTO = { major: 1, minor: 92 } as const;
 
 /**
  * What came in which minor, for a phone talking to an older Mac: it subscribes to a topic (and
@@ -235,8 +235,10 @@ export const COMPANION_PROTO = { major: 1, minor: 91 } as const;
  * (`hello.away`: it's kept linked in the background). `NudgeNeed`: its answer, on the notification itself, and `untell`
  * takes it down once it's answered elsewhere. An older computer sends none of it (the phone lists what waits, and
  * notifies as before); an older phone gets nudges without ids and no `untell`.
+ * 1.92 (BLG-1936): the computer's own voice model is TinyASR ('tinyasr'), in English, Turkish and Italian. An older computer has Whisper
+ * Turbo and Parakeet: a newer phone asks it for those. An older phone asks for those too and is shown them: TinyASR writes for both.
  */
-export const SINCE = { tasks: 4, openOnMac: 4, icon: 4, merge: 4, draftTask: 4, viewFetch: 4, assistant: 5, askModes: 5, files: 7, terminal: 7, branchSteps: 8, subAgent: 10, gone: 11, worktreePhotos: 12, keepAwake: 13, awayBeat: 13, macChats: 14, voice: 16, control: 17, video: 18, proof: 19, sentinel: 21, dashboard: 22, sentinelChat: 23, severalTasks: 24, documents: 25, widgets: 26, forget: 27, dismiss: 27, editPrompt: 28, docRefs: 29, keptData: 29, chatEdits: 30, agentPicker: 32, providers: 33, dialogues: 34, workAgents: 35, terminalView: 36, reactions: 41, cancelSteer: 43, triage: 44, draftReview: 45, threads: 47, threadAgents: 47, seen: 48, computers: 49, externalAgents: 50, chatLinks: 51, chatOrigin: 52, queuedOrigin: 53, telemetry: 54, sharedMark: 55, chatSchedules: 57, autopilot: 58, planRoles: 58, chatPlans: 65, oneYou: 69, setup: 70, outboxAdd: 71, rename: 72, factories: 74, chatKnock: 83, bots: 84, docker: 85, claudeVoice: 87, looseEnds: 89, inbox: 90, told: 90 } as const;
+export const SINCE = { tasks: 4, openOnMac: 4, icon: 4, merge: 4, draftTask: 4, viewFetch: 4, assistant: 5, askModes: 5, files: 7, terminal: 7, branchSteps: 8, subAgent: 10, gone: 11, worktreePhotos: 12, keepAwake: 13, awayBeat: 13, macChats: 14, voice: 16, control: 17, video: 18, proof: 19, sentinel: 21, dashboard: 22, sentinelChat: 23, severalTasks: 24, documents: 25, widgets: 26, forget: 27, dismiss: 27, editPrompt: 28, docRefs: 29, keptData: 29, chatEdits: 30, agentPicker: 32, providers: 33, dialogues: 34, workAgents: 35, terminalView: 36, reactions: 41, cancelSteer: 43, triage: 44, draftReview: 45, threads: 47, threadAgents: 47, seen: 48, computers: 49, externalAgents: 50, chatLinks: 51, chatOrigin: 52, queuedOrigin: 53, telemetry: 54, sharedMark: 55, chatSchedules: 57, autopilot: 58, planRoles: 58, chatPlans: 65, oneYou: 69, setup: 70, outboxAdd: 71, rename: 72, factories: 74, chatKnock: 83, bots: 84, docker: 85, claudeVoice: 87, looseEnds: 89, inbox: 90, told: 90, tinyasr: 92 } as const;
 
 /** One frame's biggest payload, and a file piece. */
 export const MAX_COMPANION_FRAME = 1024 * 1024;
@@ -1648,21 +1650,25 @@ export const TerminalView = z.object({
 });
 export type TerminalView = z.infer<typeof TerminalView>;
 /** The models that write down speech (src/shared/voice-models.ts VOICE_MODEL_IDS, kept equal by a test). */
-export const VoiceModelId = z.enum(['whisper-base', 'whisper-turbo', 'parakeet']);
+export const VoiceModelId = z.enum(['tinyasr', 'whisper-base', 'whisper-turbo', 'parakeet']);
 export type VoiceModelId = z.infer<typeof VoiceModelId>;
 /** 1.16: the Mac's voice models, here or coming (companion.voice). */
 export const VoiceMacView = z.object({
   models: z
-    .array(z.object({ model: VoiceModelId, bytes: z.number().int().min(0), ready: z.boolean(), progress: z.number().min(0).max(1).optional(), error: z.string().max(300).optional(), /** What it last ran on: a graphics card's name, or 'cpu' (Linux and Windows). */ on: z.string().max(120).optional() }))
+    .array(z.object({ model: VoiceModelId, bytes: z.number().int().min(0), ready: z.boolean(), progress: z.number().min(0).max(1).optional(), error: z.string().max(300).optional(), }))
     .max(10),
-  /** Graphics card support, where the computer can get it (Linux and Windows). */
-  gpu: z.object({ bytes: z.number().int().min(0), ready: z.boolean(), progress: z.number().min(0).max(1).optional(), error: z.string().max(300).optional() }).optional(),
   /** 1.87: whether Claude Code's dictation can write down what the phone hears, and why not (src/agent/claude-voice.ts). */
   claude: z.object({ available: z.boolean(), why: z.string().max(40).optional() }).optional(),
 });
 export type VoiceMacView = z.infer<typeof VoiceMacView>;
 /** 1.16: what the Mac wrote down (companion.transcribe). */
-export const TranscriptView = z.object({ text: z.string().max(64_000), language: z.string().max(16).optional(), ms: z.number().int().min(0) });
+export const TranscriptView = z.object({
+  text: z.string().max(64_000),
+  language: z.string().max(16).optional(),
+  ms: z.number().int().min(0),
+  /** 1.92: something was said, and it isn't written down: why, and the language when that's why. The phone writes that phrase down itself. An older phone gets an error instead. */
+  missed: z.object({ why: z.string().max(300), language: z.string().max(16).optional() }).optional(),
+});
 export type TranscriptView = z.infer<typeof TranscriptView>;
 /** 1.87: Claude's words so far (companion.dictateHear). Not listening: it's over, and the phone's own recording is written down another way. */
 export const DictationView = z.object({ text: z.string().max(64_000), listening: z.boolean() });

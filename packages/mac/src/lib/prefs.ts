@@ -14,6 +14,11 @@ import type { DuringTurnAction } from '../chat/send-action.js';
 import { type RowColors, rowColorsOf } from './row-colors.js';
 import { type SidebarMode, sidebarModeOf } from '../layout/sidebar-mode.js';
 
+/** What writes down what you say (Settings › Voice). */
+export type VoiceModelPref = 'suggested' | 'claude' | 'tinyasr';
+/** A saved one: Whisper and Parakeet, which TinyASR replaced, were the choice to keep it on this computer. */
+export const voiceModelPrefOf = (saved: unknown): VoiceModelPref => (saved === 'claude' || saved === 'tinyasr' ? saved : saved === 'whisper-turbo' || saved === 'parakeet' ? 'tinyasr' : 'suggested');
+
 /**
  * How this window looks and behaves: kept on this Mac only (Beluga's shared settings, like the
  * model or notifications, live in the core and apply to every screen).
@@ -164,8 +169,8 @@ export interface UiPrefs {
   readonly maxFire: FireLook;
   /** The menu-bar whale: what its number counts and when it spouts (Settings › Appearance › Menu Bar). */
   readonly menuBar: MenuBarLook;
-  /** Settings › Voice (BLG-146): what writes down what you say ('suggested': Claude when it can, else the model for the language). */
-  readonly voiceModel: 'suggested' | 'claude' | 'whisper-turbo' | 'parakeet';
+  /** Settings › Voice (BLG-146): what writes down what you say ('suggested': Claude when it can, else this computer's own model). */
+  readonly voiceModel: VoiceModelPref;
   /** You picked who writes it down (at the first microphone click, or in Settings): it isn't asked again. */
   readonly voicePicked: boolean;
   /** You were told once that Claude writes it down, so what you say goes to Anthropic. */
@@ -344,7 +349,7 @@ function load(): UiPrefs {
   try {
     // Older versions docked the terminal beside or under the chat: see migratePrefs.
     const saved = { ...DEFAULT_PREFS, ...(migratePrefs(JSON.parse(localStorage.getItem(KEY) ?? '{}') as Record<string, unknown>) as Partial<UiPrefs>) };
-    return { ...saved, sendDuringTurn: saved.sendDuringTurn === 'steer' ? 'steer' : 'queue', panelLayout: normalizeLayout(saved.panelLayout), panelShown: shownOf(saved.panelShown), dockLayouts: layoutsOf(saved.dockLayouts), centerTabs: centerOf(saved.centerTabs), sidebarWidth: widthOf(saved.sidebarWidth), sidebarMode: sidebarModeOf(saved.sidebarMode), chatFilter: filterOf(saved.chatFilter), maxFire: fireLookOf(saved.maxFire), menuBar: menuBarLookOf(saved.menuBar), termTheme: themeOf(saved.termTheme), shortcuts: overridesOf(saved.shortcuts), voiceLook: pillLookOf(saved.voiceLook), voiceActions: voiceActionsOf(saved.voiceActions), convoModes: saved.convoModes && typeof saved.convoModes === 'object' ? saved.convoModes : {}, chatWidth: chatWidthOf(saved), convoDefault: saved.convoDefaultPicked === true && isConvoMode(saved.convoDefault) ? saved.convoDefault : 'terminal', bothChat: clampBoth(saved.bothChat), termKeys: termKeysOf(saved.termKeys), termKeysFirst: saved.termKeysFirst !== false, termView: saved.termView === true, termAutoStart: saved.termAutoStart === true, chatFiles: saved.chatFiles === 'app' ? 'app' : 'viewer', lightTheme: themeIdOf(saved.lightTheme, 'light'), darkTheme: themeIdOf(saved.darkTheme, 'dark'), accent: saved.accent in ACCENTS ? saved.accent : 'system', look: saved.look === 'macos' ? 'macos' : 'beluga', planPanelWidth: typeof saved.planPanelWidth === 'number' && Number.isFinite(saved.planPanelWidth) ? saved.planPanelWidth : undefined, planDockOpen: typeof saved.planDockOpen === 'boolean' ? saved.planDockOpen : undefined, splitTint: saved.splitTint !== false, splitDim: saved.splitDim === 'off' || saved.splitDim === 'more' ? saved.splitDim : 'subtle', splitHeader: saved.splitHeader === 'roomy' ? 'roomy' : 'compact' };
+    return { ...saved, sendDuringTurn: saved.sendDuringTurn === 'steer' ? 'steer' : 'queue', panelLayout: normalizeLayout(saved.panelLayout), panelShown: shownOf(saved.panelShown), dockLayouts: layoutsOf(saved.dockLayouts), centerTabs: centerOf(saved.centerTabs), sidebarWidth: widthOf(saved.sidebarWidth), sidebarMode: sidebarModeOf(saved.sidebarMode), chatFilter: filterOf(saved.chatFilter), maxFire: fireLookOf(saved.maxFire), menuBar: menuBarLookOf(saved.menuBar), termTheme: themeOf(saved.termTheme), shortcuts: overridesOf(saved.shortcuts), voiceModel: voiceModelPrefOf(saved.voiceModel), voiceLook: pillLookOf(saved.voiceLook), voiceActions: voiceActionsOf(saved.voiceActions), convoModes: saved.convoModes && typeof saved.convoModes === 'object' ? saved.convoModes : {}, chatWidth: chatWidthOf(saved), convoDefault: saved.convoDefaultPicked === true && isConvoMode(saved.convoDefault) ? saved.convoDefault : 'terminal', bothChat: clampBoth(saved.bothChat), termKeys: termKeysOf(saved.termKeys), termKeysFirst: saved.termKeysFirst !== false, termView: saved.termView === true, termAutoStart: saved.termAutoStart === true, chatFiles: saved.chatFiles === 'app' ? 'app' : 'viewer', lightTheme: themeIdOf(saved.lightTheme, 'light'), darkTheme: themeIdOf(saved.darkTheme, 'dark'), accent: saved.accent in ACCENTS ? saved.accent : 'system', look: saved.look === 'macos' ? 'macos' : 'beluga', planPanelWidth: typeof saved.planPanelWidth === 'number' && Number.isFinite(saved.planPanelWidth) ? saved.planPanelWidth : undefined, planDockOpen: typeof saved.planDockOpen === 'boolean' ? saved.planDockOpen : undefined, splitTint: saved.splitTint !== false, splitDim: saved.splitDim === 'off' || saved.splitDim === 'more' ? saved.splitDim : 'subtle', splitHeader: saved.splitHeader === 'roomy' ? 'roomy' : 'compact' };
   } catch {
     return DEFAULT_PREFS;
   }

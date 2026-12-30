@@ -64,7 +64,7 @@ async function world(o: { prefs?: object; languages?: string[] } = {}): Promise<
   const style = { setProperty: () => undefined, removeProperty: () => undefined };
   vi.stubGlobal('document', { documentElement: { dataset: {}, style, classList: { toggle: () => undefined } }, activeElement: null, hasFocus: () => true, addEventListener: () => undefined, querySelector: () => null, getElementById: () => ({}) });
   vi.stubGlobal('window', { matchMedia: () => ({ matches: false, addEventListener: () => undefined }), addEventListener: () => undefined, removeEventListener: () => undefined });
-  const ready = { models: [{ model: 'whisper-turbo', ready: true }] };
+  const ready = { models: [{ model: 'tinyasr', ready: true }] };
   const api = {
     claude: vi.fn(async () => ({ available: true })),
     languages: vi.fn(async () => o.languages ?? []),
@@ -98,7 +98,7 @@ const say = (): void => {
   hear(false, 200);
   hear(true, 900);
 };
-const LOCAL = { voiceModel: 'whisper-turbo' };
+const LOCAL = { voiceModel: 'tinyasr' };
 /** A model that answers when it's told to. */
 function slow(fn: ReturnType<typeof vi.fn>): { done: (text: string) => void; fail: (why: string) => void } {
   let done: (v: unknown) => void = () => undefined;
@@ -162,7 +162,7 @@ describe('when Claude doesn’t write it down, it says so and who does', () => {
       await speak(w);
       await w.d.finishDictation();
       expect(w.put).toEqual(['Written here']);
-      expect(w.d.dictationNote()).toBe('No words from Claude: Whisper Turbo wrote it');
+      expect(w.d.dictationNote()).toBe('No words from Claude: TinyASR wrote it');
     });
 
     it(`it couldn’t open, with ${voiceModel}: once for each reason, until it can again`, async () => {
@@ -170,7 +170,7 @@ describe('when Claude doesn’t write it down, it says so and who does', () => {
       w.api.claudeStart.mockRejectedValue(new Error('no'));
       w.api.claude.mockResolvedValue({ available: false, why: 'failed' });
       await speak(w);
-      await vi.waitFor(() => expect(w.d.dictationNote()).toBe('Claude couldn’t listen: Whisper Turbo wrote it'));
+      await vi.waitFor(() => expect(w.d.dictationNote()).toBe('Claude couldn’t listen: TinyASR wrote it'));
       await w.d.finishDictation();
       await speak(w);
       expect(w.d.dictationNote()).toBeUndefined();
@@ -284,7 +284,7 @@ describe('it couldn’t be written down', () => {
     expect(w.d.getDictation()).toMatchObject({ kind: 'failed', why: 'offline' });
     w.d.answerDictation('retry');
     await until(w.d, 'failed');
-    w.api.models.mockResolvedValue({ models: [{ model: 'whisper-turbo', ready: true }] });
+    w.api.models.mockResolvedValue({ models: [{ model: 'tinyasr', ready: true }] });
     w.d.answerDictation('retry');
     await until(w.d, 'off');
     expect(w.put).toEqual(['Written here']);
@@ -296,7 +296,7 @@ it('asks with the same words and answers in the message box and the pill', async
   const answers = (d: object): string[] | undefined => questionOf(d)?.choices.map((c) => c.answer);
   expect(answers({ kind: 'kept', words: 'Hi' })).toEqual(['drop', 'copy']);
   // Stopped with esc, who wrote it is still said.
-  expect(questionOf({ kind: 'kept', words: 'Hi', note: 'No words from Claude: Whisper Turbo wrote it' })).toMatchObject({ text: 'No words from Claude: Whisper Turbo wrote it. Hi' });
+  expect(questionOf({ kind: 'kept', words: 'Hi', note: 'No words from Claude: TinyASR wrote it' })).toMatchObject({ text: 'No words from Claude: TinyASR wrote it. Hi' });
   expect(answers({ kind: 'failed', words: '' })).toEqual(['drop', 'retry']);
   expect(answers({ kind: 'failed', words: 'Hi' })).toEqual(['drop', 'copy', 'retry']);
   expect(answers({ kind: 'writing', phrases: [], send: false })).toBeUndefined();

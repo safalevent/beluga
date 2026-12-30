@@ -61,8 +61,6 @@ export class DemoTransport implements Transport {
   private world: DemoWorld = makeWorld();
   /** Sentinel (1.21): its merge waiting for you joins what needs you. */
   private sentinels = this.seedSentinels();
-  /** When the demo's Parakeet started coming (Settings › Voice › Get it on your Mac). */
-  private demoParakeet: number | undefined;
   /** Which line of DEMO_SPOKEN the next phrase spoken to the demo Mac writes down as. */
   private demoSpoken = 0;
   private joinAsks = 0;
@@ -792,13 +790,10 @@ export class DemoTransport implements Transport {
         return;
       }
 
-      // ---- the Mac writing down what you said (1.16): Whisper Turbo is there, Parakeet comes when asked
+      // ---- the computer writing down what you said (1.16)
       case 'companion.voice':
-      case 'companion.voicePrepare': {
-        if (method === 'companion.voicePrepare' && str(0) === 'parakeet') this.demoParakeet ??= Date.now();
-        const p = this.demoParakeet ? Math.min(1, (Date.now() - this.demoParakeet) / 20_000) : undefined;
-        return ok({ models: [{ model: 'whisper-turbo', bytes: 874_188_075, ready: true }, { model: 'parakeet', bytes: 668_757_119, ready: p === 1, ...(p !== undefined && p < 1 ? { progress: p } : {}) }] });
-      }
+      case 'companion.voicePrepare':
+        return ok({ models: [{ model: 'tinyasr', bytes: 102_731_129, ready: true }] });
       case 'companion.transcribe': {
         // The demo has no model: each phrase comes back as the next line of a plausible ask.
         const text = DEMO_SPOKEN[this.demoSpoken++ % DEMO_SPOKEN.length]!;

@@ -62,8 +62,8 @@ export const COMPANION_HANDLERS = {
     return raised ? { opened: true } : { opened: false, why: `Beluga isn’t open on ${YOUR_COMPUTER}` };
   },
   'companion.icon': (s, sum) => needCompanion(s).icon(sum),
-  'companion.voice': (s) => needCompanion(s).voiceView(),
-  'companion.voicePrepare': (s, model) => needCompanion(s).voiceView(model),
+  'companion.voice': (s) => needCompanion(s).voiceView(callerOf()),
+  'companion.voicePrepare': (s) => needCompanion(s).voiceView(callerOf(), true),
   'companion.transcribe': (s, a) => needCompanion(s).transcribe(callerOf(), a),
   'companion.dictateStart': (s, language) => needCompanion(s).dictation(callerOf()).start(language),
   'companion.dictateHear': (s, id, b64) => needCompanion(s).dictation(callerOf()).hear(id, Buffer.from(b64, 'base64')),

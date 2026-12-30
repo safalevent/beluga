@@ -1,5 +1,4 @@
 import type { Underway } from '@beluga/shared/voice-phrases.js';
-import { VOICE_MODELS, type VoiceModelId, voiceKnows } from '@beluga/shared/voice-models.js';
 
 /**
  * The words of the phrase you're still saying, on the computer's own model: it's written down again
@@ -65,17 +64,4 @@ export class PhraseDraft {
     this.phrase++;
     return text;
   }
-}
-
-/**
- * Who writes the drafts, and in which language. Parakeet, when it's here and knows what you speak:
- * it takes a tenth of a second or less, where Whisper takes about one. `told`: the language Whisper
- * heard in this recording (with 'auto', nobody knows before that).
- */
-export function draftWith(a: { readonly model: VoiceModelId; readonly language: string; readonly told?: string | undefined; readonly parakeetHere: boolean }): { readonly model: VoiceModelId; readonly language: string } {
-  const told = a.told && /^[a-z]{2,3}$/.test(a.told) ? a.told : undefined;
-  const language = a.language === 'auto' ? (told ?? 'auto') : a.language;
-  if (a.model !== 'parakeet' && a.parakeetHere && language !== 'auto' && voiceKnows('parakeet', language)) return { model: 'parakeet', language };
-  // Knowing the language already, Whisper needn't listen for it again.
-  return { model: a.model, language: VOICE_MODELS[a.model].kind === 'whisper' ? language : a.language };
 }

@@ -1,197 +1,197 @@
-import { createWriteStream, mkdirSync } from 'node:fs';
-import { rename, rm, stat } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { createReadStream, createWriteStream } from 'node:fs';
+import { mkdir, rename, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { type VoiceModelId, VOICE_MODEL_IDS, VOICE_MODELS, voiceKnows } from '../shared/voice-models.js';
 import type { VoiceMacView } from '../companion/protocol.js';
+import { unknownLanguage, whyMissed } from '../shared/voice-missed.js';
+import { type TinyAsrPin, TINYASR_BYTES, TINYASR_FILES, TINYASR_FOLDER, TINYASR_LANGUAGES, VOICE_MODELS, voiceKnows } from '../shared/voice-models.js';
 import { belugaHome } from './home.js';
-import { type VoiceContext, VoiceEngine } from './voice-engine.js';
-import { VoiceGpu } from './voice-gpu.js';
+import { DamagedModel, TinyAsr, type TinyAsrFiles } from './tinyasr.js';
+import { removeVoiceLeftovers, voiceLeftovers } from './voice-leftovers.js';
 import { ASSISTANT_TITLE, THE_COMPUTER } from '../shared/assistant.js';
 
 /**
- * Your Mac writes down what you said (BLG-140, BLG-144): on the phone (it `put`s the WAV and calls
- * companion.transcribe) or in the Mac app (voice.transcribe); the Mac runs Whisper Turbo or Parakeet on its GPU (whisper.cpp
- * through @fugood/whisper.node; on Linux and Windows voice-engine.ts finds what's fastest) and
- * gives the words back. The audio is deleted once it's written down, and goes nowhere else. A model comes the first time the phone asks for it, into
- * ~/.beluga/voice (part file first, so one cut short never looks ready).
+ * This computer writes down what you said (BLG-140, BLG-144, BLG-1936): on the phone (it `put`s the WAV
+ * and calls companion.transcribe), in the desktop app (voice.transcribe) or in a call. TinyASR does it, on the
+ * processor, in English, Turkish and Italian (tinyasr.ts). The audio is deleted once it's written down, and goes
+ * nowhere else. The model comes the first time it's asked for, into ~/.beluga/voice: each file to a part
+ * file first, and only one with the right hash gets its name.
  */
 
-interface Engine {
-  initWhisper(o: { filePath: string; useGpu?: boolean }): Promise<VoiceContext>;
-  initParakeet(o: { filePath: string; useGpu?: boolean }): Promise<VoiceContext>;
-}
-
-/** A model stays loaded this long after it last wrote something down (Turbo holds about 1 GB). */
+const MODEL = VOICE_MODELS.tinyasr;
+const BYTES = TINYASR_BYTES;
+/** The model stays loaded this long after it last wrote something down. */
 const IDLE_MS = 3 * 60_000;
 
-export class MacVoice {
-  private readonly getting = new Map<VoiceModelId, { got: number; done: Promise<void> }>();
-  private readonly failed = new Map<VoiceModelId, string>();
-  private readonly loaded = new Map<VoiceModelId, { ctx: Promise<VoiceContext>; idle?: ReturnType<typeof setTimeout> }>();
-  /** Not a Mac: the models run in a process of their own, on what's fastest there. */
-  private elsewhere: VoiceEngine | undefined;
-  /** What each loaded model runs on: a card's name, or 'cpu'. */
-  private readonly on = new Map<VoiceModelId, string>();
-  /** One at a time: whisper.cpp takes the GPU whole. */
+/** What writes it down (a test stands in for it). */
+export type VoiceWriter = Pick<TinyAsr, 'load' | 'write' | 'close'>;
+export interface Transcript {
+  readonly text: string;
+  readonly language?: string;
+  readonly ms: number;
+  /** Something was said, and it isn't written down: why, in words for whoever spoke. With `language`, it was in one it doesn't know. */
+  readonly missed?: { readonly why: string; readonly language?: string };
+}
+
+export class LocalVoice {
+  private getting: { got: number; done: Promise<void> } | undefined;
+  private failed: string | undefined;
+  private readonly writer: VoiceWriter;
+  private idle: ReturnType<typeof setTimeout> | undefined;
+  /** One at a time: it has one thread. */
   private queue: Promise<unknown> = Promise.resolve();
 
   constructor(
-    /** ~/.beluga/voice, asked for only when a model is (so making one touches nothing). */
+    /** ~/.beluga/voice, asked for only when the model is (so making one touches nothing). */
     private readonly dirOf: () => string,
-    private readonly engine: () => Promise<Engine> = async () =>
-      process.platform === 'darwin' ? ((await import('@fugood/whisper.node')) as unknown as Engine) : (this.elsewhere ??= new VoiceEngine(() => path.join(this.dirOf(), 'engine.json'), { gpu: () => this.gpu.use() })),
+    makeWriter: (files: () => TinyAsrFiles) => VoiceWriter = (files) => new TinyAsr(files),
     private readonly download: (url: string, to: string, onBytes: (n: number) => void) => Promise<void> = fetchTo,
-    private readonly gpu: VoiceGpu = new VoiceGpu(() => path.join(dirOf(), 'gpu'), download),
-  ) {}
-
-  private file(model: VoiceModelId): string {
-    return path.join(this.dirOf(), VOICE_MODELS[model].files.mac!.name);
+    private readonly pins: readonly TinyAsrPin[] = TINYASR_FILES,
+  ) {
+    this.writer = makeWriter(() => this.files());
   }
 
-  private async ready(model: VoiceModelId): Promise<boolean> {
-    const want = VOICE_MODELS[model].files.mac?.bytes;
-    const s = await stat(this.file(model)).catch(() => undefined);
-    return want !== undefined && s?.size === want;
+  private folder(): string {
+    return path.join(this.dirOf(), TINYASR_FOLDER);
   }
 
-  /** The Mac's models: which are here, which are coming and how far. */
+  private files(): TinyAsrFiles {
+    const of = (what: TinyAsrPin['for']) => {
+      const pin = this.pins.find((p) => p.for === what)!;
+      return { path: path.join(this.folder(), pin.name), sha256: pin.sha256 };
+    };
+    return { vad: of('speech'), lid: of('language'), languages: Object.fromEntries(TINYASR_LANGUAGES.map((l) => [l, of(l)])) };
+  }
+
+  private async missing(): Promise<TinyAsrPin[]> {
+    const here = await Promise.all(this.pins.map((p) => stat(path.join(this.folder(), p.name)).then((s) => s.size === p.bytes, () => false)));
+    return this.pins.filter((_, i) => !here[i]);
+  }
+
+  /** The model here: ready, or coming and how far. */
   async status(): Promise<VoiceMacView> {
-    const models: VoiceMacView['models'] = [];
-    for (const id of VOICE_MODEL_IDS) {
-      const f = VOICE_MODELS[id].files.mac;
-      if (!f) continue;
-      const g = this.getting.get(id);
-      const failed = this.failed.get(id);
-      models.push({ model: id, bytes: f.bytes, ready: await this.ready(id), ...(g ? { progress: Math.min(1, g.got / f.bytes) } : {}), ...(failed && !g ? { error: failed } : {}), ...(this.on.has(id) ? { on: this.on.get(id)! } : {}) });
-    }
-    const gpu = this.gpu.view();
-    return { models, ...(gpu ? { gpu } : {}) };
+    const ready = !(await this.missing()).length;
+    const g = this.getting;
+    return { models: [{ model: MODEL.id, bytes: BYTES, ready, ...(g ? { progress: Math.min(1, g.got / BYTES) } : {}), ...(this.failed && !g && !ready ? { error: this.failed } : {}) }] };
   }
 
-  /** Get graphics card support (Settings › Voice, on Linux and Windows): the models run on it from the next words on. */
-  async getGpu(): Promise<VoiceMacView> {
-    void this.gpu
-      .get()
-      .then(() => this.reload())
-      .catch(() => {});
+  /** Get it now → where it stands. One that's here is loaded, so the first words don't wait for it. */
+  async prepare(language = 'auto'): Promise<VoiceMacView> {
+    if ((await this.missing()).length) void this.get().catch(() => {});
+    else
+      void this.writer
+        .load(voiceKnows(MODEL.id, language) ? language : 'auto')
+        .catch((e: unknown) => this.mend(e))
+        .finally(() => this.letGoLater());
     return this.status();
   }
 
-  /** The loaded models go once nobody's words wait for them, and load again where they now run best. */
-  private reload(): Promise<unknown> {
-    return (this.queue = this.queue.then(() => this.close()).catch(() => {}));
-  }
-
-  /** Get a model now (the phone's Settings, or its first use) → where they all stand. One that's here is loaded, so the first words don't wait for it. */
-  async prepare(model: VoiceModelId): Promise<VoiceMacView> {
-    if (await this.ready(model))
-      void this.context(model)
-        .then(() => this.letGoLater(model))
-        .catch(() => {});
-    else void this.fetchModel(model).catch(() => {});
-    return this.status();
-  }
-
-  private fetchModel(model: VoiceModelId): Promise<void> {
-    const f = VOICE_MODELS[model].files.mac;
-    if (!f) return Promise.reject(new Error(`${VOICE_MODELS[model].label} doesn’t run on ${THE_COMPUTER}`));
-    const on = this.getting.get(model);
-    if (on) return on.done;
+  private get(): Promise<void> {
+    if (this.getting) return this.getting.done;
     const g = { got: 0, done: Promise.resolve() };
-    g.done = (async () => {
-      if (await this.ready(model)) return;
-      mkdirSync(this.dirOf(), { recursive: true, mode: 0o700 });
-      const part = `${this.file(model)}.part`;
-      await rm(part, { force: true });
-      await this.download(f.url, part, (n) => (g.got += n));
-      if ((await stat(part)).size !== f.bytes) {
-        await rm(part, { force: true });
-        throw new Error(`${VOICE_MODELS[model].label} came incomplete; try again`);
-      }
-      await rename(part, this.file(model));
-    })()
+    g.done = this.fetchMissing((n) => (g.got += n))
       .then(
-        () => void this.failed.delete(model),
+        () => void (this.failed = undefined),
         (e: unknown) => {
-          this.failed.set(model, e instanceof Error ? e.message : String(e));
+          this.failed = (e instanceof Error ? e.message : String(e)).slice(0, 300);
           throw e;
         },
       )
-      .finally(() => this.getting.delete(model));
-    this.getting.set(model, g);
+      .finally(() => (this.getting = undefined));
+    this.getting = g;
     return g.done;
   }
 
-  private context(model: VoiceModelId): Promise<VoiceContext> {
-    const had = this.loaded.get(model);
-    if (had) {
-      if (had.idle) clearTimeout(had.idle);
-      return had.ctx;
+  private async fetchMissing(onBytes: (n: number) => void): Promise<void> {
+    const missing = await this.missing();
+    onBytes(this.pins.filter((p) => !missing.includes(p)).reduce((n, p) => n + p.bytes, 0));
+    await mkdir(this.folder(), { recursive: true, mode: 0o700 });
+    for (const pin of missing) {
+      const file = path.join(this.folder(), pin.name);
+      const part = `${file}.part`;
+      try {
+        await rm(part, { force: true });
+        await this.download(pin.url, part, onBytes);
+        if ((await sha256(part)) !== pin.sha256) throw new Error(`${MODEL.label} came damaged; try again`);
+        await rename(part, file);
+      } finally {
+        await rm(part, { force: true });
+      }
     }
-    if (this.gpu.outdated()) void this.getGpu();
-    const filePath = this.file(model);
-    const ctx = this.engine().then((e) => (VOICE_MODELS[model].kind === 'parakeet' ? e.initParakeet({ filePath, useGpu: true }) : e.initWhisper({ filePath, useGpu: true })));
-    ctx.catch(() => this.loaded.delete(model));
-    this.loaded.set(model, { ctx });
-    return ctx;
   }
 
-  private letGoLater(model: VoiceModelId): void {
-    const l = this.loaded.get(model);
-    if (!l) return;
-    if (l.idle) clearTimeout(l.idle);
-    l.idle = setTimeout(() => {
-      this.loaded.delete(model);
-      void l.ctx.then((c) => c.release()).catch(() => {});
-    }, IDLE_MS);
-    l.idle.unref?.();
+  /** A damaged file goes, and comes again. */
+  private async mend(e: unknown): Promise<void> {
+    if (!(e instanceof DamagedModel)) return;
+    await rm(e.file, { force: true });
+    void this.get().catch(() => {});
+  }
+
+  private letGoLater(): void {
+    if (this.idle) clearTimeout(this.idle);
+    this.idle = setTimeout(() => void this.queue.then(() => this.writer.close()).catch(() => {}), IDLE_MS);
+    this.idle.unref?.();
+  }
+
+  private async mustBeHere(): Promise<void> {
+    if (!(await this.missing()).length) return;
+    void this.get().catch(() => {});
+    throw new Error(`${ASSISTANT_TITLE} is still getting ${MODEL.label} (${Math.round(((this.getting?.got ?? 0) / BYTES) * 100)}%)`);
   }
 
   /**
-   * The words in a WAV the phone sent (deleted after, whatever happens) → { text, language? }.
-   * A model that isn't here yet starts coming, and this says how far it is.
+   * The words in a WAV (deleted after, whatever happens). Silence has none (''); speech that can't be written
+   * down says so (`missed`), and is never left out silently. `hint`: with 'auto', the language to take when a word is too short to tell.
    */
-  async transcribe(audio: string, a: { model: VoiceModelId; language: string; prompt?: string | undefined }): Promise<{ text: string; language?: string; ms: number }> {
+  async transcribe(audio: string, a: { readonly language: string; readonly hint?: string | undefined }): Promise<Transcript> {
     try {
-      const m = VOICE_MODELS[a.model];
-      if (!m.files.mac) throw new Error(`${m.label} doesn’t run on ${THE_COMPUTER}`);
-      if (!voiceKnows(a.model, a.language)) throw new Error(`${m.label} doesn’t know that language`);
-      if (!(await this.ready(a.model))) {
-        void this.fetchModel(a.model).catch(() => {});
-        const g = this.getting.get(a.model);
-        const pct = g ? Math.round((g.got / m.files.mac.bytes) * 100) : 0;
-        throw new Error(`${ASSISTANT_TITLE} is still getting ${m.label} (${pct}%)`);
-      }
+      if (!voiceKnows(MODEL.id, a.language)) return { text: '', ms: 0, missed: { why: unknownLanguage(a.language), language: a.language } };
+      await this.mustBeHere();
       const run = this.queue.then(async () => {
         const t = Date.now();
-        const ctx = await this.context(a.model);
         try {
-          // Parakeet tells the language itself; Whisper takes one ('auto': it tells), and the words
-          // before this phrase as its prompt (BLG-160), so names and style carry across phrases.
-          const r = await ctx.transcribe(audio, m.kind === 'whisper' ? { language: a.language, ...(a.prompt ? { prompt: a.prompt } : {}) } : {}).promise;
-          if (ctx.on) this.on.set(a.model, ctx.on);
-          return { text: r.result.trim(), ...(r.language ? { language: r.language } : {}), ms: Date.now() - t };
+          if (this.idle) clearTimeout(this.idle);
+          return { said: await this.writer.write(audio, a.language, a.hint), ms: Date.now() - t };
         } finally {
-          this.letGoLater(a.model);
+          this.letGoLater();
         }
       });
       this.queue = run.catch(() => {});
-      return await run;
+      const { said, ms } = await run;
+      if (said.missed === 'language') return { text: '', ms, missed: { why: whyMissed(said), language: said.language! } };
+      if (said.missed) return { text: '', ms, missed: { why: whyMissed(said) } };
+      return { text: said.text, ...(said.language ? { language: said.language } : {}), ms };
+    } catch (e) {
+      await this.mend(e);
+      throw e instanceof DamagedModel ? new Error(`${MODEL.label} was damaged on ${THE_COMPUTER}: ${ASSISTANT_TITLE} is getting it again`) : e;
     } finally {
       await rm(audio, { force: true });
     }
   }
 
-  /** The daemon stops: let go of the models. */
-  async close(): Promise<void> {
-    for (const [id, l] of [...this.loaded]) {
-      if (l.idle) clearTimeout(l.idle);
-      this.loaded.delete(id);
-      await l.ctx.then((c) => c.release()).catch(() => {});
-    }
+  /**
+   * Beluga started: a computer that had Whisper or Parakeet gets TinyASR in their place, and only once it's
+   * here do their files go. Without a connection they wait for the next start.
+   */
+  async moveOver(): Promise<void> {
+    if (!(await voiceLeftovers(this.dirOf())).length) return;
+    await this.get();
+    await removeVoiceLeftovers(this.dirOf());
   }
+
+  /** The daemon stops: let go of the model. */
+  async close(): Promise<void> {
+    if (this.idle) clearTimeout(this.idle);
+    await this.writer.close();
+  }
+}
+
+async function sha256(file: string): Promise<string> {
+  const hash = createHash('sha256');
+  await pipeline(createReadStream(file), hash);
+  return hash.digest('hex');
 }
 
 /** A file from the web, counting bytes as they come. */
@@ -207,8 +207,8 @@ async function fetchTo(url: string, to: string, onBytes: (n: number) => void): P
   await pipeline(Readable.fromWeb(res.body as never), count, createWriteStream(to, { mode: 0o600 }));
 }
 
-let shared: MacVoice | undefined;
-/** The one MacVoice of this daemon: the phone and the Mac app share its loaded model and its queue. */
-export function sharedVoice(): MacVoice {
-  return (shared ??= new MacVoice(() => path.join(belugaHome(), 'voice')));
+let shared: LocalVoice | undefined;
+/** The one of this daemon: the phone and the desktop app share its loaded model and its queue. */
+export function sharedVoice(): LocalVoice {
+  return (shared ??= new LocalVoice(() => path.join(belugaHome(), 'voice')));
 }

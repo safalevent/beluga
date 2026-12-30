@@ -91,13 +91,12 @@ describe.skipIf(process.platform === 'win32')('a dictation that gives no words',
     expect(said).toEqual([expect.stringMatching(/opened but did not listen: microphone/)]);
   });
 
-  it('listened and returned nothing, without the words in the log', async () => {
+  it('its hook brings nothing back: the words on its screen stand in, and never reach the log', async () => {
     const voice = voiceWith("box '' ''\nkey\nbox 'my secret words' '● REC · tap to send'\nkey\nbox 'my secret words' ''");
     const { id } = await voice.start('en');
     expect(voice.words(id)).toEqual({ text: 'my secret words', listening: true });
-    expect(await voice.stop(id)).toEqual({ text: '', why: 'failed' });
+    expect(await voice.stop(id)).toEqual({ text: 'my secret words' });
     voice.cancel();
-    expect(said).toEqual([expect.stringMatching(/listened for .* returned nothing: its words did not come back/)]);
     expect(said.join()).not.toContain('secret');
   }, 15_000);
 });
@@ -106,7 +105,7 @@ describe('who writes it down', () => {
   it('stays on the computer when you picked its model, another microphone, or a language Claude doesn’t know', () => {
     const its = { model: 'suggested', mic: '', language: 'auto', locale: 'tr-TR' };
     expect(triesClaude(its)).toBe(true);
-    expect(triesClaude({ ...its, model: 'whisper-turbo' })).toBe(false);
+    expect(triesClaude({ ...its, model: 'tinyasr' })).toBe(false);
     expect(triesClaude({ ...its, mic: 'usb' })).toBe(false);
     expect(triesClaude({ ...its, model: 'claude', language: 'zh' })).toBe(false);
     expect([claudeVoiceLanguage('auto', 'tr-TR'), claudeVoiceLanguage('auto', 'zh-CN'), claudeVoiceLanguage('de', 'tr-TR')]).toEqual(['tr', 'en', 'de']);

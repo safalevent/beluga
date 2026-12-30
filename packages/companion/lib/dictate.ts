@@ -1,19 +1,19 @@
 /**
  * What the Ask sheet's microphone does with sound and words (lib/voice.ts), kept free of React and
- * native modules so it can be tested. The phone records 16 kHz mono 16-bit PCM, the on-device
- * Whisper model writes it down, and the words go into the field after what's already there.
+ * native modules so it can be tested. The phone records 16 kHz mono 16-bit PCM, the voice
+ * model writes it down, and the words go into the field after what's already there.
  */
 
-/** Whisper's sample rate: what the phone records at. */
+/** What the phone records at, and the voice model takes. */
 export const SAMPLE_RATE = 16_000;
 /** The longest one recording runs before it stops by itself (2 minutes). */
 export const MAX_SECONDS = 120;
 export const MAX_BYTES = SAMPLE_RATE * 2 * MAX_SECONDS;
 
-/** Whisper's own notes on the sound, not words you said: [BLANK_AUDIO], (music), [ Silence ], ♪. */
+/** A model's own notes on the sound, not words you said: [BLANK_AUDIO], (music), [ Silence ], ♪. */
 const NOISE = /\[[^\]]*\]|\([^)]*\)|\*[^*]*\*|[♪♫]+/g;
 
-/** What Whisper wrote, as words for the field ('' when you said nothing). */
+/** What the model wrote, as words for the field ('' when you said nothing). */
 export function cleanTranscript(raw: string): string {
   return raw.replace(NOISE, ' ').replace(/\s+/g, ' ').trim();
 }
@@ -81,7 +81,7 @@ export function wavOf(pcm: Uint8Array): Uint8Array {
   return out;
 }
 
-/** Floats in [-1, 1] → 16-bit PCM, little-endian (what whisper.rn and wavOf take). */
+/** Floats in [-1, 1] → 16-bit PCM, little-endian (what the voice model and wavOf take). */
 export function pcm16(samples: ArrayLike<number>): Uint8Array {
   const out = new Uint8Array(samples.length * 2);
   const v = new DataView(out.buffer);

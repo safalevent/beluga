@@ -9,7 +9,7 @@ import type { LiveDictation } from './live-dictation';
  * One time speaking into the phone (BLG-160, BLG-161), the same on the phone and in the web build:
  * the recording is cut at your pauses (src/shared/voice-phrases.ts) and each phrase is written down
  * at once, in order, while you keep talking (on your Mac, or on the phone: the platform's `write`),
- * with the words before as Whisper's prompt. When you stop, the last phrase is written and the
+ * with the words before as the prompt an older computer's Whisper takes. When you stop, the last phrase is written and the
  * words go into the box to edit (■), or are sent as you said them (↑).
  *
  * The microphone opens at the tap, while the model gets ready (or comes, the first time): what's said

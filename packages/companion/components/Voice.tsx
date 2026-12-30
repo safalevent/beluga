@@ -3,7 +3,7 @@ import { Mic, Square } from 'lucide-react-native';
 import { type ComponentRef, useEffect, useRef, useState } from 'react';
 import { Platform, ScrollView, View } from 'react-native';
 import Animated, { cancelAnimation, Easing, FadeIn, FadeOut, interpolate, interpolateColor, LinearTransition, type SharedValue, useAnimatedStyle, useDerivedValue, useReducedMotion, useSharedValue, withDelay, withRepeat, withSequence, withSpring, withTiming } from 'react-native-reanimated';
-import { VOICE_MODELS, type VoiceModelId, voiceSize } from '../../../src/shared/voice-models';
+import { TINYASR_BYTES, VOICE_MODELS, type VoiceModelId, voiceSize } from '../../../src/shared/voice-models';
 import type { Phrase, VoiceSession, VoiceView } from '../lib/voice-session';
 import { alpha, color, ink, scheme, spring, tint } from '../lib/theme';
 import { haptic, Press, T } from './ui';
@@ -177,10 +177,9 @@ function Line({ view }: { readonly view: Extract<VoiceView, { phase: 'listening'
 }
 /** A model coming to the phone, and how far it is. You can speak meanwhile: the words wait for it. */
 function Getting({ model, progress, kept }: { readonly model: VoiceModelId; readonly progress: number; readonly kept?: boolean }) {
-  const f = VOICE_MODELS[model].files.phone;
   return (
     <View style={{ flex: 1, gap: 6 }}>
-      <T v="caption" numberOfLines={1}>{`${kept ? 'Your words wait for' : 'Getting'} ${VOICE_MODELS[model].label}${f ? ` · ${voiceSize(f.bytes)}, once` : ''}`}</T>
+      <T v="caption" numberOfLines={1}>{`${kept ? 'Your words wait for' : 'Getting'} ${VOICE_MODELS[model].label} · ${voiceSize(TINYASR_BYTES)}, once`}</T>
       <View style={{ height: 4, borderRadius: 2, backgroundColor: color.sunken, overflow: 'hidden' }}>
         <Animated.View layout={LinearTransition} style={{ width: `${Math.round(progress * 100)}%`, height: 4, borderRadius: 2, backgroundColor: ink.lavender }} />
       </View>
