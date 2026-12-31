@@ -145,7 +145,7 @@ The agent makes a view with `mcp__beluga_view__show`. It gives the element as JS
 
 The agent puts the token on its own line where the view belongs, and Beluga swaps in the block. A view the agent didn't place goes at the end of the answer. A token with no view behind it (one the agent wrote by hand) is dropped with its line, never shown as text; a token in code (`` `[[view:9]]` ``, a fenced block) is the agent writing about one and stays as it is (BLG-182). `show` also draws [graphs](graphs.md) (`"type": "graph"`).
 
-A picture isn't a view: the agent shows a screenshot or a GIF it made as a Markdown image with its absolute path (`![Login page](/Users/…/.beluga/scratch/01-login.png)`). Your own agent's answers show it as a thumbnail; the file's bytes go to the window as they are, so a GIF plays (png, jpg, gif, webp, svg, up to 10 MB). Others in the room see its name.
+A picture isn't a view: the agent shows a screenshot or a GIF it made as a Markdown image with its absolute path (`![Login page](/Users/…/.beluga/scratch/01-login.png)`). Your own agent's answers show it as a thumbnail; the file's bytes go to the window as they are, so a GIF plays (png, jpg, gif, webp, svg, up to 10 MB). A video shows the same way, with a play button (mp4, m4v, mov, webm, up to 64 MB). Others in the room see its name.
 
 Asking: a command source asks like Bash. A file, folder or SQLite file outside the shared folders asks like Read. Data, a database query or a plain web address just runs.
 

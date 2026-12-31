@@ -331,7 +331,13 @@ export const FsFetchBody = z.object({
   offset: z.number().int().min(0),
   /** At most this many bytes (BLG-1373; a host that says `range` in its tree caps). Unset: a whole piece. */
   length: z.number().int().min(1).max(CHUNK_BYTES).optional(),
+  /** A small preview of this picture will do (BLG-1968): answered whole, in one piece. An older owner sends the picture itself. */
+  preview: z.boolean().optional(),
 });
+
+/** What a preview was made from: the picture's own size in bytes, and in pixels when its file tells. */
+export const PicturePreview = z.object({ mime: z.enum(['image/jpeg', 'image/png', 'image/gif', 'image/webp']), size: z.number().int().min(0), w: z.number().int().min(1).optional(), h: z.number().int().min(1).optional() });
+export type PicturePreview = z.infer<typeof PicturePreview>;
 
 export const FsChunkBody = z.object({
   kind: z.literal('fs_chunk'),
@@ -343,6 +349,8 @@ export const FsChunkBody = z.object({
   total: z.number().int().min(0).optional(),
   /** SHA-256 of this piece (BLG-1294): a damaged piece is asked for again. */
   sha: z.string().regex(/^[0-9a-f]{64}$/).optional(),
+  /** These bytes are a preview (`total`: the preview's length), not the picture itself. */
+  preview: PicturePreview.optional(),
   error: z.string().optional(),
 });
 

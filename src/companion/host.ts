@@ -1016,6 +1016,8 @@ export class CompanionHost {
       // Steer and Queue in Your Mac's topic: the plain chat the phone shows there, never a new one.
       if (typeof channel === 'string' && to !== channel) args = [args[0], { ...(args[1] as object), channel: to }, ...args.slice(2)];
     }
+    // Stop names a chat as the phone shows it too: one of Your Mac's is the plain chat it goes on in.
+    if (method === 'host.stopRun' && typeof args[0] === 'string') args = [phoneChannel(this.state(), args[0]), ...args.slice(1)];
     const out = await this.opts.call(link.clientId, method, args);
     // What a sentinel keeps (BLG-392): each run's file and each metric's history (as CSV) as a ref the phone streams.
     if (method === 'sentinel.dataList' && out.ok) return { ok: true, value: this.withDataRefs(String(args[0]), out.value as SentinelData) };

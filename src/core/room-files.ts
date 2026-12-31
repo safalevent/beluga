@@ -1,12 +1,15 @@
 import { createHash } from 'node:crypto';
 import { randomUUID } from 'node:crypto';
+import { stat } from 'node:fs/promises';
 import path from 'node:path';
-import { type BodyInput, type BodyOf, CHUNK_BYTES, type FsEntry, MAX_FILE_BYTES } from '../protocol.js';
+import { type BodyInput, type BodyOf, CHUNK_BYTES, type FsEntry, MAX_FILE_BYTES, type PicturePreview } from '../protocol.js';
 import { FIRST_RANGE, type RangeOptions, type TextRange } from '../shared/text-range.js';
 import { parseLocation } from './mentions.js';
 import { type ShareService, isSecretPath } from './shares.js';
 import { type Location, type Store, peerName } from './store.js';
-import { DEFAULT_DOWNLOAD_DIR, downloadFile, fetchBytes } from './downloads.js';
+import { DEFAULT_DOWNLOAD_DIR, type FetchedPicture, downloadFile, fetchBytes, fetchPicture } from './downloads.js';
+import { sizeInFile } from '../image/size.js';
+import { PREVIEW_PX, smallPicture } from '../machines/previews.js';
 import { MAX_IMAGE_BYTES, isImagePath } from '../image/decode.js';
 import { decodeImageAsync } from '../image/decode-async.js';
 
@@ -222,12 +225,32 @@ export class RoomFiles {
     // A picture, PDF or video shown is watched like a text file read (fs_read): written again, it's read again.
     if (body.offset === 0) this.deps.shares.watchFile(body.share, body.path);
     try {
+      const small = body.preview && body.offset === 0 ? await this.previewOf(from, body) : undefined;
+      if (small) {
+        this.send({ kind: 'fs_chunk', reqId: body.reqId, ok: true, data: small.data.toString('base64'), offset: 0, total: small.data.length, preview: small.preview }, { to: from });
+        return;
+      }
       const { data, total } = await this.deps.shares.readChunk(body.share, body.path, body.offset, body.length ?? CHUNK_BYTES, from === this.selfId);
       if (body.offset === 0 && from !== this.selfId) this.system(`${peerName(this.store.getState(), from)} is downloading ${body.share}/${body.path}`);
       this.send({ kind: 'fs_chunk', reqId: body.reqId, ok: true, data: data.toString('base64'), offset: body.offset, total, sha: createHash('sha256').update(data).digest('hex') }, { to: from });
       if (from !== this.selfId) this.deps.served?.(from, body.share, body.path, body.offset + data.length, total);
     } catch (err) {
       this.send({ kind: 'fs_chunk', reqId: body.reqId, ok: false, error: errorText(err) }, { to: from });
+    }
+  }
+
+  /** A small preview of the picture asked for, or undefined when none can be made of it (its own bytes go then). */
+  private async previewOf(from: string, body: BodyOf<'fs_fetch'>): Promise<{ data: Buffer; preview: PicturePreview } | undefined> {
+    const file = await this.deps.shares.fileAt(body.share, body.path, from === this.selfId);
+    try {
+      const { size } = await stat(file);
+      const { b64, mime } = await smallPicture(file, PREVIEW_PX, size);
+      const data = Buffer.from(b64, 'base64');
+      // One piece is all a preview gets.
+      if (data.length > CHUNK_BYTES) return undefined;
+      return { data, preview: { mime: mime as PicturePreview['mime'], size, ...(await sizeInFile(file)) } };
+    } catch {
+      return undefined;
     }
   }
 
@@ -263,12 +286,20 @@ export class RoomFiles {
   /**
    * The bytes of an image a document shows (Markdown's `![](diagram.png)`) or of a PDF, fetched the
    * way the viewer fetches an image (the owner decides who may read it), and only those, only so big.
+   * `small`: a friend's picture may come as a small preview (`preview` says it did).
    */
-  async readImageFile(at: Location): Promise<{ mediaType: string; bytes: Buffer }> {
+  async readImageFile(at: Location, small = false): Promise<{ mediaType: string; bytes: Buffer; preview?: PicturePreview }> {
     const mediaType = DOC_IMAGE_TYPES[path.extname(at.path).toLowerCase()];
     if (!mediaType) throw new Error('Not an image');
     const max = mediaType === 'application/pdf' ? MAX_DOC_PDF_BYTES : mediaType.startsWith('video/') ? MAX_DOC_VIDEO_BYTES : MAX_DOC_IMAGE_BYTES;
-    return { mediaType, bytes: await fetchBytes(at, (to, b) => this.request(to, b), max) };
+    const { bytes, preview } = await this.picture(at, max, small && mediaType.startsWith('image/'));
+    return { mediaType: preview?.mime ?? mediaType, bytes, ...(preview ? { preview } : {}) };
+  }
+
+  /** A picture's bytes: yours read here, a friend's fetched in its turn. */
+  async picture(at: Location, max: number, small: boolean): Promise<FetchedPicture> {
+    const ask = <T>(to: string, b: BodyInput & { reqId: string }): Promise<T> => this.request<T>(to, b);
+    return at.owner === this.selfId ? { bytes: await fetchBytes(at, ask, max) } : fetchPicture(at, ask, max, small);
   }
 
   /**

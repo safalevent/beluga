@@ -941,7 +941,9 @@ export class FriendShares implements FriendSharing {
       if (body.kind === 'ws_diff') {
         if (!mine) return;
       } else if (!this.sharedWith(body.share, from) || !this.isPrivateShare(body.share)) {
-        // Only what's shared with them by name: never a folder you share with a room.
+        // Only what's shared with them by name: never a folder you share with a room. Said, so their screen doesn't wait for it.
+        const kind = body.kind === 'fs_list' ? 'fs_list_result' : body.kind === 'fs_read' ? 'fs_read_result' : body.kind === 'fs_fetch' ? 'fs_chunk' : undefined;
+        if (kind) this.courier.send(from, { k: 'body', b: { kind, reqId: body.reqId, ok: false, error: 'That folder is not shared with you' } }, { reliable: false });
         return;
       } else if (this.relay?.forward(from, body, frameId)) {
         // Kept on another computer of yours (or answered first there): passed there (BLG-1485).

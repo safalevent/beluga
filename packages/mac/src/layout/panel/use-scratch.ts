@@ -17,6 +17,9 @@ export const isMac = (of: ScratchOf): of is { readonly assistant: true; readonly
 export const keyOf = (of: ScratchOf): string => (isMac(of) ? `mac/${of.chat ?? ''}` : `${of.owner ?? ''}/${of.wsId}`);
 
 const POLL_MS = 1200;
+/** A friend's folder is asked over the link: less often, so looking at it costs their connection little. */
+const FRIEND_POLL_MS = 5000;
+const pollOf = (of: ScratchOf): number => (!isMac(of) && of.owner ? FRIEND_POLL_MS : POLL_MS);
 export interface Listing {
   readonly root: string;
   readonly dir: string;
@@ -70,8 +73,14 @@ export function useScratch(of: ScratchOf): Looked<Listing> {
   const notYours = useNotYours(of);
   const key = keyOf(of);
   const all = looksOf(api);
-  const subscribe = useCallback((told: () => void) => (notYours ? nothing : all.watch(key, () => lookIn(api, of), POLL_MS, told)), [all, key, notYours]);
+  const subscribe = useCallback((told: () => void) => (notYours ? nothing : all.watch(key, () => lookIn(api, of), pollOf(of), told)), [all, key, notYours]);
   return useSyncExternalStore(subscribe, () => (notYours ? null : shownOf(all, key)));
+}
+
+/** Why a folder on screen (useScratch) couldn't be looked in, while there's nothing of it to show. */
+export function useScratchWhy(of: ScratchOf): string | undefined {
+  const all = looksOf(useApi());
+  return all.why(keyOf(of));
 }
 
 /** Several folders' files, in the order given; a folder not looked at yet is undefined. */
@@ -82,7 +91,7 @@ export function useScratchMany(folders: readonly { readonly of: ScratchOf }[]): 
   const ofs = useMemo(() => folders.map((f) => f.of), [key]);
   const subscribe = useCallback(
     (told: () => void) => {
-      const stops = ofs.map((of) => all.watch(keyOf(of), () => lookIn(api, of), POLL_MS, told));
+      const stops = ofs.map((of) => all.watch(keyOf(of), () => lookIn(api, of), pollOf(of), told));
       return () => stops.forEach((stop) => stop());
     },
     [all, ofs],

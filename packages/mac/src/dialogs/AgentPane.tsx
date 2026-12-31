@@ -9,6 +9,8 @@ import { Icon } from '../components/Icon.js';
 import { Button, Dot } from '../components/ui.js';
 import { useApi, useApp } from '../lib/beluga.js';
 import { CopyCommand, LOCAL_MODELS_ID, useAgents } from '../onboarding/AgentsStep.js';
+import { AgentInstallLine } from '../onboarding/AgentInstall.js';
+import { AgentSignInLine } from '../onboarding/AgentSignIn.js';
 import { fixLabel } from '../onboarding/agent-setup.js';
 import { AcpAgentsSettings } from './AcpAgentsSettings.js';
 import { ChangeFilesRow, PodLooksRow, StartThreadsRow } from './AgentThreadsSettings.js';
@@ -26,11 +28,11 @@ const TONE: Record<RuntimeState, 'ok' | 'warn' | 'muted'> = { ready: 'ok', signe
 
 /**
  * Your agents (BLG-507): each one Beluga can run with where it stands on this Mac, and its one fix
- * (Sign In, Get Codex, Set Up…); Check Again asks them all now. The same rows as onboarding's.
+ * (Sign In, Install Codex, Set Up…); Check Again asks them all now. The same rows as onboarding's.
  */
 function AgentsGroup({ mine }: { mine: string }) {
   const api = useApi();
-  const { rows, checking, check, act } = useAgents();
+  const { rows, checking, check, act, installs, signIns } = useAgents();
   // Your other subscriptions too (the group below): Terminal says to press it after signing in to one.
   const checkAll = (): void => {
     void check();
@@ -48,20 +50,16 @@ function AgentsGroup({ mine }: { mine: string }) {
             </div>
             <div className={s.rowDetail}>
               {row.detail}
-              {row.fix === 'install' ? (
-                <>
-                  {' '}
-                  <CopyCommand className={s.agentCommand} runtime={row.id} />
-                </>
-              ) : null}
+              {row.fix === 'install' ? <AgentInstallLine id={row.id} installs={installs} command={<CopyCommand className={s.agentCommand} runtime={row.id} />} /> : null}
+              {row.fix === 'sign_in' ? <AgentSignInLine id={row.id} signIns={signIns} /> : null}
             </div>
           </div>
           <div className={s.control}>
             <Dot tone={row.state ? TONE[row.state] : 'muted'} />
-            {row.words}
-            {row.fix ? (
+            {installs.runOf(row.id)?.state === 'running' && row.fix === 'install' ? 'Installing' : row.words}
+            {row.fix && !(row.fix === 'install' && installs.runOf(row.id)?.state === 'running') && !(row.fix === 'sign_in' && signIns.going(row.id)) ? (
               <Button size="small" onClick={() => act(row)}>
-                {fixLabel(row)}
+                {row.fix === 'install' && installs.runOf(row.id)?.state === 'failed' ? 'Try Again' : fixLabel(row)}
               </Button>
             ) : null}
           </div>

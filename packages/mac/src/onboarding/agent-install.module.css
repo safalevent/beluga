@@ -1,0 +1,72 @@
+/* An agent's install, under its row's words. */
+.install {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  margin-top: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+.line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.step {
+  color: var(--text-2);
+}
+.error {
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.quiet {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  color: var(--text-2);
+  font-size: 12px;
+}
+.quiet + .quiet {
+  margin-left: 6px;
+}
+.quiet:hover {
+  color: var(--text);
+}
+.output {
+  align-self: stretch;
+  max-height: 160px;
+  margin: 0;
+  padding: 8px 10px;
+  overflow: auto;
+  border-radius: 8px;
+  background: var(--bg-hover);
+  color: var(--text-2);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 11px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.codeForm {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  max-width: 340px;
+}
+.code {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--bg-hover);
+  box-shadow: inset 0 0 0 0.5px var(--hairline-strong);
+  color: var(--text);
+  font-size: 12px;
+}

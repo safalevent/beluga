@@ -14,7 +14,7 @@ export interface Sink {
   drop(): void;
 }
 
-const EXT: Readonly<Record<string, string>> = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/gif': '.gif', 'image/webp': '.webp' };
+const EXT: Readonly<Record<string, string>> = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/gif': '.gif', 'image/webp': '.webp', 'application/pdf': '.pdf' };
 
 /** Pieces kept as base64, for a data: URI. */
 export function memorySink(): Sink {

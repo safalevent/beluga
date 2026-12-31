@@ -292,7 +292,8 @@ function onPath(file: string): void {
   if (!dirs.includes(dir)) process.env.PATH = [dir, ...dirs.filter(Boolean)].join(path.delimiter);
 }
 
-function live(file: string, args: readonly string[], env: Readonly<Record<string, string>>): Live {
+/** A program of this computer, read as it prints and written to. */
+export function live(file: string, args: readonly string[], env: Readonly<Record<string, string>>): Live {
   const child = spawn(file, [...args], { env: { ...process.env, ...env }, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
   const outs: Array<(text: string) => void> = [];
   const exits: Array<(code: number | null) => void> = [];

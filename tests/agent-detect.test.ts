@@ -1,4 +1,3 @@
-import { installCommand } from '../src/shared/agent-installs.js';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -119,18 +118,6 @@ describe('the runtimes as the pickers have them', () => {
     expect(script).toContain('pause');
     expect(script).not.toContain('#!/bin/sh');
     wb.stop();
-  });
-
-  it('Install runs the maker’s own installer on Windows, and leaves other systems and unknown agents to the page', async () => {
-    const pc = signInBench('win32');
-    expect(await pc.wb.agentInstall('codex')).toBe(true);
-    expect(readFileSync(pc.opened[0]!, 'utf8')).toContain(`\r\n${installCommand('codex', 'windows')}\r\n`);
-    expect(await pc.wb.agentInstall('local')).toBe(false);
-    pc.wb.stop();
-    const mac = signInBench('darwin');
-    expect(await mac.wb.agentInstall('codex')).toBe(false);
-    expect(mac.opened).toEqual([]);
-    mac.wb.stop();
   });
 });
 

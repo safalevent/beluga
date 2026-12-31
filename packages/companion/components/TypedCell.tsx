@@ -9,22 +9,34 @@ import { color, tint, type } from '../lib/theme';
 import { deltaCellOf, documentLook, personOf, progressOf, ratingOf, sparkOf } from '../../../src/shared/typed-cells';
 import { openOutput } from './Outputs';
 import { Spark } from './render/Inline';
+import { cellWords } from './tile-parts';
 import { haptic, Press } from './ui';
 
 type Table = NonNullable<DashboardTileView['table']>;
 export type Typed = NonNullable<Table['typed']>[number];
 type Cell = string | number | boolean | null;
 
+/** A cell as text, as wide as its column (also when it's empty: the cells after it stay under their headings). */
+export function PlainCell({ cell, kind, width }: { readonly cell: Cell; readonly kind?: string; readonly width: number }) {
+  return (
+    <Text numberOfLines={1} style={{ ...type.callout, width, paddingRight: 8, color: color.text, fontVariant: typeof cell === 'number' ? ['tabular-nums'] : undefined }}>
+      {cellWords(cell, kind)}
+    </Text>
+  );
+}
+
 /**
  * A kept table's typed cell on the phone (BLG-386), as the Mac draws it (BLG-381): a link opens, a
  * document or storage object is a chip that streams it from the Mac into the phone's viewer
  * (pictures and videos in the gallery, text in the reader, a page or a PDF on its own screen, and a
  * kind the phone doesn't show by what it is, with Open on your Mac); progress is a bar, a person their
- * initials, a rating its stars, a change green or rose, a status a badge. Nothing back: the plain cell.
+ * initials, a rating its stars, a change green or rose, a status a badge. Any other kind, or a value
+ * that isn't of its kind: the plain cell, so it always takes its column's width.
  */
 export function TypedCell({ typed, cell, ri, tb, width }: { readonly typed: Typed; readonly cell: Cell; readonly ri: number; readonly tb: Table; readonly width: number }) {
   const w = useComputerWords();
-  if (cell === null || cell === '') return null;
+  const plain = <PlainCell cell={cell} kind={typed.kind} width={width} />;
+  if (cell === null || cell === '') return plain;
   const text = typeof cell === 'string' ? cell : String(cell);
   const whole = typed.values[ri] ?? text;
   switch (typed.kind) {
@@ -33,7 +45,7 @@ export function TypedCell({ typed, cell, ri, tb, width }: { readonly typed: Type
         <Text numberOfLines={1} onPress={() => (haptic.tap(), void Linking.openURL(whole))} accessibilityRole="link" style={{ ...type.callout, width, color: color.info, textDecorationLine: 'underline' }}>
           {whole.replace(/^https?:\/\/(www\.)?/, '')}
         </Text>
-      ) : null;
+      ) : plain;
     case 'path':
       return (
         <Text numberOfLines={1} onPress={() => store.toast({ text: `On ${w.your}: ${whole}`, tone: 'info' })} style={{ ...type.mono, width, color: color.text2 }}>
@@ -45,7 +57,7 @@ export function TypedCell({ typed, cell, ri, tb, width }: { readonly typed: Type
     case 'storage': {
       const doc = typed.docs?.[ri];
       const metric = tb.metric;
-      if (!doc || !metric) return null;
+      if (!doc || !metric) return plain;
       return (
         <View style={{ width }}>
           <Press onPress={() => openDocument(doc, { sentinelId: metric.sentinelId, metric: metric.name, column: typed.key, value: whole, storage: typed.kind === 'storage' })} accessibilityLabel={`Open ${doc.name}`} style={{ alignSelf: 'flex-start', maxWidth: width - 6, flexDirection: 'row', alignItems: 'center', gap: 5, height: 26, paddingHorizontal: 9, borderRadius: 13, backgroundColor: tint.info }}>
@@ -59,7 +71,7 @@ export function TypedCell({ typed, cell, ri, tb, width }: { readonly typed: Type
     }
     case 'progress': {
       const share = progressOf(cell, typed.max);
-      if (share === undefined) return null;
+      if (share === undefined) return plain;
       return (
         <View style={{ width, flexDirection: 'row', alignItems: 'center', gap: 6, paddingRight: 8 }} accessibilityLabel={`${Math.round(share * 100)}%`}>
           <View style={{ flex: 1, height: 6, borderRadius: 3, backgroundColor: color.sunken, overflow: 'hidden' }}>
@@ -75,11 +87,11 @@ export function TypedCell({ typed, cell, ri, tb, width }: { readonly typed: Type
         <View style={{ width }}>
           <Spark values={values} w={Math.min(80, width - 8)} h={18} c={color.info} />
         </View>
-      ) : null;
+      ) : plain;
     }
     case 'delta': {
       const d = deltaCellOf(cell, typed.better === 'down' || typed.better === 'none' ? typed.better : 'up');
-      return d ? <Text style={{ ...type.callout, width, color: d.tone === 'good' ? color.ok : d.tone === 'bad' ? color.error : color.text3, fontVariant: ['tabular-nums'] }}>{d.text}</Text> : null;
+      return d ? <Text style={{ ...type.callout, width, color: d.tone === 'good' ? color.ok : d.tone === 'bad' ? color.error : color.text3, fontVariant: ['tabular-nums'] }}>{d.text}</Text> : plain;
     }
     case 'person': {
       const p = personOf(cell);
@@ -92,7 +104,7 @@ export function TypedCell({ typed, cell, ri, tb, width }: { readonly typed: Type
             {p.name}
           </Text>
         </View>
-      ) : null;
+      ) : plain;
     }
     case 'rating': {
       const r = ratingOf(cell, typed.max);
@@ -102,7 +114,7 @@ export function TypedCell({ typed, cell, ri, tb, width }: { readonly typed: Type
             <Star key={i} size={11} color={i < Math.round(r.value) ? color.warn : color.hairlineStrong} fill={i < Math.round(r.value) ? color.warn : 'transparent'} />
           ))}
         </View>
-      ) : null;
+      ) : plain;
     }
     case 'badge': {
       const tone = /fail|error|down|broken|reject|cancel/i.test(text) ? 'error' : /warn|pending|wait|slow|retry/i.test(text) ? 'warn' : /ok|done|pass|success|up|live|merged|active/i.test(text) ? 'ok' : undefined;
@@ -117,7 +129,7 @@ export function TypedCell({ typed, cell, ri, tb, width }: { readonly typed: Type
       );
     }
     default:
-      return null;
+      return plain;
   }
 }
 
@@ -127,7 +139,7 @@ export function ActionCell({ typed, row, tb, width }: { readonly typed: Typed; r
   const words = typed.button ?? 'Run';
   const metric = tb.metric;
   const keys = tb.keys;
-  if (!metric || !keys) return null;
+  if (!metric || !keys) return <View style={{ width }} />;
   const run = () => {
     // Cells the view cut short can't name the row: they're left out (the Mac checks what's left names one row).
     const sent: Record<string, Cell> = {};

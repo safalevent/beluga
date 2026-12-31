@@ -133,7 +133,7 @@ const plasticAbove = (dir: string): string | undefined => {
 const bench = (s: Session): Workbench | undefined => s.workbench;
 
 /** Pull a file from a friend's share through this session's connection. */
-const fetchShared = (s: Session): FetchShared => (at, max) => fetchBytes(at, s.files.request.bind(s.files), max);
+const fetchShared = (s: Session): FetchShared => (at, max, small) => s.files.picture(at, max, small === true);
 
 /** A terminal program started (or already running), by key; undefined when it couldn't start. */
 const started = (pty: { id: string } | undefined): string | undefined => pty?.id;
@@ -318,9 +318,9 @@ export const HANDLERS = {
     const image = s.store.getState().viewer?.image;
     return image ? { width: image.width, height: image.height, data: Buffer.from(image.data.buffer, image.data.byteOffset, image.data.byteLength).toString('base64') } : undefined;
   },
-  'files.readImageFile': async (s, at) => {
-    const { mediaType, bytes } = await s.files.readImageFile(at);
-    return { mediaType, data: bytes.toString('base64') };
+  'files.readImageFile': async (s, at, opts) => {
+    const { mediaType, bytes, preview } = await s.files.readImageFile(at, opts?.small === true);
+    return { mediaType, data: bytes.toString('base64'), ...(preview ? { preview } : {}) };
   },
   'files.version': (s, at) => s.files.fileVersion(at),
   'files.localImage': (_s, file, have) => readLocalImage(file, have),
@@ -519,6 +519,10 @@ export const HANDLERS = {
   'workbench.measureDisk': (s) => bench(s)?.measureDisk(),
   'workbench.checkAgents': async (s) => (await bench(s)?.checkAgents()) ?? s.store.getState().runtimes,
   'workbench.agentInstall': (s, runtime) => bench(s)?.agentInstall(runtime) ?? false,
+  'workbench.agentInstalls': async (s) => (await bench(s)?.agentInstalls()) ?? [],
+  'workbench.agentInstallStop': (s, runtime) => bench(s)?.agentInstallStop(runtime),
+  'workbench.agentSignIns': async (s) => (await bench(s)?.agentSignIns()) ?? [],
+  'workbench.agentSignInStep': (s, runtime, step) => bench(s)?.agentSignInStep(runtime, step),
   // The default subscription's, whose status its rows show.
   'workbench.agentSignIn': (s, runtime) => {
     const id = hasSubscriptions(runtime) ? s.subscriptions.chosen(runtime) : MAIN_SUBSCRIPTION;
@@ -593,9 +597,9 @@ export const HANDLERS = {
     return out.text;
   },
 
-  'attachments.read': async (s, owner, file) => {
-    const bytes = await readAttachment(owner, file, s.selfId, fetchShared(s));
-    return { mime: mediaTypeOf(file), size: bytes.byteLength, data: bytes.toString('base64') };
+  'attachments.read': async (s, owner, file, opts) => {
+    const { bytes, preview } = await readAttachment(owner, file, s.selfId, fetchShared(s), undefined, opts?.small === true);
+    return { mime: preview?.mime ?? mediaTypeOf(file), size: bytes.byteLength, data: bytes.toString('base64'), ...(preview ? { preview } : {}) };
   },
   'attachments.open': async (s, owner, file) => openWithSystem(await attachmentOnDisk(owner, file, s.selfId, fetchShared(s))),
 

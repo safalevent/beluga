@@ -231,6 +231,20 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
           ? {
               runtimeStatus: async (only?: readonly string[]) => (await import('../agent/runtime/registry.js')).runtimeStatuses({ signInEnv: (id) => subscriptions.defaultEnv(id), ...(only ? { only } : {}) }),
               signInCommand: async (id: string, its?: Readonly<Record<string, string>>) => (await import('../agent/runtime/registry.js')).signInCommand(id, its),
+              // Beluga brings Claude Code itself: signing in waits for it (its download may still run, or have failed at the start).
+              agentReady: async (id: string) => (id === 'claude' ? (await import('../agent/claude-code.js')).claudeCodeReady() : undefined),
+              agentSignIns: async (signedIn: () => Promise<unknown>) => {
+                const [{ AgentSignIns }, { live }, registry] = await Promise.all([import('../machines/agent-install/sign-in.js'), import('../machines/setup.js'), import('../agent/runtime/registry.js')]);
+                return new AgentSignIns({ how: registry.inAppSignIn, spawn: (file, args) => live(file, args, {}), signedIn: async () => (registry.forgetAgent(), signedIn()) });
+              },
+              agentInstalls: async (installed: (id: string) => Promise<unknown>) => {
+                const [{ AgentInstalls }, registry] = await Promise.all([import('../machines/agent-install/installer.js'), import('../agent/runtime/registry.js')]);
+                return new AgentInstalls({
+                  find: async (id) => registry.agentProgram(id),
+                  listed: async (id) => registry.listedInstall(id),
+                  installed: async (id) => (registry.addInstalled(id), installed(id)),
+                });
+              },
             }
           : opts.alsoRuntimes?.some((r) => r.status)
             ? { runtimeStatus: (only?: readonly string[]) => Promise.all(opts.alsoRuntimes!.filter((r) => r.status && (!only || only.includes(r.id))).map(async (r) => ({ id: r.id, ...(await r.status!()) }))) }

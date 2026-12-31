@@ -28,7 +28,7 @@ export function AgentPickerSheet({ topic, picker, visible, onClose }: { readonly
     const call =
       g.runtime === picker.runtime
         ? calls.setModel(topic, value, label)
-        : calls.setAgent(topic, g.isDefault && !value ? null : { runtime: g.runtime, label: g.label, ...(value ? { model: value } : {}) }, `${g.label} ${label}`);
+        : calls.setAgent(topic, { runtime: g.runtime, label: g.label, ...(value ? { model: value } : {}) }, `${g.label} ${label}`);
     void store.call(call, on ? { on } : {}).catch((e: Error) => store.toast({ text: e.message, tone: 'error' }));
   };
   return <AgentChoiceSheet title="Agent" caption="For this conversation, from your next message" picker={picker} visible={visible} onClose={onClose} onPick={pick} />;

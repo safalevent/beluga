@@ -1,12 +1,13 @@
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { runtimeMark } from '@beluga/shared/agent-marks.js';
 import { Icon } from '../components/Icon.js';
 import { ActionsDropdown, type ActionItem } from '../components/SpecMenu.js';
 import { Button, Dot, IconButton } from '../components/ui.js';
 import { useApi, useApp } from '../lib/beluga.js';
-import { keyPlatform } from '../lib/shortcuts-model.js';
 import { thisComputer } from '../lib/os-words.js';
 import { CopyCommand } from '../onboarding/AgentsStep.js';
+import { AgentInstallLine, useAgentInstalls } from '../onboarding/AgentInstall.js';
+import { AgentSignInLine, useAgentSignIns } from '../onboarding/AgentSignIn.js';
 import { agentRows } from '../onboarding/agent-setup.js';
 import { Group, Row } from './settings-controls.js';
 import s from './settings.module.css';
@@ -23,6 +24,8 @@ interface AgentView {
   readonly installed: boolean;
   readonly install?: string;
   readonly installCommand?: string;
+  /** Beluga can install it itself (unset: it can't, or an older Beluga there). */
+  readonly canInstall?: true;
 }
 
 /** One ACP Registry result (src/agent/runtime/acp/registry.ts RegistryHit). */
@@ -88,12 +91,27 @@ export function AcpAgentsSettings() {
   const load = async (): Promise<void> => {
     const [mine, more] = await Promise.all([api.acp.agents(), api.acp.catalog()]);
     setAdded((mine as { agents: AgentView[] }).agents);
-    setCatalog((more as { agents: AgentView[] }).agents);
+    // Antigravity is offered in Your agents, above.
+    setCatalog((more as { agents: AgentView[] }).agents.filter((a) => a.id !== 'antigravity'));
   };
   useEffect(() => {
     void load().catch(() => setAdded([]));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [api]);
+
+  const installs = useAgentInstalls(load);
+  const signIns = useAgentSignIns(load);
+  /** Not here yet: Install (with what it's doing under it), else its command to copy. */
+  const getIt = (a: AgentView) => {
+    if (!a.canInstall) return a.installCommand ? <CopyCommand className={s.agentCommand} command={a.installCommand} /> : null;
+    const state = installs.runOf(a.id)?.state;
+    return state === 'running' ? null : (
+      <Button size="small" onClick={() => installs.install(a.id)}>
+        {state === 'failed' ? 'Try Again' : 'Install'}
+      </Button>
+    );
+  };
+  const installLine = (a: AgentView) => (!a.installed && a.canInstall ? <AgentInstallLine id={a.id} installs={installs} command={a.installCommand ? <CopyCommand className={s.agentCommand} command={a.installCommand} /> : null} /> : null);
 
   const run = async (what: string, work: () => Promise<unknown>): Promise<void> => {
     setBusy(what);
@@ -156,30 +174,35 @@ export function AcpAgentsSettings() {
               <Icon name={runtimeMark(a.id)} size={16} />
               <Dot tone={at.tone} />
               {at.words}
-              {at.signIn ? (
-                <Button size="small" onClick={() => void api.workbench.agentSignIn(a.id)}>
+              {at.signIn && !signIns.going(a.id) ? (
+                <Button size="small" onClick={() => signIns.start(a.id)}>
                   Sign In
                 </Button>
               ) : null}
-              {!a.installed && a.installCommand ? <CopyCommand className={s.agentCommand} command={a.installCommand} /> : null}
+              {a.installed ? null : getIt(a)}
               <ActionsDropdown items={menu}>
                 <IconButton icon="more" label={`More for ${a.label}`} />
               </ActionsDropdown>
             </Row>
+            {installLine(a)}
+            {at.signIn ? <AgentSignInLine id={a.id} signIns={signIns} /> : null}
           </div>
         );
       })}
-      {catalog.length ? <Row label="Add an agent" detail="Beluga’s own list. Add one once its CLI is on this computer." /> : null}
+      {catalog.length ? <Row label="Add an agent" detail="Beluga’s own list. Install puts one here and adds it." /> : null}
       {shownCatalog.map((a) => (
-        <Row key={a.id} name label={a.label} detail={a.installed ? `On ${thisComputer()}${a.description ? ` · ${a.description}` : ''}` : a.installCommand ? `Not on ${thisComputer()} yet${keyPlatform() === 'windows' && a.installCommand.startsWith('npm ') ? ' · needs Node.js (nodejs.org)' : ''}` : (a.install ?? `Not on ${thisComputer()} yet`)}>
+        <Fragment key={a.id}>
+        <Row name label={a.label} detail={a.installed ? `On ${thisComputer()}${a.description ? ` · ${a.description}` : ''}` : a.installCommand ? `Not on ${thisComputer()} yet` : (a.install ?? `Not on ${thisComputer()} yet`)}>
           {a.installed ? (
             <Button size="small" disabled={Boolean(busy)} onClick={() => void run(a.id, () => api.acp.add(a.id))}>
               {busy === a.id ? 'Adding…' : 'Add'}
             </Button>
-          ) : a.installCommand ? (
-            <CopyCommand className={s.agentCommand} command={a.installCommand} />
-          ) : null}
+          ) : (
+            getIt(a)
+          )}
         </Row>
+        {installLine(a)}
+        </Fragment>
       ))}
       {catalog.length > FIRST && !all ? (
         <Row label={`${catalog.length - FIRST} more`} detail={catalog.slice(FIRST).map((a) => a.label).join(', ')}>

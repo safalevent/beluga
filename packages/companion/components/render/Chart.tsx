@@ -145,13 +145,17 @@ export function ChartView({ view, columns, rows, tall, fit }: { readonly view: V
               </G>
             ))
           : null}
-        {data.map((r, i) =>
-          i % every === 0 ? (
-            <SvgText fontFamily={svgFont} key={i} x={X(i)} y={h - 6} fontSize={10} fill={color.text3} textAnchor="middle">
-              {xLabel(r[plan.x], plan.xColumn, plan.time).slice(0, 12)}
+        {data.map((r, i) => {
+          if (i % every !== 0) return null;
+          const words = xLabel(r[plan.x], plan.xColumn, plan.time).slice(0, 12);
+          // Centered under its point, moved in where it would be cut off at the chart's edge.
+          const half = words.length * 2.9;
+          return (
+            <SvgText fontFamily={svgFont} key={i} x={Math.max(half, Math.min(w - half, X(i)))} y={h - 6} fontSize={10} fill={color.text3} textAnchor="middle">
+              {words}
             </SvgText>
-          ) : null,
-        )}
+          );
+        })}
         {at !== undefined && kind !== 'bar' ? <Line x1={X(at)} x2={X(at)} y1={top} y2={top + ih} stroke={color.hairlineStrong} strokeWidth={1} /> : null}
         {kind === 'bar'
           ? data.map((r, i) => {

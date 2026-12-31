@@ -1,11 +1,12 @@
 import { Image } from 'expo-image';
 import { ArrowUp, ChevronDown, ChevronUp, Clock, Factory, ImagePlus, Laptop, ListPlus, Navigation, Plus, Square, X } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
-import { Keyboard, Platform, ScrollView, TextInput, View } from 'react-native';
+import { ActivityIndicator, Keyboard, Platform, ScrollView, TextInput, View } from 'react-native';
 import Animated, { FadeIn, FadeOut, LinearTransition, useAnimatedStyle, withSpring } from 'react-native-reanimated';
 import { composerPlan, FIELD_LINE_HEIGHT, FIELD_PAD, fieldHeight, MAX_PHOTOS } from '../lib/composer';
 import { useSupports } from '../lib/hooks';
-import { pickPhoto } from '../lib/pick';
+import { type Photo, pickPhotos, withPhotos } from '../lib/pick';
+import { store } from '../lib/store';
 import { color, ink, spring, tint } from '../lib/theme';
 import { appendSpoken } from '../lib/dictate';
 import { useKeyboardProgress } from '../lib/keyboard';
@@ -55,9 +56,6 @@ function TagChips({ tags, onPick }: { readonly tags: readonly (Tag | PlaceChip)[
  * the field to edit, the round button sends them as you said them (queued, while Claude works).
  * While it listens, the + and photo step aside so the words have the width.
  */
-
-/** A photo picked to go with the message (lib/pick.ts). */
-export type Photo = NonNullable<Awaited<ReturnType<typeof pickPhoto>>>;
 
 /** What waits for Claude here: your messages, and messages from your other chats with their source (1.46). Steer with one now, or take it out. */
 export function QueueTray({ queue, onSteer, onRemove }: { readonly queue: readonly { id: string; text: string; waiting?: string; origin?: { ref: string; title: string; agent: string } }[]; readonly onSteer: (id: string) => void; readonly onRemove: (id: string) => void }) {
@@ -134,7 +132,7 @@ function QueuedFrom({ origin }: { readonly origin: { ref: string; title: string;
 }
 
 /** The photos going with the message, small, each with its ×. */
-function PhotoStrip({ photos, onRemove }: { readonly photos: readonly Photo[]; readonly onRemove: (uri: string) => void }) {
+export function PhotoStrip({ photos, onRemove }: { readonly photos: readonly Photo[]; readonly onRemove: (uri: string) => void }) {
   if (!photos.length) return null;
   return (
     <Animated.View entering={FadeIn.duration(180)} exiting={FadeOut.duration(120)}>
@@ -156,6 +154,7 @@ export function Composer({
   placeholder,
   onSend,
   onStop,
+  stopping,
   onSteer,
   working,
   disabled,
@@ -172,6 +171,8 @@ export function Composer({
   /** Send (and, while Claude works, queue) what you wrote, with the photos you attached. */
   readonly onSend: (text: string, photos: readonly Photo[]) => void;
   readonly onStop?: () => void;
+  /** Stop was pressed and the agent hasn't ended yet (it can take a few seconds): the button says so. */
+  readonly stopping?: boolean;
   /** While Claude works: Steer (now) is a long-press on the button, which then queues (after), as the Mac's composer. */
   readonly onSteer?: (text: string) => void;
   readonly working?: boolean;
@@ -254,15 +255,15 @@ export function Composer({
   const full = pics.length >= MAX_PHOTOS;
   const attach = async () => {
     if (full) return;
-    const p = await pickPhoto().catch(() => undefined);
-    if (p) setPics((l) => (l.some((x) => x.uri === p.uri) ? l : [...l, p].slice(0, MAX_PHOTOS)));
+    const picked = await pickPhotos(MAX_PHOTOS - pics.length).catch((e: Error) => (store.toast({ text: e.message, tone: 'error' }), []));
+    if (picked.length) setPics((l) => withPhotos(l, picked, MAX_PHOTOS));
   };
   // What can go with the message: one is its own button, more are behind one +.
-  const adds: readonly Option[] = [...(canAttach ? [{ Icon: ImagePlus, label: 'Add a photo', tone: 'sky' as const, hidden: full, onPress: () => void attach() }] : []), ...more];
+  const adds: readonly Option[] = [...(canAttach ? [{ Icon: ImagePlus, label: 'Add photos', tone: 'sky' as const, hidden: full, onPress: () => void attach() }] : []), ...more];
   const One = adds.length === 1 ? adds[0]!.Icon : undefined;
   const recording = voiceActive(voice.view);
   // While Claude works, one quiet line says what the button does (no second button).
-  const hint = plan.more.length ? 'Goes after what your agent is doing · hold ↑ to steer now' : working && plan.tap === 'queue' && pics.length ? 'Photos go after what your agent is doing' : undefined;
+  const hint = stopping ? 'Stopping your agent…' : plan.more.length ? 'Goes after what your agent is doing · hold ↑ to steer now' : working && plan.tap === 'queue' && pics.length ? 'Photos go after what your agent is doing' : undefined;
   return (
     <Animated.View style={[{ paddingHorizontal: 10, paddingTop: 6, gap: 6 }, foot]}>
       {above}
@@ -349,8 +350,8 @@ export function Composer({
           <Animated.View style={btn}>
             {plan.tap === 'stop' ? (
               <Animated.View key="stop" entering={FadeIn.duration(140)} exiting={FadeOut.duration(120)}>
-                <Press onPress={() => (haptic.commit(), onStop?.())} accessibilityLabel="Stop" style={{ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: tint.rose }}>
-                  <Square color={color.error} fill={color.error} size={13} />
+                <Press onPress={() => (haptic.commit(), onStop?.())} disabled={stopping} hitSlop={8} accessibilityLabel={stopping ? 'Stopping' : 'Stop'} style={{ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: tint.rose }}>
+                  {stopping ? <ActivityIndicator color={color.error} size="small" /> : <Square color={color.error} fill={color.error} size={13} />}
                 </Press>
               </Animated.View>
             ) : (

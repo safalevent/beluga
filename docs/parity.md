@@ -197,7 +197,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `sharing.unshareFriend` | ✓ Share with… › No access · a team project's conversation ••• › Stop Sharing (or untick a teammate under Share with Team ▸) |
 | `sharing.leaveProject` | ✓ a shared project's ••• › Leave Project |
 | `sharing.copyProject` | ✓ a shared project's ••• › Copy to This Mac Again (it copies by itself when shared whole). A Plastic project: a Plastic workspace from its server, on its owner's branch (code only when theirs is) — see [plastic.md](plastic.md#sharing) |
-| `sharing.scratch` | ✓ a friend's worktree's Scratch tab (its own folders only: never what their agent left in the temp folder) |
+| `sharing.scratch` | ✓ a friend's worktree's or chat's Scratch tab (its own folders only, for a chat that works in a worktree that worktree's: never what their agent left in the temp folder); a picture shows as a small preview with Open the Original, a video or PDF loads on a click, and a listing that fails says why |
 | `sharing.earlier` | ✓ scrolling back in a friend's worktree |
 | `sharing.runHere` | ✓ a friend's worktree's "Runs on" chip › This Mac. A Plastic task: a task of yours on a new branch at their task's newest changeset |
 | `sharing.fork` | ✓ a friend's worktree's header › Fork to My Mac (a sheet: what comes over, what stays behind, a name), Getting <project>… while a project not on this Mac yet is cloned or copied first, then Open My Fork. A Plastic task: a new branch at its changeset (found by its GUID), with what isn't checked in yet applied from a shelve |
@@ -566,8 +566,12 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `workbench.resetPrompt` | ✓ Settings › Agent › Prompts: Reset on a customized prompt |
 | `workbench.measureDisk` | ✓ |
 | `workbench.checkAgents` | ✓ Check Again on onboarding's agent step and in Settings › Agent › Your agents; Look Again under OpenCode's models in the agent picker, after adding a provider |
-| `workbench.agentInstall` | ✓ Install beside an agent that isn't on a Windows PC (onboarding, Settings › Agent); elsewhere Get opens its page |
+| `workbench.agentInstall` | ✓ Install beside an agent that isn't on this computer (onboarding, Settings › Agent, ACP agents, the agent picker); its page opens only when Beluga can't |
+| `workbench.agentInstalls` | ✓ the install's step and output under that row, asked while one goes |
+| `workbench.agentInstallStop` | ✓ Cancel beside an install that is going |
 | `workbench.agentSignIn` | ✓ Sign In beside an agent that isn't signed in (onboarding, Settings › Agent); Add a provider under OpenCode's models in the agent picker (DeepSeek, Kimi…) |
+| `workbench.agentSignIns` | ✓ how a sign-in Beluga does itself is going (Antigravity's), under its row in onboarding, Settings › Agent, the agent picker and a run that stopped signed out |
+| `workbench.agentSignInStep` | ✓ there: the pasted code, Use a Code Instead, Cancel |
 | `workbench.search` | ✓ |
 | `workbench.openHit` | ✓ |
 | `terminals.shell` | ✓ |
@@ -602,7 +606,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `attachments.addText` | ✓ a very long paste waits as a file chip and goes as its first lines and the file (BLG-988) |
 | `attachments.reattach` | ✓ a queued message pulled back to edit gets its images back as thumbnails |
 | `attachments.expand` | ✓ |
-| `attachments.read` | ✓ images shown in messages |
+| `attachments.read` | ✓ images shown in messages (a friend's as a small preview until it's opened; Try Again on one that couldn't load) |
 | `attachments.open` | ✓ image full size › Open (in Preview) |
 | `daemon.stop` | ✓ |
 | `local.listDirs` | ✓ |

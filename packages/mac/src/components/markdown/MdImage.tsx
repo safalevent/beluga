@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { Location } from '@beluga/core/store.js';
 import type { SocketClient } from '@beluga/ipc/socket-client.js';
 import { Icon } from '../Icon.js';
-import { imageGone } from '../../chat/images.js';
+import { imageGone, smallOr } from '../../chat/images.js';
 import { useBeluga } from '../../lib/beluga.js';
 import { sourceTag } from '../../machines/pane-model.js';
 import { resolveImage, srcsetUrl } from './md-paths.js';
@@ -19,12 +19,12 @@ const KEEP = 64;
 const keyOf = (at: Location, version?: string | number): string => `${at.owner}\0${at.share}\0${at.path}${version === undefined ? '' : `\0${version}`}`;
 
 /** An object URL for an image file, read once and kept for a while (the oldest are let go); a new `version` reads it again. */
-export function imageUrl(client: SocketClient, at: Location, version?: string | number): Promise<string> {
+export function imageUrl(client: SocketClient, at: Location, version?: string | number, small = false): Promise<string> {
   // Whose file: the same path on two of your computers is two files (BLG-784).
-  const key = `${sourceTag(client)}\0${keyOf(at, version)}`;
+  const key = `${sourceTag(client)}\0${small ? 'small' : ''}\0${keyOf(at, version)}`;
   const hit = urls.get(key);
   if (hit) return hit;
-  const p = client.api.files.readImageFile(at).then(({ mediaType, data }) => {
+  const p = (small ? smallOr(() => client.api.files.readImageFile(at, { small: true }), () => client.api.files.readImageFile(at)) : client.api.files.readImageFile(at)).then(({ mediaType, data }) => {
     const bin = atob(data);
     const bytes = Uint8Array.from(bin, (ch) => ch.charCodeAt(0));
     return URL.createObjectURL(new Blob([bytes], { type: mediaType }));
@@ -40,8 +40,8 @@ export function imageUrl(client: SocketClient, at: Location, version?: string | 
   return p;
 }
 
-/** The object URL of an image file once it's read (undefined meanwhile), or the error. */
-export function useImageUrl(at: Location | undefined, version?: string | number): { url?: string; error?: string } {
+/** The object URL of an image file once it's read (undefined meanwhile), or the error. `small`: a friend's as a small preview; `again`: a change of it reads a failed one again. */
+export function useImageUrl(at: Location | undefined, version?: string | number, small = false, again = 0): { url?: string; error?: string } {
   const { client } = useBeluga();
   const [state, setState] = useState<{ key: string; url?: string; error?: string }>();
   const key = at ? keyOf(at, version) : '';
@@ -50,14 +50,15 @@ export function useImageUrl(at: Location | undefined, version?: string | number)
   useEffect(() => {
     if (!at) return;
     let alive = true;
-    imageUrl(client, at, version).then(
+    setState((was) => (was?.key === key && was.error ? undefined : was));
+    imageUrl(client, at, version, small).then(
       (url) => alive && setState({ key, url }),
       (err: unknown) => alive && setState({ key, error: err instanceof Error ? err.message : String(err) }),
     );
     return () => {
       alive = false;
     };
-  }, [key]);
+  }, [key, small, again]);
   if (state?.key === key && state.url) last.current = state.url;
   if (state?.key === key) return { ...(state.url ? { url: state.url } : {}), ...(state.error ? { error: state.error } : {}) };
   return version !== undefined && last.current ? { url: last.current } : {};

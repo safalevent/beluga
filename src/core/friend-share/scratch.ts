@@ -6,11 +6,13 @@ import type { Location } from '../store.js';
 /**
  * A friend's worktree's scratch folder, as your Scratch tab shows your own (BLG-259): what their
  * Claude saved while it worked, newest first, listed over the link (`fs_list` with times) and read
- * file by file when you open one, so nothing is downloaded ahead.
+ * file by file when you open one, so nothing is downloaded ahead. A folder that isn't there is empty;
+ * anything else that goes wrong (not connected, not shared, no answer) is thrown, never shown as empty.
  */
 
 const MAX_FILES = 300;
 const MAX_DEPTH = 4;
+const notThere = (err: unknown): boolean => /ENOENT|ENOTDIR/.test(err instanceof Error ? err.message : String(err));
 
 export interface RemoteScratch {
   readonly root: string;
@@ -22,7 +24,10 @@ export async function remoteScratch(owner: string, wsId: string, list: (at: Loca
   const share = shareNameOf(wsId);
   const files: Array<{ path: string; size: number; mtime: number }> = [];
   const walk = async (rel: string, depth: number): Promise<void> => {
-    const entries = await list({ owner, share, path: rel }, { times: true }).catch(() => [] as readonly FsEntry[]);
+    const entries = await list({ owner, share, path: rel }, { times: true }).catch((err: unknown): readonly FsEntry[] => {
+      if (notThere(err)) return [];
+      throw err;
+    });
     for (const e of entries) {
       const child = `${rel}/${e.name}`;
       if (e.dir && depth < MAX_DEPTH) await walk(child, depth + 1);

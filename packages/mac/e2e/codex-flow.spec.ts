@@ -36,7 +36,7 @@ test('start a worktree on Codex, run a task, approve a command, stop mid-turn, h
   await page.getByRole('tab', { name: 'Codex' }).click();
   const codexModels = page.getByRole('radiogroup', { name: 'Codex models' });
   await expect(codexModels).toBeVisible({ timeout: 15_000 });
-  await codexModels.getByRole('radio').first().click();
+  // That click picked it: no model needs a click too.
   await page.keyboard.press('Escape');
   await expect(chip(page)).toContainText('Codex');
   await composer(page).fill('say hello');

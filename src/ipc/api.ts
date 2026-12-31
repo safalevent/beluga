@@ -384,7 +384,8 @@ export const API = {
   'files.closeViewer': args(),
   'files.readImage': args(),
   // An image a document points at (Markdown's ![](diagram.png)), a PDF or a video (the reader plays it), read the way files.open reads one: → { mediaType, data (base64) }.
-  'files.readImageFile': args(Location),
+  // `small`: a friend's picture may come as a small preview their computer makes (`preview` says what of; BLG-1970).
+  'files.readImageFile': args(Location, opt(z.object({ small: opt(bool) }))),
   // Which version of a file this is, without reading it: → { size, mtime (ms) }. A picture kept by its path is read again once either changes (BLG-749).
   'files.version': args(Location),
   // A picture on this computer by its whole path, in one trip, for a chat on your own screen (BLG-1515): → { size, mtime, mediaType, data (base64) }, or { same: true, size, mtime } when `have` is still its version (no bytes). Never a secret, only pictures, up to 10 MB.
@@ -617,9 +618,17 @@ export const API = {
   'workbench.measureDisk': args(),
   // Check Again (BLG-507): every agent asked now (Claude Code signed in? Codex installed and signed in?) → RuntimeChoice[].
   'workbench.checkAgents': args(),
-  // Windows: an agent's own installer (Codex, OpenCode, Copilot, Antigravity), run in a console → true when it opened.
+  // Install an agent's CLI here, in the background → AgentInstallRun, or false when Beluga can't by itself (an older Beluga: true, it opened a console).
   'workbench.agentInstall': args(z.string().regex(/^[a-z][\w-]{0,31}$/)),
-  // An agent's own sign-in (claude auth login, codex login), opened in Terminal → true when it opened.
+  // The installs since Beluga started, going or ended → AgentInstallRun[] (asked every second while one goes).
+  'workbench.agentInstalls': args(),
+  // Cancel one.
+  'workbench.agentInstallStop': args(z.string().regex(/^[a-z][\w-]{0,31}$/)),
+  // The sign-ins Beluga does itself, with no terminal (Antigravity's), going or ended → AgentSignInRun[] (asked every second while one goes).
+  'workbench.agentSignIns': args(),
+  // A step of yours in one: paste the code its page showed, use a code in place of the browser, or cancel.
+  'workbench.agentSignInStep': args(z.string().regex(/^[a-z][\w-]{0,31}$/), z.object({ code: z.string().trim().min(1).max(4000).optional(), useCode: z.literal(true).optional(), stop: z.literal(true).optional() }).strict()),
+  // An agent's own sign-in → true when it started: in the background where Beluga can (agentSignIns), else opened in Terminal (claude auth login, codex login).
   'workbench.agentSignIn': args(z.string().regex(/^[a-z][\w-]{0,31}$/)),
   'workbench.search': args(z.string().max(500)),
   'workbench.openHit': args(z.number().int().min(0)),
@@ -679,8 +688,8 @@ export const API = {
   // `only`: the images waiting in the box (others' "[image N]" stay words). `shown`: the number each
   // of them has in the box, which its "[image N]" says (else N is the image's own number).
   'attachments.expand': args(str, channel, opt(z.array(z.number().int().positive()).max(100)), opt(z.array(z.number().int().positive()).max(100))),
-  // An image linked in a message (owner peer id, file name): its bytes to show, or opened in Preview.
-  'attachments.read': args(id, z.string().min(1).max(255)),
+  // An image linked in a message (owner peer id, file name): its bytes to show (`small`: a friend's as a small preview, as files.readImageFile), or opened in Preview.
+  'attachments.read': args(id, z.string().min(1).max(255), opt(z.object({ small: opt(bool) }))),
   'attachments.open': args(id, z.string().min(1).max(255)),
 
   // ---- Beluga itself

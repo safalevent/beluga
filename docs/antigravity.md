@@ -4,9 +4,10 @@ Beluga can run [Antigravity](https://antigravity.google) as your agent, beside C
 
 ## Set it up
 
-1. Install the Antigravity CLI: `curl -fsSL https://antigravity.google/cli/install.sh | bash` (it puts `agy` in `~/.local/bin`). Version 1.5 or newer: an older `agy` has no ACP server (`agy update`).
-2. Sign in once in Terminal: run `agy`, and it opens Google's sign-in in your browser.
-3. Open **Settings › Agent › ACP agents** and press **Add** beside Antigravity (Add shows once `agy` is on this Mac; before that, the row has its install command to copy). It shows **Ready** once Beluga finds it signed in. **Sign In** beside it starts `agy` in Terminal for you, and **Check Again** (behind •••) looks again.
+1. Press **Install Antigravity** in the first-run setup, or in **Settings › Agent › Agents & Accounts**. Beluga runs Google's installer in the background and adds Antigravity to the agent pickers.
+2. Google's sign-in opens in your browser by itself. Finish it there and Antigravity shows **Ready**. No browser, or the page doesn't work? Press **Use a Code Instead** and paste the code Google shows.
+
+Not signed in any more? **Sign In** is on its row in Settings, in the agent picker, and on a run that stopped because of it. You need version 1.5 or newer of the Antigravity CLI: an older one has no ACP server (`agy update`).
 
 Make it yours in **Your agent** at the top of Settings › Agent, or pick it for one conversation in the agent picker above the message box. **Remove** (behind •••) takes it out of the pickers again.
 

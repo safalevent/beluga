@@ -324,9 +324,9 @@ describe('Session hardening', () => {
     const file = publishForRoom(a);
     kay.session.serveFolder(ATTACHMENT_SHARE, roomAttachmentsDir(), [bob.session.selfId]);
     const fetchVia = (p: Peer) => (at: { owner: string; share: string; path: string }, max: number) =>
-      import('../src/core/downloads.js').then((d) => d.fetchBytes(at, p.session.files.request.bind(p.session.files), max));
-    expect(await readAttachment(kay.session.selfId, file, kay.session.selfId, fetchVia(kay))).toEqual(png);
-    expect(await readAttachment(kay.session.selfId, file, bob.session.selfId, fetchVia(bob))).toEqual(png);
+      import('../src/core/downloads.js').then(async (d) => ({ bytes: await d.fetchBytes(at, p.session.files.request.bind(p.session.files), max) }));
+    expect((await readAttachment(kay.session.selfId, file, kay.session.selfId, fetchVia(kay))).bytes).toEqual(png);
+    expect((await readAttachment(kay.session.selfId, file, bob.session.selfId, fetchVia(bob))).bytes).toEqual(png);
     await expect(readAttachment(kay.session.selfId, file, zoe.session.selfId, fetchVia(zoe))).rejects.toThrow();
     await expect(readAttachment(kay.session.selfId, '../secret.png', bob.session.selfId, fetchVia(bob))).rejects.toThrow("isn't an image link");
   });

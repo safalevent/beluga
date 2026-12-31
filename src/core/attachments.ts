@@ -1,4 +1,5 @@
 import { execFile } from './proc.js';
+import type { FetchedPicture } from './downloads.js';
 import { copyFileSync, existsSync, mkdirSync, promises as fs, realpathSync, statSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -541,21 +542,22 @@ export function ownAttachment(file: string, dir = attachmentsDir()): string | un
 }
 
 /** Fetches a file from a friend's share (end-to-end encrypted, refusing anything over `max` bytes). */
-export type FetchShared = (at: { owner: string; share: string; path: string }, max: number) => Promise<Buffer>;
+export type FetchShared = (at: { owner: string; share: string; path: string }, max: number, small?: boolean) => Promise<FetchedPicture>;
 
 /**
  * The bytes of an image linked in a chat message: yours from disk, a friend's through their
- * share of room images (only people they sent it to may fetch it).
+ * share of room images (only people they sent it to may fetch it). `small`: a friend's may come as
+ * a small preview (`preview` says it did).
  */
-export async function readAttachment(owner: string, file: string, selfId: string, fetchShared: FetchShared, dir = attachmentsDir()): Promise<Buffer> {
+export async function readAttachment(owner: string, file: string, selfId: string, fetchShared: FetchShared, dir = attachmentsDir(), small = false): Promise<FetchedPicture> {
   if (!isAttachmentName(file)) throw new Error("That isn't an image link");
   if (owner === selfId) {
     const own = ownAttachment(file, dir);
     if (!own) throw new Error('That image is gone from this computer');
     if (statSync(own).size > MAX_PREVIEW_BYTES) throw new Error('That image is too big to show here');
-    return fs.readFile(own);
+    return { bytes: await fs.readFile(own) };
   }
-  return fetchShared({ owner, share: ATTACHMENT_SHARE, path: file }, MAX_PREVIEW_BYTES);
+  return fetchShared({ owner, share: ATTACHMENT_SHARE, path: file }, MAX_PREVIEW_BYTES, small);
 }
 
 /** An image from a chat message as a file on this computer (a friend's is saved under attachments/received). */
@@ -565,7 +567,7 @@ export async function attachmentOnDisk(owner: string, file: string, selfId: stri
     if (!own) throw new Error('That image is gone from this computer');
     return own;
   }
-  const bytes = await readAttachment(owner, file, selfId, fetchShared, dir);
+  const { bytes } = await readAttachment(owner, file, selfId, fetchShared, dir);
   const received = path.join(dir, 'received');
   await fs.mkdir(received, { recursive: true });
   const saved = path.join(received, `${owner.replace(/[^\w-]/g, '').slice(0, 12)}-${file}`);

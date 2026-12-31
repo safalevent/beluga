@@ -13,6 +13,7 @@ import { parseAttachmentHref } from '@beluga/shared/attachment-links.js';
 import { Icon } from '../components/Icon.js';
 import { type ChatImage, openLightbox } from './images.js';
 import { Thumb } from './ChatImages.js';
+import { ChatVideo } from './ChatVideo.js';
 import { ImageChip } from './ImageChip.js';
 import { imageSource, keepWindowsPaths, localImage, messageImages, sharedImage } from './md-images.js';
 import { useActions } from '../lib/actions.js';
@@ -140,14 +141,15 @@ function MdImage({ src, alt, all, local }: { src: string; alt: string; all: read
   const actions = useActions();
   const source = imageSource(src);
   // Someone else's message never makes this Mac read its own files (a path to your screenshot, say).
-  if (source.kind === 'local' && !local) {
+  if ((source.kind === 'local' || source.kind === 'video') && !local) {
     return (
-      <span className={s.imageRef} title={`${source.path} (pictures on ${thisComputer()} show only in your own and your agent’s messages)`}>
+      <span className={s.imageRef} title={`${source.path} (files on ${thisComputer()} show only in your own and your agent’s messages)`}>
         <Icon name="image" size={11} />
         {alt || baseName(source.path)}
       </span>
     );
   }
+  if (source.kind === 'video') return <ChatVideo path={source.path} alt={alt} />;
   if (source.kind === 'local') {
     const index = all.findIndex((i) => i.local === source.path);
     const image = all[index] ?? localImage(source.path, alt);

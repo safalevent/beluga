@@ -43,6 +43,8 @@ export function ScratchSkeleton() {
 
 interface ScratchEmptyProps {
   readonly working: boolean;
+  /** A friend's: the agent working is theirs. */
+  readonly theirs?: boolean;
   /** Claude is given no scratch folder (Settings › Agent). */
   readonly off: boolean;
   /** Beluga's own folder (where Show in Finder goes). */
@@ -61,20 +63,20 @@ function BelugaMark() {
 }
 
 /** Looked, and nothing's there yet: what will land here, and where it is. */
-export function ScratchEmpty({ working, off, dir, onReveal }: ScratchEmptyProps) {
+export function ScratchEmpty({ working, theirs, off, dir, onReveal }: ScratchEmptyProps) {
   return (
     <div className={k.empty}>
       <Empty
         icon="image"
         mark={<BelugaMark />}
         title="Nothing in scratch yet"
-        detail={off ? 'Your agent isn’t given a scratch folder (see Settings), so nothing lands here.' : 'Screenshots, logs, JSON and notes your agent saves while it works show up here, newest first.'}
+        detail={off ? 'Your agent isn’t given a scratch folder (see Settings), so nothing lands here.' : theirs ? 'Screenshots, logs, JSON and notes their agent saves while it works show up here, newest first.' : 'Screenshots, logs, JSON and notes your agent saves while it works show up here, newest first.'}
         action={
           <>
             {working ? (
               <div className={k.emptyWorking} role="status">
                 <DotMatrix size={12} />
-                <span>Your agent is working</span>
+                <span>{theirs ? 'Their agent is working' : 'Your agent is working'}</span>
               </div>
             ) : null}
             {onReveal ? (
@@ -90,11 +92,11 @@ export function ScratchEmpty({ working, off, dir, onReveal }: ScratchEmptyProps)
 }
 
 /** On top of the list while Claude works: a file row on its way, its size and time still to come. */
-export function NextFileRow() {
+export function NextFileRow({ theirs }: { theirs?: boolean }) {
   return (
     <div className={cx(k.next, k.live)} role="status">
       <DotMatrix size={12} />
-      <span className={k.nextLabel}>Your agent is working</span>
+      <span className={k.nextLabel}>{theirs ? 'Their agent is working' : 'Your agent is working'}</span>
       <span className={cx(k.bar, k.nextSize)} aria-hidden />
       <span className={cx(k.bar, k.nextAgo)} aria-hidden />
     </div>

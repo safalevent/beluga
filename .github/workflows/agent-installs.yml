@@ -1,0 +1,85 @@
+name: Agent installs
+
+# Install (Settings › Agent, onboarding) for real, on computers made as bare as a runner gets: no Node, npm,
+# Git or bash on PATH. The makers change their installers without telling anyone, so it also runs weekly.
+on:
+  pull_request:
+    paths:
+      - 'src/machines/agent-install/**'
+      - 'src/core/login-path.ts'
+      - 'src/core/windows-path.ts'
+      - 'scripts/try-agent-install.mts'
+      - '.github/workflows/agent-installs.yml'
+  schedule:
+    - cron: '17 5 * * 1'
+  workflow_dispatch:
+
+concurrency:
+  group: agent-installs-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts
+      - run: node node_modules/esbuild/install.js
+      - name: Install on a PC with nothing
+        shell: powershell
+        run: |
+          $node = (Get-Command node).Source
+          $bare = "$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\WindowsPowerShell\v1.0;$env:LOCALAPPDATA\Microsoft\WindowsApps"
+          [Environment]::SetEnvironmentVariable('Path', $bare, 'Machine')
+          # Your own PATH, with a variable in it that must stay a variable.
+          $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)
+          $key.SetValue('Path', '%USERPROFILE%\mine;C:\Kept', [Microsoft.Win32.RegistryValueKind]::ExpandString)
+          $env:Path = $bare
+          & $node --import tsx scripts/try-agent-install.mts codex antigravity gemini
+          $installed = $LASTEXITCODE
+          $raw = $key.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+          Write-Output "Your PATH now ($($key.GetValueKind('Path'))): $raw"
+          if ($installed -ne 0) { exit 1 }
+          if ($raw -notmatch 'C:\\Kept') { throw 'Your PATH lost a folder' }
+          # A new terminal, with what the registry says now.
+          $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
+          cmd /c "codex --version && gemini --version && agy --version"
+          if ($LASTEXITCODE -ne 0) { throw 'A new terminal does not find them' }
+      - name: Install with winget
+        if: always()
+        shell: powershell
+        run: |
+          $node = (Get-ChildItem "$env:RUNNER_TOOL_CACHE\node\24*\*\node.exe" | Select-Object -First 1).FullName
+          & $node --import tsx scripts/try-agent-install.mts copilot opencode
+          exit $LASTEXITCODE
+
+  posix:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts
+      - run: node node_modules/esbuild/install.js
+      - name: Install in an empty home
+        run: |
+          node=$(command -v node)
+          home=$(mktemp -d "$HOME/bare.XXXXXX")
+          env -i HOME="$home" SHELL="$([ "$RUNNER_OS" = macOS ] && echo /bin/zsh || echo /bin/bash)" PATH=/usr/bin:/bin:/usr/sbin:/sbin "$node" --import tsx scripts/try-agent-install.mts codex copilot opencode antigravity

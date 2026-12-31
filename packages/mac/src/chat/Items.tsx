@@ -21,6 +21,7 @@ import { cancelSteer, sendSteerNow, stopClaude } from '../lib/commands.js';
 import { copyText } from '../lib/copy.js';
 import { useActions } from '../lib/actions.js';
 import { toast, useApp, useBeluga, useUi } from '../lib/beluga.js';
+import { SignInHere } from '../onboarding/AgentSignIn.js';
 import { usePrefs } from '../lib/prefs.js';
 import { useClock } from '../lib/window-active.js';
 import { countRender } from '../lib/render-count.js';
@@ -705,11 +706,11 @@ function TurnCard({
               </ActionsDropdown>
             </div>
           ) : limited && failure?.kind === 'signed_out' && !failure.on && (failure.runtime === 'opencode' || failure.runtime === 'copilot' || failure.runtime === 'antigravity') ? (
-            // OpenCode's model provider said no (a key expired, none set up), Copilot's GitHub sign-in did, or Antigravity's Google one: sign in in Terminal (`opencode auth login`, `copilot login`, `agy`), then Continue.
+            // OpenCode's model provider said no (a key expired, none set up), Copilot's GitHub sign-in did, or Antigravity's Google one: sign in (Antigravity's here, the others' in Terminal: `opencode auth login`, `copilot login`), then Continue.
             <div className={s.limitActions}>
-              <Button size="small" icon="person" onClick={() => void client.api.workbench.agentSignIn(failure.runtime!).catch((err: unknown) => toast(client, err instanceof Error ? err.message : String(err), 'error'))} title={failure.runtime === 'copilot' ? 'Sign in to GitHub in Terminal (copilot login), then Continue' : failure.runtime === 'antigravity' ? 'Sign in to Google in Terminal (agy), then Continue' : 'Add or renew a model provider in Terminal (opencode auth login), then Continue'}>
+              {failure.runtime === 'antigravity' ? <SignInHere runtime={failure.runtime} /> : <Button size="small" icon="person" onClick={() => void client.api.workbench.agentSignIn(failure.runtime!).catch((err: unknown) => toast(client, err instanceof Error ? err.message : String(err), 'error'))} title={failure.runtime === 'copilot' ? 'Sign in to GitHub in Terminal (copilot login), then Continue' : 'Add or renew a model provider in Terminal (opencode auth login), then Continue'}>
                 Sign In
-              </Button>
+              </Button>}
               <Button size="small" icon="play" onClick={resume} title={`Send “continue”: ${agentName(item.agent)} picks up where it stopped`}>
                 Continue
               </Button>

@@ -1,4 +1,4 @@
-import { agentPicker } from '../shared/agent-picker.js';
+import { agentPickerIn } from '../shared/agent-picker.js';
 import { CLAUDE_AGENT } from '../protocol.js';
 import type { AppState } from '../core/store.js';
 import type { Settings } from '../shared/settings-schema.js';
@@ -238,10 +238,8 @@ export function modelMenu(state: AppState, channel: string | undefined, forWhat:
  * The picker from your agent's side: its runtime is "your default", and its model the default
  * model (Settings' model is Claude's; another runtime's model goes with the agent).
  */
-export function myAgentPicker(state: AppState, channel: string): ReturnType<typeof agentPicker> {
-  const mine = state.prefs.defaultAgent;
-  const other = mine && mine.runtime !== CLAUDE_AGENT.runtime ? mine : undefined;
-  return agentPicker({ ...state, prefs: { ...state.prefs, model: other ? other.model : state.prefs.model } }, channel, other?.runtime ?? CLAUDE_AGENT.runtime);
+export function myAgentPicker(state: AppState, channel: string): ReturnType<typeof agentPickerIn> {
+  return agentPickerIn(state, channel);
 }
 
 /** The inbox as the menu shows it: which notices, and whether each row clears one. */

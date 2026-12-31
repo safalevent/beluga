@@ -18,13 +18,14 @@ const errorText = (err: unknown): string => (err instanceof Error ? err.message 
 export function Thumb({ image, all, index, tiled }: { image: ChatImage; all: readonly ChatImage[]; index: number; tiled: boolean }) {
   const { client } = useBeluga();
   const api = client.api;
-  const state = useImage(api, image);
+  const [again, setAgain] = useState(0);
+  const state = useImage(api, image, 'thumb', again);
   const name = `${image.label}${image.detail ? ` (${image.detail})` : ''}`;
   if (state.status === 'error') {
     const why = unavailableText(state.error, image.local);
     const gone = imageGone(state.error);
     return (
-      <div className={cx(s.thumb, s.failed, tiled && s.tile)} role="img" aria-label={`${name}: ${why.text}`} title={why.detail}>
+      <div className={cx(s.thumb, s.failed, tiled && s.tile)} role="group" aria-label={`${name}: ${why.text}`} title={why.detail}>
         <Icon name={gone ? 'image' : 'alert'} size={14} />
         <span className={s.failedWords}>
           <span>{why.text}</span>
@@ -32,6 +33,7 @@ export function Thumb({ image, all, index, tiled }: { image: ChatImage; all: rea
           {gone && image.local ? <span className={s.failedPath}>
               <bdi dir="ltr">{image.local}</bdi>
             </span> : null}
+          {gone ? null : <Button size="small" variant="quiet" icon="refresh" onClick={() => setAgain((n) => n + 1)}>Try Again</Button>}
         </span>
       </div>
     );

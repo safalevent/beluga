@@ -7,6 +7,7 @@ import { windowsFileName } from '../shared/os-path.js';
 import { MAX_RANGE, type TextRange, textEnd } from '../shared/text-range.js';
 import { belugaEnv } from './beluga-env.js';
 import type { SecretKind } from './gateway/model.js';
+import { inChatScratch, namesScratch } from './plain-chat-files.js';
 import { SENTINEL_CHAT_WORK_DIR } from './sentinel/chat-folder.js';
 
 export interface ShareConfig {
@@ -16,6 +17,8 @@ export interface ShareConfig {
   /** Not advertised to the room; only you and `allowed` peers can open it (e.g. a workspace). */
   readonly private?: boolean;
   readonly allowed?: readonly string[];
+  /** A chat that works in a worktree: that worktree's folder. Others get its Scratch, and only that, in place of the chat's own (BLG-1969). */
+  readonly scratch?: string;
   /** A synced folder (BLG-1313): the people who see it may also add, change and remove its files. */
   readonly sync?: boolean;
 }
@@ -404,9 +407,22 @@ export class ShareService {
     return undefined;
   }
 
+  /** The share `relPath` is read in: for others, a chat's Scratch is the one it works in now, with no link leading out of it. */
+  private placed(name: string, relPath: string, owner: boolean): ShareConfig {
+    const share = this.find(name);
+    if (owner || !share.scratch || !namesScratch(relPath)) return share;
+    if (!inChatScratch(share.scratch, relPath)) throw new ShareError('That file is private');
+    return { ...share, root: share.scratch };
+  }
+
+  /** Where a file of a share is on this computer, once its path is checked as any read's. */
+  async fileAt(shareName: string, relPath: string, owner = false): Promise<string> {
+    return resolveAhead(this.placed(shareName, relPath, owner), relPath, owner);
+  }
+
   /** `owner`: you, looking at your own files (your .env files show too). */
   async list(shareName: string, relPath: string, owner = false, times = false): Promise<FsEntry[]> {
-    const share = this.find(shareName);
+    const share = this.placed(shareName, relPath, owner);
     const dir = await resolveAhead(share, relPath, owner);
     const dirents = await fs.readdir(dir, { withFileTypes: true });
     const base = relPath.replace(/^\/+|\/+$/g, '');
@@ -433,8 +449,7 @@ export class ShareService {
   }
 
   async read(shareName: string, relPath: string, owner = false): Promise<{ content: string; truncated: boolean }> {
-    const share = this.find(shareName);
-    const file = await resolveAhead(share, relPath, owner);
+    const file = await this.fileAt(shareName, relPath, owner);
     const stat = await fs.stat(file);
     if (stat.isDirectory()) throw new ShareError('That is a directory');
     const handle = await fs.open(file, 'r');
@@ -482,7 +497,7 @@ export class ShareService {
 
   /** Read one chunk of any file (binary-safe) for downloads. */
   async readChunk(shareName: string, relPath: string, offset: number, length: number, owner = false): Promise<{ data: Buffer; total: number }> {
-    const file = await resolveAhead(this.find(shareName), relPath, owner);
+    const file = await this.fileAt(shareName, relPath, owner);
     const stat = await fs.stat(file);
     if (stat.isDirectory()) throw new ShareError('That is a folder; pick a file');
     // No size limit (BLG-1294): it goes a piece at a time, and the receiver is asked about a big one.

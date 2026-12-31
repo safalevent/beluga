@@ -62,6 +62,30 @@ describe('what the phone may call', () => {
     expect(called).toEqual(['questions.pick']);
     rmSync(dir, { recursive: true, force: true });
   });
+
+  it('stops the plain chat that Your Mac’s topic goes on in, as a message there would', async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'beluga-coverage-'));
+    const stopped: unknown[] = [];
+    const store = new Store(initialState('room'));
+    store.dispatch({ type: 'projects', projects: [{ id: 'chats', name: 'Chats', root: '', base: '', workspaces: [{ id: 'chat-1', projectId: 'chats', projectRoot: '', name: 'A chat', path: dir, kind: 'chat', createdAt: 1, external: false }] }] as never });
+    const host = new CompanionHost({
+      identity: generateIdentity(),
+      store,
+      devices: new DeviceBook(path.join(dir, 'devices.json')),
+      call: async (_c, _method, args) => {
+        stopped.push(args[0]);
+        return { ok: true };
+      },
+      macName: () => 'Mac',
+      version: '1',
+      thumbsDir: dir,
+    });
+    const link = { clientId: 'phone:test' } as never;
+    await host.phoneCall(link, 'host.stopRun', ['mac:assistant']);
+    await host.phoneCall(link, 'host.stopRun', ['ws:w1']);
+    expect(stopped).toEqual(['ws:chat-1', 'ws:w1']);
+    rmSync(dir, { recursive: true, force: true });
+  });
 });
 
 const NODE = new Set([...builtinModules, ...builtinModules.map((m) => `node:${m}`)]);

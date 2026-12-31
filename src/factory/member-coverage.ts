@@ -258,7 +258,11 @@ export const MEMBER: Record<Method, MemberSide> = {
   'workbench.checkAgents': 'owner',
   // BLG-1646: on a factory it would sign in the factory's own account; a member signs in to theirs with factory.signIn.*.
   'workbench.agentInstall': 'refuse',
+  'workbench.agentInstalls': 'refuse',
+  'workbench.agentInstallStop': 'refuse',
   'workbench.agentSignIn': 'refuse',
+  'workbench.agentSignIns': 'refuse',
+  'workbench.agentSignInStep': 'refuse',
   'workbench.search': 'all',
   'workbench.openHit': 'owner',
   // ---- terminals

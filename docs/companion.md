@@ -352,6 +352,12 @@ A view is sent whole when it changes (by a hash), at most every 500 ms per topic
 simpler than patches and can't drift. A conversation view carries its last 40 turns; older ones come
 with `call companion.older`.
 
+**Pictures and videos in the words (1.95, `src/companion/shown-files.ts`).** `![Home](/…/home.png)` goes as
+`![Home](out:…)`, and so does the copy an answer in a shared chat names (`klaud-attachment:`,
+`src/core/answer-images.ts`): only a file right in Beluga's folder of copies. A video goes as the link
+`[Clip](out:…)`, which an older phone reads as its words. `ProseView.files` says what each ref is, and
+which inline code names an output (a tap opens it). What may not go says so in words, never its path.
+
 **Files** travel only as refs the Mac handed out in a view (`out:<random>`), resolved on the Mac,
 checked again with `isArtifact` and `isSecretPath` before a byte is read. Images come first as a
 thumbnail (longest side 640 px, JPEG, made with `sips` and cached), the full image only when you open
@@ -443,6 +449,10 @@ file holds are redacted as logs are. On the phone: a folder browser (breadcrumbs
 icons, search by name) and a viewer (monospace, line numbers, colours by language from a cheap
 per-line tokenizer, wrap, find). There is no way to change a file. The agent's answers still go
 through `stripCode`.
+
+**A chat that works in worktrees (1.95).** `ConvView.folders` names each worktree's topic and the chat's
+own; the phone's Files has a chip for each and sends that topic, so the same gate checks each folder.
+The chat's outputs come from all of them (`src/companion/output-cache.ts`).
 
 **Terminal, shared with the Mac.** The daemon runs one PTY per terminal (`src/terminal/pty-host.ts`);
 the Mac app attaches to it over its local socket (`term_*` frames, `src/daemon/server.ts`), the

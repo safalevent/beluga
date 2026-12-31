@@ -19,7 +19,6 @@ import { modelsHere, startModelsHere } from '../machines/models-here.js';
 import { mkdtempSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { claudeCodeOf } from '../core/claude-code/launch.js';
 import { belugaEnv } from '../core/beluga-env.js';
 import { belugaHome } from '../core/home.js';
 import { loadSettings, saveSettings } from '../core/settings.js';
@@ -29,16 +28,12 @@ import type { Store } from '../core/store.js';
 import { installedVersion } from '../core/version.js';
 import { dispatchCall } from '../daemon/dispatch.js';
 import type { Identity } from '../net/crypto.js';
-import { scratchListing } from '../workspaces/scratch-listing.js';
-import { tempOutputs } from '../core/claude-code/temp-outputs.js';
-import { isSentPath } from '../shared/scratch-dir.js';
 import { assistantOf } from '../core/assistant/registry.js';
 import { ASSISTANT_CHANNEL, isAssistant, THIS_COMPUTER } from '../shared/assistant.js';
 import { DeviceBook, deviceId } from './devices.js';
 import { CompanionHost } from './host.js';
 import { idleWhenWatched, macIdleMs } from './push.js';
 import { attachCompanion, detachCompanion } from './registry.js';
-import type { ConvOutput } from './views.js';
 import type { NetworkSummary } from '../net/mesh/views.js';
 import { syncable } from '../core/sentinel/account-sync.js';
 import { needSentinel, sentinelOf } from '../core/sentinel/registry.js';
@@ -92,6 +87,7 @@ import { collectInfo, realInfoDeps } from '../machines/info.js';
 import { settingUpOf } from '../machines/setup.js';
 import type { SetupAsk } from '../machines/setup-model.js';
 import { ComputerUpdater, psHere, updateRunner } from '../machines/versions.js';
+import { OutputCache } from './output-cache.js';
 import { AppUpdateBridge } from '../machines/app-update.js';
 import { IPC_VERSION } from '../ipc/protocol.js';
 import { Machines, PHONES_DUTY } from '../machines/machines.js';
@@ -106,110 +102,7 @@ import type { Mesh } from '../net/mesh/mesh.js';
  * Start the phone companion for the daemon (the Mac app's Beluga): the device book in
  * ~/.beluga/devices.json and the CompanionHost (which runs a DHT node only while a phone is
  * paired or a pairing is open). The demo keeps its phones in a temporary folder.
- *
- * Outputs for the phone's views come from disk, so they're gathered here in the background (a
- * conversation's scratch folder, and what its sub-agents made, as the Mac's Outputs tab shows
- * them) for the conversations a phone has open plus the latest few, every few seconds while a
- * phone is linked; views read the cache, never the disk.
  */
-
-const REFRESH_MS = 5_000;
-/** Besides the ones on a phone's screen: the latest conversations, for Home's outputs strip. */
-const RECENT = 8;
-
-class OutputCache {
-  private readonly cache = new Map<string, readonly ConvOutput[]>();
-  private watched: readonly string[] = [];
-  private timer?: NodeJS.Timeout;
-  private busy = false;
-
-  constructor(
-    private readonly session: Session,
-    private readonly store: Store,
-    private readonly changed: () => void,
-  ) {}
-
-  // Your Mac's chats share its folder, so its outputs (BLG-102).
-  get = (channel: string): readonly ConvOutput[] => this.cache.get(isAssistant(channel) ? ASSISTANT_CHANNEL : channel) ?? [];
-
-  watch(channels: readonly string[], linked: boolean): void {
-    this.watched = channels;
-    if (linked && !this.timer) {
-      this.timer = setInterval(() => void this.refresh(), REFRESH_MS);
-      this.timer.unref();
-      void this.refresh();
-    } else if (!linked && this.timer) {
-      clearInterval(this.timer);
-      this.timer = undefined;
-    } else if (linked) void this.refresh();
-  }
-
-  stop(): void {
-    clearInterval(this.timer);
-  }
-
-  private channels(): string[] {
-    const state = this.store.getState();
-    const last = new Map<string, number>();
-    for (const l of state.log) if (l.channel.startsWith('ws:')) last.set(l.channel, Math.max(last.get(l.channel) ?? 0, l.ts));
-    const recent = [...last.entries()].sort((a, b) => b[1] - a[1]).slice(0, RECENT).map(([c]) => c);
-    // Your Mac always: Home's "Ask your Mac" counts what it sent you.
-    return [...new Set([ASSISTANT_CHANNEL, ...this.watched, ...recent])];
-  }
-
-  private async refresh(): Promise<void> {
-    if (this.busy) return;
-    this.busy = true;
-    try {
-      const state = this.store.getState();
-      let moved = false;
-      for (const channel of this.channels()) {
-        if (channel === ASSISTANT_CHANNEL) {
-          // Its scratch folder: the screenshots and files it sent you (core/assistant).
-          const mine = (await assistantOf(this.session)?.outputs().catch(() => [])) ?? [];
-          const all = mine.slice(0, 100);
-          if (JSON.stringify(this.cache.get(channel)) !== JSON.stringify(all)) moved = true;
-          this.cache.set(channel, all);
-          continue;
-        }
-        const wsId = channel.slice(3);
-        const ws = state.projects.flatMap((p) => p.workspaces).find((w) => w.id === wsId);
-        if (!ws?.path) continue;
-        // What you sent Claude (sent/) is yours, not one of its outputs.
-        const scratch = (await scratchListing(ws.path).catch(() => [])).filter((f) => !isSentPath(f.path)).map((f) => ({ path: path.join(ws.path, f.path), size: f.size, ts: f.mtime, cwd: ws.path }));
-        const agents = this.agentOutputs(wsId, ws.path);
-        // What its agent saved in the temp folder, as the Scratch tab shows it (a sub-agent's is in `agents` already).
-        const named = new Set(agents.map((a) => a.path.replace(/^\/private(?=\/)/, '')));
-        const temp = (await tempOutputs(ws.path, ws.sessionId)).filter((f) => !named.has(f.path.replace(/^\/private(?=\/)/, ''))).map((f) => ({ path: f.path, size: f.size, ts: f.mtime, cwd: ws.path }));
-        const all = [...agents, ...scratch, ...temp].sort((a, b) => (b.ts ?? 0) - (a.ts ?? 0)).slice(0, 100);
-        const before = this.cache.get(channel);
-        if (JSON.stringify(before) !== JSON.stringify(all)) moved = true;
-        this.cache.set(channel, all);
-      }
-      if (moved) this.changed();
-    } finally {
-      this.busy = false;
-    }
-  }
-
-  /** What the sub-agents of this workspace's own Claude Code sessions made (claudeCode.outputs). */
-  private agentOutputs(wsId: string, cwd: string): ConvOutput[] {
-    let watcher: ReturnType<typeof claudeCodeOf>;
-    try {
-      watcher = claudeCodeOf(this.session);
-    } catch {
-      return [];
-    }
-    return this.store
-      .getState()
-      .claudeCode.sessions.filter((s) => s.workspaceId === wsId)
-      .flatMap((s) =>
-        s.agents.flatMap((a) =>
-          watcher.outputs(s.id, a.id).outputs.map((o) => ({ path: o.path, size: o.size, ts: o.mtime, by: a.toolUseId ?? a.id, cwd })),
-        ),
-      );
-  }
-}
 
 export interface CompanionLaunch {
   readonly session: Session;

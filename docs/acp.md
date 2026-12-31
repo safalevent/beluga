@@ -6,7 +6,7 @@ Beluga runs an ACP agent (an agent with an [Agent Client Protocol](https://agent
 
 **Settings › Agent › ACP agents.** None is there until you add it. The fixed agents (Claude, Codex, OpenCode, Copilot, local models) stay in Your agents as they are.
 
-- **Beluga's own list** (`catalog.ts`): Antigravity, Cursor, Grok Build, Kiro, Muse Code, Pi, fx, Gemini CLI, Qwen Code, Kimi Code, goose, Droid, Cline, Auggie and Kilo, each started in its ACP mode the way the ACP Registry starts it. **Add** shows once its CLI is on this computer; before that, the row has its install command to copy.
+- **Beluga's own list** (`catalog.ts`): Antigravity, Cursor, Grok Build, Kiro, Muse Code, Pi, fx, Gemini CLI, Qwen Code, Kimi Code, goose, Droid, Cline, Auggie and Kilo, each started in its ACP mode the way the ACP Registry starts it. **Install** puts its CLI on this computer and adds it (the row has a command to copy when Beluga can't install it); one that's here already has **Add**. Antigravity's row is in Your agents, with the fixed ones.
 - **The ACP Registry** (`registry.ts`): search, or Browse all of [agentclientprotocol.com](https://agentclientprotocol.com)'s list. **Install…** asks once more before it downloads anything: Registry agents are other people's code.
   - A binary comes over HTTPS only. It's checked against its SHA-256 when the Registry gives one, and unpacked into `~/.beluga/acp/tools/<agent>/<version>/`. Its command must be inside that folder (links followed), and at most 600 MB is downloaded.
   - An npx or uvx package runs at the exact version the Registry names.

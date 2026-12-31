@@ -1,16 +1,18 @@
 import { useLocalSearchParams } from 'expo-router';
 import { FileText, Laptop } from 'lucide-react-native';
-import { createElement, useEffect, useMemo } from 'react';
+import { createElement, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Linking, Platform, View } from 'react-native';
 import { WebView, type WebViewNavigation } from 'react-native-webview';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { sizeOf } from '../components/Outputs';
+import { PdfPages } from '../components/PdfPages';
 import { Header, Screen } from '../components/Screen';
 import { Card, Press, T } from '../components/ui';
 import { useFile, useComputerWords } from '../lib/hooks';
 import { calls } from '../lib/link/calls';
 import { store } from '../lib/store';
 import { color, radius, tint } from '../lib/theme';
+import { pdfPages } from '../modules/pdf-pages';
 import { documentLook, kindWords, quietHtml } from '../../../src/shared/typed-cells';
 
 /** The most of a page or an SVG fetched to show it (a piece is 192 KB; more than this opens on the Mac). */
@@ -21,7 +23,7 @@ const PAGE_MAX = 4 * 1024 * 1024;
  * (nothing is kept: the Mac reads it, or fetches a storage object through a link signed there, and
  * holds it in memory a moment; the phone's copy lives in memory, a PDF in the cache emptied at each
  * launch). A page shows with nothing allowed to run or load (its policy first, and no JavaScript; a
- * link it holds opens in the browser), an SVG as a picture, a PDF on iPhone; anything else says what
+ * link it holds opens in the browser), an SVG as a picture, a PDF as its pages; anything else says what
  * it is, with Open on your Mac.
  */
 export default function DocumentScreen() {
@@ -32,7 +34,9 @@ export default function DocumentScreen() {
   const look = documentLook(p.mime ?? '');
   const svg = p.mime === 'image/svg+xml';
   const page = look === 'html' || svg;
-  const pdf = look === 'pdf' && Platform.OS === 'ios';
+  const pdf = look === 'pdf' && (Platform.OS === 'ios' || pdfPages.available);
+  // It came, but the phone can't read it (a password, a broken file).
+  const [unreadable, setUnreadable] = useState<string | undefined>();
   const text = useFile(page ? p.ref : undefined, 'text');
   const full = useFile(pdf ? p.ref : undefined, 'full');
   // A page longer than one piece: the rest, a piece at a time, up to PAGE_MAX.
@@ -57,14 +61,16 @@ export default function DocumentScreen() {
     return false;
   };
   const got = page ? text : pdf ? full : undefined;
-  const failed = got?.status === 'error' ? (got.error ?? 'It didn’t come') : undefined;
-  const shown = html !== undefined || (pdf && full?.status === 'ready' && full.uri);
+  const failed = got?.status === 'error' ? (got.error ?? 'It didn’t come') : unreadable;
+  const shown = html !== undefined || (pdf && full?.status === 'ready' && full.uri && !unreadable);
   const loading = (page || pdf) && !shown && !failed;
   const kind = kindWords(p.name ?? '', p.mime ?? '');
   return (
     <Screen>
-      <Header title={p.name ?? 'Document'} subtitle={kind} back />
-      {shown ? (
+      <Header title={p.name ?? 'Document'} meta={kind} back />
+      {shown && pdf && pdfPages.available ? (
+        <PdfPages uri={full!.uri!} name={p.name ?? 'PDF'} onError={setUnreadable} />
+      ) : shown ? (
         <View style={{ flex: 1, paddingBottom: insets.bottom }}>
           {Platform.OS === 'web' && html !== undefined ? (
             // The web build (the demo, screenshots): a frame that runs and loads nothing.

@@ -35,7 +35,7 @@ export function blockKind(lang: string): 'view' | 'graph' | 'tasks' | undefined 
  * src/core/attachment-share.ts ATTACHMENT_SCHEME): the phone can't open that link, so only its
  * words stay ("📎 image 1 (png, 6K)"). Kept here, not imported, so this file stays runtime-free.
  */
-const ATTACHMENT_LINK = /!?\[([^\]\n]*)\]\((?:klaud|beluga)-attachment:[^)\s]*\)/g;
+const ATTACHMENT_LINK = /!?\[([^\]\n]*)\]\((?:klaud|beluga)-attachment:[^)\s]*(?:\s+"[^"\n]*")?\)/g;
 
 /** Fences whose body may be a table Claude wrote as text (not a language: plain text, a table, Markdown). */
 const TEXT_FENCE = /^(|text|txt|plain|plaintext|table|md|markdown|console|output)$/;
@@ -67,8 +67,12 @@ function richBlock(lang: string, body: string, n: number, rich = richFence(lang,
   return { ...(lang ? { lang } : {}), lines: n, block: { kind: rich.kind, text: body.replace(/\s+$/, '') } };
 }
 
-/** Claude's markdown with its code blocks taken out (and its tables written as text read as tables). */
-export function stripCode(markdown: string): ProseView {
+/**
+ * Claude's markdown with its code blocks taken out (and its tables written as text read as tables).
+ * `pictures`: one shown by its copy (`![Home](klaud-attachment:…)`, core/answer-images.ts) stays a
+ * picture, for shown-files.ts to hand out; without it, only its words stay.
+ */
+export function stripCode(markdown: string, opts: { readonly pictures?: boolean } = {}): ProseView {
   const lines = normalizeMathDelimiters(markdown).split('\n');
   const out: string[] = [];
   const code: ProseView['code'][number][] = [];
@@ -102,7 +106,7 @@ export function stripCode(markdown: string): ProseView {
     }
     const open = FENCE.exec(lines[i]!);
     if (!open) {
-      prose.push(lines[i]!.replace(ATTACHMENT_LINK, '$1'));
+      prose.push(lines[i]!.replace(ATTACHMENT_LINK, (link, words: string) => (opts.pictures && link.startsWith('!') ? link : words)));
       continue;
     }
     flush();
@@ -119,7 +123,7 @@ export function stripCode(markdown: string): ProseView {
     // A live preview (Settings › Advanced › Experimental) runs only on the Mac: the phone says what it is, in words.
     if (lang === PREVIEW_FENCE) {
       const ref = parsePreviewRef(lines.slice(i + 1, i + 1 + n).join('\n'));
-      // Its newest picture where the Mac drew one (views.ts withPictures), else these words.
+      // Its newest picture where the Mac drew one (shown-files.ts), else these words.
       // A scene (code in the message) is said in words only: its code never travels, and the file's own picture isn't it.
       out.push(ref && !ref.scene ? `![A live preview of ${previewTitle(ref)}, on ${YOUR_COMPUTER}](${STILL_SCHEME}${stillName(ref.target)})` : ref ? `_A live preview of ${previewTitle(ref)}, on ${YOUR_COMPUTER}._` : `_A live preview, on ${YOUR_COMPUTER}._`);
       i = j;

@@ -11,9 +11,9 @@ import { JsonTree } from './render/JsonTree';
 import { store } from '../lib/store';
 import { color, tint, type } from '../lib/theme';
 import { ChartView } from './render/Chart';
-import { COMPARES, type CompareKey, compareOf, toneInkOf } from './tile-parts';
+import { cellWords, COMPARES, type CompareKey, compareOf, toneInkOf } from './tile-parts';
 import { Shore } from './Sea';
-import { ActionCell, TypedCell } from './TypedCell';
+import { ActionCell, PlainCell, TypedCell } from './TypedCell';
 import { widgetOf } from './Widgets';
 import { Card, Hairline, haptic, Press, T } from './ui';
 
@@ -110,7 +110,6 @@ function ChartTile({ t }: { readonly t: DashboardTileView }) {
 // ---- a table: its first rows, all of them a tap away
 
 const FIRST_ROWS = 5;
-const cellText = (c: string | number | boolean | null): string => (c === null ? '' : typeof c === 'boolean' ? (c ? 'yes' : 'no') : typeof c === 'number' ? c.toLocaleString() : c);
 
 function TableTile({ t, rows: given }: { readonly t: DashboardTileView; readonly rows?: DashboardTileView['table'] }) {
   const [all, setAll] = useState(false);
@@ -129,7 +128,7 @@ function TableTile({ t, rows: given }: { readonly t: DashboardTileView; readonly
   const widths = tb.columns.map((c, i) => {
     const ty = typedAt.get(i);
     const chip = ty?.docs ? Math.max(c.length, ...ty.docs.map((d) => (ty.button ?? d?.name ?? '').length)) + 4 : 0;
-    const base = Math.max(56, Math.min(190, 14 + 7.2 * Math.max(c.length, chip, ...tb.rows.map((r) => cellText(r[i] ?? null).length))));
+    const base = Math.max(56, Math.min(190, 14 + 7.2 * Math.max(c.length, chip, ...tb.rows.map((r) => cellWords(r[i] ?? null, ty?.kind).length))));
     return ty?.kind === 'progress' ? Math.max(base, 120) : ty?.kind === 'person' ? base + 26 : ty?.kind === 'action' ? Math.max(base, 14 + 7.2 * (ty.button ?? 'Run').length + 30) : base;
   });
   return (
@@ -152,14 +151,9 @@ function TableTile({ t, rows: given }: { readonly t: DashboardTileView; readonly
               <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 36, paddingVertical: 6 }}>
                 {tb.columns.map((_, i) => {
                   const ty = typedAt.get(i);
-                  const drawn = ty?.kind === 'action' ? <ActionCell key={i} typed={ty} row={r} tb={tb} width={widths[i]!} /> : ty ? <TypedCell key={i} typed={ty} cell={r[i] ?? null} ri={ri} tb={tb} width={widths[i]!} /> : null;
-                  return (
-                    drawn ?? (
-                      <Text key={i} numberOfLines={1} style={{ ...type.callout, width: widths[i], color: color.text, fontVariant: typeof r[i] === 'number' ? ['tabular-nums'] : undefined }}>
-                        {cellText(r[i] ?? null)}
-                      </Text>
-                    )
-                  );
+                  const cell = r[i] ?? null;
+                  if (ty?.kind === 'action') return <ActionCell key={i} typed={ty} row={r} tb={tb} width={widths[i]!} />;
+                  return ty ? <TypedCell key={i} typed={ty} cell={cell} ri={ri} tb={tb} width={widths[i]!} /> : <PlainCell key={i} cell={cell} width={widths[i]!} />;
                 })}
               </View>
             </View>

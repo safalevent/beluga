@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import { runtimeMark } from '@beluga/shared/agent-marks.js';
-import { agentPicker } from '@beluga/shared/agent-picker.js';
+import { agentPickerIn } from '@beluga/shared/agent-picker.js';
 import { MODEL_PAGE, SEARCH_MODELS_OVER, searchModels, shownCount } from '@beluga/shared/model-search.js';
 import { findWorkspace } from '@beluga/ui/workspace-models.js';
-import { myRuntime, pickerState, samePicker, setMyAgent } from '../../chat/ModelPicker.js';
+import { samePicker, setMyAgent } from '../../chat/ModelPicker.js';
 import { foreignMark } from '../../chat/model-words.js';
 import ps from '../../chat/picker.module.css';
 import { Field, FormSheet, PickList, formStyles as f } from '../../components/FormSheet.js';
@@ -20,7 +20,7 @@ import { revealLabel, thisComputer } from '../../lib/os-words.js';
  */
 export function ModelSheet({ menu, close }: NativeMenuProps<'model'>) {
   const api = useApi();
-  const picker = useApp((st) => agentPicker(pickerState(st), menu.channel ?? 'draft', myRuntime(st.prefs)), samePicker);
+  const picker = useApp((st) => agentPickerIn(st, menu.channel ?? 'draft'), samePicker);
   const group = picker.groups.find((g) => g.current);
   const models = group?.models ?? [];
   const current = picker.model;

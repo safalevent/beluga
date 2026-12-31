@@ -2731,6 +2731,11 @@ export class WorkspaceManager {
     this.patchRecord(id, { agent: undefined, model: undefined, effort: undefined, ...agentFields(agent) });
   }
 
+  /** Your default agent changed: a conversation that already started stays with the one it has. Nothing else about it changes. */
+  keepAgent(id: string, agent: AgentRef): void {
+    this.patchRecord(id, { ...agentFields(agent) });
+  }
+
   /** The subscription it runs on (undefined: the default). */
   setSubscription(id: string, subscription: string | undefined): void {
     this.require(id);

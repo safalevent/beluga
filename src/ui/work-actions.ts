@@ -97,7 +97,7 @@ export function runWorkOption(ctx: MenuContext, menu: MenuKind, id: string, inde
     const group = myAgentPicker(latest, menu.channel).groups.find((g) => g.runtime === runtime && g.available);
     // A local endpoint that isn't answering stays where it is (its row says why).
     if (group?.models.find((m) => m.value === model)?.why) return true;
-    if (group) void bench.setAgent(menu.channel, group.isDefault && !model ? null : { runtime, label: group.label, ...(model ? { model } : {}) });
+    if (group) void bench.setAgent(menu.channel, { runtime, label: group.label, ...(model ? { model } : {}) });
     return true;
   }
   if (id.startsWith('runtime:') && menu.kind === 'model') return true;

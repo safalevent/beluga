@@ -1283,6 +1283,15 @@ worktree. It has no project folder: their `fs_*` requests reach only its Scratch
 checked in `Session.handle`, so a person in your room it's shared with gets the same), and anything else (`fs_search`,
 `ws_diff`, a link out of Scratch) is answered "A chat has no project files: only its Scratch is shared".
 What your agent saved in the temp folder shows in your own Scratch tab only, never in a friend's.
+A chat that works in a worktree saves to that worktree's Scratch, so its share gives that one (`ShareConfig.scratch`,
+set in `workspace-controller.ts` `refresh`), and nothing else of the worktree. A listing that fails is said with its
+reason, never shown as an empty Scratch; a request for something not shared is answered so, not dropped.
+
+**Pictures come small first** (BLG-1970). A thumbnail in a chat and a picture in a friend's Scratch ask with
+`fs_fetch { preview: true }`: the owner's computer answers in one piece with a JPEG of at most 720 px, and
+`fs_chunk.preview` says what it was made from. The original is fetched when it's opened; a video or a PDF in a friend's
+Scratch only on a click. Two pictures come from friends at a time (`core/downloads.ts` `fetchPicture`). An older owner
+ignores `preview` and sends the picture whole.
 
 **What travels** (`protocol.ts`): each message rides in `{f, m}`, acknowledged with `{ack}`.
 

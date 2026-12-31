@@ -23,6 +23,8 @@ interface Folder<T> {
   sig: string | undefined;
   /** The first look failed, and none has answered since. */
   failed: boolean;
+  /** Why it did. */
+  why?: string;
   readonly watchers: Set<Watcher>;
   look: () => void;
   stop?: () => void;
@@ -53,6 +55,12 @@ export class ScratchLooks<T> {
   /** The first look failed and nothing has answered since: there is nothing to wait for on screen. */
   failed(key: string): boolean {
     return this.folders.get(key)?.failed ?? false;
+  }
+
+  /** Why the first look failed (undefined while it hasn't). */
+  why(key: string): string | undefined {
+    const folder = this.folders.get(key);
+    return folder?.failed ? folder.why : undefined;
   }
 
   /** Look now and every `every` ms, telling `told` when what's there changed. Returns a stop. */
@@ -92,10 +100,12 @@ export class ScratchLooks<T> {
             folder.failed = false;
             tell();
           },
-          () => {
+          (err: unknown) => {
+            const why = err instanceof Error ? err.message : String(err);
             // Nothing yet: say so; otherwise the last listing stays until the next look.
-            if (folder.sig !== undefined || folder.failed) return;
+            if (folder.sig !== undefined || (folder.failed && folder.why === why)) return;
             folder.failed = true;
+            folder.why = why;
             tell();
           },
         );

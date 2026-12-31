@@ -18,11 +18,12 @@ import { WrapToggle, usePanelWrap } from '../../views/reader/WrapToggle.js';
 import { signalOf } from '../attention-model.js';
 import { ResizeHandle } from './ResizeHandle.js';
 import { useSplit } from './use-split.js';
+import { FriendFile, waitsForClick } from './FriendFile.js';
 import { NextFileRow, ScratchEmpty, ScratchSkeleton } from './ScratchSkeleton.js';
 import { type ScratchEntry, type ScratchKind, type ScratchSort, type ScratchView, TEMP_LABEL, atEnd, fileKind, followed, foldersWithFiles, isFresh, isTempFile, isViewable, scratchBytes, scratchCount, scratchPlace, scratchState, sortScratch, splitSent, timeAgo, viewTotal } from './scratch-model.js';
 import { ThreadChips, useScratchChannel, useScratchThreads } from './ScratchThreads.js';
 import { ALL, mergeScratch, pickedThread, sortMerged } from './scratch-threads.js';
-import { type Listing, type ScratchOf, isMac, useNotYours, useScratch, useScratchMany, useScratchNewest } from './use-scratch.js';
+import { type Listing, type ScratchOf, isMac, useNotYours, useScratch, useScratchMany, useScratchNewest, useScratchWhy } from './use-scratch.js';
 import s from './panel.module.css';
 import k from './scratch.module.css';
 import { everyWhileShown } from '../../lib/window-active.js';
@@ -47,6 +48,9 @@ import { useRevealFileLabel, useRevealLabel } from '../../lib/remote-open.js';
  * behind "Sent by You", never mixed in with what the agent saves (and never the new-file dot's).
  */
 const ICONS: Record<ScratchKind, IconName> = { image: 'image', pdf: 'file', video: 'play', html: 'globe', json: 'file', markdown: 'file', text: 'file' };
+
+/** What the "tmp" mark means. */
+const TEMP_ONLY_YOURS = 'In the temp folder: only you see it, not friends you share this with';
 
 /** "now", "12s", "3m": kept current without a new listing. */
 function useNow(): number {
@@ -166,7 +170,7 @@ function Preview({ of, file, list, onClose }: { of: ScratchOf; file: ScratchEntr
       <div ref={body} className={cx(s.previewBody, s.previewFile, 'selectable')} tabIndex={0} onScroll={onScroll}>
         {/* Kept as it is while the file changes (its text updated in place), so following doesn't flicker. */}
         <div ref={content} className={s.previewContent}>
-          {at ? <ChangedFileView key={file.path} at={at} variant="panel" version={file.mtime} wrap={wrap} /> : null}
+          {!at ? null : owner && waitsForClick(file.path) ? <FriendFile key={file.path} at={at} file={file} onFull={openFull} /> : <ChangedFileView key={file.path} at={at} variant="panel" version={file.mtime} wrap={wrap} />}
         </div>
       </div>
     </section>
@@ -292,7 +296,7 @@ function AllScratch({ folders }: { folders: readonly Folder[] }) {
                   {name}
                   {dir ? <span className={s.rowDir}>{dir}</span> : null}
                 </span>
-                {folder === TEMP_LABEL ? <span className={k.folder}>{folder}</span> : null}
+                {folder === TEMP_LABEL ? <span className={k.folder} title={TEMP_ONLY_YOURS}>{folder}</span> : null}
                 <span className={k.folder}>{folders[r.from]!.label}</span>
                 {fresh ? <span className={s.freshDot} aria-label="new" /> : null}
                 <span className={s.size}>{r.file.size < 1024 ? `${r.file.size} B` : formatBytes(r.file.size)}</span>
@@ -342,6 +346,7 @@ function ScratchFolder({ of }: { of: ScratchOf }) {
   const owner = isMac(of) ? undefined : of.owner;
   const working = useWorking(of);
   const list = useScratch(of);
+  const why = useScratchWhy(of);
   const notYours = useNotYours(of);
   const now = useNow();
   const [picked, setPicked] = useState<string>();
@@ -394,8 +399,9 @@ function ScratchFolder({ of }: { of: ScratchOf }) {
   if (notYours) return <Empty icon="eye" title="You’re watching this chat" detail={notYours} />;
   const state = scratchState(list);
   if (state === 'loading') return <ScratchSkeleton />;
+  if (owner && !list) return <Empty icon="alert" title="Can’t open their Scratch right now" detail={`${why ? `${why}. ` : ''}Beluga tries again every few seconds.`} />;
   if (state === 'missing' || !list) return <Empty icon="alert" title="No folder to look in" detail="This workspace’s folder is missing." />;
-  if (state === 'empty') return <ScratchEmpty working={working} off={!owner && !on} dir={list.dir} {...(owner ? {} : { onReveal: () => void revealInFinder(client, list.dir) })} />;
+  if (state === 'empty') return <ScratchEmpty working={working} theirs={Boolean(owner)} off={!owner && !on} dir={list.dir} {...(owner ? {} : { onReveal: () => void revealInFinder(client, list.dir) })} />;
   const total = viewTotal(split, list.total);
   const bytes = scratchBytes(files, total);
   const sentView = split.view === 'sent';
@@ -429,7 +435,7 @@ function ScratchFolder({ of }: { of: ScratchOf }) {
             {owner ? null : <IconButton size="small" icon="folder" label={revealFolder} onClick={() => void revealInFinder(client, sentView ? joinPath(list.root, SENT_DIR) : list.dir)} />}
           </div>
         </div>
-        {working && !sentView ? <NextFileRow /> : null}
+        {working && !sentView ? <NextFileRow theirs={Boolean(owner)} /> : null}
         {!rows.length && !sentView && !working ? <p className={k.viewEmpty}>Nothing saved by your agent yet. Screenshots, logs and notes it saves while it works show up here.</p> : null}
         <div ref={listRef} className={s.list} role="listbox" aria-label={sentView ? 'Files you sent' : 'Scratch files'} tabIndex={0} onKeyDown={onKey}>
           {rows.map((f) => {
@@ -451,7 +457,7 @@ function ScratchFolder({ of }: { of: ScratchOf }) {
                   {name}
                   {dir ? <span className={s.rowDir}>{dir}</span> : null}
                 </span>
-                {!sentView && folder !== SHOWN_SCRATCH_DIRS[0] ? <span className={k.folder}>{folder}</span> : null}
+                {!sentView && folder !== SHOWN_SCRATCH_DIRS[0] ? <span className={k.folder} title={isTempFile(f.path) ? TEMP_ONLY_YOURS : undefined}>{folder}</span> : null}
                 {fresh ? <span className={s.freshDot} aria-label="new" /> : null}
                 <span className={s.size}>{f.size < 1024 ? `${f.size} B` : formatBytes(f.size)}</span>
                 <span className={s.ago}>{timeAgo(f.mtime, Math.max(now, Date.now()))}</span>

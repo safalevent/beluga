@@ -192,7 +192,34 @@ async function keyOf(api: Api, image: Loadable): Promise<{ key: string; at?: Loc
   }
 }
 
+/** A computer from before small previews of friends' pictures takes no such word: asked again the old way. */
+export const smallOr = <T>(small: () => PromiseLike<T>, whole: () => PromiseLike<T>): Promise<T> =>
+  Promise.resolve(small()).catch((err: unknown) => {
+    if (!/^Bad arguments for /.test(err instanceof Error ? err.message : String(err))) throw err;
+    return whole();
+  });
+
+/**
+ * An image sent in a message, for its thumbnail: a friend's comes as a small preview (BLG-1970), kept
+ * apart from the original, which is fetched when it's opened. Yours, or one an older Beluga sent
+ * whole, is the original: its bytes are kept for the lightbox.
+ */
+function loadSent(api: Api, image: Loadable): Entry {
+  const key = `${image.href}\0thumb`;
+  const hit = entry('thumb', key) ?? entry('thumb', image.href);
+  if (hit) return hit;
+  const of: { real?: PreviewOf } = {};
+  const read = smallOr(() => api.attachments.read(image.owner, image.file, { small: true }), () => api.attachments.read(image.owner, image.file)).then((r) => {
+    const blob = toBlob(r.data, r.mime);
+    if (r.preview) of.real = r.preview.w && r.preview.h ? { w: r.preview.w, h: r.preview.h } : 'unknown';
+    else bytes.add(image.href, blob);
+    return blob;
+  });
+  return keep('thumb', key, read, of);
+}
+
 function load(api: Api, image: Loadable, size: ImageSize, key: string, at?: Location): Entry {
+  if (size === 'thumb' && !image.local) return loadSent(api, image);
   const hit = entry(size, key) ?? (size === 'full' ? fromBytes(key) : undefined);
   if (hit) return hit;
   const read: Promise<Blob> = image.local
@@ -214,12 +241,14 @@ function realOf(measured: { w: number; h: number } | undefined, of?: PreviewOf):
 }
 
 /** Kept under `key`: the picture `read` gives, as an object URL (a thumbnail shrunk first). */
-function keep(size: ImageSize, key: string, read: Promise<Blob>, of?: PreviewOf): Entry {
+function keep(size: ImageSize, key: string, read: Promise<Blob>, of?: PreviewOf | { readonly real?: PreviewOf }): Entry {
   const url = read.then(async (whole) => {
     const small = size === 'thumb' ? await shrink(whole) : { blob: whole };
     // A picture small enough to be its own thumbnail is found there (fromBytes): not kept twice.
-    if (size === 'full' || small.blob !== whole) bytes.add(key, whole);
-    return publish(e, small.blob, realOf(small.real, of));
+    // An image sent in a message keeps its own (loadSent): only it knows an original from a preview.
+    const sent = typeof of === 'object' && !('w' in of) ? of : undefined;
+    if (!sent && (size === 'full' || small.blob !== whole)) bytes.add(key, whole);
+    return publish(e, small.blob, realOf(small.real, sent ? sent.real : (of as PreviewOf | undefined)));
   });
   const e: Entry = { size, url, users: 0 };
   caches[size].set(key, e);
@@ -353,7 +382,7 @@ function fullAtHand(api: Api, image: Loadable): string | undefined {
 
 /** The thumbnail a message shows of `image`, if it's loaded, and its original's size when that's known. */
 export function previewShown(api: Api, image: Loadable): { readonly url: string; readonly real?: RealSize } | undefined {
-  const url = shown.get(shownKey(api, image, 'thumb')) ?? (image.local ? undefined : caches.thumb.get(image.href)?.at);
+  const url = shown.get(shownKey(api, image, 'thumb')) ?? (image.local ? undefined : (caches.thumb.get(`${image.href}\0thumb`) ?? caches.thumb.get(image.href))?.at);
   if (!url) return undefined;
   const real = made.get(url)?.real;
   return { url, ...(real ? { real } : {}) };
@@ -401,7 +430,7 @@ export const unavailableText = (error: string, file?: string): { text: string; d
 export type ImageState ={ readonly status: 'loading' } | { readonly status: 'ready'; readonly url: string } | { readonly status: 'error'; readonly error: string };
 
 /** The image while it's on screen (kept that long): `thumb` in a message, `full` in the lightbox. */
-export function useImage(api: Api, image: ChatImage, size: ImageSize = 'thumb'): ImageState {
+export function useImage(api: Api, image: ChatImage, size: ImageSize = 'thumb', again = 0): ImageState {
   const was = (): ImageState => {
     const url = size === 'full' ? fullAtHand(api, image) : shown.get(shownKey(api, image, size));
     return url ? { status: 'ready', url } : { status: 'loading' };
@@ -423,7 +452,7 @@ export function useImage(api: Api, image: ChatImage, size: ImageSize = 'thumb'):
       alive = false;
       held.release();
     };
-  }, [api, image.href, size]);
+  }, [api, image.href, size, again]);
   // What's drawn meanwhile (from before, or not checked yet) is held too.
   useHeldUrl(state.status === 'ready' ? state.url : undefined);
   return state;

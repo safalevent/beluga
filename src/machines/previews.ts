@@ -77,14 +77,21 @@ export async function previewHere(file: string, px: number, have?: PreviewHave, 
   if (!info.isFile()) throw new Error('Only a picture has a preview');
   const version = { total: info.size, mtime: Math.floor(info.mtimeMs), ...(await sizeInFile(file)) };
   if (have && have.total === version.total && have.mtime === version.mtime) return { same: true, ...version };
-  if (info.size <= AS_IS_BYTES && AS_IS.has(ext)) return { b64: (await readFile(file)).toString('base64'), mime: MIME[ext] ?? 'image/png', ...version };
+  return { ...(await smallPicture(file, px, info.size, shrink)), ...version };
+}
+
+/** The picture `file` at most `px` on its longest side (as it is when it's small already). The caller checked who may see it. */
+export async function smallPicture(file: string, px: number, size: number, shrink: Shrinker = shrinkerFor()): Promise<{ readonly b64: string; readonly mime: string }> {
+  const ext = path.extname(file).toLowerCase();
+  if (!PICTURES.has(ext)) throw new Error('Only a picture has a preview');
+  if (size <= AS_IS_BYTES && AS_IS.has(ext)) return { b64: (await readFile(file)).toString('base64'), mime: MIME[ext] ?? 'image/png' };
   const dir = await mkdtemp(path.join(os.tmpdir(), 'beluga-preview-'));
   try {
     const dest = path.join(dir, 'preview.jpg');
     await shrink(file, dest, px).catch(() => {
       throw new Error('Could not make a preview of that picture');
     });
-    return { b64: (await readFile(dest)).toString('base64'), mime: 'image/jpeg', ...version };
+    return { b64: (await readFile(dest)).toString('base64'), mime: 'image/jpeg' };
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

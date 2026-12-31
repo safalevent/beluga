@@ -283,7 +283,11 @@ export const PHONE: Record<Method, Side> = {
   // Setting up your agents (onboarding, Settings › Agent): the Mac's.
   'workbench.checkAgents': 'mac',
   'workbench.agentInstall': 'mac',
+  'workbench.agentInstalls': 'mac',
+  'workbench.agentInstallStop': 'mac',
   'workbench.agentSignIn': 'mac',
+  'workbench.agentSignIns': 'mac',
+  'workbench.agentSignInStep': 'mac',
   'workbench.search': 'mac',
   'workbench.openHit': 'mac',
   'terminals.shell': 'mac',

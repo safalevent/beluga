@@ -14,6 +14,8 @@ export interface AcpStatusDeps {
 }
 
 const CACHE_MS = 60_000;
+/** Not ready is about to change (you're installing it, or signing in elsewhere): asked again sooner. */
+const NOT_READY_MS = 10_000;
 const cached = new Map<string, { readonly at: number; readonly status: Promise<RuntimeStatus> }>();
 
 /**
@@ -26,7 +28,12 @@ export async function acpStatus(spec: AcpAgentSpec, ext: Pick<AcpExtension, 'dro
   const hit = cached.get(spec.id);
   if (!deps.connect && hit && now - hit.at < CACHE_MS) return hit.status;
   const status = check(spec, ext, deps);
-  if (!deps.connect) cached.set(spec.id, { at: now, status });
+  if (!deps.connect) {
+    cached.set(spec.id, { at: now, status });
+    void status.then((s) => {
+      if (s.state !== 'ready' && cached.get(spec.id)?.status === status) cached.set(spec.id, { at: now - CACHE_MS + NOT_READY_MS, status });
+    }, () => undefined);
+  }
   return status;
 }
 

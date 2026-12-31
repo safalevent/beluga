@@ -9,12 +9,15 @@ import { parseAttachmentHref } from '../../../../src/shared/attachment-links.js'
 
 export type ImageSource =
   | { readonly kind: 'local'; readonly path: string }
+  | { readonly kind: 'video'; readonly path: string }
   | { readonly kind: 'remote'; readonly url: string }
   /** A copy someone's computer serves to the room (an agent's picture, see core/answer-images.ts). */
   | { readonly kind: 'attachment'; readonly href: string; readonly owner: string; readonly file: string }
   | { readonly kind: 'other' };
 
 const IMAGE = /\.(png|jpe?g|gif|webp|svg)$/i;
+/** What the app plays (room-files.ts DOC_IMAGE_TYPES). */
+const VIDEO = /\.(mp4|m4v|mov|webm)$/i;
 
 const decode = (s: string): string => {
   try {
@@ -31,7 +34,8 @@ export function imageSource(src: string): ImageSource {
   const shared = parseAttachmentHref(raw);
   if (shared) return { kind: 'attachment', href: raw, ...shared };
   const path = fileUrlToPath(raw) ?? decode(raw);
-  return isAbsolutePath(path) && IMAGE.test(path) ? { kind: 'local', path } : { kind: 'other' };
+  if (!isAbsolutePath(path)) return { kind: 'other' };
+  return IMAGE.test(path) ? { kind: 'local', path } : VIDEO.test(path) ? { kind: 'video', path } : { kind: 'other' };
 }
 
 /** A local image as the thumbnails and the lightbox take it (a `ChatImage`, see images.ts). */

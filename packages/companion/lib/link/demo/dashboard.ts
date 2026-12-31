@@ -105,7 +105,7 @@ const JOB_TYPES: Readonly<Record<string, { readonly kind: string; readonly label
   progress: { kind: 'progress', label: 'Progress', max: 100 },
   log: { kind: 'html', label: 'Log', button: 'Open log' },
   artifact: { kind: 'file', label: 'Artifact' },
-  finished_at: { kind: 'text', label: 'Finished' },
+  finished_at: { kind: 'datetime', label: 'Finished' },
 };
 
 const usd = (n: number): string => `$${n.toLocaleString('en-US')}`;
@@ -189,7 +189,7 @@ export function makeNumbers(now = Date.now()): DemoNumbers {
     { sentinelId: 'sn_yt', name: 'subscribers', label: 'YouTube subscribers', unit: 'count', better: 'up', points: subscribers },
     { sentinelId: 'sn_yt', name: 'views', label: 'Views', unit: 'count', better: 'up', points: views },
     { sentinelId: 'sn_speed', name: 'home', label: 'Home page', unit: 'ms', better: 'down', points: home },
-    { sentinelId: 'sn_jobs', name: 'last-jobs', label: 'Last jobs', unit: 'count', better: 'none', points: [], columns: ['who', 'job', 'status', 'progress', 'log', 'artifact', 'finished_at'], rows: JOBS, rowsAt: jobsAt + 40_000 },
+    { sentinelId: 'sn_jobs', name: 'last-jobs', label: 'Last jobs', unit: 'count', better: 'none', points: [], columns: ['finished_at', 'who', 'job', 'status', 'progress', 'log', 'artifact'], rows: JOBS, rowsAt: jobsAt + 40_000 },
   ];
   let n = 0;
   const t = (tile: Omit<Tile, 'id' | 'width'> & { width?: Tile['width'] }): Tile => ({ id: `tile_${++n}`, width: tile.kind === 'number' ? 1 : 3, ...tile });

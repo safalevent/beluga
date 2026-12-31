@@ -10,9 +10,9 @@ import { Button, Empty, IconButton, Tip, cx } from '../components/ui.js';
 import { useActions } from '../lib/actions.js';
 import { useApi, useApp, useBeluga, useMachine } from '../lib/beluga.js';
 import { runtimeMark } from '@beluga/shared/agent-marks.js';
-import { agentPicker, pickedAgent } from '@beluga/shared/agent-picker.js';
+import { agentPickerIn, pickedAgent } from '@beluga/shared/agent-picker.js';
 import { agentName } from '@beluga/shared/agent-label.js';
-import { myRuntime, pickerState } from '../chat/ModelPicker.js';
+
 import { useMyAgentName } from '../lib/agent-words.js';
 import { SplitButton } from '../components/SplitButton.js';
 import type { AgentRef } from '@beluga/protocol.js';
@@ -626,7 +626,7 @@ function AgentProp({ issue }: { issue: Issue }) {
   const { openWorktree } = useTaskActions();
   const { who } = useTaskStart(issue);
   const mine = useMyAgentName();
-  const running = useApp((s) => (live ? pickedAgent(agentPicker(pickerState(s), `ws:${live.id}`, myRuntime(s.prefs))) : undefined), sameAgent);
+  const running = useApp((s) => (live ? pickedAgent(agentPickerIn(s, `ws:${live.id}`)) : undefined), sameAgent);
   if (running && live) {
     return (
       <Prop label="Agent">

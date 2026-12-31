@@ -16,8 +16,8 @@ export interface PickerState extends SubscribedState {
   readonly runtimes: readonly RuntimeChoice[];
   /** Claude Code's own models (the 'claude' runtime's). */
   readonly models: readonly RuntimeModel[];
-  readonly prefs: SubscribedState['prefs'] & { readonly model?: string };
-  readonly projects: ReadonlyArray<{ readonly workspaces: ReadonlyArray<{ readonly id: string; readonly agent?: AgentRef; readonly model?: string; readonly subscription?: string; readonly projectId?: string }> }>;
+  readonly prefs: SubscribedState['prefs'] & { readonly model?: string; readonly defaultAgent?: AgentRef; readonly projectAgents?: Readonly<Record<string, AgentRef>> };
+  readonly projects: ReadonlyArray<{ readonly id?: string; readonly name?: string; readonly workspaces: ReadonlyArray<{ readonly id: string; readonly agent?: AgentRef; readonly model?: string; readonly subscription?: string; readonly projectId?: string }> }>;
   /** The Sentinel chats, each with its own pick (a sentinel's own chat is one of them). */
   readonly sentinel?: { readonly chats?: { readonly chats: readonly ChatPicked[] } };
 }
@@ -59,7 +59,7 @@ export interface AgentPicker {
 }
 
 /** What picking an entry does: a model of the same runtime is a model change, another runtime an agent change. */
-export type PickAction = { readonly kind: 'model'; readonly value: string } | { readonly kind: 'agent'; readonly agent: AgentRef | null };
+export type PickAction = { readonly kind: 'model'; readonly value: string } | { readonly kind: 'agent'; readonly agent: AgentRef };
 
 const DEFAULT_RUNTIME = 'claude';
 
@@ -84,6 +84,26 @@ export function effortIn(state: EffortState, channel: string): Effort | undefine
   const id = channel.startsWith('ws:') ? channel.slice(3) : undefined;
   const own = (id ? state.projects.flatMap((p) => p.workspaces).find((w) => w.id === id) : state.sentinel?.chats?.chats.find((c) => c.channel === channel))?.effort;
   return own === null ? undefined : (own ?? state.prefs.effort);
+}
+
+/**
+ * The agent a conversation runs on when it picked none, with its model, as the daemon decides it
+ * (core/settings.ts chosenAgent): its project's own, else yours. `project`: where new work will be.
+ * Claude's model is the model setting; another runtime's comes with the agent.
+ */
+export function agentWhenUnpicked(state: Pick<PickerState, 'prefs' | 'projects'>, channel: string, project?: string): { readonly runtime: string; readonly model?: string } {
+  const at = state.projects.find((p) => (project !== undefined && p.id === project) || p.workspaces.some((w) => `ws:${w.id}` === channel));
+  const agent = (at?.name !== undefined ? state.prefs.projectAgents?.[at.name] : undefined) ?? state.prefs.defaultAgent;
+  const runtime = agent?.runtime ?? DEFAULT_RUNTIME;
+  const model = agent?.model ?? (runtime === DEFAULT_RUNTIME ? state.prefs.model : undefined);
+  return { runtime, ...(model ? { model } : {}) };
+}
+
+/** The picker for a conversation, or new work in `project`, from the agent it runs on when it picks none. */
+export function agentPickerIn(state: PickerState, channel: string, draft?: (unpicked: string) => AgentRef | undefined, project?: string): AgentPicker {
+  const unpicked = agentWhenUnpicked(state, channel, project);
+  const { model: _setting, ...prefs } = state.prefs;
+  return agentPicker({ ...state, prefs: { ...prefs, ...(unpicked.model ? { model: unpicked.model } : {}) } }, channel, unpicked.runtime, draft?.(unpicked.runtime), project);
 }
 
 /** The runtime a conversation runs on (its pick, else your default agent's). */
@@ -126,14 +146,13 @@ export function agentPicker(state: PickerState, channel: string, defaultRuntime 
 
 /**
  * What picking `model` of `runtime` does here. Same runtime: a model change (no new conversation).
- * Another runtime: an agent change (BLG-447 hands the conversation off). Your default's runtime
- * picked back: the conversation follows your default agent again (null). New conversations only
- * take your default agent's models here; another runtime is the new worktree's own pick.
+ * Another runtime: an agent change (BLG-447 hands the conversation off). Your default's runtime picked
+ * back is a pick too: a new default later doesn't move a conversation you chose an agent for. New
+ * conversations only take your default agent's models here; another runtime is the new worktree's own pick.
  */
 export function pickAction(picker: AgentPicker, group: Pick<PickerGroup, 'runtime' | 'label' | 'isDefault'>, model: string): PickAction | undefined {
   if (group.runtime === picker.runtime) return { kind: 'model', value: model };
   if (!picker.conversation) return group.isDefault ? { kind: 'model', value: model } : undefined;
-  if (group.isDefault) return { kind: 'agent', agent: model ? { runtime: group.runtime, label: group.label, model } : null };
   return { kind: 'agent', agent: { runtime: group.runtime, label: group.label, ...(model ? { model } : {}) } };
 }
 

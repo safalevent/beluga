@@ -1,0 +1,16 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'sh.ratel.beluga'
+version = '1.0.0'
+
+android {
+  namespace "sh.ratel.beluga.pdf"
+  defaultConfig {
+    versionCode 1
+    versionName '1.0.0'
+  }
+}
+

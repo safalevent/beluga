@@ -21,6 +21,7 @@ import { AgentChips, Prose, convHref } from '../../components/Conv';
 import { Options } from '../../components/Options';
 import { QuickReactions, ReactionChips } from '../../components/Reactions';
 import { FilesSheet, OutputsTopic, TurnOutputs } from '../../components/Outputs';
+import { notShown } from '../../lib/turn-files';
 import { DeleteMacChat, MacChatsSheet, newMacChat } from '../../components/MacChats';
 import { Header, Screen, useScrolled } from '../../components/Screen';
 import { EditPromptSheet } from '../../components/EditPrompt';
@@ -42,6 +43,7 @@ import { RemindSheet, TRIAGE_LOOK, triage, useMoves } from '../../components/Tri
 import { movedCategory, settledWords, triageOptions, whenWords } from '../../lib/triage';
 import { store } from '../../lib/store';
 import { upload } from '../../lib/pick';
+import { useStop } from '../../lib/stopping';
 import { color } from '../../lib/theme';
 import { router } from 'expo-router';
 
@@ -188,6 +190,8 @@ function Conversation() {
   const [deleting, setDeleting] = useState(false);
   /** A request you asked of a friend's Claude: Stop cancels it (no run of yours to stop), Remove forgets it. */
   const askedTask = topic.startsWith('conv:task:') ? topic.slice('conv:task:'.length) : undefined;
+  // Never kept for later: a stop that waited would end whatever runs by then.
+  const { stopping, stop } = useStop(Boolean(c?.working), () => call(askedTask ? calls.cancelTask(askedTask) : calls.stop(topic), { queue: false }), (words) => setRefill({ text: words, key: Date.now() }));
 
   return (
     <OutputsTopic.Provider value={topic}>
@@ -327,7 +331,8 @@ function Conversation() {
                     sends.message(topic, text, calls.steer(topic, text), where);
                   }
             }
-            onStop={() => void call(askedTask ? calls.cancelTask(askedTask) : calls.stop(topic))}
+            onStop={stop}
+            stopping={stopping}
             bottom={insets.bottom}
             above={
               c?.queue?.length ? (
@@ -419,13 +424,13 @@ function Conversation() {
               hidden: !autopilotOk || !topic.startsWith('conv:ws:') || Boolean(c?.autopilot?.plan),
               onPress: () => void call(calls.setAutopilot(topic, !c?.autopilot)).catch((e: Error) => store.toast({ text: e.message, tone: 'error' })),
             },
-            { Icon: Square, label: askedTask ? 'Stop asking' : 'Stop the agent', tone: 'rose', hidden: !c?.working, onPress: () => void call(askedTask ? calls.cancelTask(askedTask) : calls.stop(topic)) },
+            { Icon: Square, label: askedTask ? 'Stop asking' : 'Stop the agent', tone: 'rose', hidden: !c?.working || stopping, onPress: stop },
             { Icon: CalendarClock, label: 'Schedules', sub: schedulesSummary(c?.schedules), tone: 'sky', hidden: !c?.schedules?.length, onPress: () => setSchedulesOpen(true) },
             { Icon: Container, label: 'Docker', sub: dockerSummary(c?.docker), tone: 'sky', hidden: !c?.docker?.length, onPress: () => setDockerOpen(true) },
             { Icon: Network, label: 'Threads', sub: threadsSummary(c?.threadFamily), tone: 'lavender', hidden: !c?.threadFamily, onPress: () => setThreadsOpen(true) },
             { Icon: Images, label: 'Outputs', sub: all.length ? `${all.length} from this worktree` : 'Nothing yet', tone: 'sky', hidden: !all.length, onPress: () => setOutputsOpen(true) },
             { Icon: GitMerge, label: 'Merge…', sub: 'Into your main folder, checked first', tone: 'lavender', hidden: !can.merge, onPress: () => setMergeOpen(true) },
-            { Icon: FolderTree, label: 'Files', sub: 'Browse and read this worktree, read only', tone: 'sky', hidden: !can.files, onPress: () => router.push({ pathname: '/files', params: { topic, name: c?.title ?? 'Worktree' } }) },
+            { Icon: FolderTree, label: 'Files', sub: c?.folders ? 'Browse and read the folders this chat works in, read only' : 'Browse and read this worktree, read only', tone: 'sky', hidden: !can.files, onPress: () => router.push({ pathname: '/files', params: { topic, name: c?.title ?? 'Worktree' } }) },
             { Icon: SquareTerminal, label: 'Terminal', sub: `The same terminal as on ${w.your}`, tone: 'lavender', hidden: !can.terminal, onPress: () => router.push({ pathname: '/terminal', params: { topic, title: c?.title ?? '' } }) },
             { Icon: History, label: 'Earlier messages', tone: 'sky', hidden: !c?.more, onPress: () => void older() },
             { Icon: MapIcon, label: c?.plan?.earlier === 1 ? 'Earlier plan' : 'Earlier plans', sub: c?.plan?.earlier ? `${c.plan.earlier} closed or done, read only` : undefined, tone: 'lavender', hidden: !c?.plan?.earlier, onPress: () => router.push({ pathname: '/plans', params: { home: topic } }) },
@@ -721,7 +726,7 @@ function ClaudeTurn({ t, all, onAgent, topic, runtime, chatLinks, chips, bot }: 
   // A chat it names by its ref is the chat's chip, as on the Mac; with the Mac's chat links off, words as before.
   const chats = useSupports('chatLinks') && chatLinks;
   const working = t.status === 'working';
-  const outs = t.outputs ?? [];
+  const outs = notShown(t.outputs ?? [], t.prose);
   const mins = t.endTs ? Math.max(1, Math.round((t.endTs - t.ts) / 60000)) : undefined;
   // No card around Claude's answer: it takes the screen's full width, your bubbles sit on the right.
   return (

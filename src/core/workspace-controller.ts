@@ -33,7 +33,8 @@ import { SESSION_RUNTIME_DEFAULT, carrySession, resumeFor } from '../agent/sessi
 import { sessionBefore } from '../agent/runtime/claude/session-rewind.js';
 import { promptRef, restoreSnapshot, snapshot, snapshotAt } from '../workspaces/snapshots.js';
 import type { AgentPlace, MergedHere, MergedPr, OpenPr } from '../agent/types.js';
-import type { AgentRef } from '../protocol.js';
+import { type AgentRef, CLAUDE_AGENT } from '../protocol.js';
+import { chosenAgent } from './settings.js';
 import type { Effort } from '../shared/settings-schema.js';
 import { resetDraftMode } from './draft-mode.js';
 import { placeAgent } from '../shared/agent-picker.js';
@@ -86,6 +87,9 @@ import { nothingAhead, pendingWorktree, withAhead } from './optimistic.js';
 /** Names a new worktree from what it's for, following your rule for names when there is one (BLG-1230). */
 /** `project`: its id, for its subscription. */
 export type NameTask = (prompt: string, rule?: string, project?: string) => Promise<string>;
+
+/** The settings that say which agent work runs on when it picked none. */
+type AgentPrefs = Parameters<typeof chosenAgent>[0] & { readonly model?: string };
 
 export interface AddResult {
   readonly project?: { readonly id: string; readonly name: string };
@@ -240,6 +244,7 @@ import { type TempFile, tempOutputs } from './claude-code/temp-outputs.js';
 import { isUnder } from '../shared/path-inside.js';
 import { goesOnLine, listedLine, makingLine, workingLine } from '../shared/joined-turns.js';
 import { listedProjectOf } from '../workspaces/listed-in.js';
+import { chatWorkFolder } from './plain-chat-files.js';
 import { randomUUID } from 'node:crypto';
 import { type HeldAsk, HeldAsks } from './held-asks.js';
 import type { BeforeStep, Preparing } from './before-run.js';
@@ -679,7 +684,10 @@ export class WorkspaceController {
           // People you invited into a workspace can browse its folder; nobody else can.
           const allowed = Object.keys(members[w.id] ?? {});
           if (w.archived) this.deps.shares.remove(name);
-          else this.deps.shares.upsert({ name, root: w.path, writable: false, private: true, allowed });
+          else {
+            const scratch = w.kind === 'chat' ? chatWorkFolder(projects, w) : undefined;
+            this.deps.shares.upsert({ name, root: w.path, writable: false, private: true, allowed, ...(scratch ? { scratch } : {}) });
+          }
         }
       }
       this.publish();
@@ -1681,6 +1689,27 @@ export class WorkspaceController {
     if (!this.deps.defaultAgent) return undefined;
     const project = this.deps.manager.list.find((p) => p.workspaces.some((w) => w.id === wsId));
     return this.deps.defaultAgent(project?.name);
+  }
+
+  /**
+   * Your default agent (or a project's) changed: it is for new chats, so each conversation that already
+   * started and picked none stays with the agent it had, and with that agent's model.
+   */
+  keepStartedAgents(before: AgentPrefs, after: AgentPrefs): void {
+    let kept = false;
+    for (const p of this.deps.manager.list) {
+      const had = chosenAgent(before, p.name);
+      if (had.runtime === chosenAgent(after, p.name).runtime) continue;
+      const theirs = had.model ?? (had.runtime === CLAUDE_AGENT.runtime ? before.model : undefined);
+      for (const ws of p.workspaces) {
+        if (ws.agent || (!ws.sessionId && !ws.forkFromSession)) continue;
+        const model = ws.model ?? theirs;
+        const { model: _own, ...agent } = had;
+        this.deps.manager.keepAgent(ws.id, { ...agent, ...(model ? { model } : {}) });
+        kept = true;
+      }
+    }
+    if (kept) this.show();
   }
 
   /** The agent that runs in a workspace conversation of yours (its pick, else `fallback`: your default), with its model. */

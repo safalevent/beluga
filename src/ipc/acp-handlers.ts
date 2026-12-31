@@ -4,6 +4,7 @@ import { findAcpCommand } from '../agent/runtime/acp/connection.js';
 import { type AcpAgentEntry, installCommandOf, specOf } from '../agent/runtime/acp/entry.js';
 import { AcpRegistry } from '../agent/runtime/acp/registry.js';
 import { forgetAcpStatus } from '../agent/runtime/acp/status.js';
+import { installWays } from '../machines/agent-install/plan.js';
 import type { Session } from '../core/session.js';
 import type { Args, Method } from './api.js';
 
@@ -28,6 +29,8 @@ export interface AcpAgentView {
   /** How to install it, in words, and the command to copy, when it isn't here. */
   readonly install?: string;
   readonly installCommand?: string;
+  /** Not here, and Beluga can install it itself (workbench.agentInstall). */
+  readonly canInstall?: true;
 }
 
 /** The demo's ACP agents (its scripted Antigravity): running beside its own agent, so listed as yours, without writing your list. */
@@ -51,6 +54,7 @@ const view = (a: AcpAgentEntry): AcpAgentView => {
     installed,
     ...(!installed && a.install ? { install: a.install } : {}),
     ...(!installed && copy ? { installCommand: copy } : {}),
+    ...(!installed && a.source === 'builtin' && installWays(a.id, { platform: process.platform, env: process.env }, copy).length ? { canInstall: true as const } : {}),
   };
 };
 
