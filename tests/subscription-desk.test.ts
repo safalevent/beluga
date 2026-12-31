@@ -16,6 +16,7 @@ function world() {
   const card: Array<{ agent: string; update: UsageUpdate }> = [];
   const ran: Array<{ what: string; runtime: string; env: Readonly<Record<string, string>> | undefined }> = [];
   const signedIn = new Map<string, boolean>();
+  const emails = new Map<string, string | undefined>();
   const gone: string[] = [];
   const made: string[] = [];
   let ok = true;
@@ -33,7 +34,13 @@ function world() {
       show();
     },
     card: (agent, update) => void card.push({ agent: agent.runtime, update }),
-    status: async (runtime, env) => (await whileAsked?.(), { state: (signedIn.get(env?.().DIR ?? `${runtime}:main`) ?? true) ? 'ready' : 'signed_out', models: [] }),
+    status: async (runtime, env) => {
+      await whileAsked?.();
+      const key = env?.().DIR ?? `${runtime}:main`;
+      const ready = signedIn.get(key) ?? true;
+      // One set to undefined didn't answer.
+      return { state: ready ? 'ready' : 'signed_out', models: [], ...(emails.has(key) && !emails.get(key) ? {} : { email: (ready && emails.get(key)) || null }) };
+    },
     signIn: async (runtime, _id, env) => (ran.push({ what: 'sign in', runtime, env }), true),
     signOut: async (runtime, env) => {
       ran.push({ what: 'sign out', runtime, env });
@@ -54,7 +61,7 @@ function world() {
     now: () => T0,
   };
   const desk = new Subscriptions(deps);
-  return { store, desk, deps, hold: (names: string[]) => (held = names), records, card, ran, signedIn, gone, made, failSignOut: () => (ok = false), keep: (at: string) => (kept = at), stick: () => (stuck = true), signingOut: (f: () => unknown) => (whileSigningOut = f), asked: (f: () => unknown) => (whileAsked = f), prefs: () => store.getState().prefs.subscriptions, lines: (channel: string) => store.getState().log.filter((l) => l.channel === channel && l.type === 'system') };
+  return { store, desk, deps, hold: (names: string[]) => (held = names), records, card, ran, signedIn, emails, gone, made, failSignOut: () => (ok = false), keep: (at: string) => (kept = at), stick: () => (stuck = true), signingOut: (f: () => unknown) => (whileSigningOut = f), asked: (f: () => unknown) => (whileAsked = f), prefs: () => store.getState().prefs.subscriptions, lines: (channel: string) => store.getState().log.filter((l) => l.channel === channel && l.type === 'system') };
 }
 
 describe('your subscriptions', () => {
@@ -192,6 +199,28 @@ describe('what is known of each', () => {
     expect(w.desk.each('claude')).toEqual(['main', two]);
     w.desk.ended('claude', two, { kind: 'signed_out', detail: '' });
     expect(w.desk.each('claude')).toEqual(['main']);
+  });
+
+  it('whose account it is, for Claude and for Codex: the one it has now, none once signed out or not said', async () => {
+    const w = world();
+    const [work, codex] = [await w.desk.add('claude'), await w.desk.add('codex')];
+    const emails = (): Array<string | undefined> => ['claude:main', `claude:${work}`, 'codex:main', `codex:${codex}`].map((key) => w.store.getState().subscriptionState[key]?.email);
+    for (const [key, email] of [['claude:main', 'a@example.com'], [`claude:${work}`, 'b@example.com'], ['codex:main', 'c@example.com'], [`codex:${codex}`, 'd@example.com']] as const) w.emails.set(key, email);
+    await w.desk.check();
+    expect(emails()).toEqual(['a@example.com', 'b@example.com', 'c@example.com', 'd@example.com']);
+    // Signed in to another account outside Beluga, signed out, and on an API key (it says no email).
+    w.emails.set('claude:main', 'z@example.com');
+    w.signedIn.set(`claude:${work}`, false);
+    w.emails.delete('codex:main');
+    await w.desk.check();
+    expect(emails()).toEqual(['z@example.com', undefined, undefined, 'd@example.com']);
+    // One that didn't answer (a busy computer) keeps the account last heard.
+    w.emails.set('claude:main', undefined);
+    await w.desk.check();
+    expect(emails()[0]).toBe('z@example.com');
+    // A run that was refused as signed out.
+    w.desk.ended('codex', codex, { kind: 'signed_out', detail: '' });
+    expect(emails()[3]).toBeUndefined();
   });
 });
 

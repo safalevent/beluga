@@ -91,6 +91,29 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+/* A long command: one line until Show all, then a box that scrolls. */
+.commandFolded {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-2);
+}
+.commandOpen {
+  max-height: 18em;
+  overflow: auto;
+}
+.commandActions {
+  display: flex;
+  gap: 14px;
+  margin-top: 6px;
+}
+.why {
+  margin-top: 8px;
+  overflow-wrap: anywhere;
+}
+.why::first-letter {
+  text-transform: uppercase;
+}
 .hint {
   margin-top: 8px;
   color: var(--text-2);

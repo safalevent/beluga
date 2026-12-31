@@ -1,4 +1,4 @@
-import { type ReactNode, useMemo, useState } from 'react';
+import { type ReactNode, useContext, useMemo, useState } from 'react';
 import { type Issue, PRIORITY_INFO, STATUS_INFO, findIssue } from '@beluga/core/board/model.js';
 import { readTaskKeys } from '@beluga/shared/task-refs.js';
 import { Icon } from '../components/Icon.js';
@@ -13,6 +13,8 @@ import { planTitle } from '@beluga/core/plans/model.js';
 import { type ResolvedChat, resolveChat } from '@beluga/core/chat-links/resolve.js';
 import { type ChatRef, chatChipOf } from '@beluga/shared/chat-ref.js';
 import { openChatLink, openChatView } from '../lib/chat-links.js';
+import { CodeRefs } from '../plugins/code-refs.js';
+import chat from '../chat/chat.module.css';
 import r from './task-ref.module.css';
 import { ASSISTANT_TITLE } from '../../../../src/shared/assistant.js';
 
@@ -42,6 +44,9 @@ function Missing({ taskKey, block, label }: { taskKey: string; block?: boolean; 
 export function TaskChip({ taskKey }: { taskKey: string }) {
   const issue = useIssue(taskKey);
   const { open } = useTaskActions();
+  // In a chat on a plugin's page, the plugin's own card goes by the same kind of name.
+  const theirs = useContext(CodeRefs);
+  if (!issue && theirs?.has(taskKey)) return <button type="button" className={chat.codeRef} onClick={() => theirs.open(taskKey)}>{taskKey}</button>;
   if (!issue) return <Missing taskKey={taskKey} />;
   return (
     <Tip label={tipOf(issue)}>

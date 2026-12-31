@@ -9,8 +9,9 @@ import { codexCommand, pathVar } from '../codex/app-server.js';
 import { CodexRpc } from '../codex/rpc.js';
 import type { InitializeResponse } from '../opencode/acp.js';
 import { acpHandshake } from '../opencode/connection.js';
-import { type FolderReader, nodeGlobalBinDirs } from '../version-managers.js';
-import { COMPUTER_WORD } from '../../../shared/assistant.js';
+import { type FolderReader, findOnWindows, nodeGlobalBinDirs, windowsInstallDirs } from '../version-managers.js';
+import { installCommand } from '../../../shared/agent-installs.js';
+import { COMPUTER, COMPUTER_WORD } from '../../../shared/assistant.js';
 
 /** `copilot --acp` for one run (or one side call): its JSON-RPC, its process, what it said it can do. */
 export interface CopilotConnection {
@@ -55,12 +56,14 @@ export function findCopilot(env: Readonly<Record<string, string | undefined>> = 
   if (set) return runs(set) ? set : undefined;
   const p = platform === 'win32' ? path.win32 : path.posix;
   const dirs = pathVar(env).split(platform === 'win32' ? ';' : ':').filter(Boolean);
-  if (platform === 'win32') return [...dirs.map((dir) => p.join(dir, 'copilot.exe')), ...dirs.map((dir) => p.join(dir, 'copilot.cmd'))].find(runs);
+  if (platform === 'win32') return findOnWindows('copilot', [...dirs, ...windowsInstallDirs(env, home)], runs);
   const extra = ['/opt/homebrew/bin', '/usr/local/bin', p.join(home, '.local/bin'), ...nodeGlobalBinDirs(env, home, platform, fs)];
   return [...dirs, ...extra.filter((d) => !dirs.includes(d))].map((dir) => p.join(dir, 'copilot')).find(runs);
 }
 
-export const COPILOT_MISSING_WORDS = (where = COMPUTER_WORD): string => `GitHub Copilot CLI isn’t installed on this ${where}. Install it (brew install --cask copilot-cli, or npm i -g @github/copilot), then try again.`;
+/** How to install it on this system. */
+export const COPILOT_INSTALL = COMPUTER === 'windows' ? installCommand('copilot') : 'brew install --cask copilot-cli, or npm i -g @github/copilot';
+export const COPILOT_MISSING_WORDS = (where = COMPUTER_WORD): string => `GitHub Copilot CLI isn’t installed on this ${where}. Install it (${COPILOT_INSTALL}), then try again.`;
 
 /**
  * Files Copilot reads without asking that Beluga keeps from it: inside the folder it reads freely

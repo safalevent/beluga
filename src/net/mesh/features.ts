@@ -49,6 +49,10 @@ export const FEATURE_NAMES = {
   'team.env': 'env files',
   /** Teams found through the tracker project two boards sync with, YouTrack's too (core/team/tracker-key.ts, BLG-1942). */
   'team.tracker': 'teams made through a tracker',
+  /** What a plugin shares with a project's team (plugins/team). */
+  'team.plugins': 'plugins that share with a team',
+  /** Teams on a project with no shared repository, by invitation (core/team/project-invites.ts). */
+  'team.invite': 'invitations to work on a project',
   /** Profile pictures, sent once per change and kept by the Macs that see them (net/mesh/avatars.ts). */
   'profile.avatar': 'profile pictures',
   /** Calls in a conversation: voice, screen sharing and pointing at it (core/calls, BLG-706). */
@@ -79,7 +83,7 @@ export type Feature = keyof typeof FEATURE_NAMES;
 export const SHARE_FEATURES: readonly Feature[] = ['share.project', 'share.folder', 'share.copy', 'share.history', 'share.history.long', 'share.fork', 'share.handoff', 'share.file', 'share.knock'];
 
 /** What a Mac takes while its team boards run (core/team). */
-export const TEAM_FEATURES: readonly Feature[] = ['team.board', 'team.plans', 'team.context', 'team.knock', 'team.env', 'team.tracker'];
+export const TEAM_FEATURES: readonly Feature[] = ['team.board', 'team.plans', 'team.context', 'team.knock', 'team.env', 'team.tracker', 'team.plugins', 'team.invite'];
 
 /** What the network itself always does. */
 export const MESH_FEATURES: readonly Feature[] = ['chat.files', 'chat.claude', 'profile.avatar', 'call.voice', 'call.rang', 'call.bridge', 'stats.board', 'friend.ask', 'account.devices', 'dm.fill'];

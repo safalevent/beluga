@@ -126,6 +126,7 @@ import { TASK_RUN_WORDS, type TaskRunMark, oldTaskRunNotice, taskRunText, taskRu
 import type { SetupRun } from '../machines/setup-model.js';
 import { setupNeeds } from './setup-needs.js';
 import { failureText } from '../shared/run-failure.js';
+import { placeOfChannel } from '../plugins/team/model.js';
 
 /** Words for a turn: code taken out (strip.ts), math typeset (math-svg.ts). */
 const proseOf = (markdown: string) => withMath(stripCode(markdown));
@@ -825,7 +826,7 @@ export function inboxView(state: DomainState, ctx: Pick<ViewContext, 'member'>):
   const notices = [...pastNotices(state)].sort((a, b) => b.ts - a.ts).slice(0, 100);
   return {
     notices: notices.map((n) => {
-      const topic = n.tag === 'sentinel' || !n.plan ? (n.channel ? (/^(dm|group):/.test(n.channel) ? chatTopic(n.channel) : convTopic(n.channel)) : undefined) : planTopic(n.plan);
+      const topic = n.tag === 'sentinel' || !n.plan ? (n.channel ? (/^(dm|group):/.test(n.channel) ? chatTopic(n.channel) : placeOfChannel(n.channel) ? undefined : convTopic(n.channel)) : undefined) : planTopic(n.plan);
       const body = plainLine(n.body.replace(/```[\s\S]*?(```|$)/g, '(code)'), 300);
       return { id: n.id, kind: n.kind, ...(n.tag ? { tag: n.tag } : {}), title: clip(plainLine(n.title, 200) || 'Beluga', 200), ...(body ? { body: clip(body, 300) } : {}), at: n.ts, read: n.read, ...(topic ? { topic } : {}) };
     }),

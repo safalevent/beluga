@@ -1,3 +1,4 @@
+import { reloadWindow } from '../plugins/safe.js';
 import { CHAT_LINK_PREFIX, chatLinkOf } from '@beluga/shared/chat-ref.js';
 import { openChatLink } from './chat-links.js';
 import { taskLinkOf } from '@beluga/shared/task-link.js';
@@ -157,6 +158,8 @@ export function runMenuItem(id: string, client: SocketClient, ui: UiStore, actio
     case 'zoom-reset':
       zoom(id.slice('zoom-'.length) as 'in' | 'out' | 'reset');
       return;
+    case 'help-no-plugins':
+      return reloadWindow(true);
     case 'help-log':
       return void client.api.local.openFolder(`${state.home}/.beluga/logs`);
   }

@@ -1,8 +1,9 @@
 //! Save as…: a table (or any text the window made) written to a file you pick.
 //!
 //! The Save panel is shown here, not in the web view, and the file goes only where you chose in
-//! it: the window hands over a suggested name and the text, never a path.
+//! it: the window hands over a suggested name and the text (or bytes, in base64), never a path.
 
+use base64::{engine::general_purpose::STANDARD, Engine as _};
 use tauri::Manager;
 use tauri_plugin_dialog::DialogExt;
 
@@ -22,10 +23,11 @@ fn clean_name(name: &str) -> String {
 /// Shows the Save panel (starting in Downloads, with the suggested name) and writes `contents`
 /// where you chose. The path it went to, or None when you cancelled.
 #[tauri::command]
-pub async fn save_export(app: tauri::AppHandle, name: String, contents: String) -> Result<Option<String>, String> {
+pub async fn save_export(app: tauri::AppHandle, name: String, contents: String, base64: Option<bool>) -> Result<Option<String>, String> {
     if contents.len() > MAX_BYTES {
         return Err("It's too big to save".into());
     }
+    let bytes = if base64 == Some(true) { STANDARD.decode(contents).map_err(|e| e.to_string())? } else { contents.into_bytes() };
     let name = clean_name(&name);
     let mut dialog = app.dialog().file().set_title(format!("Save {name}")).set_file_name(&name);
     if let Ok(dir) = app.path().download_dir() {
@@ -39,7 +41,7 @@ pub async fn save_export(app: tauri::AppHandle, name: String, contents: String) 
     }
     let Some(picked) = dialog.blocking_save_file() else { return Ok(None) };
     let path = picked.into_path().map_err(|e| e.to_string())?;
-    std::fs::write(&path, contents).map_err(|e| e.to_string())?;
+    std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
     Ok(Some(path.to_string_lossy().into_owned()))
 }
 

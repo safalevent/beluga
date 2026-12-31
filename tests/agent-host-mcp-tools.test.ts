@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { AgentBackend, AgentRunInput } from '../src/agent/types.js';
 import { AgentHost } from '../src/core/agent-host.js';
 import { Store, initialState } from '../src/core/store.js';
-import { externalRequester } from '../src/core/trust.js';
+import { type TrustLevel, externalRequester } from '../src/core/trust.js';
 import { waitFor } from './helpers.js';
 
 /** Your own agent's runs get the MCP sign-in tools (beluga_mcp); a friend's request never does. */
@@ -37,7 +37,7 @@ function setup(opened: string[], more: object = {}) {
     refreshUsage: async () => undefined,
     ...more,
   } as never);
-  return { host, runs };
+  return { host, runs, store };
 }
 
 describe('MCP sign-in tools in a run', () => {
@@ -71,17 +71,22 @@ describe('MCP sign-in tools in a run', () => {
   it('only what you asked for yourself goes through Beluga to your servers: Full trust is not enough', async () => {
     const open = async () => undefined;
     const ask = (from: string, more: object = {}) => ({ kind: 'agent_request', requestId: `r-${from}-${JSON.stringify(more).length}`, prompt: 'hi', viaAgent: false, channel: 'room', urgent: false, plan: false, ...more }) as never;
-    const gets = async (from: string, more: object = {}, deps: object = {}, before: (host: AgentHost) => void = () => undefined): Promise<boolean> => {
-      const { host, runs } = setup([], { mcpGateway: () => open, ...deps });
+    const gets = async (from: string, more: object = {}, deps: object = {}, trust?: TrustLevel): Promise<boolean> => {
+      const { host, runs, store } = setup([], { mcpGateway: () => open, ...deps });
       host.setExternalAgents((requester) => (requester === externalRequester('ext1') ? { name: 'Cursor', level: 'full' } : undefined));
-      before(host);
-      await host.onAgentRequest(from, ask(from, more));
+      if (trust) store.dispatch({ type: 'trust_level', peerId: from, level: trust });
+      const asked = host.onAgentRequest(from, ask(from, more));
+      // Below Full trust someone else's request waits for your Allow.
+      if (trust === 'trusted') await waitFor(() => host.answerApproval('yes'));
+      await asked;
       await waitFor(() => runs.length > 0);
       return runs[0]!.mcpGateway !== undefined;
     };
     expect(await gets(ME)).toBe(true);
-    expect(await gets('friend')).toBe(false);
-    expect(await gets('guest', {}, { isGuest: () => true })).toBe(false);
+    for (const trust of ['full', 'trusted'] as const) {
+      expect(await gets('friend', {}, {}, trust)).toBe(false);
+      expect(await gets('guest', {}, { isGuest: () => true }, trust)).toBe(false);
+    }
     expect(await gets(ME, { via: { id: 'ext1', name: 'Cursor', creationSource: 'mcp' } })).toBe(false);
     // Off: nothing to give.
     expect(await gets(ME, {}, { mcpGateway: () => undefined })).toBe(false);

@@ -28,7 +28,6 @@ export interface DeployView {
  * commit for (another host, a PR Beluga marked merged a moment before GitHub said so).
  */
 export function useDeploy(wsId: string | undefined): DeployView {
-  const api = useApi();
   const picked = useApp(
     (st) => {
       const ws = wsId ? findWorkspace(st.projects, wsId) : undefined;
@@ -37,6 +36,13 @@ export function useDeploy(wsId: string | undefined): DeployView {
     },
     (a, b) => a?.projectId === b?.projectId && a?.pr === b?.pr,
   );
+  return useDeployOf(picked);
+}
+
+/** What ran after `of`'s merge, in its project: a worktree's pull request, or one a chat works on. */
+export function useDeployOf(of: { readonly projectId: string; readonly pr: PullRequest } | undefined): DeployView {
+  const api = useApi();
+  const picked = of?.pr.state === 'MERGED' && of.pr.mergeCommit ? of : undefined;
   const sha = picked?.pr.mergeCommit;
   const key = picked && sha ? `${picked.projectId}\0${sha}` : '';
   const ask = picked && sha ? (force: boolean) => api.ci.deploy(picked.projectId, sha, force ? { force: true } : undefined) : undefined;

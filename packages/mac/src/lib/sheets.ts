@@ -26,7 +26,11 @@ export type NativeSheet =
   /** "Are you sure?" before a menu option that removes something; Confirm picks it. */
   | { readonly kind: 'confirm_option'; readonly menu: MenuKind; readonly index: number; readonly id: string }
   /** "Are you sure?" for something that isn't a menu option (from the palette). */
-  | { readonly kind: 'confirm'; readonly title: string; /** Instead of the warning sign, for a question that warns of nothing. */ readonly icon?: import('../components/Icon.js').IconName; readonly message: string; /** Under the message, a line for each: how it went in each worktree. */ readonly list?: ReadonlyArray<{ readonly name: string; readonly text: string }>; readonly confirm: string; /** false: no Cancel (a notice with one button). */ readonly cancel?: string | false; readonly destructive?: boolean; /** The chats an archive or a delete is about: it says what goes with them (FamilyNotice.tsx). */ readonly family?: { readonly ids: readonly string[]; readonly action: 'archive' | 'delete'; /** The picked worktrees' own losses are named too (a sidebar batch). */ readonly own?: boolean }; /** What a merge ends, when it came from Slack: a summary is offered (lib/slack-offer.tsx). With `family`, that has it. */ readonly slack?: { readonly ids: readonly string[]; readonly what: 'merge' }; /** `told`: the threads whose losses the dialog named. */ readonly run: (told: readonly string[]) => void }
+  | { readonly kind: 'confirm'; readonly title: string; /** Instead of the warning sign, for a question that warns of nothing. */ readonly icon?: import('../components/Icon.js').IconName; readonly message: string; /** Under the message, a line for each: how it went in each worktree. */ readonly list?: ReadonlyArray<{ readonly name: string; readonly text: string }>; readonly confirm: string; /** false: no Cancel (a notice with one button). */ readonly cancel?: string | false; readonly destructive?: boolean; /** The chats an archive or a delete is about: it says what goes with them (FamilyNotice.tsx). */ readonly family?: { readonly ids: readonly string[]; readonly action: 'archive' | 'delete'; /** The picked worktrees' own losses are named too (a sidebar batch). */ readonly own?: boolean }; /** `told`: the threads whose losses the dialog named. */ readonly run: (told: readonly string[]) => void }
+  /** After a merge, an archive or a delete was confirmed: whether the Slack threads of the chats it ends get a summary (lib/slack-offer.tsx). `run`: go on, with that answer. */
+  | { readonly kind: 'slack_summary'; readonly what: 'merge' | 'archive' | 'delete'; /** Where it goes, in words: "Slack #payments". */ readonly to: string; /** How many chats. */ readonly count: number; readonly run: (send: boolean) => void }
+  /** Something you want Beluga to do: an idea for everyone (an issue), or a plugin of your own (plugins/IdeaSheet.tsx). */
+  | { readonly kind: 'idea' }
   /** Surface check: a program clicked in the chat, with Run, Show in its folder and Copy Path (lib/link-check.ts). */
   | { readonly kind: 'surface_check'; readonly path: string }
   /** At Send, in a chat another person owns, when the words name chats of yours: give their agent a copy, or not (BLG-152). */
@@ -137,6 +141,15 @@ export function closeSheet(): void {
   current = undefined;
   currentMachine = undefined;
   for (const l of [...listeners]) l();
+}
+
+/** Calls `fn` once, when `sheet` is no longer the one showing. */
+export function whenSheetGoes(sheet: NativeSheet, fn: () => void): void {
+  const off = subscribe(() => {
+    if (current === sheet) return;
+    off();
+    fn();
+  });
 }
 
 const subscribe = (l: Listener): (() => void) => {

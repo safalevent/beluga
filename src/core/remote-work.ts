@@ -254,6 +254,12 @@ export class RemoteWork {
     w.resolve(value);
   }
 
+  /** A file that came: true when someone here took it (it is said by them). */
+  fileTaken: ((from: string, file: string) => Promise<boolean>) | undefined;
+
+  /** Whether a file is one you asked them for (a plugin): it comes without asking you again. */
+  fileWanted: ((from: string, name: string) => boolean) | undefined;
+
   /** Your Claude is working with someone (asked their Claude): accept what they send back. */
   expectFrom(peerId: string, ms = 30 * 60_000): void {
     this.expecting.set(peerId, Date.now() + ms);
@@ -395,10 +401,12 @@ export class RemoteWork {
     const level = trustOf(this.state, from);
     if (level === 'blocked') return;
     // From people you trust (or are working with), up to the usual size, it just comes; anything else asks you.
-    const trusted = (level === 'trusted' || level === 'full' || this.expected(from)) && this.withinQuota(from);
+    const trusted = (level === 'trusted' || level === 'full' || this.expected(from) || this.fileWanted?.(from, safeFileName(body.name)) === true) && this.withinQuota(from);
     const pulled = this.files.pull({ from, share: body.share, path: body.path, name: safeFileName(body.name), size: body.size, ...(body.sha256 ? { sha256: body.sha256 } : {}), kind: 'send_file', alwaysAsk: !trusted, dir: path.join(this.deps.downloadDir ?? DEFAULT_DOWNLOAD_DIR, safeFileName(who)) });
     try {
       const saved = await pulled.done;
+      // A plugin you asked them for goes to your plugins (plugins/launch.ts).
+      if (await this.fileTaken?.(from, saved)) return;
       this.deps.notify({ kind: 'people', title: `${who} sent you ${path.basename(saved)}`, body: tilde(saved) });
     } catch (err) {
       const text = err instanceof Error ? err.message : String(err);

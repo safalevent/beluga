@@ -1,8 +1,8 @@
 import type { RuntimeStatus } from '../types.js';
-import { findOpenCode } from './connection.js';
+import { OPENCODE_INSTALL, findOpenCode } from './connection.js';
 import { listOpenCodeModels } from './models.js';
 
-export const OPENCODE_MISSING = 'Install OpenCode: brew install sst/tap/opencode, or npm i -g opencode-ai';
+export const OPENCODE_MISSING = `Install OpenCode: ${OPENCODE_INSTALL}`;
 export const OPENCODE_SIGN_IN = 'Run opencode auth login in Terminal to add a model provider';
 export const OPENCODE_NO_MODELS = 'OpenCode is installed but didn’t list its models. Run opencode models in Terminal to see why';
 

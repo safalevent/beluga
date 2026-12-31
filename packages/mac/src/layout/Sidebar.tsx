@@ -38,7 +38,7 @@ import { FactoriesSection } from '../factory/sidebar/FactoriesSection.js';
 import { RequestsNav } from '../gateway/RequestsNav.js';
 import { PlanSideRows } from '../plans/PlansNav.js';
 import { SplitRows } from './split/SplitRows.js';
-import { OverviewRow, PlacesBar, useSidebarMode } from './PlacesBar.js';
+import { OverviewRow, PlaceRows, PlacesBar, useSidebarMode } from './PlacesBar.js';
 import { WorkSidebar } from '../work/WorkSidebar.js';
 import { SentinelSidebar } from '../sentinel/SentinelSidebar.js';
 import { FilesSidebar } from '../views/files-page/FilesSidebar.js';
@@ -52,6 +52,10 @@ import { UpdatePill } from '../components/UpdatePill.js';
 import s from './Sidebar.module.css';
 import { shortcutKeys } from '../lib/shortcuts.js';
 import { CallPill } from '../call/CallLayer.js';
+import { PluginSections, PluginSidebar } from '../plugins/PluginSidebar.js';
+import { placeOfMode } from '../plugins/places.js';
+import { Part, Slot } from '../plugins/slots.js';
+import { usePlugins } from '../plugins/use-plugins.js';
 import { AppMenu, hasAppMenuButton } from './AppMenu.js';
 
 /** Chats outside a project: your computers' go here too (BLG-1426). */
@@ -125,6 +129,8 @@ export function Sidebar({ corner = false }: { corner?: boolean }) {
     was.current = corner;
     setArriving(!corner);
   }, [corner]);
+  // A place one of your plugins brought: its own list.
+  const theirs = placeOfMode(usePlugins(), mode);
   return (
     <SidebarChatSelection>
     {chatDrag}
@@ -146,13 +152,30 @@ export function Sidebar({ corner = false }: { corner?: boolean }) {
         </span>
       </div>
       )}
-      {corner ? null : mode === 'chats' ? (
-        <ChatsSidebar />
-      ) : mode === 'files' ? (
-        <FilesSidebar />
+      {corner ? null : <PlaceRows />}
+      {corner ? null : <Slot name="sidebar.top" />}
+      {corner ? null : theirs ? (
+        <div className={s.scroll}><PluginSidebar plugin={theirs.plugin} place={theirs.place} /></div>
       ) : (
-        <div className={s.scroll}>{mode === 'work' ? <WorkSidebar /> : <SentinelSidebar />}</div>
+        <Part name={`place:${mode}`}>
+          {mode === 'chats' ? (
+            <ChatsSidebar />
+          ) : mode === 'files' ? (
+            <>
+              <PluginSections of="files" at="top" />
+              <FilesSidebar />
+              <PluginSections of="files" at="bottom" />
+            </>
+          ) : (
+            <div className={s.scroll}>
+              <PluginSections of={mode === 'work' ? 'work' : 'sentinel'} at="top" />
+              {mode === 'work' ? <WorkSidebar /> : <SentinelSidebar />}
+              <PluginSections of={mode === 'work' ? 'work' : 'sentinel'} at="bottom" />
+            </div>
+          )}
+        </Part>
       )}
+      {corner ? null : <Slot name="sidebar.bottom" />}
       {/* Remind Me Later ▸ Custom…, from any row's menu, with the categories on or off. */}
       <SnoozeCustomSheet />
       {/* Below the lists, so the rows being Shift-clicked stay where they are as it opens. */}
@@ -197,6 +220,7 @@ function ChatsSidebar() {
   return (
       <SidebarSearch>
       <div className={s.scroll}>
+        <PluginSections of="chats" at="top" />
         <section className={s.section}>
           {/* Your Mac's chats are plain chats in Chats: no row of its own. */}
           <PlanSideRows categories={categories} />
@@ -265,6 +289,7 @@ function ChatsSidebar() {
         <section className={s.section}>
           <OverviewRow />
         </section>
+        <PluginSections of="chats" at="bottom" />
       </div>
       </SidebarSearch>
   );

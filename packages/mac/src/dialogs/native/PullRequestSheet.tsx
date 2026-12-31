@@ -1,3 +1,5 @@
+import { installCommand } from '@beluga/shared/agent-installs.js';
+import { COMPUTER } from '@beluga/shared/assistant.js';
 import { useState } from 'react';
 import type { PrCheck, PullRequest } from '@beluga/core/work-store.js';
 import { notOnPr, prsWithoutGh } from '@beluga/core/branch-state.js';
@@ -104,7 +106,7 @@ export function MergeButton({ wsId, pr, size }: { wsId: string; pr: PullRequest;
   // Commits here the PR doesn't have (BLG-840): never merged without them. Push and Merge pushes
   // them, then merges once their checks pass (the daemon pushes first whichever way you merge).
   const gap = useApp((st) => unpushedOnPr(st, wsId, pr));
-  const merge = (how: MergeMethod, picked?: 'auto' | 'admin'): void => (busy ? undefined : askSlackFirst(client, wsId, 'Merge on GitHub', () => void mergeNow(how, picked)));
+  const merge = (how: MergeMethod, picked?: 'auto' | 'admin'): void => (busy ? undefined : askSlackFirst(client, wsId, () => void mergeNow(how, picked)));
   const mergeNow = async (how: MergeMethod, picked?: 'auto' | 'admin'): Promise<void> => {
     const mode = picked ?? (gap ? 'auto' : undefined);
     if (busy) return;
@@ -305,9 +307,9 @@ export function PullRequestSheet({ menu, close }: NativeMenuProps<'pr'>) {
         <div className={s.ghSteps}>
           <div className={s.ghStep}>
             <div className={s.ghStepTitle}>
-              1. Install it <span>· needs Homebrew</span>
+              1. Install it {COMPUTER === 'windows' ? null : <span>· needs Homebrew</span>}
             </div>
-            <CommandLine command="brew install gh" />
+            <CommandLine command={installCommand('gh')} />
           </div>
           <div className={s.ghStep}>
             <div className={s.ghStepTitle}>

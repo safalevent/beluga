@@ -74,6 +74,7 @@ import { type Intent, IntentBus } from './intents.js';
 import { AttentionRegistry } from './attention.js';
 import { currentAsker, currentClient } from './client-context.js';
 import { ATTACHMENT_SHARE } from './attachments.js';
+import { openLinkedImage } from './linked-images.js';
 import { Notifier } from './notify.js';
 import { Workbench } from './workbench.js';
 import { RemoteWork } from './remote-work.js';
@@ -1730,6 +1731,7 @@ export class Session {
       case 'fs_list':
       case 'fs_read':
       case 'fs_fetch':
+        openLinkedImage(this, from, body);
         if (!this.opts.shares.canAccess(body.share, from, this.selfId)) {
           const reply = body.kind === 'fs_list' ? 'fs_list_result' : body.kind === 'fs_read' ? 'fs_read_result' : 'fs_chunk';
           this.send({ kind: reply, reqId: body.reqId, ok: false, error: 'That folder is not shared with you' }, { to: from });

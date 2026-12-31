@@ -34,6 +34,7 @@ export interface TeamHost {
   readonly repoOf: (projectId: string) => Promise<GitHubRepo | undefined>;
   readonly plasticOf?: TeamDeps['plasticOf'];
   readonly trackerOf?: TeamDeps['trackerOf'];
+  readonly invitedOf?: TeamDeps['invitedOf'];
   readonly notify: (e: NoticeEvent) => void;
   readonly toast: (text: string, level: 'info' | 'success' | 'warn' | 'error') => void;
   /** The parts for one run of the service (board sync, plans…), made fresh each time the network starts. */
@@ -63,6 +64,7 @@ export function launchTeam(host: TeamHost): () => void {
       repoOf: host.repoOf,
       ...(host.plasticOf ? { plasticOf: host.plasticOf } : {}),
       ...(host.trackerOf ? { trackerOf: host.trackerOf } : {}),
+      ...(host.invitedOf ? { invitedOf: host.invitedOf } : {}),
       notify: host.notify,
       toast: host.toast,
       here,

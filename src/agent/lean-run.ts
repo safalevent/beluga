@@ -80,6 +80,7 @@ function leanAnywhere(input: AgentRunInput): AgentRunInput {
     previewTools: _preview,
     previewBrief: _previewBrief,
     shareTools: _shares,
+    pluginTools: _plugins,
     threadTools: _threads,
     chatTools: _chats,
     askChats: _askChats,

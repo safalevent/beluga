@@ -100,6 +100,7 @@ export const GATED_ROWS: readonly MethodRow[] = [
   { name: 'projects_icon', method: 'projects.icon', params: ['project'], scope: { on: 'project', arg: 'project' }, wants: 'read {project}\'s icon', description: 'Read project\'s icon. A person is asked each time.' },
   { name: 'projects_suggest', method: 'projects.suggest', params: [], scope: none, wants: 'read which folders could be projects', description: 'Read which folders could be projects. A person is asked each time.' },
   { name: 'projects_new_home', method: 'projects.newHome', params: [], scope: none, wants: 'read where new projects go', description: 'Read where new projects go. A person is asked each time.' },
+  { name: 'git_program', method: 'git.program', params: [], scope: none, wants: 'check whether git is installed', description: 'Check whether git is installed. A person is asked each time.' },
   { name: 'projects_icon_at', method: 'projects.iconAt', params: ['path'], scope: none, wants: 'read the icon of the folder {path}', description: 'Read the icon of the folder path. A person is asked each time.' },
   { name: 'local_list_dirs', method: 'local.listDirs', params: ['path'], scope: none, wants: 'list the folders in {path}', description: 'List the folders in path. A person is asked each time.' },
   { name: 'local_stat_files', method: 'local.statFiles', params: ['paths'], scope: none, wants: 'check these paths: {paths}', description: 'Check these paths: paths. A person is asked each time.' },

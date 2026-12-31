@@ -12,6 +12,19 @@ import s from './pr-strip.module.css';
 
 const CHECKS: Record<PullRequest['checks'], string> = { passing: 'Checks passed', failing: 'Checks failed', pending: 'Checks running', none: 'No checks' };
 
+/** A pull request's checks in a few words; a click opens or closes their list. */
+export function ChecksButton({ pr, shown, onToggle }: { pr: PullRequest; shown: boolean; onToggle: () => void }) {
+  const runs = pr.checkRuns ?? [];
+  const tone = pr.checks === 'failing' ? s.bad : pr.checks === 'passing' ? s.ok : pr.checks === 'pending' ? s.wait : undefined;
+  return (
+    <button type="button" className={cx(s.status, s.toggle, tone)} disabled={!runs.length} aria-expanded={shown} onClick={onToggle}>
+      {pr.checks === 'pending' ? <span className={s.spinner} /> : pr.checks === 'passing' ? <Icon name="check" size={11} /> : pr.checks === 'failing' ? <Icon name="x" size={11} /> : null}
+      {runs.length ? checksSummary(runs) : CHECKS[pr.checks]}
+      {runs.length ? <Icon name={shown ? 'chevronUp' : 'chevronDown'} size={10} /> : null}
+    </button>
+  );
+}
+
 /** How many comments, and how many threads still open: opens the PR's page. */
 function CommentsButton({ workspaceId }: { workspaceId: string }) {
   const { data } = usePrConversation(workspaceId);
@@ -47,7 +60,6 @@ export function PrStrip({ workspaceId }: { workspaceId: string }) {
     saveChecksFold(workspaceId, { open: !shown, checks: pr.checks });
     setFolded((n) => n + 1);
   };
-  const tone = pr.checks === 'failing' ? s.bad : pr.checks === 'passing' ? s.ok : pr.checks === 'pending' ? s.wait : undefined;
   return (
     <div className={s.strip} data-pr-strip={pr.state}>
         <div className={s.row}>
@@ -59,11 +71,7 @@ export function PrStrip({ workspaceId }: { workspaceId: string }) {
             </button>
           </Tip>
           <CommentsButton workspaceId={workspaceId} />
-          <button type="button" className={cx(s.status, s.toggle, tone)} disabled={!runs.length} aria-expanded={shown} onClick={toggle}>
-            {pr.checks === 'pending' ? <span className={s.spinner} /> : pr.checks === 'passing' ? <Icon name="check" size={11} /> : pr.checks === 'failing' ? <Icon name="x" size={11} /> : null}
-            {runs.length ? checksSummary(runs) : CHECKS[pr.checks]}
-            {runs.length ? <Icon name={shown ? 'chevronUp' : 'chevronDown'} size={10} /> : null}
-          </button>
+          <ChecksButton pr={pr} shown={shown} onToggle={toggle} />
         </div>
         {shown ? <CheckList checks={runs} summary={false} /> : null}
     </div>

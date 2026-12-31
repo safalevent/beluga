@@ -7,6 +7,7 @@ import { createMacTools } from './mac-tools.js';
 import { createMcpTools } from './mcp-tools.js';
 import { createPhoneTools } from './phone-tools.js';
 import { createPlanTools } from './plan-tools.js';
+import { createPluginTools } from './plugin-tools.js';
 import { createPreviewTools } from './preview-tools.js';
 import { createSentinelTools } from './sentinel-tools.js';
 import { createShareTools } from './share-tools.js';
@@ -53,6 +54,8 @@ export function runToolSuites(input: AgentRunInput, bridge: RoomBridge, shelf: V
     ...(input.appTools ? { beluga_app: createAppTools(input.appTools) } : {}),
     // Your shared folders (core/share-tools.ts): another person's run asks you before each change.
     ...(input.shareTools ? { beluga_shares: createShareTools(input.shareTools) } : {}),
+    // Your plugins: your own runs make and reload them; only you turn one on (docs/plugins.md).
+    ...(input.pluginTools ? { beluga_plugins: createPluginTools(input.pluginTools) } : {}),
     ...(input.dashboardTools ? { beluga_dashboard: createDashboardTools(input.dashboardTools) } : {}),
     // A plan's home conversation gets the plan's tools (core/plans).
     ...(input.planTools ? { beluga_plan: createPlanTools(input.planTools) } : {}),

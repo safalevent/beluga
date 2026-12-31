@@ -120,7 +120,7 @@ function CleanupAlert({ items, state, onConfirm, onCancel }: { items: readonly C
           <span key="z" className={s.num}>{sizeOf(c)}</span>,
         ]),
       }}
-      confirm={{ label: one ? (one.ws ? 'Archive' : 'Remove') : 'Clean Up', disabled: !go.length, onClick: () => (family.answer(), onConfirm(go)) }}
+      confirm={{ label: one ? (one.ws ? 'Archive' : 'Remove') : 'Clean Up', disabled: !go.length, onClick: () => family.ask(onCancel, (answer) => (answer(), onConfirm(go))) }}
       onCancel={onCancel}
     >
       {family.box}

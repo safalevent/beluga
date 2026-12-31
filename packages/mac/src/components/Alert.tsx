@@ -24,6 +24,8 @@ export interface AlertProps {
   readonly title: string;
   readonly message?: ReactNode;
   readonly icon?: IconName;
+  /** Instead of the icon: a brand's own mark, in its colors. */
+  readonly mark?: ReactNode;
   /** The icon's color: `danger` for deleting and discarding, `caution` for "are you sure". */
   readonly tone?: 'info' | 'caution' | 'danger';
   readonly table?: AlertTable;
@@ -45,7 +47,7 @@ export interface AlertProps {
  * the right. Return presses the default button (blue, or red when it destroys something),
  * Esc and Cancel close it without doing anything.
  */
-export function Alert({ title, message, icon = 'alert', tone = 'caution', table, confirm, alternative, cancel = 'Cancel', onCancel, children, wide = false }: AlertProps) {
+export function Alert({ title, message, icon = 'alert', mark, tone = 'caution', table, confirm, alternative, cancel = 'Cancel', onCancel, children, wide = false }: AlertProps) {
   const ok = useRef<HTMLButtonElement>(null);
   return (
     <Dialog.Root open onOpenChange={(v) => (v ? undefined : onCancel())}>
@@ -58,6 +60,8 @@ export function Alert({ title, message, icon = 'alert', tone = 'caution', table,
           onKeyDown={(e) => {
             // Return is the default button, wherever the focus is (except another button or a field).
             if (e.key !== 'Enter' || primaryKey(e) || e.shiftKey) return;
+            // Held from the alert before this one: that Return answered that one only.
+            if (e.repeat) return e.preventDefault();
             const el = e.target as HTMLElement;
             if (el.tagName === 'BUTTON' && el !== ok.current) return;
             if (el.tagName === 'TEXTAREA') return;
@@ -66,8 +70,8 @@ export function Alert({ title, message, icon = 'alert', tone = 'caution', table,
           }}
         >
           <div className={s.body}>
-            <span className={cx(s.icon, s[`icon_${tone}`])} aria-hidden="true">
-              <Icon name={icon} size={22} />
+            <span className={cx(s.icon, !mark && s[`icon_${tone}`])} aria-hidden="true">
+              {mark ?? <Icon name={icon} size={22} />}
             </span>
             <div className={s.text}>
               <Dialog.Title className={s.title}>{title}</Dialog.Title>

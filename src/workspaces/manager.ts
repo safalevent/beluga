@@ -53,7 +53,7 @@ import type { SentinelMark } from '../shared/sentinel-mark.js';
 import type { AgentRef } from '../protocol.js';
 import type { AskedFrom } from '../shared/chat-work.js';
 import type { AskedBy } from '../shared/asked-by.js';
-import { type AfterDeploy, type DeleteLoss, type DeletePlan, type MergeWait, type Project, type ProjectGroup, type PullHead, type ProjectSync, type ProjectsConfig, type RenameResult, type ScratchEntry, type ScratchInfo, type Workspace, type WorkspaceRecord, type WorkspaceUsage, inMainFolder } from './types.js';
+import { type AfterDeploy, type ChatPrLink, type DeleteLoss, type DeletePlan, type MergeWait, type Project, type ProjectGroup, type PullHead, type ProjectSync, type ProjectsConfig, type RenameResult, type ScratchEntry, type ScratchInfo, type Workspace, type WorkspaceRecord, type WorkspaceUsage, inMainFolder } from './types.js';
 import { type ForkOf, configOf, ghHosts, originRepo, remoteUrlIn } from './github.js';
 import { publicOrigin } from '../shared/repo-key.js';
 import { type PlasticPlace, changesetBranch } from './history-plastic.js';
@@ -2650,6 +2650,11 @@ export class WorkspaceManager {
   setPrDone(id: string, number: number, shipped?: { readonly url?: string; readonly into: string; readonly head?: string }): void {
     this.require(id);
     this.patchRecord(id, { prDone: number, ...(shipped ? { prShipped: { number, ...shipped } } : {}) });
+  }
+
+  /** The existing pull requests a chat works on (core/chat-prs.ts). */
+  setChatPrLinks(id: string, links: readonly ChatPrLink[]): void {
+    this.patchRecord(id, { chatPrs: links.length ? links : undefined });
   }
 
   /** Its chat shows PR `number` merged now (see Workbench.sayMerged). */

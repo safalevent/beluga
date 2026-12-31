@@ -99,6 +99,17 @@ function otherChats(state: DomainState): ChatRef[] {
  * while that turn runs: the chat is idle only when nothing works there.
  */
 export function watchState(state: DomainState): WatchState {
+  const known = watched.get(state);
+  if (known) return known;
+  const now = lookAt(state);
+  watched.set(state, now);
+  return now;
+}
+
+/** The state is replaced, never changed: one look at each serves everyone who waits, and none is taken while nothing happens. */
+const watched = new WeakMap<DomainState, WatchState>();
+
+function lookAt(state: DomainState): WatchState {
   const chats = state.projects.flatMap((p) =>
     p.workspaces
       .filter((w) => w.kind !== 'main' && !w.pending)
@@ -126,9 +137,14 @@ function statusOf(state: DomainState, w: Workspace): ChatRef['status'] {
 export const chatBusy = (state: Pick<DomainState, 'log' | 'projects'>, channel: string): boolean =>
   state.log.some((l) => l.channel === channel && l.type === 'agent' && !FINISHED.has(l.status)) || chatsWithThreadsWorking(state).has(channel);
 
+/** When each chat last had an item, one pass for each log (it is replaced, never changed). */
+const lastTimes = new WeakMap<readonly LogItem[], ReadonlyMap<string, number>>();
+
 function lastOf(state: DomainState, channel: string): { lastAt?: number } {
-  const last = state.log.filter((l) => l.channel === channel).at(-1);
-  return last ? { lastAt: last.ts } : {};
+  let times = lastTimes.get(state.log);
+  if (!times) lastTimes.set(state.log, (times = new Map(state.log.map((l) => [l.channel, l.ts]))));
+  const lastAt = times.get(channel);
+  return lastAt === undefined ? {} : { lastAt };
 }
 
 function itemOf(item: LogItem): ChatItem[] {

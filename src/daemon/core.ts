@@ -41,6 +41,7 @@ import { startDemoPlaces } from '../factory/places-demo.js';
 import { startSentinelMirror } from '../factory/sentinel-launch.js';
 import { launchOutside } from '../core/outside/launch.js';
 import { launchSlack } from '../core/slack/launch.js';
+import { launchPlugins } from '../plugins/launch.js';
 import { launchTriage, sendAutomatic } from '../core/triage/launch.js';
 import { AutoContinue } from '../core/auto-continue.js';
 import { launchAssistant } from '../core/assistant/launch.js';
@@ -472,6 +473,7 @@ export async function buildCore(input: Config, hooks: CoreHooks, opts: { readonl
   let stopSentinel = (): void => undefined;
   let stopSlack = (): void => undefined;
   let stopOutside = (): void => undefined;
+  let stopPlugins = (): void => undefined;
   let stopTriage = (): void => undefined;
   let stopAutoContinue = (): void => undefined;
   let stopAssistant = (): void => undefined;
@@ -573,6 +575,8 @@ export async function buildCore(input: Config, hooks: CoreHooks, opts: { readonl
     if (opts.network) stopSlack = launchSlack({ session, store, demo: Boolean(demo) });
     // Whales talked to on GitHub, Linear, Discord and Telegram (docs/outside.md): after the pod, which answers.
     if (opts.network) stopOutside = launchOutside({ session, store, demo: Boolean(demo) });
+    // Your plugins (docs/plugins.md): the folders and zips that change this app.
+    if (opts.network) stopPlugins = launchPlugins({ session, store });
     // A run that stopped on your usage limit is told to continue once the limit resets (shared/auto-continue.ts).
     if (opts.network) {
       // A child thread (core/threads) a stop reached is not sent on; one it sends on owes that turn to its parent.
@@ -706,6 +710,7 @@ export async function buildCore(input: Config, hooks: CoreHooks, opts: { readonl
     stopAssistant();
     stopThreads();
     stopOutside();
+    stopPlugins();
     stopSlack();
     stopSentinel();
     stopTriage();

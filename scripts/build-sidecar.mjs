@@ -52,6 +52,9 @@ cpSync(path.join(root, 'dist'), path.join(out, 'dist'), { recursive: true });
 // The voice model's engine (src/core/tinyasr.ts), with its licenses: one build for every system.
 mkdirSync(path.join(out, 'native/tinyasr'), { recursive: true });
 for (const f of ['tinyasr.wasm', 'tinyasr-relaxed.wasm', 'LICENSE', 'NOTICE.md']) copyFileSync(path.join(root, 'native/tinyasr', f), path.join(out, 'native/tinyasr', f));
+// The example plugin, which Settings › Plugins lists (src/plugins/launch.ts).
+// (A release built again from an older tag has none.)
+if (existsSync(path.join(root, 'examples/plugins/notes'))) cpSync(path.join(root, 'examples/plugins/notes'), path.join(out, 'examples/plugins/notes'), { recursive: true });
 copyFileSync(path.join(root, 'package.json'), path.join(out, 'package.json'));
 copyFileSync(path.join(root, 'package-lock.json'), path.join(out, 'package-lock.json'));
 // package.json's postinstall runs it: npm ci below fails without it (and it patches the bundle's hyperdht).

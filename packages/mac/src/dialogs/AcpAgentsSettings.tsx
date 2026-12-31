@@ -4,6 +4,7 @@ import { Icon } from '../components/Icon.js';
 import { ActionsDropdown, type ActionItem } from '../components/SpecMenu.js';
 import { Button, Dot, IconButton } from '../components/ui.js';
 import { useApi, useApp } from '../lib/beluga.js';
+import { keyPlatform } from '../lib/shortcuts-model.js';
 import { thisComputer } from '../lib/os-words.js';
 import { CopyCommand } from '../onboarding/AgentsStep.js';
 import { agentRows } from '../onboarding/agent-setup.js';
@@ -170,7 +171,7 @@ export function AcpAgentsSettings() {
       })}
       {catalog.length ? <Row label="Add an agent" detail="Beluga’s own list. Add one once its CLI is on this computer." /> : null}
       {shownCatalog.map((a) => (
-        <Row key={a.id} name label={a.label} detail={a.installed ? `On ${thisComputer()}${a.description ? ` · ${a.description}` : ''}` : a.installCommand ? `Not on ${thisComputer()} yet` : (a.install ?? `Not on ${thisComputer()} yet`)}>
+        <Row key={a.id} name label={a.label} detail={a.installed ? `On ${thisComputer()}${a.description ? ` · ${a.description}` : ''}` : a.installCommand ? `Not on ${thisComputer()} yet${keyPlatform() === 'windows' && a.installCommand.startsWith('npm ') ? ' · needs Node.js (nodejs.org)' : ''}` : (a.install ?? `Not on ${thisComputer()} yet`)}>
           {a.installed ? (
             <Button size="small" disabled={Boolean(busy)} onClick={() => void run(a.id, () => api.acp.add(a.id))}>
               {busy === a.id ? 'Adding…' : 'Add'}

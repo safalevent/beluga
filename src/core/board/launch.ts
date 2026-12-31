@@ -49,9 +49,11 @@ import { BRAKE_WINDOW_MS, TeamBoardSync } from '../team/board-sync.js';
 import { TeamAssign } from '../team/assign.js';
 import { TeamContext } from '../team/context-share.js';
 import { TeamKnocks } from '../team/knock.js';
+import { ProjectKeys, TeamInvites } from '../team/project-invites.js';
 import { TeamPlans } from '../team/plan-share.js';
 import { attachTeamEnv } from '../team/env-registry.js';
 import { TeamEnv } from '../team/env-share.js';
+import { PluginTeamPart } from '../../plugins/team/team-part.js';
 import { envRecord } from '../../shared/env-vars.js';
 import { blackbox } from '../blackbox/recorder.js';
 
@@ -258,6 +260,7 @@ export function launchBoard(host: BoardHost): () => void {
     tell: (channel, text) => void session.askOwnClaude(text, channel, false, false),
   });
   // Team boards: friends on the same GitHub repository keep one board (core/team), once both say yes.
+  const projectKeys = new ProjectKeys(host.demo ? null : dir);
   const stopTeam = launchTeam({
     session,
     store,
@@ -270,6 +273,7 @@ export function launchBoard(host: BoardHost): () => void {
     },
     // Friends on the same Plastic repository too.
     plasticOf: async (id) => (host.demo ? undefined : session.workspaces?.manager.plasticTeamRepo(id)),
+    invitedOf: (id) => projectKeys.of(id),
     notify: (e) => session.notifier.notify(e),
     toast: (text, level) => session.toast(text, level),
     parts: (team) => {
@@ -314,7 +318,7 @@ export function launchBoard(host: BoardHost): () => void {
         log: (line) => blackbox.record('log', line),
       });
       attachTeamEnv(session, teamEnv);
-      return [teamSync, new TeamAssign(team, { board, sync: teamSync, dir: teamDir }), teamPlans, new TeamContext(team, board), knocks, teamEnv];
+      return [teamSync, new TeamAssign(team, { board, sync: teamSync, dir: teamDir }), teamPlans, new TeamContext(team, board), knocks, teamEnv, new TeamInvites(team, projectKeys), new PluginTeamPart(team, session)];
     },
   });
   let stopSeed = (): void => undefined;

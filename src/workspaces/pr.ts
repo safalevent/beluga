@@ -8,6 +8,9 @@ import { belugaEnv, runnable } from '../core/beluga-env.js';
 import { type GitSetup, type GitTroubleKind, classifyGitError, httpsRemoteOf } from '../shared/git-trouble.js';
 import { ghAs, gitAs } from './git-as.js';
 import { rememberSshRoute, sshArgsFor, withSshRoutes } from './ssh-routes.js';
+import { HOMEBREW_BINS, findTool, toolCommand } from './tools.js';
+export { HOMEBREW_BINS, findTool, toolCommand, windowsBins } from './tools.js';
+import os from 'node:os';
 import { type GitHubRepo, PR_TARGET_KEY, ghRepoEnv, gitCommonDir, originRepo, originRepoEnv, prTargetOf, pullOfBranch, repoSlug } from './github.js';
 import { cnbCreatePr, cnbFindPr, cnbListPrs, cnbMergePr, cnbRepoOf } from './cnb.js';
 import { azureRepoOf } from './azure.js';
@@ -82,61 +85,6 @@ const run = (cmd: string, args: readonly string[], cwd: string, timeoutMs = 20_0
     // git that reaches a remote goes over SSH where https was found not to work (ssh-routes.ts).
     execFile(...runnable(cmd, cmd === 'git' ? withSshRoutes(args) : args), { windowsHide: true, cwd, timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024, env: { ...process.env, ...(cmd === 'git' ? gitAs(cwd, args) : ghAs(cwd)), ...extraEnv, ...QUIET_ENV } }, (err, stdout, stderr) => (err ? reject(new Error((stderr || err.message).trim())) : resolve(stdout)));
   });
-
-/** Where Homebrew puts programs: a Mac app started from the Dock gets a PATH without them. */
-export const HOMEBREW_BINS = ['/opt/homebrew/bin', '/usr/local/bin'] as const;
-
-/** How a system lists PATH's folders: ";" between them on Windows, ":" elsewhere. */
-const pathDirs = (pathEnv: string, platform: NodeJS.Platform): string[] => pathEnv.split(platform === 'win32' ? ';' : ':').filter(Boolean);
-
-/**
- * Where Windows installers put programs: the GitHub CLI's own installer (for everyone or one user),
- * winget's links, scoop's shims and Chocolatey's bin. A daemon started before an install keeps its old
- * PATH, so gh installed since read as missing and every project showed "Merge to main".
- */
-export function windowsBins(env: NodeJS.ProcessEnv = process.env): string[] {
-  const join = path.win32.join;
-  const home = env.USERPROFILE;
-  const local = env.LOCALAPPDATA ?? (home ? join(home, 'AppData', 'Local') : undefined);
-  return [
-    join(env.ProgramFiles ?? 'C:\\Program Files', 'GitHub CLI'),
-    env['ProgramFiles(x86)'] ? join(env['ProgramFiles(x86)'], 'GitHub CLI') : undefined,
-    local ? join(local, 'Programs', 'GitHub CLI') : undefined,
-    local ? join(local, 'Microsoft', 'WinGet', 'Links') : undefined,
-    env.SCOOP ? join(env.SCOOP, 'shims') : home ? join(home, 'scoop', 'shims') : undefined,
-    join(env.ProgramData ?? 'C:\\ProgramData', 'chocolatey', 'bin'),
-  ].filter((d): d is string => Boolean(d));
-}
-
-/**
- * The first `name` on `pathEnv`, else in Homebrew's folders (Windows: its installers' folders), as a full
- * path (undefined: none). On Windows a program is found with the endings PATHEXT lists (gh.exe for "gh"),
- * as cmd finds it.
- */
-export function findTool(name: string, pathEnv = process.env.PATH ?? '', exists: (file: string) => boolean = existsSync, platform: NodeJS.Platform = process.platform, pathExt = process.env.PATHEXT, env: NodeJS.ProcessEnv = process.env): string | undefined {
-  const win = platform === 'win32';
-  const join = win ? path.win32.join : path.posix.join;
-  const dirs = [...pathDirs(pathEnv, platform), ...(win ? windowsBins(env) : HOMEBREW_BINS)];
-  const endings = win && !/\.\w+$/.test(name) ? (pathExt || '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean).map((e: string) => e.toLowerCase()) : [''];
-  for (const dir of [...new Set(dirs)]) {
-    for (const ending of endings) {
-      const file = join(dir, `${name}${ending}`);
-      if (exists(file)) return file;
-    }
-  }
-  return undefined;
-}
-
-/** How to run `name`: by its name when it's on PATH, else its full path in Homebrew's (Windows: installers') folders (else the name, which fails with ENOENT). */
-export function toolCommand(name: string, pathEnv = process.env.PATH ?? '', exists: (file: string) => boolean = existsSync, platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env): string {
-  const found = findTool(name, pathEnv, exists, platform, env.PATHEXT, env);
-  if (!found) return name;
-  const win = platform === 'win32';
-  // Windows writes PATH's folders with a trailing "\\" or in any letter case: the same folder.
-  const same = (dir: string): string => (win ? dir.replace(/[\\/]+$/, '').toLowerCase() : dir);
-  const dir = same((win ? path.win32 : path.posix).dirname(found));
-  return pathDirs(pathEnv, platform).some((d) => same(d) === dir) ? name : found;
-}
 
 /** The GitHub CLI to run: BELUGA_GH (the Mac app's end-to-end tests point it at a stand-in), else gh on PATH or in Homebrew's folders. */
 const gh = (): string => belugaEnv('GH') || toolCommand('gh');
@@ -585,6 +533,34 @@ export async function findPr(dir: string, branch: string): Promise<PullRequest |
     if (err instanceof Error && /no pull requests? found/i.test(err.message)) return undefined;
     throw err;
   }
+}
+
+/** A pull request looked up by its number, and the branch it merges into. */
+export interface PrOfRepo {
+  readonly pr: PullRequest;
+  readonly into: string;
+}
+
+const ghApart = (args: readonly string[]): Promise<string> => run(gh(), args, os.homedir(), 20_000);
+
+/** A repository's pull request by number, with no checkout of it. Undefined: there is none. Throws when gh couldn't tell. */
+export async function prOfRepo(repo: GitHubRepo, number: number): Promise<PrOfRepo | undefined> {
+  try {
+    const out = await ghApart(['pr', 'view', String(number), '--repo', repoSlug(repo), '--json', `${PR_FIELDS},baseRefName`]);
+    const pr = parsePr(out);
+    return pr && { pr, into: (JSON.parse(out) as { baseRefName?: string }).baseRefName || 'main' };
+  } catch (err) {
+    if (err instanceof Error && /could not resolve to a pullrequest/i.test(err.message)) return undefined;
+    throw err;
+  }
+}
+
+/** The pull request an Actions run checks: found by its commit, as a fork's run doesn't name it. Undefined: it runs for none. */
+export async function prNumberOfRun(repo: GitHubRepo, runId: number): Promise<number | undefined> {
+  const at = JSON.parse(await ghApart(['api', '--hostname', repo.host, `repos/${repo.owner}/${repo.repo}/actions/runs/${runId}`])) as { event?: string; head_sha?: string };
+  if (!at.event?.startsWith('pull_request') || !at.head_sha) return undefined;
+  const list = JSON.parse(await ghApart(['pr', 'list', '--repo', repoSlug(repo), '--state', 'all', '--search', at.head_sha, '--json', 'number,headRefOid'])) as Array<{ number: number; headRefOid?: string }>;
+  return (list.find((p) => p.headRefOid === at.head_sha) ?? list[0])?.number;
 }
 
 /**

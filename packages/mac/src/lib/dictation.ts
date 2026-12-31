@@ -110,7 +110,7 @@ interface Target {
   /** Takes the words itself, not into a box (the pill over other apps). */
   readonly take?: (words: string) => void;
   /** No message box: the words go into this text field, or where you're typing by then. */
-  readonly anywhere?: { readonly field: HTMLElement | undefined };
+  readonly anywhere?: { readonly field: HTMLElement | undefined; /** Into a page in a frame (a plugin's): false when it is gone. */ readonly put?: (words: string) => boolean; /** Its field is on the screen, with the strings on it (plugins/PageVoice.tsx). */ readonly shows?: () => boolean };
   readonly send: () => void;
   /** The conversation (or project page) it writes into, for your stats. */
   readonly channel: () => string | undefined;
@@ -143,9 +143,11 @@ function home(): Target | undefined {
 }
 const isHome = (el: HTMLTextAreaElement | null): boolean => Boolean(el) && home()?.el() === el;
 /** The box it writes into can be seen in this window now. */
-export const homeShows = (): boolean => (home()?.el()?.getClientRects().length ?? 0) > 0;
+export const homeShows = (): boolean => showsInPage() || (home()?.el()?.getClientRects().length ?? 0) > 0;
+/** It goes into a page that shows it at its own field. What it asks (esc, a language) is still the pill's. */
+const showsInPage = (): boolean => goesOn() && Boolean(into?.anywhere?.shows?.());
 /** It has no message box: the pill shows all of it. */
-export const dictatingBoxless = (): boolean => Boolean(into?.anywhere);
+export const dictatingBoxless = (): boolean => Boolean(into?.anywhere) && !showsInPage();
 /** What's before and after the words in this box. */
 export function aroundWords(el: HTMLTextAreaElement): { readonly before: string; readonly after: string } {
   const at = placeIn(el);
@@ -226,6 +228,9 @@ export function useDictationTarget(ref: React.RefObject<HTMLTextAreaElement | nu
 function moved(): void {
   if (state.kind !== 'off' || state.landed) set({ ...state });
 }
+
+/** The field of a page it writes into went, or is back: what shows it looks again. */
+export const dictationMoved = (): void => moved();
 
 let only: Target | undefined;
 /** This window has no boxes: every word goes to `take` (the pill over other apps, src/voicepill). */
@@ -643,6 +648,16 @@ export async function startDictation(prefer?: HTMLTextAreaElement | null, reach?
   begin(reach, language);
 }
 
+/** Speak into a page in a frame, whose fields this window can't see (plugins/page-powers.ts). It shows at its field, else on the pill. False: it is listening already. */
+export function dictateInto(put: (words: string) => boolean, shows?: () => boolean): boolean {
+  if (state.kind !== 'off' || !client) return false;
+  goInto({ el: () => null, send: () => undefined, channel: () => undefined, key: () => undefined, anywhere: { field: undefined, put, ...(shows ? { shows } : {}) } });
+  begin();
+  return true;
+}
+/** What was said so far, the last words still changing. */
+export const wordsSoFar = (): string => (state.kind === 'listening' || state.kind === 'writing' ? joinPhrases(state.phrases.map((x) => x.text)) : '');
+
 /** Listening, into where it was going (`into`). */
 function begin(reach?: Promise<SocketClient>, language?: string): void {
   itsLanguage = language;
@@ -859,7 +874,7 @@ async function land(send: boolean): Promise<void> {
     return target.take(words);
   }
   if (target.anywhere) {
-    if (putAnywhere(words, target.anywhere.field)) return over({ ended: 'field' });
+    if (target.anywhere.put ? target.anywhere.put(words) : putAnywhere(words, target.anywhere.field)) return over({ ended: 'field' });
     const copied = await copyText(words).then(() => true, () => false);
     if (mine !== run) return;
     // Not even there: they're kept in front of you.

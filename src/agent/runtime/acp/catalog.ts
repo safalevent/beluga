@@ -1,3 +1,5 @@
+import { installCommand } from '../../../shared/agent-installs.js';
+import { COMPUTER } from '../../../shared/assistant.js';
 import type { AcpAgentEntry } from './entry.js';
 
 /**
@@ -20,7 +22,7 @@ export const BUILTIN_ACP_AGENTS: readonly AcpAgentEntry[] = [
     registryId: 'antigravity-acp',
     pathVar: 'BELUGA_AGY_PATH',
     searchDirs: ['~/.local/bin'],
-    install: 'Install the Antigravity CLI: curl -fsSL https://antigravity.google/cli/install.sh | bash',
+    install: `Install the Antigravity CLI: ${installCommand('antigravity')}`,
     signIn: { words: 'Run agy in Terminal once to sign in with your Google account', command: ['agy'] },
     website: 'https://antigravity.google',
     description: 'Gemini, and the Claude and GPT-OSS models your Antigravity plan has',
@@ -34,7 +36,7 @@ export const BUILTIN_ACP_AGENTS: readonly AcpAgentEntry[] = [
     registryId: 'cursor',
     pathVar: 'BELUGA_CURSOR_PATH',
     searchDirs: ['~/.local/bin', '~/.cursor/bin'],
-    install: 'Install Cursor’s CLI: curl https://cursor.com/install -fsS | bash',
+    install: `Install Cursor’s CLI: ${installCommand('cursor')}`,
     signIn: { words: 'Run cursor-agent login in Terminal to sign in with your Cursor account', command: ['cursor-agent', 'login'] },
     website: 'https://cursor.com/cli',
   },
@@ -59,7 +61,7 @@ export const BUILTIN_ACP_AGENTS: readonly AcpAgentEntry[] = [
     registryId: 'kiro',
     pathVar: 'BELUGA_KIRO_PATH',
     searchDirs: ['~/.local/bin'],
-    install: 'Install the Kiro CLI: curl -fsSL https://cli.kiro.dev/install | bash',
+    install: `Install the Kiro CLI: ${installCommand('kiro')}`,
     signIn: { words: 'Run kiro-cli login in Terminal to sign in', command: ['kiro-cli', 'login'] },
     website: 'https://kiro.dev/cli',
   },
@@ -150,7 +152,7 @@ export const BUILTIN_ACP_AGENTS: readonly AcpAgentEntry[] = [
     registryId: 'goose',
     pathVar: 'BELUGA_GOOSE_PATH',
     searchDirs: ['~/.local/bin'],
-    install: 'Install goose: brew install block-goose-cli',
+    install: COMPUTER === 'windows' ? 'Install goose’s CLI from block.github.io/goose' : 'Install goose: brew install block-goose-cli',
     signIn: { words: 'Run goose configure in Terminal to pick its provider', command: ['goose', 'configure'] },
     website: 'https://block.github.io/goose',
   },

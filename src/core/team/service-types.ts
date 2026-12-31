@@ -44,10 +44,10 @@ export interface TeamMesh {
   /** Your computers, this one first. */
   ownDevices?(): ReadonlyArray<{ readonly address: string; readonly self: boolean; readonly linked: boolean }>;
   on(event: 'team', fn: (from: string, payload: unknown) => void): unknown;
-  on(event: 'link', fn: (peerId: string) => void): unknown;
+  on(event: 'link' | 'can', fn: (peerId: string) => void): unknown;
   on(event: 'own', fn: (m: OwnMessage) => void): unknown;
   off(event: 'team', fn: (from: string, payload: unknown) => void): unknown;
-  off(event: 'link', fn: (peerId: string) => void): unknown;
+  off(event: 'link' | 'can', fn: (peerId: string) => void): unknown;
   off(event: 'own', fn: (m: OwnMessage) => void): unknown;
 }
 
@@ -62,6 +62,8 @@ export interface TeamDeps {
   readonly trackerOf?: (projectId: string) => { readonly key: string; readonly label: string } | undefined;
   /** A Plastic project's repository as a key and a name (none: not a Plastic project). */
   readonly plasticOf?: (projectId: string) => Promise<{ readonly key: string; readonly label: string } | undefined>;
+  /** A project's key from an invitation (project-invites.ts): its team's, while it has one, before its repository's. */
+  readonly invitedOf?: (projectId: string) => { readonly key: string; readonly label: string } | undefined;
   readonly notify?: (e: NoticeEvent) => void;
   readonly toast?: (text: string, level: 'info' | 'success' | 'warn' | 'error') => void;
   /** Someone on a team of yours asked to be friends (BLG-510): shown like a friend request from a room. */
@@ -127,6 +129,8 @@ export interface TeamPart {
   movePeer?(from: string, to: string): void;
   /** A teammate's Mac came online. */
   linkUp?(peerId: string): void;
+  /** A teammate's Beluga says it does more than a moment ago: what it couldn't take on `linkUp` it may now. */
+  canMore?(peerId: string): void;
   /** A message this part handles; true when it took it. */
   receive?(from: string, m: TeamMsg): boolean;
   /** Which computer of yours should take this message (undefined: not this part's, or this one). */

@@ -181,11 +181,16 @@ export class TeamBoards {
     const onLink = (peerId: string): void => this.linkUp(peerId);
     const onOwn = (m: OwnMessage): void => this.siblings.take(m);
     mesh.on('team', onTeam);
+    const onCan = (peerId: string): void => {
+      if (mesh.isFriend(peerId)) for (const p of this.parts) p.canMore?.(peerId);
+    };
     mesh.on('link', onLink);
+    mesh.on('can', onCan);
     mesh.on('own', onOwn);
     this.offs.push(() => {
       mesh.off('team', onTeam);
       mesh.off('link', onLink);
+      mesh.off('can', onCan);
       mesh.off('own', onOwn);
     });
     this.offs.push(store.onAction((action) => this.onAction(action)));
@@ -256,6 +261,31 @@ export class TeamBoards {
   /** The teams this project carries here (of two projects with one tracker project, one carries its team). */
   private keysOf(projectId: string): string[] {
     return this.recsOf(projectId).map((r) => r.key).filter((k) => this.projectFor(k) === projectId);
+  }
+
+  /** What a project here is a repository of, for people (none: nothing others could have too). */
+  repoLabelOf(projectId: string): string | undefined {
+    return this.repos.get(projectId)?.label;
+  }
+
+  /** You asked a friend onto a project's team with its own key: their yes forms it. */
+  expectYes(peerId: string, rec: RepoRec): void {
+    if (this.linksIn(rec.key).some((l) => l.peerId === peerId)) throw new Error(`${this.nameOf(peerId)} is on this project’s team already`);
+    this.account.putOffer({ peerId, repo: rec.key, label: rec.label, state: 'asked', link: newLink(), at: this.now(), dismissed: false });
+    this.publish();
+    this.deps.toast?.(`Asked ${this.nameOf(peerId)} to work on ${rec.label} with you`, 'success');
+  }
+
+  /** Not now, to such an invitation. */
+  sayNo(peerId: string, key: string): void {
+    this.send(peerId, { k: 'decline', print: fingerprint(pairKey(this.self, peerId), key) });
+  }
+
+  /** Your yes to such an invitation. */
+  sayYes(peerId: string, rec: RepoRec): void {
+    const link = newLink();
+    this.account.putOffer({ peerId, repo: rec.key, label: rec.label, state: 'asked', link, at: this.now(), dismissed: false });
+    this.send(peerId, { k: 'invite', print: fingerprint(pairKey(this.self, peerId), rec.key), link, project: this.projectNameOf(rec.key) });
   }
 
   /** The repository of a project here (its key). */
@@ -384,6 +414,11 @@ export class TeamBoards {
     if (this.barred(m)) return;
     const old = !this.deps.mesh.belugaOf(to)?.can.includes('team.tracker');
     this.courier.send(to, old ? forOlder(m) : m, { reliable: true, ...(key ? { key } : {}) });
+  }
+
+  /** A message of the moment: over a live link, or not at all. */
+  sendLive(to: string, m: TeamMsg): void {
+    if (!this.barred(m)) this.courier.send(to, m, { reliable: false });
   }
 
   /** Something of a repository, on a team made through a tracker: it neither goes nor is taken. */
@@ -1147,7 +1182,10 @@ export class TeamBoards {
     const next = new Map<string, RepoRec>();
     for (const p of projects) {
       const repo = await this.deps.repoOf(p.id).catch(() => undefined);
-      const found = repo ? { key: repoKey(repo), label: repoLabel(repo) } : await this.deps.plasticOf?.(p.id).catch(() => undefined);
+      const own = repo ? { key: repoKey(repo), label: repoLabel(repo) } : await this.deps.plasticOf?.(p.id).catch(() => undefined);
+      const invited = this.deps.invitedOf?.(p.id);
+      // Its repository came later: the team that began with an invitation goes on.
+      const found = invited && (!own || this.account.live().some((l) => l.repo === invited.key)) ? invited : own;
       if (!found) continue;
       next.set(p.id, { key: found.key.slice(0, 400), label: found.label.slice(0, 200) });
     }

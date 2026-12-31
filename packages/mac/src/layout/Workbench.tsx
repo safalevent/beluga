@@ -14,6 +14,7 @@ import { Sidebar } from './Sidebar.js';
 import { useModeFollowsPage, useSidebarMode } from './PlacesBar.js';
 import { workFillsWindow } from './places-model.js';
 import { useApp } from '../lib/beluga.js';
+import { useScreenLayout } from '../plugins/use-plugins.js';
 import { ResizeHandle, useWindowWidth } from './panel/ResizeHandle.js';
 import s from './Shell.module.css';
 
@@ -126,7 +127,10 @@ function DesktopFrame() {
   useNativeFull(full);
   // Work has the whole window too, but for the sidebar's bottom card (Side): your sidebar and its width are kept for when you leave.
   const mode = useSidebarMode();
-  const inWork = useApp((st) => workFillsWindow(st.view, mode));
+  const work = useApp((st) => workFillsWindow(st.view, mode));
+  // A plugin's screen can ask for the same (manifest `layout`).
+  const theirs = useScreenLayout();
+  const inWork = work || (theirs !== undefined && theirs !== 'beside');
   const [corner, setCorner] = useState<Corner>();
   const prefs = full || inWork ? { ...saved, sidebar: false } : saved;
   const [panelWanted, setPanelOpen] = useState(false);

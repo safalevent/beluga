@@ -33,6 +33,7 @@ import { type AnyShareMsg, HISTORY_TEXT, HISTORY_TEXT_LONG, type ShareMsg, type 
 import { whalesOf } from './whales.js';
 import { THIS_COMPUTER } from '../../shared/assistant.js';
 import { ATTACHMENT_SHARE } from '../attachment-share.js';
+import { openLinkedImage } from '../linked-images.js';
 import type { SyncStore } from '../../net/mesh/account-sync.js';
 import type { ShareLedger } from '../sync/ledger.js';
 import { OWN_CHANNEL } from '../sync/own.js';
@@ -936,6 +937,7 @@ export class FriendShares implements FriendSharing {
     const guestAgent = body.kind === 'agent_event' && mine && !m.as && session.sharing.agentMayWrite(from, body.channel, body.requester);
     if (body.kind === 'agent_event' && !theirs && !guestAgent) return;
     if (body.kind === 'fs_list' || body.kind === 'fs_read' || body.kind === 'fs_fetch' || body.kind === 'fs_search' || body.kind === 'ws_diff' || body.kind === 'fs_tree' || body.kind === 'fs_put' || body.kind === 'fs_op' || body.kind === 'fs_chunks') {
+      openLinkedImage(session, from, body);
       if (body.kind === 'ws_diff') {
         if (!mine) return;
       } else if (!this.sharedWith(body.share, from) || !this.isPrivateShare(body.share)) {

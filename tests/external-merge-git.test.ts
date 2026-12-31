@@ -18,7 +18,7 @@ import { WorkspaceManager } from '../src/workspaces/manager.js';
 import { WorkspaceStore } from '../src/workspaces/store.js';
 
 /**
- * B2-74: merge_worktree from an external agent, over a real git project. A board (Carina) starts a
+ * B2-74: merge_worktree from an external agent, over a real git project. A board starts a
  * task with the main folder's uncommitted files and asks for the merge when its agent ends: the
  * files the task changed are still uncommitted in the main folder, and that must not stop the merge.
  * What does stop it is said to the caller.

@@ -30,6 +30,7 @@ const REASONS = {
     TAKE_OVER: 'Take Over Here is the person’s own pick on the computer that runs the work, in its conversation.',
     RUN_NOW: 'Run now on a waiting test or build is the person’s pick, at the screen: it lets that run skip the queue.',
     STOP_BACKGROUND: 'Stopping one background command is the person’s pick, on its row in the chat: its agent is told that the person stopped it.',
+    TEAM_INVITE: 'Who a person works with on a project that has no repository, and which of their projects it is, is theirs to say, in the project’s menu.',
     MERGE_CHAT: 'Which older chat is a friend’s is the person’s own call, in that friend’s conversation menu (BLG-1480).',
     // The agent's policy keeps Plastic labels to Beluga (B22-98): a label marks a changeset for everyone on the repository.
     PLASTIC_LABEL: 'A Plastic label marks a changeset for everyone on the repository: the person’s own pick, in History › Label This Changeset….',
@@ -72,6 +73,7 @@ const REASONS = {
   },
   install: {
     INSTALLS: 'It downloads or runs a program on this computer: a person adds agents, in Settings.',
+    PLUGINS: 'A plugin can change the app and run programs here: a person adds one and turns it on, in Settings › Plugins, or their own agent works on it (plugin_reload).',
     VIEW_SOURCE: 'It runs a view\'s source, which can be a command: sentinel_try_source tries one under its own class.',
     COMPUTER_INSTALL: 'It installs Beluga on another computer.',
     KEEP_RUNNING: 'Whether Beluga keeps running on this computer after you quit is a person\'s pick, in Settings › Devices.',
@@ -87,6 +89,7 @@ const REASONS = {
   window: {
     WINDOW_LOAD: 'The window notes a part of itself that did not load: an agent has no window.',
     PREVIEW: 'A live preview is built for a window\'s frame and drawn there: an agent has no frame.',
+    PLUGIN_PAGE: 'What a plugin’s own page or mod asks of the window that draws it: an agent has no window.',
     MCP_APP: 'An MCP App is drawn in a window\'s frame: an agent has no frame.',
     SAVE_PANEL: 'It writes a file where a person chose in the Save panel.',
     AGENT_TERM: 'A terminal app for a person to type in: an agent works through beluga_chat_send.',
@@ -108,13 +111,13 @@ const REASONS = {
 /** Each refusal's kind, by its words: tests/external-parity.test.ts holds every refused row to one. */
 export const REFUSAL_KIND: ReadonlyMap<string, RefusalKind> = new Map(Object.entries(REASONS).flatMap(([kind, reasons]) => Object.values(reasons).map((reason) => [reason, kind as RefusalKind] as const)));
 
-const { APPROVALS, AUTOPILOT, WEB_SESSION, CONSENT, AFTER_DEPLOY, TAKE_OVER, RUN_NOW, STOP_BACKGROUND, MERGE_CHAT, MUTE, HOLD_UPDATES, KEEP_OR_REMOVE, PLASTIC_LABEL } = REASONS.approval;
+const { APPROVALS, AUTOPILOT, WEB_SESSION, CONSENT, AFTER_DEPLOY, TAKE_OVER, RUN_NOW, STOP_BACKGROUND, TEAM_INVITE, MERGE_CHAT, MUTE, HOLD_UPDATES, KEEP_OR_REMOVE, PLASTIC_LABEL } = REASONS.approval;
 const { GRANTS, CHROME, CONNECTIONS, LOCAL_FILES, FACTORY_PEOPLE, FACTORY_UPKEEP, FACTORY_SLACK, FACTORY_SETUP, FACTORY_GIVE, FACTORY_MAILBOX, FACTORY_CHATS, FACTORY_START } = REASONS.grant;
 const { SECRET_VALUES, ENV_LIST, TEAM_ENV, FORK_SECRETS, TRACES, TURN, COMPUTER_SECRETS, FACTORY_RUNNERS } = REASONS.secret;
 const { PAIRING, SIGN_IN, COMPUTER_PAIRING, COPIED_INSTALL, DEVICE_LINK } = REASONS.sign_in;
-const { INSTALLS, VIEW_SOURCE, COMPUTER_INSTALL, KEEP_RUNNING, COMPUTER_SETUP, FACTORY_INSTALL } = REASONS.install;
+const { INSTALLS, PLUGINS, VIEW_SOURCE, COMPUTER_INSTALL, KEEP_RUNNING, COMPUTER_SETUP, FACTORY_INSTALL } = REASONS.install;
 const { SUBSCRIPTIONS, ACCOUNT, GIT_IDENTITY, PUBLISH } = REASONS.account;
-const { WINDOW_LOAD, PREVIEW, MCP_APP, SAVE_PANEL, AGENT_TERM, SCREEN_REPORT, CALL_PORT, PHONE_SCREEN, REMOTE_VIEW, FACTORY_ROW, CHAT_DROP, MICROPHONE, UNDO } = REASONS.window;
+const { WINDOW_LOAD, PREVIEW, PLUGIN_PAGE, MCP_APP, SAVE_PANEL, AGENT_TERM, SCREEN_REPORT, CALL_PORT, PHONE_SCREEN, REMOTE_VIEW, FACTORY_ROW, CHAT_DROP, MICROPHONE, UNDO } = REASONS.window;
 const { MOVE, OUTBOX } = REASONS.not_yet;
 
 export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
@@ -309,6 +312,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'workbench.resetPrompt': 'gated',
   'workbench.measureDisk': 'gated',
   'workbench.checkAgents': 'gated',
+  'workbench.agentInstall': { refused: INSTALLS },
   'workbench.agentSignIn': { refused: SIGN_IN },
   'workbench.search': 'gated',
   'workbench.openHit': 'ui_only',
@@ -421,6 +425,35 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'outside.repos': { refused: CONNECTIONS },
   'outside.setRepo': { refused: CONNECTIONS },
   'outside.ownerCode': { refused: SECRET_VALUES },
+  // Plugins (docs/plugins.md): code from anyone that runs in the window. An outside agent adds, starts or changes none.
+  'plugins.add': { refused: PLUGINS },
+  'plugins.create': { refused: PLUGINS },
+  'plugins.allow': { refused: PLUGINS },
+  'plugins.turnOff': { refused: PLUGINS },
+  'plugins.reload': { refused: PLUGINS },
+  'plugins.remove': { refused: PLUGINS },
+  'plugins.copy': { refused: PLUGINS },
+  'plugins.keepChat': { refused: PLUGINS },
+  'plugins.kept': { refused: PLUGINS },
+  'plugins.clear': { refused: PLUGINS },
+  'plugins.dropped': { refused: PLUGINS },
+  'plugins.team': { refused: PLUGINS },
+  'plugins.share': { refused: PLUGINS },
+  'plugins.mute': { refused: PLUGINS },
+  'plugins.askFor': { refused: PLUGINS },
+  'plugins.notNow': { refused: PLUGINS },
+  'plugins.answerAsk': { refused: PLUGINS },
+  'plugins.pause': { refused: PLUGINS },
+  'plugins.styles': { refused: PLUGIN_PAGE },
+  'plugins.startProgram': { refused: PLUGIN_PAGE },
+  'plugins.stopProgram': { refused: PLUGIN_PAGE },
+  'plugins.say': { refused: PLUGIN_PAGE },
+  'plugins.missing': { refused: PLUGIN_PAGE },
+  'plugins.stored': { refused: PLUGIN_PAGE },
+  'plugins.store': { refused: PLUGIN_PAGE },
+  'plugins.note': { refused: PLUGIN_PAGE },
+  'plugins.modFailed': { refused: PLUGIN_PAGE },
+  'plugins.report': { refused: PLUGINS },
   'slack.manifest': 'gated',
   'slack.setup': { refused: SECRET_VALUES },
   'slack.connectLink': { refused: SECRET_VALUES },
@@ -769,6 +802,8 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'team.answer': 'gated',
   'team.leave': 'gated',
   'team.remove': 'gated',
+  'team.invite': { refused: TEAM_INVITE },
+  'team.join': { refused: TEAM_INVITE },
   'team.befriend': 'gated',
   'team.ackAssignment': 'gated',
   'team.sharePlan': 'gated',
@@ -787,6 +822,8 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'team.envOfferAsk': { refused: TEAM_ENV },
   'team.envOfferSkip': { refused: TEAM_ENV },
   'team.envRefresh': { refused: TEAM_ENV },
+  'git.program': 'gated',
+  'git.install': { refused: INSTALLS },
   'git.fetch': 'covered',
   'git.fetchIfStale': 'covered',
   'git.updateMain': 'covered',

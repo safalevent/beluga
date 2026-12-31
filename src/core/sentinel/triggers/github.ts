@@ -1,3 +1,4 @@
+import { GH_SETUP } from '../../../shared/agent-installs.js';
 import type { GhRunner, GitHubRepo } from '../../../workspaces/github.js';
 import { type GitHubTrigger, skipsOwn } from '../model.js';
 import { type Found, GitHubTrouble, OVERLAP_MS, type Seen, api, hostArgs, issueOf, list, login, repoPath, signedIn } from './github-api.js';
@@ -148,7 +149,7 @@ export function ghTrouble(err: unknown): string | undefined {
   const text = err instanceof Error ? err.message : String(err);
   // GitHub's rate limits (a 403 or a 429) pass: the poller waits longer, then looks again.
   if (/rate limit|secondary rate|HTTP 429|too many requests|abuse detection/i.test(text)) return undefined;
-  if (/ENOENT|command not found|not found: gh|spawn gh/i.test(text)) return 'GitHub needs the gh command: brew install gh, then gh auth login';
+  if (/ENOENT|command not found|not found: gh|spawn gh/i.test(text)) return `GitHub needs the gh command: ${GH_SETUP}`;
   if (/gh auth login|not logged in|authentication|HTTP 401|Bad credentials/i.test(text)) return 'Sign in to GitHub first: run gh auth login in a terminal';
   if (/HTTP 404|Not Found/i.test(text)) return 'GitHub doesn’t show this repository to you (gh is signed in as someone else, or it moved)';
   if (/HTTP 403|Resource not accessible/i.test(text)) return 'GitHub says gh may not read this (its sign-in needs the repo and workflow scopes: gh auth refresh -s repo,workflow)';

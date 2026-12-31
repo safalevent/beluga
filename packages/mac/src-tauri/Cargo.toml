@@ -27,11 +27,13 @@ tauri-plugin-global-shortcut = "2"
 window-vibrancy = "0.6"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# Files that aren't text, on their way to the Save panel (src/export.rs).
+base64 = "0.22"
 dirs = "6"
 tokio = { version = "1", features = ["time", "sync"] }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_System_Diagnostics_ToolHelp", "Win32_System_SystemInformation", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_System_Diagnostics_ToolHelp", "Win32_System_StationsAndDesktops", "Win32_System_SystemInformation", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
 # Where dropped files are (src/drop_paths.rs): the versions Tauri itself uses, so the types are the same.
 webview2-com = "0.39"
 windows-core = "0.62"
@@ -43,6 +45,8 @@ windows = { version = "0.62", features = ["Win32_Media_Audio", "Win32_System_Com
 webkit2gtk = { version = "2.0", features = ["v2_40"] }
 # A touchpad's pinch, before WebKit takes it (src/pinch.rs): the version Tauri itself uses.
 gtk = "0.18"
+# How long the keyboard and mouse rest on X11 (src/presence.rs): the version Tauri itself uses.
+x11rb = { version = "0.13", features = ["screensaver"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

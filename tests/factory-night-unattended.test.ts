@@ -74,7 +74,7 @@ async function factory(script: Script) {
   session.start();
   sessions.push(session);
   await waitFor(() => Boolean(store.getState().self));
-  (session.host as unknown as { deps: { workspaces: unknown } }).deps.workspaces = { place: () => ({ cwd: worktree, additionalDirectories: [], autoEdit: false, onSession: () => undefined }), refresh: async () => undefined, inChannel: () => undefined, agentIn: () => undefined };
+  (session.host as unknown as { deps: { workspaces: unknown } }).deps.workspaces = { place: () => ({ cwd: worktree, additionalDirectories: [], autoEdit: false, onSession: () => undefined }), refresh: async () => undefined, inChannel: () => undefined, agentIn: () => undefined, notePrWork: () => undefined };
   session.host.attachUnattended((channel, cwd) => (channel === 'ws:wt-0123456789ab' ? book.run('wt-0123456789ab', { worktree: cwd ?? worktree, title: 'Nightly fix' }, finish) : undefined));
   const card = () => store.getState().log.filter((l) => l.type === 'agent' && l.channel === 'ws:wt-0123456789ab').at(-1) as { status?: string } | undefined;
   const ended = async () => {

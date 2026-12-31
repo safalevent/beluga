@@ -7,7 +7,9 @@ import { Markdown } from '../chat/Markdown.js';
 import { useNow } from '../chat/Items.js';
 import { Icon } from '../components/Icon.js';
 import { Avatar, Button, Dot } from '../components/ui.js';
+import { useCopied } from '../components/markdown/CodeBlock.js';
 import { revealInFinder } from '../lib/files.js';
+import { foldedStart } from '../lib/fold-text.js';
 import { useApi, useApp, useBeluga } from '../lib/beluga.js';
 import { openRequest } from './request-native.js';
 import { Effects, SeeMore } from './Brief.js';
@@ -184,6 +186,37 @@ function Result({ task }: { task: TaskView }) {
   );
 }
 
+/**
+ * The command a task runs. A long one is one line, with what it's for above it (`why`) and the
+ * whole of it behind Show all. `whole`: someone is deciding on it, so it starts open.
+ */
+function Command({ command, why, whole = false }: { command: string; why?: string | undefined; whole?: boolean }) {
+  const [picked, setPicked] = useState<boolean>();
+  const [copied, copy, failed] = useCopied();
+  const start = foldedStart(command);
+  if (!start) return <div className={`${s.command} selectable`} translate="no">$ {command}</div>;
+  const open = picked ?? whole;
+  return (
+    <>
+      {why ? <div className={`${s.why} selectable`} translate="no">{why}</div> : null}
+      <div className={`${s.command} ${open ? s.commandOpen : s.commandFolded} selectable`} translate="no">$ {open ? command : start}</div>
+      <div className={s.commandActions}>
+        <button type="button" className={s.reveal} aria-expanded={open} onClick={() => setPicked(!open)}>
+          <Icon name={open ? 'chevronDown' : 'chevronRight'} size={10} />
+          {open ? 'Show less' : 'Show all'}
+        </button>
+        <button type="button" className={s.reveal} aria-label={copied ? 'Copied the command' : failed ? 'Couldn’t copy the command' : 'Copy the command'} onClick={() => copy(command)}>
+          <Icon name={copied ? 'check' : failed ? 'x' : 'copy'} size={10} />
+          {copied ? 'Copied' : failed ? 'Couldn’t copy' : 'Copy'}
+        </button>
+      </div>
+    </>
+  );
+}
+
+/** What your agent said a command is for. A friend's own words for theirs are never put above it: you decide on the command. */
+const whyOf = (t: TaskView): string | undefined => (t.direction === 'sent' ? t.said?.what || t.summary?.trim() || (t.ask !== t.command ? t.ask : undefined) : undefined);
+
 /** A friend's request waiting for you: Allow (all of it, this once), Decline, or the full sheet. */
 function Approve({ task, inChat }: { task: TaskView; inChat?: boolean }) {
   const api = useApi();
@@ -282,6 +315,8 @@ function Confirm({ task }: { task: TaskView }) {
   return (
     <>
       {editing ? <textarea className={s.edit} aria-label="What to ask" value={text} onChange={(e) => setText(e.target.value)} autoFocus /> : <div className={`${s.ask} selectable`}>{task.ask}</div>}
+      {/* The words above can be why it runs: what you say yes to is the command. */}
+      {task.kind === 'run' && task.command && task.command !== task.ask ? <Command command={task.command} whole /> : null}
       <div className={s.hint}>Your agent wants to send this, so it asks you first. Always lets it ask {task.peerName} without checking from now on (it doesn’t change what they may do on {yourComputer()}).</div>
       <div className={s.actions}>
         <Button size="small" variant="primary" onClick={() => call('send it', api.gateway.confirm(task.id, true, editing && text.trim() !== task.ask ? text : undefined))}>
@@ -352,7 +387,7 @@ export const TaskCard = memo(function TaskCard({ task, inChat }: { task: TaskVie
               <Effects brief={task.brief} />
               <SeeMore brief={task.brief} peer={task.peerName} original={originalOf(task)} />
             </div>
-          ) : task.kind === 'run' && task.command ? <div className={`${s.command} selectable`}>$ {task.command}</div> : relayed(task) ? null : <div className={`${s.ask} selectable`}>{task.ask}</div>}
+          ) : task.kind === 'run' && task.command ? <Command command={task.command} why={whyOf(task)} whole={!sent && task.state === 'awaiting_approval'} /> : relayed(task) ? null : <div className={`${s.ask} selectable`}>{task.ask}</div>}
           {live && task.steps.length && !(task.brief && task.state === 'awaiting_approval') ? (
             <div className={s.steps} aria-label="Steps">
               {task.steps.slice(-4).map((step, i) => (

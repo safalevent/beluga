@@ -171,6 +171,7 @@ fn place<R: Runtime>(app: &AppHandle<R>) {
 }
 
 fn ensure<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<bool> {
+    let _one = crate::popup::one_at_a_time();
     if app.get_webview_window(LABEL).is_some() {
         return Ok(false);
     }

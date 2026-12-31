@@ -6,6 +6,7 @@ import { Icon, type IconName } from '../../components/Icon.js';
 import { Button, cx } from '../../components/ui.js';
 import { tildePath } from '../../layout/outside-model.js';
 import { useApi, useApp, useMachine } from '../../lib/beluga.js';
+import { thisComputer } from '../../lib/os-words.js';
 import { sayFailed } from '../../lib/step-attempt.js';
 import { pickFiles, pickFolders } from '../../lib/projects.js';
 import { NO_PROJECT_LABEL } from '../../plans/PlanSheets.js';
@@ -249,7 +250,13 @@ export function ImportConversationSheet({ projectId: given, close }: { projectId
             Add Export File…
           </Button>
         }
-        hint="claude.ai and ChatGPT: export your data from their Settings. Gemini: Google Takeout, My Activity as JSON."
+        hint={
+          <>
+            Beluga can’t find ChatGPT app chats on {thisComputer()}: OpenAI keeps them online. In ChatGPT, use Settings › Data controls › Export data, then add the zip OpenAI sends you.
+            <br />
+            claude.ai: Settings › Privacy › Export data. Gemini: Google Takeout, My Activity as JSON.
+          </>
+        }
       >
         {added.length ? <span className={s.where}>{added.map((a) => tildePath(home, a.file)).join(', ')}</span> : <span className={s.none}>Chats from claude.ai, ChatGPT or Gemini</span>}
       </Field>
@@ -269,7 +276,7 @@ export function ImportConversationSheet({ projectId: given, close }: { projectId
         {!found || (reading > 0 && !rows.length) ? (
           <p className={s.quiet}>Looking for conversations…</p>
         ) : !rows.length ? (
-          <p className={s.quiet}>{looking ? 'No Claude Code, Codex or Gemini CLI conversation ran in this folder. Choose another folder, or add an export file.' : 'No Claude Code, Codex or Gemini CLI conversation found. Add an export file from claude.ai, ChatGPT or Gemini.'}</p>
+          <p className={s.quiet}>{looking ? 'No Claude Code, Codex or Gemini CLI conversation ran in this folder. Choose another folder, or add an export file for ChatGPT, claude.ai or Gemini chats.' : 'No Claude Code, Codex or Gemini CLI conversation found. For ChatGPT, claude.ai or Gemini chats, add an export file.'}</p>
         ) : (
           <ul className={s.list} role="radiogroup" aria-label="Conversations">
             {shown.map((r) => {

@@ -34,9 +34,11 @@ bots).
 the ask is likely about, best first (`likely.ts`):
 
 1. A project the ask names (`fix the login in beluga`, `[beluga]`, or `ratel sdk` for `ratel-sdk`).
-2. The channel's project, then the default project. Set them in **Settings › Connections › Slack › Where
+2. The project whose GitHub repository the ask links to (a pull request, an issue or the repository
+   itself), then the one the thread links to. The link must be to that exact repository.
+3. The channel's project, then the default project. Set them in **Settings › Connections › Slack › Where
    mentions go**.
-3. Projects whose name's words are in the ask or the thread (`sdk` → `ratel-sdk`). A word that is
+4. Projects whose name's words are in the ask or the thread (`sdk` → `ratel-sdk`). A word that is
    in many names (`ratel` in all the Ratel projects) counts for less.
 
 The chat then decides:
@@ -44,6 +46,9 @@ The chat then decides:
 - **Beluga work** ("make a task for this", "pause my whales", "what's running?"): it does it
   with Beluga's tools.
 - **A question about code**: it reads the project and answers.
+- **An existing pull request** to review or merge: it does it in the chat, with no worktree. The chat
+  then shows the project, the pull request with its live checks and, once merged, the pipeline on
+  the merge commit (`src/core/chat-prs.ts`).
 - **Code to change**: it picks the project and starts a worktree there (a thread of the chat).
   When the project isn't clear, or a few fit, it asks you first, with the likely projects as
   choices.
@@ -52,7 +57,7 @@ The bot's reply in Slack names the likeliest project ("On it for Mia, on Mia's M
 `ratel-sdk`"). That project also picks the computer.
 
 When Beluga can't make a chat (a computer without the Beluga app), the mention starts a worktree in
-the first project of steps 1 and 2 (or your only project). With none, the bot asks which project in
+the first project of steps 1 to 3 (or your only project). With none, the bot asks which project in
 the thread.
 
 ## Where mentions run: your computer or the factory
@@ -269,8 +274,8 @@ work; the thread hears only what matters:
 
 1. **"On it"** when the work starts (the bot's first reply), with a link that says whose
    Beluga has the chat: **Open in Mia's Beluga** (just **Open in Beluga** on a factory).
-2. **One short summary** when the first ask's work is done: Claude's answer, cut to about 700
-   characters, with the link for the rest. When the chat started threads to do the work, the
+2. **One short summary** when the first ask's work is done: Claude's answer, cut to about 320
+   characters, with its pull requests and the link for the rest. When the chat started threads to do the work, the
    summary waits until they are done (and the chat had a moment to take their result), and says
    what they did. A failed first run says so, with the link.
 3. **Nothing else on its own.** Waiting for an approval or an answer shows only as 🙋. A pull
@@ -281,8 +286,10 @@ work; the thread hears only what matters:
 5. **Before the work ends, one question.** Merging, archiving or deleting a chat started from
    Slack (or merging one of its worktrees or threads) asks first whether its thread gets a summary
    (`offers.ts`, `endings.ts`):
-   - **In the app**, the dialog of that action has a card with Slack's mark and a switch, off
-     at first: **Send a summary to #channel**, with what then happens as steps. A merge button with no dialog of its own opens one only for work from Slack.
+   - **In the app**, a second dialog follows once you confirm that action: **Send a summary to
+     #channel?** with **Send**, **Don't Send** and **Cancel** (nothing happens). A merge button with no
+     dialog of its own opens only this one. The screens know which chats to ask about from
+     `slack.ends`, so every change to the threads is published.
    - **Ordered from a chat** (`merge_worktree`, `archive_chat`, `delete_chat`, `archive_worktree`,
      `thread_archive`, `thread_delete`), a card with **Send** and **Skip** shows in that chat, and
      on your phone. Skip, or no answer in time, goes on without a summary.
@@ -295,7 +302,7 @@ work; the thread hears only what matters:
    another computer, ask nothing.
 
    With a yes, the chat leaves the sidebar at once. Beluga then reads the chat and its threads (from
-   disk when they aren't open), a small model writes 2 to 4 plain sentences, the bot posts them, and
+   disk when they aren't open), a small model writes one or two short sentences, the bot posts them with links to the pull requests, and
    only then is the chat archived or deleted. When the model can't, the thread gets the plain line
    ("Merged into `main` (#412)."). Each step is kept in `~/.beluga/slack-endings.json`, so a restart
    finishes it. The post is marked with its id (Slack's `metadata`), and before any second try Beluga

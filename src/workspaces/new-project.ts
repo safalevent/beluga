@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } f
 import os from 'node:os';
 import path from 'node:path';
 import { WorkspaceError } from './manager.js';
-import { git, tryGit } from './git.js';
+import { GitMissingError, git, tryGit } from './git.js';
 import { FIRST_COMMIT_MS } from './side-git.js';
 import { rememberSshRoute, sshArgsFor } from './ssh-routes.js';
 import { classifyFetchError } from './sync.js';
@@ -189,6 +189,7 @@ export async function cloneProject(url: string, parent?: string): Promise<string
   try {
     await cloneInto(home, address, dir);
   } catch (e) {
+    if (e instanceof GitMissingError) throw e;
     throw new WorkspaceError(cloneError(e instanceof Error ? e.message : String(e), address));
   }
   if (!(await tryGit(dir, ['rev-parse', '--verify', '--quiet', 'HEAD']))) {

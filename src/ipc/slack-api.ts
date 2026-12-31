@@ -41,7 +41,7 @@ export const SLACK_API = {
   // The channels its reports can go to: → [{ id, name, private }].
   'slack.whaleChannels': { args: z.tuple([whale]) },
   // Where its reports go (null: nowhere).
-  'slack.setWhaleReports': { args: z.tuple([whale, z.object({ id: z.string().regex(/^[A-Z0-9]{2,30}$/), name: z.string().min(1).max(120) }).nullable()]) },
+  'slack.setWhaleReports': { args: z.tuple([whale, z.object({ id: z.string().regex(/^[A-Z0-9]{2,30}$/), name: z.string().min(1).max(120) }).nullish()]) },
   // Where a mention of you runs (BLG-1521): your own computers, a factory, or ask each time.
   'slack.setRunMentionsOn': { args: z.tuple([RunMentionsOn]) },
 } as const;

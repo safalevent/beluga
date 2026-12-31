@@ -72,6 +72,13 @@ describe('beluga_watch', () => {
 });
 
 describe('watchState', () => {
+  it('a look at a state that did not change is the one before, and a change is a new one', () => {
+    const before = state({ log: [turn('started', 1)] as never });
+    expect(watchState(before)).toBe(watchState(before));
+    const after = { ...before, log: [turn('done', 2)] } as unknown as DomainState;
+    expect(watchState(after).chats[0]).toMatchObject({ state: 'idle', lastAt: 2 });
+  });
+
   const ws = { id: 'w1', name: 'w1', path: '/p/w1', kind: 'worktree', createdAt: 0 };
   const turn = (status: string, ts: number) => ({ id: `a${ts}`, type: 'agent', channel: 'ws:w1', status, steps: [], subagents: [], text: '', ts });
   const state = (over: Partial<DomainState>): DomainState => ({ ...initialState('room', 'ask'), projects: [{ id: 'p1', name: 'api', root: '/p', workspaces: [ws] }], ...over }) as unknown as DomainState;

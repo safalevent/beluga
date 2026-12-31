@@ -49,6 +49,7 @@ export const PAGE_GROUPS: ReadonlyArray<{ readonly title?: string; readonly page
   {
     title: 'More',
     pages: [
+      { label: 'Plugins', icon: 'epic', sections: ['plugins'] },
       { label: 'Advanced', icon: 'wrench', sections: ['advanced', 'limits', 'experimental'] },
       { label: 'About', icon: 'globe', sections: ['about'] },
     ],
@@ -85,6 +86,7 @@ const SECTIONS: Readonly<Record<SettingsPane, { readonly label: string; readonly
   outside: { label: 'Whales elsewhere', tab: 'Whales', keywords: 'connections pod whale github linear discord telegram bot mention comment answer' },
   external: { label: 'External agents', tab: 'External Agents', keywords: 'connections mcp grokbot claude code codex pairing code token oauth remote' },
   traces: { label: 'Traces', keywords: 'connections observability opentelemetry otel otlp telemetry export monitoring tracing' },
+  plugins: { label: 'Plugins', keywords: 'extensions add-ons addons mods modules themes css custom sidebar zip folder' },
   advanced: { label: 'Advanced', tab: 'Options', keywords: 'web access browser claude code path flags' },
   limits: { label: 'Limits', keywords: 'advanced parallel at once context threads tests builds' },
   experimental: { label: 'Experimental', keywords: 'advanced labs beta early preview features try' },
@@ -447,6 +449,18 @@ export const SETTINGS: readonly Entry[] = [
 
   // Whales elsewhere
   group('outside', 'Where whales answer', 'Talk to a whale on GitHub, Linear, Discord or Telegram.', 'whale pod github linear discord telegram bot token botfather api key connect disconnect repository repositories link account code'),
+
+  // Plugins
+  group('plugins', 'Your plugins', 'Folders and zips that change Beluga.', 'plugin extension add-on mod theme install import folder zip reload remove turn on'),
+  ...rows('plugins', 'Your plugins', [
+    ['Make a Plugin…', 'Say what Beluga should do, and your agent builds it.', 'create new idea feature request extension'],
+    ['Add One You Have…', 'A folder or a zip.', 'install import'],
+  ]),
+  group('plugins', 'In the sidebar', 'Where your plugins show, and how a full bar behaves.', 'place bottom bar row scroll hover order hide left bar'),
+  ...rows('plugins', 'If something breaks', [
+    ['Pause All Plugins', 'Turn all of them off for now.', 'disable safe mode broken'],
+    ['Reload Without Plugins', 'Start this window with none of them.', 'safe mode broken window'],
+  ]),
 
   // Phone
   group('computers', 'Where new work runs', 'This computer, one of yours, or the least busy.', 'run new work machine best available'),

@@ -38,6 +38,7 @@ import { publicWords } from './reach/public.js';
 import { tailscaleWords } from './reach/tailscale.js';
 import { dropAppImageEnv } from '../core/appimage-env.js';
 import { dropGitLocalEnv } from '../core/git-env.js';
+import { gitOntoPath } from '../workspaces/git.js';
 import { isFactoryHome, startFactoryRuns } from '../factory/runs-here.js';
 import { runningIn, stopStaleDaemons, systemDeps } from '../core/stale-daemons.js';
 
@@ -251,6 +252,8 @@ export async function runDaemon(config: Config, opts: DaemonOptions): Promise<vo
   dropGitLocalEnv();
   // Started from the Linux AppImage: what it runs uses the system's libraries, not the app's (appimage-env.ts).
   dropAppImageEnv();
+  // Git is installed but not on the PATH Beluga was started with: the agents it runs find it too.
+  if (process.platform === 'win32') gitOntoPath();
   const write = (line: string): void => {
     if (opts.log) opts.log(line);
     else process.stderr.write(`${new Date().toISOString()} ${line}\n`);

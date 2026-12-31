@@ -1,3 +1,5 @@
+import { pluginsOf } from '../plugins/registry.js';
+import { pluginToolsFor } from '../plugins/tools.js';
 import type { AskOwner } from '../external/adapters/mcp-tools.js';
 import { externalOf } from '../external/registry.js';
 import { TransferRegistry } from './transfer/registry.js';
@@ -346,6 +348,10 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
       },
       sentinel: (channel, from, member, requestId) => (coverHereOf(session)?.engine.runsIn(channel) ? coverHereOf(session)!.engine : sentinelOf(session))?.forRun(channel, from, member, turnOf(requestId)),
       sentinelRights: (channel, requestId) => sentinelOf(session)?.rightsOf(channel, turnOf(requestId)),
+      pluginTools: () => {
+        const plugins = pluginsOf(session);
+        return plugins && pluginToolsFor(plugins);
+      },
       shareFolders: () => ({
         myShares: () => session.myShares,
         shareFolder: (dir, writable, only, o) => session.shareFolder(dir, writable, only, o.sync ? { sync: true } : {}),

@@ -54,6 +54,12 @@ import { sentinelSubtitle } from '../sentinel/sentinel-model.js';
 import { CallButton } from '../call/CallStrip.js';
 import { useProjectIcon } from '../lib/projects.js';
 import { AppMenu, hasAppMenuButton } from './AppMenu.js';
+import { ScreenProject } from '../plugins/ScreenTitle.js';
+import { PluginButtons, PluginTabs } from '../plugins/PluginToolbar.js';
+import { useToolbar } from '../plugins/toolbar.js';
+import { setBuilder, useBuilder } from '../plugins/builder.js';
+import { webServed } from '../lib/boot.js';
+import { Slot } from '../plugins/slots.js';
 import { DraftWorktreeSubtitle } from '../chat/WorktreeDraft.js';
 
 /** Room the title keeps, and the window buttons on the right (search, bell, panel). */
@@ -175,6 +181,7 @@ function Shell({ title, subtitle, center, right, headerRef }: { title: ReactNode
           <SearchButton />
           <NotificationBell />
         </AtHome>
+        <Slot name="toolbar.end" />
         {/* Chats side by side (BLG-1498): another chat beside this one; once they are, the window to themselves. */}
         {phone ? null : <SplitButtons view={view} />}
         {/* No panel here, no button for it: a button that can only say so is nothing to click. */}
@@ -210,6 +217,7 @@ function toolbarPick(full: AppState) {
     // A chat's worktrees: each with its own branch, pull request and merge.
     worktrees: ws?.kind === 'chat' ? chatWorktreesOf(full.projects, ws).map((w) => ({ ws: w, project: full.projects.find((p) => p.id === w.projectId)?.name ?? '', name: several.find((x) => x.ws.id === w.id)?.name, branch: toolbarActions(full, w).branch })) : [],
     projects: full.projects,
+    plugins: full.plugins,
     prs: full.prs,
     plans: full.plans,
     shared: full.shared,
@@ -586,7 +594,40 @@ export function Toolbar() {
     return <Shell headerRef={headerRef} title={project ? <ProjectName id={project.id} name={project.name} crumb={false} /> : 'Project'} subtitle={<span className={s.meta}>{project?.scripts?.copy?.mode === 'turns' ? 'Tasks take turns in the main folder, one at a time' : 'Work happens in worktrees · the main folder is for questions'}</span>} />;
   }
 
+  if (view.kind === 'plugin') return <PluginBar view={view} plugins={state.plugins} projects={state.projects} headerRef={headerRef} />;
+
   return <Shell headerRef={headerRef} title={TITLES[view.kind] ?? 'Beluga'} />;
+}
+
+/** A plugin's screen: its project and name, and what its page put here (`beluga.toolbar`). Its plugins are the window's (a page on another computer has none). */
+function PluginBar({ view, plugins, projects, headerRef }: { view: Extract<View, { kind: 'plugin' }>; plugins: AppState['plugins']; projects: AppState['projects']; headerRef: React.RefObject<HTMLElement | null> }) {
+  const toolbar = useToolbar(view.plugin, view.screen);
+  const changing = useBuilder(view.plugin);
+  const plugin = plugins.items.find((p) => p.id === view.plugin);
+  const screen = plugin?.manifest?.screens.find((x) => x.id === view.screen);
+  const project = view.projectId ? projects.find((p) => p.id === view.projectId) : undefined;
+  const picker = project && screen && screen.layout !== 'beside';
+  const title = screen?.title ?? plugin?.name ?? 'Plugin';
+  return (
+    <Shell
+      headerRef={headerRef}
+      title={
+        <span className={cx(picker && s.atMiddle)}>
+          {picker ? <ScreenProject plugin={view.plugin} screen={screen} project={project} projects={projects} /> : project ? <ProjectName id={project.id} name={project.name} /> : null}
+          {/* Its tabs say what it is. */}
+          {picker && toolbar?.tabs.length ? null : <span className={s.name}>{toolbar?.title || title}</span>}
+        </span>
+      }
+      {...(screen?.subtitle ? { subtitle: <span className={s.meta}>{screen.subtitle}</span> } : {})}
+      {...(toolbar?.tabs.length ? { center: <PluginTabs toolbar={toolbar} title={title} /> } : {})}
+      right={
+        <>
+          {toolbar?.buttons.length ? <PluginButtons toolbar={toolbar} /> : null}
+          {plugin && !webServed() ? <IconButton size="large" icon="wand" label={`Change ${plugin.name}`} active={changing} onClick={() => setBuilder(plugin.id, !changing)} /> : null}
+        </>
+      }
+    />
+  );
 }
 
 /** A conversation with friends or a group: who it's with, their status, the group's people. */

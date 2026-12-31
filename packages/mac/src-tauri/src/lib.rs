@@ -27,9 +27,11 @@ mod native_menu;
 #[cfg(windows)]
 mod page_failed;
 mod pinch;
+mod plugin_files;
 mod popup;
 #[cfg(target_os = "macos")]
 mod power;
+mod presence;
 mod privacy;
 mod quiet;
 mod quit;
@@ -188,46 +190,6 @@ fn set_tray_presence(app: tauri::AppHandle, presence: Option<menu::TrayPresence>
     requests::set_presence(&app, presence);
 }
 
-#[cfg(target_os = "macos")]
-#[link(name = "CoreGraphics", kind = "framework")]
-extern "C" {
-    fn CGEventSourceSecondsSinceLastEventType(state_id: i32, event_type: u32) -> f64;
-}
-
-/// Seconds since you last used the keyboard, mouse or trackpad anywhere on the Mac (for Away
-/// when idle); `None` where the system can't say.
-#[tauri::command]
-fn system_idle_seconds() -> Option<f64> {
-    #[cfg(target_os = "macos")]
-    {
-        // The combined session state (0) and any input event (all bits set): what macOS itself
-        // uses for idle time. SAFETY: a pure query with plain-number arguments.
-        let secs = unsafe { CGEventSourceSecondsSinceLastEventType(0, u32::MAX) };
-        secs.is_finite().then_some(secs)
-    }
-    // Windows: the last input anywhere in this session, against the time since it started (both
-    // wrap after 49 days, together). SAFETY: a struct of the size the call is told, and a pure query.
-    #[cfg(windows)]
-    {
-        use windows_sys::Win32::System::SystemInformation::GetTickCount;
-        use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
-        let mut info = LASTINPUTINFO {
-            cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32,
-            dwTime: 0,
-        };
-        if unsafe { GetLastInputInfo(&mut info) } == 0 {
-            return None;
-        }
-        let ms = unsafe { GetTickCount() }.wrapping_sub(info.dwTime);
-        Some(f64::from(ms) / 1000.0)
-    }
-    // Linux: X11 and Wayland each keep it to themselves; nothing reliable to ask.
-    #[cfg(not(any(target_os = "macos", windows)))]
-    {
-        None
-    }
-}
-
 /// "Beluga · 2 waiting for you · 3 new · 1 Claude working", leaving out what's zero.
 fn tray_tip(waiting: u32, working: u32, unread: u32) -> String {
     let mut parts = vec![channel::APP_NAME.to_string()];
@@ -316,6 +278,10 @@ pub fn run() {
         )
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        // Your plugins' mods: the only scripts besides the app's own that its window may run.
+        .register_uri_scheme_protocol(plugin_files::SCHEME, |_ctx, request| {
+            plugin_files::answer(&daemon::beluga_home(), request.uri().path())
+        })
         .manage(quit::Quitting::default())
         .manage(updater::Updates::default())
         .manage(requests::TrayState::default())
@@ -378,7 +344,8 @@ pub fn run() {
             call_overlay::set_call_overlay,
             call_overlay::call_overlay_state,
             audio_name::name_audio_sessions,
-            system_idle_seconds,
+            presence::system_idle_seconds,
+            presence::computer_presence,
             take_pending_links,
             focus_window,
             export::save_export,

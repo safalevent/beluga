@@ -133,7 +133,7 @@ export type SetupCommand = { readonly file: string; readonly args: readonly stri
 export type InstallWay = { readonly words: string; readonly command: SetupCommand } | { readonly words: string; readonly why: string };
 
 const WINGET_FLAGS = ['-e', '--silent', '--accept-package-agreements', '--accept-source-agreements', '--disable-interactivity'];
-const winget = (id: string): SetupCommand => ({ file: 'winget', args: ['install', '--id', id, ...WINGET_FLAGS] });
+export const winget = (id: string): { readonly file: string; readonly args: readonly string[] } => ({ file: 'winget', args: ['install', '--id', id, ...WINGET_FLAGS] });
 
 /** gh's latest release, for you only, into ~/.local/bin (no sudo): GitHub's own build for this system. */
 function ghDownload(os: 'linux' | 'macOS'): string {

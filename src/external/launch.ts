@@ -29,6 +29,9 @@ import type { ExternalToolDef } from './adapters/mcp-tools.js';
 import { DISCOVERY_TOOLS } from './domain/tools.js';
 import { attachExternal, detachExternal } from './registry.js';
 import { ExternalService } from './service.js';
+import { pluginsOf } from '../plugins/registry.js';
+import { PluginLine, attachPluginLine, detachPluginLine } from './plugin-line.js';
+import type { AskOwner } from './adapters/mcp-tools.js';
 
 /** The external agents' server, in the daemon only. Listens only if you left it on. Returns its stop. */
 export function launchExternal(deps: { readonly session: Session; readonly log?: (line: string) => void }): () => Promise<void> {
@@ -38,7 +41,7 @@ export function launchExternal(deps: { readonly session: Session; readonly log?:
     stepsFor: (channel, itemId) => deps.session.host.stepsFor(channel, itemId),
     runtimes: async () => (await runtimeStatuses()).map((r) => ({ id: r.id, ready: r.state === 'ready', asksEachStep: asksEachStep(r.id), confined: confinesEachStep(r.id), models: (subscribedModels(deps.session.store.getState(), {}, r.id) ?? (r.models.length ? r.models : r.id === CLAUDE ? deps.session.store.getState().models : [])).map((m) => ({ value: m.value, label: m.label })) })),
   });
-  const chats = sessionControl(deps.session, { runCap: (id) => LIMITS[service.grants.list().find((g) => g.id === id)?.route ?? 'remote'].runs });
+  const chats = sessionControl(deps.session, { runCap: (id) => LIMITS[service.grants.list().find((g) => g.id === id)?.route ?? (id.startsWith('plugin:') ? 'local' : 'remote')].runs });
   const methods = sessionMethods(deps.session);
   const chatControl = controlTools(reads, chats);
   const workspace = sessionWorkspace(deps.session);
@@ -46,16 +49,18 @@ export function launchExternal(deps: { readonly session: Session; readonly log?:
   const others = refusedOnPlastic([...stateTools(sessionState(deps.session), chats), ...workspaceTools(reads, workspace, chats), ...peerTools(sessionPeers(deps.session)), ...methodTools(rowsHere(ALL_METHOD_ROWS), reads, methods, chats.startedBy), ...fileTools(reads, sessionFiles(deps.session), methods), ...peopleTools(methods)], workspace.plastic);
   const shows = (def: ExternalToolDef): boolean => !isPlasticOnlyTool(def.name) || deps.session.store.getState().projects.some((p) => p.plastic);
   const inside = others.filter((def) => insideTool(def.name));
+  // A card with no chat waits in the agent's own place, not in the group chat.
+  // The agent is the card's peer: its cap on waiting cards applies and a stop finds them. The answer is only for this call, and writes no trust.
+  const askCard: AskOwner = (title, detail, once, card, signal) => {
+    let full = false;
+    return deps.session.host.ask('tool', title, detail, card ? externalRequester(card.agentId) : undefined, card?.chatId ? `ws:${card.chatId}` : card ? externalRequester(card.agentId) : 'room', { once, call: true, ...(card ? { asker: card.agent } : {}), ...(card?.whole ? { whole: true } : {}), ...(signal ? { signal } : {}), onFull: () => (full = true) }).then((answer) => (full ? 'full' : answer));
+  };
+  const tools = withDiscovery([...readTools(reads, { alsoTools: [...chatControl.map((t) => t.name), ...DISCOVERY_TOOLS], moreTools: others.length }), ...chatControl], others, shows);
   const service = new ExternalService({
     ...(deps.log ? { log: deps.log } : {}),
-    tools: withDiscovery([...readTools(reads, { alsoTools: [...chatControl.map((t) => t.name), ...DISCOVERY_TOOLS], moreTools: others.length }), ...chatControl], others, shows),
+    tools,
     inside: { all: withDiscovery([], inside, shows), looks: withDiscovery([], inside.filter((def) => looksOnly(def.name)), shows) },
-    // A card with no chat waits in the agent's own place, not in the group chat.
-    // The agent is the card's peer: its cap on waiting cards applies and a stop finds them. The answer is only for this call, and writes no trust.
-    ask: (title, detail, once, card, signal) => {
-      let full = false;
-      return deps.session.host.ask('tool', title, detail, card ? externalRequester(card.agentId) : undefined, card?.chatId ? `ws:${card.chatId}` : card ? externalRequester(card.agentId) : 'room', { once, call: true, ...(card ? { asker: card.agent } : {}), ...(card?.whole ? { whole: true } : {}), ...(signal ? { signal } : {}), onFull: () => (full = true) }).then((answer) => (full ? 'full' : answer));
-    },
+    ask: askCard,
     stopWork: (grantId) => stopAgentWork(deps.session, grantId),
     onMutes: (mutes) => deps.session.store.dispatch({ type: 'agent_mutes', mutes }),
     starting: () => !deps.session.store.getState().projectsLoaded,
@@ -75,12 +80,26 @@ export function launchExternal(deps: { readonly session: Session; readonly log?:
       deps.session.notifier.notify({ kind: 'problems', title: `${grant.name} was suspended`, body: 'It was refused again and again, so Beluga stopped it. Resume or revoke it in Settings › Connections › External agents.' });
     },
   });
-  deps.session.host.setExternalAgents(grantLookup(service.grants, Date.now, () => service.status().paused === true));
+  // Your plugins' own line to the same tools: turning one on was the yes (plugin-line.ts).
+  const line = new PluginLine({
+    plugin: (id) => pluginsOf(deps.session)?.onLine(id),
+    tools,
+    audit: service.audit,
+    ask: askCard,
+    stopWork: (grantId) => stopAgentWork(deps.session, grantId),
+    starting: () => !deps.session.store.getState().projectsLoaded,
+    ...(deps.log ? { log: deps.log } : {}),
+  });
+  attachPluginLine(deps.session, line);
+  const outside = grantLookup(service.grants, Date.now, () => service.status().paused === true);
+  deps.session.host.setExternalAgents((requester) => line.lookup(requester) ?? outside(requester));
   attachExternal(deps.session, service);
   const starting = service.start();
   return async () => {
     await starting;
     detachExternal(deps.session);
+    detachPluginLine(deps.session);
+    await line.stop();
     await service.stop();
   };
 }

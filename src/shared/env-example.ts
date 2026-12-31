@@ -72,10 +72,14 @@ export function placeholderFor(key: string, value: string): string {
   return `your-${kebab(key)}`;
 }
 
-/** The names a template lists. */
+/** The names a template asks for: its active lines only. */
 export const exampleKeys = (text: string): string[] => parseEnvText(text).vars.map((v) => v.key);
 
+/** Every name a template has a line for: the ones it asks for, and optional ones left as a comment (`# NAME=`). */
+export const listedKeys = (text: string): string[] => [...exampleKeys(text), ...text.split('\n').flatMap((line) => COMMENTED_KEY_LINE.exec(line)?.[1] ?? [])];
+
 const KEY_LINE = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=/;
+const COMMENTED_KEY_LINE = /^\s*#[#\s]*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=/;
 
 export interface ExampleSync {
   readonly text: string;
@@ -85,11 +89,12 @@ export interface ExampleSync {
 
 /**
  * A template with these variables added (a placeholder each, after its last line) and these names
- * taken out. Every other line, comment and hand-written example stays as it is.
+ * taken out. A name it has as a comment is already listed. Every other line, comment and hand-written example stays as it is.
  */
 export function syncExample(text: string, add: readonly EnvVar[], remove: readonly string[] = []): ExampleSync {
-  const listed = new Set(exampleKeys(text));
-  const gone = new Set(remove.filter((k) => listed.has(k)));
+  const active = new Set(exampleKeys(text));
+  const listed = new Set(listedKeys(text));
+  const gone = new Set(remove.filter((k) => active.has(k)));
   const lines = text ? text.split('\n') : [];
   const kept = gone.size ? lines.filter((line) => !gone.has(KEY_LINE.exec(line)?.[1] ?? '')) : lines;
   const seen = new Set<string>();

@@ -149,6 +149,8 @@ interface MeshEvents {
   slack: [string, unknown];
   /** Someone came online: a first link to one of their computers (what waited for them can go now). */
   link: [string];
+  /** Someone's Beluga says it does more than it did a moment ago (its parts start after its link does). */
+  can: [string];
   /** One of someone's computers linked (their first or another one, BLG-1482): `[peerId, its address]`. */
   computer: [string, string];
   /** Someone's Claude started or stopped answering message `for` in a conversation. */
@@ -1983,8 +1985,10 @@ export class Mesh extends EventEmitter<MeshEvents> {
     else this.linkBeluga.delete(link);
     const best = this.links.get(link.peerId);
     if (best && best !== link && this.linkBeluga.has(best)) return;
+    const was = this.theirBeluga.get(link.peerId);
     if (info) this.theirBeluga.set(link.peerId, info);
     else this.theirBeluga.delete(link.peerId);
+    if (info?.can.some((f) => !was?.can.includes(f))) this.emit('can', link.peerId);
   }
 
   /** A link opening or closing, in the blackbox (BLG-1491): a friend going on and off can be read back later. */

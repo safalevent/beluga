@@ -38,7 +38,7 @@ export interface AcpAgentEntry {
 /** The command that installs an agent, to copy into Terminal: its own, else the one its install words end with. */
 export function installCommandOf(entry: Pick<AcpAgentEntry, 'install' | 'installCommand'>): string | undefined {
   if (entry.installCommand) return entry.installCommand;
-  const said = /:\s*((?:curl|npm|brew|pip|pipx|uv|uvx|npx|bun) .+)$/.exec(entry.install ?? '')?.[1];
+  const said = /:\s*((?:curl|powershell|winget|npm|brew|pip|pipx|uv|uvx|npx|bun) .+)$/.exec(entry.install ?? '')?.[1];
   return said?.trim();
 }
 

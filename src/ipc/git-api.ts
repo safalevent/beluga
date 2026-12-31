@@ -21,6 +21,10 @@ const LogOptions = z
   .strict();
 
 export const GIT_API = {
+  // Whether git is on this computer, and how Beluga can put it there → GitProgram { here, install?: 'winget', url }.
+  'git.program': { args: z.tuple([]) },
+  // Install Git with winget (Windows; it asks for an administrator) → GitProgram once it's found; throws why it couldn't, in plain words.
+  'git.install': { args: z.tuple([]) },
   // Fetch the project's remote now (a toast if it fails) → { ok, reason?, message? }.
   'git.fetch': { args: z.tuple([id]) },
   // Opening a project's home: fetch quietly if the last fetch is a few minutes old → the same, or undefined (fresh enough).

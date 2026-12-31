@@ -11,7 +11,7 @@ import {
   scrubbed,
   withPassword,
 } from './database-url.js';
-import { THIS_COMPUTER } from '../../shared/assistant.js';
+import { COMPUTER, THIS_COMPUTER } from '../../shared/assistant.js';
 
 /**
  * Reaching a Postgres database (BLG-302): the connection string, then its fallbacks; for Supabase,
@@ -33,7 +33,7 @@ export interface PgMemory {
 export const pgMemory: PgMemory = { reached: new Map(), poolers: new Map() };
 
 /** psql isn't there at all: said once, as it is. */
-export const PSQL_MISSING = `psql isn’t on ${THIS_COMPUTER}: install it with “brew install libpq” (or Postgres.app)`;
+export const PSQL_MISSING = `psql isn’t on ${THIS_COMPUTER}: ${COMPUTER === 'windows' ? 'install PostgreSQL’s command line tools from postgresql.org/download/windows' : 'install it with “brew install libpq” (or Postgres.app)'}`;
 /** Poolers asked at once while looking for the project's. */
 const AT_ONCE = 8;
 const PROBE = 'SELECT 1';

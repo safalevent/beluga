@@ -9,7 +9,7 @@ import { CLAIM, ClaimMsg, FriendFrame, KEYS, KeysMsg, type Me, type MentionAsk, 
 import { END_SUMMARY, STARTED as STARTED_EVENT, SlackRoster } from './roster.js';
 import { SlackSocket, type SocketLike, type SocketState } from './socket.js';
 import { SlackError, type SlackMessage, SlackWeb } from './web.js';
-import { MENTION_MAX_AGE_MS, type Outcome, type WorkPorts, esc, projectFor, startHere, threadHome, threadKey, verify } from './work.js';
+import { MENTION_MAX_AGE_MS, type Outcome, type WorkPorts, esc, projectFor, startHere, threadHome, threadText, threadKey, verify } from './work.js';
 import { plainText, withoutMention } from './brief.js';
 import { type Delivered, FACTORY_GRACE_MS, FactoryMentions, type FactorySlackHere } from './factory-mentions.js';
 import { type PlaceToken, claimOf, factoryOfToken, factoryToken, moveAskOf, moveButton, withButtons } from './move.js';
@@ -67,6 +67,8 @@ export interface SlackDeps {
   readonly seed?: { readonly app: TeamApp; readonly me: Me };
   readonly net: () => SlackNet | undefined;
   readonly projects: () => readonly string[];
+  /** Their git origins, by name (likely.ts: a GitHub link finds its project). */
+  readonly origins?: () => Readonly<Record<string, string>>;
   /** Start a worktree for the mention `msg`, asked in `where` ("#general"). → its chat. */
   readonly start: (project: string, brief: string, ask: string, msg: SlackMsg, where: string) => Promise<string | undefined>;
   /** Start a Beluga chat (no project) for the mention `msg`, asked in `where`. → its chat. */
@@ -915,7 +917,7 @@ export class SlackService {
     const take = { m, ...(claim.kind === 'moving' ? { moved: true as const } : {}) };
     if (net && named && named !== net.address && net.sendOwn(TAKE, take, named) > 0) return;
     if (net && home && !factoryOfToken(home) && home !== net.address && net.sendOwn(TAKE, take, home) > 0) return;
-    const to = home === net?.address ? home : net?.pick(projectFor(ask, m.channel, this.saved, this.deps.projects()));
+    const to = home === net?.address ? home : net?.pick(projectFor(ask, m.channel, { ...this.saved, ...(this.deps.origins ? { origins: this.deps.origins } : {}) }, this.deps.projects(), threadText(v.thread, (t) => plainText(t))));
     if (net && to && to !== net.address && net.sendOwn(TAKE, take, to) > 0) return;
     await this.runHere(m, take.moved);
   }
@@ -1061,6 +1063,7 @@ export class SlackService {
         app,
         me,
         projects: this.deps.projects,
+        ...(this.deps.origins ? { origins: this.deps.origins } : {}),
         channels: this.saved.channels,
         defaultProject: this.saved.defaultProject,
         start: (project, brief, ask, where) => this.deps.start(project, brief, ask, msg, where),
@@ -1083,7 +1086,11 @@ export class SlackService {
     return {
       follow: (chat, text, ask) => this.deps.follow(chat, text, msg, ask),
       threadChat: (key) => this.saved.threads[key],
-      remember: (key, chat, last) => this.save({ ...this.saved, threads: withThread(this.saved.threads, key, chat, this.now, last) }),
+      // Published too: the Archive and Delete dialogs offer a summary only for the chats the screens know came from Slack.
+      remember: (key, chat, last) => {
+        this.save({ ...this.saved, threads: withThread(this.saved.threads, key, chat, this.now, last) });
+        this.publish();
+      },
       ...(this.deps.saveImage && web ? { files: { download: (url: string, max: number) => web.download(url, max), saveImage: this.deps.saveImage, maxImageBytes: this.deps.maxImageBytes ?? 3_800_000 } } : {}),
       chatLink: this.deps.chatLink,
       ...(this.ownerName() ? { owner: this.ownerName()! } : {}),

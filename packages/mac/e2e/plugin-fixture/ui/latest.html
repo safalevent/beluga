@@ -1,0 +1,25 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      div { overflow: hidden; padding: 3px 6px; color: var(--text-2); text-overflow: ellipsis; white-space: nowrap; border-radius: 6px; cursor: default; }
+      div:hover { background: var(--bg-hover); }
+    </style>
+  </head>
+  <body>
+    <script type="module">
+      import { element, latest } from '../notes.js';
+      await beluga.ready;
+      const draw = async () => {
+        const notes = (await latest()).slice(0, 3);
+        document.body.replaceChildren(
+          ...(notes.length ? notes.map((n) => element('div', { textContent: n.text, title: n.text, onclick: () => beluga.open({ screen: 'notes', project: n.project }) })) : [element('div', { textContent: 'Nothing yet' })]),
+        );
+        beluga.resize(document.body.scrollHeight);
+      };
+      draw();
+      setInterval(draw, 2000);
+    </script>
+  </body>
+</html>

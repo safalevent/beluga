@@ -127,6 +127,7 @@ function chatNote(input: BriefInput): string[] {
     'This is a Beluga chat, not a worktree yet. Work out what the ask needs first:',
     '- Beluga work (tasks, whales, chats, what is running): do it here with your Beluga tools.',
     '- A question about code: read the project and answer here. A worktree is only for changes.',
+    '- An existing pull request to review, start the CI of, or merge: do it here, no worktree. Use `gh pr` commands with its number (and `-R owner/repo` outside a checkout): Beluga then shows its project, its checks and, once merged, the pipeline in this chat.',
     `- Code to change: pick the project and start a worktree there with a clear brief (a thread of this chat, when you have the thread tools). When the ask and thread don't make the project clear, or a few projects fit, ask ${input.asker} which one first, with the likely projects as choices (and "Something else"). Say which project you picked and why.`,
     ...(likely.length ? ['', 'Likely projects, best first:', ...likely.map((l) => `- ${l.name} (${l.why})`)] : ['', 'No project stands out from the ask.']),
     ...(rest.length ? [`Other projects here: ${rest.slice(0, MAX_LISTED).join(', ')}${rest.length > MAX_LISTED ? `, and ${rest.length - MAX_LISTED} more` : ''}.`] : []),

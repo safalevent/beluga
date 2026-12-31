@@ -150,6 +150,16 @@ export interface PrFork {
   readonly canPush: boolean;
 }
 
+/** An existing pull request a chat works on (core/chat-prs.ts), as GitHub last said. */
+export interface ChatPr {
+  readonly projectId: string;
+  /** host/owner/repo */
+  readonly repo: string;
+  /** The branch it merges into. */
+  readonly into: string;
+  readonly pr: PullRequest;
+}
+
 export interface SetupRun {
   readonly status: 'running' | 'done' | 'failed';
   readonly command: string;
@@ -235,6 +245,8 @@ export interface WorkState {
   /** Worktrees being archived now, and how far along (see workspaces/archive.ts). */
   readonly archiving: Readonly<Record<string, ArchivePhase>>;
   readonly prs: Readonly<Record<string, PullRequest>>;
+  /** By chat: the existing pull requests it works on, the last one worked on at the end. */
+  readonly chatPrs: Readonly<Record<string, readonly ChatPr[]>>;
   readonly setup: Readonly<Record<string, SetupRun>>;
   readonly search: SearchState;
   /** Terminal programs running or kept after they ended (id → its title). */
@@ -289,6 +301,7 @@ export type WorkAction =
   /** No phase: done (or it failed). */
   | { type: 'archiving'; id: string; phase?: ArchivePhase }
   | { type: 'pr'; id: string; pr?: PullRequest }
+  | { type: 'chat_prs'; id: string; prs: readonly ChatPr[] }
   | { type: 'setup'; id: string; run?: SetupRun }
   | { type: 'search'; search: Partial<SearchState> }
   | { type: 'terminal'; id: string; title?: string }
@@ -327,6 +340,7 @@ export const initialWork: WorkState = {
   disk: {},
   archiving: {},
   prs: {},
+  chatPrs: {},
   setup: {},
   search: { query: '', hits: [], searched: 0 },
   terminals: {},
@@ -398,6 +412,8 @@ export function reduceWork(state: WorkState, action: WorkAction): WorkState {
       return { ...state, archiving: action.phase ? { ...state.archiving, [action.id]: action.phase } : without(state.archiving, action.id) };
     case 'pr':
       return { ...state, prs: action.pr ? { ...state.prs, [action.id]: action.pr } : without(state.prs, action.id) };
+    case 'chat_prs':
+      return { ...state, chatPrs: action.prs.length ? { ...state.chatPrs, [action.id]: action.prs } : without(state.chatPrs, action.id) };
     case 'setup':
       return { ...state, setup: action.run ? { ...state.setup, [action.id]: action.run } : without(state.setup, action.id) };
     case 'search':

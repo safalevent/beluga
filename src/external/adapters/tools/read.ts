@@ -162,14 +162,22 @@ export function readTools(reads: ChatRead, opts: { readonly alsoTools?: readonly
       inputSchema: { cursor: z.string().max(64).optional(), timeoutMs: z.number().int().min(0).max(WATCH_MAX_MS).optional() },
       resolve: () => ({ target: '', inScope: true }),
       run: async (args, grant) => {
-        const now = (): Map<string, WatchEntry> => watchSnapshot(reads.watch(), grant);
+        let look: { readonly state: WatchState; readonly snap: Map<string, WatchEntry> } | undefined;
+        // The same state as last time: nothing happened, so there is nothing to compare.
+        const now = (): Map<string, WatchEntry> => {
+          const state = reads.watch();
+          if (look?.state !== state) look = { state, snap: watchSnapshot(state, grant) };
+          return look!.snap;
+        };
         const known = typeof args.cursor === 'string' ? cursors.get(args.cursor) : undefined;
         const unknown = typeof args.cursor === 'string' && known?.grantId !== grant.id;
         const since = unknown || !known ? now() : known.snap;
         const deadline = Date.now() + ((args.timeoutMs as number | undefined) ?? WATCH_DEFAULT_MS);
+        let compared: Map<string, WatchEntry> | undefined;
         for (;;) {
           const current = now();
-          const events = unknown ? [] : watchDiff(since, current);
+          const events = unknown || current === compared ? [] : watchDiff(since, current);
+          compared = current;
           if (unknown || events.length || Date.now() >= deadline) {
             const cursor = randomUUID();
             cursors.set(cursor, { grantId: grant.id, snap: current });

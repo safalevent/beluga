@@ -130,6 +130,7 @@ fn place<R: Runtime>(app: &AppHandle<R>, window: &tauri::WebviewWindow<R>) {
 }
 
 fn ensure<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<tauri::WebviewWindow<R>> {
+    let _one = crate::popup::one_at_a_time();
     if let Some(w) = app.get_webview_window(LABEL) {
         return Ok(w);
     }

@@ -28,7 +28,7 @@ import { Field, FormSheet, Popup, TextArea, TextInput } from '../../components/F
 import { useActions } from '../../lib/actions.js';
 import { useApi, useApp, useBeluga, useMachine } from '../../lib/beluga.js';
 import { type NativeSheet, closeSheet, openSheet, useSheet } from '../../lib/sheets.js';
-import { useSlackOffer } from '../../lib/slack-offer.js';
+import { SlackSummaryAlert } from '../../lib/slack-offer.js';
 import { attemptStep } from '../../lib/step-attempt.js';
 import { RemoteWorktreeForm } from './RemoteWorktreeSheet.js';
 import { ContinueSheet } from './ContinueSheet.js';
@@ -36,6 +36,7 @@ import { ForkToMacSheet } from './ForkToMacSheet.js';
 import { ForkCarrySheet } from './ForkCarrySheet.js';
 import { ImportConversationSheet } from './ImportConversationSheet.js';
 import { CleanUpWorktreesAlert } from './CleanUpWorktrees.js';
+import { IdeaSheet } from '../../plugins/IdeaSheet.js';
 import { DeleteProjectAlert } from './DeleteProjectAlert.js';
 import { WorkConfirm } from './WorkConfirm.js';
 import menus from './menus.module.css';
@@ -267,6 +268,8 @@ export function NativeSheets() {
       return <PlanSettingsSheet key={sheet.planId} planId={sheet.planId} close={close} />;
     case 'git_trouble':
       return <GitTroubleSheet key={`${sheet.wsId}:${sheet.trouble.kind}`} wsId={sheet.wsId} trouble={sheet.trouble} retry={sheet.retry} close={close} />;
+    case 'idea':
+      return <IdeaSheet close={close} />;
     case 'surface_check':
       return <SurfaceCheckAlert key={sheet.path} path={sheet.path} close={close} />;
     case 'step_failed':
@@ -275,6 +278,8 @@ export function NativeSheets() {
       return <PickAgentAlert key={`${sheet.place}:${sheet.missing}`} sheet={sheet} close={close} />;
     case 'share_copy':
       return <ShareCopyAlert sheet={sheet} close={close} />;
+    case 'slack_summary':
+      return <SlackSummaryAlert sheet={sheet} close={close} />;
     case 'confirm':
       return <ConfirmSheet sheet={sheet} close={close} />;
   }
@@ -284,7 +289,6 @@ const NO_CHATS: readonly string[] = [];
 /** "Are you sure?" for anything; about chats, with what goes with them. */
 function ConfirmSheet({ sheet, close }: { sheet: Extract<NativeSheet, { kind: 'confirm' }>; close: () => void }) {
   const family = useFamilyNotice(sheet.family?.ids ?? NO_CHATS, sheet.family?.action ?? 'archive', sheet.family?.own ?? false);
-  const slack = useSlackOffer(sheet.slack?.ids ?? NO_CHATS, 'merge');
   return (
     <Alert
       title={sheet.title}
@@ -295,17 +299,17 @@ function ConfirmSheet({ sheet, close }: { sheet: Extract<NativeSheet, { kind: 'c
         label: family.loses ? `${sheet.confirm} Anyway` : sheet.confirm,
         destructive: sheet.destructive ?? false,
         disabled: !family.checked,
-        onClick: () => {
-          close();
-          family.answer();
-          slack.answer();
-          sheet.run(family.told);
-        },
+        onClick: () =>
+          family.ask(close, (answer) => {
+            close();
+            answer();
+            sheet.run(family.told);
+          }),
       }}
       {...(sheet.cancel !== undefined ? { cancel: sheet.cancel } : {})}
       onCancel={close}
     >
-      {family.box || slack.box || sheet.list ? (
+      {family.box || sheet.list ? (
         <>
           {sheet.list ? (
             <ul className={menus.results}>
@@ -317,7 +321,6 @@ function ConfirmSheet({ sheet, close }: { sheet: Extract<NativeSheet, { kind: 'c
             </ul>
           ) : null}
           {family.box}
-          {slack.box}
         </>
       ) : null}
     </Alert>

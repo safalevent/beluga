@@ -245,6 +245,9 @@ export function iconShape(name: IconName): IconShape {
   return { d: PATHS[name], grid: 16, filled: false };
 }
 
+/** Whether a word is one of Beluga's icons (a plugin names one). */
+export const isIconName = (name: string): name is IconName => Object.hasOwn(PATHS, name);
+
 export function Icon({ name, size = 16, ...rest }: { name: IconName; size?: number } & SVGProps<SVGSVGElement>) {
   if (isBrand(name)) {
     return (

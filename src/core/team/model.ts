@@ -203,6 +203,19 @@ export interface TeamState {
   readonly envSync?: Readonly<Record<string, readonly TeamEnvKeyStatus[]>>;
   /** Values teammates shared that are newer than yours: Use Them, or Not Now. */
   readonly envShares?: readonly TeamEnvShare[];
+  /** Your projects with no repository others could have: a team there starts with an invitation. */
+  readonly byInvite?: readonly string[];
+  readonly projectInvites?: readonly TeamProjectInvite[];
+}
+
+/** A friend asks you to work on a project of theirs as a team, one with no repository you could both have (project-invites.ts). */
+export interface TeamProjectInvite {
+  readonly id: string;
+  readonly from: string;
+  readonly name: string;
+  /** What they call it. */
+  readonly label: string;
+  readonly at: number;
 }
 
 export interface TeamSlice {

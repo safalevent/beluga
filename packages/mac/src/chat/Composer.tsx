@@ -1,3 +1,4 @@
+import { Slot } from '../plugins/slots.js';
 import { botOf, isNewborn } from '@beluga/core/sentinel/bot.js';
 import { AnimatePresence, motion } from 'motion/react';
 import { useStill } from '../lib/use-still.js';
@@ -565,7 +566,8 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
   }, [buffer]);
   // Each chat keeps its own unsent words: going to another puts its words in the box, never these.
   useLayoutEffect(() => {
-    if (boxOf !== undefined && boxOf !== boxKey) {
+    // (A chat in a plugin's page comes with a box of its own, empty: its words come back too.)
+    if ((boxOf !== undefined && boxOf !== boxKey) || (!ui.get().buffer && drafts.has(boxKey))) {
       const text = drafts.get(boxKey) ?? '';
       ui.patch({ buffer: text, cursor: text.length, historyIndex: -1 });
       sug.reset();
@@ -1020,6 +1022,7 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
       {canBtw ? <BtwCard channel={channel} /> : null}
       <QueueTray queue={queue} selfName={state.self?.name ?? ''} onEdit={(prompt) => void editQueued(prompt)} />
       {keys.card}
+      <Slot name="composer.top" />
       <div
         ref={boxRef}
         style={effects ? (fireVars(prefs.maxFire) as React.CSSProperties) : undefined}

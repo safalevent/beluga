@@ -4,7 +4,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import zlib from 'node:zlib';
 import { RolloutReader, codexConversationsUnder, codexRolloutOf, readCodexConversation } from '../src/agent/imports/codex.js';
-import { chatgptConversations, claudeConversations, conversationsIn, geminiConversations, htmlText, pickExportEntries } from '../src/agent/imports/exports.js';
+import { chatgptConversations, claudeConversations, conversationsIn, geminiConversations, htmlText, pickExportEntries, readExport } from '../src/agent/imports/exports.js';
 import { geminiConversationsUnder, geminiMessages, parseGeminiChat } from '../src/agent/imports/gemini-cli.js';
 import { importedTurns } from '../src/agent/imports/messages.js';
 
@@ -174,6 +174,80 @@ describe('export files', () => {
     expect(pickExportEntries(['user.json', 'conversations-001.json', 'conversations-000.json', 'chat.html'])).toEqual(['conversations-000.json', 'conversations-001.json']);
     expect(pickExportEntries(['Takeout/My Activity/Gemini Apps/MyActivity.json'])).toEqual(['Takeout/My Activity/Gemini Apps/MyActivity.json']);
     expect(() => pickExportEntries(['Takeout/My Activity/Gemini Apps/MyActivity.html'])).toThrow(/JSON/);
+  });
+});
+
+/** A zip as the export services write one; `zip64` puts sizes and places where a zip over 4 GB has them. */
+function exportZip(files: Readonly<Record<string, unknown>>, zip64 = false): Buffer {
+  const parts: Buffer[] = [];
+  const list: Buffer[] = [];
+  let at = 0;
+  for (const [file, value] of Object.entries(files)) {
+    const name = Buffer.from(file);
+    const data = Buffer.from(JSON.stringify(value));
+    const packed = zlib.deflateRawSync(data);
+    const head = Buffer.alloc(30);
+    head.writeUInt32LE(0x04034b50, 0);
+    head.writeUInt16LE(8, 8);
+    head.writeUInt16LE(name.length, 26);
+    const values = [data.length, packed.length, at];
+    const extra = Buffer.alloc(zip64 ? 28 : 0);
+    if (zip64) {
+      extra.writeUInt16LE(1, 0);
+      extra.writeUInt16LE(24, 2);
+      values.forEach((v, i) => extra.writeBigUInt64LE(BigInt(v), 4 + i * 8));
+    }
+    const [size, packedSize, place] = zip64 ? [0xffffffff, 0xffffffff, 0xffffffff] : values;
+    const entry = Buffer.alloc(46);
+    entry.writeUInt32LE(0x02014b50, 0);
+    entry.writeUInt16LE(8, 10);
+    entry.writeUInt32LE(packedSize!, 20);
+    entry.writeUInt32LE(size!, 24);
+    entry.writeUInt16LE(name.length, 28);
+    entry.writeUInt16LE(extra.length, 30);
+    entry.writeUInt32LE(place!, 42);
+    parts.push(head, name, packed);
+    list.push(entry, name, extra);
+    at += 30 + name.length + packed.length;
+  }
+  const listed = Buffer.concat(list);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt32LE(zip64 ? 0xffffffff : listed.length, 12);
+  end.writeUInt32LE(zip64 ? 0xffffffff : at, 16);
+  const end64 = Buffer.alloc(zip64 ? 76 : 0);
+  if (zip64) {
+    end64.writeUInt32LE(0x06064b50, 0);
+    end64.writeBigUInt64LE(BigInt(listed.length), 40);
+    end64.writeBigUInt64LE(BigInt(at), 48);
+    end64.writeUInt32LE(0x07064b50, 56);
+    end64.writeBigUInt64LE(BigInt(at + listed.length), 64);
+  }
+  return Buffer.concat([...parts, listed, end64, end]);
+}
+
+// No program is run for these, so they cover Windows (which has no unzip) wherever they run.
+describe('export zips', () => {
+  const gpt = (id: string) => ({ conversation_id: id, title: id, mapping: { a: { parent: null, message: { author: { role: 'user' }, content: { content_type: 'text', parts: [`Hello from ${id} é`] } } } } });
+  const save = (data: Buffer): string => {
+    const file = path.join(realpathSync(mkdtempSync(path.join(os.tmpdir(), 'export zip-'))), 'my export.zip');
+    writeFileSync(file, data);
+    return file;
+  };
+
+  it.each([false, true])('reads each app’s, every part of a split one, and names with spaces (zip64: %s)', async (zip64) => {
+    const split = await readExport(save(exportZip({ 'user.json': {}, 'conversations-001.json': [gpt('g2')], 'conversations-000.json': [gpt('g1')] }, zip64)));
+    expect([split.app, split.conversations.map((c) => c.messages[0]!.text).sort()]).toEqual(['chatgpt', ['Hello from g1 é', 'Hello from g2 é']]);
+    const claude = await readExport(save(exportZip({ 'conversations.json': [{ uuid: 'c1', chat_messages: [{ sender: 'human', text: 'Hi' }] }] }, zip64)));
+    expect([claude.app, claude.conversations.map((c) => c.id)]).toEqual(['claude', ['c1']]);
+    const gemini = await readExport(save(exportZip({ 'Takeout/My Activity/Gemini Apps/My Activity.json': [{ header: 'Gemini Apps', title: 'Prompted hi', time: '2026-10-01T10:00:00Z' }] }, zip64)));
+    expect([gemini.app, gemini.conversations.length]).toEqual(['gemini', 1]);
+  });
+
+  it('says so when the zip is cut short or not a zip', async () => {
+    const whole = exportZip({ 'conversations.json': [gpt('g1')] });
+    await expect(readExport(save(whole.subarray(0, whole.length - 30)))).rejects.toThrow(/couldn’t be opened/);
+    await expect(readExport(save(Buffer.from('nope')))).rejects.toThrow(/couldn’t be opened/);
   });
 });
 

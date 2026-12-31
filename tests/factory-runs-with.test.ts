@@ -6,7 +6,7 @@ import { removeSubscriptionHome, subscriptionEnv, subscriptionHomeDir } from '..
 import { Store, initialState } from '../src/core/store.js';
 import { Subscriptions } from '../src/core/subscriptions.js';
 import { RunsWithRefused, RunsWithWait, type RunsWithContext, defaultRunsWith, factoryRunsGate, resolveRunsWith } from '../src/factory/runs-with.js';
-import { FactorySignIns, MEMBER_SUBSCRIPTIONS_MAX, SignInBookFile, seenByMember, signInsOf } from '../src/factory/sign-ins.js';
+import { FactorySignIns, MEMBER_SUBSCRIPTIONS_MAX, SignInBookFile, signInsOf } from '../src/factory/sign-ins.js';
 import type { Runner, RunsWith } from '../src/shared/factory.js';
 import type { Project } from '../src/workspaces/types.js';
 
@@ -140,20 +140,9 @@ describe('Runs With on a factory', () => {
     expect(defaultRunsWith(B, f.ctx())).toEqual({ kind: 'factory', id: 'claude:main' });
   });
 
-  it('no account name of a member is in another member’s snapshot', async () => {
+  it('the book on disk holds owners only, never a name', async () => {
     const f = factory();
-    const a = await f.signIns.addFor(A, 'claude', 'ada@acme.example');
-    const b = await f.signIns.addFor(B, 'claude', 'bo@home.example');
-    f.store.dispatch({ type: 'subscription_state', states: { [`claude:${a}`]: { signedIn: true, usage: { plan: 'Max', updatedAt: T0 } }, [`claude:${b}`]: { signedIn: true, usage: { plan: 'Pro', updatedAt: T0 } } } });
-    const st = f.store.getState();
-    const forA = JSON.stringify(seenByMember({ subscriptions: st.prefs.subscriptions, subscriptionState: st.subscriptionState }, f.signIns.book(), A));
-    const forB = JSON.stringify(seenByMember({ subscriptions: st.prefs.subscriptions, subscriptionState: st.subscriptionState }, f.signIns.book(), B));
-    expect(forA).toContain('ada@acme.example');
-    expect(forA).not.toContain('bo@home.example');
-    expect(forA).not.toContain(b);
-    expect(forB).not.toContain('ada@acme.example');
-    expect(forB).not.toContain(a);
-    // The book on disk holds owners only.
-    expect(JSON.stringify(f.signIns.book())).not.toMatch(/acme|home\.example/);
+    await f.signIns.addFor(A, 'claude', 'ada@acme.example');
+    expect(JSON.stringify(f.signIns.book())).not.toMatch(/acme/);
   });
 });

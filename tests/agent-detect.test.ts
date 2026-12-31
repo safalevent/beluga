@@ -1,8 +1,12 @@
+import { installCommand } from '../src/shared/agent-installs.js';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { CLAUDE_SIGN_IN, readAuthStatus, signedInWithoutBinary } from '../src/agent/runtime/claude/status.js';
+import { CLAUDE_SIGN_IN, claudeStatus, readAuthStatus, signedInWithoutBinary } from '../src/agent/runtime/claude/status.js';
+import { ScriptedCodex } from '../src/agent/runtime/codex/scripted.js';
+import { codexStatus } from '../src/agent/runtime/codex/status.js';
+import { runtimeStatuses } from '../src/agent/runtime/registry.js';
 import { Store, initialState } from '../src/core/store.js';
 import { Workbench, withRuntimeStatus } from '../src/core/workbench.js';
 import type { WorkspaceController } from '../src/core/workspace-controller.js';
@@ -11,6 +15,37 @@ import { HANDLERS } from '../src/ipc/handlers.js';
 import { type RuntimeChoice, runtimeChoices } from '../src/shared/agent-runtimes.js';
 
 /** Your agents, found (BLG-507): Claude Code's sign-in, every runtime's state kept and merged, and onboarding's rows. */
+
+describe('which account an agent is signed in to', () => {
+  const claude = (said: object) => claudeStatus({ bin: '/claude', run: async () => ({ code: 0, stdout: JSON.stringify(said) }) });
+
+  it('Claude says it with claude.ai, and not with a key', async () => {
+    expect(await claude({ loggedIn: true, authMethod: 'claude.ai', email: 'maya@example.com' })).toMatchObject({ state: 'ready', email: 'maya@example.com' });
+    expect(await claude({ loggedIn: true, authMethod: 'api_key' })).toEqual({ state: 'ready', models: [], email: null });
+    expect(await claude({ loggedIn: false, email: 'maya@example.com' })).toMatchObject({ state: 'signed_out', email: null });
+  });
+
+  it('Codex says it with ChatGPT; it goes with a sign-out', async () => {
+    const codex = new ScriptedCodex();
+    expect(await codexStatus({ connect: codex.connect })).toMatchObject({ state: 'ready', email: 'kay@example.com' });
+    // Its models unread: whose account it is still counts.
+    codex.models = null as never;
+    expect(await codexStatus({ connect: codex.connect })).toMatchObject({ models: [], email: 'kay@example.com' });
+    codex.signedIn = false;
+    expect(await codexStatus({ connect: codex.connect })).toMatchObject({ state: 'signed_out', email: null });
+  });
+
+  it('one that didn’t answer says nothing of the account, rather than that there is none', async () => {
+    expect(await claudeStatus({ bin: '/claude', run: async () => ({ code: -1, stdout: '' }), signedIn: async () => true })).toEqual({ state: 'ready', models: [] });
+    expect(await codexStatus({ connect: async () => Promise.reject(new Error('it did not start')) })).not.toHaveProperty('email');
+  });
+
+  it('only your subscriptions ask for it: what every other reader of the statuses gets has none', async () => {
+    const said = await runtimeStatuses({ claude: () => claude({ loggedIn: true, email: 'maya@example.com' }), others: async () => [{ id: 'codex', label: 'Codex', state: 'ready', models: [], email: 'kay@example.com' }] });
+    expect(said.map((r) => r.id)).toEqual(['claude', 'codex']);
+    expect(JSON.stringify(said)).not.toContain('@example.com');
+  });
+});
 
 describe('is Claude Code signed in here', () => {
   // What Claude Code 2.1.301's `claude auth status --json` prints (exit 0 signed in, 1 not).
@@ -84,6 +119,18 @@ describe('the runtimes as the pickers have them', () => {
     expect(script).toContain('pause');
     expect(script).not.toContain('#!/bin/sh');
     wb.stop();
+  });
+
+  it('Install runs the maker’s own installer on Windows, and leaves other systems and unknown agents to the page', async () => {
+    const pc = signInBench('win32');
+    expect(await pc.wb.agentInstall('codex')).toBe(true);
+    expect(readFileSync(pc.opened[0]!, 'utf8')).toContain(`\r\n${installCommand('codex', 'windows')}\r\n`);
+    expect(await pc.wb.agentInstall('local')).toBe(false);
+    pc.wb.stop();
+    const mac = signInBench('darwin');
+    expect(await mac.wb.agentInstall('codex')).toBe(false);
+    expect(mac.opened).toEqual([]);
+    mac.wb.stop();
   });
 });
 

@@ -7,9 +7,10 @@ import type { RunProcess } from '../../types.js';
 import { endProcess, keepLines, niceForWorktree } from '../claude/claude-process.js';
 import { codexCommand, pathVar } from '../codex/app-server.js';
 import { CodexRpc } from '../codex/rpc.js';
-import { type FolderReader, nodeGlobalBinDirs } from '../version-managers.js';
+import { type FolderReader, findOnWindows, nodeGlobalBinDirs, windowsInstallDirs } from '../version-managers.js';
 import { ACP_VERSION, type InitializeResponse } from './acp.js';
-import { COMPUTER_WORD } from '../../../shared/assistant.js';
+import { installCommand } from '../../../shared/agent-installs.js';
+import { COMPUTER, COMPUTER_WORD } from '../../../shared/assistant.js';
 
 /** `opencode acp` for one run (or one side call): its JSON-RPC, its process, what it said it can do. */
 export interface OpenCodeConnection {
@@ -58,13 +59,15 @@ export function findOpenCode(env: Readonly<Record<string, string | undefined>> =
   if (set) return runs(set) ? set : undefined;
   const p = platform === 'win32' ? path.win32 : path.posix;
   const dirs = pathVar(env).split(platform === 'win32' ? ';' : ':').filter(Boolean);
-  if (platform === 'win32') return [...dirs.map((dir) => p.join(dir, 'opencode.exe')), ...dirs.map((dir) => p.join(dir, 'opencode.cmd'))].find(runs);
+  if (platform === 'win32') return findOnWindows('opencode', [...dirs, ...windowsInstallDirs(env, home)], runs);
   const own = p.join(home, '.opencode/bin/opencode');
   const extra = ['/opt/homebrew/bin', '/usr/local/bin', p.join(home, '.bun/bin'), p.join(home, '.local/bin'), ...nodeGlobalBinDirs(env, home, platform, fs)];
   return [own, ...[...dirs, ...extra.filter((d) => !dirs.includes(d))].map((dir) => p.join(dir, 'opencode'))].find(runs);
 }
 
-export const OPENCODE_MISSING_WORDS = (where = COMPUTER_WORD): string => `OpenCode isn’t installed on this ${where}. Install it (brew install sst/tap/opencode, or npm i -g opencode-ai), then try again.`;
+/** How to install it on this system. */
+export const OPENCODE_INSTALL = COMPUTER === 'windows' ? installCommand('opencode') : 'brew install sst/tap/opencode, or npm i -g opencode-ai';
+export const OPENCODE_MISSING_WORDS = (where = COMPUTER_WORD): string => `OpenCode isn’t installed on this ${where}. Install it (${OPENCODE_INSTALL}), then try again.`;
 
 /** OpenCode 1 (`acp --pure`, upper-case log levels) or 2 (neither, `api` instead of `models --verbose`). */
 export type OpenCodeGeneration = 1 | 2;

@@ -111,3 +111,99 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* The second line, for plugins: lower than Beluga's own, with each name beside its icon. */
+.slim .place {
+  flex: 1 1 auto;
+  flex-direction: row;
+  gap: 6px;
+  min-height: 28px;
+  padding: 3px 8px;
+}
+.slim[data-bar='scroll'] .place {
+  flex: 1 0 auto;
+}
+.slim .label {
+  font-size: 0.8rem;
+}
+/* Room for a count, which hangs over the icon's corner. */
+.slim .icon:has(.mark:not(:empty)) {
+  margin-right: 9px;
+}
+/* Only there for a place's right-click menu: the tile inside is laid out as if it weren't. */
+.holder {
+  display: contents;
+}
+/* Places at the top of the sidebar (PlaceRows). */
+.rows {
+  flex: none;
+  padding: 2px 8px 6px;
+}
+
+/* The sidebar in small, in Settings (PlacesPreview). */
+.preview {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: 248px;
+  height: 172px;
+  padding-top: 8px;
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--bg-sidebar-solid);
+  box-shadow: 0 0 0 0.5px var(--hairline-strong);
+}
+.previewList {
+  flex: 1;
+}
+.previewCard {
+  margin: 6px 8px 8px;
+  overflow: hidden;
+  border: 0.5px solid var(--hairline);
+  border-radius: 12px;
+  background: var(--bg-raised);
+}
+/* Nothing under the last line there. */
+.previewCard > .bar:last-child {
+  border-bottom: 0;
+}
+
+/* More places than fit, or a plugin asked for it (plugins/places.ts): a row that scrolls. */
+.bar[data-bar='scroll'] {
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity;
+  scrollbar-width: none;
+}
+/* Four and a half in sight, so the cut one says there are more. */
+.bar[data-bar='scroll'] .place {
+  flex: 1 0 calc(100% / 4.6);
+  scroll-snap-align: start;
+}
+/* Small icons that open up under the pointer (or with the keyboard in them): the names, on as many rows as they need. */
+.bar[data-bar='hover'] {
+  flex-wrap: wrap;
+}
+.bar[data-bar='hover'] .place {
+  flex: 1 0 26px;
+  gap: 0;
+  padding: 4px 2px;
+  transition: background-color 120ms ease, color 120ms ease, flex-basis 160ms ease;
+}
+.bar[data-bar='hover'] .label {
+  max-height: 0;
+  opacity: 0;
+  transition: max-height 160ms ease, opacity 120ms ease;
+}
+.bar[data-bar='hover']:is(:hover, :focus-within) .place {
+  flex-basis: 54px;
+}
+.bar[data-bar='hover']:is(:hover, :focus-within) .label {
+  max-height: 1.2em;
+  opacity: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .bar[data-bar='hover'] :is(.place, .label) {
+    transition: none;
+  }
+}

@@ -1,0 +1,111 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      html, body { height: 100%; }
+      body { display: flex; }
+      main { flex: 1; min-width: 0; overflow: auto; }
+      main > * { max-width: 680px; margin-inline: auto; padding-inline: 24px; }
+      form { display: flex; gap: 8px; margin-block: 28px 20px; }
+      form input { flex: 1; }
+      ul { list-style: none; }
+      li { display: flex; align-items: baseline; gap: 12px; padding: 10px 0; border-bottom: 0.5px solid var(--hairline); }
+      li p { flex: 1; margin: 0; overflow-wrap: anywhere; }
+      time, .empty { color: var(--text-3); font-size: 0.9em; }
+      /* Beluga draws its own chat over this one. */
+      aside { width: 400px; border-left: 0.5px solid var(--hairline); }
+    </style>
+  </head>
+  <body>
+    <main>
+      <form>
+        <input name="text" placeholder="Write a note" aria-label="A new note" autocomplete="off" />
+        <button class="primary">Add</button>
+      </form>
+      <ul></ul>
+    </main>
+    <aside hidden></aside>
+    <script type="module">
+      import { element, read, write } from '../notes.js';
+
+      const WEEK = 7 * 24 * 60 * 60 * 1000;
+      let { project } = await beluga.ready;
+      let tab = 'all';
+      const list = document.querySelector('ul');
+      const side = document.querySelector('aside');
+
+      const draw = async () => {
+        const all = await read(project);
+        const week = all.filter((n) => Date.now() - n.at < WEEK);
+        const notes = tab === 'week' ? week : all;
+        list.replaceChildren(
+          ...notes.map((note) =>
+            element(
+              'li',
+              {},
+              element('time', { textContent: new Date(note.at).toLocaleDateString() }),
+              element('p', { textContent: note.text }),
+              element('button', { textContent: 'Ask About It', onclick: () => ask(note) }),
+              element('button', { textContent: 'Remove', onclick: () => change(all.filter((n) => n !== note)) }),
+            ),
+          ),
+        );
+        if (!notes.length) list.append(element('div', { className: 'empty', textContent: `No notes about ${project.name} yet.` }));
+        // Tabs and a menu in Beluga's own toolbar.
+        await beluga.toolbar({
+          tabs: [
+            { id: 'all', label: 'All Notes', icon: 'rows', count: all.length },
+            { id: 'week', label: 'This Week', icon: 'calendar', count: week.length },
+          ],
+          tab,
+          buttons: [
+            { id: 'more', label: 'More', icon: 'more', items: [{ id: 'chat', label: chat ? 'Hide the Chat' : 'Show a Chat', icon: 'chat' }, { id: 'clear', label: 'Remove All…', icon: 'trash', danger: true, separate: true, disabled: !all.length }] },
+          ],
+        });
+      };
+      const change = async (notes) => {
+        await write(project, notes);
+        await draw();
+      };
+
+      // Beluga's own chat beside the notes: its steps, its questions and its message box.
+      let chat;
+      const show = (spec) => {
+        side.hidden = false;
+        if (chat) chat.update(spec);
+        else chat = beluga.chat(side, spec);
+      };
+      const hide = () => {
+        chat?.close();
+        chat = undefined;
+        side.hidden = true;
+      };
+      const ask = async (note) => {
+        show({ chat: await beluga.chats.start({ project: project.id, text: `About this note of mine: ${note.text}` }) });
+        draw();
+      };
+
+      beluga.on('toolbar', async (id) => {
+        if (id === 'all' || id === 'week') tab = id;
+        if (id === 'chat') chat ? hide() : show({ project: project.id });
+        if (id === 'clear' && (await beluga.confirm({ title: 'Remove all notes?', message: `All notes about ${project.name} go. You can’t undo this.`, confirm: 'Remove', destructive: true }))) await write(project, []);
+        draw();
+      });
+      document.querySelector('form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const input = e.target.elements.text;
+        if (!input.value.trim()) return;
+        await change([{ at: Date.now(), text: input.value.trim() }, ...(await read(project))]);
+        input.value = '';
+      });
+      // Another project was picked: the page stays, only its notes change.
+      beluga.on('context', (context) => {
+        if (context.project?.id !== project.id) hide();
+        project = context.project;
+        draw();
+      });
+      draw();
+    </script>
+  </body>
+</html>

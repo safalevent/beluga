@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { ISSUE_STATUSES, MAX_PROJECT_CONTEXT, SYNC_PROVIDERS } from '../board/model.js';
 import { AgentRef } from '../../protocol.js';
+import { MAX_STORED_KEY, RecSchema } from '../../plugins/team/shared-store.js';
 import { MAX_TEAM_ENV_FILES, MAX_TEAM_ENV_KEYS } from '../../shared/team-env.js';
 
 /**
@@ -47,6 +48,15 @@ import { MAX_TEAM_ENV_FILES, MAX_TEAM_ENV_KEYS } from '../../shared/team-env.js'
  * - `env_ask`: keys your Mac wants (it lacks them, or you chose to use theirs), file by file.
  * - `env_give`: the values of those keys (only ones the ask named), with each one's version.
  * - `env_no`: they said Don't Send.
+ *
+ * What plugins share on a project (plugins/team, docs/plugins.md; feature `team.plugins`). Only of a
+ * plugin its owner said yes to sharing on that project; `of` / `from`: whose it is, as it may be passed on:
+ * - `plug_have`: the plugins someone shares there from one of their computers (`dev`), with their versions.
+ * - `plug_digest`: what one plugin's data hashes to here; a different one gets `plug_sums` (every
+ *   key's version), and that gets `plug_ops`: the values that copy lacks or has older (and, when it is
+ *   ahead somewhere, `plug_sums` `back`, for the same the other way). A change goes out as `plug_ops` too.
+ * - `plug_live`: a word of the moment (`say`), or where someone is (`here`). Over a live link, never kept.
+ * - `plug_tell`: a notification for one person. `plug_ask`: you'd like that plugin from them.
  */
 
 export const hex32 = z.string().regex(/^[0-9a-f]{32}$/);
@@ -154,6 +164,8 @@ const envPrint = z.string().regex(/^[\w-]{1,44}$/);
 const envVersion = { l: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER), a: z.union([peerId, z.literal('')]), at: z.number().int().min(0) };
 export const EnvStateFiles = z.array(z.object({ path: envPath, keys: z.array(z.object({ k: envKey, h: envPrint, ...envVersion, c: z.literal(true).optional() })).max(MAX_TEAM_ENV_KEYS) })).max(MAX_TEAM_ENV_FILES);
 
+const pluginId = z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/);
+
 export const TeamMsg = z.discriminatedUnion('k', [
   z.object({ k: z.literal('repos'), prints: z.array(hex32).max(500) }),
   // `team`: who's on it already, by name (BLG-510: you're asked onto a group, not a pair).
@@ -186,8 +198,18 @@ export const TeamMsg = z.discriminatedUnion('k', [
   z.object({ k: z.literal('env_ask'), link: linkId, id: envAskId, wants: envWants }),
   z.object({ k: z.literal('env_give'), link: linkId, id: envAskId, files: z.array(z.object({ path: envPath, vars: z.record(envKey, z.string().max(32_000)), v: z.record(envKey, z.object(envVersion)).optional() })).max(MAX_TEAM_ENV_FILES) }),
   z.object({ k: z.literal('env_no'), link: linkId, id: envAskId }),
+  // Work on a project with no shared repository as a team: its key, made for this (project-invites.ts).
+  z.object({ k: z.literal('project_invite'), key: z.string().regex(/^invited:[0-9a-f]{32}$/), label: name, id: envAskId }),
+  z.object({ k: z.literal('plug_have'), link: linkId, of: peerId, dev: z.string().regex(/^[\w-]{1,24}$/), name: words(80), at: z.number().int().min(0), plugins: z.array(z.object({ id: pluginId, name: words(40), version: words(40) })).max(40) }),
+  z.object({ k: z.literal('plug_digest'), link: linkId, plugin: pluginId, hash: z.string().regex(/^[0-9a-f]{64}$/) }),
+  z.object({ k: z.literal('plug_sums'), link: linkId, plugin: pluginId, keys: z.record(z.string().min(1).max(MAX_STORED_KEY), z.string().max(80)), back: z.literal(true).optional() }),
+  z.object({ k: z.literal('plug_ops'), link: linkId, plugin: pluginId, recs: z.array(RecSchema).max(500) }),
+  z.object({ k: z.literal('plug_live'), link: linkId, plugin: pluginId, id: envAskId, from: peerId, name: words(80), what: z.enum(['say', 'here']), topic: words(80).optional(), data: z.json().optional() }),
+  z.object({ k: z.literal('plug_tell'), link: linkId, plugin: pluginId, id: envAskId, from: peerId, name: words(80), to: peerId, title: words(140), body: words(400), screen: words(40).optional(), ref: words(400).optional() }),
+  z.object({ k: z.literal('plug_ask'), link: linkId, plugin: pluginId, name: words(40) }),
 ]);
 export type TeamMsg = z.infer<typeof TeamMsg>;
+export type PluginMsg = Extract<TeamMsg, { k: `plug_${string}` }>;
 
 /**
  * A message for a Beluga from before YouTrack: it drops a whole frame whose author it doesn't know,

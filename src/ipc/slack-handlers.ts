@@ -38,7 +38,7 @@ export const SLACK_HANDLERS = {
   'slack.addWhale': (s, id) => answer(async () => (await needWhales(s).add(id), {})),
   'slack.removeWhale': (s, id) => needWhales(s).remove(id),
   'slack.whaleChannels': (s, id) => needWhales(s).channels(id),
-  'slack.setWhaleReports': (s, id, channel) => needWhales(s).setReports(id, channel),
+  'slack.setWhaleReports': (s, id, channel) => needWhales(s).setReports(id, channel ?? null),
   'slack.setProjects': (s, channels, defaultProject) => needSlack(s).setProjects(channels, defaultProject ?? null),
   'slack.pause': (s, until) => needSlack(s).pause(until ?? null),
   'slack.setReplies': (s, chat, on) => needSlack(s).setReplies(chat, on),

@@ -1,0 +1,14 @@
+{
+  "id": "beluga-notes",
+  "name": "Notes",
+  "version": "1.0.0",
+  "description": "Write things down, ask your agent about them, and share one with your team.",
+  "author": "Beluga",
+  "icon": "icon.svg",
+  "permissions": ["read", "chats", "team"],
+  "sidebar": {
+    "places": [{ "id": "notes", "label": "Notes", "icon": "icon.svg", "hint": "Your notes", "screen": "note", "list": "ui/list.html" }]
+  },
+  "screens": [{ "id": "note", "title": "Notes", "page": "ui/note.html" }],
+  "commands": [{ "id": "new", "title": "New Note", "hint": "Notes", "screen": "note" }]
+}

@@ -1,0 +1,56 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      body { padding: 0 8px 12px; }
+      header { display: flex; align-items: center; justify-content: space-between; height: 26px; padding-left: 8px; color: var(--text-3); font-size: 11px; font-weight: 600; }
+      header button { width: 22px; padding: 0; background: none; box-shadow: none; color: var(--text-2); font-size: 17px; font-weight: 300; line-height: 1; }
+      header button:hover { background: var(--bg-hover); }
+      ul { margin: 0; padding: 0; }
+      li { padding: 6px 8px; border-radius: 6px; cursor: default; line-height: 1.3; list-style: none; }
+      li:hover { background: var(--bg-hover); }
+      li[aria-current] { background: var(--bg-selected); }
+      li > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      li small { color: var(--text-3); font-size: 11px; }
+      p { margin: 4px 8px; color: var(--text-3); }
+    </style>
+  </head>
+  <body>
+    <header>Notes <button aria-label="New note" title="New note">+</button></header>
+    <ul></ul>
+    <script type="module">
+      import { add, all, nameOf, open, opened } from '../notes.js';
+
+      await beluga.ready;
+      const list = document.querySelector('ul');
+      const element = (tag, props) => Object.assign(document.createElement(tag), props);
+
+      const go = async (id) => {
+        await open(id);
+        beluga.open({ screen: 'note' });
+        draw();
+      };
+      const draw = async () => {
+        const [notes, now] = await Promise.all([all(), opened()]);
+        list.replaceChildren(
+          ...notes.map((note) => {
+            const row = element('li', { tabIndex: 0, role: 'button', onclick: () => go(note.id), onkeydown: (e) => e.key === 'Enter' && go(note.id) });
+            if (note.id === now) row.setAttribute('aria-current', 'page');
+            row.append(element('span', { textContent: nameOf(note) }), element('small', { textContent: (note.team ? `${note.team} · ${note.by.me ? 'you' : note.by.name} · ` : '') + new Date(note.at).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) }));
+            return row;
+          }),
+        );
+        if (!notes.length) list.append(element('p', { textContent: 'No notes yet' }));
+      };
+
+      document.querySelector('button').onclick = async () => go(await add());
+      // What you write on the other page shows here at once.
+      beluga.on('storage', draw);
+      // What a teammate writes too, and a team that began to share.
+      beluga.on('shared', draw);
+      beluga.on('people', draw);
+      draw();
+    </script>
+  </body>
+</html>

@@ -87,6 +87,8 @@ const ALWAYS_OK = new Set([
   // Your shared folders: share_list only reads. share_folder and share_stop aren't here: they follow your
   // approvals, and a run someone else asked for asks you before each change (core/share-tools.ts).
   'mcp__beluga_shares__share_list',
+  // Your plugins: reading about them. Making, adding and reloading one follow your approvals: a reload runs what was changed.
+  ...['plugin_guide', 'plugin_list', 'plugin_status'].map((n) => `mcp__beluga_plugins__${n}`),
   // A preview checked before it's shown: it builds and draws what the agent would show anyway, inside the previews' fence.
   'mcp__beluga_preview__check_preview',
 ]);

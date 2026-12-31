@@ -1,20 +1,15 @@
-import { execFile } from '../../core/proc.js';
 import { readFile, readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
-import { promisify } from 'node:util';
-import { type ExportApp, type ImportedConversation, type ImportedMessage, msOf, titleOf } from './messages.js';
+import { MAX_EXPORT_BYTES, readZipTexts } from './export-zip.js';
+import { type ExportApp, ExportError, type ImportedConversation, type ImportedMessage, msOf, titleOf } from './messages.js';
 
 /**
  * Conversations from an AI app's data export (BLG-1597): the zip (or its conversations.json)
  * that claude.ai and ChatGPT send from their privacy settings, and Gemini's activity from Google
  * Takeout (My Activity › Gemini Apps, as JSON). Cloud chats live on the app's servers, so the
- * export is the one way they come to this computer. Reads only; zips are read with macOS's unzip.
+ * export is the one way they come to this computer. Reads only.
  */
 
-const run = promisify(execFile);
-
-/** The most a conversations file may hold (a string can't be much bigger). */
-const MAX_BYTES = 512 * 1024 * 1024;
 /** Gemini's activity has no conversations: prompts this far apart start a new one. */
 const GEMINI_GAP_MS = 30 * 60_000;
 
@@ -22,9 +17,6 @@ export interface ExportContents {
   readonly app: ExportApp;
   readonly conversations: readonly ImportedConversation[];
 }
-
-/** Said when a file isn't an export Beluga can read (shown as is). */
-export class ExportError extends Error {}
 
 // ------------------------------------------------------------------ claude.ai
 
@@ -247,13 +239,6 @@ async function filesUnder(dir: string, depth = 4): Promise<string[]> {
   return out;
 }
 
-async function unzipText(file: string, entry: string): Promise<string> {
-  const { stdout } = await run('/usr/bin/unzip', ['-p', file, entry], { maxBuffer: MAX_BYTES, encoding: 'utf8', windowsHide: true }).catch((err: unknown) => {
-    throw new ExportError((err as { code?: string }).code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' ? 'That export is too big to read' : 'That zip couldn’t be opened');
-  });
-  return stdout;
-}
-
 /** Parsed export data, put together from each of its conversation files. */
 function joined(parts: readonly unknown[]): unknown {
   return parts.flatMap((p) => (Array.isArray(p) ? p : []));
@@ -268,16 +253,10 @@ async function readExportUncached(file: string): Promise<ExportContents> {
     return conversationsIn(joined(await Promise.all(entries.map(async (e) => parseJson(await readFile(path.join(file, e), 'utf8'))))));
   }
   if (/\.zip$/i.test(file)) {
-    const { stdout } = await run('/usr/bin/unzip', ['-Z1', file], { maxBuffer: 16 * 1024 * 1024, windowsHide: true }).catch(() => {
-      throw new ExportError('That zip couldn’t be opened');
-    });
-    const entries = pickExportEntries(stdout.split('\n').map((l) => l.trim()).filter(Boolean));
-    const parts: unknown[] = [];
-    for (const e of entries) parts.push(parseJson(await unzipText(file, e)));
-    return conversationsIn(joined(parts));
+    return conversationsIn(joined((await readZipTexts(file, pickExportEntries)).map(parseJson)));
   }
   if (/\.html?$/i.test(file)) throw new ExportError('That’s Gemini’s activity as HTML. Export it again from Google Takeout with JSON picked as the format for My Activity.');
-  if (st.size > MAX_BYTES) throw new ExportError('That export is too big to read');
+  if (st.size > MAX_EXPORT_BYTES) throw new ExportError('That export is too big to read');
   return conversationsIn(parseJson(await readFile(file, 'utf8')));
 }
 

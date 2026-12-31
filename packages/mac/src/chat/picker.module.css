@@ -510,6 +510,20 @@
   color: var(--text-2);
   font-size: 0.86rem;
 }
+/* Its name: a long email gives way, the number that tells two apart doesn't. */
+.subName {
+  display: flex;
+  min-width: 0;
+  white-space: pre;
+}
+.subName > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.subHint {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .sub:hover {
   background: var(--bg-hover);
 }

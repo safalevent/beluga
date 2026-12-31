@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useState } from 'react';
 import { type AgentRef, CLAUDE_AGENT } from '@beluga/protocol.js';
 import type { AppState } from '@beluga/core/store.js';
-import { type SubscriptionView, subscriptionViews } from '../../lib/subscriptions.js';
+import { type SubscriptionView, subscriptionViews, useSubscriptionCheck } from '../../lib/subscriptions.js';
 import { type CardWindow, type FriendRoom, type ProviderCard, friendRooms, providerCards, shortTokens, windowHeading, windowsOf } from '@beluga/ui/usage-cards.js';
 import { agentMark } from '@beluga/shared/agent-marks.js';
 import { isFixedRuntime } from '@beluga/shared/agent-runtimes.js';
@@ -298,6 +298,7 @@ function FriendsCard({ rooms }: { rooms: FriendRoom[] }) {
  * plans underneath.
  */
 export function PlanCard({ state, now, stats }: { state: AppState; now: number; stats?: StatsSnapshot }) {
+  useSubscriptionCheck();
   const selfId = state.self?.peerId ?? state.selfId;
   const me = state.peers.find((p) => p.peerId === selfId) ?? state.self;
   // Your setting (unset: Claude) answers at once; the peer card friends see follows it. Only agents ready here have a card.

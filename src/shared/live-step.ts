@@ -15,6 +15,7 @@ const BY_NAME: ReadonlyArray<readonly [RegExp, string]> = [
   [/^mcp__claude-in-chrome__|^mcp__.*browser/i, 'Using the browser'],
   [/^(mcp__beluga_phone__|phone_)/, 'Using the phone'],
   [/^(ask_agent|ask_person|run_on|run_on_peer|wait_for|check)$/, 'Asking a friend’s agent'],
+  [/^(mcp__beluga_plugins__|plugin_)/, 'Working on a plugin'],
   [/^(send_chat|message_person|send_to_chat|wait_for_chat)$/, 'Sending a message'],
   [/^(send_file|get_file|get_peer_file|read_peer_file|list_peer_files)$/, 'Moving files'],
   [/^(write_report)$/, 'Writing a report'],

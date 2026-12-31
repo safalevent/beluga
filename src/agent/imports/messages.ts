@@ -14,6 +14,9 @@ export type ImportSource = (typeof IMPORT_SOURCES)[number];
 /** The apps whose export files Beluga reads. */
 export type ExportApp = 'claude' | 'chatgpt' | 'gemini';
 
+/** Said when a file isn't an export Beluga can read (shown as is). */
+export class ExportError extends Error {}
+
 export interface ImportedMessage {
   readonly role: 'user' | 'assistant';
   readonly text: string;

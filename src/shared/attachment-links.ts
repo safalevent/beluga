@@ -1,3 +1,4 @@
+import { splitStarters } from './starters.js';
 import { ATTACHMENT_SCHEME } from '../core/attachment-share.js';
 
 /**
@@ -106,7 +107,8 @@ export const IMAGE_CHAT_TITLE = 'Image';
  * to 40 characters; "Image" when it is only images; else the fallback.
  */
 export function chatTitleFrom(message: string, fallback = ''): string {
-  const words = withoutImageLinks(message).slice(0, CHAT_TITLE_MAX).trim();
+  // Your own words: not the starter prompts that go with them.
+  const words = withoutImageLinks(splitStarters(message).words).slice(0, CHAT_TITLE_MAX).trim();
   if (words) return words;
   return imageLinksIn(message).length ? IMAGE_CHAT_TITLE : fallback;
 }

@@ -65,8 +65,8 @@ export interface SubscriptionsDeps {
   readonly setRecord: (id: string, subscription: string | undefined) => void;
   /** The default's usage, for your card: what friends and the phone read. */
   readonly card: (agent: AgentRef, update: UsageUpdate) => void;
-  /** Whether a sign-in works, and its models when the CLI says them too (Codex's), asked of the provider's CLI. Undefined: it didn't say. */
-  readonly status: (runtime: SubscriptionRuntime, env: SignInEnv | undefined) => Promise<Pick<RuntimeStatus, 'state' | 'models'> | undefined>;
+  /** Whether a sign-in works, its account's email, and its models when the CLI says them too (Codex's), asked of the provider's CLI. Undefined: it didn't say. */
+  readonly status: (runtime: SubscriptionRuntime, env: SignInEnv | undefined) => Promise<Pick<RuntimeStatus, 'state' | 'models' | 'email'> | undefined>;
   /** Asks Claude Code for each one's models again (told to `models`). */
   readonly relist?: () => void;
   /** Opens the provider's own sign-in (undefined env: where it always signed in); false: it couldn't. */
@@ -82,7 +82,7 @@ export interface SubscriptionsDeps {
  * Your subscriptions on this computer (shared/subscriptions.ts): adding, signing in, choosing and
  * removing them, what each has used, and which one a run is on (agent/runtime/subscribed.ts asks):
  * never another than you chose, at a usage limit neither. Beluga never sees a token: the provider's
- * CLI signs in, keeps it and signs out. Names go nowhere but settings and your screens.
+ * CLI signs in, keeps it and signs out. Names and emails go nowhere but settings (names only) and your screens.
  */
 export class Subscriptions implements SubscriptionDesk {
   private timer?: NodeJS.Timeout;
@@ -110,8 +110,8 @@ export class Subscriptions implements SubscriptionDesk {
 
   // ---- what you do
 
-  /** A new one, and its sign-in opened. Its id. */
-  async add(runtime: SubscriptionRuntime, name: string, max: number = SUBSCRIPTIONS_MAX, open = true): Promise<string> {
+  /** A new one, and its sign-in opened. With no name it goes by its account's email. Its id. */
+  async add(runtime: SubscriptionRuntime, name?: string, max: number = SUBSCRIPTIONS_MAX, open = true): Promise<string> {
     if (subscriptionsFor(this.all, runtime).length > Math.min(max, SUBSCRIPTIONS_KEPT_MAX)) throw new Error(`That’s as many ${AGENTS[runtime].label} subscriptions as Beluga keeps.`);
     const id = `sub-${randomBytes(4).toString('hex')}`;
     this.save(addSubscription(this.all, runtime, id, name));
@@ -120,7 +120,8 @@ export class Subscriptions implements SubscriptionDesk {
     return id;
   }
 
-  rename(runtime: SubscriptionRuntime, id: string, name: string): void {
+  /** Your own name for it (none: its account's email again). */
+  rename(runtime: SubscriptionRuntime, id: string, name?: string): void {
     this.save(renameSubscription(this.all, runtime, this.known(runtime, id), name));
   }
 
@@ -275,7 +276,7 @@ export class Subscriptions implements SubscriptionDesk {
     if (!failure && this.kept[stateKey(runtime, id)]?.limitedUntil !== undefined) this.note(runtime, id, { limitedUntil: undefined });
     if (failure?.kind === 'usage_limit') this.note(runtime, id, { limitedUntil: failure.resetsAt ?? this.now + LIMIT_UNKNOWN_MS });
     if (failure?.kind === 'signed_out' && this.added(runtime)) {
-      this.note(runtime, id, { signedIn: false });
+      this.note(runtime, id, { signedIn: false, email: undefined });
       this.recheck();
     }
   }
@@ -439,7 +440,7 @@ export class Subscriptions implements SubscriptionDesk {
         const ready = said.state === 'ready';
         // Its status doesn't say Claude's models: asked for once it's signed in (as the app starts they're asked of every one).
         relist ||= ready && runtime === 'claude' && this.kept[stateKey(runtime, id)]?.signedIn === false;
-        this.note(runtime, id, { signedIn: ready, ...(said.models.length ? { models: said.models } : {}) });
+        this.note(runtime, id, { signedIn: ready, ...(said.email === undefined ? {} : { email: said.email ?? undefined }), ...(said.models.length ? { models: said.models } : {}) });
         waiting ||= !ready;
       }
     }

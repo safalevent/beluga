@@ -648,7 +648,7 @@ async fn install_if_idle(app: &AppHandle) {
         daemon_up: daemon_pid.is_some(),
         activity: with(app, |i| i.activity),
         busy_terminals,
-        idle_secs: crate::system_idle_seconds(),
+        idle_secs: crate::presence::idle_seconds(),
         unfocused_secs: unfocused_secs(app, focused),
         idle_for: idle_for(),
     };

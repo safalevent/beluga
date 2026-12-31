@@ -10,9 +10,10 @@ import { SUBSCRIPTION_RUNTIMES, SubscriptionId, SubscriptionName } from '../shar
 const runtime = z.enum(SUBSCRIPTION_RUNTIMES);
 
 export const SUBSCRIPTIONS_API = {
-  // A new one, and the provider's own sign-in opened for it. → its id.
-  'subscriptions.add': { args: z.tuple([runtime, SubscriptionName]) },
-  'subscriptions.rename': { args: z.tuple([runtime, SubscriptionId, SubscriptionName]) },
+  // A new one, and the provider's own sign-in opened for it (no name: it goes by its account's email). → its id.
+  'subscriptions.add': { args: z.tuple([runtime, SubscriptionName.nullish()]) },
+  // Your own name for it (null: its account's email again).
+  'subscriptions.rename': { args: z.tuple([runtime, SubscriptionId, SubscriptionName.nullish()]) },
   // Sign in (again) with the provider's own sign-in. → false when there's no terminal to run it in.
   'subscriptions.signIn': { args: z.tuple([runtime, SubscriptionId]) },
   // What conversations with no pick of their own run on.

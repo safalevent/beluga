@@ -6,6 +6,7 @@ import { Icon } from '../components/Icon.js';
 import { ActionsDropdown, type ActionItem } from '../components/SpecMenu.js';
 import { findWorkspace } from '@beluga/ui/workspace-models.js';
 import { wakeWords } from '../layout/attention-model.js';
+import { PLUGIN_AGENT, PluginStrip } from '../plugins/PluginStrip.js';
 import { toast, useApi, useApp, useBeluga } from '../lib/beluga.js';
 import s from './pr-strip.module.css';
 
@@ -17,6 +18,12 @@ const LEVEL_WORDS: Readonly<Record<string, string>> = { ask: 'asks you', trusted
  * its chats quiet for a while; it works on, and what needs you still rings. A level of nothing: its grant is gone.
  */
 export function DrivenStrip({ workspaceId }: { workspaceId: string }) {
+  // A plugin's own chat: its strip leads back to the plugin.
+  const plugin = useApp((st) => findWorkspace(st.projects, workspaceId)?.startedByAgent?.id.startsWith(PLUGIN_AGENT));
+  return plugin ? <PluginStrip workspaceId={workspaceId} /> : <AgentStrip workspaceId={workspaceId} />;
+}
+
+function AgentStrip({ workspaceId }: { workspaceId: string }) {
   const api = useApi();
   const { client } = useBeluga();
   const agent = useApp((st) => findWorkspace(st.projects, workspaceId)?.startedByAgent);

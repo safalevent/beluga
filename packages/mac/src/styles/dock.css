@@ -180,6 +180,12 @@
 
 /* ---- dividers */
 
+/* A divider at the edge is half outside. Hidden overflow can still be scrolled, by a field that takes the focus or a page that brings
+   something into view, and then the whole window sat 2 px to the left. Clipped, it can't. */
+.dockview-theme-beluga .dv-split-view-container {
+  overflow: clip;
+}
+
 /* Over the regions' content, under every menu, popover and sheet (Dockview's own 99 put a divider
    over a menu that crossed it: the click went to the divider). As specific as Dockview's rule. */
 .dockview-theme-beluga .dv-split-view-container .dv-sash-container .dv-sash {

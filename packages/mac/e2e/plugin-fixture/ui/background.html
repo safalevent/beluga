@@ -1,0 +1,12 @@
+<!doctype html>
+<script type="module">
+  // Nobody sees this page. It keeps the count on the place's icon: notes from today.
+  import { latest } from '../notes.js';
+  await beluga.ready;
+  const count = async () => {
+    const today = new Date().setHours(0, 0, 0, 0);
+    beluga.badge('notes', (await latest()).filter((n) => n.at >= today).length);
+  };
+  count();
+  setInterval(count, 2000);
+</script>

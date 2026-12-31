@@ -22,6 +22,10 @@ export const TEAM_API = {
   'team.leave': { args: z.tuple([projectId, peerId.optional()]) },
   // Take one teammate off a project's team, for everyone (BLG-1292): anyone on the team can; their tasks stay theirs.
   'team.remove': { args: z.tuple([projectId, peerId]) },
+  // Ask a friend to work on a project as a team when it has no repository they could have too (project, friend) → { name }.
+  'team.invite': { args: z.tuple([projectId, peerId]) },
+  // Such an invitation of a friend's (its id): your project for it, or none: Not Now.
+  'team.join': { args: z.tuple([z.string().regex(/^[\w-]{8,40}$/), projectId.nullish()]) },
   // Ask someone on a project's team who isn't your friend to be friends (BLG-510): it reaches them through the team; added only if they accept → their name.
   'team.befriend': { args: z.tuple([projectId, peerId]) },
   // A task a teammate gave you: you've seen it (it leaves your inbox; it stays yours).

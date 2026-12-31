@@ -8,6 +8,7 @@ import { belugaHome } from '../home.js';
 import { watchNetwork } from '../network.js';
 import type { Session } from '../session.js';
 import { type Action, type LogItem, type Store, busyChannels, workEnded } from '../store.js';
+import type { PullRequest } from '../work-store.js';
 import type { Workspace } from '../../workspaces/types.js';
 import { familyIds } from '../threads/family.js';
 import { type EndingDeps, type Leaving, SlackEndings } from './endings.js';
@@ -21,7 +22,7 @@ import { ownWorkOf } from '../../machines/own-work.js';
 import type { Mesh } from '../../net/mesh/mesh.js';
 import { slackFile } from './files.js';
 import { findKeys } from '../../shared/key-detect.js';
-import { SlackTurns, answerOf, asksForReply, chatTranscript, endReply, openLink, shipLine, toMrkdwn } from './report.js';
+import { SLACK_DONE_MAX, SlackTurns, answerOf, asksForReply, chatTranscript, endReply, openLink, shipLine, toMrkdwn, withPrs } from './report.js';
 import { type SlackNet, SlackService } from './service.js';
 import { existsSync } from 'node:fs';
 import { demoSlack } from './demo-slack.js';
@@ -104,6 +105,7 @@ export function launchSlack(host: { readonly session: Session; readonly store: S
     file: host.demo ? null : slackFile(belugaHome()),
     net,
     projects,
+    origins: () => Object.fromEntries(store.getState().projects.filter(isRealProject).flatMap((p) => (p.origin ? [[p.name, p.origin]] : []))),
     start: async (project, brief, ask, msg, where) => {
       const ctl = session.workspaces;
       const p = store.getState().projects.find((x) => x.name === project && isRealProject(x));
@@ -252,7 +254,8 @@ function endingDeps(session: Session, store: Store, service: SlackService, linkO
     read: (chat) => familyTranscript(session, store, chat),
     write: async (job) => {
       const written = await session.slackSummary(`${job.lead}\n\n${job.content}`).catch(() => undefined);
-      return toMrkdwn(safeAnswer(written ?? '') || job.lead);
+      // The lead is Slack's markup already.
+      return withPrs(toMrkdwn(safeAnswer(written ?? '')) || job.lead, prsOf(store, job.chat, everyWorkspace(session)));
     },
     post: (job) => {
       const link = job.leaving?.how === 'delete' ? undefined : linkOf(job.chat);
@@ -320,6 +323,17 @@ function familyTranscript(session: Session, store: Store, chat: string): string 
   return chatTranscript([...saved, ...live].sort((a, b) => a.ts - b.ts), channels);
 }
 
+/** At most this many pull requests are linked under a summary. */
+const PRS_SHOWN = 3;
+
+/** The pull requests of a chat's work and its threads' (one that was closed isn't its result). */
+function prsOf(store: Store, chat: string, all: readonly Workspace[]): PullRequest[] {
+  const { prs } = store.getState();
+  const id = chat.slice(3);
+  const found = [id, ...familyIds(all, id)].flatMap((x) => prs[x] ?? []).filter((p) => p.state !== 'CLOSED');
+  return [...new Map(found.map((p) => [p.url, p])).values()].slice(0, PRS_SHOWN);
+}
+
 /** What reportBack needs from the daemon besides the store. */
 interface ReportDeps {
   readonly selfId: () => string;
@@ -384,7 +398,8 @@ function reportBack(store: Store, service: SlackService, turns: SlackTurns, deps
       return;
     }
     void service.reactions.set(msg, end);
-    void service.report(chat, endReply(end === 'done' ? 'done' : 'error', safeAnswer(answer), deps.linkOf(chat), service.ownerName()));
+    const text = endReply(end === 'done' ? 'done' : 'error', safeAnswer(answer), deps.linkOf(chat), service.ownerName(), SLACK_DONE_MAX);
+    void service.report(chat, end === 'done' ? withPrs(text, prsOf(store, chat, allWorkspaces(store))) : text);
   };
   /**
    * A run ended somewhere under a chat whose first summary waits: send it once nothing there works.

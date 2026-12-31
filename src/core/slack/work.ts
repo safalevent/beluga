@@ -1,5 +1,5 @@
 import { type ThreadMessage, askLine, followBrief, plainText, projectHint, slackBrief, withoutMention } from './brief.js';
-import { likelyProjects } from './likely.js';
+import { type Origins, likelyProjects, linkedProjects } from './likely.js';
 import { openLink } from './report.js';
 import { blockText, type FilePorts, NO_FILES, type ThreadFiles, fileLabels, readThreadFiles, sharedText } from './thread-files.js';
 import type { SlackMention } from './model.js';
@@ -23,6 +23,8 @@ export interface WorkPorts {
   readonly me: Me;
   /** Your projects here, by name. */
   readonly projects: () => readonly string[];
+  /** Their git origins, by name: a GitHub link in the ask or the thread finds its project. */
+  readonly origins?: () => Origins;
   readonly channels: Readonly<Record<string, string>>;
   readonly defaultProject: string | null;
   /** Start a worktree in `project` with `brief` as its first message, asked in `where` ("#general"). → its chat (`ws:<id>`). */
@@ -113,9 +115,13 @@ export function threadHome(v: Verified, botUser: string, me: string): string | u
   return undefined;
 }
 
-/** Which project the mention goes to: the one it names, its channel's, the default, or the only one. */
-export function projectFor(ask: string, channel: string, p: Pick<WorkPorts, 'channels' | 'defaultProject'>, projects: readonly string[]): string | undefined {
-  const named = projectHint(ask, projects);
+/** What a mention's project is picked from, besides its words. */
+type ProjectPicks = Pick<WorkPorts, 'channels' | 'defaultProject' | 'origins'>;
+
+/** Which project the mention goes to: the one it names, the one whose repository it (then its thread) links to, its channel's, the default, or the only one. */
+export function projectFor(ask: string, channel: string, p: ProjectPicks, projects: readonly string[], thread = ''): string | undefined {
+  const { linked, rest } = linkedProjects(ask, projects, p.origins?.());
+  const named = projectHint(rest, projects) ?? linked[0] ?? linkedProjects(thread, projects, p.origins?.()).linked[0];
   if (named) return named;
   const mapped = p.channels[channel];
   if (mapped && projects.includes(mapped)) return mapped;
@@ -127,9 +133,9 @@ export function projectFor(ask: string, channel: string, p: Pick<WorkPorts, 'cha
  * Where a mention goes: a Beluga chat whenever one can be made (it picks the project and starts the
  * worktree, likely.ts), else a project's worktree, or nowhere yet (ask which project).
  */
-export function placeFor(ask: string, channel: string, p: Pick<WorkPorts, 'channels' | 'defaultProject'>, projects: readonly string[], canChat: boolean): { project: string } | 'chat' | undefined {
+export function placeFor(ask: string, channel: string, p: ProjectPicks, projects: readonly string[], canChat: boolean, thread = ''): { project: string } | 'chat' | undefined {
   if (canChat) return 'chat';
-  const project = projectFor(ask, channel, p, projects);
+  const project = projectFor(ask, channel, p, projects, thread);
   return project ? { project } : undefined;
 }
 
@@ -138,6 +144,9 @@ const EARLIER = 'Beluga (earlier answer)';
 
 /** A message's line in the brief: its words, what was shared into it, and its files by name. */
 const lineText = (x: SlackMessage, plain: (text: string) => string): string => [plain(x.text), ...[...blockText(x), ...sharedText(x)].map((t) => `(shared: ${plain(t)})`), ...fileLabels(x)].filter((t) => t.trim()).join(' ');
+
+/** Everything the thread says, to find the projects it links to. */
+export const threadText = (thread: readonly SlackMessage[], plain: (text: string) => string): string => thread.map((x) => lineText(x, plain)).join('\n');
 
 /** An app's post with no user: the name it posted as. */
 function appName(x: SlackMessage): string {
@@ -204,7 +213,7 @@ export async function startHere(p: WorkPorts, m: MentionRef, v: Verified): Promi
   }
 
   const projects = p.projects();
-  const place = placeFor(ask, m.channel, p, projects, Boolean(p.chat));
+  const place = placeFor(ask, m.channel, p, projects, Boolean(p.chat), threadText(v.thread, plain));
   if (!place) {
     const list = projects.slice(0, 8).map((x) => `\`${esc(x)}\``).join(', ');
     await say(projects.length ? `Which project? Mention me again with its name, like “@Beluga fix this in ${esc(projects[0]!)}”. Projects on ${on}: ${list}. To skip this question, set a default project in Beluga › Settings › Connections › Slack.` : `${on} has no projects in Beluga yet. Add one in Beluga, then mention me again.`);
@@ -213,7 +222,7 @@ export async function startHere(p: WorkPorts, m: MentionRef, v: Verified): Promi
 
   // What Beluga found earlier in the thread is for a new agent too (BLG-1774); its "On it" replies say nothing.
   const lines = asLines(v.thread.filter((x) => !(isBot(x) && x.metadata?.event_type === STARTED))).map((l) => (l.bot ? { ...l, who: EARLIER, bot: false } : l));
-  const likely = place === 'chat' ? likelyProjects({ ask, thread: lines.map((l) => l.text).join('\n'), channel: m.channel, channels: p.channels, defaultProject: p.defaultProject, projects }) : [];
+  const likely = place === 'chat' ? likelyProjects({ ask, thread: lines.map((l) => l.text).join('\n'), channel: m.channel, channels: p.channels, defaultProject: p.defaultProject, projects, ...(p.origins ? { origins: p.origins() } : {}) }) : [];
   const brief = slackBrief({ ask, asker: p.me.name, where, thread: lines, files: await filesIn(v.thread), ...(place === 'chat' ? { place: 'chat' as const, likely, projects } : { place: 'worktree' as const }) });
   let chat: string | undefined;
   try {

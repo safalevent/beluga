@@ -1,3 +1,4 @@
+import { GH_SETUP } from '../shared/agent-installs.js';
 import type { AppState } from '../core/store.js';
 import { describePr } from '../shared/format.js';
 import type { MenuSpec } from './menus.js';
@@ -25,7 +26,7 @@ function prMenu(state: AppState, id: string): MenuSpec | undefined {
   const noGh = state.gh === false && !prsWithoutGh(state.projects.find((p) => p.id === ws.projectId));
   const intro = [
     pr ? `${describePr(pr)} · ${pr.title}` : `No pull request for ${ws.branch ?? 'this branch'} yet.`,
-    noGh ? 'Install the GitHub CLI and sign in first: brew install gh, then gh auth login.' : 'Your agent commits what belongs to the work, pushes, and writes a short description (what, why, how to test).',
+    noGh ? `Install the GitHub CLI and sign in first: ${GH_SETUP}.` : 'Your agent commits what belongs to the work, pushes, and writes a short description (what, why, how to test).',
     '',
   ];
   const options = pr

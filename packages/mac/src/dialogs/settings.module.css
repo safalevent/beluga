@@ -198,6 +198,8 @@
 }
 .rowLabel {
   font-weight: 500;
+  /* An account's email has no space to wrap at. */
+  overflow-wrap: anywhere;
 }
 .rowDetail {
   color: var(--text-3);

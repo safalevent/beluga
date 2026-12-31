@@ -24,6 +24,7 @@ import { NETWORK_API } from './network-api.js';
 import { ACCOUNT_API } from './account-api.js';
 import { STRIPE_API } from './stripe-api.js';
 import { OUTSIDE_API } from './outside-api.js';
+import { PLUGINS_API } from './plugins-api.js';
 import { SLACK_API } from './slack-api.js';
 import { FACTORY_API } from './factory-api.js';
 import { REVENUECAT_API } from './revenuecat-api.js';
@@ -407,8 +408,8 @@ export const API = {
   'workspaces.newWorktree': args(id, z.string().max(200), opt(z.object({ base: opt(z.string().min(1).max(250)), agent: opt(AgentRef), copy: opt(CopyKindArg) }))),
   // `titleFrom`: the first message its title was cut from, so a small model's title may take its place (prefs.nameChats; left out: the title stays).
   'workspaces.newChat': args(id, z.string().max(200), opt(path.nullable()), opt(z.object({ titleFrom: opt(str) }))),
-  // `terminal`: you see it as its agent's terminal, so that opens on the message (BLG-553).
-  'workspaces.startChat': args(id, str, opt(path.nullable()), opt(z.object({ terminal: opt(bool), plan: opt(bool), tasks: opt(bool), agent: opt(AgentRef), vars: opt(EnvRows), starters: StarterPicks, runsWith: opt(RunsWith), bring: opt(Bring), places: opt(PlaceMentions), ...OwnPick }))),
+  // `terminal`: you see it as its agent's terminal, so that opens on the message (BLG-553). `stay`: it opens where it was asked for (a plugin's page), the window stays put.
+  'workspaces.startChat': args(id, str, opt(path.nullable()), opt(z.object({ terminal: opt(bool), stay: opt(bool), plan: opt(bool), tasks: opt(bool), agent: opt(AgentRef), vars: opt(EnvRows), starters: StarterPicks, runsWith: opt(RunsWith), bring: opt(Bring), places: opt(PlaceMentions), ...OwnPick }))),
   // → the new worktree's id. `plan`: its Claude plans first. `tasks`: Plan with Tasks, its conversation is a
   // draft plan's home, written from the first message. `quiet`: started from the phone, the Mac's window stays put.
   // `id`: the id it gets, chosen by the screen that shows it as being made already (BLG-942; taken only when free).
@@ -616,6 +617,8 @@ export const API = {
   'workbench.measureDisk': args(),
   // Check Again (BLG-507): every agent asked now (Claude Code signed in? Codex installed and signed in?) → RuntimeChoice[].
   'workbench.checkAgents': args(),
+  // Windows: an agent's own installer (Codex, OpenCode, Copilot, Antigravity), run in a console → true when it opened.
+  'workbench.agentInstall': args(z.string().regex(/^[a-z][\w-]{0,31}$/)),
   // An agent's own sign-in (claude auth login, codex login), opened in Terminal → true when it opened.
   'workbench.agentSignIn': args(z.string().regex(/^[a-z][\w-]{0,31}$/)),
   'workbench.search': args(z.string().max(500)),
@@ -761,6 +764,8 @@ export const API = {
   ...SLACK_API,
   // ---- whales talked to on GitHub, Linear, Discord and Telegram (outside-api.ts)
   ...OUTSIDE_API,
+  // ---- your plugins: folders and zips that change Beluga (plugins-api.ts)
+  ...PLUGINS_API,
   // ---- factories: one always-on computer a team works on together (factory-api.ts)
   ...FACTORY_API,
   // ---- earnings from RevenueCat, per project, added to Stripe's (revenuecat-api.ts)

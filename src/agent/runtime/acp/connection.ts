@@ -12,6 +12,7 @@ import type { AcpExtension } from './extension.js';
 import { endGroup, groupOf, ownGroups } from './group.js';
 import type { AcpAgentSpec, AcpConnect, AcpConnection } from './spec.js';
 import { acpWire } from './wire.js';
+import { findOnWindows, windowsInstallDirs } from '../version-managers.js';
 import { COMPUTER_WORD } from '../../../shared/assistant.js';
 
 const STDERR_KEEP = 40;
@@ -27,7 +28,8 @@ const executable = (file: string): boolean => {
 
 /**
  * Where an ACP agent's executable is: its variable (`pathVar`) outright, then PATH, then its own
- * folders (`searchDirs`: the Mac app's PATH may not have them). On Windows, its `.exe`. Undefined:
+ * folders (`searchDirs`: the Mac app's PATH may not have them). On Windows, its
+ * `.exe` there or where installers put it, else its `.cmd` (npm's, npx itself). Undefined:
  * not installed.
  */
 export function findAcpCommand(spec: Pick<AcpAgentSpec, 'command' | 'pathVar' | 'searchDirs'>, env: Readonly<Record<string, string | undefined>> = process.env, platform: NodeJS.Platform = process.platform, runs: (file: string) => boolean = executable, home: string = os.homedir()): string | undefined {
@@ -36,8 +38,8 @@ export function findAcpCommand(spec: Pick<AcpAgentSpec, 'command' | 'pathVar' | 
   const p = platform === 'win32' ? path.win32 : path.posix;
   const dirs = pathVar(env).split(platform === 'win32' ? ';' : ':').filter(Boolean);
   const extra = (spec.searchDirs?.(platform, home) ?? []).filter((d) => !dirs.includes(d));
-  const name = platform === 'win32' ? `${spec.command}.exe` : spec.command;
-  return [...dirs, ...extra].map((dir) => p.join(dir, name)).find(runs);
+  if (platform === 'win32') return findOnWindows(spec.command, [...dirs, ...extra, ...windowsInstallDirs(env, home)], runs);
+  return [...dirs, ...extra].map((dir) => p.join(dir, spec.command)).find(runs);
 }
 
 /** Flags for a run: the folders it may work in besides its own (its `addDirFlag`, one each). */

@@ -15,6 +15,30 @@ export function versionManagerShimDirs(env: Readonly<Record<string, string | und
   return [p.join(mise, 'shims'), p.join(asdf, 'shims')];
 }
 
+/**
+ * Where Windows installers put the agents' CLIs, for one a running Beluga's PATH doesn't have yet:
+ * Codex's, Antigravity's, Cursor's and Kiro's own, Claude's and others' ~/.local/bin, npm's global
+ * folder, winget's links and scoop's shims.
+ */
+export function windowsInstallDirs(env: Readonly<Record<string, string | undefined>>, home: string): string[] {
+  const join = path.win32.join;
+  const local = env.LOCALAPPDATA || join(home, 'AppData', 'Local');
+  return [
+    join(local, 'Programs', 'OpenAI', 'Codex', 'bin'),
+    join(local, 'agy', 'bin'),
+    join(local, 'cursor-agent'),
+    join(env.ProgramFiles || 'C:\\Program Files', 'Kiro-Cli'),
+    join(home, '.local', 'bin'),
+    join(env.APPDATA || join(home, 'AppData', 'Roaming'), 'npm'),
+    join(local, 'Microsoft', 'WinGet', 'Links'),
+    join(env.SCOOP || join(home, 'scoop'), 'shims'),
+  ];
+}
+
+/** `command` on Windows: its .exe in any of `dirs`, else its .cmd (npm's and some installers' launcher; the caller starts it through cmd.exe). */
+export const findOnWindows = (command: string, dirs: readonly string[], runs: (file: string) => boolean): string | undefined =>
+  ['exe', 'cmd'].flatMap((ending) => dirs.map((dir) => path.win32.join(dir, `${command}.${ending}`))).find(runs);
+
 /** How the folder search lists a folder (tests hand a made-up one). It may throw: read as empty. */
 export interface FolderReader {
   /** A folder's entries' names. */

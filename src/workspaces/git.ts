@@ -6,14 +6,26 @@ import os from 'node:os';
 import path from 'node:path';
 import { dropAppImageEnv } from '../core/appimage-env.js';
 import { dropGitLocalEnv } from '../core/git-env.js';
+import { THIS_COMPUTER } from '../shared/assistant.js';
 import { PROJECT_DIR } from '../shared/scratch-dir.js';
 import { pastHalfMade } from './half-made.js';
 import { limiter } from './limit.js';
 import { countLines } from './line-count.js';
 import { withSshRoutes } from './ssh-routes.js';
+import { findTool, withDirOnPath } from './tools.js';
 import { type Stashed, stashApply, stashDrop, stashPush } from './sync.js';
 
 export class GitError extends Error {}
+
+/** Where to get Git, for a computer without it. */
+export const GIT_URL = 'https://git-scm.com/downloads';
+
+/** Git itself isn't on this computer: said with what to do, never as "spawn git ENOENT". */
+export class GitMissingError extends GitError {
+  constructor() {
+    super(`Git isn’t installed on ${THIS_COMPUTER}, and Beluga needs it to make projects and worktrees. Install it from ${GIT_URL}, then try again.`);
+  }
+}
 
 /**
  * Git's messages in English, whatever the computer's language: Beluga reads them (changes in the
@@ -33,6 +45,28 @@ export const GIT_IN_ENGLISH = { LC_ALL: 'en_US.UTF-8', LANGUAGE: 'en' } as const
 const GIT_ENV: NodeJS.ProcessEnv = { ...process.env, ...GIT_IN_ENGLISH, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never', GIT_SSH_COMMAND: process.env.GIT_SSH_COMMAND ?? 'ssh -o BatchMode=yes' };
 dropGitLocalEnv(GIT_ENV);
 dropAppImageEnv(GIT_ENV);
+
+/**
+ * Git found where its installer puts it goes on Beluga's PATH, so everything Beluga runs finds it: a
+ * Beluga started before Git was installed keeps the PATH from then. → whether that changed anything.
+ */
+export function gitOntoPath(): boolean {
+  const found = findTool('git');
+  if (!found) return false;
+  const dir = path.dirname(found);
+  const envs = [process.env, GIT_ENV].map((env) => ({ env, add: withDirOnPath(env, dir) })).filter((e) => e.add);
+  for (const { env, add } of envs) Object.assign(env, add);
+  return envs.length > 0;
+}
+
+/** Git couldn't be started. A folder that is gone fails with the same ENOENT, so it's told apart. */
+const cantStart = (err: { readonly code?: unknown; readonly syscall?: unknown }): boolean => err.code === 'ENOENT' && String(err.syscall ?? '').startsWith('spawn');
+
+/** Why a git run failed: git's own words, or that git (or the folder it was to run in) isn't there. */
+function gitFailure(err: Error & { readonly code?: unknown; readonly syscall?: unknown }, stderr: string, cwd: string): GitError {
+  if (!cantStart(err)) return new GitError((stderr || err.message).trim());
+  return existsSync(cwd) ? new GitMissingError() : new GitError(`${cwd} isn’t there`);
+}
 
 /**
  * Projects whose git folder is kept outside their folder ("side git", side-git.ts): a Plastic
@@ -109,13 +143,18 @@ const envFor = (cwd: string, env?: Readonly<Record<string, string>>): NodeJS.Pro
  * to work (ssh-routes.ts). Run again while another worktree is only half made (half-made.ts).
  */
 export function git(cwd: string, args: readonly string[], timeoutMs = 60_000, env?: Readonly<Record<string, string>>): Promise<string> {
-  return pastHalfMade(args, (a) => gitOnce(cwd, a, timeoutMs, env));
+  const run = (): Promise<string> => pastHalfMade(args, (a) => gitOnce(cwd, a, timeoutMs, env));
+  // Installed since Beluga started: found now, and run again.
+  return run().catch((err: unknown) => {
+    if (err instanceof GitMissingError && gitOntoPath()) return run();
+    throw err;
+  });
 }
 
 function gitOnce(cwd: string, args: readonly string[], timeoutMs: number, env?: Readonly<Record<string, string>>): Promise<string> {
   return new Promise((resolve, reject) => {
     execFile('git', [...withSshRoutes(args)], { windowsHide: true, cwd, timeout: timeoutMs, maxBuffer: 32 * 1024 * 1024, env: envFor(cwd, asOwner(cwd, args, env)) }, (err, stdout, stderr) => {
-      if (err) reject(new GitError((stderr || err.message).trim()));
+      if (err) reject(gitFailure(err, stderr, cwd));
       else resolve(stdout);
     });
   });
@@ -125,7 +164,7 @@ function gitOnce(cwd: string, args: readonly string[], timeoutMs: number, env?: 
 export function gitTalk(cwd: string, args: readonly string[], timeoutMs = 120_000): Promise<{ readonly out: string; readonly said: string }> {
   return new Promise((resolve, reject) => {
     execFile('git', [...withSshRoutes(args)], { windowsHide: true, cwd, timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024, env: GIT_ENV }, (err, stdout, stderr) => {
-      if (err) reject(new GitError((stderr || err.message).trim()));
+      if (err) reject(gitFailure(err, stderr, cwd));
       else resolve({ out: stdout, said: stderr });
     });
   });
@@ -156,7 +195,7 @@ export const tryGit = (cwd: string, args: readonly string[]): Promise<string | u
 export function gitInput(cwd: string, args: readonly string[], input: string, timeoutMs = 60_000, env?: Readonly<Record<string, string>>): Promise<string> {
   return new Promise((resolve, reject) => {
     const child = execFile('git', [...args], { windowsHide: true, cwd, timeout: timeoutMs, maxBuffer: 32 * 1024 * 1024, env: envFor(cwd, env) }, (err, stdout, stderr) => {
-      if (err) reject(new GitError((stderr || err.message).trim()));
+      if (err) reject(gitFailure(err, stderr, cwd));
       else resolve(stdout);
     });
     child.stdin?.on('error', () => undefined);

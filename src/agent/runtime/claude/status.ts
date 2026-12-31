@@ -65,6 +65,16 @@ export function readAuthStatus(stdout: string): boolean | undefined {
   }
 }
 
+/** What it says the account is: with a claude.ai login only (a key, a token or Bedrock has none). */
+export function readAccountEmail(stdout: string): string | undefined {
+  try {
+    const json = JSON.parse(stdout) as { loggedIn?: unknown; email?: unknown };
+    return json.loggedIn === true && typeof json.email === 'string' && json.email ? json.email : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Env vars that sign Claude Code in by themselves (an API key, a token, Bedrock, Vertex). */
 const SIGNED_IN_ENV = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX'];
 
@@ -87,12 +97,14 @@ export async function claudeStatus(deps: { readonly bin?: string | null; readonl
   const bin = deps.bin === null ? undefined : (deps.bin ?? claudeBinary());
   const its = deps.signInEnv?.();
   const env = onSubscription(undefined, its);
-  let loggedIn: boolean | undefined;
-  if (bin) loggedIn = readAuthStatus((await (deps.run ?? run)(bin, [...(its ? settingsArgs(its) : []), 'auth', 'status', '--json'], ...(env ? [env] : []))).stdout);
+  const said = bin ? (await (deps.run ?? run)(bin, [...(its ? settingsArgs(its) : []), 'auth', 'status', '--json'], ...(env ? [env] : []))).stdout : '';
+  let loggedIn = readAuthStatus(said);
+  // No answer (an older one, or a busy computer) says nothing of the account either.
+  const account = loggedIn === undefined ? {} : { email: readAccountEmail(said) ?? null };
   // An older binary without `auth status`, or not downloaded yet.
   // Another subscription's Keychain item is named after its folder: only Claude Code itself knows that one.
   loggedIn ??= its ? await signedInWithoutBinary({ env, keychain: async () => false }) : await (deps.signedIn ?? (() => signedInWithoutBinary()))();
-  return loggedIn ? { state: 'ready', models: [] } : { state: 'signed_out', fix: its ? SUBSCRIPTION_SIGN_IN : CLAUDE_SIGN_IN, models: [] };
+  return loggedIn ? { state: 'ready', models: [], ...account } : { state: 'signed_out', fix: its ? SUBSCRIPTION_SIGN_IN : CLAUDE_SIGN_IN, models: [], ...account };
 }
 
 /** How to sign in, as a command for Terminal: Beluga's own Claude Code (it may not be on PATH), else `claude`. */

@@ -268,6 +268,8 @@ export interface AgentRunInput {
   readonly threadTools?: ThreadTools;
   /** Your shared folders (core/share-tools.ts, server `beluga_shares`): list, share or change, stop. Another person's run asks you before each change. */
   readonly shareTools?: ShareTools;
+  /** Your own runs: your plugins (docs/plugins.md, server `beluga_plugins`): make, add, reload one and see how it is. Turning one on is only yours. */
+  readonly pluginTools?: PluginTools;
   /** A turn of a chaired dialogue (core/dialogues): its brief and end_dialogue tool. */
   readonly dialogue?: import('./dialogue-tools.js').DialogueTurnTools;
   /** A friend's request its owner allowed as read only: a runtime that confines itself (Codex) writes nowhere. */
@@ -297,6 +299,18 @@ export interface ShareInput {
   readonly mode?: 'read-only' | 'synced';
   /** Your agent may edit files there when friends ask it. */
   readonly agent_may_edit?: boolean;
+}
+
+/** Your plugins as your agent's tools (agent/plugin-tools.ts, server `beluga_plugins`): each answers in words. */
+export interface PluginTools {
+  list(): string;
+  status(id: string): string;
+  reload(id: string): Promise<string>;
+  /** `parent` left out: Beluga's place for plugins of yours. */
+  create(name: string, parent?: string): Promise<string>;
+  add(path: string): Promise<string>;
+  /** What it keeps: how much and under which keys, or one key's value. */
+  data(id: string, key?: string): string;
 }
 
 /** Your shared folders as Claude's tools (agent/share-tools.ts, server `beluga_shares`): each answers in words. */

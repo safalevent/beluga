@@ -1,5 +1,7 @@
 // Relative, not @beluga: tests at the repo's root import this file too.
 import { type RuntimeChoice, type RuntimeState, isFixedRuntime } from '../../../../src/shared/agent-runtimes.js';
+import { installCommand } from '../../../../src/shared/agent-installs.js';
+import { keyPlatform } from '../lib/shortcuts-model.js';
 import { thisComputer } from '../lib/os-words.js';
 
 /**
@@ -10,10 +12,10 @@ import { thisComputer } from '../lib/os-words.js';
 
 /** How to get a runtime Beluga doesn't come with: its download page, and its command for Terminal. */
 export const INSTALLS: Readonly<Record<string, { readonly page: string; readonly command: string }>> = {
-  codex: { page: 'https://developers.openai.com/codex', command: 'npm i -g @openai/codex' },
-  opencode: { page: 'https://opencode.ai/download', command: 'npm i -g opencode-ai' },
-  copilot: { page: 'https://github.com/features/copilot/cli', command: 'npm i -g @github/copilot' },
-  antigravity: { page: 'https://antigravity.google/docs/getting-started?tab=cli', command: 'curl -fsSL https://antigravity.google/cli/install.sh | bash' },
+  codex: { page: 'https://developers.openai.com/codex', command: installCommand('codex', keyPlatform()) },
+  opencode: { page: 'https://opencode.ai/download', command: installCommand('opencode', keyPlatform()) },
+  copilot: { page: 'https://github.com/features/copilot/cli', command: installCommand('copilot', keyPlatform()) },
+  antigravity: { page: 'https://antigravity.google/docs/getting-started?tab=cli', command: installCommand('antigravity', keyPlatform()) },
 };
 
 /** Codex's own install: the app, or its CLI from npm. */
@@ -45,8 +47,8 @@ export const STATE_WORDS: Readonly<Record<RuntimeState, string>> = {
 
 export const FIX_LABEL: Readonly<Record<AgentFix, string>> = { sign_in: 'Sign In', install: 'Get Codex', set_up: 'Set Up…' };
 
-/** A row's button: "Sign In", "Get Codex", "Get OpenCode", "Get Copilot", "Get Antigravity", "Set Up…". */
-export const fixLabel = (row: Pick<AgentRow, 'label' | 'fix'>): string => (row.fix === 'install' ? `Get ${row.label}` : row.fix ? FIX_LABEL[row.fix] : '');
+/** A row's button: "Sign In", "Get Codex" ("Install Codex" on Windows, where Beluga runs its installer), "Get OpenCode", "Get Copilot", "Get Antigravity", "Set Up…". */
+export const fixLabel = (row: Pick<AgentRow, 'label' | 'fix'>): string => (row.fix === 'install' ? `${keyPlatform() === 'windows' ? 'Install' : 'Get'} ${row.label}` : row.fix ? FIX_LABEL[row.fix] : '');
 
 /** Where a runtime stands: what it said once asked, else ready when it runs here; undefined: not asked yet. */
 export function stateOf(r: RuntimeChoice, checked: boolean): RuntimeState | undefined {

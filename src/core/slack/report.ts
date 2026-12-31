@@ -3,11 +3,14 @@
  * one short summary when the first ask's work is done, then only what the chat's owner agrees to
  * in Beluga (or what a later mention asked for in words). Browser-safe.
  */
+import { cutShort } from '../../shared/cut-short.js';
 import type { LogItem, MergedMark, ShippedMark } from '../store.js';
 import type { SlackMsg } from './reactions.js';
 
-/** A reply in the thread is a short summary: the rest stays behind the link. */
+/** An answer someone asked for in the thread: the rest stays behind the link. */
 export const SLACK_ANSWER_MAX = 700;
+/** What goes to the thread on its own when the first ask's work is done: read in a few seconds. */
+export const SLACK_DONE_MAX = 320;
 
 /** A Slack ask whose run ended: the message it answers, whether it was the chat's first, and whether it asked for a reply. */
 export interface SlackAskEnd {
@@ -119,16 +122,22 @@ export const openLink = (link: string, owner?: string, start: 'Open' | 'open' = 
   return `<${link}|${start} in ${name ? `${esc(name)}’s Beluga` : 'Beluga'}>`;
 };
 
-/** The reply for a run's end: Claude's answer (cut short) and the chat's link (`owner`: whose computer it is on), or why it stopped. */
-export function endReply(event: 'done' | 'error', answer: string, link?: string, owner?: string): string {
+/** The pull requests of a chat's work, as links the thread keeps however short the text is. Those `text` has already are left out. */
+export function withPrs(text: string, prs: ReadonlyArray<{ readonly number: number; readonly url: string }>): string {
+  const links = prs.filter((p) => p.url.startsWith('https://') && !new RegExp(`${p.url.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?!\\d)`).test(text)).map((p) => `<${p.url}|PR #${p.number}>`);
+  return links.length ? `${text}\n${links.join(' · ')}` : text;
+}
+
+/** The reply for a run's end: Claude's answer (cut to `max`) and the chat's link (`owner`: whose computer it is on), or why it stopped. */
+export function endReply(event: 'done' | 'error', answer: string, link?: string, owner?: string, max = SLACK_ANSWER_MAX): string {
   const open = link ? openLink(link, owner) : 'Open the chat in Beluga';
   if (event === 'error') return `Stopped with an error. ${open} to see why.`;
   const text = answer.trim();
   if (!text) return `Done. ${open} to see what changed.`;
-  if (text.length <= SLACK_ANSWER_MAX) return toMrkdwn(text);
-  const head = text.slice(0, SLACK_ANSWER_MAX).replace(/\s+\S*$/, '');
+  if (text.length <= max) return toMrkdwn(text);
+  const head = cutShort(text, max);
   // A code block cut in two is closed, so the link after it isn't drawn as code.
-  const closed = (head.match(/```/g) ?? []).length % 2 === 1 ? `${head}\n\`\`\`` : `${head}…`;
+  const closed = (head.match(/```/g) ?? []).length % 2 === 1 ? `${head}\n\`\`\`` : head;
   return `${toMrkdwn(closed)}\n\n${open} for the rest.`;
 }
 

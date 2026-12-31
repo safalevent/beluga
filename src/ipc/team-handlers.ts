@@ -3,6 +3,7 @@ import { TeamAssign } from '../core/team/assign.js';
 import { TeamKnocks } from '../core/team/knock.js';
 import { TeamEnv } from '../core/team/env-share.js';
 import { needTeam } from '../core/team/launch.js';
+import { TeamInvites } from '../core/team/project-invites.js';
 import { TeamPlans } from '../core/team/plan-share.js';
 import type { Args, Method } from './api.js';
 
@@ -15,6 +16,8 @@ export const TEAM_HANDLERS = {
   'team.answer': (s, peerId, projectId, yes) => needTeam(s).answer(peerId, projectId, yes),
   'team.leave': (s, projectId, peerId) => needTeam(s).leave(projectId, peerId),
   'team.remove': (s, projectId, peerId) => needTeam(s).remove(projectId, peerId),
+  'team.invite': (s, projectId, peerId) => needTeam(s).part(TeamInvites).invite(projectId, peerId),
+  'team.join': (s, id, projectId) => needTeam(s).part(TeamInvites).answer(id, projectId ?? undefined),
   'team.befriend': (s, projectId, peerId) => needTeam(s).befriend(projectId, peerId),
   'team.ackAssignment': (s, issueId) => needTeam(s).part(TeamAssign).ack(issueId),
   'team.sharePlan': (s, planId, on) => needTeam(s).part(TeamPlans).share(planId, on),

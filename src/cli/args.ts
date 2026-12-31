@@ -37,6 +37,11 @@ export const COMMANDS = {
   },
   phones: { usage: ['beluga phones', 'beluga phones remove <name>'], summary: 'list the paired phones, or remove one', options: {} },
   service: { usage: ['beluga service [install | remove]'], summary: 'keep Beluga running, from boot (systemd on Linux, launchd on macOS)', options: {} },
+  plugins: {
+    usage: ['beluga plugins', 'beluga plugins add <folder or zip>', 'beluga plugins reload <id>', 'beluga plugins log <id>', 'beluga plugins off [<id>]', 'beluga plugins on'],
+    summary: 'the plugins that change the app: read one again after a change, see what went wrong, and turn all of them off (a new one is turned on in the app)',
+    options: {},
+  },
   web: {
     usage: ['beluga web [--listen host:port] [--allow-host name] [--insecure-http]', 'beluga web --tailscale', 'beluga web --public', 'beluga web --off', 'beluga web link', 'beluga web sessions', 'beluga web revoke <id or name>', 'beluga web stop'],
     summary: 'open Beluga in a browser: a link that lets one in (opens the web port, 127.0.0.1:7777), the browsers let in, signing one out, closing the port',

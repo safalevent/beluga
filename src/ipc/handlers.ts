@@ -6,7 +6,7 @@ import type { LogItem } from '../core/store.js';
 import { residueSoon } from '../factory/residue-run.js';
 import { heavyStatus, runHeavyNow } from '../workspaces/heavy-work.js';
 import { saveProjectPlanDone } from '../workspaces/scripts.js';
-import { git, tryGit } from '../workspaces/git.js';
+import { GitMissingError, git, gitRuns, tryGit } from '../workspaces/git.js';
 import { byYourHand } from '../core/by-hand.js';
 import { type WorktreeMover, worktreeMover } from '../core/worktree-move.js';
 import type { Session } from '../core/session.js';
@@ -41,6 +41,7 @@ import { NETWORK_HANDLERS } from './network-handlers.js';
 import { ACCOUNT_HANDLERS } from './account-handlers.js';
 import { STRIPE_HANDLERS } from './stripe-handlers.js';
 import { OUTSIDE_HANDLERS } from './outside-handlers.js';
+import { PLUGINS_HANDLERS } from './plugins-handlers.js';
 import { SLACK_HANDLERS } from './slack-handlers.js';
 import { FACTORY_HANDLERS } from './factory-handlers.js';
 import { keepRunsWith, keptOwnPick, memberPolicyOf } from '../factory/host.js';
@@ -331,7 +332,7 @@ export const HANDLERS = {
   'workspaces.refresh': (s) => ctl(s)?.refresh(),
   'workspaces.newWorktree': async (s, projectId, name, opts) => (await ctl(s)?.newWorktree(projectId, name, { ...(opts?.base ? { base: opts.base } : {}), ...(opts?.agent ? { agent: opts.agent } : {}), ...(opts?.copy ? { copy: opts.copy } : {}) }))?.id,
   'workspaces.newChat': async (s, projectId, title, dir, opts) => (await ctl(s)?.newChat(projectId, title, dir ?? undefined, opts?.titleFrom ? { titleFrom: opts.titleFrom } : {}))?.id,
-  'workspaces.startChat': (s, projectId, text, dir, opts) => (maybeStatsOf(s)?.prompt(`new-chat:${projectId}`, text), byYourHand(text, () => withPlaces(text, opts?.places, () => bringFirst(s, text, opts?.bring, () => ctl(s)?.startChat(projectId, text, dir ?? undefined, { ...(opts?.terminal ? { terminal: true } : {}), ...(opts?.plan ? { plan: true } : {}), ...(opts?.tasks ? { tasks: true } : {}), ...(opts?.agent ? { agent: opts.agent } : {}), ...(opts?.starters ? { starters: opts.starters } : {}), ...ownPick(opts), ...chatMade(s, opts) }))))),
+  'workspaces.startChat': (s, projectId, text, dir, opts) => (maybeStatsOf(s)?.prompt(`new-chat:${projectId}`, text), byYourHand(text, () => withPlaces(text, opts?.places, () => bringFirst(s, text, opts?.bring, () => ctl(s)?.startChat(projectId, text, dir ?? undefined, { ...(opts?.stay ? { stay: true } : {}), ...(opts?.terminal ? { terminal: true } : {}), ...(opts?.plan ? { plan: true } : {}), ...(opts?.tasks ? { tasks: true } : {}), ...(opts?.agent ? { agent: opts.agent } : {}), ...(opts?.starters ? { starters: opts.starters } : {}), ...ownPick(opts), ...chatMade(s, opts) }))))),
   // Keys pasted into its first message (BLG-965) are its own variables before it starts, so its first run has them.
   'workspaces.startWorktree': async (s, projectId, text, opts) => {
     const vars = opts?.vars?.filter((v) => v.key) ?? [];
@@ -517,6 +518,7 @@ export const HANDLERS = {
   'workbench.resetPrompt': (s, id) => bench(s)?.resetPrompt(id),
   'workbench.measureDisk': (s) => bench(s)?.measureDisk(),
   'workbench.checkAgents': async (s) => (await bench(s)?.checkAgents()) ?? s.store.getState().runtimes,
+  'workbench.agentInstall': (s, runtime) => bench(s)?.agentInstall(runtime) ?? false,
   // The default subscription's, whose status its rows show.
   'workbench.agentSignIn': (s, runtime) => {
     const id = hasSubscriptions(runtime) ? s.subscriptions.chosen(runtime) : MAIN_SUBSCRIPTION;
@@ -626,6 +628,8 @@ export const HANDLERS = {
       return choice ? { ...added, tasks: { use: choice.use, via: 'plastic', ...(branch ? { branch } : {}) } } : added;
     }
     if (isMainCheckout(abs)) {
+      // Without git it would be added with nothing in it: refused, with what to do.
+      if (c && !(await gitRuns())) return { error: new GitMissingError().message };
       const added = (await c?.addProject(abs)) ?? {};
       // A Plastic workspace whose folder has git of its own: its tasks use that git.
       return added.project && isPlasticWorkspace(abs) && existsSync(path.join(abs, '.git')) ? { ...added, tasks: { use: 'full', via: 'folder_git' } } : added;
@@ -841,6 +845,7 @@ export const HANDLERS = {
   ...STRIPE_HANDLERS,
   ...SLACK_HANDLERS,
   ...OUTSIDE_HANDLERS,
+  ...PLUGINS_HANDLERS,
   ...FACTORY_HANDLERS,
   ...REVENUECAT_HANDLERS,
   ...SUPPORT_HANDLERS,

@@ -4,7 +4,7 @@
  */
 
 /** A section of Settings: a page of the sidebar, or one of a page's tabs. Links open a section by this id, so an id never goes away. */
-export type SettingsPane = 'layout' | 'agents' | 'limits' | 'general' | 'account' | 'appearance' | 'claude' | 'starters' | 'traces' | 'notifications' | 'workspaces' | 'terminal' | 'fire' | 'menubar' | 'environment' | 'people' | 'phone' | 'external' | 'slack' | 'outside' | 'computers' | 'factory' | 'voice' | 'keyboard' | 'advanced' | 'experimental' | 'about';
+export type SettingsPane = 'layout' | 'agents' | 'limits' | 'general' | 'account' | 'appearance' | 'claude' | 'starters' | 'traces' | 'notifications' | 'workspaces' | 'terminal' | 'fire' | 'menubar' | 'environment' | 'people' | 'phone' | 'external' | 'slack' | 'outside' | 'plugins' | 'computers' | 'factory' | 'voice' | 'keyboard' | 'advanced' | 'experimental' | 'about';
 
 /** Find… (⌘F) while Settings is open: runCommand sends it to Settings' search, not the conversation behind. */
 export const SETTINGS_FIND_EVENT = 'beluga:settings-find';

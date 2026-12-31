@@ -52,6 +52,19 @@ describe('.env.example placeholders (BLG-925)', () => {
     expect(out.removed).toEqual(['OLD']);
     expect(syncExample(out.text, [{ key: 'PORT', value: '1' }])).toEqual({ text: out.text, added: [], removed: [] });
   });
+
+  it('counts a commented-out assignment as listed, not a comment that only mentions the name', () => {
+    const add = [{ key: 'API_KEY', value: 'sk-ant-notarealkey12345' }];
+    for (const line of ['# API_KEY=', '#API_KEY=value', '  ## export API_KEY = value', '# API_KEY=\r']) {
+      expect(syncExample(`${line}\n`, add)).toEqual({ text: `${line}\n`, added: [], removed: [] });
+    }
+    for (const line of ['# Set API_KEY to use Claude', '# Set API_KEY=value to use Claude', '# MY_API_KEY=', '# API_KEY']) {
+      expect(syncExample(`${line}\n`, add).text).toBe(`${line}\nAPI_KEY=sk-ant-…\n`);
+    }
+    // Only the active line goes when the name is removed.
+    expect(syncExample('# API_KEY=\nAPI_KEY=\n', [], ['API_KEY'])).toEqual({ text: '# API_KEY=\n', added: [], removed: ['API_KEY'] });
+    expect(syncExample('# API_KEY=\n', [], ['API_KEY'])).toEqual({ text: '# API_KEY=\n', added: [], removed: [] });
+  });
 });
 
 describe('applyEnvChanges with removed keys', () => {
@@ -148,6 +161,19 @@ describe('worktree variables (BLG-924)', () => {
     writeFileSync(path.join(wt, '.env'), 'A=1\n');
     expect(env.syncWorktreeExample('w1')).toBeUndefined();
     expect(env.get('p1').exampleSync).toBe(false);
+  });
+
+  it('leaves a name .env.example lists as a comment alone: in a worktree, and in what the project page says is unlisted', () => {
+    const template = '# Optional\n# ANTHROPIC_API_KEY=\nPORT=\n';
+    for (const folder of [wt, root]) {
+      writeFileSync(path.join(folder, '.env'), 'PORT=3000\nANTHROPIC_API_KEY=sk-ant-notarealkey12345\n');
+      writeFileSync(path.join(folder, '.env.example'), template);
+    }
+    expect(env.syncWorktreeExample('w1')).toBeUndefined();
+    expect(readFileSync(path.join(wt, '.env.example'), 'utf8')).toBe(template);
+    // Nothing to add there either, and an optional name isn't asked for as missing.
+    expect(env.get('p1').example).toEqual({ file: '.env.example', keys: ['PORT'], missing: [], unlisted: [] });
+    expect(env.addToExample('p1')).toEqual([]);
   });
 
   it('makes a worktree’s .env.example when there’s none, and leaves it when switched off', () => {

@@ -3,6 +3,7 @@ import { SUBSCRIPTION_RUNTIMES, type SubscriptionRuntime, projectSubscription, s
 import { Field, Popup } from '../../components/FormSheet.js';
 import { useApi, useApp } from '../../lib/beluga.js';
 import { thisComputer } from '../../lib/os-words.js';
+import { useSubscriptionCheck } from '../../lib/subscriptions.js';
 
 // agent-wording: claude (the provider whose accounts these are, by name)
 const LABELS: Readonly<Record<SubscriptionRuntime, string>> = { claude: 'Claude', codex: 'Codex' };
@@ -16,8 +17,10 @@ const DEFAULT = '~';
 export function useSubscriptionFields(projectId: string) {
   const api = useApi();
   const all = useApp((st) => st.prefs.subscriptions);
+  const states = useApp((st) => st.subscriptionState);
+  useSubscriptionCheck();
   const [edits, setEdits] = useState<Partial<Record<SubscriptionRuntime, string>>>({});
-  const shown = SUBSCRIPTION_RUNTIMES.map((runtime) => ({ runtime, list: subscriptionsFor(all, runtime), saved: projectSubscription(all, runtime, projectId) ?? DEFAULT })).filter(({ list }) => list.length > 1);
+  const shown = SUBSCRIPTION_RUNTIMES.map((runtime) => ({ runtime, list: subscriptionsFor(all, runtime, states), saved: projectSubscription(all, runtime, projectId) ?? DEFAULT })).filter(({ list }) => list.length > 1);
   const edited = shown.filter(({ runtime, saved }) => (edits[runtime] ?? saved) !== saved);
   return {
     changed: edited.length > 0,

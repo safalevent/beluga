@@ -1,0 +1,19 @@
+{
+  "id": "field-notes",
+  "name": "Field Notes",
+  "version": "1.0.0",
+  "description": "A page of notes for each project, with the latest ones in the sidebar.",
+  "author": "Beluga Labs",
+  "icon": "icon.svg",
+  "permissions": ["read", "chats"],
+  "styles": ["style.css"],
+  "sidebar": {
+    "bar": "scroll",
+    "places": [{ "id": "notes", "label": "Notes", "icon": "icon.svg", "hint": "Your notes, project by project", "screen": "notes" }],
+    "sections": [{ "id": "latest", "title": "Latest notes", "page": "ui/latest.html", "in": "chats", "at": "top", "height": 60 }]
+  },
+  "screens": [{ "id": "notes", "title": "Field Notes", "page": "ui/notes.html", "per": "project" }],
+  "commands": [{ "id": "open", "title": "Go to Field Notes", "screen": "notes" }],
+  "background": "ui/background.html",
+  "mod": "mod.js"
+}

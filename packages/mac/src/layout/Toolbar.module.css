@@ -86,6 +86,12 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* A button before the name (a plugin's project): on its middle, as a button has no baseline of its own. */
+.atMiddle {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+}
 .crumb {
   color: var(--text-3);
   font-weight: 500;

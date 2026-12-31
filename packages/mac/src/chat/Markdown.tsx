@@ -53,6 +53,7 @@ import { PREVIEW_FENCE, parsePreviewRef } from '@beluga/shared/preview/ref.js';
 import { PreviewNotice, usePreviewHere } from '../components/preview/PreviewNotice.js';
 import { linkPaths, parsePathHref } from '@beluga/shared/render/path-refs.js';
 import { PathLink } from './PathLink.js';
+import { CodeRefs } from '../plugins/code-refs.js';
 import s from './chat.module.css';
 import { thisComputer } from '../lib/os-words.js';
 
@@ -310,6 +311,8 @@ export const Markdown = memo(function Markdown({ text, paths = false, localImage
   const { client } = useBeluga();
   // The board's keys as one string, so a task changing doesn't draw every message again.
   const keys = useApp((st) => (tasks ? boardKeys(st.board.issues) : ''));
+  // A plugin's own codes, in a chat it shows (plugins/PluginChat.tsx).
+  const codes = useContext(CodeRefs);
   const worktrees = useApp((st) => (tasks ? worktreeIds(st.projects) : ''));
   // Paths relative to a worktree link only where there's one on screen to open them in.
   const inWorktree = useApp((st) => paths && st.view.kind === 'workspace');
@@ -334,8 +337,8 @@ export const Markdown = memo(function Markdown({ text, paths = false, localImage
     const withChats = codeChatRefs(withMentions);
     const withPaths = paths ? linkPaths(withChats, { relative: inWorktree }) : withChats;
     const board = new Set(keys.split(' '));
-    return math.restore(keys ? linkTaskKeys(withPaths, (k) => board.has(k)) : withPaths);
-  }, [text, keys, worktrees, mentions, paths, inWorktree, typed, keyNames]);
+    return math.restore(keys || codes ? linkTaskKeys(withPaths, (k) => board.has(k) || Boolean(codes?.has(k))) : withPaths);
+  }, [text, keys, worktrees, mentions, paths, inWorktree, typed, keyNames, codes]);
   // Every local image in the message, so the lightbox steps from one to the next.
   const images = useMemo(() => messageImages(text, localImages), [text, localImages]);
   // The same renderers from one render to the next: a new one would remount what it drew (a graph
@@ -357,7 +360,16 @@ export const Markdown = memo(function Markdown({ text, paths = false, localImage
       const mention = parseMentionHref(href);
       if (mention) return <MentionPill mention={mention} />;
       // A bare task key (shared/task-refs.ts linkTaskKeys): the board's small chip.
-      if (href.startsWith(TASK_LINK_SCHEME)) return <TaskKeyChip taskKey={href.slice(TASK_LINK_SCHEME.length)} />;
+      if (href.startsWith(TASK_LINK_SCHEME)) {
+        const key = href.slice(TASK_LINK_SCHEME.length);
+        if (codes?.has(key))
+          return (
+            <button type="button" className={s.codeRef} onClick={() => codes.open(key)}>
+              {key}
+            </button>
+          );
+        return <TaskKeyChip taskKey={key} />;
+      }
       // A key this chat keeps: its chip (the words say $NAME; the agent has the key in its environment).
       if (href.startsWith(KEY_LINK))
         return (
@@ -436,7 +448,7 @@ export const Markdown = memo(function Markdown({ text, paths = false, localImage
         }
       />
     ),
-  }), [actions, localImages]);
+  }), [actions, localImages, codes]);
   return (
     <LiveText.Provider value={live}>
       <MessageImages.Provider value={images}>

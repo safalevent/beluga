@@ -13,6 +13,7 @@ import { type VoiceAction, voiceActionsOf } from '../voicepill/voice-actions.js'
 import type { DuringTurnAction } from '../chat/send-action.js';
 import { type RowColors, rowColorsOf } from './row-colors.js';
 import { type SidebarMode, sidebarModeOf } from '../layout/sidebar-mode.js';
+import { NO_CHOICE, type PlaceChoice, placeChoiceOf } from '../plugins/place-choice.js';
 
 /** What writes down what you say (Settings › Voice). */
 export type VoiceModelPref = 'suggested' | 'claude' | 'tinyasr';
@@ -23,7 +24,7 @@ export const voiceModelPrefOf = (saved: unknown): VoiceModelPref => (saved === '
  * How this window looks and behaves: kept on this Mac only (Beluga's shared settings, like the
  * model or notifications, live in the core and apply to every screen).
  */
-export interface UiPrefs {
+export interface UiPrefs extends PlaceChoice {
   readonly appearance: 'system' | 'light' | 'dark';
   /** The theme for light and the one for dark (lib/themes.ts): Match the System switches between them. */
   readonly lightTheme: string;
@@ -248,6 +249,7 @@ export const DEFAULT_PREFS: UiPrefs = {
   panelSplitSide: SIDE_DEFAULT,
   sidebar: true,
   sidebarMode: 'chats',
+  ...NO_CHOICE,
   sidebarWidth: SIDEBAR_DEFAULT,
   folded: [],
   foldedBeforeCategories: [],
@@ -349,7 +351,7 @@ function load(): UiPrefs {
   try {
     // Older versions docked the terminal beside or under the chat: see migratePrefs.
     const saved = { ...DEFAULT_PREFS, ...(migratePrefs(JSON.parse(localStorage.getItem(KEY) ?? '{}') as Record<string, unknown>) as Partial<UiPrefs>) };
-    return { ...saved, sendDuringTurn: saved.sendDuringTurn === 'steer' ? 'steer' : 'queue', panelLayout: normalizeLayout(saved.panelLayout), panelShown: shownOf(saved.panelShown), dockLayouts: layoutsOf(saved.dockLayouts), centerTabs: centerOf(saved.centerTabs), sidebarWidth: widthOf(saved.sidebarWidth), sidebarMode: sidebarModeOf(saved.sidebarMode), chatFilter: filterOf(saved.chatFilter), maxFire: fireLookOf(saved.maxFire), menuBar: menuBarLookOf(saved.menuBar), termTheme: themeOf(saved.termTheme), shortcuts: overridesOf(saved.shortcuts), voiceModel: voiceModelPrefOf(saved.voiceModel), voiceLook: pillLookOf(saved.voiceLook), voiceActions: voiceActionsOf(saved.voiceActions), convoModes: saved.convoModes && typeof saved.convoModes === 'object' ? saved.convoModes : {}, chatWidth: chatWidthOf(saved), convoDefault: saved.convoDefaultPicked === true && isConvoMode(saved.convoDefault) ? saved.convoDefault : 'terminal', bothChat: clampBoth(saved.bothChat), termKeys: termKeysOf(saved.termKeys), termKeysFirst: saved.termKeysFirst !== false, termView: saved.termView === true, termAutoStart: saved.termAutoStart === true, chatFiles: saved.chatFiles === 'app' ? 'app' : 'viewer', lightTheme: themeIdOf(saved.lightTheme, 'light'), darkTheme: themeIdOf(saved.darkTheme, 'dark'), accent: saved.accent in ACCENTS ? saved.accent : 'system', look: saved.look === 'macos' ? 'macos' : 'beluga', planPanelWidth: typeof saved.planPanelWidth === 'number' && Number.isFinite(saved.planPanelWidth) ? saved.planPanelWidth : undefined, planDockOpen: typeof saved.planDockOpen === 'boolean' ? saved.planDockOpen : undefined, splitTint: saved.splitTint !== false, splitDim: saved.splitDim === 'off' || saved.splitDim === 'more' ? saved.splitDim : 'subtle', splitHeader: saved.splitHeader === 'roomy' ? 'roomy' : 'compact' };
+    return { ...saved, sendDuringTurn: saved.sendDuringTurn === 'steer' ? 'steer' : 'queue', panelLayout: normalizeLayout(saved.panelLayout), panelShown: shownOf(saved.panelShown), dockLayouts: layoutsOf(saved.dockLayouts), centerTabs: centerOf(saved.centerTabs), sidebarWidth: widthOf(saved.sidebarWidth), sidebarMode: sidebarModeOf(saved.sidebarMode), ...placeChoiceOf(saved), chatFilter: filterOf(saved.chatFilter), maxFire: fireLookOf(saved.maxFire), menuBar: menuBarLookOf(saved.menuBar), termTheme: themeOf(saved.termTheme), shortcuts: overridesOf(saved.shortcuts), voiceModel: voiceModelPrefOf(saved.voiceModel), voiceLook: pillLookOf(saved.voiceLook), voiceActions: voiceActionsOf(saved.voiceActions), convoModes: saved.convoModes && typeof saved.convoModes === 'object' ? saved.convoModes : {}, chatWidth: chatWidthOf(saved), convoDefault: saved.convoDefaultPicked === true && isConvoMode(saved.convoDefault) ? saved.convoDefault : 'terminal', bothChat: clampBoth(saved.bothChat), termKeys: termKeysOf(saved.termKeys), termKeysFirst: saved.termKeysFirst !== false, termView: saved.termView === true, termAutoStart: saved.termAutoStart === true, chatFiles: saved.chatFiles === 'app' ? 'app' : 'viewer', lightTheme: themeIdOf(saved.lightTheme, 'light'), darkTheme: themeIdOf(saved.darkTheme, 'dark'), accent: saved.accent in ACCENTS ? saved.accent : 'system', look: saved.look === 'macos' ? 'macos' : 'beluga', planPanelWidth: typeof saved.planPanelWidth === 'number' && Number.isFinite(saved.planPanelWidth) ? saved.planPanelWidth : undefined, planDockOpen: typeof saved.planDockOpen === 'boolean' ? saved.planDockOpen : undefined, splitTint: saved.splitTint !== false, splitDim: saved.splitDim === 'off' || saved.splitDim === 'more' ? saved.splitDim : 'subtle', splitHeader: saved.splitHeader === 'roomy' ? 'roomy' : 'compact' };
   } catch {
     return DEFAULT_PREFS;
   }
@@ -444,6 +446,18 @@ function themeSheet(): void {
   document.head.append(style);
 }
 
+/** Your accent as a rule on the page, not on the element: a plugin's style sheet (after it) can set another. */
+function accentSheet(accent: string): void {
+  let style = document.getElementById('beluga-accent');
+  if (!style) {
+    style = document.createElement('style');
+    style.id = 'beluga-accent';
+    document.head.append(style);
+  }
+  const css = `:root { --accent: ${accent}; }`;
+  if (style.textContent !== css) style.textContent = css;
+}
+
 /** The window's blur, on or off, told to the app once per change (nothing outside the app). */
 let vibrancyOn: boolean | undefined;
 function vibrancy(on: boolean): void {
@@ -470,7 +484,7 @@ export function apply(p: UiPrefs = shown): void {
   root.dataset.os = keyPlatform();
   root.dataset.transparency = blur ? 'full' : 'reduce';
   vibrancy(blur);
-  root.style.setProperty('--accent', accentCss(p.accent, CSS.supports('color', 'AccentColor')));
+  accentSheet(accentCss(p.accent, CSS.supports('color', 'AccentColor')));
   root.style.setProperty('--text-size', `${p.textSize}px`);
   root.style.setProperty('--chat-max', p.chatWidth === 'narrow' ? '42rem' : p.chatWidth === 'wide' ? '60rem' : '100%');
 }

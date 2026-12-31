@@ -1,3 +1,4 @@
+import type { PluginEvent } from '../plugins/team/model.js';
 import type { Overlay, Toast, View } from './store.js';
 
 /**
@@ -16,6 +17,8 @@ export type Intent =
   | { readonly type: 'close_tab'; readonly id: string }
   /** WebRTC setup for the window in a call (BLG-706, core/calls): from `from`'s window, for this Mac's. */
   | { readonly type: 'call_signal'; readonly conversation: string; readonly call: string; readonly from: string; readonly data: string }
+  /** Something happened in what a plugin shares with a team (plugins/team): its pages hear it. */
+  | { readonly type: 'plugin_event'; readonly event: PluginEvent }
   /** You asked to leave (/quit): the client closes. */
   | { readonly type: 'quit' };
 

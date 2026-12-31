@@ -14,6 +14,7 @@ import type { NativeMenuProps } from './index.js';
 import { count, usePick } from './pick.js';
 import { DELETE_CHECK_MS, useFamilyNotice } from './FamilyNotice.js';
 import { FamilyCloses, WhatCloses, useLeavePreview } from './WhatCloses.js';
+import type { DockerChoice } from '@beluga/shared/docker-choice.js';
 import { useDockerPicks } from './DockerCloses.js';
 import s from './menus.module.css';
 
@@ -136,10 +137,15 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
   const withEnv = copyEnv && env.length > 0 && !others.length;
   const all = withEnv && removeToo && env.some((c) => c.removed.length) ? '-all' : '';
   /** Carry its variables and save in Beluga first (it reads the worktree's files, so before they go), then the option. */
-  const go = (option: string, from = pick): void => {
+  const go = (option: string, from = pick, before?: () => Promise<void>): void => {
     // Read now: the picks go with the dialog.
     const leaving = option.startsWith('confirm-delete') ? 'delete' : 'archive';
     const docker = [...dockerPicks.current].map(([id, choice]) => [id, choice(leaving)] as const);
+    // Asked before anything is done, so a Cancel there leaves all as it was.
+    family.ask(close, (answer) => void (before?.() ?? Promise.resolve()).then(() => leave(option, from, docker, answer)));
+  };
+  const leave = (option: string, from: typeof pick, docker: ReadonlyArray<readonly [string, DockerChoice]>, answer: () => void): void => {
+    const leaving = option.startsWith('confirm-delete') ? 'delete' : 'archive';
     const first = [...(carry && ownVars.length ? [api.env.carryWorktree(menu.id)] : []), ...(saveEnv && env.length ? [api.workspaces.saveEnvInBeluga(menu.id)] : [])];
     void Promise.allSettled(first)
       .then(async () => {
@@ -155,7 +161,7 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
       .then(() => Promise.all(docker.map(([id, choice]) => api.workspaces.chooseDocker(id, choice))))
       .then(
         () => {
-          family.answer();
+          answer();
           from(option);
         },
         (err: unknown) => toast(client, `Nothing was ${leaving === 'delete' ? 'deleted' : 'archived'}: Beluga couldn’t save what to do with its containers. ${err instanceof Error ? err.message : String(err)}`, 'error'),
@@ -400,15 +406,14 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
   // With env changes, "copy them first" goes before whichever way you archive.
   const archive = (): void => go(archiveOption);
   const commitOwn = Boolean(changed) && !ws.plasticTask;
-  const commitAndArchive = async (): Promise<void> => {
-    close();
-    // The worktrees that go with it first. One that can't commit is archived with its changes kept, as on its own.
-    for (const id of family.commits) await api.workspaces.commit(id).catch(() => undefined);
-    // Its own only when it has some: a chat's folder can be the project's main folder.
-    if (!commitOwn) return go(archiveOption);
-    if (withEnv) await api.workspaces.applyEnvBack(menu.id, Boolean(all));
-    go('confirm-commit-archive');
-  };
+  // Its own only when it has some: a chat's folder can be the project's main folder.
+  const commitAndArchive = (): void =>
+    go(commitOwn ? 'confirm-commit-archive' : archiveOption, pick, async () => {
+      close();
+      // The worktrees that go with it first. One that can't commit is archived with its changes kept, as on its own.
+      for (const id of family.commits) await api.workspaces.commit(id).catch(() => undefined);
+      if (commitOwn && withEnv) await api.workspaces.applyEnvBack(menu.id, Boolean(all));
+    });
   return (
     <Alert
       icon="archive"
@@ -417,7 +422,7 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
       message={message}
       table={table}
       confirm={{ label: 'Archive', onClick: archive, ...(stuck ? { disabled: true } : {}) }}
-      {...(commitOwn || family.commits.length ? { alternative: { label: 'Commit & Archive', onClick: () => void commitAndArchive() } } : {})}
+      {...(commitOwn || family.commits.length ? { alternative: { label: 'Commit & Archive', onClick: commitAndArchive } } : {})}
       onCancel={close}
       wide={wide}
     >

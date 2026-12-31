@@ -8,7 +8,6 @@ import {
   type Subscription,
   type SubscriptionRuntime,
   type SubscriptionSettings,
-  type SubscriptionState,
   hasSubscriptions,
   stateKey,
   subscriptionsFor,
@@ -80,37 +79,6 @@ export const signInsOf = (book: SignInBook, settings: SubscriptionSettings, peer
 
 /** What everyone else sees of a member's sign-in: whose agent it is, never the account behind it. */
 export const shownAs = (memberName: string, agent: FactoryAgent): string => `${memberName}’s ${agent === 'claude' ? 'Claude' : agent === 'codex' ? 'Codex' : 'OpenCode'}`;
-
-/** The subscriptions part of a state, as one member may see it. */
-export interface SubscriptionsPart {
-  readonly subscriptions: SubscriptionSettings;
-  readonly subscriptionState: Readonly<Record<string, SubscriptionState>>;
-}
-
-/**
- * What one member's screens get of the factory's subscriptions: their own (names, state) and the
- * factory's own; another member's are left out altogether, names, plans, usage and models.
- */
-export function seenByMember(part: SubscriptionsPart, book: SignInBook, peer: string): SubscriptionsPart {
-  const keep = (runtime: string, id: string): boolean => {
-    const owner = ownerOf(book, runtime, id);
-    return owner.kind === 'factory' || owner.peer === peer;
-  };
-  const subscriptions = Object.fromEntries(
-    Object.entries(part.subscriptions).map(([runtime, own]) => {
-      if (!own) return [runtime, own];
-      const extra = own.extra.filter((s) => keep(runtime, s.id));
-      const projects = own.projects && Object.fromEntries(Object.entries(own.projects).filter(([, id]) => keep(runtime, id)));
-      const def = own.default && keep(runtime, own.default) ? own.default : undefined;
-      return [runtime, { ...own, extra, ...(projects ? { projects } : {}), default: def }];
-    }),
-  ) as SubscriptionSettings;
-  const subscriptionState = Object.fromEntries(Object.entries(part.subscriptionState).filter(([key]) => {
-    const [runtime, id] = key.split(':') as [string, string];
-    return keep(runtime, id);
-  }));
-  return { subscriptions, subscriptionState };
-}
 
 /** Who asks for a sign-in: a member (and whether they're an admin there); `peer` undefined: the factory's own terminal. */
 export interface SignInAsker {

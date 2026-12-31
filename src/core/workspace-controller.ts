@@ -20,7 +20,9 @@ import { type DockerSeen, dockerFor } from '../shared/docker-seen.js';
 import { agentTermId, githubId, runId, setupId, shellId } from '../shared/terminal-keys.js';
 import { formatBytes } from '../workspaces/disk.js';
 import { worktreeOrigin } from '../workspaces/origin.js';
-import { pullOfBranch } from '../workspaces/github.js';
+import type { PrTouch } from '../agent/pr-commands.js';
+import { repoOfTouch, withLink } from './chat-prs.js';
+import { pullOfBranch, repoSlug } from '../workspaces/github.js';
 import os from 'node:os';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -47,7 +49,7 @@ import { familyHolds, familyIds, handmadeIn, ownerIdOf, projectFamily, restoreId
 import { type FamilyTally, familyWord, lossWords } from '../shared/threads.js';
 import { within } from '../workspaces/bounded-run.js';
 import { type EnvChange, envNotCopiedWords, scanEnvFiles } from '../workspaces/env.js';
-import { type DeleteLoss, type DeletePlan, type Project, type PullHead, type RenameResult, type Workspace, inMainFolder } from '../workspaces/types.js';
+import { type ChatPrLink, type DeleteLoss, type DeletePlan, type Project, type PullHead, type RenameResult, type Workspace, inMainFolder } from '../workspaces/types.js';
 import { type MergeResult, git, gitEnv, onRemote, tryGit } from '../workspaces/git.js';
 import type { KeptMergeResult } from '../workspaces/merge-keep.js';
 import { HAND_MERGE_GRACE_MS, handMergeDue } from './hand-merge.js';
@@ -205,6 +207,8 @@ export interface ContinueOptions {
   readonly project?: string;
   /** Its agent asked for it, not you: the screen stays where it is. */
   readonly quiet?: boolean;
+  /** Told why it couldn't be made, for the agent that asked (the chat says it too). */
+  readonly failed?: (why: string) => void;
 }
 
 /** The same message, ignoring spacing differences (the sheet trims and may rewrap it). */
@@ -601,6 +605,19 @@ export class WorkspaceController {
   noteMadeWorktrees(channel: string, dirs: readonly string[]): void {
     if (!channel.startsWith(WS_PREFIX) || !dirs.length) return;
     if (this.deps.manager.noteMadeWorktrees(channel.slice(WS_PREFIX.length), dirs)) this.publish();
+  }
+
+  /** A chat's agent worked on existing pull requests (agent/pr-commands.ts): the chat shows them (chat-prs.ts). A worktree shows its own. */
+  notePrWork(channel: string, touches: readonly PrTouch[]): void {
+    const ws = channel.startsWith(WS_PREFIX) && touches.length ? this.deps.manager.find(channel.slice(WS_PREFIX.length)) : undefined;
+    if (ws?.kind !== 'chat') return;
+    const links = touches.reduce<readonly ChatPrLink[]>((all, t) => {
+      const repo = repoOfTouch(t);
+      return repo ? withLink(all, { repo: repoSlug(repo), ...(t.number !== undefined ? { number: t.number } : { run: t.run! }), at: Date.now() }) : all;
+    }, ws.chatPrs ?? []);
+    if (links === ws.chatPrs || !links.length) return;
+    this.deps.manager.setChatPrLinks(ws.id, links);
+    this.publish();
   }
 
   /** A step of an agent in a task's conversation: a main-folder task keeps which files its agent wrote (manager.noteMainStep), and its docker commands say what is its. */
@@ -1972,9 +1989,9 @@ export class WorkspaceController {
    */
   /** `quiet`: made from elsewhere (Slack), so the Mac's window and its new-chat page stay as they are. `title`: its quick name (else from the message). → the chat. */
   /** `tasks`: Advanced Planning, its conversation is a draft plan's home before the message goes (where none can be made, it plans first). */
-  async startChat(projectId: string, firstMessage: string, inDir?: string, opts: { terminal?: boolean; plan?: boolean; tasks?: boolean; agent?: AgentRef; starters?: readonly string[]; quiet?: boolean; title?: string } & OwnPick = {}): Promise<Workspace | undefined> {
+  async startChat(projectId: string, firstMessage: string, inDir?: string, opts: { terminal?: boolean; plan?: boolean; tasks?: boolean; agent?: AgentRef; starters?: readonly string[]; quiet?: boolean; stay?: boolean; title?: string } & OwnPick = {}): Promise<Workspace | undefined> {
     const titleFrom = opts.title ?? firstMessage;
-    const ws = await this.newChat(projectId, chatTitleFrom(titleFrom), inDir, { titleFrom, ...(opts.quiet ? { quiet: true } : {}) });
+    const ws = await this.newChat(projectId, chatTitleFrom(titleFrom), inDir, { titleFrom, ...(opts.quiet || opts.stay ? { quiet: true } : {}) });
     // Its page's mode was this chat's alone: the next new one starts as Settings says.
     if (!opts.quiet) resetDraftMode(this.deps.store);
     if (!ws) return undefined;
@@ -2133,7 +2150,7 @@ export class WorkspaceController {
     // The task is often word-for-word what you asked last, already in the conversation: start
     // Claude with it without showing it a second time.
     const repeat = Boolean(task) && asked?.type === 'chat' && sameText(asked.text, task!);
-    if (chat) return this.attachTo(source, project, name, proper, { task, repeat, about, base: opts.base, after: opts.after, agent: opts.agent, quiet: opts.quiet });
+    if (chat) return this.attachTo(source, project, name, proper, { task, repeat, about, base: opts.base, after: opts.after, agent: opts.agent, quiet: opts.quiet, failed: opts.failed });
     this.deps.store.dispatch({ type: 'system', channel: from, text: "Moving to a new worktree…" });
     this.saver.flush(); // the copy gets everything said so far
     const fromName = this.nameIn(id);
@@ -2175,7 +2192,7 @@ export class WorkspaceController {
     project: { id: string; name: string; base: string },
     name: string,
     proper: Promise<string | undefined> | undefined,
-    opts: { task?: string | undefined; repeat: boolean; about: string; base?: string | undefined; after?: Promise<void> | undefined; agent?: AgentRef | undefined; quiet?: boolean | undefined },
+    opts: { task?: string | undefined; repeat: boolean; about: string; base?: string | undefined; after?: Promise<void> | undefined; agent?: AgentRef | undefined; quiet?: boolean | undefined; failed?: ((why: string) => void) | undefined },
   ): Promise<Workspace | undefined> {
     const channel = `${WS_PREFIX}${source.id}`;
     this.deps.store.dispatch({ type: 'system', channel, text: makingLine(project.name) });
@@ -2184,7 +2201,12 @@ export class WorkspaceController {
     const land = this.landsByDefault(project.id);
     const mark = actingSentinel();
     const listedBefore = listedProjectOf(this.deps.manager.list, source);
-    const made = await this.act("Couldn't create the worktree", () => this.deps.manager.attachWorktree(source.id, name, { base: opts.base ?? project.base, project: project.id, ...(land ? { landOnBase: true } : {}), ...withMark(mark) }), undefined, { failed: (why) => this.deps.store.dispatch({ type: 'system', channel, text: `Couldn’t make this chat a worktree: ${why}` }) });
+    const made = await this.act("Couldn't create the worktree", () => this.deps.manager.attachWorktree(source.id, name, { base: opts.base ?? project.base, project: project.id, ...(land ? { landOnBase: true } : {}), ...withMark(mark) }), undefined, {
+      failed: (why) => {
+        this.deps.store.dispatch({ type: 'system', channel, text: `Couldn’t make this chat a worktree: ${why}` });
+        opts.failed?.(why);
+      },
+    });
     if (!made) return undefined;
     // Started with another agent (BLG-506): it goes on from the next turn.
     if (opts.agent) this.deps.manager.setAgent(source.id, opts.agent);
@@ -3606,8 +3628,9 @@ export class WorkspaceController {
    * Beluga's scratch folder named from `words` (the task, or a model's name for it), on main, with a
    * .gitignore for what it builds, a README saying what it's for (`purpose`), one commit. Added and
    * marked scratch: keep it later (keepProject), or it goes when its `chat` is deleted, or when unused.
+   * `failed`: told why it couldn't be made (the toast says it too).
    */
-  async newScratchProject(purpose: string, words: string = purpose, chat?: string): Promise<Project | undefined> {
+  async newScratchProject(purpose: string, words: string = purpose, chat?: string, failed?: (why: string) => void): Promise<Project | undefined> {
     const parent = scratchHome();
     mkdirSync(parent, { recursive: true });
     // Two chats may pick the same free name at once: the one that finds it taken takes the next.
@@ -3621,12 +3644,12 @@ export class WorkspaceController {
         }
       }
     };
-    const dir = await this.act("Couldn't make the project", made);
+    const dir = await this.act("Couldn't make the project", made, undefined, failed ? { failed } : {});
     if (!dir) return undefined;
     const project = await this.act("Couldn't add the project", async () => {
       this.deps.manager.addProject(dir);
       return this.deps.manager.loadAdded(dir);
-    });
+    }, undefined, failed ? { failed } : {});
     if (!project) return undefined;
     this.deps.manager.setScratch(real(dir), { purpose: purpose.slice(0, 500), at: Date.now(), ...(chat ? { chat } : {}) });
     this.publish();

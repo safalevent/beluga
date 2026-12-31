@@ -156,10 +156,22 @@ export function useTeamMenuItems(projectId: string): readonly ActionItem[] {
   const invitable = useApp((st) => st.team.teams[projectId]?.invitable ?? [], sameDeep);
   const teamUp = useApp((st) => st.team.teamUp?.[projectId] ?? [], sameDeep);
   const sync = useApp((st) => st.board.sync?.[projectId], sameDeep);
+  const byInvite = useApp((st) => st.team.byInvite?.includes(projectId) ?? false);
+  const waiting = useApp((st) => (st.team.byInvite?.includes(projectId) ? st.team.projectInvites ?? [] : []), sameDeep);
+  const friends = useApp((st) => (st.team.byInvite?.includes(projectId) ? st.network.friends.map((f) => ({ peerId: f.peerId, name: f.name, asked: st.team.offers.some((o) => o.projectId === projectId && o.peerId === f.peerId && o.state === 'asked') })) : []), sameDeep);
   const api = useApi();
   const say = useSay();
   // People on the tracker's project who aren't friends yet (BLG-1944).
   const fromTracker: ActionItem[] = sync ? [{ label: `Invite from ${PROVIDER_INFO[sync.provider].label}…`, icon: 'link', onSelect: () => openSheet({ kind: 'task_sync', projectId, people: true }) }] : [];
+  // No repository a friend could have too: they are asked by name, and say which project of theirs it is.
+  const free = friends.filter((f) => !mates.some((m) => m.peerId === f.peerId));
+  const byName: ActionItem[] = byInvite
+    ? [
+        ...(mates.length ? [] : waiting.map((i) => ({ label: `Join ${i.name}’s Team on ${i.label}`, icon: 'people' as const, separate: true, submenu: [{ label: 'Join With This Project', onSelect: () => say(api.team.join(i.id, projectId)) }, { label: 'Not Now', onSelect: () => say(api.team.join(i.id)) }], onSelect: () => undefined }))),
+        ...(free.length ? [{ label: mates.length ? 'Invite to Team' : 'Team Up With', icon: mates.length ? ('plus' as const) : ('people' as const), separate: !waiting.length || mates.length > 0, submenu: free.map((f) => ({ label: f.name, ...(f.asked ? { hint: 'Asked' } : {}), disabled: f.asked, onSelect: () => say(api.team.invite(projectId, f.peerId)) })), onSelect: () => undefined }] : []),
+      ]
+    : [];
+  if (!mates.length && byInvite) return [...byName, ...fromTracker];
   if (!mates.length) {
     if (!teamUp.length) return fromTracker.map((i) => ({ ...i, separate: true }));
     return [
@@ -192,7 +204,7 @@ export function useTeamMenuItems(projectId: string): readonly ActionItem[] {
     onSelect: () => undefined,
   };
   const leave: ActionItem = { label: mates.length === 1 ? `Leave Team with ${mates[0]!.name}` : 'Leave Team', icon: 'people', separate: !invite.length && !fromTracker.length, hint: mates.length > 1 ? `Off it for ${andNames(mates.map((m) => m.name))}; your tasks stay` : undefined, onSelect: () => say(api.team.leave(projectId)) };
-  return [...invite, ...fromTracker.map((i) => (invite.length ? i : { ...i, separate: true })), leave, remove];
+  return [...(byInvite ? byName : invite), ...fromTracker.map((i) => (invite.length ? i : { ...i, separate: true })), leave, remove];
 }
 
 /** "Ata is working on this" with their avatars, for a task, and Knock to Join on their worktree. */

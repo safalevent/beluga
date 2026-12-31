@@ -162,7 +162,7 @@ export const WINDOWS_MENU: readonly AppMenuRow[] = [
       { ...row('maximize', 'Maximize'), icon: 'square' },
     ],
   },
-  { label: 'Help', submenu: [row('help-welcome', 'Welcome to Beluga'), row('help-keys', 'Keys and Commands', true), row('help-log', 'Open the Log')] },
+  { label: 'Help', submenu: [row('help-welcome', 'Welcome to Beluga'), row('help-keys', 'Keys and Commands', true), row('help-log', 'Open the Log'), row('help-no-plugins', 'Reload Without Plugins')] },
 ];
 
 /** The appearance a row picks, if it's one of View › Appearance's (it shows a check when it's yours). */

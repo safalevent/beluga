@@ -1,3 +1,4 @@
+import { GH_SETUP } from '../../shared/agent-installs.js';
 import { familyIds } from '../threads/family.js';
 import { belugaHome } from '../home.js';
 import type { Session } from '../session.js';
@@ -593,7 +594,7 @@ function github(session: Session, store: Store): SentinelGitHub {
       const dir = dirOf(where);
       if (!dir) return 'its worktree and project are gone';
       const pr = await findPr(dir, String(number));
-      return pr ? prLook(pr) : `GitHub has no pull request #${number} here (or gh isn’t set up: brew install gh, then gh auth login)`;
+      return pr ? prLook(pr) : `GitHub has no pull request #${number} here (or gh isn’t set up: ${GH_SETUP})`;
     },
     review: async (where, pr) => {
       const ws = live(where.workspaceId);

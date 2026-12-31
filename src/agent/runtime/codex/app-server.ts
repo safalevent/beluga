@@ -5,11 +5,12 @@ import os from 'node:os';
 import path from 'node:path';
 import type { RunProcess } from '../../types.js';
 import { endProcess, keepLines, niceForWorktree } from '../claude/claude-process.js';
-import { type FolderReader, isMiseBinary, miseWhich, nodeGlobalBinDirs } from '../version-managers.js';
+import { type FolderReader, findOnWindows, isMiseBinary, miseWhich, nodeGlobalBinDirs, windowsInstallDirs } from '../version-managers.js';
 import { CodexRpc } from './rpc.js';
 import type { SignInEnv } from '../types.js';
 import { onSignIn } from '../routing-env.js';
-import { THIS_COMPUTER } from '../../../shared/assistant.js';
+import { installCommand } from '../../../shared/agent-installs.js';
+import { COMPUTER, THIS_COMPUTER } from '../../../shared/assistant.js';
 
 /** `codex app-server` for one run (or one side call): its JSON-RPC and its process. */
 export interface CodexConnection {
@@ -58,6 +59,9 @@ export const connectOn = (connect: CodexConnect, signInEnv: SignInEnv | undefine
 export const OPENAI_PROVIDER = 'openai';
 export const AT_OPENAI = [`model_provider=${OPENAI_PROVIDER}`, 'openai_base_url=', 'chatgpt_base_url=https://chatgpt.com/backend-api/', 'forced_chatgpt_workspace_id='].flatMap((setting) => ['-c', setting]);
 
+/** What to do without it on this computer. */
+export const CODEX_MISSING = `Install the Codex app, or run ${installCommand('codex', COMPUTER)}`;
+
 /** The marketplaces the Codex app puts in your home itself. */
 const BUNDLED_MARKETPLACES = ['openai-bundled', 'openai-bundled-alpha'];
 
@@ -92,7 +96,7 @@ export const pathVar = (env: Readonly<Record<string, string | undefined>>): stri
  * on PATH (the npm shim, which can lose its platform binary on an upgrade), then the folders the
  * Mac app's PATH may not have: Homebrew's, ~/.local/bin, npm's global ones under nvm, fnm, Volta
  * or a prefix of your own (#568), and mise's and asdf's shims (#548). On
- * Windows, codex.exe on PATH, else npm's codex.cmd (never the extensionless shim npm puts beside
+ * Windows, codex.exe on PATH or where its installer puts it, else npm's codex.cmd (never the extensionless shim npm puts beside
  * it, a script for sh that Windows can't start). Undefined: not installed.
  */
 export function findCodex(env: Readonly<Record<string, string | undefined>> = process.env, platform: NodeJS.Platform = process.platform, runs: (file: string) => boolean = executable, home: string = os.homedir(), fs?: FolderReader): string | undefined {
@@ -100,11 +104,7 @@ export function findCodex(env: Readonly<Record<string, string | undefined>> = pr
   if (set) return runs(set) ? set : undefined;
   const p = platform === 'win32' ? path.win32 : path.posix;
   const dirs = pathVar(env).split(platform === 'win32' ? ';' : ':').filter(Boolean);
-  if (platform === 'win32') {
-    const exes = dirs.map((dir) => p.join(dir, 'codex.exe'));
-    const shims = dirs.map((dir) => p.join(dir, 'codex.cmd'));
-    return [...exes, ...shims].find(runs);
-  }
+  if (platform === 'win32') return findOnWindows('codex', [...dirs, ...windowsInstallDirs(env, home)], runs);
   // The Codex app keeps its binary in Resources/codex, or (newer versions) in Resources/codex-cli's own app bundle.
   const apps = ['/Applications', p.join(home, 'Applications')].flatMap((dir) => [p.join(dir, 'Codex.app/Contents/Resources/codex'), p.join(dir, 'Codex.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex')]);
   const extra = ['/opt/homebrew/bin', '/usr/local/bin', p.join(home, '.local/bin'), ...nodeGlobalBinDirs(env, home, platform, fs)].filter((d) => !dirs.includes(d));
@@ -149,7 +149,7 @@ export const appServerArgs = (extra: readonly string[] = []): string[] => [...ex
 /** Spawn `codex app-server` and shake hands. */
 export const spawnAppServer: CodexConnect = async ({ cwd, env, bin, args }) => {
   const command = bin ?? findCodex(env ?? process.env);
-  if (!command) throw new Error(`Codex isn’t installed on ${THIS_COMPUTER}. Install the Codex app or \`npm i -g @openai/codex\`, then try again.`);
+  if (!command) throw new Error(`Codex isn’t installed on ${THIS_COMPUTER}. ${CODEX_MISSING}, then try again.`);
   const how = codexCommand(await codexExecutable(command, { cwd, env: env ?? process.env }), appServerArgs(args));
   const child = spawn(how.command, [...how.args], { cwd, env: { ...(env ?? process.env) }, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, shell: how.shell });
   const lines: string[] = [];

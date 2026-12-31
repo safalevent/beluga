@@ -71,16 +71,6 @@ export class OwnAccounts {
   }
 }
 
-/** What `claude auth status --json` says the account is. */
-export function readAccountEmail(stdout: string): string | undefined {
-  try {
-    const json = JSON.parse(stdout) as { loggedIn?: unknown; email?: unknown };
-    return json.loggedIn === true && typeof json.email === 'string' ? json.email : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
 const OWN_CLI_MS = 30_000;
 
 const runOut = (command: readonly string[], env: Readonly<Record<string, string>>): Promise<{ readonly ok: boolean; readonly out: string }> =>
@@ -88,10 +78,10 @@ const runOut = (command: readonly string[], env: Readonly<Record<string, string>
     execFile(command[0]!, command.slice(1), { windowsHide: true, env, timeout: OWN_CLI_MS, maxBuffer: 256 * 1024 }, (err, stdout) => resolve({ ok: !err, out: String(stdout ?? '') }));
   });
 
-/** The real CLIs: `claude auth status --json` for the account (Codex doesn't say one), and each one's logout. */
+/** The real CLIs: `claude auth status --json` for the account (Codex's isn't asked for here), and each one's logout. */
 export async function cliOwnSignIn(): Promise<OwnSignInPort> {
   const { signOutCommand } = await import('../agent/runtime/registry.js');
-  const { claudeBinary } = await import('../agent/runtime/claude/status.js');
+  const { claudeBinary, readAccountEmail } = await import('../agent/runtime/claude/status.js');
   const { settingsArgs } = await import('../agent/runtime/claude/settings-over.js');
   const { onSignIn } = await import('../agent/runtime/routing-env.js');
   return {

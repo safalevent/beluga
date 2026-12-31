@@ -390,7 +390,7 @@ The engine (projects, agents, terminals, friends) runs in the background on your
 
 Beluga's releases ask whether you'd share usage statistics: Off, Essential or On. Nothing is picked for you, and Skip is Off. A build from source never asks and never sends. [What each level sends](docs/telemetry.md), [privacy notice](docs/privacy.md); change it in Settings › General › Usage statistics.
 
-More: [how it works](docs/how-it-works.md) · [security](docs/security.md) · [external agents](docs/external-agents.md) · [peer-to-peer connections](docs/p2p.md) · [updates](docs/updates.md) · [every action and where it is](docs/parity.md) · [earnings](docs/earnings.md) · [usage statistics](docs/telemetry.md) · [privacy notice](docs/privacy.md)
+More: [make a plugin](docs/plugins.md) · [how it works](docs/how-it-works.md) · [security](docs/security.md) · [external agents](docs/external-agents.md) · [peer-to-peer connections](docs/p2p.md) · [updates](docs/updates.md) · [every action and where it is](docs/parity.md) · [earnings](docs/earnings.md) · [usage statistics](docs/telemetry.md) · [privacy notice](docs/privacy.md)
 
 ## Development
 
@@ -413,6 +413,7 @@ packages/mac/        the desktop app for macOS, Windows and Linux (React UI in s
 packages/companion/  the phone app
 src/                 the engine (core, friends network, agents, terminals) and the app's shared models (src/ui)
 docs/                guides and design notes
+examples/plugins/    Notes, the example plugin that comes with the app (see docs/plugins.md)
 ```
 
 ## Star History

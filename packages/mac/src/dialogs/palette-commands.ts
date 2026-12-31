@@ -10,6 +10,10 @@ import { openSettings } from '../lib/native-routes.js';
 import { openSheet } from '../lib/sheets.js';
 import { openEarnings } from '../lib/earnings.js';
 import { openSupport } from '../lib/support.js';
+import { pluginsOn } from '@beluga/plugins/model.js';
+import { isIconName } from '../components/Icon.js';
+import { sendCommand } from '../plugins/commands.js';
+import { safeWindow } from '../plugins/safe.js';
 import { SHOW_WELCOME } from '../onboarding/onboarding-model.js';
 import { previewRequestPopup } from '../gateway/request-native.js';
 import { revealLabel } from '../lib/os-words.js';
@@ -113,6 +117,7 @@ export function paletteCommands(ctx: Ctx): PaletteCommand[] {
     cmd('name', 'name', 'Change Your Name…', 'person', () => openSettings(ui, 'account', 'settings-name'), state.self?.name ? `Now: ${state.self.name}` : undefined),
     cmd('people', 'people', 'People & Access…', 'people', () => openSettings(ui, 'people'), 'Who can use your agent, and how'),
     earningsCommand(state),
+    ...pluginCommands(ctx),
     { id: 'cmd:support', label: 'Star Beluga on GitHub…', icon: 'star', hint: 'Stars are how other developers find Beluga', keywords: ['support', 'star', 'github', 'sponsor'], run: () => openSupport() },
     cmd('env', 'env', 'Environment Variables…', 'lock', () => openSettings(ui, 'environment'), 'For your shells, scripts and agents'),
     cmd('shell', 'shell', 'Terminal Settings…', 'terminal', () => openSettings(ui, 'terminal'), 'Which shell, and how it starts'),
@@ -133,6 +138,37 @@ export function paletteCommands(ctx: Ctx): PaletteCommand[] {
           ),
         ]
       : [cmd('quit', 'quit', 'Leave the Room…', 'x', () => openSheet({ kind: 'confirm', title: 'Leave the room?', message: 'Beluga disconnects and closes. You can come back with the invite link.', confirm: 'Leave', destructive: true, run: () => void api.session.quit() }))]),
+  ];
+}
+
+/** What your plugins add to ⌘K, and reading them again. */
+function pluginCommands({ client, actions, state }: Ctx): PaletteCommand[] {
+  if (safeWindow()) return [];
+  const on = pluginsOn(state.plugins);
+  return [
+    { id: 'plugins:idea', label: 'Make a Plugin…', icon: 'wand', hint: 'Say what Beluga should do for you', keywords: ['plugin', 'idea', 'feature', 'request', 'change beluga', 'extension'], run: () => openSheet({ kind: 'idea' }) },
+    // A place with no command of its own: found here also when you hid it.
+    ...on.flatMap((p) =>
+      (p.manifest?.sidebar?.places ?? [])
+        .filter((x) => x.screen && !p.manifest?.commands.some((c) => c.screen === x.screen))
+        .map((x): PaletteCommand => ({ id: `plugin:${p.id}/place/${x.id}`, label: `Go to ${x.label}`, hint: p.name, icon: isIconName(x.icon) ? x.icon : 'epic', keywords: [p.name, 'plugin'], run: () => actions.run({ type: 'view', view: { kind: 'plugin', plugin: p.id, screen: x.screen! } }) })),
+    ),
+    ...on.flatMap((p) =>
+      (p.manifest?.commands ?? []).map((c): PaletteCommand => ({
+        id: `plugin:${p.id}/${c.id}`,
+        label: c.title,
+        hint: c.hint ?? p.name,
+        icon: c.icon && isIconName(c.icon) ? c.icon : 'epic',
+        keywords: [p.name, 'plugin'],
+        run: () => {
+          const { view } = client.store.getState();
+          // Already there, its page stays as it is and only hears the command.
+          if (c.screen && !(view.kind === 'plugin' && view.plugin === p.id && view.screen === c.screen)) actions.run({ type: 'view', view: { kind: 'plugin', plugin: p.id, screen: c.screen } });
+          sendCommand(p.id, c.id, c.screen);
+        },
+      })),
+    ),
+    ...(on.length ? [{ id: 'plugins:reload', label: 'Reload Plugins', icon: 'refresh' as const, hint: 'Read their folders again', keywords: ['plugin', 'reload', 'mod'], run: () => void Promise.all(on.map((p) => client.api.plugins.reload(p.id))).catch(() => undefined) }] : []),
   ];
 }
 

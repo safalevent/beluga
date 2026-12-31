@@ -3,6 +3,7 @@ import type { WorkspaceController } from '../core/workspace-controller.js';
 import { commitDetail, historyFilters, log } from '../workspaces/history.js';
 import { plasticCommit, plasticFilters, plasticLabel, plasticLog } from '../workspaces/history-plastic.js';
 import { agentReview } from '../core/sentinel/plastic-port.js';
+import { gitProgram, installGit } from '../machines/git-install.js';
 import type { Args, Method } from './api.js';
 
 /** What each `git.*` method does (see git-api.ts). */
@@ -16,6 +17,8 @@ const ctl = (s: Session): WorkspaceController => {
 };
 
 export const GIT_HANDLERS = {
+  'git.program': () => gitProgram(),
+  'git.install': () => installGit(),
   'git.fetch': (s, projectId) => ctl(s).mainSync.fetch(projectId),
   'git.fetchIfStale': (s, projectId) => ctl(s).mainSync.fetchIfStale(projectId),
   'git.updateMain': (s, id) => {

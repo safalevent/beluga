@@ -18,14 +18,14 @@ afterEach(async () => {
 
 const TOKEN = 'a'.repeat(32);
 const ID = 'sub-aaaaaaaa';
-const PRIVATE = /Secret Client|sub-aaaaaaaa|Max 20x|"claude:main"|Only Theirs|env-hash/;
+const PRIVATE = /Secret Client|sub-aaaaaaaa|Max 20x|"claude:main"|@example\.com|Only Theirs|env-hash/;
 const MODELS = [{ value: 'theirs', label: 'Only Theirs', description: '' }];
 
 /** This computer's Beluga, with a subscription, and a door for your app elsewhere. */
 async function computer() {
   const store = new Store(initialState('room'));
   store.dispatch({ type: 'prefs', prefs: { subscriptions: { claude: { mainName: 'Secret Client main', extra: [{ id: ID, name: 'Secret Client' }], default: ID } }, subscriptionPicks: { 'mac:1': `claude:${ID}` } } });
-  store.dispatch({ type: 'subscription_state', states: { 'claude:main': { signedIn: true, models: MODELS, usage: { plan: 'Max 20x', updatedAt: 1 } } } });
+  store.dispatch({ type: 'subscription_state', states: { 'claude:main': { signedIn: true, email: 'maya@example.com', models: MODELS, usage: { plan: 'Max 20x', updatedAt: 1 } } } });
   const projects = (name: string) => [{ id: 'p', name, root: '/p', workspaces: [{ id: 'a', name: 'a', path: '/p/a', kind: 'worktree', createdAt: 0, subscription: `claude:${ID}`, envSnapshot: { '.env\0DB_PASSWORD': 'env-hash' }, envKept: { '.env': 'env-hash' } }] }] as unknown as Project[];
   store.dispatch({ type: 'projects', projects: projects('api') });
   const session = { store, intents: { subscribe: () => () => undefined }, attend: () => undefined, detach: () => undefined };
@@ -53,7 +53,7 @@ describe('your subscriptions on your other computers', () => {
     expect(JSON.stringify(theirs.store.getState())).not.toMatch(PRIVATE);
 
     c.store.dispatch({ type: 'prefs', prefs: { model: 'opus', subscriptions: { claude: { extra: [{ id: ID, name: 'Secret Client 2' }] } }, subscriptionPicks: { 'mac:2': `claude:${ID}` } } });
-    c.store.dispatch({ type: 'subscription_state', states: { [`claude:${ID}`]: { models: MODELS, usage: { plan: 'Max 20x', updatedAt: 2 } } } });
+    c.store.dispatch({ type: 'subscription_state', states: { [`claude:${ID}`]: { email: 'maya@example.com', models: MODELS, usage: { plan: 'Max 20x', updatedAt: 2 } } } });
     c.store.dispatch({ type: 'projects', projects: c.projects('renamed') });
     c.store.dispatch({ type: 'system', text: 'after', id: 'm1', ts: 1 });
     for (const screen of [mine, theirs]) await waitFor(() => screen.store.getState().log.some((l) => l.id === 'm1'));

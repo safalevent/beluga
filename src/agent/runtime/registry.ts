@@ -64,14 +64,15 @@ export async function otherRuntimes(signInEnv: SignInEnvOf = () => undefined, on
 /**
  * Every runtime that can say whether it's ready here, Claude Code included (BLG-507: signed in?),
  * asked all at once. One that fails to answer is left out (it keeps what it said before). `only`: just these,
- * as each one asked is a process or two started.
+ * as each one asked is a process or two started. Never whose account it is: these go to the pickers, the phone
+ * and your other computers.
  */
 export async function runtimeStatuses(deps: { readonly claude?: () => Promise<RuntimeStatus>; readonly others?: typeof otherRuntimes; readonly signInEnv?: SignInEnvOf; readonly only?: readonly string[] } = {}): Promise<Array<{ readonly id: RuntimeId } & RuntimeStatus>> {
   const [claude, others] = await Promise.all([
     deps.only && !deps.only.includes(claudeRuntime.id) ? undefined : (deps.claude ?? (() => claudeStatus({ signInEnv: deps.signInEnv?.(claudeRuntime.id) })))().catch(() => undefined),
     (deps.others ?? otherRuntimes)(deps.signInEnv, deps.only).catch(() => []),
   ]);
-  return [...(claude ? [{ id: claudeRuntime.id, ...claude }] : []), ...others];
+  return [...(claude ? [{ id: claudeRuntime.id, ...claude }] : []), ...others].map(({ email: _private, ...status }) => status);
 }
 
 /** How to sign in to a runtime, as a command for Terminal (Claude Code: `claude auth login`; Codex: `codex login`; OpenCode: `opencode auth login`, a model provider; Copilot: `copilot login`, your GitHub account; an ACP agent: its own, as its entry says (Antigravity: `agy`, which signs in with your Google account on its first start)); undefined for one with no sign-in. `its`: another subscription's variables. */

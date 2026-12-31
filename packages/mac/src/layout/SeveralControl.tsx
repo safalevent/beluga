@@ -108,7 +108,7 @@ export function SeveralControl({ chatId, worktrees, room }: { chatId: string; wo
       return ws && !ws.archived ? toolbarActions(state, ws).branch : undefined;
     };
     const go = (): void => void takeTogether({ client, chatId, step: next.step, label, targets, branchNow, mayRun: (id, x) => !waitsFor(x, holdsOf(client.store.getState(), id)), call: (id) => callStep(api, id, next.step.id, method) });
-    if (next.step.id === 'merge_pr' || next.step.id === 'merge_auto' || next.step.id === 'land') askSlackFirst(client, next.ids, label, go);
+    if (next.step.id === 'merge_pr' || next.step.id === 'merge_auto' || next.step.id === 'land') askSlackFirst(client, next.ids, go);
     else go();
   };
   const held = holdsToRun(step?.id) && !busy && !why;

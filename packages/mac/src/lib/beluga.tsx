@@ -74,7 +74,18 @@ export class UiStore {
    * sidebar's to the window (machines/pane-model.ts WINDOW_UI_KEYS).
    */
   constructor(private readonly outer?: UiStore) {
-    outer?.subscribe(() => this.emit());
+    this.attach();
+  }
+
+  private off: (() => void) | undefined;
+  /** Hears the window's own (again). */
+  attach(): void {
+    this.off ??= this.outer?.subscribe(() => this.emit());
+  }
+  /** The pane is gone: the window's store keeps nothing of it. */
+  dispose(): void {
+    this.off?.();
+    this.off = undefined;
   }
 
   /** The window's own (this one, unless it's a pane's). */

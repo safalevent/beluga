@@ -60,7 +60,11 @@ export function useAgents(): { rows: AgentRow[]; checking: boolean; checked: boo
   useEffect(() => (awaiting ? everyWhileShown(oneAtATime(() => look(true)), AGENT_RECHECK_MS) : undefined), [awaiting, look]);
   const act = (row: AgentRow): void => {
     if (row.fix === 'sign_in') void api.workbench.agentSignIn(row.id);
-    else if (row.fix === 'install' && INSTALLS[row.id]) void openExternal(INSTALLS[row.id]!.page);
+    else if (row.fix === 'install' && INSTALLS[row.id]) {
+      const page = (): void => void openExternal(INSTALLS[row.id]!.page);
+      // Windows: its own installer, in a console. Elsewhere, or when that can't open: its page.
+      void api.workbench.agentInstall(row.id).then((opened) => opened || page(), page);
+    }
     else if (row.fix === 'set_up') {
       ui.patch({ settings: 'agents' });
       setTimeout(() => document.getElementById(LOCAL_MODELS_ID)?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 120);

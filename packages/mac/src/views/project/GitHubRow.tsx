@@ -1,3 +1,5 @@
+import { installCommand } from '@beluga/shared/agent-installs.js';
+import { COMPUTER } from '@beluga/shared/assistant.js';
 import { useEffect, useState } from 'react';
 import type { GitHubRepo } from '@beluga/workspaces/github.js';
 import type { ActionItem } from '../../components/SpecMenu.js';
@@ -26,8 +28,8 @@ export function ConnectGitHub({ onCheck, onClose }: { onCheck: () => Promise<boo
     >
       <div className={s.ghSteps}>
         <div>
-          <div className={s.ghStepTitle}>1. Install it <span>· needs Homebrew</span></div>
-          <CommandLine command="brew install gh" />
+          <div className={s.ghStepTitle}>1. Install it {COMPUTER === 'windows' ? null : <span>· needs Homebrew</span>}</div>
+          <CommandLine command={installCommand('gh')} />
         </div>
         <div>
           <div className={s.ghStepTitle}>2. Sign in to GitHub <span>· it opens your browser</span></div>

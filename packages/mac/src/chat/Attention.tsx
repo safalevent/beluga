@@ -6,6 +6,7 @@ import { TRUST_INFO } from '@beluga/core/trust.js';
 import { defaultAgentOf } from '@beluga/protocol.js';
 import { Icon } from '../components/Icon.js';
 import { Button, Dot, Tip, cx } from '../components/ui.js';
+import { foldedStart } from '../lib/fold-text.js';
 import { useActions } from '../lib/actions.js';
 import { AtHome, useApp, useBeluga, useUi } from '../lib/beluga.js';
 import { agentName } from '../lib/agent-words.js';
@@ -161,19 +162,15 @@ export function FactoryAsksHere({ channel }: { channel: string }) {
   );
 }
 
-/** Longer than this, an approval's command shows its first line, and "Show all" opens the rest. */
-const SHORT_DETAIL = 160;
-
 /** Exactly what the approval would touch (a path, a command): short, so the words above it are what you read first. */
 function Detail({ text }: { text: string }) {
   const [open, setOpen] = useState(false);
-  const firstLine = text.split('\n')[0] ?? '';
-  const long = text.length > SHORT_DETAIL || text.includes('\n');
-  const shown = open || !long ? text : `${firstLine.slice(0, SHORT_DETAIL)}…`;
+  const start = foldedStart(text);
+  const shown = open || !start ? text : start;
   return (
     <div className={s.detailWrap}>
       <pre className={`${s.detail} selectable`}>{shown}</pre>
-      {long ? (
+      {start ? (
         <button type="button" className={s.moreButton} aria-expanded={open} onClick={() => setOpen(!open)}>
           {open ? 'Show less' : 'Show all'}
           <Icon name={open ? 'chevronUp' : 'chevronDown'} size={10} />
@@ -385,7 +382,7 @@ function useOverflows(ref: React.RefObject<HTMLElement | null>, text: string | u
 }
 
 function useOpens(): (channel: string) => boolean {
-  const places = useApp((st) => ({ projects: st.projects, shared: st.shared, network: st.network, plans: st.plans, board: st.board, prefs: st.prefs }), sameFields);
+  const places = useApp((st) => ({ projects: st.projects, shared: st.shared, network: st.network, plans: st.plans, board: st.board, prefs: st.prefs, plugins: st.plugins }), sameFields);
   return useMemo(() => (channel: string) => Boolean(macNoticeTarget(places, channel)), [places]);
 }
 

@@ -76,6 +76,8 @@ export interface ToolDeps {
   readonly cardKeepMs?: number;
   /** A call of this grant was refused, for this reason. */
   readonly denied?: (grant: Grant, denial: Denial) => void;
+  /** The owner settled this for good when they let this caller in (a plugin that was turned on): no card, by rule. Never for ask-once. */
+  readonly settled?: (grant: Grant) => boolean;
   /** Beluga is still loading its projects: every tool would answer from an empty list. */
   readonly starting?: () => boolean;
 }
@@ -179,7 +181,7 @@ async function gatedCall(def: ExternalToolDef, args: Record<string, unknown>, gr
   let decidedBy: 'rule' | 'person' = 'rule';
   const perProject = decision.outcome === 'ask-project' ? resolved.project : undefined;
   const key = `${grant.id} ${def.name}${resolved.alwaysAs ? `:${resolved.alwaysAs}` : ''}${perProject ? ` project:${perProject.id}` : ''}`;
-  if (decision.outcome !== 'allow' && !((decision.outcome === 'ask' || perProject) && deps.always.has(key))) {
+  if (decision.outcome !== 'allow' && !((decision.outcome === 'ask' || perProject) && (deps.always.has(key) || deps.settled?.(grant)))) {
     const once = decision.outcome === 'ask-once';
     const always = perProject ? ` (Always: for ${perProject.name}, until Beluga quits)` : '';
     const ask = (signal: AbortSignal): Promise<AskAnswer> => deps.ask(`${grant.name} wants to ${resolved.wants ?? `use ${def.name}`}${always}`, resolved.detail ?? cardDetail(target, args), once, { agentId: grant.id, agent: grant.name, ...(resolved.whole ? { whole: true as const } : {}), ...(target.startsWith(CHAT_TARGET) ? { chatId: target.slice(CHAT_TARGET.length) } : {}) }, signal).catch(() => 'no' as const);

@@ -1,0 +1,478 @@
+/* What plugins draw in the window (docs/plugins.md): their pages' frames, and what Beluga says around them. */
+.screen {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  overflow: clip;
+}
+/* A page, under what Beluga asks about it. */
+.withStrip {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  height: 100%;
+}
+.withStrip > .screen {
+  min-height: 0;
+}
+.shareStrip {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px 8px 14px;
+  border-bottom: 0.5px solid var(--hairline);
+  background: var(--bg-raised);
+}
+.shareStrip > svg {
+  flex: none;
+  color: var(--text-2);
+}
+.shareText {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  padding-left: 4px;
+}
+.shareTitle {
+  font-weight: 500;
+}
+.shareDetail {
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: 0.88rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A plugin's page, and the chat that changes it beside it (PluginBuilder.tsx). */
+.split {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+}
+.builder {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: clamp(320px, 36%, 440px);
+  min-height: 0;
+  border-left: 0.5px solid var(--hairline);
+  background: var(--bg);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .builder {
+    animation: chatIn var(--dur) var(--ease-out);
+  }
+}
+.builderHead {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 40px;
+  padding: 0 8px 0 14px;
+  border-bottom: 0.5px solid var(--hairline);
+}
+.builderHead strong {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.builderStrip {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px 6px 14px;
+  border-bottom: 0.5px solid var(--hairline);
+  color: var(--warn);
+}
+.frame {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  /* No white flash before the page has the theme's colours. */
+  opacity: 0;
+  color-scheme: inherit;
+}
+.frame[data-ready] {
+  opacity: 1;
+}
+/* Beluga's chat over the spot a page keeps for it (page-parts.tsx). */
+.chatAt {
+  position: absolute;
+  z-index: 1;
+  /* All of it inside the page, whatever the page asks for. */
+  --left: clamp(0px, var(--x), max(0px, 100% - 260px));
+  --top: clamp(0px, var(--y), max(0px, 100% - 220px));
+  top: var(--top);
+  left: var(--left);
+  display: flex;
+  width: min(var(--w), 100% - var(--left));
+  height: min(var(--h), 100% - var(--top));
+  overflow: hidden;
+  background: var(--bg);
+}
+.chatAt[data-unseen] {
+  display: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .chatAt {
+    animation: chatIn var(--dur) var(--ease-out);
+  }
+}
+@keyframes chatIn {
+  from {
+    opacity: 0;
+  }
+}
+/* A dialog or a menu of the page is over the spot: the chat goes behind the page, seen through it. */
+.chatAt[data-under] {
+  z-index: 0;
+}
+.screen:has(> .chatAt[data-under]) > .frame {
+  position: relative;
+  z-index: 1;
+}
+.chatAt:not([data-still]) {
+  pointer-events: none;
+}
+.chat {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  --chat-max: 100%;
+}
+.voiceAt {
+  position: absolute !important;
+  z-index: 2;
+  box-shadow: 0 0 0 0.5px var(--hairline-strong);
+  color: var(--text);
+  pointer-events: none;
+}
+.voiceKeys {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  max-width: calc(100% - 12px);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  pointer-events: auto;
+}
+.voiceHint {
+  color: var(--text-3);
+  font-size: 0.86rem;
+}
+/* The page has no field that shows them: the end of what you said. */
+.voiceWords {
+  display: flex;
+  justify-content: flex-end;
+  overflow: hidden;
+  max-width: 420px;
+  color: var(--text-2);
+  font-size: 0.86rem;
+  white-space: nowrap;
+}
+.voiceDeaf {
+  color: var(--warn);
+  font-size: 0.86rem;
+}
+.menuAt {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+}
+.background {
+  position: fixed;
+  width: 1px;
+  height: 1px;
+  border: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+.list {
+  flex: 1;
+  min-height: 0;
+}
+.section {
+  margin: 0 4px;
+}
+/* A page's tabs in the toolbar (PluginToolbar.tsx): they come in once its page is there. */
+.tabs {
+  animation: tabsIn var(--dur) var(--ease-out);
+}
+@keyframes tabsIn {
+  from {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+}
+/* A page's button in the toolbar: at work, waiting for you, open. */
+.tool {
+  /* Not inline: its line would make room under it, and the words sat low. */
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.toolOn {
+  background: var(--bg-selected);
+}
+/* The project in the toolbar, as a button (ScreenTitle.tsx). */
+.project {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 28px;
+  margin-right: 8px;
+  padding: 0 8px 0 5px;
+  border-radius: 7px;
+  font-weight: 600;
+}
+.project:hover {
+  background: var(--bg-hover);
+}
+.project svg {
+  color: var(--text-3);
+}
+.note {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 100%;
+  padding: 32px;
+  text-align: center;
+}
+.noteTitle {
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+.noteText {
+  max-width: 440px;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.noteActions,
+.picks {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  max-width: 520px;
+  margin-top: 8px;
+}
+.says {
+  max-width: 480px;
+  color: var(--text-3);
+  font-size: 0.9rem;
+}
+.says p {
+  max-height: 200px;
+  margin: 8px 0 0;
+  overflow: auto;
+  text-align: left;
+  white-space: pre-wrap;
+  user-select: text;
+}
+.ownIcon {
+  display: block;
+  background: currentColor;
+  mask: var(--plugin-icon) center / contain no-repeat;
+}
+.mark {
+  flex: none;
+  border-radius: 6px;
+  object-fit: contain;
+}
+.markEmpty {
+  display: grid;
+  flex: none;
+  place-items: center;
+  color: var(--text-2);
+}
+/* A window without plugins (Help › Reload Without Plugins). */
+.safe {
+  position: fixed;
+  z-index: 40;
+  bottom: 16px;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 8px 8px 14px;
+  border-radius: 10px;
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-pop);
+  transform: translateX(-50%);
+}
+
+/* ---- Settings › Plugins: a plugin and your projects' teams */
+.teamRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 16px 10px 56px;
+}
+.teamRow > span:first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+/* ---- Settings › Plugins */
+.lead {
+  margin: 0 0 16px 4px;
+  color: var(--text-2);
+}
+.item + .item {
+  border-top: 0.5px solid var(--hairline);
+}
+.itemRow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 10px 16px;
+}
+.itemText {
+  flex: 1;
+  min-width: 0;
+}
+.itemName {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  font-weight: 500;
+}
+.version {
+  color: var(--text-3);
+  font-size: 0.82rem;
+  font-weight: 400;
+}
+.itemDetail {
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: 0.88rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.warn {
+  color: var(--warn);
+}
+.tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.problems {
+  padding: 0 16px 14px 56px;
+}
+.log {
+  max-height: 220px;
+  margin: 0;
+  overflow: auto;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--code-bg);
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  user-select: text;
+}
+.empty {
+  padding: 20px 16px;
+  color: var(--text-3);
+}
+.drop {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+.bar {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 20px;
+}
+/* Where its place is, under the plugin's row and in line with its name. */
+.spot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 16px 12px 56px;
+  color: var(--text-2);
+}
+.preview {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  padding: 16px;
+}
+.previewText {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+.previewTitle {
+  font-weight: 500;
+}
+.ideaNote {
+  margin: 0;
+  color: var(--text-2);
+}
+/* The consent sheet. */
+.can {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.can li {
+  display: flex;
+  gap: 10px;
+  padding: 10px 0;
+}
+.can li + li {
+  border-top: 0.5px solid var(--hairline);
+}
+.can svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--text-2);
+}
+.can .full svg {
+  color: var(--warn);
+}
+.canTitle {
+  font-weight: 500;
+}
+.canDetail {
+  color: var(--text-2);
+}
+.trust {
+  margin: 12px 0 0;
+  color: var(--text-2);
+}
+.commands {
+  margin: 6px 0 0;
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+  overflow-wrap: anywhere;
+  user-select: text;
+}

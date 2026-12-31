@@ -1,3 +1,4 @@
+import { GH_SETUP, installCommand, isInstallId } from '../shared/agent-installs.js';
 import { LOCAL_AGENT_PREFIX } from '../shared/local-endpoints.js';
 import { namingFor } from '../shared/naming.js';
 import { extraWhy } from '../shared/copy-choice.js';
@@ -10,7 +11,8 @@ import { type PtyProcess, type TerminalManager, defaultShell, installedMonoFonts
 import { type ShellChoice, commandArgs, shellArgs } from '../shared/shells.js';
 import type { EnvPlace } from './env-vars.js';
 import { type OsCommand, spawnOptions, systemOpen } from './os-open.js';
-import { shPlace, shQuote as shWord, signInScript } from './sign-in-script.js';
+import { refreshWindowsPath } from './windows-path.js';
+import { installScript, shPlace, shQuote as shWord, signInScript } from './sign-in-script.js';
 import { settingsArgs } from '../agent/runtime/claude/settings-over.js';
 import { ROUTING_NAMES } from '../agent/runtime/routing-env.js';
 import { hasSubscriptions } from '../shared/subscriptions.js';
@@ -58,6 +60,7 @@ import { type Excerpt, readExcerpt } from '../workspaces/excerpt.js';
 import { openCode } from '../workspaces/open-code.js';
 import type { WorkspaceController } from './workspace-controller.js';
 import type { Intent } from './intents.js';
+import { ChatPrs, type ChatPrsDeps } from './chat-prs.js';
 import { actingVia } from './acting-agent.js';
 import { currentAsker } from './client-context.js';
 import { type TrustLevel, externalRequester, trustOf } from './trust.js';
@@ -118,6 +121,8 @@ export interface WorkbenchDeps {
   readonly hasProgram?: (name: string) => boolean;
   /** Start a program, detached (injected in tests: the Linux terminal Sign In starts). */
   readonly startProgram?: (command: OsCommand) => void;
+  /** Looking up the pull requests chats work on (injected in tests). */
+  readonly chatPrs?: Pick<ChatPrsDeps, 'look' | 'numberOfRun'>;
   /** Look for a pull request (injected in tests). */
   readonly findPr?: (dir: string, branch: string) => Promise<PullRequest | undefined>;
   /** A repository's recent PRs by branch, in one call (injected in tests; without it, with an injected findPr, PRs are looked up one by one). */
@@ -447,6 +452,7 @@ export class Workbench {
    * them (Settings › Environment) the ones still running are marked for a restart.
    */
   private readonly started = new Map<string, { place: EnvPlace; env: string }>();
+  private chatPrsLook?: ChatPrs;
   private prsSeeded = false;
   /** Worktrees you asked Claude to open a PR for: their PR appearing is worth a notification. */
   private readonly prAsked = new Set<string>();
@@ -492,6 +498,18 @@ export class Workbench {
 
   constructor(private readonly deps: WorkbenchDeps) {
     this.setupRuns = new SetupRuns({ get: (id) => deps.store.getState().setup[id], set: (id, run) => this.setSetup(id, run) });
+  }
+
+  /** The existing pull requests your chats work on (BLG-1964). */
+  private get chatPrs(): ChatPrs {
+    return (this.chatPrsLook ??= new ChatPrs({
+      store: this.deps.store,
+      manager: this.manager,
+      // Merged, but GitHub hasn't said the merge commit yet: the pipeline runs on it, so it is asked again.
+      cadence: (pr, now) => (pr?.state === 'MERGED' && !pr.mergeCommit ? PR_FAST_MS : prCadence(pr, undefined, now)),
+      now: () => this.now(),
+      ...this.deps.chatPrs,
+    }));
   }
 
   private get manager(): WorkspaceManager {
@@ -645,7 +663,7 @@ export class Workbench {
       return;
     }
     if (this.deps.store.getState().gh === false) {
-      this.deps.toast('Install the GitHub CLI first: brew install gh, then gh auth login', 'warn');
+      this.deps.toast(`Install the GitHub CLI first: ${GH_SETUP}`, 'warn');
       return;
     }
     const project = this.manager.list.find((p) => p.id === ws.projectId);
@@ -1566,6 +1584,7 @@ export class Workbench {
     // Without gh (missing, or not known yet): only cnb.cool's and Azure DevOps's pull requests, through the host's API.
     const cnbOnly = this.deps.store.getState().gh !== true;
     if (cnbOnly && !this.manager.list.some((p) => prsWithoutGh(p))) return;
+    if (!cnbOnly && reason !== 'push') void this.chatPrs.tick(reason === 'focus');
     if (!this.prsSeeded || this.polling) {
       // Another tick comes in a few seconds; focus and push are asked once, so they wait their turn.
       if (reason !== 'tick' && !this.pollQueue.some((q) => q.reason === reason && q.id === id)) this.pollQueue.push({ reason, ...(id ? { id } : {}) });
@@ -2724,6 +2743,8 @@ export class Workbench {
   }
 
   private async lookAtRuntimes(only?: readonly string[]): Promise<void> {
+    // Installed since Beluga started: its folder is on Windows' PATH, not on Beluga's yet.
+    await refreshWindowsPath();
     const found = await this.deps.runtimeStatus?.(only).catch(() => undefined);
     this.runtimeWait = only ? Math.min(this.runtimeWait * 2, RUNTIME_RECHECK_MAX_MS) : RUNTIME_RECHECK_MS;
     if (!found?.length) return this.recheckRuntimes();
@@ -2782,6 +2803,16 @@ export class Workbench {
       const terminal = { ...script.terminal, args: script.terminal.args.map((a) => (a === '{file}' ? file : a)) };
       (this.deps.startProgram ?? startDetached)(terminal);
     } else this.deps.open(file);
+    return true;
+  }
+
+  /** Install an agent's CLI on Windows with its maker's own command, in a console window → whether it opened (elsewhere, and for one with no command, it doesn't: the app opens its page). */
+  async agentInstall(id: string): Promise<boolean> {
+    if ((this.deps.platform ?? process.platform) !== 'win32' || !isInstallId(id) || !this.deps.open) return false;
+    const script = installScript(id, installCommand(id, 'windows'));
+    const file = path.join(os.tmpdir(), script.name);
+    await writeFile(file, script.content);
+    this.deps.open(file);
     return true;
   }
 

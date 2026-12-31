@@ -4,6 +4,7 @@ import { checkKey, deployLive, deployWords, timeLeft } from '@beluga/core/ci/dep
 import { type GhJob, durationWords, runTone, statusWords } from '@beluga/core/ci/model.js';
 import { issueForWorkspace } from '@beluga/core/board/model.js';
 import type { PullRequest } from '@beluga/core/work-store.js';
+import { findWorkspace } from '@beluga/ui/workspace-models.js';
 import { Button, IconButton, cx } from '../components/ui.js';
 import { RunMark } from '../ci/parts.js';
 import { useCiActions, useNow } from '../ci/use-ci.js';
@@ -47,6 +48,7 @@ export function DeployPanel({ wsId, deploy, pr, projectId, into, close, refresh 
   const now = useNow(live);
   const left = timeLeft(deploy, now);
   const a = useCiActions();
+  const isWorktree = useApp((st) => findWorkspace(st.projects, wsId)?.kind === 'worktree');
   const issue = useApp((st) => issueForWorkspace(st.board, wsId));
   const { open: openTask } = useTaskActions();
   // Follows the stage that matters until you pick one.
@@ -127,9 +129,16 @@ export function DeployPanel({ wsId, deploy, pr, projectId, into, close, refresh 
       <footer className={d.foot}>
         {deploy.phase === 'failed' ? (
           <>
-            <Button variant="primary" icon="claude" onClick={() => (close(), askBeforeWork(wsId, 'investigate_deploy'))} data-deploy-investigate>
-              Fix Deploy…
-            </Button>
+            {/* The fix is made in the pull request's worktree: a chat that only merged it has none. */}
+            {isWorktree ? (
+              <Button variant="primary" icon="claude" onClick={() => (close(), askBeforeWork(wsId, 'investigate_deploy'))} data-deploy-investigate>
+                Fix Deploy…
+              </Button>
+            ) : runId ? (
+              <Button icon="pulse" onClick={() => (close(), a.openRun(projectId, failedRuns[0]?.id ?? runId))}>
+                Open Run
+              </Button>
+            ) : null}
             {failedRuns.length ? (
               <Button icon="refresh" onClick={() => failedRuns.forEach((r) => void a.rerun(projectId, r.id, true))}>
                 Re-run Failed

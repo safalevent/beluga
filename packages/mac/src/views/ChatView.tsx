@@ -7,7 +7,7 @@ import { ChatLog } from '../chat/ChatLog.js';
 import { Composer } from '../chat/Composer.js';
 import { Button, Empty, EmptyActions } from '../components/ui.js';
 import { useActions } from '../lib/actions.js';
-import { useState } from 'react';
+import { useContext, useState } from 'react';
 import { findWorkspace } from '@beluga/ui/workspace-models.js';
 import type { Workspace } from '@beluga/workspaces/types.js';
 import { toast, useApp, useBeluga } from '../lib/beluga.js';
@@ -20,7 +20,9 @@ import { SharedStrip } from '../layout/PeopleHere.js';
 import { EnvStrip } from './project/EnvAsks.js';
 import { TaskStrip } from '../tasks/TaskStrip.js';
 import { DrivenStrip } from '../chat/DrivenStrip.js';
+import { ChatPrStrip } from '../chat/ChatPrStrip.js';
 import { PrStrip } from '../chat/PrStrip.js';
+import { InPlugin } from '../plugins/code-refs.js';
 import { PlanStrip } from '../plans/PlanStrip.js';
 import { useWorktreeFlag } from './worktree-info-state.js';
 import { AskBanner, useChangeWords } from '../chat/AskBanner.js';
@@ -144,6 +146,8 @@ export function ChatView() {
   // A chat's worktree: the chat its conversation is in, archived or not.
   const ofChat = useApp((st) => (ws?.kind === 'worktree' && ws.chat ? findWorkspace(st.projects, ws.chat) : undefined));
   const change = useChangeWords();
+  // In a plugin's page you may be writing in the page: the box waits for your click.
+  const inPlugin = useContext(InPlugin);
   // Another device's work, watch-only here (BLG-1342): no starters to send.
   const asked = useAskedPage();
   const draftWords = useDraftWords(view.kind === 'draft_worktree' ? view.projectId : undefined);
@@ -152,7 +156,7 @@ export function ChatView() {
       projectName ? (
         <Empty icon="eye" title={`Ask about ${projectName}`} detail={`Your agent reads the main folder and answers. ${change}`} />
       ) : (
-        <Empty icon="chat" title="A new chat with your agent" detail="Nothing is created until you send your first message." />
+        <Empty icon={inPlugin?.empty ? 'wand' : 'chat'} title={inPlugin?.empty?.title ?? 'A new chat with your agent'} detail={inPlugin?.empty?.detail ?? 'Nothing is created until you send your first message.'} />
       )
     ) : ofChat ? (
       <OfChat chat={ofChat} />
@@ -193,6 +197,7 @@ export function ChatView() {
       {view.kind === 'workspace' ? <TaskStrip workspaceId={view.id} /> : null}
       {view.kind === 'workspace' ? <DrivenStrip workspaceId={view.id} /> : null}
       {view.kind === 'workspace' ? <PrStrip workspaceId={view.id} /> : null}
+      {view.kind === 'workspace' ? <ChatPrStrip chatId={view.id} /> : null}
       {view.kind === 'workspace' ? <SharedStrip wsId={view.id} /> : null}
       {view.kind === 'workspace' ? <EnvStrip workspaceId={view.id} /> : null}
       {/* Its own terminal driving it: the banner below says so (not a Claude Code session beside it). */}
@@ -205,7 +210,7 @@ export function ChatView() {
       <Attention planInChat />
       {channel === 'draft' ? null : <WaitingToSend channel={channel} />}
       {channel === 'draft' ? null : <TriageLine channel={channel} />}
-      {driving && view.kind === 'workspace' ? <DrivingBanner wsId={view.id} /> : ofChat && !ofChat.archived ? null : <Composer />}
+      {driving && view.kind === 'workspace' ? <DrivingBanner wsId={view.id} /> : ofChat && !ofChat.archived ? null : <Composer autoFocus={!inPlugin} />}
     </div>
   );
   // The terminal is in the right panel or the drawer under the center (layout/panel), not beside the chat.

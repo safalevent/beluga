@@ -62,6 +62,16 @@ export function findLinuxTerminal(has: (name: string) => boolean = onPath): (typ
 }
 
 /**
+ * Install on Windows: a batch file running the maker's own install command (shared/agent-installs.ts) in
+ * a console, shown first and kept open so what it said can be read. What cmd reads as its own (|) is
+ * only ever inside the command's quotes.
+ */
+export const installScript = (id: string, command: string): SignInScript => ({
+  name: `beluga-install-${id.replace(/[^\w-]/g, '')}.cmd`,
+  content: ['@echo off', 'chcp 65001 >nul', 'cls', `echo ${command}`, 'echo.', command, 'echo.', `echo ${DONE}`, 'pause', ''].join('\r\n'),
+});
+
+/**
  * The sign-in script for `platform` (BLG-1176, issue #692): it runs the agent's own sign-in in a
  * console window and waits there, so the person reads what it said before going back to Beluga.
  * - macOS: a `.command` file, which Terminal runs when it's opened.

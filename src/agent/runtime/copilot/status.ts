@@ -1,10 +1,10 @@
 import os from 'node:os';
 import type { ConfigOption, SessionResponse } from '../opencode/acp.js';
 import type { RuntimeStatus } from '../types.js';
-import { type CopilotConnect, copilotArgs, findCopilot, spawnCopilot } from './connection.js';
+import { COPILOT_INSTALL, type CopilotConnect, copilotArgs, findCopilot, spawnCopilot } from './connection.js';
 import { dropCopilotSession } from './sessions.js';
 
-export const COPILOT_MISSING = 'Install GitHub Copilot CLI: brew install --cask copilot-cli, or npm i -g @github/copilot';
+export const COPILOT_MISSING = `Install GitHub Copilot CLI: ${COPILOT_INSTALL}`;
 export const COPILOT_SIGN_IN = 'Run copilot login in Terminal to sign in with your GitHub account';
 export const COPILOT_NO_ACCESS = 'Your GitHub account has no Copilot here: turn on Copilot Free (or a plan) at github.com/settings/copilot';
 

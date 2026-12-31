@@ -24,6 +24,26 @@ import s from './dictation.module.css';
 
 const reduced = (): boolean => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+/** Esc, and the check that takes the words. */
+export function VoiceKeys({ kind, send, onStop }: { readonly kind: DictationState['kind']; /** They're sent right away. */ readonly send?: boolean; readonly onStop: () => void }) {
+  const ready = kind === 'listening';
+  const does = send === undefined ? 'Write it in' : send ? 'Send it' : `Write it in · ${chordLabel('Cmd+Enter')} sends it`;
+  return (
+    <span className={s.controls} data-voice-keep="">
+      <Tip label="Stop" keys="esc">
+        <button type="button" className={s.esc} aria-label="Stop" onMouseDown={(e) => e.preventDefault()} onClick={onStop}>
+          esc
+        </button>
+      </Tip>
+      <Tip label={ready ? does : kind === 'writing' ? 'Writing down the last of it…' : 'Getting ready…'} {...(ready ? { keys: '↩' } : {})}>
+        <button type="button" className={s.check} aria-label={send ? 'Send it' : 'Write it in'} disabled={!ready} onMouseDown={(e) => e.preventDefault()} onClick={() => void finishDictation()}>
+          {ready ? <Icon name="check" size={14} /> : <span className={s.dots}><i /><i /><i /></span>}
+        </button>
+      </Tip>
+    </span>
+  );
+}
+
 export function MicButton({ box }: { readonly box: React.RefObject<HTMLTextAreaElement | null> }) {
   const d = useDictation();
   const prefs = usePrefs();
@@ -31,22 +51,8 @@ export function MicButton({ box }: { readonly box: React.RefObject<HTMLTextAreaE
   const soon = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const keys = prefs.voiceShortcut ? accelLabel(prefs.voiceShortcut) : undefined;
   if (d.kind !== 'off' && dictatingInto(box.current)) {
-    const ready = d.kind === 'listening';
-    return (
-      // Send and what's beside it wait while you talk (dictation.module.css): the check has their place.
-      <span className={s.controls} data-voice-keep="">
-        <Tip label="Stop" keys="esc">
-          <button type="button" className={s.esc} aria-label="Stop" onMouseDown={(e) => e.preventDefault()} onClick={stopDictation}>
-            esc
-          </button>
-        </Tip>
-        <Tip label={ready ? (prefs.voiceSend ? 'Send it' : `Write it in · ${chordLabel('Cmd+Enter')} sends it`) : d.kind === 'writing' ? 'Writing down the last of it…' : 'Getting ready…'} {...(ready ? { keys: '↩' } : {})}>
-          <button type="button" className={s.check} aria-label={prefs.voiceSend ? 'Send it' : 'Write it in'} disabled={!ready} onMouseDown={(e) => e.preventDefault()} onClick={() => void finishDictation()}>
-            {ready ? <Icon name="check" size={14} /> : <span className={s.dots}><i /><i /><i /></span>}
-          </button>
-        </Tip>
-      </span>
-    );
+    // Send and what's beside it wait while you talk (dictation.module.css): the check has their place.
+    return <VoiceKeys kind={d.kind} send={prefs.voiceSend} onStop={stopDictation} />;
   }
   return (
     <Tip label={`Speak instead of typing${keys ? ` · hold ${keys} to talk` : ''}`} {...(keys ? { keys } : {})}>
@@ -232,7 +238,7 @@ function useItsWords(box: RefObject<HTMLTextAreaElement | null>, shown: boolean)
 const textOf = (d: DictationState): string => (d.kind === 'listening' || d.kind === 'writing' ? joinPhrases(d.phrases.map((p) => p.text ?? (p.status === 'failed' ? '…' : ''))) : '');
 
 /** The microphone gives nothing at all (unplugged, muted by the system): said, or you'd talk for nothing. */
-function useDeaf(listening: boolean): boolean {
+export function useDeaf(listening: boolean): boolean {
   const [deaf, setDeaf] = useState(false);
   useEffect(() => {
     if (!listening) return setDeaf(false);

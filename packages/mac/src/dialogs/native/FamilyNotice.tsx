@@ -6,7 +6,7 @@ import { type DeleteLoss, type DeletePlan, stuckInArchive } from '@beluga/worksp
 import { findWorkspace } from '@beluga/ui/workspace-models.js';
 import { useApi, useApp } from '../../lib/beluga.js';
 import { sameDeep } from '../../lib/stable.js';
-import { useSlackOffer } from '../../lib/slack-offer.js';
+import { type EndRun, useAskSlack } from '../../lib/slack-offer.js';
 import { threadFamily } from '../../lib/thread-family.js';
 import { count } from './pick.js';
 import s from './menus.module.css';
@@ -16,10 +16,12 @@ export const DELETE_CHECK_MS = 10_000;
 
 /** What goes with the picked chats: a plain statement, as it's no choice (core/threads/family.ts). */
 export interface FamilyNotice {
-  /** With the offer of a summary for a Slack thread, when one of them came from Slack. */
   readonly box: ReactElement | null;
-  /** Call right before the archive or the delete: it keeps what was picked about the Slack summary. */
-  readonly answer: () => void;
+  /**
+   * Call once the dialog is confirmed: when one of them came from Slack, `close` it and ask about a
+   * summary in a dialog of its own, then `run`. Else `run` at once (it closes the dialog itself).
+   */
+  readonly ask: (close: () => void, run: EndRun) => void;
   /** Deleting their threads loses work (uncommitted files, commits pushed nowhere), or Beluga could not tell. */
   readonly loses: boolean;
   /** What to call them: "threads", "worktrees"… */
@@ -42,19 +44,11 @@ export interface FamilyNotice {
  */
 export function useFamilyNotice(picked: string | readonly string[], action: 'archive' | 'delete', own = false): FamilyNotice {
   const notice = useThreadsNotice(picked, action, own);
-  const slack = useSlackOffer(typeof picked === 'string' ? [picked] : picked, action);
-  const box = slack.box ? (
-    <>
-      {notice.box}
-      {slack.box}
-    </>
-  ) : (
-    notice.box
-  );
-  return { ...notice, box, answer: slack.answer };
+  const ask = useAskSlack(typeof picked === 'string' ? [picked] : picked, action);
+  return { ...notice, ask };
 }
 
-function useThreadsNotice(picked: string | readonly string[], action: 'archive' | 'delete', own = false): Omit<FamilyNotice, 'answer'> {
+function useThreadsNotice(picked: string | readonly string[], action: 'archive' | 'delete', own = false): Omit<FamilyNotice, 'ask'> {
   const family = useApp((st) => {
     const f = threadFamily(st, picked, action);
     const named = (ids: readonly string[]) => ids.flatMap((id) => findWorkspace(st.projects, id) ?? []).map((w) => ({ id: w.id, name: w.name, worktree: w.kind === 'worktree', live: w.kind === 'worktree' && !w.archived, changed: w.kind === 'worktree' && !w.plasticTask?.pendingMode ? (w.status?.changed ?? 0) : 0, plastic: Boolean(w.plasticTask), stuck: stuckInArchive(w), inChat: w.chat !== undefined }));

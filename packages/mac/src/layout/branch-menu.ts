@@ -46,7 +46,7 @@ function mergePr(env: StepEnv, wsId: string, step: BranchStep, how: MergeMethod,
   env.setMethod(how);
   rememberMethod(how);
   // GitHub's new state shows here; a merge that didn't go says why.
-  askSlackFirst(env.client, wsId, step.label.replace(/…$/, ''), () => attemptIn(env, wsId)(step, async () => gitHubIn(wsId)(await env.api.workbench.mergePr(wsId, { method: how, ...(mode ? { [mode]: true } : {}) }), 'none')));
+  askSlackFirst(env.client, wsId, () => attemptIn(env, wsId)(step, async () => gitHubIn(wsId)(await env.api.workbench.mergePr(wsId, { method: how, ...(mode ? { [mode]: true } : {}) }), 'none')));
 }
 
 /** What a step that needs nothing asked does in one worktree: its button, and one click for several, both call this. */
@@ -128,7 +128,7 @@ export function runBranchStep(env: StepEnv, wsId: string, branch: BranchState, s
       return askBeforeWork(wsId, 'merge_push');
     case 'land':
       // Straight to main, now: committed into the main folder only (not pushed); a line in its chat says how it went.
-      return askSlackFirst(client, wsId, step.label.replace(/…$/, ''), () => attempt(step, () => api.workspaces.land(wsId)));
+      return askSlackFirst(client, wsId, () => attempt(step, () => api.workspaces.land(wsId)));
     case 'checkin_pending':
       // Pending changes mode: the comment is asked, then the task's files in the main folder are checked in; how it went is a toast.
       return openSheet({ kind: 'checkin_pending', wsId, into: branch.into });

@@ -1,27 +1,21 @@
-import { type ReactElement, useState } from 'react';
 import type { AppState } from '@beluga/core/store.js';
 import { type SlackEndKind, slackEndsOf, slackPlace } from '@beluga/core/slack/offers.js';
 import type { SocketClient } from '@beluga/ipc/socket-client.js';
-import { Icon, type IconName } from '../components/Icon.js';
+import { Alert } from '../components/Alert.js';
 import { SlackMark } from '../components/SlackMark.js';
-import { cx } from '../components/ui.js';
-import { Switch } from '../dialogs/settings-controls.js';
-import { useApi, useApp } from './beluga.js';
-import { openSheet } from './sheets.js';
-import { sameDeep } from './stable.js';
-import s from './slack-offer.module.css';
+import { useBeluga } from './beluga.js';
+import { type NativeSheet, openSheet } from './sheets.js';
 
 /**
- * A chat started from Slack is about to end (docs/slack.md): the dialog that merges, archives or
- * deletes it offers a summary for its thread. Beluga writes and posts it before the chat goes.
+ * A chat started from Slack is about to end by a button (docs/slack.md): after that action's own
+ * dialog, a second one asks whether its thread gets a summary. Beluga writes and posts it before the
+ * chat goes. Ordered from a chat, the same question is a card there instead (core/slack/launch.ts).
  */
 
-export interface SlackOffer {
-  /** The card with its switch, or null when no Slack thread waits for an answer. */
-  readonly box: ReactElement | null;
-  /** Keep the choice: called right before the action, on the same connection, so Beluga has it first. */
-  readonly answer: () => void;
-}
+type SlackSheet = Extract<NativeSheet, { kind: 'slack_summary' }>;
+
+/** Go on with the action. Call `answer` right before it, on the same connection, so Beluga has the choice first. */
+export type EndRun = (answer: () => void) => void;
 
 function offerOf(st: AppState, ids: readonly string[], what: SlackEndKind): { readonly chats: readonly string[]; readonly to: string } {
   const open = st.slack.ends ?? [];
@@ -31,65 +25,53 @@ function offerOf(st: AppState, ids: readonly string[], what: SlackEndKind): { re
   return { chats, to: chats.length === 1 ? slackPlace(all, chats[0]!) : `their ${chats.length} Slack threads` };
 }
 
-interface Step {
-  readonly icon: IconName | 'slack-mark';
-  readonly label: string;
+/**
+ * Ask about a summary when what ends came from Slack, else go on at once. `close` takes the dialog
+ * that was confirmed off the screen first; Cancel in the question leaves everything as it is.
+ */
+export function askSlack(client: SocketClient, ids: readonly string[], what: SlackEndKind, close: () => void, run: EndRun): void {
+  const { chats, to } = offerOf(client.store.getState(), ids, what);
+  if (!chats.length) return run(() => undefined);
+  close();
+  openSheet({
+    kind: 'slack_summary',
+    what,
+    to,
+    count: chats.length,
+    // Nobody hears of it here when the answer fails: Beluga then asks in the chat itself.
+    run: (send) => run(() => void client.api.slack.endSummary([...chats], send).catch(() => undefined)),
+  });
 }
 
-/** What happens with the switch on, in order: a chat that goes is taken away last, a merge comes first. */
-function stepsOf(what: SlackEndKind, one: boolean, place: string): readonly Step[] {
-  const write: Step = { icon: 'sparkles', label: `Read the ${one ? 'chat' : 'chats'} and write a summary` };
-  const post: Step = { icon: 'slack-mark', label: `Post in ${place}` };
-  if (what === 'merge') return [{ icon: 'merge', label: 'Merge' }, write, post];
-  return [write, post, what === 'delete' ? { icon: 'trash', label: 'Delete' } : { icon: 'archive', label: 'Archive' }];
+export function useAskSlack(ids: readonly string[], what: SlackEndKind): (close: () => void, run: EndRun) => void {
+  const { client } = useBeluga();
+  return (close, run) => askSlack(client, ids, what, close, run);
 }
 
-function OfferCard({ what, one, to, on, onChange }: { what: SlackEndKind; one: boolean; to: string; on: boolean; onChange: (on: boolean) => void }) {
-  // Slack's mark says Slack: "#payments", "its thread", "their 3 threads".
-  const place = to.replace('Slack ', '');
-  const title = `Send a summary to ${place}`;
-  return (
-    <section className={s.card} aria-label={`Slack: ${title}`} data-slack-offer={on ? 'on' : 'off'}>
-      <div className={s.head} onClick={() => onChange(!on)}>
-        <span className={s.mark}>
-          <SlackMark size={22} />
-        </span>
-        <div className={s.text}>
-          <span className={s.title}>{title}</span>
-          <span className={s.detail}>{one ? 'This chat was started from Slack' : 'These chats were started from Slack'}</span>
-        </div>
-        {/* The row switches too: the switch's own click stops here, so one press counts once. */}
-        <span className={s.mark} onClick={(e) => e.stopPropagation()}>
-          <Switch on={on} onChange={onChange} label={`${title} in Slack`} />
-        </span>
-      </div>
-      <ol className={cx(s.steps, !on && s.off)}>
-        {stepsOf(what, one, place).map((x) => (
-          <li key={x.label} className={s.step}>
-            {x.icon === 'slack-mark' ? <SlackMark size={12} /> : <Icon name={x.icon} size={13} />}
-            {x.label}
-          </li>
-        ))}
-      </ol>
-    </section>
-  );
+/** A merge button with no dialog of its own. */
+export function askSlackFirst(client: SocketClient, wsIds: string | readonly string[], run: () => void): void {
+  askSlack(client, typeof wsIds === 'string' ? [wsIds] : wsIds, 'merge', () => undefined, (answer) => (answer(), run()));
 }
 
-export function useSlackOffer(ids: readonly string[], what: SlackEndKind): SlackOffer {
-  const api = useApi();
-  const { chats, to } = useApp((st) => offerOf(st, ids, what), sameDeep);
-  const [send, setSend] = useState(false);
-  if (!chats.length) return { box: null, answer: () => undefined };
-  return {
-    box: <OfferCard what={what} one={chats.length === 1} to={to} on={send} onChange={setSend} />,
-    // Nobody hears of it here when this fails: Beluga then asks in the chat itself.
-    answer: () => void api.slack.endSummary([...chats], send).catch(() => undefined),
+function wordsOf(what: SlackEndKind, one: boolean): string {
+  const [from, chats] = one ? ['This chat was started from Slack.', 'the chat'] : ['These chats were started from Slack.', 'the chats'];
+  if (what === 'merge') return `${from} After the merge, Beluga posts a short summary in the thread. Don’t Send merges without one.`;
+  return `${from} Beluga posts a short summary in the thread, then ${what}s ${chats}. Don’t Send ${what}s ${chats} without one.`;
+}
+
+export function SlackSummaryAlert({ sheet, close }: { sheet: SlackSheet; close: () => void }) {
+  const choose = (send: boolean) => (): void => {
+    close();
+    sheet.run(send);
   };
-}
-
-/** A merge button with no dialog of its own: ask first when the work came from Slack, else go on at once. */
-export function askSlackFirst(client: SocketClient, wsIds: string | readonly string[], label: string, run: () => void): void {
-  const ids = typeof wsIds === 'string' ? [wsIds] : wsIds;
-  if (!offerOf(client.store.getState(), ids, 'merge').chats.length) return run();
-  openSheet({ kind: 'confirm', icon: 'merge', title: `${label}?`, message: 'This work was asked for in Slack.', confirm: label, slack: { ids, what: 'merge' }, run });
+  return (
+    <Alert
+      mark={<SlackMark size={24} />}
+      title={`Send a summary to ${sheet.to}?`}
+      message={wordsOf(sheet.what, sheet.count === 1)}
+      confirm={{ label: 'Send', onClick: choose(true) }}
+      alternative={{ label: 'Don’t Send', onClick: choose(false) }}
+      onCancel={close}
+    />
+  );
 }

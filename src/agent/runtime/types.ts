@@ -218,6 +218,8 @@ export interface RuntimeStatus {
   readonly state: 'ready' | 'signed_out' | 'missing';
   readonly fix?: string;
   readonly models: ReadonlyArray<{ readonly value: string; readonly label: string; readonly description: string; readonly efforts?: readonly string[] }>;
+  /** The account signed in there; null: none (signed out, a key), unset: it didn't say. Private: for your subscriptions only (core/subscriptions.ts), so runtimeStatuses leaves it out. */
+  readonly email?: string | null;
 }
 
 /** One agent kind Beluga can run. */

@@ -58,6 +58,7 @@ import { CallLayer } from './call/CallLayer.js';
 import { Visitor } from './sentinel/bot/Visitor.js';
 import { Invite } from './sentinel/bot/Invite.js';
 import { NearbyOffer } from './machines/NearbyOffer.js';
+import { PluginLayer } from './plugins/PluginLayer.js';
 
 /** What the core asks to open (from a /command, or the first invite) shows as this window's own dialog. */
 function useOverlays() {
@@ -269,6 +270,8 @@ export function App() {
       {welcome.open ? null : <Visitor />}
       {welcome.open ? null : <Invite />}
       <TransferStack />
+      {/* Your plugins (docs/plugins.md): their styles, background pages and mods. */}
+      <PluginLayer />
       <MessageBanner />
       {/* Undo for a few seconds after a settle, a Remind Me Later or an archive (⌘Z for the rest). */}
       <UndoBar />

@@ -168,6 +168,20 @@
 .modes {
   padding: 2px 18px 8px;
 }
+/* Git isn't on this computer: over the form, with its Install Git. */
+.gitMissing {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 2px 18px 8px;
+  padding: 9px 12px;
+  border: 0.5px solid var(--hairline-strong);
+  border-radius: 8px;
+}
+.gitWhy {
+  color: var(--text-3);
+  font-size: 0.86rem;
+}
 .newForm {
   display: flex;
   flex-direction: column;

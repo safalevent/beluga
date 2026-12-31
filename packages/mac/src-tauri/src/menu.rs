@@ -244,6 +244,7 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
             &PredefinedMenuItem::separator(app)?,
             &item(app, "help-keys", "Keys and Commands", Some("CmdOrCtrl+/"))?,
             &item(app, "help-log", "Open the Log", None)?,
+            &item(app, "help-no-plugins", "Reload Without Plugins", None)?,
         ],
     )?;
     Menu::with_items(
@@ -484,6 +485,12 @@ pub fn on_event<R: Runtime>(app: &AppHandle<R>, id: &str) {
                 .find(|w| w.is_focused().unwrap_or(false))
             {
                 let _ = w.close();
+            }
+        }
+        // Done here, not by the window: a plugin that broke the window can't stop it (src/plugins/safe.ts).
+        "help-no-plugins" => {
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.eval("location.replace(location.pathname + '?safe=1')");
             }
         }
         _ => {

@@ -12,7 +12,7 @@ import { resetWords } from '@beluga/shared/run-failure.js';
 import type { AgentOption } from '@beluga/ui/agent-choice.js';
 import { Icon } from '../components/Icon.js';
 import type { SelectEntry } from '../components/Select.js';
-import { cx } from '../components/ui.js';
+import { Tip, cx } from '../components/ui.js';
 import { ModelList } from './ModelList.js';
 import type { FactoryView } from '@beluga/shared/factory.js';
 import { LOCAL_RUNTIME } from '@beluga/shared/local-endpoints.js';
@@ -24,7 +24,7 @@ import { myModel, myRuntime, runtimeIn } from './my-agent.js';
 import { useApi, useApp } from '../lib/beluga.js';
 import s from './picker.module.css';
 import { knownOr } from '@beluga/shared/known-or.js';
-import { type SubscriptionView, cantRun, subscriptionViews } from '../lib/subscriptions.js';
+import { type SubscriptionView, cantRun, subscriptionViews, useSubscriptionCheck } from '../lib/subscriptions.js';
 import { hasSubscriptions, projectSubscription, subscriptionIn } from '@beluga/shared/subscriptions.js';
 
 type Api = ReturnType<typeof useApi>;
@@ -332,6 +332,7 @@ export function ModelPicker({ channel, draft, onDraft, agents = false, project, 
  */
 function SubscriptionPick({ channel, runtime }: { channel: string; runtime: string }) {
   const api = useApi();
+  useSubscriptionCheck();
   const prefs = useApp((st) => st.prefs);
   const states = useApp((st) => st.subscriptionState);
   const picked = useApp((st) => {
@@ -347,20 +348,26 @@ function SubscriptionPick({ channel, runtime }: { channel: string; runtime: stri
   const now = Date.now();
   const pill = (sub: SubscriptionView, follows: boolean) => {
     const on = follows ? !picked : sub.id === picked;
+    const off = sub.state.signedIn === false ? 'Not signed in: Settings › Agent › Subscriptions' : cantRun(sub, now) ? 'At its usage limit' : undefined;
+    const number = sub.nth ? ` (${sub.nth})` : '';
+    // All of a name that's cut in the pill, and what keeps it from running.
+    const hint = (
+      <div className={s.subHint}>
+        <div translate="no">{sub.name}</div>
+        {off}
+      </div>
+    );
     return (
-      <button
-        key={follows ? 'followed' : sub.id}
-        type="button"
-        role="radio"
-        aria-checked={on}
-        className={cx(s.sub, on && s.subOn)}
-        title={sub.state.signedIn === false ? 'Not signed in: Settings › Agent › Subscriptions' : cantRun(sub, now) ? 'At its usage limit' : undefined}
-        onClick={() => void api.subscriptions.pick(channel, runtime, follows ? null : sub.id)}
-      >
-        {follows ? (projects ? 'Project: ' : 'Default: ') : ''}
-        <span translate="no">{sub.name}</span>
-        {cantRun(sub, now) ? <span className={s.subOff} aria-hidden /> : null}
-      </button>
+      <Tip key={follows ? 'followed' : sub.id} label={hint}>
+        <button type="button" role="radio" aria-checked={on} className={cx(s.sub, on && s.subOn)} onClick={() => void api.subscriptions.pick(channel, runtime, follows ? null : sub.id)}>
+          {follows ? (projects ? 'Project: ' : 'Default: ') : ''}
+          <span translate="no" className={s.subName}>
+            <span>{number ? sub.name.slice(0, -number.length) : sub.name}</span>
+            {number}
+          </span>
+          {cantRun(sub, now) ? <span className={s.subOff} aria-hidden /> : null}
+        </button>
+      </Tip>
     );
   };
   return (

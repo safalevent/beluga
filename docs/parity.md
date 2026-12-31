@@ -566,6 +566,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `workbench.resetPrompt` | ✓ Settings › Agent › Prompts: Reset on a customized prompt |
 | `workbench.measureDisk` | ✓ |
 | `workbench.checkAgents` | ✓ Check Again on onboarding's agent step and in Settings › Agent › Your agents; Look Again under OpenCode's models in the agent picker, after adding a provider |
+| `workbench.agentInstall` | ✓ Install beside an agent that isn't on a Windows PC (onboarding, Settings › Agent); elsewhere Get opens its page |
 | `workbench.agentSignIn` | ✓ Sign In beside an agent that isn't signed in (onboarding, Settings › Agent); Add a provider under OpenCode's models in the agent picker (DeepSeek, Kimi…) |
 | `workbench.search` | ✓ |
 | `workbench.openHit` | ✓ |
@@ -704,6 +705,34 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `outside.repos` | Mac only: Settings › Connections › Whales › GitHub › Repositories to listen in |
 | `outside.setRepo` | Mac only: the switch of each repository there; a public one asks once first |
 | `outside.ownerCode` | Mac only: Settings › Connections › Whales › Discord or Telegram › Link your account |
+| `plugins.add` | Mac only: Settings › Plugins › Add One You Have… › A Folder… or A Zip File… (or drop one there); an agent's `plugin_add`; `beluga plugins add` |
+| `plugins.create` | Mac only: Settings › Plugins › Make a Plugin…, or ⌘K › Make a Plugin…, then Only Me; an agent's `plugin_new` |
+| `plugins.copy` | Mac only: the wand in a plugin's toolbar, or Settings › Plugins › Change…, then Make My Copy (one from a zip, or the example) |
+| `plugins.keepChat` | Mac only: by itself: the chat beside a plugin's page is the same one the next time |
+| `plugins.allow` | Mac only: Settings › Plugins: a plugin's switch, then Turn On in the sheet that says what it can do. Yours alone: no agent tool, no command |
+| `plugins.turnOff` | Mac only: Settings › Plugins: a plugin's switch; `beluga plugins off <id>` |
+| `plugins.reload` | Mac only: Settings › Plugins › ⋯ › Reload; ⌘K › Reload Plugins; an agent's `plugin_reload`; `beluga plugins reload <id>` |
+| `plugins.remove` | Mac only: Settings › Plugins › ⋯ › Remove…, with a tick to delete what it keeps too |
+| `plugins.kept` | Mac only: Settings › Plugins › ⋯ › What It Keeps…, and in Remove…; an agent's `plugin_data` |
+| `plugins.clear` | Mac only: Settings › Plugins › ⋯ › What It Keeps… › Delete All of It |
+| `plugins.pause` | Mac only: Settings › Plugins › Pause All Plugins; `beluga plugins off` and `on` |
+| `plugins.styles` | Mac only: by itself: a plugin's style sheets in the window, read again with each reload |
+| `plugins.startProgram` | Mac only: by itself: a screen that shows a program starts it; a page's `beluga.program.start`; Start Again when it stopped |
+| `plugins.stopProgram` | Mac only: a page's `beluga.program.stop` |
+| `plugins.say` | Mac only: a page's `beluga.chats.start` and `send`, and a screen's Set It Up: a chat, as the plugin |
+| `plugins.missing` | Mac only: by itself: a screen with a `setup` shows what the project needs, and its button starts a chat there |
+| `plugins.stored` | Mac only: a page's `beluga.storage.get` and `all` |
+| `plugins.store` | Mac only: a page's `beluga.storage.set` and `remove` |
+| `plugins.dropped` | Mac only: a file dropped from Finder on a plugin's page, in the app |
+| `plugins.team` | Mac only: a page's `beluga.shared`, `beluga.team` and `beluga.notify`: a plugin's data for a project's team |
+| `plugins.share` | Mac only: the bar over a plugin's page on a project with a team (Share, Not Now); Settings › Plugins: a switch for each project; a page's `beluga.team.share` asks. Yours alone: no agent tool, no command |
+| `plugins.mute` | Mac only: Settings › Plugins › ⋯ › Turn Off Notifications |
+| `plugins.askFor` | Mac only: Settings › Plugins › With your teams › Ask (a plugin your teammates use) |
+| `plugins.notNow` | Mac only: Settings › Plugins › With your teams › Not Now |
+| `plugins.answerAsk` | Mac only: Settings › Plugins › With your teams › Send, or Not Now (a teammate asks for one of yours) |
+| `plugins.note` | Mac only: by itself: an error in a page or a mod goes to the plugin's problems in Settings › Plugins |
+| `plugins.modFailed` | Mac only: by itself: a mod the window could not start with is turned off, with why |
+| `plugins.report` | Mac only: Settings › Plugins › Problems and Log; an agent's `plugin_status`; `beluga plugins log <id>` |
 | `slack.manifest` | Mac only (nothing on the phone): Settings › Connections › Slack › Create the Slack App (opens Slack's new-app page with Beluga's manifest filled in) and Copy Manifest |
 | `slack.setup` | Mac only: Settings › Connections › Slack › the two token fields › Connect (it checks both tokens with Slack; they stay in ~/.beluga/slack.json) |
 | `slack.connectLink` | Mac only: a `beluga://slack/connect` link from the bot in Slack opens Settings › Slack, which then asks you to confirm; or paste one there |
@@ -713,7 +742,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `slack.pause` | Mac only: Settings › Connections › Slack › Connected › Mentions (on, paused for an hour, until tomorrow, or until you turn it back on) |
 | `slack.channels` | Mac only: Settings › Connections › Slack › Where mentions go lists the channels Beluga is in |
 | `slack.setReplies` | Mac only: a chat started from Slack › right-click its row in the sidebar › Replies to Slack (on or off; the reactions on the ask go on either way) |
-| `slack.endSummary` | Mac only: the switch **Send a summary to #channel** in every Merge, Archive and Delete dialog of a chat started from Slack. Ordered from a chat, the same question is a card there (and on the phone) |
+| `slack.endSummary` | Mac only: after you confirm a Merge, Archive or Delete of a chat started from Slack, a second dialog, **Send a summary to #channel?**: Send, Don’t Send, or Cancel. Ordered from a chat, the same question is a card there (and on the phone) |
 | `slack.setRunMentionsOn` | Where a Slack mention of you runs: your computers, a factory, or ask each time. Not built yet (BLG-1521) |
 | `slack.setupWhales` | Mac only: Settings › Connections › Slack › Whales in Slack › Set Up (the team app's User OAuth Token, checked with Slack; it stays in ~/.beluga/slack-whales.json) |
 | `slack.forgetWhalesKey` | Mac only: Settings › Connections › Slack › Whales in Slack › The key › Forget |
@@ -823,14 +852,14 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `chrome.access` | ✓ Settings › People & access › Your Chrome: the projects where your agent uses Chrome without asking (Always for <project> on its Chrome card writes one), and your last 100 answers on Chrome cards: who, what, project, Allowed / Always / Allowed (project) / Declined, when (Mac only) |
 | `chrome.revoke` | ✓ Settings › People & access › Your Chrome › Ask Again beside a project (Mac only) |
 | `chrome.clearLog` | ✓ Settings › People & access › Your Chrome › Clear Answers (Mac only) |
-| `subscriptions.add` | ✓ Settings › Agent › Subscriptions › Add Subscription, under Claude and under Codex: a name, then the provider's own sign-in in a terminal (Mac only) |
-| `subscriptions.rename` | ✓ a subscription's ⋯ › Rename (Mac only) |
+| `subscriptions.add` | ✓ Settings › Agent › Subscriptions › Add Subscription, under Claude and under Codex: a name if you want one (else it goes by its account's email), then the provider's own sign-in in a terminal (Mac only) |
+| `subscriptions.rename` | ✓ a subscription's ⋯ › Rename, emptied to go by its account's email again (Mac only) |
 | `subscriptions.signIn` | ✓ a subscription's ⋯ › Sign In Again (Mac only) |
 | `subscriptions.setDefault` | ✓ a subscription's ⋯ › Make Default: what conversations run on when neither they nor their project picked one (Mac only) |
 | `subscriptions.setProject` | ✓ a project's Settings › General › Claude subscription, Codex subscription, beside its agent, each shown with more than one of that provider: Your default, or one for this project's chats that picked none (Mac only) |
 | `subscriptions.remove` | ✓ a subscription's ⋯ › Remove, when nothing works with it: signed out here, its conversations go on with their project's default or yours and say so, and what was made in its folder is moved to `~/.beluga/subscriptions/kept/` (Mac only) |
 | `subscriptions.pick` | ✓ the composer's agent menu › Subscription (with more than one; its first choice follows the project's default or yours, and says which), and Switch Subscription on a run that stopped at its usage limit (Mac only) |
-| `subscriptions.check` | ✓ Settings › Agent › Subscriptions, as it opens and as you come back to the window (Mac only) |
+| `subscriptions.check` | ✓ Settings › Agent › Subscriptions, as it opens and as you come back to the window; the Usage page, a project's Settings and a chat's agent menu, as each opens, at most once a minute (Mac only) |
 | `telemetry.mark` | ✓ by itself: the onboarding's steps and its end, the ask shown (names only), at a level that sends |
 | `chats.snapshot` | ✓ the composer in a chat another person shares with you, at Send when the words name a chat of yours: “Share a copy of <title> with <person>?” › Share Copy adds a copy of its messages (no tool output, at most 200 messages and 48 KB, secrets redacted) to the message; Send Without It and Cancel send none (`src/core/chat-links/transcript.ts`) · Mac only |
 | `chats.knock` | ✓ a link to a friend's chat that isn't shared with you (one Beluga posts in Slack), or its chip in a message › Knock · the phone too |
@@ -1035,6 +1064,8 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `team.envUse` | ✓ a teammate's share: Use Them on the project page's Environment, in the strip above each of its worktrees' chats, the bell's row; the phone's card (Use Them / Not Now) |
 | `team.envSkip` | ✓ the same rows' Not Now; the phone's card |
 | `team.envRefresh` | ✓ opening a teamed project's Environment settings (no control of its own) |
+| `team.invite` | Mac only: a project's ••• › Team Up With ▸ (Invite to Team ▸ once there is one), for a project with no repository a friend could have too |
+| `team.join` | Mac only: a project's ••• › Join …'s Team on … ▸ Join With This Project, or Not Now |
 | `team.befriend` | ✓ the team badge on a project's row › its card › Add Friend beside someone on the team who isn't a friend (BLG-510); and Tasks › the faces beside Active and Backlog › someone › their card › Add Friend (BLG-906); they Accept like any friend request |
 | `team.remove` | ✓ project ••• › Remove from Team ▸ Ata; team card (people icon) › ••• on a teammate › Remove from Team (BLG-1292) |
 | `team.leave` | ✓ project ••• › Leave Team with Ata (Leave Team with several teammates: off it for everyone, BLG-510) |
@@ -1117,6 +1148,8 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `git.syncFork` | ✓ Sync Fork on a fork's project home (shown when the original has new commits: “3 new on rstagi/app”): GitHub brings them into the fork's main, then Update main runs here |
 | `git.syncForkWithClaude` | ✓ “Your fork and the original conflict” › Let Your Agent Handle It: a worktree where your agent merges the original in and opens a PR into the fork |
 | `git.github` | ✓ the GitHub row on a project's home: GitHub ↗, Private/Public, people, open PRs, stars (through gh, cached an hour; Connect GitHub when gh isn't set up) |
+| `git.program` | ✓ Add projects sheet › Start new and Clone (and after a folder couldn’t be added): says when Git isn’t on this computer |
+| `git.install` | ✓ the same line's Install Git (Windows, with winget); elsewhere Get Git opens git-scm.com |
 | `git.githubRepo` | ✓ Open on GitHub in a project's right-click and ⋯ menus |
 | `git.log` | ✓ History: a project home's latest commits, the History page (Show All) and the panel's History tab (⌥⌘6), as a graph. A Plastic-mode project or task: its changesets (`cm find changeset`), newest first, a merge drawn from its source changeset (`cm find merge`) and labels as pills (`cm find label`); a path keeps those that touched it (`cm history`), page after page |
 | `git.commit` | ✓ a commit in History: message, author, date, parents, files with +/− and their diffs. A Plastic changeset: `cm diff cs:N` and `cm patch cs:N`, binaries not shown |

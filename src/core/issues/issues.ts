@@ -1,3 +1,4 @@
+import { GH_SETUP } from '../../shared/agent-installs.js';
 import { type Issue, type IssueGitHub, isFinished, isOpen } from '../board/model.js';
 import type { BoardWork } from '../board/work.js';
 import type { Store } from '../store.js';
@@ -125,7 +126,7 @@ export class GitHubIssues {
     const found = find(await this.pulls(projectId)) ?? find(await this.pulls(projectId, true));
     if (found) return found;
     const list = await this.pulls(projectId);
-    if (list.kind === 'no_gh') throw new Error('Connect GitHub first: install gh and sign in (brew install gh, then gh auth login)');
+    if (list.kind === 'no_gh') throw new Error(`Connect GitHub first: install gh and sign in (${GH_SETUP})`);
     if (list.kind === 'error') throw new Error(list.message);
     throw new Error(`#${number} isn’t an open pull request here anymore`);
   }
@@ -141,7 +142,7 @@ export class GitHubIssues {
       this.full.set(key, { at: this.now(), issue });
       return { repo, issue };
     } catch (err) {
-      if (!(await this.deps.ghReady(repo.host).catch(() => false))) throw new Error('Connect GitHub first: install gh and sign in (brew install gh, then gh auth login)');
+      if (!(await this.deps.ghReady(repo.host).catch(() => false))) throw new Error(`Connect GitHub first: install gh and sign in (${GH_SETUP})`);
       throw new Error(ghWords(err, repo));
     }
   }

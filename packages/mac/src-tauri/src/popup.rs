@@ -7,7 +7,7 @@
 //! window as the same "notification-request" a notification's buttons send.
 
 use std::collections::HashSet;
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use tauri::{
     AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Runtime, WebviewUrl,
@@ -180,6 +180,14 @@ pub(crate) fn never_activate<R: Runtime>(window: &tauri::WebviewWindow<R>) {
     }
 }
 
+/// Held while a floating window is looked up and made. Tauri doesn't do both in one step: two asks at
+/// once made two windows with one label, and the first stayed on screen with nothing able to hide it.
+/// Never taken on the main thread, which has to be free to make the window.
+pub(crate) fn one_at_a_time() -> MutexGuard<'static, ()> {
+    static MAKING: Mutex<()> = Mutex::new(());
+    MAKING.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// Make a floating window and leave you in the app you're in. On a Mac, wry makes the whole app the
 /// active one each time it makes a webview (wry's `wkwebview/mod.rs`), even for a hidden window that
 /// never takes the keyboard: Beluga came forward, and the app you typed in lost its text box. While
@@ -289,8 +297,10 @@ pub(crate) fn hide_quietly<R: Runtime>(window: &tauri::WebviewWindow<R>) {
     let _ = window.hide();
 }
 
-/// Show what's left to show (or hide the card when nothing is).
+/// Show what's left to show (or hide the card when nothing is). One at a time, so the last one to run
+/// shows the latest.
 fn refresh<R: Runtime>(app: &AppHandle<R>) {
+    let _one = one_at_a_time();
     let Some(state) = app.try_state::<PopupState>() else {
         return;
     };
@@ -307,19 +317,6 @@ fn refresh<R: Runtime>(app: &AppHandle<R>) {
             let _ = app.emit_to(LABEL, "request-popup", &shown);
             hide_quietly(&w);
         }
-        return;
-    }
-    // WebView2 never finishes a window started from inside a command (they run on the main
-    // thread): the card stayed half-built and hidden. Build it on another thread, then show
-    // what there is to show by then.
-    #[cfg(windows)]
-    if app.get_webview_window(LABEL).is_none() {
-        let app = app.clone();
-        std::thread::spawn(move || {
-            if ensure(&app).is_ok() {
-                refresh(&app);
-            }
-        });
         return;
     }
     if ensure(app).is_err() {

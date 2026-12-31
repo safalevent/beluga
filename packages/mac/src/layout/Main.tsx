@@ -11,6 +11,8 @@ import { CenterDock, usePanelBridges } from './RightPanel.js';
 import { FrameContext } from './frame.js';
 import { WorkFrame } from '../work/WorkNav.js';
 import { SplitView } from './split/SplitView.js';
+import { PluginScreen } from '../plugins/PluginScreen.js';
+import { Part } from '../plugins/slots.js';
 import { useFullNow, useSplitShowing } from './split/split-sync.js';
 import s from './Shell.module.css';
 import { SharedPlanPage } from '../team/SharedPlans.js';
@@ -89,6 +91,8 @@ function Route() {
       return <OverviewView />;
     case 'search':
       return <SearchView />;
+    case 'plugin':
+      return <PluginScreen plugin={view.plugin} screen={view.screen} projectId={view.projectId} />;
     case 'usage':
       return <UsageView />;
     case 'files':
@@ -152,10 +156,14 @@ function Route() {
 /** The page that's open, with its own boundary (a chat side by side has one each). */
 function Page() {
   const at = useApp((st) => JSON.stringify(st.view));
+  const view = useApp((st) => st.view);
   return (
     <ViewBoundary at={at}>
       <Suspense fallback={<div className={s.loading} />}>
-        <Route />
+        {/* A mod may draw a page its own way (plugins/slots.tsx). */}
+        <Part name={`page:${view.kind}`} props={{ view }}>
+          <Route />
+        </Part>
       </Suspense>
     </ViewBoundary>
   );
