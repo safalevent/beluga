@@ -229,7 +229,7 @@ export interface WorkState {
    * this computer rings for it after all.
    */
   readonly askers: Readonly<Record<string, boolean>>;
-  /** External agents you muted, and until when (shared/agent-mute.ts); one whose time is past counts as not muted. */
+  /** External agents and plugins you muted, and until when (shared/agent-mute.ts); one whose time is past counts as not muted. */
   readonly agentMutes: AgentMutes;
   /** The factories this app is a member of, each as it last showed itself to you (BLG-1569). */
   readonly factories: readonly FactoryView[];
@@ -284,7 +284,7 @@ export type WorkAction =
   | { type: 'notice_read'; channel?: string; id?: number }
   /** Which askers are around (BLG-1341, src/machines/asker-presence.ts). */
   | { type: 'askers'; askers: Readonly<Record<string, boolean>> }
-  /** Which external agents are muted (external/service.ts). */
+  /** Which external agents and plugins are muted (external/service.ts). */
   | { type: 'agent_mutes'; mutes: AgentMutes }
   /** The factories you're in, as each last showed itself (BLG-1569). */
   | { type: 'factories'; factories: readonly FactoryView[] }

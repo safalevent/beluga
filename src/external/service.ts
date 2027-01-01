@@ -58,6 +58,8 @@ export interface ExternalServiceOptions {
   readonly stopWork?: (grantId: string) => boolean;
   /** Which agents are muted, and until when: at the start, and each time that changes. */
   readonly onMutes?: (mutes: AgentMutes) => void;
+  /** Your plugins, muted the same way: each one's time is kept with the plugin (plugins/plugins.ts), by its agent id. */
+  readonly plugins?: () => { mutes(): AgentMutes; muteUntil(agentId: string, until: number | undefined): boolean } | undefined;
   /** Beluga is still loading its projects: what a tool would find is not there yet. */
   readonly starting?: () => boolean;
 }
@@ -169,12 +171,12 @@ export class ExternalService {
     return this.grants.setSuspended(id, undefined);
   }
 
-  /** Nothing about this agent's chats rings until then (undefined: it rings again). It works on. False when there is no such grant. */
+  /** Nothing about this agent's chats, or this plugin and its chats, rings until then (undefined: it rings again). It works on. False when there is no such grant or plugin. */
   setMuted(id: string, until: number | undefined): boolean {
     const now = (this.opts.now ?? Date.now)();
     if (until !== undefined && until <= now) throw new Error('Pick a time that is still ahead');
     if (until !== undefined && until > latestMute(now)) throw new Error(`An agent can be muted for ${MUTE_MAX_DAYS} days at most`);
-    const done = this.grants.setMuted(id, until);
+    const done = this.grants.setMuted(id, until) || (this.opts.plugins?.()?.muteUntil(id, until) ?? false);
     this.tellMutes();
     return done;
   }
@@ -342,7 +344,8 @@ export class ExternalService {
 
   private tellMutes(): void {
     const now = (this.opts.now ?? Date.now)();
-    const mutes = this.grants.list().flatMap((g) => (g.mutedUntil !== undefined && g.mutedUntil > now ? [[g.id, g.mutedUntil] as const] : []));
+    const kept = [...this.grants.list().map((g) => [g.id, g.mutedUntil] as const), ...Object.entries(this.opts.plugins?.()?.mutes() ?? {})];
+    const mutes = kept.flatMap(([id, until]) => (until !== undefined && until > now ? [[id, until] as const] : []));
     this.opts.onMutes?.(Object.fromEntries(mutes));
     // Told again when the next one ends, so the screens stop showing it.
     clearTimeout(this.muteTimer);

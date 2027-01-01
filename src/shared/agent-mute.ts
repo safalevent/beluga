@@ -1,9 +1,10 @@
 import { remindTime } from './remind.js';
 
-// Mute on one external agent, as data: what its chats say stays quiet until then. The core keeps
-// the time with the agent's grant (external/service.ts); the bar above its chats offers it and shows it.
+// Mute on one external agent or plugin, as data: what its chats say stays quiet until then, and a
+// plugin's own notifications too. The core keeps the time with the agent's grant or with the plugin
+// (external/service.ts); the bar above its chats offers it and shows it.
 
-/** Until when each muted agent is quiet (ms), by its grant's id. */
+/** Until when each muted one is quiet (ms), by its grant's id, or `plugin:<id>`. */
 export type AgentMutes = Readonly<Record<string, number>>;
 
 export const MUTE_MAX_DAYS = 7;

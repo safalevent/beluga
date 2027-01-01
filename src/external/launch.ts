@@ -63,6 +63,7 @@ export function launchExternal(deps: { readonly session: Session; readonly log?:
     ask: askCard,
     stopWork: (grantId) => stopAgentWork(deps.session, grantId),
     onMutes: (mutes) => deps.session.store.dispatch({ type: 'agent_mutes', mutes }),
+    plugins: () => pluginsOf(deps.session),
     starting: () => !deps.session.store.getState().projectsLoaded,
     notify: (grant) => deps.session.toast(`${grant.name} connected to Beluga as an external agent (${grant.level})`, 'info'),
     notifyRemoteFull: (grant) => {

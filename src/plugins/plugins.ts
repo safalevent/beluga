@@ -3,6 +3,8 @@ import path from 'node:path';
 import { z } from 'zod';
 import { expandFolder } from '../core/share-tools.js';
 import { isSecretPath } from '../core/shares.js';
+import { pluginAgentId } from '../external/plugin-line.js';
+import type { AgentMutes } from '../shared/agent-mute.js';
 import { backward, forward, isClone } from './clone.js';
 import { isFolder, pictureOf, windowCss } from './files.js';
 import { PluginHost } from './host.js';
@@ -32,6 +34,8 @@ const EntrySchema = z.object({
   chat: z.string().optional(),
   /** Its notifications are off. */
   muted: z.boolean().optional(),
+  /** It and its chats are quiet until then (ms), as a muted external agent's (shared/agent-mute.ts). */
+  mutedUntil: z.number().optional(),
   /** Its new versions (updates.ts). */
   updates: UpdatesKept.optional(),
 });
@@ -270,6 +274,19 @@ export class Plugins {
     const e = this.need(id);
     this.save(this.entries.map((x) => (x === e ? { ...e, muted: on || undefined } : x)));
     this.show();
+  }
+
+  /** It and the chats it started are quiet until then (undefined: not any more). Asked by external/service.ts, which checks the time and tells the screens. False when it is no plugin here. */
+  muteUntil(agentId: string, until: number | undefined): boolean {
+    const e = this.entries.find((x) => pluginAgentId(x.id) === agentId);
+    if (!e) return false;
+    this.save(this.entries.map((x) => (x === e ? { ...e, mutedUntil: until } : x)));
+    return true;
+  }
+
+  /** Until when each is quiet, by its agent id; a time that is past too. */
+  mutes(): AgentMutes {
+    return Object.fromEntries(this.entries.flatMap((e) => (e.mutedUntil === undefined ? [] : [[pluginAgentId(e.id), e.mutedUntil]])));
   }
 
   /** Read the folder again: pages, styles, places and programs are the new ones at once. */

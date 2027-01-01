@@ -602,6 +602,8 @@ beluga.on('open', ({ ref }) => show(ref));
 
 It is in the bell, and on the phone. It always says which plugin it is from, and which person. A click opens your screen, and `open` gets the `ref`. A plugin may send 10 in a minute. The user can turn them off in **Settings › Plugins › •••**.
 
+The bar above a chat that your plugin started has **Mute Notifications**: 15 minutes to 7 days, or a time of the user's own. Until then your plugin's notifications wait in the bell, already read, and news from its chats is quiet. When a chat needs the user (an approval, a question, a plan to approve), it still notifies them.
+
 ### From a program
 
 A program gets the same calls over HTTP, in any language. It has two more variables, with the `team` or `notify` permission:

@@ -461,7 +461,7 @@ Delete these files:
 - `src/external/`, and `tests/external-*.test.ts`
 - `src/ipc/external-api.ts` and `src/ipc/external-handlers.ts`
 - `src/cli/mcp.ts` and `src/cli/chat.ts`
-- `packages/mac/src/dialogs/ExternalAgentsSettings.tsx` and `packages/mac/src/chat/DrivenStrip.tsx`
+- `packages/mac/src/dialogs/ExternalAgentsSettings.tsx`, `packages/mac/src/chat/DrivenStrip.tsx` and `packages/mac/src/chat/MuteNotifications.tsx`
 - `packages/mac/e2e/external-agents.spec.ts` and `external-card.spec.ts`
 - `packages/companion/app/agents.tsx`
 - `src/shared/agent-mute.ts`
@@ -475,7 +475,7 @@ Remove these lines:
 - `packages/mac/src/dialogs/Settings.tsx`: the import and the `external` pane. `packages/mac/src/dialogs/settings-index.ts`: the `external` pane entry (line 20) and the `// External agents` block of search rows: `rows('external', …)` with Let other agents connect, Pause all agents and MCP URL; the groups Connect an agent, Connected agents and Activity, each with its `rows('external', …)`. `packages/mac/src/lib/settings-search.ts`: `'external'` in `SettingsPane`. `packages/mac/src/views/ChatView.tsx`: `DrivenStrip` and its line.
 - `packages/companion/app/settings.tsx`: the External agents row and `supportsAgents`. `packages/companion/lib/link/calls.ts`: the `external*` calls. `packages/companion/lib/link/demo/transport.ts`: the `external.*` cases.
 - `docs/parity.md`: the `external.*` rows.
-- The mute: `agentMutes` and its `agent_mutes` action in `src/core/work-store.ts`, `store.ts` and `known-actions.ts`. `mutedByAgent` in `src/core/triage/facts.ts`, with its uses in `notify.ts` and the phone's `host.ts` and `views.ts` (`hushed` in `protocol.ts`, `packages/companion/lib/triage.ts` and `app/(tabs)/chats.tsx`), and `isHushed` in the Mac's `attention-model.ts` with `hushedRow`.
+- The mute: `agentMutes` and its `agent_mutes` action in `src/core/work-store.ts`, `store.ts` and `known-actions.ts`. `mutedByAgent` in `src/core/triage/facts.ts`, with its uses in `notify.ts` and the phone's `host.ts` and `views.ts` (`hushed` in `protocol.ts`, `packages/companion/lib/triage.ts` and `app/(tabs)/chats.tsx`), and `isHushed` in the Mac's `attention-model.ts` with `hushedRow`. The mute of a plugin is the same one: `mutedUntil`, `muteUntil` and `mutes` in `src/plugins/plugins.ts`, and `MuteNotifications` in `packages/mac/src/plugins/PluginStrip.tsx`.
 - `tests/mac-settings-search.test.ts`: the `external` line in `PANE_SOURCES`. `'Nothing yet'` in `NOT_SETTINGS` can stay.
 
 What stays, harmless with no caller:

@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -11,6 +11,8 @@ import { unseenNeeds } from '../packages/mac/src/gateway/popup-model.js';
 import { dockCount, projectTally, unreadEntries, workspaceSignal } from '../packages/mac/src/layout/attention-model.js';
 import { freshNeeds, needsYou } from '../src/companion/needs-you.js';
 import { ExternalService } from '../src/external/service.js';
+import { Plugins } from '../src/plugins/plugins.js';
+import { pluginChannel } from '../src/plugins/team/model.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
 
 /** Mute (BLG-76): a chat's asks stay off the card above the box and quiet everywhere, until you unmute it. */
@@ -143,5 +145,52 @@ describe('quiet everywhere', () => {
     again.setMuted(grant.id, Date.now() + HOUR);
     again.setMuted(grant.id, undefined);
     expect(rings()).toHaveLength(2);
+  });
+
+  it('a muted plugin: the news of its chats and its own notifications are quiet until the time, also after a restart; another plugin still rings', async () => {
+    const store = makeStore();
+    store.dispatch({ type: 'projects', projects: [project(ws('w1', { startedByAgent: { id: 'plugin:cards', name: 'Cards' } }), ws('w2'))] });
+    const folder = path.join(dir, 'cards');
+    mkdirSync(folder);
+    writeFileSync(path.join(folder, 'beluga-plugin.json'), JSON.stringify({ id: 'cards', name: 'Cards' }));
+    const open = async () => {
+      const plugins = new Plugins({ home: path.join(dir, 'plugins'), mine: path.join(dir, 'mine'), show: () => undefined, project: () => undefined });
+      await plugins.start();
+      const service = new ExternalService({ configFile: path.join(dir, 'c.json'), grantFile: path.join(dir, 'g.json'), auditFile: path.join(dir, 'a.jsonl'), port: 0, plugins: () => plugins, onMutes: (mutes) => store.dispatch({ type: 'agent_mutes', mutes }) });
+      return { plugins, service };
+    };
+    const own = pluginChannel({ plugin: 'cards' });
+    const all = [CH, own, pluginChannel({ plugin: 'cards-2' }), 'ws:w2'];
+    const rings = () => all.filter((channel) => !mutedNotice(store.getState(), { kind: 'people', channel }));
+    const { plugins, service } = await open();
+    await plugins.add(folder);
+
+    expect(service.setMuted('plugin:nope', NOW + HOUR)).toBe(false);
+    expect(rings()).toEqual(all);
+    expect(service.setMuted('plugin:cards', NOW + HOUR)).toBe(true);
+    expect(rings()).toEqual(all.slice(2));
+
+    // Its own notification waits in the inbox, read.
+    const said = vi.fn();
+    const notifier = new Notifier({ store, desktop: said, toast: said, burstMs: 0 });
+    notifier.notify({ kind: 'people', title: 'The build is ready', body: 'Cards', channel: own });
+    vi.advanceTimersByTime(5000);
+    notifier.stop();
+    expect(said).not.toHaveBeenCalled();
+    expect(store.getState().inbox[0]).toMatchObject({ title: 'The build is ready', read: true });
+
+    void service.stop();
+    plugins.stop();
+    store.dispatch({ type: 'agent_mutes', mutes: {} });
+    const again = await open();
+    expect(rings()).toEqual(all.slice(2));
+    vi.advanceTimersByTime(HOUR);
+    expect(rings()).toEqual(all);
+
+    again.service.setMuted('plugin:cards', Date.now() + HOUR);
+    again.service.setMuted('plugin:cards', undefined);
+    expect(rings()).toEqual(all);
+    void again.service.stop();
+    again.plugins.stop();
   });
 });

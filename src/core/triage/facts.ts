@@ -136,12 +136,14 @@ export function mutedChat(state: TriageSource & { readonly triage?: Readonly<Rec
 }
 
 /**
- * Whether you muted the notifications of the external agent that started this conversation, its chat
- * or its plan. Only its news is quiet: what it asks you still reaches you everywhere.
+ * Whether you muted the notifications of the external agent or plugin that started this conversation,
+ * its chat or its plan. Only its news is quiet: what it asks you still reaches you everywhere. Also
+ * for the channel of a plugin's own notification (`plugin:<id>?…`, plugins/team/model.ts pluginChannel).
  */
 export function mutedByAgent(state: TriageSource & { readonly agentMutes?: AgentMutes }, channel: string, now = Date.now()): boolean {
   const agents = Object.entries(state.agentMutes ?? {}).flatMap(([id, until]) => (until > now ? [id] : []));
   if (!agents.length) return false;
+  if (agents.some((id) => channel.startsWith(`${id}?`))) return true;
   const chats = new Set([channel, ...muteKeys(state, channel)]);
   return state.projects.some((p) => p.workspaces.some((w) => w.startedByAgent !== undefined && chats.has(`ws:${w.id}`) && agents.includes(w.startedByAgent.id)));
 }
