@@ -1,7 +1,7 @@
 import { startsFrom } from '@beluga/shared/copy-choice.js';
 import { PLAN_LABEL } from '@beluga/core/board/labels.js';
 import { useEffect, useRef, useState } from 'react';
-import { type Issue, PRIORITY_INFO, PROVIDER_INFO, STATUS_INFO, actorName, stageName, assigneeName, boardName, boardOf, isArchived, isEpic, progressOf, isFinished, isOpen, isStartable, issueById, reposAlong, taskProof, worktreeDoing, worktreeOf } from '@beluga/core/board/model.js';
+import { type Issue, PRIORITY_INFO, PROVIDER_INFO, STATUS_INFO, actorName, stageName, assigneeName, boardName, boardOf, isArchived, isEpic, progressOf, isFinished, isOpen, isStartable, issueById, reposAlong, taskFiles, worktreeDoing, worktreeOf } from '@beluga/core/board/model.js';
 import { findWorkspace } from '@beluga/ui/workspace-models.js';
 import type { Workspace } from '@beluga/workspaces/types.js';
 import { Icon } from '../components/Icon.js';
@@ -26,7 +26,7 @@ import { Brief } from './Brief.js';
 import { AssigneeMark, LabelChip, PrChip, PriorityIcon, StatusIcon } from './marks.js';
 import { useIssueMenu, useSharedWith } from './parts.js';
 import { AssigneePicker, LabelsPicker, PriorityPicker, StatusPicker, TaskPicker } from './pickers.js';
-import { FilesList, ProofList, Relations, SubTasks } from './TaskSections.js';
+import { FilesList, Relations, SubTasks } from './TaskSections.js';
 import { taskDropProps, useTaskFileDrop } from './use-task-drop.js';
 import { unexplained } from '@beluga/core/board/criteria.js';
 import { checksWords } from '@beluga/shared/task-checks.js';
@@ -47,7 +47,7 @@ import { revealThereLabel } from '@beluga/machines/open.js';
 
 /**
  * One task: its title (click to rename), what to do next (start a worktree with Claude on it, or
- * open the one doing it), the brief, sub-tasks, what waits on what, proof and everything that
+ * open the one doing it), the brief, sub-tasks, what waits on what, files and everything that
  * happened, with its properties down the right.
  */
 export function TaskPage({ id }: { id: string }) {
@@ -66,7 +66,6 @@ function IssuePage({ issue }: { issue: Issue }) {
   const wrap = useRef<HTMLDivElement>(null);
   const { back } = useTaskActions();
   const swipe = useSwipeBack(wrap, () => back(boardOf(issue)));
-  const proofFirst = isFinished(issue.status) && taskProof(issue).length > 0;
   // Files dropped anywhere on the page are added to the task.
   const dropping = useTaskFileDrop();
   return (
@@ -76,13 +75,10 @@ function IssuePage({ issue }: { issue: Issue }) {
     <div className={t.page} data-in-middle>
       <div className={t.pageMain}>
         <Header issue={issue} />
-        {/* Finished work: what shows it works comes first (BLG-13). */}
-        {proofFirst ? <ProofList issue={issue} /> : null}
         <Brief issue={issue} />
         <FilesList issue={issue} />
         <SubTasks issue={issue} />
         <Relations issue={issue} />
-        {proofFirst ? null : <ProofList issue={issue} />}
         <section className={t.block} aria-label="Activity">
           <header className={t.blockHead}>
             <h3 className={t.sectionTitle}>Activity</h3>
@@ -236,7 +232,7 @@ function PrivateBanner({ issue }: { issue: Issue }) {
   );
 }
 
-/** In the Archive: off the board, its words kept, its proof files let go. Back out, or gone for good. */
+/** In the Archive: off the board, its words kept, its files let go. Back out, or gone for good. */
 function ArchivedBanner({ issue }: { issue: Issue }) {
   const { api, act, back } = useTaskActions();
   if (!isArchived(issue)) return null;
@@ -244,7 +240,7 @@ function ArchivedBanner({ issue }: { issue: Issue }) {
     <div className={t.banner} role="status">
       <Icon name="archive" size={14} />
       <span className={t.bannerText}>
-        <strong>Archived {ago(issue.archivedAt!)}.</strong> Its words and history are kept{issue.proof.some((p) => p.thumb || p.bytes !== undefined) ? '; its screenshots were kept small and its other proof files let go' : ''}.
+        <strong>Archived {ago(issue.archivedAt!)}.</strong> Its words and history are kept{taskFiles(issue).some((p) => p.thumb || p.bytes !== undefined) ? '; its pictures were kept small and its other files let go' : ''}.
       </span>
       <Button size="small" onClick={() => void act(() => api.unarchive(issue.id), `${issue.key} is back on the board`)}>
         Restore
@@ -256,7 +252,7 @@ function ArchivedBanner({ issue }: { issue: Issue }) {
           openSheet({
             kind: 'confirm',
             title: `Delete ${issue.key} for good?`,
-            message: `“${issue.title}”, its brief, its history and what’s left of its proof go away. This can’t be undone.`,
+            message: `“${issue.title}”, its brief, its history and what’s left of its files go away. This can’t be undone.`,
             confirm: 'Delete for Good',
             destructive: true,
             run: () => void act(() => api.remove(issue.id), `Deleted ${issue.key}`).then(() => back(boardOf(issue))),

@@ -3,7 +3,9 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { deriveKeys, generateIdentity, seal, signBox, signNonce } from '../src/net/crypto.js';
+import { forOlderBelugas } from '../src/core/older-links.js';
 import { decodeInvite, encodeInvite, findInvite } from '../src/net/invite.js';
+import { parseAttachmentHref } from '../src/shared/attachment-links.js';
 import { codeLinkOf, linkOf, pairProof, pairingSecrets } from '../src/net/mesh/invitations.js';
 import { signEntry } from '../src/net/mesh/groups/entry.js';
 import { encodeKey } from '../src/net/p2p.js';
@@ -43,6 +45,16 @@ describe('invites across the rename', () => {
       expect(codeLinkOf({ kind, code: 'K7QM4XPAR2TD' }).startsWith('beluga://')).toBe(true);
     }
     expect(oldParseTicket('K7QM-4XPA-R2TD')).toEqual({ via: 'code', code: 'K7QM4XPAR2TD' });
+  });
+});
+
+describe('image links across the rename', () => {
+  it('reads both schemes, and sends the one an older Beluga reads to other computers', () => {
+    const at = { owner: 'me', file: 'a.png' };
+    expect(parseAttachmentHref('beluga-attachment:me/a.png')).toEqual(at);
+    expect(parseAttachmentHref('klaud-attachment:me/a.png')).toEqual(at);
+    const text = 'the scheme is beluga-attachment: now [image 1](beluga-attachment:me/a.png)';
+    expect(forOlderBelugas({ kind: 'chat', text, byAgent: false })).toMatchObject({ text: 'the scheme is beluga-attachment: now [image 1](klaud-attachment:me/a.png)' });
   });
 });
 
@@ -93,7 +105,6 @@ describe('the wire and crypto labels never change', () => {
     ['src/net/mesh/groups/sender-keys.ts', '`klaud-msg-v1:${group}'],
     ['src/net/mesh/groups/entry.ts', "SIG_LABEL = 'klaud-entry-v1'"],
     ['src/core/attachment-share.ts', "ATTACHMENT_SHARE = 'klaud-attachments'"],
-    ['src/core/attachment-share.ts', "ATTACHMENT_SCHEME = 'klaud-attachment:'"],
   ])('%s keeps %s', (file, text) => {
     expect(readFileSync(path.join(import.meta.dirname, '..', file), 'utf8')).toContain(text);
   });

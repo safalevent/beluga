@@ -45,9 +45,8 @@ export interface DemoWorld {
   readonly t0: number;
   usage: UsageView[];
   needs: NeedsYou[];
-  /** 1.90: the inbox, and the conversations whose agent just finished. */
+  /** 1.90: the inbox. */
   notices: InboxNotice[];
-  finished: readonly Topic[];
   convs: Map<string, ConvView>;
   /** What a real Mac adds to Work's rows (1.47): each chat's mark, and the chat a child sits under. */
   threadRows: Readonly<Record<string, Pick<ConvSummary, 'harness'>>>;
@@ -880,7 +879,6 @@ export function makeWorld(now = Date.now()): DemoWorld {
       { id: 5, kind: 'done', title: 'Login redirect bug', body: 'Fixed and tested. The redirect keeps the page you came from.', at: now - 26 * HOUR, read: true, topic: 'conv:ws:wt-login-bug' },
       { id: 4, kind: 'people', tag: 'joined', title: 'Theo joined beluga', at: now - 28 * HOUR, read: true },
     ],
-    finished: ['conv:shop.forecast', 'conv:weather.radar', 'conv:weather.widget'],
     convs,
     threadRows,
     projects: [

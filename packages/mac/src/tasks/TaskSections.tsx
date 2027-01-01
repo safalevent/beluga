@@ -1,15 +1,13 @@
 import { type MouseEvent, useState } from 'react';
-import { type Issue, type Proof, STATUS_INFO, blocking, childrenOf, issueById, progressOf, taskFiles, taskProof } from '@beluga/core/board/model.js';
+import { type Issue, type TaskFile, STATUS_INFO, blocking, childrenOf, issueById, progressOf, taskFiles } from '@beluga/core/board/model.js';
 import { Thumb } from '../chat/ChatImages.js';
 import { localImage } from '../chat/md-images.js';
-import { GraphBlock } from '../components/graph/GraphBlock.js';
 import { Icon } from '../components/Icon.js';
-import { ActionsDropdown } from '../components/SpecMenu.js';
 import { IconButton, Tip, cx } from '../components/ui.js';
 import { useActions } from '../lib/actions.js';
 import { inApp, webServed } from '../lib/boot.js';
 import { AssigneeMark, StatusIcon } from './marks.js';
-import { ProofGone, ProofPreview, preloadReader } from './ProofPreview.js';
+import { FileGone, FilePreview, preloadReader } from './FilePreview.js';
 import { TaskPicker } from './pickers.js';
 import { ago } from './tasks-model.js';
 import { formatBytes } from '@beluga/shared/format.js';
@@ -17,7 +15,7 @@ import { useBoard, useSelfId, useSolo, useTaskActions } from './use-tasks.js';
 import t from './tasks.module.css';
 import { primaryKey, primaryLabel } from '../lib/shortcuts-model.js';
 
-/** A task page's lists: its sub-tasks, what waits on what, the files added for the work, and the proof that it works. */
+/** A task page's lists: its sub-tasks, what waits on what and the files added for the work. */
 
 function TaskLine({ issue, onRemove, removeLabel }: { issue: Issue; onRemove?: () => void; removeLabel?: string }) {
   const selfId = useSelfId();
@@ -161,7 +159,7 @@ export function FilesList({ issue }: { issue: Issue }) {
         {inApp() || webServed() ? <IconButton size="small" icon="plus" label="Add Files" onClick={() => void add()} /> : null}
       </header>
       {files.length ? (
-        <ProofItems issue={issue} items={files} />
+        <FileItems issue={issue} items={files} />
       ) : (
         <div className={t.relationEmpty}>{inApp() || webServed() ? 'Drop files here, or on the task’s card, for the work to use. Your agent gets them too.' : 'Files added for the work show here.'}</div>
       )}
@@ -169,167 +167,79 @@ export function FilesList({ issue }: { issue: Issue }) {
   );
 }
 
-/** Proof: screenshots, pages, files, graphs and results that show the work, people's and Claude's. */
-export function ProofList({ issue }: { issue: Issue }) {
-  const { api, act } = useTaskActions();
-  const [link, setLink] = useState<string>();
-  const addFile = async (): Promise<void> => {
-    const [path] = await pickFiles('Add proof to this task', false, (why) => void act(() => Promise.reject(why)));
-    if (!path) return;
-    const name = path.split('/').pop() ?? path;
-    await act(() => api.addProof(issue.id, { kind: IMAGE.test(path) ? 'image' : 'file', title: name, path }));
-  };
-  const addLink = async (): Promise<void> => {
-    const url = link?.trim();
-    if (!url) return;
-    const full = /^https?:\/\//i.test(url) ? url : `https://${url}`;
-    let title = full;
-    try {
-      title = new URL(full).hostname;
-    } catch {
-      return;
-    }
-    if (await act(() => api.addProof(issue.id, { kind: 'url', title, url: full }))) setLink(undefined);
-  };
-  return (
-    <section className={t.block} aria-label="Proof">
-      <header className={t.blockHead}>
-        <h3 className={t.sectionTitle}>Proof</h3>
-        <span className={t.grow} />
-        <ActionsDropdown
-          items={[
-            ...(inApp() || webServed() ? [{ label: 'Picture or File…', icon: 'image' as const, onSelect: () => void addFile() }] : []),
-            { label: 'Link…', icon: 'link', onSelect: () => setLink('') },
-          ]}
-        >
-          <IconButton size="small" icon="plus" label="Add Proof" />
-        </ActionsDropdown>
-      </header>
-      {link !== undefined ? (
-        <div className={t.addLine}>
-          <Icon name="link" size={12} />
-          <input
-            autoFocus
-            value={link}
-            placeholder="https://preview.example.com/checkout"
-            aria-label="Link"
-            onChange={(e) => setLink(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') void addLink();
-              else if (e.key === 'Escape') setLink(undefined);
-            }}
-            onBlur={() => !link?.trim() && setLink(undefined)}
-          />
-        </div>
-      ) : null}
-      {taskProof(issue).length ? (
-        <ProofItems issue={issue} />
-      ) : link === undefined ? (
-        <div className={t.relationEmpty}>Screenshots, pages and results that show it works. The agent adds them as it goes.</div>
-      ) : null}
-    </section>
-  );
-}
-
-/** A task's proof (or its files: `items`), newest first (on its page, and in a plan's task details). */
-/** `readOnly`: shown elsewhere (a plan's details), so without a remove button. */
-export function ProofItems({ issue, items = taskProof(issue), readOnly = false }: { issue: Issue; items?: readonly Proof[]; readOnly?: boolean }) {
+/** A task's files, newest first. */
+function FileItems({ issue, items }: { issue: Issue; items: readonly TaskFile[] }) {
   const { api, act } = useTaskActions();
   // A gone file isn't asked for (it would only fail): it shows as gone, and the lightbox skips it.
   const images = items.filter((p) => p.kind === 'image' && p.path && !p.gone).map((p) => localImage(p.path!, p.title));
   return (
-    <div className={t.proof}>
+    <div className={t.files}>
       {items
         .slice()
         .reverse()
         .map((p) => (
-          <ProofItem key={p.id} proof={p} images={images} onRemove={readOnly ? undefined : () => void act(() => api.removeProof(issue.id, p.id))} />
+          <FileItem key={p.id} file={p} images={images} onRemove={() => void act(() => api.removeProof(issue.id, p.id))} />
         ))}
     </div>
   );
 }
 
-function ProofItem({ proof, images, onRemove }: { proof: Proof; images: ReturnType<typeof localImage>[]; onRemove: (() => void) | undefined }) {
+function FileItem({ file, images, onRemove }: { file: TaskFile; images: ReturnType<typeof localImage>[]; onRemove: () => void }) {
   const actions = useActions();
   const [preview, setPreview] = useState(false);
-  const by = `${proof.by.kind === 'claude' ? 'Agent' : proof.by.kind === 'person' ? proof.by.name : 'Beluga'} · ${ago(proof.at)}`;
-  const remove = onRemove ? <IconButton size="small" icon="x" label={`Remove ${proof.title}`} className={t.proofRemove} onClick={onRemove} /> : null;
-  if (proof.kind === 'graph' && proof.body) {
-    return (
-      <figure className={cx(t.proofItem, t.proofWide)}>
-        <GraphBlock code={proof.body} localImages />
-        <figcaption className={t.proofCaption}>
-          <span>{by}</span>
-          {remove}
-        </figcaption>
-      </figure>
-    );
-  }
-  if ((proof.kind === 'image' || proof.kind === 'file') && proof.gone && (proof.path || proof.bytes !== undefined)) {
+  const by = `${file.by.kind === 'claude' ? 'Agent' : file.by.kind === 'person' ? file.by.name : 'Beluga'} · ${ago(file.at)}`;
+  const remove = <IconButton size="small" icon="x" label={`Remove ${file.title}`} className={t.fileRemove} onClick={onRemove} />;
+  if ((file.kind === 'image' || file.kind === 'file') && file.gone && (file.path || file.bytes !== undefined)) {
     // Let go when its task was archived (it says how big it was), or removed with its worktree before it was kept.
-    const why = proof.bytes !== undefined ? `Let go when the task was archived (it was ${formatBytes(proof.bytes)})` : `${proof.from ?? proof.path}: removed with its worktree before Beluga kept a copy`;
+    const why = file.bytes !== undefined ? `Let go when the task was archived (it was ${formatBytes(file.bytes)})` : `${file.from ?? file.path}: removed with its worktree before Beluga kept a copy`;
     return (
-      <figure className={proof.kind === 'image' ? t.proofItem : cx(t.proofItem, t.proofCard)}>
-        {proof.kind === 'image' ? <ProofGone /> : null}
-        <figcaption className={t.proofCaption}>
+      <figure className={file.kind === 'image' ? t.fileItem : cx(t.fileItem, t.fileCard)}>
+        {file.kind === 'image' ? <FileGone /> : null}
+        <figcaption className={t.fileCaption}>
           <Tip label={why}>
-            <span className={t.proofTitle}>{proof.kind === 'image' ? proof.title : `${proof.title} · ${proof.bytes !== undefined ? 'Let go when archived' : 'Proof file is gone'}`}</span>
+            <span className={t.fileTitle}>{file.kind === 'image' ? file.title : `${file.title} · ${file.bytes !== undefined ? 'Let go when archived' : 'File is gone'}`}</span>
           </Tip>
           {remove}
         </figcaption>
       </figure>
     );
   }
-  if (proof.kind === 'image' && proof.path) {
-    const index = images.findIndex((i) => i.local === proof.path);
+  if (file.kind === 'image' && file.path) {
+    const index = images.findIndex((i) => i.local === file.path);
     return (
-      <figure className={t.proofItem}>
-        <div className={t.proofPicture}>
-          <Thumb image={images[index] ?? localImage(proof.path, proof.title)} all={images} index={Math.max(0, index)} tiled />
+      <figure className={t.fileItem}>
+        <div className={t.filePicture}>
+          <Thumb image={images[index] ?? localImage(file.path, file.title)} all={images} index={Math.max(0, index)} tiled />
         </div>
-        <figcaption className={t.proofCaption}>
-          {proof.thumb ? (
-            <Tip label={`Kept small when the task was archived (the full one was ${formatBytes(proof.bytes ?? 0)})`}>
-              <span className={t.proofTitle}>{proof.title} · kept small</span>
+        <figcaption className={t.fileCaption}>
+          {file.thumb ? (
+            <Tip label={`Kept small when the task was archived (the full one was ${formatBytes(file.bytes ?? 0)})`}>
+              <span className={t.fileTitle}>{file.title} · kept small</span>
             </Tip>
           ) : (
-            <span className={t.proofTitle}>{proof.title}</span>
+            <span className={t.fileTitle}>{file.title}</span>
           )}
           {remove}
         </figcaption>
       </figure>
     );
   }
-  if (proof.kind === 'text') {
-    return (
-      <figure className={cx(t.proofItem, t.proofWide)}>
-        <pre className={t.proofText}>{proof.body}</pre>
-        <figcaption className={t.proofCaption}>
-          <span className={t.proofTitle}>{proof.title}</span>
-          <span>{by}</span>
-          {remove}
-        </figcaption>
-      </figure>
-    );
-  }
-  const url = proof.url;
-  const path = proof.path;
+  const path = file.path;
   // A file opens over this page at once; ⌘-click shows it in the Files view (as it used to).
   const open = (e: MouseEvent): void => {
-    if (url) actions.openLink({ kind: 'url', url });
-    else if (path && primaryKey(e)) actions.openLink({ kind: 'local', path, dir: false });
+    if (path && primaryKey(e)) actions.openLink({ kind: 'local', path, dir: false });
     else if (path) setPreview(true);
   };
   return (
-    <figure className={cx(t.proofItem, t.proofCard)}>
-      {preview && path ? <ProofPreview proof={{ ...proof, path }} onClose={() => setPreview(false)} /> : null}
-      <Tip label={url ?? (path ? `${path} · ${primaryLabel()}-click to show in Files` : proof.title)}>
-        <button type="button" className={t.proofLink} onClick={open} onPointerEnter={path && !url ? preloadReader : undefined}>
-          <Icon name={url ? 'globe' : 'file'} size={14} />
-          <span className={t.proofTitle}>{proof.title}</span>
+    <figure className={cx(t.fileItem, t.fileCard)}>
+      {preview && path ? <FilePreview file={{ ...file, path }} onClose={() => setPreview(false)} /> : null}
+      <Tip label={path ? `${path} · ${primaryLabel()}-click to show in Files` : file.title}>
+        <button type="button" className={t.fileLink} onClick={open} onPointerEnter={path ? preloadReader : undefined}>
+          <Icon name="file" size={14} />
+          <span className={t.fileTitle}>{file.title}</span>
         </button>
       </Tip>
-      <figcaption className={t.proofCaption}>
+      <figcaption className={t.fileCaption}>
         <span>{by}</span>
         {remove}
       </figcaption>

@@ -9,7 +9,7 @@ describe('image chips', () => {
     const a = registerAttachment('/x/attachments/20260101-1.png', 120 * 1024);
     expect(attachmentLabel(a)).toBe(`📎 image ${a.n} (png, 120K)`);
     const out = expandChips(`what is this? ${chipText(a.n)} and [image 999]`, 'me');
-    expect(out.text).toBe(`what is this? [📎 image ${a.n} (png, 120K)](klaud-attachment:me/20260101-1.png) and [image 999]`);
+    expect(out.text).toBe(`what is this? [📎 image ${a.n} (png, 120K)](beluga-attachment:me/20260101-1.png) and [image 999]`);
     expect(out.attachments).toEqual([a]);
     expect(formatBytes(500)).toBe('500B');
     expect(formatBytes(3 * 1024 * 1024)).toBe('3.0M');

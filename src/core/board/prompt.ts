@@ -22,7 +22,6 @@ import {
   openBlockers,
   reposOf,
   taskFiles,
-  taskProof,
 } from './model.js';
 import { labelsFor } from './labels.js';
 import { agentLabel } from '../../shared/agent-label.js';
@@ -43,7 +42,7 @@ const speaker = (a: Actor): string => (a.kind === 'person' ? a.name : a.kind ===
 const commentsOf = (issue: Issue): Activity[] => issue.activity.filter((a) => (a.kind === 'comment' || a.kind === 'note') && a.body?.trim());
 
 /** The files people added to a task, one line each: where to read it on this Mac (or that it's gone). */
-const fileLines = (issue: Issue): string[] => taskFiles(issue).map((f) => `- ${f.title}: ${f.path && !f.gone && !f.thumb ? f.path : f.url ?? 'its file is gone'}`);
+const fileLines = (issue: Issue): string[] => taskFiles(issue).map((f) => `- ${f.title}: ${f.path && !f.gone && !f.thumb ? f.path : 'its file is gone'}`);
 
 const line = (i: Issue): string => lineIn(i);
 const lineIn = (i: Issue, repo?: string): string => `${i.key} · ${STATUS_INFO[i.status].label}${i.priority !== 'none' ? ` · ${PRIORITY_INFO[i.priority].label}` : ''}${repo ? ` · in ${repo}` : ''}${i.private ? ' · private' : ''} · ${i.title}`;
@@ -95,8 +94,7 @@ export function briefPrompt(board: BoardState, issue: Issue): string {
     '"- [ ] … — deferred: why" or "— not done: why": it can\'t go to In Review while one is neither). In a turn that',
     'commits, settle every criterion before you end it: its review (a pull request, or a Plastic code review) is often opened and merged right after,',
     'and a merge only makes the task Done once each is ticked or explained. Split off or found work as sub-tasks with task_create',
-    '(parent: this task); attach proof (screenshots in the scratch folder, URLs, a beluga-graph) with',
-    'task_attach_proof. Before ending a turn that changed things, rewrite "handoff" (notes for the next agent:',
+    '(parent: this task). Before ending a turn that changed things, rewrite "handoff" (notes for the next agent:',
     'where things stand, what is left, gotchas). Don\'t mark it Done yourself unless asked: In Review and Done',
     'follow its review and merge (a pull request; on a Plastic project, its Plastic code review and its branch merging). The brief is the task\'s memory for the next agent and for people: keep it short and true.',
     'New asks the user brings here that aren\'t this task\'s work: sub-tasks (parent: this task) or tasks of their own.',
@@ -126,7 +124,7 @@ const HOW_TASKS_WORK = [
   'Use tasks unasked when one message asks for two or more separate things (fixes, features, changes): before',
   'working, open one task per thing with task_create (under a parent task when they belong together), then work',
   'through them: task_update to in_progress when you start one, in_review once it\'s built and checked (tick its',
-  'criteria first), proof with task_attach_proof. Mark Done yourself only when the user asks or says the work',
+  'criteria first). Mark Done yourself only when the user asks or says the work',
   'shipped (merged, released). Not for questions, a single quick ask, or chat: no task for everything said.',
   'Tell the user which tasks you opened or moved, in your answer: one `task:KEY` each (inline code, it shows as a',
   'live card they can click), or a ```beluga-tasks block with one key per line for several.',
@@ -197,7 +195,7 @@ export function boardNote(): string {
   return [
     '',
     'Tasks: Beluga has task boards (mcp__beluga_board__*: task_list, task_get, task_create, task_start, board_create, task_update,',
-    'task_brief_edit, task_note, task_relate, task_attach_proof). Use it when the user talks about tasks, issues,',
+    'task_brief_edit, task_note, task_relate). Use it when the user talks about tasks, issues,',
     'a backlog or what to do next, asks you to track or plan work, or asks for several things at once.',
     ...HOW_TASKS_WORK,
   ].join('\n');
@@ -273,7 +271,6 @@ export function describeIssue(board: BoardState, issue: Issue, selfId: string, r
     issue.link ? `In ${PROVIDER_INFO[issue.link.provider].label}: ${issue.link.key} ${issue.link.url} (kept in step both ways: changes you make here reach it)` : '',
     issue.github ? `From GitHub issue ${issue.github.repo}#${issue.github.number} ${issue.github.url}` : '',
     issue.pr ? `Pull request: #${issue.pr.number} ${issue.pr.state.toLowerCase()}${issue.pr.draft ? ' (draft)' : ''}, checks ${issue.pr.checks}${issue.pr.review ? `, ${issue.pr.review.toLowerCase().replace('_', ' ')}` : ''} ${issue.pr.url}` : '',
-    taskProof(issue).length ? `Proof: ${taskProof(issue).map((p) => `${p.title} (${p.path ?? p.url ?? p.kind})`).join('; ')}` : '',
   ].filter(Boolean);
   const brief = BRIEF_SECTIONS.flatMap((s) => (issue.brief[s] ? ['', `## ${SECTION_INFO[s].label}`, issue.brief[s]!] : []));
   const when = (a: Activity): string => new Date(a.at).toISOString().slice(0, 16).replace('T', ' ');

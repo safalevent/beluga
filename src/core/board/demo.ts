@@ -1,5 +1,4 @@
 import path from 'node:path';
-import { PAYMENT_FLOW } from '../../agent/mock-graphs.js';
 import type { Store } from '../store.js';
 import type { Actor, Assignee, BriefSection } from './model.js';
 import type { BoardWork } from './work.js';
@@ -7,7 +6,7 @@ import type { BoardWork } from './work.js';
 /**
  * The demo's board (`beluga demo`, screenshots, the README): a payments API mid-launch and a
  * landing page, with the demo's worktrees doing three of the tasks, a pull request in review,
- * blockers, sub-tasks, briefs Claude kept, proof and a few days of history.
+ * blockers, sub-tasks, briefs Claude kept, files and a few days of history.
  */
 
 const HOUR = 60 * 60 * 1000;
@@ -115,7 +114,6 @@ function seed(work: BoardWork, travel: (msAgo: number) => void, at: Places): voi
   when(DAY + 22 * HOUR);
   brief(auth.key, 'decisions', '- 401 with no body for missing sessions, so the web app sends people to login.', claude, 'how to reject', 'append');
   board.comment(auth.id, 'Wired `requireUser()` into `/api/payments/*`. 27 tests pass.', claude);
-  board.addProof(auth.id, { kind: 'graph', title: 'How a payment goes through', body: JSON.stringify(PAYMENT_FLOW) }, claude);
   when(DAY + 20 * HOUR);
   brief(auth.key, 'handoff', 'Middleware and routes are done and tested. Left: reject **expired** sessions (check `expiresAt` in the cookie) and add its test. The PR is open; bob is reviewing.', claude, 'end of the turn');
   board.prChanged(at.auth.id, { number: 42, url: 'https://github.com/bob/bob-api/pull/42', state: 'OPEN', title: 'Add auth to the payment routes', draft: false, checks: 'passing', review: 'REVIEW_REQUIRED' });
@@ -185,12 +183,9 @@ function seed(work: BoardWork, travel: (msAgo: number) => void, at: Places): voi
   board.linkWorktree(hero.id, at.hero.id, { ...(at.hero.branch ? { branch: at.hero.branch } : {}), name: at.hero.name }, me);
   board.update(hero.id, { status: 'in_progress' }, me);
   // A file you dropped on the task for the work: the brand brief.
-  board.addProof(hero.id, { kind: 'file', title: 'brand-brief.pdf', path: path.join(at.hero.path, 'docs', 'brand-brief.pdf'), context: true }, me);
-  when(DAY + 2 * HOUR);
-  board.addProof(hero.id, { kind: 'image', title: 'Hero, desktop', path: path.join(at.hero.path, 'public', 'hero-shot.png') }, claude);
-  board.addProof(hero.id, { kind: 'file', title: 'Hero copy', path: path.join(at.hero.path, 'content', 'hero.md') }, claude);
+  board.addFile(hero.id, { kind: 'file', title: 'brand-brief.pdf', path: path.join(at.hero.path, 'docs', 'brand-brief.pdf') }, me);
   when(20 * HOUR);
-  board.comment(hero.id, 'Love the screenshot. “Build together” might undersell the agent part, though?', mia);
+  board.comment(hero.id, 'Love the draft. “Build together” might undersell the agent part, though?', mia);
   when(3 * HOUR);
   const pricing = board.create({ projectId: at.landing, title: 'Pricing page copy', status: 'todo', priority: 'medium', assignee: mia, labels: ['docs'] }, mia);
   board.relate(pricing.id, 'blocked_by', hero.id, true, mia);

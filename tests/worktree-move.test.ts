@@ -310,7 +310,7 @@ describe('Continue On another computer (BLG-808)', () => {
       const said = at.histories.get(id) as (LogItem & { text: string; owner?: string })[];
       expect(said.slice(0, 2).map((l) => l.id)).toEqual(['c1', 'c2']);
       const self = at.store.getState().selfId;
-      expect(said[0]!.text).toBe(`look: [📎 image 1 (png, 4K)](klaud-attachment:${self}/shot-1.png)\n\`${path.join(at.places.attachments, 'pastes', 'pasted-1.txt')}\``);
+      expect(said[0]!.text).toBe(`look: [📎 image 1 (png, 4K)](beluga-attachment:${self}/shot-1.png)\n\`${path.join(at.places.attachments, 'pastes', 'pasted-1.txt')}\``);
       expect(said[1]).toMatchObject({ owner: self, text: `See ${here.path}/report/launch.bin, and the thread ws:${kids[0]!.id}.` });
       return here;
     };

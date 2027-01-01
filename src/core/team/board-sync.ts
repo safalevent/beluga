@@ -29,7 +29,7 @@ import type { TeamBoards, TeamLink, TeamPart } from './service.js';
  * Two tasks made at once with one number (offline, or two Macs at the same moment): the older
  * keeps it, and the Mac that gave the other its number finds it a free one, which then goes to
  * everyone. A task only here (private, archived) makes way for a team task's number. Worktrees,
- * branches, pull requests, proof files and run details stay local; teammates see "Ata is working
+ * branches, pull requests, files and run details stay local; teammates see "Ata is working
  * on this".
  *
  * Offline: changes wait in the courier's outbox (7 days). When a link comes up, both send a

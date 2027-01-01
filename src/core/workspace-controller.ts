@@ -443,7 +443,7 @@ export class WorkspaceController {
     return () => void this.worktreeListeners.delete(listener);
   }
 
-  /** Hear about a workspace about to be archived or deleted, while its folder is still there (the board keeps proof files from it). */
+  /** Hear about a workspace about to be archived or deleted, while its folder is still there (the board keeps tasks' files from it). */
   onWorktreeGoing(listener: (ws: Workspace) => void): () => void {
     this.goingListeners.add(listener);
     return () => void this.goingListeners.delete(listener);

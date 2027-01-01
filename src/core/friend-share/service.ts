@@ -32,7 +32,7 @@ import { SCRATCH_DIR } from '../../shared/scratch-dir.js';
 import { type AnyShareMsg, HISTORY_TEXT, HISTORY_TEXT_LONG, type ShareMsg, type WhaleMsg, historyPageOf, isWhaleMsg } from './protocol.js';
 import { whalesOf } from './whales.js';
 import { THIS_COMPUTER } from '../../shared/assistant.js';
-import { ATTACHMENT_SHARE } from '../attachment-share.js';
+import { ATTACHMENT_SHARE, withLegacyLinks } from '../attachment-share.js';
 import { openLinkedImage } from '../linked-images.js';
 import type { SyncStore } from '../../net/mesh/account-sync.js';
 import type { ShareLedger } from '../sync/ledger.js';
@@ -668,7 +668,7 @@ export class FriendShares implements FriendSharing {
     const ids = new Set(live.map((l) => l.id));
     return historyFor([...saved.filter((l) => !ids.has(l.id)), ...live], channel, (id) => peerName(state, id), Number.MAX_SAFE_INTEGER, max)
       .filter((h) => h.text.trim())
-      .map((h) => ({ from: h.from.slice(0, 120), text: h.text.slice(0, max), ts: Math.max(0, Math.floor(h.ts)), byAgent: h.byAgent }));
+      .map((h) => ({ from: h.from.slice(0, 120), text: withLegacyLinks(h.text).slice(0, max), ts: Math.max(0, Math.floor(h.ts)), byAgent: h.byAgent }));
   }
 
   /** Scrolling back in a friend's worktree: ask its owner for the page before what you have. */

@@ -9,6 +9,7 @@ import { nameOfMark } from '../workspaces/store.js';
 import type { Workspace } from '../workspaces/types.js';
 import { currentAsker, currentMaker } from './client-context.js';
 import { MoveTransfers, oncePerPackage } from './move-transfer.js';
+import { withLegacyLinks } from './attachment-share.js';
 import { type AgentDirs, type CargoFile, CargoFiles, type CargoBudget, MovedAttachments, type MovedAttachment, MovedSession, cargoBudget, landAttachments, landFiles, landOwn, landSession, mapStrings, packAttachments, packFolder, packOwn, packSession, relocate, withoutEnvValues } from './move-cargo.js';
 import { attachmentsDir } from './attachments.js';
 import { SCRATCH_DIR } from '../shared/scratch-dir.js';
@@ -687,7 +688,8 @@ export class WorktreeMover {
     const live = this.deps.store.getState().log.filter((l) => l.channel === channel);
     // The newest of each: a file saved a moment ago can still say an answer is being written.
     const now = new Map(live.map((l) => [l.id, l]));
-    return [...saved.map((l) => now.get(l.id) ?? l), ...live.filter((l) => !known.has(l.id))];
+    // It goes to another computer, whose Beluga may be older: image links as that one reads them.
+    return mapStrings([...saved.map((l) => now.get(l.id) ?? l), ...live.filter((l) => !known.has(l.id))], withLegacyLinks);
   }
 
   private async project(ws: Workspace): Promise<WorktreeCheck['project']> {

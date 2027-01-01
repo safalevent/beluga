@@ -10,9 +10,7 @@ import { slugify } from '../../agent/namer.js';
 import { namingFor, taskNameText } from '../../shared/naming.js';
 import { pickStarters, withStarters } from '../../shared/starters.js';
 import { onPlastic } from '../branch-state.js';
-import { isHomeScratchFile, isProofFile } from '../attachments.js';
 import { handOver } from '../handed-files.js';
-import { realOf, isSecretHere } from '../shares.js';
 import { isAssistant } from '../../shared/assistant.js';
 import { threadEndOf } from '../threads/model.js';
 import { type Action, type LogItem, type Store, busyChannels, workEnded } from '../store.js';
@@ -155,8 +153,8 @@ export class BoardWork {
     if (deps.controller?.setLandHold) this.offs.push(deps.controller.setLandHold((id) => this.landHold(id)));
     // A blocker that reached Done just before a restart woke nobody (wakeUnblocked keeps that in memory): held tasks free now get their turn.
     queueMicrotask(() => this.wakeHeld());
-    // Proof made in a worktree outlives it: kept before its folder goes (proof-files.ts).
-    if (deps.controller?.onWorktreeGoing) this.offs.push(deps.controller.onWorktreeGoing((ws) => void this.board.keepProofs(ws.path)));
+    // A task's files outlive the worktree they are in: copied before its folder goes (proof-files.ts).
+    if (deps.controller?.onWorktreeGoing) this.offs.push(deps.controller.onWorktreeGoing((ws) => void this.board.keepFiles(ws.path)));
     // After the action that caused it has reached everyone (never inside its dispatch).
     this.offs.push(
       deps.store.onAction((a) => {
@@ -985,10 +983,10 @@ export class BoardWork {
       case 'land':
         return this.landWent(event.id, event.land);
       case 'archived':
-        this.board.keepProofs();
+        this.board.keepFiles();
         return this.board.worktreeGone(event.id, true, 'archived');
       case 'removed':
-        this.board.keepProofs();
+        this.board.keepFiles();
         return this.board.worktreeGone(event.id, true, 'deleted');
       case 'restored': {
         // Its branch was made again (B2-58), under another name when its own was taken: the task follows it.
@@ -1533,15 +1531,6 @@ export class BoardWork {
         const next = board.relate(pick(key).id, relation, other, !remove, by());
         return `${next.key} ${remove ? 'no longer' : 'now'} ${relation === 'blocked_by' ? 'waits on' : relation === 'blocks' ? 'blocks' : 'relates to'} ${board.need(other).key}`;
       },
-      attachProof: (key, proof) => {
-        // Secrets are never proof (boards are shared with friends later).
-        // Where it really is counts too: a link with a harmless name could lead to a key.
-        // One Beluga keeps already belongs to another task, plan or chat: attached twice, removing one would take the other's file.
-        if (proof.path && isProofFile(proof.path)) throw new Error('Beluga keeps that file already, and your user’s agents can open it: name its path in the brief or a note instead');
-        if (proof.path && !(isHomeScratchFile(proof.path) && !home && !external) && [proof.path, realOf(proof.path)].some(isSecretHere)) throw new Error('That file holds secrets: it can’t be attached');
-        const next = board.addProof(pick(key).id, proof, by());
-        return `Attached “${proof.title}” to ${next.key}`;
-      },
       // Archiving, deleting and moving tasks to another place: your own runs, as the board's menu does. Never a friend's or an external agent's.
       ...(home || external
         ? {}
@@ -1656,7 +1645,7 @@ export function startPrompt(issue: Issue, along: readonly string[] = [], mode?: 
   part('Context:', issue.brief.context);
   part('Decided already:', issue.brief.decisions);
   if (issue.github) lines.push('', gitHubLine(issue.github));
-  lines.push('', `Its full brief is in your instructions. Keep ${issue.key} true as you go (decisions, sub-tasks, proof, notes for the next agent).`);
+  lines.push('', `Its full brief is in your instructions. Keep ${issue.key} true as you go (decisions, sub-tasks, notes for the next agent).`);
   return lines.join('\n');
 }
 

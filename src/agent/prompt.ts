@@ -143,7 +143,7 @@ export function buildLeanSystemAppend(ownerName: string, agent: AgentRef = CLAUD
           '',
           'Task board (mcp__beluga_board__*): task_get with no key reads the task this work is for, if it has one.',
           'Working a task: task_update to in_progress, task_note what you did, task_brief_edit to tick its acceptance',
-          'criteria, task_attach_proof, then task_update to in_review.',
+          'criteria, then task_update to in_review.',
         ]
       : []),
     '',

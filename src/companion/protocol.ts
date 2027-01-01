@@ -745,7 +745,7 @@ export const HomeView = z.object({
   outputs: z.array(OutputView.extend({ topic: Topic.optional() })).max(30),
   /** 1.90: `notices`, the inbox's unread ones (what waits for you isn't counted in it). */
   unread: z.object({ work: z.number().int().min(0), chats: z.number().int().min(0), notices: z.number().int().min(0).optional() }),
-  /** 1.90: conversations whose agent finished in the last hours, newest first. */
+  /** 1.90: conversations whose agent finished in the last hours, newest first. Kept for older phones: Home no longer lists them. */
   finished: z.array(ConvSummary).max(6).optional(),
   /** 1.5: "Your Mac" (`conv:mac:assistant`): its last line and whether it works, for Home's "Ask your Mac". Since BLG-102 the chat open on the Mac (its topic may be `conv:mac:assistant:<id>`, see isMacTopic). */
   assistant: ConvSummary.optional(),

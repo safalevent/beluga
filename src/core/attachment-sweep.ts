@@ -7,7 +7,7 @@ import { belugaHome } from './home.js';
 /**
  * Images nobody links any more, cleaned up. What you paste is saved in ~/.beluga/attachments
  * (friends' in `received/`, the copies they fetch in `room/`, the phone's in `phone/`), and a
- * message only links it by name ("klaud-attachment:<owner>/<file>"). When the conversation goes
+ * message only links it by name ("beluga-attachment:<owner>/<file>"). When the conversation goes
  * (a worktree or chat deleted: its ~/.beluga/history/<id>.json with it), the image stayed forever.
  *
  * So: an image no file Beluga keeps in its home names any more (chat histories, archived worktrees'

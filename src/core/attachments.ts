@@ -8,7 +8,7 @@ import { belugaHome } from './home.js';
 import { isOnlyBelugaPrivate, isSecretPath, realOf } from './shares.js';
 import { gitBashToWindows } from '../shared/os-path.js';
 export { ATTACHMENT_SHARE, ATTACHMENT_SCHEME } from './attachment-share.js';
-import { ATTACHMENT_SHARE, ATTACHMENT_SCHEME } from './attachment-share.js';
+import { ATTACHMENT_SHARE, ATTACHMENT_SCHEME, ATTACHMENT_SCHEME_PATTERN } from './attachment-share.js';
 
 /**
  * Images pasted into the box you type in. Each becomes a chip like "[image 1]" in the
@@ -95,7 +95,7 @@ export function expandChips(text: string, selfId: string, publish: (a: Attachmen
   return { text: out, attachments: used };
 }
 
-const IMAGE_LINK = /klaud-attachment:[^/\s)]+\/([^/\s)]+)/g;
+const IMAGE_LINK = new RegExp(`${ATTACHMENT_SCHEME_PATTERN}[^/\\s)]+/([^/\\s)]+)`, 'g');
 
 /** Images on this computer linked from a prompt (only files in the attachments folder count). */
 export function linkedImages(prompt: string, dir = attachmentsDir()): string[] {
@@ -141,7 +141,7 @@ const KEPT_PREFIX = /^(?:p_[^-]+|[0-9a-f]{12})-/;
 
 /**
  * A file handed over for your agents to read, as Beluga keeps it (~/.beluga/proof/<task, plan or
- * chat>/<file>): a task's proof and the files added to it (core/board/proof-files.ts), and what one
+ * chat>/<file>): the files added to a task (core/board/proof-files.ts), and what one
  * agent's words named for another (core/handed-files.ts). Where it really is: right in one of those
  * folders, never deeper, beside it, a link out, or a credential by its name.
  */

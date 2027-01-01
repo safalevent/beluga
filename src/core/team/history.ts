@@ -10,7 +10,7 @@ import type { Born } from './crdt.js';
  * same, and the Mac that takes the task in writes it from that.
  */
 
-/** Activity that never travels: it names worktrees, plans, proof files or other trackers that are this Mac's own. */
+/** Activity that never travels: it names worktrees, plans, files or other trackers that are this Mac's own. */
 export const LOCAL_ACTS: ReadonlySet<Activity['kind']> = new Set(['worktree', 'plan', 'proof', 'project', 'private']);
 
 const FOLLOWED = /^(its sub-task is|all \d+ sub-tasks are|a sub-task is) [^:]{1,80}: moved this from /;

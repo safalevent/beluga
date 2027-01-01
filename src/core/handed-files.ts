@@ -14,7 +14,7 @@ import { isOnlyBelugaPrivate, isSecretPath, realOf } from './shares.js';
  * (`.beluga/scratch/after.png`): in the words another agent gets (a check's notes, a thread's
  * result, a brief, a message), that path points into the wrong folder, and it is gone once the
  * first one's chat or worktree is. So as the words change hands, each scratch file they name is
- * copied beside the tasks' proof (~/.beluga/proof/<holder>/) and its path becomes the copy's,
+ * copied beside the tasks' files (~/.beluga/proof/<holder>/) and its path becomes the copy's,
  * which your own runs may read (attachments.ts isProofFile). Only what is named goes: files in a
  * scratch folder, and pictures in the system's temp folder. Never a secret, nor a link out.
  */
@@ -31,7 +31,7 @@ const MAX_IN_FOLDER = 20;
 const SCRATCH = /[\\/]\.(?:beluga|klaud)[\\/]scratch(?=[\\/]|$)/;
 const URL = /^[a-z][a-z\d+.-]+:\/\//i;
 
-/** Who keeps the copies: a plan's are dropped with it, a chat's with it (a task's go in its own proof folder). */
+/** Who keeps the copies: a plan's are dropped with it, a chat's with it (a task's go in its own folder). */
 export const planHolder = (planId: string): string => `plan-${planId.replace(/[^\w-]/g, '_')}`;
 export const chatHolder = (channel: string): string => `chat-${channel.replace(/^ws:/, '').replace(/[^\w-]/g, '_')}`;
 
@@ -176,10 +176,10 @@ export interface HandedCarry {
   readonly files: readonly CarriedFile[];
 }
 
-/** A copy's name as handOver makes it: never a path, and not a task's proof (moved.ts takes those). */
+/** A copy's name as handOver makes it: never a path, and not a task's file (moved.ts takes those). */
 const isCopyName = (name: string): boolean => /^[0-9a-f]{12}-[^\\/:]+$/.test(name) && EVIDENCE.test(name);
 
-/** A plan's copies and its tasks', newest first, within what a plan's proof files may take (moved.ts), `used` of it taken already. */
+/** A plan's copies and its tasks', newest first, within what a plan's files may take (moved.ts), `used` of it taken already. */
 export function packHanded(home: string | null, planId: string, tasks: readonly string[], used = 0): HandedCarry[] {
   if (!home) return [];
   let total = used;

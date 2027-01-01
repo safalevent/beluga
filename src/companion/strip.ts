@@ -31,7 +31,7 @@ export function blockKind(lang: string): 'view' | 'graph' | 'tasks' | undefined 
   return undefined;
 }
 /**
- * A picture linked in a chat message ("[📎 image 1 (png, 6K)](klaud-attachment:<owner>/<file>)",
+ * A picture linked in a chat message ("[📎 image 1 (png, 6K)](beluga-attachment:<owner>/<file>)",
  * src/core/attachment-share.ts ATTACHMENT_SCHEME): the phone can't open that link, so only its
  * words stay ("📎 image 1 (png, 6K)"). Kept here, not imported, so this file stays runtime-free.
  */
@@ -69,7 +69,7 @@ function richBlock(lang: string, body: string, n: number, rich = richFence(lang,
 
 /**
  * Claude's markdown with its code blocks taken out (and its tables written as text read as tables).
- * `pictures`: one shown by its copy (`![Home](klaud-attachment:…)`, core/answer-images.ts) stays a
+ * `pictures`: one shown by its copy (`![Home](beluga-attachment:…)`, core/answer-images.ts) stays a
  * picture, for shown-files.ts to hand out; without it, only its words stay.
  */
 export function stripCode(markdown: string, opts: { readonly pictures?: boolean } = {}): ProseView {

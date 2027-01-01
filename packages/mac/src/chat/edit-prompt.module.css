@@ -46,3 +46,7 @@
   gap: 6px;
   margin-left: auto;
 }
+/* The starter prompts that go with it again. */
+.starters {
+  padding: 0 14px 4px;
+}

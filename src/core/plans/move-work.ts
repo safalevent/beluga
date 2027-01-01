@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { carryProofFiles, prepareMoved } from '../board/moved.js';
+import { carryTaskFiles, prepareMoved } from '../board/moved.js';
 import { landHanded, packHanded, planHolder } from '../handed-files.js';
 import { dropProofFolder } from '../board/proof-files.js';
 import { MoveTransfers } from '../move-transfer.js';
@@ -122,7 +122,7 @@ export class PlanMover {
     const others: Array<{ readonly id: string; readonly project: MoveProject; readonly git?: PlanBranches }> = [];
     for (const id of rest) others.push({ id, project: await this.project(id), ...(await git(id)) });
     const ws = plan.home.startsWith(WS) ? this.deps.controller?.manager.find(plan.home.slice(WS.length)) : undefined;
-    const files = carryProofFiles(issues);
+    const files = carryTaskFiles(issues);
     const handed = packHanded(this.deps.plans.dir, plan.id, issues.map((i) => i.id), Object.values(files).reduce((n, f) => n + f.data.length * 0.75, 0));
     return {
       version: 1,

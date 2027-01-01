@@ -7,7 +7,7 @@ import { Suspense, createContext, lazy, memo, useContext, useEffect, useMemo, us
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
-import { ATTACHMENT_SCHEME } from '@beluga/core/attachment-share.js';
+import { attachmentRest } from '@beluga/core/attachment-share.js';
 import type { LinkTarget } from '@beluga/shared/link-target.js';
 import { parseAttachmentHref } from '@beluga/shared/attachment-links.js';
 import { Icon } from '../components/Icon.js';
@@ -127,8 +127,8 @@ function Code({ code, lang, onRun }: { code: string; lang?: string; onRun?: ((co
 /** Where a markdown link goes: a web page, an image someone sent, or a file in a share. */
 function targetOf(href: string): LinkTarget {
   if (/^https?:\/\//i.test(href)) return { kind: 'url', url: href };
-  if (href.startsWith(ATTACHMENT_SCHEME)) {
-    const rest = href.slice(ATTACHMENT_SCHEME.length);
+  const rest = attachmentRest(href);
+  if (rest !== undefined) {
     const at = rest.indexOf('/');
     return { kind: 'attachment', owner: rest.slice(0, at), file: rest.slice(at + 1), label: 'image' };
   }

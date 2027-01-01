@@ -9,25 +9,25 @@ const HEAD = '3f2a9c1d7e5b4a6f8c0d2e4f6a8b0c1d2e3f4a5b';
 const OTHER = '9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d';
 const record = (commit: string, exit = 0): string => `commit: ${commit}\ncommand: npx vitest run\ncounts: 812 passed, 0 failed\nexit: ${exit}`;
 
-const issue = (key: string, more: Partial<Issue> = {}): Issue => ({ key, projectId: 'api', brief: {}, proof: [], ...more }) as unknown as Issue;
+const issue = (key: string, more: Partial<Issue> = {}): Issue => ({ key, projectId: 'api', brief: {}, proof: [], activity: [], ...more }) as unknown as Issue;
 const task = (id: string, i: Issue): TaskView => ({ task: { id, title: id, acceptance: [], blockedBy: [] }, milestoneId: 'm0', state: 'review', waitsOn: [], issue: i }) as unknown as TaskView;
 const milestone = (index: number, tasks: TaskView[], run: MilestoneView['run'] = {}): MilestoneView =>
   ({ milestone: { id: `m${index}`, title: `M${index}`, criteria: ['works'], tasks: [] }, index, state: 'checking', tasks, finished: tasks.length, total: tasks.length, autonomy: 'autopilot', run, dependsOn: [] }) as unknown as MilestoneView;
 const view = (testsAt: 'milestone' | 'end', milestones: MilestoneView[]): PlanView => ({ plan: { testsAt }, milestones, open: [], ready: [], active: [], done: 0, total: 0 }) as unknown as PlanView;
 
 describe('a suite run recorded on a task', () => {
-  it('is read from a text proof with its commit, command, counts and exit code', () => {
+  it('is read from a note with its commit, command, counts and exit code', () => {
     expect(suiteRunOf('K-1', record(HEAD))).toEqual({ task: 'K-1', commit: HEAD, command: 'npx vitest run', counts: '812 passed, 0 failed', exit: 0 });
     expect(suiteRunOf('K-1', 'All tests pass, trust me')).toBeUndefined();
     expect(suiteRunOf('K-1', 'commit: not-a-sha\ncommand: x\nexit: 0')).toBeUndefined();
   });
 
   it('is given to the check only when its commit is the one checked; another commit’s is ignored', () => {
-    const proofs = [
-      { id: 'p1', kind: 'text', title: 'Unit suite', body: record(HEAD.slice(0, 10)) },
-      { id: 'p2', kind: 'text', title: 'Old e2e', body: record(OTHER) },
+    const activity = [
+      { id: 'a1', kind: 'note', text: 'left a note', body: record(HEAD.slice(0, 10)) },
+      { id: 'a2', kind: 'note', text: 'left a note', body: record(OTHER) },
     ];
-    const m = milestone(0, [task('a', issue('K-1', { proof: proofs } as unknown as Partial<Issue>))]);
+    const m = milestone(0, [task('a', issue('K-1', { activity } as unknown as Partial<Issue>))]);
     const v = view('milestone', [m]);
     expect(checkInputs(v, m, HEAD).runs.map((r) => r.commit)).toEqual([HEAD.slice(0, 10)]);
     expect(checkInputs(v, m, OTHER).runs.map((r) => r.commit)).toEqual([OTHER]);

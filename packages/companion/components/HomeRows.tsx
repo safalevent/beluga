@@ -1,8 +1,7 @@
 import { router } from 'expo-router';
-import { BellRing, CircleCheck, CircleX, Eye, Gauge, Workflow, X } from 'lucide-react-native';
+import { BellRing, Eye, Gauge, Workflow, X } from 'lucide-react-native';
 import { type ReactNode, useState } from 'react';
 import { View } from 'react-native';
-import { ago } from '../lib/hooks';
 import { kv } from '../lib/kv';
 import type { ConvSummary, HomeView, PlansView, UsageView } from '../lib/link/protocol';
 import { permission } from '../lib/notifications';
@@ -31,12 +30,12 @@ export function RowCard({ children }: { readonly children: readonly ReactNode[] 
   );
 }
 
-export function HomeRow({ lead, title, line, right, bold, onPress }: { readonly lead: ReactNode; readonly title: string; readonly line: ReactNode; readonly right?: ReactNode; readonly bold?: boolean; readonly onPress: () => void }) {
+export function HomeRow({ lead, title, line, right, onPress }: { readonly lead: ReactNode; readonly title: string; readonly line: ReactNode; readonly right?: ReactNode; readonly onPress: () => void }) {
   return (
     <Press onPress={onPress} accessibilityLabel={title} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 64, paddingVertical: 11, paddingHorizontal: 14 }}>
       <View style={{ width: 34, alignItems: 'center' }}>{lead}</View>
       <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-        <T v="body" numberOfLines={1} style={{ fontWeight: bold ? '700' : '500' }}>
+        <T v="body" numberOfLines={1} style={{ fontWeight: '500' }}>
           {title}
         </T>
         {typeof line === 'string' ? (
@@ -85,28 +84,6 @@ export function PlanRow({ p }: { readonly p: PlansView['plans'][number] }) {
         </View>
       }
       onPress={() => router.push(`/plan/${p.id}`)}
-    />
-  );
-}
-
-/** An agent that finished: what it said, and when. */
-export function FinishedRow({ c, on }: { readonly c: ConvSummary; readonly on?: On }) {
-  const failed = c.status === 'failed';
-  return (
-    <HomeRow
-      lead={markOf(c, failed ? CircleX : CircleCheck, failed ? 'rose' : 'plain')}
-      title={c.title}
-      bold={Boolean(c.unread)}
-      line={failed ? <T v="caption" c={color.error} numberOfLines={1}>{`Stopped${c.last ? ` · ${c.last}` : ''}`}</T> : (c.last ?? on?.name ?? c.project ?? 'Done')}
-      right={
-        <View style={{ alignItems: 'flex-end', gap: 5 }}>
-          <T v="caption" style={{ fontVariant: ['tabular-nums'] }}>
-            {ago(c.lastAt)}
-          </T>
-          {c.unread ? <View accessibilityLabel="New" style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: color.info }} /> : null}
-        </View>
-      }
-      onPress={() => router.push(convHref(c.topic, on?.id) as never)}
     />
   );
 }

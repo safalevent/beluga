@@ -271,7 +271,7 @@ export const ChatRow = memo(function ChatRow({ item, continued, ends = true, min
               </div>
             ) : null}
             {/* A Slack brief shows its photos with the posts they came from. */}
-            {slack ? null : <ImageGrid images={images} />}
+            {slack || editing ? null : <ImageGrid images={images} />}
             {reactions.chips}
             {steer ? <SteerWaiting steer={steer} channel={item.channel} /> : read ? <SteerRead /> : null}
             {item.request && item.channel ? <Delivery request={item.request} channel={item.channel} /> : null}

@@ -267,7 +267,7 @@ export function TasksView() {
                 openSheet({
                   kind: 'confirm',
                   title: `Delete ${counts.archived} archived ${counts.archived === 1 ? 'task' : 'tasks'} for good?`,
-                  message: 'Their briefs, history and what’s left of their proof go away. This can’t be undone.',
+                  message: 'Their briefs, history and what’s left of their files go away. This can’t be undone.',
                   confirm: 'Empty Archive',
                   destructive: true,
                   run: () => void act(() => api.emptyArchive(project), 'The Archive is empty'),

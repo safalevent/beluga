@@ -192,7 +192,7 @@ So a run on an endpoint is **Lean** by default. Each endpoint has a **Tools** se
 | | Lean (default) | Full |
 | --- | --- | --- |
 | Claude Code's own tools | Bash, Read, Edit, Write, Agent, WebFetch, Skill and the other core tools | All of them |
-| Beluga's tools | `send_chat`, `list_peers`, `send_file`, `write_report` (and `work_in_project`, `end_dialogue` or, on a factory, `user_computer` where a run needs them; `user_computer` also searches and calls the member's own MCP tools, so none of their definitions is in the prompt); a compact task board: `task_get`, `task_list`, `task_update`, `task_note`, `task_brief_edit`, `task_attach_proof`, `task_create` | All of them |
+| Beluga's tools | `send_chat`, `list_peers`, `send_file`, `write_report` (and `work_in_project`, `end_dialogue` or, on a factory, `user_computer` where a run needs them; `user_computer` also searches and calls the member's own MCP tools, so none of their definitions is in the prompt); a compact task board: `task_get`, `task_list`, `task_update`, `task_note`, `task_brief_edit`, `task_create` | All of them |
 | Left out | Your phone and your Mac on a factory (on your Mac they stay), Claude in Chrome, your own MCP servers and connectors, whales and dashboards, the board's admin tools (`task_define`, `task_start`, `board_create`, `task_relate`, `task_move_to`, `task_archive`, `task_delete`) and its long task brief, threads, other chats, call notes, shared folders, previews and views; Claude Code's agent-team, scheduling and worktree tools, and WebSearch (only Anthropic's server runs it) | Nothing |
 | Beluga's instructions | Short: who it is, its few tools, the safety rules, the worktree's rules | All of them, graphs and views too |
 
@@ -208,7 +208,7 @@ runners and its models on your Mac (*lucebox's models*) are Lean.
 ### The board in Lean
 
 Members pick up and work board tasks on a factory: Start Here, claim it, in progress, notes,
-acceptance criteria, proof, in review. So Lean keeps a compact board, on a factory and on your Mac
+acceptance criteria, in review. So Lean keeps a compact board, on a factory and on your Mac
 alike (the same work, the same reasons). Each of its tools has a short description and only its
 everyday fields (`task_update`: title, status, priority, assign; `task_create`: title, goal,
 acceptance, parent, priority). `task_brief_edit` stays because `in_review` is refused until the

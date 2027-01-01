@@ -577,7 +577,7 @@ A repository on two of your computers is one board, with a team-up or without on
   (`packages/mac/src/tasks/board-page.ts`).
 - **Where a task runs.** A card, its row and its page say it: "On Mac mini", or "Working on Mac mini"
   while its agent works there. A task that computer started on a factory says the factory's name.
-  Worktrees, branches, pull requests and proof files stay on their own computer.
+  Worktrees, branches, pull requests and tasks' files stay on their own computer.
 - **A computer that was off.** Your computers compare their boards when they link up. A task deleted
   while the network was off is deleted on the others too.
 - **Tasks from before.** All tasks from both computers are kept. When two have the same number, the

@@ -123,15 +123,6 @@ export function useNotices(): { readonly notices: readonly ShownNotice[]; readon
   return { notices: withChanges(all, changes), known: can, ...(mine ? { at: mine.at } : {}) };
 }
 
-/** 1.90: what just finished on your computer and on every other one of yours, newest first. */
-export function useFinished(mac: HomeView['finished']): readonly { readonly c: NonNullable<HomeView['finished']>[number]; readonly on?: { readonly id: string; readonly name: string } }[] {
-  const homes = useSyncExternalStore(
-    (fn) => store.subscribe('computer-homes', fn),
-    () => store.computerHomes(),
-  );
-  return [...(mac ?? []).map((c) => ({ c })), ...homes.flatMap((x) => (x.home?.finished ?? []).map((c) => ({ c, on: { id: x.id, name: x.name } })))].sort((a, b) => (b.c.lastAt ?? 0) - (a.c.lastAt ?? 0)).slice(0, 6);
-}
-
 /** Unread notices on every computer (the bell on Home). */
 export function useUnreadNotices(mac: HomeView['unread'] | undefined): number {
   const homes = useSyncExternalStore(

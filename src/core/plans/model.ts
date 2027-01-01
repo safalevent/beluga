@@ -258,7 +258,7 @@ export interface PlanMove {
 /**
  * A milestone's own Claude: one worktree that does the milestone's tasks one after another (in
  * the order they build on each other), keeping what it learned. Each task links the worktree, and
- * its Claude moves each one along on the board (In Progress, then In Review with its proof).
+ * its Claude moves each one along on the board (In Progress, then In Review).
  */
 export interface MilestoneAgent {
   /** The worktree (workspace id) and its branch. */

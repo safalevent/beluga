@@ -44,7 +44,7 @@ import { type ShipAction, planDoneIn, shipRepos } from './ship.js';
  * ready gets one worktree and one Claude, which does its tasks one after another in the order
  * they build on each other, keeping its context (a worktree per task spent most of its time
  * finding its way around again). Every task links that worktree, and its Claude moves each one
- * along on the board itself (In Progress, its criteria, proof, In Review), so tasks still show
+ * along on the board itself (In Progress, its criteria, In Review), so tasks still show
  * one by one; when it goes on without moving one, Beluga moves it (see agent-sync.ts, BLG-1511).
  * Its turn ending with tasks left, it's sent on (once per step: then it's yours);
  * tasks added later (a failed check's fixes) go to the same Claude. Tasks for you are never

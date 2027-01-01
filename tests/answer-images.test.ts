@@ -26,8 +26,8 @@ describe('answer images', () => {
     const [copy] = readdirSync(out);
     expect(copy).toMatch(/^answer-[0-9a-f]{12}-shot-1\.png$/);
     expect(readFileSync(path.join(out, copy!), 'utf8')).toBe('png-bytes');
-    expect(res.text).toContain(`![Login](klaud-attachment:me/${copy})`);
-    expect(res.text).toContain(`![same](klaud-attachment:me/${copy} "t")`);
+    expect(res.text).toContain(`![Login](beluga-attachment:me/${copy})`);
+    expect(res.text).toContain(`![same](beluga-attachment:me/${copy} "t")`);
     expect(res.text).toContain('`![code](' + shot + ')`');
     expect(res.text).toContain(`![fence](<${shot}>)`);
   });
@@ -47,7 +47,7 @@ describe('answer images', () => {
     const secret = `![s](${path.join(root, 'secret.png')}) ![l](${path.join(work, 'link.png')})`;
     expect(share(secret, 'room', 'ann')).toBe(secret);
     expect(served).toEqual([]);
-    expect(share(secret, 'room', 'me')).toMatch(/klaud-attachment:me\/answer-/);
+    expect(share(secret, 'room', 'me')).toMatch(/beluga-attachment:me\/answer-/);
     expect(served).toEqual([['ann']]);
     const mine = `![w](${path.join(work, 'shot 1.png')})`;
     expect(share(mine, 'ws:private', 'me')).toBe(mine);

@@ -1,8 +1,15 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { imageLinksIn } from '@beluga/shared/attachment-links.js';
+import { splitStarters } from '@beluga/shared/starters.js';
 import { Button, Segmented, Tip, cx } from '../components/ui.js';
 import { useBeluga } from '../lib/beluga.js';
 import { usePrefs } from '../lib/prefs.js';
 import { chordLabel } from '../lib/shortcuts-model.js';
+import { MentionHighlighter } from './MentionHighlighter.js';
+import { SentStarters } from './SentStarters.js';
+import { sentParts } from './sent-parts.js';
+import { useAttachments } from './use-attachments.js';
+import c from './composer.module.css';
 import s from './edit-prompt.module.css';
 
 type Mode = 'here' | 'fork';
@@ -15,11 +22,22 @@ let lastMode: Mode = 'here';
  * Here (this conversation goes back to just before the message: what came after leaves the chat,
  * Claude forgets it, a worktree's files are as they were then) or New Fork (a new worktree or chat
  * from that point; this one stays as it is). One box, the choice in its bar, one ↩.
+ *
+ * What went with the message shows as in the message box (thumbnails, file chips), never as links:
+ * take one out, or paste another. Its starter prompts go with it again as they were.
  */
 export function EditPrompt({ wsId, lineId, text, worktree, onClose }: { wsId: string; lineId: string; text: string; worktree: boolean; onClose: () => void }) {
   const { client } = useBeluga();
   const prefs = usePrefs();
-  const [draft, setDraft] = useState(text);
+  const [parts] = useState(() => sentParts(text));
+  // Until its pictures are back, one placed in the words shows as its "[image N]".
+  const [draft, setDraftState] = useState(() => imageLinksIn(parts.words).reduceRight((out, l) => `${out.slice(0, l.start)}[${l.label}]${out.slice(l.end)}`, parts.words));
+  const words = useRef(draft);
+  const setDraft = (next: string): void => {
+    words.current = next;
+    setDraftState(next);
+  };
+  const [ready, setReady] = useState(false);
   const [mode, setMode] = useState<Mode>(lastMode);
   const [busy, setBusy] = useState(false);
   // Why the last send didn't go: the daemon says it in a toast, which the Mac doesn't draw.
@@ -36,15 +54,66 @@ export function EditPrompt({ wsId, lineId, text, worktree, onClose }: { wsId: st
     const el = box.current;
     el?.focus();
     el?.setSelectionRange(el.value.length, el.value.length);
-  }, []);
+  }, [ready]);
+  const att = useAttachments({
+    channel: `edit:${lineId}`,
+    box,
+    text: () => words.current,
+    setText: (next, cursor) => {
+      setDraft(next);
+      requestAnimationFrame(() => box.current?.setSelectionRange(cursor, cursor));
+    },
+    finderDrops: false,
+  });
+  const latest = useRef(att);
+  latest.current = att;
+  // What went with it waits here again while the edit is open, and nowhere once it closes. Put back
+  // once, whatever runs this effect again: a second pass would clear what the first one put back.
+  const open = useRef(false);
+  const started = useRef(false);
+  useEffect(() => {
+    open.current = true;
+    const putBack = async (): Promise<void> => {
+      const { restore, restoreFiles } = latest.current;
+      // The placeholders on screen don't take the pictures' numbers.
+      words.current = '';
+      const inWords = await restore(parts.words);
+      words.current = inWords;
+      await restore(parts.images.join(' '));
+      restoreFiles(parts.files, parts.pastes);
+      if (!open.current) return latest.current.clear();
+      setDraft(inWords);
+      setReady(true);
+    };
+    if (!started.current) {
+      started.current = true;
+      void putBack();
+    }
+    return () => {
+      open.current = false;
+      latest.current.clear();
+    };
+  }, [parts]);
+  const canSend = ready && !busy && Boolean(draft.trim() || att.images.length || att.files.length);
+  /** The edited message as it goes: its words, the attachments still here, its starter prompts. */
+  const message = async (): Promise<string> => {
+    const { text: typed, images, shown, putBack } = att.take(words.current.trim());
+    // They stay in view until it went (closing clears them).
+    putBack();
+    const full = images.length ? await client.api.attachments.expand(typed, `ws:${wsId}`, [...(await att.saved(images))], [...shown]) : typed;
+    // A command goes as it is: words after it would be its arguments.
+    return full.startsWith('/') ? full : full + parts.starters;
+  };
   const send = async (): Promise<void> => {
-    if (busy || !draft.trim()) return;
+    if (!canSend) return;
+    // A long paste still being kept as a file: this goes once it is.
+    if (att.whenSaved(() => void sendLatest.current())) return;
     lastMode = mode;
     setBusy(true);
     setFailed(undefined);
     const before = client.store.getState().toast?.id;
     try {
-      const went = await client.api.workspaces.editPrompt(wsId, lineId, draft, mode);
+      const went = await client.api.workspaces.editPrompt(wsId, lineId, await message(), mode);
       if (went) return onClose();
       const said = client.store.getState().toast;
       const why = said && said.id !== before && (said.level === 'warn' || said.level === 'error') ? said.text : 'It didn’t go: try again.';
@@ -57,8 +126,11 @@ export function EditPrompt({ wsId, lineId, text, worktree, onClose }: { wsId: st
       setBusy(false);
     }
   };
+  const sendLatest = useRef(send);
+  sendLatest.current = send;
   const onKey = (e: React.KeyboardEvent<HTMLTextAreaElement>): void => {
     if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+    if (att.onRefKey(e)) return;
     if (e.key === 'Escape') {
       e.preventDefault();
       e.stopPropagation();
@@ -78,20 +150,33 @@ export function EditPrompt({ wsId, lineId, text, worktree, onClose }: { wsId: st
       : worktree
         ? 'Goes on in a new worktree from this point. This one stays as it is.'
         : 'Goes on in a new chat from this point. This one stays as it is.';
+  const { starters } = splitStarters(text);
   const keys = prefs.sendWith === 'enter' ? '↩' : chordLabel('Cmd+Enter');
   return (
-    <div className={cx(s.edit, busy && s.busy)} data-edit-prompt="">
-      <textarea
-        ref={box}
-        className={cx(s.input, 'selectable')}
-        aria-label="Edit your message"
-        value={draft}
-        rows={1}
-        onChange={(e) => setDraft(e.target.value)}
-        onKeyDown={onKey}
-        disabled={busy}
-        spellCheck
-      />
+    <div className={cx(s.edit, busy && s.busy)} data-edit-prompt="" {...att.dropProps}>
+      {att.waiting}
+      <div className={c.inputWrap}>
+        {/* An image placed in the words is drawn as its chip, as in the message box. */}
+        <MentionHighlighter text={draft} input={box} className={s.input ?? ''} />
+        <textarea
+          ref={box}
+          className={cx(s.input, c.overHighlight, 'selectable')}
+          aria-label="Edit your message"
+          value={draft}
+          rows={1}
+          onChange={(e) => setDraft(e.target.value)}
+          onPaste={att.onPaste}
+          onKeyDown={onKey}
+          disabled={busy}
+          readOnly={!ready}
+          spellCheck
+        />
+      </div>
+      {starters.length ? (
+        <div className={s.starters}>
+          <SentStarters starters={starters} />
+        </div>
+      ) : null}
       <div className={s.bar}>
         <Segmented<Mode> size="small"
           label="Where the edit goes"
@@ -120,7 +205,7 @@ export function EditPrompt({ wsId, lineId, text, worktree, onClose }: { wsId: st
             </Button>
           </Tip>
           <Tip label={mode === 'here' ? 'Rewind and send' : 'Fork and send'} keys={keys}>
-            <Button size="small" variant="primary" icon="send" onClick={() => void send()} disabled={busy || !draft.trim()}>
+            <Button size="small" variant="primary" icon="send" onClick={() => void send()} disabled={!canSend}>
               {mode === 'here' ? 'Rewind' : 'Fork'}
             </Button>
           </Tip>

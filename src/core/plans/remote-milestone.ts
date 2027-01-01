@@ -85,15 +85,15 @@ export interface RemoteMilestonesDeps {
 const POLL_MS = 30_000;
 const beluga: Actor = { kind: 'beluga' };
 
-/** What a remote milestone's agent is told beyond the brief: the plan's board is elsewhere; proof goes in scratch; commit at the end. */
+/** What a remote milestone's agent is told beyond the brief: the plan's board is elsewhere; notes go in scratch; commit at the end. */
 export const awayPromptWords = (here: string, there: string): string =>
-  `\n\n## This milestone runs on ${there}\nThe plan, its board and its checks are on ${here}. Work its tasks in order in this worktree; the task tools may not know them here, so don't wait on them. Put what proves each task (screenshots, logs, a short note per task) in .beluga/scratch/. Commit your work on this branch as you go, and everything before your last turn ends. When every task is done, end your turn: Beluga brings the work to ${here}, where it's checked and merged.`;
+  `\n\n## This milestone runs on ${there}\nThe plan, its board and its checks are on ${here}. Work its tasks in order in this worktree; the task tools may not know them here, so don't wait on them. Leave a short note per task (what you did, how you checked it) in .beluga/scratch/. Commit your work on this branch as you go, and everything before your last turn ends. When every task is done, end your turn: Beluga brings the work to ${here}, where it's checked and merged.`;
 
 /** What the checker is told about a milestone built elsewhere: where, and what changed only in form there. */
 export function awayCheckWords(away: MilestoneAway | undefined): string {
   if (!away || away.state !== 'home') return '';
   const form = away.formOnly?.length ? `\nThese files changed only in form there (line endings, or a lockfile rewritten without a real change): ${away.formOnly.join(', ')}. Say in your notes whether each should be merged; never let one through silently.` : '';
-  return `\n\n## Built on ${away.name}\nThis milestone was built on ${away.name} and brought here (its branch ${away.branch ?? ''}, its scratch folder and proof).${form}`;
+  return `\n\n## Built on ${away.name}\nThis milestone was built on ${away.name} and brought here (its branch ${away.branch ?? ''}, its scratch folder).${form}`;
 }
 
 export class RemoteMilestones {

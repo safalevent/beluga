@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import { type Criterion, criteria } from '@beluga/core/board/criteria.js';
 import { type Plan, planProjects, shownBody, taskById } from '@beluga/core/plans/model.js';
 import { staleTasks } from '@beluga/core/plans/coherence.js';
-import { taskProof } from '@beluga/core/board/model.js';
 import { FINISHED, type MilestoneView, type PlanView, type TaskView, taskOrder } from '@beluga/core/plans/progress.js';
 import { Markdown } from '../chat/Markdown.js';
 import { Icon, type IconName } from '../components/Icon.js';
@@ -10,7 +9,6 @@ import { Button, IconButton, cx } from '../components/ui.js';
 import { openSheet } from '../lib/sheets.js';
 import { PickProjectChip, TaskProjectChip, useRunsIn } from './TaskProjectChip.js';
 import { useReadOnly } from './read-only.js';
-import { ProofItems } from '../tasks/TaskSections.js';
 import { type FlowStep, MILESTONE_STATE, branchFlow, milestoneNowWords, taskWords, tasksSayProject } from './plans-model.js';
 import { LiveDot, TaskChatMark, TaskStateIcon, TonePill } from './marks.js';
 import { openDecision } from './plan-ask-model.js';
@@ -296,12 +294,6 @@ function TaskDetails({ view, t, canStart }: { view: PlanView; t: TaskView; canSt
               <code key={f}>{f}</code>
             ))}
           </div>
-        </section>
-      ) : null}
-      {t.issue && taskProof(t.issue).length ? (
-        <section className={p.detailsSection} aria-label="Proof">
-          <h4>Proof</h4>
-          <ProofItems issue={t.issue} readOnly />
         </section>
       ) : null}
       {t.task.context ? (

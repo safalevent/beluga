@@ -279,7 +279,6 @@ export class DemoTransport implements Transport {
       // Outputs live with their conversation (1.3); Home hints at new ones per worktree.
       outputs: [],
       unread: { work: 1, chats: [...w.chats.values()].reduce((n, c) => n + c.unread, 0), notices: w.notices.filter((n) => !n.read).length },
-      finished: [...w.convs.values()].filter((c) => w.finished.includes(c.topic) && !c.working && !w.needs.some((n) => n.topic === c.topic)).map((c) => this.summary(c)),
       ...(review.length ? { review: { count: review.length, first: { topic: review[0]!.topic, key: review[0]!.key, title: review[0]!.title } } } : {}),
     };
   }

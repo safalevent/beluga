@@ -1,6 +1,7 @@
 import { constants, copyFileSync, lstatSync, mkdirSync, statSync } from 'node:fs';
 import path from 'node:path';
-import { ATTACHMENT_SCHEME, attachmentsDir, isPasteFile, ownAttachment } from './attachments.js';
+import { ATTACHMENT_SCHEME_PATTERN } from './attachment-share.js';
+import { attachmentsDir, isPasteFile, ownAttachment } from './attachments.js';
 import { isSecretHere } from './shares.js';
 
 /**
@@ -30,8 +31,7 @@ export function sentFiles(prompt: string, selfId: string, dir = attachmentsDir()
   const add = (label: string, src: string): void => {
     if (!out.some((f) => f.src === src)) out.push({ label, src });
   };
-  const scheme = ATTACHMENT_SCHEME.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const links = new RegExp(`\\[📎 (image \\d+)[^\\]]*\\]\\(${scheme}([^/\\s)]+)/([^/\\s)]+)\\)`, 'g');
+  const links = new RegExp(`\\[📎 (image \\d+)[^\\]]*\\]\\(${ATTACHMENT_SCHEME_PATTERN}([^/\\s)]+)/([^/\\s)]+)\\)`, 'g');
   for (const m of prompt.matchAll(links)) {
     if (m[2] !== selfId) continue; // a friend's image: on their computer
     const own = ownAttachment(m[3] ?? '', dir);

@@ -7,7 +7,7 @@ import { codexDataDir } from '../agent/runtime/codex/codex-sessions.js';
 import { SCRATCH_DIR } from '../shared/scratch-dir.js';
 import { parseDotenv, scanEnvFiles } from '../workspaces/env.js';
 import { tryGit } from '../workspaces/git.js';
-import { ATTACHMENT_SCHEME } from './attachment-share.js';
+import { ATTACHMENT_SCHEME, ATTACHMENT_SCHEME_PATTERN, mentionsAttachment } from './attachment-share.js';
 import { attachmentsDir, isAttachmentName, isPasteFile, ownAttachment } from './attachments.js';
 import { isSecretPath } from './shares.js';
 import { safeScratchPath } from './worktree-carry.js';
@@ -212,7 +212,7 @@ export function landSession(s: MovedSession, dir: string, dirs: AgentDirs = {}):
 
 // ---- pictures and pastes its messages link to
 
-const IMAGE_LINK = new RegExp(`${ATTACHMENT_SCHEME}([^/\\s)"]+)/([^/\\s)"]+)`, 'g');
+const IMAGE_LINK = new RegExp(`${ATTACHMENT_SCHEME_PATTERN}([^/\\s)"]+)/([^/\\s)"]+)`, 'g');
 const PASTE_NAME = /^pasted-[\w.-]+\.txt$/;
 
 /** Every string in a value. */
@@ -228,7 +228,7 @@ export function packAttachments(history: unknown, budget: CargoBudget, dir = att
   const pastes = new Map<string, string>();
   const pastesAt = path.join(dir, 'pastes');
   for (const text of strings(history)) {
-    if (text.includes(ATTACHMENT_SCHEME))
+    if (mentionsAttachment(text))
       for (const m of text.matchAll(IMAGE_LINK)) {
         const own = ownAttachment(m[2]!, dir);
         if (own) images.set(m[2]!, own);
@@ -309,7 +309,7 @@ export function relocate(to: Relocation): (text: string) => string {
     // The ids are in the folders' own names too: the folders first.
     if (inFolder) out = out.replace(inFolder, (f) => where.get(f)!);
     if (ids) out = out.replace(ids, (f) => id.get(f)!);
-    if (out.includes(ATTACHMENT_SCHEME)) out = out.replace(IMAGE_LINK, (whole, _owner: string, name: string) => (to.attachments.has(name) ? `${ATTACHMENT_SCHEME}${to.self}/${to.attachments.get(name)}` : whole));
+    if (mentionsAttachment(out)) out = out.replace(IMAGE_LINK, (whole, _owner: string, name: string) => (to.attachments.has(name) ? `${ATTACHMENT_SCHEME}${to.self}/${to.attachments.get(name)}` : whole));
     return out;
   };
 }

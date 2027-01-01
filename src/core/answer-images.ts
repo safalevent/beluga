@@ -9,7 +9,7 @@ import { ATTACHMENT_SCHEME, MAX_PREVIEW_BYTES, isAttachmentName, roomAttachments
  * own computer (`![Login page](/Users/…/.beluga/scratch/01-login.png)`), so the people it answers on
  * other computers saw only its name. When the answer is done, a copy of each picture goes where they
  * (and only they) can fetch it, as images sent to the room do, and its link names that copy:
- * `![Login page](klaud-attachment:<owner>/<file>)`. Each computer then draws it.
+ * `![Login page](beluga-attachment:<owner>/<file>)`. Each computer then draws it.
  */
 
 /** `![alt](<src> "title")` or `![alt](src "title")`. */

@@ -10,7 +10,7 @@ import { shared } from './history.js';
  * (by id), in time order. A deleted task is a field too (`deleted`), so a delete wins or loses
  * like any other change.
  *
- * What travels is the task's words and state only: worktrees, branches, pull requests, proof
+ * What travels is the task's words and state only: worktrees, branches, pull requests,
  * files and run details stay on the Mac they belong to. "Ata is working on this" is a field of
  * Ata's own (`working.<peerId>`), true while one of Ata's worktrees does it; `running.<peerId>`
  * is true while Ata's Claude is at work there right now (BLG-278: the card shows it moving).

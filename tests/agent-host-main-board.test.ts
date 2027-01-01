@@ -87,6 +87,6 @@ describe('the task board in a main folder’s chat', () => {
     expect(check.taskBrief).toBeUndefined();
     expect(check.planTools).toBeDefined();
     const tools = createBoardTools(check.board!, { checkOnly: true }).tools.map((t) => t.name).sort();
-    expect(tools).toEqual(['task_attach_proof', 'task_brief_edit', 'task_get', 'task_list']);
+    expect(tools).toEqual(['task_brief_edit', 'task_get', 'task_list']);
   });
 });

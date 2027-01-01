@@ -11,7 +11,7 @@ export interface SlackBriefFile {
   readonly who: string;
   readonly name: string;
   readonly kind: SlackFileKind;
-  /** An image Beluga saved (`klaud-attachment:…`). */
+  /** An image Beluga saved (`beluga-attachment:…`). */
   readonly href?: string;
 }
 

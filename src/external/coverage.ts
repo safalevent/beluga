@@ -99,6 +99,7 @@ const REASONS = {
     REMOTE_VIEW: 'It brings a file of another computer to this screen for a person to open or see: an agent reads it there with its own tools.',
     FACTORY_ROW: 'What a person does on the row of a factory that is offline, from what that row last showed: an agent settles and archives chats with its own tools.',
     MICROPHONE: 'It opens this computer’s microphone for a person speaking into Beluga’s window: an agent has no voice.',
+    TASK_FILES: 'Files a person drops on a task, or takes off it, on the screen: an agent names a file in the brief or a note with its own tools.',
     CHAT_DROP: 'It sends a folder a person dropped or pasted on a chat, with their message: an agent sends files with its own tools.',
     UNDO: 'Undo takes back what a person just did on the screen (the Undo bar or ⌘Z): an agent settles and snoozes chats with its own tools.',
   },
@@ -117,7 +118,7 @@ const { SECRET_VALUES, ENV_LIST, TEAM_ENV, FORK_SECRETS, TRACES, TURN, COMPUTER_
 const { PAIRING, SIGN_IN, COMPUTER_PAIRING, COPIED_INSTALL, DEVICE_LINK } = REASONS.sign_in;
 const { INSTALLS, PLUGINS, VIEW_SOURCE, COMPUTER_INSTALL, KEEP_RUNNING, COMPUTER_SETUP, FACTORY_INSTALL } = REASONS.install;
 const { SUBSCRIPTIONS, ACCOUNT, GIT_IDENTITY, PUBLISH } = REASONS.account;
-const { WINDOW_LOAD, PREVIEW, PLUGIN_PAGE, MCP_APP, SAVE_PANEL, AGENT_TERM, SCREEN_REPORT, CALL_PORT, PHONE_SCREEN, REMOTE_VIEW, FACTORY_ROW, CHAT_DROP, MICROPHONE, UNDO } = REASONS.window;
+const { WINDOW_LOAD, PREVIEW, PLUGIN_PAGE, MCP_APP, SAVE_PANEL, AGENT_TERM, SCREEN_REPORT, CALL_PORT, PHONE_SCREEN, REMOTE_VIEW, FACTORY_ROW, TASK_FILES, CHAT_DROP, MICROPHONE, UNDO } = REASONS.window;
 const { MOVE, OUTBOX } = REASONS.not_yet;
 
 export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
@@ -629,8 +630,8 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'board.restoreRevision': 'covered',
   'board.comment': 'covered',
   'board.relate': 'covered',
-  'board.addProof': 'covered',
-  'board.removeProof': 'covered',
+  'board.addProof': { refused: TASK_FILES },
+  'board.removeProof': { refused: TASK_FILES },
   'board.remove': 'covered',
   'board.setAgent': 'covered',
   'board.start': 'covered',

@@ -168,7 +168,7 @@ export interface ConfinementPlace {
   readonly yourServers?: readonly string[];
   readonly home?: string;
   readonly belugaHome?: string;
-  /** Your own run: it reads what Beluga keeps for your agents to read (a task's proof, files handed over; attachments.ts isProofFile). */
+  /** Your own run: it reads what Beluga keeps for your agents to read (a task's files, files handed over; attachments.ts isProofFile). */
   readonly handed?: boolean;
 }
 

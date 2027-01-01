@@ -74,6 +74,7 @@ import { type Intent, IntentBus } from './intents.js';
 import { AttentionRegistry } from './attention.js';
 import { currentAsker, currentClient } from './client-context.js';
 import { ATTACHMENT_SHARE } from './attachments.js';
+import { forOlderBelugas } from './older-links.js';
 import { openLinkedImage } from './linked-images.js';
 import { Notifier } from './notify.js';
 import { Workbench } from './workbench.js';
@@ -1512,7 +1513,8 @@ export class Session {
     return this.handle({ id: `mesh:${from}:${frameId}`, from, ts: now, sentAt: now, body }).catch((err: unknown) => this.system(`Error handling ${body.kind}: ${errorText(err)}`, 'error'));
   }
 
-  send(body: BodyInput, opts: { to?: string; keep?: boolean } = {}): boolean {
+  send(said: BodyInput, opts: { to?: string; keep?: boolean } = {}): boolean {
+    const body = opts.to === this.selfId ? said : forOlderBelugas(said);
     if (opts.to !== undefined && opts.to !== this.selfId) {
       const routed = this.meshRoute?.(opts.to, body);
       if (routed !== undefined) return routed;

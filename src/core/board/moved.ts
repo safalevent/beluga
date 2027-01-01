@@ -1,25 +1,25 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { type Actor, type BoardState, type CarriedFile, type Issue, type Proof, findIssue } from './model.js';
+import { type Actor, type BoardState, type CarriedFile, type Issue, type TaskFile, findIssue } from './model.js';
 import { keptPath } from './proof-files.js';
 
 /**
  * A plan's tasks moving to another computer with it (BLG-806). On the old computer: each task as
- * it is, with its kept proof files (small enough to carry). On the new one: the same tasks, made
+ * it is, with its kept files (small enough to carry). On the new one: the same tasks, made
  * ready for that board. Each keeps its id and its key when they're free there; a key that's taken
  * there gets the board's next one, and the old key stays on the task as an alias, so links to it
  * still open it. Its worktrees stay behind (the plan starts new ones there), so a task that was
  * under way is ready again, and its branch came along with the plan.
  */
 
-/** One proof file at most this big goes along; the rest stay behind (the proof says its file is gone). */
+/** One file at most this big goes along; the rest stay behind (the task says its file is gone). */
 export const MAX_CARRIED_FILE = 4 * 1024 * 1024;
-/** And all of a plan's proof files together. */
+/** And all of a plan's files together. */
 export const MAX_CARRIED_FILES = 32 * 1024 * 1024;
 
-/** The proof files of these tasks that go along (by proof id), within the limits. */
-export function carryProofFiles(issues: readonly Issue[]): Record<string, CarriedFile> {
+/** The files of these tasks that go along (by file id), within the limits. */
+export function carryTaskFiles(issues: readonly Issue[]): Record<string, CarriedFile> {
   const out: Record<string, CarriedFile> = {};
   let total = 0;
   for (const p of issues.flatMap((i) => i.proof)) {
@@ -102,8 +102,8 @@ export function prepareMoved(board: BoardState, issues: readonly Issue[], target
   return { issues: out, ids };
 }
 
-/** The proof of a task here, with the files that came along written into its folder (else marked gone). */
-export function landProof(proof: readonly Proof[], issueId: string, home: string | null, files: Readonly<Record<string, CarriedFile>>): Proof[] {
+/** The files of a task here, with the files that came along written into its folder (else marked gone). */
+export function landFiles(proof: readonly TaskFile[], issueId: string, home: string | null, files: Readonly<Record<string, CarriedFile>>): TaskFile[] {
   return proof.map((p) => {
     if (!p.path || (p.kind !== 'image' && p.kind !== 'file')) return p;
     const f = files[p.id];

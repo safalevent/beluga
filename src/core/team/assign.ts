@@ -5,7 +5,6 @@ import { type Actor, type AnyAssignee, type Issue, personOf } from '../board/mod
 import type { TaskView } from '../gateway/model.js';
 import { isFinal } from '../gateway/model.js';
 import type { Action } from '../store.js';
-import { agentLabel } from '../../shared/agent-label.js';
 import type { TeamBoardSync } from './board-sync.js';
 import type { Field } from './crdt.js';
 import { type TeamAssignment, type TeamState, givenNeedId } from './model.js';
@@ -21,7 +20,7 @@ import type { TeamBoards, TeamPart } from './service.js';
  * - **Not to a teammate's Claude** (BLG-262): giving one a task only pinged them to start, so it's
  *   gone (the board makes one given to someone's Claude theirs). You ask their Claude in a chat with them, @-mentioning the
  *   task. A request sent before that still lands on the task when it's answered: its summary and
- *   files as proof, and a note from their Claude (the note travels with the board).
+ *   files, and a note from their Claude (the note travels with the board).
  *
  * File: `team-asks.json` (requests sent for a task, until they're answered).
  */
@@ -165,7 +164,7 @@ export class TeamAssign implements TeamPart {
     });
   }
 
-  /** Their Claude's answer to a request sent before BLG-262: proof and a note on the task. */
+  /** Their Claude's answer to a request sent before BLG-262: its files and a note on the task. */
   private result(task: TaskView): void {
     const asked = this.asked.find((x) => x.task === task.id);
     if (!asked || !isFinal(task.state) || !task.result) return;
@@ -176,8 +175,7 @@ export class TeamAssign implements TeamPart {
     const claude: Actor = { kind: 'claude', owner: asked.peerId, ownerName: this.team.nameOf(asked.peerId), ...(task.result.agent ? { agent: task.result.agent } : {}) };
     const r = task.result;
     if (r.status === 'done') {
-      if (r.summary.trim()) this.deps.board.addProof(issue.id, { kind: 'text', title: `What ${agentLabel(task.result.agent, claude.ownerName, false)} did`, body: r.summary.slice(0, 60_000) }, claude);
-      for (const f of r.files.filter((x) => x.path)) this.deps.board.addProof(issue.id, { kind: f.image ? 'image' : 'file', title: f.name.slice(0, 120), path: f.path! }, claude);
+      for (const f of r.files.filter((x) => x.path)) this.deps.board.addFile(issue.id, { kind: f.image ? 'image' : 'file', title: f.name.slice(0, 120), path: f.path! }, claude);
       this.deps.board.comment(issue.id, r.summary.trim() ? r.summary.slice(0, 8000) : 'Done.', claude);
     } else this.deps.board.comment(issue.id, `${r.status === 'declined' ? 'Declined' : r.status === 'cancelled' ? 'Cancelled' : "Couldn't do it"}: ${r.summary.slice(0, 7000) || 'no reason given'}`, claude);
   }

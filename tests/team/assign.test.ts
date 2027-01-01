@@ -40,7 +40,7 @@ async function pair(): Promise<[TeamMac, TeamMac]> {
 
 describe('assigning team tasks', () => {
 
-  it('a task given to a teammate’s Claude before still takes its answer: proof and a note for both', async () => {
+  it('a task given to a teammate’s Claude before still takes its answer: a note for both', async () => {
     const [ata, kay] = await pair();
     const t = ata.board.create({ projectId: 'pa', title: 'Add rate limits' }, personOf(ata));
     await settle(() => kay.board.get(t.id));
@@ -48,8 +48,7 @@ describe('assigning team tasks', () => {
     (ata.team.part(TeamAssign) as unknown as { asked: unknown[] }).asked = [{ task: 't_1', issueId: t.id, peerId: kay.id, at: 1 }];
     const done = { id: 't_1', direction: 'sent', peerId: kay.id, peerName: 'kay', kind: 'ask', ask: '', needs: [], by: 'person', state: 'done', steps: [], createdAt: 1, updatedAt: 2, result: { status: 'done', summary: 'Added a limiter in middleware.ts; tests pass', files: [], log: [] } } as unknown as TaskView;
     ata.store.dispatch({ type: 'gw_task', task: done });
-    const here = ata.board.get(t.id)!;
-    expect(here.proof.at(-1)).toMatchObject({ kind: 'text', title: "What kay's Claude did", by: { kind: 'claude', owner: kay.id } });
+    expect(ata.board.get(t.id)!.activity.at(-1)).toMatchObject({ body: 'Added a limiter in middleware.ts; tests pass', by: { kind: 'claude', owner: kay.id } });
     await settle(() => kay.board.get(t.id)?.activity.some((a) => a.body === 'Added a limiter in middleware.ts; tests pass'));
   }, 60_000);
 });

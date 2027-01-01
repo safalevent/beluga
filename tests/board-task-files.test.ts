@@ -3,12 +3,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { Board } from '../src/core/board/board.js';
-import { type Actor, KEEP_PROOF, type Proof, taskFiles, taskProof } from '../src/core/board/model.js';
+import { type Actor, type TaskFile, taskFiles } from '../src/core/board/model.js';
 import { briefPrompt, describeIssue } from '../src/core/board/prompt.js';
 import { isKept, keepProofFile, proofFolder } from '../src/core/board/proof-files.js';
 import { Store, initialState } from '../src/core/store.js';
 
-/** Proof files outlive the worktree they were made in (BLG-4). */
+/** A task's files outlive the folder they came from (BLG-4). */
 
 const claude: Actor = { kind: 'claude', owner: 'p-me', ownerName: 'Kay' };
 const dirs: string[] = [];
@@ -30,7 +30,7 @@ function worktree(): { dir: string; shot: string } {
   return { dir, shot };
 }
 
-const proof = (over: Partial<Proof>): Proof => ({ id: 'p_1', kind: 'image', title: 'Dark', at: 1, by: claude, ...over });
+const proof = (over: Partial<TaskFile>): TaskFile => ({ id: 'p_1', kind: 'image', title: 'Dark', at: 1, by: claude, ...over });
 
 function setup(home: string) {
   const store = new Store(initialState('room'));
@@ -39,7 +39,7 @@ function setup(home: string) {
   return { store, board };
 }
 
-describe('keeping a proof file', () => {
+describe('keeping a file of a task', () => {
   it('copies it into the task’s folder and points there, remembering where it came from', () => {
     const home = tmp('home');
     const { shot } = worktree();
@@ -65,13 +65,13 @@ describe('keeping a proof file', () => {
   });
 });
 
-describe('the board keeps proof files', () => {
+describe('the board keeps the files of tasks', () => {
   it('at attach time: the screenshot loads after its worktree is removed', () => {
     const home = tmp('home');
     const { board } = setup(home);
     const issue = board.create({ projectId: 'api', title: 'Dark mode' }, claude);
     const { dir, shot } = worktree();
-    const next = board.addProof(issue.id, { kind: 'image', title: 'Dark', path: shot }, claude);
+    const next = board.addFile(issue.id, { kind: 'image', title: 'Dark', path: shot }, claude);
     rmSync(dir, { recursive: true, force: true });
     const p = next.proof[0]!;
     expect(p.from).toBe(shot);
@@ -85,6 +85,8 @@ describe('the board keeps proof files', () => {
     const issue = { id: 'i_1', key: 'BOB-1', number: 1, projectId: 'api', title: 'Old', status: 'done', createdAt: 1, updatedAt: 1, createdBy: claude, proof: [proof({ path: shot }), proof({ id: 'p_2', path: '/gone/long/ago.png' })] };
     writeFileSync(path.join(home, 'board.json'), JSON.stringify({ version: 1, projects: { api: { prefix: 'BOB', next: 2 } }, issues: [issue] }));
     const { board, store } = setup(home);
+    // What an older version saved as proof stays on the board, and isn't one of its files.
+    expect(taskFiles(board.need('BOB-1'))).toEqual([]);
     // On start: copied while it's there; the one already gone says so.
     const [kept, gone] = board.need('BOB-1').proof;
     expect(isKept(home, kept!.path!)).toBe(true);
@@ -94,16 +96,16 @@ describe('the board keeps proof files', () => {
     expect(existsSync(kept!.path!)).toBe(true);
   });
 
-  it('removing a proof (or its task) throws its kept copy away', () => {
+  it('removing a file (or its task) throws its kept copy away', () => {
     const home = tmp('home');
     const { board } = setup(home);
     const issue = board.create({ projectId: 'api', title: 'Dark mode' }, claude);
     const { shot } = worktree();
-    const p = board.addProof(issue.id, { kind: 'image', title: 'Dark', path: shot }, claude).proof[0]!;
-    board.removeProof(issue.id, p.id, claude);
+    const p = board.addFile(issue.id, { kind: 'image', title: 'Dark', path: shot }, claude).proof[0]!;
+    board.removeFile(issue.id, p.id, claude);
     expect(existsSync(p.path!)).toBe(false);
     expect(existsSync(shot)).toBe(true);
-    const q = board.addProof(issue.id, { kind: 'image', title: 'Dark', path: shot }, claude).proof[0]!;
+    const q = board.addFile(issue.id, { kind: 'image', title: 'Dark', path: shot }, claude).proof[0]!;
     board.remove(issue.id);
     expect(existsSync(q.path!)).toBe(false);
     expect(existsSync(proofFolder(home, issue.id))).toBe(false);
@@ -111,7 +113,7 @@ describe('the board keeps proof files', () => {
 });
 
 describe('files added to a task for the work', () => {
-  it('are kept, listed apart from proof, never trimmed with it, and given to its Claude', () => {
+  it('are kept, and given to its Claude', () => {
     const home = tmp('home');
     const { board } = setup(home);
     const t = board.create({ projectId: 'api', title: 'Checkout' }, claude);
@@ -119,19 +121,16 @@ describe('files added to a task for the work', () => {
     const spec = path.join(dir, 'spec.md');
     writeFileSync(spec, '# Spec');
     const me: Actor = { kind: 'person', id: 'p-me', name: 'Kay' };
-    board.addProof(t.key, { kind: 'file', title: 'spec.md', path: spec, context: true }, me);
-    for (let i = 0; i < KEEP_PROOF + 3; i++) board.addProof(t.key, { kind: 'text', title: `Run ${i}`, body: 'ok' }, claude);
+    board.addFile(t.key, { kind: 'file', title: 'spec.md', path: spec }, me);
     const issue = board.need(t.key);
     const [file] = taskFiles(issue);
     expect(file).toMatchObject({ title: 'spec.md', from: spec, context: true });
     expect(isKept(home, file!.path!)).toBe(true);
-    expect(taskProof(issue)).toHaveLength(KEEP_PROOF);
     expect(issue.activity.some((a) => a.text === 'added a file: spec.md')).toBe(true);
     const brief = briefPrompt(board.state(), issue);
     expect(brief).toContain('Files people added to this task');
     expect(brief).toContain(`- spec.md: ${file!.path}`);
     const full = describeIssue(board.state(), issue, 'p-me');
     expect(full).toContain(`## Files\n- spec.md: ${file!.path}`);
-    expect(full).not.toMatch(/Proof: [^\n]*spec\.md/);
   });
 });

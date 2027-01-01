@@ -2,7 +2,7 @@ import { statSync } from 'node:fs';
 import os from 'node:os';
 import { tilde } from '../core/paths.js';
 import path from 'node:path';
-import { ATTACHMENT_SCHEME } from '../core/attachments.js';
+import { attachmentRest } from '../core/attachment-share.js';
 import type { AppState, LogItem } from '../core/store.js';
 import { type Line, type Seg, width } from './text.js';
 import { theme } from './theme.js';
@@ -122,8 +122,9 @@ export function resolverFor(state: AppState, item: LogItem, stat?: (abs: string)
   const selfId = state.self?.peerId;
   const fromHref = (href: string): LinkTarget | undefined => {
     if (/^https?:\/\//.test(href)) return { kind: 'url', url: href };
-    if (href.startsWith(ATTACHMENT_SCHEME)) {
-      const [owner, file] = href.slice(ATTACHMENT_SCHEME.length).split('/');
+    const image = attachmentRest(href);
+    if (image !== undefined) {
+      const [owner, file] = image.split('/');
       return owner && file && !file.includes('..') ? { kind: 'attachment', owner, file, label: '' } : undefined;
     }
     return undefined;

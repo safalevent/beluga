@@ -65,14 +65,14 @@ export const BOARD_HANDLERS = {
     const work = needBoard(s);
     return work.board.relate(ref, relation, other, on, work.me());
   },
-  'board.addProof': (s, ref, proof) => {
+  'board.addProof': (s, ref, { kind, title, path }) => {
     const work = needBoard(s);
-    if (proof.path && isSecretHere(proof.path)) throw new Error('That file holds secrets: it can’t be attached');
-    return work.board.addProof(ref, proof, work.me());
+    if (isSecretHere(path)) throw new Error('That file holds secrets: it can’t be attached');
+    return work.board.addFile(ref, { kind, title, path }, work.me());
   },
-  'board.removeProof': (s, ref, proofId) => {
+  'board.removeProof': (s, ref, fileId) => {
     const work = needBoard(s);
-    return work.board.removeProof(ref, proofId, work.me());
+    return work.board.removeFile(ref, fileId, work.me());
   },
   'board.remove': (s, ref) => needBoard(s).board.remove(ref),
   'board.setAgent': (s, ref, agent) => needBoard(s).setAgent(ref, agent ?? null),

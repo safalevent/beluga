@@ -104,7 +104,7 @@ const HOW_TO_PLAN = [
   '  ready, the user is asked in this conversation. Give it a `decision`: the question, a few options (multi: true',
   '  when several can be picked); they can always write their own. Their answer is recorded on the task and the plan goes on.',
   '- Use short, stable ids (like "auth-api"): keep them when you revise, so tasks keep their history.',
-  '- Ask for proof that fits: a task writes the tests it needs and runs typecheck and those tests; the e2e and full',
+  '- Ask for checks that fit: a task writes the tests it needs and runs typecheck and those tests; the e2e and full',
   '  suites run once per milestone, on the combined work (or only at the end, if the plan says so).',
   '  Don\'t make every task run the full suite.',
 ].join('\n');
@@ -150,7 +150,7 @@ export function taskTestsNote(plan: Pick<Plan, 'testsAt'>): string {
     'Tests: write the tests this task needs. Run only typecheck and the unit-test files you added or changed (for example',
     '`npx vitest run tests/that.test.ts`), not the e2e or the full suites: ' +
       (plan.testsAt === 'end' ? 'this plan runs those once, in its final step.' : 'they run once per milestone, when its tasks are done, on the combined work.'),
-    'A full unit or e2e run you did make anyway: record it with task_attach_proof (kind text), one line each for commit: (the full hash), command:, counts: and exit:. The check reads it for that exact commit instead of running the suite again.',
+    'A full unit or e2e run you did make anyway: record it with task_note, one line each for commit: (the full hash), command:, counts: and exit:. The check reads it for that exact commit instead of running the suite again.',
     UNDER_LOAD,
   ].join('\n');
 }
@@ -207,15 +207,15 @@ const runsSuites = (plan: Pick<Plan, 'testsAt'>, last: boolean): boolean => plan
  */
 export const CHECK_ORDER = [
   { step: 'state', text: 'Where the work is: each task\'s branch or changeset there, merged (or pushed) where its criteria say, nothing left uncommitted.' },
-  { step: 'files', text: 'Files, reports and proof that must exist.' },
+  { step: 'files', text: 'Files and reports that must exist.' },
   { step: 'typecheck', text: 'Typecheck (or the project\'s build check).' },
   { step: 'named', text: 'The test files the tasks named, added or changed.' },
-  { step: 'ui', text: 'The UI proof: screenshots, the app doing it.' },
+  { step: 'ui', text: 'The UI: the app doing it.' },
   { step: 'suites', text: 'Whole suites, last: the full unit suite, then the e2e.' },
 ] as const;
 export type CheckStep = (typeof CHECK_ORDER)[number]['step'];
 
-/** A full suite run a task recorded as a text proof (task_attach_proof): `commit:`, `command:`, `counts:` and `exit:` lines. */
+/** A full suite run a task recorded in a note (task_note): `commit:`, `command:`, `counts:` and `exit:` lines. */
 export interface SuiteRun {
   readonly task: string;
   readonly commit: string;
@@ -224,7 +224,7 @@ export interface SuiteRun {
   readonly exit: number;
 }
 
-/** The record in a proof's text, when it is one. */
+/** The record in a note's text, when it is one. */
 export function suiteRunOf(task: string, body: string): SuiteRun | undefined {
   const field = (k: string): string | undefined => new RegExp(`^[\\s*-]*${k}\\s*:\\s*(.+?)\\s*$`, 'im').exec(body)?.[1]?.replace(/^`|`$/g, '');
   const commit = field('commit');
@@ -262,7 +262,7 @@ export function checkedBranch(m: MilestoneView): { readonly projectId: string; r
 export function checkInputs(view: PlanView, m: MilestoneView, commit?: string): CheckInputs {
   const suites = runsSuites(view.plan, m.index === view.milestones.length - 1);
   const runs = commit
-    ? m.tasks.flatMap((t) => (t.issue?.proof ?? []).flatMap((p) => (p.body ? [suiteRunOf(t.issue!.key, p.body)] : [])).filter((r): r is SuiteRun => Boolean(r && sameCommit(r.commit, commit))))
+    ? m.tasks.flatMap((t) => (t.issue?.activity ?? []).flatMap((a) => (a.body ? [suiteRunOf(t.issue!.key, a.body)] : [])).filter((r): r is SuiteRun => Boolean(r && sameCommit(r.commit, commit))))
     : [];
   return {
     order: CHECK_ORDER.map((c) => c.step).filter((s) => suites || s !== 'suites'),
@@ -404,7 +404,7 @@ export function headBrief(view: PlanView): string {
     '  plan_message_task (or the user) gets it going again with what to do instead.',
     '- plan_pause: pause the whole plan (nothing new starts) or resume it, when the user asks.',
     '- plan_gate: record a milestone\'s check yourself (when the user asks you to check it), pass or fail with notes per criterion.',
-    `  Check for real: read the tasks\' briefs, handoffs and proof, and their diffs (${diffHow(plan.branch)}).`,
+    `  Check for real: read the tasks\' briefs and handoffs, and their diffs (${diffHow(plan.branch)}).`,
     plan.branch ? `- The plan's work collects on ${plan.branch}: tasks start from it, a passed milestone's branches merge into it, and it reaches main as one pull request at the end${planProjects(plan).length > 1 ? ' in each repo it works in (the branch has the same name in every one)' : ''} (no PR per task or milestone).` : '',
     '- plan_update: change the plan (new tasks to fix what failed, a re-cut). The user approves changes',
     '  unless the plan runs on autopilot.',
@@ -564,7 +564,7 @@ export function checkPrompt(view: PlanView, m: MilestoneView, opts: { readonly c
     ...tasks,
     ...(last && view.milestones.length > 1 ? ['', ...wholePlanLines(view, m)] : []),
     '',
-    'Read their briefs (task_get), handoffs, proof and diffs.',
+    'Read their briefs (task_get), handoffs and diffs.',
     'A criterion neither ticked nor explained is a gap: fail the milestone on it, unless you check it is true and tick it',
     '(task_brief_edit with the task\'s key). A "not done" one: say whether the milestone can pass without it.',
     last ? '' : 'A "deferred" one is checked again at the end of the plan: don\'t fail on it now.',
@@ -580,7 +580,7 @@ export function checkPrompt(view: PlanView, m: MilestoneView, opts: { readonly c
     ...(decided.length
       ? [
           '',
-          'Settled by a person, in the plan\'s decision tasks (their answer is the proof):',
+          'Settled by a person, in the plan\'s decision tasks (their answer settles it):',
           ...decided.map((d) => `- ${d.task}, decided by ${d.by}: ${clip(d.text, 400)}`),
           'A criterion one of these settles is settled: tick it with task_brief_edit, citing the decision and who made it.',
           'Don\'t fail on it, and run nothing to prove it again.',
@@ -837,7 +837,7 @@ function milestoneHow(view: PlanView, m: MilestoneView, only: boolean): string[]
     '- One task at a time, in the order above. For each: task_update with its key and status in_progress; make it work;',
     '  if its brief has acceptance criteria, tick them (task_brief_edit, section acceptance: "- [x]", or "- [ ] … — deferred: why" / "— not done: why");',
     '  run typecheck and only the tests you added or changed; do its checks (below); commit (one commit per task, its message starting with the key);',
-    '  attach proof when you have some (task_attach_proof); a line or two of handoff (task_brief_edit, section handoff);',
+    '  a line or two of handoff (task_brief_edit, section handoff);',
     '  then task_update with status in_review. Then the next task, without stopping.',
     `- ${taskTestsNote(plan).split('\n').join(' ')}`,
     `- ${SELF_CHECK}`,

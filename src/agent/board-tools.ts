@@ -1,4 +1,3 @@
-import path from 'node:path';
 import { type ToolDef, either, tool, toolSuite } from './tool-kit.js';
 import { z } from 'zod';
 import { DEFAULT_LABELS } from '../core/board/labels.js';
@@ -7,21 +6,17 @@ import type { BoardTools } from './types.js';
 /**
  * The task board as Claude's tools (server `beluga_board`), in your own runs (and a trusted friend's,
  * on their project's board only: BLG-701): read tasks, keep the
- * one it's doing true (its brief, decisions, notes for the next agent, proof), split work into
+ * one it's doing true (its brief, decisions, notes for the next agent), split work into
  * sub-tasks and mark what waits on what. Every change shows in the task's activity as Claude's.
  * Your own runs also move a task's work to another place, archive and delete tasks (BoardTools.moveTo, archive, remove): a friend's run never has them.
  */
 
-export const BOARD_TOOL_NAMES = ['task_define', 'task_get', 'task_list', 'task_create', 'task_start', 'board_create', 'task_update', 'task_brief_edit', 'task_note', 'task_relate', 'task_attach_proof', 'task_move_to', 'task_archive', 'task_delete'].map((n) => `mcp__beluga_board__${n}`);
+export const BOARD_TOOL_NAMES = ['task_define', 'task_get', 'task_list', 'task_create', 'task_start', 'board_create', 'task_update', 'task_brief_edit', 'task_note', 'task_relate', 'task_move_to', 'task_archive', 'task_delete'].map((n) => `mcp__beluga_board__${n}`);
 
 const key = z.string().min(2).max(40).optional().describe('The task’s key, like BOB-12. Leave out for this conversation’s own task (including one task_define just opened); give it for any other, like one task_create made');
 const STATUS = z.enum(['backlog', 'todo', 'in_progress', 'in_review', 'done', 'canceled']);
 const PRIORITY = z.enum(['urgent', 'high', 'medium', 'low', 'none']);
 const SECTION = z.enum(['goal', 'context', 'acceptance', 'decisions', 'questions', 'handoff']);
-const PROOF_KIND = z.enum(['image', 'url', 'file', 'graph', 'text']);
-const IMAGE_FILE = /\.(png|jpe?g|gif|webp)$/i;
-/** A proof's kind when the agent left it out (Ratel B3): a page, an image, a file, else a result. */
-const proofKindOf = (a: { readonly path?: string; readonly url?: string }): z.infer<typeof PROOF_KIND> => (a.url ? 'url' : a.path ? (IMAGE_FILE.test(a.path) ? 'image' : 'file') : 'text');
 const ESTIMATE = z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(5), z.literal(8)]).describe('Points: 1 an hour or so, 2 half a day, 3 a day, 5 a few days, 8 a week (split it)');
 /** Reads only: Claude Code may run it beside other reads, instead of queued behind the calls before it (BLG-1029). */
 /** How a criterion is written, as criteria.ts reads it: the one rule for ticked, deferred and not done. */
@@ -190,16 +185,6 @@ export function createBoardToolDefs(board: BoardTools) {
       { key, relation: z.enum(['blocked_by', 'blocks', 'related']), other: z.string().min(2).max(40), remove: z.boolean().optional() },
       (a) => guarded(() => board.relate(a.key, a.relation, a.other, a.remove)),
     ),
-    tool(
-      'task_attach_proof',
-      'Attach proof to a task: a screenshot (kind image, path: its absolute path, e.g. in the scratch folder), a page (url), a file (path), a graph (body: beluga-graph JSON) or a result (text, body). kind left out: read from what you give.',
-      { key, kind: PROOF_KIND.optional(), title: z.string().min(1).max(120).optional(), label: z.string().min(1).max(120).optional(), path: z.string().max(4096).optional(), url: z.string().url().max(2000).optional(), body: z.string().max(60_000).optional() },
-      (a) =>
-        guarded(() => {
-          const title = either('title', a.title, a.label, a.path ? path.basename(a.path) : undefined, a.url);
-          return board.attachProof(a.key, { kind: a.kind ?? proofKindOf(a), title, ...(a.path ? { path: a.path } : {}), ...(a.url ? { url: a.url } : {}), ...(a.body ? { body: a.body } : {}) });
-        }),
-    ),
     ...ownDefs(board),
   ];
 }
@@ -224,12 +209,12 @@ function ownDefs(board: BoardTools) {
         ]
       : []),
     ...(archive ? [tool('task_archive', 'Put a Done or Canceled task in the Archive, as the board’s Archive does, with its finished sub-tasks. An open task is refused: task_update it to done or canceled first. Only when the user asks.', { key: needKey }, (a) => guarded(() => archive(a.key)))] : []),
-    ...(remove ? [tool('task_delete', 'Delete a task for good, as the board’s Delete does: its brief, activity and proof go; its sub-tasks stay, on their own. Its worktree stays. Only when the user asks.', { key: needKey }, (a) => guarded(() => remove(a.key)))] : []),
+    ...(remove ? [tool('task_delete', 'Delete a task for good, as the board’s Delete does: its brief, activity and files go; its sub-tasks stay, on their own. Its worktree stays. Only when the user asks.', { key: needKey }, (a) => guarded(() => remove(a.key)))] : []),
   ];
 }
 
 /** What a milestone's checker gets of the board: it reads the tasks and ticks the criteria it checked, and changes nothing else. */
-export const CHECK_TOOLS: ReadonlySet<string> = new Set(['task_get', 'task_list', 'task_brief_edit', 'task_attach_proof']);
+export const CHECK_TOOLS: ReadonlySet<string> = new Set(['task_get', 'task_list', 'task_brief_edit']);
 
 export function createBoardTools(board: BoardTools, opts: { readonly checkOnly?: boolean } = {}) {
   const defs = createBoardToolDefs(board);
@@ -238,7 +223,7 @@ export function createBoardTools(board: BoardTools, opts: { readonly checkOnly?:
 
 /**
  * The board in a lean run on a local endpoint (agent/lean-run.ts, BLG-1628): the tools a member needs to
- * pick up and work a task (read, claim, note, settle its criteria, prove, open one), each with a short
+ * pick up and work a task (read, claim, note, settle its criteria, open one), each with a short
  * description and only its everyday fields. A local model reads every token of every tool on each message.
  */
 const LEAN_BOARD: Readonly<Record<string, { readonly description: string; readonly fields?: readonly string[] }>> = {
@@ -247,7 +232,6 @@ const LEAN_BOARD: Readonly<Record<string, { readonly description: string; readon
   task_update: { description: 'Change a task: status, priority, title, or assign ("me" claims it). in_review only after task_brief_edit settled its acceptance criteria; done only when the user says it shipped.', fields: ['key', 'title', 'status', 'priority', 'assign'] },
   task_brief_edit: { description: 'Write one section of a task’s brief (goal, context, acceptance, decisions, questions, handoff). acceptance: one "- [ ]" line each; "- [x]" ticks one; else add "— not done: why".', fields: ['key', 'section', 'content', 'mode'] },
   task_note: { description: 'Leave a short note on a task: what you did, found or tried.', fields: ['key', 'text'] },
-  task_attach_proof: { description: 'Attach proof to a task: a screenshot or file (path), a page (url) or a result (body, kind text).', fields: ['key', 'kind', 'title', 'path', 'url', 'body'] },
   task_create: { description: 'Create a task (a sub-task with parent) on this task’s board: a title, its goal in your own words, acceptance criteria as a "- [ ]" checklist.', fields: ['title', 'goal', 'acceptance', 'parent', 'priority'] },
 };
 

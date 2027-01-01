@@ -2,18 +2,19 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync
 import path from 'node:path';
 import jpeg from 'jpeg-js';
 import { decodeImage } from '../../image/decode.js';
-import type { Proof } from './model.js';
+import type { TaskFile } from './model.js';
 
 /**
- * Proof files outlive the worktree they were made in: a screenshot or file attached to a task is
- * copied into ~/.beluga/proof/<task id>/ at once, and the proof points at the copy (`from` says
- * where it came from). Proofs saved before that (still pointing into a worktree) are copied over
+ * Files added to a task outlive the folder they came from: each is copied into
+ * ~/.beluga/proof/<task id>/ at once, and the task points at the copy (`from` says where it came
+ * from). The folder's name is from when agents attached proof to tasks; what they saved then is
+ * kept the same way, and what agents hand each other goes there too (handed-files.ts). Files saved before that (still pointing into a worktree) are copied over
  * while their file is there (on start, and before a worktree is archived or deleted); one whose
  * file went before it could be is marked `gone`, so screens say so calmly instead of failing.
  */
 
 export const PROOF_FOLDER = 'proof';
-/** Bigger files stay where they are (a proof is a screenshot or a log, not a build). */
+/** Bigger files stay where they are (these are documents and pictures, not builds). */
 const MAX_BYTES = 200 * 1024 * 1024;
 
 const real = (p: string): string => {
@@ -35,9 +36,9 @@ export function isInside(file: string, folder: string): boolean {
 export const proofFolder = (home: string, issueId: string): string => path.join(home, PROOF_FOLDER, issueId);
 
 /** The copy of one proof's file: its id first, so two files of the same name don't meet. */
-export const keptPath = (home: string, issueId: string, proof: Pick<Proof, 'id'>, file: string): string => path.join(proofFolder(home, issueId), `${proof.id}-${path.basename(file)}`);
+export const keptPath = (home: string, issueId: string, proof: Pick<TaskFile, 'id'>, file: string): string => path.join(proofFolder(home, issueId), `${proof.id}-${path.basename(file)}`);
 
-const hasFile = (proof: Proof): proof is Proof & { readonly path: string } => Boolean(proof.path) && (proof.kind === 'image' || proof.kind === 'file');
+const hasFile = (proof: TaskFile): proof is TaskFile & { readonly path: string } => Boolean(proof.path) && (proof.kind === 'image' || proof.kind === 'file');
 
 /** Each home's proof folder with its links resolved (asked once: it doesn't move while Beluga runs). */
 const realFolders = new Map<string, string>();
@@ -61,16 +62,16 @@ export const isKept = (home: string, file: string): boolean => {
  * not too big), pointing at an earlier copy when there is one, and marked `gone` when its file is
  * nowhere. Returns the same object when nothing changed.
  */
-export function keepProofFile(proof: Proof, issueId: string, home: string): Proof {
+export function keepProofFile(proof: TaskFile, issueId: string, home: string): TaskFile {
   if (!hasFile(proof)) return proof;
-  const mark = (p: Proof, gone: boolean): Proof => {
+  const mark = (p: TaskFile, gone: boolean): TaskFile => {
     if (Boolean(p.gone) === gone) return p;
     const { gone: _, ...rest } = p;
     return gone ? { ...rest, gone: true } : rest;
   };
   if (isKept(home, proof.path)) return mark(proof, !existsSync(proof.path));
   const to = keptPath(home, issueId, proof, proof.path);
-  const moved = (): Proof => mark({ ...proof, path: to, from: proof.from ?? proof.path }, false);
+  const moved = (): TaskFile => mark({ ...proof, path: to, from: proof.from ?? proof.path }, false);
   if (existsSync(to)) return moved();
   let size: number;
   try {
@@ -92,10 +93,10 @@ export function keepProofFile(proof: Proof, issueId: string, home: string): Proo
 }
 
 /**
- * A task's proof list with its files kept (see keepProofFile); `within`: only those whose file is
+ * A task's list with its files kept (see keepProofFile); `within`: only those whose file is
  * in this folder (a worktree about to go). The same array when nothing changed.
  */
-export function keepProofFiles(list: readonly Proof[], issueId: string, home: string, within?: string): readonly Proof[] {
+export function keepProofFiles(list: readonly TaskFile[], issueId: string, home: string, within?: string): readonly TaskFile[] {
   let changed = false;
   const next = list.map((p) => {
     if (within && !(p.path && isInside(p.path, within))) return p;
@@ -121,7 +122,7 @@ const THUMB_QUALITY = 55;
  * beside where it was (`thumb`), any other file goes (`gone`); both keep how big it was. Files
  * Beluga doesn't keep are never touched. Returns the same object when nothing changed.
  */
-export function letGoProofFile(proof: Proof, home: string): Proof {
+export function letGoProofFile(proof: TaskFile, home: string): TaskFile {
   if (!hasFile(proof) || proof.thumb || proof.gone || !isKept(home, proof.path)) return proof;
   let bytes: Buffer;
   try {

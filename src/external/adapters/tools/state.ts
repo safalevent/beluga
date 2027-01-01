@@ -93,13 +93,6 @@ export function stateTools(port: StatePort, control: ChatControl): ExternalToolD
     return { target: `project:${projectId}`, inScope: has(grant)(projectId) && has(grant)(parent?.projectId ?? projectId) && blockers.every((b) => has(grant)(b?.projectId)) };
   };
 
-  const proofTarget = (args: Args, grant: Grant): Resolved => {
-    const target = taskTarget(args.key, grant);
-    if ('denial' in target || typeof args.path !== 'string') return target;
-    if (isSecretHere(args.path)) return { denial: 'capability_denied', message: 'That file holds secrets.' };
-    return also(target, reachedProjects(grant, port.projectIds()).some((id) => port.projectDirs(id).some((dir) => isInside(args.path as string, dir))));
-  };
-
   const tryTarget = (args: Args, grant: Grant): Resolved => {
     const source = args.source as Record<string, unknown>;
     if ([source.path, source.file].some((p) => typeof p === 'string' && isSecretHere(p))) return { denial: 'capability_denied', message: 'That file holds secrets.' };
@@ -172,7 +165,6 @@ export function stateTools(port: StatePort, control: ChatControl): ExternalToolD
         const other = taskTarget(a.other, g);
         return 'denial' in other ? other : also(taskTarget(a.key, g), other.inScope);
       } },
-      { name: 'task_attach_proof', shape: keyed, resolve: proofTarget, extra: ' A file must be in a project this agent reaches.' },
     ]),
     ...adapt(sentinelDefs, runSentinel, [
       { name: 'sentinel_list', resolve: () => nothing, extra: ' It shows only whales in the projects this agent reaches.' },

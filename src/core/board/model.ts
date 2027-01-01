@@ -1,7 +1,7 @@
 /**
  * Tasks (the board) in the shared state: issues per project, with a status, a priority, who it's
  * for, sub-tasks and blockers, the worktree and pull request doing it, a living brief Claude and
- * people keep true (with its revisions), proof and an activity feed. The code says "board" and
+ * people keep true (with its revisions), files and an activity feed. The code says "board" and
  * "issue" (the gateway's "tasks" are tasks between Claudes); the window says Tasks.
  * Browser-safe: the Mac app runs it. See docs/tasks-and-plans.md.
  */
@@ -230,42 +230,40 @@ export interface Activity {
   readonly now?: string;
 }
 
-/** Something that shows the work: a screenshot, a page, a file, a graph, a result. */
-export interface Proof {
+/**
+ * A file someone added to a task for the work to use (dropped on it, or picked with +). Tasks keep
+ * them under `proof`, the name from when agents attached proof there too: boards on disk and older
+ * Belugas still hold those entries. They have no `context`, and nothing shows them (see taskFiles).
+ */
+export interface TaskFile {
   readonly id: string;
+  /** image or file; the other kinds are only on proof an older version saved. */
   readonly kind: 'image' | 'url' | 'file' | 'graph' | 'text';
   readonly title: string;
-  /** A file on this Mac (image, file): Beluga's own copy of it, kept in ~/.beluga/proof (see proof-files.ts). */
+  /** Beluga's own copy of it, kept in ~/.beluga/proof (see proof-files.ts). */
   readonly path?: string;
-  /** Where the file was attached from (a worktree's scratch folder, say), when `path` is the kept copy. */
+  /** Where the file was added from, when `path` is the kept copy. */
   readonly from?: string;
-  /** Its file is nowhere any more (deleted with its worktree before it could be kept): screens say so. */
+  /** Its file is nowhere any more (deleted before it could be kept): screens say so. */
   readonly gone?: boolean;
   /** Its task was archived: the full file was let go, and `path` is a small JPEG of it (images) or gone (files). */
   readonly thumb?: boolean;
   /** How big its file was, when it was let go on archiving. */
   readonly bytes?: number;
-  readonly url?: string;
-  /** An beluga-graph's JSON, or text. */
-  readonly body?: string;
-  /**
-   * A file someone added for the work to use (dropped on the task, say): not proof that it works.
-   * Listed under Files on its page and given to the Claude doing the task; kept like proof.
-   */
+  /** Added for the work. Without it: proof an older version saved, kept as it is and not shown. */
   readonly context?: boolean;
   readonly at: number;
   readonly by: Actor;
 }
 
-/** A proof's file carried to another computer with its plan (BLG-806): its name and its bytes, base64. */
+/** A task's file carried to another computer with its plan (BLG-806): its name and its bytes, base64. */
 export interface CarriedFile {
   readonly name: string;
   readonly data: string;
 }
 
-/** A task's files (added for the work to use) and its proof (that shows the work), apart. */
-export const taskFiles = (issue: Pick<Issue, 'proof'>): readonly Proof[] => issue.proof.filter((p) => p.context);
-export const taskProof = (issue: Pick<Issue, 'proof'>): readonly Proof[] => issue.proof.filter((p) => !p.context);
+/** The files added to a task for the work (not the proof an older version saved beside them). */
+export const taskFiles = (issue: Pick<Issue, 'proof'>): readonly TaskFile[] => issue.proof.filter((p) => p.context);
 
 /** The pull request a task's worktree opened (as the workbench last saw it). */
 export interface IssuePr {
@@ -367,14 +365,15 @@ export interface Issue {
    * Done, until `upstream` ("origin/main") has commit `tip`'s work (see BoardWork.checkOrigin).
    */
   readonly unpushed?: { readonly tip: string; readonly upstream: string };
-  readonly proof: readonly Proof[];
+  /** The files added for the work, and what an older version saved as proof (TaskFile). */
+  readonly proof: readonly TaskFile[];
   readonly activity: readonly Activity[];
   readonly createdAt: number;
   readonly updatedAt: number;
   readonly createdBy: Actor;
   /** When it reached Done or Canceled. */
   readonly closedAt?: number;
-  /** When it went to the Archive (off the board, its words kept, its proof files let go). */
+  /** When it went to the Archive (off the board, its words kept, its files let go). */
   readonly archivedAt?: number;
   /** How it started: by hand, a worktree opening, Claude, an approved plan, brought over from another tracker (Linear), or made from a GitHub issue. */
   readonly origin: 'manual' | 'worktree' | 'claude' | 'plan' | 'sync' | 'github';
@@ -570,7 +569,6 @@ export interface BoardSlice {
 export const KEEP_ACTIVITY = 200;
 /** Versions kept per brief section. */
 export const KEEP_REVISIONS = 20;
-export const KEEP_PROOF = 40;
 /** Changes to one field by one person this close together are one change in the activity. */
 export const COALESCE_MS = 2 * 60 * 1000;
 

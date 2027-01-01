@@ -10,7 +10,7 @@ import type { Store } from '../store.js';
 import { type Criterion, unexplained } from './criteria.js';
 import { LABEL_COLORS, LABEL_ICONS, LABEL_NAME, type LabelColor, type LabelDef, type LabelIcon, MAX_CUSTOM_LABELS, PLAN_LABEL, cleanLabelName, hasPlanLabel, inSet, labelsFor } from './labels.js';
 import { dropKeptFile, dropProofFolder, keepProofFile, keepProofFiles, letGoProofFile } from './proof-files.js';
-import { landProof } from './moved.js';
+import { landFiles } from './moved.js';
 import {
   type Activity,
   type AnyAssignee,
@@ -33,14 +33,14 @@ import {
   type IssueStatus,
   COALESCE_MS,
   KEEP_ACTIVITY,
-  KEEP_PROOF,
   KEEP_REVISIONS,
   MAX_PROJECT_CONTEXT,
   PRIORITIES,
   PRIORITY_INFO,
   type LandState,
   type Priority,
-  type Proof,
+  type TaskFile,
+  taskFiles,
   SECTION_INFO,
   STATUS_INFO,
   DEFAULT_STAGES,
@@ -323,7 +323,7 @@ export class Board {
     this.load();
     // What was read is what's on disk: only what changes from here is written.
     this.file?.baseline();
-    // Proof saved before files were kept (still in a worktree): kept now, while it's there.
+    // Files saved before copies were kept (still in a worktree): kept now, while it's there.
     if (deps.dir) {
       const home = deps.dir;
       const before = this.issues;
@@ -771,35 +771,30 @@ export class Board {
     return mine;
   }
 
-  addProof(ref: string, proof: Omit<Proof, 'id' | 'at' | 'by'>, by: Actor): Issue {
+  /** A file someone added for the work to use: copied now, so it outlives the folder it came from. */
+  addFile(ref: string, file: Pick<TaskFile, 'kind' | 'title' | 'path'>, by: Actor): Issue {
     const issue = this.need(ref);
-    const title = oneLine(proof.title, 120);
-    if (!title) throw new Error('Proof needs a title');
-    const { from: _, gone: __, ...given } = proof;
-    const made: Proof = { ...given, title, id: short('p'), at: this.now(), by };
-    // Its file is copied now, so it outlives the worktree it was made in.
+    const title = oneLine(file.title, 120);
+    if (!title) throw new Error('A file needs a title');
+    const made: TaskFile = { ...file, context: true, title, id: short('p'), at: this.now(), by };
     const item = this.deps.dir ? keepProofFile(made, issue.id, this.deps.dir) : made;
-    // Only proof is trimmed to the newest KEEP_PROOF: files someone added for the work stay.
-    const all = [...issue.proof, item];
-    const over = new Set(all.filter((p) => !p.context).slice(0, -KEEP_PROOF));
-    if (this.deps.dir) for (const old of over) dropKeptFile(this.deps.dir, old.path);
-    return this.change(issue, { proof: all.filter((p) => !over.has(p)) }, [this.entry(by, 'proof', item.context ? `added a file: ${title}` : `added proof: ${title}`)]);
+    return this.change(issue, { proof: [...issue.proof, item] }, [this.entry(by, 'proof', `added a file: ${title}`)]);
   }
 
-  removeProof(ref: string, proofId: string, by: Actor): Issue {
+  removeFile(ref: string, fileId: string, by: Actor): Issue {
     const issue = this.need(ref);
-    const gone = issue.proof.find((p) => p.id === proofId);
+    const gone = taskFiles(issue).find((p) => p.id === fileId);
     if (!gone) return issue;
     if (this.deps.dir) dropKeptFile(this.deps.dir, gone.path);
-    return this.change(issue, { proof: issue.proof.filter((p) => p.id !== proofId) }, [this.entry(by, 'proof', gone.context ? `removed a file: ${gone.title}` : `removed proof: ${gone.title}`)]);
+    return this.change(issue, { proof: issue.proof.filter((p) => p.id !== fileId) }, [this.entry(by, 'proof', `removed a file: ${gone.title}`)]);
   }
 
   /**
-   * Keep proof files that are still somewhere else (`within`: only those in this folder, a
+   * Keep task files that are still somewhere else (`within`: only those in this folder, a
    * worktree about to be archived or deleted): copied into ~/.beluga/proof, and those whose file
-   * is gone marked so. Quiet: no activity, the task's time untouched. → how many proofs changed.
+   * is gone marked so. Quiet: no activity, the task's time untouched. → how many files changed.
    */
-  keepProofs(within?: string): number {
+  keepFiles(within?: string): number {
     const home = this.deps.dir;
     if (!home) return 0;
     let n = 0;
@@ -815,7 +810,7 @@ export class Board {
   // ------------------------------------------------------------------ the archive
 
   /**
-   * To the Archive: off the board and out of Claude's lists, its words and history kept, its proof
+   * To the Archive: off the board and out of Claude's lists, its words and history kept, its
    * files let go (screenshots kept as small JPEGs, see letGoProofFile). Only finished tasks (Done,
    * Canceled) go; a parent takes its finished sub-tasks along.
    */
@@ -837,7 +832,7 @@ export class Board {
     return done.length;
   }
 
-  /** Back on the board from the Archive (its proof files stay let go). */
+  /** Back on the board from the Archive (its files stay let go). */
   unarchive(ref: string, by: Actor): Issue {
     const issue = this.need(ref);
     if (!isArchived(issue)) return issue;
@@ -1175,7 +1170,7 @@ export class Board {
 
   /**
    * Tasks whose plan moved here, made ready by prepareMoved: put on their board (over the
-   * record of an earlier move away, moving back), their proof files written, the board's next
+   * record of an earlier move away, moving back), their files written, the board's next
    * number past every key they keep.
    */
   putMoved(issues: readonly Issue[], files: Readonly<Record<string, CarriedFile>>): void {
@@ -1195,7 +1190,7 @@ export class Board {
     for (const i of issues) {
       const had = was.get(i.id);
       const carried = new Set(i.proof.map((p) => p.id));
-      const proof = [...(had?.proof ?? []).filter((p) => !carried.has(p.id)), ...landProof(i.proof, i.id, this.deps.dir, files)];
+      const proof = [...(had?.proof ?? []).filter((p) => !carried.has(p.id)), ...landFiles(i.proof, i.id, this.deps.dir, files)];
       const issue: Issue = { ...i, rank: this.lastRank(i.status), proof, ...(had ? { worktrees: had.worktrees, ...(had.link ? { link: had.link } : {}) } : {}) };
       this.issues = [...this.issues, issue];
       this.deps.store.dispatch({ type: 'board_issue', issue });
@@ -1304,7 +1299,7 @@ export class Board {
       next.rank = this.lastRank(fields.status);
       if (issue.needsChecks) next.needsChecks = undefined;
     }
-    // Put away on another computer of yours: its proof files are let go here too, as archiving does.
+    // Put away on another computer of yours: its files are let go here too, as archiving does.
     const home = this.deps.dir;
     if (fields.archivedAt && !issue.archivedAt && home) next.proof = issue.proof.map((p) => letGoProofFile(p, home));
     if (briefPatch) {

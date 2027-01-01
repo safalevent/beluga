@@ -3,21 +3,21 @@ import { Bell, Clock, LogIn, Settings } from 'lucide-react-native';
 import { type ReactNode, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { FinishedRow, PlanRow, ReviewRow, RowCard, RunningRow, StayOffer, UsageLine } from '../../components/HomeRows';
+import { PlanRow, ReviewRow, RowCard, RunningRow, StayOffer, UsageLine } from '../../components/HomeRows';
 import { NeedsStack } from '../../components/Needs';
 import { AwayBand, Screen, StatusShade, useScrolled } from '../../components/Screen';
 import { UpdatePill, UpdateSheet } from '../../components/Update';
 import { UsageSheet } from '../../components/Usage';
 import { Card, IconBadge, Press, Section, StatusDot, T } from '../../components/ui';
-import { useAllHomes, useAllNeeds, useComputers, useComputerWords, useFinished, useLink, useUnreadNotices, useView } from '../../lib/hooks';
+import { useAllHomes, useAllNeeds, useComputers, useComputerWords, useLink, useUnreadNotices, useView } from '../../lib/hooks';
 import { calls } from '../../lib/link/calls';
 import type { HomeView, PlansView } from '../../lib/link/protocol';
 import { store } from '../../lib/store';
 import { color, TAB_BAR_H } from '../../lib/theme';
 
 /**
- * Home answers three things, in this order: what needs you, what's running, what just finished
- * (with the tasks to review). Nothing else lives here: the bell has the history, the dock asks,
+ * Home answers three things, in this order: what needs you, what's running, which tasks
+ * to review. Nothing else lives here: the bell has what finished, the dock asks,
  * and your allowance is one quiet line at the end.
  */
 export default function Home() {
@@ -33,7 +33,6 @@ export default function Home() {
   const needs = useAllNeeds(h?.needsYou);
   // Your other computers' running work and waiting messages beside your Mac's (BLG-1432).
   const elsewhere = useAllHomes(h?.waiting);
-  const finished = useFinished(h?.finished);
   const unread = useUnreadNotices(h?.unread);
   const names = new Map(useComputers().map((c) => [c.computer.id, c.computer.name]));
   const runningPlans = plans?.data.plans.filter((p) => p.state === 'running') ?? [];
@@ -110,9 +109,9 @@ export default function Home() {
               </Section>
             ) : null}
 
-            {finished.length || h.review?.count ? (
-              <Section title="Just finished">
-                <RowCard>{[h.review?.count ? <ReviewRow key="review" review={h.review} /> : null, ...finished.map((r) => <FinishedRow key={`${r.on?.id ?? ''}|${r.c.topic}`} c={r.c} {...(r.on ? { on: r.on } : {})} />)]}</RowCard>
+            {h.review?.count ? (
+              <Section title="To review">
+                <RowCard>{[<ReviewRow key="review" review={h.review} />]}</RowCard>
               </Section>
             ) : null}
 
