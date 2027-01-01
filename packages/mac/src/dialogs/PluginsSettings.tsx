@@ -165,11 +165,32 @@ function PluginRow({ plugin: p, paused, onAsk, attempt }: { plugin: PluginView; 
           <Switch label={p.name} on={on} onChange={(v) => (v ? onAsk() : void attempt(() => api.turnOff(p.id)))} />
         </div>
       </div>
+      {on && p.updates ? <Updates plugin={p} paused={paused} onAsk={onAsk} attempt={attempt} /> : null}
       {p.status === 'on' && !paused ? <Spot plugin={p} /> : null}
       {p.status === 'on' && !paused ? <TeamRows plugin={p} attempt={attempt} /> : null}
       {open ? <Log id={p.id} rev={p.rev} problems={count} /> : null}
       {sheet === 'remove' ? <RemoveSheet plugin={p} onClose={() => setSheet(undefined)} /> : null}
       {sheet === 'kept' ? <KeptSheet plugin={p} onClose={() => setSheet(undefined)} /> : null}
+    </div>
+  );
+}
+
+/** Whether its new versions install by themselves, and why the newest one isn't here. */
+function Updates({ plugin: p, paused, onAsk, attempt }: { plugin: PluginView; paused: boolean; onAsk: () => void; attempt: (what: () => Promise<unknown>) => Promise<void> }) {
+  const { home } = useBeluga();
+  const { on, state, text } = p.updates!;
+  return (
+    <div className={s.teamRow} data-plugin-updates={state ?? (on ? 'on' : 'off')}>
+      <span>
+        <span className={s.itemDetail}>Update automatically</span>
+        {text && !paused ? <span className={cx(s.updateText, state !== 'waits' && s.warn)}>{text}</span> : null}
+      </span>
+      {state === 'asks' && p.status === 'on' && !paused ? (
+        <Button size="small" variant="primary" onClick={onAsk}>
+          Look…
+        </Button>
+      ) : null}
+      <Switch label={`Update ${p.name} automatically`} on={on} onChange={(v) => void attempt(() => home.api.plugins.setUpdates(p.id, v))} />
     </div>
   );
 }

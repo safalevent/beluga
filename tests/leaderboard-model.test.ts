@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { type BoardPerson, type LeaderboardView, boardDaysOf, boardTotals } from '../src/shared/leaderboard.js';
+import { type BoardPerson, type LeaderboardView, boardDaysOf, boardDictationOf, boardTotals } from '../src/shared/leaderboard.js';
 import { EMPTY_STATS, type StatsSnapshot, statDay } from '../src/shared/stats.js';
+import { dictationBoard } from '../packages/mac/src/views/usage/dictation-model.js';
 import { boardRows } from '../packages/mac/src/views/usage/leaderboard-model.js';
 
 const NOW = new Date(2026, 10, 10, 15).getTime();
@@ -54,5 +55,19 @@ describe('the board', () => {
     expect(rows.map((r) => r.person.name)).toEqual(['bob', 'kay', 'mia', 'ata']);
     expect(rows.map((r) => r.place)).toEqual([1, 2, 3, 4]);
     expect(by.ata!.waiting).toBe(true);
+  });
+});
+
+describe('who dictated how long', () => {
+  it('sums the range, and keeps "none" apart from "not known"', () => {
+    const mine = boardDictationOf({ ...EMPTY_STATS, days: { [day(0)]: { '/a': { claude: { dictationMs: 60_000 } }, '/b': { codex: { dictationMs: 30_000 } } }, [day(10)]: { '/a': { '': { dictationMs: 5_000 } } } } }, NOW);
+    const view: LeaderboardView = {
+      network: true,
+      people: [{ ...person('kay', [1, 0, 0], true), dictation: mine }, { ...person('bob', [1, 0, 0]), dictation: { [day(1)]: 120_000 } }, { ...person('mia', [1, 0, 0]), dictation: {} }, person('ata', [1, 0, 0])],
+    };
+    const week = dictationBoard(view, 'week', NOW);
+    expect(week.rows.map((r) => [r.person.name, r.ms])).toEqual([['bob', 120_000], ['kay', 90_000], ['mia', 0]]);
+    expect(week.unknown).toEqual(['ata']);
+    expect(dictationBoard(view, 'month', NOW).rows[1]!.ms).toBe(95_000);
   });
 });

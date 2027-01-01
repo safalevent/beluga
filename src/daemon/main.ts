@@ -158,6 +158,7 @@ export async function startDaemon(config: Config, opts: DaemonOptions): Promise<
     },
     // A preview your agent checks before it shows it: drawn off screen in the Mac window (a first build may take a while).
     drawPreview: (frame) => server.callMacCap('drawPreview', [frame], 25_000),
+    askPages: (plugin) => server.askPages(plugin),
     // Every screen closes: the app quits too, not starting Beluga again (#891).
     shutdown: () => void stop(STOPPED_REASON),
   }, { network: true });

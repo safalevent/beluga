@@ -12,6 +12,7 @@ import { SLOTS, type PartName, type SlotName, addPiece } from './slots.js';
 import { onStored } from './stored.js';
 import { UI } from './ui.js';
 import { onCommand } from './commands.js';
+import { onMayReload, saidOf } from './may-reload.js';
 
 /**
  * Mods: a plugin's own module inside the window (manifest `mod`, docs/plugins.md). It gets one
@@ -55,6 +56,8 @@ export function startMod(o: { readonly plugin: PluginView; readonly client: Sock
     return once;
   };
   const calls = callsFor({ client, actions, plugin: plugin.id, me: MOD, trusted: true });
+  // An update of it loads the whole window again: not while you are in it.
+  if (plugin.manifest!.modReloadsWindow) keep(onMayReload(plugin.id, async () => (document.hasFocus() ? 'you are using Beluga.' : '')));
   const call =
     (name: string) =>
     async (...args: readonly unknown[]): Promise<unknown> =>
@@ -84,6 +87,7 @@ export function startMod(o: { readonly plugin: PluginView; readonly client: Sock
       return keep(() => el.remove());
     },
     cleanup: (fn: () => unknown) => void keep(fn),
+    beforeReload: (fn: () => unknown) => keep(onMayReload(plugin.id, async () => saidOf(await fn()))),
     on: (event: 'state' | 'command' | 'storage' | PluginEventKind, fn: (data: unknown) => void) => {
       if (event === 'storage') return keep(onStored(plugin.id, MOD, (key) => fn({ key })));
       if (event === 'command') return keep(onCommand(plugin.id, (command, screen) => (screen ? undefined : fn(command))));

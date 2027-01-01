@@ -12,6 +12,7 @@ import { needAllowedRuntime } from './runs.js';
 import { chatBusy } from './session-reads.js';
 import { foldedIn } from '../../shared/claude-notices.js';
 import { runtimeStatuses } from '../../agent/runtime/registry.js';
+import { splitStarters } from '../../shared/starters.js';
 import { subscribedModels } from '../../shared/subscriptions.js';
 import type { AgentId, AgentPick, ChatControl, QuestionRef, RunReceipt, RunSnapshot } from '../ports/chat-control.js';
 
@@ -172,9 +173,11 @@ export function sessionControl(session: Session, opts: { readonly runCap?: (agen
       if (strategy === 'existing_worktree') return { chatId: chatId!, ...deliver(by, chatId!, message, 'auto', pick) };
       // Past the cap nothing is made: the place is held until the run is in.
       return withRoom(by, async () => {
+        // Named from what is said, never from a note that goes with it.
+        const { words } = splitStarters(message);
         const made = strategy === 'root'
-          ? await ctl.newChat(projectId, chatTitleFrom(message), undefined, { quiet: true, titleFrom: message })
-          : await ctl.startWorktree(projectId, '', async () => 'worktree', { name: slugify(name ?? message), quiet: true, ...(baseRef ? { base: baseRef } : {}), ...(agent ? { agent } : {}), ...(pending !== undefined ? { pending } : {}) });
+          ? await ctl.newChat(projectId, chatTitleFrom(message), undefined, { quiet: true, titleFrom: words })
+          : await ctl.startWorktree(projectId, '', async () => 'worktree', { name: slugify(name ?? words), quiet: true, ...(baseRef ? { base: baseRef } : {}), ...(agent ? { agent } : {}), ...(pending !== undefined ? { pending } : {}) });
         const id = made?.id;
         if (!id) throw baseRef ? new ToolRefusal('invalid_request', `Beluga could not start a worktree from "${baseRef}". Use a branch of this project, or leave baseRef out to start from its current branch.`) : new Error('Beluga could not start this chat.');
         ctl.manager.setStartedBy(id, { id: by.id, name: by.name });

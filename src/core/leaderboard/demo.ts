@@ -1,4 +1,4 @@
-import { BOARD_DAYS, type BoardDay, type BoardDays, type BoardPerson, type BoardTokens } from '../../shared/leaderboard.js';
+import { BOARD_DAYS, type BoardDay, type BoardDays, type BoardDictation, type BoardPerson, type BoardTokens } from '../../shared/leaderboard.js';
 import { statDay } from '../../shared/stats.js';
 import type { Mesh } from '../../net/mesh/mesh.js';
 import { meshBoardLinks } from './links.js';
@@ -51,11 +51,21 @@ export function demoBoardTokens(days: BoardDays, seed: number): BoardTokens {
   return out;
 }
 
+/** Made-up dictation for made-up days: up to about 25 minutes, on two days of three. */
+export function demoBoardDictation(days: BoardDays, seed: number): BoardDictation {
+  const out: Record<string, number> = {};
+  for (const [key, [chars]] of Object.entries(days)) {
+    const n = noise(chars + seed);
+    if (n > 0.33) out[key] = Math.round((n - 0.33) * 37 * 60_000);
+  }
+  return out;
+}
+
 /** A demo friend's Mac sending its numbers to its friends; returns how to stop. */
 export function startDemoBoard(mesh: Mesh, pace: DemoPace): () => void {
   const board = new Leaderboard({ links: meshBoardLinks(mesh), mine: () => {
       const days = demoBoardDays(pace, Date.now());
-      return { days, tokens: demoBoardTokens(days, pace.seed) };
+      return { days, tokens: demoBoardTokens(days, pace.seed), dictation: demoBoardDictation(days, pace.seed) };
     },
     file: null, });
   board.start();
@@ -68,6 +78,6 @@ const CROWD = ['ata', 'noor', 'leo', 'sam', 'ivy', 'kenji', 'lucia', 'omar', 'pr
 export function demoCrowd(now: number): BoardPerson[] {
   return CROWD.map((name, i) => {
     const days = demoBoardDays({ chars: 1_500 + noise(i + 1) * 9_000, prs: 0.1 + noise(i + 5) * 0.7, hours: 0.5 + noise(i + 9) * 7, seed: 20 + i }, now);
-    return { peerId: `crowd${String(i).padStart(2, '0')}`.padEnd(32, 'x'), name, online: i % 3 !== 0, days, tokens: demoBoardTokens(days, 20 + i) };
+    return { peerId: `crowd${String(i).padStart(2, '0')}`.padEnd(32, 'x'), name, online: i % 3 !== 0, days, tokens: demoBoardTokens(days, 20 + i), ...(i % 6 === 5 ? {} : { dictation: demoBoardDictation(days, 20 + i) }) };
   });
 }

@@ -1,5 +1,5 @@
 import { readJson, writeJsonSoon } from '../../net/mesh/files.js';
-import type { BoardDays, BoardTokens } from '../../shared/leaderboard.js';
+import type { BoardDays, BoardDictation, BoardTokens } from '../../shared/leaderboard.js';
 import { boardFrame, parseBoardFrame } from './protocol.js';
 
 /**
@@ -20,10 +20,11 @@ export interface BoardLinks {
   onLink(fn: (peerId: string) => void): () => void;
 }
 
-/** Your numbers to send: the day sums, and tokens a day. */
+/** Your numbers to send: the day sums, tokens a day, and how long you dictated a day. */
 export interface MyBoard {
   readonly days: BoardDays;
   readonly tokens?: BoardTokens;
+  readonly dictation?: BoardDictation;
 }
 
 export interface LeaderboardDeps {
@@ -44,6 +45,7 @@ export interface TheirBoard {
   readonly days: BoardDays;
   /** Left out when their Beluga sends none. */
   readonly tokens?: BoardTokens;
+  readonly dictation?: BoardDictation;
 }
 
 const EVERY_MS = 5 * 60_000;
@@ -106,7 +108,7 @@ export class Leaderboard {
     if (!mine) return;
     const key = JSON.stringify(mine);
     if (this.sent.get(peerId) === key) return;
-    if (this.deps.links.send(peerId, boardFrame(mine.days, this.now(), mine.tokens))) this.sent.set(peerId, key);
+    if (this.deps.links.send(peerId, boardFrame(mine.days, this.now(), mine.tokens, mine.dictation))) this.sent.set(peerId, key);
   }
 
   /** A friend's numbers came: keep them if they fit (and aren't older than what's here). */

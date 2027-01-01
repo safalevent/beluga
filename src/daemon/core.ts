@@ -290,7 +290,10 @@ async function publish(config: Config, room: Room, session: Session, isClosing: 
 }
 
 /** What only a screen (or the process showing it) can do for the core. */
-export type CoreHooks = Pick<SessionOptions, 'copy' | 'desktopNotify' | 'deviceNotify' | 'adminsNotify' | 'zoom' | 'raise' | 'open' | 'openPage' | 'drawPreview' | 'shutdown'>;
+export type CoreHooks = Pick<SessionOptions, 'copy' | 'desktopNotify' | 'deviceNotify' | 'adminsNotify' | 'zoom' | 'raise' | 'open' | 'openPage' | 'drawPreview' | 'shutdown'> & {
+  /** Whether a plugin's open pages may load again now: why not, in words. */
+  readonly askPages?: (plugin: string) => Promise<string | undefined>;
+};
 
 export interface Core {
   readonly config: Config;
@@ -576,7 +579,7 @@ export async function buildCore(input: Config, hooks: CoreHooks, opts: { readonl
     // Whales talked to on GitHub, Linear, Discord and Telegram (docs/outside.md): after the pod, which answers.
     if (opts.network) stopOutside = launchOutside({ session, store, demo: Boolean(demo) });
     // Your plugins (docs/plugins.md): the folders and zips that change this app.
-    if (opts.network) stopPlugins = launchPlugins({ session, store });
+    if (opts.network) stopPlugins = launchPlugins({ session, store, ...(hooks.askPages ? { askPages: hooks.askPages } : {}) });
     // A run that stopped on your usage limit is told to continue once the limit resets (shared/auto-continue.ts).
     if (opts.network) {
       // A child thread (core/threads) a stop reached is not sent on; one it sends on owes that turn to its parent.

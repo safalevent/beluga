@@ -36,6 +36,21 @@ export const PAGE_SCRIPT = `(() => {
       }
     }
   };
+  // Whether an update may load this page again now: each function the page gave, asked anew each time.
+  const holds = new Set();
+  const mayReload = async (ask) => {
+    let why = '';
+    for (const fn of holds) {
+      try {
+        const said = await fn();
+        if (said === false || (typeof said === 'string' && said)) why = said || 'its page is in use.';
+      } catch (err) {
+        report(err);
+        why = 'its page is in use.';
+      }
+    }
+    post({ method: 'mayReload', args: [ask, why] });
+  };
   const report = (err) => post({ method: 'log', args: ['error', String((err && (err.stack || err.message)) || err).slice(0, 4000)] });
   const paint = (theme) => {
     if (!theme) return;
@@ -57,6 +72,7 @@ export const PAGE_SCRIPT = `(() => {
       else emit('context', context);
       return;
     }
+    if (m.event === 'mayReload') return void mayReload(m.data);
     if (m.event === 'files') return dropped(m.data);
     if (m.event === 'dictation') return heard(m.data);
     if (m.event === 'chat') return (chatEvents.get(m.data.key) || (() => {}))(m.data.event, m.data.data);
@@ -354,6 +370,15 @@ export const PAGE_SCRIPT = `(() => {
       }
       if (event === 'state') call('state.watch').catch(report);
       return () => listeners.get(event).delete(fn);
+    },
+    /** beforeReload(fn): asked before a new version loads the page again. fn returns false, or why in a few words, for "not now". Returns a function that stops it. */
+    beforeReload(fn) {
+      holds.add(fn);
+      call('beforeReload', true).catch(report);
+      return () => {
+        holds.delete(fn);
+        if (!holds.size) call('beforeReload', false).catch(report);
+      };
     },
     state: () => call('state'),
     open: (to) => call('open', to),

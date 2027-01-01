@@ -3,14 +3,16 @@ import path from 'node:path';
 import { z } from 'zod';
 import { expandFolder } from '../core/share-tools.js';
 import { isSecretPath } from '../core/shares.js';
+import { backward, forward, isClone } from './clone.js';
 import { isFolder, pictureOf, windowCss } from './files.js';
 import { PluginHost } from './host.js';
 import { packFolder, zipName } from './pack.js';
-import { MANIFEST_FILE, type Manifest, abilitiesOf, isInside, readManifest } from './manifest.js';
-import type { PluginKept, PluginProblem, PluginStatus, PluginView, PluginsState } from './model.js';
+import { MANIFEST_FILE, type Manifest, abilitiesOf, abilityWords, isInside, readManifest } from './manifest.js';
+import type { PluginKept, PluginProblem, PluginStatus, PluginUpdates, PluginView, PluginsState } from './model.js';
 import { PluginPrograms } from './programs.js';
 import { guideFiles, starterFiles } from './starter.js';
 import { readZip, underMarker } from './unzip.js';
+import { PluginUpdater, UpdatesKept } from './updates.js';
 
 /**
  * Your plugins (docs/plugins.md): which there are, where each one's folder is, what you let it do,
@@ -30,6 +32,8 @@ const EntrySchema = z.object({
   chat: z.string().optional(),
   /** Its notifications are off. */
   muted: z.boolean().optional(),
+  /** Its new versions (updates.ts). */
+  updates: UpdatesKept.optional(),
 });
 type Entry = z.infer<typeof EntrySchema>;
 const FileSchema = z.object({ v: z.literal(1), paused: z.boolean().default(false), items: z.array(EntrySchema) });
@@ -40,6 +44,8 @@ const NOT_COPIED: ReadonlySet<string> = new Set(['.git', '.beluga']);
 /** What one plugin may keep (`beluga.storage`), as JSON. */
 const MAX_STORE = 5 * 1024 * 1024;
 const MAX_ZIP = 100 * 1024 * 1024;
+/** A mod that stops the window this soon after an update is the new version's doing. */
+const NEW_MS = 24 * 60 * 60_000;
 
 const errorText = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
@@ -49,6 +55,8 @@ interface Live {
   readonly icon?: string;
   readonly icons: Readonly<Record<string, string>>;
   readonly broken?: true;
+  /** Its folder is a Git clone, so it can have new versions. */
+  readonly clone?: true;
   readonly key?: string;
   readonly base?: string;
 }
@@ -78,6 +86,10 @@ export interface PluginsDeps {
   };
   /** Where programs find a `beluga` command. */
   readonly bin?: string;
+  /** Why an update must wait: an agent works for it, or one of its open pages says so. */
+  readonly inUse?: (plugin: string) => Promise<string | undefined>;
+  /** A new version waits for your yes: tell you, once. */
+  readonly wantsMore?: (plugin: string) => void;
   readonly now?: () => number;
 }
 
@@ -90,6 +102,9 @@ export class Plugins {
   private readonly programs: PluginPrograms;
   private readonly now: () => number;
   private readonly file: string;
+  private readonly updater: PluginUpdater;
+  /** Its folder is on its way to another version: nothing of it starts meanwhile. */
+  private readonly moving = new Map<string, Promise<void>>();
 
   constructor(private readonly deps: PluginsDeps) {
     this.now = deps.now ?? Date.now;
@@ -99,6 +114,22 @@ export class Plugins {
       (plugin, from, text) => this.note(plugin, from, text),
       deps.bin,
     );
+    this.updater = new PluginUpdater({
+      ids: () => this.ids(),
+      plugin: (id) => {
+        const e = this.entries.find((x) => x.id === id);
+        const live = this.live.get(id);
+        // One that can't be read is looked after too: the next version may be right again.
+        if (!e?.on || this.paused || !e.updates?.auto || !live?.clone || !['on', 'broken'].includes(this.statusOf(e))) return undefined;
+        return { dir: e.dir, allowed: e.allowed, full: abilityWords(e.allowed).some((a) => a.full), ...(live.manifest ? { version: live.manifest.version } : {}), ...(e.updates.refused ? { refused: e.updates.refused } : {}) };
+      },
+      busy: async (id) => (await this.deps.inUse?.(id)) ?? this.programs.busy(id, this.live.get(id)?.manifest?.programs ?? []),
+      install: (id, from, to) => this.install(id, from, to),
+      forget: (id) => this.keepUpdates(id, { refused: undefined }),
+      changed: () => this.show(),
+      asks: (id) => this.deps.wantsMore?.(id),
+      now: this.now,
+    });
   }
 
   async start(): Promise<void> {
@@ -116,9 +147,11 @@ export class Plugins {
     this.entries = this.withExample(this.entries);
     for (const e of this.entries) await this.read(e);
     this.show();
+    this.updater.start();
   }
 
   stop(): void {
+    this.updater.stop();
     this.programs.close();
     this.host.close();
   }
@@ -161,7 +194,7 @@ export class Plugins {
       if (f.executable && process.platform !== 'win32') chmodSync(to, 0o755);
     }
     // The old one goes only once the new one is whole (its programs first: Windows keeps a folder in use).
-    this.programs.stop(id);
+    void this.programs.stop(id);
     rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     renameSync(fresh, dir);
     return this.keep(read.manifest, dir, 'zip');
@@ -241,8 +274,9 @@ export class Plugins {
 
   /** Read the folder again: pages, styles, places and programs are the new ones at once. */
   async reload(id: string): Promise<PluginView> {
+    await this.moving.get(id);
     const e = this.need(id);
-    this.programs.stop(id);
+    void this.programs.stop(id);
     this.deps.line?.closeTokens(id);
     this.deps.team?.closeTokens(id);
     this.problems.delete(id);
@@ -251,9 +285,22 @@ export class Plugins {
     return this.view(e);
   }
 
-  /** Turn it on, agreeing to what it can do: the list you saw. One that changed meanwhile asks again. */
-  async allow(id: string, abilities: readonly string[]): Promise<void> {
+  /**
+   * Turn it on, agreeing to what it can do: the list you saw. One that changed meanwhile asks again.
+   * `updates`: whether its new versions install by themselves. For one that is on, with a new version
+   * that wants more: the yes is to that one, which then installs when nothing is in the way.
+   */
+  async allow(id: string, abilities: readonly string[], updates?: boolean): Promise<void> {
+    if (updates !== undefined) this.keepUpdates(id, { auto: updates });
     const e = this.need(id);
+    const next = this.statusOf(e) === 'on' ? this.updater.waiting(id) : undefined;
+    if (next) {
+      const more = abilitiesOf(next);
+      if (more.some((a) => !abilities.includes(a))) throw new Error('This plugin changed what it can do. Look again.');
+      this.save(this.entries.map((x) => (x.id === id ? { ...x, allowed: [...new Set([...x.allowed, ...more])] } : x)));
+      void this.updater.again(id);
+      return this.show();
+    }
     const manifest = this.live.get(id)?.manifest;
     if (!manifest) throw new Error('This plugin can’t be read, so it can’t be turned on');
     const wants = abilitiesOf(manifest);
@@ -266,8 +313,82 @@ export class Plugins {
     await this.change({ ...e, on: false });
   }
 
-  /** The window couldn't start with this mod: it's turned off, and says why. */
+  /** Your switch for its new versions. On looks for one at once. */
+  setUpdates(id: string, on: boolean): void {
+    this.need(id);
+    this.keepUpdates(id, { auto: on });
+    void this.updater.again(id);
+  }
+
+  /** Look for a new version of it now. */
+  update(id: string): Promise<void> {
+    return this.updater.look(id);
+  }
+
+  private keepUpdates(id: string, change: Partial<UpdatesKept>): void {
+    this.save(this.entries.map((x) => (x.id === id ? { ...x, updates: { ...x.updates, ...change } } : x)));
+    this.show();
+  }
+
+  /** Its folder goes to another version: all of it stopped, then moved, then read again. Never two versions at once. */
+  private move(id: string, step: () => Promise<void>): Promise<void> {
+    const work = async (): Promise<void> => {
+      this.deps.line?.closeTokens(id);
+      this.deps.team?.closeTokens(id);
+      try {
+        if (!(await this.programs.stop(id))) throw new Error('One of its programs did not stop.');
+        await step();
+        this.problems.delete(id);
+      } finally {
+        // As it is by now: you may have turned it off or removed it meanwhile.
+        const e = this.entries.find((x) => x.id === id);
+        if (e) await this.read(e);
+        this.show();
+      }
+    };
+    const done = work().finally(() => this.moving.delete(id));
+    this.moving.set(id, done.catch(() => undefined));
+    return done;
+  }
+
+  /** A new version (updates.ts), with the programs that ran started again. One that doesn't start takes it back (startProgram). */
+  private async install(id: string, from: string, to: string): Promise<void> {
+    const { dir } = this.need(id);
+    const ran = this.programs.of(id).filter((p) => p.state !== 'failed');
+    try {
+      await this.move(id, async () => {
+        await forward(dir, from, to);
+        this.keepUpdates(id, { last: { from, to, at: this.now() }, refused: undefined });
+      });
+    } finally {
+      for (const p of ran) await this.startProgram(id, p.program, p.project).catch(() => undefined);
+    }
+  }
+
+  /** The version before the last update again, as this one doesn't start. → whether it is. */
+  private async goBack(id: string, why: string): Promise<boolean> {
+    const e = this.need(id);
+    const last = e.updates?.last;
+    if (!last || this.moving.has(id)) return false;
+    const version = this.live.get(id)?.manifest?.version;
+    try {
+      await this.move(id, async () => {
+        await backward(e.dir, last.to, last.from);
+        this.keepUpdates(id, { last: undefined, refused: { commit: last.to, text: `${version ? `Version ${version}` : 'The new version'} did not start, so the one before it is back. ${why}`.slice(0, 1000) } });
+      });
+      return true;
+    } catch (err) {
+      this.keepUpdates(id, { last: undefined });
+      this.note(id, 'update', `The new version did not start, and the one before it could not be put back: ${errorText(err)}`);
+      return false;
+    }
+  }
+
+  /** The window couldn't start with this mod: the version before it is back after an update, else it's turned off, and says why. */
   async modFailed(id: string, why: string): Promise<void> {
+    // Not long after: a mod that worked for days has another reason.
+    const at = this.need(id).updates?.last?.at;
+    if (at !== undefined && this.now() - at < NEW_MS && (await this.goBack(id, why))) return;
     await this.turnOff(id);
     this.note(id, 'mod', why);
   }
@@ -278,7 +399,7 @@ export class Plugins {
     this.save(this.entries);
     if (on) {
       for (const e of this.entries) {
-        this.programs.stop(e.id);
+        void this.programs.stop(e.id);
         this.deps.line?.drop(e.id);
       }
     }
@@ -304,7 +425,7 @@ export class Plugins {
   }
 
   private forget(id: string): void {
-    this.programs.stop(id);
+    void this.programs.stop(id);
     this.deps.line?.drop(id);
     this.unserve(id);
     this.live.delete(id);
@@ -345,6 +466,7 @@ export class Plugins {
 
   /** Start one of its programs (or find it running) → its page's address. */
   async startProgram(id: string, program: string, project?: string): Promise<string> {
+    await this.moving.get(id);
     const { e, manifest } = this.on(id);
     const p = manifest.programs.find((x) => x.id === program);
     if (!p) throw new Error(`${manifest.name} has no program called ${program}`);
@@ -358,8 +480,27 @@ export class Plugins {
     const line = await this.deps.line?.open(id, mine?.id);
     const team = await this.deps.team?.open(id, mine?.id);
     const base = this.live.get(id)?.base;
-    const env = { ...(team ? { BELUGA_API_URL: team.url, BELUGA_API_TOKEN: team.token } : {}), ...(line ? { BELUGA_MCP_URL: line.url, BELUGA_MCP_TOKEN: line.token } : {}), ...(base ? { BELUGA_PAGE_JS: `${base}beluga.js` } : {}) };
-    return this.programs.start({ plugin: id, dir: e.dir, data, env, ...(mine ? { project: mine } : {}) }, p);
+    const updates = this.updatesFor(e);
+    const env = { ...(updates ? { BELUGA_UPDATES: updates } : {}), ...(team ? { BELUGA_API_URL: team.url, BELUGA_API_TOKEN: team.token } : {}), ...(line ? { BELUGA_MCP_URL: line.url, BELUGA_MCP_TOKEN: line.token } : {}), ...(base ? { BELUGA_PAGE_JS: `${base}beluga.js` } : {}) };
+    try {
+      const url = await this.programs.start({ plugin: id, dir: e.dir, data, env, ...(mine ? { project: mine } : {}) }, p);
+      const last = this.entries.find((x) => x.id === id)?.updates?.last;
+      if (last && !last.ran) this.keepUpdates(id, { last: { ...last, ran: true } });
+      return url;
+    } catch (err) {
+      // One that was only stopped meanwhile has no failure of its own.
+      const failed = this.programs.of(id).some((v) => v.program === program && v.project === mine?.id && v.state === 'failed');
+      const last = this.entries.find((x) => x.id === id)?.updates?.last;
+      if (!failed || !last || last.ran || !(await this.goBack(id, errorText(err)))) throw err;
+      return this.startProgram(id, program, project);
+    }
+  }
+
+  /** What a program is told in BELUGA_UPDATES: Beluga installs new versions ("1"), or you turned that off ("0"). Unset: neither, so one that updates itself goes on. */
+  private updatesFor(e: Entry): '1' | '0' | undefined {
+    if (!this.live.get(e.id)?.clone || e.updates?.auto === undefined) return undefined;
+    if (!e.updates.auto) return '0';
+    return this.updater.of(e.id)?.state === 'left' ? undefined : '1';
   }
 
   /** What it may do over its line now: at Full with "beluga", at Trusted with "chats". */
@@ -383,7 +524,7 @@ export class Plugins {
 
   stopProgram(id: string, program: string, project?: string): void {
     this.need(id);
-    this.programs.stop(id, program, project);
+    void this.programs.stop(id, program, project);
   }
 
   /** Whether a project has what a screen needs (its `setup`): what's missing, by path. */
@@ -428,7 +569,7 @@ export class Plugins {
   /** All it kept goes. It stays as it is, and starts from nothing. */
   async clear(id: string): Promise<PluginView> {
     this.need(id);
-    this.programs.stop(id);
+    void this.programs.stop(id);
     this.deps.team?.drop(id);
     this.dropData(id);
     return this.reload(id);
@@ -475,7 +616,7 @@ export class Plugins {
   private async change(next: Entry): Promise<void> {
     this.save(this.entries.map((e) => (e.id === next.id ? next : e)));
     if (!next.on) {
-      this.programs.stop(next.id);
+      void this.programs.stop(next.id);
       this.deps.team?.closeTokens(next.id);
       this.deps.line?.drop(next.id);
     }
@@ -497,19 +638,20 @@ export class Plugins {
     const was = this.live.get(e.id);
     this.unserve(e.id);
     const rev = (was?.rev ?? 0) + 1;
+    const clone = e.source === 'folder' && isClone(e.dir) ? ({ clone: true } as const) : {};
     let manifest: Manifest;
     try {
       manifest = manifestIn(e.dir);
       if (manifest.id !== e.id) throw new Error(`Its id is "${manifest.id}" now, and it was "${e.id}". Change it back, or remove the plugin and add it again.`);
     } catch (err) {
-      this.live.set(e.id, { rev, icons: {}, broken: true, ...(was?.manifest ? { manifest: was.manifest } : {}), ...(was?.icon ? { icon: was.icon } : {}) });
+      this.live.set(e.id, { rev, icons: {}, broken: true, ...clone, ...(was?.manifest ? { manifest: was.manifest } : {}), ...(was?.icon ? { icon: was.icon } : {}) });
       this.note(e.id, MANIFEST_FILE, errorText(err));
       this.windowFile();
       return;
     }
     const icon = manifest.icon ? pictureOf(e.dir, manifest.icon) : undefined;
     const icons = Object.fromEntries((manifest.sidebar?.places ?? []).flatMap((p) => (p.icon.includes('.') ? [[p.icon, pictureOf(e.dir, p.icon)] as const] : [])).filter((x): x is [string, string] => Boolean(x[1])));
-    const base: Live = { rev, manifest, icons, ...(icon ? { icon } : {}) };
+    const base: Live = { rev, manifest, icons, ...clone, ...(icon ? { icon } : {}) };
     this.live.set(e.id, base);
     if (this.statusOf(e) === 'on' && !this.paused) {
       const key = this.host.add({ dir: e.dir, network: manifest.network, programs: manifest.programs.length > 0 });
@@ -556,7 +698,16 @@ export class Plugins {
       ...(l?.key && m?.mod ? { key: l.key } : {}),
       programs: this.programs.of(e.id),
       problems: this.problems.get(e.id) ?? [],
+      ...(l?.clone ? { updates: this.updatesView(e) } : {}),
     };
+  }
+
+  /** Off until you turn it on. */
+  private updatesView(e: Entry): PluginUpdates {
+    const on = e.updates?.auto ?? false;
+    if (!e.on || !on) return { on };
+    const refused = e.updates?.refused;
+    return { on, ...(this.updater.of(e.id) ?? (refused ? { state: 'failed', text: refused.text } : {})) };
   }
 
   /** What it is and may do now, for its data with teams. */

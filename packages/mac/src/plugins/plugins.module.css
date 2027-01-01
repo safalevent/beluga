@@ -332,6 +332,15 @@
   flex: 1;
   min-width: 0;
 }
+.updateText {
+  display: block;
+  color: var(--text-3);
+  font-size: 0.88rem;
+  overflow-wrap: anywhere;
+}
+.updateText.warn {
+  color: var(--warn);
+}
 
 /* ---- Settings › Plugins */
 .lead {

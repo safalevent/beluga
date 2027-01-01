@@ -1,19 +1,16 @@
-import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
-import type { BoardRange, LeaderboardView } from '@beluga/shared/leaderboard.js';
+import { Fragment, useMemo, useState } from 'react';
+import type { BoardRange } from '@beluga/shared/leaderboard.js';
 import { Icon, type IconName } from '../../components/Icon.js';
 import { Button, Segmented, cx } from '../../components/ui.js';
-import { useApi } from '../../lib/beluga.js';
-import { useClock } from '../../lib/window-active.js';
 import { PersonAvatar } from '../../network/Avatars.js';
 import { openNet } from '../../network/net-sheets.js';
-import { BOARD_WORDS, type BoardRow, type BoardWords, FIGURES_SHOWN, POINT_RULES, RACE_METRICS, type Race, type RaceMetric, STANDINGS_SHOWN, TOKEN_POINTS, boardRows, hasFriends, markKinds, racesOf, shortList, times } from './leaderboard-model.js';
+import { BOARD_WORDS, type BoardRow, type BoardWords, FIGURES_SHOWN, POINT_RULES, RACE_METRICS, type Race, type RaceMetric, STANDINGS_SHOWN, TOKEN_POINTS, boardRows, hasFriends, markKinds, racesOf, shortList, someNames, times } from './leaderboard-model.js';
 import { Card, Chapter } from './parts.js';
 import { duration } from './stats-model.js';
+import { BOARD_RANGES, type GotBoard, useGrown } from './use-leaderboard.js';
 import { usePicked } from './use-stats.js';
 import { compact } from './usage-model.js';
 import s from './leaderboard.module.css';
-
-const REFRESH_MS = 60_000;
 
 /** How each number looks: its icon, colour (leaderboard.module.css: --b-*) and how it's written. */
 interface BoardMetricDef extends BoardWords {
@@ -28,37 +25,6 @@ const BOARD_DEFS: Readonly<Record<RaceMetric, BoardMetricDef>> = {
   agentMs: { ...BOARD_WORDS.agentMs, icon: 'clock', color: 'var(--b-time)', format: duration },
   tokens: { ...BOARD_WORDS.tokens, icon: 'coin', color: 'var(--b-tokens)', format: compact },
 };
-
-const RANGES: ReadonlyArray<{ value: BoardRange; label: string; hint: string }> = [
-  { value: 'week', label: 'Week', hint: 'The last 7 days' },
-  { value: 'month', label: 'Month', hint: 'The last 30 days' },
-  { value: 'year', label: 'Year', hint: 'The last 52 weeks' },
-];
-
-/** Everyone's numbers from the daemon, asked for when the tab opens and every minute while it's open. */
-function useLeaderboard(): { view: LeaderboardView | undefined; at: number } {
-  const api = useApi();
-  const [got, setGot] = useState<{ view: LeaderboardView | undefined; at: number }>(() => ({ view: undefined, at: Date.now() }));
-  const load = useCallback(() => {
-    api.stats
-      .leaderboard()
-      .then((v) => setGot({ view: v as LeaderboardView, at: Date.now() }))
-      .catch(() => setGot((prev) => ({ view: prev.view ?? { network: false, people: [] }, at: prev.at })));
-  }, [api]);
-  const tick = useClock(true, REFRESH_MS);
-  useEffect(load, [load, tick]);
-  return got;
-}
-
-/** True a frame after it mounts: bars and marks start at zero and move to where they belong. */
-function useGrown(): boolean {
-  const [grown, setGrown] = useState(false);
-  useEffect(() => {
-    const id = requestAnimationFrame(() => setGrown(true));
-    return () => cancelAnimationFrame(id);
-  }, []);
-  return grown;
-}
 
 const nameOf = (row: { readonly person: { readonly me?: true; readonly name: string } }): string => (row.person.me ? 'You' : row.person.name);
 
@@ -89,13 +55,6 @@ function StandingRow({ r, top, delay, grown }: { r: BoardRow; top: number; delay
       </span>
     </li>
   );
-}
-
-/** "ata, leo and 3 others". */
-function someNames(names: readonly string[], most = 3): string {
-  if (names.length <= most) return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : (names[0] ?? '');
-  const rest = names.length - most;
-  return `${names.slice(0, most).join(', ')} and ${rest} other${rest === 1 ? '' : 's'}`;
 }
 
 /**
@@ -229,8 +188,7 @@ function NoFriends() {
  * number head to head, with how many times more each one did than you. Friends swap these
  * numbers on their own (core/leaderboard); with none, it only says to add some.
  */
-export function Leaderboard() {
-  const { view, at } = useLeaderboard();
+export function Leaderboard({ got: { view, at } }: { got: GotBoard }) {
   const [range, setRange] = usePicked<BoardRange>('beluga.board.range', 'week', ['week', 'month', 'year']);
   const friends = Boolean(view && hasFriends(view));
   const rows = useMemo(() => (view && friends ? boardRows(view, range, at) : []), [view, friends, range, at]);
@@ -240,7 +198,7 @@ export function Leaderboard() {
       title="Leaderboard"
       label="Leaderboard"
       sub={friends ? 'You and your friends. Friends share these numbers with each other, and nothing about their projects.' : undefined}
-      aside={friends ? <Segmented size="small" label="Range" value={range} options={RANGES} onChange={setRange} /> : undefined}
+      aside={friends ? <Segmented size="small" label="Range" value={range} options={BOARD_RANGES} onChange={setRange} /> : undefined}
     >
       {!view ? (
         <div className={s.wait} aria-hidden />

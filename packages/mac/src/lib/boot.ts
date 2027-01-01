@@ -6,6 +6,7 @@ import { MESSAGE_BANNER, NOTIFICATION_TAP } from './notices.js';
 import { REQUEST_NOTIFICATION, notificationActions } from '../gateway/request-actions.js';
 import { version } from '../../src-tauri/tauri.conf.json';
 import { untag } from '@beluga/machines/attention.js';
+import { mayReload } from '../plugins/may-reload.js';
 import { machineSocketUrl } from '../machines/pane-model.js';
 import { t } from '../i18n/index.js';
 import { keyPlatform } from './shortcuts-model.js';
@@ -137,6 +138,8 @@ export function capabilities(setZoom: (dir: 'in' | 'out' | 'reset') => { ok: boo
       if (document.documentElement.dataset.web === 'true') throw new Error('Previews draw in the Beluga app on the computer that runs them');
       return (await import('../components/preview/draw-check.js')).drawPreview(frame);
     },
+    // A new version of a plugin is here: whether its pages in this window may load again now.
+    mayReload: (plugin: string) => mayReload(plugin),
   };
 }
 

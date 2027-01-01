@@ -124,7 +124,9 @@ beluga.dictate();                          // Beluga writes what the user says i
 
 Files dropped from Finder come as a normal \`drop\` event, in \`event.dataTransfer.files\`.
 
-A program with "chats" or "beluga" can use Beluga's agents over MCP: \`$BELUGA_MCP_URL\` with the bearer token \`$BELUGA_MCP_TOKEN\`, for the project \`$BELUGA_PROJECT\`. To hear what happens, call its tool \`beluga_watch\` in a loop with the last \`cursor\`: it waits until a task or a chat changes. Never poll the lists on a timer.
+A plugin whose folder is a Git clone updates itself from its branch when the user has that on. Say "not now" while something would be lost: \`beluga.beforeReload(() => dirty ? 'you are writing a note.' : true)\` in a page or a mod, and \`"busy": "/api/busy"\` on a program in the manifest: a path that answers \`{"busy": false}\` when it can stop. With \`$BELUGA_UPDATES\` set, a program must not update itself. Let a program write in \`\${data}\`: a changed folder is never updated.
+
+A program with "chats" or "beluga" can use Beluga's agents over MCP: \`$BELUGA_MCP_URL\` with the bearer token \`$BELUGA_MCP_TOKEN\`, for the project \`$BELUGA_PROJECT\`. To hear what happens, call its tool \`beluga_watch\` in a loop with the last \`cursor\`: it waits until a task or a chat changes. Never poll the lists on a timer. \`beluga_chat_send\` and \`beluga_chat_launch\` take \`note: { title, text }\`, more for the agent than the user's words (needs "beluga").
 
 ## A mod: code inside the window
 

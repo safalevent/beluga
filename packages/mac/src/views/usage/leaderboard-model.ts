@@ -1,4 +1,4 @@
-import { BOARD_METRICS, type BoardMetric, type BoardPerson, type BoardRange, type BoardTokens, type BoardTotals, type LeaderboardView, boardStart, boardTokenTotal, boardTotals } from '../../../../../src/shared/leaderboard.js';
+import { BOARD_METRICS, type BoardMetric, type BoardPerson, type BoardRange, type BoardTokens, type BoardTotals, type LeaderboardView, boardStart, boardDailyTotal, boardTotals } from '../../../../../src/shared/leaderboard.js';
 import { statDay } from '../../../../../src/shared/stats.js';
 
 /**
@@ -145,7 +145,7 @@ export function headlineOf(metric: RaceMetric, lanes: readonly Lane[]): string {
 
 /** Someone's number for a race, or undefined when they don't send it (nothing yet; tokens from an older Mac). */
 function raceValue(person: BoardPerson, metric: RaceMetric, range: BoardRange, now: number): number | undefined {
-  if (metric === 'tokens') return person.tokens ? boardTokenTotal(person.tokens, range, now) : undefined;
+  if (metric === 'tokens') return person.tokens ? boardDailyTotal(person.tokens, range, now) : undefined;
   return person.days ? boardTotals(person.days, range, now)[metric] : undefined;
 }
 
@@ -208,6 +208,13 @@ export function markKinds(lanes: readonly Lane[], gap = FACE_GAP, most = FACES_S
     else out.set(l.person.peerId, 'dot');
   }
   return out;
+}
+
+/** "ata, leo and 3 others". */
+export function someNames(names: readonly string[], most = 3): string {
+  if (names.length <= most) return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : (names[0] ?? '');
+  const rest = names.length - most;
+  return `${names.slice(0, most).join(', ')} and ${rest} other${rest === 1 ? '' : 's'}`;
 }
 
 /** Has anyone friends on the board (beside you)? */

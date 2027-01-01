@@ -13,10 +13,12 @@ import { PlanCard } from './usage/PlanCard.js';
 import { type PlanLimit, SessionsCard } from './usage/SessionsCard.js';
 import { usagesOf } from '@beluga/agent/usage.js';
 import type { AppState } from '@beluga/core/store.js';
+import { FriendsDictation } from './usage/FriendsDictation.js';
 import { Leaderboard } from './usage/Leaderboard.js';
 import { StatsSection } from './usage/StatsSection.js';
 import { YourCard } from './usage/YourCard.js';
 import { Chapter } from './usage/parts.js';
+import { useLeaderboard } from './usage/use-leaderboard.js';
 import { useStats } from './usage/use-stats.js';
 import { StorageCard } from './usage/StorageCard.js';
 import { type SortKey, cleanups, projectRows } from './usage/usage-model.js';
@@ -71,7 +73,7 @@ function planLimits(state: AppState): PlanLimit[] {
 /**
  * Usage: your Claude plan's limits (and friends'), what Claude used this week, what connected
  * projects earned (Stripe), your stats (prompts, agent time, worktrees, PRs, by project or agent), the
- * leaderboard with your friends, and the disk your worktrees take, by project; then every project and worktree side by side, with what
+ * leaderboard with your friends, how long each of you dictated, and the disk your worktrees take, by project; then every project and worktree side by side, with what
  * can be put away to free space.
  */
 export function UsageView() {
@@ -81,6 +83,7 @@ export function UsageView() {
   const [sort, setSort] = useSort();
   const { measuring, measure } = useMeasure();
   const got = useStats();
+  const board = useLeaderboard();
   const now = Date.now();
   const rows = projectRows(state, sort);
   // Sizes known: the first measurement came back (or there was one from before).
@@ -118,7 +121,8 @@ export function UsageView() {
           </div>
         </Chapter>
         <StatsSection state={state} got={got} />
-        <Leaderboard />
+        <Leaderboard got={board} />
+        <FriendsDictation got={board} />
         <Chapter title="Your disk" sub="The room your worktrees take, what’s safe to put away, and every project side by side.">
           <StorageCard rows={rows} measuring={measuring} measured={measured} onMeasure={measure} />
           {measured ? <CleanupCard items={cleanups(state, rows, now)} state={state} onDone={measure} /> : null}

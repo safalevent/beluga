@@ -15,6 +15,7 @@ import { PageVoice } from './PageVoice.js';
 import { onStored } from './stored.js';
 import { readToolbar, setToolbar } from './toolbar.js';
 import { onCommand, takeCommand } from './commands.js';
+import { onMayReload } from './may-reload.js';
 import s from './plugins.module.css';
 
 /**
@@ -69,6 +70,15 @@ export function PluginFrame({ plugin, page, url, title, screen, projectId, onHei
     let watching = false;
     /** The projects this page said you are in (beluga.team.here). */
     const isHere = new Set<string>();
+    /** The page wants to be asked before an update loads it again (beluga.beforeReload), and what it was asked. */
+    let offReload: (() => void) | undefined;
+    const reloadAsks = new Map<number, (why: string) => void>();
+    let asked = 0;
+    const askPage = (): Promise<string> =>
+      new Promise((resolve) => {
+        reloadAsks.set(++asked, resolve);
+        post({ event: 'mayReload', data: asked });
+      });
     let ready = false;
     let sent: unknown;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -157,7 +167,14 @@ export function PluginFrame({ plugin, page, url, title, screen, projectId, onHei
       const m = e.data as { beluga?: unknown; id?: unknown; method?: unknown; args?: unknown } | null;
       if (m?.beluga !== 1 || typeof m.method !== 'string') return;
       const args = Array.isArray(m.args) ? (m.args as unknown[]) : [];
+      if (m.method === 'mayReload') {
+        reloadAsks.get(Number(args[0]))?.(String(args[1] ?? ''));
+        return void reloadAsks.delete(Number(args[0]));
+      }
       if (m.method === 'hello') {
+        // Another document in the frame: what the one before asked for went with it.
+        offReload?.();
+        offReload = undefined;
         ready = true;
         tell.current('hello');
         setShown(true);
@@ -169,6 +186,11 @@ export function PluginFrame({ plugin, page, url, title, screen, projectId, onHei
       if (m.method === 'key') return keyFromPage(args[0], home, ui, actions);
       const answer = (o: object): void => (typeof m.id === 'number' ? post({ id: m.id, ...o }) : undefined);
       const run = async (): Promise<unknown> => {
+        if (m.method === 'beforeReload') {
+          offReload?.();
+          offReload = args[0] === true ? onMayReload(plugin.id, askPage) : undefined;
+          return undefined;
+        }
         if (m.method === 'resize') return place.current.onHeight?.(Number(args[0]) || 0);
         if (m.method === 'toolbar') {
           if (!place.current.screen) throw new Error('Only the page of a screen has the toolbar');
@@ -232,6 +254,7 @@ export function PluginFrame({ plugin, page, url, title, screen, projectId, onHei
     const screenThen = place.current.screen;
     return () => {
       clearTimeout(timer);
+      offReload?.();
       window.removeEventListener('message', onMessage);
       offStore();
       offTheme();

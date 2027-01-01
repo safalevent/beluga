@@ -4,7 +4,7 @@
  * The first start backfills what Beluga already knew (workspace records, chat histories, pull
  * requests on GitHub), in the background, one file or one gh call at a time. Kept in
  * ~/.beluga/stats.json, written a few seconds after a change; the Usage tab asks for it, so
- * nothing is sent while nobody looks. Nothing here leaves this computer.
+ * nothing is sent while nobody looks. Only day sums leave this computer, to your friends (core/leaderboard).
  */
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';

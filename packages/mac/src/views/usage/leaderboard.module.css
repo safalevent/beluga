@@ -10,6 +10,7 @@
   --b-prs: var(--merged);
   --b-time: var(--worktree);
   --b-tokens: var(--series-4);
+  --b-dictation: var(--series-5);
 }
 
 .wait {
@@ -138,6 +139,25 @@
 .note {
   color: var(--text-3);
   font-size: 0.86rem;
+}
+
+/* How long each one dictated (FriendsDictation.tsx): the same rows, without places or points. */
+.dictation .standingsWrap {
+  padding-bottom: 10px;
+}
+.rowDictated {
+  grid-template-columns: minmax(7rem, 12rem) minmax(0, 1fr) 6.5rem;
+}
+.dictated {
+  color: var(--text);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+.dictatedNone {
+  color: var(--text-3);
+  font-weight: 500;
 }
 
 .legend {

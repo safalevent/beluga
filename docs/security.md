@@ -190,6 +190,7 @@ A plugin ([docs/plugins.md](plugins.md)) is someone else's code in Beluga. There
 What holds for both:
 
 - A plugin starts off, and only a person turns it on, in the app. The app sends the list that was on the screen: when the plugin wants something else by then, the daemon refuses. A reload that wants more waits for a new yes, and so does a zip that takes the place of another.
+- **An update** (`src/plugins/updates.ts`) runs new code without a question, for a plugin from a Git clone whose switch is on. The new manifest is read from the fetched commit first: one that wants more waits for a yes, and the old version goes on. Git only fast-forwards, runs no hooks, and moves no folder with changes or commits of its own. In the folder of a contained plugin, Git runs only when the folder's settings name no command. Only the app's own screens can turn the switch on.
 - **Make a Plugin** turns on Beluga's own starter with your click: a page, and your projects' names. Whatever the agent adds after that waits for a yes, as in any plugin.
 - What a plugin kept stays after it is removed, unless you delete it too. A later plugin with the same `id` finds it: remove the data when you don't trust the next one.
 - An agent can add and reload a plugin, and read what one keeps, under your usual approvals. It has no way to turn one on. Friends, external agents, your other computers and a factory's members reach no `plugins.*` action.

@@ -266,6 +266,13 @@ export class DaemonServer {
     return this.capOn(client, cap, args, timeoutMs);
   }
 
+  /** Ask every window whether a plugin's pages there may load again now → the first "not now". A window that doesn't answer counts as one. */
+  async askPages(plugin: string): Promise<string | undefined> {
+    const windows = this.clients.list().filter((c) => c.kind !== 'machine' && c.caps.includes('mayReload'));
+    const said = await Promise.all(windows.map((c) => this.capOn(c, 'mayReload', [plugin]).catch(() => 'one of its pages did not answer.')));
+    return said.find((why): why is string => typeof why === 'string' && why !== '');
+  }
+
   /** Show a desktop notification on one screen (the Mac app when it's there). */
   notify(args: readonly unknown[]): void {
     const client = this.clients.pickNotifier();

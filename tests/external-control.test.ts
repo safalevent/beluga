@@ -25,6 +25,7 @@ import type { ChatControl, RunSnapshot } from '../src/external/ports/chat-contro
 import type { ChatRead, ChatRef } from '../src/external/ports/chat-read.js';
 import { ExternalService } from '../src/external/service.js';
 import type { Session } from '../src/core/session.js';
+import { splitStarters } from '../src/shared/starters.js';
 import type { BodyOf } from '../src/protocol.js';
 import { waitFor } from './helpers.js';
 
@@ -199,6 +200,19 @@ describe('the tools', () => {
     const res = (await c.callTool({ name, arguments: args })) as { content: Array<{ text: string }> };
     return JSON.parse(res.content[0]!.text);
   };
+
+  it('a note goes along only from one with Full trust, after the words', async () => {
+    const note = { title: 'Open on the board', text: 'Card I-01' };
+    const c = await connect('trusted');
+    expect(await call(c, 'beluga_chat_send', { chat: 'mine', message: 'hi', note })).toMatchObject({ error: 'level_denied' });
+    expect(await call(c, 'beluga_chat_launch', { project: 'api', message: 'go', note })).toMatchObject({ error: 'level_denied' });
+    expect(control.send).not.toHaveBeenCalled();
+    expect(control.launch).not.toHaveBeenCalled();
+    await c.close();
+    await call(await connect('full'), 'beluga_chat_send', { chat: 'mine', message: 'hi', note });
+    const [[sent]] = control.send.mock.calls as unknown as [[{ message: string }]];
+    expect(splitStarters(sent.message)).toEqual({ words: 'hi', starters: [{ title: note.title, body: note.text }] });
+  });
 
   it('a retry with the same clientRequestId creates no new work', async () => {
     const c = await connect();

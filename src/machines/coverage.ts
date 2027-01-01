@@ -436,6 +436,7 @@ export const MACHINE: Record<Method, MachineSide> = {
   'plugins.add': 'refuse',
   'plugins.create': 'refuse',
   'plugins.allow': 'refuse',
+  'plugins.setUpdates': 'refuse',
   'plugins.turnOff': 'refuse',
   'plugins.reload': 'refuse',
   'plugins.remove': 'refuse',

@@ -31,6 +31,21 @@ export interface PluginProgramView {
   readonly error?: string;
 }
 
+/** New versions of a plugin whose folder is a Git clone (updates.ts). */
+export interface PluginUpdates {
+  /** Your switch. Off until you turn it on. */
+  readonly on: boolean;
+  /**
+   * Why the newest version isn't here. `asks`: it wants to do more. `waits`: it would interrupt something.
+   * `left`: Beluga doesn't touch its folder, or can't ask online. `failed`: it didn't start, and the one before is back.
+   */
+  readonly state?: 'asks' | 'waits' | 'left' | 'failed';
+  /** The same in words. */
+  readonly text?: string;
+  /** With `asks`: what the new version is. */
+  readonly next?: Manifest;
+}
+
 export interface PluginView {
   readonly id: string;
   readonly name: string;
@@ -59,6 +74,8 @@ export interface PluginView {
   readonly key?: string;
   readonly programs: readonly PluginProgramView[];
   readonly problems: readonly PluginProblem[];
+  /** Unset: its folder is no Git clone, so Beluga finds no new versions of it. */
+  readonly updates?: PluginUpdates;
 }
 
 /** What a plugin keeps in Beluga (`beluga.storage`, and its programs' own files). */

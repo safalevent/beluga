@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { type BoardPerson, type LeaderboardView, boardDaysOf, boardTokensOf } from '../../shared/leaderboard.js';
+import { type BoardPerson, type LeaderboardView, boardDaysOf, boardDictationOf, boardTokensOf } from '../../shared/leaderboard.js';
 import { belugaHome } from '../home.js';
 import { watchNetwork } from '../network.js';
 import { maybeStatsOf } from '../stats/counter.js';
@@ -19,12 +19,12 @@ const boards = new WeakMap<object, Leaderboard>();
 /** Sessions running the demo (BELUGA_DEMO_SCENE=crowd adds a crowd of made-up friends to the board). */
 const demos = new WeakSet<object>();
 
-/** Your days and tokens now, from your stats (none before the counter runs). */
+/** Your days, tokens and dictation now, from your stats (none before the counter runs). */
 function mineOf(session: object): MyBoard | undefined {
   const stats = maybeStatsOf(session)?.snapshot();
   if (!stats) return undefined;
   const now = Date.now();
-  return { days: boardDaysOf(stats, now), tokens: boardTokensOf(stats, now) };
+  return { days: boardDaysOf(stats, now), tokens: boardTokensOf(stats, now), dictation: boardDictationOf(stats, now) };
 }
 
 export function launchLeaderboard(host: { readonly session: object; readonly store: Store; readonly demo: boolean }): () => void {
@@ -54,13 +54,13 @@ export function leaderboardView(session: object, store: Store): LeaderboardView 
   const { network } = store.getState();
   const self = network.self;
   const mine = mineOf(session);
-  const me: BoardPerson = { peerId: self?.peerId ?? 'me', name: self?.name ?? 'You', me: true, ...(mine ? { days: mine.days, tokens: mine.tokens } : {}) };
+  const me: BoardPerson = { peerId: self?.peerId ?? 'me', name: self?.name ?? 'You', me: true, ...(mine ? mine : {}) };
   if (!board || !network.enabled) return { network: Boolean(board), people: [me] };
   board.keepOnly(new Set(network.friends.map((f) => f.peerId)));
   const friends = network.friends.map((f): BoardPerson => {
     const theirs = board.of(f.peerId);
     const old = !theirs && f.beluga && !f.beluga.can.includes('stats.board');
-    return { peerId: f.peerId, name: f.name, online: f.online, ...(theirs ? { days: theirs.days, at: theirs.at } : {}), ...(theirs?.tokens ? { tokens: theirs.tokens } : {}), ...(old ? { old: true as const } : {}) };
+    return { peerId: f.peerId, name: f.name, online: f.online, ...(theirs ? { days: theirs.days, at: theirs.at } : {}), ...(theirs?.tokens ? { tokens: theirs.tokens } : {}), ...(theirs?.dictation ? { dictation: theirs.dictation } : {}), ...(old ? { old: true as const } : {}) };
   });
   // BELUGA_DEMO_SCENE=crowd: a board with many friends (screenshots of how it holds up).
   const crowd = demos.has(session) && belugaEnv('DEMO_SCENE') === 'crowd' ? demoCrowd(Date.now()) : [];

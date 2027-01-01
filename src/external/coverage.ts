@@ -433,6 +433,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'plugins.add': { refused: PLUGINS },
   'plugins.create': { refused: PLUGINS },
   'plugins.allow': { refused: PLUGINS },
+  'plugins.setUpdates': { refused: PLUGINS },
   'plugins.turnOff': { refused: PLUGINS },
   'plugins.reload': { refused: PLUGINS },
   'plugins.remove': { refused: PLUGINS },

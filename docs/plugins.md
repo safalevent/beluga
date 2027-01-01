@@ -15,6 +15,7 @@ A plugin changes Beluga: how it looks, what is in the sidebar, and what pages it
 - [Work with Beluga from a program](#work-with-beluga-from-a-program)
 - [Mods: change anything](#mods-change-anything)
 - [Share a plugin](#share-a-plugin)
+- [Updates](#updates)
 - [Trust, and what Beluga asks](#trust-and-what-beluga-asks)
 - [When something breaks](#when-something-breaks)
 - [Examples](#examples)
@@ -277,6 +278,7 @@ With `setup`, Beluga looks for the files in `missing`. While one is missing, the
 | `beluga.chats.send(chat, text)` | Writes in a chat, in your plugin's name. A slash command is only text here. | `chats` |
 | `beluga.program.start(id, project)`, `stop(id, project)` | Starts one of your programs and answers its address. | a program |
 | `beluga.call(method, ...args)` | Any action in [`src/ipc/api.ts`](../src/ipc/api.ts), such as `beluga.call('board.create', …)`. | `beluga` |
+| `beluga.beforeReload(fn)` | Lets your page say "not now" to an [update](#say-not-now). | |
 | `beluga.log(...)` | Writes to the window's console. | |
 
 While the keyboard is in your page, Beluga's shortcuts still work, such as ⌘K. A shortcut of your own wins: call `preventDefault()` for it.
@@ -442,6 +444,8 @@ Use a program when your plugin is an app with a local server, or needs Python, N
 | `${port}` | The port to listen on. It is also in `PORT`. It stays the same between starts while it is free, so your page keeps its `localStorage`. |
 | `${data}` | A folder of the plugin's own, to write in |
 
+`busy` is one more field: a path that says whether an [update](#say-not-now) can stop the program now.
+
 No shell reads the command, so `&&`, `|` and `~` do nothing. The program gets a plain environment with the user's `PATH`, and none of their keys. It also has the `beluga` command.
 
 Listen only on `127.0.0.1`. Refuse a `Host` header that is not `127.0.0.1` or `localhost`, or a web page can reach your server.
@@ -457,6 +461,7 @@ A program can use Beluga's agents. It gets these variables:
 | `BELUGA_PROJECT`, `BELUGA_PROJECT_NAME` | The project it runs for. The tools reach only this one. |
 | `BELUGA_PAGE_JS` | The address of the script that makes `window.beluga`. Put it first in your page: `<script src="…"></script>`. |
 | `BELUGA_PLUGIN`, `PORT` | The plugin's id, and the port. |
+| `BELUGA_UPDATES` | `1`: Beluga installs the plugin's [updates](#updates). `0`: the user turned them off. In both cases, do not update yourself. Not set: the user never used the switch, or Beluga can't update the folder. An updater of your own can go on. |
 
 The tools are the ones that [external agents](external-agents.md) have: start a chat or a worktree, send a message, read an answer, create a task, merge. The user does not set up a server and gives no pairing code. To turn the plugin on was the yes.
 
@@ -484,7 +489,13 @@ A page has [`beluga.on('state', fn)`](#pages-and-the-page-api) for this, and a m
 
 ### Send more than the user's words
 
-To send the agent more than the user's words, end the message with a block that Beluga shows as a small chip:
+To send the agent more than the user's words, give `beluga_chat_send` or `beluga_chat_launch` a `note`. It is the same as the `note` of [`beluga.chat`](#the-chat): Beluga shows it as a small chip under the message, and the user can open it. It needs the `beluga` permission: without it, the call answers `level_denied` and sends nothing.
+
+```json
+{ "chat": "…", "message": "Which sections talk about the keeper?", "note": { "title": "Open on the board", "text": "The user has card I-01 open." } }
+```
+
+A Beluga that knows `note` has `messageNote` in the `features` of `beluga_capabilities`. For an older one, end the message with this block:
 
 ```text
 Which sections talk about the keeper?
@@ -664,6 +675,7 @@ export default function activate(beluga) {
 | `beluga.style(css)` | Adds styles. |
 | `beluga.on('state' \| 'command' \| 'storage' \| 'shared' \| 'people' \| 'say' \| 'claims', fn)` | As in a page. |
 | `beluga.team(project, call, ...args)`, `beluga.notify(note)` | The [team's data](#work-with-a-team), and a notification. |
+| `beluga.beforeReload(fn)` | Lets your mod say "not now" to an [update](#say-not-now). |
 | `beluga.cleanup(fn)` | Runs when the mod stops. |
 | `beluga.React`, `beluga.h` | React. |
 | `beluga.ui` | Beluga's own React parts: `Chat`, `Button`, `IconButton`, `Segmented`, `Menu`, `ContextMenu`, `Badge`, `Dot`, `Tip`, `Icon`, `ProjectIcon`, `Markdown`. |
@@ -701,12 +713,60 @@ Anyone else drops the zip on **Settings › Plugins**, reads what it can do, and
 
 A zip with a link in it, a path that leaves the folder, or more than 200 MB is refused.
 
+## Updates
+
+A plugin whose folder is a Git clone can update itself from the branch it follows. **Settings › Plugins** has a switch for each such plugin, **Update automatically**. It is off until you turn it on, there or in the sheet where you turn on the plugin.
+
+Beluga looks every two minutes. When there is a new version, it does this:
+
+1. It reads the new manifest, before it changes the folder. A version that wants to do more waits for your yes, and the old one goes on.
+2. It asks the plugin if this is a good moment. If not, it tries again at the next look.
+3. It stops the plugin's programs, moves the folder to the new version, and starts them again.
+4. If a program does not start, or your mod stops the window, it puts the old version back and starts that. Settings says why. Beluga does not try that version again, but it does try a newer one.
+
+Beluga leaves some folders alone, and Settings says why:
+
+- The folder has changes or new files. Let your program write in `${data}`, or name its files in `.gitignore`.
+- The folder has commits of its own, or its branch follows none online.
+- The folder has submodules.
+- The plugin is [contained](#trust-and-what-beluga-asks), and the Git settings of its folder name commands or hooks.
+
+If Git needs a sign-in, Beluga opens no window for it. It says so in Settings and tries again an hour later. A plugin from a zip does not update by itself.
+
+### Say "not now"
+
+An update never stops an agent that works for your plugin. For anything else, your plugin can say "not now". A plugin that says nothing updates at once. **Reload** in Settings does not ask.
+
+**In a page or a mod**, give a function. Beluga calls it only when an update waits:
+
+```js
+beluga.beforeReload?.(() => (editor.isDirty() ? 'you are writing a note.' : true));
+```
+
+- `false`, or a few words that say why, is "not now". Settings shows the words after "Version 1.2 waits:".
+- Anything else is yes. The function can be `async`.
+- An error, or no answer in 5 seconds, is "not now".
+- `beforeReload` returns a function that takes yours off again.
+
+A mod with `modReloadsWindow` also waits while the user is in Beluga's window.
+
+**In a program**, name a path in the manifest:
+
+```json
+"programs": [{ "id": "server", "command": ["…"], "busy": "/api/busy" }]
+```
+
+Beluga gets that path from each program that runs. Only the answer `{"busy": false}` means that it can stop now. No answer in 10 seconds is "not now".
+
+A Beluga without updates does not know `busy`, and refuses the manifest. Add it when the people who use your plugin have a newer Beluga.
+
 ## Trust, and what Beluga asks
 
 - **A plugin starts off.** You turn it on in a sheet that lists what it can do. Your agent can make, add and reload a plugin. It can't turn one on.
 - **More abilities need a new yes.** A reload that adds a permission, a program, a mod or an address turns nothing on until you agree. Styles count too. While that sheet is open, no plugin's styles are in the window.
 - **A plugin with only styles, sidebar changes and pages is contained.** Its pages can't reach your files, your chats' words, other plugins or Beluga's own token. A chat that its page shows is drawn by Beluga: the page never sees what is in it.
 - **Three abilities are full trust:** a mod, programs, and the `beluga` permission. With them, a plugin can do what you can do. The sheet marks them. Turn such a plugin on only if you trust who made it.
+- **An update is new code.** With **Update automatically** on, a plugin with full trust runs its new version without a question. Turn it on only if you trust who can push to its repository.
 - **A folder is read where it is.** When its files change, the next reload runs the new ones. For a plugin from someone else, a zip is safer than a shared folder.
 - **A team needs a yes for each project.** A plugin with `team` shares nothing until you say so, for that project. What teammates send reaches only that plugin.
 - **Only on this computer.** Your other computers, factories, friends and outside agents can't add, change or start a plugin.
@@ -749,6 +809,7 @@ To start from it, click the wand on its page, then **Make My Copy**.
 | The manifest, and abilities in words | `src/plugins/manifest.ts` |
 | Which plugins there are, reload, what you agreed to | `src/plugins/plugins.ts`, in `~/.beluga/plugins/plugins.json` |
 | Reading a zip | `src/plugins/unzip.ts` |
+| Updates | `src/plugins/updates.ts` (when), `clone.ts` (what Git may do in the folder), and `packages/mac/src/plugins/may-reload.ts` (asks the pages and mods) |
 | Serving pages, their policy | `src/plugins/host.ts`, on a loopback port, each plugin under a random key |
 | Where places are, yours and Beluga's | `packages/mac/src/plugins/places.ts`, `place-choice.ts`, `packages/mac/src/layout/PlacesBar.tsx` |
 | Make a Plugin, and the chat that changes one | `packages/mac/src/plugins/IdeaSheet.tsx`, `PluginBuilder.tsx`, `builder.ts` |

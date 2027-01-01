@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { ToolRefusal } from '../../domain/decide.js';
 import { reachesProject, type Grant } from '../../domain/grant.js';
 import { EFFORTS, type Effort } from '../../../shared/settings-schema.js';
+import { STARTER_BODY_MAX, STARTER_TITLE_MAX, withStarters } from '../../../shared/starters.js';
 import type { AgentPick, ChatControl, PlannedWrites, RunSnapshot, WorkspaceStrategy } from '../../ports/chat-control.js';
 import type { ChatRead } from '../../ports/chat-read.js';
 import type { ExternalToolDef, Resolved } from '../mcp-tools.js';
@@ -13,6 +14,17 @@ import { DATA_NOTICE, chatInScope, untrusted } from './read.js';
  */
 
 const MESSAGE_MAX = 60_000;
+const note = z
+  .object({ title: z.string().trim().min(1).max(STARTER_TITLE_MAX), text: z.string().max(STARTER_BODY_MAX) })
+  .optional()
+  .describe('More than the user\'s words, for the agent: shown as a small chip under the message, and open to the user. Needs Full trust (a plugin: the "beluga" permission). Not sent with a slash command.');
+/** The message with its note, as a page's chat sends one (docs/plugins.md). */
+const noted = (args: Record<string, unknown>): string => {
+  const n = args.note as { readonly title: string; readonly text: string } | undefined;
+  return withStarters(args.message as string, n ? [{ title: n.title, body: n.text }] : []);
+};
+/** The user reads a note only if they open it, so only one who may do all they can sends one. */
+const noNote = (args: Record<string, unknown>, grant: Grant): Resolved | undefined => (args.note && grant.level !== 'full' ? { denial: 'level_denied', message: 'A note needs Full trust. A plugin needs the "beluga" permission for it. Send the message without a note.' } : undefined);
 const NAME_MAX = 80;
 const QUESTION_MAX = 1000;
 const WAIT_DEFAULT_MS = 30_000;
@@ -66,6 +78,7 @@ export function controlTools(reads: ChatRead, control: ChatControl, opts: { read
       inputSchema: {
         project: z.string().max(200).optional(),
         message: z.string().min(1).max(MESSAGE_MAX),
+        note,
         workspaceStrategy: z.enum(['root', 'worktree', 'existing_worktree']).optional(),
         baseRef: z.string().max(200).optional(),
         chat: z.string().max(300).optional(),
@@ -76,6 +89,8 @@ export function controlTools(reads: ChatRead, control: ChatControl, opts: { read
         clientRequestId,
       },
       resolve: (args, grant) => {
+        const refused = noNote(args, grant);
+        if (refused) return refused;
         if (args.writeCommands && !args.writePaths) return { denial: 'invalid_request', message: 'writeCommands goes with writePaths: name the files and folders the commands change.' };
         if (args.writePaths && (args.project === undefined || args.workspaceStrategy !== 'root')) return { denial: 'invalid_request', message: 'writePaths is for a chat in a project folder: give project, and workspaceStrategy root.' };
         if (args.project === undefined) {
@@ -114,7 +129,7 @@ export function controlTools(reads: ChatRead, control: ChatControl, opts: { read
           return control.launch({
             by: agent(grant),
             ...(project ? { projectId: project.id } : {}),
-            message: args.message as string,
+            message: noted(args),
             strategy: (args.workspaceStrategy as WorkspaceStrategy | undefined) ?? (project ? 'worktree' : 'root'),
             ...(args.baseRef ? { baseRef: args.baseRef as string } : {}),
             ...(args.chat ? { chatId: args.chat as string } : {}),
@@ -131,11 +146,12 @@ export function controlTools(reads: ChatRead, control: ChatControl, opts: { read
       inputSchema: {
         chat: z.string().max(300),
         message: z.string().min(1).max(MESSAGE_MAX),
+        note,
         mode: z.enum(['auto', 'queue', 'steer', 'restart']).optional(),
         clientRequestId,
       },
-      resolve: (args, grant) => chatTarget(args.chat, grant, true),
-      run: (args, grant) => once('send', grant, args.clientRequestId, () => control.send({ by: agent(grant), chatId: args.chat as string, message: args.message as string, mode: (args.mode as 'auto' | 'queue' | 'steer' | 'restart' | undefined) ?? 'auto' })),
+      resolve: (args, grant) => noNote(args, grant) ?? chatTarget(args.chat, grant, true),
+      run: (args, grant) => once('send', grant, args.clientRequestId, () => control.send({ by: agent(grant), chatId: args.chat as string, message: noted(args), mode: (args.mode as 'auto' | 'queue' | 'steer' | 'restart' | undefined) ?? 'auto' })),
     },
     {
       name: 'beluga_chat_wait',

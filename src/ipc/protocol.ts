@@ -17,8 +17,8 @@ export const IPC_VERSION = 1;
 /** Capabilities a screen may offer: things only it can do (its clipboard, its notifications…). */
 /** `raise`: bring the window to the front (the Mac app; Open on your Mac from the phone). */
 /** `offerEnv`: a member's daemon (machines/door.ts, never its screen) says whether it has a project's .env files for a worktree on this factory: it asks its person and sends them. */
-/** `drawPreview`: draw a live preview off screen, so your agent can check it before it shows it (preview/check.ts). */
-export const CAPS = ['copyText', 'notify', 'openExternal', 'zoom', 'readClipboardImage', 'raise', 'drawPreview', 'offerEnv'] as const;
+/** `drawPreview`: draw a live preview off screen, so your agent can check it before it shows it (preview/check.ts). `mayReload`: a plugin's pages in this window say whether an update may load them again now (plugins/updates.ts). */
+export const CAPS = ['copyText', 'notify', 'openExternal', 'zoom', 'readClipboardImage', 'raise', 'drawPreview', 'offerEnv', 'mayReload'] as const;
 export type Cap = (typeof CAPS)[number];
 
 /**

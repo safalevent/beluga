@@ -4,7 +4,9 @@ import path from 'node:path';
 import { belugaHome } from '../core/home.js';
 import type { Session } from '../core/session.js';
 import type { Store } from '../core/store.js';
-import { pluginLineOf } from '../external/plugin-line.js';
+import { externalRequester } from '../core/trust.js';
+import { chatBusy } from '../external/adapters/session-reads.js';
+import { pluginAgentId, pluginLineOf } from '../external/plugin-line.js';
 import { NO_PLUGINS, type PluginsState } from './model.js';
 import { Plugins, pluginInZip } from './plugins.js';
 import { attachPlugins, detachPlugins } from './registry.js';
@@ -45,7 +47,7 @@ const mineHome = (): string => process.env.BELUGA_PLUGINS_HOME || path.join(os.h
 const EXAMPLE = path.resolve(import.meta.dirname, '../../examples/plugins/notes');
 
 /** Start your plugins for the daemon: what ~/.beluga/plugins/plugins.json has. The demo's are in its own home. */
-export function launchPlugins({ session, store }: { readonly session: Session; readonly store: Store }): () => void {
+export function launchPlugins({ session, store, askPages }: { readonly session: Session; readonly store: Store; /** Ask the plugin's open pages whether an update may load them again (their "not now", in words). */ readonly askPages?: (plugin: string) => Promise<string | undefined> }): () => void {
   const home = path.join(belugaHome(), 'plugins');
   const bin = belugaCommand(home);
   let teams: PluginTeams | undefined;
@@ -59,6 +61,14 @@ export function launchPlugins({ session, store }: { readonly session: Session; r
     mine: mineHome(),
     example: EXAMPLE,
     ...(bin ? { bin } : {}),
+    inUse: async (id) => {
+      // Its own runs, and any turn in a chat it started: they may read the plugin's files.
+      const agent = pluginAgentId(id);
+      const state = store.getState();
+      const works = session.host.externalRunChannels(externalRequester(agent)).length > 0 || state.projects.some((p) => p.workspaces.some((w) => w.startedByAgent?.id === agent && chatBusy(state, `ws:${w.id}`)));
+      return works ? 'an agent works for it.' : askPages?.(id);
+    },
+    wantsMore: (id) => session.notifier.notify({ kind: 'people', title: `A new version of ${plugins.facts(id)?.name ?? id} wants to do more`, body: 'It waits for your yes in Settings › Plugins.' }),
     show: (next) => {
       state = next;
       show();

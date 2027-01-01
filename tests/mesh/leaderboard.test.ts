@@ -18,6 +18,9 @@ describe('the leaderboard frame', () => {
     expect(parseBoardFrame(boardFrame(days, 5, tokens))).toEqual({ at: 5, days, tokens });
     expect(parseBoardFrame({ v: 1, at: 1, days, tokens: { '2026-11-09': -1 } })).toBeUndefined();
     expect(parseBoardFrame({ v: 1, at: 1, days, tokens: { '2026-11-09': 1.5 } })).toBeUndefined();
+    const dictation = { '2026-11-09': 720_000 };
+    expect(parseBoardFrame(boardFrame(days, 5, tokens, dictation))).toEqual({ at: 5, days, tokens, dictation });
+    expect(parseBoardFrame({ v: 1, at: 1, days, dictation: { '2026-11-09': 'hello' } })).toBeUndefined();
     const tooMany = Object.fromEntries(Array.from({ length: 450 }, (_, i) => [statDay(new Date(2025, 0, 1 + i).getTime()), [1, 0, 0]]));
     expect(parseBoardFrame({ v: 1, at: 1, days: tooMany })).toBeUndefined();
   });

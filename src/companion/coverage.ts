@@ -424,6 +424,7 @@ export const PHONE: Record<Method, Side> = {
   'plugins.add': 'mac',
   'plugins.create': 'mac',
   'plugins.allow': 'mac',
+  'plugins.setUpdates': 'mac',
   'plugins.turnOff': 'mac',
   'plugins.reload': 'mac',
   'plugins.remove': 'mac',

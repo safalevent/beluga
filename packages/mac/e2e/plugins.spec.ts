@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -102,6 +103,76 @@ test('a plugin changes the window, follows its folder on a reload, and leaves no
   } finally {
     client.close();
     rmSync(path.dirname(dir), { recursive: true, force: true });
+  }
+});
+
+/** Updates from Git: a page that is in use holds one back, and one that wants to do more waits for a yes. */
+test('a plugin follows its branch online, not while you write in its page, and asks before it does more', async ({ page, demo }) => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'beluga-e2e-plugin-'));
+  const [author, dir] = [path.join(root, 'author'), path.join(root, 'field-notes')];
+  const git = (cwd: string, ...args: string[]): void => void execFileSync('git', ['-c', 'user.name=Ann', '-c', 'user.email=ann@example.com', ...args], { cwd, stdio: 'pipe' });
+  const release = (file: string, was: string, now: string, version: string): void => {
+    for (const [at, a, b] of [[file, was, now], ['beluga-plugin.json', /"version": "[^"]+"/, `"version": "${version}"`]] as const) writeFileSync(path.join(author, at), readFileSync(path.join(author, at), 'utf8').replace(a, b));
+    git(author, 'add', '-A');
+    git(author, 'commit', '-qm', version);
+  };
+  cpSync(path.join(import.meta.dirname, 'plugin-fixture'), author, { recursive: true });
+  git(author, 'init', '-q', '-b', 'main');
+  release('ui/notes.html', 'await beluga.ready;', "await beluga.ready;\n      beluga.beforeReload(() => (document.querySelector('input').value ? 'you are writing a note.' : true));", '1.0.0');
+  git(root, 'clone', '-q', author, dir);
+  const client = await SocketClient.connect({ url: demo.endpoint.url, token: demo.endpoint.token, kind: 'test', version: 'e2e' });
+  const settings = async (): Promise<void> => {
+    await page.keyboard.press('ControlOrMeta+,');
+    await page.getByRole('button', { name: 'Plugins', exact: true }).click();
+  };
+  const close = (): Promise<void> => page.getByRole('button', { name: 'Close' }).click();
+  try {
+    await page.goto('/');
+    await expect(places(page).getByRole('button')).toHaveCount(4);
+    await client.api.plugins.add(dir);
+    await settings();
+    await page.getByRole('switch', { name: 'Field Notes', exact: true }).click();
+    const on = page.getByRole('dialog', { name: 'Turn on Field Notes?' });
+    const box = on.getByRole('checkbox', { name: 'Update automatically' });
+    await expect(box).not.toBeChecked();
+    await box.click();
+    await on.getByRole('button', { name: 'Turn On' }).click();
+    const updates = page.getByRole('switch', { name: 'Update Field Notes automatically' });
+    await expect(updates).toBeChecked();
+    await close();
+
+    // A note half written: the new version waits, and the words stay.
+    await places(page).getByRole('button', { name: 'Notes', exact: true }).click();
+    await page.getByRole('navigation', { name: 'Sidebar' }).getByRole('button', { name: 'bob-api', exact: true }).click();
+    const note = page.frameLocator('iframe[title="Field Notes"]:not([aria-hidden])').getByRole('textbox', { name: 'A new note' });
+    await note.fill('Half a note');
+    release('ui/notes.html', 'Write a note', 'What did you see?', '1.1.0');
+    await client.api.plugins.setUpdates('field-notes', true);
+    await settings();
+    await expect(page.getByText('Version 1.1.0 waits: you are writing a note.')).toBeVisible();
+    await close();
+    await expect(note).toHaveValue('Half a note');
+    await note.fill('');
+    await client.api.plugins.setUpdates('field-notes', true);
+    await expect(note).toHaveAttribute('placeholder', 'What did you see?');
+
+    // One that wants to do more: the old one goes on until you say yes.
+    release('beluga-plugin.json', '"chats"]', '"chats", "notify"]', '1.2.0');
+    await client.api.plugins.setUpdates('field-notes', true);
+    await settings();
+    await page.getByRole('button', { name: 'Look…' }).click();
+    await expect(page.getByRole('dialog').locator('[data-ability="notify"]')).toBeVisible();
+    expect(readFileSync(path.join(dir, 'beluga-plugin.json'), 'utf8')).toContain('1.1.0');
+    await page.getByRole('button', { name: 'Update', exact: true }).click();
+    await expect.poll(() => client.store.getState().plugins.items.find((p) => p.id === 'field-notes')?.manifest?.version).toBe('1.2.0');
+
+    // Off: the next one stays online.
+    await updates.click();
+    await expect(updates).not.toBeChecked();
+    await client.api.plugins.remove('field-notes', true);
+  } finally {
+    client.close();
+    rmSync(root, { recursive: true, force: true });
   }
 });
 

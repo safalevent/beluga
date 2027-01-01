@@ -373,10 +373,12 @@ Being friends means sharing three numbers a day with each other, for Usage › L
 characters you wrote to your agents, the pull requests merged, and your agents' working time (the
 run's whole time, tests and waits included). Beside them goes the tokens your agents spent a day
 (BLG-1257): a race of its own, and points on a slow scale (12 a day for each 10× more tokens, from
-1 million), so someone spending billions doesn't drown the other numbers. Nothing else goes: no projects, prompts or agents.
+1 million), so someone spending billions doesn't drown the other numbers. How long you dictated a day (ms, never the
+words or the sound) goes too, for Usage › Dictation: a section of its own, with no points. A friend whose
+Beluga doesn't send it is named as not known yet, never shown as zero. Nothing else goes: no projects, prompts or agents.
 `src/core/leaderboard/` sends your last 400 days as a `stats` frame (`{ v: 1, at, days: { "2026-11-09":
-[chars, prs, agentMs] }, tokens: { "2026-11-09": 2400000 } }`, checked in `protocol.ts`; `tokens` is
-optional, and Macs before it drop it and take the rest) when a friend's link comes up and again when
+[chars, prs, agentMs] }, tokens: { "2026-11-09": 2400000 }, dictation: { "2026-11-09": 720000 } }`, checked in
+`protocol.ts`; `tokens` and `dictation` are optional, and a Beluga before them drops them and takes the rest) when a friend's link comes up and again when
 your numbers changed (looked at every 5 minutes); only friends' frames are taken. What each friend sent
 last is kept in `~/.beluga/leaderboard.json` so they still show while away, and dropped once they're no
 longer a friend. Macs that do it say `stats.board`; a friend's Beluga without it shows as needing an

@@ -46,6 +46,8 @@ const ProgramSchema = z.strictObject({
   env: z.record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,99}$/), z.string().max(4000)).optional(),
   /** What must be installed for it to run, in words. */
   needs: words(200).optional(),
+  /** Asked before an update stops it: a path that answers `{"busy": false}` when it may. Anything else, and no answer, is "not now". */
+  busy: z.string().max(400).startsWith('/').optional(),
 });
 
 const ScreenSchema = z

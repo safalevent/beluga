@@ -2,11 +2,12 @@
  * The leaderboard in the Usage tab (BLG-904): you and your friends, side by side, on three numbers
  * a day: the characters you wrote to your agents, the pull requests merged, and the time your
  * agents worked (tests and waits included: it's the run's whole time). Beside them, the tokens your
- * agents spent a day: a race of its own, not points (BLG-1257). Friends' Macs swap these
+ * agents spent a day: a race of its own, not points (BLG-1257). How long you dictated a day goes
+ * along too, for a section of its own: never points, never a race. Friends' Macs swap these
  * day sums over their link (core/leaderboard), and nothing else: no projects, no prompts, no
  * agents. Browser-safe: no imports at runtime.
  */
-import { type StatsSnapshot, statDay } from './stats.js';
+import { type StatKey, type StatsSnapshot, statDay } from './stats.js';
 
 /** One day's numbers: characters in prompts, pull requests merged, agent time (ms). */
 export type BoardDay = readonly [chars: number, prs: number, agentMs: number];
@@ -14,6 +15,8 @@ export type BoardDay = readonly [chars: number, prs: number, agentMs: number];
 export type BoardDays = Readonly<Record<string, BoardDay>>;
 /** "2026-10-18" → tokens spent that day (only days with some). Kept beside the days: older Macs send none. */
 export type BoardTokens = Readonly<Record<string, number>>;
+/** "2026-10-18" → how long they dictated that day, ms (only days with some). Kept beside the days: older Belugas send none. */
+export type BoardDictation = Readonly<Record<string, number>>;
 
 /** How far back a Mac sends its days: a year and a bit, so "this year" is whole. */
 export const BOARD_DAYS = 400;
@@ -39,6 +42,8 @@ export interface BoardPerson {
   readonly days?: BoardDays;
   /** Their tokens a day; left out when their Beluga doesn't send them (older Macs). */
   readonly tokens?: BoardTokens;
+  /** How long they dictated a day; left out when their Beluga doesn't send it (not the same as none). */
+  readonly dictation?: BoardDictation;
   /** When their numbers came (epoch ms). */
   readonly at?: number;
   readonly online?: boolean;
@@ -89,27 +94,33 @@ export function boardDaysOf(stats: StatsSnapshot, now: number): BoardDays {
   return out;
 }
 
-/** Your tokens a day: the last BOARD_DAYS days up to `now`, summed over projects and agents. */
-export function boardTokensOf(stats: StatsSnapshot, now: number): BoardTokens {
+/** One of your stats a day: the last BOARD_DAYS days up to `now`, summed over projects and agents. */
+function dailyOf(stats: StatsSnapshot, stat: StatKey, now: number): Readonly<Record<string, number>> {
   const t = new Date(now);
   const from = statDay(new Date(t.getFullYear(), t.getMonth(), t.getDate() - (BOARD_DAYS - 1)).getTime());
   const out: Record<string, number> = {};
   for (const key of Object.keys(stats.days).sort()) {
     if (key < from) continue;
     let sum = 0;
-    for (const agents of Object.values(stats.days[key]!)) for (const c of Object.values(agents)) sum += c.tokens ?? 0;
+    for (const agents of Object.values(stats.days[key]!)) for (const c of Object.values(agents)) sum += c[stat] ?? 0;
     if (sum > 0) out[key] = Math.round(sum);
   }
   return out;
 }
 
-/** Someone's tokens over `range`. */
-export function boardTokenTotal(tokens: BoardTokens | undefined, range: BoardRange, now: number): number {
-  if (!tokens) return 0;
+/** Your tokens a day. */
+export const boardTokensOf = (stats: StatsSnapshot, now: number): BoardTokens => dailyOf(stats, 'tokens', now);
+
+/** How long you dictated a day (ms). */
+export const boardDictationOf = (stats: StatsSnapshot, now: number): BoardDictation => dailyOf(stats, 'dictationMs', now);
+
+/** A number kept by day (tokens, dictation), summed over `range`. */
+export function boardDailyTotal(daily: Readonly<Record<string, number>> | undefined, range: BoardRange, now: number): number {
+  if (!daily) return 0;
   const from = boardStart(range, now);
   const to = statDay(now);
   let sum = 0;
-  for (const [key, n] of Object.entries(tokens)) if (key >= from && key <= to) sum += n;
+  for (const [key, n] of Object.entries(daily)) if (key >= from && key <= to) sum += n;
   return sum;
 }
 

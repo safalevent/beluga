@@ -18,6 +18,9 @@ import type { PluginProgramView } from './model.js';
 /** How long a program has to answer after it starts. */
 const READY_MS = 30_000;
 const LOG_LINES = 200;
+/** How long one has to be gone after it was stopped, and to say whether it is busy (it may work out the answer). */
+const GONE_MS = 10_000;
+const BUSY_MS = 10_000;
 
 export interface ProgramAt {
   readonly plugin: string;
@@ -36,6 +39,9 @@ interface Running {
   readonly log: string[];
   readonly answer: Promise<string>;
 }
+
+/** A child that is no more, or never was. */
+const gone = (child: ChildProcess): Promise<void> => (!child.pid || child.exitCode !== null || child.signalCode !== null ? Promise.resolve() : new Promise((resolve) => child.once('exit', () => resolve())));
 
 const keyOf = (plugin: string, program: string, project?: string): string => `${plugin}/${program}/${project ?? ''}`;
 
@@ -128,15 +134,37 @@ export class PluginPrograms {
     return answer;
   }
 
-  stop(plugin: string, program?: string, project?: string): void {
+  /** Why it can't be stopped for an update now, in words; undefined: it can. Only one that names a `busy` path is asked. */
+  async busy(plugin: string, programs: readonly ManifestProgram[]): Promise<string | undefined> {
+    const said = await Promise.all(
+      this.of(plugin).map(async (v) => {
+        if (v.state === 'starting') return 'it is starting.';
+        const at = programs.find((p) => p.id === v.program)?.busy;
+        if (!at || v.state !== 'running' || !v.url) return undefined;
+        const answer = await fetch(`${new URL(v.url).origin}${at}`, { signal: AbortSignal.timeout(BUSY_MS), redirect: 'manual' }).then((r) => r.json() as Promise<{ busy?: unknown } | null>).catch(() => null);
+        return answer?.busy === false ? undefined : 'it is working.';
+      }),
+    );
+    return said.find(Boolean);
+  }
+
+  /** → whether every one is gone, for who must know (an update); a reload doesn't wait. */
+  async stop(plugin: string, program?: string, project?: string): Promise<boolean> {
     let any = false;
+    const going: Promise<void>[] = [];
     for (const [key, r] of [...this.all]) {
       if (r.plugin !== plugin || (program !== undefined && key !== keyOf(plugin, program, project))) continue;
       this.all.delete(key);
-      if (r.child) killTree(r.child);
+      if (r.child) {
+        going.push(gone(r.child));
+        killTree(r.child);
+      }
       any = true;
     }
     if (any) this.changed();
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<boolean>((resolve) => (timer = setTimeout(() => resolve(false), GONE_MS)));
+    return Promise.race([Promise.all(going).then(() => true), late]).finally(() => clearTimeout(timer));
   }
 
   close(): void {
